@@ -98,8 +98,11 @@ const blamed = (named: number | null, changedBy: readonly number[]): number | nu
 
 export async function openResultEye({ env, folder, photos: files, store, tools }: { readonly env?: string; readonly folder: string; readonly photos: readonly string[]; readonly store: string; readonly tools: DeskTools }, ask: AskModel, photoNames: readonly string[]): Promise<ResultEye> {
   const desk: PyDesk = await openPyDesk({ folder, photos: files, store, tools: { ...tools, close: () => undefined }, ...(env ? { env } : {}) });
+  let isFree: Promise<unknown> = Promise.resolve();
+  /** One after the other: the desk runs one cell at a time, and a look and a comparison may go side by side. */
+  const run = (code: string): Promise<CellResult> => { const mine = isFree.then(() => desk.run(code, { ms: 120_000 })); isFree = mine.catch(() => undefined); return mine; };
   const glance = async (call: string): Promise<{ readonly said: unknown; readonly views: readonly string[] }> => {
-    const { printed, views, why }: CellResult = await desk.run(`import glance\nglance.${call}`, { ms: 120_000 });
+    const { printed, views, why }: CellResult = await run(`import glance\nglance.${call}`);
     if (why !== null) throw new Error(`The result could not be measured. ${why}`);
     return { said: JSON.parse(printed.trim().split('\n').at(-1)!), views: views.map(({ file }) => join(folder, 'views', file)) };
   };

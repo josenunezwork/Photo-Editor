@@ -9,7 +9,7 @@ import { deskGuide } from './deskGuide';
 import type { DeskTools } from './deskToolsPort';
 import { canTestDesk, deskEnv } from './lockedPython';
 import { goInOneGo } from './oneGo';
-import { programIn, stageIn, stagesOf } from './programStages';
+import { changedBy, programIn, stageIn, stagesOf } from './programStages';
 import { openPyDesk } from './pyDesk';
 import type { Question } from './resultEye';
 
@@ -22,6 +22,19 @@ it('splits a program at its stage lines, and takes one stage out of an answer', 
   expect(stagesOf('a = 1')).toHaveLength(1);
   expect(stageIn(block('a = 2'), stages[0]!)).toEqual({ title: 'open it', code: '# stage: open it\na = 2' });
   expect(programIn('```python\na = 1')).toBeNull();
+});
+
+const change = (old: string, made: string): string => `<<<<<<< OLD\n${old}${old && '\n'}=======\n${made}${made && '\n'}>>>>>>> NEW`;
+it('lays changes into the code, and none of them where one does not say for sure where it belongs', () => {
+  const code = 'a = 1\nif a:\n    b = 2  \n    c = 3\n\nd = 4\nd = 4\nend()', laid = (...changes: readonly string[]): ReturnType<typeof changedBy> => changedBy(`So:\n${block(changes.join('\n'))}`, code);
+  expect(laid(change('d = 4\nend()', 'end(c)'), change('    b = 2\n    c = 3', '    b = 5\n\n    c = 6'))).toBe('a = 1\nif a:\n    b = 5\n\n    c = 6\n\nd = 4\nend(c)');
+  expect(laid(change('a = 1', ''))).toBe(code.slice(6));
+  expect(changedBy(change('a = 1', 'a = 2').replaceAll('\n', '\r\n'), code)).toBe(code.replace('a = 1', 'a = 2'));
+  // Twice there, not there, not indented alike, on top of each other, nothing named, and cut off in the middle.
+  for (const wrong of [[change('d = 4', 'd = 5')], [change('a = 1', 'a = 2'), change('z = 1', 'z = 2')], [change('b = 2', 'b = 3')], [change('a = 1\nif a:', 'a = 2'), change('if a:', 'if not a:')], [change('', 'z = 1')], [change('a = 1', 'a = 2'), '<<<<<<< OLD\nend()\n=======\nen']]) expect(laid(...wrong)).toBe('unfit');
+  expect(laid('a = 2')).toBeNull();
+  expect(stageIn(block(change('a = 1', 'a = 2')), { title: 'all', code })).toEqual({ title: 'all', code: code.replace('a = 1', 'a = 2') });
+  expect(stageIn(block(change('z = 1', 'a = 2')), { title: 'all', code })).toBeNull();
 });
 
 // Side by side, each in a folder of its own: nearly all their time is the start of a Python.
@@ -42,13 +55,13 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   const TWO = "# stage: color it\nprint('ran two')\nred = img.copy()\nred[mask > 0.5, 1:3] = 90";
   const THREE = "# stage: hand it over\nprint('ran three')\nred[:4] = 0\ncg.finish(red, 'It is red.')";
   const fine = '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', found = (stage: number): string => `{"answers": [{"q": "light", "see": "The red is pale.", "grade": "back", "at": [10, 20, 40, 60], "stage": ${stage}}]}`;
-  type Answers = Partial<Record<Question['about'], (nth: number, question: Question) => string>>;
+  type Answers = Partial<Record<Question['about'], (nth: number, question: Question, signal: AbortSignal) => string | Promise<string>>>;
   const go = async (answers: Answers, { by, redoFor, texts = [] }: { readonly by?: 'large' | 'lead'; readonly redoFor?: 'code' | 'look'; readonly texts?: readonly string[] } = {}) => {
     const asked: Question[] = [], folder = mkdtempSync(join(home, 'request-'));
     let cuts = 0;
     const { end, record } = await goInOneGo({
       wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, texts, ...(redoFor ? { redoFor } : {}), tools: countingTools(() => { cuts += 1; }), signal: new AbortController().signal,
-      ask: (question) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); return Promise.resolve({ text: answer(nth, question), usd: 0.01, ...(by && question.to === 'writer' ? { by } : {}) }); },
+      ask: async (question, signal) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); return { text: await answer(nth, question, signal), usd: 0.01, ...(by && question.to === 'writer' ? { by } : {}) }; },
     });
     /** Cells before which the process had to come back and run earlier stages again. */
     const replays = readdirSync(join(folder, 'cells')).filter((name) => name.endsWith('.json') && 'again' in (JSON.parse(readFileSync(join(folder, 'cells', name), 'utf8')) as object));
@@ -106,11 +119,29 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
   });
 
+  it('compares while the new result is looked at, and waits for no look at one that is not better', async () => {
+    const never = (signal: AbortSignal): Promise<string> => new Promise((_, fail) => { signal.addEventListener('abort', () => { fail(new Error('Ended.')); }, { once: true }); });
+    const { asked, end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth, _, signal) => (nth <= 2 ? found(2) : never(signal)), redo: (nth) => block(TWO.replace('= 90', `= ${nth}`)), compare: () => '{"place": 1, "whole": 1}' }, { redoFor: 'look' });
+    expect([end.end, end.doubts, record.redos.map(({ isKept }) => isKept), asked.filter(({ about }) => about === 'look').length]).toEqual(['in doubt', ['The red is pale.'], [false, false], 6]);
+    expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
+  });
+
   it('runs a program without stage lines as a whole, and has all of it written again after a crash', async () => {
     const whole = [ONE, TWO, THREE].join('\n').replace(/^# stage.*\n/gmu, ''), { asked, end, printed, record } = await go({ program: () => block(`missing\n${whole}`), crash: () => block(whole), look: () => fine });
     expect([end.end, printed, record.program.length, record.ran[1]!.picture === null, record.program[0]!.code]).toEqual(['done', ['', 'ran one\nran two\nran three'], 1, false, whole]);
     // Who writes all of it anew sees the photo again.
     expect(asked.find(({ about }) => about === 'crash')!.said.some((one) => typeof one !== 'string')).toBe(true);
+  });
+
+  it('asks for the changes to a long program after a crash and a finding, and for all of it only where they do not fit', async () => {
+    const long = `${[ONE, TWO, THREE].join('\n').replace(/^# stage.*\n/gmu, '')}\n${'# It says how this was thought of.\n'.repeat(60)}`.trimEnd(), crashing = long.replace('red[:4] = 0', 'missing');
+    const { asked, end, record, words } = await go({
+      program: () => block(crashing), crash: (nth) => block(nth === 1 ? change('not there', 'red[:4] = 0') : long), look: (nth) => (nth <= 2 ? found(1) : fine), redo: () => block(change('red[mask > 0.5, 1:3] = 90', 'red[mask > 0.5, 1:3] = 20')), compare: better,
+    }, { by: 'lead' });
+    expect([end.end, asked.filter(({ to }) => to === 'writer').map(({ about }) => about), record.redos.map(({ isKept }) => isKept)]).toEqual(['done', ['program', 'crash', 'crash', 'redo'], [true]]);
+    expect(record.program.map(({ code }) => code)).toEqual([long.replace('= 90', '= 20')]);
+    expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 20, 20, 255]);
+    expect([words('crash')[0]!.includes('<<<<<<< OLD'), words('crash')[1]!.includes('<<<<<<< OLD')]).toEqual([true, false]);
   });
 
   it('stops where the program wants to look, shows what it put up, and goes on with every name in memory', async () => {

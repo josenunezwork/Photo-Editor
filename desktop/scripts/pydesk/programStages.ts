@@ -20,10 +20,25 @@ export function stagesOf(program: string, untitled = WHOLE): readonly ProgramSta
   return whole.map((code) => ({ title: LINE.exec(code)?.[1]?.trim().slice(0, 120) || untitled, code: code.trimEnd() }));
 }
 
-/** An answer to a question for one stage: all of it is that stage, whatever lines it holds. */
+const CHANGE = /^<{5,}[^\n]*\n([\s\S]*?)^={5,}[ \t]*\n([\s\S]*?)^>{5,}[^\n]*$/gmu, BEGINS = /^<{5,}/gmu;
+/** The code with the changes of an answer laid in. `unfit`: some of them do not say for sure where they belong, so none is laid in. Null where the answer holds no change. */
+export function changedBy(answer: string, code: string): string | 'unfit' | null {
+  const said = answer.replaceAll('\r\n', '\n'), begun = said.match(BEGINS)?.length ?? 0, lines = code.split('\n'), plain = lines.map((line) => line.trimEnd());
+  if (!begun) return null;
+  const linesOf = (part: string): string[] => (part ? part.replace(/\n$/u, '').split('\n') : []);
+  const changes = [...said.matchAll(CHANGE)].map(([, old, made]) => {
+    const from = linesOf(old!).map((line) => line.trimEnd()), places = plain.flatMap((_, at) => (from.length && from.every((line, n) => plain[at + n] === line) ? [at] : []));
+    return { at: places.length === 1 && from.some(Boolean) ? places[0]! : -1, many: from.length, made: linesOf(made!) };
+  }).sort((a, b) => a.at - b.at);
+  if (changes.length !== begun || changes.some(({ at }, n) => at < 0 || (n > 0 && at < changes[n - 1]!.at + changes[n - 1]!.many))) return 'unfit';
+  for (const { at, made, many } of changes.reverse()) lines.splice(at, many, ...made);
+  return lines.join('\n').trimEnd();
+}
+
+/** An answer to a question for one stage: all of it is that stage, whatever lines it holds, or the changes to it. */
 export function stageIn(answer: string, before: ProgramStage): ProgramStage | null {
-  const code = programIn(answer);
-  return code === null ? null : { title: before.title, code: LINE.test(code) || !isNamedStage(before) ? code : `# stage: ${before.title}\n${code}` };
+  const changed = changedBy(answer, before.code), code = changed ?? programIn(answer);
+  return code === null || code === 'unfit' ? null : { title: before.title, code: LINE.test(code) || !isNamedStage(before) ? code : `# stage: ${before.title}\n${code}` };
 }
 
 const WORD = String.raw`[A-Za-z_]\w*`, GIVEN = new RegExp(String.raw`^[ \t]*(?:(?:def|class)[ \t]+(${WORD})|(${WORD}(?:[ \t]*,[ \t]*${WORD})*)[ \t]*=(?!=))`, 'gmu');

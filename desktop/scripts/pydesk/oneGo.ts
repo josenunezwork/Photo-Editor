@@ -61,6 +61,15 @@ export interface GoRecord {
 
 const PROGRAM_MS = 180_000, MOST_LOOKS = 6, MOST_CRASHES = 3, MOST_REDOS = 2, MOST_TEXT = 6000, MOST_CLOSE = 2, MOST_OWN_DOUBTS = 3, NO_BLOCK = 'No whole ```python block was found in that answer.';
 const onlyThis = (program: readonly ProgramStage[]): string => (program.length === 1 ? 'Write the program anew, whole, as one ```python block.' : 'Write this ONE stage anew, whole, as one ```python block. The others stay as they are.');
+/** Longer code is mended by its changes: to write again what stays takes a model longer than to find what to change. */
+const MOST_ANEW = 2000;
+const onlyChanges = (program: readonly ProgramStage[]): string => `Do not write again what stays as it is: give the changes to this ${program.length === 1 ? 'program' : 'ONE stage'}, as many as it needs, all in one \`\`\`python block, each in this form:
+<<<<<<< OLD
+the old lines, whole and letter by letter, as many as it takes for them to stand only once in the code
+=======
+the new lines
+>>>>>>> NEW
+Where most of it becomes another, write all of it anew instead, as one \`\`\`python block without these marks.`;
 
 /** Of what a cell said when it stopped, the line that names the error: before it stand lines of the program, after it may stand the help of a function. */
 const errorLine = (trouble: string): string => { const lines = trouble.split('\n'); return (lines.find((line) => /^[A-Za-z_][\w.]*(?::|$)/u.test(line)) ?? lines[0]!).replace(/^cg\.told\.WrongCall: /u, ''); };
@@ -134,6 +143,13 @@ export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep 
   let writer: 'small' | 'large' | 'lead' = 'large';
   const write = async (about: Question['about'], said: readonly Said[]): Promise<string> => { signal.throwIfAborted(); const answer = await ask({ to: 'writer', about, page: guide, said }, signal); writer = answer.by ?? writer; return answer.text; };
 
+  /** One stage as it is after a crash or a finding. The last of `said` ends with what is to be done. */
+  const writeAgain = async (about: 'crash' | 'redo', said: readonly Said[], program: readonly ProgramStage[], stage: ProgramStage): Promise<ProgramStage | null> => {
+    const ask = async (how: string): Promise<ProgramStage | null> => stageIn(await write(about, [...said, how]), stage);
+    if (stage.code.length <= MOST_ANEW) return ask(onlyThis(program));
+    return await ask(onlyChanges(program)) ?? ask(`An answer came before, and it could not be laid into the code. ${onlyThis(program)}`);
+  };
+
   /** The stages that lie in the memory of the process, in order. */
   const live: Live[] = [];
   let crashes = 0, tries = 0, looks = 0;
@@ -174,7 +190,7 @@ export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep 
         crashes += 1;
         onStep(`Stage ${at + 1} stopped and is written again`);
         const printed = result.printed.trim() ? `It printed:\n${result.printed.slice(-1500)}\n\n` : '';
-        const mended = stageIn(await write('crash', [...(isNamedStage(stage) ? [] : first), `${oneStageSaid(wish, program, at, live[at - 1]?.result.left?.names ?? [])}\n\n${printed}It stopped:\n${trouble}\n\n${onlyThis(program)}`]), stage);
+        const mended = await writeAgain('crash', [...(isNamedStage(stage) ? [] : first), `${oneStageSaid(wish, program, at, live[at - 1]?.result.left?.names ?? [])}\n\n${printed}It stopped:\n${trouble}\n`], program, stage);
         if (mended) program = program.with(at, mended);
         continue;
       }
@@ -211,11 +227,20 @@ export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep 
     if (program === null) throw new Refused('No program came back.');
     best = await runProgram(stagesOf(program));
     const isByLook = (redoFor ?? (writer === 'lead' ? 'look' : 'code')) === 'look';
+    const measuredOf = async (made: Made): Promise<Measured> => {
+      onStep(isByLook ? 'The result is measured and looked at' : 'The result is measured');
+      const raw = await eye.measure(wish, made);
+      return { ...raw, findings: [...raw.findings, ...made.own].map(placed(made.program)) };
+    };
     /** The look costs answers: where it moves nothing, it waits for the result that stands. */
     const held = async (made: Made): Promise<{ readonly measured: Measured; readonly judged: Judged }> => {
-      onStep(isByLook ? 'The result is measured and looked at' : 'The result is measured');
-      const raw = await eye.measure(wish, made), measured = { ...raw, findings: [...raw.findings, ...made.own].map(placed(made.program)) };
+      const measured = await measuredOf(made);
       return { measured, judged: isByLook ? await eye.look(wish, made, measured, signal) : { ...measured, unseen: null } };
+    };
+    /** A doubt is mended only if both say so, the look at the new result and the two beside each other: so they go side by side, and the long one ends where the short one has said no. */
+    const heldBeside = async (older: Made, newer: Made, finding: Finding): Promise<{ readonly measured: Measured; readonly judged: Judged | null }> => {
+      const measured = await measuredOf(newer), stop = new AbortController(), looking = eye.look(wish, newer, measured, AbortSignal.any([signal, stop.signal])), ended = looking.then(() => undefined, () => undefined);
+      try { return { measured, judged: await eye.compare(wish, older, newer, finding, signal) === 'better' ? await looking : null }; } finally { stop.abort(); await ended; }
     };
     let standing = await held(best);
     judged = standing.judged;
@@ -228,20 +253,20 @@ export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep 
       onStep(`Stage ${at + 1} is done again: ${findings[0]!.why}`);
       const close: Said[] = [];
       for (const one of findings.slice(0, MOST_CLOSE)) close.push(...await eye.closeUp(older, one));
-      const reply = await write('redo', [
+      const next = await writeAgain('redo', [
         ...given, 'The result now:', ...eye.wholeOf(older, findings.map(({ picture }) => picture)), ...close, ...(left ? ['What this stage left, small:', { jpeg: left.path }] : []),
-        [...words, oneStageSaid(wish, older.program, at, older.names[at - 1] ?? []), `The result was checked. What is wrong comes from this ${older.program.length === 1 ? 'program' : 'stage'}:\n${findings.map((one) => `- ${one.why} (${placeSaid(one, older.files.length)})${one.mend ? ` ${one.mend}` : ''}`).join('\n')}`, ...(inVain.has(at) ? ['It was written anew once and became no better: do it in another way.'] : []), `Mend that and leave what is right. ${onlyThis(older.program)}`].join('\n\n'),
-      ]), next = stageIn(reply, stage);
+        [...words, oneStageSaid(wish, older.program, at, older.names[at - 1] ?? []), `The result was checked. What is wrong comes from this ${older.program.length === 1 ? 'program' : 'stage'}:\n${findings.map((one) => `- ${one.why} (${placeSaid(one, older.files.length)})${one.mend ? ` ${one.mend}` : ''}`).join('\n')}`, ...(inVain.has(at) ? ['It was written anew once and became no better: do it in another way.'] : []), 'Mend that and leave what is right.'].join('\n\n'),
+      ], older.program, stage);
       if (!next || next.code === stage.code || seenCodes.has(next.code)) { told(false, next ? 'The same stage came back.' : NO_BLOCK); continue; }
       seenCodes.add(next.code);
       let newer: Made;
       try { newer = await runProgram(older.program.with(at, next)); } catch (error) { if (!(error instanceof Refused)) throw error; told(false, error.message); continue; }
-      const fresh = await held(newer), now = fresh.judged, isCertain = byCode(findings[0]!), of = (all: Judged): number => weightOf(isCertain ? all.findings.filter(byCode) : all.findings);
-      const isLess = now.unseen === null && of(now) < of(before), seen = isLess ? await eye.compare(wish, older, newer, findings[0]!, signal) : null;
+      const finding = findings[0]!, isCertain = byCode(finding), fresh = isByLook && !isCertain ? await heldBeside(older, newer, finding) : await held(newer), now = fresh.judged;
+      const of = (all: Judged): number => weightOf(isCertain ? all.findings.filter(byCode) : all.findings), isLess = now !== null && now.unseen === null && of(now) < of(before);
       // What code is certain of needs no eye to be better; it is only not to be paid for with a picture that is worse.
-      const isKept = isLess && (isCertain ? seen !== 'worse' : seen === 'better');
-      told(isKept, isKept ? 'Less speaks against it.' : isLess ? 'It was not seen to be better, or the picture was worse.' : 'No less speaks against it.');
-      if (isKept) { best = newer; standing = fresh; judged = now; }
+      const isKept = isLess && (!isCertain || await eye.compare(wish, older, newer, finding, signal) !== 'worse');
+      told(isKept, isKept ? 'Less speaks against it.' : isLess || now === null ? 'It was not seen to be better, or the picture was worse.' : 'No less speaks against it.');
+      if (isKept) { best = newer; standing = { measured: fresh.measured, judged: now }; judged = now; }
       await save();
     }
     if (!isByLook) {
