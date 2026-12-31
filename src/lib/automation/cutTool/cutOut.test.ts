@@ -4,7 +4,7 @@ import { blank } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 
 import { cutOut, type FindThing } from './cutOut';
-import { mayBeAPart } from './cutReport';
+import { needsEyes, withRimShared, type CutReport } from './cutReport';
 
 const W = 320, H = 240, signal = new AbortController().signal;
 type Is = (x: number, y: number) => boolean;
@@ -106,6 +106,12 @@ it('asks for a look, and refuses nothing, where a whole thing stands in a roomy 
   const photo = photoOf(inside(THING)), roomy: Box = { left: 0, top: 0, right: W, bottom: H }, made = await cutOut({ photo, thing: 'box', box: roomy, find: seesRed }, signal);
   if (!made.ok) throw new Error(made.say);
   near(made.report.box, THING);
-  expect([made.use, mayBeAPart(made.report), made.say.join(' ').includes('only a part of “box” was found')]).toEqual(['look', true, true]);
+  expect([made.use, needsEyes(made.report), made.say.join(' ').includes('only a part of “box” was found')]).toEqual(['look', true, true]);
   expect(made.report.doubt).toBeGreaterThan(0.5);
+});
+
+it('asks for a look, and refuses nothing, where two looks of the finder part; what is half see-through inside is still refused', () => {
+  const clean: CutReport = { by: 'finder', box: THING, cutOff: [], touches: [], pieces: 1, loose: 0, holes: 0, unsureInside: 0, filled: 0, soft: 0, ragged: 0, rim: { bitten: 0, beyond: 0, open: 0, short: 0 }, isRimShared: true, isLeftOut: false, beside: 0, empty: { side: 'top', share: 0 }, past: { side: 'top', share: 0 }, agrees: 1, unclear: 0, unclearAt: [], foot: null, doubt: 0 };
+  const judged = (more: Partial<CutReport>): unknown[] => { const { report, use } = withRimShared({ ...clean, ...more }, 'box'); return [use, needsEyes(report)]; };
+  expect([judged({}), judged({ agrees: 0.4 }), judged({ agrees: 0.4, by: 'sam' }), judged({ unsureInside: 0.3 }), judged({ agrees: 0.4, unsureInside: 0.3 })]).toEqual([['yes', false], ['look', true], ['look', false], ['no', false], ['no', true]]);
 });

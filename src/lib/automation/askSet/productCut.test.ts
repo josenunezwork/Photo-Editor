@@ -54,6 +54,6 @@ it('goes by an even ground where the cut was found by its colors alone, so that 
 });
 
 it('refuses a cut of which only a part may have been found: nobody has looked at it, and the ground may tell more', async () => {
-  const photo = painted(40, 40, () => [90, 60, 40, 255]), by = async (share: number): Promise<boolean> => (await cutProduct(photo, 'a', { left: 0, top: 0, right: 40, bottom: 40 }, { cover: () => Promise.resolve(new Uint8Array(1600)), cut: () => Promise.resolve({ ok: true, use: 'look', say: ['x'], left: 0, top: 0, pixels: photo, report: { by: 'finder', empty: { side: 'top', share } } } as never) }, new AbortController().signal)).isRefused;
-  expect([await by(0.4), await by(0.1)]).toEqual([true, false]);
+  const photo = painted(40, 40, () => [90, 60, 40, 255]), by = async (share: number, agrees = 1): Promise<boolean> => (await cutProduct(photo, 'a', { left: 0, top: 0, right: 40, bottom: 40 }, { cover: () => Promise.resolve(new Uint8Array(1600)), cut: () => Promise.resolve({ ok: true, use: 'look', say: ['x'], left: 0, top: 0, pixels: photo, report: { by: 'finder', agrees, empty: { side: 'top', share } } } as never) }, new AbortController().signal)).isRefused;
+  expect([await by(0.4), await by(0.1), await by(0.1, 0.4)]).toEqual([true, false, true]);
 });

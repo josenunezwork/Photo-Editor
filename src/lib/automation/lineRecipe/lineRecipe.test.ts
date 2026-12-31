@@ -49,9 +49,9 @@ it('is made on the most unlike of the photos it came out right on: many of one k
 });
 
 it('uses no cut of which only a part may have been found, for nobody looks at it here, and uses the same one out of a close box', async () => {
-  const photo = { width: 40, height: 40, data: new Uint8ClampedArray(6400).fill(255) }, by = async (share: number) => {
-    const cut = () => Promise.resolve({ ok: true, use: 'look', say: ['x'], thing: 'jar', left: 0, top: 0, pixels: photo, seen: photo, report: { empty: { side: 'top', share }, cutOff: [], foot: null, box: { left: 0, top: 0, right: 40, bottom: 40 }, rim: { bitten: 0 } } });
+  const photo = { width: 40, height: 40, data: new Uint8ClampedArray(6400).fill(255) }, by = async (share: number, agrees = 1) => {
+    const cut = () => Promise.resolve({ ok: true, use: 'look', say: ['x'], thing: 'jar', left: 0, top: 0, pixels: photo, seen: photo, report: { by: 'finder', agrees, empty: { side: 'top', share }, cutOff: [], foot: null, box: { left: 0, top: 0, right: 40, bottom: 40 }, rim: { bitten: 0 } } });
     return cutByMeasure({ box: { left: 0, top: 0, right: 40, bottom: 40 }, photo, words: 'the jar' }, { cut, cutout: vi.fn() } as never, new AbortController().signal);
   };
-  expect([(await by(0.4)).ok, (await by(0.1)).ok]).toEqual([false, true]);
+  expect([(await by(0.4)).ok, (await by(0.1)).ok, (await by(0.1, 0.4)).ok]).toEqual([false, true, false]);
 });
