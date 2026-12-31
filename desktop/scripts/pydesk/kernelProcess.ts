@@ -1,0 +1,143 @@
+/** The desk's Python as a process of its own: started in the lock, given cells, and ended from outside when a cell runs over its time or memory. */
+import { execFile, spawn } from 'node:child_process';
+
+import { isRecord } from '@/lib/guards';
+
+import { messageReader, writtenMessage, type Block, type Message } from './frames';
+import { lockedPython } from './lockedPython';
+
+export interface CellLimits { /** Of the cell's own work: while the app works for it the clock stands still. */ readonly ms: number; readonly mb: number }
+interface Shown { readonly width: number; readonly height: number }
+export interface PictureTold extends Shown { /** The cell's word for it, to be held against the pixels. */ readonly print: string }
+export interface KernelCall { readonly tool: string; readonly args: unknown; readonly pictures: readonly PictureTold[]; /** Has the pixels sent up, once. */ readonly pixels: () => Promise<readonly Block[]> }
+export type KernelAnswer = { readonly ok: true; readonly value: unknown; readonly blocks: readonly Uint8Array[] } | { readonly ok: false; readonly why: string };
+export interface CellView extends Shown { readonly at: readonly number[]; readonly scale: number; readonly jpeg: Block }
+export type Stopped = 'time' | 'memory' | 'crash';
+export interface CellEnd {
+  /** Null where the cell ran to its end, in an error or not. After any other end the process is gone. */
+  readonly stopped: Stopped | null;
+  readonly why: string | null;
+  readonly printed: string;
+  readonly views: readonly CellView[];
+  /** Its own work, without that of the app. */
+  readonly ms: number;
+  readonly goals: readonly string[] | null;
+  readonly asked: string | null;
+  readonly finished: { readonly files: readonly string[]; readonly note: string } | null;
+}
+export interface Kernel {
+  readonly isOver: () => boolean;
+  /** One cell at a time. */
+  readonly run: (cell: number, code: string, limits: CellLimits, serve: (call: KernelCall, signal: AbortSignal) => Promise<KernelAnswer>) => Promise<CellEnd>;
+  readonly close: () => Promise<void>;
+}
+
+const START_MS = 60_000, LOOK_MS = 250, MOST_PRINTED = 250_000, MOST_VIEWS = 6, MOST_JPEG = 20_000_000, MOST_PIXELS = 200_000_000, MOST_PICTURES = 4;
+const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
+const isText = (value: unknown): value is string => typeof value === 'string';
+
+function picturesOf(value: unknown): readonly PictureTold[] {
+  if (!Array.isArray(value) || value.length > MOST_PICTURES) throw new Error('A call has no list of pictures.');
+  return value.map((one: unknown) => {
+    if (!isRecord(one) || !isCount(one.width) || !isCount(one.height) || one.width * one.height > MOST_PIXELS || !isText(one.print) || !/^[0-9a-f]{64}$/u.test(one.print)) throw new Error('A call has a picture that cannot be.');
+    return { width: one.width, height: one.height, print: one.print };
+  });
+}
+function viewOf({ at, height, scale, width }: Message, [jpeg]: readonly Block[]): CellView {
+  if (!jpeg || jpeg.length > MOST_JPEG || !isCount(width) || !isCount(height) || typeof scale !== 'number' || !Array.isArray(at) || at.length !== 4 || !at.every((one): one is number => Number.isSafeInteger(one))) throw new Error('A view cannot be read.');
+  return { width, height, at, scale, jpeg };
+}
+function finishedOf(value: unknown): CellEnd['finished'] {
+  if (!isRecord(value) || !Array.isArray(value.files)) return null;
+  return { files: value.files.filter(isText), note: isText(value.note) ? value.note : '' };
+}
+
+/** In MB, or null where the process is gone. */
+const memoryOf = (pid: number): Promise<number | null> => new Promise((done) => {
+  execFile('/bin/ps', ['-o', 'rss=', '-p', pid.toString()], (error, said) => { const kb = Number(said.trim()); done(error || !kb ? null : kb / 1024); });
+});
+
+/** Runs only while the cell itself works. */
+function workClock(most: number, onOver: () => void): { readonly goOn: () => void; readonly rest: () => number } {
+  let used = 0, since: number | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    goOn: () => { since = performance.now(); timer = setTimeout(onOver, Math.max(1, most - used)); },
+    rest: () => { clearTimeout(timer); if (since !== null) used += performance.now() - since; since = null; return used; },
+  };
+}
+
+/** `folder`: the request's, with `work/.tmp` in it. */
+export async function startKernel(folder: string, env?: string): Promise<Kernel> {
+  const how = lockedPython(folder, env), child = spawn(how.command, how.args, { cwd: how.cwd, env: how.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  let isOver = false, beside = '', broken = '', hear: ((message: Message, blocks: readonly Block[]) => void) | null = null, leave: (() => void) | null = null;
+  const gone = new Promise<void>((done) => {
+    const end = (): void => { isOver = true; done(); leave?.(); };
+    child.once('close', end);
+    child.once('error', ({ message }) => { beside += message; end(); });
+  });
+  const kill = (): Promise<void> => { child.kill('SIGKILL'); return gone; };
+  const read = messageReader((message, blocks) => { hear?.(message, blocks); });
+  child.stdout.on('data', (piece: Buffer) => {
+    if (broken) return;
+    try { read(piece); } catch (error) { broken = error instanceof Error ? error.message : String(error); void kill(); }
+  });
+  child.stderr.setEncoding('utf8').on('data', (piece: string) => { beside = (beside + piece).slice(-4000); });
+  // It may end while something is written to it; `close` says so.
+  child.stdin.on('error', () => undefined);
+  const tell = (message: Message, blocks?: readonly Uint8Array[]): void => { for (const part of writtenMessage(message, blocks)) child.stdin.write(part); };
+  const reason = (): string => [broken, beside.trim()].filter(Boolean).join('\n') || 'The Python ended by itself.';
+
+  await new Promise<void>((done, fail) => {
+    const timer = setTimeout(() => { void kill(); }, START_MS);
+    hear = ({ is }) => { if (is === 'ready') { clearTimeout(timer); hear = null; leave = null; done(); } };
+    leave = () => { clearTimeout(timer); fail(new Error(`The desk's Python did not start. ${reason()}`)); };
+  });
+
+  return {
+    isOver: () => isOver,
+    close: async () => { if (!isOver) await kill(); },
+    run: (cell, code, limits, serve) => new Promise((done) => {
+      const views: CellView[] = [], serving = new AbortController();
+      let printed = '', stopped: Stopped = 'crash', sent: ((blocks: readonly Block[]) => void) | null = null, isLooking = false;
+      const stop = (why: Stopped): void => { stopped = why; void kill(); }, clock = workClock(limits.ms, () => { stop('time'); });
+      const looks = setInterval(() => {
+        if (isLooking) return;
+        isLooking = true;
+        void memoryOf(child.pid!).then((mb) => { isLooking = false; if (mb !== null && mb > limits.mb && !serving.signal.aborted) stop('memory'); });
+      }, LOOK_MS);
+      const end = (of: Pick<CellEnd, 'stopped' | 'why'> & Partial<CellEnd>): void => {
+        const ms = clock.rest();
+        clearInterval(looks); hear = null; leave = null; serving.abort();
+        done({ printed, views, ms, goals: null, asked: null, finished: null, ...of });
+      };
+      leave = () => {
+        const over = { time: `The cell ran over its ${limits.ms / 1000} seconds and was stopped.`, memory: `The cell took more than its ${limits.mb} MB of memory and was stopped.`, crash: reason() };
+        end({ stopped, why: over[stopped] });
+      };
+      const answer = async (call: unknown, asked: Omit<KernelCall, 'pixels'>): Promise<void> => {
+        clock.rest();
+        const pixels = (): Promise<readonly Block[]> => new Promise((come, fail) => {
+          sent = come;
+          serving.signal.addEventListener('abort', () => { fail(new Error('The cell has ended.')); }, { once: true });
+          tell({ is: 'send', call });
+        });
+        const said = await serve({ ...asked, pixels }, serving.signal).catch((): KernelAnswer => ({ ok: false, why: 'The tool failed.' }));
+        if (serving.signal.aborted) return;
+        if (said.ok) tell({ is: 'answer', call, ok: true, value: said.value }, said.blocks); else tell({ is: 'answer', call, ok: false, why: said.why });
+        clock.goOn();
+      };
+      hear = (message, blocks) => {
+        const { args, asked, call, goals, is, text, tool, why } = message;
+        if (is === 'printed') { if (isText(text) && printed.length < MOST_PRINTED) printed += text; }
+        else if (is === 'view') { if (views.length < MOST_VIEWS) views.push(viewOf(message, blocks)); }
+        else if (is === 'call' && isText(tool)) void answer(call, { tool, args, pictures: picturesOf(message.pictures) });
+        else if (is === 'pictures') { sent?.(blocks); sent = null; }
+        else if (is === 'done') end({ stopped: null, why: isText(why) ? why : null, goals: Array.isArray(goals) ? goals.filter(isText) : null, asked: isText(asked) ? asked : null, finished: finishedOf(message.finished) });
+        else throw new Error('The Python said something unknown.');
+      };
+      if (isOver) { leave(); return; }
+      tell({ is: 'cell', cell, code });
+      clock.goOn();
+    }),
+  };
+}

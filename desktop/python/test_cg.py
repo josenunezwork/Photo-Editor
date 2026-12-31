@@ -1,0 +1,48 @@
+"""What cg does without the app. Run: .tmp/pydesk/env/bin/python -B -m unittest discover -s desktop/python"""
+import os
+import tempfile
+import unittest
+
+import numpy as np
+from PIL import Image
+
+import cg
+
+
+class Files(unittest.TestCase):
+    def setUp(self):
+        self.was, self.at = os.getcwd(), tempfile.TemporaryDirectory()
+        os.chdir(self.at.name)
+
+    def tearDown(self):
+        os.chdir(self.was)
+        self.at.cleanup()
+
+    def test_a_picture_comes_back_as_it_was_saved(self):
+        img = np.random.default_rng(1).integers(0, 256, (9, 14, 4), np.uint8)
+        for name in ('a.png', 'a.tif'):
+            np.testing.assert_array_equal(cg.open(cg.save(img, name)), img)
+
+    def test_a_photo_on_its_side_is_opened_upright(self):
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        Image.new('RGB', (30, 20), (200, 10, 10)).save('side.jpg', exif=exif)
+        self.assertEqual(cg.open('side.jpg').shape, (30, 20, 4))
+
+    def test_sixteen_bits_keep_their_light(self):
+        Image.fromarray(np.full((5, 5), 32896, np.uint16)).save('deep.png')
+        self.assertEqual(cg.open('deep.png')[0, 0].tolist(), [128, 128, 128, 255])
+
+    def test_see_through_parts_are_white_in_a_jpg(self):
+        cg.save(np.zeros((16, 16, 4), np.uint8), 'clear.jpg')
+        self.assertGreater(cg.open('clear.jpg')[..., :3].min(), 250)
+
+    def test_a_wrong_name_or_picture_is_told_with_help(self):
+        img = np.zeros((4, 4, 4), np.uint8)
+        for given in ((img, '../a.png'), (img, 'a.exe'), (img[..., :3], 'a.png'), (img / 255, 'a.png'), (np.full((4, 4), 2.0), 'a.png')):
+            with self.assertRaisesRegex(cg.WrongCall, 'A plain name without a folder'):
+                cg.save(*given)
+
+
+if __name__ == '__main__':
+    unittest.main()

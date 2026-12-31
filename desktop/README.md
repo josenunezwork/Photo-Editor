@@ -126,6 +126,17 @@ utility processes and opens Prepare's page as a hidden window with a session of 
 four modules that need more than the app has: `vite-node` workers, Playwright, Vite and `import.meta.url`. The package
 does not carry the bundle yet.
 
+## The Python desk (no door yet)
+
+`scripts/pydesk/` runs cells of Python for a request in one locked process, with `python/cg/` as the only package of our own; nothing in the app starts it. macOS only.
+
+```sh
+desktop/python/setup.sh                                   # needs uv and Python 3.12; pinned packages from PyPI into .tmp/pydesk/env
+npx vitest run --root desktop scripts/pydesk/pyDesk.test.ts
+.tmp/pydesk/env/bin/python -B -m unittest discover -s desktop/python
+npx vite-node desktop/scripts/pydesk/tryOnSample.ts       # the real cut-out on a sample photo, and the times
+```
+
 ## Native segmentation models
 
 The same `desktop.json` can let the app run segmentation models on the Mac GPU. Each model runs as a

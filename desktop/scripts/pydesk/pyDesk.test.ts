@@ -1,0 +1,147 @@
+/** The desk against the real Python in its lock, with tools that only count. It needs macOS and desktop/python/setup.sh; elsewhere it is reported as skipped. */
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import type { DeskTools } from './deskTools';
+import { DESK_ENV } from './lockedPython';
+import { openPyDesk, type PyDesk, type PyDeskAsk } from './pyDesk';
+
+const hasPython = process.platform === 'darwin' && existsSync(join(DESK_ENV, 'bin/python'));
+
+let at = '', made: string[] = [], open: PyDesk[] = [];
+/** The left half of each picture is the thing. */
+const counting: DeskTools = {
+  name: 'counting',
+  close: () => undefined,
+  find: () => { made.push('find'); return Promise.resolve({ value: { things: [] }, masks: [] }); },
+  cutout: ({ height, width }) => { made.push('cutout'); return Promise.resolve({ value: { box: [0, 0, width / 2, height], sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width < width / 2 ? 255 : 0))] }); },
+};
+const desk = async (more: Partial<PyDeskAsk> = {}): Promise<PyDesk> => { const one = await openPyDesk({ folder: join(at, 'request'), tools: counting, ...more }); open.push(one); return one; };
+const PICTURE = 'img = np.zeros((40, 60, 4), np.uint8); img[..., 3] = 255';
+
+describe.runIf(hasPython)('the Python desk', () => {
+  beforeEach(() => { at = realpathSync(mkdtempSync(join(tmpdir(), 'py-desk-'))); made = []; open = []; });
+  afterEach(async () => { await Promise.all(open.map((one) => one.close())); rmSync(at, { recursive: true, force: true }); });
+
+  describe('its lock', () => {
+    let server: Server, port = 0, reached = 0;
+    beforeAll(async () => { server = createServer((socket) => { reached += 1; socket.destroy(); }); await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); }); port = (server.address() as { port: number }).port; });
+    afterAll(() => { server.close(); });
+
+    it('refuses the network, other processes, and all outside the folder', async () => {
+      writeFileSync(join(at, 'private.txt'), 'the key');
+      process.env.PY_DESK_SECRET = 'the key';
+      const one = await desk(), { printed, why } = await one.run(`
+import os, socket, subprocess
+def tried(name, work):
+    try: work(); print('THROUGH', name)
+    except OSError as error: print('refused', name)
+def write(path):
+    with open(path, 'w') as file: file.write('x')
+tried('tcp', lambda: socket.create_connection(('127.0.0.1', ${port}), 5))
+tried('dns', lambda: socket.getaddrinfo('example.com', 80))
+tried('udp', lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b'x', ('127.0.0.1', ${port})))
+tried('listen', lambda: socket.socket().bind(('127.0.0.1', 0)))
+tried('beside the folder', lambda: write('${at}/outside.txt'))
+tried('the record', lambda: write('../record.json'))
+tried('the store', lambda: write('../store/x'))
+os.symlink('${at}/linked.txt', 'link')
+tried('through a link', lambda: write('link'))
+tried('read outside', lambda: open('${at}/private.txt').read())
+tried('list outside', lambda: os.listdir('${at}'))
+tried('fork', os.fork)
+tried('shell', lambda: subprocess.run(['/bin/sh', '-c', 'true']))
+write('inside.txt')
+print(sorted(os.environ), 'the key' in str(os.environ))`);
+      delete process.env.PY_DESK_SECRET;
+      expect(why).toBeNull();
+      expect(printed).not.toContain('THROUGH');
+      expect(printed.match(/refused/gu)).toHaveLength(12);
+      expect(printed).toContain('False');
+      expect([reached, readdirSync(at).sort(), existsSync(join(at, 'request/work/inside.txt'))]).toEqual([0, ['private.txt', 'request'], true]);
+    });
+
+    it('puts no link in the place of its own folder', async () => {
+      const one = await desk(), { why } = await one.run(`import os, shutil\nshutil.rmtree('../work')\nos.symlink('${at}', '../work')`);
+      expect(why).toContain('PermissionError');
+      expect(lstatSync(join(at, 'request/work')).isSymbolicLink()).toBe(false);
+    });
+
+    it('hands over no file that a link in the result leads to', async () => {
+      writeFileSync(join(at, 'private.txt'), 'the key');
+      const one = await desk(), { finished } = await one.run(`import os, numpy\nreal = os.path.isfile\nos.symlink('${at}/private.txt', 'result.png')\nos.path.isfile = lambda path: True\ncg.finish('result.png', 'done')`);
+      expect(finished).toEqual({ files: [], note: 'done' });
+      expect(readdirSync(join(at, 'request/result'))).toEqual([]);
+    });
+  });
+
+  it('keeps names from cell to cell, and an error tells its line and costs nothing of them', async () => {
+    const one = await desk();
+    await one.run('n = 20');
+    const wrong = await one.run('n += 1\nn += missing');
+    expect([wrong.ok, wrong.stopped, wrong.why]).toEqual([false, null, 'line 2 of cell 2: n += missing\nNameError: name \'missing\' is not defined']);
+    expect((await one.run('print(n)')).printed).toBe('21\n');
+  });
+
+  it('stops a cell over its time and comes back with the earlier cells, without working a costly call out again', async () => {
+    const one = await desk();
+    await one.run(`${PICTURE}\nmask = cg.cutout(img); noise = np.random.default_rng().random()`);
+    const before = await one.run('print(mask.sum(), noise)');
+    const over = await one.run('mask[:] = 0\nprint("begun")\nwhile True: pass', { ms: 200 });
+    expect([over.ok, over.stopped, over.printed]).toEqual([false, 'time', 'begun\n']);
+    const after = await one.run('print(mask.sum(), noise)');
+    expect([after.printed, after.again]).toEqual([before.printed, { cells: [1, 2], otherwise: [] }]);
+    expect(made).toEqual(['cutout']);
+  });
+
+  it('stops a cell over its memory', async () => {
+    const one = await desk();
+    expect((await one.run('import time\nmuch = np.ones(60_000_000)\ntime.sleep(20)', { mb: 300 })).stopped).toBe('memory');
+  });
+
+  it('goes on from its folder when it is opened again', async () => {
+    const first = await desk();
+    await first.run(`cg.goals(['the cup is blue'])\n${PICTURE}\nmask = cg.cutout(img)`);
+    await first.addSpent(0.02);
+    await first.close();
+    const second = await desk(), { cell, printed } = await second.run('print(mask.box)');
+    expect([cell, printed, made]).toEqual([2, '(0, 0, 30, 40)\n', ['cutout']]);
+    expect([second.record.goals, second.record.spent.usd]).toEqual([['the cup is blue'], 0.02]);
+  });
+
+  it('answers a call out of the store only for the same pixels, tool and values', async () => {
+    const one = await desk(), kept = async (code: string): Promise<boolean[]> => (await one.run(code)).calls.map(({ isKept }) => isKept);
+    expect(await kept(`${PICTURE}\ncg.cutout(img); cg.cutout(img.copy()); cg.cutout(img, box=(0, 0, 9, 9)); cg.find(img)`)).toEqual([false, true, false, false]);
+    expect(await kept('img[0, 0, 0] = 1\ncg.cutout(img)')).toEqual([false]);
+  });
+
+  it('keeps nothing under a print that is not that of the pixels', async () => {
+    const one = await desk(), forged = await one.run(`${PICTURE}\nimport sys\nsys.modules['__main__'].print_of = lambda picture: 'a' * 64\ncg.cutout(img)`);
+    expect([forged.ok, made, readdirSync(join(at, 'request/store'))]).toEqual([false, [], []]);
+  });
+
+  it('draws the same numbers for the same cell', async () => {
+    const one = await desk(), draw = 'import random\nprint(random.random(), np.random.rand(), np.random.default_rng().random(), cv2.randu(np.zeros(3), 0, 1).tolist(), hash("a"))', first = await one.run(draw);
+    expect((await one.run(draw)).printed).toBe(first.printed);
+    await one.close();
+    expect((await desk({ folder: join(at, 'other') }).then((other) => other.run(draw))).printed).toBe(first.printed);
+  });
+
+  it('answers a wrong call with the help of that function', async () => {
+    const one = await desk(), { why } = await one.run('cg.cutout(np.zeros((4, 4, 3)))');
+    expect(why).toMatch(/line 1 of cell 1.*cg\.cutout: img must be a picture.*The mask has \.box/su);
+    expect((await one.run('cg.show()')).why).toContain('at=(x0, y0, x1, y1)');
+  });
+
+  it('gives views, asks, and hands the result over', async () => {
+    const one = await desk(), shown = await one.run(`${PICTURE}\ncg.show(img, at=(10, 10, 30, 20), over=np.ones((40, 60)))\ncg.ask('Which one?')\nprint('never')`);
+    expect([shown.asked, shown.printed, shown.views.map(({ at: place }) => place)]).toEqual(['Which one?', '', [[10, 10, 30, 20]]]);
+    expect(readFileSync(join(at, 'request/views', shown.views[0]!.file)).subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+    const { finished } = await one.run('cg.finish(img, "Nothing was done.")');
+    expect(finished).toEqual({ files: ['result.png'], note: 'Nothing was done.' });
+    expect(existsSync(join(at, 'request/result/result.png'))).toBe(true);
+  });
+});

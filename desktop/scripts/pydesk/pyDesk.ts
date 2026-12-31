@@ -1,0 +1,184 @@
+/**
+ * The Python desk: hard work on photos in stages, each a cell of Python in one locked process that lasts for the request. The request's folder is
+ * its record: `given` (the photos), `cells` (each one and what it returned), `views`, `store` (what costly calls gave), `result`, `record.json`,
+ * and `work`, the only place where the Python may write. A process that is gone comes back by running the earlier cells again, out of the store.
+ */
+import { constants } from 'node:fs';
+import { copyFile, mkdir, open, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+
+import type { Pixels } from '@/lib/automation/askChain/types';
+import { isRecord } from '@/lib/guards';
+
+import { callDigest, deskStore, pictureDigest, type DeskAnswer } from './deskStore';
+import { toldFailure, type DeskTools, type Place } from './deskTools';
+import { startKernel, type CellEnd, type CellLimits, type Kernel, type KernelAnswer, type KernelCall, type Stopped } from './kernelProcess';
+
+export interface DeskRecord {
+  readonly is: 'creative-gates-python-desk'; readonly version: 1;
+  goals: readonly string[];
+  findings: readonly { readonly cell: number; readonly text: string }[];
+  /** `cellMs`: the cells' own work; `toolMs`: that of the app's tools; `usd`: what models cost, as whoever asks them says. */
+  spent: { cellMs: number; toolMs: number; usd: number };
+  finished: { readonly cell: number; readonly files: readonly string[]; readonly note: string } | null;
+}
+export interface CellResult {
+  readonly cell: number;
+  readonly ok: boolean;
+  readonly stopped: Stopped | null;
+  readonly why: string | null;
+  /** Cut short in the middle. */
+  readonly printed: string;
+  readonly views: readonly { readonly file: string; readonly width: number; readonly height: number; readonly at: readonly number[]; readonly scale: number }[];
+  readonly calls: readonly { readonly tool: string; readonly isKept: boolean; readonly ms: number; /** For the app, not for the cell. */ readonly wrong?: string }[];
+  readonly goals: readonly string[] | null;
+  readonly asked: string | null;
+  readonly finished: CellEnd['finished'];
+  readonly ms: number;
+  readonly limits: CellLimits;
+  /** The process had to come back before this cell: the cells that ran again, and those that ended otherwise than the first time. */
+  readonly again?: { readonly cells: readonly number[]; readonly otherwise: readonly number[] };
+}
+export interface PyDeskAsk {
+  readonly folder: string;
+  /** Copied into the folder once; cg opens them by their names. */
+  readonly photos?: readonly string[];
+  readonly tools: DeskTools;
+  /** One store for several requests; without it the request has its own. */
+  readonly store?: string;
+  readonly limits?: Partial<CellLimits>;
+  /** The Python environment, where it is not the one that desktop/python/setup.sh makes. */
+  readonly env?: string;
+}
+export interface PyDesk {
+  readonly record: Readonly<DeskRecord>;
+  readonly run: (code: string, limits?: Partial<CellLimits>) => Promise<CellResult>;
+  readonly addFinding: (cell: number, text: string) => Promise<void>;
+  readonly addSpent: (usd: number) => Promise<void>;
+  readonly close: () => Promise<void>;
+}
+
+const LIMITS: CellLimits = { ms: 60_000, mb: 6000 }, FOLDERS = ['given', 'cells', 'views', 'store', 'result', 'work'] as const;
+/** A tool that does not come back would hold the cell for good. */
+const TOOL_MS = 300_000;
+/** On a busy Mac a cell may need longer than it did. */
+const AGAIN = 3;
+const HEAD = 6000, TAIL = 2000, MOST_WORDS = 200, PLAIN_NAME = /^[^/\\\0.][^/\\\0]{0,200}$/u;
+
+const numbered = (cell: number): string => cell.toString().padStart(3, '0');
+const cutShort = (text: string): string => (text.length <= HEAD + TAIL ? text : `${text.slice(0, HEAD)}\n… ${text.length - HEAD - TAIL} letters left out …\n${text.slice(-TAIL)}`);
+
+/** What a cell asks for is held to the form cg gives it: these two tools and nothing else. */
+function askedOf({ args, pictures: [picture, ...more], tool }: KernelCall): { readonly tool: 'find' | 'cutout'; readonly args: { readonly words: string | null; readonly box: Place | null }; readonly picture: NonNullable<KernelCall['pictures'][0]> } | null {
+  if (!isRecord(args) || !picture || more.length) return null;
+  const { box = null, words } = args;
+  if (words !== null && (typeof words !== 'string' || !words || words.length > MOST_WORDS)) return null;
+  if (tool === 'find' && box === null) return { tool, args: { words, box }, picture };
+  if (tool !== 'cutout') return null;
+  if (box === null) return { tool, args: { words, box }, picture };
+  if (!Array.isArray(box) || box.length !== 4 || !box.every((one): one is number => Number.isSafeInteger(one) && Number(one) >= 0)) return null;
+  const [x0, y0, x1, y1] = box as unknown as Place;
+  return x0 < x1 && y0 < y1 && x1 <= picture.width && y1 <= picture.height ? { tool, args: { words, box: [x0, y0, x1, y1] }, picture } : null;
+}
+
+async function inTime<T>(work: (signal: AbortSignal) => Promise<T>, stop: AbortSignal): Promise<T> {
+  const signal = AbortSignal.any([stop, AbortSignal.timeout(TOOL_MS)]);
+  let leave = (): void => undefined;
+  const ended = new Promise<never>((_, fail) => { leave = () => { fail(new Error('The tool did not answer in time.')); }; signal.addEventListener('abort', leave, { once: true }); });
+  try { return await Promise.race([work(signal), ended]); } finally { signal.removeEventListener('abort', leave); }
+}
+
+/** A file that a cell made, never what a link in its place leads to. */
+async function takeOut(from: string, to: string): Promise<boolean> {
+  const file = await open(from, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+  if (!file) return false;
+  try { if (!(await file.stat()).isFile()) return false; await writeFile(to, await file.readFile()); return true; } finally { await file.close(); }
+}
+
+async function layWhole(path: string, value: object): Promise<void> { await writeFile(`${path}.part`, `${JSON.stringify(value, null, 1)}\n`); await rename(`${path}.part`, path); }
+
+/** A new request, or one that lies in the folder already: that one goes on where it ended. */
+export async function openPyDesk({ env, folder, limits: own, photos = [], store: storeFolder, tools }: PyDeskAsk): Promise<PyDesk> {
+  for (const one of FOLDERS) await mkdir(join(folder, one), { recursive: true });
+  const home = await realpath(folder), at = (...parts: readonly string[]): string => join(home, ...parts), store = deskStore(storeFolder ?? at('store')), limits = { ...LIMITS, ...own };
+  for (const photo of photos) await copyFile(photo, at('given', basename(photo)), constants.COPYFILE_FICLONE);
+  const record: DeskRecord = await readFile(at('record.json'), 'utf8').then((text) => JSON.parse(text) as DeskRecord, () => ({ is: 'creative-gates-python-desk', version: 1, goals: [], findings: [], spent: { cellMs: 0, toolMs: 0, usd: 0 }, finished: null }));
+  const save = (): Promise<void> => layWhole(at('record.json'), record);
+
+  /** The cells that ran to their end, in order: what the state in memory is made of. A stopped one left nothing. */
+  const ran: { readonly cell: number; readonly code: string; readonly ok: boolean; readonly limits: CellLimits }[] = [];
+  const there = (await readdir(at('cells'))).sort();
+  for (const name of there.filter((one) => one.endsWith('.json'))) {
+    const { cell, limits: most, ok, stopped } = JSON.parse(await readFile(at('cells', name), 'utf8')) as CellResult;
+    if (!stopped) ran.push({ cell, ok, limits: most, code: await readFile(at('cells', `${numbered(cell)}.py`), 'utf8') });
+  }
+  let last = Math.max(0, ...there.map((name) => parseInt(name, 10) || 0)), isBusy = false, isClosed = false;
+
+  const serveInto = (calls: CellResult['calls'][number][]) => async (call: KernelCall, stop: AbortSignal): Promise<KernelAnswer> => {
+    const from = performance.now(), tell = (isKept: boolean, wrong?: string): void => { const ms = Math.round(performance.now() - from); record.spent.toolMs += ms; calls.push({ tool: call.tool, isKept, ms, ...(wrong ? { wrong } : {}) }); };
+    const asked = askedOf(call);
+    if (!asked) { tell(false, 'No such call.'); return { ok: false, why: 'The app has no such tool, or not with these values.' }; }
+    const { args, picture: { height, print, width }, tool } = asked, key = callDigest({ tools: tools.name, tool, args, pictures: [print] });
+    const answered = ({ masks, value }: DeskAnswer): KernelAnswer => ({ ok: true, value, blocks: masks });
+    const kept = await store.read(key);
+    if (kept) { tell(true); return answered(kept); }
+    try {
+      const [bytes] = await call.pixels();
+      // A cell's word for a picture is not taken: an answer kept under the print of another photo would be given out for that one.
+      if (!bytes || bytes.length !== width * height * 4 || pictureDigest(width, height, bytes) !== print) throw new Error('The pixels are not those of the print.');
+      const photo: Pixels = { width, height, data: new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.length) };
+      const made = await inTime((signal) => tools[tool](photo, args, signal), stop);
+      if (made.masks.some(({ length }) => length !== width * height)) throw new Error('A mask is not as large as its picture.');
+      await store.keep(key, made);
+      tell(false);
+      return answered(made);
+    } catch (error) { tell(false, error instanceof Error ? error.message : String(error)); return { ok: false, why: toldFailure(error) }; }
+  };
+
+  let kernel: Kernel | null = null;
+  /** The Python with the state of all cells so far. Its own folder begins empty, or a cell would find there what only a later one made. */
+  const bringBack = async (): Promise<{ readonly kernel: Kernel; readonly again?: NonNullable<CellResult['again']> }> => {
+    if (kernel && !kernel.isOver()) return { kernel };
+    await rm(at('work'), { recursive: true, force: true });
+    await mkdir(at('work', '.tmp'), { recursive: true });
+    const fresh = await startKernel(home, env), otherwise: number[] = [];
+    for (const { cell, code, limits: most, ok } of ran) {
+      const { stopped, why } = await fresh.run(cell, code, { ...most, ms: most.ms * AGAIN }, serveInto([]));
+      if (stopped) { await fresh.close(); throw new Error(`The desk could not come back: cell ${cell} did not run to its end again. ${why ?? ''}`); }
+      if ((why === null) !== ok) otherwise.push(cell);
+    }
+    kernel = fresh;
+    return { kernel, ...(ran.length ? { again: { cells: ran.map(({ cell }) => cell), otherwise } } : {}) };
+  };
+  await save();
+  await bringBack();
+
+  const runCell = async (code: string, most: CellLimits): Promise<CellResult> => {
+    const { again, kernel: ready } = await bringBack(), cell = last += 1, calls: CellResult['calls'][number][] = [];
+    await writeFile(at('cells', `${numbered(cell)}.py`), code);
+    const { asked, finished, goals, ms, printed, stopped, views, why } = await ready.run(cell, code, most, serveInto(calls)), shown: CellResult['views'][number][] = [], files: string[] = [];
+    for (const [n, { jpeg, ...view }] of views.entries()) { const file = `${numbered(cell)}-${n + 1}.jpg`; await writeFile(at('views', file), jpeg); shown.push({ file, ...view }); }
+    for (const name of finished?.files ?? []) if (PLAIN_NAME.test(name) && await takeOut(at('work', name), at('result', name))) files.push(name);
+    const result: CellResult = { cell, ok: !stopped && why === null, stopped, why, printed: cutShort(printed), views: shown, calls, goals, asked, finished: finished && { files, note: finished.note }, ms: Math.round(ms * 100) / 100, limits: most, ...(again ? { again } : {}) };
+    record.spent.cellMs += Math.round(ms);
+    if (goals) record.goals = goals;
+    if (result.finished) record.finished = { cell, ...result.finished };
+    await layWhole(at('cells', `${numbered(cell)}.json`), result);
+    await save();
+    if (!stopped) ran.push({ cell, code, ok: result.ok, limits: most });
+    return result;
+  };
+
+  return {
+    record,
+    run: async (code, given) => {
+      if (isClosed) throw new Error('The desk is closed.');
+      if (isBusy) throw new Error('The desk runs one cell at a time.');
+      isBusy = true;
+      try { return await runCell(code, { ...limits, ...given }); } finally { isBusy = false; }
+    },
+    addFinding: async (cell, text) => { record.findings = [...record.findings, { cell, text }]; await save(); },
+    addSpent: async (usd) => { record.spent.usd += usd; await save(); },
+    close: async () => { isClosed = true; tools.close(); await kernel?.close(); },
+  };
+}
