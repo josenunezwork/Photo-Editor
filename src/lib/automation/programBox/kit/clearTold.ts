@@ -14,6 +14,11 @@ const WIPED = 0.55, GRAIN = 1.2;
 /** A piece of the thing left standing: it ran on over the rim of the place, with no more of a step than the first, and now it breaks off there with more than the second, in steps of a logarithm; along so many pixels, in shares of the place's length and at least. */
 const RAN_ON = 0.12, BREAKS = 0.4, ALONG = 0.012, LEAST_ALONG = 8;
 
+/** A rest of the shadow, or of the thing's own dark rim, just outside of the place: read so many pixels out of it, it is that much darker, in steps of a logarithm, than the place and than what lies farther out, along such a share of the rim and in so many stretches of it at least. */
+const JUST_OUT = 3, DARKER = 0.07, AROUND_IT = 0.13, STRETCHES = 5;
+/** Farther out lies the same ground as in the place: in each color no more than that apart. Between the place and a thing that stays it may be dark. */
+const SAME = 0.12;
+
 type Place = readonly [number, number, number, number];
 const middleOf = (all: number[]): number => all.sort((one, other) => one - other)[all.length >> 1] ?? 0;
 
@@ -28,15 +33,16 @@ function changedIn({ data: one }: Pixels, { data: other }: Pixels): Changed {
 }
 
 /** A place that shows: `share` lighter, below 0 darker, than the ground around it; `grain`: what it has of the ground's own; `piece`: where something is cut off at its rim. */
-export interface Patch { readonly place: Place; readonly share: number | null; readonly grain: number | null; readonly piece: Place | null }
+export interface Patch { readonly place: Place; readonly share: number | null; readonly grain: number | null; readonly piece: Place | null; /** Around how much of it a dark rim still stands. */ readonly rim: number | null }
 
 /** What shows where `after` differs from `before`, a line for each place; nothing where all is well. */
 export const patchesTold = (before: Pixels, after: Pixels): string[] => patchesIn(before, after).map(toldOf);
-function toldOf({ grain, piece, place, share }: Patch): string {
+function toldOf({ grain, piece, place, rim, share }: Patch): string {
   const says: string[] = [];
   if (share !== null) says.push(`is ${Math.abs(share * 100).toFixed(0)} % ${share < 0 ? 'darker' : 'lighter'} than the ground around it`);
   if (grain !== null) says.push(`has only ${(grain * 100).toFixed(0)} % of its grain, so it looks smooth`);
   if (piece) says.push(`cuts something off at [${piece.join(', ')}]: if that is a piece of what goes, it belongs inside`);
+  if (rim !== null) says.push(`has a dark edge left around ${(rim * 100).toFixed(0)} % of it: a rest of the shadow of what went, so mark that shadow too`);
   return `the place [${place.join(', ')}] ${says.join(', and ')}`;
 }
 export function patchesIn(before: Pixels, after: Pixels): Patch[] {
@@ -63,8 +69,31 @@ function patchAt(before: Pixels, after: Pixels, [left, top, right, bottom]: Plac
   if (filled.length < 12 || ground.length < 40 || !count[0] || !count[1]) return null;
   // Two readings, and the one that says less: beside a dark thing or on folds the one light through all is far off.
   const one = middleOf(filled.map(off)), other = middleOf(filled.map(light)) - middleOf(ground.map(light)), least = Math.sign(one) === Math.sign(other) ? Math.sign(one) * Math.min(Math.abs(one), Math.abs(other)) : 0, share = Math.exp(least) - 1;
-  const grain = [fine[0]! / count[0], fine[1]! / count[1]] as const, piece = brokenAt(before, after, [left, top, right, bottom], [l, t, r, b], isChanged), isLit = Math.abs(share) > Math.max(SHOWS, TIMES * spread), isWiped = grain[0] > GRAIN && grain[1] < WIPED * grain[0];
-  return isLit || isWiped || piece ? { place: [left, top, right, bottom], share: isLit ? share : null, grain: isWiped ? grain[1] / grain[0] : null, piece } : null;
+  const grain = [fine[0]! / count[0], fine[1]! / count[1]] as const, piece = brokenAt(before, after, [left, top, right, bottom], [l, t, r, b], isChanged), isLit = Math.abs(share) > Math.max(SHOWS, TIMES * spread), rimLeft = rimAt(after, [left, top, right, bottom], isChanged), isWiped = grain[0] > GRAIN && grain[1] < WIPED * grain[0];
+  return isLit || isWiped || piece || rimLeft !== null ? { place: [left, top, right, bottom], share: isLit ? share : null, grain: isWiped ? grain[1] / grain[0] : null, piece, rim: rimLeft } : null;
+}
+
+/** Along how much of its rim something dark stands between the place and the ground farther out; null where hardly any does. */
+function rimAt({ data, height, width }: Pixels, [left, top, right, bottom]: Place, isChanged: Changed): number | null {
+  const long = Math.max(right - left, bottom - top), by = Math.max(4, Math.round(long / 40)), wide = Math.ceil((right - left) / by) + 2, size = wide * (Math.ceil((bottom - top) / by) + 2), sums = new Float32Array(size * 4 * 3), many = new Uint16Array(size * 4), outs = [0.06, 0.12, 0.2].map((share) => JUST_OUT + Math.max(4, Math.round(share * long)));
+  const light = (p: number): number => (LOG[data[p * 4]!]! + LOG[data[p * 4 + 1]!]! * 2 + LOG[data[p * 4 + 2]!]!) / 4;
+  for (let y = Math.max(1, top); y < Math.min(height - 1, bottom); y += 1) for (let x = Math.max(1, left); x < Math.min(width - 1, right); x += 1) {
+    const p = y * width + x;
+    if (!isChanged(p)) continue;
+    for (const [way, [u, v]] of ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).entries()) {
+      const at = (by: number): number => (x + u * by >= 0 && x + u * by < width && y + v * by >= 0 && y + v * by < height ? p + by * (u + v * width) : -1), near = at(JUST_OUT), inner = at(-JUST_OUT);
+      // Single pixels that came out as they were are no rim.
+      if (isChanged(p + u + v * width) || near < 0 || inner < 0 || isChanged(near) || !isChanged(inner)) continue;
+      const dim = light(near), far = outs.map(at).filter((to) => to >= 0 && !isChanged(to) && [0, 1, 2].every((c) => Math.abs(LOG[data[to * 4 + c]!]! - LOG[data[inner * 4 + c]!]!) < SAME)), cell = ((Math.floor((y - top) / by) + 1) * wide + Math.floor((x - left) / by) + 1) * 4 + way;
+      many[cell]! += 1;
+      if (!far.length) continue;
+      sums[cell * 3]! += light(inner) - dim; sums[cell * 3 + 1]! += Math.max(...far.map(light)) - dim; sums[cell * 3 + 2]! += Math.min(...far.map(light)) - dim;
+    }
+  }
+  // Rough ground has dark spots there, and as many light ones: only what is more than those counts.
+  let all = 0, dark = 0;
+  for (let cell = 0; cell < many.length; cell += 1) if (many[cell]! >= 3) { const [inner, most, least] = [0, 1, 2].map((n) => sums[cell * 3 + n]! / many[cell]!) as [number, number, number]; all += 1; if (inner > DARKER && most > DARKER) dark += 1; else if (inner < -DARKER && least < -DARKER) dark -= 1; }
+  return dark >= STRETCHES && dark >= AROUND_IT * all ? dark / all : null;
 }
 
 /** Where a thing that ran on over the rim breaks off now. */

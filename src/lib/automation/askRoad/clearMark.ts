@@ -113,9 +113,10 @@ export interface Kept { readonly stays: Uint8Array; readonly bare: Uint8Array }
 /**
  * `keep`: 1 in what was drawn around things that stay, `goes`: around what goes. Where both lie over each other, and right beside
  * what was drawn, a cell belongs to the one whose colors it has: a lamp's pole between the leaves of a plant, the rim of a bucket. All else in `keep` stays.
+ * `boxed`: 1 in boxes around things that stay. A box holds ground, too, and what of it lies in the shadow of what goes is lit again with the rest.
  * A place in `keep` that lies wholly in what goes shows no color of its own outside of it: there all that stands out from the ground stays.
  */
-export function keptThings(photo: Pixels, keep: Uint8Array, goes: Uint8Array): Kept {
+export function keptThings(photo: Pixels, keep: Uint8Array, goes: Uint8Array, boxed: Uint8Array | null = null): Kept {
   const none = new Uint8Array(keep.length);
   if (!keep.includes(1)) return { stays: keep, bare: none };
   const { height, width } = photo, by = Math.max(1, Math.round(Math.max(width, height) * OFF_DRAWN / STEPS)), { colors, high, wide } = cellsOf(photo, by), cellOf = (p: number): number => Math.floor(Math.floor(p / width) / by) * wide + Math.floor((p % width) / by);
@@ -154,6 +155,11 @@ export function keptThings(photo: Pixels, keep: Uint8Array, goes: Uint8Array): K
     for (const at of piece) for (const to of around(at)) if (kept[to]) piece.add(to);
     const isInside = [...piece].every((at) => going[at]);
     for (const at of piece) { seen.add(at); if (isInside) isStaying[at] = Number(isThing(at)); }
+  }
+  if (boxed?.includes(1)) {
+    const inBoxes = cellsWith(boxed, width, by, wide, high), freed = new Set([...going.keys()].filter((at) => going[at] && !isStaying[at]));
+    let front = [...freed];
+    for (let step = 0; step < REACH && front.length; step += 1) { const next: number[] = []; for (const at of front) for (const to of around(at)) if (!freed.has(to) && inBoxes[to] && (!isThing(to) || isShade(to))) { freed.add(to); isStaying[to] = 0; next.push(to); } front = next; }
   }
   const out = new Uint8Array(keep.length);
   for (let p = 0; p < out.length; p += 1) { const at = cellOf(p); out[p] = Number(isStaying[at] && (keep[p] || !kept[at] || going[at])); }

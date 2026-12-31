@@ -33,6 +33,12 @@ const FADES = 0.4;
 const RIM = 2;
 /** So much of the rim of the place has to be bare ground. */
 const BARE = 0.3;
+/** Even ground strays from its smooth light by no more than so many times what it changes from spot to spot: cloth and marble stray farther. */
+const STRAYS = 1.5;
+/** What nobody named and what touches so much of the rim is the ground's other half, a floor or a sill. */
+const TOUCHES = 0.12;
+/** A shadow is over before it has to end: no more cells at its end are still dark than so many times the root of all it has. */
+const ENDS = 0.4;
 /** Colors nearer than that, of 255, are not told apart in one pixel. */
 const APART = 24;
 
@@ -126,6 +132,8 @@ export function clearBeside(photo: Picture, marks: readonly Stay[], stays: reado
   for (let at = 0; at < size && !touched; at += 1) touched = round[at] === 1 && (others[at] === 1 || whose[at] === 2);
   if (!(touched || isAny) || bare < 12 || bare < rim * BARE) return null;
 
+  const strays = [...offs].filter((off, at) => off <= limit && !round[at] && !held[at]).sort((a, b) => a - b);
+  if ((strays[strays.length >> 1] ?? 0) > STRAYS * light.usual || isGroundToo(goes, (at) => others[at] === 1 && !kept[at] && !boxed[at], small) || !isOver(whose, soft, small, limit / 2, (at) => inner.far(at) > reach * reach && !goes[at] && !others[at])) return null;
   const isExact = kept.includes(1) && marks.every((one) => 'data' in one);
   if (whose.reduce((sum, one) => sum + Number(one === 1), 0) > (isExact ? LARGE : DRAWN_LARGE) * thing.reduce((sum, one) => sum + one, 0) || !isSmooth(small, dark, whose, thing, (at) => !round[at] && !others[at] && !held[at] && offs[at]! <= limit) || hasLine(small, wider(zone, width, height, STEP * 2), (at) => !zone[at] && !held[at] && offs[at]! <= limit && whose[at] !== 2)) return null;
 
@@ -148,6 +156,20 @@ function footOf({ height, width }: Small, others: Uint8Array, isBeside: (at: num
   for (let n = many - 2; n >= 0; n -= 1) if (weights[n]! < 1e-3) { weights[n] = weights[n + 1]!; for (let c = 0; c < 3; c += 1) sums[n * 3 + c] = sums[n * 3 + 3 + c]!; }
   for (let at = 0; at < others.length; at += 1) { const n = row(at); if (n < many && weights[n]! > 0) for (let c = 0; c < 3; c += 1) out[at * 3 + c] = sums[n * 3 + c]! / weights[n]!; }
   return out;
+}
+/** The cells right beside one, below 0 past the end. */
+const nextTo = (at: number, { height, width }: Small): number[] => { const x = at % width; return [x ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width < width * height ? at + width : -1]; };
+/** Whether something else, not named, lies along so much of the rim that it goes on under the thing. */
+function isGroundToo(goes: Uint8Array, isOther: (at: number) => boolean, { height, width }: Small): boolean {
+  let rim = 0, met = 0;
+  wider(goes, width, height, 2).forEach((is, at) => { if (is && !goes[at]) { rim += 1; if (isOther(at)) met += 1; } });
+  return met > rim * TOUCHES;
+}
+/** Whether the shadow of what goes fades out by itself, and not where it was cut off, too far out or at the end of what is looked at: then it is no shadow. */
+function isOver(whose: Uint8Array, dark: Float32Array, small: Small, least: number, isPast: (at: number) => boolean): boolean {
+  let all = 0, cut = 0;
+  whose.forEach((is, at) => { if (is !== 1) return; all += 1; if (dark[at]! > least && nextTo(at, small).some((to) => to < 0 || (!whose[to] && isPast(to) && dark[to]! > least))) cut += 1; });
+  return cut <= ENDS * Math.sqrt(all);
 }
 /** Whether what is held to be shadow is no rougher than the ground. */
 function isSmooth({ height, width }: Small, dark: Float32Array, whose: Uint8Array, thing: Uint8Array, isBare: (at: number) => boolean): boolean {
