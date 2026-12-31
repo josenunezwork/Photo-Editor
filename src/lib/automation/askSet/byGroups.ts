@@ -201,9 +201,9 @@ export async function byGroups(kit: GroupKit): Promise<GroupsEnd | null> {
   const late = new Map(amongOthers([...held.values()].filter(({ name }) => !mended.has(name))).flatMap(({ faults, name }) => { const more = faults.slice(held.get(name)!.faults.length); return more.length ? [[name, more.map(({ why }) => why).join('; ')] as const] : []; }));
   const groupOf = (name: string): number => seen.groups.findIndex((group) => group.photos.includes(name));
   for (const [name, why] of late) ends[groupOf(name)]!.back.set(name, why);
-  await mendAll(late, (name) => { const n = groupOf(name); return setOf(lines[n]!, seen.groups[n]!)(name); });
+  await mendAll(late, (name) => { const n = groupOf(name); return setOf(ends[n]!.line!, seen.groups[n]!)(name); });
   return {
-    program: seen.groups.map(({ name }, n) => `// ${name}\n${lines[n] ?? ''}`).join('\n\n'), note: seen.same, tried: [trials[0]!.middle, trials[0]!.hardest], seen, rows,
+    program: seen.groups.map(({ name }, n) => `// ${name}\n${ends[n]!.line ?? ''}`).join('\n\n'), note: seen.same, tried: [trials[0]!.middle, trials[0]!.hardest], seen, rows,
     lines: seen.groups.map(({ name, photos: own, work }, n) => ({ name, work, photos: own, line: ends[n]!.line, back: Object.fromEntries(ends[n]!.back) })),
   };
 }
