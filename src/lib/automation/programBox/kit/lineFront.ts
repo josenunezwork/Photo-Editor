@@ -55,7 +55,8 @@ export interface Line<L> extends PromiseLike<Given<L>> {
   shrink(px: number): L;
   rim(px?: number): L;
   // What
-  color(color: string | ColorRule, how?: { readonly keep?: Keep<L> }): L;
+  /** What has another color, print, leather, metal, stays by itself; with `all` it takes the new one, too: an opal, a melange, a pattern. */
+  color(color: string | ColorRule, how?: { readonly keep?: Keep<L>; readonly all?: boolean }): L;
   light(by: number | { /** What is white in truth. */ readonly white: Place }): L;
   ground(what: string | ColorRule | Picture | L, how?: GroundHow): L;
   away(where?: Where<L> | readonly Where<L>[] | { readonly keep?: Keep<L> }, how?: { readonly keep?: Keep<L> }): L;

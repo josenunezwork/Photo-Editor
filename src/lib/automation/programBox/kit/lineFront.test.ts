@@ -54,6 +54,14 @@ it('a find is taken by a number everywhere, and what is named to stay stays', as
   expect([isGreen(at(green!, 100, 120)), at(green!, 220, 120), at(green!, 20, 20)]).toEqual([true, [170, 50, 40], [200, 200, 196]]);
 });
 
+it('what has another color stays by itself, and with `all` it goes along', async () => {
+  const stripe = "photo.change((r, g, b, a, x, y) => (x >= 90 && x < 110 && y >= 60 && y < 180 ? [170, 50, 40, a] : [r, g, b, a])).find(found[1])", isRed = ([r, g]: readonly number[]): boolean => r! > g! + 40;
+  const [some] = await made(`${stripe}.color('#2f8b46')`), [whole] = await made(`${stripe}.color('#2f8b46', {all: true})`);
+  const [left] = await made(`${stripe}.color('#2f8b46', {all: true, keep: [[90, 60], [110, 60], [110, 90], [90, 90]]})`);
+  expect([isRed(at(left!, 100, 75)), isGreen(at(left!, 100, 120))]).toEqual([true, true]);
+  expect([isRed(at(some!, 100, 120)), isGreen(at(some!, 70, 120)), isGreen(at(whole!, 100, 120)), isGreen(at(whole!, 70, 120))]).toEqual([true, true, true, true]);
+});
+
 it('a place stays good behind a new size, a turn and a color, and the parts of a new ground can be taken and given back', async () => {
   const [large] = await made("found[1].ground('#ffffff', {width: 600, height: 600, shadow: false}).color('#2f8b46')");
   expect([large!.width, large!.height, isGreen(at(large!, 300, 300)), at(large!, 5, 5)]).toEqual([600, 600, true, [255, 255, 255]]);

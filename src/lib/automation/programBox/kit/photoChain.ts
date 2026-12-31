@@ -18,6 +18,7 @@ import { back, coverBy, HERE, isHere, placeBy, shiftedBy, thenBy, turnedBy, type
 import { isOutline } from './places';
 import { inkBox, type Picture } from './pictures';
 import { alongEdge } from './rimPath';
+import { oneTone } from './standsBehind';
 import { isBuiltOn, SURE } from './unsure';
 
 export type { Circle, Place } from './linePieces';
@@ -146,31 +147,31 @@ export class Work implements Line<Work> {
   rim(px = RIM): Work { return this.shaped((mask, { photo }) => new Mask(photo, alongEdge(photo, mask.data, photo, px, { left: 0, top: 0, right: photo.width, bottom: photo.height }, 1))); }
 
   /** `color`: one color, or a rule: `x` and `y` go from 0 to 1 over the thing. */
-  color(color: string | ColorRule, how: { readonly keep?: Many<Stays> } = {}): Work {
-    const { keep } = how, isRule = typeof color === 'function';
+  color(color: string | ColorRule, how: { readonly keep?: Many<Stays>; readonly all?: boolean } = {}): Work {
+    const { all = false, keep } = how, isRule = typeof color === 'function';
     used(keep);
     return this.checked((called) => (isRule ? `${called} has its new colors now` : `${called} is ${color} now`), async (state) => {
-      const { isColored = false, on, photo, soft } = state;
+      const { isColored = false, on, soft } = state, given = state.photo;
       if (!on) throw new Error("color needs to know of what: photo.find('the jar', [left, top, right, bottom]).color('#2f6b46'), or part or only.");
       if (isThing(on)) isSure(on, state.called);
-      const stays = await this.stays(state, keep, 'color'), { cut, recolor } = this.shop.kit;
+      const stays = await this.stays(state, keep, 'color'), { cut, recolor } = this.shop.kit, things = (stays.keep ?? []).filter((one) => typeof one !== 'string'), kept = things.length ? maskOf(given, things) : null;
+      const photo = all ? oneTone(given, (kept ? maskOf(given, on).without(kept) : maskOf(given, on)).data) : given;
       let made: Picture;
       const { isShare = false } = state, whole = on instanceof Mask ? (isShare ? new Mask(photo, on.data.map((value) => (value ? 255 : 0))) : maskOf(photo, on)).cut(state.called ?? 'the thing') : on;
       try {
         if (isRule) {
           const { box } = maskOf(photo, whole), room = { left: Math.max(0, box.left - ROOM), top: Math.max(0, box.top - ROOM), right: Math.min(photo.width, box.right + ROOM), bottom: Math.min(photo.height, box.bottom + ROOM) }, part = call(cut, photo, room), here = { left: box.left - room.left, top: box.top - room.top, right: box.right - room.left, bottom: box.bottom - room.top };
           made = pastedIn(photo, coloredBy(part, here, color, (one) => call(recolor, part, whole, one, stays)), room);
-        } else made = call(recolor, photo, whole, color, stays);
+        } else made = call(recolor, photo, all && isThing(whole) ? maskOf(photo, whole).cut(whole.name) : whole, color, stays);
       } catch (error) {
         if (isCut(on)) throw error;
         throw new Error(`${(error as Error).message} In a line: .part('#2b2b2e', place).color('${String(color)}') for all that has this color there, or .find('the door', outline).color('${String(color)}').`, { cause: error });
       }
       const mask = maskOf(photo, on), parts = { mask };
-      if (soft || isShare) return { photo: laidOver(photo, made, this.cover(state)), parts };
+      if (soft || isShare) return { photo: laidOver(given, made, this.cover(state)), parts };
       // Of a part of its color, of a bare box and of a rule nothing is known that could be held against it.
       if (isRule || !isCut(on) || isColored) return { photo: made, parts };
-      const things = (stays.keep ?? []).filter((one) => typeof one !== 'string');
-      return { ...colorChecked(photo, mask, { color, kept: things.length ? maskOf(photo, things) : null, isNamed: this.list<Stays>(keep ?? []).every((one) => typeof one === 'string' || isReady(one)), hasColors: things.length < (stays.keep ?? []).length }, made, (from, thing) => call(recolor, from, thing, color, stays)), parts };
+      return { ...colorChecked(given, mask, { color, kept, isNamed: this.list<Stays>(keep ?? []).every((one) => typeof one === 'string' || isReady(one)), hasColors: things.length < (stays.keep ?? []).length }, made, (from, thing) => call(recolor, from, thing, color, stays)), parts };
     });
   }
   light(by: number | { readonly white: Place }): Work {
@@ -223,7 +224,7 @@ export class Work implements Line<Work> {
     });
   }
   /** `logo`: a file, or a picture that the program's own code or a line made. */
-  print(logo: string | Picture | Work, corners: Outline, how: PrintHow<Work>): Work {
+  print(logo: string | Picture | Work, corners: Outline, how: PrintHow<Work> = {} as PrintHow<Work>): Work {
     used(logo, how.keep);
     if (typeof logo === 'string') this.shop.printed.add(logo);
     return this.checked('it is printed on now', async (state) => ({ photo: call(this.shop.kit.printOn, state.photo, typeof logo === 'string' ? await call(this.shop.kit.readPicture, logo) : await logo, this.inPhoto(state, corners, 'print'), { ...how, ...await this.stays(state, how.keep, 'print') }), parts: {} }));
