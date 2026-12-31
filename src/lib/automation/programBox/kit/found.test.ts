@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+
+import { foundThings } from './found';
+import { edgeShare } from './inBox';
+import { Mask } from './maskOf';
+import type { Picture } from './pictures';
+
+const W = 300, H = 240, inBox = (x: number, y: number): boolean => x >= 90 && x < 210 && y >= 70 && y < 180;
+const photo = (): Picture => { const data = new Uint8ClampedArray(W * H * 4).fill(255); for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) data.set(inBox(x, y) ? [230, 226, 214] : [70, 84, 96], (y * W + x) * 4); return { width: W, height: H, data, left: 0, top: 0 }; };
+const box = (off = 0): Uint8Array => Uint8Array.from({ length: W * H }, (_, p) => (inBox(p % W + off, Math.floor(p / W)) ? 255 : 0));
+function kit(): { readonly said: string[] } & ReturnType<typeof foundThings> {
+  const one = photo(), said: string[] = [];
+  return { said, ...foundThings({ given: ['mug.jpg'], keptNames: ['found1', 'found2', 'other'], readPicture: () => Promise.resolve(one), kept: (name) => Promise.resolve(new Mask(one, name === 'found1' ? box() : Uint8Array.from(box(), (value, p) => (Math.floor(p / W) < 100 ? value : 0)))), print: (line) => { said.push(line); }, newGround: () => one }) };
+}
+const at = ({ data }: Picture, x: number, y: number): number[] => [...data.subarray((y * W + x) * 4, (y * W + x) * 4 + 3)];
+
+describe('things that are found already', () => {
+  it('colors one by its number, and leaves what stays and the ground as they were', async () => {
+    const { found, last } = kit(), made = await found[1]!.color('#7C1F2B', { keep: [2] });
+    expect(at(made, 150, 150)[0]!).toBeGreaterThan(at(made, 150, 150)[1]! + 50);
+    expect(at(made, 150, 85)).toEqual([230, 226, 214]);
+    expect(at(made, 20, 20)).toEqual([70, 84, 96]);
+    // A program that hands nothing back still has its last step kept.
+    expect(await last()).toBe(made);
+  });
+
+  it('takes one away, and the ground goes on where it was', async () => {
+    const { found } = kit(), made = await found[1]!.away();
+    for (const [x, y] of [[150, 120], [92, 72], [207, 177]] as const) expect(Math.max(...at(made, x, y).map((value, c) => Math.abs(value - [70, 84, 96][c]!)))).toBeLessThan(4);
+  });
+
+  it('says which numbers there are, and what to do for what is not among them', () => {
+    const { found } = kit();
+    expect(() => found[7]).toThrow(/go from 1 to 2[^]*find\(\[left/u);
+    expect(found).toHaveLength(2);
+  });
+
+  it('finds a thing by a box and by a spot, and says how sure that is', async () => {
+    const { find, said } = kit();
+    for (const place of [[80, 60, 222, 192], [150, 120]]) { const mask = await find(place).mask; expect(Math.abs(mask.size - 120 * 110)).toBeLessThan(700); }
+    expect(said).toHaveLength(2);
+    expect(said[0]).toMatch(/find: a thing of [a-z ]+ at \d/u);
+    await expect(find([[1, 2], [3, 4], [5, 6]]).mask).rejects.toThrow('a box around the thing');
+  });
+
+  it('lays a rim that is a little off along the edge in the photo', async () => {
+    const one = photo(), { found } = foundThings({ given: ['a.jpg'], keptNames: ['found1'], readPicture: () => Promise.resolve(one), kept: () => Promise.resolve(new Mask(one, box(2))), print: () => undefined, newGround: () => one }), mask = await found[1]!.rim(4).mask;
+    expect([mask.data[120 * W + 91], mask.data[120 * W + 206], mask.data[120 * W + 86], mask.data[120 * W + 213]].map((value) => value! > 127)).toEqual([true, true, false, false]);
+    expect(edgeShare(one, mask.data, mask.box)).toBeGreaterThan(0.9);
+  });
+});

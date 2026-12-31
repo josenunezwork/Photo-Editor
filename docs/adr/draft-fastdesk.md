@@ -26,3 +26,23 @@ Most steps after the first good state changed nothing that a person sees. So wha
 - How much a typed rim is made even goes by the size of the thing.
 
 Lower effort was tried on one request and took more steps, so it stays as it was. What takes the time now is an outline that is typed as points, 12 to 25 seconds each; only a finder saves that.
+
+## Turned round (30 December 2026, afternoon)
+
+A model that types an outline needs 12 to 25 seconds for it, and what it types is worse than what code finds. So the order is turned:
+
+- **Before the first question** code finds what stands in the photo (`askDesk/found.ts`): whole things by the finder, where this Mac has it; their parts by merging pieces of like color and a graph cut from their boxes (`kit/inBox.ts`); what the whole has besides a part; and thin parts that stand out of a thing and go on in front of it, a wick or a stem (`foundThin.ts`). What has no edge of the photo along its rim is thrown out. It takes 0.1 to 1.5 seconds without the finder's own time. Nothing leaves the device for it, and a photo is searched once: whoever calls `findThings` earlier has it ready.
+- **The first question** holds these things numbered on one picture. The answer is one line: `return found[2].color('#7C1F2B', {keep: [4]});`. Names are those of the chain of the toolmap lane (`color`, `away`, `ground`, `find`, `keep`); `recolor` is the same as `color`. What is not among them is found by a box or a spot, `find([x, y])`; a rim is laid anew by `.rim(3)`. A found thing and a mask fit wherever a command takes a thing.
+- **`run` with `done`** measures the result, lets both eyes look at the same time and hands it over in the same step. If nobody could look, it goes back to whoever made it. `lines` replaces only some lines of the program before.
+- **The eye is told what is counted:** how many pixels are the given photo's own. One called an untouched cloth darker beside a light thing, and that cost a minute.
+
+| Request | before | now | steps | cost |
+|---|---|---|---|---|
+| candle dark red, with the finder | 156 s | 18.3 and 10.4 s | 9 → 1 | $0.23 → $0.04 |
+| candle, without the finder | 156 s | 15.8 s | 9 → 2 | $0.23 → $0.03 |
+| headphones cream, with the finder | 390 s | 13.7, 10.8, 10.9 s; once 71 s, before the eye was told the count | 29 → 1 | $0.79 → $0.02 |
+| one cap of three away | 98 s | 86 s | 7 → 5 | $0.20 → $0.11 |
+
+The finder's own time is not in these numbers: about 5 seconds on the processor here; in the app it runs on the graphics card. With Haiku as the leader the same line comes out, and so the same picture: 22 and 18 seconds.
+
+**Weak:** a thing that goes still depends on `clear`; a cable on wood took 10 steps. Without the finder a dark thing on dark cloth is not found, and the desk works as before. Each request was run one to three times.

@@ -58,8 +58,9 @@ import { openMadeTruth, PLAYED_SORTS, playedPainter, savedFirst, type PlayedRepl
 import { Purse } from './purse';
 import { openShellModels } from './shellModels';
 import { isNearTruth, scoreAgainstTruth } from './truthScore';
+import { strongFinder } from './strongFinder';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { once: { type: 'boolean', default: false }, jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, /** As on a Mac to which no cut-out model was ever loaded. */ 'no-finder': { type: 'boolean', default: false }, desk: { type: 'string' }, 'as-app': { type: 'boolean', default: false }, 'desk-usd': { type: 'string', default: '0.06' }, effort: { type: 'string', default: 'medium' }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' }, replies: { type: 'string' }, without: { type: 'string', default: '' } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { strong: { type: 'string' }, once: { type: 'boolean', default: false }, jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, /** As on a Mac to which no cut-out model was ever loaded. */ 'no-finder': { type: 'boolean', default: false }, desk: { type: 'string' }, 'as-app': { type: 'boolean', default: false }, 'desk-usd': { type: 'string', default: '0.06' }, effort: { type: 'string', default: 'medium' }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' }, replies: { type: 'string' }, without: { type: 'string', default: '' } } });
 /** Parts of the road that are left out, to see what each is worth: `large`, the next larger model; else the name of a command, whose lines then are not in the guide. */
 const without = new Set(args.without.split(',').filter(Boolean)), isLeftOut = (line: string): boolean => { const name = /^(?:- )?`(?:await )?(\w+)\(/u.exec(line)?.[1]; return name !== undefined && without.has(name); };
 if (args.writer !== 'app' && args.writer !== 'turns') throw new Error('--writer is app or turns.');
@@ -113,17 +114,17 @@ function drawingsOf(id: string, note: (line: string) => void, halt: AbortControl
 const shell = args.shell ? await openShellModels(args.shell) : null, tools = shell ? { cutout: shell.cutout, close: () => { void shell.close(); } } : localTools(), sam = args['no-sam'] ? null : shell?.sam ?? null, box = await openBox(), asker = args.asker ? askClaude({ asker: args.asker === 'command' ? null : resolve(args.asker), env, desk: join(out, 'asked'), effort: 'low', purse }) : null, talk = talker === 'words' ? talkInWords(askClaude({ asker: talks !== 'small' ? null : resolve(args.asker!), env, desk: join(out, 'asked'), effort: args.effort, purse })) : talker && talker !== 'command' ? talkClaude({ asker: resolve(talker), env, desk: join(out, 'asked'), effort: args.effort, purse }) : null, painter = args.painter ? paintBy(resolve(args.painter), join(beside, 'paid'), env, purse) : null;
 const only = args.only?.split(','), list = readdirSync(jobs).filter((id) => (only ? only.includes(id) : /^J\d+$/u.test(id)));
 /** The model on this Mac gives the same outline for the same pixels, and takes long on a busy Mac: what it found once lies in <out>/../covers. */
-const covers = join(beside, shell ? 'covers-mac' : 'covers');
+const strong = args.strong ? strongFinder(resolve(args.strong)) : null, covers = join(beside, strong ? 'covers-strong' : shell ? 'covers-mac' : 'covers');
 mkdirSync(covers, { recursive: true });
 const cutout: typeof tools.cutout = async (photo, signal) => {
   if (args['no-finder']) throw new NoAnswer('The cut-out model is not on this Mac.');
   const path = join(covers, `${createHash('sha256').update(`${photo.width.toString()} ${photo.height.toString()} `).update(photo.data).digest('hex')}.cover`), size = photo.width * photo.height;
   if (existsSync(path)) { const known = new Uint8Array(readFileSync(path)); if (known.length === size) return known; }
-  const found = await tools.cutout(photo, signal);
+  const found = await (strong ? strong(photo) : tools.cutout(photo, signal));
   writeFileSync(`${path}.${process.pid.toString()}`, found); renameSync(`${path}.${process.pid.toString()}`, path);
   return found;
 };
-console.log(`Cuts out with ${shell ? 'the Mac app’s' : 'the web’s'} free finder and ${sam ? 'SAM' : 'no SAM'}.`);
+console.log(`Cuts out with ${strong ? 'the strong' : shell ? 'the Mac app’s' : 'the web’s'} free finder and ${sam ? 'SAM' : 'no SAM'}.`);
 let isFree: Promise<unknown> = Promise.resolve();
 /** One box: jobs beside each other wait for it, not for each other's tools. */
 const inTurn = <T,>(work: () => Promise<T>): Promise<T> => { const mine = isFree.then(work); isFree = mine.catch(() => undefined); return mine; };
