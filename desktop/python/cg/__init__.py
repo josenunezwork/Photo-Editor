@@ -6,14 +6,19 @@ from .coloring import match, recolor, relight
 from .edges import lay
 from .layers import doc, text
 from .pictures import open, save
+from .printing import print_on
+from .rooms import free_room
 from .seeing import NothingFound, cutout, find
+from .shading import apply_shading, shading_of
 from .shadows import shadow
+from .stickers import sticker
 from .talk import ask, finish, goals, look
 from .told import WrongCall
 from .view import show
 
 __all__ = ['open', 'save', 'show', 'find', 'cutout', 'lay', 'goals', 'ask', 'look', 'finish',
-           'recolor', 'match', 'relight', 'shadow', 'clear', 'text', 'doc', 'check', 'NothingFound', 'WrongCall']
+           'recolor', 'match', 'relight', 'shadow', 'clear', 'text', 'doc',
+           'print_on', 'free_room', 'sticker', 'shading_of', 'apply_shading', 'check', 'NothingFound', 'WrongCall']
 
 
 def __getattr__(name):
