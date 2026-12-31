@@ -39,6 +39,12 @@ export function filledPart({ data, height, width }: Picture, was: Picture): { le
   while (share > 0.3 && !isFull(place(share))) share -= 0.002;
   return place(share);
 }
+/** A part of the photo put back in its place. */
+export function pastedIn(photo: Picture, part: Picture, { left, top }: { readonly left: number; readonly top: number }): Picture {
+  const data = new Uint8ClampedArray(photo.data);
+  for (let y = 0; y < part.height; y += 1) data.set(part.data.subarray(y * part.width * 4, (y + 1) * part.width * 4), ((y + top) * photo.width + left) * 4);
+  return { ...photo, data };
+}
 /** `made` where the cover is, the photo elsewhere. */
 export function laidOver(photo: Picture, made: Picture, cover: Uint8Array): Picture {
   if (made.width !== photo.width || made.height !== photo.height) throw new Error('only: this step makes another size, so it cannot be for one place alone.');

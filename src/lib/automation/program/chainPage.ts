@@ -1,45 +1,52 @@
 /**
- * The guide for programs of one line (kit/photoChain.ts): the same text for every wish, so that it stays kept in front of all of them. What is said
- * of answers and of the person's rights comes from `PAGE.md` word for word. Every example runs in chainPage.test.ts, so none can say what is not so.
+ * The guide for programs of one line (kit/photoChain.ts): one text, the same for every wish, so that it stays kept in front of all of them. A further
+ * part comes only with the kind of file, a layered one or several photos (partsFor), never by the words of a wish. Every other command of the kit
+ * stands in it by its name; it is explained once a program that used it has stopped (chainRest). What is said of answers and of the person's rights
+ * comes from `PAGE.md` word for word. Every example runs in chainPage.test.ts, so none can say what is not so.
  */
-import { needsOf, writerPage } from './writerPage';
+import { leftOut, writerPage } from './writerPage';
 import type { ProgramTask } from './programTask';
 
-/** `[wish, program]`. Places are of the small picture. */
-export const CHAIN_EXAMPLES: readonly (readonly [wish: string, line: string])[] = [
-  ['Our mug in dark green, the logo stays', "photo.find('the mug with its handle', [130, 90, 480, 420]).color('#1f4d3a', {keep: '#ffffff'})"],
+/** What a person says, and the whole program for it; places are of the small picture. */
+export type Example = readonly [wish: string, line: string];
+export const CHAIN_EXAMPLES: readonly Example[] = [
+  ['Our mug in dark green, the logo stays', "found[1].color('#1f4d3a', {keep: '#ffffff'})"],
+  ['The jar in rust, its label stays', "found[1].color('#a4502f', {keep: find('the label', [180, 210, 400, 330])})"],
+  ['The blue heel of the shoe in red, the same blue is on the wall', "found[1].part('#3d6fa8').color('#b3272d')"],
   ['This bag in olive, the leather straps and buckles stay', "photo.find('the bag with its straps', [130, 60, 480, 420]).color('#6b6b3a')"],
-  ['The jar in rust, its label stays', "photo.find('the jar with its lid', [130, 90, 480, 420]).color('#a4502f', {keep: find('the label', [180, 210, 400, 330])})"],
-  ['The tablecloth in burgundy, things stand on it', "photo.only([0, 260, 640, 480]).color('#5c1a1f')"],
-  ['The brown cloth in navy, the brown box on it stays', "photo.only([0, 0, 640, 480]).color('#22335a', {keep: find('the box', [210, 150, 430, 340])})"],
-  ['The orange stripes of the towel in teal', "photo.part('#e2702a', [90, 60, 560, 430]).color('#1f7a78')"],
-  ['The blue heel of the shoe in red, the same blue is on the wall', "photo.find('the shoe', [90, 60, 560, 430]).part('#3d6fa8').color('#b3272d')"],
-  ['The gold pattern in silver gray', "photo.part('#c9a24b').color('#c4c6c8')"],
-  ['White background', "photo.find('the lamp with its cord', [100, 40, 500, 440]).ground('#ffffff')"],
+  ['The brown cloth in navy, the brown box on it stays', "photo.only([0, 0, 640, 480]).color('#22335a', {keep: found[2]})"],
+  ['White background', "found[1].ground('#ffffff')"],
+  ['Without background, for our site', "found[1].ground('transparent').save('mug.png')"],
   ['The framed print on a plain warm gray wall', "photo.find('the framed print', [100, 40, 500, 440]).ground('#d8d2ca', {on: 'wall'})"],
-  ['Without background, for our site', "photo.find('the lamp with its cord', [100, 40, 500, 440]).ground('transparent').save('lamp.png')"],
-  ['A square picture for the shop, 1600 by 1600, on light gray', "photo.find('the vase', [100, 40, 500, 440]).ground('#f0f0f0', {width: 1600, height: 1600})"],
-  ['A bit brighter', 'photo.light(0.4)'],
-  ['Bitte etwas heller', "photo.light(0.4).say('Das Foto ist jetzt etwas heller.')"],
-  ['Much too dark', 'photo.light(0.9)'],
-  ['Everything looks yellow, the paper should be white', 'photo.light({white: [200, 300, 330, 380]})'],
-  ['Make the left door darker', 'photo.only([60, 80, 200, 430]).light(-0.5)'],
-  ['The plate in the middle a little lighter, softly', 'photo.only({cx: 320, cy: 240, r: 120}, {soft: 20}).light(0.3)'],
-  ['Take the coin away', 'photo.away([[292, 300], [318, 288], [346, 298], [350, 326], [322, 342], [294, 330]])'],
+  ['On white, 1200 by 1200, with New on it', "found[1].ground('#ffffff', {width: 1200, height: 1200}).write('New', {as: 'badge'})"],
   ['Take the pen and the two stains away', 'photo.away([[[120, 402], [240, 380], [246, 392], [124, 416]], [300, 410, 316, 422], {cx: 410, cy: 395, r: 8}])'],
-  ['Our logo on the bag', "photo.print('logo.png', [[220, 180], [420, 186], [414, 380], [214, 372]], {on: 'cloth'})"],
-  ['On white, 1200 by 1200, with New on it', "photo.find('the vase', [100, 40, 500, 440]).ground('#ffffff', {width: 1200, height: 1200}).write('New', {as: 'badge'})"],
-  ['Put 30% off on it', "photo.write('30% off', {as: 'badge', keep: [130, 90, 480, 420]})"],
-  ['Write Spring Sale and below it Until Sunday', "photo.write(['Spring Sale', 'Until Sunday'], {keep: [130, 90, 480, 420]})"],
+  ['The spoon beside the cup should go', 'photo.away(found[2], {keep: found[1]})'],
+  ['Our logo in the middle of the bag', "photo.print('logo.png', [[220, 180], [420, 186], [414, 380], [214, 372]], {on: 'cloth', at: [0.5, 0.5]})"],
+  ['Write Spring Sale and below it Until Sunday', "photo.write(['Spring Sale', 'Until Sunday'], {keep: found[1]})"],
   ['On the label it should say Honey Oat, not Amber Vanilla', "photo.reword([190, 220, 420, 260], 'Amber Vanilla', 'Honey Oat').say('The label says Honey Oat now. Please make sure that the picture matches what you sell.')"],
+  ['Bitte etwas heller', "photo.light(0.4).say('Das Foto ist jetzt etwas heller.')"],
+  ['Everything looks yellow, the paper should be white', 'photo.light({white: [200, 300, 330, 380]})'],
   ['It leans, make it straight', 'photo.turn(-3, {level: true})'],
+  ['In blue and in green, two pictures', "for (const [name, color] of [['blue', '#2f5d9b'], ['green', '#3b6b4a']]) found[1].color(color).save('mug-' + name + '.jpg')"],
+];
+/** Lines together with code of the program's own. */
+export const MIXED_EXAMPLES: readonly Example[] = [
+  ['Darker toward the right, softly, for words there', 'photo.only((x) => x * x).light(-0.6)'],
+  ['Dyed from teal at the top to coral at the bottom', "found[1].color((x, y) => mix('#2a7f86', '#e8735a', y))"],
+  ['All in black and white, only the shoes keep their color', 'photo.without(found[1]).change((r, g, b, a) => { const gray = 0.3 * r + 0.59 * g + 0.11 * b; return [gray, gray, gray, a]; })'],
+  ['Three lights side by side to choose from', [
+    'const three = await Promise.all([0.2, 0.4, 0.7].map((by) => photo.light(by))), {width, height} = three[0], all = newFile({width: width * 3, height});',
+    'three.forEach((one, n) => all.add({...one, left: n * width, top: 0}));',
+    "open(all.draw()).save('three-lights.jpg').say('A touch lighter, clearly lighter and very light, from left to right.')",
+  ].join('\n')],
+];
+/** For several photos: things are found by `find` there, since nothing is numbered. */
+export const SEVERAL_EXAMPLES: readonly Example[] = [
   ['All of them a little brighter', 'photos.forEach((one) => one.light(0.3))'],
-  ['The two upper drawers in sage, their labels stay', "for (const [at, label] of [[[[90, 60], [310, 64], [308, 150], [92, 146]], [180, 90, 220, 110]], [[[330, 64], [550, 60], [548, 146], [332, 150]], [420, 90, 460, 110]]]) photo.find('the drawer', at).color('#9caf88', {keep: find('the label', label)})"],
-  ['Brighter, and the background white', "photo.light(0.4).find('the vase', [100, 40, 500, 440]).ground('#ffffff')"],
-  ['The mug in blue and in green, two pictures', "for (const [name, color] of [['blue', '#2f5d9b'], ['green', '#3b6b4a']]) open('a.jpg').find('the mug with its handle', [130, 90, 480, 420]).color(color).save('mug-' + name + '.jpg')"],
+  ['Both on the same white, 1200 square', "const how = {width: 1200, height: 1200};\nopen('a.jpg').find('the mug with its handle', [130, 90, 480, 420]).ground('#ffffff', how);\nopen('b.jpg').find('the jar', [150, 80, 460, 430]).ground('#ffffff', how)"],
 ];
 /** For layered files; they run in kit/layerSet.test.ts. */
-export const LAYER_EXAMPLES: readonly (readonly [wish: string, line: string])[] = [
+export const LAYER_EXAMPLES: readonly Example[] = [
   ['Each price one dollar up', "layers('menu.psd').set({'Price *': (was) => '$' + (Number(was.slice(1)) + 1)})"],
   ['Title Rice, the badge green, for Instagram as well', "layers('menu.psd').set({Title: 'Rice', Badge: '#2f6b46'}).sizes('4:5')"],
   ['Without the badge, call it summer', "layers('menu.psd').set({Badge: null}).save('summer.psd', 'summer.jpg')"],
@@ -47,43 +54,57 @@ export const LAYER_EXAMPLES: readonly (readonly [wish: string, line: string])[] 
   ['Is all of it large enough to read?', "layers('menu.psd').check({smallest: 14})"],
 ];
 
-const CALLS = [
-  "`photo` the one given photo, open already · `open('b.jpg')` one of several by its name · `photos` all of them",
-  '**Where.** Every place is read off the small picture beside this text, just as you see it there: a box `[left, top, right, bottom]`, an outline `[[x, y], [x, y], …]` or a circle `{cx, cy, r}`. Never `seen(…)` in such a line',
-  "`.find('the jar with its lid', box)` a thing, cut out whole: the box holds all of it with some ground on every side, the words say which thing and what belongs to it, never its ground. When it stopped because the thing cannot be cut out: an outline of your own in place of the box, 8 to 60 points close round it, a corner each",
-  "`.part('#e2702a', place)` all that has this color there, about as you see it: letters, stripes, a pattern, one figure of several. Without a place on the thing that `find` found, or in all of the photo",
-  '`.only(place, {soft: 20})` the next steps change nothing outside of it; `soft` lets them fade out over so many pixels',
-  '**What.** Each step works on what stands before it, and a line may have several',
-  "`.color('#2f6b46', {keep})` light, folds and shine stay, and so does by itself what has another color: print, leather, metal, a zipper. After `find` a thing, after `part` that color, after `only` a cloth, wall or table with things on it. `keep` only for what is of a like color or has several: `find('the label', box)`, fine print by its color, or a list",
-  "`.ground('#ffffff', {on, width, height})` a plain new ground after `find`, with a soft shadow, the thing as large and where it was; `on: 'wall'` only for what hangs or lies seen from above, `on: false` without shadow. `'transparent'` for none. With `width` and `height` a picture of that size, the thing large in its middle",
-  '`.light(0.4)` brighter: 0.3 a touch, 0.6 clearly, 0.9 much too dark, below 0 darker. `.light({white: place})` takes a tint out by a place that is white in truth',
-  '`.away(place, {keep})` the ground goes on in its place, free: an outline of 8 to 40 points close around the thing and its shadow, a box or a circle for something small, or one list of all that goes. `keep`: places of what stands near. Not for what hides a part of something else: there `await imagine(…)`, below',
-  "`.print('logo.png', corners, {on, size, at, keep})` a logo or label from a file, along the face and in its light. `on: 'flat'` (box, card, book) with the 4 corners of that whole face, `'cloth'` (bag, shirt, cushion) with 4 corners of the free cloth as it leans: top left, top right, bottom right, bottom left. `'round'` (mug, bottle, candle) with 6 points on its straight body: top left, top middle, top right, bottom right, bottom middle, bottom left. `size`: 'small', 'medium', 'large'; `at: 'spot'` when they name a spot. No logo file: ask for it",
-  "`.write(lines, {as, at, keep, was, width, height})` their words exactly as they gave them, a title and lines below it. `keep`: what nothing may lie on, goods, faces and print, or a list, `[]` when there is none; not needed after `find`, whose thing stays free. `as`: 'badge', 'price' with `was`, 'tag', 'caption', 'strip'; `at: 'top right'`, `color: '#c62828'` and for a badge `shape: 'round'` only when they name them",
-  "`.reword(place, 'old words', 'new words')` one printed line on a thing, the old words as they are printed, the box close around that line; '' takes it off · `.turn(degrees, {level: true})` clockwise, about what it leans; its own lines then stand upright and level, and no empty corners are left",
-  "`.save('name.jpg')` only when they name a file or want several: else it is saved beside the photo. What was done is said by itself, in English. `.say('…')` in its place, one short sentence, when they write another language, and when something could not be done as they asked",
-];
-const FIRST = [
-  '# One line is the program',
-  "Answer with one ```js block. Nearly every wish is one line that begins with `photo`: say where, then what. For a layered file it begins with `layers`: say which layer, then what it is now. Nothing is read, saved, reckoned or answered by you: `photo.find('the mug with its handle', [130, 90, 480, 420]).color('#1f4d3a')` is a whole program. No comments, no `await`, no variables in it.",
-].join('\n');
+const listed = (examples: readonly Example[]): string => examples.map(([wish, line]) => (line.includes('\n') ? `- ${wish}:\n\`\`\`js\n${line}\n\`\`\`` : `- ${wish}: \`${line}\``)).join('\n');
+const GUIDE = `# One line is the program
+Answer with one \`\`\`js block. Nearly every wish is one line: say where, then what. The photo is open, places are as you see them, the result is saved and the person is told, all by itself: \`found[1].color('#1f4d3a')\` is a whole program. No comments, no \`await\`, no \`answer\` in such a line.
 
-/** One text for both guides: what the page says of `layers`. */
-const OF_LAYERS = /^`layers\('.*$/mu;
+**Where**
+- \`found[2]\` what stands in the photo is found already when a picture beside this text shows it with numbers. Take it whenever one of them is what they mean: its rim lies on the edges of the photo. Nearly right: \`found[2].join(found[3])\`, \`.join([left, top, right, bottom])\`, \`.without(…)\`, \`.grow(1)\`, \`.shrink(1)\`, \`.rim(3)\` lays its rim anew along the edge. \`photo.without(found[2])\` is all but it.
+- \`photo.find('the jar with its lid', box)\` a thing without a number, cut out whole: the box holds all of it with some ground on every side, the words say what belongs to it, never its ground. When it stops because the thing cannot be cut out: an outline of your own in place of the box, 8 to 60 points close round it, a corner each. Not for one color of a thing: that is \`part\`.
+- \`photo.part('#e2702a', place)\` all that has this color there, about as you see it: letters, stripes, a pattern. After a thing it looks only on that thing. Not for a whole thing in light and shade: that is \`find\`.
+- \`photo.only(place, {soft: 20})\` the next steps change nothing outside of it, and fade out over so many pixels; \`photo.only((x, y) => x)\` by a rule of your own, how much from 0 to 1.
+
+A place is read off the small picture, just as you see it there, and stays good behind \`turn\` and in a new size: a box \`[left, top, right, bottom]\`, an outline \`[[x, y], [x, y], …]\` or a circle \`{cx, cy, r}\`. Never \`seen(…)\` in a line. In a rule \`x\` and \`y\` go from 0 to 1, over the thing in \`color\`, over the whole picture elsewhere.
+
+**What**
+- \`.color('#2f6b46', {keep})\` its light, folds and shine stay, and so does by itself what has another color: print, leather, metal, a zipper. \`keep\` only for what is of a like color or has several: a number, a \`find\`, fine print by its color \`'#ffffff'\`, or a list; never a bare box. Name all parts that change, a lamp with its cord. A dark color asked for is a dark hex: \`#22335a\` is navy, \`#2f5d9b\` is not. In place of the color a rule.
+- \`.light(0.4)\` brighter: 0.3 a touch, 0.6 clearly, 0.9 much too dark, below 0 darker. \`.light({white: place})\` takes a tint out by a place that is white in truth.
+- \`.ground('#ffffff')\` a new ground; the thing stays as large and where it was, with its shadow. \`{width, height}\` a picture of that size, the thing large in its middle; \`{fills: 0.6, at: [0.5, 0.9]}\` only when they say how large or where, \`at\` is its foot. \`{shadow: 0.5}\` weaker, \`{shadow: false}\` none, \`{on: 'wall'}\` for what hangs or lies seen from above. In place of the color \`'transparent'\`, a rule, or a picture: \`open('table.jpg')\`.
+- \`.away(place, {keep})\` it goes, and the ground goes on there, free: an outline of 8 to 40 points close around it and its shadow, a box or circle for something small, a number, or one list of all that goes. \`keep\`: what stands near. Not for what hides a part of something else: there \`await imagine(…)\`, which costs money.
+- \`.write(lines, {as, at, keep, was})\` their words exactly as they gave them, a title and lines below it. \`keep\`: what nothing may lie on, goods, faces and print, \`[]\` when there is none; not needed after \`found[1]\` or \`find\`, whose thing stays free. \`as\`: 'badge', 'price' with \`was\`, 'tag', 'caption', 'strip'; \`at: 'top right'\`, \`color\` and for a badge \`shape: 'round'\` only when they name them.
+- \`.print('logo.png', corners, {on, size, at, keep})\` a logo or label from a file, along the face and in its light. \`on: 'flat'\` (box, card, book) with the 4 corners of that whole face, \`'cloth'\` (bag, shirt, cushion) with 4 corners of the free cloth as it leans: top left, top right, bottom right, bottom left. \`'round'\` (mug, bottle, candle) with 6 points on its straight body: top left, top middle, top right, bottom right, bottom middle, bottom left. \`size\`: 'small', 'medium', 'large'; \`at: [0.5, 0.5]\` the middle of the corners, and it stays there; \`at: 'spot'\` when they name a spot. No logo file: ask for it.
+- \`.reword(place, 'old words', 'new words')\` one printed line on a thing, the old words as they are printed, the box close around that line; '' takes it off. Not for new words on a photo: that is \`write\`.
+- \`.turn(degrees, {level: true})\` clockwise, about what it leans; its own lines then stand upright, and no empty corner is left.
+- \`.save('name.jpg')\` only when they name a file or want several. What was done is said by itself, in English. \`.say('…')\` in its place, one short sentence, when they write another language, and when something could not be done as they asked.
+
+What a line made is measured. Patches, a rest of the old color or a thing out of its place are not saved: you hear what is wrong and where, then mend it or go another way.
+
+**Lines are steps for your own code, too.** \`photo\` stays the photo, so lines stand in loops and conditions. \`await line\` gives its picture (\`width\`, \`height\`, \`data\`, four bytes a pixel), which goes on like \`photo\` and into every command; its \`wrong\` lists what was found wrong. \`await line.mask\` what the line is for (\`data\`, 0 to 255), \`await line.sure\` how much of its rim lies on an edge, \`await line.parts\` the \`ground\`, \`shadow\` and \`thing\` of a new ground. A mask, a line or a picture of your own goes wherever a place, a \`keep\`, a ground, a shadow or a logo goes. \`.change((r, g, b, a, x, y) => [r, g, b, a])\` a rule for each pixel there, \`.own((picture, mask) => picture)\` any step of your own.
+
+**What they say, and the whole program**
+${listed(CHAIN_EXAMPLES)}
+
+**Lines and own code together**
+${listed(MIXED_EXAMPLES)}`;
+
 /** The person's rights, told once and in one place: these lines of the page hold for every program. */
-const HOLDS_ALWAYS = /^`answer\(\{say.*$|^`console\.log.*$/gmu;
+const HOLDS_ALWAYS = /^`answer\(\{say.*$|^`console\.log.*$/gmu, OF_LAYERS = /^`layers\('.*$/mu;
 export function chainPage(page: string): string {
   const index = writerPage(page, new Set()), always = index.match(HOLDS_ALWAYS) ?? [], rest = index.replace(HOLDS_ALWAYS, '').replace(/^# .*\n+/u, '').replace(/\n{3,}/gu, '\n\n').trim();
   return [
-    FIRST, CALLS.join('\n'), `**A layered file.** ${OF_LAYERS.exec(page)?.[0] ?? ''}. \`.say('…')\` as for a photo`,
-    `**Examples**\n${[...CHAIN_EXAMPLES, ...LAYER_EXAMPLES].map(([wish, line]) => `- ${wish}: \`${line}\``).join('\n')}`,
+    GUIDE,
     `**Asking, refusing, answering a question.** Only then you write \`answer\` yourself, and no line that changes something:\n${always.join('\n')}`,
-    `# When no line does it\nThen write a program with these commands, in which you save and \`answer\` yourself; \`photo\` is the photo there, too, read already. Lines that begin with \`photo\` may stand in it; they run at its end.\n${rest}`,
+    `# When no line does it\nThen write a program with these commands, in which you save and \`answer\` yourself; \`photo\` is the photo there, too, read already. Lines may stand in it; they run at its end.\n${rest}`,
   ].join('\n\n');
 }
-/** For a program that stopped: what its wish needs of the commands, explained. */
-export function chainRest(page: string, task: ProgramTask): string {
-  const needs = needsOf(task), index = writerPage(page, new Set());
-  const listed = new Set(index.split('\n'));
-  return writerPage(page, needs).split('\n').filter((line) => !listed.has(line)).join('\n').replace(/\n{3,}/gu, '\n\n').trim();
+const PHOTO = /\.(?:png|jpe?g|webp|tiff?|heic|avif|bmp|gif)\b/giu;
+/** What the kind of the files adds to the guide; it stands behind it, in front of the wish. */
+export function partsFor(page: string, { about }: Pick<ProgramTask, 'about'>): string {
+  const isLayered = /\.ps[db]\b/iu.test(about), isSeveral = !isLayered && (about.match(PHOTO)?.length ?? 0) > 1;
+  return isLayered ? `**A layered file**: the line begins with \`layers\`. ${OF_LAYERS.exec(page)?.[0] ?? ''} \`.say('…')\` as for a photo.\n${listed(LAYER_EXAMPLES)}`
+    : isSeveral ? `**Several photos**: \`photos\` are all of them, \`open('b.jpg')\` is one by its name, each a line of its own like \`photo\`, saved beside its photo by itself. Nothing is numbered: things are found by \`find\`. The same ground, size and place in all of a set.\n${listed(SEVERAL_EXAMPLES)}` : '';
+}
+/** For a program that stopped: what its own commands need, explained. */
+export function chainRest(page: string, program: string): string {
+  return leftOut(page, new Set()).split(/^(?=## )/mu).filter((text) => [...text.matchAll(/`(?:await )?(?:doc\.)?(\w+)\(/gu)].some(([, name]) => new RegExp(String.raw`(?<!\.)\b${name!}\(`, 'u').test(program))).map((text) => text.trim()).join('\n\n');
 }
