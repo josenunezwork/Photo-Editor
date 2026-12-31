@@ -170,6 +170,18 @@ say(layers=[told(one) for one in file.descendants()][::-1], same=off(flat, cut)[
     expect((await run("cg.finish('page.psd', 'Done.')")).finished).toEqual({ files: ['page.psd'], note: 'Done.' });
   });
 
+  it('keeps several lines of words aligned as they were drawn, wherever they lie', async () => {
+    const said = await facts<Record<'lines' | 'one', number[][]>>(`
+from psd_tools import PSDImage
+def aligned(words, left):
+    page = cg.doc(600, 200); page.add(words, 'Text', at=(left, 40))
+    return [int(run['ParagraphSheet']['Properties'].get('Justification', 0)) for run in PSDImage.open(page.save('lines.psd'))[0].engine_dict['ParagraphRun']['RunArray']]
+def everywhere(words): return [aligned(words, left) for left in (30, (600 - words.shape[1]) // 2, 590 - words.shape[1])]
+say(lines=everywhere(cg.text('Fired twice\\nby hand', 24)), one=everywhere(cg.text('Fired twice', 24)))`);
+    // 0 left, 1 right, 2 centered: one line grows from where it lies, as a title does.
+    expect(said).toEqual({ lines: [[0, 0], [0, 0], [0, 0]], one: [[0], [2], [1]] });
+  });
+
   it('answers each call out of the store the second time', async () => {
     const code = "cg.recolor(bowl, thing, 'teal'); cg.match(bowl, lamp); cg.relight(bowl, by=0.2); cg.shadow(bowl, thing, 'wall'); cg.clear(bowl, thing); cg.text('Once', 20)\nagain = cg.doc(9, 9); again.add(bowl, 'One'); again.save('again.psd')";
     await run(code);
