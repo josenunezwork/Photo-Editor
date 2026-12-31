@@ -29,8 +29,8 @@ export interface CellEnd {
 }
 export interface Kernel {
   readonly isOver: () => boolean;
-  /** One cell at a time. */
-  readonly run: (cell: number, code: string, limits: CellLimits, serve: (call: KernelCall, signal: AbortSignal) => Promise<KernelAnswer>, isStage?: boolean) => Promise<CellEnd>;
+  /** One cell at a time. `once`: a stage that nobody goes back to. */
+  readonly run: (cell: number, code: string, limits: CellLimits, serve: (call: KernelCall, signal: AbortSignal) => Promise<KernelAnswer>, isStage?: boolean | 'once') => Promise<CellEnd>;
   /** To the memory as it was before that stage. False where it cannot be said for sure: then the cells before it have to run in a new process. */
   readonly goBack: (cell: number) => Promise<boolean>;
   readonly close: () => Promise<void>;
@@ -152,7 +152,7 @@ export async function startKernel(folder: string, env?: string): Promise<Kernel>
         else throw new Error('The Python said something unknown.');
       };
       if (isOver) { leave(); return; }
-      tell({ is: 'cell', cell, code, ...(isStage ? { stage: true } : {}) });
+      tell({ is: 'cell', cell, code, ...(isStage ? { stage: true, once: isStage === 'once' } : {}) });
       clock.goOn();
     }),
   };
