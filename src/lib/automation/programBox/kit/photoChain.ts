@@ -25,7 +25,7 @@ import { Mask, maskOf } from './maskOf';
 import { levelAngle } from './levelTurn';
 import { follow } from './ownWay';
 import { awayChecked, colorChecked, printChecked } from './lineChecks';
-import { answering, noStep, SECOND, strangeIn } from './lineNames';
+import { answering, inWordsOf, noStep, SECOND, stepNamed, stepWord, strangeIn } from './lineNames';
 import { coloredBy, drawnBy, mix, type ColorRule } from './lineRules';
 import { back, coverBy, HERE, isHere, mirroredBy, placeBy, pointBy, shiftedBy, thenBy, turnedBy, type Way } from './lineWays';
 import { isOutline, numbers } from './places';
@@ -33,6 +33,7 @@ import { inkBox, type Picture } from './pictures';
 import type { StandSetOptions } from './standSet';
 import type { Group, TogetherOptions } from './together';
 import type { Told } from './told';
+import type { Front } from '@/lib/automation/programBox/programBox';
 import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { alongEdge } from './rimPath';
 import { oneTone } from './standsBehind';
@@ -69,7 +70,7 @@ type Step = (state: State, line: { readonly hasWords: boolean }) => Promise<Stat
 interface Note { /** What the step is made of: its name and all that it was given. A step without it is worked out each time. */ readonly made?: readonly unknown[]; readonly isChange?: true; /** It says where, and changes nothing. */ readonly isWhere?: true; /** Whatever the line was for before. */ readonly isAnew?: true; readonly isWords?: true; /** It is only there to be taken up: `found[2]`. */ readonly isOffered?: true; /** Saved here, under these names; without one under the name it gets by itself. */ readonly names?: readonly string[]; readonly words?: string; /** A thing by its name, not cut out yet. */ readonly named?: readonly [what: string, place: Many<Place | Ready>] }
 interface Source { /** The program opened a picture of its own. */ readonly isOpened?: true; readonly name: () => string; readonly open: () => Promise<Picture>; /** By what it is known again, where that is not its name. */ readonly key?: () => Promise<string | null>; /** Of a line that was kept: all that it knew. */ readonly state?: () => Promise<State>; /** What was kept, as it is: also a mask or a number. */ readonly plain?: () => Promise<unknown>; /** A picture that the program's own code made. */ readonly isMade?: true; /** What was found wrong in the line that made it. */ readonly wrong?: readonly string[] }
 /** What the lines of one program have in common. `printed`: files that some line prints on a photo, a logo mostly. They are no photos of the wish. */
-interface Shop { /** Lines that are worked out by themselves at the end. */ counted: ReadonlySet<Work>; /** Whatever is a picture, and what is wrong with it. */ readonly pictured: (value: unknown) => Promise<Made>; /** Names that the program calls and no step has. */ strange: readonly string[]; /** What was worked out before. */ readonly memory: LineMemory | null; readonly kit: ChainCommands; readonly all: Work[]; readonly printed: Set<string> }
+interface Shop { /** The front that the program is written in. */ readonly front: Front; /** Lines that are worked out by themselves at the end. */ counted: ReadonlySet<Work>; /** Whatever is a picture, and what is wrong with it. */ readonly pictured: (value: unknown) => Promise<Made>; /** Names that the program calls and no step has. */ strange: readonly string[]; /** What was worked out before. */ readonly memory: LineMemory | null; readonly kit: ChainCommands; readonly all: Work[]; readonly printed: Set<string> }
 
 /** Behind a step of one's own that gave another picture. */
 const LOST = "own gave a picture of another size, or a layer is bent, and nobody knows where the places, finds and masks of the photo lie in it. With the kit's cut, resize, turn and change in it they go along: photo.own((p) => cut(p, {left, top, right, bottom})). Else begin a new line with that picture, where places are its own, as it is seen with its longer side 640: open(await photo.own(…)).find('the mug', [left, top, right, bottom]).";
@@ -113,6 +114,12 @@ function movedOn(on: On | null, by: Way, was: Picture, now: Picture): On | null 
 }
 /** `find([x, y], {apart})`: the flood of a mask, at every door. */
 export const hasApart = (value: unknown): value is { readonly apart?: number } => isHow(value) && 'apart' in value;
+/** The work of a step. What it refuses, at once or later, it says in the words of its front; under front 3 that is as it stands. */
+function spoken<T>(front: Front, work: () => T): T {
+  const retold = (error: unknown): unknown => { if (error instanceof Error) error.message = inWordsOf(front, error.message); return error; };
+  if (front === 3) return work();
+  try { const made = work(); return (made instanceof Promise ? made.catch((error: unknown) => { throw retold(error); }) : made) as T; } catch (error) { throw retold(error); }
+}
 const notGood = (wrong: readonly string[]): string => `What this line made was measured, and it is not good enough to be saved: ${wrong.join(' ')}`;
 const thinner = (picture: Picture, share: number): Picture => { const data = new Uint8ClampedArray(picture.data); for (let at = 3; at < data.length; at += 4) data[at] = data[at]! * share; return { ...picture, data }; };
 export class Work implements Line<Work>, Pick<Trial<Work>, 'add' | 'alone' | 'biggest' | 'facts' | 'fillHoles' | 'find' | 'flip' | 'laidFlat' | 'letters' | 'like' | 'move' | 'reword' | 'scale' | 'smooth' | 'soften' | 'stand' | 'withoutThin'> {
@@ -133,8 +140,10 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'add' | 'alone' | 'bi
   private run(state: State, line: { readonly hasWords: boolean }): Promise<State> | State {
     const { note: { isAnew }, step } = this;
     if (state.lost === 'thing' && !isAnew) throw new Error(LOST);
-    return step ? step(isAnew && state.lost ? { ...state, lost: 'places' } : state, line) : state;
+    return step ? spoken(this.shop.front, () => step(isAnew && state.lost ? { ...state, lost: 'places' } : state, line)) : state;
   }
+  /** The front of a line; 3 for whatever is none. */
+  static frontOf(one: unknown): Front { return one instanceof Work ? one.shop.front : 3; }
   /** The one door of all changes: what they cannot stand behind goes into `wrong`, and so does an unsure cut that they were built on. */
   private checked(says: string | ((called: string) => string), work: (state: State) => Promise<Made> | Made, { note = {}, takesThing = false }: { readonly note?: Note; readonly takesThing?: boolean } = {}): Work {
     return this.next(async (state) => {
@@ -525,7 +534,7 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'add' | 'alone' | 'bi
     this.known ??= before ? before.madeOf().then((key) => (step ? keyAfter(key, made) : key)) : source.key?.() ?? (source.isMade ? source.open().then(picturePrint) : Promise.resolve(keyOf(`photo ${source.name()}`)));
     return this.known;
   }
-  private get isSlow(): boolean { const [name, own] = this.note.made ?? []; return SLOW.has((name === 'found' ? own : name) as string); }
+  private get isSlow(): boolean { const [name, own] = this.note.made ?? []; return SLOW.has(stepNamed((name === 'found' ? own : name) as string)); }
   /** What an earlier program made of the very same steps. */
   private async remembered(): Promise<State | null> { const { memory } = this.shop, key = memory && this.note.isChange ? await this.madeOf() : null; return key === null ? null : memory!.get(key); }
   private async leftIfSlow(state: State): Promise<void> { const { memory } = this.shop, key = memory && this.isSlow ? await this.madeOf() : null; if (key !== null) memory!.leave(key, state); }
@@ -554,7 +563,7 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'add' | 'alone' | 'bi
   private given(): Promise<Given<Work>> {
     return this.now(true).then(async (state) => {
       // It would not be saved at the end either: here the program can still go another way.
-      if (this.note.names && state.wrong.length) { this.hasFailed = true; throw new Error(notGood(state.wrong)); }
+      if (this.note.names && state.wrong.length) { this.hasFailed = true; throw new Error(inWordsOf(this.shop.front, notGood(state.wrong))); }
       const { given, photo, way, wrong } = state, key = this.shop.memory ? await this.madeOf() : null;
       const more = new Work(this.shop, { name: this.source.name, open: () => Promise.resolve(photo), isMade: true, wrong }), made = withSteps(photo, more, wrong, this.shop.strange), { data } = photo;
       let isRead = false;
@@ -598,7 +607,7 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'add' | 'alone' | 'bi
     return this.now().then((state) => {
       const { doubt, isOld, on, wrong } = state;
       if (isThing(on) && !isOld) return on;
-      const thing = this.itself(state, true), all = [...wrong, ...(doubt ? [doubt] : [])];
+      const thing = this.itself(state, true), all = [...wrong, ...(doubt ? [doubt] : [])].map((one) => inWordsOf(this.shop.front, one));
       if (all.length) Object.defineProperty(thing, 'wrong', { value: all, configurable: true });
       return thing;
     });
@@ -634,7 +643,7 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'add' | 'alone' | 'bi
     let results = 0;
     const written = new Set<Work>(), save = (state: State, names: readonly (string | null)[], source: Source): void => {
       const { formats, photo, wrong } = state;
-      if (wrong.length) throw new Error(notGood(wrong));
+      if (wrong.length) throw new Error(inWordsOf(shop.front, notGood(wrong)));
       const own = (at: Picture): string => (saveAs ? `${saveAs}${results ? ` ${(results + 1).toString()}` : ''}` : newName(source.name(), hasClear(at)));
       // As many names as formats are one for each; else each name gets what tells the format.
       if (formats) for (const [n, one] of formats.entries()) for (const name of names.length === formats.length && names.length > 1 ? [names[n]!] : names.map((given) => formatted(given ?? source.name(), one))) call(kit.savePicture, one.photo, name);
@@ -673,7 +682,7 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'add' | 'alone' | 'bi
         }
         const { on, said } = state, own = steps.map(({ note }) => note.words).filter(Boolean).at(-1), cutOff = isThing(on) ? on.cutOff ?? [] : [];
         // A file saved under another name, or as another kind of file, is a wish of its own.
-        if (!said.length && !source.isMade && !(names.size && steps.every(({ note }) => !note.isWhere && !note.isOffered))) throw new Error("This line looks for something and does nothing with it. Go on with .color('#2f6b46'), .ground('#f2f2f0'), .away(), .light(0.4) or another step.");
+        if (!said.length && !source.isMade && !(names.size && steps.every(({ note }) => !note.isWhere && !note.isOffered))) throw new Error(inWordsOf(shop.front, "This line looks for something and does nothing with it. Go on with .color('#2f6b46'), .ground('#f2f2f0'), .away(), .light(0.4) or another step."));
         if (!isSaved) save(state, names.size === 1 && some.length > 1 && lastSave?.note.names?.length ? lastSave.note.names : [null], source);
         const words = own ?? [...said, ...(cutOff.length ? [`The photo cuts it off at the ${cutOff.join(' and the ')}, so it stays at that edge.`] : [])].join(' ');
         if (words) say(words);
@@ -683,11 +692,11 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'add' | 'alone' | 'bi
 }
 for (const [step, takes] of Object.entries(TAKEN)) {
   const own = Work.prototype as unknown as Record<string, (...given: unknown[]) => Work>, made = own[step]!;
-  own[step] = function checked(this: Work, ...all: unknown[]): Work { const given = all.map(asRead); checkGiven(step, takes, given); return made.apply(this, given).madeBy([step, ...given], this); };
+  own[step] = function checked(this: Work, ...all: unknown[]): Work { const given = all.map(asRead), front = Work.frontOf(this); return spoken(front, () => { checkGiven(step, takes, given); return made.apply(this, given).madeBy([stepWord(front, step), ...given], this); }); };
 }
 // A second word is its first one: the same step, checked and written down as that.
 for (const [second, first] of Object.entries(SECOND)) Object.defineProperty(Work.prototype, second, Object.getOwnPropertyDescriptor(Work.prototype, first)!);
-answering(Work.prototype, noStep);
+answering(Work.prototype, (name, whom) => noStep(name, Work.frontOf(whom)));
 /** Where a line was, looked up again after other lines changed the photo. */
 const NOWHERE = { called: null, doubt: null, isColored: false, isShare: false, isOnly: false, off: null, on: null, soft: 0 } as const;
 function movedTo(now: State, { called, doubt = null, isColored = false, isShare = false, isOnly = false, off = null, on, photo, soft, way }: State): State {
@@ -701,9 +710,10 @@ function used(...given: readonly unknown[]): void { for (const one of given.flat
 /** What a line hands back, by both of its words, and what a picture from `await` can do like `photo`: every step, by both of its words. */
 const GIVES: readonly string[] = [...HANDED, ...Object.entries(SECOND).flatMap(([second, first]) => ((HANDED as readonly string[]).includes(first) ? [second] : []))], STEPS = [...Object.keys(TAKEN), 'answer', ...Object.keys(SECOND).filter((second) => !GIVES.includes(second))];
 function withSteps(picture: Picture, line: Work, wrong: readonly string[], strange: readonly string[]): Given<Work> {
-  Object.defineProperty(picture, 'wrong', { value: wrong, configurable: true });
+  const front = Work.frontOf(line);
+  Object.defineProperty(picture, 'wrong', { value: front === 3 ? wrong : wrong.map((one) => inWordsOf(front, one)), configurable: true });
   for (const step of STEPS) Object.defineProperty(picture, step, { value: (line as unknown as Record<string, (...given: unknown[]) => unknown>)[step]!.bind(line), configurable: true });
-  for (const name of strange) if (!(name in picture)) Object.defineProperty(picture, name, { value: () => { throw noStep(name); }, configurable: true });
+  for (const name of strange) if (!(name in picture)) Object.defineProperty(picture, name, { value: () => { throw noStep(name, front); }, configurable: true });
   return picture as Given<Work>;
 }
 
@@ -733,8 +743,8 @@ const OWN_OPTIONS: Readonly<Record<string, readonly string[]>> = { color: ['fini
 /** What is kept has to be read first: whoever takes a line for its picture hears that. */
 const toWaitFor = (line: Work, called: string): Work => new Proxy(line, { get(target, name) { const own = Reflect.get(target, name, target) as unknown; if (own === undefined && typeof name === 'string' && !(name in target) && name !== 'toJSON') throw new Error(`Reading takes a moment: write “await ${called}”.`); return typeof own === 'function' ? (own as (...given: unknown[]) => unknown).bind(target) : own; } });
 /** `saveAs`: the name of what came out when the line gives none, where it is not the photo's own with “-new”. */
-export function photoChains(kit: ChainCommands, say: (sentence: string) => void, saveAs: string | null = null): Chains {
-  const { desk } = kit, memory = desk?.memory ?? null, shop: Shop = { kit, counted: new Set(), strange: [], pictured: async (value) => { const own = typeof value === 'string' ? byName(value) : pictureOf(value); if (own) return own; const plain: unknown = await value, came = typeof plain === 'string' && plain !== value ? byName(plain) : pictureOf(plain); if (!came) throw new Error(`Here a picture is wanted: a line, what \`await\` gives of one, the name of a file, or pixels of your own, {width, height, data} with four bytes a pixel; and it is ${typeof plain === 'object' ? 'something else' : String(plain)}.`); return came; }, all: [], printed: new Set(), memory }, { photos } = kit.files, files = new Map<string, Promise<Picture>>();
+export function photoChains(kit: ChainCommands, say: (sentence: string) => void, saveAs: string | null = null, front: Front = 3): Chains {
+  const { desk } = kit, memory = desk?.memory ?? null, shop: Shop = { kit, front, counted: new Set(), strange: [], pictured: async (value) => { const own = typeof value === 'string' ? byName(value) : pictureOf(value); if (own) return own; const plain: unknown = await value, came = typeof plain === 'string' && plain !== value ? byName(plain) : pictureOf(plain); if (!came) throw new Error(`Here a picture is wanted: a line, what \`await\` gives of one, the name of a file, or pixels of your own, {width, height, data} with four bytes a pixel; and it is ${typeof plain === 'object' ? 'something else' : String(plain)}.`); return came; }, all: [], printed: new Set(), memory }, { photos } = kit.files, files = new Map<string, Promise<Picture>>();
   const hasFile = (name: string): boolean => photos.includes(name) || (Array.isArray(kit.files) && (kit.files as readonly unknown[]).includes(name));
   const read = (name: string): Promise<Picture> => { const known = files.get(name) ?? call(kit.readPicture, name); files.set(name, known); return known; };
   const savedAs = (name: string, before = shop.all.length): Promise<Made> | null => shop.all.slice(0, before).filter((one) => one.saves(name)).at(-1)?.pictured(false) ?? null;

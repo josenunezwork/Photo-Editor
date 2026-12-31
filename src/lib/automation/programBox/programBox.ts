@@ -76,6 +76,9 @@ export interface ProgramBoxOpenPicture {
   readonly layers: readonly ProgramBoxLayer[];
 }
 
+/** The front a program is written in: which names it finds, and by which words a line knows its steps. Whoever starts a program says it with the start (programBoxRun.ts); without a word it is 3. */
+export type Front = 3 | 4;
+
 /** All a program is told at its start: the names of the files it may ask for, `folder/name`, and the open picture. */
 export interface ProgramBoxFolder {
   readonly files: readonly string[];
