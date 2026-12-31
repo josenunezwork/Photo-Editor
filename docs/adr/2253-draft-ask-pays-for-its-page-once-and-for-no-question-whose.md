@@ -1,4 +1,4 @@
-# Draft: Ask pays for its page once, and for no question whose answer is known
+# ADR 2253 — Draft: Ask pays for its page once, and for no question whose answer is known
 
 - Status: proposed, lane quickask, 30 December 2026. The new Ask stays off.
 

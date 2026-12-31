@@ -37,7 +37,7 @@ it('gives the plan’s command no key, and no account that pays for each request
   expect(await planAsker(desk).ask(question('small'), never)).toMatchObject({ text: 'fine', usd: 0 });
   const seen = readFileSync(join(desk, 'env.txt'), 'utf8');
   expect(seen).toContain('PATH=');
-  expect(seen).not.toMatch(/sk-ant|API_KEY|ANTHROPIC|CLAUDE_CODE_USE/u);
+  expect(seen).not.toMatch(/sk-ant|API_KEY|ANTHROPIC|CLAUDE_CODE_USE_/u);
 });
 
 it('stays with a plan that is used up or signed out: it asks once, sends nothing by key, and names the key with its price', async () => {

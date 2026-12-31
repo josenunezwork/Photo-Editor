@@ -1,4 +1,4 @@
-# A new color takes the light from around a pixel, and carries the stuff of the thing along
+# ADR 2242 — A new color takes the light from around a pixel, and carries the stuff of the thing along
 
 Decided by the lane `finecolor`, 30 December 2026, on the owner's page of that day: `recolor` must keep what makes a surface real.
 

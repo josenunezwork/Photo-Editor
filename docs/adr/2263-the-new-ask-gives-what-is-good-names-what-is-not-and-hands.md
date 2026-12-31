@@ -1,4 +1,4 @@
-# The new Ask gives what is good, names what is not, and hands out no empty picture, no torn outline and no silent end
+# ADR 2263 — The new Ask gives what is good, names what is not, and hands out no empty picture, no torn outline and no silent end
 
 Status: proposed, lane widefix, 30 December 2026. It works only in the new Ask, which is off unless a person turns it on.
 

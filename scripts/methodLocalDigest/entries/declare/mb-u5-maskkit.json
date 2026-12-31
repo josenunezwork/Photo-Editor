@@ -1,8 +1,0 @@
-{
-  "lane": "mb-u5-maskkit",
-  "files": [
-    "src/lib/marketplace/outlineAtFullSize.ts"
-  ],
-  "kind": "identity-change",
-  "reason": "An outline that already stands on a hard edge of the photo keeps a thin border that differs from both the thing and the ground (2 to 4 pixels were cut off before, src/lib/marketplace/outlineAtFullSize.test.ts). A saved Look that cuts out such a thing on a ground that is not white can come out with that border now, and other edges move by parts of a pixel."
-}

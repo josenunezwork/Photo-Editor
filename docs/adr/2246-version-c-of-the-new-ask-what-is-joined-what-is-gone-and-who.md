@@ -1,4 +1,4 @@
-# Version C of the new Ask: what is joined, what is gone, and who may hand over many files
+# ADR 2246 — Version C of the new Ask: what is joined, what is gone, and who may hand over many files
 
 Decided by the lane `joinround5`, 30 December 2026.
 

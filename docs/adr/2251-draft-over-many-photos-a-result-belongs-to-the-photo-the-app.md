@@ -1,4 +1,4 @@
-# Draft: over many photos, a result belongs to the photo the app saw being read, and one photo or question costs itself alone
+# ADR 2251 — Draft: over many photos, a result belongs to the photo the app saw being read, and one photo or question costs itself alone
 
 - Status: accepted
 - Date: 2026-12-30

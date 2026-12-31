@@ -1,4 +1,4 @@
-# What the shop owner says of their own goods is done without a question, and what broke off is not handed out as done
+# ADR 2255 — What the shop owner says of their own goods is done without a question, and what broke off is not handed out as done
 
 Decided by the lane `realapp`, 30 December 2026, on the leader's word of that day, after ten wishes in the built Mac app with the real
 Claude.

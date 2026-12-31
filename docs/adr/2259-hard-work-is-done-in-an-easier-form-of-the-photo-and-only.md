@@ -1,4 +1,4 @@
-# Hard work is done in an easier form of the photo, and only the edit comes back
+# ADR 2259 — Hard work is done in an easier form of the photo, and only the edit comes back
 
 Decided by the lane `thereback`, 30 December 2026, on the owner's page "Change the picture into a form in which the work is easy,
 do it there, and carry only the edit back."

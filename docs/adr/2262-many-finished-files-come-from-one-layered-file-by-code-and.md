@@ -1,4 +1,4 @@
-# Many finished files come from one layered file by code, and each one is checked
+# ADR 2262 — Many finished files come from one layered file by code, and each one is checked
 
 Decided by the lane `variants`, 30 December 2026, on the owner's page of that day: many variants from one layered file, exact and nearly free.
 

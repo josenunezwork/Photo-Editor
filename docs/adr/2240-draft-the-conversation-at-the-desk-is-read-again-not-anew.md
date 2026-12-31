@@ -1,4 +1,4 @@
-# Draft: the conversation at the desk is read again, not anew
+# ADR 2240 — Draft: the conversation at the desk is read again, not anew
 
 Status: draft. No number: the leader gives it one.
 

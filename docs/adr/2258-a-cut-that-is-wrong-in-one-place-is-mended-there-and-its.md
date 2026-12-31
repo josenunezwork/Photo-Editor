@@ -1,4 +1,4 @@
-# A cut that is wrong in one place is mended there, and its writer hears of all faults at once
+# ADR 2258 — A cut that is wrong in one place is mended there, and its writer hears of all faults at once
 
 Decided by the lane `teacher`, 30 December 2026. The small model had missed 29 requests twice. The large one solved 28 of them, 17 with
 the very same tools. What it did otherwise is the reason for what follows.

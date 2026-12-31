@@ -1,4 +1,4 @@
-# Draft — Ask goes by the person's Claude plan or by their own API key
+# ADR 2252 — Draft — Ask goes by the person's Claude plan or by their own API key
 
 Status: draft, decided by the owner on 30 December 2026 (one plain choice, the same in the app and on the command line). The new Ask stays off by default.
 This changes one sentence of ADR 2198 ("A key for a paid service is not used for programs") and adds a key to ADR 0265's store.

@@ -199,7 +199,7 @@ describe('desktop CLI provider turn', () => {
       .split('\n').filter(line => line.length > 0 && !/\.test\.tsx?$/u.test(line));
     // The recording compile (ADR 0275) and the writer of a program for a wish (docs/adr/2198-a-model-the-person-has-connected-may-write-a-program-for-a.md) are the other
     // callers of this turn's grant. One more importer is a new recipient path and needs its own consent decision.
-    // `askByKey` takes the source's type alone: it asks with the person's own key, which docs/adr/draft-payway.md decided.
+    // `askByKey` takes the source's type alone: it asks with the person's own key, which docs/adr/2252-draft-ask-goes-by-the-person-s-claude-plan-or-by-their-own.md decided.
     expect(importers.sort()).toEqual(['src/lib/automation/askWay/askByKey.ts', 'src/lib/automation/program/writeProgram.ts', 'src/lib/automation/recorded/recordedModelCompile.ts']);
     expect(readFileSync('src/lib/automation/askWay/askByKey.ts', 'utf8')).toMatch(/^import type \{ DesktopCliSourceV1 \} from '@\/lib\/automation\/provider\/desktopCliProviderTurn';$/mu);
     for (const importer of importers) expect(importer).not.toMatch(/mcp|tool/iu);

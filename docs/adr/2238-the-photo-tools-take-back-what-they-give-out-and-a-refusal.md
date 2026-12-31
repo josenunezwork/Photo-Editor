@@ -1,4 +1,4 @@
-# The photo tools take back what they give out, and a refusal of our own never costs a good result
+# ADR 2238 — The photo tools take back what they give out, and a refusal of our own never costs a good result
 
 Status: proposed, lane boardfix, 30 December 2026. It works only in the new Ask, which is off unless a person turns it on.
 

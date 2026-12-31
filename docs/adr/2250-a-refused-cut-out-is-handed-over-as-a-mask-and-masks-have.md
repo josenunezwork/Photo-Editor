@@ -1,4 +1,4 @@
-# A refused cut-out is handed over as a mask, and masks have tools of their own
+# ADR 2250 — A refused cut-out is handed over as a mask, and masks have tools of their own
 
 Decided by the lane `maskkit` for the owner's line of work "the model works as a good person at the desk does". Status: draft; the number comes at landing.
 

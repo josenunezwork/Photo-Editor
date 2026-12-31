@@ -1,4 +1,4 @@
-# Draft: easy requests are shown as soon as they stand
+# ADR 2254 — Draft: easy requests are shown as soon as they stand
 
 Status: accepted, 30 December 2026 (lane quickroad; the owner asked for light and color within 3 to 5 seconds)
 

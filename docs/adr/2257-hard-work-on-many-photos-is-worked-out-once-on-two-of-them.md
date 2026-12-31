@@ -1,4 +1,4 @@
-# Hard work on many photos is worked out once, on two of them
+# ADR 2257 — Hard work on many photos is worked out once, on two of them
 
 Decided by the lane `setonce`, 30 December 2026, on the owner's page of that day. Only behind **New Ask**, which is off by default.
 

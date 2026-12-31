@@ -1,4 +1,4 @@
-# The new Ask cuts out with BiRefNet V2 lite where the graphics card runs it; the finder of before stays the fallback
+# ADR 2237 — The new Ask cuts out with BiRefNet V2 lite where the graphics card runs it; the finder of before stays the fallback
 
 Decided by the lane `birefcut`, 30 December 2026, on the owner's page of that day.
 

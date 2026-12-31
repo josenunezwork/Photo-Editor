@@ -1,4 +1,4 @@
-# The cut-out model of Ask starts with the wish, and the photo is made small where it lies
+# ADR 2241 — The cut-out model of Ask starts with the wish, and the photo is made small where it lies
 
 - Status: draft
 - Amends: draft-birefcut

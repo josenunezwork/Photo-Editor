@@ -1,4 +1,4 @@
-# A wish is made in one first; when nothing came of it, step by step on one record, each step from a saved state
+# ADR 2249 — A wish is made in one first; when nothing came of it, step by step on one record, each step from a saved state
 
 Status: dropped the same day, and its code is gone. What one program does not get right goes to the desk instead, where the model leads (draft-freedesk.md); there is no list of goals and no forced step.
 

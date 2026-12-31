@@ -1,4 +1,4 @@
-# Draft: hard requests are worked on at a desk that the model leads
+# ADR 2244 — Draft: hard requests are worked on at a desk that the model leads
 
 Status: draft, off by default. No number: the leader gives it one.
 

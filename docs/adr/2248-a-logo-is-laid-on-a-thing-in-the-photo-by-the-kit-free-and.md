@@ -1,4 +1,4 @@
-# A logo is laid on a thing in the photo by the kit, free and on the device
+# ADR 2248 — A logo is laid on a thing in the photo by the kit, free and on the device
 
 Decided by the lane `logoon`, 30 December 2026, on the owner's page "Put my logo on the mug, the box, the bag."
 

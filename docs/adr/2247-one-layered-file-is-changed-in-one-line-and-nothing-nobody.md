@@ -1,4 +1,4 @@
-# One layered file is changed in one line, and nothing nobody named may differ
+# ADR 2247 — One layered file is changed in one line, and nothing nobody named may differ
 
 Status: proposed, lane layerset, 30 December 2026. It works only in the programs of the new Ask, which is off unless a person turns it on.
 

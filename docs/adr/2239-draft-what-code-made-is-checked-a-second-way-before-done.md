@@ -1,4 +1,4 @@
-# Draft: What code made is checked a second way before "Done"
+# ADR 2239 — Draft: What code made is checked a second way before "Done"
 
 Status: draft, lane codeperfect, 30 December 2026. Decided by the lane, for the item "what code can solve, the new Ask solves every time, or it says that it is not sure". Only in the new Ask, which is off by default.
 
