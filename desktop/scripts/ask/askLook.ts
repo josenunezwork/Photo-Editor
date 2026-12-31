@@ -15,6 +15,7 @@ import { freeName } from '@/lib/automation/programBox/fileNames';
 import { saveHandImage } from '../../../scripts/hand/io';
 import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
 import type { Counts, Hands } from './askHands';
+import { findKeepable } from './askKeepable';
 import { HIDDEN, printOf } from './askRecord';
 import { readPhotos } from './askRun';
 import { Sentence, type Asked } from './askWords';
@@ -46,7 +47,7 @@ export async function askLook({ front, given: path, outDir }: Extract<Asked, { i
       try {
         const seen = await box.see(job, (picture) => { const token = new Uint8Array(1); behind.set(token, picture); return Promise.resolve(token); }, front);
         if (seen.pictures.length !== given.names.length) throw new Error('Not every photo was shown.');
-        const first = await foundFirst({ files: given.names, front, photo: (name) => Promise.resolve(photos.get(name) ?? null), standsOut: tools.cutout, signal });
+        const first = await foundFirst({ files: given.names, front, photo: (name) => Promise.resolve(photos.get(name) ?? null), things: (photo, stop) => findKeepable(photo, tools.cutout, stop), signal });
         for (const [n, name] of given.names.entries()) {
           if (before(name)) continue;
           const photo = photos.get(name)!, shown = behind.get(seen.pictures[n]!.jpeg)!, seenFile = free(`${base(name)}.seen.jpg`);
