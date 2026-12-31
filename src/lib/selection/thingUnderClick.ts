@@ -4,7 +4,27 @@
 
 import { squareMost } from './subjectAcrossSurfaces';
 
-interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
+export interface ClickGridPhoto {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8Array | Uint8ClampedArray;
+  /** Optional compositor content/revision key; when omitted, every pixel is hashed so edits never hit stale caches. */
+  readonly key?: string;
+}
+
+export interface PreparedClickGrid {
+  readonly key: string;
+  readonly w: number;
+  readonly h: number;
+  /** Mean sRGB [0..255] per grid cell (interleaved R, G, B; length w * h * 3), shared with `clickThingCandidate`. */
+  readonly rgb: Float32Array;
+  readonly look: Float32Array;
+  readonly rim: number[];
+  readonly far: Float32Array;
+  readonly across: Float32Array;
+  readonly down: Float32Array;
+  readonly quiet: number;
+}
 
 /** Longest side of the grid, and the rim read as ground, in cells. */
 const GRID = 320, RIM = 3;
@@ -59,9 +79,9 @@ interface ThingUnderClick {
   readonly holes: Uint8Array | null;
 }
 
-/** Brightness and hue of every cell, evened out over its neighbours; a step between two cells is a distance here. */
-function readGrid({ data, height, width }: Photo, w: number, h: number): Float32Array {
-  const sum = new Float32Array(w * h * 4), out = new Float32Array(w * h * 3), across = new Float32Array(w * h * 3);
+/** Mean sRGB and smoothed brightness/hue per cell, computed in one pass over the preview photo. */
+function readGrid({ data, height, width }: ClickGridPhoto, w: number, h: number): { readonly rgb: Float32Array; readonly look: Float32Array } {
+  const sum = new Float32Array(w * h * 4), rgb = new Float32Array(w * h * 3), out = new Float32Array(w * h * 3), across = new Float32Array(w * h * 3);
   for (let y = 0, p = 0; y < height; y += 1) {
     const row = Math.min(h - 1, Math.floor((y + 0.5) * h / height)) * w;
     for (let x = 0; x < width; x += 1, p += 4) {
@@ -71,17 +91,18 @@ function readGrid({ data, height, width }: Photo, w: number, h: number): Float32
   }
   for (let i = 0; i < w * h; i += 1) {
     const n = Math.max(1, sum[i * 4 + 3]!), r = sum[i * 4]! / n, g = sum[i * 4 + 1]! / n, b = sum[i * 4 + 2]! / n, mean = (r + g + b) / 3;
+    rgb[i * 3] = r; rgb[i * 3 + 1] = g; rgb[i * 3 + 2] = b;
     out[i * 3] = Math.log(mean + DARK); out[i * 3 + 1] = (r - mean) / (mean + DARK) * HUE; out[i * 3 + 2] = (b - mean) / (mean + DARK) * HUE;
   }
   for (const [from, to, side] of [[out, across, 1], [across, out, w]] as const) for (let i = 0; i < w * h; i += 1) {
     const x = i % w, a = side === 1 ? x > 0 : i >= w, b = side === 1 ? x < w - 1 : i < w * (h - 1);
     for (let c = 0; c < 3; c += 1) to[i * 3 + c] = (from[(a ? i - side : i) * 3 + c]! + 2 * from[i * 3 + c]! + from[(b ? i + side : i) * 3 + c]!) / 4;
   }
-  return out;
+  return { rgb, look: out };
 }
 
 /** High-pass relative luminance grain per cell read from the photo at its working size inside `[x0..x1, y0..y1]`. */
-function readGrain({ data, height, width }: Photo, w: number, h: number, x0: number, y0: number, x1: number, y1: number): Float32Array {
+function readGrain({ data, height, width }: ClickGridPhoto, w: number, h: number, x0: number, y0: number, x1: number, y1: number): Float32Array {
   const grain = new Float32Array(w * h), cnt = new Uint32Array(w * h);
   const px0 = Math.max(1, Math.floor(x0 * width / w)), px1 = Math.min(width - 2, Math.ceil((x1 + 1) * width / w));
   const py0 = Math.max(1, Math.floor(y0 * height / h)), py1 = Math.min(height - 2, Math.ceil((y1 + 1) * height / h));
@@ -164,36 +185,103 @@ function tellByColour(look: Float32Array, side: Int8Array): Float32Array {
 }
 
 /** The cells joined to `start` where `on` is set. */
-function joinedTo(start: number, on: Uint8Array, w: number, h: number): Uint8Array {
-  const out = new Uint8Array(on.length), cells = [start];
+export function joinedTo(start: number, on: Uint8Array, w: number, h: number): Uint8Array {
+  const n = w * h, out = new Uint8Array(n);
   if (!on[start]) return out;
+  const q = new Int32Array(n);
+  let head = 0, tail = 0;
   out[start] = 1;
-  for (let k = 0; k < cells.length; k += 1) {
-    const i = cells[k]!, x = i % w;
-    for (const [j, inside] of [[i - 1, x > 0], [i + 1, x < w - 1], [i - w, i >= w], [i + w, i < w * (h - 1)]] as const) if (inside && on[j] && !out[j]) { out[j] = 1; cells.push(j); }
+  q[tail++] = start;
+  while (head < tail) {
+    const i = q[head++]!, x = i % w;
+    if (x > 0 && on[i - 1] && !out[i - 1]) { out[i - 1] = 1; q[tail++] = i - 1; }
+    if (x < w - 1 && on[i + 1] && !out[i + 1]) { out[i + 1] = 1; q[tail++] = i + 1; }
+    if (i >= w && on[i - w] && !out[i - w]) { out[i - w] = 1; q[tail++] = i - w; }
+    if (i < n - w && on[i + w] && !out[i + w]) { out[i + w] = 1; q[tail++] = i + w; }
   }
   return out;
 }
 
-/** `on` with all that it holds on every side. */
-function filled(on: Uint8Array, w: number, h: number): Uint8Array {
-  const open = joinedTo(0, on.map(v => 1 - v), w, h);
-  return open.map(v => 1 - v);
+/** `on` with all that it holds on every side (flooding outside from all four image borders). */
+export function filled(on: Uint8Array, w: number, h: number): Uint8Array {
+  const n = w * h, outside = new Uint8Array(n), q = new Int32Array(n);
+  let head = 0, tail = 0;
+  const push = (i: number) => { if (!on[i] && !outside[i]) { outside[i] = 1; q[tail++] = i; } };
+  for (let x = 0; x < w; x += 1) { push(x); push(n - w + x); }
+  for (let y = 0; y < h; y += 1) { push(y * w); push(y * w + w - 1); }
+  while (head < tail) {
+    const i = q[head++]!, x = i % w;
+    if (x > 0) push(i - 1);
+    if (x < w - 1) push(i + 1);
+    if (i >= w) push(i - w);
+    if (i < n - w) push(i + w);
+  }
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) out[i] = outside[i] ? 0 : 1;
+  return out;
 }
 
-/** What stands under a click at `x`, `y` (0 to 1), or null where that is the ground or no thing of its own. */
-export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderClick | null {
-  const scale = Math.min(1, GRID / Math.max(photo.width, photo.height)), w = Math.round(photo.width * scale), h = Math.round(photo.height * scale), n = w * h;
+/** Red-black SOR relaxation bringing `share` (0 ground, 1 thing) to agree with bonded neighbours and `told`. */
+export function relaxGrid(
+  across: Float32Array,
+  down: Float32Array,
+  told: Float32Array,
+  share: Float32Array,
+  w: number,
+  h: number,
+  rounds: number,
+  omega: number,
+): void {
+  const n = w * h, weigh = new Float32Array(n), own = new Float32Array(n), keep = 1 - omega;
+  for (let i = 0; i < n; i += 1) {
+    const word = told[i]!;
+    const sum = (i % w ? across[i - 1]! : 0) + across[i]! + (i >= w ? down[i - w]! : 0) + down[i]! + Math.abs(word);
+    weigh[i] = sum > 0 ? omega / sum : 0;
+    own[i] = Math.max(0, word);
+  }
+  for (let pass = 0; pass < rounds; pass += 1) {
+    for (let half = 0; half < 2; half += 1) {
+      for (let gy = 1; gy < h - 1; gy += 1) {
+        for (let i = gy * w + 1 + ((gy + half) & 1), end = gy * w + w - 1; i < end; i += 2) {
+          share[i] = share[i]! * keep + weigh[i]! * (across[i - 1]! * share[i - 1]! + across[i]! * share[i + 1]! + down[i - w]! * share[i - w]! + down[i]! * share[i + w]! + own[i]!);
+        }
+      }
+    }
+  }
+}
+
+let cachedGrid: PreparedClickGrid | null = null;
+
+function photoStamp({ width, height, data, key }: ClickGridPhoto): string {
+  if (key) return `${width}:${height}:${key}`;
+  // Hash every pixel (never stride-skipping) so local edits anywhere in the photo invalidate the grid cache.
+  let h1 = Math.imul(width, 2654435761) >>> 0, h2 = Math.imul(height, 2246822519) >>> 0;
+  if ((data.byteOffset & 3) === 0 && (data.byteLength & 3) === 0) {
+    const u32 = new Uint32Array(data.buffer, data.byteOffset, data.byteLength >>> 2);
+    for (let i = 0; i < u32.length; i += 1) {
+      const v = u32[i]!;
+      h1 = Math.imul(h1 ^ v, 2654435761) >>> 0;
+      h2 = (Math.imul(h2, 2246822519) ^ (v + i)) >>> 0;
+    }
+  } else {
+    for (let i = 0; i < data.length; i += 4) {
+      const v = (data[i]! | (data[i + 1]! << 8) | (data[i + 2]! << 16) | (data[i + 3]! << 24)) >>> 0;
+      h1 = Math.imul(h1 ^ v, 2654435761) >>> 0;
+      h2 = (Math.imul(h2, 2246822519) ^ (v + (i >>> 2))) >>> 0;
+    }
+  }
+  return `${width}:${height}:${h1.toString(36)}:${h2.toString(36)}`;
+}
+
+/** Shared 320 px grid preparation cached per photo content key so `thingUnderClick` and `clickThingCandidate` downsample once. */
+export function preparedClickGridOf(photo: ClickGridPhoto): PreparedClickGrid | null {
+  const scale = Math.min(1, GRID / Math.max(photo.width, photo.height)), w = Math.round(photo.width * scale), h = Math.round(photo.height * scale);
   if (w < 48 || h < 48 || photo.data.length !== photo.width * photo.height * 4) return null;
-  const look = readGrid(photo, w, h), cx = Math.max(PATCH, Math.min(w - 1 - PATCH, Math.floor(x * w))), cy = Math.max(PATCH, Math.min(h - 1 - PATCH, Math.floor(y * h)));
-  const patch: number[] = [], rim: number[] = [], click = cy * w + cx;
-  for (let dy = -PATCH; dy <= PATCH; dy += 1) for (let dx = -PATCH; dx <= PATCH; dx += 1) patch.push(click + dy * w + dx);
+  const key = photoStamp(photo);
+  if (cachedGrid && cachedGrid.key === key && cachedGrid.w === w && cachedGrid.h === h) return cachedGrid;
+  const n = w * h, { rgb, look } = readGrid(photo, w, h), rim: number[] = [];
   for (let i = 0; i < n; i += 1) { const gx = i % w, gy = (i - gx) / w; if (gx < RIM || gy < RIM || gx >= w - RIM || gy >= h - RIM) rim.push(i); }
-  const near = wayFrom(patch, look, w, h), far = wayFrom(rim, look, w, h), side = new Int8Array(n);
-  for (let i = 0; i < n; i += 1) side[i] = near[i]! < far[i]! * PLAIN ? 1 : far[i]! < near[i]! * PLAIN ? 0 : -1;
-  for (const i of patch) side[i] = 1;
-  for (const i of rim) side[i] = 0;
-  const across = new Float32Array(n), down = new Float32Array(n), steps: number[] = [];
+  const far = wayFrom(rim, look, w, h), across = new Float32Array(n), down = new Float32Array(n), steps: number[] = [];
   const step = (i: number, j: number): number => Math.hypot(look[i * 3]! - look[j * 3]!, look[i * 3 + 1]! - look[j * 3 + 1]!, look[i * 3 + 2]! - look[j * 3 + 2]!);
   for (let i = 0; i < n; i += 1) {
     if (i % w < w - 1) { across[i] = step(i, i + 1); steps.push(across[i]!); }
@@ -201,17 +289,29 @@ export function thingUnderClick(photo: Photo, x: number, y: number): ThingUnderC
   }
   const quiet = Math.max(0.012, steps.sort((a, b) => a - b)[Math.floor(steps.length * 0.7)]!) * 2, bond = (d: number): number => Math.exp(-((d / quiet) ** 2)) + 0.003;
   for (let i = 0; i < n; i += 1) { across[i] = i % w < w - 1 ? bond(across[i]!) : 0; down[i] = i < n - w ? bond(down[i]!) : 0; }
+  cachedGrid = { key, w, h, rgb, look, rim, far, across, down, quiet };
+  return cachedGrid;
+}
+
+/** What stands under a click at `x`, `y` (0 to 1), or null where that is the ground or no thing of its own. */
+export function thingUnderClick(photo: ClickGridPhoto, x: number, y: number): ThingUnderClick | null {
+  const prepared = preparedClickGridOf(photo);
+  if (!prepared) return null;
+  const { w, h, look, rim, far, across, down, quiet } = prepared, n = w * h;
+  const cx = Math.max(PATCH, Math.min(w - 1 - PATCH, Math.floor(x * w))), cy = Math.max(PATCH, Math.min(h - 1 - PATCH, Math.floor(y * h)));
+  const patch: number[] = [], click = cy * w + cx;
+  for (let dy = -PATCH; dy <= PATCH; dy += 1) for (let dx = -PATCH; dx <= PATCH; dx += 1) patch.push(click + dy * w + dx);
+  const near = wayFrom(patch, look, w, h), side = new Int8Array(n);
+  for (let i = 0; i < n; i += 1) side[i] = near[i]! < far[i]! * PLAIN ? 1 : far[i]! < near[i]! * PLAIN ? 0 : -1;
+  for (const i of patch) side[i] = 1;
+  for (const i of rim) side[i] = 0;
+  const step = (i: number, j: number): number => Math.hypot(look[i * 3]! - look[j * 3]!, look[i * 3 + 1]! - look[j * 3 + 1]!, look[i * 3 + 2]! - look[j * 3 + 2]!);
   // What the thing holds all round is part of it; thin threads that lead over to something else are not.
   const whole = (cells: Uint8Array): Uint8Array => {
     const full = filled(cells, w, h);
     return filled(joinedTo(click, squareMost(squareMost(full, w, h, 1, 0), w, h, 1, 1).map((v, i) => v & full[i]!), w, h), w, h).map(v => v * 255);
   };
-  /** Brings `share` (0 ground, 1 thing) to where every place agrees with its neighbours, the less the stronger the edge between them, and with its own word in `told`. */
-  const relax = (told: Float32Array, share: Float32Array): void => {
-    const weigh = told.map((word, i) => 1.8 / ((across[i - 1] ?? 0) + across[i]! + (down[i - w] ?? 0) + down[i]! + Math.abs(word))), own = told.map(word => Math.max(0, word));
-    for (let pass = 0; pass < ROUNDS; pass += 1) for (let half = 0; half < 2; half += 1) for (let gy = 1; gy < h - 1; gy += 1) for (let i = gy * w + 1 + ((gy + half) & 1), end = gy * w + w - 1; i < end; i += 2)
-      share[i] = share[i]! * -0.8 + weigh[i]! * (across[i - 1]! * share[i - 1]! + across[i]! * share[i + 1]! + down[i - w]! * share[i - w]! + down[i]! * share[i + w]! + own[i]!);
-  };
+  const relax = (told: Float32Array, share: Float32Array): void => { relaxGrid(across, down, told, share, w, h, ROUNDS, 1.8); };
   /**
    * The piece joined to `start` that `within` takes, the mean step along its lines to the ground and to the thing, how much
    * darker than the ground it is there, and how many times as long as its line to the ground that to the thing is. `beyond`

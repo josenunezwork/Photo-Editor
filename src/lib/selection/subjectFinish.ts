@@ -17,6 +17,7 @@ import { outlineWithPieces } from './subjectPieces';
 import { lookCloser, lookInRing } from './thingCloser';
 import { lookIn, sharperStretches, takeLooks, thingIn, type PhotoPart } from './thingFromCloseLook';
 import { closeFinderHoles } from './finderHoles';
+import { enhanceClickThing } from './clickThingCandidate';
 import { thingUnderClick } from './thingUnderClick';
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray; readonly long?: number }
@@ -247,6 +248,8 @@ export interface ThingCutOut {
   readonly drawn?: ObjectOutline;
   /** Color and edge tell something much larger that holds `thing`: the finder may know only a part, one cushion of a sofa. */
   readonly inLarger?: boolean;
+  /** True when a wider enclosing reading exists (even when `withLarger` was false so click 1 skipped refining it). */
+  readonly hasLarger?: boolean;
 }
 
 /** How many times the joined thing the one by color and edge must be, and how much of it that must hold, for it to be perhaps only a part. */
@@ -254,17 +257,70 @@ const MUCH_LARGER = 1.2, HOLDS = 0.9;
 
 /** The thing under a click at `x`, `y` (0 to 1) at the photo's own size, its edge drawn as that of a found subject is; what it stands on only where that is asked for (`withLarger`). */
 export async function cutThingUnderClick(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts): Promise<ThingCutOut | null> {
-  const small = await ports.preview(), found = small && thingUnderClick(small, x, y);
+  const small = await ports.preview(), raw = small && thingUnderClick(small, x, y);
+  const found = small ? enhanceClickThing(small, x, y, raw) : null;
   if (!small || !found) return null;
   const cut = async (seed: Uint8Array): Promise<Uint8Array | null> => {
-    const closer = seed === found.seed ? lookCloser(small, found, x, y) : null, outlined = closer ?? fitSubjectOutline(seed, found.width, found.height, small);
+    const isSeed = seed === found.seed;
+    if (isSeed && found.keepSeed && found.faintEdge && outlineLiesInTheDark(seed, found.width, found.height, small)) {
+      return enlarged(fitDarkOutline(seed, found.width, found.height, small), small.width, small.height, width, height);
+    }
+    const closer = isSeed && !found.keepSeed ? lookCloser(small, found, x, y) : null;
+    const outlined = closer ?? fitSubjectOutline(seed, found.width, found.height, small, found.faintEdge ? FAINT_EDGE : undefined);
+    const trustedOutline: SubjectByOutline | null = isSeed && found.keepSeed && found.faintEdge
+      ? { width: found.width, height: found.height, seed: found.seed, onEdge: found.onEdge } : null;
+    const { withoutShadeDrawnIn, withoutThrownShade } = await import('./thrownShade');
+    // On >6 MP photos, keep full-resolution edge settling, thrown-shade removal, openings, and strands,
+    // reading only the tight bounding crop via `ports.part()` (as `joinLooks` does) instead of all 24 MP.
+    if (width * height > WHOLE && (small.width !== width || small.height !== height) && ports.part) {
+      const alphaSmall = withoutThrownShade(outlined, small.width, small.height, small)?.alpha || outlined;
+      const useOutline = trustedOutline && holds(trustedOutline, outlined, alphaSmall, small.width, small.height) ? null : trustedOutline;
+      const { line, trusted } = outlineLine(alphaSmall, small.width, small.height, small, useOutline);
+      const mended = settleSubjectEdge(alphaSmall, small, line, trusted);
+      const { width: w, height: h } = small, room = Math.ceil(Math.max(w, h) * ROOM);
+      let left = w, right = -1, top = h, bottom = -1;
+      for (let i = 0; i < mended.length; i += 1) if (mended[i]! >= 128 || alphaSmall[i]! >= 128) {
+        const gx = i % w, gy = (i - gx) / w;
+        if (gx < left) left = gx; if (gx > right) right = gx; if (gy < top) top = gy; bottom = gy;
+      }
+      if (right < 0) return null;
+      const near: PhotoPart = { x: Math.max(0, left - room), y: Math.max(0, top - room), w: Math.min(w, right + 1 + room) - Math.max(0, left - room), h: Math.min(h, bottom + 1 + room) - Math.max(0, top - room) };
+      const px = Math.round(near.x * width / w), py = Math.round(near.y * height / h);
+      const part: PhotoPart = { x: px, y: py, w: Math.round((near.x + near.w) * width / w) - px, h: Math.round((near.y + near.h) * height / h) - py };
+      const read = await ports.part(part) ?? await ports.full().then(photo => photo && partOf(photo, part));
+      if (read?.width === part.w && read.height === part.h) {
+        const photoPart: Photo = { ...read, long: Math.max(width, height) };
+        const lineData = new Uint8Array(near.w * near.h);
+        for (let row = 0; row < near.h; row += 1) lineData.set(line.data.subarray((near.y + row) * w + near.x, (near.y + row) * w + near.x + near.w), row * near.w);
+        const linePart = { width: near.w, height: near.h, data: lineData };
+        const region = lookIn({ alpha: mended, width: w, height: h }, part, width, height);
+        const openings = findSubjectOpenings(alphaSmall, small)
+          .filter(({ box }) => box.x0 >= near.x && box.y0 >= near.y && box.x1 < near.x + near.w && box.y1 < near.y + near.h)
+          .map(({ box, cells, ...rest }) => ({ ...rest, box: { x0: box.x0 - near.x, x1: box.x1 - near.x, y0: box.y0 - near.y, y1: box.y1 - near.y }, cells: cells.map(i => (Math.floor(i / w) - near.y) * near.w + i % w - near.x) }));
+        const open = openings.length ? clearSubjectOpenings(region, photoPart, openings, near.w, near.h) : region;
+        const settledPart = await settleStrands(settleSubjectEdge(open, photoPart, linePart, false, true), photoPart);
+        const out = new Uint8Array(width * height);
+        for (let row = 0; row < part.h; row += 1) out.set(settledPart.subarray(row * part.w, (row + 1) * part.w), (row + py) * width + px);
+        const smallOut = sampled(out, width, height, w, h);
+        const checked = withoutShadeDrawnIn(smallOut, alphaSmall, outlined, w, h, small);
+        if (checked !== smallOut) {
+          for (let y0 = 0; y0 < part.h; y0 += 1) {
+            const sy = Math.min(h - 1, Math.floor((py + y0 + 0.5) * h / height)) * w, dst = (py + y0) * width + px;
+            for (let x0 = 0; x0 < part.w; x0 += 1) {
+              const s = sy + Math.min(w - 1, Math.floor((px + x0 + 0.5) * w / width));
+              if (checked[s]! < smallOut[s]!) out[dst + x0] = Math.min(out[dst + x0]!, checked[s]!);
+            }
+          }
+        }
+        return out;
+      }
+    }
     // The closer look has its line where the thing ends; fitted once more it goes to the nearest strong edge, which may be one inside the thing.
     const drawn = small.width === width && small.height === height ? outlined : closer ? enlarged(closer, small.width, small.height, width, height) : await ports.refine(outlined, { width: small.width, height: small.height });
     // Not `finishFoundSubject`: that looks for the photo's one product, and the click has named the thing.
     if (drawn?.length !== width * height) return null;
-    const { withoutShadeDrawnIn, withoutThrownShade } = await import('./thrownShade');
-    const alpha = (seed === found.seed && withoutThrownShade(drawn, width, height, small)?.alpha) || drawn;
-    const last = await drawnAnew(alpha, width, height, small, ports.full, null);
+    const alpha = withoutThrownShade(drawn, width, height, small)?.alpha || drawn;
+    const last = await drawnAnew(alpha, width, height, small, ports.full, trustedOutline && holds(trustedOutline, drawn, alpha, width, height) ? null : trustedOutline);
     return last ? withoutShadeDrawnIn(last.alpha, alpha, drawn, width, height, small) : alpha;
   };
   const thing = await cut(found.seed);
@@ -272,6 +328,7 @@ export async function cutThingUnderClick(x: number, y: number, withLarger: boole
     thing,
     larger: withLarger && found.larger ? await cut(found.larger) : null,
     holes: found.holes ? { width: found.width, height: found.height, data: found.holes } : null,
+    hasLarger: Boolean(found.larger),
   };
 }
 
@@ -372,9 +429,8 @@ function lineOf(alpha: Uint8Array, { height, width }: Photo, small: Photo): { re
   return { width: small.width, height: small.height, data: fitSubjectOutline(sampled(alpha, width, height, w, h).map(v => v >= 128 ? 255 : 0), w, h, small, FAINT_EDGE) };
 }
 
-/** The edge drawn anew along the outline of the product, or, where that outline tells another story, along the answer's own. */
-function settled(alpha: Uint8Array, photo: Photo, small: Photo, outline: SubjectByOutline | null): Uint8Array {
-  const { width, height } = photo;
+/** Chooses the trusted outline or the answer's own fitted line on `small`. */
+function outlineLine(alpha: Uint8Array, width: number, height: number, small: Photo, outline: SubjectByOutline | null): { readonly line: { readonly width: number; readonly height: number; readonly data: Uint8Array }; readonly trusted: boolean } {
   let area = 0, missing = 0, beside = 0;
   outline?.seed.forEach((inside, i) => {
     const x = i % outline.width, on = alpha[Math.floor(((i - x) / outline.width + 0.5) * height / outline.height) * width + Math.floor((x + 0.5) * width / outline.width)]! >= 128;
@@ -382,7 +438,14 @@ function settled(alpha: Uint8Array, photo: Photo, small: Photo, outline: Subject
     if (inside && !on) missing += 1; else if (!inside && on) beside += 1;
   });
   const trusted = outline !== null && missing <= area * AGREE_MISSING && beside <= area * AGREE_BESIDE;
-  const line = trusted ? { width: small.width, height: small.height, data: fitSubjectOutline(outline.seed, outline.width, outline.height, small, FAINT_EDGE) } : lineOf(alpha, photo, small);
+  const line = trusted ? { width: small.width, height: small.height, data: fitSubjectOutline(outline.seed, outline.width, outline.height, small, FAINT_EDGE) } : lineOf(alpha, { width, height, data: alpha }, small);
+  return { line, trusted };
+}
+
+/** The edge drawn anew along the outline of the product, or, where that outline tells another story, along the answer's own. */
+function settled(alpha: Uint8Array, photo: Photo, small: Photo, outline: SubjectByOutline | null): Uint8Array {
+  const { width, height } = photo;
+  const { line, trusted } = outlineLine(alpha, width, height, small, outline);
   if (width * height <= WHOLE) return settleSubjectEdge(alpha, photo, line, trusted);
   const mended = settleSubjectEdge(sampled(alpha, width, height, small.width, small.height), small, line, trusted);
   return settleSubjectEdge(enlarged(mended, small.width, small.height, width, height), photo, line, false);
