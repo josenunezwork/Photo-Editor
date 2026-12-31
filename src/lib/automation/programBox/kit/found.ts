@@ -172,14 +172,13 @@ function seamsOf(photo: Picture, parts: Mask, whole: Mask): Mask {
 type Rgb = readonly [number, number, number];
 const rgbOf = (one: unknown): Rgb | null => { const hex = /^#?([0-9a-f]{6})$/iu.exec(String(one).trim())?.[1]; return hex ? [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16)) as unknown as Rgb : null; };
 /** Two boxes that share this much of what they cover together are around one thing; its color as a person reads it off is this near to its middle one. */
-const SAME_PLACE = 0.75, /** So much of it lies in the box: one that is typed runs a little inside of a leg or a handle. */ IN_PLACE = 0.95, ITS_HUE = 0.035, ITS_LIGHT = 0.16;
-function sharedBox({ bottom, left, right, top }: Box, [x0 = 0, y0 = 0, x1 = 0, y1 = 0]: readonly number[]): number { const both = Math.max(0, Math.min(right, x1) - Math.max(left, x0)) * Math.max(0, Math.min(bottom, y1) - Math.max(top, y0)); return both / Math.max(1, (right - left) * (bottom - top) + (x1 - x0) * (y1 - y0) - both); }
+const SAME_PLACE = 0.6, /** So much of it lies in the box, which whoever reads it off a smaller picture lays this share of its size off. */ IN_PLACE = 0.95, OFF = 0.08, ITS_HUE = 0.035, ITS_LIGHT = 0.16;
 /** What was found lies in the photo it was found in; in one that was changed since it is looked for. */
 function isOneSight(one: Picture, other: Picture): boolean { if (one === other || one.data === other.data) return true; if (one.width !== other.width || one.height !== other.height) return false; for (let p = 0; p < one.data.length; p += 997) if (one.data[p] !== other.data[p]) return false; return true; }
 function isItsColor(photo: Picture, mask: Mask, color: Rgb): boolean { const [own, named] = [middleOf(photo, mask), color].map(([r, g, b]) => toneOf(Math.round(r), Math.round(g), Math.round(b))) as [Tone, Tone]; return offHue(hueOf(own), hueOf(named)) < ITS_HUE && Math.abs(own[0] - named[0]) / LIGHT < ITS_LIGHT; }
 
 /** `found[1]`, `found[2]`, … and `find(box or spot, color)`; `end`: what the last step made, when the program handed nothing back itself. */
-export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; readonly find: (...given: unknown[]) => Found; readonly last: () => PromiseLike<Picture> | null } {
+export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; readonly find: (...given: unknown[]) => Found; readonly last: () => PromiseLike<Picture> | null; /** What `find` does, for a line, too. */ readonly findAt: (photo: Picture, place: readonly number[], color: string | null) => Promise<Mask> } {
   let made: PromiseLike<Picture> | null = null;
   const end: End = (found, step, says, work) => { if (kit.goesOn) { made = kit.goesOn(found, step, says, work); return made; } const one = work(); one.catch(() => undefined); made = one; return one; };
   const many = kit.keptNames.filter((name) => /^found\d+$/u.test(name)).length;
@@ -191,30 +190,31 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
   const numberedIn = async (photo: Picture, place: readonly number[], color: string | null): Promise<Mask | null> => {
     const want = rgbOf(color), its: number[] = [];
     if (place.length !== 4 || !want) return null;
+    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = place, wide = (x1 - x0) * OFF, high = (y1 - y0) * OFF, around = [x0 - wide, y0 - high, x1 + wide, y1 + high];
     let all: Mask | null = null;
     const numbered = await Promise.all(Array.from({ length: many }, (_, at) => kit.kept(`found${(at + 1).toString()}`) as Promise<Mask>));
     for (const [at, mask] of numbered.entries()) {
-      if (mask.only(place).size < IN_PLACE * mask.size || !isOneSight(photo, (mask as unknown as { photo: Picture }).photo) || !isItsColor(photo, mask, want)) continue;
+      if (mask.only(around).size < IN_PLACE * mask.size || !isOneSight(photo, (mask as unknown as { photo: Picture }).photo) || !isItsColor(photo, mask, want)) continue;
       all = all ? all.join(mask) : mask;
       its.push(at + 1);
     }
-    if (!all || sharedBox(all.box, place) < SAME_PLACE) return null;
+    if (!all || sameBox(all.box, { left: x0, top: y0, right: x1, bottom: y1 }) < SAME_PLACE) return null;
     kit.print(`find: that is ${its.map((n) => `found[${n.toString()}]`).join(' and ')}.`);
     const parts = all, whole = its.length > 1 ? numbered.find((one, at) => !its.includes(at + 1) && sameOf(one, parts) > IN_PLACE * parts.size) : undefined;
     return whole ? seamsOf(photo, parts, whole) : parts;
   };
+  const findAt = async (photo: Picture, place: readonly number[], color: string | null): Promise<Mask> => await numberedIn(photo, place, color) ?? await foundIn(photo, place, color, kit.print);
   const find = (...given: unknown[]): Found => {
     const [name, place, color] = typeof given[0] === 'string' ? given : typeof given[0] === 'object' && given[0] !== null && 'data' in given[0] ? given : [kit.given[0], ...given];
     return new Found(kit, number, end, async () => {
       const photo = typeof name === 'string' ? await kit.readPicture(name) : name as Picture, all = Array.isArray(place) ? place as unknown[] : [];
       if (![2, 4].includes(all.length) || !all.every((one) => typeof one === 'number' && Number.isFinite(one))) throw new Error('find takes a box around the thing, [left, top, right, bottom], or a spot on it, [x, y], and the color it has, if that helps: find([120, 80, 340, 300], \'#e8e0d0\').');
-      const want = typeof color === 'string' ? color : null;
-      return { photo, mask: await numberedIn(photo, all as number[], want) ?? await foundIn(photo, all as number[], want, kit.print) };
+      return { photo, mask: await findAt(photo, all as number[], typeof color === 'string' ? color : null) };
     }, undefined, ['find', name, place, color], Array.isArray(place) ? place as number[] : null);
   };
   // A number that is not there says so, instead of “undefined has no color”.
   const found = new Proxy([] as Found[], { get: (own, key) => (typeof key === 'string' && /^\d+$/u.test(key) ? number(Number(key)) : key === 'length' ? many : Reflect.get(own, key) as unknown) });
-  return { found, find, last: () => made };
+  return { found, find, findAt, last: () => made };
 }
 
 /** How large the desk shows a whole photo (`timesOf` in askDesk/ruled.ts, which a test holds this to): its longest side at 1000 pixels, and as it is from half of that to a little above it. */

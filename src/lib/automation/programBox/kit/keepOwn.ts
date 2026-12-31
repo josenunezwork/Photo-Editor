@@ -41,6 +41,23 @@ const ONE_HUE = 0.012, CLEAR_HUE = 0.04, NIGHT = 0.4, /** A piece has to be so m
  * What stays, named by its colors alone (`[r, g, b]`), where these are too near the thing's for a border in one pixel: a beige cloth on a green
  * sofa, the wood in front of it. Its own is what lies within half the way from its hue to the nearest of these, in light and in shade, and all else stays; then keepOwn settles the border. Null when no hue tells them apart; `isSure`: when it does not do so clearly.
  */
+/** For each piece the share of its border inside the thing along which the photo changes, too: in light or in hue, whichever says more. Other stuff has one, a blanket in the shade by its hue, a brass zip by its light. Sun or the glow of a table on the thing itself fades out. */
+const ACROSS = 4, CHANGES = 30, BORDERED = 0.65;
+function bordersOf({ data, height: tall, width: wide }: Picture, thing: Uint8Array, labels: ArrayLike<number>, many: number, first: number, half: number, { height, left, top, width }: { readonly left: number; readonly top: number; readonly width: number; readonly height: number }): number[] {
+  const all = new Float64Array(many), light = new Float64Array(many), hue = new Float64Array(many);
+  const mean = (x: number, y: number): [number, number, number] => { const sum: [number, number, number] = [0, 0, 0]; for (let v = -1; v <= 1; v += 1) for (let u = -1; u <= 1; u += 1) { const q = (Math.min(tall - 1, Math.max(0, y + v)) * wide + Math.min(wide - 1, Math.max(0, x + u))) * 4; for (let c = 0; c < 3; c += 1) sum[c]! += data[q + c]!; } return sum.map((one) => Math.round(one / 9)) as [number, number, number]; };
+  for (let p = 0; p < labels.length; p += 1) {
+    const x = p % width, y = (p - x) / width, fx = x + left, fy = y + top, at = labels[p]! - first;
+    if (!labels[p]) continue;
+    const side = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).find(([u, v]) => x + u >= 0 && x + u < width && y + v >= 0 && y + v < height && !labels[p + u + v * width] && thing[(fy + v) * wide + fx + u]! >= HALF);
+    if (!side) continue;
+    const [out, own] = [ACROSS, -ACROSS].map((by) => mean(fx + side[0] * by, fy + side[1] * by)) as [[number, number, number], [number, number, number]];
+    all[at]! += 1;
+    if (Math.abs(out[0] - own[0]) + Math.abs(out[1] - own[1]) + Math.abs(out[2] - own[2]) > CHANGES) light[at]! += 1;
+    if (offHue(hueOf(toneOf(...out)), hueOf(toneOf(...own))) > half) hue[at]! += 1;
+  }
+  return Array.from(all, (one, n) => (one ? Math.max(light[n]!, hue[n]!) / one : 1));
+}
 export function keepHues(photo: Picture, thing: Uint8Array, box: Box, colors: readonly (readonly [number, number, number])[], isSure = false): Uint8Array | null {
   const tones = colors.map(([r, g, b]) => toneOf(r, g, b)), light = tones.filter(([one]) => one > LIGHT * NIGHT), /* A dark color has hardly a hue; what is dark stays by being none of the thing's. */ named = (light.length ? light : tones).map(hueOf), hop = Math.max(1, Math.floor(Math.sqrt(((box.right - box.left) * (box.bottom - box.top)) / 40_000))), hues: Hue[] = [];
   const hueAt = (p: number): Hue => hueOf(toneOf(photo.data[p * 4]!, photo.data[p * 4 + 1]!, photo.data[p * 4 + 2]!));
@@ -53,20 +70,21 @@ export function keepHues(photo: Picture, thing: Uint8Array, box: Box, colors: re
     for (const hue of hues) { const off = kept.map((one) => offHue(hue, one)), at = off.indexOf(Math.min(...off)); if (offHue(hue, own) <= off[at]!) mine.push(hue); else groups[at]!.push(hue); }
     if (mine.length < hues.length * 0.05) return null;
     own = middle(mine);
-    kept = named.map((one, n) => { if (groups[n]!.length < 20) return one; const is = middle(groups[n]!), off = offHue(is, one), by = Math.min(1, MOST_OFF / Math.max(1e-6, off)); return [one[0] + (is[0] - one[0]) * by, one[1] + (is[1] - one[1]) * by]; });
+    kept = named.map((one, n) => { if (groups[n]!.length < 20) return one; const is = middle(groups[n]!), off = offHue(is, one), by = Math.min(1, MOST_OFF / Math.max(1e-6, off)); const moved: Hue = [one[0] + (is[0] - one[0]) * by, one[1] + (is[1] - one[1]) * by]; /* Toward the thing's own hue it is the thing that pulls, where the sun lies on it. */ return offHue(moved, own) < offHue(one, own) ? one : moved; });
   }
   const all = [...named, ...kept], half = nearest(own, all) / 2;
   if (half * 2 < ONE_HUE || (isSure && nearest(own, named) < CLEAR_HUE)) return null;
   // White, gray and black have no hue: a print in them is told in each pixel by its light.
   if (isSure && tones.some((tone) => Math.hypot(...hueOf(tone)) < CLEAR_HUE)) return null;
   const out = new Uint8Array(thing.length);
-  for (let y = box.top; y < box.bottom; y += 1) for (let x = box.left; x < box.right; x += 1) { const p = y * photo.width + x; if (thing[p]!) { const hue = hueAt(p); if (offHue(hue, own) > half) out[p] = 255; } }
+  for (let y = box.top; y < box.bottom; y += 1) for (let x = box.left; x < box.right; x += 1) { const p = y * photo.width + x; if (thing[p]!) { const hue = hueAt(p); if (offHue(hue, own) > Math.max(half, nearest(hue, all))) out[p] = 255; } }
   const made = keepOwn(photo, thing, out, box, 'all'), width = box.right - box.left, height = box.bottom - box.top, part = new Uint8Array(width * height), at = (p: number): number => (Math.floor(p / width) + box.top) * photo.width + (p % width) + box.left;
   for (let p = 0; p < part.length; p += 1) part[p] = Number(made[at(p)]! >= HALF);
-  // A piece of it that is nearer to the thing's own hue, taken as a whole, is a spot of the thing in stronger light.
+  // A piece of it that is nearer to the thing's own hue, taken as a whole, is a spot of the thing in stronger light; so is one without a border.
   const { components, labels } = labelComponents(part, width, height, 8), seen = components.map((): Hue[] => []), first = components[0]?.id ?? 1;
   for (let p = 0; p < part.length; p += 1 + (hop > 1 ? hop : 0)) if (labels[p]) seen[labels[p]! - first]!.push(hueAt(at(p)));
-  const isSpot = seen.map((some) => !some.length || ((hue) => offHue(hue, own) * SPOT < nearest(hue, all))(middle(some))), near = stepsTo((p) => labels[p]! > 0 && !isSpot[labels[p]! - first]!, width, height, 9);
+  const borders = bordersOf(photo, thing, labels, components.length, first, half, { left: box.left, top: box.top, width, height });
+  const isSpot = seen.map((some, n) => !some.length || borders[n]! < BORDERED || ((hue) => offHue(hue, own) * SPOT < nearest(hue, all))(middle(some))), near = stepsTo((p) => labels[p]! > 0 && !isSpot[labels[p]! - first]!, width, height, 9);
   for (let p = 0; p < part.length; p += 1) if (near[p]! > 4 && made[at(p)]!) made[at(p)] = 0;
   // The copy knows the border to a few pixels only.
   const isIn = Uint8Array.from(part, (_, p) => Number(made[at(p)]! >= HALF)), inward = stepsTo((p) => !isIn[p], width, height, RIM + AROUND + 1), outward = stepsTo((p) => isIn[p] === 1, width, height, RIM + AROUND + 1), rim = Uint8Array.from(isIn, (one) => one * 255);

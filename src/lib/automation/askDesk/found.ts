@@ -161,7 +161,7 @@ export async function findThings(photo: Pixels, standsOut: Finder | undefined, s
     const solids = found.filter((one) => !one.isThin);
     parts.push(...solids.slice(0, whole ? PARTS : PARTS + 1), ...found.filter((one) => one.isThin));
   }
-  return [...wholes, ...parts].slice(0, MOST).map(({ cover, isThin = false, of }): FoundThing => { const box = boxOf(cover, photo); return { cover, box, partOf: of >= 0 ? of + 1 : null, isThin, color: mostly(photo, cover), others: isThin ? [] : otherColors(photo, cover, box) }; });
+  return [...wholes, ...parts].slice(0, MOST).map(({ cover, isThin = false, of }): FoundThing => { const box = boxOf(cover, photo); return { cover, box, partOf: of >= 0 ? of + 1 : null, isThin, color: mostly(photo, cover), others: isThin || of >= 0 ? [] : otherColors(photo, cover, box) }; });
 }
 /** What stands out of one of them, on an enlarged copy of its own place. `isFree`: no finder counted it to the thing, so it is looked for on the ground around it first. */
 function thinIn(photo: Pixels, own: Uint8Array, of: number, small: Size, isFree = false): One[] {
