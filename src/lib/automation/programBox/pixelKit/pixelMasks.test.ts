@@ -230,6 +230,16 @@ describe('the rim of a mask', () => {
     // A place that is open to the edge is no hole.
     expect(rows(fillHoles(drawn('###', '#.#', '#.#'), Infinity))).toEqual(['###', '#.#', '#.#']);
   });
+  it('fillHoles makes a thing solid that was only half covered in places, and leaves its outline as soft', () => {
+    const wide = 40, soft = new Uint8Array(wide * wide);
+    for (let y = 0, p = 0; y < wide; y += 1) for (let x = 0; x < wide; x += 1, p += 1) { const far = Math.hypot(x - 20, y - 20); soft[p] = far < 14 ? (Math.hypot(x - 20, y - 18) < 3 ? 150 : 255) : far < 16 ? 160 : 0; }
+    const given = new Mask({ width: wide, height: wide, left: 0, top: 0, data: new Uint8ClampedArray(wide * wide * 4) }, soft), filled = fillHoles(given, Infinity).data;
+    expect(filled[18 * wide + 20]).toBe(255);
+    expect(filled[20 * wide + 5]).toBe(160);
+    expect(filled[0]).toBe(0);
+    // A pane of glass that is half covered on purpose is larger than what is filled by itself.
+    expect(fillHoles(given, 5).data[18 * wide + 20]).toBe(150);
+  });
   it('fillHoles refuses a size below nothing', () => {
     expect(() => fillHoles(HOLED, -1)).toThrow('fillHoles(most) goes from 0 to Infinity, not -1.');
   });
