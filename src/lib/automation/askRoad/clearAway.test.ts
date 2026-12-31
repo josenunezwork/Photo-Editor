@@ -80,3 +80,17 @@ it('lets a thing stand that lies wholly inside of what goes, and is named as sta
   if (!done.ok) throw new Error(done.say);
   expect([at(done.made, 120, 80), at(done.made, 160, 80)]).toEqual([GROUND, [190, 30, 30]]);
 });
+
+it('takes only the thing out of a box: the ground in it stays as it is, and so does the corner of a neighbor', async () => {
+  const done = await clear({ places: [[84, 44, 152, 116]] }, { cutout: sees((r, b) => b > r) });
+  if (!done.ok) throw new Error(done.say);
+  expect([at(done.made, 120, 80), exact(done.made, 88, 48), exact(done.made, 146, 80)]).toEqual([GROUND, exact(photo(), 88, 48), [190, 30, 30]]);
+});
+
+it('takes the end of a thing along that runs out of its outline', async () => {
+  const now = photo();
+  for (let y = 24; y < 60; y += 1) for (let x = 117; x < 123; x += 1) now.data.set([...THING, 255], (y * WIDE + x) * 4);
+  const done = await clear({ photo: now, places: [[98, 45, 142, 45, 142, 102, 98, 102, 98, 80]], keep: [[142, 58, 182, 102]] }, { cutout: sees((r, b) => b > r) });
+  if (!done.ok) throw new Error(done.say);
+  expect([at(done.made, 120, 80), at(done.made, 120, 28), at(done.made, 150, 80)]).toEqual([GROUND, GROUND, [190, 30, 30]]);
+});

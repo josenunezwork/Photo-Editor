@@ -12,12 +12,16 @@ import type { Box, Picture } from './pictures';
 
 /** A shadow reaches so many times as far as the thing is thick from its middle, and some pixels; and never past that share of its length. */
 const REACH = 1.5, SOME = 12, MOST_REACH = 0.6;
+/** Right at its foot a shadow is darker still. Once the wide one has its light back, that is read by itself, over such a share of the way. */
+const CLOSE = 0.3;
 /** So many cells to that way. */
 const CELLS = 24;
 /** The outermost pixels beside the mark still show some of the thing. */
 const RIM = 3;
 /** The rim is read in stretches: one every so many shares of the reach, and each looks so far to both sides. */
 const EVERY = 0.2, SIDE = 0.35;
+/** Two stretches that show a shadow, so many steps from one that is not sure, say that it lies there as well. */
+const BETWEEN = 4;
 /** Where a shadow may end, in shares of the reach, and how it falls off: from the rim on, or after a while in which it stays as dark. */
 const ENDS = [0.12, 0.18, 0.25, 0.33, 0.42, 0.53, 0.66, 0.8], STAYS = [-0.6, 0, 0.35, 0.7];
 /** One that does not end that near was not seen to end: it is the ground that grows darker there, a fold or the shade of something else. Unless a nearer end explains it nearly as well: by less than such a share worse. */
@@ -43,7 +47,7 @@ const HARD = 0.12, OTHER = 0.18;
 /** It is one if so large a share of the way is made in those two cells of what is made in so many to each side. */
 const JUMP = 0.6, FARTHER = 3;
 
-export interface Round { /** The light that is missing right beside the mark, as a share of the light there. */ readonly missing: number; /** How far the ground varies by itself. */ readonly varies: number }
+export interface Round { /** The light that is missing right beside the mark, as a share of the light there. */ readonly missing: number; /** How far the ground varies by itself. */ readonly varies: number; /** The way from the middle of the mark to its rim, in pixels. */ readonly thick: number }
 
 type Plane = Float32Array;
 /** Least squares with one more unknown for each row; null where the rows do not tell. */
@@ -61,7 +65,7 @@ function solved(all: Float64Array[]): Float64Array | null {
 /** What is left of a shadow at a share of its way: 1 at the rim, 0 at its end. */
 const fall = (at: number, stays: number): number => { if (at >= 1) return 0; if (stays < 0) return (1 - at) ** 2; const u = Math.max(0, (at - stays) / (1 - stays)); return 1 - u * u * (3 - 2 * u); };
 
-interface Stretch { readonly x: number; readonly y: number; /** Missing light at the rim; 0 where there is no shadow. */ dark: number; readonly end: number; readonly stays: number; readonly tint: readonly number[]; readonly gain: number; /** The light of the open ground beside it: no place gets lighter than that. */ readonly most: number }
+interface Stretch { readonly x: number; readonly y: number; /** Missing light at the rim; 0 where there is no shadow. */ dark: number; /** What it would be, were it one, where the stretch by itself is not sure. */ readonly maybe: number; readonly end: number; readonly stays: number; readonly tint: readonly number[]; readonly gain: number; /** The light of the open ground beside it: no place gets lighter than that. */ readonly most: number }
 
 /** Gives the ground beside the hole its light back: changes `image`, and `roles` where a sliver of the thing stands out of its mark. `roles` as of a filling. Null where too little ground is to be seen. */
 export function lightRound(image: Pixels, roles: Uint8Array): Round | null {
@@ -72,7 +76,8 @@ export function lightRound(image: Pixels, roles: Uint8Array): Round | null {
   // Only what lies around the hole is read: a photo may be far larger.
   const room = Math.ceil(MOST_REACH * Math.max(right - left, bottom - top)) + SOME * 2, x0 = Math.max(0, left - room), y0 = Math.max(0, top - room), wide = Math.min(width, right + room) - x0, high = Math.min(height, bottom + room) - y0, part = new Uint8ClampedArray(wide * high * 4), own = new Uint8Array(wide * high);
   for (let y = 0; y < high; y += 1) { const from = (y + y0) * width + x0; part.set(image.data.subarray(from * 4, (from + wide) * 4), y * wide * 4); own.set(roles.subarray(from, from + wide), y * wide); }
-  const told = around({ width: wide, height: high, data: part }, own, [left - x0, top - y0, right - x0, bottom - y0]);
+  const at = [left - x0, top - y0, right - x0, bottom - y0] as const, wideOne = around({ width: wide, height: high, data: part }, own, at, 1), foot = wideOne?.missing ? around({ width: wide, height: high, data: part }, own, at, CLOSE) : null;
+  const told = wideOne && { ...wideOne, missing: Math.max(wideOne.missing, foot?.missing ?? 0) };
   if (told?.missing) for (let y = 0; y < high; y += 1) { const to = (y + y0) * width + x0; image.data.set(part.subarray(y * wide * 4, (y + 1) * wide * 4), to * 4); roles.set(own.subarray(y * wide, (y + 1) * wide), to); }
   return told;
 }
@@ -89,9 +94,9 @@ export function withoutShade(photo: Picture, place: Box, isGoing: (p: number) =>
   for (let y = 0; y < height; y += 1) now.data.set(data.subarray(y * width * 4, (y + 1) * width * 4), ((y + top) * photo.width + left) * 4);
   return now;
 }
-function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, right, bottom]: readonly [number, number, number, number]): Round | null {
+function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, right, bottom]: readonly [number, number, number, number], share: number): Round | null {
   // How thick the thing is: the way from its middle to its rim.
-  const deep = stepsTo((p) => roles[p] !== FILL_HOLE, width, height, Math.min(60_000, Math.max(width, height))), thick = deep.reduce((most, one) => Math.max(most, one), 0), reach = Math.min(Math.round(REACH * thick) + SOME, Math.max(SOME, Math.round(MOST_REACH * Math.max(right - left, bottom - top))));
+  const deep = stepsTo((p) => roles[p] !== FILL_HOLE, width, height, Math.min(60_000, Math.max(width, height))), thick = deep.reduce((most, one) => Math.max(most, one), 0), reach = Math.max(SOME, Math.round(share * Math.min(Math.round(REACH * thick) + SOME, Math.max(SOME, Math.round(MOST_REACH * Math.max(right - left, bottom - top))))));
   const by = Math.max(1, Math.round(reach / CELLS)), l = Math.max(0, left - reach - by), t = Math.max(0, top - reach - by), wide = Math.ceil((Math.min(width, right + reach + by) - l) / by), high = Math.ceil((Math.min(height, bottom + reach + by) - t) / by), size = wide * high, far = stepsTo((p) => roles[p] === FILL_HOLE, width, height, RIM + 1), long = reach / by;
   const light = new Float32Array(size * 3), count = new Uint32Array(size), hole = new Uint8Array(size), open = new Uint8Array(size);
   for (let y = t; y < Math.min(height, t + high * by); y += 1) for (let x = l; x < Math.min(width, l + wide * by); x += 1) {
@@ -113,7 +118,7 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
   const stretches: Stretch[] = [], varied: number[] = [], cells: number[] = reached.filter((q) => rim.far(q) <= long), foot = (q: number): readonly [number, number] => [q % wide + rim.dx[q]!, Math.floor(q / wide) + rim.dy[q]!];
   for (const q of cells) { const [x, y] = foot(q); if (stretches.some((one) => Math.hypot(one.x - x, one.y - y) < long * EVERY)) continue; stretches.push(readAt(x, y)); }
   function readAt(x: number, y: number): Stretch {
-    const none: Stretch = { x, y, dark: 0, end: 1, stays: 0, tint: [1, 1, 1], gain: 0, most: 0 }, side = Math.max(3, long * SIDE), own: number[] = [], weights: number[] = [];
+    const none: Stretch = { x, y, dark: 0, maybe: 0, end: 1, stays: 0, tint: [1, 1, 1], gain: 0, most: 0 }, side = Math.max(3, long * SIDE), own: number[] = [], weights: number[] = [];
     for (const q of cells) { const [u, v] = foot(q), off = Math.hypot(u - x, v - y) / side; if (off < 1) { own.push(q); weights.push((1 - off * off) ** 2); } }
     if (own.length < 60) return none;
     const mean = own.map((q) => lightIn(light, q)), base = own.map((q) => { const d = rim.far(q) / long; return [1, d, (q % wide - x) / long, (Math.floor(q / wide) - y) / long]; });
@@ -143,20 +148,23 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
     if (!best || !flat) return none;
     const total = sure.reduce((sum, w) => sum + w, 0), dark = -best.by[4]!, gain = (flat.left - best.left) / Math.max(1e-9, best.left) * total / 9;
     varied.push(Math.sqrt(best.left / total));
-    if (dark < SEEN || dark > BLACK || best.end > LAST || (gain < BESIDE && !(gain > PLAIN[0] && dark > PLAIN[1] && dark > PLAIN[2] * Math.sqrt(best.left / total))) || dark < OUT * Math.sqrt(best.left / total)) return none;
+    if (dark < SEEN || dark > BLACK || best.end > LAST) return none;
+    const stands = dark / Math.sqrt(best.left / total), isSure = (gain >= BESIDE || (gain > PLAIN[0] && dark > PLAIN[1] && stands > PLAIN[2])) && stands >= OUT;
     const own3 = [0, 1, 2].map((c) => -(fit(own.map((q) => light[q * 3 + c]!), best!.g)?.by[4] ?? -dark));
     const past = own.filter((q) => rim.far(q) / long >= best!.end * 0.9).map((q) => lightIn(calm, q)).sort((a, b) => a - b);
     if (past.length < 10) return none;
-    return { x, y, dark, end: best.end, stays: best.stays, tint: own3.map((one) => one / dark), gain, most: past[Math.floor(past.length * LIGHTEST)]! };
+    return { x, y, dark: isSure ? dark : 0, maybe: dark, end: best.end, stays: best.stays, tint: own3.map((one) => one / dark), gain, most: past[Math.floor(past.length * LIGHTEST)]! };
   }
   const varies = varied.sort((a, b) => a - b)[varied.length >> 1] ?? 0, isBeside = (a: Stretch, b: Stretch): boolean => a !== b && b.dark > 0 && Math.hypot(a.x - b.x, a.y - b.y) < long * EVERY * 2.2;
   // A faint one counts beside a clear one, and none by itself.
   let sureOnes = stretches.filter((one) => one.gain >= CLEARLY && stretches.some((other) => isBeside(one, other)));
   for (let many = -1; many !== sureOnes.length;) { many = sureOnes.length; sureOnes = stretches.filter((one) => one.dark > 0 && (sureOnes.includes(one) || sureOnes.some((other) => isBeside(one, other)))); }
   for (const one of stretches) if (!sureOnes.includes(one)) one.dark = 0;
-  const found = sureOnes;
+  const found = [...sureOnes];
   if (!stretches.length) return null;
-  if (found.length < Math.max(2, stretches.length * (varies > UNEVEN ? ALONG[1] : ALONG[0]))) return { missing: 0, varies };
+  if (found.length < Math.max(2, stretches.length * (varies > UNEVEN ? ALONG[1] : ALONG[0]))) return { missing: 0, varies, thick };
+  // Now that there is a shadow, a stretch between two that show it has it, too: as dark as it looks there, and no darker than they are.
+  for (const one of stretches.filter(({ dark, maybe }) => !dark && maybe)) { const beside = sureOnes.filter((other) => Math.hypot(one.x - other.x, one.y - other.y) < long * EVERY * BETWEEN); if (beside.length > 1) { one.dark = Math.min(one.maybe, Math.max(...beside.map(({ dark }) => dark))); found.push(one); } }
   const all = found.reduce((sum, { dark }) => sum + dark, 0), tint = [0, 1, 2].map((c) => Math.min(1 + GRAY, Math.max(1 - GRAY, found.reduce((sum, one) => sum + one.tint[c]! * one.dark, 0) / all)));
   const slivers = found.filter(({ end }) => end < SLIVER).map((one) => ({ ...one }));
   for (const one of found) if (one.end < SLIVER) one.dark = 0;
@@ -182,7 +190,7 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
     const u = (x - l + 0.5) / by - 0.5, v = (y - t + 0.5) / by - 0.5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, more = (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
     if (more > 0.001) for (let c = 0; c < 3; c += 1) data[p * 4 + c] = Math.round((data[p * 4 + c]! + 2) * Math.exp(more * tint[c]!) - 2);
   }
-  return { missing: 1 - Math.exp(-all / stretches.length), varies };
+  return { missing: 1 - Math.exp(-all / stretches.length), varies, thick };
 }
 
 const lightIn = (of: Plane, q: number): number => (of[q * 3]! + of[q * 3 + 1]! + of[q * 3 + 2]!) / 3;

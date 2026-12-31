@@ -9,7 +9,7 @@ import { FILL_HOLE, FILL_KNOWN } from '@/lib/fill/fillRoles';
 /** The place is read in so many cells at its narrow side; the light of a cell is that of so many cells around it, and the ground is read so far from the place. */
 const CELLS = 7, AROUND = 2, RING = 4;
 /** With ground that varies more than that from cell to cell, as steps of a logarithm, nobody knows the light of the place: from here on less is changed, and from there on nothing. */
-const CALM = 0.05, WILD = 0.14;
+const CALM = 0.05, WILD = 0.2;
 /** What lies so far off the light of the ground, or so many times what that varies, or that far off its color, is something else. */
 const OTHER = 0.1, TIMES = 3, COLOR = 0.14;
 /** Never more than that. */
