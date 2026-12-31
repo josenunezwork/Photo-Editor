@@ -73,9 +73,9 @@ it('the inside of a line and the names that the box keeps are closed', async () 
   for (const line of ['found[1].shop.kit', 'photo.light(0.1).shop.kit', "open('a.jpg').shop.kit"]) await refused(`say(typeof ${line})`, 'no “shop”');
   // Nor does a file of layers hand out what the box is made of, under both fronts.
   for (const front of [3, 4] as const) {
-    await expect(made("say(typeof newFile({width: 9, height: 9}).folder)", [], front)).rejects.toThrow('has no “folder”');
+    await expect(made('say(typeof newFile({width: 9, height: 9}).folder)', [], front)).rejects.toThrow('has no “folder”');
     await expect(made("say(typeof layers('a.psd').tools)", [], front)).rejects.toThrow('has no “tools”');
-    expect((await ran("say(Object.keys(newFile({width: 9, height: 9}).lettering).join())", [], front)).said()!.say).toBe('advance,letters');
+    expect((await ran('say(Object.keys(newFile({width: 9, height: 9}).lettering).join())', [], front)).said()!.say).toBe('advance,letters');
   }
   for (const front of [3, 4] as const) for (const line of ["photo.save('~plan/set.png')", "photo.light(0.1).save('~kept/x~1.png')", "newFile({width: 9, height: 9}).saveCopy('~kept/x.psd')"]) await expect(made(line, [], front), line).rejects.toThrow('keeps for itself');
   await expect(made("saveFile('{}', '~plan/set.json')")).rejects.toThrow('keeps for itself');
