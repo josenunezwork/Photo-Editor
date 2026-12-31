@@ -121,7 +121,7 @@ export function setHere({ counted, lighter, lineOf, names, read, recipe, sheet, 
   const door = names.length > MOST_AT_ONCE ? planDoor<Work, PhotoFacts>({ count: names.length, nameOf: ({ name }) => { if (!names.includes(name)) throw new Error(`“${String(name).slice(0, 80)}” is none of the photos of this program, and a set takes no other.`); return name; }, here: (_, lines) => lines }) : null;
 
   const kit: PhotoSetKit<Work> = {
-    counted, nameOf, isChanged: (one) => changed.has(one),
+    counted, nameOf, isChanged: (one) => changed.has(one), isLater: (one) => door !== null && changed.has(one),
     uncutOf: async (one) => rowOf(nameOf(one)), factsOf: async (one) => rowOf(nameOf(one)),
     thumbOf: async ({ name }) => small(await read(name), THUMB),
     stepsOf: async (lines) => whole(lines, 'What is usual', ({ rows: all, steps }) => steps && { usual: steps.each.some(Boolean) ? steps.usual : null, each: lines.map((line) => { const one = steps.each[all.findIndex((row) => row.name === nameOf(line))]; return one ? { ...one, words: Object.fromEntries(one.words.map(({ trait, words }) => [trait, words])) } : null; }) }),

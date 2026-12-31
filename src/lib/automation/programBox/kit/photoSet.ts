@@ -127,7 +127,8 @@ export interface SetRules {
   /** In kB. */ readonly weight?: Limits; /** Free ground on every side, a share of the shorter one. */ readonly margin?: Limits;
   readonly colors?: readonly string[]; readonly fonts?: readonly string[]; readonly logo?: string;
 }
-export interface SetCheck { readonly pass: boolean; readonly fail: readonly NamedWhy[] }
+/** `unchecked`: rules that no photo can be held against. */
+export interface SetCheck { readonly pass: boolean; readonly fail: readonly NamedWhy[]; readonly unchecked?: readonly string[] }
 export interface SheetHow { /** One for each, in its order. */ readonly labels?: readonly (string | number)[]; readonly columns?: number }
 export interface SaveHow { readonly format?: (typeof FORMATS)[number]; /** No heavier than so many kB. */ readonly weight?: number; readonly name?: (row: PhotoFacts, n: number) => string }
 export type EachWork<L> = (one: L, n: number, row: PhotoFacts) => unknown;
@@ -143,6 +144,8 @@ export type SetStage<L> =
 export interface PhotoSetKit<L> {
   /** Whether a verb of a set has changed this one: what is known of its photo is from before. */
   isChanged?(one: L): boolean;
+  /** Whether it is only made when the program has ended: then nobody can hold it against a rule before. */
+  isLater?(one: L): boolean;
   /** The name of one that has none of its own yet. */
   nameOf?(one: L): string;
   /** How the places in its rows are counted (seenUnit.ts); 3 without a word. */
@@ -286,7 +289,9 @@ const HAIR = 1e-9;
 const beyond = (value: number, [least, most]: readonly [number, number], is: string): string | null => (value < least - HAIR ? `${is}, and ${told(least)} is the least` : value > most + HAIR ? `${is}, and ${told(most)} is the most` : null);
 /** The one of these colors that is nearest to a ground, and how far that is. */
 const nearTo = (ground: string, first: string, colors: readonly string[]): { readonly color: string; readonly by: number } => colors.reduce((best, color) => { const by = apart(readColor(ground), readColor(color)); return by < best.by ? { color, by } : best; }, { color: first, by: Infinity });
-type CheckedRow = UncutFacts & Partial<Pick<PhotoFacts, 'box' | 'fills'>>;
+/** `box` and `fills` left out: nobody looked for its thing. `isClear`: it has no ground. */
+export type CheckedRow = UncutFacts & Partial<Pick<PhotoFacts, 'box' | 'fills'>> & { readonly isClear?: true };
+const NOT_LOOKED = 'was not checked: nobody looked for the thing in it';
 /** What is free around the thing, as a share of the shorter side; null where there is no thing. */
 function marginOf({ box, height, width }: CheckedRow, counted: CountedAs): number | null {
   const across = width * seenBy({ width, height }, counted), down = height * seenBy({ width, height }, counted);
@@ -294,14 +299,14 @@ function marginOf({ box, height, width }: CheckedRow, counted: CountedAs): numbe
 }
 /** Each rule as a question to a row: what is wrong, or null. Refused here, before any photo is looked at. */
 function testsOf(given: unknown, counted: CountedAs = 3): ((row: CheckedRow) => string | null)[] {
-  const rules = optionsIn('check', given, RULES, RULES_LIKE), tests: ((row: CheckedRow) => string | null)[] = [], isNear = (row: CheckedRow, colors: readonly string[]): boolean => row.ground !== null && nearTo(row.ground, colors[0]!, colors).by < ONE_COLOR, groundOf = ({ ground }: CheckedRow): string => ground ?? 'of more than one color';
+  const rules = optionsIn('check', given, RULES, RULES_LIKE), tests: ((row: CheckedRow) => string | null)[] = [], isNear = (row: CheckedRow, colors: readonly string[]): boolean => row.ground !== null && nearTo(row.ground, colors[0]!, colors).by < ONE_COLOR, groundOf = ({ ground, isClear }: CheckedRow): string => (isClear ? 'clear' : ground ?? 'of more than one color');
   if (rules.ground !== undefined) { const colors = saidColors('ground', rules.ground); tests.push((row) => (isNear(row, colors) ? null : `its ground is ${groundOf(row)}, and ${colors.join(' or ')} was asked for`)); }
   if (rules.colors !== undefined && !(Array.isArray(rules.colors) && !rules.colors.length)) {
     const colors = saidColors('colors', rules.colors);
     tests.push((row) => (isNear(row, colors) ? null : `its ground is ${groundOf(row)}, which is none of the brand's colors${row.ground === null ? '' : `; the nearest is ${nearTo(row.ground, colors[0]!, colors).color}`}`));
   }
-  if (rules.fills !== undefined) { const limits = limitsIn('fills', rules.fills, 1, 'the share of its picture that the thing fills, from 0 to 1'); tests.push((row) => (row.fills === null || row.fills === undefined ? NOTHING : beyond(row.fills, limits, `it fills ${told(row.fills)} of its picture`))); }
-  if (rules.margin !== undefined) { const limits = limitsIn('margin', rules.margin, 0.5, 'the free ground on every side as a share of the shorter one, from 0 to 0.5'); tests.push((row) => { const margin = marginOf(row, counted); return margin === null ? NOTHING : beyond(margin, limits, `its margin is ${told(margin)} of the shorter side`); }); }
+  if (rules.fills !== undefined) { const limits = limitsIn('fills', rules.fills, 1, 'the share of its picture that the thing fills, from 0 to 1'); tests.push((row) => (row.fills === undefined ? `the share it fills ${NOT_LOOKED}` : row.fills === null ? NOTHING : beyond(row.fills, limits, `it fills ${told(row.fills)} of its picture`))); }
+  if (rules.margin !== undefined) { const limits = limitsIn('margin', rules.margin, 0.5, 'the free ground on every side as a share of the shorter one, from 0 to 0.5'); tests.push((row) => { const margin = marginOf(row, counted); return row.box === undefined ? `its margin ${NOT_LOOKED}` : margin === null ? NOTHING : beyond(margin, limits, `its margin is ${told(margin)} of the shorter side`); }); }
   if (rules.sharpness !== undefined) { const limits = limitsIn('sharpness', rules.sharpness, 1, 'from 0 to 1, about 0.6 and more is sharp'); tests.push((row) => beyond(row.sharpness, limits, `its sharpness is ${told(row.sharpness)}`)); }
   if (rules.weight !== undefined) { const limits = limitsIn('weight', rules.weight, 1e6, 'of its file in kB, 500 is half a megabyte'); tests.push((row) => (row.weight === undefined ? 'the weight of its file is not known' : beyond(row.weight, limits, `its file has ${told(row.weight)} kB`))); }
   if (rules.size !== undefined) {
@@ -316,8 +321,13 @@ function testsOf(given: unknown, counted: CountedAs = 3): ((row: CheckedRow) => 
 /** Rows against rules, by code. One that fails is named once, with all that is wrong with it. */
 export function checkOf(rows: readonly CheckedRow[], rules: SetRules, counted: CountedAs = 3): SetCheck {
   const tests = testsOf(rules, counted), fail = rows.flatMap((row) => { const wrong = [...new Set(tests.flatMap((test) => test(row) ?? []))]; return wrong.length ? [{ name: row.name, why: wrong.join('; ') }] : []; });
-  return { pass: !fail.length, fail };
+  const unchecked = (['fonts', 'logo'] as const).filter((name) => rules[name]?.length);
+  return { pass: !fail.length, fail, ...(unchecked.length ? { unchecked } : {}) };
 }
+/** Whether a rule needs the mask of the thing. */
+export const needsCut = ({ fills, margin }: SetRules): boolean => fills !== undefined || margin !== undefined;
+/** Stands for the answer about photos that are not made yet. */
+const CHECKED_LATER = new Proxy({} as SetCheck, { get: (_, key) => { if (typeof key === 'symbol' || key === 'then') return undefined; throw new Error(`check: these photos are made one by one after this program, and each is held against these rules then: one that fails is named to look at, with its rule. So “${key}” is not known here. Leave it out, or ask photos itself how the photos are as they came.`); } });
 
 const SAME = wordsOf<SameHow>({ ground: true, size: true, fills: true, foot: true, center: true, light: true, shadow: true });
 const USUAL = wordsOf<SetUsual>({ count: true, width: true, height: true, brightness: true, sharpness: true, ground: true, foot: true, center: true, shadow: true, fills: true, stands: true, even: true });
@@ -502,11 +512,12 @@ export class PhotoSet<L extends PhotoOfSet> extends Array<L> {
     if (columns !== undefined && !Number.isInteger(inRange(columns, 1, 40, 'sheet: columns'))) throw new Error(`sheet: columns is a whole number, not ${shown(columns)}.`);
     return this.#kit.sheetOf(lines, how);
   }
-  /** Rows against rules, by code; and the stage goes out, so that whoever makes these photos holds what it makes against the same rules. */
+  /** Rows against rules, by code; and the stage goes out, so that whoever makes these photos holds what it makes against the same rules. Photos that are only made after the program are held then, and the answer here knows nothing. */
   check(rules: SetRules): Promise<SetCheck> {
     testsOf(rules);
-    const lines = this.#lines(), hasCutRule = rules.fills !== undefined || rules.margin !== undefined;
+    const lines = this.#lines(), hasCutRule = needsCut(rules);
     this.#kit.plan({ verb: 'check', rules }, lines);
+    if (lines.some((one) => this.#kit.isLater?.(one))) return Promise.resolve(CHECKED_LATER);
     const check = this.#asTaken(() => Promise.all(lines.map((one): Promise<CheckedRow> => rowOf(this.#kit, one, hasCutRule)))).then((rows) => checkOf(rows, rules, this.#kit.counted));
     check.catch(() => undefined);
     return check;

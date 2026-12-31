@@ -5,7 +5,7 @@ import { isKeptName } from '@/lib/automation/programBox/keptNames';
 
 import { at, made, named, names, ran, type One, type Start } from './lines.harness';
 import { fill, type Picture } from './pictures';
-import { PLAN_FILE, planAmong, programFor, TABLE_FILE, type SetTable } from './setPlan';
+import { PLAN_FILE, planAmong, programFor, rulesFor, TABLE_FILE, type SetTable } from './setPlan';
 
 type Four = readonly [number, number, number, number];
 /** Each a thing on a ground of its own; the table tells of all of them, in the unit that it names. */
@@ -124,6 +124,13 @@ it('has no usual where no thing was found in any photo, and takes no ground of m
   const none = tableOf(SHOTS), table = { ...none, rows: none.rows.map((row) => ({ ...row, box: null, fills: null, foot: null, ground: null, kind: 'nothing' })), steps: { usual: { size: 0, foot: 0, center: 0, middle: 0, ground: [0, 0, 0], shadow: 0, side: 0, tint: { warm: 0, green: 0 }, width: 600, height: 400 }, each: [null, null, null] } };
   const { said } = await ran("const its = await photos.usual, {pass} = await photos.check({ground: '#ffffff'}); say(JSON.stringify([its.ground, its.foot, its.shadow, pass]))", [], start(SHOTS, { [TABLE_FILE]: table }));
   expect(said()!.say).toBe('[null,null,null,false]');
+});
+
+it('takes a check of what is only made after the program, and says that its answer is not there yet', async () => {
+  const many = Object.fromEntries(Array.from({ length: 9 }, (_, n) => [n ? `p${n.toString()}.jpg` : 'a.jpg', SHOTS['a.jpg']!])), { plan } = planAmong(await made(`return photos.same(${TARGET}).check({fills: [0.5, 0.7]});`, [], start(many)));
+  expect(plan!.stages.map(({ after, verb }) => [verb, after])).toEqual([['same', null], ['check', 0]]);
+  expect([rulesFor(plan!, 'a.jpg'), programFor(plan!, 'a.jpg').includes('check')]).toEqual([[{ fills: [0.5, 0.7] }], false]);
+  await expect(made(`const {pass} = await photos.same(${TARGET}).check({fills: 0.5});`, [], start(many))).rejects.toThrow('“pass” is not known here');
 });
 
 it('a later stage of a plan is planned on what an earlier one will make', async () => {
