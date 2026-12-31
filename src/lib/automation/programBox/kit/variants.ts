@@ -138,10 +138,16 @@ const CAUTIONS: Readonly<Record<Caution, (names: string) => string>> = {
   loose: (names) => `The thing was cut out of its photo here, so look at its edge on ${names}.`,
 };
 
-/** Everything else is code: `variants('card.psd', 'products.csv')`. */
-export async function variants(tools: VariantTools, pattern: string, list: string | readonly ListRow[], how: VariantsHow = {}): Promise<Made> {
+/** Photos held at once: those of one row, and what the next rows name again. */
+const REMEMBERED = 4;
+
+/**
+ * Everything else is code: `variants('card.psd', 'products.csv')`. `part`: the host's, where a long list is made in several boxes
+ * (variantChunks.ts): only these rows, by their place in the list, are made here, and each file is the one that a single program gives.
+ */
+export async function variants(tools: VariantTools, pattern: string, list: string | readonly ListRow[], how: VariantsHow = {}, part: readonly number[] | null = null): Promise<Made> {
   checkHow(how);
-  const { as = ['psd', 'jpg'], folder = 'variants', name, only, put, sizes = [] } = how, kinds = [...new Set(as.map((one) => String(one).replace('.', '').toLowerCase().replace('jpeg', 'jpg')))], odd = kinds.find((one) => !['psd', 'jpg', 'png', 'webp', 'tif'].includes(one));
+  const { as = ['jpg'], folder = 'variants', name, only, put, sizes = [] } = how, kinds = [...new Set(as.map((one) => String(one).replace('.', '').toLowerCase().replace('jpeg', 'jpg')))], odd = kinds.find((one) => !['psd', 'jpg', 'png', 'webp', 'tif'].includes(one));
   if (odd !== undefined) throw new Error(`as takes 'psd', 'jpg', 'png', 'webp' or 'tif', not '${odd}'.`);
   const { columns, rows: all } = await readRows(tools, list), rows = only === undefined ? all : all.slice(0, only), first = await tools.openFile(pattern), { lost, pairs, unused } = pairsFor(first, tools.names, columns, all, put);
   if (!pairs.length) throw new Error(`No column of the list belongs to a layer by its name or its words. Say which: variants(pattern, list, {put: {'layer': 'column'}}). Columns: ${quoted(columns)}. Layers: ${quoted(placedIn(first.all()).map(({ layer }) => layer.path))}.`);
@@ -166,32 +172,49 @@ export async function variants(tools: VariantTools, pattern: string, list: strin
   const looks = new Map<Caution, string[]>(), left = new Map<string, string[]>(), made: Variant[] = [], wrong: { name: string; why: string }[] = [], taken = new Set<string>(), told = new Set<string>(patterns.flatMap(({ made: one, notes }) => [...notes, ...(one?.notes ?? [])]));
   /** They are kept to the end for the overview, which shows many of them smaller. */
   const toShow = rows.length * patterns.length, edge = toShow > 300 ? 240 : toShow > 60 ? 420 : 900;
-  let photo: { name: string; picture: Promise<Picture> } | null = null;
-  const photoNamed = (wanted: string): Promise<Picture> => { if (photo?.name !== wanted) photo = { name: wanted, picture: tools.readPicture(wanted) }; return photo.picture; }, note = <K>(notes: Map<K, string[]>, key: K, own: string): void => { notes.set(key, [...notes.get(key) ?? [], own]); };
-  for (const [at, row] of rows.entries()) for (const { made: one, size } of patterns) {
+  const held = new Map<string, Promise<Picture>>(), note = <K>(notes: Map<K, string[]>, key: K, own: string): void => { notes.set(key, [...notes.get(key) ?? [], own]); };
+  const photoNamed = (wanted: string): Promise<Picture> => { const known = held.get(wanted) ?? tools.readPicture(wanted); held.delete(wanted); held.set(wanted, known); for (const oldest of held.keys()) { if (held.size <= REMEMBERED) break; held.delete(oldest); } return known; };
+  // A name goes by the place of its row in the whole list, whichever rows are made here and in which order.
+  const called = rows.flatMap((row, at) => patterns.map(({ size }) => {
     let own = `${nameOf(row, at)}${patterns.length > 1 ? `-${size}` : ''}`;
     for (let n = 2, plainName = own; taken.has(nameKey(own)); n += 1) own = `${plainName}-${n.toString()}`;
     taken.add(nameKey(own));
+    return own;
+  }));
+  // Rows that name the same photo are made one after the other, so that it is read once.
+  const photosOf = rows.map((row) => pairs.flatMap(({ kind, take }) => (kind === 'photo' ? [shareOf(row, take) ?? ''] : [])).join('\n')), here = [...rows.keys()].filter((at) => !part || part.includes(at));
+  const finished: ({ readonly variant: Variant; readonly notes: readonly Caution[]; readonly empty: readonly string[]; readonly noted: readonly string[] } | undefined)[] = [];
+  for (const at of [...here].sort((a, b) => (photosOf[a]! < photosOf[b]! ? -1 : photosOf[a]! > photosOf[b]! ? 1 : a - b))) for (const [n, { made: one }] of patterns.entries()) {
+    const own = called[at * patterns.length + n]!, row = rows[at]!;
     if (!one) continue;
     const { cautions, doc, doubts, empty, faults, picture: result, places } = await makeOne(tools.names, one, pairs, row, photoNamed), drawn = result!, where = `${folder ? `${folder}/` : ''}${own}`;
     // Among other sizes a cut-out of one looks like a picture that lacks something.
     const differs = patterns.length === 1 ? places : [{ left: 0, top: 0, right: drawn.width, bottom: drawn.height }], picture = rememberVariant({ ...drawn }, pattern, differs), shown = rememberVariant(doc.outside(picture), pattern, differs);
     // What is known to be wrong is named and not handed over as if it were done.
-    if (faults.length) wrong.push({ name: own, why: faults.join('; ') });
-    else for (const kind of kinds) { if (kind === 'psd') doc.saveCopy(`${where}${/\.psb$/iu.test(pattern) ? '.psb' : '.psd'}`, picture); else tools.savePicture(shown, `${where}.${kind}`, kind === 'jpg' ? { quality: 92 } : undefined); }
-    // The app tells the notes of a layered file by itself, once for all that have them.
-    if (!kinds.includes('psd')) for (const sentence of doc.noted) told.add(sentence);
+    if (!faults.length) for (const kind of kinds) { if (kind === 'psd') doc.saveCopy(`${where}${/\.psb$/iu.test(pattern) ? '.psb' : '.psd'}`, picture); else tools.savePicture(shown, `${where}.${kind}`, kind === 'jpg' ? { quality: 92 } : undefined); }
     await tools.makeRoom?.();
-    if (!faults.length) { for (const caution of new Set([...(cautions.includes('cut') ? cautions.filter((other) => other !== 'busy') : cautions), ...doubts.filter((one) => one.caution === 'restless').map((one) => one.caution)])) note(looks, caution, own); for (const layer of empty) note(left, layer, own); }
     const small = resize(shown, { width: edge, height: edge, fit: 'inside' }), by = small.width / picture.width;
-    made.push({ name: own, row, size: one.size, faults, picture: small.width < picture.width ? small : picture, places: places.map((place) => ({ left: place.left * by, top: place.top * by, right: place.right * by, bottom: place.bottom * by })) });
+    finished[at * patterns.length + n] = {
+      variant: { name: own, row, size: one.size, faults, picture: small.width < picture.width ? small : picture, places: places.map((place) => ({ left: place.left * by, top: place.top * by, right: place.right * by, bottom: place.bottom * by })) },
+      notes: [...new Set([...(cautions.includes('cut') ? cautions.filter((other) => other !== 'busy') : cautions), ...doubts.filter((other) => other.caution === 'restless').map((other) => other.caution)])], empty,
+      // The app tells the notes of a layered file by itself, once for all that have them.
+      noted: kinds.includes('psd') ? [] : doc.noted,
+    };
   }
-  const not = patterns.filter(({ why }) => why !== null), count = rows.length * patterns.length, done = made.length - wrong.length, some = (names: readonly string[]): string => `${names.slice(0, 30).join(', ')}${names.length > 30 ? ` and ${(names.length - 30).toString()} more` : ''}`, stays = placedIn(first.all()).filter(({ layer }) => layer.kind === 'text' && !pairs.some((pair) => pair.layer.record === layer.record)).map(({ layer }) => `“${layer.name}” (${inLine(layer.text ?? '').slice(0, 40)})`);
-  for (const { size, why } of not) for (const [at, row] of rows.entries()) wrong.push({ name: `${nameOf(row, at)}${patterns.length > 1 ? `-${size}` : ''}`, why: `${size}: ${why!}` });
+  // What is told of them stands in the order of the list.
+  for (const one of finished) if (one) {
+    const { empty, noted, notes, variant } = one;
+    if (variant.faults.length) wrong.push({ name: variant.name, why: variant.faults.join('; ') });
+    for (const sentence of noted) told.add(sentence);
+    if (!variant.faults.length) { for (const caution of notes) note(looks, caution, variant.name); for (const layer of empty) note(left, layer, variant.name); }
+    made.push(variant);
+  }
+  const not = patterns.filter(({ why }) => why !== null), count = here.length * patterns.length, done = made.length - wrong.length, some = (names: readonly string[]): string => `${names.slice(0, 30).join(', ')}${names.length > 30 ? ` and ${(names.length - 30).toString()} more` : ''}`, stays = placedIn(first.all()).filter(({ layer }) => layer.kind === 'text' && !pairs.some((pair) => pair.layer.record === layer.record)).map(({ layer }) => `“${layer.name}” (${inLine(layer.text ?? '').slice(0, 40)})`);
+  for (const { size, why } of not) for (const at of here) wrong.push({ name: `${nameOf(rows[at]!, at)}${patterns.length > 1 ? `-${size}` : ''}`, why: `${size}: ${why!}` });
   const layerWords = pairs.map(({ kind, layer, take }) => `“${layer.name}” ← ${typeof take === 'string' ? `“${take}”` : 'your own words'}${kind === 'words' ? '' : ` (${kind})`}`).join(', ');
   const said = [
     lost.length ? `Careful: ${quoted(lost)} of the list went to no layer, so every file shows what the pattern has. Say where it belongs with put.` : '',
-    `${done.toString()} of ${count.toString()} variants are done (${rows.length.toString()} rows${patterns.length > 1 ? ` in ${patterns.length.toString()} sizes` : ''}).`,
+    `${done.toString()} of ${count.toString()} variants are done (${here.length.toString()} rows${patterns.length > 1 ? ` in ${patterns.length.toString()} sizes` : ''}).`,
     ...not.map(({ size, why }) => `Not made in ${size}: ${why!}.`),
     made.some(({ faults }) => faults.length) ? `Not made: ${wrong.filter((one) => made.some((variant) => variant.name === one.name)).slice(0, 30).map((one) => `${one.name} (${one.why})`).join('; ')}.` : '',
     ...[...looks].map(([caution, names]) => CAUTIONS[caution](some(names))),
