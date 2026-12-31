@@ -5,6 +5,7 @@
  */
 import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import type { Pixels } from '@/lib/automation/askChain/types';
+import { crossingOf } from '@/lib/automation/programBox/kit/crossed';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/fillRoles';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
@@ -56,6 +57,13 @@ function withRim({ data, height, width }: Pixels, roles: Uint8Array<ArrayBuffer>
   return out;
 }
 
+/** The cells that show any of the place. */
+function holeCells(roles: Uint8Array, width: number, { by, high, l, t, wide }: { readonly l: number; readonly t: number; readonly by: number; readonly wide: number; readonly high: number }): Uint8Array {
+  const out = new Uint8Array(wide * high);
+  for (let p = roles.indexOf(FILL_HOLE); p >= 0; p = roles.indexOf(FILL_HOLE, p + 1)) { const x = Math.floor((p % width - l) / by), y = Math.floor((Math.floor(p / width) - t) / by); if (x >= 0 && y >= 0 && x < wide && y < high) out[y * wide + x] = 1; }
+  return out;
+}
+
 /** The place as it is to be filled with light that goes on, its left rim with it; null where the ground is not smooth. */
 export function evenHole(image: Pixels, roles: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> | null {
   const { data, height, width } = image;
@@ -72,6 +80,9 @@ export function evenHole(image: Pixels, roles: Uint8Array<ArrayBuffer>): Uint8Ar
   const known: number[] = [];
   for (let c = 0; c < wide * high; c += 1) if (sums[c * 4 + 3]! >= Math.max(1, by * by * 0.4)) known.push(c);
   if (known.length < 40) return null;
+  // A table's back edge is faint in a photo with little depth, and a smooth surface nearly follows it.
+  const isKnown = Uint8Array.from({ length: wide * high }, (_, c) => Number(sums[c * 4 + 3]! > 0));
+  if (crossingOf({ width: wide, height: high, data: Float32Array.from({ length: wide * high * 3 }, (_, n) => sums[Math.floor(n / 3) * 4 + n % 3]! / Math.max(1, sums[Math.floor(n / 3) * 4 + 3]!)) }, holeCells(roles, width, { l, t, by, wide, high }), isKnown.map((is) => 1 - is))) return null;
   let kept = known.map((_, n) => n);
   const rows = known.map((c) => formsOf((c % wide) / wide * 2 - 1, Math.floor(c / wide) / high * 2 - 1)), values = [0, 1, 2].map((k) => known.map((c) => sums[c * 4 + k]! / sums[c * 4 + 3]!));
   const at = (row: readonly number[], by3: readonly number[]): number => row.reduce((sum, one, i) => sum + one * by3[i]!, 0);
