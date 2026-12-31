@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { makeCommands } from './commands';
 import type { KitFolder } from './folder';
 import { Mask, maskOf } from './maskOf';
+import { photoTools } from './photoTools';
 import type { Picture } from './pictures';
 
 const W = 160, H = 120, BLUE = [150, 170, 200], PINK = [214, 120, 170], TAN = [200, 180, 150];
@@ -16,4 +17,13 @@ it('clears a mask with an outline round its shadow beside it, and leaves what a 
   expect(pink).toBeInstanceOf(Mask);
   expect(at(70, 60)).toEqual(TAN);
   for (const [x, y] of [[110, 60], [110, 83]] as const) at(x, y).forEach((value, c) => { expect(Math.abs(value - BLUE[c]!)).toBeLessThan(14); });
+});
+
+it('tells the program that a guessed place is not done, with the next step and its price, and gives no other advice on it', async () => {
+  // Stripes: no even ground, so the app is asked; it fills the place with one color.
+  const one = photo(), told: string[] = [], filled = one.data.slice();
+  for (let p = 0; p < W * H; p += 1) if (Math.floor(p / W) % 8 < 4) one.data.set([20, 90, 40], p * 4);
+  const { clear } = photoTools(() => Promise.resolve({ header: { doubt: 'clear: 1 place filled. NOT DONE: it is guessed.' }, payload: filled }), (work) => work, (line) => { told.push(line); }) as unknown as { clear: Clear };
+  await clear(one, [88, 38, 132, 88]);
+  expect(told).toEqual([expect.stringMatching(/NOT DONE.*`imagine`.*about 6 cents/u)]);
 });
