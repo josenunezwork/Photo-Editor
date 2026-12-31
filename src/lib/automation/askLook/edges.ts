@@ -62,13 +62,13 @@ Answer with one JSON object and nothing else:
 {"pieces": [{"see": "…", "flaw": "plain" or "slight" or "none"}, … one for each piece, in order]}`;
 
 type Asker = (question: Omit<ModelAsk, 'model'>) => Promise<string | null>;
-interface Suspect { readonly box: Box; readonly kind: FaultKind | 'said'; readonly where: string; readonly sure: number; /** Of the first look: what they asked for is missing. */ readonly doubt?: Doubt }
+interface Suspect { readonly box: Box; readonly kind: FaultKind | 'said'; readonly where: string; readonly sure: number; /** Of the first look: what they asked for is missing. */ readonly doubt?: Doubt; /** The first look named this place, too. */ readonly isSaid?: true }
 
 /** Of the long side, one piece; how many pieces, and how many go with one question: the engine takes twelve pictures, none over 1000. */
 const SHARE = 1 / 7, MOST_PIECES = 32, AT_ONCE = 8, PIECE = 480, SMALL = 560, BESIDE = 440, HALF = 494, WHOLE = 1000;
 /** Pieces the large model decides about; for several pictures fewer each. */
 const MOST_ASKED = 3;
-/** So many flaws, each of them slight, are one that the person sees at once; of fewer they only read. */
+/** So many flaws, each of them slight, are one that the person sees at once, when whoever looked without a magnifying glass named one of them, too. Of others they only read. */
 const MANY = 3;
 /** Less sure than this the small one is always wrong; of the strengthened picture it is wrong more often. */
 const LEAST = 25, LEAST_FAINT = 40;
@@ -132,7 +132,7 @@ function surest(all: readonly Suspect[], most: number, first: readonly Suspect[]
   const out: Suspect[] = [...first], room = first.length + most, middle = ({ box }: Suspect): readonly [number, number] => [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
   for (const one of all.filter(({ sure }) => sure >= LEAST).sort((a, b) => b.sure - a.sure)) {
     const at = out.findIndex((other) => { const [x, y] = middle(one), [u, v] = middle(other); return Math.abs(x - u) + Math.abs(y - v) < (one.box.right - one.box.left) * 0.6; }), other = out[at];
-    if (!other) { if (out.length < room || one.doubt) out.push(one); } else if (one.doubt && other.where !== one.where) out[at] = { ...other, where: `${other.where} Also said of it: ${one.where}` };
+    if (!other) { if (out.length < room || one.doubt) out.push(one); } else if (one.doubt && other.where !== one.where) out[at] = { ...other, isSaid: true, where: `${other.where} Also said of it: ${one.where}` };
   }
   return out;
 }
@@ -151,7 +151,7 @@ async function decided(wish: string, finished: Finished, suspects: readonly Susp
   const isBack = (n: number): boolean => said[n]!.flaw === 'none' && textOf(said[n]!.see).length > 4;
   const flaws = suspects.flatMap((one, n) => { const { again, flaw, see } = said[n]!; return flaw === 'plain' || flaw === 'slight' || (one.doubt && !isBack(n)) ? [{ one, isPlain: flaw === 'plain', isSlight: isCuts && !(flaw === 'plain' && isBig(again)), see: (flaw === 'none' ? '' : textOf(see)) || one.where }] : []; }), answered = suspects.flatMap((one, n): Answered[] => (isBack(n) ? [{ why: one.where, instead: textOf(said[n]!.see) }] : []));
   // One or two that are hard to see are in right pictures, too: nothing is made anew for them, and the person reads of them.
-  const isFaint = flaws.length < MANY && !flaws.some(({ isPlain, one }) => isPlain || one.sure > 100);
+  const isFaint = !flaws.some(({ isPlain, one }) => isPlain || one.sure > 100) && (flaws.length < MANY || !flaws.some(({ one }) => one.doubt || one.isSaid));
   return { answered, doubts: flaws.map(({ isSlight, one, see }) => ({ place: one.doubt ? one.doubt.place : placeAt(was, now, one.box), why: see, ...(one.kind === 'said' ? {} : { kind: one.kind }), ...(isSlight || isFaint ? { isSlight: true as const } : {}), ...(isFaint ? { isFaint: true as const } : {}) })) };
 }
 

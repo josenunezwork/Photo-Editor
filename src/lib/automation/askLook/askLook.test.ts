@@ -141,6 +141,9 @@ it('follows all edges, and tells what the large model sees: for one or two sligh
   const told = async (flaw: string | null): Promise<Awaited<ReturnType<typeof lastLook>>> => (await lastLook('A light ground', finished, first, 1, small, ({ pictures }) => Promise.resolve(flaw && JSON.stringify({ pieces: pictures.slice(2).map((_, n) => ({ see: 'A green line on the right.', flaw: n ? 'none' : flaw })) }))));
   const faint = (await told('slight')).doubts!;
   expect([(await told('plain')).doubts!.map(({ isFaint }) => isFaint), faint.map(({ isFaint, isSlight, why }) => [isFaint, isSlight, why])]).toEqual([[undefined], [[true, true, 'A green line on the right.']]]);
+  // Three small teeth under the magnifying glass are no reason either, unless whoever saw the whole named one of them.
+  const many = async (said: readonly { place: null; why: string }[]): Promise<readonly unknown[]> => (await lastLook('A light ground', finished, Promise.resolve({ name: 'a.png', doubts: said, close: { places: [], isPair: true, ground: null } }), 1, ({ page, pictures }) => Promise.resolve(JSON.stringify(page === EDGES_PAGE ? { pieces: pictures.slice(2).map((_, n) => ({ fault: 'torn', sure: 80 - n, where: 'uneven' })) } : { faults: [] })), ({ pictures }) => Promise.resolve(JSON.stringify({ pieces: pictures.slice(2).map(() => ({ see: 'The edge is slightly uneven.', flaw: 'slight' })) })))).doubts!.map(({ isFaint }) => isFaint);
+  expect([await many([]), (await many([{ place: null, why: 'Its edge is ragged.' }])).every((one) => one === undefined)]).toEqual([[true, true, true], true]);
   expect([(await told('none')).doubts, (await told('none')).answered?.[0], (await told(null)).doubts]).toEqual([[], { why: 'a green line', instead: 'A green line on the right.' }, []]);
 });
 
