@@ -20,7 +20,7 @@ const WHOLE = 2;
 const weightOfOne = ({ isMissed, place }: Doubt): number => (place && !isMissed ? 1 : WHOLE);
 const isUnlooked = (looks: readonly Looked[]): boolean => looks.some(({ doubts }) => doubts === null);
 export const weightOf = ({ looks, told }: Pick<Tried, 'looks' | 'told'>): number => told.length * WHOLE + looks.reduce((sum, { doubts }) => sum + (doubts === null ? WHOLE : doubts.reduce((all, one) => all + weightOfOne(one), 0)), 0);
-const hasOnlySmall = ({ looks, told }: Pick<Tried, 'looks' | 'told'>): boolean => !told.length && !isUnlooked(looks) && looks.every(({ doubts }) => doubts!.every((one) => weightOfOne(one) < WHOLE));
+export const hasOnlySmall = ({ looks, told }: Pick<Tried, 'looks' | 'told'>): boolean => !told.length && !isUnlooked(looks) && looks.every(({ doubts }) => doubts!.every((one) => weightOfOne(one) < WHOLE));
 /** The later one goes out when both weigh the same; but one that nobody looked at never before one with only small faults. */
 const isBetter = (one: Tried, than: Tried): boolean => (isUnlooked(one.looks) && hasOnlySmall(than) ? false : isUnlooked(than.looks) && hasOnlySmall(one) ? true : weightOf(one) <= weightOf(than));
 export const bestOf = (all: readonly Tried[]): Tried | undefined => all.reduce<Tried | undefined>((best, one) => (!best || (one.isWorse !== true && isBetter(one, best)) ? one : best), undefined);
@@ -28,7 +28,7 @@ export const bestOf = (all: readonly Tried[]): Tried | undefined => all.reduce<T
 export const isClose = (later: Tried, standing: Tried): boolean => isBetter(later, standing) && weightOf(standing) - weightOf(later) < WHOLE;
 
 /** `against`: its weight. `isUnseen`: nobody checked this state, it only stood there when the work was ended. */
-export interface Weighed extends RoadEnd { readonly against?: number; readonly isUnseen?: true }
+export interface Weighed extends RoadEnd { readonly against?: number; readonly isUnseen?: true; /** Handed in as done, and being looked at just now. */ readonly isHandedIn?: true }
 /** What the desk hands in, with the good pictures of the short way whose photos it made nothing of. */
 export function besideFirst<T extends Omit<Weighed, 'memory'>>(made: T, first: Bare | null, files: readonly string[]): T {
   const all = made.outcome.results.length ? besideOthers(made, first, files) : made;

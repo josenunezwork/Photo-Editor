@@ -16,7 +16,7 @@ import { EYE_PAGE, eyeAsk } from './freshEye';
 import { faultsIn } from './handOver';
 import { isOver } from './isOver';
 import { isLaterBetter, type LaterBetter } from './better';
-import { bestOf, isClose, weightOf, type Tried, type Weighed } from './tries';
+import { bestOf, hasOnlySmall, isClose, weightOf, type Tried, type Weighed } from './tries';
 import { WayBack } from './wayBack';
 import { callsIn, textIn, withoutOld, type DeskModel, type Said, type Block, type Talk, type Tool, type ToolCall, type Turn } from './talk';
 
@@ -140,7 +140,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
 
   /** What stands for whoever stops now, only when there is something. */
   const tell = (): void => { const stands = bestThere(true); if (stands) onStands?.(stands); };
-  const bestThere = (isStopped = false): DeskEnd | null => { const best = bestOf(atLook ? [...tried, atLook] : tried); return best ? endOf(best, true, best === atLook) : standing(isStopped); };
+  const bestThere = (isStopped = false): DeskEnd | null => { const best = bestOf(atLook ? [...tried, atLook] : tried); return best ? { ...endOf(best, true, best === atLook), ...(best === atLook ? { isHandedIn: true as const } : {}) } : standing(isStopped); };
   const lookFresh = async (one: Finished, eye: NonNullable<DeskTask['freshEye']>, size: 'small' | 'large'): Promise<{ readonly looked: Looked }> => {
     const { read, said } = eyeAsk(wish, one);
     // Without an answer nobody has looked: the result is not lost with it.
@@ -207,7 +207,8 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const checked = await faultsIn(outcomeOf(results, 'done', words), { wish, files, photo, lists, memory, made: [...results, ...carried].filter(({ kind }) => kind === 'picture').length, compare: (...all) => eyes.compare(all, signal) }).catch((error: unknown) => { if (signal.aborted || isOver(error)) throw error; onTurn?.(`  nothing was measured: ${error instanceof Error ? error.message : String(error)}`); return null; }), given = checked?.given ?? [];
     // What is as it was, or empty, does not go out; the others do.
     const out = new Set((checked?.faults ?? []).flatMap((one) => (one.never ? [one.name] : []))), faults = (checked?.faults ?? []).map((one) => (results.length > 1 && one.name ? { ...one, why: `${one.name}: ${one.why}` } : one)), finished = (checked?.finished ?? []).filter(({ name }) => !out.has(name)), never = out.size && results.every(({ name }) => out.has(name)) ? faults.find((one) => one.never) : undefined;
-    const outcome = outcomeOf([...results.filter(({ name }) => !out.has(name)), ...carried], 'done', saidOfAll), canGoBack = !isLast && backs < MOST_BACK && share() < ROOM;
+    // The same one when all of it goes on: what the person sees already is this very outcome.
+    const outcome = out.size ? outcomeOf([...results.filter(({ name }) => !out.has(name)), ...carried], 'done', saidOfAll) : atLook.outcome, canGoBack = !isLast && backs < MOST_BACK && share() < ROOM;
     // Two look at once, a small one and a large one that finds twice as much: one after the other costs the owner more time than the small one saves. Where both name a place, the large one's words stand.
     const isStrict = freshEye !== undefined && !faults.length && finished.length <= MOST_STRICT && strict < MOST_STRICT_ALL && share() < STRICT_ROOM;
     if (isStrict && !never) strict += finished.length;
@@ -222,7 +223,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const looks = [...(checked ? [] : results.map(({ name }): Looked => ({ name, doubts: null, close: NO_CLOSE }))), ...looksBefore, ...looked.map(({ looked: one }): Looked => ({ ...one, doubts: ((more: Doubt[]) => (one.doubts === null && !more.length ? null : [...more, ...(one.doubts ?? [])]))(faults.filter(({ name }) => name === one.name).map(({ why }) => ({ place: null, why }))) }))], ofNone = faults.filter(({ name }) => !looks.some((one) => one.name === name)).map(({ why }) => why);
     const seen = looked.flatMap(({ looked: { doubts, name } }) => (doubts ?? []).map((one) => ({ name, one }))), told: Doubt[] = [...faults.map(({ why }) => ({ place: null, why })), ...seen.map(({ one }) => one), ...(left ? [{ place: null, why: left }] : [])];
     onTurn?.(`  handed in: ${told.map(({ place, why }) => `${place ? `${boxText(place.box)} ` : ''}${why}`).join(' | ').slice(0, 900) || 'nothing found'}`);
-    const one: Tried = { outcome, looks, told: ofNone, open: left }, worse = never ? null : await worseThan(one, finished);
+    const one: Tried = { outcome, looks, told: ofNone, open: left }, stood = bestOf(tried), worse = never ? null : await worseThan(one, finished);
     if (worse) { told.push({ place: null, why: worse }); seen.push({ name: finished[0]?.name ?? '', one: { place: null, why: worse } }); }
     const isOwnWord = !faults.length && !seen.length;
     const mine: Tried = worse ? { ...one, isWorse: true } : one;
@@ -230,7 +231,9 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     atLook = null;
     // It has a remark, and whoever looked at it whole and close found nothing: it goes out with the remark. Another round made none of these better.
     const isPassed = isOwnWord && looked.length > 0 && looked.every(({ looked: { doubts } }) => doubts !== null);
-    if (told.length && canGoBack && !isPassed && !(isOwnWord && wasOwnWord)) {
+    // The person has it on the screen already. After a mend that left as much against it, and only at small places, it goes out with those named: they say what is still to be mended.
+    const isNoGain = onStands !== undefined && seenBacks > 0 && !never && stood !== undefined && !isOwnWord && hasOnlySmall(mine) && hasOnlySmall(stood) && weightOf(mine) >= weightOf(stood);
+    if (told.length && canGoBack && !isPassed && !isNoGain && !(isOwnWord && wasOwnWord)) {
       backs += 1; sent = now; sentTried = never ? null : mine; sentWords = `${words}\n${left}`; wasOwnWord ||= isOwnWord; isOwnBack = isOwnWord;
       if (!isOwnWord) seenBacks += 1;
       tell();

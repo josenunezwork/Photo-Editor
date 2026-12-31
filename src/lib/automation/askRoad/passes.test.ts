@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { NoAnswer } from '@/lib/automation/askChain/types';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
-import type { ClearAway, CutOut, Imagine } from './contract';
+import type { ClearAway, CutOut, Imagine, Thing, Tooled } from './contract';
 import { darker, photos, run, thing } from './kitRun.harness';
 import { cardOf, goingOn, newMemory, NotDrawnYet, runInPasses, type PassJob, type PassPlan } from './passes';
 
@@ -252,6 +252,12 @@ it('pays one outline for one thing, also when a program asks for it twice at onc
   expect(paint).toHaveBeenCalledTimes(1);
 });
 
+it('a line that says `away` may clear a place, though the word `clear` stands nowhere in it', async () => {
+  const clear = vi.fn<ClearAway>(({ photo }) => Promise.resolve({ ok: true, made: photo, said: 'clear: 1 place', usd: 0 }));
+  await runInPasses("open('a.jpg').away([[5, 5], [40, 6], [22, 40]])", job({ clear }));
+  expect(clear).toHaveBeenCalledTimes(1);
+});
+
 it('clears a place for nothing before a picture is drawn, on the pixels it is handed, and remembers it', async () => {
   const memory = newMemory(), order: string[] = [], clear = vi.fn<ClearAway>(({ photo }) => { order.push('clear'); const data = photo.data.slice(); data[0] = 9; return Promise.resolve({ ok: true, made: { ...photo, data }, said: 'clear: 1 place', usd: 0 }); });
   const PROGRAM = `const photo = await readPicture('a.jpg'); const bare = await clear(photo, [[5, 5], [40, 6], [22, 40]]); const done = await imagine(bare, 'Take the hand away'); ${END}`;
@@ -268,6 +274,14 @@ it('tells of every step that was refused when a program stops at the first', asy
   expect((error as ProgramBoxError).detail.split('the jar')).toHaveLength(2);
 });
 
+it('gives an unsure cut back with its warning, and builds nothing on it below the line', async () => {
+  const wrong = [{ what: 'missing', left: 6, top: 7, right: 12, bottom: 14, say: 'here' }] as const, unsure = (sure: number): CutOut => async (ask, ports, signal) => { const did = await thing(ask, ports, signal); return did.ok ? { ok: false, isRefused: true, usd: 0, say: 'cutOut could not get it whole', nearly: { thing: did.made, is: 'it', why: 'A piece is missing.', wrong, sure } } : did; };
+  const run = async (sure: number) => { const mine = job({ cutOut: vi.fn(unsure(sure)) }), end = await runInPasses(`const photo = await readPicture('a.jpg'), jar = ${CUT}; if (jar.sure !== ${sure} || jar.wrong[0].left !== 6) throw new Error('it does not say how sure it is'); const done = recolor(photo, jar, '#ff0000'); ${END}`, mine).catch((one: unknown) => one); return { end, doubts: [...mine.memory.steps.values()].map(({ doubt, state }) => [state, Boolean(doubt)]) }; };
+  const good = await run(0.9), bad = await run(0.4);
+  expect(good.doubts).toEqual([['done', true]]);
+  expect(bad.end).toMatchObject({ code: 'program', detail: expect.stringMatching(/recolor: “.*” did not come out right: 40 %[\s\S]*Mend it first/u) as string });
+});
+
 it('hands a refused cut over as a mask that keeps its doubt, pays nothing for it, and still refuses the plain cut', async () => {
   const wrong = [{ what: 'missing', left: 6, top: 7, right: 12, bottom: 14, say: 'here' }] as const, paint = vi.fn();
   const refusing: CutOut = async (ask, ports, signal) => { if (ports.paint) await ports.paint({ words: ask.words, attempt: 1 } as never, signal); const did = await thing(ask, ports, signal); return did.ok ? { ok: false, usd: 0, say: 'cutOut could not get it whole', nearly: { thing: did.made, is: 'part', why: 'A piece is missing.', wrong } } : did; };
@@ -280,4 +294,52 @@ it('hands a refused cut over as a mask that keeps its doubt, pays nothing for it
   // The same refusal again, now known: its mask comes without another cut.
   await runInPasses(`const photo = await readPicture('a.jpg'), done = (${rough}).cut('the jar'); ${END}`, plain);
   expect(plain.cutOut).toHaveBeenCalledTimes(1);
+});
+
+/** A cut that is used at once and looked at meanwhile: `comesTo` is what the look says of it. */
+const early = (comesTo: (made: Thing) => Promise<Tooled<Thing>>): CutOut => async (ask, ports, signal) => {
+  const did = await thing(ask, ports, signal);
+  return did.ok && ask.isEarly ? { ...did, sure: comesTo(did.made) } : did;
+};
+const LONE = `const photo = await readPicture('a.jpg'), jar = ${CUT}; const done = photo; ${END}`;
+
+it('shows what a program made while its cuts are still being looked at, and runs it no second time when they hold', async () => {
+  let say = (): void => {}; const order: string[] = [], gate = new Promise<void>((done) => { say = done; }), runs = vi.fn(run);
+  const mine = job({ run: runs, cutOut: vi.fn(early(async (made) => { await gate; order.push('looked'); return { ok: true, usd: 0.001, made, said: 'seen', doubt: 'Please look close: a nick.' }; })), onEarly: () => { order.push('shown'); setTimeout(say, 5); } });
+  await runInPasses(LONE, mine);
+  expect([order, runs.mock.calls.length, [...mine.memory.steps.values()].map(({ doubt, sure, usd }) => [doubt, sure, usd])]).toEqual([['shown', 'looked'], 2, [['Please look close: a nick.', undefined, 0.001]]]);
+});
+
+it('makes the result again where the look took another way, and stops it where the look refused', async () => {
+  const other = (made: Thing): Thing => ({ ...made, pixels: { ...made.pixels, data: made.pixels.data.slice() } }), runs = vi.fn(run), onEarly = vi.fn();
+  await runInPasses(LONE, job({ run: runs, onEarly, cutOut: vi.fn(early((made) => Promise.resolve({ ok: true, usd: 0, made: other(made), said: 'the other way' }))) }));
+  expect([runs.mock.calls.length, onEarly.mock.calls.length]).toEqual([3, 1]);
+  const mine = job({ onEarly, cutOut: vi.fn(early(() => Promise.resolve({ ok: false, isRefused: true, usd: 0.001, say: 'cutOut could not get it whole' }))) });
+  await expect(runInPasses(LONE, mine)).rejects.toMatchObject({ detail: expect.stringContaining('could not get it whole') as string });
+  expect([...mine.memory.steps.values()].map(({ made, state }) => [state, made])).toEqual([['refused', null]]);
+});
+
+it('pays for nothing that hangs on a cut nobody has looked at, and buys an outline only after the look said no', async () => {
+  const order: string[] = [], paint = vi.fn(), cutOut = vi.fn<CutOut>(async (ask, ports, signal) => { order.push(`${ask.isEarly ? 'early' : 'looked at'}, ${ports.paint ? 'may buy' : 'buys nothing'}`); return early(async () => { await Promise.resolve(); order.push('refused'); return { ok: false, isRefused: true, usd: 0, say: 'no' }; })(ask, ports, signal); });
+  const mine = job({ cutOut, onEarly: vi.fn(), ports: { paint } as never, imagine: vi.fn<Imagine>((...all) => { order.push('drawn'); return darker(...all); }) });
+  await runInPasses(`const photo = await readPicture('a.jpg'), jar = ${CUT}; const done = await imagine(photo, 'Take the hand away', {keep: [jar]}); ${END}`, mine);
+  expect(order).toEqual(['early, buys nothing', 'refused', 'looked at, may buy', 'drawn']);
+});
+
+it('cuts two things whose boxes meet at once when nothing can be bought, and one after the other when an outline may be', async () => {
+  let at = 0, most = 0;
+  const slow: CutOut = async (...all) => { at += 1; most = Math.max(most, at); await new Promise((done) => { setTimeout(done, 5); }); at -= 1; return thing(...all); }, BOTH = `const photo = await readPicture('a.jpg'), left = ${CUT}, right = await cutOut(photo, 'the cup', [8, 8, 42, 42]); const done = photo; ${END}`;
+  await runInPasses(BOTH, job({ cutOut: vi.fn(slow) }));
+  const free = most;
+  most = 0;
+  await runInPasses(BOTH, job({ cutOut: vi.fn(slow), ports: { paint: vi.fn() } as never }));
+  expect([free, most]).toEqual([2, 1]);
+});
+
+it('forgets with the next sentence a cut that nobody finished looking at', async () => {
+  const memory = newMemory();
+  await runInPasses(LONE, job({ memory }));
+  const [step] = memory.steps.values();
+  step!.sure = new Promise(() => undefined);
+  expect([memory.steps.size, goingOn(memory).steps.size]).toEqual([1, 0]);
 });

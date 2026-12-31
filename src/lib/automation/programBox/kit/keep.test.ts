@@ -4,8 +4,10 @@ import { KEPT, KEPT_LIST, nameOfOut } from '@/lib/automation/programBox/keptName
 
 import { makeCommands } from './commands';
 import type { KitFolder, KitResult } from './folder';
+import type { Found } from './found';
 import { keepFor } from './keep';
 import { Mask } from './maskOf';
+import type { Work } from './photoChain';
 import { known } from './photoTools';
 
 const photo = { width: 6, height: 4, left: 0, top: 0, data: new Uint8ClampedArray(96).fill(200) };
@@ -89,4 +91,16 @@ it('makes no set of files at the desk, where they would be lost without a word',
   const { names } = makeCommands(after([]));
   expect(() => (names.variants as (...given: unknown[]) => unknown)('card.psd', 'list.csv')).toThrow('here pictures are only kept, so they would be lost');
   expect([...names.files as string[]]).toEqual(['a.jpg']);
+});
+it('takes a line at the desk: what was found by its number, and what it made is kept as the result', async () => {
+  const one = after([]);
+  keepFor(one).keep('found1', new Mask(known({ ...photo }, { file: 'a.jpg' }), new Uint8Array(24).fill(255, 0, 12)));
+  const desk = after(one.results), { names, runLines, said } = makeCommands(desk), { photo: line, found, handedBack } = names as { photo: Work; found: Found[]; handedBack: (back: unknown) => Promise<void> };
+  await handedBack(line.only(found[1]!).light(-0.8));
+  await runLines();
+  expect([...new Set(desk.results.map(({ name }) => nameOfOut(name)))]).toEqual(['result']);
+  const [{ data }] = [await keepFor(after(desk.results)).kept('result') as { data: Uint8ClampedArray }];
+  expect([data[0]! < 150, data[12 * 4]]).toEqual([true, 200]);
+  // What is said is `finish`'s to say.
+  expect(said()).toBeNull();
 });

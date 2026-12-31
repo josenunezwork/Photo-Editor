@@ -5,6 +5,7 @@
  */
 import { view } from '@/lib/automation/askChain/shown';
 import { NoAnswer, NotSent, type Box, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
+import type { FoundThing } from '@/lib/automation/askDesk/found';
 import { lookAgain } from '@/lib/automation/askLook/again';
 import { isLightOnly } from '@/lib/automation/askLook/lightOnly';
 import type { Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
@@ -28,6 +29,7 @@ import { cropForRemoval } from './cropTold';
 import { finishedIn, type Compare, MOST_LOOKED_AT, oneOfMany, standingIn, tooSmall } from './finishedIn';
 import { lookHere, type LookPort } from './overLook';
 import { isEmptied } from './emptied';
+import { foundFirst, type KeptFiles } from './foundFirst';
 import { endInWords, isUntouched, withoutHeld } from './neverOut';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob, type Step } from './passes';
 import { namesAPlace, thingsOf } from './unasked';
@@ -35,7 +37,9 @@ import { besideNo, goneIn, isIn, looksOf, losesGood, olderOf, stepsIn, withOther
 import { isMany, isRefusedIn, unmadeIn, unmadeSaid, withoutThem, type Without } from './withoutOne';
 import { refusedOn } from './wrongIn';
 
-export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
+export interface RoadJob extends Omit<PassJob, 'memory' | 'run' | 'standsBy'> {
+  /** `kept`: files that only the box reads, besides the given ones (foundFirst.ts). */
+  readonly run: (...given: [...Parameters<PassJob['run']>, kept?: KeptFiles]) => ReturnType<PassJob['run']>;
   /** Of an earlier sentence about the same files: what was done then is not done again. */
   readonly memory?: Memory;
   /** The commands, in words. */
@@ -59,6 +63,8 @@ export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
   readonly together?: (outcome: ProgramBoxOutcome) => ProgramBoxOutcome;
   /** What stands out in a photo, where the model for it is on this Mac already: null where it is not, and nothing is offered for it. */
   readonly standsOut?: (photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>;
+  /** What stands in the photo, looked for on this Mac, often before the wish was sent (askDesk/found.ts). */
+  readonly things?: (photo: Pixels, signal: AbortSignal) => Promise<readonly FoundThing[]>;
   /** Hears that a result has another in its place, with a fault mended in it. */
   readonly onMended?: (was: ProgramBoxOutcome, now: ProgramBoxOutcome) => void;
   readonly jpeg: (picture: Pixels) => Promise<Uint8Array<ArrayBuffer>>;
@@ -174,7 +180,15 @@ async function sentBack(seen: readonly { readonly finished: Finished; readonly l
 
 const ALL_AGAIN = 'The next program saves the pictures of all photos under the same names, not only the one it mends.';
 const ALL_LOST = 'What it had saved before that is lost with it: the next program makes the pictures of all photos, not only this one.';
-export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
+/** Before the first question: what stands in the one photo goes to the writer with numbers, and the box can take it by them. */
+async function withNumbers(job: RoadJob): Promise<RoadJob> {
+  const { jpeg, pictures, run, task } = job, first = task.inLines && pictures.length ? await foundFirst(job) : null;
+  if (!first) return job;
+  const { height, width } = first.sheet;
+  return { ...job, pictures: [...pictures, { jpeg: await jpeg(first.sheet), width, height, shows: 'what is found, with numbers' }], task: { ...task, pictures: pictures.length + 1, found: first.words }, run: (program, tools) => run(program, tools, first.kept) };
+}
+export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
+  const job = await withNumbers(given);
   const { eyes = lookHere, files, glance, jpeg, lists, look: gear, memory = newMemory(), onMended, onStage, onStands, page, photo, pictures, signal, task, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
   const judged: Judgement[] = [];
   /** What each program asked of the photo tools. */
@@ -197,7 +211,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
     return gains.reduce((sum, gain) => sum + gain, 0) >= 0;
   };
   const canPaint = ports.paint !== undefined, endOf = ({ emptied, filled: fills, looks, outcome, program: text, programOf, ran, untouched, used: steps }: Judgement, also?: ReadonlyMap<string, string>): RoadEnd => {
-    const one = withoutBadFill({ looks, outcome, program: text, doubts: [], memory }, fills, files), left = withoutHeld(one, { wish, program: text, programOf, used: steps, memory, looks: one.looks, emptied, untouched, canPaint, files, ...(also ? { also } : {}) }), gone = new Set([...goneOf.get(ran) ?? [], ...goneIn(outcome, left.outcome, files)]);
+    const one = withoutBadFill({ looks, outcome, program: text, doubts: [], memory }, fills, files), left = withoutHeld(one, { wish, program: text, programOf, used: steps, memory, looks: one.looks, emptied, untouched, canPaint, files, inLines: task.inLines, ...(also ? { also } : {}) }), gone = new Set([...goneOf.get(ran) ?? [], ...goneIn(outcome, left.outcome, files)]);
     return { ...left, gone, used: stepsIn(steps, files, gone) };
   }, bestOf = (): RoadEnd => endOf(standing!.one);
   /** Its pictures that the person would not get as it is now. */
@@ -208,6 +222,13 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
     const next = written >= BY_THE_SMALL && hasLarge ? 'large' : hasLarge ? who : 'small';
     try { return await asked(next); } catch (error) { if (next === 'small' || stop.aborted || !(error instanceof WriterError) || (error.code !== 'failed' && error.code !== 'plan-used-up')) throw error; hasLarge = false; return asked('small'); }
   };
+  /** The first result is seen before anybody looked at it, and with cuts that are still being looked at. */
+  let isShown: ProgramBoxOutcome | null = null;
+  const showFirst = (outcome: ProgramBoxOutcome): void => {
+    if (judged.length || outcome === isShown || outcome.answer?.did !== 'done' || !outcome.results.length) return;
+    isShown = outcome;
+    onStands?.({ program, outcome, looks: [], doubts: [], ...madeBy(program, outcome) });
+  };
   let end: WrittenProgram;
   try {
     end = await writeProgram({
@@ -217,7 +238,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
       run: async (text) => {
         const stands = standsBy, isLast = judged.length ? mends >= PROGRAMS_AFTER_A_LOOK : (runs += 1) >= PROGRAMS_FOR_A_WISH;
         program = text; usesTools = false; isPlain = false; last = null; early = null; standsBy = false; filled = []; used = []; askedBy.set(text, used);
-        const passes: PassJob = { ...job, ports, memory, standsBy: stands, isLast, run: (one, tools) => noting(used, (step) => { if (!filled.includes(step)) filled.push(step); })(one, { ...tools, answer: (...asked) => { usesTools = true; return tools.answer(...asked); } }) };
+        const passes: PassJob = { ...job, ports, memory, standsBy: stands, isLast, onEarly: showFirst, run: (one, tools) => noting(used, (step) => { if (!filled.includes(step)) filled.push(step); })(one, { ...tools, answer: (...asked) => { usesTools = true; return tools.answer(...asked); } }) };
         try { return await runInPasses(text, passes); }
         catch (error) {
           if (error instanceof NotDrawnYet) early = text;
@@ -233,7 +254,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         }
       },
       lookAt: async (outcome, number) => {
-        if (!judged.length && outcome.answer?.did === 'done' && outcome.results.length) onStands?.({ program, outcome, looks: [], doubts: [], ...madeBy(program, outcome) });
+        showFirst(outcome);
         // What a photo tool made is looked at close, always: its faults are small. Many pictures without one are the work of one simple rule: a glance at a sheet, and close only where our own code finds a sign, or somebody had a doubt before.
         const shown = together(outcome), isMade = outcome.answer?.did === 'done' && shown.results.some(({ kind }) => kind === 'picture'), isClose = isMade && (usesTools || (gear === 'always' && shown.results.filter(({ kind }) => kind === 'picture').length <= MOST_LOOKED_AT));
         const glanced = isClose ? null : await glance(outcome, number), told = signsOf(glanced?.words ?? ''), isTold = ({ name }: { readonly name: string }): boolean => told.some((sign) => sign.includes(name));

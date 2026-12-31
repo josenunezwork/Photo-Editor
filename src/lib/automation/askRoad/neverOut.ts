@@ -46,20 +46,27 @@ const THING_GONE = (why: string): string => `What should have stayed was gone at
 
 const NOTHING_DONE = (why: string): string => `It was not done, and your photo is as it was: ${lower(ended(why))} Mark the place that is to change, or ask for one thing at a time.`;
 
+const NOT_GOOD = (why: string): string => `It did not come out well enough, so it was not used, and your photo is as it was: ${lower(ended(why))} Mark the place that is to change, or ask for one thing at a time.`;
+/** More doubts than these, of which one says that the wish was not done. */
+const MOST_DOUBTS = 2;
+
 /** A new ground, or a new picture that the thing is laid into: there every fault of its outline is seen. A color or a light in the photo itself hides more. */
 const LAID = /\b(?:newGround|newFile|arrange|stand)\s*\(/u;
 /** The photos that a tool was asked about. */
 const photosIn = ({ steps }: Memory): readonly string[] => [...new Set([...steps.values()].flatMap(({ from, of }) => (from.includes(of) && isPicture(of) ? [of] : [])))];
 /** Whether a step worked on this photo, or on a picture that was made of it: that one is told in words (“a picture made of cup.jpg”), which end like a name. */
 export const isStepOf = ({ from, of }: Pick<Step, 'from' | 'of'>, source: string): boolean => of === source || (!from.includes(of) && from.includes(source));
-export interface Judged { readonly wish: string; readonly program: string; readonly used: readonly Step[]; readonly memory: Memory; readonly looks: readonly Looked[]; /** The names of the pictures in which nothing is left. */ readonly emptied: ReadonlySet<string>; /** The names of those that are a given photo as it was. */ readonly untouched: ReadonlySet<string>; readonly canPaint: boolean; /** The given ones, where there are several: a cut that failed in one photo says nothing of a picture made of another. */ readonly files?: readonly string[]; /** The program of a picture that is not of this one. */ readonly programOf?: ReadonlyMap<string, string>; /** Pictures that are held back for another reason. */ readonly also?: ReadonlyMap<string, string> }
+export interface Judged { readonly wish: string; readonly program: string; readonly used: readonly Step[]; readonly memory: Memory; readonly looks: readonly Looked[]; /** The names of the pictures in which nothing is left. */ readonly emptied: ReadonlySet<string>; /** The names of those that are a given photo as it was. */ readonly untouched: ReadonlySet<string>; readonly canPaint: boolean; /** Programs of one line: free, and written again in seconds. */ readonly inLines?: boolean | undefined; /** The given ones, where there are several: a cut that failed in one photo says nothing of a picture made of another. */ readonly files?: readonly string[]; /** The program of a picture that is not of this one. */ readonly programOf?: ReadonlyMap<string, string>; /** Pictures that are held back for another reason. */ readonly also?: ReadonlyMap<string, string> }
 /** Why a finished picture is not handed out, for the person; null when it is. */
-function heldFor(name: string, { canPaint, emptied, looks, memory, files = photosIn(memory), program, untouched, used, wish }: Judged): string | null {
+function heldFor(name: string, { canPaint, emptied, inLines, looks, memory, files = photosIn(memory), program, untouched, used, wish }: Judged): string | null {
   if (emptied.has(name)) return NOTHING_LEFT;
   const doubts = looks.find((one) => one.name === name)?.doubts ?? [], gone = doubts.find(isGone);
   if (gone) return THING_GONE(gone.why);
   const missed = untouched.has(name) ? doubts.find(({ isMissed }) => isMissed) : undefined;
   if (missed) return NOTHING_DONE(missed.why);
+  // One look can be wrong. Where it is said that the wish was not done, and faults are seen at places too, nobody stands behind it, and a line cost nothing.
+  const undone = inLines ? doubts.find(({ isMissed }) => isMissed) : undefined;
+  if (undone && doubts.length > MOST_DOUBTS) return NOT_GOOD(undone.why);
   const source = files.length > 1 ? sourceOf(name, files) : null, isOf = (step: Step): boolean => source === null || isStepOf(step, source), own = { steps: new Map([...memory.steps].filter(([, step]) => isOf(step))) };
   const hand = doubts.length ? tracedByHand(wish, program, used.filter(isOf), own) : null, worst = hand && (doubts.find(({ isMissed }) => isMissed) ?? (LAID.test(program) ? doubts[0] : undefined));
   if (hand && worst) return noCleanCut(hand.step.words, worst.why, canPaint);
