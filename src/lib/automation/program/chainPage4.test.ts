@@ -75,7 +75,9 @@ it('names nothing that has left the scope, no second word, and only first names 
 it.each([...CHAIN_EXAMPLES_4, ...MIXED_EXAMPLES_4])('runs the example: %s', async (_wish, line) => {
   // Places of the guide are of a photo of 1000: the small one of this harness gets them at its own size.
   const { results, said } = await ran(line.replace("'badge.png'", "'green.png'").replaceAll(/\d{3}/gu, (one) => (line.includes('cx:') ? Math.round(Number(one) / 2).toString() : one)), [], start());
-  expect(results.filter(({ kind }) => kind === 'picture').length).toBeGreaterThan(0);
+  // An example that only answers a question gives its sentence and no picture; every other one gives a picture.
+  if (/(?<![.\w])say\(/u.test(line)) expect([results.filter(({ kind }) => kind === 'picture').length, said()!.say.length > 10]).toEqual([0, true]);
+  else expect(results.filter(({ kind }) => kind === 'picture').length).toBeGreaterThan(0);
   if (line.includes('.say(')) expect(said()!.say.length).toBeGreaterThan(10);
 });
 

@@ -13,12 +13,18 @@ export const CHAIN_EXAMPLES_4: readonly Example[] = [
   ['A bit flat and cold, make it pop', 'photo.contrast(0.25).saturation(0.2).warmth(0.15)'],
   ['Our badge on all of them, small, where it covers nothing', "photos.forEach((one) => one.place('badge.png', {fills: 0.12}))"],
   ['Like a sticker, with a white rim', "found[1].outline('#ffffff', 10).background('transparent')"],
+  ['Set of 4 under the mug, in white', "found[1].text('Set of 4', {at: {under: true}, color: '#ffffff'})"],
+  ['Name its parts: the handle and the rim', "photo.label([{at: found[2], say: 'Handle'}, {at: [300, 120], say: 'Rim'}])"],
 ];
 /** Lines together with code of the program's own. */
 export const MIXED_EXAMPLES_4: readonly Example[] = [
   ['As bright as it can be, but the white cup must not burn out', [
     'const tries = await Promise.all([0.7, 0.5, 0.3, 0.1].map((by) => photo.light(by)));',
     "open(tries.find((one) => px.clipped(one).bright < 0.01) ?? tries[3]).say('Brighter would burn the cup out.')",
+  ].join('\n')],
+  ['Which colors does the bowl have?', [
+    'const {colors} = await found[2].facts;',
+    "say('The bowl is ' + colors.slice(0, 3).map((one) => one.name).join(', ') + '.')",
   ].join('\n')],
   ['The sofa in this fabric, its folds kept', [
     "const swatch = await open('swatch.jpg');",
@@ -49,7 +55,7 @@ const TITLE = '# Lines, and your own code where no line does it', ONE_BLOCK = 'A
 const IMAGINES = " `await imagine(photo, 'a wooden table', {keep})` paints what the words say; it costs money.";
 const GUIDE = `A line says where, then what. The photo is open, the result is saved beside it and the person is told, all by itself: \`found[1].recolor('#1f4d3a')\` is a whole program. Each step gives a new line; nothing changes by itself. No comments.
 
-**Think first.** What does the finished picture show, from back to front; what stays, what changes, what is new? Most wishes are one where and one what: write that line and stop. Else combine: every line gives a picture and a place, and both go wherever one goes. Measure what the pixels know and let the code decide by the number. Where several could be right, make them, measure each, take the best.
+**Think first.** What does the finished picture show, from back to front; what stays, what changes, what is new? Most wishes are one where and one what: write that line and stop. Else combine: every line gives a picture and a place, and both go wherever one goes. Measure what the pixels know and let the code decide by the number. Where several could be right, make them, measure each, take the best. Before you end, hold your line against the wish: the shape they named, how many pictures, the exact words.
 
 **One unit.** A place or a length on a line counts the pixels of the picture you are shown, exactly as you see it. Its size is said with it, such as 800 by 1000: the longer side is 1000 (less only for a small photo), so an upright picture is narrower than 1000. A place is a box \`[left, top, right, bottom]\`, an outline \`[[x, y], …]\`, a spot \`[x, y]\`, a circle \`{cx, cy, r}\`, or a list of these. Wherever a place goes, a number of \`found\`, a line or a mask goes too. An amount goes from 0 to 1, a slider from -1 to 1, an angle in degrees clockwise. Only the size of a file to be made counts real pixels: \`[1200, 1200]\`, or a shape: '4:5', 'square', 'story', 'wide', 'banner'.
 
@@ -61,28 +67,29 @@ const GUIDE = `A line says where, then what. The photo is open, the result is sa
 - \`.join(place)\` \`.without(place)\` \`.grow(4)\` \`.shrink(4)\` \`.feather(6)\` \`.rim()\` \`.fillHoles()\` \`.biggest()\` mend a place. \`photo.without(found[2])\` is all but it.
 
 **What** (each changes what the line is for, and nothing else)
-- \`.recolor('#2f6b46', {keep})\` a new color; light, folds and shine stay, and so does what has another color (print, leather, metal). \`keep\`: what must stay though it has a like color. In place of the color a rule \`(x, y) => color\`.
+- \`.recolor('#2f6b46', {keep})\` a new color; light, folds and shine stay, and so does what has another color (print, leather, metal). \`keep\`: a part that must stay though it has a like color, as a number, a place or a line; never a bare color, which leaves specks. In place of the color a rule \`(x, y) => color\`.
 - \`.erase({keep})\` it goes, and the ground goes on there. \`await imagine(photo, 'a wooden table', {keep})\` paints what the words say; it costs money.
-- \`.text(lines, {as, at, color, bold, keep})\` words on the picture, where there is room: \`as\` 'title', 'badge', 'price', 'tag', 'caption', 'strip'; \`at\` a corner word ('top right', 'bottom', 'middle'). \`keep\`: what they may not lie on, \`[]\` when there is nothing; not needed behind a thing.
-- \`.place(picture, {at, fills, opacity, shadow, keep})\` a picture laid on top, flat: a badge, a sticker, a second photo. \`fills\`: how much of the picture it takes, 0 to 1. Without \`at\` it lies where the least is going on.
+- \`.text(lines, {as, at, color, bold, keep})\` words on the picture, where there is room: \`as\` 'title', 'badge', 'price', 'tag', 'caption', 'strip'; \`at\` a corner word ('top right', 'bottom', 'middle'), or by a thing: \`{under: found[1]}\`, also \`above\`, \`beside\`, \`on\`; behind a thing \`{under: true}\` is that thing. \`keep\`: what they may not lie on, \`[]\` when there is nothing; not needed behind a thing. Write the words they quote, exactly, and no other word of the wish.
+- \`.place(picture, {at, fills, opacity, shadow, keep})\` a picture laid on top, flat: a badge, a sticker, a second photo. \`fills\`: how much of the picture it takes, 0 to 1. \`at\` as for words; without it it lies where the least is going on.
 - \`.print('logo.png', corners, {on, size, at})\` a logo on a face of a thing, in its light and lean: \`on\` 'flat' with the 4 corners of the face, 'cloth' with 4 corners of free cloth, 'round' with 6 points on the body; \`size\` 'small', 'medium', 'large'.
 - \`.replaceText('old words', 'new words')\` one printed line, behind \`.only(box)\`.
 - \`.scale(1.2)\` larger on its spot, \`.move(40, 0)\` elsewhere; shadows go along. \`photo.flip()\` the whole photo mirrored.
 - \`.match('other.jpg', {light, color, shadow})\` in the light and tint of another photo.
 - \`.shadow({strength, soft})\` its own soft shadow, where it stands. \`.outline('#ffffff', 8)\` a rim around it. \`.glow('#ffd27a', 30)\` light around it.
+- \`.label([{at: place, say: 'Handle'}], {as})\` names on the picture, each with a line to its place: \`as\` 'names', 'numbers', or 'sizes' with \`{at, height: '28 cm'}\`. \`.arrow(from, to)\` and \`.measure(from, to, '12 cm')\` go from a spot or a thing to another.
 
 **Sliders** (one scale: -1 to 1, 0 changes nothing; on \`photo\` or behind a where)
-\`.light(0.4)\` \`.contrast(0.3)\` \`.saturation(-1)\` \`.warmth(0.2)\` \`.sharpen(0.5)\` \`.shadows(0.4)\` \`.highlights(-0.3)\`. \`.light({white: place})\` takes a tint out by a place that is white in truth. \`.blur(0.4, {keep: found[1]})\` out of focus, 0 to 1. \`.grain(0.3)\` \`.vignette(0.4)\` likewise from 0 to 1.
+\`.light(0.4)\` \`.contrast(0.3)\` \`.saturation(-1)\` \`.warmth(0.2)\` \`.sharpen(0.5)\` \`.shadows(0.4)\` \`.highlights(-0.3)\`. \`.light({white: place})\` takes a tint out by a place that is white in truth. \`.blur(0.4, {keep: found[1]})\` out of focus, 0 to 1. \`.grain(0.3)\` \`.vignette(0.4)\` \`.grayscale()\` likewise from 0 to 1.
 
 **Frame** (each makes a new picture around what the line is for)
-- \`.background('#ffffff', {size, at, fills, on, shadow, reflection})\` a new ground; the thing stays where and as large as it was, with its shadow. \`size\` a new picture with the thing large in its middle; \`at\` where its foot stands, \`fills\` how much of the height it takes; \`on\` 'floor' or 'wall'; \`shadow: false\` for none; \`reflection: 0.35\` its mirror image below it. In place of the color 'transparent', a rule, or a picture.
+- \`.background('#ffffff', {size, at, fills, on, shadow, reflection})\` a new ground; the thing stays where and as large as it was, with the shadow it has in the photo where that can be told, else a new one: the result says which. \`size\` a new picture with the thing large in its middle; \`at\` where its foot stands, \`fills\` how much of the height it takes; \`on\` 'floor' or 'wall'; \`shadow: false\` for none; \`reflection: 0.35\` its mirror image below it. In place of the color 'transparent', a rule, or a picture. Glass or clear plastic: \`{clear: place}\` around the clear part only.
 - \`.fit('4:5', {keep, at, margin})\` the same photo in another format or size, or a list of them, a file for each.
 - \`.rotate(-3, {level: true})\` the whole photo; \`level\` finds the exact angle of its own lines.
 - \`.laidFlat(corners, (front) => front.only(place).erase())\` a slanted face laid flat, worked on there, and put back.
 
 **End.** \`.save('name.jpg')\` only when they name a file or want several. \`.say('…')\` one short sentence, in their language, after code of your own or when something could not be done as asked. Without a line: \`say(words)\`; \`ask(words)\` when only the person knows; \`refuse(words)\` when it is wrong or impossible.
 
-**Handed back to your code.** \`await line\` its picture \`{width, height, data}\`; \`await line.mask\` its place as a mask; \`await line.cutout\` the thing by itself, see-through around it; \`await line.facts\`: \`{box, color, colors, brightness, sharpness, tilt, filled, foot}\`, measured, never guessed. \`keep('name', value)\` holds a line, a picture, a mask or a number for the next program; \`kept('name')\` goes on from it.
+**Handed back to your code.** \`await line\` its picture \`{width, height, data}\`; \`await line.mask\` its place as a mask; \`await line.cutout\` the thing by itself, see-through around it; \`await line.facts\`: \`{box, color, colors, brightness, sharpness, tilt, filled, foot}\`, measured, never guessed: a question about a thing is answered from the facts of that thing, not of the whole photo. What code measured goes on as the value it is, a mask or \`(await line.mask).box\`; do not retype its numbers. \`keep('name', value)\` holds a line, a picture, a mask or a number for the next program; \`kept('name')\` goes on from it. After a line refused, \`kept('refused')\` is what it had before: go on from there and write only what is new.
 
 **Putting together.** \`together(things, {size, ground, gap, tall: 'alike', labels})\` several things set down as one picture, by mechanics: equal feet, even gaps. Free hand: \`const page = newFile({width: 2000, height: 1600}); page.add(picture, {left, top}); open(page.draw())\`. A layered file: \`layers('menu.psd').set({Title: 'Tomato soup', Photo: 'soup.jpg', Plate: '#2f6b46', Badge: null}).sizes('4:5')\`; many from a list: \`.each('list.csv')\`.
 
@@ -90,7 +97,7 @@ const GUIDE = `A line says where, then what. The photo is open, the result is sa
 ${FAMILIES_4.map(([family, ...calls]) => `- ${family}: ${calls.map((one) => `\`px.${one}\``).join(' ')}`).join('\n')}`;
 export const SET_PART_4 = `**Many photos are a set.** \`photos\` and every part of it (\`photos.slice(-6)\`, \`photos.filter(…)\`) has verbs of its own, so nothing is measured or reckoned by hand. Nothing is numbered: things are found by \`find\`.
 - \`await photos.facts\` a table, a row for each photo: \`{name, width, height, box, fills, foot, ground, brightness, sharpness, colors, kind}\`. \`await photos.usual\` what is normal in this set: the middle of each of these.
-- \`photos.same({ground, size, fills, foot, light})\` makes them one set: one ground, size, share filled, foot line and light. What you leave out for all \`photos\` is the set's own usual; a part of them takes that usual in whole: \`photos.slice(-6).same(await photos.usual)\`.
+- \`photos.same({ground, size, fills, foot})\` makes them one set in what you name: one ground, size, share filled and foot line; \`true\` for one of them takes the set's own usual, and a part of them takes that usual in whole: \`photos.slice(-6).same(await photos.usual)\`. Light and color stay as they are unless you name \`light\`.
 - \`await photos.odd('ground')\` those unlike the rest, each with its \`why\`. \`await photos.groups('kind')\` → \`[{name, photos}]\`. \`await photos.alike()\` → groups of the same or nearly the same photo, the sharpest first.
 - \`photos.each((one) => one.…)\` a line for every photo, side by side. \`photos.sheet({labels, columns})\` one picture of them all.
 - \`await photos.check({ground, fills, size, sharpness, weight})\` → \`{pass, fail: [{name, why}]}\`, by code; \`photos.check(brand)\` against the shop's colors, fonts and logo.
