@@ -79,3 +79,10 @@ it('draws no line of the new color around the foot of a lamp that is kept, thoug
   expect(at(made, 60, 40)[2]! - at(made, 60, 40)[0]!).toBeGreaterThan(60);
   for (let y = 64; y < 98; y += 3) for (let x = 14; x < 106; x += 1) for (const [c, value] of at(made, x, y).entries()) expect(Math.abs(value - at(photo, x, y)[c]!)).toBeLessThanOrEqual(3);
 });
+
+it('leaves the rim and the outside of a clay bowl clay when only its inside becomes white, for they are no light that the inside throws', () => {
+  const size = 200, table: Color = [200, 206, 212], clay: Color = [190, 110, 70], isBowl = (x: number, y: number): boolean => x >= 40 && x < 160 && y >= 60 && y < 140, isInside = (x: number, y: number): boolean => isBowl(x, y) && y < 95;
+  const photo = pictureOf(size, size, (x, y) => [...(isBowl(x, y) ? clay : table), 255]), made = recolor(photo, pictureOf(size, size, (x, y) => [...clay, isInside(x, y) ? 255 : 0]), '#f1ece2');
+  expect(at(made, 100, 75)[2]!).toBeGreaterThan(200);
+  for (let y = 96; y < 140; y += 3) for (let x = 42; x < 158; x += 4) expect(at(made, x, y)).toEqual([...clay]);
+});
