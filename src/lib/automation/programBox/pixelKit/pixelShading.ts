@@ -168,7 +168,7 @@ function shadingOf(picture: Picture, mask?: unknown): Mask {
   return new Mask(of, lightAlone(of, mask, 'shadingOf(picture, mask)'));
 }
 
-/** The picture with its light taken out, where a `mask` covers it or all of it: the surface in its own even color, with its print and its fine grain, as it looks in its usual light; `relit` with the `shadingOf` the same picture and mask makes the picture of it again. */
+/** The picture with its light taken out, where a `mask` covers it or all of it: the surface in its own even color, with its print and its fine grain, as it looks in its usual light, a little grayer where it gleamed and stronger where it lay in deep shade; `relit` with the `shadingOf` the same picture and mask makes the picture of it again. */
 function flatColor(picture: Picture, mask?: unknown): Picture {
   const of = pictureIn(picture, 'flatColor(picture, mask)'), { data } = of, shade = lightAlone(of, mask, 'flatColor(picture, mask)'), out = data.slice();
   for (let p = 0, at = 0; p < shade.length; p += 1, at += 4) {

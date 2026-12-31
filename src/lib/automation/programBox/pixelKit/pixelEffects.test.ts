@@ -26,6 +26,9 @@ describe('halftone', () => {
   it('draws dots that are as large as the picture is dark there', () => {
     expect(rows(halftone(even(4, 4, 205), { cell: 4, angle: 0, ink: '#000000', paper: '#ffffff' }))).toEqual([[255, 255, 255, 255], [255, 53, 53, 255], [255, 53, 53, 255], [255, 255, 255, 255]]);
   });
+  it('has 120 dots across a picture by itself, however large it is', () => {
+    for (const [width, cell] of [[1200, 10], [600, 5]] as const) expect(halftone(even(width, 40, 120)).data).toEqual(halftone(even(width, 40, 120), { cell }).data);
+  });
   it('leaves the ground clear between the dots when the paper is', () => {
     const made = halftone(even(4, 4, 205), { cell: 4, angle: 0, ink: '#000000', paper: 'transparent' });
     expect(rows(made, 3)).toEqual([[0, 0, 0, 0], [0, 202, 202, 0], [0, 202, 202, 0], [0, 0, 0, 0]]);
