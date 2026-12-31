@@ -27,57 +27,85 @@ const STRANGER = 1.3;
 type Plane = Float32Array;
 /** The sums of `from` within `by` pixels each way. */
 function summed(from: Plane, width: number, height: number, by: number): Plane {
-  const then = new Float32Array(from.length), out = new Float32Array(from.length);
-  const along = (a: Plane, b: Plane, lines: number, length: number, line: number, step: number): void => {
-    for (let l = 0; l < lines; l += 1) { let sum = 0; for (let n = 0; n < Math.min(by, length); n += 1) sum += a[l * line + n * step]!; for (let n = 0; n < length; n += 1) { if (n + by < length) sum += a[l * line + (n + by) * step]!; if (n - by - 1 >= 0) sum -= a[l * line + (n - by - 1) * step]!; b[l * line + n * step] = sum; } }
-  };
-  along(from, then, height, width, width, 1); along(then, out, width, height, 1, width);
+  const then = new Float32Array(from.length), out = new Float32Array(from.length), now = new Float64Array(width);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    let sum = 0;
+    for (let x = 0; x < Math.min(by, width); x += 1) sum += from[row + x]!;
+    for (let x = 0; x < width; x += 1) { if (x + by < width) sum += from[row + x + by]!; if (x - by - 1 >= 0) sum -= from[row + x - by - 1]!; then[row + x] = sum; }
+  }
+  // Row by row, with a sum for each column: memory is read in order.
+  for (let p = 0; p < Math.min(by, height) * width; p += 1) now[p % width]! += then[p]!;
+  for (let y = 0; y < height; y += 1) {
+    if (y + by < height) for (let x = 0, p = (y + by) * width; x < width; x += 1, p += 1) now[x]! += then[p]!;
+    if (y - by - 1 >= 0) for (let x = 0, p = (y - by - 1) * width; x < width; x += 1, p += 1) now[x]! -= then[p]!;
+    out.set(now, y * width);
+  }
   return out;
 }
 
 /** The part around the place, with its edges. */
 class Looked {
   readonly left: number; readonly top: number; readonly wide: number; readonly high: number;
-  readonly hole: Plane; readonly colors: readonly Plane[]; readonly across: readonly Plane[]; readonly down: readonly Plane[]; readonly steps: Plane;
-  readonly #whole: Plane;
+  readonly hole: Plane; readonly across: readonly [Plane, Plane, Plane]; readonly down: readonly [Plane, Plane, Plane]; readonly steps: Plane;
   constructor({ data, height, width }: Pixels, place: Uint8Array, box: FillFault['at']) {
     this.left = Math.max(0, box[0] - ROOM); this.top = Math.max(0, box[1] - ROOM); this.wide = Math.min(width, box[2] + ROOM) - this.left; this.high = Math.min(height, box[3] + ROOM) - this.top;
-    const size = this.wide * this.high, at = (p: number): number => (Math.floor(p / this.wide) + this.top) * width + (p % this.wide) + this.left;
-    this.#whole = this.sums(new Float32Array(size).fill(1), 1);
-    this.hole = Float32Array.from({ length: size }, (_, p) => place[at(p)]!);
-    this.colors = [0, 1, 2].map((c) => Float32Array.from({ length: size }, (_, p) => data[at(p) * 4 + c]!));
-    const calm = this.colors.map((one) => this.#mean(one));
-    this.across = calm.map((one) => this.#mean(one.map((_, p) => { const x = p % this.wide; return x < 2 || x >= this.wide - 2 ? 0 : one[p + 2]! - one[p - 2]!; })));
-    this.down = calm.map((one) => this.#mean(one.map((_, p) => (p < this.wide * 2 || p >= size - this.wide * 2 ? 0 : one[p + this.wide * 2]! - one[p - this.wide * 2]!))));
-    this.steps = this.across[0]!.map((_, p) => Math.sqrt([0, 1, 2].reduce((sum, c) => sum + this.across[c]![p]! ** 2 + this.down[c]![p]! ** 2, 0)));
+    const { high, left, top, wide } = this, size = wide * high;
+    this.hole = this.part((p) => place[p]!, width);
+    const calm = [0, 1, 2].map((c) => { const plane = new Float32Array(size); for (let y = 0, q = 0; y < high; y += 1) for (let x = 0, p = ((y + top) * width + left) * 4 + c; x < wide; x += 1, p += 4, q += 1) plane[q] = data[p]!; return this.#mean(plane); });
+    this.across = calm.map((one) => { const off = new Float32Array(size); for (let y = 0; y < high; y += 1) for (let p = y * wide + 2, end = (y + 1) * wide - 2; p < end; p += 1) off[p] = one[p + 2]! - one[p - 2]!; return this.#mean(off); }) as [Plane, Plane, Plane];
+    this.down = calm.map((one) => { const off = new Float32Array(size); for (let p = wide * 2; p < size - wide * 2; p += 1) off[p] = one[p + wide * 2]! - one[p - wide * 2]!; return this.#mean(off); }) as [Plane, Plane, Plane];
+    const steps = new Float32Array(size), [a0, a1, a2] = this.across, [d0, d1, d2] = this.down;
+    for (let p = 0; p < size; p += 1) steps[p] = Math.sqrt(a0[p]! * a0[p]! + d0[p]! * d0[p]! + a1[p]! * a1[p]! + d1[p]! * d1[p]! + a2[p]! * a2[p]! + d2[p]! * d2[p]!);
+    this.steps = steps;
   }
+  /** What `of` says of each pixel of the photo, `width` across, for this part. */
+  part(of: (p: number) => number, width: number): Plane { const out = new Float32Array(this.wide * this.high); for (let y = 0, q = 0; y < this.high; y += 1) for (let x = 0, p = (y + this.top) * width + this.left; x < this.wide; x += 1, p += 1, q += 1) out[q] = of(p); return out; }
   sums(from: Plane, by: number): Plane { return summed(from, this.wide, this.high, by); }
-  #mean(from: Plane): Plane { return this.sums(from, 1).map((sum, p) => sum / this.#whole[p]!); }
+  /** The mean of what lies right around each pixel. */
+  #mean(from: Plane): Plane {
+    const { high, wide } = this, out = this.sums(from, 1);
+    for (let y = 0, p = 0; y < high; y += 1) { const rows = Math.min(high - 1, y + 1) - Math.max(0, y - 1) + 1; for (let x = 0; x < wide; x += 1, p += 1) out[p]! /= rows * (Math.min(wide - 1, x + 1) - Math.max(0, x - 1) + 1); }
+    return out;
+  }
+  readonly #wider = new Map<number, Uint8Array>();
   /** The hole made wider by so many pixels. */
-  wider(by: number): Uint8Array { return Uint8Array.from(this.sums(this.hole, by), (sum) => Number(sum > 0.5)); }
+  wider(by: number): Uint8Array {
+    const has = this.#wider.get(by);
+    if (has) return has;
+    const sums = this.sums(this.hole, by), out = new Uint8Array(sums.length);
+    for (let p = 0; p < sums.length; p += 1) if (sums[p]! > 0.5) out[p] = 1;
+    this.#wider.set(by, out);
+    return out;
+  }
+  #arrivals: Arrivals | null = null;
+  /** The edges of the photo that run into the hole. */
+  get arrivals(): Arrivals { this.#arrivals ??= arrivalsOf(this); return this.#arrivals; }
 }
+interface Arrivals { readonly all: Arrival[]; readonly least: number; readonly long: number }
 interface Arrival { readonly x: number; readonly y: number; readonly along: readonly [number, number]; readonly over: readonly [number, number]; readonly by: readonly number[]; readonly step: number }
 
-/** The edges of the photo that run into the hole. */
-function arrivalsOf(seen: Looked): { readonly all: Arrival[]; readonly least: number; readonly long: number } {
-  const { across, down, high, hole, steps, wide } = seen, inner = seen.wider(4), outer = seen.wider(5), around = seen.wider(30), usual = [...steps].filter((_, p) => around[p] && !outer[p]).sort((a, b) => a - b), rough = OVER * (usual[Math.floor(usual.length * 0.7)] ?? 0), least = Math.max(STEP, rough), near = seen.sums(hole, 8), all: Arrival[] = [];
-  outer.forEach((is, p) => {
-    const x = p % wide, y = Math.floor(p / wide);
-    if (!is || inner[p] || steps[p]! <= least || x < 8 || y < 8 || x >= wide - 8 || y >= high - 8) return;
+function arrivalsOf(seen: Looked): Arrivals {
+  const { across, down, high, hole, steps, wide } = seen, inner = seen.wider(4), outer = seen.wider(5), around = seen.wider(30), beside: number[] = [];
+  for (let p = 0; p < steps.length; p += 1) if (around[p] && !outer[p]) beside.push(steps[p]!);
+  const usual = Float32Array.from(beside).sort(), rough = OVER * (usual[Math.floor(usual.length * 0.7)] ?? 0), least = Math.max(STEP, rough), near = seen.sums(hole, 8), all: Arrival[] = [];
+  for (let y = 8; y < high - 8; y += 1) for (let x = 8; x < wide - 8; x += 1) {
+    const p = y * wide + x;
+    if (!outer[p] || inner[p] || steps[p]! <= least) continue;
     let xx = 0, yy = 0, xy = 0;
     for (let c = 0; c < 3; c += 1) { const a = across[c]![p]!, b = down[c]![p]!; xx += a * a; yy += b * b; xy += a * b; }
-    const turn = Math.atan2(2 * xy, xx - yy) / 2, over = [Math.cos(turn), Math.sin(turn)] as const, u = near[p + 1]! - near[p - 1]!, v = near[p + wide]! - near[p - wide]!, long = Math.hypot(u, v) || 1, way = (-over[1] * u + over[0] * v) / long;
-    if (Math.abs(way) < ARRIVES || [-2, -1, 1, 2].some((k) => steps[Math.round(y + over[1] * k) * wide + Math.round(x + over[0] * k)]! > steps[p]!)) return;
+    const turn = Math.atan2(2 * xy, xx - yy) / 2, over = [Math.cos(turn), Math.sin(turn)] as const, u = near[p + 1]! - near[p - 1]!, v = near[p + wide]! - near[p - wide]!, long = Math.sqrt(u * u + v * v) || 1, way = (-over[1] * u + over[0] * v) / long;
+    if (Math.abs(way) < ARRIVES || [-2, -1, 1, 2].some((k) => steps[Math.round(y + over[1] * k) * wide + Math.round(x + over[0] * k)]! > steps[p]!)) continue;
     const to = Math.sign(way);
     all.push({ x, y, along: [-over[1] * to, over[0] * to], over, by: [0, 1, 2].map((c) => across[c]![p]! * over[0] + down[c]![p]! * over[1]), step: steps[p]! });
-  });
+  }
   return { all, least, long: Math.max(STEP, LONG * rough) };
 }
 /** A long edge that the photo has on both sides of a hole: where it begins, its way and length, the direction across it, its step in three colors. */
 interface Through { readonly x: number; readonly y: number; readonly far: number; readonly way: readonly [number, number]; readonly over: readonly [number, number]; readonly by: readonly number[] }
 const dot = (a: readonly number[], b: readonly number[]): number => a.reduce((sum, one, n) => sum + one * b[n]!, 0);
 function throughEdges(seen: Looked): Through[] {
-  const { all, long: least } = arrivalsOf(seen), long = all.filter(({ step }) => step >= least), out: Through[] = [];
+  const { all, long: least } = seen.arrivals, long = all.filter(({ step }) => step >= least), out: Through[] = [];
   long.forEach((one, n) => {
     for (const other of long.slice(n + 1)) {
       const far = Math.hypot(other.x - one.x, other.y - one.y), way = [(other.x - one.x) / far, (other.y - one.y) / far] as const;
@@ -112,15 +140,17 @@ function brokenEdge({ across, down, high, hole, left, top, wide }: Looked, edges
 }
 /** How many hard edges the filling has that go on from none outside of it, for its size, and around what they lie. An edge beside a thing that stays is that thing's. */
 function newEdges(seen: Looked, stays: Uint8Array, width: number, long: number): { readonly mass: number; readonly at: FillFault['at'] | null } {
-  const { across, down, high, hole, left, steps, top, wide } = seen, { least } = arrivalsOf(seen), beside = seen.sums(Float32Array.from(hole, (_, p) => stays[(Math.floor(p / wide) + top) * width + (p % wide) + left]!), 4), bare = seen.sums(hole.map((is) => 1 - is), 2), near = seen.wider(9), outer = seen.wider(5), inside: Hard[] = [], outside: Hard[] = [];
-  steps.forEach((step, p) => {
-    const x = p % wide, y = Math.floor(p / wide), isIn = bare[p]! < 0.5 && beside[p]! < 0.5;
-    if (step <= LONG * least || (!isIn && (!near[p] || outer[p])) || x < 6 || y < 6 || x >= wide - 6 || y >= high - 6) return;
+  const { across, down, high, hole, left, steps, top, wide } = seen, { least } = seen.arrivals, beside = seen.sums(seen.part((p) => stays[p]!, width), 4), bare = seen.sums(hole.map((is) => 1 - is), 2), near = seen.wider(9), outer = seen.wider(5), inside: Hard[] = [], outside: Hard[] = [];
+  for (let y = 6; y < high - 6; y += 1) for (let x = 6; x < wide - 6; x += 1) {
+    const p = y * wide + x, step = steps[p]!;
+    if (step <= LONG * least) continue;
+    const isIn = bare[p]! < 0.5 && beside[p]! < 0.5;
+    if (!isIn && (!near[p] || outer[p])) continue;
     let xx = 0, yy = 0, xy = 0;
     for (let c = 0; c < 3; c += 1) { const a = across[c]![p]!, b = down[c]![p]!; xx += a * a; yy += b * b; xy += a * b; }
     const turn = Math.atan2(2 * xy, xx - yy) / 2, u = Math.cos(turn), v = Math.sin(turn);
     if ([-2, -1, 1, 2].every((k) => steps[Math.round(y + v * k) * wide + Math.round(x + u * k)]! <= step)) (isIn ? inside : outside).push({ x, y, u, v, step });
-  });
+  }
   const born = inside.filter((one) => !outside.some(({ u, v, x, y }) => { const a = one.x - x, b = one.y - y; return Math.abs(a * u + b * v) < 4 + 0.2 * Math.abs(a * v - b * u) && Math.abs(one.u * u + one.v * v) > 0.85; })), xs = born.map(({ x }) => x), ys = born.map(({ y }) => y), mid = (list: number[], share: number): number => list.sort((a, b) => a - b)[Math.floor((list.length - 1) * share)]!;
   return { mass: born.reduce((sum, { step }) => sum + step, 0) / long / least, at: born.length ? [mid(xs, 0.1) + left, mid(ys, 0.1) + top, mid(xs, 0.9) + left, mid(ys, 0.9) + top] : null };
 }
@@ -129,13 +159,17 @@ interface Hard { readonly x: number; readonly y: number; readonly u: number; rea
 /** `faults`: why it cannot be taken. `rough`: between sound fillings of one place the one with less of it is the better one. */
 export interface Judged { readonly faults: readonly FillFault[]; readonly rough: number }
 type Four = [number, number, number, number];
-export const boxOf = (place: Uint8Array, { height, width }: Pixels): Four => { const box: Four = [width, height, 0, 0]; place.forEach((is, p) => { if (is) { const x = p % width, y = Math.floor(p / width); box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x + 1); box[3] = Math.max(box[3], y + 1); } }); return box; };
+export const boxOf = (place: Uint8Array, { height, width }: Pixels): Four => {
+  const box: Four = [width, height, 0, 0];
+  for (let y = 0, p = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 1) if (place[p]) { if (x < box[0]) box[0] = x; if (y < box[1]) box[1] = y; if (x >= box[2]) box[2] = x + 1; box[3] = y + 1; }
+  return box;
+};
 
 /** Where a thing that stays is not as in the photo. Its outermost pixels are half ground. */
 function touchedThing(photo: Pixels, view: Pixels, stays: Uint8Array): FillFault['at'] | null {
   const { width } = photo, off = new Uint8Array(stays.length);
   let count = 0;
-  for (let p = width * 2; p < stays.length - width * 2; p += 1) if (stays[p] && stays[p - 2] && stays[p + 2] && stays[p - width * 2] && stays[p + width * 2] && [0, 1, 2].some((c) => Math.abs(photo.data[p * 4 + c]! - view.data[p * 4 + c]!) > CHANGED)) { off[p] = 1; count += 1; }
+  for (let p = width * 2; p < stays.length - width * 2; p += 1) if (stays[p] && stays[p - 2] && stays[p + 2] && stays[p - width * 2] && stays[p + width * 2] && (Math.abs(photo.data[p * 4]! - view.data[p * 4]!) > CHANGED || Math.abs(photo.data[p * 4 + 1]! - view.data[p * 4 + 1]!) > CHANGED || Math.abs(photo.data[p * 4 + 2]! - view.data[p * 4 + 2]!) > CHANGED)) { off[p] = 1; count += 1; }
   return count > TOUCHED ? boxOf(off, photo) : null;
 }
 
