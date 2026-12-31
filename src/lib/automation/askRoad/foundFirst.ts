@@ -6,12 +6,13 @@
 import { findThings, sheetOf, toldThings, type FoundThing } from '@/lib/automation/askDesk/found';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { KEPT } from '@/lib/automation/programBox/keptNames';
+import type { KeptPicture, KeptShelf } from '@/lib/automation/programBox/keptShelf';
 import type { ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
 import { unitOf } from '@/lib/automation/programBox/seenUnit';
 
 /** Files that only the box reads, besides the given ones. */
 export interface KeptFiles { readonly names: readonly string[]; readonly read: (name: string) => ProgramBoxGiven | null }
-export interface FoundFirst { readonly sheet: Pixels; readonly words: string; readonly kept: KeptFiles }
+export interface FoundFirst { readonly sheet: Pixels; readonly words: string; readonly kept: KeptFiles; /** The same masks on a shelf, as `found1` and on: where a road has one, the box reads them from there. */ readonly lay: (shelf: KeptShelf) => void }
 export interface Looking { readonly files: readonly string[]; readonly photo: (name: string) => Promise<Pixels | null>; readonly things?: ((photo: Pixels, signal: AbortSignal) => Promise<readonly FoundThing[]>) | undefined; readonly standsOut?: ((photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>) | undefined; readonly signal: AbortSignal }
 
 const PICTURE = /\.(?:png|jpe?g|webp|tiff?|heic|avif|bmp|gif)$/iu, /** From this share of clear pixels on a picture is a logo or a cut thing, and no photo. */ CLEAR = 0.05;
@@ -30,6 +31,18 @@ function filesOf(name: string, { height, width }: Pixels, things: readonly Found
     },
   };
 }
+/** Which cover lies under a found number, so that the same thing is not laid anew: what lines know of a number would be forgotten with it. */
+const laid = new WeakMap<KeptPicture, Uint8Array>();
+function layFound(shelf: KeptShelf, name: string, photo: Pixels, things: readonly FoundThing[]): void {
+  let isNew = false;
+  for (const [n, { cover }] of things.entries()) {
+    const called = `found${(n + 1).toString()}`, was = shelf.pictures.get(called);
+    if (was && laid.get(was) === cover) continue;
+    laid.set(shelf.layMask(called, cover, photo, name), cover); isNew = true;
+  }
+  for (const called of [...shelf.pictures.keys()]) if (/^found\d+$/u.test(called) && Number(called.slice(5)) > things.length) { shelf.pictures.delete(called); isNew = true; }
+  if (isNew) shelf.lines.clear();
+}
 /** Pictures beside one photo that leave it the one photo: a logo, a cut-out. */
 export const MOST_NUMBERED = 3;
 /** Null where there is no single photo, or nothing stands out in it: then things are found by their words, as before. */
@@ -39,5 +52,5 @@ export async function foundFirst({ files, photo, signal, standsOut, things }: Lo
   const read = await Promise.all(pictures.map(async (name) => ({ name, pixels: await photo(name) }))), photos = read.flatMap(({ name, pixels }) => (pixels && isPhoto(pixels) ? [{ name, pixels }] : [])), [one] = photos;
   if (!one || photos.length > 1) return null;
   const found = await (things ? things(one.pixels, signal) : findThings(one.pixels, standsOut, signal)).catch((error: unknown) => { if (signal.aborted) throw error; return []; });
-  return found.length ? { sheet: sheetOf(one.pixels, found), words: toldThings(found, unitOf(one.pixels, 3)), kept: filesOf(one.name, one.pixels, found) } : null;
+  return found.length ? { sheet: sheetOf(one.pixels, found), words: toldThings(found, unitOf(one.pixels, 3)), kept: filesOf(one.name, one.pixels, found), lay: (shelf) => { layFound(shelf, one.name, one.pixels, found); } } : null;
 }

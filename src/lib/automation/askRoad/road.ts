@@ -17,6 +17,8 @@ import type { Look } from '@/lib/automation/program/programLook';
 import { keptIn, picturesFor, programIn, promptFor, PROGRAMS_AFTER_A_LOOK, PROGRAMS_FOR_A_WISH, type EarlierTry, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
 import { BY_THE_SMALL, writeProgram, WriterError, type Who, type WishJob, type WrittenProgram } from '@/lib/automation/program/writeProgram';
 import { ProgramBoxError, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { KEPT } from '@/lib/automation/programBox/keptNames';
+import { forgetKeptNames, isStandInAnswer, withoutKeptNames, type KeptShelf } from '@/lib/automation/programBox/keptShelf';
 import { namesOf } from '@/lib/automation/programBox/manyNames';
 import { seenEdge, toldPlace } from '@/lib/automation/programBox/seenUnit';
 import { signsOf } from '@/lib/automation/programBox/seenWords';
@@ -37,13 +39,19 @@ import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob,
 import { namesAPlace, thingsOf } from './unasked';
 import { besideNo, goneIn, isIn, looksOf, losesGood, olderOf, stepsIn, withOthers, withPlaces, type Judgement, type SeenOne } from './whatStands';
 import { isMany, isRefusedIn, unmadeIn, unmadeSaid, withoutThem, type Without } from './withoutOne';
-import { refusedOn } from './wrongIn';
+import { coverOn, refusedOn } from './wrongIn';
 
 export interface RoadJob extends Omit<PassJob, 'memory' | 'run' | 'standsBy'> {
-  /** `kept`: files that only the box reads, besides the given ones (foundFirst.ts). `front`: the one below, handed on with every program. */
-  readonly run: (...given: [...Parameters<PassJob['run']>, kept?: KeptFiles, front?: Front]) => ReturnType<PassJob['run']>;
+  /** `kept`: files that only the box reads, besides the given ones (foundFirst.ts); with a shelf it also hears of each result as it leaves the box, and says true of what is kept there. `front`: the one below, handed on with every program. */
+  readonly run: (...given: [...Parameters<PassJob['run']>, kept?: KeptFiles & { readonly onResult?: (result: ProgramBoxResult) => unknown }, front?: Front]) => ReturnType<PassJob['run']>;
   /** Of an earlier sentence about the same files: what was done then is not done again. */
   readonly memory?: Memory;
+  /**
+   * What the programs of this wish keep for each other, and what the road lays beside it: the masks that were found, `result` when a look sends
+   * one back, `refused` of a cut that was. It goes on with the next sentence about the same files, as `memory` does. Its list is among the files
+   * that the box reads, so only a door whose programs find `keep` and `kept` hands one in; without it nothing is kept and no writer is told of it.
+   */
+  readonly shelf?: KeptShelf;
   /** The commands, in words. */
   readonly page: string;
   /** The front that `page` is written for: whoever hands the guide on says it with it. Without a word it is 3. */
@@ -118,9 +126,11 @@ export interface AgainOver extends Pick<RoadJob, 'glance' | 'jpeg' | 'lists' | '
   readonly first: WrittenProgram; readonly files: readonly string[]; readonly photo: RoadJob['photo'];
   readonly ask: ReturnType<typeof eyesOf>; readonly decide: ReturnType<typeof eyesOf>; /** Every word in several Photoshop files (wordsInFiles). */ readonly wordsIn: () => Promise<string>; readonly write: (prompt: string, pictures: readonly SeenPicture[], who: Who) => Promise<string>; readonly run: (program: string) => Promise<ProgramBoxOutcome>;
   readonly finished: (outcome: ProgramBoxOutcome) => Promise<readonly Finished[]>;
+  /** Hears of a result that is sent back, before its writer is asked. */
+  readonly onSentBack?: (from: WrittenProgram) => void;
 }
 /** The second look at a result that nobody has looked at close yet (askLook/again.ts), and one more program when it finds something. A finished result is never lost by it. */
-export async function seenAgain({ ask, decide, files, finished, first, glance, jpeg, lists, onStage, page, photo, pictures, run, signal, task, wish, wordsIn, write }: AgainOver): Promise<Pick<RoadEnd, 'doubts' | 'looks' | 'notes' | 'outcome' | 'program'> & { /** What nobody looked at, as the notes say. */ readonly unseen: readonly string[] }> {
+export async function seenAgain({ ask, decide, files, finished, first, glance, jpeg, lists, onSentBack, onStage, page, photo, pictures, run, signal, task, wish, wordsIn, write }: AgainOver): Promise<Pick<RoadEnd, 'doubts' | 'looks' | 'notes' | 'outcome' | 'program'> & { /** What nobody looked at, as the notes say. */ readonly unseen: readonly string[] }> {
   try {
     const { checked, looks, one, signs, told, unseen } = await lookAgain({
       wish, files, lists, first, kept: first.doubts, finished, photo, ask, decide,
@@ -128,7 +138,7 @@ export async function seenAgain({ ask, decide, files, finished, first, glance, j
       anew: async (from, doubt, close, who): Promise<WrittenProgram | null> => {
         const earlier: EarlierTry[] = [{ program: from.program, happened: doubt, pictures: close && pictures.length ? [{ jpeg: await jpeg(close), width: close.width, height: close.height }] : [] }];
         try {
-          onStage('mending');
+          onStage('mending'); onSentBack?.(from);
           const program = programIn(await write(promptFor(page, task, earlier, 1), picturesFor(pictures, earlier), who));
           if (program === '') return null;
           onStage('running');
@@ -167,8 +177,9 @@ function cannotClear({ steps }: Memory): string | null {
 /** What its writer reads and sees of a result that would be sent back. `isWorse`: than one before it, whose close pictures are worth the room more. */
 /** What refused cuts found, on the small photo that their writer knows: who mends a mask must see it. */
 const MOST_REFUSED = 2;
-async function refusedCuts({ detail }: ProgramBoxError, { steps }: Memory, photo: RoadJob['photo'], jpeg: RoadJob['jpeg']): Promise<SeenPicture[]> {
-  const all = [...steps.values()].filter(({ nearly, of, said, state }) => state === 'refused' && nearly && nearly.is !== 'other' && !of.startsWith('what ') && detail.includes(said.slice(0, 60))).slice(-MOST_REFUSED);
+const refusedBy = ({ detail }: ProgramBoxError, { steps }: Memory): Step[] => [...steps.values()].filter(({ nearly, of, said, state }) => state === 'refused' && nearly && nearly.is !== 'other' && !of.startsWith('what ') && detail.includes(said.slice(0, 60)));
+async function refusedCuts(error: ProgramBoxError, memory: Memory, photo: RoadJob['photo'], jpeg: RoadJob['jpeg']): Promise<SeenPicture[]> {
+  const all = refusedBy(error, memory).slice(-MOST_REFUSED);
   return (await Promise.all(all.map(async ({ nearly, of, words }) => { const from = await photo(of); if (!from) return []; const now = refusedOn(from, nearly!.thing); return [{ jpeg: await jpeg(now), width: now.width, height: now.height, shows: `${of} again, just as large, with a pink line round what the refused cutOut of “${words}” found` }]; }))).flat();
 }
 async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg'], isWorse: boolean, more = ''): Promise<Look> {
@@ -193,17 +204,64 @@ async function withNumbers(job: RoadJob): Promise<RoadJob> {
   const { jpeg, pictures, run, task } = job, first = task.inLines && pictures.length ? await foundFirst(job) : null;
   if (!first) return job;
   const { height, width } = first.sheet;
+  // On a shelf they lie with all else that is kept, and its files go in with every program.
+  if (job.shelf) first.lay(job.shelf);
   return { ...job, pictures: [...pictures, { jpeg: await jpeg(first.sheet), width, height, shows: 'what is found, with numbers' }], task: { ...task, pictures: pictures.length + 1, found: first.words }, run: (program, tools, kept, front) => run(program, tools, kept ?? first.kept, front) };
 }
 export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
   const job = await withNumbers(given);
-  const { eyes = lookHere, files, front, glance, jpeg, lists, look: gear, memory = newMemory(), onMended, onStage, onStands, page, photo, pictures, signal, task, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
+  const { eyes = lookHere, files, front, glance, jpeg, lists, look: gear, memory = newMemory(), onMended, onStage, onStands, page, photo, pictures, shelf, signal, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
+  // These two are of the wish before, and a mend would go on from them.
+  for (const own of ['result', 'refused']) shelf?.pictures.delete(own);
+  /** With a shelf a mend is told what stands on it, and goes on from there. */
+  const task: ProgramTask = shelf ? { ...job.task, kept: () => shelf.told() } : job.task;
   const judged: Judgement[] = [];
+  /** What the pass that is running has kept so far, and whether it was handed a stand-in. Each pass begins anew: the one without a stand-in counts. */
+  const caught: ProgramBoxResult[] = [];
+  let hadStandIn = false, keptLast: readonly string[] = [];
+  /** What a kept thing was made with, so that a program which goes on from it is looked at, held back and told of like one that did all of it itself. */
+  const madeWith = new Map<string, { readonly used: readonly Step[]; readonly usesTools: boolean }>();
+  /** The photo of a step, which may have worked on a kept thing. */
+  const photoOf = (name: string): Promise<Pixels | null> => { const own = shelf?.under(name); return own ? Promise.resolve(own.pixels) : photo(name); };
   /** What each program asked of the photo tools. */
-  const askedBy = new Map<string, Step[]>(), noting = (steps: Step[], onFill?: (step: Step) => void): PassJob['run'] => (one, tools) => job.run(one, { ...tools, answer: async (...asked) => { const given = await tools.answer(...asked), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step && !steps.includes(step)) steps.push(step); if (step?.tool === 'clear') onFill?.(step); return given; } }, undefined, front);
+  const askedBy = new Map<string, Step[]>(), noting = (steps: Step[], onFill?: (step: Step) => void, onKept?: (usesTools: boolean) => void): PassJob['run'] => async (one, tools) => {
+    caught.length = 0; hadStandIn = false;
+    const lies = shelf?.files((kept) => { caught.push(kept); }), shelfFiles = lies && { ...lies, read: (name: string) => {
+      const before = name.endsWith('.png') ? madeWith.get(name.slice(KEPT.length, -4)) : undefined;
+      if (before) { for (const step of before.used) { if (!steps.includes(step)) steps.push(step); if (step.tool === 'clear') onFill?.(step); } onKept?.(before.usesTools); }
+      return lies.read(name);
+    } };
+    const outcome = await job.run(one, { ...tools, answer: async (...asked) => { const given = await tools.answer(...asked), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (isStandInAnswer(given)) hadStandIn = true; if (step && !steps.includes(step)) steps.push(step); if (step?.tool === 'clear') onFill?.(step); return given; } }, shelfFiles, front);
+    // Nothing that is called like a kept thing is a result a person gets.
+    const left = shelf ? withoutKeptNames(outcome.results) : outcome.results;
+    return left.length === outcome.results.length ? outcome : { ...outcome, results: left };
+  };
+  /** One program in its passes. With a shelf, what it kept is taken in when it is over; of one that stopped with a stand-in in hand only what it kept before that. */
+  const inPasses = async (text: string, passes: PassJob): Promise<ProgramBoxOutcome> => {
+    if (!shelf) return runInPasses(text, passes);
+    // The same name may hold another picture by now.
+    forgetKeptNames(memory.prints);
+    const over = (error?: unknown): void => {
+      keptLast = shelf.takeIn(caught.splice(0), hadStandIn || error instanceof NotDrawnYet).names;
+      for (const name of keptLast) madeWith.set(name, { used: askedBy.get(text) ?? [], usesTools });
+    };
+    try { const outcome = await runInPasses(text, { ...passes, photo: photoOf, madeThing: (name, on) => shelf.madeThing(name, on) }); over(); return outcome; }
+    catch (error) { if (error instanceof ProgramBoxError && error.code !== 'cancelled' && !signal.aborted) over(error); throw error; }
+  };
+  /** What a refused cut had lies on the shelf as `refused`, with where it is wrong, unless the program kept one under that name itself. */
+  const layRefused = async (error: ProgramBoxError): Promise<void> => {
+    const { nearly, of } = refusedBy(error, memory).at(-1) ?? {}, from = shelf && nearly && of !== undefined && !keptLast.includes('refused') ? await photoOf(of) : null;
+    if (shelf && nearly && of !== undefined && from) { shelf.layMask('refused', coverOn(nearly.thing, from), from, of, nearly.wrong ?? []); madeWith.delete('refused'); }
+  };
+  /** The picture that a look sends back lies on the shelf as `result`. Of several pictures none is the one, and layers are not the picture they make. */
+  const layResult = ({ results }: ProgramBoxOutcome, used: readonly Step[]): void => {
+    const [one, ...more] = results;
+    if (!shelf || more.length || one?.kind !== 'picture' || one.packed) return;
+    shelf.lay('result', { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength) }); madeWith.set('result', { used, usesTools: used.length > 0 });
+  };
   /** Photos that were left out of an outcome before anybody looked at it. */
   const goneOf = new WeakMap<ProgramBoxOutcome, ReadonlySet<string>>(), madeBy = (text: string, outcome: ProgramBoxOutcome): Pick<RoadEnd, 'gone' | 'used'> => { const gone = goneOf.get(outcome) ?? new Set<string>(); return { gone, used: stepsIn(askedBy.get(text) ?? [], files, gone) }; };
-  let program = '', written = 0, runs = 0, mends = 0, usesTools = false, isPlain = false, last: Judgement | null = null, early: string | null = null, standsBy = false, filled: Step[] = [], used: Step[] = [];
+  let program = '', written = 0, runs = 0, mends = 0, usesTools = false, /** It went on from a kept picture, so its text does not say all that was done. */ goesOn = false, isPlain = false, last: Judgement | null = null, early: string | null = null, standsBy = false, filled: Step[] = [], used: Step[] = [];
   const look = eyesOf(ports.ask, signal), decide = eyesOf(ports.ask, signal, 'large');
   const compare: Compare = (...all) => eyes.compare(all, signal);
   /** The best so far, with its pictures. */
@@ -246,7 +304,7 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
   /** The close look at one picture. `more`: what else is known of it. */
   const overOne = async (one: Finished, count: number, more: readonly string[], canMend: boolean, given: readonly Pixels[], stop: AbortSignal): Promise<Over> => {
     const photos = await Promise.all(files.map(photo)), found = given.length === 1 && !namesAPlace(wish) ? thingsOf(memory, files[photos.findIndex((is) => is !== null)]!, given[0]!) : null, asks = stop === signal ? { small: look, large: decide } : { small: eyesOf(ports.ask, stop), large: eyesOf(ports.ask, stop, 'large') };
-    return eyes.over({ wish, one, known: [one.known, one.besides, ...more].filter(Boolean).join('\n'), pictures: count, given, canMend, isLight: !usesTools && isLightOnly(program), ...(isEasy() ? { isCuts: true } : {}), ...(found?.things.length ? { found } : {}) }, asks.small, asks.large, stop);
+    return eyes.over({ wish, one, known: [one.known, one.besides, ...more].filter(Boolean).join('\n'), pictures: count, given, canMend, isLight: !usesTools && !goesOn && isLightOnly(program), ...(isEasy() ? { isCuts: true } : {}), ...(found?.things.length ? { found } : {}) }, asks.small, asks.large, stop);
   };
   /** The last look, begun while the cuts of the result are still being looked at. */
   let ahead: { readonly outcome: ProgramBoxOutcome; readonly over: Promise<Over | null> } | null = null;
@@ -267,17 +325,18 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
       startFrom: () => (standing && standing.one !== last ? standing.one.number : null),
       run: async (text) => {
         const stands = standsBy, isLast = judged.length ? mends >= PROGRAMS_AFTER_A_LOOK : (runs += 1) >= PROGRAMS_FOR_A_WISH;
-        program = text; usesTools = false; isPlain = false; last = null; early = null; standsBy = false; filled = []; used = []; askedBy.set(text, used);
-        const passes: PassJob = { ...job, ports, memory, standsBy: stands, isLast, onEarly: showEarly, run: (one, tools) => noting(used, (step) => { if (!filled.includes(step)) filled.push(step); })(one, { ...tools, answer: (...asked) => { usesTools = true; return tools.answer(...asked); } }) };
-        try { return await runInPasses(text, passes); }
+        program = text; usesTools = false; isPlain = false; last = null; early = null; standsBy = false; goesOn = false; filled = []; used = []; askedBy.set(text, used);
+        const passes: PassJob = { ...job, ports, memory, standsBy: stands, isLast, onEarly: showEarly, run: (one, tools) => noting(used, (step) => { if (!filled.includes(step)) filled.push(step); }, (tooled) => { goesOn = true; if (tooled) usesTools = true; })(one, { ...tools, answer: (...asked) => { usesTools = true; return tools.answer(...asked); } }) };
+        try { return await inPasses(text, passes); }
         catch (error) {
           if (error instanceof NotDrawnYet) early = text;
-          if (error instanceof ProgramBoxError && pictures.length) error.pictures = await refusedCuts(error, memory, photo, jpeg);
+          if (error instanceof ProgramBoxError && pictures.length) error.pictures = await refusedCuts(error, memory, photoOf, jpeg);
+          if (error instanceof ProgramBoxError) await layRefused(error);
           if (!isMany(files) || !(error instanceof ProgramBoxError) || error.code !== 'program') throw error;
           // Its writer took what stood before the mistake for saved, and made only the one photo again.
           if (!isLast || judged.length || !isRefusedIn(memory)) throw text.includes('savePicture') ? new ProgramBoxError(error.code, `${error.detail} ${ALL_LOST}`, error.line, error.printed) : error;
           // No program is left, and one photo stood in the way: the others are not lost with it. Nothing new is paid for that.
-          const without: Without = new Map(), { paint: _paint, ...free } = ports, rest = await runInPasses(text, { ...passes, ports: free, without }).catch((again: unknown) => { if (signal.aborted || !(again instanceof ProgramBoxError)) throw again; return null; }), left = rest && withoutThem(rest, files, without);
+          const without: Without = new Map(), { paint: _paint, ...free } = ports, rest = await inPasses(text, { ...passes, ports: free, without }).catch((again: unknown) => { if (signal.aborted || !(again instanceof ProgramBoxError)) throw again; return null; }), left = rest && withoutThem(rest, files, without);
           if (!left) throw error;
           goneOf.set(left, new Set(without.keys()));
           return left;
@@ -314,6 +373,7 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
         if (glanced && told.length && !faultsOf(mine.looks)) return glanced;
         last = mine;
         const sent = forWriter(mine.looks, mine.filled, heldIn(mine), files, mine.outcome.results);
+        if (faultsOf(sent)) { const best = standing?.one ?? mine; layResult(best.outcome, best.used); }
         return sentBack(all.map((one, n) => ({ ...one, looked: sent[n]! })), memory, jpeg, standing?.one !== mine, [unmadeSaid(unmade), ...(isMany(files) && all.length > 1 ? [ALL_AGAIN] : [])].filter(Boolean).join('\n'));
       },
       ask: async (prompt, seen, stop) => {
@@ -342,8 +402,8 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
   if (end.outcome.answer?.did !== 'done') return plain;
   onStands?.(plain);
   const seen = await seenAgain({
-    ask: look, decide, files, first: end, wordsIn: job.wordsIn ?? (() => Promise.resolve('')), glance, jpeg, lists, onStage, page, photo, pictures, signal, task, wish,
-    finished: (outcome) => finishedIn(together(outcome), files, photo, lists, compare), run: (text) => { const steps: Step[] = []; askedBy.set(text, steps); return runInPasses(text, { ...job, ports, memory, run: noting(steps) }); },
+    ask: look, decide, files, first: end, wordsIn: job.wordsIn ?? (() => Promise.resolve('')), glance, jpeg, lists, onStage, page, photo, pictures, signal, task, wish, onSentBack: ({ outcome, program: text }) => { layResult(outcome, askedBy.get(text) ?? []); },
+    finished: (outcome) => finishedIn(together(outcome), files, photo, lists, compare), run: (text) => { const steps: Step[] = []; askedBy.set(text, steps); return inPasses(text, { ...job, ports, memory, run: noting(steps) }); },
     write: (prompt, shown, given) => byLarge((who) => write(prompt, shown, who, signal), given, signal),
   });
   return { ...seen, memory, ...madeBy(seen.program, seen.outcome) };
