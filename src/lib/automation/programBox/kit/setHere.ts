@@ -133,7 +133,10 @@ export function setHere({ counted, lighter, lineOf, names, read, recipe, sheet, 
       for (const [n, one] of made.entries()) if (one !== lines[n]) changed.set(one, nameOf(lines[n]!));
       return made;
     },
-    sheetOf: (lines, how) => lineOf('photos.jpg', (async () => { const all: Picture[] = []; for (const one of lines) all.push(small(changed.has(one) ? (await one.pictured(false)).photo : await read(one.name), ON_SHEET)); return sheet(all, how); })()),
+    sheetOf: (lines, how) => {
+      if (door && lines.some((one) => changed.has(one))) throw new Error(`sheet: these are ${names.length.toString()} photos, and more than ${MOST_AT_ONCE.toString()} are made one by one after this program, so there is no finished picture to lay on a sheet yet. Leave the sheet out, and make it of the finished ones: photos.sheet({columns: 4}) with their folder.`);
+      return lineOf('photos.jpg', (async () => { const all: Picture[] = []; for (const one of lines) all.push(small(changed.has(one) ? (await one.pictured(false)).photo : await read(one.name), ON_SHEET)); return sheet(all, how); })());
+    },
   };
   return {
     kit, noted: async () => await door?.noted() ?? null,

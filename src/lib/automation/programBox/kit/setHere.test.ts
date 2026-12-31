@@ -104,7 +104,13 @@ it('tells nothing of a photo that was changed from what is known of it as it was
   for (const what of ['facts', 'usual', "groups('ground')", 'odd()', 'alike()', "check({ground: '#ffffff'})"]) await expect(made(`await photos.same(${TARGET}).${what}`, [], start(SHOTS))).rejects.toThrow('as they were');
   // What a set does next goes on, also from what was changed.
   expect(new Set((await made(`photos.save({format: 'png'}).same(${TARGET})`, [], start(SHOTS))).map(sizeOf))).toContain('500x500');
-  const light = (all: readonly One[]): number => { const { bytes: own } = named(all, 'all.jpg'); return own.reduce((sum, value) => sum + value, 0) / own.length; };
+  // In the photos on the sheet stands the ground that the set gave them: none of the grounds they came with.
+  const line = await made("photos.same({ground: '#30a050', size: [500, 500], fills: 0.7, foot: 0.85}).sheet({columns: 3})", [], start(SHOTS)), all = line.find((one) => one.kind === 'picture' && one.width > one.height * 1.5)!, { height, width } = all as Extract<One, { kind: 'picture' }>;
+  const seen = Array.from({ length: width }, (_, x) => at(all, x, height >> 2).join(' ')), given = Object.values(SHOTS).map(([, , , ground]) => [1, 3, 5].map((from) => Number.parseInt(ground.slice(from, from + 2), 16)).join(' '));
+  expect([seen.filter((one) => one === '48 160 80').length > width / 3, given.some((one) => seen.includes(one)), line]).toEqual([true, false, expect.objectContaining({ length: 4 })]);
+  const many = Object.fromEntries(Array.from({ length: 9 }, (_, n) => [n ? `p${n.toString()}.jpg` : 'a.jpg', SHOTS['a.jpg']!]));
+  await expect(made(`photos.same(${TARGET}).sheet({columns: 4})`, [], start(many))).rejects.toThrow('make it of the finished ones');
+  const light = (some: readonly One[]): number => { const { bytes: own } = named(some, 'all.jpg'); return own.reduce((sum, value) => sum + value, 0) / own.length; };
   const plain = await made("photos.sheet({columns: 3}).save('all.jpg')", [], start(SHOTS)), dark = await made("photos.each((one) => one.light(-0.8)).sheet({columns: 3}).save('all.jpg')", [], start(SHOTS));
   expect(light(plain) - light(dark)).toBeGreaterThan(20);
 });
