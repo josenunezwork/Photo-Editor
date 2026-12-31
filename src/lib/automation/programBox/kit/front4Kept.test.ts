@@ -26,8 +26,8 @@ it('a shelf that is no desk leaves the road as it is: the same file, the same pl
   const files = { 'a.jpg': quarter(2000, 1000), [KEPT_LIST]: [] }, line = "photo.only([0, 0, 100, 320]).recolor('#a03232')";
   const [road, both, desk] = [await made(line, [], { front: 4, files: { 'a.jpg': files['a.jpg'] } }), await made(line, [], { ...shelf, files }), await made(line, [], { front: 4, files })];
   expect([names(both), print(both[0])]).toEqual([names(road), print(road[0])]);
-  // At the desk the same place is another one, in the photo's own pixels.
-  expect(print(desk[0])).not.toBe(print(road[0]));
+  // The desk counts its places as the road does, and names what came out in its own way.
+  expect([names(desk).includes(names(road)[0]!), print(desk.find(({ kind }) => kind === 'picture'))]).toEqual([false, print(road[0])]);
   const first = await made("await keep('mine', photo.light(-0.4)); await keep('n', 7);", [], { ...shelf, files: { [KEPT_LIST]: [] } });
   const next = await made("photo.say(`it was ${await kept('n')}`).light(0.1); kept('mine').light(0.2).save('b.jpg')", [], { ...shelf, files: shelfOf(first) }), whole = await made("photo.light(-0.4).light(0.2).save('b.jpg')", [], 4);
   expect([names(next).includes('b.jpg'), print(next.find((one) => one.name === 'b.jpg'))]).toEqual([true, print(whole[0])]);
@@ -64,10 +64,8 @@ it('a line noted as a recipe is there for the next program under its name, and o
 });
 
 it('a place in a recipe is the same share of every photo it runs on, also of one smaller than a photo is seen', async () => {
-  const edges: number[] = [];
-  for (const wide of [400, 2000]) {
-    const [one] = await made("photo.only([0, 0, 250, 1000]).recolor('#0a1e0f')", [], { front: 4, isRecipe: true, files: { 'a.jpg': quarter(wide, wide / 2) } });
-    edges.push(edgeOf(one!) / wide);
+  for (const [front, whole] of [[3, 640], [4, 1000]] as const) for (const wide of [400, 2000]) {
+    const [one] = await made(`photo.only([0, 0, ${whole * 0.375}, ${whole / 2}]).change(() => [10, 30, 15, 255])`, [], { front, isRecipe: true, files: { 'a.jpg': quarter(wide, wide / 2) } });
+    expect([front, wide, edgeOf(one!) / wide]).toEqual([front, wide, 0.375]);
   }
-  expect(edges).toEqual([0.25, 0.25]);
 });

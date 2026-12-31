@@ -42,8 +42,8 @@ export async function ran(program: string, more: readonly string[] = [], start?:
   const { files: own = {}, results = [], ask = () => Promise.reject(new Error('nobody is asked')), ...how } = typeof start === 'object' ? start : { front: start };
   const read = (name: string): Promise<Picture | Uint8Array> => Promise.resolve(Object.hasOwn(own, name) ? fresh(own[name]) : name === 'a.psd' ? new Uint8Array(LAYERED) : name === 'green.png' ? fill(W, H, '#28a046') : !name.startsWith(KEPT) ? photo() : name.endsWith('.json') ? new TextEncoder().encode(JSON.stringify({ is: 'picture', facts: { left: 0, top: 0, isMask: true, of: 'a.jpg' } })) : files[Number(/\d+/u.exec(name)![0]) - 1]!);
   const folder = { names: ['a.jpg', 'a.psd', ...more, ...Object.keys(own).filter((name) => name !== 'a.jpg'), ...[1, 2].flatMap((n) => [`${KEPT}found${n.toString()}.json`, `${KEPT}found${n.toString()}.png`])], open: null, read, results, print: () => undefined, advance: null, letters, ask } as unknown as KitFolder;
-  const { names, namesFor, runLines, said, unfinished } = makeCommands(folder, { ...how, pixelKit }), all = { ...names, ...await namesFor(program) };
-  await new makeFunction(...Object.keys(all), `"use strict";${program}\n`)(...Object.values(all));
+  const { handedBack, names, namesFor, runLines, said, unfinished } = makeCommands(folder, { ...how, pixelKit }), all = { ...names, ...await namesFor(program) };
+  await handedBack(await new makeFunction(...Object.keys(all), `"use strict";${program}\n`)(...Object.values(all)));
   await runLines();
   while (unfinished.atWork.size) await Promise.allSettled(unfinished.atWork);
   const mistake = unfinished.mistake();

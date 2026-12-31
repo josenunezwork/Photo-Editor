@@ -4,15 +4,15 @@
  */
 import type { Lettering } from '@/lib/automation/programBox/kit/folder';
 import { blankPicture, checkedPicture, inRange, readColor, type Box, type Picture, type Rgb } from '@/lib/automation/programBox/kit/pictures';
-import { clamp, disc, letter, line, paint, rounded, shape, sided, softShadow, wider, without, type Shape } from './paint';
-import { around, Calm, findPlace, marginOf, meet, type Found, type Wanted } from './place';
+import { apartOf, clamp, disc, letter, line, paint, rounded, shape, sided, softShadow, wider, without, type Apart, type Shape } from './paint';
+import { around, Calm, findPlace, marginOf, meet, type Found, type Near, type Wanted } from './place';
 import { between, fromHsl, lightOf, mean, readable, reads, samples, toHsl, tonesOf, type Tones } from './tones';
 import { breaksOf, Type, typeset, type Align, type Block, type Cell, type Look, type Row } from './type';
 
 export type Letters = (text: string, how: Lettering) => Picture | null;
 type Outline = readonly (readonly number[])[];
 export type Kept = Box | readonly number[] | Outline | Picture;
-export interface Free { /** What stays free of lettering: the goods, faces, print. */ readonly keep?: Kept | readonly Kept[]; readonly look?: Look; readonly at?: string; readonly color?: string }
+export interface Free { /** What stays free of lettering: the goods, faces, print. */ readonly keep?: Kept | readonly Kept[]; readonly look?: Look; readonly at?: string; readonly color?: string; /** Against a place of the photo instead of `at`. */ readonly near?: Near; /** Takes what is painted by itself, too. */ readonly apart?: (made: Apart) => void }
 
 const taken = new WeakMap<object, readonly Box[]>();
 const isFour = (value: readonly unknown[]): boolean => value.length === 4 && value.every((one) => typeof one === 'number' && Number.isFinite(one));
@@ -54,14 +54,16 @@ function boxesOf(value: unknown): Box[] {
   return [{ left: left!, top: top!, right: right!, bottom: bottom! }];
 }
 
-export interface Desk { readonly out: Picture; readonly keep: readonly Box[]; readonly things: readonly Box[]; readonly calm: Calm; readonly tones: Tones; readonly type: Type; readonly size: number }
+export interface Desk { readonly out: Picture; readonly keep: readonly Box[]; readonly things: readonly Box[]; readonly calm: Calm; readonly tones: Tones; readonly type: Type; readonly size: number; readonly near?: Near }
 /** A copy to paint on, and what the photo itself says. */
-export function deskOf(letters: Letters, photo: Picture, { keep, look = 'modern' }: Free, called: string): Desk {
+export function deskOf(letters: Letters, photo: Picture, { apart, keep, look = 'modern', near }: Free, called: string): Desk {
   const { data, height, width } = checkedPicture(photo), before = taken.get(photo) ?? [];
   if (look !== 'modern' && look !== 'classic') throw new Error(`look is 'modern' or 'classic', not ${String(look)}.`);
   if (keep === undefined && !before.length) throw new Error(`${called} needs keep: the places nothing may lie on, the goods, faces and print: { keep: seen(photo, [left, top, right, bottom]) } or a list of these; [] when the photo is only ground.`);
   const things = keep === undefined ? before : [...before, ...boxesOf(keep)];
-  return { out: { width, height, left: photo.left, top: photo.top, data: data.slice() }, keep: things, things, calm: new Calm(photo), tones: tonesOf(photo, things), type: new Type(letters, look), size: Math.sqrt(width * height) };
+  const out = { width, height, left: photo.left, top: photo.top, data: data.slice() };
+  if (apart) { const two = { over: blankPicture(width, height), under: { ...photo, data: data.slice() } }; apartOf.set(out, two); apart(two); }
+  return { out, ...(near ? { near } : {}), keep: things, things, calm: new Calm(photo), tones: tonesOf(photo, things), type: new Type(letters, look), size: Math.sqrt(width * height) };
 }
 function done({ keep, out }: Desk, used: readonly Box[]): Picture { taken.set(out, [...keep, ...used]); return out; }
 const wordsOf = (value: unknown, called: string): string => { if (typeof value !== 'string' && typeof value !== 'number' || !String(value).trim()) throw new Error(`${called} needs its words.`); return typeset(String(value).trim()); };
@@ -99,7 +101,7 @@ function inkFor(desk: Desk, box: Box, unit: number, own?: Rgb): Rgb {
     let most = off * off * (3 - 2 * off);
     for (const { bottom, left, right, top } of most ? keep : []) { const far = clamp(Math.hypot(Math.max(left - x, x - right, 0), Math.max(top - y, y - bottom, 0)) / edge); most *= 0.3 + 0.7 * far * far * (3 - 2 * far); }
     return most * share;
-  });
+  }, true);
   return ink;
 }
 /** For small names and sizes: the color of their lines, and small paper labels below the words where the ground is too restless for them. */
@@ -119,32 +121,32 @@ function setBlock(desk: Desk, { block, unit }: Pick<Found, 'block' | 'unit'>, le
 }
 const noRoom = (called: string): Error => new Error(`${called}: there is no free place for these words beside what has to stay free. Give keep only what must not be covered, shorten the words, or take write(photo, lines, {as: 'strip', keep}), which puts them on a strip under the photo.`);
 function find(desk: Desk, called: string, wanted: Wanted): Found {
-  const found = findPlace(desk.out, desk.calm, desk.keep, wanted);
+  const found = findPlace(desk.out, desk.calm, desk.keep, { ...wanted, near: desk.near });
   if (!found) throw noRoom(called);
   return found;
 }
 
 /** Large is large, also where no part of the photo is calm. Where there is only room for small words, the program hears of it. */
 function findLarge(desk: Desk, called: string, wanted: Wanted): Found {
-  const found = [0.08, 0.055].reduce<Found | null>((one, least) => one ?? findPlace(desk.out, desk.calm, desk.keep, { ...wanted, least: desk.size * least }), null);
+  const found = [0.08, 0.055].reduce<Found | null>((one, least) => one ?? findPlace(desk.out, desk.calm, desk.keep, { ...wanted, near: desk.near, least: desk.size * least }), null);
   if (!found) throw new Error(`${called}: no free place here is large enough for big words. Give a slanting or round thing in keep as an outline, seen(photo, [[x, y], …]), so that its empty corners are free, and leave out at; or take write(photo, lines, {as: 'strip', keep}), which sets them large on a strip under the photo.`);
   return found;
 }
 
-export interface Write extends Free { /** As a poster has it: as large as there is room. */ readonly big?: boolean; /** As a caption has it: one small line. */ readonly small?: boolean; /** Every line counts the same: two languages, a verse. */ readonly even?: boolean }
+export interface Write extends Free { /** As a poster has it: as large as there is room. */ readonly big?: boolean; /** As a caption has it: one small line. */ readonly small?: boolean; /** Every line counts the same: two languages, a verse. */ readonly even?: boolean; readonly bold?: boolean }
 type Entry = string | readonly string[];
 /** A title with what belongs below it, or a list whose second words stand in a column. */
 export function write(letters: Letters, photo: Picture, text: Entry | readonly Entry[], how: Write = {}): Picture {
   const called = 'write(photo, [title, line], {keep})', desk = deskOf(letters, photo, how, called), entries = (Array.isArray(text) ? text : [text]) as readonly Entry[];
   if (!entries.length) throw new Error(`${called} needs its words.`);
-  const isList = (entry: Entry): entry is readonly string[] => Array.isArray(entry), hasTitle = !isList(entries[0]!), only = entries.every(isList), { big = false, color, even = false, small = false } = how;
+  const isList = (entry: Entry): entry is readonly string[] => Array.isArray(entry), hasTitle = !isList(entries[0]!), only = entries.every(isList), { big = false, bold = false, color, even = false, small = false } = how;
   const rowsOf = (title: readonly string[], lines: number): Row[] => [
-    ...title.map((one): Row => ({ cells: [{ text: one, size: 1, weight: big || how.look === 'classic' ? 600 : 500 }] })),
+    ...title.map((one): Row => ({ cells: [{ text: one, size: 1, weight: bold ? 700 : big || how.look === 'classic' ? 600 : 500 }] })),
     ...entries.slice(hasTitle ? 1 : 0).flatMap((entry, n): Row[] => {
       const size = only || even ? 1 : isList(entry) ? 0.6 : 0.44, gap = even ? 0.22 : n || !hasTitle ? size * (isList(entry) ? 0.5 : 0.18) : 0.34;
-      if (isList(entry)) return [{ isList: true, gap, cells: entry.slice(0, 2).map((one, at) => ({ text: wordsOf(one, called), size, weight: at ? 600 : 500 })) }];
+      if (isList(entry)) return [{ isList: true, gap, cells: entry.slice(0, 2).map((one, at) => ({ text: wordsOf(one, called), size, weight: bold ? 700 : at ? 600 : 500 })) }];
       const line = wordsOf(entry, called), broken = breaksOf(line, line.length > 22 ? 3 : 1);
-      return broken[Math.min(lines, broken.length) - 1]!.map((one, at) => ({ gap: at ? 0.04 : gap, cells: [{ text: one, size, weight: big && even ? 600 : 500 }] }));
+      return broken[Math.min(lines, broken.length) - 1]!.map((one, at) => ({ gap: at ? 0.04 : gap, cells: [{ text: one, size, weight: bold ? 700 : big && even ? 600 : 500 }] }));
     })];
   const titles = hasTitle ? breaksOf(wordsOf(entries[0], called)) : [[]], aligns: readonly Align[] = how.at?.includes('left') ? ['left'] : only ? ['left'] : ['left', 'center'];
   const blocks = titles.flatMap((title) => (entries.length > 1 && !only ? [1, 2] : [1]).flatMap((lines) => aligns.map((align) => desk.type.block(rowsOf(title, lines), align))));
