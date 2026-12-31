@@ -3,19 +3,21 @@ import { lowest, shadow } from '@/lib/automation/programBox/kit/castShadow';
 import { Mask, maskOf } from '@/lib/automation/programBox/kit/maskOf';
 import { blankPicture, checkedPicture, cut, inkBox, inRange, type Picture } from '@/lib/automation/programBox/kit/pictures';
 import { markShadow } from '@/lib/automation/programBox/kit/whole';
+import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
 import { oklabOf } from '@/lib/color/oklab';
 import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { mulberry32 } from '@/lib/pixelOps/lowPoly';
 import { boxBlurSeparable } from '@/lib/pixelOps/scalarFieldFilter';
 import { stippleDots } from '@/lib/pixelOps/stippleDots';
 
-import { readHow } from './pixelFilters';
+import { floorLine } from './floorLine';
+import { readHow, softerOf } from './pixelFilters';
 
 type Bytes = Uint8ClampedArray<ArrayBuffer>;
 type Rgba = readonly [red: number, green: number, blue: number, cover: number];
 
 /** No look paints more pixels than this at once. */
-const MOST_PIXELS = 120_000_000;
+const MOST_PIXELS = PROGRAM_BOX_LIMITS.pixels;
 
 const within = (value: number, least: number, most: number): number => (value < least ? least : value > most ? most : value);
 /** A place past the first or the last of a row, as a mirror at that end shows it. */
@@ -183,7 +185,11 @@ function roundOff(data: Uint8ClampedArray, width: number, height: number, radius
 }
 
 interface Mirrored { readonly strength?: number; readonly length?: number; readonly gap?: number; readonly blur?: number }
-/** The picture with its mirror image below it, as on a polished table: `strength` from 0 to 1 where it touches the lowest solid row, fading out downwards over `length` of the height of what is painted, `gap` pixels below it and `blur` pixels soft; the picture grows downwards. */
+/** A thing whose outline is nearer to the floor than so many rows stands on it there. */
+const TOUCHES = 1.5;
+/** The floor line is made soft by this share of the thing's width, and is as soft as that from this share of its height on. */
+const CALM = 0.25, CALM_FROM = 0.35;
+/** The picture with its mirror image below it, as on a polished table: it begins where the thing meets the floor, along the whole of its foot, `strength` from 0 to 1 there, and fades out downwards over `length` of the height of what is painted, `gap` pixels below it and `blur` pixels soft; the picture grows downwards. */
 function reflection(picture: Picture, how?: Mirrored): Picture {
   const form = 'reflection(picture, {strength, length, gap, blur})', { blur = 0, gap = 0, length = 0.6, strength = 0.35 } = optionsIn(how, form), of = checkedPicture(picture), { data, height, left, top, width } = of;
   inRange(strength, 0, 1, 'reflection(picture, {strength})', '0.35 is a polished table, 1 a mirror.');
@@ -192,15 +198,25 @@ function reflection(picture: Picture, how?: Mirrored): Picture {
   inRange(blur, 0, 500, 'reflection(picture, {blur})', 'It is in pixels.');
   const box = inkBox(of);
   if (!box) throw new Error('This picture is empty: there is nothing to mirror.');
-  const foot = lowest(of), reach = Math.min(foot, Math.round(length * (foot - box.top + top))), starts = foot + Math.round(gap), out = blankPicture(width, Math.max(height, starts + reach), left, top), to = out.data, line = width * 4;
+  const foot = lowest(of), reach = Math.min(foot, Math.round(length * (foot - box.top + top))), low = Math.round(gap), out = blankPicture(width, Math.max(height, foot + low + reach), left, top), to = out.data;
   to.set(data);
   if (reach < 1 || strength === 0) return out;
+  const { floor, under } = floorLine(of), line = width * 4, near = Array.from(floor, (at, x) => (at - under[x]! < TOUCHES ? under[x]! : at)), high = foot - box.top + top;
+  // What stands high above the floor does not stand over the ends of the foot: the line that it is mirrored about grows smooth on the way up, or a rim would show a kink there.
+  const calm = softerOf(width, 1, Math.max(1, (box.right - box.left) * CALM))((_, to, from) => { to.set(floor, from); });
+  // The mirror image by its distance from the floor, row by row, so that it is made soft and faint alike under every column.
   let image = new Uint8ClampedArray(reach * line);
-  for (let row = 0; row < reach; row += 1) image.set(data.subarray((foot - 1 - row) * line, (foot - row) * line), row * line);
+  for (let row = 0, at = 0; row < reach; row += 1) for (let x = 0; x < width; x += 1, at += 4) {
+    const from = Math.min(near[x]!, floor[x]! - row) - 1 + 2 * (calm[x]! - floor[x]!) * Math.min(1, row / (high * CALM_FROM)), upper = Math.floor(from);
+    if (from >= 0) writeBetween(data, (upper * width + x) * 4, (Math.min(Math.ceil(near[x]!) - 1, upper + 1) * width + x) * 4, from - upper, image, at);
+  }
   if (blur > 0) image = softened(image, width, reach, blur);
-  for (let row = 0, at = 0; row < reach; row += 1) {
-    const share = strength * (1 - row / reach);
-    for (let x = 0, under = (starts + row) * line; x < width; x += 1, at += 4, under += 4) if (image[at + 3]) layUnder(to, under, image[at]!, image[at + 1]!, image[at + 2]!, image[at + 3]! * share);
+  const pixel = new Uint8ClampedArray(4);
+  for (let y = Math.floor(near.reduce((least, at) => Math.min(least, at), foot)) + low; y < out.height; y += 1) for (let x = 0; x < width; x += 1) {
+    const row = Math.max(0, y - low - floor[x]!), above = Math.floor(row);
+    if (y - low < Math.floor(near[x]!) || row >= reach) continue;
+    writeBetween(image, (above * width + x) * 4, (Math.min(reach - 1, above + 1) * width + x) * 4, row - above, pixel, 0);
+    if (pixel[3]) layUnder(to, (y * width + x) * 4, pixel[0]!, pixel[1]!, pixel[2]!, pixel[3]! * strength * (1 - row / reach));
   }
   return out;
 }
