@@ -5,9 +5,11 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Talk } from '@/lib/automation/askDesk/talk';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { EYE_PAGE } from '@/lib/automation/projectGist/eye';
+import { gistOf } from '@/lib/automation/projectGist/facts';
 import { GLANCE_PAGE } from '@/lib/automation/projectGist/glance';
 import { LINE_PAGE } from '@/lib/automation/projectGist/line';
 
+import { byGroups, type GroupKit } from './byGroups';
 import { onceForAll, type OnceHands } from './onceForAll';
 import type { RunOne, SetEvent } from './types';
 
@@ -115,5 +117,56 @@ describe('a set worked out group by group', () => {
     const { hands, talk } = shop({ eye: 'I cannot say.' });
     await expect(go(hands)).rejects.toThrow();
     expect(talk).toHaveBeenCalled();
+  });
+});
+
+/** The same eight photos held by the groups alone: every result is the beige one, and whoever looks says "wrong" only where the run itself was unsure. */
+function alone({ unsure = [] as readonly string[], hasTable = false, isChosen = false } = {}) {
+  const photos = names.map((name, n) => ({ name, small: block(n < 4 ? [250 - n, 250, 250] : [150 - n, 150, 150]) })), smallOf = new Map(photos.map(({ name, small }) => [name, small])), mask = (): Uint8Array => Uint8Array.from({ length: SIDE * SIDE }, (_, p) => (isIn(p) ? 255 : 0));
+  const counts = { read: 0, found: 0, pairs: 0 }, passed: string[] = [], mended: string[] = [], tried: string[] = [], seen: string[] = [], judged = new Map<string, string>();
+  let plan: string | null = null;
+  const kit: GroupKit = {
+    words: 'Put them on beige.', photos, page: 'the guide', plan: { get: () => Promise.resolve(plan), put: (text) => { plan = text; return Promise.resolve(); } },
+    load: (name) => { counts.read += 1; return Promise.resolve(smallOf.get(name)!); }, find: () => { counts.found += 1; return Promise.resolve(mask()); },
+    ask: (_, { page, words }) => {
+      if (page === EYE_PAGE) return Promise.resolve('{"project": "blocks", "same": "ground #e6dccb", "stay": "the blocks", "matters": ["ground"], "groups": [{"name": "white", "photos": [1, 2, 3, 4], "work": "a new ground"}, {"name": "gray", "photos": [5, 6, 7, 8], "work": "a new ground"}]}');
+      if (page.endsWith(LINE_PAGE)) return Promise.resolve(['```js', LINE, '```'].join('\n'));
+      const count = Number(/(\d+) pairs/u.exec(words)![1]), isUnsure = (n: number): boolean => words.split('\n').some((line) => line.startsWith(n.toString().concat(': ')) && line.includes('unsure'));
+      counts.pairs += count; seen.push(...words.match(/\d\.jpg/gu) ?? []);
+      return Promise.resolve(JSON.stringify({ pairs: Array.from({ length: count }, (__, n) => (isUnsure(n + 1) ? { n: n + 1, is: 'wrong', why: 'a rim is left' } : { n: n + 1, is: 'right' })) }));
+    },
+    ahead: () => undefined, leave: () => undefined, onLooked: () => undefined, onPlanned: (two) => { tried.push(...two); }, pair: () => Promise.resolve(null),
+    make: (_, some, __, onDone) => { for (const name of some) onDone(name); return Promise.resolve(); },
+    result: (name) => Promise.resolve({ small: block([230, 220, 203]), doubt: unsure.includes(name) ? 'unsure of '.concat(name) : '' }),
+    judged: { get: (name) => Promise.resolve(judged.get(name) ?? null), put: (name, why) => { judged.set(name, why); return Promise.resolve(); } },
+    mend: (name) => { mended.push(name); return Promise.resolve(); },
+    ...(hasTable ? { row: (name: string) => Promise.resolve({ row: gistOf(name, smallOf.get(name)!, mask), cover: { width: SIDE, height: SIDE, alpha: mask() } }) } : {}),
+    ...(isChosen ? { onlyDoubted: { passed: (name: string) => { passed.push(name); } } } : {}),
+  };
+  return { kit, counts, passed, mended, tried, seen };
+}
+
+describe('the groups of a set, with its table and with fewer looks', () => {
+  it('hands out what code measured and the line of each group as it stood, with what came back from it', async () => {
+    const { counts, kit, mended, passed } = alone({ unsure: ['2.jpg'] }), end = (await byGroups(kit))!;
+    expect([counts, passed, mended]).toEqual([{ read: 8, found: 8, pairs: 8 }, [], ['2.jpg']]);
+    expect(end.lines).toEqual([{ name: 'white', work: 'a new ground', line: LINE, photos: names.slice(0, 4), back: { '2.jpg': 'a rim is left' } }, { name: 'gray', work: 'a new ground', line: LINE, photos: names.slice(4), back: {} }]);
+    expect([[...end.rows.keys()], end.rows.get('5.jpg')!.facts !== null, end.seen.same]).toEqual([names, true, 'ground #e6dccb']);
+  });
+
+  it('reads and finds nothing where the table of the set knows the photos', async () => {
+    const { counts, kit } = alone({ hasTable: true }), end = (await byGroups(kit))!;
+    expect([counts.read, counts.found, end.rows.size]).toEqual([0, 0, 8]);
+  });
+
+  it('looks only at what code doubts and at the two of each group when that is chosen, and tells which nobody has looked at', async () => {
+    const { counts, kit, mended, passed, seen, tried } = alone({ unsure: ['2.jpg', '6.jpg'], isChosen: true });
+    await byGroups(kit);
+    const looked = [...new Set([...tried, '2.jpg', '6.jpg'])];
+    expect(tried).toHaveLength(4);
+    expect([counts.pairs, [...passed].sort(), seen, mended.sort()]).toEqual([looked.length, names.filter((name) => !looked.includes(name)), ['2.jpg', '6.jpg'], ['2.jpg', '6.jpg']]);
+    // The same again finds every verdict that was given, asks nothing, and still names the ones that nobody looked at.
+    await byGroups(kit);
+    expect([counts.pairs, passed.length]).toEqual([looked.length, 2 * (names.length - looked.length)]);
   });
 });
