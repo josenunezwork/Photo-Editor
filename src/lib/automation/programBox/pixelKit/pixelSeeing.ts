@@ -158,7 +158,7 @@ function lightsOf({ data, height, width }: Picture): Float32Array {
   return out;
 }
 
-/** A mask of how strong an edge runs through each pixel, 255 for a step from black to white; `soft` (1) is how many pixels the picture is softened by before, so that grain is no edge, and 0 takes every pixel as it is. */
+/** A mask of how strong an edge runs through each pixel, up to 255 for a hard step from black to white; `soft` (1) is how many pixels the picture is softened by before, so that grain is no edge, and 0 takes every pixel as it is. */
 function edges(picture: Picture, how?: { readonly soft?: number }): Mask {
   const call = 'edges(picture, {soft})', of = pictureIn(picture, call), { height, width } = of, { soft = 1 } = optionsIn(how, ['soft'], call) as { soft?: number };
   if (!Number.isInteger(soft)) throw new Error(`${call}: soft is a whole number of pixels from 0 to 50, not ${said(soft)}. 0 takes every pixel as it is, 1 softens grain away first.`);
