@@ -1,5 +1,7 @@
 import { describe, expect, it, onTestFinished } from 'vitest';
 
+import { makeCommands } from '@/lib/automation/programBox/kit/commands';
+import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
 import { Mask, maskOf } from '@/lib/automation/programBox/kit/maskOf';
 import { fixLight } from '@/lib/automation/programBox/kit/ownPlaces';
 import type { Picture } from '@/lib/automation/programBox/kit/pictures';
@@ -16,6 +18,15 @@ const gray = (values: readonly number[], width = values.length): Picture => pict
 const reds = ({ data }: Picture): number[] => Array.from({ length: data.length / 4 }, (_, p) => data[p * 4]!);
 const pixel = ({ data }: Picture, p = 0): number[] => [...data.subarray(p * 4, p * 4 + 4)];
 const SOME = picture([[200, 100, 50, 255], [30, 60, 90, 255], [255, 255, 255, 255], [128, 128, 128, 255], [224, 172, 138, 255], [0, 0, 0, 255]], 3);
+const makeFunction = (async () => undefined).constructor as new (...text: string[]) => (...values: unknown[]) => Promise<unknown>;
+/** What a line of a program gives when it is waited for, run to its end as the box runs it. */
+async function stepOf(photo: Picture, line: string): Promise<Picture> {
+  const kept: Picture[] = [], folder = { names: ['a.png'], read: () => Promise.resolve({ ...photo }), results: [], print: () => undefined, advance: null, letters: () => null, ask: () => Promise.reject(new Error('nobody is asked')) };
+  const { names, namesFor, runLines } = makeCommands(folder as unknown as KitFolder), all = { ...names, ...await namesFor(line), kept: (one: Picture) => { kept.push(one); } };
+  await new makeFunction(...Object.keys(all), `"use strict";{kept(await ${line});\n}`)(...Object.values(all));
+  await runLines();
+  return kept[0]!;
+}
 
 describe('blur', () => {
   // Three means of [1/6, 2/3, 1/6] in a row are [1, 12, 51, 88, 51, 12, 1] of 216.
@@ -77,6 +88,12 @@ describe('sharpen', () => {
 });
 
 describe('adjust and its sliders', () => {
+  it('gives the very picture that the step `light` of a line gives for the same number', async () => {
+    const photo = picture(Array.from({ length: 48 * 36 }, (_, p) => [(p * 7) % 256, (p * 13 + 80) % 256, 255 - (p * 5) % 256, 255]), 48);
+    expect((await stepOf(photo, 'photo.light(0.3)')).data).toEqual(adjust(photo, { light: 0.3 }).data);
+    expect((await stepOf(photo, 'photo.light(-0.6)')).data).toEqual(brightness(photo, -0.6).data);
+    expect((await stepOf(photo, 'photo.light({warmer: 0.4})')).data).toEqual(adjust(photo, { warmth: 0.4 }).data);
+  });
   it('has the light and the warmth of the kit, which the step `light` of a line calls', () => {
     expect(adjust(SOME, { light: 0.3 }).data).toEqual(fixLight(SOME, { by: 0.3 }).data);
     expect(adjust(SOME, { light: -0.5 }).data).toEqual(fixLight(SOME, { by: -0.5 }).data);

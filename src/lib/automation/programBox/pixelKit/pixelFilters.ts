@@ -386,7 +386,7 @@ function denoise(given: Picture, by: number | { readonly by?: number } = 0.5, ho
   for (let p = 0; p < many; p += 1) { const spread = Math.max(0, own[p]!); own[p] = spread / (spread + noise); }
   // Each pixel lies in many squares, and takes the mean of what they say: so a square with an edge in it gives none of its mixed mean to the calm ones beside it.
   soften(planeOf(own, width), square, plane);
-  for (let p = 0; p < many; p += 1) share[p] = plane[p]! * 65_535 + 0.5;
+  for (let p = 0; p < many; p += 1) share[p] = Math.min(65_535, plane[p]! * 65_535 + 0.5);
   for (let c = 0; c < 3; c += 1) {
     const mean = means[c]!;
     soften((y, line, from) => { for (let x = 0, p = y * width; x < width; x += 1, p += 1) line[from + x] = mean[p]! * (1 - own[p]!) * (1 / 256); }, square, plane);
