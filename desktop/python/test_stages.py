@@ -1,0 +1,132 @@
+"""Going back to an earlier stage, what a stage leaves, the guide, and what is measured of a result. Run: desktop/python/test.sh"""
+import contextlib
+import io
+import json
+import os
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+import cg
+import glance
+from guide import guide
+from stages import Marks, what_is_left
+
+
+class Back(unittest.TestCase):
+    def setUp(self):
+        self.room = types.ModuleType('cells')
+        self.names = self.room.__dict__
+        self.marks = Marks(self.room)
+
+    def run_all(self, code):
+        exec(code, self.names)
+
+    def test_what_a_stage_changed_in_place_is_as_it_was(self):
+        self.run_all('import numpy as np\nimg = np.zeros((9, 8, 4), np.uint8); cut = {"at": [img[2:5, ::-1]]}; many = [1]\nwith open("/dev/null") as file: pass')
+        self.marks.take(2)
+        for _ in range(2):
+            self.run_all('img[:] = 7; many.append(2); other = 1')
+            self.marks.take(3)
+            self.assertTrue(self.marks.go_back(2))
+            self.assertEqual([self.names['img'].max(), self.names['many'], 'other' in self.names], [0, [1], False])
+            self.marks.take(2)
+        self.names['img'][3] = 5
+        self.assertEqual(self.names['cut']['at'][0][1].min(), 5)
+
+    def test_a_mask_keeps_what_it_knows_and_a_pen_its_picture(self):
+        mask = np.ones((4, 4), np.float32).view(cg.seeing.Mask)
+        mask.box = (0, 0, 4, 4)
+        page = Image.new('RGB', (30, 30))
+        self.names.update(mask=mask, page=page, pen=ImageDraw.Draw(page))
+        self.marks.take(1)
+        self.assertTrue(self.marks.go_back(1))
+        self.names['pen'].rectangle((0, 0, 30, 30), fill='red')
+        self.assertEqual([self.names['mask'].box, self.names['page'].getpixel((5, 5)), page.getpixel((5, 5))], [(0, 0, 4, 4), (255, 0, 0), (0, 0, 0)])
+
+    def test_it_says_so_where_something_cannot_be_copied(self):
+        self.names['steps'] = (one for one in range(3))
+        self.marks.take(1)
+        self.assertFalse(self.marks.go_back(1))
+
+    def test_the_last_picture_of_a_stage_is_seen(self):
+        names = {'a': np.zeros((50, 60, 4), np.uint8), 'b': np.ones((50, 60)), 'n': 3}
+        for code, name, is_mask in (('b = 1\na = 2\nn = 3', 'a', False), ('a = 1\nb[2:3] = 4', 'b', True)):
+            left, jpeg = what_is_left(code, names)
+            self.assertEqual([left['name'], left['isMask'], left['width'], jpeg[:2]], [name, is_mask, 60, b'\xff\xd8'])
+
+
+class Guide(unittest.TestCase):
+    def test_a_new_function_is_told_and_a_full_guide_is_refused(self):
+        def many(count):
+            made = types.ModuleType('cg')
+            made.__all__ = [f'tool{n}' for n in range(count)]
+            for name in made.__all__:
+                exec(f'def {name}(img, mask):\n    """cg.{name}(img, mask) -> a picture. {"More of it. " * 9}"""', made.__dict__)
+            return made
+        written = guide(many(30))
+        self.assertTrue(all(f'cg.tool{n}(img, mask)' in written for n in range(30)) and len(written) < 3000)
+        with self.assertRaises(ValueError):
+            guide(many(200))
+
+
+class Glance(unittest.TestCase):
+    def setUp(self):
+        self.was, self.at = os.getcwd(), tempfile.TemporaryDirectory()
+        os.chdir(self.at.name)
+        self.photo = np.full((120, 160, 4), 255, np.uint8)
+        cg.save(self.photo, 'photo.png')
+
+    def tearDown(self):
+        os.chdir(self.was)
+        self.at.cleanup()
+
+    def said(self, function, *given):
+        shown, out = [], io.StringIO()
+        with mock.patch.object(cg, 'show', lambda img, **how: shown.append(how)), contextlib.redirect_stdout(out):
+            function(*given)
+        return json.loads(out.getvalue()), shown
+
+    def test_a_changed_place_is_shown_beside_the_photo(self):
+        made = self.photo.copy()
+        made[60:80, 100:120, :3] = 0
+        cg.save(made, 'made.png')
+        _, (_, place) = self.said(glance.result, 'made.png', ['photo.png'])
+        x0, y0, x1, y1 = place['at']
+        self.assertTrue(85 < x0 <= 100 and 45 < y0 <= 60 and 120 <= x1 < 135 and 80 <= y1 < 95 and 'beside' in place)
+
+    def test_a_check_of_the_table_speaks_with_its_place_and_a_broken_one_is_named(self):
+        fault = types.SimpleNamespace(why='The rim is torn.', box=(1, 2, 3, 4), sure=0.9)
+        checks = {'rim': lambda seen: types.SimpleNamespace(ok=False, why='', faults=[fault]), 'none': lambda seen: None, 'color': lambda seen: 1 / 0}
+        with mock.patch.object(glance, 'CHECKS', checks):
+            said, _ = self.said(glance.result, 'photo.png', [])
+        self.assertEqual(said['findings'], [{'id': 'rim', 'why': 'The rim is torn.', 'at': [1, 2, 3, 4]}])
+        self.assertIn('color: ZeroDivisionError', said['broken'][0])
+
+    def test_a_check_speaks_only_where_a_goal_says_that_it_applies(self):
+        photo, made = np.full((200, 200, 4), 255, np.uint8), np.full((200, 200, 4), 255, np.uint8)
+        photo[..., :3], made[:, :100, :3] = (120, 90, 60), (240, 240, 240)
+        made[:, 100:, :3] = (150, 170, 240)
+        for one in (photo, made):
+            one[60:140, 60:140, :3] = np.random.default_rng(2).integers(20, 90, (80, 80, 3))
+        cg.save(photo, 'thing.png')
+        cg.save(made, 'half.png')
+        mask = np.zeros((200, 200), np.float32).view(cg.seeing.Mask)
+        mask[60:140, 60:140] = 1
+        mask.sure = True
+        with mock.patch.object(cg, 'cutout', lambda img: mask):
+            by = [[one['id'] for one in self.said(glance.result, 'half.png', ['thing.png'], goals)[0]['findings']] for goals in (['the background is plain gray'], ['the background is a sky'], ['the background is plain gray', 'the price is on it'])]
+            same, _ = self.said(glance.result, 'thing.png', ['thing.png'], [])
+        self.assertEqual(by, [['ground'], [], []])
+        self.assertEqual([one['id'] for one in same['findings']], ['changed'])
+
+    def test_a_place_belongs_to_the_stages_that_changed_it(self):
+        made = self.photo.copy()
+        made[60:80, 100:120, :3] = 0
+        cg.save(made, 'made.png')
+        by, _ = self.said(glance.stages_at, [160, 120], [[1, 'photo.png', 160, 120], [2, 'photo.png', 80, 60], [3, 'made.png', 160, 120]], [[100, 60, 120, 80], [0, 0, 20, 20]])
+        self.assertEqual(by, [[1, 3], [1]])

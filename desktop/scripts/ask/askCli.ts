@@ -3,6 +3,7 @@
  *
  *   npm run ask -- --in <photo or folder> --out <new folder> --say "make the background white" [--with plan|key] [--most DOLLARS] [--yes]
  *   npm run ask -- look | line | guide | recipes | show | run | review | cards | failed | mend | keep …
+ *   npm run ask -- python --in <photo or folder> --out <new folder> --say "…"
  *   npm run ask:way [-- plan|key]
  *
  * It ends with 0 when all is good, with 2 when some photos are to look at or were left, with 1 when it could not run. The way to Claude is the one
@@ -21,7 +22,7 @@ import { keyAsker, planAsker, troubleText } from './askAskers';
 import { macTools, openAskBox } from './askBox';
 import { carryOut } from './askCarry';
 import type { Hands } from './askHands';
-import { KEY_PLACE, takeKey, withoutKeys } from './askKey';
+import { KEY_PLACE, RELAY_KEY, takeKey, withoutKeys } from './askKey';
 import { priceOf } from './askWish';
 import { askedIn, helpText, Sentence } from './askWords';
 
@@ -48,7 +49,8 @@ const hands: Hands = {
   signal: halt.signal, openBox: openAskBox, macTools,
   savedWay: () => wayOf(readAskWay(appFolder())),
   wayTrouble: (way) => (way === 'key' && !key ? troubleText('no-key', price) : way === 'plan' && !hasCommand() ? troubleText('no-command', price) : null),
-  askerFor: (way, mostUsd, desk) => (way === 'key' ? keyAsker(key!, mostUsd, keyDeps(process.env), desk) : planAsker(desk)),
+  askerFor: (way, mostUsd, desk, effort) => (way === 'key' ? keyAsker(key!, mostUsd, keyDeps(process.env), desk, effort) : planAsker(desk, effort)),
+  relayAsker: (address, mostUsd, desk, effort) => keyAsker(RELAY_KEY, mostUsd, keyDeps({ GIMPSHOP_CLAUDE_API: address }), desk, effort),
   today: () => new Date().toISOString().slice(0, 10),
   openPage: (address) => { spawn('open', [address], { stdio: 'ignore', detached: true }).on('error', () => undefined).unref(); },
   joined: { mendOne: null },

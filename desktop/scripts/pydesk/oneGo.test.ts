@@ -1,0 +1,138 @@
+/** A program run in stages by the real Python in its lock, with a stand-in for the model. Skipped, or failing, as pyDesk.test.ts is. */
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { deskGuide } from './deskGuide';
+import type { DeskTools } from './deskToolsPort';
+import { canTestDesk, deskEnv } from './lockedPython';
+import { goInOneGo } from './oneGo';
+import { programIn, stageIn, stagesOf } from './programStages';
+import { openPyDesk } from './pyDesk';
+import type { Question } from './resultEye';
+
+const block = (code: string): string => `\`\`\`python\n${code}\n\`\`\``;
+
+it('splits a program at its stage lines, and takes one stage out of an answer', () => {
+  const stages = stagesOf('import math\n# stage: open it\na = 1\n# not a stage: b\n# stage: hand it over\ncg.finish(a)');
+  expect(stages.map(({ title }) => title)).toEqual(['open it', 'hand it over']);
+  expect(stages.map(({ code }) => code).join('\n')).toBe('import math\n# stage: open it\na = 1\n# not a stage: b\n# stage: hand it over\ncg.finish(a)');
+  expect(stagesOf('a = 1')).toHaveLength(1);
+  expect(stageIn(block('a = 2'), stages[0]!)).toEqual({ title: 'open it', code: '# stage: open it\na = 2' });
+  expect(programIn('```python\na = 1')).toBeNull();
+});
+
+// Side by side, each in a folder of its own: nearly all their time is the start of a Python.
+describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
+  let home = '';
+  /** The left half of each picture is the thing. */
+  const countingTools = (onCut: () => void = () => undefined): DeskTools => ({
+    name: 'counting', close: () => undefined, find: () => Promise.resolve({ value: { things: [] }, masks: [] }),
+    cutout: ({ height, width }) => { onCut(); return Promise.resolve({ value: { box: [0, 0, width / 2, height], sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width < width / 2 ? 255 : 0))] }); },
+  });
+  beforeAll(() => {
+    home = realpathSync(mkdtempSync(join(tmpdir(), 'one-go-')));
+    execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-c', `from PIL import Image; Image.new('RGB', (120, 80), (250, 250, 250)).save('${join(home, 'cup.png')}')`]);
+  });
+  afterAll(() => { rmSync(home, { recursive: true, force: true }); });
+
+  const ONE = "# stage: open it\nprint('ran one')\ncg.goals(['the left half is red'])\nimg = cg.open('cup.png')\nmask = cg.cutout(img, box=(0, 0, 60, 80))";
+  const TWO = "# stage: color it\nprint('ran two')\nred = img.copy()\nred[mask > 0.5, 1:3] = 90";
+  const THREE = "# stage: hand it over\nprint('ran three')\nred[:4] = 0\ncg.finish(red, 'It is red.')";
+  const fine = '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', found = (stage: number): string => `{"answers": [{"q": "light", "see": "The red is pale.", "grade": "back", "at": [10, 20, 40, 60], "stage": ${stage}}]}`;
+  type Answers = Partial<Record<Question['about'], (nth: number, question: Question) => string>>;
+  const go = async (answers: Answers) => {
+    const asked: Question[] = [], folder = mkdtempSync(join(home, 'request-'));
+    let cuts = 0;
+    const { end, record } = await goInOneGo({
+      wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, tools: countingTools(() => { cuts += 1; }), signal: new AbortController().signal,
+      ask: (question) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); return Promise.resolve({ text: answer(nth, question), usd: 0.01 }); },
+    });
+    /** Cells before which the process had to come back and run earlier stages again. */
+    const replays = readdirSync(join(folder, 'cells')).filter((name) => name.endsWith('.json') && 'again' in (JSON.parse(readFileSync(join(folder, 'cells', name), 'utf8')) as object));
+    return { asked, cuts, end, folder, record, replays, printed: record.ran.map(({ printed }) => printed.trim()), words: (about: Question['about']) => asked.filter((one) => one.about === about).map(({ said }) => said.filter((one) => typeof one === 'string').join('\n')) };
+  };
+
+  it('runs it stage by stage and keeps a record of each', async () => {
+    const { end, folder, printed, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: () => fine });
+    expect([end.end, end.note, end.doubts, printed]).toEqual(['done', 'It is red.', [], ['ran one', 'ran two', 'ran three']]);
+    expect(record.goals).toEqual(['the left half is red']);
+    for (const { picture } of record.ran) expect(readFileSync(join(folder, 'views', picture!)).subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+    expect((JSON.parse(readFileSync(join(folder, 'go.json'), 'utf8')) as typeof record).ran.map(({ title }) => title)).toEqual(['open it', 'color it', 'hand it over']);
+  });
+
+  it('asks only for the stage that crashed, and runs none before it again', async () => {
+    const { asked, cuts, end, printed, replays, words } = await go({ program: () => block([ONE, TWO, THREE.replace('cg.finish', 'red[:] = 0; missing\ncg.finish')].join('\n')), crash: () => block(THREE), look: () => fine });
+    expect([end.end, printed]).toEqual(['done', ['ran one', 'ran two', 'ran three', 'ran three']]);
+    // One for the facts of the photo, one for the program.
+    expect([cuts, replays]).toEqual([2, []]);
+    expect(asked.filter(({ about }) => about === 'crash')).toHaveLength(1);
+    const [told] = words('crash');
+    expect(told).toContain("name 'missing' is not defined");
+    expect(told).toContain("print('ran three')");
+    expect(told).not.toMatch(/print\('ran (?:one|two)'\)/u);
+    // What the crashed stage had changed in place is as it was before it.
+    expect(await firstPixel(end.files[0]!)).toEqual([0, 0, 0, 0]);
+    expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
+  });
+
+  const firstPixel = (file: string, row = 0): Promise<number[]> => Promise.resolve(JSON.parse(execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-c', `import json; from PIL import Image; print(json.dumps(Image.open('${file}').convert('RGBA').getpixel((5, ${row}))))`], { encoding: 'utf8' })) as number[]);
+  /** The pair is asked twice: the newer one is the second picture at first, and then the first. */
+  const better = (nth: number): string => JSON.stringify({ place: nth % 2 ? 2 : 1, whole: 0 });
+
+  it('redoes the stage of a finding and all after it, and not the one before', async () => {
+    const { cuts, end, printed, record, replays, words } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(2) : fine), redo: () => block(TWO.replace('= 90', '= 20').replace('ran two', 'ran two anew')), compare: better });
+    expect([end.end, printed]).toEqual(['done', ['ran one', 'ran two', 'ran three', 'ran two anew', 'ran three']]);
+    expect([cuts, replays, record.redos.map(({ isKept, stage }) => [stage, isKept])]).toEqual([2, [], [[1, true]]]);
+    expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 20, 20, 255]);
+    expect(words('redo')[0]).toContain('Later stages use of this one: red.');
+    expect(words('redo')[0]).not.toContain("print('ran one')");
+  });
+
+  it('keeps the older result where the new one is no better, and says what is not true', async () => {
+    const worse = { program: () => block([ONE, TWO, THREE].join('\n')), look: () => found(2), redo: (nth: number) => block(TWO.replace('= 90', `= ${nth}`)) };
+    const { end, record } = await go(worse);
+    expect([end.end, end.doubts, record.redos.map(({ isKept }) => isKept)]).toEqual(['in doubt', ['The red is pale.'], [false, false]]);
+    expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
+    expect(record.program[1]!.code).toContain('= 90');
+  });
+
+  it('keeps the older result where fewer faults are named and yet the place is not better', async () => {
+    const { end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(2) : fine), redo: (nth) => block(TWO.replace('= 90', `= ${nth}`)), compare: () => '{"place": 1, "whole": 1}' });
+    expect([end.end, record.redos.map(({ isKept }) => isKept)]).toEqual(['in doubt', [false, false]]);
+    expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
+  });
+
+  it('calls nothing done that nobody could look at', async () => {
+    const { end } = await go({ program: () => block([ONE, TWO, THREE].join('\n')) });
+    expect([end.end, end.doubts, end.files.length]).toEqual(['in doubt', ['Nobody could look at the result.'], 1]);
+  });
+
+  it('refuses with the question of the program, and after too many crashes', async () => {
+    expect((await go({ program: () => block("# stage: ask\ncg.ask('Which cup?')") })).end).toEqual({ end: 'refused', files: [], note: 'Which cup?', doubts: [] });
+    const { asked, end } = await go({ program: () => block('missing'), crash: () => block('missing') });
+    expect([end.end, asked.length]).toEqual(['refused', 4]);
+  });
+
+  it('goes back by running the earlier stages again where memory cannot be copied, and after it is opened anew', async () => {
+    const folder = mkdtempSync(join(home, 'desk-')), open = () => openPyDesk({ folder, tools: countingTools(), isStaged: true }), first = await open();
+    await first.run("print('one'); many = [1]; steps = (n for n in range(3))");
+    await first.run('many.append(2)');
+    const again = await first.run('print(many, next(steps))', undefined, 2);
+    expect([again.printed, again.again?.cells]).toEqual(['[1] 0\n', [1]]);
+    await first.close();
+    const second = await open(), { again: replayed, printed } = await second.run('print(many)');
+    expect([printed, replayed]).toEqual(['[1]\n', undefined]);
+    await second.close();
+  });
+
+  it('has a guide under 3,000 letters that names every function of cg', async () => {
+    const guide = await deskGuide(), names = execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-B', '-c', `import sys; sys.path.insert(0, '${resolve(import.meta.dirname, '../../python')}')\nimport cg\nprint(*[one for one in cg.__all__ if type(getattr(cg, one)) is type(cg.open)], '|', *[one for one in cg.check.__all__ if type(getattr(cg.check, one)) is type(cg.open)])`], { encoding: 'utf8' }).trim().split(' ');
+    const own = names.slice(0, names.indexOf('|')), checks = names.slice(own.length + 1), told = guide.split('\n').find((line) => line.startsWith('- cg.check:'))!.match(/\w+/gu)!;
+    expect([own.length > 5, checks.length > 5, checks.filter((name) => !told.includes(name))]).toEqual([true, true, []]);
+    expect(own.filter((name) => !guide.includes(`cg.${name}(`))).toEqual([]);
+    expect(guide.length).toBeLessThan(3000);
+  });
+});

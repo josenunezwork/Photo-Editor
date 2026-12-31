@@ -10,7 +10,7 @@ import { basename, join } from 'node:path';
 import { callDigest, deskStore, pictureDigest } from './deskStore';
 import { ToldFailure, type DeskAnswer, type DeskPicture, type DeskTools, type NamedCall, type Place } from './deskToolsPort';
 import { isRecord } from './frames';
-import { startKernel, type CellEnd, type CellLimits, type Kernel, type KernelAnswer, type KernelCall, type Stopped } from './kernelProcess';
+import { startKernel, type CellEnd, type CellLimits, type Kernel, type KernelAnswer, type KernelCall, type StageLeft, type Stopped } from './kernelProcess';
 
 export interface DeskRecord {
   readonly is: 'creative-gates-python-desk'; readonly version: 1;
@@ -36,6 +36,10 @@ export interface CellResult {
   readonly limits: CellLimits;
   /** The process had to come back before this cell: the cells that ran again, and those that ended otherwise than the first time. */
   readonly again?: { readonly cells: readonly number[]; readonly otherwise: readonly number[] };
+  /** It began from the memory as it was before that earlier cell: that one and all after it count no more. */
+  readonly backTo?: number;
+  /** At a desk of stages: what the cell left in memory, and in `views` a small picture of the last thing that can be seen. */
+  readonly left?: { readonly names: StageLeft['names']; readonly seen: { readonly file: string; readonly name: string; readonly isMask: boolean; readonly width: number; readonly height: number } | null };
 }
 export interface PyDeskAsk {
   readonly folder: string;
@@ -47,10 +51,12 @@ export interface PyDeskAsk {
   readonly limits?: Partial<CellLimits>;
   /** The Python environment, where it is not the one that desktop/python/setup.sh makes. */
   readonly env?: string;
+  /** Each cell is a stage that can be gone back to. It costs memory: what a stage could change is copied before it. */
+  readonly isStaged?: boolean;
 }
 export interface PyDesk {
   readonly record: Readonly<DeskRecord>;
-  readonly run: (code: string, limits?: Partial<CellLimits>) => Promise<CellResult>;
+  readonly run: (code: string, limits?: Partial<CellLimits>, backTo?: number) => Promise<CellResult>;
   readonly addFinding: (cell: number, text: string) => Promise<void>;
   readonly addSpent: (usd: number) => Promise<void>;
   readonly close: () => Promise<void>;
@@ -101,18 +107,22 @@ async function takeOut(from: string, to: string): Promise<boolean> {
 async function layWhole(path: string, value: object): Promise<void> { await writeFile(`${path}.part`, `${JSON.stringify(value, null, 1)}\n`); await rename(`${path}.part`, path); }
 
 /** A new request, or one that lies in the folder already: that one goes on where it ended. */
-export async function openPyDesk({ env, folder, limits: own, photos = [], store: storeFolder, tools }: PyDeskAsk): Promise<PyDesk> {
+export async function openPyDesk({ env, folder, isStaged = false, limits: own, photos = [], store: storeFolder, tools }: PyDeskAsk): Promise<PyDesk> {
   for (const one of FOLDERS) await mkdir(join(folder, one), { recursive: true });
   const home = await realpath(folder), at = (...parts: readonly string[]): string => join(home, ...parts), store = deskStore(storeFolder ?? at('store')), limits = { ...LIMITS, ...own };
   for (const photo of photos) await copyFile(photo, at('given', basename(photo)), constants.COPYFILE_FICLONE);
   const record: DeskRecord = await readFile(at('record.json'), 'utf8').then((text) => JSON.parse(text) as DeskRecord, () => ({ is: 'creative-gates-python-desk', version: 1, goals: [], findings: [], spent: { cellMs: 0, toolMs: 0, usd: 0 }, finished: null }));
-  const save = (): Promise<void> => layWhole(at('record.json'), record);
+  let saving: Promise<void> = Promise.resolve();
+  /** One after the other: two at once would take each other's half-written file away. */
+  const save = (): Promise<void> => { const mine = saving.then(() => layWhole(at('record.json'), record)); saving = mine.catch(() => undefined); return mine; };
 
   /** The cells that ran to their end, in order: what the state in memory is made of. A stopped one left nothing. */
   const ran: { readonly cell: number; readonly code: string; readonly ok: boolean; readonly limits: CellLimits }[] = [];
+  const undo = (from: number): void => { const at = ran.findIndex(({ cell }) => cell >= from); if (at >= 0) ran.splice(at); };
   const there = (await readdir(at('cells'))).sort();
   for (const name of there.filter((one) => one.endsWith('.json'))) {
-    const { cell, limits: most, ok, stopped } = JSON.parse(await readFile(at('cells', name), 'utf8')) as CellResult;
+    const { backTo, cell, limits: most, ok, stopped } = JSON.parse(await readFile(at('cells', name), 'utf8')) as CellResult;
+    if (backTo !== undefined) undo(backTo);
     if (!stopped) ran.push({ cell, ok, limits: most, code: await readFile(at('cells', `${numbered(cell)}.py`), 'utf8') });
   }
   let last = Math.max(0, ...there.map((name) => parseInt(name, 10) || 0)), isBusy = false, isClosed = false;
@@ -154,7 +164,7 @@ export async function openPyDesk({ env, folder, limits: own, photos = [], store:
     await mkdir(at('work', '.tmp'), { recursive: true });
     const fresh = await startKernel(home, env), otherwise: number[] = [];
     for (const { cell, code, limits: most, ok } of ran) {
-      const { stopped, why } = await fresh.run(cell, code, { ...most, ms: most.ms * AGAIN }, serveInto([]));
+      const { stopped, why } = await fresh.run(cell, code, { ...most, ms: most.ms * AGAIN }, serveInto([]), isStaged);
       if (stopped) { await fresh.close(); throw new Error(`The desk could not come back: cell ${cell} did not run to its end again. ${why ?? ''}`); }
       if ((why === null) !== ok) otherwise.push(cell);
     }
@@ -164,13 +174,16 @@ export async function openPyDesk({ env, folder, limits: own, photos = [], store:
   await save();
   await bringBack();
 
-  const runCell = async (code: string, most: CellLimits): Promise<CellResult> => {
+  const runCell = async (code: string, most: CellLimits, backTo?: number): Promise<CellResult> => {
+    if (backTo !== undefined) { undo(backTo); if (kernel && !kernel.isOver() && !await kernel.goBack(backTo)) await kernel.close(); }
     const { again, kernel: ready } = await bringBack(), cell = last += 1, calls: CellResult['calls'][number][] = [];
     await writeFile(at('cells', `${numbered(cell)}.py`), code);
-    const { asked, finished, goals, ms, printed, stopped, views, why } = await ready.run(cell, code, most, serveInto(calls)), shown: CellResult['views'][number][] = [], files: string[] = [];
+    const { asked, finished, goals, left, ms, printed, stopped, views, why } = await ready.run(cell, code, most, serveInto(calls), isStaged), shown: CellResult['views'][number][] = [], files: string[] = [];
     for (const [n, { jpeg, ...view }] of views.entries()) { const file = `${numbered(cell)}-${n + 1}.jpg`; await writeFile(at('views', file), jpeg); shown.push({ file, ...view }); }
     for (const name of finished?.files ?? []) if (PLAIN_NAME.test(name) && await takeOut(at('work', name), at('result', name))) files.push(name);
-    const result: CellResult = { cell, ok: !stopped && why === null, stopped, why, printed: cutShort(printed), views: shown, calls, goals, asked, finished: finished && { files, note: finished.note }, ms: Math.round(ms * 100) / 100, limits: most, ...(again ? { again } : {}) };
+    const seen = left?.seen ? { file: `${numbered(cell)}-left.jpg`, name: left.seen.name, isMask: left.seen.isMask, width: left.seen.width, height: left.seen.height } : null;
+    if (seen) await writeFile(at('views', seen.file), left!.seen!.jpeg);
+    const result: CellResult = { cell, ok: !stopped && why === null, stopped, why, printed: cutShort(printed), views: shown, calls, goals, asked, finished: finished && { files, note: finished.note }, ms: Math.round(ms * 100) / 100, limits: most, ...(again ? { again } : {}), ...(backTo === undefined ? {} : { backTo }), ...(left ? { left: { names: left.names, seen } } : {}) };
     record.spent.cellMs += Math.round(ms);
     if (goals) record.goals = goals;
     if (result.finished) record.finished = { cell, ...result.finished };
@@ -182,11 +195,11 @@ export async function openPyDesk({ env, folder, limits: own, photos = [], store:
 
   return {
     record,
-    run: async (code, given) => {
+    run: async (code, given, backTo) => {
       if (isClosed) throw new Error('The desk is closed.');
       if (isBusy) throw new Error('The desk runs one cell at a time.');
       isBusy = true;
-      try { return await runCell(code, { ...limits, ...given }); } finally { isBusy = false; }
+      try { return await runCell(code, { ...limits, ...given }, backTo); } finally { isBusy = false; }
     },
     addFinding: async (cell, text) => { record.findings = [...record.findings, { cell, text }]; await save(); },
     addSpent: async (usd) => { record.spent.usd += usd; await save(); },

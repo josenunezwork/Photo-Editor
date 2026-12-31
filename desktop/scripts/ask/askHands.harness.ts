@@ -77,6 +77,7 @@ export function standIn(over: Partial<Omit<Hands, 'joined'>> & { readonly joined
       here, told: { say: (line) => { said.push(line); }, row: (row) => { rows.push(row as Record<string, unknown>); } }, terminal: null, signal: halt.signal,
       openBox: () => { asked.boxes += 1; return Promise.resolve(box()); }, macTools: () => tools, today: () => '2026-12-31', savedWay: () => 'key', wayTrouble: () => null,
       askerFor: () => { asked.askers += 1; return asker; },
+      relayAsker: () => { asked.askers += 1; return asker; },
       openPage: () => undefined,
       ...more,
       joined: {

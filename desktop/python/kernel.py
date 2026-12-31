@@ -159,6 +159,7 @@ def main():
 
     import cg
     from cg import link
+    from stages import Marks, what_is_left
 
     desk, seeds = Desk(pipe), Seeds(numpy, cv2)
     link.desk = desk
@@ -166,11 +167,17 @@ def main():
     room = types.ModuleType('cells')
     sys.modules['cells'] = room
     room.__dict__.update(cg=cg, np=numpy, numpy=numpy, cv2=cv2)
-    work = os.getcwd()
+    work, marks = os.getcwd(), Marks(room)
     threading.Thread(target=end_with, args=(os.getppid(),), daemon=True).start()
     pipe.tell({'is': 'ready'})
     while True:
         message, _ = pipe.hear()
+        if message['is'] == 'back':
+            pipe.tell({'is': 'back', 'ok': marks.go_back(message['cell'])})
+            continue
+        is_stage = message.get('stage') is True
+        if is_stage:
+            marks.take(message['cell'])
         code, name = message['code'], f'<cell {message["cell"]}>'
         linecache.cache[name] = (len(code), None, code.splitlines(True), name)
         desk.begin()
@@ -190,6 +197,9 @@ def main():
         printed.flush()
         with pipe.lock:
             desk.is_open = False
+        if is_stage and why is None:
+            left, jpeg = what_is_left(code, room.__dict__)
+            pipe.tell({'is': 'left', **left}, *([jpeg] if jpeg else []))
         pipe.tell({'is': 'done', 'cell': message['cell'], 'ok': why is None, 'ms': round(ms, 2), 'printed': printed.many, **({'why': why} if why else {}), **desk.said})
 
 

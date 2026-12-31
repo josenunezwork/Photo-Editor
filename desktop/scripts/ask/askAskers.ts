@@ -50,13 +50,16 @@ function kept(send: ChainPorts['ask']): { readonly ask: ChainPorts['ask']; reado
   };
 }
 
+/** How much the large model thinks before it answers. `medium` is for one that writes whole programs. */
+export type WriterEffort = 'low' | 'medium';
+
 /** The signed-in `claude` command. `desk`: a folder of this run alone. */
-export function planAsker(desk: string): Asker {
-  const send = askClaude({ asker: null, env: {}, desk, effort: 'low', purse: new Purse(join(desk, 'none.jsonl'), { claude: 0, pictures: 0 }) });
+export function planAsker(desk: string, effort: WriterEffort = 'low'): Asker {
+  const by = (how: WriterEffort): ChainPorts['ask'] => askClaude({ asker: null, env: {}, desk: join(desk, how), effort: how, purse: new Purse(join(desk, 'none.jsonl'), { claude: 0, pictures: 0 }) }), sends = { small: by('low'), large: by(effort), lead: by(effort) };
   let hasAnswered = false;
   const { ask, fail, trouble } = kept(async (one, signal) => {
     const late = AbortSignal.timeout(ASK_MS), model = modelOf(one.model);
-    try { const { ms, text } = await send(one, AbortSignal.any([signal, late])); hasAnswered = true; return { text, ms, usd: 0 }; } catch (error) {
+    try { const { ms, text } = await sends[one.model](one, AbortSignal.any([signal, late])); hasAnswered = true; return { text, ms, usd: 0 }; } catch (error) {
       if (signal.aborted) throw error;
       fail(late.aborted ? 'timeout' : planTrouble(error, model));
       throw error instanceof NoAnswer ? error : new NoAnswer('The claude command gave no answer.');
@@ -72,7 +75,7 @@ function planTrouble(error: unknown, model: string): Trouble {
 }
 
 /** The key, with one purse for the writer and for all who look. */
-export function keyAsker(key: string, mostUsd: number, deps: KeyDeps, desk: string): Asker {
+export function keyAsker(key: string, mostUsd: number, deps: KeyDeps, desk: string, effort: WriterEffort = 'low'): Asker {
   const purse = new WishPurse(mostUsd);
   let count = 0, isGuess = false;
   const jpeg = async ({ data, height, width }: Pixels): Promise<KeyContent> => {
@@ -84,7 +87,7 @@ export function keyAsker(key: string, mostUsd: number, deps: KeyDeps, desk: stri
   };
   const { ask, fail, trouble } = kept(async ({ model, page, pictures, words }, signal) => {
     const from = Date.now(), content = inPlaces(words, await Promise.all(pictures.map(jpeg)));
-    const got = await askByKey(deps, key, { model: modelOf(model), effort: 'low', system: page, content }, purse, signal, ASK_MS);
+    const got = await askByKey(deps, key, { model: modelOf(model), effort: model === 'large' ? effort : 'low', system: page, content }, purse, signal, ASK_MS);
     if (got.is === 'answer') return { text: got.text, usd: got.usd, ms: Date.now() - from };
     if (got.usd > 0) isGuess = true;
     signal.throwIfAborted();

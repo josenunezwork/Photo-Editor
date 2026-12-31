@@ -10,6 +10,8 @@ export interface PictureTold extends Shown { /** The cell's word for it, to be h
 export interface KernelCall { readonly tool: string; readonly args: unknown; readonly pictures: readonly PictureTold[]; /** Has the pixels sent up, once. */ readonly pixels: () => Promise<readonly Block[]> }
 export type KernelAnswer = { readonly ok: true; readonly value: unknown; readonly blocks: readonly Uint8Array[] } | { readonly ok: false; readonly why: string };
 export interface CellView extends Shown { readonly at: readonly number[]; readonly scale: number; readonly jpeg: Block }
+/** What a stage left in memory: every name with what it is, and a small picture of the last one that can be seen. */
+export interface StageLeft { readonly names: readonly (readonly [name: string, what: string])[]; readonly seen: (Shown & { readonly name: string; readonly isMask: boolean; readonly jpeg: Block }) | null }
 export type Stopped = 'time' | 'memory' | 'crash';
 export interface CellEnd {
   /** Null where the cell ran to its end, in an error or not. After any other end the process is gone. */
@@ -22,15 +24,19 @@ export interface CellEnd {
   readonly goals: readonly string[] | null;
   readonly asked: string | null;
   readonly finished: { readonly files: readonly string[]; readonly note: string } | null;
+  /** Of a stage that ran to its end without an error. */
+  readonly left: StageLeft | null;
 }
 export interface Kernel {
   readonly isOver: () => boolean;
   /** One cell at a time. */
-  readonly run: (cell: number, code: string, limits: CellLimits, serve: (call: KernelCall, signal: AbortSignal) => Promise<KernelAnswer>) => Promise<CellEnd>;
+  readonly run: (cell: number, code: string, limits: CellLimits, serve: (call: KernelCall, signal: AbortSignal) => Promise<KernelAnswer>, isStage?: boolean) => Promise<CellEnd>;
+  /** To the memory as it was before that stage. False where it cannot be said for sure: then the cells before it have to run in a new process. */
+  readonly goBack: (cell: number) => Promise<boolean>;
   readonly close: () => Promise<void>;
 }
 
-const START_MS = 60_000, LOOK_MS = 250, MOST_PRINTED = 250_000, MOST_VIEWS = 6, MOST_JPEG = 20_000_000, MOST_PIXELS = 200_000_000, MOST_PICTURES = 4;
+const START_MS = 60_000, LOOK_MS = 250, MOST_PRINTED = 250_000, MOST_VIEWS = 6, MOST_JPEG = 20_000_000, MOST_PIXELS = 200_000_000, MOST_PICTURES = 4, MOST_NAMES = 60, BACK_MS = 30_000;
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
 const isText = (value: unknown): value is string => typeof value === 'string';
 
@@ -44,6 +50,10 @@ function picturesOf(value: unknown): readonly PictureTold[] {
 function viewOf({ at, height, scale, width }: Message, [jpeg]: readonly Block[]): CellView {
   if (!jpeg || jpeg.length > MOST_JPEG || !isCount(width) || !isCount(height) || typeof scale !== 'number' || !Array.isArray(at) || at.length !== 4 || !at.every((one): one is number => Number.isSafeInteger(one))) throw new Error('A view cannot be read.');
   return { width, height, at, scale, jpeg };
+}
+function leftOf({ height, isMask, name, names, width }: Message, [jpeg]: readonly Block[]): StageLeft {
+  const all = Array.isArray(names) ? names.filter((one): one is [string, string] => Array.isArray(one) && one.length === 2 && one.every(isText)).slice(0, MOST_NAMES) : [];
+  return { names: all, seen: jpeg && jpeg.length <= MOST_JPEG && isCount(width) && isCount(height) && isText(name) ? { name, isMask: isMask === true, width, height, jpeg } : null };
 }
 function finishedOf(value: unknown): CellEnd['finished'] {
   if (!isRecord(value) || !Array.isArray(value.files)) return null;
@@ -94,9 +104,16 @@ export async function startKernel(folder: string, env?: string): Promise<Kernel>
   return {
     isOver: () => isOver,
     close: async () => { if (!isOver) await kill(); },
-    run: (cell, code, limits, serve) => new Promise((done) => {
+    goBack: (cell) => new Promise((done) => {
+      if (isOver) { done(false); return; }
+      const end = (isBack: boolean): void => { clearTimeout(timer); hear = null; leave = null; done(isBack); }, timer = setTimeout(() => { void kill(); }, BACK_MS);
+      leave = () => { end(false); };
+      hear = ({ is, ok }) => { if (is === 'back') end(ok === true); };
+      tell({ is: 'back', cell });
+    }),
+    run: (cell, code, limits, serve, isStage = false) => new Promise((done) => {
       const views: CellView[] = [], serving = new AbortController();
-      let printed = '', stopped: Stopped = 'crash', sent: ((blocks: readonly Block[]) => void) | null = null, isLooking = false;
+      let left: StageLeft | null = null, printed = '', stopped: Stopped = 'crash', sent: ((blocks: readonly Block[]) => void) | null = null, isLooking = false;
       const stop = (why: Stopped): void => { stopped = why; void kill(); }, clock = workClock(limits.ms, () => { stop('time'); });
       const looks = setInterval(() => {
         if (isLooking) return;
@@ -106,7 +123,7 @@ export async function startKernel(folder: string, env?: string): Promise<Kernel>
       const end = (of: Pick<CellEnd, 'stopped' | 'why'> & Partial<CellEnd>): void => {
         const ms = clock.rest();
         clearInterval(looks); hear = null; leave = null; serving.abort();
-        done({ printed, views, ms, goals: null, asked: null, finished: null, ...of });
+        done({ printed, views, ms, goals: null, asked: null, finished: null, left, ...of });
       };
       leave = () => {
         const over = { time: `The cell ran over its ${limits.ms / 1000} seconds and was stopped.`, memory: `The cell took more than its ${limits.mb} MB of memory and was stopped.`, crash: reason() };
@@ -128,13 +145,14 @@ export async function startKernel(folder: string, env?: string): Promise<Kernel>
         const { args, asked, call, goals, is, text, tool, why } = message;
         if (is === 'printed') { if (isText(text) && printed.length < MOST_PRINTED) printed += text; }
         else if (is === 'view') { if (views.length < MOST_VIEWS) views.push(viewOf(message, blocks)); }
+        else if (is === 'left') left = leftOf(message, blocks);
         else if (is === 'call' && isText(tool)) void answer(call, { tool, args, pictures: picturesOf(message.pictures) });
         else if (is === 'pictures') { sent?.(blocks); sent = null; }
         else if (is === 'done') end({ stopped: null, why: isText(why) ? why : null, goals: Array.isArray(goals) ? goals.filter(isText) : null, asked: isText(asked) ? asked : null, finished: finishedOf(message.finished) });
         else throw new Error('The Python said something unknown.');
       };
       if (isOver) { leave(); return; }
-      tell({ is: 'cell', cell, code });
+      tell({ is: 'cell', cell, code, ...(isStage ? { stage: true } : {}) });
       clock.goOn();
     }),
   };

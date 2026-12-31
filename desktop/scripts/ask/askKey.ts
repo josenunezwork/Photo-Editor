@@ -3,6 +3,9 @@ import { takeSecrets } from '../askHarness/chainPorts';
 
 export const KEY_PLACE = 'ANTHROPIC_API_KEY';
 
+/** Made up: what a relay on this computer is told in the place of a key. */
+export const RELAY_KEY = 'sk-ant-test-made-up-key-0000';
+
 const KEY = /sk-ant-[\w-]*/giu;
 export const holdsKey = (text: string): boolean => text.search(KEY) >= 0;
 export const withoutKeys = (text: string): string => text.replace(KEY, '[key]');
