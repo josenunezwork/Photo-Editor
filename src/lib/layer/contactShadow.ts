@@ -229,8 +229,6 @@ function lowerOutline(footprint: readonly Spot[]): Spot[] {
     const column = Math.min(FOOT_COLUMNS - 1, Math.floor((point.x - minX) / step));
     const known = lowest[column];
     if (!known || point.y > known.y) lowest[column] = point;
-    // The outer ends of a level edge, not their column's first sample.
-    else if (point.y === known.y && column === FOOT_COLUMNS - 1) lowest[column] = point.x > known.x ? point : known;
   }
   return lowest.filter((spot) => spot !== undefined);
 }

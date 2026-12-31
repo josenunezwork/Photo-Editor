@@ -23,7 +23,14 @@ const badge = (document: Document, words: string): Document => {
 it('leaves an own pasted picture when another pasted picture of the same size is given at its place', () => {
   const own = pasted('a'.repeat(64)), given = putOnPhoto(withLayers(photo(), pasted('b'.repeat(64))), read), document = withLayers(photo(), own);
   expect(documentWithPutOn(document, given).document.layers.map(({ id }) => id)).toContain(own.id);
-  expect(effectOfPutOn(document, given)).toEqual({ goes: [], covered: ['Pasted Image'] });
+  expect(effectOfPutOn(document, given)).toEqual({ goes: [], covered: ['Pasted Image'], partly: [] });
+});
+
+it('names an own picture that is covered in part, and not one whose corner is only touched', () => {
+  const given = putOnPhoto(withLayers(photo(), pasted('b'.repeat(64))), read);
+  const at = (x: number, y: number) => effectOfPutOn(withLayers(photo(), { ...pasted('a'.repeat(64)), offset: { x, y } }), given);
+  expect(at(340, 560)).toEqual({ goes: [], covered: [], partly: ['Pasted Image'] });
+  expect(at(340, 260)).toEqual({ goes: [], covered: [], partly: [] });
 });
 
 it('still replaces the very same picture at the same place', () => {

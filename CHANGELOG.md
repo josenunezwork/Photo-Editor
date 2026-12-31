@@ -50,6 +50,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - When the time for a hard wish runs out, you get what was saved, with a word that it is not finished.
 - Many versions from one layered file come as pictures. Ask for the layered files too if you want them.
 
+#### Saving, projects and Ask in the app
+- Export, Save, Save Version, Ask and a click on another tab wait until a heal that you just let go is finished. Before, the file could hold a smear instead of the healed place. When it takes a moment, the app says so.
+- **Give This Edit to…** also names what gets partly covered, the photos it could not look at, and linked files whose old price may stay. **Show all** opens the whole list.
+- A step recorded from a filter says its size in pixels, such as "Gaussian blur 24 px", because that size stays the same on every photo.
+- Wishes joined by "&" are all done when the sentence ends with ", leaving the background alone". Before, nothing was drafted.
+
 ### The night to 25 December (2026-12-25)
 
 #### Layers and light
