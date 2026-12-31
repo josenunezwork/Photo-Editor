@@ -2,19 +2,15 @@
  * The lines that run through a hole, and the grounds on either side of them: a wall and its floor, a table and what stands
  * behind it. All that is told of light or filled there is told of each ground by itself, for what is right for the one is a patch on the other.
  */
-import { boxOfValue } from '@/lib/pixelOps/stepsToValue';
-
 import { carriedThrough } from './carriedEdges';
-import { Reader, arcPose, outlinesOf, raysAt, smallCopy, type Color, type Point, type Ray, type SmallCopy } from './edgeRays';
+import { Reader, arcPose, outlinesOf, raysAt, type Color, type Point, type Ray, type SmallCopy } from './edgeRays';
 import { stripBetween, stripTo, type End, type Strip } from './edgeStrips';
-import { FILL_HOLE, FILL_KNOWN } from './fillRoles';
+import { FILL_KNOWN } from './fillRoles';
 import type { TextureFillImage } from './textureFill';
 
 /** So many cells to each side of an edge its grounds are compared, and how far apart one ground may lie from itself. */
 const WIDE = 48;
 const SAME_GROUND = 1;
-/** A hole narrower than this has no room for a line to go wrong in. */
-const NARROW = 24;
 /** Two edges no more than so many cells apart that run alike (the cosine between them) are those of one bar. */
 const BAR = 12, PARALLEL = 0.985;
 
@@ -94,7 +90,7 @@ export function pathsOf(image: TextureFillImage, state: Uint8Array, small: Small
 }
 
 /** Which side of the lines every pixel lies on: 0 where that is not known, else the number of its part. */
-export function partsOf(small: SmallCopy, width: number, height: number, paths: readonly Path[]): Uint8Array {
+export function partsOf(small: SmallCopy, width: number, height: number, paths: readonly Path[]): Uint8Array<ArrayBuffer> {
   const { f, x0, y0, w, h } = small;
   const own = new Uint8Array(width * height);
   if (paths.length === 0) return own;
@@ -175,13 +171,4 @@ export function drawLines({ data, height, width }: TextureFillImage, state: Uint
     state[q] = FILL_KNOWN;
     for (let c = 0; c < 3; c += 1) data[q * 4 + c] = color[c]!;
   });
-}
-
-/** `state`: the hole that is drawn into, where it is wider than the one the lines were read at. The grounds that meet in the hole: for each pixel the number of its ground, 0 where that is not known, and the lines between them. Null where all is one ground. */
-export function groundsOf(image: TextureFillImage, roles: Uint8Array, state = roles): { readonly own: Uint8Array; readonly lines: readonly Path[] } | null {
-  const box = boxOfValue(roles, FILL_HOLE, image.width);
-  if (!box || Math.min(box[2] - box[0], box[3] - box[1]) < NARROW) return null;
-  // A border or a strip between the two has a second edge: all lines are drawn, whether another ground begins there or not.
-  const small = smallCopy(image, roles, { x0: box[0], y0: box[1], x1: box[2], y1: box[3] }), lines = pathsOf(image, state, small).filter(({ leaves }) => !leaves), between = lines.filter(({ parts }) => parts);
-  return between.length ? { own: partsOf(small, image.width, image.height, between), lines } : null;
 }

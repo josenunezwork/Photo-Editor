@@ -2,6 +2,7 @@ import { setBarsAside } from '@/lib/fill/bareBars';
 import { isLargerBetter } from '@/lib/fill/betterFill';
 import { carryLight } from '@/lib/fill/carriedLight';
 import { fillContentAware, holesOf, viewForIdea } from '@/lib/fill/contentAwareFill';
+import { groundStep, type GroundAsk } from '@/lib/fill/groundStep';
 import { pictureOf } from '@/lib/fill/holeView';
 import { fillLarge } from '@/lib/fill/largeFill';
 import { fillSmooth } from '@/lib/fill/smoothFill';
@@ -12,7 +13,7 @@ import { loadTextureFillWasm } from '@/lib/fill/textureFillWasm';
 import { ownFillMargin, type SelectionFillIdea, type SelectionFillOther, type SelectionFillWorkerRequest, type SelectionFillWorkerResponse } from './selectionFillWorkerProtocol';
 
 const scope = self as unknown as {
-  onmessage: ((event: MessageEvent<SelectionFillWorkerRequest | SelectionFillIdea | SelectionFillOther>) => void) | null;
+  onmessage: ((event: MessageEvent<SelectionFillWorkerRequest | SelectionFillIdea | SelectionFillOther | GroundAsk>) => void) | null;
   postMessage: (message: SelectionFillWorkerResponse, transfer?: Transferable[]) => void;
 };
 
@@ -50,6 +51,11 @@ scope.onmessage = async (event) => {
   const { kind, width, height, pixels, state, takesIdea, way } = event.data;
   try {
     let image = { width, height, data: new Uint8ClampedArray(pixels) } as TextureFillImage, roles: Uint8Array = kind === 'healing' ? setBarsAside(image, new Uint8Array(state)) : new Uint8Array(state);
+    if (event.data.kind === 'grounds') {
+      const found = groundStep(image, roles, event.data.into);
+      scope.postMessage({ kind: 'grounds', found }, found ? Object.values<Uint8Array<ArrayBuffer> | Uint8ClampedArray<ArrayBuffer>>({ ...found }).map(({ buffer }) => buffer) : []);
+      return;
+    }
     let whole = (own: Uint8ClampedArray): Uint8ClampedArray => own;
     if (way === 'own') ({ image, roles, whole } = ownPart(image, roles));
     const native = await loadTextureFillWasm();
