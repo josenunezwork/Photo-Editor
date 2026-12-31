@@ -188,6 +188,13 @@ const NEAR = 3, EACH_STEP = 4;
 const ALIKE = 60;
 /** From this cover on a pixel is all thing. */
 const SOLID = 250 / 255;
+/** A ground with so much of a tint, of 255, tells how much of it can be in a pixel at the most; a photo's grain is so large. */
+const TINTED = 12, GRAIN_OF_TINT = 3;
+/** So much of the ground a pixel of the rim holds at the most: with more taken out it would get the opposite of the ground's tint, and the pale rim of a shade before a pink wall came out green. */
+function mostGround(pixel: readonly number[], thing: readonly number[], ground: readonly number[]): number {
+  const way = [ground[0]! - ground[1]!, ground[2]! - ground[1]!] as const, long = Math.hypot(...way), tint = (of: readonly number[]): number => ((of[0]! - of[1]!) * way[0] + (of[2]! - of[1]!) * way[1]) / Math.max(1, long), its = tint(pixel), own = tint(thing);
+  return long < TINTED || long - own < TINTED ? 1 : Math.min(1, Math.max(0, (its - Math.min(its, own) + GRAIN_OF_TINT) / (long - own)));
+}
 /** The thing by itself, as large as the mask's window: where its rim still holds some of the ground behind it, that is taken out. */
 export function withoutGround(photo: Picture, cover: Cover, size: Size, from: Box): Uint8ClampedArray<ArrayBuffer> {
   const { height, width } = size, { data } = photo, out = new Uint8ClampedArray(cover.length * 4), at = (p: number): number => ((Math.floor(p / width) + from.top) * photo.width + p % width + from.left) * 4;
@@ -225,8 +232,9 @@ export function withoutGround(photo: Picture, cover: Cover, size: Size, from: Bo
       continue;
     }
     if (share === null || share >= 1) continue;
+    const less = Math.min(1 - share, thing ? mostGround([data[a]!, data[a + 1]!, data[a + 2]!], thing.map((sum) => sum / thing[3]!), ground.map((sum) => sum / ground[3]!)) : 1);
     // With a color to go to, the share of the ground is replaced by it; in a hair or a thread there is none, and the ground is reckoned out.
-    for (let c = 0; c < 3; c += 1) { const b = ground[c]! / ground[3]!; out[to + c] = thing ? data[a + c]! + (1 - share) * (thing[c]! / thing[3]! - b) : (data[a + c]! - (1 - share) * b) / Math.max(0.2, share); }
+    for (let c = 0; c < 3; c += 1) { const b = ground[c]! / ground[3]!; out[to + c] = thing ? data[a + c]! + less * (thing[c]! / thing[3]! - b) : (data[a + c]! - (1 - share) * b) / Math.max(0.2, share); }
   }
   return out;
 }
