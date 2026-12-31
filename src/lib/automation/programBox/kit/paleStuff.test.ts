@@ -39,3 +39,8 @@ describe('a label on a thing that gets a new color', () => {
     expect(lightAt(made, 60, 42)).toBeLessThan(lightAt(worn, 60, 42) - 20);
   });
 });
+
+it('leaves a gray wall in the opening of a pink collar alone, where the cut took it along and the photo spread some pink over it', () => {
+  const photo = knit((x, y) => (Math.hypot(x - 60, y - 40) < 22 ? 150 : null), (x, y) => ((x + y) % 2 ? 0.1 : 0.02)), made = recolor(photo, '#a9cde8');
+  for (let y = 24; y < 56; y += 1) for (let x = 48; x < 72; x += 1) { const at = (y * WIDTH + x) * 4; for (let c = 0; c < 3; c += 1) expect(made.data[at + c]).toBe(photo.data[at + c]); }
+});
