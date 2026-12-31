@@ -1,6 +1,6 @@
 /**
  * The light on a surface and its own color, taken apart and put together again. A shading is a mask of light alone: FULL where the surface lies in
- * full light, on its lit side, and each step of it the same share of light less or more, so that a color laid under it is that many times darker or lighter.
+ * its usual light, and each step of it the same share of light less or more, so that a color laid under it is that many times darker or lighter.
  */
 import { asCover, isCoverGrid } from '@/lib/automation/programBox/kit/grids';
 import { Mask, maskOf } from '@/lib/automation/programBox/kit/maskOf';
@@ -9,7 +9,7 @@ import { eachWithLight } from '@/lib/automation/programBox/kit/surface';
 import { thingTone } from '@/lib/automation/programBox/kit/thingTone';
 import { linearRgbToOklab, linearToSrgb, SRGB8_TO_LINEAR as LINEAR } from '@/lib/marketplace/color';
 
-/** Half of what a mask holds: the folds and the shade of a surface lie below it, and only a gleam above. */
+/** Half of what a mask holds: the folds and the shade of a surface lie below it, its lit side and a gleam above. */
 const FULL = 128;
 /** A color under a shading, and the color that gives a pixel under it: for each shading and each value of red, green or blue. */
 const LAID = new Uint8Array(65_536), BACK = new Uint8Array(65_536);
@@ -28,6 +28,8 @@ const labOf = (r: number, g: number, b: number): readonly [number, number, numbe
 
 /** So many pixels tell the color of a surface, and so many of them, in shares, are no lighter than its lit side, as the kit tells that side; a pixel that is at least so solid is whole. */
 const SAMPLES = 24_000, LIT = 0.98, WHOLE = 200;
+/** Half of a surface lies in more light than this and half in less: in that light its color is the one a person names, and a new color laid under its light comes out as it was asked for. */
+const USUAL = 0.5;
 /** Under print the light is that of the cloth around it, carried over in cells of so many pixels. */
 const CELL = 4;
 /** Up to this many pixels on its shorter side the kit looks around a pixel for its light as far as a share of that side, and no farther beyond (kit/surface.ts): a larger surface is read on a copy no larger than this, so that the same share of it lies around each pixel as in a small one, in a part of the time. */
@@ -133,9 +135,9 @@ function lightAlone(of: Picture, mask: unknown, call: string): Uint8Array {
   let holes = 0;
   eachWithLight(part, (r, g, b, into, at) => { into[at] = lightOf(r, g, b); into[at + 1] = isOwn(r, g, b); }, lit, (pixel, own, at, around) => { if (own[at + 1]) { light[pixel] = around; rest[pixel] = own[at]! - around; isKnown[pixel] = 1; } else holes += 1; });
   creasesBack(light, rest, isKnown, w, h);
-  // The lit side of the surface, the light that nearly all of it stays under, is told as FULL: in that light a color is its own.
+  // The usual light of the surface is told as FULL: in that light a color is its own.
   const every = Math.max(1, Math.floor(light.length / SAMPLES)), soft = Float32Array.from({ length: Math.ceil(light.length / every) }, (_, n) => (isKnown[n * every] ? light[n * every]! : -1)).filter((one) => one >= 0).sort();
-  const full = SHOWN[stepOf(soft[Math.min(soft.length - 1, Math.floor(soft.length * LIT))] ?? lit)]!, told = Float32Array.from(SHOWN, (shown) => (full ? Math.min(254.5, Math.max(1, Math.round(FULL * shown / full * TOLD) / TOLD)) : FULL));
+  const full = SHOWN[stepOf(soft[Math.min(soft.length - 1, Math.floor(soft.length * USUAL))] ?? lit)]!, told = Float32Array.from(SHOWN, (shown) => (full ? Math.min(254.5, Math.max(1, Math.round(FULL * shown / full * TOLD) / TOLD)) : FULL));
   for (let q = 0; q < light.length; q += 1) light[q] = isKnown[q] ? told[stepOf(light[q]!)]! : 0;
   // Under print the light is that of the cloth around it; and read between the pixels of a small copy, every one of them needs a light.
   if (holes || less > 1) {
@@ -152,21 +154,21 @@ function lightAlone(of: Picture, mask: unknown, call: string): Uint8Array {
     for (let x = 0, p = (v + box.top) * width + box.left; x < wide; x += 1, p += 1) {
       const solid = cover ? cover[p]! : 255, left = lefts[x]!, here = line[left]! + (line[left + 1]! - line[left]!) * shares[x]!;
       if (!solid || !data[p * 4 + 3] || !here) continue;
-      // Between 1 and 254.5 as every light is told, a half up or down still is a step of the mask. Under print the light is only carried over: there it is at least what the print itself shows, for nothing is lighter than white in its light.
-      const at = p * 4, r = data[at]!, g = data[at + 1]!, b = data[at + 2]!, given = (here + mixed(p) + 0.5) | 0, least = ((FULL * Math.max(r, g, b) + 254) / 255) | 0, lightStep = least > given && !isOwn(r, g, b) ? least : given;
+      // Between 1 and 254.5 as every light is told, a half up or down still is a step of the mask. And it is at least what the pixel itself shows, for nothing is lighter than white in its light: so the color under it never burns out, and the picture comes back.
+      const at = p * 4, r = data[at]!, g = data[at + 1]!, b = data[at + 2]!, given = (here + mixed(p) + 0.5) | 0, least = ((FULL * Math.max(r, g, b) + 254) / 255) | 0, lightStep = Math.max(least, given);
       out[p] = solid === 255 ? lightStep : Math.round(FULL + (lightStep - FULL) * solid / 255);
     }
   }
   return out;
 }
 
-/** The light alone on a surface, as a mask: 128 where the picture, or what a `mask` covers of it, lies in full light, on its lit side, less in its folds and shade, and more, up to 255 for twice the light, only where it gleams; the color of the surface, a print on it and its fine grain are not in it, and what the mask leaves out is 128. */
+/** The light alone on a surface, as a mask: 128 where the picture, or what a `mask` covers of it, lies in its usual light, less in its folds and shade, and more, up to 255 for twice the light, on its lit side and where it gleams; the color of the surface, a large print on it and its fine grain are not in it, small specks and coarse threads leave a trace, and what the mask leaves out is 128. */
 function shadingOf(picture: Picture, mask?: unknown): Mask {
   const of = pictureIn(picture, 'shadingOf(picture, mask)');
   return new Mask(of, lightAlone(of, mask, 'shadingOf(picture, mask)'));
 }
 
-/** The picture with its light taken out, where a `mask` covers it or all of it: the surface in its own even color, with its print and its fine grain, as it looks on its lit side; `relit` with the `shadingOf` the same picture and mask makes the picture of it again. */
+/** The picture with its light taken out, where a `mask` covers it or all of it: the surface in its own even color, with its print and its fine grain, as it looks in its usual light; `relit` with the `shadingOf` the same picture and mask makes the picture of it again. */
 function flatColor(picture: Picture, mask?: unknown): Picture {
   const of = pictureIn(picture, 'flatColor(picture, mask)'), { data } = of, shade = lightAlone(of, mask, 'flatColor(picture, mask)'), out = data.slice();
   for (let p = 0, at = 0; p < shade.length; p += 1, at += 4) {
@@ -177,17 +179,37 @@ function flatColor(picture: Picture, mask?: unknown): Picture {
   return { ...of, data: out };
 }
 
-/** A picture of color with a light laid on it, as `shadingOf` gives one, a mask of the same size: each pixel as many times darker or lighter as the shading says there, 128 leaving it as it is, 64 half as light and 255 twice; so a new cloth takes the folds of the old one, and `relit(flatColor(picture), shadingOf(picture))` is the picture again to one step of 255, and to a few steps where the picture is burnt out to white. */
+/**
+ * A light cloth under a light that is more than its usual one would come out lighter than white, and its folds would be gone there. So where its lit side
+ * goes past white, what it gives at each value is drawn together from where that begins to matter, the more the farther it goes; where nothing goes past
+ * white, as when a picture is put together again, each value is what the shading says, to the step.
+ */
+function drawnTogether(of: Picture, shade: ArrayLike<number>): Uint8Array | null {
+  const { data } = of, counts = new Uint32Array(512);
+  let many = 0;
+  for (let p = 0, at = 0; p < shade.length; p += 1, at += 4) {
+    if (shade[p] === FULL || !data[at + 3]) continue;
+    counts[Math.min(511, Math.round(Math.max(data[at]!, data[at + 1]!, data[at + 2]!) * shade[p]! / FULL))]! += 1; many += 1;
+  }
+  let top = 0;
+  for (let sum = 0; top < 511 && sum + counts[top]! <= many * LIT; top += 1) sum += counts[top]!;
+  if (top <= 255) return null;
+  const from = 255 * 255 / top, room = 255 - from, long = top - from, bend = long * room / (long - room);
+  return Uint8Array.from({ length: 512 }, (_, value) => Math.min(255, Math.round(value <= from ? value : from + (value - from) / (1 + (value - from) / bend))));
+}
+
+/** A picture of color with a light laid on it, as `shadingOf` gives one, a mask of the same size: each pixel as many times darker or lighter as the shading says there, 128 leaving it as it is, 64 half as light and 255 twice; so a new cloth takes the folds of the old one, a light cloth too, whose lit side is held under white, and `relit(flatColor(picture), shadingOf(picture))` is the picture again to one step of 255. */
 function relit(colorPicture: Picture, shading: unknown): Picture {
   const call = 'relit(colorPicture, shading)';
   if (colorPicture instanceof Mask) throw new Error(`${call}: the picture of color comes first and the shading second; here a mask comes first.`);
   const of = pictureIn(colorPicture, call), { data } = of, own = shading instanceof Mask ? shading : asCover(shading);
   if (!own) throw new Error(`${call}: the shading is a mask as shadingOf gives it, or a grid {width, height, data} with one number for each pixel, 128 where the color stays as it is; this is ${said(shading)}.`);
   if (own.width !== of.width || own.height !== of.height) throw new Error(`${call}: the color picture is ${sizeText(of)} and the shading ${sizeText(own)}. They must be of one size: bring the color picture to the size of the shading first.`);
-  const shade = own.data, out = data.slice();
+  const shade = own.data, out = data.slice(), held = drawnTogether(of, shade);
   for (let p = 0, at = 0; p < shade.length; p += 1, at += 4) {
     const row = shade[p]! << 8;
     if (row === FULL << 8) continue;
+    if (held) { for (let c = 0; c < 3; c += 1) out[at + c] = held[Math.round(data[at + c]! * shade[p]! / FULL)]!; continue; }
     out[at] = LAID[row | data[at]!]!; out[at + 1] = LAID[row | data[at + 1]!]!; out[at + 2] = LAID[row | data[at + 2]!]!;
   }
   return { ...of, data: out };
