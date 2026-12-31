@@ -5,6 +5,7 @@ import { expect, it } from 'vitest';
 import { run } from '@/lib/automation/askRoad/kitRun.harness';
 import { photoChains, type ChainCommands } from '@/lib/automation/programBox/kit/photoChain';
 import { maskOf } from '@/lib/automation/programBox/kit/maskOf';
+import { fit } from '@/lib/automation/programBox/kit/fit';
 import { cut, fill, resize, type Picture } from '@/lib/automation/programBox/kit/pictures';
 import { recolor } from '@/lib/automation/programBox/kit/recolor';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
@@ -24,7 +25,7 @@ async function runLine(line: string, photos: readonly string[] = ['a.jpg'], more
   const kit = {
     files: { photos }, readPicture: (name: string) => Promise.resolve(name ? photo : null), savePicture: (picture: Picture, name: string) => { saved.push([name, picture]); }, seen,
     cutOut: () => Promise.resolve(thing('cutOut')()), traced: thing('traced'), partOf: thing('partOf'), recolor: (...given: Parameters<typeof recolor>) => { calls.push('recolor'); return 'data' in given[1] ? recolor(...given) : given[0]; }, newGround: same('newGround'), clear: (of: Picture) => Promise.resolve(same('clear')(of)), printOn: same('printOn'), write: same('write'), reword: same('reword'), turn: same('turn'), fixLight, cut,
-    newFile: ({ height, width }: { width: number; height: number }) => ({ add: (_: Picture, { name }: { name: string }) => { calls.push(name); }, draw: () => fill(width, height, '#ffffff') }), fill, resize, found: photos.length > 1 ? undefined : [0, 1, 2, 3].map((n) => ({ mask: Promise.resolve(maskOf(photo, places[n + 1])) })), stand: (of: Picture) => of, shadow: (of: Picture) => of, tallest: () => 2000, ...more,
+    newFile: ({ height, width }: { width: number; height: number }) => ({ add: (_: Picture, { name }: { name: string }) => { calls.push(name); }, draw: () => fill(width, height, '#ffffff') }), fill, resize, found: photos.length > 1 ? undefined : { length: 4, ...Object.fromEntries([1, 2, 3, 4].map((n) => [n, { mask: Promise.resolve(maskOf(photo, places[n])) }])) }, fit, stand: (of: Picture) => of, shadow: (of: Picture) => of, tallest: () => 2000, ...more,
   } as unknown as ChainCommands, { end, names } = photoChains(kit, (sentence) => { said.push(sentence); });
   await new makeFunction(...Object.keys(names), `"use strict";${line}`)(...Object.values(names));
   await end(() => false);
@@ -52,7 +53,7 @@ it('a logo that lies beside the photo is no photo of the wish', async () => {
 it('a thing that the photo ends at the bottom stands on that edge of a new picture', async () => {
   const stood = async (cutOff: readonly string[], then = ''): Promise<[Record<string, number>, string[]]> => {
     let where = {};
-    const { calls } = await runLine("photo.find('the pouch', [10, 10, 90, 90]).ground('#f6c445', {width: 1600, height: 1600})" + then, ['a.jpg'], { cutOut: () => Promise.resolve({ ...fill(200, 300, '#404040'), cutOff }), stand: (of: Picture, how: object) => { where = how; return of; } });
+    const { calls } = await runLine("photo.find('the pouch', [10, 10, 90, 90]).ground('#f6c445', {size: [1600, 1600]})" + then, ['a.jpg'], { cutOut: () => Promise.resolve({ ...fill(200, 300, '#404040'), cutOff }), stand: (of: Picture, how: object) => { where = how; return of; } });
     return [where, calls];
   };
   expect(await stood([])).toEqual([{ centerX: 800, foot: 1424, height: 1248 }, ['ground', 'shadow', 'thing']]);
@@ -172,7 +173,7 @@ it('every example that mixes lines and own code runs as it stands', async () => 
 it('places and masks of the given photo stay good behind a turn and in a new size', async () => {
   const share = async (program: string): Promise<number> => { const [one] = await all(`${NEWLY} const was = ${program}; const m = await was.find(at).mask, n = await was.find('the square', [[20, 15], [60, 15], [60, 45], [20, 45]]).mask; let both = 0, any = 0; for (let p = 0; p < m.data.length; p += 1) { both += Math.min(m.data[p], n.data[p]); any += Math.max(m.data[p], n.data[p]); } open(fill(100, 1, '#000000')).own((one) => { for (let x = 0; x < Math.round(both / any * 100); x += 1) one.data[x * 4] = 255; return one; }).say('Done.')`); let many = 0; for (let x = 0; x < 100; x += 1) if (pixel(one!, x, 0)[0]! > 200) many += 1; return many; };
   expect(await share('photo.turn(12)')).toBeGreaterThan(90);
-  expect(await share("photo.find(at).ground('#ffffff', {width: 200, height: 200})")).toBeGreaterThan(90);
+  expect(await share("photo.find(at).ground('#ffffff', {size: [200, 200]})")).toBeGreaterThan(90);
 });
 
 it('a ground and a new color may be a rule, and the parts of a new ground are handed back', async () => {
