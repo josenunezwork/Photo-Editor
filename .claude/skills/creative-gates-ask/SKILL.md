@@ -22,7 +22,7 @@ npm --silent run ask -- guide
 npm run ask -- line "photo.light(0.3)" --in photos/mug.jpg --out out/mug
 ```
 
-`guide` prints every step a line can take, with examples; `guide --types` prints only the steps. Write the line by that guide, never from memory. A line of front 4 is written by `guide --front 4` and run with `--front 4`: that front has photos as one set and recipes by name. `line` asks no model, sends nothing and costs nothing. Then read `out/mug/run.json`: a row a photo.
+`guide` prints every step a line can take, with examples; `guide --types` prints only the steps. Write the line by that guide, never from memory. A line of front 4 is written by `guide --front 4`, over a `look --front 4` into a folder of its own, and run with `--front 4`: that front has photos as one set and recipes by name, and its places count a larger picture. `line` asks no model, sends nothing and costs nothing. Then read `out/mug/run.json`: a row a photo.
 
 - **good**: made, and code found nothing against it.
 - **check**: made, and something stands out. Say what its row says. Never call such a photo right.
@@ -55,7 +55,7 @@ No recipe fits? Write the line as one function of the photo and its knobs, and i
 npm run ask -- line "(photo, knobs) => photo.light(knobs.by)" --set by=0.2 --in photos --out out/lighter
 ```
 
-Are they to look like one set? Then the line speaks of all of them, up to 8 at once: `photos.same({ground: '#f4f1ec', size: [1200, 1200], fills: 0.7, foot: 0.85, light: null})` with `--front 4`. A sheet of the finished ones is a second line over their folder:
+Are they to look like one set? Then the line speaks of all of them: `photos.same({ground: '#f4f1ec', size: [1200, 1200], fills: 0.7, foot: 0.85, light: null})` with `--front 4`. Over more than 8 it goes on by itself, a few photos first. A sheet of finished pictures is a line over their folder:
 
 ```sh
 npm run ask -- line "photos.sheet({columns: 2}).save('all.jpg')" --front 4 --in out/lighter --out out/sheet
