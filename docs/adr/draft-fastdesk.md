@@ -35,13 +35,46 @@ A fresh home of the app for each sitting of five, so the first wish of a sitting
 Also seen: a first wish in a fresh app kept what the small finder had found. joinround5 mended the same at the same place (114bcb5263); theirs stands.
 
 ## What came twice and is not mended
-**The coffee's far border in the mug** (`kit/keepOwn.ts`, `keepOwn`, the search on the copy, and the lines after "Back to full size"). When the model draws the coffee as an outline a little too small, the border found is 9 to 17 pixels short of the real one, and hard where the photo fades over about 8. The dark ring of the coffee and the wall in shadow are only some 15 levels of 255 apart there, and at that light the ring counts as wall. Two ways were tried and taken out: weighing each border pixel between the colors of the two sides (softer in places, new blocks in others), and learning the wall's colors only from beyond the unsure band (no change at all). What is likely needed: the hue decides in the dark, where light says nothing, and the search runs at full size within the band. More than half an hour, and it touches every thing that stays.
-
 **A thing that stood behind another, taken away** (`kit/commands.ts`, `clearHere`, with `withoutThing`). The net of the beige cap has a stepped edge where the pink cap stood behind it. Seen at four times its size, hardly at 100 %.
 
 **The candle's edge** (`recolor.ts`, `coverBy`): single pale dots or a blurred foot of the wick, seen enlarged only.
 
-**What makes the sofa slow** (`kit/keepOwn.ts`, `keepHues`). Its first line, `find(box, '#85877a').color('#A6492F', {keep: ['#c1b5a7', …]})`, takes 2 seconds and is nearly right; run again without a model it shows what is left: a few red spots at the folds of the throw, and, where the near-white of the wall was named to stay as well, pale green on the arm in the sun. For these the model cuts sofa, throw and table out with words (12 to 17 seconds) and types outlines. So the next gain is there: a named color that is none of what lies on the thing, the wall's, must keep nothing on it, and a spot of the thing's new color inside what stays goes with what is round it. The finder gives the throw no number; with one, this would fall away too.
-
 ## What is not proven in the app
 Mends 4 and 5 came after the last sitting. They are proven by tests and on the saved runs (the place that was claimed three times lies 95 % within the found sofa), not by a run. Two more sofas were tried with them, outside the fifteen: the first was the first wish of a fresh app without the mend of 114bcb5263, worked with the small finder's list and was stopped at step 14; the second ran into the money limit at step 5, and the app said that it had broken off.
+
+# The round after: the time of the small leftovers
+
+## What was found and mended
+1. **A spot of unclear hue is decided by the edges in the photo** (`kit/keepOwn.ts`, `keepHues`; `kit/acrossNoEdge.ts`). The red spots on the throw: beside green cloth the light throw is greenish itself, and its hue there really is nearer to the sofa's than to its own. The pale green arm: when the near-white of the wall is named to stay, cloth in the sun is three quarters of the way to it. Color cannot tell either. Light and glow run out slowly, and one stuff ends at an edge. So a piece whose border is no edge but a ramp is given back to the thing, and an unsure spot goes to the side from which clearly fewer edges have to be crossed. Only where the hues lie close: a navy bag with brass is told by hue as before.
+2. **Where a surface ends inside its vessel** (`kit/keepOwn.ts`, `toItsEdge`). After the search by color the edges move the border by at most 3 % of its length to each side, where they say it clearly and the color there does not lean the other way. Where the colors say nothing at all they decide alone, but only for what is at least as wide as high, as a surface lies; a wick stands and stays as named.
+3. **A small fault is mended by code first** (`kit/mendedThere.ts`, `askDesk/mendHere.ts`). When the close look confirms small faults and nothing else speaks against the picture, code mends them on a copy from what lies beside them, as one more program, and the close look sees that place again. Clean: the copy goes out. Not clean, or nothing clear to do: the copy is dropped and the model gets it back as before. A place wider than about 270 pixels is not tried.
+
+## The surface, on six pictures
+The true border was typed by eye; outlines were drawn 2.5 % too small, 1.8 % too large and shaky by 2 %. Wrong share of the surface in percent, mean of the three:
+
+| picture | as drawn | before | now |
+|---|---|---|---|
+| coffee in a green mug | 24.8 | 17.5 | 14.3 |
+| wax in a dark jar | 21.4 | 12.1 | 8.9 |
+| soil in a clay pot | 51.3 | 51.3 | 39.5 |
+| latte in a pale cup | 7.7 | 6.8 | 5.7 |
+| powder in a black jar | 11.5 | 6.6 | 6.0 |
+| black coffee in a dark mug | 21.0 | 17.6 | 12.1 |
+
+Better on each of the six by its mean, and 18.7 to 14.4 over all. Not better in each single case: the soil drawn too small stays as wrong as it was (64.7 after 63.5). Without the word of the color it was 13.8, and it took the pale lip of the mug for coffee: that was seen only by eye.
+
+## Run again without a model
+Thirty saved programs of the five photos. Candle 6, backpack 7, cap 5: the same, pixel for pixel. Mug 6: the coffee's border alone, 469 to 1,509 pixels. Sofa 6: about 1,800 pixels, the spots and the arm.
+
+## Two runs in the app
+| run | seen | checked | before (three runs) | cents | by eye at full size |
+|---|---|---|---|---|---|
+| sofa | 23.5 s | 30.7 s | 117, 122, 170 s | 9 | nearly: a pink spill of some 20 pixels on the wall at the left cushion, **not told** |
+| mug | 5.4 s | 41.8 s | 55, 64, 116 s | 10 | right; false mark "the coffee has turned greyer" |
+
+Ended there on the lead's word: backpack was not run, and one run each is no median.
+
+## What is weak
+- **The spill on the sofa** is not from the first line, which is clean there when run again. The model did not hand that in, looked, and typed three outlines for the pale tip of the cushion, over the wall. Both eyes passed the result. What is likely needed: what is joined by a typed outline ends at the edge in the photo as what stays does (`found.ts`, `join`), and a first line that is clean by measure is handed in at once: the person saw nothing for 23 seconds.
+- **The false mark on the mug** cost 24 of its 42 seconds. `staysAsItWas` (`askDesk/trueFaults.ts`) finds a changed patch of 8 pixels at the coffee's border and lets the word stand, though 96 % of what is not of the mug's hue there is as it was. A share would tell it; it was not done, for there are too few true cases to set it by.
+- **The mend by code has cleaned nothing in the app yet.** In the mug it was asked twice, for a place 580 pixels wide, and rightly did nothing. On saved pictures it took away three red spots of four on the sofa and left the fourth. Asked for a place with no fault, the front lip of the mug, it made it worse: only the close look stands before that.
