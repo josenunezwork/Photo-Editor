@@ -28,11 +28,10 @@ function slopesOf({ data, height, width }: Pixels): Slopes {
 }
 interface Point { readonly u: number; readonly v: number; readonly dx: number; readonly dy: number; readonly all: number }
 /** Edge pixels from all over the picture, the same ones each time. */
-function pointsOf({ height, width, x, y }: Slopes, most: number): Point[] {
+function pointsOf({ width, x, y }: Slopes, most: number): Point[] {
   const all: Point[] = [];
   for (let p = 0; p < x.length; p += 1) { const many = x[p]! ** 2 + y[p]! ** 2; if (many >= EDGE * EDGE) all.push({ u: p % width, v: Math.floor(p / width), dx: x[p]!, dy: y[p]!, all: many }); }
   const every = Math.max(1, all.length / most);
-  void height;
   return Array.from({ length: Math.min(most, all.length) }, (_, n) => all[Math.floor(n * every)]!);
 }
 /** 1 where both slope the same way and as much, 0 where they have nothing to do with each other. */
