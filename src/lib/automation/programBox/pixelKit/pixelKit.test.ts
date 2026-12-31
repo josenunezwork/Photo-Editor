@@ -61,6 +61,7 @@ describe('the deep floor put together', () => {
     expect(pixelAt(px['brightness']!(gray, 0.4) as Picture, 0, 0)[0]).toBeGreaterThan(128);
     expect(px['lighten']!('#808080', 0.2)).toMatch(/^#[0-9a-f]{6}$/u);
     expect(pixelAt(px['lighten']!(gray, 0.4) as Picture, 0, 0)[0]).toBeGreaterThan(128);
+    for (const name of ['lighten', 'darken', 'saturate']) expect(() => px[name]!(gray)).toThrow(`px.${name}(picture, 0.2)`);
     expect(pixelAt(px['darken']!(gray, 0.4) as Picture, 0, 0)[0]).toBeLessThan(128);
     expect(px['desaturate']!('#c02020', 1)).toMatch(/^#([0-9a-f]{2})\1\1$/u);
     const [r, g, b] = pixelAt(px['desaturate']!(red) as Picture, 1, 1);
