@@ -58,7 +58,7 @@ describe('photos taken out by Undo', () => {
     const { ProjectSnapshotCapacityError, assessProjectSnapshotCapacity, saveProjectDocumentSnapshotAtIdV1 } = await takenOut();
     estimate.mockResolvedValue({ quotaBytes: 10 * GiB, usageBytes: 10 * GiB });
     const { IndexedDbTileStore } = await import('@/lib/platform/tileStore');
-    const remove = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocument').mockRejectedValue(new Error('Busy.'));
+    const remove = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocuments').mockRejectedValue(new Error('Busy.'));
     expect((await assessProjectSnapshotCapacity(photo().document, 'editable')).decision).toBe('blocked');
     await expect(saveProjectDocumentSnapshotAtIdV1(photo(), 'library-doc-next')).rejects.toBeInstanceOf(ProjectSnapshotCapacityError);
     expect(remove).toHaveBeenCalledTimes(2);
@@ -123,7 +123,7 @@ describe('kept grid previews and photo storage', () => {
     estimate.mockResolvedValue(null);
     const { deleteProjectDocumentSnapshotStrict, withProjectSnapshotDeletionQueue } = await import('./projectDocuments');
     await deleteProjectDocumentSnapshotStrict('gone');
-    await withProjectSnapshotDeletionQueue(async (deleteNow) => { await deleteNow('drained'); });
+    await withProjectSnapshotDeletionQueue(async (deleteNow) => { await deleteNow(['drained']); });
     expect(store.deleted).toEqual(['gone', 'drained']);
   });
 });

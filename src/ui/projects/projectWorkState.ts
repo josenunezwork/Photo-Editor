@@ -3,8 +3,9 @@ import { projectMethodJobs } from '@/lib/automation/project/jobs/projectMethodCo
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { projectChangeName } from '@/lib/library/projectChangeNames';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
-import { diffProjectDeliveryState, readProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
-import { projectExportReceiptStatus, readProjectExportActivity, type ProjectExportReceipt, type ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
+import { diffProjectDeliveryState, loadProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
+import { loadLastProjectExport } from '@/lib/library/lastProjectExports';
+import { projectExportReceiptStatus, type ProjectExportReceipt, type ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -78,11 +79,12 @@ export async function readProjectWorkState(projectId: string): Promise<ProjectWo
   const waiting = jobs.length === 0 ? null
     : await resolveProjectWaitingReview(jobs, jobId => automationJobsDatabase.listItems(jobId), undefined, project, holds).catch(() => undefined);
   const tabs = useDocumentTabsStore.getState(), editor = useEditorStore.getState();
-  const delivery = diffProjectDeliveryState(documents, readProjectDeliveryHeads(id, createdAt));
-  const heads = readProjectDeliveryHeads(id, createdAt)?.heads ?? {};
+  const row = { projectId: id, projectCreatedAt: createdAt };
+  const [ledger, last] = await Promise.all([loadProjectDeliveryHeads(row), loadLastProjectExport(row)]);
+  // Unread is not "never exported": Ask must not say so.
+  if (ledger === undefined || last === undefined) throw new Error('What was exported from this project could not be read.');
+  const delivery = diffProjectDeliveryState(documents, ledger), heads = ledger?.heads ?? {};
   const changed = new Set(delivery.changedOrNew.map(ref => ref.id));
-  const last = readProjectExportActivity().filter(receipt => receipt.projectId === id && receipt.projectCreatedAt === createdAt)
-    .reduce<ProjectExportReceipt | null>((newest, receipt) => newest && newest.at >= receipt.at ? newest : receipt, null);
   const taken = newestTakenBackChange(id, createdAt), here = new Set(documents.map(ref => ref.id));
   return {
     projectId: id, name: project.name,
