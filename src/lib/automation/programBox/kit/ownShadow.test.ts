@@ -37,6 +37,16 @@ it('takes the shadow off a ground whose own light falls off, as deep as it was a
   expect(far).toBeLessThan(8);
 });
 
+it('finds the faint shadow far below a thing in the air, all of it, and takes no faint stain for one', () => {
+  const thing = { ...jar(), top: 40 }, blot = (across: number, down: number): Picture => { const width = across * 2, height = down * 2, data = new Uint8ClampedArray(width * height * 4); for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) data[(y * width + x) * 4 + 3] = 17 * Math.max(0, 1 - ((x - across) / across) ** 2 - ((y - down) / down) ** 2); return { width, height, left: 200 - across, top: 275 - down, data }; };
+  const made = ownShadow(photoOf(thing, blot(80, 18), () => 215), [thing]);
+  if (!('shadow' in made)) throw new Error(made.why);
+  const { data, left, top, width } = made.shadow, at = (x: number, y: number): number => data[((y - top) * width + x - left) * 4 + 3] ?? 0;
+  expect(at(200, 275)).toBeGreaterThan(9);
+  expect(Math.min(at(155, 275), at(245, 275))).toBeGreaterThan(5);
+  expect('why' in ownShadow(photoOf(thing, blot(20, 18), () => 215), [thing])).toBe(true);
+});
+
 it('says why where there is none, and where the ground is not plain', () => {
   const thing = jar(), why = (photo: Picture): string => { const made = ownShadow(photo, [thing]); return 'why' in made ? made.why : 'a shadow'; };
   expect(why(photoOf(thing, null, () => 220))).toMatch(/no shadow/u);
