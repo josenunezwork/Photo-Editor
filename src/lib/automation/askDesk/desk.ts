@@ -1,5 +1,5 @@
 /**
- * The desk of the free way (docs/adr/draft-freedesk.md): the model leads, and here stands what it has in its hands. `run` starts a
+ * The desk of the free way (docs/adr/2244-draft-hard-requests-are-worked-on-at-a-desk-that-the-model.md): the model leads, and here stands what it has in its hands. `run` starts a
  * program in the box, and what that keeps stays for the next one; `look` shows anything that is there; `finish` hands over, `ask` asks.
  * Our code chooses no step. It says plainly what happened, and checks what is handed over.
  */

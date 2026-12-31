@@ -3,6 +3,7 @@ import { bareGround } from './bareGround';
 import { keptParts, partsBack, type RecolorOptions } from './keptParts';
 import { ofMainColor, pictureIn } from './mainColor';
 import { thingTone } from './thingTone';
+import { paleStuff } from './paleStuff';
 import { isPart } from './partOf';
 import { byteOf, colorTable, middleOf } from './byColor';
 import { checkedPicture, readColor } from './pictures';
@@ -50,8 +51,8 @@ const carried = ({ cutOff, name }: Named): { readonly name?: string; readonly cu
   ...(cutOff === undefined ? {} : { cutOff }),
 });
 
-/** From this chroma on, in OKLab, a thing has a clear color; a pixel is wholly the thing's from this share of it on; and so much lighter than the middle of the thing, its own strength of color counts in full. */
-const COLORED = 0.05, BLENDED = 0.3, LIT = 0.1;
+/** From this chroma on, in OKLab, a thing has a clear color; a pixel begins to be the thing's from the first share of it on, for a JPEG spreads some of it over the wall beside it, and is wholly so from the second on; and so much lighter than the middle of the thing, its own strength of color counts in full. */
+const COLORED = 0.05, BLENDED = [0.12, 0.3] as const, /** A finish changes the white of a gleam, too. */ WITH_GLEAM = [0, 0.3] as const, LIT = 0.1;
 /** A thing of a pale or a dark color, still from this chroma on, has a color, too: only what lies on the other side of gray is no part of it, like the leather on a navy bag or the wax in a pale blue jar. */
 const /** Below this lightness a small difference is noise in the black, and no light that a new color should show as much. */ DIM = 0.35, LESS = 0.6, TINGED = 0.02, OTHER = -0.7, SAME = -0.2;
 /** Next to black one step of the 256 in a file is a large step in this lightness, and a black thing has only the blocks of its JPEG there: below TOE it goes on straight, so they stay as faint in the new color. `much`: 1 for a black thing, 0 for one on which black is another stuff. */
@@ -88,7 +89,7 @@ function recolorAlone(thing: Named, color: string, finish?: RecolorOptions['fini
     const from = colorAt(r, g, b), x = evenly(values[from]!, black), y = values[from + 1]!, z = values[from + 2]!, of = x / Math.max(meanL, 0.01);
     const share = isTinged ? (y * meanA + z * meanB) / strong / (strong * Math.min(1, Math.max(0.05, of))) : 1, aside = isColored ? 0 : Math.sqrt((y - meanA * of) ** 2 + (z - meanB * of) ** 2);
     const other = isColored && share > 0 ? Math.min(1, Math.max(0, (Math.abs(y * meanB - z * meanA) / (y * meanA + z * meanB) - TURNED[0]) / (TURNED[1] - TURNED[0]))) * Math.min(1, Math.max(0, (Math.hypot(y, z) - TELLS[0]) / (TELLS[1] - TELLS[0]))) : 0;
-    into[at] = x; into[at + 1] = Math.min(1, Math.max(0, isColored ? Math.min(1, share / BLENDED) * (1 - other) : Math.min((share - OTHER) / (SAME - OTHER), (PRINT[1] - aside) / (PRINT[1] - PRINT[0])))); into[at + 2] = y; into[at + 3] = z;
+    into[at] = x; into[at + 1] = Math.min(1, Math.max(0, isColored ? between(share, finish ? WITH_GLEAM : BLENDED) * (1 - other) : Math.min((share - OTHER) / (SAME - OTHER), (PRINT[1] - aside) / (PRINT[1] - PRINT[0])))); into[at + 2] = y; into[at + 3] = z;
   };
   // Cloth has no gleam, only a lit side: it is told by its threads.
   const { noise, rough: threads } = noiseOf(source, read, stepAt), pale = Math.min(1, Math.max(0, mean - PALE) / (WHOLLY * (1 - Math.min(1, Math.max(0, (threads - CLOTH[0]) / (CLOTH[1] - CLOTH[0]))) * SOONER))), lit = meanL + (end - meanL) * pale;
@@ -109,11 +110,12 @@ function recolorAlone(thing: Named, color: string, finish?: RecolorOptions['fini
     lights[n] = now; strengths[n] = (way?.texture ?? 1) * Math.min(most, Math.max(most * KEPT, (lightOf(x + 0.005) - lightOf(Math.max(0, x - 0.005))) / Math.min(0.01, x + 0.005)));
     noises[n] = 2 * (noise * stepAt(x)) ** 2; grains[n] = Math.min(1, stepAt(now) / Math.max(1e-6, strengths[n]! * stepAt(x)));
   }
-  const data = new Uint8ClampedArray(source.data.length), made = new Float64Array(3), { data: old } = source;
+  const data = new Uint8ClampedArray(source.data.length), made = new Float64Array(3), { data: old } = source, weaker = Math.min(1, strong / Math.max(1e-6, Math.hypot(targetA, targetB))), label = isColored ? paleStuff(source, (r, g, b) => { const from = colorAt(r, g, b); return [values[from]!, values[from + 1]!, values[from + 2]!]; }, [mean, meanA, meanB]) : null;
   eachWithLight(source, read, Math.max(lit, end), (pixel, numbers, from, around, spread) => {
     const at = pixel * 4, own = way ? notPrint(numbers[from + 1]!) : numbers[from + 1]!, r = old[at]!, g = old[at + 1]!, b = old[at + 2]!;
     data[at + 3] = old[at + 3]!;
-    if (own === 0) { data[at] = r; data[at + 1] = g; data[at + 2] = b; return; }
+    const stays = label?.[pixel] ?? 0;
+    if (own === 0 && stays === 0) { data[at] = r; data[at + 1] = g; data[at + 2] = b; return; }
     const x = numbers[from]!, y = numbers[from + 2]!, z = numbers[from + 3]!, place = Math.min(1, Math.max(0, around)) * LIGHTS, n = Math.floor(place), base = lights[n]! + (lights[n + 1]! - lights[n]!) * (place - n);
     // Texture goes along at its strength; noise only as far as this photo has it at that light. Next to white, both give way.
     const rough = (x - around) * strengths[n]! * (spread > 0 ? 1 - (1 - grains[n]!) * Math.min(1, noises[n]! / spread) : 1), room = Math.max(1e-6, 1 - base), light = Math.max(0, base + (rough > 0 ? rough * room / (room + rough) : rough));
@@ -126,6 +128,8 @@ function recolorAlone(thing: Named, color: string, finish?: RecolorOptions['fini
     // Between two steps of 256 a photo has both, mixed: rounded all one way, a soft light would show its steps.
     const mixed = noise > DRAWN ? ((Math.imul(pixel ^ (pixel >>> 13), 0x9e3779b1) ^ (pixel * 0x85ebca6b)) >>> 8) / 16_777_216 - 0.5 : 0;
     data[at] = r + (made[0]! - r) * own + mixed; data[at + 1] = g + (made[1]! - g) * own + mixed; data[at + 2] = b + (made[2]! - b) * own + mixed;
+    // A label on it keeps its light and its letters; what it took on of the old color is of the new one now, no stronger than it was.
+    if (stays > 0) { const took = Math.max(0, along), gets = Math.min(1, took) * weaker; oklabToRgb(x, y - meanA * took + targetA * gets, z - meanB * took + targetB * gets, shownFinely, made); for (let c = 0; c < 3; c += 1) data[at + c] = data[at + c]! + (made[c]! - data[at + c]!) * stays; }
   });
   return { width: source.width, height: source.height, left: source.left, top: source.top, data, ...carried(thing) };
 }
