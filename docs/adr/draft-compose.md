@@ -18,3 +18,8 @@ Additions only: a program that ran before runs as before. `FRONT.version` is 3.
 - A new step or a new kind of giver is one more row of the table, and shows at once where it does not go in.
 - A plain grid is the one form for pictures and masks, in and out, so a later bridge to other tools can stand on it.
 - Who follows pixels through `own` does so only through the kit's commands. A picture bent by the program's own code loses its places, and is told so.
+
+## What the trial showed
+Twelve wishes that no example is near to, written down before the guide was changed and judged by eye, with a small model: 9 right with the new guide, 8 with the old one, 7 without lines. That is a tie. The guide is no shorter to answer with, either: its programs had 47,059 letters, those of the old one 36,644. With a larger model for the three that the small one missed, all twelve were right.
+
+No program failed for want of a command. They failed by a cut that kept cloth inside a thing, by a place that was measured wrongly, and by drawing by hand what a command does. So the next gain is in the cutter and in looking at the result, not in more commands. Two wishes of a layered file and one of turned words were ready calls put together; that part is still template.
