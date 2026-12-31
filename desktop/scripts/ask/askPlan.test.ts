@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, expect, it } from 'vitest';
 
+import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import { TABLE_FILE } from '@/lib/automation/programBox/kit/setPlan';
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
@@ -32,6 +33,23 @@ it('a line said of more photos than one box holds is carried out photo by photo:
   expect([tabled.every(Boolean), asked.starts.every(({ front }) => front === 4)]).toEqual([true, true]);
 });
 
+it('what `save` says of name, format and weight holds for a large set too, each photo with its number in it', async () => {
+  const { hands, here } = fresh({ photos: COUNT }), out = join(here, 'out/set');
+  // Fine grain makes a heavy file: every second photo is saved as a PNG.
+  expect(await askLine({ ...LINE, line: "photos.each((one) => one.change((r, g, b, a, x, y) => [r, g - (x * 7919 + y * 104729) % 1 * 60, b, a])).save({weight: 12, name: (row, n) => 'shop-' + (n + 1) + (n % 2 ? '.png' : '.jpg')})" }, hands)).toEqual({ good: COUNT, check: 0, left: 0 });
+  // The number is that of the photo in its folder.
+  expect(rowsOf(here).map(({ files, name }) => [name, files])).toEqual(readdirSync(join(here, 'photos')).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).map((name, n) => [name, [`shop-${(n + 1).toString()}.${n % 2 ? 'png' : 'jpg'}`]]));
+  for (const { files: [file] } of rowsOf(here)) { const bytes = readFileSync(join(out, file!)), isPng = bytes.subarray(1, 4).toString() === 'PNG'; expect([file, isPng, isPng || bytes.length <= 12_000]).toEqual([file, file!.endsWith('.png'), true]); }
+});
+
+it('of a large set, too, a photo is to look at where its cut is doubted or the kit warns, and the samples say so before the question', async () => {
+  const shown: string[] = [], { hands, here, said } = fresh({ photos: COUNT, terminal: { ask: () => { shown.push(...said); return Promise.resolve('y'); } } }), tools = hands.macTools(''), unsure = { ...hands, macTools: () => ({ ...tools, cut: async (...given: Parameters<typeof cutFree>) => { const one = await cutFree(...given); return one.ok ? { ...one, use: 'look' as const, say: ['Its left rim is not clear.'] } : one; } }) };
+  const line = { ...LINE, line: `photos.each((one, n) => { if (n === 1) console.log('${CAREFUL}it leans.'); return n < 2 ? one.light(0.3) : one.find('the thing', [70, 35, 170, 150]).light(0.3); })` };
+  expect(await askLine(line, unsure)).toEqual({ good: 1, check: COUNT - 1, left: 0 });
+  expect(rowsOf(here).map(({ why }) => [why.includes('It leans.'), why.includes('Its left rim is not clear.')])).toEqual(Array.from({ length: COUNT }, (_, n) => [n === 1, n > 1]));
+  expect(shown.some((one) => one.includes('To look at: '))).toBe(true);
+});
+
 it('a recipe that a line notes runs by its name on each photo of a large set, and one picture shows them all', async () => {
   const { hands, here } = fresh({ photos: COUNT });
   await askLine({ ...LINE, line: "recipe('lighter', (photo, knobs) => photo.light(knobs.by), {by: 0.3}); photos.sheet({columns: 3})" }, hands);
@@ -49,12 +67,12 @@ it('a few photos become one set in the box itself: one ground, one size and one 
   }
 });
 
-it('a line that makes one picture of all of them did what it says: no photo failed, and a picture that is saved without a word counts', async () => {
-  const { hands, here } = fresh({ photos: 3 }), all = { good: 0, check: 0, left: 0 };
+it.each([3, COUNT])('one picture of %i photos is that of each photo in it, and a picture that is saved without a word counts', async (photos) => {
+  const { hands, here } = fresh({ photos }), none = { good: 0, check: 0, left: 0 }, all = { ...none, good: photos };
   expect(await askLine({ ...LINE, line: "photos.sheet({columns: 3}).save('all.jpg')" }, hands)).toEqual(all);
-  expect([readdirSync(join(here, 'out/set')).includes('all.jpg'), tellFailed({ is: 'failed', out: 'out/set', json: false }, hands)]).toEqual([true, all]);
+  expect([rowsOf(here).every(({ files }) => files.join() === 'all.jpg'), tellFailed({ is: 'failed', out: 'out/set', json: false }, hands)]).toEqual([true, all]);
   // Nothing saved and nothing said is no result.
-  expect(await askLine({ ...LINE, line: 'await photos[0]' }, hands)).toEqual({ ...all, left: 3 });
+  if (photos < COUNT) expect(await askLine({ ...LINE, line: 'await photos[0]' }, hands)).toEqual({ ...none, left: 3 });
 });
 
 it('what the kit warns of is told of the photo it was seen in, also where it names the picture that was made of it', async () => {

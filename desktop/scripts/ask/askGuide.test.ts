@@ -3,9 +3,10 @@ import { join } from 'node:path';
 
 import { afterEach, expect, it } from 'vitest';
 
-import { chainPage } from '@/lib/automation/program/chainPage';
+import { chainPage, partsFor } from '@/lib/automation/program/chainPage';
 import { STEPS, TAKES as STEPS_TAKE } from '@/lib/automation/programBox/kit/lineFront';
 import { FIRST_4 } from '@/lib/automation/programBox/kit/lineNames';
+import { seenEdge } from '@/lib/automation/programBox/seenUnit';
 
 import { layCard } from './askCards.harness';
 import { carryOut } from './askCarry';
@@ -81,8 +82,9 @@ it('the guide that is printed is the text our own writer is given, and every ste
   expect(guideText().startsWith(GUIDE_HEAD)).toBe(true);
   expect(stepsText().split('\n').map((line) => line.split(':')[0])).toEqual([...STEPS]);
   expect(guideText(true)).toBe(stepsText());
-  // Of front 4 every step by its own word, and none by the word that front 3 has for it.
-  const four = guideText(false, 4);
-  expect([stepsText(4).split('\n').length, four.includes(stepsText(4)), guideText(true, 4)]).toEqual([Object.keys(STEPS_TAKE).length, true, stepsText(4)]);
-  for (const [was, now] of Object.entries(FIRST_4)) if (was in STEPS_TAKE) expect([was, new RegExp(`^${was}:|\\.${was}\\(`, 'mu').test(four), new RegExp(`^${now}: `, 'mu').test(four)]).toEqual([was, false, true]);
+  // Of front 4 its own guide, with what it says of several photos; every step by its own word, and none by the word that front 3 has for it.
+  const four = guideText(false, 4), several = partsFor(kitPage(), { about: 'a.jpg: photo\nb.jpg: photo' }, 4);
+  expect([four.startsWith(GUIDE_HEAD_4), four.includes(chainPage(kitPage(), 4)), several.length > 500 && four.includes(several), four.includes(`longer side is ${seenEdge(4).toString()};`)]).toEqual([true, true, true, true]);
+  expect([stepsText(4).split('\n').length, guideText(true, 4)]).toEqual([Object.keys(STEPS_TAKE).length, stepsText(4)]);
+  for (const [was, now] of Object.entries(FIRST_4)) if (was in STEPS_TAKE) expect([was, new RegExp(`^${was}: `, 'mu').test(stepsText(4)), new RegExp(`^${now}: `, 'mu').test(stepsText(4))]).toEqual([was, false, true]);
 });

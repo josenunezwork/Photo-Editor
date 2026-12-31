@@ -60,7 +60,7 @@ export function standIn(over: Partial<Omit<Hands, 'joined'>> & { readonly joined
       if (program.startsWith('const own = ')) asked.recipes.push(files[0]!);
       return runInKit(program, { names: [...files, ...kept?.names ?? []], read: (name) => { const held = kept?.read(name), own = photos.get(name); return held ?? (own ? { width: own.width, height: own.height, data: new Uint8Array(own.data) } : null); }, tools, start, onResult: kept?.onResult });
     },
-    see: async ({ given: { names: files }, photos }, toJpeg) => ({ words: files.map((name) => `${name}: photo`).join('\n'), pictures: await Promise.all(files.map(async (name) => { const own = scaled(photos.get(name)!, seenEdge(3)); return { jpeg: await toJpeg(own), width: own.width, height: own.height }; })) }),
+    see: async ({ given: { names: files }, photos }, toJpeg, front) => ({ words: files.map((name) => `${name}: photo`).join('\n'), pictures: await Promise.all(files.map(async (name) => { const own = scaled(photos.get(name)!, seenEdge(front)); return { jpeg: await toJpeg(own), width: own.width, height: own.height }; })) }),
     glance: () => Promise.resolve({ words: 'It answered.', pictures: [] }),
     close: () => undefined,
   });

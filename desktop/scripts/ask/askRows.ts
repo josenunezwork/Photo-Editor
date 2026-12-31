@@ -1,6 +1,9 @@
 /** What a run made, photo by photo: its results are saved under names that were free, and each photo gets its row in the record. */
+import { neverSaved } from '@/lib/automation/askRoad/neverSaved';
 import { sourcesOf } from '@/lib/automation/programBox/manyNames';
-import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { withoutKeptNames } from '@/lib/automation/programBox/keptShelf';
+import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { saveResults, type Given } from './askFiles';
 import { countsOf, countsText, type Counts, type PhotoRow, type Told } from './askHands';
@@ -11,9 +14,11 @@ export interface Came {
   readonly results: readonly ProgramBoxResult[];
   /** Why a photo is to be looked at, by the names of what was made of it; '' when nothing stands out. */
   readonly doubt: (photo: string, made: readonly string[]) => string;
-  /** Why nothing was made of a photo. */
+  /** Why nothing was made of a photo; `NOTHING` where the program says nothing of it. */
   readonly none: (photo: string) => string;
   readonly by: PhotoRow['by'];
+  /** The photos that the program asked for: one of them may be in a picture that was made of several, or have lent its ground to another one. Without it all of them. */
+  readonly read?: ReadonlySet<string>;
   /** Where code found what `doubt` says. */
   readonly marks?: PhotoRow['marks'];
   /** What the whole of it cost; it is laid on the photos evenly. */
@@ -23,19 +28,36 @@ export interface Came {
 }
 
 /** Why nothing was made of a photo where nothing was to be made of it: the line did what it says, so this is no failure. */
-export const ASIDE = { kept: 'The line only kept something for the next one, and that made no picture.', besides: 'The line made its picture of all of them together, and changed none by itself.' } as const;
+export const ASIDE = { words: 'The line answered in words and made no picture.', kept: 'The line only kept something for the next one, and that made no picture.' } as const;
+/** Why nothing was made of a photo where nobody knows more. */
+export const NOTHING = 'Nothing was made of it.';
 const NO_FAILURE: ReadonlySet<string> = new Set(Object.values(ASIDE));
+/** It says that it is done, and nobody has anything of it. */
+export const UNSAVED = 'It drew a picture and did not save it: let the line end with .save(), or call savePicture.';
+/** What a line that saved nothing says to the person, or prints because it was asked to; '' where it does neither. What the kit doubts is no answer. */
+export function inWords(program: string, outcome: ProgramBoxOutcome): string {
+  const { answer, printed, results } = outcome;
+  if ((answer && answer.did !== 'done') || neverSaved(program, outcome)) return '';
+  const lines = /\bconsole\s*\.\s*log\b/u.test(program) ? printed.split('\n').filter((line) => line.trim() && !line.startsWith(CAREFUL)) : [];
+  return withoutKeptNames(results).length ? '' : [answer?.say ?? '', ...lines].filter(Boolean).join('\n');
+}
 export const isAside = ({ state, why }: Pick<PhotoRow, 'state' | 'why'>): boolean => state === 'left' && NO_FAILURE.has(why);
 
-/** `todo`: the photos without a row; `prints`: of each photo's bytes. Gives the files that are of no single photo. */
-export async function keepRows(record: AskRecord, given: Given, todo: readonly string[], prints: ReadonlyMap<string, string>, { by, doubt, lasts = () => true, marks, none, results, usd = 0 }: Came, desk: string): Promise<string[]> {
+/** `todo`: the photos without a row; `prints`: of each photo's bytes. Gives the files that no row names. */
+export async function keepRows(record: AskRecord, given: Given, todo: readonly string[], prints: ReadonlyMap<string, string>, { by, doubt, lasts = () => true, marks, none, read, results, usd = 0 }: Came, desk: string): Promise<string[]> {
   const from = sourcesOf(results, given.names, { anyKind: true }), sourceOf = (one: ProgramBoxResult): string | null => (one.kind === 'move' ? one.from : from(one.name));
   const saved = await saveResults(results.filter((one) => { const source = sourceOf(one); return source === null || todo.includes(source); }), given.folder, record.out, desk), cents = Math.ceil(usd * 100 / Math.max(1, todo.length) - 1e-6);
+  const pictures = saved.filter(({ of }) => of.kind === 'picture' || of.kind === 'photoshop'), ofSeveral = pictures.filter(({ of }) => sourceOf(of) === null), told = new Set<string>();
+  const isIn = (name: string): boolean => !saved.some(({ of }) => sourceOf(of) === name) && none(name) === NOTHING && read?.has(name) !== false;
+  // What is wrong with one thing in a picture is wrong with the picture, whoever else is in it.
+  const doubtOfSeveral = (): string => { const all = [...new Set(todo.filter(isIn).map((name) => doubt(name, ofSeveral.map(({ of }) => of.name))))]; return all.filter((one) => one && !all.some((other) => other !== one && other.includes(one))).join(' '); };
   for (const name of todo) {
-    const mine = saved.filter(({ of }) => sourceOf(of) === name), why = mine.length ? doubt(name, mine.map(({ of }) => of.name)) : none(name);
-    await record.add({ is: 'photo', name, print: prints.get(name)!, state: mine.length ? (why ? 'check' : 'good') : 'left', why, by, cents, files: mine.map(({ name: file }) => file), ...(why && marks?.length ? { marks } : {}) }, mine.length > 0 || lasts());
+    const own = saved.filter(({ of }) => sourceOf(of) === name), isShared = isIn(name), mine = isShared ? ofSeveral : own, isLent = isShared && !mine.length && pictures.length > 0;
+    const why = mine.length ? (isShared ? doubtOfSeveral() : doubt(name, mine.map(({ of }) => of.name))) : isLent ? `It was used for ${pictures.map(({ name: file }) => file).join(', ')}.` : none(name);
+    for (const { name: file } of mine) told.add(file);
+    await record.add({ is: 'photo', name, print: prints.get(name)!, state: isLent ? 'good' : mine.length ? (why ? 'check' : 'good') : 'left', why, by, cents, files: mine.map(({ name: file }) => file), ...(why && marks?.length ? { marks } : {}) }, mine.length > 0 || isLent || lasts());
   }
-  return saved.filter(({ of }) => sourceOf(of) === null).map(({ name }) => name);
+  return saved.flatMap(({ name }) => (told.has(name) ? [] : [name]));
 }
 
 /** What a row says of what was left: a card was not made, and of a photo that a person said no to a picture lies there. */
@@ -45,6 +67,7 @@ export function tellRows(rows: readonly PhotoRow[], { row, say }: Told, word: st
   const isAllAside = rows.length > 0 && rows.every(isAside), counts = isAllAside ? { good: 0, check: 0, left: 0 } : countsOf(rows), cents = rows.reduce((sum, one) => sum + one.cents, 0);
   for (const one of rows) {
     row(one);
+    if (one.state === 'good' && one.why) say(`${one.name}: ${one.why}`);
     if (one.state === 'check') say(`Look at ${one.files.join(', ')}: ${one.why}`);
     if (one.state === 'left' && !isAllAside) say(one.is === 'card' || one.files.length ? `${one.name}: ${leftAs(one)}. ${one.why}` : `Left as it was: ${one.name}. ${one.why}`);
   }

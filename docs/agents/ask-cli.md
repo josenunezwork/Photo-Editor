@@ -8,9 +8,9 @@ An agent that writes its own lines runs `npm --silent run ask -- guide` first. I
 
 | Command | What it does | Model and money |
 | --- | --- | --- |
-| `npm run ask -- look --in PHOTO --out-dir FOLDER` | Writes each photo as its writer has to see it (`NAME.seen.jpg`: places in a line are pixels of that picture) and what code measured (`NAME.look.json`: its ground, light and sharpness, and `own.box` around its thing). For a photo given alone also `NAME.found.jpg`, with a number on each thing that this Mac finds: a line calls them `found[1]`, `found[2]`. Up to 8 photos. | none |
+| `npm run ask -- look --in PHOTO --out-dir FOLDER [--front 3\|4]` | Writes each photo as its writer has to see it (`NAME.seen.jpg`: places in a line are pixels of that picture; its longer side is 640, with `--front 4` it is 1000) and what code measured (`NAME.look.json`: its ground, light and sharpness, and `own.box` around its thing). For a photo given alone also `NAME.found.jpg`, with a number on each thing that this Mac finds: a line calls them `found[1]`, `found[2]`. Look with the front that you write the line in. Up to 8 photos. | none |
 | `npm run ask -- line "LINE" --in PHOTO --out NEW_FOLDER [--front 3\|4] [--set KNOB=VALUE]` | Runs a line that you wrote, as it is, on up to 8 photos at once: in the closed box of the app, with the photo tools of this Mac. `find` with words and a box cuts by its own measure, and what the measure doubts is to look at. `imagine` refuses, for it needs a model. Code holds what came out against the photos. A line that is one function of the photo and its knobs runs on each photo of a folder by itself, any number of them, and is proposed as a recipe (see below). With `--front 4` it is written in the words of front 4, and what it keeps stays for the next line (see below). | none |
-| `npm --silent run ask -- guide [--types] [--front 3\|4]` | Prints the guide for whoever writes a line. With `--types` only the steps, each with how it is written and its options. With `--front 4` the page for that front. | none |
+| `npm --silent run ask -- guide [--types] [--front 3\|4]` | Prints the guide for whoever writes a line. With `--types` only the steps, each with how it is written and its options. With `--front 4` the whole guide of that front. | none |
 | `npm run ask -- recipes --project FOLDER` | Lists the recipes kept in `FOLDER/recipes`: name, knobs, how many photos each was made on and how often it came out right. Without `--project` it takes the folder `creative-gates` beside the photos (`--in`) or where you stand. | none |
 | `npm run ask -- show NAME --project FOLDER` | Prints the text of one recipe and its knobs. | none |
 | `npm run ask -- run NAME --in FOLDER --out NEW_FOLDER [--project FOLDER] [--set KNOB=VALUE] [--front 3\|4] [--dry-run]` | Runs a kept recipe on every photo of a folder, each by itself. A photo that is like none of those it was made on is left, and its row says so. The others are good, to look at, or left. It runs in the front that it was written in, and `--front` with another one is refused. `--dry-run` says what would happen and writes nothing. | none, ever |
@@ -18,7 +18,7 @@ An agent that writes its own lines runs `npm --silent run ask -- guide` first. I
 | `npm run ask -- cards CARD.psd --list ROWS.csv --photos FOLDER --out NEW_FOLDER [--sizes 4:5,story,wide]` | A card for each row of a list: your layered file with the words of that row and the photo that a finished run made for it, in every size (see below). Only photos that are good, or that a person accepted, go into one. | none |
 | `npm run ask -- failed --out FOLDER` | Reads the record of a run and names each photo that is to look at or was left, with why. | none |
 | `npm run ask -- mend --out FOLDER [--only NAMES] [--most DOLLARS] [--yes]` | Sends what failed to your Claude, one photo at a time, with what it was made by and why it failed. | says the price first |
-| `npm run ask -- --in PHOTO --out NEW_FOLDER --say "WISH" [--with plan\|key] [--most DOLLARS] [--yes] [--keep-as NAME] [--project FOLDER] [--front 3]` | A wish in words: your Claude writes the line, the box runs it, and Claude looks at what came out. More than 8 photos, up to 300, go as a set (see below). Claude writes in front 3; `--front 4` is refused before anything is sent. | says the price first |
+| `npm run ask -- --in PHOTO --out NEW_FOLDER --say "WISH" [--with plan\|key] [--most DOLLARS] [--yes] [--keep-as NAME] [--project FOLDER] [--front 3\|4]` | A wish in words: your Claude writes the line, the box runs it, and Claude looks at what came out. More than 8 photos, up to 300, go as a set (see below). With `--front 4` Claude writes by the guide of front 4 and sees each photo larger; the price said and the most it may cost are the same. | says the price first |
 | `npm run ask -- keep FILE --as NAME --project FOLDER` | Your word that a recipe a run proposed is kept: it is laid into `FOLDER/recipes` under that name. | none |
 | `npm run ask:way [-- plan\|key]` | Says or sets how Ask reaches Claude, for the app and the command line: your Claude plan, or your API key. | none |
 
@@ -33,7 +33,7 @@ An agent that writes its own lines runs `npm --silent run ask -- guide` first. I
 - `recipes/`: lines that this run proposes as recipes. None is kept before `keep`.
 - `.ask/`: what the same command goes on from. The rows as they were made, the masks of the photos, what lines kept, the answers of Claude, and the lock of the run that writes there now. It and `run.json` hold your words: leave both out when you hand the pictures on.
 
-A photo is in one of four states. **good**: made, and code found nothing against it. **check**: made, and something stands out; `why` says what. **left**: nothing was made and the photo is as it was; `why` says what stopped it. **accepted**: a person looked at it in `review` and said yes; that is never called good. A photo that a person said no to is **left** with their words, and its picture still lies there: `files` names it, and it is not to be used. Under `was` stands what code had said before. A line that only keeps something, or makes one picture of all photos together, leaves each photo, too: that is no failure, `why` says so, and the command ends with 0. The summary says who looked: after `line` and `run` nobody but code did, and code misses faults that eyes see. So look at a picture before you call it right, and never call one right whose row says check.
+A photo is in one of four states. **good**: made, and code found nothing against it. **check**: made, and something stands out; `why` says what. **left**: nothing was made and the photo is as it was; `why` says what stopped it. **accepted**: a person looked at it in `review` and said yes; that is never called good. A photo that a person said no to is **left** with their words, and its picture still lies there: `files` names it, and it is not to be used. Under `was` stands what code had said before. A line that only keeps something, or only answers in words, leaves its photos, too: that is no failure, `why` says so, and the command ends with 0. The words stand in the terminal, and with `--json` in a row of their own. A picture that is made of several photos is that of each photo in it: every one of their rows names the file, and is as doubtful as the worst thing in it. A photo that a line only used for another one says so. The summary says who looked: after `line` and `run` nobody but code did, and code misses faults that eyes see. So look at a picture before you call it right, and never call one right whose row says check.
 
 The command ends with 0 when all are good or accepted, with 2 when some are to look at or left, and with 1 when it could not run.
 
@@ -41,16 +41,17 @@ The command ends with 0 when all are good or accepted, with 2 when some are to l
 
 ## The two fronts of the lines
 
-A front is the set of words that a line is written in. Front 3 is the usual one, and `guide` tells it. `--front 4` has other words for some steps (`text`, `erase`, `recolor`, `background`, `rotate`, `feather`, `replaceText`, `match`, `place`, `cutout`) and more names: `photos` as one set, `recipe` and `recipes`. `guide --front 4` tells them. The front of a run stands in its `run.json`. Places and lengths count the pixels of the picture that `look` writes, under both.
+A front is the set of words that a line is written in. Front 3 is the usual one, and `guide` tells it. `--front 4` has other words for some steps (`text`, `erase`, `recolor`, `background`, `rotate`, `feather`, `replaceText`, `match`, `place`, `cutout`) and more names: `photos` as one set, `recipe` and `recipes`. `guide --front 4` tells them. The front of a run stands in its `run.json`. Places and lengths count the pixels of the picture that `look` writes with the same `--front`: a place read off the one is wrong in the other. So a look for the other front goes into another folder; into the same one it is refused.
 
 **A line goes on from the one before.** `keep('cup', found[1].recolor('#2f6b46'))` lays what the line came to into the output folder, and `kept('cup').light(-0.2)` in the next line goes on from there: the thing, its outline and its place are still known. It holds for the same photos and the same `--out`, up to 8 photos at once, under both fronts. A line that was refused leaves what it had before that step as `kept('refused')`. A line that takes something from there is made anew once that has changed.
 
 **Many photos as one set**, front 4. `photos` is all of them. `photos.same({ground: '#f4f1ec', size: [1200, 1200], fills: 0.7, foot: 0.85})` gives them one ground, one size and one line to stand on.
 
-- What is left out is what is usual among them, and each one's own where they have none in common. So say `fills` and `foot` where all are to match.
-- The light is evened out too, which can shift the color of a thing. `light: null` leaves it as it is.
+- It makes alike what you name; `true` takes what is usual among them. What you leave out stays as each photo has it, so say `fills` and `foot` where all are to match.
+- Light and color stay unless you name `light`, which can shift the color of a thing.
 - `photos.each('lighter')` puts each through a recipe that an earlier line noted with `recipe('lighter', (photo, knobs) => …, {…})`.
-- `photos.sheet({columns: 4})` shows the photos of `--in` as they were given, also behind `same`. For a sheet of the finished pictures run it as a second line over their folder.
+- `photos.sheet({columns: 4})` shows the photos as they are, and behind `same` as `same` left them. Up to 8 photos: for a sheet of more run it as a second line over the folder of the finished ones.
+- `.save({name: (row, n) => 'shop-' + (n + 1) + '.jpg', weight: 200})` holds for each photo, over any number of them: here none is heavier than 200 kB.
 - Up to 8 photos are done at once. Of more, a few are made first; at a terminal the command then asks whether to go on.
 
 **The deep library.** `px` has functions over the pixels of a picture, for what no step does, under both fronts: `photo.own((picture) => px.vignette(picture, 0.3))`. `guide --front 4` lists them. A name that is not there is answered with the nearest.
@@ -115,6 +116,7 @@ Each of these runs in `desktop/scripts/ask/askGuide.test.ts`, in this order, in 
 npm run ask -- look --in photos/mug.jpg --out-dir views
 npm run ask -- line "photo.light(0.3)" --in photos/mug.jpg --out out/mug
 npm run ask -- failed --out out/mug
+npm run ask -- look --front 4 --in photos/mug.jpg --out-dir views-4
 npm run ask -- line "keep('lit', photo.light(0.2))" --front 4 --in photos/mug.jpg --out out/steps
 npm run ask -- line "kept('lit').light({warmer: 0.2})" --front 4 --in photos/mug.jpg --out out/steps
 npm run ask -- line "photos.each((photo) => photo.own((picture) => px.warmth(picture, 0.2)))" --front 4 --in photos --out out/warm
@@ -131,4 +133,5 @@ npm run ask -- failed --out out/white --json
 npm run ask -- review --out out/white
 npm run ask -- cards card.psd --list rows.csv --photos out/white --out out/cards --sizes 1:1
 npm run ask -- --in photos/mug.jpg --out out/brighter --say "a touch brighter" --yes --most 0.50
+npm run ask -- --in photos/mug.jpg --out out/brighter-4 --say "a touch brighter" --front 4 --yes --most 0.50
 ```

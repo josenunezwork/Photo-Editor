@@ -15,7 +15,7 @@ export type Asked =
   | { readonly is: 'way'; readonly save: AskWay | null }
   | { readonly is: 'help' }
   | ({ readonly is: 'wish'; /** The front of the lines that they are to be written in. */ readonly front: Front; readonly given: string; readonly out: string; readonly wish: string; readonly mend: boolean; readonly keepAs: string | null; readonly project: string | null; readonly json: boolean } & Paying)
-  | { readonly is: 'look'; readonly given: string; readonly outDir: string; readonly json: boolean }
+  | { readonly is: 'look'; /** The one that the lines after it are written in: it says how large a photo is shown, and what a place counts. */ readonly front: Front; readonly given: string; readonly outDir: string; readonly json: boolean }
   | { readonly is: 'line'; /** The one that it is written in. */ readonly front: Front; readonly line: string; readonly given: string; readonly out: string; readonly sets: readonly (readonly [knob: string, value: string])[]; readonly json: boolean }
   | { readonly is: 'guide'; readonly front: Front; readonly types: boolean; readonly json: boolean }
   | { readonly is: 'recipes'; readonly project: string | null; readonly given: string | null; readonly json: boolean }
@@ -37,7 +37,7 @@ type Flag = keyof typeof FLAGS;
 /** Of each word: its flags, how many bare words follow it, and how it is written. */
 export const TAKES: Readonly<Record<Word, { readonly flags: readonly Flag[]; readonly words: number; readonly like: string }>> = {
   wish: { flags: ['in', 'out', 'say', 'with', 'most', 'yes', 'mend', 'keep-as', 'project', 'front', 'json'], words: 0, like: 'npm run ask -- --in <photo or folder> --out <new folder> --say "make the background white"' },
-  look: { flags: ['in', 'out-dir', 'json'], words: 0, like: 'npm run ask -- look --in <photo or folder> --out-dir <folder>' },
+  look: { flags: ['in', 'out-dir', 'front', 'json'], words: 0, like: 'npm run ask -- look --in <photo or folder> --out-dir <folder>' },
   line: { flags: ['in', 'out', 'set', 'front', 'json'], words: 1, like: 'npm run ask -- line "photo.light(0.3)" --in <photo or folder> --out <new folder>' },
   guide: { flags: ['types', 'front', 'json'], words: 0, like: 'npm --silent run ask -- guide' },
   recipes: { flags: ['project', 'in', 'json'], words: 0, like: 'npm run ask -- recipes --project <folder>' },
@@ -77,7 +77,7 @@ export function askedIn(typed: readonly string[]): Asked {
   const saidFront = values.front === undefined ? null : FRONTS.find((one) => one.toString() === values.front) ?? noFront(), front = saidFront ?? 3;
   switch (word) {
     case 'wish': return { is: 'wish', front, given: need('in'), out: need('out'), wish: need('say').trim(), mend: values.mend === true, keepAs: text('keep-as'), project: text('project'), json, ...paying };
-    case 'look': return { is: 'look', given: need('in'), outDir: need('out-dir'), json };
+    case 'look': return { is: 'look', front, given: need('in'), outDir: need('out-dir'), json };
     case 'line': return { is: 'line', front, line: bare[0]!.trim() || missing(like), given: need('in'), out: need('out'), sets: sets(), json };
     case 'guide': return { is: 'guide', front, types: values.types === true, json };
     case 'recipes': return { is: 'recipes', project: text('project'), given: text('in'), json };
