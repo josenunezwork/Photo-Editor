@@ -39,3 +39,14 @@ it('says of each picture that it is one of several, also where the others were h
   expect(await told([as('mug-new.jpg')], [as('bowl-new.jpg'), as('vase-new.jpg')])).toEqual([true]);
   expect(await told([as('mug-new.jpg')])).toEqual([false]);
 });
+
+it('asks for no finished picture of a logo that went onto the photos, and still for a cut-out that no program names', async () => {
+  const files = ['mug.jpg', 'bowl.jpg', 'olmo.png'], old = picture(40, 30, () => table), clear: Pixels = { width: 40, height: 30, data: new Uint8ClampedArray(40 * 30 * 4).fill(90).map((one, at) => (at % 4 === 3 && at % 16 !== 3 ? 0 : one)) }, as = (name: string): object => ({ kind: 'picture', name, width: 40, height: 30, bytes: new Uint8Array(picture(40, 30, () => blue).data) });
+  const missing = async (programs: string, given: readonly string[], ...results: object[]): Promise<string[]> => (await faultsIn({ answer: { did: 'done', say: '', value: null }, printed: '', results } as unknown as ProgramBoxOutcome, { wish: 'Our logo small on each photo, all on blue', files: given, photo: (name) => Promise.resolve(name.endsWith('.png') ? clear : old), lists: '', memory: newMemory(), programs })).faults.map(({ why }) => why).filter((why) => why.includes('no finished picture') || why.includes('are finished'));
+  expect(await missing("photos.place('olmo.png')", files, as('mug-new.jpg'), as('bowl-new.jpg'))).toEqual([]);
+  expect(await missing("photos.place('olmo.png')", files.slice(1), as('bowl-new.jpg'))).toEqual([]);
+  expect(await missing("photos.place('olmo.png')", files, as('mug-new.jpg'))).toHaveLength(1);
+  expect(await missing('photos.ground(blue)', files, as('mug-new.jpg'), as('bowl-new.jpg'))).toHaveLength(1);
+  // Cut-outs alone are the things for sale.
+  expect(await missing("open('cup.png'), open('jug.png')", ['cup.png', 'jug.png', 'pot.png'], as('cup-new.png'), as('jug-new.png'))).toHaveLength(1);
+});

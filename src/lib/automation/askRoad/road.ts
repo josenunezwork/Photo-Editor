@@ -39,6 +39,7 @@ import { endInWords, isUntouched, withoutHeld } from './neverOut';
 import { neverSaved } from './neverSaved';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob, type Step } from './passes';
 import { leftOutSaid } from './wishWritten';
+import { photosOf } from './photosOf';
 import { plainlyNot, plainlySaid } from './plainlyNot';
 import { namesAPlace, thingsOf } from './unasked';
 import { besideNo, goneIn, isIn, looksOf, losesGood, olderOf, stepsIn, withOthers, withPlaces, type Judgement, type SeenOne } from './whatStands';
@@ -374,7 +375,8 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
         const finished = told.length ? await finishedIn({ ...shown, results: [...shown.results.filter(isTold), ...shown.results.filter((one) => !isTold(one))] }, files, photo, lists, compare) : await finishedOf(outcome, signal);
         const photoBy = new Map(await Promise.all(files.map(async (name) => [name, await photo(name)] as const))), given = [...photoBy.values()].filter((one) => one !== null), namesOf = (is: (now: Pixels) => boolean): ReadonlySet<string> => new Set(finished.filter(({ now }) => is(now)).map(({ name }) => name)), emptied = namesOf((now) => isEmptied(wish, now, given)), untouched = namesOf((now) => isUntouched(now, given));
         const { standsOut } = job, cuts = new Map(standsOut && given.length === 1 ? (await Promise.all(finished.map(async ({ before, name, now, part }) => [name, before && !part ? null : await cropCuts(wish, now, given[0]!, (one) => standsOut(one, signal)).catch((error: unknown) => { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return null; })] as const))).flatMap(([name, cut]) => (cut ? [[name, cut] as const] : [])) : []);
-        const plainly = (made: ProgramBoxOutcome): Looked[] => plainlyNot({ wish, files, sizeOf: (name) => photoBy.get(name) ?? null, program, outcome: made });
+        const needing = (): string[] => photosOf(files, (name) => photoBy.get(name) ?? null, [...judged.map((one) => one.program), program].join('\n'));
+        const plainly = (made: ProgramBoxOutcome): Looked[] => plainlyNot({ wish, files: needing(), sizeOf: (name) => photoBy.get(name) ?? null, program, outcome: made });
         if (glanced && !told.length && !emptied.size && !cuts.size && !judged.length && !plainly(outcome).length && !finished.some(({ before, now }) => measuredIn(before, now).length)) { isPlain = gear === 'never'; return glanced; }
         const begun = ahead?.outcome === outcome ? await ahead.over : null, seen = await Promise.all(finished.map(async (one) => {
           // A layer lies on the photo, and only the picture of both was looked at: there is nothing to put back.
@@ -387,7 +389,7 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
         const whole = withOthers({ program, outcome: result, ran: outcome, number, filled, used, emptied, untouched, looks: seen.map(({ looked }) => looked), programOf: new Map() }, seen, standing, files);
         // That one was left out is no reason not to make it.
         const all: readonly SeenOne[] = whole.seen,
-          made = { ...whole.one.outcome, answer: outcome.answer }, unmade = unmadeIn(wish, files, made, number > 1), plain = plainly(made).filter(({ name }) => !unmade.some((one) => one.name === name)), mine: Judgement = { ...whole.one, looks: [...all.map(({ looked }) => looked), ...unmade, ...plain] };
+          made = { ...whole.one.outcome, answer: outcome.answer }, unmade = unmadeIn(wish, needing(), made, number > 1), plain = plainly(made).filter(({ name }) => !unmade.some((one) => one.name === name)), mine: Judgement = { ...whole.one, looks: [...all.map(({ looked }) => looked), ...unmade, ...plain] };
         judged.push(mine);
         // The same filling is not handed out again: its place needs another outline, or a drawing.
         for (const step of filled) { const why = faultIn(step, mine.looks, files, mine.outcome.results); if (why && REST.test(why)) step.said = STILL_THERE(why); else if (why) { step.state = 'refused'; step.said = `clear: it was filled, and somebody who looked at it says: ${why} So it was not used. \`imagine\` is the way here.`; } }

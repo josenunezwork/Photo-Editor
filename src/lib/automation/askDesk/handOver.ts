@@ -6,6 +6,7 @@ import { isEmptied } from '@/lib/automation/askRoad/emptied';
 import { saysItStays } from '@/lib/automation/askRoad/fewerThanAsked';
 import { isUntouched } from '@/lib/automation/askRoad/neverOut';
 import type { Memory } from '@/lib/automation/askRoad/passes';
+import { photosOf } from '@/lib/automation/askRoad/photosOf';
 import { NOT_MADE, plainlyNot } from '@/lib/automation/askRoad/plainlyNot';
 import { namesAPlace, thingsOf, unaskedIn } from '@/lib/automation/askRoad/unasked';
 import { isPicture, sourcesOf } from '@/lib/automation/programBox/manyNames';
@@ -23,12 +24,12 @@ export function namedIn(wish: string): Named {
   return { ...(size ? { size: [Number(size[1]), Number(size[2])] as const } : shape && Number(shape[1]) && Number(shape[2]) ? { shape: [Number(shape[1]), Number(shape[2])] as const } : SQUARE.test(wish) ? { shape: [1, 1] as const } : {}), ...(ground ? { ground } : {}) };
 }
 
-export interface HandOver { readonly wish: string; readonly files: readonly string[]; readonly photo: (name: string) => Promise<Pixels | null>; readonly lists: string; readonly memory: Memory; readonly compare?: Compare; /** What wrote the words on these pictures. */ readonly program?: string; /** Results that stand from before and go out with these. */ readonly carried?: ProgramBoxOutcome['results']; /** What was found in the one photo, and where. */ readonly things?: readonly { readonly name: string; readonly box: ProgramBoxPlace }[] }
+export interface HandOver { readonly wish: string; readonly files: readonly string[]; readonly photo: (name: string) => Promise<Pixels | null>; readonly lists: string; readonly memory: Memory; readonly compare?: Compare; /** What wrote the words on these pictures. */ readonly program?: string; /** All that was written so far: what of the given files was used. */ readonly programs?: string; /** Results that stand from before and go out with these. */ readonly carried?: ProgramBoxOutcome['results']; /** What was found in the one photo, and where. */ readonly things?: readonly { readonly name: string; readonly box: ProgramBoxPlace }[] }
 /** `never`: with this it does not go out at all. */
 export interface Fault { readonly name: string; readonly why: string; /** For whoever mends it, and not for the person. */ readonly hint?: string; /** Where in the picture: without it the model looks for it all over. */ readonly at?: Box; readonly never?: true }
 
-export async function faultsIn(outcome: ProgramBoxOutcome, { carried = [], compare, files, lists, memory, photo, program = '', things = [], wish }: HandOver): Promise<{ readonly faults: Fault[]; readonly finished: readonly Finished[]; readonly given: readonly Pixels[] }> {
-  const pictures = outcome.results.flatMap((one) => (one.kind === 'picture' ? [one] : [])), unlike = notAsNamed(namedIn(wish), outcome.results), faults: Fault[] = [], photos = files.filter(isPicture), known = new Map(await Promise.all(photos.slice(0, 12).map(async (name) => [name, await photo(name)] as const))), given = [...known.values()].filter((one) => one !== null);
+export async function faultsIn(outcome: ProgramBoxOutcome, { carried = [], compare, files, lists, memory, photo, program = '', programs = program, things = [], wish }: HandOver): Promise<{ readonly faults: Fault[]; readonly finished: readonly Finished[]; readonly given: readonly Pixels[]; /** The given pictures that need a finished one. */ readonly photos: readonly string[] }> {
+  const pictures = outcome.results.flatMap((one) => (one.kind === 'picture' ? [one] : [])), unlike = notAsNamed(namedIn(wish), outcome.results), faults: Fault[] = [], known = new Map(await Promise.all(files.filter(isPicture).slice(0, 12).map(async (name) => [name, await photo(name)] as const))), given = [...known.values()].filter((one) => one !== null), photos = photosOf(files, (name) => known.get(name) ?? null, programs);
   if (unlike) faults.push({ name: pictures[0]?.name ?? '', why: `${unlike[0]!.toUpperCase()}${unlike.slice(1)}.` });
   const stands = carried.flatMap((one) => (one.kind === 'picture' ? [{ name: one.name, now: { width: one.width, height: one.height, data: new Uint8ClampedArray(0) } }] : [])), alone = await finishedIn(outcome, files, photo, lists, compare);
   // Those that stand from before go out with these, so whoever looks must not miss them either.
@@ -51,10 +52,10 @@ export async function faultsIn(outcome: ProgramBoxOutcome, { carried = [], compa
     // Also where the wish names a place: the candle that was to stand lower was not to grow.
     if (given.length === 1 && !namesASize(wish) && !faults.some(({ why }) => / (?:larger|smaller) than in your photo/u.test(why))) for (const { box, name } of things) { const longer = longerNow(given[0]!, one.now, box); if (longer) faults.push({ name: one.name, why: toldLonger(name, longer) }); }
   }
-  const plain = plainlyNot({ wish, files, program, sizeOf: (name) => known.get(name) ?? null, outcome: { ...outcome, results: [...outcome.results, ...carried] } }).flatMap(({ doubts, name }) => (doubts ?? []).map(({ hint, why }): Fault => (why === NOT_MADE ? { name: '', why: `There is no finished picture of ${name}.` } : { name, why, ...(hint ? { hint } : {}) }))), isMissing = plain.some(({ name }) => !name);
+  const plain = plainlyNot({ wish, files: photos, program, sizeOf: (name) => known.get(name) ?? null, outcome: { ...outcome, results: [...outcome.results, ...carried] } }).flatMap(({ doubts, name }) => (doubts ?? []).map(({ hint, why }): Fault => (why === NOT_MADE ? { name: '', why: `There is no finished picture of ${name}.` } : { name, why, ...(hint ? { hint } : {}) }))), isMissing = plain.some(({ name }) => !name);
   // A format that is not the one they named was said above already.
   faults.push(...plain.filter(({ hint, name }) => !unlike || !name || hint));
   const made = new Set(all.map(({ name }) => from(name))), left = [...stays].filter((name) => !made.has(name)).length;
   if (!isMissing && photos.length > 1 && EACH.test(wish) && all.length > 1 && all.length + left < photos.length) faults.push({ name: '', why: `They gave ${photos.length.toString()} photos and only ${all.length.toString()} are finished.`, hint: 'If one of them is right as it was, say in `say` which one, and why.' });
-  return { faults, finished, given };
+  return { faults, finished, given, photos };
 }
