@@ -17,6 +17,7 @@ import { EYE_PAGE, eyeAsk } from './freshEye';
 import { faultsIn } from './handOver';
 import { isOver } from './isOver';
 import { isLaterBetter, type LaterBetter } from './better';
+import { mendHere } from './mendHere';
 import { placeOf, ruled, VIEW_EDGE } from './ruled';
 import { takenOver, type Standing } from './standing';
 import { isOnlyThere, trueFaults } from './trueFaults';
@@ -280,6 +281,9 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const mine: Tried = worse ? { ...one, isWorse: true } : one;
     if (!never) tried.push(mine);
     atLook = null;
+    // The person waits for the end of it: a spot is mended here, in a moment, before anybody writes a program for it.
+    const photoOf = (name: string): string | undefined => (photos.length === 1 ? photos[0] : photos.find((of) => [own(of, ''), own(of, '').replace(/\.$/u, '-new.')].some((base) => base.toLowerCase() === own(name, '').toLowerCase()))), clean = freshEye && onStands && !never && !left && !worse && seen.length && hasOnlySmall(mine) && share() < STRICT_ROOM ? await mendHere({ desk, tried: mine, finished, resultsOf, say: onTurn, look: (one, doubts) => onlyTrue(one, doubts, freshEye), from: (name) => { const kept = wanted[results.findIndex((was) => was.name === name)]?.kept, photo = photoOf(name); return kept === undefined || photo === undefined ? null : { kept, photo }; } }) : null;
+    if (clean) { tried.push(clean); return endOf(clean); }
     // It has a remark, and whoever looked at it whole and close found nothing: it goes out with the remark. Another round made none of these better.
     const isPassed = isOwnWord && looked.length > 0 && looked.every(({ looked: { doubts } }) => doubts !== null);
     // The person has it on the screen already. A small fault is mended once; what is left of it then goes out named, for they can say what is still to be mended.

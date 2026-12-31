@@ -20,9 +20,9 @@ const NEIGHBORS = 1.7, EDGE = 700;
 /** Less apart than this the two sides have the same colors, and nothing is moved. */
 const APART = 0.05, /** Nor where both have one hue, as a cream wick on a cream candle: only light tells them apart there, and that falls as it likes. */ APART_IN_HUE = 0.035, SAME = 0.035;
 
-const far = (one: Tone, other: Tone): number => (one[0] - other[0]) ** 2 + (one[1] - other[1]) ** 2 + (one[2] - other[2]) ** 2;
+export const far = (one: Tone, other: Tone): number => (one[0] - other[0]) ** 2 + (one[1] - other[1]) ** 2 + (one[2] - other[2]) ** 2;
 /** The colors of one side. */
-function kindsOf(tones: readonly Tone[], from: readonly number[]): Tone[] {
+export function kindsOf(tones: readonly Tone[], from: readonly number[]): Tone[] {
   if (!from.length) return [];
   const some = from.filter((_, n) => n % Math.max(1, Math.floor(from.length / 2500)) === 0).map((p) => tones[p]!), kinds: Tone[] = [some[some.length >> 1]!];
   while (kinds.length < KINDS) { let best = some[0]!, most = -1; for (let n = 0; n < some.length; n += 3) { const away = Math.min(...kinds.map((one) => far(one, some[n]!))); if (away > most) { most = away; best = some[n]!; } } if (most < 1e-4) break; kinds.push(best); }

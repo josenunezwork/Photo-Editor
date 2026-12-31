@@ -22,14 +22,14 @@ const picture = (name: string, n: number, one: Pixels): ProgramBoxResult[] => [
 const call = (name: string, input: unknown): Block[] => [{ type: 'tool_use', id: `call-${name}`, name, input }];
 const good = '{"asked":[{"ok":true,"see":"it"}],"stands":[],"whole":[],"first":[],"close":[]}';
 
-function task(script: readonly Block[][], run: (text: string, desk: DeskFiles) => void, limits = { usd: 1, ms: 60_000 }, price = 0.01): { readonly task: DeskTask; readonly heard: Turn[][] } {
+function task(script: readonly Block[][], run: (text: string, desk: DeskFiles) => void, limits = { usd: 1, ms: 60_000 }, price = 0.01, onMend?: (desk: DeskFiles) => void): { readonly task: DeskTask; readonly heard: Turn[][] } {
   const heard: Turn[][] = [], left = [...script];
   return { heard, task: {
     wish: 'Make it darker', files: ['a.jpg'], lists: '', page: 'page', model: 'small', memory: newMemory(), signal: new AbortController().signal, limits,
     photo: () => Promise.resolve(flat(200, 90)), cutOut: vi.fn(), imagine: vi.fn(), agree: () => Promise.resolve(false),
     ports: { cutout: vi.fn(), ask: () => Promise.resolve({ text: good, usd: 0, ms: 1 }) },
     eyes: { compare: () => Promise.resolve([{ before: 0, given: null, known: '' }]), over: ({ one }) => Promise.resolve({ looked: { name: one.name, doubts: [], close: { places: [], isPair: false, ground: null } }, now: null }), gain: () => Promise.resolve(0) },
-    run: (text, _tools, desk) => { run(bare(text), desk); return Promise.resolve({ results: [], answer: null, printed: '' }); },
+    run: (text, _tools, desk) => { if (text.includes('mendedThere(')) onMend?.(desk); else run(bare(text), desk); return Promise.resolve({ results: [], answer: null, printed: '' }); },
     talk: ({ turns }) => { heard.push([...turns]); return Promise.resolve({ blocks: left.shift() ?? [], usd: price, ms: 1, isCut: false }); },
   } };
 }
@@ -104,6 +104,18 @@ describe('the desk', () => {
     const end = await takeDesk({ ...one, onStands: () => {}, freshEye: (page) => { pages.push(page === CLOSE_PAGE ? 'close' : page === LATER_PAGE ? 'later' : 'eye'); return Promise.resolve({ text: page === CLOSE_PAGE ? isThere : '{"faults":[{"piece":1,"at":[0,0,30,30],"why":"A rim"}]}', usd: 0 }); } });
     expect(pages).toEqual(['eye', 'eye', 'close', 'close']);
     expect([heard.length, end.looks[0]!.doubts!.map(({ why }) => why)]).toEqual([4, ['A rim']]);
+  });
+  it('has code mend a small fault first, on a copy: that goes out when it is clean from close by, and else the one who made it mends it', async () => {
+    const wide = (tone: number, spot: number): Pixels => { const data = new Uint8ClampedArray(600 * 600 * 4).map((_, n) => (n % 4 === 3 ? 255 : (n >> 2) % 600 < 150 ? 40 : tone)); data[0] = spot; return { width: 600, height: 600, data }; };
+    const tryIt = async (closes: string[]): Promise<{ readonly turns: number; readonly spot: number | undefined; readonly whys: readonly string[]; readonly told: string }> => {
+      const steps = [call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], { heard, task: one } = task([...steps, ...steps], (_text, desk) => { for (const result of picture('result', 1, wide(130, 101))) desk.onResult(result); }, undefined, undefined, (desk) => { for (const result of picture('mended-here', 1, wide(130, 77))) desk.onResult(result); });
+      const end = await takeDesk({ ...one, photo: () => Promise.resolve(wide(200, 200)), isCompared: false, onStands: () => {}, freshEye: (page) => Promise.resolve({ text: page === CLOSE_PAGE ? closes.shift() ?? notThere : '{"faults":[{"piece":1,"at":[0,0,30,30],"why":"A rim"}]}', usd: 0 }), eyes: { ...one.eyes!, compare: () => Promise.resolve([{ before: 0, given: null, known: '' }]) } });
+      return { turns: heard.length, spot: (end.outcome.results[0] as { readonly bytes: Uint8Array }).bytes[0], whys: end.looks[0]!.doubts!.map(({ why }) => why), told: wordsOf(heard[2]?.at(-1)) };
+    };
+    expect(await tryIt([isThere, notThere])).toMatchObject({ turns: 2, spot: 77, whys: [] });
+    const back = await tryIt([isThere, isThere]);
+    expect(back).toMatchObject({ turns: 4, spot: 101 });
+    expect(back.told).toContain('A rim');
   });
   it('asks both models at once, and sends back what either finds', async () => {
     const asked: string[] = [], wick = '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"The wick is red"}]}', says = ['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}', '{"faults":[]}', '{"faults":[]}', wick, '{"faults":[]}', '{"faults":[]}'];

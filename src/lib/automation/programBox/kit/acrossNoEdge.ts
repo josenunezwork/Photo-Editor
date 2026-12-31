@@ -19,8 +19,8 @@ export function acrossNoEdge(photo: Picture, box: Box, sides: Uint8Array): Uint8
   return Uint8Array.from(sides, (side, p) => (side !== 3 ? 0 : one[p]! < two[p]! * CLEARLY ? 1 : two[p]! < one[p]! * CLEARLY ? 2 : 0));
 }
 
-/** What a step onto each unsure place costs: how much the photo changes there, between the means to both sides of it. */
-function edgesAt({ data, width: wide }: Picture, { bottom, left, right, top }: Box, sides: Uint8Array): Float32Array {
+/** What a step onto each unsure place costs: how much the photo changes there, between the means to both sides of it; at most `most`. */
+export function edgesAt({ data, width: wide }: Picture, { bottom, left, right, top }: Box, sides: Uint8Array, most = 1): Float32Array {
   const width = right - left, height = bottom - top, line = width + 1, sums = [0, 1, 2].map(() => new Float64Array(line * (height + 1)));
   for (let y = 0; y < height; y += 1) {
     const row = [0, 0, 0];
@@ -31,7 +31,7 @@ function edgesAt({ data, width: wide }: Picture, { bottom, left, right, top }: B
     if (side !== 3) return 0;
     const x = p % width, y = (p - x) / width; let all = 0;
     for (let c = 0; c < 3; c += 1) all += (mean(c, x - WEAVE * 2, y - WEAVE, x, y + WEAVE + 1) - mean(c, x + 1, y - WEAVE, x + WEAVE * 2 + 1, y + WEAVE + 1)) ** 2 + (mean(c, x - WEAVE, y - WEAVE * 2, x + WEAVE + 1, y) - mean(c, x - WEAVE, y + 1, x + WEAVE + 1, y + WEAVE * 2 + 1)) ** 2;
-    return STEP + Math.min(1, all * EDGE);
+    return STEP + Math.min(most, all * EDGE);
   });
 }
 
