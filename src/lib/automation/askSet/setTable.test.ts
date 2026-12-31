@@ -101,7 +101,7 @@ it('through a set: each photo is alone in its box, and is brought to what is usu
 }, 30_000);
 
 it('through a set: `photos.usual` is that of the whole set for each, whatever else its program does with its photo', async () => {
-  const shop = setOf("const usual = await photos.usual; console.log(`${usual.count} ${usual.foot.toFixed(2)}`); photo.light(usual.foot > 0.5 ? 0.2 : -0.2).save();"), end = await shop.go(), said = await Promise.all(shop.run.mock.results.map(({ value }) => value as ReturnType<OnceHands['run']>));
+  const shop = setOf('const usual = await photos.usual; console.log(`${usual.count} ${usual.foot.toFixed(2)}`); photo.light(usual.foot > 0.5 ? 0.2 : -0.2).save();'), end = await shop.go(), said = await Promise.all(shop.run.mock.results.map(({ value }) => value as ReturnType<OnceHands['run']>));
   expect(end.rows.every(({ kept }) => kept !== null)).toBe(true);
   expect(new Set(said.map(({ printed }) => printed).filter((one) => !one.startsWith('{')))).toEqual(new Set(['10 0.83']));
 }, 30_000);
@@ -117,7 +117,7 @@ it('what was made of a photo in one set is not taken for what the same program m
 }, 30_000);
 
 it('hands the brand of the project into the box of each photo of a set', async () => {
-  const shop = setOf("photos.same({ground: brand.colors[0], size: [100, 100], fills: 0.6, shadow: 0});", shopOf(9), { recipes: { files: recipeFiles({ brand: { colors: ['#112233'], fonts: [] } }), declaredIn } }), end = await shop.go();
+  const shop = setOf('photos.same({ground: brand.colors[0], size: [100, 100], fills: 0.6, shadow: 0});', shopOf(9), { recipes: { files: recipeFiles({ brand: { colors: ['#112233'], fonts: [] } }), declaredIn } }), end = await shop.go();
   expect(end.rows.map(({ kept }) => [...(shop.kept.get(kept ?? '')?.data.slice(0, 3) ?? [])])).toEqual(Array.from({ length: 9 }, () => [17, 34, 51]));
 }, 30_000);
 
