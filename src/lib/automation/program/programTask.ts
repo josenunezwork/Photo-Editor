@@ -92,7 +92,7 @@ function shownOf(given: number, earlier: readonly EarlierTry[]): (readonly SeenP
 const called = (first: number, count: number): string => (count === 1 ? `picture ${first.toString()}` : `pictures ${first.toString()} to ${(first + count - 1).toString()}`);
 
 /** The bridge to the person's own model carries no more. What programs printed is shortened first, the oldest most. */
-const MOST_LETTERS = 24_000;
+const MOST_LETTERS = 24_000, /** So much of what is told of the files always goes along; and what the task says besides, in letters. */ LEAST_ABOUT = 1_500, OF_THE_TASK = 700;
 
 /** The signs stand at the end and are what the look is for, so they stay. */
 const shortened = (happened: string, most: number): string => (happened.length <= most ? happened : [`${happened.slice(0, most)}\n(more was printed)`, partOf(signsOf(happened.slice(most)).join('\n'), MOST_SIGNS)].filter(Boolean).join('\n'));
@@ -103,7 +103,7 @@ const partOf = (text: string, most: number): string => (text.length <= most ? te
 export function promptFor(page: string, task: ProgramTask, earlier: readonly EarlierTry[], triesLeft: number, answered: readonly number[] = [], base: number | null = null): string {
   const { about, allFiles, answers = [], found, keepsPictures = false, pictures: given, reply, words } = task, files = found === undefined ? given : given - 1, shown = shownOf(given, earlier);
   const isCheck = earlier.length > 0 && answered.at(-1) === earlier.length, several = answered.length > 1;
-  const { inLines = false } = task, needs = needsOf(task), known = inLines ? chainPage(page) : writerPage(page, needs), ofFiles = inLines ? partsFor(page, task) : '', isUnsaid = !isCheck && triesLeft > 0 && earlier.at(-1)?.isUnsaid === true;
+  const { inLines = false } = task, own = words.length + Math.min(about.length, LEAST_ABOUT) + answers.reduce((sum, { asked, said }) => sum + asked.length + said.length + 30, 0) + OF_THE_TASK, needs = needsOf(task, page, inLines ? Infinity : MOST_LETTERS - own), known = inLines ? chainPage(page) : writerPage(page, needs), ofFiles = inLines ? partsFor(page, task) : '', isUnsaid = !isCheck && triesLeft > 0 && earlier.at(-1)?.isUnsaid === true;
   const last = inLines ? IS_LAST_LINE : IS_LAST;
   // What stopped may have missed a command that this wish's page does not explain.
   let rest = earlier.some(({ happened }) => happened.startsWith(STOPPED)) ? (inLines ? chainRest(page, earlier.at(-1)!.program) : leftOut(page, needs)) : '';
@@ -141,7 +141,7 @@ export function promptFor(page: string, task: ProgramTask, earlier: readonly Ear
   if (rest && over() > 0) rest = leftOutIn(rest, rest.length - over(), earlier.at(-1)!.program);
   // Then the older programs, the oldest first; then what is told of the files; the newest program last, for that is what is mended.
   for (let index = 0; index < earlier.length - 1 && over() > 0; index += 1) if (index + 1 !== base) room.programs[index] = 0;
-  if (over() > 0) room.about = Math.max(1_500, about.length - over() - 60);
+  if (over() > 0) room.about = Math.max(LEAST_ABOUT, about.length - over() - 60);
   if (over() > 0 && earlier.length > 0) room.programs[earlier.length - 1] = Math.max(0, earlier.at(-1)!.program.length - over() - 60);
   return text();
 }
