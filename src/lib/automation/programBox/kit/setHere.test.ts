@@ -16,12 +16,12 @@ const tableOf = (shots: typeof SHOTS): SetTable & { readonly is: string; readonl
   rows: Object.entries(shots).map(([name, [width, height, box, ground]]) => ({ name, width, height, box, fills: Math.max((box[2] - box[0]) / width, (box[3] - box[1]) / height), foot: box[3] / height, ground, brightness: 0.7, sharpness: 0.8, colors: [], kind: 'plain' as const })),
 });
 /** Cuts what is blue in the place that is asked for. */
-const ask: Start['ask'] = (header) => {
-  const { box: { bottom, left, right, top }, of } = header as unknown as { readonly box: Readonly<Record<'bottom' | 'left' | 'right' | 'top', number>>; readonly of: { readonly file: string } }, { data, width } = shot(SHOTS[of.file] ?? SHOTS['a.jpg']!), wide = right - left, payload = new Uint8ClampedArray(wide * (bottom - top) * 4);
+const asks = (shots: typeof SHOTS): Start['ask'] => (header) => {
+  const { box: { bottom, left, right, top }, of } = header as unknown as { readonly box: Readonly<Record<'bottom' | 'left' | 'right' | 'top', number>>; readonly of: { readonly file: string } }, { data, width } = shot(shots[of.file] ?? SHOTS['a.jpg']!), wide = right - left, payload = new Uint8ClampedArray(wide * (bottom - top) * 4);
   for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += 1) { const from = (y * width + x) * 4; if (data[from + 2]! > data[from]! + 60) payload.set(data.subarray(from, from + 4), ((y - top) * wide + x - left) * 4); }
   return Promise.resolve({ header: { left, top, width: wide, height: bottom - top, foot: bottom, step: 'cut' }, payload }) as never;
 };
-const start = (shots: typeof SHOTS, more: Record<string, unknown> = {}): Start => ({ front: 4, ask, files: { ...Object.fromEntries(Object.entries(shots).map(([name, one]) => [name, shot(one)])), [TABLE_FILE]: tableOf(shots), ...more } });
+const start = (shots: typeof SHOTS, more: Record<string, unknown> = {}): Start => ({ front: 4, ask: asks(shots), files: { ...Object.fromEntries(Object.entries(shots).map(([name, one]) => [name, shot(one)])), [TABLE_FILE]: tableOf(shots), ...more } });
 /** Around what is blue in it. */
 const boxIn = (one: One): Four => { const { height, width } = one as Extract<One, { kind: 'picture' }>; let [left, top, right, bottom] = [width, height, 0, 0]; for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const [r, , b] = at(one, x, y); if (b! > r! + 60) { left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = Math.max(bottom, y + 1); } } return [left, top, right, bottom]; };
 const sizeOf = (one: One): string => (one.kind === 'picture' ? `${one.width.toString()}x${one.height.toString()}` : one.kind), bytes = (one: One | undefined): string => Buffer.from(one!.bytes).toString('base64');
@@ -136,4 +136,17 @@ it('takes a check of what is only made after the program, and says that its answ
 it('a later stage of a plan is planned on what an earlier one will make', async () => {
   const many = Object.fromEntries(Array.from({ length: 9 }, (_, n) => [n ? `p${n.toString()}.jpg` : 'a.jpg', SHOTS['a.jpg']!]));
   expect(planAmong(await made(`photos.each((one) => one.light(0.1)).same(${TARGET})`, [], start(many))).plan!.stages.map(({ after, verb }) => [verb, after])).toEqual([['each', null], ['same', 0]]);
+});
+
+it('a thing that is made larger than there is room above its own foot is not cut off: it stands in the middle, and a foot that is named is kept or refused', async () => {
+  // Small and high up in its photo, as the seventh of a set may be.
+  const high = { 'a.jpg': [240, 180, [90, 30, 140, 100], '#d8d8d4'], 'b.jpg': [240, 180, [70, 40, 150, 150], '#d8d8d4'] } as const, [small, other] = await made("photos.same({ground: '#ffffff', size: [100, 100], fills: 0.6, shadow: 0})", [], start(high));
+  expect(boxIn(small!).map((one, n) => (n % 2 ? one : 0))).toEqual([0, 20, 0, 80]);
+  // Where there is room it stands where it stood: at 150 of 180.
+  expect(boxIn(other!)[3]).toBe(83);
+  expect(boxIn((await made("photos.same({ground: '#ffffff', size: [100, 100], fills: 0.6, foot: 0.6, shadow: 0})", [], start(high)))[0]!).filter((_, n) => n % 2)).toEqual([0, 60]);
+  await expect(made("photos.same({ground: '#ffffff', size: [100, 100], fills: 0.6, foot: 0.5, shadow: 0})", [], start(high))).rejects.toThrow('beyond the top edge');
+  // From edge to edge a pixel of rounding is no thing that is cut off.
+  const flat = { 'a.jpg': [204, 163, [4, 72, 193, 105], '#d8d8d4'] } as const;
+  expect(boxIn((await made("photos.same({ground: '#ffffff', size: [204, 163], fills: 1, shadow: 0})", [], start(flat)))[0]!).filter((_, n) => n % 2 === 0)).toEqual([0, 204]);
 });
