@@ -182,6 +182,7 @@ describe('marks, light and few colors', () => {
     expect(pixelsOf(LOOKS.burn(wood, [0, 0, 1, 1], { depth: 1, edge: 0 }))).toEqual([[64, 20, 6, 255], [200, 100, 50, 255]]);
     expect(pixelsOf(LOOKS.burn(wood, maskOf(wood, [1, 0, 2, 1]), { depth: 0.5, edge: 0 }))).toEqual([[200, 100, 50, 255], [132, 60, 28, 255]]);
     expect(pixelsOf(LOOKS.burn(wood, { width: 2, height: 1, data: [0, 1] }, { depth: 0.5, edge: 0 }))).toEqual([[200, 100, 50, 255], [132, 60, 28, 255]]);
+    expect(pixelsOf(LOOKS.burn(wood, { mask: [1, 0, 2, 1], depth: 0.5, edge: 0 }))).toEqual([[200, 100, 50, 255], [132, 60, 28, 255]]);
   });
   it('scorches the surface around a mark, less the farther from it', () => {
     const board = pic(160, 40, all(6400, [200, 150, 100, 255])), made = LOOKS.burn(board, [40, 10, 140, 30], { edge: 1 }), at = (x: number): number => made.data[(20 * 160 + x) * 4]!;

@@ -483,10 +483,11 @@ function emboss(picture: Picture, how?: Pressed): Picture {
 
 /** What is left of red, green and blue where a mark is burnt in at full depth; beside it the surface is scorched by this share of that, as far as `edge` times this share of the longer side of the mark. */
 const BURNT = [0.32, 0.2, 0.12] as const, SCORCHED = 0.5, SPREADS = 0.04;
-interface Burnt { readonly depth?: number; readonly edge?: number }
+interface Burnt { readonly mask?: unknown; readonly depth?: number; readonly edge?: number }
 /** The picture with a mask burnt or engraved into its surface: darker and browner inside by `depth` from 0 to 1, scorched around it as far as `edge` from 0 to 1 says, and with the grain of the surface kept. */
-function burn(picture: Picture, mask: unknown, how?: Burnt): Picture {
-  const form = 'burn(picture, mask, {depth, edge})', { depth = 0.6, edge = 0.3 } = optionsIn(how, form), of = checkedPicture(picture), { data, height, left, top, width } = of;
+function burn(picture: Picture, given: unknown, how?: Omit<Burnt, 'mask'>): Picture {
+  const isAllInOne = how === undefined && typeof given === 'object' && given !== null && !(given instanceof Mask) && 'mask' in given;
+  const { depth = 0.6, edge = 0.3, mask }: Burnt = isAllInOne ? optionsIn(given as Burnt, 'burn(picture, {mask, depth, edge})') : { ...optionsIn(how, 'burn(picture, mask, {depth, edge})'), mask: given }, of = checkedPicture(picture), { data, height, left, top, width } = of;
   if (mask === undefined || mask === null) throw new Error('burn(picture, mask) needs the mask of what is burnt in: a mask of this picture, a box, an outline, or a grid of numbers as large as the picture.');
   if (mask instanceof Mask && (mask.width !== width || mask.height !== height)) throw new Error(`This mask is ${mask.width.toString()} by ${mask.height.toString()} and the picture ${width.toString()} by ${height.toString()}: a mask belongs to the picture it was made of.`);
   inRange(depth, 0, 1, 'burn(picture, mask, {depth})', '0.6 is a clear brand, 1 is charred.');

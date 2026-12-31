@@ -55,10 +55,11 @@ function fillOn(data: Uint8ClampedArray, start: number, some: number, all: numbe
   for (let there = some; there < all; there *= 2) data.copyWithin(start + there, start, start + Math.min(there, all - there));
 }
 
-interface Banded { readonly size?: number; readonly angle?: number }
+interface Banded { readonly colors?: readonly unknown[]; readonly size?: number; readonly angle?: number }
 /** A picture of `width` by `height` pixels in bands of `colors`, a list of two or more, each band `size` pixels wide; `angle` turns them clockwise in degrees, 0 lying level and 90 standing upright, and the first band is at the upper left. */
-function stripes(width: number, height: number, colors: readonly unknown[], how?: Banded): Picture {
-  const form = 'stripes(width, height, colors, {size, angle})', { angle = 0, size } = optionsIn(how, form), out = blankPicture(width, height), inks = colorsIn(colors, 'stripes(width, height, colors)'), flat = inks.map(packed), pixels = new Uint32Array(out.data.buffer);
+function stripes(width: number, height: number, colors: readonly unknown[] | Banded, how?: Omit<Banded, 'colors'>): Picture {
+  const { angle = 0, colors: list, size }: Banded = Array.isArray(colors) ? { ...optionsIn(how, 'stripes(width, height, colors, {size, angle})'), colors: colors as readonly unknown[] } : optionsIn(colors as Banded, 'stripes(width, height, {colors, size, angle})');
+  const out = blankPicture(width, height), inks = colorsIn(list, 'stripes(width, height, colors)'), flat = inks.map(packed), pixels = new Uint32Array(out.data.buffer);
   const wide = inRange(size ?? Math.max(1, Math.round(Math.min(out.width, out.height) / inks.length / 4)), 1, 30_000, 'stripes(width, height, colors, {size})', 'It is how wide one band is, in pixels.');
   inRange(angle, -360, 360, 'stripes(width, height, colors, {angle})', 'It turns the bands clockwise, in degrees: 0 lies level, 90 stands upright.');
   // Across the bands, towards the lower right: so the first color is the one at the upper left.
@@ -92,9 +93,13 @@ function dots(width: number, height: number, how?: Dotted): Picture {
   return out;
 }
 
+/** The squares of a board by itself: white and light gray, as clear ground is shown. */
+const BOARD: readonly unknown[] = ['#ffffff', '#cccccc'];
+interface Squared { readonly colors?: readonly unknown[]; readonly size?: number }
 /** A picture of `width` by `height` pixels as a board of squares in `colors`, a list of two or more that take turns, each square `size` pixels wide. */
-function checker(width: number, height: number, colors: readonly unknown[] = ['#ffffff', '#cccccc'], size?: number | { readonly size?: number }): Picture {
-  const out = blankPicture(width, height), flat = colorsIn(colors, 'checker(width, height, colors, size)').map(packed), given = typeof size === 'object' && size !== null ? optionsIn(size, 'checker(width, height, colors, {size})').size : size, pixels = new Uint32Array(out.data.buffer);
+function checker(width: number, height: number, colors: readonly unknown[] | Squared = BOARD, size?: number | Omit<Squared, 'colors'>): Picture {
+  const { colors: list = BOARD, size: given }: Squared = !Array.isArray(colors) ? optionsIn(colors as Squared, 'checker(width, height, {colors, size})') : { ...(typeof size === 'object' && size !== null ? optionsIn(size, 'checker(width, height, colors, {size})') : { size }), colors: colors as readonly unknown[] };
+  const out = blankPicture(width, height), flat = colorsIn(list, 'checker(width, height, colors, size)').map(packed), pixels = new Uint32Array(out.data.buffer);
   const wide = inRange(given ?? Math.max(1, Math.round(Math.min(out.width, out.height) / 8)), 1, 30_000, 'checker(width, height, colors, size)', 'It is how wide one square is, in pixels.');
   const kinds = flat.map((_, kind) => Uint32Array.from({ length: out.width }, (__, x) => flat[(Math.floor(x / wide) + kind) % flat.length]!));
   for (let y = 0; y < out.height; y += 1) pixels.set(kinds[Math.floor(y / wide) % flat.length]!, y * out.width);
@@ -107,27 +112,29 @@ function numberAt(x: number, y: number, seed: number): number {
   mix = Math.imul(mix ^ mix >>> 15, 0x2c1b3c6d); mix = Math.imul(mix ^ mix >>> 12, 0x297a2d39);
   return ((mix ^ mix >>> 15) >>> 0) / 4_294_967_296;
 }
+/** How much each of four numbers in a row counts for a place between the second and the third, so that what they give together is a curve without a corner anywhere. */
+const smoothShares = (part: number): readonly [number, number, number, number] => [(1 - part) ** 3 / 6, (3 * part ** 3 - 6 * part ** 2 + 4) / 6, (-3 * part ** 3 + 3 * part ** 2 + 3 * part + 1) / 6, part ** 3 / 6];
 /** Soft clouds, row by row and from 0 to 1: random numbers on a net of squares `size` pixels wide, and on finer nets that count half as much each. The net begins at the upper left, so a larger field goes on where a smaller one ends. */
 function cloudRows(width: number, size: number, seed: number, nets: number): (y: number, into: Float32Array) => void {
-  const layers: { readonly cell: number; readonly counts: number; readonly at: Int32Array; readonly share: Float32Array; readonly held: Float32Array; readonly salt: number }[] = [];
+  const layers: { readonly cell: number; readonly counts: number; readonly at: Int32Array; readonly shares: Float32Array; readonly held: Float32Array; readonly salt: number }[] = [];
   for (let n = 0, cell = size, counts = 1; n < nets && (n === 0 || cell >= 2); n += 1, cell /= 2, counts /= 2) {
-    const at = new Int32Array(width), share = new Float32Array(width);
-    for (let x = 0; x < width; x += 1) { const lies = (x + 0.5) / cell, low = Math.floor(lies), part = lies - low; at[x] = low; share[x] = part * part * (3 - 2 * part); }
-    layers.push({ cell, counts, at, share, held: new Float32Array(Math.ceil(width / cell) + 2), salt: Math.imul(seed, 131) + n });
+    const at = new Int32Array(width), shares = new Float32Array(width * 4);
+    for (let x = 0; x < width; x += 1) { const lies = (x + 0.5) / cell, low = Math.floor(lies); at[x] = low; shares.set(smoothShares(lies - low), x * 4); }
+    layers.push({ cell, counts, at, shares, held: new Float32Array(Math.ceil(width / cell) + 4), salt: Math.imul(seed, 131) + n });
   }
   const all = layers.reduce((sum, { counts }) => sum + counts, 0);
   return (y, into) => {
     into.fill(0);
-    for (const { at, cell, counts, held, salt, share } of layers) {
-      const lies = (y + 0.5) / cell, low = Math.floor(lies), part = lies - low, down = part * part * (3 - 2 * part);
-      for (let c = 0; c < held.length; c += 1) { const above = numberAt(c, low, salt); held[c] = (above + (numberAt(c, low + 1, salt) - above) * down) * counts / all; }
-      for (let x = 0; x < width; x += 1) { const c = at[x]!; into[x]! += held[c]! + (held[c + 1]! - held[c]!) * share[x]!; }
+    for (const { at, cell, counts, held, salt, shares } of layers) {
+      const lies = (y + 0.5) / cell, low = Math.floor(lies), [one, two, three, four] = smoothShares(lies - low);
+      for (let c = 0; c < held.length; c += 1) held[c] = (numberAt(c - 1, low - 1, salt) * one + numberAt(c - 1, low, salt) * two + numberAt(c - 1, low + 1, salt) * three + numberAt(c - 1, low + 2, salt) * four) * counts / all;
+      for (let x = 0, w = 0; x < width; x += 1, w += 4) { const c = at[x]!; into[x]! += held[c]! * shares[w]! + held[c + 1]! * shares[w + 1]! + held[c + 2]! * shares[w + 2]! + held[c + 3]! * shares[w + 3]!; }
     }
   };
 }
 
 /** At full grain a sheet is lighter and darker by so many steps of 255 from pixel to pixel, in its tooth and in its clouds; these two are so wide in shares of the longer side. A sheet as wide as high has so many fibres, each so long in shares of the longer side, at most so many steps lighter or darker, and one pixel thick for each so many pixels of the longer side. */
-const SPECKS = 7, TOOTH = 4, TOOTH_SIZE = 1 / 250, CLOUDS = 5, CLOUD_SIZE = 1 / 30, FIBRES = 115, FIBRE_LONG = [0.012, 0.045] as const, FIBRE_STEPS = 16, FIBRE_THICK = 1500;
+const SPECKS = 7, TOOTH = 6, TOOTH_SIZE = 1 / 250, CLOUDS = 8, CLOUD_SIZE = 1 / 30, FIBRES = 115, FIBRE_LONG = [0.012, 0.045] as const, FIBRE_STEPS = 16, FIBRE_THICK = 1500;
 interface Sheet { readonly color?: unknown; readonly grain?: number; readonly seed?: number }
 /** A sheet of paper of `width` by `height` pixels in `color`, with fine specks, soft clouds and fibres as strong as `grain` from 0 to 1 says; the same `seed` gives the same sheet. */
 function paper(width: number, height: number, how?: Sheet): Picture {
@@ -162,7 +169,7 @@ function paper(width: number, height: number, how?: Sheet): Picture {
 }
 
 /** Clouds have so many nets, and what they come to is spread around the middle by so much, so that a mask of them has its dark and its light. */
-const NETS = 5, SPREAD = 1.8;
+const NETS = 5, SPREAD = 2.6;
 interface Clouded { readonly size?: number; readonly seed?: number }
 /** A mask of `width` by `height` pixels of soft clouds, from 0 to 255, for a rule or a mask of one's own: `size` is how wide the largest clouds are in pixels, and the same `seed` gives the same clouds. */
 function noiseField(width: number, height: number, how?: Clouded): Mask {
@@ -195,10 +202,11 @@ function seamless(picture: Picture, how?: Seamed): Picture {
   return { width: wide, height: high, left, top, data: out };
 }
 
-interface Hung { readonly scale?: number; readonly drop?: number; readonly turn?: number }
+interface Hung { readonly width?: number; readonly height?: number; readonly scale?: number; readonly drop?: number; readonly turn?: number }
 /** A picture of `width` by `height` pixels filled with the picture as a tile, as wallpaper is hung: `scale` makes the tile larger or smaller, `drop` from 0 to 1 hangs every second column lower by that share of a tile, and `turn` turns the whole pattern clockwise in degrees about its upper left corner. */
-function repeat(picture: Picture, width: number, height: number, how?: Hung): Picture {
-  const form = 'repeat(picture, width, height, {scale, drop, turn})', { drop = 0, scale = 1, turn = 0 } = optionsIn(how, form), given = checkedPicture(picture), out = blankPicture(width, height), to = out.data;
+function repeat(picture: Picture, width: number | Hung, height?: number, how?: Omit<Hung, 'width' | 'height'>): Picture {
+  const all: Hung = typeof width === 'object' && width !== null ? optionsIn(width, 'repeat(picture, {width, height, scale, drop, turn})') : { ...optionsIn(how, 'repeat(picture, width, height, {scale, drop, turn})'), width, height };
+  const { drop = 0, scale = 1, turn = 0 } = all, given = checkedPicture(picture), out = blankPicture(all.width as number, all.height as number), to = out.data;
   inRange(scale, 0.01, 100, 'repeat(picture, width, height, {scale})', '1 is the tile as it is, 0.5 half as large.');
   inRange(drop, 0, 1, 'repeat(picture, width, height, {drop})', '0.5 hangs every second column half a tile lower.');
   inRange(turn, -360, 360, 'repeat(picture, width, height, {turn})', 'It is in degrees clockwise.');

@@ -15,6 +15,7 @@ describe('bands, dots and squares', () => {
     expect(pixelsOf(PATTERNS.stripes(2, 4, ['#ff0000', '#0000ff'], { size: 2 }))).toEqual([RED, RED, RED, RED, BLUE, BLUE, BLUE, BLUE]);
     expect(pixelsOf(PATTERNS.stripes(4, 2, ['#f00', [0, 0, 255]], { size: 2, angle: 90 }))).toEqual([RED, RED, BLUE, BLUE, RED, RED, BLUE, BLUE]);
     expect(pixelsOf(PATTERNS.stripes(3, 1, ['#f00', '#00f', 'transparent'], { size: 1, angle: 90 }))).toEqual([RED, BLUE, [0, 0, 0, 0]]);
+    expect(pixelsOf(PATTERNS.stripes(1, 2, { colors: ['#f00', '#00f'], size: 1 }))).toEqual([RED, BLUE]);
     // Turned by 45 degrees a band of two pixels runs down to the right, and a pixel that the border halves is half of both.
     const slanted = pixelsOf(PATTERNS.stripes(4, 4, ['#ff0000', '#0000ff'], { size: 2, angle: 45 }));
     expect([slanted[4], slanted[9], slanted[2], slanted[7], slanted[0], slanted[5]]).toEqual([RED, RED, BLUE, BLUE, [128, 0, 127, 255], [128, 0, 127, 255]]);
@@ -39,6 +40,8 @@ describe('bands, dots and squares', () => {
     expect(pixelsOf(PATTERNS.checker(3, 2, ['#000000', '#ffffff'], 1))).toEqual([BLACK, WHITE, BLACK, WHITE, BLACK, WHITE]);
     expect(pixelsOf(PATTERNS.checker(4, 4, ['#f00', '#00f'], { size: 2 })).map(([red]) => red)).toEqual([255, 255, 0, 0, 255, 255, 0, 0, 0, 0, 255, 255, 0, 0, 255, 255]);
     expect(pixelsOf(PATTERNS.checker(8, 8)).slice(0, 2)).toEqual([WHITE, [204, 204, 204, 255]]);
+    expect(pixelsOf(PATTERNS.checker(2, 1, { colors: ['#f00', '#00f'], size: 1 }))).toEqual([RED, BLUE]);
+    expect(pixelsOf(PATTERNS.checker(2, 1, { size: 1 }))).toEqual([WHITE, [204, 204, 204, 255]]);
     expect(() => PATTERNS.checker(4, 4, ['#f00', '#00f'], 0)).toThrow('checker(width, height, colors, size) goes from 1 to 30000, not 0. It is how wide one square is, in pixels.');
   });
 });
@@ -76,6 +79,9 @@ describe('a picture as a tile', () => {
     expect(pixelsOf(made)).toEqual([gray(150), gray(85)]);
     expect(pixelsOf(PATTERNS.seamless(pic(1, 4, [gray(0), gray(100), gray(200), gray(40)]), { overlap: 0.5 }))).toEqual([gray(150), gray(85)]);
     expect(pixelsOf(PATTERNS.seamless(pic(2, 1, [RED, BLUE]), { overlap: 0 }))).toEqual([RED, BLUE]);
+    // A ramp from 0 to 228 jumps by 228 where it repeats; made seamless, its last pixel and its first lie 6 apart.
+    const ramp = pixelsOf(PATTERNS.seamless(pic(20, 1, Array.from({ length: 20 }, (_, x) => gray(x * 12))), { overlap: 0.25 })).map(([light]) => light);
+    expect(ramp).toEqual([162, 138, 114, 90, 66, 60, 72, 84, 96, 108, 120, 132, 144, 156, 168]);
     expect(() => PATTERNS.seamless(pic(2, 1, [RED, BLUE]), { overlap: 0.8 })).toThrow('seamless(picture, {overlap}) goes from 0 to 0.5, not 0.8. It is the share of the width and of the height that is faded over.');
   });
   it('hangs a tile side by side and row under row, every second column lower when asked, larger, or turned', () => {
@@ -84,6 +90,7 @@ describe('a picture as a tile', () => {
     expect(pixelsOf(PATTERNS.repeat(pic(2, 1, [RED, BLUE]), 2, 4, { turn: 90 }))).toEqual([RED, RED, BLUE, BLUE, RED, RED, BLUE, BLUE]);
     expect(pixelsOf(PATTERNS.repeat(pic(1, 2, [RED, BLUE]), 4, 2, { turn: 90, drop: 0.5 }))).toEqual([BLUE, RED, BLUE, RED, RED, BLUE, RED, BLUE]);
     expect(pixelsOf(PATTERNS.repeat(pic(1, 1, [RED]), 2, 2, { scale: 2 }))).toEqual([RED, RED, RED, RED]);
+    expect(pixelsOf(PATTERNS.repeat(pic(2, 1, [RED, BLUE]), { width: 3, height: 1 }))).toEqual([RED, BLUE, RED]);
     expect(pixelsOf(PATTERNS.repeat({ width: 1, height: 2, data: [1, 0, 0, 1, 0, 0, 1, 1] } as never, 1, 3))).toEqual([RED, BLUE, RED]);
     expect(() => PATTERNS.repeat(pic(2, 1, [RED, BLUE]), 4, 4, { scale: 20_000 } as never)).toThrow('repeat(picture, width, height, {scale}) goes from 0.01 to 100, not 20000. 1 is the tile as it is, 0.5 half as large.');
     expect(() => PATTERNS.repeat(pic(1, 1, [RED]), 2, 2, { drop: 2 })).toThrow('repeat(picture, width, height, {drop}) goes from 0 to 1, not 2. 0.5 hangs every second column half a tile lower.');
