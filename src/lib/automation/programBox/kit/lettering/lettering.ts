@@ -99,7 +99,7 @@ function inkOn({ isFace, out, tones: { dark, light } }: Desk, boxes: readonly Bo
 }
 /** For words that lie on the photo. A ground they would not read on goes evenly darker or lighter toward the nearest edge of the photo, as light falls off, and never over what stays free. */
 function inkFor(desk: Desk, box: Found, own?: Rgb): { readonly ink: Rgb; readonly isClear: boolean } {
-  const { calm, keep, out } = desk, { isMiddle = false, unit } = box, { ink, isDark, worst } = inkOn(desk, [box], own), rough = calm.at(box).rough, need = unit > desk.size * 0.05 ? 0.48 : 0.52, isRough = rough > 0.09, isPool = isMiddle || desk.isFace;
+  const { calm, keep, out } = desk, { isMiddle = false, unit } = box, { ink, isDark, worst } = inkOn(desk, [box], own), rough = calm.at(box).rough, isPool = isMiddle || desk.isFace, need = isPool ? CLEAR : unit > desk.size * 0.05 ? 0.48 : 0.52, isRough = rough > 0.09;
   if (worst >= need && (!isRough || isPool)) return { ink, isClear: true };
   const [h, s] = toHsl(mean(samples(out, box))), veil = fromHsl(h, Math.min(s, 0.5), isDark ? 0.95 : 0.07), over = lightOf(veil), { high, low } = groundsOf(out, box), ground = isDark ? low : high;
   let share = isRough && !isPool ? 0.35 : 0.1;
