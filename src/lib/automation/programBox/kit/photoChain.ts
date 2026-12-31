@@ -7,7 +7,10 @@
  * `await line` gives its picture to the program's own code, which may go on with it as it does with `photo`.
  */
 import { besideOne, Found } from './found';
+import type { FinishOf } from './finish';
+import type { FlatHow } from './flat';
 import { edgeShare } from './inBox';
+import type { LikeOptions, Likeness } from './like';
 import { STEPS as TOLD, type Given, type GroundHow, type Line, type Names, type Parts, type PrintHow, type WriteHow } from './lineFront';
 import { filledPart, flatOutline, hasClear, isPlace, laidOver, newName, pastedIn, sentence, sharedOut, shortly, type Many, type Outline, type Place, type Share, type Thing } from './linePieces';
 import { Mask, maskOf } from './maskOf';
@@ -30,6 +33,7 @@ export interface ChainCommands {
   readonly seen: Call<Place>; readonly cutOut: Call<Promise<Thing>>; readonly traced: Call<Thing>; readonly partOf: Call<Thing>;
   readonly recolor: Call<Picture>; readonly fixLight: Call<Picture>; readonly newGround: Call<Picture>; readonly clear: Call<Picture | Promise<Picture>>;
   readonly printOn: Call<Picture>; readonly write: Call<Picture>; readonly reword: Call<Picture>; readonly turn: Call<Picture>; readonly change: Call<Picture>;
+  readonly like: Call<Picture & Likeness>; readonly flat: Call<Promise<Picture>>;
   readonly newFile: Call<{ add: (picture: Picture, how: { name: string }) => unknown; draw: () => Picture }>;
   /** What was found before the first question (askDesk/found.ts). */ readonly found?: readonly Found[]; /** The photo they stand in, where a logo lies beside it. */ readonly foundIn?: () => Promise<string | null>;
   readonly fill: Call<Picture>; readonly stand: Call<Thing>; readonly shadow: Call<Picture>; readonly tallest: Call<number>; readonly cut: Call<Picture>; readonly resize: Call<Picture>;
@@ -56,6 +60,8 @@ const isCut = (value: State['on']): value is Thing | Mask => value !== null && '
 const froms = new WeakMap<Picture | Mask, From>();
 const begun = (photo: Picture, wrong: readonly string[] = []): State => ({ photo, given: photo, way: HERE, ...froms.get(photo), called: null, on: null, soft: 0, said: [], parts: {}, wrong });
 const FILLS = 0.78, FILLS_BELOW_WORDS = 0.66, FOOT_BELOW_WORDS = 0.93, HOW_SOFT = 200, RIM = 3, ROOM = 60;
+/** The name of the picture in `flat`, and what followed in `like` as a person says it. */
+const LIES_FLAT = '\u0000flat', TAKES = { light: 'light', color: 'tint', ground: 'ground', shadow: 'shadow' } as const, FINISHES = { matte: 'matte', satin: 'satin', gloss: 'glossy' } as const;
 const call = <T>(command: Call<T>, ...given: unknown[]): T => (command as unknown as (...all: unknown[]) => T)(...given);
 
 /** A plain color, a rule for each place, or a picture that is cut to the size. */
@@ -157,15 +163,15 @@ export class Work implements Line<Work> {
   /** Its rim laid anew along the edge in the photo, at most so many pixels off. */
   rim(px = RIM): Work { return this.shaped((mask, { photo }) => new Mask(photo, alongEdge(photo, mask.data, photo, px, { left: 0, top: 0, right: photo.width, bottom: photo.height }, 1))); }
 
-  /** `color`: one color, or a rule: `x` and `y` go from 0 to 1 over the thing. */
-  color(color: string | ColorRule, how: { readonly keep?: Many<Stays>; readonly all?: boolean } = {}): Work {
-    const { all = false, keep } = how, isRule = typeof color === 'function';
+  /** `color`: one color, or a rule: `x` and `y` go from 0 to 1 over the thing. `finish`: the surface it has then. */
+  color(color: string | ColorRule, how: { readonly keep?: Many<Stays>; readonly all?: boolean; readonly finish?: FinishOf } = {}): Work {
+    const { all = false, finish, keep } = how, isRule = typeof color === 'function', surface = typeof finish === 'string' ? `, ${FINISHES[finish]}` : finish ? ', with another surface' : '';
     used(keep);
-    return this.checked((called) => (isRule ? `${called} has its new colors now` : `${called} is ${color} now`), async (state) => {
+    return this.checked((called) => `${called} ${isRule ? 'has its new colors' : `is ${color}`} now${surface}`, async (state) => {
       const { isColored = false, on, soft } = state, given = state.photo;
       if (!on) throw new Error("color needs to know of what: photo.find('the jar', [left, top, right, bottom]).color('#2f6b46'), or part or only.");
       if (isThing(on)) isSure(on, state.called);
-      const stays = await this.stays(state, keep, 'color'), { cut, recolor } = this.shop.kit, things = (stays.keep ?? []).filter((one) => typeof one !== 'string'), kept = things.length ? maskOf(given, things) : null;
+      const stays = { ...await this.stays(state, keep, 'color'), ...(finish === undefined ? {} : { finish }) }, { cut, recolor } = this.shop.kit, things = (stays.keep ?? []).filter((one) => typeof one !== 'string'), kept = things.length ? maskOf(given, things) : null;
       const photo = all ? oneTone(given, (kept ? maskOf(given, on).without(kept) : maskOf(given, on)).data) : given;
       let made: Picture;
       const { isShare = false } = state, whole = on instanceof Mask ? (isShare ? new Mask(photo, on.data.map((value) => (value ? 255 : 0))) : maskOf(photo, on)).cut(state.called ?? 'the thing') : on;
@@ -262,6 +268,33 @@ export class Work implements Line<Work> {
       return { ...state, photo: { ...now, left: 0, top: 0 }, parts: {}, way: thenBy(way, moved), isOld: true, on: state.on && new Mask(now, coverBy(moved, maskOf(photo, state.on), now)), said: [...said, sentence(part ? 'it is turned, and its edges are trimmed so that no corner is empty' : 'it is turned')] };
     }, { isChange: true });
   }
+  /** The light, the tint and, after `find`, the ground of another photo; the thing keeps its colors. That other photo leads and stays as it is. */
+  like(other: string | Picture | Work, how: LikeOptions = {}): Work {
+    used(other);
+    if (typeof other === 'string') this.shop.printed.add(other);
+    return this.next(async (state) => {
+      const { isShare = false, on, photo, said } = state, { kit } = this.shop, name = typeof other === 'string' ? other : 'the other photo', lead = typeof other === 'string' ? await call(kit.readPicture, other) : await other;
+      const isNamed = isCut(on) && !isShare, made = isNamed ? call(kit.like, photo, this.cutThing(state, 'like'), lead, how) : call(kit.like, photo, lead, how), took = made.took.map((one) => TAKES[one]);
+      return { ...state, photo: on && !isNamed ? laidOver(photo, made, this.cover(state)) : made, isOld: true, parts: made.parts, said: [...said, sentence(took.length ? `it has the ${took.length > 1 ? `${took.slice(0, -1).join(', ')} and ${took.at(-1)!}` : took[0]!} of ${name} now` : `it had the light of ${name} already`), ...made.misfits.map(sentence)] };
+    }, { isChange: true });
+  }
+  /** The place laid flat and in even light, for steps or code of one's own: `(p) => p.reword(place, 'old', 'new')`. Places in it are still those of the photo as it was seen. What came out goes back into the photo. */
+  flat(place: Place | Ready, work: (front: Picture & Work, at: (place: Place) => unknown) => unknown, how: Omit<FlatHow, 'keep'> & { readonly keep?: Many<Stays> } = {}): Work {
+    used(place, how.keep);
+    if (typeof work !== 'function') throw new Error("flat needs what to do there: photo.flat(corners, (p) => p.color('#2f6b46')). In code of your own: const f = await flat(await photo, corners), then f.picture, f.at(place) and f.back(edited).");
+    return this.next(async (state) => {
+      const { photo } = state, where = isReady(place) ? await this.ready(state, place) : this.inPhoto(state, place, 'flat'), told: string[] = [], wrong: string[] = [];
+      const made = await call(this.shop.kit.flat, photo, where, async (front: Picture, to: (place: unknown) => unknown) => {
+        const at = (one: Place): unknown => to(this.inPhoto(state, one, 'a step in flat')), { kit } = this.shop, shop: Shop = { ...this.shop, all: [], kit: { ...kit, seen: ((_: Picture, one: Place) => at(one)) as Call<Place> } }, own = new Work(shop, { name: () => LIES_FLAT, open: () => Promise.resolve({ ...front }), isMade: true });
+        // A line is a promise as well: waited for, it would be a mere picture and what it says would be lost.
+        const given = work(await own.opened() as Picture & Work, at), waited = given instanceof Work ? given : await given, ends = shop.all.filter((one) => one.before && !one.hasMore && !one.isTaken), did = waited ?? (ends.length === 1 ? ends[0] : undefined), end = did instanceof Work ? await did.now() : null;
+        told.push(...(end?.said ?? ['It is changed there.']));
+        wrong.push(...(end ?? did as { readonly wrong?: readonly string[] } | undefined)?.wrong ?? []);
+        return end?.photo ?? did;
+      }, { ...how, ...await this.stays(state, how.keep, 'print') });
+      return { ...state, photo: made, isOld: true, parts: {}, said: [...state.said, ...told], wrong: [...state.wrong, ...wrong] };
+    }, { isChange: true });
+  }
   /** Each pixel by a rule of one's own, as `change` has it; only where the line is. */
   change(rule: (r: number, g: number, b: number, a: number, x: number, y: number) => readonly number[]): Work { return this.makes('it is changed now', (state) => { const made = call(this.shop.kit.change, state.photo, rule); return state.on ? laidOver(state.photo, made, this.cover(state)) : made; }); }
   /** A step of one's own: it gets the picture as it is now and the mask of what the line is for, and gives back a picture. */
@@ -331,7 +364,7 @@ export class Work implements Line<Work> {
 /** Said when a line is written into another one: it is no change of its own then. */
 function used(...given: readonly unknown[]): void { for (const one of given.flat()) if (one instanceof Work) one.taken(); }
 /** What a picture from `await` can do like `photo`. */
-const STEPS = [...TOLD, 'answer'] as const;
+const STEPS = [...TOLD, 'like', 'flat', 'answer'] as const;
 function withSteps(picture: Picture, line: Work, wrong: readonly string[]): Given<Work> {
   Object.defineProperty(picture, 'wrong', { value: wrong, configurable: true });
   for (const step of STEPS) Object.defineProperty(picture, step, { value: (line[step] as (...given: unknown[]) => unknown).bind(line), configurable: true });

@@ -6,6 +6,8 @@
  * added and never renamed, taken away or given another meaning, for saved programs go on running; a new one begins under `TRIAL` and is not told
  * to models. `version` goes up when something is added.
  */
+import type { FinishOf } from './finish';
+import type { LikeOptions } from './like';
 import type { ColorRule } from './lineRules';
 import type { Circle, Outline, Place, Share } from './linePieces';
 import type { Mask } from './maskOf';
@@ -96,13 +98,13 @@ export interface Trial<L> {
   fit(shape: string | readonly number[] | readonly (string | readonly number[])[], how?: { readonly keep?: Keep<L>; readonly margin?: number; readonly weight?: number }): L;
   /** Alone on a picture of a given size, as large as looks even beside the others of a set. (libfit) */
   stand(how?: { readonly size?: readonly [number, number]; readonly ground?: string; readonly margin?: number; readonly line?: number }): L;
-  /** In the light, the colors, the ground of another photo. (libmatch) */
-  like(other: Picture | L, how?: object): L;
-  /** A slanted or round face laid flat in even light, worked on, and put back. (libmatch) */
-  flat(place: Place, work: (front: L) => L, how?: { readonly keep?: Keep<L>; readonly light?: boolean }): L;
-  /** (libmatch) */
-  finish(how: 'matte' | 'satin' | 'gloss'): L;
+  /** In the light and tint, and after `find` on the ground, of another photo, which leads and stays as it is; the thing keeps its colors. `parts`: the bare `ground` of that one and the `thing` in its light. (libmatch, built) */
+  like(other: string | Picture | L, how?: LikeOptions): L;
+  /** A slanted face, 4 corners, or a round one, 6 points, laid flat in even light, worked on, and put back; places in it are still those of the photo. (libmatch, built) */
+  flat(place: Where<L>, work: (front: Given<L>, at: (place: Place) => unknown) => unknown, how?: { readonly keep?: Keep<L>; readonly light?: boolean }): L;
+  /** With another surface. (libmatch, built) */
+  color(color: string | ColorRule, how?: { readonly keep?: Keep<L>; readonly finish?: FinishOf }): L;
 }
 /** `together([one, two], {size: [1800, 1000]})`: several things as one picture. (libfit) */
-export const TRIAL = ['fit', 'stand', 'together', 'like', 'flat', 'finish'] as const;
+export const TRIAL = ['fit', 'stand', 'together', 'like', 'flat'] as const;
 export type { Circle, ColorRule, Outline, Place, Share };

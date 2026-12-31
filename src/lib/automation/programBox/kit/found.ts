@@ -17,7 +17,7 @@ import type { CutThing } from './photoTools';
 import { colorName, type Box, type Picture } from './pictures';
 
 export type Stays = number | string | Found | object;
-export interface ChangeHow { readonly keep?: Stays | readonly Stays[] }
+export interface ChangeHow { readonly keep?: Stays | readonly Stays[]; /** Of `color` alone: its surface. */ readonly finish?: RecolorOptions['finish'] }
 interface FoundKit {
   readonly given: readonly string[];
   readonly readPicture: (name: string) => Promise<Picture>;
@@ -87,8 +87,8 @@ export class Found {
   private async masked(one: unknown): Promise<unknown> { const it = typeof one === 'number' ? this.all(one) : one; return it instanceof Found ? it.mask : it; }
 
   /** The photo with it in a new color; light, folds and shine stay. */
-  color(color: string, { keep }: ChangeHow = {}): Promise<Picture> {
-    return this.end((async () => { const { photo, mask } = await this.read(), { masks, rest } = await this.stays(keep), how: RecolorOptions = { keep: [...masks.map((one) => one.cut('what stays')), ...rest as string[]] }; return recolor(photo, mask.cut('the thing'), color, masks.length || rest.length ? how : {}); })());
+  color(color: string, { finish, keep }: ChangeHow = {}): Promise<Picture> {
+    return this.end((async () => { const { photo, mask } = await this.read(), { masks, rest } = await this.stays(keep), how: RecolorOptions = { keep: [...masks.map((one) => one.cut('what stays')), ...rest as string[]] }; return recolor(photo, mask.cut('the thing'), color, { ...(masks.length || rest.length ? how : {}), ...(finish ? { finish } : {}) }); })());
   }
   recolor(color: string, how?: ChangeHow): Promise<Picture> { return this.color(color, how); }
   /** The photo without it: the ground goes on in its place. What was found beside it stays as it is, asked for or not. */
