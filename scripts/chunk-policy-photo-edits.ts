@@ -887,6 +887,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/kit/strokes.ts',
     'src/lib/automation/programBox/kit/withoutHaze.ts',
     'src/lib/automation/programBox/kit/setting.ts',
+    'src/lib/automation/programBox/kit/feet.ts',
+    'src/lib/automation/programBox/kit/evenLight.ts',
     'src/lib/automation/programBox/kit/shadowOf.ts',
     'src/lib/automation/programBox/kit/sheet.ts',
     'src/lib/automation/programBox/kit/standing.ts',
