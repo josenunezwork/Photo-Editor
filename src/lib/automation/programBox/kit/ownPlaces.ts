@@ -66,7 +66,7 @@ export const inset = (picture: Picture, place: PlaceIn, how?: Inset): Picture =>
 /** 0 black to 1 white: a place that was to be white and is darker than this still looks gray. */
 const LOOKS_WHITE = 0.88;
 /** `white`: a box or `seen`, in the count of this picture. `warn` says what its writer has to look at. */
-export function fixLight(photo: Picture, how: { readonly by?: number; readonly white?: PlaceIn } = {}, warn: (words: string) => void = () => undefined): Picture {
+export function fixLight(photo: Picture, how: { readonly by?: number; readonly white?: PlaceIn; readonly warmer?: number } = {}, warn: (words: string) => void = () => undefined): Picture {
   const { white, ...rest } = how, box = white === undefined || white === null ? null : boxOf(white), made = fixLightOf(atZero(photo), box ? { ...rest, white: box } : rest);
   // Opened only so far, or the rest of the photo would burn out: a middle gray ground gets clean, not white.
   const light = box && how.by === undefined ? measureOnCanvas(cutOnCanvas(made, box)).brightness ?? 1 : 1;

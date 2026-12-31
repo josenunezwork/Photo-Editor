@@ -4,8 +4,9 @@ import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { changedColors } from './byColor';
 import { samplesOf } from './colorsIn';
 import { checkedPicture, cut, inRange, type Box, type Picture } from './pictures';
+import { warmer } from './warmth';
 
-export interface LightOptions { /** -1 to 1: 0.3 is a little lighter, 0.6 clearly. */ readonly by?: number; /** A place that is white in truth: it gets white. */ readonly white?: Box }
+export interface LightOptions { /** -1 to 1: 0.3 is a little lighter, 0.6 clearly. */ readonly by?: number; /** A place that is white in truth: it gets white. */ readonly white?: Box; /** -1 to 1: 0.3 a touch warmer, below 0 cooler. Alone it leaves the light as strong as it was. */ readonly warmer?: number }
 
 const LINEAR = Float32Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
 const FINE = 4095, SHOWN = Uint8ClampedArray.from({ length: FINE + 1 }, (_, value) => Math.round(linearToSrgbChannel(value / FINE) * 255));
@@ -54,9 +55,10 @@ function castOf(photo: Picture, white: Box): readonly [r: number, g: number, b: 
   return [(light / r) ** TAKEN, (light / g) ** TAKEN, (light / b) ** TAKEN, light];
 }
 
-export function fixLight<T extends Picture>(photo: T, how: LightOptions = {}): T {
+export function fixLight<T extends Picture>(photo: T, { warmer: warm, ...how }: LightOptions = {}): T {
   const wrong = Object.keys(how).find((name) => name !== 'by' && name !== 'white');
-  if (wrong) throw new Error(`fixLight takes {by, white}, not ${wrong}.`);
+  if (wrong) throw new Error(`fixLight takes {by, white, warmer}, not ${wrong}.`);
+  if (warm !== undefined) return warmer(how.by === undefined && !how.white ? photo : fixLight(photo, how), warm);
   const of = checkedPicture(photo), cast = how.white ? castOf(of, how.white) : [1, 1, 1, 1] as const, by = how.by === undefined ? how.white ? 0 : usualFor(of) : inRange(how.by, -1, 1, 'by', '0.3 is a little lighter, 0.6 clearly, -0.3 a little darker.');
   // Said how light, that counts; else the white thing is to be white.
   let open = 1;

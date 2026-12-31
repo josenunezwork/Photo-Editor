@@ -34,7 +34,6 @@ it('every step stands on a line, on what `await` gives, and in the guide; what i
   await made(`const given = await photo.light(0.1); for (const step of ${JSON.stringify(STEPS)}) for (const one of [photo, found[1], open(given), given]) if (typeof one[step] !== 'function') throw new Error(step);`);
   expect(STEPS.filter((step) => !guide.includes(`.${step}(`))).toEqual([]);
   expect(TRIAL.filter((step) => new RegExp(`[.\`]${step}\\(`, 'u').test(guide))).toEqual([]);
-  expect(FRONT.version).toBe(1);
 });
 
 it.each([['a box', '[60, 60, 140, 180]'], ['an outline', '[[60, 60], [140, 60], [140, 180], [60, 180]]'], ['a number', '1'], ['a find', 'found[1]'], ['a mask', 'await found[1].mask'], ['a line', "photo.find('the blue thing', [[60, 60], [140, 60], [140, 180], [60, 180]])"], ['a mask of its own', 'await photo.only((x) => x < 0.5).mask']])('%s goes wherever a place goes', async (_, place) => {
@@ -215,10 +214,12 @@ const VERSION_1 = {
   options: { only: ['soft'], color: ['keep', 'all'], light: ['white'], ground: ['size', 'on', 'shadow', 'fills', 'at'], away: ['keep'], write: ['keep', 'as', 'at', 'was', 'color', 'shape', 'size'], print: ['on', 'size', 'at', 'keep'], turn: ['level'], fit: ['keep', 'at', 'margin', 'weight'] },
   names: ['photo', 'photos', 'found', 'find', 'open', 'mix', 'layers', 'readPicture'], given: ['mask', 'sure', 'parts'],
 } as const;
-it('version 1 is frozen: nothing of it is renamed, taken away or takes less', async () => {
-  expect(FRONT).toEqual({ version: 1, isFrozen: true });
-  for (const [step, most] of Object.entries(VERSION_1.steps)) { expect(STEPS).toContain(step); expect(TAKES[step as keyof typeof TAKES].most, step).toBeGreaterThanOrEqual(most); }
-  for (const [step, options] of Object.entries(VERSION_1.options)) expect(TAKES[step as keyof typeof TAKES].how, step).toEqual(expect.arrayContaining([...options]));
+/** Of version 2. */
+const ADDED = { steps: { blur: 2 }, options: { light: ['warmer'], blur: ['keep', 'depth'] } } as const;
+it('what is frozen is not renamed, taken away and does not take less', async () => {
+  expect(FRONT).toEqual({ version: 2, isFrozen: true });
+  for (const [step, most] of Object.entries({ ...VERSION_1.steps, ...ADDED.steps })) { expect(STEPS).toContain(step); expect(TAKES[step as keyof typeof TAKES].most, step).toBeGreaterThanOrEqual(most); }
+  for (const [step, options] of [...Object.entries(VERSION_1.options), ...Object.entries(ADDED.options)]) expect(TAKES[step as keyof typeof TAKES].how, step).toEqual(expect.arrayContaining([...options]));
   await made(`const there = {${VERSION_1.names.join(', ')}}; for (const [name, one] of Object.entries(there)) if (!one) throw new Error(name);
     for (const one of ${JSON.stringify(VERSION_1.given)}) if (!(found[1][one] instanceof Promise)) throw new Error(one);
     if ([typeof project, typeof brand, typeof recipe].some((one) => one !== 'undefined')) throw new Error('kept for later');
