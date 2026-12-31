@@ -137,6 +137,19 @@ class Beside {
     return rest;
   }
 }
+/** Points in squares of `by`: for a place the numbers of all that may lie so near to it, in their own order. */
+function nearIn(xs: ArrayLike<number>, ys: ArrayLike<number>, by: number): (x: number, y: number) => readonly number[] {
+  const squares = new Map<string, number[]>(), told = new Map<string, readonly number[]>(), size = Math.max(1, Math.ceil(by));
+  for (let n = 0; n < xs.length; n += 1) { const key = `${Math.floor(xs[n]! / size)} ${Math.floor(ys[n]! / size)}`, all = squares.get(key); if (all) all.push(n); else squares.set(key, [n]); }
+  return (x, y) => {
+    const i = Math.floor(x / size), j = Math.floor(y / size), key = `${i} ${j}`, has = told.get(key);
+    if (has) return has;
+    const all: number[] = [];
+    for (let v = j - 1; v <= j + 1; v += 1) for (let u = i - 1; u <= i + 1; u += 1) all.push(...squares.get(`${u} ${v}`) ?? []);
+    all.sort((a, b) => a - b); told.set(key, all);
+    return all;
+  };
+}
 const middleOf = (all: Float64Array): number => all.sort()[all.length >> 1] ?? 0;
 
 function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, right, bottom]: Bounds, reach: number): Round | null {
@@ -170,6 +183,7 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
   for (let n = 0; n < reached.length; n += 1) { const q = reached[n]!, x = q % wide; if (x) reaches(q - 1); if (x < wide - 1) reaches(q + 1); if (q >= wide) reaches(q - wide); if (q + wide < size) reaches(q + wide); }
   // One stretch of the rim after the other: each takes the cells of the mark so far around it.
   const stretches: Stretch[] = [], varied: number[] = [], cells = Int32Array.from(reached.filter((q) => far[q]! <= long * long)), feetX = Int32Array.from(cells, footX), feetY = Int32Array.from(cells, footY), taken = new Uint8Array(size), every = (long * EVERY) ** 2;
+  const cellsNear = nearIn(feetX, feetY, Math.max(3, long * SIDE));
   // Each fall at each way from the mark.
   const ways = Math.floor(long * long) + 1, falls = FALLS.map(({ end, stays }) => Float64Array.from({ length: ways }, (_, d) => fall(Math.sqrt(d) / long / end, stays)));
   for (let n = 0; n < cells.length; n += 1) {
@@ -180,7 +194,7 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
   }
   function readAt(x: number, y: number): Stretch {
     const none: Stretch = { x, y, dark: 0, end: 1, stays: 0, tint: [1, 1, 1], gain: 0, most: 0 }, side = Math.max(3, long * SIDE), most = side * side, own: number[] = [], share: number[] = [];
-    for (let n = 0; n < cells.length; n += 1) { const u = feetX[n]! - x, v = feetY[n]! - y, off = u * u + v * v; if (off < most) { own.push(cells[n]!); share.push((1 - off / most) ** 2); } }
+    for (const n of cellsNear(x, y)) { const u = feetX[n]! - x, v = feetY[n]! - y, off = u * u + v * v; if (off < most) { own.push(cells[n]!); share.push((1 - off / most) ** 2); } }
     const many = own.length;
     if (many < 60) return none;
     const weights = Float64Array.from(share), way = Int32Array.from(own, (q) => far[q]!), mean = Float64Array.from(own, (q) => lightIn(light, q)), at = new Beside(Float64Array.from(way, (d) => Math.sqrt(d) / long), Float64Array.from(own, (q) => (q % wide - x) / long), Float64Array.from(own, (q) => (Math.floor(q / wide) - y) / long), weights), { sure } = at, fallen = falls.map((one) => Float64Array.from(way, (d) => one[d]!)), off = new Float64Array(many);
@@ -220,12 +234,14 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
   const slivers = found.filter(({ end }) => end < SLIVER).map((one) => ({ ...one }));
   for (const one of found) if (one.end < SLIVER) one.dark = 0;
   // Between the stretches it changes slowly. Past `none` a stretch tells nothing.
-  const back = new Float32Array(size), near2 = (long * EVERY * 1.2) ** 2, none = near2 * 9.22;
+  const back = new Float32Array(size), near2 = (long * EVERY * 1.2) ** 2, none = near2 * 9.22, stretchesNear = nearIn(stretches.map(({ x }) => x), stretches.map(({ y }) => y), Math.sqrt(none));
+  let lastX = -1, lastY = -1, those: readonly number[] = [];
   for (let q = 0; q < size; q += 1) {
     if (!ground[q] || far[q]! >= long * long) continue;
     const d = Math.sqrt(far[q]!) / long, x = footX(q), y = footY(q);
+    if (x !== lastX || y !== lastY) { those = stretchesNear(x, y); lastX = x; lastY = y; }
     let sum = 0, share = 0, most = 0, lit = 0;
-    for (const one of stretches) { const off = (one.x - x) ** 2 + (one.y - y) ** 2; if (off > none) continue; const w = Math.exp(-off / near2); if (w < 1e-4) continue; share += w; if (one.dark) { sum += w * one.dark * fall(d / one.end, one.stays); most += w * one.most; lit += w; } }
+    for (const n of those) { const one = stretches[n]!, off = (one.x - x) ** 2 + (one.y - y) ** 2; if (off > none) continue; const w = Math.exp(-off / near2); if (w < 1e-4) continue; share += w; if (one.dark) { sum += w * one.dark * fall(d / one.end, one.stays); most += w * one.most; lit += w; } }
     if (lit) back[q] = Math.min(sum / share, Math.max(0, most / lit - lightIn(calm, q)), Math.max(0, usual.room(q)));
   }
   // The outermost cells beside the mark show some of the thing: they get what the ground beside them gets.

@@ -52,9 +52,12 @@ function colorsOf({ data, width }: Pixels, { across, by, cellsHigh, cellsWide, d
   }
   return { cells, short };
 }
-/** For each patch of `places` how far it lies from its most alike one on the ground; none of `own` counts. The nearest rows come first, and what cannot be more alike than the best so far, by its way or by what is told of it in short, is not looked at. */
+/** So many of these are the strangest share. */
+const manyOf = (all: number): number => Math.max(1, Math.round(all * WORST));
+/** For each patch of `places` how far it lies from its most alike one on the ground; none of `own` counts. The nearest rows come first, and what cannot be more alike than the best so far, by its way or by what is told of it in short, is not looked at. Only the strangest share of them counts in the end: one that is sure to lie below it gets no more than that word, a number too small to count. */
 function offsOf({ cells, short }: Colors, { cellsHigh, cellsWide: wide, rows, some }: Ground, places: readonly number[], own: Uint8Array | null): number[] {
   const size = PATCH ** 2 * 3, way = FAR ** 2 * size;
+  const strangest = new Float64Array(manyOf(places.length)).fill(-1);
   let at = 0, x = 0, best = Infinity, found = -1;
   /** Those of one row of cells, `start`, whose way up or down alone costs `least`. */
   const hold = (from: number, end: number, start: number, least: number): void => {
@@ -75,13 +78,14 @@ function offsOf({ cells, short }: Colors, { cellsHigh, cellsWide: wide, rows, so
     const y = Math.floor(place / wide), row = (v: number, from = rows[v]!, end = rows[v + 1]!): void => { hold(from, end, v * wide, (v - y) ** 2 * way); };
     at = place; x = place % wide; best = Infinity; found = -1;
     if (last >= 0) { const v = Math.floor(some[last]! / wide); row(v, Math.max(rows[v]!, last - 1), Math.min(rows[v + 1]!, last + 3)); }
-    for (let step = 0; step < cellsHigh && step * step * way < best; step += 1) { if (y - step >= 0) row(y - step); if (step && y + step < cellsHigh) row(y + step); }
+    for (let step = 0; step < cellsHigh && step * step * way < best && best >= strangest[0]!; step += 1) { if (y - step >= 0) row(y - step); if (step && y + step < cellsHigh) row(y + step); }
     last = found;
+    if (best > strangest[0]!) { strangest[0] = best; strangest.sort(); }
     return Math.sqrt(best / size);
   });
 }
 /** The mean of the strangest share. */
-const worstOf = (offs: readonly number[]): number => { const worst = [...offs].sort((a, b) => b - a).slice(0, Math.max(1, Math.round(offs.length * WORST))); return worst.reduce((sum, off) => sum + off, 0) / worst.length; };
+const worstOf = (offs: readonly number[]): number => { const worst = [...offs].sort((a, b) => b - a).slice(0, manyOf(offs.length)); return worst.reduce((sum, off) => sum + off, 0) / worst.length; };
 
 /** For each filling a number, larger for a stranger one. `place`: 1 where any of them changed the photo. Null where there is no ground to compare with. */
 export function strangenessOf(fillings: readonly Pixels[], place: Uint8Array): (number | null)[] {
