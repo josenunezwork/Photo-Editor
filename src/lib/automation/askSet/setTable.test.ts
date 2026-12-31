@@ -91,9 +91,9 @@ const setOf = (program: string, photos = shopOf(10), more: Partial<OnceHands> = 
 };
 
 it('through a set: each photo is alone in its box, and is brought to what is usual among all of them', async () => {
-  const shop = setOf("photos.same({ground: '#ffffff', size: [100, 100], fills: 0.6, shadow: 0});"), end = await shop.go();
+  const shop = setOf("photos.same({ground: '#ffffff', size: [100, 100], fills: 0.6, foot: true, shadow: 0});"), end = await shop.go();
   expect(end.rows.map(({ kept: one }) => one !== null)).toEqual(Array.from({ length: 10 }, () => true));
-  // The one that stands high and small stands where the others do.
+  // The one that stands high and small stands where the others do: `foot: true` names the foot line, and takes what is usual in the set.
   for (const { kept } of end.rows) expect(standsIn(shop.kept.get(kept!)!)).toEqual(['100x100', expect.closeTo(83, -1), 255]);
   const over = shop.run.mock.calls.map(([, names]) => names.length);
   // The whole set is asked once, for a plan, and every photo is then made by itself.

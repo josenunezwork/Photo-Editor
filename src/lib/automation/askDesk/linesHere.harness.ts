@@ -20,10 +20,10 @@ export const finds = (): FoundThing[] => [LEFT, RIGHT].map((place) => ({ cover: 
 export async function runHere(program: string, names: readonly string[], read: (name: string) => ProgramBoxGiven | null | Promise<ProgramBoxGiven | null>, onResult: DeskFiles['onResult'], ask: AskTool = () => Promise.reject(new Error('nobody is asked')), front?: Front, /** `desk: false`: a shelf and no desk (programBox.ts). */ how: BoxStart = {}): Promise<{ readonly results: ProgramBoxResult[]; readonly answer: ReturnType<ReturnType<typeof makeCommands>['said']>; readonly printed: string }> {
   const results: ProgramBoxResult[] = [], printed: string[] = [];
   const opened = async (name: string): Promise<unknown> => { const given = await read(name); return !given ? null : 'bytes' in given ? new Uint8Array(given.bytes) : { width: given.width, height: given.height, left: 0, top: 0, data: new Uint8ClampedArray(given.data) }; };
-  const { handedBack, names: usual, namesFor, runLines, said } = makeCommands({ names, open: null, read: opened, results, print: (line: string) => { printed.push(line); }, advance: null, letters: () => null, ask } as unknown as KitFolder, { ...how, ...(front === undefined ? {} : { front }) }), all = { ...usual, ...await namesFor(program) };
+  const { names: usual, namesFor, runLines, said } = makeCommands({ names, open: null, read: opened, results, print: (line: string) => { printed.push(line); }, advance: null, letters: () => null, ask } as unknown as KitFolder, { ...how, ...(front === undefined ? {} : { front }) }), all = { ...usual, ...await namesFor(program) };
   let answer: ReturnType<typeof said> = null;
   // In the order of the box itself (desktop/src/codeBox/worker.ts).
-  try { await handedBack(await new makeFunction(...Object.keys(all), `"use strict";{${program}\n}`)(...Object.values(all))); await runLines(); answer = said(); } catch (error) { throw new ProgramBoxError('program', (error as Error).message, null, printed.join('\n')); } finally { for (const one of results) onResult(one); }
+  try { await runLines(await new makeFunction(...Object.keys(all), `"use strict";{${program}\n}`)(...Object.values(all)) ?? null); answer = said(); } catch (error) { throw new ProgramBoxError('program', (error as Error).message, null, printed.join('\n')); } finally { for (const one of results) onResult(one); }
   return { results, answer, printed: printed.join('\n') };
 }
 /** `now`: the photo as it is; `before`: what stands on the desk already; `things`: what is found in it; `ask`: the app, for what the box cannot do itself. */
