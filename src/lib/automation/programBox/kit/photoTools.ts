@@ -2,7 +2,7 @@
  * The commands that work outside of the box: `cutOut`, `imagine`, and `clear` where the ground is not even. A program asks, the app does it and remembers it
  * (askRoad/passes.ts). In a first pass the app may answer with a stand-in; a program cannot tell, and need not.
  */
-import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
+import { fromSeen, toSeen } from '@/lib/automation/programBox/seenUnit';
 import { clear as clearEven, clearDrawn, NO_WAY } from './clear';
 import { offClear } from './clearGround';
 import { clearCover } from './clearMask';
@@ -96,10 +96,10 @@ export function seen(photo: Picture, at: readonly number[] | readonly (readonly 
 export const seenAsIs = (_photo: Picture, at: unknown): unknown => (numbers(at, 4) ? Object.assign([...at], { left: at[0], top: at[1], right: at[2], bottom: at[3] }) : at);
 function seenAt(photo: Picture, at: readonly number[]): number[] {
   // Of a layered file only its size is known where a layer is taken out of it (photoChain.ts, `lineOf`).
-  const { height, width } = photo?.data?.length === 0 ? photo : checkedPicture(photo), by = Math.max(1, Math.max(width, height) / SEEN_EDGE);
+  const size = photo?.data?.length === 0 ? photo : checkedPicture(photo), [wide, high] = toSeen([size.width, size.height], size, 3) as [number, number];
   // What lies far outside of the small picture can only be real pixels already. A little past its edge is where a thing goes on that the photo cut off.
-  const isReal = at.some((one, n) => one > (n % 2 ? height : width) / by * PAST);
-  return at.map((one, n) => Math.round(Math.min(n % 2 ? height : width, Math.max(0, one * (isReal ? 1 : by)))));
+  const isReal = at.some((one, n) => one > (n % 2 ? high : wide) * PAST);
+  return fromSeen(at, size, isReal ? 'own' : 3);
 }
 
 /** `awaited` tells who forgot to wait; `tell` prints a line that the program did not ask for. */

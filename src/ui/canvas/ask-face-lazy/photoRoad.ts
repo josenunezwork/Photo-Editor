@@ -31,7 +31,8 @@ import { stepsIn } from '@/lib/automation/askRoad/whatStands';
 import { hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { isPicture, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
-import { SEEN_EDGE, wholeList } from '@/lib/automation/programBox/seenWords';
+import { seenEdge } from '@/lib/automation/programBox/seenUnit';
+import { wholeList } from '@/lib/automation/programBox/seenWords';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import type { ProgramBoxPort, ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { photoGuide } from '@/lib/automation/program/photoGuide';
@@ -99,7 +100,7 @@ export async function photoWay(files: readonly File[] | null, document: Document
   if (files && isPatternSet(files.map(({ name }) => name))) return null;
   if (files) { const count = files.filter(({ name }) => isPicture(name)).length; return count > 0 && count <= MOST_PHOTOS ? { ...paints, flat: null, look: await glanceAtFiles(files, port, signal, true) } : null; }
   if (!document) return null;
-  const flat = flatName(document.name), look = await glanceAtOpen(document, { name: flat, edge: SEEN_EDGE });
+  const flat = flatName(document.name), look = await glanceAtOpen(document, { name: flat, edge: seenEdge(3) });
   if (!added) return look.open ? { ...paints, flat, look } : null;
   // Two of one name would be one file for the program.
   const line = oneLine(added.name).replaceAll('/', '-'), beside = new File([added], line === flat ? `added-${line}` : line, { type: added.type }), both = look.open ? await glanceWithAdded(look, beside, port, signal) : null;

@@ -10,6 +10,7 @@ import { takeDesk, type DeskTask } from '@/lib/automation/askDesk/takeDesk';
 import { hashOf, newMemory, runInPasses, type Memory } from '@/lib/automation/askRoad/passes';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
+import { seenEdge } from '@/lib/automation/programBox/seenUnit';
 import { isRecord } from '@/lib/guards';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -26,7 +27,8 @@ import { NOBODY_LOOKED, whyNot } from './words';
 
 /** Goes up when a program would come out otherwise for the same photo: then nothing that was kept counts. */
 const MADE_BY = 3;
-const SMALL = 640, LARGE = 1000, ON_SHEET = 2, ON_GLANCE = 8, /** On the sheet for the writer; of more a spread of them. */ MOST_SHOWN = 64;
+/** `SMALL`: the writer of a group's line reads places off these copies (byGroups.ts), so it is the edge that a photo is seen at. */
+const SMALL = seenEdge(3), LARGE = 1000, ON_SHEET = 2, ON_GLANCE = 8, /** On the sheet for the writer; of more a spread of them. */ MOST_SHOWN = 64;
 /** So many that come back are first done by a mended program, and only what is still wrong then goes to the desk one by one. */
 const SEVERAL = 4;
 /** What one piece of the work may take: the writing, the program mended for those that came back, and one photo that is still not right. */

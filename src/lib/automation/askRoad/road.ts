@@ -18,6 +18,7 @@ import { keptIn, picturesFor, programIn, promptFor, PROGRAMS_AFTER_A_LOOK, PROGR
 import { BY_THE_SMALL, writeProgram, WriterError, type Who, type WishJob, type WrittenProgram } from '@/lib/automation/program/writeProgram';
 import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { namesOf } from '@/lib/automation/programBox/manyNames';
+import { seenEdge, toldPlace } from '@/lib/automation/programBox/seenUnit';
 import { signsOf } from '@/lib/automation/programBox/seenWords';
 
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -85,7 +86,7 @@ const faultsOf = (looks: readonly Looked[]): number => looks.reduce((all, { doub
 const forWriter = (looks: readonly Looked[], filled: readonly Step[], held: ReadonlySet<string>, files: readonly string[], made: readonly ProgramBoxResult[]): Looked[] => looks.map((one) => ({ ...one, doubts: one.doubts && one.doubts.filter((doubt) => (!doubt.kind && !doubt.isSlight) || held.has(one.name) || filled.some((step) => isIn(step, doubt) && looksOf(step, looks, files, made, true).includes(one))) }));
 /** Between two results: one that nobody saw is no better than one with a real fault. */
 const riskOf = (looks: readonly Looked[]): number => faultsOf(looks) + looks.filter(({ doubts }) => doubts === null).length * WHOLE;
-const said = ({ bottom, left, right, top }: Box): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
+const said = (box: Box): string => toldPlace(box, null, 'own');
 
 /** At most so many at once: the model on this Mac takes much memory, and a provider sends too many back. */
 function lane<A extends unknown[], T>(most: number, work: (...all: A) => Promise<T>): (...all: A) => Promise<T> {
@@ -166,7 +167,7 @@ async function refusedCuts({ detail }: ProgramBoxError, { steps }: Memory, photo
 }
 async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg'], isWorse: boolean, more = ''): Promise<Look> {
   const bad = seen.filter(({ looked }) => looked.doubts?.length), close = bad.flatMap(({ looked: { doubts, name } }) => doubts!.flatMap(({ place, why }) => (place ? [{ pixels: pairOf(place), shows: `${name} close, inside ${said(place.box)}: ${why}` }] : []))).slice(0, MOST_SHOWN);
-  const shown = [...bad.slice(0, isWorse ? 1 : 2).map(({ finished: { name, now } }) => ({ pixels: view(now, '').pixels, shows: `${name}, the whole of it` })), ...(isWorse ? [] : close)];
+  const shown = [...bad.slice(0, isWorse ? 1 : 2).map(({ finished: { name, now } }) => ({ pixels: view(now, '', undefined, seenEdge(3)).pixels, shows: `${name}, the whole of it` })), ...(isWorse ? [] : close)];
   return {
     words: [
       'It ran to its end, but it does not reach the person yet. Somebody who did not make it looked at the result, whole and close, and says that the person would send it back:',

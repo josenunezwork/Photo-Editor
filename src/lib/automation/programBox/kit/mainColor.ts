@@ -1,4 +1,5 @@
 /** A cloth, a wall or a ground gets a new color by its place alone: what in that place has its main color changes, and things of another color that lie there need no cut. */
+import { toldPlace } from '@/lib/automation/programBox/seenUnit';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import { colorTable } from './byColor';
@@ -70,7 +71,7 @@ function groundOf(is: Float32Array, { height, width }: Named, [offX, offY]: read
   const { components, labels } = labelComponents(isMain, width, height, 4), out = new Uint8Array(is.length);
   const most = components.reduce((all, { pixels }) => Math.max(all, pixels), 0), islands = components.filter(({ pixels }) => pixels < most * ISLAND && pixels >= most * SPECK).sort((one, other) => other.pixels - one.pixels);
   const boxOf = ({ box: { height: high, width: wide, x, y } }: (typeof components)[number]): number[] => [x + offX, y + offY, x + wide + offX, y + high + offY];
-  if (!gaps && islands.length) throw new Error(`recolor(photo, box, color): that color also lies by itself in ${islands.length === 1 ? 'one place' : `${islands.length.toString()} places`}, in the photo's own pixels: ${islands.slice(0, MOST_NAMED).map((one) => `[${boxOf(one).join(', ')}]`).join(', ')}. Look at the photo: where the ground shows through a gap, as in a handle or a loop, give those boxes, {gaps: [[…], […]]}; print, flowers and the like on a thing stay when they are not named. {gaps: '${NO_GAPS}'} when the ground shows through nowhere.`);
+  if (!gaps && islands.length) throw new Error(`recolor(photo, box, color): that color also lies by itself in ${islands.length === 1 ? 'one place' : `${islands.length.toString()} places`}, in the photo's own pixels: ${islands.slice(0, MOST_NAMED).map((one) => toldPlace(boxOf(one), null, 'own')).join(', ')}. Look at the photo: where the ground shows through a gap, as in a handle or a loop, give those boxes, {gaps: [[…], […]]}; print, flowers and the like on a thing stay when they are not named. {gaps: '${NO_GAPS}'} when the ground shows through nowhere.`);
   const isGap = (one: (typeof components)[number]): boolean => { const [l, t, r, b] = boxOf(one) as [number, number, number, number], x = (l + r) / 2, y = (t + b) / 2; return (gaps ?? []).some(([left, top, right, bottom]) => x >= left! && x <= right! && y >= top! && y <= bottom!); };
   const goes = new Uint8Array(components.reduce((all, { id }) => Math.max(all, id), 0) + 1);
   for (const one of components) if (one.pixels >= most * ISLAND || isGap(one)) goes[one.id] = 1;

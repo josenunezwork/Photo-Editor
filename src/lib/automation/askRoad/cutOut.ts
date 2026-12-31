@@ -17,6 +17,7 @@ import { partsOf, runsOf } from '@/lib/automation/cutTool/runs';
 import { alphaOf } from '@/lib/automation/cutTool/small';
 import { sureCut } from '@/lib/automation/cutTool/sureCut';
 import { edgeShare } from '@/lib/automation/programBox/kit/inBox';
+import { toldPlace, toSeen } from '@/lib/automation/programBox/seenUnit';
 import { isRecord } from '@/lib/guards';
 
 import { coverOf, type BoughtOutline } from './boughtOutlines';
@@ -98,7 +99,7 @@ function isAlike(one: Laid, other: Laid): boolean {
 /** How near a refused cut came to the thing that was asked for. */
 const nearTo = (is: Nearly['is']): number => (is === 'it' ? 3 : is === 'more' || is === 'part' ? 2 : is === null ? 1 : 0);
 
-const saidOf = (words: string, { box, cutOff, exact, foot }: Thing): string => `cutOut “${words}”: ${(box.right - box.left).toString()} × ${(box.bottom - box.top).toString()} at [${[box.left, box.top].join(', ')}], stands on y ${foot.toString()}${cutOff.length ? `, cut off by the photo itself at the ${cutOff.join(' and the ')}` : ''}${exact ? '; its edge came from the image model' : ''}`;
+const saidOf = (words: string, { box, cutOff, exact, foot }: Thing): string => { const [wide, high, stands] = toSeen([box.right - box.left, box.bottom - box.top, foot], null, 'own') as [number, number, number]; return `cutOut “${words}”: ${wide.toString()} × ${high.toString()} at ${toldPlace([box.left, box.top], null, 'own')}, stands on y ${stands.toString()}${cutOff.length ? `, cut off by the photo itself at the ${cutOff.join(' and the ')}` : ''}${exact ? '; its edge came from the image model' : ''}`; };
 
 /** Whether what was found is to be built on (programBox/kit/unsure.ts): a line through an even place is no edge, and a thing that nobody knew is none. */
 function sureOf(photo: Pixels, { is, thing: { box, pixels } }: Nearly): number {
@@ -226,7 +227,7 @@ export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: gi
     const isBought = Boolean(ports.bought?.of(asked, reaches, words));
     // A mask that holds the thing with a flaw is nearer to it than any outline by eye.
     const isNear = rough !== null && rough.is !== 'other' && !isBought, head = `cutOut could not get “${words}” whole and alone.`, askThem = 'If nothing can do it, let `answer({did: \'ask\'})` ask the person to point at it, or for a photo where it lies free. `imagine` costs money and is only for what must be drawn, never for a color, a plain ground or an edge.';
-    const ways = isNear ? `What it found is not lost: the same call with \`{rough: true}\` after the box gives it as a mask.${wrong.length ? ` Measured: ${toldWrong(wrong, photo, ports.inOwnPixels)}.` : ''} Mend it there: \`const m = await cutOut(photo, words, box, {rough: true})\`, then \`m.without(m.flood(seen(photo, [x, y])))\` takes off what is too much, \`.join(part)\` adds what is missing, a rough cutOut of that part in a small box, and \`.cut('the jar')\` makes the thing of it. Its rim lies on the thing already and true corners are in it: \`.smooth(2)\` before that only where it is really jagged. Not \`traced\`: an outline of the whole by eye is worse. ${askThem}`
+    const ways = isNear ? `What it found is not lost: the same call with \`{rough: true}\` after the box gives it as a mask.${wrong.length ? ` Measured: ${toldWrong(wrong, photo, ports.inOwnPixels ? 'own' : 3)}.` : ''} Mend it there: \`const m = await cutOut(photo, words, box, {rough: true})\`, then \`m.without(m.flood(seen(photo, [x, y])))\` takes off what is too much, \`.join(part)\` adds what is missing, a rough cutOut of that part in a small box, and \`.cut('the jar')\` makes the thing of it. Its rim lies on the thing already and true corners are in it: \`.smooth(2)\` before that only where it is really jagged. Not \`traced\`: an outline of the whole by eye is worse. ${askThem}`
       : isBought ? 'Its outline is paid for and is not bought again: other words or another box give the same one back. If the look was wrong, ask once more with words for just what lies inside; if it was right, let `imagine` change the photo first, and `answer` say what is missing.'
         : `Go the free ways first: once more with a box with all of it and a little ground on every side, and words that name what belongs to it; then ${BY_ITS_COLORS}; and only then \`traced(photo, name, seen(photo, points))\`, your own outline of it. ${askThem}`;
     return { ok: false, usd, isRefused: true, ...(rough ? { nearly: { ...rough, wrong, ...(isNear ? { sure: sureOf(photo, rough) } : {}) } } : {}), say: `${head} ${why.join(' Then: ')} ${ways}` };
