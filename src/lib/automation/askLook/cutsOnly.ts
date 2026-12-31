@@ -10,7 +10,13 @@ const plainOf = (program: string): string => program.replace(/'(?:[^'\\\n]|\\.)*
 /** Whether all that this program does is to cut things out and lay them on a new ground. In doubt it is not. */
 export const isCutsOnly = (program: string): boolean => { const plain = plainOf(program); return /\bcutOut\s*\(/u.test(plain) && /\bnewGround\s*\(/u.test(plain) && !MORE.test(plain); };
 
-/** Added to the page of whoever decides. */
-export const AGAIN = `This picture is only things cut out of the photo and laid on a plain ground, and each cut was checked. So for each of them say also "again":
-- true only when the person cannot use the picture as it is: a part of the thing is missing that one looks for, like a handle, a foot, a corner, a strap or a bite out of its outline; another object or a hand stands there; a patch of the old ground is left that one sees at a glance; or it is not what they asked for
-- false for what one can live with: a sliver, a thin strip, a nick, a pale line, a crumb, a rough edge, a shadow that is a little off. The person gets the picture and reads of it.`;
+/** Added to the page of whoever decides. One word of a few: asked for a plain yes or no, the same thin strip was a yes in one run and a no in the next. */
+export const AGAIN = `This picture is only things cut out of the photo and laid on a plain ground, and each cut was checked all round its edge. So for each of them say also "again", one word:
+- "part": a part of the thing is missing that one looks for, like a handle, a foot, a corner or a strap, or a bite is out of its outline
+- "other": a whole other object or a hand stands there. A strip or a corner of one that peeps out beside the thing is "no"
+- "ground": a patch of the old ground is left that one sees at a glance in the whole picture
+- "wish": it is not what they asked for
+- "no": what one can live with: a sliver, a thin strip, a nick, a pale line, a crumb, a rough edge, a shadow that is a little off. The person gets the picture and reads of it.`;
+const BIG: readonly unknown[] = ['part', 'other', 'ground', 'wish'];
+/** Whether that answer names a reason to make the picture anew. Without one the person is told, and decides. */
+export const isBig = (again: unknown): boolean => BIG.includes(again);

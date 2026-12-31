@@ -49,5 +49,5 @@ export async function missedSteps(wish: string, { before, given, name, now }: Fi
   if (!Array.isArray(said) || said.length !== missed.length || !said.every((one): one is Record<string, unknown> => isRecord(one) && typeof one.done === 'boolean')) return missed;
   // Who sees our squares takes them for a ground now and then; the file has none.
   const all = said, isSquares = (see: unknown): boolean => typeof see === 'string' && /\bgr[ae]y(?: and |[ -])white check|\bchecker(?:board|ed) (?:back)?ground/iu.test(see) && now.data.some((one, n) => n % 4 === 3 && one < 8);
-  return missed.flatMap((doubt, n) => { const { again, done, see } = all[n]!; return done || isSquares(see) ? [] : [{ ...doubt, why: typeof see === 'string' && see.trim() ? see.trim().slice(0, 240) : doubt.why, ...(isCuts && again === false ? { isSlight: true as const } : {}) }]; });
+  return missed.flatMap((doubt, n) => { const { again, done, see } = all[n]!; return done || isSquares(see) ? [] : [{ ...doubt, why: typeof see === 'string' && see.trim() ? see.trim().slice(0, 240) : doubt.why, ...(isCuts && again === 'no' ? { isSlight: true as const } : {}) }]; });
 }
