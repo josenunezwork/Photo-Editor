@@ -78,7 +78,7 @@ A front is the set of words that a line is written in. Front 3 is the usual one,
 - **What is told.** Of each stage what it printed, the views of `cg.show` as files, and a small picture of what it left. An error names the stage, the line of your file and the reason, with the help of the `cg` function that was called wrongly. After `cg.finish(result, note)` code holds the result against the photos and against the goals that it can measure, and names views of every changed place, enlarged. No model looks.
 - **What comes out.** In `OUT` lies what the last run that ended with `cg.finish` handed over: the result, and every other file that the program saved, but none whose name begins with `_` or says `tmp`, `temp`, `scratch`, `debug` or `view`. The next such run takes its place; a file that you changed since stays, and the new one gets a number. Every earlier result stays in `OUT/.ask/python/tries`, the program, the views and the cut-outs beside it. There is no `run.json`, so `failed`, `review` and `mend` do not take this folder.
 - **Without a stage for it** `--show` looks at anything. Its name is that of a file, or what Python would say: `img`, `cut.mask`, `laid[:, :, 3] / 255`.
-- `--in` may be left out after the first time. The command ends with 0 when code found nothing against the result or the program has no `cg.finish` yet, with 2 when it found something or the program stopped, with 1 when it could not run.
+- `--in` may be left out after the first look or run: the folder knows its photos then. The command ends with 0 when code found nothing against the result or the program has no `cg.finish` yet, with 2 when it found something or the program stopped, with 1 when it could not run.
 
 The page [a wish of several steps](../../.claude/skills/creative-gates-python/SKILL.md) tells how to go about it. To go on by hand from a wish that Claude did, run its program, `OUT/.ask/python/program.py`, into the same `OUT`.
 
@@ -160,7 +160,7 @@ npm run ask -- failed --out out/white --json
 npm run ask -- review --out out/white
 npm run ask -- cards card.psd --list rows.csv --photos out/white --out out/cards --sizes 1:1
 npm run ask -- python --in photos/mug.jpg --out out/program
-npm run ask -- python --run program.py --in photos/mug.jpg --out out/program
+npm run ask -- python --run program.py --out out/program
 npm run ask -- python --show cut.mask --at 80,40,130,70 --zoom 4 --out out/program
 npm --silent run ask -- python --guide
 npm run ask -- --in photos/mug.jpg --out out/brighter --say "a touch brighter" --yes --most 0.50

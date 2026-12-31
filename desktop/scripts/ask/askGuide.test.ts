@@ -1,7 +1,7 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, expect, it } from 'vitest';
+import { afterAll, expect, it } from 'vitest';
 
 import { chainPage, partsFor } from '@/lib/automation/program/chainPage';
 import { STEPS, TAKES as STEPS_TAKE } from '@/lib/automation/programBox/kit/lineFront';
@@ -22,7 +22,7 @@ const ROOT = join(import.meta.dirname, '../../..'), page = (path: string): strin
 const PAGES: Readonly<Record<string, string>> = { 'the head of the guide': GUIDE_HEAD, 'the head for front 4': GUIDE_HEAD_4, 'the head for Python': PROGRAM_HEAD, 'docs/agents/ask-cli.md': page('docs/agents/ask-cli.md'), 'the skill': page('.claude/skills/creative-gates-ask/SKILL.md'), 'the skill for Python': page('.claude/skills/creative-gates-python/SKILL.md'), 'the rules of the agent kit': page('automation-agent-kit/AGENT_RULES.md') };
 
 const made: StandIn[] = [];
-afterEach(() => { for (const { here } of made.splice(0)) rmSync(here, { recursive: true, force: true }); });
+afterAll(() => { for (const { here } of made.splice(0)) rmSync(here, { recursive: true, force: true }); });
 
 interface Typed { readonly word: Word | 'way'; readonly argv: string[]; /** It names kinds of things, not things: `--in PHOTO`, `[--types]`. */ readonly isPattern: boolean }
 const BOOLEAN: ReadonlySet<string> = new Set(['yes', 'mend', 'json', 'types', 'dry-run', 'guide']), PLACE = /^"?[A-Z][A-Z_]*(?:=[A-Z_]+)?"?$/u;
@@ -63,22 +63,20 @@ it('every command on the pages for outside writers is one that the command takes
   }
 });
 
-it('every example on those pages runs, in its order, in one folder: with no model, and with stand-ins for the parts that other folders bring', async () => {
-  for (const [name, text] of Object.entries(PAGES)) {
-    // Nobody sits before the page of `review`: it is opened and ended.
-    const one = standIn({ openPage: (address) => { void fetch(`${address}end`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: new URL(address).origin }, body: '{}' }); } }), examples = commandsIn(text).filter(({ isPattern, word }) => !isPattern && word !== 'way');
-    made.push(one);
-    layCard(one.here);
-    writeFileSync(join(one.here, 'program.py'), /```python\n([\s\S]*?)```/u.exec(PAGES['the skill for Python']!)![1]!);
-    for (const { argv } of examples) {
-      const asked = askedIn(argv);
-      if (asked.is === 'way' || asked.is === 'help' || (asked.is === 'program' && !canTestDesk())) continue;
-      // Each ends as the page says: all good, where it makes pictures at all.
-      expect([name, argv.join(' '), await carryOut(asked, one.hands)]).toMatchObject([name, argv.join(' '), { check: 0, left: 0 }]);
-    }
-    if (/Python/u.test(name)) expect([name, new Set(examples.map(({ argv }) => argv.find((one) => ['--run', '--show', '--guide'].includes(one)) ?? 'look')).size]).toEqual([name, name.includes('head') ? 3 : 4]);
-    else if (name !== 'the rules of the agent kit') expect([name, examples.some(({ word }) => word === 'line'), examples.some(({ word }) => word === 'look')]).toEqual([name, true, true]);
+it.concurrent.each(Object.entries(PAGES))('every example of %s runs, in its order, in one folder: with no model, and with stand-ins for the parts that other folders bring', async (name, text) => {
+  // Nobody sits before the page of `review`: it is opened and ended.
+  const one = standIn({ openPage: (address) => { void fetch(`${address}end`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: new URL(address).origin }, body: '{}' }); } }), examples = commandsIn(text).filter(({ isPattern, word }) => !isPattern && word !== 'way');
+  made.push(one);
+  layCard(one.here);
+  writeFileSync(join(one.here, 'program.py'), /```python\n([\s\S]*?)```/u.exec(PAGES['the skill for Python']!)![1]!);
+  for (const { argv } of examples) {
+    const asked = askedIn(argv);
+    if (asked.is === 'way' || asked.is === 'help' || (asked.is === 'program' && !canTestDesk())) continue;
+    // Each ends as the page says: all good, where it makes pictures at all.
+    expect([argv.join(' '), await carryOut(asked, one.hands)]).toMatchObject([argv.join(' '), { check: 0, left: 0 }]);
   }
+  if (/Python/u.test(name)) expect(new Set(examples.map(({ argv }) => argv.find((flag) => ['--run', '--show', '--guide'].includes(flag)) ?? 'look')).size).toBe(name.includes('head') ? 3 : 4);
+  else if (name !== 'the rules of the agent kit') expect([examples.some(({ word }) => word === 'line'), examples.some(({ word }) => word === 'look')]).toEqual([true, true]);
 });
 
 it('the guide that is printed is the text our own writer is given, and every step has its line', () => {

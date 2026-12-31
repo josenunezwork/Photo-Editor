@@ -11,8 +11,9 @@ HEAD = """You fulfil a wish about photos by writing ONE Python 3.12 program. It 
 HOLDS = """
 What holds
 - A picture is a numpy array (height, width, 4), RGBA, uint8, not BGR. A mask is (height, width), float 0 to 1. A place is (x0, y0, x1, y1) in the picture's own pixels, as the rulers of the views show them; arrays are indexed [y, x].
-- np, cv2 and cg are imported. PIL, skimage, scipy and psd_tools are there as you know them.
-- Photos open by name with cg.open. Other given files lie in ../given. Fonts: /System/Library/Fonts and its folder Supplemental.
+- np, cv2 and cg are imported. PIL, skimage, scipy and psd_tools are there as you know them. What cg has no function for, do with them: a bend, for one, is cv2.remap.
+- Photos open by name with cg.open, and so does the flat picture of a layered file saved here. Other given files lie in ../given.
+- cg.text takes a font by its family name, such as "Avenir Next", and says so where this Mac has none of that name. Font files: /System/Library/Fonts and its folder Supplemental.
 - Files are saved by a plain name. All that the program saves goes to the person with the result; a name that begins with _ stays behind.
 - cg.NothingFound is raised where a tool finds nothing, cg.WrongCall where a call is wrong.
 - What the help of a function calls a cell is a stage of the program, or all of it where it has no stages.
@@ -28,7 +29,7 @@ Stages
 - So what is settled goes into early stages, such as opening and cutting out, and what you will try in several ways into late ones. Give each result a name of its own, and do not change in place what an earlier stage made.
 - What cg asks of the app, such as a cut-out, a shadow or words, is kept by what went in: the same call costs nothing the second time, in any stage and in any run into this folder.
 - One stage has 180 seconds of its own work. The app's work for it does not count.
-- cg.goals([...]) in the first stage says in plain sentences what must be true at the end, cg.finish(result, note) in the last one hands over. A goal such as "the ground is plain white" or "the mug is unchanged" has code measure just that.
+- cg.goals([...]) in the first stage says in plain sentences what must be true at the end, cg.finish(result, note) in the last one hands over. Code can measure only a goal on a plain ground or on a thing that stays as it was, and only where that thing kept its place; it says what it checked. The others are for your own eyes.
 - cg.look is for a writer who is answered while the program waits. Yours ends its stage there and goes on with the next: open the views after the run. What only the person knows, ask them yourself."""
 
 

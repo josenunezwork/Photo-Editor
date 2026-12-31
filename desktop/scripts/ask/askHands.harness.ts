@@ -14,6 +14,7 @@ import type { ModelAsk, Pixels } from '@/lib/automation/askChain/types';
 import { darker, thing } from '@/lib/automation/askRoad/kitRun.harness';
 import { WALK_PAGE } from '@/lib/automation/askLook/look';
 import { kindOf, lineRecipeOf, lineRecipeText, type LineRecipe } from '@/lib/automation/lineRecipe/lineRecipe';
+import { cut as inkOf } from '@/lib/automation/programBox/kit/pictures';
 import type { BoxStart } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { seenEdge } from '@/lib/automation/programBox/seenUnit';
@@ -22,7 +23,7 @@ import { gistOf } from '@/lib/automation/projectGist/facts';
 import type { DeskTools } from '../pydesk/deskToolsPort';
 import type { Asker } from './askAskers';
 import type { AskBox, Hands, Joined, MacTools, Made } from './askHands';
-import { runInKit } from './askKit.harness';
+import { letters, runInKit } from './askKit.harness';
 
 const W = 240, H = 180, THING = { left: 80, top: 45, right: 160, bottom: 140 }, isThing = (x: number, y: number, by = 1): boolean => x >= THING.left * by && x < THING.right * by && y >= THING.top * by && y < THING.bottom * by;
 /** A thing of one color on a light ground that is not quite even. */
@@ -66,10 +67,10 @@ export function standIn(over: Partial<Omit<Hands, 'joined'>> & { readonly joined
     close: () => undefined,
   });
   const tools: MacTools = { cutOut: thing, imagine: darker, lacksCutter: () => false, close: () => undefined, cutout: (photo: Pixels) => Promise.resolve(coverOf(photo)) };
-  /** What a Python program reaches: the thing of a drawn photo, and of the kit all but words. */
+  /** What a Python program reaches: the thing of a drawn photo, and the kit, with bars for words. */
   const deskTools: DeskTools = {
     name: 'drawn', close: () => undefined, find: () => Promise.reject(new Error('Not asked here.')),
-    more: async () => (await import('../askHarness/pyDeskToolsMore')).moreTools({ set: () => Promise.reject(new Error('No letters are here.')), close: () => undefined }),
+    more: async () => (await import('../askHarness/pyDeskToolsMore')).moreTools({ set: ({ text, ...how }) => Promise.resolve({ picture: inkOf(letters(text, how)!), text }), close: () => undefined }),
     cutout: ({ height, width }) => { asked.cuts += 1; const by = width / W; return Promise.resolve({ value: { box: [THING.left, THING.top, THING.right, THING.bottom].map((one) => Math.round(one * by)), sure: true, why: '' }, masks: [coverOf({ width, height })] }); },
   };
   const fine = { see: 'x', ok: true };

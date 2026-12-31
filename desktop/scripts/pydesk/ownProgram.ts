@@ -10,7 +10,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 
 import type { DeskTools, Place } from './deskToolsPort';
 import { isRecord } from './frames';
-import type { CellLimits, StageLeft } from './kernelProcess';
+import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
 import { isNamedStage, stagesOf, type ProgramStage } from './programStages';
 import { openPyDesk, type CellResult, type PyDesk } from './pyDesk';
 import { filesIn, savedFor } from './savedFiles';
@@ -58,7 +58,7 @@ export interface OwnStage {
 }
 export interface OwnFinding { readonly id: string; readonly file: string; readonly why: string; readonly at: Place | null }
 /** What code alone found. Nobody has looked. */
-export interface OwnCheck { readonly findings: readonly OwnFinding[]; readonly facts: readonly string[]; readonly views: readonly { readonly title: string; readonly path: string }[]; /** The checks that the goals called for. */ readonly checked: readonly string[]; /** Checks that failed themselves. */ readonly broken: readonly string[] }
+export interface OwnCheck { readonly findings: readonly OwnFinding[]; /** What a tool says against its own work where nobody can tell whether that is seen in the result, or whether it was meant so. */ readonly doubts: readonly OwnFinding[]; readonly facts: readonly string[]; readonly views: readonly { readonly title: string; readonly path: string }[]; /** The checks that the goals called for. */ readonly checked: readonly string[]; /** Checks that failed themselves. */ readonly broken: readonly string[] }
 /** What a whole run handed over. The files lie in `folder`. */
 export interface OwnTry { readonly folder: string; /** What cg.finish was given. */ readonly files: readonly string[]; /** Saved beside that. */ readonly beside: readonly string[]; readonly note: string; readonly goals: readonly string[]; readonly check: OwnCheck | null }
 export interface OwnEnd {
@@ -73,7 +73,7 @@ export interface OwnEnd {
 
 interface OwnRecord { readonly is: 'creative-gates-own-program'; readonly version: 1; /** A print of all that the stages hang on beside their code. */ readonly ground: string; /** How many of the live cells are stages: looks come after them. */ readonly stages: number; readonly tries: number }
 
-const PYTHON = resolve(import.meta.dirname, '../../python'), STAGE_MS = 180_000, MEASURE_MS = 120_000, MOST_MEASURED = 4, MOST_BESIDE = 8, PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu;
+const PYTHON = resolve(import.meta.dirname, '../../python'), STAGE_MS = 180_000, MEASURE_MS = 120_000, MOST_MEASURED = 4, MOST_BESIDE = 8, MOST_DOUBTS = 3, PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, LAYERED = /\.ps[db]$/iu;
 const readJson = async (path: string): Promise<unknown> => readFile(path, 'utf8').then((text) => JSON.parse(text) as unknown, () => null);
 const lay = (path: string, value: object): Promise<void> => writeFile(path, `${JSON.stringify(value, null, 1)}\n`);
 const copyTo = async (from: string, to: string): Promise<void> => { await mkdir(dirname(to), { recursive: true }); await copyFile(from, to, constants.COPYFILE_FICLONE); };
@@ -144,10 +144,10 @@ function photosFor(file: string, photos: readonly string[]): readonly string[] {
   if (photos.length <= MOST_BESIDE) return photos;
   return photos.filter((name) => basename(file).toLowerCase().includes(basename(name, extname(name)).toLowerCase())).slice(0, MOST_BESIDE);
 }
-/** What code alone can say of the first results: the checks that the goals call for, facts, and views of the whole and of each changed place. */
-async function measured(ask: OwnFolder, home: string, name: string, { files, folder, goals }: Omit<OwnTry, 'check'>): Promise<OwnCheck> {
+/** What code alone can say of the first results: the checks that the goals call for, what the tools say of their own work, facts, and views of the whole and of each changed place. */
+async function measured(ask: OwnFolder, home: string, name: string, { files, folder, goals }: Omit<OwnTry, 'check'>, { doubts, findings: own }: Pick<OwnCheck, 'doubts' | 'findings'>): Promise<OwnCheck> {
   const photos = ask.given.filter((path) => PICTURE.test(path)), eye = await openEye({ ...ask, home }, photos);
-  const findings: OwnFinding[] = [], facts: string[] = [], views: OwnCheck['views'][number][] = [], broken: string[] = [], checked = new Set<string>();
+  const findings = [...own], facts: string[] = [], views: OwnCheck['views'][number][] = [], broken: string[] = [], checked = new Set<string>();
   try {
     for (const [n, file] of files.slice(0, MOST_MEASURED).entries()) {
       const laid = `${name}-${n + 1}-${basename(file)}`;
@@ -158,12 +158,23 @@ async function measured(ask: OwnFolder, home: string, name: string, { files, fol
       facts.push(...texts(said.facts).map((fact) => `${file}: ${fact}`));
       broken.push(...texts(said.broken));
       for (const one of texts(said.checked)) checked.add(one);
-      views.push(...texts(said.views).flatMap((title, k) => (shown[k] ? [{ title: `${file}, ${title}`, path: shown[k].path }] : [])));
+      // The places of a layered file are those of the flat picture beside it.
+      views.push(...texts(said.views).slice(0, LAYERED.test(file) && files.length > 1 ? 1 : undefined).flatMap((title, k) => (shown[k] ? [{ title: `${file}, ${title}`, path: shown[k].path }] : [])));
       for (const one of Array.isArray(said.findings) ? said.findings : []) if (isRecord(one)) findings.push({ id: String(one.id), file, why: String(one.why), at: Array.isArray(one.at) ? one.at as unknown as Place : null });
     }
     if (files.length > MOST_MEASURED) facts.push(`only the first ${MOST_MEASURED} of ${files.length} results were measured`);
   } finally { await eye.close(); }
-  return { findings, facts, views, broken, checked: [...checked] };
+  return { findings, doubts, facts, views, broken, checked: [...checked] };
+}
+
+/** What the tools of cg say against their own work counts against the result where that work is seen in it and nobody can have meant it so. */
+function ownFaults(all: readonly EndFault[], fileOf: (picture: number) => string, lineOf: (cell: number, line: number) => number | null): Pick<OwnCheck, 'doubts' | 'findings'> {
+  const findings = new Map<string, OwnFinding>(), doubts = new Map<string, OwnFinding>();
+  for (const { at, cell, certain, line, picture, tool, went, why } of all) {
+    const nth = line === null ? null : lineOf(cell, line), one = { id: `cg.${tool}${nth === null ? '' : ` in line ${nth}`}`, file: fileOf(picture), why, at };
+    if (went !== 'gone') (certain && went === 'on' ? findings : doubts).set(why, one);
+  }
+  return { findings: [...findings.values()], doubts: [...doubts].flatMap(([why, one]) => (findings.has(why) ? [] : [one])).slice(0, MOST_DOUBTS) };
 }
 
 /** As one file that can be run again: a part without a stage line of its own gets one, for a cg.look ends the stage it stands in. */
@@ -178,8 +189,10 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
   const desk: PyDesk = await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, isStaged: 'once', isLate: true, limits: { ms: STAGE_MS, ...limits }, ...(store ? { store } : {}), ...(env ? { env } : {}) });
   const stop = (): void => { void desk.close(); };
   signal.addEventListener('abort', stop, { once: true });
+  const lineOf = (cell: number, line: number): number | null => { const begin = begins[desk.live().findIndex((one) => one.cell === cell)]; return begin === undefined ? null : begin + line - 1; };
   const told = (at: number, result: CellResult, isKept: boolean, backMs: number | null = null): OwnStage => {
-    const place = inFile(name, (cell, line) => { const nth = desk.live().findIndex((one) => one.cell === cell), of = nth >= 0 ? nth : cell === result.cell ? at : -1; return begins[of] === undefined ? null : begins[of] + line - 1; }), trouble = troubleOf(result), { left } = result;
+    // A stage that was stopped is none of the live ones.
+    const place = inFile(name, (cell, line) => (cell === result.cell ? begins[at]! + line - 1 : lineOf(cell, line))), trouble = troubleOf(result), { left } = result;
     return {
       stage: at + 1, of: stages.length, title: stages[at]!.title, isKept, printed: place(result.printed), trouble: trouble && place(trouble), stopped: result.stopped, ms: result.ms, backMs, calls: result.calls, names: left?.names ?? [],
       views: result.views.map(({ at: seen, file, scale }) => ({ path: join(home, 'views', file), at: seen, scale })), left: left?.seen ? { path: join(home, 'views', left.seen.file), name: left.seen.name, isMask: left.seen.isMask, width: left.seen.width, height: left.seen.height } : null,
@@ -217,11 +230,13 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
     }
     // A look that has more stages after it was gone on from already.
     if (!last?.finished) return { end: 'open', question: last?.look ?? null, made: null, isAgain: false };
-    const { files: finished, note } = last.finished, goals = desk.live().findLast(({ result }) => result.goals)?.result.goals ?? [];
+    const { finished: { files: finished, note }, stepsEnd } = last as CellResult & { readonly finished: NonNullable<CellResult['finished']> }, goals = desk.live().findLast(({ result }) => result.goals)?.result.goals ?? [];
     await desk.close();
-    const number = record.tries + 1, folder = join(home, 'tries', `try-${number}`), work = join(home, 'work'), { beside, files } = await savedFor(work, finished, note);
+    // A wish that Claude did in this folder has tries of its own.
+    const number = 1 + Math.max(0, ...(await readdir(join(home, 'tries')).catch(() => [])).map((one) => Number(/^try-(\d+)$/u.exec(one)?.[1] ?? 0))), folder = join(home, 'tries', `try-${number}`), work = join(home, 'work');
+    const { beside, called, files } = await savedFor(work, finished, note), own = ownFaults(stepsEnd, (picture) => called.get(finished[picture] ?? '') ?? files[0]!, lineOf);
     for (const file of [...files, ...beside]) await copyTo(join(finished.includes(file) ? join(home, 'result') : work, file), join(folder, file));
-    const made: Omit<OwnTry, 'check'> = { folder, files, beside, note, goals }, whole: OwnTry = { ...made, check: ask.isUnmeasured ? null : await measured(ask, home, `try-${number}`, made) };
+    const made: Omit<OwnTry, 'check'> = { folder, files, beside, note, goals }, whole: OwnTry = { ...made, check: ask.isUnmeasured ? null : await measured(ask, home, `try-${number}`, made, own) };
     await lay(`${folder}.json`, whole);
     await save({ tries: number });
     return { end: 'finished', question: null, made: whole, isAgain: false };

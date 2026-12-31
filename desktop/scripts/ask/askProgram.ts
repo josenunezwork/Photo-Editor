@@ -11,7 +11,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { batchLock, whoHolds } from '../../../scripts/catalogue/batchJournal';
 import { deskGuide } from '../pydesk/deskGuide';
 import { lacksDesk } from '../pydesk/lockedPython';
-import { fileInRequest, lookAtOwn, runOwnProgram, type OwnEnd, type OwnLook, type OwnStage, type OwnTry, type OwnView } from '../pydesk/ownProgram';
+import { fileInRequest, lookAtOwn, runOwnProgram, type OwnEnd, type OwnFinding, type OwnLook, type OwnStage, type OwnTry, type OwnView } from '../pydesk/ownProgram';
 import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
 import type { Counts, Hands, Told } from './askHands';
 import { PROGRAM_HEAD } from './askProgramGuide';
@@ -30,7 +30,7 @@ const inWords = ({ at, path, scale }: OwnView): string => `${path}, the place ($
 const namesOf = (names: OwnStage['names']): string => names.map(([name, what]) => `${name}: ${what}`).join('; ');
 
 function tellStage({ calls, left, ms, of, printed, stage, title, views }: OwnStage, { say }: Told): void {
-  const tools = calls.map(({ isKept, ms: took, tool }) => `cg.${tool} ${isKept ? 'from before' : seconds(took)}`);
+  const tools = calls.map(({ isKept, ms: took, tool }) => `cg.${tool} ${isKept ? 'kept' : seconds(took)}`);
   say(`${of === 1 ? 'The program' : `Stage ${stage} of ${of}, ${title}`}: ${[seconds(ms), ...tools].join(', ')}`);
   if (printed.trim()) say(printed.trimEnd().split('\n').map((line) => `  | ${line}`).join('\n'));
   for (const view of views) say(`  View: ${inWords(view)}`);
@@ -50,15 +50,18 @@ function layOut(out: string, { beside, files, folder }: OwnTry, laid: Bound['lai
   });
 }
 
-function tellMade(out: string, { beside, check, files, folder, note }: OwnTry, laid: Bound['laid'], { say }: Told): Counts {
+const found = (all: readonly OwnFinding[]): string => all.map(({ at, file, id, why }) => `- ${file}, ${id}: ${why}${at && !why.includes(at.join(', ')) ? ` It is at (${at.join(', ')}).` : ''}`).join('\n');
+function tellMade(out: string, { beside, check, files, folder, goals, note }: OwnTry, laid: Bound['laid'], { say }: Told): Counts {
   for (const { name } of laid.slice(0, files.length)) say(`Saved: ${join(out, name)}`);
   for (const { name } of laid.slice(files.length)) say(`Saved with it, as the program left it: ${join(out, name)}`);
   if (note) say(`Its note: ${note}`);
   if (check?.facts.length) say(`What code measured:\n${check.facts.map((one) => `- ${one}`).join('\n')}`);
   if (check?.views.length) say(`To look at, each with a ruler in the picture’s own pixels:\n${check.views.map(({ path, title }) => `- ${title}: ${path}`).join('\n')}`);
   if (check?.broken.length) say(`Checks that did not work: ${check.broken.join('; ')}`);
-  if (check?.findings.length) say(`Code found against it:\n${check.findings.map(({ at, file, id, why }) => `- ${file}, ${id}: ${why}${at ? ` It is at (${at.join(', ')}).` : ''}`).join('\n')}`);
-  say(`${check?.findings.length ? '' : `Code found nothing against it${check?.checked.length ? `, by the checks ${check.checked.join(', ')}` : ''}. `}Nobody has looked: open the views before you call it right.${beside.length ? ` ${countNoun(beside.length, 'file')} saved with it ${beside.length === 1 ? 'was' : 'were'} not measured.` : ''} All that was handed over so far: ${dirname(folder)}`);
+  if (goals.length) say(`Your goals, to hold against what you see:\n${goals.map((one) => `- ${one}`).join('\n')}`);
+  if (check?.doubts.length) say(`A tool doubts its own work, and code cannot tell whether that is seen:\n${found(check.doubts)}`);
+  if (check?.findings.length) say(`Code found against it:\n${found(check.findings)}`);
+  say(`${check?.findings.length ? '' : `Code found nothing against it${check?.checked.length ? `. It checked only ${check.checked.join(', ')}` : ''}. `}Nobody has looked: open the views before you call it right.${beside.length ? ` ${countNoun(beside.length, 'file')} saved with it ${beside.length === 1 ? 'was' : 'were'} not measured.` : ''} All that was handed over so far: ${dirname(folder)}`);
   return check?.findings.length ? { ...none, check: 1 } : { ...none, good: 1 };
 }
 

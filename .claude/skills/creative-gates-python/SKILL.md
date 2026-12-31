@@ -16,51 +16,67 @@ npm run ask -- python --in photos/mug.jpg --out out/mug
 npm --silent run ask -- python --guide
 ```
 
-The first writes each photo with a ruler in its own pixels, and says what code measured. Open that picture with your own eyes, and read places off its ruler. The guide has every function of `cg` with the whole of its help. Read it once, write by it, and never from memory. If the command says that a Python has to be set up first, tell the person what it fetches and ask before you run that.
+The first writes the photo with a ruler in its own pixels, and says what code measured. Open that picture with your own eyes and read places off its ruler. From then on `out/mug` knows its photo. The guide has every function of `cg` with the whole of its help. Read it once, write by it, and never from memory. If the command says that a Python has to be set up first, tell the person what it fetches and ask before you run that.
 
 ## 2. Write it in stages, and run it
 
 ```python
 # stage: open it and cut it out
-cg.goals(["the mug stands on a plain warm ground", "the mug is unchanged"])
+cg.goals(["the mug stands whole on a plain warm ground", "the words read: Fresh today"])
 img = cg.open("mug.jpg")
 cut = cg.cutout(img)
 print(cut.box, cut.sure, cut.why)
-cg.show(img, over=cut.mask, at=cut.box)
+cg.show(img, over=cut, at=cut.box)
 
-# stage: a new ground with a shadow
-laid = cg.shadow(img, cut.mask, "floor", ground="#e9dfd2")
+# stage: the mug on the page, and its shadow
+W, H = 1080, 1350
+ground = np.full((H, W, 4), (233, 223, 210, 255), np.uint8)
 x0, y0, x1, y1 = cut.box
-cg.show(laid, at=(x0, y1 - (y1 - y0) // 4, x1, y1 + (y1 - y0) // 8))
+mug = cg.lay(cut, np.zeros_like(ground), at=((W - (x1 - x0)) // 2, 1230 - (y1 - y0)))
+shadow = cg.shadow(mug, mug, "floor")
+
+# stage: the words, the layers, and the flat picture of them
+title = cg.text("Fresh today", 150, "#2f4a3a", font="Georgia", bold=True)
+page = cg.doc(W, H)
+page.add(ground, "Ground")
+page.add(shadow, "Shadow")
+page.add(mug, "Mug")
+page.add(title, "Title", at=((W - title.shape[1]) // 2, 110))
+flat = cg.open(page.save("card.psd"))
+cg.show(flat)
 
 # stage: hand over
-cg.save(laid, "mug-warm.png")
-cg.finish("mug-warm.png", "The mug on a warm ground, with a new soft shadow.")
+cg.save(flat, "card.png")
+cg.finish(["card.png", "card.psd"], "The mug on a warm ground with a soft shadow. The words in card.psd stay text.")
 ```
 
 ```sh
-npm run ask -- python --run program.py --in photos/mug.jpg --out out/mug
+npm run ask -- python --run program.py --out out/mug
 ```
 
-What is settled goes into early stages, what you will try in several ways into late ones. You need not write all of it at once: run the first stage or two, look, and write on. The same command does only what comes from the first changed stage on. `cut` is the thing as a picture on clear ground, `cut.mask` the flat mask. An error names the line, the reason and the help of the function.
+`cut` is a picture, the thing on clear ground and as large as its photo; `cut.mask` is its flat mask. Laid on a clear page it is a layer as large as the page. Not every wish needs a cut-out.
+
+What is settled goes into early stages, what you will try in several ways into late ones. You need not write all of it at once: run the first stage or two, look, and write on. The same command does only what comes from the first changed stage on. An error names the line, the reason and the help of the function.
 
 ## 3. The place before the action
 
 The right action in the wrong place is a common fault, and nothing later mends it. So before you recolor, clear or lay anything, look at the mask over the photo, enlarged at its rim. You need no stage for that:
 
 ```sh
-npm run ask -- python --show img --over cut.mask --at 80,40,130,70 --zoom 4 --out out/mug
+npm run ask -- python --show img --over cut --at 80,40,130,70 --zoom 4 --out out/mug
 ```
 
-Is all of the thing in it, and nothing else? Are its openings open, as under a handle? Draw a mask of your own where the tool is wrong, and give it back with `cg.cutout(img, mask=mask)`.
+Is all of the thing in it, and nothing else? Are its openings open, as under a handle? Where the tool is wrong, change its mask or draw one, and give that back with `cg.cutout(img, mask=mask)`.
 
 ## 4. Look at the result, enlarged
 
-After `cg.finish` the command names views of every changed place. Open them, not only the whole. "Code found nothing against it" is not "right": code misses what eyes see. Go once round every rim, look at the foot and its shadow, read every word that you set letter by letter, and compare the thing with its photo:
+After `cg.finish` the command names views of the places that count. Open them, not only the whole. "Code found nothing against it" does not mean "right": it checks little and misses what eyes see. Hold each of your goals against the picture yourself. Go once round every rim, look at the foot and its shadow, and read every word that you set letter by letter:
 
 ```sh
-npm run ask -- python --show mug-warm.png --beside mug.jpg --at 80,100,160,150 --out out/mug
+npm run ask -- python --show card.png --at 440,1100,640,1260 --zoom 4 --out out/mug
 ```
+
+`--beside mug.jpg` shows the same place of the photo beside it, for a thing that stayed where it was.
 
 ## What goes wrong most
 
@@ -68,8 +84,9 @@ npm run ask -- python --show mug-warm.png --beside mug.jpg --at 80,100,160,150 -
 - **Pasted on.** A thing on a new ground needs a shadow that begins at its foot, and the light of its surroundings: `cg.shadow`, `cg.match`.
 - **Color** left in seams and shine, or spilled beside the thing. Look there at `--zoom 4`.
 - **Numbers.** Reckon in float, then round and clip to uint8. Pictures are RGBA, not BGR. Arrays go `[y, x]`, places `(x0, y0, x1, y1)`.
-- **Too large.** Make a thing larger only as far as its photo has pixels. Take each thing from its photo once, and size it once.
-- **Words.** Set them with `cg.text`: only those stay text in a layered file. Write just what was quoted.
+- **Too large.** Make a thing larger only as far as its photo has pixels. Take it from its photo once, and size it once.
+- **Words.** Set them with `cg.text`: only those stay text in a layered file. On a flat picture lay them with `cg.lay(title, picture, at=(x, y))`. Letters differ from font to font, so place them by `title.shape`. Write just what was quoted.
+- **What `cg` has no function for** is yours to do with numpy and OpenCV, such as a bend with `cv2.remap`. Take the shape from the photo: its rims show how a round thing curves.
 
 All that the program saves goes to the person with the result. Begin a name with `_` to keep a file back.
 

@@ -21,11 +21,12 @@ export async function filesIn(folder: string, deep = MOST_DEEP): Promise<readonl
   return found.slice(0, MOST_FILES);
 }
 
-/** `files`: what cg.finish handed over, and a picture that the program itself saved under a name only under that one. `beside`: all else, unless its name says that it is scratch and the note does not name it. */
-export async function savedFor(work: string, finished: readonly string[], note: string): Promise<{ readonly files: readonly string[]; readonly beside: readonly string[] }> {
-  const all = await filesIn(work), prints = new Map<string, string>(), files = new Set<string>();
+/** `files`: what cg.finish handed over, and a picture that the program itself saved under a name only under that one; `called` says which. `beside`: all else, unless its name says that it is scratch and the note does not name it. */
+export async function savedFor(work: string, finished: readonly string[], note: string): Promise<{ readonly files: readonly string[]; readonly beside: readonly string[]; readonly called: ReadonlyMap<string, string> }> {
+  const all = await filesIn(work), prints = new Map<string, string>(), called = new Map<string, string>();
   for (const name of all) prints.set(name, await printOf(join(work, name)));
   const isMeant = (name: string): boolean => !name.split('/').some((part) => SCRATCH.test(part)) || note.includes(basename(name));
-  for (const name of finished) files.add((UNNAMED.test(name) ? all.find((other) => other !== name && !UNNAMED.test(other) && isMeant(other) && prints.get(other) === prints.get(name)) : null) ?? name);
-  return { files: [...files], beside: all.filter((name) => !files.has(name) && !finished.includes(name) && isMeant(name)) };
+  for (const name of finished) called.set(name, (UNNAMED.test(name) ? all.find((other) => other !== name && !UNNAMED.test(other) && isMeant(other) && prints.get(other) === prints.get(name)) : null) ?? name);
+  const files = new Set(called.values());
+  return { files: [...files], beside: all.filter((name) => !files.has(name) && !finished.includes(name) && isMeant(name)), called };
 }
