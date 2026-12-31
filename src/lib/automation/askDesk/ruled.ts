@@ -9,8 +9,8 @@ const MOST_TIMES = 8, TICKS = 9;
 export const RESULT_TIMES = 2;
 /** A line over the photo: larger than this, one that runs a pixel beside the edge looks wrong, and nobody sees it in the result. */
 export const LINE_TIMES = 3;
-/** How large a place is shown. */
-export const timesOf = (box: Box, edge: number, most = MOST_TIMES): number => Math.min(most, edge / Math.max(box.right - box.left, box.bottom - box.top));
+/** How large a place is shown. One that begins where the picture does, and nearly fills the view, is shown as it is: there a pixel of the view is the same pixel of the picture, for whoever types what they see and leaves the ruler aside, too. */
+export const timesOf = (box: Box, edge: number, most = MOST_TIMES): number => { const by = edge / Math.max(box.right - box.left, box.bottom - box.top); return !box.left && !box.top && by > 1 && by < 2 ? 1 : Math.min(most, by); };
 /** See-through places are shown in this green, which no goods have. */
 const CLEAR = [0, 220, 60];
 const DIGITS = ['69996', '26227', '69127', '61216', '99711', '78617', '68696', '71244', '69696', '69716'];
@@ -67,18 +67,18 @@ export function strong(from: Pixels): Pixels {
   if (by > 1) for (let at = 0; at < out.length; at += 4) for (let c = 0; c < 3; c += 1) out[at + c] = (data[at + c]! - middle) * by + 127.5;
   return { width: from.width, height: from.height, data: out };
 }
-/** One view with its ruler in a dark band above and on the left; `line`: a mask of the same size whose rim is drawn over it; `isStrong`: with its contrast raised; `most`: enlarged so many times at most. */
+/** One view with its ruler in a dark band below and on the right, so that the picture begins at 0, 0 of the view and no width of a band gets into a place that is read off it; `line`: a mask of the same size whose rim is drawn over it; `isStrong`: with its contrast raised; `most`: enlarged so many times at most. */
 export function ruled(from: Pixels, box: Box, edge: number, line?: Pixels, isStrong = false, most = MOST_TIMES): Pixels {
   const own = cut(from, box), part = onGreen(isStrong ? strong(own) : own), by = timesOf(box, edge, most);
   const shown = by <= 1 ? scaled(part, edge) : sized(part, { width: Math.round(part.width * by), height: Math.round(part.height * by) });
   if (line) lineOver(shown, line, box);
   const out = blank(shown.width + SIDE, shown.height + BAND), kx = shown.width / part.width, ky = shown.height / part.height;
   for (let at = 0; at < out.data.length; at += 4) out.data.set([40, 40, 40, 255], at);
-  for (let y = 0; y < shown.height; y += 1) out.data.set(shown.data.subarray(y * shown.width * 4, (y + 1) * shown.width * 4), ((y + BAND) * out.width + SIDE) * 4);
+  for (let y = 0; y < shown.height; y += 1) out.data.set(shown.data.subarray(y * shown.width * 4, (y + 1) * shown.width * 4), y * out.width * 4);
   const tick = (x: number, y: number): void => { if (x < out.width && y < out.height) out.data.set([255, 255, 255, 255], (y * out.width + x) * 4); };
   const acrossStep = stepFor(part.width), downStep = stepFor(part.height);
-  for (let at = Math.ceil(box.left / acrossStep) * acrossStep; at < box.right; at += acrossStep) { const x = SIDE + Math.round((at - box.left) * kx); for (let y = 0; y < BAND; y += 1) tick(x, y); if (x + 3 + at.toString().length * ADVANCE < out.width) writeNumber(out, at, x + 3, 2); }
-  for (let at = Math.ceil(box.top / downStep) * downStep; at < box.bottom; at += downStep) { const y = BAND + Math.round((at - box.top) * ky); for (let x = 0; x < SIDE; x += 1) tick(x, y); if (y + 3 + 5 * TIMES < out.height) writeNumber(out, at, 2, y + 3); }
+  for (let at = Math.ceil(box.left / acrossStep) * acrossStep; at < box.right; at += acrossStep) { const x = Math.round((at - box.left) * kx); for (let y = 0; y < BAND; y += 1) tick(x, shown.height + y); if (x + 3 + at.toString().length * ADVANCE < out.width) writeNumber(out, at, x + 3, shown.height + 4); }
+  for (let at = Math.ceil(box.top / downStep) * downStep; at < box.bottom; at += downStep) { const y = Math.round((at - box.top) * ky); for (let x = 0; x < SIDE; x += 1) tick(shown.width + x, y); if (y + 3 + 5 * TIMES < out.height) writeNumber(out, at, shown.width + 5, y + 3); }
   return out;
 }
 

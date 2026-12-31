@@ -34,6 +34,8 @@ export function foundMask(cover: Uint8Array, { height, width }: Pixels, of: stri
     held: () => made?.data.byteLength ?? 0, facts: { left: 0, top: 0, isMask: true, of }, isSeen: true,
   };
 }
+/** Where a photo is not shown as large as it is: a place that is read off the picture itself, and not off its ruler, is another one in a program. */
+const viewNote = ({ height, width }: Pixels, edge: number): string => { const by = timesOf({ left: 0, top: 0, right: width, bottom: height }, edge); return by === 1 ? '' : `, shown at ${Math.round(by * 100).toString()} %: a place read off this picture itself is × ${(1 / by).toFixed(2)} in a program, as the ruler counts`; };
 function isSame(one: Pixels, other: Pixels): boolean {
   if (one.width !== other.width || one.height !== other.height) return false;
   for (let at = 0; at < one.data.length; at += 1) if (one.data[at] !== other.data[at]) return false;
@@ -321,6 +323,6 @@ export class Desk {
   /** The first sight of the given photos: two large, some smaller, and of very many only their names. */
   async first(): Promise<readonly Shown[]> {
     const photos = (await Promise.all(this.job.files.slice(0, 12).map(async (name) => [name, await this.job.photo(name)] as const))).filter((one): one is readonly [string, Pixels] => one[1] !== null);
-    return photos.map(([name, pixels]) => ({ pixels: photos.length <= 4 ? ruled(pixels, placeOf(null, pixels), photos.length <= 2 ? VIEW_EDGE : BESIDE_EDGE) : scaled(pixels, 360), shows: `${name}, ${dimensionText(pixels.width, pixels.height)}` }));
+    return photos.map(([name, pixels]) => ({ pixels: photos.length <= 4 ? ruled(pixels, placeOf(null, pixels), photos.length <= 2 ? VIEW_EDGE : BESIDE_EDGE) : scaled(pixels, 360), shows: `${name}, ${dimensionText(pixels.width, pixels.height)}${photos.length <= 4 ? viewNote(pixels, photos.length <= 2 ? VIEW_EDGE : BESIDE_EDGE) : ''}` }));
   }
 }
