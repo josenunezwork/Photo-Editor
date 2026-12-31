@@ -17,7 +17,7 @@ import { checkGiven, pixelsOf } from './lineGiven';
 import { filledPart, flatOutline, hasClear, isPlace, laidOver, newName, pastedIn, sentence, sharedOut, shortly, type Many, type Outline, type Place, type Share, type Thing } from './linePieces';
 import { Mask, maskOf } from './maskOf';
 import { levelAngle } from './levelTurn';
-import { colorChecked } from './lineChecks';
+import { awayChecked, colorChecked, printChecked } from './lineChecks';
 import { coloredBy, drawnBy, mix, type ColorRule } from './lineRules';
 import { back, coverBy, HERE, isHere, placeBy, shiftedBy, thenBy, turnedBy, type Way } from './lineWays';
 import { isOutline } from './places';
@@ -66,7 +66,7 @@ const isCut = (value: State['on']): value is Thing | Mask => value !== null && '
 /** Pictures and masks that lines gave to the program's own code, and how the given photo lies in them. */
 const froms = new WeakMap<Picture | Mask, From>();
 const begun = (photo: Picture, wrong: readonly string[] = []): State => ({ photo, given: photo, way: HERE, ...froms.get(photo), called: null, on: null, soft: 0, said: [], parts: {}, wrong });
-const FILLS = 0.78, FILLS_BELOW_WORDS = 0.66, FOOT_BELOW_WORDS = 0.93, HOW_SOFT = 200, RIM = 1, ROOM = 60, /** Less of what `fills` asked for is told. */ NEARLY = 0.97;
+const FILLS = 0.78, FILLS_BELOW_WORDS = 0.66, FOOT_BELOW_WORDS = 0.93, HOW_SOFT = 200, RIM = 1, ROOM = 60, WIDER = 3, /** Less of what `fills` asked for is told. */ NEARLY = 0.97;
 /** The name of the picture in `laidFlat`, and what followed in `like` as a person says it. */
 const LIES_FLAT = '\u0000flat', TAKES = { light: 'light', color: 'tint', ground: 'ground', shadow: 'shadow' } as const, FINISHES = { matte: 'matte', satin: 'satin', gloss: 'glossy' } as const;
 const call = <T>(command: Call<T>, ...given: unknown[]): T => (command as unknown as (...all: unknown[]) => T)(...given);
@@ -95,6 +95,8 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'laidFlat' | 'like' |
   private hasMore = false;
   /** The program's own code has it: it is not saved by itself any more. */
   private isTaken = false;
+  /** And it has read the pixels, or gone on from them. */
+  private isUsed = (): boolean => false;
   private kept: Promise<State> | null = null;
   constructor(private readonly shop: Shop, private readonly source: Source, private readonly before: Work | null = null, private readonly step: Step | null = null, private readonly note: Note = {}) { shop.all.push(this); if (before) before.hasMore = true; }
 
@@ -269,16 +271,21 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'laidFlat' | 'like' |
       if (goes instanceof Mask || (places && (goes as readonly On[]).some((one) => one instanceof Mask))) {
         const all = (some: readonly unknown[]): Mask => some.map((one) => maskOf(photo, one)).reduce((sum, one) => sum.join(one)), mask = all(places ? goes as readonly On[] : [goes]), { found = [] } = this.shop.kit;
         const beside = found.length && isHere(state.way) && !this.source.isMade ? besideOne(mask, (await Promise.all(Array.from({ length: found.length }, (_, n) => found[n + 1]!.mask))).filter(({ height, width }) => width === photo.width && height === photo.height)) : [], stays = [...(await this.stays(state, keep)).keep ?? [], ...beside];
-        return { photo: await call(clear, photo, mask, stays.length ? { keep: all(stays) } : {}), parts: { mask } };
+        const kept = stays.length ? all(stays) : null;
+        return { ...await awayChecked(photo, mask, { kept, wider: inPixels(state, WIDER) }, (now) => call(clear, photo, now, kept ? { keep: kept } : {})), parts: { mask } };
       }
-      return { photo: await call(clear, photo, isCut(goes as On) && isThing(goes as On) ? taken(goes as Thing) : goes, await this.stays(state, keep)), parts: { mask: maskOf(photo, goes) } };
+      const mask = maskOf(photo, goes), stays = await this.stays(state, keep), kept = stays.keep?.length ? maskOf(photo, stays.keep) : null;
+      return { ...await awayChecked(photo, mask, { kept, wider: inPixels(state, WIDER) }, (now) => call(clear, photo, now !== mask ? now : isThing(goes as On) ? taken(goes as Thing) : goes, stays)), parts: { mask } };
     }, { takesThing: places === null });
   }
   /** `logo`: a file, or a picture that the program's own code or a line made. */
   print(logo: string | Picture | Work, corners: Outline, how: PrintHow<Work> = {} as PrintHow<Work>): Work {
     used(logo, how.keep);
     if (typeof logo === 'string') this.shop.printed.add(logo);
-    return this.checked('it is printed on now', async (state) => ({ photo: call(this.shop.kit.printOn, state.photo, typeof logo === 'string' ? await call(this.shop.kit.readPicture, logo) : await logo, this.inPhoto(state, corners, 'print'), { ...how, ...await this.stays(state, how.keep, 'print') }), parts: {} }));
+    return this.checked('it is printed on now', async (state) => {
+      const face = this.inPhoto(state, corners, 'print') as Outline, print = typeof logo === 'string' ? await call(this.shop.kit.readPicture, logo) : await logo, made = call(this.shop.kit.printOn, state.photo, print, face, { ...how, ...await this.stays(state, how.keep, 'print') });
+      return { ...printChecked(state.photo, made, face, Array.isArray(how.at) ? how.at as readonly [number, number] : null), parts: {} };
+    });
   }
   write(lines: string | readonly string[], how: WriteHow<Work> = {}): Work {
     used(how.keep);
@@ -384,7 +391,15 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'laidFlat' | 'like' |
   /** `await line`: the picture, for the program's own code. It may go on with it like with `photo`. */
   then<A = Given<Work>, B = never>(done?: ((made: Given<Work>) => A | PromiseLike<A>) | null, failed?: ((why: unknown) => B | PromiseLike<B>) | null): Promise<A | B> {
     this.isTaken = true;
-    return this.now(true).then(({ given, photo, way, wrong }) => { froms.set(photo, { given, way }); return withSteps(photo, new Work(this.shop, { name: this.source.name, open: () => Promise.resolve(photo), isMade: true, wrong }), wrong); }).then(done, failed);
+    return this.now(true).then(({ given, photo, way, wrong }) => {
+      const more = new Work(this.shop, { name: this.source.name, open: () => Promise.resolve(photo), isMade: true, wrong }), made = withSteps(photo, more, wrong), { data } = photo;
+      let isRead = false;
+      froms.set(photo, { given, way });
+      // Read once, it is a plain value again, for commands read it for each pixel.
+      Object.defineProperty(made, 'data', { configurable: true, enumerable: true, get: () => { isRead = true; Object.defineProperty(made, 'data', { configurable: true, enumerable: true, writable: true, value: data }); return data; } });
+      this.isUsed = () => isRead || more.hasMore;
+      return made;
+    }).then(done, failed);
   }
   /** What the line is for, as a mask of the photo. */
   get mask(): Promise<Mask> { this.isTaken = true; return this.now().then(({ given, on, photo, way }) => { const mask = maskOf(photo, on ?? [0, 0, photo.width, photo.height]); froms.set(mask, { given, way }); return mask; }); }
@@ -401,7 +416,7 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'laidFlat' | 'like' |
   /** Runs all that no code of the program's own has taken. `isIdle`: `await` stands before lines whose picture nobody uses; `isReturned`: a line is handed back, which counts when nothing else was made. */
   static async end({ all, kit, printed }: Shop, say: (sentence: string) => void, saveAs: string | null, { isIdle, isReturned }: { readonly isIdle: boolean; readonly isReturned: boolean }): Promise<void> {
     const makes = (one: Work): boolean => one.path.some(({ note }) => note.isChange);
-    const ends = all.filter((one) => one.before && !one.hasMore && !one.note.isOffered), free = ends.filter((one) => !one.isTaken || (isIdle && makes(one))), last = free.length || !isReturned ? free : ends.filter(makes), photos = new Map<unknown, Work[]>();
+    const ends = all.filter((one) => one.before && !one.hasMore && !one.note.isOffered), free = ends.filter((one) => !one.isTaken || (isIdle && makes(one) && !one.isUsed())), last = free.length || !isReturned ? free : ends.filter(makes), photos = new Map<unknown, Work[]>();
     for (const one of last) { const { source } = one, of = source.isMade ? source : source.name(); photos.set(of, [...photos.get(of) ?? [], one]); }
     let results = 0;
     const written = new Set<Work>(), save = (state: State, names: readonly (string | null)[], source: Source): void => {

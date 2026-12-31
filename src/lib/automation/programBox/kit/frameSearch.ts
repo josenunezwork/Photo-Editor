@@ -102,13 +102,13 @@ export function boxOf(thing: unknown, { left = 0, top = 0 }: Picture): Box {
   return { left: box[0]!, top: box[1]!, right: box[2]!, bottom: box[3]! };
 }
 
-interface Asked { readonly named: Box | null; readonly margin?: number; readonly size?: { readonly width: number; readonly height: number } }
+interface Asked { /** Where the middle of the foot of what stays is to stand, in shares of the frame. */ readonly at?: readonly [number, number]; readonly named: Box | null; readonly margin?: number; readonly size?: { readonly width: number; readonly height: number } }
 /** A thing fills at most and at least so much of the frame; so much ground is left around it unless the photo had less. */
 const PAGE = 8, FILLS_MOST = 0.84, FILLS_LEAST = 0.5, LOST = 0.42, MARGIN = 0.07;
 /** So many cells of something that a side runs through weigh as much as all of what matters. */
 const SHORT_WAY = 0.08, THROUGH = 40, ASKS_FROM = 0.3, ASKS_THROUGH = 0.5, STEPS = 30, PLACES = 24, ENLARGED = 1.6;
 
-export function frameIn(seen: Seen, ratio: number, { margin, named, size }: Asked): Frame {
+export function frameIn(seen: Seen, ratio: number, { at: place, margin, named, size }: Asked): Frame {
   const { cell, cols, isClear, rows, scale, small, sums, words } = seen, { height: H, width: W } = small, all = Math.max(1e-6, sums.at(-1)!), at = (value: number, most: number): number => Math.min(most, Math.max(0, Math.round(value / cell)));
   const held = (box: Box): number => { const l = at(box.left, cols), r = Math.max(l, at(box.right, cols)), t = at(box.top, rows), b = Math.max(t, at(box.bottom, rows)); return sums[b * (cols + 1) + r]! - sums[t * (cols + 1) + r]! - sums[b * (cols + 1) + l]! + sums[t * (cols + 1) + l]!; };
   const free = seen.box ? { left: seen.box.left, top: seen.box.top, right: W - seen.box.right, bottom: H - seen.box.bottom } : { left: W, top: H, right: W, bottom: H };
@@ -151,15 +151,15 @@ export function frameIn(seen: Seen, ratio: number, { margin, named, size }: Aske
         if (gap < -1) cost += 4 + 10 * -gap / short;
         else if (gap < short * want) cost += (had < cell * 1.5 && gap <= had + 1 ? 0.2 : 2) * (1 - gap / (short * want));
       }
-      const fills = Math.max(wide / w, high / h), offX = ((stays.left + stays.right) / 2 - left) / w - 0.5, offY = ((stays.top + stays.bottom) / 2 - top) / h - 0.5;
-      cost += Math.abs(Math.log(fills / target)) * 0.9 + (offX * offX * 6 + offY * offY * 4) + (named ? loses * 0.4 + through * 0.5 : through * 1.5) + more * 0.25 + crops * 0.12;
+      const fills = Math.max(wide / w, high / h), offX = ((stays.left + stays.right) / 2 - left) / w - (place?.[0] ?? 0.5), offY = place ? (stays.bottom - top) / h - place[1] : ((stays.top + stays.bottom) / 2 - top) / h - 0.5;
+      cost += Math.abs(Math.log(fills / target)) * 0.9 + (place ? 10 : 1) * (offX * offX * 6 + offY * offY * 4) + (named ? loses * 0.4 + through * 0.5 : through * 1.5) + more * 0.25 + crops * 0.12;
     } else cost += loses * 2.2 + through * 1.1 + crops * 0.35 + more * 0.3;
     if (wants && w < wants) cost += (wants / w - 1) * 2;
     if (!best || cost < best.cost) best = { box, cost, loses, more, crops, through, cutsWords };
   };
-  const spots = (long: number, w: number, center: number | null): number[] => { const low = Math.min(0, long - w), high = Math.max(0, long - w), out = [0, long - w, (long - w) / 2]; for (let n = 0; n <= PLACES; n += 1) out.push(low + (high - low) * n / PLACES); if (center !== null) for (const share of [0.5, 0.48, 0.52, 0.46, 0.54, 0.56]) out.push(center - w * share); return out; };
+  const spots = (long: number, w: number, center: number | null, own?: number): number[] => { const low = Math.min(0, long - w), high = Math.max(0, long - w), out = [0, long - w, (long - w) / 2]; for (let n = 0; n <= PLACES; n += 1) out.push(low + (high - low) * n / PLACES); if (center !== null) for (const share of [0.5, 0.48, 0.52, 0.46, 0.54, 0.56]) out.push(center - w * share); if (own !== undefined) out.push(own); return out; };
   const top = Math.max(whole, least * 1.02, stays ? Math.max(wide, high * ratio) / Math.max(0.2, target) * 1.1 : 0, Math.min(wants, whole * 1.6)), widths = [W, H * ratio, whole, ...(stays ? [Math.max(wide, high * ratio) / target] : []), ...(wants > least ? [wants] : []), ...Array.from({ length: STEPS + 1 }, (_, n) => least * (top / least) ** (n / STEPS))];
-  for (const w of new Set(widths)) if (w >= Math.min(8, W)) for (const x of spots(W, w, stays ? (stays.left + stays.right) / 2 : null)) for (const y of spots(H, w / ratio, stays ? (stays.top + stays.bottom) / 2 : null)) weigh(x, y, w);
+  for (const w of new Set(widths)) if (w >= Math.min(8, W)) for (const x of spots(W, w, stays ? (stays.left + stays.right) / 2 : null, stays && place ? (stays.left + stays.right) / 2 - w * place[0] : undefined)) for (const y of spots(H, w / ratio, stays ? (stays.top + stays.bottom) / 2 : null, stays && place ? stays.bottom - w / ratio * place[1] : undefined)) weigh(x, y, w);
   const room = Object.fromEntries(SIDES.map((side) => [side, free[side] / scale])) as Record<Side, number>;
   const found = best as { readonly box: Box; readonly cost: number; readonly loses: number; readonly more: number; readonly crops: number; readonly through: number; readonly cutsWords: boolean } | null, real = (box: Box): Box => { const w = (box.right - box.left) / scale, left = box.left / scale, up = box.top / scale, ownW = size ? w : Math.round(w), ownH = size ? w / ratio : Math.round(w / ratio); return { left, top: up, right: left + ownW, bottom: up + ownH }; };
   const cuts = found && stays ? ([['left', stays.left - found.box.left], ['top', stays.top - found.box.top], ['right', found.box.right - stays.right], ['bottom', found.box.bottom - stays.bottom]] as const).filter(([, gap]) => gap < -cell * 1.5).map(([side]) => side) : [];

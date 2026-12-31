@@ -48,6 +48,7 @@ export interface WriteHow<L> {
 export type Corner = 'top left' | 'top' | 'top right' | 'left' | 'middle' | 'right' | 'bottom left' | 'bottom' | 'bottom right';
 export interface FitHow<L> {
   /** What stays whole; not needed when the line is for a thing. */ readonly keep?: Keep<L>;
+  /** Where the middle of its foot stands, in shares of the new picture, as in `ground`. */ readonly at?: readonly [number, number];
   /** Free ground around it, a share of the shorter side. */ readonly margin?: number; /** The file is no heavier than so many kB. */ readonly weight?: number;
 }
 export interface PrintHow<L> { readonly on: 'flat' | 'cloth' | 'round'; readonly size?: 'small' | 'medium' | 'large'; readonly at?: readonly [number, number] | 'spot'; readonly keep?: Keep<L> }
@@ -164,7 +165,7 @@ export const TAKES: Readonly<Record<Step, Takes>> = {
   write: { most: 2, how: options<WriteHow<unknown>>()('keep', 'as', 'at', 'was', 'color', 'shape', 'size'), like: "photo.write(['Spring Sale', 'Until Sunday'], {keep: found[1], at: 'top right'})" },
   print: { most: 3, how: options<PrintHow<unknown>>()('on', 'size', 'at', 'keep'), like: "photo.print('logo.png', corners, {on: 'cloth', size: 'small'})" },
   reword: { most: 3, like: "photo.reword([190, 220, 420, 260], 'Amber Vanilla', 'Honey Oat')" }, turn: { most: 2, how: ['level'], like: 'photo.turn(-3, {level: true})' },
-  fit: { most: 3, how: options<FitHow<unknown>>()('keep', 'margin', 'weight'), like: "photo.fit('4:5', {keep: [130, 90, 480, 420]})" },
+  fit: { most: 3, how: options<FitHow<unknown>>()('keep', 'at', 'margin', 'weight'), like: "photo.fit('4:5', {keep: [130, 90, 480, 420]})" },
   change: { most: 1, like: 'photo.change((r, g, b, a, x, y) => [r, g, b, a])' }, own: { most: 1, like: 'photo.own((picture, mask) => picture)' },
   save: { most: Infinity, like: "photo.light(0.4).save('mug.jpg')" }, say: { most: 1, like: "photo.light(0.4).say('Das Foto ist jetzt heller.')" },
   stand: { most: 1, how: ['size', 'ground', 'margin', 'on', 'line'], like: "found[2].stand({size: [1600, 1600], ground: '#ffffff'})" }, like: { most: 2, how: ['light', 'color', 'ground', 'shadow'], like: "found[2].like('other.jpg', {shadow: 0.5})" },

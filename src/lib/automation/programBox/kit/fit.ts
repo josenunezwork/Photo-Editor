@@ -11,7 +11,7 @@ import { Mask } from './maskOf';
 import { blankPicture, checkedPicture, cut, fill, inRange, resize, type Box, type Picture } from './pictures';
 import { told, type Told } from './told';
 
-export interface FitHow { /** What stays whole: a box or an outline in the photo, a thing that was cut out, a mask, or a list of them. */ readonly keep?: unknown; /** Free ground around it, as a share of the shorter side. */ readonly margin?: number; /** The file is to be no heavier than so many kB. */ readonly weight?: number }
+export interface FitHow { /** Where the middle of its foot stands, in shares of the new picture. */ readonly at?: readonly [number, number]; /** What stays whole: a box or an outline in the photo, a thing that was cut out, a mask, or a list of them. */ readonly keep?: unknown; /** Free ground around it, as a share of the shorter side. */ readonly margin?: number; /** The file is to be no heavier than so many kB. */ readonly weight?: number }
 export type Shape = string | readonly number[];
 const NAMED: Readonly<Record<string, readonly [number, number]>> = { square: [1, 1], portrait: [4, 5], landscape: [3, 2], story: [9, 16], wide: [16, 9], banner: [3, 1] };
 const PLAIN_ENLARGED = 1.3, MOST_ENLARGED = 1.6, DOUBT = 0.4;
@@ -39,14 +39,16 @@ export function carriedOver(mask: Mask, { came: { by, left, top }, height, width
 /** Where the photo went: what lay at x, y in it lies at (x - left) * by, (y - top) * by now. */
 export interface Fitted extends Picture, Told { /** What it has to be told, where it cannot know what counts. */ readonly asks: string | null; /** Of `wrong`, what nobody would want to be handed. */ readonly stops: readonly string[]; readonly came: { readonly left: number; readonly top: number; readonly by: number } }
 
-export function fit(given: Picture, shape: Shape, { keep, margin, weight, ...more }: FitHow = {}): Fitted {
+export function fit(given: Picture, shape: Shape, { at, keep, margin, weight, ...more }: FitHow = {}): Fitted {
   const photo = { ...checkedPicture(given), left: 0, top: 0 }, { name, ratio, size } = shapeOf(shape), wrongName = Object.keys(more)[0];
-  if (wrongName) throw new Error(`fit takes {keep, margin, weight}, not ${wrongName}.`);
+  if (wrongName) throw new Error(`fit takes {keep, at, margin, weight}, not ${wrongName}.`);
   if (margin !== undefined) inRange(margin, 0, 0.45, 'fit: margin', 'It is a share of the shorter side: 0.1 is a tenth.');
+  if (at !== undefined) { if (!Array.isArray(at) || at.length !== 2) throw new Error('fit: at is where the middle of its foot stands, in shares of the new picture, like [0.8, 0.9].'); at.forEach((one) => inRange(one, 0, 1, 'fit: at', 'Shares go from 0 at the left and top to 1.')); }
   if (weight !== undefined) inRange(weight, 5, 100_000, 'fit: weight', 'It is in kB: 500 is half a megabyte.');
   if (photo.width < 32 || photo.height < 32) throw new Error('This picture is too small for another format: it needs 32 pixels each way.');
   const seen = seenIn(photo), named = keep === undefined ? null : boxOf(keep, given);
-  const frame = frameIn(seen, ratio, { named, ...(margin === undefined ? {} : { margin }), ...(size ? { size } : {}) }), made = built(photo, frame, size);
+  const frame = frameIn(seen, ratio, { named, ...(margin === undefined ? {} : { margin }), ...(at ? { at } : {}), ...(size ? { size } : {}) }), made = built(photo, frame, size);
+  if (at !== undefined && !frame.stays) throw new Error('fit: at says where something stands, and no one thing stands out here: name it, as {keep: [left, top, right, bottom], at: [0.8, 0.9]}, or with find before it.');
   const wrong: string[] = [], { cutsOff, cutsWords, isLaid, loses, more: grown, stays } = frame, share = (value: number): string => `${Math.round(value * 100).toString()} %`;
   const again = size ? `[${size.width.toString()}, ${size.height.toString()}]` : `'${name.replace('x', ':')}'`, asks = frame.asks ? `This is a scene, and ${name.replace('x', ':')} cuts much of it away: say what has to stay whole, as you see it, .fit(${again}, {keep: [left, top, right, bottom]}), or a list of places. Of a photo in your own hands: fit(photo, ${again}, {keep: seen(photo, [left, top, right, bottom])}).` : null;
   const off = `What matters did not fit whole: it is cut at the ${cutsOff.join(' and the ')}. Another shape, or less in \`keep\`, holds it.`, stops = [...(asks ? [asks] : []), ...(cutsOff.length ? [off] : []), ...(cutsWords ? ['A side of it runs through words: name them in `keep`, or take another shape.'] : [])];

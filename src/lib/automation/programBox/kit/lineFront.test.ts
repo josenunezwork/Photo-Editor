@@ -166,3 +166,26 @@ it('a thing that cannot be as large as was asked for is not handed out as if it 
   const [own] = await made("const it = await found[1].ground('#ffffff', {size: [3000, 3000], fills: 0.9}); savePicture(fill(it.wrong.length, 2, '#ffffff'), 'b.png')");
   expect(own!.width).toBe(1);
 });
+
+it('what goes leaves nothing standing, and what stands beside it stays', async () => {
+  const [gone] = await made('found[1].away()');
+  expect([isBlue(at(gone!, 100, 120)), at(gone!, 220, 120)]).toEqual([false, [170, 50, 40]]);
+});
+
+it('another format may say where the thing stands, so that words get room beside it', async () => {
+  const [wide] = await made('found[1].fit([600, 240], {at: [0.8, 0.9], keep: [found[1], found[2]]})'), blue: number[] = [], [plain] = await made("open(change(photo, (r, g, b, a) => (r > g + 60 ? [200, 200, 196, a] : [r, g, b, a]))).fit([600, 240], {at: [0.8, 0.9]}).save('b.png')");
+  expect([wide!.width, wide!.height]).toEqual([600, 240]);
+  for (let x = 0; x < 600; x += 1) if (isBlue(at(plain!, x, 150))) blue.push(x);
+  expect(Math.abs((blue[0]! + blue.at(-1)!) / 2 - 480)).toBeLessThan(15);
+  await expect(made('photo.fit([600, 240], {at: 0.8})')).rejects.toThrow('like [0.8, 0.9]');
+});
+
+it('a line that code took up is not mixed into another one that it only waits for', async () => {
+  const all = await made(`const three = await Promise.all([-0.2, -0.5, -0.8].map((by) => photo.light(by).change((r, g, b, a, x) => (x > 0.9 ? [255, 0, 0, a] : [r, g, b, a])))), {width, height} = three[0], doc = newFile({width: width * 3, height});
+    three.forEach((one, n) => doc.add({...one, left: n * width, top: 0}));
+    await photo.light(-0.5).save('best.jpg');
+    open(doc.draw()).save('three.jpg');`);
+  expect(all.map(({ name, width }) => [name, width])).toEqual([['best.jpg', W], ['three.jpg', W * 3]]);
+  expect([at(all[0]!, 315, 20)[0]! < 200, at(all[1]!, 315, 20)]).toEqual([true, [255, 0, 0]]);
+  expect(await made('await photo.light(-0.5)')).toHaveLength(1);
+});

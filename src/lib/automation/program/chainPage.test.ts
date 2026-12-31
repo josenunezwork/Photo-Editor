@@ -6,7 +6,7 @@ import { run } from '@/lib/automation/askRoad/kitRun.harness';
 import { photoChains, type ChainCommands } from '@/lib/automation/programBox/kit/photoChain';
 import { maskOf } from '@/lib/automation/programBox/kit/maskOf';
 import { fit } from '@/lib/automation/programBox/kit/fit';
-import { cut, fill, resize, type Picture } from '@/lib/automation/programBox/kit/pictures';
+import { change, cut, fill, resize, type Picture } from '@/lib/automation/programBox/kit/pictures';
 import { recolor } from '@/lib/automation/programBox/kit/recolor';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { fixLight } from '@/lib/automation/programBox/kit/fixLight';
@@ -24,7 +24,7 @@ async function runLine(line: string, photos: readonly string[] = ['a.jpg'], more
   const same = (name: string) => (of: Picture): Picture => { calls.push(name); return of; }, thing = (name: string) => (): Picture => { calls.push(name); return { ...fill(200, 300, '#404040'), left: 300, top: 200 }; };
   const kit = {
     files: { photos }, readPicture: (name: string) => Promise.resolve(name ? photo : null), savePicture: (picture: Picture, name: string) => { saved.push([name, picture]); }, seen,
-    cutOut: () => Promise.resolve(thing('cutOut')()), traced: thing('traced'), partOf: thing('partOf'), recolor: (...given: Parameters<typeof recolor>) => { calls.push('recolor'); return 'data' in given[1] ? recolor(...given) : given[0]; }, newGround: same('newGround'), clear: (of: Picture) => Promise.resolve(same('clear')(of)), printOn: same('printOn'), write: same('write'), reword: same('reword'), turn: same('turn'), fixLight, cut,
+    cutOut: () => Promise.resolve(thing('cutOut')()), traced: thing('traced'), partOf: thing('partOf'), recolor: (...given: Parameters<typeof recolor>) => { calls.push('recolor'); return 'data' in given[1] ? recolor(...given) : given[0]; }, newGround: same('newGround'), clear: (of: Picture) => Promise.resolve(same('clear')(of)), printOn: (of: Picture, _: Picture, corners: readonly (readonly [number, number])[]) => { calls.push('printOn'); const [u, v] = [0, 1].map((c) => corners.reduce((sum, one) => sum + one[c]!, 0) / corners.length) as [number, number]; return change(of, (r, g, b, a, x, y) => (Math.hypot(x - u, y - v) < 40 ? [20, 60, 40, a] : [r, g, b, a])); }, write: same('write'), reword: same('reword'), turn: same('turn'), fixLight, cut,
     newFile: ({ height, width }: { width: number; height: number }) => ({ add: (_: Picture, { name }: { name: string }) => { calls.push(name); }, draw: () => fill(width, height, '#ffffff') }), fill, resize, found: photos.length > 1 ? undefined : { length: 4, ...Object.fromEntries([1, 2, 3, 4].map((n) => [n, { mask: Promise.resolve(maskOf(photo, places[n])) }])) }, fit, stand: (of: Picture) => of, shadow: (of: Picture) => of, tallest: () => 2000, ...more,
   } as unknown as ChainCommands, { end, names } = photoChains(kit, (sentence) => { said.push(sentence); });
   await new makeFunction(...Object.keys(names), `"use strict";${line}`)(...Object.values(names));

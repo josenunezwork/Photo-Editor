@@ -60,7 +60,7 @@ describe('fit', () => {
     expect(encode({ width: made.width, height: made.height, data: made.data }, qualityOf(made)).data.length).toBeLessThan(60_000);
   });
   it('says what it takes', () => {
-    expect(() => fit(photo, 'tall')).toThrow("fit takes a shape like '4:5'");
+    expect(() => fit(photo, 'tall')).toThrow("a size is a shape like '4:5'");
     expect(() => fit(photo, '4:5', { size: 3 } as never)).toThrow('not size');
   });
 });
