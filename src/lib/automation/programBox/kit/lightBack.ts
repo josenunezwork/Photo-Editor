@@ -26,6 +26,8 @@ const BETWEEN = 4;
 const ENDS = [0.12, 0.18, 0.25, 0.33, 0.42, 0.53, 0.66, 0.8], STAYS = [-0.6, 0, 0.35, 0.7];
 /** One that does not end that near was not seen to end: it is the ground that grows darker there, a fold or the shade of something else. Unless a nearer end explains it nearly as well: by less than such a share worse. */
 const LAST = 0.7, NEARER = 0.12;
+/** A shadow ends to its sides, too: with its light back, the ground along the rim is more even than before. Where it gets less even by more than such a share, and by so much, a wall or a step in the ground behind the thing was taken for one. */
+const UNEVENER = 0.03, STEPS = 0.5;
 /** Missing light, as steps of a logarithm: less than that is not seen, and more is a thing or a fold. */
 const SEEN = 0.004, BLACK = 0.95;
 /** It has to explain that much more than a slope of light does, beside its like so much; to stand out so far from the grain; and to lie along so much of the rim: more of it on ground that varies more than that by itself, where veins and boards look like short shadows. */
@@ -248,14 +250,39 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
   for (const one of found) if (one.end < SLIVER) one.dark = 0;
   // Between the stretches it changes slowly. Past `none` a stretch tells nothing.
   const back = new Float32Array(size), near2 = (long * EVERY * 1.2) ** 2, none = near2 * 9.22, stretchesNear = nearIn(stretches.map(({ x }) => x), stretches.map(({ y }) => y), Math.sqrt(none));
-  let lastX = -1, lastY = -1, those: readonly number[] = [];
-  for (let q = 0; q < size; q += 1) {
+  const give = (): void => {
+   let lastX = -1, lastY = -1, those: readonly number[] = [];
+   for (let q = 0; q < size; q += 1) {
+    back[q] = 0;
     if (!ground[q] || far[q]! >= long * long) continue;
     const d = Math.sqrt(far[q]!) / long, x = footX(q), y = footY(q);
     if (x !== lastX || y !== lastY) { those = stretchesNear(x, y); lastX = x; lastY = y; }
     let sum = 0, share = 0, most = 0, lit = 0;
     for (const n of those) { const one = stretches[n]!, off = (one.x - x) ** 2 + (one.y - y) ** 2; if (off > none) continue; const w = Math.exp(-off / near2); if (w < 1e-4) continue; share += w; if (one.dark) { sum += w * one.dark * fall(d / one.end, one.stays); most += w * one.most; lit += w; } }
     if (lit) back[q] = Math.min(sum / share, Math.max(0, most / lit - lightIn(calm, q)), Math.max(0, usual.room(q)));
+   }
+  };
+  give();
+  const wrong = unevened();
+  if (wrong.length) { for (const one of wrong) one.dark = 0; if (!stretches.some(({ dark }) => dark)) return { missing: 0, varies }; give(); }
+  /** The stretches that hang together and with whose light the ground beside them is less even along the rim. */
+  function unevened(): Stretch[] {
+    const groups: Stretch[][] = [], groupOf = new Map<Stretch, number>(), was: number[] = [], now: number[] = [];
+    for (const first of found) if (first.dark && !groupOf.has(first)) { const all = [first]; groupOf.set(first, groups.length); for (const one of all) for (const other of found) if (!groupOf.has(other) && isBeside(one, other)) { groupOf.set(other, groups.length); all.push(other); } groups.push(all); was.push(0); now.push(0); }
+    const dark = [...groupOf.keys()], asked = new Map<number, number>(), groupAt = (q: number): number => {
+      const x = footX(q), y = footY(q), key = y * wide + x, has = asked.get(key);
+      if (has !== undefined) return has;
+      let best = -1, least = (long * EVERY * 4) ** 2;
+      for (const one of dark) { const off = (one.x - x) ** 2 + (one.y - y) ** 2; if (off < least) { least = off; best = groupOf.get(one)!; } }
+      asked.set(key, best);
+      return best;
+    };
+    for (let q = 0; q < size; q += 1) {
+      if (!ground[q] || !far[q] || far[q]! >= long * long) continue;
+      const group = groupAt(q), across = nearest.dx[q]! ** 2 / far[q]!;
+      if (group >= 0) for (const [to, share] of [[q + 1, 1 - across], [q + wide, across]] as const) if (to < size && ground[to]) { const step = lightIn(calm, to) - lightIn(calm, q); was[group]! += share * Math.abs(step); now[group]! += share * Math.abs(step + back[to]! - back[q]!); }
+    }
+    return groups.filter((_, n) => now[n]! > was[n]! * (1 + UNEVENER) && now[n]! > was[n]! + STEPS).flat();
   }
   // The outermost cells beside the mark show some of the thing: they get what the ground beside them gets.
   let waiting: number[] = [];

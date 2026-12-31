@@ -13,6 +13,7 @@ import { lightRound } from '@/lib/automation/programBox/kit/lightBack';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { acrossEdge, type Across } from './acrossEdge';
+import { brokenOff } from './brokenOff';
 import { carryLight } from './carriedLight';
 import { keptThings, ownIn, restIn, wholeMark } from './clearMark';
 import type { ClearAway, Thing, Tooled, ToolPorts } from './contract';
@@ -52,6 +53,8 @@ const ROUGHER = 0.05;
 
 /** So many boxes are looked into one by one; where there are more, they go as they were drawn. */
 const MOST_SEEN = 4;
+/** So many times it is looked for pieces that were left out. */
+const ROUNDS = 2;
 /** A photo larger than the copy by this much is tried on the copy first. */
 const LARGE = 1.2;
 
@@ -185,7 +188,7 @@ export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cu
   const roadOf = async (isBox: boolean): Promise<Road> => {
     const exact = empty(), named = empty(), aside = empty(), kept = cutKept.slice(), beside = empty(), lines = [...drawnBy, ...(isBox ? [] : inBoxes.flatMap(({ seen }) => (seen ? [{ mark: seen.thing, seen }] : [])))];
     // A box round a thing has its own room; an outline and a cut-out may miss some of it.
-    for (const { mark, over, seen } of inBoxes) for (let p = 0; p < size; p += 1) { if ((isBox || !seen) && (mark[p] || over?.ends[p])) exact[p] = 1; if (over?.neighbors[p] && (isBox || !seen?.thing[p])) aside[p] = 1; }
+    for (const { mark, over, seen } of inBoxes) for (let p = 0; p < size; p += 1) { if ((isBox || !seen) && (mark[p] || over?.ends[p])) exact[p] = 1; if (over?.neighbors[p] && (isBox || !seen?.thing[p] || seen.isCut)) aside[p] = 1; }
     const asked = join(size, exact, lifted, ...lines.map(({ mark }) => mark));
     for (const one of keep) {
       if ('pixels' in one) { markThing(kept, small, one, by); continue; }
@@ -213,7 +216,14 @@ export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cu
     const all = join(size, ...drawn.map(({ place }) => place)), says = judged(small, drawn, stays), sound = drawn.map((one, n) => ({ ...one, says: says[n]! })).filter(({ says: { faults } }) => !faults.length);
     if (!sound.length) { fault ??= says[0]!.faults[0]!; return null; }
     const strange = sound.length > 1 ? strangenessOf(sound.map(({ view }) => view), all) : [0], best = sound.reduce((least, { says }, n) => { const by = says.rough - sound[least]!.says.rough; return by < -ROUGHER || (by <= ROUGHER && (strange[n] ?? Infinity) < (strange[least] ?? Infinity)) ? n : least; }, 0);
-    for (const one of [sound[best]!, ...sound.filter((_, n) => n !== best)]) {
+    const order: Drawn[] = [sound[best]!, ...sound.filter((_, n) => n !== best)];
+    // A piece of it that was left out breaks off at the rim now: with that gone, too, less breaks off, or it was none.
+    for (let round = 0, cut = brokenOff(small, order[0]!.view, order[0]!.place, stays); round < ROUNDS && cut.pieces.includes(1); round += 1) {
+      const more = await made(copy, join(size, order[0]!.mark, cut.pieces), order[0]!.way, false), left = more && brokenOff(small, more.view, more.place, stays);
+      if (!more || !left || left.many >= cut.many || judged(small, [more], stays)[0]!.faults.length) break;
+      order.unshift(more); cut = left;
+    }
+    for (const one of order) {
       const last = isLarge ? await made(photo, one.mark, one.way, false) : one, wrong = isLarge && last ? judged(small, [last], stays)[0]!.faults[0] : undefined;
       if (!last || wrong) { fault ??= wrong ?? null; continue; }
       const [left, top, right, bottom] = boxOf(last.changed, small).map((side) => side / by) as [number, number, number, number], apart = holesIn(last.changed, small.width, small.height).components.map(({ box: { height, width, x, y } }) => ({ left: x / by, top: y / by, right: (x + width) / by, bottom: (y + height) / by }));

@@ -768,6 +768,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askRoad/acrossEdge.ts',
     'src/lib/automation/askRoad/aside.ts',
     'src/lib/automation/askRoad/bestLeft.ts',
+    'src/lib/automation/askRoad/brokenOff.ts',
     'src/lib/automation/askRoad/boughtOutlines.ts',
     'src/lib/automation/askRoad/carriedLight.ts',
     'src/lib/automation/askRoad/grainBack.ts',
