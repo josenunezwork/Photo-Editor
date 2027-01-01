@@ -7,7 +7,7 @@ import numpy as np
 
 from .. import left_over, shades
 from ..edges import kept as once
-from . import _fill, _patches, _rest, _unlike
+from . import _fill, _lines, _patches, _rest, _unlike
 from ._grain import smeared
 from ._pixels import alike, box_of, cover_of, on_gray, picture, same_size, up_to_1
 from ._result import Fault, at, result
@@ -209,8 +209,8 @@ def _gone(place, after, near):
 
 
 def fill(before, after, mask, stays=None):
-    """Whether a filled place goes on as the ground around it: no long edge that breaks in it, no patch, no smear, no soft cloud and no even field, no step of light or color and no thin line along its rim, no straight edge and no marks through it that the ground has nowhere, no piece laid again and again, no thing beside it touched.
-    `mask`: the filled place; `stays`: a mask of what was held out of it. It is measured on a copy with a long side of 1400 at most.
+    """Whether a filled place goes on as the ground around it: no long edge that breaks in it, no joint or other fine line that changes at its rim, no patch, no smear, no soft cloud and no even field, no step of light or color and no thin line along its rim, no straight edge and no marks through it that the ground has nowhere, no piece laid again and again, no thing beside it touched.
+    `mask`: the filled place; `stays`: a mask of what was held out of it. It is measured on a copy with a long side of 1400 at most, and its fine lines at their own size.
     Numbers: `rough`, its hard edges that go on from nothing, in lengths of the place; `strange`, how many times stranger than bare ground, None where there is none to compare."""
     place = Place(before, mask, stays)
     return _goes_on(place, *place.seen(after))
@@ -255,6 +255,10 @@ def _goes_on(place, after, near):
     run = None if own.faults or faults else _unlike.marks(near.after, near.rim)
     if run:
         faults.append(Fault('marks', f'Marks run through the filled place{at(near.own(run))} that the ground around it has nowhere, as across the grain of wood or in a weave of another kind. {LAY}', near.own(run)))
+    fine = _lines.changed(after, place.cover, 255 * SOME, RIM)
+    if fine:
+        much, spot = fine
+        faults.append(Fault('lines', f'Joints or other fine lines of the ground are of another width, color or place in the filled place, so{at(spot)}: seen at full size they break at its rim. Lay a strip of each from beside it on through there.', spot, much))
     return result([*own.faults, *faults], own.why, own.numbers)
 
 
