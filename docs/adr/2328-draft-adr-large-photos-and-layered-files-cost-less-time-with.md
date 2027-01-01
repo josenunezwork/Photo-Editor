@@ -1,4 +1,4 @@
-# Draft ADR: large photos and layered files cost less time, with the same pixels
+# ADR 2328 — Draft ADR: large photos and layered files cost less time, with the same pixels
 
 Built 1 January 2027.
 

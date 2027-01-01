@@ -3,6 +3,8 @@ import { availableParallelism, freemem } from 'node:os';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
+import type { LogoPlace } from '@/lib/automation/generalImage/methodLocalLogoSigns';
+import { isLogoPlace } from '@/lib/automation/generalImage/logoPlaceWords';
 import { GENERAL_IMAGE_METHOD_MARK_LIMITS } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocalFraming';
 import { QUALITY_CHOICE_ON } from '@/lib/run/quality/choice';
@@ -256,6 +258,8 @@ interface ReleaseRow {
   reasons: string[];
   prepareReasons: string[];
   methodReasons: string[];
+  /** Where the thing lies that holds it as `logo-uncertain`. */
+  logoPlace?: LogoPlace;
   advisory?: string;
   paidOutline?: true;
   smaller?: { width: number; height: number; note: string; fill?: number; review?: true };
@@ -395,6 +399,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const methodReasons = fallback?.status === 'needs-check'
       ? [...new Set([...(fallback.holdReason ? [fallback.holdReason] : []), ...fallback.failures.map(failure => enlargementReason(failure, fallback.execution)),
         ...(sent ? ['paid-outline-' + sent.status + (sent.reason ? ': ' + sent.reason : '')] : [])].map(reason => named(reasonText(reason))))] : [];
+    const place = (fallback?.execution as { logoPlace?: unknown } | undefined)?.logoPlace, logoPlace = fallback?.failures.includes('logo-uncertain') && isLogoPlace(place) ? place : undefined;
     const finished = approved ?? (written ? undefined : enlargedOnly);
     const reading = finished || written ? person && (person.get(source) ?? { verdict: 'unavailable', error: 'not checked' }) : undefined;
     const personHold = releasePersonHoldReason(reading);
@@ -435,6 +440,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
       reasons: personHold ? [personHold] : released ? [] : [...new Set([...prepareReasons.filter(reason => !fallback || reason !== 'unsupported-extension'),
         ...methodReasons, ...(error && !fallback ? ['run-incomplete'] : [])])],
       prepareReasons, methodReasons,
+      ...(!released && logoPlace ? { logoPlace } : {}),
       ...(advisory ? { advisory } : {}),
       ...(outlined ? { paidOutline: true as const } : {}),
       ...(smaller ? { smaller } : {}),

@@ -406,6 +406,7 @@ describe('projectMethodNeedCheckModel', () => {
     ]);
     expect(projectMethodReasonText(['logo-differs'])).toBe('Logo differs from the look’s logo.');
     expect(projectMethodReasonText(['logo-uncertain'])).toBe('Couldn’t tell whether this photo has a logo.');
+    expect(projectMethodReasonText(['logo-uncertain'], undefined, { logoPlace: { near: 'background', at: 'top-right' } })).toContain('on the background at the upper right');
     expect(projectMethodReasonText(['logo-aspect-mismatch'])).toBe(PROJECT_METHODS_COPY.logoAspectMismatch);
     expect(markAndOverlayGroups[0]?.rows.map(row => row.documentRefId)).toContain('square-logo');
   });

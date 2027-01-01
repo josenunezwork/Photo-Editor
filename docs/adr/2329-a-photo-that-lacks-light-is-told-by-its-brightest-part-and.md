@@ -1,4 +1,4 @@
-# ADR draft — A photo that lacks light is told by its brightest part, and one that is dark on purpose stays
+# ADR 2329 — A photo that lacks light is told by its brightest part, and one that is dark on purpose stays
 
 Decided by the lane that built it, 1 January 2027. It changes what `fixLight(photo)` does in Ask's kit and `cg.relight(photo)` at the Python desk when nobody says how light.
 

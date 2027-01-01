@@ -24,15 +24,14 @@ async function stroke(s: Stage, name: keyof typeof SCRATCHES, ms: number): Promi
   await s.hover(points[0]!, 450);
   await s.pause(120);
   await s.page.mouse.down();
-  // The same few steps every time, so the same places heal in a rehearsal and on film; paced by the clock, because a
-  // move takes longer while the app heals and the camera runs.
-  const start = Date.now();
+  // The same few steps every time, so the same places heal in a rehearsal and on film.
+  const start = s.film.now();
   for (let step = 1; step <= STEPS; step += 1) {
     const at = (step / STEPS) * (points.length - 1);
     const leg = Math.min(Math.floor(at), points.length - 2);
     const [from, to] = [points[leg]!, points[leg + 1]!];
     await s.pointer.to(from.x + (to.x - from.x) * (at - leg), from.y + (to.y - from.y) * (at - leg), 0);
-    await s.pause(Math.max(0, start + (ms * step) / STEPS - Date.now()));
+    await s.pause(Math.max(0, start + (ms * step) / STEPS - s.film.now()));
   }
   await s.page.mouse.up();
 }
@@ -70,7 +69,9 @@ export const takes: Record<string, Take> = {
       for (const [x, y] of [...CRUMBS, ...DUST]) await s.click(await s.photo(x, y), 260);
       await s.idle();
       await s.mark('dust');
-      await menu(s, 'Image', /^Auto Color/);
+      await menu(s, 'Filter', /^Auto Fix/);
+      await s.pause(300);
+      await s.click(s.role('menuitem', /^Auto Color/), 500, { fx: 0.3 });
       await s.mark('auto');
       await s.hover(ASIDE, 600);
       await s.pause(1200);
@@ -86,7 +87,7 @@ export const takes: Record<string, Take> = {
 
 export const stills: Record<string, Still> = {};
 
-const PHOTO = { x: 84, y: 160, width: 872 };
+const PHOTO = { x: 78, y: 158, width: 1043 };
 
 export const clips: Record<string, Clip> = {
   heal: {
@@ -98,7 +99,7 @@ export const clips: Record<string, Clip> = {
       { take: 'heal', from: 'sky+0.1', to: 'sky2', seconds: 1.4, view: PHOTO },
       { take: 'heal', from: 'sky2+0.1', to: 'crease', seconds: 1.2, view: PHOTO },
       { take: 'heal', from: 'crease+0.1', to: 'dust', seconds: 1.7, view: PHOTO },
-      { take: 'heal', from: 'dust+0.7', to: 'auto+0.5' },
+      { take: 'heal', from: 'dust+0.1', to: 'auto+0.5' },
       { take: 'heal', from: 'auto+0.6', to: 'end', view: PHOTO },
     ],
   },

@@ -1,7 +1,8 @@
 /** The desk's Python as a process of its own: started in the lock, given cells, and ended from outside when a cell runs over its time or memory. */
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { statfs } from 'node:fs/promises';
 
+import { spawnTied } from '../../src/spawnTied';
 import { BACK_MS, LEAST_ROOM, LOOK_MS, MEASURE_MS, MOST_TAKEN, START_MS } from './deskLimits';
 import { isRecord, messageReader, oneLine, plainText, writtenMessage, type Block, type Message } from './frames';
 import { damagedDesk, lockedPython } from './lockedPython';
@@ -119,7 +120,7 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
   const room = await roomAt(folder);
   // After the wait: a stop that came during it would be heard by nobody.
   until?.throwIfAborted();
-  const how = lockedPython(folder, env), child = spawn(how.command, how.args, { cwd: how.cwd, env: how.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const how = lockedPython(folder, env), child = spawnTied(how.command, how.args, { cwd: how.cwd, env: how.env, stdio: ['pipe', 'pipe', 'pipe'] });
   let isOver = false, beside = '', broken = '', hear: ((message: Message, blocks: readonly Block[]) => void) | null = null, leave: (() => void) | null = null;
   const gone = new Promise<void>((done) => {
     const end = (): void => { isOver = true; done(); leave?.(); };

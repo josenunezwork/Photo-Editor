@@ -39,21 +39,21 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
   const cupIn = (said: readonly Said[], nth: number): number => { const at = said.findIndex((one) => typeof one === 'string' && one.startsWith(`RESULT ${nth}, `)), first = said.slice(at).find((one) => typeof one !== 'string')!, { data } = loadHandImage((first as { jpeg: string }).jpeg).photo; let white = 0; for (let p = 0; p < data.length; p += 4) if (data[p]! > 240 && data[p + 1]! > 240 && data[p + 2]! > 240) white += 1; return white; };
   const seesMore = ({ said }: Question): string => { const [one, two] = [cupIn(said, 1), cupIn(said, 2)]; return JSON.stringify({ why: 'More of the cup is there.', better: Math.abs(one - two) < 20 ? 0 : one > two ? 1 : 2 }); };
   const PROGRAMS: Readonly<Record<Rung, Answer>> = { haiku: block(paints(90)), sonnet: block(paints(60)), opus: block(paints(30)) };
-  const climb = async ({ looks = () => FINE, lost = {}, programs = {}, crash, photo = 'cup.png', picks = seesMore, ...more }: { readonly picks?: (question: Question) => Answer; readonly photo?: string; readonly programs?: Partial<Record<Rung, Answer>>; readonly crash?: string; readonly looks?: (picturesOf: Rung) => Answer; readonly lost?: Partial<Record<Rung | 'eye', string>> } & Partial<Pick<LadderAsk, 'looker' | 'planUsd' | 'signal' | 'start'>>) => {
+  const climb = async ({ looks = () => FINE, lost = {}, programs = {}, crash, beside = [], photo = 'cup.png', picks = seesMore, ...more }: { readonly picks?: (question: Question) => Answer; readonly photo?: string; /** More that is given. */ readonly beside?: readonly string[]; readonly programs?: Partial<Record<Rung, Answer>>; readonly crash?: string; readonly looks?: (picturesOf: Rung) => Answer; readonly lost?: Partial<Record<Rung | 'eye', string>> } & Partial<Pick<LadderAsk, 'looker' | 'planUsd' | 'signal' | 'start'>>) => {
     const asked: Told[] = [], folder = mkdtempSync(join(home, 'request-')), counts = { cuts: 0, closed: 0 };
     let writing: Rung = 'haiku';
     const cup = photo === 'cup.png' ? [0, 0, 60, 78] : [30, 15, 90, 65];
     const tools: DeskTools = { name: 'counting', close: () => { counts.closed += 1; }, find: () => Promise.resolve({ value: { things: [] }, masks: [] }), cutout: ({ height, width }) => { counts.cuts += 1; return Promise.resolve({ value: { box: cup, sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width >= cup[0]! && p % width < cup[2]! && p >= width * cup[1]! && p < width * cup[3]! ? 255 : 0))] }); } };
     const say = async (by: Rung, question: Question, given: Answer, signal: AbortSignal): Promise<{ text: string; usd: number }> => { asked.push({ by, question }); const answer = typeof given === 'function' ? await given(signal) : given; return typeof answer === 'string' ? Promise.resolve({ text: answer, usd: by === 'haiku' ? 0.01 : 0 }) : Promise.reject(answer); };
-    const { end, folder: at, ladder } = await climbLadder({
-      wish: photo === 'cup.png' ? 'A warmer left half' : 'The cup on a plain green ground', photos: [join(home, photo)], folder, tools, signal: new AbortController().signal, looker: 'sonnet', start: easy('easy'), ...more,
+    const { end, folder: at, ladder, record } = await climbLadder({
+      wish: photo === 'cup.png' ? 'A warmer left half' : 'The cup on a plain green ground', photos: [photo, ...beside].map((name) => join(home, name)), folder, tools, signal: new AbortController().signal, looker: 'sonnet', start: easy('easy'), ...more,
       writerOf: (model) => { writing = model; return { lost: () => lost[model] ?? null, ask: (question, signal) => say(model, question, question.about === 'compare' ? picks(question) : question.about === 'crash' ? crash ?? '' : { ...PROGRAMS, ...programs }[model], signal) }; },
       lookerOf: (model) => ({ lost: () => lost.eye ?? null, ask: (question, signal) => say(model, question, looks(writing), signal) }),
     });
     expect(JSON.parse(readFileSync(join(folder, 'ladder.json'), 'utf8')) as LadderRecord).toEqual(ladder);
     expect(counts.closed).toBe(1);
     const first = (model: Rung): string => asked.filter(({ by, question }) => by === model && question.about === 'program').map(({ question: { said } }) => said.map((one) => (typeof one === 'string' ? one : `[${one.jpeg.slice(folder.length)}]`)).join('\n'))[0] ?? '';
-    return { asked, at, counts, end, first, ladder, folder, ups: ladder.steps.map(({ end: ended, model, up }) => [model, ended, up?.why ?? null]) };
+    return { asked, at, counts, end, first, ladder, folder, record, ups: ladder.steps.map(({ end: ended, model, up }) => [model, ended, up?.why ?? null]) };
   };
 
   it('ends with the small model where nothing speaks against its work, and goes on from what it made where something does', async () => {
@@ -68,6 +68,16 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
     expect(told).toContain('The wish:\nA warmer left half');
     // One for the facts of the photo and one for the first program: the second one has them out of the store.
     expect(counts.cuts).toBe((await climb({})).counts.cuts);
+  });
+
+  it('tells which given photo could not be read', async () => {
+    writeFileSync(join(home, 'broken.jpg'), 'bad');
+    const { end, record } = await climb({ beside: ['broken.jpg'] });
+    expect([end.files.length, record.unread]).toEqual([1, ['broken.jpg']]);
+    let asked = 0;
+    const counted = (): Promise<string> => { asked += 1; return Promise.resolve(EMPTY); };
+    await expect(climb({ photo: 'broken.jpg', programs: { haiku: counted, sonnet: counted, opus: counted } })).rejects.toThrow('None of the photos can be read.');
+    expect(asked).toBe(0);
   });
 
   it('goes up once for each kind of trouble, never down and never twice to one model', async () => {

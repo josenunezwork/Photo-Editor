@@ -1,5 +1,7 @@
 import { lstat, rmdir } from 'node:fs/promises';
 import { join, sep } from 'node:path';
+import type { LogoPlace } from '@/lib/automation/generalImage/methodLocalLogoSigns';
+import { isLogoPlace } from '@/lib/automation/generalImage/logoPlaceWords';
 import { isRecord } from '@/lib/guards';
 import { reasonCodeOf } from '@/lib/run/contract';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from '../batchJournal';
@@ -29,6 +31,7 @@ export interface ReviewPhoto {
   readonly onlyUnsure: boolean;
   readonly why: readonly string[];
   readonly methodReasons?: readonly string[];
+  readonly logoPlace?: LogoPlace;
   readonly answeredOnPage?: 'accept' | 'reject';
 }
 export interface ReviewRun {
@@ -66,6 +69,7 @@ interface ReleaseRow extends DecidableRow {
   readonly route: string | null;
   readonly reasons: readonly string[];
   readonly methodReasons?: readonly string[];
+  readonly logoPlace?: LogoPlace;
   readonly personCheck?: { readonly verdict: string };
 }
 
@@ -92,6 +96,7 @@ async function releasePhotos(root: string): Promise<ReviewRun> {
         state: row.status === 'held' ? 'stuck' : releaseReviewMarks(row).length ? 'marked' : 'ready',
         candidates: releaseCandidates(row, shownOut), sound: row.outputs.some(({ sha256 }) => sound.has(sha256)), why: row.reasons,
         ...(Array.isArray(item.methodReasons) ? { methodReasons: item.methodReasons } : {}),
+        ...(isLogoPlace(item.logoPlace) ? { logoPlace: item.logoPlace } : {}),
         personOrRoom: showsPersonOrRoom(row.reasons) || row.personCheck?.verdict === 'person', onlyUnsure: onlyUnsure(row.reasons),
         ...(answered && answered !== 'changed' ? { answeredOnPage: answered.decision } : {}) });
     }

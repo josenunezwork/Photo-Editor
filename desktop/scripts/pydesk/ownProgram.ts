@@ -64,7 +64,7 @@ export interface OwnStage {
 }
 export interface OwnFinding { readonly id: string; readonly file: string; readonly why: string; readonly at: Place | null }
 /** What code alone found. Nobody has looked. */
-export interface OwnCheck { readonly findings: readonly OwnFinding[]; /** What code cannot tell from what may be right: signs of work, and what a tool says against a step that may not be seen in the result, or may be meant so. */ readonly doubts: readonly OwnFinding[]; readonly facts: readonly string[]; readonly views: readonly { readonly title: string; readonly path: string }[]; /** The checks that the goals called for. */ readonly checked: readonly string[]; /** Checks that failed themselves. */ readonly broken: readonly string[] }
+export interface OwnCheck { readonly findings: readonly OwnFinding[]; /** What code cannot tell from what may be right: signs of work, and what a tool says against a step that may not be seen in the result, or may be meant so. */ readonly doubts: readonly OwnFinding[]; readonly facts: readonly string[]; readonly views: readonly { readonly title: string; readonly path: string }[]; /** The checks that the goals called for. */ readonly checked: readonly string[]; /** Checks that failed themselves. */ readonly broken: readonly string[]; /** Given photos that could not be read for them. */ readonly unread?: readonly string[] }
 /** What a whole run handed over. The files lie in `folder`. */
 export interface OwnTry { readonly folder: string; /** What cg.finish was given. */ readonly files: readonly string[]; /** Saved beside that. */ readonly beside: readonly string[]; /** Left in `work`, each with the reason. */ readonly stayed?: readonly string[]; /** Those of them that cg.finish was given. */ readonly missing?: readonly string[]; /** What of a file is other than the program made it. */ readonly changed?: readonly string[]; readonly note: string; readonly goals: readonly string[]; readonly check: OwnCheck | null }
 export interface OwnEnd {
@@ -166,8 +166,8 @@ function photosFor(file: string, photos: readonly string[], opened: ReadonlySet<
 }
 /** What code alone can say of the results: the checks that the goals call for, what the tools say of their own work, and of the first ones facts, and views of the whole and of the places that count. */
 async function measured(ask: OwnFolder & Pick<OwnProgram, 'signal'>, home: string, name: string, program: string, { files, folder, goals }: Omit<OwnTry, 'check'>, own: Pick<OwnCheck, 'doubts' | 'findings'>, opened: ReadonlySet<string>): Promise<OwnCheck> {
-  const arePhotos = await Promise.all(ask.given.map(isPhotoFile)), photos = ask.given.filter((_, n) => arePhotos[n]), photoNames = photos.map((path) => basename(path)), eye = await openEye({ ...ask, home }, photos);
-  const findings = [...own.findings], doubts = [...own.doubts], facts: string[] = [], views: OwnCheck['views'][number][] = [], broken: string[] = [], alone: string[] = [], checked = new Set<string>();
+  const arePhotos = await Promise.all(ask.given.map(isPhotoFile)), /** Also one that only its name calls a photo: it is broken then, and is named so. */ photos = ask.given.filter((path, n) => arePhotos[n] || PICTURE.test(path)), photoNames = photos.map((path) => basename(path)), eye = await openEye({ ...ask, home }, photos);
+  const findings = [...own.findings], doubts = [...own.doubts], facts: string[] = [], views: OwnCheck['views'][number][] = [], broken: string[] = [], alone: string[] = [], checked = new Set<string>(), unread = new Set<string>();
   /** One that cannot be measured is named, and the others are measured all the same. */
   const unmeasured = (file: string, why: string): void => { broken.push(`${file} was not measured: ${why}`); };
   try {
@@ -185,6 +185,7 @@ async function measured(ask: OwnFolder & Pick<OwnProgram, 'signal'>, home: strin
       }
       broken.push(...texts(said.broken).filter((one) => !broken.includes(one)));
       for (const one of texts(said.checked)) checked.add(one);
+      for (const one of texts(said.unread)) unread.add(one);
       // The places of a layered file are those of the flat picture beside it.
       if (n < MOST_SHOWN) views.push(...texts(said.views).slice(0, LAYERED.test(file) && files.length > 1 ? 1 : undefined).flatMap((title, k) => (shown[k] ? [{ title: `${file}, ${title.replace(/^enlarged, /u, '').replace(/(?=: |$)/u, ` at ${shown[k].scale.toFixed(2)} times`)}`, path: shown[k].path }] : [])));
       for (const one of Array.isArray(said.findings) ? said.findings : []) if (isRecord(one)) findings.push({ id: String(one.id), file, why: String(one.why), at: Array.isArray(one.at) ? one.at as unknown as Place : null });
@@ -192,7 +193,7 @@ async function measured(ask: OwnFolder & Pick<OwnProgram, 'signal'>, home: strin
     if (alone.length) doubts.push({ id: 'not compared', file: `${alone[0]!}${alone.length > 1 ? ` and ${alone.length - 1} more` : ''}`, at: null, why: `held against none of the ${photos.length} photos, for nothing says which of them are in it: whether a thing is still as it was photographed was not checked. A result that is named after its photo, such as ${basename(photoNames[0]!, extname(photoNames[0]!))}-white.png, is held against that one.` });
     if (files.length > MOST_SHOWN) facts.push(`all ${files.length} results were measured, and the first ${MOST_SHOWN} are shown here`);
   } finally { await eye.close(); }
-  return { findings, doubts, facts, views, broken, checked: [...checked] };
+  return { findings, doubts, facts, views, broken, checked: [...checked], unread: [...unread] };
 }
 
 /** What the tools of cg say against their own work counts against the result where that work is seen in it and nobody can have meant it so. */

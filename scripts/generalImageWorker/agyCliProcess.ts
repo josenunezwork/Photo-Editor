@@ -22,6 +22,7 @@ import {
   type AgyAcpExpectedIds,
   type AgyPromptBlock,
 } from './agyCliProtocol';
+import { spawnTied } from '../../desktop/src/spawnTied';
 
 export type { VerifiedClaudeExecutable } from './claudeCliProcess';
 
@@ -410,7 +411,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
     input.beforeDispatch?.();
     active(signal, workEnd);
 
-    child = spawn(input.executable.path, args, { cwd: workspace, env: agyCliEnvironment(), detached: true, stdio: 'pipe' });
+    child = spawnTied(input.executable.path, args, { cwd: workspace, env: agyCliEnvironment(), stdio: ['pipe', 'pipe', 'pipe'] });
     pid = child.pid ?? null;
     absent = false;
     if (pid !== null) try { void Promise.resolve(input.onStart?.(pid)).catch(() => undefined); } catch { /* Observers do not control the child. */ }
@@ -872,12 +873,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       await removeWorkspaceBounded(serverWorkspace, performance.now() + 500);
       throw error;
     }
-    const child = spawn(executable.path, [...args], {
-      cwd: serverWorkspace,
-      env: agyCliEnvironment(),
-      detached: true,
-      stdio: 'pipe',
-    });
+    const child = spawnTied(executable.path, args, { cwd: serverWorkspace, env: agyCliEnvironment(), stdio: ['pipe', 'pipe', 'pipe'] });
     let resolveClose!: () => void;
     const closePromise = new Promise<void>(resolve => { resolveClose = resolve; });
     let resolveCollected!: (value: ServerCollection) => void;

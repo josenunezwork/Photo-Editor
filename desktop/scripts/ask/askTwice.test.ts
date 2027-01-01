@@ -56,4 +56,17 @@ describe.runIf(canTestDesk()).concurrent('a wish done twice by the command', { t
     expect(await carryOut(askedIn(['python', '--run', join(here, 'mended.py'), '--out', join(here, 'out')]) as Parameters<typeof carryOut>[0], hands)).toEqual({ good: 1, check: 0, left: 0 });
     expect([cuts, asked.cuts]).toEqual([1, 1]);
   });
+
+  it.each([['one try', false], ['two', true]] as const)('names a damaged photo once with %s, and sends nothing where all are damaged', async (_, twice) => {
+    for (const damaged of [['jar.jpg'], ['jar.jpg', 'more-1.jpg', 'mug.jpg']]) {
+      const words: string[] = [], looked = '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "words", "see": "none", "grade": "fine"}]}';
+      const asker: Asker = { asks: 2, trouble: () => null, cost: () => 'It cost nothing.', usd: () => 0, ask: (one) => { words.push(one.words); return Promise.resolve({ usd: 0, ms: 1, text: one.model === 'small' ? looked : one.words.includes('RESULT 2:\n') ? '{"parts": [], "why": "They are alike.", "better": 0}' : programOf('gray', '') }); } };
+      const { hands, here, said } = fresh({ photos: 3, askerFor: () => asker, paidBy: () => Promise.resolve('plan'), terminal: { ask: () => Promise.resolve('y') } });
+      for (const name of damaged) writeFileSync(join(here, 'photos', name), 'bad');
+      const done = askPython({ ...WISH, given: 'photos', twice }, hands);
+      if (damaged.length === 3) { await expect(done).rejects.toThrow('None of the photos can be read.'); expect(words).toEqual([]); continue; }
+      expect(await done).toMatchObject({ left: 1 });
+      expect(said.filter((line) => line.startsWith('jar.jpg cannot be read'))).toHaveLength(1);
+    }
+  });
 });

@@ -135,12 +135,11 @@ person's own coding agent, and asks no model. `npm run ask -- python` is the doo
 
 ```sh
 desktop/python/setup.sh   # once a Mac, for all working copies: the files that python/pinned.json names, from their makers, into the folder that python/place.txt names
-npx vitest run --root desktop scripts/pydesk/pyDesk.test.ts scripts/pydesk/oneGo.test.ts scripts/pydesk/ownProgram.test.ts scripts/ask/askProgram.test.ts
+npx vitest run --root desktop scripts/pydesk/pyDesk.test.ts scripts/pydesk/cgTests.test.ts scripts/pydesk/oneGo.test.ts scripts/pydesk/ownProgram.test.ts scripts/ask/askProgram.test.ts
 npm --silent run ask -- python --guide # what whoever writes a program is told; desktop/python/guide.py makes it from the help of cg, and the same for a model
-desktop/python/test.sh    # the tests of cg alone; the line above runs them too
+desktop/python/test.sh    # the tests of cg alone, four files at a time, or only the one that is named; cgTests.test.ts runs each as a test of its own
 npx vite-node desktop/scripts/askHarness/pyDeskOnSample.ts # the real cut-out on a sample photo, and the times
 npx vite-node desktop/scripts/askHarness/pyDeskRims.ts # the edges of three sample photos on new grounds: old ground left before and after, and the times
-npm run desk:edges        # the two networks for the fine edge of a cut-out: says what it would fetch, and fetches it only after a yes; run again, it mends a set that was harmed
 npx vite-node desktop/scripts/askHarness/pyDeskOneLook.ts # the seven sample photos in one look and 50 cards from a list: where the things stand, and the times
 npm run desk:models       # the app's larger fill for cg.clear: says what it would fetch, and fetches it only after a yes
 ```

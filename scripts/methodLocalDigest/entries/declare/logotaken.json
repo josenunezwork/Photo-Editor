@@ -1,0 +1,11 @@
+{
+  "lane": "logotaken",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalLettering.ts",
+    "src/lib/automation/generalImage/methodLocalLogoSigns.ts",
+    "src/lib/automation/generalImage/methodLocalRunner.ts",
+    "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "A photo held as logo-uncertain now carries logoPlace on its receipt: where the first sign lies that holds it, seen from the product. In a folder that shares no logo, a flat shape of one color over the product's edge that the outline took in now holds the photo too. Every sign that held a photo before still does. The window reads that place to say it in words. No pixel is changed."
+}

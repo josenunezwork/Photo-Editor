@@ -20,7 +20,7 @@ CASES = {(one[0], one[1]): one for one in cases.all_cases()}
 CHECKS = list(dict.fromkeys(one["check"] for one in ANSWERS))
 # The same sums added up in another order, some of them held in 32 bits, part by less than this.
 CLOSE = 1e-5
-# test.sh runs the cases in parts side by side, "2/6" for the third of six; every case is in just one of them.
+# test.sh runs the cases in parts side by side, "2/4" for the third of four; every case is in just one of them.
 PART, PARTS = (int(n) for n in os.environ.get("CHECK_PART", "0/1").split("/"))
 assert 0 <= PART < PARTS
 

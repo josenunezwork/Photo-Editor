@@ -435,6 +435,7 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
       failedCapability: result.receipt.failedCapability,
       capabilityVerdicts: result.receipt.capabilityVerdicts,
       capabilityMeasurements: result.receipt.capabilityMeasurements,
+      logoPlace: result.receipt.logoPlace,
     },
   })}</p>;
   if (!picture) return null;

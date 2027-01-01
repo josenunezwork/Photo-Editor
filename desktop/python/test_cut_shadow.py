@@ -96,10 +96,17 @@ class CutShadow(unittest.TestCase):
             with self.subTest(name):
                 self.assertFalse(check.cut_shadow(img).ok)
 
-    def test_tells_it_of_a_thing_hardly_darker_than_its_page_and_of_one_that_lies_in_its_shadow(self):
-        flat = oval((450, 350), (200, 200))
+    def test_tells_it_of_a_pale_thing_of_one_that_lies_in_its_shadow_and_of_a_row(self):
+        flat, feet = oval((450, 350), (200, 200)), range(160, 581, 140)
         around = cv2.GaussianBlur(flat, (0, 0), 30) * 0.5 * box(0, 0, 665, HIGH)
-        for name, img in {'pale': vase(dimmed(ground(), shade() * box(*CROPPED['right of'][0])), (226, 222, 216)), 'in its shadow': laid(dimmed(ground(), around), flat, (150, 82, 52))}.items():
+        row = np.max([oval((x, 310), (55, 120)) for x in feet], 0)
+        under = np.max([np.roll(shade(0.3, (110, 45)), x - FOOT[0], 1) for x in feet], 0) * box(0, 0, 660, HIGH)
+        lit = np.float32((200, 110, 70)) * (1 - (ACROSS - 105) % 140 / 220)[..., None]
+        for name, img in {
+            'pale': vase(dimmed(ground(), shade() * box(*CROPPED['right of'][0])), (226, 222, 216)),
+            'in its shadow': laid(dimmed(ground(), around), flat, (150, 82, 52)),
+            'four in a row': laid(dimmed(ground(), under), row, lit),
+        }.items():
             with self.subTest(name):
                 self.assertEqual([one.kind for one in check.cut_shadow(picture(img)).faults], ['cut shadow'])
 
@@ -128,6 +135,16 @@ class CutShadow(unittest.TestCase):
         for size in ((1, 4000), (4000, 1), (3, 20000), (90, 4000), (0, 5)):
             with self.subTest(size):
                 self.assertTrue(check.cut_shadow(np.full((*size, 4), 200, np.uint8)).ok)
+
+    def test_a_thin_picture_breaks_no_look_at_a_result(self):
+        for size in ((1, 4000), (4000, 1), (3, 20000)):
+            photo = np.full((*size, 4), 255, np.uint8)
+            result = photo.copy()
+            result[size[0] // 2, size[1] // 2, :3] = 40
+            seen = glance.Seen(result, {'photo.png': photo}, 'photo.png', (result != photo).any(2), [], 1)
+            for table in (glance.CHECKS, glance.SIGNS):
+                with self.subTest(size, signs=table is glance.SIGNS):
+                    self.assertEqual(glance._checked(table, seen)[1], [])
 
     def test_a_larger_picture_needs_no_more_memory(self):
         def room(k):
