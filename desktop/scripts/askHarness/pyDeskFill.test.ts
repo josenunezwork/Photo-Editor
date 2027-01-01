@@ -40,7 +40,8 @@ it('changes nothing farther than four pixels from the mask, also where the thing
   const glow = painted((x, y) => { const far = Math.max(LEFT - x, x - RIGHT + 1, TOP - y, y - BOTTOM + 1, 0), share = Math.max(0, 1 - far / 16); return ground(x, y).map((one, c) => one * (1 - share) + [40, 70, 170][c]! * share); });
   for (const of of [photo, glow]) expect([farthest((await fill('exact', model(null), of)).made!, of), farthest((await fill('light', model(null), of)).made!, of)]).toEqual([4, expect.any(Number) as number]);
   expect(farthest((await fill('light', model(null), glow)).made!, glow)).toBeLessThanOrEqual(4);
-});
+  // On a smooth wall the fill takes a strip of the thing along that the mask left out; here the mask says what goes.
+  const wall = painted((x, y) => (isIn(x, y) || (x >= LEFT - 12 && x < LEFT && y >= TOP && y < BOTTOM) ? [40, 70, 170] : [190, 180, 168].map((one) => one + 0.04 * x - 0.03 * y)));
   expect(farthest((await fill('exact', model(null), wall)).made!, wall)).toBe(4);
 });
 

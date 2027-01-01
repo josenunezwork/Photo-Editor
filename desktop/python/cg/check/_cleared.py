@@ -88,11 +88,10 @@ def _ending_edges(near):
     lost[y[inside & (met < ENDS)], x[inside & (met < ENDS)]] = 1
     # The few pixels where one line comes in are one.
     _, lines = cv2.connectedComponents(cv2.dilate(lost, np.ones((7, 7), np.uint8)), connectivity=8)
-    many = np.bincount(lines[lost > 0], minlength=1)
-    ends = np.flatnonzero(many >= 3)
-    high, wide = near.rim.shape
+    many, (high, wide) = np.bincount(lines[lost > 0], minlength=1), near.rim.shape
     is_cut_off = (near.left == 0 and box[0] == 0) or (near.top == 0 and box[1] == 0) or (near.is_right and box[2] == wide) or (near.is_bottom and box[3] == high)
     # Somewhere a line may end by itself. At the rim of the photo there is no other side from which it could go on.
+    ends = np.flatnonzero(many >= (2 if is_cut_off else 3))
     if len(ends) < (1 if is_cut_off else 2):
         return None
     x0, y0, x1, y1 = box_of(np.isin(lines, ends) & (lost > 0))

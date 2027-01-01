@@ -147,8 +147,9 @@ say(ok=made.ok, left=np.abs(rows).max(), seam=steps[rim[:, 1:]].max(), far=off(m
 
   it('changes nothing farther than four pixels from the mask where the shadow is to stay, also on a wall that is filled with its light alone', async () => {
     const said = await facts<{ beside: number; ok: boolean; why: string }>(`
-whole = cg.open('sample-product-lamp.jpg')
-its = (cv2.resize(thing_of(lamp), whole.shape[1::-1]) > 0.5).astype(np.float32)
+whole = cv2.resize(cg.open('sample-product-lamp.jpg'), None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+# An outline that lies a little inside of the thing.
+its = cv2.erode((cv2.resize(thing_of(lamp), whole.shape[1::-1]) > 0.5).astype(np.float32), np.ones((13, 13)))
 only = cg.clear(whole, its, shadow=False)
 say(beside=int((only.changed & ~grown(its, 4)).sum()), ok=only.ok, why=only.why)`);
     expect(said).toMatchObject({ beside: 0, ok: false, why: expect.stringContaining('The shadow of the thing lies beside the mask and stays') as string });
@@ -171,12 +172,12 @@ say(ok=made.ok, why=made.why, near=np.abs(made[..., 0].astype(int) - truth)[spot
 
   it('takes the shadow that a thing throws on boards along, and leaves the ground round a flat mark alone', async () => {
     const said = await facts<{ ok: boolean[]; why: string; mark: string; was: number; now: number; told: boolean; far: number; beside: number }>(`
-ys, xs = np.mgrid[0:360, 0:480].astype(np.float32)
-rough = cv2.GaussianBlur(np.random.default_rng(3).normal(0, 1, (360, 480)).astype(np.float32), (0, 0), 1.3)
-tone = np.where(ys % 44 < 2, 95, 150 + 10 * np.sin(ys // 44 * 2.1)) + 7 * rough / rough.std()
-floor = np.dstack([tone, tone * 0.85, tone * 0.7, np.full((360, 480), 255)]).clip(0, 255).astype(np.uint8)
-box = ((np.abs(xs - 220) < 50) & (np.abs(ys - 170) < 60)).astype(np.float32)
-cast = np.exp(-(((xs - 246) / 62) ** 2 + ((ys - 234) / 17) ** 2) ** 2)
+ys, xs = np.mgrid[0:260, 0:340].astype(np.float32)
+rough = cv2.GaussianBlur(np.random.default_rng(3).normal(0, 1, (260, 340)).astype(np.float32), (0, 0), 1.3)
+tone = np.where(ys % 36 < 2, 95, 150 + 10 * np.sin(ys // 36 * 2.1)) + 7 * rough / rough.std()
+floor = np.dstack([tone, tone * 0.85, tone * 0.7, np.full((260, 340), 255)]).clip(0, 255).astype(np.uint8)
+box = ((np.abs(xs - 155) < 36) & (np.abs(ys - 120) < 42)).astype(np.float32)
+cast = np.exp(-(((xs - 174) / 44) ** 2 + ((ys - 165) / 13) ** 2) ** 2)
 stood, flat = floor.copy(), floor.copy()
 stood[..., :3] = stood[..., :3] * np.exp(-0.6 * cast)[..., None]
 stood[box > 0, :3] = flat[box > 0, :3] = (40, 70, 160)
@@ -192,11 +193,11 @@ say(ok=[made.ok, mark.ok], why=made.why, mark=mark.why, was=off(stood, floor)[be
   it('leaves no patch of light where the sea and the sand pass for the shadow of somebody far off', async () => {
     // She is marked by an ellipse, as a program marks somebody it sees. The low sky and the sea go on from side to side.
     const said = await facts<{ beside: number; rows: number[] }>(`
-beach = cg.open('sample-photo-dog.jpg')
-her = np.zeros(beach.shape[:2], np.float32); cv2.ellipse(her, (602, 484), (50, 125), 0, 0, 360, 1, -1)
+beach = cv2.resize(cg.open('sample-photo-dog.jpg')[290:680, 340:870], None, fx=0.6, fy=0.6, interpolation=cv2.INTER_AREA)
+her = np.zeros(beach.shape[:2], np.float32); cv2.ellipse(her, (157, 116), (30, 75), 0, 0, 360, 1, -1)
 made = cg.clear(beach, her)
 light = np.asarray(made)[..., :3].mean(-1)
-say(beside=int((made.changed & ~grown(her, 4)).sum()), rows=[abs(light[y, 570:634].mean() - (light[y, 480:530].mean() + light[y, 675:725].mean()) / 2) for y in range(400, 490, 5)])`);
+say(beside=int((made.changed & ~grown(her, 4)).sum()), rows=[abs(light[y, 138:176].mean() - (light[y, 84:114].mean() + light[y, 201:231].mean()) / 2) for y in range(66, 120, 3)])`);
     expect(said.beside).toBe(0);
     expect(Math.max(...said.rows)).toBeLessThan(9);
   });

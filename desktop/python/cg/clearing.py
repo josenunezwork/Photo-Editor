@@ -23,8 +23,8 @@ ENOUGH = 40
 def clear(img, mask, shadow=True):
     """The mask holds all of the thing, and its mirror image or cast shadow where it throws one.
     cg.clear(img, mask) -> the picture without the thing in the mask and without the shadow beside it: the ground goes on there, with its light,
-    lines and grain, also over boards or a pattern. Nothing changes but what the mask holds, its soft rim, 4 pixels wide, and the place of the shadow,
-    where the thing throws one. With shadow=False the shadow stays, too: for letters, a logo or a mark, or where the mask holds the shadow.
+    lines and grain, also over boards or a pattern. Nothing changes but what the mask holds, its soft rim, 4 pixels wide, and the ground in and right
+    around the shadow, where the thing throws one. With shadow=False the shadow stays, too: for letters, a logo or a mark, or where the mask holds the shadow.
     The result has .ok, .why, which says how it was filled, and .changed, a mask of all that is not as in the photo.
     Where .ok is False the place shows. Fill it yourself from the ground on both sides, each row from its own row, and look at it enlarged
     before you build on it: cg.show(out, at=place, zoom=3), cg.look(...). cv2.inpaint smears all that is larger than a speck."""
