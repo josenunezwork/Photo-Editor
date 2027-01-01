@@ -1,5 +1,5 @@
 /** `npm run ask -- python`: a wish done by one Python program that Claude writes and that runs in stages in the desk's lock on this Mac (pydesk/oneGo.ts). */
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -12,12 +12,14 @@ import { loadHandImage } from '../../../scripts/hand/io';
 import { lacksDesk } from '../pydesk/lockedPython';
 import { goInOneGo } from '../pydesk/oneGo';
 import { handedBy, programText } from '../pydesk/ownProgram';
+import { copyWithoutNotes } from '../pydesk/photoWithoutNotes';
 import type { AskModel } from '../pydesk/resultEye';
 import { troubleText, type Asker } from './askAskers';
 import { openOut, photosIn } from './askFiles';
-import { beginRecord, bindFolder, boundTo, layOut, lockOut, refuseBusy } from './askHandOver';
+import { beginRecord, bindFolder, boundTo, layOut, lockOut, recordIn, refuseBusy } from './askHandOver';
 import type { Counts, Hands } from './askHands';
 import { agreed, ceilingOf } from './askMoney';
+import { forModel } from './askPlain';
 import { HIDDEN } from './askRecord';
 import { Sentence, type Asked } from './askWords';
 
@@ -34,20 +36,29 @@ export function askedOver({ ask }: Pick<Asker, 'ask'>, writer: 'large' | 'lead')
   };
 }
 
-export async function askPython(asked: Extract<Asked, { is: 'python' }>, { askerFor, deskTools, here, relayAsker, savedWay, signal: stop, terminal, told, wayTrouble }: Hands): Promise<Counts> {
+/** Nothing of this Mac goes along but what was named in the question before. */
+const withoutMac = (asker: Asker, folders: readonly string[]): Asker => ({ ...asker, ask: (one, signal) => asker.ask({ ...one, words: forModel(one.words, folders) }, signal) });
+const listed = (names: readonly string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}` : names.join(''));
+
+export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskTools, here, savedWay, signal: stop, terminal, told, wayTrouble, ...hands }: Hands): Promise<Counts> {
+  const folders: string[] = [], askerFor: Hands['askerFor'] = (...how) => withoutMac(hands.askerFor(...how), folders), relayAsker: Hands['relayAsker'] = (...how) => withoutMac(hands.relayAsker(...how), folders);
   const { redo, relay } = asked, way = asked.way ?? savedWay(), trouble = lacksDesk() ?? (relay ? null : wayTrouble(way));
   if (trouble) throw new Sentence(trouble);
   try { if (relay) apiAddress({ GIMPSHOP_CLAUDE_API: relay }); } catch { throw new Sentence('After --relay comes an address on this computer, like http://127.0.0.1:8080.'); }
   const from = resolve(here, asked.given), given = photosIn(from), out = openOut(resolve(here, asked.out), given);
+  folders.push(recordIn(out), out, given.folder);
   await refuseBusy(out);
   boundTo(out, from, { isNew: true });
   const texts = given.left.filter((name) => WORDS.test(name) && statSync(join(given.folder, name)).size <= MOST_WORDS_FILE), others = given.left.filter((name) => !texts.includes(name));
   if (others.length) told.say(`Left out: ${others.join(', ')}. This takes photos and files of words.`);
   const mostUsd = ceilingOf(PRICE.mostUsd, asked), to = relay ? `the relay at ${relay}` : 'Claude', cost = relay ? `The relay is asked for at most ${moneyText(mostUsd)}.` : way === 'key' ? ASK_WAY_COPY.usesKey({ aboutUsd: Math.min(PRICE.aboutUsd, mostUsd), mostUsd }) : `${ASK_WAY_COPY.usesPlan} It costs no money.`;
-  const desk = mkdtempSync(join(tmpdir(), 'gimpshop-ask-')), leave = (error: unknown): never => { rmSync(desk, { recursive: true, force: true }); throw error; };
-  await agreed(`${countNoun(given.names.length, 'photo')}. Your words${texts.length ? `, what stands in ${texts.join(', ')},` : ''} and small pictures of ${given.names.length === 1 ? 'it' : 'them'} and of what is made go to ${to}. ${cost}`, asked, terminal, told).catch(leave);
+  const desk = mkdtempSync(join(tmpdir(), 'gimpshop-ask-')), leave = (error: unknown): never => { rmSync(desk, { recursive: true, force: true }); throw error; }, own = (name: string): string => join(desk, 'given', name), withNotes: string[] = [];
+  mkdirSync(join(desk, 'given'));
+  for (const name of given.names) if (!await copyWithoutNotes(join(given.folder, name), own(name)).catch(leave)) withNotes.push(name);
+  const photos = given.names.length === 1 ? 'the photo' : 'the photos', notes = withNotes.length ? ` Notes inside ${listed(withNotes)}, such as the place, the date or a name, cannot be taken out and can go along.` : '';
+  await agreed(`${countNoun(given.names.length, 'photo')}. This goes to ${to}: your words, the names of the files${texts.length ? `, what stands in ${listed(texts)}` : ''}, small pictures and close-ups of ${photos} and of what is made, and what the program reads in the files and reports back. The place, date, names and camera that a photo file notes are taken out before, and no folder of this Mac is named.${notes} ${cost}`, asked, terminal, told).catch(leave);
 
-  const release = await lockOut(out).catch(leave), late = AbortSignal.timeout(RUN_MS), at = (name: string): string => join(given.folder, name), began = Date.now();
+  const release = await lockOut(out).catch(leave), late = AbortSignal.timeout(RUN_MS), at = (name: string): string => (given.names.includes(name) ? own(name) : join(given.folder, name)), began = Date.now();
   try {
     // A run that has just ended may have laid something there.
     const was = boundTo(out, from, { isNew: true })?.laid ?? [], folder = beginRecord(out, from, was);

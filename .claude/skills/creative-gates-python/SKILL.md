@@ -96,6 +96,6 @@ Nothing here draws what no photo shows: a hand, a room, the back of a thing, a f
 
 Tell the person which files are theirs, what you changed, what you saw when you looked, and what is not right yet.
 
-**Not without their word.** `--say "…"` in place of `--run` has their Claude write the program: their words and small pictures of the photos go there. Use it only when they asked for it in this session. Where nobody sits at a terminal it sends nothing unless `--yes` stands there together with `--most DOLLARS`, also with `--with plan`, which costs no money.
+**Not without their word.** `--say "…"` in place of `--run` has their Claude write the program: their words, the names of the files, small pictures of the photos and what the program reads and reports go there. Use it only when they asked for it in this session. Where nobody sits at a terminal it sends nothing unless `--yes` stands there together with `--most DOLLARS`, also with `--with plan`, which costs no money.
 
 All words and flags: `docs/agents/ask-cli.md`.

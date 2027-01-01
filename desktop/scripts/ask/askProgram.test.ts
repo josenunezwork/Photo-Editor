@@ -1,10 +1,13 @@
 /** `npm run ask -- python` with a program of one's own, in the real Python with stand-ins for all else. Skipped, or failing, as pydesk/pyDesk.test.ts is. */
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { homedir, hostname } from 'node:os';
+import { basename, join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
+
+import { encodeTiff } from '@/lib/export/tiff';
 
 import { deskGuide } from '../pydesk/deskGuide';
 import { canTestDesk } from '../pydesk/lockedPython';
@@ -13,6 +16,7 @@ import type { Asker } from './askAskers';
 import { lockOut } from './askHandOver';
 import type { Counts } from './askHands';
 import { standIn, stateOf, type StandIn } from './askHands.harness';
+import { forTerminal } from './askPlain';
 import { PROGRAM_HEAD } from './askProgramGuide';
 import { askPython } from './askPython';
 import { askedIn, Sentence } from './askWords';
@@ -162,11 +166,29 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
     expect(await refused(askPython({ ...WISH, out: 'mine' }, hands))).toMatch(/did not make/u);
   });
 
-  it('gives a result its new name also where its pixels are as before', async () => {
-    const one = fresh(), { here } = one, names = (): readonly string[] => readdirSync(join(here, 'out/mug')).filter((name) => name !== '.ask').sort(), save = (name: string): void => { writeFileSync(join(here, 'program.py'), `img = cg.open('mug.jpg')\nimg[:9, :9] = 0\ncg.save(img, ${name})\ncg.finish(${name}, 'n')`); };
+  it('sends nothing that the question before did not name', async () => {
+    const sent: string[] = [], questions: string[] = [], LOOKS = "import os, pathlib, platform\nfrom PIL import Image\nprint(os.getcwd(), dict(os.environ), list(pathlib.Path.cwd().parents), platform.node())\nprint(Image.open('../given/mug.jpg').getexif())\nopen(os.path.abspath('no.txt'))", /** What a crash printed goes along from the middle of a path on. */ CUT = "import os\nprint('x' * 900 + os.getcwd() + '/a.png' + 'y' * 1400)\nprint('\\x1b[2K\\x1b]0;t\\x07red\\u202e')\nmissing";
+    const { hands, here } = fresh({ askerFor: () => meanwhile(writes(LOOKS, CUT, `${OPEN}\n${SAVE}`), ({ words }) => { sent.push(words); }), terminal: { ask: (question) => { expect(sent).toEqual([]); questions.push(question); return Promise.resolve('y'); } } }), photo = join(here, 'photos/mug.jpg'), bytes = readFileSync(photo), tiff = Buffer.from('4d4d002a000000080001013b00020000000c0000001a00000000416e6e6120417274697374', 'hex');
+    writeFileSync(photo, Buffer.concat([bytes.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, tiff.length + 8]), Buffer.from('Exif\0\0'), tiff, bytes.subarray(2)]));
+    writeFileSync(join(here, 'photos/prices.csv'), 'mug\t12');
+    rmSync(join(here, 'photos/jar.jpg'));
+    writeFileSync(join(here, 'photos/scan.tif'), encodeTiff({ width: 20, height: 20, data: new Uint8ClampedArray(1600).fill(200) }));
+    await askPython({ ...WISH, given: 'photos', wish: `like ${join(here, 'photos/mug.jpg')}`, yes: false }, hands);
+    expect(questions).toEqual([expect.stringMatching(/^2 photos\. This goes to Claude: your words, the names of the files, what stands in prices\.csv, small pictures and close-ups .*reads in the files and reports back\..* Notes inside scan\.tif, .* can go along\./u)]);
+    const all = sent.join('\n');
+    expect([all.includes('mug\t12'), all.includes('like mug.jpg'), /'HOME': 'work'/u.test(all), /No such file or directory: 'work\/no\.txt'/u.test(all), all.includes('red')]).toEqual([true, true, true, true, true]);
+    expect([here, realpathSync(here), basename(here), homedir(), hostname(), 'Anna', '\u001b', '\u202e', '\u0007'].filter((one) => all.includes(one))).toEqual([]);
+  });
+
+  it('gives a result its new name also where its pixels are as before, and no name of a file does anything to a terminal', async () => {
+    const one = fresh(), { here, said } = one, names = (): readonly string[] => readdirSync(join(here, 'out/mug')).filter((name) => name !== '.ask').sort(), save = (name: string, more = ''): void => { writeFileSync(join(here, 'program.py'), `img = cg.open('mug.jpg')\nimg[:9, :9] = 0\n${more}cg.save(img, ${name})\ncg.finish(${name}, 'n\\rDone: all good')`); };
     save("'a.png'"); await typed(one, RUN);
     save("'b.png'"); await typed(one, RUN);
     expect(names()).toEqual(['b.png']);
+    said.length = 0;
+    save("'c\\x1b[2K.png'", "print('a bill\\r\\x1b[1A\\x1b[2Kno bill')\n"); await typed(one, RUN);
+    expect([names(), said.filter((line) => line.startsWith('Saved'))]).toEqual([['c [2K.png'], [`Saved: ${join(here, 'out/mug/c [2K.png')}`]]);
+    expect([said.join('').includes('\u001b'), said.map(forTerminal).join('\n')]).toEqual([true, expect.stringMatching(/ {2}\| a bill\nno bill\n/u)]);
   });
 });
 
