@@ -312,6 +312,19 @@ class FinerEdge(unittest.TestCase):
         made, _ = asked(photo_of(true), whole(np.maximum(true, 0.4 * rest)), true, is_settled=True)
         self.assertLess(made[(rest > 0.99) & (true < 0.01)].max(), 5)
 
+    def test_a_rim_in_the_things_own_colors_stays_where_the_networks_tear_it_away_with_the_pale_inside(self):
+        # On white paper: a black plate with a white middle, a red tin with a white inside, a blue frame round a white sheet. The network sees the lower part of each as ground, with the white.
+        for name, body, white, color in (('a plate', ball(400, 300, 180), ball(400, 300, 90), (30, 30, 34)), ('a tin', ball(400, 320, 170), ball(400, 290, 100), (180, 30, 40)),
+                                         ('a frame', bar(300, 300, 500, 300, 260), bar(340, 300, 460, 300, 120), (40, 60, 150))):
+            true, inside = drawn(body), drawn(white)
+            photo, seen = with_spot(photo_of(true, color, WHITE), inside, WHITE), true * (1 - inside) * (1 - drawn(bar(400, 300, 400, 500, 110)))
+            for is_settled in (True, False):
+                with self.subTest(name, is_settled=is_settled):
+                    made, _ = asked(photo, whole(true), seen, is_settled=is_settled)
+                    self.assertGreater(made[(true > 0.99) & (cv2.dilate(inside, np.ones((9, 9), np.uint8)) < 0.01)].min(), 250)
+                    # Whether the white is open is for whoever settled it.
+                    self.assertEqual(made[inside > 0.99].min() > 250, is_settled)
+
     def test_between_hairs_it_is_the_rim_still_however_far_in(self):
         # Hairs with others across them close in gaps beside the body, and the mask has them all as one piece.
         rings = [lambda big, r=r: cv2.circle(big, (1600, 1200), r * 4, 255, 8) for r in (150, 170)]

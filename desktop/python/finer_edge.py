@@ -35,6 +35,9 @@ MEANT, BESIDE, OTHER = 0.005, 0.03, 0.04
 or so much of it left out, of the mask's own size, it was meant to hold something else than the thing."""
 HAIR = 0.004
 """As thick, of the side, may a hair be that closes in a gap. Those round the gaps of two furs were 0.003 at most, and the bars round the white keys of a piano 0.012."""
+ITS_OWN = 0.1
+"""A thick part that goes and has less than this of the ground's colors is the thing itself, whatever goes beside it. With the pale inside of a blue tin, a blue plate, a red sign, a tray
+and a coaster the first network took half their rims away, and through the gap the inside was open."""
 ALIKE = 0.003
 """Half the width, of the side, up to which a strip between two outlines says nothing about what the thing is."""
 AGREED = 0.5
@@ -213,13 +216,14 @@ def _at_the_rim(mask, made, side):
     return np.isin(name, np.unique(name[opened & np.isin(ground, border[border > 0])])).astype(np.float32)
 
 
-def _pieces(mask, made, like, thin, furry, after, sharp, rim):
-    """What the networks take away or add in a thick piece is judged as a whole, or half a piece of ground would stay. -> where such a piece is taken, where it is refused,
-    and where it is refused whatever its neighbors say, 0 to 1. What is half clear hair by hair is no piece."""
+def _pieces(mask, made, like, thin, furry, after, sharp, rim, its):
+    """What the networks take away or add in a thick piece is judged as a whole, or half a piece of ground would stay; but for `its`, the part in the thing's own colors, which stays. -> where such
+    a piece is taken, where it is refused, and where it is refused whatever its neighbors say, 0 to 1. What is half clear hair by hair is no piece."""
     words = np.zeros((3, *mask.shape), np.float32)
+    words[2] = np.clip(2 - _far_from(its) / sharp, 0, 1)
     for sign in (-1, 1):
         change, settled = (made - mask) * sign, made < 0.25 if sign < 0 else made > 0.8
-        core = _solid(change > 0.25, sharp)
+        core = _solid(change > 0.25, sharp) & ~its
         count, label = cv2.connectedComponents(core.astype(np.uint8), connectivity=8)
         if count == 1:
             continue
@@ -284,7 +288,8 @@ def chosen(photo, mask, made, is_settled=False, own=False):
     deep = _blurred(gone * (_far_from(~inside) > 0.004 * side), wide) / (_blurred(gone, wide) + 1e-3)
     furry = deep * _step(_blurred(inside & ~thin, 2 * wide) / (_blurred(inside, 2 * wide) + 1e-3), (0.1, 0.3))
     # Deeper in than hair hangs over there is no ground between the hairs, unless what goes has its colors and nobody else had a say on where the thing is open.
-    far, rim = NEIGHBORS * side, _at_the_rim(mask, made, side) if is_settled else np.ones_like(mask)
+    its = _solid((gone > 0.25) & (_blurred(like, sharp) < ITS_OWN), 2 * sharp)
+    far, rim = NEIGHBORS * side, _at_the_rim(mask, np.where(its, mask, made), side) if is_settled else np.ones_like(mask)
     shows = np.maximum(rim * _step(_blurred(gone * like, far) / (_blurred(gone, far) + 1e-3), (0.55, 0.7)), 1 - _step(_far_from(~inside), (0.02 * side, 0.03 * side)))
     fur = _step(furry, (0.1, 0.25)) * (1 - _step(after, (0.5, 0.7))) * is_ground * some * shows
     follows = (1 - _step(after / (before + 0.02), (0.3, 0.5) if own else (0.45, 0.65))) * holds * (1 - (1 - is_ground) * some) * shows
@@ -293,7 +298,7 @@ def chosen(photo, mask, made, is_settled=False, own=False):
     opens = _step(over(((mask > 0.95) & (made < 0.9)).astype(np.float32)), (0.1, 0.3))
     was_unsure = np.maximum(_step(over(_ramp(mask, 2 * near)) / sharp, (1.6, 2.4)), _step(over(half(mask) - half(made)), (0.3, 0.5)) * an_edge) * holds * (1 - opens)
     # A refused piece is one voice among its neighbors: alone it would stand out of an edge that runs on without it.
-    taken, refused, never = _pieces(mask, made, like, thin, furry, after, sharp, rim)
+    taken, refused, never = _pieces(mask, made, like, thin, furry, after, sharp, rim, its)
     if own:
         # A fringe that the mask brought along is not drawn anew, and no thick piece goes or comes for its colors.
         was_unsure, taken, never = 0 * was_unsure, 0 * taken, np.maximum.reduce([never, taken, _has_a_fringe(mask, wide)])
