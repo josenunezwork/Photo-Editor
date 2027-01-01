@@ -1,0 +1,1 @@
+scripts/deskHost/host.ts | package:dgram package:dns package:net | sends-nothing | Shuts them: whatever in the desk host connects, listens, sends or looks a name up gets an error, before any job or tool is loaded.

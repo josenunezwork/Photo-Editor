@@ -347,6 +347,14 @@
   ],
   "nonScanners": [
     {
+      "test": "scripts/deskHost/deskFolders.test.ts",
+      "reason": "Lists only temporary folders its own cases make."
+    },
+    {
+      "test": "scripts/deskHost/host.test.ts",
+      "reason": "Lists only temporary folders its own cases make."
+    },
+    {
       "test": "scripts/catalogue/webPhotos.test.ts",
       "reason": "Lists only temporary folders its own cases make."
     },

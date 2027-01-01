@@ -30,6 +30,12 @@ export const MOST_MEND_QUESTIONS: MendQuestions = { crash: 3, redo: 2 };
 /** Where a larger model can take over: one for the changes and one for the whole where those do not fit. A doubt is for the larger one. */
 export const MEND_QUESTIONS_BELOW_TOP: MendQuestions = { crash: 2, redo: 0 };
 
+/**
+ * Questions to Claude for one wish without an amount that ends it: over the sign-in of the person's own command. Decided on 31 December 2026. One program with all its looks, crashes, mends and the looks at its end asks some 25
+ * times at most, and nearly all ask fewer than ten times. Where it comes to `long`, the person reads that it takes long and may stop it. Past `most` nothing more is asked, whatever in the runner wants to go on, and the best result so far stands.
+ */
+export const QUESTIONS_A_WISH = { long: 30, most: 40 };
+
 /** Each of two tries has the time that one alone has, so that neither is worth less for the other. */
 export const TRY_MS = 20 * 60_000;
 /** Laying two results side by side and looking at them. It takes 8 to 30 seconds; a result that is there waits for no more than this. */

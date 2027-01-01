@@ -139,7 +139,7 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
         const said = await heard(response, model, stop, key, onPiece);
         if (said.usd !== null) real = said.usd;
         if (said.read !== null) purse.heard(words, said.read - pictures);
-        if (said.text === null) return stop.aborted ? ended(real) : none(said.isCut ? 'too-long' : said.isBusy ? 'busy' : 'failed', real);
+        if (said.text === null) return stop.aborted ? ended(real) : none(said.isCut ? (out < MOST_OUT ? 'limit' : 'too-long') : said.isBusy ? 'busy' : 'failed', real);
         lanes.answered();
         return { is: 'answer', text: said.text, usd: real };
       }

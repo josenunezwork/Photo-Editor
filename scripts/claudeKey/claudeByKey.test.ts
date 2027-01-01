@@ -75,6 +75,11 @@ it('never passes the limit of a wish with questions side by side, even when each
   expect(purse.leftUsd).toBeCloseTo(0.5 - purse.spentUsd, 9);
 });
 
+it('an answer that is cut because little was left of the amount says so', async () => {
+  const cut = (): Response => stream(START, says('Hel'), ends(undefined, 'max_tokens'), STOP);
+  expect([await ask(over(cut), { purse: new WishPurse(0.1) }), await ask(over(cut))]).toMatchObject([{ why: 'limit', usd: GOOD_USD }, { why: 'too-long' }]);
+});
+
 it('sets the higher price aside for a question to Haiku that is long', async () => {
   // Every letter one token: past 100,000 of them the whole question costs five times as much.
   const text = '红'.repeat(120_000), purse = new WishPurse(0.2);

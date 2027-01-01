@@ -120,7 +120,7 @@ async function inTime<T>(work: (signal: AbortSignal) => Promise<T>, stop: AbortS
   try { return await Promise.race([work(signal), ended]); } finally { signal.removeEventListener('abort', leave); }
 }
 
-async function layWhole(path: string, value: object): Promise<void> { await writeFile(`${path}.part`, `${JSON.stringify(value, null, 1)}\n`); await rename(`${path}.part`, path); }
+export async function layWhole(path: string, value: object): Promise<void> { await writeFile(`${path}.part`, `${JSON.stringify(value, null, 1)}\n`); await rename(`${path}.part`, path); }
 
 /** The earlier cells did not run again as they did. Whoever has the whole program may run all of it from its first cell. */
 export class NotBack extends Error {}
@@ -197,7 +197,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
     return { kernel, ...(ran.length ? { again: { cells: ran.map(({ cell }) => cell), otherwise } } : {}) };
   };
   await save();
-  if (!isLate) await bringBack();
+  if (!isLate) await bringBack().catch(async (error: unknown) => { await store.close(); throw error; });
 
   const runCell = async (code: string, most: CellLimits, backTo?: number): Promise<CellResult> => {
     if (backTo !== undefined) { undo(backTo); if (kernel && !kernel.isOver() && !await kernel.goBack(backTo)) await kernel.close(); }
@@ -251,6 +251,6 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
     },
     addFinding: async (cell, text) => { record.findings = [...record.findings, { cell, text }]; await save(); },
     addSpent: async (usd) => { record.spent.usd += usd; await save(); },
-    close: async () => { isClosed = true; closed.abort(new Error('The desk is closed.')); tools.close(); await starting; await kernel?.close(); },
+    close: async () => { isClosed = true; closed.abort(new Error('The desk is closed.')); tools.close(); await starting; await kernel?.close(); await store.close(); },
   };
 }

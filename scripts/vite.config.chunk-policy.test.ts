@@ -1098,6 +1098,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/ui/canvas/pixelOps/contentAwareScaleCooperative.ts' },
   { chunk: 'wand-select-host', match: 'exact', path: 'src/tools/select/wandSelectWorkerFactory.ts' },
   { chunk: 'wand-select-host', match: 'exact', path: 'src/tools/select/wandSelectWorkerHost.ts' },
+  { chunk: 'desktop-host', match: 'exact', path: 'src/lib/deskWire.ts' },
   { chunk: 'desktop-host', match: 'exact', path: 'src/lib/platform/host/desktopBridgeContract.ts' },
   { chunk: 'desktop-host', match: 'exact', path: 'src/lib/platform/host/desktopPlatformHost.ts' },
   { chunk: 'desktop-host', match: 'exact', path: 'src/ui/dialogs/accounts/DesktopAccountsDialog.tsx' },

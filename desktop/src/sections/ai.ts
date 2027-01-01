@@ -63,6 +63,12 @@ export interface AiDeps {
   /** Signals a whole process group; never throws. */
   readonly killGroup: (pid: number, signal: NodeJS.Signals) => void;
   readonly now: () => number;
+  /** What claude reads: the words and the pictures of a question. */
+  readonly claudeInput: (prompt: string, images: readonly Uint8Array[]) => string;
+  /** Between SIGTERM and SIGKILL. */
+  readonly graceMs: number;
+  /** The very last step before a command starts, when its list, files and words are ready. Where it throws, nothing starts. */
+  readonly mayStart?: (runId: string) => Promise<void>;
 }
 
 export function nodeDeps(): AiDeps {
@@ -80,6 +86,8 @@ export function nodeDeps(): AiDeps {
     removeDir: path => nodeFs.rm(path, { recursive: true, force: true }),
     killGroup: (pid, signal) => { try { process.kill(-pid, signal); } catch { /* The group is already gone. */ } },
     now: () => Date.now(),
+    claudeInput,
+    graceMs: KILL_GRACE_MS,
   };
 }
 
@@ -234,15 +242,15 @@ export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 
   }
 }
 
-/** claude's stream-json user message: the prompt and the images as base64 content blocks. */
-export function claudeInput(prompt: string, images: readonly Uint8Array[]): string {
-  const media = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as const;
-  const content: unknown[] = images.map(bytes => ({
-    type: 'image', source: { type: 'base64', media_type: media[imageExtension(bytes)!], data: Buffer.from(bytes).toString('base64') },
-  }));
-  content.push({ type: 'text', text: prompt });
-  return `${JSON.stringify({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content } })}\n`;
-}
+const CLAUDE_MEDIA = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as const;
+/** A picture as a base64 content block. */
+export const claudePicture = (bytes: Uint8Array) => ({
+  type: 'image', source: { type: 'base64', media_type: CLAUDE_MEDIA[imageExtension(bytes)!], data: Buffer.from(bytes).toString('base64') },
+} as const);
+/** claude's stream-json user message. */
+export const claudeMessage = (content: readonly unknown[]): string => `${JSON.stringify({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content } })}\n`;
+/** The images, and then the prompt. */
+export const claudeInput = (prompt: string, images: readonly Uint8Array[]): string => claudeMessage([...images.map(claudePicture), { type: 'text', text: prompt }]);
 
 // --- The section ------------------------------------------------------------------------------------
 
@@ -292,7 +300,8 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
         names.push(name);
       }
       const plan = planRun(entry, request, names), alone = entry.kind === 'claude' ? CLAUDE_ALONE : entry.kind === 'codex' ? await codexAlone(folder, deps.codexHome()).catch((error: unknown) => { throw error instanceof DesktopSectionError ? error : new DesktopSectionError('failed'); }) : {};
-      const stdin = entry.kind === 'claude' ? claudeInput(request.prompt, images) : plan.stdin;
+      const stdin = entry.kind === 'claude' ? deps.claudeInput(request.prompt, images) : plan.stdin;
+      await deps.mayStart?.(request.runId);
       if (stopReason !== null) throw new DesktopSectionError('cancelled');
 
       const outcome = await new Promise<{ stdout: string; code: number | null }>((resolve, reject) => {
@@ -312,7 +321,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
         const terminate = () => {
           if (exited || child.pid === undefined) return;
           deps.killGroup(child.pid, 'SIGTERM');
-          killTimer ??= setTimeout(() => { if (child.pid !== undefined) deps.killGroup(child.pid, 'SIGKILL'); }, KILL_GRACE_MS);
+          killTimer ??= setTimeout(() => { if (child.pid !== undefined) deps.killGroup(child.pid, 'SIGKILL'); }, deps.graceMs);
         };
         stopChild = terminate;
         const deadline = setTimeout(() => { stopReason ??= 'timeout'; terminate(); }, request.timeoutMs);

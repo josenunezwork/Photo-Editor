@@ -1228,6 +1228,7 @@ export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
  * `src/lib/platform/host/` (the seam contract test pins that folder).
  */
 export const DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS = Object.freeze([
+  'src/lib/deskWire.ts',
   'src/lib/platform/host/desktopBridgeContract.ts',
   'src/lib/platform/host/desktopPlatformHost.ts',
   // The desktop Accounts dialog: loaded only from a desktop host's Preferences or engine panel.

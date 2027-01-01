@@ -323,13 +323,20 @@ for tool, args, pictures in (('unknown', {'by': 1}, [one, two]), ('toString', {'
     const no = 'The app has no such tool, or not with these values.';
     expect([ok, printed.trim().split('\n')]).toEqual([true, ['[5, 6, 7]', '[5, 6, 7]', no, no, no, no, expect.stringContaining('broke off inside its own tool')]]);
     expect(calls.map(({ isKept }) => isKept)).toEqual([false, true, false, false, false, false, false]);
-    expect([made, readdirSync(join(at, 'request/store')).filter((name) => name.endsWith('.json'))]).toEqual([['join', 'join'], [expect.any(String)]]);
+    expect([made, readdirSync(join(at, 'request/store')).filter((name) => name.endsWith('.answer'))]).toEqual([['join', 'join'], [expect.any(String)]]);
   });
 
   it('keeps no answer that was made without a tool', async () => {
     const one = await desk({ tools: { ...counting, find: () => { made.push('find'); return Promise.resolve({ value: { things: [] }, masks: [], isPassing: true }); } } });
     await one.run(`${PICTURE}\ncg.find(img); cg.find(img)`);
     expect(made).toEqual(['find', 'find']);
+  });
+
+  it('uses nothing in the store any more once it is closed', async () => {
+    const one = await desk();
+    await one.run(`${PICTURE}\ncg.cutout(img)`);
+    await one.close();
+    expect(readdirSync(join(at, 'request/store')).map((name) => name.replace(/^.*\./u, ''))).toEqual(['answer']);
   });
 
   it('keeps nothing under a print that is not that of the pixels', async () => {
