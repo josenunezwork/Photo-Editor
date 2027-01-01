@@ -35,4 +35,6 @@ a mark can look like is never complete. So no hold is released. A later try need
 
 ## Cost
 
-COST
+- On 65 clean photos the finder took 237 ms of processor time for the middle photo before, and 424 ms now.
+- Of 363 clean photos it held 82 before and holds 83 now. The new one is a clock with the numerals on its dial.
+- The worker that tries a Look on sample photos grows by about 1.5 kB, so its ceiling goes from 354 to 357 kB.
