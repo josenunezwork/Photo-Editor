@@ -90,7 +90,7 @@ export function CullPreviewPane({
   return (
     <section
       className={side
-        ? `flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden rounded border p-1.5 ${focused ? 'border-on-canvas ring-1 ring-on-canvas' : 'border-transparent'}`
+        ? `flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden rounded border p-1.5 ${focused ? 'border-[var(--mark-on-canvas)] ring-1 ring-[var(--mark-on-canvas)]' : 'border-transparent'}`
         : 'flex min-h-0 w-full flex-1 flex-col items-center gap-3'}
       data-cull-pane={side}
       data-cull-pane-document={side ? current.id : undefined}

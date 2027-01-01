@@ -239,7 +239,7 @@ function TwoUpPhoto(props: TwoUpPhotoProps) {
         : second ? (
           <div className="grid min-h-0 flex-1 place-content-center gap-1 px-6 text-center text-[12px]">
             <p className="font-medium text-secondary">{COPY.missing}</p>
-            <p className="text-muted">{COPY.missingHint}</p>
+            <p className="text-secondary">{COPY.missingHint}</p>
           </div>
         ) : null}
     </section>

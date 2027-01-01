@@ -16,6 +16,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Small mends in the editor (2027-01-01)
 - In Light appearance, the area around the photo is a light gray, not a dark one. A photo on pure white still shows its edge. The squares that mean transparent, crop's shade and Ask's light around the photo are made for it too. Dark is as before.
+- When you drag a photo over the editor, the note that says what the drop will do stays until you let go or leave. Before, it went away as soon as the drag moved.
 - **Restore Old Photo** keeps the repairs you switched on when you go on to the Healing Brush. The button then says **Keep and Use the Healing Brush**. Before, they were lost. One **Undo** takes them back.
 - A new **Vibrance** treats dark skin as gently as light skin. Before, it raised the color of dark skin more. Other colors are as before, and so is every Vibrance in saved photos and Looks.
 - Ask still knows the looks it kept in a photo after an effect gets a newer rule, and changes them instead of laying a second one on top. A look it changes
