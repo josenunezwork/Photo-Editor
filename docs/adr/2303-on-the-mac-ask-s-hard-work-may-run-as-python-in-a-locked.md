@@ -47,7 +47,7 @@ photos in five sizes; of more the person is told.
 **What was measured** (one Mac with 30 cores, under load): the process starts in 0.12 to 0.19 s, and in 2.4 s the first time after the packages were laid down; an empty cell takes 1.2 ms; a picture of
 12 megapixels goes to the app and comes back as a mask in 0.09 to 0.3 s, and in 0.04 s out of the store. The cut-out of a sample photo took 7 s, and 1 ms the second time.
 
-**How the gate would hold it.** The gate's desktop step runs `pyDesk.test.ts` already, and that runs the tests of `cg`. Where the Python is missing they are skipped and say so, which is no proof. So the
+**How the gate would hold it.** The gate's desktop step runs `pyDesk.test.ts` already, and `cgTests.test.ts`, which runs the tests of `cg`. Where the Python is missing they are skipped and say so, which is no proof. So the
 gate would run `desktop/python/setup.sh` once on its Mac (one environment for all working copies, in the person's cache folder, named after a print of `pinned.json`) and set `PYDESK_REQUIRED=1` for
 its `desktop:test` step and for the heavy tests: then a missing Python, or a missing cut-out model in the heavy one, is red. This change does not touch the gate.
 
