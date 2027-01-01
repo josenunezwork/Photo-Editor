@@ -7486,8 +7486,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
           const sourceSize = layerSourceSize(current);
           const room = get().resourceBridge ? textBoxRoomV1(current, document) : undefined;
-          const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h, room);
-          const text = wordsKeptOnPhoto(current, textBoxShowingWords(current.text, 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next,
+          // Where nobody moved the words, they keep the exact place they have; admission would round it.
+          const { y = current.text.y } = partial;
+          const next = { ...normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h, room), ...(y === current.text.y ? { y } : {}) };
+          const text = wordsKeptOnPhoto(current, textBoxShowingWords(current.text, keepTextLinesInPlace(current.text, next),
             textBoxReachV1(current, get().resourceBridge ? document : null).bottom), document);
           return { ...current, name: textLayerNameAfterEdit(current.name, current.text.content, text.content), text, ...(text.fontSize === current.text.fontSize && text.fontFamily === current.text.fontFamily ? {} : { offset: offsetKeepingWordsOnPhoto(current, text, document) }) };
         }),
