@@ -54,6 +54,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The large model now looks over every finished picture of a simple wish. By key such a wish is said to cost about 5 cents, not 4.
 - What was seen and not mended is told beside the result.
 - When the time for a hard wish runs out, you get what was saved, with a word that it is not finished.
+- Fewer good results are held back: a wish in another language, an off white background and a logo beside the photos are no longer taken for mistakes.
+- A thing is enlarged up to three times where you ask for it, and the answer says how much. A dark logo on a dark thing is printed in a light form or with a thin edge.
 - Many versions from one layered file come as pictures. Ask for the layered files too if you want them.
 
 #### Saving, projects and Ask in the app

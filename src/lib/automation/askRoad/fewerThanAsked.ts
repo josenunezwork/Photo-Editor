@@ -2,7 +2,7 @@
 import { isPicture, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
-const ALL = /\b(?:all|each|every|both|alle|jede[mnrs]?|beide[nr]?|tod[oa]s|cada|amb[oa]s)\b/iu;
+export const ALL = /\b(?:all|each|every|both|alle|jede[mnrs]?|beide[nr]?|tod[oa]s|cada|amb[oa]s)\b/iu;
 /** Several in one picture, or a question about them. */
 const TOGETHER = /\b(?:one|single|same) (?:picture|image|photo|sheet|page|file)\b|\b(?:together|next to|side by side|beside|collage|grid|row|line|which|what)\b|\b(?:ein(?:em)? bild|zusammen|nebeneinander|welche[rs]?|junt[oa]s|una (?:foto|imagen)|cu[aá]l)\b/iu;
 const stem = (name: string): string => name.split('/').at(-1)!.replace(/\.[^.]*$/u, '');
