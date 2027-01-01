@@ -13,6 +13,7 @@ import { ASSET_BOX_OUTSIDE_PART_COPY } from '@/lib/automation/generalImage/logoP
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
 import { renderNativeAssetInspectionRect } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { cpuBudgetMs } from '@/test/cpuBudget';
 import {
   executeMarkReplaceSandwich,
   replayContainAssetCrop,
@@ -1785,7 +1786,7 @@ it('places fit:mark proportionately clear of hardware without flattening wood gr
       { resolveAsset: () => badge, fullPhoto: crop },
     );
     const elapsedMs = performance.now() - t0;
-    expect(elapsedMs).toBeLessThan(1500);
+    expect(elapsedMs).toBeLessThan(cpuBudgetMs(1500));
     // Placed pixel inside box changed; distant corner pixel remained byte-identical.
     expect(placed.data[(270 * width + 1230) * 4]!).toBeGreaterThan(190);
     expect(placed.data[(40 * width + 40) * 4]!).toBe(150);

@@ -157,6 +157,10 @@ export async function changedText(root, changed) {
     if (file.endsWith('.md')) for (const [path] of text.matchAll(/scripts\/methodLocalDigest\/entries\/declare\/[a-z0-9][\w.-]*\.json/g)) {
       found.stops.push(`${file}: names ${path}, which the landing deletes. Fix: say "the lane's saved-Look declaration" without the path`);
     }
+    if (/\.[cm]?[jt]sx?$/.test(file)) for (const [, given] of text.matchAll(/['"]grep['"]((?:(?!['"]--['"])[^;])*)/g)) {
+      const escape = /['"]-\w*E/.test(given) ? /\\[bBdDsSwW<>]/.exec(given)?.[0] : undefined;
+      if (escape) found.stops.push(`${file}: hands git grep -E the escape ${escape}, which a Mac's git does not know: it finds nothing, and a check that wants nothing found passes blind. Fix: spell the class out, as [^[:alnum:]_]`);
+    }
     if (!/\.test\.[cm]?[jt]sx?$/.test(file)) continue;
     if (/\bopen\w*Ledger\(/.test(text)) {
       const { unclosedLedgers } = await import('./ready/openLedgers.mjs');

@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { EXCUSED, auditGateProblems } from './ci-audit-gate.mjs';
+import { staticSteps } from './gate.mjs';
 import { resolveAgentRunBuildFlags } from './agent-run-build-flags';
 import { resolve } from 'node:path';
 import { inspectClientPrivacyDist } from './inspect-client-privacy-dist';
@@ -94,8 +95,9 @@ describe('dependency audit gate', () => {
     },
   });
 
-  it('is the step CI runs, and that step can fail the job', () => {
+  it('is the step CI runs, and that step can fail the job; the landing gate runs it as well', () => {
     expect(staticChecks).toMatch(/- name: Audit dependencies\n\s+run: node scripts\/ci-audit-gate\.mjs\n/u);
+    expect(staticSteps({ full: false }).map(step => step.name)).toContain('audit:check');
     for (const file of JOB_FILES) expect(read(`workflows/${file}.yml`), file).not.toMatch(/continue-on-error/u);
   });
 

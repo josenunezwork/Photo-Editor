@@ -138,13 +138,14 @@ async function grab(page: Page, clip: Readonly<{ x: number; y: number; width: nu
   return (await decodePngPixels(new Uint8Array(png))).data;
 }
 
-function insidePhoto(stage: Stage, workspace: Readonly<{ width: number; height: number }>) {
+/** `edge`: CSS pixels left out along the window, where the photo goes on past it. */
+function insidePhoto(stage: Stage, workspace: Readonly<{ width: number; height: number }>, edge = 0) {
   const { photo } = stage;
-  const x = Math.max(0, Math.ceil(photo.left) + 2), y = Math.max(0, Math.ceil(photo.top) + 2);
+  const x = Math.max(edge, Math.ceil(photo.left) + 2), y = Math.max(edge, Math.ceil(photo.top) + 2);
   return {
     x, y,
-    width: Math.min(workspace.width, Math.floor(photo.left + photo.width) - 2) - x,
-    height: Math.min(workspace.height, Math.floor(photo.top + photo.height) - 2) - y,
+    width: Math.min(workspace.width - edge, Math.floor(photo.left + photo.width) - 2) - x,
+    height: Math.min(workspace.height - edge, Math.floor(photo.top + photo.height) - 2) - y,
   };
 }
 
@@ -174,10 +175,10 @@ async function compare(dpr: number, spec: Spec): Promise<Seen> {
     }
     // From 100% the full-size part follows the preview. A busy machine needs longer for it than settle's fixed wait, and
     // the comparison would then read the blurrier preview.
-    if (spec.route === 'scaled' && spec.zoom >= 1) {
-      await stage.page.waitForSelector('[data-general-image-screen-result~="native"]', { state: 'attached', timeout: 60_000 });
-    }
-    const clip = insidePhoto(stage, spec.workspace);
+    const isFullSizePart = spec.route === 'scaled' && spec.zoom >= 1;
+    if (isFullSizePart) await stage.page.waitForSelector('[data-general-image-screen-result~="native"]', { state: 'attached', timeout: 60_000 });
+    // The full-size part ends at the window and leaves its outermost two screen pixels to the preview under it (PATCH_EDGE_DEVICE_PX).
+    const clip = insidePhoto(stage, spec.workspace, isFullSizePart ? 2 / dpr : 0);
     // Only the picture is compared: the action bar over it goes with Keep.
     await stage.page.addStyleTag({ content: '[data-general-image-canvas-result-bar]{visibility:hidden!important}' });
     const state = await stage.page.evaluate(() => ({

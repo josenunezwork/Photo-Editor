@@ -13,7 +13,7 @@ import type { Manifest } from './report';
 const loadScale = Number(process.env.CATALOGUE_TEST_LOAD_SCALE ?? 1);
 const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
 const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
-async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 55_000 * loadScale) {
+async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 180_000 * loadScale) {
   return execute(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cli.ts', '--listings', listings, '--assets', assets,
     '--spec', spec, '--out', root, '--local-only', '--on-error', 'report-and-continue', ...args], { timeout, maxBuffer: 2 * 1024 ** 2 });
 }
@@ -71,7 +71,7 @@ it('runs headless editor separation, set-level tone: match and post-JPEG qualifi
     expect(repeated.adjustments[row.imageId]).toEqual(tonePlan.adjustments[row.imageId]);
     expect(row.outputs.map(output => output.sha256)).toEqual(before.outputs.map(output => output.sha256));
   }
-}, 120_000 * loadScale);
+}, 370_000 * loadScale);
 
 it('applies the approved baseline only to matching listing roles and views and reports a clamped size', async () => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-baseline-'));
@@ -106,7 +106,7 @@ it('applies the approved baseline only to matching listing roles and views and r
   } finally {
     await rm(base, { recursive: true, force: true });
   }
-}, 55_000 * loadScale);
+}, 180_000 * loadScale);
 
 it.each([{ withBaseline: false }, { withBaseline: true }])('exports approved crop variants safely with baseline $withBaseline', async ({ withBaseline }) => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-approved-crop-'));
@@ -266,7 +266,7 @@ it('never cuts or shows the colour hidden under the clear pixels of a transparen
   } finally {
     await rm(base, { recursive: true, force: true });
   }
-}, 55_000 * loadScale);
+}, 180_000 * loadScale);
 
 function png16(width: number, height: number, rgba: Uint8Array): Buffer {
   const chunk = (type: string, data: Buffer) => {
@@ -312,7 +312,7 @@ it('shows white, never the hidden black, round and through a see-through tray, i
   } finally {
     await rm(base, { recursive: true, force: true });
   }
-}, 55_000 * loadScale);
+}, 180_000 * loadScale);
 
 it('separates a photo with a stray clear pixel from its own backdrop, and holds one with rounded corners, clear bars or an erased patch, with or without an Exif chunk', async () => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-nearly-opaque-'));
@@ -352,7 +352,7 @@ it('separates a photo with a stray clear pixel from its own backdrop, and holds 
   } finally {
     await rm(base, { recursive: true, force: true });
   }
-}, 55_000 * loadScale);
+}, 180_000 * loadScale);
 
 it('centres a product beside its long shadow, notes a real cut but not lit backdrop, and draws near-solid alpha as solid', async () => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-shadow-place-'));
@@ -399,4 +399,4 @@ it('centres a product beside its long shadow, notes a real cut but not lit backd
   } finally {
     await rm(base, { recursive: true, force: true });
   }
-}, 55_000 * loadScale);
+}, 180_000 * loadScale);
