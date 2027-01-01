@@ -68,7 +68,7 @@ async function leadByCommand(task: Omit<DeskTask, 'model' | 'talk'>, { desk: fol
   };
   const first = await Promise.all(desk.first.map(async (one) => { const said = await part(one); return said.type === 'text' ? said : { type: 'image', source: { type: 'base64', media_type: said.mimeType, data: said.data } }; }));
   // The person's own sign-in, and nothing of their settings, tools or keys.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|KEY|TOKEN|SECRET/u.test(name)));
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|EMAIL|KEY|TOKEN|SECRET/u.test(name))), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
   const child = spawn('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: { desk: { command: process.execPath, args: [relay, resolve(folder)] } } }), '--allowedTools', tools.map(({ name }) => `mcp__desk__${name}`).join(','), '--permission-mode', 'dontAsk', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { stdio: ['pipe', 'pipe', 'inherit'], signal, cwd: folder, env });
   let out = '';
   child.stdout.setEncoding('utf8').on('data', (piece: string) => { out += piece; });

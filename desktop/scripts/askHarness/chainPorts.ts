@@ -1,6 +1,7 @@
 /** What a chain may call, outside the app: the cut-out model of this tree, Claude through a command, and the image model. */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { AnswerMemory } from '@/lib/automation/askChain/memory';
@@ -73,7 +74,9 @@ export function talkClaude({ asker, desk, effort, env, purse }: Omit<AskOptions,
 }
 
 /** Without a key and without another sign-in. */
-export const plainEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|KEY|TOKEN|SECRET/u.test(name)));
+export const plainEnv = (): NodeJS.ProcessEnv => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|EMAIL|KEY|TOKEN|SECRET/u.test(name))), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' });
+/** The command tells the model in which folder it runs, and sends along what the person's Claude has noted for the project there. So it runs where there is nothing and whose name says nothing. */
+const NOWHERE = existsSync('/var/empty') ? '/var/empty' : tmpdir();
 /** One question over the signed-in `claude` command, words and pictures in the order they are said. No key and no other sign-in goes along. */
 export function eyeByCommand(desk: string, signal: AbortSignal, model: keyof typeof MODELS = 'large', effort = 'low') {
   let count = 0;
@@ -84,9 +87,9 @@ export function eyeByCommand(desk: string, signal: AbortSignal, model: keyof typ
   };
 }
 
-function commandSays(command: string, args: readonly string[], given: string, signal: AbortSignal, env = process.env): Promise<string> {
+function commandSays(command: string, args: readonly string[], given: string, signal: AbortSignal, env = process.env, cwd?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], signal, env });
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], signal, env, cwd });
     let out = '';
     child.stdout.setEncoding('utf8').on('data', (piece: string) => { out += piece; });
     child.once('error', reject);
@@ -96,7 +99,7 @@ function commandSays(command: string, args: readonly string[], given: string, si
 }
 
 async function byCommand(model: string, page: string, content: unknown, effort: string, from: number, signal: AbortSignal, env = process.env): Promise<ModelAnswer> {
-  const out = await commandSays('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, signal, page.length < PAGE_WORTH_KEEPING ? { ...env, DISABLE_PROMPT_CACHING: '1' } : env);
+  const out = await commandSays('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, signal, page.length < PAGE_WORTH_KEEPING ? { ...env, DISABLE_PROMPT_CACHING: '1' } : env, NOWHERE);
   const last = out.split('\n').filter((line) => line.includes('"type":"result"')).map((line) => JSON.parse(line) as { is_error?: boolean; result?: string; total_cost_usd?: number }).at(-1);
   if (!last || last.is_error || typeof last.result !== 'string') throw Object.assign(new NoAnswer(`claude gave no answer${last?.result ? `: ${last.result.slice(0, 200)}` : ''}.`), { heard: out });
   return { text: last.result, usd: last.total_cost_usd ?? 0, ms: Date.now() - from };
