@@ -1,8 +1,10 @@
-/** Which of the given pictures need a finished one, and which only went onto the others: a logo needs none of its own. What is not surely a logo is never passed over in silence. */
+/** Which of the given pictures have to have a finished one, and which have none, for the person. A program's text only decides whether a missing one is sent back; that it has none is said in every case, by the files and results alone. */
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Looked } from '@/lib/automation/askLook/look';
 import { isPicture, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+
+import { ALL } from './fewerThanAsked';
 
 /** From this share of clear pixels on a picture is a logo or a cut thing, and no photo. */
 const CLEAR = 0.05;
@@ -21,31 +23,35 @@ const escaped = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/gu
 /** Steps and commands that lay one picture onto another. */
 const LAYS = '(?:place|print|printOn|stamp|overlay|composite)';
 /** What a program does with a file: gives it by its name to a step that lays it onto something, works with it in code of its own, or neither. */
-function whatFor(name: string, program: string): 'laid' | 'worked' | null {
+function whatFor(name: string, text: string): 'laid' | 'worked' | null {
+  // What is commented out was never done.
+  const program = text.replaceAll(/\/\*[^]*?\*\//gu, ' ').replaceAll(/(^|[\s;{}()])\/\/.*$/gmu, '$1');
   const file = escaped(name.split('/').at(-1)!);
   if (new RegExp(`\\b${LAYS}\\(\\s*(?:\\w+\\s*,\\s*)?['"\`](?:[^'"\`]*/)?${file}['"\`]`, 'u').test(program)) return 'laid';
   const held = new RegExp(`\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*(?:await\\s+)?[^;\\n[]*['"\`](?:[^'"\`]*/)?${file}['"\`]`, 'u').exec(program)?.[1];
   if (held === undefined) return null;
   // Saved or set on a ground it is a thing with a picture of its own, and then it is missed.
-  return (program.match(new RegExp(`\\b${held}\\b`, 'gu'))?.length ?? 0) > 1 && !new RegExp(`\\b${held}\\s*\\.\\s*(?:save|ground|background|light|recolor|color)\\(|\\bsavePicture\\(\\s*${held}\\b`, 'u').test(program) ? 'worked' : null;
+  return (program.match(new RegExp(`\\b${held}\\b`, 'gu'))?.length ?? 0) > 1 && !new RegExp(`\\b${held}\\s*\\.\\s*(?:save|ground|background|light|recolor|color)\\(|\\b(?:savePicture|newGround|ground|recolor)\\(\\s*(?:\\w+\\(\\s*)?${held}\\b`, 'u').test(program) ? 'worked' : null;
 }
 
-export interface Needed { /** Each needs a finished picture. */ readonly photos: readonly string[]; /** Most likely only used for the others, which nobody can prove: that they have no picture of their own is told, and holds nothing back. */ readonly told: readonly string[] }
-export function neededOf(files: readonly string[], read: (name: string) => Pixels | null, program: string): Needed {
-  const pictures = files.filter(isPicture), photos: string[] = [], told: string[] = [];
-  for (const name of pictures) {
-    const one = read(name), use = one === null || isPhoto(one) ? null : whatFor(name, program), isLogo = use !== null && isDrawn(one!);
-    if (use === null || (use === 'worked' && !isLogo)) photos.push(name); else if (use === 'worked' || !isLogo) told.push(name);
-  }
+/** All but a logo that went onto the others. */
+export function photosOf(files: readonly string[], read: (name: string) => Pixels | null, program: string): string[] {
+  const pictures = files.filter(isPicture), photos = pictures.filter((name) => { const one = read(name), use = one === null || isPhoto(one) ? null : whatFor(name, program); return use === null || (use === 'worked' && !isDrawn(one!)); });
   // Where all are clear, they are the things for sale.
-  return photos.some((name) => { const one = read(name); return one !== null && isPhoto(one); }) ? { photos, told } : { photos: pictures, told: [] };
+  return photos.some((name) => { const one = read(name); return one !== null && isPhoto(one); }) ? photos : pictures;
 }
-/** A wish about all of them. */
-const ALL = /\b(?:all|each|every\w*|both|these|those|them|whole|alle|jede[mnrs]?|beide[nr]?|tod[oa]s|cada|amb[oa]s)\b/iu;
-/** For the person beside the result: which of these have no picture of their own, though the wish is about all. */
-export function loneIn(wish: string, files: readonly string[], told: readonly string[], results: ProgramBoxOutcome['results']): Looked[] {
-  const made = results.filter(({ kind }) => kind === 'picture');
-  if (!told.length || !made.length || !ALL.test(wish)) return [];
-  const from = sourcesOf(made, files.filter(isPicture)), done = new Set(made.map(({ name }) => from(name)));
-  return told.filter((name) => !done.has(name)).map((name) => ({ name, doubts: [{ place: null, why: `There is no picture of ${name} alone: it was only used for the others.`, isSlight: true, isFaint: true }], close: { places: [], isPair: false, ground: null } }));
+
+const remark = (name: string, why: string): Looked => ({ name, doubts: [{ place: null, why, isSlight: true, isFaint: true }], close: { places: [], isPair: false, ground: null } });
+/**
+ * The given pictures that have no finished one, each as a faint remark beside the result, whatever the answer says of them: where several came, or where
+ * the wish is about all. Which ones is told by the names; where the results have names of their own, only that there are fewer. `told`: what is said already.
+ */
+export function loneIn(wish: string, files: readonly string[], { answer, results }: Pick<ProgramBoxOutcome, 'answer' | 'results'>, looks: readonly Looked[], told: readonly string[] = []): Looked[] {
+  const pictures = files.filter(isPicture), made = results.filter(({ kind }) => kind === 'picture');
+  if (pictures.length < 2 || !made.length || answer?.did !== 'done') return [];
+  const from = sourcesOf(made, pictures), done = new Set(made.map(({ name }) => from(name)));
+  if (done.has(null)) return made.length > 1 && made.length < pictures.length && !told.some((one) => one.includes('are finished')) ? [remark('', `${pictures.length.toString()} pictures were given and ${made.length.toString()} came back, under names of their own: see whether one is missing.`)] : [];
+  // One picture of several may be all they wanted, and two of one photo may be two sizes of it.
+  if (done.size < 2 && !ALL.test(wish)) return [];
+  return pictures.filter((name) => !done.has(name) && !looks.some((one) => one.name === name) && !told.some((one) => one.includes(name))).map((name) => remark(name, `There is no picture of ${name} by itself.`));
 }

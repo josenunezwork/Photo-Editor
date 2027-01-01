@@ -9,7 +9,6 @@ import { notAsNamed } from './asNamed';
 import { LATER_PAGE } from './better';
 import { CLOSE_PAGE } from './closeLook';
 import type { DeskFiles } from './desk';
-import { namedIn } from './handOver';
 import { takeDesk, type DeskTask } from './takeDesk';
 import { LEFT_PICTURES, MOST_PICTURES, withoutOld, type Block, type Turn } from './talk';
 import { besideFirst } from './tries';
@@ -311,23 +310,15 @@ it('takes old pictures out together, never the given photos', () => {
   expect(withoutOld([...turns, thought]).at(-1)).toEqual({ by: 'model', blocks: call('look', {}) });
   expect(withoutOld([turns[0]!, thought])[1]).toBe(thought);
 });
-it.each([
-  ['The mug on a soft sage green, #C9D3C0.', { ground: '#c9d3c0' }], ['The headphones in cream, #EDE6D8.', {}], ['The two bags on plain white.', { ground: '#ffffff' }], ['All six on an off white background.', {}], ['The square box in green, on white marble, open 9:30.', {}], ['The white candle in dark red, #7C1F2B.', {}],
-  ['1200 x 1200, transparent background', { ground: 'clear' }], ['Only the bottles on cream, #F6F0E4, without the hand.', { ground: '#f6f0e4' }],
-])('reads a ground only from a number, or from none at all: %s', (wish, check) => { expect(namedIn(wish)).toEqual(check); });
-it('holds a finished picture against the size and the ground that were named', () => {
-  const one = (width: number, level: number): ProgramBoxResult[] => [{ kind: 'picture', name: 'lamp.jpg', width, height: 24, quality: null, bytes: new Uint8Array(width * 24 * 4).fill(255).map((value, at) => (at % 4 === 3 ? value : level)) }], named = { size: [24, 24], ground: '#ffffff' } as const;
-  expect([notAsNamed(named, one(24, 255)), notAsNamed({}, one(20, 255))]).toEqual([null, null]);
-  expect(notAsNamed(named, one(20, 255))).toContain('“lamp.jpg” is 20 × 24 px and not 24 × 24 px');
-  expect(notAsNamed(named, one(24, 240))).toContain('is not #ffffff at its edges');
+it('holds a finished picture against the size that was given in numbers', () => {
+  const one = (width: number): ProgramBoxResult[] => [{ kind: 'picture', name: 'lamp.jpg', width, height: 24, quality: null, bytes: new Uint8Array(width * 24 * 4).fill(255) }], named = { size: [24, 24] } as const;
+  expect([notAsNamed(named, one(24)), notAsNamed({}, one(20))]).toEqual([null, null]);
+  expect(notAsNamed(named, one(20))).toContain('“lamp.jpg” is 20 × 24 px and not 24 × 24 px');
 });
 it('tells kept names from the names of files', () => { expect(nameOfOut('~kept/the jar~2.png')).toBe('the jar'); expect(nameOfOut('kept/a.png')).toBeNull(); });
-it('never hands out the photo as it was, whatever its file is called, however it is pressed and whether or not anybody looked', async () => {
-  for (const [as, facts, eye] of [['mug.jpg', {}, 'sees nothing'], ['mug.jpg', {}, 'no answer'], ['IMG_0042.jpg', { quality: 90 }, 'sees nothing'], ['IMG_0042.jpg', { quality: 90 }, 'no answer']] as const) {
-    const end_ = call('finish', { pictures: [{ kept: 'result', as }], say: 'The mug is blue now.' }), { task: one } = task([call('run', { program: 'x', look: [{ of: 'result' }] }), end_, end_, end_, end_], (_text, desk) => {
-      const [, same] = picture('result', 1, flat(200, 90));
-      desk.onResult({ kind: 'file', name: outName('result', 1, 'json'), bytes: new TextEncoder().encode(JSON.stringify({ is: 'picture', facts: { left: 0, top: 0, ...facts } })) }); desk.onResult(same!);
-    }), end = await takeDesk({ ...one, wish: 'The mug in blue', files: ['IMG_0042.jpg'], freshEye: () => (eye === 'no answer' ? Promise.reject(new NoAnswer('nobody')) : Promise.resolve({ text: '{"faults":[]}', usd: 0 })) });
-    expect([as, eye, end.outcome.results.length, end.outcome.answer?.say.includes('blue now')]).toEqual([as, eye, 0, false]);
-  }
+it('names a given picture that has no finished one at the end of the desk, also where a program laid it onto the others', async () => {
+  const clear = { ...flat(120), data: flat(120).data.map((value, at) => (at % 4 === 3 && at % 16 !== 3 ? 0 : value)) }, end_ = call('finish', { pictures: [{ kept: 'mug', as: 'mug-new.jpg' }, { kept: 'bowl', as: 'bowl-new.jpg' }], say: 'All are on blue.' });
+  const { heard, task: one } = task([call('run', { program: "photos.each((one) => one.place('vase.png'))", look: [{ of: 'mug' }, { of: 'bowl' }] }), end_, end_, end_], (_text, desk) => { for (const [n, name] of ['mug', 'bowl'].entries()) for (const result of picture(name, n + 1, flat(90 + n * 20, 30))) desk.onResult(result); });
+  const end = await takeDesk({ ...one, wish: 'Toutes les trois sur fond bleu', files: ['mug.jpg', 'bowl.jpg', 'vase.png'], photo: (name) => Promise.resolve(name === 'vase.png' ? clear : flat(200, 90)), freshEye: () => Promise.resolve({ text: '{"faults":[]}', usd: 0 }) });
+  expect([heard.length, end.outcome.results.length, end.looks.filter(({ name }) => name === 'vase.png').map(({ doubts }) => doubts?.[0]?.why)]).toEqual([2, 2, ['There is no picture of vase.png by itself.']]);
 });

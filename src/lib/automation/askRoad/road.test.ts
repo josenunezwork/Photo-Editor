@@ -98,6 +98,15 @@ it('keeps a good result whose doubt was wrong: a mend takes its place only with 
   expect([await mended(['B', 'A'], [true]), await mended(['same', 'same'], [true]), await mended(['A', 'B'], [true]), await mended(['B', 'A'], [true, true])]).toEqual([true, true, false, false]);
 });
 
+it('names a given picture that has no finished one also where nobody looks', async () => {
+  for (const look of ['never', 'worth', 'always'] as const) {
+    const { mine } = job({ writes: [js("const a = await readPicture('a.jpg'); savePicture(a, 'a-new.png'); answer({say: 'Done.'});")] }), names = ['a.jpg', 'b.jpg', 'c.png'], one = { width: 8, height: 6, data: new Uint8ClampedArray(192).fill(120) };
+    mine.run = vi.fn(() => Promise.resolve({ answer: { did: 'done', say: 'Done.', value: null }, printed: '', results: ['a-new.png', 'b-new.png'].map((name) => ({ kind: 'picture', name, width: 8, height: 6, quality: null, bytes: new Uint8Array(192).fill(90) })) })) as never;
+    const end = await takeRoad({ ...mine, files: names, look, wish: 'fond bleu', photo: () => Promise.resolve(one) });
+    expect([look, end.looks.filter(({ name }) => name === 'c.png').map(({ doubts }) => doubts?.[0]?.why)]).toEqual([look, ['There is no picture of c.png by itself.']]);
+  }
+});
+
 it('hands the result over when nobody can look at it, and says so', async () => {
   const { mine } = job({ writes: [js(HAND)] });
   mine.ports = { ask: () => Promise.reject(new NoAnswer('The engine is busy.')), cutout: vi.fn(), paint: vi.fn() } as never;

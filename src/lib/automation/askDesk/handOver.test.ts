@@ -4,7 +4,7 @@ import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { newMemory, type Memory, type Step } from '@/lib/automation/askRoad/passes';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
-import { faultsIn, namedIn } from './handOver';
+import { faultsIn } from './handOver';
 
 const AT: Box = { left: 40, top: 50, right: 90, bottom: 110 }, WIDE = 200, HIGH = 150;
 const picture = (width: number, height: number, at: (x: number, y: number) => readonly number[]): Pixels => { const data = new Uint8ClampedArray(width * height * 4); for (let p = 0; p < width * height; p += 1) data.set([...at(p % width, Math.floor(p / width)), 255], p * 4); return { width, height, data }; };
@@ -41,40 +41,29 @@ it('says of each picture that it is one of several, also where the others were h
 });
 
 const clearOf = (at: (p: number) => readonly number[]): Pixels => { const data = new Uint8ClampedArray(40 * 30 * 4); for (let p = 0; p < 1200; p += 1) if (p % 4 === 0) data.set([...at(p), 255], p * 4); return { width: 40, height: 30, data }; };
-it('asks for no finished picture of a logo that a program lays onto the photos, and never passes over a cut-out that has none', async () => {
+it('sends nothing back for a logo that a program laid onto the photos, and sends back for a cut-out that it forgot, also where the line for it is commented out', async () => {
   const old = picture(40, 30, () => table), logo = clearOf(() => [28, 32, 44]), product = clearOf((p) => [p % 251, (p * 7) % 253, (p * 13) % 241]), as = (name: string): object => ({ kind: 'picture', name, width: 40, height: 30, bytes: new Uint8Array(picture(40, 30, () => blue).data) });
-  const of = async (programs: string, clear: Pixels, made = ['mug-new.jpg', 'bowl-new.jpg'], files = ['mug.jpg', 'bowl.jpg', 'olmo.png']): Promise<readonly [number, readonly string[]]> => { const { faults, used } = await faultsIn({ answer: { did: 'done', say: '', value: null }, printed: '', results: made.map(as) } as unknown as ProgramBoxOutcome, { wish: 'Our logo on each photo, all on blue', files, photo: (name) => Promise.resolve(name.endsWith('.png') ? clear : old), lists: '', memory: newMemory(), programs }); return [faults.filter(({ why }) => /no finished picture|are finished/u.test(why)).length, used]; };
-  expect(await of("photos.each((one) => one.place('olmo.png', {at: 'bottom right'}))", logo)).toEqual([0, []]);
-  // Code of its own works with it: that it has no picture is told. A photographed thing is missed whatever was done with it, or told where it was laid onto another.
-  expect(await of("const mark = await readPicture('olmo.png'); photo.change((r, g, b, a) => [mark.data[0], g, b, a]);", logo)).toEqual([0, ['olmo.png']]);
-  expect(await of("const jug = await readPicture('olmo.png'); photo.change((r, g, b, a) => [jug.data[0], g, b, a]);", product)).toEqual([1, []]);
-  expect(await of("photos.each((one) => one.place('olmo.png'))", product)).toEqual([0, ['olmo.png']]);
-  for (const program of ["photos.ground('#3c64aa')", "for (const n of ['mug.jpg', 'bowl.jpg', 'olmo.png']) open(n).ground('#3c64aa').save();", "const jug = await open('olmo.png'); jug.ground('#3c64aa').save();", "const jug = await open('olmo.png');"]) expect([program, await of(program, logo)]).toEqual([program, [1, []]]);
-  expect((await of("photos.place('olmo.png')", logo, ['mug-new.jpg']))[0]).toBe(1);
+  const of = async (programs: string, clear: Pixels, made = ['mug-new.jpg', 'bowl-new.jpg'], files = ['mug.jpg', 'bowl.jpg', 'olmo.png']): Promise<number> => (await faultsIn({ answer: { did: 'done', say: '', value: null }, printed: '', results: made.map(as) } as unknown as ProgramBoxOutcome, { wish: 'Our logo on each photo, all on blue', files, photo: (name) => Promise.resolve(name.endsWith('.png') ? clear : old), lists: '', memory: newMemory(), programs })).faults.filter(({ why }) => /no finished picture|are finished/u.test(why)).length;
+  expect(await of("photos.each((one) => one.place('olmo.png', {at: 'bottom right'}))", logo)).toBe(0);
+  expect(await of("const mark = await readPicture('olmo.png'); photo.change((r, g, b, a) => [mark.data[0], g, b, a]);", logo)).toBe(0);
+  expect(await of("const jug = await readPicture('olmo.png'); photo.change((r, g, b, a) => [jug.data[0], g, b, a]);", product)).toBe(1);
+  for (const program of ["photos.ground('#3c64aa')", "// photo.place('olmo.png')\nphotos.ground('#3c64aa')", "/* one.place('olmo.png') */ photos.ground('#3c64aa')", "for (const n of ['mug.jpg', 'bowl.jpg', 'olmo.png']) open(n).ground('#3c64aa').save();", "const jug = await open('olmo.png'); jug.ground('#3c64aa').save();", "const jug = await readPicture('olmo.png'); savePicture(newGround(jug, jug, '#3c64aa'), 'x.png');", "const jug = await open('olmo.png');"]) expect([program, await of(program, logo)]).toEqual([program, 1]);
+  expect(await of("photos.place('olmo.png')", logo, ['mug-new.jpg'])).toBe(1);
   // Cut-outs alone are the things for sale.
-  expect((await of("open('cup.png').place('jug.png')", logo, ['cup-new.png', 'jug-new.png'], ['cup.png', 'jug.png', 'pot.png']))[0]).toBe(1);
+  expect(await of("open('cup.png').place('jug.png')", logo, ['cup-new.png', 'jug-new.png'], ['cup.png', 'jug.png', 'pot.png'])).toBe(1);
 });
 
-it('holds a picture against a square, a white ground and a format that the wish names of the picture itself, and against no word that means something else', () => {
-  const white = { ground: '#ffffff' }, square = { shape: [1, 1] };
-  for (const wish of ['Make it square', 'Make them all square, please', 'a square picture of the mug', 'Crop the photo square and brighten it', 'Square, with the mug in the middle.']) expect([wish, namedIn(wish)]).toEqual([wish, square]);
-  for (const wish of ['The mug on plain white', 'Put it on a pure white background', 'Make the background white.', 'The bag on white, please', 'white background, logo small bottom right']) expect([wish, namedIn(wish)]).toEqual([wish, white]);
-  for (const wish of ['All six on an off white background.', 'On a warm white background', 'The background in off-white', 'The square box in green', 'Make the square box green', 'The mug on white marble', 'on a white table', 'We open 9:30, write that on it', 'Write 2 to 1 on the sign', 'The white candle in dark red', 'Put it in the square tin']) expect([wish, namedIn(wish)]).toEqual([wish, {}]);
-  expect([namedIn('Crop it 5 to 4'), namedIn('a 2:1 format'), namedIn('with a transparent background')]).toEqual([{ shape: [5, 4] }, { shape: [2, 1] }, { ground: 'clear' }]);
+it('sends nothing back for what it reads out of a word of the wish, whatever came', async () => {
+  const wishes = ['Change the mug to white', 'Recolor the mug from brown to white.', 'The mug in blue with white and gray stripes', 'Turn the mug to pure white, keep the table', 'Cambia la taza a blanco', 'Put our logo in a square, top left', 'The square box in green', 'The mug on white marble', 'On an off white background', 'We open 9:30, write that on it', 'Make the white background blue', 'A square of chocolate beside the mug', 'Make it square', 'The mug on plain white', 'Make the transparent bottle blue', 'Put a ribbon on it, red, #C81E28', 'Print SALE on white paper, #FF0000'];
+  for (const wish of wishes) expect([wish, (await faultsIn({ answer: { did: 'done', say: '', value: null }, printed: '', results: [{ kind: 'picture', name: 'mug-new.jpg', width: 40, height: 30, bytes: new Uint8Array(picture(40, 30, (x) => (x < 20 ? clay : blue)).data) }] } as unknown as ProgramBoxOutcome, { wish, files: ['mug.jpg'], photo: () => Promise.resolve(picture(40, 30, () => table)), lists: '', memory: newMemory() })).faults]).toEqual([wish, []]);
 });
 
-it('sends back a picture that is not square or not on white where that was asked for, and tells whoever looks where it is so', async () => {
-  const of = async (wish: string, now: Pixels): Promise<readonly [readonly string[], boolean]> => { const { faults, finished } = await faultsIn({ answer: { did: 'done', say: '', value: null }, printed: '', results: [{ kind: 'picture', name: 'mug-new.jpg', width: now.width, height: now.height, bytes: new Uint8Array(now.data) }] } as unknown as ProgramBoxOutcome, { wish, files: ['mug.jpg'], photo: () => Promise.resolve(picture(40, 30, () => table)), lists: '', memory: newMemory() }); return [faults.map(({ why }) => why), finished[0]!.besides?.includes('certain') === true]; };
-  const on = (width: number, height: number, ground: readonly number[]): Pixels => picture(width, height, (x, y) => (x > 12 && x < 24 && y > 8 && y < 20 ? clay : ground)), pure = [255, 255, 255], cream = [246, 244, 238];
-  expect(await of('Make it square', on(40, 30, table))).toEqual([[expect.stringContaining('is not 1 to 1')], false]);
-  expect(await of('Make it square', on(40, 40, table))).toEqual([[], true]);
-  expect(await of('The mug on plain white', on(40, 30, cream))).toEqual([[expect.stringContaining('is not #ffffff')], false]);
-  expect(await of('The mug on plain white', on(40, 30, pure))).toEqual([[], true]);
-  expect(await of('The mug on an off white background.', on(40, 30, cream))).toEqual([[], false]);
-  expect((await of('The mug on cream, 1:1.', on(40, 30, cream)))[0]).toEqual([expect.stringContaining('is not 1 to 1')]);
-});
-
-it('holds back a photo that nobody changed, whatever its file is called and however it is pressed', async () => {
-  const old = picture(40, 30, () => table), of = async (wish: string, name: string, quality: number | null): Promise<readonly (true | undefined)[]> => (await faultsIn({ answer: { did: 'done', say: 'The mug is blue now.', value: null }, printed: '', results: [{ kind: 'picture', name, width: 40, height: 30, quality, bytes: new Uint8Array(old.data) }] } as unknown as ProgramBoxOutcome, { wish, files: ['IMG_0042.jpg'], photo: () => Promise.resolve(old), lists: '', memory: newMemory() })).faults.map(({ never }) => never);
-  for (const [name, quality] of [['mug.jpg', null], ['blue.jpg', null], ['IMG_0042-new.jpg', 90], ['mug.png', 60]] as const) expect([name, await of('The mug in blue, as png', name, quality)]).toEqual([name, [true]]);
+it('gives whoever looks the measures of the sides and the edges, and never a word on whether they are right or to be passed over', async () => {
+  const of = async (wish: string, now: Pixels): Promise<string> => (await faultsIn({ answer: { did: 'done', say: '', value: null }, printed: '', results: [{ kind: 'picture', name: 'mug-new.jpg', width: now.width, height: now.height, bytes: new Uint8Array(now.data) }] } as unknown as ProgramBoxOutcome, { wish, files: ['mug.jpg'], photo: () => Promise.resolve(picture(40, 30, () => table)), lists: '', memory: newMemory() })).finished[0]!.besides ?? '';
+  const gray = await of('Make it square, on a cream background', picture(40, 40, () => [128, 128, 128])), half = await of('The mug on plain white', picture(40, 30, (x) => (x < 10 ? table : [255, 255, 255])));
+  expect(gray).toMatch(/40 × 40 px, exactly square\. Along its four edges: 100 % exactly #808080\./u);
+  expect(half).toMatch(/1\.33 times as wide as high\. Along its four edges: 6\d % exactly #ffffff, 3\d % exactly #786e64\. 3\d % of these edges are as they were in the photo\./u);
+  // One speck of another white first: the color is the one that the edges have.
+  expect(await of('The mug on white', picture(90, 90, (x, y) => (x + y ? [255, 255, 255] : [250, 250, 250])))).toContain('100 % about #ffffff');
+  for (const said of [gray, half]) expect(said).not.toMatch(/\bno fault\b|say nothing|do not|never|\bright\b|asked for in so many words/iu);
 });

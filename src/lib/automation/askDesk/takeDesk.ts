@@ -143,8 +143,6 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   let sentTried: Tried | null = null, strict = 0, wasAsked = false, /** The last one came back for nothing but its own words, and nobody had looked. */ isOwnBack = false, sent: readonly { readonly what: unknown; readonly as: string }[] = [], sentWords = '', seenBacks = 0, /** It went back once for nothing but its own remark: that is enough. */ wasOwnWord = false;
   /** Saved for the owner and not handed in: named once each. */
   const toldSaved = new Set<string>();
-  /** The given pictures that need a finished one, once something was handed in: a logo needs none. */
-  let needed: readonly string[] = files, usedOnly: readonly string[] = [];
   const share = (): number => Math.max(usd / limits.usd, (Date.now() - from - (task.waited?.() ?? 0)) / limits.ms, limits.steps ? count / limits.steps : 0);
 
   /** The kept pictures as files. */
@@ -166,7 +164,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   };
   const outcomeOf = (results: readonly ProgramBoxResult[], did: ProgramBoxAnswer['did'], say: string): ProgramBoxOutcome => ({ results, printed: '', answer: { did, say, value: null } });
   const endOf = ({ looks, open, outcome, told }: Tried, isCutOff = false, isUnseen = false): DeskEnd => ({
-    program: desk.programs.join('\n\n// ---\n\n'), outcome, doubts: [...told, ...(open ? [open] : [])], looks: [...looks, ...loneIn(wish, files, usedOnly, outcome.results)], memory, usd, turns: count, isCutOff, against: weightOf({ looks, told }), ...(isUnseen ? { isUnseen: true as const } : {}),
+    program: desk.programs.join('\n\n// ---\n\n'), outcome, doubts: [...told, ...(open ? [open] : [])], looks: [...looks, ...loneIn(wish, files, outcome, looks, told)], memory, usd, turns: count, isCutOff, against: weightOf({ looks, told }), ...(isUnseen ? { isUnseen: true as const } : {}),
   });
   const wordsOnly = (did: 'ask' | 'refuse', say: string, isCutOff = false): DeskEnd => endOf({ outcome: outcomeOf([], did, say), looks: [], told: [], open: '' }, isCutOff);
   /** A result without a name of its own, also the fourth try of it, is called as its photo, and is a PNG when one sees through it. */
@@ -199,10 +197,10 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   const brokenOff = (): DeskEnd | null => {
     const end = bestThere();
     if (!end) return null;
-    const missing = notMadeYet(wish, needed, end.outcome), seen = [...end.looks.flatMap(({ doubts }) => (doubts ?? []).filter(({ isFaint, isSlight }) => !isFaint && !isSlight).map(({ why }) => why)), ...(end.isUnseen && !end.isHandedIn ? [] : end.doubts)];
+    const missing = notMadeYet(wish, files, end.outcome), seen = [...end.looks.flatMap(({ doubts }) => (doubts ?? []).filter(({ isFaint, isSlight }) => !isFaint && !isSlight).map(({ why }) => why)), ...(end.isUnseen && !end.isHandedIn ? [] : end.doubts)];
     if (!missing.length && !seen.length && !end.isUnseen) return end;
     const say = ['This is not finished yet: the work broke off in the middle.', missing.length ? `There is no picture yet of ${missing.join(', ')}.` : '', seen.length ? `Not right yet: ${seen.slice(0, MOST_TOLD).map((why) => why.trim().replace(/[.!]$/u, '')).join('; ')}.` : '', end.isUnseen ? 'Nobody has checked it.' : '', 'Go on?'].filter(Boolean).join(' ');
-    return { ...end, outcome: { ...end.outcome, answer: { did: 'done', value: null, ...end.outcome.answer, say } } };
+    return { ...end, looks: end.looks.filter(({ name }) => !missing.includes(name)), outcome: { ...end.outcome, answer: { did: 'done', value: null, ...end.outcome.answer, say } } };
   };
   const lookFresh = async (one: Finished, eye: NonNullable<DeskTask['freshEye']>, size: 'small' | 'large'): Promise<{ readonly looked: Looked }> => {
     const { read, said, takenBack } = eyeAsk(wish, one, checkedSaid);
@@ -293,7 +291,6 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     atLook = { outcome: outcomeOf([...results, ...carried], 'done', saidOfAll), looks: [...results.map(({ name }) => ({ name, doubts: null, close: NO_CLOSE })), ...looksBefore], told: [], open: left };
     tell();
     const writes = desk.programsOf(wanted.map(({ kept }) => plainName(kept))), checked = await faultsIn(outcomeOf(results, 'done', saidOfAll), { wish, files, photo, lists, memory, things: found?.things ?? [], carried, program: writes, programs: desk.programs.join('\n'), compare: (...all) => eyes.compare(all, signal) }).catch((error: unknown) => { if (signal.aborted || isOver(error)) throw error; onTurn?.(`  nothing was measured: ${error instanceof Error ? error.message : String(error)}`); return null; }), given = checked?.given ?? [];
-    needed = checked?.photos ?? needed; usedOnly = checked?.used ?? usedOnly;
     // What is as it was, or empty, does not go out; the others do.
     const out = new Set((checked?.faults ?? []).flatMap((one) => (one.never ? [one.name] : []))), faults = (checked?.faults ?? []).map((one) => (results.length > 1 && one.name ? { ...one, why: `${one.name}: ${one.why}` } : one)), finished = (checked?.finished ?? []).filter(({ name }) => !out.has(name)), never = out.size && results.every(({ name }) => out.has(name)) ? faults.find((one) => one.never) : undefined;
     // The same one when all of it goes on: what the person sees already is this very outcome.

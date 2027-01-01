@@ -123,7 +123,7 @@ export const NOBODY_SAID = 'Nobody could look whether that belongs to what you a
 export function askedOfEye(all: readonly Unasked[], { height, width }: Size): string {
   const share = (from: number, to: number, of: number): string => `${Math.round(from / of * 100).toString()} to ${Math.round(to / of * 100).toString()} %`;
   const lines = all.flatMap(({ box, isFault, why }) => (isFault ? [] : [`- ${why}${box ? ` It lies ${share(box.left, box.right, width)} from the left and ${share(box.top, box.bottom, height)} from the top.` : ''}`]));
-  return lines.length ? `A program measured this against the photo. It cannot read what they asked:\n${lines.join('\n')}\nRead the wish, in whatever language it is written. Where they asked for that, or it comes with what they asked for, it is right: say nothing of it. Where they did not, it is a fault: name it.` : '';
+  return lines.length ? `A program measured this against the photo. It cannot read what they asked:\n${lines.join('\n')}\nRead the wish, in whatever language it is written, and judge whether they asked for that, or whether it comes with what they asked for. Where neither is so, it is a fault.` : '';
 }
 
 const isOnePlace = (one: Box, other: Box, { height, width }: Size): boolean => Math.abs(one.left - other.left) + Math.abs(one.top - other.top) + Math.abs(one.right - other.right) + Math.abs(one.bottom - other.bottom) < 0.05 * (width + height);
