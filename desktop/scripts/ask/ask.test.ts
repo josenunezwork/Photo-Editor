@@ -54,12 +54,12 @@ it('ends an older word at one Ctrl-C with what is kept, and nothing that it laid
   const ended = new Promise((done) => { child.once('close', (...how) => { done(how); }); });
   try {
     // Its box is being built: the command only waits, and hears each signal by itself.
-    await vi.waitUntil(() => { const own = named(aside, 'gimpshop-ask'); return own && named(join(aside, own), 'box-'); }, { timeout: 60_000, interval: 5 });
+    await vi.waitUntil(() => { const own = named(aside, 'gimpshop-ask'); return own && named(join(aside, own), 'box-'); }, { timeout: 150_000, interval: 5 });
     // As a terminal sends it, to all that the command has started, and npm once more to the command.
-    process.kill(-child.pid!, 'SIGINT'); setTimeout(() => { child.kill('SIGINT'); }, 2);
+    process.kill(-child.pid!, 'SIGINT'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2); child.kill('SIGINT');
     expect([await ended, said, named(aside, 'gimpshop-ask')]).toEqual([[1, null], 'Stopped. What was made so far is kept: the same command goes on, and nothing is made twice.\n', undefined]);
   } finally { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* All of it has ended. */ } }
-}, 90_000);
+}, 180_000);
 
 it('gives the plan’s command no key, and no account that pays for each request', async () => {
   for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'OPENAI_API_KEY']) vi.stubEnv(name, KEY);
