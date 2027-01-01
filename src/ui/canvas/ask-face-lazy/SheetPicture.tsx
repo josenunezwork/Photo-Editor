@@ -41,7 +41,7 @@ export function SheetPicture({ className = '', edge, label, load, name, onDrawn,
   return <canvas aria-hidden={label === '' || undefined} aria-label={label || undefined} className={`h-full w-full object-contain ${className}`} height={1} ref={ref} role={label === '' ? undefined : 'img'} width={1} />;
 }
 
-export const SheetName = ({ name }: { readonly name: string }) => <span className="grid h-full w-full place-items-center p-3 text-center text-[13px] leading-[18px] text-secondary [overflow-wrap:anywhere]">{name}</span>;
+export const SheetName = ({ name }: { readonly name: string }) => <span className="grid h-full w-full place-items-center bg-inset p-3 text-center text-[13px] leading-[18px] text-secondary [overflow-wrap:anywhere]">{name}</span>;
 
 /** A photo as it was and as it is, in one place. The old one passes into the new one once, when it is made before the person's eyes; after that only `showsGiven` turns it back. */
 export function SheetPair({ edge, given, made, name, showsGiven, stands = 'middle', turn = 'made' }: { readonly stands?: 'top' | 'middle'; readonly edge: number; readonly given: AskLivePicture | undefined; readonly made: AskLivePicture | undefined; readonly name: string; readonly showsGiven: boolean; readonly turn?: PictureTurn }) {
