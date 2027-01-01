@@ -29,8 +29,8 @@ Whatever a program in the box knows it can print, and a model reads what it prin
   settings, no folder, system or day in the question. 
   `scripts/nothingPrivateGoesOut.heavy.test.ts` puts made-up words into every notes file and asks over every road, with the real commands and a
   stand-in for the provider.
-- **Codex has no switch for its notes file** (AGENTS.md), so it is started in an empty home with a link to its sign-in, as the image engine
-  does already. Where its sign-in is no file and notes lie there, it is not started.
+- **Codex has no switch for its notes file** (AGENTS.md), so it is started in an empty home with a link to its sign-in, by the
+  app and by every run of the image engine. Where its sign-in is no file and notes lie there, it is not started.
 - **What the command adds all the same is said where the person agrees** (`provider/whatCommandsAdd.ts`): the e-mail address and number of
   the account, a number for the Mac and its system. The line over Ask names the names: of the files, or of the photo and its layers.
 
