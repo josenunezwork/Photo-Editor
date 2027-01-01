@@ -1,9 +1,9 @@
-/** The two networks of the fine edge (desktop/python/finer_edge.py): whose they are, where they lie on this Mac, and whether what lies there is them to the last byte. */
+/** The two networks of the fine edge (desktop/python/finer_edge.py): where they come from, where they lie on this Mac, and whether what lies there is them to the last byte. Whose they are: desktop/native/edgeNetworks/NOTICE.txt. */
 import { createHash } from 'node:crypto';
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { localModelCacheDirectory } from '../../../scripts/marketplaceBatch/liteRtNode';
+import { localModelCacheDirectory } from '../../../../scripts/marketplaceBatch/liteRtNode';
 
 interface Kept { readonly byteLength: number; readonly sha256: string }
 export interface EdgeNetwork {
@@ -32,7 +32,7 @@ export const EDGE_NETWORKS: Readonly<Record<EdgeNetworkName, EdgeNetwork>> = {
 export const EDGE_NETWORK_NAMES = Object.keys(EDGE_NETWORKS) as readonly EdgeNetworkName[];
 
 /** What ships with the app: the programs, the recipes for their weights, and the helper that runs them. */
-export const EDGE_SOURCES = resolve(import.meta.dirname, '../../native/edgeNetworks');
+export const EDGE_SOURCES = resolve(import.meta.dirname, '../../../native/edgeNetworks');
 /** Each set of networks has a folder of its own, so a later set is never taken for this one. */
 const PRINT = createHash('sha256').update(EDGE_NETWORK_NAMES.map((name) => EDGE_NETWORKS[name].weights.sha256 + EDGE_NETWORKS[name].program.sha256).join()).digest('hex').slice(0, 12);
 export const edgeFolder = (): string => join(localModelCacheDirectory(), `edge-networks-${PRINT}`);

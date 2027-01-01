@@ -18,12 +18,13 @@ it('asks first, with the page and the size, and fetches nothing without a yes', 
   expect(said).toEqual([expect.stringMatching(/from huggingface\.co \(548 MB\) and take 562 MB on this Mac/u), 'Nothing was fetched.']);
 });
 
-it('fetches from the makers’ own page and keeps nothing whose bytes are others', async () => {
+it('fetches from the makers’ own page, and keeps neither bytes that are others nor what a broken run left', async () => {
+  for (const pid of [2 ** 22 + 1, process.ppid]) mkdirSync(`${edgeFolder()}.${pid}.part`);
   await expect(bring(true)).rejects.toThrow();
   const [[url, how]] = fetched.mock.calls as [[string, RequestInit]];
   expect([url, how.credentials, how.body, fetched.mock.calls.length]).toEqual([EDGE_NETWORKS.outline.file.url, 'omit', undefined, 1]);
   for (const name of EDGE_NETWORK_NAMES) expect(EDGE_NETWORKS[name].file.url).toMatch(/^https:\/\/huggingface\.co\/[\w-]+\/[\w-]+\/resolve\/[0-9a-f]{40}\/model\.safetensors$/u);
-  expect([readdirSync(folder), areEdgeNetworksHere()]).toEqual([[], false]);
+  expect([readdirSync(folder).map((one) => join(folder, one)), areEdgeNetworksHere()]).toEqual([[`${edgeFolder()}.${process.ppid}.part`], false]);
 });
 
 it('takes files that are here already only where they are the makers’ to the last byte, and asks for no yes', async () => {

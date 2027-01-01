@@ -1,1 +1,0 @@
-desktop/scripts/fineEdge/edgeNetworks.ts | host:huggingface.co | model-download | The pinned addresses of the two networks for the fine edge of a cut-out; bringEdgeNetworks.ts downloads them after the person's yes, and a wish never does.

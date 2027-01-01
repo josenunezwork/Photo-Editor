@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
 
-import { canTestDesk, deskEnv } from '../pydesk/lockedPython';
+import { canTestDesk, deskEnv } from '../../pydesk/lockedPython';
 import { drawIn, type Drawn, type EdgeHost } from './edgeHost';
 import { helperIn } from './edgeNetworks';
 import { edgeName, finerEdge } from './finerEdge';

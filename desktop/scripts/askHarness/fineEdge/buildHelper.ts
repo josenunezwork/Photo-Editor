@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { findSwiftc } from '../buildPhotosPicker.mjs';
+import { findSwiftc } from '../../buildPhotosPicker.mjs';
 import { EDGE_SOURCES } from './edgeNetworks';
 
 /** The programs of the networks ask for Core ML as it came with macOS 15. */

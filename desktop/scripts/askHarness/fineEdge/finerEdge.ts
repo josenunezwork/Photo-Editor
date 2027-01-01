@@ -4,11 +4,10 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
 
-import { lacksRoom, thisMac, type Drawn, type EdgeHost } from './edgeHost';
+import { edgeRules, lacksRoom, thisMac, type Drawn, type EdgeHost } from './edgeHost';
 import { edgeFolder } from './edgeNetworks';
 
 export interface FinerEdge {
@@ -39,7 +38,7 @@ function isKept(mask: Uint8Array, { band, made }: Drawn): boolean {
 
 /** Goes into the print of each call, or answers from before the networks came are given out for new ones. Null where they are not here. */
 export function edgeName(host: Pick<EdgeHost, 'isHere'> = thisMac): string | null {
-  return host.isHere() ? `fine edge ${createHash('sha256').update(edgeFolder()).update(readFileSync(resolve(import.meta.dirname, '../../python/finer_edge.py'))).digest('hex').slice(0, 12)}` : null;
+  return host.isHere() ? `fine edge ${createHash('sha256').update(edgeFolder()).update(readFileSync(edgeRules())).digest('hex').slice(0, 12)}` : null;
 }
 
 /** One photo after the other. */

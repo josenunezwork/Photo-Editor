@@ -1,7 +1,7 @@
 """The fine edge of a cut-out. The mask that the app found says what the thing is; two networks say how its edge runs: one looks at the whole thing in a small
 picture, the other at hair and threads in full size. This file holds the rules around them: where a network is believed, and where the mask stays as it was.
 
-It runs beside the desk's lock as a process of its own, for one photo (desktop/scripts/fineEdge/edgeHost.ts starts it), and starts the networks itself
+It runs beside the desk's lock as a process of its own, for one photo (desktop/scripts/askHarness/fineEdge/edgeHost.ts starts it), and starts the networks itself
 (desktop/native/edgeNetworks). Lengths are shares of the photo's longer side, so a photo of 2 and one of 12 megapixels are treated alike."""
 import fcntl
 import json
@@ -26,8 +26,11 @@ LOST = 0.05
 """A solid piece farther out is a part that the mask lost, if it has the thing's colors and at most this share of its size. Anything larger is something else."""
 IS_OWN, IS_GROUND = (0.2, 0.4), (0.45, 0.55)
 """So much of what the first network takes away has to have the ground's colors: near the edge, and deeper inside."""
-LEAST_PART, GONE = 0.0015, 1 / 3
-"""Half the width from which on a piece of the mask is a part of the thing and no hair, and how much has to be left of it: with less nobody sees it any more."""
+LEAST_PART, LEFT, CERTAIN = 0.0015, 0.7, 0.8
+"""Half the width from which on a piece of the mask is a part of the thing and no hair; how much of it has to be left; and how much of what goes has to have the
+ground's colors for it to be fading fur or ground that the mask had taken along."""
+LOOSE = 0.01
+"""A bit that floats beside the piece it was broken off from goes, if it is smaller than this share of it."""
 LOOK, HAIRS = 0.002, (0.11, 0.22)
 """How near one looks for hairs, and how much the cover then goes up and down, 1 being all or nothing from pixel to pixel. An edge that needs all of INSIDE to fade has
 0.11. Whatever is calmer than that is not seen, only guessed: a part of the thing that looks like its ground fades like this."""
@@ -36,7 +39,8 @@ OF_THE_MASK, CLEAR = 0.3, 0.2
 it the ground is clear: the lowest cover there is under this. In a part that is only guessed it stays above."""
 UNSURE, HAIRY = 0.0015, 0.004
 """The room that the second network gets around what is unsure, and outward where the edge is hairy."""
-LAP = 192
+LAP, MOST_PIXELS = 192, 24e6
+"""How far the squares of the second network overlap; and a larger photo is worked on in a copy of this size, or it would take more memory than a Mac has to give."""
 AGREED = 0.5
 """The first network has to see this much of what the mask has, else it looks at something else. In 23 photos it saw nine tenths and more; where the mask had taken a
 rock beside the animal along, two thirds."""
@@ -117,9 +121,10 @@ def _share(gone, like, side):
     return _blurred(gone * like, around) / (_blurred(gone, around) + 1e-3)
 
 
-def _gone_parts(mask, made, side):
-    """The parts of the mask that are gone as a whole. A part runs along its own middle line, so an edge that only moved takes none."""
-    inside = mask >= 0.5
+def _parts_that_stay(mask, made, like, side):
+    """The parts of the mask of which too little would be left, a paw or a thread, unless it is the ground that goes: they stay as the mask had them. A part runs along
+    its own middle line. So an edge that only moved is none, and neither is a rim of ground around the thing."""
+    inside, gone = mask >= 0.5, np.clip(mask - made, 0, 1)
     deep = _far_from(~inside)
     # Everywhere else the distance from the edge grows by a pixel for each pixel.
     middle = np.hypot(cv2.Sobel(deep, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(deep, cv2.CV_32F, 0, 1, ksize=3)) < 6
@@ -131,10 +136,10 @@ def _gone_parts(mask, made, side):
             part |= _grown(here, half * 1.3)
         half *= 1.3
     count, label = cv2.connectedComponents((part & inside).astype(np.uint8), connectivity=8)
-    had, left = (np.bincount(label.ravel(), weights=one.ravel(), minlength=count) for one in (mask, np.minimum(made, mask)))
-    is_gone = left < GONE * had
-    is_gone[0] = False
-    return is_gone[label]
+    had, lost, ground = (np.bincount(label.ravel(), weights=one.ravel(), minlength=count) for one in (mask, gone, gone * like))
+    stays = (lost > (1 - LEFT) * had) & (ground <= CERTAIN * lost)
+    stays[0] = False
+    return stays[label]
 
 
 def _openings(inside, made, like):
@@ -156,21 +161,32 @@ def _openings(inside, made, like):
 
 
 def what_may_go(mask, made, like, side):
-    """`made` with everything given back that the networks took from the mask without a reason. At the edge, as deep as INSIDE, they are believed, but for a part that is
-    gone as a whole. Farther inside they have to see hair by hair what is there and what is not, or an opening: what they only see half clear stays as the mask had it."""
+    """`made` with everything given back that the networks took from the mask without a reason. At the edge, as deep as INSIDE, they are believed, but for a part of which
+    too little would be left. Farther inside they have to see hair by hair what is there and what is not, or an opening: what they only see half clear stays as it was."""
     inside, gone = mask >= 0.5, np.clip(mask - made, 0, 1)
     near, around = max(1.5, LOOK * side), max(1.0, NEIGHBORS / 2 * side)
     mean = _blurred(made, near)
     moves, most = np.clip(_blurred(made * made, near) - mean * mean, 0, 1), mean * (1 - mean)
-    hairs = _blurred(moves * gone, around) / (_blurred(most * gone, around) + 0.02 * _blurred(gone, around) + 1e-4)
-    opened = cv2.dilate(_openings(inside, made, like).astype(np.uint8), _round(max(2, UNSURE * side)))
+    hairs = _step(_blurred(moves * gone, around) / (_blurred(most * gone, around) + 0.02 * _blurred(gone, around) + 1e-4), HAIRS)
     edge = 1 - _step(_far_from(~inside), (INSIDE * side, INSIDE * side * 1.5))
-    parts = _gone_parts(mask, made, side)
+    trust, parts = np.maximum(edge, hairs), _parts_that_stay(mask, made, like, side)
     if parts.any():
         # Softly where such a part goes over into the rest of the thing, and in full up to the edge of the mask.
-        edge *= 1 - np.clip(_blurred(parts, around) / np.maximum(_blurred(inside, around), 1e-3), 0, 1)
-    trust = np.maximum(np.maximum(_step(hairs, HAIRS), opened), edge)
-    return (made * trust + np.maximum(mask, made) * (1 - trust)).astype(np.float32)
+        trust *= 1 - np.clip(_blurred(parts, around) / np.maximum(_blurred(inside, around), 1e-3), 0, 1)
+    trust[cv2.dilate(_openings(inside, made, like).astype(np.uint8), _round(max(2, UNSURE * side))) > 0] = 1
+    return _without_loose_bits(mask, (made * trust + np.maximum(mask, made) * (1 - trust)).astype(np.float32))
+
+
+def _without_loose_bits(mask, made):
+    """A bit that hung on the thing in the mask and floats beside it now shows more than one that is gone."""
+    (many, now), (_, was) = (cv2.connectedComponents(cv2.dilate((one > 0.08).astype(np.uint8), _round(1)), connectivity=8) for one in (made, mask))
+    amount, home = np.bincount(now.ravel(), weights=made.ravel(), minlength=many), np.zeros(many, np.int64)
+    np.maximum.at(home, now.ravel(), was.ravel())
+    largest = np.zeros(int(home.max()) + 1)
+    np.maximum.at(largest, home[1:], amount[1:])
+    is_loose = (amount < LOOSE * largest[home]) & (home > 0)
+    is_loose[0] = False
+    return np.where(is_loose[now], 0, made).astype(np.float32)
 
 
 def held(matte, mask, photo, side):
@@ -258,28 +274,37 @@ def _may_change(mask, made, side):
     return near | _grown(found, max(2.0, UNSURE * side))
 
 
+def _worked_out(part, first, outline, strands):
+    """The mask of the thing's place with its finer edge, and where it may differ. None where the networks see something else."""
+    side, (high, wide) = max(first.shape), first.shape
+    small = np.asarray(Image.fromarray(part).resize((SIDE, SIDE), Image.BILINEAR), np.float32) / 255
+    matte = outline(((small - MEAN) / SPREAD).transpose(2, 0, 1))
+    matte = np.clip(cv2.resize(matte, (wide, high), interpolation=cv2.INTER_AREA if side < SIDE else cv2.INTER_CUBIC), 0, 1)
+    if (matte[first >= 0.5] >= 0.5).mean() < AGREED:
+        return None
+    cover, like = held(matte, first, part, side)
+    band = unsure(cover, side)
+    made = what_may_go(first, joined(strands_in(strands, part, cover, band), cover, band, side), like, side)
+    return made, _may_change(first, made, side)
+
+
 def finer(photo, mask, outline, strands):
     """`photo` (high, wide, 3) and `mask` (high, wide), both uint8. `outline` and `strands` ask the two networks. Back come the mask with its finer edge and the band in
     which it may differ; outside of the band it is the mask that came, to the bit. None where the networks see something else than the mask does."""
-    side = max(mask.shape)
     x, y, wide, high = cv2.boundingRect((mask >= 128).astype(np.uint8))
     room = max(32, int(round(ROOM * max(wide, high))))
     spot = np.s_[max(0, y - room):y + high + room, max(0, x - room):x + wide + room]
     part, first = np.ascontiguousarray(photo[spot]), mask[spot].astype(np.float32) / 255
     high, wide = first.shape
-    small = np.asarray(Image.fromarray(part).resize((SIDE, SIDE), Image.BILINEAR), np.float32) / 255
-    matte = outline(((small - MEAN) / SPREAD).transpose(2, 0, 1))
-    matte = np.clip(cv2.resize(matte, (wide, high), interpolation=cv2.INTER_AREA if max(high, wide) < SIDE else cv2.INTER_CUBIC), 0, 1)
-    thing = first >= 0.5
-    if (matte[thing] >= 0.5).mean() < AGREED:
+    by = max(1.0, (high * wide / MOST_PIXELS) ** 0.5)
+    copies = [one if by == 1 else cv2.resize(one, (round(wide / by), round(high / by)), interpolation=cv2.INTER_AREA) for one in (part, first)]
+    got = _worked_out(*copies, outline, strands)
+    if got is None:
         return None
-    cover, like = held(matte, first, part, side)
-    band = unsure(cover, side)
-    made = what_may_go(first, joined(strands_in(strands, part, cover, band), cover, band, side), like, side)
-    change = _may_change(first, made, side)
+    made, change = got if by == 1 else (cv2.resize(one.astype(np.float32), (wide, high), interpolation=cv2.INTER_LINEAR) for one in got)
     out, where = mask.copy(), np.zeros(mask.shape, bool)
-    out[spot] = np.where(change, np.rint(made * 255).astype(np.uint8), mask[spot])
-    where[spot] = change
+    where[spot] = change > 0
+    out[spot] = np.where(where[spot], np.rint(made * 255).astype(np.uint8), mask[spot])
     return out, where
 
 

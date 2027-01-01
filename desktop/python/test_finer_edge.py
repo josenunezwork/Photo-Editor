@@ -1,5 +1,6 @@
 """The rules around the two networks of the fine edge, with networks that are made up: what they may change, and what they may not. Run: desktop/python/test.sh"""
 import unittest
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -94,6 +95,26 @@ class FinerEdge(unittest.TestCase):
                     made, _ = asked(photo_of(true, thing, ground), whole(true), drawn(body))
                     self.assertGreater(made[300, 480:630].min(), 250)
 
+    def test_a_small_part_that_the_networks_see_in_bits_stays_and_a_rim_of_ground_goes(self):
+        # A dark paw in flying sand: less than half of it would be left, with holes and grains in it.
+        body, paw, dice = ball(400, 260, 130), bar(400, 380, 400, 412, 26), np.random.default_rng(9)
+        true, photo = drawn(body, paw), photo_of(drawn(body, paw))
+        photo[(true - drawn(body)) > 0.5] = (70, 50, 40)
+        seen = np.maximum(drawn(body), 0.42 * true)
+        grains = np.clip(seen + np.where((seen > 0.1) & (seen < 0.9), dice.normal(0, 0.35, seen.shape), 0), 0, 1).astype(np.float32)
+        made, _ = asked(photo, whole(true), seen, grains)
+        self.assertGreater(made[395:412, 392:408].min(), 250)
+        # The mask of the same thing with seven pixels of its ground all around it.
+        made, _ = asked(photo_of(drawn(body)), whole(drawn(ball(400, 260, 137))), drawn(body))
+        self.assertLess(np.abs(made / 255 - drawn(body)).sum(), 400)
+
+    def test_a_bit_that_the_networks_break_off_goes_and_a_thing_beside_the_thing_stays(self):
+        # A hair with a thick tip, and a button that lies apart.
+        body, hair, tip, button = ball(330, 300, 130), bar(440, 300, 560, 300, 2), ball(566, 300, 6), ball(330, 480, 9)
+        made, _ = asked(photo_of(drawn(body, hair, tip, button)), whole(drawn(body, hair, tip, button)), drawn(body, button))
+        self.assertLess(made[290:311, 555:580].max(), 30)
+        self.assertGreater(made[478:483, 328:333].min(), 250)
+
     def test_a_body_that_the_networks_see_half_clear_on_a_ground_like_itself_stays_full(self):
         # White down on white paper: nothing in the picture speaks for either.
         true = drawn(ball(330, 300, 120), ball(520, 340, 50))
@@ -127,6 +148,16 @@ class FinerEdge(unittest.TestCase):
         thing, other = drawn(ball(300, 300, 80)), drawn(ball(480, 300, 110))
         for outline in (other, np.zeros(thing.shape, np.float32)):
             self.assertIsNone(asked(photo_of(np.maximum(thing, other)), whole(thing), outline))
+
+    def test_a_photo_that_is_too_large_is_worked_on_in_a_copy(self):
+        true, mask = drawn(ball(400, 300, 150)), whole(drawn(ball(400, 300, 155)))
+        plain = asked(photo_of(true), mask, true)[0]
+        with mock.patch.object(finer_edge, 'MOST_PIXELS', 60_000):
+            made, band = finer_edge.finer(photo_of(true), mask, Seeing(mask, true).outline, lambda picture: picture[3])
+        np.testing.assert_array_equal(made[~band], mask[~band])
+        off = [np.abs(one / 255 - true).sum() for one in (mask, made, plain)]
+        self.assertLess(off[1], 0.5 * off[0])
+        self.assertLess(off[2], 0.1 * off[0])
 
     def test_a_large_photo_goes_in_squares_that_run_into_one_another(self):
         cover = np.zeros((1500, 2300), np.float32)

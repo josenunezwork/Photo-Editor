@@ -1,12 +1,12 @@
 /** What the fine edge asks of this Mac: whether its networks are here, whether there is room for them now, and their work. Nothing is fetched here and nothing is sent. */
 import { execFile, spawn } from 'node:child_process';
 import { totalmem } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
 
-import { messageReader, writtenMessage } from '../pydesk/frames';
-import { deskEnv, lacksDesk } from '../pydesk/lockedPython';
+import { messageReader, writtenMessage } from '../../pydesk/frames';
+import { deskCode, deskEnv, lacksDesk } from '../../pydesk/lockedPython';
 import { areEdgeNetworksHere, areEdgeNetworksSound, edgeFolder, helperIn } from './edgeNetworks';
 
 export interface Drawn { readonly made: Uint8Array; /** 1 where it may differ from the mask that was given. */ readonly band: Uint8Array }
@@ -50,7 +50,7 @@ const said = (command: string, args: readonly string[]): Promise<string> => new 
 const MODELS = /\b(?:sam31Native|outlineNative|lamaNative|isnetNative)\.py\b|\bstrongFinderProcess\.mjs\b/u;
 /** No process of ours may reach the net, whatever its packages would like to do. */
 const OFFLINE = '(version 1)(allow default)(deny network*)';
-const RULES = resolve(import.meta.dirname, '../../python/finer_edge.py');
+export const edgeRules = (): string => join(deskCode(), 'finer_edge.py');
 
 /** In a process of its own, which gives all its memory back at its end. */
 export function drawIn(folder: string, { data, height, width }: Pixels, mask: Uint8Array, signal: AbortSignal): Promise<Drawn | null> {
@@ -58,7 +58,7 @@ export function drawIn(folder: string, { data, height, width }: Pixels, mask: Ui
   for (let from = 0, to = 0; to < colors.length; from += 4, to += 3) { colors[to] = data[from]!; colors[to + 1] = data[from + 1]!; colors[to + 2] = data[from + 2]!; }
   return new Promise((done, fail) => {
     const { HOME = '', TMPDIR = '/tmp' } = process.env, env = { PATH: '/usr/bin:/bin', HOME, TMPDIR, LANG: 'en_US.UTF-8', PYTHONUTF8: '1' };
-    const child = spawn('/usr/bin/sandbox-exec', ['-p', OFFLINE, join(deskEnv(), 'bin/python'), '-s', '-P', '-B', RULES, helperIn(folder), folder], { env, signal, stdio: 'pipe', killSignal: 'SIGKILL', timeout: MOST_MS });
+    const child = spawn('/usr/bin/sandbox-exec', ['-p', OFFLINE, join(deskEnv(), 'bin/python'), '-s', '-P', '-B', edgeRules(), helperIn(folder), folder], { env, signal, stdio: 'pipe', killSignal: 'SIGKILL', timeout: MOST_MS });
     let beside = '', answer: Drawn | null | undefined;
     const read = messageReader(({ is }, [made, band]) => { if (is === 'made' && made && band) answer = { made, band }; else if (is === 'other') answer = null; }, () => mask.length * 2);
     child.stdout.on('data', (piece: Buffer) => { try { read(piece); } catch (error) { beside = String(error); child.kill('SIGKILL'); } });

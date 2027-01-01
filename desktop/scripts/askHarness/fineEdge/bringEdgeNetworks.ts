@@ -3,12 +3,12 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { release } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
 import { loadModelFiles } from '@/ui/canvas/segmentation-lazy/promptSegmentationRuntime';
 
-import { lacksDesk } from '../pydesk/lockedPython';
+import { lacksDesk } from '../../pydesk/lockedPython';
 import { buildHelper } from './buildHelper';
 import { writeWeights } from './buildNetwork';
 import { drawIn, hasMemory, lacksRoom, thisMac } from './edgeHost';
@@ -86,13 +86,25 @@ async function tryOut(folder: string, say: (line: string) => void): Promise<void
   say('Both networks were asked once, and they answered.');
 }
 
+/** What a run that was broken off left there, half a gigabyte and more. A run that still goes keeps its own. */
+function clearBroken(folder: string): void {
+  const home = dirname(folder);
+  mkdirSync(home, { recursive: true });
+  for (const one of readdirSync(home)) {
+    const pid = one.startsWith(`${basename(folder)}.`) ? /\.(\d+)\.part$/u.exec(one)?.[1] : undefined;
+    if (pid === undefined) continue;
+    try { process.kill(Number(pid), 0); } catch { rmSync(join(home, one), { recursive: true, force: true }); }
+  }
+}
+
 /** True when they are here at the end. */
 export async function bringEdgeNetworks(bringing: Bringing): Promise<boolean> {
   const { build = buildHelper, from, isAgreed, lacks = lacksHere, say } = bringing, folder = edgeFolder(), part = `${folder}.${process.pid.toString()}.part`, why = lacks();
   if (why !== null) { say(why); return false; }
   if (areEdgeNetworksSound(folder)) { say(`The networks of the fine edge are on this Mac: ${folder}`); await tryOut(folder, say); return true; }
   const fetched = inAll((name) => EDGE_NETWORKS[name].file.byteLength), kept = inAll((name) => EDGE_NETWORKS[name].weights.byteLength), host = new URL(EDGE_NETWORKS.outline.file.url).hostname;
-  if (from === null && !await isAgreed(`The two networks of the fine edge are fetched once from ${host} (${fetched}) and take ${kept} on this Mac. Nothing about a photo is sent. Fetch them?`)) { say('Nothing was fetched.'); return false; }
+  if (from === null && !await isAgreed(`The two networks of the fine edge are fetched once from ${host} (${fetched}) and take ${kept} on this Mac. Nothing about a photo is sent. Whose they are, and what they may be used for, stands in desktop/native/edgeNetworks/NOTICE.txt. Fetch them?`)) { say('Nothing was fetched.'); return false; }
+  clearBroken(folder);
   rmSync(part, { recursive: true, force: true });
   try {
     // The helper first: where it cannot be built, nothing has to be fetched.
