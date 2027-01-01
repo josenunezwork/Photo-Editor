@@ -66,7 +66,9 @@ export const clips: Record<string, Clip> = {
     segments: [
       { take: 'recolour', from: 'start', to: 'marked+1' },
       { take: 'recolour', from: 'type+0.15', to: 'send+0.5', view: WORDS },
-      { take: 'recolour', from: 'draft+0.05', to: 'draft+1.2' },
+      // Between these two the divider opens by itself once, and its line and handle part for half a second (ResultSplitCompare).
+      { take: 'recolour', from: 'draft+0.05', to: 'draft+0.6' },
+      { take: 'recolour', from: 'divider-0.3', to: 'compare' },
       { take: 'recolour', from: 'compare', to: 'compared', view: PHOTO },
       { take: 'recolour', from: 'compared+0.2', to: 'keep+0.6' },
       { take: 'recolour', from: 'last', to: 'last+2.2', view: PHOTO },

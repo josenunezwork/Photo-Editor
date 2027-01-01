@@ -52,7 +52,8 @@ export const clips: Record<string, Clip> = {
     ...under('Click a thing', 'glyphs/PickLayer', [{ take: 'recolour', from: 'marked-1', to: 'marked+0.7' }]),
     ...under('Say what you want', 'ask/Mark', [
       { take: 'recolour', from: 'type+0.15', to: 'send+0.2', view: ASK },
-      { take: 'recolour', from: 'draft+0.05', to: 'draft+1.1', view: ASK },
+      { take: 'recolour', from: 'draft+0.05', to: 'draft+0.6', view: ASK },
+      { take: 'recolour', from: 'divider-0.3', to: 'divider+0.2', view: ASK },
     ]),
     ...under('See what changed', 'glyphs/Compare', [{ take: 'recolour', from: 'compare+0.2', to: 'compared+0.8', seconds: 2.4, view: SHOE }]),
 
