@@ -1,33 +1,14 @@
 /** What a photo or a layered file holds beside its pixels stays out of the box, and the person's own copy keeps it. All files here are made up. */
-import { writePsdUint8Array } from 'ag-psd';
 import jpeg from 'jpeg-js';
 import { expect, it } from 'vitest';
 
-import { PNG_HEADER_BYTES, pngChunk } from '@/lib/export/fileTags';
-import { encodeRgba8Png } from '@/lib/export/pngWriter';
-
 import { makeCommands } from './kit/commands';
-import { joinPsd, splitPsd, type Block, type Resource } from './kit/container';
+import { joinPsd, splitPsd } from './kit/container';
 import type { KitFolder } from './kit/folder';
 import type { Doc } from './kit/kit';
+import { bytesOf, gif, heic, layeredFile, photo, pixels, plainJpeg, SECRETS, secretsIn, wide } from './privatePlaces.harness';
 import { packBoxFrame, readBoxFrame, type ProgramBoxResult } from './programBox';
 import { runProgramInBox, type Answer } from './programBoxRun';
-
-const SECRETS = ['Hollow Lane', '52.5163', 'Mara Quill', 'mquill', 'slice.example', 'remark of Mara', 'plug-in by Mara', 'set of Mara', 'Lightroom by Mara', 'path of Mara', 'block of Mara', 'layer of Mara'];
-const XMP = '<x:xmpmeta>at Hollow Lane, 52.5163, by Mara Quill</x:xmpmeta>';
-const bytesOf = (...parts: (string | readonly number[] | Uint8Array)[]): Uint8Array<ArrayBuffer> => {
-  const all = parts.map((part) => (typeof part === 'string' ? Uint8Array.from(part, (letter) => letter.charCodeAt(0)) : Uint8Array.from(part))), out = new Uint8Array(all.reduce((sum, { length }) => sum + length, 0));
-  let at = 0;
-  for (const part of all) { out.set(part, at); at += part.length; }
-  return out;
-};
-const segment = (marker: number, text: string): Uint8Array => bytesOf([0xff, marker, (text.length + 2) >> 8, (text.length + 2) & 255], text);
-
-const pixels = new Uint8Array(16 * 12 * 4).map((_, at) => (at % 4 === 3 ? 255 : at * 7 % 256)), plainJpeg = new Uint8Array(jpeg.encode({ width: 16, height: 12, data: pixels }, 90).data);
-const heic = bytesOf([0, 0, 0, 24], 'ftypheic', [0, 0, 0, 0], 'mif1heic', XMP), gif = bytesOf('GIF89a', [1, 1, 1, 1, 0x80, 1, 1], '!', [0xff, 11], 'XMP DataXMP', XMP, ';');
-const photo = bytesOf(plainJpeg.subarray(0, 2), segment(0xe1, `Exif\0\0${XMP}`), segment(0xe1, `http://ns.adobe.com/xap/1.0/\0${XMP}`), segment(0xfe, 'by Mara Quill'), plainJpeg.subarray(2), 'behind the end: Mara Quill');
-const wide = (text: string): Uint8Array => bytesOf([0xff, 0xfe], ...[...text].map((letter) => [letter.charCodeAt(0) & 255, letter.charCodeAt(0) >> 8]));
-const png = ((plain: Uint8Array) => bytesOf(plain.subarray(0, PNG_HEADER_BYTES), pngChunk('tEXt', bytesOf('Author\0Mara Quill')), plain.subarray(PNG_HEADER_BYTES)))(encodeRgba8Png({ width: 16, height: 12, data: pixels }));
 
 /** What the box is handed of a file, and what the app makes of it when a program gives it back as `result`. */
 async function through(name: string, bytes: Uint8Array, result?: { readonly head: object; readonly of: (handed: Uint8Array) => Uint8Array }): Promise<{ readonly handed: Uint8Array<ArrayBuffer>; readonly results: readonly ProgramBoxResult[] }> {
@@ -49,7 +30,6 @@ async function through(name: string, bytes: Uint8Array, result?: { readonly head
 }
 interface Names { readText(name: string): Promise<string>; openFile(name: string): Promise<Doc> }
 const kitOver = (name: string, bytes: Uint8Array<ArrayBuffer>): Names => makeCommands({ names: [name], open: null, results: [], print: () => undefined, letters: () => null, read: () => Promise.resolve(bytes), readLayer: () => Promise.reject(new Error('none')) } satisfies KitFolder).names as unknown as Names;
-const secretsIn = (bytes: Uint8Array): string[] => { const plain = new TextDecoder('latin1').decode(bytes), wide = plain.replaceAll('\0', ''); return SECRETS.filter((one) => plain.includes(one) || wide.includes(one)); };
 
 it.each([['trip.heic', heic], ['trip.gif', gif], ['trip.txt', photo], ['notes.csv', heic], ['notes.md', gif], ['card.psd', photo]] as const)('reads no words out of a photo: %s', async (name, bytes) => {
   expect(secretsIn(bytes).length).toBeGreaterThan(0);
@@ -67,34 +47,6 @@ it('reads lists and notes as before, also old ones with letters of another time'
   const large = new Uint8Array(17 * 1024 * 1024).fill(97);
   await expect(kitOver('large.txt', large).readText('large.txt')).rejects.toThrow(/larger than 16 MB/u);
 });
-
-const ID = '20953ddb-9391-11ec-b4f1-c15674f50bc4';
-function layeredFile(): Uint8Array<ArrayBuffer> {
-  const image = { width: 16, height: 12, data: new Uint8ClampedArray(pixels) }, rect = { left: 0, top: 0, right: 4, bottom: 4 };
-  const plain = new Uint8Array(writePsdUint8Array({
-    width: 16, height: 12,
-    imageResources: {
-      xmpMetadata: XMP, layerComps: { list: [{ id: 1, name: 'A', comment: 'remark of Mara', capturedInfo: 1 }] },
-      slices: [{ bounds: { left: 0, top: 0, right: 16, bottom: 12 }, groupName: '', slices: [{ id: 1, groupId: 0, origin: 'userGenerated', associatedLayerId: 0, name: '', type: 'image', bounds: { left: 0, top: 0, right: 8, bottom: 8 }, url: 'https://slice.example/a', target: '', message: '', altTag: '', cellTextIsHTML: false, cellText: '', horizontalAlignment: 'default', verticalAlignment: 'default', backgroundColorType: 'none', backgroundColor: { r: 0, g: 0, b: 0, a: 0 } }] }],
-    },
-    children: [{ name: 'Mug', left: 0, top: 0, imageData: image, placedLayer: { id: ID, placed: ID.replace('2', '3'), type: 'raster', transform: [0, 0, 16, 0, 16, 12, 0, 12], width: 16, height: 12 } }, {
-      name: 'Bent', left: 0, top: 0, imageData: image, placedLayer: {
-        id: ID.replace('2', '4'), placed: ID.replace('2', '9'), type: 'raster', transform: [0, 0, 16, 0, 16, 12, 0, 12], width: 16, height: 12,
-        filter: { enabled: true, validAtPosition: true, maskEnabled: true, maskLinked: true, maskExtendWithWhite: true, list: [{ name: 'Displace', enabled: true, hasOptions: true, opacity: 1, blendMode: 'normal', foregroundColor: { r: 0, g: 0, b: 0 }, backgroundColor: { r: 0, g: 0, b: 0 }, type: 'displace', filter: { horizontalScale: 10, verticalScale: 10, displacementMap: 'tile', undefinedAreas: 'repeat edge pixels', displacementFile: { signature: 'txtu', path: '/Volumes/mquill/maps/waves.psd' } } }] },
-      },
-    }],
-    linkedFiles: [
-      { id: ID, name: 'mug.png', type: 'png ', data: png }, { id: ID.replace('2', '4'), name: 'a.jpg', type: 'JPEG', data: photo, childDocumentID: 'x', assetModTime: 1, assetLockedState: 0 }, { id: ID.replace('2', '5'), name: 'a.heic', data: heic },
-      { id: ID.replace('2', '6'), name: 'far.jpg', linkedFile: { fileSize: 5, name: 'far.jpg', fullPath: 'file:///Volumes/mquill/far.jpg', originalPath: '/Volumes/mquill/far.jpg', relativePath: '../mquill/far.jpg' } },
-    ],
-    annotations: [{ type: 'text', open: false, iconLocation: rect, popupLocation: rect, color: { r: 0, g: 0, b: 0 }, author: 'Mara Quill', name: '', date: '', data: 'ask Mara Quill' }],
-  }, { noBackground: true })), parts = splitPsd(plain), named = (id: number, text: string): Resource => ({ sig: '8BIM', id, name: new Uint8Array(2), data: bytesOf(text) });
-  const block = (key: string, text: string): Block => ({ sig: '8BIM', key, data: bytesOf(text.padEnd(Math.ceil(text.length / 4) * 4)), pad: 0 }), pathName = 'path of Mara', [first, ...others] = parts.records;
-  return new Uint8Array(joinPsd({
-    ...parts, blocks: [...parts.blocks, block('zzzz', 'block of Mara')], records: [{ ...first!, blocks: [...first!.blocks, block('yyyy', 'layer of Mara')] }, ...others],
-    resources: [...parts.resources, named(1028, 'by Mara Quill'), named(1058, `MM\0*${XMP}`), named(4000, 'plug-in by Mara'), named(7001, 'set of Mara'), named(8000, 'Lightroom by Mara'), { sig: '8BIM', id: 2000, name: bytesOf([pathName.length], pathName, [0]), data: new Uint8Array(26) }],
-  }));
-}
 
 it('hands over a layered file without the notes in it and in the photos inside, as good to work with, and gives the person theirs back', async () => {
   const file = layeredFile(), before = file.slice();

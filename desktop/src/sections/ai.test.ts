@@ -55,6 +55,7 @@ function setup(entry: CatalogEntry, extra: Partial<AiDeps> = {}) {
   const section = createSection(context, {
     detect: async () => catalogOf([entry]),
     codexCleared: async () => true,
+    codexHome: () => nodePath.join(root, 'no-codex'),
     spawn: spy,
     makeTempDir: async () => { const dir = mkdtempSync(nodePath.join(root, 'run-')); made.push(dir); return dir; },
     ...extra,
@@ -244,6 +245,14 @@ describe('ai.run', () => {
 });
 
 describe('fix round 1: a planner turn gets no agent tools', () => {
+  it('codex gets an empty home with its sign-in alone, and is not started where the person’s notes for it would go along', async () => {
+    const own = nodePath.join(root, 'codex-own'), path = stub('codex-home', `cat > /dev/null\n{ ls -A "$CODEX_HOME"; cat "$CODEX_HOME/auth.json"; } > reply.txt`), ask = (): Promise<{ text: string }> => setup({ kind: 'codex', id: 'codex', path, version: '1' }, { codexHome: () => own }).run({});
+    mkdirSync(own, { recursive: true });
+    writeFileSync(nodePath.join(own, 'AGENTS.md'), 'note');
+    await expect(ask()).rejects.toThrow();
+    writeFileSync(nodePath.join(own, 'auth.json'), 'made up');
+    expect((await ask()).text).toBe('auth.json\nmade up');
+  });
   it('codex: user config and rules ignored, shell/exec/apps/browser/MCP and other tools off', () => {
     const args = planRun({ kind: 'codex', id: 'codex', path: '/x/codex' }, { prompt: 'p' }, ['image-1.png']).args;
     expect(args).toContain('--ignore-user-config');

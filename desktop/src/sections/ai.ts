@@ -22,8 +22,9 @@
 //   src/lib/automation/provider/desktopCliProviderTurn.ts.
 
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
@@ -55,6 +56,8 @@ export interface AiDeps {
   readonly spawn: SpawnLike;
   /** The environment for the CLI at `file`. */
   readonly env: (file: string) => Record<string, string>;
+  /** Where codex keeps its sign-in, and the person's own notes for it. */
+  readonly codexHome: () => string;
   readonly makeTempDir: () => Promise<string>;
   readonly removeDir: (path: string) => Promise<void>;
   /** Signals a whole process group; never throws. */
@@ -72,6 +75,7 @@ export function nodeDeps(): AiDeps {
       return spawn(file, [...args], options);
     },
     env: file => scrubbedEnvironment(process.env, file),
+    codexHome: () => nodePath.join(homedir(), '.codex'),
     makeTempDir: () => nodeFs.mkdtemp(nodePath.join(tmpdir(), TEMP_PREFIX)),
     removeDir: path => nodeFs.rm(path, { recursive: true, force: true }),
     killGroup: (pid, signal) => { try { process.kill(-pid, signal); } catch { /* The group is already gone. */ } },
@@ -162,6 +166,19 @@ export function claudeIsOffline(): (chunk: string) => boolean {
 
 /** codex runs with these features off; defined beside the tools probe that proves them (aiCliCatalog.ts). */
 export { CODEX_TOOLS_OFF } from '../aiCliCatalog';
+
+/**
+ * codex reads the person's notes for it (AGENTS.md) out of its home folder, and no switch keeps them out. So it gets an empty home with nothing but a link
+ * to its sign-in. Where the sign-in is no file, it can only run in its own home, and does so when no notes lie there.
+ */
+async function codexAlone(folder: string, own: string): Promise<Record<string, string>> {
+  const isThere = (name: string): boolean => existsSync(nodePath.join(own, name));
+  if (!isThere('auth.json')) { if (['AGENTS.md', 'AGENTS.override.md'].some(isThere)) throw new DesktopSectionError('unavailable'); return {}; }
+  const home = nodePath.join(folder, 'codex-home');
+  await nodeFs.mkdir(home, { mode: 0o700 });
+  await nodeFs.symlink(nodePath.join(own, 'auth.json'), nodePath.join(home, 'auth.json'));
+  return { CODEX_HOME: home };
+}
 
 /** For a question that says all of it itself. */
 const ONLY_ANSWER = 'You answer one question of a photo editor, in just the form it asks for.';
@@ -274,7 +291,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
         await nodeFs.writeFile(nodePath.join(folder, name), bytes, { flag: 'wx', mode: 0o600 }).catch(() => { throw new DesktopSectionError('failed'); });
         names.push(name);
       }
-      const plan = planRun(entry, request, names);
+      const plan = planRun(entry, request, names), alone = entry.kind === 'claude' ? CLAUDE_ALONE : entry.kind === 'codex' ? await codexAlone(folder, deps.codexHome()).catch((error: unknown) => { throw error instanceof DesktopSectionError ? error : new DesktopSectionError('failed'); }) : {};
       const stdin = entry.kind === 'claude' ? claudeInput(request.prompt, images) : plan.stdin;
       if (stopReason !== null) throw new DesktopSectionError('cancelled');
 
@@ -282,7 +299,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
         let child: ChildProcess;
         try {
           child = deps.spawn(entry.path, plan.args, {
-            cwd: folder!, env: { ...deps.env(entry.path), ...(entry.kind === 'claude' ? CLAUDE_ALONE : {}) }, shell: false, detached: true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+            cwd: folder!, env: { ...deps.env(entry.path), ...alone }, shell: false, detached: true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
           });
         } catch {
           reject(new DesktopSectionError('failed'));
