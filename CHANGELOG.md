@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Small mends in the editor (2027-01-01)
+- In Light appearance, the area around the photo is a light gray, not a dark one. A photo on pure white still shows its edge. The squares that mean transparent, crop's shade and Ask's light around the photo are made for it too. Dark is as before.
 - **Restore Old Photo** keeps the repairs you switched on when you go on to the Healing Brush. The button then says **Keep and Use the Healing Brush**. Before, they were lost. One **Undo** takes them back.
 - A new **Vibrance** treats dark skin as gently as light skin. Before, it raised the color of dark skin more. Other colors are as before, and so is every Vibrance in saved photos and Looks.
 - Ask still knows the looks it kept in a photo after an effect gets a newer rule, and changes them instead of laying a second one on top. A look it changes
@@ -647,7 +648,7 @@ What landed after the section below.
 - When a saved look was made with an earlier editor, the project explains why it needs to be tried again. **Try Again on Samples** opens sample selection with the saved settings, and you can save a new version after reviewing the results.
 - Project look review shows the result size and compares each prepared photo with its original. Keep one photo or all the ready ones, and undo an individual Keep to restore the original. If browser storage is short, the review shows how many fit and lets you check again after freeing space.
 - Make These Consistent shows each sample result as soon as it is ready instead of all at the end. Replacing a sample keeps the results and decisions of the others and tries only the new one. A sample the method could not start on shows its reason without a list of unmeasured checks. With no image engine connected, the engine choice is one line and a way to connect, not its sharing and spending terms; the on-device choice says it uses its own settings rather than the description.
-- Appearance follows the system for new installations, with remembered System, Light and Dark choices in View → Appearance. Light chrome uses neutral greys and a dark grey canvas surround.
+- Appearance follows the system for new installations, with remembered System, Light and Dark choices in View → Appearance. Light chrome uses neutral greys.
 - Empty Recents opens the photo picker directly. Commands that need a selected area explain the M shortcut and drag gesture. Empty projects give Add Photos the primary action.
 
 - First-run photo entry and empty projects have one prominent next action. Empty layer, Inspector and History panels explain their purpose and offer a way to begin; an empty project can add photos directly. Selection help explains how to mark an area.

@@ -145,6 +145,11 @@ export function watchSystemAppearance(): () => void {
  * matches the DOM canvas backdrop under both themes.
  */
 export function canvasBackdropRgb(theme: ThemeMode): [number, number, number] {
-  const color = hexToRgba(resolveThemeMode(theme) === 'light' ? '#404040' : '#121212');
+  const color = hexToRgba(resolveThemeMode(theme) === 'light' ? '#c4c4c4' : '#121212');
   return [color.r, color.g, color.b];
+}
+
+/** sRGB 0..1 greys of the transparency squares, the darker first. Kept in sync with `--canvas-checker-*` in tokens.css. */
+export function canvasCheckerGreys(theme: ThemeMode): [darker: number, lighter: number] {
+  return resolveThemeMode(theme) === 'light' ? [0xa2 / 255, 0xae / 255] : [0x2e / 255, 0x3a / 255];
 }

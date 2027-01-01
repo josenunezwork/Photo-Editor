@@ -147,7 +147,7 @@ function SyncedShotPane({ shot, rank, photo, focused, zoomMode, focusPoint, cach
   const note = shot.runnerUpNote ? RUNNER_NOTES[shot.runnerUpNote] : null;
 
   return (
-    <section aria-label={`${rank + 1}. ${photo.title}${reason ? `, ${reason}` : ''}`} className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-canvas transition-colors duration-150 ease-pro ${focused ? 'border-[var(--door)] ring-1 ring-[var(--door)]' : 'border-hairline'}`} data-similar-pane={photo.id} data-similar-pane-best={shot.isBest ? 'true' : undefined} data-similar-pane-focused={focused ? 'true' : undefined} data-similar-pane-flag={flag ?? 'none'}>
+    <section aria-label={`${rank + 1}. ${photo.title}${reason ? `, ${reason}` : ''}`} className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-canvas transition-colors duration-150 ease-pro ${focused ? 'border-ask ring-1 ring-ask' : 'border-hairline'}`} data-similar-pane={photo.id} data-similar-pane-best={shot.isBest ? 'true' : undefined} data-similar-pane-focused={focused ? 'true' : undefined} data-similar-pane-flag={flag ?? 'none'}>
       <header className="flex h-8 shrink-0 cursor-pointer items-center gap-2 border-b border-hairline bg-elevated px-2.5 text-[11px]" onClick={onFocus}>
         <span className="numeric inline-flex h-4 min-w-4 items-center justify-center rounded bg-control-fill px-1 font-medium text-secondary">{rank + 1}</span>
         <span className="min-w-0 flex-1 truncate font-medium text-primary" title={photo.title}>{photo.title}</span>

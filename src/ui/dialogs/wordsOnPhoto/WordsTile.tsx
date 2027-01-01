@@ -51,7 +51,7 @@ export const WordsTile = memo(function WordsTile({ arrangement, color, cutoutGro
   words: WordsOnPhoto | null;
 }>) {
   const set = useMemo(() => (words && place ? setWords(arrangement, words, place, scale / 100, color, cutoutGround, keepClearOfFaces) : null), [arrangement, color, cutoutGround, keepClearOfFaces, place, scale, words]);
-  const backdrop = set?.isSeeThrough || words?.calm?.isCutout ? (cutoutGround === 'dark' ? 'var(--bg-canvas)' : 'var(--brush-ground-light)') : undefined;
+  const backdrop = set?.isSeeThrough || words?.calm?.isCutout ? (cutoutGround === 'dark' ? 'var(--brush-ground-dark)' : 'var(--brush-ground-light)') : undefined;
   return (
     <Tooltip content={arrangement.name} detail={set?.typefaces.join(', ')} side="left">
       <button

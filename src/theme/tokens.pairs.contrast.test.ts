@@ -138,7 +138,8 @@ for (const [name, theme] of Object.entries(THEMES)) {
     });
 
     it('messages over the canvas, and ruler numbers', () => {
-      text(['text-on-canvas', 'text-on-canvas-strong'], ['bg-canvas']);
+      text(['text-on-canvas', 'text-on-canvas-strong', 'text-primary', 'text-secondary'], ['bg-canvas']);
+      expect(shortfalls(theme, ['ask'], ['bg-canvas'], NON_TEXT_CONTRAST_FLOOR)).toEqual([]);
       text(['ruler-ink'], ['bg-app']);
     });
 

@@ -94,10 +94,11 @@
   transition: opacity var(--energy-settle) var(--ease-out);
 }
 
-/* Whole photo: neutral and thin. A white hairline and a comet with a white head and an Ask-hue tail; the photo's
+/* Whole photo: neutral and thin. A hairline and a comet with an Ask-hue tail, white at the line and head on the dark ground,
+   a dark line and a deep coral head on the light one (tokens.css); the photo's
    own tones are not used here (ADR 0235 as amended: no colour on the photo's edge), only on the composer. */
 .energy-edge[data-energy-on='photo'] .energy-edge-halo {
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.5);
+  box-shadow: 0 0 0 1px var(--energy-photo-line);
   opacity: 1;
 }
 
@@ -240,16 +241,15 @@
 }
 
 /* The whole-photo comet: about a fifth of a turn (0.18 while reading, 0.23 while proving), so the step still
-   shows but the light never reads as a frame. The tail is `--ask-action`, the Ask hue that stays light on the
-   light theme's dark canvas too. */
+   shows but the light never reads as a frame. The tail is `--ask-action`. */
 .energy-edge[data-energy-on='photo'] .energy-edge-light {
   --energy-comet: calc((0.14 + 0.2 * var(--energy-arc)) * 1turn);
   background: conic-gradient(
     from 0deg,
     transparent 0turn,
     color-mix(in srgb, var(--ask-action) 70%, transparent) calc(var(--energy-comet) * 0.55),
-    color-mix(in srgb, var(--ask-action) 45%, #fff) calc(var(--energy-comet) * 0.9),
-    #fff var(--energy-comet),
+    color-mix(in srgb, var(--ask-action) 45%, var(--energy-photo-head)) calc(var(--energy-comet) * 0.9),
+    var(--energy-photo-head) var(--energy-comet),
     transparent calc(var(--energy-comet) + 0.004turn)
   );
 }
@@ -260,8 +260,8 @@
     from 0deg,
     transparent 0turn,
     transparent calc(var(--energy-comet) * 0.6),
-    rgb(255 255 255 / 0.55) calc(var(--energy-comet) * 0.94),
-    #fff var(--energy-comet),
+    color-mix(in srgb, var(--energy-photo-head) 55%, transparent) calc(var(--energy-comet) * 0.94),
+    var(--energy-photo-head) var(--energy-comet),
     transparent calc(var(--energy-comet) + 0.018turn)
   );
 }
@@ -280,7 +280,7 @@
 .energy-edge[data-energy-on='photo'][data-energy-progress='known'] .energy-edge-light {
   background: conic-gradient(
     from 0deg,
-    color-mix(in srgb, var(--ask-action) 55%, #fff) calc(var(--energy-arc, 0) * 1turn),
+    color-mix(in srgb, var(--ask-action) 55%, var(--energy-photo-head)) calc(var(--energy-arc, 0) * 1turn),
     var(--energy-track) 0
   );
 }
@@ -442,7 +442,7 @@ button .energy-mark g path {
 
   /* Unknown progress on a whole photo cannot travel, so the comet becomes a still, even ring. */
   .energy-edge[data-energy-on='photo'][data-energy-progress='unknown'] .energy-edge-light {
-    background: color-mix(in srgb, var(--ask-action) 45%, #fff);
+    background: color-mix(in srgb, var(--ask-action) 45%, var(--energy-photo-head));
   }
 
   .energy-edge[data-energy-on='photo'][data-energy-progress='unknown'] .energy-edge-ring[data-energy-ring='bloom'] {
