@@ -645,3 +645,12 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2327 | [A place on any ground is filled at the Python desk by the app's large fill model, with the photo's own grain](2327-a-place-on-any-ground-is-filled-at-the-python-desk-by-the.md) |
 | 2328 | [Draft ADR: large photos and layered files cost less time, with the same pixels](2328-draft-adr-large-photos-and-layered-files-cost-less-time-with.md) |
 | 2329 | [A photo that lacks light is told by its brightest part, and one that is dark on purpose stays](2329-a-photo-that-lacks-light-is-told-by-its-brightest-part-and.md) |
+| 2330 | [The window and the Python desk speak about a job in rows](2330-the-window-and-the-python-desk-speak-about-a-job-in-rows.md) |
+| 2331 | [Ask's card can run a wish at the Python desk, behind a setting that is off](2331-ask-s-card-can-run-a-wish-at-the-python-desk-behind-a.md) |
+| 2332 | [Python jobs of the Mac app run in a process of their own](2332-python-jobs-of-the-mac-app-run-in-a-process-of-their-own.md) |
+| 2333 | [The Mac app's window reaches the Python desk, and the app asks Claude for it](2333-the-mac-app-s-window-reaches-the-python-desk-and-the-app.md) |
+| 2334 | [The Python desk's store has a size, and lets the oldest answers go](2334-the-python-desk-s-store-has-a-size-and-lets-the-oldest.md) |
+| 2335 | [The Python desk of the Mac app does a wish, by the ladder of the command line](2335-the-python-desk-of-the-mac-app-does-a-wish-by-the-ladder-of.md) |
+| 2336 | [The result of the Python desk lies on the photo as a draft](2336-the-result-of-the-python-desk-lies-on-the-photo-as-a-draft.md) |
+| 2337 | [ADR draft (logotaken) — A held photo says where the doubt lies, and a flat shape over the edge holds it](2337-adr-draft-logotaken-a-held-photo-says-where-the-doubt-lies.md) |
+| 2338 | [Two networks on the Mac draw the edge of a cut-out hair by hair, and it is taken only where the photo speaks for it](2338-two-networks-on-the-mac-draw-the-edge-of-a-cut-out-hair-by.md) |

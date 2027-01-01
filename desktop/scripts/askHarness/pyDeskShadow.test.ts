@@ -330,9 +330,18 @@ def told(img, cut, to):
 ways = dict(area=lambda a: cv2.resize(a, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA), linear=lambda a: cv2.resize(a, (130, 130)), lanczos=lambda a: np.asarray(Image.fromarray(a).resize((90, 90), Image.Resampling.LANCZOS)))
 blue, green = (40, 60, 200), (40, 160, 60)
 said = {name: [told(photo, word(cut, blue), to), told(word(photo, blue), cut, to), told(word(photo, blue), word(cut, green), to)[-1:]] for name, to in ways.items()}
-dyed = photo.copy(); dyed[on, :3] = photo[on][:, [2, 1, 0]]; late = cg.cutout(asked_made(dyed, True, '', 'recolor', photo), mask=on.astype(np.float32)); said['cutAfterATool'] = [told(photo, late, to) for to in (np.array, ways['area'])]
+dyed = photo.copy(); dyed[on, :3] = photo[on][:, [2, 1, 0]]; late = cg.cutout(asked_made(dyed, True, '', 'recolor', photo), mask=on.astype(np.float32)); said['cutAfterATool'] = told(photo, late, ways['area'])
 cg.cutout(word(photo, blue), mask=cut.mask); say(**said, cutTwice=told(word(photo, blue), cut, ways['area'])[-1:])`))
-      .toEqual({ ...Object.fromEntries(['area', 'linear', 'lanczos'].map((way) => [way, [['cut', true], ['img', true], [false]]])), cutAfterATool: [['cut', true], ['cut', false]], cutTwice: [false] });
+      .toEqual({ ...Object.fromEntries(['area', 'linear', 'lanczos'].map((way) => [way, [['cut', true], ['img', true], [false]]])), cutAfterATool: ['cut', false], cutTwice: [false] });
+  });
+
+  it('lays a cut-out as it is, also a plain copy, that was cut after a tool changed the photo, where the photo from before is given', async () => {
+    expect(await facts<Record<string, boolean[]>>(`
+yy, xx = np.mgrid[0:200, 0:200]; on = (xx - 100) ** 2 + (yy - 100) ** 2 < 2500; rng = np.random.default_rng(1)
+photo = np.dstack([rng.integers(225, 240, (200, 200, 3)), np.full((200, 200), 255)]).astype(np.uint8); photo[on, :3] = (np.dstack([190 - yy // 2, 40 + xx // 4, 40 + yy // 4]) + (xx // 12 % 2 * 40)[..., None])[on]
+from cg import changes as files
+files.remember_file(photo); dyed = photo.copy(); dyed[on, :3] = photo[on][:, [2, 1, 0]]; cut = np.array(cg.cutout(asked_made(dyed, True, '', 'recolor', photo), mask=on.astype(np.float32)))
+out = cg.shadow(photo, cut, ground=np.full((240, 240, 4), (190, 200, 180, 255), np.uint8), at=(50, 50)); say(laid=[bool((out[100, 100, :3] == cut[100, 100, :3]).all()), out.ok])`)).toEqual({ laid: [true, true] });
   });
 
   // Last, for it makes so many notes that later cells get no steps. A row is an img, a column a mask: a cut-out, a plain copy of it, one that was recolored, and a bare mask.

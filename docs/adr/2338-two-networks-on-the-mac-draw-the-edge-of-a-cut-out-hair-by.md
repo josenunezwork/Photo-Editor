@@ -1,4 +1,4 @@
-# ADR draft — Two networks on the Mac draw the edge of a cut-out hair by hair, and it is taken only where the photo speaks for it
+# ADR 2338 — Two networks on the Mac draw the edge of a cut-out hair by hair, and it is taken only where the photo speaks for it
 
 Decided by the lead, 31 December 2026, and on 1 January 2027 that a finer edge has to win or stay out. The rules around the networks were decided by the lane that built them.
 It adds to [the cut-out that brings its own colors](2312-a-cut-out-in-the-python-desk-brings-its-own-colors-at-the.md) and to

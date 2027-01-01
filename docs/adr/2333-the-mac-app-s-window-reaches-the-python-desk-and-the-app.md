@@ -1,4 +1,4 @@
-# ADR draft — The Mac app's window reaches the Python desk, and the app asks Claude for it
+# ADR 2333 — The Mac app's window reaches the Python desk, and the app asks Claude for it
 
 Decided by the lane that built it, 31 December 2026. Nobody meets it yet: the setting that sends Ask to the desk is off.
 

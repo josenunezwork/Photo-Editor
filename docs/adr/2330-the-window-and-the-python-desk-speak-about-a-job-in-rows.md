@@ -1,4 +1,4 @@
-# ADR draft — The window and the Python desk speak about a job in rows
+# ADR 2330 — The window and the Python desk speak about a job in rows
 
 Decided by the lane that built it, 31 December 2026, for Ask's work in Python in the Mac app. It settles words only: no process is started by it, and
 every call still answers `unavailable` on the Mac and is not there in a browser.

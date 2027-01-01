@@ -1,4 +1,4 @@
-# The Python desk of the Mac app does a wish, by the ladder of the command line
+# ADR 2335 — The Python desk of the Mac app does a wish, by the ladder of the command line
 
 Status: draft
 Date: 2027-01-01
