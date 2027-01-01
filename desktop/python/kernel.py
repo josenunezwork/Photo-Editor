@@ -18,6 +18,18 @@ import types
 MOST_PRINTED = 200_000
 
 
+def keep_name_back():
+    """The lock does not give out what the person calls this Mac, and os.uname fails with it: numpy and many a program ask that for the system alone."""
+    said = ['Darwin', 'mac', '20.0.0', '', 'arm64']
+    os.uname = lambda: os.uname_result(said)
+    # It asks os.uname itself while it loads.
+    import ctypes
+    room, ask = ctypes.create_string_buffer(1024), ctypes.CDLL(None).sysctlbyname
+    for at, name in ((2, b'kern.osrelease'), (3, b'kern.version'), (4, b'hw.machine')):
+        if ask(name, room, ctypes.byref(ctypes.c_size_t(len(room))), None, 0) == 0:
+            said[at] = room.value.decode()
+
+
 class Pipe:
     """Taken off file descriptors 0 and 1 before a cell runs, so that nothing a library prints lands between two messages."""
 
@@ -157,12 +169,15 @@ def end_with(parent):
 
 
 def main():
+    keep_name_back()
     pipe = Pipe()
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, here)
     import cv2
     import numpy
 
+    # OpenCV leaves the way to its own folder there, with the name of the person's account in it; nothing reads it after this.
+    os.environ.pop('LD_LIBRARY_PATH', None)
     import cg
     from cg import link
     from stages import Marks, what_is_left

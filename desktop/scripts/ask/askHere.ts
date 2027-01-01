@@ -15,8 +15,9 @@ import { macTools, openAskBox } from './askBox';
 import { carryOut } from './askCarry';
 import type { Counts, Hands } from './askHands';
 import { keepAs } from './askKeepAs';
-import { KEY_PLACE, RELAY_KEY, withoutKeys } from './askKey';
+import { KEY_PLACE, RELAY_KEY } from './askKey';
 import { mendOne } from './askMendOne';
+import { forTerminal } from './askPlain';
 import { paidByHere } from './askSignIn';
 import { priceOf } from './askWish';
 import { Sentence, type Asked } from './askWords';
@@ -36,7 +37,7 @@ export function tellWay(save: AskWay | null, key: string | null, say: (line: str
 export function carryOutHere(asked: Exclude<Asked, { is: 'way' | 'help' }>, key: string | null, { here, signal, told }: Pick<Hands, 'here' | 'signal' | 'told'>): Promise<Counts> {
   return carryOut(asked, {
     here, signal, told,
-    terminal: process.stdin.isTTY && process.stdout.isTTY ? { ask: async (question) => { const lines = createInterface({ input: process.stdin, output: process.stdout }); try { return await lines.question(withoutKeys(question), { signal }); } finally { lines.close(); } } } : null,
+    terminal: process.stdin.isTTY && process.stdout.isTTY ? { ask: async (question) => { const lines = createInterface({ input: process.stdin, output: process.stdout }); try { return await lines.question(forTerminal(question), { signal }); } finally { lines.close(); } } } : null,
     openBox: openAskBox, macTools, deskTools: async (masks) => deskTools(masks, await finderByWordsHere()),
     savedWay: () => wayOf(readAskWay(appFolder())),
     wayTrouble: (way) => (way === 'key' && !key ? troubleText('no-key', price) : way === 'plan' && !hasCommand() ? troubleText('no-command', price) : null),

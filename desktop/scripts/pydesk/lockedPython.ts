@@ -31,7 +31,8 @@ export function lockedPython(folder: string, given?: string): LockedPython {
   return {
     command: '/usr/bin/sandbox-exec',
     args: [...Object.entries(places).flatMap(([name, path]) => ['-D', `${name}=${path}`]), '-f', join(desk, 'lock.sb'), join(packages, 'bin/python'), '-s', '-P', '-B', join(desk, 'kernel.py')],
-    env: { PATH: '/usr/bin:/bin', HOME: work, TMPDIR: join(work, '.tmp'), LANG: 'en_US.UTF-8', PYTHONUTF8: '1', PYTHONHASHSEED: '0' },
+    // By their way from the working folder: the whole way has the name of the person's account in it.
+    env: { PATH: '/usr/bin:/bin', HOME: '.tmp', TMPDIR: '.tmp', LANG: 'en_US.UTF-8', PYTHONUTF8: '1', PYTHONHASHSEED: '0' },
     cwd: work,
   };
 }

@@ -3,7 +3,13 @@
 (deny default)
 ; Only this Python, and it starts nothing itself.
 (allow process-exec (subpath (param "ENV")) (subpath (param "PYTHON")))
-(allow sysctl-read)
+; By name, for others tell of every process, with the words and the environment it was started with: what this Mac is and can do. Not kern.hostname, which is often the person's own name (kernel.py, keep_name_back).
+(allow sysctl-read (sysctl-name-prefix "hw.")
+  (sysctl-name "kern.ostype" "kern.osrelease" "kern.version" "kern.osproductversion" "kern.argmax" "vm.loadavg"))
+; These go through unless they are refused by name: a look at other processes, the numbers that tell this Mac from all others, and memory, locks and letters that are shared with other processes and outlive this one.
+(deny process-info* iokit-get-properties iokit-set-properties iokit-open nvram*)
+(allow process-info* (target self))
+(deny syscall-unix (syscall-number SYS_shmsys SYS_shmget SYS_shmat SYS_shmdt SYS_shmctl SYS_semsys SYS_semget SYS_semop SYS_semctl SYS_msgsys SYS_msgget SYS_msgsnd SYS_msgrcv SYS_msgctl))
 (allow file-read-metadata (literal "/etc") (literal "/tmp") (literal "/var") (path-ancestors "/opt/homebrew/opt")
   (path-ancestors (param "ENV")) (path-ancestors (param "PYTHON")) (path-ancestors (param "DESK")) (path-ancestors (param "FOLDER")))
 (allow file-read* (literal "/") (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom")
