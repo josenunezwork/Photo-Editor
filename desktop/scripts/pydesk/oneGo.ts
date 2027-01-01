@@ -7,6 +7,7 @@
 import { copyFile, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
+import { ANEW_FROM_THERE, ANY_STAGE, programSaid, rewritten } from './anyStage';
 import { deskGuide } from './deskGuide';
 import type { DeskTools } from './deskToolsPort';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
@@ -93,7 +94,7 @@ function ownFaults(all: readonly EndFault[], live: readonly Live[]): Pick<Made, 
   return { own, ownDoubts };
 }
 /** What can have something written again. */
-const moves = ({ isUnasked }: Finding): boolean => !isUnasked;
+const moves = ({ isUnasked, isVague }: Finding): boolean => !isUnasked && !isVague;
 const weightOf = (findings: readonly Finding[]): number => findings.filter(moves).reduce((sum, { weight }) => sum + weight, 0);
 /** The stage that most speaks against, the earliest of equals; one that was redone in vain comes after all others. */
 function worstStage(findings: readonly Finding[], inVain: ReadonlySet<number>): number | null {
@@ -223,19 +224,19 @@ export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep 
     for (let turn = 0; turn < MOST_REDOS; turn += 1) {
       const at = worstStage(judged.findings, inVain);
       if (at === null) break;
-      const older: Made = best, before: Judged = judged, findings = before.findings.filter((one) => one.stage === at && moves(one)).sort((a, b) => Number(byCode(b)) - Number(byCode(a)) || b.weight - a.weight), stage = older.program[at]!, left = older.stages[at]!.picture;
+      const older: Made = best, before: Judged = judged, findings = before.findings.filter((one) => one.stage === at && moves(one)).sort((a, b) => Number(byCode(b)) - Number(byCode(a)) || b.weight - a.weight), left = older.stages[at]!.picture, { length } = older.program;
       const told = (isKept: boolean, why: string): void => { record.redos.push({ stage: at, findings: findings.map((one) => one.why), isKept, why }); if (!isKept) inVain.add(at); };
       onStep(`Stage ${at + 1} is done again: ${findings[0]!.why}`);
       const close: Said[] = [];
       for (const one of findings.slice(0, MOST_CLOSE)) close.push(...await eye.closeUp(older, one));
       const reply = await write('redo', [
-        ...given, 'The result now:', ...eye.wholeOf(older, findings.map(({ picture }) => picture)), ...close, ...(left ? ['What this stage left, small:', { jpeg: left.path }] : []),
-        [...words, oneStageSaid(wish, older.program, at, older.names[at - 1] ?? []), `The result was checked. What is wrong comes from this ${older.program.length === 1 ? 'program' : 'stage'}:\n${findings.map((one) => `- ${one.why} (${placeSaid(one, older.files.length)})${one.mend ? ` ${one.mend}` : ''}`).join('\n')}`, ...(inVain.has(at) ? ['It was written anew once and became no better: do it in another way.'] : []), `Mend that and leave what is right. ${onlyThis(older.program)}`].join('\n\n'),
-      ]), next = stageIn(reply, stage);
-      if (!next || next.code === stage.code || seenCodes.has(next.code)) { told(false, next ? 'The same stage came back.' : NO_BLOCK); continue; }
-      seenCodes.add(next.code);
+        ...given, 'The result now:', ...eye.wholeOf(older, findings.map(({ picture }) => picture)), ...close, ...(left ? [`What the stage “${older.program[at]!.title}” left, small:`, { jpeg: left.path }] : []),
+        [...words, `The wish:\n${wish}`, `The program:\n\`\`\`python\n${programSaid(older.program)}\n\`\`\``, `The result was checked. What is wrong shows ${[...new Set(findings.map((one) => placeSaid(one, older.files.length)))].join(', and ')}.${length === 1 ? '' : ` ${ANY_STAGE}`}\n${findings.map((one) => `- ${one.why} (${placeSaid(one, older.files.length)})${one.mend ? ` ${one.mend}` : ''}`).join('\n')}`, ...(inVain.has(at) ? ['It was written anew once and became no better: do it in another way.'] : []), `Mend that and leave what is right. ${length === 1 ? onlyThis(older.program) : ANEW_FROM_THERE}`].join('\n\n'),
+      ]), next = rewritten(reply, older.program, at), code = next && programSaid(next);
+      if (!next || !code || code === programSaid(older.program) || seenCodes.has(code)) { told(false, next ? 'The same program came back.' : NO_BLOCK); continue; }
+      seenCodes.add(code);
       let newer: Made;
-      try { newer = await runProgram(older.program.with(at, next)); } catch (error) { if (!(error instanceof Refused)) throw error; told(false, error.message); continue; }
+      try { newer = await runProgram(next); } catch (error) { if (!(error instanceof Refused)) throw error; told(false, error.message); continue; }
       const fresh = await held(newer), now = fresh.judged, isCertain = byCode(findings[0]!), of = (all: Judged): number => weightOf(isCertain ? all.findings.filter(byCode) : all.findings);
       const isLess = now.unseen === null && of(now) < of(before), seen = isLess ? await eye.compare(wish, older, newer, findings[0]!, signal) : null;
       // What code is certain of needs no eye to be better; it is only not to be paid for with a picture that is worse.

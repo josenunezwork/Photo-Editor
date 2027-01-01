@@ -1,0 +1,31 @@
+/** A program written again from any stage on, after its result was checked: what is wrong shows late and may have been made early. */
+import { isNamedStage, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
+
+/** Where the mend may be made, and what an answer that is written anew holds. */
+export const ANY_STAGE = 'It may come from any stage: a mask or a cut made early shows late.';
+export const ANEW_FROM_THERE = 'Write anew every stage from the first one you change on, each under its `# stage:` line, as one block. The stages before it stay in memory and do not run again.';
+
+/** A part that went on after a look has no line of its own; here it gets one, by which an answer names it. */
+const withLine = (stage: ProgramStage): string => (isNamedStage(stage) ? stage.code : `# stage: ${stage.title}\n${stage.code}`);
+/** All of a program as its writer sees it. */
+export const programSaid = (program: readonly ProgramStage[]): string => (program.length === 1 ? program[0]!.code : program.map(withLine).join('\n\n'));
+
+/** The stages of a whole program that was shown by `programSaid` and changed anywhere. What stayed as it was is the very stage of before, so a run goes on from the first that differs. */
+export function stagesFrom(text: string, before: readonly ProgramStage[]): readonly ProgramStage[] {
+  if (before.length === 1) return text.trimEnd() === before[0]!.code ? before : [{ ...before[0]!, code: text.trimEnd() }];
+  return stagesOf(text).map((stage) => before.find((one) => withLine(one).trimEnd() === stage.code) ?? stage);
+}
+
+/** An answer that holds every stage from the first changed one on. `shownAt`: the stage in which the fault shows, for an answer that names none. Null where it holds no whole block. */
+export function rewritten(answer: string, before: readonly ProgramStage[], shownAt: number): readonly ProgramStage[] | null {
+  const code = programIn(answer);
+  if (code === null) return null;
+  const only = stageIn(answer, before[shownAt]!)!;
+  if (before.length === 1) return stagesFrom(only.code, before);
+  const isNamed = stagesOf(code).some(isNamedStage), made = stagesFrom(isNamed ? code : only.code, before);
+  const at = made.map(({ title }) => before.findIndex((one) => one.title === title)), known = at.findIndex((n) => n >= 0);
+  // New stages before the first that is known stand in the place of the one where the fault shows.
+  const from = known === 0 ? at[0]! : Math.min(shownAt, ...at.filter((n) => n >= 0)), last = Math.max(from, ...at);
+  // An answer that ends before the handing over left the last stages out because they stay.
+  return [...before.slice(0, from), ...made, ...(/\bcg\.finish\(/u.test(code) ? [] : before.slice(last + 1))];
+}

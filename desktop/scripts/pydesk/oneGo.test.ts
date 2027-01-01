@@ -88,8 +88,29 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect([end.end, printed]).toEqual(['done', ['ran one', 'ran two', 'ran three', 'ran two anew', 'ran three']]);
     expect([cuts, replays, record.redos.map(({ isKept, stage }) => [stage, isKept])]).toEqual([2, [], [[1, true]]]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 20, 20, 255]);
-    expect(words('redo')[0]).toContain('Later stages use of this one: red.');
-    expect(words('redo')[0]).not.toContain("print('ran one')");
+    expect(words('redo')[0]).toContain('What is wrong shows at (10, 20, 40, 60) of the result. It may come from any stage');
+    expect(words('redo')[0]).toContain("print('ran one')");
+  });
+
+  it('goes on from the first stage that a rewrite changed, also where the fault shows in a later one', async () => {
+    const { end, printed, record, replays } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(3) : fine), redo: () => block([TWO.replace('= 90', '= 20').replace('ran two', 'ran two anew'), THREE].join('\n')), compare: better }, { redoFor: 'look' });
+    expect([end.end, printed, replays, record.redos.map(({ isKept }) => isKept)]).toEqual(['done', ['ran one', 'ran two', 'ran three', 'ran two anew', 'ran three'], [], [true]]);
+    expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 20, 20, 255]);
+  });
+
+  it('writes again for a small thing at the first glance only where it names a small place', async () => {
+    const first = (at: readonly number[] | null) => (nth: number): string => (nth <= 2 ? JSON.stringify({ answers: [{ q: 'first', see: 'It is seen.', grade: 'small', at, stage: 2 }] }) : fine);
+    const redos = await Promise.all([[10, 20, 40, 60], [0, 0, 110, 70], null].map(async (at) => {
+      const { end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: first(at), redo: () => block(TWO.replace('= 90', '= 20')), compare: better }, { redoFor: 'look' });
+      return [record.redos.length, end.doubts];
+    }));
+    expect(redos).toEqual([[1, []], [0, ['It is seen.']], [0, ['It is seen.']]]);
+  });
+
+  it('shows whoever looks the foot and the rim of what stands on a plain ground', async () => {
+    const { asked } = await go({ program: () => block("page = np.full((400, 400, 4), 240, np.uint8); page[..., 3] = 255\npage[100:300, 120:260, :3] = np.random.default_rng(1).integers(0, 120, (200, 140, 3))\ncg.finish(page)"), look: () => fine });
+    const { said } = asked.find(({ about }) => about === 'look')!, close = said.flatMap((one, n) => (typeof one === 'string' && one.includes('of thing 1') ? [said[n + 1]] : []));
+    expect(close.map((one) => typeof one)).toEqual(['object', 'object']);
   });
 
   it('keeps the older result where the new one is no better, and says what is not true', async () => {
