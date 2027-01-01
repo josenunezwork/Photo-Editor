@@ -88,7 +88,8 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     if before and laid and laid != before:
         doubts.append(selfcheck.Doubt('light', f'Two kinds of shadow lie on this ground, {SEEN_AS[before]} and {SEEN_AS[laid]}: give all its things the same kind.', None, {}, False))
     if ground is None:
-        out, is_fine = _alone(dark, size), dark is not None
+        is_page = any(getattr(one, 'by', None) == 'lay' for one in (given, mask))
+        out, is_fine = _alone(dark, size, is_page), dark is not None
         falls = lit if kind != 'contact' and dark is not None else None
         one_before = lit_grounds.side_of_layer_before(falls)
         if falls and one_before and one_before != falls:
@@ -196,14 +197,16 @@ def _run_out(layer, left, top, height, width):
         layer *= share[None, :] if axis else share[:, None]
 
 
-def _alone(dark, size):
+def _alone(dark, size, is_page):
+    """As large as what came in. Over the border of a page a shadow goes on; where only the photo of its thing ends, the page may not."""
     out = np.zeros((*size, 4), np.uint8)
     if dark is None:
         return out
     layer, left, top = dark[0].copy(), *dark[1:]
     y0, x0, y1, x1 = max(0, top), max(0, left), min(size[0], top + layer.shape[0]), min(size[1], left + layer.shape[1])
     if y1 > y0 and x1 > x0:
-        _run_out(layer, left, top, *size)
+        if not is_page:
+            _run_out(layer, left, top, *size)
         out[y0:y1, x0:x1, 3] = np.rint(layer[y0 - top:y1 - top, x0 - left:x1 - left] * 255)
     return out
 

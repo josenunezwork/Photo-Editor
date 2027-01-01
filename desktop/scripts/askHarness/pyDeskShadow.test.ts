@@ -261,4 +261,14 @@ say(ok=[inside.ok, at_edge.ok], why=[inside.why, at_edge.why], now=inside[150, 1
     expect(said).toMatchObject({ ok: [false, true], now: [200, 30, 30, 255], dark: 0 });
     expect(said.why).toEqual([expect.stringMatching(/ends at the foot.*lower edge/u), '']);
   });
+
+  it('lets a shadow that is taken as a layer go on over the border of its page, as in one call, and ends it softly where only the photo of its thing ends', async () => {
+    const said = await facts<{ apart: number; atBorder: number; ends: [number, number][] }>(`
+laid = cg.lay(thing, np.zeros((400, 640, 4), np.uint8), at=(610 - thing.box[2] + thing.box[0], 150)); layer, one = (np.asarray(cg.shadow(laid, laid, 'floor', ground=ground, to_right=0.8)) for ground in (None, page()))
+flat = page()[..., :3] * (1 - layer[..., 3:] / 255); ends = [np.asarray(one)[..., 3] for one in (cg.shadow(thing, kind='floor', to_right=2), cg.shadow(bowl, thing, 'floor', to_right=2), cg.shadow(flipped(thing), kind='floor', to_right=2))]
+say(apart=np.abs(flat - one[..., :3]).max(-1)[np.asarray(laid)[..., 3] == 0].max(), atBorder=layer[:, -1, 3].max(), ends=[[dark[:, -1].max(), dark[:, -25].max()] for dark in ends])`);
+    expect(said.atBorder).toBeGreaterThan(20);
+    expect(said.apart).toBeLessThan(4);
+    for (const [last, inside] of said.ends) { expect(inside).toBeGreaterThan(20); expect(last).toBeLessThan(5); }
+  });
 });
