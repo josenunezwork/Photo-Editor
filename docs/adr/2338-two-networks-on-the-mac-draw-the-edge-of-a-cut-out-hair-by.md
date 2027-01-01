@@ -16,7 +16,8 @@ basket had become half clear, the strings of a violin came in dashes, a flower h
   thing in a square of 1024 pixels, the other (ViTMatte small) at hair and threads in full size, square by square.
 - The rules lie in `desktop/python/finer_edge.py`. The mask stays the judge of what the thing is. The networks are asked near its edge; farther out only for strands, and for a small part in the thing's own colors that the mask had missed.
   What they draw is taken where the photo speaks for it (below), and everywhere else the mask's own edge stays.
-- Once the networks drew the edge, what was said against the mask's old rim is taken back (`redrawn`), and only what speaks against the thing itself stays. `cg.cutout` looks at the new rim with its own check, unless the first network sees the same thing (the joining).
+- Once the networks drew the edge, what was said against the mask's old rim is taken back (`redrawn`), but for what holds for the line of the new one as well (the joining), and only what speaks against the thing itself stays. `cg.cutout` looks at the
+  new rim with its own check, unless the first network sees the same thing.
 - It runs in a process of its own beside the desk's lock, because that lock refuses the graphics chip. The process cannot reach the net, works on one photo, and ends. One network is in memory at a time. Two runs wait for one another.
 - `npm run desk:edges` brings the networks. It says from where and how much, and fetches only after a yes, by the code that the app fetches its models with. The makers' files (548 MB) come from their own pages on `huggingface.co`, each at
   one version of the page, and are taken only with the right length and SHA-256. On the Mac they are put together for Core ML without PyTorch (`buildNetwork.ts`). 562 MB stay, in the folder of the models of the command line. `--from`
