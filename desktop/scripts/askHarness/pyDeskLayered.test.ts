@@ -122,6 +122,17 @@ cg.finish(some, 'Two cards.')`);
     expect(stepsEnd.map(({ certain, tool, went }) => [tool, went, certain]).at(-1)).toEqual(['variants', 'unknown', false]);
   });
 
+  it('makes the other rows where the photo of one cannot be read, and says so of a card that cannot', async () => {
+    const whole = readFileSync(join(SAMPLES, 'sample-product-mug.jpg')), bad = { 'cut.jpg': whole.subarray(0, 20_000), 'empty.jpg': '', 'notes.jpg': 'no picture', 'bad.psd': readFileSync(join(at, 'work', 'card.psd')).subarray(0, 900), 'void.psd': '' };
+    for (const [name, bytes] of Object.entries(bad)) writeFileSync(join(at, 'given', name), bytes);
+    try {
+      const { finished } = await run("made = cg.variants('card.psd', [{'Title': name, 'Photo': f'{name}.{ending}'} for name, ending in (('mug', 'png'), ('cut', 'jpg'), ('empty', 'jpg'), ('notes', 'jpg'), ('bowl', 'png'))], name='{Title}', files='jpg')\nassert [one.name for one in made] == ['mug', 'bowl'], made\ncg.finish(made, 'Cards.')");
+      expect(finished?.files.slice(0, 2)).toEqual(['mug.jpg', 'bowl.jpg']);
+      expect(finished?.note).toMatch(/Left out: .*cut-new: the photo cut\.jpg is damaged or not whole; empty-new: the photo empty\.jpg is empty; notes-new: the photo notes\.jpg is no picture that can be read here\.$/u);
+      for (const [name, said] of [['bad.psd', ': This Photoshop file is damaged or cut off\\.'], ['void.psd', ' is empty\\.']] as const) for (const call of [`cg.layered('${name}')`, `cg.variants('${name}', [{'Title': 'One'}])`]) expect((await desk.run(call)).why).toMatch(new RegExp(`cg\\.\\w+: '${name}'${said}`, 'u'));
+    } finally { for (const name of Object.keys(bad)) rmSync(join(at, 'given', name)); }
+  });
+
   it('tells the person and the program of a price that went nowhere, and no more once it has its place', async () => {
     const cards = (put: string) => desk.run(`
 rows = [{'sku': 'A-1', 'Title': 'Clay bowl', 'Retail': '31.50', 'Stock': '4'}, {'sku': 'A-2', 'Title': 'Blue mug', 'Retail': '18.00', 'Stock': '9'}]

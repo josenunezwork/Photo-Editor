@@ -227,5 +227,6 @@ def same(photos, ground=None, size=None, fills=None, foot=None, light=None, shad
     looks = [f'look at {one.name}: {one.doubt}' for one in made if one.doubt]
     for one in (*(f'{one.name} is left as it was: {one.why}' for one in made.left), *looks):
         print(f'cg.same: {one}.')
+    made.left = [*getattr(photos, 'left', ()), *some.left, *made.left]
     keep_account('same', made, looks)
     return made

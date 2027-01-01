@@ -2,7 +2,7 @@
  * What cg.photos, usual, same and sheet make of the app's seven samples, made small, in the locked Python. What the trained finder would see is
  * replaced (seenByColor.harness.ts), for the dog on its beach by an outline.
  */
-import { mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -120,6 +120,32 @@ say(left=len(cg.same(lost, **how).left), foot=cg.usual({**lost, **${mug}}).foot,
     rmSync(join(at, 'given', 'IMG 1.gif'));
     expect(printed).toContain("7 ['IMG 1.gif']");
     expect(finished?.note).toMatch(/Left out: .*IMG 1\.gif: a file of this kind cannot be opened here/u);
+  });
+
+  it('makes the good photos where others cannot be read, and names each of those with why, also to the person', async () => {
+    const whole = readFileSync(join(SAMPLES, 'sample-product-mug.jpg')), bad = { 'cut.jpg': whole.subarray(0, 20_000), 'empty.png': '', 'notes.jpg': 'no picture', 'page.psd': whole.subarray(0, 900), 'void.psd': '' }, names = Object.keys(bad);
+    for (const [name, bytes] of Object.entries(bad)) writeFileSync(join(at, 'given', name), bytes);
+    try {
+      const good = ['sample-product-mug.jpg', 'sample-product-bowl.jpg'], { finished, printed, why } = await desk.run(`
+given, named = cg.photos(), cg.photos(${JSON.stringify([good[0], ...names, good[1]])})
+look = cg.same(${JSON.stringify([good[0], ...names, good[1]])}, ground='#2f9e6e', size=(120, 120), fills=0.6, foot=0.8, shadow=0)
+again = cg.same(given, ground='#2f9e6e', size=(120, 120), fills=0.6, foot=0.8, shadow=0)
+from cg.sets import set_of
+from cg.sheet import _names_of
+sheet = cg.sheet(${JSON.stringify([good[0], ...names, good[1]])}, columns=2, names=False, width=400)
+say(given=[len(given), [one.name for one in given.left]], named=[one.name for one in named], usual=cg.usual(named).size is not None, look=[one.name for one in look], left={one.name: one.why for one in look.left}, sheet=[sheet.shape[1], _names_of(set_of(${JSON.stringify([good[0], ...names, good[1]])}), list('abcdefg'))], again=[one.name for one in again.left][:3])
+cg.finish(look, 'One look.')`);
+      expect(why).toBeNull();
+      expect(JSON.parse(printed.trim().split('\n').at(-1)!)).toEqual({
+        given: [7, ['cut.jpg', 'empty.png', 'notes.jpg']], named: good, usual: true, look: good, sheet: [400, ['a', 'g']], again: ['cut.jpg', 'empty.png', 'notes.jpg'],
+        left: { 'cut.jpg': 'it is damaged or not whole', 'empty.png': 'it is empty', 'notes.jpg': 'it is no picture that can be read here', 'page.psd': 'it is damaged, or no layered file', 'void.psd': 'it is empty' },
+      });
+      expect(finished?.files).toEqual(good);
+      expect(finished?.note).toMatch(/^One look\. Left out: .*cut\.jpg: it is damaged or not whole; empty\.png: it is empty; notes\.jpg: .*; page\.psd: .*; void\.psd: it is empty[.;]/u);
+      // None at all is a refusal, and one file by itself is named.
+      expect((await desk.run("cg.same(['cut.jpg', 'void.psd'])")).why).toContain('cg.same: none of these can be read: cut.jpg: it is damaged or not whole; void.psd: it is empty.');
+      for (const [name, said] of [['cut.jpg', 'is damaged or not whole'], ['empty.png', 'is empty'], ['page.psd', 'is damaged, or no layered file']] as const) expect((await desk.run(`cg.open('${name}')`)).why).toContain(`cg.open: '${name}' ${said}.`);
+    } finally { for (const name of names) rmSync(join(at, 'given', name)); }
   });
 
   it('changes only what is named: on their own grounds the things come to one size and foot line, and the ground goes on where there is none', async () => {

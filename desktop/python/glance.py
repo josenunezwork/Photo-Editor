@@ -283,7 +283,12 @@ def result(name, given_names, goals=(), results=1, wish='', is_turned=False):
     except Exception:
         _say({'isPicture': False, 'facts': [], 'views': [], 'findings': [], 'broken': []})
         return
-    photos = {one: cg.open(one) for one in given_names}
+    photos, lost_photos = {}, []
+    for one in given_names:
+        try:
+            photos[one] = cg.open(one)
+        except Exception:
+            lost_photos.append(one)
     height, width = img.shape[:2]
     source, is_new = _changed(img, photos)
     seen = Seen(img, photos, source, is_new, list(goals), results, wish, is_turned)
@@ -292,6 +297,8 @@ def result(name, given_names, goals=(), results=1, wish='', is_turned=False):
     if (img[..., 3] < 250).any():
         facts.append(f'{float((img[..., 3] < 250).mean()):.0%} of it is see-through')
     facts.append(f'{float(is_new.mean()):.1%} of its pixels differ from {source}, which is as large' if source else f'its edge is {_hex(color[:3])} along {share:.0%}')
+    if lost_photos:
+        facts.append(f'it was not held against {" and ".join(lost_photos[:3])}{f" and {len(lost_photos) - 3} more" if len(lost_photos) > 3 else ""}, which cannot be read')
     findings, broken, asked = _checked(CHECKS, seen)
     signs, lost, _ = _checked(SIGNS, seen)
     signs = [one for name in SIGNS for one in [sign for sign in signs if sign['id'] == name][:MOST_PLACES]]

@@ -13,7 +13,7 @@ from .layout import in_it, sized
 from .pictures import ENDINGS, GIVEN, finished_picture, names_here
 from .rows import left_over, naming, put_in, rows_in
 from .seeing import NothingFound
-from .sets import Named, Photo, Several, keep_account, look_at, photo_of, photos_in, standing_free
+from .sets import Named, Photo, Several, keep_account, look_at, photo_of, photos_in, standing_free, unread
 from .told import WrongCall, told
 
 MOST_ROWS, MOST_IN_A_CALL, MOST_PIXELS, MOST_BYTES, MOST_TOLD, MOST_LETTERS = 1000, 60, 120_000_000, 400_000_000, 20, 4000
@@ -106,8 +106,11 @@ def _photos_of(rows, pairs, pictures, edge):
                 wanted[name] = wanted.get(name) or pictures.get(name) or photo_of(name)
                 if pair['isLoose']:
                     free.add(name)
+    names = list(wanted)
+    why = {names[n]: f'the photo {wanted[names[n]].name} {one}' for n, one in unread(list(wanted.values())).items()}
+    wanted = {name: one for name, one in wanted.items() if name not in why}
     look_at([one for name, one in wanted.items() if name in free and one._cover is None and one.img[..., 3].min() == 255])
-    made, why, looks = {}, {}, {}
+    made, looks = {}, {}
     for name, one in wanted.items():
         img, doubt = one.img, ''
         if name in free:
@@ -186,7 +189,7 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
     kinds = [str(one).lower().lstrip('.').replace('jpeg', 'jpg') for one in ((files,) if isinstance(files, str) else files)]
     if not kinds or set(kinds) - set(KINDS):
         raise WrongCall(f'files must be some of {", ".join(KINDS)}, not {files!r}.')
-    table, layers = rows_in(rows), Layered(f'card.{ending}', data)
+    table, layers = rows_in(rows), Layered(card if isinstance(card, str) else f'card.{ending}', data)
     rows, given = table.rows, [dict(row) for row in table.rows]
     for row in rows:
         row.update({column: cell[:MOST_LETTERS] for column, cell in row.items() if len(cell) > MOST_LETTERS})

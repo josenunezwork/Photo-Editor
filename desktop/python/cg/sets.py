@@ -6,6 +6,7 @@ import os
 import re
 import zlib
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import numpy as np
@@ -14,8 +15,7 @@ from PIL import Image, ImageOps
 from . import check, edges, link, selfcheck
 from .asked import asked, packed
 from .layout import in_it, seen_of
-from .pictures import GIVEN, PHOTOS, names_here, picture
-from .pictures import open as open_file
+from .pictures import GIVEN, LAYERED, PHOTOS, names_here, picture, read_picture, why_unreadable
 from .rounds import asked_in_rounds
 from .seeing import NothingFound, cutout
 from .told import WrongCall, told
@@ -28,8 +28,8 @@ MOST_NAMED = 12
 """So many are named in one sentence for the person."""
 
 _open = OrderedDict()
-_covers, _lost = {}, {}
-"""Where the thing lies in a picture that was made here, by its file: so who hands it on as an array need not have it cut out again. And what seems to be left out of a cut-out."""
+_covers, _lost, _unread = {}, {}, {}
+"""Where the thing lies in a picture that was made here, by its file: so who hands it on as an array need not have it cut out again. What seems to be left out of a cut-out. And why a given file cannot be read."""
 
 
 def _print_of(path):
@@ -41,7 +41,7 @@ def _opened(path):
     """Read only: what is painted on a picture that is opened anew each time would be lost without a word."""
     key = _print_of(path)
     if key not in _open:
-        img = np.load(path) if path.endswith('.npy') else open_file(path)
+        img = np.load(path) if path.endswith('.npy') else read_picture(path)
         img.flags.writeable = False
         _open[key] = img
         while len(_open) > 1 and sum(one.nbytes for one in _open.values()) > MOST_OPEN:
@@ -99,7 +99,7 @@ class Photo:
             return self._row['width'], self._row['height']
         if self._path.endswith('.npy'):
             return self.img.shape[1], self.img.shape[0]
-        if self._path.lower().endswith(('.psd', '.psb')):
+        if self._path.lower().endswith(LAYERED):
             return self.img.shape[1], self.img.shape[0]
         with Image.open(self._path) as image:
             return ImageOps.exif_transpose(image).size if image.getexif().get(0x0112, 1) > 4 else image.size
@@ -149,7 +149,7 @@ class Several(list):
 
     def __init__(self, some=()):
         super().__init__(some)
-        self.left = []
+        self.left = list(getattr(some, 'left', ()))
 
 
 def listed(some):
@@ -292,14 +292,36 @@ def photo_of(one, name=None, n=1):
     return Photo(name or getattr(one, 'name', None) or f'picture {n}', laid_down(img))
 
 
+def unread(photos):
+    """{number: why} of those whose given file cannot be read, looked through side by side. What was made here can."""
+    asked = {n: _print_of(one._path) for n, one in enumerate(photos) if os.path.dirname(one._path) == GIVEN}
+    new = [key for key in dict.fromkeys(asked.values()) if key not in _unread]
+    if new:
+        with ThreadPoolExecutor(MOST_AT_ONCE) as side_by_side:
+            _unread.update(zip(new, side_by_side.map(lambda key: why_unreadable(key[0]), new)))
+    return {n: _unread[key] for n, key in asked.items() if _unread[key]}
+
+
 def set_of(some):
-    """Whatever was given for a set, as a list of photos: photos, names, pictures, or names with their pictures."""
+    """Whatever was given for a set, as a list of photos: photos, names, pictures, or names with their pictures. Files that cannot be read stand in .left, and .at has the place of each of the others in what was given."""
     if isinstance(some, dict):
         made = [photo_of(one, str(name)) for name, one in some.items()]
     else:
         made = [photo_of(one, n=n) for n, one in enumerate(some if isinstance(some, (list, tuple)) else [some], 1)]
     if not made or len(made) > MOST_PHOTOS:
         raise WrongCall(f'a set has 1 to {MOST_PHOTOS} photos, and this has {len(made)}.')
+    closed = unread(made)
+    left = [Named(made[n].name, f'it {why}') for n, why in closed.items()]
+    if len(left) == len(made):
+        raise WrongCall(f'none of these can be read: {listed([f"{one.name}: {one.why}" for one in left])}.')
+    at, made = [n for n in range(len(made)) if n not in closed], Several(one for n, one in enumerate(made) if n not in closed)
+    made.at, made.left = at, left
+    if left:
+        print(f'Left out of the set: {listed([f"{one.name}: {one.why}" for one in left])}.')
+        # It says nothing of the others, or what another call left of them would be forgotten.
+        none = Several()
+        none.left = left
+        keep_account('photos', none, [])
     for one in made:
         if len(one._among) == 1:
             one._among = made
@@ -320,7 +342,7 @@ def photos(names=None):
         raise WrongCall(f'no photo was given{f" that can be opened here: {listed(closed)} must be saved as jpg or png first" if closed else ""}.')
     made = Several(set_of(here))
     if closed:
-        made.left = [Named(name, 'a file of this kind cannot be opened here: save it as jpg or png') for name in closed]
+        made.left += [Named(name, 'a file of this kind cannot be opened here: save it as jpg or png') for name in closed]
         print(f'cg.photos: not in the set, for files of this kind cannot be opened here: {listed(closed)}. As jpg or png they can.')
         keep_account('photos', made, [])
     return made
