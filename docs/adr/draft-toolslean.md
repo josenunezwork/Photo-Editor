@@ -22,8 +22,10 @@ each pixel.
 - Reading in place passes by the limits of the reader of whole files. `isReadWhereItLies` keeps them: a side over 30,000 pixels or more than
   2 GB of pixels goes to that reader, which refuses it.
 - Crumbs and thin necks are decided in full size, never on the copy: a neck that holds there can break here, and a whole piece goes with it.
-- The 4 pixels of `STRAY` in `found.ts` are measured, not proven: in 175 parts, 106 of them in pictures with a thin neck, the rim went at most 3 away. Whoever
-  changes how `coverInBox` or `endedWith` lays a rim measures it again. A part that is unsure is drawn in full, as before.
+- The 4 pixels of `STRAY` in `found.ts` are no bound on the rim. In 175 parts it went at most 3 away, but in a second measure of 4,236 parts, many
+  with soft seams, 68 went further than 4, a few single pixels further than 14. No verdict changed: each of the 592 parts called sure early was also
+  left out when it was drawn in full. That is measured, not proven. Whoever changes how `coverInBox` or `endedWith` lays a rim measures it again.
+  A part that is unsure is drawn in full, as before.
 
 **Left out.** Memory did not fall: about 4.5 GB at the peak of one change at 48 megapixels, before and after. Most of it is in the page and in
 the program that holds the file. What freed memory has to do with it stands in the record of the allocator's setting.

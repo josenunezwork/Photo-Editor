@@ -25,7 +25,7 @@ const LARGEST = 0.6, LEAST_WHOLE = 0.004;
 const LEAST_PART = 0.03, LARGEST_PART = 0.85, SOLID = 0.5, SLIVER = 0.012;
 /** So much is the same of two that are one, and so much of a part lies inside of its whole. */
 const SAME = 0.72, INSIDE = 0.8;
-/** Its rim, laid along the photo's edge in full size, stays within so many pixels of the copy on which a part is looked at before. Of 69 parts in 23 pictures none went farther than 3. */
+/** Its rim, laid along the photo's edge in full size, mostly stays within so many pixels of the copy on which a part is looked at before. This is no bound: 68 of 4,236 parts went farther, mostly at a soft seam, and no verdict changed by it. */
 const STRAY = 4;
 /** So many are handed over, so many of them parts of one, and on so much of its rim the photo must have an edge. */
 const MOST = 5, PARTS = 2, ON_EDGE = 0.55, HARD = HALF;
