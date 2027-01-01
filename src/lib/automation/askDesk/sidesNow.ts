@@ -56,4 +56,4 @@ export function longerNow(photo: Pixels, now: Pixels, box: Box): Longer | null {
 /** A wish that says one of these may want another size. */
 const NAMES_A_SIZE = /\d{3,}\s*(?:px|pixels|x|×|by)|\b(?:siz\w+|resiz\w*|large\w*|big\w*|small\w*|tall\w*|short\w*|wid(?:e|er|th)|narrow\w*|high\w*|height|long\w*|stretch\w*|fill\w*|crop\w*|trim\w*|zoom\w*|clos(?:er|eup)|nearer|format|shrink\w*|grow\w*|scale\w*)\b/iu;
 export const namesASize = (wish: string): boolean => NAMES_A_SIZE.test(wish.replace(/#[\da-f]{6}\b/giu, ''));
-export const toldLonger = (name: string, { by, side }: Longer): string => `${name} is ${Math.round(Math.abs(by) * 100).toString()} % ${side === 'height' ? by > 0 ? 'taller' : 'shorter' : by > 0 ? 'wider' : 'narrower'} than in the photo, though nobody asked for another size.`;
+export const toldLonger = (name: string, { by, side }: Longer): string => `${name} is ${Math.round(Math.abs(by) * 100).toString()} % ${side === 'height' ? by > 0 ? 'taller' : 'shorter' : by > 0 ? 'wider' : 'narrower'} than in the photo.`;

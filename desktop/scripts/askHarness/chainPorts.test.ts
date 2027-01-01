@@ -1,9 +1,12 @@
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { expect, it, onTestFinished, vi } from 'vitest';
 
+import { photo, secretsIn } from '@/lib/automation/programBox/privatePlaces.harness';
+
+import { readPhotos } from '../ask/askRun';
 import { askClaude } from './chainPorts';
 import { Purse } from './purse';
 
@@ -17,4 +20,18 @@ it('starts the signed-in command in an empty folder of its own each time, withou
   const once = async (): Promise<string[]> => (await ask({ for: 'test', model: 'small', page: '', words: 'where?', pictures: [] } as unknown as Parameters<typeof ask>[0], AbortSignal.timeout(2500))).text.split(' ');
   const [first, second] = [await once(), await once()];
   expect([first.slice(1), second.slice(1), first[0] === second[0], existsSync(first[0]!)]).toEqual([['0', '1111'], ['0', '1111'], false, false]);
+});
+
+it('sends a photo as pixels alone: what the camera wrote into the file stays out of the question', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'ask-photo-')), command = join(folder, 'claude'), heard = join(folder, 'heard');
+  onTestFinished(() => { vi.unstubAllEnvs(); rmSync(folder, { recursive: true, force: true }); });
+  writeFileSync(command, `#!/bin/sh\ncat > '${heard}'\necho '{"type":"result","result":"fine"}'\n`);
+  chmodSync(command, 0o755);
+  vi.stubEnv('PATH', `${folder}:${process.env.PATH ?? ''}`);
+  writeFileSync(join(folder, 'trip.jpg'), photo);
+  expect(secretsIn(readFileSync(join(folder, 'trip.jpg'))).length).toBeGreaterThan(2);
+  const picture = readPhotos({ folder, names: ['trip.jpg'], left: [] }).get('trip.jpg')!, ask = askClaude({ asker: null, env: {}, desk: join(folder, 'desk'), effort: 'low', purse: new Purse(join(folder, 'none.jsonl'), { claude: 0, pictures: 0 }) });
+  await ask({ for: 'test', model: 'small', page: '', words: 'Given: trip.jpg', pictures: [picture] } as unknown as Parameters<typeof ask>[0], AbortSignal.timeout(2500));
+  const { message: { content } } = JSON.parse(readFileSync(heard, 'utf8')) as { message: { content: { source?: { data: string }; text?: string }[] } };
+  expect([content.map(({ source, text }) => (source ? 'picture' : text)), content.flatMap(({ source }) => (source ? secretsIn(Buffer.from(source.data, 'base64')) : []))]).toEqual([['picture', 'Given: trip.jpg'], []]);
 });

@@ -310,6 +310,11 @@ it('gives an unsure cut back with its warning, and builds nothing on it below th
   expect(bad.end).toMatchObject({ code: 'program', detail: expect.stringMatching(/recolor: “.*” did not come out right: 40 %[\s\S]*Mend it first/u) as string });
 });
 
+it('tells the program that nobody has looked at a cut, where that is why it is not sure', async () => {
+  const unseen: CutOut = async (ask, ports, signal) => { const did = await thing(ask, ports, signal); return did.ok ? { ok: false, isRefused: true, usd: 0, say: 'no', nearly: { thing: did.made, is: null, why: 'Nobody could say.', wrong: [], sure: 0 } } : did; };
+  await expect(runInPasses(`const photo = await readPicture('a.jpg'), done = recolor(photo, ${CUT}, '#ff0000'); ${END}`, job({ cutOut: vi.fn(unseen) }))).rejects.toMatchObject({ detail: expect.stringMatching(/recolor: “.*” cannot be built on: nobody has looked at it/u) as string });
+});
+
 it('hands a refused cut over as a mask that keeps its doubt, pays nothing for it, and still refuses the plain cut', async () => {
   const wrong = [{ what: 'missing', left: 6, top: 7, right: 12, bottom: 14, say: 'here' }] as const, paint = vi.fn();
   const refusing: CutOut = async (ask, ports, signal) => { if (ports.paint) await ports.paint({ words: ask.words, attempt: 1 } as never, signal); const did = await thing(ask, ports, signal); return did.ok ? { ok: false, usd: 0, say: 'cutOut could not get it whole', nearly: { thing: did.made, is: 'part', why: 'A piece is missing.', wrong } } : did; };

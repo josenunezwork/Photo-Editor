@@ -26,7 +26,11 @@ Whatever a program in the box knows it can print, and a model reads what it prin
   blanked anew when the file goes into a box, and in a file that lay inside another and came out byte for byte as it went in. Never under the
   name of a list, and never in anything else that a program wrote.
 - **Each start of `claude` for a question of ours is alone** (`desktop/src/claudeAlone.ts`): an empty folder of its own, no notes files, no
-  settings, no folder, system or day in the question. `scripts/claudeAlone.heavy.test.ts` holds the real command against a stand-in.
+  settings, no folder, system or day in the question. 
+  `scripts/nothingPrivateGoesOut.heavy.test.ts` puts made-up words into every notes file and asks over every road, with the real commands and a
+  stand-in for the provider.
+- **Codex has no switch for its notes file** (AGENTS.md), so it is started in an empty home with a link to its sign-in, by the
+  app and by every run of the image engine. Where its sign-in is no file and notes lie there, it is not started.
 - **What the command adds all the same is said where the person agrees** (`provider/whatCommandsAdd.ts`): the e-mail address and number of
   the account, a number for the Mac and its system. The line over Ask names the names: of the files, or of the photo and its layers.
 
@@ -38,4 +42,5 @@ Whatever a program in the box knows it can print, and a model reads what it prin
 ## Not covered
 - What one sees or reads in the file is the work itself and goes as the card says: pixels, names and words of layers, names of smart
   objects, the color profile with the name it carries. A name of a file can hold a day; it goes as it is.
-- Codex and Antigravity read a notes file of their own (AGENTS.md, GEMINI.md) and have no switch for it. The place where the person agrees says so.
+- Antigravity reads the person's own rules and has no switch against it. The cards of its pictures say so; the app asks it nothing else.
+- Names and words of hidden layers are layers all the same, and a wish may be about them (“show the badge”). They go as the card says.

@@ -842,6 +842,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askRoad/neverSaved.ts',
     'src/lib/automation/askRoad/noPainter.ts',
     'src/lib/automation/askRoad/fewerThanAsked.ts',
+    'src/lib/automation/askRoad/photosOf.ts',
     'src/lib/automation/askRoad/plainlyNot.ts',
     'src/lib/automation/askRoad/shapeAsked.ts',
     'src/lib/automation/askRoad/wishWritten.ts',

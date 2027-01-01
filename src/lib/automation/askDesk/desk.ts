@@ -66,7 +66,7 @@ const isResult = (name: string, { facts }: KeptPicture): boolean => !facts.isMas
 /** A picture that was saved and not kept lies here all the same, under the name of its file: nobody drops it. */
 const asKept = (results: readonly ProgramBoxResult[]): ProgramBoxResult[] => results.flatMap((one, n): ProgramBoxResult[] => {
   if (one.kind !== 'picture' || nameOfOut(one.name) !== null) return [one];
-  const name = savedName(one.name), said: KeptSaid = { is: 'picture', facts: { left: 0, top: 0, savedAs: one.name } };
+  const name = savedName(one.name), said: KeptSaid = { is: 'picture', facts: { left: 0, top: 0, savedAs: one.name, ...(one.quality === null ? {} : { quality: one.quality }) } };
   return [{ kind: 'file', name: outName(name, n + 1, 'json'), bytes: new TextEncoder().encode(JSON.stringify(said)) }, { ...one, name: outName(name, n + 1, 'png') }];
 });
 const plain = (name: string): string => name.replace(/\.(?:png|jpe?g|webp|tiff?|json)$/iu, '');
