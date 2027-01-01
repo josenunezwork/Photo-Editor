@@ -337,16 +337,22 @@ it.each([
 ])('a wish hands over the picture that somebody still looks at %s, and the same command goes on with it', async (_, why, word) => {
   const late = new AbortController(), clock = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(late.signal), asked: string[] = [], one = fresh(), { hands, here, said: told } = one, usual = hands.askerFor('key', 1, '', null);
   const press = (): void => { if (why === 'It was stopped') one.halt.abort(new Error('Stopped.')); else late.abort(new DOMException('', 'TimeoutError')); };
-  const asking = (isStopped: boolean): typeof hands => ({ ...hands, signal: isStopped ? hands.signal : new AbortController().signal, askerFor: () => ({ ...usual, ask: async (question, signal) => { asked.push(question.for); if (isStopped && question.for !== 'steer') { press(); signal.throwIfAborted(); } return usual.ask(question, signal); } }) });
+  const asking = (isStopped: boolean): typeof hands => ({ ...hands, signal: isStopped ? hands.signal : new AbortController().signal, askerFor: () => ({ ...usual, ask: async (question, signal) => {
+    asked.push(question.for);
+    if (isStopped && question.for !== 'steer') { press(); signal.throwIfAborted(); }
+    const answer = await usual.ask(question, signal);
+    // Its first line breaks. That is mended, too, and is no fault that was found in the picture.
+    return asked.length === 1 ? { ...answer, text: '```js\nphoto.lighter(0.3)\n```' } : answer;
+  } }) });
   try {
     expect(await said(askWish({ ...WISH, yes: true, mostUsd: 1 }, asking(true)))).toMatch(word);
   } finally { clock.mockRestore(); }
   const first = pictures(here, 'out/wish'), doubt = `${why} before anybody had finished checking it.`;
   expect([first.length, runOf(here, 'out/wish').photos]).toMatchObject([1, [{ state: 'check', files: first, why: doubt }]]);
   expect(told).toEqual(expect.arrayContaining([`Look at ${first[0]!}: ${doubt}`, 'It cost 2 cents on your API key.']));
-  // The line has its answer and is not asked for again; the picture is the same one, and now it is checked.
+  // Both lines have their answers and are not asked for again; the picture is the same one, and now it is checked.
   expect(await askWish({ ...WISH, yes: true, mostUsd: 1 }, asking(false))).toEqual({ good: 1, check: 0, left: 0 });
-  expect([asked.filter((what) => what === 'steer').length, pictures(here, 'out/wish')]).toEqual([1, first]);
+  expect([asked.filter((what) => what === 'steer').length, pictures(here, 'out/wish')]).toEqual([2, first]);
 });
 
 // A question that was broken off is asked again, and one that has its answer is not.

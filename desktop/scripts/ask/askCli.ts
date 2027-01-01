@@ -14,7 +14,7 @@ import { rmSync } from 'node:fs';
 
 import { deskToolsName } from '../askHarness/pyDeskToolsName';
 import { lateTools } from '../pydesk/deskToolsPort';
-import { oncePressed } from './askHands';
+import { oncePressed, pressHeard } from './askHands';
 import { takeKey } from './askKey';
 import { forTerminal, rowText } from './askPlain';
 import { askedIn, helpText, Sentence } from './askWords';
@@ -49,6 +49,7 @@ try {
     if (check + left > 0) process.exitCode = 2;
   }
 } catch (error) {
+  await pressHeard();
   lastWord(forTerminal(error instanceof Sentence ? error.message : halt.signal.aborted ? stopped : 'Something went wrong that this command did not expect. Run it again.'));
   process.exitCode = 1;
 }

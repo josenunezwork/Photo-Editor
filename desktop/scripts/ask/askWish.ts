@@ -88,7 +88,7 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
               if (isDone && answer.say) told.say(answer.say);
               const anew = isDone ? setAnewSaid(results) : null;
               if (anew) told.say(anew);
-              if (keep && isDone && !isCutOff) {
+              if (keep && isDone) {
                 const [own] = declared?.recipes.values() ?? [], right = new Set(record.rows().flatMap(({ name, state }) => (state === 'good' ? [name] : [])));
                 const worked = await provedAs({ line: program, declared: isRecord(own) && typeof own.program === 'string' ? { program: own.program, knobs: own.knobs } : null, front: asked.front, wish: asked.wish, today: hands.today(), given: { ...some, names: todo }, photos: files.photos, box, tools, signal, right });
                 if ('why' in worked) told.say(`What was worked out holds for these photos alone, so it is not proposed as a recipe. ${worked.why}`); else await keep([worked]);
