@@ -35,8 +35,9 @@ Two conditions came after the second run, and both only narrow the rule. They co
 ## What was tried and is not here
 
 - **A drawn line over the edge**, as of a ring or a scribble: 7 more of the 192. It also takes the wire handle of a bucket for a drawn line, so it stays out.
-- **A second outline from a stronger cutter.** It left 56 of the 156 marks out that the usual one took in, but it also lost a
-  twentieth or more of the product in 34 of 192 photos. The difference between both outlines is no sign of a mark by itself.
+- **A second outline from a stronger cutter.** It left 56 of the 156 marks out that the usual one took in. But in 19 of 192
+  photos it cut out the mark and dropped most of the product, and in 15 more it kept less than the usual outline holds, which may
+  also be a better outline. The difference between both is no sign of a mark by itself.
 
 ## Known limits
 
