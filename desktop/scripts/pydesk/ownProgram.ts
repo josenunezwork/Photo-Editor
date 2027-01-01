@@ -127,7 +127,7 @@ function troubleOf({ calls, finished, stayed = [], why }: CellResult): string | 
 
 interface Saved extends Required<Pick<OwnTry, 'changed' | 'stayed'>> { readonly taken: readonly string[] }
 /** Writes what a program saved anew where the person gets it from: each file by where it lies and the name that it is to have. What may not go to a person, or cannot be written anew, stays where it is and takes no other with it. */
-export async function takeSaved(files: readonly (readonly [from: string, name: string])[], to: string, signal: AbortSignal): Promise<Saved> {
+export async function takeSaved(files: readonly (readonly [from: string, name: string])[], to: string, signal?: AbortSignal): Promise<Saved> {
   const taken: string[] = [], stayed: string[] = [], changed: string[] = [], waiting = files.entries(), all: Awaited<ReturnType<typeof takeForPerson>>[] = [];
   // Three side by side: the packing of each works beside the others, and more of them would fill the memory. Layered files wait for each other (anewLayered.ts).
   await Promise.all([1, 2, 3].map(async () => { for (const [n, [from, name]] of waiting) all[n] = await takeForPerson(from, join(to, name), signal); }));
@@ -293,24 +293,25 @@ export interface HandedFile { readonly name: string; readonly path: string }
 /**
  * All that the program behind the result of a wish (oneGo.ts) saved. `isStraight`: each of its stages ran once and nothing else did, so its folder is as it left it. Else other tries may have
  * written over its files, and it runs once more in a folder of its own, with its costly calls out of the store. `files`: the result, as it was looked at; `beside`: all else, which nobody looked at.
+ * At the person's Stop nothing runs any more, and what is there is written out for them all the same.
  */
-export async function handedBy(ask: OwnFolder & Pick<OwnProgram, 'signal'>, { files, isStraight, note, program }: { readonly program: readonly ProgramStage[]; readonly files: readonly string[]; readonly note: string; readonly isStraight: boolean }): Promise<{ readonly files: readonly HandedFile[]; readonly beside: readonly HandedFile[]; readonly stayed: readonly string[]; readonly changed: readonly string[]; /** Where what stayed lies. */ readonly work: string }> {
+export async function handedBy(ask: OwnFolder & Pick<OwnProgram, 'signal'>, { files, isStraight, note, program }: { readonly program: readonly ProgramStage[]; readonly files: readonly string[]; readonly note: string; readonly isStraight: boolean }): Promise<{ readonly files: readonly HandedFile[]; readonly beside: readonly HandedFile[]; readonly stayed: readonly string[]; readonly changed: readonly string[]; /** Where what stayed lies. */ readonly work: string; /** What it saved beside the result could not be made again. */ readonly isPart: boolean }> {
   const seen = new Map(files.map((path) => [basename(path), path])), work = join(ask.folder, 'work');
   const straight = async (): Promise<Pick<OwnTry, 'beside' | 'changed' | 'files' | 'folder' | 'stayed'>> => {
-    const folder = join(ask.folder, 'handed'), { beside, files, more } = await savedFor(work, [...seen.keys()], note, ask.signal), home = await realpath(work), isTaken = (name: string): boolean => all.taken.includes(name);
-    const all = await takeSaved([...files, ...beside].map((name) => [seen.get(name) ?? join(home, name), name]), folder, ask.signal);
+    const folder = join(ask.folder, 'handed'), { beside, files, more } = await savedFor(work, [...seen.keys()], note), home = await realpath(work), isTaken = (name: string): boolean => all.taken.includes(name);
+    const all = await takeSaved([...files, ...beside].map((name) => [seen.get(name) ?? join(home, name), name]), folder);
     return { folder, files: files.filter(isTaken), beside: beside.filter(isTaken), changed: all.changed, stayed: [...all.stayed, ...more] };
   };
   /** Other tries ran after it: what it saved beside its result is made again, and the result is the one that was looked at. */
-  const again = async (): Promise<Pick<OwnTry, 'beside' | 'changed' | 'files' | 'folder' | 'stayed'>> => {
-    const folder = join(ask.folder, 'handed/looked-at'), one = (await runOwnProgram({ ...ask, folder: join(ask.folder, 'handed'), store: join(ask.folder, 'store'), program, name: 'program.py', isUnmeasured: true }).catch((error: unknown) => { if (ask.signal.aborted) throw error; return null; }))?.made;
-    const wanted = one?.files ?? [...seen.keys()], own = await takeSaved(wanted.flatMap((name) => { const path = seen.get(name); return path ? [[path, name] as const] : []; }), folder, ask.signal), beside = (one?.beside ?? []).filter((name) => !seen.has(name));
+  const again = async (): Promise<Pick<OwnTry, 'beside' | 'changed' | 'files' | 'folder' | 'stayed'> & { readonly isPart: boolean }> => {
+    const folder = join(ask.folder, 'handed/looked-at'), one = ask.signal.aborted ? null : (await runOwnProgram({ ...ask, folder: join(ask.folder, 'handed'), store: join(ask.folder, 'store'), program, name: 'program.py', isUnmeasured: true }).catch(() => null))?.made;
+    const wanted = one?.files ?? [...seen.keys()], own = await takeSaved(wanted.flatMap((name) => { const path = seen.get(name); return path ? [[path, name] as const] : []; }), folder), beside = (one?.beside ?? []).filter((name) => !seen.has(name));
     const others = [...wanted.filter((name) => !seen.has(name)), ...beside], isOther = (told: string): boolean => ![...seen.keys()].some((name) => told.startsWith(`${name} (`));
     for (const name of others) await layOver(join(one!.folder, name), join(folder, name));
-    return { folder, files: wanted.filter((name) => own.taken.includes(name) || others.includes(name)), beside, changed: [...own.changed, ...(one?.changed ?? []).filter(isOther)], stayed: [...own.stayed, ...(one?.stayed ?? []).filter(isOther)] };
+    return { folder, files: wanted.filter((name) => own.taken.includes(name) || others.includes(name)), beside, isPart: !one, changed: [...own.changed, ...(one?.changed ?? []).filter(isOther)], stayed: [...own.stayed, ...(one?.stayed ?? []).filter(isOther)] };
   };
-  const { beside, changed = [], files: names, folder, stayed = [] } = isStraight ? await straight() : await again(), at = (name: string): HandedFile => ({ name, path: join(folder, name) });
-  return { files: names.map(at), beside: beside.map(at), stayed, changed, work: isStraight ? work : join(ask.folder, 'handed/work') };
+  const { beside, changed = [], files: names, folder, isPart, stayed = [] } = isStraight ? { ...await straight(), isPart: false } : await again(), at = (name: string): HandedFile => ({ name, path: join(folder, name) });
+  return { files: names.map(at), beside: beside.map(at), stayed, changed, isPart, work: isStraight || isPart ? work : join(ask.folder, 'handed/work') };
 }
 
 /** What to look at: a file, or what a program left in memory, by its name or as Python says it: `cut.rgba`. */

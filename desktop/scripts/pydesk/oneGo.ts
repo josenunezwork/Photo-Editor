@@ -47,7 +47,11 @@ export interface OneGoEnd {
   readonly doubts: readonly string[];
   /** What the program wants to know of the person; then nothing was made. */
   readonly question: string | null;
+  /** There is a result, and the person's Stop or the end of the time came before anybody was done with it: a doubt says so. */
+  readonly isCutOff?: true;
 }
+/** What ended a run from outside, for the person. */
+export const endedBy = ({ reason }: AbortSignal): string => (reason instanceof DOMException && reason.name === 'TimeoutError' ? 'The time was over' : 'It was stopped');
 export interface GoRecord {
   readonly is: 'creative-gates-one-go';
   readonly version: 1;
@@ -249,7 +253,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     }
   };
 
-  let best: Made | null = null, judged: Judged | null = null;
+  let best: Made | null = null, judged: Judged | null = null, isByLook = false;
   const go = async (eye: Awaited<ReturnType<typeof openResultEye>>): Promise<OneGoEnd> => {
     const words = await Promise.all(texts.map(async (path) => wordsOf(basename(path), await readFile(path, 'utf8'))));
     const given = eye.photos.flatMap(({ name, says, view }): Said[] => [`Given: ${name} (${says}):`, { jpeg: view }]);
@@ -258,7 +262,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     const program = programIn(await write('program', first)) ?? programIn(await write('program', [...first, `${NO_BLOCK} Write the program as one whole block, shorter.`]));
     if (program === null) throw new Refused('No program came back.');
     best = await runProgram(stagesOf(program));
-    const isByLook = (redoFor ?? (writer === 'lead' ? 'look' : 'code')) === 'look';
+    isByLook = (redoFor ?? (writer === 'lead' ? 'look' : 'code')) === 'look';
     const measuredOf = async (made: Made): Promise<Measured> => {
       onStep(isByLook ? 'The result is measured and looked at' : 'The result is measured');
       const raw = await eye.measure(wish, made);
@@ -267,7 +271,8 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     /** The look costs answers: where it moves nothing, it waits for the result that stands. */
     const held = async (made: Made): Promise<{ readonly measured: Measured; readonly judged: Judged }> => {
       const measured = await measuredOf(made);
-      return { measured, judged: isByLook ? await eye.look(wish, made, measured, signal) : { ...measured, unseen: null } };
+      // What code found of the first result is told also where the look at it is cut off.
+      return { measured, judged: isByLook ? await eye.look(wish, made, measured, signal).catch((error: unknown) => { if (signal.aborted) judged ??= { ...measured, unseen: 'Nobody could look at the result.' }; throw error; }) : { ...measured, unseen: null } };
     };
     /** A doubt is mended only if both say so, the look at the new result and the two beside each other: so they go side by side, and the long one ends where the short one has said no. */
     const heldBeside = async (older: Made, newer: Made, finding: Finding): Promise<{ readonly measured: Measured; readonly judged: Judged | null }> => {
@@ -313,11 +318,12 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     const eye = await openResultEye({ folder: join(folder, 'eye'), photos, signal, store: join(folder, 'store'), tools, ...own }, ask, photoNames);
     let end: OneGoEnd;
     try { end = await go(eye); } catch (error) {
-      const made = best as Made | null, seen = judged as Judged | null;
-      if (signal.aborted || (!made && !(error instanceof Refused))) throw error;
+      const made = best as Made | null, seen = judged as Judged | null, known = seen ?? { findings: [], unseen: 'Nobody could look at the result.', notSeen: [], broken: [], facts: [] };
+      if (!made && (signal.aborted || !(error instanceof Refused))) throw error;
       // What was made is handed over, whatever broke off the rest.
       if (made) record.brokeOff = error instanceof Error ? error.message : String(error);
-      end = made ? endOf(made, seen ?? { findings: [], unseen: 'Nobody could look at the result.', notSeen: [], broken: [], facts: [] }, seen ? 'The mending broke off before its end.' : '') : { end: 'refused', files: [], note: (error as Refused).message, doubts: [], question: (error as Refused).question };
+      if (made && signal.aborted) end = { ...endOf(made, { ...known, unseen: null }, `${endedBy(signal)} before ${isByLook && known.unseen === null ? 'it was mended to the end' : 'anybody had finished checking it'}.`), isCutOff: true };
+      else end = made ? endOf(made, known, seen ? 'The mending broke off before its end.' : '') : { end: 'refused', files: [], note: (error as Refused).message, doubts: [], question: (error as Refused).question };
     } finally { await eye.close(); }
     const made = best as Made | null, seen = judged as Judged | null;
     if (made) { record.program = made.program; record.goals = made.goals; }
