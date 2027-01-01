@@ -241,6 +241,15 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
     expect((await one.run('import time\nmuch = np.ones(60_000_000)\ntime.sleep(20)', { mb: 300 })).stopped).toBe('memory');
   });
 
+  it('watches the memory between two cells, too', async () => {
+    const one = await desk();
+    await one.run("import os, threading, time\nopen('pid', 'w').write(str(os.getpid()))\ndef eat():\n    global much\n    time.sleep(0.3); much = np.ones(60_000_000); time.sleep(60)\nif not os.path.exists('../again'): threading.Thread(target=eat).start()", { mb: 300 });
+    const pid = Number(readFileSync(join(at, 'request/work/pid'), 'utf8'));
+    writeFileSync(join(at, 'request/again'), '');
+    await vi.waitFor(() => { expect(isThere(pid)).toBe(false); }, { timeout: 4000 });
+    expect((await one.run('print(1)')).again?.cells).toEqual([1]);
+  });
+
   it('gives a cut-out as the picture that programs take it for, and what is worked out from it as an ordinary array', async () => {
     const one = await desk(), { printed, why } = await one.run(`
 photo = np.zeros((40, 60, 4), np.uint8); photo[..., 3] = 255; photo[:, :30, 0] = 200

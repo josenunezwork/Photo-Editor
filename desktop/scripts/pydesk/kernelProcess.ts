@@ -83,10 +83,12 @@ function faultsOf(value: unknown): readonly EndFault[] {
 }
 const ownFault = ({ at, certain, check, line, numbers, tool, why }: EndFault): OwnFault => ({ tool, line, check, why, at, numbers, certain });
 
-/** In MB, or null where the process is gone. */
-const memoryOf = (pid: number): Promise<number | null> => new Promise((done) => {
-  execFile('/bin/ps', ['-o', 'rss=', '-p', pid.toString()], (error, said) => { const kb = Number(said.trim()); done(error || !kb ? null : kb / 1024); });
-});
+const said = (command: string, ...args: readonly string[]): Promise<string> => new Promise((done) => { execFile(command, args, (error, text) => { done(error ? '' : text); }); });
+/** In MB, or null where the process is gone. `footprint` also counts what a full Mac has pressed together or written to its disk, and `ps`, where that gives no answer, only what lies in memory right now. */
+async function memoryOf(pid: number): Promise<number | null> {
+  const bytes = Number(/Footprint: (\d+) B/u.exec(await said('/usr/bin/footprint', '-f', 'bytes', '-p', pid.toString()))?.[1] ?? 0) || Number((await said('/bin/ps', '-o', 'rss=', '-p', pid.toString())).trim()) * 1024;
+  return bytes ? bytes / 1024 ** 2 : null;
+}
 
 /** Runs only while the cell itself works. */
 function workClock(most: number, onOver: () => void): { readonly goOn: () => void; readonly rest: () => number } {
@@ -119,6 +121,15 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
   // It may end while something is written to it; `close` says so.
   child.stdin.on('error', () => undefined);
   const tell = (message: Message, blocks?: readonly Uint8Array[]): void => { for (const part of writtenMessage(message, blocks)) child.stdin.write(part); };
+  let most = Infinity, isLooking = false, ticks = 0, stopCell: ((why: Stopped) => void) | null = null;
+  // Also between two cells, where a thread may go on, though not as often: the app may wait there for minutes.
+  const looks = setInterval(() => {
+    ticks += 1;
+    if (isLooking || (!stopCell && ticks % 4)) return;
+    isLooking = true;
+    void memoryOf(child.pid!).then((mb) => { isLooking = false; if (mb !== null && mb > most) (stopCell ?? halt)('memory'); });
+  }, LOOK_MS);
+  void gone.then(() => { clearInterval(looks); });
   const reason = (): string => [broken, beside.trim()].filter(Boolean).join('\n') || 'The Python ended by itself.';
 
   await new Promise<void>((done, fail) => {
@@ -139,16 +150,12 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
     }),
     run: (cell, code, limits, serve, isStage = false) => new Promise((done) => {
       const views: CellView[] = [], serving = new AbortController();
-      let left: StageLeft | null = null, printed = '', stopped: Stopped = 'crash', sent: ((blocks: readonly Block[]) => void) | null = null, isLooking = false, isServing = false;
+      let left: StageLeft | null = null, printed = '', stopped: Stopped = 'crash', sent: ((blocks: readonly Block[]) => void) | null = null, isServing = false;
       const stop = (why: Stopped): void => { stopped = why; void kill(); }, clock = workClock(limits.ms, () => { stop('time'); });
-      const looks = setInterval(() => {
-        if (isLooking) return;
-        isLooking = true;
-        void memoryOf(child.pid!).then((mb) => { isLooking = false; if (mb !== null && mb > limits.mb && !serving.signal.aborted) stop('memory'); });
-      }, LOOK_MS);
+      most = limits.mb; stopCell = stop;
       const end = (of: Pick<CellEnd, 'stopped' | 'why'> & Partial<CellEnd>): void => {
         const ms = clock.rest();
-        clearInterval(looks); hear = null; leave = null; serving.abort();
+        stopCell = null; hear = null; leave = null; serving.abort();
         done({ printed, views, ms, goals: null, asked: null, look: null, finished: null, steps: [], stepsEnd: [], left, ...of });
       };
       leave = () => {
