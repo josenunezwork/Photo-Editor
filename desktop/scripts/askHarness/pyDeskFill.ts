@@ -27,7 +27,7 @@ import { areaOf, asPicture, bytesOf, isMaskOf, maskIn } from './pyDeskPictures';
 const MADE = 2;
 
 type Fill = ReturnType<typeof fillWith>;
-/** What speaks against a filling, how much, and where in the photo; a guess has no place. */
+/** What speaks against a filling, how much, and where in the photo. Under 1 it is a word about it and no fault (python/cg/clearing.py); a guess has no place. */
 interface Against { readonly why: string; readonly much: number; readonly at: readonly number[] | null }
 interface Filled { readonly made: Pixels; readonly against: Against | null }
 const GUESSED: Against = { why: 'what lay behind is only guessed', much: 0.5, at: null };

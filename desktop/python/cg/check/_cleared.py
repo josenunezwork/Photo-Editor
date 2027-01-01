@@ -6,6 +6,7 @@ import numpy as np
 
 from .. import left_over, shades
 from . import _fill, _patches, _rest
+from ._grain import smeared
 from ._pixels import box_of, cover_of, on_gray, up_to_1
 from ._result import Fault, at, result
 from ._seams import Rim, line_along, repeated, step_along
@@ -21,6 +22,9 @@ STANDS_OUT, FEW = 20, 12
 """Pixels that were left of a thing differ so much from what lies around them, and so many are seen."""
 BEHIND, ENDS = (15, 18, 21), 0.3
 """So many cells behind the spot where an edge comes up to the rim it is looked for again; with less than such a share of its step it ends there."""
+SMEARED = 2
+"""How strong a smear is: it lies over most of the place, so it shows more than a filling that has the grain of the ground and lacks its pattern."""
+LEFT = {'shadow': 'Its shadow still stands', 'part': 'A part was left out of the mask'}
 
 
 @dataclass
@@ -143,24 +147,29 @@ def rest(before, after, mask, kept=None):
     left = _left_standing(before, after, cover if kept is None else np.where(cover_of(kept, before, 'kept') > 127, 0, cover).astype(np.uint8))
     if left:
         faults.append(Fault('left over', f'A piece of it still stands{at(left)}, as a line or some specks: fill that place again, a little wider.', left))
-    still, out = shades.standing(near.after, near.mask, near.before), _left_out(near, None if kept is None else cover_of(kept, before, 'kept'))
-    # What is known for a shadow is no piece of the thing besides.
-    if out and not (still and inside(out, still) > 0.5):
+    still, out = shades.beside(near.after, near.mask, near.before), _left_out(near, None if kept is None else cover_of(kept, before, 'kept'))
+    # What is told of a shadow is not told once more as a piece of the thing.
+    if out and not (still and inside(out, still[1]) > 0.5):
         faults.append(Fault('left out', left_over.said(near.own(out)), near.own(out)))
     if still:
-        faults.append(Fault('shadow', f'Its shadow still stands{at(near.own(still))}: mark it, too, and nothing else that stands there.', near.own(still)))
+        what, place = still[0], near.own(still[1])
+        faults.append(Fault(what, f'{LEFT[what]}{at(place)}: mark it, too, and nothing else that stands there.', place))
     return result([*own.faults, *faults], own.why, own.numbers)
 
 
 def fill(before, after, mask, stays=None):
-    """Whether a filled place goes on as the ground around it: no long edge that breaks in it, no patch, no step of light or color and no thin line along its rim, no piece laid again and again, no thing beside it touched.
+    """Whether a filled place goes on as the ground around it: no long edge that breaks in it, no patch, no smear, no step of light or color and no thin line along its rim, no piece laid again and again, no thing beside it touched.
     `mask`: the filled place; `stays`: a mask of what was held out of it. It is measured on a copy with a long side of 1400 at most.
     Numbers: `rough`, its hard edges that go on from nothing, in lengths of the place; `strange`, how many times stranger than bare ground, None where there is none to compare."""
-    own = _fill.fill(before, after, mask, stays)
-    near = _near(on_gray(before), on_gray(after), cover_of(mask, before))
+    own, cover = _fill.fill(before, after, mask, stays), cover_of(mask, before)
+    before, after = on_gray(before), on_gray(after)
+    near = _near(before, after, cover)
     if not near:
         return own
     faults, places = [], _places(near)
+    smear = smeared(after, (cover > 255 * SOME) * np.uint8(255))
+    if smear:
+        faults.append(Fault('grain', f'The filling is smeared{at(smear)}: it has not the grain of the ground around it. Lay a piece of the same ground from beside it there, with a soft edge.', smear, SMEARED))
     rims = [Rim(near.after, place, near.rim | place) for place in places]
     steps, thin = [step for step in map(step_along, rims) if step], next((box for box in map(line_along, rims) if box), None)
     if steps:

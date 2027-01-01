@@ -33,6 +33,8 @@ def colored(light, tint=(1.0, 0.86, 0.72)):
 WALL = colored(170 + 0.1 * XS - 0.08 * YS + grain(5, 1.2))
 BOARDS = colored(np.where(YS % 40 < 2, 90, 150 + 12 * np.sin(YS // 40 * 2.1)) + grain(7, 1.4))
 SAND = colored(150 + grain(9, 1.2) + grain(5, 9))
+GLAZE = colored(190 + 0.05 * XS + grain(5, 0.8) - 45 * (grain(1, 1.4) > 2.3))
+LETTERS = cv2.putText(np.zeros((HIGH, WIDE), np.uint8), 'GOOD', (70, 170), cv2.FONT_HERSHEY_DUPLEX, 3.6, 1, 13).astype(np.float32)
 SKY = colored(120 + 110 * np.exp(-((XS - 290) ** 2 + (YS - 210) ** 2) / 2 / 110 ** 2), (1.0, 0.95, 0.85))
 
 
@@ -42,6 +44,15 @@ def dimmed(ground, shade=SHADOW, much=0.6):
 
 def standing(ground, place, color=(40, 70, 160)):
     return np.where(place[..., None] > 0.5, np.array([*color, 255], np.uint8), ground)
+
+
+def in_rows(photo, place):
+    """Filled from both sides, each row from its own row."""
+    out, goes = photo.copy(), near(place, 2)
+    for y in np.flatnonzero(goes.any(axis=1)):
+        for c in range(3):
+            out[y, goes[y], c] = np.interp(np.flatnonzero(goes[y]), np.flatnonzero(~goes[y]), photo[y, ~goes[y], c])
+    return out
 
 
 def near(place, by):
@@ -103,9 +114,11 @@ class Clearing(unittest.TestCase):
     def test_a_piece_of_the_shadow_that_was_left_is_told_also_away_from_the_foot(self):
         photo = standing(dimmed(WALL), THING)
         rest = np.where((XS > 250)[..., None], dimmed(WALL), WALL)
-        told = [one for one in check.rest(photo, rest, THING).faults if one.kind == 'shadow']
-        self.assertEqual(len(told), 1)
+        told = [one for one in check.rest(photo, rest, THING).faults if one.kind in ('shadow', 'part')]
+        self.assertEqual([one.kind for one in told], ['part'])
         self.assertGreater(told[0].box[0], 240)
+        # It may be a piece of the thing as well, and then the word shadow sends somebody the wrong way.
+        self.assertRegex(told[0].why, r'^A part was left out of the mask at \(\d+, \d+, \d+, \d+\): mark it, too')
 
     def test_what_stands_beside_the_thing_stays_to_the_pixel(self):
         # A black phone, a red box, a green tin, a piece of a blue bag with a hole in it, a dark and a gray ball, a second block, and one that touches the thing.
@@ -181,6 +194,31 @@ class Clearing(unittest.TestCase):
                 self.assertFalse(made.ok)
                 good, _ = self.cleared(photo, DISC, ground)
                 self.assertTrue(good.ok, good.why)
+
+    def test_a_guess_is_a_word_about_a_fine_place_and_no_fault(self):
+        guess = {'why': 'what lay behind is only guessed', 'much': 0.5, 'at': None}
+        made, asked = self.cleared(standing(GLAZE, LETTERS), LETTERS, GLAZE, shadow=False, exact=lambda photo, mask: (GLAZE, guess))
+        self.assertEqual((made.ok, asked), (True, ['light', 'exact']))
+        self.assertRegex(made.why, r'goes on out of what lies around the place\. What lay behind is only guessed\.$')
+        np.testing.assert_array_equal(made, GLAZE)
+
+    def test_a_smear_shows_and_of_two_fillings_the_one_with_the_grain_of_the_ground_is_given(self):
+        lacks = only_light(WALL, DISC)[1]
+        for name, ground, place in (('glaze', GLAZE, LETTERS), ('sand', SAND, LETTERS), ('boards', BOARDS, DISC)):
+            photo = standing(ground, place)
+            for smear in (in_rows(photo, place), np.where(near(place, 2)[..., None], cv2.GaussianBlur(ground, (0, 0), 6), ground)):
+                with self.subTest(ground=name):
+                    made, _ = self.cleared(photo, place, ground, shadow=False, light=lambda photo, mask, by=smear: (by, lacks), exact=lambda photo, mask, by=ground: (by, None))
+                    self.assertTrue(made.ok, made.why)
+                    np.testing.assert_array_equal(made, ground)
+                    # The other way round the one with the right grain stands, too, though the app says what it lacks.
+                    made, _ = self.cleared(photo, place, ground, shadow=False, light=lambda photo, mask, by=ground: (by, lacks), exact=lambda photo, mask, by=smear: (by, None))
+                    np.testing.assert_array_equal(made, ground)
+                    # A program that fills by itself hears it, and what to do.
+                    self.assertRegex(check.fill(photo, smear, place).why, r'The filling is smeared at \(\d+.* Lay a piece of the same ground from beside it there, with a soft edge\.')
+        # Plain ground has no grain to miss, and a row on it is as good as anything.
+        plain = colored(170 + 0.1 * XS - 0.08 * YS)
+        self.assertTrue(check.fill(standing(plain, DISC), in_rows(standing(plain, DISC), DISC), DISC).ok)
 
     def test_a_line_of_the_thing_that_was_left_shows(self):
         photo, line = standing(SAND, DISC), (np.abs(np.hypot((XS - 200) / 1.3, YS - 150) - 48) < 0.6) & (YS < 130)
@@ -277,9 +315,10 @@ class Clearing(unittest.TestCase):
         for much, is_drawn in ((1.4, True), (1.6, False)):
             both, _, _ = self.drawn(photo, DISC, BOARDS, BOARDS, judge={'why': 'it shows', 'much': much, 'at': None}, around=lambda photo, mask: (BOARDS, {'why': 'it shows', 'much': 1, 'at': None}))
             self.assertEqual((both.ok, clearing.DREW in both.why), (False, is_drawn), both.why)
-        # The app's own judge is heard, too.
-        doubted, _, _ = self.drawn(photo, DISC, BOARDS, BOARDS, judge={'why': 'what lay behind is only guessed', 'much': 0.1, 'at': None}, **first)
-        self.assertEqual((doubted.ok, doubted.why), (False, f'{clearing.DREW} What lay behind is only guessed. {clearing.SHOWS}'))
+        # The app's own judge is heard, too: a fault, and a word that is none.
+        for why, much, said in (('the pattern of the ground is missing in it', 1, f' {clearing.SHOWS}'), ('what lay behind is only guessed', 0.5, '')):
+            judged, _, _ = self.drawn(photo, DISC, BOARDS, BOARDS, judge={'why': why, 'much': much, 'at': None}, around=lambda photo, mask: (np.where(near(mask, 4)[..., None], worse, photo), None))
+            self.assertEqual((judged.ok, judged.why), (not said, f'{clearing.DREW} {why[0].upper()}{why[1:]}.{said}'))
         # Without that model the other ways follow, and where the first is fine it is not asked.
         rest, asked = self.cleared(photo, DISC, BOARDS, **first)
         self.assertEqual((rest.ok, asked), (True, ['even', 'around', 'light', 'exact']))
