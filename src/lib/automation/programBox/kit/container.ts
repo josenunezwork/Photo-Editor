@@ -251,3 +251,7 @@ export function joinPsd(parts: PsdParts): Uint8Array {
   }, 2, long);
   return into.bytes(picture).done();
 }
+
+/** The most the reader of whole files takes: 2 GB of pixels, and no side over that of a .psd. Pixels that are read where they lie pass it by, so a size beyond this goes to it and is refused there. */
+const MOST_SIDE = 30_000, MOST_PIXELS = 2 ** 29;
+export const isReadWhereItLies = (width: number, height: number): boolean => width > 0 && height > 0 && width <= MOST_SIDE && height <= MOST_SIDE && width * height <= MOST_PIXELS;
