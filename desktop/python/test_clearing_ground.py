@@ -131,6 +131,15 @@ class Ground(unittest.TestCase):
         self.assertEqual((made.ok, int(made[140, 200, 0])), (False, int(WATER[140, 200, 0]) + 6))
         self.assertRegex(made.why, r'The edge of the filled place shows at \(\d+')
 
+    def test_the_light_of_a_ground_with_a_pattern_is_laid_alone_only_where_all_else_shows_more(self):
+        shows = lambda ground, much: lambda photo, mask: (ground, {'why': 'it shows', 'much': much, 'at': None})
+        for much, ways in ((2.4, ['around', 'exact']), (3.6, ['around', 'exact', 'light'])):
+            made, asked = cleared(standing(WOOD, THING), WOOD, around=shows(WOOD, much), exact=shows(WOOD, much))
+            self.assertEqual((made.ok, asked), (False, ways), made.why)
+        # On calm ground it comes before the other, and where it does not show nothing else is tried.
+        made, asked = cleared(standing(WATER, THING), WATER, around=shows(WATER, 1), light=lambda photo, mask: (WATER, None))
+        self.assertEqual((made.ok, asked), (True, ['around', 'light']), made.why)
+
     def test_how_surely_a_filling_shows_is_not_how_much_of_it_is_wrong(self):
         # A wide field of another color that comes up softly shows a little less than a faint box does, and is farther from the ground.
         inside = cv2.distanceTransform(near(THING, 4).astype(np.uint8), cv2.DIST_L2, 5)[..., None]

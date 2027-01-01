@@ -18,7 +18,7 @@ class Model(Clears):
         self.assertEqual((good.ok, asked, len(given), good.why), (True, ['around'], 1, clearing.DREW))
         np.testing.assert_array_equal(good, BOARDS)
         # Where both show the other ways are tried, too, and the best one stands, and says so.
-        every = ['around', 'light', 'exact']
+        every = ['around', 'exact']
         for made, is_drawn in ((worse, False), (dimmed(BOARDS, whole, 0.07), True)):
             both, asked, _ = self.drawn(photo, DISC, BOARDS, made, exact=first['around'], **first)
             self.assertEqual((both.ok, asked, clearing.DREW in both.why), (False, every, is_drawn), both.why)
@@ -41,7 +41,7 @@ class Model(Clears):
             self.assertEqual((judged.ok, judged.why), (not said, f'{clearing.DREW} {why[0].upper()}{why[1:]}.{said}'))
         # Without that model the other ways follow, and where the first is fine it is not asked.
         rest, asked = self.cleared(photo, DISC, BOARDS, **first)
-        self.assertEqual((rest.ok, asked), (True, ['around', 'light', 'exact']))
+        self.assertEqual((rest.ok, asked), (True, ['around', 'exact']))
         fine, asked, given = self.drawn(photo, DISC, BOARDS, worse, around=lambda photo, mask: (BOARDS, None))
         self.assertEqual((fine.ok, asked, given), (True, ['around'], []))
 

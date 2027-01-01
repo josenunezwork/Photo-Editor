@@ -8,6 +8,7 @@ import numpy as np
 from . import edges, groundfill, left_over, selfcheck, shades
 from .asked import asked, made, packed, picture_of
 from .check._cleared import is_plain
+from .check._patches import shows_bare
 from .check._pixels import strips
 from .pictures import mask as held
 from .pictures import picture
@@ -23,6 +24,8 @@ FAULT, HALF = 1, 0.5
 """From so much on what the app says of a filling is a fault. Less is a word about it, as that it is a guess: another way is still tried, and where nothing else is seen the place is fine.
 How strong a fault is says how surely it shows, and not how much of the place is wrong. So less than half a fault between two fillings that show says nothing, and the one that came first stands. That of the fill model comes before all others, also before one that shows nothing: it was the nearer one to the ground that had lain there."""
 
+BARE = 2.5
+"""So much at least speaks against the light of the ground alone where that shows (`ONLY_LIGHT` in desktop/scripts/askHarness/pyDeskFill.ts)."""
 
 @told
 def clear(img, mask, shadow=True):
@@ -118,10 +121,15 @@ class _Place:
         yield from self._as_marked()
 
     def _as_marked(self):
-        """What the mask holds and its soft rim, and not a pixel more: in the light of the ground where that has no pattern, and out of what lies around it where it has one."""
-        yield self._seen(*self._filled('light', self.img), LIGHT)
+        """What the mask holds and its soft rim, and not a pixel more: in the light of the ground where that has no pattern, and out of what lies around it where it has one.
+        There the light alone shows over all of the place, so it is the last resort: it is laid only where whatever else there is shows more."""
+        is_last = bool(self.tries) and shows_bare(self.img, self.mask)
+        if not is_last:
+            yield self._seen(*self._filled('light', self.img), LIGHT)
         exact = self._filled('exact', self.img)
         yield exact and self._seen(*exact, AROUND)
+        if is_last and self._best().weight > BARE + HALF:
+            yield self._seen(*self._filled('light', self.img), LIGHT)
 
     def _is_drawn(self):
         """Whether the fill model of the app drew the place by itself (groundfill.py). That is a try like the first one, and goes through the same looks."""
