@@ -957,6 +957,11 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/program/photoGuide.ts',
     'src/ui/canvas/ask-face-lazy/photoRoad.ts',
   ],
+  // Ask at the Python desk: only in the Mac app, behind a setting that is off.
+  'menu-rare-ask-desk': [
+    'src/ui/canvas/ask-face-lazy/deskRoad.ts',
+    'src/ui/canvas/ask-face-lazy/deskSends.ts',
+  ],
   // What Ask's photo tools and a set both use: pictures, masks and the way to the engine.
   'menu-rare-ask-pictures': [
     'src/lib/automation/askChain/lifted.ts',
