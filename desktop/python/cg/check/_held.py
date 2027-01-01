@@ -9,6 +9,7 @@ from ._result import Fault, at, result
 EDGE, SOLID, TURNED, LOST, SOFTER, BESIDE, LEFT = 640, 230, 14, 0.0009, 0.62, 26, 0.1
 WIPED, LEFT_OF, TRACED, TELLS, SHOWS = 0.3, 0.5, 0.05, 100, 0.2
 VISIBLE, WORTH, WIPED_PART = 8, 150, 0.03
+LIKE_GROUND, RUNS_ON = 24, 0.6
 BORDER, FREE = 24, 200
 NEAR, KEPT, FLAT, LEAST = 16, 3, 6, 0.0004
 FOOT_EDGE, FOOT, ASIDE = 400, 0.05, 0.15
@@ -115,8 +116,14 @@ def thing(before, after, mask, keeps_color=True):
     # Where the folds and the grain of the photo are still to be seen, the new color itself came near to that of the ground. In a bite there is nothing of them.
     if not keeps_color and count:
         shows, much = squares_alike(a.sum(axis=2), b.sum(axis=2), deep, SHOWS)
-        lost &= ~shows
+        # Of a new color that is far from the ground's what has that color is a bite, for it ends at an edge. A narrow one at the rim lies in the same squares as the rest of the thing.
+        beside = np.zeros_like(lost)
+        beside[3:-3, 3:-3] = lost[3:-3, :-6] | lost[3:-3, 6:] | lost[:-6, 3:-3] | lost[6:, 3:-3]
+        off = from_ground[beside & deep & (from_ground >= 10)]
+        is_far = np.sort(from_ground[deep])[count >> 1] >= LIKE_GROUND and np.count_nonzero(off < LIKE_GROUND) <= np.count_nonzero(off >= LIKE_GROUND) * RUNS_ON
         bare = deep & ~shows & ~lost & (much > WORTH)
+        if not is_far:
+            lost &= ~shows
     gone = np.count_nonzero(lost)
     some = np.sort(held.off[deep][4::5])
     turned = int(some[some.size >> 1]) if some.size else 0

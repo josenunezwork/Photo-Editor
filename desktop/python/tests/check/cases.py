@@ -327,6 +327,9 @@ def all_cases():
         pale = whitened(photo, mask)
         frame, gap = np.s_[max(0, y0 - 20):y1 - th // 5, max(0, x0 - tw // 3):cx + tw // 4], plain(photo, (230, 228, 224))
         whole, bitten = laid(new, gap, mask), laid(new, gap, np.where(bite[..., :3].min(axis=2) == 255, 0, mask))
+        corner = mask.copy()
+        corner[y1 - th // 4:y1, x0:x0 + tw // 4] = 0
+        add("thing", f"{name} in a new color with a narrow bite at its rim", False, {"before": photo, "after": laid(new, gap, corner), "mask": mask}, keeps_color=False)
         add("thing", f"{name} cut off by the frame", True, {"before": photo[frame].copy(), "after": whole[frame].copy(), "mask": mask[frame].copy()}, keeps_color=False)
         add("thing", f"{name} cut off by the frame, with a bite", False, {"before": photo[frame].copy(), "after": bitten[frame].copy(), "mask": mask[frame].copy()}, keeps_color=False)
         add("thing", f"{name} in white on light gray", True, {"before": photo, "after": laid(pale, light_gray, mask), "mask": mask}, keeps_color=False)

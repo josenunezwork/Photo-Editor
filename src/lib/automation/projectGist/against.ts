@@ -20,6 +20,8 @@ const SOFTER = 0.62;
 const WIPED = 0.3, LEFT_OF = 0.5, TELLS = 100, /** With less in common than this nothing is left at all. */ TRACED = 0.05, /** And with more, square by square, the photo still shows there. */ SHOWS = 0.2;
 /** A change that is seen, of 255. */
 const VISIBLE = 8;
+/** No more than this from the ground, of 255, is near it; and so much of what lies beside a bite may be: the shades of a new color run on into the ground's. */
+const LIKE_GROUND = 24, RUNS_ON = 0.6;
 /** Squares with more light and dark than this have folds or grain to lose, and where one piece of a thing as large as this share of it lost them it was painted over, or is gone. */
 const WORTH = 150, WIPED_PART = 0.03;
 /** Darker than the ground by this, right under and beside the thing: a shadow that is seen. */
@@ -92,7 +94,18 @@ export function heldAgainst(name: string, given: Pixels, made: Pixels, coverOf: 
   if (!keepsColor && count) {
     // Where the folds and the grain of the photo are still to be seen, the new color itself came near to that of the ground. In a bite there is nothing of them.
     const lightOf = (of: Pixels['data']): number[] => Array.from(lost, (_, p) => of[p * 4]! + of[p * 4 + 1]! + of[p * 4 + 2]!), { alike, much } = squaresAlike(lightOf(a), lightOf(b), Uint8Array.from(lost, (_, p) => Number(deep(p))), width, height, SHOWS);
-    for (let p = 0; p < lost.length; p += 1) if (alike[p]) { if (lost[p]) { lost[p] = 0; gone -= 1; } } else if (!lost[p] && much[p]! > WORTH) bare[p] = 1;
+    // Of a new color that is far from the ground's what has that color is a bite, for it ends at an edge. A narrow one at the rim lies in the same squares as the rest of the thing.
+    const offs: number[] = [];
+    let runsOn = 0, ends = 0;
+    for (let p = 0; p < lost.length; p += 1) {
+      if (!deep(p)) continue;
+      const from = fromGround(p);
+      offs.push(from);
+      if (from >= 10 && (lost[p - 3] || lost[p + 3] || lost[p - 3 * width] || lost[p + 3 * width])) { if (from < LIKE_GROUND) runsOn += 1; else ends += 1; }
+    }
+    const isFar = offs.sort((x, y) => x - y)[count >> 1]! >= LIKE_GROUND && runsOn <= ends * RUNS_ON;
+    for (let p = 0; p < lost.length; p += 1) if (!alike[p] && !lost[p] && deep(p) && much[p]! > WORTH) bare[p] = 1;
+    if (!isFar) for (let p = 0; p < lost.length; p += 1) if (lost[p] && alike[p]) { lost[p] = 0; gone -= 1; }
   }
   if (gone > cover.length * LOST) faults.push({ why: 'a part of the thing is gone, the new ground shows there', at: placeOf(lost, before) });
   const middle = inside.sort((x, y) => x - y)[inside.length >> 1] ?? 0;
