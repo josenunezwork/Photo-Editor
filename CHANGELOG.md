@@ -15,8 +15,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Merging and grouping layers
-- Merging layers keeps what they have past the edge of the photo, so you can still move it back in. Where the photo itself ends at its edge, the part that hangs over is cut off as before, and now it says so.
-- Grouping layers that are clipped to the same layer keeps them clipped to it. Before, the picture changed without a word.
+- Merging layers keeps what they have past the edge of the photo, with their shadows, glows and blurs, so you can still move it back in. Where the photo itself ends at its edge, the part that hangs over is cut off as before, and now it says so.
+- Grouping layers that are clipped to the same layer keeps them clipped to it. Where grouping does change the picture, as with a clipped and an unclipped layer together, it now says so.
 
 ### The window keeps answering (2026-12-31)
 

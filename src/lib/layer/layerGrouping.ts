@@ -40,6 +40,23 @@ function shareBaseOutside(document: Document, rootIds: ReadonlySet<string>): boo
 }
 
 /**
+ * Whether the photo can look different once these layers are grouped; only its pixels tell whether it does. Layers can
+ * leave another group, pass one that lay between them, or lose or change what they are clipped to. And two layers
+ * clipped to a see-through one cover it a little more than one group does.
+ */
+export function groupingMayLookDifferent(document: Document, plan: LayerGroupingPlan): boolean {
+  const { layers } = document, rootIds = new Set(plan.rootIds);
+  const siblings = layers.filter((layer) => layer.parentId === plan.parentId);
+  const places = siblings.flatMap((layer, at) => (rootIds.has(layer.id) ? [at] : []));
+  if (places.length < rootIds.size || places.at(-1)! - places[0]! >= places.length) return true;
+  if (shareBaseOutside(document, rootIds)) return rootIds.size > 1;
+  return siblings.some((layer) => {
+    const base = clippingBaseForLayer(layers, layer.id);
+    return base !== null && rootIds.has(base.id) !== rootIds.has(layer.id);
+  });
+}
+
+/**
  * Keep normalization in replaceLayers; grouping never expands ancestors or copies native resources. The selected
  * subtrees move, in their original order, directly after the group at the anchor's place. Layers that share a clipping
  * base outside give their clip to the group: kept on them, the lowest would lose it and the others would clip to that one.

@@ -41,7 +41,7 @@ import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { uploadMergedPixels } from '@/ui/canvas/keptPixelBounds';
 import type { MultiLayerMergeWorkerHost } from '@/ui/canvas/pixelOps/multiLayerMergeWorkerHost';
-import { joinPastEdges, mergeRoomFits, mergeRoomPastEdges, type MergeRoom } from './mergePastEdges';
+import { joinPastEdges, mergeRoomPastEdges, type JoinedMerge, type MergeRoom } from './mergePastEdges';
 import { countAsWork } from './saveAfterWork';
 
 const ASYNC_LAYER_MERGE_MIN_PIXELS = 4_000_000;
@@ -258,13 +258,13 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     beforeEpoch: number,
     compositor: Compositor,
     readTarget: EditorDocument,
-    commitWithPixels: (pixels: ReadbackPixels, kept: MergeRoom | null) => void,
-    /** Where what lies outside the photo fits too; `kept` says whether the pixels hold it. */
+    commitWithPixels: (pixels: ReadbackPixels, joined: JoinedMerge) => void,
+    /** Where what lies outside the photo is drawn too. */
     room: MergeRoom | null = null,
   ) => {
     const commit = (inside: ReadbackPixels, around: ReadbackPixels | null) => {
-      const kept = room && around && joinPastEdges(inside, around, room) ? room : null;
-      commitWithPixels(kept && around ? around : inside, kept);
+      const joined = joinPastEdges(inside, around, room);
+      commitWithPixels(joined.pixels, joined);
     };
     const readRoom = (): ReadbackPixels | null => {
       if (!room) return null;
@@ -554,20 +554,20 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       selection: null,
       revision: currentDocument.revision + 1000003,
     };
-    const past = mergeRoomPastEdges(previewDocument);
+    const past = mergeRoomPastEdges(previewDocument, currentDocument, currentState.history, compositor);
     runLayerMergeReadback(
       'Merging layer down',
       currentDocument,
       currentState.documentReplacementEpoch,
       compositor,
       previewDocument,
-      (pixels, kept) => {
-        const { height, width } = kept?.document ?? currentDocument;
+      (pixels, { cutOff, x, y }) => {
+        const { height, width } = pixels;
         const mergedLayer = createRasterLayer({
           name: mergedNameFor(lower.name),
           width,
           height,
-          ...(kept ? { offset: { x: kept.x, y: kept.y } } : {}),
+          offset: { x, y },
           parentId: lower.parentId,
           clipToBelow: lower.clipToBelow,
           aiMade: aiMadeIn(previewDocument),
@@ -606,9 +606,9 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           [lower.id, active.id].filter((id) => id !== mergedLayer.id),
           compositorRef,
         );
-        showDocumentEditSuccess(showToast, withCutOffNote(mergeDownDone(active, lower, looksDifferent), past !== null && !kept), witness);
+        showDocumentEditSuccess(showToast, withCutOffNote(mergeDownDone(active, lower, looksDifferent), cutOff), witness);
       },
-      past && mergeRoomFits(past, currentDocument, currentState.history, compositor) ? past : null,
+      past,
     );
   }, [commitCompletedDocumentResourceCommand, compositorRef, runLayerMergeReadback, showToast]);
 
@@ -629,17 +629,17 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     }
 
     // A stamp shows what is on the photo now, and the layers it was made from stay.
-    const past = keep ? null : mergeRoomPastEdges(plan.readTarget);
+    const past = keep ? null : mergeRoomPastEdges(plan.readTarget, currentDocument, currentState.history, compositor);
     runLayerMergeReadback(
       keep ? 'Stamping layers' : kind === 'visible' ? 'Merging visible layers' : 'Merging layers',
       currentDocument,
       currentState.documentReplacementEpoch,
       compositor,
       plan.readTarget,
-      (pixels, kept) => {
-        const { height, width } = kept?.document ?? currentDocument;
+      (pixels, { cutOff, x, y }) => {
+        const { height, width } = pixels;
         const layer = createRasterLayer({ ...plan.merged, ...(keep ? { name: plan.merged.name.replace(/ merged$/, '') + ' stamped' } : {}), width, height,
-          ...(kept ? { offset: { x: kept.x, y: kept.y } } : {}),
+          offset: { x, y },
           aiMade: aiMadeIn(plan.readTarget) });
         uploadMergedPixels(compositor, layer.id, pixels);
         const after = replaceLayers(currentDocument, keep ? layersWithStamp(currentDocument, roots, layer) : layersAfterMergeSet(currentDocument, plan, layer), layer.id);
@@ -655,9 +655,9 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           { selectedLayerIdsAfter: [layer.id] },
         );
         if (!keep) registerRetiredMergeSourceResources(witness, [...plan.removedIds], compositorRef);
-        showDocumentEditSuccess(showToast, keep ? 'Stamped the selected layers into a new one' : withCutOffNote(layerMergeSetDone(label, plan, looksDifferent), past !== null && !kept), witness);
+        showDocumentEditSuccess(showToast, keep ? 'Stamped the selected layers into a new one' : withCutOffNote(layerMergeSetDone(label, plan, looksDifferent), cutOff), witness);
       },
-      past && mergeRoomFits(past, currentDocument, currentState.history, compositor) ? past : null,
+      past,
     );
   }, [commitCompletedDocumentResourceCommand, compositorRef, runLayerMergeReadback, showToast]);
 

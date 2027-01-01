@@ -3,9 +3,10 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
+import { drawnFrame } from '@/engine/drawnFrame';
 import { stampVisibleActionMeta, stampVisibleInsertIndex, stampVisibleSummary } from '@/lib/stampVisible';
 import { createDocument } from '@/model/Document';
-import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createLayerStyle, createRasterLayer, type Layer } from '@/model/Layer';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
@@ -14,6 +15,7 @@ import { useLayerMergeActions, type LayerMergeActionsPorts } from './useLayerMer
 function makeCompositor() {
   const uploaded = new Set<string>();
   const compositor = {
+    drawnFrame,
     disposeLayerResource: vi.fn((id: string) => {
       uploaded.delete(id);
     }),
@@ -350,18 +352,18 @@ describe('Merge Layers and Merge Visible', () => {
 
 describe('merging a layer that reaches past the photo', () => {
   const size = { height: 4, width: 6 };
-  type Target = { width: number; height: number; layers: readonly { id: string; offset: { x: number; y: number } }[] };
+  type Target = { width: number; height: number; layers: readonly { id: string; offset: { x: number; y: number }; styles?: readonly unknown[] }[] };
 
-  /** Draws opaque layers where they lie; `lit` adds what a vignette would, by the size of the canvas. */
+  /** Draws opaque layers where they lie, a styled one with a shadow two pixels to its left; `lit` adds what a vignette would, by the size of the canvas. */
   function painter(lit = false) {
     const kept = new Map<string, { width: number; height: number; data: Uint8Array }>();
     const uploadPixelsToLayer = (id: string, width: number, height: number, data: Uint8Array) => { kept.set(id, { data, height, width }); };
     const readCompositePixelsSrgb = ({ height, layers, width }: Target) => {
       const data = new Uint8Array(width * height * 4);
-      for (const { id, offset } of layers) {
+      for (const { id, offset, styles = [] } of layers) for (const shadow of styles.length > 0 ? [2, 0] : [0]) {
         const source = kept.get(id)!;
         for (let y = 0; y < source.height; y += 1) for (let x = 0; x < source.width; x += 1) {
-          const [toX, toY, from] = [x + offset.x, y + offset.y, (y * source.width + x) * 4];
+          const [toX, toY, from] = [x + offset.x - shadow, y + offset.y, (y * source.width + x) * 4];
           if (toX < 0 || toY < 0 || toX >= width || toY >= height || source.data[from + 3] === 0) continue;
           data.set([source.data[from]! + (lit ? width * 5 : 0), source.data[from + 1]!, 0, 255], (toY * width + toX) * 4);
         }
@@ -371,13 +373,13 @@ describe('merging a layer that reaches past the photo', () => {
     return Object.assign(makeCompositor().compositor, { caps: { maxTextureSize: 64 }, readCompositePixelsSrgb, uploadPixelsToLayer });
   }
 
-  function open(compositor: ReturnType<typeof painter>, barAt = -3) {
+  function open(compositor: ReturnType<typeof painter>, barAt = -3, more: Partial<Layer> = {}) {
     const layer = (id: string, tint: number, x: number, width: number) => {
       const made = createRasterLayer({ height: 2, id, name: id, offset: { x, y: 1 }, width });
       compositor.uploadPixelsToLayer(id, width, 2, Uint8Array.from({ length: width * 8 }, (_, at) => [tint, 10 + (at >> 2), 0, 255][at % 4]!));
       return made;
     };
-    const document = createDocument({ activeLayerId: 'bar', layers: [layer('square', 40, 2, 2), layer('bar', 90, barAt, 5)], name: 'Past the edge', ...size });
+    const document = createDocument({ activeLayerId: 'bar', layers: [layer('square', 40, 2, 2), { ...layer('bar', 90, barAt, 5), ...more }], name: 'Past the edge', ...size });
     const showToast = vi.fn();
     useEditorStore.getState().setResourceBridge(makeMaskBridge());
     useEditorStore.getState().setDocument(document);
@@ -397,6 +399,25 @@ describe('merging a layer that reaches past the photo', () => {
     expect(String(showToast.mock.calls[0]?.[0])).not.toContain('cut off');
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document!.layers).toEqual(document.layers);
+  });
+
+  it('keeps the shadow that falls past the edge from a layer that lies inside', () => {
+    const compositor = painter();
+    const { document, merge, showToast } = open(compositor, 1, { styles: [createLayerStyle('drop-shadow')] });
+    merge.mergeDown();
+    const after = useEditorStore.getState().document!;
+    expect(after.layers[0]).toMatchObject({ offset: { x: -1, y: 0 }, size: { h: size.height, w: size.width + 1 } });
+    for (const x of [0, 3]) expect(compositor.readCompositePixelsSrgb(movedBy(after, x))).toEqual(compositor.readCompositePixelsSrgb(movedBy(document, x)));
+    expect(String(showToast.mock.calls[0]?.[0])).not.toContain('cut off');
+  });
+
+  it('says nothing is cut off when what reaches past the photo is clear', () => {
+    const compositor = painter();
+    const { merge, showToast } = open(compositor);
+    compositor.uploadPixelsToLayer('bar', 5, 2, Uint8Array.from({ length: 40 }, (_, at) => (at % 4 === 3 && (at >> 2) % 5 < 3 ? 0 : 200)));
+    merge.mergeLayers('selected');
+    expect(useEditorStore.getState().document!.layers[0]).toMatchObject({ offset: { x: 0, y: 0 }, size: { h: size.height, w: size.width } });
+    expect(String(showToast.mock.calls[0]?.[0])).not.toContain('cut off');
   });
 
   it.each([['the canvas size changes the picture', painter(true), -3], ['it is larger than the graphics card can hold', painter(), -100]] as const)(

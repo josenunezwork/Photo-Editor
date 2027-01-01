@@ -66,6 +66,7 @@ import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/li
 import { layerUngroupLosses } from '@/lib/layer/layerUngroupLoss';
 import { layersDeletedText } from '@/lib/shell/layersDeletedText';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
+import { groupLayers } from '@/ui/canvas/groupLayers';
 import type { LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
@@ -356,7 +357,6 @@ export function MenuBar() {
   const toggleLayerMaskEnabled = useEditorStore((state) => state.toggleLayerMaskEnabled);
   const selectFromActiveLayerMask = useEditorStore((state) => state.selectFromActiveLayerMask);
   const selectLuminosity = useEditorStore((state) => state.selectLuminosity);
-  const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
   const setAllGroupsCollapsed = useEditorStore((state) => state.setAllGroupsCollapsed);
   const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
   const customPresets = useEditorStore((state) => state.customPresets);
@@ -1031,6 +1031,8 @@ export function MenuBar() {
 
   const flattenImage = useCallback(() => { actions?.flattenImage(); }, [actions]);
 
+  const groupActiveLayer = useCallback((includeSelection?: boolean) => { groupLayers(actions?.showToast, includeSelection); }, [actions]);
+
   const mergeDownOrSelection = useCallback(() => {
     const { document: currentDocument, selectedLayerIds: selectedIds } = useEditorStore.getState();
     closeLayerMaskReview();
@@ -1597,6 +1599,7 @@ export function MenuBar() {
       },
       fillKeepingTransparency: (color: 'background' | 'foreground') => { void fillKeepingTransparency(color, actions?.showToast); },
       openMergeDown: mergeDownOrSelection,
+      groupLayers: () => groupActiveLayer(),
       openFill: () => openFillDialog(actions?.showToast),
       cutToNewLayer: () => cutSelectionToLayer(actions?.showToast),
       copyEditorHandoffPack,
@@ -1606,7 +1609,7 @@ export function MenuBar() {
         else actions?.showToast(ADJUSTMENT_CLIPBOARD_COPY.nothingCopied, 'refused');
       },
     }),
-    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, commandRegistry, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
+    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, commandRegistry, groupActiveLayer, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
