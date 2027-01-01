@@ -41,14 +41,14 @@ export function SheetPicture({ className = '', edge, label, load, name, onDrawn,
   return <canvas aria-hidden={label === '' || undefined} aria-label={label || undefined} className={`h-full w-full object-contain ${className}`} height={1} ref={ref} role={label === '' ? undefined : 'img'} width={1} />;
 }
 
-export const SheetName = ({ name }: { readonly name: string }) => <span className="grid h-full w-full place-items-center p-3 text-center text-[13px] leading-[18px] text-secondary [overflow-wrap:anywhere]">{name}</span>;
+export const SheetName = ({ name }: { readonly name: string }) => <span className="grid h-full w-full place-items-center bg-inset p-3 text-center text-[13px] leading-[18px] text-secondary [overflow-wrap:anywhere]">{name}</span>;
 
 /** A photo as it was and as it is, in one place. The old one passes into the new one once, when it is made before the person's eyes; after that only `showsGiven` turns it back. */
 export function SheetPair({ edge, given, made, name, showsGiven, stands = 'middle', turn = 'made' }: { readonly stands?: 'top' | 'middle'; readonly edge: number; readonly given: AskLivePicture | undefined; readonly made: AskLivePicture | undefined; readonly name: string; readonly showsGiven: boolean; readonly turn?: PictureTurn }) {
   const wasGiven = useRef(made === undefined), [isDrawn, setDrawn] = useState(false), showsOld = given !== undefined && (made === undefined || showsGiven || (wasGiven.current && !isDrawn));
   useEffect(() => { if (made === undefined) { wasGiven.current = true; setDrawn(false); } }, [made]);
   if (!given && !made) return <SheetName name={name} />;
-  const at = stands === 'top' ? 'object-top' : '', layer = 'absolute inset-0 motion-reduce:transition-none';
+  const at = stands === 'top' ? 'object-left-top' : '', layer = 'absolute inset-0 motion-reduce:transition-none';
   return <>
     {made ? <span className={`${layer} ${wasGiven.current ? 'transition-opacity duration-500' : ''} ${isDrawn || !given ? '' : 'opacity-0'}`} style={showsOld && isDrawn ? { visibility: 'hidden' } : undefined}><SheetPicture className={at} edge={edge} key={`made ${String(edge)}`} label="" load={made} name={name} onDrawn={() => setDrawn(true)} turn={turn} /></span> : null}
     {given ? <span className={`${layer} ${made && wasGiven.current && !showsGiven ? 'transition-opacity duration-500' : ''} ${showsOld ? '' : 'opacity-0'}`}><SheetPicture className={at} edge={edge} key={`given ${String(edge)}`} label="" load={given} name={name} turn={made ? 'given' : turn} /></span> : null}

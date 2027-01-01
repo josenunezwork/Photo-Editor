@@ -6,6 +6,7 @@ import type { AskLivePicture, AskLiveTile } from '@/lib/automation/askLive/askLi
 import { isList } from '@/lib/automation/programBox/manyNames';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 
+import './askSheet.css';
 import { ASK_FACE_COPY as COPY } from './askFaceCopy';
 import { SHEET_COPY, sheetNames } from './sheetCopy';
 import { SHEET_GAP, SHEET_NAME, sheetGrid } from './sheetGrid';
@@ -17,7 +18,7 @@ export function AskFaceCaption({ children }: { readonly children: string }) {
 }
 
 /** The bar says a line or two, by turns: the photos do not jump with it. */
-const HEAD = 116;
+const HEAD = 116, /** “Edit by Hand” and Jobs stand there. */ FOOT = 48;
 type TileState = 'own' | 'waiting' | 'read' | 'made' | 'left' | 'doubt' | 'same';
 const DIM: ReadonlySet<TileState> = new Set(['waiting']);
 /** The screen's pixels for one picture, in steps, so that a window being drawn larger does not read every photo again. */
@@ -28,7 +29,7 @@ const SheetTile = memo(function SheetTile({ edge, given, isChosen, made, name, o
   return (
     <li className="relative min-w-0" data-ask-live-tile={state} title={name}>
       <button aria-label={SHEET_COPY.open(name, state === 'own' ? '' : SHEET_COPY.is[state])} className="focus-ring block w-full rounded-[4px]" data-ask-sheet-tile={name} onClick={() => onOpen(name)} tabIndex={isChosen ? 0 : -1} type="button">
-        <span className="relative block aspect-square overflow-hidden rounded-[4px] bg-inset" ref={box} style={isLit ? { boxShadow: '0 0 0 2px var(--door)' } : undefined}>
+        <span className="relative block aspect-square overflow-hidden rounded-[4px]" ref={box} style={isLit ? { boxShadow: '0 0 0 2px var(--door)' } : undefined}>
           <span className={`absolute inset-0 transition-opacity duration-300 motion-reduce:transition-none ${DIM.has(state) ? 'opacity-40' : ''}`}>{isNear ? <SheetPair edge={edge} given={given} made={made} name={name} showsGiven={showsGiven || state === 'left'} /> : null}</span>
         </span>
         <span className="flex items-center justify-center gap-1.5 overflow-hidden text-[13px] leading-5 text-on-canvas" style={{ height: SHEET_NAME, paddingBottom: 8 }}>
@@ -58,7 +59,7 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
   const hand = phase === 'works' ? live.filter(({ is }) => is === 'read').at(-1)?.name : undefined, hasBegun = live.some(({ is }) => is !== 'waiting'), made = all.filter(({ is }) => is === 'made'), /** A list of colors or prices that pictures were made by was used: nothing had to be done with it. */ isUsed = (name: string): boolean => made.length === 0 || (isList(name) && !made.some(one => isList(one.name))), doubted = new Set(doubts.map(({ name }) => name)), inWork = new Set(live.map(({ name }) => name));
   /** Of very many the first three are done first, and the others wait for a yes. */
   const isThree = (phase === 'works' || phase === 'plans') && live.length > 0 && live.length < names.length;
-  const stateOf = ({ is, name }: AskLiveTile): TileState => (left.has(name) ? 'left' : doubted.has(name) && isOver ? 'doubt' : is === 'made' ? 'made' : name === hand ? 'read' : isCalm ? 'own' : isThree && !inWork.has(name) ? 'waiting' : isOver ? (isUsed(name) ? 'own' : 'same') : hasBegun ? 'waiting' : 'own');
+  const stateOf = ({ is, name }: AskLiveTile): TileState => (left.has(name) ? 'left' : doubted.has(name) && isOver ? 'doubt' : is === 'made' ? 'made' : name === hand ? 'read' : isCalm ? 'own' : isThree && !inWork.has(name) ? 'waiting' : isOver ? (isUsed(name) || (phase === 'plans' && !isThree) ? 'own' : 'same') : hasBegun ? 'waiting' : 'own');
   const lots = isThree ? [{ name: phase === 'plans' ? SHEET_COPY.threeDone : SHEET_COPY.three, of: all.filter(({ name }) => inWork.has(name) || !names.includes(name)) }, { name: (phase === 'plans' ? SHEET_COPY.rest : SHEET_COPY.restLater)(names.length - live.length), of: all.filter(({ name }) => !inWork.has(name) && names.includes(name)) }] : [{ name: '', of: all }];
   const hasSheet = opened === null || !all.some(({ name }) => name === opened), grid = sheetGrid(all.length, Math.max(0, size.width - 128), size.height), edge = edgeFor(grid.cell);
 
@@ -100,7 +101,7 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
   const tabStop = chosen !== null && titles.has(chosen) ? chosen : all[0]?.name, current = all.find(({ name }) => name === opened), named = doubts.filter(({ name }) => name !== undefined), doubt = named.find(({ name }) => name === opened), general = doubts.filter(({ name }) => name === undefined || !titles.has(name));
   const showsGiven = (name: string): boolean => showsBefore && sources.has(name);
   return (
-    <div className="absolute inset-0 z-[8] bg-canvas" data-ask-face-table={all.length} style={{ paddingTop: Math.max(top, HEAD) }}>
+    <div className="absolute inset-0 z-[8] bg-canvas" data-ask-face-table={all.length} style={{ paddingTop: Math.max(top, HEAD), paddingBottom: FOOT }}>
       {current && isOver ? (
         <SheetOpened doubt={doubt} doubtAt={doubt && named.length > 1 ? SHEET_COPY.of(named.indexOf(doubt) + 1, named.length) : ''} given={sources.get(current.name)} goes={doubt ? mendGoes(doubt) : null} made={current.picture} name={current.name} onAnswer={answer} onBack={back} onMend={onMend} onMove={move} showsGiven={showsBefore || left.has(current.name)} title={titles.get(current.name)!}>
           <ul aria-label={SHEET_COPY.others} className="grid max-h-[184px] grid-cols-[repeat(auto-fill,88px)] gap-2 overflow-y-auto p-0.5">{all.filter(one => one !== current).map(one => <SmallTile given={sources.get(one.name)} isLit={stateOf(one) === 'doubt'} key={one.name} made={one.picture} name={one.name} onOpen={open} showsGiven={showsGiven(one.name) || left.has(one.name)} title={titles.get(one.name)!} />)}</ul>

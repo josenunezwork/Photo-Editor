@@ -28,20 +28,19 @@ export function SheetOpened({ children, doubt, doubtAt, given, goes, made, name,
   const way = <div className="flex items-center gap-1"><button className={BUTTON_SECONDARY} onClick={onBack} type="button">{SHEET_COPY.all}</button><button aria-label={SHEET_COPY.previous} className={BUTTON_ICON} onClick={() => onMove(-1)} title={SHEET_COPY.previous} type="button"><ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" /></button><button aria-label={SHEET_COPY.next} className={BUTTON_ICON} onClick={() => onMove(1)} title={SHEET_COPY.next} type="button"><ArrowRight aria-hidden="true" className="h-3.5 w-3.5" /></button><p className="min-w-0 truncate pl-2 text-[13px] leading-[18px] text-on-canvas" title={name}>{title}{doubt && doubtAt !== '' ? <span className="numeric opacity-75"> · {doubtAt}</span> : null}</p></div>;
   const large = <figure aria-label={`${title}, ${showsGiven ? COPY.before : COPY.now}`} className="relative min-h-0 flex-1 self-stretch overflow-hidden rounded-[4px]" role="img">
     <SheetPair edge={LARGE} given={given} key={name} made={made} name={name} showsGiven={showsGiven} stands={doubt ? 'top' : 'middle'} turn="asked" />
-    {on && !showsGiven ? <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" data-ask-doubt-place="true" preserveAspectRatio="xMidYMin" viewBox={`0 0 ${String(on.width)} ${String(on.height)}`}>
+    {on && !showsGiven ? <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" data-ask-doubt-place="true" preserveAspectRatio="xMinYMin" viewBox={`0 0 ${String(on.width)} ${String(on.height)}`}>
       {(['rgb(0 0 0 / 45%)', 'var(--door)'] as const).map((stroke, at) => <rect fill="none" height={on.box.height} key={stroke} rx={on.width / 150} stroke={stroke} strokeWidth={at === 0 ? 4 : 2} vectorEffect="non-scaling-stroke" width={on.box.width} x={on.box.left} y={on.box.top} />)}
     </svg> : null}
   </figure>;
   return (
-    <section aria-label={title} className="flex h-full flex-col gap-4 px-16 pb-8 text-on-canvas outline-none max-[1100px]:px-6" data-ask-sheet-opened={name} onKeyDown={keys} ref={root} tabIndex={-1}>
+    <section aria-label={title} className="flex h-full flex-col gap-4 px-16 text-on-canvas outline-none max-[1100px]:px-6" data-ask-sheet-opened={name} onKeyDown={keys} ref={root} tabIndex={-1}>
       {way}
       {doubt ? <div className="flex min-h-0 flex-1 gap-12 max-[1100px]:gap-6">
         <div className="flex min-w-0 flex-1">{large}</div>
         <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-0.5">
           {closeUp ? <div className="grid w-full grid-cols-2 gap-4">{closeUp.map((load, at) => { const when = at === 0 ? COPY.before : COPY.now; return <figure className="flex min-w-0 flex-col gap-1.5" key={when}><div className="aspect-[7/5] max-h-[28vh] w-full overflow-hidden rounded-[4px] bg-inset"><SheetPicture className="!object-cover" edge={CLOSE} key={`${doubt.why} ${when}`} label={SHEET_COPY.close(when)} load={load} name={name} turn="asked" /></div><figcaption aria-hidden="true" className="text-[12px] leading-4 opacity-75">{SHEET_COPY.close(when)}</figcaption></figure>; })}</div> : null}
           <div className="flex flex-col items-start gap-3">
-            <AskDoubt from={doubt.from} goes={goes} isFirst key={doubt.why} onFine={() => onAnswer(doubt, true)} onMend={() => onMend(doubt)} why={doubt.why} />
-            <button className={BUTTON_SECONDARY} onClick={() => onAnswer(doubt, false)} type="button">{COPY.leaveOut}</button>
+            <AskDoubt from={doubt.from} goes={goes} isFirst key={doubt.why} onFine={() => onAnswer(doubt, true)} onLeave={() => onAnswer(doubt, false)} onMend={() => onMend(doubt)} why={doubt.why} />
           </div>
           <div className="mt-auto">{children}</div>
         </div>
