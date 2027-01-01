@@ -67,11 +67,15 @@ export interface AiDeps {
   readonly killGroup: (pid: number, signal: NodeJS.Signals) => void;
   readonly now: () => number;
   /** What claude reads: the words and the pictures of a question. */
-  readonly claudeInput: (prompt: string, images: readonly Uint8Array[], runId: string) => string;
+  readonly claudeInput: (prompt: string, images: readonly Uint8Array[], runId: string, version: string) => string;
   /** What else `claude` is told in its environment, such as how long it keeps what it read. */
   readonly claudeEnv?: (runId: string) => Readonly<Record<string, string>>;
+  /** Hears all that a `claude` said which ended by itself without an answer. */
+  readonly claudeFailed?: (runId: string, stdout: string) => void;
   /** Between SIGTERM and SIGKILL. */
   readonly graceMs: number;
+  /** LEAVE_MS. */
+  readonly leaveMs: number;
   /** The very last step before a command starts, when its list, files and words are ready. Where it throws, nothing starts. */
   readonly mayStart?: (runId: string) => Promise<void>;
 }
@@ -93,6 +97,7 @@ export function nodeDeps(): AiDeps {
     now: () => Date.now(),
     claudeInput,
     graceMs: KILL_GRACE_MS,
+    leaveMs: LEAVE_MS,
   };
 }
 
@@ -316,7 +321,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
         names.push(name);
       }
       const plan = planRun(entry, request, names), alone = entry.kind === 'claude' ? { ...CLAUDE_ALONE, ...deps.claudeEnv?.(request.runId) } : entry.kind === 'codex' ? await codexAlone(folder, deps.codexHome()).catch((error: unknown) => { throw error instanceof DesktopSectionError ? error : new DesktopSectionError('failed'); }) : {};
-      const stdin = entry.kind === 'claude' ? deps.claudeInput(request.prompt, images, request.runId) : plan.stdin;
+      const stdin = entry.kind === 'claude' ? deps.claudeInput(request.prompt, images, request.runId, entry.version ?? '') : plan.stdin;
       await deps.mayStart?.(request.runId);
       if (stopReason !== null) throw new DesktopSectionError('cancelled');
 
@@ -354,7 +359,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
           if (handle.isLeaving || stopReason !== null || !hasAnswered?.(said)) return;
           handle.isLeaving = true;
           clearTimeout(deadline);
-          leaveTimer = setTimeout(terminate, LEAVE_MS);
+          leaveTimer = setTimeout(terminate, deps.leaveMs);
           resolve({ stdout: Buffer.concat(chunks).toString('utf8'), code: 0 });
         });
         child.stderr!.on('data', () => undefined);
@@ -383,7 +388,9 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
       if (stopReason === 'timeout') throw new DesktopSectionError('timeout');
       if (stopReason === 'too-large' || stopReason === 'offline') throw new DesktopSectionError(stopReason);
       if (stopReason !== null) throw new DesktopSectionError('cancelled');
-      if (entry.kind === 'claude' && (outcome.code !== 0 || plan.reply(outcome.stdout, null) === null) && isPlanUsedUp(outcome.stdout)) throw new DesktopSectionError('plan-used-up', planBackAt(outcome.stdout, Date.now()) ?? undefined);
+      const isUnanswered = entry.kind === 'claude' && (outcome.code !== 0 || plan.reply(outcome.stdout, null) === null);
+      if (isUnanswered) deps.claudeFailed?.(request.runId, outcome.stdout);
+      if (isUnanswered && isPlanUsedUp(outcome.stdout)) throw new DesktopSectionError('plan-used-up', planBackAt(outcome.stdout, Date.now()) ?? undefined);
       if (outcome.code !== 0) throw new DesktopSectionError('failed');
       let lastMessage = null as string | null;
       if (plan.lastMessageFile !== undefined) {

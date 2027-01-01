@@ -109,7 +109,8 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       },
       models: (one, root) => deskModelsFor(context, one, root, safeStorage, {
         signIn: () => { const now = signIn; steps.push('look'); onSignIn(); return Promise.resolve({ id: 'claude', ...now }); },
-        ai: { makeTempDir: () => { steps.push('files'); return Promise.resolve(mkdtempSync(join(home, 'run-'))); }, detect: () => { steps.push('list'); return Promise.resolve({ clis: [], local: [], needsCheck: [], runnable: new Map([['claude', { kind: 'claude', id: 'claude', path: join(claude, 'claude'), version: '9.0.0' }]]) }); }, spawn: (file, args, options) => { steps.push('start'); return spawn(file, [...args], options); } },
+        // So long that only a Stop or a quit ends a claude that stays after its answer.
+        ai: { leaveMs: 600_000, makeTempDir: () => { steps.push('files'); return Promise.resolve(mkdtempSync(join(home, 'run-'))); }, detect: () => { steps.push('list'); return Promise.resolve({ clis: [], local: [], needsCheck: [], runnable: new Map([['claude', { kind: 'claude', id: 'claude', path: join(claude, 'claude'), version: '9.0.0' }]]) }); }, spawn: (file, args, options) => { steps.push('start'); return spawn(file, [...args], options); } },
       }),
     });
     const route = createRoute({ getWindow: () => window, sections: { names: ['window', 'desk'], sections: new Map([['desk', section]]) } });
@@ -494,11 +495,10 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       does('stays, then hangs');
       const one = app(asking), job = await wish(one, [WRITE, WRITE]), path = join(claude, 'pids'), pids = (): number[] => (existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').map(Number) : []);
       await until(() => pids().length === 2);
-      const both = pids(), from = Date.now();
+      const both = pids();
       expect(both.map(isAlive)).toEqual([true, true]);
       if (how === 'Quit') { await one.section.stop?.(); expect(both.map(isAlive)).toEqual([false, false]); } else void one.call('desk.stop', { id: job.id });
       await until(() => !both.some(isAlive));
-      expect(Date.now() - from).toBeLessThan(1000);
     });
 
     describe('with the person’s key', () => {

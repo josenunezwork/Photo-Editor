@@ -25,13 +25,24 @@ it('starts the signed-in command in an empty folder of its own each time, withou
 it('a later question of the desk ends a piece where the first one ended, letter by letter, and keeps it for five minutes', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'ask-again-')), command = join(folder, 'claude'), heard = join(folder, 'heard');
   onTestFinished(() => { vi.unstubAllEnvs(); rmSync(folder, { recursive: true, force: true }); });
-  writeFileSync(command, `#!/bin/sh\ncat > '${heard}'\nprintf '{"type":"result","result":"%s"}\\n' "$FORCE_PROMPT_CACHING_5M.$DISABLE_PROMPT_CACHING"\n`);
+  writeFileSync(command, `#!/bin/sh\n[ "$1" = --version ] && { echo '2.1.346 (Claude Code)'; exit; }\ncat > '${heard}'\nprintf '{"type":"result","result":"%s"}\\n' "$FORCE_PROMPT_CACHING_5M.$DISABLE_PROMPT_CACHING"\n`);
   chmodSync(command, 0o755);
   vi.stubEnv('PATH', `${folder}:${process.env.PATH ?? ''}`);
   const ask = askClaude({ asker: null, env: {}, desk: join(folder, 'desk'), effort: 'low', purse: new Purse(join(folder, 'none.jsonl'), { claude: 0, pictures: 0 }) });
   const said = async (page: string, words: string): Promise<readonly unknown[]> => { const { text } = await ask({ for: 'desk', model: 'large', page, words, pictures: [] }, AbortSignal.timeout(2500)); return [text, ...(JSON.parse(readFileSync(heard, 'utf8')) as { message: { content: unknown[] } }).message.content]; };
   const page = 'You write. '.repeat(400), wish = 'The wish:\nblue', more = `${wish}\nYou wrote this, and it ran.`, piece = (text: string): object => ({ type: 'text', text });
   expect([await said(page, wish), await said(page, more), await said('You look.', more)]).toEqual([['1.', piece(wish)], ['1.', { ...piece(wish), cache_control: { type: 'ephemeral' } }, piece('\nYou wrote this, and it ran.')], ['.1', piece(more)]]);
+});
+
+it.each([['2.1.346', [0, 1, 0, 0]], ['2.1.107', [0, 0, 0]], ['none', [0, 0, 0]]] as const)('a question that comes back for too many marks goes once more without ours, and so do all after it; claude %s', async (version, marks) => {
+  const folder = mkdtempSync(join(tmpdir(), 'ask-many-')), command = join(folder, 'claude'), heard = join(folder, 'heard');
+  onTestFinished(() => { vi.unstubAllEnvs(); rmSync(folder, { recursive: true, force: true }); });
+  writeFileSync(command, `#!/bin/sh\n[ "$1" = --version ] && { echo '${version}'; exit; }\nread -r line; printf '%s\\n' "$line" >> '${heard}'\ncase "$line" in *cache_control*) echo '{"type":"result","is_error":true,"result":"API Error: 400 A maximum of 4 blocks with cache_control may be provided. Found 5."}'; exit 1;; esac\necho '{"type":"result","result":"fine"}'\n`);
+  chmodSync(command, 0o755);
+  vi.stubEnv('PATH', `${folder}:${process.env.PATH ?? ''}`);
+  const ask = askClaude({ asker: null, env: {}, desk: join(folder, 'desk'), effort: 'low', purse: new Purse(join(folder, 'none.jsonl'), { claude: 0, pictures: 0 }) }), page = 'You write. '.repeat(400);
+  for (const words of ['The wish:\nblue', 'The wish:\nblue\nYou wrote this.', 'The wish:\nblue\nYou wrote that.']) expect((await ask({ for: 'desk', model: 'large', page, words, pictures: [] }, AbortSignal.timeout(20_000))).text).toBe('fine');
+  expect(readFileSync(heard, 'utf8').trim().split('\n').map((line) => line.split('cache_control').length - 1)).toEqual(marks);
 });
 
 it('sends a photo as pixels alone: what the camera wrote into the file stays out of the question', async () => {

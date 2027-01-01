@@ -14,7 +14,8 @@ import { pageAndTask } from '@/lib/automation/program/programTask';
 import { saveHandImage } from '../../../scripts/hand/io';
 import { chainPainter, type SendPicture } from '../../../scripts/generalImageWorker/chainPaint';
 import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObjectModel';
-import { AskedBefore } from '../../src/askedBefore';
+import { parseVersion } from '../../src/aiCliCatalog';
+import { AskedBefore, hadTooManyMarks, takesMarks } from '../../src/askedBefore';
 import { CLAUDE_ALONE, claudeKeeps } from '../../src/claudeAlone';
 import { spawnTied } from '../../src/spawnTied';
 import type { Purse } from './purse';
@@ -35,6 +36,9 @@ export interface AskOptions { readonly asker: string | null; readonly env: NodeJ
 export function askClaude({ asker, desk, effort, env, purse }: AskOptions): ChainPorts['ask'] {
   let count = 0;
   const before = new AskedBefore();
+  /** Our own mark may stand there: this `claude` knows it, and no question came back for too many of them. */
+  let canMark: Promise<boolean> | null = null;
+  const marks = (signal: AbortSignal): Promise<boolean> => (canMark ??= commandSays('claude', ['--version'], '', signal, plainEnv()).then((said) => takesMarks(parseVersion(said) ?? ''), () => false));
   mkdirSync(desk, { recursive: true });
   // Several processes ask from one folder: without its own name one sends the picture that another has just written.
   const mine = process.pid.toString();
@@ -44,7 +48,15 @@ export function askClaude({ asker, desk, effort, env, purse }: AskOptions): Chai
     const from = Date.now(), n = (count += 1), { most, name } = MODELS[model];
     const shown = await Promise.all(pictures.map(async (one, k) => ({ type: 'image' as const, source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), content = what === 'desk' ? inOrder(words, shown.length).map((one) => (typeof one === 'number' ? shown[one]! : { type: 'text' as const, text: one })) : [...shown, { type: 'text' as const, text: words }];
     writeFileSync(join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}.txt`), words);
-    if (asker === null) return byCommand(name, page, what === 'desk' ? before.laid(page, content) : content, effort, from, signal, plainEnv());
+    if (asker === null) {
+      const plain = (): Promise<ModelAnswer> => byCommand(name, page, content, effort, from, signal, plainEnv()), laid = what === 'desk' ? before.laid(page, content) : content;
+      if (laid === content || !await marks(signal)) return plain();
+      try { return await byCommand(name, page, laid, effort, from, signal, plainEnv()); } catch (error) {
+        if (signal.aborted || !hadTooManyMarks(String((error as { readonly heard?: string }).heard ?? ''))) throw error;
+        canMark = Promise.resolve(false);
+        return plain();
+      }
+    }
     if (name === 'claude-opus-5-6') throw new NoAnswer('This model is only asked over the signed-in command.');
     // Killed or broken off, or answered without its count, the hold stays: it may have been paid.
     const hold = purse.hold('claude', most), said = JSON.parse(await commandSays('node', [asker], JSON.stringify({ model: name, effort, page, content }), signal, env)) as { text?: string; stop?: string; usage?: Usage; none?: string; maybe?: boolean };
