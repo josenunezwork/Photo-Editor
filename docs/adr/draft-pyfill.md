@@ -1,7 +1,7 @@
 # ADR draft — A place on any ground is filled at the Python desk by the app's large fill model, with the photo's own grain
 
-Decided by the lane that built it, 31 December 2026, by rules that were written down before anything ran; where it is asked was decided by the lead. It adds to [the desk's tools](draft-pytools.md) and is one of the ways of
-[`cg.clear`](draft-pymodels.md). Off: as with the desk itself, no part of the app starts it.
+Decided by the lane that built it, 31 December 2026, by rules that were written down before anything ran; where it is asked was decided by the lead. It adds to [the desk's tools](2315-a-program-at-the-python-desk-may-call-the-app-s-tools-for.md) and is one of the ways of
+[`cg.clear`](2323-the-python-desk-clears-a-thing-off-uneven-ground-as-the-app.md). Off: as with the desk itself, no part of the app starts it.
 
 **Why.** On boards, grass, cloth, brick or a pattern `cg.clear` fills a place softly, which shows at once. The question was whether a small way without a language model and without a paid call does better on a Mac.
 
@@ -40,7 +40,7 @@ not know the ways ranked them blind; the true ground lay among them unannounced 
 The verdict does not hang on the seam, where the error also counts a seam smaller than the real photo has there: without that part it is 1.05 today and 0.32 for the large model. Of two ways with as many first places the rule takes the cheaper
 one, and that is the grain. On four places that the model saw at full size the last two rows are one and the same picture, and count for both. The detail from like places got a second measure after its one named fault, a fine grid, was mended:
 on the eleven photos where the two differ 16 of 22 votes went to it, and with a third judge it had 7 of the 11 where the rule asked for 8. It did better on rough ground (boards, lawn, knit, rough brick) and worse on smooth ground (glazed brick,
-a pale wall, marbled tiles). That is a lead and no proof. `cg.clear` today stands for the trunk before the lane of `draft-pymodels.md`; against that lane's ways it was measured afterwards, see the next table.
+a pale wall, marbled tiles). That is a lead and no proof. `cg.clear` today stands for the trunk before ADR 2323; against that lane's ways it was measured afterwards, see the next table.
 
 The module is the judged way: on the same photos it takes the same views, and its grain is the same but for rounding. No judge saw it again. As it is built, with its rim of four pixels and the model in the app's own hidden page, its error is
 0.32, and 0.35 without the seam. A call took 0.1 to 0.3 s for a small place on 2 to 5 megapixels and 0.5 to 1.3 s for a large or long one on 5 to 12, the first call half a second more. The locked Python held at most 1.1 GB; what the page holds
@@ -48,7 +48,7 @@ was not measured. The judged build took 4.9 GB at 12 megapixels, more than the 4
 
 In `cg.clear` it was measured on 54 other places whose true ground is known (drawn boards, rugs, walls and cloth, and the app's own beach and lake). Its error there, as above:
 
-| | the first way alone | the ways of `draft-pymodels.md`, which have the same model inside the app's chain | with this step |
+| | the first way alone | the ways of ADR 2323, which have the same model inside the app's chain | with this step |
 |---|---|---|---|
 | all 54 | 0.46 | 0.31 | **0.27** |
 | the 33 where it was asked | 0.57 | 0.35 | **0.27** |
