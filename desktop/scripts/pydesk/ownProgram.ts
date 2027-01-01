@@ -9,13 +9,13 @@ import { basename, extname, join, resolve } from 'node:path';
 
 import { MEASURE_MS, PROGRAM_MS } from './deskLimits';
 import type { DeskTools, Place } from './deskToolsPort';
-import { noFile, stayedFor, takeForPerson } from './forPerson';
+import { noFile, takeSaved } from './forPerson';
 import { isRecord } from './frames';
 import { handIn, layOver, markOf } from './handIn';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
 import { isNamedStage, stagesOf, type ProgramStage } from './programStages';
 import { takePlain } from './plainFiles';
-import { NotBack, openPyDesk, type CellResult, type PyDesk } from './pyDesk';
+import { NotBack, openPyDesk, type CellResult, type PyDesk, type Unchecked } from './pyDesk';
 import { filesIn, savedFor } from './savedFiles';
 
 export interface OwnFolder {
@@ -72,6 +72,8 @@ export interface OwnEnd {
   /** The question of cg.ask, or what cg.look at the very end wants to see. */
   readonly question: string | null;
   readonly made: OwnTry | null;
+  /** Where it stopped. */
+  readonly unchecked: Unchecked | null;
   /** Nothing had changed, so nothing ran. */
   readonly isAgain: boolean;
 }
@@ -123,21 +125,6 @@ function troubleOf({ calls, finished, stayed = [], why }: CellResult): string | 
   if (why === null) return finished && !finished.files.length ? noFile(stayed) : null;
   const wrong = /^RuntimeError: cg\.\w+ did not work: /mu.test(why) ? calls.at(-1)?.wrong : undefined;
   return `${why.replace(/^cg\.told\.WrongCall: /mu, '').replace(/^cg\.\w+\.NothingFound/mu, 'cg.NothingFound')}${wrong && !why.includes(wrong) ? `\nThe app heard: ${wrong}` : ''}`;
-}
-
-interface Saved extends Required<Pick<OwnTry, 'changed' | 'stayed'>> { readonly taken: readonly string[] }
-/** Writes what a program saved anew where the person gets it from: each file by where it lies and the name that it is to have. What may not go to a person, or cannot be written anew, stays where it is and takes no other with it. */
-export async function takeSaved(files: readonly (readonly [from: string, name: string])[], to: string, signal?: AbortSignal): Promise<Saved> {
-  const taken: string[] = [], stayed: string[] = [], changed: string[] = [], waiting = files.entries(), all: Awaited<ReturnType<typeof takeForPerson>>[] = [];
-  // Three side by side: the packing of each works beside the others, and more of them would fill the memory. Layered files wait for each other (anewLayered.ts).
-  await Promise.all([1, 2, 3].map(async () => { for (const [n, [from, name]] of waiting) all[n] = await takeForPerson(from, join(to, name), signal); }));
-  for (const [n, [, name]] of files.entries()) {
-    const one = all[n]!;
-    if ('why' in one) { stayed.push(stayedFor(name, one.why)); continue; }
-    taken.push(name);
-    if (one.changed.length) changed.push(stayedFor(name, one.changed.join(', ')));
-  }
-  return { taken, stayed, changed };
 }
 
 /** A desk of its own for what is measured and shown, so that no program can change what is seen. */
@@ -246,7 +233,7 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
       // A stage that the program has no longer left nothing that counts.
       await save({ stages: kept });
       const made = last?.finished ? await tryIn(home, record.tries) : null;
-      if (!last?.finished || made) return { end: made ? 'finished' : 'open', question: made ? null : last?.look ?? null, made, isAgain: true };
+      if (!last?.finished || made) return { end: made ? 'finished' : 'open', question: made ? null : last?.look ?? null, made, unchecked: null, isAgain: true };
       from = kept - 1;
     }
     /** Once, when nothing can change the files any more. */
@@ -274,18 +261,18 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
       if (result.finished?.files.length) handed = await handOver(result.finished, result.stayed);
       const ran = told(at, result, false, result.again ? performance.now() - began - result.ms - result.calls.reduce((sum, { ms }) => sum + ms, 0) - (handed?.ms ?? 0) : null), one = handed && !handed.files.length ? { ...ran, trouble: noFile(handed.stayed) } : ran;
       onStage(one);
-      if (one.trouble !== null) return { end: 'stopped', question: null, made: null, isAgain: false };
-      if (result.asked !== null) return { end: 'asks', question: result.asked, made: null, isAgain: false };
+      if (one.trouble !== null) return { end: 'stopped', question: null, made: null, unchecked: await desk.rest(join(home, 'unchecked')), isAgain: false };
+      if (result.asked !== null) return { end: 'asks', question: result.asked, made: null, unchecked: null, isAgain: false };
       if (result.finished) break;
     }
     // A look that has more stages after it was gone on from already.
-    if (!last?.finished || !handed) return { end: 'open', question: last?.look ?? null, made: null, isAgain: false };
+    if (!last?.finished || !handed) return { end: 'open', question: last?.look ?? null, made: null, unchecked: null, isAgain: false };
     const { finished: { files: finished, note }, stepsEnd } = last as CellResult & { readonly finished: NonNullable<CellResult['finished']> }, goals = desk.live().findLast(({ result }) => result.goals)?.result.goals ?? [], { beside, called, changed, files, folder, number, stayed } = handed;
     const opened = new Set(desk.live().flatMap(({ result }) => result.opened ?? [])), own = ownFaults(stepsEnd, (picture) => called.get(finished[picture] ?? '') ?? files[0]!, lineOf), made: Omit<OwnTry, 'check'> = { folder, files, beside, ...(stayed.length ? { stayed } : {}), ...(changed.length ? { changed } : {}), note, goals };
     const whole: OwnTry = { ...made, check: ask.isUnmeasured ? null : await measured(ask, home, `try-${number}`, program, made, own, opened) };
     await lay(`${folder}.json`, whole);
     await save({ tries: number });
-    return { end: 'finished', question: null, made: whole, isAgain: false };
+    return { end: 'finished', question: null, made: whole, unchecked: null, isAgain: false };
   } finally { await desk.close(); }
 }
 
