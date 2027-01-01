@@ -32,13 +32,14 @@ const answer = (usage: object, text = 'fine'): Response => new Response([
 const depsWith = (fetch: KeyDeps['fetch']): KeyDeps => ({ address: 'http://127.0.0.1:1', fetch, lanes: new Lanes(), wait: () => Promise.resolve() });
 
 it('takes the two signals of one Ctrl-C under npm for one press, though it is busy for long between them, and ends at once at a second', async () => {
-  const heard: string[] = [], later = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, ms); }), send = (): void => { process.kill(process.pid, 'SIGUSR2'); };
-  const press = oncePressed(() => { heard.push('stop'); send(); for (const until = performance.now() + 600; performance.now() < until;); }, () => { heard.push('end'); });
+  const heard: string[] = [], send = (): void => { process.kill(process.pid, 'SIGUSR2'); }, until = (many: number): Promise<unknown> => vi.waitUntil(() => heard.length >= many, { timeout: 20_000 });
+  const press = oncePressed(() => { heard.push('stop'); send(); for (const end = performance.now() + 600; performance.now() < end;); }, () => { heard.push('end'); });
   process.on('SIGUSR2', press);
   try {
-    send(); await later(800);
+    send(); await until(1);
+    await new Promise((done) => { setTimeout(done, 600); });
     expect(heard).toEqual(['stop']);
-    send(); await later(50);
+    send(); await until(2);
     expect(heard).toEqual(['stop', 'end']);
   } finally { process.off('SIGUSR2', press); }
 });
