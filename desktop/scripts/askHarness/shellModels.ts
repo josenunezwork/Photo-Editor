@@ -33,7 +33,7 @@ export async function openShellModels(folder: string): Promise<ShellModels> {
 }
 
 /** SAM 3.1, which finds a thing by its name. */
-export interface FinderByWords { readonly sam: SamFinder; readonly close: () => void }
+export interface FinderByWords { readonly sam: SamFinder; readonly close: () => void; /** Its memory is free when this is done; the next question starts it again. */ readonly rest?: () => Promise<void> }
 /** The engine's own settings name the same three places as a `desktop.json` does. */
 async function asEngineHasIt(): Promise<string | null> {
   const { 'sam31-checkpoint': sam31Checkpoint, 'sam31-code-root': sam31CodeRoot, 'sam31-python': modelsPython } = await readEngineSettings(engineSettingsPath(process.env)).catch(() => ({}) as Awaited<ReturnType<typeof readEngineSettings>>);
@@ -50,7 +50,7 @@ export async function finderByWordsHere(app = appFolder(), engine = asEngineHasI
   for (const text of [deps.readText(join(app, 'desktop.json')), await engine()]) {
     if (text === null) continue;
     const { close, sam } = await modelsOf(createModelsSection({ ...deps, readText: (path) => (basename(path) === 'desktop.json' ? text : null) }));
-    if (sam) return { sam, close: () => { void close(); } };
+    if (sam) return { sam, close: () => { void close(); }, rest: close };
   }
   return null;
 }
