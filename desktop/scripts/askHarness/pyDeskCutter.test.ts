@@ -11,13 +11,13 @@ import { deskCutter, type CutAsked, type DeskCut } from './pyDeskCutter';
 
 const WIDE = 240, HIGH = 200, GB = 2 ** 30, signal = new AbortController().signal;
 type Place = readonly [number, number, number, number];
-/** A boot, a strip of the ground beside it, a pale label on it, and a mark that hangs over its rim. */
-const BODY: Place = [60, 30, 180, 140], FOOT: Place = [70, 139, 110, 170], STRIP: Place = [180, 30, 215, 140], LABEL: Place = [105, 70, 135, 95], MARK: Place = [165, 60, 205, 90], ALL = [BODY, FOOT];
+/** A boot, a strip of the ground beside it, a pale label on it, a mark that hangs over its rim, and a haze around it, which is half seen. */
+const BODY: Place = [60, 30, 180, 140], FOOT: Place = [70, 139, 110, 170], STRIP: Place = [180, 30, 215, 140], LABEL: Place = [105, 70, 135, 95], MARK: Place = [165, 60, 205, 90], HAZE: Place = [56, 26, 184, 144], ALL = [BODY, FOOT];
 /** What a model sees. */
 type Sees = readonly Place[] | 'not here' | 'breaks';
 const now = { strong: [BODY] as Sees, usual: ALL as Sees, isStrongHere: true, free: 64 * GB, isSilent: false }, asked = { strong: 0, usual: 0, sam: 0, rested: 0, first: '' };
 /** Each place has a shade of its own, the strip and the label one that nobody else can tell from the ground: so a stand-in knows it again in any part of the photo. */
-const COLORS = new Map<Place, readonly number[]>([[BODY, [50, 70, 130]], [FOOT, [50, 70, 138]], [STRIP, [214, 208, 199]], [LABEL, [214, 208, 197]], [MARK, [190, 50, 40]]]), GROUND = [214, 208, 198];
+const COLORS = new Map<Place, readonly number[]>([[BODY, [50, 70, 130]], [FOOT, [50, 70, 138]], [STRIP, [214, 208, 199]], [LABEL, [214, 208, 197]], [MARK, [190, 50, 40]], [HAZE, [180, 180, 190]]]), GROUND = [214, 208, 198];
 const drawn = (has: readonly Place[], ground: (x: number, y: number) => readonly number[] = () => GROUND): Pixels => ({ width: WIDE, height: HIGH, data: Uint8ClampedArray.from({ length: WIDE * HIGH * 4 }, (_, n) => {
   const p = n >> 2, x = p % WIDE, y = Math.floor(p / WIDE), place = has.findLast(([x0, y0, x1, y1]) => x >= x0 && x < x1 && y >= y0 && y < y1);
   return n % 4 === 3 ? 255 : (place ? COLORS.get(place)! : ground(x, y))[n % 4]!;
@@ -25,7 +25,7 @@ const drawn = (has: readonly Place[], ground: (x: number, y: number) => readonly
 function look(sees: Sees, part: Pixels): Uint8Array {
   if (sees === 'breaks') throw new Error('The graphics chip of this Mac does not run it.');
   if (sees === 'not here') throw new NoAnswer('The cut-out model is not on this Mac.');
-  return Uint8Array.from({ length: part.width * part.height }, (_, p) => (sees.some((place) => COLORS.get(place)!.every((value, c) => part.data[p * 4 + c] === value)) ? 255 : 0));
+  return Uint8Array.from({ length: part.width * part.height }, (_, p) => { const seen = sees.find((place) => COLORS.get(place)!.every((value, c) => part.data[p * 4 + c] === value)); return seen ? seen === HAZE ? 128 : 255 : 0; });
 }
 vi.mock('../ask/askBox', () => ({ macTools: () => ({ cutout: (part: Pixels) => { asked.usual += 1; asked.first ||= 'usual'; return Promise.resolve().then(() => look(now.usual, part)); }, lacksCutter: () => now.usual === 'not here', close: () => undefined }) }));
 vi.mock('./deskCutters', () => ({ usualMask: null, strongMask: (part: Pixels) => { asked.strong += 1; asked.first ||= 'strong'; return Promise.resolve().then(() => ({ width: part.width, height: part.height, alpha: look(now.strong, part) })); } }));
@@ -121,10 +121,9 @@ it('says so of a cut that SAM was asked about and did not answer, is not sure of
 });
 
 it('has a second word on each cut, in which nothing is said of an edge that is drawn anew, and all else stays', async () => {
-  const cut = (strong: readonly Place[], usual: Sees) => { Object.assign(now, { strong, usual }); return deskCutter(mkdtempSync(join(masks, 'of-')), null).cut(photo, ANYTHING, signal); };
-  // The stronger one takes a strip of the ground along, where no edge is.
-  const strip = await cut([BODY, STRIP], 'not here'), foot = await cut([BODY], ALL);
-  expect([strip.isSure, strip.doubt, strip.redrawn]).toEqual([false, expect.stringContaining('does not follow an edge in the photo'), { doubt: '', isSure: true }]);
+  const cut = (of: Pixels, strong: Sees, usual = strong) => { Object.assign(now, { strong, usual }); return deskCutter(mkdtempSync(join(masks, 'of-')), null).cut(of, ANYTHING, signal); };
+  const hazy = await cut(drawn([HAZE, BODY]), [HAZE, BODY]), foot = await cut(photo, [BODY], ALL);
+  expect([hazy.isSure, hazy.doubt, hazy.redrawn]).toEqual([false, expect.stringMatching(/^A part of its rim fades out[^.]*\.$/u), { doubt: '', isSure: true }]);
   expect([foot.isSure, foot.redrawn]).toEqual([false, { doubt: expect.stringContaining('Only one of the two cut-out models saw the parts') as string, isSure: false }]);
 });
 

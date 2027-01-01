@@ -71,9 +71,9 @@ export async function finerEdge(photo: Pixels, mask: Uint8Array, signal: AbortSi
       if (typeof made !== 'string') return made;
       if (!patience || patience.left <= 0) return asItWas(made);
       // Not in its turn, or the photo that is cut out beside it would wait as well.
-      const from = performance.now();
-      await pause(Math.min(ASKS_AGAIN_MS, patience.left), undefined, { signal });
-      patience.left -= performance.now() - from;
+      const now = Math.min(ASKS_AGAIN_MS, patience.left);
+      patience.left -= now;
+      await pause(now, undefined, { signal });
     }
   } catch { signal.throwIfAborted(); return asItWas('failed'); }
 }

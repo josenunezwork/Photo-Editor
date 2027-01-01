@@ -16,7 +16,8 @@ from test_edges import disc, flat, mixed, tufted
 
 class OwnWork(unittest.TestCase):
     def setUp(self):
-        self.desk = types.SimpleNamespace(steps=[], cell=3)
+        # Nobody draws a finer edge here.
+        self.desk = types.SimpleNamespace(steps=[], cell=3, call=lambda *_: ({'ok': False, 'why': 'Nobody.'}, []))
         for one in (mock.patch.object(link, 'desk', self.desk), mock.patch.object(known_cuts, '_known', []), mock.patch.object(known_cuts, '_masks', []), contextlib.redirect_stdout(io.StringIO())):
             one.__enter__()
             self.addCleanup(one.__exit__, None, None, None)

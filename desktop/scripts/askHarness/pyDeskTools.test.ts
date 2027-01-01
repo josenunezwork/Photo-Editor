@@ -10,6 +10,8 @@ import { letters as bars } from '../ask/askKit.harness';
 import type { DeskTools } from '../pydesk/deskToolsPort';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
+import { thisMac } from './fineEdge/edgeHost';
+import { edgeTool } from './pyDeskEdge';
 import { deskTools } from './pyDeskTools';
 import { moreTools } from './pyDeskToolsMore';
 import { deskToolsName } from './pyDeskToolsName';
@@ -18,7 +20,7 @@ const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
 const no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
 /** A bar for each word: the real letters are set in Electron (pyDeskLetters.test.ts). */
 const letters = { set: ({ text, ...how }: { readonly text: string; readonly size: number; readonly color: string; readonly font: string; readonly bold: boolean }): Promise<{ readonly picture: Picture; readonly text: string }> => Promise.resolve({ picture: cut(bars(text, how)!), text }), close: () => undefined };
-const tools: DeskTools = { name: 'the kit', find: no, cutout: no, more: moreTools(letters, { isHere: () => false, draw: no }), close: () => undefined };
+const tools: DeskTools = { name: 'the kit', find: no, cutout: no, more: { ...moreTools(letters, { isHere: () => false, draw: no }), edge: edgeTool({ ...thisMac, lacks: () => 'networks' }) }, close: () => undefined };
 
 /** `thing`: what stands out from the color of the photo's rim. `inner`: well inside of it. */
 const BEGIN = `
@@ -313,7 +315,7 @@ say(ok=[good.ok, part.ok, left.ok, cg.clear(bowl, thing).ok], why=[good.why, par
   it('answers each call out of the store the second time', async () => {
     const code = "cg.recolor(bowl, thing, 'teal'); cg.match(bowl, lamp); cg.relight(bowl, by=0.2); cg.shadow(bowl, thing, 'wall'); cg.clear(bowl, thing); cg.text('Once', 20)\nagain = cg.doc(9, 9); again.add(bowl, 'One'); again.save('again.psd')";
     await run(code);
-    expect((await run(code)).calls.map(({ isKept, tool }) => [tool, isKept])).toEqual(['recolor', 'match', 'relight', 'shadow', 'clear', 'text', 'doc'].map((tool) => [tool, true]));
+    expect((await run(code)).calls.map(({ isKept, tool }) => [tool, isKept])).toEqual(['recolor', 'match', 'relight', 'edge', 'shadow', 'clear', 'text', 'doc'].map((tool) => [tool, true]));
   });
 
   it('answers a wrong call with the few lines of help of that function', async () => {

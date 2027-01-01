@@ -9,8 +9,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
 
+import type { NamedTool } from '../pydesk/deskToolsPort';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type PyDesk } from '../pydesk/pyDesk';
+import { asPicture, maskIn } from './pyDeskPictures';
 import { inRounds } from './pyDeskRounds';
 import { setTools, type SetHands } from './pyDeskSets';
 import { moreTools } from './pyDeskToolsMore';
@@ -41,12 +43,18 @@ def stands(img, by=40):
 describe.runIf(canTestDesk())('a set of photos', () => {
   // By color alone the pale parts of the lamp and the shoe are lost; a second finder would have seen them.
   const byColor = knowBy(seenIn), know = vi.fn<SetHands['know']>(async (...given) => ({ ...await byColor(...given), isSeenTwice: true }));
+  /** The networks draw nothing but where a test lets them, and then a little less of all. */
+  const drawn = vi.fn(() => false), edge: NamedTool = (args, [photo]) => ({
+    args,
+    make: ([of, cover]) => { const draws = drawn(); return Promise.resolve({ value: { by: draws ? 'networks' : 'mask', why: '', isPassing: false }, blocks: draws ? [maskIn(asPicture(of!), cover!).data.map((value) => Math.min(value, 250))] : [] }); },
+    sizes: ({ by }) => (by === 'networks' ? [photo!.width * photo!.height] : []),
+  });
   let at = '', desk: PyDesk;
   const facts = async <T>(code: string): Promise<T> => { const { printed, why } = await desk.run(code); expect(why).toBeNull(); return JSON.parse(printed.trim().split('\n').at(-1)!) as T; };
   beforeAll(async () => {
     at = realpathSync(mkdtempSync(join(tmpdir(), 'py-sets-')));
     const no = (): Promise<never> => Promise.reject(new Error('Not asked here.')), close = (): void => undefined;
-    desk = await openPyDesk({ folder: at, tools: { name: 'a set', find: no, cutout: no, more: { ...moreTools({ set: no, close }), ...setTools({ know, close }, inRounds()) }, close }, photos: readdirSync(SAMPLES).filter((name) => name.endsWith('.jpg')).map((name) => join(SAMPLES, name)) });
+    desk = await openPyDesk({ folder: at, tools: { name: 'a set', find: no, cutout: no, more: { ...moreTools({ set: no, close }), ...setTools({ know, close }, inRounds()), edge }, close }, photos: readdirSync(SAMPLES).filter((name) => name.endsWith('.jpg')).map((name) => join(SAMPLES, name)) });
     expect((await desk.run(BEGIN)).why).toBeNull();
   });
   afterAll(async () => { await desk.close(); rmSync(at, { recursive: true, force: true }); });
@@ -160,6 +168,17 @@ say(made=[one.doubt for one in look], left=[one.why for one in look.left], trust
     }
     const part = 'A part of the thing seems to be left out', isSaid = (...all: readonly string[]): unknown => expect.stringMatching(new RegExp(all.join('.*'), 'u'));
     expect(said).toEqual([{ made: [isSaid(part)], left: [], trusted: 1 }, { made: [], left: [isSaid(part, 'It may be ragged')], trusted: 1 }, { made: [], left: [isSaid(part, 'too busy for a second look')], trusted: 1 }]);
+  });
+
+  it('has the edge that the networks draw for a photo, says nothing more of the old one, and asks for it once', async () => {
+    const ragged = 'Its outline misses the edge in the photo at many short stretches: it may be ragged.';
+    know.mockImplementationOnce(async (...given) => { const kept = await byColor(...given); return { ...kept, facts: { ...kept.facts, doubt: `${ragged} Two looks at it agree on only 80 %.` }, isSeenTwice: true }; });
+    drawn.mockClear().mockReturnValueOnce(true);
+    const { cut, same } = await facts<{ cut: unknown; same: unknown }>(`
+one = cg.photos({'mug': np.ascontiguousarray(seven['product-mug'][:, 3:])})
+first = one[0].cut
+say(cut=[first.is_drawn, first.why, int(first[..., 3].max())], same=[int(one[0].cut[..., 3].max()), len(cg.same(one, **how).left)])`);
+    expect([cut, same, drawn.mock.calls.length]).toEqual([[true, 'Two looks at it agree on only 80 %.', 250], [250, 0], 1]);
   });
 
   it('reckons what is usual without a cut-out that lost a part', async () => {

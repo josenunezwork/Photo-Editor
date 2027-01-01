@@ -56,10 +56,9 @@ class LastStep(unittest.TestCase):
         self.assertEqual(self.asked[1:], [{'own': True, 'waits': False}])
 
     def test_without_them_the_edge_is_that_of_the_mask_and_the_program_hears_of_it_where_it_matters(self):
-        sharp, (fur, _) = self.found, tufted(0)
-        for why, is_passing, found, is_told in (('No room now.', True, sharp, True), ('They are not here.', False, sharp, False), ('They are not here.', False, fur, True)):
-            self.edge, self.found = {'by': 'mask', 'why': why, 'isPassing': is_passing}, found
-            self.photo = mixed(found)
+        sharp, (clean, fur) = self.found, tufted(0)
+        for why, is_passing, found, photo, is_told in (('No room now.', True, sharp, self.photo, True), ('They are not here.', False, sharp, self.photo, False), ('They are not here.', False, fur, mixed(clean), True)):
+            self.edge, self.found, self.photo = {'by': 'mask', 'why': why, 'isPassing': is_passing}, found, photo
             self.said.truncate(0)
             cut = cg.cutout(self.photo)
             np.testing.assert_array_equal(cut[..., 3], eight_bit(found))
@@ -70,8 +69,8 @@ class LastStep(unittest.TestCase):
         self.assertEqual(len(self.asked), before + 1)
 
     def test_fur_that_they_drew_needs_no_second_look_at_a_finer_rim(self):
-        self.right, _ = tufted(0)
-        self.photo = mixed(self.right)
+        clean, self.found = tufted(0)
+        self.photo, self.right = mixed(clean), self.found
         cut = cg.cutout(self.photo)
         self.assertTrue(cut.is_soft)
         self.assertIs(cut.soft, cut)

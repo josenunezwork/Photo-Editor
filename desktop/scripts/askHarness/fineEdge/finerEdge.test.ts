@@ -13,6 +13,10 @@ import { drawIn, edgeName, suits, type Drawn, type EdgeHost } from './edgeHost';
 import { helperIn } from './edgeNetworks';
 import { finerEdge, redrawn } from './finerEdge';
 
+/** Nobody waits in truth. */
+const clock = vi.hoisted(() => ({ now: 0 }));
+vi.mock('node:timers/promises', () => ({ setTimeout: (ms: number, _: unknown, { signal }: { signal: AbortSignal }) => Promise.resolve().then(() => { signal.throwIfAborted(); clock.now += ms; }) }));
+
 const SIDE = 300, signal = new AbortController().signal;
 /** A red ball on green, and a mask that is a little too large for it. */
 const far = (p: number): number => Math.hypot(p % SIDE - 150, Math.floor(p / SIDE) - 150), photo: Pixels = { width: SIDE, height: SIDE, data: Uint8ClampedArray.from({ length: SIDE * SIDE * 4 }, (_, n) => (n % 4 === 3 ? 255 : (far(n >> 2) < 77 ? [200, 40, 30] : [40, 160, 60])[n % 4]!)) };
@@ -81,27 +85,19 @@ it('draws one photo after the other', async () => {
 });
 
 it('waits for room as long as a desk has patience for all its photos together, and lets others have their turn meanwhile', async () => {
-  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
-  try {
-    const patience = { left: 10_000 }, leaves = { in: 7000 }, from = performance.now(), host = mac({ others: () => Promise.resolve(Number(performance.now() - from < leaves.in)) });
-    const waits = finerEdge(photo, MASK, signal, { host, patience }), beside = inTurn({ rest: () => Promise.resolve(), end: () => undefined }, () => Promise.resolve('cut out'), signal);
-    await vi.advanceTimersByTimeAsync(100);
-    expect(await beside).toBe('cut out');
-    await vi.advanceTimersByTimeAsync(9000);
-    expect([(await waits).by, patience.left]).toEqual(['networks', 1000]);
-    leaves.in = Infinity;
-    const again = finerEdge(photo, MASK, signal, { host, patience });
-    await vi.advanceTimersByTimeAsync(1000);
-    expect([await again, patience.left]).toMatchObject([{ by: 'mask', isPassing: true }, 0]);
-    // Nobody waits any more, and one that has none never did.
-    expect([(await finerEdge(photo, MASK, signal, { host, patience })).by, (await finerEdge(photo, MASK, signal, { host })).by]).toEqual(['mask', 'mask']);
-  } finally { vi.useRealTimers(); }
+  const from = clock.now, patience = { left: 10_000 }, leaves = { in: 7000 }, time = (): number => clock.now - from, host = mac({ others: () => Promise.resolve(Number(time() < leaves.in)) });
+  const waits = finerEdge(photo, MASK, signal, { host, patience }), beside = inTurn({ rest: () => Promise.resolve(), end: () => undefined }, () => Promise.resolve(time()), signal);
+  expect([(await waits).by, patience.left, await beside < 7000]).toEqual(['networks', 1000, true]);
+  leaves.in = Infinity;
+  expect([await finerEdge(photo, MASK, signal, { host, patience }), patience.left]).toMatchObject([{ by: 'mask', isPassing: true }, 0]);
+  // Nobody waits any more, and whoever has no patience never did.
+  for (const how of [{ host, patience }, { host }]) expect((await finerEdge(photo, MASK, signal, how)).by).toBe('mask');
+  expect(time()).toBe(10_000);
 });
 
 it('ends its waiting where the person ends it', async () => {
-  const stop = new AbortController(), waits = finerEdge(photo, MASK, stop.signal, { host: mac({ others: () => Promise.resolve(1) }), patience: { left: 60_000 } });
-  setTimeout(() => { stop.abort(); }, 20);
-  await expect(waits).rejects.toThrow('abort');
+  const stop = new AbortController(), host = mac({ others: () => { if (clock.now > 50_000) stop.abort(); return Promise.resolve(1); } });
+  await expect(finerEdge(photo, MASK, stop.signal, { host, patience: { left: Infinity } })).rejects.toThrow('abort');
 });
 
 it('ends where the person ends it, and the next photo still gets its edge', async () => {
