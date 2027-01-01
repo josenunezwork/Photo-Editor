@@ -1,9 +1,13 @@
 import {
   assertConfirmationEmail,
   collectUserProjectFilePaths,
+  deleteAccountAndFiles,
   deleteUserProjectFiles,
+  finishEarlierDeletions,
+  isUnknownUser,
   normalizedEmail,
   type ProjectFilesStorage,
+  sweepProjectFiles,
 } from "./logic.ts";
 import { HttpError } from "../_shared/http.ts";
 import { assert, assertEquals } from "../_shared/test_helpers.ts";
@@ -193,3 +197,143 @@ async function assertProjectCleanupFailure(
     assertEquals(error.details?.retryable, true);
   }
 }
+
+// A Storage double that holds what was put into it until it is removed.
+function heldFiles(failures: { list: number } = { list: 0 }) {
+  const held = new Set<string>();
+  const storage: ProjectFilesStorage = {
+    list(path, { limit, offset }) {
+      if (failures.list > 0) {
+        failures.list -= 1;
+        return Promise.resolve({ data: null, error: { message: "busy" } });
+      }
+      const names = new Map<string, string | null>();
+      for (const file of held) {
+        if (!file.startsWith(`${path}/`)) continue;
+        const [name = "", ...rest] = file.slice(path.length + 1).split("/");
+        names.set(name, rest.length ? null : file);
+      }
+      const data = [...names].map(([name, id]) => ({ name, id }));
+      return Promise.resolve({
+        data: data.slice(offset, offset + limit),
+        error: null,
+      });
+    },
+    remove(paths) {
+      for (const path of paths) held.delete(path);
+      return Promise.resolve({ data: paths, error: null });
+    },
+  };
+  return { held, storage, failures };
+}
+
+Deno.test("account deletion leaves no project file behind", async () => {
+  const file = (name: string) => `${USER_ID}/project-a/${name}`;
+  for (const step of ["first", "second"] as const) {
+    const { held, storage } = heldFiles();
+    held.add(file("a"));
+    let isGone = false;
+    const removed = await deleteAccountAndFiles({
+      storage,
+      userId: USER_ID,
+      deleteSignIn: () => {
+        assertEquals([...held], []);
+        isGone = true;
+        if (step === "first") held.add(file("b"));
+        return Promise.resolve();
+      },
+      wait: () => {
+        if (step === "second" && isGone) held.add(file("b"));
+        isGone = false;
+        return Promise.resolve();
+      },
+    });
+    assertEquals(removed, true);
+    assertEquals([...held], []);
+  }
+});
+
+Deno.test("account deletion keeps the sign-in when the files cannot be removed first", async () => {
+  const { storage } = heldFiles({ list: 1 });
+  let signInDeleted = false;
+  await assertProjectCleanupFailure(() =>
+    deleteAccountAndFiles({
+      storage,
+      userId: USER_ID,
+      deleteSignIn: () => {
+        signInDeleted = true;
+        return Promise.resolve();
+      },
+      wait: () => Promise.resolve(),
+    })
+  );
+  assertEquals(signInDeleted, false);
+});
+
+Deno.test("removing project files outlasts a short failure and reports a lasting one", async () => {
+  const wait = () => Promise.resolve();
+  const short = heldFiles({ list: 1 });
+  short.held.add(`${USER_ID}/project-a/b`);
+  assertEquals(
+    await sweepProjectFiles(short.storage, USER_ID, [0, 1], wait),
+    true,
+  );
+  assertEquals([...short.held], []);
+  const lasting = heldFiles({ list: 9 });
+  assertEquals(
+    await sweepProjectFiles(lasting.storage, USER_ID, [0, 1], wait),
+    false,
+  );
+});
+
+Deno.test("earlier deletions are finished for accounts that are gone, and for nobody else", async () => {
+  const id = (last: string) => `22222222-2222-4222-8222-22222222222${last}`;
+  const [gone, present, unsure, failing] = ["1", "2", "3", "4"].map(id) as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  const { held, storage } = heldFiles();
+  const kept = [present, unsure, `${gone}0`, USER_ID].map((user) =>
+    `${user}/project-a/file`
+  );
+  for (const path of [...kept, `${gone}/a/file`, `${failing}/a/file`]) {
+    held.add(path);
+  }
+  const completed: string[] = [], failed: string[] = [];
+  await finishEarlierDeletions({
+    storage: {
+      list: (path, options) =>
+        path.startsWith(failing)
+          ? Promise.resolve({ data: null, error: { message: "busy" } })
+          : storage.list(path, options),
+      remove: (paths) => storage.remove(paths),
+    },
+    deletions: ["", "22222222", failing, unsure, present, gone].map((
+      userId,
+    ) => ({ requestId: `request-${userId}`, userId })),
+    isSignInGone: (userId) =>
+      userId === unsure
+        ? Promise.reject(new Error("no answer"))
+        : Promise.resolve(userId !== present),
+    complete: (requestId) => {
+      completed.push(requestId);
+      return Promise.resolve();
+    },
+    recordFailure: (requestId) => {
+      failed.push(requestId);
+      return Promise.reject(new Error("no answer"));
+    },
+  });
+  assertEquals([...held].sort(), [...kept, `${failing}/a/file`].sort());
+  assertEquals(completed, [`request-${gone}`]);
+  assertEquals(failed, [`request-${failing}`]);
+});
+
+Deno.test("only Auth's own word makes a user unknown", () => {
+  assertEquals(isUnknownUser({ status: 404, code: "user_not_found" }), true);
+  for (const error of [null, { status: 404 }, { code: "not_found" }, "gone"]) {
+    assertEquals(isUnknownUser(error), false);
+  }
+});

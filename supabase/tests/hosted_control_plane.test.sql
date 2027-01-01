@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(106);
+select plan(108);
 
 -- Schema and RPC contract.
 select has_table('public', 'profiles', 'profiles table exists');
@@ -826,8 +826,23 @@ set
   released_at = clock_timestamp() - interval '2 days'
 where user_id = '10000000-0000-0000-0000-000000000002';
 
+insert into public.account_deletion_requests (user_id, state, last_error_stage, last_error_code)
+values
+  ('10000000-0000-0000-0000-0000000000a1', 'auth_deleting', 'finalization', 'project_files_cleanup_failed'),
+  ('10000000-0000-0000-0000-0000000000a2', 'auth_deleting', 'finalization', 'tombstone_finalization_failed');
+
 create temporary table cleanup_result on commit drop as
 select * from public.cleanup_control_plane_data();
+select is(
+  (select state from public.account_deletion_requests where user_id = '10000000-0000-0000-0000-0000000000a1'),
+  'auth_deleting',
+  'daily cleanup leaves a deletion open while its file removal is unfinished'
+);
+select is(
+  (select state from public.account_deletion_requests where user_id = '10000000-0000-0000-0000-0000000000a2'),
+  'completed',
+  'daily cleanup finalizes any other deletion whose Auth user is gone'
+);
 
 select is(
   (select leases_deleted from cleanup_result),
