@@ -1,6 +1,7 @@
 import { Bot, CheckCheck, CircleHelp, Laptop, Send, ShieldCheck, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 
+import { addedBy } from '@/lib/automation/provider/whatCommandsAdd';
 import { describeRecordedConstraintV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import {
@@ -377,6 +378,7 @@ export function RecordedSteerAskCard({ automation, documentId, phrases, onKeep, 
             </button>
           </div>
           <AskWhatIsSentV1 parts={askSentPartsV1('steer')} sentence={RECORDED_STEER_ASK_COPY.whatIsSent} />
+          {source && addedBy(source.id) ? <p className="text-[11px] text-secondary">{addedBy(source.id)}</p> : null}
           {prompt ? (
             <details className="text-[11px] text-secondary">
               <summary className="focus-ring cursor-pointer rounded hover:text-primary">{RECORDED_ASK_SEND_COPY.showText}</summary>

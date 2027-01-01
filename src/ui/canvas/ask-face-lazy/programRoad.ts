@@ -3,6 +3,7 @@
  * up to eight photos the program may call the photo tools (photoRoad.ts): only they can cost money, and the price is asked first.
  * All else costs nothing beside the person's own plan; of many files it does three first.
  */
+import { addedBy } from '@/lib/automation/provider/whatCommandsAdd';
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import type { AskCannot, AskFaceDoubt, AskFaceEvent, AskFaceNew, AskPlan, AskRoad, AskRoadRun, AskSends, AskWish } from '@/lib/automation/askFace/askFace';
 import type { Stay } from '@/lib/automation/askDesk/stays';
@@ -155,7 +156,7 @@ export function programRoad(actions: CanvasActions): AskRoad {
       const { leastEdge = null } = (photos ?? mine).look, isWhole = hasEyes ? leastEdge !== null && leastEdge <= road!.MOST_EDGE : look.isWhole === true;
       return {
         short: pictures => COPY.short(plainName(writer), pictures ? shown.length : 0, files?.filter(({ name }) => isList(name)).length ?? 0, hasEyes && (pictures || shown.length === 0) ? road!.LOOKER : null, !files, namesSent(files, photos?.beside !== undefined)), pictures: shown.map(({ jpeg }) => jpeg), ...paysFor(writer, photos !== null, hasEyes), ...(photos?.beside ? { needsPictures: true } : {}),
-        full: pictures => [sentWords(writer, over, pictures ? shown.length : 0, pictures && isWhole, photos && pictures ? 'always' : undefined, photos?.canPaint && pictures ? photos.by ?? true : false, photos?.beside !== undefined).replace('If the program has to look closer, has a mistake, or its result looks wrong to the app', 'If it has to look closer, makes a mistake, or its result looks wrong'), ...(look.isMarked ? [COPY.marked] : []), ...(hasEyes && (pictures || shown.length === 0) ? [road!.photoSends(photos, files, shown.length > 0, look.isMarked !== true, isByKey(writer), mine.stay !== null && look.isMarked !== true), ...(files && firstThree(files) ? [COPY.threeSeen] : [])] : []), ...(writer.id === 'claude' ? [PROGRAM_BOX_COPY.adds] : [])].join('\n'),
+        full: pictures => [sentWords(writer, over, pictures ? shown.length : 0, pictures && isWhole, photos && pictures ? 'always' : undefined, photos?.canPaint && pictures ? photos.by ?? true : false, photos?.beside !== undefined).replace('If the program has to look closer, has a mistake, or its result looks wrong to the app', 'If it has to look closer, makes a mistake, or its result looks wrong'), ...(look.isMarked ? [COPY.marked] : []), ...(hasEyes && (pictures || shown.length === 0) ? [road!.photoSends(photos, files, shown.length > 0, look.isMarked !== true, isByKey(writer), mine.stay !== null && look.isMarked !== true), ...(files && firstThree(files) ? [COPY.threeSeen] : [])] : []), ...new Set([addedBy(writer.id), hasEyes && !isByKey(writer) ? addedBy('claude') : null].flatMap((one) => one ?? []))].join('\n'),
         text: wish => (wish.pictures ? atDesk(taskFor(mine, wish, []), wish.words) : null) ?? `${writer.id === 'claude' || isByKey(writer) ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(photos && wish.pictures ? road!.photoPage(page, photos.canPaint) : page, photos && wish.pictures ? road!.withNumbersTold(taskFor(mine, wish, []), files) : taskFor(mine, wish, []), [], PROGRAMS_FOR_A_WISH)}`,
       };
     },

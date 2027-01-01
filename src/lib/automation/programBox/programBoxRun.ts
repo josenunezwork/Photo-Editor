@@ -92,7 +92,7 @@ export async function runProgramInBox(port: ProgramBoxPort, { desk, folder, fron
       }
       if (header.say === 'result') {
         const whole = results.add(header, payload);
-        if (whole?.kind === 'photoshop' || whole?.kind === 'file') notes.giveBack(whole.bytes);
+        if (whole) notes.giveBack(whole);
         if (whole && pack) results.pack(await pack(whole));
         if (signal?.aborted) throw new ProgramBoxError('cancelled');
         answer = await port.step(packBoxFrame({ op: 'next' }));
