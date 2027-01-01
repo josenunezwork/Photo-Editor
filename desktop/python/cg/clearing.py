@@ -76,8 +76,8 @@ class _Place:
     def __init__(self, img, mask):
         self.img, self.mask, self.tries, self.began = img, mask, [], time.monotonic()
         self.rim = cv2.dilate((mask > SOME).astype(np.uint8), np.ones((2 * RIM + 1, 2 * RIM + 1), np.uint8)) > 0
-        self.ground, self.left = img, None
-        """The photo, with its light where a soft shadow beside the thing was believed; and the box of a piece of the thing that its mask left out."""
+        self.ground, self.left, self.larger = img, None, 'here'
+        """The photo, with its light where a soft shadow beside the thing was believed; the box of a piece of the thing that its mask left out; and whether the app has its fill model here, as it said last."""
 
     def cleared(self, with_shadow):
         is_drawn = False
@@ -133,7 +133,8 @@ class _Place:
 
     def _is_drawn(self):
         """Whether the fill model of the app drew the place by itself (groundfill.py). That is a try like the first one, and goes through the same looks."""
-        made = None if is_plain(self.img, self.mask) else groundfill.filled(self.ground, self.mask)
+        # Before it is asked the whole photo is searched for what it must not see.
+        made = None if self.larger == 'lacking' or is_plain(self.img, self.mask) else groundfill.filled(self.ground, self.mask)
         if not made:
             return False
         value, _ = asked('judge', {}, [self.ground, packed(self.mask, self.mask.shape), made.out])
@@ -155,6 +156,7 @@ class _Place:
         """What the app makes of it in one of its ways (pyDeskFill.ts), or None where that way is none here."""
         height, width = img.shape[:2]
         value, blocks = asked('clear', {'way': way}, [img, packed(self.mask, (height, width))])
+        self.larger = value['larger']
         return (picture_of(blocks[0], width, height), value) if value['isFilled'] else None
 
     def _seen(self, out, value, how):

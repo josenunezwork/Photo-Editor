@@ -4,7 +4,7 @@ from unittest import mock
 
 import numpy as np
 
-from cg import check, clearing, left_over
+from cg import check, clearing, groundfill, left_over
 from cg.check import _cleared
 from test_clearing import Clears, BOARDS, DISC, HIGH, SKY, THING, WIDE, XS, YS, colored, dimmed, grain, near, standing
 
@@ -44,6 +44,13 @@ class Model(Clears):
         self.assertEqual((rest.ok, asked), (True, ['around', 'exact']))
         fine, asked, given = self.drawn(photo, DISC, BOARDS, worse, around=lambda photo, mask: (BOARDS, None))
         self.assertEqual((fine.ok, asked, given), (True, ['around'], []))
+
+    def test_where_there_is_no_model_the_photo_is_not_searched_for_what_that_must_not_see(self):
+        shows = lambda photo, mask: (np.where(near(mask, 4)[..., None], dimmed(BOARDS, np.ones((HIGH, WIDE)), 0.12), photo), None)
+        for larger, times in (('lacking', 0), ('stuck', 1), ('here', 1)):
+            with mock.patch.object(groundfill, 'filled', return_value=None) as filled:
+                made, asked = self.cleared(standing(BOARDS, DISC), DISC, BOARDS, larger=larger, around=shows)
+            self.assertEqual((made.ok, asked, filled.call_count), (True, ['around', 'exact'], times), larger)
 
     def test_on_plain_ground_no_model_is_asked_and_under_a_line_on_any_other_it_is(self):
         # There a model draws the shadow beside the thing on into its place.

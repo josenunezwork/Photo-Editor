@@ -60,11 +60,11 @@ def near(place, by):
 
 class App:
     """Fills what is marked and 4 pixels around it with `ground`, and leaves the rest of the picture that it gets as it is. `ways`: what it does otherwise, as picture, mask -> (picture, what speaks against it), `even` for the one that goes on around a place on even ground;
-    `judge`: what it has against a picture that somebody else filled. There is no fill model on this Mac."""
+    `judge`: what it has against a picture that somebody else filled; `larger`: whether it says that its fill model is here. Asked for that, it has none."""
 
-    def __init__(self, ground, **ways):
+    def __init__(self, ground, larger='here', **ways):
         self.steps, self.cell, self.views, self.said = [], 1, 0, {}
-        self.ground, self.ways, self.asked = ground, ways, []
+        self.ground, self.ways, self.asked, self.larger = ground, ways, [], larger
 
     def call(self, tool, args, given):
         if tool != 'clear':
@@ -76,9 +76,9 @@ class App:
         way = 'even' if is_even else way
         made = self.ways[way](photo, mask) if way in self.ways else (np.where(near(mask, 4)[..., None], self.ground, photo), None) if way == 'exact' else None
         if made is None:
-            return {'ok': True, 'value': {'isFilled': False, 'isEven': False, 'against': None, 'larger': 'here'}}, []
+            return {'ok': True, 'value': {'isFilled': False, 'isEven': False, 'against': None, 'larger': self.larger}}, []
         picture, against = made
-        return {'ok': True, 'value': {'isFilled': True, 'isEven': is_even, 'against': against, 'larger': 'here'}}, [np.ascontiguousarray(picture).tobytes()]
+        return {'ok': True, 'value': {'isFilled': True, 'isEven': is_even, 'against': against, 'larger': self.larger}}, [np.ascontiguousarray(picture).tobytes()]
 
 
 def only_light(photo, mask):

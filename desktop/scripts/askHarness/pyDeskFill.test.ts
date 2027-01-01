@@ -97,6 +97,8 @@ it('lets the large model draw where it is here, and keeps its own filling where 
   const beside = await fill('exact', pink);
   expect([pink.asked > 0, beside.larger, Buffer.compare(beside.made!, without.made!)]).toEqual([true, 'here', 0]);
   expect(beside.args).not.toEqual(without.args);
+  // Whether it is here is told of each way, for cg draws a place with it too.
+  for (const way of ['around', 'light', 'exact'] as const) expect([(await fill(way)).larger, (await fill(way, pink)).larger]).toEqual(['lacking', 'here']);
 });
 
 it('asks a model that does not run once, goes on without it and says so', async () => {
