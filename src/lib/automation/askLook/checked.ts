@@ -50,7 +50,7 @@ export function isForCode(wish: string, files: readonly string[], { answer, resu
   return results.some(({ kind }) => kind === 'photoshop' || kind === 'move' || kind === 'file') || (results.length === 0 && files.some((name) => isList(name) || /\.ps[db]$/iu.test(name)));
 }
 
-/** The program took names, dates, sizes or a list for its reason, and no photo by its name: then eyes have nothing to say about where it went. */
+/** The program took names, sizes or a list for its reason, and no photo by its name: then eyes have nothing to say about where it went. */
 export const isByFacts = (program: string, files: readonly string[]): boolean => /\b(?:fileFacts|readText)\(/u.test(program) && !files.some((name) => { const bare = name.split('/').at(-1)!.replace(/\.[^.]*$/u, ''); return isPicture(name) && bare.length > 2 && program.includes(bare); });
 
 const answered = (answer: string): Record<string, unknown> | null => { try { const raw: unknown = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)); return isRecord(raw) ? raw : null; } catch { return null; } };

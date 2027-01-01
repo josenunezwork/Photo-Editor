@@ -16,8 +16,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Quick Selection (2026-12-31)
 
-- One click takes a pale product on a pale ground whole, such as a white shoe on white. Before, it took a small patch of it.
+- One click takes a white shoe on a white ground whole. Before, it took a small patch of it.
 - When an object sits on or inside another, a second click at the same place selects the larger one. **Undo** goes back to the first.
+
+### What Ask sends
+- Ask no longer reads from your files when or where a photo was taken, nor the camera data, remarks and file paths kept inside a Photoshop file, and your own notes for Claude and Codex (CLAUDE.md, AGENTS.md) no longer go along with its questions. So it can no longer sort photos by the day they were taken, and Antigravity, when it draws for you, still follows your own rules for it.
 
 ### Merging and grouping layers
 - Merging layers keeps what they have past the edge of the photo, with their shadows, glows and blurs, so you can still move it back in. Where the photo itself ends at its edge, the part that hangs over is cut off as before, and now it says so.
