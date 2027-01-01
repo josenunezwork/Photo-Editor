@@ -2,20 +2,20 @@
  * The jobs of the desk host: one works, the others wait in their order. Each has a folder under its id: `job.json` (the job as it was started), `handed`
  * (its pictures and files of words), `rows.jsonl` (all that it told), and what the desk itself leaves there.
  */
-import { execFile } from 'node:child_process';
-import { constants, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { mkdir, open, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { setTimeout as pause } from 'node:timers/promises';
+import { setImmediate as nextRound, setTimeout as pause } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { crc32, deflate } from 'node:zlib';
 
 import { DESKTOP_MAX_TRANSFER_BYTES, DESKTOP_MOST_DESK_JOBS, DESKTOP_MOST_DESK_OVER, parseRequest, type DesktopDeskGive, type DesktopDeskJob, type DesktopDeskLack, type DesktopDeskOver } from '@/lib/platform/host/desktopBridgeContract';
 
-import { DESK_ROWS_VERSION, isDeskJob, type AnyDeskRow, type DeskJob, type DeskStoppedRow } from '../../desktop/scripts/pydesk/deskRows';
+import { DESK_ROWS_VERSION, isDeskJob, type AnyDeskRow, type DeskJob } from '../../desktop/scripts/pydesk/deskRows';
 import type { DeskTools } from '../../desktop/scripts/pydesk/deskToolsPort';
 import type { AskModel } from '../../desktop/scripts/pydesk/resultEye';
 import type { DeskCall, DeskRefusal, DeskReply, HostReady } from './hostWire';
+import { endProcesses, isJobProcess, seeEveryStart, watchProcesses, type JobProcess } from './jobProcesses';
 import { JOB_FILE, JOB_OVER_FILE, jobRows, TooMuchTold, type JobRows } from './jobRows';
 import { handedOver, runProgramJob, type LastRow, type Told } from './programJob';
 
@@ -29,44 +29,31 @@ export interface DeskJobsAsk {
   readonly onRow: (id: string, row: AnyDeskRow, at: number) => void;
 }
 export interface DeskJobs {
-  /** As it was when this began, in the order they were started in. */
+  /** Broken off when this began, in the order they were started in. Nothing starts them but another call: a wish that starts again spends what the person has. */
   readonly cutOff: HostReady['cutOff'];
   /** What came over the wire, held to the form of the bridge. */
   readonly call: (call: DeskCall, given: unknown) => Promise<DeskReply<DeskCall>>;
-  /** Ends all work without an end in its rows, so that it goes on another time. */
+  /** Ends the processes that a host before this one left in this folder. */
+  readonly endLeft: () => Promise<void>;
+  /** Ends all work without an end in its rows: it is broken off. */
   readonly leave: () => Promise<void>;
 }
-interface Held { readonly job: DeskJob; readonly rows: JobRows; readonly stop: AbortController; readonly over: Promise<void>; readonly end: () => void; isWorking: boolean; isWritten: boolean; /** Why it ends before it is done. A stop by the person counts also where the host leaves in the same moment. */ early: Pick<DeskStoppedRow, 'by' | 'why'> | null }
+interface Held { readonly job: DeskJob; readonly rows: JobRows; readonly stop: AbortController; readonly over: Promise<void>; readonly end: () => void; isWorking: boolean; /** Its last row, or the mark that it is over, lies on the disk. */ isWritten: boolean }
 
 const NOT_YET = { wish: 'Not yet: this desk runs programs that are there already, and asks no model for one.', folder: 'Not yet: this desk runs one program for all the photos of a job, and no folder photo by photo.' } as const;
 const refuse = (code: DeskRefusal['code'], why: string): DeskRefusal => ({ ok: false, code, why });
 const done: DeskReply<DeskCall> = { ok: true, value: null };
 const said = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-const childrenOf = (pid: number): Promise<readonly number[]> => new Promise((tell) => { execFile('/usr/bin/pgrep', ['-P', pid.toString()], (_, found) => { tell(found.split('\n').filter(Boolean).map(Number)); }); });
-const kill = (pid: number): void => { try { process.kill(pid, 'SIGKILL'); } catch { /* It is gone already. */ } };
 /**
- * Every process that this one started, again and again until the job has let go: a desk that is just starting its Python, or measuring a result, starts
- * another after a stop, and hears of the stop only later. Only one job works at a time, so all of them are its own.
+ * Two hosts in one folder would both run its jobs, so it belongs to the one that holds this file, which says which process that is. macOS gives a file that is opened
+ * so to one process alone and takes it back when that one is gone, however it went: no claim is ever left over. One that is just ending has a moment to do so.
  */
-async function endChildren(until: Promise<unknown>): Promise<void> {
-  let isOver = false;
-  void until.finally(() => { isOver = true; });
-  do { (await childrenOf(process.pid)).forEach(kill); await pause(40); } while (!isOver);
-}
-/** The Python of a host that was killed ends by itself, unless its program switched that off: then nobody is left to hold it to its time and memory. */
-export async function endLeftPythons(): Promise<void> {
-  const all = await new Promise<string>((tell) => { execFile('/bin/ps', ['-axo', 'pid=,ppid=,command='], { maxBuffer: 64 * 1024 * 1024 }, (_, found) => { tell(found); }); });
-  for (const [, pid] of all.matchAll(/^ *(\d+) +1 +\S.* -s -P -B .*\/kernel\.py(?: .*)?$/gmu)) kill(Number(pid));
-}
-
-/** macOS gives a file with this to one process alone, until that one is gone, however it went. */
 const ALONE = 0x20, MOST_WAIT = 30;
-/** Two hosts in one folder would both run its jobs. One that is just ending has a moment to do so. */
 export async function takeFolder(root: string): Promise<boolean> {
   mkdirSync(root, { recursive: true });
   for (let times = 0; times < MOST_WAIT; times += 1) {
-    try { openSync(join(root, 'host.lock'), constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK | ALONE); return true; } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EAGAIN') throw error; }
+    try { const file = openSync(join(root, 'host.lock'), constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK | ALONE); ftruncateSync(file); writeSync(file, JSON.stringify({ pid: process.pid, since: Date.now() })); return true; } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EAGAIN') throw error; }
     await pause(100);
   }
   return false;
@@ -90,6 +77,7 @@ function namedIn(rows: readonly AnyDeskRow[]): ReadonlySet<unknown> {
 export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: DeskJobsAsk): DeskJobs {
   mkdirSync(given, { recursive: true });
   const root = realpathSync(given);
+  seeEveryStart();
   /** All that are not over, in their order. */
   const live = new Map<string, Held>();
   /** What is being laid into a job's folder just now: a job that was started in the same breath waits for it. */
@@ -135,7 +123,7 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: D
   const begin = ({ job, rows }: Pick<Held, 'job' | 'rows'>): void => {
     rows.tell({ is: 'started', at: Date.now(), version: DESK_ROWS_VERSION, job: job.id, does: job.is, wish: job.is === 'wish' ? job.wish : null, photos: job.photos?.length ?? 0, ...(rows.all().length ? { isAgain: true as const } : {}) });
   };
-  /** Every end of a job goes through here, whatever brought it. Without a last row it is none: the host itself goes, and the job goes on another time. False: nothing of it could be written. */
+  /** Every end of a job goes through here, whatever brought it. Without a last row it is none: the host itself goes, and the job is broken off. False: nothing of it could be written. */
   const endJob = ({ job, rows }: Pick<Held, 'job' | 'rows'>, last: LastRow | null): boolean => {
     if (!last || rows.isOver()) return true;
     let isWritten = true;
@@ -150,11 +138,27 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: D
   };
 
   const close = (held: Held, last: LastRow | null): void => {
-    held.isWritten = endJob(held, last);
+    if (!held.rows.isOver()) held.isWritten = endJob(held, last);
+    // All of them are ended, so nobody has to look for them.
+    rmSync(join(folderOf(held.job.id), PROCESSES), { force: true });
     live.delete(held.job.id);
     held.end();
   };
-  const endEarly = (held: Held, early: NonNullable<Held['early']>): void => { held.early ??= early; held.stop.abort(new Error(early.why ?? 'The job was stopped.')); };
+  /** Its end is written first, and then its work is ended: whatever happens in between, nobody takes it for broken off. */
+  const endEarly = (held: Held, by: 'person' | 'limit' | 'trouble', why: string | null): void => {
+    if (!held.rows.isOver()) held.isWritten = endJob(held, { is: 'stopped', by, why });
+    held.stop.abort(new Error(why ?? 'The job was stopped.'));
+  };
+  const PROCESSES = 'processes.jsonl';
+  const noteProcess = (held: Held, one: JobProcess, went: 'begun' | 'over'): void => {
+    try {
+      if (went === 'begun') {
+        const file = openSync(ownPath(held.job.id, PROCESSES), constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW);
+        try { writeSync(file, `${JSON.stringify(one)}\n`); } finally { closeSync(file); }
+      }
+      held.rows.tell({ is: 'process', at: Date.now(), ...one, went });
+    } catch (error) { endEarly(held, 'trouble', whyOf(error)); }
+  };
   const doJob = async (held: Held): Promise<LastRow> => {
     const { job, rows, stop: { signal } } = held, folder = folderOf(job.id);
     begin(held);
@@ -164,7 +168,7 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: D
     try { return await runProgramJob(job, { folder, tools, signal, ask: askFor(job.id), tell: (row: Told) => {
       if (signal.aborted) return;
       // A tool may be telling it, and what a tool throws only goes back to the program.
-      try { rows.tell({ at: Date.now(), ...row } as AnyDeskRow); } catch (error) { endEarly(held, { by: error instanceof TooMuchTold ? 'limit' : 'trouble', why: whyOf(error) }); }
+      try { rows.tell({ at: Date.now(), ...row } as AnyDeskRow); } catch (error) { endEarly(held, error instanceof TooMuchTold ? 'limit' : 'trouble', whyOf(error)); }
     } }); } finally { tools.close(); }
   };
   const work = async (): Promise<void> => {
@@ -172,12 +176,13 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: D
     isBusy = true;
     for (let held = live.values().next().value; held && !isLeaving; held = live.values().next().value) {
       held.isWorking = true;
-      const { signal } = held.stop, doing = doJob(held).catch((error: unknown): LastRow => ({ is: 'stopped', by: 'trouble', why: whyOf(error) }));
-      let sweeping: Promise<void> | null = null;
-      signal.addEventListener('abort', () => { sweeping = endChildren(doing); }, { once: true });
-      const last = await doing;
-      await sweeping;
-      close(held, held.early ? { is: 'stopped', by: held.early.by, why: held.early.why } : isLeaving ? null : last);
+      const { signal } = held.stop, mine = held, watch = watchProcesses((one, went) => { noteProcess(mine, one, went); });
+      signal.addEventListener('abort', watch.end, { once: true });
+      const last = await watch.run(() => doJob(mine)).catch((error: unknown): LastRow => ({ is: 'stopped', by: 'trouble', why: whyOf(error) }));
+      watch.end();
+      // Whoever stops it ends its Python from outside, too, and that is seen here sooner than the word that came before it: one round reads what has come.
+      if (last.is === 'stopped') { await nextRound(); await nextRound(); }
+      close(held, signal.aborted ? null : last);
     }
     isBusy = false;
   };
@@ -195,7 +200,7 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: D
       renameSync(join(folder, `${JOB_FILE}.part`), join(folder, JOB_FILE));
       let end = (): void => undefined;
       const over = new Promise<void>((come) => { end = come; });
-      live.set(job.id, { job, rows, over, end, stop: new AbortController(), isWorking: false, isWritten: false, early: null });
+      live.set(job.id, { job, rows, over, end, stop: new AbortController(), isWorking: false, isWritten: false });
       // The answer goes out before the first row.
       setImmediate(() => { void work(); });
       return done;
@@ -203,12 +208,12 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: D
     stop: async ({ id }: { readonly id: string }) => {
       const held = live.get(id);
       const rows = rowsOf(id);
-      if (!rows || rows.isOver()) return done;
-      const last = { is: 'stopped', by: 'person', why: null } as const, unwritten = refuse('failed', 'The job was stopped, and that could not be written down.');
+      if (!rows || (!held && rows.isOver())) return done;
+      const unwritten = refuse('failed', 'The job was stopped, and that could not be written down.');
       // It was cut off, and is not to go on.
-      if (!held) return endJob({ job: jobIn(id)!, rows }, last) ? done : unwritten;
-      endEarly(held, last);
-      if (!held.isWorking) close(held, last);
+      if (!held) return endJob({ job: jobIn(id)!, rows }, { is: 'stopped', by: 'person', why: null }) ? done : unwritten;
+      endEarly(held, 'person', null);
+      if (!held.isWorking) close(held, null);
       await held.over;
       return held.isWritten ? done : unwritten;
     },
@@ -238,6 +243,13 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: D
 
   return {
     cutOff,
+    endLeft: async () => {
+      for (const id of readdirSync(root)) try {
+        const path = ownPath(id, PROCESSES), all = readFileSync(path, 'utf8').split('\n').flatMap((line) => { try { const one: unknown = JSON.parse(line); return isJobProcess(one) ? [one] : []; } catch { return []; } });
+        await endProcesses(all);
+        rmSync(path);
+      } catch { /* It left none. */ }
+    },
     call: async (call, given) => {
       if (!Object.hasOwn(calls, call)) return refuse('bad-request', 'The desk has no such call.');
       const asked = parseRequest(`desk.${call}`, given);

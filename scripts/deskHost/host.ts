@@ -7,7 +7,7 @@ import type { DesktopDeskLack } from '@/lib/platform/host/desktopBridgeContract'
 import { lacksDesk } from '../../desktop/scripts/pydesk/lockedPython';
 import { lateTools } from '../../desktop/scripts/pydesk/deskToolsPort';
 import { deskToolsName } from '../../desktop/scripts/askHarness/pyDeskToolsName';
-import { endLeftPythons, openDeskJobs, takeFolder } from './deskJobs';
+import { openDeskJobs, takeFolder } from './deskJobs';
 import { askOverWire, deskHostEnv, type FromHost, type ToHost } from './hostWire';
 
 const leaveWith = (why: string): never => { process.stderr.write(`${why}\n`); process.exit(1); };
@@ -70,5 +70,5 @@ const jobs = openDeskJobs({
 let ending: Promise<void> | null = null;
 function end(): Promise<void> { return ending ??= jobs.leave().finally(() => { process.exit(0); }); }
 
-await endLeftPythons();
+await jobs.endLeft();
 post({ is: 'ready', lacks: lacks(), cutOff: jobs.cutOff });

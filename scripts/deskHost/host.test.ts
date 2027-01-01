@@ -14,10 +14,14 @@ import { isDeskJobOver, rowsOfLines, type AnyDeskRow, type DeskEndedRow, type De
 import { canTestDesk } from '../../desktop/scripts/pydesk/lockedPython';
 import { deskHostDoor, deskHostEnv, type DeskHostDoor } from './hostWire';
 
-/** `cutout` answers at once; `find` never comes back and does not hear of a stop, as a tool that hangs. */
+/** `cutout` answers at once. `find` never comes back and does not hear of a stop, as a tool that hangs; with words it starts a process long after that, or keeps the whole host busy. */
 const STUBS = `export const deskTools = () => ({
   name: 'stubs', close: () => undefined,
-  find: () => new Promise(() => undefined),
+  find: (_, { words }) => {
+    if (words === 'busy') { const from = Date.now(); while (Date.now() - from < 2500); return Promise.resolve({ value: { things: [] }, masks: [] }); }
+    if (words === 'late') setTimeout(() => { process.getBuiltinModule('node:child_process').spawn('/bin/sleep', ['77.7'], { stdio: 'ignore' }); }, 400);
+    return new Promise(() => undefined);
+  },
   cutout: ({ height, width }) => Promise.resolve({ value: { box: [0, 0, width / 2, height], sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width < width / 2 ? 255 : 0))] }),
 });`;
 const WIDTH = 60, HEIGHT = 40, RED = 90;
@@ -81,7 +85,8 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
   };
   const kinds = (rows: readonly Row[]): string[] => rows.map(({ does, is, went }) => [is, does, went].filter((one) => typeof one === 'string').join(' '));
   const pythons = ({ child }: Started): number[] => { try { return execFileSync('/usr/bin/pgrep', ['-P', child.pid!.toString(), '-f', 'kernel.py'], { encoding: 'utf8' }).trim().split('\n').map(Number); } catch { return []; } };
-  const isAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  /** One that was killed stays a name without a process until whoever started it has time to look. */
+  const isAlive = (pid: number): boolean => { try { return !execFileSync('/bin/ps', ['-o', 'stat=', '-p', pid.toString()], { encoding: 'utf8' }).startsWith('Z'); } catch { return false; } };
   const until = async (isSo: () => boolean): Promise<void> => { while (!isSo()) await new Promise((done) => { setTimeout(done, 20); }); };
   /** The process of a program that says with a file that it is in its loop. */
   const inLoop = async (host: Started, jobs: string, { id }: DeskJob): Promise<number> => { await until(() => existsSync(join(home, jobs, id, 'work/begun'))); return pythons(host)[0]!; };
@@ -93,7 +98,10 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     await begin(host, job);
     const rows = await read(host, job), folder = join(home, 'whole', job.id);
     // Signs that code sees in such a small picture are no matter here.
-    expect(kinds(rows.filter(({ is }) => is !== 'doubt'))).toEqual(['started program', 'step run', 'tool begun', 'tool done', 'view', 'view', 'step run', 'view', 'step run', 'view', 'step measure', 'try made', 'ended']);
+    // Every process it started is in the rows, and before anything else that it did.
+    const at = rows.findIndex(({ is }) => is === 'process');
+    expect([at, rows[at], rows.filter(({ is, went }) => is === 'process' && went === 'begun').length]).toMatchObject([2, { pid: expect.any(Number) as number, since: expect.any(Number) as number, went: 'begun' }, 2]);
+    expect(kinds(rows.filter(({ is }) => is !== 'doubt' && is !== 'process'))).toEqual(['started program', 'step run', 'tool begun', 'tool done', 'view', 'view', 'step run', 'view', 'step run', 'view', 'step measure', 'try made', 'ended']);
     expect(rows.filter(runs).map(({ says, title }) => [says, title])).toEqual([['Stage 1 of 4', 'open it'], ['Stage 2 of 4', 'color it'], ['Stage 3 of 4', 'hand it over']]);
     expect(rowsOfLines(readFileSync(join(folder, 'rows.jsonl'), 'utf8'))).toEqual({ rows, unread: 0 });
     expect(host.rows.get(job.id)).toEqual(rows);
@@ -163,6 +171,24 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     }
   });
 
+  it('is stopped from outside while the host is busy, and ends what a tool starts after the stop', async () => {
+    const host = start('busy'), busy = program("cg.find(cg.open('cup.jpg'), 'busy')\nwhile True: pass"), late = program("cg.find(cg.open('cup.jpg'), 'late')");
+    await begin(host, busy);
+    await until(() => (host.rows.get(busy.id) ?? []).some((row) => row.is === 'tool'));
+    const [pid] = pythons(host) as [number], answers: string[] = [];
+    const stopped = host.door.call('stop', { id: busy.id }).then((reply) => { answers.push('the host'); return reply; });
+    await until(() => !isAlive(pid));
+    answers.push('the Python is gone');
+    expect(await stopped).toMatchObject({ ok: true });
+    expect(answers).toEqual(['the Python is gone', 'the host']);
+    expect((await read(host, busy)).at(-1)).toMatchObject({ is: 'stopped', by: 'person' });
+    await begin(host, late);
+    await read(host, late, ({ is }) => is === 'tool');
+    await host.door.call('stop', { id: late.id });
+    await new Promise((done) => { setTimeout(done, 800); });
+    expect(execFileSync('/bin/ps', ['-axo', 'ppid=,command='], { encoding: 'utf8' }).split('\n').filter((line) => line.trim().startsWith(`${host.child.pid!.toString()} `))).toEqual([]);
+  });
+
   it('holds a result against its photo whatever the photo is called', async () => {
     const host = start('names'), ends: unknown[] = [];
     for (const name of ['cup.JPG', 'IMG_1.HEIC', 'cup']) {
@@ -180,6 +206,7 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     const one = start('ways', { bundle: small });
     const ended = async (way: string, job: DeskJob, last: object, act: () => Promise<unknown> = () => Promise.resolve(), isMade?: true): Promise<void> => { await begin(one, job); await act(); await read(one, job); all.push({ way, job, last, ...(isMade ? { isMade } : {}) }); };
     await ended('done', program(GOOD), { is: 'ended', end: 'done' }, undefined, true);
+    await ended('prints a gigabyte', program("for _ in range(1000): print('x' * 1_000_000)\ncg.finish(cg.open('cup.jpg'))"), { is: 'ended' }, undefined, true);
     await ended('nothing handed over', program('a = 1'), { is: 'ended', end: 'refused' });
     await ended('it asks', program("cg.ask('Which?')"), { is: 'ended', end: 'refused' });
     await ended('a fault', program('missing'), { ...trouble, why: expect.stringContaining('NameError') as string });
@@ -259,13 +286,13 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     const second = start('crash'), { cutOff } = await second.door.ready;
     expect(cutOff).toEqual([job, waited]);
     await until(() => !isAlive(pid));
-    expect(await second.door.call('rows', { id: job.id, from: 0 })).toMatchObject({ value: { isOver: false, rows: [{ is: 'started' }, { does: 'run' }, { is: 'view' }, { does: 'run' }, { is: 'view' }, { does: 'run' }] } });
+    expect(await second.door.call('rows', { id: job.id, from: 0 })).toMatchObject({ value: { isOver: false, rows: [{ is: 'started' }, { does: 'run' }, { is: 'process', pid }, { is: 'view' }, { does: 'run' }, { is: 'view' }, { does: 'run' }] } });
     expect(await second.door.call('start', { job: { ...job, program: 'other' } as DeskJob })).toMatchObject({ ok: false, code: 'exists' });
     expect(await second.door.call('start', { job })).toMatchObject({ ok: true });
     // What it echoes counts on from the rows of the first one.
     const on = (): readonly Row[] => (second.rows.get(job.id) ?? []) as unknown as readonly Row[];
     await until(() => on().some(runs));
-    expect(on().flatMap(({ is, isAgain, stage }, at) => [[at, is, is === 'started' ? isAgain : stage]])).toEqual([[6, 'started', true], [7, 'step', 2]]);
+    expect(on().flatMap(({ is, isAgain, stage }, at) => (is === 'process' ? [] : [[at, is, is === 'started' ? isAgain : stage]]))).toEqual([[7, 'started', true], [8, 'step', 2]]);
     // The app goes without asking: the job is to go on the next time as well, and nothing of it is left running.
     second.child.disconnect();
     expect([await second.gone, pythons(second)]).toEqual([0, []]);
