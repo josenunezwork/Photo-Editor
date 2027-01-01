@@ -92,9 +92,7 @@ def match(img, like, thing=None, light=1, color=1):
         # Of one photo in two lights the good one shows how its thing has to look, once all of its light is taken.
         is_shown = value['isSame'] and args['light'] == args['color'] == 1
         right = img if not is_shown else like if like.shape == img.shape else cv2.resize(like, (width, height), interpolation=cv2.INTER_AREA)
-        # Of one that lost some rows nobody knows here which: then the app, which found them, has held the two against each other.
-        is_cropped = is_shown and like.shape != img.shape and max(abs(like.shape[0] / height - 1), abs(like.shape[1] / width - 1)) < 0.06
-        doubts = ([] if is_cropped else selfcheck.doubts_of('thing', check.thing(right, out, thing), False)) + ([] if is_checked else selfcheck.rim(img, thing, False))
+        doubts = selfcheck.doubts_of('thing', check.thing(right, out, thing), False) + ([] if is_checked else selfcheck.rim(img, thing, False))
     selfcheck.tell('match', doubts, img, out)
     own = ''.join(f'{one}. ' for one in value['misfits']).strip()
     return made(out, not own and not doubts, selfcheck.said(doubts, own), 'match', img)

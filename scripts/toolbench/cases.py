@@ -426,7 +426,7 @@ for name, how, tint, by, call, short in (
 for name, tint, by in (('dark', (1, 1, 1), 0.4), ('warm and dark', (1, 0.85, 0.6), 0.6), ('cold', (0.7, 0.88, 1), 1), ('too light', (1, 1, 1), 1.7)):
     case('match', f'the same scene taken {name}', lambda tint=tint, by=by: lamp(scene('shoe', 'boards', shadow=0.4), tint, by), lambda s: cg.match(s.img, s.good[:-4]), by_tone, name == 'dark')
 
-# On an even ground the lamp is read off that alone; on boards, above, off the whole scene.
+# On an even ground the lamp can be read off it, on boards it cannot.
 for name, tint, by in (('dark', (1, 1, 1), 0.4), ('warm and dark', (1, 0.85, 0.6), 0.6), ('cold', (0.7, 0.88, 1), 1), ('under a strong yellow lamp', (1, 0.7, 0.3), 1), ('too light', (1, 1, 1), 1.6)):
     case('match', f'the same scene on plain, taken {name}', lambda tint=tint, by=by: lamp(scene('shoe', 'plain', shadow=0.4), tint, by), lambda s: cg.match(s.img, s.good), by_tone)
 case('match with a thing', 'the same scene on plain, taken warm and dark', lambda: lamp(scene('shoe', 'plain', shadow=0.4), (1, 0.85, 0.6), 0.6), lambda s: cg.match(s.img, s.good, thing=s.cover), by_tone)
