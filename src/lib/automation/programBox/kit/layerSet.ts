@@ -11,6 +11,7 @@ import { quoted } from './folder';
 import { filling, isFrame, layBack, photosFor, PICTURE, type Caution } from './intoPlace';
 import type { Doc, Layer } from './kit';
 import { listedAs, listOf, namesIn, type LayerPicture } from './layerList';
+import { isMadeHere } from './madeHere';
 import { answering, inWordsOf } from './lineNames';
 import { shiftedBy } from './lineWays';
 import { shapeOf } from './fit';
@@ -293,16 +294,16 @@ export class LayerSet implements Layers {
         asked.push({ entries, silent: Object.entries(own).filter(([, value]) => (value as unknown) === undefined).map(([name]) => name), blank: entries.filter(([, value]) => typeof value === 'string' && !value.trim()).map(([name]) => name) });
       } catch (error) { asked.push({ why: reasonOf(error) }); }
     }
-    const isOldFine = formats.length === 1 && naming.endings.every((ending) => ending === 'psd'), patternPairs = found?.pairs ?? [...changing].map((key): Pair => ({ layer: all.get(key)!, key, take: () => null, kind: 'show' })), more = new Map<string, number>(), placed = placedIn(open.all());
+    const isOldFine = formats.length === 1 && naming.endings.every((ending) => ending === 'psd'), patternPairs = found?.pairs ?? [...changing].map((key): Pair => ({ layer: all.get(key)!, key, take: () => null, kind: 'show' })), more = new Map<string, number>(), widest = new Map<string, number>(), placed = placedIn(open.all());
     // A second line needs its room when the design is laid out: how long each text gets is seen before.
     if (formats.length > 1) for (const [key, texts] of longest) {
       const layer = all.get(key)!, own = placed.find((one) => one.layer === layer), trial = pathed(open.again()).get(key)!, long = [...new Set(texts)].filter((text) => !text.includes('\n')).sort((a, b) => b.length - a.length).slice(0, 3);
-      try { if (own && layer.kind === 'text' && !layer.isBoxOfWords && Math.max(0, ...long.map((text) => trial.setText(text).width)) > layer.width * 1.16 && !roomOf(own, placed, open.width, open.height).plate) more.set(layer.path, layer.fontSize! * 1.2); } catch { /* Words that cannot be set are named with their row. */ }
+      try { if (own && layer.kind === 'text' && !layer.isBoxOfWords) widest.set(layer.path, Math.max(0, ...long.map((text) => trial.setText(text).width))); if (own && (widest.get(layer.path) ?? 0) > layer.width * 1.16 && !roomOf(own, placed, open.width, open.height).plate) more.set(layer.path, layer.fontSize! * 1.2); } catch { /* Words that cannot be set are named with their row. */ }
     }
     const patterns = formats.map((format): { readonly size: string; readonly isSame: boolean; readonly why: string | null; readonly made: Pattern | null; readonly notes: readonly string[] } => {
       const size = sized(format);
       if (format.width === given.width && format.height === given.height) return { size, isSame: true, why: null, made: patternOf(open, size, false, patternPairs, { isOldFine, lookedLike: given }), notes: [] };
-      try { const laid = laidAnew(open.again(), format.width, format.height, { filling, isFrame, more }), { notes, why } = lookOver(open, laid); return { size, isSame: false, why, made: why ? null : patternOf(laid, size, true, patternPairs), notes }; }
+      try { const laid = laidAnew(open.again(), format.width, format.height, { filling, isFrame, isOurs: isMadeHere(given.file), more, widest }), { notes, why } = lookOver(open, laid); return { size, isSame: false, why, made: why ? null : patternOf(laid, size, true, patternPairs), notes }; }
       catch (error) { return { size, isSame: false, why: reasonOf(error), made: null, notes: [] }; }
     });
     let done = 0;
@@ -412,7 +413,7 @@ export class LayerSet implements Layers {
   private inSize(doc: Doc, width: number, height: number, told: string[]): Doc {
     const cannot = (why: string): Error => new Error(`Nothing was saved, for ${width.toString()}x${height.toString()} cannot be made: ${why.replace(/\.$/u, '')}. Leave this size out, or lay it out by hand.`);
     let laid: Doc;
-    try { laid = laidAnew(doc.again(), width, height, { filling, isFrame, more: new Map() }); } catch (error) { throw cannot(error instanceof Error ? error.message : String(error)); }
+    try { laid = laidAnew(doc.again(), width, height, { filling, isFrame, isOurs: isMadeHere(doc.file), more: new Map() }); } catch (error) { throw cannot(error instanceof Error ? error.message : String(error)); }
     const { notes, why } = lookOver(doc, laid);
     if (why) throw cannot(why);
     told.push(...notes);

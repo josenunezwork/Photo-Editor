@@ -6,6 +6,7 @@ import { isFrame, photoFor, photosFor, type Caution } from './intoPlace';
 import type { Doc, Layer } from './kit';
 import { blankPicture, type Box, type Picture } from './pictures';
 import { recolor } from './recolor';
+import { besideIn } from './relay';
 import { photoInto, withContents } from './smartObject';
 import { holds, isGround, marginOf, meets, placedIn, roomOf, roughestUnder, roughUnder, type Placed, type Room } from './room';
 import { shadowOfNew, shadowsIn, type ShadowWay } from './thingShadow';
@@ -136,6 +137,7 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
   const { doc: from } = pattern, doc = from.again(), layers = pathed(doc), touched = new Set<string>(), places: Box[] = [], faults: string[] = [], doubts: Doubt[] = [], order = (layer: Layer): number => [...layers.values()].indexOf(layer), cautions: Caution[] = [], empty: string[] = [], changed: { key: string; layer: Layer }[] = [], pushes: { from: number; by: number; own: Layer }[] = [], tops = new Map([...layers.values()].map((layer) => [layer, layer.top]));
   /** The shadow under it, unless the row itself says what that is. */
   const castOf = (thing: string): { readonly key: string; readonly layer: Layer; readonly way: ShadowWay } | null => { const own = pattern.shadows.get(thing), layer = own && layers.get(own.key); return own && layer && !pairs.some(({ key }) => key === own.key) ? { key: own.key, layer, way: own.way } : null; }, thingOver = new Map([...pattern.shadows].map(([thing, { key }]) => [layers.get(key), layers.get(thing)!]));
+  const beside = besideIn(from);
   let isOld = false;
   for (const pair of pairs) {
     const { key } = pair, layer = layers.get(key), value = shareOf(row, pair.take);
@@ -181,7 +183,7 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
         if (!name) throw new Error(`there is no photo “${value}”`);
         if (more.length) throw new Error(`“${value}” can be ${quoted([name, ...more])}: write the folder, too`);
         const photo = await photoNamed(name), tell = (caution: Caution): void => { cautions.push(caution); doubts.push({ caution, layer: layer.name, photo: name }); };
-        const cast = castOf(key), shape = cast && layer.picture(), laid = layer.kind === 'smart object' ? null : photoFor(layer, photo, tell, freeAround(placedIn(doc.all()), layer, doc));
+        const cast = castOf(key), shape = cast && layer.picture(), laid = layer.kind === 'smart object' ? null : photoFor(layer, photo, tell, freeAround(placedIn(doc.all()), layer, doc), beside !== undefined && [...layers.keys()].indexOf(key) === beside.product);
         if (laid) layer.setPicture(laid); else await photoInto(layer, photo, name, tell);
         // Another thing has another foot; a frame that was filled anew is the shape it was, and one in which a thing without ground stands is not.
         if (cast && !(isFrame(shape!) && isFrame(laid ?? layer.picture()))) { places.push(drawnBox(cast.layer)); cast.layer.setPicture(shadowOfNew(laid ?? { ...layer.picture(), cutOff: (photo as { readonly cutOff?: readonly string[] }).cutOff ?? [] }, cast.way)); places.push(drawnBox(cast.layer)); touched.add(cast.key); }
@@ -209,6 +211,10 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
   for (const { layer } of pushed ? placedIn(doc.all()).filter((one) => !isGround(one, doc.width, doc.height)) : []) {
     const by = Math.max(0, ...pushes.filter((push) => push.own !== layer && tops.get(thingOver.get(layer) ?? layer)! >= push.from).map((push) => push.by));
     if (by > 0) { places.push(drawnBox(layer)); layer.move({ byY: by }); places.push(drawnBox(layer)); touched.add([...pushed!].find(([, one]) => one.record === layer.record)![0]); }
+  }
+  if (beside) {
+    const now = pathed(doc), keys = [...now.keys()], words = beside.words.map((at) => keys[at]!).filter((key) => { const layer = now.get(key)!; return layer.shown && layer.width > 0; }), boxes = words.map((key) => now.get(key)!), by = boxes.length ? Math.round(beside.middle - (Math.min(...boxes.map(({ top }) => top)) + Math.max(...boxes.map(({ bottom }) => bottom))) / 2) : 0;
+    if (by) for (const key of words) { const layer = now.get(key)!; places.push(drawnBox(layer)); layer.move({ byY: by }); places.push(drawnBox(layer)); touched.add(key); }
   }
   const out = { cautions, doubts, empty, doc, places, faults, touched };
   if (!places.length) return { ...out, picture: isOld ? null : pattern.base };

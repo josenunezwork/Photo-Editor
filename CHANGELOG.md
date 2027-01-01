@@ -19,11 +19,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - When a photo is held because something in it may be a logo, the app and the commands now say where the first such thing lies, and what else it may be: a scrap, a shadow, or a part of the product that the outline left out.
 
 ### Text in Photoshop files
+- `npm run ask -- cards` fills wide cards. Where the card file was made from nothing by a line, sizes as `wide`, `4:3` or `1200x628` show the product large at one side, with its name and price beside it in the middle of the height. Before, a small product stood above its words, and half of the card was empty. Your own layered file keeps its layout.
+- `photos.facts` and `npm run ask -- look` measure a cut-out on clear ground as it is seen on white. Before, they called its ground black and the photo dark.
+- The new shadow of a very flat, wide thing, as a plate or a tray, lies under it. Before, a dark patch showed above it.
 - Words in a PSD keep their place when you retype them. Before, the title of a card made by `npm run ask -- cards` dropped onto the price, and words in other files could jump to the upper left corner. Text that you open with **Edit on Canvas** and close unchanged stays exactly as it was, and leaves no step in History. Lines with automatic leading keep their distance.
 - Text stays text when you save a PSD, in every font whose Photoshop name is known, not only Arial, Helvetica, Times New Roman and Courier New. Several lines, letter spacing, and words in several fonts, sizes and colors stay text too. The file keeps a picture of the text beside it, so it looks the same until somebody edits it. Text that still becomes a picture, such as text on a curve, turned text, or text behind a mask with a soft edge, is named with its reason before you save.
 - Struck-out prices, underlined words, capitals and text boxes stay text too, both when you save a PSD and when you open one. A box from another program opens as text only if its lines break at the same words here; otherwise it opens as a picture, as before.
 - `npm run ask -- cards` and the other commands that change words in a PSD now break the lines of a text box at its width. Before, they took its height for its width, and often refused the file.
-- The new shadow of a very flat, wide thing, as a plate or a tray, lies under it. Before, a dark patch showed above it.
 - On a card that `npm run ask -- cards` makes, the shadow of a thing fades out softly. Before, a photo from a line with a new ground, as `.ground('#efe9df', {size: [1200, 1500]})`, could show on its card where it ended: its shadow was cut off in a straight line at the side. Run the line once more over photos that you made before.
 
 ### Text that stays where it is

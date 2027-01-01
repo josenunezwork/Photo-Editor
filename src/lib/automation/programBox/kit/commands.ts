@@ -163,7 +163,7 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
   };
   const newFile = (size: { width: number; height: number }): Doc => {
     const { data, height, width } = blankPicture(size?.width, size?.height), parts = records.makeParts({ version: 1, width, height }, { width, height, imageData: { width, height, data } });
-    return new Doc({ ...parts, records: [] }, null, folder);
+    return new Doc({ ...parts, records: [] }, null, folder, true);
   };
   const openPicture = async (): Promise<Doc> => {
     if (!folder.open) throw new Error(`No picture is open here. Say which file: ${quoted(folder.names)}.`);
