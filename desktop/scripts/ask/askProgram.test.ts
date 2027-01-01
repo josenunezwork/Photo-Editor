@@ -10,6 +10,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { NoAnswer } from '@/lib/automation/askChain/types';
 import { encodeTiff } from '@/lib/export/tiff';
 
+import { WRITERS } from '../pydesk/anewPicture';
 import { deskGuide } from '../pydesk/deskGuide';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { carryOut } from './askCarry';
@@ -36,12 +37,14 @@ const RUN = 'python --run program.py --in photos/mug.jpg --out out/mug';
 const writes = (...programs: readonly string[]): Asker => { let nth = 0; return { asks: 2, trouble: () => null, cost: () => 'It cost nothing.', usd: () => 0, ask: ({ model }) => Promise.resolve({ usd: 0, ms: 1, text: model === 'small' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}' : `\`\`\`python\n${programs[Math.min(nth++, programs.length - 1)]!}\n\`\`\`` }) }; };
 const WISH = { is: 'python', given: 'photos/mug.jpg', out: 'out', wish: 'on white', relay: null, redo: null, json: false, way: null, mostUsd: 1, yes: true } as const;
 it.runIf(canTestDesk())('hands over the result that is there when the 20 minutes are over, says so, and ends as a stopped run', async () => {
-  const over = new AbortController(), real = AbortSignal.timeout.bind(AbortSignal), clock = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => (ms === 20 * 60_000 ? over.signal : real(ms))), wrote = writes(`${OPEN}\n${SAVE}`);
+  const over = new AbortController(), real = AbortSignal.timeout.bind(AbortSignal), loads = vi.spyOn(WRITERS, 'webp'), clock = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => (ms === 20 * 60_000 ? over.signal : real(ms))), wrote = writes(`${OPEN}\n${SAVE}`);
   try {
     const { hands, here, said } = fresh({ askerFor: () => ({ ...wrote, ask: (asked, signal) => { if (asked.model === 'small') { over.abort(new DOMException('Over.', 'TimeoutError')); signal.throwIfAborted(); } return wrote.ask(asked, signal); } }) });
     expect(await refused(askPython(WISH, hands))).toMatch(/^It took longer than 20 minutes, so it was stopped\./u);
     expect([readdirSync(join(here, 'out')).sort(), said.some((line) => line.endsWith('- The time was over before anybody had finished checking it.'))]).toEqual([['.ask', 'half.jpg', 'page.psd', 'white.png'], true]);
-  } finally { clock.mockRestore(); }
+    // None of these files needs it: it was loaded before, for after a Ctrl-C nothing can be loaded any more.
+    expect(loads).toHaveBeenCalled();
+  } finally { clock.mockRestore(); loads.mockRestore(); }
 }, 90_000);
 
 // Side by side: nearly all their time is the start of a Python, which on a full Mac takes many times as long.

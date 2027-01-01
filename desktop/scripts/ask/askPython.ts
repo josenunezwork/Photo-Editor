@@ -14,6 +14,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 import { apiAddress } from '../../../scripts/claudeKey/claudeByKey';
 import { loadHandImage } from '../../../scripts/hand/io';
+import { loadWriters } from '../pydesk/anewPicture';
 import { deskCode, deskEnv, lacksDesk } from '../pydesk/lockedPython';
 import type { LadderRan } from '../pydesk/ladder';
 import { goInOneGo } from '../pydesk/oneGo';
@@ -101,6 +102,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     const climb = ladder?.open(mostUsd, desk, askedOver, { photos: photos.length, signal: AbortSignal.any([stop, late]) }) ?? null, spent = (): string => (relay && !climb ? `The relay's answers would have cost ${moneyText(asker.usd())}.` : asker.cost());
     const asker = climb ?? (relay ? relayAsker(relay, mostUsd, desk, 'medium') : askerFor(way, mostUsd, desk, signIn, 'medium'));
     let ran: Omit<LadderRan, 'ladder'>, two: TwoTries | null = null;
+    void loadWriters().catch(() => undefined);
     try {
       const run = { ...(redo ? { redoFor: redo } : {}), wish: asked.wish, ...laidIn, folder, tools: await deskTools(join(out, HIDDEN, 'cuts')), signal: AbortSignal.any([stop, late]), onStep: (step: string) => { told.say(step); } };
       const ask = signIn === 'plan' ? askedOver({ ask: orUsual((asker as Asker).ask, openStrongest((words) => { told.say(words); })) }, 'lead') : askedOver(asker as Asker, 'large');
