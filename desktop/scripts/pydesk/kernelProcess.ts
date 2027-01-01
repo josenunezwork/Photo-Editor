@@ -28,7 +28,7 @@ export interface CellEnd {
   readonly views: readonly CellView[];
   /** Its own work, without that of the app. */
   readonly ms: number;
-  /** The most memory that its process was seen to take while it ran, in MB: what `limits.mb` is held against. Null where it was over before anybody looked. */
+  /** The most memory that its process was seen to hold while it ran, in MB, as `limits.mb` counts it: what a cell before it took may still be in it. Null where it was over before anybody looked. */
   readonly peakMb: number | null;
   readonly goals: readonly string[] | null;
   readonly asked: string | null;
