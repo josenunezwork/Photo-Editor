@@ -67,7 +67,7 @@ answer({say: 'The logo is in the lower right corner.'});
 ## Light and color
 `fixLight(photo)` a photo that is too dark, as light as photos usually are; `{by: 0.6}` is what “brighter” asks for, `0.3` only a touch, `0.9` for one much too dark, `-0.3` darker; nothing burns out and colors stay. `{white: place}` takes the color of the lamp out and gets that place white where it is pale already, a box on paper, a label, a wall or a ground that is white in truth: also the way when a yellowish or light gray ground is to look white. A darker gray only loses its tint, and it says so: a plain ground that is to be white is `newGround`. Never multiply the channels yourself
 `partOf(photo, place, '#e2702a')` → what has that color there, with soft edges, as a thing where it lies: the stripes, the letters, the orange of a scarf. `place`: a box, a thing by itself, or null for all of the photo; the color about as you see it. It throws when that color is not there, and names those that are
-`change(picture, (r, g, b, a, x, y) => [r, g, b, a])` for each pixel not clear; all are clear: for all
+`change(picture, (r, g, b, a, x, y) => [r, g, b, a])` for each pixel not clear; of a 'transparent' fill: for all
 `learnLook(before, after)` → the light and color of an edited example, `usual`: the difference left (under 2 is good), `others`: boxes where something else changed · `withLook(photo, look)` another photo in that look. For “like this example”: never guess its numbers
 
 ## Text and layout

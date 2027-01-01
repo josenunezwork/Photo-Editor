@@ -128,9 +128,9 @@ export interface ProgramBoxVariant { readonly of: string; readonly places: reado
 
 export type ProgramBoxResultHead =
   /** A new layer for the open picture. */
-  | { readonly kind: 'layer'; readonly name: string; readonly left: number; readonly top: number; readonly width: number; readonly height: number; readonly opacity: number; /** In Photoshop's words. The app takes one it does not know as 'normal'. */ readonly blendMode: string }
+  | { readonly kind: 'layer'; readonly name: string; readonly left: number; readonly top: number; readonly width: number; readonly height: number; readonly opacity: number; /** In Photoshop's words. The app takes one it does not know as 'normal'. */ readonly blendMode: string; /** The state of the open picture that it was handed back with. */ readonly ofOpen?: number }
   /** `laid`: where the program laid things and words on it. Only told to whoever looks at it close; a program may say anything there. `dpi`: of a finished Photoshop file, how large it is on paper. */
-  | { readonly kind: 'picture'; readonly name: string; readonly width: number; readonly height: number; readonly quality: number | null; readonly laid?: readonly ProgramBoxLaid[]; readonly dpi?: number; /** The open picture drawn as it is, and no picture of its own. */ readonly ofOpen?: true; readonly variant?: ProgramBoxVariant }
+  | { readonly kind: 'picture'; readonly name: string; readonly width: number; readonly height: number; readonly quality: number | null; readonly laid?: readonly ProgramBoxLaid[]; readonly dpi?: number; /** The open picture drawn in this state, and no picture of its own. */ readonly ofOpen?: number; readonly variant?: ProgramBoxVariant }
   /** `notes`: what a person must know about this copy, said by the kit and not by the program. */
   | { readonly kind: 'photoshop'; readonly name: string; readonly notes: readonly string[]; readonly variant?: ProgramBoxVariant }
   | { readonly kind: 'file'; readonly name: string }
@@ -145,7 +145,7 @@ export type ProgramBoxResultHead =
 export type ProgramBoxResult = ProgramBoxResultHead & { readonly bytes: Uint8Array; readonly read?: readonly string[]; readonly packed?: { readonly file: Blob; readonly same: string | null } };
 
 /** What a program says at its end. `value` is the bare answer to a question, whatever JSON it is. */
-export interface ProgramBoxAnswer { readonly did: 'done' | 'ask' | 'refuse'; readonly say: string; readonly value: unknown }
+export interface ProgramBoxAnswer { readonly did: 'done' | 'ask' | 'refuse'; readonly say: string; readonly value: unknown; /** Layers that came out empty every time they were laid. */ readonly missing?: readonly string[] }
 /** `answer` is null when the program only looked; `printed` is what it wrote with console.log. */
 export interface ProgramBoxOutcome { readonly results: readonly ProgramBoxResult[]; readonly answer: ProgramBoxAnswer | null; readonly printed: string }
 
@@ -222,6 +222,7 @@ const laidIn = (given: unknown, width: number, height: number): ProgramBoxLaid[]
   return anew && isShare(anew.larger, 100) && isShare(anew.moved, 2) ? { ...place, anew: { larger: anew.larger, moved: anew.moved } } : place;
 }));
 const variantIn = ({ variant }: Record<string, unknown>, width: number, height: number): { readonly variant?: ProgramBoxVariant } => (isRecord(variant) && typeof variant.of === 'string' && /\.ps[db]$/iu.test(variant.of) && resultName(variant.of) !== null ? { variant: { of: variant.of, places: variant.places === null ? null : placesIn(variant.places, width, height) } } : {});
+const openIn = (state: unknown): { ofOpen?: number } => (isWhole(state, 0, 1e6) ? { ofOpen: state } : {});
 export function checkResultHead(input: unknown, bytes: number): ProgramBoxResultHead {
   const { edge, pixels, itemBytes } = PROGRAM_BOX_LIMITS;
   if (!isRecord(input)) return refuse('no result');
@@ -232,13 +233,13 @@ export function checkResultHead(input: unknown, bytes: number): ProgramBoxResult
     if (bytes !== width * height * 4) return refuse('bytes do not match the size');
     if (input.kind === 'picture') {
       const laid = laidIn(input.laid, width, height);
-      return { kind: 'picture', name: resultPath(input.name, PICTURE_ENDINGS), width, height, quality: isWhole(input.quality, 1, 100) ? input.quality : null, ...(laid.length ? { laid } : {}), ...(typeof input.dpi === 'number' && input.dpi >= 1 && input.dpi <= 9600 ? { dpi: input.dpi } : {}), ...(input.ofOpen === true ? { ofOpen: true } : {}), ...variantIn(input, width, height) };
+      return { kind: 'picture', name: resultPath(input.name, PICTURE_ENDINGS), width, height, quality: isWhole(input.quality, 1, 100) ? input.quality : null, ...(laid.length ? { laid } : {}), ...(typeof input.dpi === 'number' && input.dpi >= 1 && input.dpi <= 9600 ? { dpi: input.dpi } : {}), ...openIn(input.ofOpen), ...variantIn(input, width, height) };
     }
     const { left, top } = input;
     if (!isWhole(left, -edge, edge) || !isWhole(top, -edge, edge)) return refuse('place');
     const { blendMode = 'normal', opacity = 1 } = input;
     if (typeof opacity !== 'number' || !(opacity >= 0 && opacity <= 1) || typeof blendMode !== 'string' || !/^[a-z ]{1,20}$/u.test(blendMode)) return refuse('look');
-    return { kind: 'layer', name: plainBoxText(input.name) || 'Layer', left, top, width, height, opacity, blendMode };
+    return { kind: 'layer', name: plainBoxText(input.name) || 'Layer', left, top, width, height, opacity, blendMode, ...openIn(input.ofOpen) };
   }
   if (input.kind === 'photoshop') return { kind: 'photoshop', name: resultPath(input.name, /\.ps[db]$/iu), notes: (Array.isArray(input.notes) ? input.notes.slice(0, 50) : []).map(note => plainBoxText(note, 600)).filter(Boolean), ...variantIn(input, edge, edge) };
   if (input.kind === 'file') return { kind: 'file', name: resultPath(input.name, FILE_ENDINGS) };
@@ -248,9 +249,9 @@ export function checkResultHead(input: unknown, bytes: number): ProgramBoxResult
 
 export function checkAnswer(input: unknown): ProgramBoxAnswer | null {
   if (!isRecord(input)) return null;
-  const { did, say, value } = input;
+  const { did, missing, say, value } = input;
   if (did !== 'done' && did !== 'ask' && did !== 'refuse') return refuse('answer');
-  return { did, say: plainBoxWords(say, PROGRAM_BOX_LIMITS.sayLength), value: value ?? null };
+  return { did, say: plainBoxWords(say, PROGRAM_BOX_LIMITS.sayLength), value: value ?? null, ...(Array.isArray(missing) && missing.length ? { missing: missing.slice(0, 20).map(name => plainBoxText(name) || 'Layer') } : {}) };
 }
 
 /** The first bytes of a Photoshop file, at version 1 (PSD) or 2 (PSB). The app's own reader checks the rest. */

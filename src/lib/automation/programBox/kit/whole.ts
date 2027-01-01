@@ -68,10 +68,12 @@ const paper = new WeakMap<Picture, number>();
 /** Pixels for each inch of paper, for this very picture: one that is made smaller or cut out of it has none. */
 export function rememberDpi(picture: Picture, dpi: number | null): Picture { if (dpi) paper.set(picture, dpi); return picture; }
 export const dpiOn = (picture: Picture): { readonly dpi?: number } => { const dpi = paper.get(picture); return dpi ? { dpi } : {}; };
-const openOnes = new WeakSet<Picture>();
-/** This very picture is the open one as the program sees it now, with its new layers. */
-export function rememberOpen(picture: Picture): Picture { openOnes.add(picture); return picture; }
-export const openOn = (picture: Picture): { readonly ofOpen?: true } => (openOnes.has(picture) ? { ofOpen: true } : {});
+const openOnes = new WeakMap<Uint8ClampedArray, { readonly state: number; readonly sum: number }>();
+const sumOf = ({ buffer, byteLength, byteOffset }: Uint8ClampedArray): number => { let sum = 0; for (const pixel of new Uint32Array(buffer, byteOffset, byteLength / 4)) sum = Math.imul(sum ^ pixel, 0x01000193) + 1 | 0; return sum; };
+/** These pixels are the open picture in this state, with its new layers. */
+export function rememberOpen(picture: Picture, state: number): Picture { openOnes.set(picture.data, { state, sum: sumOf(picture.data) }); return picture; }
+/** Not once the program has painted into them by hand. */
+export const openOn = ({ data }: Picture): { readonly ofOpen?: number } => { const its = openOnes.get(data); return its && its.sum === sumOf(data) ? { ofOpen: its.state } : {}; };
 const variants = new WeakMap<Picture, ProgramBoxVariant>();
 /** For whoever looks at one of many files made from one: only where it differs is there anything to see. */
 export function rememberVariant(picture: Picture, of: string, places: readonly Box[] | null): Picture {

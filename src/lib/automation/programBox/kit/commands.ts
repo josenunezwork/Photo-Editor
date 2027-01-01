@@ -8,7 +8,7 @@ import type { CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 import { noWords, textOf } from '@/lib/automation/programBox/wordFiles';
 
-import { Doc } from './kit';
+import { Doc, neverPainted } from './kit';
 import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
 import { isCutShort } from './finished';
 import { checkNames, findName, giveResult, movesOf, quoted, waitable, type KitFolder, type KitResult } from './folder';
@@ -109,7 +109,7 @@ function waitedFor<T>(work: Promise<T>, call: string, hear: () => void): Promise
 
 const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
 
-export interface Answer { readonly did: 'done' | 'ask' | 'refuse'; readonly say: string; readonly value: unknown }
+export interface Answer { readonly did: 'done' | 'ask' | 'refuse'; readonly say: string; readonly value: unknown; readonly missing?: readonly string[] }
 
 /** `px` where nobody handed the deep floor in: it is there, and says so whatever is asked of it. */
 const NO_PX = new Proxy(Object.freeze({}), { get(own, name, whom) { if (typeof name !== 'string' || name === 'then' || name === 'toJSON') return Reflect.get(own, name, whom) as unknown; throw new Error(`px is not loaded here, so px.${name} cannot run. Code of your own does it on the pixels: photo.own((picture, mask) => picture), or photo.change((r, g, b, a, x, y) => [r, g, b, a]) for each pixel.`); } }) as PixelKit;
@@ -454,7 +454,7 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
   };
   const scope = front === 3 ? all : inScope();
   return {
-    said: () => { checkNames(folder); return said ?? (toSay.length && (!onDesk || isDesk4) ? { did: 'done', say: [...new Set(toSay)].join(' ').slice(0, 2000), value: null } : null); },
+    said: () => { checkNames(folder); const end: Answer | null = said ?? (toSay.length && (!onDesk || isDesk4) ? { did: 'done', say: [...new Set(toSay)].join(' ').slice(0, 2000), value: null } : null); return end && { ...end, ...neverPainted(folder) }; },
     unfinished, runLines: (back) => spoken(front, async () => {
       for (let n = 0; n < layering.length; n += 1) await Promise.allSettled([layering[n]]);
       const its = isDesk4 && !hasResult() ? back : undefined, isLine = await lines.end(() => folder.results.length > 0, its);

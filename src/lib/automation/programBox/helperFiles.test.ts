@@ -1,6 +1,7 @@
 /** What a person is told of must be there, and only what they asked for leaves the app. The programs are as a model wrote them for real wishes. */
 import { expect, it } from 'vitest';
 
+import { withoutEmpty } from './emptyLayers';
 import { withoutHelpers } from './helperFiles';
 import { makeCommands } from './kit/commands';
 import type { KitFolder } from './kit/folder';
@@ -9,13 +10,14 @@ import { checkResultHead, type ProgramBoxOutcome, type ProgramBoxResult } from '
 
 const WIDE = 800, HIGH = 1600;
 const makeFunction = (async () => undefined).constructor as new (...text: string[]) => (...values: unknown[]) => Promise<unknown>;
+const MUG = { id: 1, name: 'Mug', groups: [], left: 0, top: 0, width: WIDE, height: HIGH, opacity: 1, visible: true };
 /** A dark mug on an even ground, as one layer of the open picture. */
 const photo = change(fill(WIDE, HIGH, '#aab4c8'), (r, g, b, a, x, y) => (x > 300 && x < 700 && y > 600 && y < 1250 ? [90, 70, 60, a] : [r, g, b, a]));
-async function ran(program: string, name = 'Mug'): Promise<ProgramBoxOutcome> {
+async function ran(program: string, withEmpty = false): Promise<ProgramBoxOutcome> {
   const folder: KitFolder = {
     names: [], results: [], print: () => undefined, letters: (_text, { size }) => fill(size * 4, size, '#4a3522'), read: () => Promise.reject(new Error('none')),
-    open: { name: 'mug', width: WIDE, height: HIGH, layers: [{ id: 1, name, groups: [], left: 0, top: 0, width: WIDE, height: HIGH, opacity: 1, visible: true }] },
-    readLayer: () => Promise.resolve(new Uint8Array(photo.data)),
+    open: { name: 'mug', width: WIDE, height: HIGH, layers: [...(withEmpty ? [{ ...MUG, id: 2, name: 'Retouch' }] : []), MUG] },
+    readLayer: id => Promise.resolve(id === 1 ? new Uint8Array(photo.data) : new Uint8Array(photo.data.length)),
   }, { names, runLines, said } = makeCommands(folder);
   await new makeFunction(...Object.keys(names), `"use strict"; return (async () => {${program}\n})()`)(...Object.values(names));
   await runLines();
@@ -63,34 +65,70 @@ it('paints the shadow that a program paints on a clear picture', async () => {
 });
 
 it('hands out the layers, and not the picture that the program made of them for itself', async () => {
-  const outcome = await ran(SHADOW_AND_WORDS), names = (wished: string): string[] => withoutHelpers(outcome, wished).results.map(({ name }) => name);
+  const outcome = await ran(SHADOW_AND_WORDS), names = (wished: string): string[] => withoutHelpers(outcome, wished, ['mug']).results.map(({ name }) => name);
   expect(names('ad a soft shadw under the mug and write Hand Made small top left')).toEqual(['Mug shadow', 'Hand Made']);
   expect(names('Add a shadow, and give me a png of it too')).toContain('preview.png');
   // Under another name it is the same picture.
   const named = await ran(SHADOW_AND_WORDS.replace('preview.png', 'mug-shadow.png'));
-  expect(withoutHelpers(named, 'add a shadow').results).toHaveLength(2);
+  expect(withoutHelpers(named, 'add a shadow', []).results).toHaveLength(2);
   const told = { ...named, answer: { ...named.answer!, say: 'Done. mug-shadow.png is a flat one of it.' } };
-  expect(withoutHelpers(told, 'add a shadow')).toBe(told);
+  expect(withoutHelpers(told, 'add a shadow', [])).toBe(told);
 });
 
 it('keeps every picture that may be the result', () => {
-  const picture = (name: string): ProgramBoxResult => ({ kind: 'picture', name, width: 1, height: 1, quality: null, bytes: new Uint8Array(4) }), of = (names: string[], did: 'done' | null = 'done') => withoutHelpers({ results: names.map(picture), answer: did && { did, say: 'Done.', value: null }, printed: '' }, 'all on white').results.map(({ name }) => name);
+  const picture = (name: string): ProgramBoxResult => ({ kind: 'picture', name, width: 1, height: 1, quality: null, bytes: new Uint8Array(4) }), of = (names: string[], did: 'done' | null = 'done', given: string[] = []) => withoutHelpers({ results: names.map(picture), answer: did && { did, say: 'Done.', value: null }, printed: '' }, 'all on white', given).results.map(({ name }) => name);
   expect(of(['preview.png'])).toEqual(['preview.png']);
   expect(of(['mug.jpg', 'vase-preview.jpg', 'test tube.jpg'])).toEqual(['mug.jpg', 'vase-preview.jpg', 'test tube.jpg']);
   expect(of(['mug.jpg', 'preview-2.png'])).toEqual(['mug.jpg']);
+  // Their own photos are called so.
+  expect(of(['test-1.jpg', 'test-2.jpg', 'mug.jpg'], 'done', ['test-1.jpg', 'test-2.jpg', 'mug.jpg'])).toHaveLength(3);
+  expect(of(['check.jpg', 'stripe.jpg'], 'done', ['cloth/check.jpg', 'cloth/stripe.jpg'])).toHaveLength(2);
   expect(of(['mug.jpg', 'preview.png'], null)).toEqual(['mug.jpg', 'preview.png']);
 });
 
-it('refuses an empty layer, and one that lies outside, by its name', async () => {
-  const add = (how: string): Promise<ProgramBoxOutcome> => ran(`const doc = await openFile(); ${how}; doc.saveCopy();`), clear = "fill(9, 9, 'transparent')";
-  await expect(add(`doc.add(${clear}, {name: 'Soft shadow'})`)).rejects.toThrow(/“Soft shadow” is empty/u);
-  await expect(add(`const one = doc.add(fill(9, 9, '#000000'), {name: 'Dot'}); one.setPicture(${clear})`)).rejects.toThrow(/“Dot” is empty/u);
-  await expect(add("doc.add(fill(9, 9, '#000000'), {name: 'Dot', left: 5000})")).rejects.toThrow(/“Dot” lies wholly outside/u);
-  expect((await add(`doc.add(${clear}, {name: 'Layer', empty: true}).name = 'Retouch'`)).results).toMatchObject([{ kind: 'layer', name: 'Retouch' }]);
+it('keeps the open picture drawn in other states than the one that is handed back', async () => {
+  const kept = async (steps: string, wished: string): Promise<string[]> => withoutHelpers(await ran(`const doc = await openFile(), W = doc.width, H = doc.height; ${steps} answer({say: 'Here they are.', did: 'done'});`), wished, []).results.flatMap(one => (one.kind === 'picture' ? [one.name] : []));
+  expect(await kept("const g = doc.add(fill(W, H, '#f5efe0'), {name: 'Ground'}); savePicture(doc.draw(), 'cream.jpg'); g.setPicture(fill(W, H, '#888888')); savePicture(doc.draw(), 'gray.jpg'); g.setPicture(fill(W, H, '#3355aa')); savePicture(doc.draw(), 'blue.jpg'); doc.saveCopy();", 'show me the mug on cream, on gray and on blue')).toEqual(['cream.jpg', 'gray.jpg', 'blue.jpg']);
+  expect(await kept("const t = doc.add(fill(90, 20, '#ff0000'), {name: 'Sale'}); doc.saveCopy(); t.remove(); savePicture(doc.draw(), 'plain.jpg');", 'write SALE on it and give me one without the word as well')).toEqual(['plain.jpg']);
+  expect(await kept("const t = doc.add(fill(90, 20, '#ff0000'), {name: 'Sale'}); savePicture(doc.draw(), 'pale.jpg'); t.opacity = 0.5; doc.saveCopy();", 'a pale and a strong one')).toEqual(['pale.jpg']);
+  expect(await kept("doc.add(fill(90, 20, '#ff0000'), {name: 'Sale'}); doc.saveCopy(); const d = doc.draw(); d.data.fill(99, 0, 4000); savePicture(d, 'striped.jpg');", 'write SALE on it, and one with a stripe')).toEqual(['striped.jpg']);
+  expect(await kept("doc.add(fill(90, 20, '#ff0000'), {name: 'Sale'}); doc.saveCopy(); savePicture(doc.draw(), 'flat.jpg');", 'write SALE on it')).toEqual([]);
 });
 
-it('changes the painted pixels alone where there are some, and says so when nothing was painted', () => {
+const layers = ({ results }: ProgramBoxOutcome): string[] => results.map(({ name }) => name);
+it('tells the writer once of an empty layer that the answer speaks of, and then the person', async () => {
+  const program = `const doc = await openFile(); doc.add(fill(doc.width, doc.height, '#d9c3a0'), {name: 'Sand ground'}); doc.add(fill(9, 9, 'transparent'), {name: 'Soft shadow'}); doc.saveCopy(); answer({say: 'The ground is sand now. The mug has a soft shadow beneath it.', did: 'done'});`, outcome = await ran(program);
+  expect(layers(outcome)).toEqual(['Sand ground']);
+  expect(() => withoutEmpty(outcome, true)).toThrow(expect.objectContaining({ code: 'program', detail: expect.stringContaining('“Soft shadow”') as unknown }));
+  const said = withoutEmpty(outcome, false).answer!.say;
+  expect([said.startsWith('The ground is sand now.'), said.includes('beneath'), said.includes('“Soft shadow”')]).toEqual([true, false, true]);
+  // Nobody claimed it: it is no mistake to mend.
+  expect(withoutEmpty({ ...outcome, answer: { ...outcome.answer!, say: 'Done.' } }, true).answer!.say).toContain('“Soft shadow”');
+});
+
+it('goes on quietly where one photo of many has nothing to take away', async () => {
+  const outcome = await ran(`for (const [n, has] of [false, true, false].entries()) { const doc = newFile({width: 20, height: 20}); doc.add(fill(20, 20, '#eeeeee'), {name: 'Ground'}); doc.add(has ? fill(3, 3, '#ffffff') : fill(3, 3, 'transparent'), {name: 'Dust'}); savePicture(doc.draw(), 'photo-' + n + '.jpg'); } answer({say: 'The dust is gone from all of them.', did: 'done'});`);
+  expect(withoutEmpty(outcome, true)).toBe(outcome);
+});
+
+it('refuses layers of which nobody would see anything, and keeps an empty one that was asked for', async () => {
+  const add = (how: string): Promise<ProgramBoxOutcome> => ran(`const doc = await openFile(); ${how}; doc.saveCopy(); answer({say: 'Done.', did: 'done'});`), clear = "fill(9, 9, 'transparent')";
+  await expect(add(`doc.add(${clear}, {name: 'Soft shadow'})`)).rejects.toThrow(/“Soft shadow” is empty/u);
+  await expect(add(`doc.add(fill(9, 9, '#000000'), {name: 'Dot'}).setPicture(${clear})`)).rejects.toThrow(/“Dot”/u);
+  await expect(add("doc.add(fill(9, 9, '#000000'), {name: 'Dot', left: 5000})")).rejects.toThrow(/“Dot”/u);
+  const asked = await add(`doc.add(${clear}, {name: 'Layer', empty: true}).name = 'Retouch'`);
+  expect([layers(asked), asked.answer!.missing]).toEqual([['Retouch'], undefined]);
+  // First laid, then painted.
+  const later = await add(`doc.add(${clear}, {name: 'Dot'}).setPicture(fill(9, 9, '#000000'))`);
+  expect([layers(later), later.answer!.missing]).toEqual([['Dot'], undefined]);
+});
+
+it('changes the painted pixels alone, and all of a clear picture that was made to be painted', async () => {
   const dot = fill(2, 1, '#102030'); dot.data.fill(0, 4);
   expect([...change(dot, () => [9, 9, 9, 255]).data]).toEqual([9, 9, 9, 255, 0, 0, 0, 0]);
-  expect(() => change(fill(2, 1, 'transparent'), () => [9, 9, 9])).toThrow('[r, g, b, a]');
+  expect([...change(fill(1, 1, 'transparent'), () => [9, 9, 9, 255]).data]).toEqual([9, 9, 9, 255]);
+  const empty = { ...fill(1, 1, '#000000'), data: new Uint8ClampedArray(4) };
+  expect([...change(empty, () => [20, 20, 20, 255]).data]).toEqual([0, 0, 0, 0]);
+  // An empty layer among those of the open file.
+  for (const to of ['[r + 10, g, b - 10]', '[r + 10, g, b - 10, a]']) expect(layers(await ran(`const doc = await openFile(); for (const one of doc.all()) one.setPicture(change(one.picture(), (r, g, b, a) => ${to})); doc.saveCopy(); answer({say: 'Warmer.', did: 'done'});`, true))).toContain('Mug');
 });
