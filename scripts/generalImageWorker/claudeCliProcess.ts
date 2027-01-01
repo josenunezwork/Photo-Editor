@@ -10,6 +10,7 @@ import { isRecord } from '@/lib/guards';
 // These two modules import each other: use nothing from this one while either is still loading.
 import { codexCliEnvironment } from './codexCliProcess';
 import { CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS, diagnoseClaudeFailureStream, type ClaudeCliFailureDiagnostic } from './claudeCliProtocol';
+import { CLAUDE_ALONE } from '../../desktop/src/claudeAlone';
 
 export interface ClaudeCliExecutableProfile { readonly version: string; readonly bytes: number; readonly sha256: string }
 /** The reviewed build: the only one approved where no signature is checked, and the lowest version where one is (claudeSignature.ts). */
@@ -113,7 +114,7 @@ function environment(maxOutputTokens: number, executable: string): NodeJS.Proces
   for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS', 'CLAUDE_CONFIG_DIR']) if (process.env[key] !== undefined) value[key] = process.env[key];
   const { PATH } = codexCliEnvironment(process.env, executable);
   if (PATH !== undefined) value.PATH = PATH;
-  return { ...value, CLAUDE_CODE_MAX_RETRIES: '0', MAX_STRUCTURED_OUTPUT_RETRIES: String(CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens), CLAUDE_CODE_DISABLE_FAST_MODE: '1', DISABLE_AUTOUPDATER: '1' };
+  return { ...value, CLAUDE_CODE_MAX_RETRIES: '0', MAX_STRUCTURED_OUTPUT_RETRIES: String(CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens), CLAUDE_CODE_DISABLE_FAST_MODE: '1', DISABLE_AUTOUPDATER: '1', ...CLAUDE_ALONE };
 }
 export interface ClaudeProcessReceipt {
   readonly pid: number | null;
@@ -153,7 +154,7 @@ export interface ClaudeProcessInput {
 export function claudeCliArguments(input: Pick<ClaudeProcessInput, 'model' | 'effort' | 'maxBudgetUsd' | 'system' | 'schemaText'>): string[] {
   if (!/^claude-[a-z0-9-]{1,80}$/.test(input.model) || !CLAUDE_CLI_EFFORTS.includes(input.effort) || !Number.isFinite(input.maxBudgetUsd) || input.maxBudgetUsd <= 0 || input.maxBudgetUsd > 10) throw new Error('Invalid planner process configuration.');
   if (Buffer.byteLength(input.system) + Buffer.byteLength(input.schemaText) > MAX_ARGUMENT_BYTES) throw new Error('The planner arguments exceed their bound.');
-  return ['--safe-mode', '--print', '--system-prompt', input.system, '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--no-session-persistence', '--no-chrome', '--prompt-suggestions', 'false', '--permission-mode', 'dontAsk', '--model', input.model, '--max-turns', String(CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS), '--max-budget-usd', String(input.maxBudgetUsd), '--effort', input.effort, '--json-schema', input.schemaText, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
+  return ['--safe-mode', '--print', '--setting-sources', '', '--system-prompt', input.system, '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--no-session-persistence', '--no-chrome', '--prompt-suggestions', 'false', '--permission-mode', 'dontAsk', '--model', input.model, '--max-turns', String(CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS), '--max-budget-usd', String(input.maxBudgetUsd), '--effort', input.effort, '--json-schema', input.schemaText, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
 }
 
 /** The CLI's option parser refused one of the options above, so this build is older than the arguments. */

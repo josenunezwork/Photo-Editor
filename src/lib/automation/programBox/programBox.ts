@@ -100,17 +100,15 @@ export interface ProgramBoxFolder {
   readonly open: ProgramBoxOpenPicture | null;
 }
 
-/** What the app hands over when a program asks for a file: a photo as upright sRGB pixels, anything else as its bytes. */
+/** What the app hands over when a program asks for a file: a photo as upright sRGB pixels, anything else as its bytes. Of these only words and Photoshop files go into the box (programBoxRun.ts). */
 export type ProgramBoxGiven = { readonly width: number; readonly height: number; readonly data: Uint8Array } | { readonly bytes: Uint8Array };
 
 /**
- * What a file manager knows of a given file. Place, owner, camera and serial numbers are not in it, and must not be added:
+ * Size and kind of a given file. When and where it was taken, owner, camera and serial numbers are not in it, and must not be added:
  * whatever a program knows it can print, and a model reads what it prints.
  */
 export interface ProgramBoxFacts {
   readonly bytes: number;
-  /** `2026-03-09 14:05:33` by the camera's clock, out of the photo itself. Null when it holds none: a date of the file is never put here. */
-  readonly taken: string | null;
   /** As shown, so after the camera's turn; null when it is no picture, or cannot be read. */
   readonly width: number | null;
   readonly height: number | null;

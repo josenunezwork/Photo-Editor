@@ -57,6 +57,7 @@ import { KeptShelf } from '@/lib/automation/programBox/keptShelf';
 import { LinesLeft } from '@/lib/automation/askDesk/linesLeft';
 import { boxesAtOnce, ProgramBoxError, type Front, type ProgramBoxGiven, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { asksAtOnce } from '@/lib/automation/askSet/sideBySide';
+import { textOf } from '@/lib/automation/programBox/wordFiles';
 import { runProgramInBox, type ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
 import { chainPainter } from '../../../scripts/generalImageWorker/chainPaint';
@@ -170,7 +171,7 @@ await Promise.all(list.map(async (id) => {
     for (const one of outcome.results) if (one.kind === 'picture') await saveHandImage(join(folder, one.name.replaceAll('/', '_').replace(/\.\w+$/u, '.png')), one.width, one.height, new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength)); else if (one.kind !== 'move') writeFileSync(join(folder, one.name.replaceAll('/', '_')), one.bytes);
   };
   try {
-    const about = await inTurn(() => lookAtFiles(looking, files, true, front)), lists = files.filter((name) => /\.(?:csv|txt)$/iu.test(name)).map((name) => `${name}:\n${readFileSync(join(home, 'in', name), 'utf8').slice(0, 2000)}`).join('\n');
+    const about = await inTurn(() => lookAtFiles(looking, files, true, front)), lists = files.filter((name) => /\.(?:csv|txt)$/iu.test(name)).map((name) => `${name}:\n${(textOf(name, readFileSync(join(home, 'in', name))) ?? '').slice(0, 2000)}`).join('\n');
     const road: Omit<RoadJob, 'run'> & { readonly run: (program: string, tools: ProgramBoxTools, names: readonly string[], kept?: Parameters<RoadJob['run']>[2], front?: Front) => Promise<ProgramBoxOutcome> } = {
       // The one who started this run said yes to its pictures; a reply that was lost is not paid a second time.
       agree: (plan) => {

@@ -616,3 +616,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2298 | [On a Claude plan the strongest model leads a hard wish from its first program on](2298-on-a-claude-plan-the-strongest-model-leads-a-hard-wish-from.md) |
 | 2299 | [Merge says what it cuts off, and a group takes the clip of its layers](2299-merge-says-what-it-cuts-off-and-a-group-takes-the-clip-of.md) |
 | 2300 | [A limit or a doubt in Ask ends no wish, and fourteen rules that stopped good work are mended by that](2300-a-limit-or-a-doubt-in-ask-ends-no-wish-and-fourteen-rules.md) |
+| 2301 | [What lies in a file beside its picture stays on the Mac when Ask works on it, and so do the person's own notes for Claude](2301-what-lies-in-a-file-beside-its-picture-stays-on-the-mac-when.md) |

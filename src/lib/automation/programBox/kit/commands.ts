@@ -6,6 +6,7 @@ import { isCutsOnly } from '@/lib/automation/programBox/isCutsOnly';
 import { isKeptName, KEPT, KEPT_LIST, nameOfOut, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 import type { CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
+import { noWords, textOf } from '@/lib/automation/programBox/wordFiles';
 
 import { Doc } from './kit';
 import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
@@ -72,7 +73,7 @@ import { showCameOut, showGiven, type CameOutRow, type FolderRow } from './looks
 import * as records from './records';
 import * as own from './ownPlaces';
 import { learnLook, withLook } from './exampleLook';
-import { splitPsd } from './container';
+import { joinPsd, splitPsd } from './container';
 import { keepsEnding, startsAsPhotoshopFile } from '@/lib/automation/programBox/programBox';
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
@@ -188,7 +189,7 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
     if (!startsAsPhotoshopFile(given)) throw new Error(`“${path}” is no Photoshop file, whatever its name says.`);
     const doc = new Doc(splitPsd(given), path, folder).knowOld();
     if (isCutShort(doc.file)) doc.note(`“${path}” was cut short: it ends in the middle of its finished picture. Its layers could still be read. If something is missing, get the file again.`);
-    const flat = !doc.layers.length && doc.file.depth === 8 && doc.file.mode === 3 ? readPhotoshopFile(given, { useImageData: true, skipThumbnail: true }).imageData : undefined;
+    const flat = !doc.layers.length && doc.file.depth === 8 && doc.file.mode === 3 ? readPhotoshopFile(joinPsd({ ...doc.file, blocks: [], resources: [] }), { useImageData: true, skipThumbnail: true }).imageData : undefined;
     // A file without layers is its finished picture, which Photoshop calls Background too.
     if (flat) doc.lay({ width: flat.width, height: flat.height, left: 0, top: 0, data: new Uint8ClampedArray(flat.data) }, 'Background');
     return doc;
@@ -199,7 +200,8 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
     const given = await read(path);
     if (!(given instanceof Uint8Array)) throw new Error(`“${path}” is a picture: await readPicture(path). Words in it can only be seen, not read by a command.`);
     if (PHOTOSHOP.test(path)) throw new Error('For the words in a Photoshop file use await openFile(path), then layer.text.');
-    const text = new TextDecoder().decode(given).replace(/^\ufeff/u, '');
+    const text = textOf(path, given);
+    if (text === null) throw new Error(noWords(path));
     texts.push(text);
     return text;
   };
@@ -208,7 +210,8 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
     if (typeof path === 'string' && findName(folder.results.flatMap((one) => (one.kind === 'layer' || one.kind === 'move' ? [] : [one.name])), path)) throw new Error(`“${path}” is written when the program has ended: how many bytes it takes is not known before. fileFacts is for the given files.`);
     const name = nameOf(path), facts = await folder.facts?.(name);
     if (!facts) throw new Error(`“${name}” cannot be read.`);
-    return facts;
+    // Programs that were kept as a button sort by it.
+    return Object.defineProperty({ ...facts }, 'taken', { enumerable: false, get: () => { throw new Error('When a photo was taken is told to no program any more: it stays on the Mac. Sort by the names of the files, or ask for the order.'); } });
   };
 
   /** By the ending of the name. A .jpg gets white where the picture is clear. */
