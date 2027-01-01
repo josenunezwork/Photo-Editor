@@ -611,7 +611,7 @@ it('sets a thing anew on a plain ground where the wish leaves that open, tells i
   await begun([file('a.jpg')], true, 'Our mug on a plain white ground');
   await until('done');
   expect([fake.left, lines()]).toEqual([[{ light: true }], expect.stringContaining('larger and in the middle')]);
-  work!.still('keep its size and place');
+  work!.still('keep its size and place', 0);
   await until('done', 2);
   expect([fake.left.at(-1), lines().includes('in the middle')]).toEqual([null, false]);
   // Of two photos nothing is set: they may belong together.
