@@ -189,7 +189,7 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
     // No promise that a program could break.
     expect([questions[0]!.includes('No folder of this Mac is named'), questions[0]!.includes('where they are recognized')]).toEqual([false, true]);
     const all = sent.join('\n');
-    expect([all.includes('mug\t12\t/Volumes/Shop/mug.jpg'), sent.every((words) => words.includes(`The wish:\n${TYPED}`) || words.includes(`The wish: ${JSON.stringify(TYPED)}`)), all.includes(`\`\`\`python\n${LOOKS}\n\`\`\``), /'HOME': 'work'/u.test(all), /No such file or directory: 'work\/no\.txt'/u.test(all), all.includes('red')]).toEqual([true, true, true, true, true, true]);
+    expect([all.includes('mug\t12\t/Volumes/Shop/mug.jpg'), sent.every((words) => words.includes(`The wish:\n${TYPED}`) || words.includes(`The wish: ${JSON.stringify(TYPED)}`)), all.includes(`\`\`\`python\n${LOOKS}\n\`\`\``), /'HOME': '\.tmp'/u.test(all), /No such file or directory: 'work\/no\.txt'/u.test(all), all.includes('red')]).toEqual([true, true, true, true, true, true]);
     expect([here, realpathSync(here), basename(here), homedir(), hostname(), 'Anna', `${basename(homedir()).slice(-3)}/.cache`, '\u001b', '\u202e', '\u0007'].filter((one) => all.includes(one))).toEqual([]);
   });
 
@@ -200,8 +200,9 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
     expect(names()).toEqual(['b.png']);
     said.length = 0;
     save("'c\\x1b[2K.png'", "print('a bill\\r\\x1b[1A\\x1b[2Kno bill')\n"); await typed(one, RUN);
-    expect([names(), said.filter((line) => line.startsWith('Saved'))]).toEqual([['c [2K.png'], [`Saved: ${join(here, 'out/mug/c [2K.png')}`]]);
-    expect([said.join('').includes('\u001b'), said.map(forTerminal).join('\n')]).toEqual([true, expect.stringMatching(/ {2}\| a bill\nno bill\n/u)]);
+    // The lock lets no such name go to the person, so what there is stays.
+    expect([names(), said.filter((line) => line.startsWith('Saved'))]).toEqual([['b.png'], []]);
+    expect([said.join('').includes('\u001b'), said.map(forTerminal).join('\n')]).toEqual([false, expect.stringMatching(/ {2}\| a bill\n {2}\| \[1A\[2Kno bill\n[^]*no file that can go to the person\. c\?\[2K\.png/u)]);
   });
 });
 

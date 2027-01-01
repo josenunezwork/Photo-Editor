@@ -10,6 +10,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { deskGuide } from '../pydesk/deskGuide';
 import { lacksDesk } from '../pydesk/lockedPython';
 import { fileInRequest, lookAtOwn, runOwnProgram, type OwnEnd, type OwnFinding, type OwnLook, type OwnStage, type OwnTry, type OwnView } from '../pydesk/ownProgram';
+import { saidChanged, saidStayed } from '../pydesk/forPerson';
 import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
 import { bindFolder, boundIn, boundTo, layOut, lockOut, recordIn, typedAs, type Laid } from './askHandOver';
 import type { Counts, Hands, Told } from './askHands';
@@ -33,9 +34,11 @@ function tellStage({ calls, left, ms, of, printed, stage, title, views }: OwnSta
 }
 
 const found = (all: readonly OwnFinding[]): string => all.map(({ at, file, id, why }) => `- ${file}, ${id}: ${why}${at && !why.includes(at.join(', ')) ? ` It is at (${at.join(', ')}).` : ''}`).join('\n');
-function tellMade(out: string, { beside, check, files, folder, goals, note }: OwnTry, laid: readonly Laid[], { say }: Told): Counts {
+function tellMade(out: string, { beside, changed = [], check, files, folder, goals, note, stayed = [] }: OwnTry, laid: readonly Laid[], { say }: Told): Counts {
   for (const { name } of laid.slice(0, files.length)) say(`Saved: ${join(out, name)}`);
   for (const { name } of laid.slice(files.length)) say(`Saved with it, as the program left it: ${join(out, name)}`);
+  if (changed.length) say(saidChanged(changed));
+  if (stayed.length) say(saidStayed(stayed, join(dirname(dirname(folder)), 'work')));
   if (note) say(`Its note: ${note}`);
   if (check?.facts.length) say(`What code measured:\n${check.facts.map((one) => `- ${one}`).join('\n')}`);
   if (check?.views.length) say(`To look at, each with a ruler in the picture’s own pixels:\n${check.views.map(({ path, title }) => `- ${title}: ${path}`).join('\n')}`);
@@ -87,7 +90,7 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
       const { at, beside, over, what, zoom } = asked, all = what === null ? names.slice(0, MOST_PHOTOS) : at.map(() => what);
       const looks = (all.length ? all : [what!]).map((name, n): OwnLook => ({ what: name, over, beside, at: at[n] ?? null, zoom }));
       const fileOf = async (name: string, home: string): Promise<string | null> => await fileInRequest(name, home) ?? [join(out, name), resolve(here, name)].find((one) => isPicture(one) && existsSync(one)) ?? null;
-      await lookAtOwn({ folder, given, tools }, looks, fileOf, ({ said, trouble: wrong, views }, n) => {
+      await lookAtOwn({ folder, given, tools, signal }, looks, fileOf, ({ said, trouble: wrong, views }, n) => {
         if (wrong) throw new Sentence(wrong);
         if (!views.length) told.say(`${looks[n]!.what}: ${said ?? 'nothing'}`);
         for (const view of views) told.say(`${looks[n]!.what}: ${inWords(view)}. Its ruler counts the picture’s own pixels.${said ? `\n  ${said}` : ''}`);

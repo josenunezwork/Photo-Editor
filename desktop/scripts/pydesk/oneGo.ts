@@ -12,6 +12,7 @@ import { MOST_LOOKS, MOST_MEND_QUESTIONS, PROGRAM_MS, type MendQuestions } from 
 import type { DeskTools } from './deskToolsPort';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
 import { isNamedStage, namesUsedLater, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
+import { noFile } from './forPerson';
 import { openPyDesk, type CellResult } from './pyDesk';
 import { openResultEye, type AskModel, type Finding, type Judged, type MadeResult, type Measured, type Question, type Said } from './resultEye';
 
@@ -138,7 +139,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
   if ((await readdir(join(folder, 'tries'))).length) throw new Error('This folder holds a run already.');
   const record: GoRecord = { is: 'creative-gates-one-go', version: 1, wish, ran: [], program: [], goals: [], findings: [], facts: [], broken: [], redos: [], answers: [], brokeOff: null, end: null };
   const save = (): Promise<void> => writeFile(join(folder, 'go.json'), `${JSON.stringify(record, null, 1)}\n`);
-  const opening = openPyDesk({ folder, photos: [...photos, ...texts], tools, isStaged: true, limits: { ms: PROGRAM_MS, ...limits }, ...own }), reading = deskGuide(env);
+  const opening = openPyDesk({ folder, photos: [...photos, ...texts], tools, signal, isStaged: true, limits: { ms: PROGRAM_MS, ...limits }, ...own }), reading = deskGuide(env, 'writer', signal);
   const [guide, desk] = await Promise.all([reading, opening]).catch(async (error: unknown) => { await opening.then((one) => one.close(), () => undefined); throw error; });
 
   const ask: AskModel = async (question, stop) => {
@@ -190,10 +191,10 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
       signal.throwIfAborted();
       const stage = program[at]!;
       onStep(`Stage ${at + 1} of ${program.length}: ${stage.title}`);
-      const result = await desk.run(stage.code, undefined, live[at]?.result.cell), { asked: question, finished, left, look } = result, files = finished?.files ?? [];
+      const result = await desk.run(stage.code, undefined, live[at]?.result.cell), { asked: question, finished, left, look, stayed = [] } = result, files = finished?.files ?? [];
       const isOver = look !== null && !answered.has(stage) && looks >= MOST_LOOKS ? `All ${MOST_LOOKS} looks are used. Go on without one to cg.finish.` : null;
       const nothing = isOver ?? (look !== null ? null : !finished ? at === program.length - 1 ? 'The program ended without cg.finish(result, note).' : null 
-        : files.length ? null : 'cg.finish handed over no file that can be read.'), trouble = result.why ?? (question ? null : nothing);
+        : files.length ? null : noFile(stayed)), trouble = result.why ?? (question ? null : nothing);
       live.splice(at);
       live.push({ stage, isGood: trouble === null, result });
       record.ran.push({ stage: at, title: stage.title, code: stage.code, cell: result.cell, printed: result.printed, why: trouble, ms: result.ms, picture: left?.seen?.file ?? null, look, views: result.views.map(({ file }) => file) });
@@ -296,7 +297,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
   };
 
   try {
-    const eye = await openResultEye({ folder: join(folder, 'eye'), photos, store: join(folder, 'store'), tools, ...own }, ask, photoNames);
+    const eye = await openResultEye({ folder: join(folder, 'eye'), photos, signal, store: join(folder, 'store'), tools, ...own }, ask, photoNames);
     let end: OneGoEnd;
     try { end = await go(eye); } catch (error) {
       const made = best as Made | null, seen = judged as Judged | null;

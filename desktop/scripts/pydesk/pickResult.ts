@@ -33,7 +33,7 @@ const factsSaid = (nth: number, { facts }: Shown): string => `Facts of result ${
 
 export const lookAtBoth: PickResult = async ({ ask, earlier, env, folder, later, photos, signal, store, tools, wish }) => {
   await mkdir(folder, { recursive: true });
-  const eye = await openResultEye({ folder, photos, store, tools, ...(env ? { env } : {}) }, ask, photos.map((path) => basename(path))), photoNames = photos.map((path, n) => [basename(path), `given photo ${n + 1}`] as const);
+  const eye = await openResultEye({ folder, photos, signal, store, tools, ...(env ? { env } : {}) }, ask, photos.map((path) => basename(path))), photoNames = photos.map((path, n) => [basename(path), `given photo ${n + 1}`] as const);
   try {
     const shownOf = async (one: Contender): Promise<Shown> => {
       const { facts, findings, shown } = await eye.measure(wish, { ...one, stages: [] }), plain = withoutNames([...photoNames, ...one.files.map((path, n) => [basename(path), `picture ${n + 1}`] as const)]);
