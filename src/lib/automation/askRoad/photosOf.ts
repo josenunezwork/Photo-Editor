@@ -51,7 +51,9 @@ export function loneIn(wish: string, files: readonly string[], { answer, results
   if (pictures.length < 2 || !made.length || answer?.did !== 'done') return [];
   const from = sourcesOf(made, pictures), done = new Set(made.map(({ name }) => from(name)));
   if (done.has(null)) return made.length > 1 && made.length < pictures.length && !told.some((one) => one.includes('are finished')) ? [remark('', `${pictures.length.toString()} pictures were given and ${made.length.toString()} came back, under names of their own: see whether one is missing.`)] : [];
+  // “Not done: jar.jpg. …”, “Left out: jar-new.jpg. …”: the way itself has named it. That a writer speaks of one proves nothing.
+  const named = /\b(?:Not done|Left out): ([^]*)$/u.exec(answer.say)?.[1] ?? '', isNamed = (name: string): boolean => named.includes(name) || named.includes(`${name.split('/').at(-1)!.replace(/\.[^.]*$/u, '')}-new`);
   // One picture of several may be all they wanted, and two of one photo may be two sizes of it.
   if (done.size < 2 && !ALL.test(wish)) return [];
-  return pictures.filter((name) => !done.has(name) && !looks.some((one) => one.name === name) && !told.some((one) => one.includes(name))).map((name) => remark(name, `There is no picture of ${name} by itself.`));
+  return pictures.filter((name) => !done.has(name) && !isNamed(name) && !looks.some((one) => one.name === name) && !told.some((one) => one.includes(name))).map((name) => remark(name, `There is no picture of ${name} by itself.`));
 }

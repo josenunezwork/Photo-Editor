@@ -17,6 +17,7 @@ it('says nothing where one picture was asked for, and of what is told already; t
   const two = came('mug-new.jpg', 'bowl-new.jpg'), look = { name: 'vase.png', doubts: [], close: { places: [], isPair: false, ground: null } } as const;
   expect([loneIn('', files, two, [look]), loneIn('', files, two, [], ['There is no finished picture of vase.png.'])]).toEqual([[], []]);
   expect(loneIn('', files, { ...two, answer: { did: 'done', say: 'Mug, bowl and vase are on blue, nothing is left out.', value: null } }, []).map(({ name }) => name)).toEqual(['vase.png']);
+  for (const say of ['Done for 2 photos. Not done: vase.png, because it did not work there.', '2 of 3 pictures came out well. Left out: vase-new.png. A bit is missing.']) expect(loneIn('', files, { ...two, answer: { did: 'done', say, value: null } }, [])).toEqual([]);
   expect(lone('All in blue and in red', 'mug-new.jpg', 'mug-new-2.jpg')).toEqual(['bowl.jpg', 'vase.png']);
 });
 it('says that there are fewer where the results have names of their own', () => {
