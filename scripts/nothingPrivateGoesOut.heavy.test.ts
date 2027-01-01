@@ -72,7 +72,7 @@ it.runIf(process.platform === 'darwin' && CODEX !== '')('codex: none of the pers
   put(join(own, 'AGENTS.md'), 'NOTE-GLOBAL\n');
   put(join(own, 'auth.json'), '{}');
   // The real program shows what a model would be given, with the overrides and the home folder of our run, and asks nobody.
-  put(command, `#!/bin/sh\ncat > /dev/null\nn=0\nfor one in "$@"; do if [ "$last" = -c ]; then n=$((n + 1)); eval "o$n=\\$one"; fi; last=$one; done\nset --\ni=1\nwhile [ $i -le $n ]; do eval "set -- \"\\$@\" -c \"\\$o$i\""; i=$((i + 1)); done\n'${CODEX}' debug prompt-input "$@" ping > '${seen}' 2>&1\necho ok > reply.txt\n`);
+  put(command, `#!/bin/sh\ncat > /dev/null\nn=0\nfor one in "$@"; do if [ "$last" = -c ]; then n=$((n + 1)); eval "o$n=\\$one"; fi; last=$one; done\nset --\ni=1\nwhile [ $i -le $n ]; do eval "set -- "\\$@" -c "\\$o$i""; i=$((i + 1)); done\n'${CODEX}' debug prompt-input "$@" ping > '${seen}' 2>&1\necho ok > reply.txt\n`);
   chmodSync(command, 0o755);
   const shown = (): string => readFileSync(seen, 'utf8'), section = createSection({ emit: () => undefined } as never, {
     detect: () => Promise.resolve({ runnable: new Map([['codex', { id: 'codex', kind: 'codex', path: command }]]) } as never), codexCleared: () => Promise.resolve(true), codexHome: () => own, spawn: (file, args, options) => spawn(file, [...args], options),

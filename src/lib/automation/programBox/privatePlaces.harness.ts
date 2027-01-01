@@ -32,7 +32,7 @@ export function layeredFile(): Uint8Array<ArrayBuffer> {
     width: 16, height: 12,
     imageResources: {
       xmpMetadata: XMP, layerComps: { list: [{ id: 1, name: 'A', comment: 'remark of Mara', capturedInfo: 1 }] },
-      slices: [{ bounds: { left: 0, top: 0, right: 16, bottom: 12 }, groupName: '', slices: [{ id: 1, groupId: 0, origin: 'userGenerated', associatedLayerId: 0, name: '', type: 'image', bounds: { left: 0, top: 0, right: 8, bottom: 8 }, url: 'https://slice.example/a', target: '', message: '', altTag: '', cellTextIsHTML: false, cellText: '', horizontalAlignment: 'default', verticalAlignment: 'default', backgroundColorType: 'none', backgroundColor: { r: 0, g: 0, b: 0, a: 0 } }] }],
+      slices: [{ bounds: { left: 0, top: 0, right: 16, bottom: 12 }, groupName: '', slices: [{ id: 1, groupId: 0, origin: 'userGenerated', associatedLayerId: 0, name: '', type: 'image', bounds: { left: 0, top: 0, right: 8, bottom: 8 }, url: 'slice.example/a', target: '', message: '', altTag: '', cellTextIsHTML: false, cellText: '', horizontalAlignment: 'default', verticalAlignment: 'default', backgroundColorType: 'none', backgroundColor: { r: 0, g: 0, b: 0, a: 0 } }] }],
     },
     children: [{ name: 'Mug', left: 0, top: 0, imageData: image, placedLayer: { id: ID, placed: ID.replace('2', '3'), type: 'raster', transform: [0, 0, 16, 0, 16, 12, 0, 12], width: 16, height: 12 } }, {
       name: 'Bent', left: 0, top: 0, imageData: image, placedLayer: {

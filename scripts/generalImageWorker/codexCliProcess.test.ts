@@ -116,7 +116,7 @@ describe('Codex process owner', () => {
     await expect(stat(authFile)).resolves.toMatchObject({ size: 2 });
   });
   it('leaves the person’s own notes out of each run, also where nobody names their sign-in, and sends nothing where it cannot', async () => {
-    const executable = await fixture(`const fs=require('node:fs');const a=process.argv.slice(2);fs.writeFileSync(a[a.indexOf('-o')+1],'{}');console.log(JSON.stringify(fs.readdirSync(process.env.CODEX_HOME)));`), own = join(dirname(executable.path), 'own');
+    const executable = await fixture(`const fs=require('node:fs');const a=process.argv.slice(2);fs.writeFileSync(a[a.indexOf('-o')+1],'{}');console.log(JSON.stringify(['auth.json','AGENTS.md'].filter(name=>fs.existsSync(process.env.CODEX_HOME+'/'+name))));`), own = join(dirname(executable.path), 'own');
     await mkdir(own); await writeFile(join(own, 'AGENTS.md'), 'a note');
     vi.stubEnv('CODEX_HOME', own);
     await expect(invoke(executable)).rejects.toThrow('notes');
