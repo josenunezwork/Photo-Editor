@@ -523,7 +523,7 @@ export function layoutLines(options, capacity, env = process.env) {
     : capacity.load1 !== undefined ? ` (load-aware at load1 ${capacity.load1.toFixed(1)})` : '';
   return [
     `PLAN_LAYOUT discovery=${overlap ? 'beside typecheck and build' : 'first'} source=${capacity.source} process=${capacity.process}${load}${env.GATE_PROCESS_SHARDS?.trim() ? ' (GATE_PROCESS_SHARDS)' : ''} packing=longest recorded duration first`,
-    'PLAN_LAYOUT browsers shard after chunk-evaluation',
+    'PLAN_LAYOUT browsers shard from the start',
     `PLAN_LAYOUT timeout=${env.GIMPSHOP_LANDER === '1' ? `${LANDER_TIMEOUT_SCALE}x (lander)` : '1x'}; an overlapped failure reruns after every shard, one file per child, and must pass`,
   ];
 }
@@ -755,10 +755,11 @@ function executeStep(step, signal) {
     let output = '';
     const before = cpus();
     const timed = existsSync('/usr/bin/time');
-    const command = timed ? '/usr/bin/time' : step.command;
-    const args = timed ? [process.platform === 'darwin' ? '-lp' : '-p', step.command, ...step.args] : step.args;
+    const wanted = [...(step.standsBack && existsSync('/usr/bin/nice') ? ['/usr/bin/nice', '-n', '5'] : []), step.command, ...step.args];
+    const [command, ...args] = timed ? ['/usr/bin/time', process.platform === 'darwin' ? '-lp' : '-p', ...wanted] : wanted;
     if (step.unitReport) rmSync(step.unitReport, { force: true });
-    const child = spawn(command, args, { cwd: ROOT, env: { ...process.env, GATE_UNIT_GROUPS: '', GATE_UNIT_FILES: '', ...step.env } });
+    // numpy's OpenBLAS opens a thread per core at every start; beside other work these spin in the system for seconds of processor time.
+    const child = spawn(command, args, { cwd: ROOT, env: { OPENBLAS_NUM_THREADS: '1', ...process.env, GATE_UNIT_GROUPS: '', GATE_UNIT_FILES: '', ...step.env } });
     const record = (/** @type {Buffer} */ chunk, /** @type {NodeJS.WriteStream} */ stream) => {
       stream.write(chunk);
       output += chunk.toString();
@@ -1156,8 +1157,10 @@ export async function main(argv = process.argv.slice(2)) {
       args: ['run', 'test:parallel', '--', ...unitReportArgs(resolve(reportRoot, `${shard.id}.json`))],
       env: { ...unitEnvironment, GATE_UNIT_FILES: JSON.stringify(shard.files) },
       unitFiles: shard.files, unitReport: resolve(reportRoot, `${shard.id}.json`),
-      after: options.only ? shardStepAfter(shard) : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shard.browser && artifact ? ['chunk-evaluation'] : shardStepAfter(shard),
+      after: options.only ? shardStepAfter(shard) : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shardStepAfter(shard),
       browser: shard.browser && sharded,
+      // The build with its checks and the one ordered run of browser files are the longest chains, so on a full host they go first.
+      standsBack: sharded && !shard.browser,
     }));
     return sharded;
   };

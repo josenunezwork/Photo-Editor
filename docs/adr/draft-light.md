@@ -1,4 +1,4 @@
-# ADR 2320 — A new shadow is thrown by the light of its photo, and a light that cannot be mended ends no program
+# ADR draft — A new shadow is thrown by the light of its photo, and a light that cannot be mended ends no program
 
 Decided by the lane that built it, 31 December 2026, from the faults that two blind judges had named that day. It changes what
 [the record of the desk's tools](2315-a-program-at-the-python-desk-may-call-the-app-s-tools-for.md) says of `shadow` and `relight`.

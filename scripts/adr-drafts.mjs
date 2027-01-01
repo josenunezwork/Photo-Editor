@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -93,14 +93,16 @@ export function promoteAdrDrafts(root) {
     lines[lines.findIndex(line => line.startsWith('# '))] = `# ADR ${number} — ${title}`;
     return { draft, file, number, text: lines.join('\n') };
   });
+  // Drafts of one landing may link each other: every text gets every new name before any file is renamed.
+  const numbered = text => promoted.reduce((result, { draft, file }) => result.split(draft).join(file), text);
+  const own = new Set(promoted.map(({ draft }) => `${ADR_DIR}/${draft}`));
+  for (const path of new Set(promoted.flatMap(({ draft }) => trackedFilesMentioning(root, draft)))) {
+    if (own.has(path) || !existsSync(resolve(root, path))) continue;
+    writeFileSync(resolve(root, path), numbered(readFileSync(resolve(root, path), 'utf8')));
+  }
   for (const { draft, file, text } of promoted) {
-    for (const path of trackedFilesMentioning(root, draft)) {
-      if (path === `${ADR_DIR}/${draft}` || !existsSync(resolve(root, path))) continue;
-      const source = readFileSync(resolve(root, path), 'utf8');
-      writeFileSync(resolve(root, path), source.split(draft).join(file));
-    }
     renameSync(join(dir, draft), join(dir, file));
-    writeFileSync(join(dir, file), text);
+    writeFileSync(join(dir, file), numbered(text));
   }
   const { indexed, duplicates } = syncAdrIndex(root);
   return { promoted: promoted.map(({ draft, file, number }) => ({ draft, file, number })), indexed, duplicates };
@@ -113,6 +115,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     for (const file of result.indexed) console.log(`ADR index row added: ${file}`);
     for (const number of result.duplicates) console.log(`WARN two ADR files share number ${number}; renumber one by hand`);
     if (!result.promoted.length && !result.indexed.length) console.log('ADR drafts: none; index complete');
+    // Every landing numbers its drafts here, after its own checks and before the push.
+    if (result.promoted.length) process.exitCode = spawnSync('npm', ['run', '-s', 'docs:check'], { stdio: 'inherit' }).status ?? 1;
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

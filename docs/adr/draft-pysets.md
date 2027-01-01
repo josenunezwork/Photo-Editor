@@ -1,4 +1,4 @@
-# ADR 2322 — A program at the Python desk works on whole sets of photos, on layered files that are there, and makes a result for each row of a list
+# ADR draft — A program at the Python desk works on whole sets of photos, on layered files that are there, and makes a result for each row of a list
 
 Decided by the lead, 31 December 2026; what stands behind each call, and its form, was decided by the lane that built them. It adds to [the tools of the Python desk](2315-a-program-at-the-python-desk-may-call-the-app-s-tools-for.md)
 and has the same reach: no part of the app starts it.
