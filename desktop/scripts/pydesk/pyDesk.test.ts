@@ -255,6 +255,19 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
     expect(made).toEqual(['cutout']);
   });
 
+  it('measures a wholly new result of 24 megapixels in a small part of the memory that a cell may take', async () => {
+    const one = await desk();
+    const { printed, why } = await one.run(`import glance, resource
+old = np.zeros((4000, 6000, 4), np.uint8); old[..., 3] = 255; old[1400:2800, 2000:3500, :3] = 90
+new = old.copy(); new[..., :3] += 60
+glance.cg.open = {'old': old, 'new': new}.get
+glance.result('new', ['old'])
+print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss < 1.7e9)`);
+    const [said, isSmall] = printed.trim().split('\n').slice(-2);
+    expect([why, isSmall]).toEqual([null, 'True']);
+    expect(JSON.parse(said!)).toMatchObject({ isPicture: true, broken: [], facts: ['6000 wide, 4000 high', expect.stringContaining('its edge is #3c3c3c')] });
+  });
+
   it('stops a cell over its memory', async () => {
     const one = await desk();
     expect((await one.run('import time\nmuch = np.ones(60_000_000)\ntime.sleep(20)', { mb: 300 })).stopped).toBe('memory');

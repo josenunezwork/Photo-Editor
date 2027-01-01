@@ -54,7 +54,8 @@ export function lockedPython(folder: string, given?: string): LockedPython {
   return {
     command: command!, args,
     // By their way from the working folder: the whole way has the name of the person's account in it.
-    env: { PATH: '/usr/bin:/bin', HOME: '.tmp', TMPDIR: '.tmp', LANG: 'en_US.UTF-8', PYTHONUTF8: '1', PYTHONHASHSEED: '0' },
+    // A Mac keeps large blocks that a process let go as the process's own, for the next ones. Of pictures of 50 megapixels that came to several GB that nobody used, and they counted against the limit of the cell.
+    env: { PATH: '/usr/bin:/bin', HOME: '.tmp', TMPDIR: '.tmp', LANG: 'en_US.UTF-8', PYTHONUTF8: '1', PYTHONHASHSEED: '0', MallocLargeCache: '0' },
     cwd: work,
   };
 }
