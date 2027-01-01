@@ -58,10 +58,11 @@ it('cuts out the boot of which the stronger one saw only a mark, says so, and is
   expect(made.doubt).toMatch(/^At first only something smaller was seen, at \(16\d, \d\d, 20\d, \d\d\)/u);
 });
 
-it('leaves no pale label in doubt that both models saw as solid, and one that the usual one saw as open', async () => {
+it('leaves no pale label in doubt that both models saw as solid, and opens one, and says so, that the usual one saw as open and in which the ground’s light goes on', async () => {
   const labelled = drawn([BODY, LABEL]), cut = (usual: readonly Place[]) => { Object.assign(now, { strong: [BODY, LABEL], usual }); return deskCutter(mkdtempSync(join(masks, 'of-')), null).cut(labelled, ANYTHING, signal); };
-  expect(await cut([BODY, LABEL])).toMatchObject({ isSure: true, doubt: '' });
-  expect(await cut([BODY])).toMatchObject({ isSure: false, doubt: expect.stringContaining('hole or its own print') as string });
+  const both = await cut([BODY, LABEL]), one = await cut([BODY]), onLabel = ({ cover }: DeskCut): number => cover[82 * WIDE + 120]!;
+  expect([both, one]).toMatchObject([{ isSure: true, doubt: '' }, { isSure: false, doubt: expect.stringContaining('hole or its own print') as string }]);
+  expect([both, one].map(onLabel)).toEqual([255, 0]);
 });
 
 it('tells of a ground of many colors and is sure all the same, as long as both models drew the same thing', async () => {
