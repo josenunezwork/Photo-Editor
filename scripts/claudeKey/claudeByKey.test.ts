@@ -323,6 +323,21 @@ it('counts only what would be sent, and sends the same words and pictures to the
   expect([(await ask(deps, { given, purse: new WishPurse(1) })).is, sent.length]).toEqual(['answer', 1]);
 });
 
+it('a wish of the desk never comes to more than its amount, whatever it asks and however Claude counts: one token for each byte, after any number of plain questions, with the longest answers and with pictures', async () => {
+  const page = 'words of a guide '.repeat(1000), print = 'qXvZkJw '.repeat(7500), rare = 'ཀཁགང'.repeat(5000), sums: number[] = [], seen: string[] = [];
+  for (const [dense, pictures] of [[print, 0], [print, 6], [rare, 2]] as const) for (let plain = 0; plain <= 24; plain += 2) for (const out of [300, 2000, 4100, 7300, 12_000]) {
+    const purse = new WishPurse(1, true);
+    let isPlain = true;
+    // Around the words and pictures stand some tokens of the message itself.
+    const real = (): number => 40 + pictures * 3000 + (isPlain ? Math.ceil(page.length / 4) : Buffer.byteLength(page + dense));
+    const deps = counting(real, (init) => billed(real(), (most) => (isPlain ? Math.min(out, most) : most))(init), seen);
+    for (let n = 0, is = 'answer'; is === 'answer'; n += 1) { isPlain = n < plain; ({ is } = await ask(deps, { purse, given: { model: SONNET, system: page, content: [...Array.from({ length: pictures }, () => picture), { type: 'text', text: isPlain ? 'Go on.' : dense }] } })); }
+    sums.push(purse.spentUsd);
+  }
+  // Nothing rests on a count here, which is an estimate; and it is not by asking next to nothing.
+  expect([Math.max(...sums) <= 1, Math.min(...sums) > 0.6, seen.includes(COUNT)]).toEqual([true, true, false]);
+});
+
 it('a picture and a short question say nothing about how dense words are', async () => {
   const purse = new WishPurse(1), counts = [3050, 24_000], content = (text: string) => [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AA==' } }, { type: 'text', text }] as const;
   const deps = over(() => stream({ type: 'message_start', message: { usage: { input_tokens: counts.shift(), output_tokens: 1 } } }, says('Yes.'), ends(), STOP));

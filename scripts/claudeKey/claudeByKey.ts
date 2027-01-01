@@ -43,10 +43,12 @@ export class WishPurse {
   private denser = 1;
   private further = 1;
   private readonly waiting = new Set<() => void>();
-  constructor(readonly mostUsd: number) { if (!(mostUsd > 0)) throw new Error('A limit is needed.'); }
+  /** `isToTheByte`: words are reckoned at a token for each of their bytes. No token is smaller, so nothing that is sent can come to more. */
+  constructor(readonly mostUsd: number, readonly isToTheByte = false) { if (!(mostUsd > 0)) throw new Error('A limit is needed.'); }
   get spentUsd(): number { return this.gone; }
   get leftUsd(): number { return this.mostUsd - this.gone - this.held; }
   get isHeld(): boolean { return this.open > 0; }
+  reckoned(words: string): number { return this.isToTheByte ? Buffer.byteLength(words) + AROUND_A_QUESTION : mostTokensIn(words, []); }
   /** What words that were reckoned at so many tokens may have at most: as many more as in the densest answer of this wish so far. */
   most(words: number): number { return Math.ceil(words * this.denser); }
   /** Claude counted `real` tokens for them. In a short question the few that every message has beside its words would weigh too much. */
@@ -121,15 +123,15 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
   if (!isSendableKey(key)) return none('key-refused');
   const late = AbortSignal.timeout(timeoutMs), stop = AbortSignal.any([signal, late]), ended = (usd = 0): KeyAnswer => none(signal.aborted ? 'cancelled' : 'timeout', usd);
   const said = system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), images = content.flatMap((one) => (one.type === 'image' ? [one.source.data] : []));
-  const words = mostTokensIn(said, []), pictures = mostTokensIn('', images.map((data) => tokensOf(data, PICTURE_TOKENS)));
+  const words = purse.reckoned(said), pictures = mostTokensIn('', images.map((data) => tokensOf(data, PICTURE_TOKENS)));
   /** No token is smaller than a byte, so no question can have more. */
   const utmost = Buffer.byteLength(said) + AROUND_A_QUESTION + images.reduce((sum, data) => sum + tokensOf(data, MOST_A_PICTURE), 0);
   const sent = (written: number, out: number): KeyTokens => ({ fresh: 0, read: 0, written, out }), costs = (written: number, out: number): number => usdFor(model, sent(written, out));
   const room = (written: number): number => Math.min(MOST_OUT, Math.floor((purse.leftUsd - costs(written, 0)) * 1e6 / pricesFor(model, written).out));
   const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' };
   const question = { model, ...(system ? { system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] } : {}), ...(effort ? { output_config: { effort } } : {}), messages: [{ role: 'user', content: keptPictures(content) }] };
-  /** Claude's own count, which costs nothing. Undefined: not asked yet. Null: there is none. Where the key itself is refused, the question would be too: that is the answer then. */
-  let counted: number | null | undefined;
+  /** Claude's own count, which costs nothing. Undefined: not asked yet. Null: there is none. Where the key itself is refused, the question would be too: that is the answer then. A wish held to the byte never asks for it. */
+  let counted: number | null | undefined = purse.isToTheByte ? null : undefined;
   const count = async (): Promise<number | null | KeyTrouble> => {
     try {
       const response = await send(`${address}/v1/messages/count_tokens`, { method: 'POST', redirect: 'error', credentials: 'omit', headers, body: JSON.stringify(question), signal: AbortSignal.any([stop, AbortSignal.timeout(COUNT_MS)]) });
@@ -145,7 +147,7 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
   const setAside = async (): Promise<{ readonly most: number; readonly out: number; readonly settle: (real: number) => void } | KeyTrouble> => {
     const held = (written: number, out: number) => { const most = costs(written, out); return { most, out, settle: purse.hold(most) }; };
     for (;;) {
-      const usual = purse.most(words) + pictures, exact = counted === undefined ? null : counted === null ? utmost : Math.min(utmost, Math.max(usual, purse.mostOf(counted))), written = exact ?? usual, out = room(written);
+      const usual = purse.most(words) + pictures, exact = counted === undefined ? null : counted === null ? (purse.isToTheByte ? Math.max(usual, utmost) : utmost) : Math.min(utmost, Math.max(usual, purse.mostOf(counted))), written = exact ?? usual, out = room(written);
       // What others have set aside mostly comes back: it is waited for before this one is cut short or refused.
       if (out < MOST_OUT && purse.isHeld) { await purse.changed(stop); continue; }
       if (out < LEAST_OUT) return 'limit';
