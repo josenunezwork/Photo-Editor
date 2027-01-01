@@ -275,9 +275,9 @@ def chosen(photo, mask, made, is_settled=False, own=False):
     thin = inside & ~_solid(inside, INSIDE * side)
     deep = _blurred(gone * (_far_from(~inside) > 0.004 * side), wide) / (_blurred(gone, wide) + 1e-3)
     furry = deep * _step(_blurred(inside & ~thin, 2 * wide) / (_blurred(inside, 2 * wide) + 1e-3), (0.1, 0.3))
-    # Deeper in than hair hangs over there is no ground between the hairs, unless what goes has its colors.
+    # Deeper in than hair hangs over there is no ground between the hairs, unless what goes has its colors and nobody else had a say on where the thing is open.
     far = NEIGHBORS * side
-    shows = np.maximum(_step(_blurred(gone * like, far) / (_blurred(gone, far) + 1e-3), (0.55, 0.7)), 1 - _step(_far_from(~inside), (0.02 * side, 0.03 * side)))
+    shows = np.maximum(0 if is_settled else _step(_blurred(gone * like, far) / (_blurred(gone, far) + 1e-3), (0.55, 0.7)), 1 - _step(_far_from(~inside), (0.02 * side, 0.03 * side)))
     fur = _step(furry, (0.1, 0.25)) * (1 - _step(after, (0.5, 0.7))) * is_ground * some * shows
     follows = (1 - _step(after / (before + 0.02), (0.3, 0.5) if own else (0.45, 0.65))) * holds * (1 - (1 - is_ground) * some) * shows
     # What was half clear and is not any more speaks for the new edge where there is one: away from it, hair before hair is half clear by right. It opens nothing that was solid.

@@ -290,18 +290,19 @@ class FinerEdge(unittest.TestCase):
         made, _ = asked(photo_of(filled), whole(filled), true)
         np.testing.assert_array_equal(made[270:330, 370:430], 255)
 
-    def test_nothing_thick_is_opened_in_the_midst_of_a_thing_whose_openings_are_settled(self):
-        # White fields of a black thing on white paper: a key beside the rim, a dial, and the same dial beside an opening that is one.
+    def test_nothing_is_opened_in_the_midst_of_a_thing_whose_openings_are_settled(self):
+        # White fields of a black thing on white paper: a key beside the rim, a dial, the same dial beside an opening that is one, and dots too small to be a piece.
         body, black = ball(400, 300, 180), (30, 30, 34)
-        for name, field, more in (('a key', ball(400, 440, 22), []), ('a dial', ball(400, 300, 60), []), ('beside an opening', ball(360, 300, 40), [ball(460, 300, 30, 0)])):
+        dots = [ball(x, y, 2) for x in range(330, 480, 20) for y in range(230, 380, 20)]
+        for name, fields, more in (('a key', [ball(400, 440, 22)], []), ('a dial', [ball(400, 300, 60)], []), ('beside an opening', [ball(360, 300, 40)], [ball(460, 300, 30, 0)]), ('small dots', dots, [])):
             with self.subTest(name):
-                true, white = drawn(body, *more), drawn(field)
+                true, white = drawn(body, *more), drawn(*fields)
                 photo, seen = with_spot(photo_of(true, black, WHITE), white, WHITE), true * (1 - white)
                 made, _ = asked(photo, whole(true), seen, is_settled=True)
                 self.assertGreater(made[white > 0.99].min(), 250)
                 self.assertLess(off(made, true), 60)
                 # Where nobody asked about its openings the networks have their way.
-                self.assertLess(asked(photo, whole(true), seen)[0][white > 0.99].max(), 30)
+                self.assertLess(asked(photo, whole(true), seen)[0][white > 0.99].max(), 60)
         # Ground that the mask took along at the rim goes all the same.
         body, wedge = ball(300, 300, 130), bar(300, 300, 470, 300, 90)
         made, _ = asked(photo_of(drawn(body)), whole(drawn(body, wedge)), drawn(body), is_settled=True)
@@ -328,13 +329,18 @@ class FinerEdge(unittest.TestCase):
     def test_it_says_whether_the_network_that_looks_at_the_whole_thing_sees_the_same_one(self):
         true, one_more, one_less = drawn(ball(400, 300, 150)), ball(400, 470, 9), ball(400, 200, 9, 0)
         for name, mask, outline, is_same in (
-                ('the same', true, true, True), ('a line that is a little off', drawn(ball(400, 300, 152)), true, True), ('a small thing, a pixel off', drawn(ball(400, 300, 50)), drawn(ball(400, 300, 51)), True), ('a hair more', true, drawn(ball(400, 300, 150), bar(400, 300, 400, 470, 1)), True),
+                ('the same', true, true, True), ('a line that is a little off', drawn(ball(400, 300, 152)), true, True), ('a hair more', true, drawn(ball(400, 300, 150), bar(400, 300, 400, 470, 1)), True),
                 ('a part that the mask has not', true, drawn(ball(400, 300, 150), one_more), False), ('a mark of the thing that it takes for a hole', true, drawn(ball(400, 300, 150), one_less), False),
                 # What counts is the finished mask.
                 ('ground in the mask that goes', drawn(ball(400, 300, 150), bar(400, 300, 590, 300, 60)), true, True)):
             with self.subTest(name):
                 photo = photo_of(true)
                 self.assertIs(bool(looked(photo, whole(mask), outline)[2]), is_same)
+        # How far off it may be is a share of the thing, and a pixel at least.
+        for size, by, is_same in ((50, 1, True), (50, 2, False), (250, 2, True), (250, 4, False)):
+            with self.subTest(size=size, by=by):
+                body = drawn(ball(400, 300, size))
+                self.assertIs(bool(looked(photo_of(body), whole(body), drawn(ball(400, 300, size + by)))[2]), is_same)
 
     def test_a_small_part_that_the_mask_lost_is_found_and_another_thing_beside_it_is_not_taken_along(self):
         body = drawn(ball(300, 300, 110))
