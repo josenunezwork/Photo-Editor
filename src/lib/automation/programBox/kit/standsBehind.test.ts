@@ -85,6 +85,11 @@ describe('after away', () => {
     expect(isIn(faults[0]!.box, 250, 120)).toBe(true);
   });
 
+  it('finds that the thing still stands there: all of it, its upper half, or paler than before', () => {
+    const upper = drawn((x, y) => (isThing(x, y) && y < 120 ? BLUE : GRAY).map((one) => one * lit(x, y))), paler = { ...photo, data: photo.data.map((one, n) => (one * 3 + ground.data[n]!) / 4) };
+    expect([photo, upper, paler].map((made) => sure(afterAway(photo, made, { cover: coverOf(isThing), box }))[0]?.say.includes('still stands'))).toEqual([true, true, true]);
+  });
+
   it('finds a filling that is darker than its ground', () => {
     expect(kinds(afterAway(photo, drawn((x, y) => GRAY.map((one) => one * lit(x, y) * (isThing(x, y) ? 0.88 : 1))), { cover: coverOf(isThing), box }))).toEqual(['left over']);
   });

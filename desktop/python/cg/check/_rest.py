@@ -3,12 +3,13 @@ import math
 import numpy as np
 
 from ._patches import CALM, HOLLOW, LOOK_SOFT, patches_in, place_look
-from ._pixels import box_of, cover_of, picture, rounded, same_size, up_to_1
+from ._pixels import Parts, box_of, cover_of, on_gray, picture, rounded, same_size, up_to_1
 from ._result import Fault, at, percent, result, side_of
-from ._surface import ANOTHER, EDGE, EVEN, HUE, TIMES, apart, inside, look_at, middle, mostly_in, step_on, told
+from ._surface import ANOTHER, EDGE, EVEN, HUE, LEAST, TIMES, apart, inside, look_at, middle, mostly_in, step_on, told
 
 PARTS, ALIKE, STEP, OVER = 16, 0.8, 0.014, 1.6
 BREAK, RESEMBLES, SEEN = 8, 0.06, 0.04
+SHADES, BESIDE, COMMON, GROUND, AS_BEFORE, STANDS = 20, 3, 0.001, 40, 0.6, 0.01
 
 
 def _step_round(look, near, far, step):
@@ -56,8 +57,31 @@ def _runs_on(look, starts, is_out):
         yield count, (left, top, right, bottom), goes_on
 
 
+def _still_there(look, own):
+    """Pieces in the mask with a color that the ground around it has nowhere, and nearer to what stood there than to the ground."""
+    w, h, was, now = look.width, look.height, look.was, look.now
+    near = np.zeros((h + 2 * BESIDE, w + 2 * BESIDE), bool)
+    on = look.cover.reshape(h, w) > 0.02
+    for v in range(2 * BESIDE + 1):
+        for u in range(2 * BESIDE + 1):
+            near[v:v + h, u:u + w] |= on
+    ground = np.flatnonzero(~near[BESIDE:-BESIDE, BESIDE:-BESIDE].ravel())
+    if ground.size < GROUND:
+        return []
+    # One number for each shade of color, with room for the next one on each side.
+    shades = np.floor(now * np.array([1, HUE, HUE]) * SHADES + 0.5).astype(np.int64) @ np.array([10_000, 100, 1])
+    names, many = np.unique(shades[ground], return_counts=True)
+    names = names[many >= max(2, ground.size * COMMON)]
+    steps = np.array([l * 10_000 + a * 100 + b for l in (-1, 0, 1) for a in (-1, 0, 1) for b in (-1, 0, 1)])
+    is_strange = ~np.isin(shades, (names[:, None] + steps).ravel())
+    usual = np.array([middle(now[ground, c]) for c in range(3)])
+    stands = (look.cover > 0.5) & (look.kept < 0.5) & is_strange & (apart(was, now) < apart(was, usual) * AS_BEFORE)
+    parts = Parts(stands.reshape(h, w), 4)
+    return [(int(parts.pixels[n]), look.box(*parts.boxes[n])) for n in np.argsort(-parts.pixels, kind="stable") if parts.pixels[n] >= max(LEAST, own * STANDS)]
+
+
 def rest(before, after, mask, kept=None):
-    """Whether a thing that was taken away is gone: no piece of it left, no patch that shows, no smear in its place.
+    """Whether a thing that was taken away is gone: none of it still there, no patch that shows, no smear in its place.
     `mask`: what was to go; `kept`: a mask of what was to stay. A soft shade of the ground itself is no fault.
     Numbers: `step`, how much darker (below 0) or lighter the filled place is all around its rim; `pattern`, how much of the ground's own pattern it has, 1 as much as beside it."""
     before, after = picture(before, "before"), picture(after, "after")
@@ -66,10 +90,12 @@ def rest(before, after, mask, kept=None):
     good, numbers, box = "What was to go is gone, and the ground goes on in its place.", {"step": 0.0, "pattern": None}, box_of(cover)
     if not box:
         return result([], "The mask is empty: nothing was to go.", numbers)
-    look = look_at(before, after, cover, None, box)
+    look = look_at(before, after, cover, keeps, box)
     w, h, was, now = look.width, look.height, look.was, look.now
     is_in, is_out = look.cover > 0.5, (look.cover < 0.05) & (apart(was, now) < 0.02)
-    own, faults = np.count_nonzero(is_in), []
+    own = np.count_nonzero(is_in)
+    faults = [Fault("left over", f"What was to go still stands {side_of(where, box)}{at(where)}, {percent(count / own)} of all that the mask holds: it was not taken away there. Clear that place once more.",
+                    where, up_to_1(math.sqrt(count / own / 0.03)), 0.95) for count, where in _still_there(look, own)]
     q = np.arange(w * h).reshape(h, w)[4:h - 4, 4:w - 4].ravel()
     q = q[is_in[q]]
     found = []

@@ -40,7 +40,7 @@ function lookAt(before: Picture, after: Picture, cover: Uint8Array, kept: Uint8A
     look.was.set(oklabOf(sum[0]! / many, sum[1]! / many, sum[2]! / many), q * 3);
     if (!isSame) look.now.set(oklabOf(sum[3]! / many, sum[4]! / many, sum[5]! / many), q * 3);
   }
-  return look;
+  return isSame ? { ...look, now: look.was } : look;
 }
 /** A hue counts for more than light, for a thing has its shade. */
 const HUE = 1.6;
@@ -179,12 +179,28 @@ function stepRound({ now, width }: Look, pairs: readonly (readonly [near: number
 }
 /** Of what went: where it ran on evenly over the edge of the cover and now breaks off there. So many cells along the edge at least; a filled place shows from so many times on what `patchesIn` begins with. */
 const BREAK = 8, RESEMBLES = 0.06, /** A softer patch no eye sees. */ SEEN = 0.04;
+/** The steps in which shades are told apart, for one of light; the ground is read from so many cells beside the cover on, a shade in less than this share of it is a stray, and fewer cells tell nothing. */
+const TONES = 20, AROUND_COVER = 3, COMMON = 0.001, GROUND = 40, /** Nearer to what stood there than to the ground, by this, and at least so much of the cover: then it is still there. */ AS_BEFORE = 0.6, STANDS = 0.01;
+/** Pieces in the cover with a color that the ground around it has nowhere, and nearer to what stood there than to the ground. */
+function stillThere({ cover, height, kept, now, was, width }: Look, own: number): readonly { readonly pixels: number; readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } }[] {
+  const size = cover.length, near = new Uint8Array(size), ground: number[] = [], many = new Map<number, number>();
+  for (let q = 0; q < size; q += 1) if (cover[q]! > 0.02) { const x = q % width, y = (q - x) / width; for (let v = Math.max(0, y - AROUND_COVER); v <= Math.min(height - 1, y + AROUND_COVER); v += 1) near.fill(1, v * width + Math.max(0, x - AROUND_COVER), v * width + Math.min(width, x + AROUND_COVER + 1)); }
+  // One number for each shade of color, with room for the next one on each side.
+  const shadeOf = (q: number): number => Math.floor(now[q * 3]! * TONES + 0.5) * 10_000 + Math.floor(now[q * 3 + 1]! * HUE * TONES + 0.5) * 100 + Math.floor(now[q * 3 + 2]! * HUE * TONES + 0.5);
+  for (let q = 0; q < size; q += 1) if (!near[q]) { ground.push(q); const shade = shadeOf(q); many.set(shade, (many.get(shade) ?? 0) + 1); }
+  if (ground.length < GROUND) return [];
+  const known = new Set<number>(), least = Math.max(2, ground.length * COMMON);
+  for (const [shade, count] of many) if (count >= least) for (const l of [-1, 0, 1]) for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) known.add(shade + l * 10_000 + a * 100 + b);
+  const usual = [0, 1, 2].map((c) => middle(ground.map((q) => now[q * 3 + c]!))), stands = Uint8Array.from(cover, (much, q) => Number(much > 0.5 && kept[q]! < 0.5 && !known.has(shadeOf(q)) && apart(was, q, now, q) < apart(was, q, usual, 0) * AS_BEFORE));
+  return labelComponents(stands, width, height, 4).components.filter(({ pixels }) => pixels >= Math.max(LEAST, own * STANDS)).sort((one, other) => other.pixels - one.pixels);
+}
 /** After `away`. `cover`: what was to go; `box`: where it was told to be. */
 export function afterAway(before: Picture, after: Picture, { box, cover, kept = null }: { readonly cover: Uint8Array; readonly box: Box; /** What was named to stay. */ readonly kept?: Uint8Array | null }): LineFault[] {
   const mask = new Mask(before, cover).box;
   if (!mask.right) return [];
-  const look = lookAt(before, after, cover, null, mask), { by, height, now, was, width } = look, size = look.cover.length, faults: LineFault[] = [], isIn = (q: number): boolean => look.cover[q]! > 0.5, isOut = (q: number): boolean => look.cover[q]! < 0.05 && apart(was, q, now, q) < 0.02;
+  const look = lookAt(before, after, cover, kept, mask), { by, height, now, was, width } = look, size = look.cover.length, faults: LineFault[] = [], isIn = (q: number): boolean => look.cover[q]! > 0.5, isOut = (q: number): boolean => look.cover[q]! < 0.05 && apart(was, q, now, q) < 0.02;
   const own = look.cover.reduce((sum, much) => sum + Number(much > 0.5), 0), seenAt = new Uint8Array(size), starts: (readonly [near: number, far: number])[] = [], round: (readonly [number, number, number])[] = [];
+  for (const { box: where, pixels } of stillThere(look, own)) { const at = boxOf(look, where); faults.push({ kind: 'left over', box: at, strong: upTo(Math.sqrt(pixels / own / 0.03)), sure: 0.95, say: `What was to go still stands ${sideOf(at, mask)}, ${percent(pixels / own)} of all that the cover holds: it was not taken away there. Take it away by a step of its own.` }); }
   for (let y = 4; y < height - 4; y += 1) for (let x = 4; x < width - 4; x += 1) {
     const q = y * width + x;
     if (!isIn(q)) continue;

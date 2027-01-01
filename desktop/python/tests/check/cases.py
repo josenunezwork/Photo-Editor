@@ -243,6 +243,10 @@ def all_cases():
                 if way == "with a part of it still there":
                     now[cy:cy + th // 6, cx:cx + tw // 6] = photo[cy:cy + th // 6, cx:cx + tw // 6]
                 add(check, f"{name} {way}", None, {"before": photo, "after": now, "mask": at})
+        add("rest", f"{name} not taken away", False, {"before": photo, "after": photo, "mask": wide})
+        under = wide.copy()
+        under[:cy] = 0
+        add("rest", f"{name} with its upper half still there", False, {"before": photo, "after": laid(empty, photo, under), "mask": wide})
         # a cut-out's rim
         teeth = mask.copy()
         rows = (np.arange(h) // 9 % 2 == 0)[:, None] & (np.arange(w) < cx)[None, :]
@@ -384,6 +388,8 @@ def all_cases():
     away("box with a piece left", False, d.scene(GRAY, thing & ~left), thing & ~left)
     away("box with a piece left that was named to stay", None, d.scene(GRAY, thing & ~left), thing & ~left, kept=on(left))
     away("box gone, its place darker", False, d.paint(np.broadcast_to(np.array(GRAY), (240, 320, 3)), np.where(thing, d.light * 88 // 100, d.light)), thing)
+    away("box not taken away", False, d.photo, thing)
+    away("box still there and paler", False, rgba((d.photo[..., :3].astype(np.int64) * 3 + d.ground[..., :3]) // 4), thing)
     corners = [[60, 50], [260, 50], [260, 190], [60, 190]]
     for name, good, px, py, ink, at in (("in its place", True, 160, 120, (20, 60, 40), [0.5, 0.5]), ("off its place", False, 110, 160, (20, 60, 40), [0.5, 0.5]), ("anywhere", True, 110, 160, (20, 60, 40), None), ("not there", False, 160, 120, (75, 115, 195), [0.5, 0.5])):
         add("print_place", f"box with a print {name}", good, {"before": d.photo, "after": d.scene(ink, (abs(x - px) < 40) & (abs(y - py) < 16))}, corners=corners, at=at)
