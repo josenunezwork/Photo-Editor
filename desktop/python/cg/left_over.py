@@ -110,15 +110,19 @@ def _runs_on_over_the_rim(color, hole, away, edge, cell):
 
 def _foreign(color, hole, away, edge, cell):
     """Each piece at the rim that is foreign to the ground, and whether it is the thing's own."""
-    far, near = color[(away > FAR) & ~_areas_at_the_rim(color, hole, away, cell)], away <= 1
+    far = color[(away > FAR) & ~_areas_at_the_rim(color, hole, away, cell)]
     if len(far) < 2 * GROUND:
         return
-    far, foreign = far[::max(1, len(far) // MOST)], np.zeros_like(hole)
-    foreign[near] = cKDTree(far).query_ball_point(color[near], LIKE, return_length=True) < RARE * len(far)
-    beside = foreign & ~hole
-    at_rim = beside & (away <= 1.5 * cell)
-    _, pieces = cv2.connectedComponents(beside.astype(np.uint8), connectivity=8)
-    names = np.unique(pieces[at_rim])
+    far, foreign, reached = cKDTree(far[::max(1, len(far) // MOST)]), np.zeros_like(hole), -1
+    # Each cell takes its time, so it is asked no farther out than what is foreign at the rim goes on.
+    for reach in (1.5 * cell, 0.25, 0.5, 1):
+        on = ~hole & (away > reached) & (away <= reach)
+        foreign[on] = far.query_ball_point(color[on], LIKE, return_length=True) < RARE * far.n
+        _, pieces = cv2.connectedComponents(foreign.astype(np.uint8), connectivity=8)
+        names = np.unique(pieces[foreign & (away <= 1.5 * cell)])
+        if not (np.isin(pieces, names) & (away > reach - 1.5 * cell)).any():
+            break
+        reached = reach
     ground = color[~hole & ~np.isin(pieces, names) & (away > 2 * cell)]
     if not len(names) or len(ground) < GROUND:
         return

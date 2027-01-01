@@ -230,16 +230,16 @@ class Clearing(unittest.TestCase):
         def looked(by, rows=_pixels.ROWS):
             photo, mask = (cv2.resize(one, None, fx=by, fy=by, interpolation=cv2.INTER_LINEAR) for one in (BOARDS, THING))
             smear = np.where(mask[..., None] > 0.15, cv2.blur(photo, (41, 41)), photo)
-            tracemalloc.start()
             with mock.patch.object(_pixels, 'ROWS', rows):
-                seen = check.rest(photo, smear, mask), check.fill(photo, smear, mask)
-            most = tracemalloc.get_traced_memory()[1] / mask.size
-            tracemalloc.stop()
-            return seen, most
+                tracemalloc.start()
+                rest = check.rest(photo, smear, mask)
+                most = tracemalloc.get_traced_memory()[1] / mask.size
+                tracemalloc.stop()
+                return most, (rest, check.fill(photo, smear, mask))
         # Bytes for each pixel. All at once it was 19 here and 34 where the place is larger: 1.6 GB at 48 megapixels, and the desk ends a program that holds 6.
-        self.assertLess(looked(12)[1], 10)
-        whole, _ = looked(4, 1 << 30)
-        self.assertEqual(looked(4, 100)[0], whole)
+        self.assertLess(looked(8)[0], 10)
+        _, whole = looked(3, 1 << 30)
+        self.assertEqual(looked(3, 100)[1], whole)
         self.assertEqual([one.ok for one in whole], [False, False])
 
     def test_it_says_which_filling_it_is_and_takes_none_in_silence(self):

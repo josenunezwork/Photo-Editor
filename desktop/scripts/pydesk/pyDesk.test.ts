@@ -42,8 +42,8 @@ describe.runIf(canTestDesk())('the Python desk', () => {
   it('has one place for its Python, and the tests of cg and of its checks pass in it', async () => {
     expect(execFileSync(join(PYTHON, 'setup.sh'), ['--where'], { encoding: 'utf8' }).trim()).toBe(deskEnv());
     const { stderr } = await promisify(execFile)(join(PYTHON, 'test.sh'), { encoding: 'utf8' });
-    // cg itself, and six parts of the checks.
-    expect(stderr.match(/Ran [1-9]\d* tests/gu)).toHaveLength(7);
+    // Three groups of cg itself, and six parts of the checks.
+    expect(stderr.match(/Ran [1-9]\d* tests/gu)).toHaveLength(9);
   }, 120_000);
 
   beforeEach(() => { at = realpathSync(mkdtempSync(join(tmpdir(), 'py-desk-'))); made = []; open = []; });
