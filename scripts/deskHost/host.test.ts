@@ -103,6 +103,16 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     expect([steps[0] ?? 'sonnet', steps.at(-1), rows.filter((row) => row.is === 'step').map(({ says }) => says)]).toEqual(['sonnet', 'opus', expect.arrayContaining(['Claude Sonnet is writing the program', 'That is not enough yet, so Claude Opus goes on', 'Claude Opus is writing the program'])]);
   });
 
+  it('tells of a wish the small picture that each stage leaves, as it comes, but for a mask', async () => {
+    const stages = `# stage: open it\nimg = cg.open('cup.jpg')\n# stage: find it\nmask = img[..., 0] > 9\n# stage: color it\nred = img.copy()\nred[..., 0] = ${RED}\nred[..., 3] = 255\n# stage: hand it over\ncg.finish(red, 'It is red.')`;
+    const host = start('pictures', { ask: (_, { to }) => Promise.resolve({ text: to === 'writer' ? `\`\`\`python\n${stages}\n\`\`\`` : 'I cannot.', usd: 0 }) });
+    const job: DeskJob = { is: 'wish', id: program('').id, wish: 'Make it red', photos: ['cup.jpg'], way: 'plan', pays: 'billed', mostUsd: 0 };
+    await begin(host, job);
+    const rows = await read(host, job), at = rows.findIndex(({ is }) => is === 'try'), told = rows.slice(0, at).filter(({ is }) => is === 'view');
+    expect(told.map(({ name, of }) => [of, name])).toEqual([['stage', 'img'], ['stage', 'red'], ['stage', 'red']]);
+    for (const { file } of told) expect(await host.door.call('take', { id: job.id, file: file as string })).toMatchObject({ ok: true });
+  });
+
   it('runs a program, tells it in order, keeps the same rows in the folder, and hands out only the files that a row named', async () => {
     const host = start('whole'), job = program(GOOD);
     expect(await host.door.ready).toEqual({ is: 'ready', lacks: null, cutOff: [] });

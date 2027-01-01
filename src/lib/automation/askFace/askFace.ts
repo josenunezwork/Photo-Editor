@@ -53,6 +53,8 @@ export type AskFaceEvent =
   | { readonly kind: 'card anew'; readonly why: string }
   /** The road waits for `agree`. Also again, when it would cost more than was agreed. */
   | { readonly kind: 'plans'; readonly plan: AskPlan }
+  /** What the work has in hand, and no result: small on the card, in the place of the one before. The photo itself stays as it is. */
+  | { readonly kind: 'on the way'; readonly picture: AskLivePicture }
   /** All that was paid for this wish so far. `guessUsd`: what may have been paid besides, where no answer said it. */
   | { readonly kind: 'spent'; readonly usd: number; readonly guessUsd?: number }
   /**
@@ -121,9 +123,10 @@ export interface AskFaceNow {
   readonly fresh: readonly AskFaceNew[];
   /** Something was made that is not shown, and can be fetched at no cost. */
   readonly waits: boolean;
+  readonly onTheWay: AskLivePicture | null;
 }
 
-export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, guessUsd: 0, did: [], doubts: [], keeps: null, others: 0, isUnfinished: false, isEarly: false, fresh: [], waits: false };
+export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, guessUsd: 0, did: [], doubts: [], keeps: null, others: 0, isUnfinished: false, isEarly: false, fresh: [], waits: false, onTheWay: null };
 
 /** One event more. `agreed` is the person's own press. After an end only a new start moves anything. */
 export function nextAskFace(now: AskFaceNow, event: AskFaceEvent | { readonly kind: 'agreed' }): AskFaceNow {
@@ -135,6 +138,7 @@ export function nextAskFace(now: AskFaceNow, event: AskFaceEvent | { readonly ki
   switch (event.kind) {
     case 'agreed': return now.phase === 'plans' ? { ...now, phase: 'works' } : now;
     case 'card anew': return { ...NOTHING_ASKED, spentUsd: now.spentUsd, guessUsd: now.guessUsd };
+    case 'on the way': return { ...now, onTheWay: event.picture };
     case 'plans': return { ...now, phase: 'plans', plan: event.plan };
     // What was said last was about the work before this result.
     case 'did': return { ...now, ...(event.isEarly ? { live: { ...now.live, line: '' } } : {}), did: event.lines, doubts: event.doubts ?? [], keeps: event.keeps ?? null, others: event.others ?? 0, isUnfinished: event.isUnfinished === true, isEarly: event.isEarly === true, fresh: event.fresh ?? [] };

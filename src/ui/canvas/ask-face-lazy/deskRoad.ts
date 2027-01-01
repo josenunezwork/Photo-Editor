@@ -5,6 +5,7 @@
 import { deskSendsFull, deskSendsShort, shownName, type DeskGiven } from '@/lib/automation/askDesk/deskSends';
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import type { AskBegun, AskCannot, AskFaceDoubt, AskFaceEvent, AskRoad, AskRoadRun, AskSends } from '@/lib/automation/askFace/askFace';
+import type { AskLivePicture } from '@/lib/automation/askLive/askLiveEvents';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { isByKey } from '@/lib/automation/askWay/askByKey';
 import { ASK_WAY_COPY, DESK_PRICE, type AskWay } from '@/lib/automation/askWay/askWay';
@@ -46,7 +47,7 @@ export interface DeskLaid {
 export interface DeskAsks { readonly question: number; readonly by: DeskQuestionRow['by']; readonly asks: string; readonly choices: readonly string[]; /** Choices that are not shown, for there are too many. */ readonly others: number }
 export interface DeskRoadRun extends AskRoadRun { readonly asks: DeskAsks | null }
 
-const WAIT_MS = 20_000, PAUSE_MS = 250, MOST_MISSES = 6, LAST_ROW_MS = 5000, START_MS = 5000, MOST_STOPS = 3, LINE = 200, SAID = 300, LONG_WORD = 30, CHOICE = 60, MOST_CHOICES = 6, MOST_HANDED_ON = 8;
+const WAIT_MS = 20_000, PAUSE_MS = 250, MOST_MISSES = 6, LAST_ROW_MS = 5000, START_MS = 5000, MOST_STOPS = 3, LINE = 200, SAID = 300, LONG_WORD = 30, CHOICE = 60, MOST_CHOICES = 6, MOST_HANDED_ON = 8, /** The runner draws them far smaller. */ MOST_EDGE = 2048;
 const LACKS: Readonly<Record<DesktopDeskLack, string>> = {
   python: 'Ask needs Python for this, and there is none for this Mac.', lock: 'Ask runs programs only behind a lock, and that lock does not hold on this Mac.',
   damaged: 'A part of this app is damaged. Install the app again.', host: 'The part of this app that does the work did not start. Open the app again.',
@@ -104,11 +105,11 @@ function doubtFor({ by, isUnasked, isUnsure, place, why }: DeskDoubtRow, file: D
   };
 }
 
-interface Told { /** The open photo that the job works on, where that is known. */ readonly photo: DeskGiven['photos'][number] | null; readonly isFiles: boolean; /** What the card said before Send; null for a job from before. */ readonly pays: Pays | null }
+interface Told { /** The open photo that the job works on, where that is known. */ readonly photo: DeskGiven['photos'][number] | null; readonly isFiles: boolean; /** What the card said before Send; null for a job from before. */ readonly pays: Pays | null; /** A picture of the job, fetched when the card draws it. */ readonly picture: (file: string) => AskLivePicture }
 /** Steps in which Claude is asked. */
 const ASKS: ReadonlySet<string> = new Set<DeskStep>(['write', 'mend', 'goOn', 'look', 'redo']);
 /** Rows as the card draws them. */
-function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo }: Told) {
+function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, picture }: Told) {
   const tools = new Map<number, string>(), doubts: DeskDoubtRow[] = [], tries = new Map<number, readonly DeskFile[]>();
   let step = '', limit = '', /** Said beside every line from then on. */ long = '', way: string | null = pays === null ? null : pays === 'key' ? 'key' : 'plan', usd = 0, answers = 0, standing = 1, asks: DeskAsks | null = null, /** What made the last try, for a job that ends early. */ made: DeskMadeBy | null = null, /** Stop was pressed: what it came to is not to be covered by the next step. */ isQuiet = false, /** What the person should know of how it began. */ beginning = '', /** What is shown is what there was when it broke off. */ isBroken = false, /** The work itself said which try stands, and what speaks against it. */ isSaid = false, /** A question may have gone to Claude. */ hasAsked = false;
   const say = (words: string, kind: 'saying' | 'checking' = 'saying'): void => {
@@ -187,8 +188,10 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo }:
       case 'limit': limit = plain(row.says).replace(/\.$/u, ''); return;
       case 'stopped': stopped(row); return;
       case 'ended': finished(row); return;
-      // Pictures on the way are not shown, and a folder's photos have no place on this card.
-      case 'view': case 'photo': return;
+      // What a stage left is shown while it works. What a program put up for itself is mostly a close piece of it.
+      case 'view': if (row.of === 'stage' && !isQuiet && Math.max(row.width, row.height) <= MOST_EDGE) send({ kind: 'on the way', picture: picture(row.file) }); return;
+      // A folder's photos have no place on this card.
+      case 'photo': return;
     }
   };
   return { hear, stopped, didOf, leftOver, brings: (isLeftOver: boolean) => { isQuiet = false; isBroken = isLeftOver && !isSaid; asks = null; tools.clear(); step = COPY.brings; line(); }, lost: (isGone: boolean) => { send({ kind: 'done', how: 'gave up', words: [COPY.notBrought, isGone ? COPY.notThere : COPY.stillThere, COPY.unchanged, cost()].filter(Boolean).join(' ') }); }, begins: (words: string) => { beginning = words; say(words); }, get asks() { return asks; }, stops: (is: boolean) => { isQuiet = true; send({ kind: 'saying', words: is ? COPY.stops : COPY.notStopped }); } };
@@ -237,7 +240,13 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
     end(job, () => { tell(); if (row && row.files.length > 0 && work.handOver) { waiting = { job, row }; toCard({ kind: 'waits' }); } if (isForGood) told.add(job.id); clear(false); });
   };
   const tellStopped = (job: Job, row = job.rows.leftOver()): void => { tellEnd(job, row, () => { job.rows.stopped({ by: 'person', why: null }); }); };
-  const open = (id: string, told: Told): Job => { inHand.add(id); return now = { id, halt: new AbortController(), rows: tellRows(send, told), starting: null, isOver: false, isStopping: false, isUnwanted: false, brought: null, made: [] }; };
+  const pictureOf = (id: string, halt: AbortController) => (file: string): AskLivePicture => async () => {
+    const reply = await desk.take({ id, file });
+    halt.signal.throwIfAborted();
+    if (!reply.ok || !('bytes' in reply.value)) throw new Error('There is no such picture.');
+    return createImageBitmap(new Blob([reply.value.bytes.slice()], { type: 'image/jpeg' }));
+  };
+  const open = (id: string, told: Omit<Told, 'picture'>): Job => { inHand.add(id); const halt = new AbortController(); return now = { id, halt, rows: tellRows(send, { ...told, picture: pictureOf(id, halt) }), starting: null, isOver: false, isStopping: false, isUnwanted: false, brought: null, made: [] }; };
 
   const bring = async (job: Job, row: DeskEndedRow, handOver: DeskHandOver): Promise<void> => {
     let laid: DeskLaid | null = null, isGone = false;

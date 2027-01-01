@@ -1,7 +1,7 @@
 /**
  * A wish of the app, done by the ladder of the command line (desktop/scripts/pydesk/ladder.ts) and told in rows: Sonnet writes and looks, and Opus goes on only
  * where that is not enough and a Claude plan pays. Each try is written anew into `tries` of the job as soon as it is there, so that a Stop or a host that dies
- * takes nothing away that was finished. What the steps themselves need lies in folders of their own, which nobody needs once the job is over.
+ * takes nothing away that was finished. The small picture that each stage leaves is told as it comes, from `views` of the job, and is never a result. What the steps themselves need lies in folders of their own, which nobody needs once the job is over.
  */
 import { existsSync, realpathSync } from 'node:fs';
 import { readdir, writeFile } from 'node:fs/promises';
@@ -11,9 +11,9 @@ import { TRY_MS } from '../../desktop/scripts/pydesk/deskLimits';
 import type { DeskDoubtRow, DeskFile, DeskMadeBy, DeskStep, DeskTryRow, DeskWishJob } from '../../desktop/scripts/pydesk/deskRows';
 import { noFile } from '../../desktop/scripts/pydesk/forPerson';
 import { climbLadder, type RungAsker } from '../../desktop/scripts/pydesk/ladder';
-import type { StepAt, TryMade } from '../../desktop/scripts/pydesk/oneGo';
+import type { StagePicture, StepAt, TryMade } from '../../desktop/scripts/pydesk/oneGo';
 import { takeSaved } from '../../desktop/scripts/pydesk/ownProgram';
-import { removeLeft } from '../../desktop/scripts/pydesk/plainFiles';
+import { removeLeft, takePlain } from '../../desktop/scripts/pydesk/plainFiles';
 import type { AskModel } from '../../desktop/scripts/pydesk/resultEye';
 import { MOST_WHY, sizeOf, toldTools, type JobPorts, type LastRow } from './programJob';
 import { modelOf } from './whoAnswers';
@@ -73,13 +73,24 @@ export async function runWishJob({ pays, photos, texts = [], way, wish }: DeskWi
   };
   const onMade = (made: TryMade): void => { const going = lay(tries += 1, madeBy(), made); going.catch(() => undefined); laid.set(dirname(made.files[0]!), going); };
 
+  let pictures = before.includes('views') ? (await readdir(join(home, 'views'))).length : 0, showing: Promise<unknown> = Promise.resolve();
+  /** In order. One that cannot be had holds nothing up: the work does not need it. */
+  const onLeft = ({ name, path, stage }: StagePicture): void => {
+    const file = `views/${(pictures += 1).toString()}-left.jpg`;
+    showing = showing.then(async () => {
+      const size = await takePlain(path, join(home, file)) === null ? sizeOf(join(home, file)) : null;
+      if (size) tell({ is: 'view', of: 'stage', file, width: size.width, height: size.height, stage, name, place: null, scale: null });
+    }).catch(() => undefined);
+  };
+
   const ended = (how: 'done' | 'in doubt' | 'refused', says: string, files: readonly DeskFile[] = [], by = madeBy(), [stages, redos]: readonly [number, number] = [0, 0]): LastRow => ({ is: 'ended', end: how, ...by, files, note: says, stages, redos, answers, usd, seconds: Math.round((performance.now() - from) / 100) / 10 });
   const ran = await climbLadder({
     wish, photos: photos.map(handed), ...(texts.length ? { texts: texts.map(handed) } : {}), folder: home, tools: { ...toldTools(tools, tell, () => calls += 1, (tool) => { answered.add(tool); }), close: () => undefined },
-    signal: AbortSignal.any([signal, late]), onStep, onMade, start: 'sonnet', looker: 'sonnet', writerOf: (model) => askerOf(model === 'opus'), lookerOf: () => askerOf(false),
+    signal: AbortSignal.any([signal, late]), onStep, onMade, onLeft, start: 'sonnet', looker: 'sonnet', writerOf: (model) => askerOf(model === 'opus'), lookerOf: () => askerOf(false),
   }).catch((error: unknown) => { if (!late.aborted || signal.aborted) throw error; return null; });
   // Also those that nobody took: a row that came after the last one would be lost.
   const all = (await Promise.allSettled(laid.values())).flatMap((one) => (one.status === 'fulfilled' && one.value.files.length ? [one.value] : []));
+  await showing;
   if (late.aborted) tell({ is: 'limit', limit: 'run-ms', value: TRY_MS, says: TOO_LONG });
   if (!ran) return ended('refused', `${TOO_LONG}.`);
   const { end: { doubts, files, note, question }, ownDoubts = [], record: { findings, program, redos } } = ran;

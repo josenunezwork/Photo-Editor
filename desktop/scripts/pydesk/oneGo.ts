@@ -23,6 +23,8 @@ export type OnStep = (step: string, at?: StepAt) => void;
 /** A try that has its files. Nobody has measured or looked at them yet. */
 export interface TryMade { readonly files: readonly string[]; readonly note: string; readonly code: string }
 
+/** `path`: where the runner keeps it. `name`: as the program calls it. */
+export interface StagePicture { readonly path: string; readonly name: string; readonly stage: number }
 export interface OneGoAsk {
   readonly wish: string;
   readonly photos: readonly string[];
@@ -36,6 +38,8 @@ export interface OneGoAsk {
   readonly onStep?: OnStep;
   /** Told of each try as soon as it is there: a Stop later on is not to lose it. */
   readonly onMade?: (made: TryMade) => void;
+  /** Told of the small picture that a stage left, as soon as it is there. Never of a mask: that is no picture to a person. */
+  readonly onLeft?: (left: StagePicture) => void;
   readonly limits?: Partial<CellLimits>;
   readonly env?: string;
   /** `look`: written again also for a doubt of the look at the end. Without a word it is so where the model that leads writes: most of its second tries were better, and those of the smaller one were not. */
@@ -163,7 +167,7 @@ function oneStageSaid(wish: string, program: readonly ProgramStage[], at: number
   ].join('\n\n');
 }
 
-export async function goInOneGo({ ask: send, before: earlier = [], env, folder: asked, limits, mendQuestions = MOST_MEND_QUESTIONS, onMade = () => undefined, onStep = () => undefined, photos, redoFor, signal, texts = [], tools, wish }: OneGoAsk): Promise<{ readonly end: OneGoEnd; readonly record: Readonly<GoRecord>; readonly made: OneGoMade | null }> {
+export async function goInOneGo({ ask: send, before: earlier = [], env, folder: asked, limits, mendQuestions = MOST_MEND_QUESTIONS, onLeft = () => undefined, onMade = () => undefined, onStep = () => undefined, photos, redoFor, signal, texts = [], tools, wish }: OneGoAsk): Promise<{ readonly end: OneGoEnd; readonly record: Readonly<GoRecord>; readonly made: OneGoMade | null }> {
   await mkdir(join(asked, 'tries'), { recursive: true });
   const folder = await realpath(asked), photoNames = photos.map((path) => basename(path)), own = env ? { env } : {};
   if ((await readdir(join(folder, 'tries'))).length) throw new Error('This folder holds a run already.');
@@ -241,6 +245,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
       live.push({ stage, isGood: trouble === null, result });
       record.ran.push({ stage: at, title: stage.title, code: stage.code, cell: result.cell, printed: result.printed, why: trouble, ms: result.ms, picture: left?.seen?.file ?? null, look, views: result.views.map(({ file }) => file) });
       if (result.goals) record.goals = result.goals;
+      if (trouble === null && left?.seen && !left.seen.isMask) onLeft({ path: join(folder, 'views', left.seen.file), name: left.seen.name, stage: at });
       await save();
       if (trouble !== null) {
         const printed = result.printed.trim() ? `It printed:\n${result.printed.slice(-1500)}\n\n` : '';

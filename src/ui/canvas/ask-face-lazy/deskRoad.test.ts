@@ -91,6 +91,21 @@ it('a job tells its lines in order, by what the app says and not by the words of
   expect(now.phase).toBe('works');
 });
 
+it('what a stage left is fetched only to be drawn, and what a program put up for itself is not shown', async () => {
+  const view = (of: string, file: string, more: object = {}): Loose => ({ is: 'view', of, file, width: 480, height: 320, stage: 0, name: 'out', place: null, scale: null, ...more });
+  vi.stubGlobal('createImageBitmap', (blob: Blob) => Promise.resolve({ size: blob.size, type: blob.type }));
+  desk.isRaw = false;
+  await begin();
+  tell(STARTED, view('view', 'views/a.jpg'), view('stage', 'views/wide.jpg', { width: 60_000 }), step('One'));
+  await until(() => { expect(lines.at(-1)).toContain('One'); });
+  expect(now.onTheWay).toBeNull();
+  tell(view('stage', 'views/1-left.jpg'));
+  await until(() => { expect(now.onTheWay).not.toBeNull(); });
+  expect(desk.calls.filter((one) => one.startsWith('take'))).toEqual([]);
+  expect([await now.onTheWay!(), desk.calls.at(-1)]).toEqual([{ size: 4, type: 'image/jpeg' }, 'take views/1-left.jpg']);
+  vi.unstubAllGlobals();
+});
+
 it('the end has the note, each doubt with its place and who found it, and what made it; a try that was replaced takes its doubts along', async () => {
   await begin();
   tell(

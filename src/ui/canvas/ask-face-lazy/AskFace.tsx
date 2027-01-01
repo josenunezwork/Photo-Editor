@@ -23,6 +23,7 @@ import './askFace.css';
 
 import { ASK_FACE_COPY as COPY, priceLine } from './askFaceCopy';
 import { AskFaceLens, AskFaceLights } from './AskFaceOnPhoto';
+import { AskFaceOnTheWay } from './AskFaceOnTheWay';
 import { AskFaceTable } from './AskFaceTable';
 
 const SMALL = 'text-[12px] leading-4', LINE = 'text-[15px] leading-[22px] text-primary [overflow-wrap:anywhere]', FIELD = 'min-w-0 flex-1 bg-transparent text-[13px] leading-5 text-primary outline-none placeholder:text-secondary';
@@ -195,6 +196,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
         {trouble ? <p className="text-[13px] leading-[18px]" role="alert">{trouble}</p> : null}
       </> : phase === 'works' ? (
         <div className="flex items-center gap-2.5">
+          {now.onTheWay ? <AskFaceOnTheWay picture={now.onTheWay} /> : null}
           <EnergyMark view={energyView('working')} />
           <p className="min-w-0 flex-1 text-[13px] leading-[18px]" role="status"><span className="mo-light block [overflow-wrap:anywhere]" key={line.line}>{line.line}</span></p>
           {line.beside === '' ? null : <span className={`numeric ${SMALL} shrink-0 text-secondary`}>{line.beside}</span>}
