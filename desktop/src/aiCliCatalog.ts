@@ -310,6 +310,8 @@ export const CODEX_TOOLS_OFF = Object.freeze([
 /** The `-c` overrides every codex run carries, and the tools probe carries the same. */
 export const CODEX_CONFIG_OVERRIDES: readonly string[] = Object.freeze([
   '-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"', '-c', 'mcp_servers={}',
+  // Else the folder of the run and the day go along.
+  '-c', 'include_environment_context=false',
   ...CODEX_TOOLS_OFF.flatMap(feature => ['-c', `features.${feature}=false`]),
 ]);
 

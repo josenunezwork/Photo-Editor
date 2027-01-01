@@ -14,6 +14,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### What Ask sends
+- Ask no longer reads from your files when or where a photo was taken, nor the camera data, remarks and file paths kept inside a Photoshop file, and your own notes for Claude and Codex (CLAUDE.md, AGENTS.md) no longer go along with its questions. So it can no longer sort photos by the day they were taken, and Antigravity, when it draws for you, still follows your own rules for it.
+
+### Merging and grouping layers
+- Merging layers keeps what they have past the edge of the photo, with their shadows, glows and blurs, so you can still move it back in. Where the photo itself ends at its edge, the part that hangs over is cut off as before, and now it says so.
+- Grouping layers that are clipped to the same layer keeps them clipped to it. Where grouping does change the picture, as with a clipped and an unclipped layer together, it now says so.
+
 ### The window keeps answering (2026-12-31)
 
 - Filters, cuts and many other commands on a large photo hold the window still far shorter than before, most of them under a quarter of a second. The pictures are the same, and the work takes about as long.
@@ -30,6 +37,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - `line` runs a line that you or your coding agent wrote, on one photo or a folder. The next line can go on from what it kept.
 - `run` puts a kept recipe over a whole folder with no model, in about 4 to 8 seconds a photo. Every photo comes out as good, to look at, or left, with the reason. "Good" means that code found nothing: nobody has looked.
 - `review` opens a page on your Mac to look through a run: photo and result side by side, doubts marked, a key for yes and one for no.
+- `python` does a wish of several steps on a Mac. With `--say` your Claude writes one Python program for it, after a question that says what is sent and what it costs; the program runs locked in on your Mac, and its result is looked at before you get it, with what is in doubt. With `--run` it runs a program that you or your coding agent wrote, asks no model and sends nothing. It takes iPhone photos, SVG logos and Excel lists, too, and hands over pictures, layered files, tables and texts. It needs a Python of its own, which `desktop/python/setup.sh` fetches once (about 80 MB).
 - `cards` fills a layered file from a list, a card for each row in every size you ask for. The words stay text that you can change.
 - A wish takes up to 300 photos, not 8.
 - The same command typed again makes only what is missing, and `failed` names what did not come out, and why.
@@ -50,6 +58,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The large model now looks over every finished picture of a simple wish. By key such a wish is said to cost about 5 cents, not 4.
 - What was seen and not mended is told beside the result.
 - When the time for a hard wish runs out, you get what was saved, with a word that it is not finished.
+- Fewer good results are held back: a wish in another language, an off white background and a logo beside the photos are no longer taken for mistakes.
+- A thing is enlarged up to three times where you ask for it, and the answer says how much. A dark logo on a dark thing is printed in a light form or with a thin edge.
 - Many versions from one layered file come as pictures. Ask for the layered files too if you want them.
 
 #### Saving, projects and Ask in the app

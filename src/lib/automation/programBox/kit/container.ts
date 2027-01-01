@@ -6,6 +6,18 @@
 /** Blocks whose length takes eight bytes in a .psb. */
 const LONG_BLOCKS: ReadonlySet<string> = new Set(['LMsk', 'Lr16', 'Lr32', 'Layr', 'Mt16', 'Mt32', 'Mtrn', 'Alph', 'FMsk', 'lnk2', 'FEid', 'FXid', 'PxSD', 'cinf', 'lnkE', 'pths', 'extn']);
 
+// What the kit works with. All else in a file is blanked before it goes into the box (programBox/hiddenNotes.ts), so whoever reads one more kind here names it here.
+/** Parts of a layer: name, number, group, mask, mode, words, fills, shapes, effects, adjustments and smart objects. */
+export const LAYER_PARTS: ReadonlySet<string> = new Set([
+  'luni', 'lnsr', 'lyid', 'lyvr', 'lsct', 'lsdk', 'lspf', 'lclr', 'clbl', 'infx', 'knko', 'iOpa', 'fxrp', 'brst', 'lmgm', 'vmgm', 'sn2P', 'tsly', 'LMsk', 'TySh', 'tySh',
+  'SoCo', 'GdFl', 'PtFl', 'vmsk', 'vsms', 'vowv', 'vogk', 'vstk', 'vscg', 'lfx2', 'lmfx', 'lrFX', 'lfxs', 'artb', 'artd', 'PlLd', 'plLd', 'SoLd', 'SoLE', 'Lr16', 'Lr32',
+  'brit', 'levl', 'curv', 'expA', 'vibA', 'hue ', 'hue2', 'blnc', 'blwh', 'phfl', 'mixr', 'clrL', 'nvrt', 'post', 'thrs', 'grdm', 'selc', 'CgEd',
+]);
+/** Files inside of this one. */
+export const LINKED_PARTS: ReadonlySet<string> = new Set(['lnk2', 'lnkD', 'lnk3', 'lnkE']);
+/** Resolution, which layers belong together, guides, the color profile, whether the finished picture is true, the choice of layers, and paths. Of 1050, 1036 and 1065 only that they are there. */
+export const isKeptResource = (id: number): boolean => [1005, 1024, 1026, 1032, 1039, 1057, 1069, 1072].includes(id) || (id >= 2000 && id <= 2997);
+
 export interface Rect { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
 export interface Block { readonly sig: string; readonly key: string; readonly data: Uint8Array; /** Filling bytes after the data, as found. */ readonly pad: number }
 export interface Channel { readonly id: number; /** Two bytes that name the packing, then the data. */ readonly data: Uint8Array }

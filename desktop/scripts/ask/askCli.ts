@@ -12,15 +12,16 @@
  */
 import { deskToolsName } from '../askHarness/pyDeskToolsName';
 import { lateTools } from '../pydesk/deskToolsPort';
-import { takeKey, withoutKeys } from './askKey';
+import { takeKey } from './askKey';
+import { forTerminal, rowText } from './askPlain';
 import { askedIn, helpText, Sentence } from './askWords';
 
 const key = takeKey(), typed = process.argv.slice(2), isJson = typed.includes('--json');
 /** With `--json` the rows go out alone, and what a person reads goes beside them. */
-const say = (line: string): void => { (isJson ? console.error : console.log)(withoutKeys(line)); };
+const say = (line: string): void => { (isJson ? console.error : console.log)(forTerminal(line)); };
 const halt = new AbortController();
 // npm starts this in the folder of the project; the person meant the one they are in.
-const hands = { here: process.env.INIT_CWD ?? process.cwd(), signal: halt.signal, told: { say, row: (row: object): void => { if (isJson) console.log(withoutKeys(JSON.stringify(row))); } } };
+const hands = { here: process.env.INIT_CWD ?? process.cwd(), signal: halt.signal, told: { say, row: (row: object): void => { if (isJson) console.log(rowText(row)); } } };
 
 try {
   const asked = askedIn(typed);
@@ -35,8 +36,8 @@ try {
     if (check + left > 0) process.exitCode = 2;
   }
 } catch (error) {
-  const said = withoutKeys(error instanceof Sentence ? error.message : halt.signal.aborted ? 'Stopped.' : 'Something went wrong that this command did not expect. Run it again.');
+  const said = forTerminal(error instanceof Sentence ? error.message : halt.signal.aborted ? 'Stopped.' : 'Something went wrong that this command did not expect. Run it again.');
   console.error(said);
-  if (isJson) console.log(JSON.stringify({ is: 'sum', failed: said }));
+  if (isJson) console.log(rowText({ is: 'sum', failed: said }));
   process.exitCode = 1;
 }
