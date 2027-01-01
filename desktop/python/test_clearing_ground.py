@@ -9,6 +9,7 @@ import numpy as np
 
 import cg
 from cg import check, link
+from cg.check import _unlike
 from test_clearing import App, BOARDS, DISC, GLAZE, HIGH, LETTERS, SAND, SKY, THING, WALL, WIDE, XS, YS, colored, grain, near, only_light, standing
 
 SHORE = colored(np.where(YS > 138, 105 + grain(5, 2.5), 215 - 0.15 * YS + grain(2, 1.2)))
@@ -44,8 +45,8 @@ class Ground(unittest.TestCase):
                 self.assertRegex(told[0].why, r'at \(\d+, \d+, \d+, \d+\): (nothing on )?the ground around it .* Lay a piece of the same ground from beside it there, with a soft edge\.$')
 
         # A plain edge counts for more than one that is hardly seen, so of two places that both show the better one is given.
-        faint, seen, plain = (next(one.strong for one in check.fill(standing(WATER, THING), np.where(near(THING, 4)[..., None], lighter(WATER, by), WATER), THING).faults if one.kind == 'step') for by in (3, 6, 9))
-        self.assertTrue(faint < 0.5 < 1 < seen < plain, (faint, seen, plain))
+        faint, seen, plain = (next(one.strong for one in check.fill(standing(WATER, THING), np.where(near(THING, 4)[..., None], lighter(WATER, by), WATER), THING).faults if one.kind == 'step') for by in (3, 4, 9))
+        self.assertTrue(faint < 0.6 < seen < 1 < plain, (faint, seen, plain))
 
     def test_an_edge_that_the_ground_has_itself_is_none_of_the_filling(self):
         # A far shore goes straight through the place, one joint runs along the rim of two places and close above the letters, and the joints of tiles along pieces of it.
@@ -62,6 +63,16 @@ class Ground(unittest.TestCase):
         soft = np.clip(cv2.distanceTransform(near(THING, 4).astype(np.uint8), cv2.DIST_L2, 5) / 12, 0, 1)[..., None]
         said = check.fill(standing(trees(5), THING), np.rint(trees(6) * soft + trees(5) * (1 - soft)).astype(np.uint8), THING)
         self.assertEqual([one.why for one in said.faults if one.kind in ('straight', 'step', 'even')], [])
+
+    def test_a_few_rows_break_no_look_and_of_many_rims_only_some_are_looked_at_closely(self):
+        for high, wide in ((1, 300), (300, 3), (18, 24)):
+            place = np.zeros((high, wide), np.float32)
+            place[high // 3:high // 3 * 2 + 1, wide // 3:wide // 3 * 2] = 1
+            self.assertTrue(check.fill(SAND[:high, :wide], SAND[:high, :wide], place).ok)
+        dots = (((XS % 30 - 15) ** 2 + (YS % 30 - 15) ** 2 < 30) & (XS < 240)).astype(np.float32)
+        with mock.patch.object(_unlike, '_sharper', side_effect=_unlike._sharper) as looked:
+            sharp, _ = _unlike.edges(np.where(near(dots, 4)[..., None], lighter(SAND, 40), SAND), near(dots, 4).astype(np.uint8))
+        self.assertEqual((looked.call_count, sharp[0]), (_unlike.MOST, _unlike.PLAINEST))
 
     def test_a_way_whose_place_shows_as_a_faint_box_is_passed_over_for_one_that_does_not(self):
         around = lambda photo, mask: (np.where(near(mask, 4)[..., None], lighter(WATER, 6), photo), None)

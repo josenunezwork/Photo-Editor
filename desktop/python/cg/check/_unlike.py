@@ -17,12 +17,12 @@ BESIDE, FAINT = (*range(-16, -3, 2), *range(5, 18, 2)), 1.2
 """The same window so many pixels farther in and farther out has hardly a step where the rim itself is what shows. Nobody sees less than `FAINT` of 255 there."""
 OUTSIDE, ALIKE = 6, 20
 """An arc in the sky is held against the sky and not against the mountain: a line on the ground counts where the color so far to one side of it is no more than that from the color outside of the rim."""
-STANDS_OUT, SHARPER, SHARP, ONE, PLAINEST = 2, 1.3, 4, 16, 2.0
+STANDS_OUT, SHARPER, SHARP, ONE, PLAINEST = 2, 1.3, 4, 12, 2.0
 """The rim shows where it has so many times the step of the lines beside it, so many times that of any like it on the same ground, and both together come to `SHARP`. At `ONE` that counts as much as any other fault, and up to twice as much where it is plainer."""
 THROUGH, PARTS, STRAIGHT, GAPS = 0.5, 12, 7, 0.25
 """A row or column of the place from rim to rim, at least so long beside all of it, in so many parts. All but such a share of them have to have one step in common, and so many times that of any like it on the ground: a pole, a shelf or a far shore may well have lain there."""
-BENT, ASIDE, GOES_ON, LOOKS = (-0.24, -0.12, 0, 0.12, 0.24), 3, (0.5, 0.4), 5
-"""An edge may go on beyond its end bent by so much, or up to `ASIDE` pixels beside itself. One that has such a share of its step there is an edge of the ground: the first for the rim, the other for one through the place. Of each place so many are looked at."""
+BENT, ASIDE, GOES_ON, LOOKS, MOST = (-0.24, -0.12, 0, 0.12, 0.24), 3, (0.5, 0.4), 5, 30
+"""An edge may go on beyond its end bent by so much, or up to `ASIDE` pixels beside itself. One that has such a share of its step there is an edge of the ground: the first for the rim, the other for one through the place. Of each outline so many are looked at, and `MOST` in all."""
 BLOCK, SQUARE, EVEN, MOSTLY, WEAK, ROOM = 4, 6, 1.5, 0.75, 1.0, 0.7
 """Pattern is how far the blocks of 4 pixels in a square of 6 by 6 lie from one even slope. A place is an even field where the ground has so many times its pattern wherever its shape is laid; `MOSTLY`: most of its squares have no more.
 Nobody misses less than `WEAK` of 255. The shape may hang over the ground by 1 - `ROOM`."""
@@ -133,7 +133,7 @@ def _outlines(rim):
 
 def _along(ground):
     """The edge along the rim that shows most: how much, from `SHARP` on, and its box."""
-    best = 0.0, None
+    found, best = [], (0.0, None)
     for line, out in _outlines(ground.rim):
         # Where two parts of the place lie side by side, or a tip of it, no ground is met.
         is_open = ~ground.at(ground.rim, line + 6 * out) & ground.at(ground.rim, line - 5 * out)
@@ -144,16 +144,20 @@ def _along(ground):
             beside.append((steps, ok & (ground.at(ground.rim, there) == (off < 0))))
         for size in (int(np.clip(ALONG * len(line), *LONG)) // PIECE * PIECE, LONGER):
             if len(line) >= 1.2 * size:
-                best = max(best, _window(ground, line, out, size, [(steps, ok & is_open) for steps, ok in sides], beside), key=lambda one: one[0])
+                found += _windows(line, out, size, [(steps, ok & is_open) for steps, ok in sides], beside)
+    for near, line, out, steps, own in sorted(found, key=lambda one: -one[0])[:MOST]:
+        sharper = _sharper(ground, line, out, steps, own)
+        if sharper > SHARPER:
+            best = max(best, (near * sharper, _around(line)), key=lambda one: one[0])
     return best
 
 
-def _window(ground, line, out, size, sides, beside):
-    """As `_along`, for the windows of that size."""
-    first = np.arange(0, len(line), HOP)
+def _windows(line, out, size, sides, beside):
+    """Of the windows of that size on one outline the few that stand out most from the lines beside them: by how much, where they lie, and their steps."""
+    first, some = np.arange(0, len(line), HOP), []
     windows = (first[:, None] + np.arange(size)) % len(line)
     much, most = (np.stack([_read(steps[windows], ok[windows], PIECE, FLAWED) for steps, ok in lines]) for lines in (sides, beside))
-    own, best = much.max(axis=0), (0.0, None)
+    own = much.max(axis=0)
     stands_out = own / np.maximum(FAINT, most.max(axis=0))
     for _ in range(LOOKS):
         n = int(stands_out.argmax())
@@ -163,10 +167,8 @@ def _window(ground, line, out, size, sides, beside):
         away = np.abs(first - first[n])
         stands_out[np.minimum(away, len(line) - away) <= size // 2] = 0
         steps, ok = sides[int(much[:, n].argmax())]
-        sharper = _sharper(ground, line[at], out[at], steps[at] * ok[at][:, None], own[n])
-        if sharper > SHARPER:
-            best = max(best, (near * sharper, _around(line[at])), key=lambda one: one[0])
-    return best
+        some.append((near, line[at], out[at], steps[at] * ok[at][:, None], own[n]))
+    return some
 
 
 def _sharper(ground, line, out, steps, own):
@@ -245,6 +247,8 @@ def _pattern(light):
 
 def even_field(img, rim):
     """The box of a filled place that is a more even field than its shape has anywhere on the ground near by; None where there is none, or nothing to hold it against."""
+    if min(rim.shape) < SQUARE * BLOCK:
+        return None
     pattern = _pattern(img[..., :3].mean(axis=-1, dtype=np.float32))
 
     def whole(is_on):
