@@ -80,8 +80,10 @@ export function showsOnlyClose(see: string, kind: unknown): boolean {
 }
 const answersOf = (text: string): readonly Record<string, unknown>[] => { const said = jsonIn(text); return isRecord(said) && Array.isArray(said.answers) ? said.answers.filter(isRecord) : []; };
 const isAnswer = ({ grade, see }: Record<string, unknown>): boolean => typeof see === 'string' && (grade === 'fine' || grade === 'small' || grade === 'back');
+/** Of most questions that are fine it need not say what it saw; of these it has to. */
+const saysWhatIsThere = ({ see }: Record<string, unknown>): boolean => typeof see === 'string' && see.trim() !== '';
 /** A look that says nothing of the wish or of the words has not looked at what counts. What it found is told all the same. */
-const isLook = (text: string): boolean => ['wish', 'words'].every((id) => answersOf(text).some((one) => one.q === id && isAnswer(one)));
+const isLook = (text: string): boolean => ['wish', 'words'].every((id) => answersOf(text).some((one) => one.q === id && isAnswer(one) && saysWhatIsThere(one)));
 /** Of one look, which has to answer all that it was asked. */
 function isCloseIn(text: string, asked: readonly string[]): boolean {
   const all = answersOf(text);
@@ -107,7 +109,7 @@ function isSmallPlace(at: unknown, size: readonly [number, number] | null | unde
 const SHOWS_IN_RESULT: ReadonlySet<string> = new Set(['parts']);
 const stepsAsked = (doubted: readonly Doubted[]): readonly string[] => doubted.flatMap(({ check, line, why }, n) => (SHOWS_IN_RESULT.has(check)
   ? [`step${n + 1}: On the way, in the step ${JSON.stringify(line)}, a tool doubted its own cut-out: ${JSON.stringify(why)} Places in there are pixels of that step and not of the finished picture. A later step may have put the part back, or not. Where the end of the picture or another thing hides that side you cannot see it, and that is small, not fine. Find that thing in its given photo and say what it has at that side; then find it in the finished picture. Is that part there, whole, from end to end? This asks for nothing else: a rough edge belongs to the other questions. Grade fine only if you see the part there, and back if any of it is missing.`] : []));
-const settledIn = (text: string, doubted: readonly Doubted[]): readonly number[] => { const said = jsonIn(text), answers: readonly unknown[] = isRecord(said) && Array.isArray(said.answers) ? said.answers : []; return doubted.flatMap(({ check }, n) => { const own = answers.filter((one) => isRecord(one) && one.q === `step${n + 1}`); return SHOWS_IN_RESULT.has(check) && own.length && own.every((one) => isRecord(one) && one.grade === 'fine') ? [n] : []; }); };
+const settledIn = (text: string, doubted: readonly Doubted[]): readonly number[] => { const said = jsonIn(text), answers: readonly unknown[] = isRecord(said) && Array.isArray(said.answers) ? said.answers : []; return doubted.flatMap(({ check }, n) => { const own = answers.filter((one) => isRecord(one) && one.q === `step${n + 1}`); return SHOWS_IN_RESULT.has(check) && own.length && own.every((one) => isRecord(one) && one.grade === 'fine' && saysWhatIsThere(one)) ? [n] : []; }); };
 
 function answersIn(text: string, results: number, stages: number, sizes: readonly (readonly [number, number] | null)[]): readonly Finding[] | null {
   const said = jsonIn(text);
