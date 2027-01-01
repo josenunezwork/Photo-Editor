@@ -10,7 +10,7 @@ import type { ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk } from '../pydesk/pyDesk';
-import type { openBox } from './boxPort';
+import { lacksBox, type openBox } from './boxPort';
 import { deskBoxes } from './pyDeskBoxes';
 import { inRounds } from './pyDeskRounds';
 import { setTools, whileItAnswers } from './pyDeskSets';
@@ -53,5 +53,10 @@ describe('on a Mac that is full', () => {
     expect(await ends('crashed', 'unavailable', 'crashed')).toEqual([3, expect.stringContaining('This Mac is so busy')]);
     expect(await ends('crashed', 'time')).toEqual([2, expect.stringContaining('It took longer')]);
     expect(await ends('input')).toEqual([1, 'program-box:input']);
+  });
+
+  it('says what to run where the packages of the box are missing, before anything is opened', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'no-box-'));
+    try { expect(lacksBox(folder)).toContain('npm --prefix desktop ci'); } finally { rmSync(folder, { recursive: true, force: true }); }
   });
 });

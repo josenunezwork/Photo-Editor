@@ -60,7 +60,7 @@ const facts = async (folder: string, ...cells: readonly string[]): Promise<Recor
   const byWords = plain ? null : await finderByWordsHere(), desk = await openPyDesk({ folder: join(at, folder), store: join(at, 'store'), photos: readdirSync(SAMPLES).filter((name) => name.endsWith('.jpg')).map((name) => join(SAMPLES, name)), tools: deskTools(join(at, 'cuts'), byWords), limits: { ms: 240_000 } });
   try {
     let said: Record<string, unknown> = {};
-    for (const cell of cells) { const { printed, why } = await desk.run(cell); if (why !== null) return { why }; said = JSON.parse(printed.trim().split('\n').at(-1) ?? '{}') as Record<string, unknown>; }
+    for (const cell of cells) { const { printed, why } = await desk.run(cell); if (why !== null) throw new Error(`The cell in “${folder}” ended: ${why}`); said = JSON.parse(printed.trim().split('\n').at(-1) ?? '{}') as Record<string, unknown>; }
     return { 'by words': byWords !== null, ...said };
   } finally { await desk.close(); }
 };
