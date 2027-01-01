@@ -23,8 +23,9 @@ ENOUGH = 40
 def clear(img, mask, shadow=True):
     """The mask holds all of the thing, and its mirror image or cast shadow where it throws one.
     cg.clear(img, mask) -> the picture without the thing in the mask and without the shadow beside it: the ground goes on there, with its light,
-    lines and grain, also over boards or a pattern. Nothing changes but what the mask holds, its soft rim, 4 pixels wide, and the ground in and right
-    around the shadow, where the thing throws one. With shadow=False the shadow stays, too: for letters, a logo or a mark, or where the mask holds the shadow.
+    lines and grain, also over boards or a pattern. Nothing changes but what the mask holds, its soft rim, 4 pixels wide, and the ground in a soft shadow
+    around it. A dark shadow beside it stays where the mask does not hold it, and .ok is False then. With shadow=False each shadow stays: for letters,
+    a logo or a mark, or where the mask holds the shadow.
     The result has .ok, .why, which says how it was filled, and .changed, a mask of all that is not as in the photo.
     Where .ok is False the place shows. Fill it yourself from the ground on both sides, each row from its own row, and look at it enlarged
     before you build on it: cg.show(out, at=place, zoom=3), cg.look(...). cv2.inpaint smears all that is larger than a speck."""
@@ -44,7 +45,7 @@ _FROM = 'Where .ok is False the place shows.'
 SHOWS = _FROM + ' '.join(clear.__doc__.split()).partition(_FROM)[2]
 """What is printed is said in the very words of the help."""
 AROUND, LIGHT = 'The ground there is not even: it goes on out of what lies around the place.', 'Only the light of the ground was laid there.'
-WITH_SHADOW, IN_ONE = 'The shadow beside it got its light back.', 'The shadow beside it was filled with it.'
+WITH_SHADOW = 'The soft shadow around it got its light back.'
 HINTS = {'lacking': 'With the larger fill of the app such ground often comes out better: `npm run desk:models` brings it to this Mac.',
          'stuck': 'The larger fill of the app is on this Mac but did not run: `npm run desk:models` looks after it.', 'here': ''}
 """For the person: nothing is fetched from here."""
@@ -76,39 +77,24 @@ class _Place:
         return min(self.tries, key=lambda one: one.weight)
 
     def _ways(self):
-        """On even ground the kit's own way, which takes a soft shadow along. On any other the shadow is looked for: where nobody can doubt it, its ground gets its light back first.
-        Else the app's chain tries, which knows soft shadows; it is believed only where the ground that it lit had lain in one. Where there is none, nothing beside the thing changes."""
+        """On even ground the kit's own way, which takes a soft shadow along; on any other the app's chain, which knows soft shadows, too. It is believed only where the ground that it lit had lain in one.
+        Any other shadow stays and is told: what is dark beside a thing may be another thing, and only who marked the one can say."""
         even = self._filled('even', self.img)
         if even:
             # Its way with a soft shadow goes over the ground beside anything, a flat mark, too.
             yield self._seen(even[0] if self._is_lit_beside(even[0]) else self._cut_to_rim(even[0], self.img), even[1], '')
             return
-        shade = shades.find(self.img, self.mask)
-        if shade and shade.is_plain:
-            yield from self._lit_first(shade)
         around = self._filled('around', self.img)
-        had_shade = bool(around) and shades.was_missing(self.img, around[0], self.mask)
-        if had_shade:
+        if around and shades.was_missing(self.img, around[0], self.mask):
             lit = self._only_beside(around[0])
             yield self._seen(lit, around[1], f'{AROUND} {WITH_SHADOW}')
+            # Filled as it is marked it would be filled out of its shadow.
             exact = self._filled('exact', np.where(self.rim[..., None], self.img, lit))
             yield exact and self._seen(*exact, f'{AROUND} {WITH_SHADOW}')
-        elif around and not shade:
+            return
+        if around:
             yield self._seen(self._cut_to_rim(around[0], self.img), around[1], AROUND)
-        if shade and not shade.is_plain:
-            yield from self._lit_first(shade)
-        # Filled as it is marked, a thing that had a shadow would leave it standing.
-        if not shade and not had_shade:
-            yield from self._as_marked()
-
-    def _lit_first(self, shade):
-        how = f'{AROUND} {WITH_SHADOW}'
-        exact = self._filled('exact', shade.lit)
-        yield exact and self._seen(*exact, how)
-        around = self._filled('around', shade.lit)
-        yield around and self._seen(self._cut_to_rim(around[0], shade.lit), around[1], how)
-        for one in _Place(self.img, np.maximum(self.mask, shade.place.astype(np.float32)))._as_marked():
-            yield one and _Try(one.out, f'{one.how} {IN_ONE}', one.hint, one.doubts, one.weight)
+        yield from self._as_marked()
 
     def _as_marked(self):
         """What the mask holds and its soft rim, and not a pixel more: in the light of the ground where that has no pattern, and out of what lies around it where it has one."""
@@ -138,9 +124,9 @@ class _Place:
         return bool((np.abs(more)[cv2.dilate(self.rim.astype(np.uint8), np.ones((over, over), np.uint8)) == 0] > FAINT).any())
 
     def _only_beside(self, out):
-        """What changed far from the thing stays as it was in the photo: a shadow hangs on its thing."""
-        changed = np.abs(out.astype(np.int16) - self.img).max(axis=-1) > 1
-        _, pieces = cv2.connectedComponents((changed | self.rim).astype(np.uint8), connectivity=8)
+        """What changed far from the thing stays as it was in the photo, for a shadow hangs on its thing; and so does whatever else stands there."""
+        changed = (np.abs(out.astype(np.int16) - self.img).max(axis=-1) > 1) & ~shades.things_beside(self.img, self.mask) | self.rim
+        _, pieces = cv2.connectedComponents(changed.astype(np.uint8), connectivity=8)
         return np.where(np.isin(pieces, np.unique(pieces[self.rim]))[..., None], out, self.img)
 
     def _cut_to_rim(self, out, ground):

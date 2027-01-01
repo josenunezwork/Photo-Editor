@@ -9,11 +9,12 @@ The first form of this change took them, and a second reader found that it calle
 **What may now happen.**
 - `cg.clear` has four ways to fill a place, all of them the app's own code (`desktop/scripts/askHarness/pyDeskFill.ts`): the kit's for even ground, the chain of Ask (`clearAway`), the same filling inside the mask and four pixels around it, and the light of the ground alone.
   `cg/clearing.py` decides which is tried, begins the next only where the one before shows, and gives the one that shows least. After 40 seconds no other way is begun.
-- A shadow is looked for before it is taken away (`cg/shades.py`). What is darker beside the thing than the ground far off on its own line, in all of four directions, lies along the foot and ends within reach, gets its light back where the ground then looks more like other ground than before.
-  The chain, which knows soft shadows all round, is believed only where the ground that it lit had lain in one. Where there is no shadow, nothing but the mask and four pixels around it changes, and with `shadow=False` nothing else ever does.
+- A soft shadow goes with its thing, as it always did on even ground. On any other ground the chain, which knows soft shadows, is believed only where the ground that it lit had lain in one, and what stands there and is closed off by a hard edge of its own, as a phone or a cup, stays to the pixel.
+- A dark shadow stays. `cg/shades.py` looks for it, says where it stands, and changes no pixel: what is dark beside a thing may be another thing, and only who marked the one can say. A form of this change that gave such shadows their light back erased a phone and a box beside a mug.
+  Then `.ok` is False, and the answer says to mark the shadow, too. Where there is no shadow, nothing but the mask and four pixels around it changes, and with `shadow=False` nothing else ever does.
 - `.changed` is a mask of all that is not as in the photo. `.why` says how the place was filled, also where it is fine. No filling takes the place of another in silence.
-- `cg.check.rest` and `cg.check.fill` see more than the app's own checks, whose answers they still hold (`cg/check/_cleared.py`): a shadow that still stands, a line of the thing that was left, a step of light or color along the rim, lines that end there, and a piece that lies there
-  again and again. So a program that fills by itself hears it, too, and `cg.clear` is judged by nothing else.
+- `cg.check.rest` and `cg.check.fill` see more than the app's own checks, whose answers they still hold (`cg/check/_cleared.py`): a shadow that still stands, a line of the thing that was left, a step of light or color or a thin line along the rim, lines that end there, and a piece that lies
+  there again. So a program that fills by itself hears it, too, and `cg.clear` is judged by nothing else.
 - Where the app's larger fill (Big LaMa) is on this Mac, each place is drawn by it, too, and the app's own rule keeps one of the two (`isLargerBetter`): the larger one, unless it drew something that the ground around has nowhere or that is off its light. That is a guess by code and can be wrong:
   on a weave of linen it kept the model's over a truer one. Where its picture has less than 0.85 of the fine texture of the photo there, it gets the photo's grain.
 - The model runs in a hidden page of Electron beside the desk's lock (`graphicsModels.ts`), in the app's own code for the graphics chip. The page reaches no address and no file but its own. It opens at the first place, ends after a minute without work, and a place that it
@@ -47,10 +48,11 @@ Twelve grounds whose bare picture is known, each with a thing and a soft shadow 
 
 On marble the light is farther from the truth than that of the soft filling: its veins cannot be foreseen. Seen by eye it looks like stone, which the soft one did not.
 
-Eighteen photos of a mug on boards, a wall, sand, a shore and a rug, with shadows from soft to hard and the mask on the mug alone: in 14 the shadow is gone (off the truth by 7 to 38 steps before, by 3 to 9 after), in one the answer says that the place shows, and in three so faint a shadow is left that one has to
-look for it. On 32 places with a flat mark not a pixel changed beyond the mask and its four pixels.
+Photos of a mug on boards, a wall, sand, a shore and a rug, with the mask on the mug alone: each dark shadow stays and is told with its place, in 11 of 11; five soft ones are taken along or too faint to see, and called fine. Sixteen with a second thing beside the mug, as a phone, a box, a tin or a ball:
+in 15 not a pixel of it changed, and in one, a gray ball on sand that touches the mug, 1,659 pixels by 9 steps of 255 at most. On 32 places with a flat mark not a pixel changed beyond the mask and its four pixels.
+On 168 bare places the look for a shadow was wrong 11 times, 8 of them on one shore with a person marked roughly.
 
-What the checks tell of 32 bare places, as they are and ruined on purpose:
+What the checks tell of 32 bare places, as they are and ruined on purpose, counted before the look for the shadow was made anew:
 
 | | told before | told now |
 |---|---|---|
@@ -68,6 +70,7 @@ No way is begun after 40 seconds, so the longest wait is that and the one way th
 
 **What stays open.**
 - The app's Ask has the same blind spots: its checks gave the answers in the column "before" of the second table. They are code of their own, and nothing of it was changed here.
-- A shadow longer than 0.8 of its thing, or too faint to stand out of the ground's own pattern, is not found. Then the place is filled out of it, and a step along the rim tells it, or nothing does.
-- Planks of unlike tones can pass for a shadow; `.changed` shows how far that reached.
+- A dark shadow is only told. To take it along, the program marks it itself; a mask of it from code could hold what stands in it.
+- A shadow longer than 0.8 of its thing, or too faint to stand out of the ground's own pattern, is not found; then a step along the rim tells it, or nothing does.
+- On even ground the kit itself can take a gray thing that touches the first one for its shadow. That is older than this change, and the same in Ask.
 - The app's page lays grain over the larger fill only where it was enlarged. The same missing grain would help there, but the worker that fills a selection has no room left for it.

@@ -1,53 +1,30 @@
-"""The shadow that a thing throws on the ground beside it: where it lies, what the ground looks like with its light back, and whether ground that was lit had lain in one.
+"""Whether the shadow of a thing stands beside its place, and whether ground that was lit had lain in one.
+
+This only looks. What is dark beside a thing may be somebody's phone, so nothing that is seen here changes a pixel: it says what is there, and whoever marked the thing marks the shadow, too, or leaves it.
 
 A spot near the thing is held against the ground far off on its own line, in four directions. What is darker than all of them is no board and no horizon, for those go on in
-one. What is found has to lie along the foot of the thing and to end within its reach, and with its light back it has to look more like other ground than before."""
-from dataclasses import dataclass
-
+one. A shadow takes the same share of all three colors, lies along the foot of the thing and ends within its reach."""
 import cv2
 import numpy as np
 
 CELLS, ROOM, REACH, TURNS = 300, 1.15, 0.8, (0, 45, 90, 135)
 """The part around the thing is so many cells long and reaches so far past it, in lengths of the thing. A shadow reaches no farther than `REACH`."""
-DARK, OPEN = 0.05, 0.012
-"""Missing light as a logarithm: from `DARK` on something is a shadow, and it goes out to where less than `OPEN` is missing."""
-CLEAR_OF, ALONG, THICK, LEAST = 2.5, 0.3, 0.02, 0.02
-"""It is so many times darker than the ground varies on its surest line; lies along so much of the thing's width; is so thick, in lengths of the thing; and has such a share of its area."""
-ROUNDS, EVEN, GRAINS, ROUGHLY = 12, 0.025, 4, 3
-"""So often the light is evened at each size, from the coarsest to the finest. A shadow is smooth over such a share of the thing's length, but for edges that stand out of the ground's own pattern so many times."""
+DARK, CLEAR_OF, ROUGHLY, EVEN = 0.05, 2.5, 3, 0.025
+"""Missing light as a logarithm, from which on a spot is dark: so many times more than the ground varies on its surest line, and than its light varies over such a share of the thing's length."""
+ALIKE, MORE, BLACK = 0.06, 0.3, 1.0
+"""The losses of the three colors differ by no more than that and such a share of them. What has lost more than `BLACK` is a dark thing."""
+SMALL, ALONG, THICK, LEAST = 24, 0.6, 0.02, 0.02
+"""Of a thing under so many pixels nobody sees a shadow. It lies along so much of the thing's width; is so thick, in lengths of the thing; and has such a share of its area."""
+LOSS, SHARE, DEEP = (0.1, 0.7), (0.04, 0.8), 0.18
+"""What a shadow is on the whole: how much of its light is missing in the middle of it, its area beside that of the thing, and how dark its darkest quarter is at least. Fainter ones nobody sees."""
+STAYS, MUCH = 0.3, 0.045
+"""A piece of it was left where more than a third of its light is still missing, and over such a share of its place."""
 GRID, PATCH, SPOTS = 150, 5, 4000
 """Ground is held against other ground in patches of cells, on a coarser grid."""
-UNLIKE, MORE_LIKE, MUCH_MORE, AS_USUAL, PLAIN = 1.1, 0.88, 0.6, 1.12, 0.35
-"""With its light back it is so much less unlike other ground than before, and no more than ground is by itself; where it was not even `UNLIKE` that before, `MUCH_MORE` is asked. `PLAIN`: nobody can doubt that it was a shadow."""
-STAYS, MUCH = 0.5, 0.15
-"""A shadow still stands where over such a share of its place more than half of the light is still missing."""
 LIT, DARKER, LESS_UNLIKE = 0.2, 0.16, 0.92
-"""Ground that lay in a soft shadow all round is lit over so much of a ring around the thing, and hardly anywhere made darker."""
-
-
-@dataclass
-class Shade:
-    """`lit`: the photo with the light given back; `place`: where; `box`: that, left, top, right, bottom; `is_plain`: nobody can doubt it."""
-    lit: np.ndarray
-    place: np.ndarray
-    box: tuple
-    is_plain: bool
-
-
-@dataclass
-class _Dark:
-    part: tuple
-    cover: np.ndarray
-    by: float
-    long: float
-    is_free: np.ndarray
-    near: np.ndarray
-    light: np.ndarray
-    least: np.ndarray
-    surest: np.ndarray
-    found: np.ndarray
-    rough: float
-    even: float
+"""Ground that lay in a soft shadow all round is lit over so much of a ring around the thing, hardly anywhere made darker, and so much less unlike other ground than before."""
+HARD, HARDER, A_THING = 0.14, 4, 0.004
+"""An edge is hard from such a step of its colors on, as a logarithm, and from so many times the usual step of the ground; what it closes off is a thing from such a share of the first thing's area on."""
 
 
 def _part_around(mask):
@@ -60,9 +37,16 @@ def _part_around(mask):
     return np.s_[max(0, y0 - room):y1 + room, max(0, x0 - room):x1 + room], long
 
 
-def _on_lines(light, is_free, far, near, turn):
-    """What the far ground on both sides of the thing says of the light on each line; 1 where both sides were seen, a half where one was; how much it varies there."""
-    high, wide = light.shape
+def _in_cells(img, cover, by):
+    """The logarithms of the colors in cells, and how much of each cell is free."""
+    size = max(8, round(cover.shape[1] / by)), max(8, round(cover.shape[0] / by))
+    free = cv2.resize((cover == 0).astype(np.float32), size, interpolation=cv2.INTER_AREA)
+    return np.log(cv2.resize(img[..., :3].astype(np.float32) * (cover == 0)[..., None], size, interpolation=cv2.INTER_AREA) / np.maximum(free, 1e-3)[..., None] + 4), free > 0.5
+
+
+def _on_lines(colors, is_free, far, near, turn):
+    """What the far ground on both sides of the thing says of the colors on each line; 1 where both sides were seen, a half where one was; how much their light varies there."""
+    high, wide = is_free.shape
     if turn in (45, 135):
         side = int(np.ceil(np.hypot(high, wide))) + 2
         there = cv2.getRotationMatrix2D(((wide - 1) / 2, (high - 1) / 2), turn, 1)
@@ -76,22 +60,23 @@ def _on_lines(light, is_free, far, near, turn):
             return cv2.warpAffine(plane, back, (wide, high))
     else:
         def turned(plane):
-            return np.ascontiguousarray(plane.T) if turn == 90 else plane.copy()
+            return np.ascontiguousarray(plane.swapaxes(0, 1)) if turn == 90 else plane.copy()
         home = turned
     free = is_free.astype(np.float32)
     share = turned(free)
-    rows = np.where(share > 0.6, turned(light * free) / np.maximum(share, 1e-6), 0)
+    rows = np.where(share[..., None] > 0.6, turned(colors * free[..., None]) / np.maximum(share, 1e-6)[..., None], 0)
     is_far, is_near = turned((is_free & far).astype(np.float32)) > 0.6, turned(near.astype(np.float32)) > 0.3
-    says, seen, varies = np.zeros_like(rows), np.zeros_like(rows), np.zeros_like(rows)
-    x, most = np.arange(rows.shape[1], dtype=np.float32), max(8, int(0.3 * rows.shape[1]))
+    says, seen, varies = np.zeros_like(rows), np.zeros(share.shape, np.float32), np.zeros(share.shape, np.float32)
+    x, most = np.arange(rows.shape[1], dtype=np.float32)[:, None], max(8, int(0.3 * rows.shape[1]))
     for y in np.flatnonzero(is_near.any(axis=1)):
         at = np.flatnonzero(is_near[y])
         sides = []
         for first, last in ((max(0, at[0] - most), at[0]), (at[-1] + 1, at[-1] + 1 + most)):
             some = np.flatnonzero(is_far[y, first:last]) + first
             if some.size >= 5:
-                middle = np.median(rows[y, some])
-                sides.append((some.mean(), middle, np.median(np.abs(rows[y, some] - middle)) * 1.5))
+                mine = rows[y, some]
+                light = mine.mean(axis=-1)
+                sides.append((some.mean(), np.median(mine, axis=0), np.median(np.abs(light - np.median(light))) * 1.5))
         if len(sides) == 2:
             (x0, one, rough), (x1, other, rougher) = sides
             says[y], seen[y], varies[y] = one + (other - one) * np.clip((x - x0) / max(1.0, x1 - x0), 0, 1), 1, max(rough, rougher)
@@ -100,59 +85,75 @@ def _on_lines(light, is_free, far, near, turn):
     return home(says), home(seen), home(varies)
 
 
-def _dark_beside(img, mask):
-    """How much light is missing beside the thing, in cells, and which of them may be its shadow."""
+def _shadow_of(img, mask):
+    """In cells: where the shadow lies, nowhere if there is none, and how much light is missing in each; then where that part begins, and pixels to a cell. None for so small a thing."""
     around = _part_around(mask)
-    if not around:
+    if not around or around[1] < SMALL:
         return None
     part, long = around
     cover = cv2.dilate((mask[part] > 0.02).astype(np.uint8), np.ones((3, 3), np.uint8), iterations=max(1, round(0.006 * long)))
     by = max(1.0, max(cover.shape) / CELLS)
-    size = max(8, round(cover.shape[1] / by)), max(8, round(cover.shape[0] / by))
-    free = cv2.resize(1 - cover.astype(np.float32), size, interpolation=cv2.INTER_AREA)
-    color = cv2.resize(img[part][..., :3].astype(np.float32) * (1 - cover[..., None]), size, interpolation=cv2.INTER_AREA) / np.maximum(free, 1e-3)[..., None]
-    is_free = free > 0.5
+    colors, is_free = _in_cells(img[part], cover, by)
     smooth = 0, 0, max(0.8, 0.01 * long / by)
-    light = cv2.GaussianBlur(np.log(color + 4).mean(axis=-1) * is_free, smooth[:2], smooth[2]) / np.maximum(cv2.GaussianBlur(is_free.astype(np.float32), smooth[:2], smooth[2]), 1e-3)
-    light = np.where(is_free, light, 0).astype(np.float32)
-    away = cv2.distanceTransform(is_free.astype(np.uint8), cv2.DIST_L2, 5)
-    reach = REACH * long / by
+    colors = cv2.GaussianBlur(colors * is_free[..., None], smooth[:2], smooth[2]) / np.maximum(cv2.GaussianBlur(is_free.astype(np.float32), smooth[:2], smooth[2]), 1e-3)[..., None]
+    colors = np.where(is_free[..., None], colors, 0).astype(np.float32)
+    away, reach = cv2.distanceTransform(is_free.astype(np.uint8), cv2.DIST_L2, 5), REACH * long / by
     near = is_free & (away <= reach)
-    says, seen, varies = (np.stack(one) for one in zip(*(_on_lines(light, is_free, away > reach, away <= reach, turn) for turn in TURNS)))
+    says, seen, varies = (np.stack(one) for one in zip(*(_on_lines(colors, is_free, away > reach, away <= reach, turn) for turn in TURNS)))
     # A line that ends at the rim of the photo saw one side alone: it counts where no other does.
     both = seen > 0.9
     counts = np.where(both.any(axis=0), both, seen > 0.4)
-    dark = says - light
+    lost = says - colors
+    dark = lost.mean(axis=-1)
     least = np.where(counts, dark, np.inf).min(axis=0)
     least = np.where(np.isfinite(least) & near, least, 0)
     varies = np.where(counts, varies, np.inf)
-    ys, xs = np.ogrid[:light.shape[0], :light.shape[1]]
+    ys, xs = np.ogrid[:least.shape[0], :least.shape[1]]
     best = varies.argmin(axis=0)
-    weight = np.where(counts, 1 / (varies + 0.01) ** 2, 0)
-    surest = np.clip(np.where(near, (dark * weight).sum(axis=0) / np.maximum(weight.sum(axis=0), 1e-9), 0), least, least * 1.25 + 0.02)
-    stands_out = dark[best, ys, xs] > CLEAR_OF * varies[best, ys, xs]
-    even, ground = max(1.5, EVEN * long / by), is_free & ~near
-    rough = float(np.median(np.abs(light - cv2.GaussianBlur(light, (0, 0), even))[ground])) if ground.any() else 0.0
-    dark_from = max(DARK, ROUGHLY * rough)
-    # A shadow is no line: boards and joints are.
+    surest, light = lost[best, ys, xs], colors.mean(axis=-1)
+    loss = surest.mean(axis=-1)
+    is_shade = (np.ptp(surest, axis=-1) < ALIKE + MORE * np.maximum(loss, 0)) & (loss < BLACK)
+    ground = is_free & ~near
+    rough = float(np.median(np.abs(light - cv2.GaussianBlur(light, (0, 0), max(1.5, EVEN * long / by)))[ground])) if ground.any() else 0.0
+    from_here = max(DARK, ROUGHLY * rough)
+    is_dark = (least > from_here) & is_shade
+    # It is no line: boards and joints are.
     thick = max(1, round(THICK * long / by))
     disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * thick + 1, 2 * thick + 1))
-    is_dark = (least > dark_from) & stands_out
-    solid = (cv2.morphologyEx((is_dark | ~is_free).astype(np.uint8), cv2.MORPH_OPEN, disc) > 0) & is_dark
+    solid = (cv2.morphologyEx((is_dark | ~is_free).astype(np.uint8), cv2.MORPH_OPEN, disc) > 0) & is_dark & (loss > CLEAR_OF * varies[best, ys, xs])
     own, rim = cover.sum() / by / by, near & (away <= 3 + thick)
     _, pieces = cv2.connectedComponents(solid.astype(np.uint8), connectivity=8)
-    _, loose = cv2.connectedComponents((least > dark_from).astype(np.uint8), connectivity=8)
-    out_of_sight = set(np.unique(loose[near & (away > 0.93 * reach) & (least > dark_from)]))
-    found = np.zeros_like(solid)
-    for one in np.unique(pieces[rim & solid & (least > 2 * dark_from)]):
+    runs_on, found = np.unique(pieces[solid & (away > 0.93 * reach)]), np.zeros_like(solid)
+    for one in np.unique(pieces[rim & solid & (least > 2 * from_here)]):
         on = pieces == one
-        if np.count_nonzero(on & rim) >= ALONG * np.sqrt(own) * (1 + thick) and np.count_nonzero(on) >= LEAST * own and not out_of_sight & set(np.unique(loose[on])):
+        if np.count_nonzero(on & rim) >= ALONG * np.sqrt(own) * (1 + thick) and np.count_nonzero(on) >= LEAST * own and one not in runs_on:
             found |= on
-    return _Dark(part, cover, by, long, is_free, near, light, least, surest, found, rough, even)
+    share = np.count_nonzero(found) / max(own, 1)
+    if not SHARE[0] <= share <= SHARE[1] or not LOSS[0] <= np.median(loss[found]) <= LOSS[1] or np.percentile(least[found], 75) < DEEP:
+        found[:] = False
+    return found, least, (part[1].start, part[0].start), by
+
+
+def standing(img, mask, before=None):
+    """Where the shadow of what the mask holds, or held, stands beside it: left, top, right, bottom; None where there is none. A thing of another color that stands in it is left out.
+    `before`: the photo that `img` was made of. Then a piece of its shadow that was left is seen, too, also where it no longer reaches the foot of the thing."""
+    now = _shadow_of(img, mask)
+    if not now:
+        return None
+    stands, missing, (left, top), by = now
+    if before is not None and not stands.any():
+        was, lost, _, _ = _shadow_of(before, mask)
+        rest = cv2.morphologyEx((was & (missing > np.maximum(DEEP / 2, STAYS * lost))).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0
+        if np.count_nonzero(rest) >= MUCH * np.count_nonzero(was):
+            stands = rest
+    if not stands.any():
+        return None
+    x, y, wide, high = cv2.boundingRect(stands.astype(np.uint8))
+    return int(left + x * by), int(top + y * by), int(min(mask.shape[1], left + (x + wide) * by + 1)), int(min(mask.shape[0], top + (y + high) * by + 1))
 
 
 def _unlike(before, after, cover, changed):
-    """How unlike other ground the changed ground was and is, and how unlike other ground any ground is; None where too little is to be seen."""
+    """How unlike other ground the changed ground was and is; None where too little is to be seen."""
     by = GRID / max(cover.shape)
     wide, high = size = max(8, round(cover.shape[1] * by)), max(8, round(cover.shape[0] * by))
     is_free, n = cover == 0, PATCH
@@ -174,98 +175,47 @@ def _unlike(before, after, cover, changed):
 
     def rows(of, at):
         return of[at[:, None] + spread].reshape(at.size, -1)
-    some = ground[::max(1, ground.size // SPOTS)]
-    bases = rows(was, some)
+    bases = rows(was, ground[::max(1, ground.size // SPOTS)])
     squares = (bases ** 2).sum(axis=1)
 
-    def nearest(mine, on=slice(None)):
-        return np.sqrt(np.maximum(((mine ** 2).sum(axis=1)[:, None] + squares[on] - 2 * mine @ bases[on].T).min(axis=1), 0) / (n * n * 3))
+    def nearest(mine):
+        return float(np.median(np.sqrt(np.maximum(((mine ** 2).sum(axis=1)[:, None] + squares - 2 * mine @ bases.T).min(axis=1), 0) / (n * n * 3))))
     ours = ours[::max(1, ours.size // 800)]
-    usual = []
-    for spot in ground[::max(1, ground.size // 100)]:
-        elsewhere = (np.abs(some // wide - spot // wide) > 2 * n) | (np.abs(some % wide - spot % wide) > 2 * n)
-        if np.count_nonzero(elsewhere) > 20:
-            usual.append(nearest(rows(was, np.array([spot])), elsewhere)[0])
-    return float(np.median(nearest(rows(was, ours)))), float(np.median(nearest(rows(now, ours)))), float(np.median(usual)) if usual else 0.0
+    return nearest(rows(was, ours)), nearest(rows(now, ours))
 
 
-def _run_through(light, is_known):
-    """The light as it runs through from rim to rim, with no step at either."""
-    levels, one, known = [], np.where(is_known, light, 0).astype(np.float32), is_known.astype(np.float32)
-    while min(one.shape) > 3:
-        levels.append((one, known))
-        size = (one.shape[1] + 1) // 2, (one.shape[0] + 1) // 2
-        share = cv2.resize(known, size, interpolation=cv2.INTER_AREA)
-        one, known = np.where(share > 0, cv2.resize(one * known, size, interpolation=cv2.INTER_AREA) / np.maximum(share, 1e-6), 0), (share > 0).astype(np.float32)
-    out = np.where(known > 0, one, one[known > 0].mean() if known.any() else 0)
-    for one, known in reversed(levels):
-        out = np.where(known > 0, one, cv2.resize(out, one.shape[::-1], interpolation=cv2.INTER_LINEAR))
-        for _ in range(ROUNDS):
-            out = np.where(known > 0, one, cv2.blur(out, (3, 3), borderType=cv2.BORDER_REPLICATE))
+def things_beside(img, mask):
+    """What stands near the thing and is closed off by a hard edge of its own from the ground farther off, as somebody's phone or cup: True for each of its pixels and a little around them."""
+    out, around = np.zeros(mask.shape, bool), _part_around(mask)
+    if not around:
+        return out
+    part, long = around
+    cover = cv2.dilate((mask[part] > 0.02).astype(np.uint8), np.ones((3, 3), np.uint8), iterations=max(1, round(0.006 * long)))
+    by = max(1.0, max(cover.shape) / CELLS)
+    colors, is_free = _in_cells(img[part], cover, by)
+    away = cv2.distanceTransform(is_free.astype(np.uint8), cv2.DIST_L2, 5)
+    near = is_free & (away <= REACH * long / by)
+    far = is_free & ~near
+    if not far.any():
+        return out
+    edge = np.zeros(is_free.shape, np.float32)
+    edge[:, 1:-1] = np.abs(colors[:, 2:] - colors[:, :-2]).max(axis=-1) * (is_free[:, 2:] & is_free[:, :-2])
+    edge[1:-1] = np.maximum(edge[1:-1], np.abs(colors[2:] - colors[:-2]).max(axis=-1) * (is_free[2:] & is_free[:-2]))
+    # Ground runs on out of the part; a thing that stands there does not.
+    passes = is_free & (edge < max(HARD, HARDER * float(np.median(edge[far])))) & (away > 2)
+    passes[[0, -1]], passes[:, [0, -1]] = is_free[[0, -1]], is_free[:, [0, -1]]
+    _, grounds = cv2.connectedComponents(passes.astype(np.uint8), connectivity=4)
+    runs_on = np.unique(np.concatenate([grounds[0], grounds[-1], grounds[:, 0], grounds[:, -1]]))
+    closed = is_free & ~np.isin(grounds, runs_on[runs_on > 0])
+    _, pieces, facts, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(closed.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)), connectivity=4)
+    large = [one for one in range(1, len(facts)) if facts[one, cv2.CC_STAT_AREA] >= A_THING * cover.sum() / by / by]
+    held = cv2.dilate(np.isin(pieces, large).astype(np.uint8), np.ones((5, 5), np.uint8))
+    out[part] = cv2.resize(held, cover.shape[::-1], interpolation=cv2.INTER_NEAREST) > 0
     return out
-
-
-def _lit_by(colors, much):
-    """Those colors with so much light more, as a logarithm; where it is none they stay as they are."""
-    out, on = colors.copy(), much > 0
-    out[on] = np.clip(np.rint((colors[on].astype(np.float32) + 4) * np.exp(much[on])[:, None] - 4), 0, 255)
-    return out
-
-
-def find(img, mask):
-    """The shadow of what the mask holds, as a Shade, or None where there is none that proves itself."""
-    seen = _dark_beside(img, mask)
-    if not seen or not seen.found.any():
-        return None
-    # Out to where nothing is missing any more, or its rim would stay; on rough ground, to where no more is missing than it varies by itself.
-    least = max(OPEN, seen.rough)
-    _, pieces = cv2.connectedComponents((seen.near & (seen.least > least)).astype(np.uint8), connectivity=8)
-    beside = cv2.distanceTransform(1 - seen.found.astype(np.uint8), cv2.DIST_L2, 5) < max(3, 0.12 * seen.long / seen.by)
-    weight = np.clip((seen.least - least) / 0.045, 0, 1)
-    weight = weight * weight * (3 - 2 * weight) * (np.isin(pieces, np.unique(pieces[seen.found])) & beside)
-    was, best = img[seen.part], None
-    small, covered = cv2.resize(was[..., :3], seen.is_free.shape[::-1], interpolation=cv2.INTER_AREA), (~seen.is_free).astype(np.uint8)
-    share = cv2.GaussianBlur(seen.is_free.astype(np.float32), (0, 0), 2)
-    place = cv2.dilate((weight > 0).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-    through = _run_through(seen.light, seen.is_free & ~place) - seen.light
-    # What all lines agree on, what the surest of them say, and the light that runs through from rim to rim, as on a wall: that with which the ground looks more like ground.
-    for dark in (seen.least * weight, seen.surest * weight, through * place):
-        # Only what is smooth about it was the shadow; the rest is the ground's own pattern and has to stay.
-        much = cv2.bilateralFilter(np.where(seen.is_free, np.clip(dark, 0, None), 0).astype(np.float32), -1, max(0.03, GRAINS * seen.rough), seen.even)
-        says = _unlike(small, _lit_by(small, much), covered, much > 0.02)
-        if says and (best is None or says[1] < best[0][1]):
-            best = says, much
-    if best is None:
-        return None
-    (before, after, usual), much = best
-    if after >= (MORE_LIKE if before >= UNLIKE * usual else MUCH_MORE) * before or after >= AS_USUAL * max(usual, 0.6):
-        return None
-    # Under the rim of the thing it goes on as beside it.
-    much = np.where(seen.is_free, much, np.where(share > 0.02, cv2.GaussianBlur(much, (0, 0), 2) / np.maximum(share, 1e-3), 0)).astype(np.float32)
-    much = cv2.resize(much, was.shape[1::-1], interpolation=cv2.INTER_CUBIC)
-    much[(much < 0.004) | (seen.cover > 0)] = 0
-    out, place = img.copy(), np.zeros(mask.shape, bool)
-    out[seen.part][..., :3], place[seen.part] = _lit_by(was[..., :3], much), much > 0
-    x, y, wide, high = cv2.boundingRect(place.astype(np.uint8))
-    return Shade(out, place, (x, y, x + wide, y + high), after < PLAIN * before)
-
-
-def still_in(shade, img, out, filled):
-    """Where that shadow of the photo still stands in what was made of it, left, top, right, bottom, or None. What was filled is not looked at."""
-    left, top, right, bottom = shade.box
-    part, by = np.s_[top:bottom, left:right], max(1.0, max(right - left, bottom - top) / CELLS)
-    size = max(1, round((right - left) / by)), max(1, round((bottom - top) / by))
-    was, now, lit = (cv2.GaussianBlur(np.log(cv2.resize(one[part][..., :3], size, interpolation=cv2.INTER_AREA).astype(np.float32) + 4).mean(axis=-1), (0, 0), 1.5) for one in (img, out, shade.lit))
-    on = (cv2.resize((shade.place[part] & (filled[part] == 0)).astype(np.float32), size, interpolation=cv2.INTER_AREA) > 0.5) & (lit - was > OPEN)
-    dark = on & (lit - now > STAYS * (lit - was))
-    if not on.any() or np.count_nonzero(dark) < MUCH * np.count_nonzero(on):
-        return None
-    x, y, wide, high = cv2.boundingRect(dark.astype(np.uint8))
-    return int(left + x * by), int(top + y * by), int(left + (x + wide) * by) + 1, int(top + (y + high) * by) + 1
 
 
 def was_missing(img, lit, mask):
-    """Whether ground beside the thing that was lit had lain in its shadow: it got lighter all round, and looks more like other ground now."""
+    """Whether ground beside the thing that was lit had lain in its soft shadow: it got lighter all round and looks more like other ground now."""
     around = _part_around(mask)
     if not around:
         return False

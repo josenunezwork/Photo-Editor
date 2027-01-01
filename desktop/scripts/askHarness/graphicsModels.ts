@@ -34,7 +34,12 @@ async function openGraphics(model: ModelAt, onGone: () => void): Promise<Opened>
   child.stderr.setEncoding('utf8').on('data', (text: string) => { for (const line of text.split('\n')) if (line.trim() && !line.startsWith('[')) console.error(line); });
   const waiting: { readonly done: (bytes: Uint8Array<ArrayBuffer>) => void; readonly fail: (error: Error) => void }[] = [];
   const next = (): Promise<Uint8Array<ArrayBuffer>> => new Promise((done, fail) => { waiting.push({ done, fail }); });
-  child.once('exit', () => { onGone(); for (const { fail } of waiting.splice(0)) fail(new Error('The page of the graphics chip ended.')); rmSync(folder, { recursive: true, force: true }); });
+  child.once('exit', () => {
+    onGone();
+    for (const { fail } of waiting.splice(0)) fail(new Error('The page of the graphics chip ended.'));
+    // A helper of Electron may still write there. What stays behind in the temporary folder is no reason to end whoever asked.
+    try { rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* The system clears it. */ }
+  });
   child.stdin.on('error', () => undefined);
   child.stdout.on('data', frameReader((op, bytes) => { const one = waiting.shift(); if (op === GRAPHICS_OPS.failed) one?.fail(new Error(new TextDecoder().decode(bytes))); else one?.done(bytes as Uint8Array<ArrayBuffer>); }));
   /** What does not come in time does not come at all, and nobody waits for it. */

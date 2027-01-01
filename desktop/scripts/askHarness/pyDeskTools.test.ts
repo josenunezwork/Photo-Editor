@@ -170,24 +170,24 @@ say(ok=made.ok, why=made.why, near=np.abs(made[..., 0].astype(int) - truth)[spot
     expect(said.none).toMatch(/^Only the light of the ground was laid there\..* Where \.ok is False the place shows\. Fill it yourself from the ground on both sides, .* larger than a speck\.$/u);
   });
 
-  it('takes the shadow that a thing throws on boards along, and leaves the ground round a flat mark alone', async () => {
-    const said = await facts<{ ok: boolean[]; why: string; mark: string; was: number; now: number; told: boolean; far: number; beside: number }>(`
+  it('leaves a dark shadow and the phone that stands in it as they are and says so, and the ground round a flat mark, too', async () => {
+    const said = await facts<{ ok: boolean[]; why: string; mark: string; told: boolean; beside: number[]; phone: number }>(`
 ys, xs = np.mgrid[0:260, 0:340].astype(np.float32)
 rough = cv2.GaussianBlur(np.random.default_rng(3).normal(0, 1, (260, 340)).astype(np.float32), (0, 0), 1.3)
 tone = np.where(ys % 36 < 2, 95, 150 + 10 * np.sin(ys // 36 * 2.1)) + 7 * rough / rough.std()
 floor = np.dstack([tone, tone * 0.85, tone * 0.7, np.full((260, 340), 255)]).clip(0, 255).astype(np.uint8)
 box = ((np.abs(xs - 155) < 36) & (np.abs(ys - 120) < 42)).astype(np.float32)
+phone = (np.abs(xs - 222) < 19) & (np.abs(ys - 166) < 10)
 cast = np.exp(-(((xs - 174) / 44) ** 2 + ((ys - 165) / 13) ** 2) ** 2)
-stood, flat = floor.copy(), floor.copy()
-stood[..., :3] = stood[..., :3] * np.exp(-0.6 * cast)[..., None]
-stood[box > 0, :3] = flat[box > 0, :3] = (40, 70, 160)
-made, mark = cg.clear(stood, box), cg.clear(flat, box)
-beside, around = (cast > 0.3) & ~grown(box, 4), ~grown(box, 4)
-say(ok=[made.ok, mark.ok], why=made.why, mark=mark.why, was=off(stood, floor)[beside].mean(), now=off(np.asarray(made), floor)[beside].mean(), told=bool((made.changed == (np.asarray(made) != stood).any(-1)).all()),
-    far=int((made.changed & ~grown((cast > 0.05).astype(np.float32), 24) & around).sum()), beside=int((mark.changed & around).sum()))`);
-    expect(said, said.mark).toMatchObject({ ok: [true, true], told: true, far: 0, beside: 0 });
-    expect(said.why).toContain('shadow');
-    expect(said.now).toBeLessThan(said.was / 3);
+dark, flat = floor.copy(), floor.copy()
+dark[..., :3] = dark[..., :3] * np.exp(-0.6 * cast)[..., None]; dark[phone, :3] = (28, 28, 30)
+dark[box > 0, :3] = flat[box > 0, :3] = (40, 70, 160)
+made, mark = cg.clear(dark, box), cg.clear(flat, box)
+around, its = ~grown(box, 4), phone & ~grown(box, 4)
+say(ok=[made.ok, mark.ok], why=made.why, mark=mark.why, told=bool((made.changed == (np.asarray(made) != dark).any(-1)).all()), beside=[int((made.changed & around).sum()), int((mark.changed & around).sum())],
+    phone=int(off(np.asarray(made), dark)[its].max()))`);
+    expect(said, said.mark).toMatchObject({ ok: [false, true], told: true, beside: [0, 0], phone: 0 });
+    expect(said.why).toMatch(/shadow still stands at \(\d+, \d+, \d+, \d+\): mark it, too/u);
   });
 
   it('leaves no patch of light where the sea and the sand pass for the shadow of somebody far off', async () => {
