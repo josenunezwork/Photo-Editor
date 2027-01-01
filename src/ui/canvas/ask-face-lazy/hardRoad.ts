@@ -7,7 +7,7 @@ import { deskPage } from '@/lib/automation/askDesk/page';
 import { takeDesk, type DeskEnd, type DeskTask } from '@/lib/automation/askDesk/takeDesk';
 import type { Strongest } from '@/lib/automation/askDesk/whoLeads';
 import { FIRST_WORDS, firstQuestion, talkInWords } from '@/lib/automation/askDesk/talkInWords';
-import type { ProgramTask } from '@/lib/automation/program/programTask';
+import { placeLeft, type ProgramTask } from '@/lib/automation/program/programTask';
 import type { Front } from '@/lib/automation/programBox/programBox';
 
 import { DESK_MINUTES, DESK_STEPS } from './hardLimits';
@@ -22,7 +22,7 @@ const RUNAWAY = 6;
 export const isStep = ({ for: what, words }: Pick<ModelAsk, 'for' | 'words'>): boolean => what === 'desk' && words.startsWith(FIRST_WORDS);
 
 /** What the desk is asked first, to be read before. */
-export const hardText = (page: string, canPaint: boolean, about: ProgramTask, /** What was asked and made before, where that still stands (askDesk/stays.ts). */ stood = ''): string => firstQuestion(pageHere(page, canPaint, about, about.front), [stood, about.words].filter(Boolean).join('\n\n'), about.front);
+export const hardText = (page: string, canPaint: boolean, about: ProgramTask, /** What was asked and made before, where that still stands (askDesk/stays.ts). */ stood = ''): string => firstQuestion(pageHere(page, canPaint, about, about.front), [stood, about.words, placeLeft(about)].filter(Boolean).join('\n\n'), about.front);
 
 export const takeHardRoad = ({ about, ask, canPaint, isPlan, leftUsd, page, strongest, ...task }: Omit<DeskTask, 'freshEye' | 'instead' | 'limits' | 'model' | 'onInstead' | 'stronger' | 'talk'> & { readonly ask: ChainPorts['ask']; readonly canPaint: boolean; readonly about: ProgramTask; /** A Claude plan pays, and the app knows it: only then the strongest model is asked at all. */ readonly isPlan: boolean; /** With the person's key: what is left of the most that the card named. */ readonly leftUsd?: number; /** For a hard wish: who leads it on a plan. */ readonly strongest?: Strongest }): Promise<DeskEnd> =>
-  takeDesk({ ...task, talked: talkedIn(about), page: pageHere(page, canPaint, about, task.front), /** With a key, or an account that is billed by use, only models are asked whose price is known (askWay.ts). */ ...(leftUsd !== undefined || !isPlan ? { model: 'large' as const } : strongest && !strongest.isGone() ? { model: 'lead' as const, instead: 'large' as const, onInstead: strongest.onGone } : { model: 'large' as const, stronger: 'lead' as const, isBriefed: true }), talk: talkInWords(ask, task.front), limits: { usd: leftUsd === undefined ? RUNAWAY : Math.max(leftUsd, 0.001), ms: DESK_MINUTES * 60_000, steps: DESK_STEPS } });
+  takeDesk({ ...task, talked: [talkedIn(about), placeLeft(about)].filter(Boolean).join('\n'), page: pageHere(page, canPaint, about, task.front), /** With a key, or an account that is billed by use, only models are asked whose price is known (askWay.ts). */ ...(leftUsd !== undefined || !isPlan ? { model: 'large' as const } : strongest && !strongest.isGone() ? { model: 'lead' as const, instead: 'large' as const, onInstead: strongest.onGone } : { model: 'large' as const, stronger: 'lead' as const, isBriefed: true }), talk: talkInWords(ask, task.front), limits: { usd: leftUsd === undefined ? RUNAWAY : Math.max(leftUsd, 0.001), ms: DESK_MINUTES * 60_000, steps: DESK_STEPS } });

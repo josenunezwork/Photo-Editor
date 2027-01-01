@@ -42,7 +42,7 @@ export async function faultsIn(outcome: ProgramBoxOutcome, { carried = [], compa
       if (found.things.length) measured.push(...unaskedIn(wish, given[0]!, one.now, { ...found, laid: one.laid, known: things.map((thing) => thing.box) }));
     }
     // Also where the wish names a place: the candle that was to stand lower was not to grow.
-    if (given.length === 1 && !namesASize(wish) && !measured.some(({ why }) => / (?:larger|smaller) than in your photo/u.test(why))) for (const { box, name } of things) { const longer = longerNow(given[0]!, one.now, box); if (longer) measured.push({ why: toldLonger(name, longer), box: null }); }
+    if (given.length === 1 && !namesASize(wish) && !one.laid?.some(({ anew }) => anew) && !measured.some(({ why }) => / (?:larger|smaller) than in your photo/u.test(why))) for (const { box, name } of things) { const longer = longerNow(given[0]!, one.now, box); if (longer) measured.push({ why: toldLonger(name, longer), box: null }); }
     for (const { box, isFault, why } of measured) if (isFault) faults.push({ name: one.name, why, ...(box ? { at: box } : {}) });
     toEye.set(one.name, [measuredOf(one.now, one.before), askedOfEye(measured, one.now)].filter(Boolean).join('\n\n'));
     asked.push(...measured.flatMap(({ isFault, why }) => (isFault ? [] : [{ name: one.name, why }])));

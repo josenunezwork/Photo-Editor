@@ -14,6 +14,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### A plain new background from Ask
+- When you ask for nothing but a plain new background, Ask may set your product larger and in the middle, where there is room, and it says so and how to get the old place back. Say anything of size or place, and it stays as it was. People and animals always stay as they are.
+
 ### Saved looks from the command line
 - `method run` no longer holds a photo only because the product in it is small. It enlarges the product up to 1.5 times and finishes the photo. Where that is not enough, the product stands smaller in the frame, and the run says how much of the frame it fills. These photos are listed apart and go into no package until you accept them. A product that would still fill less than about a tenth of the frame is held. `--small-photos ask` holds them all as before. Nothing changes with `--baseline`, `--allow-smaller` or `--catalogue-release`, nor in a folder that you have already begun.
 
