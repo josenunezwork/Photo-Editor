@@ -42,5 +42,6 @@ it('is the command itself to whoever started it, and takes its helpers along whe
   // The folder that it runs in would name the person's account.
   const env = spawnTied('/usr/bin/env', [], { stdio: ['pipe', 'pipe', 'ignore'], cwd: folder, env: { HOME: '.tmp' } });
   expect(await text(env.stdout)).not.toContain(folder);
+  expect(() => spawnTied('/usr/bin/true', [], { stdio: ['pipe', 'pipe', 'ignore'], signal: AbortSignal.abort(new Error('Stopped.')) })).toThrow('Stopped.');
   await expect(once(spawnTied(join(folder, 'none'), [], { stdio: ['pipe', 'pipe', 'ignore'] }), 'close')).rejects.toMatchObject({ code: 'ENOENT' });
 });

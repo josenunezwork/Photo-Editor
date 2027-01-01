@@ -12,10 +12,11 @@ import { askWish } from './askWish';
 /** The shop, stopped at its look number `at`. `second`: what the line becomes when it is told its faults. */
 const stoppedAt = (at: number, { halt, hands, kinds }: ReturnType<typeof shop>, second?: string): Hands => ({ ...hands, askerFor: (...given) => {
   const asker = hands.askerFor(...given), nth = (kind: string): number => (kinds.at(-1) === kind ? kinds.filter((one) => one === kind).length : 0);
-  return { ...asker, ask: (question, signal) => {
+  return { ...asker, ask: async (question, signal) => {
+    signal.throwIfAborted();
     const answer = asker.ask(question, signal);
-    if (nth('look') === at) { halt.abort(); return Promise.reject(signal.reason as Error); }
-    return second !== undefined && nth('line') === 2 ? answer.then((one) => ({ ...one, text: `\`\`\`js\n${second}\n\`\`\`` })) : answer;
+    if (nth('look') === at) { halt.abort(); signal.throwIfAborted(); }
+    return second !== undefined && nth('line') === 2 ? { ...await answer, text: `\`\`\`js\n${second}\n\`\`\`` } : answer;
   } };
 } });
 

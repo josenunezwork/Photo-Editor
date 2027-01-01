@@ -14,8 +14,9 @@ exec "$@" 3<&-`;
 const NOT_THERE = 127;
 
 interface TiedOptions<Beside> extends Omit<SpawnOptions, 'detached' | 'shell' | 'stdio'> { readonly stdio: readonly ['pipe', 'pipe', Beside] }
-/** `spawn` for a command that costs while it runs, such as `claude`, or that may never end by itself. Nothing of its group outlives it or this process, and `signal` ends the whole group. */
+/** `spawn` for a command that costs while it runs, such as `claude`, or that may never end by itself. Nothing of its group outlives it or this process. `signal` ends the whole group, and once it has come nothing is started. */
 export function spawnTied<Beside extends 'ignore' | 'inherit' | 'pipe'>(command: string, args: readonly string[], { stdio, ...more }: TiedOptions<Beside>): ChildProcessByStdio<Writable, Readable, Beside extends 'pipe' ? Readable : null> {
+  more.signal?.throwIfAborted();
   const child = spawn('/bin/sh', ['-c', TIED, 'tied', command, ...args], { ...more, detached: true, stdio: [...stdio, 'pipe'] }), letGo = (): void => { child.stdio[3]!.destroy(); };
   more.signal?.addEventListener('abort', letGo, { once: true });
   child.once('exit', (code) => {
