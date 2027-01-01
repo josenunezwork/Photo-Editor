@@ -21,23 +21,23 @@ const GRAIN = 5, FAINTEST = 4;
 const DRAWN = 0.85;
 /** A sign no higher than this is a line, not lettering: on the photo itself, and once its grain is smoothed away. */
 const LINE = 8, SMOOTH_LINE = 11;
-/**
- * One ink laid over a photo steps the same everywhere along its edge, by at least this many levels, from an even ground.
- * Shade that bands, a contact shadow between two feet, fur and knit have edges as sharp as these, but no two steps alike.
- */
-const INK_STEP = 9, INK_ALIKE = 0.3, ONE_INK = 0.68, INK_AND_GROUND = 1.3, INK_ROOM = 8;
-/** So many strokes side by side are writing; a strap, a wire or a crack has one or two. */
-const WRITTEN = 5;
+/** Shade goes on in the same direction well beyond a step in it: this far out it has changed this many times the step. At this share of a sign's edge it is shade. */
+const SHADE_FAR = 13, SHADE_ON = 1.5, SHADE = 0.8;
+/** A part of the outline narrower than twice this may be a mark it took in, and a mark fills this share of its place. */
+const NARROW = 16, FILLED = 0.42;
+/** A color this far from that of the product's rim is foreign to it, and this many pixels of it are more than a zip or a tag. */
+const FOREIGN = 45, FOREIGN_LEAST = 500;
 /** The product's own flat strokes: contrast, spread within one stroke, and spread around the one ink color. */
 const INK_CONTRAST = 30, INK_FLAT = 10, INK_SAME = 8;
 
-/** A plate: this even in color, of this share of the photo and at most this share of the product, hard-edged nearly all round, and this much of it within so many pixels of the ground. */
-const PLATE_EVEN = 4, PLATE_SAME = 9, PLATE_LEAST = 0.0012, PLATE_MOST = 0.25, PLATE_STEP = 14, PLATE_EDGED = 0.9, PLATE_OUT = 0.2, PLATE_BESIDE = 6, PLATE_SOLID = 0.7, PLATE_WRITTEN = 1.05, PLATE_AT_END = 0.08, PLATE_OUT_BY = 8;
+/** A plate: this even in color, of this share of the photo and at most this share of the product, hard-edged nearly all round, and partly against the ground. */
+const PLATE_EVEN = 4, PLATE_LEAST = 0.0012, PLATE_MOST = 0.25, PLATE_STEP = 14, PLATE_EDGED = 0.9, PLATE_OUT = 0.2;
+/** A label the outline took in, read with its grain smoothed: this even, out beyond the outline beside it by this much, this near the ground, and at an end of the product at most this share of it. */
+const LABEL_SAME = 9, LABEL_OUT_BY = 8, LABEL_BESIDE = 6, LABEL_AT_END = 0.08;
 
 export type LogoSign = 'on-the-ground' | 'at-the-frame' | 'across-the-product';
 export type LogoSeen = LogoSign | 'none' | 'unsure' | 'filled-corner';
 interface Sign { id: number; x0: number; y0: number; x1: number; y1: number; count: number; near: number; drawn: number }
-
 
 /** How far each pixel stands above, or below, the ground on both of its sides. 0 where `skip` lies at the pixel or beside it. */
 function strokeHeights({ width: w, height: h, data }: LogoRaster, skip: Uint8Array | null, only: Uint8Array | null): Uint8Array {
@@ -108,7 +108,9 @@ function stepNear({ width: w, height: h, data }: LogoRaster, i: number): number 
   return step;
 }
 
-function readSigns(raster: LogoRaster, heights: Uint8Array, least: number, near: Uint8Array, leaveOut: Uint8Array | null): { signs: Sign[]; hits: Uint8Array; labels: Int32Array } {
+interface Read { signs: Sign[]; hits: Uint8Array; labels: Int32Array }
+
+function readSigns(raster: LogoRaster, heights: Uint8Array, least: number, near: Uint8Array, leaveOut: Uint8Array | null): Read {
   const { width: w, height: h } = raster;
   const hits = new Uint8Array(w * h);
   for (let i = 0; i < hits.length; i++) if (heights[i]! > least && !leaveOut?.[i]) hits[i] = 1;
@@ -123,47 +125,37 @@ function readSigns(raster: LogoRaster, heights: Uint8Array, least: number, near:
   return { signs: [...signs.values()].filter(sign => sign.count >= 100), hits, labels };
 }
 
-/** Whether the edge of a sign is that of one ink: the steps across it agree with the middle one, and the ground beside them is even. */
-function isOneInk({ width: w, height: h, data }: LogoRaster, { hits, labels }: ReturnType<typeof readSigns>, sign: Sign): boolean {
-  const steps: [number, number, number][] = [];
-  let even = 0;
-  for (let y = Math.max(INK_ROOM, sign.y0); y <= Math.min(h - 1 - INK_ROOM, sign.y1); y++) for (let x = Math.max(INK_ROOM, sign.x0); x <= Math.min(w - 1 - INK_ROOM, sign.x1); x++) {
-    const i = y * w + x;
-    if (!hits[i] || labels[i] !== sign.id) continue;
-    let most = 0, step: [number, number, number] = [0, 0, 0], ground = 0;
-    for (const d of [1, w]) for (let j = i - 3 * d; j <= i + 3 * d; j += d) {
-      const at = (k: number, c: number) => data[(j + k * d) * 4 + c]!;
-      const over = [0, 1, 2].map(c => (at(1, c) + at(2, c) - at(-1, c) - at(-2, c)) / 2) as [number, number, number], size = largest(over);
-      if (size <= most) continue;
-      most = size; step = over;
-      ground = largest([0, 1, 2].map(c => Math.min(Math.abs(at(4, c) - at(2, c)), Math.abs(at(-4, c) - at(-2, c)))));
-    }
-    steps.push(step);
-    if (ground < most * 0.2) even++;
+/** The signs that `isSign` lets through. One that is shade nearly all along is read once more without its shade, so that a mark lying in it is still seen. */
+function readMarks(raster: LogoRaster, heights: Uint8Array, least: number, near: Uint8Array, leaveOut: Uint8Array | null, isSign: (sign: Sign, read: Read) => boolean): { marks: Sign[]; read: Read; letGo: boolean } {
+  const read = readSigns(raster, heights, least, near, leaveOut), marks: Sign[] = [];
+  let rest: Uint8Array | null = null;
+  for (const sign of read.signs) {
+    if (!isSign(sign, read)) continue;
+    const shade: number[] = [];
+    for (let y = sign.y0; y <= sign.y1; y++) for (let x = sign.x0; x <= sign.x1; x++) { const i = y * raster.width + x; if (read.hits[i] && read.labels[i] === sign.id && isShadeAt(raster, i)) shade.push(i); }
+    if (shade.length < sign.count * SHADE) { marks.push(sign); continue; }
+    rest ??= heights.slice();
+    for (const i of shade) rest[i] = 0;
   }
-  if (!steps.length) return false;
-  // Into the ink and out of it are the same step with the sign turned, so all are turned the way of a strong one.
-  const strong = steps.slice().sort((a, b) => largest(b) - largest(a))[Math.floor(steps.length * 0.3)]!;
-  const turned = steps.map(s => s[0] * strong[0] + s[1] * strong[1] + s[2] * strong[2] < 0 ? s.map(v => -v) : s);
-  const ink = [0, 1, 2].map(c => middle(turned.map(s => s[c]!))), size = largest(ink);
-  const alike = turned.filter(s => s.every((v, c) => Math.abs(v - ink[c]!) <= Math.max(3, size * INK_ALIKE))).length / turned.length;
-  return size >= INK_STEP && alike >= ONE_INK && alike + even / steps.length >= INK_AND_GROUND;
+  if (marks.length || !rest) return { marks, read, letGo: !!rest };
+  const again = readSigns(raster, rest, least, near, leaveOut);
+  return { marks: again.signs.filter(sign => isSign(sign, again)), read: again, letGo: true };
 }
 
-/** Whether a line along a sign, through its middle, crosses stroke after stroke. */
-function isWritten({ hits, labels }: ReturnType<typeof readSigns>, sign: Sign, w: number): boolean {
-  let n = 0, mx = 0, my = 0, xx = 0, yy = 0, xy = 0;
-  const own = (x: number, y: number) => x >= sign.x0 && x <= sign.x1 && y >= sign.y0 && y <= sign.y1 && !!hits[y * w + x] && labels[y * w + x] === sign.id;
-  for (let y = sign.y0; y <= sign.y1; y++) for (let x = sign.x0; x <= sign.x1; x++) if (own(x, y)) { n++; mx += x; my += y; xx += x * x; yy += y * y; xy += x * y; }
-  mx /= n; my /= n;
-  const turn = Math.atan2(2 * (xy / n - mx * my), xx / n - mx * mx - yy / n + my * my) / 2, cos = Math.cos(turn), sin = Math.sin(turn);
-  const reach = Math.hypot(sign.x1 - sign.x0, sign.y1 - sign.y0) / 2, off = Math.sqrt(Math.max(0, (xx / n - mx * mx) * sin * sin + (yy / n - my * my) * cos * cos - 2 * (xy / n - mx * my) * sin * cos));
-  const crossed = [-0.6, -0.3, 0, 0.3, 0.6].map(k => {
-    let strokes = 0, before = false;
-    for (let s = -reach; s <= reach; s++) { const on = own(Math.round(mx + s * cos - k * off * sin), Math.round(my + s * sin + k * off * cos)); if (on && !before) strokes++; before = on; }
-    return strokes;
-  });
-  return middle(crossed) >= WRITTEN;
+/** Where the ground goes on changing beyond a step as it does at the step: a fall of light or a soft shadow in bands. Beside a mark it is on both sides what it was. */
+function isShadeAt({ width: w, height: h, data }: LogoRaster, i: number): boolean {
+  const x = i % w, y = (i - x) / w, room = SHADE_FAR + 4;
+  if (x < room || y < room || x >= w - room || y >= h - room) return false;
+  let most = 0, goesOn = false;
+  for (const d of [1, w]) for (let j = i - 3 * d; j <= i + 3 * d; j += d) {
+    const over = (near: number, far: number) => [0, 1, 2].map(c => (data[(j + near * d) * 4 + c]! + data[(j + far * d) * 4 + c]! - data[(j - near * d) * 4 + c]! - data[(j - far * d) * 4 + c]!) / 2);
+    const step = over(1, 2), size = largest(step);
+    if (size <= most) continue;
+    most = size;
+    const beyond = over(SHADE_FAR - 1, SHADE_FAR + 1);
+    goesOn = step.reduce((sum, v, c) => sum + v * beyond[c]!, 0) > SHADE_ON * step.reduce((sum, v) => sum + v * v, 0);
+  }
+  return goesOn;
 }
 
 /** The share of the directions out of its middle in which a sign has an edge well away from the middle: a badge is closed, a crease is not. */
@@ -185,6 +177,17 @@ function boxOf(inside: Uint8Array, w: number): { width: number; height: number }
   let x0 = w, x1 = -1, y0 = -1, y1 = -1;
   for (let i = 0; i < inside.length; i++) if (inside[i]) { const x = i % w, y = (i - x) / w; x0 = Math.min(x0, x); x1 = Math.max(x1, x); if (y0 < 0) y0 = y; y1 = y; }
   return { width: x1 - x0 + 1, height: y1 - y0 + 1 };
+}
+
+/** What lies on a level or upright line this long: a gap between doors, slats or tiles. No stroke of a letter runs over half the product. */
+function straightRuns(on: Uint8Array, w: number, h: number, across: number, down: number): Uint8Array {
+  const out = new Uint8Array(w * h);
+  for (const [lines, length, line, step, least] of [[h, w, w, 1, across], [w, h, 1, w, down]] as const) for (let k = 0; k < lines; k++) for (let at = 0, from = 0; at <= length; at++) {
+    if (at < length && on[k * line + at * step]) continue;
+    if (at - from >= least) for (let q = from; q < at; q++) out[k * line + q * step] = 1;
+    from = at + 1;
+  }
+  return out;
 }
 
 /** One flat ink in thin strokes on the matte: lettering or a ring that the outline took in with the product. */
@@ -210,15 +213,112 @@ function hasDrawnInk(raster: LogoRaster, inside: Uint8Array): boolean {
   const tone = [0, 1, 2].map(c => lead.map(i => data[i * 4 + c]!).sort((a, b) => a - b)[lead.length >> 1]!);
   const alike = new Uint8Array(w * h), product = boxOf(inside, w);
   for (const i of ink) if (tone.every((v, c) => Math.abs(data[i * 4 + c]! - v) <= INK_SAME)) alike[i] = 1;
-  // The gaps between doors, slats and tiles are one flat ink too, and go on over half the product. A letter does not.
-  const { labels, components } = labelComponents(dilate(alike, w, h, 1), w, h, 8);
-  const spans = new Set(components.filter(c => c.box.width * 2 >= product.width || c.box.height * 2 >= product.height).map(c => c.id));
-  const mark = ink.filter(i => alike[i] && !spans.has(labels[i]!)), same = mark.length;
+  const gaps = straightRuns(dilate(alike, w, h, 1), w, h, product.width / 2, product.height / 2);
+  const mark = ink.filter(i => alike[i] && !gaps[i]), same = mark.length;
   // Burned-out white is flat by itself, as on a sole or a glaze.
   if (same < (Math.min(...tone) >= 235 ? 1500 : 900) || same < ink.length / 2) return false;
   // A number on a door or a name on a mug lies well inside: that is the product's own. A mark drawn over the outline is also at it.
   const deep = erode(inside, w, h, AT_OUTLINE);
   return mark.filter(i => !deep[i]).length >= same * 0.15;
+}
+
+/**
+ * A plate from one side of the product to the other, with the outline going straight on above or below it, is a stripe or
+ * panel of the product. A badge over the edge ends on the product, and one wider than the product makes the outline step out.
+ */
+function isOwnBand(plate: readonly number[], inside: Uint8Array, w: number, h: number): boolean {
+  for (const down of [false, true]) {
+    const lines = down ? w : h, length = down ? h : w, spans = new Map<number, [number, number]>();
+    for (const i of plate) {
+      const x = i % w, y = (i - x) / w, line = down ? x : y, at = down ? y : x, span = spans.get(line);
+      if (span) { span[0] = Math.min(span[0], at); span[1] = Math.max(span[1], at); } else spans.set(line, [at, at]);
+    }
+    const product = (line: number): [number, number] | null => {
+      if (line < 0 || line >= lines) return null;
+      let from = 0, to = length - 1;
+      const has = (at: number) => inside[down ? at * w + line : line * w + at];
+      while (from < length && !has(from)) from++;
+      while (to > from && !has(to)) to--;
+      return from < length ? [from, to] : null;
+    };
+    const same = (a: readonly [number, number] | null | undefined, b: readonly [number, number] | null | undefined) => !!a && !!b
+      && Math.abs(a[0] - b[0]) <= HALO && Math.abs(a[1] - b[1]) <= HALO;
+    const across = [...spans].filter(([line, span]) => same(span, product(line))).length;
+    const first = Math.min(...spans.keys()), last = Math.max(...spans.keys());
+    if (across >= spans.size * PLATE_EDGED
+      && (same(product(first), product(first - AT_OUTLINE)) || same(product(last), product(last + AT_OUTLINE)))) return true;
+  }
+  return false;
+}
+
+/**
+ * A door, drawer or face of the product: on each side where it meets the ground, the outline runs on in line beyond one of its
+ * ends at least, and nowhere else. Nobody lays a badge down in line with the outline to the pixel.
+ */
+function isFlush(plate: readonly number[], inside: Uint8Array, w: number, h: number): boolean {
+  let x0 = w, x1 = 0, y0 = h, y1 = 0, sides = 0;
+  for (const i of plate) { const x = i % w, y = (i - x) / w; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const has = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && !!inside[y * w + x];
+  // A point `at` along a side and `out` beyond it, for the left, right, upper and lower side.
+  for (const [from, to, point] of [
+    [y0, y1, (at: number, out: number) => has(x0 - out, at)], [y0, y1, (at: number, out: number) => has(x1 + out, at)],
+    [x0, x1, (at: number, out: number) => has(at, y0 - out)], [x0, x1, (at: number, out: number) => has(at, y1 + out)],
+  ] as const) {
+    let open = 0;
+    for (let at = from; at <= to; at++) if (!point(at, AT_OUTLINE)) open++;
+    if (open * 2 < to - from + 1) continue;
+    sides++;
+    const outline = (at: number) => { let out = -HALO; while (out < AT_OUTLINE && point(at, out)) out++; return out; }, middle = outline((from + to) >> 1);
+    const ends = [from - AT_OUTLINE, to + AT_OUTLINE].map(at => !point(at, -AT_OUTLINE) ? 'nothing' : Math.abs(outline(at) - middle) <= 2 ? 'in line' : 'elsewhere');
+    if (ends.includes('elsewhere') || !ends.includes('in line')) return false;
+  }
+  return sides > 0;
+}
+
+/** The gaps of a cabinet or a shelf as one plate: thin everywhere, and nearly all of it on straight lines over half the product. */
+function isGaps(plate: readonly number[], inside: Uint8Array, w: number, h: number): boolean {
+  const on = new Uint8Array(w * h), product = boxOf(inside, w);
+  for (const i of plate) on[i] = 1;
+  const lines = straightRuns(on, w, h, product.width / 2, product.height / 2);
+  return plate.filter(i => lines[i]).length >= plate.length * PLATE_EDGED && !erode(on, w, h, HALO).includes(1);
+}
+
+/** A badge without fine strokes that the outline took in with the product: a flat plate over the product's edge. A real surface shades off somewhere. */
+function hasPlate({ width: w, height: h, data }: LogoRaster, inside: Uint8Array): boolean {
+  const owner = new Int32Array(w * h), product = inside.reduce((sum, v) => sum + v, 0);
+  const apart = (i: number, j: number) => Math.max(Math.abs(data[i * 4]! - data[j * 4]!), Math.abs(data[i * 4 + 1]! - data[j * 4 + 1]!), Math.abs(data[i * 4 + 2]! - data[j * 4 + 2]!));
+  for (let seed = 0; seed < owner.length; seed++) {
+    if (!inside[seed] || owner[seed]) continue;
+    const plate = [seed], rim: number[] = [];
+    owner[seed] = seed + 1;
+    for (let head = 0; head < plate.length; head++) {
+      const i = plate[head]!, x = i % w, y = (i - x) / w;
+      let edge = false;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = x + dx, ny = y + dy, j = ny * w + nx;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || !inside[j] || apart(j, seed) > PLATE_EVEN || owner[j] && owner[j] !== seed + 1) { edge = true; continue; }
+        if (!owner[j]) { owner[j] = seed + 1; plate.push(j); }
+      }
+      if (edge) rim.push(i);
+    }
+    // Burned-out white and drowned black are even by themselves.
+    const low = Math.min(data[seed * 4]!, data[seed * 4 + 1]!, data[seed * 4 + 2]!), high = Math.max(data[seed * 4]!, data[seed * 4 + 1]!, data[seed * 4 + 2]!);
+    if (plate.length < w * h * PLATE_LEAST || plate.length > product * PLATE_MOST || low >= 240 || high <= 16) continue;
+    let edged = 0, out = 0;
+    for (const i of rim) {
+      const x = i % w, y = (i - x) / w;
+      let step = 0, ground = false;
+      for (let ny = Math.max(0, y - 3); ny <= Math.min(h - 1, y + 3); ny++) for (let nx = Math.max(0, x - 3); nx <= Math.min(w - 1, x + 3); nx++) {
+        const j = ny * w + nx;
+        step = Math.max(step, apart(j, seed));
+        if (!inside[j]) ground = true;
+      }
+      if (step >= PLATE_STEP) edged++;
+      if (ground) out++;
+    }
+    if (edged >= rim.length * PLATE_EDGED && out >= rim.length * PLATE_OUT && !isOwnBand(plate, inside, w, h) && !isFlush(plate, inside, w, h) && !isGaps(plate, inside, w, h)) return true;
+  }
+  return false;
 }
 
 /** Labels are laid straight: a box, perhaps with round corners, or a disc. A seat or a shelf is seen at a slant. */
@@ -228,37 +328,32 @@ const isLabelShaped = (area: number, wide: number, high: number): boolean => are
 /**
  * Whether a plate stands out beyond the product's own outline. A label laid over the edge does on one side, with the product
  * beside it on the other and going on past both its ends. A door, panel, stripe or patch ends where the outline goes on, and a
- * cap, lid or seat has ground on both sides. At an end of the product only a small plate is a label; a large one there, or
- * one that hangs from the product with writing on it, may be either.
+ * cap, lid or seat has ground on both sides. At an end of the product only a small plate is a label.
  */
-function standsOut(inside: Uint8Array, w: number, h: number, left: number, right: number, top: number, bottom: number, written: boolean, small: boolean): 'label' | 'plate' | null {
-  let place: 'plate' | null = null;
+function standsOut(inside: Uint8Array, w: number, h: number, left: number, right: number, top: number, bottom: number, small: boolean): boolean {
   for (const [along, from, to, first, last, length, lines] of [[1, left, right, top, bottom, w, h], [w, top, bottom, left, right, h, w]] as const) for (const back of [false, true]) {
     const held = (line: number, at: number) => line >= 0 && line < lines && at >= 0 && at < length && !!inside[at * along + line * (along === 1 ? w : 1)];
     // How far in from the plate's outer end the product begins on the line beside it. Null where there is none.
     const begins = (line: number): number | null => {
-      for (let k = -PLATE_OUT_BY; k <= to - from; k++) if (held(line, back ? to - k : from + k)) return k;
+      for (let k = -LABEL_OUT_BY; k <= to - from; k++) if (held(line, back ? to - k : from + k)) return k;
       return null;
     };
     const beside = [begins(first - AT_OUTLINE), begins(last + AT_OUTLINE)].filter(k => k !== null);
-    if (!beside.every(k => k >= PLATE_OUT_BY)) continue;
+    if (!beside.every(k => k >= LABEL_OUT_BY)) continue;
     let joined = 0;
     for (let line = first; line <= last; line++) if (held(line, back ? from - AT_OUTLINE : to + AT_OUTLINE)) joined++;
-    const joins = joined * 4 >= last - first + 1;
-    if ((beside.length === 2 || beside.length === 1 && small) && joins) return 'label';
-    if (beside.length ? joins || written && beside.length === 2 : written) place = 'plate';
+    if ((beside.length === 2 || beside.length === 1 && small) && joined * 4 >= last - first + 1) return true;
   }
-  return place;
+  return false;
 }
 
 /**
  * A label or badge over the product's edge that the outline took in: a flat plate, whatever is written on it, hard-edged all
  * round and partly against the ground. A real surface shades off somewhere.
  */
-function plateSeen(raster: LogoRaster, inside: Uint8Array): 'label' | 'plate' | null {
-  let found: 'plate' | null = null;
+function hasLabel(raster: LogoRaster, inside: Uint8Array): boolean {
   const { width: w, height: h } = raster, { data } = smoothed(raster);
-  const owner = new Int32Array(w * h), product = inside.reduce((sum, v) => sum + v, 0), beside = dilate(inside.map(v => 1 - v), w, h, PLATE_BESIDE);
+  const owner = new Int32Array(w * h), product = inside.reduce((sum, v) => sum + v, 0), beside = dilate(inside.map(v => 1 - v), w, h, LABEL_BESIDE);
   const apart = (i: number, j: number) => Math.max(Math.abs(data[i * 4]! - data[j * 4]!), Math.abs(data[i * 4 + 1]! - data[j * 4 + 1]!), Math.abs(data[i * 4 + 2]! - data[j * 4 + 2]!));
   for (let seed = 0; seed < owner.length; seed++) {
     if (!inside[seed] || owner[seed]) continue;
@@ -273,13 +368,13 @@ function plateSeen(raster: LogoRaster, inside: Uint8Array): 'label' | 'plate' | 
       left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
         const nx = x + dx, ny = y + dy, j = ny * w + nx;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h || !inside[j] || owner[j] === seed + 1 || apart(j, seed) > PLATE_SAME) continue;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || !inside[j] || owner[j] === seed + 1 || apart(j, seed) > LABEL_SAME) continue;
         if (!owner[j]) { owner[j] = seed + 1; plate.push(j); }
       }
     }
     // Burned-out white and drowned black are even by themselves.
-    const low = Math.min(data[seed * 4]!, data[seed * 4 + 1]!, data[seed * 4 + 2]!), high = Math.max(data[seed * 4]!, data[seed * 4 + 1]!, data[seed * 4 + 2]!);
-    if (plate.length < w * h * PLATE_LEAST || plate.length > product * PLATE_MOST || low >= 240 || high <= 16) continue;
+    const color = [data[seed * 4]!, data[seed * 4 + 1]!, data[seed * 4 + 2]!];
+    if (plate.length < w * h * PLATE_LEAST || plate.length > product * PLATE_MOST || Math.min(...color) >= 240 || Math.max(...color) <= 16) continue;
     // Its outer edge only: what is written on a label is no edge of it.
     const bw = right - left + 3, bh = bottom - top + 3, open = new Uint8Array(bw * bh), stack = [0];
     for (const i of plate) open[(((i - i % w) / w) - top + 1) * bw + i % w - left + 1] = 2;
@@ -305,32 +400,54 @@ function plateSeen(raster: LogoRaster, inside: Uint8Array): 'label' | 'plate' | 
     }
     let solid = 0;
     for (const v of open) if (v !== 1) solid++;
-    // An outline that took a margin of ground in has a ring of it. A plate is filled, but for what is written on it.
-    if (plate.length * 2 >= solid && edged >= rim.length * PLATE_EDGED && out >= rim.length * PLATE_OUT && solid >= (right - left + 1) * (bottom - top + 1) * PLATE_SOLID) {
-      const place = standsOut(inside, w, h, left, right, top, bottom, solid >= plate.length * PLATE_WRITTEN, solid <= product * PLATE_AT_END);
-      if (place === 'label' && isLabelShaped(solid, right - left + 1, bottom - top + 1)) return 'label';
-      if (place) found = 'plate';
-    }
+    // An outline that took a margin of ground in has a ring of it. A label is filled, but for what is written on it.
+    const wide = right - left + 1, high = bottom - top + 1;
+    if (plate.length * 2 >= solid && edged >= rim.length * PLATE_EDGED && out >= rim.length * PLATE_OUT && isLabelShaped(solid, wide, high)
+      && standsOut(inside, w, h, left, right, top, bottom, solid <= product * LABEL_AT_END)) return true;
   }
-  return found;
+  return false;
 }
 
 /**
  * Looks in one photo for a logo, caption or badge nobody taught the run: on the ground, cut by the frame, or drawn across
- * the product's edge. Of several, the one that reaches the product is named, as only that one can stay in a cut-out.
- * A flat ink or plate at the outline that has not the shape and place of a label is as often a chair's leg, a seat or a
- * guard: that is `unsure`. Null says nothing was seen. Print lying wholly on the product is taken for the product's own: a
- * photo alone cannot tell the two apart.
+ * the product's edge. Of several, the one that reaches the product is named, as only that one can stay in a cut-out. Null
+ * says none was seen there. Print lying wholly on the product is taken for the product's own: a
+ * photo alone cannot tell the two apart. A pale plain disc on rough plaster can also stay unseen.
  */
-export function findLogoSign(raster: LogoRaster, alpha: Uint8Array, onlyWriting = false): LogoSign | 'unsure' | null {
-  const { width: w, height: h } = raster, inside = new Uint8Array(w * h);
-  for (let i = 0; i < inside.length; i++) if (alpha[i]! >= 16) inside[i] = 1;
+export function findLogoSign(raster: LogoRaster, alpha: Uint8Array): LogoSign | null {
+  const inside = alpha.map(v => v >= 16 ? 1 : 0), { seen, letGo } = signsOnGround(raster, inside);
+  if (seen === 'across-the-product' || hasDrawnInk(raster, inside) || hasPlate(raster, inside) || hasLabel(raster, inside) || hasLetteringOverEdge(raster, inside)) return 'across-the-product';
+  return seen ?? (letGo && hasMarkTakenIn(raster, inside) ? 'across-the-product' : null);
+}
+
+/** Whether a piece of the product's rim is of a color that the rest has not, as a badge over the edge is. Lighter and darker is the same color. */
+function hasForeignRim({ width: w, height: h, data }: LogoRaster, inside: Uint8Array): boolean {
+  const from = erode(inside, w, h, 3), to = erode(inside, w, h, NARROW), rim: number[] = [];
+  for (let i = 0; i < from.length; i++) if (from[i] && !to[i]) rim.push(i);
+  if (!rim.length) return true;
+  const red = (i: number) => data[i * 4]! - data[i * 4 + 1]!, blue = (i: number) => data[i * 4 + 2]! - data[i * 4 + 1]!;
+  const ownRed = middle(rim.map(red)), ownBlue = middle(rim.map(blue));
+  return rim.filter(i => Math.max(Math.abs(red(i) - ownRed), Math.abs(blue(i) - ownBlue)) > FOREIGN).length >= FOREIGN_LEAST;
+}
+
+/**
+ * A shadow is no reason to hold a photo, but the outline may have taken a mark in beside it. So before a sign is let go as
+ * shade, the narrow parts of the outline are read as ground: letters and badges fill their place, straps and stitches do not.
+ */
+function hasMarkTakenIn(raster: LogoRaster, inside: Uint8Array): boolean {
+  const { width: w, height: h } = raster, body = dilate(erode(inside, w, h, NARROW), w, h, NARROW + 2);
+  if (hasForeignRim(raster, inside)) return true;
+  return signsOnGround(raster, body.map((v, i) => v && inside[i] ? 1 : 0), FILLED).seen !== null;
+}
+
+function signsOnGround(raster: LogoRaster, inside: Uint8Array, filled = 0): { seen: LogoSign | null; letGo: boolean } {
+  const { width: w, height: h } = raster;
+  let letGo = false;
   const halo = dilate(inside, w, h, HALO), near = dilate(inside, w, h, NEAR);
   const share = (s: Sign) => s.count / ((s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1)), smooth = smoothed(raster);
   const strokes = strokeHeights(raster, halo, null), grain = groundMedian(strokes, halo);
   const smoothStrokes = strokeHeights(smooth, halo, null);
   let seen: LogoSign | null = null;
-  const isMark = (read: ReturnType<typeof readSigns>, s: Sign) => isOneInk(raster, read, s) && (!onlyWriting || isWritten(read, s, w));
   const reach = dilate(inside, w, h, REACHES);
   const reaches = (s: Sign, { hits, labels }: { hits: Uint8Array; labels: Int32Array }) => {
     for (let y = s.y0; y <= s.y1; y++) for (let x = s.x0; x <= s.x1; x++) if (reach[y * w + x] && hits[y * w + x] && labels[y * w + x] === s.id) return true;
@@ -339,64 +456,39 @@ export function findLogoSign(raster: LogoRaster, alpha: Uint8Array, onlyWriting 
   // Rough plaster is as strong as pale lettering once the grain is gone, but never as dense. A line one stroke high is the edge of a table.
   for (const [heights, dense, line] of [[strokes, 0.08, LINE], [smoothStrokes, 0.16, SMOOTH_LINE]] as const) {
     const least = Math.max(FAINTEST, GRAIN * groundMedian(heights, halo));
-    const read = readSigns(raster, heights, least, near, near), drawn = read.signs.filter(s => s.drawn / s.count >= DRAWN && share(s) >= dense
-      && Math.min(s.x1 - s.x0, s.y1 - s.y0) >= line && isMark(read, s));
-    if (drawn.some(s => reaches(s, read))) return 'across-the-product';
+    const { marks: drawn, read, letGo: shade } = readMarks(raster, heights, least, near, near, s => s.drawn / s.count >= DRAWN && share(s) >= Math.max(dense, filled)
+      && Math.min(s.x1 - s.x0, s.y1 - s.y0) >= line);
+    letGo ||= shade;
+    if (drawn.some(s => reaches(s, read))) return { seen: 'across-the-product', letGo };
     if (drawn.length) seen = 'on-the-ground';
   }
-  const beside = readSigns(raster, strokes, Math.max(FAINTEST, GRAIN * grain), near, null);
-  if (beside.signs.some(s => s.near >= s.count * 0.3 && s.drawn / s.count >= 1.1 && share(s) >= 0.2 && s.count >= 300 && isMark(beside, s))) return 'across-the-product';
-  if (onlyWriting) return seen;
+  const beside = readMarks(raster, strokes, Math.max(FAINTEST, GRAIN * grain), near, null,
+    s => s.near >= s.count * 0.3 && s.drawn / s.count >= 1.1 && share(s) >= Math.max(0.2, filled) && s.count >= 300);
+  letGo ||= beside.letGo;
+  if (beside.marks.length) return { seen: 'across-the-product', letGo };
+  // A strap is as closed an edge as a badge. A badge in the outline is known by its color.
+  if (filled) return { seen, letGo };
   // A strong badge on uneven ground is joined to the ground's own faint edges, so each round asks for stronger ones.
   const edges = edgeHeights(smooth, halo);
   for (let least = Math.max(FAINTEST, 2.5 + 1.5 * grain); least < 128; least *= 2) {
-    const read = readSigns(raster, edges, least, near, near), { signs, hits, labels } = read;
-    for (const s of signs) {
-      const across = s.x1 - s.x0 + 1, down = s.y1 - s.y0 + 1, atFrame = s.x0 < 12 || s.y0 < 12 || s.x1 > w - 13 || s.y1 > h - 13;
-      if (Math.min(across, down) >= w * 0.03 && s.drawn / s.count >= 0.9 && share(s) >= 0.05 && goesRound(s, hits, labels, near, w, h) >= (atFrame ? 0.6 : 0.8)
-        && isMark(read, s)) {
-        if (reaches(s, { hits, labels })) return 'across-the-product';
-        seen ??= atFrame ? 'at-the-frame' : 'on-the-ground';
-      }
-    }
+    const atFrame = (s: Sign) => s.x0 < 12 || s.y0 < 12 || s.x1 > w - 13 || s.y1 > h - 13;
+    const { marks, read, letGo: shade } = readMarks(raster, edges, least, near, near, (s, { hits, labels }) => Math.min(s.x1 - s.x0, s.y1 - s.y0) + 1 >= w * 0.03
+      && s.drawn / s.count >= 0.9 && share(s) >= 0.05 && goesRound(s, hits, labels, near, w, h) >= (atFrame(s) ? 0.6 : 0.8));
+    letGo ||= shade;
+    if (marks.some(s => reaches(s, read))) return { seen: 'across-the-product', letGo };
+    if (marks.length) seen ??= atFrame(marks[0]!) ? 'at-the-frame' : 'on-the-ground';
   }
-  const plate = plateSeen(raster, inside);
-  if (plate === 'label' || hasLetteringOverEdge(raster, inside)) return 'across-the-product';
-  return seen ?? (plate || hasDrawnInk(raster, inside) ? 'unsure' : null);
-}
-
-/** A part of the outline narrower than twice this may be a badge or letters it took in, or a strap, handle or cable. */
-const NARROW = 16;
-/** A piece of the outline this much smaller than the largest is looked at for itself. */
-const LOOSE = 0.08;
-
-/** The outline without its loose small pieces, without its narrow parts as well, and the share of it that is left then. */
-function readAgain(alpha: Uint8Array, w: number, h: number): { loose: Uint8Array; narrow: Uint8Array; body: number } {
-  const inside = alpha.map(v => v >= 16 ? 1 : 0), { labels, components } = labelComponents(inside, w, h, 8), most = components.reduce((m, c) => Math.max(m, c.pixels), 0);
-  const large = new Set(components.filter(c => c.pixels >= most * LOOSE).map(c => c.id)), body = dilate(erode(inside, w, h, NARROW), w, h, NARROW + 2);
-  const loose = alpha.map((v, i) => inside[i] && !large.has(labels[i]!) ? 0 : v), narrow = loose.map((v, i) => body[i] ? v : 0), filled = (a: Uint8Array) => a.reduce((n, v) => n + (v >= 16 ? 1 : 0), 0);
-  return { loose, narrow, body: filled(narrow) / Math.max(1, filled(loose)) };
-}
-
-/** What a photo without a learned logo shows on the raster the finder reads, also where the outline took a part of it in. */
-export function readLogo(grid: LogoRaster, alpha: Uint8Array, corners: Pick<ReturnType<typeof checkSourceCornerZonesEmpty>, 'reason'>): LogoSign | 'unsure' | null {
-  const { loose, narrow, body } = readAgain(alpha, grid.width, grid.height), sign = findLogoSign(grid, loose);
-  if (sign && sign !== 'unsure') return loose.some((v, i) => v !== alpha[i]) ? 'across-the-product' : sign;
-  const odd = corners.reason === 'detached-matte' || corners.reason === 'thinly-attached-matte';
-  // What the outline took in stays in the cut-out, wherever it stands. A strap is drawn as evenly as a badge, so away from an
-  // odd corner only writing counts, and a wire chair, which is narrow all over, is not read again.
-  const again = body >= (odd ? 0.5 : 0.85) ? findLogoSign(grid, narrow, !odd) : null;
-  return again && again !== 'unsure' ? 'across-the-product' : sign ?? (odd ? 'unsure' : null);
+  return { seen, letGo };
 }
 
 /** What a photo that no learned logo matched shows, and whether that holds it. `shared`: its folder did share a logo. */
 export function seeLogo(photo: { width: number; height: number; rgba: Uint8Array }, matte: Uint8Array, shared: boolean): { logoSeen: LogoSeen; holds: boolean } {
   const grid = localMethodWorkingSource(photo, LOGO_SIGN_EDGE);
+  const sign = findLogoSign(grid, resampleAlphaArea(matte, photo.width, photo.height, grid.width, grid.height));
+  const corners = checkSourceCornerZonesEmpty(photo, matte);
   // The corner reading takes any shade for ink, which holds most photos with a fall of light. Only what it says of the
   // outline is news here: a badge the product's own outline took in.
-  const corners = checkSourceCornerZonesEmpty(photo, matte);
-  const seen = readLogo(grid, resampleAlphaArea(matte, photo.width, photo.height, grid.width, grid.height), corners);
+  const inOutline = corners.reason === 'detached-matte' || corners.reason === 'thinly-attached-matte';
   // A folder that shares a logo explains its photos by it: there a filled corner holds as ever, and `logoSeen` says what else was seen.
-  // What is unsure is told to the person and stops nothing.
-  return { logoSeen: seen ?? (shared && !corners.empty ? 'filled-corner' : 'none'), holds: shared ? !corners.empty : seen !== null && seen !== 'unsure' };
+  return { logoSeen: sign ?? (inOutline ? 'unsure' : shared && !corners.empty ? 'filled-corner' : 'none'), holds: shared ? !corners.empty : sign !== null || inOutline };
 }
