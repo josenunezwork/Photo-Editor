@@ -14,18 +14,23 @@ Off: no part of the app starts a program at the desk yet. The app starts its Pyt
   its first use; so nobody waits for that.
 
 **What still may not happen.**
-- No program runs without the lock. At each start the Python tries to open a server and to list who uses this Mac. If either goes through, it closes itself in by the same rules (`desktop/python/ownlock.py`), tries again, and ends if it still can.
-- The packaging fails unless the packaged app runs a cell with every library, and refuses nine forbidden things with both holds, with the outer one alone and with its own alone, and does not open with neither.
+- No program runs without the lock. At each start the Python tries five forbidden things: to read the number of this Mac in the registry of devices, its name, and the words another process was started with; to open a server; and to list who uses
+  this Mac. If one goes through, it closes itself in by rules of its own (`desktop/python/ownlock.py`, `ownlock.sb`), tries all five again, and ends if one still goes through.
+- The packaging fails unless the packaged app runs a cell with every library, and refuses fifteen forbidden things with both holds, with the outer one alone and with its own alone. With neither, or with
+  a gap in the outer one, it must not open. A test runs the same fifteen without a lock, where every one goes through: so a refusal says something.
 - The app fetches nothing for its Python and writes nothing into itself. The packaging asks for its seal once more after all checks have run.
 - A library that changes its version without a changed line in `pinned.json` is refused.
 - No signing identity, no notary service and no way of publishing comes with this record.
 
-**The two holds do not lie over each other.** macOS closes a process in once; a second call is refused, whatever the first lock allows. So the Python's own hold is laid only where it finds itself open. Both read the same `lock.sb`: a gap in those
-rules is a gap in both. And both stand on a way of macOS that Apple does not document for others.
+**How the two holds differ.** `sandbox-exec` lays the outer one before Python starts, by `lock.sb`; it has to let Python itself start. The Python lays its own by `ownlock.sb`, which is a text of its own: it refuses by name what must not go through, for
+`deny default` does not cover everything, and starting any program, this Python too, is among it. They do not lie over each other: macOS closes a process in once and refuses a second call. So its own is laid only where nothing closed the process in. Where the
+outer one holds with a gap that the five tries find, the desk does not open; a gap that they do not try stays open. Both stand on the same way of macOS, which Apple does not document for others.
 
 **scikit-image is gone**, 44 MB on the disk with what only it needs. `cg` never used it. Two saved programs did, for changes between RGB, Lab and HSV, which OpenCV does too: on random colors the way back differs by less than a tenth of one step of 255.
 
-**What was measured.** @@MEASURED@@
+**What was measured.** One Mac with 30 cores. The packaged app takes 642 MB on the disk, 421 without the Python and its code; as a ZIP 256 MB against 181, as a disk image 241. In an app whose signatures this Mac had never seen the Python was
+ready after 0.5 s and the first program done after 1.0 s; later 0.3 and 0.7 s. While the Mac was very busy the same took 11 and 13 s the first time. The quiet start took under 5 s in the background class. The app's check was whole in a folder with spaces,
+on a read-only disk image and after a move, and its seal was whole afterwards.
 
 **Known and left open.**
 - Signing with a Developer ID is written for and was never tried: there is no identity. Without one, the Python needs an exception so that it may load its own libraries (`desktop/python/adhoc.entitlements`); with one it gets none, and that this is

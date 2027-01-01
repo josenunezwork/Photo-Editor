@@ -147,8 +147,8 @@ Without that Python the tests are skipped and say so; with `PYDESK_REQUIRED=1` t
 The packaged app carries the same Python (`Contents/Resources/python`, with `LICENCES.txt`) and the code of the desk (`Contents/Resources/pydesk`):
 `scripts/packDeskPython.mjs` lays both down and signs every program and library before the app is signed around them. To change a version, change its line in
 `python/pinned.json` (address, length, SHA-256); every Mac then makes a new Python beside the old one. The app needs an Apple chip and macOS 15, because its
-libraries do. Its smoke runs a cell with every library, and tries the lock with either of its two holds taken away. After an install the app starts this Python once
-by itself, while nobody is at the Mac (`src/warmPython.ts`), because the first start is slow.
+libraries do. Its smoke runs a cell with every library, and tries the lock with either of its two holds taken away (`scripts/pydesk/lockTried.ts`). After an install the app starts this Python once
+by itself, while nobody is at the Mac (`src/warmPython.ts`), because the first start can take seconds.
 
 Signing with a Developer ID is written for and was never tried: name it as `mac.identity` in `electron-builder.yml`, set `hardenedRuntime: true` (Electron then needs
 its own exceptions, which are not written), and let `packageEnv` in `scripts/packagePlan.mjs` pass what the keychain needs.
