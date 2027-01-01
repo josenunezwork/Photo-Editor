@@ -10,6 +10,7 @@
     "ask": "node desktop/scripts/ask/start.mjs",
     "ask:way": "node desktop/scripts/ask/start.mjs way",
     "desk:models": "vite-node desktop/scripts/askHarness/deskModelsCli.ts --",
+    "desk:edges": "vite-node desktop/scripts/askHarness/fineEdge/bringEdgeNetworksCli.ts --",
     "photos:judge": "vite-node scripts/photoJudge/cli.ts",
     "app:drive": "vite-node scripts/drive/cli.ts",
     "app:walk": "nice -n 10 vite-node scripts/drive/walk/cli.ts",
