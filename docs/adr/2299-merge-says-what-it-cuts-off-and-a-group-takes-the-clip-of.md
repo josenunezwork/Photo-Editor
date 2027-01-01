@@ -1,4 +1,4 @@
-# ADR 2298 — Merge says what it cuts off, and a group takes the clip of its layers
+# ADR 2299 — Merge says what it cuts off, and a group takes the clip of its layers
 
 Draft, proposed on 28 December 2026 by the lane that built it; brought up to today's code on 31 December, at the owner's request.
 
