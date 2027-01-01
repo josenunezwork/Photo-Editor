@@ -345,6 +345,86 @@ case('same', 'three unlike photos', small_set, lambda s: cg.same(cg.photos(s.nam
 case('usual', 'three unlike photos', small_set, lambda s: cg.usual(cg.photos(s.names)), checks(('the size that all have', lambda s, out: tuple(out.size) == (1000, 800)), ('no photo twice', lambda s, out: not out.twice)))
 case('sheet', 'three photos', small_set, lambda s: cg.sheet(cg.photos(s.names), columns=3), checks(('about three to one', lambda s, out: 2 < out.shape[1] / out.shape[0] < 5), ('not empty', lambda s, out: np.asarray(out)[..., :3].std() > 10)))
 
+
+def lit_set():
+    some = []
+    for n, (kind, light) in enumerate((('ball', 'left'), ('vessel', 'right'), ('box', 'left'))):
+        name = f'bench-lit-{n}.png'
+        cg.save(scene(kind, 'plain', h=800, w=1000, by=0.7, shadow=0.5, light=light).img, name)
+        some.append(name)
+    return Scene(names=some)
+
+
+def judge_one_side(s, out):
+    ways = []
+    for one in out:
+        img = np.asarray(one.img)[..., :3].astype(int)
+        thing = cv2.dilate((img.max(2) - img.min(2) > 45).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+        dark = np.where(thing, 0, np.maximum(0, np.array([244, 241, 236]) - img).max(2) > 3)
+        ways.append(int(np.sign(np.nonzero(dark)[1].mean() - np.nonzero(thing)[1].mean())) if dark.any() and thing.any() else 0)
+    return checks(('all three are made', lambda *_: len(out) == 3), ('all shadows to one side', lambda *_: len(set(ways)) == 1 and ways[0] != 0))(s, out) | {'note_more': f'sides {ways}'}
+
+
+case('same', 'photos lit from unlike sides', lit_set, lambda s: cg.same(cg.photos(s.names), ground='#f4f1ec', size=(1000, 1000), fills=0.5, foot=0.8), judge_one_side)
+
+# ---- what joins two tools ----
+
+
+def arc_laid(s):
+    arc = cg.text_on_arc('MADE BY HAND', 200, 40)
+    return cg.lay(arc, s.img, at=((800 - arc.shape[1]) // 2, (600 - arc.shape[0]) // 2))
+
+
+def judge_arc(s, out):
+    ys, xs = np.nonzero(np.asarray(out)[..., :3].max(2) < 100)
+    far = np.hypot(xs - 399.5, ys - 299.5)
+    return checks(('the letters lie on the circle', lambda *_: len(far) > 0 and abs(np.median(far) - 200) < 12))(s, out) | {'note_more': f'{np.median(far):.0f} of 200 from the middle'}
+
+
+case('text_on_arc', 'laid round the middle of a page', lambda: Scene(img=rgba(np.ones((600, 800, 3), np.float32) * 0.95)), arc_laid, judge_arc)
+
+
+def on_own_page(s):
+    s.page = rgba(ground('gradient', *s.cover.shape))
+    return cg.shadow(s.page, cg.cutout(s.img, mask=s.cover), ground=s.page)
+
+
+def judge_there(s, out):
+    solid = cv2.erode(s.cover, np.ones((9, 9), np.uint8)) > 0.99
+    off = float(np.abs(np.asarray(out).astype(int) - getattr(s, 'want', s.img))[solid].mean())
+    return {'score': max(0, 100 - 4 * off), 'note': f'the thing is off by {off:.1f} of 255'}
+
+
+def after_recolor(s):
+    cut, s.want = cg.cutout(s.img, mask=s.cover), np.asarray(cg.recolor(s.img, s.cover, '#2f5fb5'))
+    return cg.shadow(s.want, cut, ground=s.want)
+
+
+case('shadow', 'the page was given as the photo, too', lambda: scene('vase', 'plain'), on_own_page, judge_there)
+case('shadow', 'a page of the color of the thing was given as the photo, too', lambda: scene('ball', 'plain', color='#f2f0ea'), on_own_page, judge_there)
+case('shadow', 'the recolored photo and the cut-out of the old one', lambda: scene('ball', 'plain'), after_recolor, judge_there)
+
+
+# ---- what code says of a finished picture ----
+def said_of_thing(change, keeps=True):
+    def call(s):
+        said = cg.check.thing(s.img, change(s), s.cover, keeps_color=keeps)
+        return [bool(said.ok), str(getattr(said, 'why', said))[:150]]
+    return call
+
+
+def patched(s, size=70):
+    made, (x0, y0, x1, y1) = s.img.copy(), box_of(s.cover)
+    x, y = (x0 + x1) // 2, (y0 + y1) // 2
+    made[y:y + size, x:x + size, :3] = (60, 150, 70)
+    return made
+
+
+for name, change, keeps, is_good in (('a green patch on it', patched, True, False), ('a green patch on a recolored one', lambda s: patched(Scene(img=np.asarray(cg.recolor(s.img, s.cover, '#2f5fb5')).copy(), cover=s.cover)), False, False),
+                                     ('untouched', lambda s: s.img, True, True), ('well recolored', lambda s: cg.recolor(s.img, s.cover, '#2f5fb5'), False, True)):
+    for kind in ('shoe', 'box'):
+        case('check.thing', f'{kind}, {name}', lambda kind=kind: scene(kind, 'plain', shadow=0.4, print_on=kind == 'box'), said_of_thing(change, keeps), lambda s, out, is_good=is_good: {'score': 100 * (out[0] == is_good), 'right': out[0] == is_good, 'note': out[1] if out[0] != is_good else ''})
+
 # ---- odd pictures and wrong calls: each tool on each ----
 H, W = 48, 64
 
