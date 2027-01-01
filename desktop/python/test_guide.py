@@ -1,4 +1,5 @@
 """The page tells whoever writes a program all that cg can do, and only what it can. Run: desktop/python/test.sh"""
+import ast
 import inspect
 import re
 import unittest
@@ -9,23 +10,22 @@ from cg.layers import Doc
 from guide import guide
 
 
-def taken(call):
-    """How many values a call must have, and what it says of the others."""
-    values = list(inspect.signature(call).parameters.values())
-    return sum(one.default is one.empty for one in values if one.name != 'self'), {one.name: one.default for one in values if one.default is not one.empty}
+def is_as_told(call, function):
+    """Whether what a call gives by its place is called so, and what it says of the others is what they are without a word; for one that is None then it may show a value."""
+    of = {name: one.default for name, one in inspect.signature(function).parameters.items() if name != 'self'}
+    made = ast.parse(call, mode='eval').body
+    shown = [one.id for one in made.args] == list(of)[:len(made.args)]
+    return shown and all(one.arg in of and (of[one.arg] is None or not isinstance(one.value, (ast.Constant, ast.Tuple)) or ast.literal_eval(one.value) == of[one.arg]) for one in made.keywords)
 
 
 class Guide(unittest.TestCase):
     pages = guide(cg), guide(cg, True)
 
     def test_every_call_on_the_page_is_there_with_these_options(self):
+        # That each of them runs as it stands there is held by scripts/askHarness/pyDeskPage.test.ts.
         calls = re.findall(r'(?:^|(?<=\. ))(cg|page)\.(\w+)\(((?:[^()"]|"[^"]*"|\([^()]*\))*)\)(?= ->|: a view| lays)', self.pages[0], re.M)
         self.assertGreater(len(calls), 20)
-        for of, name, given in calls:
-            with self.subTest(call=f'{of}.{name}'):
-                room = {}
-                exec(f'def said({given}): pass', room)
-                self.assertEqual(taken(room['said']), taken(getattr(cg if of == 'cg' else Doc, name)))
+        self.assertEqual([f'{of}.{name}({given})' for of, name, given in calls if not is_as_told(f'{of}.{name}({given})', getattr(cg if of == 'cg' else Doc, name))], [])
 
     def test_all_that_the_package_gives_out_is_on_the_page(self):
         checks = next(line for line in self.pages[0].splitlines() if line.startswith('cg.check: ')).split(':')[1].split('.')[0].split(', ')

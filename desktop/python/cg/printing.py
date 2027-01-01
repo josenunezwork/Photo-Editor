@@ -41,6 +41,7 @@ def _share(corners, at):
 def print_on(img, mark, face, on=None, size='medium', at=None, in_front=None, ground=None, anyway=False):
     """cg.print_on(img, mark, face, on=None, size="medium", at=None, in_front=None, ground=None, anyway=False) -> a logo, or words from cg.text, printed on a thing along its slant, curve and folds.
     face: four corners clockwise from the top left, or six for a round body; on="cloth" for a free piece of cloth.
+    ground="stays" keeps the white ground of a logo; anyway=True: it is meant to lie over an edge, a zip or lettering.
 
     face may also be a place. The six are top left, top middle, top right, bottom right, bottom middle, bottom left of the body without its handle; the middle ones lie on the front edge, where it bows towards you.
     size: "small", "medium", "large", or its width in pixels; at=(x, y): where its middle goes, else the middle of the face; in_front: the mask of what lies over that place.

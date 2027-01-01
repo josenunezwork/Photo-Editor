@@ -23,7 +23,18 @@ it('keeps the last stages where an answer leaves them out, and puts new ones whe
   expect(codes(rewritten(block(cut.code), PROGRAM, 2))).toEqual([OPEN, cut, LAY, END].map(({ code }) => code));
   expect(codes(rewritten(block('c = 5'), PROGRAM, 2))).toEqual([OPEN.code, CUT.code, '# stage: lay\nc = 5', END.code]);
   expect(codes(rewritten(block(`${light.code}\n${END.code}`), PROGRAM, 3))).toEqual([OPEN, CUT, LAY, light, END].map(({ code }) => code));
+  expect(codes(rewritten(block('a = 9'), PROGRAM, 0))).toEqual(['# stage: open\na = 9', CUT.code, LAY.code, END.code]);
+  // The first is new and stands where the fault shows, not before the one that is known; what lies between stays.
+  expect(codes(rewritten(block(`${light.code}\n${END.code}`), PROGRAM, 1))).toEqual([OPEN, light, LAY, END].map(({ code }) => code));
   expect(rewritten('nothing', PROGRAM, 2)).toBeNull();
+});
+
+it('keeps a stage that an answer leaves out in the middle, unless a new one stands in its place', () => {
+  const cut = stage('cut', 'b = 7'), light = stage('light', 'd = 4'), last = stage('give', 'cg.finish(2 * c)');
+  const made = rewritten(block(`${cut.code}\n${END.code}`), PROGRAM, 3)!;
+  expect([codes(made), made[2] === LAY]).toEqual([[OPEN, cut, LAY, END].map(({ code }) => code), true]);
+  expect(codes(rewritten(block(`${cut.code}\n${light.code}\n${END.code}`), PROGRAM, 3))).toEqual([OPEN, cut, light, END].map(({ code }) => code));
+  expect(codes(rewritten(block(`${cut.code}\n${last.code}`), PROGRAM, 3))).toEqual([OPEN, cut, LAY, last].map(({ code }) => code));
 });
 
 it('shows a part that went on after a look under a line of its own, and knows it again', () => {

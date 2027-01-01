@@ -24,6 +24,7 @@ def _mixed(thing, ground):
 def lay(cut, ground, at=None, scale=1):
     """cg.lay(cut, ground, at=None, scale=1) -> the cut-out on a ground. Without at it stays where it stood, on a ground as large as its photo.
     at=(x, y): where the upper left corner of the thing's own box goes; scale=0.5: half as large. It casts no shadow.
+    Words go onto a picture the same way: cg.lay(title, img, at=(x, y)).
 
     cut is what cg.cutout gave, also after a change of its colors, or any other picture on clear ground; ground is a picture. No rim of the old ground comes along, and what reaches over the new one is cut off.
     The result has .ok and .why: whether color of the old ground is left on the thing's rim."""

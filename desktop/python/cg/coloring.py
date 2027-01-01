@@ -49,10 +49,10 @@ def match(img, like, thing=None, light=1, color=1):
 
 @told
 def relight(img, by=None, white=None, warmer=None):
-    """cg.relight(img, by=None, white=None, warmer=None) -> a dark photo as light as photos are. by: -1 to 1.
+    """cg.relight(img, by=0.3, white=None, warmer=None) -> the photo a little lighter. by: -1 to 1; by=None makes a dark photo as light as photos are, and is an error on one that is light already.
     white=(x0, y0, x1, y1): a place that is white in truth; the lamp's color goes from all of the picture with it.
 
-    by=0.3 is a little lighter. Nothing burns out, and colors keep their hue. Such a place is paper or a wall. warmer: -1 to 1, below 0 is cooler. The result has .ok and .why."""
+    Nothing burns out, and colors keep their hue. Such a place is paper or a wall. warmer: -1 to 1, below 0 is cooler. The result has .ok and .why."""
     img = picture(img)
     height, width = img.shape[:2]
     args = {'by': number_or_none(by, -1, 1, 'by'), 'warmer': number_or_none(warmer, -1, 1, 'warmer'), 'white': None if white is None else place(white, (height, width), 'white')}

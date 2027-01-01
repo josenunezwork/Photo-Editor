@@ -12,8 +12,8 @@ HOLDS = """What holds
 - A picture is a numpy array (height, width, 4), RGBA, uint8, not BGR. A mask is (height, width), float 0 to 1. A place is (x0, y0, x1, y1) in the picture's own pixels, as the rulers of the views show them; arrays are indexed [y, x].
 - np, cv2 and cg are imported. PIL, skimage, scipy and psd_tools are there as you know them. cg does only what stands below; do the rest with them.
 - Photos open by name: cg.open("mug.jpg"). Other given files (a list, a logo, a font) lie in ../given. Fonts go by family name, such as "Avenir Next".
-- Every file the program saves goes to the person; a name that begins with _ stays behind.
-- Every result of cg has .ok and .why: what the tool itself found against its own work. Where .ok is False and you have another way, take it; else say it in the note.
+- The person gets what cg.finish is given, and with it any layered file that was saved and any file that the note names.
+- What cg.cutout, cg.lay, cg.shadow, cg.clear, cg.recolor, cg.relight, cg.match, cg.write_on, cg.print_on and cg.sticker give has .ok and .why: what the tool itself found against its own work. Where .ok is False and you have another way, take it; else say it in the note. Ask no other result for .ok.
 - Errors: cg.WrongCall (it comes with the function's help), cg.NothingFound, cg.NoFinder (this Mac finds nothing by words).
 
 What decides whether it is right
@@ -35,7 +35,8 @@ Seeing
 
 Making
 {lay}
-cg.shadow(img, cut, kind=None, ground=None, at=(0, 0), to_right=None, softer=1, strength=None) -> the shadow as a layer, black and see-through, as large as img; with ground (a color or a picture) the finished picture: ground, shadow, thing. img is the photo that the thing stands in. kind: "own", the one in the photo; "contact", only where it touches; "floor" or "wall", a new cast one (to_right -2 to 2, softer 0.1 to 10, strength 0 to 1). Without kind: its own, else a soft one on the floor.
+cg.shadow(img, mask=cut, kind=None, ground=None, at=(0, 0), to_right=None, softer=1, strength=None) -> the shadow as a layer, black and see-through, as large as img; with ground (a color or a picture) the finished picture: ground, shadow, thing, and at is where the upper left corner of img comes to lie on it. img is the photo that the thing stands in. kind: "own", the one in the photo, or cg.NothingFound; "contact", only where it touches; "floor" or "wall", a new cast one. Without kind: its own, else a soft one on the floor. to_right (-2 to 2) goes with "floor" and "wall", softer (0.1 to 10) with "floor" alone, strength (0 to 1) with all but "own".
+A thing made larger or smaller: small = cg.lay(cut, clear, at=(x, y), scale=0.5) on a page that is all see-through, then cg.shadow(small, mask=small, kind="floor", ground=ground).
 cg.clear(img, mask, shadow=True) -> the picture without what the mask holds and without its soft shadow. The mask holds all of the thing, and its mirror image where it throws one. shadow=False changes nothing farther than 4 pixels away: for letters or a mark. Where .ok is False the place shows: fill it yourself from the ground on both sides, each row from its own row, and look at it enlarged before you build on it.
 {recolor}
 {relight}
@@ -63,7 +64,7 @@ Files
 """
 FOOT = """
 How to write
-- One program, 180 seconds. First cg.goals([...]): what a person must be able to see in the finished picture, in plain sentences. Last cg.finish(result, note): a picture, the name of a saved file, or a list of them; the note tells the person what was done and what is not as they wished. Print what you measured.
+- One program, 180 seconds. First cg.goals(["the mug stands whole", "the ground is plain white"]): what a person must be able to see in the finished picture, in plain sentences. Last cg.finish(result, note): a picture, the name of a saved file, or a list of them; the note tells the person what was done and what is not as they wished. Print what you measured.
 - cg.look("what I want to see") stops the program: you get the views and the prints of that part, every name stays, and you write how it goes on. Each look costs the person about 20 seconds, and there are six. It pays where only eyes can tell and the rest hangs on it: a filled place on ground that is not plain, fur or thin parts of a cut-out, a recolored part, a choice between two ways. Show the place enlarged, zoom 3 or 4, not the whole. Sizes, places and words you measure instead.
 - Answer with one ```python block and nothing after it.
 """
@@ -73,7 +74,8 @@ Stages
 - So what is settled goes into early stages, such as opening and cutting out, and what you will try in several ways into late ones. Give each result a name of its own, and do not change in place what an earlier stage made.
 - What cg asks of the app, such as a cut-out, a shadow or words, is kept by what went in: the same call costs nothing the second time, in any stage and in any run into this folder.
 - One stage has 180 seconds of its own work. The app's work for it does not count.
-- cg.goals([...]) in the first stage says in plain sentences what must be true at the end, cg.finish(result, note) in the last one hands over. Code can measure only a goal on a plain ground or on a thing that stays as it was, and only where that thing kept its place; it says what it checked. The others are for your own eyes.
+- Here the person also gets all else that the program saves; a name that begins with _ stays behind.
+- cg.goals in the first stage says in plain sentences what must be true at the end, cg.finish(result, note) in the last one hands over. Code can measure only a goal on a plain ground or on a thing that stays as it was, and only where that thing kept its place; it says what it checked. The others are for your own eyes.
 - cg.look is for a writer who is answered while the program waits. Yours ends its stage there and goes on with the next: open the views after the run. What only the person knows, ask them yourself.
 """
 

@@ -23,9 +23,15 @@ export function rewritten(answer: string, before: readonly ProgramStage[], shown
   const only = stageIn(answer, before[shownAt]!)!;
   if (before.length === 1) return stagesFrom(only.code, before);
   const isNamed = stagesOf(code).some(isNamedStage), made = stagesFrom(isNamed ? code : only.code, before);
-  const at = made.map(({ title }) => before.findIndex((one) => one.title === title)), known = at.findIndex((n) => n >= 0);
-  // New stages before the first that is known stand in the place of the one where the fault shows.
-  const from = known === 0 ? at[0]! : Math.min(shownAt, ...at.filter((n) => n >= 0)), last = Math.max(from, ...at);
-  // An answer that ends before the handing over left the last stages out because they stay.
-  return [...before.slice(0, from), ...made, ...(/\bcg\.finish\(/u.test(code) ? [] : before.slice(last + 1))];
+  const isLast = ({ code: own }: ProgramStage): boolean => /\bcg\.finish\(/u.test(own);
+  const at = made.map((stage) => { const known = before.findIndex(({ title }) => title === stage.title); return known < 0 && isLast(stage) ? before.length - 1 : known; });
+  // New stages before the first that is known stand where the fault shows.
+  const out = [...before.slice(0, at[0]! >= 0 ? at[0]! : Math.min(shownAt, ...at.filter((n) => n >= 0)))];
+  let next = out.length;
+  for (const [n, stage] of made.entries()) {
+    const known = at[n]!;
+    // What an answer leaves out stays. A new stage takes the place of one.
+    if (known >= next) { out.push(...before.slice(next, known), stage); next = known + 1; } else { out.push(stage); if (known < 0) next = Math.min(next + 1, ...at.slice(n).filter((one) => one >= next)); }
+  }
+  return made.some(isLast) ? out : [...out, ...before.slice(next)];
 }

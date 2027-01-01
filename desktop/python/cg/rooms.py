@@ -34,6 +34,11 @@ class Room:
     why: str
 
 
+def margin_of(size):
+    """How many pixels are left free around a place where nobody says it. `size`: height and width."""
+    return math.floor(min(size) * MARGIN + 0.5)
+
+
 def _cell_of(size):
     return max(1, max(size) / CELLS)
 
@@ -153,7 +158,7 @@ def _size(value):
 
 @told
 def free_room(img, keep=None, size=None, many=5, corners=False, margin=None):
-    """cg.free_room(img, keep=None, size=None, many=5, corners=False, margin=None) -> the calmest free places of that size, best first, each with .box and .busy. keep: masks or places that none may touch.
+    """cg.free_room(img, size=(300, 100), keep=None, many=5, corners=False, margin=None) -> the calmest free places of that size, best first, each with .box and .busy. keep: masks or places that none may touch.
 
     .box is (x0, y0, x1, y1), and .why says where it lies. .busy: near 0.1 for a bare wall, 0.35 for a carpet, over 0.5 where leaves, print or a thing are to be seen.
     size: (width, height) in pixels, or the picture that is to be laid there; cg.text_size tells it of words.
@@ -164,7 +169,7 @@ def free_room(img, keep=None, size=None, many=5, corners=False, margin=None):
     if not (1 <= wide <= width and 1 <= high <= height):
         raise WrongCall(f'size {wide} by {high} does not fit into a picture {width} wide and {height} high.')
     many = int(number(many, 1, 50, 'many'))
-    room = math.floor(min(width, height) * MARGIN + 0.5) if margin is None else int(number(margin, 0, min(width, height) / 2, 'margin'))
+    room = margin_of((height, width)) if margin is None else int(number(margin, 0, min(width, height) / 2, 'margin'))
     kept = _kept(keep, (height, width))
     places, found = _free(kept, wide, high, room, corners), []
     if not len(places):

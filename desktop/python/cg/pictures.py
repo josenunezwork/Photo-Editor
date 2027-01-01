@@ -131,7 +131,7 @@ def _in_srgb(image):
 
 @told
 def open(name):
-    """cg.open(name) -> the picture, upright and in sRGB.
+    """cg.open(name) -> the picture, upright and in sRGB; of a layered file its flat picture.
 
     It is a numpy array (height, width, 4), RGBA, uint8, of a file the person gave, such as "mug.jpg", or of one that the program saved."""
     if not isinstance(name, str):

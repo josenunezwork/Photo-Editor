@@ -133,9 +133,11 @@ export async function openResultEye({ env, folder, photos: files, signal: until,
     const out: Finding[] = [];
     for (const one of findings) {
       const size = sizes[one.picture], at = one.at && size ? within(one.at, size) : null;
-      if (!at || !size) { out.push({ ...one, at: null }); continue; }
+      // What an eye doubts can come from any stage: where nothing tells which, the last stands for it, so that it is written again.
+      const named = (stage: number | null): number | null => stage ?? (one.by === 'eye' && made.stages.length ? made.stages.length - 1 : null);
+      if (!at || !size) { out.push({ ...one, at: null, stage: named(one.stage) }); continue; }
       const { said } = await glance(`stages_at(${JSON.stringify(size)}, ${JSON.stringify(seen)}, ${JSON.stringify([at])}, ${JSON.stringify(photoNames)})`), by = Array.isArray(said) && Array.isArray(said[0]) ? said[0] as number[] : [];
-      out.push({ ...one, at, stage: blamed(one.stage, by) });
+      out.push({ ...one, at, stage: named(blamed(one.stage, by)) });
     }
     return out;
   };

@@ -107,6 +107,15 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect(redos).toEqual([[1, []], [0, ['It is seen.']], [0, ['It is seen.']]]);
   });
 
+  it('writes again for whatever the look sends back, also where the place is as in the photo and no stage is named', async () => {
+    const back = (at: readonly number[] | null) => (nth: number): string => (nth <= 2 ? JSON.stringify({ answers: [{ q: 'wish', see: 'It was to be red there.', grade: 'back', at }] }) : fine);
+    const redos = await Promise.all([[80, 20, 110, 60], null].map(async (at) => {
+      const { record } = await go({ program: () => block([ONE, TWO, THREE].join('\n').replace(/^# stage.*\n/gmu, '')), look: back(at), redo: () => block([ONE, TWO.replace('= 90', '= 20'), THREE].join('\n').replace(/^# stage.*\n/gmu, '')), compare: better }, { redoFor: 'look' });
+      return record.redos.map(({ isKept }) => isKept);
+    }));
+    expect(redos).toEqual([[true], [true]]);
+  });
+
   it('shows whoever looks the foot and the rim of what stands on a plain ground', async () => {
     const { asked } = await go({ program: () => block('page = np.full((400, 400, 4), 240, np.uint8); page[..., 3] = 255\npage[100:300, 120:260, :3] = np.random.default_rng(1).integers(0, 120, (200, 140, 3))\ncg.finish(page)'), look: () => fine });
     const { said } = asked.find(({ about }) => about === 'look')!, close = said.flatMap((one, n) => (typeof one === 'string' && one.includes('of thing 1') ? [said[n + 1]] : []));

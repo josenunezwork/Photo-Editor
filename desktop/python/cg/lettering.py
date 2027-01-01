@@ -57,7 +57,7 @@ def _lines(tool, words, size, color, font, bold, align, gap=0, width=None, heigh
 
 @told
 def paragraph(words, width, size=None, color='#000000', font='Helvetica', bold=False, align='left', line_gap=0, height=None):
-    """cg.paragraph(words, width, size=None, color="#000000", font="Helvetica", bold=False, align="left", line_gap=0, height=None) -> the words in lines no wider than width; height in the place of size fits them into width by height.
+    """cg.paragraph(words, width, size, color="#000000", font="Helvetica", bold=False, align="left", line_gap=0) -> the words in lines no wider than width; height=200 in the place of size fits them into width by height.
 
     It is a picture just as large as their ink, clear around it. align: "left", "center" or "right"; line_gap: pixels more, or below 0 fewer, between two lines. A line break in words begins a new line.
     Lay it on a picture by its alpha, or into a file with doc.add: there it stays one text, with its lines, their alignment and their gap."""
@@ -113,7 +113,7 @@ def _plate(wide, high, radius, color):
 
 @told
 def plate(words, size=None, color='#000000', shape='plate', ink=None, font='Helvetica', bold=True):
-    """cg.plate(words, size=None, color="#000000", shape="plate", ink=None, font="Helvetica", bold=True) -> words on a plate: "plate", "pill" or "round".
+    """cg.plate(words, size, color="#000000", shape="plate", ink=None, font="Helvetica", bold=True) -> words on a plate: "plate", "pill" or "round".
 
     color is that of the plate, which is as large as the words need; "plate" has corners a little round, and on "round", a badge, the words break into the lines that need the smallest circle.
     ink: the color of the letters, else black or white, whichever stands out more. In the place of words and size what cg.text or cg.paragraph gave may stand, in its own ink.

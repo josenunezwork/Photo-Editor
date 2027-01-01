@@ -8,20 +8,21 @@ was written again. The look at the end read sizes off a ruler, doubted what a pi
 
 **What may now happen.**
 - The guide is a page of its own, a little over a third of its length before. Each function has one line on it, the first paragraph of its own help; the rest of the help comes with a wrong call. A function that the page
-  does not name is told under "More", so none is lost. `cg.shadow` and `cg.clear` stand in the page itself until their help begins so.
+  does not name is told under "More", so none is lost. A test takes every call out of the page and runs it as it stands there. `cg.shadow` and `cg.clear` stand in the page itself until their help begins so.
 - `cg.free_room` leaves 5 % of the shorter side free around a place, where it was 3 %.
 - On a plain ground code finds what stands there, and each thing's place in its photo by its outline or, where things overlap, by its points: also when it was sized, turned left to right or cut off. The look is told
   the size of each thing whose photo is known, and sees the foot and the most mixed piece of rim of the three largest, beside their photos.
-- A thing that the edge cuts off though its photo shows it whole is found by code and written again. Words nearer than 3 % to an edge, and two things that run into each other by less than 3 %, are places to look at and no verdict.
-- After the result was checked the writer gets the whole program and may write anew from any stage on. The stages before that stay in memory. After a crash it is still the one stage.
+- That the edge cuts a thing off though its photo shows it whole, that words stand nearer than 3 % to an edge, and that two things run into each other by less than 3 % are told to the look as facts, beside the wish.
+- After the result was checked the writer gets the whole program and may write anew from any stage on. The stages before that stay in memory. A stage that an answer leaves out stays. After a crash it is still the one stage.
+- Whatever the look sends back is written again. Where nothing tells the stage, the last stands for it.
 
 **What still may not happen.**
 - A small remark at the first glance starts no rewrite unless it names a place smaller than a quarter of the picture. It is told.
-- A sign is never held against a result by itself, and no size is told of a thing whose photo is not known: its shadow might be counted in.
+- Such a fact starts no rewrite by itself: a wish may ask for a thing that steps in from the edge. And no size is told of a thing whose photo is not known: its shadow might be counted in.
 
 **What was decided on the way.**
 - "Nearer than 3 %" counts against the height at the top and the foot of a picture, and against the shorter side at its left and right. Counted against the shorter side everywhere, it missed each of the three logos
-  on tall pages that it was made for; counted against the width of wide sheets, it spoke four times without need.
+  on tall pages that it was made for; counted against the width of wide sheets, it spoke four times without need. What `cg.free_room` leaves by itself is always enough.
 - Two boxes may overlap at a corner where neither thing is: both must have pixels there.
 - The first picture that a stage left is held against the given photo of the same size. Where there is none, that stage made the place.
 

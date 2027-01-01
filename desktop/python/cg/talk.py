@@ -42,7 +42,7 @@ def look(what):
 @told
 def finish(result, note=''):
     """cg.finish(result, note) ends the work. result is a picture, the name of a saved file, or a list of them: hand over what was asked and nothing else, and no overview sheet.
-    Every file the program saves goes to the person; a name that begins with _ stays behind. The note tells the person what was done and what is not as they wished."""
+    Any layered file that was saved, and any file that the note names, goes along. The note tells the person what was done and what is not as they wished."""
     desk = link.here()
     some = list(result) if isinstance(result, (list, tuple)) else [result]
     if not some:

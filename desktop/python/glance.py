@@ -13,6 +13,7 @@ from scipy import ndimage
 import cg
 import standing
 from cg import check
+from cg.rooms import margin_of
 
 MOST_PLACES, CHANGED, FAR, STAGE_CHANGED = 4, 14, 22, 5
 PLAIN_FROM, CUT_FROM = 0.6, 0.9
@@ -116,19 +117,21 @@ def _cut_off(seen):
             continue
         mask, sides = seen.masks[one.photo], [side for side, is_on in zip(SIDES, standing.touches(one.box, seen.img.shape[:2])) if is_on]
         if sides and not any(standing.touches(cg.edges.box_of(mask), mask.shape)):
-            faults.append(check.Fault('cut off', f'The {" and the ".join(sides)} edge of the picture cuts off the thing at {_at(one.box)}, though {one.photo} shows all of it: lay it so that all of it is inside.', one.box))
+            faults.append(check.Fault('cut off', f'The {" and the ".join(sides)} edge of the picture cuts off the thing at {_at(one.box)}, though {one.photo} shows all of it. Whether that was wanted, the wish says.', one.box))
     return check.Result(not faults, '', {}, tuple(faults))
 
 
 def _near_edge(seen):
-    """Words or a mark with hardly any air, counted against the height at the top and the foot, and against the shorter side at the left and the right. What touches the edge may be meant to run over it."""
+    """Words or a mark with hardly any air, counted against the height at the top and the foot, and against the shorter side at the left and the right. What touches the edge may be meant to run over it. As much air as cg.free_room leaves by itself is enough."""
     height, width = seen.img.shape[:2]
     beside = min(height, width)
+    # The boxes are found in a smaller picture.
+    enough = margin_of((height, width)) - int(np.ceil(max(height, width) / standing.LONG)) + 1
     faults = []
     for one in seen.parts:
         x0, y0, x1, y1 = one.box
         share, air, side = min((by / of, by, side) for by, of, side in zip((x0, y0, width - x1, height - y1), (beside, height) * 2, SIDES))
-        if one.kind == 'mark' and not any(standing.touches(one.box, (height, width))) and share < NEAR_EDGE and (x1 - x0) * (y1 - y0) < LARGEST_MARK * height * width:
+        if one.kind == 'mark' and not any(standing.touches(one.box, (height, width))) and share < NEAR_EDGE and air < enough and (x1 - x0) * (y1 - y0) < LARGEST_MARK * height * width:
             faults.append(check.Fault('near edge', f'Words or a mark at {_at(one.box)} stand only {air} pixels from the {side} edge, {share:.1%} of its {"height" if side in ("top", "bottom") else "shorter side"}.', one.box))
     return check.Result(not faults, '', {}, tuple(faults))
 
@@ -153,16 +156,16 @@ CHECKS = {
     'not_empty': lambda seen: check.not_empty(seen.img, *seen.photos.values()) if seen.photos else None,
     'ground': lambda seen: check.ground(seen.photos[seen.source], seen.img, seen.thing) if seen.says(PLAIN) and not seen.says(LAID) and seen.thing is not None else None,
     'thing': lambda seen: check.thing(seen.photos[seen.source], seen.img, seen.thing) if seen.says(KEPT) and not seen.says(LAID) and not LAID.search(seen.wish) and not seen.is_turned and not turns_thing([seen.wish, *seen.goals]) and seen.thing is not None else None,
-    'cut_off': _cut_off,
 }
-# These say where to look and are no verdict: the eye hears them as places, and they are never held against a result by themselves.
+# These say where to look and are no verdict: the eye hears them as places, beside the wish, and they are never held against a result by themselves.
 SIGNS = {
+    'cut_off': _cut_off,
     'near_edge': _near_edge,
     'grazes': _grazes,
     'pasted': lambda seen: check.pasted(seen.photos[seen.source], seen.img) if seen.source else None,
 }
 # The question of the look that a place is for.
-ASKED_BY = {'near_edge': 'whole', 'grazes': 'stands'}
+ASKED_BY = {'cut_off': 'whole', 'near_edge': 'whole', 'grazes': 'stands'}
 
 
 def _say(value):
@@ -297,7 +300,7 @@ def result(name, given_names, goals=(), results=1, wish='', is_turned=False):
         views.append(f'enlarged, the place ({", ".join(map(str, at))})' + (f': {source} on the left, the finished one on the right' if source else ''))
     global _last
     _last = seen
-    _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken + lost, 'checked': asked, 'signs': [one['why'] for one in signs]})
+    _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken + lost, 'checked': asked, 'signs': [one['why'] for one in signs if one['id'] not in ASKED_BY]})
 
 
 _last = None
