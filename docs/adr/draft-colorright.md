@@ -16,4 +16,4 @@ Status: proposed (1 January 2027)
 
 ## Consequences
 
-A pale thing that has a color of its own, like pale yellow, keeps the old way, and so does a broad faint shine. A scene that was photographed too light is still only brought near. Both photos have to be framed alike, within about a pixel.
+A pale thing that has a color of its own, like pale yellow, keeps the old way, and so does a broad faint shine. A scene that was photographed too light is still only brought near. Both photos have to be framed alike, within about a pixel; one of them may have lost up to 5 % of a side (`CROPPED`), at one end or evenly at both.

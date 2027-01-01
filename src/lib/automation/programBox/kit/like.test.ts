@@ -58,6 +58,9 @@ it('takes off a yellow lamp on boards, where the other photo is the same scene, 
   const good = scene(0, [1, 1, 1]), made = like(scene(0, warm), good);
   expect([made.isSamePhoto, made.misfits]).toEqual([true, []]);
   expect(made.data.every((one, at) => Math.abs(one - good.data[at]!) <= 6)).toBe(true);
+  // The one that leads has lost its last rows.
+  const cropped = like(scene(0, warm), { ...good, height: 156, data: good.data.slice(0, 156 * 240 * 4) });
+  expect([cropped.isSamePhoto, cropped.misfits]).toEqual([true, []]);
   const other = like(scene(0, warm), scene(1, [1, 1, 1]));
   expect([other.isSamePhoto, other.misfits.length]).toEqual([false, 1]);
 });
