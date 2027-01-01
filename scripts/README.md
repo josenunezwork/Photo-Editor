@@ -240,6 +240,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `generalImageWorker/geminiImageService.test.ts` | *(worker tests)* | Checks image request privacy, geometry, response admission and cancellation without provider calls. |
 | `generalImageWorker/geminiJpegDecode.ts`, `generalImageWorker/geminiJpegDecodeWorker.mjs` | *(fixed decoder modules)* | Validate exact JPEG geometry before a bounded, cancellable decode in a fixed Node worker with no inherited environment. |
 | `generalImageWorker/geminiImageService.hardMask.test.ts` | *(decoder tests)* | Reject malformed frames and geometry changes and check worker lifetime and pixel bounds. |
+| `generalImageWorker/geminiImageService.hardMask.measuredShadow.test.ts`, `generalImageWorker/geminiImageService.hardMask.unmeasuredShadow.test.ts`, `generalImageWorker/geminiImageService.hardMask.paidReply.test.ts`, `generalImageWorker/geminiImageService.hardMask.testkit.ts` | *(mask tests and their scenes)* | Check which mask a large photo sends around a cast shadow, and that the paid reply is accepted. |
 | `generalImageWorker/mixedBackend.ts` | *(worker module)* | Combines one fixed planner/critic recipient with one fixed optional image provider, preserving recipient identity. |
 | `generalImageWorker/providerRouting.ts` | *(worker module)* | Resolves available model families once per worker session, pins known pricing and bounds model token reservations. |
 | `generalImageWorker/service.ts` | *(worker module)* | Admits exact-origin, bearer-authenticated bounded task requests. |
