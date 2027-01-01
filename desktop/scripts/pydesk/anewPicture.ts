@@ -96,8 +96,13 @@ export async function writePictureAnew(path: string, ending: string, signal?: Ab
     await saveHandImage(path, width, height, data, { quality: 90, meta });
     if (kind === 'webp' && (await readFile(path)).length > bytes.length * 1.3) { signal?.throwIfAborted(); await saveHandImage(path, width, height, data, { quality: 75, meta }); }
   } else {
-    await saveHandImage(path, width, height, data, { quality: kind === 'jpeg' ? qualityOf(bytes) : 92, meta });
-    if (density !== null) { const { embedJpegPixelDensity } = await import('@/lib/export/fileTags'); await writeBytes(path, embedJpegPixelDensity(await readFile(path), density)); }
+    const [{ jpegWasmMode, loadJpegWasmEncoder }, { embedJpegIccProfile, embedJpegPixelDensity }] = await Promise.all([import('../../../scripts/marketplaceBatch/jpegWasmEncoder'), import('@/lib/export/fileTags')]), quality = kind === 'jpeg' ? qualityOf(bytes) : 92;
+    const packed = (fine: number): Uint8Array | null => loadJpegWasmEncoder()?.encodeRgba8(pixels, width, height, jpegWasmMode(fine, { optimizeHuffman: true, progressive: true })) ?? null;
+    let made = packed(quality);
+    // A file for the web has its colors at half the size, which our encoder does not do: a little less fine comes near the same size, and is taken only where that saves much.
+    if (made && kind === 'jpeg' && made.length > bytes.length * 1.25) { signal?.throwIfAborted(); const coarser = packed(Math.max(50, quality - 12)); if (coarser && coarser.length < made.length * 0.85) made = coarser; }
+    if (made) made = embedJpegIccProfile(made, meta.colorProfile); else { await saveHandImage(path, width, height, data, { quality, meta }); made = await readFile(path); }
+    await writeBytes(path, density === null ? made : embedJpegPixelDensity(made, density));
   }
   return changed;
 }
