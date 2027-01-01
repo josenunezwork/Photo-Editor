@@ -8,7 +8,7 @@ from .. import shades
 from . import _fill, _rest
 from ._pixels import box_of, cover_of, up_to_1
 from ._result import Fault, at, result
-from ._seams import repeated, step_along
+from ._seams import Rim, line_along, repeated, step_along
 
 ROOM, LONG = 1.15, 1000
 """The ground is looked at so far around the place, in lengths of it, on a copy whose long side is so many pixels."""
@@ -120,15 +120,14 @@ def rest(before, after, mask, kept=None):
     left = _left_standing(before, after, cover if kept is None else np.where(cover_of(kept, before, 'kept') > 127, 0, cover).astype(np.uint8))
     if left:
         faults.append(Fault('left over', f'A piece of it still stands{at(left)}, as a line or some specks: fill that place again, a little wider.', left))
-    cast = shades.find(near.before, near.mask)
-    still = cast and shades.still_in(cast, near.before, near.after, near.rim)
+    still = shades.standing(near.after, near.mask, near.before)
     if still:
-        faults.append(Fault('shadow', f'Its shadow still stands{at(near.own(still))}: take it into the mask, too.', near.own(still)))
+        faults.append(Fault('shadow', f'Its shadow still stands{at(near.own(still))}: mark it, too, and nothing else that stands there.', near.own(still)))
     return result([*own.faults, *faults], own.why, own.numbers)
 
 
 def fill(before, after, mask, stays=None):
-    """Whether a filled place goes on as the ground around it: no long edge that breaks in it, no patch, no step of light or color along its rim, no piece laid again and again, no thing beside it touched.
+    """Whether a filled place goes on as the ground around it: no long edge that breaks in it, no patch, no step of light or color and no thin line along its rim, no piece laid again and again, no thing beside it touched.
     `mask`: the filled place; `stays`: a mask of what was held out of it. It is measured on a copy with a long side of 1400 at most.
     Numbers: `rough`, its hard edges that go on from nothing, in lengths of the place; `strange`, how many times stranger than bare ground, None where there is none to compare."""
     own = _fill.fill(before, after, mask, stays)
@@ -136,10 +135,13 @@ def fill(before, after, mask, stays=None):
     if not near:
         return own
     faults, places = [], _places(near)
-    steps = [step for step in (step_along(near.after, place, near.rim | place) for place in places) if step]
+    rims = [Rim(near.after, place, near.rim | place) for place in places]
+    steps, thin = [step for step in map(step_along, rims) if step], next((box for box in map(line_along, rims) if box), None)
     if steps:
         times, box, than = max(steps)
         faults.append(Fault('step', f'The edge of the filled place shows{at(near.own(box))}: it is {than} the ground right beside it.', near.own(box), up_to_1(times / 6)))
+    if thin:
+        faults.append(Fault('line', f'A thin line is left along the rim of the filled place{at(near.own(thin))}: take a little more around it into the mask.', near.own(thin), 0.8))
     ends = _ending_edges(near)
     if ends:
         faults.append(Fault('ends', f'Lines of the ground end at the rim of the filled place{at(near.own(ends))}: carry them on through there.', near.own(ends), 0.8))

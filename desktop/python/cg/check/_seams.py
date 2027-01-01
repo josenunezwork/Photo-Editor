@@ -6,12 +6,16 @@ LONG, FAR, DEEP = 170, (2, 3, 4, 5, 6, 8, 10, 12), 12
 """The place is so many cells long, and the ground is read so many cells to both sides of its rim. A place that is less than `DEEP` cells deep has no inside to read: letters, a line."""
 RINGS, BESIDE = (15, 20, 26), 16
 """The same line so many cells farther out lies on ground alone and crosses the same boards and the same horizon: what it steps by there, in a sixteenth of its length to both sides, is no edge."""
+ON_LINE, INSIDE, OUTSIDE, THIN_RINGS, THIN_SHARE = (-2, -1, 0, 1, 2), (-7, -6, -5, -4), (4, 5, 6, 7), (12, 18, 24), 0.3
+"""A thin line is looked for right at the rim, held against the ground a little to both sides of it, and against such lines a little farther out; it shows from such a share of the rim on, for a joint of boards may run along a piece of it."""
 TIMES, LEAST, SHARE, PLAIN_TIMES, PLAIN_LEAST = 2, 1.5, 0.3, 4, 2.5
 """An edge shows where over such a share of the rim the step is so many times that, and never below so many steps of 100 from black to white; or where on the whole it is plainly more."""
-PIECES, PIECE, HOP, APART = 240, 36, 12, 9
-"""Pieces of so many cells, in a place that is so many cells long; the next one begins `HOP` farther, and another place begins `APART` away."""
+PIECES, PIECE, HOP, APART = 240, 36, 6, 9
+"""Pieces of so many cells, in a place that is so many cells long; the next one begins `HOP` farther, on the ground twice that, and another place begins `APART` away."""
 ALIKE, AS_GROUND, HALF_WAY, VISIBLE = 0.8, 99, 0.4, 1.5
 """Two are one from such a likeness on, and only where so many of a hundred pieces of the ground are less alike. A line is like itself at any step along it, so half way the likeness has to be gone. Nobody sees a pattern weaker than `VISIBLE` of 255."""
+STANDS_OUT = 1.15
+"""A piece with so many times the pattern of the ground catches the eye where it lies twice; of a weaker one three have to lie in a row, for a fill takes its ground from somewhere."""
 MANY, ONE_STEP, MOSTLY = 3, 2, 0.3
 """What was laid again lies there at one and the same step, give or take `ONE_STEP` cells: so many pieces, and such a share of all that are alike. Waves and boards are alike at any."""
 
@@ -75,17 +79,63 @@ def _most_beside(values, by):
     return np.lib.stride_tricks.sliding_window_view(np.concatenate([values[-by:], values, values[:by]]), 2 * by + 1).max(axis=-1)
 
 
-def step_along(img, cover, all_filled):
-    """How many times the step along the rim of a filled place is as large as on the ground around, its box, and how the place is beside that ground; None where no edge shows."""
-    held, small, filled, (left, top), by = _small(cover, LONG, 1.0, img[..., :3], all_filled.astype(np.float32))
-    held = (held > 0.5).astype(np.uint8)
-    rim = _rim(held)
-    if not rim or cv2.distanceTransform(held, cv2.DIST_L2, 3).max() < DEEP:
+class Rim:
+    """The rim of a filled place in cells, with the ground around it; `is_deep`: the place has an inside to read."""
+
+    def __init__(self, img, cover, all_filled):
+        held, small, filled, (self.left, self.top), self.by = _small(cover, LONG, 1.0, img[..., :3], all_filled.astype(np.float32))
+        held = (held > 0.5).astype(np.uint8)
+        rim = _rim(held)
+        self.is_deep = rim is not None and cv2.distanceTransform(held, cv2.DIST_L2, 3).max() >= DEEP
+        if self.is_deep:
+            self.line, self.out = rim
+            self.lab = cv2.cvtColor(small.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
+            self.is_free = (cv2.dilate((filled > 0.1).astype(np.uint8), np.ones((5, 5), np.uint8)) == 0).astype(np.float32)
+
+    def box(self, on):
+        """Around those points of the line, in the pixels of the picture."""
+        (x0, y0), (x1, y1) = self.line[on].min(axis=0), self.line[on].max(axis=0)
+        return int(self.left + x0 * self.by), int(self.top + y0 * self.by), int(self.left + x1 * self.by) + 1, int(self.top + y1 * self.by) + 1
+
+
+def line_along(rim):
+    """The box of a thin line that lies right on the rim of a filled place, darker or lighter than both its sides; None where there is none, or lines like it lie on the ground around."""
+    if not rim.is_deep:
         return None
-    line, out = rim
-    lab = cv2.GaussianBlur(cv2.cvtColor(small.astype(np.float32) / 255, cv2.COLOR_RGB2LAB), (0, 0), 0.8)
+    light, line, out = rim.lab[..., 0], rim.line, rim.out
+    (high, wide), by = light.shape, max(2, len(line) // 50)
+
+    def read(off, is_ground):
+        """How much darker, and how much lighter, the line itself is than the nearer of its two sides."""
+        rows = []
+        for way in ON_LINE, INSIDE, OUTSIDE:
+            x, y = ((line[:, k, None] + out[:, k, None] * (np.array(way, np.float64) + off)).astype(np.float32) for k in (0, 1))
+            ok = ((x >= 0) & (y >= 0) & (x <= wide - 1) & (y <= high - 1)).all(axis=1)
+            if is_ground:
+                ok &= cv2.remap(rim.is_free, x, y, cv2.INTER_NEAREST).min(axis=1) > 0
+            rows.append((cv2.remap(light, x, y, cv2.INTER_LINEAR), ok))
+        (middle, ok), (one, two), (other, three) = rows
+        ok, one, other = (ok & two & three)[:, None].astype(np.float64), one.mean(axis=1), other.mean(axis=1)
+        much = np.stack([np.minimum(one, other) - middle.min(axis=1), middle.max(axis=1) - np.maximum(one, other)], axis=1)
+        seen = _evened(ok, by)
+        return np.where(seen > 0.5, _evened(much * ok, by) / np.maximum(seen, 1e-6), np.nan)
+    own, grounds = read(0, False), [read(off, True) for off in THIN_RINGS]
+    for side in (0, 1):
+        seen = np.stack([np.isfinite(one[:, side]) for one in grounds])
+        ground = np.sum([_most_beside(np.nan_to_num(one[:, side]), max(2, len(line) // BESIDE)) * on for one, on in zip(grounds, seen)], axis=0) / np.maximum(seen.sum(axis=0), 1)
+        on = (np.nan_to_num(own[:, side]) > TIMES * np.maximum(LEAST, ground)) & seen.any(axis=0)
+        if on.mean() > THIN_SHARE:
+            return rim.box(on)
+    return None
+
+
+def step_along(rim):
+    """How many times the step along the rim of a filled place is as large as on the ground around, its box, and how the place is beside that ground; None where no edge shows."""
+    if not rim.is_deep:
+        return None
+    line, out, is_free = rim.line, rim.out, rim.is_free
+    lab = cv2.GaussianBlur(rim.lab, (0, 0), 0.8)
     step = _steps(lab, line, out)
-    is_free = (cv2.dilate((filled > 0.1).astype(np.uint8), np.ones((5, 5), np.uint8)) == 0).astype(np.float32)
     rings = [_size(one) for one in (_steps(lab, line + out * off, out, is_free) for off in RINGS) if one is not None]
     if step is None or not rings:
         return None
@@ -97,10 +147,9 @@ def step_along(img, cover, all_filled):
     if on.mean() <= SHARE and not (own > PLAIN_TIMES * usual and own > PLAIN_LEAST):
         return None
     on = on if on.any() else np.nan_to_num(much) >= own
-    (x0, y0), (x1, y1) = line[on].min(axis=0), line[on].max(axis=0)
     light, colors = np.nanmean(step[on, 0]), np.hypot(*np.nanmean(step[on, 1:], axis=0))
     how = 'of another color than' if colors > abs(light) else 'lighter than' if light > 0 else 'darker than'
-    return own / max(1.0, usual), (int(left + x0 * by), int(top + y0 * by), int(left + x1 * by) + 1, int(top + y1 * by) + 1), how
+    return own / max(1.0, usual), rim.box(on), how
 
 
 def repeated(img, cover):
@@ -120,13 +169,15 @@ def repeated(img, cover):
     inside, strong = over((held > 0.5).astype(np.float32)), np.sqrt(over(fine * fine))
     if not (inside < 0.02).any():
         return None
-    least = max(VISIBLE, 0.7 * float(np.median(strong[inside < 0.02])))
+    usual = float(np.median(strong[inside < 0.02]))
+    least = max(VISIBLE, 0.7 * usual)
 
     def read(is_own):
         """Of each piece the likeness and the step to the place where it lies again best; those too weak to see are left out."""
-        ys, xs = np.nonzero((inside > 0.9 if is_own else inside < 0.02)[::HOP, ::HOP])
+        hop = HOP if is_own else 2 * HOP
+        ys, xs = np.nonzero((inside > 0.9 if is_own else inside < 0.02)[::hop, ::hop])
         out = []
-        for y, x in list(zip(ys * HOP, xs * HOP))[::max(1, ys.size // 250)]:
+        for y, x in list(zip(ys * hop, xs * hop))[::max(1, ys.size // (700 if is_own else 250))]:
             if strong[y, x] <= least:
                 continue
             t, l = max(0, y - 2 * n), max(0, x - 2 * n)
@@ -137,9 +188,8 @@ def repeated(img, cover):
             if ok.any():
                 at = np.unravel_index(np.where(ok, like, -1).argmax(), like.shape)
                 by = np.array([at[0] + t - y, at[1] + l - x])
-                # A fill takes its ground from somewhere, so two of a kind are no wonder, and nobody sees them. Three in a row are a pattern.
                 third = max((float(like[tuple(spot)]) for spot in ([y - t, x - l] - by, [y - t, x - l] + 2 * by) if (spot >= 0).all() and (spot < like.shape).all()), default=0.0)
-                out.append((min(float(like[at]), third) if is_own else float(like[at]), *(int(one) for one in by), int(y), int(x)))
+                out.append((min(float(like[at]), third) if is_own and strong[y, x] < STANDS_OUT * usual else float(like[at]), *(int(one) for one in by), int(y), int(x)))
         return out
     own = read(True)
     if len(own) < MANY or max(own)[0] <= ALIKE:
