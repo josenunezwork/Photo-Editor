@@ -1,4 +1,4 @@
-"""What a filled place shows and the ground near it shows nowhere: a sharp edge along its rim, a straight one right through it, an even field.
+"""What a filled place shows and the ground near it shows nowhere: an edge along its rim, a straight one right through it, an even field.
 Each is read in the same way on the bare ground, with the same line or shape laid there at random many times over. What the ground has anywhere itself is no fault."""
 import cv2
 import numpy as np
@@ -19,6 +19,8 @@ OUTSIDE, ALIKE = 6, 20
 """An arc in the sky is held against the sky and not against the mountain: a line on the ground counts where the color so far to one side of it is no more than that from the color outside of the rim."""
 STANDS_OUT, SHARPER, SHARP, ONE, PLAINEST = 2, 1.3, 4, 12, 2.0
 """The rim shows where it has so many times the step of the lines beside it, so many times that of any like it on the same ground, and both together come to `SHARP`. At `ONE` that counts as much as any other fault, and up to twice as much where it is plainer."""
+SOFT, SOFTLY = 4, 10
+"""A rim that was laid softly takes 16 pixels for its step, and none of them shows one. On a copy so many times smaller that is an edge like any other; there it is told from so much on, for what is not sharp is often the ground's own."""
 THROUGH, PARTS, STRAIGHT, GAPS = 0.5, 12, 7, 0.25
 """A row or column of the place from rim to rim, at least so long beside all of it, in so many parts. All but such a share of them have to have one step in common, and so many times that of any like it on the ground: a pole, a shelf or a far shore may well have lain there."""
 BENT, ASIDE, GOES_ON, LOOKS, MOST = (-0.24, -0.12, 0, 0.12, 0.24), 3, (0.5, 0.4), 5, 30
@@ -223,10 +225,18 @@ def _around(line):
     return int(x0), int(y0), int(x1) + 1, int(y1) + 1
 
 
+def _smaller(img, rim):
+    size = tuple(max(1, round(side / SOFT)) for side in rim.shape[::-1])
+    img, share = (cv2.resize(one, size, interpolation=cv2.INTER_AREA) for one in (img, rim.astype(np.float32)))
+    return _Ground(img, (share >= 0.5).astype(np.uint8))
+
+
 def edges(img, rim):
     """What the filled place shows and the ground near it has nowhere: an edge along its rim, as how strong it is, up to 2, and its box; and the box of a straight one through it. None for each that is not there."""
     ground = _Ground(img, rim)
-    (along, one), (through, other) = _along(ground), _through(ground)
+    (along, one), (softly, wide), (through, other) = _along(ground), _along(_smaller(img, rim)), _through(ground)
+    if softly > max(SOFTLY, along):
+        along, one = softly, tuple(SOFT * side for side in wide)
     return (min(PLAINEST, along / ONE), one) if along > SHARP else None, other if through > STRAIGHT else None
 
 
