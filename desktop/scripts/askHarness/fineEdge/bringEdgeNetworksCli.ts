@@ -4,17 +4,17 @@ import { parseArgs } from 'node:util';
 
 import { bringEdgeNetworks } from './bringEdgeNetworks';
 
-const { values: { from, yes } } = parseArgs({ args: process.argv.slice(process.argv.indexOf('--') + 1 || 2), options: { from: { type: 'string' }, yes: { type: 'boolean' } } });
-
 async function isAgreed(question: string): Promise<boolean> {
-  if (yes) return true;
   if (!process.stdin.isTTY || !process.stdout.isTTY) { console.log(`${question} Nobody sits at a terminal to say yes to that. With --yes it goes on by itself.`); return false; }
   const lines = createInterface({ input: process.stdin, output: process.stdout });
-  try { return /^\s*y(?:es)?\s*$/iu.test(await lines.question(`${question} (y/n) `)); } finally { lines.close(); }
+  // Ctrl-D is no yes either.
+  try { return /^\s*y(?:es)?\s*$/iu.test(await lines.question(`${question} (y/n) `).catch(() => '')); } finally { lines.close(); }
 }
 
 try {
-  if (!await bringEdgeNetworks({ from: from ?? null, isAgreed, say: (line) => { console.log(line); } })) process.exitCode = 1;
+  const { values: { from, yes } } = parseArgs({ args: process.argv.slice(process.argv.indexOf('--') + 1 || 2), options: { from: { type: 'string' }, yes: { type: 'boolean' } } });
+  const say = (line: string): void => { console.log(line); }, isAgreedBefore = (question: string): Promise<boolean> => { say(`${question} Yes, by --yes.`); return Promise.resolve(true); };
+  if (!await bringEdgeNetworks({ from: from ?? null, isAgreed: yes ? isAgreedBefore : isAgreed, say })) process.exitCode = 1;
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;

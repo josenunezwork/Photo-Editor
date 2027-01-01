@@ -116,6 +116,6 @@ export async function bringEdgeNetworks(bringing: Bringing): Promise<boolean> {
     rmSync(folder, { recursive: true, force: true });
     renameSync(part, folder);
   } finally { rmSync(part, { recursive: true, force: true }); }
-  say(`Cut-outs get their fine edge from them from now on: ${folder}`);
+  say(`The networks of the fine edge are on this Mac now: ${folder}`);
   return true;
 }
