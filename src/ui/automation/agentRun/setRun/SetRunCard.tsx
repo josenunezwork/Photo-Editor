@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { SIGN_IN_COPY } from '@/lib/automation/askWay/signIn';
 import { useLibraryStore } from '@/state/libraryStore';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyMark';
@@ -18,7 +19,7 @@ const WORKING = energyView('working'), LINE = 'break-words text-[13px] leading-5
 
 /** Under the person's sentence: how many photos, what goes to Claude and what it costs; then how far it is. The results are on the grid. */
 export function SetRunCard({ job }: { readonly job: SetRunJob }) {
-  const { looks } = askParts(), way = useSetRunDesk(state => state.way), byKey = way === 'key';
+  const { looks } = askParts(), pays = useSetRunDesk(state => state.pays), byKey = pays === 'key';
   const { end, isAtLimit, isUnderWay, replaces, show, step, trouble, usd } = job.useView(), project = useLibraryStore(({ projects }) => projects.find(({ id }) => id === job.projectId)?.name ?? ''), [seconds, setSeconds] = useState(0), /** Null while it is looked up: Send waits for it. */ [lacks, setLacks] = useState<Lacks | null>(null), needs = lacks && setNeeds(lacks), waits = show === 'card' || show === 'stopped';
   useEffect(() => {
     if (show !== 'working') return undefined;
@@ -42,13 +43,13 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
     {show === 'card' ? <>
       <p data-set-run-title="true" className={`${LINE} font-medium`}>{titleOf(job.work)(job.photos.length, project)}</p>
       <p className={LINE}>{(job.work === 'once' ? COPY.once.goes : COPY.goes)(byKey)}</p>
-      <p data-set-run-price="true" className={LINE}>{isUnderWay ? `${COPY.again} ` : ''}{isUnderWay && !byKey ? '' : job.work === 'once' ? COPY.once.price(job.photos.length, byKey) : COPY.price(job.photos.length, atOnceHere(), byKey)}</p>
+      <p data-set-run-price="true" className={LINE}>{isUnderWay ? `${COPY.again} ` : ''}{pays === null ? '' : isUnderWay && pays === 'plan' ? SIGN_IN_COPY.pastPlan : job.work === 'once' ? COPY.once.price(job.photos.length, pays) : COPY.price(job.photos.length, atOnceHere(), pays)}</p>
       {replaces === null ? null : <p data-set-run-replaces="true" className={LINE}>{COPY.replaces(replaces)}</p>}
       {job.leftOut > 0 ? <p className={NOTE}>{COPY.leftOut(job.leftOut)}</p> : null}
       {needs ? <p data-set-run-needs="true" className={LINE}>{needs.words}</p> : null}
       {said}
       <div data-ask-pill-avoid="true" className="grid gap-1">
-        <button type="button" data-set-run-send="true" className={`${looks.primary} w-full`} disabled={!lacks || !way} onClick={send}>{needs?.send ?? (isUnderWay ? COPY.goOn : COPY.send)}</button>
+        <button type="button" data-set-run-send="true" className={`${looks.primary} w-full`} disabled={!lacks || !pays} onClick={send}>{needs?.send ?? (isUnderWay ? COPY.goOn : COPY.send)}</button>
         {without}
         <button type="button" className={`${looks.quiet} justify-self-center`} onClick={drop}>{COPY.back}</button>
       </div>

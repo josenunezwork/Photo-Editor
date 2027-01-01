@@ -9,7 +9,7 @@ import { createSelectionFromMask } from '@/model/Selection';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { CLIPBOARD_COPY_IMAGE_COPY, CLIPBOARD_SELECTION_COPY } from '@/lib/clipboard/clipboardImage';
 import { lastCopiedRegion, rememberCopiedRegion } from '@/lib/clipboard/pastePlacement';
-import { useEditorStore } from '@/state/editorStore';
+import { registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryOutcome';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
 import * as exportEncode from '@/lib/export/exportFormats';
@@ -213,6 +213,31 @@ describe('useCompositeExport', () => {
     } finally {
       encode.mockRestore();
       vi.unstubAllGlobals();
+      useEditorStore.setState({ document: null });
+    }
+  });
+
+  it('waits for a stroke just let go to finish by itself, and exports the photo with it', async () => {
+    const half = createBlankDocument(2, 1);
+    const whole = { ...half, revision: half.revision + 1 };
+    useEditorStore.setState({ document: half });
+    // Hurried, a heal ends without its last pass, for good.
+    const hurry = vi.fn();
+    const unregister = registerPendingRasterCommit(hurry);
+    const read = vi.fn(async (_document: EditorDocument) => ({ width: 2, height: 1, data: new Uint8Array(8).fill(255) }));
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['x']));
+    const compositor = { loadAsyncReadback: async () => true, readCompositePixelsSrgbAsync: read } as unknown as Compositor;
+    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: compositor } })));
+    try {
+      const exporting = result.current.runCompositeExport({ format: 'png', quality: 1 });
+      useEditorStore.setState({ document: whole });
+      unregister();
+      await exporting;
+      expect(read.mock.calls.map(([target]) => target)).toEqual([whole]);
+      expect(hurry).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+      encode.mockRestore();
       useEditorStore.setState({ document: null });
     }
   });

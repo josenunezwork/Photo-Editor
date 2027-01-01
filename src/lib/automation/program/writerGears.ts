@@ -9,7 +9,7 @@
 export interface WriterGear {
   /** The model by its own name; without one, the source's own choice. */
   readonly model?: string;
-  /** The one that is asked once when `model` failed twice, or when its result is still in doubt after a mend. Without one the same model writes again. */
+  /** The one that writes what is hard from its first program on (askDesk/whoLeads.ts), and is asked once when `model` failed twice, or when its result is still in doubt after a mend. Without one the same model writes again. */
   readonly next?: { readonly model: string; readonly name: string };
   /** What the window calls it. */
   readonly name?: string;

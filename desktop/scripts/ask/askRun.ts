@@ -2,13 +2,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { Pixels } from '@/lib/automation/askChain/types';
+import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import { LinesLeft } from '@/lib/automation/askDesk/linesLeft';
+import { strongestFirst, type Strongest } from '@/lib/automation/askDesk/whoLeads';
 import type { Lent } from '@/lib/automation/askRoad/foundFirst';
 import { newMemory } from '@/lib/automation/askRoad/passes';
-import { takeRoad, type RoadEnd } from '@/lib/automation/askRoad/road';
+import { takeRoad, type RoadEnd, type RoadJob } from '@/lib/automation/askRoad/road';
 import { photoGuide } from '@/lib/automation/program/photoGuide';
 import { IN_LINES, pageAndTask } from '@/lib/automation/program/programTask';
+import { WriterError } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
 import { KeptShelf } from '@/lib/automation/programBox/keptShelf';
 import type { Front } from '@/lib/automation/programBox/programBox';
@@ -31,11 +33,18 @@ export function readPhotos({ folder, names }: Given): ReadonlyMap<string, Pixels
 }
 
 export interface Ran { readonly end: RoadEnd; /** The wish needed a picture that only an image model can draw. */ readonly wantedPicture: boolean }
-export async function runWish({ ask, asks, beside, box, files, front, onStage, recipes, tools, wish }: { readonly ask: Asker['ask']; readonly asks: number; readonly box: AskBox; readonly files: BoxJob; /** The front that the line is written in: its guide, its unit of places, and a shelf where it can keep things. */ readonly front: Front; /** What only the box reads for this program, such as what code measured of its photos together. */ readonly beside?: (program: string) => Promise<KeptIn | null>; readonly onStage: (stage: string) => void; /** Under front 4: what its writer is told of recipes, and who reads out what its program declares. */ readonly recipes?: Lent; readonly tools: MacTools; readonly wish: string }): Promise<Ran> {
+export async function runWish({ ask, asks, beside, box, files, front, onStage, recipes, strongest, tools, wish }: { readonly ask: Asker['ask']; readonly asks: number; readonly box: AskBox; readonly files: BoxJob; /** The front that the line is written in: its guide, its unit of places, and a shelf where it can keep things. */ readonly front: Front; /** What only the box reads for this program, such as what code measured of its photos together. */ readonly beside?: (program: string) => Promise<KeptIn | null>; readonly onStage: (stage: string) => void; /** Under front 4: what its writer is told of recipes, and who reads out what its program declares. */ readonly recipes?: Lent; /** For a hard wish on a plan: its writer. Without it the usual one writes all. */ readonly strongest?: Strongest; readonly tools: MacTools; readonly wish: string }): Promise<Ran> {
   const { given: { names }, photos, signal } = files;
   // Whoever is asked makes the JPEG; until then a token stands for the pixels.
   const behind = new WeakMap<Uint8Array, Pixels>(), jpeg = (picture: Pixels): Promise<Uint8Array<ArrayBuffer>> => { const token = new Uint8Array(1); behind.set(token, picture); return Promise.resolve(token); };
   const memory = newMemory(), about = await box.see(files, jpeg, front), inFront = front === 4 ? { front } : {};
+  const write: RoadJob['write'] = async (prompt, pictures, who, stop) => {
+    const { page, task } = pageAndTask(prompt), isLed = strongest !== undefined && who === 'large';
+    try { return (await ask({ for: 'steer', model: isLed ? 'lead' : 'large', page, words: task, pictures: pictures.map(({ jpeg: token }) => behind.get(token)!) }, stop)).text; } catch (error) {
+      if (!isLed || stop.aborted || !(error instanceof NoAnswer)) throw error;
+      throw new WriterError('why' in error && error.why === 'plan-used-up' ? 'plan-used-up' : 'failed');
+    }
+  };
   const end = await takeRoad({
     wish, files: names, lists: '', page: kitPage(),
     photo: (name) => Promise.resolve(photos.get(name) ?? null), memory, cutOut: tools.cutOut, ...(tools.clear ? { clear: tools.clear } : {}), imagine: tools.imagine, signal, look: gearOf('claude').look, jpeg, standsOut: tools.cutout,
@@ -44,7 +53,7 @@ export async function runWish({ ask, asks, beside, box, files, front, onStage, r
     agree: () => Promise.resolve(false), onStage,
     ports: { ...macPorts(tools, front), asks, ask },
     glance: (outcome) => box.glance(files, jpeg, outcome),
-    write: async (prompt, pictures, _who, stop) => { const { page, task } = pageAndTask(prompt); return (await ask({ for: 'steer', model: 'large', page, words: task, pictures: pictures.map(({ jpeg: token }) => behind.get(token)!) }, stop)).text; },
+    write: strongest ? strongestFirst(write, strongest) : write,
     run: async (program, still, kept) => box.run(program, files, still, besides(await beside?.(program), kept), { front, ...(kept?.isShelf ? { desk: false } : {}) }),
   });
   return { end, wantedPicture: [...memory.steps.values()].some(({ tool }) => tool === 'imagine') };

@@ -72,6 +72,11 @@ export function throwOnGlCallError(gl: WebGL2RenderingContext, stage: string): v
 /** Errors {@link glWorkAccepted} found waiting; the next drain reports them. */
 const heldErrors = new WeakMap<WebGL2RenderingContext, number>();
 
+/** Gives an error that was read on somebody's behalf to the next drain. */
+export function holdGlError(gl: WebGL2RenderingContext, error: number): void {
+  heldErrors.set(gl, error);
+}
+
 /** Drains every pending error flag and returns the first, or `NO_ERROR`. */
 function drainGlErrors(gl: WebGL2RenderingContext): number {
   let first: number = heldErrors.get(gl) ?? gl.NO_ERROR;

@@ -7,6 +7,7 @@ import type { ToolPorts } from '@/lib/automation/askRoad/contract';
 import type { KeptFiles } from '@/lib/automation/askRoad/foundFirst';
 import type { PassJob } from '@/lib/automation/askRoad/passes';
 import type { AskWay } from '@/lib/automation/askWay/askWay';
+import type { SignIn } from '@/lib/automation/askWay/signIn';
 import type { LineRecipe, RecipeRan } from '@/lib/automation/lineRecipe/lineRecipe';
 import type { Look } from '@/lib/automation/program/programLook';
 import type { KeptShelf } from '@/lib/automation/programBox/keptShelf';
@@ -103,8 +104,10 @@ export interface Hands {
   readonly savedWay: () => AskWay;
   /** Whether that way can be gone: a sentence when not. */
   readonly wayTrouble: (way: AskWay) => string | null;
+  /** What the sign-in of the claude command is paid by; null where it does not say. */
+  readonly paidBy: () => Promise<SignIn | null>;
   /** Who answers the questions of a run that sends. Built only after the person's yes. `desk`: a folder of this run alone. */
-  readonly askerFor: (way: AskWay, mostUsd: number, desk: string, effort?: WriterEffort) => Asker;
+  readonly askerFor: (way: AskWay, mostUsd: number, desk: string, paidBy?: SignIn | null, effort?: WriterEffort) => Asker;
   /** For trials: a relay on this computer in the place of Claude. It is never sent a key of the person. */
   readonly relayAsker: (address: string, mostUsd: number, desk: string, effort: WriterEffort) => Asker;
   /** The day, as a kept recipe names it: 2026-12-31. */

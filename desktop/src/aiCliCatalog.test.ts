@@ -813,6 +813,18 @@ describe('accounts list', () => {
     expect((await createCliAccounts(f.deps).list()).clis[0]!.signedIn).toBe('unknown');
   });
 
+  it('claude says whether a plan or an account billed by use pays, and nothing where it does not tell', async () => {
+    const f = everyCli(), plan = { loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: 'pro', email: 'person@example.com' };
+    const paidBy = async (status: object) => { f.sandboxAnswers.set('/opt/homebrew/bin/claude auth status', { code: 0, stdout: JSON.stringify(status) }); return createCliAccounts(f.deps).one('claude'); };
+    expect(await paidBy(plan)).toEqual({ id: 'claude', installed: true, version: '2.1.340', signedIn: 'yes', paidBy: 'plan' });
+    for (const billed of [
+      { loggedIn: true, authMethod: 'api_key', apiProvider: 'firstParty', apiKeySource: '/login managed key' }, { ...plan, apiKeySource: 'apiKeyHelper' }, { loggedIn: true, authMethod: 'third_party', apiProvider: 'bedrock' },
+    ]) expect((await paidBy(billed)).paidBy, JSON.stringify(billed)).toBe('billed');
+    for (const unknown of [{ loggedIn: true }, ...[null, '', 'enterprise', 'free', 'none', 'unknown', 'console', 'PRO', ['pro']].map(subscriptionType => ({ ...plan, subscriptionType })), ...[{}, true, 1, ['none']].map(apiKeySource => ({ ...plan, apiKeySource })), { ...plan, authMethod: 'oauth_token' }, { ...plan, apiProvider: undefined }]) expect(await paidBy(unknown), JSON.stringify(unknown)).not.toHaveProperty('paidBy');
+    for (const subscriptionType of ['pro', 'max', 'ultra', 'team']) expect((await paidBy({ ...plan, subscriptionType, apiKeySource: 'none' })).paidBy, subscriptionType).toBe('plan');
+    expect((await paidBy({ ...plan, apiKeySource: null })).paidBy).toBe('plan');
+  });
+
   it('a status probe that prints "token" never puts it in the reply', async () => {
     const f = everyCli();
     const secret = 'token sk-ant-oat01-SENTINEL refresh_token=SENTINEL person@example.com';

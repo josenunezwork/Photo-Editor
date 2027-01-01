@@ -6,6 +6,7 @@ import { FEWEST_ASKS } from '@/lib/automation/askRoad/contract';
 import { places } from '@/lib/automation/askSet/sideBySide';
 import { isOnlyThisAnswer, KEY_ASKS, looksByKey } from '@/lib/automation/askWay/askByKey';
 import { wayOf, type AskWay } from '@/lib/automation/askWay/askWay';
+import { unlessPlan, type Pays } from '@/lib/automation/askWay/signIn';
 import { chainCan, engineAsk } from '@/lib/automation/generalImage/chainClient';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { getPlatformHost, type PlatformAskWaySection } from '@/lib/platform/host/platformHost';
@@ -21,8 +22,8 @@ import { picturePixels } from './setRunPhotos';
 import { setRunStore } from './setRunStore';
 
 /** `isComing`: the engine of this app is starting, or runs and has not answered yet. */
-interface Desk { readonly job: SetRunJob | null; readonly canAsk: boolean; readonly isComing: boolean; /** How this set is asked, as its card says it. Null until it is known. What is chosen later counts for the next set. */ readonly way: AskWay | null }
-export const useSetRunDesk = create<Desk>(() => ({ job: null, canAsk: false, isComing: false, way: null }));
+interface Desk { readonly job: SetRunJob | null; readonly canAsk: boolean; readonly isComing: boolean; /** What pays for this set, as its card says it. Null until it is known. What is chosen later counts for the next set. */ readonly pays: Pays | null }
+export const useSetRunDesk = create<Desk>(() => ({ job: null, canAsk: false, isComing: false, pays: null }));
 
 const boxesHere = async () => (await import('@/lib/automation/program/programBoxPort')).programBoxPorts();
 /** Claude is connected, and only the engine is off: the card says so, and its Send turns it on. */
@@ -38,6 +39,12 @@ export async function lookWhatIsHere(): Promise<void> {
 async function setByKey(): Promise<PlatformAskWaySection | null> {
   const { askWay } = getPlatformHost(), state = await askWay?.state({}).catch(() => null);
   return askWay && state?.ok && wayOf(state.value.chosen) === 'key' ? askWay : null;
+}
+/** The command takes an account that is billed by use as well as a plan: only what says that it is a plan is called one. */
+export async function paysNow(): Promise<Pays> {
+  if (await setByKey()) return 'key';
+  const paidBy = await import('@/lib/automation/program/writeProgram').then(({ paidByNow }) => paidByNow(getPlatformHost().accounts)).catch(() => undefined);
+  return paidBy === 'plan' ? paidBy : unlessPlan(paidBy);
 }
 async function tools(way: AskWay | null, mostUsd: number): Promise<SetTools> {
   const byKey = way === 'key' ? getPlatformHost().askWay : null;
@@ -183,8 +190,8 @@ export function openSetRun(projectId: string, refs: readonly LibraryDocumentRef[
   let way: AskWay | null = null;
   const job: SetRunJob = createSetRun({ work, projectId, leftOut: refs.filter(({ id }) => unsaved.has(id)).length, words, photos: all.map((ref, at) => ({ name: `${(at + 1).toString().padStart(3, '0')}.jpg`, ref })) }, () => tools(way, Math.max(0.0001, mostCentsFor(all.length, work) / 100 - job.useView.getState().usd)));
   closeGrid = onGrid(job);
-  useSetRunDesk.setState({ job, way: null });
-  void setByKey().then((byKey) => { way = byKey ? 'key' : 'plan'; if (useSetRunDesk.getState().job === job) useSetRunDesk.setState({ way }); });
+  useSetRunDesk.setState({ job, pays: null });
+  void paysNow().then((pays) => { way = pays === 'key' ? pays : 'plan'; if (useSetRunDesk.getState().job === job) useSetRunDesk.setState({ pays }); });
   useProgramBoxWindow.setState({ set: { isSent: () => job.useView.getState().show !== 'card', close: () => closeSetRun(job) } });
   return job;
 }

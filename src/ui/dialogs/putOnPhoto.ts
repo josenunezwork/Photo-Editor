@@ -99,7 +99,7 @@ const areaOf = ({ height, width }: Box): number => width * height;
 const isAtPlace = ({ kind }: Pick<Thing, 'kind'>, a: Box, b: Box): boolean => shared(a, b) >= Math[kind === 'picture' ? 'max' : 'min'](areaOf(a), areaOf(b)) / 2;
 const apart = (a: Box, b: Box): number => Math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2);
 
-const isPrice = (thing: Thing): boolean => readsAsPrice(wordsOf(thing));
+export const isPrice = (thing: Pick<Thing, 'layers'>): boolean => readsAsPrice(wordsOf(thing));
 
 /**
  * Where a thing on a photo came from is kept in the id of its root layer, which saving and moving leave as it is: Give
@@ -175,14 +175,25 @@ export interface PutOnEffect {
   readonly goes: readonly string[];
   /** Stays, as it is the person's own, but lies under what is given. */
   readonly covered: readonly string[];
+  /** The same with less than half of it. */
+  readonly partly: readonly string[];
 }
+
+/**
+ * From this share of its box on, a thing is named as partly covered. On forty pairs of ordinary signs this named every one
+ * that lost a tenth of what is drawn, and none whose corners only met but for ribbons, seals, bursts and logos: their boxes
+ * are larger than what is drawn.
+ */
+const COVERED_SHARE = 0.1;
 
 export function effectOfPutOn(document: Document, putOn: readonly PutOnPhoto[]): PutOnEffect {
   const { gone, placed, stays } = planPutOn(document, putOn);
   const comes = new Set(thingsOn(documentWithPutOn(document, putOn).document).filter((thing) => !stays.some((old) => rootOf(old).id === rootOf(thing).id)).map(lookOf));
+  const coveredShare = (old: Thing): number => placed.reduce((sum, { box }) => sum + shared(old.box, box), 0) / areaOf(old.box);
   return {
     goes: gone.filter((old) => !comes.has(lookOf(old))).map(nameOf),
-    covered: stays.filter((old) => placed.some(({ box }) => shared(old.box, box) >= areaOf(old.box) / 2)).map(nameOf),
+    covered: stays.filter((old) => coveredShare(old) >= 0.5).map(nameOf),
+    partly: stays.filter((old) => coveredShare(old) >= COVERED_SHARE && coveredShare(old) < 0.5).map(nameOf),
   };
 }
 
