@@ -28,6 +28,8 @@ import { createKeyStore, type SafeStorageLike } from './keys';
 /** The jobs' folders, in the app's own data folder. */
 const JOBS = 'desk';
 const READY_MS = 30_000, END_MS = 4000, MOST_DEATHS = 3, DEATHS_WITHIN_MS = 5 * 60_000;
+/** A host waits some three seconds for the folder of the jobs, and goes where another still has it: one that an app left behind in the middle of a tool keeps it until that tool is done. */
+const MOST_STARTS = 4, BETWEEN_STARTS_MS = 250;
 
 /** The host, and the thread that checks its questions. */
 export interface DeskBundle { readonly host: string; readonly question: string }
@@ -51,31 +53,42 @@ export function createSection(context: SectionContext, deps: DeskSectionDeps = e
   const isWorn = (): boolean => deaths.filter((at) => deps.now() - at < DEATHS_WITHIN_MS).length >= MOST_DEATHS;
   const onRow = (id: string, row: AnyDeskRow): void => { if (isDeskJobOver([row])) isOver(id); };
 
+  const countDeath = (): void => { if (!isStopping) deaths = [...deaths, deps.now()].slice(-MOST_DEATHS); };
+  /** Null where it went by itself before it was ready. */
+  const startHost = async (bundle: DeskBundle, root: string, answers: DeskModels): Promise<Host | null> => {
+    const child = deps.fork(bundle.host, [root], deskHostEnv(process.env), (message) => { door.hear(message); });
+    const door = deskHostDoor(child.post, { ask: (id, question, signal) => answers.ask(live.get(id), question, signal), onRow });
+    let isReady = false, isGone = false;
+    const late = setTimeout(child.kill, READY_MS);
+    void child.gone.then(() => { isGone = true; clearTimeout(late); door.lost(); if (!isReady) return; up = null; live.clear(); countDeath(); });
+    try {
+      const { cutOff } = await door.ready;
+      isReady = true;
+      clearTimeout(late);
+      brokeOff.clear();
+      await Promise.all(cutOff.map(async (job) => { const said = await door.call('rows', { id: job.id, from: 0 }), at = said.ok ? said.value.rows[0]?.at : undefined; brokeOff.set(job.id, { job, at: typeof at === 'number' ? at : 0 }); }));
+      if (isGone) throw new DesktopSectionError('unavailable');
+      return { door, child };
+    } catch (error) {
+      if (!isReady && isGone) return null;
+      // The next one starts only when this one is no more: two of them would do every job twice.
+      child.kill();
+      await child.gone;
+      throw error;
+    }
+  };
+
   const open = async (): Promise<Host> => {
     const bundle = deps.bundle();
     if (isStopping || !bundle || isWorn()) throw new DesktopSectionError('unavailable');
     const folder = nodePath.join(context.userDataPath, JOBS);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     const root = realpathSync(folder), answers = models ??= deps.models(bundle, root);
-    const child = deps.fork(bundle.host, [root], deskHostEnv(process.env), (message) => { door.hear(message); });
-    const door = deskHostDoor(child.post, { ask: (id, question, signal) => answers.ask(live.get(id), question, signal), onRow });
-    const late = setTimeout(child.kill, READY_MS);
-    void child.gone.then(() => {
-      clearTimeout(late); door.lost();
-      up = null; live.clear();
-      if (!isStopping) deaths = [...deaths, deps.now()].slice(-MOST_DEATHS);
-    });
-    try {
-      const { cutOff } = await door.ready;
-      clearTimeout(late);
-      brokeOff.clear();
-      await Promise.all(cutOff.map(async (job) => { const said = await door.call('rows', { id: job.id, from: 0 }), at = said.ok ? said.value.rows[0]?.at : undefined; brokeOff.set(job.id, { job, at: typeof at === 'number' ? at : 0 }); }));
-      return { door, child };
-    } catch (error) {
-      // The next one starts only when this one is no more: two of them would do every job twice.
-      child.kill();
-      await child.gone;
-      throw error;
+    for (let starts = 1; ; starts += 1) {
+      const one = await startHost(bundle, root, answers);
+      if (one) return one;
+      if (starts >= MOST_STARTS || isStopping) { countDeath(); throw new DesktopSectionError('unavailable'); }
+      await new Promise((done) => { setTimeout(done, BETWEEN_STARTS_MS); });
     }
   };
   const host = (): Promise<Host> => {

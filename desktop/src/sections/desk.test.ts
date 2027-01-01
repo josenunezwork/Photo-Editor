@@ -67,11 +67,12 @@ const until = async (isSo: () => boolean): Promise<void> => { while (!isSo()) aw
 const pythonsOf = ({ children }: App): number[] => children.flatMap(({ pid }) => { try { return execFileSync('/usr/bin/pgrep', ['-P', pid!.toString(), '-f', 'kernel.py'], { encoding: 'utf8' }).trim().split('\n').map(Number); } catch { return []; } });
 
 describe('the door to the Python desk', { timeout: 120_000 }, () => {
-  let home = '', shipped: DeskBundle, asking: DeskBundle, wishing: DeskBundle, claude = '', lastId = 0, apps: App[] = [], signIn: Pick<DesktopAccountCli, 'paidBy' | 'signedIn' | 'installed'>, onSignIn: () => void, shut: () => void = () => undefined;
+  let home = '', shipped: DeskBundle, slow: DeskBundle, asking: DeskBundle, wishing: DeskBundle, claude = '', lastId = 0, apps: App[] = [], signIn: Pick<DesktopAccountCli, 'paidBy' | 'signedIn' | 'installed'>, onSignIn: () => void, shut: () => void = () => undefined;
   beforeAll(async () => {
     home = realpathSync(mkdtempSync(join(tmpdir(), 'desk-door-')));
     const { bundle: host, question } = await buildDeskHost({ root: ROOT, out: join(home, 'shipped'), tools: STUBS });
     shipped = { host, question };
+    slow = { host: (await buildDeskHost({ root: ROOT, out: join(home, 'slow'), tools: STUBS.replace('2500', '5000') })).bundle, question };
     wishing = { host: (await buildDeskHost({ root: ROOT, out: join(home, 'wishing'), tools: STUBS, entry: 'scripts/deskHost/wishHostForTest.ts' })).bundle, question };
     asking = { host: join(home, 'asking/bundle/host.mjs'), question };
     await build({ stdin: { contents: ASKING_HOST, resolveDir: ROOT, loader: 'js' }, outfile: asking.host, bundle: true, platform: 'node', format: 'esm', alias: { '@': join(ROOT, 'src') }, logLevel: 'silent' });
@@ -196,6 +197,23 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       await one.call('desk.status');
       await die();
       expect([await one.call('desk.status'), one.children.length]).toEqual([{ ok: true, value: { lacks: 'host', jobs: [] } }, 3]);
+    });
+
+    it('waits for the host of an app that was killed in the middle of a tool, which still has the folder, and starts no crowd', async () => {
+      const one = app(slow), job = await begin(one, BUSY);
+      await until(() => existsSync(workOf(one, job, 'begun')));
+      // The app is gone without a word to its host.
+      one.children[0]!.disconnect();
+      const two = app(shipped, one.folder);
+      expect(await two.call('desk.status')).toMatchObject({ ok: true, value: { lacks: null, jobs: [], brokeOff: [{ id: job.id }] } });
+      expect([two.children.length > 1, two.children.length <= 4, two.children.filter(({ exitCode, signalCode }) => exitCode === null && signalCode === null).length]).toEqual([true, true, 1]);
+    });
+
+    it('a host that never gets ready is started four times, and then it is said that it is not there', async () => {
+      const broken = join(home, 'broken.mjs');
+      writeFileSync(broken, 'process.exit(1);');
+      const { call, children } = app({ ...shipped, host: broken });
+      expect([await call('desk.status'), children.length]).toEqual([{ ok: true, value: { lacks: 'host', jobs: [] } }, 4]);
     });
 
     it('a new run of the app starts nothing of the one before: it lists what was cut off, the newest first, and a stopped job not at all', async () => {
