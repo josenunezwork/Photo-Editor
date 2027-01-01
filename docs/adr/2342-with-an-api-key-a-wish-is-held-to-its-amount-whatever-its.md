@@ -1,4 +1,4 @@
-# ADR draft: with an API key, a wish is held to its amount whatever its words are
+# ADR 2342 — with an API key, a wish is held to its amount whatever its words are
 
 Status: draft.
 

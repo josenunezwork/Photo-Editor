@@ -1,4 +1,4 @@
-# Draft ADR: Vibrance guards skin from light to very dark alike
+# ADR 2341 — Draft ADR: Vibrance guards skin from light to very dark alike
 
 Built 1 January 2027.
 

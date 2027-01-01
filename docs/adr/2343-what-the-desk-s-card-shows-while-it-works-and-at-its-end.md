@@ -1,4 +1,4 @@
-# ADR draft: what the desk's card shows while it works and at its end
+# ADR 2343 — what the desk's card shows while it works and at its end
 
 Status: draft. The setting is off.
 
