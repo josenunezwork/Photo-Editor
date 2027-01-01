@@ -20,7 +20,7 @@ export const runFolder = (env: NodeJS.ProcessEnv = process.env): string => env.G
 
 const SAFE = /^[a-z0-9][a-z0-9.-]*$/;
 
-function inWords(seconds: number): string {
+export function inWords(seconds: number): string {
   const whole = Math.round(seconds);
   return whole < 90 ? `${whole.toString()} seconds` : `${Math.floor(whole / 60).toString()} min ${(whole % 60).toString()} s`;
 }
