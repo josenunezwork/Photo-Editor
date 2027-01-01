@@ -50,8 +50,8 @@ Decided by lane askdoor on 29 December 2026, on the owner's word "on by default 
 
 **The rule** (`src/lib/automation/askFace/whichAsk.ts`; what is there is read in `host/useNewAskDoor.ts`, no model is asked):
 - First the panel reads what only it understands: undo, keep, export, a question about its own work, a set this Mac makes itself.
-- It also keeps what this Mac does at once, where nothing is sent or paid (light, color, crop, cutout, a shadow), but only when the
-  whole sentence is one such change with nothing left over (`creativePartner/oneSimpleChange.ts`, lane doorrule, 30 December): no part
+- (Since 31 December 2026 it keeps everything that this Mac does whole: ADR 2213. Until then:) It also keeps what this Mac does at once, where nothing is sent or paid (light, color, crop, cutout, a shadow), but only when the
+  whole sentence is one such change with nothing left over (lane doorrule, 30 December): no part
   named, no condition, no second wish, no measure it cannot keep. A word that reader does not know counts as left over. It keeps words
   about an edit it made before, too, a layer by its name, and a selection; a mark painted or
   an image added in the panel; an answer to its own question, draft, set or running work; its own buttons; and words that name the

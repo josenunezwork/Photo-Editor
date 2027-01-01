@@ -41,7 +41,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Not there yet: `mend`, `--mend` and `--keep-as`. The command says so and sends nothing.
 
 #### New Ask (on in the Mac app unless you turn it off), and wishes from the command line
-- The new Ask is now on in the Mac app for everybody who never chose. If you turned it off, it stays off. It runs on your Claude plan or a Claude API key. Before its first use a card says what is new, and nothing is sent before you press. It still makes mistakes: look before you Keep. With no AI account connected, Ask stays as it was. Turn it off in **Preferences**, under Ask.
+- The new Ask is now on in the Mac app for everybody who never chose. If you turned it off, it stays off. It runs on your Claude plan or a Claude API key. Before its first use a card says what is new, and nothing is sent before you press. It still makes mistakes: look before you Keep. With no AI account connected, or only a model on your Mac, Ask stays as it was. Turn it off in **Preferences**, under Ask.
+- What your Mac can do by itself is done there first, as before, and sends nothing. Where it could do only a part, Ask says so and takes the whole wish.
+- With an API key one wish has one amount, whatever you say after it. Each button that spends says how much is left, and a further amount begins only when you say yes to its price.
+- **Use Earlier Ask** is there before you send and after a result, not only when Ask gives up.
 - Where both Claude and Codex are on your Mac and you chose nothing under **Power**, Claude does the work. An account that is signed out is passed over.
 - A thing on a new background keeps the shadow it has in the photo where that can be told. Else it gets a new one, and the answer says which.
 - Hair and fur keep their strands on a new background, a bare arm keeps its own color, and the old background is gone from under a bag's handle. Very little loose hair still ends in a hard line.
