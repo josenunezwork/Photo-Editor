@@ -127,6 +127,12 @@ export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, pho
     || generalImageUpscaleRequestForSource(step, source) !== null || namedCorrectionKind(step) !== null || readStraightenIntentV1(step) !== null));
 }
 
+/** Nothing would come of these words here but the question what was meant: “brighten only the label”. */
+export function askOnlyAsksBackV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null): boolean {
+  const result = interpretOnDevice(text, photo, statisticsForAskV1(text, photoStatistics)), clauses = result?.code === 'interpreted' ? result.brief.clauses : [];
+  return clauses.length > 0 && clauses.every(({ support }) => support === 'needs-clarification') && !askOnDeviceHasOwnWayV1(text) && readNamedObjectRequestV1(text) === null;
+}
+
 /** Words this device has a way of its own for, whatever the photo shows: "white background", "straighten it", "auto", "why is it so gray?", "it is faded". */
 export const askOnDeviceHasOwnWayV1 = (text: string): boolean => autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null
   || readSubjectBackgroundRequest(text, 'local') !== null || readSubjectCorrectionV1(text) !== null

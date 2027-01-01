@@ -38,10 +38,11 @@ const effects = vi.hoisted(() => ({
   handProviders: null as null | Promise<readonly CreativePartnerProviderV1[]>,
   handProviderSettled: 0,
   writersAsked: 0,
+  writerKind: 'cli' as 'cli' | 'local',
 }));
 
 vi.mock('@/lib/automation/program/writeProgram', async importOriginal => ({
-  ...await importOriginal<object>(), programWriters: () => { effects.writersAsked += 1; return Promise.resolve([{ id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' }]); },
+  ...await importOriginal<object>(), programWriters: () => { effects.writersAsked += 1; return Promise.resolve([effects.writerKind === 'cli' ? { id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' } : { id: 'ollama:one', label: 'one', kind: 'local', billing: 'free', availability: 'offered' }]); },
 }));
 vi.mock('@/lib/automation/provider/agentBrowserProviderTurn', () => ({
   agentBrowserProviderTurnAvailable: () => effects.handProviders !== null,
@@ -150,13 +151,14 @@ const setup = (paid: boolean) => ({
 } as const);
 
 /** The menus' free repairs, as the open editor registers them. */
-function Repairs() {
+const TAKES_OUT = [{ id: 'editor.edit.content-aware-fill', title: 'Content-Aware Fill', group: 'Edit', enabled: true, run: () => undefined }], NO_MORE: typeof TAKES_OUT = [];
+function Repairs({ extra = NO_MORE }: { readonly extra?: typeof TAKES_OUT }) {
   const { registerCommands } = useEditorCommandRegistry();
   useEffect(() => {
     const tool = (id: 'heal' | 'clone', title: string) => ({ id: `tool:${id}`, title, group: 'Tools', enabled: true, run: () => { useEditorStore.getState().setActiveTool(id); } });
     return registerCommands([tool('heal', 'Healing Brush'), tool('clone', 'Clone Stamp'),
-      { id: 'editor.image.restore-old-photo', title: 'Restore Old Photo…', group: 'Image', enabled: true, run: () => undefined }]).release;
-  }, [registerCommands]);
+      { id: 'editor.image.restore-old-photo', title: 'Restore Old Photo…', group: 'Image', enabled: true, run: () => undefined }, ...extra]).release;
+  }, [extra, registerCommands]);
   return null;
 }
 
@@ -386,7 +388,7 @@ describe('the box of the panel with the new Ask on', () => {
   afterEach(() => { useProgramBoxWindow.setState({ on: false, open: false, isAlive: false, asked: false, wish: '', wantsEarlier: false }); });
   const say = (composer: HTMLElement, words: string) => { fireEvent.change(composer, { target: { value: words } }); fireEvent.keyDown(composer, { key: 'Enter' }); };
   /** The host, once it knows that an account is there. */
-  const renderWithAccount = async () => { const host = await renderAskHost(); await waitFor(() => expect(effects.writersAsked).toBeGreaterThan(0), { timeout: 10_000 }); fireEvent.focus(window); await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); }); return host; };
+  const renderWithAccount = async (beside?: ReactNode) => { const host = await renderAskHost(undefined, beside); await waitFor(() => expect(effects.writersAsked).toBeGreaterThan(0), { timeout: 10_000 }); fireEvent.focus(window); await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); }); return host; };
   const paidEngine = () => { effects.connection = { phase: 'connected', worker: status, needsReconnect: false }; generalImageSessionSetup.set(setup(true)); };
   const sendCard = () => document.querySelector('[data-general-image-send-card="true"]');
   const box = () => (screen.getByRole('textbox') as HTMLTextAreaElement).value, line = () => document.querySelector('[data-ask-route-line]')?.textContent;
@@ -464,6 +466,38 @@ describe('the box of the panel with the new Ask on', () => {
     act(() => { bar().added!.back(); });
     expect(hasAskReferenceFor(id, 'other words', '')).toBe(true);
     act(() => { resetAskReferenceAttachmentState(); });
+  });
+
+  it('leaves every wish to the panel that this Mac does whole, and says of the others when a part could have been done here', async () => {
+    const { composer, dispatch } = await renderWithAccount(<Repairs extra={TAKES_OUT} />), isNew = /Looking at what you have|Opens under your photo|Claude gets your words/u, part = 'This Mac can do only a part of it by itself, so all of it goes to Ask.';
+    // Written down before anybody looked which way each goes; with the setting off the Mac app did all of these here.
+    const here = ['make it warmer and add a little grain', 'golden hour', 'white background, square, 10% margin', 'make it better', 'fix the lighting', 'fix the colors', 'open the shadows', 'recover the highlights', "it's greenish", 'teal and orange',
+      'less red', 'noir', 'cinematic look at 60 percent', 'pastel', 'moody', 'low key', 'black and white but keep the red', 'film grain', 'glow', 'remove the JPEG squares', 'rotate it 3 degrees', 'straighten the walls', 'make the page flat',
+      'remove the background', 'blur the background', 'brighten the subject', 'make the subject pop', '20 percent brighter', 'contrast 25', 'half a stop darker', 'brighter, more contrast and a vignette', 'crop to 4:5 and make it warmer', 'more contrast, not in the face',
+      'why is it so gray?', 'warmer, less saturated, a little sharper', 'the photo is a bit dull, can you fix it? we need it for the shop', 'cinematic, and crop it to 16:9', 'remove the background and make it square', 'sharpen it and reduce the noise', 'a bit more light on the dog',
+      'resize it to 60 wide and sharpen', "make it brighter but don't touch the background", 'brighter but keep the sky as it is', 'make it black and white, except the dog', 'make the collar red', 'take out the stain', 'remove the scratch on the wall', 'the bag has a gray patch', 'flip it horizontally', 'make the dog darker', 'too yellow', 'vintage', 'take the dog out', 'remove the person on the left'];
+    const inPart = ['make it warmer and put a price tag on the dog', 'golden hour and add three birds in the sky', 'white background and write SALE on it', 'make it square with a white border', 'crop to 4:5 and leave 10% space', 'white background and a soft shadow', 'white background and remove the dust'];
+    const goes = ['put a small red dot into each corner', 'put a party hat on the dog', 'replace the sky with a starry night', 'draw a dotted line around the dog', 'brighten only the label', 'warm up the wood'];
+    const wrong: string[] = [], look = async (words: string): Promise<string> => { fireEvent.change(composer, { target: { value: words } }); await act(async () => { await Promise.resolve(); }); return line() ?? ''; };
+    for (const words of here) if (isNew.test(await look(words))) wrong.push(`left the Mac: ${words}`);
+    for (const words of inPart) if (!(await look(words)).includes(part)) wrong.push(`no word of the part: ${words}`);
+    for (const words of goes) { const said = await look(words); if (!isNew.test(said) || said.includes(part)) wrong.push(`${said}: ${words}`); }
+    expect(wrong).toEqual([]);
+    say(composer, 'golden hour');
+    await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+    expect(bar().open).toBe(false);
+  }, 60_000);
+
+  it('stays as it was where only a model of this Mac is there', async () => {
+    effects.writerKind = 'local';
+    try {
+      const { composer } = await renderWithAccount();
+      fireEvent.change(composer, { target: { value: wish } });
+      expect(line() ?? '').not.toMatch(/Opens under your photo|Looking at/u);
+      fireEvent.keyDown(composer, { key: 'Enter' });
+      await waitFor(() => expect(box()).toBe(''));
+      expect(bar()).toMatchObject({ asked: false, open: false });
+    } finally { effects.writerKind = 'cli'; }
   });
 
   it('keeps what this Mac does at once, and a painted mark, with the panel', async () => {

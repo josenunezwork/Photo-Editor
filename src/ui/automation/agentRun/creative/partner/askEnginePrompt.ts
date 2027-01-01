@@ -246,6 +246,9 @@ function takeOutByClick(commands: readonly PaletteCommand[], job: string): Palet
   return fill ? [fill, ...brush ? [brush] : []] : [];
 }
 
+/** A click on the photo and the fill of this Mac do all of it. */
+export const isTakenOutByClick = (commands: readonly PaletteCommand[], words: string): boolean => takeOutByClick(commands, words)[0]?.id === 'editor.edit.content-aware-fill';
+
 const isForNamedLayer = ({ id }: PaletteCommand): boolean => readLayerCommandId(id).layerId !== null;
 
 /** `askEditorCommands`, after the names a menu gives: "select all", "invert the selection" and "center the text" for Center Text in Canvas. */
