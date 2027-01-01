@@ -48,7 +48,7 @@ export function SheetPair({ edge, given, made, name, showsGiven, stands = 'middl
   const wasGiven = useRef(made === undefined), [isDrawn, setDrawn] = useState(false), showsOld = given !== undefined && (made === undefined || showsGiven || (wasGiven.current && !isDrawn));
   useEffect(() => { if (made === undefined) { wasGiven.current = true; setDrawn(false); } }, [made]);
   if (!given && !made) return <SheetName name={name} />;
-  const at = stands === 'top' ? 'object-top' : '', layer = 'absolute inset-0 motion-reduce:transition-none';
+  const at = stands === 'top' ? 'object-left-top' : '', layer = 'absolute inset-0 motion-reduce:transition-none';
   return <>
     {made ? <span className={`${layer} ${wasGiven.current ? 'transition-opacity duration-500' : ''} ${isDrawn || !given ? '' : 'opacity-0'}`} style={showsOld && isDrawn ? { visibility: 'hidden' } : undefined}><SheetPicture className={at} edge={edge} key={`made ${String(edge)}`} label="" load={made} name={name} onDrawn={() => setDrawn(true)} turn={turn} /></span> : null}
     {given ? <span className={`${layer} ${made && wasGiven.current && !showsGiven ? 'transition-opacity duration-500' : ''} ${showsOld ? '' : 'opacity-0'}`}><SheetPicture className={at} edge={edge} key={`given ${String(edge)}`} label="" load={given} name={name} turn={made ? 'given' : turn} /></span> : null}

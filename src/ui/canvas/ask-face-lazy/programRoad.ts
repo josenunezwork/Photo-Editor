@@ -40,6 +40,7 @@ import { programLive, type ProgramLive } from '@/ui/canvas/program-box-lazy/prog
 import { newRecord, runProgramOver, type RunRecord } from '@/ui/canvas/program-box-lazy/programOver';
 import { checkStillThere, fixWhatMayLeave, untilInFront } from '@/ui/canvas/program-box-lazy/whatMayLeave';
 
+import { lookAtDraft } from './draftLook';
 import { declineLacks, isEngineOff, lacksModel, provide } from './cutterHere';
 import { keepStay, stayUnder } from './deskStays';
 import { picturesFor, projectOf, WentWhere } from './keepInProject';
@@ -594,6 +595,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       if (waiting.length > 0) { send({ kind: 'did anew', lines: [...(went.words ? [went.words] : []), COPY.keptSome(wanted.length, waiting.length)], keeps: one.results.flatMap((result, at) => (waiting.includes(result) ? [names[at] ?? result.name] : [])) }); return { went: went.words, waits: waiting.length }; }
       return project && went.words !== '' ? { went: went.words } : null;
     },
+    look: edge => (last?.draft ? lookAtDraft(last.draft.after, edge) : null),
     drop() { stands = false; closed.abort(); halt(); last?.draft?.drop(); stood?.draft?.drop(); last = null; stood = null; },
     leave() {
       const was = halt(), some = was && !was.stands && finishedOf(was, null), files = [some, stood].flatMap(one => (one ? asFiles(one).map(result => unsavedFile(one, result)) : []));
