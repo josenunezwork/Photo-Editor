@@ -405,7 +405,7 @@ describe('a paid picture on offer', () => {
   });
 
   it.each([
-    ...['take the color out', 'put it in a folder'].map(words => [words, ASK_COPY.clarification(words)] as const),
+    ...['take the color out', 'put it in a folder', 'put both photos in a folder', 'make it creamy', 'make the text bolder'].map(words => [words, ASK_COPY.clarification(words)] as const),
     // A place Ask cannot find by itself is marked by the person, with no paid picture in between.
     ['make the red darker', `${CREATIVE_ASSIGNMENT_REPLY_COPY_V1.dragOverPart('the red')}.`] as const,
     ...['do you delete my photos?', 'you removed the wrong lamp'].map(words => [words, ASK_COPY.photoEditsOnly] as const),

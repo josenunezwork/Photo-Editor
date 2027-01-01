@@ -7,9 +7,9 @@ import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
 import { readNewSizeV1, sizeAfterFrameV1 } from './newSizeRequest';
 import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from './clauseLedger';
-import { repairAskSpellingV1 } from './spellingRepair';
+import { isUnreadLookV1, repairAskSpellingV1 } from './spellingRepair';
 import { readEverydayWishesV1 } from './askEverydayWords';
-import { describeNearestOnDeviceV1 } from './nearestOnDeviceReply';
+import { asksToFileV1, describeNearestOnDeviceV1 } from './nearestOnDeviceReply';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
 import { CHANGE_NAMES, EFFECT_NAMES, expandUndoList, interpretUndoList, isUndoSentence, movesNamed, NAMED_CHANGE_RE, UNDO_ALL_RE, UNDO_BOTH_RE, type UndoReader } from './undoList';
 import { isCreativeAssignmentExplorationRequestV1, namesCreativeAssignmentSelectedAreaV1, namesCreativeAssignmentWholePhotoV1 } from './wordingQuestions';
@@ -2051,7 +2051,7 @@ function parseClauseAnywhere(wording: string, request: ProgramInput, singleClaus
     return look([...looks.values()][0]!, request, targetScope);
   }
   if (film && !(properties.size === 1 && properties.has('monochrome'))) unknown = true;
-  if (properties.size === 0) return targetFailure('unsupported');
+  if (properties.size === 0) return targetFailure(asksToFileV1(wording) || isUnreadLookV1(wording) ? 'needs-clarification' : 'unsupported');
   const [property, implied] = [...properties.entries()][0]!;
   const spec = CREATIVE_ASSIGNMENT_STEPS_V1[property];
   if (strong && !['vignette', 'grain', 'sepia', 'glow', 'dreamy', 'shadows', 'highlights', 'dynamicRange'].includes(property)) return targetFailure('unsupported');
