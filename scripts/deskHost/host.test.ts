@@ -55,8 +55,8 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
   };
   const program = (code: string): DeskJob => ({ is: 'program', id: (lastId += 1).toString(16).padStart(32, '0'), program: code, photos: ['cup.jpg'] });
   const begin = async ({ door }: Started, job: DeskJob, pixels = PIXELS): Promise<void> => {
-    expect(await door.call('give', { id: job.id, name: 'cup.jpg', width: WIDTH, height: HEIGHT, pixels })).toEqual({ ok: true, value: null });
-    expect(await door.call('start', { job })).toEqual({ ok: true, value: null });
+    // In one breath: the job waits for what is still being handed in.
+    expect(await Promise.all([door.call('give', { id: job.id, name: 'cup.jpg', width: WIDTH, height: HEIGHT, pixels }), door.call('start', { job })])).toEqual([{ ok: true, value: null }, { ok: true, value: null }]);
   };
   /** Reads on from where it is, as the window does, until the job is over or `isEnough`. */
   const read = async ({ door }: Started, { id }: DeskJob, isEnough: (row: Row) => boolean = () => false): Promise<readonly Row[]> => {

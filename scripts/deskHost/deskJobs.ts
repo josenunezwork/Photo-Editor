@@ -77,6 +77,8 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root }: DeskJobs
   mkdirSync(root, { recursive: true });
   /** All that are not over, in their order. */
   const live = new Map<string, Held>();
+  /** What is being laid into a job's folder just now: a job that was started in the same breath waits for it. */
+  const handing = new Map<string, Promise<unknown>>();
   let isLeaving = false, isBusy = false, parts = 0;
   const folderOf = (id: string): string => join(root, id);
   const jobIn = (id: string): DeskJob | null => { try { const job: unknown = JSON.parse(readFileSync(join(folderOf(id), 'job.json'), 'utf8')); return isDeskJob(job) && job.id === id ? job : null; } catch { return null; } };
@@ -93,6 +95,7 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root }: DeskJobs
   const doJob = async (held: Held): Promise<LastRow> => {
     const { job, rows, stop: { signal } } = held, folder = folderOf(job.id);
     begin(held);
+    await handing.get(job.id);
     if (job.is !== 'program') return { is: 'ended', end: 'refused', engine: 'python', model: null, tools: [], files: [], note: NOT_YET[job.is], stages: 0, redos: 0, answers: 0, usd: 0, seconds: 0 };
     const tools = openTools(join(folder, 'cuts'));
     try { return await runProgramJob(job, { folder, tools, signal, ask: askFor(job.id), tell: (row: Told) => { if (!signal.aborted) rows.tell({ at: Date.now(), ...row } as AnyDeskRow); } }); } finally { tools.close(); }
@@ -147,9 +150,11 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root }: DeskJobs
     give: async (given: DesktopDeskGive) => {
       if (!live.has(given.id) && jobIn(given.id) && jobRows(folderOf(given.id)).isOver()) return refuse('gone', 'That job is over.');
       const folder = join(folderOf(given.id), 'handed'), part = join(folderOf(given.id), `handing-${(parts += 1).toString()}.part`);
-      await mkdir(folder, { recursive: true });
-      await writeFile(part, 'words' in given ? given.words : await pngOf(given));
-      await rename(part, join(folder, given.name));
+      const laid = (async () => { await mkdir(folder, { recursive: true }); await writeFile(part, 'words' in given ? given.words : await pngOf(given)); await rename(part, join(folder, given.name)); })();
+      const all = Promise.allSettled([handing.get(given.id), laid]);
+      handing.set(given.id, all);
+      void all.then(() => { if (handing.get(given.id) === all) handing.delete(given.id); });
+      await laid;
       return done;
     },
     take: async ({ file, id }: { readonly id: string; readonly file: string }) => {

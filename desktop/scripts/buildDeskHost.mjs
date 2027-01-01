@@ -2,8 +2,8 @@
 // laid out as in the repo, the files it reads at run time: the Python of the desk and the fill. Each source finds its files from
 // where it lies in the repo, so the bundle turns its address to the copied place (`atItsPlace` in buildBatch.mjs).
 //
-// The command line's tools stand on a few modules that only a shell has. Those are answered here, and the build fails when the
-// bundle still names a module of the network, or asks one of them for something that is not answered.
+// The command line's tools stand on a few modules that only a shell has. Those are answered here. The build fails when the bundle
+// still names a module that reaches the network (Electron's own among them), or asks an answered one for something else.
 
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -24,7 +24,7 @@ const ANSWERED = {
   'desktop/scripts/askHarness/boxPort.ts': "export const openBox = () => Promise.reject(new Error('The desk host has no box for words yet.'));",
   'desktop/scripts/askHarness/wishFolder.ts': 'export const factsOf = () => null;',
 };
-const NETWORK = /^(?:node:)?(?:net|tls|http|https|http2|dgram|dns|dns\/promises|inspector|inspector\/promises)$/u;
+const NETWORK = /^(?:node:)?(?:net|tls|http|https|http2|dgram|dns|dns\/promises|inspector|inspector\/promises|electron)$/u;
 const BANNER = `import{createRequire as __batchRequire}from'node:module';import{dirname as __batchDirname}from'node:path';import{fileURLToPath as __batchPath}from'node:url';const require=__batchRequire(import.meta.url);const __batchUrl=file=>new URL('../'+file,import.meta.url).href,__batchDir=file=>__batchDirname(__batchPath(__batchUrl(file)));`;
 
 /** What the tools are called goes by their sources, which are not in the bundle: so the name is worked out now, by the command line's own code. */
