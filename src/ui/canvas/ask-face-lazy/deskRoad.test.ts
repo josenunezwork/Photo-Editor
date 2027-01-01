@@ -10,7 +10,7 @@ import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 
 /** A desk that stands in for the app's: it keeps jobs and their rows, and outlives every road that reads them. */
-const desk = vi.hoisted(() => ({ jobs: new Map<string, { job: unknown; rows: unknown[]; isOver: boolean }>(), calls: [] as string[], hears: new Set<() => void>(), stops: 'ends' as 'ends' | 'fails' | 'silent', starts: true as boolean | 'never', given: [] as unknown[], isRaw: true, isDown: false, lacks: null as string | null, by: 'claude' as 'claude' | 'claude-key' }));
+const desk = vi.hoisted(() => ({ jobs: new Map<string, { job: unknown; rows: unknown[]; isOver: boolean }>(), calls: [] as string[], hears: new Set<() => void>(), stops: 'ends' as 'ends' | 'fails' | 'silent', starts: true as boolean | 'never', given: [] as unknown[], isRaw: true, isDown: false, lacks: null as string | null, by: 'claude' as 'claude' | 'claude-key', paidBy: 'plan' as 'plan' | 'billed' | undefined }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => {
   const own = await original<{ getPlatformHost: () => object }>(), ok = (value: unknown) => Promise.resolve({ ok: true, value }), no = (code: string) => Promise.resolve({ ok: false, code });
   const section = {
@@ -30,7 +30,7 @@ vi.mock('@/lib/platform/host/platformHost', async (original) => {
   };
   return { ...own, getPlatformHost: () => ({ ...own.getPlatformHost(), ai: {}, desk: section }) };
 });
-vi.mock('@/lib/automation/program/writeProgram', async original => ({ ...await original<object>(), programWriters: () => Promise.resolve([{ id: desk.by, label: 'Claude', kind: 'cli', billing: 'own-account', availability: 'offered' }]) }));
+vi.mock('@/lib/automation/program/writeProgram', async original => ({ ...await original<object>(), programWriters: () => Promise.resolve([{ id: desk.by, label: 'Claude', kind: 'cli', billing: 'own-account', availability: 'offered', ...(desk.paidBy ? { paidBy: desk.paidBy } : {}) }]) }));
 vi.mock('./askPanelBox', () => ({ giveBackUnsaid: (words: string) => { desk.calls.push(`back: ${words}`); }, giveToEarlierAsk: () => null }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => ({}) }));
 vi.mock('./programRoad', () => ({ programRoad: (actions: object) => ({ today: actions }) }));
@@ -189,7 +189,7 @@ it('of many results the person and Claude hear how many went along', async () =>
 it('two names that are one to the disk are named before Send and never handed over', async () => {
   const given = { photos: [PHOTO], lists: [{ name: 'CUP.jpg', words: 'a' }] }, said = '“cup.jpg” and “CUP.jpg” are one name to this Mac, so one would take the place of the other. Rename one of them.';
   expect(await deskRoad({ ...handOver, look: () => Promise.resolve({ given, pictures: [] }) }).sends(null, signal())).toEqual({ cannot: said });
-  run = deskRun(getPlatformHost().desk!, { words: 'x', given, isFiles: false, way: 'plan', handOver }, hear);
+  run = deskRun(getPlatformHost().desk!, { words: 'x', given, isFiles: false, way: 'plan', pays: 'plan', handOver }, hear);
   expect([now.live.line, desk.calls]).toEqual([said, []]);
 });
 

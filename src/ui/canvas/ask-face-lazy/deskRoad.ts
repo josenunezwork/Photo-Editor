@@ -2,21 +2,21 @@
  * The road on which a wish is done at the Python desk: it starts a job, reads its rows and tells the card what they say.
  * The job runs outside this window. A window that closes leaves it alone, and the next one that opens goes on with it.
  */
+import { deskSendsFull, deskSendsShort, shownName, type DeskGiven } from '@/lib/automation/askDesk/deskSends';
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import type { AskBegun, AskCannot, AskFaceDoubt, AskFaceEvent, AskRoad, AskRoadRun, AskSends } from '@/lib/automation/askFace/askFace';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { isByKey } from '@/lib/automation/askWay/askByKey';
 import { ASK_WAY_COPY, type AskWay } from '@/lib/automation/askWay/askWay';
+import { SIGN_IN_COPY, SIGN_IN_COST, SIGN_IN_MAY_HAVE_COST, unlessPlan, type Pays } from '@/lib/automation/askWay/signIn';
 import { programWriters } from '@/lib/automation/program/writeProgram';
 import { plainBoxText } from '@/lib/automation/programBox/programBox';
-import { knownDeskRow, sameDeskNames, type AnyDeskRow, type DeskDoubtRow, type DeskEndedRow, type DeskMadeBy, type DeskFile, type DeskQuestionRow, type DeskRow, type DeskStoppedRow } from '@/lib/deskWire';
+import { knownDeskRow, sameDeskNames, type AnyDeskRow, type DeskDoubtRow, type DeskEndedRow, type DeskMadeBy, type DeskFile, type DeskQuestionRow, type DeskRow, type DeskStep, type DeskStoppedRow } from '@/lib/deskWire';
 import type { DesktopDeskLack, DesktopDeskRows } from '@/lib/platform/host/desktopBridgeContract';
 import { getPlatformHost, type PlatformDeskSection } from '@/lib/platform/host/platformHost';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { openProgramForWish, useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { PROGRAM_BOX_COPY } from '@/ui/canvas/program-box-lazy/programBoxCopy';
-
-import { deskSendsFull, deskSendsShort, shownName, type DeskGiven } from './deskSends';
 
 /** Pictures into a job. */
 export interface DeskHandOver {
@@ -44,7 +44,7 @@ const COPY = {
   notHandedOn: 'The result from before could not be handed over, so nothing was sent. Press Try Again and say all of it once more.', about: (names: string, went: number, of: number) => `What these words led to is in ${names}${went < of ? `, ${String(went)} of its ${String(of)} files` : ''}. What follows is about it:`, someWent: (went: number, of: number) => `Claude gets ${String(went)} of the ${String(of)} results from before.`,
   sameNames: (one: string, other: string) => `“${one}” and “${other}” are one name to this Mac, so one would take the place of the other. Rename one of them.`,
   note: (words: string) => `Claude’s note: “${words}”`, nothingMade: 'Nothing was made.', reason: (words: string) => `The reason given: “${words}”`,
-  madeBy: ({ engine, model, tools }: { readonly engine: string; readonly model: string; readonly tools: string }) => `Made on this Mac${engine}${model}${tools}.`, engine: { python: ' with Python', kit: ' with Ask’s older tools' } as Readonly<Record<string, string>>, model: (name: string) => `, by a program that ${name} wrote`, anotherModel: 'another model', tools: (names: string) => `, with ${names}`, otherTools: (count: number) => countNoun(count, 'other tool'), byPlan: (count: number) => `${countNoun(count, 'answer')} from your Claude plan.`,
+  madeBy: ({ engine, model, tools }: { readonly engine: string; readonly model: string; readonly tools: string }) => `Made on this Mac${engine}${model}${tools}.`, engine: { python: ' with Python', kit: ' with Ask’s older tools' } as Readonly<Record<string, string>>, model: (name: string) => `, by a program that ${name} wrote`, anotherModel: 'another model', tools: (names: string) => `, with ${names}`, otherTools: (count: number) => countNoun(count, 'other tool'), mayHaveCost: 'A question that was under way may still have cost something on your API key.', byPlan: (count: number) => `${countNoun(count, 'answer')} from your Claude plan.`,
   tool: { cut: 'the cut-out', cutout: 'the cut-out', find: 'the finder', clear: 'the fill', recolor: 'recolor', match: 'color match', relight: 'relight', shadow: 'shadow', text: 'text', write: 'text', lines: 'text', arc: 'text', doc: 'layers', print: 'print', shading: 'shading', sticker: 'sticker' } as Readonly<Record<string, string>>,
   found: { code: 'Measured', look: 'Seen in a look, which may be wrong', nobody: 'Not checked' } as Readonly<Record<string, string>>, foundBy: 'Told by the work', unsure: 'It may not show in the result.', unasked: 'Nobody asked for this change.', at: (where: string, name: string) => `${where}${name === '' ? '' : ` of ${name}`}.`,
 } as const;
@@ -81,16 +81,24 @@ function doubtFor({ by, isUnasked, isUnsure, place, why }: DeskDoubtRow, file: D
   };
 }
 
-interface Told { /** The open photo that the job works on, where that is known. */ readonly photo: DeskGiven['photos'][number] | null; readonly isFiles: boolean; readonly way: AskWay | null }
+interface Told { /** The open photo that the job works on, where that is known. */ readonly photo: DeskGiven['photos'][number] | null; readonly isFiles: boolean; /** What the card said before Send; null for a job from before. */ readonly pays: Pays | null }
+/** Steps in which Claude is asked. */
+const ASKS: ReadonlySet<string> = new Set<DeskStep>(['write', 'mend', 'goOn', 'look', 'redo']);
 /** Rows as the card draws them. */
-function tellRows(send: (event: AskFaceEvent) => void, { isFiles, photo, way: agreed }: Told) {
+function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo }: Told) {
   const tools = new Map<number, string>(), doubts: DeskDoubtRow[] = [], tries = new Map<number, readonly DeskFile[]>();
-  let step = '', limit = '', way: string | null = agreed, usd = 0, answers = 0, standing = 1, asks: DeskAsks | null = null, /** What made the last try, for a job that ends early. */ made: DeskMadeBy | null = null, /** Stop was pressed: what it came to is not to be covered by the next step. */ isQuiet = false, /** What the person should know of how it began. */ beginning = '';
+  let step = '', limit = '', way: string | null = pays === null ? null : pays === 'key' ? 'key' : 'plan', usd = 0, answers = 0, standing = 1, asks: DeskAsks | null = null, /** What made the last try, for a job that ends early. */ made: DeskMadeBy | null = null, /** Stop was pressed: what it came to is not to be covered by the next step. */ isQuiet = false, /** What the person should know of how it began. */ beginning = '', /** A question may have gone to Claude. */ hasAsked = false;
   const say = (words: string, kind: 'saying' | 'checking' = 'saying'): void => {
     if (words === '' || isQuiet || asks) return;
     const soFar = usd > 0 && way !== 'plan' ? COPY.money(usd) : way !== 'key' && answers > 0 ? COPY.answers(answers) : '';
     const all = soFar === '' ? words : `${words} · ${soFar}`;
     send(kind === 'checking' ? { kind, words: all } : { kind, words: all });
+  };
+  /** What a sign-in cost, which nobody can say in dollars. With a key the rows tell the amount, but for a question that was under way at the stop. */
+  const cost = (): string => {
+    if (way === 'key') return hasAsked ? COPY.mayHaveCost : '';
+    if (way === null || !(hasAsked || answers > 0)) return '';
+    return (answers > 0 ? SIGN_IN_COST : SIGN_IN_MAY_HAVE_COST)[pays === 'plan' ? pays : unlessPlan(pays === 'billed' ? pays : null)];
   };
   const line = (): void => { say([...tools.values()].filter(Boolean).at(-1) ?? step); };
   /** It stands in the line, beside Stop: the card's own field for an answer would promise that it is sent. */
@@ -104,7 +112,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, photo, way: ag
     asks = null;
     send({
       kind: 'done', how: by === 'person' ? 'stopped' : 'gave up',
-      words: [by === 'person' ? COPY.early : by === 'limit' ? COPY.limit(limit) : COPY.trouble, ...(by === 'person' || reason === '' ? [] : [`${COPY.reason(reason)}.`]), COPY.unchanged, ...(tries.size > 0 ? [COPY.stays, ...(maker ? [madeByWords(maker)] : [])] : [])].join(' '),
+      words: [by === 'person' ? COPY.early : by === 'limit' ? COPY.limit(limit) : COPY.trouble, ...(by === 'person' || reason === '' ? [] : [`${COPY.reason(reason)}.`]), COPY.unchanged, ...(tries.size > 0 ? [COPY.stays, ...(maker ? [madeByWords(maker)] : [])] : []), ...(by === 'person' || answers > 0 ? [cost()].filter(Boolean) : [])].join(' '),
     });
   };
   const finished = (row: DeskEndedRow): void => {
@@ -113,7 +121,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, photo, way: ag
     if (end === 'refused') { send({ kind: 'done', how: 'gave up', words: [COPY.nothingMade, ...(note === '' ? [] : [`${COPY.reason(note)}.`])].join(' ') }); return; }
     const ofStanding = doubts.filter((one, at) => (one.try === null || one.try === standing) && doubts.findIndex(({ by, why }) => by === one.by && why === one.why) === at);
     send({
-      kind: 'did', keeps: [], lines: [...(beginning === '' ? [] : [beginning]), ...(files.length === 0 ? [COPY.nothingMade] : []), ...(note === '' ? [] : [`${COPY.note(note)}.`]), ...(files.length === 0 ? [] : [madeByWords(row)]), ...(way === 'plan' && answers > 0 ? [COPY.byPlan(answers)] : [])],
+      kind: 'did', keeps: [], lines: [...(beginning === '' ? [] : [beginning]), ...(files.length === 0 ? [COPY.nothingMade] : []), ...(note === '' ? [] : [`${COPY.note(note)}.`]), ...(files.length === 0 ? [] : [madeByWords(row)]), ...(way === 'plan' && answers > 0 ? [pays === 'plan' ? COPY.byPlan(answers) : cost()] : [])],
       doubts: ofStanding.map((one) => doubtFor(one, one.picture === null ? null : (tries.get(one.try ?? standing) ?? files)[one.picture] ?? null, photo, isFiles, way === 'key' ? PRICE.aboutUsd : 0)),
       ...(isFiles ? { fresh: files.map(({ name }) => ({ name: plain(shownName(name), 120) })) } : {}),
     });
@@ -123,7 +131,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, photo, way: ag
     switch (row.is) {
       case 'started': if (row.isAgain) { tools.clear(); asks = null; say(COPY.goesOn); } return;
       case 'step': {
-        tools.clear(); step = plain(row.says).replace(/\.$/u, '');
+        hasAsked ||= ASKS.has(row.does); tools.clear(); step = plain(row.says).replace(/\.$/u, '');
         if (step !== '' && row.stage !== null && row.of !== null && row.of > 1) step = `${step}, ${COPY.step(row.stage, row.of)}`;
         say(step, row.does === 'measure' || row.does === 'look' ? 'checking' : 'saying');
         return;
@@ -156,7 +164,7 @@ const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((d
 const inHand = new Set<string>();
 
 /** `there`: a job that runs already. */
-type Work = { readonly there: string; /** It could not be stopped when somebody wanted to. */ readonly isUnstopped?: boolean } | { readonly words: string; readonly given: DeskGiven; readonly isFiles: boolean; readonly way: AskWay; readonly handOver: DeskHandOver };
+type Work = { readonly there: string; /** It could not be stopped when somebody wanted to. */ readonly isUnstopped?: boolean } | { readonly words: string; readonly given: DeskGiven; readonly isFiles: boolean; readonly way: AskWay; readonly pays: Pays; readonly handOver: DeskHandOver };
 interface Job { readonly id: string; readonly halt: AbortController; readonly rows: ReturnType<typeof tellRows>; /** Settles when the desk has it, or never will. */ starting: Promise<unknown> | null; isOver: boolean; isStopping: boolean; /** The person is done with it, and the desk had not said yet whether it has begun. */ isUnwanted: boolean; /** What it handed over at its end. */ made: readonly DeskFile[] }
 
 export function deskRun(desk: PlatformDeskSection, work: Work, send: (event: AskFaceEvent) => void): DeskRoadRun {
@@ -201,7 +209,7 @@ export function deskRun(desk: PlatformDeskSection, work: Work, send: (event: Ask
   };
   const begin = async (from: Job | null): Promise<void> => {
     if ('there' in work) return;
-    const { given, handOver, isFiles, way } = work, job = open(newJobId(), { photo: isFiles ? null : given.photos[0] ?? null, isFiles, way }), { signal } = job.halt;
+    const { given, handOver, isFiles, pays, way } = work, job = open(newJobId(), { photo: isFiles ? null : given.photos[0] ?? null, isFiles, pays }), { signal } = job.halt;
     send({ kind: 'started', who: 'Claude' });
     const same = sameNamesIn(given);
     if (same !== null) { giveUp(job, same); return; }
@@ -237,7 +245,7 @@ export function deskRun(desk: PlatformDeskSection, work: Work, send: (event: Ask
   const refuses = (words: string): boolean => { if (!isUndressingWish(words)) return false; send({ kind: 'started', who: null }); send({ kind: 'done', how: 'gave up', words: COPY.notThis }); return true; };
 
   if ('there' in work) {
-    const job = open(work.there, { photo: null, isFiles: false, way: null });
+    const job = open(work.there, { photo: null, isFiles: false, pays: null });
     job.starting = Promise.resolve();
     send({ kind: 'started', who: null });
     if (work.isUnstopped) job.rows.stops(false); else send({ kind: 'saying', words: COPY.stillAtWork });
@@ -348,11 +356,11 @@ export function deskRoad(handOver: DeskHandOver | null): AskRoad {
       if (typeof found === 'string') return { cannot: found };
       const same = sameNamesIn(found.given);
       if (same !== null) return { cannot: same };
-      const { given, pictures } = found, way: AskWay = isByKey(writer) ? 'key' : 'plan';
-      seen = { given, handOver, isFiles: files !== null, way };
+      const { given, pictures } = found, way: AskWay = isByKey(writer) ? 'key' : 'plan', pays: Pays = way === 'key' ? way : writer.paidBy === 'plan' ? writer.paidBy : unlessPlan(writer.paidBy);
+      seen = { given, handOver, isFiles: files !== null, way, pays };
       return {
-        pays: way === 'key' ? ASK_WAY_COPY.keyFirst(PRICE) : ASK_WAY_COPY.planFirst, pictures, needsPictures: true,
-        short: () => deskSendsShort(given), full: () => [deskSendsFull(given), ...(way === 'plan' ? [PROGRAM_BOX_COPY.adds] : [])].join('\n'),
+        pays: pays === 'key' ? ASK_WAY_COPY.keyFirst(PRICE) : pays === 'plan' ? ASK_WAY_COPY.planFirst : SIGN_IN_COPY.first[pays], pictures, needsPictures: true,
+        short: () => deskSendsShort(given), full: () => [deskSendsFull(given), ...(pays === 'key' ? [] : [PROGRAM_BOX_COPY.adds, pays === 'plan' ? SIGN_IN_COPY.pastPlan : SIGN_IN_COPY.pays[pays]])].join('\n'),
         text: ({ words }) => [...given.photos.map(({ name }) => name), ...(given.lists ?? []).map(({ name, words: inList }) => `${name}:\n${inList}`), ...(given.layers ?? []).map(({ name, words: inLayer }) => (inLayer ? `${name}: ${inLayer}` : name)), words].join('\n\n'),
       };
     },

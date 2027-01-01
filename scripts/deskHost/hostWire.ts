@@ -31,7 +31,7 @@ export type FromHost =
   | { readonly is: 'hush'; readonly n: number };
 export type ToHost =
   | { readonly is: 'call'; readonly n: number; readonly call: DeskCall; readonly given: unknown }
-  | { readonly is: 'said'; readonly n: number; readonly answer: ModelAnswer | null; readonly why: string | null }
+  | { readonly is: 'said'; readonly n: number; readonly answer: ModelAnswer | null; readonly why: string | null; /** Without an answer: what it may have cost all the same. */ readonly usd?: number }
   /** Everything is ended and the host goes. What was running is not over: it stands in `cutOff` the next time. */
   | { readonly is: 'end' };
 
@@ -50,7 +50,7 @@ export function askOverWire(post: (message: FromHost) => void): { readonly of: (
       return new Promise((done, fail) => {
         const leave = (): void => { waiting.delete(n); post({ is: 'hush', n }); fail(signal.reason as Error); };
         signal.addEventListener('abort', leave, { once: true });
-        waiting.set(n, ({ answer, why }) => { waiting.delete(n); signal.removeEventListener('abort', leave); if (answer) done(answer); else fail(new Error(why ?? 'No answer came.')); });
+        waiting.set(n, ({ answer, usd = 0, why }) => { waiting.delete(n); signal.removeEventListener('abort', leave); if (answer) done(answer); else fail(Object.assign(new Error(why ?? 'No answer came.'), { usd })); });
         post({ is: 'ask', n, id, question: { ...question, said: sent } });
       });
     },
@@ -77,7 +77,7 @@ export function deskHostDoor(post: (message: ToHost) => void, { ask, onRow }: { 
   const answer = async (n: number, id: string, question: SentQuestion): Promise<void> => {
     const stop = new AbortController();
     asked.set(n, stop);
-    const said = await ask(id, question, stop.signal).then((one) => ({ answer: one, why: null }), (error: unknown) => ({ answer: null, why: error instanceof Error ? error.message : String(error) }));
+    const said = await ask(id, question, stop.signal).then((one) => ({ answer: one, why: null }), (error: unknown) => ({ answer: null, why: error instanceof Error ? error.message : String(error), usd: (error as { readonly usd?: number } | null)?.usd ?? 0 }));
     if (asked.delete(n) && !isLost) post({ is: 'said', n, ...said });
   };
   return {

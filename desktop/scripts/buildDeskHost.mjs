@@ -17,6 +17,8 @@ export const DESK_HOST_ENTRY = 'scripts/deskHost/host.ts';
 export const DESK_HOST_OUT = '.tmp/desktop-deskhost';
 /** Under the output folder. */
 export const DESK_HOST_BUNDLE = 'bundle/host.mjs';
+/** Beside the host lies what the app's main side runs in a thread: the check of each question for Claude. */
+const QUESTION_ENTRY = 'scripts/deskHost/questionWorker.ts', QUESTION_BUNDLE = 'bundle/question.mjs';
 const PYTHON = 'desktop/python', OPENED = ['native/fill-wasm/fill.wasm'];
 const TOOLS = 'desktop/scripts/askHarness/pyDeskTools.ts', TOOLS_NAME = 'desktop/scripts/askHarness/pyDeskToolsName.ts';
 /** Modules of a shell, and what stands for them: no Electron is started for words, and no photo is opened by our own decoders. */
@@ -55,13 +57,14 @@ export async function buildDeskHost({ root, out = nodePath.join(root, DESK_HOST_
   const { build } = await import('esbuild');
   const answered = { ...ANSWERED, [TOOLS_NAME]: `export const deskToolsName = () => ${JSON.stringify(tools === null ? await toolsName(build, root) : 'tools of a test')};`, ...(tools === null ? {} : { [TOOLS]: tools }) };
   const bundle = nodePath.join(out, DESK_HOST_BUNDLE);
-  const { metafile, warnings } = await build({
-    absWorkingDir: root, entryPoints: [nodePath.join(root, DESK_HOST_ENTRY)], outfile: bundle, bundle: true, platform: 'node', format: 'esm', target: 'node24', metafile: true, logLevel: 'silent',
+  const bundled = (entry, outfile) => build({
+    absWorkingDir: root, entryPoints: [nodePath.join(root, entry)], outfile, bundle: true, platform: 'node', format: 'esm', target: 'node24', metafile: true, logLevel: 'silent',
     alias: { '@': nodePath.join(root, 'src') }, banner: { js: BANNER }, plugins: [hostPlugin(root, answered)],
   });
-  const bad = importWarnings(warnings);
+  const { metafile, warnings } = await bundled(DESK_HOST_ENTRY, bundle), question = await bundled(QUESTION_ENTRY, nodePath.join(out, QUESTION_BUNDLE));
+  const bad = importWarnings([...warnings, ...question.warnings]);
   if (bad.length > 0) throw new Error(`buildDeskHost: ${bad.map(({ text }) => text).join('; ')}`);
-  const outside = outsideOf(metafile), network = outside.filter(name => NETWORK.test(name));
+  const outside = [...new Set([...outsideOf(metafile), ...outsideOf(question.metafile)])].sort(), network = outside.filter(name => NETWORK.test(name));
   if (network.length > 0) throw new Error(`buildDeskHost: the desk host may not name ${network.join(', ')}`);
 
   const python = execFileSync('git', ['ls-files', '-z', '--', PYTHON], { cwd: root, encoding: 'utf8' }).split('\0')
@@ -73,7 +76,7 @@ export async function buildDeskHost({ root, out = nodePath.join(root, DESK_HOST_
     copyFileSync(nodePath.join(root, path), to);
     copied += statSync(to).size;
   }
-  return { bundle, outside, files: python.length + OPENED.length, bytes: statSync(bundle).size, copied };
+  return { bundle, question: nodePath.join(out, QUESTION_BUNDLE), outside, files: python.length + OPENED.length, bytes: statSync(bundle).size, copied };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === nodePath.resolve(process.argv[1])) {

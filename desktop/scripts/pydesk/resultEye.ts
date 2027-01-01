@@ -67,6 +67,8 @@ Answer with one JSON object and nothing else, "see" always before "grade":
 const UNASKED = /nobody (?:has )?asked|(?:not|n[’']t|never) (?:been )?ask(?:ed)?\b|unasked|(?:unlike|different from|differs from) the (?:original|given)/iu;
 const TWO_PAGE = `Two pictures were made for the same wish. One was made to mend a fault of the other; you are not told which. You see both whole and then the place of the fault in both. Rulers are not in the pictures.
 Answer with one JSON object and nothing else: {"see": "how they differ, two short sentences", "place": 1|2|0, "whole": 1|2|0}. "place": in which one the fault is gone or clearly less. "whole": which one the strict owner of a shop would rather use, all in all. 0: no difference that counts.`;
+/** All pages that whoever looks is ever given. */
+export const EYE_PAGES: readonly string[] = [EYE_PAGE, TWO_PAGE];
 
 /** In whole pixels of the picture; null where hardly anything of it is left. */
 function within([x0, y0, x1, y1]: Place, [width, height]: readonly [number, number]): Place | null {
