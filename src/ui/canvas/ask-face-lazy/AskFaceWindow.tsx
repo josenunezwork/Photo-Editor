@@ -8,6 +8,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
 
 import { AskFace } from './AskFace';
+import { ASK_FACE_COPY } from './askFaceCopy';
 import { giveBackUnsaid, giveToEarlierAsk } from './askPanelBox';
 import { askRoads } from './askRoads';
 import { NewAskCard } from './NewAskCard';
@@ -37,7 +38,7 @@ function FirstTime({ at, isPartlyHere, wish }: { readonly isPartlyHere: boolean;
   useEffect(() => { keepUnsentWords('bar', wish); return () => keepUnsentWords('bar', ''); }, [wish]);
   useEffect(() => () => queueMicrotask(() => { if (wish.trim() !== '' && !useProgramBoxWindow.getState().on) giveBackUnsaid(wish); }), [wish]);
   return at ? createPortal(<section aria-label="Ask" className="absolute z-[9] max-w-[560px] -translate-x-1/2 rounded-dialog bg-panel p-4 text-primary shadow-xl" data-ask-draft-bar="true" data-automation-workspace-host="true"
-    style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))' }}><NewAskCard isPartlyHere={isPartlyHere} /></section>, at) : null;
+    style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))' }}><NewAskCard note={isPartlyHere ? ASK_FACE_COPY.partlyHere : undefined} /></section>, at) : null;
 }
 
 /** Turned off meanwhile: what was in the bar could be finished, and then it goes. */
