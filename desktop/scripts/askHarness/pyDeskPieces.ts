@@ -32,6 +32,8 @@ export interface Settled {
   readonly print: Box | null;
   /** Things with an outline of their own that the other cut has too, and that stayed out. */
   readonly beside: readonly Box[];
+  /** Small pieces that hang on a hair or on nothing, of which the other cut has nothing, and that may be spots of the ground or a thing beside it. They stay in the cut: the knob of an antenna looks the same. */
+  readonly loose: readonly Box[];
 }
 
 /** The long side of the copy on which it is told; how far apart two outlines are still the same one, in its pixels; and the room round both cuts. */
@@ -54,18 +56,24 @@ const LARGE = 0.03, TOLD = 0.02, TOLD_APART = 0.1;
 const LIES_ON = 0.9;
 /** What was taken fades out into the first cut over twice so many pixels of the copy. */
 const FADES = 2;
+/** A small piece: of this share of the thing at most, and of so many pixels at least. It hangs by no more than a hair where nothing wider than twice this leads to it, and the other cut has nothing of it below this mean cover, of 255. */
+const SMALL = { most: 0.004, least: 12 }, HAIR = 2, UNSEEN = 24;
+/** It is plainly the thing's own, as a tuft of fur, where its middle color lies less than this, in Lab, from that of so many pixels of the thing that lie nearest: a tuft lies at 10 or less, a spot of the ground on a hair at 18 or more. */
+const OWN = 14, NEAREST = 80;
+/** And where the ground beside it, as far as three times its length and at least so many pixels, has not half as much again that is nearer to its color than this. */
+const LIKE = 8, AS_MUCH = 0.5, BESIDE = 24;
 const SAMPLES = 1200, ASKED = 300;
 /** So much of a piece lies in an opening that the light was asked about: it is a part of it. */
 const LIES_IN = 0.8, areaOf = ({ bottom, left, right, top }: Box): number => Math.max(0, right - left) * Math.max(0, bottom - top);
 
 /** `lit`: what the light says of the larger openings in either of the two. */
 export function settledPieces(photo: Pixels, own: Uint8Array, other: Uint8Array, lit: readonly Lit[] = []): Settled {
-  const none: Settled = { cover: own, taken: [], open: [], print: null, beside: [] }, area = roomRound(photo, own, other);
+  const none: Settled = { cover: own, taken: [], open: [], print: null, beside: [], loose: [] }, area = roomRound(photo, own, other);
   if (!area) return none;
   const small = scaledPart(photo, area, SEES), { height, width } = small, size: Size = { width: area.right - area.left, height: area.bottom - area.top }, by = size.width / width;
   const theirs = shrunk(partOf(other, photo.width, area), size, SEES), a = atLeast(shrunk(partOf(own, photo.width, area), size, SEES), HALF), b = atLeast(theirs, HALF), all = a.reduce((sum, value, p) => sum + (value | b[p]!), 0);
-  const added = onlyIn(b, a, small, all * LEAST), filled = onlyIn(a, b, small, all * LEAST);
-  if (!added.length && !filled.length) return none;
+  const added = onlyIn(b, a, small, all * LEAST), filled = onlyIn(a, b, small, all * LEAST), bits = smallOnes(a, theirs, small);
+  if (!added.length && !filled.length && !bits.length) return none;
   const inPhoto = ({ height: high, width: wide, x, y }: InCopy): Box => within({ left: area.left + x * by, top: area.top + y * by, right: area.left + (x + wide) * by, bottom: area.top + (y + high) * by }, photo), shows = (face: boolean, box: InCopy): boolean => { const its = inPhoto(box); return lit.some(({ box: one, isFace }) => isFace === face && areaOf({ left: Math.max(its.left, one.left), top: Math.max(its.top, one.top), right: Math.min(its.right, one.right), bottom: Math.min(its.bottom, one.bottom) }) >= areaOf(its) * LIES_IN); };
   const seen = looked(small, a, b), ownPixels = a.reduce((sum, value) => sum + value, 0), taken: Box[] = [], beside: Box[] = [], open: Box[] = [], parts = new Uint8Array(a.length), holes = new Uint8Array(a.length), mark = (on: Uint8Array, { piece }: Piece): void => { grown(piece, width, height, SAME + 2 + FADES).forEach((value, p) => { if (value) on[p] = 1; }); };
   const pieces = added.map((one) => { const its = seen.of(one.piece); return { one, ...its, share: one.pixels / all, isOutlined: its.outlined >= OUTLINED }; });
@@ -85,19 +93,30 @@ export function settledPieces(photo: Pixels, own: Uint8Array, other: Uint8Array,
     mark(holes, one);
     if (one.pixels >= all * TOLD) open.push(inPhoto(one.box));
   }
+  const loose = isPrint ? [] : bits.filter((one) => !seen.isOwn(one)).map(({ box }) => inPhoto(box));
   const full = taken.length ? joined(own, other, parts, small, area, photo.width) : own;
-  return { cover: holes.includes(1) ? opened(full, other, holes, small, area, photo.width) : full, taken, open, print: isPrint ? boxOfOwn(a, width, inPhoto) : null, beside };
+  return { cover: holes.includes(1) ? opened(full, other, holes, small, area, photo.width) : full, taken, open, print: isPrint ? boxOfOwn(a, width, inPhoto) : null, beside, loose };
 }
 
 interface InCopy { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 /** A part in the copy: `core` is as the two outlines leave it, `piece` runs up to them. */
 interface Piece { readonly box: InCopy; readonly core: Uint8Array; readonly piece: Uint8Array; readonly pixels: number }
+type SmallPiece = Omit<Piece, 'piece'>;
 /** The parts of some size that this mask has and the other one lacks. */
 function onlyIn(mine: Uint8Array, its: Uint8Array, { height, width }: Size, least: number): readonly Piece[] {
   const nearIts = grown(its, width, height, SAME), { components, labels } = labelComponents(mine.map((value, p) => Number(value && !nearIts[p])), width, height);
   return components.filter(({ pixels }) => pixels >= least).flatMap(({ box, id, pixels }) => {
     const core = Uint8Array.from(labels, (one) => Number(one === id)), piece = grown(core, width, height, SAME + 1).map((value, p) => Number(value && mine[p] && !its[p]));
     return isThin(piece, width, height) ? [] : [{ box, core, piece, pixels }];
+  });
+}
+
+/** What the first cut has at the end of a hair or apart from the rest, and the other one not at all. */
+function smallOnes(mine: Uint8Array, theirs: Uint8Array, { height, width }: Size): readonly SmallPiece[] {
+  const deep = grown(mine.map((value) => 1 - value), width, height, HAIR).map((value) => 1 - value), { components, labels } = labelComponents(grown(deep, width, height, HAIR).map((value, p) => value & mine[p]!), width, height), all = mine.reduce((sum, value) => sum + value, 0);
+  return components.filter(({ pixels }) => pixels >= SMALL.least && pixels < all * SMALL.most).flatMap(({ box, id, pixels }) => {
+    const core = Uint8Array.from(labels, (one) => Number(one === id));
+    return theirs.reduce((sum, value, p) => sum + value * core[p]!, 0) < pixels * UNSEEN ? [{ box, core, pixels }] : [];
   });
 }
 
@@ -149,13 +168,19 @@ interface Seen {
 }
 const apart = (lab: Float32Array, one: readonly number[], other: readonly number[]): number => (one.length && other.length ? Math.hypot(...[0, 1, 2].map((c) => mid(one.map((p) => lab[p * 3 + c]!)) - mid(other.map((p) => lab[p * 3 + c]!)))) : Infinity);
 const mid = (values: number[]): number => (values.length ? values.sort((one, two) => one - two)[values.length >> 1]! : 0);
-function looked(small: Pixels, a: Uint8Array, b: Uint8Array): { readonly of: (piece: Uint8Array) => Seen } {
+function looked(small: Pixels, a: Uint8Array, b: Uint8Array): { readonly of: (piece: Uint8Array) => Seen; /** Whether a small piece has the color of what it hangs on, and the ground beside it has not. */ readonly isOwn: (one: SmallPiece) => boolean } {
   const { height, width } = small, { lab, step } = edgesOf(small), either = a.map((value, p) => value | b[p]!), both = a.map((value, p) => value & b[p]!), nearBoth = grown(both, width, height, 2), nearEither = grown(either, width, height, SAME + 2);
   /** An edge drawn a little beside the rim is the rim's. */
   const stepNear = (p: number): number => { const x = p % width, y = Math.floor(p / width); let most = 0; for (let v = Math.max(0, y - 2); v <= Math.min(height - 1, y + 2); v += 1) for (let u = Math.max(0, x - 2); u <= Math.min(width - 1, x + 2); u += 1) most = Math.max(most, step[v * width + u]!); return most; };
   let whole: number[] | null = null;
   const allOf = (): readonly number[] => { if (!whole) { whole = []; for (let p = 0; p < both.length; p += 1) if (both[p]) whole.push(p); } return whole; };
-  return { of: (piece) => {
+  const isOwn = ({ box, core, pixels }: SmallPiece): boolean => {
+    const room = Math.max(BESIDE, 3 * Math.max(box.width, box.height)), isAtIt = grown(core, width, height, 2), mine: number[] = [], ground: number[] = [], thing: number[] = [], far = (p: number): number => Math.hypot(p % width - box.x - box.width / 2, Math.floor(p / width) - box.y - box.height / 2);
+    for (let y = Math.max(0, box.y - room); y < Math.min(height, box.y + box.height + room); y += 1) for (let x = Math.max(0, box.x - room); x < Math.min(width, box.x + box.width + room); x += 1) { const p = y * width + x; if (core[p]) mine.push(p); else if (!nearEither[p]) ground.push(p); else if (either[p] && !isAtIt[p]) thing.push(p); }
+    const reach = Float64Array.from(thing, far).sort()[Math.min(NEAREST, thing.length) - 1] ?? 0, middle = [0, 1, 2].map((c) => mid(mine.map((p) => lab[p * 3 + c]!)));
+    return apart(lab, mine, thing.filter((p) => far(p) <= reach)) < OWN && ground.filter((p) => Math.hypot(...middle.map((value, c) => value - lab[p * 3 + c]!)) < LIKE).length < pixels * AS_MUCH;
+  };
+  return { isOwn, of: (piece) => {
     let left = width, top = height, right = 0, bottom = 0;
     piece.forEach((value, p) => { if (!value) return; const x = p % width, y = Math.floor(p / width); left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = Math.max(bottom, y + 1); });
     const room = Math.max(16, Math.floor(0.6 * Math.max(right - left, bottom - top))), places = { piece: [] as number[], ground: [] as number[], thing: [] as number[] }, outer: number[] = [], inner: number[] = [];

@@ -1,4 +1,4 @@
-# The print of a thing outlives its new color, or is told as lost
+# ADR 2346 — The print of a thing outlives its new color, or is told as lost
 
 Status: proposed (1 January 2027)
 
@@ -19,4 +19,4 @@ Status: proposed (1 January 2027)
 
 ## Consequences
 
-A recolor takes 0.1 to 2 seconds longer, and twice as long where a print is laid back. Not found, and so not told: a print in a lighter or darker shade of the thing's own color, a label that is hardly lighter than its box where folds cross it, and words that are smaller than a 25th of the thing. The same function in the box programs does not do this.
+A recolor takes 0.1 to 2 seconds longer, and twice as long where a print is laid back. Not found, and so not told: a print in a lighter or darker shade of the thing's own color, a label that is hardly lighter than its box where folds cross it, and words that are smaller than a 25th of the thing. Also open, and not told: on coarse linen a large word with a drawing above it is still lost, where a smaller word alone stays; and on a speckled mug the white letters get a ragged rim and now and then a thread, because speckles at their edge are taken for a part of them. The same function in the box programs does not do this.

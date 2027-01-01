@@ -1,11 +1,11 @@
-# Draft ADR: A wide card made here puts its product beside its words
+# ADR 2345 — Draft ADR: A wide card made here puts its product beside its words
 
 - Status: accepted
 - Date: 2027-01-01
 
 ## Context
 
-`ask cards --sizes` lays one card file out in other sizes. It keeps the order of the file: product above, words below. In a size much wider than high that gives a small product and two empty halves. A person's layered file says how its maker wants it. A card that a line makes from nothing was only ever drawn in one size, and says nothing about the others.
+`ask cards --sizes` lays one card file out in other sizes. It keeps the order of the file: product above, words below. In a size much wider than high that can give a small product and two empty halves. A person's layered file says how its maker wants it. A card that a line makes from nothing was only ever drawn in one size, and says nothing about the others.
 
 ## Decision
 
