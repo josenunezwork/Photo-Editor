@@ -49,6 +49,9 @@ export const VITE_CLI = 'node_modules/vite/bin/vite.js';
 /** The agentic web build, written where the shell loads it and inspected there. */
 const WEB_ENV = Object.freeze({ VITE_AGENTIC_BUILD: 'true', GIMPSHOP_BUILD_OUT_DIR: '.tmp/desktop-web', GIMPSHOP_PRIVACY_DIST: '.tmp/desktop-web' });
 
+/** What packs a JPEG or a WebP for a person again (pydesk/lossyPacker.mjs), as it lies in the app under `Resources/pydesk`. Without it files still go out, much larger. */
+export const PACKER_FILES = Object.freeze(['lossyPacker.mjs', 'codecs/package.json', ...['mozjpeg_enc', 'webp_enc_simd'].flatMap(name => [`codecs/${name}.js`, `codecs/${name}.wasm`])]);
+
 /**
  * The ordered steps. `kind` says how the runner executes it: `guard` and `exists` and `fuses` and
  * `report` are runner checks, `run` spawns `command` with `args` and branches on its exit code.
@@ -64,7 +67,8 @@ export function packagePlan(options) {
     // `rolldown-vite` both declare a `vite` bin, and on a fresh install `node_modules/.bin/vite` can be rolldown-vite,
     // which ignores `sourcemapExcludeSources` and `onlyExplicitManualChunks`: every hidden map then embeds application
     // source and the privacy step refuses the dist (scripts/gate/build.mjs builds the same way for the same reason).
-    { id: 'web-typecheck', kind: 'run', command: 'npx', args: ['tsc', '-b'], cwd: root, env: {} },
+    // The gate's own check of the app: a plain `tsc -b` of everything runs out of memory.
+    { id: 'web-typecheck', kind: 'run', command: 'node', args: ['scripts/gate/typecheck.mjs', 'app'], cwd: root, env: {} },
     // The flag is BUILD_HEAP_FLAG of scripts/gate/build.mjs: the build keeps 3.5 GB, and Node's own limit is about 4 GB.
     { id: 'web-build', kind: 'run', command: 'node', args: ['--max-old-space-size=8192', `${root}/${VITE_CLI}`, 'build'], cwd: root, env: WEB_ENV },
     { id: 'web-privacy', kind: 'run', command: 'npm', args: ['run', 'agentic:inspect:dist'], cwd: root, env: WEB_ENV },
@@ -75,6 +79,8 @@ export function packagePlan(options) {
     // `npm --prefix desktop run build` also builds the engine bundle (scripts/buildEngine.mjs) into
     // `.tmp/desktop-engine`, which electron-builder copies to `Contents/Resources/engine`.
     { id: 'shell-build', kind: 'run', command: 'npm', args: ['--prefix', 'desktop', 'run', 'build'], cwd: root, env: {} },
+    // The Python of the desk with its code, trimmed, licensed and signed from the inside out before the app is signed around it.
+    { id: 'desk-python', kind: 'run', command: 'node', args: [`${desktopDir}/scripts/packDeskPython.mjs`], cwd: root, env: {} },
     {
       id: 'electron-builder',
       kind: 'run',
@@ -83,6 +89,9 @@ export function packagePlan(options) {
       cwd: desktopDir,
       env: {},
     },
+    ...PACKER_FILES.map(name => ({ id: `check-${name}`, kind: 'exists', path: `${app}/Contents/Resources/pydesk/${name}` })),
+    // Before anything is run or measured: the app goes to other people, and no file of it may tell who built it.
+    { id: 'check-no-builder', kind: 'no-builder', app },
     { id: 'read-fuses', kind: 'fuses', app, expected: EXPECTED_FUSES },
     {
       id: 'smoke',
@@ -93,12 +102,13 @@ export function packagePlan(options) {
       env: {},
       expectJson: true,
       // Checks that must be present and true, not merely absent: the bundled engine's own smoke; file access
-      // (desktop/src/fileAccessSmoke.ts), whose values only real Electron can show; and a Look run on a linked
-      // folder and the engine panel (desktop/src/smokeRealUse.ts).
+      // (desktop/src/fileAccessSmoke.ts), whose values only real Electron can show; a Look run on a linked
+      // folder and the engine panel (desktop/src/smokeRealUse.ts); and the desk's Python in its lock (desktop/src/pythonDeskSmoke.ts).
       requireChecks: [
         'section:engine:bundled-engine-smoke',
         'dropped-file-readable', 'second-page-stops-file-access', 'desktop-folder-usable', 'refused-folder-says-so',
         'linked-folder-look', 'apply-goes-on-after-question', 'engine-panel-opens',
+        'python-desk-runs', 'python-desk-lock-holds', 'python-desk-shut-without-lock',
       ],
     },
     // The same smoke, started the way a person starts the app: through LaunchServices, with a GUI
@@ -109,6 +119,8 @@ export function packagePlan(options) {
     { id: 'check-no-updater', kind: 'no-updater', app },
     // A second instance sharing the first one's data folder must exit at once and open no window.
     { id: 'single-instance', kind: 'single-instance', app, binary: `${app}/Contents/MacOS/${PRODUCT_NAME}` },
+    // Asked last: the app has run by now, and must have written nothing into itself.
+    { id: 'check-seal', kind: 'run', command: '/usr/bin/codesign', args: ['--verify', '--deep', '--strict', app], cwd: root, env: {} },
     { id: 'report', kind: 'report', app, engine: `${app}/Contents/Resources/engine` },
   ];
 }
@@ -148,6 +160,12 @@ export function asarPaths(buffer) {
   };
   walk(header, '');
   return paths;
+}
+
+/** The files that name who built the app: the home folder, or the account where its name is long enough to be nobody else's word. */
+export function filesNaming(files, { home, account }, read) {
+  const words = [home, ...(account.length > 5 ? [account] : [])];
+  return files.filter((file) => { const bytes = read(file); return words.some((word) => bytes.includes(word) || file.slice(file.indexOf('.app/')).includes(word)); });
 }
 
 /** What makes the output an auto-updating app: an `app-update.yml` anywhere, or `electron-updater` in the asar. */

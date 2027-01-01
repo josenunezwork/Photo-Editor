@@ -614,3 +614,21 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2296 | [On the command line a model mends one photo at a time, and what a wish worked out is proposed as a recipe](2296-on-the-command-line-a-model-mends-one-photo-at-a-time-and.md) |
 | 2297 | [Large reads from the graphics card go through a buffer, so the window goes on](2297-draft-adr-large-reads-go-through-a-buffer-so-the-window-goes.md) |
 | 2298 | [On a Claude plan the strongest model leads a hard wish from its first program on](2298-on-a-claude-plan-the-strongest-model-leads-a-hard-wish-from.md) |
+| 2299 | [Merge says what it cuts off, and a group takes the clip of its layers](2299-merge-says-what-it-cuts-off-and-a-group-takes-the-clip-of.md) |
+| 2300 | [A limit or a doubt in Ask ends no wish, and fourteen rules that stopped good work are mended by that](2300-a-limit-or-a-doubt-in-ask-ends-no-wish-and-fourteen-rules.md) |
+| 2301 | [What lies in a file beside its picture stays on the Mac when Ask works on it, and so do the person's own notes for Claude](2301-what-lies-in-a-file-beside-its-picture-stays-on-the-mac-when.md) |
+| 2302 | [The checks by code have a Python twin, held to the app's own answers](2302-the-checks-by-code-have-a-python-twin-held-to-the-app-s-own.md) |
+| 2303 | [On the Mac, Ask's hard work may run as Python in a locked process](2303-on-the-mac-ask-s-hard-work-may-run-as-python-in-a-locked.md) |
+| 2304 | [A person's own coding agent may run its Python program at the desk, and nobody is asked for it](2304-a-person-s-own-coding-agent-may-run-its-python-program-at.md) |
+| 2305 | [What a wish by a Python program sends is said whole, and its results never take a person's place](2305-what-a-wish-by-a-python-program-sends-is-said-whole-and-its.md) |
+| 2306 | [iPhone photos, Excel lists and SVG drawings go into the Python desk](2306-iphone-photos-excel-lists-and-svg-drawings-go-into-the.md) |
+| 2307 | [A thing that a program names at the Python desk is that thing, or nothing](2307-a-thing-that-a-program-names-at-the-python-desk-is-that.md) |
+| 2308 | [A wish by a Python program may climb a ladder of models: the small one begins, and a larger one goes on where that is not enough](2308-a-wish-by-a-python-program-may-climb-a-ladder-of-models-the.md) |
+| 2309 | [A program at the Python desk may print on things, find free room, set paragraphs and ready-made lettering, and give a new surface the old light](2309-a-program-at-the-python-desk-may-print-on-things-find-free.md) |
+| 2310 | [From the command line, a model may do a wish by one Python program, stops to look only where it wants to, and writes again only what is certainly wrong](2310-from-the-command-line-a-model-may-do-a-wish-by-one-python.md) |
+| 2311 | [A check at the Python desk speaks up when a part of a thing was left out of its cut-out](2311-a-check-at-the-python-desk-speaks-up-when-a-part-of-a-thing.md) |
+| 2312 | [A cut-out in the Python desk brings its own colors at the rim, and one call lays it on a new ground](2312-a-cut-out-in-the-python-desk-brings-its-own-colors-at-the.md) |
+| 2313 | [The Mac app carries the Python of the desk](2313-the-mac-app-carries-the-python-of-the-desk.md) |
+| 2314 | [A program that is mended is not written whole again, and two results are compared while the new one is looked at](2314-a-program-that-is-mended-is-not-written-whole-again-and-two.md) |
+| 2315 | [A program at the Python desk may call the app's tools for color, shadow, clearing, words and layered files](2315-a-program-at-the-python-desk-may-call-the-app-s-tools-for.md) |
+| 2316 | [Ask may do one wish twice and keep the better result](2316-ask-may-do-one-wish-twice-and-keep-the-better-result.md) |

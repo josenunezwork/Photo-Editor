@@ -81,7 +81,7 @@ describe('useLayerMergeActions', () => {
     }
 
     function flattenWithMenu() {
-      const compositor = { invalidate: vi.fn(), readCompositePixelsSrgb: vi.fn(() => ({
+      const compositor = { drawnFrame: () => null, invalidate: vi.fn(), readCompositePixelsSrgb: vi.fn(() => ({
         width: 16, height: 8, data: new Uint8Array(16 * 8 * 4),
       })), uploadPixelsToLayer: vi.fn() } as unknown as Compositor;
       const { result } = renderHook(() => useLayerMergeActions(ports({
@@ -279,6 +279,7 @@ describe('useLayerMergeActions', () => {
     function runMergeDown(document: EditorDocument) {
       let capturedPreview = null as EditorDocument | null;
       const compositor = {
+        drawnFrame: () => null,
         invalidate: vi.fn(),
         readCompositePixelsSrgb: vi.fn((target: EditorDocument) => {
           capturedPreview ??= target; // Later reads compare the photo before and after.
@@ -300,7 +301,7 @@ describe('useLayerMergeActions', () => {
       const upper = createRasterLayer({ id: 'upper', name: 'Upper', width: 16, height: 8 });
       const document = createDocument({ name: 'Locked', width: 16, height: 8, layers: [lower, upper], activeLayerId: upper.id });
       const showToast = vi.fn();
-      const compositor = { invalidate: vi.fn(), readCompositePixelsSrgb: vi.fn(), uploadPixelsToLayer: vi.fn() } as unknown as Compositor;
+      const compositor = { drawnFrame: () => null, invalidate: vi.fn(), readCompositePixelsSrgb: vi.fn(), uploadPixelsToLayer: vi.fn() } as unknown as Compositor;
       useEditorStore.getState().setDocument(document);
       const { result } = renderHook(() => useLayerMergeActions(ports({
         compositorRef: { current: compositor },
@@ -850,6 +851,7 @@ describe('useLayerMergeActions', () => {
         let exactActive = false;
         const exactSeen: boolean[] = [];
         const compositor = {
+          drawnFrame: () => null,
           invalidate: vi.fn(),
           withExactSpatialOps: vi.fn(<T,>(fn: () => T): T => {
             exactActive = true;
@@ -899,6 +901,7 @@ describe('useLayerMergeActions', () => {
         const payload = new Uint8Array([11, 22, 33, 255]);
         const asyncCalls: Array<{ exactSpatialOps?: boolean; aborted: boolean }> = [];
         const compositor = {
+          drawnFrame: () => null,
           invalidate: vi.fn(),
           isContextLost: () => false,
           readCompositePixelsSrgb: vi.fn(),
@@ -951,6 +954,7 @@ describe('useLayerMergeActions', () => {
         let resolveRead: ((value: { width: number; height: number; data: Uint8Array } | null) => void) | null = null;
         let sawAbort = false;
         const compositor = {
+          drawnFrame: () => null,
           invalidate: vi.fn(),
           isContextLost: () => false,
           readCompositePixelsSrgbAsync: vi.fn((_target: EditorDocument, signal?: AbortSignal) => new Promise<{ width: number; height: number; data: Uint8Array } | null>((resolve) => {
@@ -1006,6 +1010,7 @@ describe('useLayerMergeActions', () => {
       const showToast = vi.fn();
       let workPromise: Promise<void> | null = null;
       const compositor = {
+        drawnFrame: () => null,
         invalidate: vi.fn(),
         isContextLost: () => false,
         readCompositePixelsSrgbAsync: vi.fn(async () => null),

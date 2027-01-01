@@ -4,7 +4,7 @@ import { getLayerMaskImageData, initializeCanvas, writePsdUint8Array, type Layer
 
 import { readLayerPixels, readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
-import { joinPsd, splitPsd, type Block, type Channel, type LayerRecord, type PsdParts } from './container';
+import { joinPsd, LAYER_PARTS, splitPsd, type Block, type Channel, type LayerRecord, type PsdParts } from './container';
 import { colorText, readColor, resize, type Picture } from './pictures';
 
 initializeCanvas(() => { throw new Error('No canvas here.'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) as ImageData);
@@ -67,9 +67,9 @@ function plainOf({ channels, rect }: LayerRecord): Uint8ClampedArray<ArrayBuffer
 
 /** What ag-psd reads from these records alone. The last one is the layer; a group has its end mark before it. */
 export function readFacts(file: PsdParts, records: readonly LayerRecord[], withPixels = false): PsdLayer {
-  const alone = joinPsd({
+  const known = records.map((record) => ({ ...record, blocks: record.blocks.filter(({ key }) => LAYER_PARTS.has(key)) })), alone = joinPsd({
     ...file, resources: [], blocks: file.blocks.filter(({ key }) => key === file.layersIn), globalMask: new Uint8Array(),
-    records: withPixels ? records : records.map((record) => ({ ...record, channels: [] })), picture: new Uint8Array(2),
+    records: withPixels ? known : known.map((record) => ({ ...record, channels: [] })), picture: new Uint8Array(2),
   });
   const { children } = readPhotoshopFile(alone, { useRawData: true, skipCompositeImageData: true, skipThumbnail: true });
   const found = children?.[0];

@@ -4,6 +4,7 @@ import { heldIn, KEPT, MOST_KEPT, outName, savedName, weighs, type KeptFacts, ty
 
 import { nameKey } from '@/lib/automation/programBox/fileNames';
 
+import { qualityOf, rememberQuality } from './fileWeight';
 import { quoted, type KitFolder } from './folder';
 import { Mask } from './maskOf';
 import { fileOf, known, stepOf } from './photoTools';
@@ -127,12 +128,13 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
         return;
       }
       weights.put(name, weighs.picture(checkedPicture(value)), savedAs !== undefined);
-      const { data, height, width } = value, { cutOff, foot, name: called } = value as Partial<KeptFacts>, step = stepOf(value), own = { ...value, data: data.slice() };
+      const { data, height, width } = value, { cutOff, foot, name: called } = value as Partial<KeptFacts>, step = stepOf(value), own = { ...value, data: data.slice() }, quality = qualityOf(value);
+      if (quality !== undefined) rememberQuality(own, quality);
       if (line !== undefined) lineOf.set(own, line);
       now.set(name, step === null ? own : known(own, { step }));
       // A mask of it that is kept later finds it under this name.
       keptAs.set(value.data, `${KEPT}${name}.png`);
-      say(name, { is: 'picture', facts: { left: Math.round(value.left || 0), top: Math.round(value.top || 0), ...(typeof foot === 'number' ? { foot } : {}), ...(Array.isArray(cutOff) ? { cutOff } : {}), ...(typeof called === 'string' ? { name: called } : {}), ...(step === null ? {} : { step }), ...(line === undefined ? {} : { line }), ...(savedAs === undefined ? {} : { savedAs }), ...mark() } });
+      say(name, { is: 'picture', facts: { left: Math.round(value.left || 0), top: Math.round(value.top || 0), ...(typeof foot === 'number' ? { foot } : {}), ...(Array.isArray(cutOff) ? { cutOff } : {}), ...(typeof called === 'string' ? { name: called } : {}), ...(step === null ? {} : { step }), ...(line === undefined ? {} : { line }), ...(savedAs === undefined ? {} : { savedAs }), ...(quality === undefined ? {} : { quality }), ...mark() } });
       folder.results.push({ kind: 'picture', name: outName(name, count, 'png'), width, height, quality: null, ...laidOn(value), bytes: new Uint8Array(data) });
       for (const sign of standingSignsOf(value)) folder.print(`${CAREFUL}in ${name} ${sign}`);
       for (const [its, mask] of [...alone]) if (photoOf(mask)?.data === value.data && now.get(its) === mask) keepOne(its, mask);
@@ -160,7 +162,7 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
       if (said.is === 'value') return asBox(said.value);
       const file = `${KEPT}${found}.png`, picture = await folder.read(file);
       if (!picture || picture instanceof Uint8Array || said.is !== 'picture') throw new Error(`“${name}” cannot be read.`);
-      const { isMask: isOne, line, mayStandIn: _, savedAs: _file, of, step, was, wrong, ...where } = said.facts;
+      const { isMask: isOne, line, mayStandIn: _, quality, savedAs: _file, of, step, was, wrong, ...where } = said.facts;
       if (isOne) {
         const numbers = oneOf(picture), isThere = of !== undefined && folder.names.includes(of), photo = isThere ? await folder.read(of) : null;
         // Of a picture that nobody kept only its numbers are left: `maskOf(photo, kept)` lays them on one again.
@@ -174,6 +176,7 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
       }
       const back = known({ ...picture, ...where }, step === undefined ? { file } : { step });
       if (line !== undefined) lineOf.set(back, line);
+      if (quality !== undefined) rememberQuality(back, quality);
       return back;
     },
   };

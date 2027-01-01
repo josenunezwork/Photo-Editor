@@ -244,6 +244,11 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     await ended('in a folder that takes no change', shut, person, async () => { await inLoop(one, 'ways', shut); chmodSync(join(home, 'ways', shut.id), 0o555); await one.door.call('stop', { id: shut.id }); chmodSync(join(home, 'ways', shut.id), 0o755); });
     // What it had made is there and is told, though nobody measured it.
     await ended('Stop while it is measured', measured, person, async () => { await read(one, measured, ({ does }) => does === 'measure'); await one.door.call('stop', { id: measured.id }); }, true);
+    // Written anew, and never the program's own bytes.
+    expect((await read(one, measured)).find(({ is }) => is === 'try')!.files).toMatchObject([{ file: 'tries/try-1/result.png' }]);
+    const lost = program("open('bad.png', 'w').write('none')\ncg.save(cg.open('cup.jpg'), 'good.png')\ncg.finish(['bad.png', 'good.png'])");
+    await ended('a result that cannot be opened', lost, { is: 'ended', end: 'in doubt' }, undefined, true);
+    expect((await read(one, lost)).filter(({ is }) => is === 'doubt').map(({ why }) => why)).toContainEqual(expect.stringMatching(/^Not handed over: bad\.png \(/u));
     // No row can be written any more, as on a full disk.
     await ended('no room for its last row', full, { is: 'stopped' }, async () => { await inLoop(one, 'ways', full); chmodSync(join(home, 'ways', full.id, 'rows.jsonl'), 0o444); expect(await one.door.call('stop', { id: full.id })).toMatchObject({ ok: true }); });
     const [now, waits, left] = [program(ENDLESS), program(GOOD), program(GOOD)];

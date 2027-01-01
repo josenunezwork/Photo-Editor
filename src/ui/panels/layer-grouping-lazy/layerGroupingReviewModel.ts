@@ -107,10 +107,13 @@ export function buildGroupingReview(document: Document, selectedIds: readonly st
     const projected = projectLayerGrouping(document, plan, group);
     const afterPath = paths(projected);
     if (!sameFields(document, projected, ['layers', 'activeLayerId', 'revision'])) return failed;
+    const groupIsClipped = clippingBaseForLayer(projected.layers, id) !== null;
     const consequences: GroupingReview['consequences'][number][] = [];
     for (const layer of document.layers) {
       const after = projected.layers.find((entry) => entry.id === layer.id);
       if (!after || !sameFields(layer, after, ['parentId', 'clipToBelow', 'adjustmentScope'])) return failed;
+      // A clipped group took the clip of its layers, so they still show only on that base.
+      if (groupIsClipped && plan.rootIds.includes(layer.id)) continue;
       const beforeValue = relationship(document, layer), afterValue = relationship(projected, after);
       if (!sameFields(beforeValue, afterValue)) consequences.push({ id: layer.id, path: path(layer.id),
         before: describe(beforeValue, path, layer.type === 'adjustment', id),
@@ -140,10 +143,11 @@ export function groupingSuccessorMatches(before: Document, after: Document, sele
     || after.layers.length !== before.layers.length + 1 || after.revision !== before.revision + 1) return false;
   const expectedGroup = createGroupLayer({ id: group.id, name: name.trim() || layerName(before, 'Group'),
     width: before.width, height: before.height, parentId: plan.parentId });
-  if (!sameFields(expectedGroup, group, ['offset', 'size', 'sourceSize', 'effects', 'styles'])
+  if (!sameFields(expectedGroup, group, ['offset', 'size', 'sourceSize', 'effects', 'styles', 'clipToBelow'])
     || !sameFields(expectedGroup.offset, group.offset) || !sameFields(expectedGroup.size, group.size)
     || !sameFields(expectedGroup.sourceSize, group.sourceSize) || group.effects.length !== 0 || group.styles.length !== 0) return false;
-  const expected = projectLayerGrouping(before, plan, group);
+  // The projection itself decides whether the group takes its layers' clip.
+  const expected = projectLayerGrouping(before, plan, { ...group, clipToBelow: false });
   return sameFields(expected, after, ['layers']) && expected.layers.every((layer, index) => {
     const actual = after.layers[index];
     return actual !== undefined && sameFields(layer, actual);

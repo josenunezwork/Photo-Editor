@@ -19,6 +19,12 @@ it('offers the desk no command that only stops there', () => {
   expect(KIT).toContain('in this one program'); expect(page).not.toContain('in this one program');
 });
 
+it('explains every command at the desk, whatever the words of the wish are and in whatever language', () => {
+  const page = (words: string): string => deskPage(at('askDesk/DESK.md'), KIT, true, { words, about: 'mug.jpg' }), all = [...KIT.matchAll(/^## (.+)$/gmu)].map(([, heading]) => heading!);
+  expect(all.length).toBeGreaterThan(4);
+  for (const words of ['The mug in blue', 'Hazlo más bajito y ancho']) expect(all.filter((heading) => !page(words).includes(`## ${heading}`))).toEqual([]);
+});
+
 it('tells the desk a place in the photo\'s own pixels, and names the tools it has', () => {
   const wrong = [{ what: 'missing', say: '', left: 400, top: 400, right: 800, bottom: 800 }] as const, photo = { width: 2560, height: 1920 };
   expect([toldWrong(wrong, photo), toldWrong(wrong, photo, true)]).toEqual(['something missing at seen(photo, [100, 100, 200, 200])', 'something missing at [400, 400, 800, 800]']);

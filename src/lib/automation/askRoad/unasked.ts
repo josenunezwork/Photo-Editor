@@ -1,6 +1,6 @@
 /**
- * What changed in a photo though the wish does not name it: measured, for nothing, on the things that were cut out of it. Each is one
- * plain line for the person, and for whoever writes the program: it is put back, or it is told.
+ * What changed in a photo beside what a program made of the wish: measured, for nothing, on the things that were cut out of it. A measure cannot
+ * read a wish, which comes in any language: whoever looks is asked whether it belongs to it, and only what no wish wants is a fault by itself.
  */
 import { boxOf as solidBox, cut, scaled } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
@@ -10,7 +10,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import type { Thing } from './contract';
 import type { Memory } from './passes';
 
-export interface Unasked { readonly why: string; /** Where in the finished picture, when it is one place. */ readonly box: Box | null }
+export interface Unasked { readonly why: string; /** Where in the finished picture, when it is one place. */ readonly box: Box | null; /** Wrong whatever they asked. All else is a question for whoever looks. */ readonly isFault?: true }
 export interface FoundThing { readonly words: string; readonly thing: Thing }
 
 /** A wish that says one of these gets another size, place or frame because it asks for it. */
@@ -97,7 +97,7 @@ const isThingItself = (place: Box, { bottom, left, right, top }: Box): boolean =
 export function unaskedIn(wish: string, photo: Pixels, now: Pixels, { isDrawn, known = [], laid, things }: { readonly laid: readonly Box[] | undefined; readonly things: readonly FoundThing[]; readonly isDrawn: boolean; readonly known?: readonly Box[] }): Unasked[] {
   const found: Unasked[] = [], isSame = photo.width === now.width && photo.height === now.height, longOf = ({ height, width }: Size): number => Math.max(width, height), shape = (now.width / now.height) / (photo.width / photo.height);
   if (!things.length || namesAPlace(wish)) return found;
-  if (Math.abs(shape - 1) > SHAPE) found.push({ why: `The picture has another shape than your photo, though nobody asked for it: ${dimensionText(now.width, now.height)} instead of ${dimensionText(photo.width, photo.height)}.`, box: null });
+  if (Math.abs(shape - 1) > SHAPE) found.push({ why: `The picture has another shape than your photo: ${dimensionText(now.width, now.height)} instead of ${dimensionText(photo.width, photo.height)}.`, box: null });
   let isMoved = false;
   if (laid?.length) for (const { thing, words } of things) {
     const lies = placeNow(thing, now, laid);
@@ -105,16 +105,25 @@ export function unaskedIn(wish: string, photo: Pixels, now: Pixels, { isDrawn, k
     const { is, was } = lies, from = longOf(photo), to = longOf(now), by = (is.bottom - is.top) / to / ((was.bottom - was.top) / from), off = Math.abs(shape - 1) > SHAPE ? 0 : Math.hypot((is.left + is.right) / 2 / to - (was.left + was.right) / 2 / from, (is.top + is.bottom) / 2 / to - (was.top + was.bottom) / 2 / from), isSized = Math.abs(by - 1) > SIZE, isOff = off > PLACE;
     if (!isSized && !isOff) continue;
     isMoved = true;
-    found.push({ why: `${nameOf(words)} ${isSized ? `is ${Math.round(Math.abs(by - 1) * 100).toString()} % ${by > 1 ? 'larger' : 'smaller'} than in your photo${isOff ? ' and lies at another place' : ''}` : 'lies at another place than in your photo'}, though nobody asked for that.`, box: null });
+    found.push({ why: `${nameOf(words)} ${isSized ? `is ${Math.round(Math.abs(by - 1) * 100).toString()} % ${by > 1 ? 'larger' : 'smaller'} than in your photo${isOff ? ' and lies at another place' : ''}` : 'lies at another place than in your photo'}.`, box: null });
   }
   if (!isSame || isMoved) return found;
   for (const { thing, words } of things) {
     const before = textureOf(photo, thing);
-    if (before.fine > FINE && textureOf(now, thing).share < before.share * TEXTURE) found.push({ why: `${nameOf(words)} is softer than in your photo: its fine texture is gone.`, box: thing.box });
+    if (before.fine > FINE && textureOf(now, thing).share < before.share * TEXTURE) found.push({ why: `${nameOf(words)} is softer than in your photo: its fine texture is gone.`, box: thing.box, isFault: true });
   }
   const elsewhere = isDrawn ? null : colorElsewhere(photo, now, things);
-  if (elsewhere && !known.some((one) => isThingItself(elsewhere, one))) found.push({ why: 'Something else changed its color too, though nobody asked for it.', box: elsewhere });
+  if (elsewhere && !known.some((one) => isThingItself(elsewhere, one))) found.push({ why: 'Something else changed its color, too.', box: elsewhere });
   return found;
+}
+
+/** Behind a measure that nobody who looks has answered for. */
+export const NOBODY_SAID = 'Nobody could look whether that belongs to what you asked.';
+/** The question about it, for whoever looks at the finished picture beside the wish. Empty where there is none. */
+export function askedOfEye(all: readonly Unasked[], { height, width }: Size): string {
+  const share = (from: number, to: number, of: number): string => `${Math.round(from / of * 100).toString()} to ${Math.round(to / of * 100).toString()} %`;
+  const lines = all.flatMap(({ box, isFault, why }) => (isFault ? [] : [`- ${why}${box ? ` It lies ${share(box.left, box.right, width)} from the left and ${share(box.top, box.bottom, height)} from the top.` : ''}`]));
+  return lines.length ? `A program measured this against the photo. It cannot read what they asked:\n${lines.join('\n')}\nRead the wish, in whatever language it is written, and judge whether they asked for that, or whether it comes with what they asked for. Where neither is so, it is a fault.` : '';
 }
 
 const isOnePlace = (one: Box, other: Box, { height, width }: Size): boolean => Math.abs(one.left - other.left) + Math.abs(one.top - other.top) + Math.abs(one.right - other.right) + Math.abs(one.bottom - other.bottom) < 0.05 * (width + height);

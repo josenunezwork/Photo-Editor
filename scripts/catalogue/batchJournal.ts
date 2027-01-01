@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, readFile, readdir, realpath, rename, unlink } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { hostname } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { canonical, hash } from './identity';
@@ -84,25 +85,36 @@ async function numberReused(pid: number, lock: string): Promise<boolean> {
 }
 
 const LOCKS = '.batch-locks';
-const claimant = (name: string): number | undefined => {
-  const match = /^([1-9]\d*)-[\da-f-]{36}$/u.exec(name);
-  return match ? Number(match[1]) : undefined;
-};
-const stillHeld = async (pid: number, claim: string): Promise<boolean> => pidAlive(pid) && !await numberReused(pid, claim);
+const CLAIM = /^([1-9]\d*)-[\da-f-]{36}(?:\.([\da-f]{12}))?$/u, OTHER_MAC_MS = 24 * 3_600_000;
+const claimant = (name: string): number | undefined => { const match = CLAIM.exec(name); return match ? Number(match[1]) : undefined; };
+/** Tells this computer from another one that writes to the same folder, and nothing else of it. */
+let mark: Promise<string> | undefined;
+export const machineMark = (): Promise<string> => mark ??= new Promise(done => {
+  const end = (said: string): void => { done(createHash('sha256').update(`creative-gates-lock ${/"IOPlatformUUID" = "([^"]+)"/u.exec(said)?.[1] ?? hostname()}`).digest('hex').slice(0, 12)); };
+  if (process.platform === 'darwin') execFile('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], { timeout: 10_000 }, (error, said) => { end(error ? '' : said); }); else end('');
+});
+/** `claim`: a file or folder that the process made when it began. The number of a process says nothing on another computer: a claim from there holds for a day. */
+export async function stillHeld(pid: number, claim: string): Promise<boolean> {
+  const by = CLAIM.exec(basename(claim))?.[2];
+  if (by === undefined || by === await machineMark()) return pidAlive(pid) && !await numberReused(pid, claim);
+  const info = await lstat(claim).catch(error => { if (!missing(error)) throw error; });
+  return info !== undefined && Date.now() - info.mtimeMs < OTHER_MAC_MS;
+}
 
-export async function whoHolds(root: string): Promise<number[]> {
-  const lockDir = join(root, LOCKS), holders: number[] = [];
+export async function heldClaims(root: string): Promise<{ readonly pid: number; readonly path: string }[]> {
+  const lockDir = join(root, LOCKS), holders: { pid: number; path: string }[] = [];
   for (const name of await readdir(lockDir).catch(error => { if (!missing(error)) throw error; return []; })) {
     const pid = claimant(name);
-    if (pid !== undefined && await stillHeld(pid, join(lockDir, name))) holders.push(pid);
+    if (pid !== undefined && await stillHeld(pid, join(lockDir, name))) holders.push({ pid, path: join(lockDir, name) });
   }
   return holders;
 }
+export const whoHolds = async (root: string): Promise<number[]> => (await heldClaims(root)).map(({ pid }) => pid);
 
 export async function batchLock(root: string): Promise<() => Promise<void>> {
   const lockDir = join(root, LOCKS);
   await directory(lockDir);
-  const name = process.pid + '-' + randomUUID();
+  const name = `${process.pid}-${randomUUID()}.${await machineMark()}`;
   const path = join(lockDir, name);
   await (await open(path, 'wx')).close();
   try {

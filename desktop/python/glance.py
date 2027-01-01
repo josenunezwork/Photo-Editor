@@ -157,6 +157,15 @@ def _changed(img, photos):
     return None, np.abs(img - color).max(axis=2) > FAR
 
 
+def _share(check, fault, said, seen):
+    """How much of the thing a fault is about, 0 to 1, where a check counts it. The place of a fault says nothing of that: it has always the same size."""
+    if check != 'thing':
+        return {}
+    if fault.kind == 'part gone':
+        return {'share': min(1.0, float(said.numbers['gone']) / max(1e-6, float((seen.thing > 0.5).mean())))}
+    return {'share': 1.0} if fault.kind in ('softer', 'other color') else {}
+
+
 def _checked(table, seen):
     findings, broken, asked = [], [], []
     for name, held in table.items():
@@ -170,7 +179,7 @@ def _checked(table, seen):
         asked.append(name)
         if not said.ok:
             faults = [one for one in getattr(said, 'faults', ()) if one.sure >= 0.5]
-            findings += [{'id': name, 'why': one.why, 'at': None if one.box is None else [int(v) for v in one.box]} for one in faults] or [{'id': name, 'why': said.why, 'at': None}]
+            findings += [{'id': name, 'why': one.why, 'at': None if one.box is None else [int(v) for v in one.box], **_share(name, one, said, seen)} for one in faults] or [{'id': name, 'why': said.why, 'at': None}]
     return findings, broken, asked
 
 

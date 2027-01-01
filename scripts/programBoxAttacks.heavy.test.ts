@@ -10,7 +10,7 @@ import { expect, it } from 'vitest';
 const BOX = [
   'desktop/scripts/codeBoxAttacks/run.mjs', 'desktop/scripts/codeBoxAttacks/main.ts', 'desktop/scripts/codeBoxAttacks/attacks.mjs', 'desktop/scripts/codeBoxAttacks/attacksFront4.mjs', 'desktop/scripts/buildCodeBox.mjs',
   'desktop/src/codeBox/electron.ts', 'desktop/src/codeBox/host.ts', 'desktop/src/codeBox/pagePreload.ts', 'desktop/src/codeBox/worker.ts',
-  'src/lib/automation/programBox/programBox.ts', 'src/lib/automation/programBox/programBoxRun.ts', 'src/lib/automation/programBox/boxOwnNames.ts',
+  'src/lib/automation/programBox/programBox.ts', 'src/lib/automation/programBox/programBoxRun.ts', 'src/lib/automation/programBox/boxOwnNames.ts', 'src/lib/automation/programBox/hiddenNotes.ts', 'src/lib/automation/programBox/wordFiles.ts',
   'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts', 'desktop/package-lock.json',
 ];
 

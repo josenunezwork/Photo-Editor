@@ -28,6 +28,8 @@ export interface Asker {
   readonly cost: () => string;
   /** The same in dollars: at most that much. */
   readonly usd: () => number;
+  /** Of a plan: what its answers would have cost by key, as the command counts it. */
+  readonly planUsd?: () => number;
 }
 
 const ASK_MS = 240_000, MODELS = { small: 'claude-haiku-5-5', large: 'claude-sonnet-5-6' } as const satisfies Record<string, KeyModel>, STRONGEST = 'claude-opus-5-6';
@@ -56,14 +58,17 @@ export type WriterEffort = 'low' | 'medium';
 
 /** After these Claude has worked on nothing: the command did not start, or the question was refused. */
 const COST_NOTHING: ReadonlySet<Trouble> = new Set<Trouble>(['no-command', 'not-signed-in', 'plan-used-up']);
+export const NO_MONEY = 'It cost no money.';
+/** What several askers over one sign-in cost: an answer to one of them says more than a question without one. */
+export const costTogether = (askers: readonly Pick<Asker, 'cost'>[]): string => { const said = askers.map(({ cost }) => cost()); return Object.values<string>(SIGN_IN_COST).find((one) => said.includes(one)) ?? said.find((one) => one !== NO_MONEY) ?? NO_MONEY; };
 /** The signed-in `claude` command. `desk`: a folder of this run alone. */
 export function planAsker(desk: string, paidBy: SignIn | null = null, effort: WriterEffort = 'low'): Asker {
   const by = (how: WriterEffort): ChainPorts['ask'] => askClaude({ asker: null, env: {}, desk: join(desk, how), effort: how, purse: new Purse(join(desk, 'none.jsonl'), { claude: 0, pictures: 0 }) }), sends = { small: by('low'), large: by(effort), lead: by(effort) };
   const who = paidBy === 'plan' ? paidBy : unlessPlan(paidBy);
-  let hasAnswered = false, mayHaveCost = false;
+  let hasAnswered = false, mayHaveCost = false, planUsd = 0;
   const { ask, fail, trouble } = kept(async (one, signal) => {
     const late = AbortSignal.timeout(ASK_MS), model = one.model === 'lead' && paidBy === 'plan' ? STRONGEST : modelOf(one.model);
-    try { const { ms, text } = await sends[one.model](one, AbortSignal.any([signal, late])); hasAnswered = true; return { text, ms, usd: 0, by: one.model }; } catch (error) {
+    try { const { ms, text, usd } = await sends[one.model](one, AbortSignal.any([signal, late])); hasAnswered = true; planUsd += usd; return { text, ms, usd: 0, by: one.model }; } catch (error) {
       const why = late.aborted ? 'timeout' : planTrouble(error, model);
       if (!COST_NOTHING.has(why)) mayHaveCost = true;
       if (signal.aborted) throw error;
@@ -72,7 +77,7 @@ export function planAsker(desk: string, paidBy: SignIn | null = null, effort: Wr
       throw Object.assign(error instanceof NoAnswer ? error : new NoAnswer('The claude command gave no answer.'), { why });
     }
   });
-  return { ask, trouble, asks: asksAtOnce(totalmem()), cost: () => (hasAnswered ? SIGN_IN_COST[who] : mayHaveCost ? SIGN_IN_MAY_HAVE_COST[who] : 'It cost no money.'), usd: () => 0 };
+  return { ask, trouble, asks: asksAtOnce(totalmem()), cost: () => (hasAnswered ? SIGN_IN_COST[who] : mayHaveCost ? SIGN_IN_MAY_HAVE_COST[who] : NO_MONEY), usd: () => 0, planUsd: () => planUsd };
 }
 function planTrouble(error: unknown, model: string): Trouble {
   const { code, heard } = error as { readonly code?: unknown; readonly heard?: unknown };
@@ -97,7 +102,8 @@ export function keyAsker(key: string, mostUsd: number, deps: KeyDeps, desk: stri
     const got = await askByKey(deps, key, { model: modelOf(model), effort: model === 'large' ? effort : 'low', system: page, content }, purse, signal, ASK_MS);
     if (got.is === 'answer') return { text: got.text, usd: got.usd, ms: Date.now() - from, by: model };
     if (got.usd > 0) isGuess = true;
-    signal.throwIfAborted();
+    // Broken off on the way, it may have been paid all the same: whoever keeps the record hears how much.
+    if (signal.aborted) throw Object.assign(new DOMException('The question was broken off.', 'AbortError'), { usd: got.usd });
     fail(got.why);
     throw Object.assign(got.why === 'busy' ? new NotSent(KEY_TROUBLE_COPY.busy) : new NoAnswer(KEY_TROUBLE_COPY[got.why]), { usd: got.usd, ...(got.why === 'too-long' ? { isCut: true } : ['failed', 'timeout'].includes(got.why) ? { isPassing: true } : {}) });
   });

@@ -81,6 +81,8 @@ export const DESKTOP_ERROR_CODES = Object.freeze([
   'damaged',
   // The person's Claude plan has nothing left for now.
   'plan-used-up',
+  // Codex cannot be started without the person's own notes for it going along, so nothing was sent.
+  'own-notes',
   // An `ai.run` or `models.segment` that ran out of time.
   'timeout',
 ] as const);

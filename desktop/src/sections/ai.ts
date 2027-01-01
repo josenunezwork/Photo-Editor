@@ -22,13 +22,15 @@
 //   src/lib/automation/provider/desktopCliProviderTurn.ts.
 
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
 import { isPlanUsedUp, planBackAt } from '../../../scripts/generalImageWorker/claudePlanLimit';
 import { DESKTOP_MAX_AI_REPLY_LENGTH, type DesktopAiRunRequest } from '../../../src/lib/platform/host/desktopBridgeContract';
+import { CLAUDE_ALONE } from '../claudeAlone';
 import { canRunCli, codexRunOverrides, codexToolsCleared, detectAiCatalog, nodeCatalogDeps, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 import { imageExtension } from '../pictureKind';
@@ -54,6 +56,8 @@ export interface AiDeps {
   readonly spawn: SpawnLike;
   /** The environment for the CLI at `file`. */
   readonly env: (file: string) => Record<string, string>;
+  /** Where codex keeps its sign-in, and the person's own notes for it. */
+  readonly codexHome: () => string;
   readonly makeTempDir: () => Promise<string>;
   readonly removeDir: (path: string) => Promise<void>;
   /** Signals a whole process group; never throws. */
@@ -75,6 +79,7 @@ export function nodeDeps(): AiDeps {
       return spawn(file, [...args], options);
     },
     env: file => scrubbedEnvironment(process.env, file),
+    codexHome: () => nodePath.join(homedir(), '.codex'),
     makeTempDir: () => nodeFs.mkdtemp(nodePath.join(tmpdir(), TEMP_PREFIX)),
     removeDir: path => nodeFs.rm(path, { recursive: true, force: true }),
     killGroup: (pid, signal) => { try { process.kill(-pid, signal); } catch { /* The group is already gone. */ } },
@@ -168,6 +173,22 @@ export function claudeIsOffline(): (chunk: string) => boolean {
 /** codex runs with these features off; defined beside the tools probe that proves them (aiCliCatalog.ts). */
 export { CODEX_TOOLS_OFF } from '../aiCliCatalog';
 
+/**
+ * codex reads the person's notes for it (AGENTS.md) out of its home folder, and no switch keeps them out. So it gets an empty home with nothing but a link
+ * to its sign-in. Where the sign-in is no file, it can only run in its own home, and does so when no notes lie there.
+ */
+async function codexAlone(folder: string, own: string): Promise<Record<string, string>> {
+  const isThere = (name: string): boolean => existsSync(nodePath.join(own, name));
+  if (!isThere('auth.json')) { if (['AGENTS.md', 'AGENTS.override.md'].some(isThere)) throw new DesktopSectionError('own-notes'); return {}; }
+  const home = nodePath.join(folder, 'codex-home');
+  await nodeFs.mkdir(home, { mode: 0o700 });
+  await nodeFs.symlink(nodePath.join(own, 'auth.json'), nodePath.join(home, 'auth.json'));
+  return { CODEX_HOME: home };
+}
+
+/** For a question that says all of it itself. */
+const ONLY_ANSWER = 'You answer one question of a photo editor, in just the form it asks for.';
+
 /** Image files are referenced by their name inside the run folder (the working directory), never by full path. */
 export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 'effort' | 'model' | 'pieces' | 'prompt' | 'system'>, imageNames: readonly string[]): RunPlan {
   const model = request.model;
@@ -195,8 +216,8 @@ export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 
           '--no-session-persistence', '--permission-mode', 'dontAsk', '--max-turns', '1',
           ...(model ? ['--model', model] : []),
           ...(request.effort ? ['--effort', request.effort] : []),
-          // Without the person's settings no notes of theirs (CLAUDE.md) and no hooks join in: what is sent is what was shown.
-          ...(request.system ? ['--system-prompt', request.system, '--setting-sources', ''] : []),
+          // Without the person's settings no hooks, language or style of theirs join in, and with a sentence of ours none of the command's own.
+          '--system-prompt', request.system || ONLY_ANSWER, '--setting-sources', '',
           '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(request.pieces ? ['--include-partial-messages'] : []),
         ],
         stdin: '', // Filled in by `run`, which has the image bytes.
@@ -276,7 +297,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
         await nodeFs.writeFile(nodePath.join(folder, name), bytes, { flag: 'wx', mode: 0o600 }).catch(() => { throw new DesktopSectionError('failed'); });
         names.push(name);
       }
-      const plan = planRun(entry, request, names);
+      const plan = planRun(entry, request, names), alone = entry.kind === 'claude' ? CLAUDE_ALONE : entry.kind === 'codex' ? await codexAlone(folder, deps.codexHome()).catch((error: unknown) => { throw error instanceof DesktopSectionError ? error : new DesktopSectionError('failed'); }) : {};
       const stdin = entry.kind === 'claude' ? deps.claudeInput(request.prompt, images) : plan.stdin;
       if (stopReason !== null) throw new DesktopSectionError('cancelled');
 
@@ -284,7 +305,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
         let child: ChildProcess;
         try {
           child = deps.spawn(entry.path, plan.args, {
-            cwd: folder!, env: deps.env(entry.path), shell: false, detached: true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+            cwd: folder!, env: { ...deps.env(entry.path), ...alone }, shell: false, detached: true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
           });
         } catch {
           reject(new DesktopSectionError('failed'));

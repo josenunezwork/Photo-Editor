@@ -9,6 +9,7 @@ import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { isByKey } from '@/lib/automation/askWay/askByKey';
 import { ASK_WAY_COPY, type AskWay } from '@/lib/automation/askWay/askWay';
 import { SIGN_IN_COPY, SIGN_IN_COST, SIGN_IN_MAY_HAVE_COST, unlessPlan, type Pays } from '@/lib/automation/askWay/signIn';
+import { addedBy } from '@/lib/automation/provider/whatCommandsAdd';
 import { programWriters } from '@/lib/automation/program/writeProgram';
 import { plainBoxText } from '@/lib/automation/programBox/programBox';
 import { knownDeskRow, sameDeskNames, type AnyDeskRow, type DeskDoubtRow, type DeskEndedRow, type DeskMadeBy, type DeskFile, type DeskQuestionRow, type DeskRow, type DeskStep, type DeskStoppedRow } from '@/lib/deskWire';
@@ -16,7 +17,6 @@ import type { DesktopDeskLack, DesktopDeskRows } from '@/lib/platform/host/deskt
 import { getPlatformHost, type PlatformDeskSection } from '@/lib/platform/host/platformHost';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { openProgramForWish, useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
-import { PROGRAM_BOX_COPY } from '@/ui/canvas/program-box-lazy/programBoxCopy';
 
 /** Pictures into a job. */
 export interface DeskHandOver {
@@ -360,7 +360,7 @@ export function deskRoad(handOver: DeskHandOver | null): AskRoad {
       seen = { given, handOver, isFiles: files !== null, way, pays };
       return {
         pays: pays === 'key' ? ASK_WAY_COPY.keyFirst(PRICE) : pays === 'plan' ? ASK_WAY_COPY.planFirst : SIGN_IN_COPY.first[pays], pictures, needsPictures: true,
-        short: () => deskSendsShort(given), full: () => [deskSendsFull(given), ...(pays === 'key' ? [] : [PROGRAM_BOX_COPY.adds, pays === 'plan' ? SIGN_IN_COPY.pastPlan : SIGN_IN_COPY.pays[pays]])].join('\n'),
+        short: () => deskSendsShort(given), full: () => [deskSendsFull(given), ...(pays === 'key' ? [] : [addedBy('claude')!, pays === 'plan' ? SIGN_IN_COPY.pastPlan : SIGN_IN_COPY.pays[pays]])].join('\n'),
         text: ({ words }) => [...given.photos.map(({ name }) => name), ...(given.lists ?? []).map(({ name, words: inList }) => `${name}:\n${inList}`), ...(given.layers ?? []).map(({ name, words: inLayer }) => (inLayer ? `${name}: ${inLayer}` : name)), words].join('\n\n'),
       };
     },

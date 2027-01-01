@@ -136,7 +136,9 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/boxOwnNames.ts',
     'src/lib/automation/programBox/fileNames.ts',
     'src/lib/automation/programBox/filesInHand.ts',
+    'src/lib/automation/programBox/hiddenNotes.ts',
     'src/lib/automation/programBox/keptNames.ts',
+    'src/lib/automation/programBox/kit/container.ts',
     'src/lib/automation/programBox/kit/folder.ts',
     'src/lib/automation/programBox/kit/outline.ts',
     'src/lib/automation/programBox/manyNames.ts',
@@ -145,6 +147,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/programBoxRun.ts',
     'src/lib/automation/programBox/seenUnit.ts',
     'src/lib/automation/programBox/seenWords.ts',
+    'src/lib/automation/programBox/wordFiles.ts',
   ],
   // The new Ask's setting and its first card, only in the Mac app: Preferences, the bar and a set's card share them.
   'menu-rare-new-ask': [
@@ -165,7 +168,6 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/program/writeProgram.ts',
     'src/lib/automation/program/writerGears.ts',
     'src/lib/automation/programBox/leftOver.ts',
-    'src/lib/export/convertPhotos/cameraData.ts',
     'src/ui/automation/agentRun/creative/partner/AskProgramDoor.tsx',
     'src/ui/canvas/ask-face-lazy/AskFace.tsx',
     'src/ui/canvas/ask-face-lazy/AskFaceOnPhoto.tsx',
@@ -840,6 +842,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askRoad/neverSaved.ts',
     'src/lib/automation/askRoad/noPainter.ts',
     'src/lib/automation/askRoad/fewerThanAsked.ts',
+    'src/lib/automation/askRoad/photosOf.ts',
     'src/lib/automation/askRoad/plainlyNot.ts',
     'src/lib/automation/askRoad/shapeAsked.ts',
     'src/lib/automation/askRoad/wishWritten.ts',

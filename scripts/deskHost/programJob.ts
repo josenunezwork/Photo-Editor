@@ -1,12 +1,12 @@
 /** A job with a program that is there already, run at the desk as `npm run ask -- python --run` runs one, and what it tells turned into rows. No model is asked. */
-import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 
 import type { DeskEndedRow, DeskFile, DeskProgramJob, DeskRow, DeskStoppedRow } from '../../desktop/scripts/pydesk/deskRows';
 import type { DeskTools, MoreTools } from '../../desktop/scripts/pydesk/deskToolsPort';
-import { runOwnProgram, type OwnFinding, type OwnStage, type OwnTry } from '../../desktop/scripts/pydesk/ownProgram';
+import { HANDED, runOwnProgram, type OwnFinding, type OwnStage, type OwnTry } from '../../desktop/scripts/pydesk/ownProgram';
 import { stagesOf } from '../../desktop/scripts/pydesk/programStages';
 import type { AskModel } from '../../desktop/scripts/pydesk/resultEye';
 import { STAGE_MOST } from './jobLimits';
@@ -107,8 +107,8 @@ export async function runProgramJob({ photos, program: text, texts = [] }: DeskP
     const doubt = ({ at, file, why }: OwnFinding, more: { readonly weight: 2 | null; readonly isUnsure?: true }): void => { tell({ is: 'doubt', by: 'code', why, try: 1, picture: made.files.indexOf(file), place: at, stage: null, ...more }); };
     for (const one of findings) doubt(one, { weight: 2 });
     for (const one of doubts) doubt(one, { weight: null, isUnsure: true });
-    // What was not measured is not known to be right.
-    const broken = made.check?.broken ?? ['No result was measured.'];
+    // What was not measured is not known to be right, and a result that stayed behind is not left out in silence.
+    const broken = [...(made.missing ?? []).map((one) => `Not handed over: ${one}`), ...(made.check?.broken ?? ['No result was measured.'])];
     for (const why of broken) tell({ is: 'doubt', by: 'code', why: why.replaceAll(home, 'the folder of the job').slice(0, MOST_WHY), try: 1, picture: null, place: null, stage: null, weight: null });
     return ended(findings.length || broken.length ? 'in doubt' : 'done', made.note, files);
   }
@@ -120,13 +120,13 @@ export async function runProgramJob({ photos, program: text, texts = [] }: DeskP
   return ended('refused', 'The program ran to its end and handed nothing over.');
 }
 
-/** What a program had handed over where its job ended before that was told, such as by a stop while it was measured: the desk copies it out at once and says so in its record. */
+/** What a program had handed over where its job ended before that was told, such as by a stop while it was measured: of the last try, and only once all its files were written anew (pydesk/forPerson.ts). */
 export function handedOver(folder: string): Told | null {
   try {
-    const home = realpathSync(folder), { finished } = JSON.parse(readFileSync(join(home, 'record.json'), 'utf8')) as { readonly finished: { readonly files: readonly string[]; readonly note: string } | null };
-    if (!finished?.files.length) return null;
-    const files = filesOf({ folder: join(home, 'result'), files: finished.files, beside: [] }, (path) => relative(home, path));
-    return { is: 'try', try: 1, went: 'made', files, note: finished.note, why: 'The job ended before code had measured it.', engine: 'python', model: null };
+    const home = realpathSync(folder), tries = join(home, 'tries'), last = Math.max(...readdirSync(tries).map((name) => Number(/^try-(\d+)$/u.exec(name)?.[1] ?? 0))), made = join(tries, `try-${last.toString()}`);
+    const { beside, files, note } = JSON.parse(readFileSync(`${made}${HANDED}`, 'utf8')) as Pick<OwnTry, 'beside' | 'files' | 'note'>;
+    if (!files.length) return null;
+    return { is: 'try', try: 1, went: 'made', files: filesOf({ folder: made, files, beside }, (path) => relative(home, path)), note, why: 'The job ended before code had measured it.', engine: 'python', model: null };
   } catch { return null; }
 }
 
