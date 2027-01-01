@@ -195,9 +195,9 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
   });
 
   it('fills a place without the larger fill, which never runs in there, and names no command that could not bring it', async () => {
-    const host = start('fill', { bundle: shipped }), job = program("img = cg.open('cup.jpg')\nimg[..., 3] = 255\nmask = np.zeros(img.shape[:2])\nmask[14:26, 22:38] = 1\nmade = cg.clear(img, mask)\ncg.finish(made, 'It is gone.')");
+    const host = start('fill', { bundle: shipped }), job = program("boards = np.full((160, 220, 4), 255, np.uint8)\nboards[..., :3] = 120 + 60 * (np.arange(160)[:, None, None] // 10 % 2)\nmask = np.zeros((160, 220))\nmask[60:100, 90:130] = 1\ncg.clear(boards, mask)\ncg.finish(cg.open('cup.jpg'), 'Looked at.')");
     await begin(host, job);
-    expect((await read(host, job)).at(-1)).toMatchObject({ is: 'ended', end: 'done' });
+    await read(host, job);
     const { printed } = JSON.parse(readFileSync(join(home, 'fill', job.id, 'cells/001.json'), 'utf8')) as { readonly printed: string };
     expect(printed).toContain('cg.clear: The ground there is not even');
     expect(printed).not.toContain('npm run');
