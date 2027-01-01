@@ -1,5 +1,6 @@
 import { normalizeHexColor } from '@/lib/color/color';
 import { applyTextSplice, deriveCanonicalTextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
+import type { TextDraftLayout } from '@/lib/text/textDraft';
 import type { TextCenterAxis } from '@/lib/text/textSelection';
 import { vectorPathMapped } from '@/lib/vector/shapeSourcePlan';
 import type { TextLayerOptions } from '@/model/EditorValueTypes';
@@ -230,6 +231,20 @@ export function normalizeTextUpdate(
 ): TextContent {
   const result = tryNormalizeTextUpdate(current, partial, width, height, room);
   return result.ok ? result.text : current;
+}
+
+const TEXT_LAYOUT_FIELDS = ['align', 'bend', 'bold', 'boxHeight', 'boxWidth', 'caps', 'color', 'fontFamily', 'fontSize', 'fontWeight', 'italic', 'letterSpacing', 'lineHeight', 'overflow', 'x', 'y'] as const satisfies readonly (keyof TextDraftLayout)[];
+
+/**
+ * What a finished draft changed of a text's layout. Admission rounds sizes, spacing and places, so what nobody changed is
+ * left out: words from a file, opened and closed again, would otherwise be drawn anew with other numbers.
+ */
+export function changedTextLayout(current: TextContent, layout: TextDraftLayout): TextDraftLayout {
+  const changed = (field: typeof TEXT_LAYOUT_FIELDS[number]) => Object.prototype.hasOwnProperty.call(layout, field) && !Object.is(layout[field], current[field]);
+  // Bold and weight say one thing between them.
+  const isWeight = (field: string) => field === 'bold' || field === 'fontWeight';
+  return Object.fromEntries(TEXT_LAYOUT_FIELDS.filter((field) => changed(field) || (isWeight(field) && (changed('bold') || changed('fontWeight'))))
+    .map((field) => [field, layout[field]]));
 }
 
 function roundTenth(value: number): number {

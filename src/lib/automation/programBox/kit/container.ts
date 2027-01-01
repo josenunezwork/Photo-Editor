@@ -208,6 +208,27 @@ export function withChannelsBehind(file: PsdParts, made: Pick<PsdParts, 'channel
   return into.bytes(behind.rows).done();
 }
 
+/** Up to this width ag-psd packs a finished picture into a buffer that is too small for it, and leaves out what finds no room. */
+const NARROW = 4;
+/** A file that ag-psd wrote, with all of its finished picture. `pixels`: RGBA. */
+export function withWholePicture(file: PsdParts, pixels: ArrayLike<number>): PsdParts {
+  const { channels, height, version, width } = file;
+  if (width > NARROW) return file;
+  const wide = version === 2 ? 4 : 2, table = 2 + channels * height * wide, each = width + 1, picture = new Uint8Array(table + channels * height * each);
+  picture[1] = 1;
+  for (let row = 0; row < channels * height; row += 1) {
+    const channel = Math.floor(row / height), from = (row % height) * width * 4, to = table + row * each;
+    picture[2 + (row + 1) * wide - 1] = each;
+    picture[to] = width - 1;
+    for (let x = 0; x < width; x += 1) {
+      const at = from + x * 4, value = pixels[at + channel] ?? 0, cover = channels > 3 && channel < 3 ? pixels[at + 3]! / 255 : 1;
+      // Photoshop has white mixed into what is half clear.
+      picture[to + 1 + x] = cover > 0 && cover < 1 ? value * cover + 255 * (1 - cover) : value;
+    }
+  }
+  return { ...file, picture };
+}
+
 export function joinPsd(parts: PsdParts): Uint8Array {
   const { blocks, channels, depth, globalMask, height, layersIn, mode, modeData, picture, records, resources, round, version, width } = parts, long = version === 2;
   const into = new Writer(long).text('8BPS').number(version, 2).zeros(6).number(channels, 2).number(height, 4).number(width, 4).number(depth, 2).number(mode, 2);

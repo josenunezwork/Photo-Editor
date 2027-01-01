@@ -13,7 +13,7 @@ export const isOneOf = <T>(value: unknown, all: readonly T[]): value is T => all
 export const MOST_SIDE = 30_000;
 
 export const asPicture = ({ data, height, width }: DeskPicture): Picture => ({ width, height, left: 0, top: 0, data });
-export const bytesOf = ({ data }: Picture): Uint8Array => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+export const bytesOf = ({ data }: Pick<Picture, 'data'>): Uint8Array => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 export const areaOf = ({ height, width }: Size): number => width * height * 4;
 
 /** A mask comes as a picture a quarter as wide: four of its pixels in each one of that. */

@@ -33,6 +33,22 @@ export const countsText = ({ accepted, check, good, left }: Counts): string => [
 
 /** What a word tells: sentences for a person, and with `--json` a row a thing and then a sum for a program. */
 export interface Told { say(line: string): void; row(row: object): void }
+/**
+ * For Ctrl-C. Under npm one press comes twice within a moment, from the terminal and from npm. Only a later one is a second press: it ends all at once.
+ * While a large picture is written out the command hears nothing, so the other half of its press can come to it seconds late. Node hears what has waited between a timer and an immediate, and only after that a new press counts.
+ */
+export function oncePressed(stop: () => void, end: () => void): () => void {
+  let isPressed = false, isOver = false;
+  return () => {
+    if (isOver) end();
+    if (isPressed) return;
+    isPressed = true;
+    setTimeout(() => { setImmediate(() => { isOver = true; }); }, 500).unref();
+    stop();
+  };
+}
+/** The press also ends esbuild, which compiles this command and builds its box, and that end is heard before the press itself. Whoever says why something failed waits for this first. */
+export const pressHeard = (): Promise<void> => new Promise((done) => { setTimeout(done, 50); });
 /** Somebody sits at a terminal: their answer to one question, as they typed it. */
 export interface Terminal { ask(question: string): Promise<string> }
 

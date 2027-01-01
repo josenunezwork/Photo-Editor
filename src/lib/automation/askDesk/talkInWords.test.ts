@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 
 import { MOST_DESK_PICTURES, MOST_DESK_WORDS } from '@/lib/automation/askChain/types';
-import { KEY_PRICES, mostTokensIn, pictureTokens } from '@/lib/automation/askWay/askWay';
+import { KEY_PRICES, mostTokensIn, pictureTokens, TALK_LETTERS } from '@/lib/automation/askWay/askWay';
 import { MOST_ASK_WAY_IMAGES } from '@/lib/platform/host/desktopBridgeContract';
 
 import { LEFT_PICTURES, MOST_PICTURES, roomFor, withoutOld, type DeskModel, type Turn } from './talk';
@@ -92,9 +92,16 @@ it('begins each question with the whole one before it, so that all of it is read
 it('never lets a question to the small model grow past where all of it costs five times as much', () => {
   const large = (id: number) => ({ is: 'picture' as const, pixels: { ...view(id), width: 1480, height: 1480 } }), words = (text: string) => ({ is: 'words' as const, text }), page = 'x'.repeat(45_000), { past } = KEY_PRICES['claude-haiku-5-5'].long;
   const step = (n: number, model: DeskModel): Turn[] => [{ by: 'model', blocks: [{ type: 'tool_use', id: n.toString(), name: 'look', input: { program: `keep('m', ${n.toString()});` } }] }, { by: 'desk', said: [], replies: [{ id: n.toString(), isError: false, said: [words(model), ...Array.from({ length: 8 }, (_, k) => large(n * 10 + k))] }] }];
-  const tokens = (turns: readonly Turn[]): number => { const told = inWords(turns); return mostTokensIn(page + told.words, told.pictures.map(pictureTokens)); };
+  const tokens = (turns: readonly Turn[]): number => { const told = inWords(turns); return mostTokensIn(page + told.words, told.pictures.map(pictureTokens), TALK_LETTERS); };
   const talk = (model: DeskModel): number[] => { let turns: readonly Turn[] = [{ by: 'desk', replies: [], said: [...Array.from({ length: 4 }, (_, k) => large(k)), words("The owner's words: Make it red")] }]; return Array.from({ length: 12 }, (_, n) => { turns = withoutOld([...turns, ...step(n, model)], false, roomFor(model, page, [])); return tokens(turns); }); };
   expect(Math.max(...talk('small'))).toBeLessThanOrEqual(past);
   // The one that costs the same however long it is keeps its pictures, and so what was read before.
   expect(Math.max(...talk('large'))).toBeGreaterThan(past * 0.8);
+});
+
+it('a talk may be as long as it was measured, however carefully money is set aside for it', () => {
+  // 100,000 tokens, less those of 29,998 letters of the page and the two of no tools: three letters for each.
+  expect(roomFor('small', 'x'.repeat(29_998), [])).toBe(90_000);
+  const said = (letters: number): Turn => ({ by: 'desk', replies: [], said: [{ is: 'words', text: 'x'.repeat(letters) }] }), long: readonly Turn[] = [said(30_000), { by: 'model', blocks: [{ type: 'text', text: 'x'.repeat(30_000) }] }];
+  for (const one of long) { const turns = [said(10), one, said(10)]; expect([withoutOld(turns, false, 10_030) === turns, withoutOld(turns, false, 9_000) === turns]).toEqual([true, false]); }
 });

@@ -1,6 +1,7 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -9,6 +10,7 @@ import { wishPrice } from '@/lib/automation/askWay/askWay';
 
 import { Lanes, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
 import { keyAsker, planAsker, troubleText } from './askAskers';
+import { oncePressed } from './askHands';
 import { askedOver } from './askPython';
 import { takeKey, withoutKeys } from './askKey';
 import { askedIn } from './askWords';
@@ -29,6 +31,35 @@ const answer = (usage: object, text = 'fine'): Response => new Response([
   { type: 'message_start', message: { usage } }, { type: 'content_block_delta', delta: { type: 'text_delta', text } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: {} }, { type: 'message_stop' },
 ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''));
 const depsWith = (fetch: KeyDeps['fetch']): KeyDeps => ({ address: 'http://127.0.0.1:1', fetch, lanes: new Lanes(), wait: () => Promise.resolve() });
+
+it('takes the two signals of one Ctrl-C under npm for one press, though it is busy for long between them, and ends at once at a second', async () => {
+  const heard: string[] = [], send = (): void => { process.kill(process.pid, 'SIGUSR2'); }, until = (many: number): Promise<unknown> => vi.waitUntil(() => heard.length >= many, { timeout: 20_000 });
+  const press = oncePressed(() => { heard.push('stop'); send(); for (const end = performance.now() + 600; performance.now() < end;); }, () => { heard.push('end'); });
+  process.on('SIGUSR2', press);
+  try {
+    send(); await until(1);
+    await new Promise((done) => { setTimeout(done, 600); });
+    expect(heard).toEqual(['stop']);
+    send(); await until(2);
+    expect(heard).toEqual(['stop', 'end']);
+  } finally { process.off('SIGUSR2', press); }
+});
+
+it('ends an older word at one Ctrl-C with what is kept, and nothing that it laid aside stays', async () => {
+  const root = resolve(import.meta.dirname, '../../..'), aside = join(desk, 'aside'), named = (folder: string, start: string): string | undefined => readdirSync(folder).find((name) => name.startsWith(start));
+  mkdirSync(aside); copyFileSync(join(root, 'src/ui/hub/samples/sample-product-mug.jpg'), join(desk, 'mug.jpg'));
+  const child = spawn(process.execPath, [join(root, 'desktop/scripts/ask/start.mjs'), 'line', 'for (;;);', '--in', 'mug.jpg', '--out', 'out'], { cwd: root, detached: true, env: { ...process.env, INIT_CWD: desk, TMPDIR: aside }, stdio: ['ignore', 'ignore', 'pipe'] });
+  let said = '';
+  child.stderr.setEncoding('utf8').on('data', (piece: string) => { said += piece; });
+  const ended = new Promise((done) => { child.once('close', (...how) => { done(how); }); });
+  try {
+    // Its box is being built: the command only waits, and hears each signal by itself.
+    await vi.waitUntil(() => { const own = named(aside, 'gimpshop-ask'); return own && named(join(aside, own), 'box-'); }, { timeout: 150_000, interval: 5 });
+    // As a terminal sends it, to all that the command has started, and npm once more to the command.
+    process.kill(-child.pid!, 'SIGINT'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2); child.kill('SIGINT');
+    expect([await ended, said, named(aside, 'gimpshop-ask')]).toEqual([[1, null], 'Stopped. What was made so far is kept: the same command goes on, and nothing is made twice.\n', undefined]);
+  } finally { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* All of it has ended. */ } }
+}, 180_000);
 
 it('gives the plan’s command no key, and no account that pays for each request', async () => {
   for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'OPENAI_API_KEY']) vi.stubEnv(name, KEY);

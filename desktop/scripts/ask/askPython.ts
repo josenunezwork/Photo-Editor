@@ -15,6 +15,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 import { apiAddress } from '../../../scripts/claudeKey/claudeByKey';
 import { loadHandImage } from '../../../scripts/hand/io';
+import { loadWriters } from '../pydesk/anewPicture';
 import { deskCode, deskEnv, lacksDesk } from '../pydesk/lockedPython';
 import type { LadderRan } from '../pydesk/ladder';
 import { goInOneGo } from '../pydesk/oneGo';
@@ -25,7 +26,7 @@ import type { AskModel } from '../pydesk/resultEye';
 import { goTwice, TriesLate, twiceNotice, type TwoTries } from '../pydesk/twoTries';
 import { troubleText, type Asker, type Trouble } from './askAskers';
 import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
-import { beginRecord, bindFolder, boundTo, layOut, lockOut, openDesk, recordIn, refuseBusy, typedAs } from './askHandOver';
+import { beginRecord, bindFolder, boundTo, layOut, lockOut, openDesk, recordIn, refuseBusy, typedAs, wholeIn } from './askHandOver';
 import type { Counts, Hands } from './askHands';
 import { ladderOf } from './askLadder';
 import { agreed, ceilingOf } from './askMoney';
@@ -34,7 +35,7 @@ import { DESK_TAKES, EXCEL, readableFiles } from './askReadable';
 import { HIDDEN } from './askRecord';
 import { Sentence, type Asked } from './askWords';
 
-const RUN_MS = 20 * 60_000, PRICE = { aboutUsd: 0.1, mostUsd: 0.6 }, WORDS = /\.(?:csv|tsv|txt|json|md)$/iu, MOST_WORDS_FILE = 256 * 1024, OTHER = 'other try';
+const STOPPED = 'Stopped.', TOO_LONG = 'It took longer than 20 minutes, so it was stopped. Ask for less at once.', RUN_MS = 20 * 60_000, PRICE = { aboutUsd: 0.1, mostUsd: 0.6 }, WORDS = /\.(?:csv|tsv|txt|json|md)$/iu, MOST_WORDS_FILE = 256 * 1024, OTHER = 'other try';
 
 /** The desk's questions, asked as every question of this command is: words and pictures in the order they are said. `lead` writes on a plan: it made the fewest wrong pictures of all that were tried. */
 export function askedOver({ ask }: Pick<Asker, 'ask'>, writer: ModelAsk['model'], looker: ModelAsk['model'] = 'small'): AskModel {
@@ -102,6 +103,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     const climb = ladder?.open(mostUsd, desk, askedOver, { photos: photos.length, signal: AbortSignal.any([stop, late]) }) ?? null, spent = (): string => (relay && !climb ? `The relay's answers would have cost ${moneyText(asker.usd())}.` : asker.cost());
     const asker = climb ?? (relay ? relayAsker(relay, mostUsd, desk, 'medium') : askerFor(way, mostUsd, desk, signIn, 'medium'));
     let ran: Omit<LadderRan, 'ladder'>, two: TwoTries | null = null;
+    void loadWriters().catch(() => undefined);
     try {
       const run = { ...(redo ? { redoFor: redo } : {}), wish: asked.wish, ...laidIn, folder, tools: await deskTools(join(out, HIDDEN, 'cuts')), signal: AbortSignal.any([stop, late]), onStep: (step: string) => { told.say(step); } };
       const ask = signIn === 'plan' ? askedOver({ ask: orUsual((asker as Asker).ask, openStrongest((words) => { told.say(words); })) }, 'lead') : askedOver(asker as Asker, 'large');
@@ -110,29 +112,37 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     } catch (error) {
       told.say(spent());
       const failed = asker.trouble() ?? (error instanceof NoAnswer && 'why' in error ? error.why as Trouble : null);
-      throw stop.aborted ? new Sentence('Stopped.') : (twice ? error instanceof TriesLate : late.aborted) ? new Sentence('It took longer than 20 minutes, so it was stopped. Ask for less at once.') : failed === 'limit' && mostUsd < PRICE.mostUsd ? new Sentence(`This would have cost more than --most allows, so it was stopped. Run it again with a higher --most, up to ${PRICE.mostUsd.toFixed(2)}.`) : failed ? new Sentence(troubleText(failed, PRICE)) : error;
+      throw stop.aborted ? new Sentence(STOPPED) : (twice ? error instanceof TriesLate : late.aborted) ? new Sentence(TOO_LONG) : failed === 'limit' && mostUsd < PRICE.mostUsd ? new Sentence(`This would have cost more than --most allows, so it was stopped. Run it again with a higher --most, up to ${PRICE.mostUsd.toFixed(2)}.`) : failed ? new Sentence(troubleText(failed, PRICE)) : error;
     }
-    const { question = null } = ran.end as { readonly question?: string | null }, { end: { doubts, end: found, files, note }, record: { answers, program, ran: stages, redos } } = ran, tools = await deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;
-    const handed = isMade ? await handedBy({ folder: ran.folder, given: [...laidIn.photos, ...laidIn.texts], tools, signal: stop }, { program, files, note, isStraight: stages.length === program.length }).finally(() => { tools.close(); }) : { files: [], beside: [], stayed: [], changed: [], work: ran.folder };
+    const { question = null, small } = ran.end as { readonly question?: string | null; readonly small?: string }, { end: { doubts, end: found, files, note }, record: { answers, program, ran: stages, redos } } = ran, tools = await deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;
+    // A mend that was cut off may have written over what the program saved beside its result.
+    const isStraight = stages.length === program.length && !(ran.end.isCutOff && answers.some(({ about }) => about === 'redo'));
+    if (isMade && stop.aborted) told.say('What was made is written out now. Ctrl-C once more ends this at once.');
+    const handed = isMade ? await handedBy({ folder: ran.folder, given: [...laidIn.photos, ...laidIn.texts], tools, signal: stop }, { program, files, note, isStraight }).finally(() => { tools.close(); }) : { files: [], beside: [], stayed: [], changed: [], work: ran.folder, isPart: false };
     // Whatever was found of it: where no file of it can go to the person, nothing was made for them.
     const end = isMade && !handed.files.length ? 'refused' : found, isLaid = handed.files.length + handed.beside.length > 0;
-    const otherFrom = two?.other && isLaid ? join(two.other.folder, 'handed') : null, other = otherFrom ? await takeSaved(two!.other!.files.map((path) => [path, basename(path)] as const), otherFrom, stop) : null, others = (other?.taken ?? []).map((name) => ({ name: join(OTHER, name), path: join(otherFrom!, name) }));
+    const otherFrom = two?.other && isLaid ? join(two.other.folder, 'handed') : null, other = otherFrom ? await takeSaved(two!.other!.files.map((path) => [path, basename(path)] as const), otherFrom) : null, others = (other?.taken ?? []).map((name) => ({ name: join(OTHER, name), path: join(otherFrom!, name) }));
+    // Nobody has finished checking these, and an earlier run may have laid out checked ones.
+    const replaced = isLaid && (stop.aborted || ran.end.isCutOff) ? wholeIn(out, was) : [];
     const laid = isLaid ? layOut(out, [...handed.files, ...handed.beside, ...others], was) : was, names = isLaid ? laid.slice(0, laid.length - others.length).map(({ name }) => name) : [], beside = others.length ? dirname(laid.at(-1)!.name) : null, unseen = names.slice(handed.files.length);
     bindFolder(out, from, laid);
     for (const name of names.slice(0, handed.files.length)) told.say(`Saved: ${join(out, name)}`);
     for (const name of unseen) told.say(`Saved with it, and looked at by nobody: ${join(out, name)}`);
+    if (laid !== was && replaced.length) told.say(`These replaced the files of an earlier run, and those lie whole in ${listed(replaced)}`);
     if (handed.changed.length) told.say(saidChanged(handed.changed));
     if (handed.stayed.length) told.say(saidStayed(handed.stayed, handed.work));
+    if (handed.isPart) told.say('What else its program saved could not be made once more, so that is not handed over.');
     for (const one of two?.said ?? []) told.say(one);
     if (beside) told.say(`The other result, to look at: ${join(out, beside)}`);
     if (other?.changed.length) told.say(`Of the other result. ${saidChanged(other.changed)}`);
     if (other?.stayed.length) told.say(`Of the other result. ${saidStayed(other.stayed, two!.other!.folder)}`);
     if (note && question === null) told.say(note);
-    told.say(end === 'done' ? 'Done: nothing was found against it.' : question !== null ? `It asks: ${question} Put your answer into --say with your wish, then run it again.` : end === 'refused' ? 'Nothing was made.' : `In doubt. What was found against it:\n${doubts.map((one) => `- ${one}`).join('\n')}`);
+    told.say(end === 'done' ? (small ? 'Done: nothing was found against it at a normal look.' : 'Done: nothing was found against it.') : question !== null ? `It asks: ${question} Put your answer into --say with your wish, then run it again.` : end === 'refused' ? 'Nothing was made.' : `In doubt. What was found against it:\n${doubts.map((one) => `- ${one}`).join('\n')}`);
     if (isMade) { writeFileSync(join(folder, 'program.py'), programText(program)); told.say(`To go on by hand with its program: npm --silent run ask -- python --run ${typedAs(join(folder, 'program.py'))} --out ${typedAs(out)}`); }
     if (!isLaid && was.length) told.say(`What lies in ${out} is of an earlier run.`);
     told.say(spent());
     told.row({ is: 'python', end, files: names, unseen, note, question, doubts, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round(asker.usd() * 10_000) / 100, seconds: Math.round((Date.now() - began) / 100) / 10, record: ran.folder, ...(two ? { twice: { moreSeconds: Math.round(two.ms.more / 100) / 10, other: beside } } : {}), ...(climb ? { ladder: join(folder, 'ladder.json') } : {}) });
+    if (stop.aborted || ran.end.isCutOff) throw new Sentence(stop.aborted ? STOPPED : TOO_LONG);
     return { good: Number(end === 'done'), check: Number(end === 'in doubt'), left: Number(end === 'refused') };
   } finally { rmSync(desk, { recursive: true, force: true }); await release(); }
 }

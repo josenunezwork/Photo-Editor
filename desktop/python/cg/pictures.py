@@ -2,6 +2,7 @@
 import io
 import os
 import re
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
@@ -13,6 +14,9 @@ OVER = 0.5
 MOST_LIGHT = 1000
 GIVEN = os.path.join('..', 'given')
 ENDINGS = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG', '.webp': 'WEBP', '.tif': 'TIFF', '.tiff': 'TIFF'}
+# An iPhone photo is pixels under its old name by the time it lies here; a result is never saved so.
+PHOTOS = (*ENDINGS, '.heic', '.heif')
+LAYERED = ('.psd', '.psb')
 
 
 def said_shape(value):
@@ -44,14 +48,20 @@ def _to_255(part, name, needed):
 
 
 def of_pil(image):
-    if image.mode.startswith('I;16'):
-        grey = np.rint(np.asarray(image, np.float32) / 257).astype(np.uint8)
+    if image.mode[0] in 'IF':
+        # Gray in 16 bits, in 32, or in floats from 0 to 1 or to 255.
+        grey = np.nan_to_num(np.asarray(image, np.float64))
+        most = grey.max()
+        by = 1 / 257 if image.mode.startswith('I;16') or 255 < most <= 65_535 else 1 / 16_843_009 if most > 65_535 else 255 if image.mode == 'F' and most <= 1 + OVER else 1
+        grey = np.clip(np.rint(grey * by), 0, 255).astype(np.uint8)
         return np.dstack([grey, grey, grey, np.full_like(grey, 255)])
     return np.array(image.convert('RGBA'))
 
 
 def picture(value, name='img'):
-    """RGBA, 8 bit, in one piece of memory, from any usual form: RGB, gray, float from 0 to 1 or 0 to 255, or a PIL picture. A right one comes back as it is."""
+    """RGBA, 8 bit, in one piece of memory, from any usual form: RGB, gray, float from 0 to 1 or 0 to 255, or a PIL picture. A right one comes back as it is.
+    What has its picture as .img, such as a photo of a set, is taken by that."""
+    value = getattr(value, 'img', value)
     if isinstance(value, Image.Image) and value.width and value.height:
         return of_pil(value)
     if isinstance(value, np.ndarray) and value.ndim == 3 and value.shape[2] == 4 and value.dtype == np.uint8 and value.size:
@@ -129,11 +139,87 @@ def _in_srgb(image):
         return image
 
 
+def finished_picture(data, name=None):
+    """The finished picture that lies in a layered file, in sRGB. None: the file itself says that its layers look otherwise now. With a name it is told when its layers are damaged."""
+    version, channels, mode = (int.from_bytes(data[at:at + 2], 'big') for at in (4, 12, 24))
+    if version != 2:
+        with Image.open(io.BytesIO(data)) as image:
+            # Of a file that ends too early psd-tools says nothing and leaves the rest of the picture out; this raises.
+            image.load()
+            plain = None if any(number == 1057 and own[4:5] == b'\0' for number, _, own in image.resources) else _in_srgb(image)
+        if mode != 3 or channels <= 3:
+            return None if plain is None else of_pil(plain)
+    # PIL opens only the smaller kind of these files, and leaves the white in what is half clear: Photoshop mixes it in there.
+    from psd_tools import PSDImage
+    try:
+        file = PSDImage.open(io.BytesIO(data))
+        return of_pil(file.topil()) if file.has_preview() else None
+    except Exception:
+        if version == 2 or plain is None:
+            raise
+    if name:
+        print(f'Note: the layers of {name} are damaged, so only its finished picture was read. Soft edges on clear ground may have white in them.')
+    return of_pil(plain)
+
+
+class Unreadable(WrongCall):
+    """A file that nobody can open. .why goes on from its name."""
+
+    def __init__(self, path, why):
+        super().__init__(f'{os.path.basename(path)!r} {why}.')
+        self.why = why
+
+
+def _closed(path, error):
+    """What of the file it was that it did not open. An error of the disk or a full memory is none of the file's."""
+    if isinstance(error, (MemoryError, WrongCall)) or getattr(error, 'errno', None):
+        return error
+    if not os.path.getsize(path):
+        return Unreadable(path, 'is empty')
+    if isinstance(error, Image.DecompressionBombError):
+        return Unreadable(path, 'has too many pixels to be opened')
+    if path.lower().endswith(LAYERED):
+        return Unreadable(path, 'is damaged, or no layered file')
+    return Unreadable(path, 'is no picture that can be read here' if isinstance(error, UnidentifiedImageError) else 'is damaged or not whole')
+
+
+def read_picture(path, is_told=True):
+    """A file of pixels or of layers, as cg.open gives it."""
+    try:
+        if path.lower().endswith(LAYERED):
+            img = finished_picture(Path(path).read_bytes(), is_told and os.path.basename(path))
+            if img is None:
+                raise Unreadable(path, f'holds no finished picture of its layers as they are now; cg.layered({os.path.basename(path)!r}) opens its layers')
+            return img
+        # By its name PIL maps a plain gray TIFF into memory and turns it upright twice.
+        with io.open(path, 'rb') as file, Image.open(file) as image:
+            return of_pil(_in_srgb(ImageOps.exif_transpose(image)))
+    except Exception as error:
+        raise _closed(path, error) from None
+
+
+def why_unreadable(path):
+    """Why read_picture would not open this file, in words that go on from its name, or an empty text. It is quick with a JPEG, which is unpacked small: what is missing or wrong shows there, too."""
+    try:
+        if path.lower().endswith(LAYERED):
+            read_picture(path, is_told=False)
+            return ''
+        with Image.open(path) as image:
+            image.draft(None, (max(1, image.width // 8), max(1, image.height // 8)))
+            ImageOps.exif_transpose(image).load()
+        return ''
+    except Exception as error:
+        closed = _closed(path, error)
+        if isinstance(closed, Unreadable):
+            return closed.why
+        raise
+
+
 @told
 def open(name, width=None):
-    """cg.open("mug.jpg") -> the picture as a numpy array (height, width, 4), RGBA, uint8.
-    It opens a file the person gave, an iPhone photo (.heic) too, or one saved in an earlier cell, turned upright and in sRGB.
-    cg.open("logo.svg", width=800) draws an SVG that wide, sharp at any size, see-through where nothing is drawn. width is for SVG alone."""
+    """cg.open(name, width=None) -> the picture, upright and in sRGB; of a layered file its flat picture. An iPhone photo (.heic) opens, too, and an SVG, drawn as many pixels wide as width says.
+
+    It is a numpy array (height, width, 4), RGBA, uint8, of a file the person gave, such as "mug.jpg", or of one that the program saved. width is for SVG alone, which is sharp at any size and see-through where nothing is drawn."""
     if not isinstance(name, str):
         raise WrongCall(f'the name of a file, not {said_shape(name)}.')
     path = next((path for path in (name, os.path.join(GIVEN, name)) if os.path.isfile(path)), None)
@@ -144,17 +230,14 @@ def open(name, width=None):
         return drawn(path, width)
     if width is not None:
         raise WrongCall(f'width is for SVG alone; {name!r} has pixels of its own. cv2.resize(img, (width, height), interpolation=cv2.INTER_AREA) makes it smaller.')
-    try:
-        with Image.open(path) as image:
-            return of_pil(image if image.mode.startswith('I;16') else _in_srgb(ImageOps.exif_transpose(image)))
-    except UnidentifiedImageError:
-        raise WrongCall(f'{name!r} is no picture that can be read here.') from None
+    return read_picture(path)
 
 
 @told
 def save(img, name, quality=95):
-    """cg.save(img, "name.png") -> the name. png, jpg, webp or tif, by the ending; quality 1 to 100 counts for jpg and webp.
-    A jpg has no see-through parts: they come out on white. A mask is saved as a grey picture.
+    """cg.save(img, name, quality=95) -> the name; png, jpg, webp or tif by its ending.
+
+    quality 1 to 100 counts for jpg and webp. A jpg has no see-through parts: they come out on white. A mask is saved as a grey picture.
     A plain name without a folder: files stand beside each other in the folder of this request."""
     if not isinstance(name, str) or not re.fullmatch(r'[^/\\\0.][^/\\\0]{0,150}', name):
         raise WrongCall(f'a plain name such as "result.png", not {name!r}.')

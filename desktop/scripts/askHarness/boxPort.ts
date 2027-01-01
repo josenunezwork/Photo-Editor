@@ -1,6 +1,6 @@
 /** Starts Electron with nothing in it but the program box, and gives the runner the same port that the Mac app's page has. */
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
@@ -9,12 +9,29 @@ import { fileURLToPath } from 'node:url';
 import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 import { PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
+import { ToldFailure } from '../pydesk/deskToolsPort';
 import { BOX_OPS, frameReader, packed } from './boxFrames';
 
 type Answer = Awaited<ReturnType<ProgramBoxPort['start']>>;
 const HERE = nodePath.dirname(fileURLToPath(import.meta.url));
 
+/** Why the box cannot open from this folder, or null. It asks without Electron's own index, which would fetch what is missing. */
+export function lacksBox(desktop = nodePath.join(HERE, '..', '..')): string | null {
+  try { if (existsSync(nodePath.join(nodePath.dirname(createRequire(nodePath.join(desktop, 'package.json')).resolve('electron/package.json')), 'dist'))) return null; } catch { /* Not there at all. */ }
+  return 'The box in which the app sets words, brings photos to one look and changes layered files needs Electron, which is not in this folder: run npm --prefix desktop ci once.';
+}
+/** For tests: false where they may be skipped, which is said aloud. In the gate (it sets GATE_BASE) and in CI a skip on a Mac would pass for a proof, so it throws. */
+export function canTestBox(lacks = lacksBox(), platform: NodeJS.Platform = process.platform): boolean {
+  if (platform !== 'darwin') { console.warn('SKIPPED: The box is tried only on macOS.'); return false; }
+  if (lacks === null) return true;
+  if (process.env.GATE_BASE || process.env.CI || process.env.PYDESK_REQUIRED === '1') throw new Error(`${lacks} The gate asks for these tests.`);
+  console.warn(`SKIPPED: ${lacks}`);
+  return false;
+}
+
 export async function openBox(): Promise<{ readonly port: ProgramBoxPort; close(): void }> {
+  const lacks = lacksBox();
+  if (lacks) throw new ToldFailure(lacks);
   const need = createRequire(nodePath.join(HERE, '..', '..', 'package.json')), electron = need('electron') as unknown as string;
   const { build } = need('esbuild') as typeof import('esbuild'), { buildCodeBox } = await import('../buildCodeBox.mjs') as { buildCodeBox: (outdir: string) => Promise<void> };
   const folder = mkdtempSync(nodePath.join(tmpdir(), 'box-'));
