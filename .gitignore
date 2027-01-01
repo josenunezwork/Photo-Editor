@@ -4,8 +4,19 @@ coverage
 playwright-report
 test-results
 ai-treatment-runs/
-# Everything a run or a check writes. Nothing in here is ever committed.
-/.artifacts/
+# RH1: explicit relocated outputs; retain the legacy, any-depth rules above.
+# Only these children are generated. Do not ignore .artifacts/ wholesale.
+/.artifacts/coverage/
+/.artifacts/test-results/
+/.artifacts/playwright-report/
+/.artifacts/ai-treatment-runs/
+# The UI census writes its report and diagnostic screenshots here; the committed
+# artifact is the platform baseline under scripts/, never a run's output.
+/.artifacts/ui-census/
+# The unit gate's machine-readable evidence; CI uploads it, git never carries it.
+/.artifacts/gate/
+/.artifacts/vitest-report.json
+/.artifacts/vitest-run.log
 .tmp/
 # Scratch artifacts a handoff run drops beside its spec (logs, vitest JSON).
 # Only the .md specs themselves are ever committed under .codex/.
@@ -28,7 +39,56 @@ __pycache__/
 # never committed. Ignore the directory so Git can prune it. Its existing README stays tracked.
 /tests/fixtures/photos/
 
-# Pictures in the result folders never enter git; only their JSON and Markdown do.
+# Local photograph review output, never uploaded or committed.
+/.artifacts/photo-judge/
+/.artifacts/light/
+/.artifacts/tabnames/
+
+# Local cutout mask and full-resolution photograph review evidence.
+/.artifacts/cutoutholes/
+/.artifacts/selfeel/
+/.artifacts/askregion/
+
+# Private photograph look review evidence.
+/.artifacts/cinevignette/
+
+# Local healing review crops and receipts contain real photographs.
+/.artifacts/healfeel/
+/.artifacts/askgeo/
+/.artifacts/askbgwhite/
+
+# Local real-photo review evidence stays on this device.
+/.artifacts/asktriage/
+/.artifacts/pmgrid2/
+
+# Lane evidence (bundle cuts, guard and speed runs, gate flake logs) stays local; lint scans tracked .mjs here.
+/.artifacts/bootcut2/
+/.artifacts/bootcut3/
+/.artifacts/bootweight/
+/.artifacts/engguard/
+/.artifacts/filterspeed/
+/.artifacts/gateflakes/
+/.artifacts/askwalk/
+/.artifacts/askset/
+
+# Landing v2 (lv1b): new photo-derived images and bulky evidence never enter git.
+# Keep them in ~/.gimpshop-tools/receipts/<lane>/ and commit only the JSON/MD verdict receipts
+# (guard-ratchet reads scripts/engine-eval/**/*.json for verdict "blocked"). Rules only affect
+# NEW files; anything already tracked stays tracked.
+/.artifacts/**/*.png
+/.artifacts/**/*.jpg
+/.artifacts/**/*.jpeg
+/.artifacts/**/*.webp
+/.artifacts/**/*.gif
+/.artifacts/**/*.tif
+/.artifacts/**/*.tiff
+/.artifacts/**/*.bmp
+/.artifacts/**/*.avif
+/.artifacts/**/*.heic
+/.artifacts/**/*.mp4
+/.artifacts/**/*.webm
+/.artifacts/**/*.zip
+/.artifacts/**/*.log
 /scripts/engine-eval/identity-receipts/**/*.png
 /scripts/engine-eval/identity-receipts/**/*.jpg
 /scripts/engine-eval/identity-receipts/**/*.jpeg

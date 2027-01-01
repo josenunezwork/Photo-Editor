@@ -128,7 +128,7 @@ Pass a scenario (a name under `scripts/drive/scenarios/`, or a path to a `.json`
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--before-url <url>` | none | A second running app, without your change. The same steps run there first; see [before and after](#before-and-after). |
-| `--out <dir>` | `.tmp/drive/<scenario>-<time>/` | Output folder. Refused under `.artifacts/` and for held-out or fixture-photo paths. |
+| `--out <dir>` | `.tmp/drive/<scenario>-<time>/` | Output folder. Refused under `.artifacts/` (committed) and for held-out or fixture-photo paths. |
 | `--size <w>x<h>` | `1440x900` | Viewport in CSS pixels, 320x320 to 3840x2160. |
 | `--scale <n>` | `2` | Device scale factor, 1 to 3. |
 | `--scheme dark\|light` | `dark` | Colour scheme. |
