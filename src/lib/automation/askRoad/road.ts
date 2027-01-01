@@ -211,12 +211,12 @@ const ALL_AGAIN = 'The next program saves the pictures of all photos under the s
 const ALL_LOST = 'What it had saved before that is lost with it: the next program makes the pictures of all photos, not only this one.';
 /** Before the first question: what stands in the one photo goes to the writer with numbers, and the box can take it by them. */
 async function withNumbers(job: RoadJob): Promise<RoadJob> {
-  const { jpeg, pictures, run, task } = job, first = task.inLines && pictures.length ? await foundFirst(job) : null;
-  if (!first) return job;
+  const { jpeg, pictures, run, task } = job, { first, trouble } = task.inLines && pictures.length ? await foundFirst(job) : { first: null, trouble: '' }, about = [task.about, trouble].filter(Boolean).join('\n');
+  if (!first) return trouble ? { ...job, task: { ...task, about } } : job;
   const { height, width } = first.sheet;
   // On a shelf they lie with all else that is kept, and its files go in with every program.
   if (job.shelf) first.lay(job.shelf);
-  return { ...job, pictures: [...pictures, { jpeg: await jpeg(first.sheet), width, height, shows: 'what is found, with numbers' }], task: { ...task, pictures: pictures.length + 1, found: first.words }, run: (program, tools, kept, front) => run(program, tools, kept ?? first.kept, front) };
+  return { ...job, pictures: [...pictures, { jpeg: await jpeg(first.sheet), width, height, shows: 'what is found, with numbers' }], task: { ...task, about, pictures: pictures.length + 1, found: first.words }, run: (program, tools, kept, front) => run(program, tools, kept ?? first.kept, front) };
 }
 export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
   const job = await withNumbers(given);

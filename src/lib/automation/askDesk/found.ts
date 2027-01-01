@@ -11,6 +11,7 @@ import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 
 import { otherColors } from './foundColors';
+import { isGleam } from './foundGleams';
 import { AROUND, thinPartsOf, withStanding } from './foundThin';
 import type { Front } from '@/lib/automation/programBox/programBox';
 import { writeNumber } from './ruled';
@@ -198,8 +199,10 @@ export async function findThings(photo: Pixels, standsOut: Finder | undefined, s
     }
     // The largest stands for a part best; what the whole has besides it is a part, too, and its rim is there already.
     const found: One[] = [], known = (): Uint8Array[] => [...wholes, ...parts, ...found].map((one) => one.small), isNew = (one: Uint8Array): boolean => known().every((other) => { const { any, both } = shared(one, other); return both < any * SAME; });
-    for (const piece of rough.sort((a, b) => count(b) - count(a)).slice(0, whole ? PARTS : MOST)) {
+    for (const piece of rough.filter((one) => !inside || !isGleam(near.data, one, inside, size)).sort((a, b) => count(b) - count(a)).slice(0, whole ? PARTS : MOST)) {
       await breath(signal);
+      // Without a finder the thing it lies on was found just before it, on the same copy.
+      if (!whole && found.some(({ small: on }) => shared(piece, on).both >= count(piece) * INSIDE && isGleam(near.data, piece, on, size))) continue;
       const at = scaledBox(boxOf(piece, size), step, part, 2), drawn = await coverInBox(from, { left: at.left + box.left, top: at.top + box.top, right: at.right + box.left, bottom: at.bottom + box.top }, (...unrimmed) => !isSureAgain(...unrimmed, photo, small, known()));
       if (!drawn) continue;
       const { cover, within } = whole ? endedWith(drawn, whole, small, photo) : { cover: drawn, within: boundsOf(drawn, photo) }, one = laidOn(cover, photo, small), amount = count(one);

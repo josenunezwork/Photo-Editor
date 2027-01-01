@@ -3,7 +3,8 @@
  * number and takes `found[2]`, instead of typing a box and waiting for a cut. The box reads the masks as files that only it knows, so nothing of
  * them is sent; the picture with the numbers goes to the same writer as the small photo does.
  */
-import { findThings, sheetOf, toldThings, type FoundThing } from '@/lib/automation/askDesk/found';
+import { sheetOf, toldThings, type FoundThing } from '@/lib/automation/askDesk/found';
+import { searched } from '@/lib/automation/askDesk/searched';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { declaredIn } from '@/lib/automation/lineRecipe/recipeFiles';
 import { KEPT } from '@/lib/automation/programBox/keptNames';
@@ -49,12 +50,13 @@ function layFound(shelf: KeptShelf, name: string, photo: Pixels, things: readonl
 }
 /** Pictures beside one photo that leave it the one photo: a logo, a cut-out. */
 export const MOST_NUMBERED = 3;
-/** Null where there is no single photo, or nothing stands out in it: then things are found by their words, as before. */
-export async function foundFirst({ files, front = 3, photo, signal, standsOut, things }: Looking): Promise<FoundFirst | null> {
+const NOT_LOOKED = { first: null, trouble: '' } as const;
+/** `first`: null where there is no single photo, or nothing stands out in it: then things are found by their words. `trouble`: what the search does not know, where it or its finder broke off; whoever goes on says so. */
+export async function foundFirst({ files, front = 3, photo, signal, standsOut, things }: Looking): Promise<{ readonly first: FoundFirst | null; readonly trouble: string }> {
   const pictures = files.filter((name) => PICTURE.test(name));
-  if (!pictures.length || pictures.length > MOST_NUMBERED || pictures.length < files.length) return null;
+  if (!pictures.length || pictures.length > MOST_NUMBERED || pictures.length < files.length) return NOT_LOOKED;
   const read = await Promise.all(pictures.map(async (name) => ({ name, pixels: await photo(name) }))), photos = read.flatMap(({ name, pixels }) => (pixels && isPhoto(pixels) ? [{ name, pixels }] : [])), [one] = photos;
-  if (!one || photos.length > 1) return null;
-  const found = await (things ? things(one.pixels, signal) : findThings(one.pixels, standsOut, signal)).catch((error: unknown) => { if (signal.aborted) throw error; return []; });
-  return found.length ? { sheet: sheetOf(one.pixels, found), words: toldThings(found, unitOf(one.pixels, front), front), kept: filesOf(one.name, one.pixels, found), lay: (shelf) => { layFound(shelf, one.name, one.pixels, found); } } : null;
+  if (!one || photos.length > 1) return NOT_LOOKED;
+  const { things: found, trouble } = await searched(one.pixels, { things, standsOut, signal });
+  return { trouble, first: found.length ? { sheet: sheetOf(one.pixels, found), words: toldThings(found, unitOf(one.pixels, front), front), kept: filesOf(one.name, one.pixels, found), lay: (shelf) => { layFound(shelf, one.name, one.pixels, found); } } : null };
 }

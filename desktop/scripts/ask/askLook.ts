@@ -83,7 +83,8 @@ export async function askLook({ front, given: path, outDir }: Extract<Asked, { i
       try {
         const seen = await box.see(job, (picture) => { const token = new Uint8Array(1); behind.set(token, picture); return Promise.resolve(token); }, front);
         if (seen.pictures.length !== given.names.length) throw new Error('Not every photo was shown.');
-        const first = await foundFirst({ files: given.names, front, photo: (name) => Promise.resolve(photos.get(name) ?? null), things: (photo, stop) => findKeepable(photo, tools.cutout, stop), signal });
+        const { first, trouble } = await foundFirst({ files: given.names, front, photo: (name) => Promise.resolve(photos.get(name) ?? null), things: (photo, stop) => findKeepable(photo, tools.cutout, stop), signal });
+        if (trouble) told.say(trouble);
         for (const [n, name] of given.names.entries()) {
           if (before(name)) continue;
           // Cut before anything of the photo is written: a look that is stopped leaves no half of itself behind.

@@ -80,7 +80,7 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null): 
         };
       }
       const things = await findKeepable(photo, mac.cutout, signal), why = mac.lacksCutter() ? 'The cut-out model is not on this Mac: this goes by edges and colors alone.' : '';
-      return { value: { things: things.map(({ box, color, partOf }) => ({ box: placeOf(box), color, partOf: partOf === null ? null : partOf - 1, sure: !why, why })) }, masks: things.map((one) => one.cover), isPassing: mac.lacksCutter() };
+      return { value: { why, things: things.map(({ box, color, partOf }) => ({ box: placeOf(box), color, partOf: partOf === null ? null : partOf - 1, sure: !why, why })) }, masks: things.map((one) => one.cover), isPassing: mac.lacksCutter() };
     },
     cutout: async (photo, { box, words }, signal) => {
       let place: Uint8Array | null = null, doubted = '';
