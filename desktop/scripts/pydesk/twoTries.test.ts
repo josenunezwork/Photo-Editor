@@ -39,7 +39,7 @@ describe.runIf(canTestDesk()).concurrent('a wish done twice', () => {
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
   interface Stands { readonly clock?: readonly number[]; readonly memory?: () => Room; readonly late?: () => AbortSignal; /** The person's Stop. */ readonly stop?: AbortSignal; /** Waited for before a program or a look is answered. */ readonly before?: (asked: string, signal: AbortSignal) => unknown; readonly look?: (nth: 1 | 2) => string; /** With the folder of the request, before it begins. */ readonly prepare?: (folder: string) => void; readonly onStep?: (step: string, folder: string) => void }
-  const go = async (programs: readonly [string | Error, string | Error], compare: (question: Question) => string, { before, clock = [], late, look = () => '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', memory = () => ROOMY, onStep, prepare, stop = new AbortController().signal }: Stands = {}) => {
+  const go = async (programs: readonly [string | Error, string | Error], compare: (question: Question) => string, { before, clock = [], late, look = () => '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "words", "see": "none", "grade": "fine"}]}', memory = () => ROOMY, onStep, prepare, stop = new AbortController().signal }: Stands = {}) => {
     const asked: string[] = [], steps: string[] = [], times = [...clock], opened = { cuts: 0, closed: 0 }, folder = mkdtempSync(join(home, 'Büro 1\\2 é-'));
     prepare?.(folder);
     const tools: DeskTools = {

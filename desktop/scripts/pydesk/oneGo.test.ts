@@ -16,6 +16,8 @@ import { showsOnlyClose, type Finding, type Question } from './resultEye';
 
 const block = (code: string): string => `\`\`\`python\n${code}\n\`\`\``;
 
+/** A look answers for the wish and the words, too. What a test does not speak of is fine. */
+const wholeLook = (text: string): string => { try { const { answers } = JSON.parse(text) as { answers: { q: string }[] }; return JSON.stringify({ answers: [...['wish', 'words'].filter((id) => !answers.some(({ q }) => q === id)).map((q) => ({ q, see: 'ok', grade: 'fine' })), ...answers] }); } catch { return text; } };
 it('splits a program at its stage lines, and takes one stage out of an answer', () => {
   const stages = stagesOf('import math\n# stage: open it\na = 1\n# not a stage: b\n# stage: hand it over\ncg.finish(a)');
   expect(stages.map(({ title }) => title)).toEqual(['open it', 'hand it over']);
@@ -86,12 +88,12 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   const THREE = "# stage: hand it over\nprint('ran three')\nred[:4] = 0\ncg.finish(red, 'It is red.')";
   const fine = '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', found = (stage: number): string => `{"answers": [{"q": "light", "see": "The red is pale.", "grade": "back", "at": [10, 20, 40, 60], "stage": ${stage}}]}`;
   type Answers = Partial<Record<Question['about'], (nth: number, question: Question, signal: AbortSignal) => string | Promise<string>>>;
-  const go = async (answers: Answers, { by, mendQuestions, redoFor, texts = [] }: { readonly by?: 'large' | 'lead'; readonly mendQuestions?: MendQuestions; readonly redoFor?: 'code' | 'look'; readonly texts?: readonly string[] } = {}) => {
+  const go = async (answers: Answers, { by, isRaw, mendQuestions, redoFor, texts = [] }: { readonly isRaw?: true; readonly by?: 'large' | 'lead'; readonly mendQuestions?: MendQuestions; readonly redoFor?: 'code' | 'look'; readonly texts?: readonly string[] } = {}) => {
     const asked: Question[] = [], folder = mkdtempSync(join(home, 'request-'));
     let cuts = 0;
     const { end, record } = await goInOneGo({
       wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, texts, ...(redoFor ? { redoFor } : {}), ...(mendQuestions ? { mendQuestions } : {}), tools: countingTools(() => { cuts += 1; }), signal: new AbortController().signal,
-      ask: async (question, signal) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); return { text: await answer(nth, question, signal), usd: 0.01, ...(by && question.to === 'writer' ? { by } : {}) }; },
+      ask: async (question, signal) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); const text = await answer(nth, question, signal); return { text: question.about === 'look' && !isRaw ? wholeLook(text) : text, usd: 0.01, ...(by && question.to === 'writer' ? { by } : {}) }; },
     });
     /** Cells before which the process had to come back and run earlier stages again. */
     const replays = readdirSync(join(folder, 'cells')).filter((name) => name.endsWith('.json') && 'again' in (JSON.parse(readFileSync(join(folder, 'cells', name), 'utf8')) as object));
@@ -169,7 +171,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   it('keeps the older result where the new one is no better, and says what is not true', async () => {
     const worse = { program: () => block([ONE, TWO, THREE].join('\n')), look: () => found(2), redo: (nth: number) => block(TWO.replace('= 90', `= ${nth}`)) };
     const { end, record } = await go(worse, { redoFor: 'look' });
-    expect([end.end, end.doubts, record.redos.map(({ isKept }) => isKept)]).toEqual(['in doubt', ['The red is pale.'], [false]]);
+    expect([end.end, end.doubts, record.redos.map(({ isKept }) => isKept)]).toEqual(['in doubt', ['The red is pale.'], [false, false]]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
     expect(record.program[1]!.code).toContain('= 90');
   });
@@ -184,14 +186,14 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
 
   it('keeps the older result where fewer faults are named and yet the place is not better', async () => {
     const { end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(2) : fine), redo: (nth) => block(TWO.replace('= 90', `= ${nth}`)), compare: () => '{"place": 1, "whole": 1}' }, { redoFor: 'look' });
-    expect([end.end, record.redos.map(({ isKept }) => isKept)]).toEqual(['in doubt', [false]]);
+    expect([end.end, record.redos.map(({ isKept }) => isKept)]).toEqual(['in doubt', [false, false]]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
   });
 
   it('compares while the new result is looked at, and waits for no look at one that is not better', async () => {
     const never = (signal: AbortSignal): Promise<string> => new Promise((_, fail) => { signal.addEventListener('abort', () => { fail(new Error('Ended.')); }, { once: true }); });
     const { asked, end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth, _, signal) => (nth <= 2 ? found(2) : never(signal)), redo: (nth) => block(TWO.replace('= 90', `= ${nth}`)), compare: () => '{"place": 1, "whole": 1}' }, { redoFor: 'look' });
-    expect([end.end, end.doubts, record.redos.map(({ isKept }) => isKept), asked.filter(({ about }) => about === 'look').length]).toEqual(['in doubt', ['The red is pale.'], [false], 4]);
+    expect([end.end, end.doubts, record.redos.map(({ isKept }) => isKept), asked.filter(({ about }) => about === 'look').length]).toEqual(['in doubt', ['The red is pale.'], [false, false], 6]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
   });
 
@@ -272,12 +274,12 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     const stuck = await go({ program: () => block(BROKEN), crash: () => block(BROKEN) });
     expect([stuck.end.end, stuck.asked.map(({ about }) => about)]).toEqual(['refused', ['program', ...Array.from({ length: MOST_MEND_QUESTIONS.crash }, () => 'crash')]]);
     const doubted = await go({ program: () => block(LONG), look: () => found(1), redo: () => block(LONG) }, { by: 'lead' });
-    expect([doubted.end.end, doubted.asked.filter(({ about }) => about === 'redo').length, doubted.record.ran.length]).toEqual(['in doubt', 1, 1]);
+    expect([doubted.end.end, doubted.asked.filter(({ about }) => about === 'redo').length, doubted.record.ran.length]).toEqual(['in doubt', MOST_MEND_QUESTIONS.redo, 1]);
   });
 
   it('asks for the whole after changes that do not fit only while a question is left', async () => {
-    const { asked, record } = await go({ program: () => block(LONG), look: (nth) => (nth <= 2 ? found(1).replace('{"answers": [', '{"answers": [{"q": "edge", "see": "The rim is torn.", "grade": "back", "stage": 1}, ') : found(1)), redo: (nth) => block(nth === 1 ? change('red[:4] = 0', 'red[:4] = 1') : change('not there', 'x')), compare: better }, { by: 'lead' });
-    expect([asked.filter(({ about }) => about === 'redo').length, record.redos.map(({ why }) => why)]).toEqual([2, ['Less speaks against it.', 'No answer was a whole program, or changes that fit.']]);
+    const { asked, record } = await go({ program: () => block(LONG), look: () => found(1), redo: (nth) => block(nth === 1 ? change('red[:4] = 0', 'red[:4] = 1') : change('not there', 'x')), compare: better }, { by: 'lead' });
+    expect([asked.filter(({ about }) => about === 'redo').length, record.redos.map(({ why }) => why)]).toEqual([2, ['No less speaks against it.', 'No answer was a whole program, or changes that fit.']]);
   });
 
   it('measures one after the other where a look and a comparison go side by side, and counts a look that was broken off', async () => {
@@ -286,7 +288,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect([beside.record.brokeOff, beside.record.redos[0]!.isKept, beside.end.doubts]).toEqual([null, true, ['The red is pale.']]);
     const paid = (signal: AbortSignal): Promise<string> => new Promise((_, fail) => { signal.addEventListener('abort', () => { fail(Object.assign(new Error('Ended.'), { usd: 0.007 })); }, { once: true }); });
     const { record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth, _, signal) => (nth <= 2 ? found(2) : paid(signal)), redo: (nth) => block(TWO.replace('= 90', `= ${nth}`)), compare: () => '{"place": 1, "whole": 1}' }, { redoFor: 'look' });
-    expect(record.answers.filter(({ about }) => about === 'look').map(({ usd }) => usd)).toEqual([0.01, 0.01, 0.007, 0.007]);
+    expect(record.answers.filter(({ about }) => about === 'look').map(({ usd }) => usd)).toEqual([0.01, 0.01, 0.007, 0.007, 0.007, 0.007]);
   });
 
   it('stops where the program wants to look, shows what it put up, and goes on with every name in memory', async () => {
@@ -370,17 +372,38 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect(await Promise.all([ends('parts', [step('fine'), step('fine')]), ends('parts', [step('fine'), fine]), ends('parts', [step('fine'), step('small')]), ends('rim', [step('fine'), step('fine')])])).toEqual([['done', 0, true], ['in doubt', 1, true], ['in doubt', 1, true], ['in doubt', 1, false]]);
   });
 
-  it('is done where both looks find something only on a close search, and hands that over word for word', async () => {
-    const nick = 'At a normal look the flyer is clean. Only a close search finds a small nick at the foot of the lamp.', speck = 'At a normal look nothing stands out. Only on close search is there a pale speck at its rim.', smear = 'A smear lies beside it.';
-    const look = (see: string, other = 'fine'): string => JSON.stringify({ answers: [{ q: 'words', see: 'SALE', grade: other }, { q: 'first', see, grade: 'small', at: [10, 20, 16, 26] }] });
-    const ends = async (one: string, two: string, result = 'made[20:60, 10:50] = 5'): Promise<readonly [string, number, boolean]> => {
-      const { end, record } = await go({ program: () => block(`img = cg.open('cup.png')\nmade = img.copy()\n${result}\ncg.finish(made, 'Here it is.')`), look: (nth) => [one, two][nth % 2]! }, { redoFor: 'code' });
-      expect(record.findings.length).toBe(one === fine ? 0 : 1);
-      return [end.end, end.doubts.length, [nick, speck].every((see) => end.note.includes(see)) && end.note.startsWith('Here it is.')];
+  const NICK = 'At a normal look the flyer is clean. Only a close search finds a small nick at the foot of the lamp.';
+  it('is done where both looks find fine work wanting only on a close search, and hands that over word for word', async () => {
+    const speck = 'At a normal look nothing stands out. Only on close search is there a tiny pale speck at its rim.', smear = 'A smear lies beside it.', ASKED = ['wish', 'edge', 'light', 'stands', 'words', 'whole', 'same'];
+    const look = (see: string, { asked = ASKED, kind = 'edge', words = 'fine' }: { readonly asked?: readonly string[]; readonly kind?: string | null; readonly words?: string } = {}): string => JSON.stringify({ answers: [...asked.map((q) => ({ q, see: 'ok', grade: q === 'words' ? words : 'fine', kind: null })), { q: 'first', see, grade: 'small', kind, at: [10, 20, 16, 26] }] });
+    const ends = async (one: string, two: string): Promise<readonly [string, number, boolean]> => {
+      const { end } = await go({ program: () => block("img = cg.open('cup.png')\nmade = img.copy()\nmade[20:60, 10:50] = 5\ncg.finish(made, 'Here it is.')"), look: (nth) => [one, two][nth % 2]! }, { redoFor: 'code' });
+      return [end.end, end.doubts.length, [NICK, speck].every((see) => end.note.includes(see)) && end.note.startsWith('Here it is.')];
     };
-    expect(await Promise.all([ends(look(nick), look(speck)), ends(look(nick), look(smear)), ends(look(smear), look(nick)), ends(look(nick), look(speck, 'small')), ends(look(nick), 'no answer'), ends(fine, fine)]))
-      .toEqual([['done', 0, true], ['in doubt', 1, false], ['in doubt', 1, false], ['in doubt', 1, false], ['in doubt', 1, false], ['done', 0, false]]);
-    for (const see of ['At a normal look it is clean. Only on close search is a letter cut.', 'At a normal look it is clean. Only on close search is the price 7 and not 9.', 'At a normal look it is clean. Only on close search does the Y of SUNDAY fray.', 'At a normal look a smear shows. Only on close search is it red.', 'At a normal look it is clean but for a smear. Only on close search is it red.', 'At a normal look there is no clean edge. Only on close search is it red.', 'At a normal look it is clean. Only on close search is there a nick. The bowl floats.', 'The ragged sole is visible on a closer look.', 'Only on close search is there a nick.']) expect([see, showsOnlyClose(see)]).toEqual([see, false]);
+    expect(await Promise.all([ends(look(NICK), look(speck)), ends(look(NICK), look(smear)), ends(look(smear), look(NICK)), ends(look(NICK), look(speck, { words: 'small' })), ends(look(NICK), look(speck, { kind: 'word' })), ends(look(NICK), look(speck, { kind: null })), ends(look(NICK), look(speck, { asked: ASKED.slice(0, -1) })), ends(look(NICK), 'no answer')]))
+      .toEqual([['done', 0, true], ...Array.from({ length: 7 }, () => ['in doubt', 1, false])]);
+  });
+
+  it('lets nothing but fine work pass as small, whatever the field says', () => {
+    expect([showsOnlyClose(NICK, 'edge'), showsOnlyClose(NICK, 'thing'), showsOnlyClose(NICK, undefined)]).toEqual([true, false, false]);
+    const only = ['does the heading read Weekand Sale', 'is the amount for the lamp seven and not nine', 'is there no lamp in the second picture', 'is one of the three pictures the same as another', 'is the strap of the bag not there', 'is the euro sign a dollar sign', 'is the small lamp shown twice', 'is the tiny nick in the Y of SUNDAY'].map((one) => `At a normal look the flyer is clean. Only on close search ${one}.`);
+    const other = ['At a normal look a smear shows. Only on close search is there a tiny nick.', 'At a normal look it is clean but for a smear. Only on close search is there a tiny nick.', 'At a normal look there is no clean edge. Only on close search is there a tiny nick.', 'At a normal look it is clean. Only on close search is there a tiny nick. The bowl floats.', 'A small nick is visible on a closer look.', 'Only on close search is there a tiny nick.'];
+    for (const see of [...only, ...other]) expect([see, showsOnlyClose(see, 'edge')]).toEqual([see, false]);
+  });
+
+  it('counts no look that says nothing of the words, and tells what it found', async () => {
+    const { end } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: () => '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "light", "see": "The red is pale.", "grade": "back"}]}' }, { isRaw: true, redoFor: 'code' });
+    expect([end.end, end.doubts]).toEqual(['in doubt', ['The red is pale.', 'Nobody could look at the result.']]);
+  });
+
+  it('tries each stage once, and after a round in vain only what code is sure of or an eye can point at from afar', async () => {
+    const rounds = async (...all: readonly (readonly [q: string, grade: string, at: readonly number[] | null, stage: number])[]): Promise<readonly number[]> => {
+      const look = JSON.stringify({ answers: [...['wish', 'words'].map((q) => ({ q, see: 'ok', grade: 'fine' })), ...all.map(([q, grade, at, stage]) => ({ q, see: `${q} is bad.`, grade, at, stage }))] });
+      const { record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: () => look, compare: () => '{"place": 0, "whole": 0}', redo: (nth, { said }) => block((said.join('').includes('edge is bad') ? ONE : TWO).replace(/$/u, `\nx = ${nth}`)) }, { redoFor: 'look' });
+      return record.redos.map(({ stage }) => stage);
+    };
+    const place = [10, 20, 30, 40];
+    expect(await Promise.all([rounds(['light', 'back', place, 2]), rounds(['light', 'back', null, 2]), rounds(['first', 'small', place, 2]), rounds(['light', 'back', null, 2], ['edge', 'back', null, 1])])).toEqual([[1, 1], [1], [1], [0, 1]]);
   });
 
   it('does not take what code asked for where the picture came out worse', async () => {

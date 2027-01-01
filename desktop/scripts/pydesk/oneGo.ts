@@ -295,8 +295,8 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     judged = standing.judged;
     const inVain = new Set<number>(), seenCodes = new Set<string>();
     while (used.redo < mendQuestions.redo) {
-      // In 29 saved runs a round came after one in vain, and not one of them was kept. Only what code is certain of is tried once more.
-      const at = worstStage(inVain.size ? judged.findings.filter(byCode) : judged.findings, inVain);
+      // Every stage gets one try. After one in vain it gets another for what code is certain of, or an eye sees at a normal look and can point at: of the small things none was ever mended so.
+      const at = worstStage(judged.findings.filter((one) => byCode(one) || one.stage === null || !inVain.has(one.stage) || (one.weight === 2 && one.at !== null)), inVain);
       if (at === null) break;
       const older: Made = best, before: Judged = judged, findings = before.findings.filter((one) => one.stage === at && moves(one)).sort((a, b) => Number(byCode(b)) - Number(byCode(a)) || b.weight - a.weight), left = older.stages[at]!.picture, { length } = older.program;
       const told = (isKept: boolean, why: string): void => { record.redos.push({ stage: at, findings: findings.map((one) => one.why), isKept, why }); if (!isKept) inVain.add(at); };

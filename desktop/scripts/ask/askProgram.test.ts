@@ -135,7 +135,7 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
   });
 
   /** A writer that gives this program, and eyes that find nothing. */
-  const writes = (...programs: readonly string[]): Asker => { let nth = 0; return { asks: 2, trouble: () => null, cost: () => 'It cost nothing.', usd: () => 0, ask: ({ model }) => Promise.resolve({ usd: 0, ms: 1, text: model === 'small' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}' : `\`\`\`python\n${programs[Math.min(nth++, programs.length - 1)]!}\n\`\`\`` }) }; };
+  const writes = (...programs: readonly string[]): Asker => { let nth = 0; return { asks: 2, trouble: () => null, cost: () => 'It cost nothing.', usd: () => 0, ask: ({ model }) => Promise.resolve({ usd: 0, ms: 1, text: model === 'small' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "words", "see": "none", "grade": "fine"}]}' : `\`\`\`python\n${programs[Math.min(nth++, programs.length - 1)]!}\n\`\`\`` }) }; };
   it.each([['as it ran', [`${OPEN}\n${SAVE}`]], ['after a stage of it was written again', [`${OPEN}\n${SAVE.replace("cg.finish('white.png'", "cg.save(img, 'wrong.png')\nmissing\ncg.finish('white.png'")}`, SAVE]]])('hands over all that the program of a wish saved, %s', async (_, programs) => {
     const { hands, here, rows, said } = fresh({ askerFor: () => writes(...programs) });
     expect(await askPython({ is: 'python', given: 'photos/mug.jpg', out: 'out', wish: 'on white, as a file with layers, too', relay: null, redo: null, json: false, way: null, mostUsd: 1, yes: true }, hands)).toEqual({ good: 1, check: 0, left: 0 });

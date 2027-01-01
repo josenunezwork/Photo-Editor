@@ -20,7 +20,7 @@ const block = (code: string): string => `\`\`\`python\n${code}\n\`\`\``;
 
 describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_000 }, () => {
   let home = '';
-  const FINE = '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', seen = (more: object): string => JSON.stringify({ answers: [{ q: 'light', see: 'The red is pale.', grade: 'back', at: [10, 20, 40, 60], stage: 1, ...more }] });
+  const ALL = ['wish', 'words'].map((q) => ({ q, see: 'all there', grade: 'fine' })), FINE = JSON.stringify({ answers: ALL }), seen = (more: object): string => JSON.stringify({ answers: [...ALL, { q: 'light', see: 'The red is pale.', grade: 'back', at: [10, 20, 40, 60], stage: 1, ...more }] });
   /** Each model paints with a red of its own, so that a program and a picture say whose they are. */
   const paints = (by: number, end = "cg.finish(img, 'It is red.')"): string => `img = cg.open('cup.png').copy()\nmask = cg.cutout(img, box=(0, 0, 60, 80)).mask\nimg[mask > 0.5, 1:3] = ${by}\n${end}`;
   beforeAll(() => {
