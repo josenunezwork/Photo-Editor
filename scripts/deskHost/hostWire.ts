@@ -9,7 +9,8 @@ import type { AnyDeskRow, DeskJob, DesktopChannel, DesktopDeskLack, DesktopError
 import type { AskModel, Question } from '../../desktop/scripts/pydesk/resultEye';
 
 type NameOf<C> = C extends `desk.${infer Name}` ? Name : never;
-export type DeskCall = NameOf<DesktopChannel>;
+/** To go on with a job is for main to decide: the host hears it as the start it is. */
+export type DeskCall = Exclude<NameOf<DesktopChannel>, 'goOn'>;
 export type DeskGiven<C extends DeskCall> = DesktopRequest<`desk.${C}`>;
 /** `why` is ours, for a log: the window goes by the code. */
 export interface DeskRefusal { readonly ok: false; readonly code: DesktopErrorCode; readonly why: string }

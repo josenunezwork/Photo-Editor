@@ -3,8 +3,7 @@
  * against it. Imports nothing, so that whoever asks Claude outside the window can load it, too.
  */
 
-/** RGBA. */
-export interface DeskPixels { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
+export interface DeskPictureSize { readonly width: number; readonly height: number }
 /** What goes into a job. `layers`: of a layered file. */
 export interface DeskGiven {
   readonly photos: readonly { readonly name: string; readonly width: number; readonly height: number }[];
@@ -19,13 +18,13 @@ export interface DeskSending extends DeskGiven {
   /** The person's home folder on this Mac, and every other folder that the job touches, by their real paths. */
   readonly places: readonly [home: string, ...others: string[]];
 }
-/** One piece of a question, by what it is. A picture is its pixels and never a file, in which other things could lie (deskDoor.ts). */
+/** One piece of a question, by what it is. Of a picture the list asks its size; that nothing else lies in its file is the door's to see to (deskDoor.ts). */
 export type DeskPart =
   | { readonly is: 'words' | 'name' | 'layer' | 'made' | 'instructions'; readonly text: string }
   | { readonly is: 'list'; readonly name: string; readonly text: string }
-  | { readonly is: 'photo'; readonly name: string; readonly picture: DeskPixels }
-  | { readonly is: 'view'; readonly picture: DeskPixels }
-  | { readonly is: 'result'; readonly picture: DeskPixels };
+  | { readonly is: 'photo'; readonly name: string; readonly picture: DeskPictureSize }
+  | { readonly is: 'view'; readonly picture: DeskPictureSize }
+  | { readonly is: 'result'; readonly picture: DeskPictureSize };
 type PartOf<K extends DeskPart['is']> = DeskPart & { readonly is: K };
 
 interface Item<K extends DeskPart['is']> {
@@ -60,7 +59,7 @@ function namesPlace(text: string, places: DeskSending['places']): boolean {
 const LONG_RUNS = /[\w+/=-]{400,}|(?:[\w+/=-]{40,}\s+){6,}/gu, FEW_SIGNS = 4;
 const holdsBytes = (text: string): boolean => (text.match(LONG_RUNS) ?? []).some((run) => !/^[\d\s-]+$/u.test(run) && new Set(run.replaceAll(/\s/gu, '')).size > FEW_SIGNS);
 
-const isSmall = ({ data, height, width }: DeskPixels, { long, short }: typeof MOST_PHOTO): boolean => Math.min(width, height) > 0 && Math.max(width, height) <= long && Math.min(width, height) <= short && data.length === width * height * 4;
+const isSmall = ({ height, width }: DeskPictureSize, { long, short }: typeof MOST_PHOTO): boolean => Math.min(width, height) > 0 && Math.max(width, height) <= long && Math.min(width, height) <= short;
 
 /** In the order of the sentence. A new kind of piece has to say here what the person reads of it. */
 const LIST: { readonly [K in DeskPart['is']]: Item<K> } = {
@@ -78,7 +77,7 @@ const LIST: { readonly [K in DeskPart['is']]: Item<K> } = {
     fits: ({ name, text }, { lists = [] }) => lists.some((one) => one.name === name && one.words.includes(text)),
   },
   made: {
-    says: (to) => ({ short: `what the work finds in ${ofPhotos(to, 'your photo', 'your photos')}`, full: `What the work finds out on this Mac: the program that Claude wrote, what it printed, and what was measured. It can hold sizes, colors and words from your ${ofPhotos(to, 'photo', 'photos')}${to.lists?.length ? ' and lists' : ''}.` }),
+    says: (to) => ({ short: `what its program reads in your ${to.lists?.length ? 'files' : ofPhotos(to, 'photo', 'photos')} and reports back`, full: `What its program reads in your ${to.lists?.length ? 'files' : ofPhotos(to, 'photo', 'photos')} and reports back: the program itself, all that it prints, and what was measured of its result. It can hold sizes, colors and words from your ${ofPhotos(to, 'photo', 'photos')}${to.lists?.length ? ' and lists' : ''}.` }),
     fits: ({ text }, { places }) => !holdsBytes(text) && !namesPlace(text, places),
   },
   photo: {

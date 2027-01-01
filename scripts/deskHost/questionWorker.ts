@@ -1,6 +1,6 @@
 /**
- * A thread of the app's main side in which a question for Claude is checked before it may go: a large picture, or one that was made to take long, holds up
- * nothing else there, and the thread can be ended in the middle (desktop/src/deskQuestionCheck.ts). desktop/scripts/buildDeskHost.mjs lays it beside the host.
+ * A thread of the app's main side in which a question for Claude is checked before it may go: whatever a program printed, and however long that takes to read, it
+ * holds up nothing else there, and the thread can be ended in the middle (desktop/src/deskQuestionCheck.ts). desktop/scripts/buildDeskHost.mjs lays it beside the host.
  */
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

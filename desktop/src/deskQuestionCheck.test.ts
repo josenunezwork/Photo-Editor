@@ -5,7 +5,7 @@ import type { ToCheck } from '../../scripts/deskHost/questionWorker';
 import { openQuestionCheck } from './deskQuestionCheck';
 
 const never = new AbortController().signal, one = (words: string): ToCheck => ({ question: { to: 'eye', about: 'look', page: '', said: [words] }, asked: { wish: '', photos: [], places: ['/'] }, texts: [], handed: '' });
-/** Gives the words back; “forever” holds its thread for good, as a picture that was made to take long does. */
+/** Gives the words back; “forever” holds its thread for good, as something that was made to take long would. */
 const THREAD = `const { parentPort } = require('node:worker_threads'); parentPort.on('message', ({ question: { said: [words] } }) => { if (words === 'forever') for (;;); if (words === 'broken') process.exit(1); parentPort.postMessage(words === 'no' ? { refused: ['made'] } : { ready: { page: '', words, pictures: [] } }); });`;
 const opened = (mostMs: number) => { const threads: Worker[] = [], check = openQuestionCheck(() => { const thread = new Worker(THREAD, { eval: true }); threads.push(thread); return thread; }, mostMs); return { check, threads }; };
 
@@ -13,7 +13,7 @@ it('ends a check that takes too long, in the middle, while main’s own loop goe
   const { check, threads } = opened(300);
   let ticks = 0;
   const clock = setInterval(() => { ticks += 1; }, 5), late = check.ready(one('forever'), never), next = check.ready(one('next'), never);
-  await expect(late).rejects.toThrow('The pictures for Claude could not be checked in time, so this question was not sent.');
+  await expect(late).rejects.toThrow('What should go to Claude could not be checked in time, so this question was not sent.');
   clearInterval(clock);
   expect([ticks > 10, await next, threads.length]).toEqual([true, { page: '', words: 'next', pictures: [] }, 2]);
   check.close();

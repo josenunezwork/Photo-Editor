@@ -365,8 +365,10 @@ export type DesktopDeskLack = (typeof DESKTOP_DESK_LACKS)[number];
 export interface DesktopDeskJob { readonly id: string; readonly is: DeskJob['is']; readonly state: 'waiting' | 'working'; readonly rows: number }
 /** `at`: when its last row was written. */
 export interface DesktopDeskOver { readonly id: string; readonly is: DeskJob['is']; readonly rows: number; readonly at: number }
-/** `jobs`: those that are not over, in their order. `over`: the last that are, the newest first, for a window that was closed when they ended and holds no id. */
-export interface DesktopDeskStatus { readonly lacks: DesktopDeskLack | null; readonly jobs: readonly DesktopDeskJob[]; readonly over?: readonly DesktopDeskOver[] }
+/** A job that broke off: the app was quit, or the process around it went. `at`: when it had begun, 0 where it still waited. `goesOn`: `desk.goOn` takes it up where it was. Not so a wish of an earlier run of the app: what it has cost so far is no longer known, so it is asked anew, under a price. */
+export interface DesktopDeskBrokeOff { readonly id: string; readonly is: DeskJob['is']; readonly at: number; readonly goesOn: boolean }
+/** `brokeOff`: none of them runs, nor starts by itself; the last that began first. `jobs`: those that are not over, in their order. `over`: the last that are, the newest first, for a window that was closed when they ended and holds no id. */
+export interface DesktopDeskStatus { readonly lacks: DesktopDeskLack | null; readonly jobs: readonly DesktopDeskJob[]; readonly over?: readonly DesktopDeskOver[]; readonly brokeOff?: readonly DesktopDeskBrokeOff[] }
 /** Into a job that is named by its id, before it starts or while it runs: a picture as RGBA, 8 bit, sRGB and upright, or a file of words as it is. */
 export type DesktopDeskGive = { readonly id: string; readonly name: string } & (
   | { readonly width: number; readonly height: number; readonly pixels: Uint8Array }
@@ -920,10 +922,13 @@ export function isDeskJob(value: unknown): value is DeskJob {
 const isDeskOver = (value: unknown): value is readonly DesktopDeskOver[] => arrayOf(value, DESKTOP_MOST_DESK_OVER, (job): job is DesktopDeskOver => (
   hasExactKeys(job, ['id', 'is', 'rows', 'at']) && isGrantId(job.id) && isOneOf(DESK_JOBS, job.is) && isCount(job.rows, Number.MAX_SAFE_INTEGER) && isTime(job.at)
 ));
+const isDeskBrokeOff = (value: unknown): value is readonly DesktopDeskBrokeOff[] => arrayOf(value, DESKTOP_MOST_DESK_OVER, (job): job is DesktopDeskBrokeOff => (
+  hasExactKeys(job, ['id', 'is', 'at', 'goesOn']) && isGrantId(job.id) && isOneOf(DESK_JOBS, job.is) && isTime(job.at) && typeof job.goesOn === 'boolean'
+));
 const deskStatus: Parse<DesktopDeskStatus> = input => (
-  hasExactKeys(input, ['lacks', 'jobs'], ['over']) && (input.lacks === null || isOneOf(DESKTOP_DESK_LACKS, input.lacks)) && arrayOf(input.jobs, DESKTOP_MOST_DESK_JOBS, (job): job is DesktopDeskJob => (
+  hasExactKeys(input, ['lacks', 'jobs'], ['over', 'brokeOff']) && (!Object.hasOwn(input, 'brokeOff') || isDeskBrokeOff(input.brokeOff)) && (input.lacks === null || isOneOf(DESKTOP_DESK_LACKS, input.lacks)) && arrayOf(input.jobs, DESKTOP_MOST_DESK_JOBS, (job): job is DesktopDeskJob => (
     hasExactKeys(job, ['id', 'is', 'state', 'rows']) && isGrantId(job.id) && isOneOf(DESK_JOBS, job.is) && isOneOf(['waiting', 'working'], job.state) && isCount(job.rows, Number.MAX_SAFE_INTEGER)
-  )) && (!Object.hasOwn(input, 'over') || isDeskOver(input.over)) ? { lacks: input.lacks, jobs: [...input.jobs], ...(isDeskOver(input.over) ? { over: [...input.over] } : {}) } : undefined
+  )) && (!Object.hasOwn(input, 'over') || isDeskOver(input.over)) ? { lacks: input.lacks, jobs: [...input.jobs], ...(isDeskOver(input.over) ? { over: [...input.over] } : {}), ...(isDeskBrokeOff(input.brokeOff) ? { brokeOff: [...input.brokeOff] } : {}) } : undefined
 );
 const isDeskPixels = (value: Rec): value is Rec & { readonly width: number; readonly height: number; readonly pixels: Uint8Array } => (
   isPositiveCount(value.width, DESKTOP_MAX_IMAGE_EDGE) && isPositiveCount(value.height, DESKTOP_MAX_IMAGE_EDGE) && isBytes(value.pixels) && value.pixels.byteLength === value.width * value.height * 4
@@ -1430,9 +1435,11 @@ export const DESKTOP_CHANNELS = Object.freeze({
   'programBox.start': { section: 'programBox', request: boxFrame, response: boxAnswer },
   'programBox.step': { section: 'programBox', request: boxFrame, response: boxAnswer },
   'programBox.end': { section: 'programBox', request: boxEnd, response: nothing },
-  // A job of the Python desk. What is handed in and taken out lies in the job's own folder; no path of the Mac crosses. `start` and `answer` answer a person's click only.
+  // A job of the Python desk. What is handed in and taken out lies in the job's own folder; no path of the Mac crosses. `start`, `goOn` and `answer` answer a person's click only.
   'desk.status': { section: 'desk', request: empty, response: deskStatus },
   'desk.start': { section: 'desk', request: (input: unknown): { readonly job: DeskJob } | undefined => (hasExactKeys(input, ['job']) && isDeskJob(input.job) ? { job: input.job } : undefined), response: nothing },
+  // A job that broke off. Nothing else starts one again.
+  'desk.goOn': { section: 'desk', request: jobOnly, response: nothing },
   'desk.stop': { section: 'desk', request: jobOnly, response: nothing },
   'desk.answer': {
     section: 'desk',

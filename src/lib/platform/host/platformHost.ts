@@ -148,11 +148,12 @@ export interface PlatformProgramBoxSection {
 
 /**
  * The Python desk: a job by an id that the page mints, its pictures handed in before it starts, and its rows read from wherever the page got to.
- * `start` and `answer` answer a person's click only.
+ * `start`, `goOn` and `answer` answer a person's click only.
  */
 export interface PlatformDeskSection {
   readonly status: Call<'desk.status'>;
   readonly start: Call<'desk.start'>;
+  readonly goOn: Call<'desk.goOn'>;
   readonly stop: Call<'desk.stop'>;
   readonly answer: Call<'desk.answer'>;
   readonly rows: Call<'desk.rows'>;

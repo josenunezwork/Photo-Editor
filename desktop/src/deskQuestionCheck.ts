@@ -8,10 +8,10 @@ import type { ReadyQuestion } from '../../scripts/deskHost/deskQuestion';
 import type { Checked, ToCheck } from '../../scripts/deskHost/questionWorker';
 import { NoDeskAnswer } from '../../scripts/deskHost/whoAnswers';
 
-/** A large view takes up to a second and a question of many pictures some seconds; a file that was made to take long took 2.5 s on an idle Mac. */
-export const CHECK_MS = 30_000;
+/** It takes some milliseconds, and the first one the start of a Python, which writes the app's own page anew. */
+export const CHECK_MS = 20_000;
 const COPY = {
-  late: 'The pictures for Claude could not be checked in time, so this question was not sent.',
+  late: 'What should go to Claude could not be checked in time, so this question was not sent.',
   broken: 'What should go to Claude could not be checked, so this question was not sent.',
   refused: 'Something in it was not on the list that you saw before Send, so this question was not sent.',
 } as const;

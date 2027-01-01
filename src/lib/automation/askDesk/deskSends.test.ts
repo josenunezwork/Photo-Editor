@@ -33,13 +33,13 @@ it('every piece of a run’s questions is on the list, and each kind of it stand
   const sent = questionThatMayGo(run, sending);
   expect('goes' in sent && sent.goes.map((one) => ('text' in one ? one.text : 'picture'))).toEqual(run.map((one) => ('text' in one ? one.text : 'picture')));
   expect(new Set(run.map(({ is }) => is)).size).toBe(9);
-  expect(deskSendsShort(sending)).toBe('Claude gets your words, the name of your photo, the names and words of the layers in it, your list, what the work finds in your photo, and small pictures of your photo, of places in it close up and of the result.');
+  expect(deskSendsShort(sending)).toBe('Claude gets your words, the name of your photo, the names and words of the layers in it, your list, what its program reads in your files and reports back, and small pictures of your photo, of places in it close up and of the result.');
   expect(deskSendsFull(sending).split('\n')).toHaveLength(1 + 9 + 1);
 });
 
 it('what the words do not name cannot go: a kind without a place on the list, and a list, layers or instructions that this job has not', () => {
   const { lists: _, layers: __, instructions: ___, ...plain } = sending, left = new Set<string>(['list', 'layer', 'instructions']);
-  expect(deskSendsShort(plain)).toBe('Claude gets your words, the name of your photo, what the work finds in your photo, and small pictures of your photo, of places in it close up and of the result.');
+  expect(deskSendsShort(plain)).toBe('Claude gets your words, the name of your photo, what its program reads in your photo and reports back, and small pictures of your photo, of places in it close up and of the result.');
   expect(refused(first, plain)).toEqual(first.filter(({ is }) => left.has(is)).map(({ is }) => is));
   for (const is of ['recents', 'toString', '__proto__']) expect(refused([{ is, text: 'x' } as unknown as DeskAskedPart], sending)).toEqual([is]);
 });
@@ -83,10 +83,16 @@ it.each(['Kitchen/Home/Garden,12', 'https://shop.example/home/cups?size=12', '/V
 it.each<[string, Uint8Array]>([
   ['a comment', holding(PHOTO, 0xfe, letters(PLACE))], ['a place where a color profile stands', holding(PHOTO, 0xe2, letters(PLACE))], ['a path in the first part', holding(PHOTO, 0xe0, letters(PLACE))],
   ['a whole second picture in its EXIF', holding(PHOTO, 0xe1, [...letters('Exif\0\0'), ...VIEW, ...letters(PLACE)])], ['a second picture behind its end', new Uint8Array([...PHOTO, ...VIEW, ...letters(PLACE)])],
-])('of a picture with %s only its pixels go', (_, file) => {
+])('of a picture with %s only the picture goes', (_, file) => {
   const sent = questionThatMayGo([{ is: 'photo', name: 'cup.jpg', jpeg: file }], sending), [one] = 'goes' in sent ? sent.goes : [];
   const jpegOut = one && 'jpeg' in one ? one.jpeg : new Uint8Array(), seen = decode(jpegOut, { useTArray: true });
   expect([new TextDecoder('latin1').decode(jpegOut).includes('Users'), jpegOut.length < PHOTO.length * 1.2, seen.width, seen.height, seen.data[0]! < 60, seen.data.at(-2)! > 150]).toEqual([false, true, 104, 78, true, true]);
+});
+
+it('a file of a hundred scans, one that is drawn step by step, and one with more tables than a picture needs do not go; none of them is drawn to find that out', () => {
+  const at = (marker: number): number => PHOTO.findIndex((one, n) => one === 0xff && PHOTO[n + 1] === marker), end = PHOTO.length - 2, scan = at(0xda), frame = at(0xc0), table = at(0xdb), steps = PHOTO.slice();
+  steps[frame + 1] = 0xc2;
+  for (const jpegOf of [[...PHOTO.subarray(0, end), ...Array.from({ length: 100 }, () => [...PHOTO.subarray(scan, end)]).flat(), 0xff, 0xd9], [...steps], [...PHOTO.subarray(0, 2), ...PHOTO.subarray(table, table + 69), ...PHOTO.subarray(2)]]) expect(refused([{ is: 'view', jpeg: new Uint8Array(jpegOf) }])).toEqual(['view']);
 });
 
 it('a name that nobody can read is told so that it can be', () => {
