@@ -141,7 +141,7 @@ const isOnDimmedGround = (p: Letter, ground: readonly number[] | null): boolean 
  * in: a part of it hardly wider than the writing, of the color of the ground beside it. A name printed on the product has the product under it.
  * A name on its own shadow is looked for too, by two letters with the ground under that shadow.
  */
-export function hasLetteringOverEdge(raster: LogoRaster, inside: Uint8Array): boolean {
+export function letteringOverEdgeAt(raster: LogoRaster, inside: Uint8Array): number | null {
   const { width: w, height: h } = raster, touched = dilate(inside, w, h, AT_OUTLINE);
   let read = raster;
   for (const scale of [1, 2, 4]) {
@@ -153,12 +153,12 @@ export function hasLetteringOverEdge(raster: LogoRaster, inside: Uint8Array): bo
       if (!row.some(p => p.at.some(i => touched[onPhoto(i)]))) continue;
       const wide = Math.max(AT_OUTLINE, 2 * size * scale), body = dilate(erode(inside, w, h, wide), w, h, wide);
       const off = row.filter(p => p.at.filter(i => { const at = onPhoto(i); return !inside[at] || !body[at]; }).length * 2 >= p.at.length);
-      if (shadowed && off.length >= OFF_THE_BODY && off.filter(p => isOnDimmedGround(p, groundBy(raster, inside, p, scale))).length >= OFF_THE_BODY) return true;
+      if (shadowed && off.length >= OFF_THE_BODY && off.filter(p => isOnDimmedGround(p, groundBy(raster, inside, p, scale))).length >= OFF_THE_BODY) return onPhoto(off[0]!.at[0]!);
       if (!shadowed && off.some(p => {
         const ground = groundBy(raster, inside, p, scale);
         return ground !== null && p.color.every((v, c) => Math.abs(v - p.ink[c]! - ground[c]!) <= SAME_COLOR);
-      })) return true;
+      })) return onPhoto(off[0]!.at[0]!);
     }
   }
-  return false;
+  return null;
 }

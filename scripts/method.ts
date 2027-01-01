@@ -437,7 +437,7 @@ async function main() {
   const json = flags.has('--json');
   let resumed = 0;
   // Preload cleanup modules before installing the Ctrl+C handler: terminal Ctrl+C also kills the compiler that loads modules.
-  const [{ continueMethodRun }, { noSharedLogoNote, shadowsLeftOutNote, smallPhotosNote }, { finishesUnasked, standsSmallerNote }, { writeMethodProofSheet }, { secondOutlineForMethodRun }, escalation] = await Promise.all([
+  const [{ continueMethodRun }, { noSharedLogoNote, possibleLogoWords, shadowsLeftOutNote, smallPhotosNote }, { finishesUnasked, standsSmallerNote }, { writeMethodProofSheet }, { secondOutlineForMethodRun }, escalation] = await Promise.all([
     import('./catalogue/methodContinue'), import('./catalogue/methodVerdict'), import('./catalogue/standSmaller'), import('./catalogue/proofSheet'), import('./catalogue/methodSecondOutline'),
     flags.has('--escalate') ? import('./catalogue/methodEscalate') : null, import('@/lib/automation/generalImage/roleProgram'),
   ]);
@@ -452,7 +452,7 @@ async function main() {
       }
       const photo = photoSummary(progress.row);
       const status = progress.skipped ? `resumed ${photo.status}` : photo.status;
-      const reason = photo.reason === null ? '' : ` (${JSON.stringify(photo.reason)})`;
+      const said = possibleLogoWords(progress.row) ?? photo.reason, reason = said === null ? '' : ` (${JSON.stringify(said)})`;
       console.error(`[${progress.completed}/${progress.count}] ${status} ${JSON.stringify(photo.source)}${reason}`);
     },
   }, { resume: flags.has('--resume'), fresh: flags.has('--fresh') });
