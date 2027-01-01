@@ -136,7 +136,10 @@ def repeated(img, cover):
             ok = (where > 0.9 if is_own else where < 0.02) & ((np.abs(down) >= APART) | (np.abs(across) >= APART)) & (like[down // 2 + y - t, across // 2 + x - l] < HALF_WAY)
             if ok.any():
                 at = np.unravel_index(np.where(ok, like, -1).argmax(), like.shape)
-                out.append((float(like[at]), int(at[0] + t - y), int(at[1] + l - x), int(y), int(x)))
+                by = np.array([at[0] + t - y, at[1] + l - x])
+                # A fill takes its ground from somewhere, so two of a kind are no wonder, and nobody sees them. Three in a row are a pattern.
+                third = max((float(like[tuple(spot)]) for spot in ([y - t, x - l] - by, [y - t, x - l] + 2 * by) if (spot >= 0).all() and (spot < like.shape).all()), default=0.0)
+                out.append((min(float(like[at]), third) if is_own else float(like[at]), *(int(one) for one in by), int(y), int(x)))
         return out
     own = read(True)
     if len(own) < MANY or max(own)[0] <= ALIKE:

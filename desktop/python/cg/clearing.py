@@ -13,6 +13,8 @@ from .told import WrongCall, told
 
 RIM, SOME = 4, 0.15
 """The soft rim of what goes: so many pixels around all of the mask that is more than `SOME`."""
+FAINT = 2.5
+"""Nobody sees a light that differs by so many steps of 255 over a whole piece of ground."""
 ENOUGH = 40
 """Seconds. After that no other way is begun, and the best so far is given."""
 
@@ -78,19 +80,25 @@ class _Place:
         Else the app's chain tries, which knows soft shadows; it is believed only where the ground that it lit had lain in one. Where there is none, nothing beside the thing changes."""
         even = self._filled('even', self.img)
         if even:
-            yield self._seen(*even, '')
+            # Its way with a soft shadow goes over the ground beside anything, a flat mark, too.
+            yield self._seen(even[0] if self._is_lit_beside(even[0]) else self._cut_to_rim(even[0], self.img), even[1], '')
             return
         shade = shades.find(self.img, self.mask)
         if shade and shade.is_plain:
             yield from self._lit_first(shade)
         around = self._filled('around', self.img)
-        if around and shades.was_missing(self.img, around[0], self.mask):
-            yield self._seen(self._only_beside(around[0]), around[1], f'{AROUND} {WITH_SHADOW}')
+        had_shade = bool(around) and shades.was_missing(self.img, around[0], self.mask)
+        if had_shade:
+            lit = self._only_beside(around[0])
+            yield self._seen(lit, around[1], f'{AROUND} {WITH_SHADOW}')
+            exact = self._filled('exact', np.where(self.rim[..., None], self.img, lit))
+            yield exact and self._seen(*exact, f'{AROUND} {WITH_SHADOW}')
         elif around and not shade:
             yield self._seen(self._cut_to_rim(around[0], self.img), around[1], AROUND)
         if shade and not shade.is_plain:
             yield from self._lit_first(shade)
-        if not shade:
+        # Filled as it is marked, a thing that had a shadow would leave it standing.
+        if not shade and not had_shade:
             yield from self._as_marked()
 
     def _lit_first(self, shade):
@@ -117,11 +125,17 @@ class _Place:
     def _seen(self, out, value, how):
         """That filling with all that speaks against it."""
         own, (doubts, weight) = value['against'], selfcheck.cleared(self.img, out, self.mask)
-        if own and own['at']:
-            doubts, weight = [selfcheck.Doubt('way', f'The filling shows: {own["why"]} at ({", ".join(map(str, own["at"]))}).', tuple(own['at']), {}), *doubts], weight + 1
-        elif own:
-            doubts, weight = [selfcheck.Doubt('way', f'{own["why"][0].upper()}{own["why"][1:]}.', edges.box_of(self.mask), {}), *doubts], weight + (1.5 if how == LIGHT else 0.5)
+        if own:
+            why = f'The filling shows: {own["why"]} at ({", ".join(map(str, own["at"]))}).' if own['at'] else f'{own["why"][0].upper()}{own["why"][1:]}.'
+            doubts, weight = [selfcheck.Doubt('way', why, tuple(own['at'] or edges.box_of(self.mask) or ()) or None, {}), *doubts], weight + own['much']
         return _Try(out, how, HINTS[value['larger']] if how and how != LIGHT else '', doubts, weight)
+
+    def _is_lit_beside(self, out):
+        """Whether the ground beside the thing got a light that an eye can tell from the one it had."""
+        x, y, wide, high = cv2.boundingRect(self.rim.astype(np.uint8))
+        over = 2 * max(2, round(0.02 * max(wide, high))) + 1
+        more = cv2.blur(out[..., :3].mean(axis=-1, dtype=np.float32) - self.img[..., :3].mean(axis=-1, dtype=np.float32), (over, over))
+        return bool((np.abs(more)[cv2.dilate(self.rim.astype(np.uint8), np.ones((over, over), np.uint8)) == 0] > FAINT).any())
 
     def _only_beside(self, out):
         """What changed far from the thing stays as it was in the photo: a shadow hangs on its thing."""
@@ -130,7 +144,5 @@ class _Place:
         return np.where(np.isin(pieces, np.unique(pieces[self.rim]))[..., None], out, self.img)
 
     def _cut_to_rim(self, out, ground):
-        """That filling in the place of the mask and its soft rim, over which it runs out into the ground as it was."""
-        away = cv2.distanceTransform((self.mask <= SOME).astype(np.uint8), cv2.DIST_C, 3)
-        share = np.clip((RIM + 0.5 - away) / 2, 0, 1)[..., None]
-        return np.rint(out * share + ground * (1 - share)).astype(np.uint8)
+        """That filling in the place of the mask and its soft rim alone."""
+        return np.where(self.rim[..., None], out, ground)

@@ -165,7 +165,7 @@ export async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: 
       if (!filled) { if (ground) continue; return null; }
       if (!light && !isPlain) { carryLight(work, filled, hole); alongGrain(work, filled, hole.map((role, p) => (role === FILL_KNOWN && roles[p] === FILL_HOLE ? FILL_IGNORED : role))); grainBack(work, filled, hole); }
       const seamless = softSeam(work, filled, hole, soft);
-      for (let p = 0; p < hole.length; p += 1) if (hole[p] === FILL_HOLE) { roles[p] = FILL_HOLE; state[p] = FILL_KNOWN; work.data.set(seamless.subarray(p * 4, p * 4 + 3), p * 4); }
+      for (let p = 0; p < hole.length; p += 1) if (hole[p] === FILL_HOLE && (!isExact || seen[p] === FILL_HOLE)) { roles[p] = FILL_HOLE; state[p] = FILL_KNOWN; work.data.set(seamless.subarray(p * 4, p * 4 + 3), p * 4); }
     }
     const isLighter = way === 'lit' || isGiven, columns = Int32Array.from({ length: image.width }, (_, n) => Math.min(small.width - 1, Math.floor((n + left + 0.5) * by)));
     for (let row = 0, p = 0; row < image.height; row += 1) {

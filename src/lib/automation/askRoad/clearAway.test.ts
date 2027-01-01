@@ -7,6 +7,9 @@ import { fillSmooth } from '@/lib/fill/smoothFill';
 
 import { clearAway, isOnePiece } from './clearAway';
 import type { ClearAsk, ToolPorts } from './contract';
+import { wipedLine } from './fillFaults';
+
+vi.mock('./fillFaults', { spy: true });
 
 const WIDE = 240, HIGH = 160, GROUND = [150, 120, 90], THING = [30, 60, 170];
 /** A blue block from 100, 60 to 140, 100 on a brown ground with a little grain, and a red one that touches it on the right. */
@@ -44,6 +47,16 @@ it('keeps the filling that is most like the ground around it', async () => {
   const done = await clear({ places: [SHORT], keep: [[140, 58, 182, 102]] }, { fill: bad, cutout: sees((r, b) => b > r) });
   if (!done.ok) throw new Error(done.say);
   expect([times > 1, at(done.made, 120, 80)]).toEqual([true, GROUND]);
+});
+
+it('takes the next filling where a line of the photo went beside the place, and none where one goes each time', async () => {
+  const ask = { places: [SHORT], keep: [[140, 58, 182, 102]] }, wiped = { what: 'edge', at: [90, 50, 150, 110] } as const, looks = vi.mocked(wipedLine);
+  looks.mockReturnValueOnce(wiped);
+  const next = await clear(ask);
+  looks.mockReturnValue(wiped);
+  const none = await clear(ask);
+  looks.mockReset();
+  expect([next.ok, none.ok, !none.ok && none.say.includes('a straight edge breaks')]).toEqual([true, false, true]);
 });
 
 it('gives a filling that shows to who asks to see it, with what speaks against it and where', async () => {

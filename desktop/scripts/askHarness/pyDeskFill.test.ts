@@ -11,14 +11,15 @@ const isIn = (x: number, y: number): boolean => x >= LEFT && x < RIGHT && y >= T
 const ground = (x: number, y: number): number[] => { const board = Math.floor(y / BOARD), grain = (x * 31 + y * 17 + board * 7) % 13 - 6 + 5 * Math.sin(x / 9 + board * 2), tone = y % BOARD < 3 ? 60 : 150 + (board * 53) % 40; return [tone + grain, tone * 0.78 + grain, tone * 0.55 + grain]; };
 const painted = (color: (x: number, y: number) => readonly number[]): DeskPicture => { const data = new Uint8ClampedArray(WIDE * HIGH * 4); for (let p = 0; p < WIDE * HIGH; p += 1) data.set([...color(p % WIDE, Math.floor(p / WIDE)), 255], p * 4); return { width: WIDE, height: HIGH, data }; };
 const photo = painted((x, y) => (isIn(x, y) ? [40, 70, 170] : ground(x, y))), bare = painted(ground);
-const mask = ((): DeskPicture => { const data = new Uint8ClampedArray(WIDE * HIGH); for (let p = 0; p < data.length; p += 1) if (isIn(p % WIDE, Math.floor(p / WIDE))) data[p] = 255; return { width: WIDE / 4, height: HIGH, data }; })();
+const masked = (goes: (x: number, y: number) => boolean): DeskPicture => { const data = new Uint8ClampedArray(WIDE * HIGH); for (let p = 0; p < data.length; p += 1) if (goes(p % WIDE, Math.floor(p / WIDE))) data[p] = 255; return { width: WIDE / 4, height: HIGH, data }; };
+const mask = masked(isIn);
 
 /** A large fill model that answers as the test wants it, and how often it was asked. */
 const model = (draw: DeskLargeFill['draw'] | null): DeskLargeFill & { asked: number } => ({ asked: 0, isHere: () => draw !== null, draw(view) { this.asked += 1; return draw ? draw(view) : Promise.reject(new Error('Not asked.')); } });
 type Way = 'even' | 'around' | 'light' | 'exact';
 interface Said { readonly isFilled: boolean; readonly against: { readonly why: string; readonly at: readonly number[] | null } | null; readonly larger: string }
-const fill = async (way: Way, large: DeskLargeFill = model(null), of = photo): Promise<Said & { readonly made: Uint8Array | undefined; readonly isPassing: boolean | undefined; readonly args: object }> => {
-  const asked = clearTool(large)({ way }, [of, mask])!, { blocks: [made], isPassing, value } = await asked.make([of, mask], new AbortController().signal);
+const fill = async (way: Way, large: DeskLargeFill = model(null), of = photo, goes = mask): Promise<Said & { readonly made: Uint8Array | undefined; readonly isPassing: boolean | undefined; readonly args: object }> => {
+  const asked = clearTool(large)({ way }, [of, goes])!, { blocks: [made], isPassing, value } = await asked.make([of, goes], new AbortController().signal);
   return { ...value as unknown as Said, made, isPassing, args: asked.args };
 };
 /** How far the place is from the ground that lies there in truth, against a place filled with the mean color of the ground. */
@@ -40,6 +41,8 @@ it('changes nothing farther than four pixels from the mask, also where the thing
   for (const of of [photo, glow]) expect([farthest((await fill('exact', model(null), of)).made!, of), farthest((await fill('light', model(null), of)).made!, of)]).toEqual([4, expect.any(Number) as number]);
   expect(farthest((await fill('light', model(null), glow)).made!, glow)).toBeLessThanOrEqual(4);
 });
+  expect(farthest((await fill('exact', model(null), wall)).made!, wall)).toBe(4);
+});
 
 it('gives a filling that shows, and says what speaks against it and where', async () => {
   // The corner of four fields lies under the block: nothing around it says how they meet.
@@ -53,7 +56,7 @@ it('gives a filling that shows, and says what speaks against it and where', asyn
 
 it('says where the light alone is laid that the pattern is missing', async () => {
   const { against, made } = await fill('light');
-  expect(against?.why).toMatch(/^only the light of the ground/u);
+  expect(against?.why).toBe('the pattern of the ground is missing in it');
   expect(off(made!)).toBeGreaterThan(0.5);
 });
 
@@ -65,8 +68,10 @@ it('lets the large model draw where it is here, and keeps its own filling where 
 });
 
 it('asks a model that does not run once, goes on without it and says so', async () => {
+  // Two blocks are two views.
+  const other = (x: number, y: number): boolean => x >= 300 && x < 350 && y >= TOP && y < BOTTOM, both = (x: number, y: number): boolean => isIn(x, y) || other(x, y), two = painted((x, y) => (both(x, y) ? [40, 70, 170] : ground(x, y))), goes = masked(both);
   const idle = model(() => Promise.resolve(null)), broken = model(() => Promise.reject(new Error('It is damaged.')));
-  const [without, , stuck] = [await fill('around'), await fill('around', idle), await fill('around', broken)];
+  const [without, , stuck] = [await fill('exact', model(null), two, goes), await fill('exact', idle, two, goes), await fill('exact', broken, two, goes)];
   // Each time could take as long as the desk waits.
   expect([idle.asked > 1, broken.asked]).toEqual([true, 1]);
   expect([Buffer.compare(stuck.made!, without.made!), stuck.larger, stuck.isPassing, without.isPassing]).toEqual([0, 'stuck', true, false]);

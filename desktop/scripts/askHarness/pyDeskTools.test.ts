@@ -18,7 +18,7 @@ const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
 const no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
 /** A bar for each word: the real letters are set in Electron (pyDeskLetters.test.ts). */
 const letters = { set: ({ text, ...how }: { readonly text: string; readonly size: number; readonly color: string; readonly font: string; readonly bold: boolean }): Promise<{ readonly picture: Picture; readonly text: string }> => Promise.resolve({ picture: cut(bars(text, how)!), text }), close: () => undefined };
-const tools: DeskTools = { name: 'the kit', find: no, cutout: no, more: moreTools(letters), close: () => undefined };
+const tools: DeskTools = { name: 'the kit', find: no, cutout: no, more: moreTools(letters, { isHere: () => false, draw: no }), close: () => undefined };
 
 /** `thing`: what stands out from the color of the photo's rim. `inner`: well inside of it. */
 const BEGIN = `
@@ -54,7 +54,7 @@ describe.runIf(canTestDesk())('the tools behind cg', () => {
   const facts = async <T extends Record<string, unknown>>(code: string): Promise<T> => { const { printed, why } = await run(code); expect(why).toBeNull(); return JSON.parse(printed.trim().split('\n').at(-1)!) as T; };
   beforeAll(async () => {
     at = realpathSync(mkdtempSync(join(tmpdir(), 'py-tools-')));
-    desk = await openPyDesk({ folder: at, tools, photos: ['bowl', 'lamp'].map((name) => join(SAMPLES, `sample-product-${name}.jpg`)) });
+    desk = await openPyDesk({ folder: at, tools, photos: ['product-bowl', 'product-lamp', 'photo-dog'].map((name) => join(SAMPLES, `sample-${name}.jpg`)) });
     const { share } = await facts<{ share: number }>(`${BEGIN}\nsay(share=thing.mean())`);
     expect(share).toBeGreaterThan(0.1);
     expect(share).toBeLessThan(0.3);
@@ -145,6 +145,15 @@ say(ok=made.ok, left=np.abs(rows).max(), seam=steps[rim[:, 1:]].max(), far=off(m
     expect(said.seam).toBeLessThan(6);
   });
 
+  it('changes nothing farther than four pixels from the mask where the shadow is to stay, also on a wall that is filled with its light alone', async () => {
+    const said = await facts<{ beside: number; ok: boolean; why: string }>(`
+whole = cg.open('sample-product-lamp.jpg')
+its = (cv2.resize(thing_of(lamp), whole.shape[1::-1]) > 0.5).astype(np.float32)
+only = cg.clear(whole, its, shadow=False)
+say(beside=int((only.changed & ~grown(its, 4)).sum()), ok=only.ok, why=only.why)`);
+    expect(said).toMatchObject({ beside: 0, ok: false, why: expect.stringContaining('The shadow of the thing lies beside the mask and stays') as string });
+  });
+
   it('goes on with an uneven ground, says how, and what to do where it cannot', async () => {
     const said = await facts<{ ok: boolean; why: string; near: number; plain: number; none: string }>(`
 ys, xs = np.mgrid[0:400, 0:400]
@@ -157,7 +166,39 @@ say(ok=made.ok, why=made.why, near=np.abs(made[..., 0].astype(int) - truth)[spot
     expect(said.ok).toBe(true);
     expect(said.near).toBeLessThan(said.plain / 4);
     expect(said.why).toMatch(/^The ground there is not even/u);
-    expect(said.none).toMatch(/only filled softly\..* Where \.ok is False the place shows\. Fill it yourself from the ground on both sides, .* larger than a speck\.$/u);
+    expect(said.none).toMatch(/^Only the light of the ground was laid there\..* Where \.ok is False the place shows\. Fill it yourself from the ground on both sides, .* larger than a speck\.$/u);
+  });
+
+  it('takes the shadow that a thing throws on boards along, and leaves the ground round a flat mark alone', async () => {
+    const said = await facts<{ ok: boolean[]; why: string; mark: string; was: number; now: number; told: boolean; far: number; beside: number }>(`
+ys, xs = np.mgrid[0:360, 0:480].astype(np.float32)
+rough = cv2.GaussianBlur(np.random.default_rng(3).normal(0, 1, (360, 480)).astype(np.float32), (0, 0), 1.3)
+tone = np.where(ys % 44 < 2, 95, 150 + 10 * np.sin(ys // 44 * 2.1)) + 7 * rough / rough.std()
+floor = np.dstack([tone, tone * 0.85, tone * 0.7, np.full((360, 480), 255)]).clip(0, 255).astype(np.uint8)
+box = ((np.abs(xs - 220) < 50) & (np.abs(ys - 170) < 60)).astype(np.float32)
+cast = np.exp(-(((xs - 246) / 62) ** 2 + ((ys - 234) / 17) ** 2) ** 2)
+stood, flat = floor.copy(), floor.copy()
+stood[..., :3] = stood[..., :3] * np.exp(-0.6 * cast)[..., None]
+stood[box > 0, :3] = flat[box > 0, :3] = (40, 70, 160)
+made, mark = cg.clear(stood, box), cg.clear(flat, box)
+beside, around = (cast > 0.3) & ~grown(box, 4), ~grown(box, 4)
+say(ok=[made.ok, mark.ok], why=made.why, mark=mark.why, was=off(stood, floor)[beside].mean(), now=off(np.asarray(made), floor)[beside].mean(), told=bool((made.changed == (np.asarray(made) != stood).any(-1)).all()),
+    far=int((made.changed & ~grown((cast > 0.05).astype(np.float32), 24) & around).sum()), beside=int((mark.changed & around).sum()))`);
+    expect(said, said.mark).toMatchObject({ ok: [true, true], told: true, far: 0, beside: 0 });
+    expect(said.why).toContain('shadow');
+    expect(said.now).toBeLessThan(said.was / 3);
+  });
+
+  it('leaves no patch of light where the sea and the sand pass for the shadow of somebody far off', async () => {
+    // She is marked by an ellipse, as a program marks somebody it sees. The low sky and the sea go on from side to side.
+    const said = await facts<{ beside: number; rows: number[] }>(`
+beach = cg.open('sample-photo-dog.jpg')
+her = np.zeros(beach.shape[:2], np.float32); cv2.ellipse(her, (602, 484), (50, 125), 0, 0, 360, 1, -1)
+made = cg.clear(beach, her)
+light = np.asarray(made)[..., :3].mean(-1)
+say(beside=int((made.changed & ~grown(her, 4)).sum()), rows=[abs(light[y, 570:634].mean() - (light[y, 480:530].mean() + light[y, 675:725].mean()) / 2) for y in range(400, 490, 5)])`);
+    expect(said.beside).toBe(0);
+    expect(Math.max(...said.rows)).toBeLessThan(9);
   });
 
   it('saves a layered file in which words are text, with its groups, places and blends', async () => {
@@ -241,7 +282,7 @@ say(ok=[good.ok, part.ok, left.ok, cg.clear(bowl, thing).ok], why=[good.why, par
     expect(why).toBeNull();
     const said = JSON.parse(printed.trim().split('\n').at(-1)!) as { ok: boolean[]; why: string[] };
     expect(said.ok).toEqual([true, false, false, true]);
-    expect(said.why).toEqual(['', expect.stringMatching(/still has the old color/u), expect.stringMatching(/shadow of the thing/u)]);
+    expect(said.why).toEqual(['', expect.stringMatching(/still has the old color/u), expect.stringMatching(/shadow/u)]);
     expect(steps.map(({ certain, line, tool }) => [tool, line, certain])).toEqual([['recolor', 3, false], ['clear', 3, true]]);
     expect(steps[0]!.at).toHaveLength(4);
     expect(desk.record.steps.slice(-2).map(({ tool }) => tool)).toEqual(['recolor', 'clear']);

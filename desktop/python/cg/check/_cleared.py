@@ -16,6 +16,10 @@ SOME, RIM = 0.15, 4
 """What is filled is all of the mask that is more than `SOME`, and so many pixels around it."""
 PLACES, AS_LARGE, WIDER = 3, 0.2, 0.02
 """Of several places so many are looked at, each at least so large beside the largest. Where by such a share more was changed than that, as with a shadow, the rim of it all is looked at, too."""
+STANDS_OUT, FEW = 20, 12
+"""Pixels that were left of a thing differ so much from what lies around them, and so many are seen."""
+BEHIND, ENDS = (15, 18, 21), 0.3
+"""So many cells behind the spot where an edge comes up to the rim it is looked for again; with less than such a share of its step it ends there."""
 
 
 @dataclass
@@ -27,6 +31,8 @@ class _Near:
     rim: np.ndarray
     left: int
     top: int
+    is_right: bool
+    is_bottom: bool
     by: float
 
     def own(self, box):
@@ -46,7 +52,51 @@ def _near(before, after, cover):
     size = max(1, round(wide / by)), max(1, round(high / by))
     before, after, mask = (cv2.resize(one[part], size, interpolation=cv2.INTER_AREA) for one in (before, after, cover.astype(np.float32) / 255))
     more = max(1, round(RIM / by))
-    return _Near(before, after, mask, cv2.dilate((mask > SOME).astype(np.uint8), np.ones((2 * more + 1, 2 * more + 1), np.uint8)), left, top, by)
+    return _Near(before, after, mask, cv2.dilate((mask > SOME).astype(np.uint8), np.ones((2 * more + 1, 2 * more + 1), np.uint8)), left, top, left + wide == cover.shape[1], top + high == cover.shape[0], by)
+
+
+def _left_standing(before, after, cover):
+    """The box of pixels that were to go and are still those of the photo, where they stand out of what lies around them now; None where there are none."""
+    same = ((cover > 127) & (after[..., :3] == before[..., :3]).all(axis=-1)).astype(np.uint8)
+    box = box_of(same)
+    if not box:
+        return None
+    left, top, right, bottom = max(0, box[0] - 9), max(0, box[1] - 9), box[2] + 9, box[3] + 9
+    part = np.ascontiguousarray(after[top:bottom, left:right, :3])
+    stands = same[top:bottom, left:right] & (cv2.absdiff(part, cv2.medianBlur(part, 9)).max(axis=-1) > STANDS_OUT)
+    if np.count_nonzero(stands) < FEW:
+        return None
+    x0, y0, x1, y1 = box_of(stands)
+    return left + x0, top + y0, left + x1, top + y1
+
+
+def _ending_edges(near):
+    """The box of the places where strong edges of the ground come up to the rim and do not go on behind it; None where too few do."""
+    box = box_of(near.rim)
+    seen = _fill._Looked(near.after, near.rim, box)
+    strong = seen.arrive['step'] >= seen.long
+    if not strong.any():
+        return None
+    x, y, along, over, by = (seen.arrive[name][strong] for name in ('x', 'y', 'along', 'over', 'by'))
+    inside, met = np.zeros(x.size, bool), np.zeros(x.size)
+    for far in BEHIND:
+        u, v = np.rint(x + along[:, 0] * far).astype(int), np.rint(y + along[:, 1] * far).astype(int)
+        ok = (u >= 0) & (v >= 0) & (u < seen.wide) & (v < seen.high)
+        inside |= ok & (seen.hole[v.clip(0, seen.high - 1), u.clip(0, seen.wide - 1)] > 0)
+        met = np.maximum(met, seen.met_at(x + along[:, 0] * far, y + along[:, 1] * far, over, by, 4))
+    lost = np.zeros(seen.hole.shape, np.uint8)
+    lost[y[inside & (met < ENDS)], x[inside & (met < ENDS)]] = 1
+    # The few pixels where one line comes in are one.
+    _, lines = cv2.connectedComponents(cv2.dilate(lost, np.ones((7, 7), np.uint8)), connectivity=8)
+    many = np.bincount(lines[lost > 0], minlength=1)
+    ends = np.flatnonzero(many >= 3)
+    high, wide = near.rim.shape
+    is_cut_off = (near.left == 0 and box[0] == 0) or (near.top == 0 and box[1] == 0) or (near.is_right and box[2] == wide) or (near.is_bottom and box[3] == high)
+    # Somewhere a line may end by itself. At the rim of the photo there is no other side from which it could go on.
+    if len(ends) < (1 if is_cut_off else 2):
+        return None
+    x0, y0, x1, y1 = box_of(np.isin(lines, ends) & (lost > 0))
+    return x0 + seen.left, y0 + seen.top, x1 + seen.left, y1 + seen.top
 
 
 def _places(near):
@@ -64,16 +114,17 @@ def rest(before, after, mask, kept=None):
     """Whether a thing that was taken away is gone: no piece of it left, no patch that shows, no smear in its place, no shadow of it beside that.
     `mask`: what was to go; `kept`: a mask of what was to stay. A soft shade of the ground itself is no fault.
     Numbers: `step`, how much darker (below 0) or lighter the filled place is all around its rim; `pattern`, how much of the ground's own pattern it has, 1 as much as beside it."""
-    own = _rest.rest(before, after, mask, kept)
-    near = _near(before, after, cover_of(mask, before))
+    own, cover = _rest.rest(before, after, mask, kept), cover_of(mask, before)
+    near, faults = _near(before, after, cover), []
     if not near:
         return own
+    left = _left_standing(before, after, cover if kept is None else np.where(cover_of(kept, before, 'kept') > 127, 0, cover).astype(np.uint8))
+    if left:
+        faults.append(Fault('left over', f'A piece of it still stands{at(left)}, as a line or some specks: fill that place again, a little wider.', left))
     cast = shades.find(near.before, near.mask)
     still = cast and shades.still_in(cast, near.before, near.after, near.rim)
-    if not still:
-        left = shades.find(near.after, np.maximum(near.mask, near.rim))
-        still = left and left.box
-    faults = [Fault('shadow', f'Its shadow still stands{at(near.own(still))}: take it into the mask, too.', near.own(still))] if still else []
+    if still:
+        faults.append(Fault('shadow', f'Its shadow still stands{at(near.own(still))}: take it into the mask, too.', near.own(still)))
     return result([*own.faults, *faults], own.why, own.numbers)
 
 
@@ -90,6 +141,9 @@ def fill(before, after, mask, stays=None):
     if steps:
         times, box, than = max(steps)
         faults.append(Fault('step', f'The edge of the filled place shows{at(near.own(box))}: it is {than} the ground right beside it.', near.own(box), up_to_1(times / 6)))
+    ends = _ending_edges(near)
+    if ends:
+        faults.append(Fault('ends', f'Lines of the ground end at the rim of the filled place{at(near.own(ends))}: carry them on through there.', near.own(ends), 0.8))
     again = next((box for box in (repeated(near.after, place) for place in places[:1]) if box), None)
     if again:
         faults.append(Fault('again', f'One piece of the ground lies several times in the filled place{at(near.own(again))}: lay other ground there.', near.own(again), 0.6))

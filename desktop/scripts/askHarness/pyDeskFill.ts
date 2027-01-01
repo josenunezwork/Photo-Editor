@@ -10,7 +10,9 @@ import { NoAnswer, type Box, type Pixels } from '@/lib/automation/askChain/types
 import { clearAway, filledIn, SAYS } from '@/lib/automation/askRoad/clearAway';
 import { isGuess, judged } from '@/lib/automation/askRoad/fillFaults';
 import { clearCover, placeLook } from '@/lib/automation/programBox/kit/clearMask';
+import { outlinesOf } from '@/lib/automation/programBox/kit/maskLines';
 import type { Mask } from '@/lib/automation/programBox/kit/maskOf';
+import { ownShadow } from '@/lib/automation/programBox/kit/ownShadow';
 import { photoTools } from '@/lib/automation/programBox/kit/photoTools';
 import type { Picture } from '@/lib/automation/programBox/kit/pictures';
 import { standingSignsOf } from '@/lib/automation/programBox/kit/standing';
@@ -25,11 +27,11 @@ import { areaOf, asPicture, bytesOf, isMaskOf, maskIn } from './pyDeskPictures';
 const MADE = 1;
 
 type Fill = ReturnType<typeof fillWith>;
-/** What speaks against a filling, and where in the photo; a guess has no place. */
-interface Against { readonly why: string; readonly at: readonly number[] | null }
+/** What speaks against a filling, how much, and where in the photo; a guess has no place. */
+interface Against { readonly why: string; readonly much: number; readonly at: readonly number[] | null }
 interface Filled { readonly made: Pixels; readonly against: Against | null }
-const GUESSED: Against = { why: 'what lay behind is only guessed', at: null };
-const placed = (why: string, { bottom, left, right, top }: Box): Against => ({ why, at: [left, top, right, bottom].map(Math.round) });
+const GUESSED: Against = { why: 'what lay behind is only guessed', much: 0.5, at: null };
+const placed = (why: string, { bottom, left, right, top }: Box): Against => ({ why, much: 1, at: [left, top, right, bottom].map(Math.round) });
 
 /** No finder is asked: the mask says what goes. */
 const noFinder = (): Promise<never> => Promise.reject(new NoAnswer('No finder is asked here.'));
@@ -65,7 +67,9 @@ async function asMarked(photo: Pixels, what: Mask, fill: Fill, signal: AbortSign
 }
 
 /** On a ground with less pattern than that its light is enough, as the kit has it in its own look at a filled place. */
-const CALM = 0.002, ONLY_LIGHT: Against = { why: 'only the light of the ground was laid there, and none of its pattern', at: null };
+const CALM = 0.002, ONLY_LIGHT: Against = { why: 'the pattern of the ground is missing in it', much: 1.5, at: null }, STAYS: Against = { why: 'the shadow of the thing lies beside the mask and stays: take it into the mask, too', much: 1, at: null };
+/** On so calm a ground anybody sees a soft shadow that was left; on any other cg looks for it itself (python/cg/shades.py). */
+const isShadowLeft = (of: Picture, what: Mask, made: Picture): boolean => (placeLook(of, made, what.data, what.box)?.ground ?? Infinity) <= CALM && outlinesOf(what) !== null && 'shadow' in ownShadow(of, [what.cut('it', true)]);
 function inItsLight(of: Picture, what: Mask): Filled {
   const made = clearCover(of, what.data, what.box, null, false), look = placeLook(of, made, what.data, what.box);
   return { made: made as Pixels, against: standingSignsOf(made).length || !look || look.ground > CALM ? ONLY_LIGHT : null };
@@ -84,8 +88,10 @@ export const clearTool = (large: DeskLargeFill): NamedTool => ({ way }, [photo, 
       const fill = fillWith(isLarge ? async (view) => { if (isStuck) return null; try { return await large.draw(view); } catch { isStuck = true; return null; } } : null);
       /** `larger`: whether the large model had a part in it, is not on this Mac, or is here and did not run. */
       const told = (one: Filled | null) => ({ value: { isFilled: one !== null, against: one?.against ?? null, larger: isStuck ? 'stuck' : isLarge ? 'here' : 'lacking' }, blocks: one ? [bytesOf(one.made)] : [], isPassing: isStuck });
-      if (way === 'exact') return told(await asMarked(of as Pixels, what, fill, signal));
-      if (way === 'light') return told(inItsLight(of, what));
+      if (way === 'exact' || way === 'light') {
+        const one = way === 'light' ? inItsLight(of, what) : await asMarked(of as Pixels, what, fill, signal);
+        return told(one && isShadowLeft(of, what, { ...of, data: one.made.data }) ? { ...one, against: STAYS } : one);
+      }
       const kit = photoTools(async ({ keepPlaces, places }, data) => {
         isUneven = true;
         const next = way === 'even' ? null : await withShadow({ width: of.width, height: of.height, data: data as Pixels['data'] }, places ?? [], keepPlaces ?? [], fill, signal);

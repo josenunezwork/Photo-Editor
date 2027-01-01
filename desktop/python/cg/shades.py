@@ -17,8 +17,8 @@ ROUNDS, EVEN, GRAINS, ROUGHLY = 12, 0.025, 4, 3
 """So often the light is evened at each size, from the coarsest to the finest. A shadow is smooth over such a share of the thing's length, but for edges that stand out of the ground's own pattern so many times."""
 GRID, PATCH, SPOTS = 150, 5, 4000
 """Ground is held against other ground in patches of cells, on a coarser grid."""
-UNLIKE, MORE_LIKE, AS_USUAL, PLAIN = 1.1, 0.88, 1.12, 0.35
-"""It is so much more unlike other ground than ground is by itself; with its light back so much less than before, and no more than is usual. `PLAIN`: nobody can doubt that it was a shadow."""
+UNLIKE, MORE_LIKE, MUCH_MORE, AS_USUAL, PLAIN = 1.1, 0.88, 0.6, 1.12, 0.35
+"""With its light back it is so much less unlike other ground than before, and no more than ground is by itself; where it was not even `UNLIKE` that before, `MUCH_MORE` is asked. `PLAIN`: nobody can doubt that it was a shadow."""
 STAYS, MUCH = 0.5, 0.15
 """A shadow still stands where over such a share of its place more than half of the light is still missing."""
 LIT, DARKER, LESS_UNLIKE = 0.2, 0.16, 0.92
@@ -205,6 +205,13 @@ def _run_through(light, is_known):
     return out
 
 
+def _lit_by(colors, much):
+    """Those colors with so much light more, as a logarithm; where it is none they stay as they are."""
+    out, on = colors.copy(), much > 0
+    out[on] = np.clip(np.rint((colors[on].astype(np.float32) + 4) * np.exp(much[on])[:, None] - 4), 0, 255)
+    return out
+
+
 def find(img, mask):
     """The shadow of what the mask holds, as a Shade, or None where there is none that proves itself."""
     seen = _dark_beside(img, mask)
@@ -217,6 +224,7 @@ def find(img, mask):
     weight = np.clip((seen.least - least) / 0.045, 0, 1)
     weight = weight * weight * (3 - 2 * weight) * (np.isin(pieces, np.unique(pieces[seen.found])) & beside)
     was, best = img[seen.part], None
+    small, covered = cv2.resize(was[..., :3], seen.is_free.shape[::-1], interpolation=cv2.INTER_AREA), (~seen.is_free).astype(np.uint8)
     share = cv2.GaussianBlur(seen.is_free.astype(np.float32), (0, 0), 2)
     place = cv2.dilate((weight > 0).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     through = _run_through(seen.light, seen.is_free & ~place) - seen.light
@@ -224,22 +232,20 @@ def find(img, mask):
     for dark in (seen.least * weight, seen.surest * weight, through * place):
         # Only what is smooth about it was the shadow; the rest is the ground's own pattern and has to stay.
         much = cv2.bilateralFilter(np.where(seen.is_free, np.clip(dark, 0, None), 0).astype(np.float32), -1, max(0.03, GRAINS * seen.rough), seen.even)
-        much = np.where(seen.is_free, much, np.where(share > 0.02, cv2.GaussianBlur(much, (0, 0), 2) / np.maximum(share, 1e-3), 0)).astype(np.float32)
-        much = cv2.resize(much, was.shape[1::-1], interpolation=cv2.INTER_CUBIC)
-        much[(much < 0.004) | (seen.cover > 0)] = 0
-        lit = was.copy()
-        on = much > 0
-        lit[on, :3] = np.clip(np.rint((was[on, :3].astype(np.float32) + 4) * np.exp(much[on])[:, None] - 4), 0, 255)
-        says = _unlike(was, lit, seen.cover, much > 0.02)
+        says = _unlike(small, _lit_by(small, much), covered, much > 0.02)
         if says and (best is None or says[1] < best[0][1]):
-            best = says, lit, on
+            best = says, much
     if best is None:
         return None
-    (before, after, usual), lit, on = best
-    if before < UNLIKE * usual or after >= MORE_LIKE * before or after >= AS_USUAL * max(usual, 0.6):
+    (before, after, usual), much = best
+    if after >= (MORE_LIKE if before >= UNLIKE * usual else MUCH_MORE) * before or after >= AS_USUAL * max(usual, 0.6):
         return None
+    # Under the rim of the thing it goes on as beside it.
+    much = np.where(seen.is_free, much, np.where(share > 0.02, cv2.GaussianBlur(much, (0, 0), 2) / np.maximum(share, 1e-3), 0)).astype(np.float32)
+    much = cv2.resize(much, was.shape[1::-1], interpolation=cv2.INTER_CUBIC)
+    much[(much < 0.004) | (seen.cover > 0)] = 0
     out, place = img.copy(), np.zeros(mask.shape, bool)
-    out[seen.part], place[seen.part] = lit, on
+    out[seen.part][..., :3], place[seen.part] = _lit_by(was[..., :3], much), much > 0
     x, y, wide, high = cv2.boundingRect(place.astype(np.uint8))
     return Shade(out, place, (x, y, x + wide, y + high), after < PLAIN * before)
 
