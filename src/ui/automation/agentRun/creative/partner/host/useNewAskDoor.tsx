@@ -24,7 +24,7 @@ import { getAskAreaRawState, isAskMarkedArea, resolveActiveAskArea } from '@/ui/
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AskAhead } from '@/ui/canvas/ask-face-lazy/askAhead';
 import type { HomeProject } from '@/ui/canvas/ask-face-lazy/projectFiles';
-import { isExplicitImageEngineRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { isExplicitImageEngineRequest, isTakenOutByClick } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { carryAskReference, stageAskReference, takeAskReference, useStagedAskReference, type AskReferenceAttachment } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 import { readWishHere, type WishHere } from '@/ui/automation/agentRun/creative/partner/wholeWishHere';
@@ -100,7 +100,7 @@ export function useNewAskDoor(panel: PanelNow) {
     else if (hadWords.current) { hadWords.current = false; useProgramBoxWindow.setState({ wantsEarlier: false }); }
   }, [box]);
 
-  const wishHere = (text: string): WishHere => { const open = useEditorStore.getState().document; if (photo === null || !open) return 'none'; const resizes = (words: string): boolean => { const resize = readLocalResizeRequest(words); return Boolean(resize && localResizeDimensions(resize, open)); }; return readWishHere(text, words => panel.servesHere(words) || resizes(words), open); };
+  const wishHere = (text: string): WishHere => { const open = useEditorStore.getState().document; if (photo === null || !open) return 'none'; if (!open.selection && isTakenOutByClick(panel.commands(), text)) return 'all'; const resizes = (words: string): boolean => { const resize = readLocalResizeRequest(words); return Boolean(resize && localResizeDimensions(resize, open)); }; return readWishHere(text, words => panel.servesHere(words) || resizes(words), open); };
   /** Asked once the panel's own readings of the words (undo, export, a set) have passed them on. */
   const which = (text: string, isPicked = false): WhichAsk => {
     if (!isOn) return 'earlier';
