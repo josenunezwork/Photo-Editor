@@ -121,3 +121,16 @@ it('asks the strongest model over the command only where a plan pays, and says w
     expect(asker.cost()).toMatch(cost);
   }
 });
+
+it('says that it cost no money only where that is certain; a question without an answer may have cost something, and where to see it', async () => {
+  const after = async (paidBy: 'plan' | 'billed' | null, signal = never): Promise<string> => { const asker = planAsker(desk, paidBy); await expect(asker.ask(question('large'), signal)).rejects.toThrow(); return asker.cost(); };
+  expect(planAsker(desk, 'billed').cost()).toBe('It cost no money.');
+  // No such command, signed out, or refused: nobody has worked on it.
+  expect(await after('billed')).toBe('It cost no money.');
+  for (const result of ['Not logged in · Please run /login', 'You’ve hit your limit · resets 3pm']) { fakeClaude({ is_error: true, terminal_reason: 'api_error', result }); expect(await after('billed'), result).toBe('It cost no money.'); }
+  fakeClaude({ is_error: true, terminal_reason: 'api_error', result: 'The line broke.' });
+  for (const [paidBy, told] of [['billed', /may still have cost something\. See it in the Claude Console under Usage/u], [null, /If .* is billed by use, it may still have cost something\. See it in the Claude Console/u], ['plan', /may still have used your Claude plan.*claude\.ai, in Settings under Usage/u]] as const) expect(await after(paidBy)).toMatch(told);
+  // Stopped while it was still being worked on, as after too long a wait.
+  writeFileSync(join(desk, 'claude'), '#!/bin/sh\nsleep 20\n');
+  expect(await after('billed', AbortSignal.timeout(300))).toMatch(/may still have cost something/u);
+});

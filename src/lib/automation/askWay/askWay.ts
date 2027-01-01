@@ -49,7 +49,7 @@ export const wishPrice = (programs: number, hasEyes: boolean): { readonly aboutU
 
 export const ASK_WAY_COPY = {
   /** First on the card before Send: the way and its price, nothing else. */
-  planFirst: 'Claude plan · may cost money past its limit',
+  planFirst: 'Claude plan',
   keyFirst: ({ aboutUsd, mostUsd }: { readonly aboutUsd: number; readonly mostUsd: number }) => `API key · about ${moneyText(aboutUsd)}, up to ${moneyText(mostUsd)} for hard work`,
   usesPlan: 'Uses your Claude plan.',
   usesKey: ({ aboutUsd, mostUsd }: { readonly aboutUsd: number; readonly mostUsd: number }) => `About ${moneyText(aboutUsd)} on your API key. Hard work, such as a new color or taking something away, takes more, but never more than ${moneyText(mostUsd)}.`,

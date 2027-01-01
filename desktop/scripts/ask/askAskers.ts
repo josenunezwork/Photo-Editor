@@ -53,21 +53,27 @@ function kept(send: ChainPorts['ask']): { readonly ask: ChainPorts['ask']; reado
 
 /** What a run over the signed-in command cost, as far as anybody knows it. */
 const COST = { plan: 'It used your Claude plan. Past its limit that costs money, where usage credits are switched on.', billed: 'It was billed to the account that your claude command is signed in with.', unknown: 'It went through the sign-in of your claude command. If that is billed by use, it cost money.' } as const;
+/** The same where a question went out and no answer came: it may have been worked on, and nobody says for how much. */
+const MAY_HAVE_COST = { plan: 'No answer came. It may still have used your Claude plan, and past its limit that costs money, where usage credits are switched on. See it on claude.ai, in Settings under Usage.', billed: 'No answer came, and it may still have cost something. See it in the Claude Console under Usage.', unknown: 'No answer came. If the sign-in of your claude command is billed by use, it may still have cost something. See it in the Claude Console under Usage.' } as const;
+/** After these Claude has worked on nothing: the command did not start, or the question was refused. */
+const COST_NOTHING: ReadonlySet<Trouble> = new Set<Trouble>(['no-command', 'not-signed-in', 'plan-used-up']);
 /** The signed-in `claude` command. `desk`: a folder of this run alone. */
 export function planAsker(desk: string, paidBy: SignIn | null = null): Asker {
   const send = askClaude({ asker: null, env: {}, desk, effort: 'low', purse: new Purse(join(desk, 'none.jsonl'), { claude: 0, pictures: 0 }) });
-  let hasAnswered = false;
+  const who = paidBy === 'plan' ? paidBy : unlessPlan(paidBy);
+  let hasAnswered = false, mayHaveCost = false;
   const { ask, fail, trouble } = kept(async (one, signal) => {
     const late = AbortSignal.timeout(ASK_MS), model = one.model === 'lead' && paidBy === 'plan' ? STRONGEST : modelOf(one.model);
     try { const { ms, text } = await send(one, AbortSignal.any([signal, late])); hasAnswered = true; return { text, ms, usd: 0 }; } catch (error) {
-      if (signal.aborted) throw error;
       const why = late.aborted ? 'timeout' : planTrouble(error, model);
+      if (!COST_NOTHING.has(why)) mayHaveCost = true;
+      if (signal.aborted) throw error;
       // A plan may have none of the strongest model left and enough of the others: whoever asked for it goes on with those, and only their trouble ends the run.
       if (one.model !== 'lead') fail(why);
       throw Object.assign(error instanceof NoAnswer ? error : new NoAnswer('The claude command gave no answer.'), { why });
     }
   });
-  return { ask, trouble, asks: asksAtOnce(totalmem()), cost: () => (hasAnswered ? COST[paidBy === 'plan' ? paidBy : unlessPlan(paidBy)] : 'It cost no money.'), usd: () => 0 };
+  return { ask, trouble, asks: asksAtOnce(totalmem()), cost: () => (hasAnswered ? COST[who] : mayHaveCost ? MAY_HAVE_COST[who] : 'It cost no money.'), usd: () => 0 };
 }
 function planTrouble(error: unknown, model: string): Trouble {
   const { code, heard } = error as { readonly code?: unknown; readonly heard?: unknown };
