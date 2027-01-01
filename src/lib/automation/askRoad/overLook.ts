@@ -11,7 +11,7 @@ import { mendedAt } from '@/lib/automation/askLook/mended';
 import { placeAt } from '@/lib/automation/askLook/pairs';
 
 import { compared, type Compared } from './finishedIn';
-import { unaskedIn, type FoundThing } from './unasked';
+import { askedOfEye, NOBODY_SAID, unaskedIn, type FoundThing } from './unasked';
 
 export type Asks = (question: Omit<ModelAsk, 'model'>) => Promise<string | null>;
 /** `known`: what the look is told besides; `canMend`: whether a mend can go back to where the picture came from. */
@@ -23,11 +23,12 @@ export interface GainStart { readonly wish: string; readonly before: Finished; r
 export async function lookOver({ canMend, found, given, isCuts = false, isLight = false, known, one, pictures, wish }: LookStart, small: Asks, large: Asks): Promise<LookedOver> {
   const { before, now } = one;
   if (isLight && before && !one.part && before.width === now.width && before.height === now.height) return { looked: await lookAtLight(wish, { ...one, before }, small, large), now: null };
-  // Its first question goes out before anything is measured.
-  const seen = lookAt(wish, { ...one, known }, small, isCuts ? SOONER : undefined, large);
+  const [photo] = given, measured = found && photo ? unaskedIn(wish, photo, one.now, { ...found, laid: one.laid }) : [], unasked = measured.flatMap(({ box, isFault, why }) => (isFault ? [{ place: box && placeAt(photo!, one.now, box), why }] : []));
+  // Its first question goes out before anything else is measured.
+  const seen = lookAt(wish, { ...one, known: [known, askedOfEye(measured, one.now)].filter(Boolean).join('\n\n') }, small, isCuts ? SOONER : undefined, large);
   seen.catch(() => undefined);
-  const [photo] = given, unasked = found && photo ? unaskedIn(wish, photo, one.now, { ...found, laid: one.laid }).map(({ box, why }) => ({ place: box && placeAt(photo, one.now, box), why })) : [];
-  const withUnasked = (looked: Looked): Looked => (unasked.length ? { ...looked, doubts: [...unasked, ...looked.doubts ?? []] } : looked);
+  // Where nobody answered, the question goes to the person.
+  const withUnasked = (looked: Looked): Looked => { const all = [...unasked, ...(looked.doubts === null ? measured.flatMap(({ box, isFault, why }) => (isFault ? [] : [{ place: box && placeAt(photo!, one.now, box), why: `${why} ${NOBODY_SAID}`, isSlight: true as const }])) : [])]; return all.length ? { ...looked, doubts: [...all, ...looked.doubts ?? []] } : looked; };
   const looked = await lastLook(wish, one, seen, pictures, small, large, isCuts);
   // A mend is looked at twice more, and what is left here is small or for a new cut.
   if (!canMend || isCuts) return { looked: withUnasked(looked), now: null };

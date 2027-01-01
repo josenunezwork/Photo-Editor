@@ -35,6 +35,10 @@ docs/HOSTED_DEPLOYMENT.md first.
   arrival; a model's self-review is advice, not a gate (ADR 0107).
 - Decide, record, continue: if an older rule blocks the better product and is not a kept rule,
   decide, write `docs/adr/draft-<lane>.md` in the same change saying who decided, and go on.
+- A limit or a doubt in the engine ends no wish. With a person there, do it and tell the doubt; in a folder run, set that
+  photo aside with the reason and go on with the others. Safety, privacy, money and an empty result still stop.
+- A new limit (a cap, a threshold, a refusal) needs a written reason, a date and three unlike cases that show the need.
+  Both are defaults: where one stands in the way of a better result, say so and change it.
 - Both uses are first-class: one photo with Ask at the screen, and agents batch-processing
   catalogues from the command line. A screen change must not break or slow the batch path.
 - A change to how a photo looks is judged on real photographs of 12 MP or more.
