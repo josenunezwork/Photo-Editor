@@ -978,7 +978,7 @@ describe('Photoshop PSD import', () => {
       readPsd: () => hoistedTextLayerPsd({
         style: { fillColor: { b: 0, g: 0, r: 0 }, font: { name: 'Inter' }, fontSize: 20 },
         styleRuns: [
-          { length: 6, style: { underline: true } },
+          { length: 6, style: { fontBaseline: 1 } },
           { length: 14, style: {} },
         ],
       }),

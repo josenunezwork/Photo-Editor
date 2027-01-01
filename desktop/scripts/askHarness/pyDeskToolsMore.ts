@@ -11,13 +11,14 @@ import { nameInFile, rememberWords, textRecord } from '@/lib/automation/programB
 import { ToldFailure, type DeskPicture, type NamedCall, type NamedTool } from '../pydesk/deskToolsPort';
 import { isRecord } from '../pydesk/frames';
 import { largeFillHere, type DeskLargeFill } from './deskLargeFill';
-import { clearTool } from './pyDeskFill';
+import { drawTool } from './pyDeskDraw';
+import { clearTool, judgeTool } from './pyDeskFill';
 import type { DeskLetters } from './pyDeskLetters';
 import { areaOf, asPicture, bytesOf, isMaskOf, maskIn, type Size } from './pyDeskPictures';
 import { shadowTool } from './pyDeskShadow';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 3;
+const MADE = 4;
 type Values = Parameters<NamedTool>[0];
 
 const isIn = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && value >= least && value <= most;
@@ -48,7 +49,7 @@ const matchTool: NamedTool = ({ color, light, thing }, [photo, other, mask, ...m
   if (!photo || !other || more.length || typeof thing !== 'boolean' || !isIn(light, 0, 4) || !isIn(color, 0, 4) || (thing ? !isMaskOf(mask, photo) : mask !== undefined)) return null;
   return onePicture(photo, { color, light, thing }, ([own, lead, cover]) => {
     const of = asPicture(own!), how = { light, color }, made = cover ? like(of, maskIn(of, cover).cut('it'), asPicture(lead!), how) : like(of, asPicture(lead!), how);
-    return { made, value: { near: made.near, took: made.took, misfits: made.misfits.map(inPython) } };
+    return { made, value: { near: made.near, took: made.took, isSame: made.isSamePhoto, misfits: made.misfits.map(inPython) } };
   });
 };
 
@@ -154,4 +155,4 @@ const docTool: NamedTool = ({ groups, height, layers, width }, [packed, ...more]
   };
 };
 
-export const moreTools = (letters: DeskLetters, large: DeskLargeFill = largeFillHere): Readonly<Record<string, NamedTool>> => ({ recolor: recolorTool, match: matchTool, relight: relightTool, shadow: shadowTool, clear: clearTool(large), text: textTool(letters), doc: docTool });
+export const moreTools = (letters: DeskLetters, large: DeskLargeFill = largeFillHere): Readonly<Record<string, NamedTool>> => ({ recolor: recolorTool, match: matchTool, relight: relightTool, shadow: shadowTool, clear: clearTool(large), draw: drawTool(large), judge: judgeTool, text: textTool(letters), doc: docTool });

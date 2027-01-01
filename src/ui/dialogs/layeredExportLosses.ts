@@ -52,7 +52,6 @@ const PLAIN: Readonly<Record<string, string>> = {
   'smart-object-rasterized-on-export': 'Smart Objects become plain pictures, without their originals.',
   'photo-frame-rasterized': 'Photo frames become plain pictures.',
   'vector-rasterized-on-export': 'Shapes become pictures and can no longer be edited.',
-  'text-rasterized-on-export': TEXT_AS_PICTURE,
   'editable-text-rasterized': TEXT_AS_PICTURE,
   'text-layout-approximated-on-export': 'Text stays text. Another program may set its lines a little differently.',
   'rotation-not-exported': 'Rotation is left out.',

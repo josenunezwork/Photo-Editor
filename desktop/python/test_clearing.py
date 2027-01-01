@@ -2,6 +2,7 @@
 import contextlib
 import io
 import re
+import tracemalloc
 import unittest
 from unittest import mock
 
@@ -9,7 +10,8 @@ import cv2
 import numpy as np
 
 import cg
-from cg import check, clearing, link
+from cg import check, clearing, groundfill, left_over, link, shades
+from cg.check import _pixels
 
 HIGH, WIDE = 300, 420
 YS, XS = np.mgrid[0:HIGH, 0:WIDE].astype(np.float32)
@@ -58,13 +60,16 @@ def near(place, by):
 
 
 class App:
-    """Fills what is marked and 4 pixels around it with `ground`, and leaves the rest of the picture that it gets as it is. `ways`: what it does otherwise, as picture, mask -> (picture, what speaks against it)."""
+    """Fills what is marked and 4 pixels around it with `ground`, and leaves the rest of the picture that it gets as it is. `ways`: what it does otherwise, as picture, mask -> (picture, what speaks against it);
+    `judge`: what it has against a picture that somebody else filled. There is no fill model on this Mac."""
 
     def __init__(self, ground, **ways):
         self.steps, self.cell, self.views, self.said = [], 1, 0, {}
         self.ground, self.ways, self.asked = ground, ways, []
 
     def call(self, tool, args, given):
+        if tool != 'clear':
+            return {'ok': True, 'value': {'why': 'It is not here.'} if tool == 'draw' else {'against': self.ways.get('judge')}}, []
         way, (photo, cover) = args['way'], given
         self.asked.append(way)
         mask = np.ascontiguousarray(cover).reshape(HIGH, -1)[:, :WIDE] / 255
@@ -259,6 +264,44 @@ class Clearing(unittest.TestCase):
         joints = colored(np.where(np.abs(YS - 96) < 1.5, 60, 150) + grain(4, 1.3))
         self.assertNotIn('line', [one.kind for one in check.fill(standing(joints, DISC), joints, DISC).faults])
 
+    def test_a_large_photo_is_looked_at_in_strips_with_the_same_answer_and_little_memory(self):
+        def looked(by, rows=_pixels.ROWS):
+            photo, mask = (cv2.resize(one, None, fx=by, fy=by, interpolation=cv2.INTER_LINEAR) for one in (BOARDS, THING))
+            smear = np.where(mask[..., None] > 0.15, cv2.blur(photo, (41, 41)), photo)
+            with mock.patch.object(_pixels, 'ROWS', rows):
+                tracemalloc.start()
+                rest = check.rest(photo, smear, mask)
+                most = tracemalloc.get_traced_memory()[1] / mask.size
+                tracemalloc.stop()
+                return most, (rest, check.fill(photo, smear, mask))
+        # Bytes for each pixel. All at once it was 19 here and 34 where the place is larger: 1.6 GB at 48 megapixels, and the desk ends a program that holds 6.
+        self.assertLess(looked(8)[0], 10)
+        _, whole = looked(3, 1 << 30)
+        self.assertEqual(looked(3, 100)[1], whole)
+        self.assertEqual([one.ok for one in whole], [False, False])
+
+    def test_a_shadow_beside_a_thing_on_a_large_photo_is_looked_for_with_little_memory(self):
+        soft = np.exp(-np.hypot((XS - 200) / 95, (YS - 150) / 75) ** 2)
+        plain = colored(170 + 0.1 * XS - 0.08 * YS + grain(1, 1.2))
+        photo, lit, mask = (cv2.resize(one, None, fx=8, fy=8, interpolation=cv2.INTER_LINEAR) for one in (standing(dimmed(plain, soft, 0.35), DISC), plain, DISC))
+        place = clearing._Place(photo, mask)
+
+        def looked(rows=_pixels.ROWS):
+            out, most = [], []
+            with mock.patch.object(_pixels, 'ROWS', rows):
+                for look in (lambda: shades.was_missing(photo, lit, mask), lambda: shades.things_beside(photo, mask), lambda: place._only_beside(lit), lambda: place._is_lit_beside(lit)):
+                    tracemalloc.start()
+                    out.append(look())
+                    most.append(tracemalloc.get_traced_memory()[1] / mask.size)
+                    tracemalloc.stop()
+            return out, most
+        # Bytes for each pixel. All at once it was up to 30: more than all that the filling itself takes.
+        out, most = looked()
+        self.assertLess(max(most), 18, most)
+        for one, other in zip(out, looked(1 << 30)[0]):
+            np.testing.assert_array_equal(one, other)
+        self.assertEqual((out[0], out[3]), (True, True))
+
     def test_it_says_which_filling_it_is_and_takes_none_in_silence(self):
         broken = {'why': 'a line of the ground breaks off in it', 'much': 1, 'at': [150, 118, 250, 122]}
         both, _ = self.cleared(standing(BOARDS, DISC), DISC, BOARDS, shadow=False, exact=lambda photo, mask: (np.where(near(mask, 4)[..., None], BOARDS, photo), broken))
@@ -267,6 +310,107 @@ class Clearing(unittest.TestCase):
         # On a wall that has no pattern the light is enough, and that is said, too.
         plain, asked = self.cleared(standing(SKY, DISC), DISC, SKY, shadow=False, light=lambda photo, mask: (np.where(near(mask, 4)[..., None], SKY, photo), None))
         self.assertEqual((plain.ok, asked, plain.why), (True, ['light'], 'Only the light of the ground was laid there.'))
+
+    def drawn(self, photo, mask, ground, made, left=None, **ways):
+        """As `cleared`, on a Mac with the fill model, which has the place go on as `made`; and the photos that it was given."""
+        given = []
+
+        def draws(img, place):
+            given.append(img)
+            return groundfill.Filled(np.where(near(place, 4)[..., None], made, img), left)
+        with mock.patch.object(groundfill, 'filled', draws):
+            return *self.cleared(photo, mask, ground, **ways), given
+
+    def test_the_fill_model_is_asked_after_the_first_way_that_shows_and_the_better_of_the_two_stands(self):
+        whole = np.ones((HIGH, WIDE))
+        photo, patch, worse = standing(BOARDS, DISC), dimmed(BOARDS, whole, 0.12), colored(np.full((HIGH, WIDE), 70.0))
+        first = {'around': lambda photo, mask: (np.where(near(mask, 4)[..., None], patch, photo), None)}
+        good, asked, given = self.drawn(photo, DISC, BOARDS, BOARDS, **first)
+        self.assertEqual((good.ok, asked, len(given), good.why), (True, ['even', 'around'], 1, clearing.DREW))
+        np.testing.assert_array_equal(good, BOARDS)
+        # Where both show the better one stands, and says so.
+        for made, is_drawn in ((worse, False), (dimmed(BOARDS, whole, 0.07), True)):
+            both, asked, _ = self.drawn(photo, DISC, BOARDS, made, **first)
+            self.assertEqual((both.ok, asked, clearing.DREW in both.why), (False, ['even', 'around'], is_drawn), both.why)
+            self.assertRegex(both.why, r'edge of the filled place shows at \(\d+')
+        # Less than half a fault between the two says nothing, and the model's stands.
+        for much, is_drawn in ((1.4, True), (1.6, False)):
+            both, _, _ = self.drawn(photo, DISC, BOARDS, BOARDS, judge={'why': 'it shows', 'much': much, 'at': None}, around=lambda photo, mask: (BOARDS, {'why': 'it shows', 'much': 1, 'at': None}))
+            self.assertEqual((both.ok, clearing.DREW in both.why), (False, is_drawn), both.why)
+        # The app's own judge is heard, too: a fault, and a word that is none.
+        for why, much, said in (('the pattern of the ground is missing in it', 1, f' {clearing.SHOWS}'), ('what lay behind is only guessed', 0.5, '')):
+            judged, _, _ = self.drawn(photo, DISC, BOARDS, BOARDS, judge={'why': why, 'much': much, 'at': None}, around=lambda photo, mask: (np.where(near(mask, 4)[..., None], worse, photo), None))
+            self.assertEqual((judged.ok, judged.why), (not said, f'{clearing.DREW} {why[0].upper()}{why[1:]}.{said}'))
+        # Without that model the other ways follow, and where the first is fine it is not asked.
+        rest, asked = self.cleared(photo, DISC, BOARDS, **first)
+        self.assertEqual((rest.ok, asked), (True, ['even', 'around', 'light', 'exact']))
+        fine, asked, given = self.drawn(photo, DISC, BOARDS, worse, around=lambda photo, mask: (BOARDS, None))
+        self.assertEqual((fine.ok, asked, given), (True, ['even', 'around'], []))
+
+    def test_on_plain_ground_no_model_is_asked_and_under_a_line_on_any_other_it_is(self):
+        # There a model draws the shadow beside the thing on into its place.
+        plain = colored(200 + grain(1, 1.2))
+        shows = lambda photo, mask: (np.where(near(mask, 4)[..., None], dimmed(plain, np.ones((HIGH, WIDE)), 0.12), photo), None)
+        for way in ('even', 'around', 'light'):
+            made, asked, given = self.drawn(standing(plain, DISC), DISC, plain, plain, shadow=way != 'light', exact=shows, **{'light': shows, way: shows})
+            self.assertEqual((made.ok, way in asked, given), (False, True, []))
+        # Where a pole stood the kit lays the light of any ground, and here joints end at it.
+        pole = (np.abs(XS - 200) < 7).astype(np.float32)
+        joints, blank = (colored(tone + grain(3, 1.4)) for tone in (np.where(YS % 40 < 3, 50, 160), np.full((HIGH, WIDE), 160)))
+        for shadow in (True, False):
+            light = {way: lambda photo, mask: (np.where(near(mask, 4)[..., None], blank, photo), None) for way in ('even', 'light')}
+            made, asked, given = self.drawn(standing(joints, pole), pole, joints, joints, shadow=shadow, **light)
+            self.assertEqual((made.ok, asked, len(given)), (True, ['even' if shadow else 'light'], 1), made.why)
+
+    def test_a_joint_of_a_clean_wall_that_breaks_off_is_told_and_the_model_carries_it_on(self):
+        clean = 190 + 0.05 * XS + grain(1, 1.2)
+        blank = colored(clean)
+        for name, joint in (('joints', (np.abs(XS - 200) < 2) | (np.abs(YS - 150) < 2)), ('corner', XS > 200), ('joint', np.abs(XS - 200) < 2)):
+            with self.subTest(wall=name):
+                wall = colored(np.where(joint, 0.7 * clean, clean))
+                photo, wiped = standing(wall, DISC), [np.where(near(DISC, by)[..., None], blank, wall) for by in (0, 4)]
+                self.assertEqual([any(one.kind == 'edge' for one in check.fill(photo, out, DISC).faults) for out in (*wiped, wall)], [True, True, False])
+        # The kit's own way wipes the joint away beside the place, too. That is no light of a shadow.
+        even = lambda photo, mask: (np.where(near(mask, 13)[..., None], blank, photo), None)
+        made, _ = self.cleared(photo, DISC, blank, even=even)
+        self.assertRegex(made.why, r'^A long edge of the ground breaks off in the filled place at \(\d+')
+        self.assertEqual((made.ok, made.changed[~near(DISC, 4)].any()), (False, False))
+        made, asked, _ = self.drawn(photo, DISC, blank, wall, even=even)
+        self.assertEqual((made.ok, asked, made.why), (True, ['even'], clearing.DREW))
+        np.testing.assert_array_equal(made, wall)
+
+    def test_the_model_gets_the_ground_in_the_light_that_it_got_back(self):
+        soft = np.exp(-np.hypot((XS - 200) / 95, (YS - 150) / 75) ** 2)
+        plain = colored(170 + 0.1 * XS - 0.08 * YS + grain(1, 1.2))
+        photo, patch = standing(dimmed(plain, soft, 0.35), DISC), np.where(near(DISC, 4)[..., None], dimmed(plain, np.ones((HIGH, WIDE)), 0.2), plain)
+        # On this ground a soft shadow is seen best, and no model would be asked.
+        with mock.patch.object(clearing, 'is_plain', lambda img, mask: False):
+            made, asked, (given,) = self.drawn(photo, DISC, plain, plain, around=lambda photo, mask: (patch, None))
+        self.assertEqual((made.ok, asked, made.why), (True, ['even', 'around'], f'{clearing.DREW} {clearing.WITH_SHADOW}'))
+        np.testing.assert_allclose(given[~near(DISC, 4)].astype(int), plain[~near(DISC, 4)], atol=1)
+        np.testing.assert_array_equal(given[near(DISC, 4)], photo[near(DISC, 4)])
+
+    def test_what_a_careless_mask_left_standing_is_told_however_good_the_filling_is(self):
+        photo, mask = standing(BOARDS, THING), THING * (YS < 165)
+        foot = (THING > 0.5) & ~near(mask, 4)
+        bare = np.where(foot[..., None], photo, BOARDS)
+        said = [one for one in check.rest(photo, bare, mask).faults if one.kind == 'left out']
+        self.assertEqual(len(said), 1)
+        ys, xs = np.nonzero(foot)
+        np.testing.assert_allclose(said[0].box, (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1), atol=3)
+        # It is told only while it stands there: not where it went since, and not where it was to stay.
+        for after, stays in ((BOARDS, None), (bare, foot.astype(np.float32))):
+            self.assertNotIn('left out', [one.kind for one in check.rest(photo, after, mask, stays).faults])
+        made, _, _ = self.drawn(photo, mask, BOARDS, BOARDS)
+        self.assertFalse(made.ok)
+        self.assertIn(said[0].why, made.why)
+        # No color gives it away here, but the model was asked twice: it stands there whichever of the two fillings is taken.
+        with mock.patch.object(left_over, 'find', lambda img, place: None):
+            self.assertNotIn('left out', [one.kind for one in check.rest(photo, bare, mask).faults])
+            for first in (BOARDS, dimmed(BOARDS, np.ones((HIGH, WIDE)), 0.3)):
+                twice, _, given = self.drawn(photo, mask, BOARDS, BOARDS, (158, 170, 242, 190), around=lambda photo, mask: (np.where(near(mask, 4)[..., None], first, photo), {'why': 'what lay behind is only guessed', 'much': 0.5, 'at': None}))
+                self.assertEqual((len(given), twice.ok), (1, False))
+                self.assertIn(f'{left_over.STANDS} at (158, 170, 242, 190)', twice.why)
 
 
 if __name__ == '__main__':

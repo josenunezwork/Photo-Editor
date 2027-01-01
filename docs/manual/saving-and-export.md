@@ -105,7 +105,7 @@ Choose **File ▸ Export Layered File** and one of these:
 
 | Choose | For | What changes |
 | --- | --- | --- |
-| **Photoshop (.psd)** | Photoshop and many others | Layers, groups, masks and most layer styles stay. A layer you adjusted or turned is written the way it looks. Adjustment layers are left out, and only plain single lines stay text |
+| **Photoshop (.psd)** | Photoshop and many others | Layers, groups, masks and most layer styles stay. A layer you adjusted or turned is written the way it looks. Adjustment layers are left out. Text stays text, also in a box, underlined, struck out or in capitals, if its font has a name Photoshop knows; text on a curve, turned or scaled becomes a picture, and the export says why |
 | **OpenRaster (.ora)** | GIMP, Krita | Layers, groups and opacity stay. Masks, styles and adjustments do not |
 | **OpenRaster — Flattened (.ora)** | The exact look, in one layer | Everything is drawn into one picture |
 | **SVG (.svg)** | Drawing programs, websites | Shapes and text stay sharp. Photos go in as pictures |

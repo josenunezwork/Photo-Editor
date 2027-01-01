@@ -30,19 +30,24 @@ export const pricesFor = (model: KeyModel, tokens: number): Prices => { const al
 export interface KeyTokens { readonly fresh: number; readonly written: number; readonly read: number; readonly out: number }
 export const usdFor = (model: KeyModel, { fresh, out, read, written }: KeyTokens): number => { const price = pricesFor(model, fresh + read + written); return (fresh * price.in + written * price.keep + read * price.read + out * price.out) / 1e6; };
 
-/**
- * Rather too many than too few, for money is set aside by it: plain letters for each token, tokens for each letter of another script, and tokens of a picture as large as any that is sent;
- * `pictures` are the tokens of each. Of 991 recorded questions Claude counted up to 1.27 times as many tokens as three letters for each give; two give 1.5 times.
- */
-const LETTERS = 2, OTHER_LETTER_TOKENS = 2;
-/** For how long a talk may get, where no money is set aside: the count by which its length was measured and chosen. */
-export const TALK_LETTERS = 3;
 export const PICTURE_TOKENS = 3000;
 export const pictureTokens = ({ height, width }: { readonly width: number; readonly height: number }): number => Math.ceil(((width + 28) * (height + 28)) / 700);
-export function mostTokensIn(text: string, pictures: readonly number[], letters = LETTERS): number {
-  let others = 0;
-  for (let at = 0; at < text.length; at += 1) if (text.charCodeAt(at) > 126) others += 1;
-  return Math.ceil((text.length - others) / letters) + others * OTHER_LETTER_TOKENS + pictures.reduce((sum, tokens) => sum + tokens, 0);
+/** Plain letters for each token. Of 991 recorded questions Claude counted up to 1.27 times as many tokens as three letters for each give; two give 1.5 times. */
+const LETTERS = 2;
+/**
+ * Rather too many than too few, for money is set aside by it. Words have a token for two letters; each digit and each sign of code has its own; and a letter of another script has as many as it
+ * has bytes, for no token is smaller than one; those of China, Japan and Korea, which Claude knows well, two and not three. `pictures` are the tokens of each.
+ */
+export function mostTokensIn(text: string, pictures: readonly number[]): number {
+  let plain = 0, dense = 0;
+  for (let at = 0; at < text.length; at += 1) {
+    const code = text.charCodeAt(at);
+    // Above those of East Asia come the halves of what takes four bytes.
+    if (code > 126) dense += code < 0x800 || code >= 0x3000 ? 2 : 3;
+    else if (code <= 32 || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)) plain += 1;
+    else dense += 1;
+  }
+  return Math.ceil(plain / LETTERS) + dense + pictures.reduce((sum, tokens) => sum + tokens, 0);
 }
 
 /** Measured in the Mac app: simple work 1 to 4 cents, hard work 7 to 44; since the large model looks over the whole picture, a look costs 2 cents and not 1. */

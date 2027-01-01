@@ -14,15 +14,28 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Saved Looks
+- A Look that takes logos away finds more logos that reach over a product's edge: a label or a name that the cut-out would have kept, and a name that lies on its own soft shadow. It holds those photos for you to look at.
+
 ### Text in Photoshop files
 - Words in a PSD keep their place when you retype them. Before, the title of a card made by `npm run ask -- cards` dropped onto the price, and words in other files could jump to the upper left corner. Text that you open with **Edit on Canvas** and close unchanged stays exactly as it was, and leaves no step in History. Lines with automatic leading keep their distance.
+- Text stays text when you save a PSD, in every font whose Photoshop name is known, not only Arial, Helvetica, Times New Roman and Courier New. Several lines, letter spacing, and words in several fonts, sizes and colors stay text too. The file keeps a picture of the text beside it, so it looks the same until somebody edits it. Text that still becomes a picture, such as text on a curve, turned text, or text behind a mask with a soft edge, is named with its reason before you save.
+- Struck-out prices, underlined words, capitals and text boxes stay text too, both when you save a PSD and when you open one. A box from another program opens as text only if its lines break at the same words here; otherwise it opens as a picture, as before.
+- `npm run ask -- cards` and the other commands that change words in a PSD now break the lines of a text box at its width. Before, they took its height for its width, and often refused the file.
+
+### Text that stays where it is
+- Underline, strikethrough, bold, italic, capitals and justified lines no longer move a text: its first line keeps its place, in a text box too. Before, underlining a whole text moved it down by about an eighth of its size. Underlined text that gets another size or font keeps its top in place, as plain text does. Saved projects look as they did.
 
 ### Wishes in Python from the command line (`npm run ask -- python`)
 - When a program takes a thing out of a photo, what stands beside it stays exactly as it was. Where the filling shows, or a shadow or a part of the thing is left, it says so and where.
+- On boards, brick, cloth and other ground with a pattern, the place of a removed thing can now be filled with that pattern, and no longer only softly. This needs the larger fill on your Mac: `npm run desk:models` brings it, after a yes.
 - **Ctrl-C** no longer throws a finished picture away: you get it, with the word that the check was not finished. The same holds when the time runs out. Press **Ctrl-C** once more to end at once.
 - A new shadow fades out softly before the edge of its picture, so it no longer ends in a straight line on a larger page.
 - A flaw that shows only on a close search no longer leaves a finished picture **In doubt**. It says **Done** and names the flaw in its note. A wrong word or number, or a missing thing or file, still leaves it in doubt.
 - When one photo of a folder cannot be finished, the others are still handed over, and that one is named with the reason. Every photo that you should look at is named, too.
+- When a folder of photos gets one look, all new shadows fall to one side, that of most photos. A product that is lit from the other side is named.
+- A small foreign patch on a product that was to stay as it is, is pointed out with its place. It may be there on purpose, so look at it yourself. A wide smear is not reported.
+- A photo with a strong tint can be matched to the same photo without it.
 
 ### Ctrl-C in `npm run ask`
 - One **Ctrl-C** while a wish is made or looked at keeps the picture that is there, and says that its check was not finished and what it cost. Run the same command again to go on: an answer that came before the stop is not asked or paid for again. Only `python` begins anew. Press **Ctrl-C** once more to end at once.
