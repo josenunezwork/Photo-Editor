@@ -53,7 +53,7 @@ print(0)`);
     expect([view!.at, size, tick < 90, beside > 200]).toEqual([[20, 10, 100, 60], [44 + 80 * 4, 30 + 50 * 4], true, true]);
     const { check, files, folder, note } = end.made!;
     expect([end.end, files, note, python(`print(json.dumps(Image.open('${join(folder, 'result.png')}').getpixel((5, 40))))`)]).toEqual(['finished', ['result.png'], 'It is red.', [250, 90, 90, 255]]);
-    expect([check!.findings, check!.checked, check!.views.every(({ path }) => existsSync(path)), check!.facts.some((fact) => fact.includes('differ from cup.png'))]).toEqual([[], ['changed', 'not_empty'], true, true]);
+    expect([check!.findings, check!.checked, check!.views.every(({ path }) => existsSync(path)), check!.facts.some((fact) => fact.includes('differ from cup.png'))]).toEqual([[], ['changed', 'not_empty', 'cut_shadow'], true, true]);
   });
 
   it('does again only what comes from the first changed stage on, and works no costly call out twice', async () => {
