@@ -6,9 +6,10 @@
 import { mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { brokenTool } from './brokenTool';
 import { AGAIN, CELL_MB, CELL_MS, TOOL_MS } from './deskLimits';
 import { callDigest, deskStore, pictureDigest } from './deskStore';
-import { ToldFailure, type DeskAnswer, type DeskPicture, type DeskTools, type NamedCall, type Place } from './deskToolsPort';
+import type { DeskAnswer, DeskPicture, DeskTools, NamedCall, Place } from './deskToolsPort';
 import { stayedFor, takeHanded } from './forPerson';
 import { isRecord } from './frames';
 import { handIn } from './handIn';
@@ -169,7 +170,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
       if (!made.isPassing) await store.keep(key, made);
       tell(false);
       return answered(made);
-    } catch (error) { tell(false, error instanceof Error ? error.message : String(error)); return { ok: false, why: error instanceof ToldFailure ? error.message : 'The tool failed.' }; }
+    } catch (error) { const { cause, why } = brokenTool(error); tell(false, cause); return { ok: false, why }; }
   };
 
   let kernel: Kernel | null = null, starting: Promise<unknown> = Promise.resolve();
