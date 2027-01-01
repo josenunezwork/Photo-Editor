@@ -41,6 +41,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - A photo with a strong tint can be matched to the same photo without it.
 
 ### Ctrl-C in `npm run ask`
+- However `npm run ask` ends, nothing that it started goes on by itself or costs anything more: also when its window is closed or the command is ended hard from outside.
 - One **Ctrl-C** while a wish is made or looked at keeps the picture that is there, and says that its check was not finished and what it cost. Run the same command again to go on: an answer that came before the stop is not asked or paid for again. Only `python` begins anew. Press **Ctrl-C** once more to end at once.
 
 ### Light in a dark photo, in Ask and in Python
