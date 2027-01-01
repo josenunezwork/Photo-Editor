@@ -1,5 +1,5 @@
 /** A job with a program that is there already, run at the desk as `npm run ask -- python --run` runs one, and what it tells turned into rows. No model is asked. */
-import { closeSync, fstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
@@ -9,6 +9,7 @@ import type { DeskTools, MoreTools } from '../../desktop/scripts/pydesk/deskTool
 import { runOwnProgram, type OwnFinding, type OwnStage, type OwnTry } from '../../desktop/scripts/pydesk/ownProgram';
 import { stagesOf } from '../../desktop/scripts/pydesk/programStages';
 import type { AskModel } from '../../desktop/scripts/pydesk/resultEye';
+import { STAGE_MOST } from './jobLimits';
 
 type WithoutAt<Row> = Row extends DeskRow ? Omit<Row, 'at'> : never;
 /** Its time is put on a row where it is written. */
@@ -25,7 +26,7 @@ export interface JobPorts {
   readonly tell: (row: Told) => void;
 }
 
-const LIMITS = { ms: 180_000, mb: 6000 }, HEAD = 256 * 1024, MOST_WHY = 4000;
+const HEAD = 256 * 1024, MOST_WHY = 4000;
 /** `# stage 2: lay it` says the same as `# stage: lay it`. */
 const NUMBERED = /^(# ?stage)[ \t]+\d+[ \t]*[:.)–-]/gimu;
 const SAYS: Readonly<Record<string, string>> = {
@@ -36,7 +37,7 @@ const saysOf = (tool: string): string => SAYS[tool] ?? 'Working on the picture';
 const isFile = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
 
 function sizeOf(path: string): { readonly width: number; readonly height: number } | null {
-  const file = openSync(path, 'r');
+  const file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try { const head = new Uint8Array(HEAD), read = readSync(file, head, 0, HEAD, 0); return parseImageMetadataDimensionsFromPrefix(head.subarray(0, read), fstatSync(file).size); } finally { closeSync(file); }
 }
 
@@ -87,15 +88,15 @@ export async function runProgramJob({ photos, program: text, texts = [] }: DeskP
     }
     for (const { at: [x0 = 0, y0 = 0, x1 = 0, y1 = 0], path, scale } of views) { const size = sizeOf(path); if (size) tell({ is: 'view', of: 'view', file: inJob(path), width: size.width, height: size.height, stage, name: null, place: [x0, y0, x1, y1], scale }); }
     if (left) { const size = sizeOf(left.path); if (size) tell({ is: 'view', of: 'stage', file: inJob(left.path), width: size.width, height: size.height, stage, name: left.name, place: null, scale: null }); }
-    if (stopped === 'time') tell({ is: 'limit', limit: 'cell-ms', value: LIMITS.ms, says: `One stage ran longer than ${(LIMITS.ms / 1000).toString()} seconds.` });
-    if (stopped === 'memory') tell({ is: 'limit', limit: 'cell-mb', value: LIMITS.mb, says: `One stage took more than ${LIMITS.mb.toString()} MB of memory.` });
+    if (stopped === 'time') tell({ is: 'limit', limit: 'cell-ms', value: STAGE_MOST.ms, says: `One stage ran longer than ${(STAGE_MOST.ms / 1000).toString()} seconds.` });
+    if (stopped === 'memory') tell({ is: 'limit', limit: 'cell-mb', value: STAGE_MOST.mb, says: `One stage took more than ${STAGE_MOST.mb.toString()} MB of memory.` });
     if (trouble === null) goOn(stage);
   };
   // A job that goes on tells first which stages are there from before.
   if (!isFile(join(folder, 'own.json'))) begin(0);
   let ran = 0, stopped: OwnStage | null = null;
   const { end, made, question } = await runOwnProgram({
-    folder, given: names.map(handed), tools: toldTools(tools, tell, next), program, name: 'program.py', signal, limits: LIMITS,
+    folder, given: names.map(handed), tools: toldTools(tools, tell, next), program, name: 'program.py', signal, limits: STAGE_MOST,
     onStage: (one) => { ran = one.stage; stopped = one.trouble === null ? null : one; tellStage(one); },
   });
   const madeBy = (): Pick<DeskEndedRow, 'engine' | 'model' | 'tools'> => ({ engine: 'python', model: null, tools: [...answered] });
@@ -116,7 +117,17 @@ export async function runProgramJob({ photos, program: text, texts = [] }: DeskP
   return ended('refused', 'The program ran to its end and handed nothing over.');
 }
 
+/** What a program had handed over where its job ended before that was told, such as by a stop while it was measured: the desk copies it out at once and says so in its record. */
+export function handedOver(folder: string): Told | null {
+  try {
+    const home = realpathSync(folder), { finished } = JSON.parse(readFileSync(join(home, 'record.json'), 'utf8')) as { readonly finished: { readonly files: readonly string[]; readonly note: string } | null };
+    if (!finished?.files.length) return null;
+    const files = filesOf({ folder: join(home, 'result'), files: finished.files, beside: [] }, (path) => relative(home, path));
+    return { is: 'try', try: 1, went: 'made', files, note: finished.note, why: 'The job ended before code had measured it.', engine: 'python', model: null };
+  } catch { return null; }
+}
+
 /** Nobody looked at any of them: code alone measured the first ones, and what was saved beside them not even that. */
-function filesOf({ beside, files, folder }: OwnTry, inJob: (path: string) => string): readonly DeskFile[] {
+function filesOf({ beside, files, folder }: Pick<OwnTry, 'beside' | 'files' | 'folder'>, inJob: (path: string) => string): readonly DeskFile[] {
   return [...files, ...beside].map((file) => { const path = join(folder, file), size = sizeOf(path); return { file: inJob(path), name: file, width: size?.width ?? null, height: size?.height ?? null, isUnseen: true }; });
 }

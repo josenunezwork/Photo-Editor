@@ -19,7 +19,7 @@ export type DeskReply<C extends DeskCall> = { readonly ok: true; readonly value:
 export interface SentQuestion extends Omit<Question, 'said'> { readonly said: readonly (string | { readonly jpeg: Uint8Array })[] }
 export type ModelAnswer = Awaited<ReturnType<AskModel>>;
 
-/** `cutOff`: jobs in the folder that were begun or waited and have no end. Each goes on where it was when it is started again as it stands here. */
+/** `cutOff`: jobs in the folder that were begun or waited and have no end, in the order they were started in. Each goes on where it was when it is started again as it stands here. */
 export interface HostReady { readonly is: 'ready'; readonly lacks: DesktopDeskLack | null; readonly cutOff: readonly DeskJob[] }
 export type FromHost =
   | HostReady
@@ -32,7 +32,7 @@ export type FromHost =
 export type ToHost =
   | { readonly is: 'call'; readonly n: number; readonly call: DeskCall; readonly given: unknown }
   | { readonly is: 'said'; readonly n: number; readonly answer: ModelAnswer | null; readonly why: string | null }
-  /** Everything is ended and the host goes. What was running is not over: it stands in `cutOff` the next time. */
+  /** Everything is ended and the host goes. What was running is not over, unless it was stopped: it stands in `cutOff` the next time. */
   | { readonly is: 'end' };
 
 const KEPT = new Set(['HOME', 'USER', 'LOGNAME', 'TMPDIR', 'LANG', '__CF_USER_TEXT_ENCODING', 'GIMPSHOP_MODEL_CACHE', 'GIMPSHOP_OBJECT_MODEL_THREADS']);
