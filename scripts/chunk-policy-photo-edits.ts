@@ -974,6 +974,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Ask at the Python desk: only in the Mac app, behind a setting that is off.
   'menu-rare-ask-desk': [
     'src/ui/canvas/ask-face-lazy/deskHandOver.ts',
+    'src/ui/canvas/ask-face-lazy/deskLayersBack.ts',
     'src/ui/canvas/ask-face-lazy/deskPicture.ts',
     'src/ui/canvas/ask-face-lazy/deskPictureAside.ts',
     'src/ui/canvas/ask-face-lazy/deskRoad.ts',
