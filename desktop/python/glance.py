@@ -404,12 +404,12 @@ def two(first, second, at=None):
     one, other = cg.open(first), cg.open(second)
     cg.show(one)
     cg.show(other)
-    views = ['picture 1, all of it', 'picture 2, all of it']
+    views = ['version 1, all of it', 'version 2, all of it']
     if at:
         by = other.shape[1] / one.shape[1], other.shape[0] / one.shape[0]
         cg.show(one, at=_whole(at, one.shape[:2], 0.15))
         cg.show(other, at=_whole([at[0] * by[0], at[1] * by[1], at[2] * by[0], at[3] * by[1]], other.shape[:2], 0.15))
-        views += ['picture 1, the place, enlarged', 'picture 2, the place, enlarged']
+        views += ['version 1, the place, enlarged', 'version 2, the place, enlarged']
     _say({'views': views})
 
 

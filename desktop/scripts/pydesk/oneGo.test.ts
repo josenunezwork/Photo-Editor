@@ -9,10 +9,10 @@ import { deskGuide } from './deskGuide';
 import { MOST_MEND_QUESTIONS, type MendQuestions } from './deskLimits';
 import type { DeskTools } from './deskToolsPort';
 import { canTestDesk, deskEnv } from './lockedPython';
-import { goInOneGo } from './oneGo';
+import { goInOneGo, mainOf } from './oneGo';
 import { changedBy, programIn, stageIn, stagesOf } from './programStages';
 import { openPyDesk } from './pyDesk';
-import type { Question } from './resultEye';
+import type { Finding, Question } from './resultEye';
 
 const block = (code: string): string => `\`\`\`python\n${code}\n\`\`\``;
 
@@ -168,21 +168,29 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   it('keeps the older result where the new one is no better, and says what is not true', async () => {
     const worse = { program: () => block([ONE, TWO, THREE].join('\n')), look: () => found(2), redo: (nth: number) => block(TWO.replace('= 90', `= ${nth}`)) };
     const { end, record } = await go(worse, { redoFor: 'look' });
-    expect([end.end, end.doubts, record.redos.map(({ isKept }) => isKept)]).toEqual(['in doubt', ['The red is pale.'], [false, false]]);
+    expect([end.end, end.doubts, record.redos.map(({ isKept }) => isKept)]).toEqual(['in doubt', ['The red is pale.'], [false]]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
     expect(record.program[1]!.code).toContain('= 90');
   });
 
+  it('compares the result of which the most is said, where the first thing that was said is of another one', () => {
+    const one = (picture: number, more: Partial<Finding> = {}): Finding => ({ id: `${picture}`, by: 'eye', why: '', weight: 2, picture, at: null, stage: 0, ...more }), words = one(0, { id: 'words' });
+    expect(mainOf([one(1), words, one(2), one(0)])).toBe(words);
+    expect(mainOf([words, one(1)])).toBe(words);
+    const certain = one(1, { by: 'code' });
+    expect(mainOf([certain, words, one(0)])).toBe(certain);
+  });
+
   it('keeps the older result where fewer faults are named and yet the place is not better', async () => {
     const { end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(2) : fine), redo: (nth) => block(TWO.replace('= 90', `= ${nth}`)), compare: () => '{"place": 1, "whole": 1}' }, { redoFor: 'look' });
-    expect([end.end, record.redos.map(({ isKept }) => isKept)]).toEqual(['in doubt', [false, false]]);
+    expect([end.end, record.redos.map(({ isKept }) => isKept)]).toEqual(['in doubt', [false]]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
   });
 
   it('compares while the new result is looked at, and waits for no look at one that is not better', async () => {
     const never = (signal: AbortSignal): Promise<string> => new Promise((_, fail) => { signal.addEventListener('abort', () => { fail(new Error('Ended.')); }, { once: true }); });
     const { asked, end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth, _, signal) => (nth <= 2 ? found(2) : never(signal)), redo: (nth) => block(TWO.replace('= 90', `= ${nth}`)), compare: () => '{"place": 1, "whole": 1}' }, { redoFor: 'look' });
-    expect([end.end, end.doubts, record.redos.map(({ isKept }) => isKept), asked.filter(({ about }) => about === 'look').length]).toEqual(['in doubt', ['The red is pale.'], [false, false], 6]);
+    expect([end.end, end.doubts, record.redos.map(({ isKept }) => isKept), asked.filter(({ about }) => about === 'look').length]).toEqual(['in doubt', ['The red is pale.'], [false], 4]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
   });
 
@@ -258,12 +266,12 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     const stuck = await go({ program: () => block(BROKEN), crash: () => block(BROKEN) });
     expect([stuck.end.end, stuck.asked.map(({ about }) => about)]).toEqual(['refused', ['program', ...Array.from({ length: MOST_MEND_QUESTIONS.crash }, () => 'crash')]]);
     const doubted = await go({ program: () => block(LONG), look: () => found(1), redo: () => block(LONG) }, { by: 'lead' });
-    expect([doubted.end.end, doubted.asked.filter(({ about }) => about === 'redo').length, doubted.record.ran.length]).toEqual(['in doubt', MOST_MEND_QUESTIONS.redo, 1]);
+    expect([doubted.end.end, doubted.asked.filter(({ about }) => about === 'redo').length, doubted.record.ran.length]).toEqual(['in doubt', 1, 1]);
   });
 
   it('asks for the whole after changes that do not fit only while a question is left', async () => {
-    const { asked, record } = await go({ program: () => block(LONG), look: () => found(1), redo: (nth) => block(nth === 1 ? change('red[:4] = 0', 'red[:4] = 1') : change('not there', 'x')), compare: better }, { by: 'lead' });
-    expect([asked.filter(({ about }) => about === 'redo').length, record.redos.map(({ why }) => why)]).toEqual([2, ['No less speaks against it.', 'No answer was a whole program, or changes that fit.']]);
+    const { asked, record } = await go({ program: () => block(LONG), look: (nth) => (nth <= 2 ? found(1).replace('{"answers": [', '{"answers": [{"q": "edge", "see": "The rim is torn.", "grade": "back", "stage": 1}, ') : found(1)), redo: (nth) => block(nth === 1 ? change('red[:4] = 0', 'red[:4] = 1') : change('not there', 'x')), compare: better }, { by: 'lead' });
+    expect([asked.filter(({ about }) => about === 'redo').length, record.redos.map(({ why }) => why)]).toEqual([2, ['Less speaks against it.', 'No answer was a whole program, or changes that fit.']]);
   });
 
   it('measures one after the other where a look and a comparison go side by side, and counts a look that was broken off', async () => {
@@ -272,7 +280,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect([beside.record.brokeOff, beside.record.redos[0]!.isKept, beside.end.doubts]).toEqual([null, true, ['The red is pale.']]);
     const paid = (signal: AbortSignal): Promise<string> => new Promise((_, fail) => { signal.addEventListener('abort', () => { fail(Object.assign(new Error('Ended.'), { usd: 0.007 })); }, { once: true }); });
     const { record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth, _, signal) => (nth <= 2 ? found(2) : paid(signal)), redo: (nth) => block(TWO.replace('= 90', `= ${nth}`)), compare: () => '{"place": 1, "whole": 1}' }, { redoFor: 'look' });
-    expect(record.answers.filter(({ about }) => about === 'look').map(({ usd }) => usd)).toEqual([0.01, 0.01, 0.007, 0.007, 0.007, 0.007]);
+    expect(record.answers.filter(({ about }) => about === 'look').map(({ usd }) => usd)).toEqual([0.01, 0.01, 0.007, 0.007]);
   });
 
   it('stops where the program wants to look, shows what it put up, and goes on with every name in memory', async () => {
@@ -357,6 +365,8 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     const drawn = await go({ program: () => file("ImageDraw.Draw(page).text((9, 9), 'Fresh today', 'black')"), redo: () => file("ImageDraw.Draw(page).text((9, 9), 'Fresh  today', 'black')"), look: () => fine });
     expect([drawn.end.end, drawn.end.doubts]).toEqual(['in doubt', [expect.stringContaining('page.psd are only pixels') as string]]);
     expect(drawn.words('redo')[0]).toContain('Set each of them with cg.text');
+    // Code is certain of it, so one round in vain is not the last one.
+    expect(drawn.record.redos.map(({ isKept }) => isKept)).toEqual([false, false]);
     expect((await go({ program: () => file("page.paste('red', (20, 20, 60, 60))"), look: () => fine })).end.doubts).toEqual([]);
   });
 

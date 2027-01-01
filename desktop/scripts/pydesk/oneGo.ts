@@ -117,6 +117,12 @@ function worstStage(findings: readonly Finding[], inVain: ReadonlySet<number>): 
   for (const { stage, weight } of findings.filter(moves)) if (stage !== null) by.set(stage, (by.get(stage) ?? 0) + weight);
   return [...by].sort(([a, one], [b, other]) => Number(inVain.has(a)) - Number(inVain.has(b)) || other - one || a - b)[0]?.[0] ?? null;
 }
+/** What two results are held against each other for: what code is certain of, else the first thing of that result of which the most is said. A comparison shows one of several results, and where the fault is not in it, it says nothing. */
+export function mainOf(findings: readonly [Finding, ...Finding[]]): Finding {
+  const [first] = findings, heavy = new Map<number, number>();
+  for (const { picture, weight } of findings) heavy.set(picture, (heavy.get(picture) ?? 0) + weight);
+  return byCode(first) ? first : findings.reduce((main, one) => (heavy.get(one.picture)! > heavy.get(main.picture)! ? one : main));
+}
 const endOf = ({ files, note, ownDoubts }: Made, { findings, notSeen, unseen }: Judged, brokeOff = ''): OneGoEnd => {
   const doubts = [...findings.map(({ why }) => why), ...ownDoubts, unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
   return { end: doubts.length ? 'in doubt' : 'done', files, note, doubts, question: null };
@@ -278,7 +284,8 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     judged = standing.judged;
     const inVain = new Set<number>(), seenCodes = new Set<string>();
     while (used.redo < mendQuestions.redo) {
-      const at = worstStage(judged.findings, inVain);
+      // In 29 saved runs a round came after one in vain, and not one of them was kept. Only what code is certain of is tried once more.
+      const at = worstStage(inVain.size ? judged.findings.filter(byCode) : judged.findings, inVain);
       if (at === null) break;
       const older: Made = best, before: Judged = judged, findings = before.findings.filter((one) => one.stage === at && moves(one)).sort((a, b) => Number(byCode(b)) - Number(byCode(a)) || b.weight - a.weight), left = older.stages[at]!.picture, { length } = older.program;
       const told = (isKept: boolean, why: string): void => { record.redos.push({ stage: at, findings: findings.map((one) => one.why), isKept, why }); if (!isKept) inVain.add(at); };
@@ -293,7 +300,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
       seenCodes.add(code);
       let newer: Made;
       try { newer = await runProgram(next); } catch (error) { if (!(error instanceof Refused)) throw error; told(false, error.message); continue; }
-      const finding = findings[0]!, isCertain = byCode(finding), fresh = isByLook && !isCertain ? await heldBeside(older, newer, finding) : await held(newer), now = fresh.judged;
+      const finding = mainOf(findings as [Finding, ...Finding[]]), isCertain = byCode(finding), fresh = isByLook && !isCertain ? await heldBeside(older, newer, finding) : await held(newer), now = fresh.judged;
       const of = (all: Judged): number => weightOf(isCertain ? all.findings.filter(byCode) : all.findings), isLess = now !== null && now.unseen === null && of(now) < of(before);
       // What code is certain of needs no eye to be better; it is only not to be paid for with a picture that is worse.
       const isKept = isLess && (!isCertain || await eye.compare(wish, older, newer, finding, signal) !== 'worse');
