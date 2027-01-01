@@ -389,15 +389,19 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     const paid = (usd: number): void => { if (consent) consent.allowance.spentUsd += usd; onKeySpent(usd); };
     const looks = consent && byKey && getPlatformHost().askWay ? looksByKey(getPlatformHost().askWay!, purseOf(consent, paid)) : undefined, tells = mends ? besideTheOthers(mends) : send, says = programLive(tells, { who: isWish ? plainName(writer) : null, files: (mends?.base.over ?? over)?.map(({ name }) => name) ?? null, allFiles: isFirstThree ? wish.files!.length : null });
     live = says; takesKey = false;
-    /** The program whose answer spoke of an empty layer: its writer hears of that once. The road may run the same one again for its next step. */
+    /** The programs of this turn; the road may run one again for its next step. Only the first with an empty layer goes back for it, and never the last. */
+    const ran = new Set<string>();
     let emptyIn: string | null = null;
     const run = async (text: string, tools?: ProgramBoxTools, kept?: Parameters<PhotoJob['run']>[2], front?: Front, leftOpen?: BoxStart['leftOpen']): Promise<ProgramBoxOutcome> => {
       isStillOpen();
       // Its layers are read while it runs, and only those of the photo in front can be.
       if (!over && (!photos?.flat || document!.layers.length > 1)) await inFront();
       was.program = text;
+      const mayMend = isWish && ran.add(text).size < PROGRAMS_FOR_A_WISH && (emptyIn ?? text) === text;
       // With the photo tools a run may have been handed stand-ins: only what the road calls finished is.
-      try { const ran = withoutHelpers(await runProgramOver({ port, program: text, front, leftOpen, over, document, record: was.record, ...(over ? {} : { inFront }), finished: tools ? new FinishedFiles() : was.finished, live: () => (signal.aborted ? null : says), isWish, signal, photos: tools ? { tools, flat: photos?.flat ?? null, ...(photos?.beside ? { beside: photos.beside.name } : {}), photo: desk!.photo, ...(kept ? { desk: kept } : {}) } : null }), [wish.words, ...said.map(one => one.said)].join('\n'), [...(over ?? []).map(({ name }) => name), ...(document ? [document.name] : [])]), settled = withoutEmpty(ran, isWish && (emptyIn === null || emptyIn === text), () => { emptyIn = text; }); says.ran(settled); return settled; } catch (error) { says.ran(null); throw error; }
+      try { const wished = [wish.words, ...said.map(one => one.said)].join('\n'), outcome = withoutHelpers(await runProgramOver({ port, program: text, front, leftOpen, over, document, record: was.record, ...(over ? {} : { inFront }), finished: tools ? new FinishedFiles() : was.finished, live: () => (signal.aborted ? null : says), isWish, signal, photos: tools ? { tools, flat: photos?.flat ?? null, ...(photos?.beside ? { beside: photos.beside.name } : {}), photo: desk!.photo, ...(kept ? { desk: kept } : {}) } : null }), wished, [...(over ?? []).map(({ name }) => name), ...(document ? [document.name] : [])]);
+        if (mayMend && outcome.answer?.missing) emptyIn = text;
+        const settled = withoutEmpty(outcome, wished, mayMend); says.ran(settled); return settled; } catch (error) { says.ran(null); throw error; }
     };
     try {
       if (isWish && !ai && !byKey) throw new WriterError('failed');

@@ -96,19 +96,34 @@ it('keeps the open picture drawn in other states than the one that is handed bac
 });
 
 const layers = ({ results }: ProgramBoxOutcome): string[] => results.map(({ name }) => name);
-it('tells the writer once of an empty layer that the answer speaks of, and then the person', async () => {
-  const program = `const doc = await openFile(); doc.add(fill(doc.width, doc.height, '#d9c3a0'), {name: 'Sand ground'}); doc.add(fill(9, 9, 'transparent'), {name: 'Soft shadow'}); doc.saveCopy(); answer({say: 'The ground is sand now. The mug has a soft shadow beneath it.', did: 'done'});`, outcome = await ran(program);
+const SAND = "const doc = await openFile(); doc.add(fill(doc.width, doc.height, '#d9c3a0'), {name: 'Sand ground'});", CLEAR = "fill(9, 9, 'transparent')";
+it.each([
+  ['Soft shadow', 'The mug has a soft shadow.', '', true],
+  ['Soft shadow', 'Done.', 'sand, and a soft shadow', true],
+  ['Glow for the mug', 'The ground is sand now. The colors of the handle are as they were.', '', false],
+  ['Warm light', 'The ground is a light sand now.', '', false],
+  ['Soft shadow', 'The ground is a soft sand now. The handle is cleaner.', 'on sand', false],
+])('sends an empty layer back only when it is named by all of its own words: %s, %s', async (name, say, wished, isNamed) => {
+  const outcome = await ran(`${SAND} doc.add(${CLEAR}, {name: '${name}'}); doc.saveCopy(); answer({say: '${say}', did: 'done'});`);
   expect(layers(outcome)).toEqual(['Sand ground']);
-  expect(() => withoutEmpty(outcome, true)).toThrow(expect.objectContaining({ code: 'program', detail: expect.stringContaining('“Soft shadow”') as unknown }));
-  const said = withoutEmpty(outcome, false).answer!.say;
-  expect([said.startsWith('The ground is sand now.'), said.includes('beneath'), said.includes('“Soft shadow”')]).toEqual([true, false, true]);
-  // Nobody claimed it: it is no mistake to mend.
-  expect(withoutEmpty({ ...outcome, answer: { ...outcome.answer!, say: 'Done.' } }, true).answer!.say).toContain('“Soft shadow”');
+  const back = (): ProgramBoxOutcome => withoutEmpty(outcome, wished, true);
+  if (isNamed) expect(back).toThrow(expect.objectContaining({ code: 'program', detail: expect.stringContaining(`“${name}”`) as unknown })); else expect(back().answer!.say).toContain(say);
+  const told = withoutEmpty(outcome, wished, false).answer!.say;
+  expect([told.startsWith(say), told.includes(`“${name}”`)]).toEqual([true, true]);
+});
+
+it('speaks of no empty layer that was taken out again, or was painted under another name', async () => {
+  for (const [then, left] of [['one.remove()', ['Sand ground']], ["one.name = 'Shade'; one.setPicture(fill(9, 9, '#000000'))", ['Sand ground', 'Shade']]] as const) {
+    const outcome = await ran(`${SAND} const one = doc.add(${CLEAR}, {name: 'Layer 2'}); ${then}; doc.saveCopy(); answer({say: 'Done.', did: 'done'});`);
+    expect([layers(outcome), outcome.answer!.missing]).toEqual([left, undefined]);
+  }
+  const renamed = await ran(`${SAND} doc.add(${CLEAR}, {name: 'Layer 2'}).name = 'Shade'; doc.saveCopy(); answer({say: 'Done.', did: 'done'});`);
+  expect(renamed.answer!.missing).toEqual(['Shade']);
 });
 
 it('goes on quietly where one photo of many has nothing to take away', async () => {
   const outcome = await ran(`for (const [n, has] of [false, true, false].entries()) { const doc = newFile({width: 20, height: 20}); doc.add(fill(20, 20, '#eeeeee'), {name: 'Ground'}); doc.add(has ? fill(3, 3, '#ffffff') : fill(3, 3, 'transparent'), {name: 'Dust'}); savePicture(doc.draw(), 'photo-' + n + '.jpg'); } answer({say: 'The dust is gone from all of them.', did: 'done'});`);
-  expect(withoutEmpty(outcome, true)).toBe(outcome);
+  expect(withoutEmpty(outcome, 'take the dust away', true)).toBe(outcome);
 });
 
 it('refuses layers of which nobody would see anything, and keeps an empty one that was asked for', async () => {

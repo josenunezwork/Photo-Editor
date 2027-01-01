@@ -1,17 +1,16 @@
 /** A layer that came out empty is not there for the person, whatever the answer says of it. */
 import { ProgramBoxError, type ProgramBoxOutcome } from './programBox';
 
-const COPY = { missing: (names: readonly string[]) => `Nothing was painted for ${names.map(name => `“${name}”`).join(', ')}, so it is not in the picture.` };
+const SMALL = new Set('the and for with from under over into onto behind beneath below above around its this that der die das den dem des ein eine und für mit von vor aus auf unter über hinter les des une pour avec sous sur dans los las una con por para del bajo sobre'.split(' '));
 const wordsOf = (text: string): string[] => text.toLowerCase().match(/\p{L}{3,}/gu) ?? [];
+/** All of its own words stand there: “light sand” does not speak of “Warm light”. */
+const speaksOf = (text: string, name: string): boolean => { const there = new Set(wordsOf(text)), own = wordsOf(name).filter(word => !SMALL.has(word)); return own.length > 0 && own.every(word => there.has(word)); };
 
-/** `mayMend`: its writer did not hear of it yet, and `onRefused` notes that they do now. Throws for them when the answer speaks of an empty layer; else the layer is left out, and the answer says so in place of what it claimed. */
-export function withoutEmpty(outcome: ProgramBoxOutcome, mayMend: boolean, onRefused: () => void = () => undefined): ProgramBoxOutcome {
-  const { answer, printed, results } = outcome;
+/** `mayMend`: its writer can still write again, and did not hear of it yet. Throws for them when the wish or the answer names an empty layer; else the answer says that it is not there. */
+export function withoutEmpty(outcome: ProgramBoxOutcome, wished: string, mayMend: boolean): ProgramBoxOutcome {
+  const { answer, printed } = outcome;
   if (answer?.did !== 'done' || !answer.missing?.length) return outcome;
-  // “Mug shadow”: the mug is there.
-  const there = new Set(results.flatMap(one => (one.kind === 'layer' ? wordsOf(one.name) : []))), missing = answer.missing, its = new Set(missing.flatMap(name => { const all = wordsOf(name), own = all.filter(word => !there.has(word)); return own.length ? own : all; }));
-  const claims = (text: string): boolean => wordsOf(text).some(word => its.has(word));
-  if (mayMend && claims(answer.say)) { onRefused(); throw new ProgramBoxError('program', `The answer speaks of ${missing.map(name => `“${name}”`).join(', ')}, but that layer is empty: every pixel of it is clear. Paint it, like change(fill(width, height, 'transparent'), (r, g, b, a, x, y) => [60, 45, 30, 90]), or leave it out and do not speak of it.`, null, printed); }
-  const stands = answer.say.split(/(?<=[.!?])\s+/u).filter(sentence => !claims(sentence));
-  return { ...outcome, answer: { ...answer, say: [...stands, COPY.missing(missing)].join(' ') } };
+  const named = answer.missing.filter(name => speaksOf(wished, name) || speaksOf(answer.say, name)), quoted = (names: readonly string[]): string => names.map(name => `“${name}”`).join(', ');
+  if (mayMend && named.length) throw new ProgramBoxError('program', `The layer ${quoted(named)} is empty: every pixel of it is clear. Paint it, like change(fill(width, height, 'transparent'), (r, g, b, a, x, y) => [60, 45, 30, 90]), or leave it out and do not speak of it.`, null, printed);
+  return { ...outcome, answer: { ...answer, say: `${answer.say} Nothing was painted for ${quoted(answer.missing)}, so it is not in the picture.` } };
 }
