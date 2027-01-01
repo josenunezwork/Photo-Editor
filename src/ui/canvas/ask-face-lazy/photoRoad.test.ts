@@ -90,7 +90,7 @@ it('says who gets what, shows the price before a picture is paid, and pays only 
   const told = await begun([file('a.jpg')]);
   expect(told).toMatch(/close views[\s\S]*Google[\s\S]*await imagine\(/u);
   await until('plans');
-  expect([paint.mock.calls.length, of('plans')[0]!.plan.mostUsd, of('plans')[0]!.plan.gets.includes('Take the hand away'), fake.turns]).toEqual([0, 0.5, true, ['always']]);
+  expect([paint.mock.calls.length, of('plans')[0]!.plan.mostUsd, of('plans')[0]!.plan.withWords?.[0]?.includes('Take the hand away'), fake.turns]).toEqual([0, 0.5, true, ['always']]);
   work!.agree(0.5);
   await until('done');
   expect([paint.mock.calls.length, of('spent').at(-1)?.usd, of('did')[0]!.keeps, of('did')[0]!.doubts, of('done')[0]!.how]).toEqual([1, 0.06, ['a.jpg'], [], 'finished']);
@@ -105,7 +105,8 @@ it('through the person\'s own Antigravity: says so before and on the card, names
   expect(before).not.toMatch(/say yes to a price|see the price first/u);
   await until('plans');
   const { plan } = of('plans')[0]!, card = `${plan.words} ${priceLine(plan)}`;
-  expect(card).toMatch(/Google gets a\.jpg, through your Antigravity sign-in, with these words: .*Take the hand away.*rules and hooks.*doesn’t charge/su);
+  expect(plan.withWords).toEqual([expect.stringContaining('Take the hand away')]);
+  expect(card).toMatch(/Google gets a\.jpg, through your Antigravity sign-in, with the words below.*rules and hooks.*doesn’t charge/su);
   expect(plan.words).toContain('with your Antigravity plan');
   expect(card).not.toMatch(/\$|cents?\b|About/u);
   expect(drawn).not.toHaveBeenCalled();
@@ -191,6 +192,34 @@ it('lays one picture made of the open photo over it, and sends nothing of anothe
   await until('done', 2);
   // Its layer fits no other photo; the picture was paid, so it stays as a file.
   expect([fake.sent.length - asked, of('did').at(-1)!.lines[0], of('did').at(-1)!.keeps]).toEqual([0, CLOSED, ['a-new.jpg']]);
+});
+
+it('keeps price and receiver apart from long words with line breaks, and sends those words as they are', async () => {
+  const long = ['A warm room', 'A cold room'].map(room => Array.from({ length: 30 }, (_, at) => `${room}, line ${String(at)}, with “Sale”.`).join('\n'));
+  fake.says = [`const photo = await readPicture('a.jpg'); savePicture(await imagine(photo, ${JSON.stringify(long[0])}), 'a-1.jpg'); savePicture(await imagine(photo, ${JSON.stringify(long[1])}), 'a-2.jpg'); answer({say: 'Two rooms.'});`];
+  await begun([file('a.jpg')]);
+  await until('plans');
+  const { plan } = of('plans')[0]!, told = priceLine(plan);
+  expect(told).toMatch(/^About .*Google gets a\.jpg/su);
+  expect([told.includes('room'), told.split('\n').length, plan.withWords!.map(one => [one.includes('\n'), one.includes('line 29')])]).toEqual([false, 2, [[false, true], [false, true]]]);
+  work!.agree(plan.mostUsd);
+  await vi.waitFor(() => { expect(paint).toHaveBeenCalledTimes(2); });
+  for (const [at, words] of long.entries()) expect(JSON.stringify(paint.mock.calls[at])).toContain(JSON.stringify(words).slice(1, -1));
+});
+
+it('says at a second price that Back sends the words once more when a picture is paid, and not at the first', async () => {
+  const then = "const photo = await readPicture('a.jpg'); const one = await imagine(photo, 'Take the hand away'); const two = await imagine(one, 'Make the wall blue'); savePicture(two, 'a-new.jpg'); answer({say: 'Both done.'});";
+  fake.says = [then, HAND, HAND];
+  await begun([file('a.jpg')]);
+  await until('plans');
+  expect(work!.sendsAtNo).toBe(false);
+  work!.agree(0.06);
+  await until('plans', 2);
+  const before = fake.sent.length;
+  expect([paint.mock.calls.length, work!.sendsAtNo]).toEqual([1, true]);
+  work!.stop();
+  await until('done');
+  expect([fake.sent.length > before, work!.sendsAtNo]).toEqual([true, false]);
 });
 
 it('sends and pays nothing of a photo that has changed while its price stood there', async () => {
@@ -493,6 +522,7 @@ it('goes the plain way after Not Now: nothing is fetched, and no cut-out is offe
   Object.assign(fake, { isHere: false, says: [CUT, PLAIN, PLAIN] });
   await begun([file('a.jpg')]);
   await until('plans');
+  expect(work!.sendsAtNo).toBe(true);
   work!.goWithout();
   await until('done');
   expect([fake.fetched, (fake.cut as ReturnType<typeof vi.fn>).mock.calls.length, of('plans').length, fake.sent[0]!.includes('await cutOut('), fake.sent[1]!.includes('await cutOut(')]).toEqual([0, 0, 1, true, false]);

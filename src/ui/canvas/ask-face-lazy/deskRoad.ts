@@ -381,7 +381,7 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
   } else if (!refuses(work.words)) void begin(null);
   return {
     get asks() { return now?.rows.asks ?? null; },
-    stillGoes: { to: 'Claude', hasPictures: true },
+    stillGoes: { to: 'Claude', hasPictures: true }, sendsAtNo: false,
     // Neither a price nor an offer is ever put to the person on this road.
     agree: () => undefined, goWithout: () => undefined,
     stop() { if (now) void stopJob(now); },

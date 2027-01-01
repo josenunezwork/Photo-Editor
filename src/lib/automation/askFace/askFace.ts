@@ -38,6 +38,8 @@ export interface AskPlan {
   readonly mostUsd: number;
   /** Who gets what for it. */
   readonly gets: string;
+  /** The words that go with each picture, as long as they are: apart from `gets`, which has to stay in sight. */
+  readonly withWords?: readonly string[];
   /** The things it is about, each with its name: a person can leave one out before paying. */
   readonly places?: readonly AskLivePlace[];
   /** The price in words of its own, where it is not one of pictures. */
@@ -106,6 +108,8 @@ export interface AskRoadRun {
   mendGoes?(doubt: AskFaceDoubt): string | null;
   /** Who gets what `still` sends, by name, and whether pictures go along. */
   readonly stillGoes: { readonly to: string; readonly hasPictures: boolean };
+  /** Whether the no to the plan that stands sends something to them, too, because the work goes on without it. */
+  readonly sendsAtNo: boolean;
   /** What a press that says something more can cost at most with the person's key, in words; missing where it is not paid so. */
   readonly nextPays?: string;
   /** In the click: brings what `waits`, beginning with `started`. Until then nobody throws it away but the person. */
