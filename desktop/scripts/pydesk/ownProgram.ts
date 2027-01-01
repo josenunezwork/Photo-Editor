@@ -12,6 +12,7 @@ import type { DeskTools, Place } from './deskToolsPort';
 import { isRecord } from './frames';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
 import { isNamedStage, stagesOf, type ProgramStage } from './programStages';
+import { takePlain } from './plainFiles';
 import { openPyDesk, type CellResult, type PyDesk } from './pyDesk';
 import { filesIn, savedFor } from './savedFiles';
 
@@ -139,7 +140,13 @@ async function openEye({ env, home, signal, store, tools }: { readonly home: str
       for (const { at, file, scale } of views) { const path = join(home, 'views', `look-${file}`); await copyTo(join(folder, 'views', file), path); seen.push({ path, at, scale }); }
       return { said, why, views: seen };
     },
-    lay: (path, name) => copyTo(path, join(folder, 'given', name)),
+    // A program that still runs may put something else in the place of its own file.
+    lay: async (path, name) => {
+      const to = join(folder, 'given', name);
+      if (!path.startsWith(join(home, 'work/'))) { await copyTo(path, to); return; }
+      const why = await takePlain(path, to, signal);
+      if (why) throw new Error(`${basename(path)} cannot be shown: ${why}.`);
+    },
     close: () => eye.close(),
   };
 }
@@ -243,7 +250,7 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
     // A wish that Claude did in this folder has tries of its own.
     const number = 1 + Math.max(0, ...(await readdir(join(home, 'tries')).catch(() => [])).map((one) => Number(/^try-(\d+)$/u.exec(one)?.[1] ?? 0))), folder = join(home, 'tries', `try-${number}`), work = join(home, 'work');
     const { beside, called, files } = await savedFor(work, finished, note), own = ownFaults(stepsEnd, (picture) => called.get(finished[picture] ?? '') ?? files[0]!, lineOf);
-    for (const file of [...files, ...beside]) await copyTo(join(finished.includes(file) ? join(home, 'result') : work, file), join(folder, file));
+    for (const file of [...files, ...beside]) if (finished.includes(file)) await copyTo(join(home, 'result', file), join(folder, file)); else await takePlain(join(work, file), join(folder, file), signal);
     const made: Omit<OwnTry, 'check'> = { folder, files, beside, note, goals }, whole: OwnTry = { ...made, check: ask.isUnmeasured ? null : await measured(ask, home, `try-${number}`, program, made, own) };
     await lay(`${folder}.json`, whole);
     await save({ tries: number });

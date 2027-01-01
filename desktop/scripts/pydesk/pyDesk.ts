@@ -4,13 +4,14 @@
  * and `work`, the only place where the Python may write. A process that is gone comes back by running the earlier cells again, out of the store.
  */
 import { constants } from 'node:fs';
-import { copyFile, mkdir, open, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { callDigest, deskStore, pictureDigest } from './deskStore';
 import { ToldFailure, type DeskAnswer, type DeskPicture, type DeskTools, type NamedCall, type Place } from './deskToolsPort';
 import { isRecord } from './frames';
 import { startKernel, type CellEnd, type CellLimits, type EndFault, type Kernel, type KernelAnswer, type KernelCall, type OwnFault, type StageLeft, type Stopped } from './kernelProcess';
+import { takePlain } from './plainFiles';
 
 export interface DeskRecord {
   readonly is: 'creative-gates-python-desk'; readonly version: 1;
@@ -112,13 +113,6 @@ async function inTime<T>(work: (signal: AbortSignal) => Promise<T>, stop: AbortS
   try { return await Promise.race([work(signal), ended]); } finally { signal.removeEventListener('abort', leave); }
 }
 
-/** A file that a cell made, never what a link in its place leads to. */
-async function takeOut(from: string, to: string): Promise<boolean> {
-  const file = await open(from, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
-  if (!file) return false;
-  try { if (!(await file.stat()).isFile()) return false; await writeFile(to, await file.readFile()); return true; } finally { await file.close(); }
-}
-
 async function layWhole(path: string, value: object): Promise<void> { await writeFile(`${path}.part`, `${JSON.stringify(value, null, 1)}\n`); await rename(`${path}.part`, path); }
 
 /** A new request, or one that lies in the folder already: that one goes on where it ended. */
@@ -200,7 +194,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
     const { asked, finished, goals, left, look, ms, printed, steps, stepsEnd, stopped, views, why } = await ready.run(cell, code, most, serveInto(calls), isStaged), shown: CellResult['views'][number][] = [], files: string[] = [];
     until.throwIfAborted();
     for (const [n, { jpeg, ...view }] of views.entries()) { const file = `${numbered(cell)}-${n + 1}.jpg`; await writeFile(at('views', file), jpeg); shown.push({ file, ...view }); }
-    for (const name of finished?.files ?? []) if (PLAIN_NAME.test(name) && await takeOut(at('work', name), at('result', name))) files.push(name);
+    for (const name of finished?.files ?? []) if (PLAIN_NAME.test(name) && await takePlain(at('work', name), at('result', name), until) === null) files.push(name);
     const seen = left?.seen ? { file: `${numbered(cell)}-left.jpg`, name: left.seen.name, isMask: left.seen.isMask, width: left.seen.width, height: left.seen.height } : null;
     if (seen) await writeFile(at('views', seen.file), left!.seen!.jpeg);
     const result: CellResult = { cell, ok: !stopped && why === null, stopped, why, printed: cutShort(printed), views: shown, calls, goals, asked, look, finished: finished && { files, note: finished.note }, steps, stepsEnd, ms: Math.round(ms * 100) / 100, limits: most, ...(again ? { again } : {}), ...(backTo === undefined ? {} : { backTo }), ...(left ? { left: { names: left.names, seen } } : {}) };

@@ -196,6 +196,13 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
     });
   });
 
+  /** As a hostile program says it, past the checks of cg. */
+  const forged = (files: readonly string[], note = 'done'): string => `from cg import link\nlink.here().said['finished'] = {'files': ${JSON.stringify(files)}, 'note': ${JSON.stringify(note)}}`;
+  it('waits for no pipe that lies in the place of a result, and follows no link to it', async () => {
+    const one = await desk(), { finished } = await one.run(`import os\nos.mkfifo('result.png'); os.mkdir('folder.png'); os.symlink('../record.json', 'link.png'); cg.save(np.zeros((9, 9, 4), np.uint8), 'good.png')\n${forged(['result.png', 'folder.png', 'link.png', 'gone.png', 'good.png'])}`);
+    expect([finished, readdirSync(join(at, 'request/result'))]).toEqual([{ files: ['good.png'], note: 'done' }, ['good.png']]);
+  });
+
   it('keeps names from cell to cell, and an error tells its line and costs nothing of them', async () => {
     const one = await desk();
     await one.run('n = 20');
