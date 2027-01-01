@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw
 
 from cg.sets import left_now
 
-SEEN, LARGE, LEAST, MOST_NAMES = 480, 1600, 24, 60
+SEEN, LARGE, ROWS, LEAST, MOST_NAMES = 480, 1600, 256, 24, 60
 LOOKS = ('print', 'show')
 
 
@@ -181,21 +181,20 @@ def _large(value, by):
         height, width = value.shape[:2]
         scale = min(1, LARGE / max(height, width))
         size = (max(1, round(width * scale)), max(1, round(height * scale)))
-        whole = np.ascontiguousarray(value if value.dtype in (np.uint8, np.uint16, np.float32, np.float64) else value.astype(np.float32))
-
-        def less(one):
-            return cv2.resize(one, size, interpolation=cv2.INTER_AREA)
-        made = less(whole)
-        if whole.shape[2] == 4:
-            light = made[..., 3:] * (by / 255)
-            made = made[..., :3]
-            if light.min() < 0.998:
-                # Each dot counts as much as it can be seen: the hidden color beside an edge would make a rim.
-                alpha = cv2.extractChannel(whole, 3)
-                made = np.dstack([less(cv2.multiply(cv2.extractChannel(whole, at), alpha, scale=by / 255, dtype=cv2.CV_32F)) for at in range(3)]) + (1 - light) * (255 / by)
-        if made.dtype != np.uint8:
-            made = np.clip(np.nan_to_num(made) * by + 0.5, 0, 255).astype(np.uint8)
-        return _packed(Image.fromarray(np.ascontiguousarray(made)), 88)
+        narrow = np.empty((height, size[0], 3), np.uint8)
+        # Some rows at a time: a copy of all of them would count against the memory of the step, and could end it.
+        for top in range(0, height, ROWS):
+            part = value[top:top + ROWS]
+            if part.dtype != np.uint8:
+                part = np.float32(part)
+                part = cv2.addWeighted(part, by, part, 0, 0, dtype=cv2.CV_8U)
+            part = np.ascontiguousarray(part)
+            if part.shape[2] == 4 and (light := cv2.extractChannel(part, 3)).min() < 255:
+                # On white before it is made smaller: the hidden color beside an edge would make a rim.
+                light = np.float32(light) / 255
+                part = cv2.blendLinear(part, np.full_like(part, 255), light, 1 - light)
+            narrow[top:top + ROWS] = cv2.resize(part, (size[0], len(part)), interpolation=cv2.INTER_AREA)[..., :3]
+        return _packed(Image.fromarray(cv2.resize(narrow, size, interpolation=cv2.INTER_AREA)), 88)
     except Exception:
         return None
 

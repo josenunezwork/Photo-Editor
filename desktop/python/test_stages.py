@@ -4,6 +4,7 @@ import io
 import json
 import os
 import tempfile
+import tracemalloc
 import types
 import unittest
 from unittest import mock
@@ -83,6 +84,14 @@ class Back(unittest.TestCase):
             self.assertEqual(left('photo'), left('photo', None))
         names['photo'] = photo[:200, :480]
         self.assertEqual(len(left('photo', (480, 200))), 1)
+
+    def test_the_picture_for_the_screen_takes_less_memory_than_the_one_it_is_made_of(self):
+        cut = np.zeros((4000, 6000, 4), np.uint8)
+        tracemalloc.start()
+        self.assertEqual(len(what_is_left('cut = 1', {'cut': cut}, (6000, 4000))[1]), 2)
+        taken = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        self.assertLess(taken, cut.nbytes)
 
 
 class InAFolder(unittest.TestCase):

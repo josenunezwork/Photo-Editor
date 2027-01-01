@@ -11,7 +11,7 @@ import type { DeskTools } from './deskToolsPort';
 import { canTestDesk, deskEnv } from './lockedPython';
 import { goInOneGo, mainOf } from './oneGo';
 import { changedBy, programIn, stageIn, stagesOf } from './programStages';
-import { openPyDesk } from './pyDesk';
+import { openPyDesk, type PyDesk } from './pyDesk';
 import { showsOnlyClose, type Finding, type Question } from './resultEye';
 
 const block = (code: string): string => `\`\`\`python\n${code}\n\`\`\``;
@@ -93,7 +93,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     let cuts = 0;
     const { end, record } = await goInOneGo({
       wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, texts, ...(largeFor ? { largeFor } : {}), ...(redoFor ? { redoFor } : {}), ...(mendQuestions ? { mendQuestions } : {}), tools: countingTools(() => { cuts += 1; }), signal: over,
-      ask: async (question, signal) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); const text = await answer(nth, question, signal); return { text: question.about === 'look' && !isRaw ? wholeLook(text) : text, usd: 0.01, ...(by && question.to === 'writer' ? { by } : {}) }; },
+      ask: async (question, signal) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); const text = await answer(nth, question, signal); return { text: question.about === 'look' && !isRaw ? wholeLook(text) : text, usd: 0.01, model: `the ${question.to}`, ...(by && question.to === 'writer' ? { by } : {}) }; },
     });
     /** Cells before which the process had to come back and run earlier stages again. */
     const replays = readdirSync(join(folder, 'cells')).filter((name) => name.endsWith('.json') && 'again' in (JSON.parse(readFileSync(join(folder, 'cells', name), 'utf8')) as object));
@@ -107,6 +107,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect(record.goals).toEqual(['the left half is red']);
     for (const { picture } of record.ran) expect(readFileSync(join(folder, 'views', picture!)).subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
     expect((JSON.parse(readFileSync(join(folder, 'go.json'), 'utf8')) as typeof record).ran.map(({ title }) => title)).toEqual(['open it', 'color it', 'hand it over']);
+    expect((JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8')) as PyDesk['record']).madeBy).toMatchObject({ guide: expect.any(String) as string, models: ['the writer'], tools: ['cutout'] });
   });
 
   it('asks only for the stage that crashed, and runs none before it again', async () => {

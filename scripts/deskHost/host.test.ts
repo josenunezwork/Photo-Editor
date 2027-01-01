@@ -127,14 +127,15 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
   });
 
   it('tells of a wish the picture that each stage leaves, as it comes, small, and the whole one also for the screen, but for a mask, and at the end what its writer wants the person to look at', async () => {
-    const stages = `# stage: open it\nimg = cg.open('cup.jpg')\n# stage: find it\nmask = img[..., 0] > 9\n# stage: see it close\nclose = img[:200]\n# stage: color it\nred = img.copy()\nred[..., 0] = ${RED}\nred[..., 3] = 255\n# stage: hand it over\ncg.finish(red, 'It is red.', 'Red on red is hard to read.')`;
+    const stages = `# stage: open it\nimg = cg.open('cup.jpg')\n# stage: find it\nmask = img[..., 0] > 9\n# stage: see it close\nclose = img[:, :900]\n# stage: color it\nred = img.copy()\nred[..., 0] = ${RED}\nred[..., 3] = 255\n# stage: hand it over\nimport stages\nstages.LARGE = 1700\ncg.finish(red, 'It is red.', 'Red on red is hard to read.')`;
     const host = start('pictures', { ask: (_, { to }) => Promise.resolve({ text: to === 'writer' ? `\`\`\`python\n${stages}\n\`\`\`` : 'I cannot.', usd: 0 }) });
     const job: DeskJob = { is: 'wish', id: program('').id, wish: 'Make it red', photos: ['cup.jpg'], way: 'plan', pays: 'billed', mostUsd: 0 };
-    await begin(host, job, new Uint8Array(600 * 400 * 4).fill(200), [600, 400]);
+    await begin(host, job, new Uint8Array(1700 * 40 * 4).fill(200), [1700, 40]);
     const rows = await read(host, job), at = rows.findIndex(({ is }) => is === 'try'), told = rows.slice(0, at).filter(({ is }) => is === 'view');
     expect(told.map(({ isWhole, name, of }) => [of, name, isWhole])).toEqual([['stage', 'img', true], ['stage', 'close', undefined], ['stage', 'red', true], ['stage', 'red', true]]);
     const sizeOf = async (file: unknown): Promise<readonly number[] | null> => { const taken = await host.door.call('take', { id: job.id, file: file as string }), seen = taken.ok && 'bytes' in taken.value ? onlyPicture(taken.value.bytes) : null; return seen && [seen.width, seen.height]; };
-    expect(await Promise.all(told.map(async ({ file, height, large, width }) => [[width, height], await sizeOf(file), large === undefined ? null : await sizeOf(large)]))).toEqual([[[480, 320], [480, 320], [600, 400]], [[480, 160], [480, 160], null], [[480, 320], [480, 320], [600, 400]], [[480, 320], [480, 320], [600, 400]]]);
+    // The last one is the program's own doing, and too long for a screen.
+    expect(await Promise.all(told.map(async ({ file, height, large, width }) => [[width, height], await sizeOf(file), large === undefined ? null : await sizeOf(large)]))).toEqual([[[480, 11], [480, 11], [1600, 38]], [[480, 21], [480, 21], null], [[480, 11], [480, 11], [1600, 38]], [[480, 11], [480, 11], null]]);
     expect([rows.filter(({ by, is }) => is === 'doubt' && by === 'writer').map(({ why }) => why), (rows.at(-1) as unknown as DeskEndedRow).note]).toEqual([['Red on red is hard to read.'], 'It is red.']);
   });
 

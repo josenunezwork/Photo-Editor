@@ -111,6 +111,15 @@ it('what a stage left is fetched only to be drawn, and what a program put up for
   desk.gone = 'views/2-left-large.jpg';
   await now.onTheWay!();
   expect(desk.calls.slice(-3)).toEqual(['take views/2-left-large.jpg', 'take views/2-left-large.jpg', 'take views/2-left.jpg']);
+  // On a sheet of many files each one is small.
+  const last = now.onTheWay;
+  run.drop();
+  run = deskRun(getPlatformHost().desk!, { words: 'x', given: { photos: [PHOTO] }, isFiles: true, way: 'plan', pays: 'plan', handOver }, hear);
+  await until(() => { expect(job().rows).toEqual([]); });
+  tell(STARTED, view('stage', 'views/3-left.jpg', { isWhole: true, large: 'views/3-left-large.jpg' }));
+  await until(() => { expect([null, last]).not.toContain(now.onTheWay); });
+  await now.onTheWay!();
+  expect(desk.calls.at(-1)).toBe('take views/3-left.jpg');
   vi.unstubAllGlobals();
 });
 
