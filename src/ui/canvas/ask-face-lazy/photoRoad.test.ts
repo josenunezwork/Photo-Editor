@@ -686,8 +686,10 @@ it('writes a wish as a line: the card names the second picture with the numbers,
 it('sets a thing anew on a plain ground where the wish leaves that open, tells it in one line, and the next words have the old size back', async () => {
   const line = "found[1].ground('#ffffff', {open: 'mug'})", lines = (): string => of('did').at(-1)!.lines.join(' ');
   Object.assign(fake, { inLines: true, cut: oneThing, says: [line, line, line] });
-  await begun([file('a.jpg')], true, 'Our mug on a plain white ground');
+  const card = await begun([file('a.jpg')], true, 'Our mug on a plain white ground');
   await until('done');
+  // Its writer is asked, and the card shows that before.
+  for (const text of [card, fake.sent[0]!]) expect(text).toContain('If “mug” names the product');
   expect([fake.left, lines()]).toEqual([[['our', 'mug']], expect.stringContaining('larger and in the middle')]);
   work!.still('keep its size and place', 0);
   await until('done', 2);
@@ -696,7 +698,7 @@ it('sets a thing anew on a plain ground where the wish leaves that open, tells i
   fake.left = [];
   await begun([file('a.jpg'), file('b.jpg')], true, 'Our mug on a plain white ground');
   await until('done', 3);
-  expect(fake.left.filter(Boolean)).toEqual([]);
+  expect([fake.left.filter(Boolean), fake.sent.at(-1)!.includes('They said nothing of size or place')]).toEqual([[], false]);
 });
 it('at the desk, too: asked for its old size it is made from the photo once more, and any other word goes on from what stands', async () => {
   const again = async (next: string): Promise<readonly unknown[]> => {

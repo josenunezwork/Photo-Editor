@@ -49,7 +49,7 @@ export async function runWish({ ask, asks, beside, box, files, front, isAlone, o
   const end = await takeRoad({
     wish, files: names, lists: '', page: kitPage(),
     photo: (name) => Promise.resolve(photos.get(name) ?? null), memory, cutOut: tools.cutOut, ...(tools.clear ? { clear: tools.clear } : {}), imagine: tools.imagine, signal, look: gearOf('claude').look, jpeg, standsOut: tools.cutout,
-    pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length, inLines: IN_LINES, ...inFront },
+    pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length, inLines: IN_LINES, ...inFront, ...(leftOpen ? { leftOpen } : {}) },
     ...inFront, ...(front === 4 ? { shelf: new KeptShelf(new LinesLeft()), ...(recipes ? { recipes } : {}) } : {}),
     agree: () => Promise.resolve(false), onStage,
     ports: { ...macPorts(tools, front), asks, ask },

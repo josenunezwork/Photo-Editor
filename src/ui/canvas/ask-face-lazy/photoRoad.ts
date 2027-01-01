@@ -124,6 +124,11 @@ export { MOST_EDGE } from '@/lib/automation/askChain/shown';
 const mayNumber = (files: readonly File[] | null): boolean => IN_LINES && (files === null || (files.length <= MOST_NUMBERED && files.every(({ name }) => isPicture(name))));
 /** The first question as it is shown before anything is looked for. */
 export const withNumbersTold = (task: ProgramTask, files: readonly File[] | null): ProgramTask => (task.pictures > 0 && mayNumber(files) ? { ...task, pictures: task.pictures + 1, found: COPY.found } : task);
+/** With what the box is told when the wish may leave size and place open. The person's own words alone: what is told around them for the eyes speaks of light and size, too. */
+export function withPlaceLeft(task: ProgramTask, { beside, look: { isMarked } }: Pick<PhotoWay, 'beside' | 'look'>, files: readonly File[] | null): ProgramTask {
+  const isOne = files === null ? !beside : files.length === 1 && isPicture(files[0]!.name), leftOpen = isOne && !isMarked ? leavesPlaceOpen([task.words, ...(task.answers ?? []).map(({ said }) => said)].join('\n')) : null;
+  return leftOpen ? { ...task, leftOpen } : task;
+}
 /** What leaves beside the program's own turns, in words. `hasPictures`: no picture is there to be looked at where only lists were given. */
 export const photoSends = (way: PhotoWay | null, files: readonly File[] | null, hasPictures = true, /** Whether what is hard may be done in steps. */ hasSteps = false, pays: Pays = 'unknown', /** It begins where the wish before it ended. */ goesOn = false): string => [`${COPY[hasPictures ? 'looks' : 'reads'](LOOKER, [...(files?.some(isList) ? [COPY.lists] : []), ...(files?.some(({ name }) => /\.ps[db]$/iu.test(name)) ? [COPY.layers] : [])], pays === 'key' ? COPY.byKey : COPY.bySignIn)}${way?.asks !== undefined && hasPictures && hasSteps ? COPY.steps(LOOKER, pays) : ''}${goesOn ? COPY.goesOn(LOOKER) : ''}`, ...(way && hasPictures && mayNumber(files) ? [COPY.numbers] : []), ...(way?.canPaint ? [way.by ? COPY.drawsByPlan : COPY.draws] : [])].join('\n');
 
@@ -313,11 +318,11 @@ export interface PhotoJob {
 }
 export interface PhotoEnd { readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts: readonly AskFaceDoubt[]; /** For the person, beside what the program says. */ readonly notes: readonly string[]; /** Another size for the canvas. */ readonly frame: { readonly width: number; readonly height: number } | null; /** The new layer holds all there is to be seen. */ readonly hidesPhoto: boolean; /** Nothing at all is changed on the open photo, whatever the program says. */ readonly isSame: boolean; /** The whole picture that the new layer was made of: a file, for when the layer cannot lie there. */ readonly picture: ProgramBoxResult | null; /** The desk broke off, and nobody has looked at this state. */ readonly isUnfinished?: true; /** What the program gave back, before it was laid: two ends with the same one are the same picture. */ readonly ran: ProgramBoxOutcome; /** What stands on the desk with it, for the next wish about it. */ readonly stay?: Stay }
 
-export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: eyes, leftUsd, checkStillOpen, desk, document, files, front: guideFront, hasNext = false, isPlan: isClaudePlan = false, live, look, onDesk, onStands, page, port, project = null, read, ready: isReady, run: runsIt, send, signal, task, way: { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } }, wish }: PhotoJob): Promise<PhotoEnd> {
+export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: eyes, leftUsd, checkStillOpen, desk, document, files, front: guideFront, hasNext = false, isPlan: isClaudePlan = false, live, look, onDesk, onStands, page, port, project = null, read, ready: isReady, run: runsIt, send, signal, task: told, way, wish }: PhotoJob): Promise<PhotoEnd> {
+  const { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } } = way, task = withPlaceLeft(told, way, files), { leftOpen } = task;
   const names = flat === null ? files!.map(({ name }) => name) : [flat, ...(beside ? [beside.name] : [])], own = flat === null ? null : await desk.photo(flat), isPlan = by !== undefined, ports = await photoPorts(canPaint, by, asks, eyes), memory = desk.memory ? goingOn(desk.memory) : newMemory();
   warmCutter(signal);
-  /** The person's own words alone: what is told around them for the eyes speaks of light and size, too. */
-  const leftOpen = names.length === 1 && isPicture(names[0]!) && !isMarked ? leavesPlaceOpen([task.words, ...(task.answers ?? []).map(({ said }) => said)].join('\n')) : null, runs: typeof runsIt = (text, tools, kept, front) => runsIt(text, tools, kept, front, leftOpen ?? undefined);
+  const runs: typeof runsIt = (text, tools, kept, front) => runsIt(text, tools, kept, front, leftOpen);
   const lists = await listsIn(files ?? []), before = new Set(memory.steps.values());
   /** Said when the usual model does what the strongest should have done. */
   const wentOn: string[] = [], strongest = openStrongest((words) => { wentOn.push(words); send({ kind: 'saying', words }); }), write: RoadJob['write'] = (prompt, shown, who, stop) => ask(prompt, shown, stop, who);
