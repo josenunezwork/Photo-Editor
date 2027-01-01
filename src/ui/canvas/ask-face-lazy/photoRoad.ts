@@ -207,10 +207,11 @@ function paidPicture(outcome: ProgramBoxOutcome, steps: readonly Step[], flat: s
 const bitmap = ({ data, height, width }: Pixels) => (): Promise<ImageBitmap> => createImageBitmap(new ImageData(new Uint8ClampedArray(data), width, height));
 /** Whether anybody looked at a finished picture: a remark on a given photo that has none is no look. */
 const isLooked = (looks: readonly Looked[], given: readonly string[]): boolean => looks.some(({ name }) => name !== '' && !given.includes(name));
+const placeOn = (name: string, { bottom, left, right, top }: Box, results: readonly ProgramBoxResult[]): Pick<AskFaceDoubt, 'on'> => { const one = results.find((made): made is Picture => made.kind === 'picture' && made.name === name); return one ? { on: { box: { left, top, width: right - left, height: bottom - top }, width: one.width, height: one.height } } : {}; };
 /** Each under the name of the photo it was made of. `lies`: the picture that lies on the open photo as it is, so a place in it is a place there. */
 function doubtsOf(looks: readonly Looked[], results: readonly ProgramBoxResult[], given: readonly string[], made: readonly string[], lies: string | null): AskFaceDoubt[] {
   const from = sourcesOf(results, given), all = looks.flatMap(({ doubts, name }): AskFaceDoubt[] => (doubts === null ? [{ name: from(name) ?? name, why: COPY.nobody }] : doubts.map(({ place, why }) => ({
-    name: from(name) ?? name, why, ...(place ? { picture: bitmap(place.now), ...(place.before ? { before: bitmap(place.before) } : {}), ...(name === lies ? { box: { left: place.box.left, top: place.box.top, width: place.box.right - place.box.left, height: place.box.bottom - place.box.top } } : {}) } : {}),
+    name: from(name) ?? name, why, ...(place ? { picture: bitmap(place.now), ...(place.before ? { before: bitmap(place.before) } : {}), ...(name === lies ? { box: { left: place.box.left, top: place.box.top, width: place.box.right - place.box.left, height: place.box.bottom - place.box.top } } : lies === null ? placeOn(name, place.box, results) : {}) } : {}),
   }))));
   // A photo of which nothing was made has a doubt, too, and is no picture that somebody looked at.
   const seen = new Set(looks.map(({ name }) => name)), unseen = isLooked(looks, given) ? made.filter((name) => !seen.has(name)) : [];
@@ -293,6 +294,8 @@ export interface PhotoJob {
   /** The front that `page` is written for; without a word 3. */
   readonly front?: Front;
   readonly files: readonly File[] | null;
+  /** One photo of a set is made again: its size and place are those of the set, whatever the words leave open. */
+  readonly isOneOfSet?: boolean;
   readonly look: WriterGear['look'];
   readonly port: ProgramBoxPort;
   readonly ask: AskWriter;
@@ -318,8 +321,8 @@ export interface PhotoJob {
 }
 export interface PhotoEnd { readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts: readonly AskFaceDoubt[]; /** For the person, beside what the program says. */ readonly notes: readonly string[]; /** Another size for the canvas. */ readonly frame: { readonly width: number; readonly height: number } | null; /** The new layer holds all there is to be seen. */ readonly hidesPhoto: boolean; /** Nothing at all is changed on the open photo, whatever the program says. */ readonly isSame: boolean; /** The whole picture that the new layer was made of: a file, for when the layer cannot lie there. */ readonly picture: ProgramBoxResult | null; /** The desk broke off, and nobody has looked at this state. */ readonly isUnfinished?: true; /** What the program gave back, before it was laid: two ends with the same one are the same picture. */ readonly ran: ProgramBoxOutcome; /** What stands on the desk with it, for the next wish about it. */ readonly stay?: Stay }
 
-export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: eyes, leftUsd, checkStillOpen, desk, document, files, front: guideFront, hasNext = false, isPlan: isClaudePlan = false, live, look, onDesk, onStands, page, port, project = null, read, ready: isReady, run: runsIt, send, signal, task: told, way, wish }: PhotoJob): Promise<PhotoEnd> {
-  const { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } } = way, task = withPlaceLeft(told, way, files), { leftOpen } = task;
+export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: eyes, leftUsd, checkStillOpen, desk, document, files, front: guideFront, hasNext = false, isOneOfSet = false, isPlan: isClaudePlan = false, live, look, onDesk, onStands, page, port, project = null, read, ready: isReady, run: runsIt, send, signal, task: told, way, wish }: PhotoJob): Promise<PhotoEnd> {
+  const { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } } = way, task = isOneOfSet ? told : withPlaceLeft(told, way, files), { leftOpen } = task;
   const names = flat === null ? files!.map(({ name }) => name) : [flat, ...(beside ? [beside.name] : [])], own = flat === null ? null : await desk.photo(flat), isPlan = by !== undefined, ports = await photoPorts(canPaint, by, asks, eyes), memory = desk.memory ? goingOn(desk.memory) : newMemory();
   warmCutter(signal);
   const runs: typeof runsIt = (text, tools, kept, front) => runsIt(text, tools, kept, front, leftOpen);

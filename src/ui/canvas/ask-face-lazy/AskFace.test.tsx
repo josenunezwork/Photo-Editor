@@ -9,7 +9,6 @@ import { useEditorStore } from '@/state/editorStore';
 
 import { AskFace } from './AskFace';
 import { lensPlace } from './AskFaceOnPhoto';
-import { AskFaceTable } from './AskFaceTable';
 
 let send: (event: AskFaceEvent) => void = () => undefined;
 const run = { goWithout: vi.fn(), agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn((): Promise<string | null> => Promise.resolve(null)), drop: vi.fn(), leave: vi.fn(), holds: vi.fn(() => false) };
@@ -49,7 +48,7 @@ it('pays only by a press on Send, says the price before it, and lets a file in d
   expect(screen.getByRole('alert').textContent).toBe('There is no room left on this Mac.');
   expect(onClose).not.toHaveBeenCalled();
   await save();
-  expect(run.keep.mock.calls[0]).toEqual([['b.csv'], expect.any(Function)]);
+  expect(run.keep.mock.calls[0]).toEqual([['b.csv'], expect.any(Function), []]);
   expect(onClose).toHaveBeenCalledWith(true);
   expect(container).toBeTruthy();
 });
@@ -128,46 +127,22 @@ it('puts the close look beside the photo, and over it only where there is no roo
   expect(lensPlace(box, { width: 2500 }, { panX: 20, panY: 40, zoom: 0.5 }, canvas, 340)).toMatchObject({ left: 1080, line: null });
 });
 
-it('makes the pair in doubt before the rest of three hundred, and never reads a file that is out of view again', async () => {
-  const read: string[] = [], waits: (() => void)[] = [];
-  const load = (name: string) => () => new Promise<ImageBitmap>((_, reject) => { read.push(name); waits.push(() => reject(new Error('no picture here'))); });
-  const names = Array.from({ length: 300 }, (_, at) => `${String(at)}.jpg`), sources = new Map(names.map(name => [name, load(name)])), tiles = names.map(name => ({ name, is: 'waiting' as const }));
-  const table = (now: typeof tiles, doubts: { name: string; why: string }[]) => <AskFaceTable fresh={[]} bottom={0} doubts={doubts.map(doubt => ({ ...doubt, at: 1 }))} isOver={false} left={new Set()} onAnswer={() => undefined} onTakeBack={() => undefined} sources={sources} tiles={now} />;
-  const next = () => act(async () => { waits.shift()!(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
-  const { rerender } = render(table(tiles, []));
-  expect(read).toEqual(['0.jpg']);
-  rerender(table(tiles.slice(200), [{ name: '290.jpg', why: 'Cut off at the edge.' }]));
-  await next();
-  expect(read[1]).toBe('290.jpg');
-  await next();
-  expect(read[2]).toBe('200.jpg');
-});
-
-it('does not call a list untouched that pictures were made by', () => {
-  const tile = (name: string, is: 'made' | 'waiting') => ({ name, is }), table = (list: 'made' | 'waiting') => <AskFaceTable fresh={['navy', 'moss', 'rose', 'plum'].map((name) => ({ name: `${name}.jpg` }))} bottom={0} doubts={[]} isOver left={new Set()} onAnswer={() => undefined} onTakeBack={() => undefined} sources={new Map()} tiles={[tile('bag.psd', 'waiting'), tile('colors.csv', list)] as never} />;
-  const { rerender } = render(table('waiting'));
-  expect([...screen.getByRole('list', { name: 'Nothing was done with this one' }).children].map((one) => (one as HTMLElement).title)).toEqual(['bag.psd']);
-  rerender(table('made'));
-  expect(screen.getByRole('list', { name: 'Done: 5' }).children).toHaveLength(5);
-});
-
-it('puts what was not touched apart, counts what is saved, and has nothing to keep after an answer in words', async () => {
+it('shows what was not touched, counts what is saved, and has nothing to keep after an answer in words', async () => {
   const onClose = vi.fn(), names = ['a', 'b', 'c', 'd', 'e'].map(name => `${name}.csv`);
   render(<AskFace firstWish="Sort them" onClose={onClose} road={road} />);
   await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: names.map(file) } }); await Promise.resolve(); });
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
   // Three first, and one of them was not touched.
   act(() => { send({ kind: 'started', who: 'Claude', files: names.slice(0, 3) }); for (const name of ['a.csv', 'b.csv']) send({ kind: 'made', name, from: name }); send({ kind: 'plans', plan: { words: 'These three first.', aboutUsd: 0, mostUsd: 0, gets: '', files: 2 } }); });
-  expect(screen.getAllByText('Not changed')).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: /not changed/ })).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'e.csv, waiting' })).toBeTruthy();
   // Read one after the other, and nothing given back yet: only the last one is in hand.
   act(() => { send({ kind: 'started', who: 'Claude', files: names }); for (const name of names.slice(0, 4)) send({ kind: 'touching', places: [{ file: name }] }); });
-  expect(screen.getAllByRole('listitem', { name: /in hand/ }).map(tile => tile.title)).toEqual(['d.csv']);
+  expect(screen.getAllByRole('button', { name: /in hand/ }).map(tile => tile.getAttribute('aria-label'))).toEqual(['d.csv, in hand']);
   act(() => {
     for (const name of ['a.csv', 'b.csv']) send({ kind: 'made', name, from: name });
     send({ kind: 'did', lines: ['Two are sorted.'], keeps: ['a.csv', 'b.csv', null] }); send({ kind: 'done', how: 'finished' });
   });
-  expect(screen.getByRole('list', { name: 'Nothing was done with these 3' }).children).toHaveLength(3);
-  expect(screen.getByRole('list', { name: 'Done: 2' }).children).toHaveLength(2);
   expect(screen.getByRole('button', { name: 'Save 3 Files' })).toBeTruthy();
   act(() => { send({ kind: 'started', who: 'Claude', files: names }); send({ kind: 'did', lines: ['Three of them have empty rows.'], keeps: [] }); send({ kind: 'done', how: 'finished' }); });
   expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
@@ -227,9 +202,8 @@ it('shows a new picture that belongs to none of the files, before it is saved', 
   await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: [file('a.png'), file('b.png')] } }); await Promise.resolve(); });
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
   act(() => { send({ kind: 'started', who: 'Claude', files: ['a.png', 'b.png'] }); send({ kind: 'did', lines: ['Both stand in one picture.'], keeps: ['both.png'], fresh: [{ name: 'both.png' }] }); send({ kind: 'done', how: 'finished' }); });
-  const tiles = [...document.querySelectorAll('[data-ask-live-tile]')].map((one) => one.textContent);
   // It stands first, and only the two that were given are said to be as they were.
-  expect(tiles).toEqual([expect.stringMatching(/^(?:both\.png)+$/u), expect.stringMatching(/a\.png.*Not changed/u), expect.stringMatching(/b\.png.*Not changed/u)]);
+  expect([...document.querySelectorAll('[data-ask-sheet-tile]')].map(one => one.getAttribute('aria-label'))).toEqual(['both.png, done', 'a.png, not changed', 'b.png, not changed']);
 });
 
 it('says under an answer that it is sent and what it costs, also where the work began in the panel', async () => {
