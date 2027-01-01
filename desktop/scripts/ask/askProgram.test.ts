@@ -16,7 +16,7 @@ import type { Asker } from './askAskers';
 import { lockOut } from './askHandOver';
 import type { Counts } from './askHands';
 import { standIn, stateOf, type StandIn } from './askHands.harness';
-import { forTerminal } from './askPlain';
+import { forTerminal, rowText, withoutPlaces } from './askPlain';
 import { PROGRAM_HEAD } from './askProgramGuide';
 import { askPython } from './askPython';
 import { askedIn, Sentence } from './askWords';
@@ -204,6 +204,19 @@ it('takes over the lock of a process that is gone, also where its number belongs
   expect([await refused(lockOut(join(here, 'out'))), readdirSync(locks).length]).toEqual([expect.stringMatching(/^Another run/u), 1]);
   await release();
   expect(readdirSync(locks)).toEqual([]);
+});
+
+it('shows nothing that moves in a terminal, and names no folder of this Mac', () => {
+  expect(forTerminal('\u001b[31mred\u001b[0m\u009b2J\tone\rtwo\r\nthree\u0007\u202e \u{1f469}\u200d\u{1f4bb}')).toBe('red one\ntwo\nthree \u{1f469}\u200d\u{1f4bb}');
+  expect(forTerminal('a'.repeat(9000)).length).toBeLessThan(4100);
+  const row = { name: 'a\u001b\u009b\u202e\n.png' };
+  expect([/[\p{Cc}\p{Cf}]/u.test(rowText(row)), JSON.parse(rowText(row))]).toEqual([false, row]);
+  const shop = '/Volumes/Anna B/My Shop/out.v2', hidden = (text: string): string => withoutPlaces(text, [shop, `${homedir()}/Shop`]);
+  for (const [text, left] of [
+    [`${shop}/.ask/python/work/a b.png`, '.ask/python/work/a b.png'], [`in ${shop}.`, 'in a folder.'], ["[PosixPath('/Volumes/Anna B/My Shop'), PosixPath('/Volumes/Anna B')]", "[PosixPath('a folder'), PosixPath('a folder')]"],
+    ['na B/My Shop/out.v2/x.png and more', 'x.png and more'], [`'${homedir()}/Other Shop/list of "all".csv'`, `'Other Shop/list of "all".csv'`.replace('Other Shop/', '')], ['/Users/some.body and /Users/some/My Files/b.png, ~/Old/c.png', 'a folder and b.png, c.png'],
+    ['file:///Users/some/My%20Mug.png', 'My Mug.png'], ['https://a.shop/home/x.png, 3/4 and 12/31/2026', 'https://a.shop/home/x.png, 3/4 and 12/31/2026'],
+  ] as const) expect([text, hidden(text)]).toEqual([text, left]);
 });
 
 it('takes a program of one’s own only with what goes with it', () => {
