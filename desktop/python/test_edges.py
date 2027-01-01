@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 import cg
-from cg import edges
+from cg import edges, shadows
 
 RED, GREEN = (200, 40, 30), (40, 160, 60)
 
@@ -92,6 +92,8 @@ class Edges(unittest.TestCase):
         np.testing.assert_allclose(cut.mask, given, atol=0.002)
         # The finer rim comes nearer to the hairs as they were drawn.
         self.assertLess(np.abs(cut.soft.mask - hairs).mean(), 0.5 * np.abs(given - hairs).mean())
+        # The cut that cg.shadow makes for itself is in nobody's hands.
+        self.assertNotIn('.soft', quietly(lambda: shadows._cut_of(mixed(hairs), given, given.shape, True))[1])
 
     def test_single_hairs_drawn_crisp_are_fur_too_and_a_clean_line_is_none_at_any_size(self):
         # One cut-out model draws a haze over fur and another one its hairs, with hardly a pixel between all and nothing.

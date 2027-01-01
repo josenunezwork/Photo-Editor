@@ -117,6 +117,16 @@ def _asked(tool, img, args):
     return said['value'], [np.frombuffer(one, np.uint8).reshape(height, width).astype(np.float32) / 255 for one in blocks]
 
 
+_said = set()
+
+
+def _once(line):
+    """What is so on this Mac whatever is cut out: a program hears it at its first cut."""
+    if line and line not in _said:
+        _said.add(line)
+        print(f'cg.cutout: {line}')
+
+
 def _words(words):
     if words is not None and (not isinstance(words, str) or not words.strip() or len(words) > MOST_WORDS):
         raise WrongCall(f'words are a short text such as "the mug", not {words!r}.')
@@ -139,11 +149,19 @@ def find(img, words=None):
 @told
 def cutout(img, words=None, box=None, mask=None):
     """cg.cutout(img, words=None, box=None, mask=None) -> the thing on clear ground, as large as img, with .mask, .box and .sure. box goes round all of the thing; mask is one of your own.
-    .is_soft: fur or hair; then .soft is a second cut-out with a finer rim, not always the better: look at both.
+    .is_soft: a soft edge, as of fur or hair; then .soft is a second cut-out with a finer rim, not always the better: look at both.
 
     It is a picture (height, width, 4), RGBA, uint8, the old ground's color taken out of its rim. cg.cutout(img) takes what stands out, cg.cutout(img, box=(x0, y0, x1, y1)) the thing in that place.
     cg.lay(cut, ground) lays it on a new ground. cut.mask is float 0 to 1, and whatever asks for a mask takes the cut-out, too.
     It has .ok and .why. Where .ok or .sure is False, look before you act: cg.show(img, over=cut, at=cut.box)."""
+    made = cut_out(img, words, box, mask)
+    if made.is_soft:
+        print(f'cg.cutout: {edges.soft_share(made._of[1]):.0%} of the edge is soft, as at fur or hair or where the cut-out was in doubt. .soft has a finer rim: look at both.')
+    return made
+
+
+def cut_out(img, words=None, box=None, mask=None):
+    """cg.cutout for another tool, whose program never sees this cut and can look at no finer rim of it."""
     img = picture(img)
     size = img.shape[:2]
     if mask is not None:
@@ -160,6 +178,7 @@ def cutout(img, words=None, box=None, mask=None):
                                 f'For its part in the box alone: part = np.zeros_like(mask); part[{y0}:{y1}, {x0}:{x1}] = mask[{y0}:{y1}, {x0}:{x1}]; cg.cutout(img, mask=part).')
     else:
         value, masks = _asked('cutout', img, {'words': _words(words), 'box': None if box is None else place(box, size)})
+        _once(value.get('lacks'))
         if not masks:
             raise NothingFound(value['why'])
         whole, sure, why = masks[0], value['sure'], value['why']
@@ -193,6 +212,4 @@ def cutout(img, words=None, box=None, mask=None):
         if one.kind == 'aside':
             made.why = f'{made.why} {one.why}'.strip()
             print(f'cg.cutout: {one.why}')
-    if made.is_soft:
-        print(f'cg.cutout: {soft:.0%} of the edge is soft, like fur or hair. .soft has a finer rim: look at both.')
     return made

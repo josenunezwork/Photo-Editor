@@ -12,7 +12,7 @@ from .known_cuts import is_cut_off
 from .laying import _mixed, lay, say_if_round
 from .pictures import mask as held
 from .pictures import picture
-from .seeing import NothingFound, cutout
+from .seeing import NothingFound, cut_out
 from .told import WrongCall, told
 from .whose import whose
 
@@ -189,7 +189,7 @@ def _cut_of(img, mask, size, is_from_img):
     cover = held(mask, size)
     if not is_from_img:
         return mask, cover
-    cut = cutout(img, mask=cover)
+    cut = cut_out(img, mask=cover)
     # The program never saw this one, so nothing that it gives later came from it.
     changes.forget_last_cut()
     return cut, cover

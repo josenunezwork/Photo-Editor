@@ -11,3 +11,5 @@ const pinned = (name: string, { byteLength, sha256 }: PinnedFile, ending: string
 export const strongCutterAt = (): readonly [runtime: FileAt, model: FileAt] => [pinned('onnx-runtime-jspi', STRONG_RUNTIME_FILE, 'wasm'), pinned('birefnet-v2-lite', STRONG_MODEL_FILE, 'onnx')];
 /** Asked before each call: they may be brought in the middle of a wish. */
 export const isStrongCutterHere = (): boolean => strongCutterAt().every(({ byteLength, path }) => { try { return statSync(path).size === byteLength; } catch { return false; } });
+/** For whoever has the smaller one alone. It is the cure for no single doubt, so it is said once and apart from them; empty where both are here. */
+export const onlySmallerCutter = (): string => (isStrongCutterHere() ? '' : `This Mac has only the smaller of the app’s two cut-out models. The stronger one gets more things right, above all fur, hair and thin parts: \`npm run desk:models\` brings it (${Math.round(strongCutterAt().reduce((sum, { byteLength }) => sum + byteLength, 0) / 1_000_000).toString()} MB, once) and asks first.`);

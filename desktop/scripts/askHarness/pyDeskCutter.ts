@@ -30,7 +30,7 @@ const LARGE = 0.03, TOLD = 4;
 /** From so many pixels on a photo itself takes gigabytes, here and in Python: the models give theirs back before the program goes on. They come again in a second or two. */
 const LARGE_PHOTO = 24_000_000;
 const SMALLER = 'It was made with the smaller cut-out model, for the stronger one did not answer this time.', ALONE = 'It was made without the finder that goes by words, for that one did not answer this time: a part of it may be missing.';
-const NOBODY_LOOKED = 'Nobody looked for a part that may be missing: that takes 12 GB of free memory.', BETTER = 'With the stronger cut-out model of the app such a cut often comes out better: `npm run desk:models` brings it to this Mac.';
+const NOBODY_LOOKED = 'Nobody looked for a part that may be missing: that takes 12 GB of free memory.';
 
 type Find = (photo: Pixels, signal: AbortSignal) => Promise<Uint8Array>;
 export interface CutAsked {
@@ -95,7 +95,7 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
   };
   const done = ({ cover, cut, doubt, isAlone, isRefused, isSure, isUsual }: One, more: readonly string[] = []): DeskCut => {
     const isSmaller = isBroken && isUsual;
-    return { cover, made: cut, doubt: [isSmaller ? SMALLER : '', isAlone ? ALONE : '', doubt, ...more, !isSure && !isBroken && !isStrongCutterHere() ? BETTER : ''].filter(Boolean).join(' '), isRefused, isSure: isSure && !isSmaller && !isAlone, isPassing: isBroken || isAlone };
+    return { cover, made: cut, doubt: [isSmaller ? SMALLER : '', isAlone ? ALONE : '', doubt, ...more].filter(Boolean).join(' '), isRefused, isSure: isSure && !isSmaller && !isAlone, isPassing: isBroken || isAlone };
   };
   const only = (one: One | null): One => { if (!one) throw new ToldFailure('The cut-out model is not on this Mac.'); return one; };
   /** What our own page holds counts as free: it goes before SAM comes. */
