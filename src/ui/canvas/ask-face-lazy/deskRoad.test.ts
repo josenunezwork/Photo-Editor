@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { nextAskFace, NOTHING_ASKED, type AskFaceEvent, type AskFaceNow, type AskSends } from '@/lib/automation/askFace/askFace';
-import { OTHER_SIGN_IN } from '@/lib/automation/askWay/signIn';
+import { OTHER_SIGN_IN, OTHER_SIGN_IN_LATER, SIGN_IN_COST } from '@/lib/automation/askWay/signIn';
 import { isDeskJobOver, isDeskRow, type AnyDeskRow, type DeskJob, type DeskRow } from '@/lib/deskWire';
 import { isDeskJob } from '@/lib/platform/host/desktopBridgeContract';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -135,6 +135,16 @@ it.each([{ is: 'stopped', by: 'trouble', why: `${OTHER_SIGN_IN}.` }, { ...ENDED,
   await until(() => { expect(desk.calls).toContain('start'); });
   tell(STARTED, row);
   await until(() => { expect([anew, now.phase]).toEqual([[`${OTHER_SIGN_IN}.`], 'say']); });
+});
+
+it.each(['plan', 'billed'] as const)('where the sign-in changed after an answer, the new card says that no more was sent and what the earlier answers cost: %s', async (paidBy) => {
+  desk.paidBy = paidBy;
+  const anew: string[] = [], road = deskRoad(handOver);
+  await road.sends(null, signal());
+  run = road.begin({ words: 'A white ground', files: null, pictures: true }, (event) => { if (event.kind === 'card anew') anew.push(event.why); }) as DeskRoadRun;
+  await until(() => { expect(desk.calls).toContain('start'); });
+  tell(STARTED, step('Writing the program', { does: 'write' }), { is: 'spent', way: 'plan', usd: 0, answers: 1 }, { is: 'stopped', by: 'trouble', why: `${OTHER_SIGN_IN}.` });
+  await until(() => { expect(anew).toEqual([`${OTHER_SIGN_IN_LATER}. 1 answer came before that. ${SIGN_IN_COST[paidBy]}`]); });
 });
 
 it.each([['plan', 'It may still have used your Claude plan'], ['billed', 'it may still have cost something'], [undefined, 'it may still have cost something']] as const)('Stop while Claude is asked says that it may have cost something: %s', async (paidBy, words) => {

@@ -6,7 +6,7 @@
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { isHardWish, openStrongest, strongestFirst, type Strongest } from '@/lib/automation/askDesk/whoLeads';
 import { isKeyModel, KEY_TROUBLE_COPY, type KeyModel } from '@/lib/automation/askWay/askWay';
-import { OTHER_SIGN_IN, SIGN_IN_COPY, SIGN_IN_MAY_HAVE_COST, unlessPlan, type SignIn } from '@/lib/automation/askWay/signIn';
+import { OTHER_SIGN_IN, OTHER_SIGN_IN_LATER, SIGN_IN_COPY, SIGN_IN_MAY_HAVE_COST, unlessPlan, type SignIn } from '@/lib/automation/askWay/signIn';
 import { usedUpWords } from '@/lib/automation/askWay/usedUp';
 import { nextOf, WriterError, type WriterTrouble } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
@@ -29,26 +29,29 @@ const COPY = {
   upTo: (usd: number) => `It may still have cost up to ${moneyText(usd)} on your API key.`,
 } as const;
 
-/** What one wish knows from question to question. */
-export interface WishSoFar { readonly strongest: Strongest; asked: number }
-export const openWish = (): WishSoFar => ({ strongest: openStrongest(() => undefined), asked: 0 });
+/** What one wish knows from question to question. `sent`: how often something of it went to Claude, which is twice for a question that the strongest model left open. */
+export interface WishSoFar { readonly strongest: Strongest; asked: number; sent: number }
+export const openWish = (): WishSoFar => ({ strongest: openStrongest(() => undefined), asked: 0, sent: 0 });
 
 type Account = Pick<DesktopAccountCli, 'installed' | 'paidBy' | 'signedIn'>;
 export const isAsSaid = ({ pays }: Pick<DeskWishJob, 'pays'>, { paidBy }: Account): boolean => pays === (paidBy === 'plan' ? paidBy : unlessPlan(paidBy));
-/** Throws where nothing may go over the signed-in command: what pays is not what the card named, an amount could not be kept, or Claude was asked too often. The host counts as well and says it sooner; here a host that counts wrong ends. */
-export function checkSignIn(job: Pick<DeskWishJob, 'mostUsd' | 'pays'>, so: WishSoFar, account: Account): void {
+/** Throws where nothing may go over the signed-in command: what pays is not what the card named, or an amount could not be kept. */
+export function checkSignIn(job: Pick<DeskWishJob, 'mostUsd' | 'pays'>, { sent }: Pick<WishSoFar, 'sent'>, account: Account): void {
   const { installed, paidBy, signedIn } = account;
   if (!installed) throw new NoDeskAnswer(COPY.none);
   if (signedIn === 'no') throw new NoDeskAnswer(COPY.out);
-  if (!isAsSaid(job, account)) throw new NoDeskAnswer(`${OTHER_SIGN_IN}.`);
+  if (!isAsSaid(job, account)) throw new NoDeskAnswer(`${sent > 0 ? OTHER_SIGN_IN_LATER : OTHER_SIGN_IN}.`);
   if (paidBy !== 'plan' && job.mostUsd > 0) throw new NoDeskAnswer(COPY.notHeld(SIGN_IN_COPY.pays[unlessPlan(paidBy)]));
+}
+/** Throws where Claude was asked too often. The host counts as well and says it sooner; here a host that counts wrong ends. */
+export function countQuestion(so: WishSoFar): void {
   if (so.asked >= QUESTIONS_A_WISH.most) throw new NoDeskAnswer(`${TOO_MANY_QUESTIONS}.`);
   so.asked += 1;
 }
 
 /** `send` throws an error with a code of the bridge. */
 export async function answerBySignIn({ paidBy, so, to, wish }: { readonly to: 'writer' | 'eye'; readonly wish: string; readonly paidBy: SignIn | undefined; readonly so: WishSoFar }, send: (asked: AskedOf, signal: AbortSignal) => Promise<string>, signal: AbortSignal): Promise<ModelAnswer> {
-  const sent = (asked: AskedOf): Promise<string> => send(asked, signal).catch((error: unknown) => { throw asWriterError(error); });
+  const sent = (asked: AskedOf): Promise<string> => send(asked, signal).catch((error: unknown) => { throw error instanceof NoDeskAnswer ? error : asWriterError(error); });
   try {
     if (to === 'eye') return { text: await sent(EYE), usd: 0, by: 'small' };
     const usual = gearOf('claude').model!, strongest = nextOf({ id: 'claude', ...(paidBy ? { paidBy } : {}) })?.model;
@@ -58,6 +61,7 @@ export async function answerBySignIn({ paidBy, so, to, wish }: { readonly to: 'w
     return { text, usd: 0, by };
   } catch (error) {
     signal.throwIfAborted();
+    if (error instanceof NoDeskAnswer) throw error;
     throw new NoDeskAnswer(signInTrouble(error, paidBy));
   }
 }
@@ -78,4 +82,4 @@ export async function answerByKey(to: 'writer' | 'eye', ask: (asked: AskedOf<Key
   throw new NoDeskAnswer([KEY_TROUBLE_COPY[said.why], ...(said.usd > 0 ? [COPY.upTo(said.usd)] : [])].join(' '), said.usd);
 }
 
-export { OTHER_SIGN_IN };
+export { OTHER_SIGN_IN, OTHER_SIGN_IN_LATER };

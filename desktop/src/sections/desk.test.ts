@@ -17,7 +17,7 @@ vi.mock('electron', () => ({ safeStorage: {} }));
 import { writeAskWay } from '../../../scripts/claudeKey/askWayChoice';
 import { LOOK_PAGES } from '../../../scripts/deskHost/deskQuestion';
 import { saveHandImage } from '../../../scripts/hand/io';
-import { OTHER_SIGN_IN } from '../../../scripts/deskHost/whoAnswers';
+import { OTHER_SIGN_IN, OTHER_SIGN_IN_LATER } from '../../../scripts/deskHost/whoAnswers';
 import type { AnyDeskRow, DeskJob, DesktopAccountCli } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { buildDeskHost } from '../../scripts/buildDeskHost.mjs';
 import { canTestDesk } from '../../scripts/pydesk/lockedPython';
@@ -364,9 +364,28 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       expect(await heard([WRITE, WRITE], { pays })).toMatchObject([{ why: `${OTHER_SIGN_IN}.` }, { why: `${OTHER_SIGN_IN}.` }]);
       expect(asked()).toEqual([]);
       signIn = { installed: true, signedIn: 'yes', ...(pays === 'unknown' ? {} : { paidBy: pays }) };
-      onSignIn = () => { signIn = other; };
+      // Looked at twice for each question: when it comes, and when its turn has come.
+      let looks = 0;
+      onSignIn = () => { looks += 1; if (looks === 2) signIn = other; };
       const all = await heard([WRITE, WRITE], { pays });
-      expect([typeof all[0]!.text, all[1]!.why, asked().length]).toEqual(['string', `${OTHER_SIGN_IN}.`, 1]);
+      expect([typeof all[0]!.text, all[1]!.why, asked().length]).toEqual(['string', `${OTHER_SIGN_IN_LATER}.`, 1]);
+    });
+
+    it('a sign-in that changes while questions wait for their turn holds back those that wait', async () => {
+      does('slow');
+      const one = app(asking), job = await wish(one, [Array.from({ length: 4 }, () => WRITE)] as never, { wish: EASY });
+      await until(() => asked().length === 2);
+      signIn = { installed: true, signedIn: 'yes', paidBy: 'billed' };
+      const all = await heardBy(one, job);
+      expect([all.filter(({ text }) => text).length, all.filter(({ why }) => why === `${OTHER_SIGN_IN_LATER}.`).length, asked().length]).toEqual([2, 2, 2]);
+    });
+
+    it('a sign-in that changes while the strongest model fails keeps the question from the usual one', async () => {
+      does('no opus');
+      let looks = 0;
+      onSignIn = () => { looks += 1; if (looks === 2) signIn = { installed: true, signedIn: 'yes', paidBy: 'billed' }; };
+      expect(await heard([WRITE])).toMatchObject([{ why: `${OTHER_SIGN_IN_LATER}.` }]);
+      expect(asked().map(({ model }) => model)).toEqual(['claude-opus-5-6']);
     });
 
     it('a claude that is signed out is not asked', async () => {

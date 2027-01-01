@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { inPlaces, Lanes, type KeyContent } from '../../scripts/claudeKey/claudeByKey';
 import type { AskedFor } from '../../scripts/deskHost/deskQuestion';
 import type { ModelAnswer, SentQuestion } from '../../scripts/deskHost/hostWire';
-import { answerByKey, answerBySignIn, checkSignIn, isAsSaid, NoDeskAnswer, openWish, type WishSoFar } from '../../scripts/deskHost/whoAnswers';
+import { answerByKey, answerBySignIn, checkSignIn, countQuestion, isAsSaid, NoDeskAnswer, openWish, type WishSoFar } from '../../scripts/deskHost/whoAnswers';
 import type { DeskJob, DeskWishJob, DesktopAccountCli, DesktopAiRunRequest, DesktopAskWayAnswer, DesktopAskWayRequest } from '../../src/lib/platform/host/desktopBridgeContract';
 import type { QuestionCheck } from './deskQuestionCheck';
 import type { DesktopSection } from './ipcRouter';
@@ -46,6 +46,8 @@ export function openDeskModels({ ai, askWay, check, handedOf, places, signIn }: 
   const running = new Set<Promise<unknown>>();
   let reading: Promise<DesktopAccountCli> | null = null;
   const signInNow = (): Promise<DesktopAccountCli> => (reading ??= signIn().finally(() => { reading = null; }));
+  /** A Mac at its limit may take too long to say it once. */
+  const signInFor = async (job: DeskWishJob): Promise<DesktopAccountCli> => { const account = await signInNow(); return isAsSaid(job, account) ? account : signInNow(); };
   /** Runs it under an id of its own, and ends it with the signal. */
   const ending = async <T>(cancel: (runId: string) => unknown, signal: AbortSignal, run: (runId: string) => unknown): Promise<T> => {
     signal.throwIfAborted();
@@ -55,9 +57,15 @@ export function openDeskModels({ ai, askWay, check, handedOf, places, signIn }: 
   };
   /** That section refuses a third at once, and this one is the desk's alone. Two tries side by side ask four: the others wait, and their time begins when they go. */
   const lanes = new Lanes(MAX_IN_FLIGHT);
-  const byCommand = async (request: Omit<DesktopAiRunRequest, 'runId' | 'id' | 'timeoutMs'>, signal: AbortSignal): Promise<{ readonly text: string }> => {
+  /** What pays is looked at again when its turn has come: that can be minutes after it was asked. */
+  const byCommand = async (job: DeskWishJob, so: WishSoFar, request: Omit<DesktopAiRunRequest, 'runId' | 'id' | 'timeoutMs'>, signal: AbortSignal): Promise<{ readonly text: string }> => {
     await lanes.enter(signal);
-    try { return await ending((runId) => ai.handlers['ai.cancel']!({ runId }), signal, (runId) => ai.handlers['ai.run']!({ ...request, runId, id: 'claude', timeoutMs: ANSWER_MS })); } finally { lanes.leave(); }
+    try {
+      checkSignIn(job, so, await signInFor(job));
+      signal.throwIfAborted();
+      so.sent += 1;
+      return await ending((runId) => ai.handlers['ai.cancel']!({ runId }), signal, (runId) => ai.handlers['ai.run']!({ ...request, runId, id: 'claude', timeoutMs: ANSWER_MS }));
+    } finally { lanes.leave(); }
   };
   const byKey = (request: Omit<DesktopAskWayRequest, 'runId' | 'timeoutMs'>, signal: AbortSignal): Promise<DesktopAskWayAnswer> => (
     ending((runId) => askWay.handlers['askWay.cancel']!({ runId }), signal, (runId) => askWay.handlers['askWay.ask']!({ ...request, runId, timeoutMs: ANSWER_MS })));
@@ -67,15 +75,14 @@ export function openDeskModels({ ai, askWay, check, handedOf, places, signIn }: 
     wishes.set(id, so);
     let paidBy: DesktopAccountCli['paidBy'];
     if (way === 'plan') {
-      let account = await signInNow();
-      // A Mac at its limit may take too long to say it once.
-      if (!isAsSaid(job, account)) account = await signInNow();
+      const account = await signInFor(job);
       checkSignIn(job, so, account);
+      countQuestion(so);
       ({ paidBy } = account);
     }
     const { page, pictures, words } = await check.ready({ question, asked: { wish, photos, places }, texts, handed: handedOf(id) }, signal), shown = pictures.length ? { images: pictures } : {};
     if (way === 'key') return answerByKey(question.to, (asked) => byKey({ ...asked, wish: id, mostUsd, system: page, prompt: words, ...shown }, signal));
-    return answerBySignIn({ to: question.to, wish, paidBy, so }, async (asked, stop) => (await byCommand({ ...asked, system: page, prompt: words, ...shown }, stop)).text, signal);
+    return answerBySignIn({ to: question.to, wish, paidBy, so }, async (asked, stop) => (await byCommand(job, so, { ...asked, system: page, prompt: words, ...shown }, stop)).text, signal);
   };
   return {
     ask: async (job, question, signal) => {
