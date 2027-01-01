@@ -34,6 +34,8 @@ import { useArrival } from './useArrival';
 const LENS_BOTTOM = 96;
 const BESIDE = 'flex max-h-80 flex-col gap-2 overflow-y-auto rounded-dialog bg-panel p-4 shadow-xl';
 const SMALL = 'text-[12px] leading-4', LINE = 'text-[15px] leading-[22px] text-primary [overflow-wrap:anywhere]', FIELD = 'min-w-0 flex-1 bg-transparent text-[13px] leading-5 text-primary outline-none placeholder:text-secondary';
+/** What this Mac lacks for Ask stands on the card until the first wish is sent; after that it is behind the press. */
+let hasToldLack = false;
 const NONE: ReadonlySet<string> = new Set(), NO_NEW: AskFaceNow['fresh'] = [], NO_DOUBTS: readonly AskFaceDoubt[] = [];
 
 /** What the road said, for the view. Pieces of text come many times a second: they are drawn once a frame, all else at once. */
@@ -130,6 +132,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     const words = wish.trim();
     if (words === '' || !sends || run.current) return;
     const said: AskWish = { words, files, pictures: (pictures || sends.needsPictures === true) && sends.pictures.length > 0, ...(added && !files ? { added } : {}) };
+    hasToldLack = true;
     again(); setAbout(files ? null : openId);
     // What Keep could not do is no longer so once the result is laid anew.
     run.current = road.begin(said, (event) => { if (event.kind === 'started') setTrouble(null); if (event.kind === 'card anew') anew.current(event.why); else hear.current(event); });
@@ -215,6 +218,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
             <input accept={PROGRAM_BOX_FILES} className="hidden" data-ask-face-files="true" multiple onChange={(event) => { const chosen = [...event.target.files ?? []]; event.target.value = ''; choose(chosen); }} ref={chooser} type="file" />
           </div>
           {sends !== null && isPartlyHere && wish === firstWish ? <p className={`${SMALL} text-secondary`}>{COPY.partlyHere}</p> : null}
+          {sends?.lacks && !hasToldLack && opens !== 'sent' ? <p className={`${SMALL} text-secondary`}>{sends.lacks}</p> : null}
           {sends === null ? null : alert}
           {earlier.length > 0 ? <EarlierFiles count={earlier.length} onSave={() => void saveEarlier()} /> : null}
         </> : null}

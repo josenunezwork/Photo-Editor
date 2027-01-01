@@ -4,7 +4,6 @@
  * that is missing or used up says so.
  */
 import { moneyText } from '@/lib/automation/askFace/moneyText';
-import type { Pays } from '@/lib/automation/askWay/signIn';
 
 export const ASK_WAYS = ['plan', 'key'] as const;
 export type AskWay = (typeof ASK_WAYS)[number];
@@ -72,7 +71,7 @@ export const ASK_WAY_COPY = {
   most: {
     key: `About ${moneyText(DESK_PRICE.aboutUsd)}, up to ${moneyText(DESK_PRICE.mostUsd)}, on your API key.`, plan: 'Uses your Claude plan; past its limit it may cost money.',
     billed: 'Costs money on your Claude account, and this app cannot hold it to an amount.', unknown: 'May cost money on your Claude sign-in, and this app cannot hold it to an amount.',
-  } satisfies Readonly<Record<Pays, string>>,
+  },
   /** For what is said after the first press: it draws on the same sum. Rounded down, so that all of it never comes to more than was said first. */
   keyLeft: (leftUsd: number) => `API key · up to ${moneyText(Math.floor(leftUsd * 100 + 1e-6) / 100)} more for this wish`,
   keyAsks: 'API key · you see a new price before anything is sent',
