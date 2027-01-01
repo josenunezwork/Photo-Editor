@@ -42,7 +42,7 @@ export function askClaude({ asker, desk, effort, env, purse }: AskOptions): Chai
     // A wish's own page goes first and alone, as the app sends it (writeProgram.ts, howToAsk).
     const own = pageAndTask(all), { page, words } = own.page ? { page: own.page, words: own.task } : { page: given, words: all };
     const from = Date.now(), n = (count += 1), { most, name } = MODELS[model];
-    const shown = await Promise.all(pictures.map(async (one, k) => ({ type: 'image' as const, source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), content = what === 'desk' ? inOrder(words, shown.length).map((one) => (typeof one === 'number' ? shown[one]! : { type: 'text' as const, text: one })) : [...shown, { type: 'text', text: words }];
+    const shown = await Promise.all(pictures.map(async (one, k) => ({ type: 'image' as const, source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), content = what === 'desk' ? inOrder(words, shown.length).map((one) => (typeof one === 'number' ? shown[one]! : { type: 'text' as const, text: one })) : [...shown, { type: 'text' as const, text: words }];
     writeFileSync(join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}.txt`), words);
     if (asker === null) return byCommand(name, page, what === 'desk' ? before.laid(page, content) : content, effort, from, signal, plainEnv());
     if (name === 'claude-opus-5-6') throw new NoAnswer('This model is only asked over the signed-in command.');
