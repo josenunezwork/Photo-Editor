@@ -17,6 +17,7 @@ import { Worker } from 'node:worker_threads';
 import { deskHostDoor, deskHostEnv, type DeskCall, type DeskGiven, type DeskHostDoor, type DeskReply } from '../../../scripts/deskHost/hostWire';
 import { DESKTOP_MOST_DESK_OVER, isDeskJobOver, type AnyDeskRow, type DeskJob, type DesktopDeskStatus, type DesktopResponse } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { askWayHandlers } from '../askWayByKey';
+import { APP_SHORT_NAME } from '../brand';
 import { createCliAccounts, nodeCliAccountsDeps } from '../cliAccounts';
 import { claudeInputInPlaces, DESK_GRACE_MS, openDeskModels, type DeskModels, type DeskModelsDeps } from '../deskModels';
 import { openQuestionCheck } from '../deskQuestionCheck';
@@ -161,7 +162,7 @@ function electronDeps(context: SectionContext): DeskSectionDeps {
   return {
     bundle: () => bundleIn(context.isPackaged ? nodePath.join(process.resourcesPath, 'deskhost') : nodePath.join(__dirname, '../../desktop-deskhost')),
     fork: (entry, args, env, hear) => {
-      const child = electron().utilityProcess.fork(entry, [...args], { stdio: ['ignore', 'ignore', 'ignore'], serviceName: 'Creative Gates Python desk', env: { ...env } });
+      const child = electron().utilityProcess.fork(entry, [...args], { stdio: ['ignore', 'ignore', 'ignore'], serviceName: `${APP_SHORT_NAME} Python desk`, env: { ...env } });
       child.on('message', hear);
       return { post: (message) => { child.postMessage(message); }, kill: () => { child.kill(); }, gone: new Promise((done) => { child.once('exit', done); }) };
     },
