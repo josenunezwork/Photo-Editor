@@ -13,6 +13,7 @@ import { byteOf, colorTable, middleOf } from './byColor';
 import { checkedPicture, readColor } from './pictures';
 import type { Named } from './setting';
 import { finished, finishFor, notPrint } from './finish';
+import { settledEdge } from './settledEdge';
 import { eachWithLight, noiseOf, type ReadPixel } from './surface';
 
 type Lab = readonly [number, number, number];
@@ -211,7 +212,7 @@ function underOf({ data, height, width }: Named): (x: number, y: number) => numb
   return (x, y) => (stands[x + pad] ?? 0) * Math.min(1, Math.max(0, (y / height - UNDER[0]) / (UNDER[1] - UNDER[0])));
 }
 /** A clay mug throws a reddish light on the table around it. Once the mug is green, that light, and its mirror image on a table, are as much green as they were red; their brightness, and so the shadow, stays. */
-function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fresh: Named, left: number, top: number): void {
+function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fresh: Named, left: number, top: number, bareAt: (x: number, y: number) => number): void {
   // A mirror image on a table is as tall as its thing: so far down the way counts less.
   const reach = Math.max(4, Math.round(Math.min(own.width, own.height) * SHINES)), down = Math.min(1, reach / (own.height * MIRRORED)), room = Math.ceil(reach * 1.5), x0 = Math.max(0, left - room), y0 = Math.max(0, top - room), wide = Math.min(width, left + own.width + room) - x0, high = Math.min(height, top + own.height + Math.ceil(room / down)) - y0;
   if (wide <= 0 || high <= 0) return;
@@ -241,7 +242,7 @@ function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fr
     if (far[p]! === 0 || far[p]! >= reach || isIts(p) === 0 || isOther[p]) continue;
     const lab = slotOf(data[i]!, data[i + 1]!, data[i + 2]!), l = labs[lab]!, a = labs[lab + 1]!, b = labs[lab + 2]!, byRed = a - groundA * l, byYellow = b - groundB * l, much = (byRed * toA + byYellow * toB) / long, aside = Math.max(0, Math.abs(byRed * toB - byYellow * toA) / long - rough * 2);
     if (much <= 0 || aside >= much * ASIDE * 2) continue;
-    const below = under(x + x0 - left, y + y0 - top) * Math.min(1, Math.max(0, (MIRROR_MOST - much / long) / 0.15)), rim = Math.max(0, 1 - far[p]! / rimOf), most = FAINT * (1 + rim * 4), takes = isIts(p) * much * Math.min(1, 2 - aside / (much * ASIDE)) * Math.min(1, Math.max(0, 2 - much / most)) * (below + (1 - below) * (TAKEN + (1 - TAKEN) * rim)) * Math.min(1, (1 - far[p]! / reach) / 0.6) * (below + (1 - below) * isThrown(p) * Math.max(isGround(p), rim > 0 ? Math.min(1, (much / long - LEFT_OVER) / 0.15) : 0));
+    const below = under(x + x0 - left, y + y0 - top) * Math.min(1, Math.max(0, (MIRROR_MOST - much / long) / 0.15)), rim = Math.max(0, 1 - far[p]! / rimOf), most = FAINT * (1 + rim * 4), takes = bareAt(x + x0 - left, y + y0 - top) * isIts(p) * much * Math.min(1, 2 - aside / (much * ASIDE)) * Math.min(1, Math.max(0, 2 - much / most)) * (below + (1 - below) * (TAKEN + (1 - TAKEN) * rim)) * Math.min(1, (1 - far[p]! / reach) / 0.6) * (below + (1 - below) * isThrown(p) * Math.max(isGround(p), rim > 0 ? Math.min(1, (much / long - LEFT_OVER) / 0.15) : 0));
     if (takes > 0.001) { const [red, green, blue] = oklabToRgb(l, a + byA / long * takes, b + byB / long * takes, byteShown); data[i] = red; data[i + 1] = green; data[i + 2] = blue; }
   }
 }
@@ -268,8 +269,9 @@ function coverBy(base: Named, own: Named, x: number, y: number, left: number, to
 }
 
 /** `thing` can be what is left of the `whole` one without its print. */
-function recolorOnPhoto(photo: Named, thing: Named, color: string, whole?: Named, finish?: RecolorOptions['finish']): Named {
-  const base = checkedPicture(photo), own = checkedPicture(thing);
+function recolorOnPhoto(photo: Named, given: Named, color: string, whole?: Named, finish?: RecolorOptions['finish']): Named {
+  // What partOf gave is soft by its color already.
+  const base = checkedPicture(photo), { isSettled, thing } = whole ? settledEdge(base, checkedPicture(given) as Named) : { isSettled: null, thing: given }, own = checkedPicture(thing);
   const fresh = recolorAlone(thing, color, finish);
   const out = base.data.slice(), back = new Float64Array(3);
   const offsetX = own.left - base.left, offsetY = own.top - base.top;
@@ -283,12 +285,16 @@ function recolorOnPhoto(photo: Named, thing: Named, color: string, whole?: Named
       const from = (y * own.width + x) * 4, to = (py * base.width + px) * 4, seen = base.data[to + 3]!;
       if (own.data[from + 3] === 0 || seen === 0) continue;
       // Of a pixel that is itself half clear, the color is all the thing's: only the share of what is there counts.
-      const wide = Math.min(1, own.data[from + 3]! / seen), isInside = own.data[from] === base.data[to] && own.data[from + 1] === base.data[to + 1] && own.data[from + 2] === base.data[to + 2], cover = isInside ? wide : coverBy(base, own, x, y, offsetX, offsetY, wide, back);
-      for (let c = 0; c < 3; c += 1) out[to + c] = base.data[to + c]! + cover * (fresh.data[from + c]! - own.data[from + c]!) + (isInside ? 0 : back[c]!);
+      const wide = Math.min(1, own.data[from + 3]! / seen), isInside = own.data[from] === base.data[to] && own.data[from + 1] === base.data[to + 1] && own.data[from + 2] === base.data[to + 2], isKnown = isInside || isSettled?.[y * own.width + x] === 1, cover = isKnown ? wide : coverBy(base, own, x, y, offsetX, offsetY, wide, back);
+      for (let c = 0; c < 3; c += 1) out[to + c] = base.data[to + c]! + cover * (fresh.data[from + c]! - own.data[from + c]!) + (isKnown ? 0 : back[c]!);
     }
   }
   const made = { width: base.width, height: base.height, left: base.left, top: base.top, data: out };
-  if (whole) shineAgain(made, own, whole, fresh, offsetX, offsetY);
+  if (whole) shineAgain(made, checkedPicture(given) as Named, whole, fresh, offsetX, offsetY, (x, y) => {
+    // A settled pixel has its share of the new color already: the white sole of a red shoe is no ground that the red shines on.
+    const p = y * own.width + x;
+    return x >= 0 && y >= 0 && x < own.width && y < own.height && isSettled?.[p] ? 1 - own.data[p * 4 + 3]! / 255 : 1;
+  });
   return { ...made, ...carried(photo) };
 }
 
