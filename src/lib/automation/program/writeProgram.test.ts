@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { KEY_WRITER } from '@/lib/automation/askWay/askByKey';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
 
 import { promptFor } from './programTask';
-import { askConnected, consentToWrite, programWriters, writeProgram, type ProgramWriter } from './writeProgram';
+import { askConnected, consentToWrite, nextOf, programWriters, writeProgram, type ProgramWriter } from './writeProgram';
 
-const writer: ProgramWriter = { id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' };
+const writer: ProgramWriter = { id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered', paidBy: 'plan' };
 const sent: string[] = [];
 const aiThatSays = (...replies: string[]) => ({
   run: vi.fn(async ({ prompt }: { prompt: string }) => { sent.push(prompt); return Promise.resolve({ ok: true, value: { text: replies[sent.length - 1] ?? replies.at(-1)! } }); }),
@@ -14,8 +15,8 @@ const aiThatSays = (...replies: string[]) => ({
 }) as unknown as PlatformAiSection;
 const click = (isActive: boolean) => { vi.stubGlobal('navigator', { userActivation: { isActive } }); };
 const answered: ProgramBoxOutcome = { results: [], printed: '', answer: { did: 'done', say: 'Done.', value: null } };
-const wish = (ai: PlatformAiSection, run: (program: string) => Promise<ProgramBoxOutcome>, look: 'never' | 'always' = 'never') => writeProgram({
-  ask: askConnected(ai, consentToWrite(writer, 'photo')), look, lookAt: ({ answer }) => Promise.resolve({ words: `It came out: ${String(answer?.say)}`, pictures: [] }), page: 'PAGE',
+const wish = (ai: PlatformAiSection, run: (program: string) => Promise<ProgramBoxOutcome>, look: 'never' | 'always' = 'never', by = writer) => writeProgram({
+  ask: askConnected(ai, consentToWrite(by, 'photo')), look, lookAt: ({ answer }) => Promise.resolve({ words: `It came out: ${String(answer?.say)}`, pictures: [] }), page: 'PAGE',
   task: { words: 'Blue, please', about: 'a.jpg: photo', pictures: 0 }, pictures: [], run, onStep: () => undefined, signal: new AbortController().signal,
 });
 const block = (code: string) => `\`\`\`js\n${code}\n\`\`\``;
@@ -157,14 +158,16 @@ it('runs a program once more when the box broke down, before its writer is asked
 });
 
 it('has the next model write the last program, and the first again where the plan has no next one', async () => {
-  const written = async (hasNext: boolean): Promise<[string, (string | undefined)[]]> => {
+  const written = async (hasNext: boolean, by = writer): Promise<[string, (string | undefined)[]]> => {
     const models: (string | undefined)[] = [], ai = { cancel: vi.fn(), run: ({ model }: { model?: string }) => { models.push(model); return Promise.resolve(model === models[0] || hasNext ? { ok: true, value: { text: block(`${models.length.toString()}()`) } } : { ok: false, code: 'failed' }); } } as unknown as PlatformAiSection;
-    const { program } = await wish(ai, (program) => (program === '1()' || program === '2()' ? Promise.reject(new ProgramBoxError('program', 'No.', 1, '')) : Promise.resolve(answered)));
+    const { program } = await wish(ai, (program) => (program === '1()' || program === '2()' ? Promise.reject(new ProgramBoxError('program', 'No.', 1, '')) : Promise.resolve(answered)), 'never', by);
     return [program, models];
   };
   const [first, next] = ['claude-sonnet-5-6', 'claude-opus-5-6'];
   expect(await written(true)).toEqual(['3()', [first, first, next]]);
   expect(await written(false)).toEqual(['4()', [first, first, next, first]]);
+  // An account that is billed by use, or one the app cannot tell, has no next one.
+  for (const paidBy of ['billed', undefined] as const) expect(await written(true, { ...writer, ...(paidBy ? { paidBy } : { paidBy: undefined }) } as ProgramWriter)).toEqual(['3()', [first, first, first]]);
 });
 
 it('lets only the chosen way write: nobody else steps in, and least of all the paid key', async () => {
@@ -183,4 +186,13 @@ it('passes over a command that says nobody is signed in, asks it again before it
   expect(await who(reply('unknown', 'yes'), again)).toEqual(['claude', 'codex', 'ollama:one']);
   expect(again).not.toHaveBeenCalled();
   expect(await who(() => Promise.reject(new Error('gone')), again)).toEqual(['claude', 'codex', 'ollama:one']);
+});
+
+it('knows a next model only for a claude whose sign-in is a plan, asked anew each time; an older shell or another account has none', async () => {
+  const ai = { list: () => Promise.resolve({ ok: true, value: { clis: [{ id: 'codex', version: '1' }, { id: 'claude', version: '1' }], local: [] } }) } as never, list = vi.fn();
+  const next = async (reply: () => Promise<unknown>) => { list.mockImplementation(reply); return (await programWriters(ai, null, { list } as never)).map((one) => nextOf(one)?.name ?? null); };
+  const paid = (paidBy?: string) => () => Promise.resolve({ ok: true, value: { clis: [{ id: 'claude', installed: true, signedIn: 'yes', ...(paidBy ? { paidBy } : {}) }] } });
+  expect([await next(paid('plan')), await next(paid('billed')), await next(paid()), await next(() => Promise.resolve({ ok: false, code: 'bad-request' })), await next(() => Promise.reject(new Error('gone')))]).toEqual([[null, 'Claude Opus'], [null, null], [null, null], [null, null], [null, null]]);
+  expect(list.mock.calls.every(([asked]) => (asked as { signIns?: true }).signIns === true)).toBe(true);
+  expect(nextOf(KEY_WRITER)).toBeUndefined();
 });
