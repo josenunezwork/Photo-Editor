@@ -18,7 +18,7 @@ import { strongMask, usualMask } from './deskCutters';
 import { freeMemory } from './freeMemory';
 import { keptMasks } from './keptMasks';
 import { restModels } from './largeModels';
-import { settledPieces, shared, type Settled } from './pyDeskPieces';
+import { LEAST, settledPieces, shared, withLeftBehind, type Settled } from './pyDeskPieces';
 import { isStrongCutterHere } from './strongCutterFiles';
 
 /** So many bytes have to be free for SAM where nobody named a thing. */
@@ -66,6 +66,9 @@ interface One extends ProductCut { readonly cut: Cut | null; readonly isSure: bo
 
 /** The largest first. */
 const places = (boxes: readonly Box[]): string => [...boxes].sort((one, other) => (other.right - other.left) * (other.bottom - other.top) - (one.right - one.left) * (one.bottom - one.top)).slice(0, TOLD).map(({ bottom, left, right, top }) => `(${[left, top, right, bottom].join(', ')})`).join(', ');
+/** What is said of what only one of two cuts has: small parts, and a larger thing that stayed out. */
+const hangs = (at: readonly Box[]): string => (at.length ? `At ${places(at)} something small hangs on a hair or on nothing, and only one of the two cuts has it: see whether it belongs to the thing or is a spot of the ground. It is in the cut. If it does not belong there, take it out of the mask and cut with that mask.` : '');
+const staysOut = (at: readonly Box[]): string => (at.length ? `At ${places(at)} something with an outline of its own was left out. If it belongs to the thing, give a box round both.` : '');
 
 export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
   const mac = macTools(masks, usualMask);
@@ -76,26 +79,26 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
     try { return await (kept ??= keptMasks(masks, strongMask))(photo, `strong-${await printOf(photo)}`, signal); } catch (error) { isBroken ||= !signal.aborted; throw error; }
   };
   /** One whole cut by one of the two; where there is one by the other model already, that one tells its print from holes, and a line that both drew from a doubtful one. */
-  const by = async (find: Find, photo: Pixels, { box, thing }: CutAsked, finder: SamFinder | null, signal: AbortSignal, other: Second | null = null): Promise<One> => {
+  const by = async (find: Find, photo: Pixels, { box, thing }: CutAsked, finder: SamFinder | null, signal: AbortSignal, other: Second | null = null, crumb?: number): Promise<One> => {
     let last: Cut | null = null, isAlone = false;
     const heard = (said: WordFinds | null): WordFinds | null => { isAlone ||= !said; return said; };
     const listened: SamFinder | null = finder && { byName: async (...given) => heard(await finder.byName(...given)), inBox: async (...given) => heard(await finder.inBox(...given)) };
-    const made = await cutProduct(photo, '', box, { cover: (part, _print, stop) => find(part, stop), cut: async (how, stop) => { last = await cutOut({ ...how, ...(thing ? { thing } : {}), other, isFirst: find === mac.cutout }, stop); return last; }, sam: listened }, signal), cut = last as Cut | null;
+    const made = await cutProduct(photo, '', box, { cover: (part, _print, stop) => find(part, stop), cut: async (how, stop) => { last = await cutOut({ ...how, ...(thing ? { thing } : {}), other, crumb, isFirst: find === mac.cutout }, stop); return last; }, sam: listened }, signal), cut = last as Cut | null;
     // One that saw nothing has no cut, and the other one may have.
     return { ...made, cut, isRefused: made.isRefused || !cut, isSure: cut?.ok === true && cut.use === 'yes', isUsual: find === mac.cutout, isAlone };
   };
-  /** Null where the stronger one is not here or does not run. */
+  /** Null where the stronger one is not here or does not run. Beside another cut, also one that was refused, it keeps small parts: they are held against that one. */
   const byStrong = async (photo: Pixels, asked: CutAsked, finder: SamFinder | null, signal: AbortSignal, other: One | null = null): Promise<One | null> => {
     if (isBroken || !isStrongCutterHere()) return null;
-    try { return await by(strongly, photo, asked, finder, signal, other && !other.isRefused ? { area: { left: 0, top: 0, right: photo.width, bottom: photo.height }, cover: other.cover, saw: other.cut?.ok ? other.cut.saw : undefined } : null); } catch (error) { if (signal.aborted || !isBroken) throw error; return null; }
+    try { return await by(strongly, photo, asked, finder, signal, other && !other.isRefused ? { area: { left: 0, top: 0, right: photo.width, bottom: photo.height }, cover: other.cover, saw: other.cut?.ok ? other.cut.saw : undefined } : null, other ? LEAST : undefined); } catch (error) { if (signal.aborted || !isBroken) throw error; return null; }
   };
   /** Null where it is not on this Mac, and another cut is there. */
   const byUsual = async (photo: Pixels, asked: CutAsked, finder: SamFinder | null, signal: AbortSignal): Promise<One | null> => {
     try { return await by(mac.cutout, photo, asked, finder, signal); } catch (error) { if (error instanceof NoAnswer) return null; throw error; }
   };
   const done = ({ cover, cut, doubt, isAlone, isRefused, isSure, isUsual }: One, more: readonly string[] = []): DeskCut => {
-    const isSmaller = isBroken && isUsual;
-    return { cover, made: cut, doubt: [isSmaller ? SMALLER : '', isAlone ? ALONE : '', doubt, ...more].filter(Boolean).join(' '), isRefused, isSure: isSure && !isSmaller && !isAlone, isPassing: isBroken || isAlone };
+    const isSmaller = isBroken && isUsual, wavers = cut?.ok ? cut.report.raggedAt : null;
+    return { cover, made: cut, doubt: [isSmaller ? SMALLER : '', isAlone ? ALONE : '', doubt, wavers ? `Look at ${places([wavers])} for the stretch that wavers.` : '', ...more].filter(Boolean).join(' '), isRefused, isSure: isSure && !isSmaller && !isAlone, isPassing: isBroken || isAlone };
   };
   const only = (one: One | null): One => { if (!one) throw new ToldFailure('The cut-out model is not on this Mac.'); return one; };
   /** What our own page holds counts as free: it goes before SAM comes. */
@@ -122,14 +125,18 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
     const [own, other] = isSwapped ? [second, first] : [first, second], { beside, cover, loose, open, taken } = found && !isSwapped ? found : settle(own, other);
     const isAlike = second !== null && !first.isRefused && !second.isRefused && shared(cover, second.cover).same >= ALIKE, isWire = isOfWire(cover, photo) && !(own.cut?.ok && isInPieces(own.cut.report)), isInDoubt = !print && !own.isSure && !isAlike && !isWire, isLooked = sam !== null && isInDoubt && await hasRoom();
     const seen = !isLooked ? null : isSwapped ? await byUsual(photo, asked, sam, signal) : await byStrong(photo, asked, sam, signal, second);
-    if (seen && !seen.isAlone && (!seen.isRefused || own.isRefused)) return done(seen);
+    // Where a look of the finder's own won over SAM's, all that the two have settled between them still holds.
+    if (seen?.cut?.ok && seen.cut.report.by === 'sam' && !seen.isAlone && (!seen.isRefused || own.isRefused)) {
+      const { beside: out, cover: whole, loose: small } = own.isRefused ? { beside: [], cover: seen.cover, loose: [] } : withLeftBehind(photo, seen.cover, cover);
+      return done({ ...seen, cover: whole, isSure: seen.isSure && !small.length && !out.length }, [staysOut(out), hangs(small)]);
+    }
     const isUnasked = sam !== null && isInDoubt && !isLooked;
     const made = done({ ...own, cover, isAlone: isLooked && seen?.isAlone !== false, isSure: (own.isSure || (isAlike && own.cut?.ok === true && isOnlyBeside(own.cut.report))) && !print && !beside.length && !open.length && !loose.length && shared(own.cover, cover).same > 1 - LARGE }, [
       print ? `At first only something smaller was seen, at ${places([print])}, as a print or a mark on it: the cut is of the whole thing that is there. If only the smaller one is meant, give a box round it.` : '',
       taken.length ? `Only one of the two cut-out models saw the parts at ${places(taken)}: by their edges and colors they belong to it, and they are in the cut.` : '',
       open.length ? `Only one of the two cut-out models saw the ground through the thing at ${places(open)}: its color is the ground's, and it is open in the cut. If a pale or a clear part of the thing is there, fill the place in its mask and cut with that mask.` : '',
-      beside.length && !print ? `At ${places(beside)} something with an outline of its own was left out. If it belongs to the thing, give a box round both.` : '',
-      loose.length ? `At ${places(loose)} something small hangs on a hair or on nothing, and only one of the two cut-out models saw it: see whether it belongs to the thing or is a spot of the ground. It is in the cut. If it does not belong there, take it out of the mask and cut with that mask.` : '',
+      print ? '' : staysOut(beside),
+      hangs(loose),
       isUnasked ? NOBODY_LOOKED : '',
     ]);
     return { ...made, isPassing: made.isPassing || isUnasked };

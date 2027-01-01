@@ -179,7 +179,8 @@ def cut_out(img, words=None, box=None, mask=None):
                 raise WrongCall(f'the mask reaches to {edges.box_of(whole)}, out of the box {(x0, y0, x1, y1)}. For all of the mask leave the box out: cg.cutout(img, mask=mask). '
                                 f'For its part in the box alone: part = np.zeros_like(mask); part[{y0}:{y1}, {x0}:{x1}] = mask[{y0}:{y1}, {x0}:{x1}]; cg.cutout(img, mask=part).')
     else:
-        value, masks = _asked('cutout', img, {'words': _words(words), 'box': None if box is None else place(box, size)})
+        box = None if box is None else place(box, size)
+        value, masks = _asked('cutout', img, {'words': _words(words), 'box': box})
         _once(value.get('lacks'))
         if not masks:
             raise NothingFound(value['why'])
@@ -197,8 +198,12 @@ def cut_out(img, words=None, box=None, mask=None):
     doubts = selfcheck.rim(img, whole, mask is None or is_own_mask(whole)) + selfcheck.doubts_of('whole', stands, False, lambda one: one.kind != 'aside')
     if mask is None:
         remember_mask(whole)
+        missing = [check.parts(img, whole)]
+        if words is None:
+            # Beside a thing that was named anything else may lie.
+            missing.append(check.apart(img, whole, box))
         # One warning in fifteen is false, so it is something to look at and never a fault that is certain.
-        doubts = selfcheck.doubts_of('parts', check.parts(img, whole), False) + doubts
+        doubts = [doubt for one in missing for doubt in selfcheck.doubts_of('parts', one, False)] + doubts
     made._has_good_rim = not any(one.check == 'rim' for one in doubts)
     if made._has_good_rim:
         # Not before its rim was checked, or it would vouch for itself there.
