@@ -191,10 +191,10 @@ it('draws what the work has in hand and says that it is not finished; the one be
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
   let show: (one: ImageBitmap) => void = () => undefined;
   await act(async () => { send({ kind: 'started', who: 'Claude' }); send({ kind: 'on the way', picture: () => picture(480) }); await Promise.resolve(); });
-  expect([drawn(), screen.getByText('Not finished yet').tagName]).toEqual([[336], 'FIGCAPTION']);
+  expect([drawn(), screen.getByText('Not finished yet').tagName]).toEqual([[192], 'FIGCAPTION']);
   await act(async () => { send({ kind: 'on the way', picture: () => Promise.reject(new Error('Gone.')) }); await Promise.resolve(); });
   await act(async () => { send({ kind: 'on the way', picture: () => new Promise((done) => { show = done; }) }); await Promise.resolve(); });
-  expect(drawn()).toEqual([336]);
+  expect(drawn()).toEqual([192]);
   await act(async () => { show(await picture(320)); await Promise.resolve(); });
   expect(drawn()).toEqual([128]);
   act(() => { send({ kind: 'did', lines: ['It is white.'] }); send({ kind: 'done', how: 'finished' }); });

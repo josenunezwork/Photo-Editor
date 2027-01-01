@@ -58,7 +58,7 @@ export function AskFaceLens({ bottom, documentId, doubt, goes, isPointing, onFin
   const canvas = { width: size.width, height: size.height - bottom }, place = (width: number) => lensPlace(doubt.box ?? { left: 0, top: 0, width: photo.width, height: photo.height }, photo, viewport, canvas, height, width);
   const width = [300, 256, LENS].find(one => place(one).line !== null) ?? 256, { left, line, top } = place(width), isBeside = line !== null;
   return <>
-    {line && doubt.box && isPointing ? <div aria-hidden="true" className="pointer-events-none absolute z-[8] h-0.5" style={{ background: 'var(--door)', left: line.left, width: line.width, top: line.top }} /> : null}
+    {line && doubt.box && isPointing ? <div aria-hidden="true" className="pointer-events-none absolute z-[8] h-0.5" style={{ background: 'var(--ask)', left: line.left, width: line.width, top: line.top }} /> : null}
     <section aria-label={doubt.why} className={`mo-reveal absolute z-[9] flex flex-col gap-2.5 ${isBeside ? 'text-on-canvas-strong' : 'rounded-panel bg-panel p-3 text-primary shadow-xl'}`} data-ask-face-doubt="true" ref={ref} style={{ left, top, width }}>
       <AskDoubt from={doubt.from} goes={goes} isFirst onFine={onFine} onMend={onMend} why={doubt.why}>
         {doubt.before && doubt.picture ? <div className="flex flex-col gap-2">{[doubt.before, doubt.picture].map((load, at) => (
