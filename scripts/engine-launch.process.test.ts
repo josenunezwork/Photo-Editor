@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -21,11 +20,11 @@ const ends: (() => void)[] = [];
 afterAll(() => { for (const end of ends) end(); });
 
 /** The real launcher, with these words of a shell in the place of vite-node. */
-function launch(words: string, args: readonly string[] = []) {
+function launch(words: string) {
   const at = realpathSync(mkdtempSync(join(tmpdir(), 'engine-launch-')));
   writeFileSync(join(at, 'engine.js'), ENGINE);
   writeFileSync(join(at, 'vite-node'), `#!/bin/sh\ncd '${at}' && ${words}\n`, { mode: 0o700 });
-  const launcher = spawn(process.execPath, [resolve(import.meta.dirname, 'engine-launch.mjs'), ...args], { env: { ...process.env, GIMPSHOP_ENGINE_KEYS: 'ambient', PATH: [at, process.env.PATH].join(delimiter) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const launcher = spawn(process.execPath, [resolve(import.meta.dirname, 'engine-launch.mjs')], { env: { ...process.env, GIMPSHOP_ENGINE_KEYS: 'ambient', PATH: [at, process.env.PATH].join(delimiter) }, stdio: ['ignore', 'pipe', 'pipe'] });
   ends.push(() => { launcher.kill('SIGKILL'); rmSync(at, { recursive: true, force: true }); });
   return { at, launcher, ended: once(launcher, 'close') };
 }
@@ -67,20 +66,11 @@ describe.concurrent('the launcher of the engine', { timeout: 30_000 }, () => {
     expect(heard()).toEqual(['SIGINT']);
   });
 
-  it('names the port when the engine could not start because another one has it', async () => {
-    const other = createServer().listen(0, '127.0.0.1');
-    await once(other, 'listening');
-    const taken = String((other.address() as AddressInfo).port);
-    const said = async (port: string) => {
-      const { launcher, ended } = launch("echo 'Error: Worker startup failed.' >&2", ['--port', port]);
-      let words = '';
-      launcher.stderr.setEncoding('utf8').on('data', (piece: string) => { words += piece; });
-      await ended;
-      return words;
-    };
-    expect(await said(taken)).toContain(taken);
-    // Nobody listens on port 1.
-    expect(await said('1')).toBe('Error: Worker startup failed.\n');
-    other.close();
+  it('says how long to wait when the engine could not start, as one from before may still be finishing', async () => {
+    const { launcher, ended } = launch("echo 'Error: Worker startup failed.' >&2");
+    let words = '';
+    launcher.stderr.setEncoding('utf8').on('data', (piece: string) => { words += piece; });
+    await ended;
+    expect(words).toContain('2 minutes');
   });
 });

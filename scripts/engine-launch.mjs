@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,20 +16,11 @@ export function engineLaunchCommand(args, { home = homedir(), exists = existsSyn
   return [sessionNode, sessionCli, 'run', '--profile', 'photo-editor', '--aliases', ENGINE_KEY_ALIASES, '--', ...engine];
 }
 
-/** The engine says only that it did not start. This is the one reason that goes away by itself. */
-function tellOfTakenPort(args) {
-  const at = args.indexOf('--port'), port = at < 0 ? 48732 : Number(args[at + 1]);
-  const look = connect(port, '127.0.0.1', () => {
-    look.destroy();
-    process.stderr.write(`Port ${port} is in use, probably by another engine. If you have just stopped one, it may still wait up to 2 minutes for the price of a picture. Start again after that.\n`);
-  }).on('error', () => {});
-}
-
 // Until then a further signal belongs to the same stop: npm passes Ctrl+C on a second time, and the shell and the system both tell of a closed window.
 const ONE_STOP_MS = 1500;
 
 function main() {
-  const args = process.argv.slice(2), [command, ...rest] = engineLaunchCommand(args);
+  const [command, ...rest] = engineLaunchCommand(process.argv.slice(2));
   // Its own process group, so a stop request reaches the engine too: the key wrapper does not forward signals.
   // Its words come through here: a line written to a closed window would end it, and so this launcher stays until the engine itself has ended, should the wrapper end before.
   const child = spawn(command, rest, { stdio: ['inherit', 'pipe', 'pipe'], detached: true });
@@ -51,8 +41,9 @@ function main() {
     child[name].on('data', words => { process[name].write(words); });
     process[name].on('error', () => { stop('SIGHUP'); });
   }
+  // The engine says only that it did not start. This is the likely reason, and it goes away by itself.
   child.stderr.on('data', words => { isRefused ||= words.includes('Worker startup failed.'); });
-  child.on('close', () => { if (isRefused) tellOfTakenPort(args); });
+  child.on('close', () => { if (isRefused) process.stderr.write('Another engine is probably still running. If you have just stopped one, it may wait up to 2 minutes for the price of a picture. Start again after that.\n'); });
   child.on('error', () => { process.stderr.write('Could not start the image engine.\n'); process.exitCode = 1; });
   child.on('exit', (code, signal) => { process.exitCode = code ?? (signal ? 1 : 0); });
 }
