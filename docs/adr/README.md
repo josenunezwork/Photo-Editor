@@ -140,7 +140,7 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 0128 | [Perceptual Clipping Diagnostics and Mood Tonal Roll-Off](0128-perceptual-clipping-diagnostics-and-mood-rolloff.md) — amends 0103, 0113 and 0125 |
 | 0129 | [Per-Version Working Subject Cutouts and Edge-Aware Full-Size Keep](0129-working-cutout-cache-and-edge-upsampling.md) — amends 0106 and extends 0124 for cached subject/background cutouts and halo-free full-size Keep |
 | 0130 | [Retire the Unused Creative Session Gateway](0130-retire-unused-creative-session-gateway.md) — extends 0101 to the predecessor canvas gateway and its exclusive runtime |
-| 0131 | [System Appearance and Neutral Light Chrome](0131-system-and-neutral-light-appearance.md) — completes the light palette deferred by 0112 |
+| 0131 | [System Appearance and Neutral Light Chrome](0131-system-and-neutral-light-appearance.md) — completes the light palette deferred by 0112; amended: the ground round the photo is light in Light |
 | 0132 | [Source-set catalogue measurements and local correction candidates](0132-local-catalogue-consistency-candidates.md) — local reports, bounded corrections, original preservation and no new browser authority |
 | 0135 | [GPU-Reduced Mask Install Proof and Non-Blocking Local Keep](0135-gpu-checked-mask-install-for-local-keep.md) — extends 0127's GPU residency pyramid to local layer masks and amends 0129's synchronous cutout and mask readbacks |
 | 0133 | [Conservative Enclosed Background and Attached Subject Details](0133-conservative-cutout-details.md) — extends 0129 for conservative hole recognition and working-size detail seeds |
@@ -665,3 +665,5 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2347 | [A new color adds a gleam as light, and the photo settles the edge](2347-a-new-color-adds-a-gleam-as-light-and-the-photo-settles-the.md) |
 | 2348 | [A Gleam Is No Thing, and a Search That Broke Off Says So](2348-a-gleam-is-no-thing-and-a-search-that-broke-off-says-so.md) |
 | 2349 | [The Python desk cuts out with the app's stronger model, settles by code what only one of two models saw, and says what it was made without](2349-the-python-desk-cuts-out-with-the-app-s-stronger-model.md) |
+| 2350 | [Draft: Ask for many photos is one sheet](2350-draft-ask-for-many-photos-is-one-sheet.md) |
+| 2351 | [Draft: Ask for one photo is a stage](2351-draft-ask-for-one-photo-is-a-stage.md) |

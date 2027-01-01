@@ -372,7 +372,7 @@ export function PassportPhotoStage({
           style={{
             top: clampedTopPx,
             height: Math.max(4, clampedChinPx - clampedTopPx),
-            borderColor: 'rgba(255,255,255,0.5)',
+            borderColor: 'var(--mark-on-canvas-soft)',
           }}
         />
         <span

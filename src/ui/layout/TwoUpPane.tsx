@@ -191,7 +191,7 @@ function TwoUpHeader({ active, onActivate, onRight, second, tabId }: {
   }), [choices, tabId]);
   return (
     // The active photo's name stands on the photo area's own colour, as its tab does; the other lies on the bar.
-    <header className={`flex min-w-0 items-center gap-0.5 pl-1.5 pr-1 transition-colors duration-150 ease-pro ${active ? "bg-canvas text-primary [[data-theme='light']_&]:text-on-canvas" : 'bg-panel text-muted shadow-[inset_0_-1px_0_var(--hairline)]'}`}
+    <header className={`flex min-w-0 items-center gap-0.5 pl-1.5 pr-1 transition-colors duration-150 ease-pro ${active ? 'bg-canvas text-primary' : 'bg-panel text-muted shadow-[inset_0_-1px_0_var(--hairline)]'}`}
       data-two-up-active={active || undefined} data-two-up-controls="true" style={{ gridColumn: twoUpColumn(onRight), gridRow: 1 }}>
       <div className="flex min-w-0 flex-1 items-center">
         {second ? (
@@ -239,7 +239,7 @@ function TwoUpPhoto(props: TwoUpPhotoProps) {
         : second ? (
           <div className="grid min-h-0 flex-1 place-content-center gap-1 px-6 text-center text-[12px]">
             <p className="font-medium text-secondary">{COPY.missing}</p>
-            <p className="text-muted">{COPY.missingHint}</p>
+            <p className="text-secondary">{COPY.missingHint}</p>
           </div>
         ) : null}
     </section>

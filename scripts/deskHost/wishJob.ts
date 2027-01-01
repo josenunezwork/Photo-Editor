@@ -98,11 +98,12 @@ export async function runWishJob({ pays, photos, texts = [], way, wish }: DeskWi
 
   let pictures = before.includes('views') ? (await readdir(join(home, 'views'))).length : 0, showing: Promise<unknown> = Promise.resolve();
   /** In order. One that cannot be had holds nothing up: the work does not need it. */
-  const onLeft = ({ name, path, stage }: StagePicture): void => {
+  const first = photos[0] === undefined ? null : sizeOf(handed(photos[0]));
+  const onLeft = ({ height, name, path, stage, width }: StagePicture): void => {
     const file = `views/${(pictures += 1).toString()}-left.jpg`;
     showing = showing.then(async () => {
       const size = await takePlain(path, join(home, file)) === null ? sizeOf(join(home, file)) : null;
-      if (size) tell({ is: 'view', of: 'stage', file, width: size.width, height: size.height, stage, name, place: null, scale: null });
+      if (size) tell({ is: 'view', of: 'stage', file, width: size.width, height: size.height, stage, name, place: null, scale: null, ...(first?.width === width && first.height === height ? { isWhole: true as const } : {}) });
     }).catch(() => undefined);
   };
 
