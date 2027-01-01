@@ -33,9 +33,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Text stays text when you save a PSD, in every font whose Photoshop name is known, not only Arial, Helvetica, Times New Roman and Courier New. Several lines, letter spacing, and words in several fonts, sizes and colors stay text too. The file keeps a picture of the text beside it, so it looks the same until somebody edits it. Text that still becomes a picture, such as text on a curve, turned text, or text behind a mask with a soft edge, is named with its reason before you save.
 - Struck-out prices, underlined words, capitals and text boxes stay text too, both when you save a PSD and when you open one. A box from another program opens as text only if its lines break at the same words here; otherwise it opens as a picture, as before.
 - `npm run ask -- cards` and the other commands that change words in a PSD now break the lines of a text box at its width. Before, they took its height for its width, and often refused the file.
+- On a card that `npm run ask -- cards` makes, the shadow of a thing fades out softly. Before, a photo from a line with a new ground, as `.ground('#efe9df', {size: [1200, 1500]})`, could show on its card where it ended: its shadow was cut off in a straight line at the side. To mend photos that you made before, run the line once more with a new folder after `--out`.
 
 ### Text that stays where it is
-- Underline, strikethrough, bold, italic, capitals and justified lines no longer move a text: its first line keeps its place, in a text box too. Before, underlining a whole text moved it down by about an eighth of its size. Underlined text that gets another size or font keeps its top in place, as plain text does. Saved projects look as they did.
+- Underline, strikethrough, bold, italic, capitals and justified lines no longer move a text: its first line keeps its place, in a text box too. Before, underlining a whole text moved it down by about an eighth of its size. Underlined text that gets another size keeps its top in place, as plain text does. Saved projects look as they did.
+- Another font in the same size no longer moves a text up or down: its first line stays on its baseline, so that a title and the price beside it still share a line. Before, its top stayed, and some fonts moved a title of 60 pixels by 6 to 12.
 
 ### Wishes in Python from the command line (`npm run ask -- python`)
 - A result of 50 megapixels that is new all over is checked and looked at like any other. Before, such a run could stop because checking it took too much memory. Programs for large photos need less memory, too.
@@ -60,6 +62,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - `line`, `look`, `run` and `cards` no longer stop at a file that is damaged or that your Mac does not let them open. The others are made, that one is named with the reason, and the command ends with 2, for not all is done. `python` ends with 2 then, too, and with `--say` a damaged photo no longer costs you the result.
 - A line goes on past such a file only where it does the same to each photo by itself, as in `photos.each((one) => one.light(0.3))` or `for (const one of photos) one.light(0.3).save()`. Any other line over several photos makes nothing and says so, for it could change another photo than you mean.
 - `mend` names a photo that cannot be opened before it asks you, and sends the others.
+- A line that only prints what was measured, `for (const one of await photos.facts) console.log(one.name, one.width)`, goes on past such a file too, names it and ends with 2. Of a damaged file all of them now say “It is damaged or not whole”, where some gave a code.
+- A line that says `found[1]` of a photo in which nothing was found, a cut-out on clear ground for instance, now hears how to name the thing by its place.
 - `review` names a picture that it could not show, with the reason, and no longer counts it as good.
 - A folder or a link that is named like a photo is named as left out.
 
