@@ -54,13 +54,11 @@ def _near(at, size):
 
 @told
 def write_on(img, words, keep=None, kind='title', at=None, color=None, was=None, shape=None, look='modern', big=False, size=None):
-    """cg.write_on(img, words, keep=cut, kind="title", at=None, color=None, was=None, shape=None, look="modern", big=False, size=None) -> img with words set as by hand: size, place, color and contrast come from the photo. keep: what the words may not lie on; [] where img is only ground.
-    kind: "title", "caption", "badge", "price" (was="$30" is struck through), "tag", "strip". at: "top right", a place, or {"under": thing}. It has .box and .layer. In a layered file these are a picture.
-
-    words: a text, a list of lines, or a list of pairs ["Coffee", "$4"], which is a price list.
-    keep: a mask, a place or a list of them. What is written next on the result keeps off all that, too.
-    "caption" is one small line, "badge" takes shape="round" or "label", "tag" is a paper tag, "strip" comes below the photo, with size=(width, height) of all of it. at takes "above" and "beside", too; without it the calmest free place is taken.
-    look="classic" has serifs; big=True is for a poster. The result has .ok, .why, .box, where the words lie, and .layer, the words alone.
+    """cg.write_on(img, ["Fresh today", "from seven on"], keep=mug) -> img with words that look set by hand: size, place, color and contrast come from the photo. A list of pairs ["Coffee", "$4"] is a price list.
+    keep: what they may not lie on, a mask, a place or a list of them; [] where img is only ground. What is written next on the result keeps off all that, too.
+    kind: "title", "caption" (one small line), "badge" (shape="round" or "label"), "price" (was="$30" is struck through), "tag" (on a paper tag), "strip" (below the photo; size=(width, height) of all of it).
+    at: "top right" and the like, a place to set them in, or {"under": thing}, also "above" and "beside"; else the calmest free place. look="classic" has serifs; big=True is for a poster.
+    The result has .ok, .why, .box, where the words lie, and .layer, the words alone. In a layered file they are a picture: words that stay text come from cg.text, cg.paragraph and cg.plate.
     Words on a thing, along its curve and in its light, are printed: cg.print_on."""
     before, img = getattr(img, 'kept', None), picture(img)
     height, width = img.shape[:2]
