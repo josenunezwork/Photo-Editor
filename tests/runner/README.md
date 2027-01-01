@@ -98,6 +98,5 @@ controller. Small hosts and unknown project metadata use one complete invocation
 Controllers disable Vitest's persistent result cache, retain separate JSON reports, and must
 prove the exact selected file union with terminal outcomes. Only all successful shard results
 establish the aggregate unit scope. Static checks, default browser and artifact readers can
-share the CPU phase; browser-unit work follows the default browser and chunk check and can
-share the Ask/census phase. A failed overlapped step reruns alone after every peer settles.
+share the CPU phase, and so does the one controller of the browser files, from the start. A failed overlapped step reruns alone after every peer settles.
 See [ADR 0130](../../docs/adr/0130-concurrent-landing-gate.md) for measured qualification.

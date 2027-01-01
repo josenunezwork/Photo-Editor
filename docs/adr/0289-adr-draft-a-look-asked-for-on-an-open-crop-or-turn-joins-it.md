@@ -96,7 +96,7 @@ quarter of a second at 1500 pixels, once per request; previews reuse it.
 
 ## Evidence
 
-The canvas host tests (`creativePartnerCanvasHost.geometryAndDenoise.test.ts`) fail without the change. They hold the
+The canvas host tests (`creativePartnerCanvasHost.lookPlacement.test.ts`) fail without the change. They hold the
 white background at 255, 255, 255 in the draft and in the kept photo for ten orders of a look with a crop or turn, show
 a draft framed as the kept photo is (cropped itself, or whole under a frame of the kept shape),
 place the mask of an earlier look at the same columns in the draft and the kept photo after a crop or turn, and check
