@@ -28,16 +28,16 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Underline, strikethrough, bold, italic, capitals and justified lines no longer move a text: its first line keeps its place, in a text box too. Before, underlining a whole text moved it down by about an eighth of its size. Underlined text that gets another size or font keeps its top in place, as plain text does. Saved projects look as they did.
 
 ### Wishes in Python from the command line (`npm run ask -- python`)
-- A white or pale gray thing that gets a dark color keeps its gleam as a soft one, and no longer as a white spot with a hard rim. Where its light side was burnt out to white in the photo, the program says so. A broad faint shine can still be lost, and then nothing is said.
-- White words, a logo or a label on a pale gray or cream thing stay white when a program gives it a dark color; they used to sink into it. A print that can hardly be read in the new color, like black words on navy, is named with its place. A label that a strong gleam runs into can still be lost without a word.
-- The edge of a thing with a new color has no flecks of the old color and no thin rim of the new one. That also holds where the mask is a little too narrow. In fur single hairs can keep the old color.
-- A new color takes as long as the thing is large, and no longer as the photo is: about one second in a photo of 48 megapixels, where it took eleven.
 - On a Mac, the app's part takes about 3.7 GB of memory at its peak, where it took about 5, when a program makes a layered file of 43 megapixels
   and changes its words. The Python program itself takes nearly 5 GB more, as before.
 - Several like things in one large photo are found in about a quarter less time.
 - When a program takes a thing out of a photo, what stands beside it stays exactly as it was. Where the filling shows, or a shadow or a part of the thing is left, it says so and where.
 - On boards, brick, cloth and other ground with a pattern, the place of a removed thing can now be filled with that pattern, and no longer only softly. This needs the larger fill on your Mac: `npm run desk:models` brings it, after a yes.
 - **Ctrl-C** no longer throws a finished picture away: you get it, with the word that the check was not finished. The same holds when the time runs out. Press **Ctrl-C** once more to end at once.
+- A white or pale gray thing that gets a dark color keeps its gleam as a soft one, and no longer as a white spot with a hard rim. Where its light side was burnt out to white in the photo, the program says so. A broad faint shine can still be lost, and then nothing is said.
+- White words, a logo or a label on a pale gray or cream thing stay white when a program gives it a dark color; they used to sink into it. A print that can hardly be read in the new color, like black words on navy, is named with its place. A label that a strong gleam runs into can still be lost without a word.
+- The edge of a thing with a new color has no flecks of the old color and no thin rim of the new one. That also holds where the mask is a little too narrow. In fur single hairs can keep the old color.
+- A new color takes as long as the thing is large, and no longer as the photo is: a few seconds in a photo of 48 megapixels, where it took eleven.
 - A new shadow fades out softly before the edge of its picture, so it no longer ends in a straight line on a larger page.
 - A finished picture in which a shadow still ends in a straight line is named, with the place. It can be missed beside a row of things that have one flat color each.
 - Words or other work that you put on a cut-out stay when it gets a shadow. Where it cannot be told which of two pictures of a thing is the right one, the program says so, and you should look.
