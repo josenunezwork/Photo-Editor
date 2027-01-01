@@ -11,7 +11,7 @@ import { canTestDesk, deskEnv } from '../../pydesk/lockedPython';
 import { inTurn, type LargeModel } from '../largeModels';
 import { drawIn, edgeName, suits, type Drawn, type EdgeHost } from './edgeHost';
 import { helperIn } from './edgeNetworks';
-import { finerEdge, redrawn } from './finerEdge';
+import { finerEdge, redrawn, seenAlike } from './finerEdge';
 
 /** Nobody waits in truth. */
 const clock = vi.hoisted(() => ({ now: 0 }));
@@ -21,13 +21,13 @@ const SIDE = 300, signal = new AbortController().signal;
 /** A red ball on green, and a mask that is a little too large for it. */
 const far = (p: number): number => Math.hypot(p % SIDE - 150, Math.floor(p / SIDE) - 150), photo: Pixels = { width: SIDE, height: SIDE, data: Uint8ClampedArray.from({ length: SIDE * SIDE * 4 }, (_, n) => (n % 4 === 3 ? 255 : (far(n >> 2) < 77 ? [200, 40, 30] : [40, 160, 60])[n % 4]!)) };
 const MASK = Uint8Array.from({ length: SIDE * SIDE }, (_, p) => Math.round(255 * Math.min(1, Math.max(0, 80.5 - far(p))))), BAND = MASK.map((_, p) => Number(Math.abs(far(p) - 80) < 9));
-const drawn = (change: (made: Uint8Array) => void = () => undefined): Drawn => { const made = MASK.map((value, p) => (BAND[p] ? 77 : value)); change(made); return { made, band: BAND }; };
+const drawn = (change: (made: Uint8Array) => void = () => undefined): Drawn => { const made = MASK.map((value, p) => (BAND[p] ? 77 : value)); change(made); return { made, band: BAND, isSame: true }; };
 const mac = (own: Partial<EdgeHost> = {}): EdgeHost => ({ lacks: () => null, isSound: () => true, freeBytes: () => 16e9, others: () => Promise.resolve(0), draw: () => Promise.resolve(drawn()), ...own });
 const lacking = (what: ReturnType<EdgeHost['lacks']>) => (): typeof what => what;
 const never = (): Promise<never> => Promise.reject(new Error('Nobody is asked.'));
 
 it('takes the edge that the networks drew, and says so', async () => {
-  expect(await finerEdge(photo, MASK, signal, { host: mac() })).toEqual({ mask: drawn().made, by: 'networks', why: expect.stringContaining('networks') as string, isPassing: false });
+  expect(await finerEdge(photo, MASK, signal, { host: mac() })).toEqual({ mask: drawn().made, by: 'networks', why: expect.stringContaining('networks') as string, isPassing: false, isSame: true });
 });
 
 it.each([
@@ -41,10 +41,10 @@ it.each([
   ['gave no answer', { draw: () => Promise.reject(new Error('It ended by itself.')) }, true],
   ['gave no answer', { others: () => Promise.reject(new Error('The system does not say.')), draw: never }, true],
   ['gave no answer', { draw: () => Promise.resolve(drawn((made) => { made[150 * SIDE + 150] = 254; })) }, true],
-  ['gave no answer', { draw: () => Promise.resolve({ made: new Uint8Array(MASK.length), band: BAND.map(() => 1) }) }, true],
+  ['gave no answer', { draw: () => Promise.resolve({ made: new Uint8Array(MASK.length), band: BAND.map(() => 1), isSame: true }) }, true],
 ] as const)('gives the mask back as it was where they %s', async (why, own, isPassing) => {
   const given = MASK.slice(), got = await finerEdge(photo, given, signal, { host: mac(own) });
-  expect(got).toMatchObject({ by: 'mask', why: expect.stringContaining(why) as string, isPassing });
+  expect(got).toMatchObject({ by: 'mask', why: expect.stringContaining(why) as string, isPassing, isSame: false });
   expect(got.mask).toBe(given);
   expect(given).toEqual(MASK);
 });
@@ -54,6 +54,9 @@ it('takes back what was said of the old rim once there is a new one, and keeps w
   expect(redrawn({ report, thing: 'shoe' })).toMatchObject({ use: 'yes', say: [] });
   const still = redrawn({ report: { ...report, filled: 0.06, agrees: 0.9 }, thing: 'shoe' });
   expect([still.use, still.say.length, still.say.join(' ')]).toEqual(['look', 2, expect.stringMatching(/opening.* 90 %/u)]);
+  // Whether something is a hole or a print, or nearly the ground, is no question where a network sees the same thing. That two looks differ still is one.
+  const open = { report: { ...report, filled: 0.06, faint: 0.6, unclear: 2, unclearAt: ['at the left'], adrift: ['at the top'], agrees: 0.9 }, thing: 'shoe' };
+  expect([redrawn(open).say.length, seenAlike(open).say]).toEqual([5, [expect.stringContaining(' 90 %')]]);
   // A set has only the words of the report.
   const { say } = withRimShared(report, 'shoe');
   expect([say.length, saidOfRim(`The photo is small. ${say.join(' ')} ${still.say.join(' ')}`)]).toEqual([3, say]);
@@ -113,11 +116,10 @@ it('asks nothing for a photo that was ended while it waited for the one before',
   expect([(await first).by, draw.mock.calls.length]).toEqual(['networks', 0]);
 });
 
-it('hands on whose mask it is', async () => {
+it('hands on whose mask it is, and whether its openings are settled', async () => {
   const draw = vi.fn(mac().draw);
-  await finerEdge(photo, MASK, signal, { host: mac({ draw }) });
-  await finerEdge(photo, MASK, signal, { host: mac({ draw }), isOwn: true });
-  expect(draw.mock.calls.map(([{ isOwn }]) => isOwn)).toEqual([false, true]);
+  for (const how of [{}, { isOwn: true }, { isSettled: true }]) await finerEdge(photo, MASK, signal, { host: mac({ draw }), ...how });
+  expect(draw.mock.calls.map(([{ isOwn, isSettled }]) => [isOwn, isSettled])).toEqual([[false, false], [true, false], [false, true]]);
 });
 
 it('has a name only where the networks are here', () => {
@@ -148,14 +150,14 @@ it.runIf(canTestDesk())('goes through the rules in a process of its own that rea
   const folder = mkdtempSync(join(tmpdir(), 'finer-edge-')), helper = (text: string): void => { writeFileSync(helperIn(folder), text); chmodSync(helperIn(folder), 0o700); };
   try {
     helper(`#!${join(deskEnv(), 'bin/python')}\n${MADE_UP}`);
-    const host = mac({ draw: (...given) => drawIn(folder, ...given) }), { by, mask } = await finerEdge(photo, MASK, signal, { host }), at = (x: number): number | undefined => mask[150 * SIDE + x];
-    expect([by, at(150), at(224), at(229), at(290)]).toEqual(['networks', 255, 255, 0, 0]);
+    const host = mac({ draw: (...given) => drawIn(folder, ...given) }), { by, isSame, mask } = await finerEdge(photo, MASK, signal, { host }), at = (x: number): number | undefined => mask[150 * SIDE + x];
+    expect([by, isSame, at(150), at(224), at(229), at(290)]).toEqual(['networks', true, 255, 255, 0, 0]);
     expect(readFileSync(join(folder, 'asked'), 'utf8').trim().split('\n')).toEqual(['PermissionError', `outline ${3 * 4 * 1024 ** 2}`, 'rest', `strands ${4 * 4 * 1024 ** 2}`]);
     // A card with the ball on it, which a program drew: the networks see the ball alone.
     const card = MASK.map((_, p) => (Math.abs(p % SIDE - 150) < 85 && Math.abs(Math.floor(p / SIDE) - 150) < 85 ? 255 : 0));
-    expect([await drawIn(folder, { photo, mask: card, isOwn: true }, signal), (await drawIn(folder, { photo, mask: card, isOwn: false }, signal))?.made.length]).toEqual([null, card.length]);
+    expect([await drawIn(folder, { photo, mask: card, isOwn: true, isSettled: false }, signal), (await drawIn(folder, { photo, mask: card, isOwn: false, isSettled: false }, signal))?.made.length]).toEqual([null, card.length]);
     helper('#!/bin/sh\nexit 1\n');
-    await expect(drawIn(folder, { photo, mask: MASK, isOwn: false }, signal)).rejects.toThrow();
+    await expect(drawIn(folder, { photo, mask: MASK, isOwn: false, isSettled: false }, signal)).rejects.toThrow();
     // One that hangs and does not listen ends with the Stop, too.
     helper('#!/bin/sh\necho $$ > "$1/pid.part" && mv "$1/pid.part" "$1/pid"\nexec /bin/sleep 600\n');
     const stop = new AbortController(), asked = finerEdge(photo, MASK, stop.signal, { host });

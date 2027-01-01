@@ -38,7 +38,7 @@ it('gives the thing that was named, several of a kind each by itself, and nothin
 it('cuts out the part that was named, not the thing it is a part of', async () => {
   const cut = await deskTools('', FINDER).cutout(photo(), { words: 'the handle', box: null }, signal);
   // The finder draws it roughly, and the networks for an edge have the last word on that (pyDeskEdge.ts).
-  expect(cut.value).toMatchObject({ box: HANDLE, sure: false, why: expect.stringContaining('only as fine as the finder') as string, redrawn: { sure: true, why: '' } });
+  expect(cut.value).toMatchObject({ box: HANDLE, sure: false, why: expect.stringContaining('only as fine as the finder') as string, anew: { redrawn: { sure: true, why: '' }, isSettled: false } });
   expect(cut.masks).toEqual([coverOf(HANDLE)]);
 });
 

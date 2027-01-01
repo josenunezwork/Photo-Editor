@@ -26,7 +26,9 @@ class LastStep(unittest.TestCase):
     def setUp(self):
         self.right = disc()
         self.photo, self.found = mixed(self.right), cv2.dilate(self.right, np.ones((5, 5)))
-        self.edge, self.asked = {'by': 'networks', 'why': 'Two networks drew it.', 'isPassing': False}, []
+        self.edge, self.asked = {'by': 'networks', 'why': 'Two networks drew it.', 'isPassing': False, 'isSame': False}, []
+        fine = {'sure': True, 'why': ''}
+        self.anew = {'redrawn': fine, 'seenAlike': fine, 'isSettled': True}
         self.desk = types.SimpleNamespace(steps=[], cell=1, said={}, call=self.call)
         self.said = io.StringIO()
         for one in (mock.patch.object(link, 'desk', self.desk), mock.patch.object(known_cuts, '_known', []), mock.patch.object(known_cuts, '_masks', []), contextlib.redirect_stdout(self.said)):
@@ -36,7 +38,7 @@ class LastStep(unittest.TestCase):
 
     def call(self, tool, args, pictures):
         if tool == 'cutout':
-            return {'ok': True, 'value': {'sure': False, 'why': OLD_RIM, 'redrawn': {'sure': True, 'why': ''}}}, [eight_bit(self.found).tobytes()]
+            return {'ok': True, 'value': {'sure': False, 'why': OLD_RIM, 'anew': self.anew}}, [eight_bit(self.found).tobytes()]
         self.asked.append(args)
         return {'ok': True, 'value': self.edge}, [eight_bit(self.right).tobytes()] if self.edge['by'] == 'networks' else []
 
@@ -44,7 +46,7 @@ class LastStep(unittest.TestCase):
         cut = cg.cutout(self.photo)
         np.testing.assert_array_equal(cut[..., 3], eight_bit(self.right))
         self.assertEqual((cut.sure, cut.ok, cut.why, self.said.getvalue()), (True, True, '', ''))
-        self.assertEqual(self.asked, [{'own': False, 'waits': False}])
+        self.assertEqual(self.asked, [{'own': False, 'settled': True, 'waits': False}])
 
     def test_its_mask_given_back_for_another_light_is_not_drawn_twice_and_one_of_ones_own_is_known_as_such(self):
         mask = cg.cutout(self.photo).mask
@@ -53,12 +55,12 @@ class LastStep(unittest.TestCase):
         np.testing.assert_array_equal(cg.cutout(darker, mask=mask)[..., 3], eight_bit(self.right))
         self.assertEqual(len(self.asked), 1)
         cg.cutout(self.photo, mask=self.found)
-        self.assertEqual(self.asked[1:], [{'own': True, 'waits': False}])
+        self.assertEqual(self.asked[1:], [{'own': True, 'settled': False, 'waits': False}])
 
     def test_without_them_the_edge_is_that_of_the_mask_and_the_program_hears_of_it_where_it_matters(self):
         sharp, (clean, fur) = self.found, tufted(0)
         for why, is_passing, found, photo, is_told in (('No room now.', True, sharp, self.photo, True), ('They are not here.', False, sharp, self.photo, False), ('They are not here.', False, fur, mixed(clean), True)):
-            self.edge, self.found, self.photo = {'by': 'mask', 'why': why, 'isPassing': is_passing}, found, photo
+            self.edge, self.found, self.photo = {'by': 'mask', 'why': why, 'isPassing': is_passing, 'isSame': False}, found, photo
             self.said.truncate(0)
             cut = cg.cutout(self.photo)
             np.testing.assert_array_equal(cut[..., 3], eight_bit(found))
@@ -67,6 +69,19 @@ class LastStep(unittest.TestCase):
         before = len(self.asked)
         cg.cutout(self.photo)
         self.assertEqual(len(self.asked), before + 1)
+
+    def test_where_the_network_sees_the_same_thing_nobody_has_to_look_at_its_openings_or_its_rim(self):
+        # The edge that comes back lies a little outside of the one in the photo.
+        self.right = cv2.dilate(self.right, np.ones((9, 9)))
+        self.anew = {**self.anew, 'redrawn': {'sure': False, 'why': 'Is it a hole?'}}
+        for is_same in (False, True):
+            with self.subTest(is_same=is_same):
+                fine_edge._drawn.clear()
+                self.edge['isSame'] = is_same
+                cut = cg.cutout(self.photo)
+                self.assertEqual((cut.sure, cut.ok, 'Is it a hole?' in cut.why, len(cut.why) > 20), (is_same, is_same, not is_same, not is_same))
+                # Its mask for the same photo in another light is no other thing.
+                self.assertIs(cg.cutout(self.photo, mask=cut.mask).ok, is_same)
 
     def test_fur_that_they_drew_needs_no_second_look_at_a_finer_rim(self):
         clean, self.found = tufted(0)
@@ -91,8 +106,8 @@ class LastStep(unittest.TestCase):
             one = self.of_a_set(f'Two looks at it agree on only 90 %. {OLD_RIM}')
             np.testing.assert_array_equal(one.thing()[0][..., 3].max(), 255)
             np.testing.assert_array_equal(one.cut[..., 3], eight_bit(self.right))
-            self.assertEqual((self.asked, one._row['doubt']), ([{'own': False, 'waits': True}], 'Two looks at it agree on only 90 %.'))
-            self.edge = {'by': 'mask', 'why': 'No room now.', 'isPassing': True}
+            self.assertEqual((self.asked, one._row['doubt']), ([{'own': False, 'settled': False, 'waits': True}], 'Two looks at it agree on only 90 %.'))
+            self.edge = {'by': 'mask', 'why': 'No room now.', 'isPassing': True, 'isSame': False}
             fine_edge._drawn.clear()
             one = self.of_a_set('')
             np.testing.assert_array_equal(one.cut[..., 3], eight_bit(self.found))

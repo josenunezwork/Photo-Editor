@@ -13,9 +13,21 @@ import { afterWork } from '../../pydesk/workTime';
 import { freeMemory } from '../freeMemory';
 import { areEdgeNetworksHere, areEdgeNetworksSound, edgeFolder, helperIn } from './edgeNetworks';
 
-export interface Drawn { readonly made: Uint8Array; /** 1 where it may differ from the mask that was given. */ readonly band: Uint8Array }
-/** `isOwn`: a program drew the mask, and where its line runs along no edge it was meant so. */
-export interface Undrawn { readonly photo: Pixels; readonly mask: Uint8Array; readonly isOwn: boolean }
+export interface Drawn {
+  readonly made: Uint8Array;
+  /** 1 where it may differ from the mask that was given. */
+  readonly band: Uint8Array;
+  /** The network that looks at the whole thing sees the same one: nowhere do the two part by more than a thin strip. */
+  readonly isSame: boolean;
+}
+export interface Undrawn {
+  readonly photo: Pixels;
+  readonly mask: Uint8Array;
+  /** A program drew the mask, and where its line runs along no edge it was meant so. */
+  readonly isOwn: boolean;
+  /** Two cut-out models had their say on where the thing is open: the networks open nothing else in the midst of it. */
+  readonly isSettled: boolean;
+}
 /** A test has its own. */
 export interface EdgeHost {
   /** What is missing: a Mac that can run them, the Python of the desk, or the networks. Quick, and null is not yet a proof. */
@@ -55,7 +67,7 @@ const OFFLINE = '(version 1)(allow default)(deny network*)';
 export const edgeRules = (): string => join(deskCode(), 'finer_edge.py');
 
 /** In a process of its own, which gives all its memory back at its end. */
-export function drawIn(folder: string, { isOwn, mask, photo: { data, height, width } }: Undrawn, signal: AbortSignal): Promise<Drawn | null> {
+export function drawIn(folder: string, { isOwn, isSettled, mask, photo: { data, height, width } }: Undrawn, signal: AbortSignal): Promise<Drawn | null> {
   const colors = new Uint8Array(width * height * 3);
   for (let from = 0, to = 0; to < colors.length; from += 4, to += 3) { colors[to] = data[from]!; colors[to + 1] = data[from + 1]!; colors[to + 2] = data[from + 2]!; }
   return new Promise((done, fail) => {
@@ -67,14 +79,14 @@ export function drawIn(folder: string, { isOwn, mask, photo: { data, height, wid
     // All of its group, or a helper that hangs would stay in memory. Nobody waits for it: on a busy graphics chip it took two seconds to be gone.
     const end = (): void => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* It is gone. */ } failed(); }, stopClock = afterWork(MOST_MS, end), isOver = (): void => { stopClock(); signal.removeEventListener('abort', end); };
     signal.addEventListener('abort', end, { once: true });
-    const read = messageReader(({ is }, [made, band]) => { if (is === 'made' && made && band) answer = { made, band }; else if (is === 'other') answer = null; }, () => mask.length * 2);
+    const read = messageReader(({ is, same }, [made, band]) => { if (is === 'made' && made && band) answer = { made, band, isSame: same === true }; else if (is === 'other') answer = null; }, () => mask.length * 2);
     child.stdout.on('data', (piece: Buffer) => { try { read(piece); } catch (error) { beside = String(error); end(); } });
     child.stderr.setEncoding('utf8').on('data', (piece: string) => { beside = (beside + piece).slice(-2000); });
     // It may end while the photo is still being written to it; `close` says so.
     child.stdin.on('error', () => undefined);
     child.once('error', (error) => { isOver(); fail(error); });
     child.once('close', () => { isOver(); if (answer !== undefined) done(answer); else failed(); });
-    for (const part of writtenMessage({ is: 'edge', width, height, own: isOwn }, [colors, mask])) child.stdin.write(part);
+    for (const part of writtenMessage({ is: 'edge', width, height, own: isOwn, settled: isSettled }, [colors, mask])) child.stdin.write(part);
     child.stdin.end();
   });
 }

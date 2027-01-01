@@ -18,6 +18,8 @@ export interface FinerEdge {
   readonly why: string;
   /** It hangs on this moment, and the same call may be answered better in a minute: it is not to be kept. */
   readonly isPassing: boolean;
+  /** See `Drawn`. */
+  readonly isSame: boolean;
 }
 
 const WHY = {
@@ -43,27 +45,30 @@ function isKept(mask: Uint8Array, { band, made }: Drawn): boolean {
   return own > 0;
 }
 
+type Cut = Pick<CutThing, 'report' | 'thing'>;
+type Judged = ReturnType<typeof withRimShared>;
 /** A cut as it is judged once the networks drew its edge: by what it is, and no longer by how its old rim lay. `cg.cutout` looks at the new rim by itself. */
-export const redrawn = ({ report, thing }: Pick<CutThing, 'report' | 'thing'>): ReturnType<typeof withRimShared> =>
-  withRimShared({ ...report, rim: { bitten: 0, beyond: 0, open: 0, short: 0 }, soft: 0, ragged: 0 }, thing);
+export const redrawn = ({ report, thing }: Cut): Judged => withRimShared({ ...report, rim: { bitten: 0, beyond: 0, open: 0, short: 0 }, soft: 0, ragged: 0 }, thing);
+/** And where the network that looks at the whole thing sees the same one (`Drawn.isSame`): then nobody has to tell a print from a hole, or a pale part from the ground. */
+export const seenAlike = ({ report, thing }: Cut): Judged => redrawn({ report: { ...report, adrift: [], faint: 0, filled: 0, unclear: 0, unclearAt: [] }, thing });
 
 /** They come and go with each photo, so there is never anything to put to rest; and `drawIn` hears of the Stop by itself. */
 const NETWORKS: LargeModel = { rest: () => Promise.resolve(), end: () => undefined };
-/** `mask`: 0 to 255 for each pixel of `photo`; it says what the thing is. `isOwn`: see `Undrawn`. Without `patience` it waits for no room. It rejects only where `signal` says so. */
-export async function finerEdge(photo: Pixels, mask: Uint8Array, signal: AbortSignal, { host = thisMac, isOwn = false, patience }: { readonly host?: EdgeHost; readonly isOwn?: boolean; readonly patience?: Patience } = {}): Promise<FinerEdge> {
-  const asItWas = (why: keyof typeof WHY): FinerEdge => ({ mask, by: 'mask', why: WHY[why], isPassing: why === 'harmed' || why === 'busy' || why === 'full' || why === 'failed' }), missing = host.lacks();
+/** `mask`: 0 to 255 for each pixel of `photo`; it says what the thing is. `isOwn`, `isSettled`: see `Undrawn`. Without `patience` it waits for no room. It rejects only where `signal` says so. */
+export async function finerEdge(photo: Pixels, mask: Uint8Array, signal: AbortSignal, { host = thisMac, isOwn = false, isSettled = false, patience }: { readonly host?: EdgeHost; readonly isOwn?: boolean; readonly isSettled?: boolean; readonly patience?: Patience } = {}): Promise<FinerEdge> {
+  const asItWas = (why: keyof typeof WHY): FinerEdge => ({ mask, by: 'mask', why: WHY[why], isPassing: why === 'harmed' || why === 'busy' || why === 'full' || why === 'failed', isSame: false }), missing = host.lacks();
   if (missing) return asItWas(missing);
   // Nothing was found, so nothing has an edge.
-  if (!mask.some((value) => value >= 128)) return { mask, by: 'mask', why: '', isPassing: false };
+  if (!mask.some((value) => value >= 128)) return { mask, by: 'mask', why: '', isPassing: false, isSame: false };
   signal.throwIfAborted();
   if (!host.isSound()) return asItWas('harmed');
   /** Or what it lacks. */
   const draw = async (): Promise<FinerEdge | 'busy' | 'full'> => {
     const lacks = await lacksRoom(mask.length, host);
     if (lacks) return lacks;
-    const drawn = await host.draw({ photo, mask, isOwn }, signal);
+    const drawn = await host.draw({ photo, mask, isOwn, isSettled }, signal);
     if (!drawn) return asItWas('other');
-    return isKept(mask, drawn) ? { mask: drawn.made, by: 'networks', why: 'Two networks on this Mac drew its edge, hair by hair.', isPassing: false } : asItWas('failed');
+    return isKept(mask, drawn) ? { mask: drawn.made, by: 'networks', why: 'Two networks on this Mac drew its edge, hair by hair.', isPassing: false, isSame: drawn.isSame } : asItWas('failed');
   };
   try {
     for (;;) {

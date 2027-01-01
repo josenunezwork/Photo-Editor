@@ -155,7 +155,7 @@ def cutout(img, words=None, box=None, mask=None):
     if mask is not None:
         if words is not None:
             raise WrongCall('a mask says already what the thing is, so it goes without words: cg.cutout(img, mask=mask).')
-        whole, sure, why, redrawn = held(mask, size), True, '', None
+        whole, sure, why, anew = held(mask, size), True, '', {}
         if box is not None:
             # A box round all of the mask says the same once more. One that leaves a part of it out could mean two things.
             x0, y0, x1, y1 = place(box, size)
@@ -168,13 +168,14 @@ def cutout(img, words=None, box=None, mask=None):
         value, masks = _asked('cutout', img, {'words': _words(words), 'box': None if box is None else place(box, size)})
         if not masks:
             raise NothingFound(value['why'])
-        whole, sure, why, redrawn = masks[0], value['sure'], value['why'], value.get('redrawn')
+        whole, sure, why, anew = masks[0], value['sure'], value['why'], value.get('anew') or {}
     if not edges.box_of(whole):
         raise NothingFound('The mask is empty: no pixel of it is half covered or more.')
     is_ours = mask is None or is_own_mask(whole)
-    edge = finer(img, whole, not is_ours)
-    if redrawn and (edge.is_drawn or edge.is_unseen):
-        sure, why = redrawn['sure'], redrawn['why']
+    edge = finer(img, whole, not is_ours, anew.get('isSettled', False))
+    if anew and (edge.is_drawn or edge.is_unseen):
+        said = anew['seenAlike' if edge.is_same else 'redrawn']
+        sure, why = said['sure'], said['why']
     return cut_along(img, edge, sure, why, mask is None, is_ours)
 
 
@@ -189,7 +190,10 @@ def cut_along(img, edge, sure, why, is_found, is_ours):
     remember_cut(made, made._of, img)
     # A mask of one's own may end where the photo shows no edge, and a thing may be cut off by the photo and still be laid rightly.
     stands = check.whole(img, whole)
-    doubts = selfcheck.rim(img, whole, is_ours) + selfcheck.doubts_of('whole', stands, False, lambda one: one.kind != 'aside')
+    doubts = selfcheck.doubts_of('whole', stands, False, lambda one: one.kind != 'aside')
+    if not edge.is_same:
+        # Two that looked by themselves and drew one line: that is where it ends, also where the photo shows no step.
+        doubts = selfcheck.rim(img, whole, is_ours) + doubts
     if is_found:
         remember_mask(whole)
         # One warning in fifteen is false, so it is something to look at and never a fault that is certain.

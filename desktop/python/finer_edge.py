@@ -33,6 +33,8 @@ CHOICE, LOOK, SHARP = 1600, 0.002, 0.0025
 MEANT, BESIDE, OTHER = 0.005, 0.03, 0.04
 """Of a mask that a program drew itself: a line that was meant to follow the edge runs so near to it; so far around a place the line is looked at; and with so much beside the thing,
 or so much of it left out, of the mask's own size, it was meant to hold something else than the thing."""
+ALIKE = 0.003
+"""Half the width, of the side, up to which a strip between two outlines says nothing about what the thing is."""
 AGREED = 0.5
 """The first network has to see this much of what the mask has, else it looks at something else. In 23 photos it saw nine tenths and more; where the mask had taken a
 rock beside the animal along, two thirds."""
@@ -200,10 +202,13 @@ def _unfollowed(photo, cover, near):
     return np.clip(1 - told / whole, 0, 1)
 
 
-def _pieces(mask, made, like, thin, furry, after, sharp):
+def _pieces(mask, made, like, thin, furry, after, sharp, is_settled):
     """What the networks take away or add in a thick piece is judged as a whole, or half a piece of ground would stay. -> where such a piece is taken, where it is refused,
     and where it is refused whatever its neighbors say, 0 to 1. What is half clear hair by hair is no piece."""
     words = np.zeros((3, *mask.shape), np.float32)
+    ground = cv2.connectedComponents((mask < 0.5).astype(np.uint8))[1]
+    around = np.unique(np.concatenate([ground[0], ground[-1], ground[:, 0], ground[:, -1]]))
+    into = _far_from(np.isin(ground, around[around > 0]))
     for sign in (-1, 1):
         change, settled = (made - mask) * sign, made < 0.25 if sign < 0 else made > 0.8
         core = _solid(change > 0.25, sharp)
@@ -222,9 +227,10 @@ def _pieces(mask, made, like, thin, furry, after, sharp):
             is_clear, good, is_hair = now < 0.25, (looks > 0.55) & (beside > 0.25) & (slim < 0.5), (hairy > 0.15) & (follows < 0.5)
         else:
             is_clear, good, is_hair = now > 0.8, looks < 0.55, (follows < 0.3) & (looks < 0.55)
-        # A gap that shows the ground is never filled.
-        never = ~good if sign > 0 else np.zeros(count, bool)
-        good &= is_clear
+        # A gap that shows the ground is never filled. And nothing thick is opened in the midst of a thing whose openings are settled: what is still solid there in the ground's color is a
+        # mark of its own, a key or a white field.
+        never = ~good if sign > 0 else is_settled & (ndimage.minimum(into, label, np.arange(count)) > 2 * sharp)
+        good &= is_clear & ~never
         # A soft piece runs out slowly: its faint end goes with it.
         _, name = cv2.connectedComponents((core | _solid((change > 0.03) & settled, sharp)).astype(np.uint8), connectivity=8)
         whole = np.isin(name, np.unique(name[core]))
@@ -234,8 +240,18 @@ def _pieces(mask, made, like, thin, furry, after, sharp):
     return words
 
 
-def chosen(photo, mask, made):
-    """How much of the networks' edge is taken at each pixel, 0 to 1. Place by place the mask's own stays, unless the photo speaks for the new one."""
+def _shade(mask, made, side):
+    """Where the cover beside the thing is faint and even, 0 to 1: that is a shadow on its ground. Hair is uneven."""
+    fine, wide = max(1.2, 0.001 * side), max(7, 0.006 * side)
+    free = ((mask < 0.02) & (_far_from(made >= 0.5) > fine)).astype(np.float32)
+    cover = made * free
+    even = _blurred(cover, fine) / (_blurred(free, fine) + 1e-3)
+    uneven = _blurred(np.abs(made - even) * free, wide) / (_blurred(cover, wide) + 1e-5)
+    return free * (cv2.dilate(cover, _round(wide)) < 0.25) * (1 - _step(uneven, (0.15, 0.25)))
+
+
+def chosen(photo, mask, made, is_settled=False, own=False):
+    """How much of the networks' edge is taken at each pixel, 0 to 1. Place by place the mask's own stays, unless the photo speaks for the new one. `is_settled`, `own`: see `finer`."""
     side = max(mask.shape)
     near, sharp, inside = max(1.5, LOOK * side), max(2.0, SHARP * side), mask >= 0.5
     change, gone = np.abs(made - mask), np.clip(mask - made, 0, 1)
@@ -263,15 +279,29 @@ def chosen(photo, mask, made):
     far = NEIGHBORS * side
     shows = np.maximum(_step(_blurred(gone * like, far) / (_blurred(gone, far) + 1e-3), (0.55, 0.7)), 1 - _step(_far_from(~inside), (0.02 * side, 0.03 * side)))
     fur = _step(furry, (0.1, 0.25)) * (1 - _step(after, (0.5, 0.7))) * is_ground * some * shows
-    follows = (1 - _step(after / (before + 0.02), (0.45, 0.65))) * holds * (1 - (1 - is_ground) * some) * shows
+    follows = (1 - _step(after / (before + 0.02), (0.3, 0.5) if own else (0.45, 0.65))) * holds * (1 - (1 - is_ground) * some) * shows
     # What was half clear and is not any more speaks for the new edge where there is one: away from it, hair before hair is half clear by right. It opens nothing that was solid.
     an_edge = _step(_blurred(made * made, 2 * near) - _blurred(made, 2 * near) ** 2, (0.01, 0.04))
     opens = _step(over(((mask > 0.95) & (made < 0.9)).astype(np.float32)), (0.1, 0.3))
     was_unsure = np.maximum(_step(over(_ramp(mask, 2 * near)) / sharp, (1.6, 2.4)), _step(over(half(mask) - half(made)), (0.3, 0.5)) * an_edge) * holds * (1 - opens)
     # A refused piece is one voice among its neighbors: alone it would stand out of an edge that runs on without it.
-    taken, refused, never = _pieces(mask, made, like, thin, furry, after, sharp)
+    taken, refused, never = _pieces(mask, made, like, thin, furry, after, sharp, is_settled)
+    if own:
+        # A fringe that the mask brought along is not drawn anew, and no thick piece goes or comes for its colors.
+        was_unsure, taken, never = 0 * was_unsure, 0 * taken, np.maximum.reduce([never, taken, _has_a_fringe(mask, wide)])
     take = _step(over(np.maximum.reduce([fur, follows, was_unsure]) * (1 - refused), 12 * near), (0.2, 0.8))
-    return np.maximum(take, taken) * (1 - never)
+    return np.maximum(take, taken) * (1 - never) * (1 - _shade(mask, made, side))
+
+
+def _has_a_fringe(mask, near):
+    """Of a mask that a program drew itself: whether its edge is more than a clean line around each place, 0 to 1. It has many half clear pixels for each pixel of its line, or they lie in
+    hairs and in gaps between hairs."""
+    half = ((mask > 0.1) & (mask < 0.9)).astype(np.float32)
+    hairs = (mask - cv2.morphologyEx(mask, cv2.MORPH_OPEN, _round(2))) * (cv2.dilate(mask, _round(1)) < 0.9)
+    gaps = (cv2.morphologyEx(mask, cv2.MORPH_CLOSE, _round(2)) - mask) * (cv2.erode(mask, _round(1)) > 0.1)
+    many = _blurred(half, near)
+    return np.maximum(_step(many / (_blurred(_line(mask).astype(np.float32), near) + 1e-3), (2.5, 3.5)),
+                      _step(_blurred(np.maximum(hairs, gaps) * half, near) / (many + 1e-3), (0.06, 0.12)))
 
 
 def _is_the_thing(mask, matte, side):
@@ -292,6 +322,11 @@ def _follows(mask, made):
     return _step(_blurred(line & is_clean & (_far_from(_line(made)) <= near), wide) / (_blurred(line, wide) + 1e-4), (0.15, 0.4))
 
 
+def _are_alike(cover, other):
+    """Whether two covers are of the same thing: nowhere do they part by more than a thin strip, or a line that is a pixel off."""
+    return _far_from((cover >= 0.5) == (other >= 0.5)).max() <= max(1, ALIKE * max(cover.shape))
+
+
 def _may_change(mask, made, side):
     """The band at the edge: the mask's own soft pixels, so much on either side of its line, and what was found beyond it, strands outside and openings inside, with its rim."""
     inside = mask >= 0.5
@@ -301,7 +336,7 @@ def _may_change(mask, made, side):
     return near | _grown(found, max(2.0, UNSURE * side))
 
 
-def _worked_out(part, first, outline, strands, own):
+def _worked_out(part, first, outline, strands, own, is_settled):
     """The mask of the thing's place with its finer edge, and where it may differ. None where the networks see something else."""
     side, (high, wide) = max(first.shape), first.shape
     small = np.asarray(Image.fromarray(part).resize((SIDE, SIDE), Image.BILINEAR), np.float32) / 255
@@ -313,16 +348,18 @@ def _worked_out(part, first, outline, strands, own):
     band = unsure(cover, side)
     made = joined(strands_in(strands, part, cover, band), cover, band, side)
     by = max(1, side / CHOICE)
-    copies = [one if by == 1 else cv2.resize(one, (round(wide / by), round(high / by)), interpolation=cv2.INTER_AREA) for one in (part, first, made)]
-    take = chosen(*copies) * (_follows(*copies[1:]) if own else 1)
+    *copies, seen = [one if by == 1 else cv2.resize(one, (round(wide / by), round(high / by)), interpolation=cv2.INTER_AREA) for one in (part, first, made, matte)]
+    take = chosen(*copies, is_settled, own) * (_follows(*copies[1:]) if own else 1)
+    is_same = _are_alike(copies[2] * take + copies[1] * (1 - take), seen)
     take = cv2.resize(take, (wide, high), interpolation=cv2.INTER_LINEAR)
     made = made * take + first * (1 - take)
-    return made, _may_change(first, made, side)
+    return made, _may_change(first, made, side), is_same
 
 
-def finer(photo, mask, outline, strands, own=False):
-    """`photo` (high, wide, 3) and `mask` (high, wide), both uint8; `own`: a program drew the mask itself. `outline` and `strands` ask the two networks. Back come the mask with its
-    finer edge and the band in which it may differ; outside of the band it is the mask that came, to the bit. None where the networks see something else than the mask does."""
+def finer(photo, mask, outline, strands, own=False, is_settled=False):
+    """`photo` (high, wide, 3) and `mask` (high, wide), both uint8; `own`: a program drew the mask itself; `is_settled`: two cut-out models had their say on where the thing is open.
+    `outline` and `strands` ask the two networks. Back come the mask with its finer edge; the band in which it may differ, and outside of it it is the mask that came, to the bit; and
+    whether the first network sees the same thing as the finished mask. None where the networks see something else than the mask does."""
     x, y, wide, high = cv2.boundingRect((mask >= 128).astype(np.uint8))
     room = max(32, int(round(ROOM * max(wide, high))))
     spot = np.s_[max(0, y - room):y + high + room, max(0, x - room):x + wide + room]
@@ -330,14 +367,15 @@ def finer(photo, mask, outline, strands, own=False):
     high, wide = first.shape
     by = max(1.0, (high * wide / MOST_PIXELS) ** 0.5)
     copies = [one if by == 1 else cv2.resize(one, (round(wide / by), round(high / by)), interpolation=cv2.INTER_AREA) for one in (part, first)]
-    got = _worked_out(*copies, outline, strands, own)
+    got = _worked_out(*copies, outline, strands, own, is_settled)
     if got is None:
         return None
+    *got, is_same = got
     made, change = got if by == 1 else (cv2.resize(one.astype(np.float32), (wide, high), interpolation=cv2.INTER_LINEAR) for one in got)
     out, where = mask.copy(), np.zeros(mask.shape, bool)
     where[spot] = change > 0
     out[spot] = np.where(where[spot], np.rint(made * 255).astype(np.uint8), mask[spot])
-    return out, where
+    return out, where, is_same
 
 
 class Networks:
@@ -399,13 +437,14 @@ def main(program, folder):
         networks.rest()
         return seen
     try:
-        made = finer(np.frombuffer(photo, np.uint8).reshape(*size, 3), np.frombuffer(mask, np.uint8).reshape(size), outline, lambda picture: networks.ask('strands', picture), said['own'])
+        made = finer(np.frombuffer(photo, np.uint8).reshape(*size, 3), np.frombuffer(mask, np.uint8).reshape(size), outline, lambda picture: networks.ask('strands', picture), said['own'], said['settled'])
     finally:
         networks.close()
     if made is None:
         _tell(sys.stdout.buffer, {'is': 'other'})
     else:
-        _tell(sys.stdout.buffer, {'is': 'made'}, [one.astype(np.uint8).tobytes() for one in made])
+        *blocks, is_same = made
+        _tell(sys.stdout.buffer, {'is': 'made', 'same': bool(is_same)}, [one.astype(np.uint8).tobytes() for one in blocks])
 
 
 if __name__ == '__main__':

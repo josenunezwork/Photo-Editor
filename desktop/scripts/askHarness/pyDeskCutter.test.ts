@@ -84,7 +84,7 @@ it('goes on with the usual one where the stronger one does not run, asks it once
 it('cuts with the stronger one alone where the usual one is not on this Mac, and says so where neither is', async () => {
   now.usual = 'not here';
   const made = await deskCutter(masks, null).cut(photo, ANYTHING, signal);
-  expect([hasBody(made), hasFoot(made)]).toEqual([true, false]);
+  expect([hasBody(made), hasFoot(made), made.anew.isSettled]).toEqual([true, false, false]);
   now.isStrongHere = false;
   const cutter = deskCutter(masks, null);
   await expect(cutter.cut(photo, ANYTHING, signal)).rejects.toThrow('The cut-out model is not on this Mac.');
@@ -101,6 +101,8 @@ it('asks SAM about each cut where the stronger one is not here, for the usual on
   const made = await deskCutter(masks, sam).cut(photo, ANYTHING, signal);
   expect([asked.sam, hasFoot(made), made.isPassing, made.isSure]).toEqual([0, false, true, false]);
   expect(made.doubt).toContain('Nobody looked for a part that may be missing: that takes 12 GB of free memory.');
+  // The network that looks at its edge sees the whole thing, too.
+  expect([made.anew.redrawn.isSure, made.anew.seenAlike]).toEqual([false, { doubt: '', isSure: true }]);
 });
 
 it('always asks SAM about a thing that was named, also with little room', async () => {
@@ -122,15 +124,17 @@ it('says so of a cut that SAM was asked about and did not answer, is not sure of
 
 it('has a second word on each cut, in which nothing is said of an edge that is drawn anew, and all else stays', async () => {
   const cut = (of: Pixels, strong: Sees, usual = strong) => { Object.assign(now, { strong, usual }); return deskCutter(mkdtempSync(join(masks, 'of-')), null).cut(of, ANYTHING, signal); };
-  const hazy = await cut(drawn([HAZE, BODY]), [HAZE, BODY]), foot = await cut(photo, [BODY], ALL);
-  expect([hazy.isSure, hazy.doubt, hazy.redrawn]).toEqual([false, expect.stringMatching(/^A part of its rim fades out[^.]*\.$/u), { doubt: '', isSure: true }]);
-  expect([foot.isSure, foot.redrawn]).toEqual([false, { doubt: expect.stringContaining('Only one of the two cut-out models saw the parts') as string, isSure: false }]);
+  const hazy = await cut(drawn([HAZE, BODY]), [HAZE, BODY]), foot = await cut(photo, [BODY], ALL), mark = await cut(drawn([BODY, MARK]), [MARK], [BODY, MARK]);
+  expect([hazy.isSure, hazy.doubt, hazy.anew.redrawn]).toEqual([false, expect.stringMatching(/^A part of its rim fades out[^.]*\.$/u), { doubt: '', isSure: true }]);
+  // A third one that sees the same settles what only one of the two saw. What the person meant it cannot know.
+  expect([foot.isSure, foot.anew]).toEqual([false, { redrawn: { doubt: expect.stringContaining('Only one of the two cut-out models saw the parts') as string, isSure: false }, seenAlike: { doubt: '', isSure: true }, isSettled: true }]);
+  expect(mark.anew.seenAlike).toEqual({ doubt: expect.stringMatching(/^At first only something smaller was seen/u) as string, isSure: false });
 });
 
 it('takes the cut of the usual one where the stronger one sees nothing', async () => {
   Object.assign(now, { strong: [], usual: ALL });
   const made = await deskCutter(masks, null).cut(photo, ANYTHING, signal);
-  expect([hasBody(made), hasFoot(made), made.isRefused]).toEqual([true, true, false]);
+  expect([hasBody(made), hasFoot(made), made.isRefused, made.anew.isSettled]).toEqual([true, true, false, false]);
 });
 
 it('asks SAM about what the two cuts leave in doubt, and says so where there is no room for it', async () => {
