@@ -4,7 +4,7 @@
  * photo as it is, and is forgotten when that is closed or changed.
  */
 import type { Pixels } from '@/lib/automation/askChain/types';
-import type { FoundThing } from '@/lib/automation/askDesk/found';
+import type { FoundThings } from '@/lib/automation/askDesk/found';
 import { findThingsAside } from '@/lib/automation/askDesk/foundAside';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -13,7 +13,7 @@ import { lacksModel } from './cutterHere';
 import { photoPorts, readOpenPhoto } from './photoPorts';
 
 type Finds = 'none' | 'spare' | 'strong';
-interface Ahead { readonly document: Document; readonly stop: AbortController; readonly photo: Promise<Pixels | null>; readonly things: Promise<readonly FoundThing[]>; /** The finder that was here when it began. */ readonly by: Promise<Finds>; /** The desk works with it: from now on only Stop ends it. */ isTaken: boolean; isDone: boolean }
+interface Ahead { readonly document: Document; readonly stop: AbortController; readonly photo: Promise<Pixels | null>; readonly things: Promise<FoundThings>; /** The finder that was here when it began. */ readonly by: Promise<Finds>; /** The desk works with it: from now on only Stop ends it. */ isTaken: boolean; isDone: boolean }
 let ahead: Ahead | null = null;
 /** Whose photo is open in Ask, also after the search gave way. */
 let wanted: Document | null = null;
@@ -30,7 +30,7 @@ async function finderHere(): Promise<Parameters<typeof findThingsAside>[1]> {
   const { hasSpare, model } = await lacksModel();
   return model && !hasSpare ? null : (await photoPorts(false)).cutout;
 }
-const search = async (photo: Pixels, signal: AbortSignal): Promise<readonly FoundThing[]> => findThingsAside(photo, await finderHere(), signal);
+const search = async (photo: Pixels, signal: AbortSignal): Promise<FoundThings> => findThingsAside(photo, await finderHere(), signal);
 
 function giveWay(event: Event): void {
   if (!ahead || ahead.isTaken || ahead.isDone || isInAsk(event)) return;
@@ -70,7 +70,7 @@ export async function photoAhead(document: Document): Promise<Pixels | null> {
   return one.photo.catch(() => null);
 }
 /** What was found in it, or is looked for now. A finder that came to this Mac meanwhile, by the press on Download, looks anew: without it, half a mug is a thing by itself. */
-export async function thingsIn(photo: Pixels, signal: AbortSignal): Promise<readonly FoundThing[]> {
+export async function thingsIn(photo: Pixels, signal: AbortSignal): Promise<FoundThings> {
   let one = ahead;
   const own = await one?.photo.catch(() => null);
   if (one && own?.data === photo.data) {

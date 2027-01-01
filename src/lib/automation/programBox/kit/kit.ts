@@ -19,6 +19,7 @@ import { storedPicture } from './finished';
 import { findName, giveResult, quoted, waitable, type KitFolder } from './folder';
 import { blankPicture, checkedPicture as checked, colorText, fill, inRange, readColor, resize, type Box, type Picture } from './pictures';
 import { sameTo, stretchMiddle } from './layout';
+import { markOfMade } from './madeHere';
 import { boxIn } from './places';
 import * as records from './records';
 import { inOneLight, rememberLights } from './oneLight';
@@ -650,7 +651,8 @@ export class Doc {
   /** The layers of the picture that is open in the app, as they were at the start: new ones go back as layers. Null for a file. */
   private atStart: readonly Drawable[] | null = null;
 
-  constructor(public file: PsdParts, private readonly path: string | null, folder: KitFolder) {
+  /** `isNew`: a program here makes it from nothing. */
+  constructor(public file: PsdParts, private readonly path: string | null, folder: KitFolder, private readonly isNew = false) {
     folders.set(this, folder);
     this.original = { records: file.records, width: file.width, height: file.height };
     const open: Layer[] = [];
@@ -858,7 +860,7 @@ export class Doc {
     const looks = (list: readonly LayerRecord[]): readonly unknown[] => list.flatMap((record) => [...lookOf(record), null]), before = looks(original.records), after = looks(now);
     const looksTheSame = before.length === after.length && before.every((part, index) => part === after[index]) && file.width === original.width && file.height === original.height;
     if (!isChanged) return save({ ...file, records: original.records });
-    const parts: PsdParts = { ...file, records: now, resources: keptResources(file.resources, original.records, now, notes) };
+    const parts: PsdParts = { ...file, records: now, resources: [...keptResources(file.resources, original.records, now, notes), ...(this.isNew ? [markOfMade(file, now)] : [])] };
     return save({ ...parts, ...(looksTheSame && !picture ? {} : this.finished(parts, notes, picture)) });
   }
   private giveLayers(): SaveReport {

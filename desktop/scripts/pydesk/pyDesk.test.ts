@@ -252,6 +252,9 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
     expect((await usual.run(GIVES_BACK)).printed.trim()).toBe('None');
     const one = await desk({ photos: [headOf('large.png', 8064, 6048)] });
     expect((await one.run(GIVES_BACK)).printed.trim()).toBe('0');
+    /** The head of a layered file, which says its height first. */
+    const pageOf = (name: string, width: number, height: number): string => { const head = Buffer.alloc(4096), path = join(at, name); head.write('8BPS'); head.writeUInt16BE(1, 4); head.writeUInt32BE(height, 14); head.writeUInt32BE(width, 18); writeFileSync(path, head); return path; };
+    for (const [name, width, height, said] of [['page.psd', 6000, 4000, 'None'], ['poster.psd', 8064, 6048, '0']] as const) expect((await (await desk({ folder: join(at, name.slice(0, -4)), photos: [pageOf(name, width, height)] })).run(GIVES_BACK)).printed.trim()).toBe(said);
     const { printed, why } = await one.run(`import glance, resource
 old = np.zeros((4000, 6000, 4), np.uint8); old[..., 3] = 255; old[1400:2800, 2000:3500, :3] = 90
 new = old.copy(); new[..., :3] += 60

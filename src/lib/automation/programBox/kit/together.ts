@@ -10,6 +10,7 @@ import { change, fill, inkBox, inRange, type Rgb } from './pictures';
 import { awayFrom } from './castShadow';
 import { lightOver } from './oneLight';
 import { shadow, stand, tallest, type Named } from './setting';
+import { diesOut } from './shadowDiesOut';
 import { nameOf, readPage, readThings, signsOf, type NewFile } from './standSet';
 import { wordOf } from './thingWords';
 import { told, type Told } from './told';
@@ -158,7 +159,7 @@ export function together(letters: Letters, newFile: NewFile, given: readonly Nam
   }
   if (color) doc.add(fill(width, height, ground), { name: 'Ground' });
   // All shadows lie below all things: none falls on its neighbor.
-  const { says, side } = isAllCut ? { says: null, side: 0 } : lightOver(set), shadows = isAllCut ? [] : set.map((one) => shadow(one, { on, toRight: awayFrom(side, on) }));
+  const { says, side } = isAllCut ? { says: null, side: 0 } : lightOver(set), shadows = isAllCut ? [] : set.map((one) => diesOut(shadow(one, { on, toRight: awayFrom(side, on) }), one, { width, height }, on));
   if (says) wrong.push(says);
   for (const cast of shadows) doc.add(cast, { name: cast.name });
   for (const [n, one] of set.entries()) doc.add(one, { name: things[n]!.name ?? `Thing ${(n + 1).toString()}` });

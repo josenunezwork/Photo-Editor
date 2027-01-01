@@ -6,8 +6,10 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
+import { SEARCH_BROKE } from '@/lib/automation/askDesk/searched';
 import { foundFirst } from '@/lib/automation/askRoad/foundFirst';
 import { coverAt } from '@/lib/automation/askSet/coverAt';
+import { asSeen } from '@/lib/automation/askSet/factsTable';
 import { measurePhoto } from '@/lib/automation/lineRecipe/runLineRecipe';
 import { factsOfGist } from '@/lib/automation/programBox/kit/photoSet';
 import type { Front } from '@/lib/automation/programBox/programBox';
@@ -39,7 +41,7 @@ async function tellTable({ folder, names }: Given, out: string, front: Front, { 
       signal.throwIfAborted();
       let pixels: Pixels;
       try { pixels = readPhotos({ folder, names: [name], left: [] }).get(name)!; } catch (error) { if (!(error instanceof Sentence)) throw error; told.say(error.message); unread.add(name); continue; }
-      const { gist } = await measurePhoto({ name, pixels }, { ports: tools, signal }), { fills, foot, ground, kind } = factsOfGist(gist, gist.ground?.color ?? [255, 255, 255], front);
+      const { cover, gist: own } = await measurePhoto({ name, pixels }, { ports: tools, signal }), shown = asSeen(pixels), gist = shown === pixels ? own : gistOf(name, shown, cover && ((size) => coverAt(cover, size))), { fills, foot, ground, kind } = factsOfGist(gist, gist.ground?.color ?? [255, 255, 255], front);
       rows.push({ name, width: gist.width, height: gist.height, fills: inShort(fills), foot: inShort(foot), ground: gist.ground ? ground ?? '' : '', kind, light: Math.round(gist.light) });
     }
   } finally { tools.close(); }
@@ -83,7 +85,9 @@ export async function askLook({ front, given: path, outDir }: Extract<Asked, { i
       try {
         const seen = await box.see(job, (picture) => { const token = new Uint8Array(1); behind.set(token, picture); return Promise.resolve(token); }, front);
         if (seen.pictures.length !== given.names.length) throw new Error('Not every photo was shown.');
-        const first = await foundFirst({ files: given.names, front, photo: (name) => Promise.resolve(photos.get(name) ?? null), things: (photo, stop) => findKeepable(photo, tools.cutout, stop), signal });
+        const { first, trouble } = await foundFirst({ files: given.names, front, photo: (name) => Promise.resolve(photos.get(name) ?? null), things: (photo, stop) => findKeepable(photo, tools.cutout, stop), signal });
+        // Where only the model is missing, the last sentence says so, and of all that was measured.
+        if (trouble === SEARCH_BROKE || trouble && !tools.lacksCutter()) told.say(trouble);
         for (const [n, name] of given.names.entries()) {
           if (before(name)) continue;
           // Cut before anything of the photo is written: a look that is stopped leaves no half of itself behind.
