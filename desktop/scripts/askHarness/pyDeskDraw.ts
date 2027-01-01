@@ -11,8 +11,8 @@ import { readMacMemory, type MacMemory } from '../pydesk/tryMemory';
 export interface PlaceDrawer {
   /** Asked before each call: it may be brought in the middle of a wish. */
   readonly isHere: () => boolean;
-  /** RGBA, `VIEW_SIZE` each way. Null or an error where it cannot. */
-  readonly draw: (view: Uint8ClampedArray<ArrayBuffer>) => Promise<Uint8ClampedArray | null>;
+  /** RGBA, `VIEW_SIZE` each way. Null or an error where it cannot. The large models take turns, and `signal` ends the waiting, too. */
+  readonly draw: (view: Uint8ClampedArray<ArrayBuffer>, signal: AbortSignal) => Promise<Uint8ClampedArray | null>;
 }
 
 /** Goes into the print of each call: raise it when the model gives something else, or old answers are given out for new ones. */
@@ -39,7 +39,7 @@ export const drawTool = (drawer: PlaceDrawer | null, memory: () => Promise<Pick<
       if (!isHere) return none('The model that draws a place is not on this Mac.');
       const { freeBytes, level } = await memory();
       if (level !== 'normal' || freeBytes < mb * MB + SPARE_BYTES) return none('This Mac is short of memory.');
-      const made = await inTime(drawer.draw(new Uint8ClampedArray(shown!.data)), signal).catch(() => null);
+      const made = await inTime(drawer.draw(new Uint8ClampedArray(shown!.data), signal), signal).catch(() => null);
       return made?.byteLength === BYTES ? { value: { why: null }, blocks: [new Uint8Array(made.buffer, made.byteOffset, made.byteLength)] } : none('The model that draws a place did not answer.');
     },
     sizes: ({ why }) => (why === null ? [BYTES] : []),

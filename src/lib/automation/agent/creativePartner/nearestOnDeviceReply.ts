@@ -39,11 +39,15 @@ const NEAREST: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:put|place|set|show) (?:it|this|that|them|the \w+) (?:on|in|onto|at|against) (?:an?|the|some) (?!(?:new |own |separate )?layer\b|frame\b|border\b|(?:very )?(?:top|bottom|left|right|cent(?:er|re)|middle|front|back|side|corner|edge)\b|(?:\w+ ){0,2}(?:background|backdrop)\b)\w+/iu, NEAREST_ON_DEVICE_COPY.newScene],
 ];
 
+/** A folder is never a scene. "Put both in my project", "save it on my desktop" files a picture where that ends the wish; an album cover stays a place. */
+const FILED_RE = /\bfolders?\b|\b(?:put|place|set|show|save|move|keep|store) .+ (?:on|in|into|onto|to) (?:(?:an?|the|some|my|our|this|that|another) (?:[\w-]+ )?(?:project|album|catalog(?:ue)?)s?|(?:the|my|our) desktop|(?:my|our) (?:computer|library))(?: (?:called|named) .+|,? please)?\W*$/iu;
+export const asksToFileV1 = (wording: string): boolean => FILED_RE.test(wording);
+
 /** The nearest on-device answer for a request the device cannot do, or null when none of these is about it. */
 export function describeNearestOnDeviceV1(wording: string): string | null {
   const text = stripConversationalEdgesV1(wording);
   const direct = NEAREST.find(([pattern]) => pattern.test(text))?.[1];
-  if (direct) return direct;
+  if (direct) return direct === NEAREST_ON_DEVICE_COPY.newScene && asksToFileV1(text) ? null : direct;
   const outfit = OUTFIT_CHANGE_RE.exec(text);
   if (outfit && (!outfit[1] || !isColorDestination(outfit[1]))) return NEAREST_ON_DEVICE_COPY.newContent;
   return null;

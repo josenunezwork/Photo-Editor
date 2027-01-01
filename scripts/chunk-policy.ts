@@ -529,6 +529,8 @@ const STRAY_SOURCE_HOMES = [
   ['strong-cutter', 'src/ui/canvas/segmentation-lazy/strongCutterClient.ts'],
   ['segmentation-worker-math', 'src/lib/segmentation/strongCutterModel.ts'],
   ['strongCutter.worker', 'src/ui/canvas/segmentation-lazy/strongCutter.worker.ts'],
+  ['strongCutter.worker', 'src/ui/canvas/segmentation-lazy/strongCutterNet.ts'],
+  ['strongCutter.worker', 'src/lib/segmentation/knownDisc.ts'],
   ['menu-rare-model-offer', 'src/lib/segmentation/strongCutterFacts.ts'],
   ...(['lib/segmentation/photoWholes', 'lib/segmentation/fillModel', 'lib/fill/holeView', 'ui/canvas/segmentation-lazy/behindHole'] as const).map((name) => ['promptSegmentation.worker', `src/${name}.ts`] as const),
   // Not on demand: a photo is opened and saved with it, by the page and by the projects' code.

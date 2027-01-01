@@ -226,3 +226,10 @@ it('what is frozen is not renamed, taken away and does not take less', async () 
     if ([typeof project, typeof brand, typeof recipe].some((one) => one !== 'undefined')) throw new Error('kept for later');
     photo.light(0.1);`);
 });
+
+it.each([
+  ['ground', "found[2].ground('#efe9df', {size: [300, 300], fills: 0.9})"], ['together', "together([found[1], found[2]], {size: [300, 220], ground: '#efe9df', gap: 0.1})"],
+])('%s: no shadow ends in a straight line at the side of the picture', async (_, program) => {
+  const [one] = await made(program), side = Array.from({ length: one!.height }, (__, y) => Math.max(...[0, one!.width - 1].flatMap((x) => at(one!, x, y).map((value, n) => Math.abs(value - [239, 233, 223][n]!)))));
+  expect(Math.max(...side)).toBeLessThan(3);
+});

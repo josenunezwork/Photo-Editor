@@ -80,6 +80,6 @@ Tell the person: how many photos, how many you looked at and would use, which ar
 
 Only `--say`, `mend`, `--with key` and `--yes` ask a model. Use them when the person asked for paid help in this session, and tell them the price the command names before you go on. They may help with a photo that comes out as left. Without that word it stays left.
 
-`--front 4` has one word for a whole set, `photos.same(…)`. It lays a thing that its photo cuts off at the edge and calls it good, so this page uses the usual front.
+`--front 4` has one word for a whole set, `photos.same(…)`. It leaves a thing that its photo cuts off at that edge and says that it is to look at, so this page uses the usual front, where you leave such a photo out yourself.
 
 All words and flags: `docs/agents/ask-cli.md`.

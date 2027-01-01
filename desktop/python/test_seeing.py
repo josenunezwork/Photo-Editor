@@ -31,6 +31,12 @@ class ByWords(unittest.TestCase):
             self.assertEqual(cg.find(IMG, 'the mug'), [])
         self.assertIn('nothing in the picture was found as "the mug"', said.getvalue())
 
+    def test_a_look_without_the_cutter_that_found_nothing_says_what_it_does_not_know(self):
+        for why in ('The cut-out model is not on this Mac.', ''):
+            with self.answering({'why': why, 'things': []}), contextlib.redirect_stdout(io.StringIO()) as said:
+                self.assertEqual(cg.find(IMG), [])
+            self.assertEqual(why in said.getvalue() and bool(said.getvalue()), bool(why))
+
     def test_a_cut_that_lost_a_part_says_so_and_a_mask_of_ones_own_is_left_alone(self):
         img, short = photo(ground(), mug()), without(mug(), HANDLE)
         for cut, words in ((lambda: cg.cutout(img), 'left out'), (lambda: cg.cutout(img, mask=short), None)):
@@ -39,6 +45,14 @@ class ByWords(unittest.TestCase):
             told = [one for call in tell.call_args_list for one in call.args[1] if one.check == 'parts']
             self.assertEqual((bool(told), any(one.is_certain for one in told), 'left out' in said.getvalue()), (bool(words), False, bool(words)))
             self.assertEqual('left out' in made.why, bool(words))
+
+    def test_a_mac_with_the_smaller_model_alone_hears_of_the_other_one_once_and_apart_from_the_doubt(self):
+        lacks = 'Here is only the smaller one, and this command brings the other.'
+        with self.answering({'sure': False, 'why': 'Give a closer box.', 'lacks': lacks}, mug()), contextlib.redirect_stdout(io.StringIO()) as said:
+            first, _ = (cg.cutout(photo(ground(), mug()), box=(0, 0, 40, 40)) for _ in range(2))
+        self.assertEqual(said.getvalue().count(lacks), 1)
+        self.assertIn('Give a closer box.', first.why)
+        self.assertNotIn(lacks, first.why)
 
     def test_what_is_read_off_a_view_comes_in_pixels_and_pixels_are_not_taken_for_it(self):
         img = np.zeros((1600, 1280, 4), np.uint8)

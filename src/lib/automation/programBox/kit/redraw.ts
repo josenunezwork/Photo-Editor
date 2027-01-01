@@ -144,6 +144,19 @@ function broken({ of, text }: Styled, wide: (one: Styled) => number): Styled | n
   return best;
 }
 
+/** The same words in so many lines at most, each as short as can be; `long` says how long words are. Null where they cannot be parted so often. `room`: as long as a line may be, and of two ways that are nearly as short and fit, the one with more words above reads better: “Table lamp,” over “linen”. */
+export function inLines(text: string, lines: number, long: (text: string) => number = (part) => part.length, room = 0): string | null {
+  const pieces = piecesOf(text), part = (from: number, to: number): string => pieces.slice(from, to).join('').trimEnd();
+  if (lines < 2 || pieces.length < lines) return lines < 2 ? text : null;
+  /** By their letters first: to set each of some hundred ways would take long. */
+  const letters = (from: number, to: number): number => pieces.slice(from, to).join('').length, known = new Map<number, number>(), size = (from: number, to: number): number => { const key = from * 1000 + to, own = known.get(key) ?? long(part(from, to)); known.set(key, own); return own; };
+  const cuts: { readonly at: readonly number[]; readonly most: number }[] = [];
+  for (let one = 1; one < pieces.length; one += 1) for (let two = lines > 2 ? one + 1 : pieces.length; two <= (lines > 2 ? pieces.length - 1 : pieces.length); two += 1) cuts.push({ at: [0, one, two, pieces.length], most: Math.max(letters(0, one), letters(one, two), letters(two, pieces.length)) });
+  const ways = cuts.sort((a, b) => a.most - b.most).slice(0, 12).map(({ at: [, one, two] }) => { const all = [size(0, one!), size(one!, two!), ...(two! < pieces.length ? [size(two!, pieces.length)] : [])]; return { at: [0, one!, two!, pieces.length], most: Math.max(...all), least: Math.min(...all) }; });
+  const least = Math.min(...ways.map(({ most }) => most)), near = ways.filter(({ most }) => most <= Math.max(least, Math.min(room, least * 1.1))), /** No line of one short word, where that can be. */ even = near.filter((one) => one.least > one.most * 0.5), best = (even.length ? even : near).sort((a, b) => b.at[1]! - a.at[1]! || a.most - b.most)[0]!.at;
+  return best.slice(1).flatMap((to, n) => (to > best[n]! ? [part(best[n]!, to)] : [])).join('\n');
+}
+
 /** A picture with colors of its own. Signs like © and ✓ are letters. */
 const EMOJI = /\p{Regional_Indicator}{2}|\p{Emoji_Presentation}|\p{Emoji}\ufe0f\u20e3?/u;
 /** Letters of the words that their own font does not have, for each font. */
@@ -161,6 +174,8 @@ const likeTo = (made: Picture, shown: Picture): number => {
 
 /** The smallest share of its size that a line of words may shrink to; below 0.86 two lines are better, where they may be. */
 export const SMALLEST = 0.6;
+/** In three lines letters begin larger, so that one endless word may shrink further before it gets no card at all. */
+const SMALLEST_ALONE = 0.3;
 
 export function wordsDrawnAnew(folder: Pick<KitFolder, 'letters' | 'advance' | 'lacking'>, stored: Picture, { align, boxBottom = Infinity, boxWidth, mostLines = 2, now, old, room, styles }: Wording): Drawn | { readonly why: string; /** Not even Photoshop could set them there. */ readonly noRoom?: true } {
   const was = inkBox(stored), tries = [false, true].map((unkerned) => { const own = new Setter(folder, styles, align, boxWidth, unkerned), made = own.draw(own.lines(old, 1), 1); return { setter: own, before: made, like: made && was ? likeTo(made, cut(stored, was)) : 0 }; });
@@ -186,8 +201,15 @@ export function wordsDrawnAnew(folder: Pick<KitFolder, 'letters' | 'advance' | '
       const twoHigh = two && setter.draw(setter.lines(two, 1), 1)?.height, byTwo = two && twoHigh ? fitsBy(two, twoHigh) : 0;
       scale = one;
       if (two && byTwo > one * 1.25) { scale = byTwo; said = two; }
+      // Where three are allowed, a line more comes before smaller letters.
+      if (mostLines > 2 && one < 1 && !now.text.includes('\n') && new Set(now.of).size < 2) for (const lines of [1, 2, 3]) {
+        const text = inLines(now.text, lines, (part) => wide({ text: part, of: Array.from({ length: part.length }, () => now.of[0]!) }), roomWide), styled = text === null ? null : { text, of: Array.from({ length: text.length }, () => now.of[0]!) }, tall = styled && setter.draw(setter.lines(styled, 1), 1)?.height, by = styled && tall ? fitsBy(styled, lines === 1 ? 1 : tall) : 0;
+        if (styled && (lines === 1 || by > scale)) { scale = by; said = styled; }
+        if (scale === 1) break;
+      }
     } else for (; scale > SMALLEST && (picture === null || picture.height > roomHigh || !fitsBox(scale)); scale -= 0.04) picture = setter.draw(setter.lines(now, scale - 0.04), scale - 0.04);
-    if (scale < SMALLEST) return { why: `“${now.text}” is too long for its place, even at ${Math.round(SMALLEST * 100).toString()} % of the size`, noRoom: true };
+    const smallest = mostLines > 2 && boxWidth === null ? SMALLEST_ALONE : SMALLEST;
+    if (scale < smallest) return { why: `“${now.text}” is too long for its place, even at ${Math.round(smallest * 100).toString()} % of the size`, noRoom: true };
     // Bounds of letters are a little wider than their steps: a hair smaller is on the safe side.
     if (scale < 1) scale = Math.floor(scale * 0.99 * 1000) / 1000;
     picture = setter.draw(setter.lines(said, scale), scale);

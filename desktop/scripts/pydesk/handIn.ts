@@ -27,13 +27,14 @@ export async function layOver(from: string, to: string): Promise<void> {
 export async function handIn(path: string, folder: string): Promise<void> { await layOver(path, join(folder, basename(path))); }
 
 const HEAD = 256 * 1024;
-/** Pixels of the largest picture in the folder, by what stands at the head of each. */
+/** Pixels of the largest picture or layered page in the folder, by what stands at the head of each. */
 export async function largestIn(folder: string): Promise<number> {
   let most = 0;
   for (const name of await readdir(folder)) {
     const file = await open(join(folder, name), 'r');
     try {
-      const head = new Uint8Array(HEAD), { bytesRead } = await file.read(head, 0, HEAD, 0), size = parseImageMetadataDimensionsFromPrefix(head.subarray(0, bytesRead), (await file.stat()).size);
+      const head = Buffer.alloc(HEAD), { bytesRead } = await file.read(head, 0, HEAD, 0), isLayered = bytesRead >= 26 && head.toString('latin1', 0, 4) === '8BPS';
+      const size = isLayered ? { width: head.readUInt32BE(18), height: head.readUInt32BE(14) } : parseImageMetadataDimensionsFromPrefix(head.subarray(0, bytesRead), (await file.stat()).size);
       if (size) most = Math.max(most, size.width * size.height);
     } catch { /* No picture, or a folder: it says nothing. */ } finally { await file.close(); }
   }
