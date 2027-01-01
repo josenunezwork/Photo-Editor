@@ -11,8 +11,8 @@ import numpy as np
 SCALES = ((1.2, 5.0, 14, 0), (4.0, 2.6, 60, 0), (14.0, 1.3, 900, 50.0), (50.0, 4.0, 6000, 0))
 FLECK = 150
 RIGHT = 70
-"""From here on a result counts as right. Set on 31 pairs that were laid beside each other and looked at enlarged (bench.ts --keep): the 17 that an eye calls wrong have 15 to 67, the 11 that it calls right 74 or more.
-Three lie between, and all three have less than 70: a wire with ground between its strands (56), a ball with one corner rounded off (65), a mug without a few rows of its rim (59)."""
+"""From here on a result counts as right. Set on 31 pairs that were laid beside each other and looked at enlarged (bench.ts --keep): the 17 that an eye calls wrong have less than 70, the nearest of them a mug with a small hole in its foot (69.6); the 11 that it calls right have 74 or more.
+Three lie between, and all three have less than 70: a wire with ground between its strands (56), a ball with one corner rounded off (67), a mug without a few rows of its rim (67.5)."""
 
 
 def _lab(img, page):
