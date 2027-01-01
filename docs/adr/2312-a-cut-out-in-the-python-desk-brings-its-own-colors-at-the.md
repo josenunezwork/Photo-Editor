@@ -1,6 +1,6 @@
-# ADR draft — A cut-out in the Python desk brings its own colors at the rim, and one call lays it on a new ground
+# ADR 2312 — A cut-out in the Python desk brings its own colors at the rim, and one call lays it on a new ground
 
-Decided by the lane that built it, 31 December 2026, after a trial of 13 ways on seven sample photos. It adds to [the Python desk](draft-pydesk.md) and has the same
+Decided by the lane that built it, 31 December 2026, after a trial of 13 ways on seven sample photos. It adds to [the Python desk](2303-on-the-mac-ask-s-hard-work-may-run-as-python-in-a-locked.md) and has the same
 reach: no part of the app starts it.
 
 **Why.** At its rim a photo holds a mix of the thing and of its ground. `cg.cutout` gave a mask alone, so programs laid the photo's own pixels by it and brought a

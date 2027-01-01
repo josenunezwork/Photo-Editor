@@ -1,6 +1,6 @@
-# ADR draft — A program at the Python desk may print on things, find free room, set paragraphs and ready-made lettering, and give a new surface the old light
+# ADR 2309 — A program at the Python desk may print on things, find free room, set paragraphs and ready-made lettering, and give a new surface the old light
 
-Decided by the lane that built it, 31 December 2026. It adds to [the tools of the Python desk](draft-pytools.md), holds to their form, and has the same reach: no part of the app starts it.
+Decided by the lane that built it, 31 December 2026. It adds to [the tools of the Python desk](2315-a-program-at-the-python-desk-may-call-the-app-s-tools-for.md), holds to their form, and has the same reach: no part of the app starts it.
 
 **Why.** Numpy and OpenCV lay a picture on a picture. They do not know how a logo follows a mug, where words are in nobody's way, how a line breaks, or what of a cloth is its color and what is the light on it.
 Ask's kit does, and a Python program could not reach it.

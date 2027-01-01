@@ -1,7 +1,7 @@
 # ADR draft — The desk's guide says what decides a right result, and the look at the end is shown places and asked for places
 
-Decided by the lead and the lane that built it, 31 December 2026, after a reading of every saved result that was not right. It adds to [wishes by one Python program](draft-pyonego.md). What it says of the guide
-takes the place of what [the record of the command](draft-pydoor.md) says of it.
+Decided by the lead and the lane that built it, 31 December 2026, after a reading of every saved result that was not right. It adds to [wishes by one Python program](2310-from-the-command-line-a-model-may-do-a-wish-by-one-python.md). What it says of the guide
+takes the place of what [the record of the command](2304-a-person-s-own-coding-agent-may-run-its-python-program-at.md) says of it.
 
 **Why.** Results were lost where a finished cut-out was worked over by hand, where a place or a size was guessed from a small view, and where a fault that shows late had been made early and only the last stage
 was written again. The look at the end read sizes off a ruler, doubted what a picture cannot show, and was silent about feet and rims that no view showed enlarged.

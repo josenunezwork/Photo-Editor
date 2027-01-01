@@ -17,6 +17,7 @@ import { outlineWithPieces } from './subjectPieces';
 import { lookCloser, lookInRing } from './thingCloser';
 import { lookIn, sharperStretches, takeLooks, thingIn, type PhotoPart } from './thingFromCloseLook';
 import { closeFinderHoles } from './finderHoles';
+import { runsOn, thingByOutline } from './thingByOutline';
 import { thingUnderClick } from './thingUnderClick';
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray; readonly long?: number }
@@ -247,6 +248,10 @@ export interface ThingCutOut {
   readonly drawn?: ObjectOutline;
   /** Color and edge tell something much larger that holds `thing`: the finder may know only a part, one cushion of a sofa. */
   readonly inLarger?: boolean;
+  /** What it stands on is known, whether or not that was asked for. */
+  readonly hasLarger?: boolean;
+  /** Color and edge told no thing there at first; this one comes from a second look and gives way to a sure subject. */
+  readonly isSecondLook?: boolean;
 }
 
 /** How many times the joined thing the one by color and edge must be, and how much of it that must hold, for it to be perhaps only a part. */
@@ -255,23 +260,30 @@ const MUCH_LARGER = 1.2, HOLDS = 0.9;
 /** The thing under a click at `x`, `y` (0 to 1) at the photo's own size, its edge drawn as that of a found subject is; what it stands on only where that is asked for (`withLarger`). */
 export async function cutThingUnderClick(x: number, y: number, withLarger: boolean, width: number, height: number, ports: SubjectFinishPorts): Promise<ThingCutOut | null> {
   const small = await ports.preview(), found = small && thingUnderClick(small, x, y);
-  if (!small || !found) return null;
-  const cut = async (seed: Uint8Array): Promise<Uint8Array | null> => {
-    const closer = seed === found.seed ? lookCloser(small, found, x, y) : null, outlined = closer ?? fitSubjectOutline(seed, found.width, found.height, small);
+  if (!small) return null;
+  const { withoutShadeDrawnIn, withoutThrownShade } = await import('./thrownShade');
+  const cut = async (seed: Uint8Array, w: number, h: number, closer: Uint8Array | null, byOutline: SubjectByOutline | null, hasShade: boolean): Promise<Uint8Array | null> => {
+    const outlined = closer ?? fitSubjectOutline(seed, w, h, small, byOutline ? FAINT_EDGE : undefined);
     // The closer look has its line where the thing ends; fitted once more it goes to the nearest strong edge, which may be one inside the thing.
     const drawn = small.width === width && small.height === height ? outlined : closer ? enlarged(closer, small.width, small.height, width, height) : await ports.refine(outlined, { width: small.width, height: small.height });
     // Not `finishFoundSubject`: that looks for the photo's one product, and the click has named the thing.
     if (drawn?.length !== width * height) return null;
-    const { withoutShadeDrawnIn, withoutThrownShade } = await import('./thrownShade');
-    const alpha = (seed === found.seed && withoutThrownShade(drawn, width, height, small)?.alpha) || drawn;
-    const last = await drawnAnew(alpha, width, height, small, ports.full, null);
+    const alpha = (!hasShade && withoutThrownShade(drawn, width, height, small)?.alpha) || drawn;
+    const last = await drawnAnew(alpha, width, height, small, ports.full, byOutline && !holds(byOutline, drawn, alpha, width, height) ? byOutline : null);
     return last ? withoutShadeDrawnIn(last.alpha, alpha, drawn, width, height, small) : alpha;
   };
-  const thing = await cut(found.seed);
+  const byOutline = !found || runsOn(found) ? thingByOutline(small, x, y) : null;
+  if (byOutline) {
+    const thing = await cut(byOutline.seed, byOutline.width, byOutline.height, null, byOutline, false);
+    // Its shade and its openings have gone by now: a click there was one on the ground.
+    if (thing && thing[Math.min(height - 1, Math.floor(y * height)) * width + Math.min(width - 1, Math.floor(x * width))]! >= 128) return { thing, larger: null, isSecondLook: !found };
+  }
+  const thing = found && await cut(found.seed, found.width, found.height, lookCloser(small, found, x, y), null, false);
   return thing && {
     thing,
-    larger: withLarger && found.larger ? await cut(found.larger) : null,
+    larger: withLarger && found.larger ? await cut(found.larger, found.width, found.height, null, null, true) : null,
     holes: found.holes ? { width: found.width, height: found.height, data: found.holes } : null,
+    hasLarger: found.larger !== null,
   };
 }
 

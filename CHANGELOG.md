@@ -14,6 +14,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Saved looks from the command line
+- `method run` no longer holds a photo only because the product in it is small. It enlarges the product up to 1.5 times and finishes the photo. Where that is not enough, the product stands smaller in the frame, and the run says how much of the frame it fills. These photos are listed apart and go into no package until you accept them. A product that would still fill less than about a tenth of the frame is held. `--small-photos ask` holds them all as before. Nothing changes with `--baseline`, `--allow-smaller` or `--catalogue-release`, nor in a folder that you have already begun.
+
+### Quick Selection (2026-12-31)
+
+- One click takes a white shoe on a white ground whole. Before, it took a small patch of it.
+- When an object sits on or inside another, a second click at the same place selects the larger one. **Undo** goes back to the first.
+
 ### What Ask sends
 - Ask no longer reads from your files when or where a photo was taken, nor the camera data, remarks and file paths kept inside a Photoshop file, and your own notes for Claude and Codex (CLAUDE.md, AGENTS.md) no longer go along with its questions. So it can no longer sort photos by the day they were taken, and Antigravity, when it draws for you, still follows your own rules for it.
 

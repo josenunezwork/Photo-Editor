@@ -1,4 +1,4 @@
-# ADR draft — The Mac app carries the Python of the desk
+# ADR 2313 — The Mac app carries the Python of the desk
 
 Decided by the owner, 31 December 2026 (the Python goes into the app; no Intel; macOS 15 or newer); how it is made, signed and locked was decided by the lane that built it.
 Off: no part of the app starts a program at the desk yet. The app starts its Python in two cases only: in its own check, and once ahead after an install, with a cell of our own.

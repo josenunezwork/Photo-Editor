@@ -7,7 +7,8 @@ import { downsampleCapabilitySetTile, openMethodCapabilitySessions } from '@/lib
 import type { LocalMethodCandidate, LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
 import { validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import type { MethodRunAnswers } from '@/lib/automation/generalImage/methodRunAnswers';
+import type { MethodRunAnswers, StandsSmaller } from '@/lib/automation/generalImage/methodRunAnswers';
+import { lookEnlargement } from '@/lib/automation/generalImage/methodSmallPhoto';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { CataloguePlacedMarkMeasurement } from '@/lib/automation/generalImage/catalogueSetSummary';
 import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -39,6 +40,7 @@ interface MethodWorkContext {
   readonly baseline?: number;
   readonly allowSmaller?: boolean;
   readonly answers?: MethodRunAnswers;
+  readonly standSmaller?: boolean;
   readonly matteDirectory?: string;
   readonly markSet?: BrandMarkSet;
   readonly capabilitySetSummaries?: Readonly<Record<string, Uint8Array>>;
@@ -106,6 +108,16 @@ let wasmEncodeFailureLogged = false;
 
 const rounded = (value: number) => Math.round(value * 10_000) / 10_000;
 
+/** A small photo that a run without a person finished. It is never a pass: the picture waits for somebody to take it. */
+function standsSmaller(work: MethodWork, needs: number, scale: number, fills: number): StandsSmaller | undefined {
+  const look = parseStoredGeneralImageMethodDefinition(work.method);
+  if (look?.schema !== 'general-image-method-v6') return undefined;
+  const pastLook = scale > lookEnlargement(look) + 0.005;
+  // `needs` has two decimals.
+  return { why: pastLook && scale > needs - 0.01 ? 'enlarged' : 'stands-smaller', scale: rounded(scale), fills: rounded(fills),
+    asked: rounded(Math.max(fills, fills * needs / scale)), ...(pastLook ? { pastLook } : {}) };
+}
+
 async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
   subjectSupport?: () => Promise<CatalogueSubjectSupport>,
   capabilitySessions?: () => Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | undefined>,
@@ -128,15 +140,17 @@ async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Pro
       ? await catalogueLogoReceipt(candidate, work.markSet, logoRetry.refusal) : { status: 'retry-held' as const }) }
     : undefined;
   const heldLogo = catalogueLogo?.status === 'kept-not-native';
-  const receipt = { ...result.receipt, ...(catalogueLogo ? { catalogueLogo } : {}),
-    ...(heldLogo ? { failures: ['logo-kept-not-native'] } : {}) };
   const { framingFallback } = result;
-  const method = framingFallback?.method ?? work.method as Parameters<typeof encodeLocalMethodOutputs>[1];
-  const keptOwnSize = !!candidate && 'derived' in result.receipt && result.receipt.derived?.marginAdjusted === true;
   const box = candidate?.transform.placedBox;
   const fill = candidate && box ? Math.max((box.right - box.left) / candidate.width, (box.bottom - box.top) / candidate.height) : undefined;
+  const smaller = work.standSmaller && result.status === 'checks-passed' && candidate && fill !== undefined && framingFallback?.needs !== undefined
+    ? standsSmaller(work, framingFallback.needs, candidate.transform.scale, fill) : undefined;
+  const receipt = { ...result.receipt, ...(catalogueLogo ? { catalogueLogo } : {}),
+    ...(smaller ? { failures: [smaller.why] } : {}), ...(heldLogo ? { failures: ['logo-kept-not-native'] } : {}) };
+  const method = framingFallback?.method ?? work.method as Parameters<typeof encodeLocalMethodOutputs>[1];
+  const keptOwnSize = !!candidate && 'derived' in result.receipt && result.receipt.derived?.marginAdjusted === true;
   const outputFill = keptOwnSize || framingFallback?.kind === 'keep-size' || framingFallback?.kind === 'limited-enlargement' ? fill : undefined;
-  return { status: heldLogo ? 'needs-check' as const : result.status, receipt,
+  return { status: heldLogo || smaller ? 'needs-check' as const : result.status, receipt,
     ...(result.holdReason ? { holdReason: result.holdReason } : {}),
     outputs: candidate && 'methodDigest' in receipt ? await encodeMethodOutputs(candidate, method, receipt) : [],
     ...(work.captureProgram && candidate && capturedProgram ? { captured: { ...capturedProgram, source: candidate.source, subjectMask: candidate.mask,
@@ -146,6 +160,7 @@ async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Pro
     ...(outputFill !== undefined ? { outputFill } : {}),
     ...(work.answers?.smallPhotos && framingFallback && candidate && fill !== undefined
       ? { smallPhoto: { scale: rounded(candidate.transform.scale), margin: rounded((1 - fill) / 2) } } : {}),
+    ...(smaller ? { standsSmaller: smaller } : {}),
     ...(keptOwnSize ? { keptOwnSize: true as const } : {}) };
 }
 export async function executeMethodWork(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
@@ -161,10 +176,11 @@ export async function executeMethodWork(work: MethodWork, colorDecoder?: () => P
     const { captionMethod, roleProgram: _roleProgram, ...original } = work;
     // Recompile the caption Look so the exported editable method and its pixel operations agree.
     const retry = await executeMethodWorkInner({ ...original, method: captionMethod }, colorDecoder, subjectSupport, capabilitySessions);
-    if (retry.status === 'checks-passed' && 'derived' in retry.receipt && retry.receipt.derived?.marginTextLeftOut) return retry;
+    const leftOut = 'derived' in retry.receipt && !!retry.receipt.derived?.marginTextLeftOut;
+    if (retry.status === 'checks-passed' && leftOut) return retry;
     // Once the caption Look clears the margin text, its own hold is the photo's real reason. Returning the first
     // pass would report margin-text and hide it (for example a source needing more enlargement than the Look allows).
-    if (retry.status === 'needs-check' && retry.receipt.failures.length > 0 && !retry.receipt.failures.includes('margin-text')) {
+    if (retry.status === 'needs-check' && retry.receipt.failures.length > 0 && !retry.receipt.failures.includes('margin-text') && (!retry.standsSmaller || leftOut)) {
       effectiveWork = { ...original, method: captionMethod };
       result = retry;
     }

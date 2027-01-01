@@ -1,7 +1,7 @@
-# ADR draft — A thing that a program names at the Python desk is that thing, or nothing
+# ADR 2307 — A thing that a program names at the Python desk is that thing, or nothing
 
 Decided by the lane that built it, 31 December 2026, on the owner's word: "the mug" returns the mug, and without a finder it says so instead of returning something else.
-It adds to [the Python desk](draft-pydesk.md) and uses the rule of [ADR 2200](2200-ask-looks-for-a-named-thing-itself-before-it-asks-for-a-tap.md) for what a name means.
+It adds to [the Python desk](2303-on-the-mac-ask-s-hard-work-may-run-as-python-in-a-locked.md) and uses the rule of [ADR 2200](2200-ask-looks-for-a-named-thing-itself-before-it-asks-for-a-tap.md) for what a name means.
 
 **Why.** The command line opened the desk without a finder by words. `cg.find(img, "the mug")` and `cg.cutout(img, "the mug")` then gave whatever stood out, and only a word in `.why` said so.
 
