@@ -55,7 +55,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - When `line` finds something in one photo of a folder, such as a product that its photo cuts off, only that photo is one to look at, and the others stay good. Before, all of them were to look at, each with the line about the one. `failed`, `review`, `cards` and `--json` go by it, too.
 - Where nobody can tell which photo is meant, each of them stays one to look at, as before, and that is now said once.
 - A photo that is too small for what a line asks is named where a program makes several.
-- A wish over a few photos keeps what the tools doubt: a photo that was made larger than it is sharp is one to look at. Before, all of them were called good.
+- A wish over a few photos keeps what the tools doubt: a photo that was made larger than it is sharp is one to look at. Before, all of them were called good. It can still be missed where one photo lies in the picture of another and only one of them is made again, so look at such a picture yourself.
 
 ### Ctrl-C in `npm run ask`
 - However `npm run ask` ends, nothing that it started goes on by itself or costs anything more: also when its window is closed or the command is ended hard from outside.
