@@ -1,16 +1,19 @@
-/** A new even ground behind things that stay just where, and just as large as, they are in their photo. */
+/** A new even ground behind things of a photo. They stay just where and as large as they are, or are set anew where the wish left that open (setAnew.ts). */
+import type { BoxStart } from '@/lib/automation/programBox/programBox';
+
 import type { Doc } from './kit';
 import { withoutRoomLight } from './like';
 import { ownShadow } from './ownShadow';
 import { checkedPicture, fill, type Picture } from './pictures';
 import { seeThrough } from './seeThrough';
+import { setAnew } from './setAnew';
 import { shadow, type Named } from './setting';
 import { liesInPhoto } from './withoutHaze';
 
 /** `tell` hears `isGood` where the words are no warning. `on`: a new shadow, and where it falls; false for none; not given, the one of the photo. `light: 'even'`: the colored light of the old room comes off the thing. `clear`: where in the photo it is glass or clear plastic, so that the new ground shows through. */
-export interface GroundOptions { readonly on?: 'floor' | 'wall' | false; readonly light?: 'even'; readonly clear?: unknown }
+export interface GroundOptions { readonly on?: 'floor' | 'wall' | false; readonly light?: 'even'; readonly clear?: unknown; /** Size and place stay to the pixel, whatever was left open. */ readonly stay?: boolean }
 
-export function newGround(newFile: (size: { width: number; height: number }) => Doc, photo: Picture, things: Named | readonly Named[], color: string, { clear, light, on }: GroundOptions = {}, tell: (words: string, isGood?: boolean) => void = () => undefined): Picture {
+export function newGround(newFile: (size: { width: number; height: number }) => Doc, photo: Picture, things: Named | readonly Named[], color: string, { clear, light, on, stay }: GroundOptions = {}, tell: (words: string, isGood?: boolean) => void = () => undefined, leftOpen?: BoxStart['leftOpen']): Picture {
   const { height, left = 0, top = 0, width } = checkedPicture(photo), here = { ...photo, left: 0, top: 0 }, all = (Array.isArray(things) ? things as readonly Named[] : [things as Named]).map((one): Named => { const { left: x, top: y } = checkedPicture(one); return { ...one, left: x - left, top: y - top }; });
   const place = '`newGround(photo, thing, color)`: ';
   if (!all.length) throw new Error(`${place}it needs what cutOut gave of that photo.`);
@@ -20,6 +23,12 @@ export function newGround(newFile: (size: { width: number; height: number }) => 
   if (outside) throw new Error(`${place}“${outside.name ?? 'the thing'}” does not lie in that photo. Give it as cutOut gave it of this very photo; to set it elsewhere take \`stand\`.`);
   const doc = newFile({ width, height });
   doc.add(fill(width, height, color), { name: 'Ground' });
+  const anew = leftOpen && !stay && clear === undefined ? setAnew(here, light ? all.map((one) => withoutRoomLight(here, one) ?? one) : all, { light: leftOpen.light && !light }) : null;
+  if (anew) {
+    if (on !== false) for (const one of anew) { const under = shadow(one, { on: on ?? 'floor' }); doc.add(under, { name: under.name }); }
+    for (const one of anew) doc.add(one, { name: one.name ?? 'Thing' });
+    return doc.draw();
+  }
   // A thing that the photo ends at the bottom has its foot outside: no shadow of it can be seen.
   const standing = all.filter((one) => on === 'wall' || !one.cutOff?.includes('bottom'));
   if (on !== false && standing.length) {

@@ -4,6 +4,7 @@
  */
 import { boxOf as solidBox, cut, scaled } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
+import type { ProgramBoxLaid } from '@/lib/automation/programBox/programBox';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
@@ -94,9 +95,10 @@ const WITHIN = 0.8, PART = 0.2;
 const isThingItself = (place: Box, { bottom, left, right, top }: Box): boolean => { const both = Math.max(0, Math.min(place.right, right) - Math.max(place.left, left)) * Math.max(0, Math.min(place.bottom, bottom) - Math.max(place.top, top)); return both >= WITHIN * (place.right - place.left) * (place.bottom - place.top) && both >= PART * (right - left) * (bottom - top); };
 
 /** `laid`: where things were laid on the finished picture; `isDrawn`: an image model had a hand in it; `known`: what was found in the photo before the first question. */
-export function unaskedIn(wish: string, photo: Pixels, now: Pixels, { isDrawn, known = [], laid, things }: { readonly laid: readonly Box[] | undefined; readonly things: readonly FoundThing[]; readonly isDrawn: boolean; readonly known?: readonly Box[] }): Unasked[] {
+export function unaskedIn(wish: string, photo: Pixels, now: Pixels, { isDrawn, known = [], laid, things }: { readonly laid: readonly ProgramBoxLaid[] | undefined; readonly things: readonly FoundThing[]; readonly isDrawn: boolean; readonly known?: readonly Box[] }): Unasked[] {
   const found: Unasked[] = [], isSame = photo.width === now.width && photo.height === now.height, longOf = ({ height, width }: Size): number => Math.max(width, height), shape = (now.width / now.height) / (photo.width / photo.height);
-  if (!things.length || namesAPlace(wish)) return found;
+  // The app set it anew itself, and its old place holds something else now: there is nothing to compare, and the person is told.
+  if (!things.length || namesAPlace(wish) || laid?.some(({ anew }) => anew)) return found;
   if (Math.abs(shape - 1) > SHAPE) found.push({ why: `The picture has another shape than your photo, though nobody asked for it: ${dimensionText(now.width, now.height)} instead of ${dimensionText(photo.width, photo.height)}.`, box: null });
   let isMoved = false;
   if (laid?.length) for (const { thing, words } of things) {

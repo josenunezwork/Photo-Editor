@@ -27,12 +27,13 @@ import { edgeOnce } from '@/lib/automation/askRoad/edgeOnce';
 import { goingOn, newMemory, printOf, type Memory, type PassPlan, type Paying, type Step } from '@/lib/automation/askRoad/passes';
 import { finishedIn, MOST_LOOKED_AT } from '@/lib/automation/askRoad/finishedIn';
 import { askInLanes, eyesOf, seenAgain, takeRoad, type RoadEnd, type RoadJob } from '@/lib/automation/askRoad/road';
+import { asksToKeep, leftOpen, setAnewSaid } from '@/lib/automation/askRoad/leftOpen';
 import { withoutLettering } from '@/lib/automation/askRoad/lettering';
 import { tracedByHand } from '@/lib/automation/askRoad/tracedByHand';
 import { stepsIn } from '@/lib/automation/askRoad/whatStands';
 import { hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { isPicture, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
-import { ProgramBoxError, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { ProgramBoxError, type BoxStart, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { wholeList } from '@/lib/automation/programBox/seenWords';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import type { ProgramBoxPort, ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
@@ -284,7 +285,7 @@ export interface PhotoJob {
   readonly port: ProgramBoxPort;
   readonly ask: AskWriter;
   /** `front`: the one of the guide that the program was written from, as whoever handed that guide on says it. */
-  readonly run: (program: string, tools: ProgramBoxTools, kept?: KeptFiles & Partial<Pick<DeskFiles, 'onResult'>>, front?: Front) => Promise<ProgramBoxOutcome>;
+  readonly run: (program: string, tools: ProgramBoxTools, kept?: KeptFiles & Partial<Pick<DeskFiles, 'onResult'>>, front?: Front, leftOpen?: BoxStart['leftOpen']) => Promise<ProgramBoxOutcome>;
   /** The project whose photos these are: what it has of a brand goes into the box under front 4. */
   readonly project?: string | null;
   /** What this run has read so far. */
@@ -301,9 +302,11 @@ export interface PhotoJob {
 }
 export interface PhotoEnd { readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts: readonly AskFaceDoubt[]; /** For the person, beside what the program says. */ readonly notes: readonly string[]; /** Another size for the canvas. */ readonly frame: { readonly width: number; readonly height: number } | null; /** The new layer holds all there is to be seen. */ readonly hidesPhoto: boolean; /** Nothing at all is changed on the open photo, whatever the program says. */ readonly isSame: boolean; /** The whole picture that the new layer was made of: a file, for when the layer cannot lie there. */ readonly picture: ProgramBoxResult | null; /** The desk broke off, and nobody has looked at this state. */ readonly isUnfinished?: true; /** What the program gave back, before it was laid: two ends with the same one are the same picture. */ readonly ran: ProgramBoxOutcome; /** What stands on the desk with it, for the next wish about it. */ readonly stay?: Stay }
 
-export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: eyes, leftUsd, checkStillOpen, desk, document, files, front: guideFront, live, look, onDesk, onStands, page, port, project = null, read, ready: isReady, run: runs, send, signal, task, way: { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } }, wish }: PhotoJob): Promise<PhotoEnd> {
+export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: eyes, leftUsd, checkStillOpen, desk, document, files, front: guideFront, live, look, onDesk, onStands, page, port, project = null, read, ready: isReady, run: runsIt, send, signal, task, way: { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } }, wish }: PhotoJob): Promise<PhotoEnd> {
   const names = flat === null ? files!.map(({ name }) => name) : [flat, ...(beside ? [beside.name] : [])], own = flat === null ? null : await desk.photo(flat), isPlan = by !== undefined, ports = await photoPorts(canPaint, by, asks, eyes), memory = desk.memory ? goingOn(desk.memory) : newMemory();
   warmCutter(signal);
+  /** The person's own words alone: what is told around them for the eyes speaks of light and size, too. */
+  const isOne = names.length === 1 && isPicture(names[0]!) && !isMarked, ground = isOne ? leftOpen([task.words, ...(task.answers ?? []).map(({ said }) => said)].join('\n')) : null, runs: typeof runsIt = (text, tools, kept, front) => runsIt(text, tools, kept, front, ground ?? undefined);
   const lists = await listsIn(files ?? []), before = new Set(memory.steps.values());
   if (flat !== null && !own) throw new ProgramBoxError('input');
   /** The steps of the photo tools that a result was made with. */
@@ -317,9 +320,9 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
       const source = one.kind === 'picture' && !one.packed ? from(one.name) : null, was = source ? await desk.photo(source) : null;
       if (source && was && isSamePicture(one as Picture, was)) same.push({ name: source, why: /[^.]*$/u.exec(source)![0].toLowerCase() === /[^.]*$/u.exec(one.name)![0].toLowerCase() ? COPY.same : COPY.sameKind });
     }
-    const edges = edgeOnce(results.length > 0 ? tracedByHand(wish, program, steps, { steps: new Map(stepsIn([...memory.steps.values()], names, gone).map((step) => [step.key, step])) }, before) : null, steps, looks, (picture, file) => names.length === 1 || from(picture) === file, laid.lies);
+    const anewSaid = setAnewSaid(results), edges = edgeOnce(results.length > 0 ? tracedByHand(wish, program, steps, { steps: new Map(stepsIn([...memory.steps.values()], names, gone).map((step) => [step.key, step])) }, before) : null, steps, looks, (picture, file) => names.length === 1 || from(picture) === file, laid.lies);
     return {
-      ...stayWith(outcome, program), program, ran: outcome, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own, isPlan) : null), notes: [...(steps.some(({ state, tool }) => tool === 'imagine' && state === 'done') ? [COPY.drew] : []), ...(laid.note ? [laid.note] : []), ...(notes ?? [])],
+      ...stayWith(outcome, program), program, ran: outcome, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own, isPlan) : null), notes: [...(steps.some(({ state, tool }) => tool === 'imagine' && state === 'done') ? [COPY.drew] : []), ...(anewSaid ? [anewSaid] : []), ...(laid.note ? [laid.note] : []), ...(notes ?? [])],
       doubts: [...same, ...(edges.byHand ? [{ why: edges.byHand }] : []), ...doubtsOf(looks, results, names, notes ? [] : made, laid.lies), ...(!notes && steps.length > 0 && looks.length === 0 && results.length > 0 ? [{ why: COPY.nobody }] : []), ...edges.steps.map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
     };
   };
@@ -427,7 +430,9 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
   const short = (agree: RoadJob['agree'] = job.agree, watched: (one: RoadJob['cutOut']) => RoadJob['cutOut'] = (one) => one): Promise<RoadEnd> => takeRoad({ ...job, agree, cutOut: watched(job.cutOut) });
   // Beside a mark nothing may change, and at the desk nobody is told where it lies. And an engine that is off is first offered for what the short way needs it for.
   /** Whatever ends it there, the wish still has its usual way, from the photo as it is. */
-  const goingOnThere = goesOn && own && flat !== null && !beside && hasDesk({ asks, look: { isMarked } }) && !goesTheShortWay(goesOn.words) && (!goesOn.isKept || isAsLeft(goesOn.stay, own)) ? await atDesk('', null, goesOn).catch((error: unknown) => { if (signal.aborted || isOver(error) || (error instanceof WriterError && error.code === 'changed')) throw error; return null; }) : null;
+  // A thing that was set anew and is to be as it was: the draft holds it large and bright, so it is made from the photo once more.
+  const was = goesOn && !goesOn.isKept ? leftOpen(goesOn.stay.done.map(({ words }) => words).join('\n')) : null, wantsItBack = was !== null && isOne && (!ground || (was.light && !ground.light)) && asksToKeep(goesOn!.words);
+  const goingOnThere = goesOn && !wantsItBack && own && flat !== null && !beside && hasDesk({ asks, look: { isMarked } }) && !goesTheShortWay(goesOn.words) && (!goesOn.isKept || isAsLeft(goesOn.stay, own)) ? await atDesk('', null, goesOn).catch((error: unknown) => { if (signal.aborted || isOver(error) || (error instanceof WriterError && error.code === 'changed')) throw error; return null; }) : null;
   const end = await (goingOnThere ? Promise.resolve(goingOnThere) : !hasDesk({ asks, look: { isMarked } }) ? short() : roadOrDesk({ wish: withoutLettering(wish), files: names, signal, road: short, desk: atDesk, ...(guideFront ? { front: guideFront } : {}) })).catch((error: unknown) => {
     // The photo is gone before the program could go on with what was drawn: what is paid goes to the person as it came.
     const file = flat !== null && error instanceof WriterError && error.code === 'changed' ? drawnFile(fresh, flat, isPlan) : null;

@@ -68,8 +68,11 @@ together. If you have the finder from before, Ask offers the better one once (16
 same press turns on the image engine of the app, so that Claude can look at the result. If you have no finder, Ask traces the
 edges by hand after **Not Now** and says so.
 
-A new background, shadow or color leaves the thing as large and in the same place as in your photo. Name a size or a place, or say
-"fill the picture", when you want it otherwise. If something else changed, Ask tells you in a line under the result.
+On a plain new background Ask sets the thing in the middle and as large as a product photo wants it, never so large that it gets soft. Where
+it can tell a tint or a dull light from white parts, it takes that off. A line under the result says what it did. Say "keep its size and
+place" or "keep the light" to have that back. Any word of yours about size or place counts first. Where the photo itself cuts the thing off,
+it stays at that edge, and several things keep their sizes to each other. A new shadow or color leaves size and place alone. If something
+else changed, Ask tells you in a line under the result.
 
 ## Change one thing in the photo
 

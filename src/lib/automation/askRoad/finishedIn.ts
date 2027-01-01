@@ -75,6 +75,8 @@ function carriedIn(now: Pixels, given: readonly Pixels[], own: Pixels | null): {
   const found = (own ? [own] : given.length <= MOST_SOUGHT ? given : []).flatMap((was) => { const lies = liesIn(was, now); return lies ? [{ was, lies }] : []; }).sort((one, other) => other.lies.alike - one.lies.alike)[0];
   return found && !(isHere(found.lies.way) && found.was.width === now.width && found.was.height === now.height) ? found : null;
 }
+/** Whoever looks would take it for a change that nobody asked for. */
+const SET_ANEW = 'They named no size and no place, so the app itself set the thing anew on its plain ground, as large and as near to the middle as a product photo wants it, and may have cleaned its light. They are told so. Its new size, place and light are no fault.';
 const CARRIED = 'A program measured where the photo lies in the finished picture: what is in it was set elsewhere in the frame, or made larger or smaller. That is no fault in itself, unless they asked that it stays as it lies. Close-ups in pairs show the same part of the thing both times; an even gray in the left half is outside of the photo.';
 /** What a finished picture is held against, for the eyes. `before`: which of the given photos it comes from. */
 export interface Compared { readonly before: number | null; readonly given: Pixels | null; readonly known: string; readonly turned?: string; /** The photo as it lies in it (look.ts). */ readonly carried?: Pixels; /** Cropped from the only photo. */ readonly part?: PartOf; /** What of its photo a crop does not show. */ readonly lost?: Lost }
@@ -89,9 +91,9 @@ export function compared(pictures: readonly Pick<Shown, 'bytes' | 'height' | 'la
     const isIt = best !== undefined && given.length === 1 && best.was.width === width && best.was.height === height && !laid?.length, turn = laid?.length ? undefined : given.flatMap((was) => { const turned = turnedFrom(was, now); return turned ? [{ was, ...turned }] : []; })[0], still = best && (isIt || best.share >= LEAST_LEFT) ? best.was : null;
     // Cropped after it was changed: without the same part as it was given nobody sees what a step before the crop did there.
     const found = !turn && still === null && given.length === 1 ? partOf(given[0]!, now) : null, part = found && found.alike >= SAME_PART ? found : null, moved = turn ? { was: turn.was, lies: { way: turn.way, alike: 1 } } : part ? null : carriedIn(now, given, own), before = moved ? null : still, was = part ? partAsGiven(given[0]!, part, now) : before;
-    const drift = was ? lightSaid(name, was, now) : '';
+    const isAnew = laid?.some((place) => 'anew' in place) === true, drift = was && !isAnew ? lightSaid(name, was, now) : '';
     const lost = before || turn ? null : part ? lostOf(part, given[0]!, now) : given.reduce<Lost | null>((had, one) => had ?? lostIn(one, now), null);
-    return { before: before && given.indexOf(before), given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift, moved && !turn ? CARRIED : '', cropSaid(name, lost), shadowSaid(name, was, now)].filter(Boolean).join('\n\n'), ...(part ? { part } : {}), ...(lost ? { lost } : {}), ...(turn ? { turned: turn.words } : {}), ...(moved ? { carried: asItLies(moved.was, moved.lies, now) } : {}) };
+    return { before: before && given.indexOf(before), given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift, isAnew ? SET_ANEW : '', moved && !turn && !isAnew ? CARRIED : '', cropSaid(name, lost), shadowSaid(name, was, now)].filter(Boolean).join('\n\n'), ...(part ? { part } : {}), ...(lost ? { lost } : {}), ...(turn ? { turned: turn.words } : {}), ...(moved ? { carried: asItLies(moved.was, moved.lies, now) } : {}) };
   });
 }
 export type Compare = (...all: Parameters<typeof compared>) => Promise<Compared[]>;

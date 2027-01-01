@@ -47,7 +47,7 @@ export async function faultsIn(outcome: ProgramBoxOutcome, { carried = [], compa
       if (found.things.length) for (const { box, why } of unaskedIn(wish, given[0]!, one.now, { ...found, laid: one.laid, known: things.map((thing) => thing.box) })) faults.push({ name: one.name, why, ...(box ? { at: box } : {}) });
     }
     // Also where the wish names a place: the candle that was to stand lower was not to grow.
-    if (given.length === 1 && !namesASize(wish) && !faults.some(({ why }) => / (?:larger|smaller) than in your photo/u.test(why))) for (const { box, name } of things) { const longer = longerNow(given[0]!, one.now, box); if (longer) faults.push({ name: one.name, why: toldLonger(name, longer) }); }
+    if (given.length === 1 && !namesASize(wish) && !one.laid?.some(({ anew }) => anew) && !faults.some(({ why }) => / (?:larger|smaller) than in your photo/u.test(why))) for (const { box, name } of things) { const longer = longerNow(given[0]!, one.now, box); if (longer) faults.push({ name: one.name, why: toldLonger(name, longer) }); }
   }
   const plain = plainlyNot({ wish, files, program, sizeOf: (name) => known.get(name) ?? null, outcome: { ...outcome, results: [...outcome.results, ...carried] } }).flatMap(({ doubts, name }) => (doubts ?? []).map(({ hint, why }): Fault => (why === NOT_MADE ? { name: '', why: `There is no finished picture of ${name}.` } : { name, why, ...(hint ? { hint } : {}) }))), isMissing = plain.some(({ name }) => !name);
   // A format that is not the one they named was said above already.

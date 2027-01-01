@@ -36,7 +36,7 @@ const orUnread = <T>(reading: Promise<T | null> | undefined): Promise<T | null> 
 
 const isFull = ({ width, height, data }: { readonly width: number; readonly height: number; readonly data: Uint8Array }): boolean => data.byteLength === width * height * 4;
 
-export async function runProgramInBox(port: ProgramBoxPort, { desk, folder, front, isRecipe, pack, program, readFacts, readFile, readLayer, tools, usual }: ProgramBoxJob, signal?: AbortSignal): Promise<ProgramBoxOutcome> {
+export async function runProgramInBox(port: ProgramBoxPort, { desk, folder, front, isRecipe, leftOpen, pack, program, readFacts, readFile, readLayer, tools, usual }: ProgramBoxJob, signal?: AbortSignal): Promise<ProgramBoxOutcome> {
   if (new TextEncoder().encode(program).byteLength > PROGRAM_BOX_LIMITS.programBytes || folder.files.length > PROGRAM_BOX_LIMITS.files) throw new ProgramBoxError('input', 'too large');
   if (signal?.aborted) throw new ProgramBoxError('cancelled');
   const cancel = (): void => port.end();
@@ -67,7 +67,7 @@ export async function runProgramInBox(port: ProgramBoxPort, { desk, folder, fron
     return 'data' in given ? packBoxFrame({ op: 'give', ...isNew(name), width: given.width, height: given.height }, given.data) : packBoxFrame({ op: 'give', ...isNew(name) }, given.bytes);
   };
   try {
-    let answer = await port.start(packBoxFrame({ op: 'start', folder, program, ...(front === undefined ? {} : { front }), ...(desk === undefined ? {} : { desk }), ...(isRecipe === undefined ? {} : { isRecipe }), ...(usual === undefined ? {} : { usual }), ...(tools ? { still: { now: tools.now, seed: tools.seed } } : {}) }));
+    let answer = await port.start(packBoxFrame({ op: 'start', folder, program, ...(front === undefined ? {} : { front }), ...(desk === undefined ? {} : { desk }), ...(isRecipe === undefined ? {} : { isRecipe }), ...(usual === undefined ? {} : { usual }), ...(leftOpen ? { leftOpen } : {}), ...(tools ? { still: { now: tools.now, seed: tools.seed } } : {}) }));
     isOurs = answer.failed !== 'busy';
     for (;;) {
       if (signal?.aborted) throw new ProgramBoxError('cancelled');
