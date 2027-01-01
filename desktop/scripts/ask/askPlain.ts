@@ -49,12 +49,14 @@ function withoutTail(line: string, folder: string, name: string): string {
  * has to name them. It knows the usual ways to print a path. A program can always find another one, so nobody may be promised that none gets through.
  */
 export function withoutPlaces(text: string, folders: readonly string[]): string {
-  const homes = [homedir(), real(homedir())], tmps = [tmpdir(), real(tmpdir())], own = folders.flatMap((one) => [one, real(one)]);
-  const known = [...new Set([...own, ...own.flatMap(aboveOf)])].filter((one) => one.split('/').length > 2 && !SYSTEM.test(one) && !/^\/(?:private\/)?(?:var|tmp)$/u.test(one) && ![...homes, ...tmps].some((other) => isAbove(one, other))).sort((a, b) => b.length - a.length);
+  const homes = [homedir(), real(homedir())], tmps = [tmpdir(), real(tmpdir())], reals = folders.map(real);
+  const placesOf = (own: readonly string[]): readonly string[] => [...own, ...own.flatMap(aboveOf)].filter((one) => one.split('/').length > 2 && !SYSTEM.test(one) && !/^\/(?:private\/)?(?:var|tmp)$/u.test(one) && ![...homes, ...tmps].some((other) => isAbove(one, other))).sort((a, b) => b.length - a.length);
+  // A program sees the real path. That of a link to it can have the same end, and would cut out the middle.
+  const known = [...new Set([...placesOf(reals), ...placesOf(folders)])];
   let said = text;
   for (const [all, name] of [[known, ''], [homes, '~/']] as const) for (const one of all) if (said.includes(`${basename(one)}/`)) said = said.split('\n').map((line) => withoutTail(line, one, name)).join('\n');
   // The folder of a run is known by its own two names, whatever stands before them.
-  for (const one of known) for (const { between, way } of waysOf(one, one.endsWith('/.ask/python') ? Infinity : 1)) said = said.replace(new RegExp(`${way}(?:(${between})|${AFTER})`, 'giu'), (_, more?: string) => (more === undefined ? 'a folder' : ''));
+  for (const isWhole of [true, false]) for (const one of known) for (const { between, way } of waysOf(one, isWhole ? 0 : one.endsWith('/.ask/python') ? Infinity : 1)) said = said.replace(new RegExp(`${way}(?:(${between})|${AFTER})`, 'giu'), (_, more?: string) => (more === undefined ? 'a folder' : ''));
   for (const [all, name] of [[tmps, 'tmp'], [homes, '~']] as const) for (const one of all.filter((path) => path.split('/').length > 2)) for (const { between, way } of waysOf(one, 0)) said = said.replace(new RegExp(`${way}(?=${between}|${AFTER})`, 'giu'), name);
   // A name without an ending may be any word.
   const mac = hostname();

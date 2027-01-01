@@ -1,3 +1,4 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -36,6 +37,14 @@ it('knows a folder in the ways in which Python prints its path', () => {
     ['upper()', "/VOLUMES/ANNA B/ANNA'S SHÖP (OLD) 1/OUT/.ASK/PYTHON/WORK"], ['a file beside it', "/Volumes/Anna B/Anna's shöp (old) 1/other.png"], ['a folder above it', String.raw`PosixPath("/Volumes/Anna B/Anna's shöp (old) 1")`],
   ] as const) expect([how, /anna|sh(?:ö|o|\\|%)|\bold\b|Volumes/iu.exec(left(text))?.[0], /work|other\.png|a folder/iu.test(left(text))]).toEqual([how, undefined, true]);
   expect(left(`{'PWD': '${at}', 'LANG': 'de'} ('/', 'Volumes', 'Other')`)).toBe("{'PWD': 'a folder', 'LANG': 'de'} ('/', 'Volumes', 'Other')");
+});
+
+it('takes the real path of a folder that was named by a link, and not the middle of it', () => {
+  const here = realpathSync(mkdtempSync(join(tmpdir(), 'places-'))), at = join(here, 'Anna/real/out/.ask/python'), link = join(here, 'Anna/a-link-with-a-much-longer-name'), folders = [join(link, 'out/.ask/python'), join(link, 'out')];
+  mkdirSync(at, { recursive: true }); symlinkSync(join(here, 'Anna/real'), link);
+  try {
+    for (const text of [at, folders[0]!, 'lies in ../../Anna/real/out/.ask/python', 'lies in Anna/real/out/.ask/python']) expect([text, withoutPlaces(`${text}/work/none.txt`, folders)]).toEqual([text, expect.stringMatching(/^(?:lies in (?:\.\.\/\.\.)?)?\/?work\/none\.txt$/u)]);
+  } finally { rmSync(here, { recursive: true }); }
 });
 
 it('never changes the words of the person, their files of words, or code that the model wrote', () => {
