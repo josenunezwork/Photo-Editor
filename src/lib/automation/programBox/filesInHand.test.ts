@@ -14,7 +14,7 @@ function saw(steps: string): Made[] {
 }
 const each = (names: string[], result: (name: string, at: number) => string, first = ''): string => `${first}${names.map((name, at) => `${name}, > ${result(name, at)}`).join(', ')}`;
 const allFirst = (names: string[], result: (name: string, at: number) => string): string => `${names.join(', ')}, ${names.map((name, at) => `> ${result(name, at)}`).join(', ')}`;
-const BY_NAME = ['1.jpg', '10.jpg', '11.jpg', '2.jpg', '3.jpg', '4.jpg'], SHOP = ['mug.jpg', 'mug red.jpg', 'cup.jpg'];
+const BY_NAME = ['1.jpg', '10.jpg', '11.jpg', '2.jpg', '3.jpg', '4.jpg'], WALK = ['sample-product-backpack.jpg', 'sample-product-bowl.jpg', 'sample-product-vase.jpg'], SHOP = ['mug.jpg', 'mug red.jpg', 'cup.jpg'];
 const product = (_name: string, at: number): string => `product-${String(at + 1)}.jpg`, stem = (name: string): string => name.replace('.jpg', '');
 
 it.each<[string, string, string[], (string | null)[]]>([
@@ -40,6 +40,12 @@ it.each<[string, string, string[], (string | null)[]]>([
   ['all read first, one skipped, then counted', '1.jpg, 2.jpg, 3.jpg, 4.jpg, > product-1.jpg, > product-2.jpg, > product-3.jpg', ['1.jpg', '2.jpg', '3.jpg', '4.jpg'], [null, null, null]],
   ['a logo read where it is needed', 'cup.jpg, logo.png, > cup-logo.jpg, mug.jpg, > mug-logo.jpg', ['logo.png', ...SHOP], ['cup.jpg', 'mug.jpg']],
   ['front and back in one', '1.jpg, 2.jpg, > pair-1.jpg, 3.jpg, 4.jpg, > pair-2.jpg', BY_NAME, [null, null]],
+  ['called by the one word of its own, the last one too', each(WALK, (_name, at) => `${['backpack', 'bowl', 'vase'][at]!}-cream.jpg`), WALK, WALK],
+  ['called so, all read first', allFirst(WALK, (_name, at) => `${['backpack', 'bowl', 'vase'][at]!}-cream.jpg`), WALK, WALK],
+  ['called so, with a sheet at the end', `${each(WALK, (_name, at) => `${['backpack', 'bowl', 'vase'][at]!}-cream.jpg`)}, > all-cream.jpg`, WALK, [...WALK, null]],
+  ['called so, and the last one skipped for a sheet', 'sample-product-backpack.jpg, > backpack-cream.jpg, sample-product-bowl.jpg, > bowl-cream.jpg, sample-product-vase.jpg, > product-sheet.jpg', WALK, [...WALK.slice(0, 2), null]],
+  ['a sheet that shares a word with the last photo by chance', 'cup.jpg, > p1.jpg, pot.jpg, > p2.jpg, summer table.jpg, > summer.jpg', ['cup.jpg', 'pot.jpg', 'summer table.jpg'], ['cup.jpg', 'pot.jpg', null]],
+  ['called by the word of another one than the one in hand', 'sample-product-bowl.jpg, > bowl-cream.jpg, sample-product-vase.jpg, > backpack-cream.jpg', WALK, ['sample-product-bowl.jpg', null]],
   ['a list says nothing of who is in hand', 'cup.jpg, = sizes.csv, > p1.jpg, mug.jpg, > p2.jpg', SHOP, [null, 'cup.jpg', 'mug.jpg']],
 ])('lays each picture on the photo it was made of, or on none: %s', (_what, steps, given, from) => {
   const made = saw(steps), of = sourcesOf(made, given, { anyKind: true });

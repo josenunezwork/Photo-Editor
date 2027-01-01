@@ -68,6 +68,10 @@ const paper = new WeakMap<Picture, number>();
 /** Pixels for each inch of paper, for this very picture: one that is made smaller or cut out of it has none. */
 export function rememberDpi(picture: Picture, dpi: number | null): Picture { if (dpi) paper.set(picture, dpi); return picture; }
 export const dpiOn = (picture: Picture): { readonly dpi?: number } => { const dpi = paper.get(picture); return dpi ? { dpi } : {}; };
+const openOnes = new WeakSet<Picture>();
+/** This very picture is the open one as the program sees it now, with its new layers. */
+export function rememberOpen(picture: Picture): Picture { openOnes.add(picture); return picture; }
+export const openOn = (picture: Picture): { readonly ofOpen?: true } => (openOnes.has(picture) ? { ofOpen: true } : {});
 const variants = new WeakMap<Picture, ProgramBoxVariant>();
 /** For whoever looks at one of many files made from one: only where it differs is there anything to see. */
 export function rememberVariant(picture: Picture, of: string, places: readonly Box[] | null): Picture {

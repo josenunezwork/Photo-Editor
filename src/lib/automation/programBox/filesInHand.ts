@@ -12,6 +12,13 @@ interface Group { read: readonly string[]; readonly results: string[]; readonly 
 const shapeOf = (name: string): string => name.replace(/\d+/gu, '#');
 const wordsOf = (name: string): string => ` ${name.split('/').at(-1)!.replace(/\.[^.]*$/u, '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim()} `;
 
+/** A program often calls a photo by the one word in which its name differs: “vase-cream.jpg” of “sample-product-vase.jpg”. Such a word belongs to no other photo. */
+function ownWordsOf(photos: readonly string[]): ReadonlyMap<string, string> {
+  const of = new Map<string, string | null>();
+  for (const name of photos) for (const word of new Set(wordsOf(name).trim().split(' '))) if (/\p{L}.*\p{L}/u.test(word)) of.set(word, of.has(word) ? null : name);
+  return new Map([...of].flatMap(([word, name]) => (name === null ? [] : [[word, name] as const])));
+}
+
 function groupsIn(made: readonly Made[], isPhoto: ReadonlySet<string>): Group[] {
   const groups: Group[] = [], before = new Set<string>();
   let read: string[] = [];
@@ -58,6 +65,10 @@ export function sourcesSeen(made: readonly Made[], photos: readonly string[]): R
   // In the results of several photos: “mug logo”, “cup logo” are not made of the logo.
   const met = new Map<string, number>(), isEverywhere = new Set<string>();
   for (const { hand, results } of groups) for (const name of new Set(results.flatMap(longestIn))) if (name !== hand) { met.set(name, (met.get(name) ?? 0) + 1); if (met.get(name)! > 1) isEverywhere.add(name); }
+  const own = ownWordsOf(photos), calledIn = once((result: string): string | null => { const called = new Set(longestIn(result).length > 0 ? [] : wordsIn(result).trim().split(' ').flatMap(word => own.get(word) ?? [])); return called.size === 1 ? [...called][0]! : null; });
+  const calls = groups.flatMap(({ before, hand, results }) => results.flatMap((result) => { const name = calledIn(result); return name === null ? [] : [{ name, fits: before.has(name) && (hand === null || hand === name) }]; }));
+  // One such word may be chance (a sheet called “summer”). It is how this program calls its photos when it does so for several, and never against what was in hand.
+  const isCalledSo = new Set(calls.map(({ name }) => name)).size > 1 && calls.every(({ fits }) => fits);
   const namedBy = once((result: string): string[] => longestIn(result).filter(name => !isEverywhere.has(name)));
   // The next one is read while this one is worked on: what is in hand is always one too far, and the names tell so.
   const isAhead = groups.some(({ hand, results }, at) => at > 0 && hand !== null && results.some((result) => { const [name, other] = namedBy(result); return name !== undefined && other === undefined && name !== hand && !holds(result, hand) && groups[at - 1]!.read.includes(name); }));
@@ -79,6 +90,8 @@ export function sourcesSeen(made: readonly Made[], photos: readonly string[]): R
       const named = namedBy(result);
       out.set(result, ((): string | null => {
         if (hand !== null && !isAhead && holds(result, hand) && !isEverywhere.has(hand) && (words.includes(hand) || isOneByOne)) return hand;
+        const called = isCalledSo ? calledIn(result) : null;
+        if (called !== null) return called;
         if (named.length > 0) {
           const [name, other] = named;
           // Its name tells of another one than the one in hand: nobody can say which of the two is right.

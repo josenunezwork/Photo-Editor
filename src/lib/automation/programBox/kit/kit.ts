@@ -17,7 +17,7 @@ import { effectsOn } from './effects';
 import { colorsOf, haveSameNumbers, SAME as PLAIN, withEffectColors, type FileColors } from './fileColors';
 import { storedPicture } from './finished';
 import { findName, giveResult, quoted, waitable, type KitFolder } from './folder';
-import { blankPicture, checkedPicture as checked, colorText, fill, inRange, readColor, resize, type Box, type Picture } from './pictures';
+import { blankPicture, checkedPicture as checked, colorText, fill, inkBox, inRange, readColor, resize, type Box, type Picture } from './pictures';
 import { sameTo, stretchMiddle } from './layout';
 import { markOfMade } from './madeHere';
 import { boxIn } from './places';
@@ -29,7 +29,7 @@ import { noSlip } from './slips';
 import { photoInto } from './smartObject';
 import { rememberSigns } from './standing';
 import { alignedAsLaid, recordOfWords } from './textLayer';
-import { checkWhole, rememberDpi, rememberLaid, rememberLayer, variantOf } from './whole';
+import { checkWhole, rememberDpi, rememberLaid, rememberLayer, rememberOpen, variantOf } from './whole';
 
 const LABELS: readonly LayerColor[] = ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'gray'];
 const EFFECTS: ReadonlySet<string> = new Set(['disabled', 'scale', 'dropShadow', 'innerShadow', 'outerGlow', 'innerGlow', 'bevel', 'solidFill', 'satin', 'stroke', 'gradientOverlay', 'patternOverlay']);
@@ -643,6 +643,8 @@ export class Doc {
   private readonly notes = new Map<string, string>();
   /** Layers that `add` made of words, until they are saved. */
   private readonly written = new Set<Layer>();
+  /** Names of layers that were asked for without a picture. */
+  private readonly mayBeEmpty = new Set<string>();
   private linked: { id: string; name: string; data?: Uint8Array }[] | null = null;
   private nextId: number;
   /** Layers with this number or a higher one were made by the program. */
@@ -751,11 +753,13 @@ export class Doc {
     return [`${dimensionText(this.width, this.height, '')}${this.dpi && has('place') ? ` ${this.dpi.toString()} dpi` : ''}`, ...this.layers.flatMap((layer) => line(layer, 0))].join('\n');
   }
 
-  /** On top of everything. It lies where the picture says it does. What `words` made is a text layer, every other picture a picture. */
-  add(given: Picture, { name: called = 'Picture', left: x, top: y }: { name?: string; left?: number; top?: number } = {}): Layer {
+  /** On top of everything. It lies where the picture says it does. What `words` made is a text layer, every other picture a picture. `empty`: it may be wholly clear. */
+  add(given: Picture, { empty = false, name: called = 'Picture', left: x, top: y }: { name?: string; left?: number; top?: number; empty?: boolean } = {}): Layer {
     this.assertCanWritePixels('add');
     const picture = inOneLight(this.inside, given, () => this.layers), left = x === undefined ? picture.left : x + picture.left - given.left, top = y === undefined ? picture.top : y + picture.top - given.top;
     const name = nameGiven(called);
+    if (!empty && !inkBox(picture)) throw new Error(`${emptyLayer(name)} Did the person ask for an empty layer: doc.add(picture, { name, empty: true }).`);
+    if (empty) this.mayBeEmpty.add(name);
     this.noteColors();
     const laid = { ...this.colors.into(checked(picture)), left: Math.round(left), top: Math.round(top) }, words = recordOfWords(this.file, () => ({ name, id: this.freshId() }), picture, laid, this.colors.intoColor);
     if (words && 'why' in words) this.note(`“${name}” is a picture and no text layer: ${words.why}.`);
@@ -805,7 +809,8 @@ export class Doc {
     if (this.file.depth !== 8 || this.file.mode !== 3) this.assertCanWritePixels('draw');
     checkWhole(this.width, this.height, inOrder(this.inside));
     if (!colorsOf(this.file.resources)) folders.get(this)!.print('This file has a color profile that cannot be read here: in pictures of it colors can look a little different than in Photoshop.');
-    return rememberLights(this.inside, rememberSigns(rememberLaid(this.outside(this.drawnHere()), inOrder(this.inside)), inOrder(this.inside)));
+    const drawn = rememberLights(this.inside, rememberSigns(rememberLaid(this.outside(this.drawnHere()), inOrder(this.inside)), inOrder(this.inside)));
+    return this.atStart ? rememberOpen(drawn) : drawn;
   }
   private drawnHere(): Picture { return drawLayers(blankPicture(this.width, this.height), this.inside.map((layer) => layer.drawable())); }
   /** A finished picture of this file, for whoever gets it without the file: in sRGB, and as large on paper. */
@@ -816,7 +821,7 @@ export class Doc {
   /** A second one just like it, to be changed apart from it. */
   again(): Doc {
     const next = new Doc({ ...this.file, records: this.inside.flatMap((layer) => recordsOf(layer)) }, this.path, folders.get(this)!);
-    next.original = this.original; next.atStart = this.atStart;
+    next.original = this.original; next.atStart = this.atStart; for (const name of this.mayBeEmpty) next.mayBeEmpty.add(name);
     for (const [about, sentence] of this.notes) next.note(sentence, about);
     return next;
   }
@@ -867,6 +872,10 @@ export class Doc {
     if (!this.atStart) throw new Error(`saveCopy needs a name for the copy, like 'name-new.psd'.`);
     const fresh = [...this.all()].reverse().filter(({ inside, record, shown }) => !inside && shown && !this.original.records.includes(record) && record.rect.right > record.rect.left && record.rect.bottom > record.rect.top);
     const given = fresh.map((layer) => ({ name: layer.name, opacity: layer.opacity, blendMode: layer.blendMode, picture: layer.alone() }));
+    for (const { name, picture } of given) {
+      const box = inkBox(picture);
+      if (box ? box.right <= 0 || box.bottom <= 0 || box.left >= this.width || box.top >= this.height : !this.mayBeEmpty.has(name)) throw new Error(box ? `The new layer “${name}” lies wholly outside the picture, from ${box.left.toString()}, ${box.top.toString()} to ${box.right.toString()}, ${box.bottom.toString()}, so nobody would see it. Places count from the top left of the canvas: lay it inside, or remove() it.` : emptyLayer(name));
+    }
     this.checkLaidOn(this.atStart, given.map(({ blendMode, name, opacity, picture }): Drawable => ({ name, opacity, blendMode, hidden: false, fillOpacity: 1, clipping: false, inside: null, facts: {}, isStale: false, pixels: () => picture, coverage: () => null })));
     if (!given.length) throw new Error('There is no new or changed layer to give back. Add one with doc.add(picture, { name }).');
     for (const { blendMode, name, opacity, picture: { data, height, left, top, width } } of given) giveResult(folders.get(this)!, { kind: 'layer', name, left, top, width, height, opacity, blendMode, bytes: new Uint8Array(data) }, /./u, '');
@@ -910,6 +919,8 @@ export class Doc {
   }
 }
 
+/** The usual reasons: nothing was painted on a clear picture, or a mask hides all of it. */
+const emptyLayer = (name: string): string => `The layer “${name}” is empty: every pixel of it is clear, so nobody would see it. Paint it first, like change(fill(width, height, 'transparent'), (r, g, b, a, x, y) => [60, 45, 30, 90]), or leave it out and do not speak of it.`;
 const matches = (text: string, pattern: RegExp): boolean => new RegExp(pattern.source, pattern.flags.replace('g', '')).test(text);
 const recordsOf = (layer: Layer): LayerRecord[] => (layer.inside ? [layer.end!, ...layer.inside.flatMap(recordsOf), layer.record] : [layer.record]);
 

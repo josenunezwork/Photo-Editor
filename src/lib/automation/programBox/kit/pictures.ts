@@ -163,21 +163,23 @@ export function resize(picture: Picture, to: { readonly width?: number; readonly
   return { ...cut(out, { left, top, right: left + to.width!, bottom: top + to.height! }), left: picture.left, top: picture.top };
 }
 
-/** Every pixel that is not clear, through `paint(r, g, b, a, x, y)`, which gives [r, g, b] or [r, g, b, a]. x and y are places on the canvas. */
+/** Every pixel that is not clear, and of a wholly clear picture every one, through `paint(r, g, b, a, x, y)`, which gives [r, g, b] or [r, g, b, a]. x and y are places on the canvas. */
 export function change(picture: Picture, paint: (r: number, g: number, b: number, a: number, x: number, y: number) => readonly number[]): Picture {
   const { data, height, left, top, width } = checkedPicture(picture);
   if (!data.length) return picture;
   const out = blankPicture(width, height, left, top);
+  const isClear = inkBox(picture) === null;
   let had = false, has = false;
   for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) {
     const a = data[at + 3]!;
-    if (a === 0) continue;
+    if (a === 0 && !isClear) continue;
     had = true;
     const now = paint(data[at]!, data[at + 1]!, data[at + 2]!, a, left + x, top + y);
     if (!Array.isArray(now) || now.length < 3 || now.length > 4 || !now.every(Number.isFinite)) throw new Error('The function given to change must return [r, g, b] or [r, g, b, a], numbers from 0 to 255.');
     out.data[at] = now[0]!; out.data[at + 1] = now[1]!; out.data[at + 2] = now[2]!; out.data[at + 3] = now[3] ?? a;
     has ||= out.data[at + 3]! > 0;
   }
+  if (!has && isClear) throw new Error('change painted nothing: the picture was wholly clear, and it still is. On a clear picture give how solid each pixel is, too, from 0 to 255: [r, g, b, a].');
   // The usual reason: a part that was cut out keeps its place on the canvas, and the program counted from 0.
   if (had && !has) throw new Error(`change left nothing of this picture. In it x goes from ${left.toString()} to ${(left + width - 1).toString()} and y from ${top.toString()} to ${(top + height - 1).toString()}: places count from its own upper left corner. For a circle use cut(picture, box, { round: 'inside' }).`);
   return out;
