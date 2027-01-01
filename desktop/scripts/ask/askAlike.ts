@@ -25,6 +25,8 @@ function isByItself(node: ts.Node, own: ReadonlySet<string>): boolean {
   const isWithin = (one: ts.Node, names: ReadonlySet<string>): boolean => {
     if (isUse(one)) return names.has(one.text) || !NOT_INSIDE.has(one.text);
     if (one.kind === ts.SyntaxKind.ThisKeyword || ts.isFunctionDeclaration(one) || ts.isFunctionExpression(one) || ts.isMethodDeclaration(one) || ts.isAccessor(one) || ts.isClassLike(one)) return false;
+    // A `var` in a loop is one for all its turns.
+    if (ts.isVariableDeclarationList(one) && !(one.flags & ts.NodeFlags.BlockScoped)) return false;
     // A number is asked for by a second name, and by names taken apart.
     if (ts.isArrowFunction(one)) {
       const [first, ...more] = one.parameters;
