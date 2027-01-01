@@ -59,7 +59,7 @@ const LIGHT_SAYS: Readonly<Record<LightWord, string>> = {
   'still dark': 'It is lighter now, but still dark: more light would only bring out the grain. A new photo in better light is the way; say so in the note.',
   'gray ground': 'Next to nothing in this photo is lighter than its ground, so it cannot be seen whether that is gray or white. If it is white in truth, name a place of it, white=(x0, y0, x1, y1), and the photo gets the light that it lacks.',
   'made white': 'What was named as white was the lightest in a dark photo, so the whole photo got lighter until it was white. by=0 with the same white takes only the tint out.',
-  gray: 'The tint is gone. What was named as white is still gray beside the rest, so the light of the photo stayed as it was; by=0.3 makes all of it lighter.',
+  gray: 'The tint is gone, but what was named as white is still gray: more light would burn out the rest. by=0.6 makes all of it lighter all the same.',
 };
 /** What the kit's refusals of a light come to. */
 const NO_LIGHT: readonly (readonly [string, string])[] = [

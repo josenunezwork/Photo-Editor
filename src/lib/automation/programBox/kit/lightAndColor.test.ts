@@ -97,8 +97,8 @@ it('mends by itself what lacks light, leaves as it is what is light enough or da
   const dim = on([128, 128, 128], [40, 40, 44]);
   expect(at(mendedLight(dim, { white: { left: 2, top: 2, right: 40, bottom: 40 } }).made, 5, 5)[0]!).toBeGreaterThan(230);
   expect(mendedLight(dim, { white: { left: 2, top: 2, right: 40, bottom: 40 } }).word).toBe('made white');
-  // Gray paper beside something white loses its tint and gets no lighter.
-  const paper = mendedLight(on([128, 116, 92], [240, 220, 180]), { white: { left: 2, top: 2, right: 40, bottom: 40 } });
+  // Dark gray paper beside something white loses its tint and gets no lighter.
+  const paper = mendedLight(on([108, 98, 78], [240, 220, 180]), { white: { left: 2, top: 2, right: 40, bottom: 40 } });
   expect([paper.word, Math.max(...at(paper.made, 5, 5)) < 130]).toEqual(['gray', true]);
   let seed = 1;
   const noise = (): number => { seed = seed * 16807 % 2147483647; return seed / 2147483647 - 0.5; }, grainy = mendedLight(change(dimmed(mug, 0.03), (r, g, b) => { const by = 1 + noise() * 0.9; return [r * by, g * by, b * by]; }));

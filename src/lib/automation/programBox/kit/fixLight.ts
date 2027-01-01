@@ -36,8 +36,8 @@ const /** Of the cast. White things are a little warm in truth: with all of it g
 /** Of a whole thing that part tells the color of the lamp on which the lamp falls: the rest of it has the color of the room. */
 const LIT = 0.5;
 
-/** So light, in linear light, is a white thing in a good photo; from NO_WHITE on a place may be meant to be white and not gray, from SURELY_WHITE on it is; and no photo gets more than so many times its light for it. */
-const WHITE = 0.85, NO_WHITE = 0.25, SURELY_WHITE = 0.45, MOST_OPENED = 2, /** Nearer to pure white than this a place begins to burn out. */ NEARLY = 0.86, /** Darker than this what was to be white still looks gray. */ LOOKS_WHITE = 0.72;
+/** So light, in linear light, is a white thing in a good photo; from this on a place is meant to be white and not gray; and no photo gets more than so many times its light for it. */
+const WHITE = 0.85, NO_WHITE = 0.17, MOST_OPENED = 2, /** Nearer to pure white than this a place begins to burn out. */ NEARLY = 0.86, /** Darker than this what was to be white still looks gray. */ LOOKS_WHITE = 0.72;
 /** As a longer exposure would have it: a dark thing beside the white one gets no paler, and what comes near to white runs out softly. */
 const opened = (light: number, times: number): number => (times === 1 ? light : Math.min(light * times, 1 - (1 - Math.min(1, light)) ** times));
 const lifted = (light: number, times: number): number => { const now = 1 + (times - 1) * light / (light + BLACK); return light * now / (1 + (now - 1) * light); };
@@ -58,7 +58,7 @@ const LIGHTEST = 1.6;
 export type LightWord = 'enough' | 'meant' | 'still dark' | 'gray ground' | 'gray' | 'made white';
 const SAMPLES = 160, BORDER = 0.04;
 /** How many times the light a photo lacks. Its border tells of its ground. A thing that was cut out has none: a black one is known by its gleam alone. */
-function lacking({ data, height, width }: Picture, white: number | null): { readonly times: number; readonly word: LightWord | null } {
+function lacking({ data, height, width }: Picture, white: number | null): { readonly times: number; readonly word: LightWord | null; /** What was named as white tells how many. */ readonly isByWhite?: boolean } {
   const step = Math.max(1, Math.floor(Math.min(width, height) / SAMPLES)), rim = Math.min(width, height) * BORDER, all: number[] = [], ground: number[] = [], grain: number[] = [], colors: (readonly [light: number, red: number, blue: number])[] = [];
   let edge = 0;
   for (let y = step >> 1; y < height; y += step) for (let x = step >> 1; x < width; x += step) {
@@ -77,7 +77,7 @@ function lacking({ data, height, width }: Picture, white: number | null): { read
   grain.sort(upTo);
   const rough = Math.min(1, Math.max(0, (part(grain, CALM) - CLEAN) / (GRAINY - CLEAN))), bears = MOST_TIMES + (MOST_IN_GRAIN - MOST_TIMES) * rough;
   const told = (to: number, word: LightWord | null): { readonly times: number; readonly word: LightWord | null } => { const times = Math.max(1, Math.min(bears, to / Math.max(1e-4, top))); return { times, word: top * times < Math.min(LOOKS_DARK, to * 0.9) ? 'still dark' : word }; };
-  if (white !== null && top < white * LIGHTEST) return told(WHITE * top / white, 'made white');
+  if (white !== null && top < white * LIGHTEST) return { ...told(WHITE * top / white, 'made white'), isByWhite: true };
   if (ground.length * 2 <= edge) return part(all, 0.5) * PLAINLY < top ? { times: 1, word: 'meant' } : told(PALE, null);
   const middle = part(ground, 0.5), isPlain = part(ground, 0.9) < EVEN * part(ground, 0.1);
   if (middle < BLACK_GROUND && middle * (isPlain ? PLAINLY : IN_SCENE) < top) return { times: 1, word: 'meant' };
@@ -122,10 +122,11 @@ export function mendedLight<T extends Picture>(photo: T, { warmer: warm, ...how 
   if (warm !== undefined) { const { made, word } = how.by === undefined && !how.white ? { made: photo, word: null } : mendedLight(photo, how); return { made: warmer(made, warm), word }; }
   const of = checkedPicture(photo), cast = how.white ? castOf(of, how.white) : [1, 1, 1, 1] as const, by = how.by === undefined ? 0 : inRange(how.by, -1, 1, 'by', '0.3 is a little lighter, 0.6 clearly, -0.3 a little darker.');
   // Said how light, that counts; else the white thing is to be white.
-  let open = 1;
-  const most = 1 + (MOST_OPENED - 1) * Math.min(1, Math.max(0, (cast[3] - NO_WHITE) / (SURELY_WHITE - NO_WHITE)));
-  if (how.by === undefined && how.white) while (open < most && opened(cast[3], open) < WHITE) open += 0.02;
-  const lacks = how.by === undefined && open === 1 ? lacking(of, how.white ? cast[3] : null) : { times: 1, word: null };
+  let open = 1, lacks: ReturnType<typeof lacking> = how.by === undefined ? lacking(of, how.white ? cast[3] : null) : { times: 1, word: null };
+  if (how.by === undefined && how.white && cast[3] > NO_WHITE && !lacks.isByWhite) {
+    lacks = { times: 1, word: null };
+    while (open < MOST_OPENED && opened(cast[3], open) < WHITE) open += 0.02;
+  }
   if (!how.white && lacks.times === 1 && lacks.word) return { made: photo, word: lacks.word };
   const times = MOST ** Math.abs(by), out = changedColors(of.data, (red, green, blue, into) => {
     let r = LINEAR[red]!, g = LINEAR[green]!, b = LINEAR[blue]!;

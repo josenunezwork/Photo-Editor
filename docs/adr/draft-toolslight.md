@@ -9,7 +9,7 @@ Decided by the lane that built it, 1 January 2027. It changes what `fixLight(pho
 - Dark on purpose, and left as it is to the byte: a plain black ground before which something shines, a night with lamps or in blue, a silhouette before a bright sky, a black thing that was cut out.
 - A clean photo gets up to 24 times its light, a grainy one 6. What is still dark then says so, and at the desk `.ok` is False.
 - Where nothing is lighter than the ground, and that is as gray as studio paper, nobody can tell gray paper from white paper in bad light. It stays, and the words ask for a place that is white in truth.
-- A place named as white that is gray beside lighter things loses its tint only. Where it is the lightest in a dark photo it is taken at its word, and all of the photo gets lighter with it.
+- A place named as white gets lighter as before, by no more than twice, and where it is still gray then, the words say so. Where it is the lightest in a dark photo it is taken at its word, and all of the photo gets lighter until it is white.
 
 **What is given up.** A dark gray studio ground with a dark thing on it that shines nowhere gets paler. A pale thing on black in too little light stays dark. Both are helped by saying how light.
 
