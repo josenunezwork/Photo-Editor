@@ -1,5 +1,5 @@
 /** The finer edge comes where the networks can draw it now. Everywhere else the mask comes back as it was, and the answer says so. */
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -99,5 +99,13 @@ it.runIf(canTestDesk())('goes through the rules in a process of its own that rea
     expect(readFileSync(join(folder, 'asked'), 'utf8').trim().split('\n')).toEqual(['PermissionError', `outline ${3 * 4 * 1024 ** 2}`, 'rest', `strands ${4 * 4 * 1024 ** 2}`]);
     helper('#!/bin/sh\nexit 1\n');
     await expect(drawIn(folder, photo, MASK, signal)).rejects.toThrow();
+    // One that hangs and does not listen ends with the Stop, too.
+    helper('#!/bin/sh\necho $$ > "$1/pid.part" && mv "$1/pid.part" "$1/pid"\nexec /bin/sleep 600\n');
+    const stop = new AbortController(), asked = finerEdge(photo, MASK, stop.signal, { host });
+    await vi.waitUntil(() => existsSync(join(folder, 'pid')), 30_000);
+    stop.abort();
+    await expect(asked).rejects.toThrow('abort');
+    const pid = Number(readFileSync(join(folder, 'pid'), 'utf8'));
+    await vi.waitUntil(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, 2_000);
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
