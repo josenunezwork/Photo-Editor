@@ -30,7 +30,7 @@ Product photos come back on one background, at one size, on one line.
 <img src="./docs/readme/film-set-light.webp" alt="Six product photos of different shapes and colors: a mug, a backpack, a bowl, a lamp, a vase and a shoe. One after the other they change to the same pale background and the same size. At the end coral frames mark two to look at: the bowl for its light, the shoe for its edge.">
 </picture></p>
 
-Claude Code wrote a program of three lines for this. It ran for 2 minutes and 25 seconds, and nothing left the computer. It used the stronger of two cut-out models, which [you fetch once](./desktop/README.md#the-python-desk). What the code doubts is named, with the reason, and waits for you: here the bowl, lit from the other side, and the edge of the shoe.
+Claude Code wrote a program of three lines for this. The program ran for 2 minutes and 25 seconds, and while it ran nothing left the computer. Claude Code itself gets your words, and any photo that it opens. The program used the stronger of two cut-out models, which `npm run desk:models` [fetches once](./desktop/README.md#the-python-desk). What the code doubts is named, with the reason, and waits for you: here the bowl, lit from the other side, and the edge of the shoe.
 
 In the app, [Make Shop-Ready](./docs/manual/project-hub.md#make-a-whole-project-shop-ready) puts a project on white with one click. It is strict, and leaves a photo as it was when it is not sure of it.
 
@@ -44,7 +44,7 @@ Several photos lie on one sheet. Those to look at are marked, and wait until you
 
 <p><picture><source media="(prefers-color-scheme: dark)" srcset="./docs/readme/ask-folder-dark.webp"><img src="./docs/readme/ask-folder-light.webp" alt="Six product photos on one sheet in the editor. Four have a check mark. The bowl and the shoe have a red frame and the words Please look. Above them: 2 wait for you, Save 4 Files."></picture></p>
 
-These two pictures show the app with the results of the command-line runs above laid in. The app cannot run Python programs yet, so its own results can differ.
+These two pictures show the app with the results of the command-line runs above laid in. The app cannot run Python programs yet, so its own results can differ. A wish like these goes to your own Claude.
 
 ## Files with layers
 
@@ -118,7 +118,7 @@ Nothing, until you start it. Opening, editing, projects and export send nothing.
 - **Downloads** of larger parts come once, when you first need them. They carry nothing about your photos.
 - **A coding agent** sees the pictures that it opens, so they go to its maker.
 
-[The full list](./docs/manual/performance-and-privacy.md#what-leaves-your-device). Someone who hosts the app can add [a sign-in and a cloud backup](./docs/manual/hosted-access.md): they send the host your e-mail address, and the projects that you back up.
+[The full list](./docs/manual/performance-and-privacy.md#what-leaves-your-device). Someone who hosts the app can add [a sign-in and a cloud backup](./docs/manual/hosted-access.md): they send the host your e-mail address, that you are active, and the projects that you back up.
 
 ## Contributing
 
