@@ -84,7 +84,8 @@ export function showsOnlyClose(see: string, kind: unknown): boolean {
   return FINE_WORK.has(kind) && see.length <= MOST_SEEN && clean.length > 0 && close.length > 0 && clean.length + close.length === all.length && close.every((one) => FINE_FAULT.test(one) && LITTLE.test(one) && !OTHERWISE.test(one));
 }
 const answersOf = (text: string): readonly Record<string, unknown>[] => { const said = jsonIn(text); return isRecord(said) && Array.isArray(said.answers) ? said.answers.filter(isRecord) : []; };
-const isAnswer = ({ grade, see }: Record<string, unknown>): boolean => typeof see === 'string' && (grade === 'fine' || grade === 'small' || grade === 'back');
+const isGraded = ({ grade }: Record<string, unknown>): boolean => grade === 'fine' || grade === 'small' || grade === 'back';
+const isAnswer = (one: Record<string, unknown>): boolean => typeof one.see === 'string' && isGraded(one);
 /** Of most questions that are fine it need not say what it saw; of these it has to. */
 const saysWhatIsThere = ({ see }: Record<string, unknown>): boolean => typeof see === 'string' && see.trim() !== '';
 /** A look that says nothing of the wish or of the words has not looked at what counts. What it found is told all the same. */
@@ -122,20 +123,20 @@ function answersIn(text: string, results: number, stages: number, sizes: readonl
   return said.answers.flatMap((one: unknown): Finding[] => {
     // A doubted step that is not fine stays told as its tool said it.
     if (!isRecord(one) || typeof one.q !== 'string' || /^step\d+$/u.test(one.q)) return [];
-    const { at, grade, picture, q, stage, unasked } = one, isBack = grade === 'back', about = aboutOf(q, goals);
-    const see = saysWhatIsThere(one) ? one.see as string : GOAL.test(q) && about ? `Claude says that this is not so, and not why: ${about}.` : `Claude found a fault and did not say what it is${about ? `. It was asked about ${about}` : ''}.`;
+    const { at, grade, picture, q, stage, unasked } = one, isBack = grade === 'back', about = aboutOf(q, goals), own = saysWhatIsThere(one) ? one.see as string : '';
+    const see = own !== '' ? own : GOAL.test(q) && about ? `Claude says that this is not so, and not why: ${about}.` : `Claude found a fault and did not say what it is${about ? `. It was asked about ${about}` : ''}.`;
     // What a small model sees at the first glance and calls small is a true fault where it names a small place; any other small thing is not worth a new stage.
     if (!isBack && !(grade === 'small' && q === 'first')) return [];
     const nth = Number.isInteger(picture) && Number(picture) >= 1 && Number(picture) <= results ? Number(picture) - 1 : 0;
-    return [{ id: q, by: 'eye', why: see.slice(0, MOST_SEEN), weight: isBack ? 2 : 1, ...(isBack || isSmallPlace(at, sizes[nth]) ? {} : { isVague: true as const }), ...(q === 'same' || unasked === true || UNASKED.test(see) ? { isUnasked: true as const } : {}), picture: nth, at: isPlace(at) ? at : null, stage: Number.isInteger(stage) && Number(stage) >= 1 && Number(stage) <= stages ? Number(stage) - 1 : null }];
+    return [{ id: q, by: 'eye', why: see.slice(0, MOST_SEEN), weight: isBack ? 2 : 1, ...(isBack || isSmallPlace(at, sizes[nth]) ? {} : { isVague: true as const }), ...(q === 'same' || unasked === true || UNASKED.test(own) ? { isUnasked: true as const } : {}), picture: nth, at: isPlace(at) ? at : null, stage: Number.isInteger(stage) && Number(stage) >= 1 && Number(stage) <= stages ? Number(stage) - 1 : null }];
   });
 }
 /** What the looks say beside what they found: a goal that is missed by little, for the writer set it and the wish may not ask for it, and what no look gave an answer to. */
 function besideIn(texts: readonly string[], asked: readonly string[], goals: readonly string[], found: readonly Finding[]): readonly string[] {
-  const all = texts.flatMap(answersOf).filter(isAnswer), silent = asked.filter((id) => !/^step\d+$/u.test(id) && !all.some(({ q }) => q === id)).flatMap((id) => aboutOf(id, goals) ?? []);
+  const all = texts.flatMap(answersOf).filter(isGraded), silent = asked.filter((id) => !/^step\d+$/u.test(id) && !all.some(({ q }) => q === id)).flatMap((id) => aboutOf(id, goals) ?? []);
   const missed = goals.flatMap((goal, n) => {
     const id = `g${(n + 1).toString()}`, one = all.find(({ grade, q }) => q === id && grade === 'small');
-    return one && !found.some((each) => each.id === id) ? [[`Not quite as the program set out: “${goal}”.`, String(one.see).trim().slice(0, MOST_SEEN)].filter(Boolean).join(' ')] : [];
+    return one && !found.some((each) => each.id === id) ? [[`Not quite as the program set out: “${goal}”.`, (saysWhatIsThere(one) ? one.see as string : '').trim().slice(0, MOST_SEEN)].filter(Boolean).join(' ')] : [];
   });
   return [...missed, ...(silent.length ? [`Claude was asked about ${silent.join(', ')} and did not answer.`] : [])];
 }

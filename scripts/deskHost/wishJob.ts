@@ -85,7 +85,7 @@ export async function runWishJob({ pays, photos, texts = [], way, wish }: DeskWi
       else doubt(why, why === lost ? { by: 'way' } : /^Nobody (?:could look|looked) at /u.test(why) ? { by: 'nobody' } : {});
     }
     // A word of the writer or of a look, and no more. That alone does not make the result a doubtful one.
-    for (const why of remarks) doubt(why, { by: 'writer' });
+    for (const why of remarks) doubt(why, { by: /^Claude was asked about .* and did not answer\.$/su.test(why) ? 'nobody' : 'writer' });
     if (made.stayed.length) doubt(`Not handed over: ${made.stayed.join('; ')}.`, { by: 'code' });
     return told.length + made.stayed.length;
   };

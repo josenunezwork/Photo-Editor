@@ -112,7 +112,7 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     await begin(host, job);
     const rows = await read(host, job), goesOn = rows.findIndex(({ says }) => says === 'That is not enough yet, so Claude Opus goes on');
     const told = (some: readonly Row[]): unknown[] => some.flatMap(({ by, is, try: nth, went, why }) => (is === 'try' ? [[went, nth]] : is === 'doubt' ? [[by, why]] : []));
-    expect([told(rows.slice(0, goesOn)), told(rows.slice(goesOn))]).toEqual([[['made', 1], ['checked', 1], ['nobody', 'Nobody could look at the result.'], ['checked', 1], ['look', FOUND]], [['kept', 1], ['look', FOUND], ['way', LOST], ['writer', expect.stringMatching(/^Claude was asked about .* and did not answer\.$/u)]]]);
+    expect([told(rows.slice(0, goesOn)), told(rows.slice(goesOn))]).toEqual([[['made', 1], ['checked', 1], ['nobody', 'Nobody could look at the result.'], ['checked', 1], ['look', FOUND]], [['kept', 1], ['look', FOUND], ['way', LOST], ['nobody', expect.stringMatching(/^Claude was asked about .* and did not answer\.$/u)]]]);
   });
 
   it('hands over what a wish had finished before its program stopped, as a try that nobody checked', async () => {

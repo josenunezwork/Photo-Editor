@@ -415,6 +415,14 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     const look = (own: Readonly<Record<string, object>>, without: readonly string[] = []): string => JSON.stringify({ answers: all.filter((q) => !without.includes(q)).map((q) => ({ q, see: q === 'wish' || q === 'words' ? 'ok' : '', grade: 'fine', ...own[q] })) });
     const ends = async (...looks: readonly [string, string]): Promise<readonly unknown[]> => { const { end, record } = await go({ program: () => program, look: (nth) => looks[(nth - 1) % 2]! }, { isRaw: true, redoFor: 'code' }); return [end.end, end.doubts, end.remarks ?? [], record.redos.length]; };
     const fine = look({}), missed = look({ g2: { see: 'It stands in the middle.', grade: 'small' } }), back = look({ g2: { see: 'It stands right.', grade: 'back' } });
+    // A grade alone is an answer. And only Claude's own words say that nobody asked for it, not those of the goal.
+    const bare = (grade: string): string => look({ edge: { see: undefined, grade }, g2: { see: undefined, grade: 'small' } });
+    expect([await ends(bare('fine'), bare('fine')), await ends(bare('back'), bare('back'))]).toEqual([
+      ['done', [], ['Not quite as the program set out: “the cup stands left”.'], 0],
+      ['in doubt', ['Claude found a fault and did not say what it is. It was asked about the edges.'], ['Not quite as the program set out: “the cup stands left”.'], 0],
+    ]);
+    const unasked = block([ONE.replace("'the left half is red'", "'nothing that was not asked for has changed'"), TWO, THREE].join('\n')), silent = look({ g1: { see: undefined, grade: 'back' } }, ['g2']);
+    expect((await go({ program: () => unasked, look: () => silent }, { isRaw: true, redoFor: 'code' })).record.findings).toEqual([expect.not.objectContaining({ isUnasked: true })]);
     expect(await Promise.all([ends(fine, fine), ends(missed, missed), ends(missed, back), ends(fine, look({}, ['edge', 'g1'])), ends(look({}, ['edge', 'g1']), look({}, ['edge', 'g1', 'g2'])), ends(look({ light: { grade: 'back' } }), look({ g1: { see: undefined, grade: 'back' } }))])).toEqual([
       ['done', [], [], 0],
       ['done', [], ['Not quite as the program set out: “the cup stands left”. It stands in the middle.'], 0],
