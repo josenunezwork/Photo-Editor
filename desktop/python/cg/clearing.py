@@ -27,7 +27,7 @@ def clear(img, mask, shadow=True):
     around it. A dark shadow beside it stays where the mask does not hold it, and .ok is False then. With shadow=False each shadow stays: for letters, a logo or a mark, or where the mask holds the shadow.
     The result has .ok, .why, which says how it was filled, and .changed, a mask of all that is not as in the photo.
     Where .ok is False the place shows. Fill it yourself from the ground on both sides, each row from its own row, and look at it enlarged
-    before you build on it: cg.show(out, at=place, zoom=3), cg.look(...). cv2.inpaint smears all that is larger than a speck."""
+    before you build on it, with cg.show and zoom=3 or with cg.look. cv2.inpaint smears all that is larger than a speck."""
     img = picture(img)
     if not isinstance(shadow, bool):
         raise WrongCall(f'shadow must be True or False, not {shadow!r}.')
