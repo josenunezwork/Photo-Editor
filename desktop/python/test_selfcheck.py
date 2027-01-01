@@ -58,6 +58,16 @@ class OwnWork(unittest.TestCase):
         self.assertEqual([laid.ok, cg.lay(cg.cutout(photo, mask=mask).copy(), flat((0, 0, 0))).ok], [False, True])
         self.assertIn('color of the old ground', laid.why)
 
+    def test_a_cut_out_on_a_clear_page_is_not_held_against_a_photo_that_is_not_there(self):
+        mask = disc()
+        photo, wide = mixed(mask), cv2.dilate(mask, np.ones((13, 13)))
+        page = np.array(cg.cutout(photo, mask=mask))
+        covers = page[..., 3] / np.float32(255)
+        self.assertEqual([selfcheck.rim(page, covers, False), cg.cutout(page, mask=covers).ok], [[], True])
+        # A rim that is off the edge is told all the same: on the photo, and where that still lies under the clear pixels.
+        by_hand = np.dstack([photo[..., :3], np.rint(wide * 255).astype(np.uint8)])
+        self.assertEqual([len(selfcheck.rim(one, wide, False)) for one in (photo, by_hand)], [1, 1])
+
     def test_the_place_is_told_in_the_pixels_of_the_whole_picture(self):
         mask = np.zeros((900, 1400), np.float32)
         mask[600:760, 1000:1200] = 1

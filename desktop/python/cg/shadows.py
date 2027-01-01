@@ -55,6 +55,9 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     lit_before, ground = getattr(ground, 'lit_from', None), _ground_of(ground, size)
     if ground is not None and at is None and (scale != 1 or ground.shape[:2] != size):
         raise WrongCall('say at=(x, y), too: where on the ground the upper left corner of the thing comes to lie. Without it the thing stays where it stood in its photo, as large as it is there.')
+    if at is not None and scale == 1 and ground.shape[:2] == size and not any(spot(at)):
+        # Meant as “not moved”: nobody sets a thing into the very corner of a page on which it lies already.
+        at = None
     dark, told_so = _dark(img, cover, kind, how)
     if dark is None and kind == 'own':
         raise NothingFound(told_so['why'])

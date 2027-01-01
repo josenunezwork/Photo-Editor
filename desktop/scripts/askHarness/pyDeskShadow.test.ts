@@ -101,6 +101,17 @@ say(dark=[sides(page(), one, place) for one in ways], layer=[layer[..., 3][:, 80
     expect(said.layer[2]).toBe(0);
   });
 
+  it('has nothing against a good cut-out that lies on a clear page of its own, and is told where a mask runs off the edge in a photo', async () => {
+    const said = await facts<{ ok: boolean[]; why: string[]; moved: number }>(`
+x0, y0, x1, y1 = thing.box; square = np.zeros((500, 500, 4), np.uint8); square[150:150 + y1 - y0, 130:130 + x1 - x0] = np.asarray(thing)[y0:y1, x0:x1]
+good = cg.shadow(square, square[..., 3] / 255, ground='#aebca4', at=(0, 0), softer=3)
+bad = cg.shadow(bowl, cv2.dilate(thing.mask, np.ones((15, 15))), ground='#aebca4')
+say(ok=[good.ok, bad.ok], why=[good.why, bad.why], moved=off(good, square)[square[..., 3] == 255].max())`);
+    expect(said.why).toEqual([expect.not.stringContaining('edge of the photo'), expect.stringContaining('edge of the photo')]);
+    expect(said.ok).toEqual([true, false]);
+    expect(said.moved).toBeLessThan(2);
+  });
+
   it('says that two things on one ground are lit from two sides, and lets both shadows fall to one', async () => {
     const { printed, steps, why } = await run(`
 first = cg.shadow(lamp, other, ground=page(500, 900), at=(80, 120)); x = 460

@@ -37,6 +37,19 @@ def _rim(photo, mask):
     return check.rim(photo, mask)
 
 
+def _keeps_its_photo(cut):
+    """Whether this is a cut-out that was made by hand: there the photo still lies under what is clear."""
+    line = np.concatenate([cut[0], cut[-1], cut[:, 0], cut[:, -1]])
+    return not line[:, 3].max() and bool(line[:, :3].any())
+
+
+def _is_alone(picture, mask):
+    """Whether the thing lies on a clear page, with no photo around it whose edges could tell where it ends."""
+    on = (mask > 0.02).astype(np.uint8)
+    beside = (cv2.dilate(on, np.ones((5, 5), np.uint8)) > on)
+    return bool(beside.any()) and float((picture[..., 3][beside] == 0).mean()) > 0.5
+
+
 def rim(photo, mask, is_certain):
     """Of the thing's place alone, for all else of a large photo costs time and tells nothing."""
     box = box_of(mask)
@@ -45,6 +58,8 @@ def rim(photo, mask, is_certain):
     room = max(box[2] - box[0], box[3] - box[1]) // 5 + 48
     left, top = max(0, box[0] - room), max(0, box[1] - room)
     part = np.s_[top:box[3] + room, left:box[2] + room]
+    if _is_alone(photo[part], mask[part]) and not _keeps_its_photo(photo):
+        return []
     result = _rim(np.ascontiguousarray(photo[part]), np.ascontiguousarray(mask[part]))
     out = []
     for one in result.faults:
@@ -73,9 +88,8 @@ def cleared(before, after, mask):
 
 
 def old_ground_on(cut):
-    """Of a cut-out that was made by hand: there the photo still lies under what is clear, and tells what its ground was."""
-    line = np.concatenate([cut[0], cut[-1], cut[:, 0], cut[:, -1]])
-    if line[:, 3].max() or not line[:, :3].any():
+    """Of a cut-out that was made by hand: its photo tells what its ground was."""
+    if not _keeps_its_photo(cut):
         return []
     photo = cut.copy()
     photo[..., 3] = 255

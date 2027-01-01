@@ -1,0 +1,39 @@
+# ADR draft — A new shadow is thrown by the light of its photo, and a light that cannot be mended ends no program
+
+Decided by the lane that built it, 31 December 2026, from the faults that two blind judges had named that day. It changes what
+[the record of the desk's tools](draft-pytools.md) says of `shadow` and `relight`.
+
+**Why.** Of the results that were not right, 31 had a fault of light, color or shadow. Seen close, most shadows had one of four causes:
+- The kit drew an even gray halo on both sides of a thing, whatever its light.
+- At the Python desk the help of `cg.shadow` spoke of a photo and a mask, and not of a thing that is set down somewhere at some size. So programs drew their own: bars, ellipses, glows.
+- Plain Python had no tool at all and drew the same.
+- Two things that were lit from two sides stood side by side, and nothing said so.
+
+**How a shadow on a floor is drawn now** (`lampShadow.ts`, in the kit, for Ask, for sets and for the desk).
+- The thing stands as a few cards on the round of its foot. Many points of a wide lamp, and of the light of the room, throw them on the floor. A place is as dark as the share of those points that it does not see.
+- So it begins at the foot, is deepest there, gets softer with the height that throws it, and has no edge. A thing in the air has a level, even shadow below it.
+- It falls away from the light. Where the photo shows a shadow of the thing, that tells from where; else the two sides of the thing do, right at its outline and only where they are of one stuff. Where neither tells,
+  it lies evenly around the foot.
+- On one ground all shadows fall to one side, that of the first thing that shows its light. Another thing that is lit from the other side is told, with the remedy: mirror it, unless words are on it.
+
+**What changed in the calls at the desk.**
+- `cg.shadow(photo, cut, ground=page, at=(x, y), scale=0.5)` sets a thing down and gives it its shadow, and the first line of its help says so. `at` is now the corner of the thing's box, as in `cg.lay`; before it
+  was that of the photo. `at=(0, 0)` on a page as large as the picture still means "not moved".
+- A cut-out goes in alone when it was turned, mirrored or laid on a clear page. A photo that was recolored since it was cut out counts with its new color.
+- Only `kind="own"` raises `cg.NothingFound`. Where the photo ends at the foot of the thing, it is laid without a shadow, `.ok` is False, and `.why` says what to do.
+- `cg.relight` gives a photo back that is light enough, and says so. A white place that is none no longer ends the program: the rest of what was asked is done, and `.why` says what was wrong.
+- `white=` takes a mask, too, such as that of a white thing. Its lit side tells the color of the lamp.
+- The light repair takes 95 hundredths of a cast, and no longer 85: a white vase had stayed cream. This holds for `fixLight` in the kit as well, in line with
+  [ADR 2143](2143-ask-corrects-a-named-color-cast-in-full.md).
+- The check of a rim is left out where a thing lies on a clear page, for no photo is there whose edges could tell. It had called a good result doubtful, which has a program written again.
+
+**What still may not happen.** Nothing outside the shadow changes. A direction, a softness or a strength that a program names is followed and never bettered.
+
+**What is given up.** The app knows the kit's shadow in a layered file again by drawing it once more. Files that were saved with the old drawing, which is a day old, are not known that way any more: their shadow stays a layer like any other.
+
+**What was measured.** TO BE FILLED IN.
+
+**Known and left open.**
+- The color of an old ground that shines in a clear or white part, as in the sole of a shoe, stays at the desk. The kit has `seeThrough` and `withoutRoomLight` for it, and no call of `cg` reaches them.
+- A set measures how deep the shadows of its cards are. That number was taken anew on things cut out of photos. Things that are lit quite evenly and are flat in front, as boxes are, throw less than it says.
+- The light is read as left or right, not as high or low. A shadow in the photo of a thing that stands before a near wall was not tried.
