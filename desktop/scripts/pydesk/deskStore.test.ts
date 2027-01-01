@@ -146,7 +146,12 @@ it.each(['goes on', 'dies', 'goes on after another has cleared'] as const)('lose
     const one = startOther({ folder, job: 'keep', n: 7, size: SMALL, holdAt }), isHeld = await one.next() === 'held';
     if (!isHeld) { await one.over; await before.close(); return false; }
     const during = deskStore(folder);
-    for (const n of [1, 2, 3, 4]) { const answer = await during.read(printOf(n)); if (answer) { expect(isWhole(n, answer)).toBe(true); got.set(n, during); } }
+    for (const n of [1, 2, 3, 4]) {
+      // Also one that the other has just put aside is still to be had.
+      const isThere = readdirSync(folder).some((name) => name.startsWith(printOf(n)) && /\.(?:answer|json|gone)$/u.test(name)), answer = await during.read(printOf(n));
+      expect([holdAt, n, isWhole(n, answer)]).toEqual([holdAt, n, isThere]);
+      if (answer) got.set(n, during);
+    }
     if (then === 'goes on after another has cleared') { const more = deskStore(folder, SMALL); await more.keep(printOf(8), answerOf(8)); await more.close(); }
     if (then === 'dies') await one.end(); else { one.go(); await one.over; }
     for (const [n, store] of got) expect([holdAt, n, isWhole(n, await store.read(printOf(n)))]).toEqual([holdAt, n, true]);
@@ -163,6 +168,21 @@ it.each(['goes on', 'dies', 'goes on after another has cleared'] as const)('lose
     return true;
   });
   expect(steps).toBeGreaterThan(12);
+});
+
+it.each([['as it is kept now', 0], ['as it was kept before', 1]] as const)('has an answer safe from the moment it was read, %s, at whatever step of the reading another clears', async (_, n) => {
+  const steps = await atEachStep(async (holdAt) => {
+    const folder = await filled(2), one = startOther({ folder, job: 'use', n, holdAt });
+    if (await one.next() !== 'held') { await one.end(); return false; }
+    const more = deskStore(folder, { most: 1, least: 0, each: 0 });
+    await more.keep(printOf(2), answerOf(2));
+    await more.close();
+    one.go();
+    expect([holdAt, there(folder, 2)]).toEqual([holdAt, await one.next() === 'read' ? [n] : []]);
+    await one.over;
+    return true;
+  });
+  expect(steps).toBeGreaterThan(1);
 });
 
 it('never shows half of an answer that is being saved, and a save that dies costs only that answer', async () => {

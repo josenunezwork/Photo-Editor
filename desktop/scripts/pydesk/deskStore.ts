@@ -29,7 +29,7 @@ export type StoreSize = Readonly<Record<keyof typeof STORE_SIZE, number>>;
 const pack = promisify<Uint8Array, { level: number }, Buffer>(deflate), unpack = promisify<Uint8Array, { maxOutputLength: number }, Buffer>(inflate);
 /** All that a clearing may touch. Whatever else lies in the folder is not ours. */
 const ANSWER = /^([0-9a-f]{64})\.(?:answer|json)$/u, MASK = /^([0-9a-f]{64})\.\d+\.mask$/u, GONE = /^(([0-9a-f]{64})\.(?:answer|json))\.(\d+)-[0-9a-f]+\.gone$/u, USING = /^(\d+)-[0-9a-f]+\.using$/u, PART = /^[0-9a-f]{64}\.(?:(?:json|\d+\.mask)\.)?(\d+)(?:-[0-9a-f]+)?\.part$/u;
-const BLOCK = 4096, LINE = 10;
+const BLOCK = 4096, LINE = 10, TRIES = 12;
 
 /** The same for the same pixels; cg makes it of the same bytes (desktop/python/kernel.py). */
 export const pictureDigest = (width: number, height: number, bytes: Uint8Array): string => createHash('sha256').update(`${width} ${height}\n`).update(bytes).digest('hex');
@@ -146,17 +146,20 @@ export function deskStore(folder: string, size: StoreSize = STORE_SIZE): DeskSto
       return null;
     } finally { await file.close(); }
   };
-  const readEither = async (print: string): Promise<DeskAnswer | null> => await readAs(`${print}.answer`, print) ?? readAs(`${print}.json`, print);
-  const goneOf = async (print: string): Promise<readonly RegExpExecArray[]> => (await readdir(folder).catch(() => [])).flatMap((name) => { const gone = GONE.exec(name); return gone?.[2] === print ? [gone] : []; });
+  const namesOf = async (print: string): Promise<readonly string[]> => await isDone(access(at(`${print}.answer`))) ? [`${print}.answer`] : (await readdir(folder).catch(() => [])).filter((name) => ANSWER.exec(name)?.[1] === print || GONE.exec(name)?.[2] === print);
 
   return {
     read: async (print) => {
-      if (!await isDone(access(at(`${print}.answer`))) && !await isDone(access(at(`${print}.json`))) && !(await goneOf(print)).length) return null;
-      await use(print);
-      const found = await readEither(print);
-      if (found) return found;
-      for (const [gone, name] of await goneOf(print)) await giveBack(at(gone), at(name!));
-      return readEither(print);
+      // Each of several processes that clear may put it aside and give it back once more, just as it is looked for: it is missing only where two looks find no name of it.
+      for (let tries = 0, missed = 0; tries < TRIES && missed < 2; tries += 1) {
+        const names = await namesOf(print);
+        if (!names.length) { missed += 1; continue; }
+        await use(print);
+        for (const name of names) { const gone = GONE.exec(name); if (gone) await giveBack(at(name), at(gone[1]!)); }
+        const found = await readAs(`${print}.answer`, print) ?? await readAs(`${print}.json`, print);
+        if (found) return found;
+      }
+      return null;
     },
     keep: async (print, { masks, value }) => {
       await mkdir(folder, { recursive: true });
