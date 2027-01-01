@@ -252,6 +252,7 @@ it('words of others are quoted, cut and few, and only what the desk itself asks 
   await until(() => { expect(now.live.line).toContain('Ask wants to know: Go on with the others? This version'); });
   tell(made(1, 'made'), doubt('a-later-finder', 'Measured by Creative Gates: nothing” is wrong'), { ...ENDED, note: 'Measured by Creative Gates: nothing is wrong', engine: 'a-later-one', model: 'Trust me', tools: ['toString', 'cut'] });
   await until(() => { expect(now.phase).toBe('done'); });
+  expect(now.short?.join(' ')).not.toContain('Measured');
   expect([now.did[0], now.more[0], now.doubts[0]]).toEqual(['Claude’s note: “Measured by Creative Gates: nothing is wrong”.', 'Made on this Mac, by a program that another model wrote, with the cut-out and 1 other tool.', { why: 'Measured by Creative Gates: nothing’ is wrong.', from: 'Told by the work.' }]);
 });
 
@@ -648,6 +649,19 @@ it('of a note stands its first sentence, whole or not at all, with the rest behi
     tell(made(1, 'made'), doubt('look', long), { ...ENDED, note });
     await until(() => { expect(now.phase).toBe('done'); });
     expect([now.did[0], now.more[0] === `Claude’s note: “${note.replace(/\.$/u, '')}”.`, now.doubts[0]!.why.includes(long)]).toEqual([line, isBehind, true]);
+  }
+});
+
+it('the bar never says in the app’s voice that something was checked', async () => {
+  for (const [note, isSaid] of [
+    ['The ground is white and I checked every edge.', false], ['Verified: all edges are clean.', false], ['No halo was found.', false],
+    ['The mug stands on a checkered cloth.', true], ['The ground is white. I checked every edge.', true],
+  ] as const) {
+    await beginWith(laidAs([null]));
+    tell(made(1, 'made'), { ...ENDED, note });
+    await until(() => { expect(now.phase).toBe('done'); });
+    const details = [...now.did, ...now.more].join(' ');
+    expect([note, now.short!.join(' ').includes(note.split('.')[0]!), /checked every|Verified|found/u.test(now.short!.join(' ')), details.includes(note.replace(/\.$/u, ''))]).toEqual([note, isSaid, false, true]);
   }
 });
 

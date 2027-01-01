@@ -8,4 +8,4 @@ Date: 1 January 2027. Decided by the owner, built for the new Ask in the Mac app
 - There is no slider in Ask. "Before" shows the old photo in the same place while it is held, or from one click to the next. The editor's own compare tools are unchanged.
 - One line before the press says what leaves, to whom, and the most it can cost. An amount is named only where the app can hold the work to it. The full list is one press away.
 - A step's picture takes the photo's place only where it is the whole picture, and it is marked "Not finished yet".
-- What the writer says of its work stands in the bar without quotation marks; Details name who said it. A doubt always stands with who found it.
+- What the writer says of its work stands in the bar without quotation marks; Details name who said it. A sentence that speaks of a check does not stand in the bar, only in Details. A doubt always stands with who found it.

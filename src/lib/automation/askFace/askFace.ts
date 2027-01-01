@@ -13,8 +13,8 @@ export interface AskSends {
   readonly short: (pictures: boolean) => string;
   /** All a person has to know before the press, in one line that stands there unasked: what leaves, to whom, and the most it can cost. Where it is missing, `short` and `pays` stand there. */
   readonly line?: string;
-  /** Something this Mac lacks for good work, and where to get it. */
-  readonly lacks?: string;
+  /** Advice to say which of several things is meant, where nothing finds it by its name. */
+  readonly whichOne?: string;
   /** Whether it goes by the person's plan or is paid by their key, and what it then costs. */
   readonly pays?: string;
   /** All of it, in words. */

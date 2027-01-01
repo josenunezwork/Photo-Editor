@@ -14,14 +14,17 @@ export function AskLink({ children, isOpen, onPress, title }: { readonly childre
   return <button aria-expanded={isOpen} className={LINK} onClick={onPress} title={title} type="button">{children}</button>;
 }
 
-/** The one line under the card, on ground of its own, for the card may stand over a photo. Empty it keeps its height, so that nothing above it moves. */
+/** What is sent, to whom, and for how much: never quieter than this. */
+export const ASK_SENDS = 'text-balance text-[13px] leading-[18px] text-on-canvas-strong';
+
+/** The line under the card, on ground of its own, for the card may stand over a photo. Empty it keeps its height, so that nothing above it moves. */
 export function AskUnder({ children }: { readonly children?: ReactNode }) {
   return <div className={`${SMALL} numeric mx-auto flex min-h-[18px] w-fit max-w-full flex-wrap items-center justify-center gap-x-3 rounded-[6px] bg-canvas px-2 text-center text-on-canvas empty:bg-transparent`} data-ask-under="true">{children}</div>;
 }
 
 /** Before the press: what leaves, to whom, and the most it can cost. `pays` stands apart where the road gives no single line. */
 export function AskSendLine({ isOpen, line, onOpen, pays }: { readonly line: string; readonly pays?: string | undefined; /** The full list is open. */ readonly isOpen: boolean; readonly onOpen: () => void }) {
-  return <p role="status">{pays === undefined ? null : <><span>{pays}</span>{'. '}</>}{line} <AskLink isOpen={isOpen} onPress={onOpen}>{COPY.showSent}</AskLink></p>;
+  return <p className={ASK_SENDS} role="status">{pays === undefined ? null : <><span>{pays}</span>{'. '}</>}{line} <AskLink isOpen={isOpen} onPress={onOpen}>{COPY.showSent}</AskLink></p>;
 }
 
 const isTyping = (at: EventTarget | null): boolean => at instanceof HTMLElement && (at.isContentEditable || at.matches('input, textarea, select'));
@@ -60,6 +63,6 @@ export function AskDoubt({ children, from, goes, isFirst, onFine, onLeave, onMen
       {goes === null ? null : <button className={BUTTON_SECONDARY} onClick={onMend} type="button">{COPY.mend}</button>}
       {onLeave ? <button className={BUTTON_SECONDARY} onClick={onLeave} type="button">{COPY.leaveOut}</button> : null}
     </div>
-    {goes === null || goes === '' ? null : <p className={`${SMALL} numeric opacity-75`}><span className="font-medium">{COPY.mend}</span> {goes}</p>}
+    {goes === null || goes === '' ? null : <p className={`${ASK_SENDS} numeric`}><span className="font-medium">{COPY.mend}</span> {goes}</p>}
   </>;
 }

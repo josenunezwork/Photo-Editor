@@ -25,7 +25,7 @@ import { ASK_FACE_COPY as COPY, priceLine } from './askFaceCopy';
 import { AskFaceLens, AskFaceLights } from './AskFaceOnPhoto';
 import { AskFaceOnTheWay, AskFaceSoFar } from './AskFaceOnTheWay';
 import { AskFaceTable } from './AskFaceTable';
-import { AskBefore, AskLink, AskResultLine, AskSendLine, AskUnder } from './AskParts';
+import { ASK_SENDS, AskBefore, AskLink, AskResultLine, AskSendLine, AskUnder } from './AskParts';
 import { AskStageBefore, AskStageOld, AskStageStep } from './AskStagePicture';
 import { surelyKept } from './surelyKept';
 import { useArrival } from './useArrival';
@@ -34,8 +34,10 @@ import { useArrival } from './useArrival';
 const LENS_BOTTOM = 96;
 const BESIDE = 'flex max-h-80 flex-col gap-2 overflow-y-auto rounded-dialog bg-panel p-4 shadow-xl';
 const SMALL = 'text-[12px] leading-4', LINE = 'text-[15px] leading-[22px] text-primary [overflow-wrap:anywhere]', FIELD = 'min-w-0 flex-1 bg-transparent text-[13px] leading-5 text-primary outline-none placeholder:text-secondary';
-/** What this Mac lacks for Ask stands on the card until the first wish is sent; after that it is behind the press. */
-let hasToldLack = false;
+/** The advice to say which thing is meant stands on the card until the first wish is sent; after that it is behind the press. */
+let hasToldWhich = false;
+/** Words that say a place already. */
+const SAYS_WHERE = /\b(?:left|right|top|bottom|middle|center|centre|corner|front|behind|upper|lower|foreground|background|next to|beside)\b/iu;
 const NONE: ReadonlySet<string> = new Set(), NO_NEW: AskFaceNow['fresh'] = [], NO_DOUBTS: readonly AskFaceDoubt[] = [];
 
 /** What the road said, for the view. Pieces of text come many times a second: they are drawn once a frame, all else at once. */
@@ -132,7 +134,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     const words = wish.trim();
     if (words === '' || !sends || run.current) return;
     const said: AskWish = { words, files, pictures: (pictures || sends.needsPictures === true) && sends.pictures.length > 0, ...(added && !files ? { added } : {}) };
-    hasToldLack = true;
+    hasToldWhich = true;
     again(); setAbout(files ? null : openId);
     // What Keep could not do is no longer so once the result is laid anew.
     run.current = road.begin(said, (event) => { if (event.kind === 'started') setTrouble(null); if (event.kind === 'card anew') anew.current(event.why); else hear.current(event); });
@@ -197,7 +199,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
       style={isSheet ? undefined : { bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))' } as CSSProperties}>
       {opens === 'sent' && phase === 'say' ? <div className={BESIDE}>
         {sends ? <Sent onPictures={setPictures} pictures={pictures || sends.needsPictures === true} sends={sends} wish={{ words: wish.trim(), files, pictures }} /> : null}
-        {sends?.lacks ? <p className={SMALL}>{sends.lacks}</p> : null}
+        {sends?.whichOne ? <p className={SMALL}>{sends.whichOne}</p> : null}
         {onOlder || canGoEarlier ? <p className={`${SMALL} flex flex-wrap gap-x-3 text-secondary`}>{onOlder ? <AskLink onPress={() => onOlder(wish.trim())}>{COPY.older}</AskLink> : null}{sends === null ? null : earlierLink}</p> : null}
       </div> : null}
       {opens === 'details' && hasDetails ? <div className={BESIDE} data-ask-more="true">
@@ -218,7 +220,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
             <input accept={PROGRAM_BOX_FILES} className="hidden" data-ask-face-files="true" multiple onChange={(event) => { const chosen = [...event.target.files ?? []]; event.target.value = ''; choose(chosen); }} ref={chooser} type="file" />
           </div>
           {sends !== null && isPartlyHere && wish === firstWish ? <p className={`${SMALL} text-secondary`}>{COPY.partlyHere}</p> : null}
-          {sends?.lacks && !hasToldLack && opens !== 'sent' ? <p className={`${SMALL} text-secondary`}>{sends.lacks}</p> : null}
+          {sends?.whichOne && !hasToldWhich && opens !== 'sent' && wish.trim() !== '' && !SAYS_WHERE.test(wish) ? <p className={`${SMALL} text-secondary`}>{sends.whichOne}</p> : null}
           {sends === null ? null : alert}
           {earlier.length > 0 ? <EarlierFiles count={earlier.length} onSave={() => void saveEarlier()} /> : null}
         </> : null}
@@ -267,8 +269,8 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
       </div>
       <AskUnder>{phase === 'say' ? sends === undefined ? <p role="status">{COPY.looking}</p> : sends === null ? detailsLink : <AskSendLine isOpen={opens === 'sent'} line={sends.line ?? sends.short(pictures || sends.needsPictures === true)} onOpen={toggle('sent')} pays={sends.line === undefined ? sends.pays : undefined} />
         : phase === 'works' && now.isEarly ? <p className="flex items-center gap-2" role="status"><EnergyMark view={energyView('working')} />{COPY.stillChecked} {live.line}</p>
-          : phase === 'ended' ? detailsLink : isShown ? <>{[paid, goes].some(Boolean) ? <p>{[paid, goes].filter(Boolean).join(' ')}</p> : null}{detailsLink}{isOnlySaid ? null : <AskLink onPress={close}>{COPY.throwAway}</AskLink>}</>
-            : goes !== '' ? <p>{goes}</p> : null}</AskUnder>
+          : phase === 'ended' ? detailsLink : isShown ? <>{[paid, goes].some(Boolean) ? <p className={ASK_SENDS}>{[paid, goes].filter(Boolean).join(' ')}</p> : null}{detailsLink}{isOnlySaid ? null : <AskLink onPress={close}>{COPY.throwAway}</AskLink>}</>
+            : goes !== '' ? <p className={ASK_SENDS}>{goes}</p> : null}</AskUnder>
     </section>
   </>, host)}</div>;
 }
