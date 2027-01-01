@@ -31,7 +31,8 @@ export interface CellEnd {
   readonly asked: string | null;
   /** What whoever wrote the cell wants to see before it goes on. */
   readonly look: string | null;
-  readonly finished: { readonly files: readonly string[]; readonly note: string } | null;
+  /** `doubts`: what the program wants the person to look at. */
+  readonly finished: { readonly files: readonly string[]; readonly note: string; readonly doubts?: readonly string[] } | null;
   /** The given files that it read, as its Python tells it. */
   readonly opened: readonly string[];
   /** Of this cell. */
@@ -51,7 +52,7 @@ export interface Kernel {
 }
 
 /** The note names every photo that was left out or is to be looked at, and a set has up to 1000 of them: cg.finish keeps the reasons short, and a name is never cut off here. */
-const MOST_NOTE = 400_000;
+const MOST_NOTE = 400_000, MOST_DOUBTS = 6, MOST_DOUBT = 600;
 const MOST_PRINTED = 250_000, MOST_VIEWS = 6, MOST_JPEG = 20_000_000, MOST_PIXELS = 200_000_000, MOST_PICTURES = 4, MOST_NAMES = 60, MOST_FAULTS = 40, MOST_OPENED = 1000;
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
 const isText = (value: unknown): value is string => typeof value === 'string';
@@ -73,7 +74,8 @@ function leftOf({ height, isMask, name, names, width }: Message, [jpeg]: readonl
 }
 function finishedOf(value: unknown): CellEnd['finished'] {
   if (!isRecord(value) || !Array.isArray(value.files)) return null;
-  return { files: value.files.filter(isText), note: isText(value.note) ? oneLine(value.note, MOST_NOTE) : '' };
+  const doubts = Array.isArray(value.doubts) ? value.doubts.filter(isText).slice(0, MOST_DOUBTS).map((one) => oneLine(one, MOST_DOUBT)) : [];
+  return { files: value.files.filter(isText), note: isText(value.note) ? oneLine(value.note, MOST_NOTE) : '', ...(doubts.length ? { doubts } : {}) };
 }
 
 function faultsOf(value: unknown): readonly EndFault[] {

@@ -57,6 +57,8 @@ export interface OneGoEnd {
   readonly files: readonly string[];
   readonly note: string;
   readonly doubts: readonly string[];
+  /** What its writer wants the person to look at, beside whatever `end` is. It is the word of the one who made it: nothing is written again for it, and no larger model asked. */
+  readonly remarks?: readonly string[];
   /** Where it is `done`: what shows only on a close search, as the looks said it. It stands in `note`, too. */
   readonly small?: string;
   /** What the program wants to know of the person; then nothing was made. */
@@ -104,7 +106,7 @@ const wordsOf = (name: string, text: string): string => `Given: ${name}, in ../g
 /** Ends the run without a result, in words for the person. */
 class Refused extends Error { constructor(message: string, readonly question: string | null = null) { super(message); } }
 interface Live { readonly stage: ProgramStage; readonly isGood: boolean; readonly result: CellResult }
-interface Made extends MadeResult { /** What the tools found wrong in their own work and what went on into the result, or may have. */ readonly own: readonly Finding[]; readonly doubted: readonly (Doubted & { readonly said: string })[]; readonly note: string; readonly program: readonly ProgramStage[]; /** In memory after each stage. */ readonly names: readonly StageLeft['names'][] }
+interface Made extends MadeResult { /** What the tools found wrong in their own work and what went on into the result, or may have. */ readonly own: readonly Finding[]; readonly doubted: readonly (Doubted & { readonly said: string })[]; readonly note: string; readonly remarks: readonly string[]; readonly program: readonly ProgramStage[]; /** In memory after each stage. */ readonly names: readonly StageLeft['names'][] }
 
 const byCode = ({ by }: Finding): boolean => by === 'code';
 /** Where a finding of code names no stage: a layered file belongs to where it is made, all else to the end. */
@@ -144,10 +146,10 @@ export function mainOf(findings: readonly [Finding, ...Finding[]]): Finding {
 /** What no look has settled. */
 const ownDoubtsOf = ({ doubted }: Made, { settled = [] }: Pick<Judged, 'settled'>): readonly string[] => doubted.filter((_, n) => !settled.includes(n)).map(({ said }) => said);
 const endOf = (made: Made, judged: Judged, brokeOff = ''): OneGoEnd => {
-  const { files, note } = made, { findings, isCloseOnly, notSeen, unseen } = judged, found = findings.map(({ why }) => why), others = [...ownDoubtsOf(made, judged), unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
-  if (isCloseOnly && !others.length) { const small = found.join(' '); return { end: 'done', files, note: [note, `One thing to know. ${small}`].filter(Boolean).join('\n\n'), doubts: [], small, question: null }; }
+  const { files, note, remarks: all } = made, remarks = all.length ? { remarks: all } : {}, { findings, isCloseOnly, notSeen, unseen } = judged, found = findings.map(({ why }) => why), others = [...ownDoubtsOf(made, judged), unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
+  if (isCloseOnly && !others.length) { const small = found.join(' '); return { end: 'done', files, note: [note, `One thing to know. ${small}`].filter(Boolean).join('\n\n'), doubts: [], small, question: null, ...remarks }; }
   const doubts = [...found, ...others];
-  return { end: doubts.length ? 'in doubt' : 'done', files, note, doubts, question: null };
+  return { end: doubts.length ? 'in doubt' : 'done', files, note, doubts, question: null, ...remarks };
 };
 export const placeSaid = ({ at, picture }: Finding, many: number): string => `${at ? `at (${at.join(', ')}) of the result` : 'in all of the result'}${many > 1 ? `, picture ${picture + 1}` : ''}`;
 /** What a crash took with it: a writer who mends only the line that stopped otherwise goes on with names that are not there. */
@@ -277,7 +279,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
         const lefts = live.map((one) => one.result.left), code = live.map((one) => one.stage.code).join('\n');
         onMade({ files: files.map((file) => join(lies, file)), note: finished.note, code });
         return {
-          ...ownFaults(result.stepsEnd, live), name, files: files.map((file) => join(lies, file)), note: finished.note, program: program.slice(0, at + 1), goals: record.goals, code, names: lefts.map((one) => one?.names ?? []),
+          ...ownFaults(result.stepsEnd, live), name, files: files.map((file) => join(lies, file)), note: finished.note, remarks: finished.doubts ?? [], program: program.slice(0, at + 1), goals: record.goals, code, names: lefts.map((one) => one?.names ?? []),
           stages: lefts.map((one, n) => ({ title: program[n]!.title, picture: one?.seen ? { path: join(folder, 'views', one.seen.file), width: one.seen.width, height: one.seen.height } : null })),
         };
       }

@@ -111,7 +111,7 @@ it('the end has the note, each doubt with its place and who found it, and what m
   await begin();
   tell(
     made(1, 'made'), doubt('look', 'The handle is cut off', { weight: 2 }), made(2, 'made'), made(2, 'kept'),
-    doubt('code', 'The shadow is hard', { try: 2, place: [10, 20, 50, 60] }), doubt('look', 'The rim looks gray', { try: 2, picture: null, isUnsure: true }), doubt('nobody', 'Nobody looked at the second picture', { try: null, picture: null }), { is: 'spent', way: 'plan', usd: 0, answers: 3 }, ENDED,
+    doubt('code', 'The shadow is hard', { try: 2, place: [10, 20, 50, 60] }), doubt('look', 'The rim looks gray', { try: 2, picture: null, isUnsure: true }), doubt('nobody', 'Nobody looked at the second picture', { try: null, picture: null }), doubt('writer', 'White on gray is soft.', { try: 2, picture: null, weight: null }), { is: 'spent', way: 'plan', usd: 0, answers: 3 }, ENDED,
   );
   await until(() => { expect(now.phase).toBe('done'); });
   expect(now.did).toEqual(['Claude’s note: “White ground <b>and</b> a soft shadow”.', '3 answers from your Claude plan.']);
@@ -120,6 +120,7 @@ it('the end has the note, each doubt with its place and who found it, and what m
     { why: 'Measured: “The shadow is hard”.', box: { left: 10, top: 20, width: 40, height: 40 } },
     { why: 'Seen in a look, which may be wrong: “The rim looks gray”. It may not show in the result.' },
     { why: 'Not checked: “Nobody looked at the second picture”.' },
+    { why: 'Claude says: “White on gray is soft”.' },
   ]);
 });
 

@@ -114,7 +114,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
       const failed = asker.trouble() ?? (error instanceof NoAnswer && 'why' in error ? error.why as Trouble : null);
       throw stop.aborted ? new Sentence(STOPPED) : (twice ? error instanceof TriesLate : late.aborted) ? new Sentence(TOO_LONG) : failed === 'limit' && mostUsd < PRICE.mostUsd ? new Sentence(`This would have cost more than --most allows, so it was stopped. Run it again with a higher --most, up to ${PRICE.mostUsd.toFixed(2)}.`) : failed ? new Sentence(troubleText(failed, PRICE)) : error;
     }
-    const { question = null, small } = ran.end as { readonly question?: string | null; readonly small?: string }, { end: { doubts, end: found, files, note }, record: { answers, program, ran: stages, redos } } = ran, tools = await deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;
+    const { question = null, small } = ran.end as { readonly question?: string | null; readonly small?: string }, { end: { doubts, end: found, files, note, remarks = [] }, record: { answers, program, ran: stages, redos } } = ran, tools = await deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;
     // A mend that was cut off may have written over what the program saved beside its result.
     const isStraight = stages.length === program.length && !(ran.end.isCutOff && answers.some(({ about }) => about === 'redo'));
     if (isMade && stop.aborted) told.say('What was made is written out now. Ctrl-C once more ends this at once.');
@@ -138,10 +138,11 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     if (other?.stayed.length) told.say(`Of the other result. ${saidStayed(other.stayed, two!.other!.folder)}`);
     if (note && question === null) told.say(note);
     told.say(end === 'done' ? (small ? 'Done: nothing was found against it at a normal look.' : 'Done: nothing was found against it.') : question !== null ? `It asks: ${question} Put your answer into --say with your wish, then run it again.` : end === 'refused' ? 'Nothing was made.' : `In doubt. What was found against it:\n${doubts.map((one) => `- ${one}`).join('\n')}`);
+    if (remarks.length && end !== 'refused') told.say(`Its writer says to look at this yourself:\n${remarks.map((one) => `- ${one}`).join('\n')}`);
     if (isMade) { writeFileSync(join(folder, 'program.py'), programText(program)); told.say(`To go on by hand with its program: npm --silent run ask -- python --run ${typedAs(join(folder, 'program.py'))} --out ${typedAs(out)}`); }
     if (!isLaid && was.length) told.say(`What lies in ${out} is of an earlier run.`);
     told.say(spent());
-    told.row({ is: 'python', end, files: names, unseen, note, question, doubts, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round(asker.usd() * 10_000) / 100, seconds: Math.round((Date.now() - began) / 100) / 10, record: ran.folder, ...(two ? { twice: { moreSeconds: Math.round(two.ms.more / 100) / 10, other: beside } } : {}), ...(climb ? { ladder: join(folder, 'ladder.json') } : {}) });
+    told.row({ is: 'python', end, files: names, unseen, note, question, doubts, remarks, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round(asker.usd() * 10_000) / 100, seconds: Math.round((Date.now() - began) / 100) / 10, record: ran.folder, ...(two ? { twice: { moreSeconds: Math.round(two.ms.more / 100) / 10, other: beside } } : {}), ...(climb ? { ladder: join(folder, 'ladder.json') } : {}) });
     if (stop.aborted || ran.end.isCutOff) throw new Sentence(stop.aborted ? STOPPED : TOO_LONG);
     return { good: Number(end === 'done'), check: Number(end === 'in doubt'), left: Number(end === 'refused') };
   } finally { rmSync(desk, { recursive: true, force: true }); await release(); }

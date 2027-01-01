@@ -93,7 +93,7 @@ export async function runWishJob({ pays, photos, texts = [], way, wish }: DeskWi
   await showing;
   if (late.aborted) tell({ is: 'limit', limit: 'run-ms', value: TRY_MS, says: TOO_LONG });
   if (!ran) return ended('refused', `${TOO_LONG}.`);
-  const { end: { doubts, files, note, question }, ownDoubts = [], record: { findings, program, redos } } = ran;
+  const { end: { doubts, files, note, question, remarks = [] }, ownDoubts = [], record: { findings, program, redos } } = ran;
   if (question !== null) tell({ is: 'question', question: 1, by: 'program', asks: question, choices: [], answer: null, answeredBy: null });
   const made = files[0] === undefined ? null : await laid.get(dirname(files[0]))!;
   if (!made) return ended('refused', forPerson(question === null ? note.replace(NO_TOP, '').trim() : 'The program asks something, and an answer cannot reach it yet.'));
@@ -114,6 +114,8 @@ export async function runWishJob({ pays, photos, texts = [], way, wish }: DeskWi
     else if (ownDoubts.includes(why)) doubt(why, { by: 'code', isUnsure: true });
     else doubt(why, /^Nobody (?:could look|looked) at /u.test(why) ? { by: 'nobody' } : {});
   }
+  // The word of its writer. That alone does not make the result a doubtful one.
+  for (const why of remarks) doubt(why, { by: 'writer' });
   if (made.stayed.length) doubt(`Not handed over: ${made.stayed.join('; ')}.`, { by: 'code' });
   return ended(told.length || made.stayed.length ? 'in doubt' : 'done', forPerson(note), made.files, made.by, [program.length, redos.length]);
 }

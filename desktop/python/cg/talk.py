@@ -133,9 +133,9 @@ def _brought_back(some):
 
 
 @told
-def finish(result, note=''):
-    """cg.finish(result, note) ends the work. result is a picture, the name of a saved file, or a list of them, or what cg.same, cg.variants or cg.layered gave, as it is: hand over what was asked and nothing else, and no overview sheet.
-    Any layered file that was saved, and any file that the note names, goes along. The note tells the person what was done and what is not as they wished.
+def finish(result, note='', doubt=()):
+    """cg.finish(result, note, doubt) ends the work. result is a picture, the name of a saved file, or a list of them, or what cg.same, cg.variants or cg.layered gave, as it is: hand over what was asked and nothing else, and no overview sheet.
+    Any layered file that was saved, and any file that the note names, goes along. The note tells the person in one short sentence what was done. doubt: what is not as they wished or what they should look at, a sentence or a list of them; leave it out where there is none.
 
     Photos of a set go out under their own names, and the note says by itself what was left out and why."""
     desk = link.here()
@@ -177,5 +177,7 @@ def finish(result, note=''):
     handed = {name for one in some for name in _named_in(one)} | set(back)
     note = ' '.join(filter(None, [note, *twice, *told, _look_said(some, handed, note), _before_said(some, back), _left_said({*files, *handed}, note)]))
     is_held = any(isinstance(step, selfcheck.Step) for _, step in desk.steps)
-    desk.said['finished'], desk.said['steps_end'] = {'files': files, 'note': note}, selfcheck.end(results[:MOST_COMPARED] if is_held else [], open)
+    # Whatever was given there: the work is done, and is not to stop over a remark.
+    doubts = [' '.join(str(one).split()) for one in ([doubt] if isinstance(doubt, str) else doubt if isinstance(doubt, (list, tuple)) else ())]
+    desk.said['finished'], desk.said['steps_end'] = {'files': files, 'note': note, 'doubts': [one for one in doubts if one]}, selfcheck.end(results[:MOST_COMPARED] if is_held else [], open)
     raise link.Ended

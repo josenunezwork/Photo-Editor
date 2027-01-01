@@ -23,7 +23,7 @@ export interface DeskRecord {
   steps: readonly (OwnFault & { readonly cell: number })[];
   /** `cellMs`: the cells' own work; `toolMs`: that of the app's tools; `usd`: what models cost, as whoever asks them says. */
   spent: { cellMs: number; toolMs: number; usd: number };
-  finished: { readonly cell: number; readonly files: readonly string[]; readonly note: string } | null;
+  finished: (NonNullable<CellEnd['finished']> & { readonly cell: number }) | null;
 }
 export interface CellResult {
   readonly cell: number;
@@ -208,7 +208,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
     }
     const seen = left?.seen ? { file: `${numbered(cell)}-left.jpg`, name: left.seen.name, isMask: left.seen.isMask, width: left.seen.width, height: left.seen.height } : null;
     if (seen) await writeFile(at('views', seen.file), left!.seen!.jpeg);
-    const result: CellResult = { cell, ok: !stopped && why === null, stopped, why, printed: cutShort(printed), views: shown, calls, goals, asked, look, finished: finished && { files, note: finished.note }, ...(stayed.length ? { stayed } : {}), opened, steps, stepsEnd, ms: Math.round(ms * 100) / 100, limits: most, ...(again ? { again } : {}), ...(backTo === undefined ? {} : { backTo }), ...(left ? { left: { names: left.names, seen } } : {}) };
+    const result: CellResult = { cell, ok: !stopped && why === null, stopped, why, printed: cutShort(printed), views: shown, calls, goals, asked, look, finished: finished && { ...finished, files }, ...(stayed.length ? { stayed } : {}), opened, steps, stepsEnd, ms: Math.round(ms * 100) / 100, limits: most, ...(again ? { again } : {}), ...(backTo === undefined ? {} : { backTo }), ...(left ? { left: { names: left.names, seen } } : {}) };
     record.spent.cellMs += Math.round(ms);
     if (goals) record.goals = goals;
     record.steps = [...record.steps ?? [], ...steps.map((one) => ({ cell, ...one }))];

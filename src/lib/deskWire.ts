@@ -72,9 +72,9 @@ export interface DeskToolRow extends RowBase { readonly is: 'tool'; readonly cal
 export interface DeskViewRow extends RowBase { readonly is: 'view'; readonly of: OrLater<'view' | 'stage'>; readonly file: string; readonly width: number; readonly height: number; readonly stage: number | null; readonly name: string | null; readonly place: DeskPlace | null; readonly scale: number | null }
 /** Told when it is `made`, and a redone one again when it is known whether it is better. What made it stands on it, so that it is known also where no row comes after it. Tries count from 1. */
 export interface DeskTryRow extends RowBase, Partial<DeskMadeBy> { readonly is: 'try'; readonly try: number; readonly went: OrLater<'made' | 'kept' | 'dropped'>; readonly files: readonly DeskFile[]; readonly note: string; readonly why: string | null }
-/** `code` measured it, a `look` may be wrong, `nobody`: it was not looked at. */
+/** `code` measured it, a `look` may be wrong, `nobody`: it was not looked at, `writer`: whoever wrote the program wants the person to look at it. */
 export interface DeskDoubtRow extends RowBase {
-  readonly is: 'doubt'; readonly by: OrLater<'code' | 'look' | 'nobody'>; readonly why: string; readonly try: number | null; /** Of that try's files, from 0. */ readonly picture: number | null; readonly place: DeskPlace | null; readonly stage: number | null;
+  readonly is: 'doubt'; readonly by: OrLater<'code' | 'look' | 'nobody' | 'writer'>; readonly why: string; readonly try: number | null; /** Of that try's files, from 0. */ readonly picture: number | null; readonly place: DeskPlace | null; readonly stage: number | null;
   /** 2: the person would send it back. 1: small. */
   readonly weight: number | null; /** A tool says it of its own work, and whether it is seen in the result is not known. */ readonly isUnsure?: true; /** Something changed that nobody asked for. */ readonly isUnasked?: true;
 }
