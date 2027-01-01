@@ -1,4 +1,4 @@
-# ADR 2300 — A click with Quick Selection looks a second time
+# Draft ADR: a click with Quick Selection looks a second time
 
 Built 29 December 2026, rebuilt and measured again on 31 December.
 

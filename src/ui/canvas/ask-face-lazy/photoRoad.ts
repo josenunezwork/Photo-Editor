@@ -27,6 +27,7 @@ import { lookAside } from '@/lib/automation/askRoad/overLookAside';
 import { edgeOnce } from '@/lib/automation/askRoad/edgeOnce';
 import { goingOn, newMemory, printOf, type Memory, type PassPlan, type Paying, type Step } from '@/lib/automation/askRoad/passes';
 import { finishedIn, MOST_LOOKED_AT } from '@/lib/automation/askRoad/finishedIn';
+import { loneIn } from '@/lib/automation/askRoad/photosOf';
 import { askInLanes, eyesOf, seenAgain, takeRoad, type RoadEnd, type RoadJob } from '@/lib/automation/askRoad/road';
 import { withoutLettering } from '@/lib/automation/askRoad/lettering';
 import { tracedByHand } from '@/lib/automation/askRoad/tracedByHand';
@@ -197,13 +198,15 @@ function paidPicture(outcome: ProgramBoxOutcome, steps: readonly Step[], flat: s
 }
 
 const bitmap = ({ data, height, width }: Pixels) => (): Promise<ImageBitmap> => createImageBitmap(new ImageData(new Uint8ClampedArray(data), width, height));
+/** Whether anybody looked at a finished picture: a remark on a given photo that has none is no look. */
+const isLooked = (looks: readonly Looked[], given: readonly string[]): boolean => looks.some(({ name }) => name !== '' && !given.includes(name));
 /** Each under the name of the photo it was made of. `lies`: the picture that lies on the open photo as it is, so a place in it is a place there. */
 function doubtsOf(looks: readonly Looked[], results: readonly ProgramBoxResult[], given: readonly string[], made: readonly string[], lies: string | null): AskFaceDoubt[] {
   const from = sourcesOf(results, given), all = looks.flatMap(({ doubts, name }): AskFaceDoubt[] => (doubts === null ? [{ name: from(name) ?? name, why: COPY.nobody }] : doubts.map(({ place, why }) => ({
     name: from(name) ?? name, why, ...(place ? { picture: bitmap(place.now), ...(place.before ? { before: bitmap(place.before) } : {}), ...(name === lies ? { box: { left: place.box.left, top: place.box.top, width: place.box.right - place.box.left, height: place.box.bottom - place.box.top } } : {}) } : {}),
   }))));
   // A photo of which nothing was made has a doubt, too, and is no picture that somebody looked at.
-  const seen = new Set(looks.map(({ name }) => name)), unseen = looks.length > 0 ? made.filter((name) => !seen.has(name)) : [];
+  const seen = new Set(looks.map(({ name }) => name)), unseen = isLooked(looks, given) ? made.filter((name) => !seen.has(name)) : [];
   return unseen.length > 0 ? [...all, { why: COPY.rest(unseen) }] : all;
 }
 
@@ -258,7 +261,7 @@ export async function lookOverFiles({ ask, asks, desk, looks: eyes = engineAsk, 
       return made;
     },
   });
-  return { program, outcome, notes, seen: unseen.length === 0 ? 'all' : unseen.length < Math.max(outcome.results.length, 1) ? 'some' : 'none', doubts: [...doubtsOf(looks, outcome.results, names, [], null), ...doubts.map((why) => ({ why }))] };
+  return { program, outcome, notes, seen: unseen.length === 0 ? 'all' : unseen.length < Math.max(outcome.results.length, 1) ? 'some' : 'none', doubts: [...doubtsOf([...looks, ...loneIn(wish, names, outcome, looks, doubts)], outcome.results, names, [], null), ...doubts.map((why) => ({ why }))] };
 }
 
 export interface PhotoJob {
@@ -329,7 +332,7 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
     const edges = edgeOnce(results.length > 0 ? tracedByHand(wish, program, steps, { steps: new Map(stepsIn([...memory.steps.values()], names, gone).map((step) => [step.key, step])) }, before) : null, steps, looks, (picture, file) => names.length === 1 || from(picture) === file, laid.lies);
     return {
       ...stayWith(outcome, program), program, ran: outcome, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own, isPlan) : null), notes: [...wentOn, ...(steps.some(({ state, tool }) => tool === 'imagine' && state === 'done') ? [COPY.drew] : []), ...(laid.note ? [laid.note] : []), ...(notes ?? [])],
-      doubts: [...same, ...(edges.byHand ? [{ why: edges.byHand }] : []), ...doubtsOf(looks, results, names, notes ? [] : made, laid.lies), ...(!notes && steps.length > 0 && looks.length === 0 && results.length > 0 ? [{ why: COPY.nobody }] : []), ...edges.steps.map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
+      doubts: [...same, ...(edges.byHand ? [{ why: edges.byHand }] : []), ...doubtsOf(looks, results, names, notes ? [] : made, laid.lies), ...(!notes && steps.length > 0 && !isLooked(looks, names) && results.length > 0 ? [{ why: COPY.nobody }] : []), ...edges.steps.map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
     };
   };
   /** Of one finished picture that a desk made of the open photo. */
@@ -447,5 +450,7 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
     return { doubts: [], looks: [], outcome, program: '' };
   });
   signal.throwIfAborted();
-  return { ...await endOf(end), ...('isUnseen' in end && end.isUnseen ? { isUnfinished: true as const } : {}) };
+  // Said here alone: the results are chosen and joined, and it weighs in no choice.
+  const lone = loneIn(wish, names, end.outcome, end.looks, end.doubts);
+  return { ...await endOf(lone.length ? { ...end, looks: [...end.looks, ...lone] } : end), ...('isUnseen' in end && end.isUnseen ? { isUnfinished: true as const } : {}) };
 }

@@ -27,6 +27,6 @@ it('a thing set elsewhere in one piece, a new color, a new ground, and one that 
   expect(longerNow(scene(), { width: 10, height: 10, data: new Uint8ClampedArray(400) }, BOX)).toBeNull();
 });
 it('is told in one sentence, and only where the wish names no size', () => {
-  expect(toldLonger('found[1]', { side: 'height', by: 0.088 })).toBe('found[1] is 9 % taller than in the photo, though nobody asked for another size.');
+  expect(toldLonger('found[1]', { side: 'height', by: 0.088 })).toBe('found[1] is 9 % taller than in the photo.');
   expect(['Take the saucer away, the candle stands right on the table.', 'The candle in dark red, #7C1200', 'Make the candle a bit bigger', '1200 x 800 px, please'].map(namesASize)).toEqual([false, false, true, true]);
 });

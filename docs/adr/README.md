@@ -615,4 +615,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2297 | [Large reads from the graphics card go through a buffer, so the window goes on](2297-draft-adr-large-reads-go-through-a-buffer-so-the-window-goes.md) |
 | 2298 | [On a Claude plan the strongest model leads a hard wish from its first program on](2298-on-a-claude-plan-the-strongest-model-leads-a-hard-wish-from.md) |
 | 2299 | [Merge says what it cuts off, and a group takes the clip of its layers](2299-merge-says-what-it-cuts-off-and-a-group-takes-the-clip-of.md) |
-| 2300 | [A click with Quick Selection looks a second time](2300-a-click-with-quick-selection-looks-a-second-time.md) |
+| 2300 | [A limit or a doubt in Ask ends no wish, and fourteen rules that stopped good work are mended by that](2300-a-limit-or-a-doubt-in-ask-ends-no-wish-and-fourteen-rules.md) |

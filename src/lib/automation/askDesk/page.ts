@@ -1,6 +1,6 @@
 import { deskGuide4 } from '@/lib/automation/program/chainPage4';
 import { partsFor } from '@/lib/automation/program/chainPage';
-import { needsOf, writerPage } from '@/lib/automation/program/writerPage';
+import type { ProgramTask } from '@/lib/automation/program/programTask';
 import type { Front } from '@/lib/automation/programBox/programBox';
 
 /** The page at the desk: how to work there, and the commands of the kit as they are for every program, told for pictures that are looked at with a ruler. */
@@ -22,17 +22,14 @@ const NO_IMAGES_4 = NO_IMAGES.replace('`clear`', '`erase`');
 /** The part of the kit's page that explains `imagine` goes along only by the words of the wish. */
 const IMAGES = 'To generate is `await imagine(photo, words, {keep, see, at})`, and only when you found that it must be: `at` for one place, `keep` for the goods, which stay to the pixel. The owner sees the price and is asked first; after a no, do what can be done by hand or say what is missing.';
 
-/** Masks and cuts are explained there, and the desk's own page counts on them. */
-const ALWAYS = 'Cut and place';
 /** `canPaint`: whether there is an image model, and somebody who may say yes to its price. */
-export function deskPage(desk: string, page: string, canPaint: boolean, /** Only what these words need of the commands is explained; the others stand in the list. */ task: Parameters<typeof needsOf>[0] | null = null, /** Whose words `desk` is written in: under 4 the guide for lines stands behind it, in place of the commands. */ front: Front = 3): string {
+export function deskPage(desk: string, page: string, canPaint: boolean, /** Its files say under 4 which parts for sets and layered files go along. No command is left unexplained for the words of a wish: they come in any language. */ task: Pick<ProgramTask, 'about' | 'words'> | null = null, /** Whose words `desk` is written in: under 4 the guide for lines stands behind it, in place of the commands. */ front: Front = 3): string {
   if (front === 4) {
     // No layered file is written there.
     const more = task ? partsFor(page, { about: task.about.replaceAll(/\.ps[db]\b/giu, '') }, 4) : '';
     return `${(canPaint ? desk : desk.replace(GENERATES, '')).trim()}\n\n${canPaint ? IMAGES : NO_IMAGES_4}\n\n---\n\n${[deskGuide4(canPaint), more].filter(Boolean).join('\n\n')}\n`;
   }
-  const needs = task && needsOf(task);
-  let kit = needs ? writerPage(page, new Set([...needs, ALWAYS])) : page;
+  let kit = page;
   for (const line of ONLY_ALONE) kit = kit.replace(line, '');
   if (!canPaint) kit = kit.replace(DRAWS, '').replace(/ ?`await imagine\([^`]*\)`$/mu, '');
   kit = saidAtDesk(kit.replaceAll(LISTED_ALONE, '')).replaceAll('`savePicture`', '`keep`').replaceAll('one savePicture', 'one `keep`');
