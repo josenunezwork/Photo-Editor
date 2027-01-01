@@ -66,16 +66,22 @@ say(made=[dict(name=one.name, size=one.size, **stands(one.img)) for one in look]
   });
 
   it('lets the shadows of a set fall to one side, that of most photos, and names the thing that is lit from the other', async () => {
-    const { doubts, right } = await facts<{ right: boolean[][]; doubts: string[] }>(`
+    const { doubts, right, voted } = await facts<{ right: boolean[][]; doubts: string[]; voted: string }>(`
 def to_right(one):
     light, thing = one.img[..., :3].astype(float).sum(2), one.mask() > 0.02
     dark, on = np.clip(light[2, 2] - light, 0, None) * ~thing, np.flatnonzero(thing.any(0))
     return bool(dark[:, on[-1]:].sum() >= dark[:, :on[0]].sum())
 four = {name: seven[name] for name in ('product-lamp', 'product-bowl', 'product-vase', 'product-mug')}
 framed, kept = cg.same(four, ground='#f4f1ec', size=(240, 240), fills=0.6, foot=0.8, shadow=0.6), cg.same(four, ground='#f4f1ec')
-say(right=[[to_right(one) for one in look] for look in (framed, kept)], doubts=[one.name for one in framed if 'lit from the right' in (one.doubt or '')])`);
+import cg.one_look as by
+def stops(img, mask, read=by.lit_in_photo): return read(img, mask) if img.shape != four['product-bowl'].shape else 1 / 0
+by.lit_in_photo, kept_by = stops, by.lit_in_photo
+voted = by._one_light(cg.photos(four)); by.lit_in_photo = kept_by
+say(voted=voted[None], right=[[to_right(one) for one in look] for look in (framed, kept)], doubts=[one.name for one in framed if 'lit from the right' in (one.doubt or '')])`);
     expect(right).toEqual([[true, true, true, true], [true, true, true, true]]);
     expect(doubts).toEqual(['product-bowl']);
+    // A photo on which the tool stops has no vote, and the others have theirs.
+    expect(voted).toBe('left');
   });
 
   it('stands a thing on its body and not on a loose thread', async () => {

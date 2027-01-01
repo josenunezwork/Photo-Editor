@@ -168,7 +168,11 @@ def _one_light(photos):
     """From where the light comes in most of the photos. One that shows its shadow counts before all that only look lit from a side; of as many the left one, for so most shops light."""
     lit, votes = {}, {True: [], False: []}
     for one in photos:
-        side, is_seen = lit_in_photo(one.img, one.mask())
+        try:
+            side, is_seen = lit_in_photo(one.img, one.mask())
+        except Exception:
+            # It has no vote. What stops here stops again where this photo is made, and is told there.
+            side, is_seen = None, False
         lit[one.name] = side if is_seen else None
         if side:
             votes[is_seen].append(side)
