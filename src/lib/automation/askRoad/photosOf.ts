@@ -21,7 +21,7 @@ const escaped = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/gu
 /** Steps and commands that lay one picture onto another. */
 const LAYS = '(?:place|print|printOn|stamp|overlay|composite)';
 /** What a program does with a file: gives it by its name to a step that lays it onto something, works with it in code of its own, or neither. */
-function useOf(name: string, program: string): 'laid' | 'worked' | null {
+function whatFor(name: string, program: string): 'laid' | 'worked' | null {
   const file = escaped(name.split('/').at(-1)!);
   if (new RegExp(`\\b${LAYS}\\(\\s*(?:\\w+\\s*,\\s*)?['"\`](?:[^'"\`]*/)?${file}['"\`]`, 'u').test(program)) return 'laid';
   const held = new RegExp(`\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*(?:await\\s+)?[^;\\n[]*['"\`](?:[^'"\`]*/)?${file}['"\`]`, 'u').exec(program)?.[1];
@@ -34,7 +34,7 @@ export interface Needed { /** Each needs a finished picture. */ readonly photos:
 export function neededOf(files: readonly string[], read: (name: string) => Pixels | null, program: string): Needed {
   const pictures = files.filter(isPicture), photos: string[] = [], told: string[] = [];
   for (const name of pictures) {
-    const one = read(name), use = one === null || isPhoto(one) ? null : useOf(name, program), isLogo = use !== null && isDrawn(one!);
+    const one = read(name), use = one === null || isPhoto(one) ? null : whatFor(name, program), isLogo = use !== null && isDrawn(one!);
     if (use === null || (use === 'worked' && !isLogo)) photos.push(name); else if (use === 'worked' || !isLogo) told.push(name);
   }
   // Where all are clear, they are the things for sale.
