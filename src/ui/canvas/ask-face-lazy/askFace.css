@@ -1,3 +1,8 @@
+/* The result is the photo's own place and needs no line round it. */
+.app-chrome:has([data-ask-stage-bar]) [data-ask-draft-outline] {
+  display: none;
+}
+
 /* Zoom gives its corner to the bell and Jobs, so that the card can stand in the middle under the photo. */
 .app-chrome:has([data-ask-stage-bar], [data-ask-face-table]) [data-canvas-bottom-controls] {
   display: none;
