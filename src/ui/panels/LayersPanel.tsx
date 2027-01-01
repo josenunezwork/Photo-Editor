@@ -90,6 +90,7 @@ import { captureLayerMoveNoticeWitness, captureLayerMoveOwner, layerMoveNoticeIs
 import { useSpringOpenGroups } from './useSpringOpenGroups';
 import { useLayerDragWorkflow, type LayerDropAction } from './useLayerDragWorkflow';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
+import { groupLayers } from '@/ui/canvas/groupLayers';
 import { LAYER_DRAG_COPY, layerClipLineText, layerClipPlateText, layerDropPlateText } from './layerDragCopy';
 import { layersDeletedText } from '@/lib/shell/layersDeletedText';
 import type { MaskFill } from '@/model/EditorValueTypes';
@@ -254,7 +255,6 @@ export function LayersPanel() {
   const snapLayerToAnchor = useEditorStore((state) => state.snapLayerToAnchor);
   const centerLayer = useEditorStore((state) => state.centerLayer);
   const resetLayerTransform = useEditorStore((state) => state.resetLayerTransform);
-  const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   // The draft lives in the rename field, not in panel state, so a keystroke
   // re-renders the field alone; commit reads the latest draft from here.
@@ -1670,7 +1670,7 @@ export function LayersPanel() {
     // Paste and Clear follow the batch the row belongs to, like the menu labels say.
     if (action === 'style-paste') maskState.pasteLayerStyles(layerStyleMenuTargets(layer.id, maskState.selectedLayerIds));
     if (action === 'style-clear') maskState.clearLayerStyles(layerStyleMenuTargets(layer.id, maskState.selectedLayerIds));
-    if (action === 'group') groupActiveLayer();
+    if (action === 'group') groupLayers(actions?.showToast);
     if (action === 'ungroup') {
       const row = [...(layerListRef.current?.querySelectorAll<HTMLElement>('[data-layer-id]') ?? [])]
         .find((entry) => entry.dataset.layerId === layer.id && entry.isConnected);
@@ -2269,7 +2269,7 @@ export function LayersPanel() {
         <div className="flex items-center justify-between border-t border-border pt-1">
         <div className="flex items-center gap-1">
           <PanelButton disabled={!document} icon={NewLayer} label={addLayerMeta.ariaLabel} onClick={(event) => addLayer({ below: event.metaKey || event.ctrlKey })} testId="drive-layers-add" shortcut={tooltipShortcut(SHORTCUTS.newLayer, Boolean(document))} tooltip={addLayerMeta.tooltip} />
-          <span {...layerDropActionProps('group', () => groupActiveLayer())}>
+          <span {...layerDropActionProps('group', () => groupLayers(actions?.showToast))}>
             {dropActionWords('group')}
           <LayerGroupMenu available={Boolean(document)} filterActive={layerFilterActive} onAddGroup={() => addGroup()} selectionRefusal={groupSelectionRefusal}
             unavailable={addGroupMeta} workflow={groupingWorkflow} />

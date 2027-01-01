@@ -25,6 +25,7 @@ describe('merges and a stroke still in progress', () => {
     useEditorStore.getState().addLayer();
     const order: string[] = [];
     const compositor = {
+      drawnFrame: () => null,
       invalidate: vi.fn(),
       readCompositePixelsSrgb: vi.fn(() => {
         order.push('read');
@@ -63,6 +64,7 @@ describe('a stroke begun while a merge is under way', () => {
     let finishRead!: () => void;
     const pixels = { width: 2001, height: 2000, data: new Uint8Array(2001 * 2000 * 4) };
     const compositor = {
+      drawnFrame: () => null,
       invalidate: vi.fn(),
       readCompositePixelsSrgbAsync: vi.fn(() => new Promise((resolve) => {
         order.push('read in flight');
@@ -103,6 +105,7 @@ describe('a stroke begun while a merge is under way', () => {
     const order: string[] = [];
     let unregister: () => void = () => undefined;
     const compositor = {
+      drawnFrame: () => null,
       invalidate: vi.fn(),
       readCompositePixelsSrgb: vi.fn(() => { order.push('read'); return { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4).fill(128) }; }),
       uploadPixelsToLayer: vi.fn(),
