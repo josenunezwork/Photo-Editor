@@ -71,8 +71,8 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null, o
           masks: things.map((one) => one.cover),
         };
       }
-      const things = await findKeepable(photo, cutter.cover, signal), why = cutter.lacks() ? 'The cut-out model is not on this Mac: this goes by edges and colors alone.' : cutter.isBroken() ? 'This goes by the smaller cut-out model, for the stronger one did not answer this time.' : '';
-      return { value: { why, things: things.map(({ box, color, partOf }) => ({ box: placeOf(box), color, partOf: partOf === null ? null : partOf - 1, sure: !why, why })) }, masks: things.map((one) => one.cover), isPassing: cutter.lacks() || cutter.isBroken() };
+      const things = await findKeepable(photo, cutter.cover, signal), why = cutter.lacks() ? 'The cut-out model is not on this Mac: this goes by edges and colors alone.' : things.lacksFinder ? 'The cut-out model gave no answer this time: this goes by edges and colors alone.' : cutter.isBroken() ? 'This goes by the smaller cut-out model, for the stronger one did not answer this time.' : '';
+      return { value: { why, things: things.map(({ box, color, partOf }) => ({ box: placeOf(box), color, partOf: partOf === null ? null : partOf - 1, sure: !why, why })) }, masks: things.map((one) => one.cover), isPassing: cutter.lacks() || things.lacksFinder === true || cutter.isBroken() };
     },
     cutout: async (photo, { box, words }, signal) => {
       let place: Uint8Array | null = null, doubted = '';

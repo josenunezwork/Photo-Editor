@@ -17,7 +17,9 @@ const LEFT: Place = [10, 10, 50, 70], RIGHT: Place = [70, 10, 110, 70], HANDLE: 
 /** Two red things on gray; `own`: the only part that is not see-through. */
 const photo = (own?: Place): DeskPicture => { const kept = own ? coverOf(own) : null, red = coverOf(LEFT, RIGHT); return { width: WIDE, height: HIGH, data: Uint8ClampedArray.from({ length: WIDE * HIGH * 4 }, (_, n) => { const p = n >> 2; return n % 4 === 3 ? kept?.[p] ?? 255 : red[p] ? [180, 40, 40][n % 4]! : 230; }) }; };
 
-vi.mock('../ask/askBox', () => ({ macTools: () => ({ cutout: (part: DeskPicture) => Promise.resolve(Uint8Array.from({ length: part.width * part.height }, (_, p) => (part.data[p * 4 + 1]! < 100 ? 255 : 0))), lacksCutter: () => false, close: () => undefined }) }));
+const model = vi.hoisted(() => ({ isBroken: false }));
+vi.mock('./strongCutterFiles', async (original) => ({ ...await original<typeof import('./strongCutterFiles')>(), isStrongCutterHere: () => false }));
+vi.mock('../ask/askBox', () => ({ macTools: () => ({ cutout: (part: DeskPicture) => model.isBroken ? Promise.reject(new Error('It did not run.')) : Promise.resolve(Uint8Array.from({ length: part.width * part.height }, (_, p) => (part.data[p * 4 + 1]! < 100 ? 255 : 0))), lacksCutter: () => false, close: () => undefined }) }));
 
 const knows = (words: Readonly<Record<string, readonly (readonly [Place, number])[]>> | null): FinderByWords => ({
   close: () => undefined,
@@ -55,6 +57,13 @@ it('says so where no finder is there or it does not answer, also for a picture t
     }
     expect((await tools.cutout(photo(LEFT), { words: null, box: null }, signal)).value).toMatchObject({ box: LEFT, sure: true });
   }
+});
+
+it('says so where the cut-out model gave no answer, and keeps nothing that was found without it', async () => {
+  const look = async (): Promise<unknown> => { const { isPassing, value } = await deskTools('').find(photo(), { words: null }, signal); return [isPassing, value]; }, NOTHING_SURE = { sure: false, why: expect.stringContaining('gave no answer this time') as string };
+  expect(await look()).toMatchObject([false, { why: '', things: [{ sure: true }, { sure: true }] }]);
+  model.isBroken = true;
+  try { expect(await look()).toMatchObject([true, { why: NOTHING_SURE.why, things: [NOTHING_SURE, NOTHING_SURE] }]); } finally { model.isBroken = false; }
 });
 
 it('finds no finder where neither the app nor the engine has one set up', async () => {
