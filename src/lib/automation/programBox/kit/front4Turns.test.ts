@@ -89,6 +89,8 @@ describe('nobody has to write await', () => {
     expect((await printed(small, how)).split('waited for it')).toHaveLength(2);
     expect(await printed("savePicture(resize(await kept('result'), {width: 160}), 'a.png');", how)).not.toContain('waited for it');
     await expect(made("const small = resize(kept('result'), {width: 160}); console.log(small.width);", [], how)).rejects.toThrow('write “await resize(…)”');
+    // A number that is on its way is none yet: nothing is reckoned or said with it.
+    for (const use of ['Math.min(900, high)', 'high > 5', "'It is ' + high", '`${high}`']) await expect(made(`const high = tallest(kept('result')); const now = ${use}; savePicture(await kept('result'), 'a.png');`, [], how)).rejects.toThrow('write “await tallest(…)”');
     await expect(made("const doc = newFile({width: 20, height: 20}); doc.add(kept('result'), {name: 'a'}); savePicture(doc.draw(), 'a.png');", [], how)).rejects.toThrow('Reading takes a moment');
     await expect(made("savePicture(resize(kept('nothing'), {width: 160}), 'a.png');", [], how)).rejects.toThrow('nothing');
   });
@@ -256,7 +258,8 @@ describe('shadows, words behind a thing and one thing that turns', () => {
     await expect(made('found[1].rotate(0, {level: true})', [], FOUR)).rejects.toThrow('photo.rotate(0, {level: true})');
     await expect(made('found[1].turn(16)', [], { front: 3 })).rejects.toThrow('turn turns the whole photo');
   });
-  it('a refusal begins with its reason', async () => {
+  it('a thing that came out smaller than it was asked for is saved all the same; a refusal begins with its reason', async () => {
+    expect(await made("found[1].background('#ffffff', {size: [1600, 800], fills: 0.6}).save('a.png')", [], FOUR)).toHaveLength(1);
     await expect(made("found[1].background('#ffffff', {size: [400, 400], at: [0.02, 0.9], fills: 0.6}).save('a.png')", [], FOUR)).rejects.toThrow(/^(?!Nothing|So ).*cut off there: another place in \{at\}, or a smaller \{fills\}\. So nothing of this line was saved\./u);
   });
   it('imagine leaves a find as it was, too', async () => {

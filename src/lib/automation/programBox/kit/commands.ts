@@ -97,8 +97,9 @@ function waitedFor<T>(work: Promise<T>, call: string, hear: () => void): Promise
   return new Proxy(work, {
     get(target, name) {
       if (name === 'then' || name === 'catch') hear();
-      const own = Reflect.get(target, name) as unknown;
-      if (typeof name === 'symbol' || typeof own === 'function') return typeof own === 'function' ? (own as (...args: unknown[]) => unknown).bind(target) : own;
+      // In a sum, a comparison or a sentence it would be nothing, and nobody would be told.
+      const own = name === Symbol.toPrimitive ? null : Reflect.get(target, name) as unknown;
+      if ((typeof name === 'symbol' && own !== null) || typeof own === 'function') return typeof own === 'function' ? (own as (...args: unknown[]) => unknown).bind(target) : own;
       throw new Error(`Reading takes a moment: write “await ${call}(…)”.`);
     },
   });
