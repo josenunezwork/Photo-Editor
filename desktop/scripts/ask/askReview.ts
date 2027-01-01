@@ -16,9 +16,8 @@ import { inside, shellQuote } from '../../../scripts/catalogue/storage';
 import { loadHandImage } from '../../../scripts/hand/io';
 import { doubtsOf } from './askDoubts';
 import { photosIn } from './askFiles';
-import { countsOf, countsText, saidOfSet, type Counts, type Hands, type PhotoRow } from './askHands';
+import { countsOf, countsText, type Counts, type Hands, type PhotoRow } from './askHands';
 import { HIDDEN, openRecord, readRun, type AskRecord } from './askRecord';
-import { tellOfSet } from './askRows';
 import { serveReview, type Item, type PictureFile, type Review } from './askReviewServer';
 import { unreadable } from './askRun';
 import { Sentence, type Asked } from './askWords';
@@ -88,7 +87,6 @@ export function reviewOf(record: AskRecord): Review {
   return {
     unread,
     title: record.asked.what,
-    ofSet: () => saidOfSet(record.rows()),
     list: () => rows.map((row) => ({ name: row.name, state: row.state, why: row.why, isAnswered: row.was !== undefined, results: picturesOf(row).length })),
     item: (n) => { if (!rows[n]) return Promise.resolve(null); const had = items.get(n) ?? looked(n); items.set(n, had); return had; },
     photo: (n) => fileAt(photoPath(n)),
@@ -112,7 +110,6 @@ export async function askReview({ out: to }: Extract<Asked, { is: 'review' }>, {
   const names = sum.missing ? [...new Set([...photos.map(({ name }) => name), ...(run.asked.word === 'cards' ? [] : photosIn(from, Infinity).names)])] : photos.map(({ name }) => name), record = await openRecord(out, from, names, run.asked, run.looked);
   try {
     const review = reviewOf(record), all = review.list(), none = photos.length - all.length;
-    tellOfSet(record.rows(), told);
     await serveReview(review, signal, (address) => {
       told.say(`${countNoun(all.length, 'picture')} to look through, in your browser: ${address}`);
       told.say(`The page comes from this Mac and goes nowhere else. It works until you press End in it, or Control-C here.${none ? ` ${countNoun(none, 'photo')} ${none === 1 ? 'was' : 'were'} left with no picture, and ${none === 1 ? 'is' : 'are'} not in it.` : ''}`);

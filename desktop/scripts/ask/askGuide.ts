@@ -19,7 +19,7 @@ You write a short program, a line, and the command runs it on the person's photo
    It writes the photo as you have to see it: places in a line are pixels of that picture. With it come what is found in the photo, each thing with the number that \`found[1]\` calls it by, and what code measured.
 2. Write the line by the guide below, then run it: \`npm run ask -- line "photo.light(0.3)" --in photos/mug.jpg --out out/mug\`
 3. Read \`out/mug/run.json\`, a row a photo. \`good\`: code found nothing against it. \`check\`: made, and something stands out: say what its row says, and never call it right. \`left\`: nothing was made and the photo is as it was; \`why\` is what the line was told.
-   The command ends with 0 when all are good, with 2 when some are to look at or left or something is said of all of them together, with 1 when it could not run.
+   The command ends with 0 when all are good, with 2 when some are to look at or left, with 1 when it could not run.
 4. A line that stopped is mended and run again into the same folder. \`npm run ask -- failed --out out/mug\` says once more what failed and why.
 
 Where this differs from the guide below: nobody is there to be asked, and no model looks or draws. So \`imagine\` refuses and a question gets no answer. \`find\` with words and a box cuts by its own measure, and what that doubts comes out as \`check\`; a thing with a number from \`look\`, \`found[1]\`, is surer. For a whole folder write one function of the photo and its knobs, \`(photo, knobs) => photo.light(knobs.by)\` with \`--set by=0.3\`: it runs on each photo by itself, and \`own.box\` in it is the place of that photo's thing. And nobody but code looks at what a line made: look at the picture yourself before you tell the person it is right.`;
@@ -33,7 +33,7 @@ You write a short program, a line, and the command runs it on the person's photo
    \`views/mug.seen.jpg\` is the picture whose pixels a place or a length in a line counts. Its longer side is ${seenEdge(4).toString()}; a smaller photo is shown as it is. \`views/mug.found.jpg\` has a number on each thing: \`found[1]\`.
 2. Write the line by the guide below, then run it: \`npm run ask -- line "photo.light(0.3)" --front 4 --in photos/mug.jpg --out out/mug\`
 3. Read \`out/mug/run.json\`, a row a photo. \`good\`: code found nothing against it. \`check\`: made, and something stands out: say what its row says, and never call it right. \`left\`: nothing was made, and \`why\` is what the line was told.
-   The command ends with 0 when all are good, with 2 when some are to look at or left or something is said of all of them together, with 1 when it could not run. A line that stopped is mended and run again into the same folder.
+   The command ends with 0 when all are good, with 2 when some are to look at or left, with 1 when it could not run. A line that stopped is mended and run again into the same folder.
 4. Look at the picture yourself before you tell the person it is right: nobody but code did.
 
 Where this differs from the guide below: you run the line yourself in place of answering with it. No model looks or draws, so \`imagine\` refuses, and \`ask\` gets no answer. \`found\` is there where one photo is given alone. \`find\` with words cuts by its own measure, and what that doubts comes out as \`check\`. What a line says or prints and makes no picture with stands in the terminal: so ask it what code measured, \`console.log(await photo.facts)\`.`;

@@ -31,7 +31,7 @@ const BODY = `<header><b id="name"></b><span id="state"></span><span id="at"></s
 const SCRIPT = String.raw`
 const $ = (id) => document.getElementById(id), panes = { photo: document.querySelector('.photo'), result: document.querySelector('.result') }, SAYS = { check: 'To look at', good: 'Good, says code', accepted: 'You said yes', left: 'You said no' }, BACKS = ['squares', 'white', 'black', 'gray'];
 const items = new Map(), pictures = new Map();
-let all = [], ofSet = [], at = 0, item = null, size = 0, view = { mode: 'thing', u: 0.5, v: 0.5 }, back = 0, isBusy = false;
+let all = [], at = 0, item = null, size = 0, view = { mode: 'thing', u: 0.5, v: 0.5 }, back = 0, isBusy = false;
 const get = async (path) => { const got = await fetch(path); if (!got.ok) throw new Error(path); return got.json(); };
 const itemOf = (n) => { if (!items.has(n)) items.set(n, get('item/' + n).catch(() => null)); return items.get(n); };
 const pictureOf = (path) => { if (!pictures.has(path)) { const one = new Image(); one.alt = ''; one.draggable = false; one.src = path; pictures.set(path, one); } return pictures.get(path); };
@@ -74,7 +74,7 @@ function draw() {
 function tell() {
   const one = all[at], left = all.filter((row) => !row.isAnswered).length, why = $('why');
   $('name').textContent = one.name; $('state').textContent = SAYS[one.state]; $('at').textContent = (at + 1) + ' of ' + all.length; $('left').textContent = left ? left + ' left to answer' : 'All have an answer. End closes the page.';
-  why.replaceChildren(...ofSet.map((words) => { const own = document.createElement('p'); own.style.margin = '0 0 3px'; own.textContent = 'Of all of them together: ' + words; return own; }));
+  why.replaceChildren();
   if (one.state === 'left') { const own = document.createElement('p'); own.style.margin = '0'; own.textContent = 'Not right: ' + one.why; why.append(own); }
   const list = document.createElement('ol');
   (item ? item.doubts : []).forEach((doubt, n) => {
@@ -149,7 +149,7 @@ for (const [name, pane] of Object.entries(panes)) pane.addEventListener('click',
   draw();
 });
 addEventListener('resize', draw);
-get('list').then((got) => { all = got.all; ofSet = got.ofSet; document.title = 'Look through: ' + got.title; void show(0); }, () => { over('The run could not be read. Start the command again.'); });
+get('list').then((got) => { all = got.all; document.title = 'Look through: ' + got.title; void show(0); }, () => { over('The run could not be read. Start the command again.'); });
 `;
 
 /** `once`: the word that lets this style and this script run, and no other. */

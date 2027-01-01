@@ -28,7 +28,7 @@ npm run ask -- line "photo.light(0.3)" --in photos/mug.jpg --out out/mug
 - **check**: made, and something stands out. Say what its row says. Never call such a photo right.
 - **left**: nothing was made, the photo is as it was, and `why` says what stopped the line.
 
-The command ends with 0 when all are good, with 2 when some are to look at or left or something is said of all of them together, with 1 when it could not run. Nobody but code looks at what a line made, so open the picture yourself before you tell the owner it is right. A line that stopped is mended and run again into the same folder: it costs nothing.
+The command ends with 0 when all are good, with 2 when some are to look at or left, with 1 when it could not run. Nobody but code looks at what a line made, so open the picture yourself before you tell the owner it is right. A line that stopped is mended and run again into the same folder: it costs nothing.
 
 ## Go on from the line before
 

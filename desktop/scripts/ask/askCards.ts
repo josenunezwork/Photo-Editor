@@ -14,7 +14,7 @@ import { batchDigest } from '../../../scripts/catalogue/batchJournal';
 import { shellQuote } from '../../../scripts/catalogue/storage';
 import { pictureFor, readCardList, type CardList, type Found, type Row } from './askCardList';
 import { openOut, saveResults, type Given } from './askFiles';
-import { saidOfSet, type AskBox, type BoxJob, type Counts, type Hands, type KeptIn, type PhotoRow } from './askHands';
+import type { AskBox, BoxJob, Counts, Hands, KeptIn, PhotoRow } from './askHands';
 import { HIDDEN, openRecord, printOf, printOrNone, readRun, type AskRecord } from './askRecord';
 import { tellRows } from './askRows';
 import { readPhotos } from './askRun';
@@ -157,7 +157,6 @@ export async function askCards(asked: Extract<Asked, { is: 'cards' }>, { here, o
       if (!isNew) told.say('These very cards were made before, and they are still there: nothing is made twice.');
       const counts = tellRows(all, told, 'cards', shellQuote(asked.out), { looked: 'code' }), waits = run.photos.filter(({ state }) => state === 'check').length;
       if (waits) told.say(`${countNoun(waits, 'photo')} of that run ${waits === 1 ? 'waits' : 'wait'} for a person to look: npm run ask -- review --out ${shellQuote(asked.photos)} Then type this again, and the cards of the accepted ones are made.`);
-      for (const why of saidOfSet(run.photos)) told.say(`Of all photos of that run together, for it names none of them: ${why}`);
       return counts;
     } finally { rmSync(desk, { recursive: true, force: true }); if (opened.box) (await opened.box.catch(() => null))?.close(); }
   } finally { await record.close(); }

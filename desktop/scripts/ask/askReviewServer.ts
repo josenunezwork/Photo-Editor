@@ -26,8 +26,6 @@ export interface PictureFile { readonly bytes: Uint8Array; readonly type: string
 /** All that the server can ask for: by the number of a photo in the list, never by a name or a path. */
 export interface Review {
   readonly title: string;
-  /** What is said of all of them together and waits for an answer. */
-  readonly ofSet: () => readonly string[];
   /** Of the photos that were asked for and cannot be compared, for their photo or a picture of them cannot be opened: why. */
   readonly unread: ReadonlyMap<string, string>;
   list(): readonly Listed[];
@@ -76,7 +74,7 @@ export async function serveReview(review: Review, signal: AbortSignal, onOpen: (
     }
     if (method !== 'GET') { no(response, 405); return; }
     if (what === '' && !rest.length) { const once = randomBytes(16).toString('base64'); send(response, 200, 'text/html; charset=utf-8', reviewPage(once), { 'Content-Security-Policy': policy(once) }); return; }
-    if (what === 'list' && !rest.length) { json(response, { title: review.title, ofSet: review.ofSet(), all: review.list() }); return; }
+    if (what === 'list' && !rest.length) { json(response, { title: review.title, all: review.list() }); return; }
     const [n, k] = rest.map((one) => (NUMBER.test(one) ? Number(one) : -1));
     if (n === undefined || n < 0 || rest.length > (what === 'result' ? 2 : 1)) { no(response); return; }
     if (what === 'item') { const item = await review.item(n); if (item) json(response, item); else no(response); return; }

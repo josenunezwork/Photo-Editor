@@ -86,11 +86,13 @@ export async function madeAlone(program: string, files: BoxJob, box: AskBox, too
     const why = isEmptied(meant, now, given) ? 'Nothing but an empty ground was left in its picture, so that was not saved.' : isUntouched(now, given) ? 'Its picture came out as the photo was: nothing a person sees was changed, so nothing was saved.' : null;
     if (why) { held.add(one); never.set(from(one.name), why); }
   }
-  const signs = whoseIs(signsOf(printed), names, new Map(results.map((one) => [one.name, from(one.name)])), signForPerson);
+  const why = (name: string): string => never.get(name) ?? saidOf(answer?.say ?? '', name), own = new Set(results.map((one) => from(one.name)));
+  // A photo that came to no picture of its own and is not said to be left may be in the picture of another one: what is said of it may be about that.
+  const signs = whoseIs(signsOf(printed), new Map([...results.map((one) => [one.name, from(one.name)] as const), ...names.map((name) => [name, own.has(name) || why(name) ? name : null] as const)]), names.length, signForPerson);
   return {
     results: results.filter((one) => !held.has(one)),
-    doubt: (name) => [...new Set([...[...used].flatMap((step) => (step.doubt && isStepOf(step, name) ? [step.doubt] : [])), ...signs.of(name)])].join(' '), ofSet: signs.ofSet,
-    none: (name) => never.get(name) ?? (saidOf(answer?.say ?? '', name) || NOTHING), read, kept,
+    doubt: (name) => [...new Set([...[...used].flatMap((step) => (step.doubt && isStepOf(step, name) ? [step.doubt] : [])), ...signs.of(name)])].join(' '), unnamed: signs.unnamed,
+    none: (name) => why(name) || NOTHING, read, kept,
     // A photo that was left for want of the cutter is tried again once the cutter is there.
     lasts: () => !tools.lacksCutter(),
   };

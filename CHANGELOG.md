@@ -50,7 +50,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### One photo of a set that needs a look, in `npm run ask`
 - When `line` finds something in one photo of a folder, such as a product that its photo cuts off, only that photo is one to look at, and the others stay good. Before, all of them were to look at, each with the line about the one. `failed`, `review`, `cards` and `--json` go by it, too.
-- What is true of no single photo is said once, for all of them together, and the command still ends with 2. With `--json` it is a row of its own, `{"is":"set"}`, and the sum counts it as `set`.
+- Where nobody can tell which photo is meant, each of them stays one to look at, as before, and that is now said once.
 - A photo that is too small for what a line asks is named where a program makes several.
 
 ### Ctrl-C in `npm run ask`

@@ -143,10 +143,3 @@ it('ends with the command, and says so where there is nothing to look through', 
   await expect(askReview(REVIEW, hands)).rejects.toThrow(/made no picture/u);
   await expect(askReview({ ...REVIEW, out: 'photos' }, hands)).rejects.toThrow(Sentence);
 });
-
-it('tells what is said of the whole set once, on the page too, and a person who has answered for every photo is done with it', async () => {
-  const pages: unknown[] = [], ofSet = ['The sizes of these do not match.'], one = await shop(2, async (address) => { const set = async (): Promise<void> => { pages.push(((await (await fetch(`${address}list`)).json()) as { ofSet: unknown }).ofSet); }; await set(); await say(address, 0, true); await set(); await say(address, 1, true); await set(); });
-  for (const name of ['mug.jpg', 'jar.jpg']) await change(one.here, name, { ofSet });
-  expect(await one.review()).toEqual({ good: 0, check: 0, left: 0, accepted: 2 });
-  expect([pages, one.said.filter((line) => line.includes(ofSet[0]!)).length]).toEqual([[ofSet, ofSet, []], 1]);
-});

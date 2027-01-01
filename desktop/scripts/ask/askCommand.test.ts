@@ -16,7 +16,9 @@ import { mostCentsFor } from '@/ui/automation/agentRun/setRun/setRunCopy';
 
 import { canTestDesk } from '../pydesk/lockedPython';
 import { askMend, tellFailed } from './askFailed';
-import { isOpen, type AskBox } from './askHands';
+import { LIST, layCard } from './askCards.harness';
+import { askCards } from './askCards';
+import type { AskBox } from './askHands';
 import { recipeOn, standIn, stateOf, type StandIn } from './askHands.harness';
 import { askLine } from './askLine';
 import { askLook } from './askLook';
@@ -167,17 +169,32 @@ it('a photo that is too small is named by the kit itself, and a large one of the
   expect([photos.filter(({ why }) => /larger it would get soft/u.test(why)).map(({ name }) => name), sum]).toMatchObject([['more-1.jpg', 'mug.jpg'], { good: 1, check: 2, left: 0 }]);
 });
 
-it('what is said of no photo by name is told once for the set, which then waits for a person', async () => {
-  const { hands, here, rows, said: told } = fresh({ photos: 3 }), why = 'The sizes of these do not match.', asked = { ...LINE, given: 'photos', line: 'for (const one of photos) one.light(0.3).save()', out: 'out/set' }, open = { good: 3, check: 0, left: 0, set: 1 }, once = (): void => { expect([told.filter((line) => line.includes(why)).length, rows.filter(({ is }) => is === 'set')]).toEqual([1, [{ is: 'set', why }]]); told.length = 0; rows.length = 0; };
-  expect(await askLine(asked, saying(hands, 'the sizes of these do not match.'))).toEqual(open);
+it('what names no photo keeps each of them to look at, and is told once', async () => {
+  const { hands, here, said: told } = fresh({ photos: 3 }), why = 'A rest of the old ground is at its rim.', asked = { ...LINE, given: 'photos', line: 'for (const one of photos) one.light(0.3).save()', out: 'out/set' }, all = { good: 0, check: 3, left: 0 }, once = (): void => { expect(told.filter((line) => line.includes(why))).toEqual([expect.stringMatching(/^Look at jar.*, more-1.*, mug.*, for this does not say which/u)]); told.length = 0; };
+  expect(await askLine(asked, saying(hands, 'a rest of the old ground is at its rim.'))).toEqual(all);
   once();
-  // Typed again nothing is made, and it is still said.
-  expect(await askLine(asked, hands)).toEqual(open);
+  expect(await askLine(asked, hands)).toEqual(all);
   once();
-  expect(tellFailed({ is: 'failed', out: 'out/set', json: false }, hands)).toEqual(open);
+  expect(tellFailed({ is: 'failed', out: 'out/set', json: false }, hands)).toEqual(all);
   once();
-  expect([isOpen(open), isOpen({ good: 3, check: 0, left: 0 })]).toEqual([true, false]);
-  expect(runOf(here, 'out/set').sum).toMatchObject(open);
+  expect(runOf(here, 'out/set').photos.map((one) => one.why)).toEqual([why, why, why]);
+});
+
+const SMALL = "fit(p, name === 'mug.jpg' ? [900, 900] : [200, 200])", OWN = (made: string): string => `for (const name of files) { const p = await readPicture(name); savePicture(${made}, name.replace('.jpg', '-new.jpg')); }`;
+it.each([['a picture as it was read', OWN(SMALL), { good: 2, check: 1, left: 0 }], ['a changed one, whose photo nobody knows', OWN(SMALL.replace('(p,', '(fixLight(p, {by: 0.1}),')), { good: 0, check: 3, left: 0 }], ['one that is laid into the picture of another', "const jar = await readPicture('jar.jpg'), doc = newFile(jar); doc.add(jar, {name: 'jar'}); doc.add(fit(await readPicture('mug.jpg'), [900, 900]), {name: 'mug'}); savePicture(doc.draw(), 'jar-new.jpg');", { good: 1, check: 1 }]] as const)('in a program of one’s own a doubt never leaves its picture good: %s', async (_, line, counts) => {
+  const { hands, here } = fresh({ photos: 3 });
+  expect(await askLine({ ...LINE, given: 'photos', line, out: 'out/white' }, hands)).toMatchObject(counts);
+  const { photos } = runOf(here, 'out/white'), odd = photos.find(({ files }) => files.includes(line.includes('doc.') ? 'jar-new.jpg' : 'mug-new.jpg'))!;
+  expect([odd.state, odd.why]).toEqual(['check', expect.stringContaining('larger it would get soft')]);
+});
+
+it('a photo with a doubt goes on no card, and the command ends as one with something left', async () => {
+  const { hands, here } = fresh({ photos: 3 });
+  layCard(here, LIST);
+  await askLine({ ...LINE, given: 'photos', line: OWN(SMALL), out: 'out/white' }, hands);
+  await askCards({ is: 'cards', card: 'card.psd', list: 'rows.csv', photos: 'out/white', out: 'out/cards', sizes: [], json: false }, hands);
+  expect(runOf(here, 'out/cards').photos.filter(({ of, state }) => of?.startsWith('mug') && state !== 'left')).toEqual([]);
+  expect(runOf(here, 'out/cards').sum.left).toBeGreaterThan(0);
 });
 
 it('a line that could take another photo for the one that is missing makes nothing, and says how to go on', async () => {
