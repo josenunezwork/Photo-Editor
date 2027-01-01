@@ -27,6 +27,7 @@ it.runIf(canTestBox())('no attack on the program box gets through', async () => 
     child.once('error', reject);
     child.once('close', (code) => { resolve({ status: code, stdout: out }); });
   });
-  expect(stdout.split('\n').filter(line => /^(?:THROUGH|SILENT)/u.test(line))).toEqual([]);
+  const notHeld = stdout.split('\n').filter(line => /^(?:THROUGH|SILENT)/u.test(line));
+  expect(notHeld, `Not held:\n${notHeld.join('\n')}`).toEqual([]);
   expect(status).toBe(0);
 }, 900_000);
