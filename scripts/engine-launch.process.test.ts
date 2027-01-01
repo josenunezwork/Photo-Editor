@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,19 +19,27 @@ note(process.pid);`;
 const ends: (() => void)[] = [];
 afterEach(() => { for (const end of ends.splice(0)) end(); });
 
-async function launched() {
+/** The real launcher, with these words of a shell in the place of vite-node. */
+function launch(words: string, args: readonly string[] = []) {
   const at = realpathSync(mkdtempSync(join(tmpdir(), 'engine-launch-')));
   writeFileSync(join(at, 'engine.js'), ENGINE);
-  // As the key wrapper may do, it ends at the first signal and leaves the engine alone.
-  writeFileSync(join(at, 'vite-node'), `#!/bin/sh\n'${process.execPath}' '${join(at, 'engine.js')}' & wait\n`, { mode: 0o700 });
-  const launcher = spawn(process.execPath, [resolve(import.meta.dirname, 'engine-launch.mjs')], { env: { ...process.env, GIMPSHOP_ENGINE_KEYS: 'ambient', PATH: [at, process.env.PATH].join(delimiter) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  writeFileSync(join(at, 'vite-node'), `#!/bin/sh\ncd '${at}' && ${words}\n`, { mode: 0o700 });
+  const launcher = spawn(process.execPath, [resolve(import.meta.dirname, 'engine-launch.mjs'), ...args], { env: { ...process.env, GIMPSHOP_ENGINE_KEYS: 'ambient', PATH: [at, process.env.PATH].join(delimiter) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  ends.push(() => { launcher.kill('SIGKILL'); rmSync(at, { recursive: true, force: true }); });
+  return { at, launcher, ended: once(launcher, 'close') };
+}
+
+async function serving() {
+  // As the key wrapper may do, the shell ends at the first signal and leaves the engine alone.
+  const { at, launcher, ended } = launch(`{ '${process.execPath}' engine.js & wait; }`);
   const notes = () => (existsSync(join(at, 'notes')) ? readFileSync(join(at, 'notes'), 'utf8').trim().split('\n') : []);
-  const isNoted = (word: string) => vi.waitFor(() => { expect(notes()).toContain(word); }, { timeout: 10_000, interval: 10 });
-  const ended = new Promise<void>((done) => { launcher.once('exit', () => { done(); }); });
   await vi.waitFor(() => { expect(notes()).toHaveLength(1); }, { timeout: 10_000, interval: 10 });
   const engine = Number(notes()[0]);
-  ends.push(() => { for (const pid of [launcher.pid!, engine]) try { process.kill(pid, 'SIGKILL'); } catch { /* It has ended. */ } rmSync(at, { recursive: true, force: true }); });
-  return { launcher, isNoted, ended, heard: () => notes().slice(1), answer: () => { writeFileSync(join(at, 'answer'), ''); } };
+  ends.unshift(() => { try { process.kill(engine, 'SIGKILL'); } catch { /* It has ended. */ } });
+  return {
+    launcher, ended, heard: () => notes().slice(1), answer: () => { writeFileSync(join(at, 'answer'), ''); },
+    isStopping: () => vi.waitFor(() => { expect(notes()).toContain('SIGINT'); }, { timeout: 10_000, interval: 10 }),
+  };
 }
 
 describe('the engine, started by its launcher', { timeout: 30_000 }, () => {
@@ -38,11 +48,11 @@ describe('the engine, started by its launcher', { timeout: 30_000 }, () => {
     ['the app stops it and then quits', ['SIGTERM', 'SIGTERM']],
     ['a person presses Ctrl+C, which npm passes on once more', ['SIGINT', 'SIGINT']],
   ])('finishes what costs money when %s', async (_name, [first, again]) => {
-    const { launcher, isNoted, ended, heard, answer } = await launched();
+    const { launcher, ended, heard, answer, isStopping } = await serving();
     // Whoever read its words is gone with the window.
     launcher.stdout.destroy(); launcher.stderr.destroy();
     launcher.kill(first);
-    await isNoted('SIGINT');
+    await isStopping();
     launcher.kill(again);
     await new Promise((done) => { setTimeout(done, 100); });
     answer();
@@ -51,12 +61,28 @@ describe('the engine, started by its launcher', { timeout: 30_000 }, () => {
   });
 
   it('ends at once at a second Ctrl+C, as soon as the person has been told of it', async () => {
-    const { launcher, isNoted, ended, heard } = await launched();
+    const { launcher, ended, heard, isStopping } = await serving();
     launcher.kill('SIGINT');
-    await isNoted('SIGINT');
+    await isStopping();
     await new Promise<void>((told) => { launcher.stderr.setEncoding('utf8').on('data', (said: string) => { if (said.includes('Ctrl+C')) told(); }); });
     launcher.kill('SIGINT');
     await ended;
     expect(heard()).toEqual(['SIGINT']);
+  });
+
+  it('is told of by its port, where an engine from before still has that', async () => {
+    const before = createServer().listen(0, '127.0.0.1');
+    await once(before, 'listening');
+    const port = String((before.address() as AddressInfo).port);
+    const said = async () => {
+      const { launcher, ended } = launch("echo 'Error: Worker startup failed.' >&2", ['--port', port]);
+      let words = '';
+      launcher.stderr.setEncoding('utf8').on('data', (piece: string) => { words += piece; });
+      await ended;
+      return words;
+    };
+    expect(await said()).toContain(port);
+    await new Promise((done) => { before.close(done); });
+    expect(await said()).not.toContain(port);
   });
 });
