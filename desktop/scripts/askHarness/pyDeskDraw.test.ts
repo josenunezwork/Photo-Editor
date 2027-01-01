@@ -38,13 +38,12 @@ it('asks no model where the Mac has no memory to spare for it', async () => {
   expect(await answer({ ...drawer, draw: (of) => Promise.resolve(of) }, () => Promise.resolve({ level: 'normal', freeBytes: 1.8 * GB }))).toBeNull();
 });
 
-/** Each row of the place in the mean color of what is seen of that row: boards and joints go on, and the grain is missing. */
+/** Each row of the place goes on with what is seen of that row, from its left end on: boards, joints and grain. */
 const rows: PlaceDrawer['draw'] = (of) => {
-  const out = of.slice();
+  const out = of.slice(), pixel = (at: number): Uint8ClampedArray => of.subarray(at, at + 4);
   for (let y = 0; y < VIEW_SIZE; y += 1) {
-    const sum = [0, 0, 0]; let many = 0;
-    for (let at = y * VIEW_SIZE * 4, end = at + VIEW_SIZE * 4; at < end; at += 4) if (of[at + 3]) { many += 1; for (let c = 0; c < 3; c += 1) sum[c]! += of[at + c]!; }
-    for (let at = y * VIEW_SIZE * 4, end = at + VIEW_SIZE * 4; at < end; at += 4) { if (!of[at + 3]) for (let c = 0; c < 3; c += 1) out[at + c] = sum[c]! / Math.max(1, many); out[at + 3] = 255; }
+    const all = Array.from({ length: VIEW_SIZE }, (_, x) => (y * VIEW_SIZE + x) * 4), seen = all.filter((at) => of[at + 3]);
+    all.filter((at) => !of[at + 3]).forEach((at, n) => { if (seen.length) out.set(pixel(seen[n % seen.length]!), at); });
   }
   return Promise.resolve(out);
 };
