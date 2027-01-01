@@ -18,6 +18,8 @@ export function useOneAsk(isBarOnPhoto: boolean): void {
     let wasOpen = putAway();
     const stop = useAgentWorkspaceStore.subscribe((now, before) => {
       const { open, wantsEarlier } = useProgramBoxWindow.getState();
+      // After Keep nothing of the bar is left: asking for Ask brings it, with the panels.
+      if (!open && now.open && !before.open) useProgramBoxWindow.setState({ restsOn: null });
       if (!now.open || before.open || !open || wantsEarlier || !putAway()) return;
       // Whoever asks for Ask gets the one that is there.
       wasOpen = true;

@@ -8,8 +8,16 @@ import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 const RESULT_PILL = '[data-general-image-settled] [data-ask-kept-pill]';
 /** The bar, or that pill: both take the seat, and the view bar yields. */
 const DRAFT_BAR = `[data-ask-draft-bar], ${RESULT_PILL}`;
-/** Ask for the open photo. The photo holds its size under it whatever it says: its room is the same from the first word to Keep. */
+/** Ask for the open photo. Its room only grows, so the photo never goes back and forth over what the bar says. */
 const STAGE = '[data-ask-stage-bar]';
+/** Opened by a press for a moment: it lies over the photo and takes no room. */
+const STAGE_BESIDE = '[data-ask-beside]';
+/** The button that stays after Keep until the panels are asked for. As long as it is there, the photo stays where it stood. */
+const STAGE_RESTS = '[data-ask-by-hand]';
+const stageHeight = (bar: HTMLElement): number => {
+  const first = [...bar.children].find(child => !child.matches(STAGE_BESIDE));
+  return first ? bar.getBoundingClientRect().bottom - first.getBoundingClientRect().top : 0;
+};
 /** Ask beside the canvas. While it shows, the draft bar's room stays reserved so the photo holds still between drafts. */
 const ASK_PANEL = '[data-creative-partner-host="true"]';
 /** The one-row draft bar's height, reserved before the first draft has shown its own. */
@@ -91,6 +99,7 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
     let askOpen = false;
     let roomDocument: string | null = null;
     let roomHeight = 0;
+    let stageRoom: number = ASK_STAGE.height;
     let resultSize: typeof RESULT_BAR_SIZE | null = null;
     const observed = new Set<Element>();
     let yielded: { element: HTMLElement; animation: Animation } | null = null;
@@ -131,7 +140,8 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
       const ask = globalThis.document.querySelector<HTMLElement>(ASK_PANEL);
       const resultBar = host.querySelector<HTMLElement>(RESULT_BAR);
       const engineOnPhoto = host.querySelector(ENGINE_ON_PHOTO) !== null;
-      askOpen = draft !== null || engineOnPhoto || (ask !== null && ask.getClientRects().length > 0);
+      const isResting = draft === null && !engineOnPhoto && target.isExact === true && host.querySelector(STAGE_RESTS) !== null;
+      askOpen = draft !== null || isResting || engineOnPhoto || (ask !== null && ask.getClientRects().length > 0);
       const ruler = host.querySelector<HTMLElement>(RULER);
       const rulerLeft = ruler && ruler.getClientRects().length > 0 ? VERTICAL_RULER_WIDTH_PX : 0;
       const seats = [...globalThis.document.querySelectorAll<HTMLElement>(BOTTOM_SEATS)];
@@ -160,7 +170,7 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
       let stageBottom: number | null = null;
       let viewBarYields: HTMLElement | null = null;
       const documentId = state.document?.id ?? null;
-      if (!askOpen || documentId !== roomDocument) { roomDocument = askOpen ? documentId : null; roomHeight = 0; resultSize = null; }
+      if (!askOpen || documentId !== roomDocument) { roomDocument = askOpen ? documentId : null; roomHeight = 0; stageRoom = ASK_STAGE.height; resultSize = null; }
       const stage = draft?.matches(STAGE) ? draft : null;
       if (engineOnPhoto) {
         // Its height only: while it says what it does the bar is wider for a moment, and the photo must not move for that.
@@ -181,16 +191,17 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
         const viewBarIndex = rowElements.findIndex(seat => seat.matches(VIEW_BAR));
         const viewBar = viewBarIndex >= 0 ? rowSeats[viewBarIndex]! : null;
         if (draft) {
-          const height = stage ? ASK_STAGE.height : draft.getBoundingClientRect().height, others = rowSeats.filter(one => one !== viewBar);
-          const wide = stage ? askStageSeat(canvas, rulerLeft, others) : null;
+          if (stage) stageRoom = Math.max(stageRoom, Math.ceil(stageHeight(stage)));
+          const height = stage ? stageRoom : draft.getBoundingClientRect().height, others = rowSeats.filter(one => one !== viewBar);
+          const wide = stage ? askStageSeat(canvas, rulerLeft, others, height) : null;
           const { seat, yieldViewBar: yields } = stage ? { seat: wide ?? clearDraftSeat(canvas, rulerLeft, height, others), yieldViewBar: viewBar !== null } : draftSeatYielding(canvas, rulerLeft, height, rowSeats, viewBar, leastRow);
           css('--canvas-draft-bottom', seat.bottom);
           css('--canvas-draft-x', seat.centerX);
           css('--canvas-draft-width', seat.width);
           if (!stage) roomHeight = Math.max(roomHeight, height);
           if (yields) viewBarYields = rowElements[viewBarIndex] ?? null;
-          if (stage) stageBottom = seat.bottom + ASK_STAGE.height + CANVAS_SEAT_GAP;
-        }
+          if (stage) stageBottom = seat.bottom + height + CANVAS_SEAT_GAP;
+        } else if (isResting) stageBottom = target.bottom;
         const height = onlyPill ? DRAFT_BAR_ROW_HEIGHT : roomHeight || DRAFT_BAR_ROW_HEIGHT;
         const bar = canvasDraftRect(canvas, draftSeatYielding(canvas, rulerLeft, height, rowSeats, viewBar, leastRow).seat, height);
         const photo = state.document;
@@ -208,7 +219,7 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
         }
       }
       yieldViewBar(viewBarYields);
-      const roomChanged = nextDraftBottom !== draftBottom || nextTop !== target.top || (stageBottom !== null) !== (target.isExact === true);
+      const roomChanged = nextDraftBottom !== draftBottom || nextTop !== target.top || (stageBottom !== null) !== (target.isExact === true) || (stageBottom !== null && stageBottom !== target.bottom);
       // A draft that is there at once (a reopened project) has its bar on the photo already: the room cannot wait.
       const barWaits = resultBar !== null && nextTop > target.top;
       draftBottom = nextDraftBottom;
