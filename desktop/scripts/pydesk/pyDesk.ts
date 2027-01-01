@@ -15,6 +15,7 @@ import { isRecord } from './frames';
 import { handIn, largestIn } from './handIn';
 import { startKernel, type CellEnd, type CellLimits, type EndFault, type Kernel, type KernelAnswer, type KernelCall, type OwnFault, type StageLeft, type Stopped } from './kernelProcess';
 import { removeLeft } from './plainFiles';
+import { afterWork } from './workTime';
 
 export interface DeskRecord {
   readonly is: 'creative-gates-python-desk'; readonly version: 1;
@@ -34,7 +35,7 @@ export interface CellResult {
   /** Cut short in the middle. */
   readonly printed: string;
   readonly views: readonly { readonly file: string; readonly width: number; readonly height: number; readonly at: readonly number[]; readonly scale: number }[];
-  readonly calls: readonly { readonly tool: string; readonly isKept: boolean; readonly ms: number; /** For the app, not for the cell. */ readonly wrong?: string }[];
+  readonly calls: readonly { readonly tool: string; readonly isKept: boolean; readonly ms: number; /** For the app, not for the cell. */ readonly wrong?: string; /** The same call may get a better answer another time. */ readonly isPassing?: true }[];
   readonly goals: readonly string[] | null;
   readonly asked: string | null;
   readonly look: string | null;
@@ -114,10 +115,10 @@ async function namedOf({ more: held }: DeskTools, { args, pictures, tool }: Kern
 }
 
 async function inTime<T>(work: (signal: AbortSignal) => Promise<T>, stop: AbortSignal): Promise<T> {
-  const signal = AbortSignal.any([stop, AbortSignal.timeout(TOOL_MS)]);
+  const late = new AbortController(), signal = AbortSignal.any([stop, late.signal]), stopClock = afterWork(TOOL_MS, () => { late.abort(); });
   let leave = (): void => undefined;
   const ended = new Promise<never>((_, fail) => { leave = () => { fail(new Error('The tool did not answer in time.')); }; signal.addEventListener('abort', leave, { once: true }); });
-  try { return await Promise.race([work(signal), ended]); } finally { signal.removeEventListener('abort', leave); }
+  try { return await Promise.race([work(signal), ended]); } finally { stopClock(); signal.removeEventListener('abort', leave); }
 }
 
 export async function layWhole(path: string, value: object): Promise<void> { await writeFile(`${path}.part`, `${JSON.stringify(value, null, 1)}\n`); await rename(`${path}.part`, path); }
@@ -148,7 +149,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
   let last = Math.max(0, ...there.map((name) => parseInt(name, 10) || 0)), isBusy = false, isClosed = false;
 
   const serveInto = (calls: CellResult['calls'][number][]) => async (call: KernelCall, stop: AbortSignal): Promise<KernelAnswer> => {
-    const from = performance.now(), tell = (isKept: boolean, wrong?: string): void => { const ms = Math.round(performance.now() - from); record.spent.toolMs += ms; calls.push({ tool: call.tool, isKept, ms, ...(wrong ? { wrong } : {}) }); };
+    const from = performance.now(), tell = (isKept: boolean, { isPassing, wrong }: { readonly wrong?: string; readonly isPassing?: boolean | undefined } = {}): void => { const ms = Math.round(performance.now() - from); record.spent.toolMs += ms; calls.push({ tool: call.tool, isKept, ms, ...(wrong ? { wrong } : {}), ...(isPassing ? { isPassing } : {}) }); };
     const { args, pictures, tool } = call, key = callDigest({ tools: tools.name, tool, args: isRecord(args) ? args : [args], pictures: pictures.map(({ print }) => print) });
     const answered = ({ masks, value }: DeskAnswer): KernelAnswer => ({ ok: true, value, blocks: masks });
     // Only what a tool answered is kept, so a call that is there was good and needs no tool to say so.
@@ -156,7 +157,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
     if (kept) { tell(true); return answered(kept); }
     try {
       const cut = askedOf(call), named = cut ? null : await namedOf(tools, call);
-      if (!cut && !named) { tell(false, 'No such call.'); return { ok: false, why: 'The app has no such tool, or not with these values.' }; }
+      if (!cut && !named) { tell(false, { wrong: 'No such call.' }); return { ok: false, why: 'The app has no such tool, or not with these values.' }; }
       const pixels = await call.pixels();
       const photos = pictures.map(({ height, print, width }, n): DeskPicture => {
         const bytes = pixels[n];
@@ -171,10 +172,10 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
       }, stop);
       const sizes = named ? named.sizes(made.value) : made.masks.map(() => cut!.picture.width * cut!.picture.height);
       if (made.masks.length !== sizes.length || made.masks.some(({ length }, n) => length !== sizes[n])) throw new Error('A block of the answer has not the size its tool says.');
-      if (!made.isPassing) await store.keep(key, made);
-      tell(false);
+      if (!made.isPassing && !made.isOpen) await store.keep(key, made);
+      tell(false, { isPassing: made.isPassing });
       return answered(made);
-    } catch (error) { const { cause, why } = brokenTool(error); tell(false, cause); return { ok: false, why }; }
+    } catch (error) { const { cause, why } = brokenTool(error); tell(false, { wrong: cause }); return { ok: false, why }; }
   };
 
   let kernel: Kernel | null = null, starting: Promise<unknown> = Promise.resolve();

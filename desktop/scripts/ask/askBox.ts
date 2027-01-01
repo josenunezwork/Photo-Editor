@@ -11,7 +11,7 @@ import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
 
 import { openBox } from '../askHarness/boxPort';
 import { fillHere } from '../askHarness/fillHere';
-import { cutterIn } from '../askHarness/setCuts';
+import { cutterIn, type OnChip } from '../askHarness/setCuts';
 import { factsOf } from '../askHarness/wishFolder';
 import { ToldFailure } from '../pydesk/deskToolsPort';
 import type { AskBox, BoxJob, Jpeg, MacTools } from './askHands';
@@ -42,15 +42,15 @@ export async function openAskBox(): Promise<AskBox> {
   };
 }
 
-/** No model is fetched: what is not on this Mac is not there. Each mask stays in `masks` under the print of its photo. */
-export function macTools(masks: string): MacTools {
-  const cutter = cutterIn(masks);
+/** No model is fetched: what is not on this Mac is not there. Each mask stays in `masks` under the print of its photo. `onChip`: the cut-out model on the graphics chip, asked before the one on the processor. */
+export function macTools(masks: string, onChip?: OnChip): MacTools {
+  const cutter = cutterIn(masks, onChip);
   let lacks = false, isFree: Promise<unknown> = Promise.resolve();
   /** The model takes much memory: one photo at a time. */
   const inTurn = <T,>(work: () => Promise<T>): Promise<T> => { const mine = isFree.then(work); isFree = mine.catch(() => undefined); return mine; };
   return {
     cutOut, imagine, clear: clearAway, cut: cutFree, fill: fillHere, lacksCutter: () => lacks,
-    cutout: (photo: Pixels, signal) => inTurn(async () => { signal.throwIfAborted(); try { return await cutter.cover(photo, await printOf(photo)); } catch (error) { if (signal.aborted) throw error; lacks = true; throw new NoAnswer('The cut-out model is not on this Mac.'); } }),
+    cutout: (photo: Pixels, signal) => inTurn(async () => { signal.throwIfAborted(); try { return await cutter.cover(photo, await printOf(photo), signal); } catch (error) { if (signal.aborted) throw error; lacks = true; throw new NoAnswer('The cut-out model is not on this Mac.'); } }),
     close: () => { cutter.close(); },
   };
 }

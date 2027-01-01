@@ -4,7 +4,7 @@ import { blank, cut } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import type { CutEye, CutEyeAsk } from './cutEye';
-import { cutOut, finished, type FindThing, type Finish } from './cutOut';
+import { cutOut, finished, type Drawn, type FindThing, type Finish } from './cutOut';
 import { settled } from './settleCut';
 
 const W = 360, H = 300, signal = new AbortController().signal, BOX = { left: 70, top: 50, right: 290, bottom: 250 };
@@ -35,6 +35,12 @@ it('gives back a bite whose color is not the color of the ground', async () => {
   expect(alphaAt(made, 276, 138)).toBeGreaterThan(200);
 });
 
+it('gives back no bite on tiles, whose colors are as unlike one another as the bite is', async () => {
+  const notch: Is = (x, y) => x >= 270 && y >= 126 && y < 143, tiled: Pixels = { ...photo, data: new Uint8ClampedArray(photo.data) };
+  for (let p = 0; p < W * H; p += 1) { const x = p % W, y = Math.floor(p / W); if (!plate(x, y) || notch(x, y)) tiled.data.set((Math.floor(x / 30) + Math.floor(y / 30)) % 2 ? [205, 80, 70, 255] : [250, 250, 250, 255], p * 4); }
+  expect(alphaAt(await cutOut({ ...ask, photo: tiled, find: finds((x, y) => plate(x, y) && !notch(x, y)), eye: says('thing') }, signal), 275, 134)).toBe(0);
+});
+
 it('passes on what the eye finds missing, and asks nothing about a cut that says no', async () => {
   const made = await cutOut({ ...ask, eye: says('thing', 'no') }, signal), eye = vi.fn(says('thing'));
   expect(made).toMatchObject({ use: 'look' });
@@ -50,6 +56,41 @@ it('clears a doubt about the rim only where another finder drew the same line an
   expect(await use(24, 24)).toMatchObject({ use: 'yes', report: { by: 'sam', isRimShared: true } });
   expect(await use(24, 24, says('thing', 'no'))).toMatchObject({ use: 'look' });
   for (const [mine, other] of [[24, null], [24, 14], [8, 8]] as const) expect(await use(mine, other)).toMatchObject({ use: 'look', report: { isRimShared: false } });
+});
+
+it('goes by the cut of another finder where no eye looks: what both saw as solid is print, and a line that both drew is the right one', async () => {
+  const drawn = (is: Is): Drawn => ({ area: { left: 0, top: 0, right: W, bottom: H }, cover: Uint8Array.from({ length: W * H }, (_, p) => (is(p % W, Math.floor(p / W)) ? 255 : 0)) }), wider = (by: number) => drawn((x, y) => plate(x, y) || (x >= 280 && x < 280 + by && y >= 90 && y < 210));
+  expect(await cutOut({ ...ask, other: drawn(plate) }, signal)).toMatchObject({ use: 'yes', report: { unclear: 0 } });
+  expect(await cutOut({ ...ask, other: drawn((x, y) => plate(x, y) && !hole(x, y)) }, signal)).toMatchObject({ use: 'look', report: { unclear: 1 } });
+  const use = (mine: number, other: number | null) => { const { area, cover } = wider(mine), how: Finish = { photo, thing: 'the plate', asked: BOX, one: { area, cover, grid: W, loose: 0 }, agrees: 1, by: 'finder', cover, other: other === null ? null : wider(other) }; return settled(finished(how)!, how, [], null, finished, signal); };
+  expect(await use(24, 24)).toMatchObject({ use: 'yes', report: { isRimShared: true } });
+  for (const [mine, other] of [[24, null], [24, 14], [8, 8]] as const) expect(await use(mine, other)).toMatchObject({ use: 'look', report: { isRimShared: false } });
+});
+
+it('opens no gap in a wire where its light has the color of the ground and the finder saw it as solid', async () => {
+  // A ladder of rods with dark sides: their middle is as gray as the ground, and the finder was not sure of the upper third of it.
+  const rod = (at: number): number => Math.abs(at + 0.5), isRod: Is = (x, y) => x > 96 && x < 264 && y > 30 && y < 270 && (Math.min(rod(x - 104), rod(x - 256)) < 4 || rod((y - 40) % 55 - 4) < 4), isLight: Is = (x, y) => y > 44 && y < 256 && Math.min(rod(x - 104), rod(x - 256)) < 2, isDoubted: Is = (x, y) => isLight(x, y) && y < 120;
+  const ladder = blank(W, H), cover = new Uint8Array(W * H);
+  for (let p = 0; p < W * H; p += 1) { const x = p % W, y = Math.floor(p / W), gray = isRod(x, y) && !isLight(x, y) ? 104 : 200; ladder.data.set([gray, gray, gray, 255], p * 4); cover[p] = isRod(x, y) ? isDoubted(x, y) ? 170 : 255 : 0; }
+  const how: Finish = { photo: ladder, thing: 'the ladder', asked: { left: 90, top: 20, right: 270, bottom: 280 }, one: { area: { left: 0, top: 0, right: W, bottom: H }, cover, grid: W, loose: 0 }, agrees: 1, by: 'finder', cover }, made = await settled(finished(how)!, how, [], null, finished, signal);
+  expect([made.cover[80 * W + 104], made.cover[200 * W + 104], made.cover[200 * W + 256]]).toEqual([0, 255, 255]);
+});
+
+it('opens no white bar on white paper that two finders saw as solid, and opens it where there is only one of them', async () => {
+  // A red block with a guard of white bars at its side, each with a dark line along both rims.
+  const block: Is = (x, y) => x > 40 && x < 200 && y > 40 && y < 260, off = (at: number): number => Math.abs(at + 0.5), far: Is = (x, y) => x >= 200 && x < 332 && y > 84 && y < 216;
+  const isBar: Is = (x, y) => far(x, y) && (off((y - 85) % 61 - 4) < 4 || off(x - 327) < 4), isWhite: Is = (x, y) => far(x, y) && (off((y - 85) % 61 - 4) < 2 && x < 328 || off(x - 327) < 2 && y > 88 && y < 212);
+  const helmet = blank(W, H), area = { left: 0, top: 0, right: W, bottom: H }, solid = Uint8Array.from({ length: W * H }, (_, p) => (block(p % W, Math.floor(p / W)) || isBar(p % W, Math.floor(p / W)) ? 255 : 0)), open = solid.map((value, p) => (isWhite(p % W, Math.floor(p / W)) ? 0 : value));
+  for (let p = 0; p < W * H; p += 1) { const x = p % W, y = Math.floor(p / W); helmet.data.set(block(x, y) ? [170, 40 + (x + y) % 6, 40, 255] : isBar(x, y) && !isWhite(x, y) ? [96, 96, 96, 255] : [248, 248, 248, 255], p * 4); }
+  const barOf = async (other: Finish['other']): Promise<number> => { const how: Finish = { photo: helmet, thing: 'the helmet', asked: { left: 30, top: 30, right: 340, bottom: 270 }, one: { area, cover: solid, grid: W, loose: 0 }, agrees: 1, by: 'finder', cover: solid, other }; return (await settled(finished(how)!, how, [], null, finished, signal)).cover[150 * W + 260]!; };
+  expect([await barOf(null), await barOf({ area, cover: open }), await barOf({ area, cover: open, saw: { area, cover: solid } })]).toEqual([0, 0, 255]);
+});
+
+it('tells what the first of two finders saw, before the colors of the ground opened anything', async () => {
+  const made = await cutOut({ ...ask, isFirst: true }, signal), alone = await cutOut(ask, signal);
+  if (!made.ok || !alone.ok) throw new Error('no cut');
+  const { area, cover } = made.saw!;
+  expect([cover[(150 - area.top) * (area.right - area.left) + 180 - area.left], alone.saw]).toEqual([255, undefined]);
 });
 
 it('asks for the paid outline once, for a doubtful cut only where that was wished, and never for a clean one', async () => {

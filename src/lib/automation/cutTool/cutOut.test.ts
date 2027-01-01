@@ -47,6 +47,15 @@ it('counts a little past the bottom, where what stands in front has its foot, an
   expect(await use({ ...ROUND, right: THING.right - 4 })).toBe('yes');
 });
 
+it('tells of a piece that hangs free in an opening, as the hands of a clock whose dial has the color of the wall, and says nothing of an empty one', async () => {
+  const ring: Is = (x, y) => { const far = Math.hypot(x - 160, y - 120); return far > 52 && far < 80; }, hand = inside({ left: 157, top: 84, right: 163, bottom: 124 });
+  const cutOf = (is: Is): ReturnType<typeof cutOut> => cutOut({ photo: photoOf(is), thing: 'clock', box: { left: 70, top: 30, right: 250, bottom: 210 }, find: seesRed }, signal);
+  expect(await cutOf(ring)).toMatchObject({ use: 'yes', say: [] });
+  const made = await cutOf((x, y) => ring(x, y) || hand(x, y));
+  expect(made).toMatchObject({ use: 'look', report: { adrift: ['at the middle'] } });
+  expect(made.say[0]).toMatch(/hangs free in an opening, at the middle/u);
+});
+
 it('goes by the colors where the finder sees only the print, and asks for a look', async () => {
   const made = await cutOut({ photo: photoOf(inside(THING), inside({ left: 140, top: 100, right: 170, bottom: 130 })), thing: 'book', box: ROUND, find: seesYellow }, signal);
   if (!made.ok) throw new Error(made.say);
@@ -66,14 +75,14 @@ it('names what is wrong with a box outside of the photo', async () => {
   expect(await cutOut({ photo: photoOf(() => false), thing: 'cup', box: { left: 400, top: 10, right: 500, bottom: 90 }, find: seesRed }, signal)).toEqual({ ok: false, say: 'The box for “cup” lies outside the photo, which is 320 × 240 px.' });
 });
 
-it('opens a small gap in which a colored ground shows, leaves no haze beside a hard rim, and keeps print of another color', async () => {
-  const gap: Box = { left: 150, top: 100, right: 158, bottom: 108 }, print: Box = { left: 130, top: 150, right: 138, bottom: 158 }, photo = photoOf((x, y) => inside(THING)(x, y) && !inside(gap)(x, y), inside(print));
-  for (let p = 0; p < W * H; p += 1) if (photo.data[p * 4]! >= 190 && photo.data[p * 4 + 2]! > 100) photo.data.set([240, 200, 204], p * 4);
+it('opens a small gap in which a colored ground shows, leaves no haze beside a hard rim, and keeps print of another color and a fleck that only comes near to that of the ground', async () => {
+  const gap: Box = { left: 150, top: 100, right: 158, bottom: 108 }, fleck: Box = { left: 170, top: 100, right: 178, bottom: 108 }, print: Box = { left: 130, top: 150, right: 138, bottom: 158 }, photo = photoOf((x, y) => inside(THING)(x, y) && !inside(gap)(x, y), inside(print));
+  for (let p = 0; p < W * H; p += 1) if (inside(fleck)(p % W, Math.floor(p / W))) photo.data.set([232, 206, 193], p * 4); else if (photo.data[p * 4]! >= 190 && photo.data[p * 4 + 2]! > 100) photo.data.set([240, 200, 204], p * 4);
   const ofAll: FindThing = (part) => { const first = part.data.findIndex((value, i) => i % 4 === 1 && value < 60) >> 2, dx = THING.left - first % part.width, dy = THING.top - Math.floor(first / part.width); return Promise.resolve(Uint8Array.from({ length: part.width * part.height }, (_, p) => { const x = p % part.width + dx, y = Math.floor(p / part.width) + dy; return inside(THING)(x, y) ? 255 : x >= THING.right && x < THING.right + 7 && y > 120 && y < 126 ? 60 : 0; })); };
   const made = await cutOut({ photo, thing: 'box', box: ROUND, find: ofAll }, signal);
   if (!made.ok) throw new Error(made.say);
   const alpha = (x: number, y: number): number => made.pixels.data[((y - made.top) * made.pixels.width + x - made.left) * 4 + 3] ?? 0;
-  expect([alpha(154, 104), alpha(134, 154), alpha(170, 130)]).toEqual([0, 255, 255]);
+  expect([alpha(154, 104), alpha(134, 154), alpha(174, 104), alpha(170, 130)]).toEqual([0, 255, 255, 255]);
   expect(made.left + made.pixels.width).toBeLessThanOrEqual(THING.right + 5);
 });
 
@@ -111,7 +120,7 @@ it('asks for a look, and refuses nothing, where a whole thing stands in a roomy 
 });
 
 it('asks for a look, and refuses nothing, where two looks of the finder part; what is half see-through inside is still refused', () => {
-  const clean: CutReport = { by: 'finder', box: THING, cutOff: [], touches: [], pieces: 1, loose: 0, holes: 0, unsureInside: 0, filled: 0, soft: 0, ragged: 0, rim: { bitten: 0, beyond: 0, open: 0, short: 0 }, isRimShared: true, isLeftOut: false, beside: 0, empty: { side: 'top', share: 0 }, past: { side: 'top', share: 0 }, agrees: 1, unclear: 0, unclearAt: [], foot: null, doubt: 0 };
+  const clean: CutReport = { by: 'finder', box: THING, cutOff: [], touches: [], pieces: 1, loose: 0, holes: 0, unsureInside: 0, filled: 0, soft: 0, ragged: 0, rim: { bitten: 0, beyond: 0, open: 0, short: 0 }, faint: 0, adrift: [], isRimShared: true, isLeftOut: false, beside: 0, empty: { side: 'top', share: 0 }, past: { side: 'top', share: 0 }, agrees: 1, unclear: 0, unclearAt: [], foot: null, doubt: 0 };
   const judged = (more: Partial<CutReport>): unknown[] => { const { report, use } = withRimShared({ ...clean, ...more }, 'box'); return [use, needsEyes(report)]; };
   expect([judged({}), judged({ agrees: 0.4 }), judged({ agrees: 0.4, by: 'sam' }), judged({ unsureInside: 0.3 }), judged({ agrees: 0.4, unsureInside: 0.3 })]).toEqual([['yes', false], ['look', true], ['look', false], ['no', false], ['no', true]]);
 });
