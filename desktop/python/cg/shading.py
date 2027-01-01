@@ -108,4 +108,4 @@ def apply_shading(new, shading, img=None, mask=None):
     # The rim of a cut-out was looked at when it was made.
     doubts = [] if getattr(mask, 'is_soft', None) is not None else selfcheck.rim(img, cover, False)
     selfcheck.tell('apply_shading', doubts, img, out)
-    return made(out, not doubts, selfcheck.said(doubts), 'apply_shading')
+    return made(out, not doubts, selfcheck.said(doubts), 'apply_shading', img)
