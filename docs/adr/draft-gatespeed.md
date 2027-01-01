@@ -1,4 +1,4 @@
-# Draft ADR — The full check packs its test files by measured time, also in a fresh checkout
+# ADR draft — The full check packs its test files by measured time, also in a fresh checkout
 
 Status: Accepted — decided by the lead session under the owner's delegation, 31 December 2026.
 
