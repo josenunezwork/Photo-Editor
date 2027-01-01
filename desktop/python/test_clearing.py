@@ -340,12 +340,29 @@ class Clearing(unittest.TestCase):
             made, asked, given = self.drawn(standing(joints, pole), pole, joints, joints, shadow=shadow, **light)
             self.assertEqual((made.ok, asked, len(given)), (True, ['even' if shadow else 'light'], 1), made.why)
 
+    def test_a_joint_of_a_clean_wall_that_breaks_off_is_told_and_the_model_carries_it_on(self):
+        clean = 190 + 0.05 * XS + grain(1, 1.2)
+        blank = colored(clean)
+        for name, joint in (('joints', (np.abs(XS - 200) < 2) | (np.abs(YS - 150) < 2)), ('corner', XS > 200), ('joint', np.abs(XS - 200) < 2)):
+            with self.subTest(wall=name):
+                wall = colored(np.where(joint, 0.7 * clean, clean))
+                photo, wiped = standing(wall, DISC), [np.where(near(DISC, by)[..., None], blank, wall) for by in (0, 4)]
+                self.assertEqual([any(one.kind == 'edge' for one in check.fill(photo, out, DISC).faults) for out in (*wiped, wall)], [True, True, False])
+        # The kit's own way wipes the joint away beside the place, too. That is no light of a shadow.
+        even = lambda photo, mask: (np.where(near(mask, 13)[..., None], blank, photo), None)
+        made, _ = self.cleared(photo, DISC, blank, even=even)
+        self.assertRegex(made.why, r'^A long edge of the ground breaks off in the filled place at \(\d+')
+        self.assertEqual((made.ok, made.changed[~near(DISC, 4)].any()), (False, False))
+        made, asked, _ = self.drawn(photo, DISC, blank, wall, even=even)
+        self.assertEqual((made.ok, asked, made.why), (True, ['even'], clearing.DREW))
+        np.testing.assert_array_equal(made, wall)
+
     def test_the_model_gets_the_ground_in_the_light_that_it_got_back(self):
         soft = np.exp(-np.hypot((XS - 200) / 95, (YS - 150) / 75) ** 2)
         plain = colored(170 + 0.1 * XS - 0.08 * YS + grain(1, 1.2))
         photo, patch = standing(dimmed(plain, soft, 0.35), DISC), np.where(near(DISC, 4)[..., None], dimmed(plain, np.ones((HIGH, WIDE)), 0.2), plain)
         # On this ground a soft shadow is seen best, and no model would be asked.
-        with mock.patch.object(clearing, 'is_calm', lambda img, mask: False):
+        with mock.patch.object(clearing, 'is_plain', lambda img, mask: False):
             made, asked, (given,) = self.drawn(photo, DISC, plain, plain, around=lambda photo, mask: (patch, None))
         self.assertEqual((made.ok, asked, made.why), (True, ['even', 'around'], f'{clearing.DREW} {clearing.WITH_SHADOW}'))
         np.testing.assert_allclose(given[~near(DISC, 4)].astype(int), plain[~near(DISC, 4)], atol=1)

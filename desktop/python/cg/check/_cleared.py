@@ -60,10 +60,11 @@ def _near(before, after, cover):
     return _Near(before, after, mask, cv2.dilate((mask > SOME).astype(np.uint8), np.ones((2 * more + 1, 2 * more + 1), np.uint8)), left, top, left + wide == cover.shape[1], top + high == cover.shape[0], by)
 
 
-def is_calm(img, mask):
-    """Whether the ground around a place has hardly any pattern, as a wall or paper: the grain of the photo is none. False where no ground is to be seen."""
+def is_plain(img, mask):
+    """Whether the ground around a place has hardly any pattern, as a wall or paper, and no long edge that runs on behind it, as a joint or the corner of a room. The grain of the photo is no pattern.
+    False where no ground is to be seen."""
     near = _near(img, img, cover_of(mask, img))
-    return bool(near and _patches.is_calm(near.before, near.mask))
+    return bool(near and _patches.is_calm(near.before, near.mask) and not len(_edges(near).through()))
 
 
 def _left_standing(before, after, cover):
@@ -95,11 +96,14 @@ def _left_out(near, stays):
     return None if is_gone[found.aside[part]].mean() > 0.5 else found.box
 
 
-def _ending_edges(near):
+def _edges(near):
+    """The edges around the place with its rim. The app reads them right at the mask, and where the rim was filled, too, they end before that."""
+    return _fill._Looked(near.after, near.rim, box_of(near.rim))
+
+
+def _ending_edges(near, seen):
     """The box of the places where strong edges of the ground come up to the rim and do not go on behind it; None where too few do."""
-    box = box_of(near.rim)
-    seen = _fill._Looked(near.after, near.rim, box)
-    strong = seen.arrive['step'] >= seen.long
+    box, strong = box_of(near.rim), seen.arrive['step'] >= seen.long
     if not strong.any():
         return None
     x, y, along, over, by = (seen.arrive[name][strong] for name in ('x', 'y', 'along', 'over', 'by'))
@@ -177,7 +181,11 @@ def fill(before, after, mask, stays=None):
         faults.append(Fault('step', f'The edge of the filled place shows{at(near.own(box))}: it is {than} the ground right beside it.', near.own(box), up_to_1(times / 6)))
     if thin:
         faults.append(Fault('line', f'A thin line is left along the rim of the filled place{at(near.own(thin))}: take a little more around it into the mask.', near.own(thin), 0.8))
-    ends = _ending_edges(near)
+    edges = _edges(near)
+    broken = None if any(one.kind == 'edge' for one in own.faults) else _fill._broken_edge(edges)
+    if broken:
+        faults.append(Fault('edge', f'A long edge of the ground breaks off in the filled place{at(near.own(broken))}: carry it on through there.', near.own(broken)))
+    ends = None if broken else _ending_edges(near, edges)
     if ends:
         faults.append(Fault('ends', f'Lines of the ground end at the rim of the filled place{at(near.own(ends))}: carry them on through there.', near.own(ends), 0.8))
     again = next((box for box in (repeated(near.after, place) for place in places[:1]) if box), None)

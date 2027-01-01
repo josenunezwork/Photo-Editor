@@ -7,7 +7,7 @@ import numpy as np
 
 from . import edges, groundfill, left_over, selfcheck, shades
 from .asked import asked, made, packed, picture_of
-from .check._cleared import is_calm
+from .check._cleared import is_plain
 from .pictures import mask as held
 from .pictures import picture
 from .told import WrongCall, told
@@ -114,7 +114,7 @@ class _Place:
 
     def _is_drawn(self):
         """Whether the fill model of the app drew the place by itself (groundfill.py). That is a try like the first one, and goes through the same looks."""
-        made = None if is_calm(self.img, self.mask) else groundfill.filled(self.ground, self.mask)
+        made = None if is_plain(self.img, self.mask) else groundfill.filled(self.ground, self.mask)
         if not made:
             return False
         value, _ = asked('judge', {}, [self.ground, packed(self.mask, self.mask.shape), made.out])
@@ -147,11 +147,12 @@ class _Place:
         return _Try(out, how, HINTS[value['larger']] if how and how != LIGHT else '', doubts, weight)
 
     def _is_lit_beside(self, out):
-        """Whether the ground beside the thing got a light that an eye can tell from the one it had."""
+        """Whether the ground beside the thing got a light that an eye can tell from the one it had. Light lies over a whole piece of it: where a joint of a wall was wiped away there is none."""
         x, y, wide, high = cv2.boundingRect(self.rim.astype(np.uint8))
         over = 2 * max(2, round(0.02 * max(wide, high))) + 1
-        more = cv2.blur(out[..., :3].mean(axis=-1, dtype=np.float32) - self.img[..., :3].mean(axis=-1, dtype=np.float32), (over, over))
-        return bool((np.abs(more)[cv2.dilate(self.rim.astype(np.uint8), np.ones((over, over), np.uint8)) == 0] > FAINT).any())
+        more = np.abs(out[..., :3].mean(axis=-1, dtype=np.float32) - self.img[..., :3].mean(axis=-1, dtype=np.float32))
+        is_more = cv2.medianBlur((more > FAINT).astype(np.uint8), over)
+        return bool(is_more[cv2.dilate(self.rim.astype(np.uint8), np.ones((over, over), np.uint8)) == 0].any())
 
     def _only_beside(self, out):
         """What changed far from the thing stays as it was in the photo, for a shadow hangs on its thing; and so does whatever else stands there."""
