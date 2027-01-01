@@ -106,6 +106,25 @@ say(dark=[sides(page(), one, place) for one in ways], layer=[layer[..., 3][:, 80
     expect(said.layer[2]).toBe(0);
   });
 
+  it('gives a cut-out its shadow however it was cropped, and none to a thing that its photo really cuts off', async () => {
+    const said = await facts<{ dark: number[]; why: string[]; cutOff: [boolean, string] }>(`
+x0, y0, x1, y1 = thing.box; whole = np.array(thing); parts = {'to its box': np.s_[y0:y1, x0:x1], 'room above': np.s_[y0 - 9:y1, x0:x1], 'room at the sides': np.s_[y0:y1, x0 - 9:x1 + 9], 'room everywhere but below': np.s_[y0 - 9:y1, x0 - 9:x1 + 9]}
+made = [cg.shadow(whole[part].copy(), ground=page(500, 700), at=(200, 150)) for part in parts.values()]
+half = bowl[:y1 - 40].copy(); cut = cg.cutout(half, mask=thing.mask[:y1 - 40]); below = cg.shadow(np.array(cut), ground=page(500, 700), at=(200, 150))
+say(dark=[off(one, page(500, 700))[150 + y1 - y0 + 3:].max() for one in made], why=[one.why for one in made], cutOff=(below.ok, below.why))`);
+    for (const dark of said.dark) expect(dark).toBeGreaterThan(10);
+    for (const why of said.why) expect(why).not.toContain('ends at the foot');
+    expect(said.cutOff).toEqual([false, expect.stringContaining('ends at the foot')]);
+  });
+
+  it('checks a cut-out that was made by hand and comes alone', async () => {
+    const said = await facts<{ ok: boolean[]; why: string }>(`
+mask = cv2.dilate(thing.mask, np.ones((15, 15))); by_hand = np.dstack([bowl[..., :3], np.rint(mask * 255).astype(np.uint8)])
+bad, good = cg.shadow(by_hand, ground=page(500, 700), at=(200, 150)), cg.shadow(np.array(thing), ground=page(500, 700), at=(200, 150)); say(ok=[bad.ok, good.ok], why=bad.why)`);
+    expect(said.ok).toEqual([false, true]);
+    expect(said.why).toContain('edge of the photo');
+  });
+
   it('has nothing against a good cut-out that lies on a clear page of its own, and is told where a mask runs off the edge in a photo', async () => {
     const said = await facts<{ ok: boolean[]; why: string[]; moved: number }>(`
 x0, y0, x1, y1 = thing.box; square = np.zeros((500, 500, 4), np.uint8); square[150:150 + y1 - y0, 130:130 + x1 - x0] = np.asarray(thing)[y0:y1, x0:x1]
@@ -177,6 +196,30 @@ say(ok=[first.ok, second.ok, mirrored.ok], why=second.why, dark=[sides(first, on
     expect(said.why).toMatch(/from the right.*from the left.*Mirror one/u);
     for (const [left, right] of said.dark) expect(right).toBeGreaterThan(left! * 1.3);
     expect(steps.map(({ certain, check, tool }) => [tool, check, certain])).toEqual([['shadow', 'light', true]]);
+  });
+
+  it('knows from where the light comes on a ground it made whatever a program did with the picture since, and so no two shadows fall apart untold', async () => {
+    const said = await facts<{ names: string[]; right: boolean[]; ok: boolean[] }>(`
+from PIL import Image, ImageDraw
+def worded(img): made = Image.fromarray(np.asarray(img)); ImageDraw.Draw(made).text((300, 20), 'Two', fill=(0, 0, 0, 255)); return np.array(made)
+def drawn_on(img): img[10:20, 300:400, :3] = 0; return img
+def saved(img): cg.save(img, 'between.png'); return cg.open('between.png')
+ways = {'as it came': lambda img: img, 'copied': lambda img: img.copy(), 'an array': np.array, 'a third thing laid on it': lambda img: cg.lay(runner, img, at=(360, 10), scale=0.3), 'words on it': worded, 'drawn on': drawn_on,
+        'saved and opened': saved, 'made lighter': lambda img: np.dstack([np.clip(img[..., :3] * 1.03 + 4, 0, 255).astype(np.uint8), img[..., 3]]), 'made warmer': lambda img: np.clip(img * (0.97, 0.9, 0.75, 1), 0, 255).astype(np.uint8)}
+wide, right, ok = thing.box[2] - thing.box[0], [], []
+for way in ways.values():
+    ground = way(cg.shadow(lamp, other, ground=page(500, 1000), at=(120, 90))); made = cg.shadow(bowl, thing, ground=ground, at=(600, 290)); dark = sides(ground, made, (600, 290, 600 + wide, 0)); right.append(dark[1] > dark[0] * 1.5); ok.append(made.ok)
+say(names=list(ways), right=right, ok=ok)`);
+    expect(Object.fromEntries(said.names.map((name, n) => [name, [said.right[n], said.ok[n]]]))).toEqual(Object.fromEntries(said.names.map((name) => [name, [true, false]])));
+  });
+
+  it('says it where the light of the ground is not known, and nothing of it on an empty one', async () => {
+    const said = await facts<{ why: string[]; ok: boolean[] }>(`
+strange = page(500, 1000); strange[300:440, 120:300, :3] = (60, 90, 120); cv2.ellipse(strange, (330, 436), (90, 14), 0, 0, 360, (150, 140, 130, 255), -1); lighter = np.linspace(200, 250, 1000).astype(np.uint8)[None, :, None] * np.ones((500, 1, 3), np.uint8)
+made = [cg.shadow(thing, ground=ground, at=(600, 290), **how) for ground, how in ((strange, {}), (strange, dict(kind='contact')), (page(500, 1000), {}), (lighter, {}))]
+say(why=[one.why for one in made], ok=[one.ok for one in made])`);
+    expect(said.why.map((why) => why.includes('light of the ground itself is not known'))).toEqual([true, false, false, false]);
+    expect(said.ok).toEqual([true, true, true, true]);
   });
 
   it('is not certain of two lights where only the look of a thing tells its own, for that may have two colors', async () => {

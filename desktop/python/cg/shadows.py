@@ -5,9 +5,10 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from . import selfcheck
+from . import lit_grounds, selfcheck
 from .asked import asked, color_of, made, number, number_or_none, packed, spot
 from .edges import box_of
+from .known_cuts import is_cut_off
 from .laying import _mixed, lay
 from .pictures import mask as held
 from .pictures import picture
@@ -16,7 +17,7 @@ from .told import WrongCall, told
 
 KINDS = ('own', 'contact', 'floor', 'wall')
 ALL_ROUND = 8
-"""Pixels of free room that a thing gets which fills its whole picture. A photo that ends at a foot hides it; a cut-out that was cropped does not."""
+"""Pixels of free room that a cut-out gets which was cropped at its foot. Only a photo that ends there hides the foot."""
 FADES = 0.05
 """Where its photo ends a shadow would end in a straight line, so it runs out over this share of the shorter side."""
 ONE_SIDE = 0.35
@@ -32,7 +33,7 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     The usual way to set a thing on a new ground: a shadow drawn by hand looks pasted. at and scale are those of cg.lay; ground is a picture or a color, and what comes back is the ground for the next thing.
     img is the photo that the thing stands in. What cg.cutout gave remembers it: cg.shadow(cut, ground=page) is enough. A cut-out that was turned, mirrored or laid on a clear page goes in alone, too.
     Several things: a call for each, on what the last one gave, and the same kind for all. One call with a clear page on which they all lie does as well, unless one touches another: two that touch count as one thing.
-    Each shadow begins at the foot of its own thing, and all fall to one side.
+    Each shadow begins at the foot of its own thing. On what cg.shadow gave all fall to one side, also when more was laid or written on it since. Of another ground it does not know the light, and .why says so.
     Two things that are lit from two sides never look like one photo: mirror one first, photo[:, ::-1] and cut[:, ::-1], unless words are on it. .ok and .why say it, and .why from where the light comes.
     Without ground -> the shadow alone, as a layer: black, see-through, as large as img.
     kind: "floor"; "wall" for what hangs on one; "contact", only where it touches the ground; "own", the one in the photo, often faint, or cg.NothingFound is raised. Without a kind it is "floor", but what floats in its photo floats here, too, while it is alone.
@@ -52,12 +53,14 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
         raise WrongCall(f'scale must be a number from 0 to 64, not {scale!r}.')
     if mask is None and _is_whole(img):
         raise WrongCall('nothing of this picture is see-through, so it is not told what throws the shadow. Give the cut-out, too: cg.shadow(photo, cg.cutout(photo), ground=page).')
-    size, is_checked = img.shape[:2], mask is None or getattr(mask, 'is_soft', None) is not None
+    size, is_checked = img.shape[:2], getattr(given if mask is None else mask, 'is_soft', None) is not None
     cut, cover = (given, img[..., 3] / np.float32(255)) if mask is None else _cut_of(img, mask, size)
     box = box_of(cover)
     if not box:
         raise WrongCall('mask is empty: no pixel of it is half covered or more.')
-    (lit_before, was_seen), before, ground = getattr(ground, 'lit_from', None) or (None, False), getattr(ground, 'holds', None), _ground_of(ground, size)
+    ground = _ground_of(ground, size)
+    known = None if ground is None else lit_grounds.of(ground)
+    lit_before, was_seen, before = (known.lit_from, known.is_seen, known.holds) if known else (None, False, None)
     if ground is not None and at is None and (scale != 1 or ground.shape[:2] != size):
         raise WrongCall('say at=(x, y), too: where on the ground the upper left corner of the thing comes to lie. Without it the thing stays where it stood in its photo, as large as it is there.')
     if at is not None and scale == 1 and ground.shape[:2] == size and not any(spot(at)):
@@ -94,10 +97,12 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
         is_fine = bool(out.ok) and (dark is not None or is_at_edge)
         said = [out.why, '' if dark is None and is_at_edge else told_so['why'] if dark is not None else f'{told_so["why"]} Let it end at the lower edge of the new ground, too, or take another photo.']
         doubts += [] if is_checked else selfcheck.rim(img, cover, False)
+        now = lit_grounds.Ground(lit_before, was_seen, before or laid) if lit_before else lit_grounds.Ground(lit, is_seen, before or laid)
+        lit_grounds.remember(ground, out, now)
+        if known is None and now.lit_from and kind != 'contact' and not lit_grounds.is_plain(ground):
+            said.append(f'The light of the ground itself is not known: look whether other shadows on it fall to the {_far_from(now.lit_from)}, too, or say to_right.')
     selfcheck.tell('shadow', doubts, img if ground is None or out.shape != ground.shape else ground, out)
-    out = made(np.asarray(out), is_fine and not doubts, selfcheck.said(doubts, ' '.join(filter(None, said))), 'shadow')
-    out.lit_from, out.holds = (lit_before, was_seen) if lit_before else (lit, is_seen), before or laid
-    return out
+    return made(np.asarray(out), is_fine and not doubts, selfcheck.said(doubts, ' '.join(filter(None, said))), 'shadow')
 
 
 def _is_whole(value):
@@ -142,7 +147,7 @@ def _dark(img, cover, kind, how):
     """How dark the ground gets, 0 to 1, with its corner in the pixels of img, and what the tool says of the light; None for a thing without a foot in its photo."""
     height, width = cover.shape
     room = 0
-    if not _is_whole(img) and min((one > 0.5).any() for one in (cover[0], cover[-1], cover[:, 0], cover[:, -1])):
+    if (cover[-1] > 0.5).any() and not _is_whole(img) and not is_cut_off(img):
         room = ALL_ROUND
         img, cover = np.pad(img, ((room, room), (room, room), (0, 0))), np.pad(cover, room)
         height, width = cover.shape
@@ -170,6 +175,10 @@ def _dark(img, cover, kind, how):
 def _lit_from(told_so, asked_for):
     way = told_so['toRight'] if asked_for is None else asked_for
     return None if not way or abs(way) < ONE_SIDE * 0.8 else 'left' if way > 0 else 'right'
+
+
+def _far_from(side):
+    return 'left' if side == 'right' else 'right'
 
 
 def _run_out(layer, left, top, height, width):
