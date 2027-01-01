@@ -1,4 +1,4 @@
-# The print of a thing outlives its new color, or is told as lost
+# ADR 2346 — The print of a thing outlives its new color, or is told as lost
 
 Status: proposed (1 January 2027)
 
