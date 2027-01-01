@@ -3,7 +3,7 @@
  * the page and what was said are read again from the provider's memory, and old pictures leave the conversation several at a time.
  */
 import type { Pixels } from '@/lib/automation/askChain/types';
-import { KEY_PRICES, mostTokensIn, pictureTokens } from '@/lib/automation/askWay/askWay';
+import { KEY_PRICES, mostTokensIn, pictureTokens, TALK_LETTERS } from '@/lib/automation/askWay/askWay';
 
 export type DeskModel = 'small' | 'large' | 'lead';
 export interface Tool { readonly name: string; readonly description: string; readonly input_schema: Readonly<Record<string, unknown>> }
@@ -43,9 +43,9 @@ const shortBlock = (block: Block): Block => {
 };
 
 /** Rather too many than too few. */
-const tokensIn = (turn: Turn): number => (turn.by === 'model' ? mostTokensIn(JSON.stringify(turn.blocks), []) : mostTokensIn(partsOf(turn).map((one) => (one.is === 'words' ? one.text : '')).join('\n'), partsOf(turn).flatMap((one) => (one.is === 'picture' ? [pictureTokens(one.pixels)] : []))));
+const tokensIn = (turn: Turn): number => (turn.by === 'model' ? mostTokensIn(JSON.stringify(turn.blocks), [], TALK_LETTERS) : mostTokensIn(partsOf(turn).map((one) => (one.is === 'words' ? one.text : '')).join('\n'), partsOf(turn).flatMap((one) => (one.is === 'picture' ? [pictureTokens(one.pixels)] : [])), TALK_LETTERS));
 /** The tokens a talk may take beside its page and tools: a question to the small model that is longer than its table says costs five times as much, all of it. */
-export const roomFor = (model: DeskModel, page: string, tools: readonly Tool[]): number => (model === 'small' ? KEY_PRICES['claude-haiku-5-5'].long.past - mostTokensIn(page + JSON.stringify(tools), []) : Infinity);
+export const roomFor = (model: DeskModel, page: string, tools: readonly Tool[]): number => (model === 'small' ? KEY_PRICES['claude-haiku-5-5'].long.past - mostTokensIn(page + JSON.stringify(tools), [], TALK_LETTERS) : Infinity);
 
 /** `isNew`: whoever is asked next has read nothing of it. `room`: more tokens than this it must not be. */
 export function withoutOld(turns: readonly Turn[], isNew = false, room = Infinity): readonly Turn[] {

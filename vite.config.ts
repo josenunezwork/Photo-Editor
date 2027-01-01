@@ -470,6 +470,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     ['menu-rare-desktop-runs', 'src/ui/projects/away/keptFileRecords.ts'],
     ['menu-rare-desktop-runs', 'src/ui/projects/away/reshotPorts.ts'],
     ['menu-rare-schedule-start', 'src/ui/projects/away/unattendedRun.ts'],
+    ['menu-rare-ask-set-once', 'src/lib/pixelOps/squaresAlike.ts'],
     ['mask-reuse', 'src/ui/dialogs/layerMaskReviewConfirm.ts'],
     ['recorded-leaf', 'src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts'],
     ['agent-preparation-shared', 'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts'],

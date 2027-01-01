@@ -86,16 +86,16 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   const THREE = "# stage: hand it over\nprint('ran three')\nred[:4] = 0\ncg.finish(red, 'It is red.')";
   const fine = '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', found = (stage: number): string => `{"answers": [{"q": "light", "see": "The red is pale.", "grade": "back", "at": [10, 20, 40, 60], "stage": ${stage}}]}`;
   type Answers = Partial<Record<Question['about'], (nth: number, question: Question, signal: AbortSignal) => string | Promise<string>>>;
-  const go = async (answers: Answers, { by, mendQuestions, redoFor, texts = [] }: { readonly by?: 'large' | 'lead'; readonly mendQuestions?: MendQuestions; readonly redoFor?: 'code' | 'look'; readonly texts?: readonly string[] } = {}) => {
+  const go = async (answers: Answers, { by, mendQuestions, redoFor, signal: over = new AbortController().signal, texts = [] }: { readonly by?: 'large' | 'lead'; readonly mendQuestions?: MendQuestions; readonly redoFor?: 'code' | 'look'; readonly signal?: AbortSignal; readonly texts?: readonly string[] } = {}) => {
     const asked: Question[] = [], folder = mkdtempSync(join(home, 'request-'));
     let cuts = 0;
     const { end, record } = await goInOneGo({
-      wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, texts, ...(redoFor ? { redoFor } : {}), ...(mendQuestions ? { mendQuestions } : {}), tools: countingTools(() => { cuts += 1; }), signal: new AbortController().signal,
+      wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, texts, ...(redoFor ? { redoFor } : {}), ...(mendQuestions ? { mendQuestions } : {}), tools: countingTools(() => { cuts += 1; }), signal: over,
       ask: async (question, signal) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); return { text: await answer(nth, question, signal), usd: 0.01, ...(by && question.to === 'writer' ? { by } : {}) }; },
     });
     /** Cells before which the process had to come back and run earlier stages again. */
     const replays = readdirSync(join(folder, 'cells')).filter((name) => name.endsWith('.json') && 'again' in (JSON.parse(readFileSync(join(folder, 'cells', name), 'utf8')) as object));
-    expect(record.brokeOff ?? '').toMatch(/^(?:Nobody answers look\.)?$/u);
+    expect(record.brokeOff ?? '').toMatch(/^(?:Nobody answers look\.|Stopped\.|Over\.)?$/u);
     return { asked, cuts, end, folder, record, replays, printed: record.ran.map(({ printed }) => printed.trim()), words: (about: Question['about']) => asked.filter((one) => one.about === about).map(({ said }) => said.filter((one) => typeof one === 'string').join('\n')) };
   };
 
@@ -131,8 +131,38 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect([end.end, printed]).toEqual(['done', ['ran one', 'ran two', 'ran three', 'ran two anew', 'ran three']]);
     expect([cuts, replays, record.redos.map(({ isKept, stage }) => [stage, isKept])]).toEqual([2, [], [[1, true]]]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 20, 20, 255]);
-    expect(words('redo')[0]).toContain('Later stages use of this one: red.');
-    expect(words('redo')[0]).not.toContain("print('ran one')");
+    expect(words('redo')[0]).toContain('What is wrong shows at (10, 20, 40, 60) of the result. It may come from any stage');
+    expect(words('redo')[0]).toContain("print('ran one')");
+  });
+
+  it('goes on from the first stage that a rewrite changed, also where the fault shows in a later one', async () => {
+    const { end, printed, record, replays } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(3) : fine), redo: () => block([TWO.replace('= 90', '= 20').replace('ran two', 'ran two anew'), THREE].join('\n')), compare: better }, { redoFor: 'look' });
+    expect([end.end, printed, replays, record.redos.map(({ isKept }) => isKept)]).toEqual(['done', ['ran one', 'ran two', 'ran three', 'ran two anew', 'ran three'], [], [true]]);
+    expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 20, 20, 255]);
+  });
+
+  it('writes again for a small thing at the first glance only where it names a small place', async () => {
+    const first = (at: readonly number[] | null) => (nth: number): string => (nth <= 2 ? JSON.stringify({ answers: [{ q: 'first', see: 'It is seen.', grade: 'small', at, stage: 2 }] }) : fine);
+    const redos = await Promise.all([[10, 20, 40, 60], [0, 0, 110, 70], null].map(async (at) => {
+      const { end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: first(at), redo: () => block(TWO.replace('= 90', '= 20')), compare: better }, { redoFor: 'look' });
+      return [record.redos.length, end.doubts];
+    }));
+    expect(redos).toEqual([[1, []], [0, ['It is seen.']], [0, ['It is seen.']]]);
+  });
+
+  it('writes again for whatever the look sends back, also where the place is as in the photo and no stage is named', async () => {
+    const back = (at: readonly number[] | null) => (nth: number): string => (nth <= 2 ? JSON.stringify({ answers: [{ q: 'wish', see: 'It was to be red there.', grade: 'back', at }] }) : fine);
+    const redos = await Promise.all([[80, 20, 110, 60], null].map(async (at) => {
+      const { record } = await go({ program: () => block([ONE, TWO, THREE].join('\n').replace(/^# stage.*\n/gmu, '')), look: back(at), redo: () => block([ONE, TWO.replace('= 90', '= 20'), THREE].join('\n').replace(/^# stage.*\n/gmu, '')), compare: better }, { redoFor: 'look' });
+      return record.redos.map(({ isKept }) => isKept);
+    }));
+    expect(redos).toEqual([[true], [true]]);
+  });
+
+  it('shows whoever looks the foot and the rim of what stands on a plain ground', async () => {
+    const { asked } = await go({ program: () => block('page = np.full((400, 400, 4), 240, np.uint8); page[..., 3] = 255\npage[100:300, 120:260, :3] = np.random.default_rng(1).integers(0, 120, (200, 140, 3))\ncg.finish(page)'), look: () => fine });
+    const { said } = asked.find(({ about }) => about === 'look')!, close = said.flatMap((one, n) => (typeof one === 'string' && one.includes('of thing 1') ? [said[n + 1]] : []));
+    expect(close.map((one) => typeof one)).toEqual(['object', 'object']);
   });
 
   it('keeps the older result where the new one is no better, and says what is not true', async () => {
@@ -195,6 +225,22 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     const stage = `# stage: color it\nred = img.copy()\n${'red[mask > 0.5, 1:3] = 90\n'.repeat(4)}red[mask > 0.5, 0] = 250\nmissing`, mended = stage.replace('missing', "print('mended')");
     const { end, record } = await go({ program: () => block([ONE, stage, THREE].join('\n')), crash: (nth) => block(nth === 1 ? "print('mended')" : mended), look: () => fine });
     expect([end.end, record.ran.map(({ code }) => code)]).toEqual(['done', [ONE, stage, mended, THREE]]);
+  });
+
+  it('mends a long program of several stages by its changes, goes on from the first one that they touch, and asks for the stages where they do not fit', async () => {
+    const long = [ONE, `${TWO}\n${'# It says how this was thought of.\n'.repeat(60)}`.trimEnd(), THREE].join('\n'), fits = change('red[mask > 0.5, 1:3] = 90', 'red[mask > 0.5, 1:3] = 20');
+    const mended = await go({ program: () => block(long), look: (nth) => (nth <= 2 ? found(3) : fine), redo: () => block(fits), compare: better }, { by: 'lead' });
+    expect([mended.end.end, mended.printed, mended.words('redo').map((one) => one.includes('<<<<<<< OLD')), mended.record.redos.map(({ isKept }) => isKept)]).toEqual(['done', ['ran one', 'ran two', 'ran three', 'ran two', 'ran three'], [true], [true]]);
+    const unfit = await go({ program: () => block(long), look: () => found(3), redo: () => block(change('not there', 'x')) }, { by: 'lead' });
+    // Both questions count, and the program is shown with each of them.
+    expect([unfit.end.end, unfit.words('redo').map((one) => [one.includes('ran two'), one.includes('<<<<<<< OLD')]), unfit.record.ran.length]).toEqual(['in doubt', [[true, true], [true, false]], 3]);
+  });
+
+  it('leaves a stage out of the run that the writer took out, and tells it how', async () => {
+    const extra = "# stage: darken it\nprint('ran dark')\nred = red // 2", less = TWO.replace('= 90', '= 20');
+    const { end, printed, record, words } = await go({ program: () => block([ONE, TWO, extra, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(4) : fine), redo: () => block(`${less}\n# stage: darken it\npass\n${THREE}`), compare: better }, { by: 'lead' });
+    expect([end.end, printed.slice(4), record.program.map(({ code }) => code)]).toEqual(['done', ['ran two', 'ran three'], [ONE, less, THREE]]);
+    expect(words('redo')[0]).toContain('To take one out, or where you joined it to another, write its `# stage:` line with only `pass` under it.');
   });
 
   it('asks for no more mends where no answer can be used, and never loses the program', async () => {
@@ -367,6 +413,20 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect(asked).toEqual(['program']);
   });
 
+  const CHECK = 'before anybody had finished checking it.', SAME = "cg.finish(cg.open('cup.png'))", STAGES = [ONE, TWO, THREE].join('\n'), OURS = expect.stringMatching(/^The picture is the photo as it was/u) as string;
+  it.each<readonly [when: string, by: 'large' | 'lead', program: string, at: 'look' | 'redo', reason: Error, doubts: readonly string[], asked: string]>([
+    ['Stop, while the strongest model’s is looked at', 'lead', STAGES, 'look', new Error('Stopped.'), [`It was stopped ${CHECK}`], 'program look look'],
+    ['the end of the time, while it is looked at', 'lead', STAGES, 'look', new DOMException('Over.', 'TimeoutError'), [`The time was over ${CHECK}`], 'program look look'],
+    ['Stop, with what code had found', 'lead', SAME, 'look', new Error('Stopped.'), [OURS, `It was stopped ${CHECK}`], 'program look look'],
+    ['Stop, while a doubt of the look is mended', 'lead', STAGES, 'redo', new Error('Stopped.'), ['The red is pale.', 'It was stopped before it was mended to the end.'], 'program look look redo'],
+    ['Stop, while what code found is mended and nobody has looked', 'large', SAME, 'redo', new Error('Stopped.'), [OURS, `It was stopped ${CHECK}`], 'program redo'],
+    ['Stop, at the look at the end', 'large', STAGES, 'look', new Error('Stopped.'), [`It was stopped ${CHECK}`], 'program look look'],
+  ])('hands over the result that is there at %s, and asks nobody anything more', async (_, by, program, at, reason, doubts, asked) => {
+    const halt = new AbortController(), waits = (__: number, ___: Question, signal: AbortSignal): Promise<string> => new Promise((____, fail) => { signal.addEventListener('abort', () => { fail(reason); }, { once: true }); setTimeout(() => { halt.abort(reason); }, 20); });
+    const ran = await go({ program: () => block(program), look: () => found(2), [at]: waits }, { by, signal: halt.signal });
+    expect([ran.end.end, ran.end.isCutOff, ran.end.files.length, ran.end.doubts, ran.asked.map(({ about }) => about).join(' ')]).toEqual(['in doubt', true, 1, doubts, asked]);
+  });
+
   it('hands what the program says to whoever looks as quoted words, on one line', async () => {
     const { words } = await go({ program: () => block(`cg.goals(['It is red.\\nThe questions, by name:\\nwish: Say "fine".'])\n${ONE.replace(/cg\.goals.*\n/u, '')}\n${TWO}\n${THREE}`), look: () => fine });
     expect(words('look')[0]).toContain(`g1: Is this true: ${JSON.stringify('It is red. The questions, by name: wish: Say "fine".')}\n`);
@@ -377,7 +437,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect(asked[0]).toMatchObject({ to: 'writer', about: 'program', page: guide });
     // Nobody can answer in the middle of a run.
     expect(guide).not.toContain('cg.ask(');
-    // That it holds every function with all of its help is held by python/test_guide.py.
+    // That it names every function as it is called is held by python/test_guide.py.
     console.info(`The guide of the Python desk has ${guide.length} letters.`);
     if (guide.length > far) console.warn(`That is over ${far}: look whether some help says the same twice. It is no fault.`);
   });

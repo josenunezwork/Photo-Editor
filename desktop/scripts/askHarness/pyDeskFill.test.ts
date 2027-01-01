@@ -1,0 +1,79 @@
+/** The ways in which the app fills a place for cg.clear, called as the desk calls them: boards with dark joints, and a blue block on them. Which way is believed: python/test_clearing.py. */
+import { expect, it } from 'vitest';
+
+import type { DeskPicture } from '../pydesk/deskToolsPort';
+import type { DeskLargeFill } from './deskLargeFill';
+import { clearTool } from './pyDeskFill';
+
+const WIDE = 400, HIGH = 300, LEFT = 150, TOP = 90, RIGHT = 230, BOTTOM = 190, BOARD = 34;
+const isIn = (x: number, y: number): boolean => x >= LEFT && x < RIGHT && y >= TOP && y < BOTTOM;
+/** Light and dark boards from left to right, each with its own grain. */
+const ground = (x: number, y: number): number[] => { const board = Math.floor(y / BOARD), grain = (x * 31 + y * 17 + board * 7) % 13 - 6 + 5 * Math.sin(x / 9 + board * 2), tone = y % BOARD < 3 ? 60 : 150 + (board * 53) % 40; return [tone + grain, tone * 0.78 + grain, tone * 0.55 + grain]; };
+const painted = (color: (x: number, y: number) => readonly number[]): DeskPicture => { const data = new Uint8ClampedArray(WIDE * HIGH * 4); for (let p = 0; p < WIDE * HIGH; p += 1) data.set([...color(p % WIDE, Math.floor(p / WIDE)), 255], p * 4); return { width: WIDE, height: HIGH, data }; };
+const photo = painted((x, y) => (isIn(x, y) ? [40, 70, 170] : ground(x, y))), bare = painted(ground);
+const masked = (goes: (x: number, y: number) => boolean): DeskPicture => { const data = new Uint8ClampedArray(WIDE * HIGH); for (let p = 0; p < data.length; p += 1) if (goes(p % WIDE, Math.floor(p / WIDE))) data[p] = 255; return { width: WIDE / 4, height: HIGH, data }; };
+const mask = masked(isIn);
+
+/** A large fill model that answers as the test wants it, and how often it was asked. */
+const model = (draw: DeskLargeFill['draw'] | null): DeskLargeFill & { asked: number } => ({ asked: 0, isHere: () => draw !== null, draw(view) { this.asked += 1; return draw ? draw(view) : Promise.reject(new Error('Not asked.')); } });
+type Way = 'even' | 'around' | 'light' | 'exact';
+interface Said { readonly isFilled: boolean; readonly against: { readonly why: string; readonly at: readonly number[] | null } | null; readonly larger: string }
+const fill = async (way: Way, large: DeskLargeFill = model(null), of = photo, goes = mask): Promise<Said & { readonly made: Uint8Array | undefined; readonly isPassing: boolean | undefined; readonly args: object }> => {
+  const asked = clearTool(large)({ way }, [of, goes])!, { blocks: [made], isPassing, value } = await asked.make([of, goes], new AbortController().signal);
+  return { ...value as unknown as Said, made, isPassing, args: asked.args };
+};
+/** How far the place is from the ground that lies there in truth, against a place filled with the mean color of the ground. */
+const off = (made: Uint8Array): number => {
+  let own = 0, plain = 0;
+  for (let y = TOP; y < BOTTOM; y += 1) for (let x = LEFT; x < RIGHT; x += 1) { const at = (y * WIDE + x) * 4; own += Math.abs(made[at]! - bare.data[at]!); plain += Math.abs(155 - bare.data[at]!); }
+  return own / plain;
+};
+const farthest = (made: Uint8Array, of = photo): number => { let most = 0; for (let p = 0; p < WIDE * HIGH; p += 1) if ([0, 1, 2, 3].some((c) => made[p * 4 + c] !== of.data[p * 4 + c])) { const x = p % WIDE, y = Math.floor(p / WIDE); most = Math.max(most, LEFT - x, x - RIGHT + 1, TOP - y, y - BOTTOM + 1); } return most; };
+
+it('goes on with boards and joints, and has no even way there', async () => {
+  const [even, around, exact] = [await fill('even'), await fill('around'), await fill('exact')];
+  expect([even.isFilled, even.made]).toEqual([false, undefined]);
+  for (const { against, larger, made } of [around, exact]) expect([against, larger, off(made!) < 0.5]).toEqual([null, 'lacking', true]);
+});
+
+it('changes nothing farther than four pixels from the mask, also where the thing glows past that', async () => {
+  const glow = painted((x, y) => { const far = Math.max(LEFT - x, x - RIGHT + 1, TOP - y, y - BOTTOM + 1, 0), share = Math.max(0, 1 - far / 16); return ground(x, y).map((one, c) => one * (1 - share) + [40, 70, 170][c]! * share); });
+  for (const of of [photo, glow]) expect([farthest((await fill('exact', model(null), of)).made!, of), farthest((await fill('light', model(null), of)).made!, of)]).toEqual([4, expect.any(Number) as number]);
+  expect(farthest((await fill('light', model(null), glow)).made!, glow)).toBeLessThanOrEqual(4);
+  // On a smooth wall the fill takes a strip of the thing along that the mask left out; here the mask says what goes.
+  const wall = painted((x, y) => (isIn(x, y) || (x >= LEFT - 12 && x < LEFT && y >= TOP && y < BOTTOM) ? [40, 70, 170] : [190, 180, 168].map((one) => one + 0.04 * x - 0.03 * y)));
+  expect(farthest((await fill('exact', model(null), wall)).made!, wall)).toBe(4);
+});
+
+it('gives a filling that shows, and says what speaks against it and where', async () => {
+  // The corner of four fields lies under the block: nothing around it says how they meet.
+  const fields = painted((x, y) => { const tone = ((Math.floor(x / 37) + Math.floor(y / 41)) % 2 ? 210 : 70) + (x * 31 + y * 17) % 13 - 6; return isIn(x, y) ? [40, 70, 170] : [tone, tone * 0.8, tone * 0.6]; });
+  for (const way of ['around', 'exact'] as const) {
+    const { against, isFilled } = await fill(way, model(null), fields), [left, top, right, bottom] = against?.at ?? [];
+    expect([isFilled, against?.why]).toEqual([true, 'a patch shows that fits nothing beside it']);
+    expect([left! >= LEFT - 8, top! >= TOP - 8, right! <= RIGHT + 8, bottom! <= BOTTOM + 8]).toEqual([true, true, true, true]);
+  }
+});
+
+it('says where the light alone is laid that the pattern is missing', async () => {
+  const { against, made } = await fill('light');
+  expect(against?.why).toBe('the pattern of the ground is missing in it');
+  expect(off(made!)).toBeGreaterThan(0.5);
+});
+
+it('lets the large model draw where it is here, and keeps its own filling where that is the better one', async () => {
+  const without = await fill('exact'), pink = model((view) => Promise.resolve(Uint8ClampedArray.from(view, (_, at) => [230, 20, 200, 255][at % 4]!)));
+  const beside = await fill('exact', pink);
+  expect([pink.asked > 0, beside.larger, Buffer.compare(beside.made!, without.made!)]).toEqual([true, 'here', 0]);
+  expect(beside.args).not.toEqual(without.args);
+});
+
+it('asks a model that does not run once, goes on without it and says so', async () => {
+  // Two blocks are two views.
+  const other = (x: number, y: number): boolean => x >= 300 && x < 350 && y >= TOP && y < BOTTOM, both = (x: number, y: number): boolean => isIn(x, y) || other(x, y), two = painted((x, y) => (both(x, y) ? [40, 70, 170] : ground(x, y))), goes = masked(both);
+  const idle = model(() => Promise.resolve(null)), broken = model(() => Promise.reject(new Error('It is damaged.')));
+  const [without, , stuck] = [await fill('exact', model(null), two, goes), await fill('exact', idle, two, goes), await fill('exact', broken, two, goes)];
+  // Each time could take as long as the desk waits.
+  expect([idle.asked > 1, broken.asked]).toEqual([true, 1]);
+  expect([Buffer.compare(stuck.made!, without.made!), stuck.larger, stuck.isPassing, without.isPassing]).toEqual([0, 'stuck', true, false]);
+});

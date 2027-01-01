@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { failedHeavyFiles, onlyReportTimeouts, relatedHeavyTests } from '../test-heavy.mjs';
+import { failedHeavyFiles, heavyWorkers, onlyReportTimeouts, relatedHeavyTests } from '../test-heavy.mjs';
 import { pythonImports, referencedFiles, relatedScriptTests } from './relatedTests.mjs';
 
 const roots: string[] = [];
@@ -79,6 +79,11 @@ it('forgives a heavy run only when nothing but the report timeout went wrong', (
   expect(onlyReportTimeouts(run('2 passed | 1 skipped (3)', timeout))).toBe(true);
   expect(onlyReportTimeouts(run('2 passed (3)', timeout)), 'a file never reported').toBe(false);
   expect(onlyReportTimeouts('killed')).toBe(false);
+});
+
+it('runs four heavy tests at a time only where cores and memory allow', () => {
+  const gigabytes = 1024 ** 3;
+  expect([heavyWorkers(30, 96 * gigabytes), heavyWorkers(30, 48 * gigabytes), heavyWorkers(12, 96 * gigabytes)]).toEqual([4, 2, 2]);
 });
 
 it('blames the heavy files that failed or never reported', () => {

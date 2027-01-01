@@ -69,7 +69,7 @@ it('takes a shadow in bands for no logo, but lets no photo go for it whose outli
   const clean = drawn((x, y) => vase(x, y) ? WOOD : shade(x, y), vase);
   expect(findLogoSign(clean.raster, clean.alpha)).toBeNull();
   // A leather tag has a color of its own too, but it shades off.
-  const tagged = drawn((x, y) => Math.abs(x - 300) < 9 && Math.abs(y - 300) < 30 ? [150 + (y - 270), 90 + (y - 270), 50 + (y - 270) / 2] : vase(x, y) ? [60, 70, 96] : shade(x, y), vase);
+  const tagged = drawn((x, y) => Math.hypot((x - 300) / 10, (y - 300) / 30) < 1 ? [150 + (y - 270), 90 + (y - 270), 50 + (y - 270) / 2] : vase(x, y) ? [60, 70, 96] : shade(x, y), vase);
   expect(findLogoSign(tagged.raster, tagged.alpha)).toBeNull();
   const badge = (x: number, y: number) => Math.hypot(x - 200, y - 300) < 36, tone = (x: number): Color => x < 200 ? [60, 90, 210] : [230, 60, 130];
   const badged = drawn((x, y) => badge(x, y) ? tone(x) : vase(x, y) ? WOOD : shade(x, y), (x, y) => vase(x, y) || badge(x, y));

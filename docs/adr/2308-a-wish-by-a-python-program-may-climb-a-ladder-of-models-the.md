@@ -34,7 +34,7 @@ of its wrong results would go out as done. So the ladder comes with the numbers 
 - Nothing is sent before that yes, the question about easy or hard included.
 - Nothing is called done that nobody could look at. That nobody could is no reason to go up: the next result would not be seen either.
 - What a step made is not lost when a later one makes nothing, makes something worse, breaks off, or is still at work when the 20 minutes of the run are over. The person gets it, with what speaks against it, and the step that was cut off stands
-  in the record with its seconds. Only the person's own Stop ends all.
+  in the record with its seconds. So it is at the person's own Stop, and no larger model is asked after it.
 
 **What was measured, and what it is worth.**
 - **Easy or hard**, on saved wishes, each asked twice. The rule the app had (`hardKind`) calls 4 of 12 hard wishes hard, the question 11. The twelfth it takes for easy each time; its length would have told.

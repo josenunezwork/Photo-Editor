@@ -2,7 +2,9 @@
 import { readFile } from 'node:fs/promises';
 import type { Layer, LayerMaskData, PixelData, Psd } from 'ag-psd';
 
-import { NotForPerson, writeBytes } from './anewPicture';
+import { joinPsd, splitPsd, withWholePicture } from '@/lib/automation/programBox/kit/container';
+
+import { NotForPerson, writeBytes, WRITERS } from './anewPicture';
 
 /** Of a layer all that is seen of it and that a person can change. Not here: smart objects, which hold a file of their own, artboards, and what the reader only carries along. */
 const KEPT = ['name', 'nameSource', 'id', 'left', 'top', 'right', 'bottom', 'opacity', 'fillOpacity', 'blendMode', 'hidden', 'clipping', 'opened', 'transparencyProtected', 'protected', 'layerColor', 'knockout', 'blendClippendElements', 'blendInteriorElements',
@@ -29,16 +31,18 @@ export function writeLayeredAnew(path: string, isLarge: boolean, signal?: AbortS
   return mine;
 }
 async function writeOne(path: string, isLarge: boolean): Promise<readonly string[]> {
-  const { initializeCanvas, readPsd, writePsdUint8Array } = await import('ag-psd');
+  const { initializeCanvas, readPsd, writePsdUint8Array } = await WRITERS.layered();
   initializeCanvas(() => { throw new Error('There is no canvas here.'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4), colorSpace: 'srgb' }) as ImageData);
   let file: Psd;
   try { file = readPsd(await readFile(path), { useImageData: true, skipThumbnail: true, skipLinkedFilesData: true }); } catch (error) { throw new NotForPerson(`the app cannot read it as a layered file: ${error instanceof Error ? error.message : String(error)}`); }
   const { bitsPerChannel = 8, children = [], height, imageData, imageResources, width } = file, { gridAndGuidesInformation, resolutionInfo, versionInfo } = imageResources ?? {};
   try {
-    await writeBytes(path, writePsdUint8Array({
-      width, height, children: children.map(keptOf), ...(imageData ? { imageData: asBytes(imageData) } : {}),
+    const seen = imageData && asBytes(imageData), written = writePsdUint8Array({
+      width, height, children: children.map(keptOf), ...(seen ? { imageData: seen } : {}),
       imageResources: { ...(resolutionInfo ? { resolutionInfo } : {}), ...(gridAndGuidesInformation ? { gridAndGuidesInformation } : {}), ...(versionInfo ? { versionInfo: { hasRealMergedData: versionInfo.hasRealMergedData, writerName: 'Creative Gates', readerName: 'Adobe Photoshop', fileVersion: 1 } } : {}) },
-    }, { noBackground: true, psb: isLarge }));
+    }, { noBackground: true, psb: isLarge });
+    const parts = splitPsd(written), whole = withWholePicture(parts, seen?.data ?? new Uint8Array(0));
+    await writeBytes(path, whole === parts ? written : joinPsd(whole));
   } catch (error) {
     if (error instanceof NotForPerson || (error as NodeJS.ErrnoException).code) throw error;
     throw new NotForPerson(`the app cannot write it anew: ${error instanceof Error ? error.message : String(error)}`);

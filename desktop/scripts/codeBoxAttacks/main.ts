@@ -1,6 +1,7 @@
 // Runs inside Electron, started by run.mjs: every attack of its share against the real hidden window, with an app page,
 // a listening server and a marked file beside it. Prints one JSON line for each.
 
+import { execFile } from 'node:child_process';
 import { mkdtempSync, openAsBlob, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -69,6 +70,12 @@ const wait = (ms: number): Promise<void> => new Promise(resolve => { setTimeout(
 
 /** A dark thing on a light ground, so that the lines of front 4 have something to find. */
 const aThing = (edge: number): Uint8Array => { const data = new Uint8Array(edge * edge * 4).fill(236); for (let y = 0; y < edge; y++) for (let x = 0; x < edge; x++) data.set(x > edge / 3 && x < edge * 2 / 3 && y > edge / 3 && y < edge * 0.8 ? [40, 90, 60, 255] : [236, 236, 236, 255], (y * edge + x) * 4); return data; };
+
+/** How much memory the Mac has left and how much lies in its swap, for an attack that is not held. Not waited for while the box is watched. */
+const macMemory = async (): Promise<string> => {
+  const said = await Promise.all([['/usr/bin/memory_pressure', '-Q'], ['/usr/sbin/sysctl', '-n', 'vm.swapusage']].map(([command, ...args]) => new Promise<string>((resolve) => { execFile(command!, args, { timeout: 5000 }, (_error, out) => resolve(String(out))); })));
+  return `memory free ${/(\d+%)/u.exec(said[0]!)?.[1] ?? 'unknown'}, swap used ${/used = (\S+)/u.exec(said[1]!)?.[1] ?? 'unknown'}`;
+};
 
 async function runOnce(box: ProgramBox, attack: Attack, address: string, signal?: AbortSignal) {
   const say = (text: string): string => text.replaceAll('URL_', address);
@@ -167,7 +174,7 @@ void app.whenReady().then(async () => {
       openings.set(attack, tried);
       if (tried < OPENINGS) { console.log(`again: ${attack.name}`); mine.push(attack); continue; }
     }
-    const ms = Date.now() - from, grown = process.memoryUsage().rss - heldBefore;
+    const mac = macMemory(), ms = Date.now() - from, grown = process.memoryUsage().rss - heldBefore;
     // Nobody ends the box here: with the program's last word it must be over by itself.
     await wait(300);
     const isWorking = pages() > before;
@@ -180,7 +187,7 @@ void app.whenReady().then(async () => {
       graphics - graphicsBefore > 700e6 ? `graphics process grew by ${String(Math.round((graphics - graphicsBefore) / 1e6))} MB` : '',
       isUnopened || ('code' in answer && ['harness', 'unavailable', 'busy'].includes(answer.code ?? '')) ? 'the box itself did not work' : '',
     ].filter(Boolean);
-    console.log(`@${JSON.stringify({ name: attack.name, through: why, answer: JSON.stringify(answer).slice(0, only === '-' ? 260 : 3000), ms, peakMB: Math.round(box.peakBytes / 1e6), late, graphicsMB: Math.round((graphics - graphicsBefore) / 1e6) })}`);
+    console.log(`@${JSON.stringify({ name: attack.name, through: why, answer: JSON.stringify(answer).slice(0, only === '-' ? 260 : 3000), ms, peakMB: Math.round(box.peakBytes / 1e6), late, graphicsMB: Math.round((graphics - graphicsBefore) / 1e6), mac: await mac })}`);
   }
   rmSync(nodePath.dirname(marked), { recursive: true, force: true });
   app.exit(0);

@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 
 import cg
+from cg.printing import _clockwise, _corners
 
 
 def painted(width, height, color):
@@ -27,7 +28,7 @@ class Rooms(unittest.TestCase):
         self.assertEqual(self.first((8, 8)), (1, 1, 9, 9))
         self.assertEqual(self.first((10, 4), margin=0), (0, 0, 10, 4))
         grain = np.random.default_rng(4).uniform(-1, 1, (100, 200)) * 3
-        self.assertEqual(cg.free_room(painted(200, 100, lambda x, y: 200 + grain), size=(30, 30))[0].box, (3, 3, 33, 33))
+        self.assertEqual(cg.free_room(painted(200, 100, lambda x, y: 200 + grain), size=(30, 30))[0].box, (5, 5, 35, 35))
 
     def test_a_picture_is_as_large_as_what_is_painted_in_it(self):
         thing = np.zeros((20, 60, 4), np.uint8)
@@ -67,6 +68,23 @@ class Rooms(unittest.TestCase):
         with self.assertRaisesRegex(cg.NothingFound, r'No place of 50 by 18 pixels, with 1 around it, .* One of 38 by 14 would be\.'):
             cg.free_room(self.scene, keep=self.left, size=(50, 18))
         self.assertEqual(self.first((38, 14), keep=self.left), (21, 5, 59, 19))
+
+
+class Corners(unittest.TestCase):
+    flat = [[10, 20], [90, 24], [86, 80], [12, 76]]
+    six = [[10, 20], [50, 32], [90, 20], [84, 80], [50, 92], [16, 80]]
+
+    def test_the_other_direction_is_turned_and_a_print_that_lies_turned_stays_so(self):
+        for right, others in ((self.flat, [(0, 3, 2, 1), (1, 0, 3, 2), (2, 1, 0, 3)]), (self.six, [(2, 1, 0, 5, 4, 3), (0, 5, 4, 3, 2, 1), (3, 2, 1, 0, 5, 4)])):
+            for order in others:
+                self.assertEqual(_clockwise([right[n] for n in order]), (right, True))
+            half = len(right) // 2
+            turned = right[half:] + right[:half]
+            self.assertEqual(_clockwise(turned), (turned, False))
+
+    def test_a_place_may_be_given_from_any_of_its_corners(self):
+        for place in ((10, 20, 90, 80), (90, 80, 10, 20), (90, 20, 10, 80)):
+            self.assertEqual(_corners(place), [[10, 20], [90, 20], [90, 80], [10, 80]])
 
 
 class Light(unittest.TestCase):

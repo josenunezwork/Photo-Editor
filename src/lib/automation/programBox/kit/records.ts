@@ -4,7 +4,7 @@ import { getLayerMaskImageData, initializeCanvas, writePsdUint8Array, type Layer
 
 import { readLayerPixels, readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
-import { joinPsd, LAYER_PARTS, splitPsd, type Block, type Channel, type LayerRecord, type PsdParts } from './container';
+import { joinPsd, LAYER_PARTS, splitPsd, withWholePicture, type Block, type Channel, type LayerRecord, type PsdParts } from './container';
 import { colorText, readColor, resize, type Picture } from './pictures';
 
 initializeCanvas(() => { throw new Error('No canvas here.'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) as ImageData);
@@ -126,7 +126,7 @@ export function makeParts(file: Pick<PsdParts, 'version' | 'width' | 'height'>, 
   const { height, version, width } = file, data = new Uint8ClampedArray(4);
   const psd: Psd = { width, height, ...content };
   if (!psd.imageData) { psd.width = 1; psd.height = 1; psd.imageData = { width: 1, height: 1, data }; }
-  return splitPsd(writePsdUint8Array(psd, { noBackground: true, generateThumbnail: false, psb: version === 2 }));
+  return withWholePicture(splitPsd(writePsdUint8Array(psd, { noBackground: true, generateThumbnail: false, psb: version === 2 })), psd.imageData.data);
 }
 export function makeRecords(file: PsdParts, layer: PsdLayer, picture?: Picture): LayerRecord[] {
   if (picture && picture.data.length > 4) {

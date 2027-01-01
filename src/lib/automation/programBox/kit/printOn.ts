@@ -83,7 +83,8 @@ function onFlat(photo: Picture, given: readonly Corner[], logo: Picture, how: Pr
     // An edge is never looked for beyond the middle of the face.
     const [upper, lower] = edgePair(edges, [tl, tr], [br, bl], Math.min(reachOf(photo), tall * 0.45), tall), [right, left] = edgePair(edges, [tr, br], [bl, tl], Math.min(reachOf(photo), wide * 0.45), wide), sides = [upper, right, lower, left];
     // The short sides alone do not tell how a face lies.
-    if (!isWhole && (sides.filter(Boolean).length < 2 || !(wide >= tall ? upper ?? lower : right ?? left))) throw new Error(`${CALL}: the edges of this face are not where you say. Look at the small picture again and give ${FLAT} of the face itself, not of the place for the logo. If they cannot be seen, answer with did: 'ask'. Cloth, or a bag without straight edges, is on: 'cloth'.`);
+    const isFound = sides.filter(Boolean).length >= 2 && Boolean(wide >= tall ? upper ?? lower : right ?? left);
+    if (!isWhole && !isFound && !how.anyway) throw new Error(`${CALL}: the edges of this face are not where you say. Look at the small picture again and give ${FLAT} of the face itself, not of the place for the logo. If they cannot be seen, answer with did: 'ask'. Cloth, or a bag without straight edges, is on: 'cloth'.`);
     // An edge that something hides runs about as the one opposite.
     const lines = sides.map((side, n): Segment => {
       const a = given[n]!, b = given[(n + 1) % 4]!, other = sides[(n + 2) % 4];
@@ -91,7 +92,8 @@ function onFlat(photo: Picture, given: readonly Corner[], logo: Picture, how: Pr
       const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2, dx = (other[0][0] - other[1][0]) / 2, dy = (other[0][1] - other[1][1]) / 2;
       return [[x - dx, y - dy], [x + dx, y + dy]];
     });
-    corners = given.map((one, n) => { const found = meet(lines[(n + 3) % 4]!, lines[n]!); return Number.isFinite(found[0] + found[1]) && far(found, one) < reachOf(photo) * 2 ? found : one; });
+    // A place within a face, or on a bare wall, is meant as it was given.
+    if (isFound || (isWhole && !how.anyway)) corners = given.map((one, n) => { const found = meet(lines[(n + 3) % 4]!, lines[n]!); return Number.isFinite(found[0] + found[1]) && far(found, one) < reachOf(photo) * 2 ? found : one; });
   }
   const quad = corners.map(([x, y]) => ({ x, y })) as unknown as QuadCorners, to = homographyFromUnitSquare(quad), back = to && invertHomography(to);
   if (!to || !back) throw new Error(`${CALL} needs ${FLAT}, in this order, around an open area.`);
@@ -171,9 +173,9 @@ function onRound(photo: Picture, given: readonly Corner[], logo: Picture, how: P
 /** The whole of a face, or of what a round body shows without its last sliver at both sides. */
 const WHOLE = { at: [0.5, 0.5], share: 1 } as const, ROLLED = 0.95;
 export interface Face { readonly point: Laid['point']; readonly shareAt: OnLogo; readonly shape: number }
-/** `corners` as printOn takes them, in pixels of the photo from its own upper left corner. */
-export function faceOf(photo: Picture, corners: readonly Corner[], on: 'flat' | 'round' | 'asGiven'): Face {
-  const { onLogo, point, shape } = on === 'round' ? onRound(photo, corners, photo, { on }, true) : onFlat(photo, corners, photo, { on: on === 'flat' ? on : 'cloth' }, true);
+/** `corners` as printOn takes them, in pixels of the photo from its own upper left corner; `anyway`, too. */
+export function faceOf(photo: Picture, corners: readonly Corner[], on: 'flat' | 'round' | 'asGiven', anyway = false): Face {
+  const { onLogo, point, shape } = on === 'round' ? onRound(photo, corners, photo, { on }, true) : onFlat(photo, corners, photo, { on: on === 'flat' ? on : 'cloth', anyway }, true);
   return { point, shape, shareAt: onLogo };
 }
 export const cornersIn = (photo: Picture, corners: unknown, on: 'flat' | 'round' | 'asGiven', called: string): Corner[] => {
