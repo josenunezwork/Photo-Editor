@@ -30,7 +30,7 @@ Product photos come back on one background, at one size, on one line.
 <img src="./docs/readme/film-set-light.webp" alt="Six product photos of different shapes and colors: a mug, a backpack, a bowl, a lamp, a vase and a shoe. One after the other they change to the same pale background and the same size. At the end a coral frame marks the shoe: 5 good, 1 to look at, the shoe leans.">
 </picture></p>
 
-One command did this in 50 seconds, with no model. What looks wrong is named, with the reason, and waits for you. “Good” only means that code found no fault. Here it saw that the shoe leans, but not that its sole lost a corner at the heel.
+One command did this in 50 seconds, with no model. What looks wrong is named, with the reason, and waits for you. “Good” only means that code found no fault. Here the code saw that the shoe leans, but not that its sole lost a corner at the heel.
 
 In the app, [Make Shop-Ready](./docs/manual/project-hub.md#make-a-whole-project-shop-ready) puts a project on white with one click. It is strict, and leaves a photo as it was when it is not sure of it.
 
@@ -63,9 +63,9 @@ More: [the Mac app](./desktop/README.md) · [offline use](./docs/manual/performa
 
 ## With your coding agent
 
-Open this folder in Claude Code or Codex and say what you need. [Five guides](./.claude/skills) tell it how. Or type the commands yourself, after `npm --prefix desktop ci`, once.
+Open this folder in Claude Code or Codex and say what you need. [Five guides](./.claude/skills) tell it how; point Codex to them. Or type the commands yourself, after `npm --prefix desktop ci`, once.
 
-The folder above. It asks no model and costs nothing:
+This brings your product photos, in the folder `photos`, to one look. It asks no model and costs nothing:
 
 ```bash
 npm run ask -- line \
@@ -73,13 +73,13 @@ npm run ask -- line \
   --front 4 --in photos --out set
 ```
 
-The cards, also with no model:
+This makes the cards, also with no model. The layers in your `card.psd` are named like the columns of your list. [How to make both](./.claude/skills/creative-gates-catalog/SKILL.md)
 
 ```bash
 npm run ask -- cards card.psd --list list.csv --photos set --out cards
 ```
 
-A wish, by your own Claude. Run `sh desktop/python/setup.sh` once before it. It tells you what is sent and what it can cost, and waits for your yes:
+This is a wish by your own Claude, on a Mac. Run `sh desktop/python/setup.sh` once before it. The command tells you what is sent and what it can cost, and waits for your yes:
 
 ```bash
 npm run ask -- python --in dog.jpg --out out \
@@ -94,7 +94,7 @@ Your originals are never changed. [Every command](./docs/agents/ask-cli.md)
 |---|---|---|---|
 | The full editor | Yes | Yes | |
 | Small wishes, done on your computer | Yes | Yes | |
-| Wishes of several steps, with your own Claude | | Yes, in an earlier form | Yes, on a Mac |
+| Wishes of several steps, with your own Claude | | Yes, but not yet the way the first film shows | Yes, on a Mac |
 | A folder in one look | On white | On white, or as you ask Claude | Any color and size |
 
 ## What leaves your computer
@@ -107,7 +107,7 @@ Nothing, until you start it. Opening, editing, projects and export send nothing.
 - **Downloads** of larger parts come once, when you first need them. They carry nothing about your photos.
 - **A coding agent** sees the pictures that it opens, so they go to its maker.
 
-[The full list](./docs/manual/performance-and-privacy.md#what-leaves-your-device). Someone who hosts the app can add [a sign-in and a cloud backup](./docs/manual/hosted-access.md).
+[The full list](./docs/manual/performance-and-privacy.md#what-leaves-your-device). Someone who hosts the app can add [a sign-in, which sends your e-mail address, and a cloud backup](./docs/manual/hosted-access.md).
 
 ## Contributing
 
