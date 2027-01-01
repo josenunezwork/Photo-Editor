@@ -145,7 +145,7 @@ interface Choice extends Pick<Chosen, 'by' | 'compared' | 'why'> { readonly made
 async function choose(all: readonly Made[], compare: (earlier: Made, later: Made) => Promise<Picked>): Promise<Choice | null> {
   const full = all.filter(({ ran }) => !isEmpty(ran)), left = full.length ? full : all.slice(-1), passed = left.findLast(({ ran }) => ran.end.end === 'done'), last = left.at(-1);
   if (!last) return null;
-  if (passed) return { made: passed, by: all.length > 1 ? 'passed' : 'only', why: 'Nothing was found against it.', compared: [], told: [] };
+  if (passed) return { made: passed, by: all.length > 1 ? 'passed' : 'only', why: passed.ran.end.small ? 'Nothing was found against it at a normal look.' : 'Nothing was found against it.', compared: [], told: [] };
   const empty = all.filter((one) => !left.includes(one)), saidOf = ({ model }: Made): string => `What ${NAMES[model]} made was empty, or the photo as it was.`, told = empty.filter((one) => all.indexOf(one) > all.indexOf(last)).map(saidOf);
   let made = last, by: ChosenBy = !empty.length ? 'only' : full.length ? 'code' : 'later', why = !empty.length ? 'No other step made anything.' : full.length ? empty.map(saidOf).join(' ') : 'Every result was empty, or the photo as it was.';
   const compared: Compared[] = [];

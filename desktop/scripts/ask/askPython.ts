@@ -112,7 +112,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
       const failed = asker.trouble() ?? (error instanceof NoAnswer && 'why' in error ? error.why as Trouble : null);
       throw stop.aborted ? new Sentence('Stopped.') : (twice ? error instanceof TriesLate : late.aborted) ? new Sentence('It took longer than 20 minutes, so it was stopped. Ask for less at once.') : failed === 'limit' && mostUsd < PRICE.mostUsd ? new Sentence(`This would have cost more than --most allows, so it was stopped. Run it again with a higher --most, up to ${PRICE.mostUsd.toFixed(2)}.`) : failed ? new Sentence(troubleText(failed, PRICE)) : error;
     }
-    const { question = null } = ran.end as { readonly question?: string | null }, { end: { doubts, end: found, files, note }, record: { answers, program, ran: stages, redos } } = ran, tools = await deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;
+    const { question = null, small } = ran.end as { readonly question?: string | null; readonly small?: string }, { end: { doubts, end: found, files, note }, record: { answers, program, ran: stages, redos } } = ran, tools = await deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;
     const handed = isMade ? await handedBy({ folder: ran.folder, given: [...laidIn.photos, ...laidIn.texts], tools, signal: stop }, { program, files, note, isStraight: stages.length === program.length }).finally(() => { tools.close(); }) : { files: [], beside: [], stayed: [], changed: [], work: ran.folder };
     // Whatever was found of it: where no file of it can go to the person, nothing was made for them.
     const end = isMade && !handed.files.length ? 'refused' : found, isLaid = handed.files.length + handed.beside.length > 0;
@@ -128,7 +128,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     if (other?.changed.length) told.say(`Of the other result. ${saidChanged(other.changed)}`);
     if (other?.stayed.length) told.say(`Of the other result. ${saidStayed(other.stayed, two!.other!.folder)}`);
     if (note && question === null) told.say(note);
-    told.say(end === 'done' ? 'Done: nothing was found against it.' : question !== null ? `It asks: ${question} Put your answer into --say with your wish, then run it again.` : end === 'refused' ? 'Nothing was made.' : `In doubt. What was found against it:\n${doubts.map((one) => `- ${one}`).join('\n')}`);
+    told.say(end === 'done' ? (small ? 'Done: nothing was found against it at a normal look.' : 'Done: nothing was found against it.') : question !== null ? `It asks: ${question} Put your answer into --say with your wish, then run it again.` : end === 'refused' ? 'Nothing was made.' : `In doubt. What was found against it:\n${doubts.map((one) => `- ${one}`).join('\n')}`);
     if (isMade) { writeFileSync(join(folder, 'program.py'), programText(program)); told.say(`To go on by hand with its program: npm --silent run ask -- python --run ${typedAs(join(folder, 'program.py'))} --out ${typedAs(out)}`); }
     if (!isLaid && was.length) told.say(`What lies in ${out} is of an earlier run.`);
     told.say(spent());

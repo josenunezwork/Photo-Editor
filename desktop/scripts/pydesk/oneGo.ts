@@ -40,11 +40,13 @@ export interface OneGoAsk {
 /** Of the result that stands, for whoever goes on from it. `ownDoubts`: what its tools were not sure of. */
 export interface OneGoMade { readonly shown: readonly Said[]; readonly ownDoubts: readonly string[] }
 export interface OneGoEnd {
-  /** `done`: nothing speaks against it. `in doubt`: there is a result, and `doubts` says what is not true of it. `refused`: there is none, and `note` says why. */
+  /** `done`: nothing speaks against it at a normal look. `in doubt`: there is a result, and `doubts` says what is not true of it. `refused`: there is none, and `note` says why. */
   readonly end: 'done' | 'in doubt' | 'refused';
   readonly files: readonly string[];
   readonly note: string;
   readonly doubts: readonly string[];
+  /** Where it is `done`: what shows only on a close search, as the looks said it. It stands in `note`, too. */
+  readonly small?: string;
   /** What the program wants to know of the person; then nothing was made. */
   readonly question: string | null;
 }
@@ -126,7 +128,9 @@ export function mainOf(findings: readonly [Finding, ...Finding[]]): Finding {
 /** What no look has settled. */
 const ownDoubtsOf = ({ doubted }: Made, { settled = [] }: Pick<Judged, 'settled'>): readonly string[] => doubted.filter((_, n) => !settled.includes(n)).map(({ said }) => said);
 const endOf = (made: Made, judged: Judged, brokeOff = ''): OneGoEnd => {
-  const { files, note } = made, { findings, notSeen, unseen } = judged, doubts = [...findings.map(({ why }) => why), ...ownDoubtsOf(made, judged), unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
+  const { files, note } = made, { findings, isCloseOnly, notSeen, unseen } = judged, found = findings.map(({ why }) => why), others = [...ownDoubtsOf(made, judged), unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
+  if (isCloseOnly && !others.length) { const small = found.join(' '); return { end: 'done', files, note: [note, `One thing to know. ${small}`].filter(Boolean).join('\n\n'), doubts: [], small, question: null }; }
+  const doubts = [...found, ...others];
   return { end: doubts.length ? 'in doubt' : 'done', files, note, doubts, question: null };
 };
 export const placeSaid = ({ at, picture }: Finding, many: number): string => `${at ? `at (${at.join(', ')}) of the result` : 'in all of the result'}${many > 1 ? `, picture ${picture + 1}` : ''}`;

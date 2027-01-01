@@ -12,7 +12,7 @@ import { canTestDesk, deskEnv } from './lockedPython';
 import { goInOneGo, mainOf } from './oneGo';
 import { changedBy, programIn, stageIn, stagesOf } from './programStages';
 import { openPyDesk } from './pyDesk';
-import type { Finding, Question } from './resultEye';
+import { showsOnlyClose, type Finding, type Question } from './resultEye';
 
 const block = (code: string): string => `\`\`\`python\n${code}\n\`\`\``;
 
@@ -368,6 +368,19 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
       return [end.end, end.doubts.length, words('look')[0]!.includes('step1: On the way, in the step "selfcheck.tell(')];
     };
     expect(await Promise.all([ends('parts', [step('fine'), step('fine')]), ends('parts', [step('fine'), fine]), ends('parts', [step('fine'), step('small')]), ends('rim', [step('fine'), step('fine')])])).toEqual([['done', 0, true], ['in doubt', 1, true], ['in doubt', 1, true], ['in doubt', 1, false]]);
+  });
+
+  it('is done where both looks find something only on a close search, and hands that over word for word', async () => {
+    const nick = 'At a normal look the flyer is clean. Only a close search finds a small nick at the foot of the lamp.', speck = 'At a normal look nothing stands out. Only on close search is there a pale speck at its rim.', smear = 'A smear lies beside it.';
+    const look = (see: string, other = 'fine'): string => JSON.stringify({ answers: [{ q: 'words', see: 'SALE', grade: other }, { q: 'first', see, grade: 'small', at: [10, 20, 16, 26] }] });
+    const ends = async (one: string, two: string, result = 'made[20:60, 10:50] = 5'): Promise<readonly [string, number, boolean]> => {
+      const { end, record } = await go({ program: () => block(`img = cg.open('cup.png')\nmade = img.copy()\n${result}\ncg.finish(made, 'Here it is.')`), look: (nth) => [one, two][nth % 2]! }, { redoFor: 'code' });
+      expect(record.findings.length).toBe(one === fine ? 0 : 1);
+      return [end.end, end.doubts.length, [nick, speck].every((see) => end.note.includes(see)) && end.note.startsWith('Here it is.')];
+    };
+    expect(await Promise.all([ends(look(nick), look(speck)), ends(look(nick), look(smear)), ends(look(smear), look(nick)), ends(look(nick), look(speck, 'small')), ends(look(nick), 'no answer'), ends(fine, fine)]))
+      .toEqual([['done', 0, true], ['in doubt', 1, false], ['in doubt', 1, false], ['in doubt', 1, false], ['in doubt', 1, false], ['done', 0, false]]);
+    for (const see of ['At a normal look it is clean. Only on close search is a letter cut.', 'At a normal look it is clean. Only on close search is the price 7 and not 9.', 'At a normal look it is clean. Only on close search does the Y of SUNDAY fray.', 'At a normal look a smear shows. Only on close search is it red.', 'At a normal look it is clean but for a smear. Only on close search is it red.', 'At a normal look there is no clean edge. Only on close search is it red.', 'At a normal look it is clean. Only on close search is there a nick. The bowl floats.', 'The ragged sole is visible on a closer look.', 'Only on close search is there a nick.']) expect([see, showsOnlyClose(see)]).toEqual([see, false]);
   });
 
   it('does not take what code asked for where the picture came out worse', async () => {
