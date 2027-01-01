@@ -136,6 +136,7 @@ npm run engine -- --save-settings --docker-socket "$HOME/.colima/gimpshop-image-
 | `npm run engine -- --help` | Lists the settings, such as `--image-provider` (`openai`, `gemini` or `none`), `--image-cost-micros`, the most one picture may cost ($1 is 1000000), and `--origin`, for an app at another address |
 | `npm run engine:setup-fill` | Adds a model that fills gaps on your computer. It downloads about 350 MB; `-- --dry-run` only tells you what |
 | `npm run engine -- --smoke` | Tests the engine without a key, without Docker and without sending anything |
+| `Ctrl+C` in the engine's window, or closing that window | Stops the engine. If it has asked for a picture, it first waits up to 2 minutes for the price, and a new engine can start only after that. `Ctrl+C` once more ends it at once |
 
 ## When something is not right
 

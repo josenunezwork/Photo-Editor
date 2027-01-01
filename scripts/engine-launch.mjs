@@ -32,10 +32,10 @@ const ONE_STOP_MS = 1500;
 function main() {
   const args = process.argv.slice(2), [command, ...rest] = engineLaunchCommand(args);
   // Its own process group, so a stop request reaches the engine too: the key wrapper does not forward signals.
-  // Its words go through here, because a line written to a closed window would end it. That also keeps this launcher until the engine has ended, should the wrapper end before.
+  // Its words come through here: a line written to a closed window would end it, and so this launcher stays until the engine itself has ended, should the wrapper end before.
   const child = spawn(command, rest, { stdio: ['inherit', 'pipe', 'pipe'], detached: true });
   let isStopping = false, mayEnd = false, isRefused = false;
-  // SIGINT for every stop, and one: the engine does not hear a closed window, vite-node may end it at a SIGTERM, and a second signal ends it before it knows what its open pictures cost.
+  // Every stop as one SIGINT: the engine does not hear a closed window, vite-node ends it at a SIGTERM while it still loads, and a second signal ends it before it knows what its open pictures cost.
   const stop = signal => {
     if (isStopping && !(mayEnd && signal === 'SIGINT')) return;
     try { process.kill(-child.pid, 'SIGINT'); } catch {}
