@@ -21,6 +21,8 @@ export interface SetFacts {
   readonly isEven: boolean;
   /** How much darker than the ground it gets beside the product, 0 to 1, and on which side: -1 left to 1 right. */
   readonly shadow: { readonly strength: number; readonly side: number };
+  /** False where a room, cloth or other things are around it: what is dark there is no shadow of it. */
+  readonly isShadowRead?: boolean;
   /** The tint of the light on the product: of a ground that is close to gray, in a result of what its photo's ground leaves over. Null when the photo does not show it. */
   readonly tint: { readonly warm: number; readonly green: number } | null;
 }
@@ -68,22 +70,24 @@ export const TRAITS = Object.keys(SEEN) as Trait[];
 /** Below this there is no shadow, so it falls to no side. */
 const NO_SHADOW = 0.03;
 
-export interface Usual { readonly size: number; readonly foot: number; readonly center: number; readonly middle: number; readonly ground: Rgb; readonly shadow: number; readonly side: number; readonly tint: { readonly warm: number; readonly green: number } }
+export interface Usual { readonly size: number; readonly foot: number; readonly center: number; readonly middle: number; readonly ground: Rgb; readonly shadow: number; readonly side: number; readonly tint: { readonly warm: number; readonly green: number }; /** The one line on which more of them stand: of their feet, or of their middles. */ readonly line: 'foot' | 'center' }
+const hasShadowRead = ({ isShadowRead }: SetFacts): boolean => isShadowRead !== false;
 const centerOf = ({ box }: SetFacts): number => (box.top + box.bottom) / 2;
 export function usualOf(all: readonly SetFacts[]): Usual {
-  const mid = (of: (one: SetFacts) => number): number => middleOf(all.map(of)), shaded = all.filter(({ shadow }) => shadow.strength > NO_SHADOW), tints = all.flatMap(({ tint }) => tint ?? []);
-  return { size: mid(({ size }) => size), foot: mid(({ foot }) => foot), center: mid(centerOf), middle: mid(({ middle }) => middle), ground: [0, 1, 2].map((c) => mid(({ ground }) => ground[c]!)) as unknown as Rgb, shadow: mid(({ shadow }) => shadow.strength), side: middleOf(shaded.map(({ shadow }) => shadow.side)), tint: { warm: middleOf(tints.map(({ warm }) => warm)), green: middleOf(tints.map(({ green }) => green)) } };
+  const read = all.filter(hasShadowRead), mid = (of: (one: SetFacts) => number, some = all): number => middleOf(some.map(of)), shaded = read.filter(({ shadow }) => shadow.strength > NO_SHADOW), tints = all.flatMap(({ tint }) => tint ?? []);
+  const foot = mid(({ foot: own }) => own), center = mid(centerOf), near = (of: (one: SetFacts) => number, line: number): number => all.filter((one) => Math.abs(of(one) - line) <= SEEN.foot).length;
+  return { size: mid(({ size }) => size), foot, center, line: near(centerOf, center) > near(({ foot: own }) => own, foot) ? 'center' : 'foot', middle: mid(({ middle }) => middle), ground: [0, 1, 2].map((c) => mid(({ ground }) => ground[c]!)) as unknown as Rgb, shadow: mid(({ shadow }) => shadow.strength, read.length ? read : all), side: middleOf(shaded.map(({ shadow }) => shadow.side)), tint: { warm: middleOf(tints.map(({ warm }) => warm)), green: middleOf(tints.map(({ green }) => green)) } };
 }
 
 /** By how much a photo is off in each trait, in steps that one can see: over 1 it stands out. */
 export function offIn(one: SetFacts, usual: Usual): Readonly<Record<Trait, number>> {
   return {
     size: Math.abs(Math.log(one.size / usual.size)) / SEEN.size,
-    // On one line with their feet or with their middles: either is a set.
-    foot: Math.min(Math.abs(one.foot - usual.foot), Math.abs(centerOf(one) - usual.center)) / SEEN.foot, middle: Math.abs(one.middle - usual.middle) / SEEN.middle,
+    // On one line with their feet or with their middles: either is a set. Each photo by the line that suits it would be none.
+    foot: (usual.line === 'foot' ? Math.abs(one.foot - usual.foot) : Math.abs(centerOf(one) - usual.center)) / SEEN.foot, middle: Math.abs(one.middle - usual.middle) / SEEN.middle,
     ground: Math.max(...one.ground.map((v, c) => Math.abs(v - usual.ground[c]!))) / SEEN.ground + (one.isEven ? 0 : 1),
-    shadow: Math.abs(one.shadow.strength - usual.shadow) / SEEN.shadow,
-    side: Math.min(one.shadow.strength, usual.shadow) > NO_SHADOW ? Math.abs(one.shadow.side - usual.side) / SEEN.side : 0,
+    shadow: !hasShadowRead(one) ? 0 : Math.abs(one.shadow.strength - usual.shadow) / SEEN.shadow,
+    side: hasShadowRead(one) && Math.min(one.shadow.strength, usual.shadow) > NO_SHADOW ? Math.abs(one.shadow.side - usual.side) / SEEN.side : 0,
     // The light is read from the ground; a ground of many colors says nothing.
     tint: one.tint ? Math.hypot(one.tint.warm - usual.tint.warm, (one.tint.green - usual.tint.green) * 2) / SEEN.tint : 0,
   };
@@ -99,7 +103,7 @@ export function howEven(all: readonly (SetFacts | null)[]): Evenness {
 }
 
 const WORDS: Readonly<Record<Trait, (one: SetFacts, usual: Usual) => string>> = {
-  size: (one, { size }) => `${one.size > size ? 'larger' : 'smaller'} than the others`, foot: (one, { foot }) => `stands ${one.foot > foot ? 'lower' : 'higher'} than the others`,
+  size: (one, { size }) => `${one.size > size ? 'larger' : 'smaller'} than the others`, foot: (one, { center, foot, line }) => (line === 'foot' ? `stands ${one.foot > foot ? 'lower' : 'higher'} than the others` : `its middle lies ${centerOf(one) > center ? 'lower' : 'higher'} than those of the others`),
   middle: (one, { middle }) => `further to the ${one.middle > middle ? 'right' : 'left'} than the others`, ground: ({ isEven }) => (isEven ? 'another ground' : 'a ground that is not even'),
   shadow: (one, { shadow }) => `${one.shadow.strength > shadow ? 'a stronger' : 'a weaker'} shadow`, side: () => 'its shadow falls to another side', tint: () => 'light of another color',
 };

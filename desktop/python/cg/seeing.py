@@ -145,9 +145,17 @@ def cutout(img, words=None, box=None, mask=None):
     img = picture(img)
     size = img.shape[:2]
     if mask is not None:
-        if words is not None or box is not None:
-            raise WrongCall('either a mask, or words and a box.')
+        if words is not None:
+            raise WrongCall('a mask says already what the thing is, so it goes without words: cg.cutout(img, mask=mask).')
         whole, sure, why = held(mask, size), True, ''
+        if box is not None:
+            # A box round all of the mask says the same once more. One that leaves a part of it out could mean two things.
+            x0, y0, x1, y1 = place(box, size)
+            inside = np.zeros_like(whole)
+            inside[y0:y1, x0:x1] = whole[y0:y1, x0:x1]
+            if ((whole >= 0.5) & (inside < 0.5)).any():
+                raise WrongCall(f'the mask reaches to {edges.box_of(whole)}, out of the box {(x0, y0, x1, y1)}. For all of the mask leave the box out: cg.cutout(img, mask=mask). '
+                                f'For its part in the box alone: part = np.zeros_like(mask); part[{y0}:{y1}, {x0}:{x1}] = mask[{y0}:{y1}, {x0}:{x1}]; cg.cutout(img, mask=part).')
     else:
         value, masks = _asked('cutout', img, {'words': _words(words), 'box': None if box is None else place(box, size)})
         if not masks:

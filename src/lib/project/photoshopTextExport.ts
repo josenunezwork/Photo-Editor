@@ -43,34 +43,6 @@ function pointTextMetrics(text: PointTextStyle, weight: number) {
     ? { metrics, baselineOffset } : null;
 }
 
-/** Point-text transforms carry the anchor; TySh rectangle fields carry ink bounds. */
-export function importPhotoshopPointTextAnchor(
-  source: LayerTextData,
-  text: PointTextStyle,
-  weight: number,
-): { x: number; y: number } | null {
-  const transform = source.transform;
-  const style = { ...source.style, ...source.styleRuns?.[0]?.style };
-  const paragraph = { ...source.paragraphStyle, ...source.paragraphStyleRuns?.[0]?.style };
-  if (source.shapeType !== 'point' || source.orientation === 'vertical'
-    || (source.warp?.style && source.warp.style !== 'none')
-    || (source.styleRuns?.length ?? 0) > 1 || (source.paragraphStyleRuns?.length ?? 0) > 1
-    || source.pointBase?.some((value) => value !== 0)
-    || paragraph.firstLineIndent || paragraph.startIndent || paragraph.endIndent
-    || paragraph.spaceBefore || paragraph.spaceAfter
-    || /[\r\n\u2028\u2029]/u.test(source.text)
-    || (style.tracking ?? 0) !== 0 || style.baselineShift || style.underline || style.strikethrough
-    || style.fontCaps || style.strokeFlag
-    || (style.horizontalScale ?? 1) !== 1 || (style.verticalScale ?? 1) !== 1
-    || !transform || transform.length !== 6 || !transform.every(Number.isFinite)
-    || transform[0] !== 1 || transform[1] !== 0 || transform[2] !== 0 || transform[3] !== 1
-    || !pointTextFont(text.fontFamily) || (weight !== 400 && weight !== 700)) return null;
-  const measured = pointTextMetrics(text, weight);
-  if (!measured) return null;
-  const y = transform[5]! - measured.baselineOffset;
-  return Number.isFinite(y) ? { x: transform[4]!, y } : null;
-}
-
 export function exportPhotoshopPointText(layer: Layer): LayerTextData | null {
   const text = layer.text;
   const source = layerSourceSize(layer);

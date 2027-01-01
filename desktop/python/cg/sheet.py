@@ -4,11 +4,16 @@ import numpy as np
 from .asked import color_of, number
 from .layout import grid, set_words, sized
 from .one_look import over, page_of
-from .sets import set_of, stem_of
+from .sets import keep_marks, marks_now, once_each, set_of, stem_of
 from .told import WrongCall, told
 
 WIDE, MOST, MOST_COLUMNS = 2400, 150_000_000, 60
 """How wide a sheet is without a word, the most pixels it may have, and the most pictures beside each other."""
+
+
+class Sheet(np.ndarray):
+    """A picture that knows which photos lie in it and what is to be looked at in them."""
+    _of, doubt = None, ''
 
 
 def _names_of(some, names):
@@ -79,4 +84,8 @@ def sheet(photos, columns=None, gutter=None, names=True, width=WIDE, ground='#ff
         _lay_on(page, sized(one.img, *size), x0 + (x1 - x0 - size[0]) // 2, y0 + room - size[1])
         if mark:
             _lay_on(page, mark[0], x0 + (x1 - x0 - mark[0].shape[1]) // 2, y0 + room + int(letters * 0.6) + mark[1])
+    page, marks = page.view(Sheet), marks_now()
+    unsure = {one.label: once_each(one.doubt, marks.get(one.label)) for one in some}
+    page._of, page.doubt = [one.label for one in some], '; '.join(f'{name}: {why}' for name, why in unsure.items() if why)
+    keep_marks({name: why for name, why in unsure.items() if why})
     return page

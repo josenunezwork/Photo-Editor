@@ -75,7 +75,7 @@ print(list(csv.reader(open('../given/prices.xlsx.csv'))))`);
   it('go with a wish as the question before says: the photo without notes, and the list as its table', async () => {
     const questions: string[] = [], sent: string[] = [], { hands, here } = standIn({ terminal: { ask: (question) => { questions.push(question); return Promise.resolve('y'); } }, askerFor: () => ({ asks: 2, trouble: () => null, cost: () => 'It cost nothing.', usd: () => 0, ask: ({ model, words }) => {
       sent.push(words);
-      return Promise.resolve({ usd: 0, ms: 1, text: model === 'small' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}' : "```python\nimg = cg.open('IMG_1.HEIC').copy()\nimg[:40, :, :3] = 240\ncg.finish(img, 'Lighter.')\n```" });
+      return Promise.resolve({ usd: 0, ms: 1, text: model === 'small' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "words", "see": "none", "grade": "fine"}]}' : "```python\nimg = cg.open('IMG_1.HEIC').copy()\nimg[:40, :, :3] = 240\ncg.finish(img, 'Lighter.')\n```" });
     } }) });
     try {
       mkdirSync(join(here, 'phone'));
