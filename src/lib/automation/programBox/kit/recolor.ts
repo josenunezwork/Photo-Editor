@@ -269,7 +269,7 @@ function coverBy(base: Named, own: Named, x: number, y: number, left: number, to
 }
 
 /** `thing` can be what is left of the `whole` one without its print. */
-function recolorOnPhoto(photo: Named, given: Named, color: string, whole?: Named, finish?: RecolorOptions['finish']): Named {
+function recolorOnPhoto(photo: Named, given: Named, color: string, whole?: Named, finish?: RecolorOptions['finish'], isAround = true): Named {
   // What partOf gave is soft by its color already.
   const base = checkedPicture(photo), { isSettled, thing } = whole ? settledEdge(base, checkedPicture(given) as Named) : { isSettled: null, thing: given }, own = checkedPicture(thing);
   const fresh = recolorAlone(thing, color, finish);
@@ -290,7 +290,7 @@ function recolorOnPhoto(photo: Named, given: Named, color: string, whole?: Named
     }
   }
   const made = { width: base.width, height: base.height, left: base.left, top: base.top, data: out };
-  if (whole) shineAgain(made, checkedPicture(given) as Named, whole, fresh, offsetX, offsetY, (x, y) => {
+  if (whole && isAround) shineAgain(made, checkedPicture(given) as Named, whole, fresh, offsetX, offsetY, (x, y) => {
     // A settled pixel has its share of the new color already: the white sole of a red shoe is no ground that the red shines on.
     const p = y * own.width + x;
     return x >= 0 && y >= 0 && x < own.width && y < own.height && isSettled?.[p] ? 1 - own.data[p * 4 + 3]! / 255 : 1;
@@ -312,3 +312,6 @@ export function recolor(first: Named, given: Named | { readonly cut: () => Named
   if (typeof third === 'string') { const thing = checkedPicture(second as Named), isColor = isPart(second as Named), { parts, rest } = keptParts(fourth ?? {}, thing, isColor); return partsBack(recolorOnPhoto(first, rest === thing ? second as Named : rest, third, isColor ? undefined : thing, fourth?.finish), first, parts); }
   throw new Error("recolor takes (thing, '#rrggbb') or (photo, thing, '#rrggbb'), and then {keep: [what stays]}.");
 }
+
+/** The thing in that color and the photo around it as it was: the colored light on the ground is not even looked for, which takes longer than all the rest. */
+export const recolorInside = (photo: Named, thing: Named, color: string): Named => recolorOnPhoto(photo, thing, color, checkedPicture(thing) as Named, undefined, false);

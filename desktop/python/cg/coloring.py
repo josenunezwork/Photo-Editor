@@ -26,6 +26,23 @@ def _burnt(img, out, mask):
     return f'About {percent(share)} of it was burnt out to white in the photo, so its light and its gleams are missing there, and it looks flat in the new color. A photo with less light is the way; say so in the note.' if LOST[0] < share < LOST[1] else ''
 
 
+NEAR = 48
+"""Pixels of ground that the app reads beside a thing, to tell the two apart at the edge; it reads 30 and a few."""
+
+
+def _room(mask, around):
+    """What the app has to see of a photo: the thing and some ground. Its light on the ground goes no farther than this, and its mirror image two and a half times its height down."""
+    height, width = mask.shape
+    rows, columns = np.flatnonzero(mask.any(1)), np.flatnonzero(mask.any(0))
+    if not len(rows):
+        return 0, height, 0, width
+    top, bottom, left, right = rows[0], rows[-1] + 1, columns[0], columns[-1] + 1
+    high, wide = bottom - top, right - left
+    side = NEAR + (int(1.1 * min(high, wide)) if around else 0)
+    down = max(side, NEAR + int(2.5 * high)) if around else side
+    return max(0, top - side), min(height, bottom + down), max(0, left - side), min(width, right + side)
+
+
 @told
 def recolor(img, mask, color, around=False):
     """cg.recolor(img, mask, color, around=False) -> what the mask holds in that color; light, folds, shine and a print on it stay. Leave out of the mask what keeps its color.
@@ -38,8 +55,11 @@ def recolor(img, mask, color, around=False):
         raise WrongCall(f'around must be True or False, not {around!r}.')
     height, width = img.shape[:2]
     mask = held(mask, (height, width))
-    _, (block,) = asked('recolor', {'color': color, 'around': around}, [img, packed(mask, (height, width))])
-    out = picture_of(block, width, height)
+    top, bottom, left, right = _room(mask, around)
+    part = np.ascontiguousarray(img[top:bottom, left:right])
+    _, (block,) = asked('recolor', {'color': color, 'around': around}, [part, packed(mask[top:bottom, left:right], part.shape[:2])])
+    out = img.copy()
+    out[top:bottom, left:right] = picture_of(block, right - left, bottom - top)
     doubts = selfcheck.color(img, out, mask, color)
     selfcheck.tell('recolor', doubts, img, out)
     burnt = _burnt(img, out, mask)
