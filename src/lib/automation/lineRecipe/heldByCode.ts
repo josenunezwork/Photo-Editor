@@ -18,8 +18,6 @@ const TURNS: Readonly<Record<string, readonly Turns[]>> = {
 };
 /** A new ground with a size or a place of its own sets the thing elsewhere. */
 const SET_ANEW = /\b(?:size|fills|at)\b\s*[:,}]/u;
-/** Its file is to be another one, and no step changes what one sees: then the pixels are right as they were. */
-const OF_FILE = /\b(?:weight|format)\s*:/u, FILE_STEPS: ReadonlySet<string> = new Set(['fit', 'save', 'say']);
 /** What the program says of the shadow itself; without it a new ground lays one under the thing's lowest part. */
 const OWN_SHADOW = /\b(?:shadow|on)\b\s*:/u;
 /** The long side of the copy in which the foot is read; how much of the thing's height counts as its foot; and how far beside it the weight may lie, as a share of the width: on one of two feet nothing stands. */
@@ -31,9 +29,9 @@ const LIKE_A_STICKER = 'the photo cuts it off at the bottom, and the shade all a
 export interface CodeHeld extends Held { /** With this nothing was made that anybody could use: the photo counts as left. */ readonly never: string | null }
 /** `coverOf`: the mask of the thing that the picture was made with, in the size it is asked for; null where there is none. */
 export function heldByCode(name: string, photo: Pixels, result: Pixels, coverOf: ((size: Size) => Uint8Array) | null, program: string): CodeHeld {
-  const steps = [...program.matchAll(/\.\s*([A-Za-z]\w*)\s*\(/gu)].map(([, step]) => step!), turns = new Set(steps.flatMap((step) => (Object.hasOwn(TURNS, step) ? TURNS[step]! : ANYTHING))), isOfFile = OF_FILE.test(program) && steps.every((step) => FILE_STEPS.has(step));
+  const turns = new Set([...program.matchAll(/\.\s*([A-Za-z]\w*)\s*\(/gu)].flatMap(([, step]) => (Object.hasOwn(TURNS, step!) ? TURNS[step!]! : ANYTHING)));
   if (turns.has('ground') && SET_ANEW.test(program)) turns.add('moved');
-  const never = isEmptied('', result, [photo]) ? 'Nothing but an empty ground is left in it.' : !isOfFile && isUntouched(result, [photo]) ? 'It is the photo as it was: nothing that a person sees was changed.' : null;
+  const never = isEmptied('', result, [photo]) ? 'Nothing but an empty ground is left in it.' : isUntouched(result, [photo]) ? 'It is the photo as it was: nothing that a person sees was changed.' : null;
   const held = heldAgainst(name, photo, result, coverOf, { hasNewGround: turns.has('ground'), isMoved: turns.has('moved'), keepsColor: !turns.has('thing'), keepsRest: turns.size === 0 || (turns.size === 1 && turns.has('thing')) });
   const stand = turns.has('ground') && !OWN_SHADOW.test(program) && !isClear(result) && coverOf ? standOf(photo, coverOf) : null, why = stand === 'aside' ? HALF_STANDS : stand === 'cut off' && SET_ANEW.test(program) ? LIKE_A_STICKER : null;
   return { ...held, faults: why ? [...held.faults, { why, at: null }] : held.faults, never };

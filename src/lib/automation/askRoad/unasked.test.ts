@@ -79,6 +79,9 @@ it('asks whoever looks whether a larger thing was asked for, in any language, an
   const small = ({ words }: { readonly words: string }): Promise<null> => { asks.push(words); return Promise.resolve(null); };
   const { looked } = await lookOver({ wish, one, known: 'Told before.', pictures: 1, given: [photo], canMend: false, found: how }, small, small);
   expect(asks.some((words) => words.includes('Told before.') && words.includes('is 40 % larger than in your photo') && words.includes('It cannot read what they asked'))).toBe(true);
-  expect((looked.doubts ?? []).some(({ why }) => why.includes('larger'))).toBe(false);
+  // Here nobody answers: then the person hears it, and nobody is sent back for it.
+  expect(looked.doubts).toContainEqual(expect.objectContaining({ why: expect.stringMatching(/larger than in your photo.*\. Nobody could look/u) as string, isSlight: true }));
+  const answers = ({ words }: { readonly words: string }): Promise<string> => Promise.resolve(JSON.stringify({ asked: [{ ok: true, see: 'it' }], stands: [], whole: [], first: [], close: Array.from({ length: Number(/(\d+) close-up/u.exec(words)?.[1] ?? 0) }, () => ({ see: 'it', ok: true })) })), seen = await lookOver({ wish, one, known: '', pictures: 1, given: [photo], canMend: false, found: how }, answers, answers);
+  expect((seen.looked.doubts ?? []).some(({ why }) => why.includes('larger'))).toBe(false);
   expect(askedOfEye([{ why: 'The mug is softer.', box: AT, isFault: true }], photo)).toBe('');
 });

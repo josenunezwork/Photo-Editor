@@ -312,7 +312,7 @@ it('takes old pictures out together, never the given photos', () => {
   expect(withoutOld([turns[0]!, thought])[1]).toBe(thought);
 });
 it.each([
-  ['The mug on a soft sage green, #C9D3C0.', { ground: '#c9d3c0' }], ['The headphones in cream, #EDE6D8.', {}], ['The two bags on plain white.', {}], ['All six on an off white background.', {}], ['The square box in green, on white marble, open 9:30.', {}], ['The white candle in dark red, #7C1F2B.', {}],
+  ['The mug on a soft sage green, #C9D3C0.', { ground: '#c9d3c0' }], ['The headphones in cream, #EDE6D8.', {}], ['The two bags on plain white.', { ground: '#ffffff' }], ['All six on an off white background.', {}], ['The square box in green, on white marble, open 9:30.', {}], ['The white candle in dark red, #7C1F2B.', {}],
   ['1200 x 1200, transparent background', { ground: 'clear' }], ['Only the bottles on cream, #F6F0E4, without the hand.', { ground: '#f6f0e4' }],
 ])('reads a ground only from a number, or from none at all: %s', (wish, check) => { expect(namedIn(wish)).toEqual(check); });
 it('holds a finished picture against the size and the ground that were named', () => {
@@ -322,3 +322,12 @@ it('holds a finished picture against the size and the ground that were named', (
   expect(notAsNamed(named, one(24, 240))).toContain('is not #ffffff at its edges');
 });
 it('tells kept names from the names of files', () => { expect(nameOfOut('~kept/the jar~2.png')).toBe('the jar'); expect(nameOfOut('kept/a.png')).toBeNull(); });
+it('never hands out the photo as it was, whatever its file is called, however it is pressed and whether or not anybody looked', async () => {
+  for (const [as, facts, eye] of [['mug.jpg', {}, 'sees nothing'], ['mug.jpg', {}, 'no answer'], ['IMG_0042.jpg', { quality: 90 }, 'sees nothing'], ['IMG_0042.jpg', { quality: 90 }, 'no answer']] as const) {
+    const end_ = call('finish', { pictures: [{ kept: 'result', as }], say: 'The mug is blue now.' }), { task: one } = task([call('run', { program: 'x', look: [{ of: 'result' }] }), end_, end_, end_, end_], (_text, desk) => {
+      const [, same] = picture('result', 1, flat(200, 90));
+      desk.onResult({ kind: 'file', name: outName('result', 1, 'json'), bytes: new TextEncoder().encode(JSON.stringify({ is: 'picture', facts: { left: 0, top: 0, ...facts } })) }); desk.onResult(same!);
+    }), end = await takeDesk({ ...one, wish: 'The mug in blue', files: ['IMG_0042.jpg'], freshEye: () => (eye === 'no answer' ? Promise.reject(new NoAnswer('nobody')) : Promise.resolve({ text: '{"faults":[]}', usd: 0 })) });
+    expect([as, eye, end.outcome.results.length, end.outcome.answer?.say.includes('blue now')]).toEqual([as, eye, 0, false]);
+  }
+});

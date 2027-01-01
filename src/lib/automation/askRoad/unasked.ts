@@ -117,6 +117,8 @@ export function unaskedIn(wish: string, photo: Pixels, now: Pixels, { isDrawn, k
   return found;
 }
 
+/** Behind a measure that nobody who looks has answered for. */
+export const NOBODY_SAID = 'Nobody could look whether that belongs to what you asked.';
 /** The question about it, for whoever looks at the finished picture beside the wish. Empty where there is none. */
 export function askedOfEye(all: readonly Unasked[], { height, width }: Size): string {
   const share = (from: number, to: number, of: number): string => `${Math.round(from / of * 100).toString()} to ${Math.round(to / of * 100).toString()} %`;
