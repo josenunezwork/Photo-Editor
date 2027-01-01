@@ -20,6 +20,8 @@ export interface Still {
 
 export interface Clip {
   readonly file: string;
+  /** Its last picture, for those who asked their computer for less motion. */
+  readonly still?: string;
   readonly width: number;
   readonly shape?: number;
   readonly fps: number;

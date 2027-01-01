@@ -105,6 +105,10 @@ async function cutClip(name: string, clip: Clip, { out, media }: Folders, only?:
     timeline, width: clip.width, height: even(clip.width * (clip.shape ?? page.height / page.width)), fps: clip.fps, page, backdrop: clip.backdrop ?? false, travels: clip.travels ?? false,
     quality: clip.quality ?? 72, target, sheet: { path: sheet, count: clip.backdrop ? 24 : 12 }, only,
   });
+  if (clip.still !== undefined && only === undefined) {
+    const { dir, frames } = takes[clip.segments.at(-1)!.take]!;
+    ffmpeg(['-i', join(dir, frames.at(-1)!.file), '-c:v', 'libwebp', '-quality', '86', join(media, clip.still)]);
+  }
   const made = only === 'sheet' ? '' : `${target}, ${((await stat(target)).size / 1024).toFixed(0)} kB, `;
   return `${made}${timeline.seconds.toFixed(1)} s in all; look at ${sheet}`;
 }
@@ -143,7 +147,7 @@ async function filmAll(url: string, folders: Folders): Promise<string[]> {
   }
   for (const name of again) await run(name, () => recordTake(name, TAKES[name]!, url, folders, false));
   for (const [name, still] of Object.entries(STILLS)) if (readme.includes(still.file)) await run(`still ${name}`, () => takeStill(name, still, url, folders));
-  await run(INTRO, () => makeOpening(folders));
+  if (shown.has('showcase')) await run(INTRO, () => makeOpening(folders));
   for (const name of shown) {
     const clip = CLIPS[name]!, missing = [] as string[];
     for (const take of new Set(clip.segments.map((segment) => segment.take))) if (!(await isThere(join(framesOf(folders.out, take), 'frames.json')))) missing.push(take);
