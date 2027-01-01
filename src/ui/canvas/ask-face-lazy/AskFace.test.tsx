@@ -196,7 +196,7 @@ it('draws what the work has in hand and says that it is not finished; the one be
   await act(async () => { send({ kind: 'on the way', picture: () => new Promise((done) => { show = done; }) }); await Promise.resolve(); });
   expect(drawn()).toEqual([336]);
   await act(async () => { show(await picture(320)); await Promise.resolve(); });
-  expect(drawn()).toEqual([224]);
+  expect(drawn()).toEqual([128]);
   act(() => { send({ kind: 'did', lines: ['It is white.'] }); send({ kind: 'done', how: 'finished' }); });
   expect([drawn(), screen.queryByText('Not finished yet')]).toEqual([[], null]);
 });

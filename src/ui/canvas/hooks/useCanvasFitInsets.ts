@@ -260,6 +260,8 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
       })) schedule();
     });
     mutations.observe(globalThis.document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+    // The bell stands beside the view bar, whose width is published here: it moves without a change of its own.
+    mutations.observe(globalThis.document.documentElement, { attributes: true, attributeFilter: ['style'] });
     const unsubscribe = useEditorStore.subscribe((next, prev) => {
       // The bar's need for room is judged against the photo's fitted box, which follows the document's size.
       if (askOpen && (next.viewportFollowsCanvas !== prev.viewportFollowsCanvas || next.document !== prev.document)) schedule();

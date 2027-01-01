@@ -26,7 +26,7 @@ export function AskStageStep({ documentId, isLeaving, picture }: { readonly docu
     return () => { isWanted = false; };
   }, [picture]);
   useEffect(() => () => { for (const { bitmap } of all.current) bitmap.close(); }, []);
-  return shown.length === 0 ? null : <OnPhoto className={isLeaving ? 'ask-stage-leaves' : ''} data-ask-stage-step="true" documentId={documentId}>
+  return shown.length === 0 ? null : <OnPhoto className={`checkerboard ${isLeaving ? 'ask-stage-leaves' : ''}`} data-ask-stage-step="true" documentId={documentId}>
     {shown.map((one, at) => <Drawn className={at > 0 || shown.length === 1 ? 'ask-stage-comes' : ''} key={one.nth} label={at === shown.length - 1 ? COPY.onTheWay : ''} size={one.bitmap} onDraw={context => context.drawImage(one.bitmap, 0, 0)} />)}
     {isLeaving ? null : <span aria-hidden="true" className={`${COMPARE_PILL_CLASS} left-3 top-3`}>{COPY.notFinished}</span>}
   </OnPhoto>;
