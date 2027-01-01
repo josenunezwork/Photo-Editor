@@ -47,7 +47,7 @@ export interface DeskLaid {
 export interface DeskAsks { readonly question: number; readonly by: DeskQuestionRow['by']; readonly asks: string; readonly choices: readonly string[]; /** Choices that are not shown, for there are too many. */ readonly others: number }
 export interface DeskRoadRun extends AskRoadRun { readonly asks: DeskAsks | null }
 
-const WAIT_MS = 20_000, PAUSE_MS = 250, MOST_MISSES = 6, LAST_ROW_MS = 5000, START_MS = 5000, MOST_STOPS = 3, LINE = 200, SAID = 300, LONG_WORD = 30, TITLE = 80, CHOICE = 60, MOST_CHOICES = 6, MOST_HANDED_ON = 8, /** The runner draws them far smaller. */ MOST_EDGE = 2048;
+const WAIT_MS = 20_000, PAUSE_MS = 250, MOST_MISSES = 6, LAST_ROW_MS = 5000, START_MS = 5000, MOST_STOPS = 3, LINE = 200, SAID = 300, /** As much as the desk lets a row say. */ WHOLE = 4000, MOST_WORDS = 18, LONG_WORD = 30, TITLE = 80, CHOICE = 60, MOST_CHOICES = 6, MOST_HANDED_ON = 8, /** The runner draws them far smaller. */ MOST_EDGE = 2048;
 const LACKS: Readonly<Record<DesktopDeskLack, string>> = {
   python: 'Ask needs Python for this, and there is none for this Mac.', lock: 'Ask runs programs only behind a lock, and that lock does not hold on this Mac.',
   damaged: 'A part of this app is damaged. Install the app again.', host: 'The part of this app that does the work did not start. Open the app again.',
@@ -64,7 +64,7 @@ const COPY = {
   asks: (by: string, words: string) => (by === 'desk' ? `Ask wants to know: ${words}` : `${by === 'program' ? 'The program asks' : by === 'writer' ? 'Claude asks' : 'The work asks'}: “${words}”`), offers: (choices: string, others: number) => `It offers: ${choices}${others > 0 ? ` and ${String(others)} more` : ''}.`, noAnswerYet: 'This version cannot send an answer yet, so the work waits. Stop ends it, and what is made so far is kept.',
   notHandedOn: 'The result from before could not be handed over, so nothing was sent. Press Try Again and say all of it once more.', about: (names: string, went: number, of: number) => `What these words led to is in ${names}${went < of ? `, ${String(went)} of its ${String(of)} files` : ''}. What follows is about it:`, someWent: (went: number, of: number) => `Claude gets ${String(went)} of the ${String(of)} results from before.`,
   sameNames: (one: string, other: string) => `“${one}” and “${other}” are one name to this Mac, so one would take the place of the other. Rename one of them.`,
-  note: (words: string) => `Claude’s note: “${unended(words)}”`, nothingMade: 'Nothing was made.', reason: (words: string) => `The reason given: “${unended(words)}”`,
+  note: (words: string) => `Claude’s note: “${unended(words)}”`, noteIsLong: 'Done. What Claude says about it stands under More.', nothingMade: 'Nothing was made.', reason: (words: string) => `The reason given: “${unended(words)}”`,
   madeBy: ({ engine, model, tools }: { readonly engine: string; readonly model: string; readonly tools: string }) => `Made on this Mac${engine}${model}${tools}.`, engine: { python: ' with Python', kit: ' with Ask’s older tools' } as Readonly<Record<string, string>>, model: (name: string) => `, by a program that ${name} wrote`, anotherModel: 'another model', tools: (names: string) => `, with ${names}`, otherTools: (count: number) => countNoun(count, 'other tool'), mayHaveCost: 'A question that was under way may still have cost something on your API key.', byPlan: (count: number) => `${countNoun(count, 'answer')} from your Claude plan.`,
   tool: { cut: 'the cut-out', cutout: 'the cut-out', find: 'the finder', clear: 'the fill', recolor: 'recolor', match: 'color match', relight: 'relight', shadow: 'shadow', text: 'text', write: 'text', lines: 'text', arc: 'text', doc: 'layers', print: 'print', shading: 'shading', sticker: 'sticker' } as Readonly<Record<string, string>>,
   found: { code: 'Measured', look: 'Seen in a look, which may be wrong', nobody: 'Not checked' } as Readonly<Record<string, string>>, foundBy: 'Told by the work', unsure: 'It may not show in the result.', unasked: 'Nobody asked for this change.', at: (where: string, name: string) => `${where}${name === '' ? '' : ` of ${name}`}.`,
@@ -77,6 +77,12 @@ function plain(words: string | null, most = LINE): string {
   if (all.length <= most) return all;
   const at = all.lastIndexOf(' ', most - 1);
   return `${all.slice(0, at > most - LONG_WORD ? at : most - 1).replace(/\p{Cs}$/u, '').trimEnd()}…`;
+}
+const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
+/** The first sentence of a note, whole, or null where that is a long one: cut off in its middle it could say something else. */
+function firstSentence(note: string): string | null {
+  const [first] = sentences.segment(note), said = first?.segment.trim() ?? '';
+  return said !== '' && said.split(' ').length <= MOST_WORDS ? said : null;
 }
 const listed = (all: readonly string[]): string => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)!}`);
 /** The value of a name that came with a row, never what every object has. */
@@ -100,7 +106,7 @@ function doubtFor({ by, isUnasked, isUnsure, place, why }: DeskDoubtRow, file: D
   const width = file?.width ?? 0, height = file?.height ?? 0, name = file ? plain(shownName(file.name), 80) : '', isLit = place !== null && photo !== null && photo.width === width && photo.height === height;
   const where = place && !isLit && width > 0 && height > 0 ? COPY.at(THIRDS[thirdOf(place[1], place[3], height)][thirdOf(place[0], place[2], width)], isFiles ? '' : name) : '';
   return {
-    why: [`${wordFor(COPY.found, by) ?? COPY.foundBy}: “${unended(plain(why, SAID))}”.`, isUnsure ? COPY.unsure : '', isUnasked ? COPY.unasked : '', where].filter(Boolean).join(' '),
+    why: [`${wordFor(COPY.found, by) ?? COPY.foundBy}: “${unended(plain(why, WHOLE))}”.`, isUnsure ? COPY.unsure : '', isUnasked ? COPY.unasked : '', where].filter(Boolean).join(' '),
     ...(isLit ? { box: { left: place[0], top: place[1], width: place[2] - place[0], height: place[3] - place[1] } } : {}), ...(isFiles && name !== '' ? { name } : {}), ...(mendUsd > 0 ? { mendUsd } : {}),
   };
 }
@@ -150,16 +156,17 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, p
   };
   /** In the order in which the card needs it. `laid`: null where nothing came of it that could lie anywhere. */
   const didOf = (row: DeskEndedRow, laid: DeskLaid | null): Extract<AskFaceEvent, { readonly kind: 'did' }> => {
-    const { files } = row, note = plain(row.note, SAID);
+    const { files } = row, note = plain(row.note, WHOLE), first = note === '' ? null : firstSentence(note);
     const ofStanding = doubts.filter((one, at) => (one.try === null || one.try === standing) && doubts.findIndex(({ by, why }) => by === one.by && why === one.why) === at);
     return {
-      kind: 'did', keeps: laid?.keeps ?? [], lines: [...(laid?.lines ?? []), ...(beginning === '' ? [] : [beginning]), ...(isBroken ? [COPY.unchecked] : []), ...(files.length === 0 ? [COPY.nothingMade] : limit === '' ? [] : [COPY.best(limit)]), ...(note === '' ? [] : [`${COPY.note(note)}.`]), ...(files.length === 0 ? [] : [madeByWords(row)]), ...(way === 'plan' && answers > 0 ? [pays === 'plan' ? COPY.byPlan(answers) : cost()] : [])],
+      kind: 'did', keeps: laid?.keeps ?? [], lines: [...(laid?.lines ?? []), ...(beginning === '' ? [] : [beginning]), ...(isBroken ? [COPY.unchecked] : []), ...(files.length === 0 ? [COPY.nothingMade] : limit === '' ? [] : [COPY.best(limit)]), ...(note === '' ? [] : [first === null ? COPY.noteIsLong : `${COPY.note(first)}.`]), ...(way === 'plan' && answers > 0 ? [pays === 'plan' ? COPY.byPlan(answers) : cost()] : [])],
+      more: [...(note === '' || note === first ? [] : [`${COPY.note(note)}.`]), ...(files.length === 0 ? [] : [madeByWords(row)])],
       doubts: ofStanding.map((one) => doubtFor(one, one.picture === null ? null : (tries.get(one.try ?? standing) ?? files)[one.picture] ?? null, photo, isFiles, way === 'key' ? DESK_PRICE.aboutUsd : 0)),
       ...(isFiles ? { fresh: files.map(({ name }) => ({ name: plain(shownName(name), 120) })) } : {}),
     };
   };
   const finished = (row: DeskEndedRow): void => {
-    const note = plain(row.note, SAID), { end } = row;
+    const note = plain(row.note, WHOLE), { end } = row;
     asks = null;
     if (end === 'refused' && isOtherSignIn(row.note)) { anew(row.note); return; }
     if (end === 'refused') { send({ kind: 'done', how: 'gave up', words: [COPY.nothingMade, ...(limit === '' ? [] : [`${limit}.`]), ...(note === '' ? [] : [`${COPY.reason(note)}.`]), ...(answers > 0 && way !== 'key' ? paid() : [])].join(' ') }); return; }
@@ -227,7 +234,7 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
     if (!result || words === null) { toCard(event); return; }
     const did = result.did();
     result.laid.show(true);
-    toCard({ ...did, lines: [words, COPY.lastAgain, ...did.lines].filter(Boolean) });
+    toCard({ ...did, lines: [words, COPY.lastAgain, ...did.lines].filter(Boolean), more: [...(event.kind === 'did' ? event.more ?? [] : []), ...(did.more ?? [])] });
     if (event.kind !== 'did') toCard({ kind: 'done', how: 'finished' });
   };
   let now: Job | null = null, said: readonly string[] = 'there' in work ? [] : [work.words];
