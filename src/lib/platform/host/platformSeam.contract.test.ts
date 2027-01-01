@@ -26,6 +26,11 @@ const CONTRACT = 'src/lib/platform/host/desktopBridgeContract';
 const PROGRAM_BOX_PLACE = 'src/lib/automation/programBox/';
 /** They run from the source in a shell (`npm run ask`, measuring models, attacking the box), use the app's own loop for it, and are in no build. */
 const SHELL_SCRIPTS = ['desktop/scripts/ask/', 'desktop/scripts/askHarness/', 'desktop/scripts/codeBoxAttacks/'];
+/**
+ * The Python desk's runner: it runs from the source in a shell, too, so it may use pure code of `src/`. Three of its files go into the app. For them the
+ * rule stays as it is, and nothing else of the desk may be imported by the app.
+ */
+const DESK_SCRIPTS = 'desktop/scripts/pydesk/', DESK_IN_THE_APP = ['frames', 'lockedPython', 'lockTried'].map(name => `${DESK_SCRIPTS}${name}`);
 const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
 // The seam guards production code; a unit test or Vitest-only test fixture may install a host to exercise a capability.
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/u;
@@ -87,11 +92,13 @@ export function scanPlatformSeam(files: readonly SeamFile[]): string[] {
       if (/\.(?:tsx|jsx|html|css)$/u.test(file.path)) violations.push(`${file.path}: UI belongs in src/, not desktop/`);
       if (!CODE_FILE.test(file.path)) continue;
       const code = codeOnly(file.text), isShellScript = SHELL_SCRIPTS.some(folder => file.path.startsWith(folder));
+      const isInApp = (path: string): boolean => DESK_IN_THE_APP.includes(path.replace(/\.(?:ts|js)$/u, '')), isDeskScript = file.path.startsWith(DESK_SCRIPTS) && !isInApp(file.path);
       for (const match of code.matchAll(IMPORT_SPECIFIER)) {
         const specifier = match[1]!;
         const target = specifier.startsWith('.') ? posix.normalize(posix.join(posix.dirname(file.path), specifier)) : specifier.replace(/^@\//u, 'src/');
         if (!isShellScript && SHELL_SCRIPTS.some(folder => target.startsWith(folder))) violations.push(`${file.path}: imports ${specifier}; the scripts for the shell are in no build`);
-        if (isShellScript || target.startsWith(PROGRAM_BOX_PLACE)) continue;
+        if (!isShellScript && !isDeskScript && target.startsWith(DESK_SCRIPTS) && !isInApp(target)) violations.push(`${file.path}: imports ${specifier}; of the desk's scripts only ${DESK_IN_THE_APP.join(' and ')} are in the app`);
+        if (isShellScript || isDeskScript || target.startsWith(PROGRAM_BOX_PLACE)) continue;
         const reachesSrc = target.startsWith('src/') || specifier.startsWith('@/');
         if (reachesSrc && target.replace(/\.(?:ts|js)$/u, '') !== CONTRACT) {
           violations.push(`${file.path}: imports ${specifier}; desktop/ may import only the bridge contract and ${PROGRAM_BOX_PLACE} from src/`);
@@ -147,6 +154,8 @@ describe('platform seam drift check', () => {
     { path: 'desktop/src/sections/folders.ts', text: "import { DESKTOP_MAX_FILES } from '../../../src/lib/platform/host/desktopBridgeContract.ts';" },
     { path: 'desktop/src/codeBox/worker.ts', text: "import { makeCommands } from '../../../src/lib/automation/programBox/kit/commands';" },
     { path: 'desktop/scripts/askHarness/runWishes.ts', text: "import { writeProgram } from '@/lib/automation/program/writeProgram';" },
+    { path: 'desktop/scripts/pydesk/ladder.ts', text: "import { isHard } from '@/lib/automation/askDesk/hardOrEasy';" },
+    { path: 'desktop/src/warmPython.ts', text: "import { lockedPython } from '../scripts/pydesk/lockedPython';" },
   ];
 
   it('passes a clean synthetic list', () => {
@@ -180,6 +189,8 @@ describe('platform seam drift check', () => {
     ['a desktop import beside the shared part of the program box', { path: 'desktop/src/codeBox/host.ts', text: "import { writeProgram } from '../../../src/lib/automation/program/writeProgram';" }],
     ['a desktop import that only passes through the shared part', { path: 'desktop/src/codeBox/host.ts', text: "import { x } from '../../../src/lib/automation/programBox/../program/writeProgram';" }],
     ['an import from the app by a build script', { path: 'desktop/scripts/buildBatch.ts', text: "import { x } from '@/lib/automation/program/writeProgram';" }],
+    ['the desk\'s runner in the app', { path: 'desktop/src/main.ts', text: "import { goInOneGo } from '../scripts/pydesk/oneGo';" }],
+    ['a file of the desk that the app has, and that reaches src', { path: 'desktop/scripts/pydesk/lockedPython.ts', text: "import { x } from '@/lib/export/tiff';" }],
     ['a measuring script in the app', { path: 'desktop/src/main.ts', text: "import { x } from '../scripts/askHarness/runWishes';" }],
     ['a desktop tsx file', { path: 'desktop/x.tsx', text: '' }],
     ['a desktop css file', { path: 'desktop/src/window.css', text: '' }],

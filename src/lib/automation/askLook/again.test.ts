@@ -50,9 +50,9 @@ describe('what code made, checked a second way', () => {
     expect(isForCode('New prices.', files, outcome)).toBe(true);
     expect(isForCode('New prices.', files, made('?', 'ask').outcome)).toBe(false);
   });
-  it('leaves to eyes only what a program did not decide by dates, sizes or a list', () => {
-    expect(isByFacts('for (const name of files) { const { taken } = await fileFacts(name); }', ['shoe.jpg'])).toBe(true);
-    expect(isByFacts("const { taken } = await fileFacts(name); rename('shoe.jpg', 'red/shoe.jpg');", ['shoe.jpg'])).toBe(false);
+  it('leaves to eyes only what a program did not decide by sizes or a list', () => {
+    expect(isByFacts('for (const name of files) { const { bytes } = await fileFacts(name); }', ['shoe.jpg'])).toBe(true);
+    expect(isByFacts("const { bytes } = await fileFacts(name); rename('shoe.jpg', 'red/shoe.jpg');", ['shoe.jpg'])).toBe(false);
   });
 });
 

@@ -1,0 +1,148 @@
+"""The edge of a cut-out, on drawn things whose own colors are known. Real photos: scripts/pythonDesk.heavy.test.ts. Run: desktop/python/test.sh"""
+import contextlib
+import io
+import unittest
+from unittest import mock
+
+import cv2
+import numpy as np
+
+import cg
+from cg import edges
+
+RED, GREEN = (200, 40, 30), (40, 160, 60)
+
+
+def flat(color, size=(160, 200)):
+    return np.full((*size, 4), (*color, 255), np.uint8)
+
+
+def mixed(mask, thing=RED, ground=GREEN):
+    """The photo of a thing on its ground: the rim holds both."""
+    a = mask[..., None]
+    return np.dstack([np.rint(np.array(thing) * a + np.array(ground) * (1 - a)).astype(np.uint8), np.full(mask.shape, 255, np.uint8)])
+
+
+def disc():
+    big = np.zeros((640, 800), np.uint8)
+    cv2.circle(big, (400, 320), 200, 255, -1)
+    return cv2.GaussianBlur(cv2.resize(big, (200, 160), interpolation=cv2.INTER_AREA), (0, 0), 0.8).astype(np.float32) / 255
+
+
+def furry():
+    """A ball with hairs, each drawn finer than a pixel."""
+    big, dice = np.zeros((1280, 1600), np.uint8), np.random.default_rng(4)
+    cv2.circle(big, (800, 640), 300, 255, -1)
+    for turn in dice.uniform(0, 2 * np.pi, 1500):
+        way = np.array([np.cos(turn), np.sin(turn)])
+        cv2.line(big, *(tuple(int(v) for v in (800, 640) + way * far) for far in (290, dice.uniform(380, 480))), 255, 3)
+    return cv2.resize(big, (200, 160), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+
+
+def quietly(work):
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        return work(), said.getvalue()
+
+
+class Edges(unittest.TestCase):
+    def setUp(self):
+        edges._kept.clear()
+
+    def test_on_any_ground_the_rim_has_the_things_own_color(self):
+        mask = disc()
+        cut = cg.cutout(mixed(mask), mask=mask)
+        for color in ((0, 0, 0), (255, 255, 255), (255, 0, 204)):
+            laid, right = cg.lay(cut, flat(color)), mixed(mask, RED, color)
+            self.assertLessEqual(np.abs(laid.astype(int) - right).max(), 6)
+            by_hand = np.rint(mixed(mask)[..., :3] * mask[..., None] + np.array(color) * (1 - mask[..., None]))
+            self.assertGreater(np.abs(by_hand - right[..., :3]).max(), 25)
+
+    def test_what_is_all_thing_and_what_is_all_ground_stay_to_the_pixel(self):
+        mask, dice = disc(), np.random.default_rng(2)
+        img, ground = (np.dstack([dice.integers(0, 256, (160, 200, 3), np.uint8), np.full((160, 200), 255, np.uint8)]) for _ in range(2))
+        cut = cg.cutout(img, mask=mask)
+        laid = cg.lay(cut, ground)
+        np.testing.assert_array_equal(laid[mask == 1], img[mask == 1])
+        np.testing.assert_array_equal(laid[mask == 0], ground[mask == 0])
+        np.testing.assert_array_equal(cut[..., 3], np.rint(mask * 255))
+
+    def test_a_hard_edge_has_no_soft_version_and_fur_has_one(self):
+        mask = disc()
+        hard, said = quietly(lambda: cg.cutout(mixed(mask), mask=mask))
+        self.assertEqual((hard.is_soft, hard.soft, said), (False, None, ''))
+        hairs = furry()
+        given = cv2.GaussianBlur(hairs, (0, 0), 1.5)
+        cut, said = quietly(lambda: cg.cutout(mixed(hairs), mask=given))
+        self.assertTrue(cut.is_soft)
+        self.assertIn('.soft', said)
+        np.testing.assert_allclose(cut.mask, given, atol=0.002)
+        # The finer rim comes nearer to the hairs as they were drawn.
+        self.assertLess(np.abs(cut.soft.mask - hairs).mean(), 0.5 * np.abs(given - hairs).mean())
+
+    def test_a_finer_rim_that_is_not_found_is_told(self):
+        hairs = furry()
+        cut, _ = quietly(lambda: cg.cutout(mixed(hairs), mask=hairs))
+        with mock.patch.object(edges, 'MOST_IN_DOUBT', 10):
+            soft, said = quietly(lambda: cut.soft)
+        self.assertIsNone(soft)
+        self.assertIn('no finer rim', said)
+
+    def test_a_picture_that_came_cut_out_keeps_its_colors(self):
+        mask = disc()
+        img = np.dstack([flat(RED)[..., :3], np.rint(mask * 255).astype(np.uint8)])
+        img[mask == 0] = 0
+        np.testing.assert_array_equal(cg.cutout(img, mask=mask), img)
+
+    def test_laid_elsewhere_and_smaller_it_has_no_fringe(self):
+        mask = disc()
+        cut = cg.cutout(mixed(mask), mask=mask)
+        for scale in (0.4, 1.7):
+            laid = cg.lay(cut, flat((255, 255, 255), (300, 300)), at=(100, 90), scale=scale).astype(int)
+            # From white to red and nothing beside that way.
+            share = (255 - laid[..., 2]) / (255 - RED[2])
+            np.testing.assert_allclose(laid[..., :3], 255 + (np.array(RED) - 255) * share[..., None], atol=5)
+            ys, xs = np.nonzero(share > 0.5)
+            wide = (cut.box[2] - cut.box[0]) * scale
+            np.testing.assert_allclose((xs.min(), ys.min(), xs.max() + 1 - xs.min()), (100, 90, wide), atol=1.5)
+
+    def test_it_may_reach_over_the_ground_and_the_ground_may_be_clear(self):
+        mask = disc()
+        cut = cg.cutout(mixed(mask), mask=mask)
+        clear = np.zeros((160, 200, 4), np.uint8)
+        laid = cg.lay(cut, clear)
+        np.testing.assert_array_equal(laid[..., 3], cut[..., 3])
+        np.testing.assert_array_equal(laid[mask > 0.1], cut[mask > 0.1])
+        part = cg.lay(cut, clear, at=(-30, 130))
+        self.assertEqual(part.shape, clear.shape)
+        self.assertTrue(part[159, 20, 3] and not part[:120].any())
+
+    def test_the_same_pixels_are_worked_out_once_and_a_change_to_the_answer_does_no_harm(self):
+        mask = disc()
+        img = mixed(mask)
+        with mock.patch.object(edges, '_thing_alone', wraps=edges._thing_alone) as work:
+            first = cg.cutout(img, mask=mask)
+            was = first.copy()
+            first[:] = 0
+            np.testing.assert_array_equal(cg.cutout(img.copy(), mask=mask.copy()), was)
+            self.assertEqual(work.call_count, 1)
+            img[80, 100, 0] ^= 1
+            cg.cutout(img, mask=mask)
+            self.assertEqual(work.call_count, 2)
+
+    def test_a_wrong_call_is_told_with_help(self):
+        mask = disc()
+        img = mixed(mask)
+        cut = cg.cutout(img, mask=mask)
+        for given, named in (((mask, img), {}), ((cut.mask, img), {}), ((cut, img[:50]), {}), ((cut, img), {'at': (900, 0)}), ((cut, img), {'at': 5}), ((cut, img), {'scale': 0.5}), ((cut, img), {'at': (0, 0), 'scale': 0})):
+            with self.assertRaisesRegex(cg.WrongCall, r'cg\.lay\(cut, ground\) -> '):
+                cg.lay(*given, **named)
+        for named in ({'mask': mask[:9]}, {'mask': mask, 'words': 'the ball'}):
+            with self.assertRaisesRegex(cg.WrongCall, r'the thing on clear ground, RGBA'):
+                cg.cutout(img, **named)
+        with self.assertRaises(cg.NothingFound):
+            cg.cutout(img, mask=mask * 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

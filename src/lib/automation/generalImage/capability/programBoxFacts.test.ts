@@ -24,18 +24,17 @@ function jpeg(main: readonly Entry[], details: readonly Entry[]): Blob {
 }
 const facts = (file: Blob, name = 'a.jpg') => readProgramBoxFacts(file, name, () => Promise.resolve(null));
 
-it('gives the size as shown, and the date of the shutter alone', async () => {
+it('gives the size as shown and the kind, and no word of when it was taken', async () => {
   const turned = jpeg([[0x0112, 6], [0x0132, '2026:12:20 18:00:00']], [[0x9003, '2026:03:29 02:30:00']]);
-  expect(await facts(turned)).toEqual({ bytes: turned.size, taken: '2026-03-29 02:30:00', width: 40, height: 30, kind: 'jpg' });
-  for (const other of [jpeg([[0x0132, '2026:12:20 18:00:00']], [[0x9004, '2026:12:20 18:00:00']]), jpeg([], [[0x9003, '0000:00:00 00:00:00']]), jpeg([], [[0x9003, '2026:02:31 10:00:00']])]) expect((await facts(other))?.taken).toBeNull();
-  expect(await facts(new Blob(['a,b']), 'list.CSV')).toEqual({ bytes: 3, taken: null, width: null, height: null, kind: 'csv' });
+  expect(await facts(turned)).toEqual({ bytes: turned.size, width: 40, height: 30, kind: 'jpg' });
+  expect(await facts(new Blob(['a,b']), 'list.CSV')).toEqual({ bytes: 3, width: null, height: null, kind: 'csv' });
 });
 
 it('hands a program nothing else of the photo, whatever the app may know', async () => {
-  const given: Record<string, unknown>[] = [], known = { bytes: 1, taken: null, width: 1, height: 1, kind: 'jpg', place: '52.5, 13.4', owner: 'A. Person', serial: '123' } satisfies ProgramBoxFacts & Record<string, unknown>;
+  const given: Record<string, unknown>[] = [], known = { bytes: 1, taken: '2026-03-29 02:30:00', width: 1, height: 1, kind: 'jpg', place: '52.5, 13.4', owner: 'A. Person', serial: '123' } satisfies ProgramBoxFacts & Record<string, unknown>;
   const replies = [packBoxFrame({ say: 'want', facts: 'a.jpg' }), packBoxFrame({ say: 'done' })], next = () => Promise.resolve({ frame: replies.shift()!, failed: null });
   await runProgramInBox({ start: next, step: (frame) => { given.push(readBoxFrame(frame).header); return next(); }, end: () => undefined }, { folder: { files: ['a.jpg'], open: null }, program: '', readFile: () => Promise.resolve(null), readFacts: () => Promise.resolve(known) });
-  expect(given).toEqual([{ op: 'give', facts: { bytes: 1, taken: null, width: 1, height: 1, kind: 'jpg' } }]);
+  expect(given).toEqual([{ op: 'give', facts: { bytes: 1, width: 1, height: 1, kind: 'jpg' } }]);
 });
 
 it('reads nothing of a file that is too large for the box', async () => {

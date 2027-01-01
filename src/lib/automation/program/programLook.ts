@@ -11,6 +11,7 @@ import { leftOverIn, listsAsPhotos } from '@/lib/automation/programBox/leftOver'
 import type { SeenPicture } from './programTask';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { asData, beginningOf, CAREFUL, signsOf } from '@/lib/automation/programBox/seenWords';
+import { textOf } from '@/lib/automation/programBox/wordFiles';
 
 export interface Look { readonly words: string; readonly pictures: readonly SeenPicture[] }
 type Read = (name: string) => Promise<ProgramBoxGiven | null>;
@@ -113,7 +114,10 @@ export async function lookAtOutcome(tools: LookTools, given: readonly string[], 
   said.push(...movesInWords(results.flatMap(one => (one.kind === 'move' ? [one] : []))));
   for (const result of results) {
     if (result.kind === 'move') continue;
-    if (result.kind === 'file') said.push(`${result.name}, new:\n${/\.(?:csv|txt|json|md)$/iu.test(result.name) ? asData(beginningOf(new TextDecoder().decode(await bytesOf(result)))) : `${(result.packed?.file.size ?? result.bytes.length).toString()} bytes, not shown here`}`);
+    if (result.kind === 'file') {
+      const bytes = await bytesOf(result), text = textOf(result.name, bytes);
+      said.push(`${result.name}, new:\n${text === null ? `${bytes.length.toString()} bytes, not shown here` : asData(beginningOf(text))}`);
+    }
     else if (result.kind === 'layer') { layerNames.push(`“${result.name}”`); layers.push({ now: hand('now', 'layer.png', pixels(result)), left: result.left, top: result.top, width: result.width, opacity: result.opacity, blendMode: result.blendMode }); }
     else {
       const from = comesFrom(result.name), same = result.kind === 'photoshop' ? await copyOf(await bytesOf(result), from, given, tools.readFile) : result.packed?.same ?? null;
@@ -137,7 +141,7 @@ export async function lookAtOutcome(tools: LookTools, given: readonly string[], 
   // Only a list that is there as words: names come from it or they do not.
   const names = results.flatMap(one => ((one.kind === 'move' || one.kind === 'picture') && answer?.did === 'done' ? [{ name: one.name, from: one.kind === 'move' ? one.from : comesFrom(one.name) }] : [])), ours: string[] = [];
   if (names.length > 0 && left.some(isPicture)) for (const name of given.filter(isTable).slice(0, 4)) {
-    const file = await tools.readFile(name), sign = file && 'bytes' in file ? leftOverIn({ name, text: new TextDecoder().decode(file.bytes) }, names, left, answer?.say) : null;
+    const file = await tools.readFile(name), text = file && 'bytes' in file ? textOf(name, file.bytes) : null, sign = text === null ? null : leftOverIn({ name, text }, names, left, answer?.say);
     if (sign) ours.push(`${CAREFUL}${sign}`);
   }
   ours.push(...listsAsPhotos(given, answer, results).map((sign) => `${CAREFUL}${sign}`));

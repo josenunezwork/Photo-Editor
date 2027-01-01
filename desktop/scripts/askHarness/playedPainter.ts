@@ -121,7 +121,7 @@ function search(photo: Pixels, sent: Pixels): { readonly lie: Lie; readonly by: 
   for (const edge of [192, 480, 1200]) {
     const by = shrunk(photo, sent, edge), a = gray(photo, by), b = gray(sent, by), all = told(a, edge === 192 ? 13 : 20);
     if (all.length < 12) continue;
-    const from = best ? [best.lie] : tries.slice(0, 12).map(({ lie }) => lie);
+    const from: Lie[] = best ? [best.lie] : tries.slice(0, 12).map(({ lie }) => lie);
     best = null;
     for (const start of from) {
       let lie = start, by = off(a, all, b, lie, MISS);

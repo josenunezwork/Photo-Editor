@@ -1,9 +1,12 @@
 /** Runs a program over a folder of files, or the open picture, in a program box and gives back its checked results. It changes nothing. */
 import type { ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
+import { isBoxOwnName } from './boxOwnNames';
+import { HiddenNotes } from './hiddenNotes';
 import type { ToolQuestion } from './kit/photoTools';
-import { checkAnswer, packBoxFrame, plainBoxWords, PROGRAM_BOX_LIMITS, ProgramBoxError, ProgramBoxResults, readBoxFrame, type BoxStart, type ProgramBoxFacts, type ProgramBoxFolder, type ProgramBoxGiven, type ProgramBoxOutcome, type ProgramBoxResult } from './programBox';
+import { checkAnswer, packBoxFrame, plainBoxWords, PROGRAM_BOX_LIMITS, ProgramBoxError, ProgramBoxResults, readBoxFrame, startsAsPhotoshopFile, type BoxStart, type ProgramBoxFacts, type ProgramBoxFolder, type ProgramBoxGiven, type ProgramBoxOutcome, type ProgramBoxResult } from './programBox';
 import { QuestionPieces } from './programBoxQuestion';
+import { textOf } from './wordFiles';
 
 export type Answer = { readonly frame: Uint8Array; readonly failed: null } | { readonly frame: null; readonly failed: ProgramBoxFailureCode };
 export interface ProgramBoxPort { start(frame: Uint8Array): Promise<Answer>; step(frame: Uint8Array): Promise<Answer>; end(): void }
@@ -13,7 +16,7 @@ export interface ProgramBoxJob extends BoxStart {
   readonly program: string;
   /** One of `folder.files`, when the program asks for it; null when it cannot be read. */
   readonly readFile: (name: string) => Promise<ProgramBoxGiven | null>;
-  /** Size, date and kind of one of `folder.files` (programBoxFacts.ts). */
+  /** Size and kind of one of `folder.files` (programBoxFacts.ts). */
   readonly readFacts?: (name: string) => Promise<ProgramBoxFacts | null>;
   /** The pixels of one layer of the open picture as RGBA, or null when they can no longer be read. */
   readonly readLayer?: (id: number) => Promise<Uint8Array | null>;
@@ -34,6 +37,9 @@ export interface ProgramBoxTools {
 /** One bad file is that file's trouble: whatever its reader stumbles over, the program is told that it cannot be read. */
 const orUnread = <T>(reading: Promise<T | null> | undefined): Promise<T | null> => Promise.resolve(reading ?? null).catch((error: unknown) => { if (error instanceof ProgramBoxError) throw error; return null; });
 
+/** In place of a file that is neither pixels nor words nor a layered file: the kit finds that it is none of them, and says so. */
+const NOTHING = new Uint8Array(16);
+
 const isFull = ({ width, height, data }: { readonly width: number; readonly height: number; readonly data: Uint8Array }): boolean => data.byteLength === width * height * 4;
 
 export async function runProgramInBox(port: ProgramBoxPort, { desk, folder, front, isRecipe, pack, program, readFacts, readFile, readLayer, tools, usual }: ProgramBoxJob, signal?: AbortSignal): Promise<ProgramBoxOutcome> {
@@ -41,10 +47,15 @@ export async function runProgramInBox(port: ProgramBoxPort, { desk, folder, fron
   if (signal?.aborted) throw new ProgramBoxError('cancelled');
   const cancel = (): void => port.end();
   signal?.addEventListener('abort', cancel, { once: true });
-  const results = new ProgramBoxResults(folder.files, folder.open !== null), lines = program.split('\n').length, most = PROGRAM_BOX_LIMITS.reads(folder.files.length + (folder.open?.layers.length ?? 0));
+  const results = new ProgramBoxResults(folder.files, folder.open !== null), lines = program.split('\n').length, most = PROGRAM_BOX_LIMITS.reads(folder.files.length + (folder.open?.layers.length ?? 0)), notes = new HiddenNotes();
   let reads = 0, isOurs = true, asked: QuestionPieces | null = null;
   /** `more`: the clock goes on a little longer. Only for what is new to the program: asking again and again would be a way to more time. */
   const handed = new Set<string>(), isNew = (what: string): { readonly more?: true } => { if (handed.has(what)) return {}; handed.add(what); return { more: true }; };
+  const giveBytes = (name: string, bytes: Uint8Array): Uint8Array => {
+    const isLayered = startsAsPhotoshopFile(bytes), frame = packBoxFrame({ op: 'give', ...isNew(name) }, isLayered || isBoxOwnName(name) || textOf(name, bytes) !== null ? bytes : NOTHING);
+    if (isLayered) notes.hide(name, readBoxFrame(frame).payload);
+    return frame;
+  };
   /** The frame that answers what the program asked for. It can ask only for what `folder` names. */
   const giveFor = async (header: Record<string, unknown>): Promise<Uint8Array> => {
     if (typeof header.layer === 'number') {
@@ -58,13 +69,13 @@ export async function runProgramInBox(port: ProgramBoxPort, { desk, folder, fron
       const known = await orUnread(readFacts?.(name));
       if (!known) return packBoxFrame({ op: 'give', unread: true });
       // Named one by one: nothing else that a reader may know of the photo goes into the box.
-      const { bytes, height, kind, taken, width } = known;
-      return packBoxFrame({ op: 'give', facts: { bytes, taken, width, height, kind } });
+      const { bytes, height, kind, width } = known;
+      return packBoxFrame({ op: 'give', facts: { bytes, width, height, kind } });
     }
     const given = await orUnread(readFile(name));
     // A file that cannot be read is the program's to deal with: the others may still be fine.
     if (!given || ('data' in given && !isFull(given)) || ('data' in given ? given.data : given.bytes).byteLength > PROGRAM_BOX_LIMITS.itemBytes) return packBoxFrame({ op: 'give', unread: true });
-    return 'data' in given ? packBoxFrame({ op: 'give', ...isNew(name), width: given.width, height: given.height }, given.data) : packBoxFrame({ op: 'give', ...isNew(name) }, given.bytes);
+    return 'data' in given ? packBoxFrame({ op: 'give', ...isNew(name), width: given.width, height: given.height }, given.data) : giveBytes(name, given.bytes);
   };
   try {
     let answer = await port.start(packBoxFrame({ op: 'start', folder, program, ...(front === undefined ? {} : { front }), ...(desk === undefined ? {} : { desk }), ...(isRecipe === undefined ? {} : { isRecipe }), ...(usual === undefined ? {} : { usual }), ...(tools ? { still: { now: tools.now, seed: tools.seed } } : {}) }));
@@ -81,6 +92,7 @@ export async function runProgramInBox(port: ProgramBoxPort, { desk, folder, fron
       }
       if (header.say === 'result') {
         const whole = results.add(header, payload);
+        if (whole) notes.giveBack(whole);
         if (whole && pack) results.pack(await pack(whole));
         if (signal?.aborted) throw new ProgramBoxError('cancelled');
         answer = await port.step(packBoxFrame({ op: 'next' }));

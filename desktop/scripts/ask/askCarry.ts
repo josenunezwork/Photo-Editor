@@ -6,6 +6,8 @@ import type { Counts, Hands } from './askHands';
 import { askLine } from './askLine';
 import { askLook } from './askLook';
 import { keepRecipe, tellRecipe, tellRecipes } from './askRecipes';
+import { askProgram } from './askProgram';
+import { askPython } from './askPython';
 import { askReview } from './askReview';
 import { askRunRecipe } from './askRunRecipe';
 import { askWish } from './askWish';
@@ -15,6 +17,8 @@ import type { Asked } from './askWords';
 export async function carryOut(asked: Exclude<Asked, { is: 'way' | 'help' }>, hands: Hands): Promise<Counts> {
   switch (asked.is) {
     case 'wish': return askWish(asked, hands);
+    case 'python': return askPython(asked, hands);
+    case 'program': return askProgram(asked, hands);
     case 'look': return askLook(asked, hands);
     case 'line': return askLine(asked, hands);
     case 'recipes': return tellRecipes(asked, hands);
