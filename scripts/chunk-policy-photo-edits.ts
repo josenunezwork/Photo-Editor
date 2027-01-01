@@ -152,6 +152,9 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // The new Ask's setting and its first card, only in the Mac app: Preferences, the bar and a set's card share them.
   'menu-rare-new-ask': [
+    'src/lib/automation/askFace/whichAsk.ts',
+    'src/lib/automation/provider/whatCommandsAdd.ts',
+    'src/lib/shell/unsentAskWords.ts',
     'src/ui/canvas/ask-face-lazy/NewAskCard.tsx',
     'src/ui/canvas/ask-face-lazy/newAskSetting.ts',
     'src/ui/dialogs/accounts/NewAskPreference.tsx',
