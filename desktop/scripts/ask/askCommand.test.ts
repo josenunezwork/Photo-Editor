@@ -198,6 +198,15 @@ it.each([['the answer names it', `${LAID} answer({did: 'done', say: 'The thing o
   expect(runOf(here, 'out/cards').photos.filter(({ of, state }) => of === 'jar-new.jpg' && state !== 'left')).toEqual([]);
 });
 
+it.each([['one of them is made too large', OWN(SMALL), ['mug.jpg']], ['it is laid into another one too', BOTH, ['jar.jpg', 'mug.jpg']]] as const)('in a wish over several photos a soft one is never good, and the others stay so: %s', async (_, program, soft) => {
+  const { hands, here } = fresh({ photos: 3 }), asker = hands.askerFor('key', 1, here, null);
+  const ask: typeof asker.ask = async (one, signal) => { const got = await asker.ask(one, signal); return one.for === 'steer' ? { ...got, text: `\`\`\`js\n${program} answer({did: 'done', say: 'All are square.'});\n\`\`\`` } : got; };
+  await askWish({ ...WISH, given: 'photos', yes: true, mostUsd: 1 }, { ...hands, askerFor: () => ({ ...asker, asks: 4, ask }) });
+  const { photos } = runOf(here, 'out/wish');
+  expect(photos.filter(({ state }) => state === 'check').map(({ name }) => name).sort()).toEqual(soft);
+  for (const { state, why } of photos) if (state === 'check') expect(why.match(/larger it would get soft/gu)).toHaveLength(1);
+});
+
 it('a photo with a doubt goes on no card, and the command ends as one with something left', async () => {
   const { hands, here } = fresh({ photos: 3 });
   layCard(here, LIST);
