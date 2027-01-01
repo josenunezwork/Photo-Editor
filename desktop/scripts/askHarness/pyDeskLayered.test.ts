@@ -137,7 +137,7 @@ cg.finish(made, 'Two cards.')`), first = await cards(''), last = (all: CellResul
     const standing = ({ stepsEnd }: CellResult): readonly string[] => stepsEnd.filter(({ tool, went }) => tool === 'variants' && went !== 'gone').map(({ why }) => why.slice(0, 20));
     expect(standing(second)).toEqual(standing(first).slice(0, -1));
     // A list without the sign, and a layer that is to stay.
-    expect((await cards(`, put={"Price": "Retail"}`)).finished?.note).toContain('“Price” has no “$”, for the list has none.');
+    expect((await cards(`, put={"Price": "Retail"}`)).finished?.note).toContain('“Price” had “$24” in card.psd, and the list has bare numbers, so it says “31.50”.');
     expect(standing(await cards(`, put={"Price": None}`))).toEqual(standing(second));
   });
 
@@ -145,7 +145,7 @@ cg.finish(made, 'Two cards.')`), first = await cards(''), last = (all: CellResul
     const said = await facts<{ prices: Record<string, string>; left: string[][]; stays: string[] }>(`
 with open('comma.csv', 'w') as file: file.write('sku,Title,Price\\nC-1,Clay bowl,1,299\\nC-2,Blue mug,899\\nC-3,Vase, tall,$30\\nC-4,Oak plate,2,450.00\\n')
 made = cg.variants('card.psd', 'comma.csv', files='psd')
-some = cg.variants('card.psd', [{'Title': 'One', 'Price': '$5'}, {'Title': 'Two'}], files='psd')
+some = cg.variants('card.psd', [{'Title': 'One', 'Price': '$5', 'Body': 'long ' * 2000}, {'Title': 'Two'}], files='psd')
 say(prices={one.name: read(one.files[0])['Price'].text for one in made}, left=[(one.name, one.why) for one in made.left], stays=[one.doubt for one in some])`);
     expect(said.prices).toEqual({ 'C-1': '1,299', 'C-2': '899', 'C-4': '2,450.00' });
     expect(said.left).toEqual([['C-3', expect.stringContaining('“Vase”, “tall”, “$30”')]]);

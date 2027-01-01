@@ -3,13 +3,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 import { nameKey } from '@/lib/automation/programBox/fileNames';
-import { parseListTable } from '@/lib/library/products-lazy/listTable';
+import { parseListTable, tooManyCells } from '@/lib/library/products-lazy/listTable';
 
 import type { PhotoRow } from './askHands';
 import { Sentence } from './askWords';
 
 export type Row = Readonly<Record<string, string>>;
-export interface CardList { readonly columns: readonly string[]; readonly rows: readonly Row[]; /** What the files of each row are called, one for each and no two alike. */ readonly names: readonly string[] }
+export interface CardList { readonly columns: readonly string[]; readonly rows: readonly Row[]; /** What the files of each row are called, one for each and no two alike. */ readonly names: readonly string[]; /** Rows with more cells than the first line, by their number, and why no card is made of them. */ readonly unread: ReadonlyMap<number, string> }
 
 const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, CALLED = /\b(?:sku|code|id|nr|no|number|article|artikel|item|file|name|title|product)\b/iu;
 /** What a cell may bring into the name of a file. */
@@ -26,12 +26,12 @@ export function readCardList(path: string): CardList {
   if (!existsSync(path)) throw new Sentence(`There is nothing at ${path}. Look at the path after --list.`);
   let text: string;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path)); } catch { throw new Sentence(`${path} cannot be read as a list. Save it as CSV, in UTF-8, with the names of its columns in the first line.`); }
-  const { cut, rows: [heads = [], ...lines] } = parseListTable(text), columns = heads.map((head, at) => head.trim() || `column ${(at + 1).toString()}`), twice = columns.find((head, at) => columns.indexOf(head) !== at);
+  const table = parseListTable(text), { across, cut, longer, rows: [heads = [], ...lines] } = table, columns = heads.slice(0, across).map((head, at) => head.trim() || `column ${(at + 1).toString()}`), twice = columns.find((head, at) => columns.indexOf(head) !== at);
   if (!lines.length) throw new Sentence(`${path} has no rows under its first line. The first line names the columns, and each line below it is a card.`);
   if (twice) throw new Sentence(`Two columns of ${path} are called “${twice}”. Give each a name of its own.`);
   if (cut) throw new Sentence(`${path} is too long to be read whole. Put fewer rows into a list.`);
   const rows = lines.map((line): Row => Object.fromEntries(columns.map((column, at) => [column, (line[at] ?? '').trim()])));
-  return { columns, rows, names: namesOf(columns, rows) };
+  return { columns, rows, names: namesOf(columns, rows), unread: new Map(longer.map((row) => [row - 1, `In the list ${tooManyCells(table, row)}.`])) };
 }
 
 export type Found = { readonly file: string } | { readonly why: string };

@@ -26,7 +26,7 @@ import { rowsTool } from './pyDeskRows';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
 const MADE = 2;
-const MOST_FILE = 480 * 1024 * 1024, MOST_ROWS = 1000, MOST_COLUMNS = 60, MOST_CELL = 5000, MOST_SIZES = 12, MOST_WORDS = 400;
+const MOST_FILE = 480 * 1024 * 1024, MOST_ROWS = 1000, MOST_COLUMNS = 120, MOST_CELL = 5000, MOST_SIZES = 12, MOST_WORDS = 400;
 /** The kit names no more than so many files in one of its sentences, so one program makes no more of them. */
 const MOST_A_PROGRAM = 30;
 type Size = Parameters<NamedTool>[1][number];

@@ -14,6 +14,7 @@ from .told import WrongCall
 LISTS, NEARLY = ('.csv', '.tsv', '.txt'), 0.75
 """The kinds of a list; and from here on two names are nearly the same, as "Titel" and "Title"."""
 AMOUNT, CENTS = re.compile(r"[^\W\d_]{0,6}\.?\d[\d.,'’]*[^\W\d_]{0,4}[.–-]{0,2}"), re.compile(r'[.,]\d\d(?!\d)')
+BARE = re.compile(r"[\d.,'’\s]+")
 OF_MONEY = re.compile(r'price|retail|cost|amount|msrp|rrp|preis|prix|precio|prezzo|\b(?:was|now|sale|usd|eur|gbp|net|gross)\b')
 OF_ELSE = re.compile(r'weight|width|height|length|depth|size|rating|score|stock|count|discount|percent|number|\b(?:qty|quantity|id|sku|ean|gtin|kg|g|cm|mm|in|lb|oz|ml|l|tax|vat)\b')
 """Heads of columns that hold money, and of those whose numbers are none, though they may have two places behind the point."""
@@ -185,13 +186,14 @@ def _may_belong(column, cells, layer):
     return SequenceMatcher(None, _plain(column), _plain(layer.name)).ratio() >= NEARLY or _holds_money(layer.name, [layer.text]) and _holds_money(column, cells)
 
 
-def _lacks_sign(text, cells):
-    """The template has “$24” and the list “31.50”: then a card says “31.50”."""
-    filled = [one for one in cells if one.strip()]
-    return bool(filled) and _is_amount(text) and bool(_signs(text)) and all(re.fullmatch(r"[\d.,'’\s]+", one) for one in filled)
+def _bare(text, cells):
+    """The template has “$24” or “24 CHF” and the list “31.50”: then a card says “31.50”. Gives that number."""
+    filled = [one.strip() for one in cells if one.strip()]
+    return filled[0] if filled and _is_amount(text) and not BARE.fullmatch(text.strip()) and all(map(BARE.fullmatch, filled)) else None
 
 
-def _with_sign(text, column):
+def _dressed(text, column):
+    """The column with what stands around the number in the template, as a program writes it."""
     at = [n for n, one in enumerate(text) if one.isdigit()]
     return 'lambda row: ' + ' + '.join(filter(None, [f'"{text[:at[0]]}"' if at[0] else '', f'row["{column}"]', f'"{text[at[-1] + 1:]}"' if text[at[-1] + 1:] else '']))
 
@@ -227,7 +229,7 @@ def left_over(data, pairs, found, card, template, stays):
         if may:
             placed.update(may)
             same.remove(layer)
-            how = _with_sign(layer.text, may[0]) if _lacks_sign(layer.text, cells[may[0]]) else f'"{may[0]}"'
+            how = _dressed(layer.text, may[0]) if _bare(layer.text, cells[may[0]]) else f'"{may[0]}"'
             out.faults.append(f'no column goes to “{layer.name}”, so it says “{_short(layer.text)}” on every result. {" or ".join(f"“{one}”" for one in may)} of the list may belong there: put={{"{layer.name}": {how}}}. None for the column leaves it so')
             out.says.append(f'“{layer.name}” says “{_short(layer.text)}” on all of them, as in {template}. In the list {" or ".join(f"“{one}”" for one in may)} may belong there, and went nowhere.')
     # Photos and colors, where a layer is there that could take them.
@@ -244,8 +246,8 @@ def left_over(data, pairs, found, card, template, stays):
     out.notes += out.says[len(out.faults):]
     for one in (one for one in pairs if one['kind'] == 'words' and one['layer'] not in stays):
         layer, own = card.find(one['layer']), [row[one['column']] for row in rows if one['column'] in row]
-        if _lacks_sign(layer.text or '', own):
-            sign, column = ''.join(_signs(layer.text)), one['column'].removesuffix(' of put')
-            out.looks.append(f'“{layer.name}” had “{_short(layer.text)}”, and the list has no “{sign}”, so none of them has one. put={{"{layer.name}": {_with_sign(layer.text, column)}}} sets it')
-            out.says.append(f'“{layer.name}” has no “{sign}”, for the list has none.')
+        number = _bare(layer.text or '', own)
+        if number:
+            out.looks.append(f'“{layer.name}” had “{_short(layer.text)}”, and the list has bare numbers, so it says “{number}” now. put={{"{layer.name}": {_dressed(layer.text, one["column"].removesuffix(" of put"))}}} says it as before')
+            out.says.append(f'“{layer.name}” had “{_short(layer.text)}” in {template}, and the list has bare numbers, so it says “{number}”.')
     return out

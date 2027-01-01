@@ -138,7 +138,7 @@ export async function askCards(asked: Extract<Asked, { is: 'cards' }>, { here, o
         const name = names[n]!, found = photoColumns.map(({ column }) => pictureFor(row[column]!, run.photos, from)), files = found.flatMap((one) => ('file' in one ? [one.file] : [])), one: Omit<PhotoRow, 'files' | 'state' | 'why'> = { is: 'card', name, by: 'cards', cents: 0, print: batchDigest([row, room, found, files.map((file) => printOf(join(from, file)))]), ...(files[0] === undefined ? {} : { of: files[0] }) };
         if (await record.made(name, one.print)) continue;
         isNew = true;
-        const none = whyNot(row, found, looked);
+        const none = list.unread.get(n) ?? whyNot(row, found, looked);
         if (none) { await record.add({ ...one, state: 'left', why: `${none}${before(record, name)}`, files: [] }); continue; }
         const put = Object.fromEntries(looked.pairs.map(({ column, kind, layer }) => [layer, kind === 'photo' ? files[photoColumns.findIndex((pair) => pair.layer === layer)]! : kind === 'color' ? `#${row[column]!.replace('#', '')}` : row[column]! || null]));
         try {

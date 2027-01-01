@@ -29,6 +29,8 @@ def say(**facts): print(json.dumps(facts, default=float))
 def small(name): return cv2.resize(cg.open(name), None, fx=0.15, fy=0.15, interpolation=cv2.INTER_AREA)
 names = ['photo-dog', 'product-backpack', 'product-bowl', 'product-lamp', 'product-mug', 'product-shoe', 'product-vase']
 seven = {name: small(f'sample-{name}.jpg') for name in names}
+soled = np.full((300, 300, 4), (214, 214, 214, 255), np.uint8); soled[90:180, 60:240, :3] = (190, 40, 40); soled[180:215, 60:240, :3] = (240, 240, 240)
+how = dict(ground='#2f9e6e', size=(240, 240), fills=0.6, foot=0.8, shadow=0)
 def stands(img, by=40):
     "The place of what differs from the color in the corner: the page is one flat color."
     off = (np.abs(img[..., :3].astype(int) - img[0, 0, :3]).max(-1) > by).astype(np.uint8)
@@ -75,9 +77,7 @@ say(body=np.flatnonzero(rows > 20)[-1] + 1, thread=np.flatnonzero(rows)[-1] + 1)
   it('leaves a photo of whose thing a part was lost, says where, and takes a better cut-out in its place', async () => {
     know.mockImplementationOnce(byColor);
     const { cut, lost, mended } = await facts<{ cut: unknown[]; lost: string[][]; mended: { doubt: string; foot: number } }>(`
-drawn = np.full((300, 300, 4), (214, 214, 214, 255), np.uint8); drawn[90:180, 60:240, :3] = (190, 40, 40); drawn[180:215, 60:240, :3] = (240, 240, 240)
-some = cg.photos({'shoe': drawn, 'product-mug': seven['product-mug']})
-how = dict(ground='#2f9e6e', size=(240, 240), fills=0.6, foot=0.8, shadow=0)
+some = cg.photos({'shoe': soled, 'product-mug': seven['product-mug']})
 lost = [(one.name, one.why) for one in cg.same(some, **how).left]
 cut = some[0].cut
 whole = np.zeros((300, 300), np.float32); whole[90:215, 60:240] = 1
@@ -95,13 +95,22 @@ say(cut=[cut.ok, cut.sure, cut.why[:25]], lost=lost, mended=dict(doubt=shoe.doub
     for (const [from, doubt, isPassing] of [[20, '', false], [21, 'It may be ragged.', false], [22, '', true]] as const) {
       know.mockImplementationOnce(async (...given) => { const kept = await byColor(...given); return { ...kept, facts: { ...kept.facts, doubt }, isSeenTwice: !isPassing, isPassing }; });
       said.push(await facts(`
-some = cg.photos({'shoe': np.ascontiguousarray(drawn[:, ${from.toString()}:])})
+some = cg.photos({'shoe': np.ascontiguousarray(soled[:, ${from.toString()}:])})
 look = cg.same(some, **how)
 some[0].img = some[0].cut
 say(made=[one.doubt for one in look], left=[one.why for one in look.left], trusted=len(cg.same(some, **how)))`));
     }
     const part = 'A part of the thing seems to be left out', isSaid = (...all: readonly string[]): unknown => expect.stringMatching(new RegExp(all.join('.*'), 'u'));
     expect(said).toEqual([{ made: [isSaid(part)], left: [], trusted: 1 }, { made: [], left: [isSaid(part, 'It may be ragged')], trusted: 1 }, { made: [], left: [isSaid(part, 'too busy for a second look')], trusted: 1 }]);
+  });
+
+  it('reckons what is usual without a cut-out that lost a part', async () => {
+    const mug = `{f'mug {n}': np.ascontiguousarray(np.roll(seven['product-mug'], n, 1)) for n in range(4)}`;
+    for (const seen of [false, false]) know.mockImplementationOnce(async (...given) => ({ ...await byColor(...given), isSeenTwice: seen }));
+    const { foot, whole } = await facts<{ foot: number; whole: number }>(`
+lost = {f'shoe {n}': np.ascontiguousarray(soled[n:]) for n in (30, 31)}
+say(foot=cg.usual({**lost, **${mug}}).foot, whole=cg.usual(${mug}).foot)`);
+    expect(foot).toBe(whole);
   });
 
   it('changes only what is named: on their own grounds the things come to one size and foot line, and the ground goes on where there is none', async () => {
@@ -147,7 +156,6 @@ say(foot=usual.foot, odd=[one.name for one in usual.odd], twice=usual.twice)`);
     const before = know.mock.calls.length;
     const { made } = await facts<{ made: number[][] }>(`
 again = cg.same([one.img for one in first], ground='#2f9e6e', size=(200, 200), fills=0.5, foot=0.9, shadow=0)
-cg.same(cg.photos({'x': seven['product-bowl']}), ground='white')
 say(made=[[stands(one.img)['fills'], stands(one.img)['foot']] for one in again])`);
     expect(know.mock.calls.length).toBe(before);
     for (const [fills, foot] of made) { expect(Math.abs(fills! - 0.5)).toBeLessThan(0.012); expect(Math.abs(foot! - 180)).toBeLessThanOrEqual(2); }

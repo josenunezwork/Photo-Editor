@@ -16,8 +16,9 @@ from .seeing import NothingFound
 from .sets import Named, Photo, Several, keep_account, look_at, photo_of, photos_in, standing_free
 from .told import WrongCall, told
 
-MOST_ROWS, MOST_IN_A_CALL, MOST_PIXELS, MOST_BYTES, MOST_TOLD = 1000, 60, 120_000_000, 400_000_000, 20
-"""Rows of a list; and of one call the rows, the pixels of the photos that go up, and about how much comes back. Sentences that are printed of each kind."""
+MOST_ROWS, MOST_IN_A_CALL, MOST_PIXELS, MOST_BYTES, MOST_TOLD, MOST_LETTERS = 1000, 60, 120_000_000, 400_000_000, 20, 4000
+"""Rows of a list; and of one call the rows, the pixels of the photos that go up, and about how much comes back. Sentences that are printed of each kind.
+And letters of a cell: no card has room for more, and a list of a shop may hold whole pages in one of its columns."""
 KINDS = {'psd': None, 'jpg': {'quality': 92, 'subsampling': 0}, 'png': {'compress_level': 3}, 'webp': {'quality': 92}, 'tif': {'compression': 'tiff_lzw'}}
 IS_NO_DOUBT = 'its cell is empty'
 """What the kit says of a layer that a row leaves out: that is as the list has it."""
@@ -186,6 +187,8 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
         raise WrongCall(f'files must be some of {", ".join(KINDS)}, not {files!r}.')
     table, layers = rows_in(rows), Layered(f'card.{ending}', data)
     rows, given = table.rows, [dict(row) for row in table.rows]
+    for row in rows:
+        row.update({column: cell[:MOST_LETTERS] for column, cell in row.items() if len(cell) > MOST_LETTERS})
     if len(rows) > MOST_ROWS:
         raise WrongCall(f'the list has {len(rows)} rows, and {MOST_ROWS} at a time are the most: rows[:{MOST_ROWS}] first.')
     if len(table.wrong) == len(rows):
@@ -205,7 +208,7 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
     takes, plan = [one['column'] for one in pairs if one['kind'] == 'photo'], {one['layer']: one['column'] for one in pairs}
     # Without a picture of each, the layered files can be made of a card that only Photoshop can draw.
     layered = [one['layer'] for one in pairs if one['kind'] == 'photo'] if found['undrawn'] and kinds == ['psd'] and not formats else None
-    made, left, notes, names, stayed, undrawn = [], [], [], [], {}, 0
+    made, left, notes, names, stayed, undrawn, cannot = [], [], [], [], {}, 0, '; '.join(found['undrawn'][:4])
     with ThreadPoolExecutor() as side_by_side:
         for start, end, some in _calls(rows, takes, photos, len(data), table.wrong):
             facts, strip = pictures_strip(list(some.items())) if some else ([], None)
@@ -234,13 +237,13 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
                 left.append(((one['row'], one['size']), Named(called(one), own or one['why']), own is None and one['isUndrawn']))
             notes += [one for one in value['notes'] if one not in notes]
     if left and not made and all(is_undrawn for _, _, is_undrawn in left):
-        raise WrongCall(f'the app cannot draw this card, so there is no picture of it to give: {"; ".join(found["undrawn"])}. files="psd" makes the layered file of each row alone, and Photoshop draws those.')
-    left += [((n, size), Named(called({'row': n, 'size': size}), one), False) for n, one in table.wrong.items() for size in formats or ['']]
+        raise WrongCall(f'the app cannot draw this card, so there is no picture of it to give: {cannot}. files="psd" makes the layered file of each row alone, and Photoshop draws those.')
+    left += [((n, size), Named(called({'row': n, 'size': size}), one), False) for n, one in table.wrong.items() for size in (formats if len(formats) > 1 else [''])]
     out = Several(one for _, one in sorted(made, key=lambda each: each[0]))
     out.left = [one for _, one, _ in sorted(left, key=lambda each: each[0])]
     print(f'cg.variants: {len(out)} of {len(out) + len(out.left)} are made.')
     if undrawn:
-        notes.append(f'{undrawn} of the {len(out)} layered files have no finished picture in them, for the app cannot draw {template}: {"; ".join(found["undrawn"])}. Photoshop draws it when it opens the file.')
+        notes.append(f'{undrawn} of the {len(out)} layered files have no finished picture in them, for the app cannot draw {template}: {cannot}. Photoshop draws it when it opens the file.')
     for note in notes:
         print(f'cg.variants: {note}')
     for one in out.left[:MOST_TOLD]:

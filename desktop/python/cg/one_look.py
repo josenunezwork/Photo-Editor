@@ -212,7 +212,8 @@ def same(photos, ground=None, size=None, fills=None, foot=None, light=None, shad
     for n, one in enumerate(some):
         row = one._row
         # What the photo itself cuts off may stay on the edge where it is, and stand nowhere else.
-        why = alone.get(n) or ('' if target.ground is None and not target.is_framed or row['isCutOff'] and not target.is_framed else row['why'])
+        own = '' if target.ground is None and not target.is_framed or row['isCutOff'] and not target.is_framed else row['why']
+        why = own or alone.get(n)
         try:
             if why:
                 raise NothingFound(why)

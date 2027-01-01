@@ -22,6 +22,8 @@ from .told import WrongCall, told
 
 MOST_AT_ONCE, MOST_PHOTOS, MOST_OPEN, MADE_IN = 4, 1000, 400_000_000, '.set'
 """Photos that go up in one call; of a set; bytes of opened pictures that are held; and the folder for what is made."""
+CLOSED = ('.heic', '.heif', '.avif', '.gif', '.bmp', '.jp2', '.jxl', '.dng', '.cr2', '.cr3', '.nef', '.arw', '.raf', '.orf', '.rw2')
+"""Pictures that a person may give and that are not opened here."""
 MOST_NAMED = 12
 """So many are named in one sentence for the person."""
 
@@ -96,6 +98,8 @@ class Photo:
         if self._row:
             return self._row['width'], self._row['height']
         if self._path.endswith('.npy'):
+            return self.img.shape[1], self.img.shape[0]
+        if self._path.lower().endswith(('.psd', '.psb')):
             return self.img.shape[1], self.img.shape[0]
         with Image.open(self._path) as image:
             return ImageOps.exif_transpose(image).size if image.getexif().get(0x0112, 1) > 4 else image.size
@@ -224,6 +228,8 @@ def _looked_over(one):
         lost = _lost[key]
         if lost and (row['doubt'] or not row['isSeenTwice']):
             name = 'why'
+            # Where its thing stands and how large it is was measured on a part of it, and must not shape what is usual among the others.
+            row['isPart'] = True
     said = [lost, row[name] or row['doubt']]
     if any(said):
         row[name] = ' '.join(f'{one.rstrip(".")}.' for one in [*said, row['later']] if one)
@@ -306,14 +312,23 @@ def photos(names=None):
     Each knows of its thing .box, .fills (the share of its picture that it takes, 0 to 1), .foot (the share of the height at which it stands) and .cut
     (as cg.cutout gives it); of itself .size, .ground, .light and .why, which says why it has no place in a set. All are looked at together, once.
     .img is read only: paint on one.img.copy(). one.img = cg.cutout(one.img, mask=mask) puts a better cut-out there, and one.img = one.cut says that it is right."""
-    if names is None and not photos_in(GIVEN):
-        raise WrongCall('no photo was given.')
-    return Several(set_of(photos_in(GIVEN) if names is None else names))
+    if names is not None:
+        return Several(set_of(names))
+    here, closed = photos_in(GIVEN), [name for name in names_here() if name.lower().endswith(CLOSED)]
+    if not here:
+        raise WrongCall(f'no photo was given{f" that can be opened here: {listed(closed)} must be saved as jpg or png first" if closed else ""}.')
+    made = Several(set_of(here))
+    if closed:
+        made.left = [Named(name, 'a file of this kind cannot be opened here: save it as jpg or png') for name in closed]
+        print(f'cg.photos: not in the set, for files of this kind cannot be opened here: {listed(closed)}. As jpg or png they can.')
+        keep_account('photos', made, [])
+    return made
 
 
 def reckoned(photos, how):
     look_at(photos)
-    value, _ = asked('usual', {'how': how, 'rows': [{**one._row, 'name': one.name} for one in photos]}, [])
+    unknown = {'facts': None, 'box': None, 'fills': None, 'foot': None}
+    value, _ = asked('usual', {'how': how, 'rows': [{**one._row, **(unknown if one._row.get('isPart') else {}), 'name': one.name} for one in photos]}, [])
     return value
 
 
