@@ -19,6 +19,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Ctrl-C** no longer throws a finished picture away: you get it, with the word that the check was not finished. The same holds when the time runs out. Press **Ctrl-C** once more to end at once.
 - A new shadow fades out softly before the edge of its picture, so it no longer ends in a straight line on a larger page.
 - A flaw that shows only on a close search no longer leaves a finished picture **In doubt**. It says **Done** and names the flaw in its note. A wrong word or number, or a missing thing or file, still leaves it in doubt.
+- When one photo of a folder cannot be finished, the others are still handed over, and that one is named with the reason. Every photo that you should look at is named, too.
 
 ### Ctrl-C in `npm run ask`
 - One **Ctrl-C** while a wish is made or looked at keeps the picture that is there, and says that its check was not finished and what it cost. Run the same command again to go on: an answer that came before the stop is not asked or paid for again. Only `python` begins anew. Press **Ctrl-C** once more to end at once.
