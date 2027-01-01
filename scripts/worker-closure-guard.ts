@@ -204,8 +204,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-27: raised from 406 kB; products on colored paper get a second look close up, and a shadow stays with its product (407.08 kB measured).
   // 2026-12-28: raised from 410 kB; each outline is asked whether its edge is ragged or torn (411.08 kB measured on the joined build).
   // 2026-12-29: 412.04 kB measured with the turned WebP and the outlines; 0.04 kB is not worth taking a feature apart.
-  // 2027-01-01: raised from 416 kB, decided by the lead; a Method reads a wish with the same spelling repair as Ask, which now knows several hundred real words (416.36 kB measured on the joined build).
-  'worker-lazy/projectMethodBatch.worker': 417 * KB,
+  'worker-lazy/projectMethodBatch.worker': 416 * KB,
   'worker-lazy/projectMethodBrandMarks.worker': 38 * KB,
   // 2026-12-20: raised from 435 kB; engine shader correctness fixes add about 1 kB each.
   'worker-lazy/projectMethodKeep.worker': 450 * KB,
@@ -215,8 +214,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/showProduct.worker': 34 * KB,
   // 2026-12-25: raised from 340 kB; Shadows-Highlights finds the light of the area round a pixel here (341.04 kB measured).
   // 2027-01-01: raised from 354 kB; the logo finder also looks for labels and names over a product's edge (355.49 kB measured).
-  // 2027-01-01: raised from 357 kB, decided by the lead; a Method reads a wish with the same spelling repair as Ask, which now knows several hundred real words (359.13 kB measured on the joined build).
-  'worker-lazy/projectMethodSampleTrial.worker': 360 * KB,
+  'worker-lazy/projectMethodSampleTrial.worker': 357 * KB,
   'worker-lazy/projectPhotoPrep.worker': 129 * KB,
   'worker-lazy/projectThumbnail.worker': 58 * KB,
   'worker-lazy/quickSelect.worker': 12 * KB,
