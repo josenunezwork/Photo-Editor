@@ -54,7 +54,7 @@ export interface DeskCut extends Said {
   /** What is said of it once the networks of this Mac drew its edge (pyDeskEdge.ts): then nothing counts that was said of the old one. */
   readonly anew: {
     readonly redrawn: Said;
-    /** Where the network that looks at the whole thing sees the same one, too. */
+    /** Where the network that looks at the whole thing sees the same one, too. Of a cut that only one model made that says nothing more: both can take the ground in a ring for a part of it. */
     readonly seenAlike: Said;
     /** Somebody else had his say on where it is open: the other cut-out model, or the light in what one of them opened. */
     readonly isSettled: boolean;
@@ -108,12 +108,12 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
   const byUsual = async (photo: Pixels, asked: CutAsked, finder: SamFinder | null, signal: AbortSignal): Promise<One | null> => {
     try { return await by(mac.cutout, photo, asked, finder, signal); } catch (error) { if (error instanceof NoAnswer) return null; throw error; }
   };
-  /** `alike`: what is still said of it where a third one sees the same thing. */
-  const done = ({ cover, cut, doubt, isAlone, isRefused, isUsual }: One, beside = PLAIN, alike = beside, isSettled = false): DeskCut => {
+  /** `alike`: what is still said of it where a third one sees the same thing; null where not both models had their say, for then it would be only the second. */
+  const done = ({ cover, cut, doubt, isAlone, isRefused, isUsual }: One, beside = PLAIN, alike: Beside | null = null): DeskCut => {
     const isSmaller = isBroken && isUsual, own = cut?.ok ? cut : null;
     const said = (its: Judged | null, words: string, { isGood, more }: Beside): Said => ({ doubt: [isSmaller ? SMALLER : '', isAlone ? ALONE : '', words, ...more].filter(Boolean).join(' '), isSure: isGood(its) && !isSmaller && !isAlone });
     const again = (judge: typeof redrawn, its: Beside): Said => { const anew = own && judge(own); return said(anew, anew ? anew.say.filter((one) => !SAM_HINTS.has(one)).join(' ') : doubt, its); };
-    return { cover, made: cut, ...said(own, doubt, beside), anew: { redrawn: again(redrawn, beside), seenAlike: again(seenAlike, alike), isSettled: isSettled || (own?.report.refilled.length ?? 0) > 0 }, isRefused, isPassing: isBroken || isAlone };
+    return { cover, made: cut, ...said(own, doubt, beside), anew: { redrawn: again(redrawn, beside), seenAlike: alike ? again(seenAlike, alike) : again(redrawn, beside), isSettled: alike !== null || (own?.report.refilled.length ?? 0) > 0 }, isRefused, isPassing: isBroken || isAlone };
   };
   const only = (one: One | null): One => { if (!one) throw new ToldFailure('The cut-out model is not on this Mac.'); return one; };
   /** What our own page holds counts as free: it goes before SAM comes. */
@@ -132,7 +132,7 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
     if (!first) {
       // The usual model alone loses a white sole on a pale ground without a sign.
       const isLooked = sam !== null && await hasRoom(), one = only(await byUsual(photo, asked, isLooked ? sam : null, signal));
-      return sam && !isLooked ? { ...done(one, { more: [NOBODY_LOOKED], isGood: () => false }, PLAIN), isPassing: true } : done(one);
+      return sam && !isLooked ? { ...done(one, { more: [NOBODY_LOOKED], isGood: () => false }), isPassing: true } : done(one);
     }
     const lit = [first, second].flatMap((one) => (one?.cut?.ok ? one.cut.lit ?? [] : [])), settle = (one: One, other: One | null): Settled => (other ? settledPieces(photo, one.cover, other.cover, lit) : { cover: one.cover, taken: [], open: [], print: null, beside: [], loose: [] });
     // The cut of the usual one takes over where the stronger one's is refused, and where that holds only a mark on the mug: it goes by what stands out most.
@@ -141,7 +141,7 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
     const isAlike = second !== null && !first.isRefused && !second.isRefused && shared(cover, second.cover).same >= ALIKE, isWire = isOfWire(cover, photo) && !(own.cut?.ok && isInPieces(own.cut.report)), isInDoubt = !print && !own.isSure && !isAlike && !isWire, isLooked = sam !== null && isInDoubt && await hasRoom();
     const seen = !isLooked ? null : isSwapped ? await byUsual(photo, asked, sam, signal) : await byStrong(photo, asked, sam, signal, second);
     const isSettled = second !== null && !first.isRefused && !second.isRefused;
-    if (seen && !seen.isAlone && (!seen.isRefused || own.isRefused)) return done(seen, PLAIN, PLAIN, isSettled);
+    if (seen && !seen.isAlone && (!seen.isRefused || own.isRefused)) return done(seen, PLAIN, isSettled ? PLAIN : null);
     const isUnasked = sam !== null && isInDoubt && !isLooked, isClean = (its: Judged | null): boolean => its !== null && (its.use === 'yes' || (isAlike && isOnlyBeside(its.report))) && !print && !beside.length && !open.length && !loose.length;
     const staysSaid = [
       print ? `At first only something smaller was seen, at ${places([print])}, as a print or a mark on it: the cut is of the whole thing that is there. If only the smaller one is meant, give a box round it.` : '',
@@ -152,7 +152,7 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
       taken.length ? `Only one of the two cut-out models saw the parts at ${places(taken)}: by their edges and colors they belong to it, and they are in the cut.` : '',
       isUnasked ? NOBODY_LOOKED : '',
     ];
-    const made = done({ ...own, cover, isAlone: isLooked && seen?.isAlone !== false }, { more: [...staysSaid, ...isSettledThen], isGood: (its) => isClean(its) && shared(own.cover, cover).same > 1 - LARGE }, { more: staysSaid, isGood: isClean }, isSettled);
+    const made = done({ ...own, cover, isAlone: isLooked && seen?.isAlone !== false }, { more: [...staysSaid, ...isSettledThen], isGood: (its) => isClean(its) && shared(own.cover, cover).same > 1 - LARGE }, isSettled ? { more: staysSaid, isGood: isClean } : null);
     return { ...made, isPassing: made.isPassing || isUnasked };
   }
   return {

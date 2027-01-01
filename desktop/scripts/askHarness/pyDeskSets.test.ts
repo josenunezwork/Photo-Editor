@@ -46,7 +46,7 @@ describe.runIf(canTestDesk())('a set of photos', () => {
   /** The networks draw nothing but where a test lets them, and then a little less of all. */
   const drawn = vi.fn((_isSettled: unknown) => false), edge: NamedTool = (args, [photo]) => ({
     args,
-    make: ([of, cover]) => { const draws = drawn(args.settled); return Promise.resolve({ value: { by: draws ? 'networks' : 'mask', why: '', isPassing: false, isSame: false }, blocks: draws ? [maskIn(asPicture(of!), cover!).data.map((value) => Math.min(value, 250))] : [] }); },
+    make: ([of, cover]) => { const draws = drawn(args.settled); return Promise.resolve({ value: { by: draws ? 'networks' : 'mask', why: '', isPassing: false, isSame: false, still: [] }, blocks: draws ? [maskIn(asPicture(of!), cover!).data.map((value) => Math.min(value, 250))] : [] }); },
     sizes: ({ by }) => (by === 'networks' ? [photo!.width * photo!.height] : []),
   });
   let at = '', desk: PyDesk;

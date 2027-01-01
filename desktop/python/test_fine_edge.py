@@ -26,7 +26,7 @@ class LastStep(unittest.TestCase):
     def setUp(self):
         self.right = disc()
         self.photo, self.found = mixed(self.right), cv2.dilate(self.right, np.ones((5, 5)))
-        self.edge, self.asked = {'by': 'networks', 'why': 'Two networks drew it.', 'isPassing': False, 'isSame': False}, []
+        self.edge, self.asked = {'by': 'networks', 'why': 'Two networks drew it.', 'isPassing': False, 'isSame': False, 'still': []}, []
         fine = {'sure': True, 'why': ''}
         self.anew = {'redrawn': fine, 'seenAlike': fine, 'isSettled': True}
         self.desk = types.SimpleNamespace(steps=[], cell=1, said={}, call=self.call)
@@ -47,7 +47,16 @@ class LastStep(unittest.TestCase):
         cut = cg.cutout(self.photo)
         np.testing.assert_array_equal(cut[..., 3], eight_bit(self.right))
         self.assertEqual((cut.sure, cut.ok, cut.why, self.said.getvalue()), (True, True, '', ''))
-        self.assertEqual(self.asked, [{'own': False, 'settled': True, 'waits': False}])
+        self.assertEqual(self.asked, [{'own': False, 'said': OLD_RIM, 'settled': True, 'waits': False}])
+
+    def test_what_was_said_of_the_old_rim_stays_where_the_new_one_lies_there_still(self):
+        self.edge['still'] = [OLD_RIM]
+        self.anew = {**self.anew, 'redrawn': {'sure': True, 'why': 'The photo ends there.'}}
+        cut = cg.cutout(self.photo)
+        self.assertEqual((cut.sure, cut.why), (False, f'{OLD_RIM} The photo ends there.'))
+        # Where the networks changed nothing, its finished mask is the one that the app finds: it is known again, and so is what holds for it.
+        self.found = self.right
+        self.assertEqual((cg.cutout(self.photo).why, len(self.asked)), (cut.why, 1))
 
     def test_its_mask_given_back_for_another_light_is_not_drawn_twice_and_one_of_ones_own_is_known_as_such(self):
         mask = cg.cutout(self.photo).mask
@@ -56,7 +65,7 @@ class LastStep(unittest.TestCase):
         np.testing.assert_array_equal(cg.cutout(darker, mask=mask)[..., 3], eight_bit(self.right))
         self.assertEqual(len(self.asked), 1)
         cg.cutout(self.photo, mask=cv2.erode(self.found, np.ones((3, 3))))
-        self.assertEqual(self.asked[1:], [{'own': True, 'settled': False, 'waits': False}])
+        self.assertEqual(self.asked[1:], [{'own': True, 'said': '', 'settled': False, 'waits': False}])
 
     def test_without_them_the_edge_is_that_of_the_mask_and_the_program_hears_of_it_where_it_matters(self):
         sharp, (clean, fur) = self.found, tufted(0)
@@ -67,10 +76,10 @@ class LastStep(unittest.TestCase):
             np.testing.assert_array_equal(cut[..., 3], eight_bit(found))
             self.assertEqual((why in cut.why, why in self.said.getvalue(), cut.sure, OLD_RIM in cut.why), (is_told, is_told, False, True))
         # Who found no room is asked again, and a mask that comes back is settled as it was.
-        for more in ({}, {'mask': cut.mask}):
+        for more, said in (({}, OLD_RIM), ({'mask': cut.mask}, '')):
             before = len(self.asked)
             cg.cutout(self.photo, **more)
-            self.assertEqual(self.asked[before:], [{'own': False, 'settled': True, 'waits': False}])
+            self.assertEqual(self.asked[before:], [{'own': False, 'said': said, 'settled': True, 'waits': False}])
 
     def test_where_the_network_sees_the_same_thing_nobody_has_to_look_at_its_openings_or_its_rim(self):
         # The edge that comes back lies a little outside of the one in the photo.
@@ -108,14 +117,18 @@ class LastStep(unittest.TestCase):
             one = self.of_a_set(f'Two looks at it agree on only 90 %. {OLD_RIM}')
             np.testing.assert_array_equal(one.thing()[0][..., 3].max(), 255)
             np.testing.assert_array_equal(one.cut[..., 3], eight_bit(self.right))
-            self.assertEqual((self.asked, one._row['doubt']), ([{'own': False, 'settled': False, 'waits': True}], 'Two looks at it agree on only 90 %.'))
+            self.assertEqual((self.asked, one._row['doubt']), ([{'own': False, 'said': OLD_RIM, 'settled': False, 'waits': True}], 'Two looks at it agree on only 90 %.'))
+            self.edge['still'] = [OLD_RIM]
+            fine_edge._drawn.clear()
+            one = self.of_a_set(OLD_RIM)
+            self.assertEqual((one.cut.ok, one._row['doubt']), (False, OLD_RIM))
             self.edge = {'by': 'mask', 'why': 'No room now.', 'isPassing': True, 'isSame': False}
             fine_edge._drawn.clear()
             one = self.of_a_set('')
             np.testing.assert_array_equal(one.cut[..., 3], eight_bit(self.found))
-            self.assertEqual((one.cut.ok, 'No room now.' in one.cut.why, len(self.asked)), (False, True, 2))
+            self.assertEqual((one.cut.ok, 'No room now.' in one.cut.why, len(self.asked)), (False, True, 3))
             # A pale face of it that only its light told from the ground: the networks would open it again.
-            self.assertEqual((self.of_a_set('', True).cut.ok, self.asked[2]['settled']), (False, True))
+            self.assertEqual((self.of_a_set('', True).cut.ok, self.asked[3]['settled']), (False, True))
 
 
 if __name__ == '__main__':

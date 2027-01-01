@@ -4,9 +4,13 @@
  */
 import { setTimeout as pause } from 'node:timers/promises';
 
+import { boxOf, within } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { CutThing } from '@/lib/automation/cutTool/cutOut';
-import { withRimShared } from '@/lib/automation/cutTool/cutReport';
+import { READ_EDGE, saidOfLine, withRimShared } from '@/lib/automation/cutTool/cutReport';
+import { hairRim } from '@/lib/automation/cutTool/hairRim';
+import { checkRim } from '@/lib/automation/cutTool/rimCheck';
+import { shrunk, viewOf } from '@/lib/automation/cutTool/small';
 
 import { inTurn, type LargeModel } from '../largeModels';
 import { lacksRoom, NEEDS, thisMac, type Drawn, type EdgeHost } from './edgeHost';
@@ -48,10 +52,24 @@ function isKept(mask: Uint8Array, { band, made }: Drawn): boolean {
 
 type Cut = Pick<CutThing, 'report' | 'thing'>;
 type Judged = ReturnType<typeof withRimShared>;
-/** A cut as it is judged once the networks drew its edge: by what it is, and no longer by how its old rim lay. `cg.cutout` looks at the new rim by itself. */
+/** A cut as it is judged once the networks drew its edge: by what it is, and no longer by how its old rim lay; what the new one earns as well is told beside it (`stillSaid`). `cg.cutout` looks at the new rim by itself, too. */
 export const redrawn = ({ report, thing }: Cut): Judged => withRimShared({ ...report, rim: { bitten: 0, beyond: 0, open: 0, short: 0 }, soft: 0, ragged: 0 }, thing);
-/** And where the network that looks at the whole thing sees the same one (`Drawn.isSame`): then nobody has to look whether what is solid is a hole. That what is open may be a pale part stays said, for the network takes such a part for the ground as well. */
-export const seenAlike = ({ report, thing }: Cut): Judged => redrawn({ report: { ...report, faint: 0, filled: 0, unclear: 0, unclearAt: [], refilled: [] }, thing });
+/**
+ * And where two cut-out models had their say, and the network that looks at the whole thing sees the same one (`Drawn.isSame`): then nobody has to look whether what is solid is a hole. That what is open
+ * may be a pale part stays said, for the network takes such a part for the ground as well; and so does what is finer than it can tell apart, thin parts and the gaps that were filled between them.
+ */
+export const seenAlike = ({ report, thing }: Cut): Judged => redrawn({ report: { ...report, unclear: 0, unclearAt: [], refilled: [] }, thing });
+/** So much room round the thing is on the copy on which its rim is read: a share of its longer side, and for a small thing so many pixels, for the check reads nothing within 16 of the end of its copy. */
+const ROOM = 0.12, LEAST = 24;
+/** What `words` say of the line of the old rim and holds for the finished one, too: there the networks left it where it lay, as round a strip of shade or the pale dots that the cutter had opened. Hair has no single line. */
+export function stillSaid(words: string, photo: Pixels, made: Uint8Array): readonly string[] {
+  const box = saidOfLine(words).length ? boxOf(made, photo.width) : null;
+  if (!box) return [];
+  const room = Math.max(LEAST, ROOM * Math.max(box.right - box.left, box.bottom - box.top)), area = within({ left: box.left - room, top: box.top - room, right: box.right + room, bottom: box.bottom + room }, photo), size = { width: area.right - area.left, height: area.bottom - area.top }, part = new Uint8Array(size.width * size.height);
+  for (let y = 0; y < size.height; y += 1) part.set(made.subarray((area.top + y) * photo.width + area.left, (area.top + y) * photo.width + area.right), y * size.width);
+  const copy = viewOf(photo, area).small(READ_EDGE), cover = shrunk(part, size, READ_EDGE);
+  return saidOfLine(words, checkRim(copy, cover, hairRim(cover, copy)));
+}
 
 /** They come and go with each photo, so there is never anything to put to rest; and `drawIn` hears of the Stop by itself. */
 const NETWORKS: LargeModel = { rest: () => Promise.resolve(), end: () => undefined };

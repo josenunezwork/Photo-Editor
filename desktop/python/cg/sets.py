@@ -145,16 +145,16 @@ class Photo:
         return mask
 
     def _edge(self):
-        """Its mask after the last step of each cut-out. What was said of the old edge counts no more where there is a new one; and where there was no room for that, somebody has to look whether
-        the edges of the set go together. In a picture that was made here the edge is known."""
+        """Its mask after the last step of each cut-out. What was said of the old edge counts no more where there is a new one that lies elsewhere; and where there was no room for
+        that, somebody has to look whether the edges of the set go together. In a picture that was made here the edge is known."""
         if self._path in _covers:
             return Edge(self.mask())
         if self._fine is None:
             mask, row = self.mask(), self._row
-            edge = finer(self.img, mask, is_settled=row['isSettled'], waits=True)
+            edge = finer(self.img, mask, is_settled=row['isSettled'], waits=True, said=' '.join(row['rim']))
             self._fine = zlib.compress(np.rint(edge.mask * 255).astype(np.uint8), 1), edge.is_drawn
             if edge.is_drawn:
-                for one in row['rim']:
+                for one in set(row['rim']).difference(edge.still):
                     row['doubt'] = ' '.join(row['doubt'].replace(one, '').split())
             elif edge.is_passing:
                 row['doubt'] = f'{row["doubt"]} {edge.why}'.strip()

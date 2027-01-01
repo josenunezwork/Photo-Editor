@@ -61,8 +61,12 @@ it('cuts out the boot of which the stronger one saw only a mark, says so, and is
 
 it('leaves no pale label in doubt that both models saw as solid, and one that the usual one saw as open', async () => {
   const labelled = drawn([BODY, LABEL]), cut = (usual: readonly Place[]) => { Object.assign(now, { strong: [BODY, LABEL], usual }); return deskCutter(mkdtempSync(join(masks, 'of-')), null).cut(labelled, ANYTHING, signal); };
+  const told = { isSure: false, doubt: expect.stringContaining('hole or its own print') as string };
   expect(await cut([BODY, LABEL])).toMatchObject({ isSure: true, doubt: '' });
-  expect(await cut([BODY])).toMatchObject({ isSure: false, doubt: expect.stringContaining('hole or its own print') as string });
+  expect(await cut([BODY])).toMatchObject({ ...told, anew: { redrawn: told, seenAlike: { isSure: true, doubt: '' } } });
+  // With one model alone the network that sees the same is only the second, and both can take the ground in a ring for a part of it.
+  now.isStrongHere = false;
+  expect(await cut([BODY, LABEL])).toMatchObject({ ...told, anew: { redrawn: told, seenAlike: told, isSettled: false } });
 });
 
 it('opens a pane that the stronger one filled, where the ground’s light goes on in it, and says so', async () => {
@@ -76,7 +80,7 @@ it('counts a cut of one model as settled where the light told a pale face from t
   Object.assign(now, { isStrongHere: false, usual: [BODY] });
   const cut = (face: Place) => deskCutter(mkdtempSync(join(masks, 'of-')), null).cut(drawn([BODY, face]), ANYTHING, signal), middle = (made: DeskCut) => made.cover[85 * WIDE + 120];
   const face = await cut(DIAL), open = await cut(PANE);
-  expect([middle(face), tellsOfLight(face.anew.redrawn.doubt), face.anew.isSettled, face.anew.seenAlike.doubt]).toEqual([255, true, true, '']);
+  expect([middle(face), tellsOfLight(face.anew.redrawn.doubt), face.anew.isSettled, face.anew.seenAlike]).toEqual([255, true, true, face.anew.redrawn]);
   expect([middle(open), tellsOfLight(open.doubt), open.anew.isSettled]).toEqual([0, false, false]);
 });
 
@@ -126,8 +130,7 @@ it('asks SAM about each cut where the stronger one is not here, for the usual on
   const made = await deskCutter(masks, sam).cut(photo, ANYTHING, signal);
   expect([asked.sam, hasFoot(made), made.isPassing, made.isSure]).toEqual([0, false, true, false]);
   expect(made.doubt).toContain('Nobody looked for a part that may be missing: that takes 12 GB of free memory.');
-  // The network that looks at its edge sees the whole thing, too.
-  expect([made.anew.redrawn.isSure, made.anew.seenAlike]).toEqual([false, { doubt: '', isSure: true }]);
+  expect([made.anew.redrawn.isSure, made.anew.seenAlike]).toEqual([false, made.anew.redrawn]);
 });
 
 it('always asks SAM about a thing that was named, also with little room', async () => {

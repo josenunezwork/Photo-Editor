@@ -232,13 +232,16 @@ const OF_RIM = {
 } as const;
 /** The sentences in `words` that speak of the rim alone. Once somebody drew that anew none of them counts. */
 export const saidOfRim = (words: string): readonly string[] => Object.values(OF_RIM).filter((one) => words.includes(one));
+const isOffLine = (rim: RimCheck): Record<'bitten' | 'short' | 'strip', boolean> => ({ bitten: rim.bitten > RIM_DOUBT.bitten, short: rim.short > RIM_DOUBT.short, strip: rim.beyond > RIM_DOUBT.beyond || rim.open > RIM_DOUBT.open });
+/** Those of them that say where its line lies; of a new `rim` only what holds for that one, too. */
+export const saidOfLine = (words: string, rim?: RimCheck): readonly string[] => { const is = rim && isOffLine(rim); return (['bitten', 'short', 'strip'] as const).filter((one) => words.includes(OF_RIM[one]) && (!is || is[one])).map((one) => OF_RIM[one]); };
 const BY_LIGHT = 'for the light in the opening is not that of the ground round it';
 /** Whether `words` tell of a pale face that nothing but its light told from the ground. */
 export const tellsOfLight = (words: string): boolean => words.includes(BY_LIGHT);
 const share = (value: number): string => `${Math.round(value * 100).toString()} %`;
 
 function judged(report: Omit<CutReport, 'doubt'>, thing: string): { readonly doubt: number; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
-  const { adrift, agrees, beside, by, cutOff, either, empty, faint, filled, isLeftOut, isRimShared, past, pieces, ragged, refilled, rim, soft, touches, unclear, unclearAt, unsureInside } = report, say: string[] = [];
+  const { adrift, agrees, beside, by, cutOff, either, empty, faint, filled, isLeftOut, isRimShared, past, pieces, ragged, refilled, rim, soft, touches, unclear, unclearAt, unsureInside } = report, isOff = isOffLine(rim), say: string[] = [];
   let doubt = by === 'colors' ? BY_COLORS : 0, isBad = false;
   const tell = (by: number, tooMuch: boolean, words: string): void => { doubt += by; isBad ||= tooMuch; say.push(words); };
   if (empty.share > LOOK.empty) tell(empty.share * 2, false, `${share(empty.share)} of the box stays empty at the ${empty.side}: the box has much room there, or only a part of “${thing}” was found. Give a box close around all of it.`);
@@ -246,9 +249,9 @@ function judged(report: Omit<CutReport, 'doubt'>, thing: string): { readonly dou
   if (filled > LOOK.filled) tell(filled / 2, false, `${share(filled)} of its inside is as pale as the ground and was filled in: see whether there is an opening.`);
   if (soft > LOOK.soft) tell(soft * 5, false, OF_RIM.soft);
   if (ragged >= 1) tell(0.1, false, OF_RIM.ragged);
-  if (!isRimShared && rim.bitten > RIM_DOUBT.bitten) tell(0.1, false, OF_RIM.bitten);
-  if (rim.short > RIM_DOUBT.short) tell(0.1, false, OF_RIM.short);
-  if (!isRimShared && (rim.beyond > RIM_DOUBT.beyond || rim.open > RIM_DOUBT.open)) tell(0.1, false, OF_RIM.strip);
+  if (!isRimShared && isOff.bitten) tell(0.1, false, OF_RIM.bitten);
+  if (isOff.short) tell(0.1, false, OF_RIM.short);
+  if (!isRimShared && isOff.strip) tell(0.1, false, OF_RIM.strip);
   if (faint > LOOK.faint) tell(0.1, false, 'Its thin parts have nearly the color of the ground: a little of the ground may be left between them, or a part of them may be gone.');
   if (adrift.length) tell(0.1, false, `A piece of it hangs free in an opening, ${adrift.join(' and ')}: the opening may be a pale part of it that was taken for the ground, as a dial or a print, or what holds the piece is missing.`);
   if (isLeftOut) tell(0.1, false, `Something that lies against “${thing}” was left out. If it belongs to it, name it with it.`);

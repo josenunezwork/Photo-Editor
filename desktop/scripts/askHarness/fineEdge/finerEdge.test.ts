@@ -5,13 +5,14 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
-import { saidOfRim, withRimShared, type CutReport } from '@/lib/automation/cutTool/cutReport';
+import { readCut, saidOfLine, saidOfRim, withRimShared, type CutReport } from '@/lib/automation/cutTool/cutReport';
+import { viewOf } from '@/lib/automation/cutTool/small';
 
 import { canTestDesk, deskEnv } from '../../pydesk/lockedPython';
 import { inTurn, type LargeModel } from '../largeModels';
 import { drawIn, edgeName, suits, type Drawn, type EdgeHost } from './edgeHost';
 import { helperIn } from './edgeNetworks';
-import { finerEdge, redrawn, seenAlike } from './finerEdge';
+import { finerEdge, redrawn, seenAlike, stillSaid } from './finerEdge';
 
 /** Nobody waits in truth. */
 const clock = vi.hoisted(() => ({ now: 0 }));
@@ -54,12 +55,24 @@ it('takes back what was said of the old rim once there is a new one, and keeps w
   expect(redrawn({ report, thing: 'shoe' })).toMatchObject({ use: 'yes', say: [] });
   const still = redrawn({ report: { ...report, filled: 0.06, agrees: 0.9 }, thing: 'shoe' });
   expect([still.use, still.say.length, still.say.join(' ')]).toEqual(['look', 2, expect.stringMatching(/opening.* 90 %/u)]);
-  // Whether what is solid is a hole is no question where a network sees the same thing. What is open may be a pale part all the same, and that two looks differ still is a question.
+  // Whether what is solid is a hole is no question where a third one sees the same thing. What is open may be a pale part all the same, thin parts and filled gaps are finer than it can tell apart, and that two looks differ still is a question.
   const open = { report: { ...report, filled: 0.06, faint: 0.6, unclear: 2, unclearAt: ['at the left'], refilled: ['at the right'], adrift: ['at the top'], either: ['in the middle'], agrees: 0.9 }, thing: 'shoe' };
-  expect([redrawn(open).say.length, seenAlike(open).say]).toEqual([7, [expect.stringContaining('hangs free in an opening'), expect.stringContaining(' 90 %'), expect.stringContaining('It is open in the middle')]]);
+  expect([redrawn(open).say.length, seenAlike(open).say]).toEqual([7, ['was filled in', 'Its thin parts', 'hangs free in an opening', ' 90 %', 'It is open in the middle'].map((part) => expect.stringContaining(part) as string)]);
   // A set has only the words of the report.
   const { say } = withRimShared(report, 'shoe');
   expect([say.length, saidOfRim(`The photo is small. ${say.join(' ')} ${still.say.join(' ')}`)]).toEqual([3, say]);
+});
+
+it('keeps what the cutter said of the line of the old rim as long as the finished one lies there still', () => {
+  const all = { left: 0, top: 0, right: SIDE, bottom: SIDE }, lineOf = (cover: Uint8Array): readonly string[] => saidOfLine(readCut({ by: 'finder', view: viewOf(photo, all), cover, area: all, asked: all, thing: 'ball', agrees: 1, filled: 0, isLeftOut: false, loose: 0, ends: [], touches: [] }).say.join(' '));
+  /** At its right a strip of the ground came along, or one of it is gone. */
+  const ball = (by = 0): Uint8Array => MASK.map((_, p) => (far(p) < 77 + (p % SIDE > 190 ? by : 0) ? 255 : 0)), wide = lineOf(ball(8)), narrow = lineOf(ball(-8));
+  expect([wide.join(' '), narrow.join(' '), lineOf(ball())]).toEqual([expect.stringContaining('a strip of the ground'), expect.stringContaining('a piece may be bitten off'), []]);
+  for (const [said, made, still] of [[wide, 8, wide], [wide, 0, []], [narrow, -8, narrow], [narrow, 0, []], [[], 8, []]] as const) expect(stillSaid(`The photo is small. ${said.join(' ')}`, photo, ball(made))).toEqual(still);
+  expect(stillSaid(wide.join(' '), photo, new Uint8Array(SIDE * SIDE))).toEqual([]);
+  // Tufts have no line that could miss an edge.
+  const tufted = (tuft: number): Uint8Array => MASK.map((_, p) => (far(p) < 77 ? 255 : p < SIDE * 150 && far(p) < 96 && Math.floor(Math.atan2(Math.floor(p / SIDE) - 150, p % SIDE - 150) * 40) % 2 === 0 ? tuft : 0));
+  expect([tufted(255), tufted(128)].map((made) => stillSaid(wide.join(' '), photo, made))).toEqual([wide, []]);
 });
 
 it('asks nobody about a mask without a thing', async () => {
