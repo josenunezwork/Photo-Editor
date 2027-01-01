@@ -5,7 +5,7 @@
 import { copyFile, readFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 
-import { endPythonsIn } from './endPythons';
+import { watchDesks } from './endPythons';
 import { isRecord } from './frames';
 import type { OneGoAsk } from './oneGo';
 import { openPyDesk } from './pyDesk';
@@ -57,7 +57,7 @@ function betterOf(looks: readonly Look[]): Which | null {
 interface Shown { readonly facts: readonly string[]; readonly views: readonly { readonly title: string; readonly jpeg: string }[] }
 /** `results`: the files of each. Throws where they cannot be laid side by side. */
 export async function chooseBetter({ ask, env, folder, photos, signal, texts = [], tools, wish }: OneGoAsk, results: readonly [readonly string[], readonly string[]]): Promise<Choice> {
-  const desk = await openPyDesk({ folder, photos, tools, ...(env ? { env } : {}) }), names = JSON.stringify(photos.map((path) => basename(path)));
+  const started = watchDesks(), desk = await openPyDesk({ folder, photos, tools, ...(env ? { env } : {}) }).catch((error: unknown) => { started.close(); throw error; }), names = JSON.stringify(photos.map((path) => basename(path)));
   const show = async (call: string): Promise<Shown> => {
     signal.throwIfAborted();
     const { printed, views, why } = await desk.run(`import two_results\ntwo_results.${call}`, { ms: 120_000 });
@@ -66,7 +66,7 @@ export async function chooseBetter({ ask, env, folder, photos, signal, texts = [
     return { facts: of('facts'), views: of('views').flatMap((title, n) => (views[n] ? [{ title, jpeg: join(folder, 'views', views[n].file) }] : [])) };
   };
   const lay = (files: readonly string[], name: string): Promise<readonly string[]> => Promise.all(files.map(async (from, n) => { const to = `${name}-${n + 1}${extname(from).toLowerCase()}`; await copyFile(from, join(folder, 'given', to)); return to; }));
-  const end = (): void => { void endPythonsIn(folder); };
+  const end = (): void => { void started.end(folder); };
   signal.addEventListener('abort', end, { once: true });
   try {
     const given = await show(`given(${names})`), words = await Promise.all(texts.map(async (path) => `Given file ${basename(path)}:\n${(await readFile(path, 'utf8')).slice(0, MOST_TEXT)}`));
@@ -88,5 +88,5 @@ export async function chooseBetter({ ask, env, folder, photos, signal, texts = [
     signal.throwIfAborted();
     const looks = asked.flatMap((look) => (look.status === 'fulfilled' && look.value ? [look.value] : [])), better = betterOf(looks);
     return { better, looks, why: better === null ? looks.length ? 'Neither is plainly the better one.' : 'Nobody could compare them.' : looks.find((look) => look.better === better)?.why ?? '' };
-  } finally { signal.removeEventListener('abort', end); await desk.close(); }
+  } finally { signal.removeEventListener('abort', end); started.close(); await desk.close(); }
 }

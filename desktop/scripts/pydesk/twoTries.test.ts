@@ -1,12 +1,12 @@
 /** Two programs for one wish, run by the real Python in its lock, with a stand-in for the models and for the memory of the Mac. Skipped, or failing, as pyDesk.test.ts is. */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { DeskTools } from './deskToolsPort';
-import { startedIn } from './endPythons';
+import { watchDesks } from './endPythons';
 import { canTestDesk, deskEnv } from './lockedPython';
 import type { Question } from './resultEye';
 import { readMacMemory } from './tryMemory';
@@ -38,9 +38,10 @@ describe.runIf(canTestDesk()).concurrent('a wish done twice', () => {
   });
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
-  interface Stands { readonly clock?: readonly number[]; readonly memory?: () => Room; readonly late?: () => AbortSignal; /** Waited for before a program or a look is answered. */ readonly before?: (asked: string, signal: AbortSignal) => unknown; readonly look?: (nth: 1 | 2) => string; readonly onStep?: (step: string, folder: string) => void }
-  const go = async (programs: readonly [string | Error, string | Error], compare: (question: Question) => string, { before, clock = [], late, look = () => '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', memory = () => ROOMY, onStep }: Stands = {}) => {
-    const asked: string[] = [], steps: string[] = [], times = [...clock], opened = { cuts: 0, closed: 0 }, folder = mkdtempSync(join(home, 'request-'));
+  interface Stands { readonly clock?: readonly number[]; readonly memory?: () => Room; readonly late?: () => AbortSignal; /** Waited for before a program or a look is answered. */ readonly before?: (asked: string, signal: AbortSignal) => unknown; readonly look?: (nth: 1 | 2) => string; /** With the folder of the request, before it begins. */ readonly prepare?: (folder: string) => void; readonly onStep?: (step: string, folder: string) => void }
+  const go = async (programs: readonly [string | Error, string | Error], compare: (question: Question) => string, { before, clock = [], late, look = () => '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', memory = () => ROOMY, onStep, prepare }: Stands = {}) => {
+    const asked: string[] = [], steps: string[] = [], times = [...clock], opened = { cuts: 0, closed: 0 }, folder = mkdtempSync(join(home, 'Büro 1\\2 é-'));
+    prepare?.(folder);
     const tools: DeskTools = {
       name: 'counting', close: () => { opened.closed += 1; }, find: () => Promise.resolve({ value: { things: [] }, masks: [] }),
       cutout: ({ height, width }) => { opened.cuts += 1; return Promise.resolve({ value: { box: [20, 10, 70, 60], sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width >= 20 && p % width < 70 && p >= width * 10 && p < width * 60 ? 255 : 0))] }); },
@@ -77,6 +78,11 @@ describe.runIf(canTestDesk()).concurrent('a wish done twice', () => {
     expect([widths, said[0]]).toEqual([[[60], [120]], 'Two tries were made, and the first is kept. It is narrow.']);
   });
 
+  it('hands both results over although the cut-outs cannot be kept beside them, and says so', async () => {
+    const { said, widths } = await go([WIDE, NARROW], narrowIsBetter, { prepare: (folder) => { writeFileSync(join(folder, 'store'), 'no folder'); } });
+    expect([widths, said.at(-1)]).toEqual([[[60], [120]], 'Its cut-outs could not be kept. A program of your own that goes on with it makes them again.']);
+  });
+
   it('hands over the one result there is, and looks at nothing, where the other try broke off or asked a question', async () => {
     const [lost, asked] = await Promise.all([go([new Error('overloaded'), WIDE], nothingToCompare), go([program("cg.ask('Which side?')"), WIDE], nothingToCompare, { memory: () => FULL })]);
     expect([lost, asked].map(({ compares, programs, widths }) => [widths, programs.length, compares])).toEqual([[[[120], null], 2, 0], [[[120], null], 2, 0]]);
@@ -105,12 +111,13 @@ describe.runIf(canTestDesk()).concurrent('a wish done twice', () => {
 
   it('ends the Pythons of the second at once when memory gets short, whatever its cell is at', async () => {
     let level: Room['level'] = 'normal', second = '';
-    const working = () => startedIn(second), { said, widths } = await go([WIDE, program('import time\ntime.sleep(300)')], nothingToCompare, {
+    const desks = watchDesks(), working = () => desks.of(second, true), { said, widths } = await go([WIDE, program('import time\ntime.sleep(300)')], nothingToCompare, {
       memory: () => ({ ...ROOMY, level }),
       // Its program and what measures its result are both there, and the cell runs.
       onStep: (step, folder) => { if (!step.startsWith('Try 2: Stage 1')) return; second = join(folder, 'second'); void vi.waitUntil(async () => (await working()).length === 2).then(() => { level = 'critical'; }); },
       before: (name) => (name === 'program 1' ? vi.waitUntil(async () => level === 'critical' && (await working()).length === 0, { timeout: 8000 }) : null),
     });
+    desks.close();
     expect([widths, said[0]]).toEqual([[[120], null], 'One try was made. The second was left out, because this Mac is short of memory.']);
   });
 

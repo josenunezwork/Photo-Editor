@@ -11,7 +11,7 @@ import { durationText } from '@/lib/shell/timeFormat';
 import { chooseBetter, type Choice, type Which } from './betterResult';
 import { callDigest, pictureDigest } from './deskStore';
 import type { DeskAnswer, DeskPicture, DeskTools } from './deskToolsPort';
-import { endPythonsIn } from './endPythons';
+import { watchDesks } from './endPythons';
 import { goInOneGo, type GoRecord, type OneGoAsk, type OneGoEnd } from './oneGo';
 import type { AskModel, Question } from './resultEye';
 import { mayTrySideBySide, readMacMemory, type MacMemory, type RunningDesk } from './tryMemory';
@@ -82,12 +82,12 @@ function keptAnswers(ask: AskModel): { readonly keep: AskModel; readonly again: 
 
 /** Takes what `goInOneGo` takes, and gives for the better try what that gives. `folder` holds both tries, each in a folder of its own. */
 export async function goTwice({ late = () => AbortSignal.timeout(TRY_MS), now = Date.now, onStep = () => undefined, readEveryMs = 2000, readMemory = readMacMemory, tools: own, ...asked }: TwoTriesAsk): Promise<TwoTries> {
-  const { folder, signal } = asked, tools = madeOnce(own), from = now(), at = (name: string): string => join(folder, name), took: [number, number] = [0, 0], answers = keptAnswers(asked.ask);
+  const { folder, signal } = asked, started = watchDesks(), tools = madeOnce(own), from = now(), at = (name: string): string => join(folder, name), took: [number, number] = [0, 0], answers = keptAnswers(asked.ask);
   const goOnce = async (n: Which, ask: AskModel, halt?: AbortSignal): Promise<Tried> => {
     const mine = at(NAMES[n]), start = now(), time = late(), until = AbortSignal.any([signal, time, ...(halt ? [halt] : [])]);
     let isOver = false;
     // Its memory is wanted now. The run itself sees the end only between two cells, and until then it may start a Python anew.
-    until.addEventListener('abort', () => { void (async () => { while (!isOver) { await endPythonsIn(mine); await wait(END_AGAIN_MS); } })(); }, { once: true });
+    until.addEventListener('abort', () => { void (async () => { while (!isOver) { await started.end(mine, true); await wait(END_AGAIN_MS); } })(); }, { once: true });
     try {
       await mkdir(mine, { recursive: true });
       const ran = await goInOneGo({ ...asked, ask, tools, folder: mine, signal: until, onStep: (step) => { if (!halt?.aborted) onStep(`Try ${n + 1}: ${step}`); } });
@@ -117,7 +117,7 @@ export async function goTwice({ late = () => AbortSignal.timeout(TRY_MS), now = 
         if (!isShort) onStep(`This Mac is short of memory. ${hasResult ? 'The second try has its result, and that is kept as it is.' : `The second try starts again once the first is done: both take about twice as long as one, ${MOST_SAID}.`}`);
         isShort = true;
         // What is made is not made again. Only its program goes, which holds the most; what looks at it goes, too, where the Mac itself is in danger.
-        if (!hasResult) halt.abort(); else await endPythonsIn(level === 'critical' ? mine : join(mine, 'work'));
+        if (!hasResult) halt.abort(); else await started.end(mine, level === 'critical');
       }
     };
     const watching = watch();
@@ -145,9 +145,10 @@ export async function goTwice({ late = () => AbortSignal.timeout(TRY_MS), now = 
       : lost === 'left out' ? 'The second was left out, because this Mac is short of memory.' : lost === 'late' ? `${nth} did not finish in the ${durationText(TRY_MS)} that each has.` : question ? `${nth} asked: ${question}` : `${nth} came to nothing.`;
     const all = now() - from, ended = took.filter((_, n) => tries[n]), ms = { all, more: all - ended.reduce((sum, each) => sum + each, 0) / ended.length, choice: now() - done };
     const said = lost === 'left out' ? [`One try was made. ${why}`, `It took ${durationText(all)}.`] : [`Two tries were made${one ?? two ? `, and the ${NAMES[kept]} is kept` : ''}. ${why}`.trim(), `Together they took ${durationText(all)}, ${durationText(ms.more)} more than one alone.`];
-    await writeFile(at('two-tries.json'), `${JSON.stringify({ is: 'creative-gates-two-tries', version: 1, kept: NAMES[kept], why, looks: choice.looks, trouble, ends: tried.map(({ lost: how, ran }) => ran?.end.end ?? how), ms: { ...ms, tries: took } }, null, 1)}\n`);
+    // Both are done by now: nothing that is only kept for later may cost a result.
+    await writeFile(at('two-tries.json'), `${JSON.stringify({ is: 'creative-gates-two-tries', version: 1, kept: NAMES[kept], why, looks: choice.looks, trouble, ends: tried.map(({ lost: how, ran }) => ran?.end.end ?? how), ms: { ...ms, tries: took } }, null, 1)}\n`).catch(() => undefined);
     // A program of one's own that goes on in this folder finds the cut-outs there.
-    await cp(join(mine.folder, 'store'), at('store'), { recursive: true });
+    await cp(join(mine.folder, 'store'), at('store'), { recursive: true }).catch(() => { said.push('Its cut-outs could not be kept. A program of your own that goes on with it makes them again.'); });
     return { ...mine, other: other ? { folder: other.folder, files: other.end.files } : null, ms, said };
-  } finally { own.close(); }
+  } finally { started.close(); own.close(); }
 }
