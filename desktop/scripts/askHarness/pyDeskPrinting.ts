@@ -10,7 +10,7 @@ import type { NamedAnswer, NamedTool } from '../pydesk/deskToolsPort';
 import { areaOf, asPicture, bytesOf, isColor, isIn, isMaskOf, isOneOf, maskIn, MOST_SIDE, refused, toldBy, type Refusals } from './pyDeskPictures';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 1;
+const MADE = 2;
 
 const SIX = 'its body without handle and lid: top left, top middle, top right, bottom right, bottom middle, bottom left. The middle ones lie on the front edge, where it bows towards you';
 const PRINT_REFUSED: Refusals = [

@@ -84,6 +84,11 @@ describe('freeLogo', () => {
     expect(at(freeLogo(sign), 2, 2)[3]).toBe(0);
     expect(at(freeLogo(ring), 50, 50)[3]).toBe(0);
     expect(at(freeLogo(ring, 'stays'), 50, 50)[3]).toBe(255);
+    // Fat letters that stand on one line are letters, and no signs; a sign beside lower words stays one.
+    const fat = (x: number, y: number): boolean => Math.hypot((x - 25) / 25, (y - 50) / 30) < 1 && Math.hypot((x - 25) / 10, (y - 50) / 14) >= 1;
+    const word = painted(200, 100, (x, y) => (fat(x - 20, y) || fat(x - 75, y) || fat(x - 130, y) ? RED : [255, 255, 255, 255])), beside = painted(200, 100, (x, y) => (fat(x - 20, y) || (x > 90 && x < 190 && y > 55 && y < 80 && x % 12 < 6) ? RED : [255, 255, 255, 255]));
+    expect([45, 100, 155].map((x) => at(freeLogo(word), x, 50)[3])).toEqual([0, 0, 0]);
+    expect(at(freeLogo(beside), 45, 50)[3]).toBe(255);
     // Made smaller as a layer, it has a soft rim.
     const small = painted(100, 100, (x, y) => (Math.max(Math.abs(x - 49.5), Math.abs(y - 49.5)) > 49 ? [255, 255, 255, 90] : at(sign, x, y)));
     expect(at(freeLogo(small), 3, 3)[3]).toBe(0);
