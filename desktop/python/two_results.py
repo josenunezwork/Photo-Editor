@@ -13,7 +13,7 @@ import cg
 from cg import link
 from found_again import Photo, found_in
 
-LAYERED = ('.psd', '.psb')
+LAYERED, FLAT = ('.psd', '.psb'), ('.png', '.jpg', '.jpeg', '.webp', '.tif', '.tiff')
 MOST_GIVEN, MOST_WHOLE, MOST_LAYERED, MOST_LAYERS, MOST_THINGS, MOST_PLACES, LEAST_PLACES = 6, 4, 2, 12, 8, 6, 3
 SMALL, ONE, ONE_OF_MORE, PANE, CELL = 640, 1500, 1000, 460, 370
 # Of a difference between two pictures: under it nothing counts, over it more does not count more.
@@ -54,9 +54,8 @@ def _photo(name):
 
 
 def _pictures(files):
-    """The flat pictures of a result; where it has none, what its layered files show."""
-    flat = [one for one in files if not one.lower().endswith(LAYERED)]
-    return flat or list(files)
+    """The flat pictures of a result; where it has none, what its layered files show. Any other file, such as a PDF, is only named."""
+    return [one for one in files if one.lower().endswith(FLAT)] or [one for one in files if one.lower().endswith(LAYERED)]
 
 
 @functools.lru_cache(None)
@@ -127,6 +126,8 @@ def _file_fact(n, name, layered):
     if name in layered:
         (width, height), many, layers = layered[name]
         return f'file {n}: a Photoshop file, {width} wide, {height} high, with {many} layer{"" if many == 1 else "s"}, from the lowest up: ' + ', '.join(f'"{one}" ({"text that can still be edited" if is_text else "pixels"})' for one, is_text, _ in layers)
+    if not name.lower().endswith(FLAT):
+        return f'file {n}: {os.path.splitext(name)[1][1:].upper()}'
     height, width = _seen(name)[0].shape[:2]
     return f'file {n}: a picture, {width} wide, {height} high' + (', square' if width == height else f', {width / height:.2f} to 1' if width > height else f', 1 to {height / width:.2f}')
 

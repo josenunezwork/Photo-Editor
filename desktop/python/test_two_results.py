@@ -82,13 +82,15 @@ class SideBySide(unittest.TestCase):
         self.assertIn('runs out of the picture at the right', ' '.join(short['facts']))
         self.assertNotIn('runs out', ' '.join(told['facts']))
 
-    def test_the_layers_of_a_file_are_named_and_shown_one_by_one(self):
+    def test_layers_are_named_and_shown_one_by_one_and_what_is_no_picture_is_only_named(self):
         page = PSDImage.new('RGB', (300, 200))
         for name, color in (('Ground', 'white'), ('Mug', 'red')):
             page.create_pixel_layer(Image.new('RGBA', (300, 200), color), name=name)
         page.save('page.psd')
-        told, views = self.asked(two_results.result, ['whole.png', 'page.psd'], ['box.png'])
-        self.assertIn('file 2: a Photoshop file, 300 wide, 200 high, with 2 layers, from the lowest up: "Ground" (pixels), "Mug" (pixels)', told['facts'][0])
+        with open('page.pdf', 'wb') as file:
+            file.write(b'%PDF-1.4')
+        told, views = self.asked(two_results.result, ['whole.png', 'page.psd', 'page.pdf'], ['box.png'])
+        self.assertIn('file 2: a Photoshop file, 300 wide, 200 high, with 2 layers, from the lowest up: "Ground" (pixels), "Mug" (pixels); file 3: PDF', told['facts'][0])
         self.assertEqual((len(views), told['views'][0], 'each layer alone' in told['views'][1]), (2, 'whole', True))
 
 
