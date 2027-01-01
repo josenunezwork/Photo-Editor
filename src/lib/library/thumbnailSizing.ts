@@ -101,7 +101,8 @@ export function pixelsToLibraryThumbnail(pixels: PixelBuffer | null): string | n
   const source = document.createElement('canvas');
   source.width = pixels.width;
   source.height = pixels.height;
-  const sourceContext = source.getContext('2d');
+  // Kept in memory and not on the graphics card: drawn smaller from there, Chromium picks single pixels and cloth turns into speckle.
+  const sourceContext = source.getContext('2d', { willReadFrequently: true });
 
   if (!sourceContext) {
     return null;
