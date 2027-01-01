@@ -14,15 +14,17 @@ NEXT = 0.55, 0.2, 2
 """STEEP, WHOLE and OVER_GRAIN for the other letters, once some are sure."""
 SIDE, LEAST, LARGEST = 0.04, 20, 0.45
 """Words are this large against the shorter side of the thing; what is smaller is a speck. A part has so many pixels, and is not more than so much of the thing."""
-REACH, ALIKE, FAR, BOTH = 6, 3, 0.3, 0.5
+REACH, ALIKE, FAR, EDGE, BOTH = 6, 3, 0.3, 0.03, 0.5
 EDGED, MISSED, KNOWN = 0.95, 0.08, 0.3
-"""So many pixels around a spot are looked at. Another letter is not larger than so many times the largest sure one. The ground of a print is read FAR of its height around it. Where right beside a print lies BOTH of it of the other kind, it is relief. A print is whole when EDGED of its border is steep and less than MISSED of it lies beside it, unfound."""
+"""So many pixels around a spot are looked at. Another letter is not larger than so many times the largest sure one. The ground of a print is read FAR of its height around it, and at the edge of a large label no farther than EDGE of the thing, or folds count as its edge. Where right beside a print lies BOTH of it of the other kind, it is relief. A print is whole when EDGED of its border is steep and less than MISSED of it lies beside it, unfound."""
 SHARE, GAIN, NEARLY, SHADE = (0.004, 0.45), 0.08, 0.75, 0.6
 """A print is so much of the thing. It is laid back where it then stands off by GAIN more, and it had less than NEARLY of that. A spot with more than SHADE of the color of the thing itself is its shine or its shade."""
-TINTED, QUIET, MIXED = 0.015, 0.2, 0.25
-"""Ink and thing differ by TINTED in their color, light left out, or the color says nothing; nor where it is more uneven than QUIET of that. With less than MIXED of a mark in a color of its own, all of it is one."""
-SEEN, GONE = 0.08, 0.45
-"""In the photo a print stands off by SEEN; with less than GONE of that left it is told as lost."""
+TINTED, QUIET, MIXED = 0.015, 0.2, 0.12
+THING, PATCH, MOSTLY, SPECKLED = 0.4, 20, 0.02, 0.0015
+"""PATCH pixels of a print with less than THING of the color of its ink are the thing, and do not come back with it. Are they more than MOSTLY of it, the print is told. So is one with more than SPECKLED of the thing beside it in strong specks: on a speckled mug that was 0.003 and more, on linen, boxes and labels 0."""
+"""Ink and thing differ by TINTED in their color, light left out, or the color says nothing; nor where it is more uneven than QUIET of that. With less than MIXED of a mark in a color of its own, all of it is one. It was 0.25 until 1 January 2027: a word on linen, on pink and on mint cloth was often a fifth of its mark, the rest weave, and was lost without a word."""
+SEEN, GONE, OTHER = 0.08, 0.45, 0.08
+"""In the photo a print stands off by SEEN; with less than GONE of that left it is told as lost. What lies in a hole of it and is OTHER than the thing, in OKLab, is print as well."""
 
 
 def _box(r):
@@ -106,32 +108,47 @@ def _also_wide(sums, some, planes, use, far):
     return sums / np.maximum(some if sums.ndim == 2 else some[..., None], 1e-9)
 
 
-def _spots(light, on, most, tints):
-    """Each spot that keeps its outline over several steps of light, or of color: folds run into a white label on sand by their light, and not by their color."""
-    smooth = cv2.medianBlur(light, 3)
+def _spots(plane, on, most):
+    """Each spot that keeps its outline over several steps."""
+    low, high = np.percentile(plane[on], (0.1, 99.9))
+    steps = np.clip((plane - low) / max(0.25, high - low) * 254, 0, 254).astype(np.uint8)
+    steps[~on] = np.uint8(np.median(steps[on]))
     finder = cv2.MSER_create(delta=3, min_area=LEAST, max_area=max(2 * LEAST, int(most)), max_variation=0.5, min_diversity=0.3)
-    away = np.sqrt(((tints - np.median(tints[on], 0)) ** 2).sum(-1))
-    colors = [cv2.medianBlur(away * 8, 3)] if np.percentile(away[on], 99) > TINTED else []
-    for plane in (smooth, _flat(smooth, on, np.zeros_like(on), min(on.shape) / 10), *colors):
-        low, high = np.percentile(plane[on], (0.1, 99.9))
-        steps = np.clip((plane - low) / max(0.25, high - low) * 254, 0, 254).astype(np.uint8)
-        steps[~on] = np.uint8(np.median(steps[on]))
-        yield from zip(*finder.detectRegions(steps))
+    yield from zip(*finder.detectRegions(steps))
 
 
 def _parts(light, on, tints):
     """All parts of a print on the thing, light ones and dark ones."""
-    side, seen, found = min(on.shape), set(), []
-    for points, box in _spots(light, on, on.sum() * LARGEST, tints):
-        box = tuple(int(one) for one in box)
-        key = (*box, int(np.log(len(points)) * 12))
-        if key in seen or max(box[2:]) < SIDE * side or on[points[:, 1], points[:, 0]].mean() < 0.97:
-            continue
-        seen.add(key)
-        part = _part(light, on, points, box) or _part(light, on, points, box, is_label=True)
-        if part:
-            found.append(part)
+    side, seen, found, smooth = min(on.shape), set(), [], cv2.medianBlur(light, 3)
+    planes = [(smooth, False), (_flat(smooth, on, np.zeros_like(on), side / 10), False)]
+    # Folds run into a white label on sand by their light, and not by their color; and on linen a letter has an edge by its color only.
+    away = np.sqrt(((tints - np.median(tints[on], 0)) ** 2).sum(-1)) * np.float32(CLEAR / TINTED)
+    if np.percentile(away[on], 99) > CLEAR:
+        planes.append((cv2.medianBlur(away, 3), True))
+    for plane, is_color in planes:
+        for points, box in _spots(plane, on, on.sum() * LARGEST):
+            box = tuple(int(one) for one in box)
+            key = (*box, int(np.log(len(points)) * 12))
+            if key in seen or max(box[2:]) < SIDE * side or on[points[:, 1], points[:, 0]].mean() < 0.97:
+                continue
+            seen.add(key)
+            part = _part(light, on, points, box) or _part(light, on, points, box, is_label=True) or is_color and _lighter(light, on, _part(away, on, points, box) or _part(away, on, points, box, is_label=True))
+            if part:
+                found.append(part)
     return found
+
+
+def _lighter(light, on, part):
+    """A part that was found by its color, if it is the lighter, too. A dark one is a tag, a zip or a shade as often as a print."""
+    if not part or part.off < 0:
+        return None
+    x, y, w, h = part.box
+    near = np.s_[max(0, y - REACH):y + h + REACH, max(0, x - REACH):x + w + REACH]
+    spot = np.zeros(on.shape, np.uint8)
+    spot[part.at] = 1
+    around = on[near] & (cv2.dilate(spot[near], _box(1)) == 0)
+    off = float(np.median(light[part.at]) - np.median(light[near][around])) if around.any() else 0
+    return _Part(part.at, part.box, off) if off > CLEAR else None
 
 
 def _with_the_rest(light, on, parts):
@@ -270,6 +287,10 @@ def _own_tint(img, one, on):
     own = mark & (away > far / 2)
     if far < TINTED or own.sum() < MIXED * mark.sum() or own.sum() > 0.97 * mark.sum():
         return one
+    # Navy words on a white label have a color of their own, too, and are darker: there the label is the print, and they belong to it.
+    light = _light(img[at])
+    if np.median(light[own]) < np.median(light[mark & ~own]):
+        return one
     own = cv2.morphologyEx(own.astype(np.uint8), cv2.MORPH_OPEN, _box(1))
     if own.sum() < LEAST:
         return one
@@ -277,6 +298,11 @@ def _own_tint(img, one, on):
     whole[at] = own > 0
     x, y, w, h = cv2.boundingRect(whole.astype(np.uint8))
     return Print(one.sign, (x, y, x + w, y + h), whole)
+
+
+def _filled(mark):
+    """A mark with what lies in its holes."""
+    return cv2.drawContours(np.zeros(mark.shape, np.uint8), cv2.findContours(mark.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], -1, 1, -1) > 0
 
 
 def _by_tint(tints, core, rest, far):
@@ -304,16 +330,16 @@ def _drawn(img, one, on, others, with_tint):
     light, mark, inside = _light(img[at]), one.mark[at], on[at]
     tints = _tints(img[at])
     _, _, stats, _ = cv2.connectedComponentsWithStats(mark.astype(np.uint8), connectivity=8)
-    far = max(4.0, FAR * float(np.median(stats[1:, cv2.CC_STAT_HEIGHT])))
+    far = max(4.0, min(FAR * float(np.median(stats[1:, cv2.CC_STAT_HEIGHT])), EDGE * min(on.shape)))
     some = mark
     for _ in range(3):
-        flat = one.sign * _flat(light, inside, cv2.dilate((mark | some | others[at]).astype(np.uint8), _box(2)) > 0, far)
+        flat = one.sign * _flat(light, inside, cv2.dilate((_filled(mark) | some | others[at]).astype(np.uint8), _box(2)) > 0, far)
         core = cv2.erode(mark.astype(np.uint8), _box(1), borderValue=0) > 0
         core = core if core.any() else mark
         off = float(np.median(flat[core]))
         if off < CLEAR / 2:
             return at, None, False
-        rest = inside & ~(cv2.dilate((mark | others[at]).astype(np.uint8), _box(3)) > 0)
+        rest = inside & ~(cv2.dilate((_filled(mark) | others[at]).astype(np.uint8), _box(3)) > 0)
         uneven = float(np.median(np.abs(flat[rest]))) / 0.6745 / off if rest.any() else 0
         part = np.where(inside, flat / np.maximum(_smooth(flat, core, far * 2), off / 2), 0).astype(np.float32)
         tinted = _by_tint(tints, core, rest, far)
@@ -338,7 +364,40 @@ def _drawn(img, one, on, others, with_tint):
     x0, y0, w, h = cv2.boundingRect(mark.astype(np.uint8))
     is_whole = float((steps[edge] > 0.5).mean()) > EDGED and left[y0:y0 + h, x0:x0 + w].sum() < MISSED * mark.sum()
     share = np.where(deep, 1, np.where(wide, np.clip((part - 0.5) * 1.4 + 0.5, 0, 1), 0)).astype(np.float32)
-    return at, share, is_whole
+    foreign = _of_the_thing(tints, share, inside & ~(cv2.dilate((_filled(mark) | others[at]).astype(np.uint8), _box(3)) > 0), far)
+    return at, np.where(foreign, 0, share).astype(np.float32), is_whole and foreign.sum() < MOSTLY * mark.sum()
+
+
+def _is_speckled(tints, share, rest, far):
+    """Whether the thing beside a print has specks that differ from it in color as strongly as the ink does: then pieces of the thing can hang on the letters, and no measure tells all of them."""
+    core = share > 0.95
+    near = rest & (cv2.dilate((share > 0.5).astype(np.uint8), _box(20)) > 0)
+    if not core.any() or not near.any():
+        return False
+    soft = cv2.GaussianBlur(tints, (0, 0), 1.3)
+    away = soft - _smooth(soft, rest, far * 2)
+    size = float(np.linalg.norm(np.median(away[core], 0)))
+    return size > TINTED and float((np.linalg.norm(away[near], axis=-1) > 0.6 * size).mean()) > SPECKLED
+
+
+def _of_the_thing(tints, share, rest, far):
+    """Places of a print that have the color of the thing and not that of the ink: a pale ring around a speck of the glaze is as light as white words, and would be laid on the navy mug in beige."""
+    core = share > 0.95
+    nothing = np.zeros(share.shape, bool)
+    if not core.any() or not rest.any():
+        return nothing
+    soft = cv2.GaussianBlur(tints, (0, 0), 1.3)
+    under = _smooth(soft, rest, far * 2)
+    step = np.median((soft - under)[core], 0)
+    size = float(step @ step)
+    if size < TINTED ** 2:
+        return nothing
+    # The rim of each letter is a mixture, and only a pixel or two wide: no such place.
+    pale = cv2.morphologyEx(((share > 0) & ((soft - under) @ step / size < THING)).astype(np.uint8), cv2.MORPH_OPEN, _box(1))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(pale, connectivity=8)
+    large = stats[:, cv2.CC_STAT_AREA] >= PATCH
+    large[0] = False
+    return large[labels]
 
 
 def _of_ink(mark, by_color):
@@ -368,7 +427,7 @@ def _without_burrs(mark, faint):
 
 def lifted(img, prints, on, every):
     """The thing with these prints gone, and what puts each back: where it is, how much of each pixel is print, and the thing under it. Only whole ones."""
-    out, taken = img.copy(), []
+    out, taken, speckled = img.copy(), [], []
     for one in prints:
         at, share, is_whole = drawn(img, one, on, every)
         if not is_whole:
@@ -376,7 +435,12 @@ def lifted(img, prints, on, every):
         light = np.float32(LINEAR)[img[at][..., :3]]
         rest = on[at] & ~(cv2.dilate(((share > 0) | every[at]).astype(np.uint8), _box(2)) > 0)
         far = max(4.0, FAR * (one.box[3] - one.box[1]) / 2)
-        under, ink = _smooth(light, rest, far), _smooth(light, share > 0.95, far)
+        share = _with_its_words(_lab(img[at]), share, rest, far)
+        rest &= cv2.dilate((share > 0).astype(np.uint8), _box(2)) == 0
+        under = _smooth(light, rest, far)
+        if _is_speckled(_tints(img[at]), share, rest & ~_filled(share > 0), far):
+            speckled.append(one)
+        ink = _smooth(light, share > 0.95, far)
         share = share[..., None]
         part = out[at]
         part[..., :3] = np.where(share > 0, _shown(light - share * (ink - under)), part[..., :3])
@@ -384,7 +448,28 @@ def lifted(img, prints, on, every):
         deep = cv2.erode((share[..., 0] >= 1).astype(np.uint8), _box(1), borderValue=0) > 0
         full = np.where(deep[..., None], light, _smooth(light, deep if deep.any() else share[..., 0] >= 0.5, 1.5))
         taken.append((one, at, share, full))
-    return out, taken
+    return out, taken, speckled
+
+
+def _with_its_words(lab, share, rest, far):
+    """Words on a label come back with it. Where the thing itself shows through its holes they get the new color, as in a letter O."""
+    sure = share > 0.5
+    holes = (_filled(sure) & ~sure).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(holes, connectivity=8)
+    if count == 1:
+        return share
+    # The thing is read outside of the label only: read in its holes, too, a word would be held against itself.
+    outside = rest & ~_filled(sure)
+    away = np.sqrt(((lab - _smooth(lab, outside if outside.any() else rest, far)) ** 2).sum(-1))
+    share = share.copy()
+    for n in range(1, count):
+        x, y, w, h, _ = (int(value) for value in stats[n])
+        at = np.s_[max(0, y - 2):y + h + 2, max(0, x - 2):x + w + 2]
+        hole = (labels[at] == n).astype(np.uint8)
+        core = cv2.erode(hole, _box(1)) > 0
+        if np.median(away[at][core if core.any() else hole > 0]) > OTHER:
+            share[at][cv2.dilate(hole, _box(2)) > 0] = 1
+    return share
 
 
 def laid(img, taken):
@@ -419,10 +504,10 @@ def _is_shade(img, one, on, every):
 
 
 class Kept:
-    """What came of the prints: the photo without those that are laid back and that in the new color, for the checks; the picture with them; and the boxes of the lost ones."""
+    """What came of the prints: the photo without those that are laid back and that in the new color, for the checks; the picture with them; the boxes of the lost ones, and of those laid back on a speckled thing."""
 
-    def __init__(self, img, plain, out, lost):
-        self.img, self.plain, self.out, self.lost = img, plain, out, lost
+    def __init__(self, img, plain, out, lost, speckled=()):
+        self.img, self.plain, self.out, self.lost, self.speckled = img, plain, out, lost, speckled
 
 
 def keep(img, mask, out, again):
@@ -443,7 +528,7 @@ def keep(img, mask, out, again):
     for one in prints:
         if one.sign > 0 and _is_better_back(here, there, one, on, every, stands_off(there, one, on, every)[0]):
             back.append(one)
-    clean, taken = lifted(here, back, on, every)
+    clean, taken, speckled = lifted(here, back, on, every)
     laid_back = {id(one) for one, *_ in taken}
     lost = [one for one in back if id(one) not in laid_back]
     done = out
@@ -460,13 +545,16 @@ def keep(img, mask, out, again):
         others = every if one.sign > 0 else dark
         if stands_off(here, one, on, others)[1] >= SEEN and stands_off(done[at], one, on, others)[1] < GONE * stands_off(here, one, on, others)[1]:
             lost.append(one)
-    boxes = [(one.box[0] + x, one.box[1] + y, one.box[2] + x, one.box[3] + y) for one in lost]
-    return Kept(without, plain, done, boxes) if taken else Kept(img, out, out, boxes)
+    def boxes(of):
+        return [(one.box[0] + x, one.box[1] + y, one.box[2] + x, one.box[3] + y) for one in of]
+    return Kept(without, plain, done, boxes(lost), boxes(speckled)) if taken else Kept(img, out, out, boxes(lost))
 
 
-def said(boxes):
-    """Words for the prints that are lost."""
-    if not boxes:
-        return ''
-    places = ', '.join(str(one) for one in boxes)
-    return f'The print at {places} can hardly be read in the new color, or not at all. Another color is the way, or leave the print out of the mask; say so in the note.'
+def said(lost, speckled=()):
+    """Words for the prints that are lost, and for those that may have come back with pieces of the thing."""
+    words = []
+    if lost:
+        words.append(f'The print at {", ".join(map(str, lost))} can hardly be read in the new color, or not at all. Another color is the way, or leave the print out of the mask; say so in the note.')
+    if speckled:
+        words.append(f'The print at {", ".join(map(str, speckled))} is back in its own color, but the thing is speckled there, and small pieces of its old color can hang on the letters: look at it enlarged.')
+    return ' '.join(words)
