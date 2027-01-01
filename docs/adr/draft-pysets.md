@@ -18,7 +18,7 @@ of them, and had to cut, measure and lay each photo by itself.
   because both hold money ("Retail" and “$24”), both are named, the cell gets the line that puts it right, and it counts as a fault until that is done or the program says that the layer stays. So is a row told that says nothing of a layer.
 - No cell of a list is lost. A price such as 1,299 without quotes around it is read as one where nothing else can be meant, and said; another row with more cells than the first line names is left out and named. This stands in the app's own
   reader of lists (`listTable.ts`), so Ask's cards and the command for cards have it as well.
-- Given photos of a kind that cannot be opened here, such as HEIC, are named. A photo whose cut-out lost a part does not shape what is usual in its set.
+- Given photos of a kind that cannot be opened here, such as AVIF, are named. A photo whose cut-out lost a part does not shape what is usual in its set.
 - `cg.finish` takes what these give as it is. Photos go out under their own names, a second one of the same name gets a number, and the person is told both that and what was left out and why, also where only a sheet of the set
   is handed over. Whatever has a picture as `.img` is taken wherever `cg` asks for a picture.
 - Nobody looks at each cut-out of a large set, so each goes through [the check for left out parts](2311-a-check-at-the-python-desk-speaks-up-when-a-part-of-a-thing.md), and what it finds is told beside the photo's name. A photo of whose thing it misses a
@@ -26,6 +26,8 @@ of them, and had to cut, measure and lay each photo by itself.
   it is right as it is.
 - On a Mac that is full a set goes on beyond the five minutes of one call, for at most twenty. A finder by words that gives no answer for 80 seconds is not asked again for five minutes; what is in doubt or left for want of it says so,
   and is cut anew once it answers. The closed program box is tried three times. Then the cell is told that it was the Mac's doing, and not that the program is wrong.
+- Where more than eight photos are given, a result of somebody's own program is held against those that the program read, and where it read more than eight, against those that the result is named after.
+  Where nothing says which photos are in it, it is held against none, and that is told as a doubt. What a program reads through OpenCV alone is not known.
 
 **What still may not happen.**
 - Nothing is forced. A photo that is cut off in the middle of its thing, too small, a page of words, or without a thing, is not made and is named with why; so is one whose cut-out lost a part, and a row whose words have no room or whose

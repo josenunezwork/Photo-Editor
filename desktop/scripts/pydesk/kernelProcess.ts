@@ -32,6 +32,8 @@ export interface CellEnd {
   /** What whoever wrote the cell wants to see before it goes on. */
   readonly look: string | null;
   readonly finished: { readonly files: readonly string[]; readonly note: string } | null;
+  /** The given files that it read, as its Python tells it. */
+  readonly opened: readonly string[];
   /** Of this cell. */
   readonly steps: readonly OwnFault[];
   /** Where the cell finished: of all cells so far. */
@@ -48,7 +50,7 @@ export interface Kernel {
   readonly close: () => Promise<void>;
 }
 
-const MOST_PRINTED = 250_000, MOST_VIEWS = 6, MOST_JPEG = 20_000_000, MOST_PIXELS = 200_000_000, MOST_PICTURES = 4, MOST_NAMES = 60, MOST_FAULTS = 40;
+const MOST_PRINTED = 250_000, MOST_VIEWS = 6, MOST_JPEG = 20_000_000, MOST_PIXELS = 200_000_000, MOST_PICTURES = 4, MOST_NAMES = 60, MOST_FAULTS = 40, MOST_OPENED = 1000;
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
 const isText = (value: unknown): value is string => typeof value === 'string';
 
@@ -173,7 +175,7 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
       const end = (of: Pick<CellEnd, 'stopped' | 'why'> & Partial<CellEnd>): void => {
         const ms = clock.rest();
         awaited = 0; stopCell = null; hear = null; leave = null; serving.abort();
-        done({ printed, views, ms, goals: null, asked: null, look: null, finished: null, steps: [], stepsEnd: [], left, ...of });
+        done({ printed, views, ms, goals: null, asked: null, look: null, finished: null, opened: [], steps: [], stepsEnd: [], left, ...of });
       };
       leave = () => {
         const over = { time: `The cell ran over its ${limits.ms / 1000} seconds and was stopped.`, memory: `The cell took more than its ${limits.mb} MB of memory and was stopped.`, disk: 'The program filled the disk until this Mac had almost no room left, so it was stopped, and what it had written is gone. Let it save less, or make room.', crash: reason() };
@@ -198,7 +200,7 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
         clock.goOn();
       };
       hear = (message, blocks) => {
-        const { args, asked, call, goals, is, look, text, tool, why } = message;
+        const { args, asked, call, goals, is, look, opened, text, tool, why } = message;
         if (is === 'printed') { if (isText(text) && printed.length < MOST_PRINTED) printed += plainText(text); }
         else if (is === 'view') { if (views.length < MOST_VIEWS) views.push(viewOf(message, blocks)); }
         else if (is === 'left') left = leftOf(message, blocks);
@@ -208,7 +210,7 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
           void answer(call, { tool, args, pictures: picturesOf(message.pictures) });
         }
         else if (is === 'pictures') { sent?.(blocks); sent = null; }
-        else if (is === 'done') end({ stopped: null, why: isText(why) ? plainText(why).slice(0, 8000) : null, goals: Array.isArray(goals) ? goals.filter(isText).slice(0, 20).map((goal) => oneLine(goal, 300)) : null, asked: isText(asked) ? oneLine(asked, 2000) : null, look: isText(look) ? oneLine(look, 500) : null, finished: finishedOf(message.finished), steps: faultsOf(message.steps).map(ownFault), stepsEnd: faultsOf(message.steps_end) });
+        else if (is === 'done') end({ stopped: null, why: isText(why) ? plainText(why).slice(0, 8000) : null, goals: Array.isArray(goals) ? goals.filter(isText).slice(0, 20).map((goal) => oneLine(goal, 300)) : null, asked: isText(asked) ? oneLine(asked, 2000) : null, look: isText(look) ? oneLine(look, 500) : null, finished: finishedOf(message.finished), opened: Array.isArray(opened) ? opened.filter(isText).slice(0, MOST_OPENED) : [], steps: faultsOf(message.steps).map(ownFault), stepsEnd: faultsOf(message.steps_end) });
         else throw new Error('The Python said something unknown.');
       };
       if (isOver) { leave(); return; }

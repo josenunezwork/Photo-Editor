@@ -167,22 +167,25 @@ async function openEye({ env, home, signal, store, tools }: { readonly home: str
   };
 }
 
-/** The photos that a result is held against. Of a whole set only those that it is named after: all of them at once would fill the memory. */
-function photosFor(file: string, photos: readonly string[]): readonly string[] {
+/** The photos that a result is held against: all, or of a set those that the program read, for more at once would fill the memory. Where it read more, those that the result is named after; none where its name says none. */
+function photosFor(file: string, photos: readonly string[], opened: ReadonlySet<string>): readonly string[] {
+  const read = photos.filter((name) => opened.has(name));
   if (photos.length <= MOST_BESIDE) return photos;
-  return photos.filter((name) => basename(file).toLowerCase().includes(basename(name, extname(name)).toLowerCase())).slice(0, MOST_BESIDE);
+  if (read.length && read.length <= MOST_BESIDE) return read;
+  return (read.length ? read : photos).filter((name) => basename(file).toLowerCase().includes(basename(name, extname(name)).toLowerCase())).slice(0, MOST_BESIDE);
 }
 /** What code alone can say of the results: the checks that the goals call for, what the tools say of their own work, and of the first ones facts, and views of the whole and of the places that count. */
-async function measured(ask: OwnFolder, home: string, name: string, program: string, { files, folder, goals }: Omit<OwnTry, 'check'>, own: Pick<OwnCheck, 'doubts' | 'findings'>): Promise<OwnCheck> {
-  const photos = ask.given.filter((path) => PICTURE.test(path)), eye = await openEye({ ...ask, home }, photos);
-  const findings = [...own.findings], doubts = [...own.doubts], facts: string[] = [], views: OwnCheck['views'][number][] = [], broken: string[] = [], checked = new Set<string>();
+async function measured(ask: OwnFolder, home: string, name: string, program: string, { files, folder, goals }: Omit<OwnTry, 'check'>, own: Pick<OwnCheck, 'doubts' | 'findings'>, opened: ReadonlySet<string>): Promise<OwnCheck> {
+  const photos = ask.given.filter((path) => PICTURE.test(path)), photoNames = photos.map((path) => basename(path)), eye = await openEye({ ...ask, home }, photos);
+  const findings = [...own.findings], doubts = [...own.doubts], facts: string[] = [], views: OwnCheck['views'][number][] = [], broken: string[] = [], alone: string[] = [], checked = new Set<string>();
   try {
     for (const [n, file] of files.entries()) {
-      const laid = `${name}-${n + 1}-${basename(file)}`;
+      const laid = `${name}-${n + 1}-${basename(file)}`, beside = photosFor(file, photoNames, opened);
       await eye.lay(join(folder, file), laid);
-      const { said, views: shown, why } = await eye.run(`import glance\nglance.result(${JSON.stringify(laid)}, ${JSON.stringify(photosFor(file, photos.map((path) => basename(path))))}, ${JSON.stringify(goals)}, ${files.length}, '', ${TURNS.test(program) ? 'True' : 'False'})`);
+      const { said, views: shown, why } = await eye.run(`import glance\nglance.result(${JSON.stringify(laid)}, ${JSON.stringify(beside)}, ${JSON.stringify(goals)}, ${files.length}, '', ${TURNS.test(program) ? 'True' : 'False'})`);
       if (why !== null || !isRecord(said)) { broken.push(`${file}: ${why ?? 'nothing was said of it'}`); continue; }
       if (said.isPicture !== true) { facts.push(`${file} is no picture that code can measure`); continue; }
+      if (photos.length && !beside.length) alone.push(file);
       // A sign is no verdict: it says where to look.
       const signs = texts(said.signs);
       if (n < MOST_SHOWN) {
@@ -195,6 +198,7 @@ async function measured(ask: OwnFolder, home: string, name: string, program: str
       if (n < MOST_SHOWN) views.push(...texts(said.views).slice(0, LAYERED.test(file) && files.length > 1 ? 1 : undefined).flatMap((title, k) => (shown[k] ? [{ title: `${file}, ${title.replace(/^enlarged, /u, '').replace(/(?=: |$)/u, ` at ${shown[k].scale.toFixed(2)} times`)}`, path: shown[k].path }] : [])));
       for (const one of Array.isArray(said.findings) ? said.findings : []) if (isRecord(one)) findings.push({ id: String(one.id), file, why: String(one.why), at: Array.isArray(one.at) ? one.at as unknown as Place : null });
     }
+    if (alone.length) doubts.push({ id: 'not compared', file: `${alone[0]!}${alone.length > 1 ? ` and ${alone.length - 1} more` : ''}`, at: null, why: `held against none of the ${photos.length} photos, for nothing says which of them are in it: whether a thing is still as it was photographed was not checked. A result that is named after its photo, such as ${basename(photoNames[0]!, extname(photoNames[0]!))}-white.png, is held against that one.` });
     if (files.length > MOST_SHOWN) facts.push(`all ${files.length} results were measured, and the first ${MOST_SHOWN} are shown here`);
   } finally { await eye.close(); }
   return { findings, doubts, facts, views, broken, checked: [...checked] };
@@ -277,8 +281,8 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
     // A look that has more stages after it was gone on from already.
     if (!last?.finished || !handed) return { end: 'open', question: last?.look ?? null, made: null, isAgain: false };
     const { finished: { files: finished, note }, stepsEnd } = last as CellResult & { readonly finished: NonNullable<CellResult['finished']> }, goals = desk.live().findLast(({ result }) => result.goals)?.result.goals ?? [], { beside, called, changed, files, folder, number, stayed } = handed;
-    const own = ownFaults(stepsEnd, (picture) => called.get(finished[picture] ?? '') ?? files[0]!, lineOf), made: Omit<OwnTry, 'check'> = { folder, files, beside, ...(stayed.length ? { stayed } : {}), ...(changed.length ? { changed } : {}), note, goals };
-    const whole: OwnTry = { ...made, check: ask.isUnmeasured ? null : await measured(ask, home, `try-${number}`, program, made, own) };
+    const opened = new Set(desk.live().flatMap(({ result }) => result.opened ?? [])), own = ownFaults(stepsEnd, (picture) => called.get(finished[picture] ?? '') ?? files[0]!, lineOf), made: Omit<OwnTry, 'check'> = { folder, files, beside, ...(stayed.length ? { stayed } : {}), ...(changed.length ? { changed } : {}), note, goals };
+    const whole: OwnTry = { ...made, check: ask.isUnmeasured ? null : await measured(ask, home, `try-${number}`, program, made, own, opened) };
     await lay(`${folder}.json`, whole);
     await save({ tries: number });
     return { end: 'finished', question: null, made: whole, isAgain: false };

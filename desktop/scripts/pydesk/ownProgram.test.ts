@@ -127,6 +127,19 @@ one.save('${given[0]}'); print(0)`);
     expect(inside.doubts).toEqual([]);
   });
 
+  it('holds a result of a large set against the photos that the program read, or that it is named after, and says where it is neither', async () => {
+    const { folder, given, run } = request();
+    for (let n = 1; n <= 9; n += 1) { given.push(join(folder, `dark${n}.png`)); copyFileSync(join(home, 'dark.png'), given.at(-1)!); }
+    const checked = async (program: string) => { const { doubts, facts } = (await run(program)).end.made!.check!; return [facts.some((fact) => fact.includes('differ from cup.png')), doubts]; };
+    const red = "red = img.copy(); red[:, :60, 1:3] = 90\n", all = "import glob\nfrom PIL import Image\nfor one in glob.glob('../given/*'): Image.open(one).load()\nimg = cg.open('cup.png')\n";
+    // By a library of its own, and in a stage that is kept.
+    expect(await checked(`# stage: open\nfrom PIL import Image\nimg = np.array(Image.open('../given/cup.png').convert('RGBA'))\n# stage: color it\n${red}cg.finish(red, 'Red.')`)).toEqual([true, []]);
+    expect(await checked(`# stage: open\nfrom PIL import Image\nimg = np.array(Image.open('../given/cup.png').convert('RGBA'))\n# stage: color it\n${red}cg.finish(red, 'It is red.')`)).toEqual([true, []]);
+    expect(await checked(`${all}${red}cg.save(red, 'cup-red.png'); cg.finish('cup-red.png', 'Red.')`)).toEqual([true, []]);
+    const [isHeld, doubts] = await checked(`${all}${red}cg.finish([red, img[:40]], 'Two.')`);
+    expect([isHeld, doubts]).toEqual([false, [{ id: 'not compared', file: 'result-1.png and 1 more', at: null, why: expect.stringMatching(/^held against none of the 10 photos, .*was not checked\. .* such as cup-white\.png/u) as string }]]);
+  });
+
   it('hands over what the program behind a result saved, whatever a later try wrote in its place', async () => {
     const { folder, given, made, run, tools } = request(), desk = join(folder, 'desk'), program = [{ title: 'open it', code: ONE }, { title: 'save', code: "# stage: save\ncg.save(img, 'side.png')\ncg.finish(img[:40], 'All.')" }];
     await run(whole(ONE, "# stage: save\ncg.save(img[:9], 'side.png'); cg.save(img, 'other.png')\ncg.finish(img[:40], 'All.')"));
