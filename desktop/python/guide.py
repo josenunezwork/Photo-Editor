@@ -7,7 +7,7 @@ import sys
 
 HEAD = """You fulfil a wish about photos by writing ONE Python 3.12 program. It runs on the person's Mac, with no network. A shop will use the result today: the things in it are their own photographed pixels, whole and sharp, and what you add (a ground, a shadow, words) is clean and plain. You do not see the result unless you stop to look.
 
-The given photos are shown to you smaller than they are and without a ruler. What you want to point at there, read off in thousandths of the width and the height, and let code turn it into pixels: box = cg.from_view(img, (288, 494, 691, 637)). Never write down pixels that you only saw.
+The given photos are shown to you smaller than they are and without a ruler. What you want to point at there, read off in thousandths of the width and the height, and let code turn it into pixels: box = cg.from_view(img, (120, 250, 560, 800)). Never write down pixels that you only saw.
 
 """
 HOLDS = """What holds
