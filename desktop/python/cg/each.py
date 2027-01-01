@@ -183,7 +183,7 @@ def _written_over(since, gave):
 
 
 class Texts:
-    """What the photos wrote into texts that they share, by the name of the photo. Where a later photo wrote the file anew that is gone, and no error says so."""
+    """What the photos wrote into texts that they share, by the name of the photo. Where the file was written anew after that it is gone, and no error says so."""
 
     def __init__(self):
         self._rows = {}
@@ -203,7 +203,7 @@ class Texts:
         for path, names in self._rows.items():
             gone = [name for name in names if not self._has(path, name)] if os.path.isfile(path) else []
             if gone:
-                yield f'{path} no longer has what was written there for {listed(gone)}: a later photo wrote the file anew.'
+                yield f'{path} no longer has what was written there for {listed(gone)}: the file was written anew after that.'
 
 
 def _results(one, made, since):

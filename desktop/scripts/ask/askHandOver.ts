@@ -111,15 +111,19 @@ function markedIn(out: string, folder: string): Marked | null {
   if (!lstatSync(at, { throwIfNoEntry: false })?.isDirectory() || !lstatSync(join(at, MARK), { throwIfNoEntry: false })?.isFile()) return null;
   try { const mark = JSON.parse(readFileSync(join(at, MARK), 'utf8')) as Marked; return mark.is === 'creative-gates-not-checked' && mark.folder === folder && mark.files.every(({ name }) => name === basename(name)) ? mark : null; } catch { return null; }
 }
-/** What an earlier stop left goes. What the person changed or put there stays, and the folder is then theirs. */
+function clearMarked(out: string, folder: string): void {
+  const at = join(out, folder), mark = markedIn(out, folder);
+  if (!mark) return;
+  for (const { name, print } of mark.files) if (isWhole(at, name, print)) rmSync(join(at, name));
+  rmSync(join(at, MARK));
+  // Finder lays this into every folder that somebody opens.
+  if (readdirSync(at).every((name) => name === '.DS_Store')) rmSync(at, { recursive: true });
+}
+/** What an earlier stop left goes. What the person changed or put there stays, and the folder is then theirs. A new result waits behind this: a folder that is shut is passed over. */
 export function clearUnchecked(out: string): void {
-  for (const folder of readdirSync(out)) {
-    const at = join(out, folder);
-    for (const { name, print } of markedIn(out, folder)?.files ?? []) if (isWhole(at, name, print)) rmSync(join(at, name));
-    if (!markedIn(out, folder)) continue;
-    rmSync(join(at, MARK));
-    if (!readdirSync(at).length) rmdirSync(at);
-  }
+  let folders: readonly string[] = [];
+  try { folders = readdirSync(out); } catch { /* Whoever writes there next says so. */ }
+  for (const folder of folders) try { clearMarked(out, folder); } catch { /* It stays, and its mark still says what it is. */ }
 }
 /** All of them or none. `lost`: why none. It throws nothing, for why the program stopped is still to be said. */
 export function layUnchecked(out: string, { files: wanted, folder: from, lost }: Pick<Unchecked, 'files' | 'folder' | 'lost'>): { readonly folder: string; readonly files: readonly string[]; readonly lost: string | null } {

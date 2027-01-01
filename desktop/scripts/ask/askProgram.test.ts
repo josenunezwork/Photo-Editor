@@ -47,6 +47,12 @@ it('lays out all that a stopped program had finished or nothing of it, and leave
   expect(laid('mug.jpg').folder).toBe('not-checked (2)');
   clearUnchecked(out);
   expect(inside()).toEqual(['not-checked', 'not-checked/mug.jpg']);
+  // Finder leaves its own file in every folder that somebody opens.
+  for (let n = 0; n < 2; n += 1) { expect(laid('mug.jpg').folder).toBe('not-checked (2)'); writeFileSync(join(out, 'not-checked (2)/.DS_Store'), 'x'); }
+  // A result waits behind this, so a folder that is shut stops nothing.
+  mkdirSync(join(out, 'mine'));
+  chmodSync(join(out, 'mine'), 0); chmodSync(join(out, 'not-checked (2)'), 0o500);
+  try { expect(laid('mug.jpg').folder).toBe('not-checked (3)'); expect(() => { clearUnchecked(out); }).not.toThrow(); } finally { for (const name of ['mine', 'not-checked (2)']) chmodSync(join(out, name), 0o700); }
 });
 
 it.runIf(canTestDesk())('hands over the result that is there when the 20 minutes are over, says so, and ends as a stopped run', async () => {

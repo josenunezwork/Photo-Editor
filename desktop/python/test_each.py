@@ -156,7 +156,7 @@ class Each(unittest.TestCase):
         # What the program puts right behind it is right.
         write('mended.csv', '\n'.join(rows))
         note = self.handed_over(made)['note']
-        self.assertIn('last.csv no longer has what was written there for a.png; b.png; c.png: a later photo', note)
+        self.assertIn('last.csv no longer has what was written there for a.png; b.png; c.png: the file was written anew', note)
         for name, is_told in (('mended.csv', False), ('steps.txt', False), ('added.csv', False), ('whole.csv', False), ('whole.json', False), ('how.json', False), ('tmp.txt', False)):
             self.assertEqual(name in note, is_told, name)
 
