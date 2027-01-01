@@ -2,12 +2,13 @@
  * The output folder of `npm run ask -- python`: what it is for, who writes to it now, and how results are laid into it. A wish (askPython.ts) and a
  * program of one's own (askProgram.ts) both go through here. Nothing of the person's is ever written over or taken away.
  */
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { freeName, oneLine } from '@/lib/automation/programBox/fileNames';
 
-import { batchLock, whoHolds } from '../../../scripts/catalogue/batchJournal';
+import { batchLock, stillHeld, whoHolds } from '../../../scripts/catalogue/batchJournal';
 import { HIDDEN, printOf } from './askRecord';
 import { Sentence } from './askWords';
 
@@ -34,12 +35,26 @@ export function boundTo(out: string, from: string, { isNew = false, mine = null 
 }
 
 const busy = (out: string): Sentence => new Sentence(`Another run is writing to ${out} right now. Wait for it, or name another folder after --out.`);
-export async function refuseBusy(out: string): Promise<void> { if ((await whoHolds(join(out, HIDDEN))).length) throw busy(out); }
+export async function refuseBusy(out: string): Promise<void> {
+  const hidden = join(out, HIDDEN);
+  for (const one of [hidden, recordIn(out), join(hidden, '.batch-locks')]) try { accessSync(one, constants.R_OK | constants.W_OK | constants.X_OK); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Sentence(`The record of ${out} lies in ${one}, and nothing can be written there. Name another folder after --out.`); }
+  if ((await whoHolds(hidden)).length) throw busy(out);
+}
 /** One run at a time. The lock of a process that is gone counts for nothing, also where its number has gone to another one since. */
 export async function lockOut(out: string): Promise<() => Promise<void>> {
   await refuseBusy(out);
   mkdirSync(join(out, HIDDEN), { recursive: true });
   return batchLock(join(out, HIDDEN)).catch(async (error: unknown) => { await refuseBusy(out); throw error; });
+}
+
+const DESK = 'gimpshop-ask-python-';
+/** A folder of this run alone, for copies of photos. Those of runs that were ended hard go. */
+export async function openDesk(): Promise<string> {
+  for (const name of readdirSync(tmpdir())) {
+    const pid = name.startsWith(DESK) ? Number(/^\d+(?=-)/u.exec(name.slice(DESK.length))?.[0]) : NaN, left = join(tmpdir(), name);
+    if (pid && !await stillHeld(pid, left)) try { rmSync(left, { recursive: true, force: true }); } catch { /* The next start tries again. */ }
+  }
+  return mkdtempSync(join(tmpdir(), `${DESK}${process.pid.toString()}-`));
 }
 
 /** A new wish begins with a record of its own; that of the last one moves beside it. What was laid out stays and is still known. */
