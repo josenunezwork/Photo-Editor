@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
 
 import { markOf, printOf } from './handIn';
-import { MOST_FILES, savedFor } from './savedFiles';
+import { MOST_FILES } from './deskLimits';
+import { savedFor } from './savedFiles';
 
 const at = mkdtempSync(join(tmpdir(), 'hand-in-'));
 afterAll(() => { rmSync(at, { recursive: true, force: true }); });

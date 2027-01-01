@@ -84,7 +84,7 @@ failed, ask no model, send nothing and cost nothing. Read NEW_DIR/run.json: a ro
 a photo, good, check or left. Never call a photo right whose row says check; say
 what the row says. Exit 0 means all good, 2 some to look at or left, 1 it could
 not run. Only if the owner asked you in this session: --say, which sends their
-words and small pictures to their Claude, mend, --with key, and --yes together
+words and pictures to their Claude, mend, --with key, and --yes together
 with --most DOLLARS. Never write a recipe file or run.json by hand.
 
 For an open editor, use the closed command surface from

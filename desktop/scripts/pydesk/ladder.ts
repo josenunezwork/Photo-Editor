@@ -13,7 +13,7 @@ import type { HardOrEasy } from '@/lib/automation/askDesk/hardOrEasy';
 import { MEND_QUESTIONS_BELOW_TOP } from './deskLimits';
 import type { DeskTools } from './deskToolsPort';
 import { goInOneGo, placeSaid, type GoRecord, type OneGoAsk, type OneGoEnd } from './oneGo';
-import { lookAtBoth, type Contender, type Picked, type PickResult } from './pickResult';
+import { lookAtBoth, type Contender, type Picked, type PickResult } from './betterResult';
 import type { AskModel, Finding, Said } from './resultEye';
 
 /** From the small one to the top. */
@@ -135,7 +135,7 @@ function toldOf({ at, model, ran, said }: Below): readonly Said[] {
 const toldUp = (steps: readonly Below[]): readonly Said[] => (steps.length ? [...steps.flatMap(toldOf), 'Who looked can be mistaken: hold each of these against the photo and the wish. Keep of what was made what is right, change it, or throw it away and go another way; your answer is a whole program all the same. No name is in memory. What the slow tools gave for the same picture and the same words is kept and comes back at once.'] : []);
 
 interface Made extends Below { readonly ran: Ran }
-const contender = ({ model, ran: { end: { files }, record } }: Made): Contender => ({ name: model, files, goals: record.goals, code: programOf(record) });
+const contender = ({ model, ran: { end: { files } } }: Made): Contender => ({ name: model, files });
 interface Choice extends Pick<Chosen, 'by' | 'compared' | 'why'> { readonly made: Made; /** For the person, of the results that were not taken, or of a choice that is not sure. */ readonly told: readonly string[] }
 /**
  * Which result is handed over. Code decides only what it is sure of: an empty one never stands beside another. One that nothing speaks against stands. Of
@@ -154,7 +154,7 @@ async function choose(all: readonly Made[], compare: (earlier: Made, later: Made
     if (picked.better === 'split') told.push(`Of the results of ${names} nobody knows which is better, and that of ${NAMES[made.model]} was taken. ${picked.why}`);
     if (picked.better === 'earlier') { told.push(`${NAMES[made.model]} was asked after ${NAMES[earlier.model]}, and a look at both took the older result: ${picked.why}`); }
     const took = picked.better === 'earlier' ? earlier : made;
-    compared.push({ earlier: earlier.model, later: made.model, better: picked.better, took: took.model, why: picked.better === 'same' ? `A look at the results of ${names} saw no difference that counts.` : picked.why });
+    compared.push({ earlier: earlier.model, later: made.model, better: picked.better, took: took.model, why: picked.why });
     made = took;
   }
   // Only a look takes an older one; the last one it took where every look was clear.
@@ -233,7 +233,7 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
       if (signal.aborted || !top) return { better: 'split', why: 'The time was over before anybody could compare them.' };
       onStep(`${NAMES[top]} looks at the results of ${NAMES[earlier.model]} and ${NAMES[later.model]} beside each other`);
       const picker = writerOf(top);
-      try { return await pick({ wish: asked.wish, photos: asked.photos, signal, tools, store, folder: join(folder, `choice-${pairs += 1}`), earlier: contender(earlier), later: contender(later), ask: askOf(picker, picker, heard), ...(asked.env ? { env: asked.env } : {}) }); } catch (error) {
+      try { return await pick({ wish: asked.wish, photos: asked.photos, signal, tools, store, folder: join(folder, `choice-${pairs += 1}`), earlier: contender(earlier), later: contender(later), ask: askOf(picker, picker, heard), ...(asked.texts ? { texts: asked.texts } : {}), ...(asked.env ? { env: asked.env } : {}) }); } catch (error) {
         if (signal.aborted && !isLate(signal)) throw error;
         return { better: 'split', why: signal.aborted ? 'The time was over before they were compared.' : 'Nobody could compare them.' };
       }

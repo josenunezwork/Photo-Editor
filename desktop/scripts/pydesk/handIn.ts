@@ -6,6 +6,8 @@ import { copyFile, mkdir, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
+import { MOST_READ } from './deskLimits';
+
 /** In bytes. Node copies every byte of a file also where it is told to share them; `cp -c` shares them, so that on one disk a film takes no room and no time. */
 const LARGE = 32 * 1024 ** 2;
 /** Lays a file in the place of what is there, also where nobody may write to that. */
@@ -29,8 +31,6 @@ export async function printOf(path: string, signal?: AbortSignal): Promise<strin
   for await (const piece of createReadStream(path, { highWaterMark: 4 * 1024 * 1024, ...(signal ? { signal } : {}) })) made.update(piece as Buffer);
   return made.digest('hex');
 }
-/** 31 December 2026. An empty file can say that it has 100 TB, and a day goes by while that is read. Two GB let through every photo, a layered file of 24 megapixels with twenty full layers, and a list of ten million products; of a larger one its size and the time of its last change have to do. */
-const MOST_READ = 2 * 1024 ** 3;
 /** What tells one state of a given file from another. Of what is no picture, list or layered file, such as a film, not all is read for it: its size and the time of its last change say it. */
 export async function markOf(path: string, signal?: AbortSignal): Promise<string> {
   const { mtimeMs, size } = await stat(path);

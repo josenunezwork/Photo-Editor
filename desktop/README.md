@@ -134,7 +134,7 @@ look, checks the result, and has written again what crashed or what code found w
 person's own coding agent, and asks no model. `npm run ask -- python` is the door to both. Nothing in the app starts it. macOS only.
 
 ```sh
-desktop/python/setup.sh   # once a Mac, for all working copies: needs uv and Python 3.12; pinned packages from PyPI into the folder that python/place.txt names
+desktop/python/setup.sh   # once a Mac, for all working copies: the files that python/pinned.json names, from their makers, into the folder that python/place.txt names
 npx vitest run --root desktop scripts/pydesk/pyDesk.test.ts scripts/pydesk/oneGo.test.ts scripts/pydesk/ownProgram.test.ts scripts/ask/askProgram.test.ts
 npm --silent run ask -- python --guide # what whoever writes a program is told; desktop/python/guide.py makes it from the help of cg, and the same for a model
 desktop/python/test.sh    # the tests of cg alone; the line above runs them too
@@ -144,6 +144,15 @@ npm run desk:edges        # the two networks for the fine edge of a cut-out: say
 ```
 
 Without that Python the tests are skipped and say so; with `PYDESK_REQUIRED=1` they fail.
+
+The packaged app carries the same Python (`Contents/Resources/python`, with `LICENCES.txt`) and the code of the desk (`Contents/Resources/pydesk`):
+`scripts/packDeskPython.mjs` lays both down and signs every program and library before the app is signed around them. To change a version, change its line in
+`python/pinned.json` (address, length, SHA-256); every Mac then makes a new Python beside the old one. The app needs an Apple chip and macOS 15, because its
+libraries do. Its smoke runs a cell with every library, and tries the lock with either of its two holds taken away (`scripts/pydesk/lockTried.ts`). The packaging stops where a file of the app names whoever built it. After an install the app starts this Python once
+by itself, while nobody is at the Mac (`src/warmPython.ts`), because the first start can take seconds.
+
+Signing with a Developer ID is written for and was never tried: name it as `mac.identity` in `electron-builder.yml`, set `hardenedRuntime: true` (Electron then needs
+its own exceptions, which are not written), and let `packageEnv` in `scripts/packagePlan.mjs` pass what the keychain needs.
 
 ## Native segmentation models
 

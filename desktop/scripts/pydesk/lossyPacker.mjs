@@ -1,15 +1,18 @@
 // @ts-check
 /** Packs the pixels of one JPEG or WebP in a thread of its own, so that whoever waits for it can be heard meanwhile, and ends with it. */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parentPort, workerData } from 'node:worker_threads';
 
-const { chroma, data, height, kind, quality, width } = workerData, require = createRequire(import.meta.url);
-const codec = kind === 'jpeg' ? '@jsquash/jpeg/codec/enc/mozjpeg_enc' : '@jsquash/webp/codec/enc/webp_enc_simd';
-const { default: make } = await import(`${codec}.js`);
+const { chroma, data, height, kind, quality, width } = workerData, name = kind === 'jpeg' ? 'mozjpeg_enc' : 'webp_enc_simd';
+// In the packaged app they lie beside this file (scripts/packDeskPython.mjs).
+const own = fileURLToPath(new URL('./codecs', import.meta.url)), codec = join(existsSync(own) ? own : dirname(createRequire(import.meta.url).resolve(`@jsquash/${kind}/codec/enc/${name}.js`)), name);
+const { default: make } = await import(pathToFileURL(`${codec}.js`).href);
 const packer = await make({
   noInitialRun: true, printErr: () => undefined,
-  instantiateWasm: (/** @type {WebAssembly.Imports} */ imports, /** @type {(one: WebAssembly.Instance) => void} */ done) => { const one = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(require.resolve(`${codec}.wasm`))), imports); done(one); return one.exports; },
+  instantiateWasm: (/** @type {WebAssembly.Imports} */ imports, /** @type {(one: WebAssembly.Instance) => void} */ done) => { const one = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(`${codec}.wasm`)), imports); done(one); return one.exports; },
 });
 const made = packer.encode(data, width, height, kind === 'jpeg' ? {
   // The usual tables, so that a quality read from a file says the same here.

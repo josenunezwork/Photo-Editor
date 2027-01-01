@@ -354,7 +354,7 @@ async function runEachPass(program: string, job: PassJob, advised: (words: strin
       if (before?.state === 'done' && before.made) {
         if ('picture' in before.made) return { header: { step: key, ...(tool === 'clear' && before.doubt ? { doubt: before.said } : {}) }, data: bytesOf(before.made.picture) };
         const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
-        return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key, ...(rough || before.nearly ? { wrong: before.nearly?.wrong ?? [] } : {}), ...(!rough && before.nearly?.sure !== undefined ? { sure: before.nearly.sure } : {}) }, data: bytesOf(pixels) };
+        return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key, ...(rough || before.nearly ? { wrong: before.nearly?.wrong ?? [] } : {}), ...(!rough && before.nearly?.sure !== undefined ? { sure: before.nearly.sure, ...(before.nearly.is === null ? { unmeasured: 'unseen' } : before.nearly.is === 'other' ? { unmeasured: 'other' } : {}) } : {}) }, data: bytesOf(pixels) };
       }
       const free = tool === 'imagine' && !before && !job.isLast && 'file' in of ? freeFirst(wish, program, job.memory, of.file) : null;
       if (free !== null) return { header: { refused: free } };

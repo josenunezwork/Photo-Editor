@@ -2,8 +2,9 @@
 import { execFile, spawn } from 'node:child_process';
 import { statfs } from 'node:fs/promises';
 
+import { BACK_MS, LEAST_ROOM, LOOK_MS, MOST_TAKEN, START_MS } from './deskLimits';
 import { isRecord, messageReader, oneLine, plainText, writtenMessage, type Block, type Message } from './frames';
-import { lockedPython } from './lockedPython';
+import { damagedDesk, lockedPython } from './lockedPython';
 
 export interface CellLimits { /** Of the cell's own work: while the app works for it the clock stands still. */ readonly ms: number; readonly mb: number }
 interface Shown { readonly width: number; readonly height: number }
@@ -47,7 +48,7 @@ export interface Kernel {
   readonly close: () => Promise<void>;
 }
 
-const START_MS = 60_000, LOOK_MS = 250, MOST_PRINTED = 250_000, MOST_VIEWS = 6, MOST_JPEG = 20_000_000, MOST_PIXELS = 200_000_000, MOST_PICTURES = 4, MOST_NAMES = 60, MOST_FAULTS = 40, BACK_MS = 30_000;
+const MOST_PRINTED = 250_000, MOST_VIEWS = 6, MOST_JPEG = 20_000_000, MOST_PIXELS = 200_000_000, MOST_PICTURES = 4, MOST_NAMES = 60, MOST_FAULTS = 40;
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
 const isText = (value: unknown): value is string => typeof value === 'string';
 
@@ -84,8 +85,6 @@ function faultsOf(value: unknown): readonly EndFault[] {
 }
 const ownFault = ({ at, certain, check, line, numbers, tool, why }: EndFault): OwnFault => ({ tool, line, check, why, at, numbers, certain });
 
-/** In MB. Below this macOS itself has no room left to work, and what the person has open may be lost. */
-const LEAST_ROOM = 2000, MOST_TAKEN = 1000;
 /** Only a program that takes much of the last room is stopped: a Mac that was full before, and a large set on a large disk, go on. */
 export const takesLastRoom = (before: number, now: number): boolean => now < LEAST_ROOM && before - now > MOST_TAKEN;
 const roomAt = (folder: string): Promise<number | null> => statfs(folder).then(({ bavail, bsize }) => bavail * bsize / 1024 ** 2, () => null);
@@ -109,9 +108,8 @@ function workClock(most: number, onOver: () => void): { readonly goOn: () => voi
 
 /** `folder`: the request's, with `work/.tmp` in it. `until`: with it the process ends, whatever it is at, and what waits for it ends too. */
 export async function startKernel(folder: string, env?: string, until?: AbortSignal): Promise<Kernel> {
-  until?.throwIfAborted();
   const room = await roomAt(folder);
-  // Stop may have come while the disk was asked, and nobody listened for it yet.
+  // After the wait: a stop that came during it would be heard by nobody.
   until?.throwIfAborted();
   const how = lockedPython(folder, env), child = spawn(how.command, how.args, { cwd: how.cwd, env: how.env, stdio: ['pipe', 'pipe', 'pipe'] });
   let isOver = false, beside = '', broken = '', hear: ((message: Message, blocks: readonly Block[]) => void) | null = null, leave: (() => void) | null = null;
@@ -151,9 +149,10 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
   const reason = (): string => [broken, beside.trim()].filter(Boolean).join('\n') || 'The Python ended by itself.';
 
   await new Promise<void>((done, fail) => {
-    const timer = setTimeout(() => { void kill(); }, START_MS);
+    let isLate = false;
+    const timer = setTimeout(() => { isLate = true; void kill(); }, START_MS);
     hear = ({ is }) => { if (is === 'ready') { clearTimeout(timer); hear = null; leave = null; done(); } };
-    leave = () => { clearTimeout(timer); fail(until?.aborted ? until.reason as Error : new Error(`The desk's Python did not start. ${reason()}`)); };
+    leave = () => { clearTimeout(timer); fail(until?.aborted ? until.reason as Error : new Error(isLate ? 'This Mac was too busy to start the Python of the desk: try again.' : /^The lock of the desk .*$/mu.exec(beside)?.[0] ?? damagedDesk(), { cause: reason() })); };
   });
 
   return {

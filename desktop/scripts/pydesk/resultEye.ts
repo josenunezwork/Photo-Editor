@@ -5,6 +5,7 @@
 import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { MEASURE_MS } from './deskLimits';
 import type { DeskTools, Place } from './deskToolsPort';
 import { isRecord } from './frames';
 import { openPyDesk, type CellResult, type PyDesk } from './pyDesk';
@@ -103,7 +104,7 @@ export async function openResultEye({ env, folder, photos: files, signal: until,
   const desk: PyDesk = await openPyDesk({ folder, photos: files, store, tools: { ...tools, close: () => undefined }, signal: until, ...(env ? { env } : {}) });
   let isFree: Promise<unknown> = Promise.resolve();
   /** One after the other: the desk runs one cell at a time, and a look and a comparison may go side by side. */
-  const run = (code: string): Promise<CellResult> => { const mine = isFree.then(() => desk.run(code, { ms: 120_000 })); isFree = mine.catch(() => undefined); return mine; };
+  const run = (code: string): Promise<CellResult> => { const mine = isFree.then(() => desk.run(code, { ms: MEASURE_MS })); isFree = mine.catch(() => undefined); return mine; };
   const glance = async (call: string): Promise<{ readonly said: unknown; readonly views: readonly string[] }> => {
     const { printed, views, why }: CellResult = await run(`import glance\nglance.${call}`);
     if (why !== null) throw new Error(`The result could not be measured. ${why}`);

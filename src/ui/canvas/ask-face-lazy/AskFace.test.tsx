@@ -4,6 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { AskFaceEvent, AskRoad } from '@/lib/automation/askFace/askFace';
 
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+
 import { AskFace } from './AskFace';
 import { lensPlace } from './AskFaceOnPhoto';
 import { AskFaceTable } from './AskFaceTable';
@@ -65,6 +68,42 @@ it('hands out nothing unfinished as if it were done: the first button goes on', 
   shown(false);
   expect(screen.queryByRole('button', { name: 'Go On' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Keep' })).toBeTruthy();
+});
+
+it('names what a press costs at most by key before it can be made: under Go On, and over Fix This', async () => {
+  const costs = 'API key · up to 41 cents more for this wish', document = createBlankDocument(20, 20);
+  useEditorStore.getState().setDocument(document);
+  Object.assign(run, { nextPays: costs });
+  try {
+    render(<AskFace firstWish="Take the cable away" onClose={() => undefined} road={road} />);
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+    act(() => { send({ kind: 'started', who: null }); send({ kind: 'did', lines: ['A state.'], keeps: [null], isUnfinished: true }); send({ kind: 'done', how: 'finished' }); });
+    expect(screen.getByRole('button', { name: 'Go On' })).toBeTruthy();
+    expect(screen.getByText(new RegExp(costs, 'u')).textContent).toContain('Go On sends your words again');
+    act(() => { send({ kind: 'started', who: null }); send({ kind: 'did', lines: ['Done.'], keeps: [null], doubts: [{ why: 'An edge is rough.', box: { left: 1, top: 1, width: 4, height: 4 } }] }); send({ kind: 'done', how: 'finished' }); });
+    expect(screen.getByRole('region', { name: 'An edge is rough.' }).textContent).toContain(costs);
+    expect(run.still).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Fix This' }));
+    expect(run.still).toHaveBeenCalledTimes(1);
+  } finally { Reflect.deleteProperty(run, 'nextPays'); }
+});
+
+it('has the way back to the earlier Ask before sending and after a result, and does not lose the result without a question', async () => {
+  const onEarlier = vi.fn(() => null), onClose = vi.fn();
+  render(<AskFace firstWish="Take the cable away" onClose={onClose} onEarlier={onEarlier} road={road} />);
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getByRole('button', { name: 'Use Earlier Ask' })).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  act(() => { send({ kind: 'started', who: null }); send({ kind: 'did', lines: ['Done.'], keeps: [null] }); send({ kind: 'done', how: 'finished' }); });
+  run.holds.mockReturnValue(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Use Earlier Ask' }));
+  expect(onEarlier).not.toHaveBeenCalled();
+  expect(run.drop).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Discard and Use Earlier Ask' }));
+  expect(onEarlier).toHaveBeenCalledWith('Take the cable away');
+  expect(run.drop).toHaveBeenCalledTimes(1);
+  expect(onClose).toHaveBeenCalledWith(false);
 });
 
 it('puts the close look beside the photo, and over it only where there is no room', () => {

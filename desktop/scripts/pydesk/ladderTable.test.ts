@@ -34,9 +34,9 @@ it('counts as usable only what was handed over, and never a run that was cut off
 
 it('counts each comparison, and not only the last one of a run', () => {
   const one = run('a', [step(1, 'haiku', LOOK), step(2, 'sonnet', LOOK), step(3, 'opus', null)], 'in doubt'), pair = { earlier: 'haiku', later: 'sonnet', took: 'sonnet', why: '' } as const;
-  const runs: TrialRun[] = [{ ...one, record: { ...one.record, chosen: { ...one.record.chosen!, by: 'look', compared: [{ ...pair, better: 'earlier' }, { ...pair, better: 'same' }] } } }];
-  expect(trialSums(runs, {})).toMatchObject({ chosen: { look: 1 }, compared: { earlier: 1, same: 1 } });
-  expect(trialTable(runs, {})).toContain('| look 1 | earlier 1, same 1 |');
+  const runs: TrialRun[] = [{ ...one, record: { ...one.record, chosen: { ...one.record.chosen!, by: 'look', compared: [{ ...pair, better: 'earlier' }, { ...pair, better: 'split' }] } } }];
+  expect(trialSums(runs, {})).toMatchObject({ chosen: { look: 1 }, compared: { earlier: 1, split: 1 } });
+  expect(trialTable(runs, {})).toContain('| look 1 | earlier 1, split 1 |');
 });
 
 it('reads a verdict whatever its letters, and shows one that it does not know', () => {

@@ -5,6 +5,7 @@ import type { BoxStart, ProgramBoxFacts } from '@/lib/automation/programBox/prog
 import { isKeptName, KEPT, KEPT_LIST, nameOfOut, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 import type { CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
+import { noWords, textOf } from '@/lib/automation/programBox/wordFiles';
 
 import { Doc } from './kit';
 import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
@@ -71,7 +72,7 @@ import { showCameOut, showGiven, type CameOutRow, type FolderRow } from './looks
 import * as records from './records';
 import * as own from './ownPlaces';
 import { learnLook, withLook } from './exampleLook';
-import { splitPsd } from './container';
+import { joinPsd, splitPsd } from './container';
 import { keepsEnding, startsAsPhotoshopFile } from '@/lib/automation/programBox/programBox';
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
@@ -97,8 +98,9 @@ function waitedFor<T>(work: Promise<T>, call: string, hear: () => void): Promise
   return new Proxy(work, {
     get(target, name) {
       if (name === 'then' || name === 'catch') hear();
-      const own = Reflect.get(target, name) as unknown;
-      if (typeof name === 'symbol' || typeof own === 'function') return typeof own === 'function' ? (own as (...args: unknown[]) => unknown).bind(target) : own;
+      // In a sum, a comparison or a sentence it would be nothing, and nobody would be told.
+      const own = name === Symbol.toPrimitive ? null : Reflect.get(target, name) as unknown;
+      if ((typeof name === 'symbol' && own !== null) || typeof own === 'function') return typeof own === 'function' ? (own as (...args: unknown[]) => unknown).bind(target) : own;
       throw new Error(`Reading takes a moment: write “await ${call}(…)”.`);
     },
   });
@@ -184,7 +186,7 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
     if (!startsAsPhotoshopFile(given)) throw new Error(`“${path}” is no Photoshop file, whatever its name says.`);
     const doc = new Doc(splitPsd(given), path, folder).knowOld();
     if (isCutShort(doc.file)) doc.note(`“${path}” was cut short: it ends in the middle of its finished picture. Its layers could still be read. If something is missing, get the file again.`);
-    const flat = !doc.layers.length && doc.file.depth === 8 && doc.file.mode === 3 ? readPhotoshopFile(given, { useImageData: true, skipThumbnail: true }).imageData : undefined;
+    const flat = !doc.layers.length && doc.file.depth === 8 && doc.file.mode === 3 ? readPhotoshopFile(joinPsd({ ...doc.file, blocks: [], resources: [] }), { useImageData: true, skipThumbnail: true }).imageData : undefined;
     // A file without layers is its finished picture, which Photoshop calls Background too.
     if (flat) doc.lay({ width: flat.width, height: flat.height, left: 0, top: 0, data: new Uint8ClampedArray(flat.data) }, 'Background');
     return doc;
@@ -195,7 +197,8 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
     const given = await read(path);
     if (!(given instanceof Uint8Array)) throw new Error(`“${path}” is a picture: await readPicture(path). Words in it can only be seen, not read by a command.`);
     if (PHOTOSHOP.test(path)) throw new Error('For the words in a Photoshop file use await openFile(path), then layer.text.');
-    const text = new TextDecoder().decode(given).replace(/^\ufeff/u, '');
+    const text = textOf(path, given);
+    if (text === null) throw new Error(noWords(path));
     texts.push(text);
     return text;
   };
@@ -204,7 +207,8 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
     if (typeof path === 'string' && findName(folder.results.flatMap((one) => (one.kind === 'layer' || one.kind === 'move' ? [] : [one.name])), path)) throw new Error(`“${path}” is written when the program has ended: how many bytes it takes is not known before. fileFacts is for the given files.`);
     const name = nameOf(path), facts = await folder.facts?.(name);
     if (!facts) throw new Error(`“${name}” cannot be read.`);
-    return facts;
+    // Programs that were kept as a button sort by it.
+    return Object.defineProperty({ ...facts }, 'taken', { enumerable: false, get: () => { throw new Error('When a photo was taken is told to no program any more: it stays on the Mac. Sort by the names of the files, or ask for the order.'); } });
   };
 
   /** By the ending of the name. A .jpg gets white where the picture is clear. */
@@ -316,11 +320,14 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
   /** A mask is as good as the thing cut out along it, wherever one is asked for. */
   const cutFirst = (value: unknown): unknown => (value instanceof Mask ? value.cut() : Array.isArray(value) ? value.map(cutFirst) : typeof value === 'object' && value !== null && 'keep' in value && !('data' in value) ? { ...value, keep: cutFirst(value.keep) } : value);
   const withMasks = (all: Record<string, unknown>): Record<string, unknown> => ({ ...all, ...Object.fromEntries(TAKE_THINGS.map((name) => [name, (...given: unknown[]): unknown => (all[name] as (...now: unknown[]) => unknown)(...given.map(cutFirst))])) });
-  /** What is found already fits wherever a command takes a thing; it is read first, so the command then has to be waited for. */
-  const holds = (value: unknown): boolean => value instanceof Found || value instanceof Work || (Array.isArray(value) ? value.some(holds) : typeof value === 'object' && value !== null && 'keep' in value && !('data' in value) && holds(value.keep));
-  const ready = async (value: unknown): Promise<unknown> => (value instanceof Found ? value.cut() : value instanceof Work ? value.handed() : Array.isArray(value) ? Promise.all(value.map(ready)) : holds(value) ? { ...value as object, keep: await ready((value as { keep: unknown }).keep) } : value);
-  const take = (value: unknown): void => { if (value instanceof Work) value.taken(); else if (Array.isArray(value)) value.forEach(take); else if (holds(value) && !(value instanceof Found)) take((value as { keep: unknown }).keep); };
-  const withFound = (all: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(all).map(([name, command]) => [name, typeof command !== 'function' ? command : (...given: unknown[]): unknown => (given.some(holds) ? (given.forEach(take), awaited)(Promise.all(given.map(ready)).then((now) => (command as (...now: unknown[]) => unknown)(...now)), name) : (command as (...now: unknown[]) => unknown)(...given))]));
+  /** What is found already fits wherever a command takes a thing, and so does what another command is still making; it is waited for first, so the command then has to be waited for, too. */
+  const holds = (value: unknown): boolean => value instanceof Found || value instanceof Work || value instanceof Promise || (Array.isArray(value) ? value.some(holds) : typeof value === 'object' && value !== null && 'keep' in value && !('data' in value) && holds(value.keep));
+  const ready = async (value: unknown): Promise<unknown> => (value instanceof Found ? value.cut() : value instanceof Work ? value.handed() : value instanceof Promise ? value : Array.isArray(value) ? Promise.all(value.map(ready)) : holds(value) ? { ...value as object, keep: await ready((value as { keep: unknown }).keep) } : value);
+  const take = (value: unknown): void => { if (value instanceof Work) value.taken(); else if (Array.isArray(value)) value.forEach(take); else if (holds(value) && !(value instanceof Found) && !(value instanceof Promise)) take((value as { keep: unknown }).keep); };
+  let isWaitTold = false;
+  const isMaking = (value: unknown): boolean => value instanceof Promise || (Array.isArray(value) && value.some(isMaking));
+  const tellWait = (name: string, given: readonly unknown[]): void => { if (front !== 3 || isWaitTold || !given.some(isMaking)) return; isWaitTold = true; folder.print(`${name} was given a picture that was still being made, so it waited for it. What takes a moment wants “await” before it.`); };
+  const withFound = (all: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(all).map(([name, command]) => [name, typeof command !== 'function' ? command : (...given: unknown[]): unknown => (given.some(holds) ? (tellWait(name, given), given.forEach(take), awaited)(Promise.all(given.map(ready)).then((now) => (command as (...now: unknown[]) => unknown)(...now)), name) : (command as (...now: unknown[]) => unknown)(...given))]));
   /** What would build on a cut asks first how sure it is (unsure.ts). */
   const withSure = (all: Record<string, unknown>): Record<string, unknown> => ({ ...all, ...Object.fromEntries(BUILDS.flatMap((name) => { const command = all[name]; return typeof command === 'function' ? [[name, (...now: unknown[]): unknown => { checkBuilt(name, now); return (command as (...now: unknown[]) => unknown)(...now); }]] : []; })) });
   /** What the app makes for a program: cut-outs, places cleared, pictures drawn. */
@@ -389,7 +396,7 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
   const careful = <T extends Picture & Told>(made: T): T => { for (const one of made.wrong) folder.print(`${CAREFUL}${one}`); return made; };
   const fitted = (photo: Picture, shape: Shape | number, ...rest: unknown[]): Picture => { const [second, how] = typeof rest[0] === 'number' ? rest : [undefined, rest[0]]; return careful(fit(photo, typeof shape === 'number' ? [shape, second as number ?? shape] : shape, how as FitHow | undefined)); };
   /** A list, or a size of the whole picture, asks for finished pictures of one kind; else one thing is set down. */
-  const standing = (thing: Named | readonly Named[], how: Parameters<typeof stand>[1] & StandSetOptions = {}): unknown => (Array.isArray(thing) ? standSet(newFile, thing as readonly Named[], how).map(careful) : how.size ? careful(standSet(newFile, [thing as Named], how)[0]!) : stand(thing as Named, how));
+  const standing = (thing: Named | readonly Named[], how: Parameters<typeof stand>[1] & StandSetOptions = {}): unknown => (Array.isArray(thing) ? standSet(newFile, thing as readonly Named[], how).map(careful) : how.size ? careful(standSet(newFile, [thing as Named], how)[0]!) : stand(thing as Named, how, (words) => { folder.print(`${CAREFUL}${words}`); }));
   const withSeen = (all: Record<string, unknown>): Record<string, unknown> => ({ ...all, seen: seenForLines(all.seen as (photo: unknown, place: unknown) => unknown) });
   const names = withSeen(withFound(followed(withSure(withMasks({
       showGiven: (how?: { each?: boolean }) => showGiven(tools, how), showVariants: (pattern: { readonly name: string; readonly now: string }, rows: readonly VariantRow[], how?: Parameters<typeof showVariants>[3]) => showVariants({ ...tools, letters }, pattern, rows, how), showCameOut: (rows: readonly CameOutRow[], folders?: readonly FolderRow[]) => showCameOut(tools, rows, folders),

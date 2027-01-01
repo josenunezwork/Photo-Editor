@@ -7,15 +7,11 @@ import { extname } from 'node:path';
 
 import { writeLayeredAnew } from './anewLayered';
 import { NotForPerson, writeBytes, writePictureAnew } from './anewPicture';
+import { MOST_HANDED } from './deskLimits';
 import { takePlain, toldName } from './plainFiles';
 
-const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, LAYERED = /\.ps[db]$/iu, WORDS = /\.(?:csv|tsv|txt|json|md)$/iu, TABLE = /\.[ct]sv$/iu, MB = 1024 ** 2;
-/**
- * 31 December 2026. All of a file is in the memory of the app while it is made anew, and without an end one of them could take all there is. They let through a poster of 64 megapixels as PNG (200 MB), a layered page of
- * 24 megapixels with ten full layers (900 MB), and a list of a million products (60 MB). How many pixels a picture may have is the limit of the app's own decoder, 64 million.
- */
-const MOST = { picture: 400 * MB, layered: 1500 * MB, words: 100 * MB };
-const mostOf = (name: string): number => (PICTURE.test(name) ? MOST.picture : LAYERED.test(name) ? MOST.layered : MOST.words);
+const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, LAYERED = /\.ps[db]$/iu, WORDS = /\.(?:csv|tsv|txt|json|md)$/iu, TABLE = /\.[ct]sv$/iu;
+const mostOf = (name: string): number => (PICTURE.test(name) ? MOST_HANDED.picture : LAYERED.test(name) ? MOST_HANDED.layered : MOST_HANDED.words);
 const KINDS = 'PNG, JPEG, WebP and TIFF pictures, layered files (.psd, .psb), and tables and texts (.csv, .tsv, .txt, .json, .md)';
 /**
  * 31 December 2026: kinds that stay behind, for the app has nothing that writes them anew, and as they are they can do more than show a picture.

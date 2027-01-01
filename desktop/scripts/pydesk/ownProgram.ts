@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
 
+import { MEASURE_MS, PROGRAM_MS } from './deskLimits';
 import type { DeskTools, Place } from './deskToolsPort';
 import { noFile, stayedFor, takeForPerson } from './forPerson';
 import { isRecord } from './frames';
@@ -77,7 +78,7 @@ export interface OwnEnd {
 
 interface OwnRecord { readonly is: 'creative-gates-own-program'; readonly version: 1; /** A print of all that the stages hang on beside their code. */ readonly ground: string; /** How many of the live cells are stages: looks come after them. */ readonly stages: number; readonly tries: number }
 
-const PYTHON = resolve(import.meta.dirname, '../../python'), STAGE_MS = 180_000, MEASURE_MS = 120_000, MOST_SHOWN = 4, MOST_BESIDE = 8, MOST_DOUBTS = 3, /** An iPhone photo is pixels under its old name by now (askReadable.ts). */ PICTURE = /\.(?:png|jpe?g|webp|tiff?|hei[cf])$/iu, LAYERED = /\.ps[db]$/iu, /** With these a thing is not to be as it was in its photo. */ TURNS = /\bcg\.(?:recolor|match|relight)\(/u;
+const PYTHON = resolve(import.meta.dirname, '../../python'), MOST_SHOWN = 4, MOST_BESIDE = 8, MOST_DOUBTS = 3, /** An iPhone photo is pixels under its old name by now (askReadable.ts). */ PICTURE = /\.(?:png|jpe?g|webp|tiff?|hei[cf])$/iu, LAYERED = /\.ps[db]$/iu, /** With these a thing is not to be as it was in its photo. */ TURNS = /\bcg\.(?:recolor|match|relight)\(/u;
 const readJson = async (path: string): Promise<unknown> => readFile(path, 'utf8').then((text) => JSON.parse(text) as unknown, () => null);
 const lay = (path: string, value: object): Promise<void> => writeFile(path, `${JSON.stringify(value, null, 1)}\n`);
 const isFile = (path: string): Promise<boolean> => lstat(path).then((one) => one.isFile(), () => false);
@@ -85,7 +86,7 @@ const texts = (value: unknown): readonly string[] => (Array.isArray(value) ? val
 
 /** All that a stage hangs on beside its code and the stages before it: what was given, the tools, and our own Python. */
 async function groundOf(given: readonly string[], { name }: DeskTools, signal?: AbortSignal): Promise<string> {
-  const made = createHash('sha256').update(name), own = (await filesIn(PYTHON)).filter((one) => /(?:^requirements\.txt|\.py)$/u.test(one) && !/^test/u.test(one));
+  const made = createHash('sha256').update(name), own = (await filesIn(PYTHON)).filter((one) => /(?:^pinned\.json|\.py)$/u.test(one) && !/^test/u.test(one));
   for (const path of [...given, ...own.map((one) => join(PYTHON, one))]) made.update(`${basename(path)}\n`).update(await markOf(path, signal));
   return made.digest('hex');
 }
@@ -126,7 +127,7 @@ function troubleOf({ calls, finished, stayed = [], why }: CellResult): string | 
 
 interface Saved extends Required<Pick<OwnTry, 'changed' | 'stayed'>> { readonly taken: readonly string[] }
 /** Writes what a program saved anew where the person gets it from: each file by where it lies and the name that it is to have. What may not go to a person, or cannot be written anew, stays where it is and takes no other with it. */
-async function takeSaved(files: readonly (readonly [from: string, name: string])[], to: string, signal: AbortSignal): Promise<Saved> {
+export async function takeSaved(files: readonly (readonly [from: string, name: string])[], to: string, signal: AbortSignal): Promise<Saved> {
   const taken: string[] = [], stayed: string[] = [], changed: string[] = [], waiting = files.entries(), all: Awaited<ReturnType<typeof takeForPerson>>[] = [];
   // Three side by side: the packing of each works beside the others, and more of them would fill the memory. Layered files wait for each other (anewLayered.ts).
   await Promise.all([1, 2, 3].map(async () => { for (const [n, [from, name]] of waiting) all[n] = await takeForPerson(from, join(to, name), signal); }));
@@ -218,7 +219,7 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
   let read = 0;
   for (const { code } of stages) { const at = program.indexOf(code, read); read = at + code.length; begins.push(program.slice(0, at).split('\n').length); }
   await writeFile(join(home, 'program.py'), text);
-  const desk: PyDesk = await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, signal, isStaged: 'once', isLate: true, limits: { ms: STAGE_MS, ...limits }, ...(store ? { store } : {}), ...(env ? { env } : {}) });
+  const desk: PyDesk = await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, signal, isStaged: 'once', isLate: true, limits: { ms: PROGRAM_MS, ...limits }, ...(store ? { store } : {}), ...(env ? { env } : {}) });
   const lineOf = (cell: number, line: number): number | null => { const begin = begins[desk.live().findIndex((one) => one.cell === cell)]; return begin === undefined ? null : begin + line - 1; };
   const told = (at: number, result: CellResult, isKept: boolean, backMs: number | null = null): OwnStage => {
     // A stage that was stopped is none of the live ones.
