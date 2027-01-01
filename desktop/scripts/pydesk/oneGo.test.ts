@@ -108,7 +108,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   });
 
   it('shows whoever looks the foot and the rim of what stands on a plain ground', async () => {
-    const { asked } = await go({ program: () => block("page = np.full((400, 400, 4), 240, np.uint8); page[..., 3] = 255\npage[100:300, 120:260, :3] = np.random.default_rng(1).integers(0, 120, (200, 140, 3))\ncg.finish(page)"), look: () => fine });
+    const { asked } = await go({ program: () => block('page = np.full((400, 400, 4), 240, np.uint8); page[..., 3] = 255\npage[100:300, 120:260, :3] = np.random.default_rng(1).integers(0, 120, (200, 140, 3))\ncg.finish(page)'), look: () => fine });
     const { said } = asked.find(({ about }) => about === 'look')!, close = said.flatMap((one, n) => (typeof one === 'string' && one.includes('of thing 1') ? [said[n + 1]] : []));
     expect(close.map((one) => typeof one)).toEqual(['object', 'object']);
   });

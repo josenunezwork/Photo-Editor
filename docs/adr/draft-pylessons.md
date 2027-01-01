@@ -1,0 +1,27 @@
+# ADR draft — The desk's guide says what decides a right result, and the look at the end is shown places and asked for places
+
+Decided by the lead and the lane that built it, 31 December 2026, after a reading of every saved result that was not right. It adds to [wishes by one Python program](draft-pyonego.md). What it says of the guide
+takes the place of what [the record of the command](draft-pydoor.md) says of it.
+
+**Why.** Results were lost where a finished cut-out was worked over by hand, where a place or a size was guessed from a small view, and where a fault that shows late had been made early and only the last stage
+was written again. The look at the end read sizes off a ruler, doubted what a picture cannot show, and was silent about feet and rims that no view showed enlarged.
+
+**What may now happen.**
+- The guide is a page of its own, a little over a third of its length before. Each function has one line on it, the first paragraph of its own help; the rest of the help comes with a wrong call. A function that the page
+  does not name is told under "More", so none is lost. `cg.shadow` and `cg.clear` stand in the page itself until their help begins so.
+- `cg.free_room` leaves 5 % of the shorter side free around a place, where it was 3 %.
+- On a plain ground code finds what stands there, and each thing's place in its photo by its outline or, where things overlap, by its points: also when it was sized, turned left to right or cut off. The look is told
+  the size of each thing whose photo is known, and sees the foot and the most mixed piece of rim of the three largest, beside their photos.
+- A thing that the edge cuts off though its photo shows it whole is found by code and written again. Words nearer than 3 % to an edge, and two things that run into each other by less than 3 %, are places to look at and no verdict.
+- After the result was checked the writer gets the whole program and may write anew from any stage on. The stages before that stay in memory. After a crash it is still the one stage.
+
+**What still may not happen.**
+- A small remark at the first glance starts no rewrite unless it names a place smaller than a quarter of the picture. It is told.
+- A sign is never held against a result by itself, and no size is told of a thing whose photo is not known: its shadow might be counted in.
+
+**What was decided on the way.**
+- "Nearer than 3 %" counts against the side that runs to that edge, so at the foot of a tall page against its height.
+- Two boxes may overlap at a corner where neither thing is: both must have pixels there.
+- The first picture that a stage left is held against the given photo of the same size. Where there is none, that stage made the place.
+
+**Known and left open.** A thing that hangs together with words or with a hard shadow, and whose photo has too few points, is not taken apart. Boxes are right to about two pixels in a picture over 1,600 pixels.
