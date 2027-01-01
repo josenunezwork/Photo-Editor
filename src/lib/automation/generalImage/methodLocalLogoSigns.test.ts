@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { hasLetteringOverEdge } from './methodLocalLettering';
+import { letteringOverEdgeAt } from './methodLocalLettering';
 import { findLogoSign, seeLogo } from './methodLocalLogoSigns';
 
 /** A product on a ground with a fall of light, and bars like lettering with their left end at `at`. */
@@ -12,12 +12,19 @@ function photo(at?: readonly [number, number], step = 14) {
     data.fill((product ? 96 : 205 + Math.round(y / 40)) + (bar ? step : 0), i * 4, i * 4 + 3);
     if (product) alpha[i] = 255;
   }
-  return findLogoSign({ width, height, data }, alpha);
+  return findLogoSign({ width, height, data }, alpha)?.sign ?? null;
 }
 
 it('sees no logo in a clean photo, and pale lettering on the ground', () => {
   expect(photo()).toBeNull();
   expect(photo([30, 40])).toBe('on-the-ground');
+});
+
+it('says where it saw something, and whether it lies on the background or right beside the product', () => {
+  const wide = (x0: number, y0: number) => drawn((x, y) => x >= x0 && x < x0 + 120 && y >= y0 && y < y0 + 20 && (x - x0) % 12 < 5 ? INK : product(x, y) ? WOOD : [225, 225, 225], product);
+  const at = (x0: number, y0: number) => { const { raster, alpha } = wide(x0, y0); return findLogoSign(raster, alpha)?.place; };
+  expect([at(30, 40), at(440, 540), at(340, 300), at(96, 330)]).toEqual([{ near: 'background', at: 'top-left' }, { near: 'background', at: 'bottom-right' },
+    { near: 'beside', at: 'right' }, { near: 'beside', at: 'left' }]);
 });
 
 it('names lettering that runs over the edge of the product, which a cut-out would keep', () => {
@@ -34,7 +41,7 @@ it("takes a product's own stripes for the product, and a badge over the edge of 
       data.set(over ? [170, 40, 40, 255] : (y - 120) % 90 < 6 ? [56, 72, 88, 255] : [70, 90, 110, 255], i * 4);
       alpha[i] = 255;
     }
-    return findLogoSign({ width, height, data }, alpha);
+    return findLogoSign({ width, height, data }, alpha)?.sign ?? null;
   };
   expect(striped(false)).toBeNull();
   expect(striped(true)).toBe('across-the-product');
@@ -64,11 +71,11 @@ it('sees a name on its own soft shadow, and takes the holes of a thin seat for n
   const away = (x: number, y: number) => { for (let r = 0; r < 9; r += 1) for (let k = 0; k < 16; k += 1) if (name(Math.round(x + r * Math.cos(k * Math.PI / 8)), Math.round(y - 2 + r * Math.sin(k * Math.PI / 8)))) return r; return 9; };
   const near = (x: number, y: number) => x > 231 && x < 384 && y > 475 && y < 517 ? away(x, y) : 9;
   const named = drawn((x, y) => { if (name(x, y)) return [255, 255, 255]; const [r, g, b] = product(x, y) ? CREAM : GROUND, by = 10 * (9 - near(x, y)); return [r - by, g - by, b - by]; }, (x, y) => product(x, y) || near(x, y) < 9);
-  expect(findLogoSign(named.raster, named.alpha)).toBe('across-the-product');
+  expect(findLogoSign(named.raster, named.alpha)?.sign).toBe('across-the-product');
   // The same strokes as holes in a dark seat on legs: the seat lies under them, not the ground.
   const chair = (x: number, y: number) => x >= 200 && x < 420 && y >= 480 && y < 512 || y >= 512 && y < 590 && (x - 200) % 210 < 10;
   const seat = drawn((x, y) => name(x, y) || !chair(x, y) ? GROUND : [40, 44, 60], chair);
-  const lettering = ({ raster, alpha }: ReturnType<typeof drawn>) => hasLetteringOverEdge(raster, alpha.map(v => v ? 1 : 0));
+  const lettering = ({ raster, alpha }: ReturnType<typeof drawn>) => letteringOverEdgeAt(raster, alpha.map(v => v ? 1 : 0)) !== null;
   expect([lettering(named), lettering(seat)]).toEqual([true, false]);
 });
 
@@ -76,7 +83,7 @@ it('sees a label and a name over the edge that the outline took in, and a badge 
   const see = ({ raster, alpha }: ReturnType<typeof drawn>) => seeLogo({ width: raster.width, height: raster.height, rgba: raster.data }, alpha, false);
   const label = (x: number, y: number) => x >= 340 && x < 460 && y >= 300 && y < 350;
   expect(see(drawn((x, y) => label(x, y) ? [200, 50, 40] : product(x, y) ? WOOD : [225, 225, 225], (x, y) => product(x, y) || label(x, y))))
-    .toEqual({ logoSeen: 'across-the-product', holds: true });
+    .toEqual({ logoSeen: 'across-the-product', holds: true, logoPlace: { near: 'over', at: 'right' } });
   const name = letters(330, 300), took = (x: number, y: number) => product(x, y) || x >= 326 && x < 474 && y >= 296 && y < 326;
   expect(see(drawn((x, y) => name(x, y) ? INK : product(x, y) ? WOOD : [225, 225, 225], took)).holds).toBe(true);
   const badge = (x: number, y: number) => x >= 380 && x < 440 && y >= 430 && y < 476;

@@ -1,0 +1,10 @@
+{
+  "lane": "logotaken",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalLettering.ts",
+    "src/lib/automation/generalImage/methodLocalLogoSigns.ts",
+    "src/lib/automation/generalImage/methodLocalRunner.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "A photo held as logo-uncertain now carries logoPlace on its receipt: where the thing lies that holds it, seen from the product. Which photos are held does not change, and no pixel is changed."
+}

@@ -1,4 +1,5 @@
 import { smallPhotosAnswerFits } from '@/lib/automation/generalImage/methodRunAnswers';
+import { isLogoPlace, logoPlaceWords } from '@/lib/automation/generalImage/logoPlaceWords';
 import { heldForSize } from '@/lib/automation/generalImage/methodSmallPhoto';
 import type { Size } from '@/lib/marketplace/types';
 import type { MethodRunOptions, MethodRunRow } from './methodRun';
@@ -25,6 +26,8 @@ export function methodRowVerdict(row: MethodRunRow, target?: Size): { verdict: '
   const verdict = row.status === 'written' ? 'look' : 'held';
   const lost = row.failures.find(failure => failure.startsWith(METHOD_WORKER_LOST));
   if (lost) return { verdict, reason: lost.slice(METHOD_WORKER_LOST.length + 2) + '.' };
+  const place = (row.execution as { readonly logoPlace?: unknown } | undefined)?.logoPlace;
+  if (row.status === 'needs-check' && row.failures[0] === 'logo-uncertain' && isLogoPlace(place)) return { verdict, reason: logoPlaceWords(place) };
   const reason = exception?.reason ?? 'needs a check';
   const step = exception?.recommendedNextStep;
   const detail = row.failures.find(failure => failure.startsWith(reason + ': '))?.slice(reason.length + 2);
@@ -78,7 +81,7 @@ export function noSharedLogoNote(rows: readonly MethodRunRow[], brandMarks: unkn
   const held = rows.filter(row => row.status === 'needs-check' && row.failures.includes('logo-uncertain')).length;
   return [
     ...(clean ? [`No logo found in ${photos(clean, 'that is', 'that are')} finished, so nothing was taken off. Print on the product itself counts as its own.`] : []),
-    ...(held ? [`${photos(held, 'is', 'are')} held: something like a logo is there, and these photos share none that could be learned. `
+    ...(held ? [`${photos(held, 'is', 'are')} held: something that may be a logo is there, and these photos share none that could be learned. `
       + 'Learn it from a larger folder with --save-brand-marks and give it here with --brand-marks. If it is no logo, use a look made without --remove-logo and --replace-logo, and a new output folder.'] : []),
   ].join(' ') || null;
 }
