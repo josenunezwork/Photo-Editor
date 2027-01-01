@@ -102,6 +102,16 @@ say(dark=dark[..., :3].mean(), light=cg.relight(dark)[..., :3].mean(), cast=cast
     expect(said).toEqual({ same: true, ok: true, why: expect.stringContaining('left as it is') });
   });
 
+  it('opens its own layered file with clear ground in the colors that it has: no white in a soft edge', async () => {
+    const said = await facts<{ colors: number; alpha: number }>(`
+soft = np.dstack([bowl[..., :3], np.rint(cv2.GaussianBlur(thing, (0, 0), 4) * 255).astype(np.uint8)])
+page = cg.doc(soft.shape[1], soft.shape[0]); page.add(soft, 'Bowl'); page.save('soft.psd'); back = cg.open('soft.psd')
+import os; os.remove('soft.psd')
+say(colors=off(back, soft)[soft[..., 3] >= 64].max(), alpha=np.abs(back[..., 3].astype(int) - soft[..., 3]).max())`);
+    expect(said.colors).toBeLessThanOrEqual(4);
+    expect(said.alpha).toBe(0);
+  });
+
   it('casts a shadow under a thing on a new ground: dark below it, soft, to the side that was asked, and the thing as it was', async () => {
     const said = await facts<Record<'under' | 'peak' | 'thing' | 'left' | 'right' | 'soft' | 'softer' | 'own', number> & { shape: number[]; moved: number }>(`
 ground = np.full((*bowl.shape[:2], 4), 255, np.uint8); ground[..., :3] = (200, 180, 150)

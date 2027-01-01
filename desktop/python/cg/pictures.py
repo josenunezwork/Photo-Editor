@@ -132,14 +132,19 @@ def _in_srgb(image):
 @told
 def open(name):
     """cg.open("mug.jpg") -> the picture as a numpy array (height, width, 4), RGBA, uint8.
-    It opens a file the person gave or one saved in an earlier cell, turned upright and in sRGB."""
+    It opens a file the person gave or one saved in an earlier cell, turned upright and in sRGB; of a layered file its finished picture."""
     if not isinstance(name, str):
         raise WrongCall(f'the name of a file, not {said_shape(name)}.')
     path = next((path for path in (name, os.path.join(GIVEN, name)) if os.path.isfile(path)), None)
     if not path:
         raise WrongCall(f'there is no file {name!r}. Files here: {", ".join(names_here()) or "none"}.')
-    with Image.open(path) as image:
-        return of_pil(image if image.mode.startswith('I;16') else _in_srgb(ImageOps.exif_transpose(image)))
+    # By its name Pillow maps a plain gray TIFF into memory and turns it upright twice.
+    with io.open(path, 'rb') as file, Image.open(file) as image:
+        if image.format == 'PSD':
+            # The finished picture in it is laid on white, and a fourth channel may be only a kept selection: psd-tools knows both.
+            from psd_tools import PSDImage
+            return of_pil(PSDImage.open(path).topil() or image)
+        return of_pil(_in_srgb(ImageOps.exif_transpose(image)))
 
 
 @told
