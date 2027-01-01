@@ -1,4 +1,4 @@
-# ADR draft — A program at the Python desk may call the app's tools for color, shadow, clearing, words and layered files
+# ADR 2315 — A program at the Python desk may call the app's tools for color, shadow, clearing, words and layered files
 
 Decided by the lead, 31 December 2026; the form of the calls was decided by the lane that built them.
 Off: as with the desk itself, no part of the app starts it.

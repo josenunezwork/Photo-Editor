@@ -1,4 +1,4 @@
-# ADR draft — A person's own coding agent may run its Python program at the desk, and nobody is asked for it
+# ADR 2304 — A person's own coding agent may run its Python program at the desk, and nobody is asked for it
 
 Decided by the owner, 31 December 2026: people at a desktop write Python with a coding agent already, and that is the place for hard work. How the command goes on, what it hands over and what it tells was
 decided by the lane that built it. It adds to [the Python desk](draft-pydesk.md) and to [wishes by one Python program](draft-pyonego.md). [The page for the command](../agents/ask-cli.md) has every word and flag.

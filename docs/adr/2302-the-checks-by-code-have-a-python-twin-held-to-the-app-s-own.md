@@ -1,4 +1,4 @@
-# ADR draft — The checks by code have a Python twin, held to the app's own answers
+# ADR 2302 — The checks by code have a Python twin, held to the app's own answers
 
 Decided by the lane that built it, 31 December 2026, for Ask's work in Python on the desktop. The tools of `cg` run some of them on their own work
 ([record](draft-pytools.md)), and the end check runs others; the app's own checks are

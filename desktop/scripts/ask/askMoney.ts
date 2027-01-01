@@ -9,9 +9,6 @@ import { Sentence, type Paying } from './askWords';
 /** The most a run may cost: what it would take by itself, lowered by what the person typed. */
 export const ceilingOf = (mostUsd: number, { mostUsd: typed }: Pick<Paying, 'mostUsd'>): number => (typed === null ? mostUsd : Math.min(mostUsd, typed));
 
-/** Over the signed-in command, whatever pays for it: no switch of that command stops it. */
-export const COMMAND_ADDS = 'Claude’s own command adds the e-mail address of your account and the kind of system.';
-
 /** `isHeld`: the app can keep to the amount, or none is spent on what it sends. `said`: what goes to whom, and what it costs at most. Throws where nobody said yes: nothing may be built or sent before this returns. */
 export async function agreed(said: string, { mostUsd, yes }: Pick<Paying, 'mostUsd' | 'yes'>, terminal: Terminal | null, { say }: Told, isHeld = true): Promise<void> {
   if (!isHeld && (mostUsd !== null || terminal === null)) throw new Sentence(`${said} ${mostUsd === null ? 'Nobody sits at a terminal to say yes to that' : 'So the amount after --most could not be kept'}, and nothing was sent. Run it with your API key, which keeps to an amount: --with key --most 0.50. Or sign the claude command in with a Claude plan${mostUsd !== null && terminal !== null ? ', or leave out --most' : ''}.`);

@@ -1,4 +1,4 @@
-# ADR draft — iPhone photos, Excel lists and SVG drawings go into the Python desk
+# ADR 2306 — iPhone photos, Excel lists and SVG drawings go into the Python desk
 
 Decided by the lane that built it, 31 December 2026, on the owner's word that files which shops have must work there. It adds to [the Python desk](draft-pydesk.md).
 

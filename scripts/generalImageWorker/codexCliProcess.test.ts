@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { chmod, chown, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CODEX_CLI_DISABLED_FEATURES, CODEX_CLI_INACTIVITY_TIMEOUT_MS, codexCliArguments, codexCliEnvironment, codexProcessRefusalCause, codexProviderStatusCause, resolveOwnPath, runCodexCliProcess, verifyCodexExecutable, type VerifiedClaudeExecutable } from './codexCliProcess';
 import { OWN_PATH_CASES } from './__fixtures__/ownPathCases';
 const observed = vi.hoisted(() => ({ children: [] as { closed: boolean }[], delayClose: 0 }));
@@ -24,6 +24,7 @@ async function fixture(body: string): Promise<VerifiedClaudeExecutable> {
   const path = join(root, 'fake'); await writeFile(path, `#!${process.execPath}\n${body}`); await chmod(path, 0o700);
   const s = await stat(path); return { path, requestedPath: path, identity: [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs, s.mode].join(':') };
 }
+beforeEach(() => { vi.stubEnv('CODEX_HOME', '/fixture/none'); });
 afterEach(async () => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 const args = { model: 'gpt-6-astra', effort: 'low' as const, workspace: '/tmp/gia-codex-fastAB', schemaPath: '/tmp/gia-codex-fastAB/schema.json', lastMessagePath: '/tmp/gia-codex-fastAB/last-message.json', imagePaths: ['/tmp/gia-codex-fastAB/image-01.png'] };
 const invoke = (executable: VerifiedClaudeExecutable, controller = new AbortController(), duration = 6000, onStart?: (pid: number) => void) => runCodexCliProcess({ executable, model: args.model, effort: args.effort, prompt: 'fixture-only', schemaText: '{}', images: [{ name: 'image-01.png', bytes: Buffer.from('pixels') }], deadline: performance.now() + duration, onStart }, controller.signal);
@@ -113,6 +114,14 @@ describe('Codex process owner', () => {
     expect(result.receipt).toMatchObject({ groupAbsent: true, workspaceRemoved: true });
     await expect(stat(value.home)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(stat(authFile)).resolves.toMatchObject({ size: 2 });
+  });
+  it('leaves the person’s own notes out of each run, also where nobody names their sign-in, and sends nothing where it cannot', async () => {
+    const executable = await fixture(`const fs=require('node:fs');const a=process.argv.slice(2);fs.writeFileSync(a[a.indexOf('-o')+1],'{}');console.log(JSON.stringify(['auth.json','AGENTS.md'].filter(name=>fs.existsSync(process.env.CODEX_HOME+'/'+name))));`), own = join(dirname(executable.path), 'own');
+    await mkdir(own); await writeFile(join(own, 'AGENTS.md'), 'a note');
+    vi.stubEnv('CODEX_HOME', own);
+    expect((await invoke(executable)).receipt).toMatchObject({ pid: null, failure: 'spawn-error', workspaceRemoved: true });
+    await writeFile(join(own, 'auth.json'), '{}', { mode: 0o600 });
+    expect(JSON.parse(Buffer.from((await invoke(executable)).stdout).toString())).toEqual(['auth.json']);
   });
   it('runs a codex script with the node beside it, for the version check and the turn', async () => {
     const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-fixture-')); roots.push(root);

@@ -1,4 +1,4 @@
-# ADR draft — A wish by a Python program may climb a ladder of models: the small one begins, and a larger one goes on where that is not enough
+# ADR 2308 — A wish by a Python program may climb a ladder of models: the small one begins, and a larger one goes on where that is not enough
 
 Decided by the owner, 31 December 2026, as an option to be measured. What counts as a reason to go up, what the next model is given and what is written down were decided by the lane that built it.
 It adds to [wishes by one Python program](draft-pyonego.md). Nothing changes for a person who does not name it.

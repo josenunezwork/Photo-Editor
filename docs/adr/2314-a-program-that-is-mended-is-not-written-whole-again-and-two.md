@@ -1,4 +1,4 @@
-# ADR draft — A program that is mended is not written whole again, and two results are compared while the new one is looked at
+# ADR 2314 — A program that is mended is not written whole again, and two results are compared while the new one is looked at
 
 Decided by the owner, 31 December 2026: find where the seconds go in saved runs, take the largest cause away, lose no quality. How it is done was decided by the lane that built it.
 It changes how the command of [the Python program](draft-pyonego.md) asks for a mend. What is sent, to whom, and what a run may cost stay as they were.

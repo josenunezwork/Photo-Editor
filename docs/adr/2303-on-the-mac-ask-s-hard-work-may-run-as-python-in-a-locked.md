@@ -1,4 +1,4 @@
-# ADR draft — On the Mac, Ask's hard work may run as Python in a locked process
+# ADR 2303 — On the Mac, Ask's hard work may run as Python in a locked process
 
 Decided by the owner, 31 December 2026 (the desktop is the place for this work, in stages); the lock, the store and the bridge were decided by the lane that built them.
 Off: no part of the app starts it, and no command offers it.

@@ -1,4 +1,4 @@
-# ADR draft — Ask may do one wish twice and keep the better result
+# ADR 2316 — Ask may do one wish twice and keep the better result
 
 Decided by the lane that built it, 31 December 2026, on the owner's word: find what can tell a right result from a nearly right one, and build "try twice", as an option with its extra time shown, only if it picks the better one at least 8 times in 10.
 It adds to [a wish in one go](draft-pyonego.md).

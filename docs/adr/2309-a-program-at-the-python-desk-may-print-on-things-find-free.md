@@ -1,4 +1,4 @@
-# ADR draft — A program at the Python desk may print on things, find free room, set paragraphs and ready-made lettering, and give a new surface the old light
+# ADR 2309 — A program at the Python desk may print on things, find free room, set paragraphs and ready-made lettering, and give a new surface the old light
 
 Decided by the lane that built it, 31 December 2026. It adds to [the tools of the Python desk](draft-pytools.md), holds to their form, and has the same reach: no part of the app starts it.
 

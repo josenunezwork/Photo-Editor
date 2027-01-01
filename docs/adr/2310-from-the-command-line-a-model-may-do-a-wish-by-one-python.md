@@ -1,4 +1,4 @@
-# ADR draft — From the command line, a model may do a wish by one Python program, stops to look only where it wants to, and writes again only what is certainly wrong
+# ADR 2310 — From the command line, a model may do a wish by one Python program, stops to look only where it wants to, and writes again only what is certainly wrong
 
 Decided by the owner, 31 December 2026 (hard work belongs on the desktop, in stages); later that day, after a blind trial: stages are not forced, looking is the choice of the model. The rest was decided by the lane that built it.
 It opens the door that the record of the Python desk ([draft](draft-pydesk.md)) had left shut. The app has none: this is the command line alone, on macOS alone.

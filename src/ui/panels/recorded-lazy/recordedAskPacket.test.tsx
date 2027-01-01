@@ -234,11 +234,12 @@ describe('finding 5: a packet must still describe the steps before any reuse or 
 });
 
 describe('finding 6: the card states what is sent, and the shown text is what is sent', () => {
-  it('with the picture ticked and shown, the line names the picture and never says no photo is sent', async () => {
+  it('with the picture ticked and shown, the line names the picture, what the command adds, and never says no photo is sent', async () => {
     state.ai = recordingAi().ai;
     const { container } = render(<RecordedAskModelCard automation={automation()} contexts={new Map()} documentId="d1" onDecided={() => undefined} raster={RASTER} />);
     await readySend();
     expect(container.textContent).toContain(RECORDED_ASK_SEND_COPY.whatIsSent);
+    expect(container.textContent).toMatch(/’s own program on this Mac adds/u);
     fireEvent.click(await screen.findByRole('checkbox', { name: RECORDED_PICTURE_COPY.tick }));
     await screen.findByRole('img', { name: RECORDED_PICTURE_COPY.thumbnail });
     expect(container.textContent).toContain(RECORDED_ASK_SEND_COPY.whatIsSentWithPicture);

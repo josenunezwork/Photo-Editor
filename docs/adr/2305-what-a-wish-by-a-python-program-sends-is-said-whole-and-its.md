@@ -1,4 +1,4 @@
-# ADR draft — What a wish by a Python program sends is said whole, and its results never take a person's place
+# ADR 2305 — What a wish by a Python program sends is said whole, and its results never take a person's place
 
 Decided by the lane that mended the command, 31 December 2026, after a second reader had tried it. It adds to [a person's own program at the desk](draft-pydoor.md) and to [wishes by one Python program](draft-pyonego.md).
 
@@ -16,9 +16,8 @@ Mac went along in errors. Results could write over a file that the person had sa
 - What the person typed, their files of words, and code that the model wrote go exactly as they are. Where the words or one of those files name a folder of this Mac, the question says which.
 - All else passes one function on its way: what a program printed, and what this side says of it. It takes out the folders that a program can know and the whole name of the Mac, each only by its real path or name; what else
   lies in the person's home begins with `~`. Folders of the system stay, for code has to name them.
-- On a plan the `claude` command adds words of its own. It sent along what the person's Claude had noted for the project it ran in, and the path of that folder. Now it runs in an empty folder of the system and without
-  those notes. What it still says by itself is the e-mail address of the account and the kind of system; no switch stops that, so the
-  question names both.
+- On a plan the `claude` command adds words of its own. It sent along what the person's Claude had noted for the project it ran in, and the path of that folder. Now it runs in an empty folder of its own and without
+  those notes. What it still says by itself no switch stops, so the question names it, in the words that the app uses, too (`whatCommandsAdd.ts`).
 - Nothing of the person's is written over or taken away, whichever way a result came about: both ways lay it out by the same code, each file only under a name that is free.
 - One run at a time writes to a folder. The second one ends before it changes or sends anything. The lock of a process that is gone counts for nothing; that of another Mac on a shared folder holds for a day.
   So a folder that was copied from another Mac while a run worked there, or after one had crashed, counts as busy for up to a day. The message names the file that says so, in `OUT/.ask/.batch-locks`; who is sure that no run

@@ -1,4 +1,4 @@
-# ADR draft — A cut-out in the Python desk brings its own colors at the rim, and one call lays it on a new ground
+# ADR 2312 — A cut-out in the Python desk brings its own colors at the rim, and one call lays it on a new ground
 
 Decided by the lane that built it, 31 December 2026, after a trial of 13 ways on seven sample photos. It adds to [the Python desk](draft-pydesk.md) and has the same
 reach: no part of the app starts it.

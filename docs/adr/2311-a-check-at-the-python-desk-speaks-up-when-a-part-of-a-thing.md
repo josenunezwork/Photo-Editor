@@ -1,4 +1,4 @@
-# ADR draft — A check at the Python desk speaks up when a part of a thing was left out of its cut-out
+# ADR 2311 — A check at the Python desk speaks up when a part of a thing was left out of its cut-out
 
 Decided by the owner, 31 December 2026 ("a check that speaks up when part of a thing is cut off"); how it measures was decided by the lane that built it.
 Off: as with the desk itself, no part of the app starts it. `cg.cutout` calls it for every cut that the app made, and never for a mask that the program brings.

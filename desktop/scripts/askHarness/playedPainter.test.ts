@@ -28,6 +28,7 @@ const ask = (part: Pixels, words: string) => ({ png: encodeRgba8PngFastBytes({ w
 it('answers a question about the made thing with the truth, says that it was played, and is the same again', async () => {
   const truth = made(), told: PlayedReply[] = [], send = playedPainter({ truth, by: 'google', sort: 'usual', seed: '1', onPlayed: (one) => { told.push(one); }, onNone: () => undefined });
   const [one, again] = await Promise.all([send(ask(truth.photo, 'Take the box away.'), stop), send(ask(truth.photo, 'Take the box away.'), stop)]), bytes = one.image!.bytes, size = readGeminiJpegGeometry(bytes);
+  if (!size) throw new Error('No size can be read from the reply.');
   expect(Buffer.from(bytes).equals(Buffer.from(again.image!.bytes))).toBe(true);
   expect(one.usd).toBe(0);
   expect(JSON.parse(Buffer.from(one.raw).toString())).toMatchObject({ played: true });
