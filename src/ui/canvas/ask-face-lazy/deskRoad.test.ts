@@ -11,13 +11,13 @@ import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 
 /** A desk that stands in for the app's: it keeps jobs and their rows, and outlives every road that reads them. */
-const desk = vi.hoisted(() => ({ jobs: new Map<string, { job: unknown; rows: unknown[]; isOver: boolean }>(), calls: [] as string[], hears: new Set<() => void>(), stops: 'ends' as 'ends' | 'fails' | 'silent', starts: true as boolean | 'never', given: [] as unknown[], isRaw: true, isDown: false, lacks: null as string | null, by: 'claude' as 'claude' | 'claude-key', paidBy: 'plan' as 'plan' | 'billed' | undefined }));
+const desk = vi.hoisted(() => ({ jobs: new Map<string, { job: unknown; rows: unknown[]; isOver: boolean }>(), calls: [] as string[], hears: new Set<() => void>(), stops: 'ends' as 'ends' | 'fails' | 'silent', starts: true as boolean | 'never' | 'taken back', takesBack: () => undefined as void, given: [] as unknown[], isRaw: true, isDown: false, lacks: null as string | null, by: 'claude' as 'claude' | 'claude-key', paidBy: 'plan' as 'plan' | 'billed' | undefined }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => {
   const own = await original<{ getPlatformHost: () => object }>(), ok = (value: unknown) => Promise.resolve({ ok: true, value }), no = (code: string) => Promise.resolve({ ok: false, code });
   const section = {
     status: () => ok({ lacks: desk.lacks, jobs: [...desk.jobs].filter(([, { isOver }]) => !isOver).map(([id, { job, rows }]) => ({ id, is: (job as DeskJob).is, state: 'working', rows: rows.length })) }),
-    start: ({ job }: { job: DeskJob }) => { desk.calls.push('start'); if (desk.starts === 'never') return new Promise(() => undefined); if (!desk.starts) return no('failed'); desk.jobs.set(job.id, { job, rows: [], isOver: false }); return ok(null); },
-    stop: ({ id }: { id: string }) => { desk.calls.push('stop'); const one = desk.jobs.get(id); if (desk.stops === 'fails') return no('unavailable'); if (!one) return no('not-found'); if (desk.stops === 'ends') { one.rows.push({ is: 'stopped', at: 9, by: 'person', why: null }); one.isOver = true; for (const hear of desk.hears) hear(); } return ok(null); },
+    start: ({ job }: { job: DeskJob }) => { desk.calls.push('start'); if (desk.starts === 'never') return new Promise(() => undefined); if (desk.starts === 'taken back') return new Promise((done) => { desk.takesBack = () => { done({ ok: false, code: 'cancelled' }); }; }); if (!desk.starts) return no('failed'); desk.jobs.set(job.id, { job, rows: [], isOver: false }); return ok(null); },
+    stop: ({ id }: { id: string }) => { desk.calls.push('stop'); if (desk.starts === 'taken back') { desk.takesBack(); return ok(null); } const one = desk.jobs.get(id); if (desk.stops === 'fails') return no('unavailable'); if (!one) return no('not-found'); if (desk.stops === 'ends') { one.rows.push({ is: 'stopped', at: 9, by: 'person', why: null }); one.isOver = true; for (const hear of desk.hears) hear(); } return ok(null); },
     give: (one: unknown) => { desk.given.push(one); return ok(null); },
     take: ({ file }: { file: string }) => { desk.calls.push(`take ${file}`); return ok(desk.isRaw ? { width: 1, height: 1, pixels: new Uint8Array(4) } : { bytes: new Uint8Array(4) }); },
     rows: async ({ from, id, waitMs }: { id: string; from: number; waitMs?: number }) => {
@@ -260,6 +260,20 @@ it('a job thrown away that cannot be stopped comes back into view and says so', 
   await new Promise((done) => { setTimeout(done, 30); });
   expect([now.phase, now.live.line]).toEqual(['works', 'It could not be stopped. Press Stop again.']);
   desk.stops = 'ends';
+});
+
+it('Stop while the app still starts its Python takes the start back, and says that nothing was sent', async () => {
+  desk.starts = 'taken back';
+  await begin();
+  run.stop();
+  await until(() => { expect([now.live.end, now.live.line, desk.calls.slice(-2)]).toEqual(['stopped', 'Stopped. Nothing was sent.', ['start', 'stop']]); });
+});
+
+it('a job thrown away while the app still starts its Python is stopped at once as well', async () => {
+  desk.starts = 'taken back';
+  await begin();
+  run.drop();
+  expect(desk.calls.slice(-2)).toEqual(['start', 'stop']);
 });
 
 it('Stop does not wait for a start that is never answered', async () => {

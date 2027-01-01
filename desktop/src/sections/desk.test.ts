@@ -229,7 +229,8 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
 
     it('waits for the host of an app that was killed in the middle of a tool, which still has the folder, and starts no crowd', async () => {
       const one = app(slow), job = await begin(one, BUSY);
-      await until(() => existsSync(workOf(one, job, 'begun')));
+      // In the tool itself: the program says that it has begun a moment earlier, and a host that is not in a tool yet leaves at once.
+      await until(() => existsSync(workOf(one, job, 'begun')) && readFileSync(join(one.folder, 'desk', job.id, 'rows.jsonl'), 'utf8').includes('"is":"tool"'));
       // The app is gone without a word to its host.
       one.children[0]!.disconnect();
       const two = app(shipped, one.folder);
@@ -277,6 +278,17 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       const [write, ...looks] = asked();
       expect([write!.model, looks.map(({ model }) => model), write!.page.includes('cg.finish'), write!.content.map(({ type }) => type)]).toEqual(['claude-opus-5-6', ['claude-haiku-5-5', 'claude-haiku-5-5'], true, ['text', 'image', 'text']]);
       expect(pythonsOf(one)).toEqual([]);
+    });
+
+    it('a wish that has used its forty questions hands over the result it has, unlooked at, and tells the limit', async () => {
+      does('writes');
+      const one = app(wishing);
+      mkdirSync(join(one.folder, 'desk'), { recursive: true });
+      writeFileSync(join(one.folder, 'desk/asked-before'), '39');
+      const job = await begin(one, `${OPEN}cg.finish(red, 'It is red.')`), rows = await read(one, job), end = rows.at(-1)!, [file] = end.files as readonly { readonly file: string }[];
+      expect([asked().length, rows.filter(({ does: what }) => what === 'long').length, rows.filter(({ is }) => is === 'limit')]).toMatchObject([40, 1, [{ limit: 'questions', value: 40, says: 'Claude was asked 40 times for this, which is the most for one wish' }]]);
+      expect([end.is, end.end]).toEqual(['ended', 'in doubt']);
+      expect(readFileSync(join(one.folder, 'desk', job.id, file!.file)).subarray(1, 4).toString('latin1')).toBe('PNG');
     });
 
     it.each(['while Claude writes', 'while the Python works'])('Stop %s: within a second neither is left, and nothing starts a second time, in this run or the next', async (when) => {

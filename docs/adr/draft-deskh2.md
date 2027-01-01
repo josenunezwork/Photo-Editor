@@ -23,6 +23,7 @@ Decided by the lane that built it, 31 December 2026. Nobody meets it yet: the se
   question without an answer says that it may have cost something.
 - Without an amount no wish asks Claude more than 40 times. At 30 the person reads that it takes long and can be stopped. Past 40 the best result so far is
   handed over, and that is said.
+- The card sends Stop at once, also while the host still starts: a start that the host has not heard of is taken back, and the program never begins.
 - A stop does not wait for the host: the question to Claude ends at once, and the job's processes are ended from main by the numbers that the host wrote down.
 
 **Left out.** A button for a job that broke off: the window is told of it and the card does not show it yet. What a wish has cost is not kept on the disk.

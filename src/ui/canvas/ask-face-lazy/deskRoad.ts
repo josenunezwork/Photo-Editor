@@ -240,10 +240,12 @@ export function deskRun(desk: PlatformDeskSection, work: Work, send: (event: Ask
     if (job.isOver || job.isStopping) return;
     if (!job.starting) { end(job, () => { send({ kind: 'done', how: 'stopped', words: COPY.nothingSent }); }); return; }
     job.isStopping = true; job.rows.stops(true);
-    if (!await hasAnswered(job.starting)) job.isUnwanted = true;
+    // At once, and not when the start is answered: the app takes back a start that its host has not heard of, and then the program never begins.
     const reply = await desk.stop({ id: job.id }).catch(() => null);
     if (job.isOver) return;
-    if (!reply?.ok && reply?.code !== 'not-found') { job.isStopping = false; job.isUnwanted = false; job.rows.stops(false); return; }
+    if (!reply?.ok && reply?.code !== 'not-found') { job.isStopping = false; job.rows.stops(false); return; }
+    job.isUnwanted = !await hasAnswered(job.starting);
+    if (job.isOver) return;
     // Its last row says how it ended. Where none comes, it has ended all the same.
     if (!job.isUnwanted) await pause(LAST_ROW_MS, job.halt.signal);
     end(job, () => { job.rows.stopped({ by: 'person', why: null }); });
@@ -279,7 +281,8 @@ export function deskRun(desk: PlatformDeskSection, work: Work, send: (event: Ask
       job.isOver = true; job.halt.abort();
       if (!job.starting) return;
       // It stays in `inHand`: until it has ended the desk still lists it.
-      void hasAnswered(job.starting).then((has) => { job.isUnwanted = !has; return stopForSure(desk, job.id); });
+      job.isUnwanted = true;
+      void stopForSure(desk, job.id);
     },
     leave() {
       const job = now;

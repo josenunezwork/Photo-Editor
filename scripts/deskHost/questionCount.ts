@@ -7,9 +7,11 @@ import type { Told } from './programJob';
 const { long, most } = QUESTIONS_A_WISH;
 /** For the person: the runner keeps the best result so far and says this of it. Main says the same where a host asks on (whoAnswers.ts). */
 export const TOO_MANY_QUESTIONS = `Claude was asked ${most.toString()} times for this, which is the most for one wish`;
-export const isCounted = (job: DeskJob): boolean => job.is === 'wish' && job.way === 'plan';
+const isCounted = (job: DeskJob): boolean => job.is === 'wish' && job.way === 'plan';
+/** What a job's runner asks with. A wish by key has its amount instead. */
+export const askOf = (job: DeskJob, ask: AskModel, tell: (row: Told) => void): AskModel => (isCounted(job) ? countedAsk(ask, tell) : ask);
 
-export function countedAsk(ask: AskModel, tell: (row: Told) => void): AskModel {
+function countedAsk(ask: AskModel, tell: (row: Told) => void): AskModel {
   let asked = 0;
   return (question, signal) => {
     asked += 1;

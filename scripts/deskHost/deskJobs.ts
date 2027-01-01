@@ -19,7 +19,7 @@ import type { DeskCall, DeskRefusal, DeskReply, HostReady } from './hostWire';
 import { endProcesses, isJobProcess, seeEveryStart, watchProcesses, type JobProcess } from './jobProcesses';
 import { JOB_FILE, JOB_OVER_FILE, jobRows, TooMuchTold, type JobRows } from './jobRows';
 import { handedOver, runProgramJob, type LastRow, type Told } from './programJob';
-import { countedAsk, isCounted } from './questionCount';
+import { askOf } from './questionCount';
 
 export interface DeskJobsAsk {
   /** Where the folders of all jobs lie. */
@@ -168,7 +168,6 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: D
       held.rows.tell({ is: 'process', at: Date.now(), ...one, went });
     } catch (error) { endEarly(held, 'trouble', whyOf(error)); }
   };
-  const askOf = (job: DeskJob, tell: (row: Told) => void): AskModel => (isCounted(job) ? countedAsk(askFor(job.id), tell) : askFor(job.id));
   const doJob = async (held: Held): Promise<LastRow> => {
     const { job, rows, stop: { signal } } = held, folder = folderOf(job.id);
     begin(held);
@@ -180,7 +179,7 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: D
       // A tool may be telling it, and what a tool throws only goes back to the program.
       try { rows.tell({ at: Date.now(), ...row } as AnyDeskRow); } catch (error) { endEarly(held, error instanceof TooMuchTold ? 'limit' : 'trouble', whyOf(error)); }
     };
-    try { return await runProgramJob(job, { folder, tools, signal, ask: askOf(held.job, tell), tell }); } finally { tools.close(); }
+    try { return await runProgramJob(job, { folder, tools, signal, ask: askOf(job, askFor(job.id), tell), tell }); } finally { tools.close(); }
   };
   const work = async (): Promise<void> => {
     if (isBusy) return;
