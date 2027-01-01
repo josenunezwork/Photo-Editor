@@ -633,3 +633,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2315 | [A program at the Python desk may call the app's tools for color, shadow, clearing, words and layered files](2315-a-program-at-the-python-desk-may-call-the-app-s-tools-for.md) |
 | 2316 | [Ask may do one wish twice and keep the better result](2316-ask-may-do-one-wish-twice-and-keep-the-better-result.md) |
 | 2317 | [Draft ADR smallfinish: a run that nobody answers finishes its small photos, and lists them apart](2317-draft-adr-smallfinish-a-run-that-nobody-answers-finishes-its.md) |
+| 2318 | [Draft ADR: a click with Quick Selection looks a second time](2318-draft-adr-a-click-with-quick-selection-looks-a-second-time.md) |

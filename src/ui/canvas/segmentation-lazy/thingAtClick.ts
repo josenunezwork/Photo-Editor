@@ -2,13 +2,16 @@
 import type { Compositor } from '@/engine/Compositor';
 import type { ObjectOutline } from '@/lib/selection/objectMark';
 import type { SubjectFinishPorts } from '@/lib/selection/subjectFinish';
-import { subjectAlphaSelection } from '@/lib/selection/subjectSelection';
+import { subjectAlphaSelectionAsync } from '@/lib/selection/subjectSelection';
 import type { Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 
 import { runThingUnderClickWorker, type ToldThing } from './subjectCutoutWorkerClient';
 import { createCanvasSubjectSelection } from './subjectSelectionCanvas';
 import { closerByFinder, nameForFinder, outlineByFinder, readPhotoForFinder, wholeByFinder, type PhotoForFinder } from './thingByFinder';
+
+/** What a thing stands on, cut out when a second click at the same place asks for it; null where there is nothing larger after all. */
+export type LargerThing = (signal: AbortSignal) => Promise<Selection | null>;
 
 /** Longest side of the photo the thing is looked for in; its edge is then drawn at the photo's own size. */
 const LOOK_EDGE = 1500;
@@ -18,11 +21,10 @@ const PLACES = 600;
 const PART = 0.9, WITHIN = 0.99, SHARED = 0.4;
 /** Less than this is missing from the object finder's thing: a sole it bit a piece off. */
 const BITTEN = 0.99;
+/** Counted in places of the grid: the thing, the subject, the thing within the subject, the thing's outline and what of that lies near the subject's. */
+interface Overlap { readonly area: number; readonly whole: number; readonly inside: number; readonly outline: number; readonly shared: number }
 
-const areaOf = ({ data }: Selection): number => data.reduce((sum, v) => sum + Number(v >= 0.5), 0);
-
-/** Whether `thing` is only a part of the subject. */
-function isPartOf(subject: Selection, thing: Selection, most: number): boolean {
+function compareOnGrid(subject: Selection, thing: Selection): Overlap {
   const { height, width } = thing, scale = Math.min(1, PLACES / Math.max(width, height)), w = Math.round(width * scale), h = Math.round(height * scale), reach = 3;
   const read = ({ data }: Selection) => Uint8Array.from({ length: w * h }, (_, i) => Number(data[Math.floor((Math.floor(i / w) + 0.5) * height / h) * width + Math.floor((i % w + 0.5) * width / w)]! >= 0.5));
   const on = read(thing), all = read(subject);
@@ -36,8 +38,14 @@ function isPartOf(subject: Selection, thing: Selection, most: number): boolean {
     outline += 1;
     shared += Number([-reach, reach, -reach * w, reach * w].some(by => !all[i + by]));
   }
-  return area <= whole * most && inside >= area * WITHIN && shared >= outline * SHARED;
+  return { area, whole, inside, outline, shared };
 }
+
+/** Whether the thing is only a part of the subject. */
+const isPartOf = (cmp: Overlap, most: number): boolean => cmp.area <= cmp.whole * most && cmp.inside >= cmp.area * WITHIN && cmp.shared >= cmp.outline * SHARED;
+/** How many times the thing something larger must be, and how much of the thing it must hold, to be worth a second click. */
+const MORE = 1.25, HOLDS = 0.9;
+const isWorthASecondClick = (cmp: Overlap): boolean => cmp.area > 0 && cmp.whole >= cmp.area * MORE && cmp.inside >= cmp.area * HOLDS;
 
 /** Select Subject's own finder, kept for the open canvas so that a second click on the same photo does not wait for it again. */
 let finder: { readonly compositor: Compositor; readonly service: ReturnType<typeof createCanvasSubjectSelection> } | null = null;
@@ -73,29 +81,37 @@ export async function prepareThingAtClick(compositor: Compositor, document: Docu
 /**
  * Shows what stands under a document pixel as soon as it is found. Where the object finder is on this device, that is its
  * answer with a quick edge, and then the same thing with a fine one; color and edge tell only whether it is part of something larger. Without the finder it
- * is what color and edge tell. Either way the photo's subject takes its place where that was only a part of it. Shows nothing
- * where nothing stands apart. `onDrawn` is told after each look at the photo, which uses the canvas's own GPU.
+ * is what color and edge tell. Either way the photo's subject takes its place where that was only a part of it or a guess.
+ * What the thing stands on comes with it, for a second click at the same place. Shows nothing where nothing stands apart.
+ * `onDrawn` is told after each look at the photo, which uses the canvas's own GPU.
  */
-export async function findThingAtClick(compositor: Compositor, document: Document, { x, y }: { readonly x: number; readonly y: number }, show: (thing: Selection) => void, onDrawn: () => void, signal: AbortSignal): Promise<void> {
+export async function findThingAtClick(
+  compositor: Compositor,
+  document: Document,
+  { x, y }: { readonly x: number; readonly y: number },
+  show: (thing: Selection, larger?: LargerThing | null) => void,
+  onDrawn: () => void,
+  signal: AbortSignal,
+): Promise<void> {
   const { height, width } = document, photo: Document = { ...document, selection: null };
   if (x < 0 || y < 0 || x >= width || y >= height) return;
   drawn = onDrawn;
   /** `averaged`: every pixel counts in the smaller photo. The finder tells less in a jagged one. */
-  const sample = async (edge: number, averaged = false) => {
-    if (signal.aborted) return null;
-    const read = await compositor.captureCompositeSampleAsync(photo, edge, signal, undefined, averaged);
+  const sample = async (edge: number, averaged = false, activeSignal = signal) => {
+    if (activeSignal.aborted) return null;
+    const read = await compositor.captureCompositeSampleAsync(photo, edge, activeSignal, undefined, averaged);
     onDrawn();
-    return signal.aborted ? null : read;
+    return activeSignal.aborted ? null : read;
   };
-  const portsOf = (w: number, h: number): SubjectFinishPorts => ({
-    preview: () => sample(LOOK_EDGE), full: () => sample(Math.max(w, h), w !== width),
+  const portsOf = (w: number, h: number, activeSignal = signal): SubjectFinishPorts => ({
+    preview: () => sample(LOOK_EDGE, false, activeSignal), full: () => sample(Math.max(w, h), w !== width, activeSignal),
     part: async (part) => {
-      const read = signal.aborted ? null : await compositor.readCompositeRegionPixelsSrgbAsync(photo, part, signal);
+      const read = activeSignal.aborted ? null : await compositor.readCompositeRegionPixelsSrgbAsync(photo, part, activeSignal);
       onDrawn();
       return read;
     },
     refine: async (seed, grid) => {
-      const fitted = signal.aborted || w !== width ? null : await compositor.refineSubjectCutoutGpu(photo, seed, grid, signal);
+      const fitted = activeSignal.aborted || w !== width ? null : await compositor.refineSubjectCutoutGpu(photo, seed, grid, activeSignal);
       onDrawn();
       return fitted;
     },
@@ -104,47 +120,61 @@ export async function findThingAtClick(compositor: Compositor, document: Documen
   let averaged: ReturnType<typeof sample> | null = null;
   const preview = async () => { const read = await (averaged ??= sample(LOOK_EDGE, true)); return read && { ...read, data: read.data.slice() }; };
   /** A worker that broke off is no answer: the look is asked for once more, of a new one. */
-  const look = async (told?: ToldThing, w = width, h = height) => {
-    const ask = () => runThingUnderClickWorker(x / width, y / height, false, w, h, { ...portsOf(w, h), ...(told || w !== width ? { preview } : {}) }, signal, told);
-    return ask().catch(() => (signal.aborted ? null : ask())).catch(() => null);
+  const look = async (told?: ToldThing, w = width, h = height, withLarger = false, activeSignal = signal) => {
+    const ask = () => runThingUnderClickWorker(x / width, y / height, withLarger, w, h, { ...portsOf(w, h, activeSignal), ...(told || w !== width ? { preview } : {}) }, activeSignal, told);
+    return ask().catch(() => (activeSignal.aborted ? null : ask())).catch(() => null);
   };
-  const selectionOf = (thing: Uint8Array | null | undefined): Selection | null => {
-    const own = thing && !signal.aborted ? subjectAlphaSelection(width, height, thing) : null;
-    return own?.bounds ? own : null;
+  const selectionOf = async (alpha: Uint8Array | null | undefined, activeSignal = signal): Promise<Selection | null> => (alpha ? subjectAlphaSelectionAsync(width, height, alpha, activeSignal) : null);
+  const largerThan = (own: Selection, find = async (activeSignal: AbortSignal) => selectionOf((await look(undefined, width, height, true, activeSignal))?.larger, activeSignal)): LargerThing => async (activeSignal) => {
+    const larger = await find(activeSignal);
+    return larger && isWorthASecondClick(compareOnGrid(larger, own)) ? larger : null;
   };
   const seen = photoForFinder(compositor, photo, edge => sample(edge, true)), closer = (outline: ObjectOutline) => closerByFinder(seen, outline, { x, y }, signal).catch(() => null);
   // The finder is waited for however long it takes to start: with another look shown first, the same click gave one thing on a rested finder and another on one just started.
   const outline = await outlineByFinder(seen, { x, y }, signal).catch(() => null);
-  let thing: Selection | null = null, marked: Uint8Array | null = null;
+  let thing: Selection | null = null, larger: LargerThing | null = null, isSecondLook = false, marked: Uint8Array | null = null;
   if (signal.aborted) return;
   if (!outline) {
-    thing = selectionOf((await look())?.thing);
-    if (thing) show(thing);
+    const found = await look();
+    thing = await selectionOf(found?.thing);
+    larger = found?.hasLarger && thing ? largerThan(thing) : null;
+    isSecondLook = found?.isSecondLook === true;
+    if (thing) show(thing, larger);
   }
   if (outline) {
     // What color and edge tell is only held against the finder's looks, so the smaller photo is enough. The finder looks from close by meanwhile, in a worker of its own.
     const scale = Math.min(1, LOOK_EDGE / Math.max(width, height)), w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
-    const nearer = closer(outline), drafted = look({ outline }), byColor = look(undefined, w, h), draft = await drafted, shown = selectionOf(draft?.thing);
+    const nearer = closer(outline), drafted = look({ outline }), byColor = look(undefined, w, h), draft = await drafted, shown = await selectionOf(draft?.thing);
     if (draft?.drawn && shown) {
       show(shown);
-      const [near, plain] = await Promise.all([nearer, byColor]), own = plain && { alpha: plain.thing, width: w, height: h };
+      const [near, plain] = await Promise.all([nearer, byColor]), own = plain && !plain.isSecondLook ? { alpha: plain.thing, width: w, height: h } : null;
       const fine = await look({ marked: draft.drawn, own, close: near ?? draft.drawn });
       marked = fine?.thing ?? null;
-      thing = selectionOf(marked) ?? shown;
-      show(thing);
+      thing = await selectionOf(marked) ?? shown;
+      larger = own && plain?.hasLarger ? largerThan(thing) : null;
+      show(thing, larger);
       // One cushion, where color and edge tell the sofa: only then is the finder asked whether there is more of it.
       const all = own && fine?.inLarger && !signal.aborted ? await wholeByFinder(seen, outline, own, signal).catch(() => null) : null;
       const [allClose, allDraft] = all ? await Promise.all([closer(all), look({ outline: all })]) : [null, null];
-      const allFine = allDraft?.drawn && await look({ marked: allDraft.drawn, own, close: allClose ?? allDraft.drawn }), whole = selectionOf(allFine?.thing);
-      if (allFine && whole && areaOf(whole) > areaOf(thing)) { marked = allFine.thing; thing = whole; show(thing); }
+      const allFine = allDraft?.drawn && await look({ marked: allDraft.drawn, own, close: allClose ?? allDraft.drawn });
+      const whole = await selectionOf(allFine?.thing);
+      if (allFine && whole) {
+        const cmp = compareOnGrid(whole, thing);
+        if (cmp.whole > cmp.area) { marked = allFine.thing; thing = whole; larger = null; show(thing); }
+      }
     }
   }
   const subject = await findSubject(compositor, signal).catch(() => null);
   if (signal.aborted || subject?.width !== width || subject.height !== height || !(subject.data[Math.floor(y) * width + Math.floor(x)]! >= 0.5)) return;
-  if (!thing || !marked) { if (!thing || isPartOf(subject, thing, PART)) show(subject); return; }
-  if (!isPartOf(subject, thing, BITTEN)) return;
+  if (!thing || isSecondLook) { show(subject); return; }
+  const cmp = compareOnGrid(subject, thing);
+  if (!isPartOf(cmp, marked ? BITTEN : PART)) {
+    if (!larger && isWorthASecondClick(cmp)) show(thing, largerThan(thing, activeSignal => findSubject(compositor, activeSignal)));
+    return;
+  }
+  if (!marked) { show(subject); return; }
   // The finder's thing gets back what it lacks of the subject, but not the shade at the subject's foot.
   const all = Uint8Array.from(subject.data, v => Math.round(v * 255)), now: ObjectOutline = { alpha: marked, width, height };
-  const whole = selectionOf((await look({ marked: now, own: { alpha: all, width, height }, close: now, isDrawn: true }))?.thing);
+  const whole = await selectionOf((await look({ marked: now, own: { alpha: all, width, height }, close: now, isDrawn: true }))?.thing);
   if (whole) show(whole);
 }
