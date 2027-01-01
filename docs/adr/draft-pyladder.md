@@ -20,8 +20,8 @@ of its wrong results would go out as done. So the ladder comes with the numbers 
 - **The next model is given** the wish and the photos as ever, and the best result from below and the last try: of each the program, the picture it made, small, and each thing that was wrong with its place. So a step that made nothing takes
   nothing from the one after it. It may keep, change or drop all of it, and is told that whoever looked can be mistaken. What the slow tools gave is kept for all steps together.
 - **Handed over is the best result of all steps, not the last.** Code decides only what it is sure of: a result with nothing in it, or the photo as it was, never stands while there is another. A result that nothing speaks against
-  stands. Where all that are left are doubted, a look takes the better one: it is shown the wish, the photos, both results whole and enlarged, and what code counted, such as how much of the thing is gone. It is asked twice, each result
-  first once, and the largest model that gave an answer in this run is asked. Where it sees no difference, or the two answers do not agree, or nobody can answer, the later result stands; in the last two cases the person is told so.
+  stands. Where all that are left are doubted, a look takes the better one: it is shown the wish, the photos, both results whole, and the places where they differ most, enlarged beside the photo. It is asked twice, each result
+  first once, and the largest model that gave an answer in this run is asked. Where the two answers do not agree, the one with fewer faults in both stands; where that tells nothing, or nobody can answer, the later result stands, and the person is told so.
   There are at most two such comparisons, from the last step down, and none where the last step ended well. `ladder.json` says whose result it is and how it was chosen: as the only one, because it passed, by code, by a look, or as the later.
 - **`--looker haiku` or `--looker sonnet`** names who looks at the results of every step; Sonnet, where nobody says. The look is a question of its own. It is given neither the note of the program nor any other word its
   writer said about the result.
@@ -52,8 +52,8 @@ of its wrong results would go out as done. So the ladder comes with the numbers 
 - A look counts what strikes one first even where it calls it small. That was measured for Haiku as the looker, not for Sonnet. It was left as it is: in the one real case the small doubt was right, for the shadow lay beneath
   the mug without touching its foot. To count such doubts for Haiku alone would have let that picture out as done.
 - A tool that is not sure of its own work sends a result of Haiku up although nobody knows whether it shows. The table counts each reason, so that this can be seen.
-- The look at both (`pickResult.ts`) is not measured. The one that was written for two tries of one wish is, on 43 pairs held apart: Opus took the better one 8.1 times in 10, Sonnet 7.4, and code alone 5.5, hardly more than a coin. It lies on a
-  branch of its own and makes its two tries itself; the ladder knows only `PickResult`, so that it can take that place. Those were pairs of one model, not a small one's result beside a large one's.
+- The look at both is the one of [two tries of one wish](draft-twice.md) (`betterResult.ts`): on 43 pairs held apart Opus took the better one 8.1 times in 10, Sonnet 7.4, and code alone 5.5, hardly more than a coin. Those were pairs of one model,
+  not a small one's result beside a large one's. The look that the ladder had before had no such record and is gone.
 - **What was tried and is gone:** an order by what code had counted and by the number of doubts. It let a cup with most of it gone win over one with a fifth gone, because the check of the thing says nothing any more from about half on.
 - A step that had a result and was cut off while it was still being checked or redone hands that result to nobody; it lies in the step's folder. The runner of one wish (`oneGo.ts`) does so,
   without the ladder too, and it is not mended here.
