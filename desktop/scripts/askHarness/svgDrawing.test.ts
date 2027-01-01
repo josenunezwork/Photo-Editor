@@ -58,8 +58,8 @@ describe('an SVG in the closed window', () => {
   }, 60_000);
 
   it('names no place of this Mac any more, and draws the same', async () => {
-    const { at, clean } = await drawn(svg('<style>rect { stroke: none } @import "file:///Users/x/a.css"; text { background: url(file:///Users/x/b.png) }</style><a href="file:///Users/x/c" xlink:href="file:///Users/x/d" xml:base="file:///Users/x/"><rect width="20" height="20" fill="url(file:///Users/x/e.svg#a) #c02040"/></a>').replaceAll('/Users/x', '/Volumes/x'));
-    expect([at(50, 50), clean.includes('Volumes')]).toEqual([[192, 32, 64, 255], false]);
+    const { at, clean } = await drawn(svg('<style>rect { stroke: none } @import "file:///Volumes/x/a.css"; text { background: url(file:///Volumes/x/b.png) }</style><a href="c-of-anna" xlink:href="file:///Volumes/x/d" xml:base="file:///Volumes/x/"><rect width="20" height="20" fill="url(file:///Volumes/x/e.svg#a) #c02040"/></a>'));
+    expect([at(50, 50), clean.match(/Volumes|anna/u)]).toEqual([[192, 32, 64, 255], null]);
   }, 60_000);
 
   it('follows no link, runs no script and tells what is missing', async () => {

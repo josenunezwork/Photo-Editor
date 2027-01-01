@@ -74,13 +74,15 @@ print(list(csv.reader(open('../given/prices.xlsx.csv'))))`);
     execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-c', `
 import numpy as np, base64, io
 from PIL import Image, ImageFilter
-noise = Image.fromarray(np.random.default_rng(1).integers(0, 255, (1500, 1500, 3), np.uint8)).filter(ImageFilter.GaussianBlur(2))
-held = io.BytesIO(); noise.save(held, 'WEBP', quality=60)
+noise = Image.fromarray(np.random.default_rng(1).integers(0, 255, (2600, 2600, 3), np.uint8)).filter(ImageFilter.GaussianBlur(1.2))
+held = io.BytesIO(); noise.save(held, 'WEBP', quality=50)
 open('${at('photo.svg')}', 'w').write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><image width="10" height="10" href="data:image/webp;base64,' + base64.b64encode(held.getvalue()).decode() + '"/></svg>')
 big = Image.new('RGB', (2600, 5200)); held = io.BytesIO(); big.save(held, 'PNG'); one = base64.b64encode(held.getvalue()).decode(); big.putpixel((0, 0), (9, 9, 9)); held = io.BytesIO(); big.save(held, 'PNG')
 open('${at('two.svg')}', 'w').write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><image width="5" height="10" href="data:image/png;base64,' + one + '"/><image x="5" width="5" height="10" href="data:image/png;base64,' + base64.b64encode(held.getvalue()).decode() + '"/></svg>')`]);
     const { files: [photo], said } = await readableFiles([at('photo.svg'), at('two.svg')], at('kept'), signal);
-    expect(statSync(at('photo.svg')).size).toBeLessThan(1_500_000);
+    // It grows over the 2 MB that a given file may have, and is not blown up to a PNG.
+    const given = statSync(at('photo.svg')).size, made = statSync(photo!.path!).size;
+    expect([given < 2_000_000, made > 2_000_000, made < 8_000_000]).toEqual([true, true, true]);
     // All of the pictures in one drawing together have a limit in pixels.
     expect(said).toEqual(['two.svg: A picture inside of it cannot be read, or is too large, and was left out.']);
     const desk = await openPyDesk({ folder: at('desk-2'), photos: [photo!.path!], tools: { name: 'drawings', find: no, cutout: no, more: DRAWING_TOOLS, close: () => undefined } });
