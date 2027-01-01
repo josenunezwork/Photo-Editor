@@ -29,6 +29,8 @@ const LAMP = 0.45, ROOM = 0.35, TOUCH = 0.6;
 const LAMP_POINTS = 96, ROOM_POINTS = 80, /** What is high up is so many cards, one behind the other; near the floor the lamp does not blur them into one, and it takes more. */ CARDS = 4, MOST_CARDS = 14;
 /** From its front to its back a thing measures about so much of its width at each height, and not only what its foot does: a bowl on a narrow foot throws a round shadow, and no streak. It is so deep from this share of its height on. */
 const BODY = 0.6, SOON = 0.12;
+/** Seen from above, its depth is a part of its height in the picture: were it deeper than this share, the shadow of a plate would show above the plate. */
+const MOST_DEEP = 0.5;
 /** What is thinner from above than this, as a share of the long side, is a rod across. */
 const ROD = 0.025;
 /** Lower than this over the floor no light of the room is reckoned with: its shadow would be long, and too faint to be seen. */
@@ -112,6 +114,8 @@ export function lampShadow(thing: Picture, { above, back, low, right, strength, 
   // A ring and a strap are as deep as their band is thick, and not as it is long where it lies across.
   const thick = new Int32Array(width * height);
   for (let x = 0; x < width; x += 1) for (let y = 0; y < height; y += 1) { const from = y; while (y < height && solid(x, y)) y += 1; for (let v = from; v < y; v += 1) thick[v * width + x] = y - from; }
+  /** How high it is over its floor in each column. */
+  const tall = Float32Array.from({ length: width }, (_, x) => { let y = 0; while (y < height && !solid(x, y)) y += 1; return Math.max(0, floor[x]! - y); });
   let points = 0;
   // From the foot up: where two heights take the same light from one place, the lower one does.
   for (let y = height - 1; y >= 0; y -= 1) for (const [from, to] of rows[y]!) for (let x = from; x < to; x += 1) {
@@ -121,7 +125,7 @@ export function lampShadow(thing: Picture, { above, back, low, right, strength, 
     const own = thick[y * width + x]!, across = isLoop || own < ROD * long ? Math.min(to - from, own) : to - from, isRound = high < 1 && top === Infinity;
     const round = isRound ? BODY * flat * Math.sqrt(1 - ((x + 0.5 - from) / (to - from) * 2 - 1) ** 2) * Math.min(1, up / (SOON * height)) : 0, foot = isRound ? Math.min(depth[x]!, flat * across) : depth[x]!;
     // Only what is wider than the foot stands out before it, as a bowl does and a box does not.
-    xs[points] = x + beside + 0.5; heights[points] = up; feet[points] = floor[x]! + high - 1 + behind + round * Math.max(0, across - footWide) / 2; const all = Math.max(foot, round * across); cards[points] = Math.min(MOST_CARDS, Math.max(CARDS, Math.ceil(all / Math.max(1.5, 2 * wide * flat * up)) + 1)); deep[points] = all / (cards[points]! - 1); points += 1;
+    xs[points] = x + beside + 0.5; heights[points] = up; feet[points] = floor[x]! + high - 1 + behind + round * Math.max(0, across - footWide) / 2; const all = Math.min(Math.max(foot, round * across), MOST_DEEP * tall[x]!); cards[points] = Math.min(MOST_CARDS, Math.max(CARDS, Math.ceil(all / Math.max(1.5, 2 * wide * flat * up)) + 1)); deep[points] = all / (cards[points]! - 1); points += 1;
   }
   const light = SOFTLY.map(() => new Float32Array(w * h)), seen = new Int32Array(w * h);
   let turn = 0;

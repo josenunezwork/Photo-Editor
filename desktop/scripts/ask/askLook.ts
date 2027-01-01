@@ -9,6 +9,7 @@ import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import { SEARCH_BROKE } from '@/lib/automation/askDesk/searched';
 import { foundFirst } from '@/lib/automation/askRoad/foundFirst';
 import { coverAt } from '@/lib/automation/askSet/coverAt';
+import { asSeen } from '@/lib/automation/askSet/factsTable';
 import { measurePhoto } from '@/lib/automation/lineRecipe/runLineRecipe';
 import { factsOfGist } from '@/lib/automation/programBox/kit/photoSet';
 import type { Front } from '@/lib/automation/programBox/programBox';
@@ -40,7 +41,7 @@ async function tellTable({ folder, names }: Given, out: string, front: Front, { 
       signal.throwIfAborted();
       let pixels: Pixels;
       try { pixels = readPhotos({ folder, names: [name], left: [] }).get(name)!; } catch (error) { if (!(error instanceof Sentence)) throw error; told.say(error.message); unread.add(name); continue; }
-      const { gist } = await measurePhoto({ name, pixels }, { ports: tools, signal }), { fills, foot, ground, kind } = factsOfGist(gist, gist.ground?.color ?? [255, 255, 255], front);
+      const { cover, gist: own } = await measurePhoto({ name, pixels }, { ports: tools, signal }), shown = asSeen(pixels), gist = shown === pixels ? own : gistOf(name, shown, cover && ((size) => coverAt(cover, size))), { fills, foot, ground, kind } = factsOfGist(gist, gist.ground?.color ?? [255, 255, 255], front);
       rows.push({ name, width: gist.width, height: gist.height, fills: inShort(fills), foot: inShort(foot), ground: gist.ground ? ground ?? '' : '', kind, light: Math.round(gist.light) });
     }
   } finally { tools.close(); }
