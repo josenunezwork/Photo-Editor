@@ -26,8 +26,8 @@ It adds to [a wish in one go](draft-pyonego.md).
 
 By kind, Opus took the right one over the wrong one in 13 of 13, over the nearly right one in 13 of 17, and the nearly right one over the wrong one in 9 of 13. On the eight wishes it was tuned on it was right for all 25 pairs of Opus.
 
-**What it costs.** Nothing on a Claude plan. Laying both side by side and looking at them took 7 and 11 s. One wish was done live, a printed page at 300 dpi with a layered file, one try after the other on a busy Mac: the tries took 180 and 171 s, so that two side by side are about 23 s more than one.
-One such try held up to 10 GB with the app's own tools, so two at once may need about 17 GB. That was reckoned, not run.
+**What it costs.** Nothing on a Claude plan. Two wishes were done live, one try after the other on a busy Mac. A printed page at 300 dpi with a layered file: the tries took 180 and 171 s, and the choice 18 s. A repaired photo in a frame: 165 and 261 s, and 8 s. Side by side that is 23 and 56 s more than one try: the choice, and the wait for the slower one.
+One try held up to 10 GB with the app's own tools, so two at once may need about 17 GB. That was reckoned, not run.
 
 **What the numbers do not say.** 35 of 43 is far from luck, but that it is above 8 in 10 for pairs of every kind is no more than even. For two tries of Opus, which is what is built, it was right in all 37 pairs, 12 of them held apart, and these come from only four wishes. The judges were models, too.
 
