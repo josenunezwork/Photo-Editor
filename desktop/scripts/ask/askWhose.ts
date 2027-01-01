@@ -1,13 +1,13 @@
+import { namesIn } from '@/lib/automation/programBox/manyNames';
+
 /** Whose a sentence is: what the kit or a check says of one photo belongs to that photo alone. */
 export interface Whose { readonly of: (photo: string) => string[]; /** What names none of them, as one text: nobody knows whose it is. */ readonly unnamed: string }
-
-const literal = (name: string): string => name.replaceAll(/[\\^$.*+?()[\]{}|]/gu, '\\$&');
 
 /** `sources`: each name that a sentence can hold, of a photo or of what came out, and the one photo that it means; null where that is not known. The longer name counts, so 1.jpg is not meant by 11.jpg. */
 export function whoseIs(sentences: readonly string[], sources: ReadonlyMap<string, string | null>, count: number, asTold: (sentence: string) => string = (sentence) => sentence): Whose {
   const all = [...new Set(sentences)], told = (some: readonly string[]): string[] => [...new Set(some.map(asTold))];
   if (count === 1) return { of: () => told(all), unnamed: '' };
-  const anyName = new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${[...sources.keys()].sort((a, b) => b.length - a.length).map(literal).join('|')})`, 'gu'), named = new Map(all.map((one) => [one, (one.match(anyName) ?? []).map((name) => sources.get(name) ?? null)]));
+  const named = new Map(all.map((one) => [one, namesIn(one, sources.keys()).map((name) => sources.get(name) ?? null)]));
   const isUnnamed = (one: string): boolean => { const its = named.get(one)!; return !its.length || its.includes(null); };
   return { of: (photo) => told(all.filter((one) => !isUnnamed(one) && named.get(one)!.includes(photo))), unnamed: told(all.filter(isUnnamed)).join(' ') };
 }

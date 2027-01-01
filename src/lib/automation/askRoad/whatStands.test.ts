@@ -52,6 +52,20 @@ it('keeps the good pictures of the other photos beside a mend that made only one
   expect(sheet.names).toEqual(['sheet.png']);
 });
 
+it('keeps what the kit doubts of a picture that stays, and nothing of one that was made again or left out', async () => {
+  const says = (program: string, ...signs: readonly string[]): string => program.replace('for (', `for (const sign of ${JSON.stringify(signs)}) console.log('Careful: ' + sign); for (`);
+  const first = says(make(NAMES), 'cup.jpg: it is soft.', 'in pot-new.jpg the words run off.', 'jar.jpg: it is soft.', 'in jar-new.jpg the words run off.', 'it is dark.'), signs = ['Careful: cup.jpg: it is soft.', 'Careful: in pot-new.jpg the words run off.', 'Careful: it is dark.'];
+  const again = await road({ writes: [first, make(['jar.jpg'], undefined, 120)], finds: [{ 'jar-new.jpg': [spot] }] });
+  expect([again.names, again.end.outcome.printed.split('\n')]).toEqual([fresh(...NAMES), signs]);
+  const still = await road({ writes: [first, says(make(['jar.jpg'], undefined, 120), 'jar.jpg: it is soft.')], finds: [{ 'jar-new.jpg': [spot] }] });
+  expect(still.end.outcome.printed.split('\n')).toEqual(['Careful: jar.jpg: it is soft.', ...signs]);
+  // One name that stands in another one is another photo.
+  const alike = { '1.jpg': plain(80, 60, 210), '11.jpg': plain(80, 60, 220) };
+  Object.assign(photos, alike);
+  const numbered = await road({ files: Object.keys(alike), writes: [says(make(Object.keys(alike)), '11.jpg: it is soft.'), make(['11.jpg'], undefined, 120)], finds: [{ '11-new.jpg': [spot] }] });
+  expect([numbered.names, numbered.end.outcome.printed]).toEqual([['1-new.jpg', '11-new.jpg'], '']);
+});
+
 it('hands out the good pictures beside a no for one of them, and only the no when nothing good is left', async () => {
   const some = await road({ writes: [make(NAMES), no], finds: [{ 'jar-new.jpg': [miss] }] });
   expect([some.names, some.say]).toEqual([fresh('cup.jpg', 'pot.jpg'), '2 of 3 pictures came out well. Left out: jar-new.jpg. The jar cannot be done.']);
