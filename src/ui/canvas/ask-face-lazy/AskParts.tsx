@@ -1,6 +1,8 @@
 /** What the stage (one photo) and the sheet (many) say in the same way. Plain props: none of them knows a road. */
 import { useEffect, useRef, type ReactNode } from 'react';
 
+import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
+import { isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { useBeforeKeyPeek, useBeforePress } from '@/ui/hooks/useBeforePress';
 import { BEFORE_COPY } from '@/ui/primitives/beforeCompare';
@@ -35,7 +37,7 @@ export function AskBefore({ onChange, shows }: { readonly shows: boolean; readon
   useEffect(() => { now.current = { onChange, shows }; });
   useEffect(() => {
     const hear = (event: KeyboardEvent): void => {
-      if (event.key.toLowerCase() !== 'b' || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target) || button.current?.closest('[inert]')) return;
+      if (event.key.toLowerCase() !== 'b' || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target) || isLocalShortcutBoundary(event.target) || hasOpenModalLayer() || button.current?.closest('[inert]')) return;
       event.preventDefault(); event.stopImmediatePropagation();
       if (event.repeat) return;
       const { onChange: change, shows: was } = now.current;
@@ -60,12 +62,14 @@ export function AskDoubt({ children, from, goes, isFirst, onFine, onLeave, onMen
     {children}
     </div>
     {/* Over the buttons: where room is short, Fix It never stands in sight without it. */}
+    <div className="flex shrink-0 flex-col gap-2" data-ask-sends="true">
     {goes === null || goes === '' ? null : <p className={`${ASK_SENDS} numeric shrink-0`}><span className="font-medium">{COPY.mend}</span> {goes}</p>}
     {/* On ground of their own: a photo's surround is no panel. */}
     <div className="flex shrink-0 flex-wrap gap-2 [&>button]:!bg-panel [&>button]:shadow [&>button:hover]:!bg-panel-raised">
       <button className={BUTTON_SECONDARY} data-ask-face-first={isFirst || undefined} onClick={onFine} type="button">{COPY.fine}</button>
       {goes === null ? null : <button className={BUTTON_SECONDARY} onClick={onMend} type="button">{COPY.mend}</button>}
       {onLeave ? <button className={BUTTON_SECONDARY} onClick={onLeave} type="button">{COPY.leaveOut}</button> : null}
+    </div>
     </div>
   </>;
 }

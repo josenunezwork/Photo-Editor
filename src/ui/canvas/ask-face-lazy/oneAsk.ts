@@ -41,7 +41,8 @@ export function useQuietStage(isBarOnPhoto: boolean): void {
     const stop = useEditorStore.subscribe((now, before) => {
       if (!useProgramBoxWindow.getState().isQuiet) return;
       const isSame = now.activeTool === before.activeTool && now.showPanels === before.showPanels && now.activeEssentialPanel === before.activeEssentialPanel && now.collapsedPanels === before.collapsedPanels && now.panelDockFocusRequest === before.panelDockFocusRequest;
-      if (isSame) return;
+      // A filter that is on the photo already is chosen once more: its sliders are what was asked for.
+      if (isSame && (now.selectedEffectId === null || now.selectedEffectId === before.selectedEffectId)) return;
       useProgramBoxWindow.setState({ isQuiet: false });
       // They were not in sight, so the press that turns them off was meant to bring them.
       if (before.showPanels && !now.showPanels) now.togglePanels();

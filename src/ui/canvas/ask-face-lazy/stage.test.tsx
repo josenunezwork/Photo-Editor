@@ -9,7 +9,7 @@ import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { useEditorStore } from '@/state/editorStore';
 import { FIT_MARGIN } from '@/state/slices/viewportSlice';
 
-import { AskBefore } from './AskParts';
+import { AskBefore, AskDoubt } from './AskParts';
 import { changedPlace, closeView } from './changedPlace';
 import { useQuietStage } from './oneAsk';
 
@@ -20,7 +20,7 @@ const look = (width: number, height: number, paint?: (x: number, y: number) => b
 };
 const isQuiet = (): boolean => useProgramBoxWindow.getState().isQuiet;
 
-beforeEach(() => { useEditorStore.setState({ activeTool: 'move', showPanels: true }); });
+beforeEach(() => { useEditorStore.setState({ activeTool: 'move', selectedEffectId: null, showPanels: true }); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 it('the photo is as large with Ask under it as without', () => {
@@ -60,8 +60,19 @@ it('the panels stand aside with the bar and come back with its end, by a press, 
   act(() => { useEditorStore.setState({ activeTool: 'brush' }); });
   expect(isQuiet()).toBe(false);
   rerender({ on: false }); rerender({ on: true });
+  act(() => { useEditorStore.setState({ selectedEffectId: 'one-more-sharpen' }); });
+  expect(isQuiet()).toBe(false);
+  rerender({ on: false }); rerender({ on: true });
   unmount();
   expect(isQuiet()).toBe(false);
+});
+
+it('Fix It is never in reach without what it sends: the line stands right over it, and nothing scrolls one away from the other', () => {
+  render(<AskDoubt goes="sends your words to Claude." onFine={vi.fn()} onMend={vi.fn()} why="An edge is rough."><p>A close view</p></AskDoubt>);
+  const press = screen.getByRole('button', { name: 'Fix It' }), line = screen.getByText(/sends your words to Claude/u), foot = press.parentElement!.parentElement!;
+  expect(line.parentElement).toBe(foot);
+  expect(line.compareDocumentPosition(press) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(foot.contains(screen.getByText('An edge is rough.')) || foot.contains(screen.getByText('A close view'))).toBe(false);
 });
 
 it('the options stay while something is under way that only they can end', () => {
@@ -70,7 +81,7 @@ it('the options stay while something is under way that only they can end', () =>
   expect(isQuiet()).toBe(false);
 });
 
-it('B shows the photo as it was, and is a letter in a field, and nothing behind the Hub', () => {
+it('B shows the photo as it was, and is a letter in a field, and nothing behind the Hub, in a menu or under a window', () => {
   const onChange = vi.fn();
   render(<><AskBefore onChange={onChange} shows={false} /><input aria-label="Words" /></>);
   fireEvent.keyDown(screen.getByRole('textbox'), { key: 'b' });
@@ -79,6 +90,12 @@ it('B shows the photo as it was, and is a letter in a field, and nothing behind 
   expect(onChange).toHaveBeenLastCalledWith(true);
   cleanup(); onChange.mockClear();
   render(<div ref={behind => behind?.setAttribute('inert', '')}><AskBefore onChange={onChange} shows={false} /></div>);
+  fireEvent.keyDown(document.body, { key: 'b' });
+  expect(onChange).not.toHaveBeenCalled();
+  cleanup();
+  const at = render(<><AskBefore onChange={onChange} shows={false} /><div role="menu"><button role="menuitem" type="button">Blur</button></div></>);
+  fireEvent.keyDown(at.getByRole('menuitem'), { key: 'b' });
+  at.rerender(<><AskBefore onChange={onChange} shows={false} /><div aria-modal="true" role="dialog" /></>);
   fireEvent.keyDown(document.body, { key: 'b' });
   expect(onChange).not.toHaveBeenCalled();
 });

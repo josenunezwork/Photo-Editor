@@ -238,6 +238,36 @@ it('takes a photo back in as it was, doubt and all, and the keyboard stays on th
   expect(document.activeElement?.getAttribute('aria-label')).toBe('b.jpg, please look');
 });
 
+it('lets go of Before when the result comes, and keeps the keyboard at a doubt and after its answer', async () => {
+  const pressed = (): string | null => screen.getByRole('button', { name: 'Before' }).getAttribute('aria-pressed'), place = { left: 1, top: 1, width: 4, height: 4 };
+  useEditorStore.getState().setDocument(createBlankDocument(20, 20));
+  render(<AskFace firstWish="Take the cable away" onClose={vi.fn()} road={road} />);
+  await act(async () => { await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  await act(async () => { send({ kind: 'started', who: null }); send({ kind: 'on the way', isWhole: true, picture: () => new Promise(() => undefined) }); await new Promise((done) => { setTimeout(done, 30); }); });
+  fireEvent.keyDown(document.body, { key: 'b' });
+  expect(pressed()).toBe('true');
+  await act(async () => { send({ kind: 'did', lines: ['Done.'], keeps: [null], doubts: [{ why: 'An edge is rough.', box: place }, { why: 'A spot is left.', box: place }] }); send({ kind: 'done', how: 'finished' }); await new Promise((done) => { setTimeout(done, 30); }); });
+  expect(pressed()).toBe('false');
+  for (const why of ['An edge is rough.', 'A spot is left.']) {
+    const fine = screen.getByRole('button', { name: 'Looks Fine' });
+    expect([screen.getByRole('region', { name: why }).contains(fine), document.activeElement === fine]).toEqual([true, true]);
+    fireEvent.click(fine);
+  }
+  expect(screen.getByRole('region', { name: 'Ask' })).toBe(document.activeElement);
+});
+
+it('at a price, who gets what and for how much never scrolls away; only the words for the picture do', async () => {
+  useEditorStore.getState().setDocument(createBlankDocument(20, 20));
+  render(<AskFace firstWish="Take the cable away" onClose={vi.fn()} road={road} />);
+  await act(async () => { await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  act(() => { send({ kind: 'started', who: null }); send({ kind: 'plans', plan: { words: 'One picture.', aboutUsd: 0.12, mostUsd: 0.5, gets: `Google gets a.jpg, together with b.jpg, with these words: “${'Say “hello” in red. '.repeat(60)}” It was paid before, and its picture was lost on the way.` } }); });
+  const told = screen.getByText(/About 12 cents/u), words = screen.getByText(/hello/u);
+  for (const one of ['50 cents', 'Google gets a.jpg, together with b.jpg', 'paid before']) expect(told.textContent).toContain(one);
+  expect([told.closest('[class*="overflow-y"]'), told.textContent!.includes('hello'), words.textContent!.split('hello').length]).toEqual([null, false, 61]);
+});
+
 it('says at Discard how many are kept already and how many are not', async () => {
   const names = ['a', 'b', 'c', 'd', 'e', 'f'].map(name => `${name}.jpg`), waiting = names.slice(4), doubts = waiting.map(name => ({ name, why: `Look at ${name}.` }));
   render(<AskFace firstWish="White ground" onClose={vi.fn()} road={road} />);

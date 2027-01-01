@@ -21,7 +21,7 @@ import { EnergyMark } from '@/ui/primitives/energyMark';
 
 import './askFace.css';
 
-import { ASK_FACE_COPY as COPY, priceLine } from './askFaceCopy';
+import { ASK_FACE_COPY as COPY, priceParts } from './askFaceCopy';
 import { AskFaceLens, AskFaceLights } from './AskFaceOnPhoto';
 import { AskFaceOnTheWay, AskFaceSoFar } from './AskFaceOnTheWay';
 import { AskFaceTable } from './AskFaceTable';
@@ -59,7 +59,7 @@ function useAskFace(): readonly [AskFaceNow, (event: AskFaceEvent | { readonly k
 export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles = null, firstWish, isPartlyHere = false, onAlive, onBegun, onClose, onEarlier, onOlder, onUnsaid, road }: { /** An image that goes with the open photo, until they take it out or choose files. */ readonly added?: File | null; /** Begun by the press in the Ask panel's box: the bar goes on with it. */ readonly begun?: AskBegun | null; /** It has taken it, so that no other bar does. */ readonly onBegun?: () => void; readonly road: AskRoad; /** Where the bar lies: over the photo when it is not said. */ readonly at?: HTMLElement | null; /** Photos of a project's page: there is no open photo to go back to. */ readonly firstFiles?: readonly File[] | null; /** Gives these words to the Ask panel's own way and closes the bar; in words: why it cannot. */ readonly onEarlier?: (wish: string) => string | null; /** Hears the words that stood in the bar unsent when it went. */ readonly onUnsaid?: (wish: string) => void; /** Hears whether there is work in it: then no other wish takes its place. */ readonly onAlive?: (isAlive: boolean) => void; /** Opens the window with the saved buttons, with these words in it. */ readonly onOlder?: (wish: string) => void; /** Words the person has said already. */ readonly firstWish: string; /** A part of those this Mac could do by itself. */ readonly isPartlyHere?: boolean; readonly onClose: (isKept: boolean) => void }) {
   const host = at ?? document.getElementById('canvas-workspace'), openId = useEditorStore(state => state.document?.id ?? null);
   const [now, send] = useAskFace(), run = useRef<AskRoadRun | null>(null), root = useRef<HTMLElement>(null), isOpened = useRef(true), isGone = useRef(false), lookedAt = useRef<string | null>(null), chooser = useRef<HTMLInputElement>(null);
-  const [wish, setWish] = useState(firstWish), [files, setFiles] = useState(firstFiles), [added, setAdded] = useState(firstAdded), [pictures, setPictures] = useState(true), [opens, setOpens] = useState<'sent' | 'details' | 'say' | null>(null), [showsBefore, setShowsBefore] = useState(false);
+  const [wish, setWish] = useState(firstWish), [files, setFiles] = useState(firstFiles), [added, setAdded] = useState(firstAdded), [pictures, setPictures] = useState(true), [opens, setOpens] = useState<'sent' | 'details' | 'say' | null>(null), /** Over what Before was pressed: when something else comes to lie there, it is let go. */ [beforeOver, setBeforeOver] = useState<'step' | 'early' | 'result' | null>(null);
   /** Undefined while it is still looking. */
   const [sends, setSends] = useState<AskSends | null | undefined>(undefined), [cannot, setCannot] = useState<string | null>(null), [about, setAbout] = useState<string | null>(null);
   const [begunPays, setBegunPays] = useState<string>(), pays = sends?.pays ?? begunPays;
@@ -71,6 +71,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
 
   // Gone without a question, because its photo was closed or the app went elsewhere: files that lie nowhere else are offered by the next one.
   useEffect(() => { isGone.current = false; return () => { isGone.current = true; run.current?.leave(); run.current = null; }; }, []);
+  const lies = isDone ? 'result' : now.isEarly ? 'early' : 'step', showsBefore = beforeOver === lies;
   /** A step's whole picture stands where the photo stands. */
   const stands = phase === 'works' && files === null && now.onTheWay !== null && now.isWholeOnTheWay, { arrives, glow, hear: hearRoad, settle, shown } = useArrival(run, send, stands && !showsBefore, isDone && files === null ? open[0] ?? null : null), hear = useRef(hearRoad);
   hear.current = hearRoad;
@@ -120,14 +121,21 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     (waiting ?? (phase === 'plans' ? null : host?.querySelector<HTMLElement>('[data-ask-face-first]')) ?? bar).focus({ preventScroll: true });
   }, [closes, host, kept, now.isEarly, phase]);
 
-  const again = () => { setReply(''); setAnswered(new Set()); setLeft(NONE); setTrouble(null); setCloses(null); setOpens(null); setShowsBefore(false); };
+  const doubtNow = files === null && phase === 'done' && !closes ? open[0] : undefined;
+  // The button that answered a doubt is gone: the keyboard goes to the next one, or else to the bar, where a second Enter keeps nothing.
+  useEffect(() => {
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    ((doubtNow ? host?.querySelector<HTMLElement>('[data-ask-face-doubt] [data-ask-face-first]') : null) ?? root.current)?.focus({ preventScroll: true });
+  }, [doubtNow, host]);
+
+  const again = () => { setReply(''); setAnswered(new Set()); setLeft(NONE); setTrouble(null); setCloses(null); setOpens(null); setBeforeOver(null); };
   const back = () => { run.current?.drop(); run.current = null; setBegunPays(undefined); again(); settle(); send(null); };
   anew.current = (why) => { back(); setTrouble(why); };
   /** One step back, from a price or a question: to what is in hand, or else to the words. */
   const aside = () => { if (!run.current?.holds()) { back(); return; } setReply(''); send({ kind: 'agreed' }); run.current.stop(); };
   const toEarlier = () => { const refusal = onEarlier?.(wish.trim()) ?? null; if (refusal !== null) { setTrouble(refusal); return; } wasGiven.current = true; run.current?.drop(); run.current = null; onClose(false); };
   /** The photo as it was: the step that stands over it goes aside, and so does what lies there already. */
-  const seeBefore = (shows: boolean) => { setShowsBefore(shows); if (files === null && (isDone || now.isEarly)) run.current?.before(shows); };
+  const seeBefore = (shows: boolean) => { setBeforeOver(shows ? lies : null); if (files === null && (isDone || now.isEarly)) run.current?.before(shows); };
   const canGoEarlier = onEarlier !== undefined && wish.trim() !== '' && !isUndressingWish(wish), earlierButton = canGoEarlier ? <button className={BUTTON_SECONDARY} onClick={toEarlier} title={COPY.earlierSays} type="button">{COPY.earlier}</button> : null;
   /** Beside other things. What lies there unkept does not go without a question. */
   const earlierLink = canGoEarlier ? <button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => { if (run.current?.holds()) setCloses('for earlier'); else toEarlier(); }} title={COPY.earlierSays} type="button">{COPY.earlier}</button> : null;
@@ -185,12 +193,13 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
   );
   const toggle = (what: 'sent' | 'details' | 'say') => () => setOpens(was => (was === what ? null : what)), detailsLink = hasDetails ? <AskLink isOpen={opens === 'details'} onPress={toggle('details')}>{COPY.details}</AskLink> : null;
   const keepButton = <button className={now.isUnfinished || now.isEarly ? BUTTON_SECONDARY_LARGE : BUTTON_PRIMARY_LARGE} aria-disabled={saving !== null || undefined} disabled={isFiles && isDone && count === 0} data-ask-face-first={(isDone && open.length === 0 && !now.isUnfinished) || undefined} onClick={() => void keep()} type="button">{saving ? saving : isFiles ? (run.current?.intoProject ? COPY.keepIn(count) : COPY.save(count)) : now.isUnfinished && isDone ? COPY.keepAnyway : COPY.keep}</button>;
+  const price = phase === 'plans' && plan ? priceParts(plan) : null;
   const beforeButton = hasBefore ? <AskBefore onChange={seeBefore} shows={showsBefore} /> : null, alert = trouble ? <p className="text-[13px] leading-[18px]" role="alert">{trouble}</p> : null, paid = [COPY.paid(now), now.paid].filter(Boolean).join(' ');
   // Escape goes one step back wherever the keyboard stands in it: on the bar, in the close look, on the files.
   const escape = (event: KeyboardEvent) => { if (event.key !== 'Escape') return; event.stopPropagation(); event.preventDefault(); if (closes) setCloses(null); else if (opens) { setOpens(null); setReply(''); root.current?.focus({ preventScroll: true }); } else close(); };
   const mendGoes = (doubt: AskFaceDoubt): string => run.current ? COPY.mendGoes({ costs, goes: run.current.stillGoes, isPlaced: doubt.box !== undefined, usd: doubt.mendUsd }) : '', mend = (doubt: AskFaceDoubt) => still(`${COPY.mend}: ${doubt.why}${doubt.box ? ` ${COPY.at(doubt.box)}` : ''}`, doubt.mendUsd);
   return <div className="contents" onKeyDown={escape}>{createPortal(<>
-    {hasTable ? <AskFaceTable doubts={isShown ? open : phase === 'plans' ? (plan?.doubts ?? NO_DOUBTS).filter(waits) : NO_DOUBTS} fresh={isDone ? now.fresh : NO_NEW} left={left} mendGoes={doubt => run.current?.mendGoes?.(doubt) ?? null} names={names} onAnswer={(doubt, isFine) => { if (isFine || doubt.name === undefined) setAnswered(all => new Set([...all, doubt])); else setLeft(all => new Set([...all, doubt.name!])); }} onMend={(doubt) => { if (saving !== null) return; setTrouble(null); setReply(''); setOpens(null); setShowsBefore(false); run.current?.mend?.(doubt); }} onTakeBack={name => setLeft(all => new Set([...all].filter(one => one !== name)))} phase={phase} showsBefore={showsBefore} sources={sources} tiles={live.tiles} top={height} />
+    {hasTable ? <AskFaceTable doubts={isShown ? open : phase === 'plans' ? (plan?.doubts ?? NO_DOUBTS).filter(waits) : NO_DOUBTS} fresh={isDone ? now.fresh : NO_NEW} left={left} mendGoes={doubt => run.current?.mendGoes?.(doubt) ?? null} names={names} onAnswer={(doubt, isFine) => { if (isFine || doubt.name === undefined) setAnswered(all => new Set([...all, doubt])); else setLeft(all => new Set([...all, doubt.name!])); }} onMend={(doubt) => { if (saving !== null) return; setTrouble(null); setReply(''); setOpens(null); setBeforeOver(null); run.current?.mend?.(doubt); }} onTakeBack={name => setLeft(all => new Set([...all].filter(one => one !== name)))} phase={phase} showsBefore={showsBefore} sources={sources} tiles={live.tiles} top={height} />
       : phase === 'say' || isDone || phase === 'ended' || stands || (now.isEarly && phase === 'works') ? null : <AskFaceLights documentId={about} named={phase === 'plans'} onLeave={canLeave ? name => still(COPY.stays(name)) : undefined} places={places} />}
     {!isSheet && !showsBefore && now.onTheWay && now.isWholeOnTheWay && (phase === 'works' || arrives === 'step') ? <AskStageStep documentId={about} isLeaving={arrives === 'step'} key={about} picture={now.onTheWay} /> : null}
     {!isSheet && arrives !== null && arrives !== 'step' ? <AskStageOld documentId={about} look={arrives} /> : null}
@@ -198,7 +207,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     {isShown && !isSheet && !open[0] ? <AskLivePlaces documentId={about} isOver places={glow ? [{ box: glow, name: '' }] : live.places} /> : null}
     {isShown && !hasTable && open[0] ? <>
       {open[0].box && !showsBefore ? <AskFaceLights documentId={about} named={false} places={[{ box: open[0].box, name: '' }]} /> : null}
-      <AskFaceLens bottom={Math.max(LEAST_BELOW, below)} documentId={about} doubt={shown ?? open[0]} goes={mendGoes(open[0])} isPointing={!showsBefore} key={`${open[0].why} ${String(shown?.picture !== undefined)}`} onFine={() => setAnswered(all => new Set([...all, open[0]!]))} onMend={() => mend(open[0]!)} />
+      <AskFaceLens bottom={Math.max(LEAST_BELOW, below)} documentId={about} doubt={shown ?? open[0]} goes={mendGoes(open[0])} isPointing={!showsBefore} key={open[0].why} onFine={() => setAnswered(all => new Set([...all, open[0]!]))} onMend={() => mend(open[0]!)} />
     </> : null}
     <section aria-label={COPY.name} className={`z-[9] flex flex-col gap-1.5 text-primary outline-none ${isSheet ? 'absolute inset-x-0 top-0 bg-canvas px-16 pb-4 pt-5' : 'absolute -translate-x-1/2'}`} data-ask-draft-bar="true" data-ask-face={phase} data-ask-stage-bar={isSheet ? undefined : 'true'} data-automation-workspace-host="true" ref={root} tabIndex={-1}
       style={isSheet ? undefined : { bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))' } as CSSProperties}>
@@ -248,7 +257,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
         ) : null}
         {phase === 'plans' && plan ? <>
           <div className="flex items-center gap-2">
-            <div className="min-w-0 flex-1" role="status"><p className={LINE}>{plan.words}</p><p className={`numeric ${SMALL} max-h-32 overflow-y-auto whitespace-pre-line text-secondary`}>{priceLine(plan)}</p>{canLeave && run.current?.nextPays ? <p className={`numeric ${SMALL} text-secondary`}>{withCosts(COPY.leaveGoes(run.current.stillGoes.to))}</p> : null}</div>
+            <div className="min-w-0 flex-1" role="status"><p className={LINE}>{plan.words}</p>{price && price.told !== '' ? <p className="numeric whitespace-pre-line text-[13px] leading-[18px]">{price.told}</p> : null}{price && price.words !== '' ? <p className={`${SMALL} max-h-24 overflow-y-auto whitespace-pre-line text-secondary`}>{price.words}</p> : null}{canLeave && run.current ? <p className="numeric text-[13px] leading-[18px]">{withCosts(COPY.leaveGoes(run.current.stillGoes.to))}</p> : null}</div>
             <button className={BUTTON_GHOST} onClick={plan.offer ? () => { send({ kind: 'agreed' }); run.current?.goWithout(); } : aside} type="button">{plan.offer?.no ?? COPY.back}</button>
             <button className={BUTTON_ASK_LARGE} onClick={agree} type="button">{plan.offer ? plan.offer.yes : plan.files !== undefined && plan.mostUsd <= 0 ? COPY.doAll(plan.files + live.tiles.length) : COPY.send}</button>
           </div>

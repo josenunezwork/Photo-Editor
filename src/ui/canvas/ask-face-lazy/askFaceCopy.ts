@@ -24,6 +24,18 @@ export const ASK_FACE_COPY = {
   didNothing: 'Nothing had to be changed.',
 } as const;
 
+/** Stands in what an image service gets, between what and the words for it. */
+export const WITH_WORDS = ', with these words: “';
+/** The same as `priceLine`, in two parts: `told`, who gets what and for how much, which never leaves the sight of the button that sends; and the words for the pictures, which may be long. */
+export function priceParts(plan: AskPlan): { readonly told: string; readonly words: string } {
+  const words: string[] = [], told = plan.gets.split('\n').map((line) => {
+    const from = line.indexOf(WITH_WORDS), to = line.lastIndexOf('”');
+    if (from < 0 || to < from) return line;
+    words.push(line.slice(from + WITH_WORDS.length - 1, to + 1));
+    return `${line.slice(0, from)}.${line.slice(to + 1)}`;
+  });
+  return { told: priceLine({ ...plan, gets: told.join('\n') }), words: words.length === 0 ? '' : `With these words: ${words.join('\n')}` };
+}
 /** “About 12 cents. Ask begins no picture that takes this past 50 cents. Google gets the photo.” No image model takes a limit for a single picture, so none is promised. */
 export function priceLine({ aboutUsd, gets, mostUsd, price: said }: AskPlan): string {
   const price = said ?? (mostUsd <= 0 ? '' : `About ${moneyText(aboutUsd)}. Ask begins no picture that takes this past ${moneyText(mostUsd)}.`);
