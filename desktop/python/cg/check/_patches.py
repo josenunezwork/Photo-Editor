@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from ._pixels import LINEAR, LOG, Parts, block_means, block_sums, box_of, colors_differ, cover_of, nearest_set, oklab, rounded
+from ._pixels import LINEAR, LOG, Parts, block_means, block_sums, box_of, colors_differ, cover_of, nearest_set, oklab, rounded, strips
 
 PLACES, CELLS, AROUND = 160, 72, 0.5
 LEAST, MOST = 10, 4
@@ -63,6 +63,16 @@ def _smooth_light(light, is_open, wide, high):
     return light - terms(np.arange(size)) @ by, spread
 
 
+def _grain(colors, on):
+    """How far each pixel lies from those around it: beside a place, and in it. `colors` is a row and a column wider than `on` on each side."""
+    sums, many = np.zeros(2), np.count_nonzero(on)
+    for first, end in strips(len(on)):
+        total = colors[first:end + 2].sum(axis=2, dtype=np.int32)
+        fine = np.minimum(12, np.abs(4 * total[1:-1, 1:-1] - total[1:-1, :-2] - total[1:-1, 2:] - total[:-2, 1:-1] - total[2:, 1:-1]) / 12)
+        sums += fine[~on[first:end]].sum(), fine[on[first:end]].sum()
+    return sums[0] / (on.size - many), sums[1] / many
+
+
 def _patch_at(before, after, place, differs):
     height, width = before.shape[:2]
     left, top, right, bottom = place
@@ -77,19 +87,17 @@ def _patch_at(before, after, place, differs):
     is_filled, is_open = changed > by * by * 0.9, changed == 0
     # Added up as 32 bits hold it, pixel after pixel, as the app does.
     shares, now = LOG / by / by, np.zeros((high, wide, 3), np.float32)
-    logs = cv2.LUT(part[..., :3].copy(), shares)
-    for v in range(by):
-        for u in range(by):
-            now = (now + logs[v::by, u::by]).astype(np.float32)
-    # The grain: how far each pixel lies from those around it.
+    for first, end in strips(high, by):
+        logs = cv2.LUT(part[first * by:end * by, :, :3].copy(), shares)
+        for v in range(by):
+            for u in range(by):
+                now[first:end] = now[first:end] + logs[v::by, u::by]
     y0, x0, y2, x2 = max(t, 1), max(l, 1), min(y1, height - 1), min(x1, width - 1)
-    total = after[y0 - 1:y2 + 1, x0 - 1:x2 + 1, :3].sum(axis=2, dtype=np.int32)
-    fine = np.minimum(12, np.abs(4 * total[1:-1, 1:-1] - total[1:-1, :-2] - total[1:-1, 2:] - total[:-2, 1:-1] - total[2:, 1:-1]) / 12)
     on = differs[y0:y2, x0:x2]
     many = np.count_nonzero(on)
     if np.count_nonzero(is_filled) < 12 or np.count_nonzero(is_open) < 40 or not many or many == on.size:
         return None
-    grain = float(fine[~on].sum()) / (on.size - many), float(fine[on].sum()) / many
+    grain = _grain(after[y0 - 1:y2 + 1, x0 - 1:x2 + 1, :3], on)
     now = now.reshape(-1, 3).astype(np.float64)
     light = (now[:, 0] + now[:, 1] + now[:, 2]) / 3
     off, spread = _smooth_light(light, is_open, wide, high)
@@ -250,7 +258,7 @@ def place_look(before, after, cover, box, kept):
         return None
     part, lab, much, rough, by = cells
     h, w = much.shape
-    changed = (block_sums(colors_differ(before[part].copy(), after[part].copy()), by) / (by * by)).astype(np.float32)
+    changed = (block_sums(colors_differ(before[part], after[part]), by) / (by * by)).astype(np.float32)
     stays = block_sums(kept[part] > 0, by) > 0 if kept is not None else np.zeros((h, w), bool)
     inner, ground = _all_of_cross(much > 0.5), _all_of_cross((much < 0.02) & ~stays & (changed < 0.2))
     if np.count_nonzero(inner) < FEW or not ground.any():

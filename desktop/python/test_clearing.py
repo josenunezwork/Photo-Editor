@@ -2,6 +2,7 @@
 import contextlib
 import io
 import re
+import tracemalloc
 import unittest
 from unittest import mock
 
@@ -10,6 +11,7 @@ import numpy as np
 
 import cg
 from cg import check, clearing, groundfill, left_over, link
+from cg.check import _pixels
 
 HIGH, WIDE = 300, 420
 YS, XS = np.mgrid[0:HIGH, 0:WIDE].astype(np.float32)
@@ -223,6 +225,22 @@ class Clearing(unittest.TestCase):
         # Of these boards one joint runs along the upper rim for a while.
         joints = colored(np.where(np.abs(YS - 96) < 1.5, 60, 150) + grain(4, 1.3))
         self.assertNotIn('line', [one.kind for one in check.fill(standing(joints, DISC), joints, DISC).faults])
+
+    def test_a_large_photo_is_looked_at_in_strips_with_the_same_answer_and_little_memory(self):
+        def looked(by, rows=_pixels.ROWS):
+            photo, mask = (cv2.resize(one, None, fx=by, fy=by, interpolation=cv2.INTER_LINEAR) for one in (BOARDS, THING))
+            smear = np.where(mask[..., None] > 0.15, cv2.blur(photo, (41, 41)), photo)
+            tracemalloc.start()
+            with mock.patch.object(_pixels, 'ROWS', rows):
+                seen = check.rest(photo, smear, mask), check.fill(photo, smear, mask)
+            most = tracemalloc.get_traced_memory()[1] / mask.size
+            tracemalloc.stop()
+            return seen, most
+        # Bytes for each pixel. All at once it was 19 here and 34 where the place is larger: 1.6 GB at 48 megapixels, and the desk ends a program that holds 6.
+        self.assertLess(looked(12)[1], 10)
+        whole, _ = looked(4, 1 << 30)
+        self.assertEqual(looked(4, 100)[0], whole)
+        self.assertEqual([one.ok for one in whole], [False, False])
 
     def test_it_says_which_filling_it_is_and_takes_none_in_silence(self):
         broken = {'why': 'a line of the ground breaks off in it', 'much': 1, 'at': [150, 118, 250, 122]}
