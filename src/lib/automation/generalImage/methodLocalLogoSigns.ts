@@ -438,14 +438,21 @@ function hasForeignRim({ width: w, height: h, data }: LogoRaster, inside: Uint8A
 function hasMarkTakenIn(raster: LogoRaster, inside: Uint8Array): boolean {
   const { width: w, height: h } = raster;
   return hasForeignRim(raster, inside) || hasDrawnInk(raster, inside, true) || NARROW.some(wide => {
-    const body = dilate(erode(inside, w, h, wide), w, h, wide + 2);
-    return signsOnGround(raster, body.map((v, i) => v && inside[i] ? 1 : 0), FILLED).seen !== null;
+    const core = dilate(erode(inside, w, h, wide), w, h, wide + 2);
+    return signsOnGround(raster, inside.map((v, i) => v && core[i] ? 1 : 0), inside).seen !== null;
   });
 }
 
-function signsOnGround(raster: LogoRaster, inside: Uint8Array, filled = 0): { seen: LogoSign | null; letGo: boolean } {
+/** The signs round an outline. `takenIn`: only those that fill their place and lie in there at least in part, where `inside` is that outline without its narrow parts. */
+function signsOnGround(raster: LogoRaster, inside: Uint8Array, takenIn?: Uint8Array): { seen: LogoSign | null; letGo: boolean } {
   const { width: w, height: h } = raster;
   let letGo = false;
+  const filled = takenIn ? FILLED : 0, counts = (s: Sign, { hits, labels }: Read) => {
+    if (!takenIn) return true;
+    let there = 0;
+    for (let y = s.y0; y <= s.y1; y++) for (let x = s.x0; x <= s.x1; x++) { const i = y * w + x; if (takenIn[i] && hits[i] && labels[i] === s.id) there++; }
+    return there * 10 >= s.count;
+  };
   const halo = dilate(inside, w, h, HALO), near = dilate(inside, w, h, NEAR);
   const share = (s: Sign) => s.count / ((s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1)), smooth = smoothed(raster);
   const strokes = strokeHeights(raster, halo, null), grain = groundMedian(strokes, halo);
@@ -459,18 +466,18 @@ function signsOnGround(raster: LogoRaster, inside: Uint8Array, filled = 0): { se
   // Rough plaster is as strong as pale lettering once the grain is gone, but never as dense. A line one stroke high is the edge of a table.
   for (const [heights, dense, line] of [[strokes, 0.08, LINE], [smoothStrokes, 0.16, SMOOTH_LINE]] as const) {
     const least = Math.max(FAINTEST, GRAIN * groundMedian(heights, halo));
-    const { marks: drawn, read, letGo: shade } = readMarks(raster, heights, least, near, near, s => s.drawn / s.count >= DRAWN && share(s) >= Math.max(dense, filled)
-      && Math.min(s.x1 - s.x0, s.y1 - s.y0) >= line);
+    const { marks: drawn, read, letGo: shade } = readMarks(raster, heights, least, near, near, (s, found) => s.drawn / s.count >= DRAWN && share(s) >= Math.max(dense, filled)
+      && Math.min(s.x1 - s.x0, s.y1 - s.y0) >= line && counts(s, found));
     letGo ||= shade;
     if (drawn.some(s => reaches(s, read))) return { seen: 'across-the-product', letGo };
     if (drawn.length) seen = 'on-the-ground';
   }
   const beside = readMarks(raster, strokes, Math.max(FAINTEST, GRAIN * grain), near, null,
-    s => s.near >= s.count * 0.3 && s.drawn / s.count >= 1.1 && share(s) >= Math.max(0.2, filled) && s.count >= 300);
+    (s, found) => s.near >= s.count * 0.3 && s.drawn / s.count >= 1.1 && share(s) >= Math.max(0.2, filled) && s.count >= 300 && counts(s, found));
   letGo ||= beside.letGo;
   if (beside.marks.length) return { seen: 'across-the-product', letGo };
   // A strap is as closed an edge as a badge. A badge in the outline is known by its color.
-  if (filled) return { seen, letGo };
+  if (takenIn) return { seen, letGo };
   // A strong badge on uneven ground is joined to the ground's own faint edges, so each round asks for stronger ones.
   const edges = edgeHeights(smooth, halo);
   for (let least = Math.max(FAINTEST, 2.5 + 1.5 * grain); least < 128; least *= 2) {
