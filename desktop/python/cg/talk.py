@@ -8,12 +8,13 @@ import numpy as np
 from PIL import Image
 
 from . import link, selfcheck
+from .layered import Layered
 from .pictures import ENDINGS, PHOTOS, names_here, open, picture, save
-from .sets import left_out, listed, standing
+from .sets import Photo, files_of, hidden, left_now, marks_now, once_each, standing
 from .told import WrongCall, told
 
-MOST_COMPARED, AT_ONCE, MOST_WHY = 60, 8, 180
-"""So many results are held in memory against the steps of the program, and so many are saved side by side: a large set has no room in memory. And the letters of a reason."""
+MOST_COMPARED, AT_ONCE, ROOM, LETTERS = 60, 8, 2400, (180, 90, 45, 0)
+"""So many results are held in memory against the steps of the program, and so many are saved side by side: a large set has no room in memory. And the letters that one list of the note has room for, and those that a reason has, the most first."""
 
 
 def _text(value, name, most=2000):
@@ -71,16 +72,64 @@ def _not_taken(name, taken, twins):
     return own
 
 
-def _short(why):
+def _short(why, most):
     """Without the middle where it is long: it begins with what is wrong and ends with why."""
     why = why.rstrip('.')
-    return why if len(why) <= MOST_WHY else f'{why[:MOST_WHY // 2].rstrip()} … {why[-MOST_WHY // 2:].lstrip()}'
+    return why if len(why) <= most else f'{why[:most // 2].rstrip()} … {why[-most // 2:].lstrip()}'
+
+
+def _all_named(head, whys, form):
+    """A sentence that names every one of them: where there is no room for the reasons they get shorter, and then only the names are left."""
+    for most in LETTERS:
+        said = '; '.join(form.format(name, _short(why, most)) for name, why in whys.items()) if most else ', '.join(whys)
+        if len(said) <= ROOM or not most:
+            return f'{head}: {said}.'
 
 
 def _left_said(handed, note=''):
     """What the sets of this program did without, and why, if the note does not say so by itself."""
-    left = [f'{name}: {_short(why)}' for name, why in left_out(handed).items() if not (name in note and why in note)]
-    return f'Left out: {listed(left)}.' if left else ''
+    left = {name: one.why for name, one in left_now().items() if name not in handed and not (name in note and one.why in note)}
+    return _all_named('Left out', left, '{}: {}') if left else ''
+
+
+def _before_said(some, back):
+    """Of what goes out as it was before a step that stopped at it: that was no part of the wish."""
+    left = left_now()
+    old = {one.label: left[one.label].why for one in some if isinstance(one, Photo) and one.label in left and left[one.label].path == one._path}
+    old |= {name: left[name].why if name in left else 'it was not finished' for name in back}
+    return _all_named('The last step stopped at these, and they are the ones before it' if len(old) > 1 else 'The last step stopped at this one, and it is the one before it', old, '{} ({})') if old else ''
+
+
+def _look_said(some, handed, note):
+    """What is to be looked at in all that goes out. Of a picture that nobody can lay to a photo, such as a sheet, every mark is told."""
+    # Of a variant the account has what is not in the note already.
+    own = {getattr(one, 'label', None) or one.name: one.doubt for one in some if isinstance(one, (Photo, Layered)) and one.doubt}
+    marks = {**own, **{name: once_each(own.get(name), why) for name, why in marks_now().items() if name in handed or None in handed and name not in left_now()}}
+    marks = {name: why for name, why in marks.items() if not (name in note and why in note)}
+    return _all_named('Look at', marks, '{} ({})') if marks else ''
+
+
+def _named_in(one):
+    """The photos that lie in a result, or None where nobody knows."""
+    if isinstance(one, str):
+        return [one, files_of().get(one)]
+    if getattr(one, '_of', None) is not None:
+        return one._of
+    name = getattr(one, 'name', None)
+    return [getattr(one, 'label', None) or name, files_of().get(name)] if isinstance(name, str) else [None]
+
+
+def _brought_back(some):
+    """Of files that were kept back for a later step stopped at their photo: those that step had not touched, for the program still hands them over, and without those that were half done."""
+    out, back = [], []
+    for one in some:
+        label, aside = hidden.get(one, (None, None)) if isinstance(one, str) and not os.path.exists(one) else (None, None)
+        if aside and os.path.isfile(aside):
+            os.replace(aside, one)
+            back.append(label)
+        if label is None or aside:
+            out.append(one)
+    return out, back
 
 
 @told
@@ -93,7 +142,12 @@ def finish(result, note=''):
     some = list(result) if isinstance(result, (list, tuple)) else [result]
     if not some:
         raise WrongCall(f'there is no result in the list. {_left_said(())}'.strip())
-    note = _text(note, 'the note') if note else ''
+    note, some, back = _text(note, 'the note') if note else '', *_brought_back(some)
+    files_given = [one for one in some if isinstance(one, str)]
+    often = {one: files_given.count(one) for one in files_given if files_given.count(one) > 1}
+    some = [one for n, one in enumerate(some) if not (isinstance(one, str) and any(one is other or isinstance(other, str) and one == other for other in some[:n]))] if often else some
+    if not some:
+        raise WrongCall(f'nothing of the list was finished. {_left_said(())}'.strip())
     own_files = [own() if callable(own) else own for own in (getattr(one, 'files', None) for one in some)]
     taken = {file.casefold() for one, own in zip(some, own_files) for file in (own or [one]) if isinstance(file, str)}
     files, results, twins, saving = [], [], {}, deque()
@@ -117,10 +171,11 @@ def finish(result, note=''):
             one.result()
     # The person is not told of a file that they do not get.
     files += [one for one in sorted(os.listdir('.')) if one not in files and os.path.isfile(one) and not one.startswith('.') and (one in note or one.lower().endswith(('.psd', '.psb')))]
-    twice = [f'{len(own) + 1} results are called {name}, so {"the second is" if len(own) == 1 else "the others are"} {", ".join(own)}.' for name, own in twins.items()]
+    twice = [*(f'{name} stands {many} times in the result and is one file.' for name, many in often.items()), *(f'{len(own) + 1} results are called {name}, so {"the second is" if len(own) == 1 else "the others are"} {", ".join(own)}.' for name, own in twins.items())]
     # What a wrong price on every card looks like, or a file without a picture, nobody sees by himself.
     told = dict.fromkeys(one for step in standing() for one in step.says if one not in note)
-    note = ' '.join(filter(None, [note, *twice, *told, _left_said({*files, *(getattr(one, 'name', None) for one in some)}, note)]))
+    handed = {name for one in some for name in _named_in(one)} | set(back)
+    note = ' '.join(filter(None, [note, *twice, *told, _look_said(some, handed, note), _before_said(some, back), _left_said({*files, *handed}, note)]))
     is_held = any(isinstance(step, selfcheck.Step) for _, step in desk.steps)
     desk.said['finished'], desk.said['steps_end'] = {'files': files, 'note': note}, selfcheck.end(results[:MOST_COMPARED] if is_held else [], open)
     raise link.Ended
