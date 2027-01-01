@@ -121,9 +121,9 @@ export function sizeOfWish(wish: string): WishSize {
   if (goesTheShortWay(wish)) return 'small';
   const words = plainly(withoutLettering(wish.replace(FILE_NAME, 'it')).replace(QUOTED, ' “” ')).replace(NOT_ASKED, ' ').replace(JUST_DO, '').replace(LATER, ' ').replace(NO_COLORS, 'duotone').replace(SOFT_AWAY, ' border ').replace(/\s+/gu, ' ').trim();
   const written: string[] = [], rest: string[] = [];
-  let isText = false, isSmall = false;
+  let isText: boolean = false, isSmall: boolean = false;
   for (const clause of words.split(CLAUSE)) {
-    const isOn: boolean = isText && GOES_ON.test(clause), writes = !isOn && WRITES.test(clause);
+    const isOn: boolean = isText && GOES_ON.test(clause), writes: boolean = !isOn && WRITES.test(clause);
     isText = (isOn || writes) && !AT_PLACE.test(clause);
     if (isOn || writes) written.push(clause); else if (SMALL_ASK.test(clause)) isSmall = true; else rest.push(clause);
   }
