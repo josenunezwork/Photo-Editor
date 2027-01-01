@@ -8,6 +8,12 @@ def ink_box(img):
     return x, y, x + wide, y + high
 
 
+def is_inked(s, out):
+    """Something was painted."""
+    share = float((np.asarray(out)[..., 3] > 128).mean()) if np.asarray(out).size else 0
+    return 0.02 < share
+
+
 nothing = lambda: Scene()
 WORDS = [('Fresh today', 64), ('Ünï çödé ÄÖÜß', 64), ('Line one\nline two', 48), ('Ag', 4), ('Ag', 900), ('日本語 текст', 60), ('🙂 smile', 60), ('fi fl “quoted” — 12 €', 40)]
 for words, size in WORDS:
@@ -22,12 +28,12 @@ LONG = 'Our mugs are made by hand from stoneware clay, glazed twice and fired at
 
 
 def in_width(wide):
-    return checks(('no wider than asked', lambda s, out: out.shape[1] <= wide), ('fills the width', lambda s, out: out.shape[1] > wide * 0.6), ('said as it was', lambda s, out: ' '.join(out.said['text'].split()) == ' '.join(LONG.split())))
+    return checks(('painted', is_inked), ('no wider than asked', lambda s, out: out.shape[1] <= wide), ('fills the width', lambda s, out: out.shape[1] > wide * 0.6), ('said as it was', lambda s, out: ' '.join(out.said['text'].split()) == ' '.join(LONG.split())))
 
 
 for align in ('left', 'center', 'right'):
     case('paragraph', f'a long text, {align}', nothing, lambda s, align=align: cg.paragraph(LONG, 500, 30, align=align), in_width(500), align == 'left')
-case('paragraph', 'fitted into 400 by 300', nothing, lambda s: cg.paragraph(LONG, 400, height=300), checks(('in the width', lambda s, out: out.shape[1] <= 400), ('in the height', lambda s, out: out.shape[0] <= 300), ('fills it', lambda s, out: out.shape[0] > 200)))
+case('paragraph', 'fitted into 400 by 300', nothing, lambda s: cg.paragraph(LONG, 400, height=300), checks(('painted', is_inked), ('in the width', lambda s, out: out.shape[1] <= 400), ('in the height', lambda s, out: out.shape[0] <= 300), ('fills it', lambda s, out: out.shape[0] > 200)))
 case('paragraph', 'a word that is wider than the width', nothing, lambda s: cg.paragraph('Donaudampfschifffahrtsgesellschaft', 120, 40), checks(('no wider than asked', lambda s, out: out.shape[1] <= 120)), expects=('WrongCall',))
 
 
@@ -41,10 +47,11 @@ for color in ('#000000', '#ffffff', '#808080', '#e8c12f', '#c0392b', '#2f7f4f'):
         img = np.asarray(out).astype(np.float32) / 255
         solid = img[img[..., 3] > 0.99][:, :3]
         ink = solid[np.abs(solid - hexed(color)).sum(1).argmax()]
-        return checks(('reads', lambda *_: contrast(ink, hexed(color)) >= 4.5), ('two layers', lambda *_: len(out.parts) == 2))(s, out) | {'note_more': f'contrast {contrast(ink, hexed(color)):.1f}'}
+        ground_is = np.median(solid, 0)
+        return checks(('of the asked color', lambda *_: np.abs(ground_is - hexed(color)).max() < 0.02), ('reads', lambda *_: contrast(ink, hexed(color)) >= 4.5), ('two layers', lambda *_: len(out.parts) == 2))(s, out) | {'note_more': f'contrast {contrast(ink, hexed(color)):.1f}'}
     case('plate', f'on {color}', nothing, lambda s, color=color: cg.plate('Only 12 left', 40, color), reads, color == '#808080')
 for shape in ('pill', 'round'):
-    case('plate', f'a {shape}', nothing, lambda s, shape=shape: cg.plate('NEW', 60, '#c0392b', shape), checks(('wider than high or round', lambda s, out, shape=shape: out.shape[1] == out.shape[0] if shape == 'round' else out.shape[1] >= out.shape[0])))
+    case('plate', f'a {shape}', nothing, lambda s, shape=shape: cg.plate('NEW', 60, '#c0392b', shape), checks(('painted', is_inked), ('wider than high or round', lambda s, out, shape=shape: out.shape[1] == out.shape[0] if shape == 'round' else out.shape[1] >= out.shape[0])))
 
 
 def on_circle(up):
@@ -108,7 +115,7 @@ def stretched(by):
 
 case('fit', 'a photo made smaller', lambda: scene('vessel', 'boards'), lambda s: cg.fit(s.img, (0, 0, 400, 300))[0], by_eye(lambda s: cv2.resize(s.img, (400, 300), interpolation=cv2.INTER_AREA)))
 case('fit', 'a photo made three times as large', lambda: Scene(big=scene('vessel', 'plain', h=900, w=1200), img=scene('vessel', 'plain', h=900, w=1200).img[:, :]), lambda s: cg.fit(cv2.resize(s.big.img, (400, 300), interpolation=cv2.INTER_AREA), (0, 0, 1200, 900))[0], by_eye(lambda s: s.big.img))
-case('fit', 'words into a place', nothing, lambda s: cg.fit('Fresh today', (0, 0, 500, 120)), checks(('goes in', lambda s, out: out[0].shape[1] <= 500 and out[0].shape[0] <= 120), ('fills it', lambda s, out: out[0].shape[1] > 440 or out[0].shape[0] > 100)))
+case('fit', 'words into a place', nothing, lambda s: cg.fit('Fresh today', (0, 0, 500, 120)), checks(('painted', lambda s, out: is_inked(s, out[0])), ('goes in', lambda s, out: out[0].shape[1] <= 500 and out[0].shape[0] <= 120), ('fills it', lambda s, out: out[0].shape[1] > 440 or out[0].shape[0] > 100)))
 case('fit', 'three things side by side', lambda: Scene(all=[scene(one).cut for one in ('ball', 'vessel', 'box')]), lambda s: cg.fit(s.all, (0, 0, 1500, 500)), checks(('equally high', lambda s, out: len({one.shape[0] for one, _ in out}) == 1), ('the same gaps', lambda s, out: abs((out[1][1][0] - out[0][1][0] - out[0][0].shape[1]) - (out[2][1][0] - out[1][1][0] - out[1][0].shape[1])) <= 1)))
 
 
@@ -215,7 +222,6 @@ def judge_page(s, name):
     mine = s.cut[y0:y1, x0:x1]
     exact = np.array_equal(pixels[mine[..., 3] > 0], mine[mine[..., 3] > 0])
     kinds = {one.name: one.kind for one in file.descendants()}
-    os.remove(name)
     told = checks(('the pixels of a layer to the byte', lambda *_: exact), ('words are text', lambda *_: kinds.get('Title') == 'type'), ('the group is there', lambda *_: kinds.get('Words') == 'group'))(s, name)
     return {'score': number if told['right'] else min(number, told['score'] / 2), 'note': told['note'] or ('' if place is None else f'worst at {place}')}
 
@@ -253,7 +259,7 @@ def cards(s):
     return cg.variants('bench-page.psd', [{'Title': 'Clay bowl'}, {'Title': 'A very long name of a thing that hardly has room on this card at all'}, {'Title': ''}], name='{Title}', files=('psd',))
 
 
-case('variants', 'three rows, one too long, one empty', page_of, cards, checks(('each row is made or left out', lambda s, out: len(out) + len(out.left) == 3), ('the first is made', lambda s, out: len(out) >= 1 and np.asarray(out[0].img).shape == (600, 800, 4))))
+case('variants', 'three rows, one too long, one empty', page_of, cards, checks(('each row is made or left out', lambda s, out: len(out) + len(out.left) == 3), ('the first is made', lambda s, out: len(out) >= 1 and np.asarray(out[0].img).shape == (600, 800, 4)), ('each has its own words', lambda s, out: all(not np.array_equal(one.img, other) for n, one in enumerate(out) for other in (blended(s), *(more.img for more in out[:n]))))))
 
 # ---- files ----
 
@@ -343,7 +349,14 @@ def judge_same(s, out):
 
 case('same', 'three unlike photos', small_set, lambda s: cg.same(cg.photos(s.names), ground='#f4f1ec', size=(1000, 1000), fills=0.7, foot=0.86), judge_same)
 case('usual', 'three unlike photos', small_set, lambda s: cg.usual(cg.photos(s.names)), checks(('the size that all have', lambda s, out: tuple(out.size) == (1000, 800)), ('no photo twice', lambda s, out: not out.twice)))
-case('sheet', 'three photos', small_set, lambda s: cg.sheet(cg.photos(s.names), columns=3), checks(('about three to one', lambda s, out: 2 < out.shape[1] / out.shape[0] < 5), ('not empty', lambda s, out: np.asarray(out)[..., :3].std() > 10)))
+def unlike_thirds(sheet):
+    """Three photos beside each other are three pictures, and not one of them again."""
+    wide = sheet.shape[1] // 3
+    some = [np.asarray(sheet)[:, n * wide:(n + 1) * wide, :3].astype(np.float32) for n in range(3)]
+    return all(np.abs(one - other).mean() > 4 for one, other in itertools.combinations(some, 2))
+
+
+case('sheet', 'three photos', small_set, lambda s: cg.sheet(cg.photos(s.names), columns=3), checks(('about three to one', lambda s, out: 2 < out.shape[1] / out.shape[0] < 5), ('not empty', lambda s, out: np.asarray(out)[..., :3].std() > 10), ('three unlike photos', lambda s, out: unlike_thirds(out))))
 
 
 def lit_set():
@@ -378,7 +391,7 @@ def arc_laid(s):
 def judge_arc(s, out):
     ys, xs = np.nonzero(np.asarray(out)[..., :3].max(2) < 100)
     far = np.hypot(xs - 399.5, ys - 299.5)
-    return checks(('the letters lie on the circle', lambda *_: len(far) > 0 and abs(np.median(far) - 200) < 12))(s, out) | {'note_more': f'{np.median(far):.0f} of 200 from the middle'}
+    return checks(('the letters lie on the circle', lambda *_: len(far) > 0 and abs(np.median(far) - 200) < 12), ('even left and right', lambda *_: abs(np.median(xs) - 400) < 15))(s, out) | {'note_more': f'{np.median(far):.0f} of 200 from the middle'}
 
 
 case('text_on_arc', 'laid round the middle of a page', lambda: Scene(img=rgba(np.ones((600, 800, 3), np.float32) * 0.95)), arc_laid, judge_arc)

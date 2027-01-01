@@ -4,6 +4,7 @@
  * `quality.md` has one row a case: right or wrong, the number from 0 to 100, and whether the tool told the truth of itself (.ok, and .sure where it has one); the same bytes each time. `times.md` has seconds and memory and is another each time.
  * With TOOLBENCH_BUSY=<file>, a call during which that file says "on" does not count: it is left out, and the same command with the same folder measures only what is still missing.
  * To hold two versions against each other, give both runs --things <folder>: the things out of photos are cut out once, by the first run, and the same for both; else another cutter would move the truth too. --against <quality.json of the other> then writes `against.md`: what is better, worse, and newly said falsely.
+ * Each judge stands a trial on the scene of each row (decoys.py). Where it fails, the row is NOT PROVEN, counts nowhere, and the bench ends with exit 1.
  * --short takes one or two easy cases of each tool, and the seconds at 2 megapixels of some. --keep lays photo, truth and result of each case beside each other in `seen`, and below them truth and result at the worst place, enlarged.
  */
 import { execFile } from 'node:child_process';
@@ -21,6 +22,8 @@ const out = resolve(asked.out ?? 'toolbench-out'), run = promisify(execFile), SO
 /** More than the desk allows, so that a tool that needs too much is measured and not stopped. */
 const LIMITS = { ms: 175_000, mb: 20_000 };
 type Row = Readonly<Record<string, string | number | boolean | null>>;
+/** Whether its judge stood the trial of decoys.py and could tell right from wrong here. */
+const counts = ({ right, unproven }: Row): boolean => !unproven && right !== null;
 
 const wanted = (name: string): boolean => !asked.only || asked.only.split(',').some((one) => name.includes(one.trim()));
 const python = (name: string): string => readFileSync(join(HERE, name), 'utf8');
@@ -47,12 +50,12 @@ async function watched<T>(work: () => Promise<T>): Promise<{ readonly made: T; r
   try { return { made: await work(), before, most }; } finally { isOver = true; await watching; }
 }
 
-const THINGS = ['mug', 'shoe', 'backpack', 'lamp', 'vase', 'bowl', 'dog'], thingFile = (kind: string): string => `bench-thing-${kind}.png`;
+const THINGS = ['dog'], thingFile = (kind: string): string => `bench-thing-${kind}.png`;
 const at = realpathSync(mkdtempSync(join(tmpdir(), 'toolbench-')));
 const photos = [...['bowl', 'mug', 'shoe', 'backpack', 'lamp', 'vase'].map((name) => join(SAMPLES, `sample-product-${name}.jpg`)), join(SAMPLES, 'sample-photo-dog.jpg'), resolve(HERE, '../../src/lib/image/sample-lake.jpg')];
 async function open(name: string): Promise<PyDesk> {
   const folder = join(at, name), own = asked.things ? THINGS.map((kind) => join(resolve(asked.things!), thingFile(kind))).filter((path) => existsSync(path)) : [], desk = await openPyDesk({ folder, photos: [...photos, ...own], tools: deskTools(join(folder, 'cuts')), limits: LIMITS });
-  const first = await desk.run(`P3 = bytes.fromhex(${quoted(existsSync(P3) ? readFileSync(P3).toString('hex') : '')})\n${['scenes.py', 'eye.py', 'cases.py', 'pages.py', 'times.py'].map(python).join('\n')}`);
+  const first = await desk.run(`P3 = bytes.fromhex(${quoted(existsSync(P3) ? readFileSync(P3).toString('hex') : '')})\n${['scenes.py', 'eye.py', 'cases.py', 'pages.py', 'decoys.py', 'times.py'].map(python).join('\n')}`);
   if (!first.ok) throw new Error(`The bench does not load: ${first.why ?? ''}`);
   return desk;
 }
@@ -88,17 +91,22 @@ else:
     row['ok'] = None if said is None else bool(said)
     told = c.judge(s, made)
     row['score'] = round(float(told['score']), 1)
-    row['right'] = bool(told.get('right', told['score'] >= RIGHT)) and not c.expects
+    word = verdict(told)
+    row['right'] = None if word is None else bool(word) and not c.expects
     row['note'] = '; '.join(one for one in (told.get('note', ''), told.get('note_more', '')) if one)
     row['why'] = str(getattr(made, 'why', '') or '')[:400]
     if ${isKept ? 'True' : 'False'} and isinstance(made, np.ndarray) and made.ndim == 3 and made.shape[2] == 4:
         lay_beside(s, np.asarray(made), 'seen.jpg')
+against = prove(name, c, s)
+if against:
+    # Its judge lets a wrong picture through or refuses the right one, so its word is worth nothing.
+    row['right'], row['unproven'] = None, '; '.join(against)
 write_down(row)
 `;
 
 const table = (head: readonly string[], rows: readonly (readonly (string | number)[])[]): string => [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((row) => `| ${row.map((one) => String(one).replaceAll('|', '/').replaceAll('\n', ' ')).join(' | ')} |`)].join('\n');
 /** What a tool says of itself, held against the truth. */
-const honest = ({ ok, right }: Row): string => (ok === null || ok === undefined ? '-' : ok === right ? 'true' : ok ? 'FALSE FINE' : 'false alarm');
+const honest = ({ ok, right }: Row): string => (ok === null || ok === undefined || right === null ? '-' : ok === right ? 'true' : ok ? 'FALSE FINE' : 'false alarm');
 
 async function quality(): Promise<Row[]> {
   let desk = await open('quality');
@@ -112,7 +120,7 @@ async function quality(): Promise<Row[]> {
     if (asked.keep && existsSync(seen)) { cpSync(seen, join(out, 'seen', `${name.replaceAll(/[^\p{L}\p{N}]+/gu, '-').slice(0, 80)}.jpg`)); rmSync(seen); }
     // What one case ended, the next ones begin anew.
     if (ran.stopped) { await desk.close(); rmSync(join(at, 'quality'), { recursive: true, force: true }); desk = await open('quality'); }
-    console.error(`${n + 1}/${some.length} ${name}: ${String(rows.at(-1)!.score)} ${honest(rows.at(-1)!)}`);
+    console.error(`${n + 1}/${some.length} ${name}: ${String(rows.at(-1)!.score)} ${rows.at(-1)!.unproven ? `NOT PROVEN: ${String(rows.at(-1)!.unproven)}` : honest(rows.at(-1)!)}`);
   }
   await desk.close();
   return rows;
@@ -167,12 +175,12 @@ type Said = { readonly rows: readonly Row[]; readonly strange: readonly Row[] };
 const STEP = 3;
 function against(before: Said, now: Said): string {
   const key = ({ case: name, tool }: Row): string => `${String(tool)} | ${String(name)}`, old = new Map(before.rows.map((one) => [key(one), one])), oldOdd = new Map(before.strange.map((one) => [key(one), one]));
-  const pairs = now.rows.flatMap((one) => { const was = old.get(key(one)); return was ? [{ one, was, by: Number(one.score) - Number(was.score) }] : []; });
+  const pairs = now.rows.flatMap((one) => { const was = old.get(key(one)); return was && counts(one) && counts(was) ? [{ one, was, by: Number(one.score) - Number(was.score) }] : []; });
   const isLost = ({ one, was }: typeof pairs[number]): boolean => was.right === true && one.right !== true, isWon = ({ one, was }: typeof pairs[number]): boolean => was.right !== true && one.right === true;
   const shown = (some: typeof pairs): string => (some.length ? table(['tool', 'case', 'before', 'now', 'it said', 'it says', 'note'], some.map(({ one, was }) => [String(one.tool), String(one.case), `${number(was.score)}${was.right ? '' : ' WRONG'}`, `${number(one.score)}${one.right ? '' : ' WRONG'}`, honest(was), honest(one), `${String(one.note)}${one.why ? ` (it says: ${String(one.why).slice(0, 200)})` : ''}`])) : 'None.');
   const lies = (word: string): typeof pairs => pairs.filter(({ one, was }) => honest(one) === word && honest(was) !== word);
   const odd = now.strange.filter((one) => one.way === 'broken' !== (oldOdd.get(key(one))?.way === 'broken'));
-  return `${['# Held against the run before', `${pairs.length} cases are in both. Right: ${pairs.filter(({ was }) => was.right).length} before, ${pairs.filter(({ one }) => one.right).length} now. False fine: ${pairs.filter(({ was }) => honest(was) === 'FALSE FINE').length} before, ${pairs.filter(({ one }) => honest(one) === 'FALSE FINE').length} now.`,
+  return `${['# Held against the run before', `${pairs.length} cases are in both and proven in both. Right: ${pairs.filter(({ was }) => was.right).length} before, ${pairs.filter(({ one }) => one.right).length} now. False fine: ${pairs.filter(({ was }) => honest(was) === 'FALSE FINE').length} before, ${pairs.filter(({ one }) => honest(one) === 'FALSE FINE').length} now.`,
     '## Worse', shown(pairs.filter((one) => isLost(one) || (!isWon(one) && one.by <= -STEP))), '## Newly false fine', shown(lies('FALSE FINE')), '## Newly a false alarm', shown(lies('false alarm')), '## Better', shown(pairs.filter((one) => isWon(one) || (!isLost(one) && one.by >= STEP))),
     '## Tells the truth now', shown(pairs.filter(({ one, was }) => honest(one) === 'true' && ['FALSE FINE', 'false alarm'].includes(honest(was)))),
     '## Odd calls that changed', odd.length ? table(['tool', 'given', 'now', 'note'], odd.map((one) => [String(one.tool), String(one.case), String(one.way), String(one.note)])) : 'None.'].join('\n\n')}\n`;
@@ -180,16 +188,20 @@ function against(before: Said, now: Said): string {
 const number = (value: Row[string] | undefined, digits = 1): string => (typeof value === 'number' ? value.toFixed(digits) : '-');
 mkdirSync(out, { recursive: true });
 const began = performance.now();
+let isShaken = false;
 try {
   if (asked.things) await cutThings();
   if (!asked['no-quality']) {
     const rows = await quality(), strange = await odd(), count = (some: readonly Row[], test: (one: Row) => boolean): number => some.filter(test).length, tools = [...new Set(rows.map(({ tool }) => String(tool)))];
-    const sum = tools.map((tool) => { const own = rows.filter((one) => one.tool === tool); return [tool, own.length, count(own, ({ right }) => right === true), number(own.reduce((all, { score }) => all + Number(score), 0) / own.length), count(own, (one) => honest(one) === 'FALSE FINE') || '', count(own, (one) => honest(one) === 'false alarm') || '']; });
+    const sum = tools.map((tool) => { const own = rows.filter((one) => one.tool === tool); return [tool, own.length, count(own, ({ right }) => right === true), count(own, ({ right }) => right === false) || '', count(own, ({ right, unproven }) => right === null && !unproven) || '', count(own, ({ unproven }) => !!unproven) || '', number(own.reduce((all, { score }) => all + Number(score), 0) / own.length), count(own, (one) => honest(one) === 'FALSE FINE') || '', count(own, (one) => honest(one) === 'false alarm') || '']; });
+    const shaken = rows.filter(({ unproven }) => unproven);
+    for (const one of shaken) console.error(`NOT PROVEN ${String(one.tool)} | ${String(one.case)}: ${String(one.unproven)}`);
+    isShaken = shaken.length > 0;
     const broken = strange.filter(({ way }) => way === 'broken');
     writeFileSync(join(out, 'quality.json'), `${JSON.stringify({ rows, strange }, null, 1)}\n`);
     if (asked.against) writeFileSync(join(out, 'against.md'), against(JSON.parse(readFileSync(resolve(asked.against), 'utf8')) as Said, { rows, strange }));
-    writeFileSync(join(out, 'quality.md'), `${['# The tools on cases whose right answer is known', table(['tool', 'cases', 'right', 'mean', 'false fine', 'false alarm'], sum), `Odd pictures, masks and wrong calls: ${strange.length}, of which ${broken.length} broke or were taken without a word.`,
-      '## Every case', table(['tool', 'case', 'right', 'number', 'it says', 'what it says is', 'note'], rows.map((one) => [String(one.tool), String(one.case), one.right ? 'right' : 'WRONG', number(one.score), one.ok === null || one.ok === undefined ? '-' : one.ok ? 'fine' : 'not fine', honest(one), `${String(one.note)}${one.why && honest(one) === 'false alarm' ? ` (it says: ${String(one.why).slice(0, 160)})` : ''}`])),
+    writeFileSync(join(out, 'quality.md'), `${['# The tools on cases whose right answer is known', table(['tool', 'cases', 'right', 'wrong', 'by eye', 'not proven', 'mean', 'false fine', 'false alarm'], sum), 'Each judge was first shown pictures that are plainly wrong, and the right one (decoys.py). A row whose judge takes one of them for right, or refuses the right one, is not proven and says nothing.', `Odd pictures, masks and wrong calls: ${strange.length}, of which ${broken.length} broke or were taken without a word.`,
+      '## Every case', table(['tool', 'case', 'right', 'number', 'it says', 'what it says is', 'note'], rows.map((one) => [String(one.tool), String(one.case), one.unproven ? 'NOT PROVEN' : one.right === null ? 'by eye' : one.right ? 'right' : 'WRONG', number(one.score), one.ok === null || one.ok === undefined ? '-' : one.ok ? 'fine' : 'not fine', honest(one), `${one.unproven ? `${String(one.unproven)}. ` : ''}${String(one.note)}${one.why && honest(one) === 'false alarm' ? ` (it says: ${String(one.why).slice(0, 160)})` : ''}`])),
       '## What broke on odd pictures, masks and wrong calls', table(['tool', 'given', 'what came'], broken.map((one) => [String(one.tool), String(one.case), String(one.note)]))].join('\n\n')}\n`);
   }
   const sizes = asked.times?.split(',') ?? (asked.short ? ['2'] : []);
@@ -200,4 +212,4 @@ try {
   }
   console.log(`${readdirSync(out).filter((name) => name.endsWith('.md')).map((name) => join(out, name)).join('\n')}\n${Math.round((performance.now() - began) / 1000)} s`);
 } finally { rmSync(at, { recursive: true, force: true }); }
-process.exit(0);
+process.exit(isShaken ? 1 : 0);

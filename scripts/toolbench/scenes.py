@@ -226,22 +226,52 @@ def scene(kind, on='plain', h=900, w=1200, color='#b5452f', light='left', shadow
     return Scene(img=rgba(made), cover=cover, thing=thing, ground=back, dark=dark, albedo=albedo, shade=shade, mark=mark, glint=glint, light=light, on=on, name=f'{kind} on {on}', fine=None if albedo is None else fine)
 
 
+def keyed(kind):
+    """The thing of a product photo, told from its even ground by color alone. No tool under test has a say in it: what the tool leaves out would be missing in the truth, too."""
+    img = photo(f'sample-product-{kind}.jpg')[..., :3]
+    h, w = img.shape[:2]
+    lab = cv2.cvtColor(img.astype(np.float32) / 255, cv2.COLOR_RGB2Lab)
+    ys, xs = np.mgrid[:h, :w].astype(np.float32)
+    u, v = xs / w * 2 - 1, ys / h * 2 - 1
+    terms = np.stack([np.ones_like(u), u, v, u * v, u * u, v * v, u ** 3, v ** 3], -1)
+    even = (np.abs(u) > 0.9) | (np.abs(v) > 0.9)
+    for _ in range(4):
+        some = np.flatnonzero(even)[::37]
+        fit, *_ = np.linalg.lstsq(terms.reshape(-1, 8)[some], lab.reshape(-1, 3)[some], rcond=None)
+        off = lab - terms @ fit
+        tint = np.hypot(off[..., 1], off[..., 2])
+        even = (tint < 3) & (np.abs(off[..., 0]) < 4)
+    # A shadow is the ground with less light: its tint hardly moves.
+    on = ((tint > THING_TINT.get(kind, 7)) | (off[..., 0] < -38) | (off[..., 0] > 12)).astype(np.uint8)
+    on = cv2.morphologyEx(cv2.morphologyEx(on, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    _, parts, stats, _ = cv2.connectedComponentsWithStats(on)
+    main = (parts == 1 + stats[1:, 4].argmax()).astype(np.uint8)
+    # A small hole is a place of the thing that has the ground's color; a large one is the opening of a handle.
+    many, holes, sizes, _ = cv2.connectedComponentsWithStats(1 - main, connectivity=4)
+    for n in range(1, many):
+        if sizes[n, 4] < 0.002 * h * w:
+            main[holes == n] = 1
+    return np.dstack([img, main * 255])
+
+
+THING_TINT = {}
+
+
 def cut_of(kind):
-    return np.array(cg.cutout(photo(f'sample-{"photo" if kind == "dog" else "product"}-{kind}.jpg')))
+    return np.array(cg.cutout(photo(f'sample-photo-{kind}.jpg')))
 
 
 def photo_thing(kind, h, w, move, by):
-    """The thing of a sample photo, a pixel narrower than the tool cut it, so that its own rim is clean: laid on a new ground that cover is the truth, whoever found it."""
+    """The thing of a sample photo, two pixels narrower than it was found, so that its own rim is clean: laid on a new ground that cover is the truth."""
     key = f'cut {kind}'
     if key not in PHOTOS:
-        # One that the bench was given is the same for each version of the tools.
+        # The dog's ground is not even, so a tool cuts it out; one that the bench was given is the same for each version of the tools.
         given = f'bench-thing-{kind}.png'
-        cut = photo(given) if given in names_here() else cut_of(kind)
-        # Small holes and islands of the mask are no matter of the thing.
+        cut = keyed(kind) if kind != 'dog' else photo(given) if given in names_here() else cut_of(kind)
         on = (cut[..., 3] > 127).astype(np.uint8)
-        many, parts, stats, _ = cv2.connectedComponentsWithStats(on)
+        _, parts, stats, _ = cv2.connectedComponentsWithStats(on)
         main = (parts == 1 + stats[1:, 4].argmax()).astype(np.uint8)
-        inner = cv2.erode(main, np.ones((3, 3), np.uint8)).astype(np.float32)
+        inner = cv2.erode(main, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))).astype(np.float32)
         cover = cv2.GaussianBlur(inner, (0, 0), 0.7)
         if kind == 'dog':
             cover = np.minimum(cut[..., 3] / np.float32(255), cv2.dilate(main, np.ones((9, 9), np.uint8)))

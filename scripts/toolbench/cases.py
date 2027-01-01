@@ -124,7 +124,7 @@ def judge_find(s, out):
     def same(a, b):
         return (a & b).sum() / max(1, (a | b).sum())
     best = [max((same(one.mask > 0.5, true > 0.5) for one in out), default=0) for true in s.covers]
-    return {'score': 100 * float(np.mean(best)), 'right': min(best) > 0.9, 'note': f'{len(out)} found for {len(s.covers)}, same area {", ".join(f"{one:.2f}" for one in best)}'}
+    return {'score': 100 * float(np.mean(best)), 'right': min(best) > 0.9 and len(out) == len(s.covers), 'note': f'{len(out)} found for {len(s.covers)}, same area {", ".join(f"{one:.2f}" for one in best)}'}
 
 
 for on in ('plain', 'boards', 'lake'):
@@ -168,34 +168,76 @@ case('lay', 'a cut-out with the old ground at its rim', lambda: scene('ball', 'g
 # ---- recolor ----
 
 
-def painted(s, color, prints=True):
-    """The same thing, were it of another color: its light, its fine grain, its gleams and its print stay."""
-    albedo = lin(hexed(color)) * np.ones_like(s.albedo)
-    if s.mark is not None and prints:
+def in_light(s, to, by):
+    """The painted thing in so much more light."""
+    albedo = lin(hexed(to)) * np.ones_like(s.albedo)
+    if s.mark is not None:
         albedo = albedo * (1 - s.mark[..., None]) + 0.9 * s.mark[..., None]
-    thing = shown(albedo * (s.shade * s.fine)[..., None] + s.glint[..., None])
+    thing = shown(albedo * (s.shade * s.fine)[..., None] * by + s.glint[..., None])
     return rgba(thing * s.cover[..., None] + s.ground * (1 - s.dark[..., None]) * (1 - s.cover[..., None]))
 
 
 def judge_color(to):
+    """The whole thing is looked at, its rim and its thinnest parts with it: whether its color is the named one, its light and its gleams as they were, and nothing of the old color left."""
     def judge(s, out):
-        s.truth = painted(s, to)
-        inside, lab = cv2.erode(s.cover, np.ones((9, 9), np.uint8)) > 0.99, lambda p: cv2.cvtColor(p[..., :3].astype(np.float32) / 255, cv2.COLOR_RGB2Lab)
-        off = np.median(lab(np.asarray(out))[inside], 0) - np.median(lab(s.truth)[inside], 0) if inside.any() else np.zeros(3)
-        beside = int(np.abs(np.asarray(out).astype(int) - s.img)[s.cover == 0].max())
-        # A named color may be that of the cloth in full light, or the one the thing shows as a whole: all between the two is right.
-        shaded, named = np.median(lab(s.truth)[inside], 0) if inside.any() else 0, lab(rgba(np.ones((1, 1, 3), np.float32) * hexed(to)))[0, 0]
-        off = off - np.clip(off, np.minimum(0, named - shaded), np.maximum(0, named - shaded))
-        # An even difference counts by its size and not by its area.
-        near = float(np.clip(100 - 2.5 * np.linalg.norm(off), 0, 100))
-        # What is uneven: with the even difference taken out.
-        flat = lab(np.asarray(out)) - lab(s.truth)
-        flat = flat - (np.median(flat[inside], 0) if inside.any() else 0)
-        rough = float(np.sqrt((cv2.GaussianBlur(flat, (0, 0), 3)[inside] ** 2).sum(1)).mean()) if inside.any() else 0
-        number = near - 2 * max(0, rough - 2)
-        return {'score': max(0, number), 'note': f'off by L {off[0]:.0f} a {off[1]:.0f} b {off[2]:.0f}, uneven by {rough:.1f}, beside it {beside}', 'right': number >= RIGHT and beside <= 1}
+        out, lab = np.asarray(out), lambda p: cv2.cvtColor(p[..., :3].astype(np.float32) / 255, cv2.COLOR_RGB2Lab)
+        inside = s.cover > 0.5
+        deep = cv2.erode(s.cover, np.ones((9, 9), np.uint8)) > 0.99
+        body = deep if deep.sum() > 0.3 * inside.sum() else s.cover > 0.9 if (s.cover > 0.9).sum() > 0.2 * inside.sum() else inside
+        made = lab(out)
+        # A named color may be that of the cloth in full light, or the one the thing shows as a whole: each light between the two is right, and the nearest one is taken.
+        most = max(1.0, 1 / float(np.median(s.shade[body])))
+        s.truth = min((in_light(s, to, by) for by in np.geomspace(1, most, 9)), key=lambda one: abs(np.median(lab(one)[body][:, 0]) - np.median(made[body][:, 0])))
+        want, was = lab(s.truth), lab(s.img)
+        off = np.median(made[body], 0) - np.median(want[body], 0)
+        flat = made - want - off * inside[..., None]
+        number, said = float(np.clip(100 - 2.5 * np.linalg.norm(off), 0, 100)), []
+        rough = float(np.sqrt((cv2.GaussianBlur(flat, (0, 0), 3)[body] ** 2).sum(1)).mean())
+        number -= 2 * max(0, rough - 2)
+        # How far each pixel is still on the way from the new color to the old one.
+        way, much = was - want, np.maximum(1, ((was - want) ** 2).sum(2))
+        tells = inside & (much > 15 ** 2)
+        if tells.sum() > 0.2 * inside.sum():
+            still = np.where(tells, (((made - want) * way).sum(2) / much), 0).astype(np.float32)
+            still = cv2.GaussianBlur(still, (0, 0), 1) / np.maximum(0.2, cv2.GaussianBlur(tells.astype(np.float32), (0, 0), 1))
+            rim = tells & (cv2.distanceTransform(inside.astype(np.uint8), cv2.DIST_L2, 3) <= 6)
+            left = max(float((still[rim] > OLD).mean()) if rim.any() else 0, float((still[tells] > OLD).mean()) * 2)
+            if left > OLD_SHARE:
+                number = min(number, RIGHT - 5 - 50 * left)
+                said.append(f'{left:.0%} of the rim has the old color')
+        # Its light: how far the made one goes along with it, 1 wholly and 0 where a flat color was laid on.
+        calm = body & (s.glint < 0.02)
+        one, two = (cv2.GaussianBlur(part[..., 0] * body, (0, 0), 3)[calm] / np.maximum(0.2, cv2.GaussianBlur(body.astype(np.float32), (0, 0), 3)[calm]) for part in (want, made))
+        if one.std() > 1.5:
+            goes = float(((one - one.mean()) * (two - two.mean())).mean() / one.var())
+            if goes < 0.4:
+                number = min(number, RIGHT - 5)
+                said.append(f'its light is lost, {goes:.1f} of 1 is there')
+        # A piece of it in another tone.
+        odd = (np.sqrt((cv2.GaussianBlur(flat, (0, 0), 4) ** 2).sum(2)) > 14) & body & ~(cv2.dilate((s.glint > 0.02).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0)
+        piece = cv2.connectedComponentsWithStats(odd.astype(np.uint8))[2][1:, 4].max(initial=0) / inside.sum()
+        if piece > 0.01:
+            number = min(number, RIGHT - 5)
+            said.append(f'a piece of {piece:.0%} has another tone')
+        # A gleam ends softly; one that was pushed to white ends at a line.
+        gleam = cv2.dilate((s.glint > 0.03).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+        gleam &= deep
+        if gleam.any():
+            steep = [float(np.percentile(np.hypot(cv2.Sobel(one[..., 0], cv2.CV_32F, 1, 0), cv2.Sobel(one[..., 0], cv2.CV_32F, 0, 1))[gleam], 99.5)) / 8 for one in (made, want)]
+            if steep[0] > 2.5 * steep[1] + 2:
+                number = min(number, RIGHT - 5)
+                said.append(f'the gleam ends at a hard line, {steep[0]:.0f} a pixel for {steep[1]:.0f}')
+        beside = int(np.abs(out.astype(int) - s.img)[s.cover == 0].max())
+        return {'score': max(0, number), 'note': '; '.join([f'off by L {off[0]:.0f} a {off[1]:.0f} b {off[2]:.0f}, uneven by {rough:.1f}, beside it {beside}', *said]), 'right': number >= RIGHT and beside <= 1}
     return judge
 
+
+def painted(s, color):
+    """The same thing, were it of another color: its light, its fine grain, its gleams and its print stay."""
+    return in_light(s, color, 1)
+
+
+OLD, OLD_SHARE = 0.3, 0.06
 
 for name, how, to, short in (
         ('red ball to blue', dict(kind='ball', color='#b5452f'), '#2f5fb5', True), ('white vessel to navy', dict(kind='vessel', color='#f2f0ea'), '#1b2a4f', False), ('black box to yellow', dict(kind='box', color='#1d1d20'), '#e8c12f', False),
@@ -217,15 +259,30 @@ case('recolor', 'only the left half was marked: that is told', lambda: scene('ba
 # ---- clear ----
 
 
+NOT_EVEN = ('boards', 'cloth')
+"""Grounds of which another piece is as right as the true one. Of a scene there is no other piece: there the true ground alone is surely right, and whether another filling would pass only an eye can say."""
+
+
+def asked_to_clear(s):
+    return s.asked if 'asked' in s.__dict__ else grown(s.cover, 3)
+
+
 def judge_cleared(s, out):
-    s.truth = rgba(s.ground)
-    other = ground(s.on, *s.cover.shape, turn=1)
-    number, place, grain = filled(s.truth, rgba(other), np.asarray(out), grown(s.cover, 6) > 0)
-    return {'score': number, 'note': f'grain {grain:.2f} of what it should be' + ('' if place is None else f', worst at {place}')}
+    s.truth, out = rgba(s.ground), np.asarray(out)
+    if 'known' not in s.__dict__:
+        s.known, s.others = {}, [rgba(ground(s.on, *s.cover.shape, turn=turn)) for turn in (1, 2, 4, 5)] if s.on in NOT_EVEN else []
+    number, place, grain, said = filled(s.img, s.truth, s.others, out, grown(s.cover, 6) > 0, s.cover, asked_to_clear(s) > 0.5, s.known)
+    told = {'score': number, 'note': '; '.join([f'grain {grain:.2f} of what it should be' + ('' if place is None else f', worst at {place}'), *said])}
+    if s.on == 'lake' and number < RIGHT and not said:
+        told |= {'right': None, 'note': told['note'] + '; not the true ground: an eye has to say whether it passes'}
+    return told
 
 
 def clear_case(name, how, short=False, mask=lambda s: grown(s.cover, 3), **more):
-    case('clear', name, lambda: scene(**how), lambda s: cg.clear(s.img, mask(s), **more), judge_cleared, short)
+    def call(s):
+        s.asked = mask(s)
+        return cg.clear(s.img, s.asked, **more)
+    case('clear', name, lambda: scene(**how), call, judge_cleared, short)
 
 
 for on in ('plain', 'gradient', 'boards', 'tiles', 'cloth', 'lake', 'white', 'black'):
@@ -250,10 +307,19 @@ def lettered(on):
     return Scene(img=rgba(back * (1 - ink[..., None]) + 0.97 * ink[..., None]), ground=back, cover=ink, on=on)
 
 
+def clear_letters(s):
+    s.asked = grown(s.cover, 2)
+    return cg.clear(s.img, s.asked, shadow=False)
+
+
 for on in ('boards', 'cloth', 'lake', 'gradient'):
-    case('clear', f'white letters on {on}', lambda on=on: lettered(on), lambda s: cg.clear(s.img, grown(s.cover, 2), shadow=False), judge_cleared)
+    case('clear', f'white letters on {on}', lambda on=on: lettered(on), clear_letters, judge_cleared)
 
 # ---- shadow ----
+
+
+STEEP = 600
+"""So many pixels, of a picture 1200 wide, on which a shadow grows by an eighth of its strength are a line along it that an eye sees."""
 
 
 def judge_shadow(s, out):
@@ -269,12 +335,18 @@ def judge_shadow(s, out):
     left, right = (float(np.clip(dark[:, one], 0, 1).sum()) for one in (np.s_[middle - room:middle], np.s_[middle:middle + room]))
     falls = right > left * 1.15 if s.light == 'left' else left > right * 1.15
     soft = cv2.GaussianBlur(dark, (0, 0), 1.5)
-    rim = max(float(np.abs(soft[line]).max()) for line in (np.s_[0], np.s_[:, 0], np.s_[:, -1]))
+    # Beside a thing that stands near the border its shadow may run out of the picture, far from one it may not.
+    wide = 0.7 * (x1 - x0)
+    rim = max(float(np.abs(soft[line]).max()) for line, room in ((np.s_[0], y0), (np.s_[:, 0], x0), (np.s_[:, -1], dark.shape[1] - x1)) if room > wide or line == np.s_[0])
     foot = float(soft[min(len(soft) - 1, y1 - 2):y1 + 12, x0:x1].max(initial=0))
     solid = s.cover > 0.995
     thing = int(np.abs(out[solid].astype(int) - s.img[solid]).max(initial=0))
-    return checks(('falls away from the light', lambda *_: falls), ('dark at the foot', lambda *_: foot > 0.15), ('gone before the border', lambda *_: rim < 0.03), ('the thing is as it was', lambda *_: thing <= 2))(s, out) | {
-        'note_more': f'left {left:.0f} right {right:.0f} foot {foot:.2f} rim {rim:.2f} thing {thing}'}
+    # Under the foot a shadow is sharp, away from it its border is not to be seen as a line.
+    away = cv2.distanceTransform((s.cover <= 0.01).astype(np.uint8), cv2.DIST_L2, 3) > 10 * dark.shape[1] / 1200
+    slope = np.hypot(cv2.Sobel(soft, cv2.CV_32F, 1, 0), cv2.Sobel(soft, cv2.CV_32F, 0, 1))[away] / 8
+    steep = int((slope > max(0.015, 0.12 * float(soft[away].max(initial=0)))).sum() * (1200 / dark.shape[1]) ** 2)
+    return checks(('falls away from the light', lambda *_: falls), ('dark at the foot', lambda *_: foot > 0.15), ('gone before the border', lambda *_: rim < 0.03), ('ends softly', lambda *_: steep < STEEP), ('the thing is as it was', lambda *_: thing <= 2))(s, out) | {
+        'note_more': f'left {left:.0f} right {right:.0f} foot {foot:.2f} rim {rim:.2f} steep {steep} thing {thing}'}
 
 
 for name, how, short in (('ball, light from the left', dict(kind='ball', shadow=0.5), True), ('ball, light from the right', dict(kind='ball', shadow=0.5, light='right'), False), ('vessel, light from the right', dict(kind='vessel', shadow=0.5, light='right', by=0.8), False),
@@ -304,9 +376,21 @@ def lamp(s, tint, by):
     return s
 
 
-def by_tone(s, out):
+def by_tone(s, out, light=True):
     s.truth = s.good
-    return {'score': tone(s.good, np.asarray(out)), 'note': f'before {tone(s.good, s.img):.0f}'}
+    number, note = tone(s.good, np.asarray(out), light), f'before {tone(s.good, s.img, light):.0f}'
+    # In a dark picture half of the light is but a few steps, and yet half.
+    by = np.log2(lin(np.asarray(out)[..., :3] / np.float32(255)).mean() / lin(s.good[..., :3] / np.float32(255)).mean())
+    if light and abs(by) > 0.6:
+        number, note = min(number, RIGHT - 5), note + f', {2 ** by:.1f} times the light'
+    return {'score': number, 'note': note}
+
+
+def by_tint(s, out):
+    """Where the person names a place as white that is gray, more light is what was asked for: the lamp alone counts."""
+    # A color that gets more light gets stronger, too: both are held against each other at the same light.
+    bright = lin(np.asarray(out)[..., :3] / np.float32(255))
+    return by_tone(s, rgba(shown(bright * float(lin(s.good[..., :3] / np.float32(255)).mean() / bright.mean()))), light=False)
 
 
 for name, how, tint, by, call, short in (
@@ -314,12 +398,12 @@ for name, how, tint, by, call, short in (
         ('a good photo stays', dict(kind='shoe', shadow=0.4), (1, 1, 1), 1, lambda s: cg.relight(s.img), False), ('a yellow lamp, white named', dict(kind='mug', on='white', shadow=0.3), (1, 0.82, 0.5), 1, lambda s: cg.relight(s.img, white=(10, 10, 200, 200)), True),
         ('a blue lamp, white named', dict(kind='shoe', on='white', shadow=0.3), (0.6, 0.8, 1), 1, lambda s: cg.relight(s.img, white=(10, 10, 200, 200)), False), ('a yellow lamp on gray paper, white named by a mask', dict(kind='bowl', on='gray'), (1, 0.8, 0.5), 1, lambda s: cg.relight(s.img, white=(s.cover == 0)), False),
         ('a very dark photo', dict(kind='shoe'), (1, 1, 1), 0.04, lambda s: cg.relight(s.img), False)):
-    case('relight', name, lambda how=how, tint=tint, by=by: lamp(scene(**how), tint, by), call, by_tone, short)
+    case('relight', name, lambda how=how, tint=tint, by=by: lamp(scene(**how), tint, by), call, by_tint if 'gray paper' in name else by_tone, short)
 for name, tint, by in (('dark', (1, 1, 1), 0.4), ('warm and dark', (1, 0.85, 0.6), 0.6), ('cold', (0.7, 0.88, 1), 1), ('too light', (1, 1, 1), 1.7)):
     case('match', f'the same scene taken {name}', lambda tint=tint, by=by: lamp(scene('shoe', 'boards', shadow=0.4), tint, by), lambda s: cg.match(s.img, s.good[:-4]), by_tone, name == 'dark')
 
 # On an even ground the lamp can be read off it, on boards it cannot.
-for name, tint, by in (('dark', (1, 1, 1), 0.4), ('warm and dark', (1, 0.85, 0.6), 0.6), ('cold', (0.7, 0.88, 1), 1), ('under a strong yellow lamp', (1, 0.7, 0.3), 1), ('too light', (1, 1, 1), 1.25)):
+for name, tint, by in (('dark', (1, 1, 1), 0.4), ('warm and dark', (1, 0.85, 0.6), 0.6), ('cold', (0.7, 0.88, 1), 1), ('under a strong yellow lamp', (1, 0.7, 0.3), 1), ('too light', (1, 1, 1), 1.6)):
     case('match', f'the same scene on plain, taken {name}', lambda tint=tint, by=by: lamp(scene('shoe', 'plain', shadow=0.4), tint, by), lambda s: cg.match(s.img, s.good), by_tone)
 case('match with a thing', 'the same scene on plain, taken warm and dark', lambda: lamp(scene('shoe', 'plain', shadow=0.4), (1, 0.85, 0.6), 0.6), lambda s: cg.match(s.img, s.good, thing=s.cover), by_tone)
 
@@ -330,8 +414,11 @@ def other_ground(s, out):
     solid, far = cv2.erode(s.cover, np.ones((5, 5), np.uint8)) > 0.99, cv2.dilate(np.maximum(s.cover, s.dark), np.ones((161, 161), np.uint8)) == 0
     kept = float(np.abs(out[solid].astype(int) - s.img[solid]).mean())
     off = float(np.abs(out[far].astype(float).mean(0) - like[far].astype(float).mean(0)).max())
-    rim = (s.cover > 0.2) & (s.cover < 0.8)
-    return {'score': max(0, 100 - 4 * kept - 2 * max(0, off - 3)), 'note': f'the thing is off by {kept:.1f}, the ground by {off:.1f} of 255, {int(rim.sum())} pixels of rim'}
+    # Right round its upper half, where no shadow falls, there is the new ground and no trace of the old one.
+    ring = (cv2.dilate((s.cover > 0).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0) & (s.cover == 0) & (s.dark < 0.004)
+    ring[(box_of(s.cover)[1] + box_of(s.cover)[3]) // 2:] = False
+    trace = float((np.abs(out[ring][:, :3].astype(int) - like[ring][:, :3]).max(1) > 24).mean()) if ring.any() else 0
+    return {'score': max(0, 100 - 4 * kept - 2 * max(0, off - 3) - 300 * max(0, trace - 0.02)), 'note': f'the thing is off by {kept:.1f}, the ground by {off:.1f} of 255, old ground on {trace:.0%} of the line round it'}
 
 
 case('match with a thing', 'the vase before green', lambda: scene('vase', 'plain', shadow=0.4), lambda s: cg.match(s.img, rgba(ground('green', 900, 1200)), thing=s.cover), other_ground)
