@@ -8,8 +8,10 @@ Off: nothing calls it yet, for `cg.clear` is being changed in another lane. That
 **What may now happen.**
 - `groundfill.filled(img, mask)` (`desktop/python/cg/groundfill.py`) gives the picture with the place of the mask, and four pixels around it, filled. The app's large fill model (Big LaMa, [ADR 2151](2151-draft-adr-u5-lamaapp-a-larger-fill-model-runs-on-the.md))
   draws the place in views of 512 pixels; where a view had to be made smaller, the photo's own grain from beside the place is laid over it. A long thin place is walked along.
+  That is the way of the app's own large fill (`src/lib/fill/largeFill.ts`, `photoGrain.ts`), written with numpy and OpenCV.
+- It is given the photo itself, before `cg.clear` fills anything. Only where `cg.clear` is sure of its own filling may it be given that picture, and then the ground of a soft shadow keeps the light that it got back.
 - The model runs outside of the desk's lock. Python asks for each view by the tool `draw` (`desktop/scripts/askHarness/pyDeskDraw.ts`), which takes any `PlaceDrawer`. The locked Python gets no new right.
-- It gives None, and whoever called keeps today's filling, where this Mac has no such model, where it does not answer within 20 seconds, where what it drew does not even have the colors of its rim, where over 40 % of the photo is to
+- It gives None, and whoever called keeps today's filling, where this Mac has no such model, where a view does not come within 20 seconds or the place would need more time than that, where what it drew does not even have the colors of its rim, where over 40 % of the photo is to
   be filled, and on see-through ground.
 
 **What still may not happen.** No pixel farther than four from the mask changes. Nothing is fetched, sent or paid.
@@ -25,18 +27,22 @@ Two judges who did not know the ways ranked them blind; the true ground lay amon
 | **the large model with the photo's grain** | **15, 15** | **13, 15** | **15** | **0.27** |
 | the large model with detail from like places | 15, 15 | 13, 15 | 15 | 0.24 |
 
+The verdict does not hang on the seam, where the error also counts a seam smaller than the real photo has there: without that part it is 1.05 today and 0.32 for the large model.
 Of two ways with as many first places the rule takes the cheaper one, and that is the grain. On four places that the model saw at full size the last two rows are one and the same picture, and count for both.
 The detail from like places got a second measure after its one named fault, a fine grid, was mended: on the eleven photos where the two differ 16 of 22 votes went to it, and with a third judge it had 7 of the 11 where the rule asked for 8.
 It did better on rough ground (boards, lawn, knit, rough brick) and worse on smooth ground (glazed brick, a pale wall, marbled tiles). That is a lead and no proof.
 
-With the model in the app's own hidden page a call took 0.1 s on a photo of 3 megapixels with a small place and 0.7 to 1.0 s at 12 megapixels with a large one, the first call 0.6 s more; the locked Python held at most 1.0 GB.
+The module is the judged way: on the same photos it takes the same views, and its grain is the same but for rounding. No judge saw it again. As it is built, with its rim of four pixels and the model in the app's own hidden page, its error
+is 0.32, and 0.35 without the seam. A call took 0.1 to 0.3 s for a small place on 2 to 5 megapixels and 0.5 to 1.3 s for a large or long one on 5 to 12, the first call half a second more. The locked Python held at most 1.1 GB; what the page holds was not measured.
+The judged build took 4.9 GB at 12 megapixels, more than the 4 GB that the rules allow. The module takes 2.5 GB in the same setting, with Python and model in one process.
 
 **What was decided on the way.**
+- Called on the picture that `cg.clear` had filled before, it was worse: on uneven ground that one smears far beyond the mask, and the model goes on with the smear. On a floor of boards the error rose from 0.23 to 0.69.
 - PyPatchMatch is not taken into the desk: without a model it loses joints and the light in large places.
 - The published Core ML build of the model (half precision) is right on the graphics chip, within 0.9 of 255 on average. On the Neural Engine it drew nonsense on two of three pictures, and its larger form, 1024 pixels, was off by 3 to 10 and once gave no numbers.
   So it is not used, and a picture that does not fit its rim counts as no answer.
 
 **Known and left open.**
-- The shadow or the mirror image that lies outside of the mask stays, and the model carries it on into the place.
+- The shadow or the mirror image that lies outside of the mask stays, and the model carries it on into the place. On uneven ground somebody has to give the ground of a shadow its light back before this is called.
 - A long place over moss and weeds stays visible as a dark, grainy band. In a large place the finest pattern (stitches, single boards far enlarged) is soft when looked at in full size.
 - Fifteen photos, one to three of each kind. Sand, water, print, shelves, people behind the thing, and places over 13 % of the photo were not tried.

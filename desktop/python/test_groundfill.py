@@ -42,6 +42,19 @@ def boards_go_on(view, hole):
     return np.where(hole[..., None], made, view).astype(np.float32)
 
 
+def answered(tool, args, pictures):
+    """The app's answer with that network behind it."""
+    view, = pictures
+    made = np.clip(boards_go_on(view[..., :3], view[..., 3] == 0), 0, 255).astype(np.uint8)
+    return {'why': None}, [np.dstack([made, np.full((SEES, SEES), 255, np.uint8)]).tobytes()]
+
+
+def cable(shape):
+    place = np.zeros(shape[:2], np.uint8)
+    cv2.line(place, (0, 350), (1099, 420), 1, 14)
+    return place
+
+
 def grain_in(photo, where):
     light = photo[..., :3].astype(np.float32).mean(2)
     return float(np.abs(light - cv2.GaussianBlur(light, (0, 0), 2))[where].mean())
@@ -78,9 +91,7 @@ class GroundFill(unittest.TestCase):
         small = spot(self.photo.shape, (300, 500), (60, 80)) > 0
         made = grown(self.hidden[..., :3], small, boards_go_on)
         self.assertTrue((made[~small] == self.hidden[..., :3][~small]).all())
-        cable, views = np.zeros(self.photo.shape[:2], np.uint8), []
-        cv2.line(cable, (0, 350), (1099, 420), 1, 14)
-        cable = cable > 0
+        long_, views = cable(self.photo.shape) > 0, []
 
         def counted(view, hole):
             self.assertEqual((view.shape, hole.shape), ((SEES, SEES, 3), (SEES, SEES)))
@@ -88,11 +99,11 @@ class GroundFill(unittest.TestCase):
             views.append(1)
             return boards_go_on(view, hole)
         loud = self.photo[..., :3].copy()
-        loud[cable] = (250, 0, 250)
-        made = grown(loud, cable, counted)
+        loud[long_] = (250, 0, 250)
+        made = grown(loud, long_, counted)
         self.assertGreater(len(views), 2)
         self.assertFalse((made == (250, 0, 250)).all(2).any())
-        self.assertTrue((made[~cable] == loud[~cable]).all())
+        self.assertTrue((made[~long_] == loud[~long_]).all())
 
     def test_it_says_when_nothing_came_of_it(self):
         img, mask = self.hidden, self.place.astype(np.float32)
@@ -102,10 +113,8 @@ class GroundFill(unittest.TestCase):
 
         def draws(tool, args, pictures):
             self.assertEqual((tool, args), ('draw', {}))
-            view, = pictures
-            self.assertEqual(view.shape, (SEES, SEES, 4))
-            made = np.clip(boards_go_on(view[..., :3], view[..., 3] == 0), 0, 255).astype(np.uint8)
-            return {'why': None}, [np.dstack([made, np.full((SEES, SEES), 255, np.uint8)]).tobytes()]
+            self.assertEqual([one.shape for one in pictures], [(SEES, SEES, 4)])
+            return answered(tool, args, pictures)
         with app(draws):
             made = filled(img, mask)
             self.assertEqual(made.shape, img.shape)
@@ -124,6 +133,17 @@ class GroundFill(unittest.TestCase):
             self.assertIsNone(filled(img, mask))
         with app(mock.Mock(side_effect=RuntimeError('cg.draw did not work: There is no such tool.'))):
             self.assertIsNone(filled(img, mask))
+
+    def test_a_slow_network_is_not_waited_for_view_after_view(self):
+        now, views = [0.0], []
+
+        def slow(*call):
+            views.append(1)
+            now[0] += 15
+            return answered(*call)
+        with mock.patch.object(groundfill, 'asked', slow), mock.patch('time.monotonic', lambda: now[0]):
+            self.assertIsNone(filled(self.photo, cable(self.photo.shape).astype(np.float32)))
+        self.assertEqual(len(views), 2)
 
 
 if __name__ == '__main__':

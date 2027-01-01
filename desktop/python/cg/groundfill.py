@@ -2,6 +2,8 @@
 
 A network that the app runs beside the desk draws the place: it knows how lines, patterns and light go on, but it sees only 512 pixels each way, so a larger place comes
 back soft. There the photo's own fine detail is laid over it, as the app's large fill does (src/lib/fill/largeFill.ts, photoGrain.ts). Nothing outside of the place is touched."""
+import time
+
 import cv2
 import numpy as np
 
@@ -15,6 +17,8 @@ SEES = 512
 AROUND, WALK, HARDLY = 2, 5, 1.3
 """A place is seen whole with half its length of ground on every side. A long thin one is walked along, in windows five times as wide as it is thick, unless it is hardly longer than one."""
 MOST_VIEWS = 200
+LONGEST = 20
+"""Seconds. After that no other view is begun: one takes a tenth of a second, and whoever called has another way."""
 NONSENSE = 60
 """So many steps of 255 the mean color just inside the rim of a place may lie off that of the ground just outside."""
 MOST = 0.4
@@ -214,16 +218,22 @@ def _drawn_by_the_app(view, hole):
 
 
 def filled(img, mask):
-    """`img` RGBA, uint8; `mask` 0 to 1. The picture with that place filled, or None where nothing came of it: this Mac has no such network, it did not answer,
-    there is too little ground around, or the ground is see-through."""
+    """`img` RGBA, uint8, as it was before anything was filled: what an earlier filling smeared beside the place would be gone on with, too. `mask` 0 to 1.
+    The picture with that place filled, or None where nothing came of it: this Mac has no such network, it did not answer in time, there is too little ground around, or the ground is see-through."""
     place = cv2.dilate((mask >= GOES).astype(np.uint8), np.ones((2 * MORE + 1, 2 * MORE + 1), np.uint8)) > 0
     if not place.any():
         return None
     y0, y1, x0, x1 = _box(place)
     if img[max(0, y0 - LEAST):y1 + LEAST, max(0, x0 - LEAST):x1 + LEAST, 3].min() < 255:
         return None
+    began = time.monotonic()
+
+    def draw(view, hole):
+        if time.monotonic() - began > LONGEST:
+            raise RuntimeError('The network is too slow here.')
+        return _drawn_by_the_app(view, hole)
     try:
-        made = grown(img[..., :3], place, _drawn_by_the_app)
+        made = grown(img[..., :3], place, draw)
     except RuntimeError:
         return None
     return None if made is None else np.dstack([made, img[..., 3]])
