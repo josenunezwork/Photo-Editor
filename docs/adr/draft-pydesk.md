@@ -50,6 +50,7 @@ its `desktop:test` step and for the heavy tests: then a missing Python, or a mis
 - How Python comes to a person's Mac is not decided. For development `desktop/python/setup.sh` makes it, from pinned versions, in the person's cache folder.
 - Memory and disk are looked at four times a second, and once a second between two cells, so a program can be over a limit for a moment.
 - A program can still learn that a process of some number is there, its group, and how its program is signed; and the name of the person's account, which stands in the path of its own folder.
-- A table may hold formulas, and a layered file is known by how it begins: neither is searched for harm.
+- A PNG or WebP goes to the person only where it is that from its first byte to its last, and a table only where no cell calls a function or a command. The other kinds of picture, and layered files, are known by how they
+  begin. A real picture that is made to harm the program that opens it is not found. Making every picture anew would find it, and would cost quality, color profiles and time in each run.
 - Cells that read the clock do not give the same result again.
 - That there is no way out of the lock is not proven. The attempts that were made are tests (`pyDesk.test.ts`).
