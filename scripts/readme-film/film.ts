@@ -6,20 +6,20 @@ import { parseArgs } from 'node:util';
 
 import { requireDriveUrl, startDevServer } from '../drive/lib';
 import { planCut, pointerJumps, type Step, type TakeFrames } from './cut';
-import { filmIntro, makeIntro, stillIntro } from './intro';
+import { filmIntro, makeIntro } from './intro';
 import { drawReel, type Reel } from './reel';
 import { Stage } from './stage';
 import { CLIPS, STILLS, TAKES } from './takes';
 import type { Clip, Still, Take } from './takes/types';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const PAGE = { width: 1280, height: 800 };
+const PAGE = { width: 1440, height: 900 };
 const INTRO = 'intro';
 const USAGE = `Usage: npm run readme:film -- (--url URL | --serve dev) all                films all of it and cuts all of it; goes on when a part fails
        npm run readme:film -- (--url URL | --serve dev) take NAME...       films takes
        npm run readme:film -- (--url URL | --serve dev) rehearse NAME...   plays takes with a picture at each mark
        npm run readme:film -- (--url URL | --serve dev) still NAME...      takes still pictures
-       npm run readme:film -- cut NAME...                                 cuts clips from filmed takes; "${INTRO}" makes the opening
+       npm run readme:film -- cut NAME...                                 cuts clips from filmed takes; "${INTRO}" makes the opening of showcase.mp4
   --glance      cut: only the contact sheet, in a few seconds
   --part 12-20  cut: only these seconds, beside the contact sheet
   --out DIR     working folder (default .tmp/readme-film); a cut leaves sheet.jpg, moments of the clip, in its cut/NAME
@@ -46,6 +46,7 @@ async function onStage(options: Parameters<typeof Stage.open>[0], failed: string
     await work(stage);
   } catch (error) {
     problems.push(String(error));
+    await stage.film.end().catch(() => undefined);
     await stage.shot(failed).catch(() => undefined);
   }
   return [...problems, ...(await stage.close())];
@@ -108,14 +109,11 @@ async function cutClip(name: string, clip: Clip, { out, media }: Folders, only?:
   return `${made}${timeline.seconds.toFixed(1)} s in all; look at ${sheet}`;
 }
 
-async function makeOpening({ out, media }: Folders): Promise<string> {
-  const svg = join(media, `${INTRO}.svg`);
-  await makeIntro(out, svg, join(media, `${INTRO}-light.svg`));
-  const picture = join(out, INTRO, 'still.png');
-  await stillIntro(svg, picture);
-  ffmpeg(['-i', picture, '-c:v', 'libwebp', '-q:v', '92', join(media, `${INTRO}-still.webp`)]);
+async function makeOpening({ out }: Folders): Promise<string> {
+  const svg = join(out, `${INTRO}.svg`);
+  await makeIntro(out, svg);
   await filmIntro(out, svg);
-  return `${svg}, ${((await stat(svg)).size / 1024).toFixed(0)} kB, the same on a light ground, and its still`;
+  return `${svg}, drawn and filmed for the first and last seconds of showcase.mp4`;
 }
 
 async function part(name: string, work: () => Promise<string>, whole: boolean): Promise<boolean> {
@@ -134,18 +132,17 @@ async function filmAll(url: string, folders: Folders): Promise<string[]> {
   const run = async (name: string, work: () => Promise<string>): Promise<void> => { if (!(await part(name, work, false))) failed.push(name); };
   const readme = await readFile(join(ROOT, 'README.md'), 'utf8');
   const shown = new Set<string>();
-  for (const name of new Set(['showcase', 'hero', ...Object.keys(CLIPS)])) {
+  for (const name of new Set(['showcase', ...Object.keys(CLIPS)])) {
     if (readme.includes(CLIPS[name]!.file)) shown.add(name);
     else console.log(`clip ${name}: left out, because README.md does not show ${CLIPS[name]!.file}`);
   }
   const again: string[] = [];
   for (const name of new Set([...shown].flatMap((clip) => CLIPS[clip]!.segments.map((segment) => segment.take)))) {
     const take = TAKES[name];
-    if (take?.off !== undefined) console.log(`${name}: left out, because ${take.off}`);
-    else if (take && !(await part(name, () => recordTake(name, take, url, folders, false), false))) again.push(name);
+    if (take && !(await part(name, () => recordTake(name, take, url, folders, false), false))) again.push(name);
   }
   for (const name of again) await run(name, () => recordTake(name, TAKES[name]!, url, folders, false));
-  for (const [name, still] of Object.entries(STILLS)) await run(`still ${name}`, () => takeStill(name, still, url, folders));
+  for (const [name, still] of Object.entries(STILLS)) if (readme.includes(still.file)) await run(`still ${name}`, () => takeStill(name, still, url, folders));
   await run(INTRO, () => makeOpening(folders));
   for (const name of shown) {
     const clip = CLIPS[name]!, missing = [] as string[];

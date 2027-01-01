@@ -2,12 +2,15 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { runFolder } from '../replay';
+import { menu, noHints } from './hand';
 import type { Clip, Still, Take } from './types';
 
 export const takes: Record<string, Take> = {
   card: {
     scheme: 'dark', models: false, size: { width: 1440, height: 900 },
     prepare: async (s) => {
+      // Without the system's own dialog, Save puts the file into the downloads.
+      await s.page.evaluate(() => { Reflect.deleteProperty(window, 'showSaveFilePicker'); });
       const bytes = (await readFile(join(runFolder(), 'cards', 'lamp.psd'))).toString('base64');
       await s.page.evaluate((data) => {
         const dropped = new DataTransfer();
@@ -17,8 +20,8 @@ export const takes: Record<string, Take> = {
       await s.anchor('editor-document-ready').waitFor({ timeout: 60_000 });
       await s.goto('editor', { ask: 'closed', workspace: 'pro' });
       await s.idle();
-      await s.key('v');
-      await s.hover({ x: 700, y: 760 }, 0);
+      await noHints(s);
+      await s.hover({ x: 700, y: 860 }, 0);
       await s.tidy();
       await s.pause(600);
     },
@@ -35,11 +38,12 @@ export const takes: Record<string, Take> = {
       await s.key('Meta+Enter');
       await s.mark('typed');
       await s.pause(500);
-      await s.key('v');
-      await s.pause(400);
-      await s.drag([await s.photo(0.5, 0.45), await s.photo(0.5, 0.42), await s.photo(0.5, 0.4)], 900);
-      await s.mark('moved');
       await s.click(s.role('button', /^Hand/), 600);
+      await s.mark('save');
+      await menu(s, 'File', /^Save to Projects/);
+      await s.pause(1200);
+      await s.mark('saved');
+      await s.hover({ x: 300, y: 790 }, 600);
       await s.pause(2000);
     },
   },
@@ -48,5 +52,9 @@ export const takes: Record<string, Take> = {
 export const stills: Record<string, Still> = {};
 
 export const clips: Record<string, Clip> = {
-  card: { file: 'clip-layers.webp', width: 1280, fps: 15, segments: [{ take: 'card', from: 'start+0.2', to: 'end' }] },
+  card: { file: 'clip-layers.webp', width: 1280, fps: 15, segments: [
+    { take: 'card', from: 'start+0.2', to: 'edit+0.1' },
+    { take: 'card', from: 'edit+0.2', to: 'save-0.2', view: { x: 240, y: 420, width: 700 } },
+    { take: 'card', from: 'save+0.3', to: 'end' },
+  ] },
 };

@@ -6,6 +6,7 @@ import type { ColorLabelId } from '@/driver/driverApi';
 import { driverAnchorSelector, type DriverAnchorId } from '@/driver/driverAnchors';
 import { easedPath, emptyRunEvents, launchDriveBrowser, Pointer, readSample, sliderTrackBox, type Box, type DriveBrowser, type DriveMouse, type RunEvents, type SeedFile } from '../drive/lib';
 import type { Step } from './cut';
+import { FilmClock, STEP } from './filmClock';
 import { seedLocalModels } from './models';
 import { readPhoto } from './photos';
 
@@ -23,28 +24,23 @@ export interface StageOptions {
 
 export type Target = Locator | { readonly x: number; readonly y: number };
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
 class Hand extends Pointer {
   readonly way: Step[] = [];
 
-  constructor(private readonly own: DriveMouse, start: { readonly x: number; readonly y: number }) {
-    super(own, undefined, start);
+  constructor(private readonly own: DriveMouse, private readonly film: FilmClock, start: { readonly x: number; readonly y: number }) {
+    super(own, film, start);
   }
 
   override async to(x: number, y: number, ms = 600): Promise<void> {
     if (ms <= 0) {
       await super.to(x, y, 0);
-      this.way.push({ t: Date.now() / 1000, x, y });
+      this.way.push({ t: this.film.now() / 1000, x, y });
       return;
     }
-    const path = easedPath({ x: this.x, y: this.y }, { x, y }, ms);
-    const start = Date.now();
-    for (let index = 0; index < path.length; index += 1) {
-      index = Math.min(path.length - 1, Math.max(index, Math.floor(((Date.now() - start) * path.length) / ms)));
-      await this.own.move(path[index]!.x, path[index]!.y);
-      this.way.push({ t: Date.now() / 1000, ...path[index]! });
-      await sleep(Math.max(0, start + (ms * (index + 1)) / path.length - Date.now()));
+    for (const point of easedPath({ x: this.x, y: this.y }, { x, y }, ms, Math.max(1, Math.round(ms / STEP)))) {
+      await this.own.move(point.x, point.y);
+      this.way.push({ t: this.film.now() / 1000, ...point });
+      await this.film.sleep(STEP);
     }
     this.x = x;
     this.y = y;
@@ -54,19 +50,22 @@ class Hand extends Pointer {
 export class Stage {
   readonly pointer: Hand;
   readonly page: Page;
+  readonly film: FilmClock;
   private readonly marks: { label: string; t: number; at?: Box }[] = [];
   private projectId = null as string | null;
   private shots = 0;
 
   private constructor(private readonly browser: DriveBrowser, private readonly events: RunEvents, readonly options: StageOptions) {
     this.page = browser.page;
-    this.pointer = new Hand(browser.page.mouse, { x: options.width * 0.5, y: options.height * 0.62 });
+    this.film = new FilmClock(browser.page);
+    this.pointer = new Hand(browser.page.mouse, this.film, { x: options.width * 0.5, y: options.height * 0.62 });
   }
 
   static async open(options: StageOptions): Promise<Stage> {
     const events = emptyRunEvents();
     const browser = await launchDriveBrowser({ width: options.width, height: options.height, scale: options.scale ?? 2, scheme: options.scheme, profile: null, cursor: true, headed: false, browser: 'chromium' }, events, new URL(options.url).origin, () => undefined);
     const stage = new Stage(browser, events, options);
+    await stage.film.install();
     if (options.isPlain) return stage;
     if (options.models) await seedLocalModels(stage.page, new URL(options.url).origin);
     await stage.page.goto(options.url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -119,27 +118,25 @@ export class Stage {
   }
 
   async record(): Promise<void> {
-    if (!this.options.rehearse) await this.browser.drivePage.startScreencast(join(this.options.outDir, 'frames'));
+    if (!this.options.rehearse) await this.film.start(join(this.options.outDir, 'frames'));
     await this.mark('start');
   }
 
   async stop(): Promise<void> {
     await this.mark('end');
-    // The screencast sends a frame only when the page changes; move the mouse by 1 px to flush the final state.
-    await this.page.mouse.move(this.pointer.x + 1, this.pointer.y);
-    await sleep(300);
-    if (!this.options.rehearse) await this.browser.drivePage.stopScreencast(this.marks);
+    await this.film.sleep(STEP * 2);
+    if (!this.options.rehearse) await this.film.stop(join(this.options.outDir, 'frames'), this.marks);
   }
 
   async mark(label: string, at?: Box): Promise<void> {
-    this.marks.push({ label, t: Date.now() / 1000, ...(at && { at }) });
+    this.marks.push({ label, t: this.film.now() / 1000, ...(at && { at }) });
     if (this.options.rehearse) await this.shot(label);
   }
 
   async still(path: string): Promise<void> {
     await this.pointer.to(this.options.width - 1, this.options.height - 1, 0);
     await this.page.evaluate(() => { document.getElementById('__drive-cursor')?.remove(); });
-    await sleep(800);
+    await this.film.sleep(800);
     await this.browser.drivePage.screenshot(path, null);
   }
 
@@ -181,6 +178,17 @@ export class Stage {
     return { x: box.x + box.width * (at.fx ?? 0.5), y: box.y + box.height * (at.fy ?? 0.5) };
   }
 
+  /** Where a target rests, once nothing moves it any more. */
+  async rest(target: Locator): Promise<{ x: number; y: number }> {
+    for (let last = await this.point(target), same = 0; ;) {
+      await this.pause(100);
+      const now = await this.point(target);
+      same = Math.hypot(now.x - last.x, now.y - last.y) < 0.5 ? same + 1 : 0;
+      if (same === 3) return now;
+      last = now;
+    }
+  }
+
   async hover(target: Target, ms = 700, at?: { fx?: number; fy?: number }): Promise<void> {
     const point = await this.point(target, at);
     await this.pointer.to(point.x, point.y, ms);
@@ -189,7 +197,7 @@ export class Stage {
   async click(target: Target, ms = 700, at?: { fx?: number; fy?: number }): Promise<void> {
     if (!('x' in target)) {
       await target.waitFor({ state: 'visible', timeout: 60_000 });
-      for (let wait = 0; wait < 600 && !(await target.isEnabled()); wait += 1) await sleep(100);
+      for (let wait = 0; wait < 600 && !(await target.isEnabled()); wait += 1) await this.film.sleep(100);
     }
     const point = await this.point(target, at);
     await this.pointer.click(point.x, point.y, { ms });
@@ -198,7 +206,7 @@ export class Stage {
   async doubleClick(target: Target, ms = 700): Promise<void> {
     const point = await this.point(target);
     await this.pointer.to(point.x, point.y, ms);
-    await sleep(120);
+    await this.film.sleep(120);
     await this.page.mouse.dblclick(point.x, point.y, { delay: 40 });
   }
 
@@ -227,7 +235,7 @@ export class Stage {
   async type(text: string, perChar = 65): Promise<void> {
     for (const char of text) {
       await this.page.keyboard.type(char);
-      await sleep(perChar);
+      await this.film.sleep(perChar);
     }
   }
 
@@ -236,14 +244,6 @@ export class Stage {
   }
 
   async pause(ms: number): Promise<void> {
-    const until = Date.now() + ms;
-    while (until - Date.now() > 500) {
-      await sleep(400);
-      await this.page.evaluate(() => {
-        const pixel = document.getElementById('__film-pixel') ?? document.documentElement.appendChild(Object.assign(document.createElement('i'), { id: '__film-pixel' }));
-        pixel.style.cssText = `position:fixed;left:0;top:0;width:${pixel.style.width === '1px' ? 2 : 1}px;height:1px;background:rgba(127,127,127,.02);pointer-events:none;z-index:2147483645`;
-      });
-    }
-    await sleep(Math.max(0, until - Date.now()));
+    await this.film.sleep(ms);
   }
 }

@@ -14,8 +14,6 @@ const opening: readonly WishScene[] = [
 ];
 
 export const takes: Record<string, Take> = {
-  'run-dog': replay('dog', 1, 1),
-  'run-shoe': replay('shoe', 1, 1),
   'run-set': replay('set', 3, 3),
   'run-cards': replay('cards', 3, 3),
   opening: {
@@ -30,8 +28,6 @@ export const stills: Record<string, Still> = {};
 const whole = (take: string) => [{ take, from: 'start+0.2', to: 'end' }];
 
 export const clips: Record<string, Clip> = {
-  'say-dog': { file: 'clip-say-dog.webp', width: 1280, fps: 12, segments: whole('run-dog') },
-  'say-shoe': { file: 'clip-say-shoe.webp', width: 1280, fps: 12, segments: whole('run-shoe') },
   folder: { file: 'clip-folder.webp', width: 1280, fps: 12, segments: whole('run-set') },
   // The opening of the README: two wishes, each with its photo and its picture.
   opening: { file: 'hero-said.webp', width: 1280, fps: 15, quality: 90, segments: whole('opening') },

@@ -2,14 +2,14 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [intro, work, out, scheme] = process.argv.slice(2);
+const [intro, work, out] = process.argv.slice(2);
 if (!out) throw new Error('Give the intro folder, the work folder and the .svg to write.');
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const here = dirname(fileURLToPath(import.meta.url));
 const icons = json(join(here, '../icons.json')), shapes = json(join(here, 'shapes.json')), brand = json(join(intro, 'brand.json'));
 const drawnName = readFileSync(join(here, 'name.svg'), 'utf8');
 if (!drawnName.includes(`aria-label="${brand.name}"`)) throw new Error(`intro/name.svg does not say ${brand.name}: it has to be drawn anew.`);
-const LOOK = scheme === 'light' ? { ground: '#f5f5f7', ink: '#0b0b0c', quiet: '#5c5c61' } : { ground: '#0b0b0c', ink: '#fff', quiet: '#a1a1a6' };
+const LOOK = { ground: '#0b0b0c', ink: '#fff', quiet: '#a1a1a6' };
 const CORAL = '#ff6a5c';
 
 const LOOP = 17;
@@ -25,7 +25,7 @@ const STORY = [
 ];
 const BRUSH = STORY[0], SHOP = STORY.at(-1);
 const SENTENCE = 'make it blue';
-const PRODUCTS = ['backpack', 'bottle', 'mug', 'runner', 'headphones', 'candle', 'sneaker'];
+const PRODUCTS = ['bowl', 'bottle', 'runner', 'headphones'];
 
 const W = 1280, H = 640, MID = W / 2;
 const FRAME = { x: 190, y: 40, w: 900, h: 560, r: 16 };
@@ -187,7 +187,9 @@ STORY.forEach(({ icon: name }, i) => {
   const face = `${tile(CELL.size)}${icon(name, 122, '#e5e5ea')}`;
   const pressed = i ? '' : `<g ${move({ opacity: [[0, 0], [0.7, 0, OUT], [0.86, 1], [2.2, 1], [2.3, 0]] })} opacity="0">${tile(CELL.size, '#fff', 0.35)}<g ${move({ visibility: during([0, BRUSH.start + 0.1]) })}>${icon(name, 122, '#0b0b0c')}</g></g>`;
   const front = isBag ? '' : (() => {
-    const product = PRODUCTS[i], before = ['headphones', 'sneaker'].includes(product) ? '' : product, side = CELL.size, h = side / 2, wipe = 15.26 + ((i % 4) + (i > 3 ? 0.5 : 0)) * 0.06;
+    const product = PRODUCTS[i];
+    if (!product) return face;
+    const before = product === 'headphones' ? '' : product, side = CELL.size, h = side / 2, wipe = 15.26 + ((i % 4) + (i > 3 ? 0.5 : 0)) * 0.06;
     const white = `<rect x="${-h}" y="${-h}" width="${side}" height="${side}" fill="#fff"/>${picture(`${product}-white`, `w${i}`, -h, -h, side, side)}`;
     if (!before) return `<g clip-path="url(#tileclip)">${white}</g>`;
     defs.push(`<clipPath id="wipe${i}"><path d="M0 0">${smil('d', wipe, wipe + 0.34, (t) => { const k = easeBoth(span(t, wipe, wipe + 0.34)), e = lerp(-h - 60, h + 60, k); return line([[-h - 90, -h], [e + 50, -h], [e - 50, h], [-h - 90, h]], 'Z'); })}</path></clipPath>`);
