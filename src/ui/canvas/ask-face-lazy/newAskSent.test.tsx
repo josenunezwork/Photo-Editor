@@ -157,6 +157,8 @@ it('goes on with what a press in the box has begun: it is sent once, and never a
   useProgramBoxWindow.setState({ isNew: false, open: false });
   const ahead = await lookAhead({} as never, null, new AbortController().signal);
   expect(ahead?.says).toMatch(/^Sends your words.* to Claude\. It uses your Claude plan/u);
+  // The photo tools are not there in this one, and a result that looks wrong goes back to the writer all the same.
+  expect(ahead?.says).toMatch(/and of the result/u);
   beforeAsk();
   act(() => { openProgramForWish('Paint the wall', null, ahead!.begin('Paint the wall')); });
   expect(useProgramBoxWindow.getState().isAlive).toBe(true);
