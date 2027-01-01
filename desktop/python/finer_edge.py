@@ -30,10 +30,9 @@ LAP, MOST_PIXELS = 192, 24e6
 """How far the squares of the second network overlap; and a larger photo is worked on in a copy of this size, or it would take more memory than a Mac has to give."""
 CHOICE, LOOK, SHARP = 1600, 0.002, 0.0025
 """The choice between the mask's edge and the new one is made in a copy of at most this side; how near it looks; and how wide a sharp edge may be."""
-AGREED, MEANT = 0.5, 0.15
+AGREED = 0.5
 """The first network has to see this much of what the mask has, else it looks at something else. In 23 photos it saw nine tenths and more; where the mask had taken a
-rock beside the animal along, two thirds. And thick openings in the midst of the mask may make up this much of the thing: more is another opinion of what the thing is,
-and that the mask says. Real openings made up 0.07 and less; the pale keys of a dark remote control, taken for openings, 0.32."""
+rock beside the animal along, two thirds."""
 
 MEAN, SPREAD = np.array((0.485, 0.456, 0.406), np.float32), np.array((0.229, 0.224, 0.225), np.float32)
 
@@ -82,14 +81,9 @@ def _without_thin(cover, radius):
     return cv2.resize(cv2.morphologyEx(small, cv2.MORPH_OPEN, _round(radius / by)), cover.shape[::-1], interpolation=cv2.INTER_LINEAR)
 
 
-def _parts(cover, gap):
-    """A number for each part that hangs together. A hair may be broken by a pixel or two."""
-    return cv2.connectedComponents(cv2.dilate((cover > 0.08).astype(np.uint8), _round(gap)), connectivity=8)[1]
-
-
 def _hanging_on(cover, thing, gap):
-    """False for what does not hang together with the thing."""
-    label = _parts(cover, gap)
+    """False for what does not hang together with the thing. A hair may be broken by a pixel or two."""
+    _, label = cv2.connectedComponents(cv2.dilate((cover > 0.08).astype(np.uint8), _round(gap)), connectivity=8)
     own = np.unique(label[thing & (cover > 0.5)])
     return np.isin(label, own[own > 0])
 
@@ -180,19 +174,10 @@ def joined(fine, cover, band, side):
     return made.astype(np.float32)
 
 
-def _slope(cover):
-    return np.hypot(cv2.Sobel(cover, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(cover, cv2.CV_32F, 0, 1, ksize=3)) / 8
-
-
 def _ramp(cover, around):
     """How many pixels wide the way from nothing to all is around each pixel. A place that is half clear all over has a very wide one."""
-    return 6 * _blurred(cover * (1 - cover), around) / (_blurred(_slope(cover), around) + 2e-3)
-
-
-def _color_of(photo, where, far):
-    """The mean color of these pixels around each place, and how large a share of the place they are. Where none is near it is the mean of them all."""
-    share, mean = _blurred(where, far), photo[where].mean(0) if where.any() else (0, 0, 0)
-    return np.dstack([(_blurred(one * where, far) + 1e-4 * all_) / (share + 1e-4) for one, all_ in zip(cv2.split(photo), mean)]), share
+    slope = np.hypot(cv2.Sobel(cover, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(cover, cv2.CV_32F, 0, 1, ksize=3)) / 8
+    return 6 * _blurred(cover * (1 - cover), around) / (_blurred(slope, around) + 2e-3)
 
 
 def _unfollowed(photo, cover, near):
@@ -209,7 +194,7 @@ def _unfollowed(photo, cover, near):
 def _pieces(mask, made, like, thin, furry, after, sharp):
     """What the networks take away or add in a thick piece is judged as a whole, or half a piece of ground would stay. -> where such a piece is taken, where it is refused,
     and where it is refused whatever its neighbors say, 0 to 1. What is half clear hair by hair is no piece."""
-    words, inside = np.zeros((3, *mask.shape), np.float32), mask >= 0.5
+    words = np.zeros((3, *mask.shape), np.float32)
     for sign in (-1, 1):
         change, settled = (made - mask) * sign, made < 0.25 if sign < 0 else made > 0.8
         core = _solid(change > 0.25, sharp)
@@ -231,9 +216,6 @@ def _pieces(mask, made, like, thin, furry, after, sharp):
         # A gap that shows the ground is never filled.
         never = ~good if sign > 0 else np.zeros(count, bool)
         good &= is_clear
-        midst = good & (ndimage.minimum(_far_from(~inside), label, np.arange(count)) > 2 * sharp) & (sign < 0)
-        if size[midst].sum() > MEANT * inside.sum():
-            never, good = never | midst, good & ~midst
         # A soft piece runs out slowly: its faint end goes with it.
         _, name = cv2.connectedComponents((core | _solid((change > 0.03) & settled, sharp)).astype(np.uint8), connectivity=8)
         whole = np.isin(name, np.unique(name[core]))
@@ -272,10 +254,6 @@ def chosen(photo, mask, made):
     far = NEIGHBORS * side
     shows = np.maximum(_step(_blurred(gone * like, far) / (_blurred(gone, far) + 1e-3), (0.55, 0.7)), 1 - _step(_far_from(~inside), (0.02 * side, 0.03 * side)))
     fur = _step(furry, (0.1, 0.25)) * (1 - _step(after, (0.5, 0.7))) * is_ground * some * shows
-    # A whole stretch that is half clear, where the thing has nearly the ground's color, is a network in doubt: a white wire on white, and no hair.
-    sure, ground = (mask > 0.95) & (made > 0.95), (mask < 0.05) & (made < 0.05)
-    even, apart = over(half(made) * inside * (_slope(made) * near < 0.1)), np.abs(_color_of(photo, sure & (like < 0.5), 2 * wide)[0] - _color_of(photo, ground, wide)[0]).max(2)
-    fur *= 1 - _step(even, (0.2, 0.3)) * (1 - _step(apart, (25, 35)))
     follows = (1 - _step(after / (before + 0.02), (0.45, 0.65))) * holds * (1 - (1 - is_ground) * some) * shows
     # What was half clear and is not any more speaks for the new edge where there is one: away from it, hair before hair is half clear by right. It opens nothing that was solid.
     an_edge = _step(_blurred(made * made, 2 * near) - _blurred(made, 2 * near) ** 2, (0.01, 0.04))
@@ -284,14 +262,7 @@ def chosen(photo, mask, made):
     # A refused piece is one voice among its neighbors: alone it would stand out of an edge that runs on without it.
     taken, refused, never = _pieces(mask, made, like, thin, furry, after, sharp)
     take = _step(over(np.maximum.reduce([fur, follows, was_unsure]) * (1 - refused), 12 * near), (0.2, 0.8))
-    # A small opening closed in by the thing tells nothing where the thing itself shows the same color right beside: pale dots in a dark rim are no ground that shines through.
-    as_ground, opening = like > 0.7, _parts(1 - made, 1)
-    own, share = _color_of(photo, sure & as_ground, wide)
-    at, weight = opening.ravel(), (gone * as_ground).ravel()
-    share, *unlike = (np.bincount(at, weight * one.ravel()) / (np.bincount(at, weight) + 1e-6) for one in (share / (_blurred(sure, wide) + 1e-4), *cv2.split(own - photo)))
-    its_own = _step(share, (0.08, 0.12)) * (1 - _step(np.abs(unlike).max(0), (35, 50)))
-    its_own[np.unique(opening[~inside & (made < 0.5)])] = 0
-    return np.maximum(take * (1 - its_own[opening] * (made < mask)), taken) * (1 - never)
+    return np.maximum(take, taken) * (1 - never)
 
 
 def _may_change(mask, made, side):

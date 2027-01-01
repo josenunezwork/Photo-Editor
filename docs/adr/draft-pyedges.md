@@ -56,16 +56,15 @@ mask and 161 plainly worse. A place is a square of 2.5 %; plainly means that its
 | Hair is no piece: .15 of it is hairy, and it explains more than half | only 3,306 better | wool, a pelt, a dog |
 | Neighbors: taken from .2 on, all of it from .8 | 458 worse | pale fur, grass, wool |
 
-Three more came with the masks of the new cutter, later on the same day. Each was taken out in turn, and a made-up scene in the tests notices it.
-**They rest on few pictures: before they land, each needs three unlike ones.**
+Three more were tried with the masks of the new cutter, later on the same day, and are left out. Each had been made for one photo and looked right there, so each was tried on things of its own kind, drawn with a known cover: dots, lace and holes,
+pale keys and fields, pale wires, hair. None of them helped in three unlike ones. First 106 pictures with the new cutter's masks, then 72 masks whose openings had been closed by script, as the cutter before closed them. In brackets by how
+many pixels the sum of the errors changed.
 
-| Limit | What went wrong without it | What it must leave alone |
-|---|---|---|
-| A small opening that the thing closes in stays shut where the thing shows the same color right beside: .08 to .12 of what lies around, 35 to 50 of 255 apart at most | 21 pale dots in the rim of a turntable, the color of its ground | 58 real small openings in drawn things: the thing shows such a color beside none of them |
-| Thick openings in the midst of the thing make up .15 of it at most; beyond that they are another opinion of what the thing is | the pale keys of a dark remote control, .32 of it: an error of 58,504 pixels, and 621 with the limit | real openings, .07 and less: a colander, the ground between stalks, a strap, a motorcycle |
-| A stretch that is half clear all over, .2 to .3 of what changes, is no hair where the thing and its ground are 25 to 35 of 255 apart or less | white wires of a basket on white turned half clear, and a pale ribbon | drawn furs, over 120 apart; white fur on gray, 60 to 80 |
-
-In three other drawn things with large pale parts of their own, the keys of a calculator, a label and the cones of a speaker, the networks opened none, so the second limit had nothing to do there.
+| Left out | Made for | New cutter: better in | worse in | Closed openings: better in | worse in |
+|---|---|---|---|---|---|
+| A small opening stays shut where the thing shows the same color right beside it | 21 pale dots in the rim of a turntable | 1 (439): hair, no dots | none | 1 (146) | none |
+| Thick openings in the midst of the thing make up .15 of it at most | the pale keys of a remote control | 1 (57,883): the remote control itself; not a chessboard, a piano, a keyboard | none | none | 4 (374,733): a lattice, a chair, a pale chair, crochet |
+| A stretch that is half clear all over is no hair where the thing and its ground are nearly of one color | white wires of a basket on white | none | 2 (1,410): blond hair on beige, a pale cable | 3 (689) | 3 (547) |
 
 What speaks for the new edge was held against the same pictures: without the photo's word 3,945 places come out better, without hair 2,533; without the soft edge 506 slightly better ones are gone (a pouch on sand, a soft cup, a bottle on a
 beach), and without the half clear places the cracks in a lamp's shade, in a vase and in frayed cloth stay.
@@ -76,7 +75,7 @@ beach), and without the half clear places the cracks in a lamp's shade, in a vas
 - *Pictures that the rules had not seen:* 23 drawn ones with a known cover. The error, as the sum of the differences in thousands, goes from 386.5 to 258.4 with the rules that were built first and to 268.5 now; 1,043 places came out plainly
   worse, and 15 do now; 8 pictures were worse as a whole, and none is. The price: 2,821 places were plainly better, and 1,928 are. Of 20 real photos, sides mixed, 8 were better, 2 the same, 2 level or slightly worse and 4
   refused, and the others had come cut out. One of the two was a turntable with pale dots in its dark rim, some of which had opened. That was first called mended, and it was not: two versions of the rules had been held against one another,
-  and the 21 dots that were open in both stood in no list. They are shut by a rule of their own now (below).
+  and the 21 dots that were open in both stood in no list. They still fade: a rule of their own was left out (above).
 - *The seven photos of the trial,* with the mask of the app's stronger cutter. First the error in thousands, in brackets the cover that is lost of what is surely the thing:
 
 | | the mask | rules of the trial | now |
@@ -91,14 +90,14 @@ beach), and without the half clear places the cracks in a lamp's shade, in a vas
 
 - With the mask that `cg.cutout` has today, the same seven go from 134.7 to 61.2, 59.3 to 48.1, 94.1 to 20.0, 184.6 to 114.1 and 84.1 to 54.5. Two stay bad, 4096.7 to 4031.1 and 1118.5 to 904.9: that mask had lost the shawls and the green
   hair, and the networks do not bring back what the mask does not know.
-- *With the real masks of the new cutter,* 169 drawn pictures with a known cover, the error in thousands. First all of them, then without 5 pairs of glasses and a vase of clear glass: the new cutter fills what is clear, and an edge cannot mend that.
+- *With the real masks of the new cutter,* as it was that morning, 169 drawn pictures with a known cover, the error in thousands. First all of them, then without 5 pairs of glasses and a vase of clear glass: the new cutter fills what is clear, and an edge cannot mend that.
 
-| | the cutter before | and the edge | the new cutter | and the edge | and the three later limits |
-|---|---|---|---|---|---|
-| 169 pictures | 2,884 | 2,390 | 2,366 | 2,166 | 2,108 |
-| 163 without the glasses | 2,556 | 2,063 | 1,602 | 1,402 | 1,344 |
+| | the cutter before | and the edge | the new cutter | and the edge |
+|---|---|---|---|---|
+| 169 pictures | 2,884 | 2,390 | 2,366 | 2,166 |
+| 163 without the glasses | 2,556 | 2,063 | 1,602 | 1,402 |
 
-  On the new masks the edge is better in 96 pictures, level in 70 and worse in 3: the remote control, which the later limit mends, and slightly an electric guitar and a white carton on white. On a Mac with other work on it a new photo took the
+  On the new masks the edge is better in 96 pictures, level in 70 and worse in 3: the remote control, whose pale keys open, and slightly an electric guitar and a white carton on white. On a Mac with other work on it a new photo took the
   new cutter 5 to 7 s and the edge 2.5 to 3.1 s more at 2 megapixels, 8 and 3.6 s at 12, and 11 and 3.7 s at 24. They take turns, so the memory does not add up: 4.7 to 5.1 GB for the cutter alone, 4.8 GB for both, and 5.4 GB at 24 megapixels.
 - *White wire on a pale, a light gray and a gray ground,* 9 pixels thick: 84 % of its cover was left on the pale one, and all of it is now.
 - The app's own sample photos: on the lamp today's mask has a bite in the lower rim of the shade, and the networks close it. Four of eleven masks of the running shoe had lost the clear sole, and stay without it.
