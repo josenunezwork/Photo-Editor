@@ -16,8 +16,9 @@ LEAST, TIMES, ALIKE = 4, 2.5, 0.35
 FEW, MUCH = 6, 0.3
 """One line in ten ends by itself, so of fewer nothing is said. It shows where the lines differ in the place by such a share of themselves more than they do farther out."""
 
-_OUT, _IN = np.arange(2, 3 * DEEP + 3).astype(np.float64), -np.arange(2, DEEP + 2).astype(np.float64)
-_NEAR, _FAR, _ALL = np.arange(DEEP), np.arange(DEEP, 2 * DEEP), np.arange(DEEP)
+_OUT, _IN = np.arange(2, 2 * DEEP + 2).astype(np.float64), -np.arange(2, DEEP + 2).astype(np.float64)
+_NEAR, _FAR = np.arange(DEEP), np.arange(DEEP, 2 * DEEP)
+"""The pixels out of the rim, and into it, at which the bands are read; and which of them lie right outside, and farther out. In the place it is all of them, as many as right outside."""
 
 
 def _rims(place):
@@ -48,18 +49,17 @@ def _colors(img, line, out, offs):
 
 def _along(light, which, slope):
     """The mean light along lines of that slope, one for each point of the rim."""
-    at, out = np.arange(len(light)), 0
+    out = 0
     for k in which:
         low = int(np.floor(slope * _OUT[k]))
         share = np.float32(slope * _OUT[k] - low)
         out = out + np.roll(light[:, k], -low) * (1 - share) + np.roll(light[:, k], -low - 1) * share
-    return (out / len(which))[:, None].astype(np.float64), at
+    return (out / len(which))[:, None].astype(np.float64)
 
 
 def _stand(light, which, slope, wide):
     """By how much a line of that width stands out of both its sides, below 0 where it is darker; 0 where it lies between them."""
-    own, _ = _along(light, which, slope)
-    own, side = _evened(own, wide // 2)[:, 0], int(round(1.5 * wide)) + 1
+    own, side = _evened(_along(light, which, slope), wide // 2)[:, 0], int(round(1.5 * wide)) + 1
     one, other = own - np.roll(own, side), own - np.roll(own, -side)
     return np.where(one * other > 0, np.sign(one) * np.minimum(np.abs(one), np.abs(other)), 0)
 
@@ -78,7 +78,7 @@ def _lines(img, place):
     first, second, found = _NEAR[:DEEP // 2], _NEAR[DEEP // 2:], []
     for line, out in _rims(place):
         n, ground, inside = len(line), _colors(img, line, out, _OUT), _colors(img, line, out, _IN)
-        (beside, seen), (own, seen_in) = _at(place, line, out, _OUT[:2 * DEEP]), _at(place, line, out, _IN)
+        (beside, seen), (own, seen_in) = _at(place, line, out, _OUT), _at(place, line, out, _IN)
         is_free, best = ((beside == 0) & seen).all(axis=1) & ((own > 0) & seen_in).all(axis=1), np.zeros((n, 3))
         for slope in SLOPES:
             for wide in WIDTHS:
@@ -109,7 +109,7 @@ def _lines(img, place):
             near = read(ground, _OUT, _NEAR, slope)
             own = (near ** 2).sum()
             if apart <= ALIKE ** 2 * own:
-                found.append((*line[at], own, *(min(1.2, np.sqrt(off(*one) / own)) for one in ((inside, _IN, _ALL), (ground, _OUT, _FAR)))))
+                found.append((*line[at], own, *(min(1.2, np.sqrt(off(*one) / own)) for one in ((inside, _IN, _NEAR), (ground, _OUT, _FAR)))))
                 many += 1
     return np.array(found).reshape(-1, 5)
 
