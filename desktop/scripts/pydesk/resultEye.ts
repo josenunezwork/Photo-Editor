@@ -145,7 +145,7 @@ export async function openResultEye({ env, folder, photos: files, store, tools }
       for (const [n, file] of made.files.entries()) {
         const name = await lay(file, nameOf(made, n)), { said, views } = await glance(`result(${JSON.stringify(name)}, ${JSON.stringify(photoNames)}, ${JSON.stringify(made.goals)}, ${made.files.length}, ${JSON.stringify(wish)}, ${TURNS.test(made.code) ? 'True' : 'False'})`);
         seen.push(isRecord(said) && said.isPicture === true ? views[0]! : null);
-        if (!isRecord(said) || said.isPicture !== true) { facts.push(`result ${n + 1}, ${file.split('/').at(-1)!}, is a file that is not looked at`); sizes.push(null); continue; }
+        if (!isRecord(said) || said.isPicture !== true) { facts.push(`result ${n + 1} is a file that is not looked at; somebody named it ${JSON.stringify(file.split('/').at(-1)!)}`); sizes.push(null); continue; }
         const own = texts(said.facts), size = /^(\d+) wide, (\d+) high/u.exec(own[0] ?? '');
         sizes.push(size ? [Number(size[1]), Number(size[2])] : null);
         facts.push(...own.map((fact) => `result ${n + 1}: ${fact}`)); broken.push(...texts(said.broken));

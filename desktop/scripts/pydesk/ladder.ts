@@ -12,7 +12,7 @@ import type { HardOrEasy } from '@/lib/automation/askDesk/hardOrEasy';
 
 import type { DeskTools } from './deskToolsPort';
 import { goInOneGo, placeSaid, type GoRecord, type OneGoAsk, type OneGoEnd } from './oneGo';
-import { lookAtBoth, type Contender, type PickResult } from './pickResult';
+import { lookAtBoth, type Contender, type Picked, type PickResult } from './pickResult';
 import type { AskModel, Finding, Said } from './resultEye';
 
 /** From the small one to the top. */
@@ -48,10 +48,12 @@ export interface LadderStep {
   /** Why the next larger model was asked, or null. */
   readonly up: { readonly why: readonly StepUpWhy[]; readonly said: readonly string[] } | null;
 }
-/** `only`: no other step made anything. `passed`: nothing speaks against it. `code`: the others are empty, or the photo as it was. `look`: two looks at both took it. `later`: nothing told them apart, or nobody could, so the larger model's stands. */
+/** `only`: no other step made anything. `passed`: nothing speaks against it. `code`: the others are empty, or the photo as it was. `look`: looks at both took it. `later`: at least one comparison told nothing, and so the last one stands. */
 export type ChosenBy = 'only' | 'passed' | 'code' | 'look' | 'later';
+/** One comparison, in the order they were made. `better` as the looks said it; `took`: whose result went on from it. */
+export interface Compared { readonly earlier: Rung; readonly later: Rung; readonly better: Picked['better']; readonly took: Rung; readonly why: string }
 export interface Chosen {
-  readonly by: ChosenBy; readonly why: string;
+  readonly by: ChosenBy; readonly why: string; readonly compared: readonly Compared[];
   /** Who compared, or null. `looks`: answers to these questions; they are in the sums of the run and in those of no step. */
   readonly model: Rung | null; readonly looks: number; readonly seconds: number; readonly cents: number; readonly planCents: number;
 }
@@ -133,25 +135,30 @@ const toldUp = (steps: readonly Below[]): readonly Said[] => (steps.length ? [..
 
 interface Made extends Below { readonly ran: Ran }
 const contender = ({ model, ran: { end: { files }, record } }: Made): Contender => ({ name: model, files, goals: record.goals, code: programOf(record) });
-interface Choice { readonly made: Made; readonly by: ChosenBy; readonly why: string; /** For the person, of the results that were not taken, or of a choice that is not sure. */ readonly told: readonly string[] }
+interface Choice extends Pick<Chosen, 'by' | 'compared' | 'why'> { readonly made: Made; /** For the person, of the results that were not taken, or of a choice that is not sure. */ readonly told: readonly string[] }
 /**
  * Which result is handed over. Code decides only what it is sure of: an empty one never stands beside another. One that nothing speaks against stands. Of
  * those that are left and doubted a look takes the better one, from the last step down, so that there are at most two comparisons. It costs nothing where
  * the last step ended well.
  */
-async function choose(all: readonly Made[], compare: (earlier: Made, later: Made) => Promise<Awaited<ReturnType<PickResult>>>): Promise<Choice | null> {
+async function choose(all: readonly Made[], compare: (earlier: Made, later: Made) => Promise<Picked>): Promise<Choice | null> {
   const full = all.filter(({ ran }) => !isEmpty(ran)), left = full.length ? full : all.slice(-1), passed = left.findLast(({ ran }) => ran.end.end === 'done'), last = left.at(-1);
   if (!last) return null;
-  if (passed) return { made: passed, by: all.length > 1 ? 'passed' : 'only', why: 'Nothing was found against it.', told: [] };
+  if (passed) return { made: passed, by: all.length > 1 ? 'passed' : 'only', why: 'Nothing was found against it.', compared: [], told: [] };
   const empty = all.filter((one) => !left.includes(one)), saidOf = ({ model }: Made): string => `What ${NAMES[model]} made was empty, or the photo as it was.`, told = empty.filter((one) => all.indexOf(one) > all.indexOf(last)).map(saidOf);
   let made = last, by: ChosenBy = !empty.length ? 'only' : full.length ? 'code' : 'later', why = !empty.length ? 'No other step made anything.' : full.length ? empty.map(saidOf).join(' ') : 'Every result was empty, or the photo as it was.';
+  const compared: Compared[] = [];
   for (const earlier of left.slice(0, -1).reverse()) {
     const picked = await compare(earlier, made), names = `${NAMES[earlier.model]} and ${NAMES[made.model]}`;
     if (picked.better === 'split') told.push(`Of the results of ${names} nobody knows which is better, and that of ${NAMES[made.model]} was taken. ${picked.why}`);
-    if (picked.better === 'earlier') { told.push(`${NAMES[made.model]} was asked after ${NAMES[earlier.model]}, and a look at both took the older result: ${picked.why}`); made = earlier; }
-    by = picked.better === 'earlier' || picked.better === 'later' ? 'look' : 'later'; why = picked.better === 'same' ? `A look at the results of ${names} saw no difference that counts.` : picked.why;
+    if (picked.better === 'earlier') { told.push(`${NAMES[made.model]} was asked after ${NAMES[earlier.model]}, and a look at both took the older result: ${picked.why}`); }
+    const took = picked.better === 'earlier' ? earlier : made;
+    compared.push({ earlier: earlier.model, later: made.model, better: picked.better, took: took.model, why: picked.better === 'same' ? `A look at the results of ${names} saw no difference that counts.` : picked.why });
+    made = took;
   }
-  return { made, by, why, told };
+  // Only a look takes an older one; the last one it took where every look was clear.
+  if (compared.length) { by = made !== last || compared.every(({ better }) => better === 'later') ? 'look' : 'later'; why = compared.map((one) => one.why).join(' '); }
+  return { made, by, why, compared, told };
 }
 
 export async function climbLadder({ folder, looker, lookerOf, onStep = () => undefined, pick = lookAtBoth, planUsd = () => 0, redoFor, start: wanted, tools: given, writerOf, ...asked }: LadderAsk): Promise<LadderRan> {
@@ -230,7 +237,7 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
         return { better: 'split', why: signal.aborted ? 'The time was over before they were compared.' : 'Nobody could compare them.' };
       }
     });
-    if (choice) own.chosen = { by: choice.by, why: choice.why, model: pairs ? top : null, looks: heard.writer, seconds: inSeconds(pairs ? performance.now() - choosing : 0), cents: cents(answers.slice(answered).reduce((sum, { usd }) => sum + usd, 0)), planCents: cents(planUsd() - planBefore) };
+    if (choice) own.chosen = { by: choice.by, why: choice.why, compared: choice.compared, model: pairs ? top : null, looks: heard.writer, seconds: inSeconds(pairs ? performance.now() - choosing : 0), cents: cents(answers.slice(answered).reduce((sum, { usd }) => sum + usd, 0)), planCents: cents(planUsd() - planBefore) };
 
     const { at: where, ran = null } = choice?.made ?? last ?? { at: folder }, doubts = [...(choice?.told ?? []), ...more, own.lost ?? ''].filter(Boolean);
     const made = ran?.end ?? { end: 'refused', files: [], note: '', doubts: [], question: null } satisfies OneGoEnd;
