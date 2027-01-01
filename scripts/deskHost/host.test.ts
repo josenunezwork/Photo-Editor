@@ -188,6 +188,15 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
 
   it('says nothing in the name of its tools of what lies on the Mac that built it', () => { expect(readFileSync(shipped, 'utf8')).toMatch(/"desk tools [0-9a-f]{16}"/u); });
 
+  it('names no command that brings a model, for nobody runs one in the app', async () => {
+    expect(readFileSync(shipped, 'utf8')).not.toContain('npm run desk:models');
+    const host = start('bare', { bundle: shipped, env: { GIMPSHOP_MODEL_CACHE: join(home, 'none') } }), job = program("import numpy as np\nimg = cg.open('cup.jpg')\ncut = cg.cutout(img, mask=np.tile(np.clip(1.5 - 2 * np.abs(np.linspace(-1, 1, 60)), 0, 1), (40, 1)))\ncg.finish(cut, 'Cut out.')");
+    await begin(host, job);
+    await read(host, job);
+    const { printed } = JSON.parse(readFileSync(join(home, 'bare', job.id, 'cells/001.json'), 'utf8')) as { readonly printed: string };
+    expect([printed.includes('.soft has a finer rim'), printed.includes('npm run')]).toEqual([true, false]);
+  });
+
   it('asks the real tools of the command line, which are in the bundle', async () => {
     const host = start('real', { bundle: shipped }), job = program("img = cg.open('cup.jpg')\ncut = cg.cutout(img)\nprint(tuple(cut.box))\ncg.finish(cg.recolor(img, cut, '#2040c0'), 'Blue.')");
     await begin(host, job, CUT);

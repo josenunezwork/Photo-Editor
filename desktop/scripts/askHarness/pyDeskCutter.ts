@@ -20,7 +20,7 @@ import { freeMemory } from './freeMemory';
 import { keptMasks } from './keptMasks';
 import { restModels } from './largeModels';
 import { settledPieces, shared, type Settled } from './pyDeskPieces';
-import { canBringStrongCutter, isStrongCutterHere } from './strongCutterFiles';
+import { isStrongCutterHere } from './strongCutterFiles';
 
 /** So many bytes have to be free for SAM where nobody named a thing. */
 const ROOM_FOR_SAM = 12 * 2 ** 30;
@@ -31,7 +31,7 @@ const LARGE = 0.03, TOLD = 4;
 /** From so many pixels on a photo itself takes gigabytes, here and in Python: the models give theirs back before the program goes on. They come again in a second or two. */
 const LARGE_PHOTO = 24_000_000;
 const SMALLER = 'It was made with the smaller cut-out model, for the stronger one did not answer this time.', ALONE = 'It was made without the finder that goes by words, for that one did not answer this time: a part of it may be missing.';
-const NOBODY_LOOKED = 'Nobody looked for a part that may be missing: that takes 12 GB of free memory.', BETTER = 'With the stronger cut-out model of the app such a cut often comes out better: `npm run desk:models` brings it to this Mac.';
+const NOBODY_LOOKED = 'Nobody looked for a part that may be missing: that takes 12 GB of free memory.';
 
 type Find = (photo: Pixels, signal: AbortSignal) => Promise<Uint8Array>;
 export interface CutAsked {
@@ -111,7 +111,7 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
   /** `alike`: what is still said of it where a third one sees the same thing. */
   const done = ({ cover, cut, doubt, isAlone, isRefused, isUsual }: One, beside = PLAIN, alike = beside, isSettled = false): DeskCut => {
     const isSmaller = isBroken && isUsual, own = cut?.ok ? cut : null;
-    const said = (its: Judged | null, words: string, { isGood, more }: Beside): Said => { const isSure = isGood(its); return { doubt: [isSmaller ? SMALLER : '', isAlone ? ALONE : '', words, ...more, !isSure && !isBroken && canBringStrongCutter && !isStrongCutterHere() ? BETTER : ''].filter(Boolean).join(' '), isSure: isSure && !isSmaller && !isAlone }; };
+    const said = (its: Judged | null, words: string, { isGood, more }: Beside): Said => ({ doubt: [isSmaller ? SMALLER : '', isAlone ? ALONE : '', words, ...more].filter(Boolean).join(' '), isSure: isGood(its) && !isSmaller && !isAlone });
     const again = (judge: typeof redrawn, its: Beside): Said => { const anew = own && judge(own); return said(anew, anew ? anew.say.filter((one) => !SAM_HINTS.has(one)).join(' ') : doubt, its); };
     return { cover, made: cut, ...said(own, doubt, beside), anew: { redrawn: again(redrawn, beside), seenAlike: again(seenAlike, alike), isSettled }, isRefused, isPassing: isBroken || isAlone };
   };
@@ -134,7 +134,7 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
       const isLooked = sam !== null && await hasRoom(), one = only(await byUsual(photo, asked, isLooked ? sam : null, signal));
       return sam && !isLooked ? { ...done(one, { more: [NOBODY_LOOKED], isGood: () => false }, PLAIN), isPassing: true } : done(one);
     }
-    const settle = (one: One, other: One | null): Settled => (other ? settledPieces(photo, one.cover, other.cover) : { cover: one.cover, taken: [], open: [], print: null, beside: [] });
+    const lit = [first, second].flatMap((one) => (one?.cut?.ok ? one.cut.lit ?? [] : [])), settle = (one: One, other: One | null): Settled => (other ? settledPieces(photo, one.cover, other.cover, lit) : { cover: one.cover, taken: [], open: [], print: null, beside: [] });
     // The cut of the usual one takes over where the stronger one's is refused, and where that holds only a mark on the mug: it goes by what stands out most.
     const canTakeOver = second?.isRefused === false, found = canTakeOver && first.isRefused ? null : settle(first, second), print = canTakeOver && found ? found.print : null, isSwapped = canTakeOver && (!found || print !== null);
     const [own, other] = isSwapped ? [second, first] : [first, second], { beside, cover, open, taken } = found && !isSwapped ? found : settle(own, other);

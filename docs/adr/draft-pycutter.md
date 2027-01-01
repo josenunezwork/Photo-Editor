@@ -10,7 +10,12 @@ And on a crowded Mac the same photo and the same call gave another cut, called s
 - Where the app's stronger model (BiRefNet V2 lite) is on this Mac it looks first, in the hidden page of Electron that fills places too, and IS-Net looks behind it: each of the two loses parts that the other one has. Without the stronger one all works as it did, and the answer names the command that brings it.
 - `desktop/scripts/askHarness/pyDeskPieces.ts` settles by code what only one of the two has. A piece belongs to the thing where its outline has an edge in the photo and its colors are the thing's; a thing with an outline of its own stays out and is told. Where the first model saw only a mark on the mug, the cut is of the mug, and says so.
   A place that the thing shuts in, in the very color of the ground and with an edge of its own, is an opening, as the lenses of glasses are: it stays open and is told.
-- The colors of the ground open nothing that both models saw as solid. A white bar on white paper has the ground's color and is no gap. Only a small pocket between two tufts of fur, which stands out plainly from the fur round it, is opened all the same. In a thing of wire, a basket, a wheel or a chair of rods, one model is enough for that, and there the ground that it left in the corners between two wires is taken out pixel by pixel (`cutTool/wire.ts`).
+- **A pale face is told from the ground behind a ring by its light** (`cutTool/paleFaces.ts`). Both models take the middle of a plate with a dark rim, of a tray, a dial or a mirror for the ground, and neither their own doubt nor SAM's tells it from a true ring.
+  The photo mostly does. The shadow of a rim falls inside on the one side and outside on the other, so behind a true opening the ground right across the rim is as often darker as it is lighter. A face takes no shadow there: beside the ground it is lighter only. Where the ground's own light goes on behind the rim, only another hue shows a face; near a bright rim that is no sign, for the rim throws its color on the ground, too.
+  Such a face is filled, and the colors of the ground open nothing in it. Where neither model had seen it as solid, that is told with the place.
+  Where one opening is half of the thing or more and its light shows neither, as at a tray in the very color of the ground or a frame that lies flat on it, it stays open and is told with the place.
+- The colors of the ground open nothing that one of the two models saw as solid. A white bar on white paper, a white page or a white key has the ground's color and is no gap. Only a small pocket between two tufts of fur, which stands out plainly from the fur round it, is opened all the same, and an opening behind whose rim the ground's light goes on.
+  In a thing of wire, a basket, a wheel or a chair of rods, the ground that was left in the corners between two wires is taken out pixel by pixel (`cutTool/wire.ts`).
 - SAM is asked about a thing that nobody named only where the two leave a doubt and 12 GB are free. Else `.why` says that nobody looked for a part that may be missing.
 - **Silence is no answer.** What a model did not say is told in words, `.sure` is False, and such a cut is kept nowhere: not in the desk's store, not as a stage that is done, not among the cuts of a set. What broke off is asked once more.
 - Time limits count the work that the Mac could do, and not the waiting (`desktop/scripts/pydesk/workTime.ts`). By the clock none is ever more than twice as long: a page opens within 2 minutes at most, a look takes 40 seconds, a question to SAM 3 minutes with its start, a whole call 10. Stop ends the model at once.
@@ -21,7 +26,7 @@ And on a crowded Mac the same photo and the same call gave another cut, called s
 **What still may not happen.** Nothing is fetched by a call, nothing leaves the Mac, and nothing is paid. A lesser cut is never given out as the full one. Bytes that are not the model's are neither kept nor run.
 
 **What changed in the app's own cut-out.** Ask asks one finder, as before. Its cuts change where a small place of nearly the ground's color was opened though the finder had seen it as solid: that is now done only for the very hue of the ground with another color along most of its rim, so the brown foot of a mug on boards stays. Things of wire are cleaned as at the desk.
-The sentences about a piece that hangs free and about wire are told there, too. Cuts that sets had kept are made anew (`MADE_BY`).
+Pale faces are filled there, too, and the sentences about them, about a piece that hangs free and about wire are told. Cuts that sets had kept are made anew (`MADE_BY`).
 
 **What was measured.** All of it on one Mac (M5 Ultra, 96 GB), and no model was asked anything in words.
 
@@ -57,7 +62,8 @@ In one program each further photo takes 1 to 7 seconds, 30 where SAM is asked, t
 **What stays open.**
 - 48 megapixels take 4.4 GB and not under 4. What is left is the page of IS-Net (2.6 GB) and the photo itself. A switch of macOS for Node's memory (`MallocLargeCache=0`) takes half a gigabyte more off.
 - Glass and clear plastic keep their old ground, and so does one lens of a pair of gold glasses. That is told, but for one soft bottle. Lace, ferns, a colander and the links of a chain stay filled where the ground in their small holes is shaded, and nothing is said.
-- A pale part in the color of its ground that both models leave out is told only where a piece hangs free in it. A white plate in a dark rim is silent.
+- A pale middle whose light shows neither face nor ground stays open and is told: a tray whose floor has just the ground's light, a mirror that shows something darker. So are true frames that lie flat or hang close to their wall.
+- Pale fields side by side, as the keys of a keyboard, the squares of a chessboard or the panes of an album, have no ground right behind their rim, so their light is not read. Where both models take them for the ground, they are lost: told in most drawings, silent at a pale fence and at the stitches of a button and a strap.
 - Three of 36 drawn things of wire are still wrong and called sure, by little (68 to 69 of 100), and very thin right ones are often told, because the check of the rim finds no edge at a line of a few pixels.
 - A rim eaten by about three pixels, on a ground of nearly its color, is not told. Nor are fine hairs that were lost where both models agree.
 - A strip of pale tile can stay under a lamp's shade, and a ball that the photo cuts off at the bottom gets a small foot there.

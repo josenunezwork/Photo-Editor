@@ -76,14 +76,14 @@ it('opens no gap in a wire where its light has the color of the ground and the f
   expect([made.cover[80 * W + 104], made.cover[200 * W + 104], made.cover[200 * W + 256]]).toEqual([0, 255, 255]);
 });
 
-it('opens no white bar on white paper that two finders saw as solid, and opens it where there is only one of them', async () => {
+it('opens no white bar on white paper that one of two finders saw as solid, and opens it where there is only one finder', async () => {
   // A red block with a guard of white bars at its side, each with a dark line along both rims.
   const block: Is = (x, y) => x > 40 && x < 200 && y > 40 && y < 260, off = (at: number): number => Math.abs(at + 0.5), far: Is = (x, y) => x >= 200 && x < 332 && y > 84 && y < 216;
   const isBar: Is = (x, y) => far(x, y) && (off((y - 85) % 61 - 4) < 4 || off(x - 327) < 4), isWhite: Is = (x, y) => far(x, y) && (off((y - 85) % 61 - 4) < 2 && x < 328 || off(x - 327) < 2 && y > 88 && y < 212);
-  const helmet = blank(W, H), area = { left: 0, top: 0, right: W, bottom: H }, solid = Uint8Array.from({ length: W * H }, (_, p) => (block(p % W, Math.floor(p / W)) || isBar(p % W, Math.floor(p / W)) ? 255 : 0)), open = solid.map((value, p) => (isWhite(p % W, Math.floor(p / W)) ? 0 : value));
+  const helmet = blank(W, H), area = { left: 0, top: 0, right: W, bottom: H }, seen = (white: number): Uint8Array => Uint8Array.from({ length: W * H }, (_, p) => { const x = p % W, y = Math.floor(p / W); return isWhite(x, y) ? white : block(x, y) || isBar(x, y) ? 255 : 0; }), open = seen(0), solid = seen(255), half = seen(170);
   for (let p = 0; p < W * H; p += 1) { const x = p % W, y = Math.floor(p / W); helmet.data.set(block(x, y) ? [170, 40 + (x + y) % 6, 40, 255] : isBar(x, y) && !isWhite(x, y) ? [96, 96, 96, 255] : [248, 248, 248, 255], p * 4); }
-  const barOf = async (other: Finish['other']): Promise<number> => { const how: Finish = { photo: helmet, thing: 'the helmet', asked: { left: 30, top: 30, right: 340, bottom: 270 }, one: { area, cover: solid, grid: W, loose: 0 }, agrees: 1, by: 'finder', cover: solid, other }; return (await settled(finished(how)!, how, [], null, finished, signal)).cover[150 * W + 260]!; };
-  expect([await barOf(null), await barOf({ area, cover: open }), await barOf({ area, cover: open, saw: { area, cover: solid } })]).toEqual([0, 0, 255]);
+  const barOf = async (cover: Uint8Array, other: Finish['other']): Promise<number> => { const how: Finish = { photo: helmet, thing: 'the helmet', asked: { left: 30, top: 30, right: 340, bottom: 270 }, one: { area, cover, grid: W, loose: 0 }, agrees: 1, by: 'finder', cover, other }; return (await settled(finished(how)!, how, [], null, finished, signal)).cover[150 * W + 260]!; };
+  expect([await barOf(solid, null), await barOf(solid, { area, cover: open }), await barOf(half, { area, cover: open }), await barOf(half, { area, cover: open, saw: { area, cover: solid } })]).toEqual([0, 255, 0, 170]);
 });
 
 it('tells what the first of two finders saw, before the colors of the ground opened anything', async () => {

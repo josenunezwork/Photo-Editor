@@ -15,8 +15,9 @@ IMG = np.full((4, 6, 4), 255, np.uint8)
 
 class ByWords(unittest.TestCase):
     def answering(self, value, *masks):
-        desk = mock.Mock()
-        desk.call.return_value = ({'ok': True, 'value': value}, [(one * 255).astype(np.uint8).tobytes() for one in masks])
+        desk, said = mock.Mock(), ({'ok': True, 'value': value}, [(one * 255).astype(np.uint8).tobytes() for one in masks])
+        # Nobody here draws an edge anew.
+        desk.call.side_effect = lambda tool, *_: ({'ok': False, 'why': 'No networks.'}, []) if tool == 'edge' else said
         return mock.patch.object(link, 'desk', desk)
 
     def test_without_a_finder_nothing_is_given_in_its_place(self):
@@ -39,6 +40,14 @@ class ByWords(unittest.TestCase):
             told = [one for call in tell.call_args_list for one in call.args[1] if one.check == 'parts']
             self.assertEqual((bool(told), any(one.is_certain for one in told), 'left out' in said.getvalue()), (bool(words), False, bool(words)))
             self.assertEqual('left out' in made.why, bool(words))
+
+    def test_a_mac_with_the_smaller_model_alone_hears_of_the_other_one_once_and_apart_from_the_doubt(self):
+        lacks = 'Here is only the smaller one, and this command brings the other.'
+        with self.answering({'sure': False, 'why': 'Give a closer box.', 'lacks': lacks}, mug()), contextlib.redirect_stdout(io.StringIO()) as said:
+            first, _ = (cg.cutout(photo(ground(), mug()), box=(0, 0, 40, 40)) for _ in range(2))
+        self.assertEqual(said.getvalue().count(lacks), 1)
+        self.assertIn('Give a closer box.', first.why)
+        self.assertNotIn(lacks, first.why)
 
     def test_what_is_read_off_a_view_comes_in_pixels_and_pixels_are_not_taken_for_it(self):
         img = np.zeros((1600, 1280, 4), np.uint8)

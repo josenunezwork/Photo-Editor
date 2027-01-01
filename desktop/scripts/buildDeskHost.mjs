@@ -25,12 +25,13 @@ const TOOLS = 'desktop/scripts/askHarness/pyDeskTools.ts', TOOLS_NAME = 'desktop
 /** Modules of a shell, and what stands for them: the host opens no box itself but asks the app for one (boxWords.ts), and no photo is opened by our own decoders. */
 const ANSWERED = {
   'desktop/scripts/askHarness/boxPort.ts': "export const openBox = () => Promise.reject(new Error('The desk host gets its boxes from the app.')), lacksBox = () => 'The desk host opens no page of its own.';",
+  'desktop/scripts/askHarness/fineEdge/edgeOffer.ts': 'export const isEdgeOffered = false;',
   'desktop/scripts/askHarness/wishFolder.ts': 'export const factsOf = () => null;',
   'scripts/cli/loopbackEgress.ts': "const no = () => { throw new Error('The desk host opens no browser.'); }; export const loopbackOnlyProxy = no, startEgressSink = no;",
 };
 /** The stronger cut-out model and the larger fill need a page of Electron for the graphics chip, and the host opens none: the processor cuts out, as before. The name of the tools says the same, whatever lies on the Mac that builds. */
 const STRONG_FILES = 'desktop/scripts/askHarness/strongCutterFiles.ts';
-ANSWERED[STRONG_FILES] = "export const isStrongCutterHere = () => false, canBringStrongCutter = false, strongCutterAt = () => { throw new Error('The desk host runs no model on the graphics chip.'); };";
+ANSWERED[STRONG_FILES] = "export const isStrongCutterHere = () => false, onlySmallerCutter = () => '', strongCutterAt = () => { throw new Error('The desk host runs no model on the graphics chip.'); };";
 /** The batch's way to read a few rare pictures in a browser. Here such a picture is one that cannot be read. */
 const BROWSER_WAY = 'scripts/marketplaceBatch/decode.ts', NO_BROWSER = "const no = () => { throw new Error('The desk host opens no browser.'); }; export const chromium = new Proxy({}, { get: no }), createServer = no;";
 const NETWORK = /^(?:node:)?(?:net|tls|http|https|http2|dgram|dns|dns\/promises|inspector|inspector\/promises|electron)$/u;

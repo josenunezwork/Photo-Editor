@@ -23,6 +23,7 @@ import { moreTools } from './pyDeskToolsMore';
 import { deskToolsName } from './pyDeskToolsName';
 import { wordTools } from './pyDeskWords';
 import type { FinderByWords } from './shellModels';
+import { onlySmallerCutter } from './strongCutterFiles';
 
 /** What SAM sees at most, and half of a mask. */
 const SEES = 1008, HALF = 128;
@@ -91,10 +92,10 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null, o
       }
       const asked: Box | undefined = box ? { left: box[0], top: box[1], right: box[2], bottom: box[3] } : (place && boxOf(place, photo.width, HALF)) ?? undefined;
       const cut = await cutter.cut(photo, { box: asked, thing: place && words, isNamed: words !== null }, signal);
-      const isOther = place !== null && shared(cut.cover, place).same < SAME, mask = isOther ? place! : cut.cover, at = boxOf(mask, photo.width, HALF);
-      if (!at) return { value: { box: null, sure: false, why: 'Nothing that stands out was found there.' }, masks: [] };
+      const isOther = place !== null && shared(cut.cover, place).same < SAME, mask = isOther ? place! : cut.cover, at = boxOf(mask, photo.width, HALF), lacks = onlySmallerCutter();
+      if (!at) return { value: { box: null, sure: false, why: 'Nothing that stands out was found there.', lacks }, masks: [] };
       const said = ({ doubt, isSure }: Pick<DeskCut, 'doubt' | 'isSure'>, edge: string): { readonly sure: boolean; readonly why: string } => ({ sure: isOther ? !edge && !doubted : isSure && !doubted, why: [doubted, isOther ? edge : doubt, cut.isRefused && !doubt && !isOther ? 'No clean cut was found.' : ''].filter(Boolean).join(' ') });
-      return { value: { box: placeOf(at), ...said(cut, 'Its edge is only as fine as the finder by words draws it.'), anew: { redrawn: said(cut.anew.redrawn, ''), seenAlike: said(cut.anew.seenAlike, ''), isSettled: cut.anew.isSettled && !isOther } }, masks: [mask], isPassing: cut.isPassing };
+      return { value: { box: placeOf(at), ...said(cut, 'Its edge is only as fine as the finder by words draws it.'), anew: { redrawn: said(cut.anew.redrawn, ''), seenAlike: said(cut.anew.seenAlike, ''), isSettled: cut.anew.isSettled && !isOther }, lacks }, masks: [mask], isPassing: cut.isPassing };
     },
   };
 }

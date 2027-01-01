@@ -50,13 +50,13 @@ it.each([
 });
 
 it('takes back what was said of the old rim once there is a new one, and keeps what speaks against the thing itself', () => {
-  const report: CutReport = { by: 'finder', box: { left: 0, top: 0, right: 9, bottom: 9 }, cutOff: [], touches: [], pieces: 1, loose: 0, holes: 0, unsureInside: 0, filled: 0, soft: 0.05, ragged: 1.2, rim: { bitten: 0.02, beyond: 0.02, open: 0.05, short: 0.05 }, isRimShared: false, isLeftOut: false, beside: 0, empty: { side: 'top', share: 0 }, past: { side: 'top', share: 0 }, agrees: 1, unclear: 0, unclearAt: [], foot: null, faint: 0, adrift: [], doubt: 0.5 };
+  const report: CutReport = { by: 'finder', box: { left: 0, top: 0, right: 9, bottom: 9 }, cutOff: [], touches: [], pieces: 1, loose: 0, holes: 0, unsureInside: 0, filled: 0, soft: 0.05, ragged: 1.2, rim: { bitten: 0.02, beyond: 0.02, open: 0.05, short: 0.05 }, isRimShared: false, isLeftOut: false, beside: 0, empty: { side: 'top', share: 0 }, past: { side: 'top', share: 0 }, agrees: 1, unclear: 0, unclearAt: [], refilled: [], either: [], foot: null, faint: 0, adrift: [], doubt: 0.5 };
   expect(redrawn({ report, thing: 'shoe' })).toMatchObject({ use: 'yes', say: [] });
   const still = redrawn({ report: { ...report, filled: 0.06, agrees: 0.9 }, thing: 'shoe' });
   expect([still.use, still.say.length, still.say.join(' ')]).toEqual(['look', 2, expect.stringMatching(/opening.* 90 %/u)]);
   // Whether what is solid is a hole is no question where a network sees the same thing. What is open may be a pale part all the same, and that two looks differ still is a question.
-  const open = { report: { ...report, filled: 0.06, faint: 0.6, unclear: 2, unclearAt: ['at the left'], adrift: ['at the top'], agrees: 0.9 }, thing: 'shoe' };
-  expect([redrawn(open).say.length, seenAlike(open).say]).toEqual([5, [expect.stringContaining('hangs free in an opening'), expect.stringContaining(' 90 %')]]);
+  const open = { report: { ...report, filled: 0.06, faint: 0.6, unclear: 2, unclearAt: ['at the left'], refilled: ['at the right'], adrift: ['at the top'], either: ['in the middle'], agrees: 0.9 }, thing: 'shoe' };
+  expect([redrawn(open).say.length, seenAlike(open).say]).toEqual([7, [expect.stringContaining('hangs free in an opening'), expect.stringContaining(' 90 %'), expect.stringContaining('It is open in the middle')]]);
   // A set has only the words of the report.
   const { say } = withRimShared(report, 'shoe');
   expect([say.length, saidOfRim(`The photo is small. ${say.join(' ')} ${still.say.join(' ')}`)]).toEqual([3, say]);

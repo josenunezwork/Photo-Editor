@@ -20,7 +20,7 @@ from .layout import in_it, seen_of
 from .odd import drawings, standing_apart
 from .pictures import GIVEN, LAYERED, PHOTOS, names_here, picture, read_picture, why_unreadable
 from .rounds import asked_in_rounds
-from .seeing import NothingFound, cut_along
+from .seeing import NothingFound, cut_along, said_if_soft
 from .told import WrongCall, told
 
 MOST_LETTERS = 700
@@ -169,7 +169,7 @@ class Photo:
     @property
     def cut(self):
         """What stands in it, as cg.cutout gives it."""
-        made = cut_along(self.img, self._edge(), True, '', False, False)
+        made = said_if_soft(cut_along(self.img, self._edge(), True, '', False, False))
         doubt = self._row and (self._row['why'] or self._row['doubt'])
         if doubt:
             made.ok, made.sure, made.why = False, False, ' '.join(filter(None, [f'{doubt.rstrip(".")}.', made.why]))

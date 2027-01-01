@@ -10,6 +10,7 @@ import { withRimShared } from '@/lib/automation/cutTool/cutReport';
 
 import { inTurn, type LargeModel } from '../largeModels';
 import { lacksRoom, NEEDS, thisMac, type Drawn, type EdgeHost } from './edgeHost';
+import { isEdgeOffered } from './edgeOffer';
 
 export interface FinerEdge {
   readonly mask: Uint8Array;
@@ -50,14 +51,14 @@ type Judged = ReturnType<typeof withRimShared>;
 /** A cut as it is judged once the networks drew its edge: by what it is, and no longer by how its old rim lay. `cg.cutout` looks at the new rim by itself. */
 export const redrawn = ({ report, thing }: Cut): Judged => withRimShared({ ...report, rim: { bitten: 0, beyond: 0, open: 0, short: 0 }, soft: 0, ragged: 0 }, thing);
 /** And where the network that looks at the whole thing sees the same one (`Drawn.isSame`): then nobody has to look whether what is solid is a hole. That what is open may be a pale part stays said, for the network takes such a part for the ground as well. */
-export const seenAlike = ({ report, thing }: Cut): Judged => redrawn({ report: { ...report, faint: 0, filled: 0, unclear: 0, unclearAt: [] }, thing });
+export const seenAlike = ({ report, thing }: Cut): Judged => redrawn({ report: { ...report, faint: 0, filled: 0, unclear: 0, unclearAt: [], refilled: [] }, thing });
 
 /** They come and go with each photo, so there is never anything to put to rest; and `drawIn` hears of the Stop by itself. */
 const NETWORKS: LargeModel = { rest: () => Promise.resolve(), end: () => undefined };
 /** `mask`: 0 to 255 for each pixel of `photo`; it says what the thing is. `isOwn`, `isSettled`: see `Undrawn`. Without `patience` it waits for no room. It rejects only where `signal` says so. */
 export async function finerEdge(photo: Pixels, mask: Uint8Array, signal: AbortSignal, { host = thisMac, isOwn = false, isSettled = false, patience }: { readonly host?: EdgeHost; readonly isOwn?: boolean; readonly isSettled?: boolean; readonly patience?: Patience } = {}): Promise<FinerEdge> {
   const asItWas = (why: keyof typeof WHY): FinerEdge => ({ mask, by: 'mask', why: WHY[why], isPassing: why === 'harmed' || why === 'busy' || why === 'full' || why === 'failed', isSame: false }), missing = host.lacks();
-  if (missing) return asItWas(missing);
+  if (missing) return { ...asItWas(missing), ...(isEdgeOffered ? {} : { why: '' }) };
   // Nothing was found, so nothing has an edge.
   if (!mask.some((value) => value >= 128)) return { mask, by: 'mask', why: '', isPassing: false, isSame: false };
   signal.throwIfAborted();

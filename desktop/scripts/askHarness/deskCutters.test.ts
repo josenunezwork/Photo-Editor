@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { canTestBox } from './boxPort';
 import { strongMask } from './deskCutters';
-import { isStrongCutterHere, strongCutterAt } from './strongCutterFiles';
+import { isStrongCutterHere, onlySmallerCutter, strongCutterAt } from './strongCutterFiles';
 
 const PHOTO = { width: 8, height: 8, data: new Uint8ClampedArray(8 * 8 * 4).fill(200) };
 const box = vi.hoisted(() => ({ lacks: false }));
@@ -19,8 +19,11 @@ afterEach(() => { vi.unstubAllEnvs(); rmSync(folder, { recursive: true, force: t
 it('is here only with both of its files, each as long as it should be', () => {
   const [runtime, model] = strongCutterAt();
   for (const [{ byteLength, path }, isHere] of [[runtime, false], [model, true]] as const) { writeFileSync(path, ''); truncateSync(path, byteLength); expect(isStrongCutterHere()).toBe(isHere); }
+  // Whoever has the smaller one alone is told by which command and at what size the stronger one comes.
+  expect(onlySmallerCutter()).toBe('');
   truncateSync(model.path, model.byteLength - 1);
   expect(isStrongCutterHere()).toBe(false);
+  expect(onlySmallerCutter()).toMatch(/`npm run desk:models` brings it \(162 MB, once\)/u);
 });
 
 it('starts nothing where Electron is missing, for its own index would fetch it', async () => {

@@ -2,6 +2,7 @@
 import { expect, it } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
+import type { Lit } from '@/lib/automation/cutTool/cutOut';
 
 import { settledPieces, type Settled } from './pyDeskPieces';
 
@@ -46,12 +47,28 @@ it('fills a gap that is of the color of the thing around it', () => {
   expect(has(made, 230, 170)).toBe(1);
 });
 
-const LENS = box(130, 130, 220, 210), OTHER_LENS = box(260, 130, 350, 210), FRAME = less(box(116, 116, 364, 224), any(LENS, OTHER_LENS));
+const LENS = box(130, 130, 220, 210), OTHER_LENS = box(260, 130, 350, 210), FRAME = less(box(116, 116, 364, 224), any(LENS, OTHER_LENS)), lit = (isFace: boolean): readonly Lit[] => [{ isFace, box: { left: 129, top: 131, right: 221, bottom: 209 } }, { isFace, box: { left: 260, top: 130, right: 350, bottom: 210 } }];
 it('leaves glasses open whose frame is nearly as pale as the ground, and opens the lenses that the first cut alone had filled', () => {
-  const PALE: Color = [226, 220, 210], filled = any(FRAME, LENS, OTHER_LENS), pale = settledPieces(photo([FRAME, PALE]), cover(FRAME), cover(filled)), dark = settledPieces(photo([FRAME, BLUE]), cover(filled), cover(FRAME));
+  const PALE: Color = [226, 220, 210], filled = any(FRAME, LENS, OTHER_LENS), pale = settledPieces(photo([FRAME, PALE]), cover(FRAME), cover(filled)), dark = settledPieces(photo([FRAME, BLUE]), cover(filled), cover(FRAME), lit(false));
   for (const made of [pale, dark]) {
     expect([has(made, 175, 170), has(made, 305, 170), has(made, 240, 170)]).toEqual([0, 0, 1]);
     expect([made.taken.length, made.open.length]).toEqual([0, 2]);
+  }
+  // Where nobody could read the light, the first cut knows better than the colors.
+  expect(settledPieces(photo([FRAME, BLUE]), cover(filled), cover(FRAME)).open).toEqual([]);
+});
+
+it('takes a belt for no print on its own middle, though the first cut lacks a little of it there', () => {
+  const inside = box(100, 90, 380, 270), belt = less(box(88, 78, 392, 282), inside), made = settledPieces(photo([belt, BLUE]), cover(less(belt, box(200, 78, 230, 90))), cover(any(belt, inside)));
+  expect([has(made, 240, 180), has(made, 94, 180)]).toEqual([0, 1]);
+  expect(made).toMatchObject({ print: null, taken: [] });
+});
+
+it('opens nothing where one of the two cuts found a pale face of the thing by its light, and takes it where the other one lacks it', () => {
+  const pages = any(FRAME, LENS, OTHER_LENS);
+  for (const [own, other] of [[pages, FRAME], [FRAME, pages]] as const) {
+    const made = settledPieces(photo([FRAME, BLUE]), cover(own), cover(other), lit(true));
+    expect([has(made, 175, 170), has(made, 305, 170), made.open]).toEqual([1, 1, []]);
   }
 });
 
