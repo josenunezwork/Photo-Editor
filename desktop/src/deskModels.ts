@@ -76,8 +76,13 @@ export function openDeskModels({ ai: openAi, askWay, check, handedOf, places, si
       });
     } finally { lanes.leave(); }
   };
-  const byKey = (request: Omit<DesktopAskWayRequest, 'runId' | 'timeoutMs'>, signal: AbortSignal): Promise<DesktopAskWayAnswer> => (
-    ending((runId) => askWay.handlers['askWay.cancel']!({ runId }), signal, (runId) => askWay.handlers['askWay.ask']!({ ...request, runId, timeoutMs: ANSWER_MS })));
+  /** With a key the questions of one wish go one after the other: what is set aside for the next goes by what the earlier ones really came to, and so the most that a wish may cost is that. */
+  const inTurn = new Map<string, Lanes>(), turnOf = (id: string): Lanes => { const one = inTurn.get(id) ?? new Lanes(1); inTurn.set(id, one); return one; };
+  const byKey = async (request: Omit<DesktopAskWayRequest, 'runId' | 'timeoutMs'>, signal: AbortSignal): Promise<DesktopAskWayAnswer> => {
+    const turn = turnOf(request.wish);
+    await turn.enter(signal);
+    try { return await ending((runId) => askWay.handlers['askWay.cancel']!({ runId }), signal, (runId) => askWay.handlers['askWay.ask']!({ ...request, runId, timeoutMs: ANSWER_MS })); } finally { turn.leave(); }
+  };
 
   const askFor = async (job: DeskWishJob, question: SentQuestion, signal: AbortSignal): Promise<ModelAnswer> => {
     const { id, mostUsd, photos, texts = [], way, wish } = job, so = wishes.get(id) ?? openWish();
@@ -101,7 +106,7 @@ export function openDeskModels({ ai: openAi, askWay, check, handedOf, places, si
       try { const answer = await asking; stop.throwIfAborted(); return answer; } finally { running.delete(asking); }
     },
     halt: (id) => { haltOf(id).abort(new Error('The job was stopped.')); },
-    forget: (id) => { wishes.delete(id); halts.delete(id); },
+    forget: (id) => { wishes.delete(id); halts.delete(id); inTurn.delete(id); },
     stop: async () => { check.close(); void ai.stop?.(); void askWay.stop?.(); await Promise.allSettled([...running]); },
   };
 }

@@ -1,6 +1,6 @@
 # ADR draft — The Mac app's window reaches the Python desk, and the app asks Claude for it
 
-Decided by the lane that built it, 31 December 2026. Nobody meets it yet: the setting that sends Ask to the desk is off, and the desk answers a wish with “not yet”.
+Decided by the lane that built it, 31 December 2026. Nobody meets it yet: the setting that sends Ask to the desk is off.
 
 **What may now happen.**
 - The app's main side starts the desk host (`desktop/src/sections/desk.ts`) at the first call from the window, one for the app, and passes the window's calls on
@@ -12,7 +12,7 @@ Decided by the lane that built it, 31 December 2026. Nobody meets it yet: the se
   scan go on: notes, profiles and what stands behind its end are left out. What is no plain JPEG of one scan is refused. No picture is decoded for that. The check has a thread of its own and 20 seconds.
 - Claude Sonnet writes and looks, however the person pays. Claude Opus is asked only by a step of its own, and only where the app knows that a Claude plan pays. With
   a key a wish never costs more than one dollar: main holds it to that, whatever amount the window asks for. What a question can cost at most is
-  set aside before it goes, by the kind of its letters, and by as much more as Claude counted for the earlier answers of the same wish (`claudeByKey.ts`).
+  set aside before it goes, by the kind of its letters, and by as much more as Claude counted for the earlier answers of the same wish (`claudeByKey.ts`). With a key the questions of one wish go one after the other.
 
 **What still may not happen.**
 - The key is in no message to the host and not in its environment. An answer, or a sentence, is all that crosses.
