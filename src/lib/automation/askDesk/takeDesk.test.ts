@@ -292,6 +292,11 @@ describe('the desk', () => {
     await takeDesk({ ...one, stronger: 'lead', freshEye: eye(rim, rim), talk: (ask, signal) => { asked.push(ask.model); return talk(ask, signal); } });
     expect(asked).toEqual(['small', 'small', 'small', 'small', 'lead', 'lead']);
   });
+  it('goes on with another model and all that was said when the one that leads cannot be had, in the middle of the work, too', async () => {
+    const asked: string[] = [], why: unknown[] = [], gone = new NoAnswer('used up'), { heard, task: one } = task([show, call('finish', done)], kept('result', 120)), { talk } = one;
+    const end = await takeDesk({ ...one, model: 'lead', instead: 'large', onInstead: (error) => { why.push(error); }, freshEye: eye(), talk: (ask, signal) => { asked.push(ask.model); return ask.model === 'lead' && asked.length > 1 ? Promise.reject(gone) : talk(ask, signal); } });
+    expect([asked, why, end.outcome.answer?.did, heard.at(-1)!.length]).toEqual([['lead', 'lead', 'large'], [gone], 'done', 3]);
+  });
 });
 it('never takes out what nobody has seen yet, and names the views that do not fit', async () => {
   const six = { views: Array.from({ length: 6 }, () => ({ of: 'result', against: 'a.jpg' })) }, { heard, task: one } = task([call('run', { program: 'x' }), call('look', six), call('finish', done)], (_text, desk) => { for (const result of picture('result', 1, flat(120, 60))) desk.onResult(result); });

@@ -55,6 +55,17 @@ it('stays with a plan that is used up or signed out: it asks once, sends nothing
   expect(send).not.toHaveBeenCalled();
 });
 
+it('goes on asking the usual model when the plan has no more of the strongest, and never asks that one by key', async () => {
+  const plan = planAsker(desk, 'plan'), send = vi.fn<KeyDeps['fetch']>();
+  fakeClaude({ is_error: true, terminal_reason: 'api_error', result: 'You’ve hit your limit · resets 3pm' });
+  await expect(plan.ask(question('lead'), never)).rejects.toMatchObject({ why: 'plan-used-up' });
+  expect(plan.trouble()).toBeNull();
+  fakeClaude({ is_error: false, result: 'fine' });
+  expect(await plan.ask(question('large'), never)).toMatchObject({ text: 'fine' });
+  await expect(keyAsker(KEY, 1, depsWith(send), desk).ask(question('lead'), never)).rejects.toThrow();
+  expect(send).not.toHaveBeenCalled();
+});
+
 it('never costs more than was said, whoever asks: one purse for the writer and for the looks', async () => {
   // Each answer costs all that was set aside for it.
   const sent: number[] = [], send = vi.fn<KeyDeps['fetch']>((_to, init) => { const { max_tokens: out, model } = JSON.parse(init!.body as string) as { max_tokens: number; model: string }; sent.push(out * (model.includes('sonnet') ? 10 : 0.5) / 1e6); return Promise.resolve(answer({ output_tokens: out })); });
@@ -99,4 +110,27 @@ it('takes the front of the lines behind each word that writes or runs one, and n
     expect([frontOf(...typed, '--front', '3'), frontOf(...typed, '--front', '4')]).toEqual([3, 4]);
     for (const wrong of ['5', '4.0', '']) expect(() => askedIn([...typed, '--front', wrong])).toThrow(/3 or 4/u);
   }
+});
+
+it('asks the strongest model over the command only where a plan pays, and says what a run cost', async () => {
+  fakeClaude({ is_error: false, result: 'fine' });
+  for (const [paidBy, cost] of [['plan', /used your Claude plan\. Past its limit that costs money/u], ['billed', /billed to the account/u], [null, /If that is billed by use, it cost money/u]] as const) {
+    const asker = planAsker(desk, paidBy);
+    await (paidBy === 'plan' ? expect(asker.ask(question('lead'), never)).resolves.toMatchObject({ text: 'fine' }) : expect(asker.ask(question('lead'), never)).rejects.toThrow(/only asked on a Claude plan/u));
+    await asker.ask(question('large'), never);
+    expect(asker.cost()).toMatch(cost);
+  }
+});
+
+it('says that it cost no money only where that is certain; a question without an answer may have cost something, and where to see it', async () => {
+  const after = async (paidBy: 'plan' | 'billed' | null, signal = never): Promise<string> => { const asker = planAsker(desk, paidBy); await expect(asker.ask(question('large'), signal)).rejects.toThrow(); return asker.cost(); };
+  expect(planAsker(desk, 'billed').cost()).toBe('It cost no money.');
+  // No such command, signed out, or refused: nobody has worked on it.
+  expect(await after('billed')).toBe('It cost no money.');
+  for (const result of ['Not logged in · Please run /login', 'You’ve hit your limit · resets 3pm']) { fakeClaude({ is_error: true, terminal_reason: 'api_error', result }); expect(await after('billed'), result).toBe('It cost no money.'); }
+  fakeClaude({ is_error: true, terminal_reason: 'api_error', result: 'The line broke.' });
+  for (const [paidBy, told] of [['billed', /may still have cost something\. See it in the Claude Console under Usage/u], [null, /If .* is billed by use, it may still have cost something\. See it in the Claude Console/u], ['plan', /may still have used your Claude plan.*claude\.ai, in Settings under Usage/u]] as const) expect(await after(paidBy)).toMatch(told);
+  // Stopped while it was still being worked on, as after too long a wait.
+  writeFileSync(join(desk, 'claude'), '#!/bin/sh\nsleep 20\n');
+  expect(await after('billed', AbortSignal.timeout(300))).toMatch(/may still have cost something/u);
 });
