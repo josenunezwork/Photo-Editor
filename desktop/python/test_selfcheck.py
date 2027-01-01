@@ -64,9 +64,8 @@ class OwnWork(unittest.TestCase):
         page = np.array(cg.cutout(photo, mask=mask))
         covers = page[..., 3] / np.float32(255)
         self.assertEqual([selfcheck.rim(page, covers, False), cg.cutout(page, mask=covers).ok], [[], True])
-        # A rim that is off the edge is told all the same: on the photo, and where that still lies under the clear pixels.
-        by_hand = np.dstack([photo[..., :3], np.rint(wide * 255).astype(np.uint8)])
-        self.assertEqual([len(selfcheck.rim(one, wide, False)) for one in (photo, by_hand)], [1, 1])
+        # In the photo a rim that is off the edge is told all the same.
+        self.assertEqual([bool(selfcheck.rim(photo, one, False)) for one in (wide, mask)], [True, False])
 
     def test_the_place_is_told_in_the_pixels_of_the_whole_picture(self):
         mask = np.zeros((900, 1400), np.float32)

@@ -13,7 +13,7 @@ const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
 const no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
 const tools: DeskTools = { name: 'the shadow alone', find: no, cutout: no, more: { shadow: shadowTool }, close: () => undefined };
 
-/** The bowl is lit from the right and the lamp from the left. `sides`: how much darker the ground got on the left and on the right of a thing's place. */
+/** The bowl is lit from the right and the lamp from the left; the shoe floats above its shadow. `sides`: how much darker the ground got on the left and on the right of a thing's place. `rows_below`: how many rows under its foot it is darkest. */
 const BEGIN = `
 import json
 def small(name): return cv2.resize(cg.open(name), None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
@@ -29,8 +29,12 @@ def off(one, other): return np.abs(np.asarray(one).astype(int) - np.asarray(othe
 def sides(ground, made, place):
     dark = np.asarray(ground)[..., 1].astype(int) - np.asarray(made)[..., 1]
     return [float(np.maximum(part, 0).sum()) for part in (dark[:, max(0, place[0] - 120):place[0]], dark[:, place[2]:place[2] + 120])]
-bowl, lamp = small('sample-product-bowl.jpg'), small('sample-product-lamp.jpg')
-thing = cg.cutout(bowl, mask=thing_of(bowl)); other = cg.cutout(lamp, mask=thing_of(lamp))
+def flipped(img): return np.asarray(img)[:, ::-1].copy()
+def rows_below(ground, made, place, foot):
+    dark = np.asarray(ground)[..., 1].astype(int) - np.asarray(made)[..., 1]
+    return int(np.maximum(dark[foot + 1:foot + 60, place[0]:place[2]], 0).sum(1).argmax())
+bowl, lamp, shoe = (small(f'sample-product-{name}.jpg') for name in ('bowl', 'lamp', 'shoe'))
+thing, other, runner = (cg.cutout(img, mask=thing_of(img)) for img in (bowl, lamp, shoe))
 `;
 
 describe.runIf(canTestDesk())('cg.shadow', () => {
@@ -39,8 +43,8 @@ describe.runIf(canTestDesk())('cg.shadow', () => {
   const facts = async <T extends Record<string, unknown>>(code: string): Promise<T> => { const { printed, why } = await run(code); expect(why).toBeNull(); return JSON.parse(printed.trim().split('\n').at(-1)!) as T; };
   beforeAll(async () => {
     at = realpathSync(mkdtempSync(join(tmpdir(), 'py-shadow-')));
-    desk = await openPyDesk({ folder: at, tools, photos: ['bowl', 'lamp'].map((name) => join(SAMPLES, `sample-product-${name}.jpg`)) });
-    const { shares } = await facts<{ shares: number[] }>(`${BEGIN}\nsay(shares=[one.mask.mean() for one in (thing, other)])`);
+    desk = await openPyDesk({ folder: at, tools, photos: ['bowl', 'lamp', 'shoe'].map((name) => join(SAMPLES, `sample-product-${name}.jpg`)) });
+    const { shares } = await facts<{ shares: number[] }>(`${BEGIN}\nsay(shares=[one.mask.mean() for one in (thing, other, runner)])`);
     for (const share of shares) { expect(share).toBeGreaterThan(0.1); expect(share).toBeLessThan(0.4); }
   });
   afterAll(async () => { await desk.close(); rmSync(at, { recursive: true, force: true }); });
@@ -110,6 +114,43 @@ say(ok=[good.ok, bad.ok], why=[good.why, bad.why], moved=off(good, square)[squar
     expect(said.why).toEqual([expect.not.stringContaining('edge of the photo'), expect.stringContaining('edge of the photo')]);
     expect(said.ok).toEqual([true, false]);
     expect(said.moved).toBeLessThan(2);
+  });
+
+  it('needs no more than the cut-out, which remembers its photo', async () => {
+    const said = await facts<{ why: string[]; same: number; contact: number }>(`
+alone, turned = cg.shadow(thing, ground=page(), at=(200, 100)), cg.shadow(flipped(thing), ground=page(), at=(200, 100))
+say(why=[alone.why, turned.why], same=off(alone, cg.shadow(bowl, thing, ground=page(), at=(200, 100))).max(), contact=cg.shadow(thing, kind='contact')[..., 3].max())`);
+    expect(said.why).toEqual([expect.stringMatching(/from the right, as the shadow in the photo/u), expect.stringMatching(/from the left, as the thing itself/u)]);
+    expect(said.same).toBe(0);
+    expect(said.contact).toBeGreaterThan(40);
+  });
+
+  it('gives each of several things on one clear page a shadow from its own foot, all to one side, in one call', async () => {
+    const said = await facts<{ ok: boolean[]; why: string; dark: number[][]; below: number[] }>(`
+clear = page(600, 900) * 0; own = flipped(thing); places = [(90, 40, other.box), (480, 380, (bowl.shape[1] - thing.box[2], thing.box[1], bowl.shape[1] - thing.box[0], thing.box[3]))]
+both = cg.lay(own, cg.lay(other, clear, at=places[0][:2]), at=places[1][:2]); made = cg.shadow(both, ground=page(600, 900))
+spots = [(x, y, x + box[2] - box[0], y + box[3] - box[1]) for x, y, box in places]
+split = cg.shadow(cg.lay(thing, cg.lay(other, clear, at=places[0][:2]), at=places[1][:2]), ground=page(600, 900))
+say(ok=[made.ok, split.ok], why=split.why, dark=[sides(page(600, 900), made, one) for one in spots], below=[rows_below(page(600, 900), made, one, one[3] - 1) for one in spots])`);
+    expect(said.below).toEqual([expect.closeTo(0, -1), expect.closeTo(0, -1)]);
+    for (const [left, right] of said.dark) expect(right).toBeGreaterThan(left! * 1.3);
+    expect(said.ok).toEqual([true, false]);
+    expect(said.why).toMatch(/one of them from the other side/u);
+  });
+
+  it('lets a thing float that floats in its photo, but only alone and without a kind: else its shadow begins at its foot', async () => {
+    const said = await facts<{ gaps: number[]; ok: boolean[]; why: string }>(`
+high, wide = runner.box[3] - runner.box[1], runner.box[2] - runner.box[0]; ground = page(500, 900)
+def gap(before, at, **how):
+    made = cg.shadow(shoe, runner, ground=before, at=at, **how)
+    return rows_below(before, made, (at[0], 0, at[0] + wide, 0), at[1] + high - 1), made
+alone, floats = gap(ground, (420, 300)); asked, _ = gap(ground, (420, 300), kind='floor'); beside, stands = gap(cg.shadow(lamp, other, ground=ground, at=(80, 120)), (420, 300))
+mixed = cg.shadow(lamp, other, ground=floats, at=(80, 120))
+say(gaps=[alone, asked, beside], ok=[floats.ok, stands.ok, mixed.ok], why=mixed.why)`);
+    expect(said.gaps[0]).toBeGreaterThan(8);
+    expect(Math.max(...said.gaps.slice(1))).toBeLessThan(4);
+    expect(said.ok).toEqual([true, true, false]);
+    expect(said.why).toMatch(/Two kinds of shadow/u);
   });
 
   it('says that two things on one ground are lit from two sides, and lets both shadows fall to one', async () => {

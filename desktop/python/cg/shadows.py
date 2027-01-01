@@ -21,16 +21,21 @@ FADES = 0.05
 """Where its photo ends a shadow would end in a straight line, so it runs out over this share of the shorter side."""
 ONE_SIDE = 0.35
 """From here on, of -1 to 1, the light comes from one side. Set on seven photos: six are at 0.7 or more."""
+FALLS = {None: 0.8, 'floor': 0.8, 'wall': 0.3}
+"""So far it falls to the side where others on its ground fall. The same as where the app reads it off a photo."""
+SEEN_AS = {'floor': 'one of kind="floor"', 'contact': 'one of kind="contact"', 'floating': 'one below a thing that floats as in its photo, for it had no kind'}
 
 
 @told
 def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=None, softer=1, strength=None):
     """cg.shadow(photo, cut, ground=page, at=(x, y), scale=0.5) -> the finished picture: the cut-out thing stands on that ground with a soft shadow, thrown as the light of its photo falls.
+    img is the photo that the thing stands in. What cg.cutout gave remembers it, so that cg.shadow(cut, ground=page) is enough; a cut-out that was turned, mirrored or laid on a clear page goes in alone, too.
     This is the usual way to set a thing on a new ground; a shadow drawn by hand looks pasted. at and scale are those of cg.lay; ground is a picture or a color, and what comes back is the ground for the next thing.
-    A cut-out that was turned, mirrored or already laid on a clear page goes in alone: cg.shadow(cut, ground=page).
+    Several things: one call for each, the same kind for all, or one call with the clear page on which they all lie. Each throws its shadow from its own foot, and all fall to one side.
     Without ground -> the shadow alone, as a layer: black, see-through, as large as img.
     Things that are lit from two sides never look like one photo: mirror one of them first, photo[:, ::-1] and cut[:, ::-1], unless words are on it. .why says from where the light comes; .ok and .why say what is wrong.
-    kind: "floor" is the usual one; "wall" for what hangs; "contact", only where it touches the ground; "own", the very one in the photo, often faint, or cg.NothingFound is raised.
+    kind: "floor" begins at the foot; "wall" is for what hangs on one; "contact", only where it touches the ground; "own", the very one in the photo, often faint, or cg.NothingFound is raised.
+    Without a kind it is "floor", but a thing that floats in its photo floats here, too, as long as it is alone.
     to_right -2 to 2, below 0 it falls to the left; softer 0.1 to 10; strength 0 to 1, 0.72 is usual. Leave them out, and the light of the photo says it."""
     if kind is not None and kind not in KINDS:
         raise WrongCall(f'kind must be one of {", ".join(KINDS)}, not {kind!r}.')
@@ -52,21 +57,32 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     box = box_of(cover)
     if not box:
         raise WrongCall('mask is empty: no pixel of it is half covered or more.')
-    lit_before, ground = getattr(ground, 'lit_from', None), _ground_of(ground, size)
+    lit_before, before, ground = getattr(ground, 'lit_from', None), getattr(ground, 'holds', None), _ground_of(ground, size)
     if ground is not None and at is None and (scale != 1 or ground.shape[:2] != size):
         raise WrongCall('say at=(x, y), too: where on the ground the upper left corner of the thing comes to lie. Without it the thing stays where it stood in its photo, as large as it is there.')
     if at is not None and scale == 1 and ground.shape[:2] == size and not any(spot(at)):
         # Meant as “not moved”: nobody sets a thing into the very corner of a page on which it lies already.
         at = None
-    dark, told_so = _dark(img, cover, kind, how)
+    # Alone a thing may float as in its photo; beside others it stands as they do, or the picture has two kinds of shadow.
+    kind = 'contact' if kind is None and before == 'contact' else kind
+    photo, how['stands'] = _photo_of(given, img, mask), kind == 'floor' or before == 'floor'
+    dark, told_so = _dark(photo, cover, kind, how)
     if dark is None and kind == 'own':
         raise NothingFound(told_so['why'])
     said, doubts, lit = [told_so['why']], [], _lit_from(told_so, how['toRight'])
-    if dark is not None and lit_before and lit and lit != lit_before and to_right is None and kind != 'own':
-        # On one ground all shadows fall to one side, whatever the photos had.
-        dark, _ = _dark(img, cover, kind, how, turned=True)
-        doubts.append(selfcheck.Doubt('light', f'The light on this thing comes from the {lit}, that on what stands on this ground already from the {lit_before}: they will not look like one photo. '
-                                               'Mirror one of the two before it is laid, photo[:, ::-1] and cut[:, ::-1], unless words are on it.', None, {}))
+    if dark is not None and lit_before and lit != lit_before and to_right is None:
+        if kind in FALLS:
+            # On one ground all shadows fall to one side, whatever the photos had.
+            dark, _ = _dark(photo, cover, kind, {**how, 'toRight': FALLS[kind] * (1 if lit_before == 'left' else -1)})
+        if lit:
+            doubts.append(selfcheck.Doubt('light', f'The light on this thing comes from the {lit}, that on what stands on this ground already from the {lit_before}: they will not look like one photo. '
+                                                   'Mirror one of the two before it is laid, photo[:, ::-1] and cut[:, ::-1], unless words are on it.', None, {}))
+    if told_so.get('isSplit') and to_right is None:
+        doubts.append(selfcheck.Doubt('light', f'Most of what one sees of these things is lit from the {lit}, and one of them from the other side: they will not look like one photo. '
+                                               'Mirror that one before they are laid together, photo[:, ::-1] and cut[:, ::-1], unless words are on it.', None, {}))
+    laid = None if dark is None or kind in ('own', 'wall') else 'floating' if told_so['floats'] else kind or 'floor'
+    if before and laid and laid != before:
+        doubts.append(selfcheck.Doubt('light', f'Two kinds of shadow lie on this ground, {SEEN_AS[before]} and {SEEN_AS[laid]}: give all its things the same kind.', None, {}, False))
     if ground is None:
         out, is_fine = _alone(dark, size), dark is not None
     else:
@@ -79,7 +95,7 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
         doubts += [] if is_checked else selfcheck.rim(img, cover, False)
     selfcheck.tell('shadow', doubts, img if ground is None or out.shape != ground.shape else ground, out)
     out = made(np.asarray(out), is_fine and not doubts, selfcheck.said(doubts, ' '.join(filter(None, said))), 'shadow')
-    out.lit_from = lit_before or lit
+    out.lit_from, out.holds = lit_before or lit, before or laid
     return out
 
 
@@ -98,11 +114,18 @@ def _cut_of(img, mask, size):
 
 
 def _is_older(cut, img):
-    """Whether the photo was changed, as by a new color, since this was cut out of it. Then the cut-out has the old colors."""
+    """Whether the thing in the photo was changed, as by a new color, since this was cut out of it. Then the cut-out has the old colors."""
     if getattr(cut, '_of', None) is None:
         return False
     photo, _, spot, _ = cut._of
-    return not np.array_equal(photo[..., :3], img[spot][..., :3])
+    inside = np.asarray(cut)[spot][..., 3] == 255
+    return not np.array_equal(photo[inside][:, :3], img[spot][inside][:, :3])
+
+
+def _photo_of(given, img, mask):
+    """What tells of the light: for a cut-out that came alone the photo that it was cut from."""
+    photo = getattr(given, '_photo', None) if mask is None or not _is_whole(img) else None
+    return img if photo is None or photo.shape != img.shape else photo
 
 
 def _ground_of(ground, size):
@@ -114,7 +137,7 @@ def _ground_of(ground, size):
     return np.dstack([np.full(size, int(color[n:n + 2], 16), np.uint8) for n in (1, 3, 5)] + [np.full(size, 255, np.uint8)])
 
 
-def _dark(img, cover, kind, how, turned=False):
+def _dark(img, cover, kind, how):
     """How dark the ground gets, 0 to 1, with its corner in the pixels of img, and what the tool says of the light; None for a thing without a foot in its photo."""
     height, width = cover.shape
     room = 0
@@ -122,25 +145,25 @@ def _dark(img, cover, kind, how, turned=False):
         room = ALL_ROUND
         img, cover = np.pad(img, ((room, room), (room, room), (0, 0))), np.pad(cover, room)
         height, width = cover.shape
-    value, blocks = asked('shadow', {'kind': kind or 'floor', 'turned': turned, **how}, [np.ascontiguousarray(img), packed(cover, (height, width))])
+    value, blocks = asked('shadow', {'kind': kind or 'floor', **how}, [np.ascontiguousarray(img), packed(cover, (height, width))])
     if not blocks:
         return None, {'why': value['why'], 'toRight': 0, 'told': None}
     layer = np.frombuffer(blocks[0], np.uint8).reshape(value['height'], value['width']).astype(np.float32) / 255
     left, top = value['left'] - room, value['top'] - room
     if kind == 'own':
         _run_out(layer, left, top, height, width)
-        return (layer, left, top), {**value, 'why': ''}
+        return (layer, left, top), {**value, 'why': '', 'floats': False}
     side = 'left' if value['toRight'] > 0 else 'right'
-    is_one_side = abs(value['toRight']) >= ONE_SIDE * 0.8
+    is_one_side, floats = abs(value['toRight']) >= ONE_SIDE * 0.8, value['above'] > 0 and not how['stands']
     if kind == 'contact' or how['toRight'] is not None:
         why = ''
-    elif value['above'] > 0:
-        why = 'In its photo the thing hangs above the ground, and so does it here.'
+    elif floats:
+        why = 'In its photo the thing floats above the ground, and so does it here. With kind="floor" its shadow begins at its foot.'
     elif is_one_side:
         why = f'The light comes from the {side}, as {"the shadow in the photo" if value["told"] == "shadow" else "the thing itself"} shows.'
     else:
         why = '' if value['told'] else 'Nothing shows from where the light comes, so the shadow lies right around the foot.'
-    return (layer, left, top), {**value, 'why': why}
+    return (layer, left, top), {**value, 'why': why, 'floats': floats}
 
 
 def _lit_from(told_so, asked_for):
