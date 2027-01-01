@@ -24,14 +24,14 @@ describe.runIf(canTestDesk()).concurrent('a wish done twice', () => {
   });
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
-  const go = async (programs: readonly (string | Error)[], compare: (question: Question) => string, clock: readonly number[] = []) => {
+  const go = async (programs: readonly (string | Error)[], compare: (question: Question) => string, { clock = [], isSideBySide = true }: { readonly clock?: readonly number[]; readonly isSideBySide?: boolean } = {}) => {
     const asked: Question[] = [], left = [...programs], times = [...clock], opened = { cuts: 0, closed: 0 };
     const tools: DeskTools = {
       name: 'counting', close: () => { opened.closed += 1; }, find: () => Promise.resolve({ value: { things: [] }, masks: [] }),
       cutout: ({ height, width }) => { opened.cuts += 1; return Promise.resolve({ value: { box: [20, 10, 70, 60], sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width >= 20 && p % width < 70 && p >= width * 10 && p < width * 60 ? 255 : 0))] }); },
     };
     const two = await goTwice({
-      wish: 'Make it narrow', photos: [join(home, 'cup.png')], folder: mkdtempSync(join(home, 'request-')), tools, signal: new AbortController().signal, now: () => times.shift() ?? clock.at(-1) ?? 0,
+      wish: 'Make it narrow', photos: [join(home, 'cup.png')], folder: mkdtempSync(join(home, 'request-')), tools, isSideBySide, signal: new AbortController().signal, now: () => times.shift() ?? clock.at(-1) ?? 0,
       ask: (question) => {
         asked.push(question);
         const next = question.about === 'program' ? left.shift()! : question.about === 'look' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}' : compare(question);
@@ -42,7 +42,7 @@ describe.runIf(canTestDesk()).concurrent('a wish done twice', () => {
   };
 
   it('keeps the better one and leaves the other beside it, asks nothing twice, and tells the time', async () => {
-    const { closed, cuts, end, ms, other, said, times } = await go([WIDE, NARROW], looked((narrow) => ({ parts: [], why: `Result ${narrow} is narrow as asked, and result ${3 - narrow} is not.`, better: narrow })), [0, 60_000, 100_000, 100_000, 125_000]);
+    const { closed, cuts, end, ms, other, said, times } = await go([WIDE, NARROW], looked((narrow) => ({ parts: [], why: `Result ${narrow} is narrow as asked, and result ${3 - narrow} is not.`, better: narrow })), { clock: [0, 0, 0, 60_000, 100_000, 100_000, 125_000] });
     expect([end.end, end.files.map(widthOf), other?.files.map(widthOf)]).toEqual(['done', [60], [120]]);
     expect(said).toEqual([expect.stringMatching(/^Two tries were made, and the (?:first|second) is kept\. The one kept is narrow as asked, and the other one is not\.$/u), 'Together they took 2 min 5 s, 45 s more than one alone.']);
     expect(ms).toEqual({ all: 125_000, more: 45_000, choice: 25_000 });
@@ -57,7 +57,7 @@ describe.runIf(canTestDesk()).concurrent('a wish done twice', () => {
 
   it('hands over the one result there is, and looks at nothing, where the other try broke off or asked a question', async () => {
     const compare = (): string => { throw new Error('Nothing to compare.'); };
-    const [lost, asked] = await Promise.all([go([new Error('overloaded'), WIDE], compare), go([program("cg.ask('Which side?')"), WIDE], compare)]);
+    const [lost, asked] = await Promise.all([go([new Error('overloaded'), WIDE], compare), go([program("cg.ask('Which side?')"), WIDE], compare, { isSideBySide: false })]);
     expect([lost, asked].map(({ end, other, times }) => [end.files.map(widthOf), other, times('program'), times('compare')])).toEqual([[[120], null, 2, 0], [[120], null, 2, 0]]);
     expect([lost, asked].map(({ said }) => said[0]!.split('is kept. ')[1])).toEqual(['The other one came to nothing.', 'The other one asked: Which side?']);
   });

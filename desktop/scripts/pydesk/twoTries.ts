@@ -3,6 +3,7 @@
  * the better one: that one is handed over, and the other is kept beside it for a person to see. What the look is shown is made by desktop/python/two_results.py.
  */
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { totalmem } from 'node:os';
 import { basename, extname, join } from 'node:path';
 
 import { durationText } from '@/lib/shell/timeFormat';
@@ -14,7 +15,7 @@ import { goInOneGo, type GoRecord, type OneGoAsk, type OneGoEnd } from './oneGo'
 import { openPyDesk } from './pyDesk';
 import type { Said } from './resultEye';
 
-export interface TwoTriesAsk extends OneGoAsk { /** A clock, for tests. */ readonly now?: () => number }
+export interface TwoTriesAsk extends OneGoAsk { /** Without a word, only where this Mac has the memory for two programs at once; else one after the other. */ readonly isSideBySide?: boolean; /** A clock, for tests. */ readonly now?: () => number }
 export interface OneTry { /** Of this try alone, with all that `goInOneGo` leaves in it. */ readonly folder: string; readonly end: OneGoEnd; readonly record: Readonly<GoRecord> }
 export interface TwoTries extends OneTry {
   /** The try that was not kept; null where it made nothing. */
@@ -28,7 +29,7 @@ type Which = 0 | 1;
 /** One look at both. `faults`: how heavy those are that it counted in each. */
 interface Look { readonly better: Which; readonly faults: readonly [number, number]; readonly why: string }
 
-const NAMES = ['first', 'second'] as const, MOST_TEXT = 3000, WEIGHTS: Readonly<Record<string, number>> = { small: 1, wrong: 3 };
+const NAMES = ['first', 'second'] as const, MEMORY_FOR_TWO = 16 * 2 ** 30, MOST_TEXT = 3000, WEIGHTS: Readonly<Record<string, number>> = { small: 1, wrong: 3 };
 const PAGE = `Two programs, each on its own, made a result for the same wish from the same given photos. You made neither. You say which of the two the owner of a small shop should get, who is strict and wants to use it today.
 
 Take the wish apart into its parts: every thing, number, color, place, size, shape, format and manner that it names. Grade each part for both results:
@@ -122,17 +123,23 @@ async function openBeside({ ask, env, folder, photos, texts = [], tools, wish }:
 }
 
 /** Takes what `goInOneGo` takes, and gives for the better try what that gives. `folder` holds both tries, each in a folder of its own. */
-export async function goTwice({ now = Date.now, onStep = () => undefined, tools: own, ...asked }: TwoTriesAsk): Promise<TwoTries> {
+export async function goTwice({ isSideBySide = totalmem() >= MEMORY_FOR_TWO, now = Date.now, onStep = () => undefined, tools: own, ...asked }: TwoTriesAsk): Promise<TwoTries> {
   const { folder, signal } = asked, tools = madeOnce(own), from = now(), at = (name: string): string => join(folder, name), took: [number, number] = [0, 0];
   const goOnce = async (n: Which): Promise<OneTry> => {
-    const mine = at(NAMES[n]);
-    try { return { folder: mine, ...await goInOneGo({ ...asked, tools, folder: mine, onStep: (step) => { onStep(`Try ${n + 1}: ${step}`); } }) }; } finally { took[n] = now() - from; }
+    const mine = at(NAMES[n]), start = now();
+    try { return { folder: mine, ...await goInOneGo({ ...asked, tools, folder: mine, onStep: (step) => { onStep(`Try ${n + 1}: ${step}`); } }) }; } finally { took[n] = now() - start; }
+  };
+  const goBoth = async (): Promise<readonly [PromiseSettledResult<OneTry>, PromiseSettledResult<OneTry>]> => {
+    if (isSideBySide) return Promise.allSettled([goOnce(0), goOnce(1)]);
+    const [first] = await Promise.allSettled([goOnce(0)]);
+    signal.throwIfAborted();
+    return [first, ...await Promise.allSettled([goOnce(1)])];
   };
   for (const name of [...NAMES, 'beside']) await mkdir(at(name), { recursive: true });
   const opening = openBeside({ ...asked, tools, folder: at('beside') });
   opening.catch(() => undefined);
   try {
-    const ran = await Promise.allSettled([goOnce(0), goOnce(1)]), tries = ran.map((one) => (one.status === 'fulfilled' ? one.value : null)), [one, two] = tries.map((ended) => (ended?.end.files.length ? ended : null)), done = now();
+    const ran = await goBoth(), tries = ran.map((one) => (one.status === 'fulfilled' ? one.value : null)), [one, two] = tries.map((ended) => (ended?.end.files.length ? ended : null)), done = now();
     signal.throwIfAborted();
     if (ran[0].status === 'rejected' && ran[1].status === 'rejected') throw ran[0].reason;
     let looks: readonly Look[] = [], trouble: string | null = null, kept: Which = 0, why = 'Neither made anything.';
