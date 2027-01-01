@@ -13,11 +13,11 @@ import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
 /** A desk that stands in for the app's: it keeps jobs and their rows, and outlives every road that reads them. */
-const desk = vi.hoisted(() => ({ jobs: new Map<string, { job: unknown; rows: unknown[]; isOver: boolean }>(), calls: [] as string[], hears: new Set<() => void>(), stops: 'ends' as 'ends' | 'fails' | 'silent', starts: true as boolean | 'never' | 'taken back', takesBack: () => undefined as void, given: [] as unknown[], letGo: [] as string[], free: 1e12, isRaw: true, isDown: false, lacks: null as string | null, by: 'claude' as 'claude' | 'claude-key', paidBy: 'plan' as 'plan' | 'billed' | undefined }));
+const desk = vi.hoisted(() => ({ jobs: new Map<string, { job: unknown; rows: unknown[]; isOver: boolean; /** The app was quit or died under it: whether it can go on. */ goesOn?: boolean }>(), calls: [] as string[], hears: new Set<() => void>(), stops: 'ends' as 'ends' | 'fails' | 'silent', starts: true as boolean | 'never' | 'taken back', takesBack: () => undefined as void, given: [] as unknown[], letGo: [] as string[], free: 1e12, isRaw: true, isDown: false, lacks: null as string | null, by: 'claude' as 'claude' | 'claude-key', paidBy: 'plan' as 'plan' | 'billed' | undefined }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => {
   const own = await original<{ getPlatformHost: () => object }>(), ok = (value: unknown) => Promise.resolve({ ok: true, value }), no = (code: string) => Promise.resolve({ ok: false, code });
   const section = {
-    status: () => ok({ lacks: desk.lacks, jobs: [...desk.jobs].filter(([, { isOver }]) => !isOver).map(([id, { job, rows }]) => ({ id, is: (job as DeskJob).is, state: 'working', rows: rows.length })), over: [...desk.jobs].filter(([, { isOver }]) => isOver).map(([id, { job, rows }]) => ({ id, is: (job as DeskJob).is, rows: rows.length, at: 1 })), free: desk.free }),
+    status: () => ok({ lacks: desk.lacks, jobs: [...desk.jobs].filter(([, { isOver }]) => !isOver).map(([id, { job, rows }]) => ({ id, is: (job as DeskJob).is, state: 'working', rows: rows.length })), brokeOff: [...desk.jobs].flatMap(([id, { goesOn, job }]) => (goesOn === undefined ? [] : [{ id, is: (job as DeskJob).is, at: 1, goesOn }])), over: [...desk.jobs].filter(([, { goesOn, isOver }]) => isOver && goesOn === undefined).map(([id, { job, rows }]) => ({ id, is: (job as DeskJob).is, rows: rows.length, at: 1 })), free: desk.free }),
     letGo: ({ id }: { id: string }) => { desk.letGo.push(id); desk.jobs.delete(id); return ok(null); },
     start: ({ job }: { job: DeskJob }) => { desk.calls.push('start'); if (desk.starts === 'never') return new Promise(() => undefined); if (desk.starts === 'taken back') return new Promise((done) => { desk.takesBack = () => { done({ ok: false, code: 'cancelled' }); }; }); if (!desk.starts) return no('failed'); desk.jobs.set(job.id, { job, rows: [], isOver: false }); return ok(null); },
     stop: ({ id }: { id: string }) => { desk.calls.push('stop'); if (desk.starts === 'taken back') { desk.takesBack(); return ok(null); } const one = desk.jobs.get(id); if (desk.stops === 'fails') return no('unavailable'); if (!one) return no('not-found'); if (desk.stops === 'ends') { one.rows.push({ is: 'stopped', at: 9, by: 'person', why: null }); one.isOver = true; for (const hear of desk.hears) hear(); } return ok(null); },
@@ -566,6 +566,18 @@ it('a wish that ended while no window followed it is offered by the next one, an
   await until(() => { expect([now.phase, now.did[0], now.keeps]).toEqual(['done', 'What you asked before came to its end while Ask was closed.', [null]]); });
   expect([begun.words, desk.letGo]).toEqual(['A white ground', ['1'.repeat(32)]]);
   expect([await run.keep([], () => undefined), ids()]).toEqual([null, []]);
+});
+
+it('what a wish had made when the app was quit is offered by the next window, and one that can still go on is left alone', async () => {
+  for (const goesOn of [true, false]) desk.jobs.set((goesOn ? '7' : '8').repeat(32), { job: { is: 'wish' }, rows: [STARTED, made(1, 'made')].map((row) => ({ at: 1, ...row })), isOver: true, goesOn });
+  useProgramBoxWindow.setState({ open: true });
+  await deskRoad(handOver).sends(null, signal());
+  const begun = useProgramBoxWindow.getState().begun!;
+  begun.hears(hear); run = begun.run as DeskRoadRun;
+  await until(() => { expect([now.phase, now.waits]).toEqual(['ended', true]); });
+  run.bring!();
+  await until(() => { expect(now.phase).toBe('done'); });
+  expect([await run.keep([], () => undefined), ids()]).toEqual([null, ['7'.repeat(32)]]);
 });
 
 it('what a wish had made when it broke off is shown by a press, as what nobody has checked', async () => {
