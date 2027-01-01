@@ -26,7 +26,7 @@ const DARK = 0.53, GOOD = 0.83, /** So much at least in a scene, where no ground
 /** Dark on purpose: there is a real light in it, which a photo that only lacks light has not, more than half of it is DARK_HALF and so many times darker than that light (BESIDE_IT), even a tenth of it is not a third as light (FEW), and the light rises to a point (TIP). In a photo that lacks light the brightest parts are often alike, for they were near to white. */
 const DARK_HALF = 0.05, REAL_LIGHT = 0.18, BESIDE_IT = 7, FEW = 0.33, TIP = 1.1;
 /** Of the ground that the border shows. Paper is so EVEN and so GRAY in color at most; of a stronger color than DEEP it may be dark in truth. Beside pale paper nothing can be PALER times lighter. Where next to nothing is lighter than it (ALONE), it may be white in bad light or gray in good light: it is taken for gray where a buckle shines out of it (SHINES) and where it is as gray as studio paper (STUDIO). */
-const EVEN = 2.5, PAPER = 1.4, GRAY = 0.3, DEEP = 0.75, PALER = 1.65, ALONE = 1.25, SHINES = 1.3, STUDIO = [0.15, 0.27] as const, DARK_GROUND = 0.03;
+const EVEN = 2.5, PAPER = 1.4, GRAY = 0.3, DEEP = 0.75, /** So much less color has a thing that shows the lamp. */ LESS = 0.9, PALER = 1.65, ALONE = 1.25, SHINES = 1.3, STUDIO = [0.15, 0.27] as const, DARK_GROUND = 0.03;
 /** Light of so strong a color, its most over its least, hides how strong it is; blue light may be the night. */
 const TINTED = 2.2;
 /** So many times the light a clean photo bears, and a grainy one: grain is how much two neighbors in the calmest parts differ, as a share of their light. What then is still below LOOKS_DARK is told. */
@@ -36,7 +36,7 @@ const OTHER_GROUND = 1.5, IS_PALE = 0.3;
 /** From here on what comes near to white runs out softly. */
 const KNEE = 0.8;
 /** Paper that is white in truth is not further off than this under any lamp, and not darker than this. */
-const /** Of the cast. White things are a little warm in truth: with all of it gone the rest of the photo turns too blue. */ TAKEN = 0.9, MOST_CAST = 1.8, LEAST_WHITE = 0.12, BURNT = 251;
+const MOST_CAST = 1.8, LEAST_WHITE = 0.12, BURNT = 251;
 /** Of a whole thing that part tells the color of the lamp on which the lamp falls: the rest of it has the color of the room. */
 const LIT = 0.5;
 
@@ -109,14 +109,16 @@ function lacking({ data, height, width }: Picture, white: number | null): Lack {
   if (hasLight && ground.length * 2 > edge && part(ground, 0.9) < BLACK) return STAYS('meant');
   if (ground.length * 2 <= edge) return hasLight ? smaller(null) : exposure(GOOD, null);
   /** The color of some of it: its least over its most. */
-  const strongIn = (some: readonly Light[]): number => { const sums = [0, 1, 2].map((c) => some.reduce((sum, one) => sum + one[c]!, 0)); return Math.max(...sums) / Math.max(1e-6, Math.min(...sums)); };
+  const paperIn = (some: readonly Light[]): readonly number[] => [0, 1, 2].map((c) => some.reduce((sum, one) => sum + one[c]!, 0)), strongOf = (sums: readonly number[]): number => Math.max(...sums) / Math.max(1e-6, Math.min(...sums)), strongIn = (some: readonly Light[]): number => strongOf(paperIn(some));
   const middle = part(ground, 0.5), spread = part(ground, 0.9) / Math.max(BLACK, part(ground, 0.1));
   const color = 1 - 1 / strongIn(paper), isGray = color < GRAY && spread < PAPER;
   // A ground so much darker than what stands on it is black in truth.
   if (spread < EVEN && middle < DARK_GROUND && middle * 6 < top) return smaller(null);
   // With something so much lighter on it and no real light anywhere, an even ground tells no more than a scene.
   if (spread < EVEN && (hasLight || !isGray || top <= middle * PALER)) {
-    if (color > DEEP) return smaller(null);
+    // A deep color beside something far less colored that has the same lamp on it: a warm lamp made a pale ground look deep.
+    const least = colors.map((one) => Math.min(...one)).sort(upTo), lit = paperIn(colors.filter((one) => Math.min(...one) >= part(least, 0.97))), own = paperIn(paper).map((one, c) => one / Math.max(1e-6, lit[c]!)), isLamp = 1 - 1 / strongOf(lit) < color * LESS && 1 - 1 / strongOf(own) <= DEEP;
+    if (color > DEEP && !isLamp) return smaller(null);
     if (isGray && top > middle * PALER) { const less = smaller('gray ground'); return less.by ? less : STAYS('enough'); }
     if (isGray && top < middle * ALONE && (part(all, 0.999) > middle * SHINES || middle >= STUDIO[0] && middle < STUDIO[1])) return smaller('gray ground');
     const made = exposure(GOOD, null);
@@ -148,7 +150,8 @@ function castOf(photo: Picture, white: Box | Picture): readonly [r: number, g: n
   const [r, g, b] = sum.map((value) => value / count) as [number, number, number], light = lumaOf(r, g, b), far = Math.max(r, g, b) / Math.max(1e-4, Math.min(r, g, b));
   if (burnt * 2 > count) throw new Error(`${place}that place is pure white already, so it does not tell the color of the lamp. Take one that is pale and a little darker, or leave \`white\` out.`);
   if (light < LEAST_WHITE || far > MOST_CAST ** 2) throw new Error(`${place}that place is ${light < LEAST_WHITE ? 'too dark' : 'of a color of its own'}, so it cannot be white in truth. Take paper, a label, a wall, or leave \`white\` out.`);
-  return [(light / r) ** TAKEN, (light / g) ** TAKEN, (light / b) ** TAKEN, light];
+  // Named as white, it is white: all of the cast goes.
+  return [light / r, light / g, light / b, light];
 }
 
 /** The photo in its new light, and what is to be said of it. One that is light enough, or dark as it was meant, comes back as it is. */
@@ -175,6 +178,16 @@ export function mendedLight<T extends Picture>(photo: T, { warmer: warm, ...how 
   });
   const isGray = how.by === undefined && !!how.white && lacks.word !== 'still dark' && (lacks.times > 1 ? exposed(cast[3], lacks.times) : opened(cast[3], open)) < LOOKS_WHITE;
   return { made: { ...photo, data: out }, word: isGray ? 'gray' : how.white && lacks.word !== 'still dark' && lacks.word !== 'made white' ? null : lacks.word };
+}
+/** From so much more red than blue on, or blue than red, the lightest parts of a photo look warm or cold. More than `THING` of it is the color of a thing. */
+const WARM = 1.5, COLD = 1.65, THING = 4;
+/** The light that the lightest parts of a photo seem to have: an evening, a lamp or a blue hour, though it may be their own color. */
+export function tintOf({ data, height, width }: Picture): 'warm' | 'cold' | null {
+  const step = Math.max(1, Math.floor(Math.min(width, height) / SAMPLES)), some: [number, number, number, number][] = [];
+  for (let y = step >> 1; y < height; y += step) for (let x = step >> 1; x < width; x += step) { const at = (y * width + x) * 4, r = LINEAR[data[at]!]!, g = LINEAR[data[at + 1]!]!, b = LINEAR[data[at + 2]!]!; if (data[at + 3]! > 250) some.push([r, g, b, lumaOf(r, g, b)]); }
+  some.sort((one, other) => one[3] - other[3]);
+  const [r, g, b] = some.slice(Math.floor(some.length * 0.95)).reduce((sum, one) => [sum[0]! + one[0], sum[1]! + one[1], sum[2]! + one[2]], [1e-6, 1e-6, 1e-6]) as [number, number, number];
+  return r >= g && g >= b && r > b * WARM && r < b * THING ? 'warm' : b >= g && g >= r && b > r * COLD && b < r * THING ? 'cold' : null;
 }
 export const LIGHT_ENOUGH = 'fixLight(photo): this photo is as light as photos usually are. For more say how much: fixLight(photo, {by: 0.3}).';
 export function fixLight<T extends Picture>(photo: T, how: LightOptions = {}): T {

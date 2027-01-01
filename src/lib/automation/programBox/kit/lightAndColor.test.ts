@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { byteOf, middleOf } from './byColor';
-import { mendedLight } from './fixLight';
+import { mendedLight, tintOf } from './fixLight';
 import { fixLight, measure, partOf } from './ownPlaces';
 import { blankPicture, change, fill, type Picture, type Rgb } from './pictures';
 import { recolor } from './recolor';
@@ -130,13 +130,23 @@ it('takes the color of the lamp off a white thing by its lit side: neither its s
   expect(Math.max(...lit) - Math.min(...lit)).toBeLessThan(12);
 });
 
-it('takes so much of a strong cast that a white thing and the ground beside it both come back near to their true colors', () => {
-  // In good photos one white thing is a little warm and another is not. With less taken the white stays cream, with all of it the ground turns blue.
-  const lit = (value: number, times: number): number => Math.round(linearToSrgbChannel(Math.min(1, srgbToLinearChannel(value / 255) * times)) * 255), underLamp = ([r, g, b]: Rgb): Rgb => [lit(r, 1.07), lit(g, 0.95), lit(b, 0.48)];
-  for (const [white, ground] of [[[228, 226, 219], [168, 181, 198]], [[226, 226, 226], [214, 204, 188]]] as const) {
-    const made = fixLight(drawn((x) => underLamp(x < 30 ? white : ground)), { by: 0, white: [2, 2, 28, 38] });
-    for (const [x, truth] of [[10, white], [50, ground]] as const) { const off = at(made, x, 20).map((value, c) => value - truth[c]!); expect(Math.max(...off) - Math.min(...off), `${truth}`).toBeLessThan(9); }
+it('takes all of the cast off what is named as white, and tells of a warm photo only that its light stays', () => {
+  const lit = (value: number, times: number): number => Math.round(linearToSrgbChannel(Math.min(1, srgbToLinearChannel(value / 255) * times)) * 255);
+  for (const lamp of [[1, 0.82, 0.5], [1, 0.7, 0.35], [0.6, 0.8, 1]] as const) {
+    const truth = [[232, 232, 232], [168, 181, 198]] as const, made = fixLight(drawn((x) => truth[x < 30 ? 0 : 1].map((value, c) => lit(value, lamp[c]!)) as unknown as Rgb), { by: 0, white: [2, 2, 28, 38] });
+    const off = [10, 50].map((x, n) => { const apart = at(made, x, 20).map((value, c) => value - truth[n]![c]!); return Math.max(...apart) - Math.min(...apart); });
+    expect(Math.max(...at(made, 10, 20)) - Math.min(...at(made, 10, 20)), lamp.join()).toBeLessThan(3); expect(off[1]!, lamp.join()).toBeLessThan(8);
   }
+  const plain = (color: Rgb): Picture => drawn(() => color);
+  expect([[250, 215, 170], [240, 238, 232], [170, 205, 250], [250, 220, 0]].map((color) => tintOf(plain(color as unknown as Rgb)))).toEqual(['warm', null, 'cold', null]);
+});
+
+it('sees by the palest thing that a warm lamp and not its own color makes a ground look deep', () => {
+  const under = (ground: Rgb, shade: Rgb, lamp: Rgb): Picture => drawn((x, y) => (x > 70 && x < 170 && y > 50 && y < 110 ? shade : ground).map((value, c) => linearToSrgbChannel(srgbToLinearChannel(value / 255) * lamp[c]!) * 255) as unknown as Rgb, 4);
+  const salmon = mendedLight(under([228, 160, 140], [226, 214, 196], [0.5, 0.42, 0.3]));
+  expect([salmon.word, at(salmon.made, 5, 5)[0]! > 215]).toEqual([null, true]);
+  const red = under([170, 30, 30], [165, 163, 160], [0.5, 0.5, 0.5]);
+  expect(at(mendedLight(red).made, 5, 5)[0]!).toBeLessThan(215);
 });
 
 it('gives a black thing a new color without the blocks of its JPEG', () => {

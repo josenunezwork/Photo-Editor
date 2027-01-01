@@ -1,6 +1,6 @@
 /** What cg.recolor, match, relight, shadow, text and doc reach in the app: the functions that Ask's kit has for them. All of it is code on this Mac; no model runs and nothing is sent. cg.clear: pyDeskFill.ts. */
 import { makeCommands } from '@/lib/automation/programBox/kit/commands';
-import { mendedLight, type LightOptions, type LightWord } from '@/lib/automation/programBox/kit/fixLight';
+import { mendedLight, tintOf, type LightOptions, type LightWord } from '@/lib/automation/programBox/kit/fixLight';
 import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
 import { Layer, type Doc } from '@/lib/automation/programBox/kit/kit';
 import { like } from '@/lib/automation/programBox/kit/like';
@@ -18,7 +18,7 @@ import { areaOf, asPicture, bytesOf, isMaskOf, maskIn, type Size } from './pyDes
 import { shadowTool } from './pyDeskShadow';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 5;
+const MADE = 6;
 type Values = Parameters<NamedTool>[0];
 
 const isIn = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && value >= least && value <= most;
@@ -63,6 +63,8 @@ const LIGHT_SAYS: Readonly<Record<LightWord, string>> = {
   'made white': 'What was named as white was the lightest in a dark photo, so the whole photo got lighter until it was white. by=0 with the same white takes only the tint out.',
   gray: 'The tint is gone, but what was named as white is still gray: more light would burn out the rest. by=0.6 makes all of it lighter all the same.',
 };
+/** Said where nothing was named as white: an evening or a candle has its color rightly. */
+const stayed = (tint: 'warm' | 'cold'): string => `Its lightest parts look ${tint}, and that was left on purpose, for it can be the hour, the lamp or their own color. If something in it is white in truth, name it with white=, and all of the tint goes.`;
 /** What the kit's refusals of a light come to. */
 const NO_LIGHT: readonly (readonly [string, string])[] = [
   ['pure white already', 'What was named as white is burnt out, so it does not tell the color of the lamp, and that stays. Name something pale that is a little darker.'],
@@ -72,7 +74,7 @@ const NO_LIGHT: readonly (readonly [string, string])[] = [
 ];
 /** A program that cannot have the one still gets the rest, and hears of it: a light is seldom worth its end. */
 function lightOr(of: Picture, how: LightOptions): { readonly made: Picture; readonly value: { readonly ok: boolean; readonly why: string } } {
-  const done = (one: LightOptions): { readonly made: Picture; readonly why: string; readonly ok: boolean } => { const { made, word } = mendedLight(of, one); return { made, ok: word !== 'still dark', why: word ? LIGHT_SAYS[word] : '' }; };
+  const done = (one: LightOptions): { readonly made: Picture; readonly why: string; readonly ok: boolean } => { const { made, word } = mendedLight(of, one), tint = one.by === undefined && one.warmer === undefined && !one.white ? tintOf(of) : null; return { made, ok: word !== 'still dark', why: [word ? LIGHT_SAYS[word] : '', tint ? stayed(tint) : ''].filter(Boolean).join(' ') }; };
   try { const { made, ok, why } = done(how); return { made, value: { ok, why } }; }
   catch (error) {
     const { white, ...rest } = how, no = NO_LIGHT.find(([one]) => (error as Error).message.includes(one));

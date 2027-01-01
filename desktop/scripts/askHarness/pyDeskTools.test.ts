@@ -108,16 +108,18 @@ say(was=apart(bowl, other), now=apart(cg.match(bowl, other), other), ground=np.a
   });
 
   it('mends the light: a dark photo gets light, and what is white in truth gets white, by a place or by its mask', async () => {
-    const said = await facts<Record<'dark' | 'light' | 'cast' | 'byPlace' | 'byMask', number>>(`
+    const said = await facts<Record<'dark' | 'light' | 'cast' | 'byPlace' | 'byMask', number> & { readonly stays: string; readonly named: string; readonly kept: number }>(`
 def lit(by): return np.dstack([(bowl[..., :3] * by).astype(np.uint8), bowl[..., 3]])
 dark, lamplit = lit(0.4), lit([0.92, 0.84, 0.74])
 def cast(img): return np.ptp(img[:60, :60, :3].mean((0, 1)))
 wall = np.zeros(thing.shape); wall[:60] = 1
-say(dark=dark[..., :3].mean(), light=cg.relight(dark)[..., :3].mean(), cast=cast(lamplit), byPlace=cast(cg.relight(lamplit, by=0, white=(0, 0, 60, 60))), byMask=cast(cg.relight(lamplit, by=0, white=wall)))`);
+evening = lit([1, 0.85, 0.7]); own = cg.relight(evening)
+say(dark=dark[..., :3].mean(), light=cg.relight(dark)[..., :3].mean(), cast=cast(lamplit), byPlace=cast(cg.relight(lamplit, by=0, white=(0, 0, 60, 60))), byMask=cast(cg.relight(lamplit, by=0, white=wall)), stays=own.why, kept=off(own, evening).max(), named=cg.relight(evening, white=wall).why)`);
     expect(said.light).toBeGreaterThan(said.dark * 1.3);
     expect(said.cast).toBeGreaterThan(20);
     expect(said.byPlace).toBeLessThan(4);
     expect(said.byMask).toBeLessThan(4);
+    expect(said.stays).toContain('look warm, and that was left on purpose'); expect(said.kept).toBe(0); expect(said.named).not.toContain('on purpose');
   });
 
   it('gives a photo back whose light cannot be mended, says why, and does what else was asked', async () => {
