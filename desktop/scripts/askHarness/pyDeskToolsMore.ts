@@ -21,7 +21,7 @@ import type { DeskLetters } from './pyDeskLetters';
 import { shadowTool } from './pyDeskShadow';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 2;
+const MADE = 3;
 type Size = Parameters<NamedTool>[1][number];
 type Values = Parameters<NamedTool>[0];
 

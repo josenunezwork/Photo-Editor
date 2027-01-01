@@ -22,7 +22,7 @@ const BLACK = 0.0012;
 /** A photo in good light has its middle here, 0 to 1 as it is shown; by itself it is not made more than so much lighter. */
 const USUAL = 0.5, BY_ITSELF = 0.8;
 /** Paper that is white in truth is not further off than this under any lamp, and not darker than this. */
-const /** Of the cast. White things are a little warm in truth: with all of it gone the rest of the photo turns too blue. */ TAKEN = 0.95, MOST_CAST = 1.8, LEAST_WHITE = 0.12, BURNT = 251;
+const /** Of the cast. White things are a little warm in truth: with all of it gone the rest of the photo turns too blue. */ TAKEN = 0.9, MOST_CAST = 1.8, LEAST_WHITE = 0.12, BURNT = 251;
 /** Of a whole thing that part tells the color of the lamp on which the lamp falls: the rest of it has the color of the room. */
 const LIT = 0.5;
 

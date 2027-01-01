@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { byteOf, middleOf } from './byColor';
 import { fixLight, measure, partOf } from './ownPlaces';
 import { blankPicture, change, fill, type Picture, type Rgb } from './pictures';
@@ -75,7 +76,7 @@ it('makes a photo lighter without burning out, and white by a white place', () =
   for (let x = 1; x < 60; x += 1) expect(at(more, x, 5)[0]!).toBeGreaterThanOrEqual(at(more, x - 1, 5)[0]!);
   expect(at(more, 59, 5)[0]!).toBeLessThan(255);
   const warm = drawn((x) => (x < 30 ? [220, 200, 160] : [120, 60, 30])), clean = at(fixLight(warm, { white: [2, 2, 28, 38] }), 10, 10);
-  expect(Math.max(...clean) - Math.min(...clean)).toBeLessThan(6);
+  expect(Math.max(...clean) - Math.min(...clean)).toBeLessThan(12);
   expect(() => fixLight(warm, { white: [32, 2, 58, 38] })).toThrow(/cannot be white in truth/u);
   expect(() => fixLight(bright)).toThrow(/as light as photos usually are/u);
 });
@@ -93,7 +94,16 @@ it('gets a white thing white and not only gray, and leaves what is pure white al
 
 it('takes the color of the lamp off a white thing by its lit side: neither its side in the shade nor what is burnt out tells it', () => {
   const vase = drawn((x) => (x < 4 ? [255, 240, 172] : x < 34 ? [240, 224, 158] : [150, 146, 132])), lit = at(fixLight(vase, { by: 0, white: vase }), 15, 20);
-  expect(Math.max(...lit) - Math.min(...lit)).toBeLessThan(6);
+  expect(Math.max(...lit) - Math.min(...lit)).toBeLessThan(12);
+});
+
+it('takes so much of a strong cast that a white thing and the ground beside it both come back near to their true colors', () => {
+  // In good photos one white thing is a little warm and another is not. With less taken the white stays cream, with all of it the ground turns blue.
+  const lit = (value: number, times: number): number => Math.round(linearToSrgbChannel(Math.min(1, srgbToLinearChannel(value / 255) * times)) * 255), underLamp = ([r, g, b]: Rgb): Rgb => [lit(r, 1.07), lit(g, 0.95), lit(b, 0.48)];
+  for (const [white, ground] of [[[228, 226, 219], [168, 181, 198]], [[226, 226, 226], [214, 204, 188]]] as const) {
+    const made = fixLight(drawn((x) => underLamp(x < 30 ? white : ground)), { by: 0, white: [2, 2, 28, 38] });
+    for (const [x, truth] of [[10, white], [50, ground]] as const) { const off = at(made, x, 20).map((value, c) => value - truth[c]!); expect(Math.max(...off) - Math.min(...off), `${truth}`).toBeLessThan(9); }
+  }
 });
 
 it('gives a black thing a new color without the blocks of its JPEG', () => {

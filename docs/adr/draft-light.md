@@ -28,25 +28,41 @@ Decided by the lane that built it, 31 December 2026, from the faults that two bl
 - Only `kind="own"` raises `cg.NothingFound`. Where the photo ends at the foot of the thing, it is laid without a shadow, `.ok` is False, and `.why` says what to do.
 - `cg.relight` gives a photo back that is light enough, and says so. A white place that is none no longer ends the program: the rest of what was asked is done, and `.why` says what was wrong.
 - `white=` takes a mask, too, such as that of a white thing. Its lit side tells the color of the lamp.
-- The light repair takes 95 hundredths of a cast, and no longer 85: a white vase had stayed cream. This holds for `fixLight` in the kit as well, in line with
-  [ADR 2143](2143-ask-corrects-a-named-color-cast-in-full.md).
-- The check of a rim is left out where a thing lies on a clear page, for no photo is there whose edges could tell. It had called a good result doubtful, which has a program written again.
+- The light repair takes 90 hundredths of a cast, and no longer 85: a white vase had stayed cream under a strong yellow lamp. This holds for `fixLight` in the kit as well. It does not take all of it, as
+  [ADR 2143](2143-ask-corrects-a-named-color-cast-in-full.md) does for a cast that a person names: what is called white is often a little warm in truth, and then the rest of the photo turns blue.
+- The check of a rim is left out where a thing lies on a clear page with its own color under the clear pixels, for no photo is there whose edges could tell. It had called a good result doubtful, which has a program
+  written again. Where the photo still lies under them, as in a cut-out made by hand, the rim is checked as before.
 
 **What still may not happen.** Nothing outside the shadow changes. A direction, a softness or a strength that a program names is followed and never bettered.
 
 **What is given up.** The app knows the kit's shadow in a layered file again by drawing it once more. Files that were saved with the old drawing, which is a day old, are not known that way any more: their shadow stays a layer like any other.
 
-**What was measured.** Old and new side by side under random codes, sides by lot: 21 faulty results made again with their own grounds, sizes and places, the seven sample photos on five grounds and on a wall, and nine results that had
-been right. Programs that had drawn a shadow by hand got the tool's call in its place. NEON AND OWN COUNT.
+**What was measured.** Old and new side by side under random codes, sides by lot, 72 pairs: 21 faulty results made again with their own grounds, sizes and places, the seven sample photos on five grounds and on a wall, and
+nine results that had been right. Programs that had drawn a shadow by hand got the tool's call in its place.
+- A model of another vendor that saw only the sheets found the new one better in 66, the old one in 5, and no difference in 1. Of those that had been right it found all nine better. Of the five, two are walls, where both are as
+  dark as each other by measure; in two its words fit the other side of the pair by measure; one is a bowl that is lit from the other side than the vase beside it, which neither drawing can mend.
+- The builder's eye, which knows the new drawing when it sees it, found 65 better, 7 the same and none worse.
 
 | Seconds, 2 megapixels, one Mac | Old | New |
 |---|---|---|
-| `shadow` on a floor; on a further ground | 0.40 to 0.97 each time | 0.25 to 0.46, then 0.04 to 0.09 |
-| `kind="contact"` | 0.29 to 0.51 | 0.07 to 0.15 |
-| `kind="wall"` | 0.26 to 0.59 | 0.21 to 0.48 |
-| `relight`, by a place; by a mask | 0.06; not there | 0.06; 0.45 to 0.53 |
+| `shadow` on a floor; on a further ground | 0.40 to 0.97 each time | 0.31 to 0.47, then 0.04 to 0.08 |
+| `kind="contact"` | 0.29 to 0.51 | 0.08 to 0.12 |
+| `kind="wall"` | 0.26 to 0.59 | 0.24 to 0.45 |
+| `relight`, by a place; by a mask | 0.06; not there | 0.05; 0.46 to 0.49 |
 
-Of a photo of a white vase with a yellow cast, the lit side of the vase is now 1 to 5 steps of 255 from gray, and was 11 to 15. Its blue-gray ground came back as well.
+The strength of the light repair was set by known casts: a yellow lamp, strong and weak, blue shade, green tubes and none, put on two good photos by arithmetic and taken off again by what is white there, the vase and the sole of
+a shoe. Mean distance in color (Lab) from the good photo:
+
+| Taken | The white thing | The rest |
+|---|---|---|
+| 85 hundredths | 2.8 | 2.6 |
+| 90 | 2.5 | 2.3 |
+| 95 | 2.4 | 2.3 |
+| all | 2.5 | 2.4 |
+
+With 90 both came nearer than with 85 in six of the ten cases, stayed the same in two and were farther off in two, the vase under the weak yellow lamp and under green tubes. With 95 the vase's own photo lost what the shoe's won. Two photos
+are few: 90 is a little nearer on average, and more than that is not shown. The photo in which the fault was found, the vase under a strong yellow lamp
+and with dust on it, comes back with its ground at 168/181/198, as in the good photo, and the lit side of the vase at 226/225/217 where that has 228/226/219.
 
 **Known and left open.**
 - The color of an old ground that shines in a clear or white part, as in the sole of a shoe, stays at the desk. The kit has `seeThrough` and `withoutRoomLight` for it, and no call of `cg` reaches them.
