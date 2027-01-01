@@ -68,7 +68,7 @@ function boxReachingFeet(before: FirstLinePlace, was: TextContent, text: TextCon
  * Plain letters hang from the top of their line; an underline, a strike, capitals, a style of their own on some letters
  * or a justified line has the whole layer painted from its baseline, about an eighth of the type size lower. So a change
  * of style would move every line. This moves the text's origin the other way: the first line keeps its baseline, and
- * where its letters get another size or font, the top that they hang from.
+ * where its letters get another size, the top that they hang from.
  * It belongs to the edit alone: how stored text paints never changes, so saved files look as they did.
  * The origin may land just above the layer's pixels; the letters do not. A box that clips goes along with its lines.
  * All of it counts in whole pixels from one place, so a style put on and taken off again leaves the same numbers.
@@ -80,8 +80,7 @@ export function keepTextLinesInPlace(before: TextContent, after: TextContent): T
   const from = firstLinePlace(before), to = from && firstLinePlace(after);
   if (!from || !to) return after;
   const baseline = (below: number) => Math.round(y + below);
-  const isSameLetters = from.style.fontSize === to.style.fontSize && from.style.fontFamily === to.style.fontFamily;
-  const up = isSameLetters ? baseline(to.below) - baseline(from.below)
+  const up = from.style.fontSize === to.style.fontSize ? baseline(to.below) - baseline(from.below)
     : baseline(to.below) - baseline(to.hanging) - (baseline(from.below) - baseline(from.hanging));
   return up === 0 ? after : boxReachingFeet(from, before, { ...after, y: y - up });
 }

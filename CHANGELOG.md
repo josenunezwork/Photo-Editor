@@ -26,7 +26,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - On a card that `npm run ask -- cards` makes, the shadow of a thing fades out softly. Before, a photo from a line with a new ground, as `.ground('#efe9df', {size: [1200, 1500]})`, could show on its card where it ended: its shadow was cut off in a straight line at the side. Run the line once more over photos that you made before.
 
 ### Text that stays where it is
-- Underline, strikethrough, bold, italic, capitals and justified lines no longer move a text: its first line keeps its place, in a text box too. Before, underlining a whole text moved it down by about an eighth of its size. Underlined text that gets another size or font keeps its top in place, as plain text does. Saved projects look as they did.
+- Underline, strikethrough, bold, italic, capitals and justified lines no longer move a text: its first line keeps its place, in a text box too. Before, underlining a whole text moved it down by about an eighth of its size. Underlined text that gets another size keeps its top in place, as plain text does. Saved projects look as they did.
+- Another font in the same size no longer moves a text up or down: its first line stays on its baseline, so that a title and the price beside it still share a line. Before, its top stayed, and some fonts moved a title of 60 pixels by 6 to 12.
 
 ### Wishes in Python from the command line (`npm run ask -- python`)
 - On a Mac, the app's part takes about 3.7 GB of memory at its peak, where it took about 5, when a program makes a layered file of 43 megapixels
