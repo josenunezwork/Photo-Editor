@@ -1,7 +1,7 @@
 /** What was saved is the owner's, also when the time ends in the middle of a turn, a program or a look. */
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
-import type { Pixels } from '@/lib/automation/askChain/types';
+import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import { newMemory } from '@/lib/automation/askRoad/passes';
 import { outName } from '@/lib/automation/programBox/keptNames';
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
@@ -52,4 +52,27 @@ it('says that nothing came of it where nothing was saved, and still throws when 
   const stop = new AbortController();
   setTimeout(() => { stop.abort(new Error('Stopped.')); }, 60);
   await expect(takeDesk(taskOf([run], { signal: stop.signal, talk: (_ask, signal) => new Promise((_, fail) => { signal.addEventListener('abort', () => { fail(signal.reason as Error); }); }) }))).rejects.toThrow('Stopped.');
+});
+
+const MINUTE = 60_000, LATE = 4 * MINUTE;
+/** With the clock of the app: eight minutes, and a question that nobody answers ends after four, marked as one that may be answered the next time. */
+async function inEightMinutes(answers: (model: string | undefined) => Block[] | null, more: Partial<DeskTask> = {}): Promise<{ readonly end: Awaited<ReturnType<typeof takeDesk>>; readonly by: readonly (string | undefined)[] }> {
+  vi.useFakeTimers();
+  const by: (string | undefined)[] = [], late = (): Promise<never> => new Promise((_, fail) => { setTimeout(() => { fail(Object.assign(new NoAnswer('Claude did not answer in time.'), { isPassing: true })); }, LATE); });
+  const going = takeDesk(taskOf([], { files: ['mug.jpg'], limits: { usd: 1, ms: 8 * MINUTE }, eyes: { ...taskOf([]).eyes!, over: ({ one }) => Promise.resolve({ looked: { name: one.name, doubts: [], close: { places: [], isPair: false, ground: null } }, now: null }) }, talk: ({ model }) => { by.push(model); const blocks = answers(model); return blocks ? Promise.resolve({ blocks, usd: 0, ms: 1, isCut: false }) : late(); }, ...more }));
+  await vi.advanceTimersByTimeAsync(9 * MINUTE);
+  return { end: await going, by };
+}
+afterEach(() => { vi.useRealTimers(); });
+
+it('asks the usual model at once when the strongest was waited for in vain, and not the strongest a second time', async () => {
+  const left = [run, finish], onInstead = vi.fn(), { by, end } = await inEightMinutes((model) => (model === 'lead' ? null : left.shift() ?? []), { model: 'lead', instead: 'large', onInstead });
+  expect(by).toEqual(['lead', 'large', 'large']);
+  expect([end.outcome.answer?.did, end.outcome.results.length, onInstead.mock.calls.length]).toEqual(['done', 1, 1]);
+});
+
+it('tells the person why, when the time went by with waiting', async () => {
+  const { by, end } = await inEightMinutes(() => null, { model: 'lead', instead: 'large' });
+  expect(by).toEqual(['lead', 'large']);
+  expect(end.outcome.answer).toMatchObject({ did: 'refuse', say: expect.stringMatching(/your photo is as it was\. For about 8 minutes of that time Claude gave no answer/u) as string });
 });

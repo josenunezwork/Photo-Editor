@@ -1,4 +1,5 @@
 import { Framebuffer } from './framebuffer';
+import { glBatchClean } from './glErrorPolicy';
 import type { Program } from './program';
 import type { FullscreenQuad } from './quad';
 import type { Texture } from './texture';
@@ -72,7 +73,7 @@ export function beginDrawableDifference(
     for (const parameter of packParameters) gl.pixelStorei(parameter, parameter === gl.PACK_ALIGNMENT ? 4 : 0);
     gl.bufferData(gl.PIXEL_PACK_BUFFER, bytes, gl.STREAM_READ);
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
-    if (gl.getError() === gl.NO_ERROR) sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (glBatchClean(gl)) sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
   } finally {
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
@@ -99,7 +100,7 @@ export function beginDrawableDifference(
         const flags = new Uint8Array(bytes);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
         gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, flags);
-        if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) return null;
+        if (!glBatchClean(gl) || gl.isContextLost()) return null;
         for (let index = 0; index < flags.length; index += 4) {
           if (flags[index] !== 0) return true;
         }

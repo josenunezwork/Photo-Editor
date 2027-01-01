@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### The window keeps answering (2026-12-31)
+
+- Filters, cuts and many other commands on a large photo hold the window still far shorter than before, most of them under a quarter of a second. The pictures are the same, and the work takes about as long.
+- A brush stroke let go just before turning, mirroring or resizing no longer leaves the photo locked until a reload.
+
 ### A year of projects
 - Saving, importing and starting no longer slow down as projects pile up, and what you said to Ask and which photos are Delivered are no longer dropped when there are many. An earlier version of the editor cannot open the Library afterwards.
 
@@ -41,10 +46,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Taking a thing away leaves the shadow of the thing beside it alone, and a mug or a bag goes with its handle. Where the ground could only be guessed, it says so and does not call it done.
 - A layered file saved by Photoshop comes back unchanged where nothing was asked, and words that Ask lays into one stay text.
 - Before a result reaches you, it is held against your wish: its shape, the number of pictures, and words that did not belong on the picture.
+- With a Claude plan, Claude Opus now leads hard wishes from the start, such as a new color for one part, something taken away, a repair, a poster or photos that must match. That uses more of your plan. When your plan has no Opus left, Claude Sonnet goes on and Ask tells you. With an API key nothing changes. When Claude Code is signed in with a Console account, which is billed by use, Ask now says that it costs money and keeps to Claude Sonnet.
 - The large model now looks over every finished picture of a simple wish. By key such a wish is said to cost about 5 cents, not 4.
 - What was seen and not mended is told beside the result.
 - When the time for a hard wish runs out, you get what was saved, with a word that it is not finished.
 - Many versions from one layered file come as pictures. Ask for the layered files too if you want them.
+
+#### Saving, projects and Ask in the app
+- Export, Save, Save Version, Ask and a click on another tab wait until a heal that you just let go is finished. Before, the file could hold a smear instead of the healed place. When it takes a moment, the app says so.
+- **Give This Edit to…** also names what gets partly covered, the photos it could not look at, and linked files whose old price may stay. **Show all** opens the whole list.
+- A step recorded from a filter says its size in pixels, such as "Gaussian blur 24 px", because that size stays the same on every photo.
+- Wishes joined by "&" are all done when the sentence ends with ", leaving the background alone". Before, nothing was drafted.
 
 ### The night to 25 December (2026-12-25)
 

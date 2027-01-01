@@ -83,41 +83,36 @@ describe('desktop native segmentation routing', () => {
 });
 
 describe('automation and saved Methods never reach the native models', () => {
-  it('no automation, Method, project or script file names models.segment, models.status or this module', () => {
-    // Kept rule 3 (ADR 0263): `models.*` answers a person's editor action only.
-    // Gate guard registries name this test file by path so scoped runs execute it; they still may never name
-    // `models.segment`, `models.status`, or the production module itself.
-    const gateGuardRegistries = new Set([
-      'scripts/gate.mjs',
-      'scripts/gate.test.ts',
-      'scripts/gate/contractLinks.json',
-      'scripts/gate/contractLinks.test.ts',
-    ]);
-    let raw = '';
-    try {
-      raw = execFileSync('git', ['grep', '-n', '-E', String.raw`models\.(segment|status)\b|desktopNativeSegmentation`, '--',
-        'src/lib/automation', 'src/automationRuntime', 'src/ui/projects', 'src/ui/automation', 'scripts', 'src/lib/segmentation',
-        // Generated pin and size manifests list every source file by path; they are data, not callers.
-        ':(exclude)scripts/featureProjects/workingSet/editor-source.json', ':(exclude)scripts/bundle-baseline.json'], { encoding: 'utf8' }).trim();
-    } catch (error) {
-      // git grep exits 1 when nothing matches.
-      if ((error as { status?: number }).status !== 1) throw error;
+  // Kept rule 3 (ADR 0263): `models.*` answers a person's own action only. A row is what a file names of the way there,
+  // under the record that lets it in; a new row needs a decision of its own. Whoever imports `samCutFinder` has the model.
+  const LET_IN: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+    'ADR 2200, a sentence to Ask that names a thing': {
+      'src/lib/segmentation/finderByName.ts': 'models.status',
+      'src/ui/automation/agentRun/creative/partner/namedThingOnPhoto.ts': 'models.segment',
+    },
+    'ADR 2221, a wish to Ask for photos, and for a set after the press on Send': {
+      'src/lib/automation/cutTool/samCutFinder.ts': 'models.segment samCutFinder',
+      'src/lib/automation/cutTool/samCutFinder.test.ts': 'models.segment samCutFinder',
+      'src/ui/automation/agentRun/setRun/setRunJob.ts': 'samCutFinder',
+    },
+    'no way there: lists of guards that name this test by its path': {
+      'scripts/gate.mjs': 'desktopNativeSegmentation.test.ts',
+      'scripts/gate.test.ts': 'desktopNativeSegmentation.test.ts',
+      'scripts/gate/contractLinks.json': 'desktopNativeSegmentation.test.ts',
+      'scripts/gate/contractLinks.test.ts': 'desktopNativeSegmentation.test.ts',
+    },
+  };
+
+  it('no automation, Method, project or script file but those a record lets in names models.segment, models.status, this module or samCutFinder', () => {
+    // Word edges are spelled out: the Mac's `git grep -E` knows no `\b` and finds nothing with it, where Linux's does.
+    const names = 'models[?!]?[.](segment|status)([^[:alnum:]_]|$)|samCutFinder([^.]|$)|desktopNativeSegmentation([.]test[.]ts)?';
+    const found = execFileSync('git', ['grep', '--untracked', '-o', '-E', names, '--',
+      'src/lib/automation', 'src/automationRuntime', 'src/ui/projects', 'src/ui/automation', 'scripts', 'src/lib/segmentation'], { encoding: 'utf8' });
+    const named = new Map<string, Set<string>>();
+    for (const line of found.trimEnd().split('\n')) {
+      const [file = '', name = ''] = line.split(':');
+      named.set(file, (named.get(file) ?? new Set()).add(name.replace(/\W$/u, '')));
     }
-    const hits = [...new Set(
-      raw.split('\n').filter(Boolean).flatMap((entry) => {
-        const match = /^([^:]+):\d+:(.*)$/.exec(entry);
-        if (!match) return [entry];
-        const [, file, text] = match;
-        if (
-          gateGuardRegistries.has(file!)
-          && !/models\.(?:segment|status)\b/.test(text!)
-          && !text!.replaceAll('desktopNativeSegmentation.test.ts', '').includes('desktopNativeSegmentation')
-        ) {
-          return [];
-        }
-        return [file!];
-      }),
-    )].join('\n');
-    expect(hits).toBe('');
+    expect(Object.fromEntries([...named].map(([file, all]) => [file, [...all].sort().join(' ')]))).toEqual(Object.assign({}, ...Object.values(LET_IN)));
   });
 });

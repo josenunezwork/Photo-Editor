@@ -6,7 +6,8 @@
 //   app is focused again within 15 minutes (the person coming back from Terminal), the section probes again and emits
 //   `accounts.changed` if anything changed. Focus after that window, or with no click, probes nothing.
 // - `refusedAt` is sent only to a page that asks (`refusals`): an older page reads the list as an exact record and would
-//   drop all of it. The event carries it once a page has asked.
+//   drop all of it. The event carries it once a page has asked. `paidBy` goes out for the same reason only to `signIns`,
+//   which asks for claude alone and always anew: the person may have signed in with another account since.
 
 import type { DesktopAccountCliId, DesktopAccountList, DesktopAccountListRequest } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { createCliAccounts, nodeCliAccountsDeps, type CliAccounts } from '../cliAccounts';
@@ -40,6 +41,7 @@ function electronDeps(context: SectionContext): AccountsDeps {
   };
 }
 
+const withoutPaidBy = (list: DesktopAccountList): DesktopAccountList => ({ clis: list.clis.map(({ paidBy: _, ...cli }) => cli) });
 const withoutRefusals = (list: DesktopAccountList): DesktopAccountList => ({ clis: list.clis.map(({ refusedAt: _, ...cli }) => cli) });
 const same = (a: DesktopAccountList, b: DesktopAccountList) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -52,7 +54,7 @@ export function createSection(context: SectionContext, deps?: AccountsDeps): Des
   let unsubscribe = null as (() => void) | null;
 
   const probe = async (): Promise<DesktopAccountList> => {
-    last = await accounts.list();
+    last = withoutPaidBy(await accounts.list());
     return last;
   };
 
@@ -72,10 +74,15 @@ export function createSection(context: SectionContext, deps?: AccountsDeps): Des
     return request.refusals === true ? list : withoutRefusals(await list);
   };
 
+  const claudeNow = async (): Promise<DesktopAccountList> => {
+    const { refusedAt: _, ...claude } = await accounts.one('claude');
+    return { clis: [claude] };
+  };
+
   return {
     handlers: {
-      'accounts.list': request => answer(request, last ?? probe()),
-      'accounts.refresh': request => answer(request, probe()),
+      'accounts.list': request => (request.signIns === true ? claudeNow() : answer(request, last ?? probe())),
+      'accounts.refresh': request => (request.signIns === true ? claudeNow() : answer(request, probe())),
       'accounts.signIn': async ({ id }: { readonly id: DesktopAccountCliId }) => {
         if (last === null) await probe().catch(() => undefined);
         await accounts.signIn(id);

@@ -39,8 +39,21 @@ export const GIVE_EDIT_COPY = {
   putOn: { badge: 'Badge', words: 'Words', shape: 'Shape', picture: 'Picture' },
   putOnPlace: 'On each photo in the same corner and as large. What was given before is replaced, and so is an old price.',
   looking: 'Looking at what is on the photos',
-  putOnWill: ({ covered, goes }: PutOnEffect): string[] => [...goes.map((name) => `${quoted(name)} goes`), ...covered.map((name) => `${quoted(name)} gets covered`)],
-  putOnDid: ({ covered, goes }: PutOnEffect): string[] => [...goes.map((name) => `${quoted(name)} was replaced`), ...covered.map((name) => `${quoted(name)} is covered`)],
+  /** In the order of what a person loses. */
+  putOnWill: {
+    goes: (name: string): string => `${quoted(name)} goes`,
+    covered: (name: string): string => `${quoted(name)} gets covered`,
+    partly: (name: string): string => `${quoted(name)} may get partly covered`,
+  } satisfies Record<keyof PutOnEffect, (name: string) => string>,
+  putOnDid: ({ covered, goes, partly }: PutOnEffect): string[] => [...goes.map((name) => `${quoted(name)} was replaced`), ...covered.map((name) => `${quoted(name)} is covered`),
+    ...partly.map((name) => `${quoted(name)} may be partly covered`)],
+  notLookedAt: {
+    unread: 'Could not be looked at. Something on it may go or get covered',
+    'linked-price': 'Linked file, only read when you give. An old price may go or stay, so look afterwards',
+    linked: 'Linked file, only read when you give. Something on it may get covered',
+  },
+  showAll: (things: number): string => `Show all ${countText(things)}`,
+  showFewer: 'Show fewer',
   staysHere: (names: readonly string[]): string => `${names.map(quoted).join(', ')} ${names.length === 1 ? 'stays' : 'stay'} on this photo. Something with a mask, or fitted to the photo, cannot be given`,
   /** On which photos something goes or went, for the first few of them. */
   byPhoto: (photos: readonly { readonly title: string; readonly reason: string }[]): string[] => {

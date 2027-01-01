@@ -17,6 +17,7 @@ import {
   parseEvent,
   parseRequest,
   parseResponse,
+  sameDeskNames,
   type DesktopBridge,
   type DesktopChannel,
 } from './desktopBridgeContract';
@@ -765,6 +766,16 @@ describe('channel parsers', () => {
       const row = { is: 'view', at: 1, of: 'view', file: `views/${name}`, width: 1, height: 1, stage: null, name: null, place: null, scale: null };
       expect([isDeskRow(row), parseRequest('desk.take', { id: GRANT, file: row.file }).ok, parseRequest('desk.give', { id: GRANT, name, words: BYTES }).ok, parseRequest('desk.start', { job: { is: 'program', id: GRANT, program: 'x', photos: [name] } }).ok], name).toEqual([true, true, true, true]);
     }
+  });
+
+  it('no job starts with two files that a Mac’s disk takes for one', () => {
+    const starts = (more: object): boolean => parseRequest('desk.start', { job: { is: 'program', id: GRANT, program: 'x', ...more } }).ok;
+    for (const two of [['Cup.jpg', 'cup.jpg'], ['\u00e9.jpg', 'e\u0301.jpg'], ['\u00c9.jpg', 'e\u0301.jpg'], ['Stra\u00dfe.jpg', 'STRASSE.jpg'], ['\u1e9e.jpg', '\u00df.jpg'], ['\u03c3.jpg', '\u03c2.jpg']]) {
+      expect([starts({ photos: two }), sameDeskNames(['a.jpg', ...two])], two.join()).toEqual([false, two]);
+      expect(starts({ photos: [two[0]], texts: [two[1]] })).toBe(false);
+      expect(parseRequest('desk.start', { job: { is: 'folder', id: GRANT, program: 'x', grantId: GRANT, photos: two.map(name => `sub/${name}`) } }).ok).toBe(false);
+    }
+    expect([starts({ photos: ['cup.jpg', 'cup.png', 'e.jpg', '\u00e9.jpg'], texts: ['cup.csv'] }), starts({ photos: ['cup.jpg'], texts: [] }), starts({ photos: ['cup.jpg'], texts: 'a.csv' })]).toEqual([true, false, false]);
   });
 
   it('a row that is odd, or none at all, does not cost the others of the reply', () => {

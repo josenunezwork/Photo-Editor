@@ -157,6 +157,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askFace/askFace.ts',
     'src/lib/automation/askLive/askLiveEvents.ts',
     'src/lib/automation/askLive/programSteps.ts',
+    'src/lib/automation/askWay/usedUp.ts',
     'src/lib/automation/generalImage/capability/programBoxFacts.ts',
     'src/lib/automation/program/lookWorth.ts',
     'src/lib/automation/program/programBoxPort.ts',
@@ -781,6 +782,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askDesk/wayBack.ts',
     'src/lib/automation/askDesk/waits.ts',
     'src/lib/automation/askDesk/whoGoes.ts',
+    'src/lib/automation/askDesk/whoLeads.ts',
     'src/lib/automation/askLook/again.ts',
     'src/lib/automation/askLook/better.ts',
     'src/lib/automation/askLook/checked.ts',
@@ -836,6 +838,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askRoad/lightMoved.ts',
     'src/lib/automation/askRoad/neverOut.ts',
     'src/lib/automation/askRoad/neverSaved.ts',
+    'src/lib/automation/askRoad/noPainter.ts',
     'src/lib/automation/askRoad/fewerThanAsked.ts',
     'src/lib/automation/askRoad/plainlyNot.ts',
     'src/lib/automation/askRoad/shapeAsked.ts',
@@ -956,6 +959,11 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/ask-face-lazy/photoPorts.ts',
     'src/lib/automation/program/photoGuide.ts',
     'src/ui/canvas/ask-face-lazy/photoRoad.ts',
+  ],
+  // Ask at the Python desk: only in the Mac app, behind a setting that is off.
+  'menu-rare-ask-desk': [
+    'src/ui/canvas/ask-face-lazy/deskRoad.ts',
+    'src/ui/canvas/ask-face-lazy/deskSends.ts',
   ],
   // What Ask's photo tools and a set both use: pictures, masks and the way to the engine.
   'menu-rare-ask-pictures': [
