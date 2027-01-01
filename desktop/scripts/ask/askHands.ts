@@ -47,6 +47,8 @@ export function oncePressed(stop: () => void, end: () => void): () => void {
     stop();
   };
 }
+/** The press also ends esbuild, which compiles this command and builds its box, and that end is heard before the press itself. Whoever says why something failed waits for this first. */
+export const pressHeard = (): Promise<void> => new Promise((done) => { setTimeout(done, 50); });
 /** Somebody sits at a terminal: their answer to one question, as they typed it. */
 export interface Terminal { ask(question: string): Promise<string> }
 
