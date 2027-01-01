@@ -67,6 +67,9 @@ it('takes a shadow in bands for no logo, but lets no photo go for it whose outli
   const badge = (x: number, y: number) => Math.hypot(x - 200, y - 300) < 36, tone = (x: number): Color => x < 200 ? [60, 90, 210] : [230, 60, 130];
   const badged = drawn((x, y) => badge(x, y) ? tone(x) : product(x, y) ? WOOD : shade(x, y), (x, y) => product(x, y) || badge(x, y));
   expect(findLogoSign(badged.raster, badged.alpha)).toBe('across-the-product');
+  // A mark beside the product leaves with the ground, so it must not stand for the one that stays.
+  const corner = letters(12, 40), both = drawn((x, y) => corner(x, y) ? INK : badge(x, y) ? tone(x) : product(x, y) ? WOOD : shade(x, y), (x, y) => product(x, y) || badge(x, y));
+  expect(findLogoSign(both.raster, both.alpha)).toBe('across-the-product');
   const name = letters(130, 300), took = (x: number, y: number) => product(x, y) || x >= 126 && x < 210 && y >= 296 && y < 326;
   const named = drawn((x, y) => name(x, y) ? INK : product(x, y) ? WOOD : shade(x, y), took);
   expect(findLogoSign(named.raster, named.alpha)).toBe('across-the-product');

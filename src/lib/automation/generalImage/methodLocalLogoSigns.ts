@@ -418,7 +418,7 @@ function hasLabel(raster: LogoRaster, inside: Uint8Array): boolean {
 export function findLogoSign(raster: LogoRaster, alpha: Uint8Array): LogoSign | null {
   const inside = alpha.map(v => v >= 16 ? 1 : 0), { seen, letGo } = signsOnGround(raster, inside);
   if (seen === 'across-the-product' || hasDrawnInk(raster, inside) || hasPlate(raster, inside) || hasLabel(raster, inside) || hasLetteringOverEdge(raster, inside)) return 'across-the-product';
-  return seen ?? (letGo && hasMarkTakenIn(raster, inside) ? 'across-the-product' : null);
+  return letGo && hasMarkTakenIn(raster, inside) ? 'across-the-product' : seen;
 }
 
 /** Whether a piece of the product's rim is of a color that the rest has not, as a badge over the edge is. Lighter and darker is the same color. */
