@@ -105,16 +105,16 @@ function withFaces(made: Kept, how: Finish, finish: Finisher): { readonly made: 
   const at = cellsOf(area, small), isIn = (p: number, n: number): boolean => at[p]! >= 0 && faceAt[at[p]!] === n + 1, around = faces.map((_, n) => grown(Uint8Array.from(own, (_value, p) => Number(isIn(p, n))), small.width, small.height, ITS_LINE)), shut = shutIn(own, small);
   // A thin line of it may part a piece off from the rest.
   const fill = around.map((near, n) => goingOn([...own.keys()].filter((p) => (shut[p] && near[p]) || (own[p]! < SOLID && isIn(p, n))), own, small)), open = fill.filter((cells) => cells.length);
-  // Where one of the finders saw it as solid, too, nobody has to look.
-  const refilled = faces.filter((cells, n) => fill[n]!.length && !seen.some((over) => mostly(cells, (p) => over[p]! >= 128)));
+  // A ring that leans outward has the light of a plate, and a lesser finder fills it, too: only what the one that comes after another saw as solid needs no look.
+  const refilled = faces.filter((cells, n) => fill[n]!.length && !(other && mostly(cells, (p) => seen[0]![p]! >= 128)));
   const more: Finish = { ...how, lit, refilled: [...new Set(refilled.map(placeOf))], either: [...new Set(either.map(({ cells }) => placeOf(cells)))] }, full = coverOf(made, area), again = open.length || either.length ? finish({ ...more, cover: open.length ? mendCut(view.part, full, small, { fill: open, open: [] }) : full }) : { ...made, lit };
   return again ? { made: again, how: more, isFace: faces.length ? own.map((_, p) => Number(around.some((near) => near[p]))) : null } : none;
 }
-/** Which of these solid places are a pale face of the thing by their light: asked as if each were open. */
-function facesAmong(places: readonly Place[], filled: Uint8Array, small: Size, { one: { area }, photo }: Finish, box: Box): ReadonlySet<Place> {
+/** Which of these solid places are a pale face of the thing by their light: asked as if each were open. The light alone takes no doubt away: it counts beside a finder that comes after another. */
+function facesAmong(places: readonly Place[], filled: Uint8Array, small: Size, { one: { area }, other, photo }: Finish, box: Box): ReadonlySet<Place> {
   const without = filled.slice();
   for (const { cells } of places) for (const p of cells) without[p] = 0;
-  if (!hasOpening(without, small)) return new Set();
+  if (!other || !hasOpening(without, small)) return new Set();
   const { cellsOf, openings: [all], size } = heldAgainst(photo, box, [{ area, cover: grownTo(without, small, sizeOf(area)) }]), isFace = new Uint8Array(size.width * size.height), at = cellsOf(area, small);
   for (const { cells, shows } of all!) if (shows === 'face') for (const p of cells) isFace[p] = 1;
   return new Set(places.filter(({ cells }) => mostly(cells, (p) => isFace[at[p]!] === 1)));
