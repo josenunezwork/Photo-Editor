@@ -144,7 +144,7 @@ npx vite-node desktop/scripts/askHarness/pyDeskOneLook.ts # the seven sample pho
 npm run desk:models       # the app's larger fill for cg.clear: says what it would fetch, and fetches it only after a yes
 ```
 
-Without that Python the tests are skipped and say so; with `PYDESK_REQUIRED=1` they fail.
+Without that Python the tests are skipped and say so; with `PYDESK_REQUIRED=1` they fail. The long tests that need the real program box are skipped without `npm --prefix desktop ci`, but in the gate (`GATE_BASE` set) or CI on a Mac they fail and name it.
 
 The packaged app carries the same Python (`Contents/Resources/python`, with `LICENCES.txt`) and the code of the desk (`Contents/Resources/pydesk`):
 `scripts/packDeskPython.mjs` lays both down and signs every program and library before the app is signed around them. To change a version, change its line in

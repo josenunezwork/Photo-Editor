@@ -1,10 +1,12 @@
 // Every attack on the Mac app's program box in the real Electron: nightly, and before a landing that touches the box.
-// It needs a Mac with the Mac app's packages (`npm --prefix desktop ci`); elsewhere it is reported as skipped.
+// It needs a Mac with the Mac app's packages (`npm --prefix desktop ci`); elsewhere it is skipped and says so, and in the gate on a Mac it fails.
 
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 
 import { expect, it } from 'vitest';
+
+import { canTestBox } from '../desktop/scripts/askHarness/boxPort';
 
 /** A change of any of these chooses this test (`scripts/test-heavy.mjs`). */
 const BOX = [
@@ -14,7 +16,7 @@ const BOX = [
   'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts', 'desktop/package-lock.json',
 ];
 
-it.runIf(process.platform === 'darwin' && existsSync('desktop/node_modules/electron/dist'))('no attack on the program box gets through', async () => {
+it.runIf(canTestBox())('no attack on the program box gets through', async () => {
   expect(BOX.filter(file => !existsSync(file))).toEqual([]);
   // The runner itself ends when an attack stands still for 150 s; these limits are only for a runner that hangs.
   // Not spawnSync: it holds this worker for over a minute, and Vitest then ends red though all went well.
