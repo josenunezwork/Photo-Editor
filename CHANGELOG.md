@@ -14,6 +14,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Saved Looks
+- A Look that takes logos away no longer holds a photo only for a soft shadow or for the gaps between a cabinet's doors. Anything else that may be a logo still holds it, and it now also sees labels and names over a product's edge that it used to miss.
+
 ### What Ask sends
 - Ask no longer reads from your files when or where a photo was taken, nor the camera data, remarks and file paths kept inside a Photoshop file, and your own notes for Claude and Codex (CLAUDE.md, AGENTS.md) no longer go along with its questions. So it can no longer sort photos by the day they were taken, and Antigravity, when it draws for you, still follows your own rules for it.
 

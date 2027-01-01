@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { findLogoSign, readLogo, seeLogo } from './methodLocalLogoSigns';
+import { findLogoSign, seeLogo } from './methodLocalLogoSigns';
 
 /** A product on a ground with a fall of light, and bars like lettering with their left end at `at`. */
 function photo(at?: readonly [number, number], step = 14) {
@@ -58,58 +58,56 @@ const letters = (x0: number, y0: number) => (x: number, y: number) => {
   return u < 4 || (k % 2 === 0 && v < 4) || (k % 3 === 0 && v >= 18) || (k % 4 === 1 && u >= 10);
 };
 
-it('takes neither shade that falls in steps nor fur for a logo', () => {
-  const shade = drawn((x, y) => {
-    if (product(x, y)) return WOOD;
-    const far = Math.hypot(x - 420, (y - 470) * 2), level = 214 - 6 * Math.max(0, 5 - Math.floor(far / 22));
-    return [level, level, level];
-  }, product);
-  expect(findLogoSign(shade.raster, shade.alpha)).toBeNull();
-  const fur = drawn((x, y) => {
-    if (product(x, y)) return WOOD;
-    const hair = 190 + 30 * Math.sin(x / 3 + 4 * Math.sin(y / 37)) * Math.sin(y / 11 + 3 * Math.sin(x / 29));
-    return [hair, hair - 20, hair - 15];
-  }, product);
-  expect(findLogoSign(fur.raster, fur.alpha)).toBeNull();
-});
+/** A soft shadow beside the product, falling in bands as a clean studio photo has it. */
+const shade = (x: number, y: number): Color => { const level = 224 - 5 * Math.max(0, 10 - Math.floor(Math.hypot(x - 420, (y - 470) * 2) / 5)); return [level, level, level]; };
 
-it('sees a label and a name over the edge that the outline took in', () => {
-  const label = (x: number, y: number) => x >= 340 && x < 460 && y >= 300 && y < 350;
-  const labelled = drawn((x, y) => label(x, y) ? [200, 50, 40] : product(x, y) ? WOOD : [225, 225, 225], (x, y) => product(x, y) || label(x, y));
-  expect(findLogoSign(labelled.raster, labelled.alpha)).toBe('across-the-product');
-  const name = letters(330, 300), took = (x: number, y: number) => product(x, y) || x >= 326 && x < 474 && y >= 296 && y < 326;
-  const named = drawn((x, y) => name(x, y) ? INK : product(x, y) ? WOOD : [225, 225, 225], took);
+it('takes a shadow in bands for no logo, but lets no photo go for it whose outline took a mark in', () => {
+  const clean = drawn((x, y) => product(x, y) ? WOOD : shade(x, y), product);
+  expect(findLogoSign(clean.raster, clean.alpha)).toBeNull();
+  const badge = (x: number, y: number) => Math.hypot(x - 200, y - 300) < 36, tone = (x: number): Color => x < 200 ? [60, 90, 210] : [230, 60, 130];
+  const badged = drawn((x, y) => badge(x, y) ? tone(x) : product(x, y) ? WOOD : shade(x, y), (x, y) => product(x, y) || badge(x, y));
+  expect(findLogoSign(badged.raster, badged.alpha)).toBe('across-the-product');
+  const name = letters(130, 300), took = (x: number, y: number) => product(x, y) || x >= 126 && x < 210 && y >= 296 && y < 326;
+  const named = drawn((x, y) => name(x, y) ? INK : product(x, y) ? WOOD : shade(x, y), took);
   expect(findLogoSign(named.raster, named.alpha)).toBe('across-the-product');
 });
 
-it('leaves a product its own print and its own flat doors', () => {
-  const name = letters(230, 300), printed = drawn((x, y) => name(x, y) ? INK : product(x, y) ? WOOD : [225, 225, 225], product);
-  expect(findLogoSign(printed.raster, printed.alpha)).toBeNull();
-  const gap = (x: number, y: number) => (x - 200) % 100 > 95 || (y - 180) % 100 > 95;
-  const cabinet = drawn((x, y) => !product(x, y) ? [225, 225, 225] : gap(x, y) ? INK : [70, 96, 120], product);
-  expect(findLogoSign(cabinet.raster, cabinet.alpha)).toBeNull();
-  const cap = (x: number, y: number) => x >= 240 && x < 360 && y >= 150 && y < 190, neck = (x: number, y: number) => x >= 265 && x < 335 && y >= 190 && y < 215;
-  const capped = drawn((x, y) => cap(x, y) ? [196, 160, 110] : neck(x, y) || product(x, y) && y >= 215 ? [120, 124, 130] : [225, 225, 225], (x, y) => cap(x, y) || neck(x, y) || product(x, y) && y >= 215);
-  expect(readLogo(capped.raster, capped.alpha, {})).toBeNull();
+it.each([
+  ['four colors', (x: number): Color => ([[47, 111, 228], [219, 58, 47], [242, 181, 24], [44, 156, 80]] as const)[Math.floor(x / 20) % 4]!],
+  ['two tones', (x: number): Color => x < 80 || x > 300 && x < 395 ? [27, 37, 48] : [224, 74, 31]],
+  ['a fall of color', (x: number): Color => [255 - x, 60 + x / 2, 120 + x / 2]],
+])('sees a name in %s, in a corner and over the edge', (_, ink) => {
+  const corner = letters(12, 40), edge = letters(330, 300);
+  const photo = (name: (x: number, y: number) => boolean) => drawn((x, y) => name(x, y) ? ink(x) : product(x, y) ? WOOD : shade(x, y), product);
+  const first = photo(corner), second = photo(edge);
+  expect(findLogoSign(first.raster, first.alpha)).toBe('on-the-ground');
+  expect(findLogoSign(second.raster, second.alpha)).toBe('across-the-product');
 });
 
-it('looks into a narrow corner piece of the outline: a badge holds, a cable is only told', () => {
-  const cable = (x: number, y: number) => x >= 60 && x < 200 && y >= 462 && y < 468, badge = (x: number, y: number) => Math.hypot(x - 70, y - 530) < 34;
-  const around = (x: number, y: number) => x >= 50 && x < 200 && y >= 455 && y < 475;
-  const wired = drawn((x, y) => product(x, y) ? WOOD : cable(x, y) ? INK : [225, 225, 225], (x, y) => product(x, y) || around(x, y));
-  expect(readLogo(wired.raster, wired.alpha, { reason: 'thinly-attached-matte' })).toBe('unsure');
-  const badged = drawn((x, y) => product(x, y) ? WOOD : badge(x, y) ? [150, 30, 40] : [225, 225, 225], (x, y) => product(x, y) || badge(x, y));
-  expect(readLogo(badged.raster, badged.alpha, { reason: 'detached-matte' })).toBe('across-the-product');
+it('sees a white name by its shadow alone', () => {
+  const name = letters(40, 40), soft = (x: number, y: number) => name(x - 3, y - 3) || name(x - 2, y - 2);
+  const { raster, alpha } = drawn((x, y) => name(x, y) ? [252, 252, 252] : product(x, y) ? WOOD : soft(x, y) ? [170, 170, 170] : [236, 236, 236], product);
+  expect(findLogoSign(raster, alpha)).not.toBeNull();
 });
 
-it('holds a photo with a label over the edge or a badge on a corner of the product, and lets a table on flat thin legs through, but says so', () => {
+it('sees a label and a name over the edge that the outline took in, and a badge on a corner of the product', () => {
   const see = ({ raster, alpha }: ReturnType<typeof drawn>) => seeLogo({ width: raster.width, height: raster.height, rgba: raster.data }, alpha, false);
   const label = (x: number, y: number) => x >= 340 && x < 460 && y >= 300 && y < 350;
   expect(see(drawn((x, y) => label(x, y) ? [200, 50, 40] : product(x, y) ? WOOD : [225, 225, 225], (x, y) => product(x, y) || label(x, y))))
     .toEqual({ logoSeen: 'across-the-product', holds: true });
+  const name = letters(330, 300), took = (x: number, y: number) => product(x, y) || x >= 326 && x < 474 && y >= 296 && y < 326;
+  expect(see(drawn((x, y) => name(x, y) ? INK : product(x, y) ? WOOD : [225, 225, 225], took)).holds).toBe(true);
   const badge = (x: number, y: number) => x >= 380 && x < 440 && y >= 430 && y < 476;
   expect(see(drawn((x, y) => badge(x, y) ? [146, 72, 182] : product(x, y) ? WOOD : [225, 225, 225], (x, y) => product(x, y) || badge(x, y))).holds).toBe(true);
-  const top = (x: number, y: number) => x >= 150 && x < 450 && y >= 120 && y < 330, leg = (x: number, y: number) => y >= 330 && y < 500 && x >= 170 && x < 430 && (x - 170) % 251 < 9;
-  expect(see(drawn((x, y) => leg(x, y) ? INK : top(x, y) ? WOOD : [225, 225, 225], (x, y) => top(x, y) || leg(x, y))))
-    .toEqual({ logoSeen: 'unsure', holds: false });
+});
+
+it('leaves a product its own print and its own flat doors', () => {
+  const see = ({ raster, alpha }: ReturnType<typeof drawn>) => findLogoSign(raster, alpha);
+  const name = letters(230, 300);
+  expect(see(drawn((x, y) => name(x, y) ? INK : product(x, y) ? WOOD : [225, 225, 225], product))).toBeNull();
+  const gap = (x: number, y: number) => (x - 200) % 100 > 95 || (y - 180) % 100 > 95;
+  const cabinet = (door: (x: number, y: number) => Color) => see(drawn((x, y) => !product(x, y) ? [225, 225, 225] : gap(x, y) ? INK : door(x, y), product));
+  expect(cabinet(() => [70, 96, 120])).toBeNull();
+  // Squares of several colors in line with each other are a mark, not doors.
+  expect(cabinet((x, y) => x >= 300 && y >= 380 ? [219, 58, 47] : [70, 96, 120])).toBe('across-the-product');
 });

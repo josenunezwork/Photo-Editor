@@ -23,10 +23,10 @@ const DRAWN = 0.85;
 const LINE = 8, SMOOTH_LINE = 11;
 /** Shade goes on in the same direction well beyond a step in it: this far out it has changed this many times the step. At this share of a sign's edge it is shade. */
 const SHADE_FAR = 13, SHADE_ON = 1.5, SHADE = 0.8;
-/** A part of the outline narrower than twice this may be a mark it took in, and a mark fills this share of its place. */
-const NARROW = 16, FILLED = 0.42;
-/** A color this far from that of the product's rim is foreign to it, and this many pixels of it are more than a zip or a tag. */
-const FOREIGN = 45, FOREIGN_LEAST = 500;
+/** A part of the outline narrower than twice one of these may be a mark it took in, small or large, and a mark fills this share of its place. */
+const NARROW = [16, 30, 45] as const, FILLED = 0.42;
+/** Where a shadow is let go, this much of one flat ink at the outline is enough to keep the photo held. The product's rim is this wide. A color this far from that of most of it is foreign to it, and this many pixels of it are more than a zip or a tag. */
+const LITTLE_INK = 300, RIM = 16, FOREIGN = 45, FOREIGN_LEAST = 500;
 /** The product's own flat strokes: contrast, spread within one stroke, and spread around the one ink color. */
 const INK_CONTRAST = 30, INK_FLAT = 10, INK_SAME = 8;
 
@@ -191,7 +191,7 @@ function straightRuns(on: Uint8Array, w: number, h: number, across: number, down
 }
 
 /** One flat ink in thin strokes on the matte: lettering or a ring that the outline took in with the product. */
-function hasDrawnInk(raster: LogoRaster, inside: Uint8Array): boolean {
+function hasDrawnInk(raster: LogoRaster, inside: Uint8Array, little = false): boolean {
   const { width: w, height: h, data } = raster, heights = strokeHeights(raster, null, inside), ink: number[] = [], bins = new Map<number, number[]>();
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
     const i = y * w + x;
@@ -213,10 +213,10 @@ function hasDrawnInk(raster: LogoRaster, inside: Uint8Array): boolean {
   const tone = [0, 1, 2].map(c => lead.map(i => data[i * 4 + c]!).sort((a, b) => a - b)[lead.length >> 1]!);
   const alike = new Uint8Array(w * h), product = boxOf(inside, w);
   for (const i of ink) if (tone.every((v, c) => Math.abs(data[i * 4 + c]! - v) <= INK_SAME)) alike[i] = 1;
-  const gaps = straightRuns(dilate(alike, w, h, 1), w, h, product.width / 2, product.height / 2);
-  const mark = ink.filter(i => alike[i] && !gaps[i]), same = mark.length;
+  const gaps = hasForeignRim(raster, inside) ? null : straightRuns(dilate(alike, w, h, 1), w, h, product.width / 2, product.height / 2);
+  const mark = ink.filter(i => alike[i] && !gaps?.[i]), same = mark.length;
   // Burned-out white is flat by itself, as on a sole or a glaze.
-  if (same < (Math.min(...tone) >= 235 ? 1500 : 900) || same < ink.length / 2) return false;
+  if (same < (little ? LITTLE_INK : Math.min(...tone) >= 235 ? 1500 : 900) || same < ink.length / 2) return false;
   // A number on a door or a name on a mug lies well inside: that is the product's own. A mark drawn over the outline is also at it.
   const deep = erode(inside, w, h, AT_OUTLINE);
   return mark.filter(i => !deep[i]).length >= same * 0.15;
@@ -275,16 +275,17 @@ function isFlush(plate: readonly number[], inside: Uint8Array, w: number, h: num
   return sides > 0;
 }
 
-/** The gaps of a cabinet or a shelf as one plate: thin everywhere, and nearly all of it on straight lines over half the product. */
+/** The gaps of a cabinet or a shelf as one plate: thin but for the crossings, and nearly all of it on straight lines over half the product. */
 function isGaps(plate: readonly number[], inside: Uint8Array, w: number, h: number): boolean {
   const on = new Uint8Array(w * h), product = boxOf(inside, w);
   for (const i of plate) on[i] = 1;
   const lines = straightRuns(on, w, h, product.width / 2, product.height / 2);
-  return plate.filter(i => lines[i]).length >= plate.length * PLATE_EDGED && !erode(on, w, h, HALO).includes(1);
+  return plate.filter(i => lines[i]).length >= plate.length * PLATE_EDGED && erode(on, w, h, HALO).reduce((sum, v) => sum + v, 0) <= plate.length * 0.01;
 }
 
 /** A badge without fine strokes that the outline took in with the product: a flat plate over the product's edge. A real surface shades off somewhere. */
-function hasPlate({ width: w, height: h, data }: LogoRaster, inside: Uint8Array): boolean {
+function hasPlate(raster: LogoRaster, inside: Uint8Array): boolean {
+  const { width: w, height: h, data } = raster;
   const owner = new Int32Array(w * h), product = inside.reduce((sum, v) => sum + v, 0);
   const apart = (i: number, j: number) => Math.max(Math.abs(data[i * 4]! - data[j * 4]!), Math.abs(data[i * 4 + 1]! - data[j * 4 + 1]!), Math.abs(data[i * 4 + 2]! - data[j * 4 + 2]!));
   for (let seed = 0; seed < owner.length; seed++) {
@@ -316,7 +317,7 @@ function hasPlate({ width: w, height: h, data }: LogoRaster, inside: Uint8Array)
       if (step >= PLATE_STEP) edged++;
       if (ground) out++;
     }
-    if (edged >= rim.length * PLATE_EDGED && out >= rim.length * PLATE_OUT && !isOwnBand(plate, inside, w, h) && !isFlush(plate, inside, w, h) && !isGaps(plate, inside, w, h)) return true;
+    if (edged >= rim.length * PLATE_EDGED && out >= rim.length * PLATE_OUT && !isOwnBand(plate, inside, w, h) && (hasForeignRim(raster, inside) || !isFlush(plate, inside, w, h) && !isGaps(plate, inside, w, h))) return true;
   }
   return false;
 }
@@ -422,7 +423,7 @@ export function findLogoSign(raster: LogoRaster, alpha: Uint8Array): LogoSign | 
 
 /** Whether a piece of the product's rim is of a color that the rest has not, as a badge over the edge is. Lighter and darker is the same color. */
 function hasForeignRim({ width: w, height: h, data }: LogoRaster, inside: Uint8Array): boolean {
-  const from = erode(inside, w, h, 3), to = erode(inside, w, h, NARROW), rim: number[] = [];
+  const from = erode(inside, w, h, 3), to = erode(inside, w, h, RIM), rim: number[] = [];
   for (let i = 0; i < from.length; i++) if (from[i] && !to[i]) rim.push(i);
   if (!rim.length) return true;
   const red = (i: number) => data[i * 4]! - data[i * 4 + 1]!, blue = (i: number) => data[i * 4 + 2]! - data[i * 4 + 1]!;
@@ -435,9 +436,11 @@ function hasForeignRim({ width: w, height: h, data }: LogoRaster, inside: Uint8A
  * shade, the narrow parts of the outline are read as ground: letters and badges fill their place, straps and stitches do not.
  */
 function hasMarkTakenIn(raster: LogoRaster, inside: Uint8Array): boolean {
-  const { width: w, height: h } = raster, body = dilate(erode(inside, w, h, NARROW), w, h, NARROW + 2);
-  if (hasForeignRim(raster, inside)) return true;
-  return signsOnGround(raster, body.map((v, i) => v && inside[i] ? 1 : 0), FILLED).seen !== null;
+  const { width: w, height: h } = raster;
+  return hasForeignRim(raster, inside) || hasDrawnInk(raster, inside, true) || NARROW.some(wide => {
+    const body = dilate(erode(inside, w, h, wide), w, h, wide + 2);
+    return signsOnGround(raster, body.map((v, i) => v && inside[i] ? 1 : 0), FILLED).seen !== null;
+  });
 }
 
 function signsOnGround(raster: LogoRaster, inside: Uint8Array, filled = 0): { seen: LogoSign | null; letGo: boolean } {

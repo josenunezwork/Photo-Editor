@@ -120,20 +120,22 @@ function groundBy({ width: w, height: h, data }: LogoRaster, inside: Uint8Array,
 }
 
 /**
- * Lettering that stands on the ground with at least one letter, also where the outline took that ground in: a part of the
- * outline hardly wider than the writing on it, of the color of the ground beside it. A name printed on the product has the product under it.
+ * Lettering that comes to the product and stands on the ground with at least one letter, also where the outline took that ground
+ * in: a part of it hardly wider than the writing, of the color of the ground beside it. A name printed on the product has the product under it.
  */
 export function hasLetteringOverEdge(raster: LogoRaster, inside: Uint8Array): boolean {
-  const { width: w, height: h } = raster;
+  const { width: w, height: h } = raster, touched = dilate(inside, w, h, AT_OUTLINE);
   let read = raster;
   for (const scale of [1, 2, 4]) {
     if (scale > 1) read = halved(read);
     for (const pieces of letterPieces(read, LETTER_FAINT)) for (const row of letterRows(pieces)) {
       const size = middle(row.map(p => p.size));
       if (size < LETTER_LEAST || size * scale > LETTER_MOST || !isLettering(row, read.width)) continue;
+      const onPhoto = (i: number) => { const x = i % read.width; return (i - x) / read.width * scale * w + x * scale; };
+      if (!row.some(p => p.at.some(i => touched[onPhoto(i)]))) continue;
       const wide = Math.max(AT_OUTLINE, 2 * size * scale), body = dilate(erode(inside, w, h, wide), w, h, wide);
       if (row.some(p => {
-        if (p.at.filter(i => { const x = i % read.width, at = (i - x) / read.width * scale * w + x * scale; return !inside[at] || !body[at]; }).length * 2 < p.at.length) return false;
+        if (p.at.filter(i => { const at = onPhoto(i); return !inside[at] || !body[at]; }).length * 2 < p.at.length) return false;
         const ground = groundBy(raster, inside, p, scale);
         return ground !== null && p.color.every((v, c) => Math.abs(v - p.ink[c]! - ground[c]!) <= SAME_COLOR);
       })) return true;
