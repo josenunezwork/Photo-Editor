@@ -74,7 +74,7 @@ it('prints without an end are refused by their sum', () => {
   expect([refused([print, print]), refused([print, print, print])]).toEqual([[], ['made']]);
 });
 
-it.each(['Kitchen/Home/Garden,12', 'https://shop.example/home/cups?size=12', '/Users/devon is another person, and about ~3/4 of it', 'https://shop.example/~/cup', `${'0.1234, '.repeat(900)}`, 'a'.repeat(64)])('a print that names no place on this Mac goes: %#', (text) => {
+it.each(['Kitchen/Home/Garden,12', 'https://shop.example/home/cups?size=12', '/Volumes/Shop photosets is another disk, and about ~3/4 of it', 'https://shop.example/~/cup', `${'0.1234, '.repeat(900)}`, 'a'.repeat(64)])('a print that names no place on this Mac goes: %#', (text) => {
   expect(refused([{ is: 'made', text }])).toEqual([]);
 });
 
