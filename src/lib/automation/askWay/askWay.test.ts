@@ -19,6 +19,7 @@ it('counts all of a longer question to Haiku at the higher price, its kept part 
 
 it('reckons rather too many tokens than too few', () => {
   expect(mostTokensIn('abc'.repeat(100), [])).toBe(150);
-  expect(mostTokensIn('红', [])).toBe(2);
+  // Each digit, each sign and each byte of another script at the worst, and spaces as letters.
+  expect(['[12,7]', 'a b ', 'é', 'ཀ', '红', '🧁'].map((text) => mostTokensIn(text, []))).toEqual([6, 2, 2, 3, 2, 4]);
   expect(pictureTokens({ width: 1480, height: 1480 })).toBeGreaterThanOrEqual(1480 * 1480 / 750);
 });
