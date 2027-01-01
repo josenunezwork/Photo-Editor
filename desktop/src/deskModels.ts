@@ -21,7 +21,8 @@ export const DESK_GRACE_MS = 400;
 export const claudeInputInPlaces = (prompt: string, images: readonly Uint8Array[]): string => claudeMessage(inPlaces(prompt, images.map((one): KeyContent => claudePicture(one))));
 
 export interface DeskModelsDeps {
-  readonly ai: Pick<DesktopSection, 'handlers' | 'stop'>;
+  /** `mayStart`: awaited with the number of a run right before its `claude` starts (sections/ai.ts). */
+  readonly ai: (mayStart: (runId: string) => Promise<void>) => Pick<DesktopSection, 'handlers' | 'stop'>;
   readonly askWay: Pick<DesktopSection, 'handlers' | 'stop'>;
   /** What the sign-in of `claude` is paid by, looked up anew. */
   readonly signIn: () => Promise<DesktopAccountCli>;
@@ -41,7 +42,7 @@ export interface DeskModels {
   readonly stop: () => Promise<void>;
 }
 
-export function openDeskModels({ ai, askWay, check, handedOf, places, signIn }: DeskModelsDeps): DeskModels {
+export function openDeskModels({ ai: openAi, askWay, check, handedOf, places, signIn }: DeskModelsDeps): DeskModels {
   const wishes = new Map<string, WishSoFar>(), halts = new Map<string, AbortController>(), haltOf = (id: string): AbortController => { const one = halts.get(id) ?? new AbortController(); halts.set(id, one); return one; };
   const running = new Set<Promise<unknown>>();
   let reading: Promise<DesktopAccountCli> | null = null;
@@ -57,14 +58,22 @@ export function openDeskModels({ ai, askWay, check, handedOf, places, signIn }: 
   };
   /** That section refuses a third at once, and this one is the desk's alone. Two tries side by side ask four: the others wait, and their time begins when they go. */
   const lanes = new Lanes(MAX_IN_FLIGHT);
-  /** What pays is looked at again when its turn has come: that can be minutes after it was asked. */
+  /** Of every run that waits for its start: the look at what pays. One that nobody knows does not start. */
+  const looks = new Map<string, () => Promise<void>>(), ai = openAi(async (runId) => { const look = looks.get(runId); if (!look) throw new Error('Nobody looked at what pays for this.'); await look(); });
+  /** What pays is looked at again right before `claude` starts: that can be minutes after it was asked, and its list of commands alone can take seconds. */
   const byCommand = async (job: DeskWishJob, so: WishSoFar, request: Omit<DesktopAiRunRequest, 'runId' | 'id' | 'timeoutMs'>, signal: AbortSignal): Promise<{ readonly text: string }> => {
     await lanes.enter(signal);
-    try {
-      checkSignIn(job, so, await signInFor(job));
-      signal.throwIfAborted();
+    // The section knows only errors of the bridge, and the person is to read this one.
+    let refusal: unknown = null;
+    const look = async (): Promise<void> => {
+      try { checkSignIn(job, so, await signInFor(job)); signal.throwIfAborted(); } catch (error) { refusal = error; throw error; }
       so.sent += 1;
-      return await ending((runId) => ai.handlers['ai.cancel']!({ runId }), signal, (runId) => ai.handlers['ai.run']!({ ...request, runId, id: 'claude', timeoutMs: ANSWER_MS }));
+    };
+    try {
+      return await ending((runId) => ai.handlers['ai.cancel']!({ runId }), signal, async (runId) => {
+        looks.set(runId, look);
+        try { return await ai.handlers['ai.run']!({ ...request, runId, id: 'claude', timeoutMs: ANSWER_MS }); } catch (error) { throw refusal ?? error; } finally { looks.delete(runId); }
+      });
     } finally { lanes.leave(); }
   };
   const byKey = (request: Omit<DesktopAskWayRequest, 'runId' | 'timeoutMs'>, signal: AbortSignal): Promise<DesktopAskWayAnswer> => (

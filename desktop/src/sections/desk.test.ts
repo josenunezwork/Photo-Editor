@@ -69,7 +69,7 @@ const until = async (isSo: () => boolean): Promise<void> => { while (!isSo()) aw
 const pythonsOf = ({ children }: App): number[] => children.flatMap(({ pid }) => { try { return execFileSync('/usr/bin/pgrep', ['-P', pid!.toString(), '-f', 'kernel.py'], { encoding: 'utf8' }).trim().split('\n').map(Number); } catch { return []; } });
 
 describe('the door to the Python desk', { timeout: 120_000 }, () => {
-  let home = '', shipped: DeskBundle, slow: DeskBundle, asking: DeskBundle, wishing: DeskBundle, claude = '', lastId = 0, apps: App[] = [], signIn: Pick<DesktopAccountCli, 'paidBy' | 'signedIn' | 'installed'>, onSignIn: () => void, shut: () => void = () => undefined;
+  let home = '', shipped: DeskBundle, slow: DeskBundle, asking: DeskBundle, wishing: DeskBundle, claude = '', lastId = 0, apps: App[] = [], signIn: Pick<DesktopAccountCli, 'paidBy' | 'signedIn' | 'installed'>, onSignIn: () => void, steps: string[] = [], shut: () => void = () => undefined;
   beforeAll(async () => {
     home = realpathSync(mkdtempSync(join(tmpdir(), 'desk-door-')));
     const { bundle: host, question } = await buildDeskHost({ root: ROOT, out: join(home, 'shipped'), tools: STUBS });
@@ -85,6 +85,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
     chmodSync(join(claude, 'claude'), 0o755);
     signIn = { installed: true, signedIn: 'yes', paidBy: 'plan' };
     onSignIn = () => undefined;
+    steps = [];
     does('answer');
   });
   afterEach(async () => { shut(); shut = () => undefined; vi.unstubAllEnvs(); for (const { children, section } of apps) { await section.stop?.(); for (const one of children) one.kill('SIGKILL'); } apps = []; });
@@ -104,8 +105,8 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
         return { post: (message) => { wire.push(message); if (child.connected) child.send(message as object, () => undefined); }, kill: () => { child.kill(); }, gone: new Promise((done) => { child.once('exit', done); }) };
       },
       models: (one, root) => deskModelsFor(context, one, root, safeStorage, {
-        signIn: () => { const now = signIn; onSignIn(); return Promise.resolve({ id: 'claude', ...now }); },
-        ai: { detect: () => Promise.resolve({ clis: [], local: [], needsCheck: [], runnable: new Map([['claude', { kind: 'claude', id: 'claude', path: join(claude, 'claude'), version: '9.0.0' }]]) }), spawn: (file, args, options) => spawn(file, [...args], options) },
+        signIn: () => { const now = signIn; steps.push('look'); onSignIn(); return Promise.resolve({ id: 'claude', ...now }); },
+        ai: { makeTempDir: () => { steps.push('files'); return Promise.resolve(mkdtempSync(join(home, 'run-'))); }, detect: () => { steps.push('list'); return Promise.resolve({ clis: [], local: [], needsCheck: [], runnable: new Map([['claude', { kind: 'claude', id: 'claude', path: join(claude, 'claude'), version: '9.0.0' }]]) }); }, spawn: (file, args, options) => { steps.push('start'); return spawn(file, [...args], options); } },
       }),
     });
     const route = createRoute({ getWindow: () => window, sections: { names: ['window', 'desk'], sections: new Map([['desk', section]]) } });
@@ -389,10 +390,20 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       expect(asked().map(({ model }) => model)).toEqual(['claude-sonnet-5-6']);
     });
 
-    it('a claude that is signed out is not asked', async () => {
-      signIn = { installed: true, signedIn: 'no' };
-      expect(await heard([WRITE])).toMatchObject([{ why: expect.stringContaining('not signed in, so nothing was sent') as string }]);
+    it('what pays is looked at last of all, when the list of commands and the files are ready', async () => {
+      await heard([WRITE, WRITE]);
+      expect(steps).toEqual(['look', 'list', 'files', 'look', 'start', 'look', 'files', 'look', 'start']);
+    });
+
+    it.each([[{ installed: true, signedIn: 'no' }, 'not signed in'], [{ installed: false, signedIn: 'no' }, 'not on this Mac']] as const)('a claude that is gone or signed out is not asked, and after an answer nobody reads that nothing was sent: %o', async (later, words) => {
+      signIn = later;
+      expect(await heard([WRITE])).toMatchObject([{ why: expect.stringContaining(`${words}, so nothing was sent`) as string }]);
       expect(asked()).toEqual([]);
+      signIn = { installed: true, signedIn: 'yes', paidBy: 'plan' };
+      let looks = 0;
+      onSignIn = () => { looks += 1; if (looks === 2) signIn = later; };
+      expect(await heard([WRITE, WRITE])).toMatchObject([{ by: 'large' }, { why: expect.stringContaining(`${words}, so nothing more was sent`) as string }]);
+      expect(asked()).toHaveLength(1);
     });
 
     it('four questions at once are all answered, two at a time', async () => {

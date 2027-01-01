@@ -67,6 +67,8 @@ export interface AiDeps {
   readonly claudeInput: (prompt: string, images: readonly Uint8Array[]) => string;
   /** Between SIGTERM and SIGKILL. */
   readonly graceMs: number;
+  /** The very last step before a command starts, when its list, files and words are ready. Where it throws, nothing starts. */
+  readonly mayStart?: (runId: string) => Promise<void>;
 }
 
 export function nodeDeps(): AiDeps {
@@ -299,6 +301,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
       }
       const plan = planRun(entry, request, names), alone = entry.kind === 'claude' ? CLAUDE_ALONE : entry.kind === 'codex' ? await codexAlone(folder, deps.codexHome()).catch((error: unknown) => { throw error instanceof DesktopSectionError ? error : new DesktopSectionError('failed'); }) : {};
       const stdin = entry.kind === 'claude' ? deps.claudeInput(request.prompt, images) : plan.stdin;
+      await deps.mayStart?.(request.runId);
       if (stopReason !== null) throw new DesktopSectionError('cancelled');
 
       const outcome = await new Promise<{ stdout: string; code: number | null }>((resolve, reject) => {

@@ -147,6 +147,16 @@ it.each(['plan', 'billed'] as const)('where the sign-in changed after an answer,
   await until(() => { expect(anew).toEqual([`${OTHER_SIGN_IN_LATER}. 1 answer came before that. ${SIGN_IN_COST[paidBy]}`]); });
 });
 
+it.each([['plan', { ...ENDED, end: 'refused', files: [] }], ['billed', { ...ENDED, end: 'refused', files: [] }], ['plan', { is: 'stopped', by: 'trouble' }], ['billed', { is: 'stopped', by: 'trouble' }]] as const)('a work that ends without a result after an answer says what was answered and how it was paid for: %s, %#', async (paidBy, row) => {
+  desk.paidBy = paidBy;
+  const why = 'The claude command is not signed in, so nothing more was sent.';
+  await begin();
+  tell(STARTED, step('Writing the program', { does: 'write' }), { is: 'spent', way: 'plan', usd: 0, answers: 2 }, { ...row, ...('end' in row ? { note: why } : { why }) });
+  await until(() => { expect(now.live.end).toBe('gave up'); });
+  expect(now.live.line.endsWith(`2 answers came before that. ${SIGN_IN_COST[paidBy]}`)).toBe(true);
+  expect(now.live.line).not.toContain('nothing was sent');
+});
+
 it.each([['plan', 'It may still have used your Claude plan'], ['billed', 'it may still have cost something'], [undefined, 'it may still have cost something']] as const)('Stop while Claude is asked says that it may have cost something: %s', async (paidBy, words) => {
   desk.paidBy = paidBy;
   await begin();

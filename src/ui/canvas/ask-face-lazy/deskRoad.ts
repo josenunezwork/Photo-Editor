@@ -100,8 +100,10 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo }:
     if (way === null || !(hasAsked || answers > 0)) return '';
     return (answers > 0 ? SIGN_IN_COST : SIGN_IN_MAY_HAVE_COST)[pays === 'plan' ? pays : unlessPlan(pays === 'billed' ? pays : null)];
   };
+  /** What was answered before it ended, and how that was paid for. With a key the rows told the amount. */
+  const paid = (): readonly string[] => [answers > 0 && way !== 'key' ? COPY.before(answers) : '', cost()].filter(Boolean);
   /** Nothing stands yet, and the card said something that is no longer so. What went before the sign-in changed may have cost something. */
-  const anew = (why: string | null): void => { send({ kind: 'card anew', why: answers > 0 || why?.includes(OTHER_SIGN_IN_LATER) ? [`${OTHER_SIGN_IN_LATER}.`, answers > 0 ? COPY.before(answers) : '', cost()].filter(Boolean).join(' ') : `${OTHER_SIGN_IN}.` }); };
+  const anew = (why: string | null): void => { send({ kind: 'card anew', why: answers > 0 || why?.includes(OTHER_SIGN_IN_LATER) ? [`${OTHER_SIGN_IN_LATER}.`, ...paid()].join(' ') : `${OTHER_SIGN_IN}.` }); };
   const line = (): void => { say([...tools.values()].filter(Boolean).at(-1) ?? step); };
   /** It stands in the line, beside Stop: the card's own field for an answer would promise that it is sent. */
   const ask = (): void => {
@@ -115,14 +117,14 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo }:
     if (isOtherSignIn(why)) { anew(why); return; }
     send({
       kind: 'done', how: by === 'person' ? 'stopped' : 'gave up',
-      words: [by === 'person' ? COPY.early : by === 'limit' ? COPY.limit(limit) : COPY.trouble, ...(by === 'person' || reason === '' ? [] : [`${COPY.reason(reason)}.`]), COPY.unchanged, ...(tries.size > 0 ? [COPY.stays, ...(maker ? [madeByWords(maker)] : [])] : []), ...(by === 'person' || answers > 0 ? [cost()].filter(Boolean) : [])].join(' '),
+      words: [by === 'person' ? COPY.early : by === 'limit' ? COPY.limit(limit) : COPY.trouble, ...(by === 'person' || reason === '' ? [] : [`${COPY.reason(reason)}.`]), COPY.unchanged, ...(tries.size > 0 ? [COPY.stays, ...(maker ? [madeByWords(maker)] : [])] : []), ...(by === 'person' ? [cost()].filter(Boolean) : answers > 0 ? paid() : [])].join(' '),
     });
   };
   const finished = (row: DeskEndedRow): void => {
     const { end, files } = row, note = plain(row.note, SAID);
     asks = null;
     if (end === 'refused' && isOtherSignIn(row.note)) { anew(row.note); return; }
-    if (end === 'refused') { send({ kind: 'done', how: 'gave up', words: [COPY.nothingMade, ...(note === '' ? [] : [`${COPY.reason(note)}.`])].join(' ') }); return; }
+    if (end === 'refused') { send({ kind: 'done', how: 'gave up', words: [COPY.nothingMade, ...(note === '' ? [] : [`${COPY.reason(note)}.`]), ...(answers > 0 && way !== 'key' ? paid() : [])].join(' ') }); return; }
     const ofStanding = doubts.filter((one, at) => (one.try === null || one.try === standing) && doubts.findIndex(({ by, why }) => by === one.by && why === one.why) === at);
     send({
       kind: 'did', keeps: [], lines: [...(beginning === '' ? [] : [beginning]), ...(files.length === 0 ? [COPY.nothingMade] : limit === '' ? [] : [COPY.best(limit)]), ...(note === '' ? [] : [`${COPY.note(note)}.`]), ...(files.length === 0 ? [] : [madeByWords(row)]), ...(way === 'plan' && answers > 0 ? [pays === 'plan' ? COPY.byPlan(answers) : cost()] : [])],

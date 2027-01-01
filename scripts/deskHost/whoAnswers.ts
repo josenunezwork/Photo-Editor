@@ -22,9 +22,9 @@ export interface AskedOf<Model extends string = string> { readonly model: Model;
 const LOOK_EFFORT = 'low', /** It writes whole programs. */ WRITER_EFFORT = 'medium', /** With a key. */ EYE = { model: 'claude-haiku-5-5', effort: LOOK_EFFORT } as const satisfies AskedOf<KeyModel>;
 
 const COPY = {
-  none: 'The claude command is not on this Mac, so nothing was sent. Install Claude Code and sign in, or add an API key under Power in Preferences.',
-  out: 'The claude command is not signed in, so nothing was sent. Run claude and sign in, or add an API key under Power in Preferences.',
-  notHeld: (pays: string) => `${pays} So the amount that was agreed to could not be kept, and nothing was sent.`,
+  none: (nothing: string) => `The claude command is not on this Mac, so ${nothing} was sent. Install Claude Code and sign in, or add an API key under Power in Preferences.`,
+  out: (nothing: string) => `The claude command is not signed in, so ${nothing} was sent. Run claude and sign in, or add an API key under Power in Preferences.`,
+  notHeld: (pays: string, nothing: string) => `${pays} So the amount that was agreed to could not be kept, and ${nothing} was sent.`,
   topOnPlan: 'Claude Opus is asked only where a Claude plan pays, so this question was not sent.',
   upTo: (usd: number) => `It may still have cost up to ${moneyText(usd)} on your API key.`,
 } as const;
@@ -37,11 +37,11 @@ type Account = Pick<DesktopAccountCli, 'installed' | 'paidBy' | 'signedIn'>;
 export const isAsSaid = ({ pays }: Pick<DeskWishJob, 'pays'>, { paidBy }: Account): boolean => pays === (paidBy === 'plan' ? paidBy : unlessPlan(paidBy));
 /** Throws where nothing may go over the signed-in command: what pays is not what the card named, or an amount could not be kept. */
 export function checkSignIn(job: Pick<DeskWishJob, 'mostUsd' | 'pays'>, { sent }: Pick<WishSoFar, 'sent'>, account: Account): void {
-  const { installed, paidBy, signedIn } = account;
-  if (!installed) throw new NoDeskAnswer(COPY.none);
-  if (signedIn === 'no') throw new NoDeskAnswer(COPY.out);
+  const { installed, paidBy, signedIn } = account, nothing = sent > 0 ? 'nothing more' : 'nothing';
+  if (!installed) throw new NoDeskAnswer(COPY.none(nothing));
+  if (signedIn === 'no') throw new NoDeskAnswer(COPY.out(nothing));
   if (!isAsSaid(job, account)) throw new NoDeskAnswer(`${sent > 0 ? OTHER_SIGN_IN_LATER : OTHER_SIGN_IN}.`);
-  if (paidBy !== 'plan' && job.mostUsd > 0) throw new NoDeskAnswer(COPY.notHeld(SIGN_IN_COPY.pays[unlessPlan(paidBy)]));
+  if (paidBy !== 'plan' && job.mostUsd > 0) throw new NoDeskAnswer(COPY.notHeld(SIGN_IN_COPY.pays[unlessPlan(paidBy)], nothing));
 }
 /** Throws where Claude was asked too often. The host counts as well and says it sooner; here a host that counts wrong ends. */
 export function countQuestion(so: WishSoFar): void {
