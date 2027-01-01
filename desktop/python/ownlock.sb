@@ -1,0 +1,20 @@
+; What the desk's Python may still do once it has closed itself in (ownlock.py), where the lock that the app starts it in (lock.sb) does not hold.
+; Written for itself: what must not go through is refused by name here and does not lean on `deny default`, which does not cover everything.
+; This Python runs already, so this is narrower than lock.sb: it may not even start itself again.
+(version 1)
+(deny default)
+(deny network* process-fork process-exec* signal process-info* iokit* nvram* mach-lookup mach-register ipc* sysctl* appleevent-send job-creation user-preference* file-issue-extension*)
+(deny syscall-unix (syscall-number SYS_shmsys SYS_shmget SYS_shmat SYS_shmdt SYS_shmctl SYS_semsys SYS_semget SYS_semop SYS_semctl SYS_msgsys SYS_msgget SYS_msgsnd SYS_msgrcv SYS_msgctl))
+(allow process-info* (target self))
+; What this Mac can do, by name. Not kern.hostname, kern.uuid, kern.procargs2 or the table of the home network.
+(allow sysctl-read (sysctl-name-prefix "hw.") (sysctl-name "kern.ostype" "kern.osrelease" "kern.version" "kern.osproductversion" "kern.argmax" "vm.loadavg"))
+(deny file-read* file-write* file-map-executable)
+(allow file-read-metadata (literal "/etc") (literal "/tmp") (literal "/var")
+  (path-ancestors (param "ENV")) (path-ancestors (param "DESK")) (path-ancestors (param "FOLDER")))
+(allow file-read* (literal "/") (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom")
+  (subpath "/usr/lib") (subpath "/usr/share") (subpath "/System/Library") (subpath "/System/Volumes/Preboot/Cryptexes") (subpath "/Library/Fonts") (subpath "/private/var/db/timezone")
+  (subpath (param "ENV")) (subpath (param "PYTHON")) (subpath (param "DESK")) (subpath (param "FOLDER")))
+(allow file-map-executable (subpath "/usr/lib") (subpath "/System/Library") (subpath (param "ENV")) (subpath (param "PYTHON")))
+(allow file-write* (subpath (param "WORK")))
+(deny file-write* (literal (param "WORK")))
+(allow file-write-data (literal "/dev/null"))

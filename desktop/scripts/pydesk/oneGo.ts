@@ -124,7 +124,7 @@ export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep 
   if ((await readdir(join(folder, 'tries'))).length) throw new Error('This folder holds a run already.');
   const record: GoRecord = { is: 'creative-gates-one-go', version: 1, wish, ran: [], program: [], goals: [], findings: [], facts: [], broken: [], redos: [], answers: [], brokeOff: null, end: null };
   const save = (): Promise<void> => writeFile(join(folder, 'go.json'), `${JSON.stringify(record, null, 1)}\n`);
-  const opening = openPyDesk({ folder, photos: [...photos, ...texts], tools, isStaged: true, limits: { ms: PROGRAM_MS, ...limits }, ...own }), reading = deskGuide(env);
+  const opening = openPyDesk({ folder, photos: [...photos, ...texts], tools, signal, isStaged: true, limits: { ms: PROGRAM_MS, ...limits }, ...own }), reading = deskGuide(env, 'writer', signal);
   const [guide, desk] = await Promise.all([reading, opening]).catch(async (error: unknown) => { await opening.then((one) => one.close(), () => undefined); throw error; });
 
   const ask: AskModel = async (question, stop) => {
@@ -253,7 +253,7 @@ export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep 
   };
 
   try {
-    const eye = await openResultEye({ folder: join(folder, 'eye'), photos, store: join(folder, 'store'), tools, ...own }, ask, photoNames);
+    const eye = await openResultEye({ folder: join(folder, 'eye'), photos, signal, store: join(folder, 'store'), tools, ...own }, ask, photoNames);
     let end: OneGoEnd;
     try { end = await go(eye); } catch (error) {
       const made = best as Made | null, seen = judged as Judged | null;

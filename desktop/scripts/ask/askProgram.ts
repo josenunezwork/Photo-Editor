@@ -108,7 +108,7 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
       const { at, beside, over, what, zoom } = asked, all = what === null ? photos.names.slice(0, MOST_PHOTOS) : at.map(() => what);
       const looks = (all.length ? all : [what!]).map((name, n): OwnLook => ({ what: name, over, beside, at: at[n] ?? null, zoom }));
       const fileOf = async (name: string, home: string): Promise<string | null> => await fileInRequest(name, home) ?? [join(out, name), resolve(here, name)].find((one) => isPicture(one) && existsSync(one)) ?? null;
-      await lookAtOwn({ folder, given, tools }, looks, fileOf, ({ said, trouble: wrong, views }, n) => {
+      await lookAtOwn({ folder, given, tools, signal }, looks, fileOf, ({ said, trouble: wrong, views }, n) => {
         if (wrong) throw new Sentence(wrong);
         if (!views.length) told.say(`${looks[n]!.what}: ${said ?? 'nothing'}`);
         for (const view of views) told.say(`${looks[n]!.what}: ${inWords(view)}. Its ruler counts the picture’s own pixels.${said ? `\n  ${said}` : ''}`);

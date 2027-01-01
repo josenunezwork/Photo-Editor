@@ -119,6 +119,13 @@ print(0)`);
     expect([files.map(({ path }) => path), beside.map(({ name, path }) => [name, python(`print(Image.open('${path}').height)`)]), made]).toEqual([[join(desk, 'tries/try-1/result.png')], [['side.png', 80]], ['cutout']]);
   });
 
+  it('ends at Stop while its result is measured, too', async () => {
+    const { folder, given, tools } = request(), halt = new AbortController();
+    const over = runOwnProgram({ folder: join(folder, 'desk'), given, tools, program: "cg.finish(cg.open('cup.png'))", name: 'program.py', signal: halt.signal, onStage: () => { setTimeout(() => { halt.abort(new Error('Stop was pressed.')); }, 1); } });
+    await expect(over).rejects.toThrow('Stop was pressed.');
+    expect(existsSync(join(folder, 'desk/tries/try-1.json'))).toBe(false);
+  });
+
   it('runs all anew once a photo changed', async () => {
     const { given, run } = request();
     await run(whole(ONE, TWO));

@@ -96,8 +96,8 @@ function joined(all: readonly Finding[]): readonly Finding[] {
 /** What a stage after the last one that touched the place did cannot be the fault there; an earlier one, such as a mask, can. */
 const blamed = (named: number | null, changedBy: readonly number[]): number | null => { const last = changedBy.at(-1) ?? null; return last === null ? named : named === null || named > last ? last : named; };
 
-export async function openResultEye({ env, folder, photos: files, store, tools }: { readonly env?: string; readonly folder: string; readonly photos: readonly string[]; readonly store: string; readonly tools: DeskTools }, ask: AskModel, photoNames: readonly string[]): Promise<ResultEye> {
-  const desk: PyDesk = await openPyDesk({ folder, photos: files, store, tools: { ...tools, close: () => undefined }, ...(env ? { env } : {}) });
+export async function openResultEye({ env, folder, photos: files, signal: until, store, tools }: { readonly env?: string; readonly folder: string; readonly photos: readonly string[]; readonly signal: AbortSignal; readonly store: string; readonly tools: DeskTools }, ask: AskModel, photoNames: readonly string[]): Promise<ResultEye> {
+  const desk: PyDesk = await openPyDesk({ folder, photos: files, store, tools: { ...tools, close: () => undefined }, signal: until, ...(env ? { env } : {}) });
   const glance = async (call: string): Promise<{ readonly said: unknown; readonly views: readonly string[] }> => {
     const { printed, views, why }: CellResult = await desk.run(`import glance\nglance.${call}`, { ms: 120_000 });
     if (why !== null) throw new Error(`The result could not be measured. ${why}`);

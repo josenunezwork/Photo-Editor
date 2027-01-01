@@ -97,8 +97,9 @@ function workClock(most: number, onOver: () => void): { readonly goOn: () => voi
   };
 }
 
-/** `folder`: the request's, with `work/.tmp` in it. */
-export async function startKernel(folder: string, env?: string): Promise<Kernel> {
+/** `folder`: the request's, with `work/.tmp` in it. `until`: with it the process ends, whatever it is at, and what waits for it ends too. */
+export async function startKernel(folder: string, env?: string, until?: AbortSignal): Promise<Kernel> {
+  until?.throwIfAborted();
   const how = lockedPython(folder, env), child = spawn(how.command, how.args, { cwd: how.cwd, env: how.env, stdio: ['pipe', 'pipe', 'pipe'] });
   let isOver = false, beside = '', broken = '', hear: ((message: Message, blocks: readonly Block[]) => void) | null = null, leave: (() => void) | null = null;
   const gone = new Promise<void>((done) => {
@@ -106,7 +107,9 @@ export async function startKernel(folder: string, env?: string): Promise<Kernel>
     child.once('close', end);
     child.once('error', ({ message }) => { beside += message; end(); });
   });
-  const kill = (): Promise<void> => { child.kill('SIGKILL'); return gone; };
+  const kill = (): Promise<void> => { child.kill('SIGKILL'); return gone; }, halt = (): void => { void kill(); };
+  until?.addEventListener('abort', halt, { once: true });
+  void gone.then(() => { until?.removeEventListener('abort', halt); });
   const read = messageReader((message, blocks) => { hear?.(message, blocks); });
   child.stdout.on('data', (piece: Buffer) => {
     if (broken) return;
@@ -121,7 +124,7 @@ export async function startKernel(folder: string, env?: string): Promise<Kernel>
   await new Promise<void>((done, fail) => {
     const timer = setTimeout(() => { void kill(); }, START_MS);
     hear = ({ is }) => { if (is === 'ready') { clearTimeout(timer); hear = null; leave = null; done(); } };
-    leave = () => { clearTimeout(timer); fail(new Error(`The desk's Python did not start. ${reason()}`)); };
+    leave = () => { clearTimeout(timer); fail(until?.aborted ? until.reason as Error : new Error(`The desk's Python did not start. ${reason()}`)); };
   });
 
   return {

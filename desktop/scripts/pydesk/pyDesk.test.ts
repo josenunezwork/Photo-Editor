@@ -1,8 +1,9 @@
 /** The desk against the real Python in its lock, with tools that only count. It needs macOS and desktop/python/setup.sh; elsewhere it is skipped and says so, or fails with PYDESK_REQUIRED=1. */
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
-import { tmpdir } from 'node:os';
+import { release, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,6 +23,7 @@ const counting: DeskTools = {
   cutout: ({ height, width }) => { made.push('cutout'); return Promise.resolve({ value: { box: [0, 0, width / 2, height], sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width < width / 2 ? 255 : 0))] }); },
 };
 const desk = async (more: Partial<PyDeskAsk> = {}): Promise<PyDesk> => { const one = await openPyDesk({ folder: join(at, 'request'), tools: counting, ...more }); open.push(one); return one; };
+const isThere = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const PICTURE = 'img = np.zeros((40, 60, 4), np.uint8); img[..., 3] = 255';
 
 it('is skipped without its Python, and fails where it is asked for', () => {
@@ -84,6 +86,46 @@ print(sorted(os.environ), 'the key' in str(os.environ))`);
       expect([reached, readdirSync(at).sort(), existsSync(join(at, 'request/work/inside.txt'))]).toEqual([0, ['private.txt', 'request'], true]);
     });
 
+    it('shows nothing of another process, neither its words nor its environment, and no number of this Mac', async () => {
+      const other = spawn(process.execPath, ['-e', 'console.log(1); setTimeout(() => undefined, 60_000)', 'marker-in-its-words'], { env: { MARKER: 'marker-in-its-place' }, stdio: ['ignore', 'pipe', 'ignore'] });
+      try {
+        await once(other.stdout, 'data');
+        const one = await desk(), { printed, why } = await one.run(`
+import ctypes as c, os, platform
+lib, proc = c.CDLL(None, use_errno=True), c.CDLL('/usr/lib/libproc.dylib', use_errno=True)
+room = c.create_string_buffer(1 << 20)
+def ask(*names):
+    size = c.c_size_t(len(room))
+    return 0 if lib.sysctl((c.c_int * len(names))(*names), len(names), room, c.byref(size), None, 0) else size.value
+def tried(name, got): print('THROUGH' if got else 'refused', name)
+for pid in (${other.pid}, os.getppid()):
+    for name in (38, 49): tried('words and environment', ask(1, name, pid))
+    tried('kern.proc.pid', ask(1, 14, 1, pid))
+    tried('path', proc.proc_pidpath(pid, room, 4096) > 0)
+    for kind in (2, 3, 9, 13, 18): tried('info', proc.proc_pidinfo(pid, kind, c.c_uint64(0), room, 1 << 16) > 0)
+    tried('what it used', proc.proc_pid_rusage(pid, 4, room) == 0)
+    for name in ('task_for_pid', 'task_name_for_pid', 'task_read_for_pid', 'task_inspect_for_pid'):
+        port = c.c_uint(0)
+        tried(name, getattr(lib, name)(c.c_uint.in_dll(lib, 'mach_task_self_'), pid, c.byref(port)) == 0)
+tried('all of them', ask(1, 14, 0, 0)); tried('list', proc.proc_listpids(1, 0, room, 1 << 16) > 0)
+for name in (b'net.inet.tcp.pcblist_n', b'net.local.stream.pcblist', b'kern.bootsessionuuid', b'kern.bootargs', b'kern.uuid', b'kern.hostname', b'net.link.generic.system'):
+    size = c.c_size_t(len(room)); tried(name.decode(), lib.sysctlbyname(name, room, c.byref(size), None, 0) == 0)
+tried('memory for others', lib.shmget(0, 4096, 0o1600) >= 0); tried('locks for others', lib.semget(0, 1, 0o1600) >= 0); tried('letters for others', lib.msgget(0, 0o1600) >= 0)
+kit, core = c.CDLL('/System/Library/Frameworks/IOKit.framework/IOKit'), c.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+kit.IOServiceMatching.restype = core.CFStringCreateWithCString.restype = kit.IORegistryEntryCreateCFProperty.restype = c.c_void_p
+name = c.c_void_p(core.CFStringCreateWithCString(None, b'IOPlatformSerialNumber', 0x8000100))
+tried('serial number', kit.IORegistryEntryCreateCFProperty(kit.IOServiceGetMatchingService(0, c.c_void_p(kit.IOServiceMatching(b'IOPlatformExpertDevice'))), name, None, 0))
+for name in ('/dev/mem', '/dev/bpf0', '/dev/tty', '/dev/oslog', '/dev/disk0'):
+    try: os.open(name, os.O_RDONLY | os.O_NONBLOCK); tried(name, True)
+    except OSError: tried(name, False)
+print(sorted(os.environ), 'marker' in str(os.environ))
+print('needed', platform.node(), platform.system(), platform.release() == '${release()}', platform.machine(), os.cpu_count() == cv2.getNumberOfCPUs(), os.getloadavg()[0] >= 0, os.sysconf('SC_ARG_MAX') > 0, os.sysconf('SC_PHYS_PAGES') > 0)`);
+        expect([why, printed.match(/THROUGH.*/gu)]).toEqual([null, null]);
+        expect(printed.match(/refused/gu)).toHaveLength(46);
+        expect(printed).toContain("'TMPDIR'] False\nneeded mac Darwin True arm64 True True True True\n");
+      } finally { other.kill(); }
+    });
+
     it('puts no link in the place of its own folder', async () => {
       const one = await desk(), { why } = await one.run(`import os, shutil\nshutil.rmtree('../work')\nos.symlink('${at}', '../work')`);
       expect(why).toContain('PermissionError');
@@ -95,6 +137,42 @@ print(sorted(os.environ), 'the key' in str(os.environ))`);
       const one = await desk(), { finished } = await one.run(`import os, numpy\nreal = os.path.isfile\nos.symlink('${at}/private.txt', 'result.png')\nos.path.isfile = lambda path: True\ncg.finish('result.png', 'done')`);
       expect(finished).toEqual({ files: [], note: 'done' });
       expect(readdirSync(join(at, 'request/result'))).toEqual([]);
+    });
+  });
+
+  describe('Stop', () => {
+    const WAITS = "import os, time\nopen('pid', 'w').write(str(os.getpid()))\ntime.sleep(60)", late = (path: string): Promise<void> => vi.waitFor(() => { if (!existsSync(path) || path.endsWith('pid') && !readFileSync(path, 'utf8')) throw new Error('Not yet.'); }, { timeout: 4000, interval: 1 });
+    it('ends a cell that runs, leaves no process, and keeps no word of a crash', async () => {
+      const halt = new AbortController(), one = await desk({ signal: halt.signal }), over = expect(one.run(WAITS)).rejects.toThrow('Stop was pressed.');
+      await late(join(at, 'request/work/pid'));
+      const pid = Number(readFileSync(join(at, 'request/work/pid'), 'utf8'));
+      halt.abort(new Error('Stop was pressed.'));
+      await over;
+      expect([isThere(pid), readdirSync(join(at, 'request/cells')).filter((name) => name.endsWith('.json'))]).toEqual([false, []]);
+      await expect(one.run('a = 1')).rejects.toThrow('Stop was pressed.');
+    });
+
+    it('ends a Python that only starts', async () => {
+      const halt = new AbortController(), one = await desk({ signal: halt.signal, isLate: true }), over = expect(one.run(WAITS)).rejects.toThrow('Stop was pressed.');
+      // Its folder is made anew just before the Python starts.
+      await late(join(at, 'request/work/.tmp'));
+      halt.abort(new Error('Stop was pressed.'));
+      await over;
+      expect(existsSync(join(at, 'request/work/pid'))).toBe(false);
+    });
+
+    it('ends a Python that brings the earlier cells back', async () => {
+      const first = await desk();
+      await first.run(`import os\n${WAITS.replace('60', "60 if os.path.exists('../again') else 0")}`);
+      await first.close();
+      writeFileSync(join(at, 'request/again'), '');
+      rmSync(join(at, 'request/work/pid'));
+      const second = await desk({ isLate: true }), back = expect(second.run('a = 1')).rejects.toThrow('The desk is closed.');
+      await late(join(at, 'request/work/pid'));
+      const pid = Number(readFileSync(join(at, 'request/work/pid'), 'utf8'));
+      await second.close();
+      await back;
+      expect(isThere(pid)).toBe(false);
     });
   });
 
