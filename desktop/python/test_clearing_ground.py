@@ -10,6 +10,7 @@ import numpy as np
 import cg
 from cg import check, clearing, edges, left_over, link, selfcheck, shades
 from cg.check import _unlike
+from cg.check._cleared import Place
 from test_clearing import App, BOARDS, DISC, GLAZE, HIGH, LETTERS, SAND, SKY, THING, WALL, WIDE, XS, YS, colored, grain, in_rows, near, only_light, standing
 
 SHORE = colored(np.where(YS > 138, 105 + grain(5, 2.5), 215 - 0.15 * YS + grain(2, 1.2)))
