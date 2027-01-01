@@ -43,9 +43,9 @@ export function watchWhatIsHere(own: Parameters<typeof takeAskParts>[0]): () => 
 let waiting: (() => void) | null = null;
 
 /** Takes the sentence, or leaves it to the set on the device. It sends nothing: that is the button on the card. */
-export function hearsSetRun(words: string, { photos, project }: { readonly project: { readonly id: string; readonly name: string; readonly documents: readonly LibraryDocumentRef[] } | null; readonly photos: readonly { readonly id: string }[] }, hasOtherDrafts: boolean, record: () => AskSetReplyHandler, stillHere: () => boolean = () => true): boolean {
+export function hearsSetRun(words: string, { photos, project }: { readonly project: { readonly id: string; readonly name: string; readonly documents: readonly LibraryDocumentRef[] } | null; readonly photos: readonly { readonly id: string }[] }, hasOtherDrafts: boolean, record: () => AskSetReplyHandler, stillHere: () => boolean = () => true, /** The set on this Mac does all of it and sends nothing. */ isDoneHere = false): boolean {
   if (!project) return false;
-  const { canAsk, isComing, job } = useSetRunDesk.getState(), isMine = job?.projectId === project.id, chosen = new Set(photos.map(({ id }) => id)), refs = project.documents.filter(({ id }) => chosen.has(id)), work = canAsk || isComing ? workFor(words, refs.length, (said) => askParts().hardKind(said) !== null) : null;
+  const { canAsk, isComing, job } = useSetRunDesk.getState(), isMine = job?.projectId === project.id, chosen = new Set(photos.map(({ id }) => id)), refs = project.documents.filter(({ id }) => chosen.has(id)), work = !isDoneHere && (canAsk || isComing) ? workFor(words, refs.length, (said) => askParts().hardKind(said) !== null) : null;
   if (isMine && job.useView.getState().show !== 'card') { record()(COPY.first, false); job.say(COPY.first); return true; }
   // A card that was not sent makes room for the next sentence.
   if (!work) { if (isMine) closeSetRun(job); return false; }

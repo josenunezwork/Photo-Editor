@@ -1,0 +1,45 @@
+"""What cg makes of the app's answer about a thing that was named. Run: desktop/python/test.sh"""
+import contextlib
+import io
+import unittest
+from unittest import mock
+
+import numpy as np
+
+import cg
+from cg import link, selfcheck
+from test_missing_parts import HANDLE, ground, mug, photo, without
+
+IMG = np.full((4, 6, 4), 255, np.uint8)
+
+
+class ByWords(unittest.TestCase):
+    def answering(self, value, *masks):
+        desk = mock.Mock()
+        desk.call.return_value = ({'ok': True, 'value': value}, [(one * 255).astype(np.uint8).tobytes() for one in masks])
+        return mock.patch.object(link, 'desk', desk)
+
+    def test_without_a_finder_nothing_is_given_in_its_place(self):
+        with self.answering({'noFinder': 'This Mac has none.'}):
+            for work in (cg.find, cg.cutout):
+                with self.assertRaisesRegex(cg.NoFinder, 'This Mac has none'):
+                    work(IMG, 'the mug')
+        self.assertFalse(issubclass(cg.NoFinder, cg.NothingFound) or issubclass(cg.NothingFound, cg.NoFinder))
+
+    def test_what_is_not_there_is_an_empty_list_and_is_said(self):
+        with self.answering({'things': []}), contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(cg.find(IMG, 'the mug'), [])
+        self.assertIn('nothing in the picture was found as "the mug"', said.getvalue())
+
+    def test_a_cut_that_lost_a_part_says_so_and_a_mask_of_ones_own_is_left_alone(self):
+        img, short = photo(ground(), mug()), without(mug(), HANDLE)
+        for cut, words in ((lambda: cg.cutout(img), 'left out'), (lambda: cg.cutout(img, mask=short), None)):
+            with self.answering({'sure': True, 'why': ''}, short), mock.patch.object(selfcheck, 'tell') as tell, contextlib.redirect_stdout(io.StringIO()) as said:
+                made = cut()
+            told = [one for call in tell.call_args_list for one in call.args[1] if one.check == 'parts']
+            self.assertEqual((bool(told), any(one.is_certain for one in told), 'left out' in said.getvalue()), (bool(words), False, bool(words)))
+            self.assertEqual('left out' in made.why, bool(words))
+
+
+if __name__ == '__main__':
+    unittest.main()

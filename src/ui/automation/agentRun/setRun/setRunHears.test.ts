@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { isSetDoneHere, usableSetRequest } from '@/ui/automation/agentRun/creative/partner/host/askSetWordRouting';
+
 import { SET_RUN_COPY as COPY } from './setRunCopy';
 
 const app = vi.hoisted(() => ({ can: false, opened: [] as string[], hear: null as null | ((status: { state: string }) => void), state: 'stopped' }));
@@ -50,6 +53,16 @@ it('leaves the wish to the set on this Mac where no engine comes, and other sent
   expect(say()).toBe(false);
   app.hear!({ state: 'starting' });
   expect(say('Make them brighter')).toBe(false);
+});
+
+it('leaves to the set on this Mac what that does whole, also where Claude is there to be asked', async () => {
+  app.can = true;
+  app.hear!({ state: 'running' });
+  await pass(600);
+  const own = (words: string) => isSetDoneHere(usableSetRequest(readAskSetRequest(words, { hasOpenDocument: false, availableSetCount: 2 }), words)), hears = (words: string) => hearsSetRun(words, shop, false, () => () => undefined, () => true, own(words));
+  // Both ask for one look; only of the first nothing is left over on this Mac.
+  expect([hears('White background for every photo, same size'), app.opened]).toEqual([false, []]);
+  expect([hears(wish), app.opened]).toEqual([true, [wish]]);
 });
 
 it('says it when the engine does not get ready, when it stops, and when the person is on another page by then', async () => {

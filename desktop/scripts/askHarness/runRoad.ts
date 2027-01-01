@@ -38,7 +38,7 @@ import type { Imagine } from '@/lib/automation/askRoad/contract';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import { imagine } from '@/lib/automation/askRoad/imagine';
 import { leavesPlaceOpen } from '@/lib/automation/askRoad/leftOpen';
-import { cardOf, newMemory, printOf } from '@/lib/automation/askRoad/passes';
+import { cardOf, newMemory, printOf, type Memory } from '@/lib/automation/askRoad/passes';
 import { takeRoad, type RoadJob } from '@/lib/automation/askRoad/road';
 import { Desk, type DeskFiles, type DeskLeft } from '@/lib/automation/askDesk/desk';
 import { deskPage } from '@/lib/automation/askDesk/page';
@@ -48,7 +48,7 @@ import { withTable } from '@/lib/automation/askSet/setTable';
 import { desksAtOnce, oneOf } from '@/lib/automation/askSet/sideBySide';
 import { chainPage } from '@/lib/automation/program/chainPage';
 import { NO_MODEL } from '@/lib/automation/program/chainPage4';
-import { takeDesk } from '@/lib/automation/askDesk/takeDesk';
+import { takeDesk, type DeskTask } from '@/lib/automation/askDesk/takeDesk';
 import { roadOrDesk } from '@/lib/automation/askDesk/whoGoes';
 import { lookAtFiles, lookAtOutcome, type LookTools } from '@/lib/automation/program/programLook';
 import { programIn } from '@/lib/automation/program/programTask';
@@ -172,7 +172,7 @@ await Promise.all(list.map(async (id) => {
   };
   try {
     const about = await inTurn(() => lookAtFiles(looking, files, true, front)), lists = files.filter((name) => /\.(?:csv|txt)$/iu.test(name)).map((name) => `${name}:\n${(textOf(name, readFileSync(join(home, 'in', name))) ?? '').slice(0, 2000)}`).join('\n');
-    const road: Omit<RoadJob, 'run'> & { readonly run: (program: string, tools: ProgramBoxTools, names: readonly string[], kept?: Parameters<RoadJob['run']>[2], front?: Front) => Promise<ProgramBoxOutcome> } = {
+    const road: Omit<RoadJob, 'run'> & { readonly memory: Memory; readonly run: (program: string, tools: ProgramBoxTools, names: readonly string[], kept?: Parameters<RoadJob['run']>[2], front?: Front) => Promise<ProgramBoxOutcome> } = {
       // The one who started this run said yes to its pictures; a reply that was lost is not paid a second time.
       agree: (plan) => {
         note(`the price: about $${plan.aboutUsd.toFixed(2)} for ${plan.pictures.map(({ of, tool, words }) => `${tool} of ${of}: “${words}”`).join('; ')}`);
@@ -225,7 +225,7 @@ await Promise.all(list.map(async (id) => {
         } } } : {}),
       };
     };
-    const deskTask = { ...road, run: runDesk, photo: (name) => photo(name), page: deskPage(readFileSync(join(KIT, '../../askDesk', front === 4 ? 'DESK-4.md' : 'DESK.md'), 'utf8'), page, Boolean(drawn ?? playing ?? painter), road.task, front), limits: { usd: Number(args['desk-usd']), ms: (Number(args.minutes) - 0.5) * 60_000 }, onTurn: note, freshEye: talk && talker !== 'words' ? async (eyePage, said, size) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: size }, signal); return { text: blocks.map((one) => (one.type === 'text' && typeof one.text === 'string' ? one.text : '')).join(''), usd }; } : ((small, large): NonNullable<Parameters<typeof takeDesk>[0]['freshEye']> => (eyePage, said, size) => (size === 'large' ? large(eyePage, said) : small(eyePage, said)))(talk ? async (eyePage, said) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: 'small' }, signal); return { text: blocks.map((one) => (one.type === 'text' && typeof one.text === 'string' ? one.text : '')).join(''), usd }; } : eyeByCommand(join(desk, 'views'), signal, 'small'), eyeByCommand(join(desk, 'views'), signal)) }, /** What the short road took is gone: the desk ends by itself, with what is saved, before this run is cut off. */ msLeft = (): number => Math.max(1000, Number(args.minutes) * 60_000 - (Date.now() - from) - 15_000), toDesk = (handed = '', more: Partial<Parameters<typeof takeDesk>[0]> = {}): ReturnType<typeof takeDesk> => (talk ? takeDesk({ ...deskTask, limits: { ...deskTask.limits, ms: Math.min(deskTask.limits.ms, msLeft()) }, ...helpFrom(talk), handed, ...more, model: talks as 'small' | 'large' | 'lead', ...(talker === 'words' && talks === 'large' ? { stronger: 'lead' as const } : {}) }) : takeDeskByCommand({ ...deskTask, limits: { ...deskTask.limits, ms: Math.min(deskTask.limits.ms, msLeft()) } }, { model: talks, effort: args.effort, desk: join(desk, 'views') }));
+    const deskTask: Omit<DeskTask, 'model' | 'talk'> = { ...road, run: runDesk, photo: (name) => photo(name), page: deskPage(readFileSync(join(KIT, '../../askDesk', front === 4 ? 'DESK-4.md' : 'DESK.md'), 'utf8'), page, Boolean(drawn ?? playing ?? painter), road.task, front), limits: { usd: Number(args['desk-usd']), ms: (Number(args.minutes) - 0.5) * 60_000 }, onTurn: note, freshEye: talk && talker !== 'words' ? async (eyePage, said, size) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: size }, signal); return { text: blocks.map((one) => (one.type === 'text' && typeof one.text === 'string' ? one.text : '')).join(''), usd }; } : ((small: ReturnType<typeof eyeByCommand>, large: ReturnType<typeof eyeByCommand>): NonNullable<Parameters<typeof takeDesk>[0]['freshEye']> => (eyePage, said, size) => (size === 'large' ? large(eyePage, said) : small(eyePage, said)))(talk ? async (eyePage, said) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: 'small' }, signal); return { text: blocks.map((one) => (one.type === 'text' && typeof one.text === 'string' ? one.text : '')).join(''), usd }; } : eyeByCommand(join(desk, 'views'), signal, 'small'), eyeByCommand(join(desk, 'views'), signal)) }, /** What the short road took is gone: the desk ends by itself, with what is saved, before this run is cut off. */ msLeft = (): number => Math.max(1000, Number(args.minutes) * 60_000 - (Date.now() - from) - 15_000), toDesk = (handed = '', more: Partial<Parameters<typeof takeDesk>[0]> = {}): ReturnType<typeof takeDesk> => (talk ? takeDesk({ ...deskTask, limits: { ...deskTask.limits, ms: Math.min(deskTask.limits.ms, msLeft()) }, ...helpFrom(talk), handed, ...more, model: talks as 'small' | 'large' | 'lead', ...(talker === 'words' && talks === 'large' ? { stronger: 'lead' as const } : {}) }) : takeDeskByCommand({ ...deskTask, limits: { ...deskTask.limits, ms: Math.min(deskTask.limits.ms, msLeft()) } }, { model: talks, effort: args.effort, desk: join(desk, 'views') }));
     /** The next words as one more wish about the finished picture: on the desk that stayed (askDesk/stays.ts) or, with `--afresh`, on an empty one that hears of the first wish. With the program of the first wish in the job both begin with the same picture, and nobody is asked for it. */
     const twice = async (then: string): ReturnType<typeof takeDesk> => {
       const [name] = files as [string, ...string[]], before = await photo(name);
@@ -244,7 +244,7 @@ await Promise.all(list.map(async (id) => {
         stands = first.pictures.get('result')!.pixels; left = first.left(stands);
       }
       await saveHandImage(join(desk, 'first.png'), stands.width, stands.height, stands.data);
-      seen.set(name, Promise.resolve(stands)); memory.prints.clear();
+      seen.set(name, stands); memory.prints.clear();
       const stay = left && stayOf({ before, stands, left, done: [{ words: wish, program }] }), stays = args.afresh || !stay ? null : deskFor(stay, stands, name);
       note(`AND THEN: ${then}`); thenFrom = Date.now();
       return toDesk('', { wish: then, ...(stay && stays ? { before: stays, stood: stoodWords(stay, stays) } : { stood: `Before this the owner asked for: “${wish}” That is done, and the photo you see has it.` }) });

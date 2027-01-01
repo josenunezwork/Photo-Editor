@@ -12,9 +12,10 @@ import { programBoxPort } from '@/lib/automation/program/programBoxPort';
 import { ASK_FRONT } from '@/lib/automation/program/askFront';
 import { firstThree, IN_LINES, PROGRAMS_FOR_A_WISH, promptFor, WRITER_SYSTEM, type ProgramTask } from '@/lib/automation/program/programTask';
 import { isByKey, KEY_WRITER_ONCE, looksByKey } from '@/lib/automation/askWay/askByKey';
+import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
 import { usedUpWords } from '@/lib/automation/askWay/usedUp';
-import { askConnected, consentToWrite, nextOf, priceOfPress, programWriters, purseOf, writeProgram, WriterError, type ProgramWriter, type WriterTrouble, type WrittenProgram } from '@/lib/automation/program/writeProgram';
+import { askConnected, consentToWrite, nextOf, priceOfPress, programWriters, purseOf, writeProgram, WriterError, type ProgramWriter, type WishAllowance, type WriterTrouble, type WrittenProgram } from '@/lib/automation/program/writeProgram';
 import { SIGN_IN_COPY, unlessPlan } from '@/lib/automation/askWay/signIn';
 import { gearOf } from '@/lib/automation/program/writerGears';
 import { isList, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
@@ -45,8 +46,8 @@ import { picturesFor, projectOf, WentWhere } from './keepInProject';
 import type { GoesOn, PhotoDesk, PhotoEnd, PhotoJob, PhotoWay } from './photoRoad';
 
 const COPY = {
-  onKey: 'Use your API key this once?', onKeyGets: 'Claude gets the same as before.',
-  layer: (name: string) => `the layer “${name}”`, /** `looks`: who looks at the result. */ short: (who: string, pictures: number, lists: number, looks: string | null, isOpen: boolean, names: readonly string[]) => { const close = pictures > 0 ? `close views of your ${isOpen || pictures === 1 ? 'photo' : 'photos'} and of the result` : 'what was made of them'; const all = ['your words', ...(lists > 0 ? [lists > 1 ? 'your lists' : 'your list'] : []), ...(pictures > 0 ? [pictures > 1 ? 'small pictures' : 'a small picture'] : []), ...names]; return `${who} gets ${all.slice(0, -1).join(', ')} and ${all.at(-1)!}${looks === who ? `, then ${close}` : ''}.${looks === null || looks === who ? '' : ` ${looks} gets them, too, then ${close}.`}`; },
+  keyOver: (usd: string) => `This wish has cost ${usd} so far, and too little is left of its amount. Go on with a new one?`, onKey: 'Use your API key this once?', onKeyGets: 'Claude gets the same as before.',
+  layer: (name: string) => `the layer “${name}”`, /** `looks`: who looks at the result. */ short: (who: string, pictures: number, lists: number, looks: string | null, isOpen: boolean, names: readonly string[]) => { const close = pictures > 0 ? `close views, up to full size, of your ${isOpen || pictures === 1 ? 'photo' : 'photos'} and of the result` : 'what was made of them'; const all = ['your words', ...(lists > 0 ? [lists > 1 ? 'your lists' : 'your list'] : []), ...(pictures > 0 ? [pictures > 1 ? 'small pictures' : 'a small picture'] : []), ...names]; return `${who} gets ${all.slice(0, -1).join(', ')} and ${all.at(-1)!}${looks === who ? `, then ${close}` : ''}.${looks === null || looks === who ? '' : ` ${looks} gets them, too, then ${close}.`}`; },
   originals: 'Your originals have not changed.', three: 'These three first. Do they look right?', threeNothing: 'Nothing had to be done with the first three. Go on with the others?', threeBeside: (count: number) => `The first three are not changed. ${count === 1 ? 'One new file was' : `${String(count)} new files were`} made beside them. Go on with the others?`, rest: (count: number, looker: string | null) => `The other ${countNoun(count, 'file')} ${count === 1 ? 'is' : 'are'} done the same way, on this Mac. No extra cost.${looker ? ` ${looker} does not look at ${count === 1 ? 'it' : 'them'} close up.` : ''}`,
   onlyThree: (looker: string, others: number) => `${looker} looked at the first three only. Nobody has looked at the other ${others === 1 ? 'one' : String(others)}. Please look before you save.`, unseen: 'Nobody has looked at these close up. Please look before you save.', someSeen: 'Most of these nobody has looked at close up. Please look before you save.', threeSeen: 'Of so many files that is done with the first three only. Please look at the others yourself before you save.',
   marked: PROGRAM_BOX_COPY.marked.replace(/\.$/u, ', unless the photo gets another size.'), newSize: 'The whole photo has a new size, so the part you marked did not limit this.',
@@ -177,6 +178,11 @@ function countKeySpend(send: (event: AskFaceEvent) => void): { readonly hears: (
 function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, send: (event: AskFaceEvent) => void, onKeySpent: (usd: number) => void): AskRoadRun {
   /** The key was taken for the next turn alone. */
   let takesKey = false;
+  /** With the saved key: one wish, one sum, whatever is said after it. A further one only by a press under its own price. */
+  let allowance: WishAllowance | null = null;
+  const keyPrice = () => (seen && isByKey(seen.writer) ? priceOfPress(seen.writer, waysOf(seen, wish) ? 'always' : gearOf(seen.writer.id).look, seen.hasEyes) : null), keyLeftUsd = (): number => (allowance ? Math.max(0, allowance.mostUsd - allowance.spentUsd) : 0);
+  /** Too little is left for even an everyday answer. */
+  const isSpent = (): boolean => { const price = keyPrice(); return price !== null && allowance !== null && keyLeftUsd() < price.aboutUsd; };
   let stop = new AbortController(), /** What is shown. */ last: Result | null = null, /** The last one that waited for Keep: the first three of many take its place only on the screen. */ stood: Result | null = null, now: Turn | null = null, question: { readonly asked: string; readonly program: string } | null = null, answers: NonNullable<ProgramTask['answers']> = [], /** Those that a try came to its end with, good or not: Stop takes back only what was said since. */ settled = answers, live: ProgramLive | null = null, /** Why the photo does not show the result. */ hindered: string | null = null, /** A result lies there and waits for Keep. */ stands = false, /** The person looks at the price, or at an offer. */ priced: ((yes: LacksClick | null) => void) | null = null, /** What the offer is about. */ offered: Lacks | null = null, /** Not Now to the cut-out model: the way without the photo tools. */ isByHand = false, /** Not Now to it, and the photo tools go on. */ isCutDeclined = false, desk: PhotoDesk | null = null, /** On its way to Downloads right now. */ onTheWay: UnsavedFile | null = null;
   /** Until the bar is closed. */
   const closed = new AbortController(), went = new WentWhere();
@@ -344,9 +350,10 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     const readying: Partial<Record<'cut' | 'engine', Promise<boolean>>> = {}, ready = (what: 'cut' | 'draw' | 'look'): Promise<boolean> => (what === 'look' && looks ? Promise.resolve(true) : readying[what === 'cut' ? what : 'engine'] ??= getReady(what, signal));
     const { port } = seen, writer = takesKey ? KEY_WRITER_ONCE : seen.writer, byKey = isByKey(writer), photos = isWish ? waysOf(seen, wish) : null, { look } = photos ?? seen, { ai } = getPlatformHost(), isStillOpen = (): void => { if (!over) checkStillThere(document!); }, inFront = (): Promise<void> => untilInFront(document!, signal, () => { send({ kind: 'saying', words: COPY.aside(document!.name) }); });
     // In the click itself: the consent is for these words, this writer and this photo.
-    let byKeyUsd = 0;
-    const paid = (usd: number): void => { byKeyUsd += usd; onKeySpent(usd); };
-    const consent = isWish ? consentToWrite(writer, document?.id ?? 'files', photos ? 'always' : undefined, seen.hasEyes) : null, looks = consent && byKey && getPlatformHost().askWay ? looksByKey(getPlatformHost().askWay!, purseOf(consent, paid)) : undefined, says = programLive(send, { who: isWish ? plainName(writer) : null, files: over?.map(({ name }) => name) ?? null, allFiles: isFirstThree ? wish.files!.length : null });
+    const consent = isWish ? consentToWrite(writer, document?.id ?? 'files', photos ? 'always' : undefined, seen.hasEyes, byKey && !takesKey ? allowance : null) : null;
+    if (consent && byKey && !takesKey) allowance = consent.allowance;
+    const paid = (usd: number): void => { if (consent) consent.allowance.spentUsd += usd; onKeySpent(usd); };
+    const looks = consent && byKey && getPlatformHost().askWay ? looksByKey(getPlatformHost().askWay!, purseOf(consent, paid)) : undefined, says = programLive(send, { who: isWish ? plainName(writer) : null, files: over?.map(({ name }) => name) ?? null, allFiles: isFirstThree ? wish.files!.length : null });
     live = says; takesKey = false;
     const run = async (text: string, tools?: ProgramBoxTools, kept?: Parameters<PhotoJob['run']>[2], front?: Front, leftOpen?: BoxStart['leftOpen']): Promise<ProgramBoxOutcome> => {
       isStillOpen();
@@ -365,7 +372,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         const road = await import('./photoRoad');
         desk ??= road.photoDesk(wish.files, document, closed.signal, photos.beside, () => (document ? untilInFront(document, closed.signal, () => { send({ kind: 'saying', words: COPY.aside(document.name) }); }) : Promise.resolve()));
         made = await road.takePhotoRoad({
-          way: photos, goesOn: over ? null : goesOnFrom(before, seen.stay, wish.words, answers), looks, ...(byKey ? { leftUsd: () => consent!.mostUsd - byKeyUsd } : {}), desk, document: over ? null : document, wish: wishSoFar(task.words, answers), task, page, front: ASK_FRONT, project: projectOf(over)?.projectId ?? null, files: over, look: gearOf(writer.id).look, port, ask: leaving.ask, hasNext: nextOf(writer) !== undefined, isPlan: !byKey && seen.isPlan, run, checkStillOpen: isStillOpen, live: says, send, signal, ready, agree: async plan => await pressed(plan, signal) !== null,
+          way: photos, goesOn: over ? null : goesOnFrom(before, seen.stay, wish.words, answers), looks, ...(byKey ? { leftUsd: () => consent!.allowance.mostUsd - consent!.allowance.spentUsd } : {}), desk, document: over ? null : document, wish: wishSoFar(task.words, answers), task, page, front: ASK_FRONT, project: projectOf(over)?.projectId ?? null, files: over, look: gearOf(writer.id).look, port, ask: leaving.ask, hasNext: nextOf(writer) !== undefined, isPlan: !byKey && seen.isPlan, run, checkStillOpen: isStillOpen, live: says, send, signal, ready, agree: async plan => await pressed(plan, signal) !== null,
           read: () => [...was.record.looked, ...[...was.record.layers].map(name => COPY.layer(name))], onStands: (end, isHandedIn = false) => { was.stands = end; if (!was.isAtDesk || isHandedIn) void showEarly(was, end, says, signal); }, onDesk: () => { was.isAtDesk = true; },
         });
       }
@@ -421,6 +428,15 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     if (!state?.ok || !state.value.hasKey || !price) return false;
     return await pressed({ words: `${usedUpWords(until)} ${COPY.onKey}`, ...price, price: `${ASK_WAY_COPY.keyFirst(price)}.`, gets: COPY.onKeyGets }, signal) !== null;
   };
+  /** In the press under the new price the first sum ends. No leaves everything as it was. */
+  const newAllowance = async (): Promise<boolean> => {
+    const price = keyPrice()!, mine = new AbortController(), { signal } = mine;
+    stop.abort(); stop = mine; now = null;
+    send({ kind: 'started', who: null });
+    const isYes = await pressed({ words: COPY.keyOver(moneyText(allowance!.spentUsd)), ...price, price: `${ASK_WAY_COPY.keyFirst(price)}.`, gets: COPY.onKeyGets }, signal) !== null;
+    if (isYes) allowance = null;
+    return isYes;
+  };
   /** Asked once in a turn. A look alone needs the engine, a cut the model; both are offered together. */
   const getReady = async (what: 'cut' | 'draw' | 'look', signal: AbortSignal): Promise<boolean> => {
     const isCut = what === 'cut', cutter = isCut ? await lacksModel() : { model: false }, lacks: Lacks = { ...cutter, engine: !cutter.hasSpare && seen?.isEngineOff === true && await isEngineOff(), ...(what === 'draw' ? { draws: true } : {}) };
@@ -448,6 +464,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   if (!refuses(wish.words)) void turn(three ?? wish.files, three !== null, true);
   return {
     get intoProject() { return projectOf(wish.files) !== null; },
+    get nextPays() { return keyPrice() ? isSpent() ? ASK_WAY_COPY.keyAsks : ASK_WAY_COPY.keyLeft(keyLeftUsd()) : undefined; },
     agree(_mostUsd, click = { type: 'agreed' }) {
       if (priced) {
         // The photo has changed while the price stood there: nothing of it leaves and nothing is paid.
@@ -475,6 +492,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     holds: () => stood !== null || (now?.stands != null && !now.isFirstThree) || (now !== null && !now.isFirstThree && now.finished.forPerson(now.over?.map(({ name }) => name) ?? []).length > 0) || hasPaid(),
     still(words) {
       if (refuses(words)) return;
+      if (isSpent()) { void newAllowance().then((yes) => { if (yes) this.still(words, 0); }); return; }
       answers = [...answers, question ? { asked: question.asked, said: words } : { asked: `${COPY.wrong}\n${last?.program ?? ''}`, said: words }];
       question = null;
       // Of many files the first three again: what was said may change them all.

@@ -46,10 +46,10 @@ export function lensPlace(box: AskLiveBox, photo: { readonly width: number }, { 
 }
 
 /** One thing the person should look at, close, beside its place. */
-export function AskFaceLens({ bottom, documentId, doubt, onFine, onMend }: { readonly documentId: string | null; readonly doubt: AskFaceDoubt; /** What the bar takes below. */ readonly bottom: number; readonly onFine: () => void; readonly onMend: () => void }) {
+export function AskFaceLens({ bottom, costs, documentId, doubt, onFine, onMend }: { /** What the mend goes by, and what it can cost at most. */ readonly costs?: string | undefined; readonly documentId: string | null; readonly doubt: AskFaceDoubt; /** What the bar takes below. */ readonly bottom: number; readonly onFine: () => void; readonly onMend: () => void }) {
   const viewport = useEditorStore(state => state.viewport), size = useEditorStore(state => state.canvasSize), photo = useEditorStore(state => (state.document?.id === documentId ? state.document : null));
   if (!photo) return null;
-  const height = doubt.before ? 396 : doubt.picture ? 340 : 112, at = doubt.box ? lensPlace(doubt.box, photo, viewport, { width: size.width, height: size.height - bottom }, height) : { left: size.width - LENS - 12, top: GAP, line: null };
+  const height = (doubt.before ? 396 : doubt.picture ? 340 : 112) + (costs === undefined ? 0 : 40), at = doubt.box ? lensPlace(doubt.box, photo, viewport, { width: size.width, height: size.height - bottom }, height) : { left: size.width - LENS - 12, top: GAP, line: null };
   return <>
     {at.line ? <div aria-hidden="true" className="pointer-events-none absolute z-[8] h-0.5" style={{ background: 'var(--door)', left: at.line.left, width: at.line.width, top: at.line.top }} /> : null}
     <section aria-label={doubt.why} className="mo-reveal absolute z-[9] flex flex-col gap-2 rounded-panel bg-panel p-2.5 text-[13px] leading-[18px] text-primary shadow-xl" data-ask-face-doubt="true" style={{ left: at.left, top: at.top, width: LENS }}>
@@ -57,6 +57,7 @@ export function AskFaceLens({ bottom, documentId, doubt, onFine, onMend }: { rea
       {doubt.before && doubt.picture ? [doubt.before, doubt.picture].map((load, at) => (
         <figure className="relative" key={`${doubt.why} ${String(at)}`}><AskLivePictureView className="max-h-[126px] w-full rounded-inner bg-inset object-cover" label={at === 0 ? COPY.before : COPY.now} load={load} /><AskFaceCaption>{at === 0 ? COPY.before : COPY.now}</AskFaceCaption></figure>
       )) : doubt.picture ? <AskLivePictureView className="max-h-[260px] w-full rounded-inner bg-inset object-contain" key={doubt.why} label={`${COPY.before}, ${COPY.now}`} load={doubt.picture} /> : null}
+      {costs === undefined ? null : <p className="numeric px-0.5 text-[12px] leading-4 text-secondary">{COPY.mend}: {costs}</p>}
       <div className="flex flex-wrap gap-2">
         <button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={onFine} type="button">{COPY.fine}</button>
         <button className={BUTTON_SECONDARY} onClick={onMend} type="button">{doubt.mendUsd ? COPY.mendFor(doubt.mendUsd) : COPY.mend}</button>

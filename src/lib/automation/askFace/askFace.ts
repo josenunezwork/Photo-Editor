@@ -81,6 +81,8 @@ export interface AskRoadRun {
   holds(): boolean;
   /** “Still wrong?”, the answer to a question, a thing to be left out: goes on from here and begins with `started`. `agreedUsd`: the price that stood on the pressed button, 0 under plain words. What costs more comes back as a plan first. */
   still(words: string, agreedUsd: number): void;
+  /** What a press that says something more can cost at most with the person's key, in words; missing where it is not paid so. */
+  readonly nextPays?: string;
   /** While it is held down the photo shows how it was. */
   before(shows: boolean): void;
   /** Null: kept, as one step of Undo, or saved. `went`: the same, and where each went. Otherwise a sentence why not. `leaveOut`: files the person does not want. */
