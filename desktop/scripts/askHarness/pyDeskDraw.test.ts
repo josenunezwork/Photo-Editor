@@ -12,13 +12,14 @@ import { openPyDesk } from '../pydesk/pyDesk';
 import { drawTool, type PlaceDrawer } from './pyDeskDraw';
 
 const size = { width: VIEW_SIZE, height: VIEW_SIZE }, view: DeskPicture = { ...size, data: new Uint8ClampedArray(VIEW_SIZE * VIEW_SIZE * 4).fill(90) }, stop = new AbortController().signal;
-const answer = async (drawer: PlaceDrawer | null): Promise<unknown> => (await drawTool(drawer)({}, [size])!.make([view], stop)).value.why;
+const GB = 2 ** 30, room = () => Promise.resolve({ level: 'normal' as const, freeBytes: 64 * GB });
+const answer = async (drawer: PlaceDrawer | null, memory: Parameters<typeof drawTool>[1] = room): Promise<unknown> => (await drawTool(drawer, memory)({ mb: 700 }, [size])!.make([view], stop)).value.why;
 const no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
 
 afterEach(() => { vi.useRealTimers(); });
 
 it('takes one view of the right size, and tells where nothing came of it', async () => {
-  expect([drawTool(null)({}, [{ width: 400, height: 300 }]), drawTool(null)({}, []), drawTool(null)({ size: 3 }, [size])]).toEqual([null, null, null]);
+  expect([drawTool(null)({ mb: 1 }, [{ width: 400, height: 300 }]), drawTool(null)({ mb: 1 }, []), drawTool(null)({ mb: 1, size: 3 }, [size]), drawTool(null)({}, [size]), drawTool(null)({ mb: NaN }, [size])]).toEqual(Array(5).fill(null));
   expect(await answer({ isHere: () => true, draw: (of) => Promise.resolve(of) })).toBeNull();
   expect([await answer(null), await answer({ isHere: () => false, draw: no })]).toEqual(Array(2).fill('The model that draws a place is not on this Mac.'));
   const silent = 'The model that draws a place did not answer.';
@@ -27,6 +28,13 @@ it('takes one view of the right size, and tells where nothing came of it', async
   const late = answer({ isHere: () => true, draw: () => new Promise(() => undefined) });
   await vi.advanceTimersByTimeAsync(20_000);
   expect(await late).toBe(silent);
+});
+
+it('asks no model where the Mac has no memory to spare for it', async () => {
+  const short = 'This Mac is short of memory.', drawer: PlaceDrawer = { isHere: () => true, draw: no };
+  expect(await answer(drawer, () => Promise.resolve({ level: 'warning', freeBytes: 64 * GB }))).toBe(short);
+  expect(await answer(drawer, () => Promise.resolve({ level: 'normal', freeBytes: 1.5 * GB }))).toBe(short);
+  expect(await answer({ ...drawer, draw: (of) => Promise.resolve(of) }, () => Promise.resolve({ level: 'normal', freeBytes: 1.8 * GB }))).toBeNull();
 });
 
 /** Each row of the place in the mean color of what is seen of that row: boards and joints go on, and the grain is missing. */
@@ -43,7 +51,7 @@ const rows: PlaceDrawer['draw'] = (of) => {
 it.runIf(canTestDesk())('fills a place at the desk so that joints go on and nothing outside changes, and gives None without the model', async () => {
   const at = realpathSync(mkdtempSync(join(tmpdir(), 'py-draw-')));
   let isHere = true;
-  const desk = await openPyDesk({ folder: at, tools: { name: 'played', find: no, cutout: no, more: { draw: drawTool({ isHere: () => isHere, draw: rows }) }, close: () => undefined } });
+  const desk = await openPyDesk({ folder: at, tools: { name: 'played', find: no, cutout: no, more: { draw: drawTool({ isHere: () => isHere, draw: rows }, room) }, close: () => undefined } });
   try {
     const { printed, why } = await desk.run(`
 from cg import groundfill
