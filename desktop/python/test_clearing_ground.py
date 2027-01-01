@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 import cg
-from cg import check, edges, left_over, link, shades
+from cg import check, clearing, edges, left_over, link, shades
 from cg.check import _unlike
 from test_clearing import App, BOARDS, DISC, GLAZE, HIGH, LETTERS, SAND, SKY, THING, WALL, WIDE, XS, YS, colored, grain, near, only_light, standing
 
@@ -108,3 +108,17 @@ class Ground(unittest.TestCase):
         made, _ = cleared(standing(WATER, THING), WATER, around=around, exact=lambda photo, mask: (np.where(near(mask, 4)[..., None], lighter(WATER, 9), photo), None))
         self.assertEqual((made.ok, int(made[140, 200, 0])), (False, int(WATER[140, 200, 0]) + 6))
         self.assertRegex(made.why, r'The edge of the filled place shows at \(\d+')
+
+    def test_how_surely_a_filling_shows_is_not_how_much_of_it_is_wrong(self):
+        # A wide field of another color that comes up softly shows a little less than a faint box does, and is farther from the ground.
+        inside = cv2.distanceTransform(near(THING, 4).astype(np.uint8), cv2.DIST_L2, 5)[..., None]
+        warm, warmer = (np.clip(WATER + np.clip(inside / over, 0, 1) * np.array([by, 0, -by, 0]), 0, 255).astype(np.uint8) for by, over in ((8, 9), (10, 8)))
+        filled = lambda by: lambda photo, mask: (np.where(near(mask, 4)[..., None], lighter(WATER, by), photo), None)
+        seen = [check.fill(standing(WATER, THING), out, THING).faults for out in (filled(4)(WATER, THING)[0], warmer, warm)]
+        self.assertEqual([[one.kind for one in faults] for faults in seen], [['step']] * 3)
+        box, field, faint = (faults[0].strong for faults in seen)
+        self.assertTrue(0 < box - field < clearing.HALF and 0 < faint < clearing.HALF, seen)
+        for first, later, stands in ((filled(4), warmer, 4), (filled(5), filled(4)(WATER, THING)[0], 4), (lambda photo, mask: (warm, None), WATER, 0)):
+            made, _ = cleared(standing(WATER, THING), WATER, around=first, exact=lambda photo, mask, out=later: (out, None))
+            self.assertEqual(made.ok, not stands, made.why)
+            np.testing.assert_array_equal(made, filled(stands)(WATER, THING)[0])

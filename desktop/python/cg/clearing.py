@@ -21,7 +21,7 @@ ENOUGH = 40
 """Seconds. After that no other way is begun, and the best so far is given."""
 FAULT, HALF = 1, 0.5
 """From so much on what the app says of a filling is a fault. Less is a word about it, as that it is a guess: another way is still tried, and where nothing else is seen the place is fine.
-Two fillings that show and differ by less than half a fault count as equal. Then the one of the model stands, which was the nearer one to the ground that had lain there."""
+How strong a fault is says how surely it shows, and not how much of the place is wrong. So less than half a fault between two fillings that show says nothing, and the one that came first stands. That of the fill model comes before all others, also before one that shows nothing: it was the nearer one to the ground that had lain there."""
 
 
 @told
@@ -80,11 +80,12 @@ class _Place:
         is_drawn = False
         for way in self._ways() if with_shadow else self._as_marked():
             if way:
-                self.tries.append(way)
-                if is_drawn:
+                shows = way.weight > 0
+                if self.tries and (shows or is_drawn):
                     self._with_left(way).weight += HALF
-                is_drawn = is_drawn or len(self.tries) == 1 and way.weight > 0 and self._is_drawn()
-                if not way.weight or is_drawn and not self._best().doubts:
+                self.tries.append(way)
+                is_drawn = is_drawn or len(self.tries) == 1 and shows and self._is_drawn()
+                if not shows or is_drawn and not self._best().doubts:
                     break
             if self.tries and time.monotonic() - self.began > ENOUGH:
                 break
