@@ -116,20 +116,21 @@ describe('enhanceClickThing', () => {
     expect(largerArea).toBeGreaterThan(enhArea * 2);
   });
 
-  it('leaves a thing alone that the photo cuts off at two sides', () => {
+  it('keeps the whole of a thing that the photo cuts off at two sides, not a cushion on it', () => {
     const w = 160, h = 120;
-    const photo = makePhoto(w, h, (x, y) => (x < 70 && y > 50 ? [150, 60, 40] : [225, 224, 220]));
-    const seed = Uint8Array.from({ length: w * h }, (_, i) => (i % w < 70 && i >= 51 * w ? 255 : 0));
+    const photo = makePhoto(w, h, (x, y) => (Math.hypot(x - 35, y - 88) < 14 ? [205, 170, 60] : x < 80 && y > 50 ? [150, 60, 40] : [225, 224, 220]));
+    const seed = Uint8Array.from({ length: w * h }, (_, i) => (i % w < 80 && i >= 51 * w ? 255 : 0));
     const base: ClickCandidate = { width: w, height: h, onEdge: 0.95, seed, larger: null, holes: null };
-    expect(enhanceClickThing(photo, 30 / w, 90 / h, base)?.seed).toEqual(seed);
+    expect(enhanceClickThing(photo, 35 / w, 88 / h, base)?.seed).toEqual(seed);
   });
 
-  it('finds nothing on bare, uneven ground', () => {
+  it('finds nothing in a patch of sand whose outline is only here and there an edge', () => {
     const w = 160, h = 120;
     const photo = makePhoto(w, h, (x, y) => {
-      const v = 170 + 14 * Math.sin(x * 0.21 + Math.sin(y * 0.13) * 2) + 10 * Math.sin(y * 0.31 + x * 0.07);
+      const around = Math.atan2(y - 60, x - 80), soft = Math.sin(around * 3) > 0.35 ? 14 : 1;
+      const v = 190 - 34 / (1 + Math.exp((Math.hypot(x - 80, y - 60) - 26) / soft));
       return [v, v * 0.92, v * 0.8];
     });
-    for (const [x, y] of [[0.5, 0.5], [0.3, 0.7], [0.75, 0.35]] as const) expect(enhanceClickThing(photo, x, y, null)).toBeNull();
+    expect(enhanceClickThing(photo, 0.5, 0.5, null)).toBeNull();
   });
 });
