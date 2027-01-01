@@ -18,7 +18,7 @@ import { readExcel } from './excelReading';
 /** What a wish at the desk takes as a photo, and lists that are not text. */
 export const DESK_TAKES = { photo: /\.(?:png|jpe?g|webp|tiff?|hei[cf]|svg)$/iu, said: 'JPEG, PNG, WebP, TIFF, HEIC or SVG file', /** Lies beside photos and is none of them. */ beside: /\.svg$/iu } as const, EXCEL = /\.xls[xm]?$/iu;
 /** Raise it when the same file would be made into something else. */
-const MADE = 2, HEAD = 4096, EACH = 3, MOST_BYTES = 200_000_000;
+const MADE = 3, HEAD = 4096, EACH = 3, MOST_BYTES = 200_000_000;
 
 /** `path`: what the program gets, or null where the file cannot be read. */
 export interface ReadableFile { readonly from: string; readonly path: string | null }

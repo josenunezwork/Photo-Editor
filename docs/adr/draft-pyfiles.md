@@ -8,10 +8,11 @@ Decided by the lane that built it, 31 December 2026, on the owner's word that fi
 - Before a run the app makes such a file readable, outside of the lock (`readableFiles` in `desktop/scripts/ask/askReadable.ts`). The two commands, a wish and a program of one's own, each call it once.
 - A HEIC is opened by the app's own decoder, whatever the file is called. The program gets it under its own name as upright sRGB pixels in full size, without place, date, camera or any other note.
 - Of an Excel file the first sheet that is not hidden becomes a CSV beside its name: `prices.xlsx.csv`, each value as Excel shows it on this Mac, no formula. What nobody can see in the sheet stays out, for what a shop
-  hid, such as what it pays itself, is not to go to a model unseen: hidden sheets, rows and columns, a format that shows nothing, words in the color of their ground, and what lies under a merged field. The person is told how much that was.
-  A cell that begins like a formula gets an apostrophe in front, and signs that steer a terminal are taken out. In a wish the table goes where a CSV goes, in the same part and after the same question, which names the file.
+  hid, such as what it pays itself, is not to go to a model unseen: hidden sheets, rows and columns, a format that shows nothing, words in the color of their ground or too small to be seen, and what lies under a merged field. The person is told how much that was.
+  Where the ground is not known for sure, for a table style, a rule, the theme or a picture may give it, the words stay, and that is told, too: a lost headline is worse than a hidden word that is read.
+  Signs that steer a terminal are taken out, and nothing else of a cell is changed: what a program reads is what the sheet shows. In a wish the table goes where a CSV goes, in the same part and after the same question, which names the file.
 - An SVG is drawn by the app's own code for logos as often as `cg.open` asks, each time in a hidden window of its own that is gone afterwards (`desktop/scripts/askHarness/svgDrawing.ts`). A small picture of it goes
-  to the model. It is none of the eight photos that a wish takes, and eight drawings may lie beside them. The file that the program gets has lost its comments, titles, scripts and the notes of drawing programs, and the pictures
+  to the model. It is none of the eight photos that a wish takes, and eight drawings may lie beside them. The file that the program gets has lost its comments, titles, scripts, links and the notes of drawing programs, and the pictures
   inside of it are drawn anew, without their place and camera. A part that is a web page (`foreignObject`) is left out, and that is told.
 - The person is told a line for each: what was read, and what of it was not.
 
@@ -27,4 +28,4 @@ Decided by the lane that built it, 31 December 2026, on the owner's word that fi
 - An article number of 13 digits keeps them all, where a narrow cell shows 4.00638E+12. The comma and the short date are those of this Mac, for Excel does not write them into the file.
 
 **What stays open.** A list with a password and the old `.xls` are refused with a word on what to do. Pictures in cells are not read. Colors that come from a rule (conditional formats) are not
-looked at, so words that only such a rule hides are read. A Stop waits for a photo that is being opened, about 2 seconds for 12 megapixels and 7 for 48.
+looked at, so words that only such a rule hides are read, and the person is told that the sheet has such rules. Rows that a sheet lists are read where it hides all others by default (`zeroHeight`): Apple's own preview shows them, too. A Stop waits for a photo that is being opened, about 2 seconds for 12 megapixels and 7 for 48.

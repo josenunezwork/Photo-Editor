@@ -111,26 +111,28 @@ function colorsIn(theme: string): (of: Tag['of']) => Color | null {
 }
 type ColorOf = ReturnType<typeof colorsIn>;
 
-interface Words { readonly text: string; /** Where pieces of it have colors of their own. */ readonly pieces: readonly { readonly text: string; readonly color: Color | null }[] | null }
+interface Piece { text: string; readonly color: Color | null; /** Null: as the cell. */ readonly isTiny: boolean | null }
+interface Words { readonly text: string; /** Where pieces of it have a look of their own. */ readonly pieces: readonly Piece[] | null }
 const NONE: Words = { text: '', pieces: null };
 /** Puts the words of one cell together out of its pieces. */
 function wordsReader(colorOf: ColorOf) {
-  let pieces: { text: string; readonly color: Color | null }[] = [], color: Color | null = null, isText = false, isSound = false, isLook = false;
+  let pieces: Piece[] = [], color: Color | null = null, isTiny: boolean | null = null, isText = false, isSound = false, isLook = false;
   return {
     onTag: ({ end, isEmpty, name, of }: Tag): void => {
       const isIn = !end && !isEmpty;
-      if (name === 'r') color = null;
+      if (name === 'r') { color = null; isTiny = null; }
       else if (name === 'rPr') isLook = isIn;
       else if (name === 'color' && isLook && !end) color = colorOf(of);
+      else if (name === 'sz' && isLook && !end) isTiny = Number(of.val) < TINY;
       // How a Japanese name is said, which stands small above it.
       else if (name === 'rPh') isSound = isIn;
       else if (name === 't') isText = isIn;
     },
-    onText: (text: string): void => { if (isText && !isSound) pieces.push({ text, color }); },
+    onText: (text: string): void => { if (isText && !isSound) pieces.push({ text, color, isTiny }); },
     take: (): Words => {
-      const own = pieces.map((one) => ({ text: plain(one.text), color: one.color })), text = own.length === 1 ? own[0]!.text : own.map((one) => one.text).join('');
-      pieces = []; color = null; isText = false; isSound = false; isLook = false;
-      return { text, pieces: own.some((one) => one.color) ? own : null };
+      const own = pieces.map((one) => ({ ...one, text: plain(one.text) })), text = own.length === 1 ? own[0]!.text : own.map((one) => one.text).join('');
+      pieces = []; color = null; isTiny = null; isText = false; isSound = false; isLook = false;
+      return { text, pieces: own.some((one) => one.color || one.isTiny !== null) ? own : null };
     },
   };
 }
@@ -140,10 +142,11 @@ function sharedWords(xml: string, colorOf: ColorOf): readonly Words[] {
   return all;
 }
 
-interface Look { readonly format: string; /** Null: the color is not known here. */ readonly color: Color | null; readonly ground: Color | null }
-const PLAIN_LOOK: Look = { format: 'General', color: BLACK, ground: WHITE };
+/** `ground`: `none` is that of the sheet, or of what lies behind the cell. Null: not known here. */
+interface Look { readonly format: string; readonly color: Color | null; readonly ground: Color | 'none' | null; /** Its letters are too small to be seen. */ readonly isTiny: boolean }
+const PLAIN_LOOK: Look = { format: 'General', color: BLACK, ground: 'none', isTiny: false }, TINY = 2;
 function looksIn(xml: string, colorOf: ColorOf): readonly Look[] {
-  const own = new Map<number, string>(), fonts: (Color | null)[] = [], fills: (Color | null)[] = [], all: Look[] = [];
+  const own = new Map<number, string>(), fonts: (Color | null)[] = [], fills: Look['ground'][] = [], tiny = new Set<number>(), all: Look[] = [];
   let list = '', isSolid = false;
   walk(xml, ({ end, name, of }) => {
     if (['fonts', 'fills', 'cellXfs', 'numFmts'].includes(name)) { list = end ? '' : name; return; }
@@ -151,13 +154,14 @@ function looksIn(xml: string, colorOf: ColorOf): readonly Look[] {
     if (list === 'numFmts' && name === 'numFmt') own.set(Number(of.numFmtId), (of.formatCode ?? '').length > MOST_FORMAT ? 'General' : of.formatCode ?? 'General');
     else if (list === 'fonts' && name === 'font') fonts.push(BLACK);
     else if (list === 'fonts' && name === 'color') fonts[fonts.length - 1] = isOn(of.auto) ? BLACK : colorOf(of);
-    else if (list === 'fills' && name === 'fill') fills.push(WHITE);
+    else if (list === 'fonts' && name === 'sz') { if (Number(of.val) < TINY) tiny.add(fonts.length - 1); }
+    else if (list === 'fills' && name === 'fill') fills.push('none');
     else if (list === 'fills' && name === 'patternFill') { isSolid = of.patternType === 'solid'; if (!isSolid && of.patternType && of.patternType !== 'none') fills[fills.length - 1] = null; }
     else if (list === 'fills' && name === 'gradientFill') fills[fills.length - 1] = null;
-    else if (list === 'fills' && name === 'fgColor' && isSolid) fills[fills.length - 1] = colorOf(of);
+    else if (list === 'fills' && name === 'fgColor' && isSolid) fills[fills.length - 1] = of.theme === undefined ? colorOf(of) : null;
     else if (list === 'cellXfs' && name === 'xf') {
       const id = Number(of.numFmtId ?? 0), font = fonts[Number(of.fontId ?? 0)], fill = fills[Number(of.fillId ?? 0)];
-      all.push({ format: own.get(id) ?? formatByNumber(id), color: font === undefined ? BLACK : font, ground: fill === undefined ? WHITE : fill });
+      all.push({ format: own.get(id) ?? formatByNumber(id), color: font === undefined ? BLACK : font, ground: fill === undefined ? 'none' : fill, isTiny: tiny.has(Number(of.fontId ?? 0)) });
     }
   });
   return all;
@@ -168,8 +172,6 @@ function placeOf(place: string | undefined): readonly [column: number, row: numb
   const found = /^([A-Z]{1,3})(\d{1,7})$/iu.exec(place ?? '');
   return found ? [[...found[1]!.toUpperCase()].reduce((sum, one) => sum * 26 + one.charCodeAt(0) - 64, 0) - 1, Number(found[2]) - 1] : null;
 }
-/** Begins like a formula, and is neither a number, a price nor a dash. A table program would work it out. */
-const isFormula = (text: string): boolean => /^\s*[=+@-]/u.test(text) && !/^\s*[+-]?\s*(?:\p{Sc}|[A-Z]{3})?\s*\d[\d.,'’\s]{0,40}(?:\p{Sc}|%|\p{L}{1,12}\.?)?\s*$/u.test(text) && !/^\s*-+\s*$/u.test(text);
 
 export function excelTable(bytes: Uint8Array, locale: string): ExcelTable {
   const part = partsIn(bytes);
@@ -189,15 +191,20 @@ export function excelTable(bytes: Uint8Array, locale: string): ExcelTable {
   const partOf = (type: string): string => { const lead = [...leads.values()].find((one) => one.type === type); return (lead && part(lead.to)) ?? ''; };
   const colorOf = colorsIn(partOf('theme')), words = sharedWords(partOf('sharedStrings'), colorOf), looks = looksIn(partOf('styles'), colorOf), manner = { is1904, locale };
 
+  // The style of a table, a rule or a picture behind the cells can give them a ground of which the cell says nothing.
+  const to = leads.get(sheet.id)!.to, cut = to.lastIndexOf('/') + 1, hasRules = xml.includes('conditionalFormatting');
+  let isBare = !hasRules && !xml.includes('tablePart') && !/<(?:[\w.-]{1,40}:)?picture\b/u.test(xml);
+  walk(part(`${to.slice(0, cut)}_rels/${to.slice(cut)}.rels`) ?? '', ({ name, of }) => { if (name === 'Relationship' && /\/(?:table|pivotTable)$/u.test(of.Type ?? '')) isBare = false; });
+
   interface Row { readonly at: number; readonly cells: Map<number, string> }
   interface Cell { readonly type: string; readonly look: Look }
   const rows: Row[] = [], merged: (readonly [from: readonly [number, number], to: readonly [number, number]])[] = [], hiddenFrom = new Int32Array(MOST_COLUMNS + 1), hiddenTo = new Int32Array(MOST_COLUMNS + 1), hidden = new Set<number>(), isHiddenColumn = new Uint8Array(MOST_COLUMNS), inCell = wordsReader(colorOf);
-  let row: Row | null = null, isHiddenRow = false, column = -1, line = -1, cell: Cell | null = null, value = '', isValue = false, hasFormula = false, showsZero = true, hasPicture = false, hiddenRows = 0, unseen = 0, empty = 0, plainly = 0, cells = 0, letters = 0;
+  let row: Row | null = null, isHiddenRow = false, column = -1, line = -1, cell: Cell | null = null, value = '', isValue = false, hasFormula = false, showsZero = true, hasPicture = false, hiddenRows = 0, unseen = 0, empty = 0, plainly = 0, unsure = 0, cells = 0, letters = 0;
   /** What of the cell can be seen, and whether something in it cannot. */
-  const shown = ({ look: { color, format, ground }, type }: Cell): { readonly text: string; readonly isLess: boolean } => {
-    const seen = (one: Color | null): boolean => !one || !ground || !isLost(one, ground);
+  const shown = ({ look: { color, format, ground: own, isTiny }, type }: Cell): { readonly text: string; readonly isLess: boolean } => {
+    const ground = own === 'none' ? (isBare ? WHITE : null) : hasRules ? null : own, seen = (one: Color | null, isSmall = isTiny): boolean => !isSmall && (!one || !ground || !isLost(one, ground));
     if (type === 's' || type === 'str' || type === 'inlineStr') {
-      const { pieces, text } = type === 's' ? words[Number(value)] ?? NONE : type === 'str' ? { text: plain(value), pieces: null } : inCell.take(), left = pieces ? pieces.filter((one) => seen(one.color ?? color)).map((one) => one.text).join('') : seen(color) ? text : '', own = textSeen(left, format), out = left.trim() && (own.color === null || seen(hexColor(own.color))) ? own.text : '';
+      const { pieces, text } = type === 's' ? words[Number(value)] ?? NONE : type === 'str' ? { text: plain(value), pieces: null } : inCell.take(), left = pieces ? pieces.filter((one) => seen(one.color ?? color, one.isTiny ?? isTiny)).map((one) => one.text).join('') : seen(color) ? text : '', formed = textSeen(left, format), out = left.trim() && (formed.color === null || seen(hexColor(formed.color), false)) ? formed.text : '';
       return { text: out, isLess: left.trim() !== text.trim() || (!out.trim() && text.trim() !== '') };
     }
     const number = type === 'n' ? Number(value) : NaN;
@@ -212,13 +219,15 @@ export function excelTable(bytes: Uint8Array, locale: string): ExcelTable {
   const close = (): void => {
     if (!cell || !row) return;
     if (hasFormula && !value) empty += 1;
-    const { isLess, text } = shown(cell);
+    const { look: { color, ground } } = cell, { isLess, text } = shown(cell);
     cell = null;
+    if (!text && !isLess) return;
     cells += 1; letters += text.length;
     if (cells > MOST_CELLS || letters > MOST_LETTERS) throw new UnreadTable(TOO_LARGE);
     if (isHiddenRow) { if (text.trim() || isLess) row.cells.set(column, ''); return; }
     if (isHiddenColumn[column]) { if (text.trim() || isLess) hidden.add(column); return; }
     unseen += Number(isLess);
+    unsure += Number(text !== '' && ground === 'none' && !isBare && color !== null && isLost(color, WHITE));
     if (text.trim()) row.cells.set(column, text);
   };
   walk(xml, (tag) => {
@@ -259,8 +268,7 @@ export function excelTable(bytes: Uint8Array, locale: string): ExcelTable {
   const seenRows = rows.filter((one) => one.cells.size), used = new Set<number>();
   for (const one of seenRows) for (const at of one.cells.keys()) used.add(at);
   if (used.size * seenRows.length > 4 * MOST_CELLS) throw new UnreadTable(TOO_LARGE);
-  let guarded = 0;
-  const safe = (text: string): string => { if (!isFormula(text)) return text; guarded += 1; return `'${text}`; }, columns = [...used].sort((a, b) => a - b), table = seenRows.map((one) => columns.map((at) => safe(one.cells.get(at) ?? '')));
+  const columns = [...used].sort((a, b) => a - b), table = seenRows.map((one) => columns.map((at) => one.cells.get(at) ?? ''));
 
   const without: string[] = [], notes: string[] = [], others = sheets.length - 1;
   if (others) without.push(countNoun(others, 'other sheet'));
@@ -271,7 +279,8 @@ export function excelTable(bytes: Uint8Array, locale: string): ExcelTable {
   if (hasPicture) without.push('the pictures and charts on the sheet');
   if (empty) without.push(`${countNoun(empty, 'cell')} with a formula that has no value in the file (open it in Excel and save it once)`);
   if (merged.length) notes.push(`What stands in a merged field stands in its first cell, and its other cells are empty (${countNoun(merged.length, 'field')}).`);
-  if (guarded) notes.push(`${countNoun(guarded, 'cell')} that ${guarded === 1 ? 'begins' : 'begin'} like a formula ${guarded === 1 ? 'has' : 'have'} an apostrophe in front.`);
+  if (hasRules) notes.push('The sheet has rules that color or hide cells by what they hold (conditional formats). What only such a rule hides was read.');
+  if (unsure) notes.push(`${countNoun(unsure, 'cell')} with white words ${unsure === 1 ? 'was' : 'were'} read, for a table or a picture may lie behind ${unsure === 1 ? 'it' : 'them'}.`);
   if (plainly) notes.push(`${countNoun(plainly, 'number')} ${plainly === 1 ? 'stands' : 'stand'} there without ${plainly === 1 ? 'its' : 'their'} format.`);
   return { sheet: sheet.name, rows: table, without, notes };
 }

@@ -16,7 +16,7 @@ function excelFile({ formats = [], is1904 = false, isPacked = false, looks = '',
     'xl/workbook.xml': strToU8(`<?xml version="1.0"?><workbook ${MAIN} xmlns:r="${OFFICE}"><workbookPr${is1904 ? ' date1904="1"' : ''}/><sheets>${sheets.map(([name, , state], n) => `<sheet name="${name}" sheetId="${n + 1}"${state ? ` state="${state}"` : ''} r:id="s${n + 1}"/>`).join('')}</sheets></workbook>`),
     'xl/_rels/workbook.xml.rels': strToU8(`<Relationships>${sheets.map((_, n) => link(`s${n + 1}`, 'worksheet', `worksheets/sheet${n + 1}.xml`)).join('')}${link('w', 'sharedStrings', 'sharedStrings.xml')}${link('f', 'styles', '/xl/styles.xml')}</Relationships>`),
     'xl/sharedStrings.xml': strToU8(`<sst ${MAIN}>${words}</sst>`),
-    'xl/styles.xml': strToU8(`<styleSheet ${MAIN}><numFmts>${formats.map((one, n) => `<numFmt numFmtId="${200 + n}" formatCode="${one.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"/>`).join('')}</numFmts><fonts><font/><font><color rgb="FFFFFFFF"/></font><font><color theme="0"/></font></fonts><fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F3A8A"/></patternFill></fill></fills><cellStyleXfs><xf numFmtId="9"/></cellStyleXfs><cellXfs><xf numFmtId="0"/>${formats.map((_, n) => `<xf numFmtId="${200 + n}"/>`).join('')}<xf numFmtId="14"/>${looks}</cellXfs></styleSheet>`),
+    'xl/styles.xml': strToU8(`<styleSheet ${MAIN}><numFmts>${formats.map((one, n) => `<numFmt numFmtId="${200 + n}" formatCode="${one.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"/>`).join('')}</numFmts><fonts><font/><font><color rgb="FFFFFFFF"/></font><font><color theme="0"/></font><font><sz val="1"/></font></fonts><fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F3A8A"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor theme="0"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/></patternFill></fill></fills><cellStyleXfs><xf numFmtId="9"/></cellStyleXfs><cellXfs><xf numFmtId="0"/>${formats.map((_, n) => `<xf numFmtId="${200 + n}"/>`).join('')}<xf numFmtId="14"/>${looks}</cellXfs></styleSheet>`),
     ...Object.fromEntries(sheets.map(([, xml], n) => [`xl/worksheets/sheet${n + 1}.xml`, strToU8(`<worksheet ${MAIN}>${xml}</worksheet>`)])),
     ...more,
   }, { level: isPacked ? 6 : 0 });
@@ -99,11 +99,43 @@ lines, one_x0009_tab</t></is></c></row></sheetData>`]],
     expect(without).toEqual(['1 hidden column', '1 hidden row', 'what 7 cells hold that cannot be seen in the sheet']);
   });
 
-  it('says how merged fields are read, and lets no cell do anything to a terminal or a table program', () => {
-    const { notes, rows, sheet } = excelTable(excelFile({ sheets: [['Pri&#27;[31mces', `<sheetData><row>${['=1+1', '@SUM(A1)', '-2+3|x', '+49 170 1234', '-12,50 €', '-', '- $5.00', 'red&#27;[2J_x001b_]0;x&#x202e; mug'].map((text) => `<c t="inlineStr"><is><t>${text}</t></is></c>`).join('')}<c><v>-3</v></c></row></sheetData><mergeCells><mergeCell ref="A1:A2"/></mergeCells>`]] }), 'en-US');
-    expect(rows).toEqual([["'=1+1", "'@SUM(A1)", "'-2+3|x", '+49 170 1234', '-12,50 €', '-', '- $5.00', 'red[2J]0;x mug', '-3']]);
+  it('says how merged fields are read, and lets no cell or name do anything to a terminal', () => {
+    const { notes, rows, sheet } = excelTable(excelFile({ sheets: [['Pri&#27;[31mces', `<sheetData><row>${cell('A1', 'red&#27;[2J_x001b_]0;x&#x202e; mug')}</row></sheetData><mergeCells><mergeCell ref="A1:A2"/></mergeCells>`]] }), 'en-US');
+    expect(rows).toEqual([['red[2J]0;x mug']]);
     expect(sheet).not.toMatch(/\p{Cc}/u);
-    expect(notes).toEqual(['What stands in a merged field stands in its first cell, and its other cells are empty (1 field).', '3 cells that begin like a formula have an apostrophe in front.']);
+    expect(notes).toEqual(['What stands in a merged field stands in its first cell, and its other cells are empty (1 field).']);
+  });
+
+  it('holds each cell just as the sheet shows it, whatever it begins with', () => {
+    const all = ['@mugshop', '- 100% cotton', '-20°C', '-R$ 5.00', '+49 170', '=1+1'], { notes, rows } = excelTable(sheetOf(`<sheetData><row>${all.map((text) => `<c t="inlineStr"><is><t>${text}</t></is></c>`).join('')}<c s="1"><v>-12500</v></c></row></sheetData>`, { formats: ['0.00E+00'] }), 'en-US');
+    expect([rows, notes]).toEqual([[[...all, '-1.25E+04']], []]);
+  });
+
+  it('keeps white words wherever their ground is not known for sure, and says so', () => {
+    const white = '<xf numFmtId="0" fontId="1"/><xf numFmtId="0" fontId="1" fillId="3"/><xf numFmtId="0" fontId="1" fillId="4"/>', list = `<sheetData><row r="1">${cell('A1', 'name', 2)}${cell('B1', 'price', 2)}</row><row r="2">${cell('A2', 'mug')}${cell('B2', 'hidden', 4)}</row></sheetData>`;
+    const rels = { 'xl/worksheets/_rels/sheet1.xml.rels': strToU8(`<Relationships><Relationship Id="t" Type="${OFFICE}/pivotTable" Target="p.xml"/></Relationships>`) };
+    const read = (xml: string, more: Book = {}) => excelTable(sheetOf(xml, { looks: white, ...more }), 'en-US');
+    // The band of a table, of a pivot table, and a picture behind the sheet.
+    for (const one of [read(`${list}<tableParts count="1"><tablePart r:id="t"/></tableParts>`), read(list, { more: rels }), read(`${list}<picture r:id="p"/>`)]) {
+      expect(one.rows).toEqual([['name', 'price'], ['mug', '']]);
+      expect(one.notes).toEqual([expect.stringMatching(/^2 cells with white words were read/u)]);
+    }
+    // A rule goes before the color that a cell has of its own.
+    const ruled = read(`${list}<conditionalFormatting sqref="A1"><cfRule type="expression"/></conditionalFormatting>`);
+    expect(ruled.rows).toEqual([['name', 'price'], ['mug', 'hidden']]);
+    expect(ruled.notes[0]).toMatch(/conditional formats.*What only such a rule hides was read/u);
+    // A ground out of the theme.
+    expect(read(`<sheetData><row>${cell('A1', 'name', 3)}</row></sheetData>`).rows).toEqual([['name']]);
+    expect(read(list).rows).toEqual([['mug']]);
+  });
+
+  it('leaves out letters that are too small to be seen, and does not count cells that are empty', () => {
+    expect(excelTable(sheetOf(`<sheetData><row>${cell('A1', 'mug')}${cell('B1', 'tiny', 2)}<c r="C1" t="s"><v>0</v></c></row></sheetData>`, { looks: '<xf numFmtId="0" fontId="3"/>', words: '<si><r><t>seen</t></r><r><rPr><sz val="1"/></rPr><t> unseen</t></r></si>' }), 'en-US')).toMatchObject({ rows: [['mug', 'seen']], without: ['what 2 cells hold that cannot be seen in the sheet'] });
+    expect(excelTable(sheetOf(`<sheetData>${`<row>${'<c s="1"/>'.repeat(10)}</row>`.repeat(60_000)}<row>${cell('A60001', 'mug')}</row></sheetData>`), 'en-US').rows).toEqual([['mug']]);
+  });
+
+  it('reads the rows that a sheet lists, where all that it does not list are hidden', () => {
+    expect(excelTable(sheetOf(`<sheetFormatPr zeroHeight="1"/><sheetData><row r="1">${cell('A1', 'mug')}</row><row r="2" hidden="1">${cell('A2', 'secret')}</row></sheetData>`), 'en-US')).toMatchObject({ rows: [['mug']], without: ['1 hidden row'] });
   });
 
   const never = new AbortController().signal, whyNot = async (file: Uint8Array, mostMs = 15_000): Promise<string> => { const read = await readExcel(new Uint8Array(file), never, { locale: 'en-US', mostMs }); return 'why' in read ? read.why : 'read'; };

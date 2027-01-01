@@ -5,14 +5,14 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { MOST_SVG_LETTERS, SVG_FAILS, type SvgAsked, type SvgDrawn, type SvgPicture } from './svgFrames';
+import { MOST_CLEAN_LETTERS, MOST_SVG_LETTERS, SVG_FAILS, type SvgAsked, type SvgDrawn, type SvgPicture } from './svgFrames';
 
 /** The window ends itself long before; this is for one that did not even open. */
 const MOST_MS = 60_000, ROOT = join(import.meta.dirname, '../../..');
 
 /** Throws where the window cannot be opened at all. */
 export async function drawSvg(asked: SvgAsked, signal?: AbortSignal): Promise<SvgDrawn> {
-  if (asked.text.length > MOST_SVG_LETTERS) return { why: 'It is larger than 2 MB. Save it without the photos in it, or as a PNG.' };
+  if (asked.text.length > (asked.isClean ? MOST_CLEAN_LETTERS : MOST_SVG_LETTERS)) return { why: 'It is larger than 2 MB. Save it without the photos in it, or as a PNG.' };
   const need = createRequire(join(ROOT, 'desktop/package.json')), electron = need('electron') as unknown as string, { build } = need('esbuild') as typeof import('esbuild'), folder = mkdtempSync(join(tmpdir(), 'svg-'));
   try {
     const made = { bundle: true, logLevel: 'silent', absWorkingDir: ROOT, define: { 'import.meta.env.DEV': 'false' } } as const;

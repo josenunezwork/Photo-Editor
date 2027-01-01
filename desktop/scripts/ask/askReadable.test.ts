@@ -70,6 +70,23 @@ print(list(csv.reader(open('../given/prices.xlsx.csv'))))`);
     expect([again, statSync(again.files[0]!.path!).mtimeMs]).toEqual([{ files, said: [] }, made]);
   }, 60_000);
 
+  it('takes a small drawing with a photo in WebP, which the program opens, too', async () => {
+    execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-c', `
+import numpy as np, base64, io
+from PIL import Image, ImageFilter
+noise = Image.fromarray(np.random.default_rng(1).integers(0, 255, (1500, 1500, 3), np.uint8)).filter(ImageFilter.GaussianBlur(2))
+held = io.BytesIO(); noise.save(held, 'WEBP', quality=60)
+open('${at('photo.svg')}', 'w').write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><image width="10" height="10" href="data:image/webp;base64,' + base64.b64encode(held.getvalue()).decode() + '"/></svg>')
+big = Image.new('RGB', (2600, 5200)); held = io.BytesIO(); big.save(held, 'PNG'); one = base64.b64encode(held.getvalue()).decode(); big.putpixel((0, 0), (9, 9, 9)); held = io.BytesIO(); big.save(held, 'PNG')
+open('${at('two.svg')}', 'w').write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><image width="5" height="10" href="data:image/png;base64,' + one + '"/><image x="5" width="5" height="10" href="data:image/png;base64,' + base64.b64encode(held.getvalue()).decode() + '"/></svg>')`]);
+    const { files: [photo], said } = await readableFiles([at('photo.svg'), at('two.svg')], at('kept'), signal);
+    expect(statSync(at('photo.svg')).size).toBeLessThan(1_500_000);
+    // All of the pictures in one drawing together have a limit in pixels.
+    expect(said).toEqual(['two.svg: A picture inside of it cannot be read, or is too large, and was left out.']);
+    const desk = await openPyDesk({ folder: at('desk-2'), photos: [photo!.path!], tools: { name: 'drawings', find: no, cutout: no, more: DRAWING_TOOLS, close: () => undefined } });
+    try { const { printed, why } = await desk.run("img = cg.open('photo.svg', width=300); print(img.shape, img[..., 3].min())"); expect([why, printed.trim()]).toEqual([null, '(300, 300, 4) 255']); } finally { await desk.close(); }
+  }, 60_000);
+
   it('are left out with a plain sentence where they cannot be read', async () => {
     const bad = at('bad');
     mkdirSync(bad);

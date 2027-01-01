@@ -3,7 +3,7 @@ import { withPageAroundDrawing } from '@/lib/image/svgPage';
 import { drawSvgPicture, parseSvgText, sizedSvgText, SVG_NAMESPACE } from '@/lib/image/svgPicture';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-import { MOST_SVG_LETTERS, MOST_SVG_PIXELS, MOST_SVG_SIDE, PLAIN_SVG_SIDE, type SvgAsked, type SvgDrawn } from './svgFrames';
+import { MOST_CLEAN_LETTERS, MOST_SVG_PIXELS, MOST_SVG_SIDE, PLAIN_SVG_SIDE, type SvgAsked, type SvgDrawn } from './svgFrames';
 
 /** So long a side tells the shape of the page to a hundred thousandth. */
 const FINE = 100_000, ENDLESS = 'It repeats its parts without end, or has more of them than can be drawn.', XLINK = 'http://www.w3.org/1999/xlink';
@@ -40,32 +40,36 @@ function heldIn(link: string): { readonly type: string; readonly text: () => str
   return { type: head.split(';')[0]!.trim(), text: read };
 }
 /** A picture that lies in the file, drawn anew: the camera, the place and whatever else was noted in it are gone, and it stands as it did. Null where that cannot be done. */
-async function withoutNotes(link: string, deep: number): Promise<string | null> {
+async function withoutNotes(link: string, deep: number, left: { pixels: number }): Promise<string | null> {
   const held = heldIn(link);
   if (!held) return null;
   if (held.type.startsWith('image/svg')) {
     const page = deep < MOST_DEEP ? parseSvgText(held.text()) : null;
     if (!page) return null;
-    await clean(page, deep + 1);
+    await clean(page, left, deep + 1);
     return asLink(new Blob([new XMLSerializer().serializeToString(page)], { type: 'image/svg+xml' }));
   }
   const image = new Image();
   image.src = link;
   await image.decode().catch(() => undefined);
   const { naturalHeight: height, naturalWidth: width } = image;
-  if (!width || !height || width * height > MOST_SVG_PIXELS) return null;
+  left.pixels -= width * height;
+  if (!width || !height || left.pixels < 0) return null;
   const canvas = new OffscreenCanvas(width, height);
   canvas.getContext('2d')!.drawImage(image, 0, 0);
-  return asLink(await canvas.convertToBlob(/^image\/jpe?g$/u.test(held.type) ? { type: 'image/jpeg', quality: 0.95 } : { type: 'image/png' }));
+  // A photo in PNG would be many times as large.
+  return asLink(await canvas.convertToBlob(/^image\/jpe?g$/u.test(held.type) ? { type: 'image/jpeg', quality: 0.95 } : /^image\/(?:webp|avif)$/u.test(held.type) ? { type: 'image/webp', quality: 0.95 } : { type: 'image/png' }));
 }
 const asLink = (held: Blob): Promise<string> => new Promise((done, fail) => { const reader = new FileReader(); reader.onload = () => { done(String(reader.result)); }; reader.onerror = () => { fail(new Error('It cannot be read.')); }; reader.readAsDataURL(held); });
 const isLeftOut = (one: Element): boolean => leadsOut(one) || (one.namespaceURI !== SVG_NAMESPACE) || ['metadata', 'title', 'desc', 'script', 'foreignObject'].includes(one.localName);
 const INNER = /url\(\s*(["']?)data:image\/[^)]*\)/giu;
+/** It names a place, and what stands after it counts where there is nothing. */
+const PLACE = /url\(\s*(?!["']?\s*(?:#|data:))[^)]*\)/giu;
 /**
  * Drawing programs write the names of folders and people into attributes and elements of their own. In the place of a picture from outside the browser would draw a torn page, and with a web page
- * inside it gives no picture away at all. Says whether a picture that lies in the file had to go.
+ * inside it gives no picture away at all. A link to click on does nothing in a picture, and can name a folder of this Mac. Says whether a picture that lies in the file had to go.
  */
-async function clean(page: Document, deep = 0): Promise<boolean> {
+async function clean(page: Document, left: { pixels: number } | null, deep = 0): Promise<boolean> {
   const notes: ChildNode[] = [], walk = page.createTreeWalker(page, NodeFilter.SHOW_COMMENT | NodeFilter.SHOW_PROCESSING_INSTRUCTION), made = new Map<string, string | null>();
   let isLess = false;
   while (walk.nextNode()) notes.push(walk.currentNode as ChildNode);
@@ -74,30 +78,35 @@ async function clean(page: Document, deep = 0): Promise<boolean> {
     if (one !== page.documentElement && isLeftOut(one)) { one.remove(); continue; }
     if (!one.isConnected) continue;
     for (const { localName, name, namespaceURI, value } of [...one.attributes]) {
-      if (/^(?:on|data-|aria-)/iu.test(name) || (namespaceURI !== null && ![XLINK, 'http://www.w3.org/XML/1998/namespace', 'http://www.w3.org/2000/xmlns/'].includes(namespaceURI))) one.removeAttributeNS(namespaceURI, localName);
-      else if (localName === 'href' && one.localName !== 'a' && /^\s*data:/iu.test(value)) {
-        if (!made.has(value)) made.set(value, await withoutNotes(value.trim(), deep).catch(() => null));
+      if (/^(?:on|data-|aria-|xml:base$|ping$|download$)/iu.test(name) || (one.localName === 'a' && localName === 'href') || /^\s*file:/iu.test(value) || (namespaceURI !== null && ![XLINK, 'http://www.w3.org/XML/1998/namespace', 'http://www.w3.org/2000/xmlns/'].includes(namespaceURI))) one.removeAttributeNS(namespaceURI, localName);
+      else if (localName === 'href' && /^\s*data:/iu.test(value)) {
+        if (!left) continue;
+        if (!made.has(value)) made.set(value, await withoutNotes(value.trim(), deep, left).catch(() => null));
         const link = made.get(value);
         if (link) one.setAttributeNS(namespaceURI, name, link); else { one.remove(); isLess = true; }
-      } else if (value.replace(INNER, 'none') !== value) { one.setAttributeNS(namespaceURI, name, value.replace(INNER, 'none')); isLess = true; }
+      } else {
+        const less = value.replace(INNER, 'none'), own = less.replace(PLACE, 'url(#)');
+        isLess ||= less !== value;
+        if (own !== value) one.setAttributeNS(namespaceURI, name, own);
+      }
     }
     if (one.localName === 'style' && one.textContent) {
       const own = one.textContent.replace(/\/\*[\s\S]*?\*\//gu, ''), less = own.replace(INNER, 'none');
       isLess ||= less !== own;
-      one.textContent = less;
+      one.textContent = less.replace(PLACE, 'url(#)').replace(/@import[^;]*;?/giu, '');
     }
   }
   page.doctype?.remove();
   return isLess;
 }
 
-async function draw({ text, width }: SvgAsked): Promise<SvgDrawn> {
+async function draw({ isClean, text, width }: SvgAsked): Promise<SvgDrawn> {
   const page = parseSvgText(text);
   if (!page) return { why: 'It is no SVG that can be read.' };
   const notes = notesOf(page);
-  if (await clean(page)) notes.push(TAKEN_OUT);
+  if (await clean(page, isClean ? null : { pixels: MOST_SVG_PIXELS })) notes.push(TAKEN_OUT);
   const own = new XMLSerializer().serializeToString(page);
-  if (own.length > MOST_SVG_LETTERS) return { why: 'It is larger than 2 MB with the photos in it. Save it without them, or as a PNG.' };
+  if (own.length > MOST_CLEAN_LETTERS) return { why: 'The photos in it are too large. Save it without them, or as a PNG.' };
   let whole = own, sized = sizedSvgText(own, FINE);
   if (sized === null) {
     // It says no size of its own, or it is too much.

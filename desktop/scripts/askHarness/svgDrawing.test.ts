@@ -57,6 +57,11 @@ describe('an SVG in the closed window', () => {
     expect(opened(clean)).not.toContain('Anna');
   }, 60_000);
 
+  it('names no place of this Mac any more, and draws the same', async () => {
+    const { at, clean } = await drawn(svg('<style>rect { stroke: none } @import "file:///Users/x/a.css"; text { background: url(file:///Users/x/b.png) }</style><a href="file:///Users/x/c" xlink:href="file:///Users/x/d" xml:base="file:///Users/x/"><rect width="20" height="20" fill="url(file:///Users/x/e.svg#a) #c02040"/></a>').replaceAll('/Users/x', '/Volumes/x'));
+    expect([at(50, 50), clean.includes('Volumes')]).toEqual([[192, 32, 64, 255], false]);
+  }, 60_000);
+
   it('follows no link, runs no script and tells what is missing', async () => {
     const asked: string[] = [], server = createServer((request, answer) => { asked.push(request.url!); answer.end(); });
     await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
