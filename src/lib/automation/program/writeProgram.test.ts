@@ -184,3 +184,9 @@ it('knows a next model only for a claude whose sign-in is a plan, asked anew eac
   expect(list.mock.calls.every(([asked]) => (asked as { signIns?: true }).signIns === true)).toBe(true);
   expect(nextOf(KEY_WRITER)).toBeUndefined();
 });
+
+it('says why codex was not asked when the person’s own notes would go along, and what they can do', async () => {
+  const codex: ProgramWriter = { ...writer, id: 'codex', label: 'Codex' }, run = vi.fn(() => Promise.resolve(answered)), ai = { run: () => Promise.resolve({ ok: false, code: 'own-notes' }), cancel: () => Promise.resolve({ ok: true, value: null }) } as unknown as PlatformAiSection;
+  await expect(wish(ai, run, 'never', codex)).rejects.toMatchObject({ code: 'failed', says: 'Codex was not asked, because your own AGENTS.md would be sent along; choose your Claude plan or an API key under Power in Preferences instead.' });
+  expect(run).not.toHaveBeenCalled();
+});

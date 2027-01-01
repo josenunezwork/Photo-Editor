@@ -215,6 +215,9 @@ it('a wish builds nobody and sends nothing before the one yes, never asks twice,
   const questions: string[] = [], atTerminal = (answer: string) => ({ ...counted, terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve(answer); } } });
   for (const answer of ['n', '', 'yes please']) expect(await said(askWish(WISH, atTerminal(answer)))).toMatch(/Nothing was sent/u);
   expect(questions[0]).toMatch(/go to Claude.*never more than .* cents.*Go on\?/u);
+  // On a plan the command adds something of its own, and the question says what.
+  await said(askWish({ ...WISH, way: 'plan' }, atTerminal('n')));
+  expect([questions[0]!.includes('e-mail address'), questions.at(-1)!.includes('the e-mail address and number of your account')]).toEqual([false, true]);
   expect([asked.askers, asked.boxes, asked.questions, existsSync(join(here, 'out/wish/run.json')) ? runOf(here, 'out/wish').photos : []]).toEqual([0, 0, 0, []]);
   expect(await askWish({ ...WISH, yes: true, mostUsd: 0.2 }, counted)).toEqual({ good: 1, check: 0, left: 0 });
   const sent = asked.questions;
