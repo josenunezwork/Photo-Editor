@@ -75,6 +75,8 @@ export interface GoRecord {
   goals: readonly string[];
   findings: readonly Finding[];
   facts: readonly string[];
+  /** Given photos that could not be read for the checks. */
+  unread?: readonly string[];
   /** Checks that failed themselves. */
   broken: readonly string[];
   readonly redos: { readonly stage: number; readonly findings: readonly string[]; readonly isKept: boolean; readonly why: string }[];
@@ -357,7 +359,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     } finally { await eye.close(); }
     const made = best as Made | null, seen = judged as Judged | null;
     if (made) { record.program = made.program; record.goals = made.goals; }
-    if (seen) { record.findings = seen.findings; record.facts = seen.facts; record.broken = seen.broken; }
+    if (seen) { record.findings = seen.findings; record.facts = seen.facts; record.unread = seen.unread ?? []; record.broken = seen.broken; }
     record.end = end;
     return { end, record, made: made && { shown: eye.wholeOf(made, []), ownDoubts: ownDoubtsOf(made, seen ?? {}) } };
   } finally { await save(); await desk.close(); }

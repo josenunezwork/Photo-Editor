@@ -24,13 +24,13 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { shellQuote } from '../../../scripts/catalogue/storage';
 import { answersIn } from '../askHarness/chainPorts';
 import { troubleText } from './askAskers';
-import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
+import { MOST_PHOTOS, openOut, photosIn, tellPassed } from './askFiles';
 import type { Counts, Hands, KeptIn } from './askHands';
 import { declares, provedAs } from './askKeepAs';
 import { noteMadeBy } from './askMadeBy';
 import { agreed, ceilingOf } from './askMoney';
 import { isOfSet, tableFor } from './askPlan';
-import { HIDDEN, openRecord, printOf } from './askRecord';
+import { HIDDEN, openRecord, printsOf } from './askRecord';
 import { keepRows, tellRows } from './askRows';
 import { readPhotos, runWish } from './askRun';
 import { isForSet, runSet } from './askRunSet';
@@ -57,9 +57,10 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
   if (asked.keepAs !== null && !joined.keepAs) throw new Sentence('Keeping what a wish worked out as a recipe is not joined to this command yet, so nothing was sent. Run it without --keep-as.');
   const keep = asked.keepAs === null ? null : await joined.keepAs!({ as: asked.keepAs, given: asked.given, out: asked.out, project: asked.project }, hands);
   const given = photosIn(resolve(here, asked.given), MOST_IN_SET, TOO_MANY), out = openOut(resolve(here, asked.out), given);
+  tellPassed(given, told);
   const record = await openRecord(out, given.folder, given.names, { word: 'wish', what: asked.wish, knobs: {}, front: asked.front }, 'model');
   try {
-    const prints = new Map(given.names.map((name) => [name, printOf(join(given.folder, name))])), todo: string[] = [];
+    const prints = printsOf(given.folder, given.names), todo: string[] = [];
     for (const name of given.names) if (!await record.made(name, prints.get(name)!)) todo.push(name);
     if (!todo.length) told.say('This very wish was answered for these photos before, and what it made is still there: nothing is asked or made twice.');
     else {

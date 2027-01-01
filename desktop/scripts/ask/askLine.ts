@@ -25,13 +25,13 @@ import { ProgramBoxError, type BoxStart, type Front, type ProgramBoxOutcome, typ
 import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 
 import { shellQuote } from '../../../scripts/catalogue/storage';
-import { MOST_PHOTOS, openOut, photosIn, type Given } from './askFiles';
+import { MOST_PHOTOS, openOut, photosIn, tellPassed, type Given } from './askFiles';
 import { besides, macPorts, type AskBox, type BoxJob, type Counts, type Hands, type KeptIn, type MacTools } from './askHands';
-import { isOfSet, runLinePlan, SAME_FINDS, tableFor } from './askPlan';
+import { isOfSet, refuseByPlace, runLinePlan, SAME_FINDS, tableFor } from './askPlan';
 import { orSentence } from './askRecipes';
-import { HIDDEN, openRecord, printOf } from './askRecord';
+import { HIDDEN, openRecord, printsOf } from './askRecord';
 import { ASIDE, inWords, keepRows, NOTHING, tellRows, UNSAVED, type Came } from './askRows';
-import { readPhotos } from './askRun';
+import { readPhotos, readWhatCan } from './askRun';
 import { likeText, runOverPhotos } from './askRunRecipe';
 import { lend, shelfAfter, shelfIn, usesShelf } from './askShelf';
 import { Sentence, type Asked } from './askWords';
@@ -109,10 +109,11 @@ const functionIn = (line: string): string | null => { try { return recipeFunctio
 async function lineAsRecipe(text: string, { front, given: path, out: to, sets }: Extract<Asked, { is: 'line' }>, hands: Hands): Promise<Counts> {
   const { here, signal, told } = hands, program = orSentence(() => recipeProgram(text)), knobs = orSentence(() => knobsOf(Object.fromEntries(sets.map(([knob, value]) => [knob, typedKnob(value)])))), wrote = { by: 'a line from outside', door: 'line', on: hands.today(), wish: '' };
   const given = photosIn(resolve(here, path), Infinity), { folder, names } = given, out = openOut(resolve(here, to), given), draft: LineRecipe = { is: 'creative-gates-recipe', version: 1, name: 'proposed', front, takes: 'photo', program, knobs, needs: [], wrote, on: [], did: { ran: 0, good: 0, check: 0, left: 0, failedOn: [] } };
+  tellPassed(given, told);
   const record = await openRecord(out, folder, names, { word: 'line', what: text, knobs, front }, 'code');
   try {
     told.say(RECIPE_RUN_SAYS);
-    const prints = new Map(names.map((name) => [name, printOf(join(folder, name))])), todo: string[] = [];
+    const prints = printsOf(folder, names), todo: string[] = [];
     for (const name of names) if (!await record.made(name, prints.get(name)!)) todo.push(name);
     if (!todo.length) told.say('This very line ran on these photos before, and what it made is still there: nothing is made twice.');
     else {
@@ -147,23 +148,27 @@ export async function askLine(asked: Extract<Asked, { is: 'line' }>, hands: Hand
   if (sets.length) throw new Sentence('--set gives the knobs of a recipe what they are when nothing else is said, and this line is none: a recipe is one function of the photo and its knobs, like (photo, knobs) => photo.light(knobs.by).');
   if (front === 3 && OF_FRONT_4.test(line)) throw new Sentence('This line uses the photos as one set, or a recipe by its name. Those are words of front 4 of the lines: write the whole line in its words and add --front 4.');
   const { here, signal, told } = hands, isSet = isOfSet(line, front), given: Given = photosIn(resolve(here, path), isSet ? Infinity : MOST_PHOTOS, TOO_MANY), out = openOut(resolve(here, to), given), asking = { word: 'line', what: line, knobs: {}, front } as const;
+  tellPassed(given, told);
   const record = await openRecord(out, given.folder, given.names, asking, 'code');
   try {
     told.say(RECIPE_RUN_SAYS);
-    const prints = new Map(given.names.map((name) => [name, printOf(join(given.folder, name))])), after = usesShelf(line) ? shelfAfter(out, prints, asking) : null, isLeft = after?.isAsLeft() !== false, todo: string[] = [];
+    const prints = printsOf(given.folder, given.names), after = usesShelf(line) ? shelfAfter(out, prints, asking) : null, isLeft = after?.isAsLeft() !== false, todo: string[] = [];
     for (const name of given.names) if (!isLeft || !await record.made(name, prints.get(name)!)) todo.push(name);
     let besides: string[] = [], lacksCutter = false;
     if (!todo.length) told.say('This very line ran on these photos before, and what it made is still there: nothing is made twice.');
     else {
-      const desk = mkdtempSync(join(tmpdir(), 'ask-line-')), tools = hands.macTools(join(out, HIDDEN, 'cuts'));
+      const isMany = given.names.length > MOST_PHOTOS, read = isMany ? null : readWhatCan(given);
+      if (read) await refuseByPlace(line, front, read.unread);
+      for (const name of todo) if (read?.unread.has(name)) await record.add({ is: 'photo', name, print: prints.get(name)!, state: 'left', why: read.unread.get(name)!, by: 'line', cents: 0, files: [] });
+      const ready = todo.filter((name) => !read?.unread.has(name)), desk = mkdtempSync(join(tmpdir(), 'ask-line-')), tools = hands.macTools(join(out, HIDDEN, 'cuts'));
       try {
-        const box = await hands.openBox();
-        try {
-          if (given.names.length > MOST_PHOTOS) besides = await runLinePlan({ line, front, given, todo, prints, record, box, tools, signal, told, terminal: hands.terminal, readPhotos, shelf: after && shelfIn(out, prints, front), noPlan: TOO_MANY });
+        const box = ready.length ? await hands.openBox() : null;
+        if (box) try {
+          if (!read) besides = await runLinePlan({ line, front, given, todo, prints, record, box, tools, signal, told, terminal: hands.terminal, readPhotos, shelf: after && shelfIn(out, prints, front), noPlan: TOO_MANY });
           else {
             // Every line has the shelf: one that refuses leaves there what it had before.
-            const shelf = shelfIn(out, prints, front), beside = isSet ? await tableFor({ given, prints, out, box, tools, signal, start: { front } }) : null, { kept, words, ...made } = await madeAlone(line, { given, photos: readPhotos(given), signal }, box, tools, { front, shelf, beside });
-            besides = await keepRows(record, given, todo, prints, { ...made, by: 'line' }, desk);
+            const open = { ...given, names: [...read.photos.keys()] }, shelf = shelfIn(out, prints, front), beside = isSet ? await tableFor({ given: open, prints, out, box, tools, signal, start: { front } }) : null, { kept, words, ...made } = await madeAlone(line, { given: open, photos: read.photos, signal }, box, tools, { front, shelf, beside });
+            besides = await keepRows(record, open, ready, prints, { ...made, by: 'line' }, desk);
             if (words) { told.say(words); told.row({ is: 'answer', words }); }
             if (kept.length) { told.say(`Kept for the next line on ${given.names.length === 1 ? 'this photo' : 'these photos'} into the same folder: ${kept.map((name) => (name.startsWith(RECIPE_KEPT) ? `the recipe ${name.slice(RECIPE_KEPT.length)}` : name)).join(', ')}.`); told.row({ is: 'kept', names: kept }); }
           }
