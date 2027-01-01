@@ -36,7 +36,7 @@ export function AskFaceWindow() {
 /** Brings the panels and the tool's options back. Ask stays. */
 function ByHand({ at }: { readonly at: HTMLElement | null }) {
   const isQuiet = useProgramBoxWindow(state => state.isQuiet);
-  return isQuiet && at ? createPortal(<button className={`${BUTTON_GHOST} absolute bottom-3 left-3 z-[9]`} data-ask-by-hand="true" onClick={() => useProgramBoxWindow.setState({ isQuiet: false })} type="button">{ASK_FACE_COPY.byHand}</button>, at) : null;
+  return isQuiet && at ? createPortal(<div className="absolute right-3 top-3 z-[9]" data-ask-by-hand="true"><button className={`${BUTTON_GHOST} !bg-panel shadow-lg hover:!bg-panel-raised`} onClick={() => useProgramBoxWindow.setState({ isQuiet: false })} type="button">{ASK_FACE_COPY.byHand}</button></div>, at) : null;
 }
 
 /** The page of the project whose photos the bar holds, as long as that is what is open. */

@@ -26,7 +26,7 @@ const BOTTOM_SEATS = `[data-contextual-action-seat], [data-canvas-bottom-control
  * Bottom-row controls the draft bar must not cover, the editor's selection bar included (the bar sits beside or above
  * it); only the view bar also reserves fit space.
  */
-const DRAFT_ROW_SEATS = '[data-canvas-bottom-controls], [data-canvas-notification-seat], [data-automation-jobs-launcher], [data-selection-hud], [data-ask-by-hand]';
+const DRAFT_ROW_SEATS = '[data-canvas-bottom-controls], [data-canvas-notification-seat], [data-automation-jobs-launcher], [data-selection-hud]';
 /** The view bar (zoom). Where the draft bar would be lifted over it, the draft bar takes the bottom row and it yields. */
 const VIEW_BAR = '[data-canvas-bottom-controls="true"]';
 /** The view bar hides immediately when yielding and fades back into the bottom row this fast. */

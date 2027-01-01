@@ -19,7 +19,7 @@ export const KEPT_PILL_ROW_WIDTH = 240;
  * Ask's stage for one photo: its card and the line under it are this high, and the photo has this much over it. With the
  * seat's edge and gap the two margins come to what Fit keeps anyway, so the photo is as large with Ask as without.
  */
-export const ASK_STAGE = { top: 16, height: 76, width: 820 } as const;
+export const ASK_STAGE = { top: 16, height: 76, width: 880 } as const;
 
 /**
  * The engine's result bar over a photo: its distance from the canvas edge and from the photo, the one line that hangs

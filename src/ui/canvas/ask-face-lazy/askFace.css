@@ -1,6 +1,11 @@
 /* Zoom gives its corner to the bell and Jobs, so that the card can stand in the middle under the photo. */
-.app-chrome:has([data-ask-stage-bar]) [data-canvas-bottom-controls] {
+.app-chrome:has([data-ask-stage-bar], [data-ask-face-table]) [data-canvas-bottom-controls] {
   display: none;
+}
+
+/* Over many files the bar stands at the top. */
+.app-chrome:has([data-ask-face-table]) [data-ask-by-hand] {
+  inset: auto auto 0.75rem 0.75rem;
 }
 
 /* While Ask's bar stands under the photo, the strip with next steps gives way: both have the same seat. */

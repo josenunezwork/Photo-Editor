@@ -1532,7 +1532,7 @@ export function AppShell() {
                         triggerRef={narrowPanelTriggerRef}
                       />
                     </>
-                  ) : (
+                  ) : hasQuietStage ? null : (
                     <PanelDockRestoreButton onClick={togglePanels} />
                   )
                 ) : agentSharedRowActive && !askDockExpanded ? (
@@ -1551,7 +1551,7 @@ export function AppShell() {
                       <PanelDock consumeAutomationShow={consumeAutomationShow} automationShowSurface="wide" />
                     </Suspense>
                   </>
-                ) : (
+                ) : hasQuietStage ? null : (
                   <PanelDockRestoreButton onClick={togglePanels} />
                 )}
               </main>

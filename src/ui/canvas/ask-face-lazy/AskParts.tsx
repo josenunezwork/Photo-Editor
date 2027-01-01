@@ -46,7 +46,7 @@ export function AskBefore({ onChange, shows }: { readonly shows: boolean; readon
 
 /** What changed, and how many places want a look. */
 export function AskResultLine({ doubts, words }: { readonly words: string; /** Still to be answered. */ readonly doubts: number }) {
-  return <p className="max-h-32 min-w-0 flex-1 overflow-y-auto text-[15px] leading-[22px] [overflow-wrap:anywhere]" role="status">{words}{doubts > 0 ? ` ${COPY.toLookAt(doubts)}` : ''}</p>;
+  return <p className="max-h-32 min-w-0 flex-1 overflow-y-auto text-[15px] leading-[22px] [overflow-wrap:anywhere] [text-wrap:balance]" role="status">{words}{doubts > 0 ? ` ${COPY.toLookAt(doubts)}` : ''}</p>;
 }
 
 /** One doubt, said once: what it is, then who found it, a close view, and the two answers. `goes`: what Fix It sends and costs; null where it cannot be fixed from here. */
@@ -54,7 +54,8 @@ export function AskDoubt({ children, from, goes, isFirst, onFine, onLeave, onMen
   return <>
     <div><p className="max-h-44 overflow-y-auto text-[20px] leading-[27px] [overflow-wrap:anywhere]">{why}</p>{from ? <p className={`${SMALL} opacity-75`}>{from}</p> : null}</div>
     {children}
-    <div className="flex flex-wrap gap-2">
+    {/* On ground of their own: a photo's surround is no panel. */}
+    <div className="flex flex-wrap gap-2 [&>button]:!bg-panel [&>button]:shadow [&>button:hover]:!bg-panel-raised">
       <button className={BUTTON_SECONDARY} data-ask-face-first={isFirst || undefined} onClick={onFine} type="button">{COPY.fine}</button>
       {goes === null ? null : <button className={BUTTON_SECONDARY} onClick={onMend} type="button">{COPY.mend}</button>}
       {onLeave ? <button className={BUTTON_SECONDARY} onClick={onLeave} type="button">{COPY.leaveOut}</button> : null}
