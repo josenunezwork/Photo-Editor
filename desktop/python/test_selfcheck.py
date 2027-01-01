@@ -59,6 +59,12 @@ class OwnWork(unittest.TestCase):
         self.assertEqual([laid.ok, cg.lay(cg.cutout(photo, mask=mask).copy(), flat((0, 0, 0))).ok], [False, True])
         self.assertIn('color of the old ground', laid.why)
 
+    def test_a_mask_over_what_is_clear_is_refused_in_words(self):
+        mask = disc()
+        for call in (lambda img: cg.cutout(img, mask=mask), lambda img: cg.shadow(img, mask, ground='#ffffff')):
+            with self.assertRaisesRegex(cg.told.WrongCall, 'is clear in the photo'):
+                call(np.zeros((*mask.shape, 4), np.uint8))
+
     def test_a_cut_out_of_the_desk_is_known_again_and_one_made_by_hand_is_checked_as_ever(self):
         mask = disc()
         high, wide = mask.shape

@@ -2,9 +2,11 @@
  * The finished picture that lies in a Photoshop file is Photoshop's own work. What is drawn here is measured against it while the file
  * is still as it was given; and where nothing changed, its pixels stay.
  */
+import { getCompositeImageData } from 'ag-psd';
+
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
-import { joinPsd, type PsdParts } from './container';
+import { isReadWhereItLies, joinPsd, type PsdParts } from './container';
 import { drawLayers, type Drawable } from './draw';
 import { effectsOn, reachOf } from './effects';
 import { blankPicture, type Box, type Picture } from './pictures';
@@ -28,9 +30,12 @@ const isMarkedOld = ({ resources }: PsdParts): boolean => resources.some(({ data
 export function storedPicture(file: PsdParts): Picture | null {
   if (file.depth !== 8 || file.mode !== 3 || file.channels < 3 || isCutShort(file) || isMarkedOld(file)) return null;
   try {
-    const { imageData } = readPhotoshopFile(joinPsd({ ...file, records: [], resources: [], blocks: [] }), { useImageData: true, skipThumbnail: true });
+    const { channels, height, picture, version, width } = file;
+    // Read where it lies. The rows of a .psb have longer numbers before them, and only the reader of whole files is told so.
+    const imageData = version === 1 && isReadWhereItLies(width, height) ? getCompositeImageData({ width, height, channels, colorMode: 3, bitsPerChannel: 8, rawCompositeData: picture }) : readPhotoshopFile(joinPsd({ ...file, records: [], resources: [], blocks: [] }), { useImageData: true, skipThumbnail: true }).imageData;
     if (imageData?.width !== file.width || imageData.height !== file.height) return null;
-    const data = new Uint8ClampedArray(imageData.data), hasLayers = file.records.length > 0;
+    // Nobody else holds what was just unpacked, so it is changed in place.
+    const data = imageData.data instanceof Uint8ClampedArray ? imageData.data as Uint8ClampedArray<ArrayBuffer> : new Uint8ClampedArray(imageData.data), hasLayers = file.records.length > 0;
     // Photoshop mixes white into what is half clear. Beside layers that say the picture has no clear places, a fourth channel is a saved selection.
     for (let at = 0; at < data.length; at += 4) {
       const cover = data[at + 3]!;
@@ -50,10 +55,21 @@ const CELL = 16;
 export function unlike(one: Picture, other: Picture): Unlike {
   const across = Math.ceil(one.width / CELL), counts = new Uint16Array(across * Math.ceil(one.height / CELL));
   let sum = 0;
-  for (let at = 0; at < one.data.length; at += 4) {
-    const a = one.data[at + 3]! / 255, b = other.data[at + 3]! / 255, off = Math.max(...[0, 1, 2].map((channel) => Math.abs(one.data[at + channel]! * a + 255 * (1 - a) - other.data[at + channel]! * b - 255 * (1 - b))));
-    sum += off;
-    if (off > 20) counts[Math.floor(at / 4 / one.width / CELL) * across + Math.floor(at / 4 % one.width / CELL)]! += 1;
+  const from = one.data, to = other.data, { width } = one;
+  for (let y = 0, at = 0; at < from.length; y += 1) {
+    const row = Math.floor(y / CELL) * across;
+    for (let x = 0; x < width; x += 1, at += 4) {
+      const cover = from[at + 3]!, coverTo = to[at + 3]!;
+      let off: number;
+      // Most of a picture is whole in both: there the difference is that of the numbers.
+      if (cover === 255 && coverTo === 255) off = Math.max(Math.abs(from[at]! - to[at]!), Math.abs(from[at + 1]! - to[at + 1]!), Math.abs(from[at + 2]! - to[at + 2]!));
+      else {
+        const a = cover / 255, b = coverTo / 255;
+        off = Math.max(Math.abs(from[at]! * a + 255 * (1 - a) - to[at]! * b - 255 * (1 - b)), Math.abs(from[at + 1]! * a + 255 * (1 - a) - to[at + 1]! * b - 255 * (1 - b)), Math.abs(from[at + 2]! * a + 255 * (1 - a) - to[at + 2]! * b - 255 * (1 - b)));
+      }
+      sum += off;
+      if (off > 20) counts[row + Math.floor(x / CELL)]! += 1;
+    }
   }
   const boxes: Box[] = [];
   // A third of a cell: letters set half a pixel beside their place do not fill that.

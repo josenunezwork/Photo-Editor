@@ -31,14 +31,21 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - On boards, brick, cloth and other ground with a pattern, the place of a removed thing can now be filled with that pattern, and no longer only softly. This needs the larger fill on your Mac: `npm run desk:models` brings it, after a yes.
 - **Ctrl-C** no longer throws a finished picture away: you get it, with the word that the check was not finished. The same holds when the time runs out. Press **Ctrl-C** once more to end at once.
 - A new shadow fades out softly before the edge of its picture, so it no longer ends in a straight line on a larger page.
+- A finished picture in which a shadow still ends in a straight line is named, with the place. Rows of four and more things that stand close can be missed.
+- Words or other work that you put on a cut-out stay when it gets a shadow. Where it cannot be told which of two pictures of a thing is the right one, the program says so, and you should look.
 - A flaw that shows only on a close search no longer leaves a finished picture **In doubt**. It says **Done** and names the flaw in its note. A wrong word or number, or a missing thing or file, still leaves it in doubt.
 - When one photo of a folder cannot be finished, the others are still handed over, and that one is named with the reason. Every photo that you should look at is named, too.
+- When a program stops after it finished the photos of a folder, those photos are no longer lost: they lie in a folder `not-checked` beside your last result, and it is said that nobody has checked them. A list that several photos or a later step wrote stays behind and is named, for it may be half done. Where a list was written anew and the rows of earlier photos are gone, the note says so.
 - When a folder of photos gets one look, all new shadows fall to one side, that of most photos. A product that is lit from the other side is named.
 - A small foreign patch on a product that was to stay as it is, is pointed out with its place. It may be there on purpose, so look at it yourself. A wide smear is not reported.
 - A photo with a strong tint can be matched to the same photo without it.
 
 ### Ctrl-C in `npm run ask`
 - One **Ctrl-C** while a wish is made or looked at keeps the picture that is there, and says that its check was not finished and what it cost. Run the same command again to go on: an answer that came before the stop is not asked or paid for again. Only `python` begins anew. Press **Ctrl-C** once more to end at once.
+
+### Light in a dark photo, in Ask and in Python
+- Most dark photos of a product on pale ground now get the light they lack. Before, they often stayed dark and were called fine. A photo that is light enough stays exactly as it is, and so does a lit thing before black or a night with lamps.
+- Where the photo cannot show how much light is missing, it gets the smaller step. What is still dark says so. Name a place that is white in truth, or say how light it should be, and it goes by that.
 
 ### A plain new background from Ask
 - When you ask for nothing but a plain new background, Ask may set your product larger and in the middle, where there is room, and it says so and how to get the old place back. Say anything of size or place, and it stays as it was. People and animals always stay as they are.
