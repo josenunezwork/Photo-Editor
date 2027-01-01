@@ -38,7 +38,7 @@ def whose(img, cut, photo, is_page):
     if alike < OTHER_THING and not is_there:
         return 'cut', True, False
     if its:
-        if photo is not None and any(np.array_equal(was, img) for was, _ in changes.before(photo)) or changes.is_from_file(img) and not changes.is_cut_from_file(cut):
+        if changes.is_from_before_cut(img, cut) or changes.is_from_file(img) and not changes.is_cut_from_file(cut):
             # Cut out after the change, and given with the photo from before it.
             return 'cut', True, True
         is_its_photo = photo is not None and photo.shape == img.shape and photo.ctypes.data == img.ctypes.data
@@ -59,17 +59,18 @@ def whose(img, cut, photo, is_page):
 def _changed_when_smaller(img, cut, is_its_thing):
     """Which of the two was changed where both were made smaller: the other one is still what is kept here. None where that is true of both or of neither.
     All that is kept is asked, for a photo may have been cut out before a change and after it."""
-    is_photo = is_cut = is_file = False
-    for its, is_from_file in changes.cuts():
+    is_photo = is_cut = was_untouched = False
+    for its, is_untouched in changes.cuts():
         if img.shape != cut.shape or not shrunk.is_made_smaller(img, its[3]):
             continue
         has_outline, has_colors = shrunk.cut_is(cut, its)
         if has_outline:
             is_photo = is_photo or shrunk.photo_is(img, its)
-            is_cut, is_file = is_cut or has_colors, is_file or has_colors and is_from_file
+            is_cut, was_untouched = is_cut or has_colors, was_untouched or has_colors and is_untouched
     if is_photo and not is_cut:
         return 'cut'
-    return 'img' if is_cut and not is_photo and is_file and is_its_thing else None
+    # A cut-out of a changed photo is as it was cut, too, beside the photo from before that change.
+    return 'img' if is_cut and not is_photo and was_untouched and is_its_thing else None
 
 
 def _is_same(one, other, where):

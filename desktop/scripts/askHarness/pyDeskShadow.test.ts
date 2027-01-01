@@ -314,8 +314,6 @@ say(written=[far(small_of(bowl), small_of(word), small_of(word))[0], True], inPl
     for (const [name, [away, ok]] of Object.entries(said)) expect([name, away <= 4, ok]).toEqual([name, true, true]);
   });
 
-  // Last, for it makes so many notes that later cells get no steps. A row is an img, a column a mask: a cut-out, a plain copy of it, one that was recolored, and a bare mask.
-  // In each cell: what is laid, and why it is not ok, with img itself as the ground, the same with the thing moved, and with another ground.
   it('knows which of photo and cut-out was changed also when both were made smaller, and doubts where both were', async () => {
     expect(await facts<Record<string, unknown[]>>(`
 import contextlib, io
@@ -332,10 +330,13 @@ def told(img, cut, to):
 ways = dict(area=lambda a: cv2.resize(a, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA), linear=lambda a: cv2.resize(a, (130, 130)), lanczos=lambda a: np.asarray(Image.fromarray(a).resize((90, 90), Image.Resampling.LANCZOS)))
 blue, green = (40, 60, 200), (40, 160, 60)
 said = {name: [told(photo, word(cut, blue), to), told(word(photo, blue), cut, to), told(word(photo, blue), word(cut, green), to)[-1:]] for name, to in ways.items()}
+dyed = photo.copy(); dyed[on, :3] = photo[on][:, [2, 1, 0]]; late = cg.cutout(asked_made(dyed, True, '', 'recolor', photo), mask=on.astype(np.float32)); said['cutAfterATool'] = [told(photo, late, to) for to in (np.array, ways['area'])]
 cg.cutout(word(photo, blue), mask=cut.mask); say(**said, cutTwice=told(word(photo, blue), cut, ways['area'])[-1:])`))
-      .toEqual({ ...Object.fromEntries(['area', 'linear', 'lanczos'].map((way) => [way, [['cut', true], ['img', true], [false]]])), cutTwice: [false] });
+      .toEqual({ ...Object.fromEntries(['area', 'linear', 'lanczos'].map((way) => [way, [['cut', true], ['img', true], [false]]])), cutAfterATool: [['cut', true], ['cut', false]], cutTwice: [false] });
   });
 
+  // Last, for it makes so many notes that later cells get no steps. A row is an img, a column a mask: a cut-out, a plain copy of it, one that was recolored, and a bare mask.
+  // In each cell: what is laid, and why it is not ok, with img itself as the ground, the same with the thing moved, and with another ground.
   it('decides once whose pixels are laid, and is not ok where nothing tells it', async () => {
     const said = await facts<Record<string, string[]>>(`
 import contextlib, io
