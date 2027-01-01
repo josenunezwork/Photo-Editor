@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 
 import { shadow } from './castShadow';
+import { makeCommands } from './commands';
+import type { KitFolder } from './folder';
 import type { Picture } from './pictures';
 import { diesOut } from './shadowDiesOut';
 import type { Named } from './setting';
@@ -27,4 +29,16 @@ it('leaves a shadow as it is that ends in its picture by itself, and one that ha
   expect(diesOut(cast, thing, { width: 1400, height: 700 })).toBe(cast);
   const near = jar(200), close = shadow(near, { toRight: 1 }), made = diesOut(close, near, { width: 300, height: 700 });
   expect(at(made, 298, 239)).toBe(at(close, 298, 239));
+});
+
+it('lets it die out on a new ground behind a thing, and under each thing of a set', () => {
+  const { newGround, stand } = makeCommands({ names: [], open: null, results: [], letters: () => null, print: () => undefined, read: () => Promise.resolve(null), readLayer: () => Promise.reject(new Error('none')) } as KitFolder).names as unknown as { newGround: (photo: Picture, thing: Picture, color: string) => Picture; stand: (things: readonly Picture[], how: object) => Picture[] };
+  const one = jar(185), photo = { width: 300, height: H, left: 0, top: 0, data: new Uint8ClampedArray(300 * H * 4).fill(150) };
+  for (let p = 3; p < photo.data.length; p += 4) photo.data[p] = 255;
+  // A neck, so that it is seen to be cut out.
+  for (let y = 0; y < 50; y += 1) for (let x = 0; x < 100; x += 1) if (x < 25 || x > 74) one.data[(y * 100 + x) * 4 + 3] = 0;
+  for (const made of [newGround(photo, one, '#ffffff'), ...stand([one], { size: [300, 300], ground: '#ffffff', margin: 0.02 })]) {
+    const sides = Array.from({ length: made.height }, (_, y) => Math.min(...[0, made.width - 1].map((x) => made.data[(y * made.width + x) * 4]!)));
+    expect(Math.min(...sides)).toBeGreaterThan(252);
+  }
 });
