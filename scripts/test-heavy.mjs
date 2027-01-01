@@ -2,7 +2,7 @@
 // @ts-check
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir, totalmem } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { matchingContractTests } from './gate/contractLinks.mjs';
@@ -85,6 +85,10 @@ function killTree(pid) {
   for (const id of tree) try { process.kill(id, 'SIGKILL'); } catch {}
 }
 
+/** Long tests at a time. Each can hold a full-size photo, a browser or the app, so four only where the memory is there.
+ * @param {number} cores @param {number} memory */
+export const heavyWorkers = (cores, memory) => cores >= 24 && memory >= 64 * 1024 ** 3 ? 4 : 2;
+
 async function main() {
   const args = process.argv.slice(2);
   const list = args.includes('--list');
@@ -102,7 +106,7 @@ async function main() {
   if (list) return;
   const folder = mkdtempSync(join(tmpdir(), 'heavy-tests-')), report = join(folder, 'report.json');
   const stallMs = Number(process.env.HEAVY_TESTS_STALL_SECONDS ?? 1800) * 1000;
-  const run = spawn('npx', ['vitest', 'run', ...files, '--maxWorkers=2', '--reporter=default', '--reporter=json', `--outputFile.json=${report}`],
+  const run = spawn('npx', ['vitest', 'run', ...files, `--maxWorkers=${heavyWorkers(availableParallelism(), totalmem())}`, '--reporter=default', '--reporter=json', `--outputFile.json=${report}`],
     { stdio: ['inherit', 'pipe', 'pipe'], env: { ...process.env, HEAVY_TESTS: '1', NO_COLOR: '1' } });
   let output = '', stalled = false;
   // Synchronous infinite loops block Vitest's internal timeout, so detect stalls externally; allow 6x silence while waiting for a machine test slot.

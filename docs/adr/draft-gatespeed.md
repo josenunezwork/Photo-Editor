@@ -15,6 +15,8 @@ run at a lower priority than the build with its checks and the browser files, wh
 The browser files still run one after another in one controller, but from the start and no longer after the chunk check
 (ADR 0130). None of them reads the build or uses a fixed port. A failure beside other work still runs again alone.
 
+The long tests beside a landing run four at a time on such a host instead of two.
+
 Times decide only where a file runs. What runs is still the exact selected set, in exactly one shard each, and every shard
 must report exactly its files.
 
@@ -23,3 +25,4 @@ must report exactly its files.
 On four landings the slowest process shard took 332 to 633 seconds while others ended after 10 to 200 and cores stood idle.
 Replaying one of them with the times of the three before it gives 400 seconds for the slowest shard of ten, which is one
 single file, and under 300 for all others. The browser files began 180 to 290 seconds into the check and then ended it. More than ten shards would not end sooner and each holds 1.4 to 2.7 GB.
+The 24 long tests of the largest landing took 732 seconds in two workers, longer than the check beside them.
