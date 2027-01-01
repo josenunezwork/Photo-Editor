@@ -37,6 +37,11 @@ export const PROGRAM_BOX_COPY = {
 const SHORT_NAMES: Readonly<Record<string, string>> = { codex: 'Codex', agy: 'Antigravity' };
 export const writerName = ({ id, label }: ProgramWriter): string => gearOf(id).name ?? SHORT_NAMES[id] ?? label;
 
+/** For the one line over the button: what goes along besides the words, the lists and the pictures. */
+export const namesSent = (files: readonly { readonly name: string }[] | null, hasAdded = false): readonly string[] => (files
+  ? [...(files.some(({ name }) => /\.ps[db]$/iu.test(name)) ? ['the words in your layers'] : []), files.length === 1 ? 'the file’s name' : 'the files’ names']
+  : [hasAdded ? 'the names of both images and of the layers' : 'the names of the photo and its layers']);
+
 /** The sentence over the button that sends. `isWhole`: the photo, or one of them, is no larger than its small picture. `asksFirst`: more of it may leave, after a price. */
 export function sentWords(writer: ProgramWriter, files: readonly { readonly name: string }[] | null, pictures: number, isWhole = false, look = gearOf(writer.id).look, asksFirst: boolean | 'agy' = false, /** An image lies beside the open photo. */ hasAdded = false): string {
   const names = files?.map(({ name }) => name) ?? [], seen = names.filter(isPicture).length, photoshop = names.filter(name => /\.ps[db]$/iu.test(name)).length;
@@ -45,7 +50,7 @@ export function sentWords(writer: ProgramWriter, files: readonly { readonly name
   if (writer.kind === 'local') return `${writerName(writer)} reads ${what}, here on this Mac, and sends none of it on.`;
   const name = writerName(writer), { next } = gearOf(writer.id);
   const why = look === 'never' ? 'If the program has to look closer, has a mistake, or its result looks wrong to the app' : `So that ${name} can check the result`;
-  const back = ['what it printed (this can hold words, sizes and dates from your files)', 'the layers and words of what it made', ...(pictures > 0 ? ['small pictures of it, with the changed part close up'] : [])];
+  const back = ['what it printed (this can hold words and sizes from your files)', 'the layers and words of what it made', ...(pictures > 0 ? ['small pictures of it, with the changed part close up'] : [])];
   return `${name} gets ${what}, ${isByKey(writer) ? 'with your API key' : 'with your own sign-in'}. ${isWhole ? (files && files.length > 1 ? 'Some of these photos are so small that their pictures are the whole photos.' : hasAdded ? 'One of the two is so small that its picture is all of it.' : 'This photo is so small that the picture is the whole photo.') : `The ${files ? 'files themselves stay' : hasAdded ? 'photo and the image themselves stay' : 'photo itself stays'} on this Mac${asksFirst === 'agy' ? ', unless you say yes to a picture' : asksFirst ? ', unless you say yes to a price' : ''}.`}\n${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.${next ? ` When two programs did not get there, ${next.name} writes the last one. That uses more of your plan.` : ''}`;
 }
 

@@ -5,6 +5,7 @@ import type { BoxStart, ProgramBoxFacts } from '@/lib/automation/programBox/prog
 import { isKeptName, KEPT, KEPT_LIST, nameOfOut, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 import type { CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
+import { noWords, textOf } from '@/lib/automation/programBox/wordFiles';
 
 import { Doc } from './kit';
 import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
@@ -195,7 +196,8 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
     const given = await read(path);
     if (!(given instanceof Uint8Array)) throw new Error(`“${path}” is a picture: await readPicture(path). Words in it can only be seen, not read by a command.`);
     if (PHOTOSHOP.test(path)) throw new Error('For the words in a Photoshop file use await openFile(path), then layer.text.');
-    const text = new TextDecoder().decode(given).replace(/^\ufeff/u, '');
+    const text = textOf(path, given);
+    if (text === null) throw new Error(noWords(path));
     texts.push(text);
     return text;
   };

@@ -299,7 +299,7 @@ it('hands photos over where numbers of four bytes can be read in place', () => {
 });
 
 it('tells of a given file what the app says, and of a result that nobody knows it yet', async () => {
-  const known = { bytes: 5, taken: null, width: 4, height: 2, kind: 'jpg' }, { fileFacts, savePicture } = makeCommands({ ...folder, facts: () => Promise.resolve(known) }).names as unknown as Names & { fileFacts(path: string): Promise<unknown> };
+  const known = { bytes: 5, width: 4, height: 2, kind: 'jpg' }, { fileFacts, savePicture } = makeCommands({ ...folder, facts: () => Promise.resolve(known) }).names as unknown as Names & { fileFacts(path: string): Promise<unknown> };
   expect(await fileFacts('B.jpg')).toEqual(known);
   savePicture(fill(4, 2, '#336699'), 'new.jpg');
   await expect(fileFacts('new.jpg')).rejects.toThrow('not known before');
