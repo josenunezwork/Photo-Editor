@@ -2,8 +2,8 @@
 import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
+import { isNamedForPerson } from './forPerson';
 import { printOf } from './handIn';
-import { isNamedForPerson } from './plainFiles';
 
 /** Its name says that it is not for the person: `_mask.png`, `tmp-1.png`, `rim_debug.png`, `view2.png`. */
 const SCRATCH = /^[._~]|(?:^|[^a-z])(?:tmp|temp|scratch|debug)(?:[^a-z]|$)|^views?[^a-z]*\.[a-z]+$/iu;
