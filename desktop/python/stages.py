@@ -1,6 +1,5 @@
 """What a program in stages needs of its process: the memory as it was before a stage, and what a stage left."""
 import ast
-import builtins
 import copy
 import io
 import types
@@ -14,45 +13,10 @@ SEEN, LEAST, MOST_NAMES = 480, 24, 60
 LOOKS = ('print', 'show')
 
 
-def _is_len(node):
-    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'len'
-
-
-def _is_short_by_left(line, have, want):
-    """Whether as many are missing as cg.each or cg.same left out, or fewer: the program counts what it was told it would not get."""
-    left = list(left_now())
-    if not 0 < want - have <= len(left):
-        return False
-    print(f'Line {line} counts {want}, and there are {have}: left out was {", ".join(left)}. It goes on without, and the note names what was left out. Do not assert that all came back.')
-    return True
-
-
-def read_cell(code, name):
-    """The cell, ready to run. An assert that only counts what came back does not throw away what is finished: that is so only in the open, for within the work on one photo it may count its pieces."""
-    tree = ast.parse(code, name)
-    for one in tree.body:
-        test = one.test if isinstance(one, ast.Assert) else None
-        if not isinstance(test, ast.Compare) or len(test.ops) != 1:
-            continue
-        have, want = test.left, test.comparators[0]
-        if isinstance(test.ops[0], (ast.Eq, ast.LtE)) and not _is_len(have):
-            have, want = want, have
-        elif not isinstance(test.ops[0], (ast.Eq, ast.GtE)):
-            continue
-        if _is_len(have):
-            call = ast.Call(ast.Name('_is_short_by_left', ast.Load()), [ast.Constant(one.lineno), copy.deepcopy(have), copy.deepcopy(want)], [])
-            one.test = ast.fix_missing_locations(ast.copy_location(ast.BoolOp(ast.Or(), [test, ast.copy_location(call, test)]), test))
-    return compile(tree, name, 'exec')
-
-
 def missing_said(error):
     """Of a program that stopped after photos were left out: that may be why."""
     left = list(left_now()) if isinstance(error, (AssertionError, LookupError, StopIteration)) else []
     return f'\nBefore this cg.each or cg.same had left out {", ".join(left)}: what came back is without {"it" if len(left) == 1 else "them"}. Do not assert that all came back, and look nothing up by such a name: they are in .left, and the note of cg.finish names them.' if left else ''
-
-
-# Not among the names of the program, which are copied and told.
-builtins._is_short_by_left = _is_short_by_left
 
 
 class Marks:

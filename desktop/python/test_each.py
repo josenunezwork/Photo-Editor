@@ -119,6 +119,18 @@ class Each(unittest.TestCase):
         self.assertRegex(fault.told()['why'], 'card.png was saved for a.png, c.png')
         self.assertRegex(self.handed_over(made)['note'], 'Left out: a.png: c.png was saved under the same name')
 
+    def test_a_list_that_all_photos_write_costs_none_of_them(self):
+        def work(one):
+            cg.save(one.img, f'card-{one.name}')
+            if one.name != 'c.png':
+                with open('list.csv', 'a') as file:
+                    file.write(one.name)
+            assert one.name != 'd.png', 'the sole is cut'
+            return [f'card-{one.name}', 'list.csv']
+        made = cg.each(PLAIN, work)
+        self.assertEqual([[one.name for one in made.left], [step for _, step in self.desk.steps if step.faults]], [['d.png'], []])
+        self.assertEqual(sorted(self.handed_over(made)['files']), ['card-a.png', 'card-b.png', 'card-c.png', 'list.csv'])
+
     def test_a_file_of_an_earlier_step_goes_out_only_as_that(self):
         first = cg.each(PLAIN, lambda one: cg.save(one.img, f'card-{one.name}') or f'card-{one.name}')
         def again(one):

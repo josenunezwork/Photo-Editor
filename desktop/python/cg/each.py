@@ -26,6 +26,10 @@ KEPT_BACK, SHARE = 0.15, 0.5
 """This much of the time of a cell stays for handing over what is finished. And so much of what is left one photo may take while others wait."""
 
 
+OF_ONE_PHOTO = ('.png', '.jpg', '.jpeg', '.webp', '.avif', '.heic', '.tif', '.tiff', '.gif', '.bmp', '.svg', '.psd', '.psb')
+"""A picture or a layered file is of one photo. A list, a text or settings may be written by all of them."""
+
+
 class OutOfTime(BaseException):
     """No `except Exception` of the program catches it."""
 
@@ -150,17 +154,24 @@ def _saved_since(before):
     return {path for path, mark in _files().items() if before.get(path) != mark}
 
 
+def _is_of_one(path):
+    return path.lower().endswith(OF_ONE_PHOTO)
+
+
 def _hold_back(paths, label, of_before=()):
     """What a stopped photo had saved is not finished, and a name that begins with a point goes to nobody. What a step `of_before` had finished comes back where the program still hands it over."""
+    held, of_others = [], set().union(*(saved for other, saved in _saved.items() if other != label))
     for path in paths:
-        if os.path.isfile(path):
+        if os.path.isfile(path) and (_is_of_one(path) or path not in of_others):
+            held.append(path)
             os.replace(path, aside := os.path.join(os.path.dirname(path), f'.unfinished-{os.path.basename(path)}'))
             hidden[path] = label, aside if path in of_before else None
+    return held
 
 
 def _written_over(since, gave):
     """{the photo whose result was written over: the file}. For the Mac two names that differ only in capitals are one file."""
-    return {gave[path.casefold()]: path for path in sorted(since) if path.casefold() in gave}
+    return {gave[path.casefold()]: path for path in sorted(since) if _is_of_one(path) and path.casefold() in gave}
 
 
 def _results(one, made, since):
@@ -208,7 +219,7 @@ def each(photos, work):
             with _ended_after(left if left is None or not turns.todo else left * SHARE):
                 given = work(one)
             since = _saved_since(files)
-            results = _results(one, given, since)
+            results = _results(one, given, since | {path for path in gave if not _is_of_one(path)})
         except link.Ended:
             if desk.said.pop('finished', None) is not None:
                 raise WrongCall('cg.finish stands behind cg.each and not in its work, or only the first photo would be handed over.') from None
@@ -217,9 +228,7 @@ def each(photos, work):
             vars(one).update(was)
             since, before = _saved_since(files), _saved.pop(one.label, set())
             over = _written_over(since, gave)
-            _hold_back(sorted(since), one.label)
-            _hold_back(sorted(before - since), one.label, before)
-            held = sorted(since | before)
+            held = sorted(_hold_back(sorted(since), one.label) + _hold_back(sorted(before - since), one.label, before))
             if desk:
                 del desk.steps[steps:]
             turns.stop(one.label, error, one._path)
@@ -245,6 +254,8 @@ def each(photos, work):
             if isinstance(result, Photo):
                 result.doubt = once_each(result.doubt, doubt)
                 of[result.label] = some[n].label
+            elif result in of and not _is_of_one(result):
+                continue
             else:
                 of[result] = some[n].label
             made.append(result)

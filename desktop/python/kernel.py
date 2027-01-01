@@ -205,7 +205,7 @@ def main():
         os.environ.pop('LD_LIBRARY_PATH', None)
         import cg
         from cg import link
-        from stages import Marks, missing_said, read_cell, what_is_left
+        from stages import Marks, missing_said, what_is_left
     except ImportError as gone:
         sys.exit(f'A part of the Python of Creative Gates is missing or damaged ({gone.name or "a library"}).')
 
@@ -238,7 +238,7 @@ def main():
         desk.is_open = True
         why, began = None, time.perf_counter()
         try:
-            exec(read_cell(code, name), room.__dict__)
+            exec(compile(code, name, 'exec'), room.__dict__)
         except (link.Ended, SystemExit):
             pass
         except BaseException as error:
