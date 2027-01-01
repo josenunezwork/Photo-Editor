@@ -155,8 +155,8 @@ describe('a folder that nobody answers for', () => {
     const ink = new Uint8Array(60 * 24 * 4); for (let i = 0; i < 60 * 24; i++) ink.set([20, 60, 160, 255], i * 4);
     const mark = await encodeReplacementMarkPng({ width: 60, height: 24, rgba: ink, corner: 'bottom-right', size: 0.28, inset: 0.02 });
     const { run } = await folder({ 'large.png': tileOn(240, 400), 'mid.png': tileOn(165, 400), 'small.png': tileOn(90, 400) }, { logos: { policy: 'replace', mark } });
-    const { rows: [large, mid, small], standsSmaller } = await run('out', { standSmaller: true, brandMarks: 'auto' });
-    const share = (standsSmaller as { othersFill: number }).othersFill;
+    const report = await run('out', { standSmaller: true, brandMarks: 'auto' }), { rows: [large, mid, small] } = report;
+    const share = (report as unknown as { readonly standsSmaller: { readonly othersFill: number } }).standsSmaller.othersFill;
     expect(large).toMatchObject({ verdict: 'pass' });
     expect(share).toBeLessThan(0.78);
     expect(mid).toMatchObject({ verdict: 'look', standsSmaller: { why: 'enlarged', fills: expect.closeTo(share, 2), asked: expect.closeTo(share, 2) } });
