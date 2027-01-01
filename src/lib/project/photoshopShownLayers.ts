@@ -3,6 +3,7 @@ import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 
+import { hasNonDefaultMaskProperties } from './photoshopMaskExport';
 import { exportPhotoshopPointText } from './photoshopTextExport';
 
 /** Draws a document made of one layer. */
@@ -62,33 +63,6 @@ export function drawShownPhotoshopLayer(document: Document, layer: Layer, draw: 
     pixels: cut(whole, box),
     mask: masked && coverage(cut(masked, box), cut(whole, box)),
   };
-}
-
-export function hasNonDefaultMaskProperties(maskProperties: Layer['maskProperties']): boolean {
-  if (!maskProperties) {
-    return false;
-  }
-
-  if (maskProperties.inverted === true) {
-    return true;
-  }
-
-  if (typeof maskProperties.feather === 'number' && Number.isFinite(maskProperties.feather) && maskProperties.feather > 1e-6) {
-    return true;
-  }
-
-  if (typeof maskProperties.density === 'number' && Number.isFinite(maskProperties.density) && maskProperties.density < 1 - 1e-6) {
-    return true;
-  }
-
-  const offset = maskProperties.offset;
-  return Boolean(
-    offset
-    && (
-      (Number.isFinite(offset.x) && Math.abs(offset.x) > 1e-6)
-      || (Number.isFinite(offset.y) && Math.abs(offset.y) > 1e-6)
-    ),
-  );
 }
 
 function paintedBox({ width, height, data }: ReadbackPixels): Frame | null {

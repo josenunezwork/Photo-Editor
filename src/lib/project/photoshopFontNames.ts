@@ -57,14 +57,28 @@ const FAMILIES: Readonly<Record<string, readonly [string, readonly string[]]>> =
   'Trebuchet MS': ['Trebuchet', ['MS', 'MS-Bold', 'MS-Italic', '-BoldItalic']],
   Verdana: ['Verdana', FOUR],
   Zapfino: ['Zapfino', ['']],
-  // Free fonts that shops use, by the names their makers gave them.
-  Inter: ['Inter', FOUR_NAMED],
-  Lato: ['Lato', FOUR_NAMED],
-  Montserrat: ['Montserrat', FOUR_NAMED],
-  'Open Sans': ['OpenSans', FOUR_NAMED],
-  Poppins: ['Poppins', FOUR_NAMED],
-  Roboto: ['Roboto', FOUR_NAMED],
 };
+
+const withItalics = (...cuts: readonly string[]) => cuts.flatMap((cut) => [`-${cut}`, cut === 'Regular' ? '-Italic' : `-${cut}Italic`]);
+const ALL_NINE = withItalics('Thin', 'ExtraLight', 'Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold', 'Black');
+
+/** Free fonts that shops use, by the names their makers gave them. Editions differ in their cuts, so only a cut that is here has a name. */
+const FREE_FAMILIES: typeof FAMILIES = {
+  Inter: ['Inter', ALL_NINE],
+  Lato: ['Lato', withItalics('Thin', 'Light', 'Regular', 'Bold', 'Black')],
+  Montserrat: ['Montserrat', ALL_NINE],
+  'Open Sans': ['OpenSans', withItalics('Light', 'Regular', 'SemiBold', 'Bold', 'ExtraBold')],
+  Poppins: ['Poppins', ALL_NINE],
+  Roboto: ['Roboto', withItalics('Thin', 'Light', 'Regular', 'Medium', 'Bold', 'Black')],
+};
+
+/**
+ * Cuts that Chromium does not draw for the weight they are named after: "Helvetica Neue" at 300 is its Thin, and no
+ * weight draws its Light. The number is the weight that does draw the cut. A file that asks for one keeps its own name
+ * as the family, which draws exactly that cut.
+ */
+const DRAWN_AT: Readonly<Record<string, number | null>> = Object.fromEntries(
+  ([['UltraLight', 100], ['Thin', 200], ['Light', null]] as const).flatMap(([cut, weight]) => [[`HelveticaNeue-${cut}`, weight], [`HelveticaNeue-${cut}Italic`, weight]]));
 
 /** Longer words first: "DemiBold" is not "Bold". */
 const WEIGHTS = [['ultralight', 200], ['extralight', 200], ['thin', 100], ['light', 300], ['medium', 500], ['semibold', 600], ['demibold', 600], ['extrablack', 950],
@@ -76,14 +90,22 @@ function cutOf(words: string): { readonly weight: number; readonly italic: boole
   return { weight: WEIGHTS.find(([word]) => cut.includes(word))?.[1] ?? 400, italic: /italic|oblique|ita$/u.test(cut) };
 }
 
-const FACES: readonly FamilyFace[] = Object.entries(FAMILIES).flatMap(([family, [name, cuts]]) => (
+const facesOf = (families: typeof FAMILIES): readonly FamilyFace[] => Object.entries(families).flatMap(([family, [name, cuts]]) => (
   cuts.map((cut) => ({ family, name: name + cut, ...cutOf(cut) }))));
+const FREE_FACES = facesOf(FREE_FAMILIES);
+const NAMED_FACES = facesOf(FAMILIES);
+/** The faces that a family and a weight lead to. */
+const FACES = NAMED_FACES.flatMap((face) => {
+  const weight = DRAWN_AT[face.name];
+  return weight === null ? [] : [weight === undefined ? face : { ...face, weight }];
+});
 
 /** A name as files have it: one word, and its cut after a hyphen. */
 const isFaceName = (name: string): boolean => /^[A-Za-z0-9]+-[A-Za-z0-9]+$/u.test(name) && !isGenericFontFamily(name);
 
+/** The family, weight and slant that draw a font of a file. Null where nothing but its own name is known to draw it. */
 export function photoshopFontFace(name: string): FamilyFace | null {
-  return FACES.find((face) => face.name === name) ?? null;
+  return Object.hasOwn(DRAWN_AT, name) ? null : [...NAMED_FACES, ...FREE_FACES].find((face) => face.name === name) ?? null;
 }
 
 /** How near a cut is to the weight that is asked for, in the order in which a browser chooses. */
@@ -109,6 +131,8 @@ export function photoshopFontFor(list: string, weight: number, italic: boolean):
   const installed = own.length > 0 ? own : getLocalFontSessionSnapshot().faces.flatMap((face) => (
     face.postscriptName && face.family.toLowerCase() === plain && !/condensed|narrow|expanded|extended/iu.test(face.style ?? '')
       ? [{ name: face.postscriptName, ...cutOf(face.style ?? '') }] : []));
+  const free = installed.length > 0 ? [] : FREE_FACES.filter((face) => face.family.toLowerCase() === plain);
+  if (free.length > 0) return free.find((face) => face.weight === weight && face.italic === italic) ?? null;
   // A text that came from a file may ask for its font by the name it had there.
   if (installed.length === 0) return photoshopFontFace(family) ?? (isFaceName(family) ? { name: family, ...cutOf(family) } : null);
   const slanted = installed.filter((face) => face.italic === italic);

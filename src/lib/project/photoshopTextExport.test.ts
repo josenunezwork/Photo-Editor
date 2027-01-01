@@ -1,4 +1,4 @@
-import { initializeCanvas, readPsd } from 'ag-psd';
+import { initializeCanvas, readPsd, writePsdUint8Array } from 'ag-psd';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
@@ -85,6 +85,8 @@ it.each([
   ['Text in Acme Grotesk', { fontFamily: '"Acme Grotesk", serif' }, {}],
   ['Text in system-ui', { fontFamily: 'system-ui, sans-serif' }, {}],
   ['Text that is turned, scaled or in perspective', {}, { rotation: 0.2 }],
+  ['Text whose mask is feathered, inverted or moved', {}, { hasMask: true, maskProperties: { feather: 12 } }],
+  ['Text in Lato', { fontFamily: 'Lato', fontWeight: 500 }, {}],
   ['Text that is cut off at the edge of its layer', { x: 500 }, {}],
 ] satisfies [string, Partial<TextContent>, Partial<Layer>][])('%s goes as its picture, and the export says so', (reason, text, layer) => {
   const { inFile, said } = saved(text, layer);
@@ -95,4 +97,25 @@ it.each([
 it('names the cut that a browser draws where the family lacks the one asked for', () => {
   expect([['Futura', 400], ['Futura', 700], ['Arial Black', 400], ['Georgia', 300], ['"Helvetica Neue"', 900], ['"Avenir Next"', 800]].map(([family, weight]) => photoshopFontFor(family as string, weight as number, false)?.name))
     .toEqual(['Futura-Medium', 'Futura-Bold', 'Arial-Black', 'Georgia', 'HelveticaNeue-Bold', 'AvenirNext-Heavy']);
+});
+
+it('names a cut of a free family only where there is one, and the cut that Chromium draws for a weight', () => {
+  const named = (family: string, weights: readonly number[]) => weights.map((weight) => photoshopFontFor(family, weight, false)?.name ?? null);
+  expect(named('Inter', [300, 500, 900])).toEqual(['Inter-Light', 'Inter-Medium', 'Inter-Black']);
+  expect(named('Roboto', [500, 600])).toEqual(['Roboto-Medium', null]);
+  expect(named('"Helvetica Neue"', [100, 200, 300, 400, 500])).toEqual(['HelveticaNeue-UltraLight', 'HelveticaNeue-Thin', 'HelveticaNeue-Thin', 'HelveticaNeue', 'HelveticaNeue-Medium']);
+});
+
+it.each([
+  ['BodoniSvtyTwoITCTT-BookIta', 'Bodoni 72', 400, true],
+  ['Inter-SemiBold', 'Inter', 600, false],
+  // No weight of "Helvetica Neue" draws this one in Chromium; its own name does.
+  ['HelveticaNeue-Light', 'HelveticaNeue-Light', 400, false],
+  ['HelveticaNeue-ThinItalic', 'HelveticaNeue-ThinItalic', 400, true],
+])('%s opens as the font that it is, and is written as it', (name, family, fontWeight, italic) => {
+  const file = writePsdUint8Array({ width: 200, height: 100, children: [{ name: 'Title', left: 10, top: 10, imageData: { width: 120, height: 50, data: new Uint8Array(120 * 50 * 4).fill(255) },
+    text: { text: 'Linen', transform: [1, 0, 0, 1, 10, 50], style: { font: { name }, fontSize: 40, autoLeading: false, leading: 48 } } }] }, { noBackground: true });
+  const text = parsePhotoshopBuffer(file).document.layers[0]!.text!;
+  expect([text.fontFamily.replaceAll('"', '').split(',')[0], text.fontWeight, text.italic]).toEqual([family, fontWeight, italic]);
+  expect(photoshopFontFor(text.fontFamily, text.fontWeight!, text.italic)?.name).toBe(name);
 });
