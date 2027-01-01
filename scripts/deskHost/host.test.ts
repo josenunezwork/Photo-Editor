@@ -164,8 +164,14 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
       // Its process is there and has not said yet that it is ready: whoever started it cannot end it before that, and then runs the cell.
       if (when === 'starts') await until(() => pythons(host).length > 0);
       if (when === 'works') await inLoop(host, 'stopped', job);
-      expect(await host.door.call('stop', { id: waits.id })).toMatchObject({ ok: true });
-      expect(await host.door.call('stop', { id: job.id })).toMatchObject({ ok: true });
+      // The bare word, without the door, which ends them from outside as well.
+      const stop = ({ id }: DeskJob): Promise<unknown> => new Promise((done) => {
+        const n = Number.parseInt(id, 16) + 1e6, hear = (message: unknown): void => { const { is, n: of, reply } = message as { readonly is: string; readonly n?: number; readonly reply?: unknown }; if (is === 'reply' && of === n) { host.child.off('message', hear); done(reply); } };
+        host.child.on('message', hear);
+        host.child.send({ is: 'call', n, call: 'stop', given: { id } });
+      });
+      expect(await stop(waits)).toMatchObject({ ok: true });
+      expect(await stop(job)).toMatchObject({ ok: true });
       expect(pythons(host), when).toEqual([]);
       for (const one of [job, waits]) expect((await read(host, one)).at(-1), when).toMatchObject({ is: 'stopped', by: 'person' });
     }
@@ -187,6 +193,16 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     await host.door.call('stop', { id: late.id });
     await new Promise((done) => { setTimeout(done, 800); });
     expect(execFileSync('/bin/ps', ['-axo', 'ppid=,command='], { encoding: 'utf8' }).split('\n').filter((line) => line.trim().startsWith(`${host.child.pid!.toString()} `))).toEqual([]);
+    // The same where the app goes: its Python does not wait for the tool either, and the job is broken off.
+    const left = program("cg.find(cg.open('cup.jpg'), 'busy')\nwhile True: pass");
+    await begin(host, left);
+    await until(() => (host.rows.get(left.id) ?? []).some((row) => row.is === 'tool'));
+    const [other] = pythons(host) as [number];
+    host.door.end();
+    await until(() => !isAlive(other));
+    expect(host.child.exitCode).toBe(null);
+    expect(await host.gone).toBe(0);
+    expect((await start('busy').door.ready).cutOff).toEqual([left]);
   });
 
   it('holds a result against its photo whatever the photo is called', async () => {
