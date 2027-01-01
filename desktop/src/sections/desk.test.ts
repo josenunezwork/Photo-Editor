@@ -52,7 +52,7 @@ const { appendFileSync, readFileSync, writeFileSync } = require('node:fs'), { jo
 const mode = readFileSync(join(__dirname, 'mode'), 'utf8'), args = process.argv.slice(2), after = (name) => args[args.indexOf(name) + 1], model = after('--model');
 appendFileSync(join(__dirname, 'asked.jsonl'), JSON.stringify({ at: Date.now(), model, effort: after('--effort'), page: after('--system-prompt'), env: Object.keys(process.env), content: JSON.parse(readFileSync(0, 'utf8')).message.content }) + '\\n');
 if (mode === 'hang') { process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1000); writeFileSync(join(__dirname, 'pid'), String(process.pid)); }
-else if (mode === 'writes') console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: model.includes('haiku') ? '{"answers": [{"q": "wish", "see": "All there.", "grade": "fine"}]}' : readFileSync(join(__dirname, 'program'), 'utf8') }));
+else if (mode === 'writes') console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: after('--effort') === 'low' ? '{"answers": [{"q": "wish", "see": "All there.", "grade": "fine"}]}' : readFileSync(join(__dirname, 'program'), 'utf8') }));
 else if (mode === 'fail' || (mode === 'no opus' && model.includes('opus'))) process.exit(1);
 else setTimeout(() => console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'From ' + model })), mode === 'slow' ? 300 : 0);`;
 
@@ -276,7 +276,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       expect([end.is, end.end, end.note, rows.filter(({ is }) => is === 'started').length]).toEqual(['ended', 'done', 'It is red.', 1]);
       expect(readFileSync(join(one.folder, 'desk', job.id, file!.file)).subarray(1, 4).toString('latin1')).toBe('PNG');
       const [write, ...looks] = asked();
-      expect([write!.model, looks.map(({ model }) => model), write!.page.includes('cg.finish'), write!.content.map(({ type }) => type)]).toEqual(['claude-opus-5-6', ['claude-haiku-5-5', 'claude-haiku-5-5'], true, ['text', 'image', 'text']]);
+      expect([write!.model, looks.map(({ model }) => model), write!.page.includes('cg.finish'), write!.content.map(({ type }) => type)]).toEqual(['claude-sonnet-5-6', ['claude-sonnet-5-6', 'claude-sonnet-5-6'], true, ['text', 'image', 'text']]);
       expect(pythonsOf(one)).toEqual([]);
     });
 
@@ -321,7 +321,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
   });
 
   describe('questions to Claude', () => {
-    const HARD = 'Take the sticker off the blue box', EASY = 'Make it 800 px wide', question = (to: 'writer' | 'eye', ...said: readonly string[]): object => ({ to, about: 'program', page: PAGE, said }), WRITE = question('writer', 'Write.');
+    const HARD = 'Take the sticker off the blue box', question = (to: 'writer' | 'eye', ...said: readonly string[]): object => ({ to, about: 'program', page: PAGE, said }), WRITE = question('writer', 'Write.'), ON_TOP = { ...WRITE, step: 'opus' };
     const wish = async (one: App, questions: readonly object[], more: Partial<WishJob> = {}): Promise<DeskJob> => {
       const job: DeskJob = { is: 'wish', id: id(), wish: HARD, photos: ['box.jpg'], way: 'plan', pays: more.way === 'key' ? 'key' : 'plan', mostUsd: 0, ...more };
       mkdirSync(join(one.folder, 'desk'), { recursive: true });
@@ -333,24 +333,25 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
     const heardBy = async (one: App, job: DeskJob): Promise<readonly Heard[]> => JSON.parse((await read(one, job)).at(-1)!.note as string) as readonly Heard[];
     const heard = async (questions: readonly object[], more: Partial<WishJob> = {}, one = app(asking), areTogether = false): Promise<readonly Heard[]> => heardBy(one, await wish(one, areTogether ? [questions] as never : questions, more));
 
-    it('on a known plan what is hard goes to the strongest model, all else and every look to the others, with the page, the words and no key', async () => {
+    it('Sonnet begins and looks, also where the wish is hard, and Opus answers only what its own step asks: with the page, the words and no key', async () => {
       vi.stubEnv('ANTHROPIC_API_KEY', KEY);
-      expect(await heard([question('writer', `The wish:\n${HARD}`), question('eye', 'Look.')])).toEqual([{ text: 'From claude-opus-5-6', usd: 0, by: 'lead' }, { text: 'From claude-haiku-5-5', usd: 0, by: 'small' }]);
-      expect(await heard([WRITE], { wish: EASY })).toMatchObject([{ text: 'From claude-sonnet-5-6', by: 'large' }]);
-      expect(asked()[0]).toMatchObject({ page: PAGE, effort: 'medium', content: [{ type: 'text', text: `The wish:\n${HARD}` }] });
+      expect(await heard([question('writer', `The wish:\n${HARD}`), question('eye', 'Look.'), ON_TOP, WRITE])).toEqual([{ text: 'From claude-sonnet-5-6', usd: 0, by: 'large' }, { text: 'From claude-sonnet-5-6', usd: 0, by: 'large' }, { text: 'From claude-opus-5-6', usd: 0, by: 'lead' }, { text: 'From claude-sonnet-5-6', usd: 0, by: 'large' }]);
+      expect(asked().map(({ effort }) => effort)).toEqual(['medium', 'low', 'medium', 'medium']);
+      expect(asked()[0]).toMatchObject({ page: PAGE, content: [{ type: 'text', text: `The wish:\n${HARD}` }] });
       expect(asked().flatMap(({ env }) => env)).not.toContain('ANTHROPIC_API_KEY');
     });
 
-    it('goes on with the usual model where the strongest gives no answer, and does not ask that one again', async () => {
+    it('no other model answers in the place of the one that was asked', async () => {
       does('no opus');
-      expect(await heard([WRITE, WRITE])).toMatchObject([{ by: 'large' }, { by: 'large' }]);
-      expect(asked().map(({ model }) => model)).toEqual(['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-sonnet-5-6']);
+      expect(await heard([ON_TOP, WRITE])).toMatchObject([{ why: expect.stringContaining('No answer came.') as string }, { by: 'large' }]);
+      expect(asked().map(({ model }) => model)).toEqual(['claude-opus-5-6', 'claude-sonnet-5-6']);
     });
 
-    it.each(['billed', undefined] as const)('where the sign-in is %s it never asks the strongest, takes no amount, and says that a question without an answer may have cost something', async (paidBy) => {
+    it.each(['billed', undefined] as const)('where the sign-in is %s it never asks Opus, takes no amount, and says that a question without an answer may have cost something', async (paidBy) => {
       signIn = { installed: true, signedIn: 'yes', ...(paidBy ? { paidBy } : {}) };
       const pays = paidBy ?? 'unknown';
-      expect(await heard([WRITE], { pays })).toMatchObject([{ text: 'From claude-sonnet-5-6', by: 'large' }]);
+      expect(await heard([WRITE, ON_TOP], { pays })).toMatchObject([{ text: 'From claude-sonnet-5-6', by: 'large' }, { why: 'Claude Opus is asked only where a Claude plan pays, so this question was not sent.' }]);
+      expect(asked()).toHaveLength(1);
       does('fail');
       expect(await heard([WRITE], { pays })).toEqual([{ why: expect.stringMatching(/No answer came.*may still have cost something/u) as string, usd: 0 }]);
       const before = asked().length;
@@ -373,19 +374,19 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
 
     it('a sign-in that changes while questions wait for their turn holds back those that wait', async () => {
       does('slow');
-      const one = app(asking), job = await wish(one, [Array.from({ length: 4 }, () => WRITE)] as never, { wish: EASY });
+      const one = app(asking), job = await wish(one, [Array.from({ length: 4 }, () => WRITE)] as never);
       await until(() => asked().length === 2);
       signIn = { installed: true, signedIn: 'yes', paidBy: 'billed' };
       const all = await heardBy(one, job);
       expect([all.filter(({ text }) => text).length, all.filter(({ why }) => why === `${OTHER_SIGN_IN_LATER}.`).length, asked().length]).toEqual([2, 2, 2]);
     });
 
-    it('a sign-in that changes while the strongest model fails keeps the question from the usual one', async () => {
-      does('no opus');
+    it('a sign-in that changes between Sonnet and Opus keeps the question from Opus', async () => {
       let looks = 0;
+      // The second look at the first question, which Sonnet then answers.
       onSignIn = () => { looks += 1; if (looks === 2) signIn = { installed: true, signedIn: 'yes', paidBy: 'billed' }; };
-      expect(await heard([WRITE])).toMatchObject([{ why: `${OTHER_SIGN_IN_LATER}.` }]);
-      expect(asked().map(({ model }) => model)).toEqual(['claude-opus-5-6']);
+      expect(await heard([WRITE, ON_TOP])).toMatchObject([{ by: 'large' }, { why: `${OTHER_SIGN_IN_LATER}.` }]);
+      expect(asked().map(({ model }) => model)).toEqual(['claude-sonnet-5-6']);
     });
 
     it('a claude that is signed out is not asked', async () => {
@@ -396,7 +397,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
 
     it('four questions at once are all answered, two at a time', async () => {
       does('slow');
-      expect((await heard(Array.from({ length: 4 }, () => WRITE), { wish: EASY }, app(asking), true)).map(({ text }) => text)).toEqual(Array.from({ length: 4 }, () => 'From claude-sonnet-5-6'));
+      expect((await heard(Array.from({ length: 4 }, () => WRITE), {}, app(asking), true)).map(({ text }) => text)).toEqual(Array.from({ length: 4 }, () => 'From claude-sonnet-5-6'));
       const times = asked().map(({ at }) => at).sort((a, b) => a - b);
       expect([times.length, times[2]! - times[0]! > 250]).toEqual([4, true]);
     });

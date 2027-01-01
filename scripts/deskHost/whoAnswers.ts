@@ -1,10 +1,9 @@
 /**
- * Who answers a question of the Python desk, and what the person reads where nobody does. The rules are the app's own, those of every other wish: the strongest
- * model only for what is hard, and only where the app knows that a Claude plan pays (askDesk/whoLeads.ts, program/writeProgram.ts); with a key only a model
- * that has a price (askWay/askWay.ts).
+ * Who answers a question of the Python desk, and what the person reads where nobody does. The order is the one of the ladder (desktop/scripts/pydesk/ladder.ts) as it
+ * goes with `--start sonnet --looker sonnet`: Sonnet writes and looks, and Opus answers only a question that the step of Opus asks, and only where the app knows
+ * that a Claude plan pays. None takes the place of another. With a key only a model that has a price is asked (askWay/askWay.ts).
  */
 import { moneyText } from '@/lib/automation/askFace/moneyText';
-import { isHardWish, openStrongest, strongestFirst, type Strongest } from '@/lib/automation/askDesk/whoLeads';
 import { isKeyModel, KEY_TROUBLE_COPY, type KeyModel } from '@/lib/automation/askWay/askWay';
 import { OTHER_SIGN_IN, OTHER_SIGN_IN_LATER, SIGN_IN_COPY, SIGN_IN_MAY_HAVE_COST, unlessPlan, type SignIn } from '@/lib/automation/askWay/signIn';
 import { usedUpWords } from '@/lib/automation/askWay/usedUp';
@@ -13,25 +12,26 @@ import { gearOf } from '@/lib/automation/program/writerGears';
 import type { DeskWishJob, DesktopAccountCli, DesktopAskWayAnswer, DesktopErrorCode } from '@/lib/platform/host/desktopBridgeContract';
 
 import { QUESTIONS_A_WISH } from '../../desktop/scripts/pydesk/deskLimits';
-import type { ModelAnswer } from './hostWire';
+import type { ModelAnswer, SentQuestion } from './hostWire';
 import { TOO_MANY_QUESTIONS } from './questionCount';
 
 /** No answer, in words for the person. `usd`: what it may have cost all the same, where that is known. */
 export class NoDeskAnswer extends Error { constructor(says: string, readonly usd = 0) { super(says); this.name = 'NoDeskAnswer'; } }
 
 export interface AskedOf<Model extends string = string> { readonly model: Model; readonly effort: 'low' | 'medium' }
-const EYE = { model: 'claude-haiku-5-5', effort: 'low' } as const satisfies AskedOf<KeyModel>, /** It writes whole programs. */ WRITER_EFFORT = 'medium';
+const LOOK_EFFORT = 'low', /** It writes whole programs. */ WRITER_EFFORT = 'medium', /** With a key. */ EYE = { model: 'claude-haiku-5-5', effort: LOOK_EFFORT } as const satisfies AskedOf<KeyModel>;
 
 const COPY = {
   none: 'The claude command is not on this Mac, so nothing was sent. Install Claude Code and sign in, or add an API key under Power in Preferences.',
   out: 'The claude command is not signed in, so nothing was sent. Run claude and sign in, or add an API key under Power in Preferences.',
   notHeld: (pays: string) => `${pays} So the amount that was agreed to could not be kept, and nothing was sent.`,
+  topOnPlan: 'Claude Opus is asked only where a Claude plan pays, so this question was not sent.',
   upTo: (usd: number) => `It may still have cost up to ${moneyText(usd)} on your API key.`,
 } as const;
 
-/** What one wish knows from question to question. `sent`: how often something of it went to Claude, which is twice for a question that the strongest model left open. */
-export interface WishSoFar { readonly strongest: Strongest; asked: number; sent: number }
-export const openWish = (): WishSoFar => ({ strongest: openStrongest(() => undefined), asked: 0, sent: 0 });
+/** What one wish knows from question to question. `sent`: how many of its questions went to Claude. */
+export interface WishSoFar { asked: number; sent: number }
+export const openWish = (): WishSoFar => ({ asked: 0, sent: 0 });
 
 type Account = Pick<DesktopAccountCli, 'installed' | 'paidBy' | 'signedIn'>;
 export const isAsSaid = ({ pays }: Pick<DeskWishJob, 'pays'>, { paidBy }: Account): boolean => pays === (paidBy === 'plan' ? paidBy : unlessPlan(paidBy));
@@ -50,22 +50,17 @@ export function countQuestion(so: WishSoFar): void {
 }
 
 /** `send` throws an error with a code of the bridge. */
-export async function answerBySignIn({ paidBy, so, to, wish }: { readonly to: 'writer' | 'eye'; readonly wish: string; readonly paidBy: SignIn | undefined; readonly so: WishSoFar }, send: (asked: AskedOf, signal: AbortSignal) => Promise<string>, signal: AbortSignal): Promise<ModelAnswer> {
-  const sent = (asked: AskedOf): Promise<string> => send(asked, signal).catch((error: unknown) => { throw error instanceof NoDeskAnswer ? error : asWriterError(error); });
+export async function answerBySignIn({ paidBy, step = 'sonnet', to }: Pick<SentQuestion, 'step' | 'to'> & { readonly paidBy: SignIn | undefined }, send: (asked: AskedOf, signal: AbortSignal) => Promise<string>, signal: AbortSignal): Promise<ModelAnswer> {
+  const isTop = step === 'opus', model = isTop ? nextOf({ id: 'claude', ...(paidBy ? { paidBy } : {}) })?.model : gearOf('claude').model;
+  if (!model) throw new NoDeskAnswer(COPY.topOnPlan);
   try {
-    if (to === 'eye') return { text: await sent(EYE), usd: 0, by: 'small' };
-    const usual = gearOf('claude').model!, strongest = nextOf({ id: 'claude', ...(paidBy ? { paidBy } : {}) })?.model;
-    let by: ModelAnswer['by'] = 'large';
-    const write: Parameters<typeof strongestFirst>[0] = async (_prompt, _pictures, who) => { const isLed = who === 'large' && strongest !== undefined, text = await sent({ model: isLed ? strongest : usual, effort: WRITER_EFFORT }); by = isLed ? 'lead' : 'large'; return text; };
-    const text = await (strongest !== undefined && isHardWish(wish) ? strongestFirst(write, so.strongest)('', [], 'large', signal) : write('', [], 'small', signal));
-    return { text, usd: 0, by };
+    return { text: await send({ model, effort: to === 'eye' ? LOOK_EFFORT : WRITER_EFFORT }, signal), usd: 0, by: isTop ? 'lead' : 'large' };
   } catch (error) {
     signal.throwIfAborted();
-    if (error instanceof NoDeskAnswer) throw error;
-    throw new NoDeskAnswer(signInTrouble(error, paidBy));
+    throw error instanceof NoDeskAnswer ? error : new NoDeskAnswer(signInTrouble(asWriterError(error), paidBy));
   }
 }
-/** What the command's own section says, in the words in which the rule for the strongest model knows it. */
+/** What the command's own section says, as the words for the person know it. */
 const CODES: { readonly [C in DesktopErrorCode]?: WriterTrouble } = { timeout: 'timeout', offline: 'offline', 'plan-used-up': 'plan-used-up', 'too-large': 'too-long' };
 function asWriterError(error: unknown): WriterError { const { desktopCode, until } = error as { readonly desktopCode?: DesktopErrorCode; readonly until?: number }; return new WriterError((desktopCode && CODES[desktopCode]) ?? 'failed', undefined, until); }
 function signInTrouble(error: unknown, paidBy: SignIn | undefined): string {

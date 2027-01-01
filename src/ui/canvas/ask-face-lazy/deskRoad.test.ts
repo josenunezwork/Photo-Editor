@@ -404,6 +404,12 @@ it('a start that fails says that nothing was sent, and a Mac without the desk sa
   expect(await deskRoad(handOver).sends(null, signal())).toEqual({ cannot: expect.stringContaining('lock') as string });
 });
 
+it.each([['claude', 'plan', 'Claude Sonnet does the work and looks at the result. Claude Opus goes on only where that is not enough.'], ['claude', 'billed', 'Claude Sonnet does the work and looks at the result.'], ['claude-key', undefined, 'Claude Sonnet does the work, and Claude Haiku looks at the result.']] as const)('the card names who does the work: %s, %s', async (by, paidBy, who) => {
+  Object.assign(desk, { by, paidBy });
+  const sends = await deskRoad(handOver).sends(null, signal()) as AskSends;
+  expect([sends.short(true).endsWith(`. ${who}`), sends.full(true).split('\n').includes(who)]).toEqual([true, true]);
+});
+
 it('what stands before Send is made of the list, and the small pictures cannot be kept back', async () => {
   const sends = await deskRoad(handOver).sends(null, signal()) as AskSends;
   expect([sends.pays, sends.short(true), sends.needsPictures]).toEqual(['Claude plan', expect.stringContaining('small pictures of your photo') as string, true]);

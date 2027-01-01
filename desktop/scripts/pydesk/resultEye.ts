@@ -13,7 +13,7 @@ import { openPyDesk, type CellResult, type PyDesk } from './pyDesk';
 
 /** Words, and pictures as JPEG files, in the order they are said. */
 export type Said = string | { readonly jpeg: string };
-export interface Question { readonly to: 'writer' | 'eye'; readonly about: 'program' | 'goOn' | 'crash' | 'redo' | 'look' | 'compare'; readonly page: string; readonly said: readonly Said[] }
+export interface Question { readonly to: 'writer' | 'eye'; readonly about: 'program' | 'goOn' | 'crash' | 'redo' | 'look' | 'compare'; readonly page: string; readonly said: readonly Said[]; /** The step of the ladder that asks. Missing: the one that begins. */ readonly step?: 'sonnet' | 'opus' }
 /** Throws where no answer comes. */
 export type AskModel = (question: Question, signal: AbortSignal) => Promise<{ readonly text: string; readonly usd: number; /** Which model it was, where that is known. */ readonly by?: 'small' | 'large' | 'lead' }>;
 
