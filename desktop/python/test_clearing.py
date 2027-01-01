@@ -59,7 +59,7 @@ def near(place, by):
 
 
 class App:
-    """Fills what is marked and 4 pixels around it with `ground`, and leaves the rest of the picture that it gets as it is. `ways`: what it does otherwise, as picture, mask -> (picture, what speaks against it);
+    """Fills what is marked and 4 pixels around it with `ground`, and leaves the rest of the picture that it gets as it is. `ways`: what it does otherwise, as picture, mask -> (picture, what speaks against it), `even` for the one that goes on around a place on even ground;
     `judge`: what it has against a picture that somebody else filled. There is no fill model on this Mac."""
 
     def __init__(self, ground, **ways):
@@ -72,11 +72,13 @@ class App:
         way, (photo, cover) = args['way'], given
         self.asked.append(way)
         mask = np.ascontiguousarray(cover).reshape(HIGH, -1)[:, :WIDE] / 255
+        is_even = way == 'around' and 'even' in self.ways
+        way = 'even' if is_even else way
         made = self.ways[way](photo, mask) if way in self.ways else (np.where(near(mask, 4)[..., None], self.ground, photo), None) if way == 'exact' else None
         if made is None:
-            return {'ok': True, 'value': {'isFilled': False, 'against': None, 'larger': 'here'}}, []
+            return {'ok': True, 'value': {'isFilled': False, 'isEven': False, 'against': None, 'larger': 'here'}}, []
         picture, against = made
-        return {'ok': True, 'value': {'isFilled': True, 'against': against, 'larger': 'here'}}, [np.ascontiguousarray(picture).tobytes()]
+        return {'ok': True, 'value': {'isFilled': True, 'isEven': is_even, 'against': against, 'larger': 'here'}}, [np.ascontiguousarray(picture).tobytes()]
 
 
 def only_light(photo, mask):

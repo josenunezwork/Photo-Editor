@@ -98,24 +98,23 @@ class _Place:
     def _ways(self):
         """On even ground the kit's own way, which takes a soft shadow along; on any other the app's chain, which knows soft shadows, too. It is believed only where the ground that it lit had lain in one.
         Any other shadow stays and is told: what is dark beside a thing may be another thing, and only who marked the one can say."""
-        even = self._filled('even', self.img)
-        if even:
+        out, said = self._filled('around', self.img) or (None, {})
+        if said.get('isEven'):
             # Its way with a soft shadow goes over the ground beside anything, a flat mark, too.
-            if self._is_lit_beside(even[0]):
-                self.ground = np.where(self.rim[..., None], self.img, even[0])
-            yield self._seen(self._cut_to_rim(even[0], self.ground), even[1], '')
+            if self._is_lit_beside(out):
+                self.ground = np.where(self.rim[..., None], self.img, out)
+            yield self._seen(self._cut_to_rim(out, self.ground), said, '')
             return
-        around = self._filled('around', self.img)
-        if around and shades.was_missing(self.img, around[0], self.mask):
-            lit = self._only_beside(around[0])
+        if said and shades.was_missing(self.img, out, self.mask):
+            lit = self._only_beside(out)
             # Filled as it is marked it would be filled out of its shadow.
             self.ground = np.where(self.rim[..., None], self.img, lit)
-            yield self._seen(lit, around[1], f'{AROUND} {WITH_SHADOW}')
+            yield self._seen(lit, said, f'{AROUND} {WITH_SHADOW}')
             exact = self._filled('exact', self.ground)
             yield exact and self._seen(*exact, f'{AROUND} {WITH_SHADOW}')
             return
-        if around:
-            yield self._seen(self._cut_to_rim(around[0], self.img), around[1], AROUND)
+        if said:
+            yield self._seen(self._cut_to_rim(out, self.img), said, AROUND)
         yield from self._as_marked()
 
     def _as_marked(self):

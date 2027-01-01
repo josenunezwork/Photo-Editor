@@ -15,10 +15,10 @@ class Model(Clears):
         photo, patch, worse = standing(BOARDS, DISC), dimmed(BOARDS, whole, 0.12), colored(np.full((HIGH, WIDE), 70.0))
         first = {'around': lambda photo, mask: (np.where(near(mask, 4)[..., None], patch, photo), None)}
         good, asked, given = self.drawn(photo, DISC, BOARDS, BOARDS, **first)
-        self.assertEqual((good.ok, asked, len(given), good.why), (True, ['even', 'around'], 1, clearing.DREW))
+        self.assertEqual((good.ok, asked, len(given), good.why), (True, ['around'], 1, clearing.DREW))
         np.testing.assert_array_equal(good, BOARDS)
         # Where both show the other ways are tried, too, and the best one stands, and says so.
-        every = ['even', 'around', 'light', 'exact']
+        every = ['around', 'light', 'exact']
         for made, is_drawn in ((worse, False), (dimmed(BOARDS, whole, 0.07), True)):
             both, asked, _ = self.drawn(photo, DISC, BOARDS, made, exact=first['around'], **first)
             self.assertEqual((both.ok, asked, clearing.DREW in both.why), (False, every, is_drawn), both.why)
@@ -41,9 +41,9 @@ class Model(Clears):
             self.assertEqual((judged.ok, judged.why), (not said, f'{clearing.DREW} {why[0].upper()}{why[1:]}.{said}'))
         # Without that model the other ways follow, and where the first is fine it is not asked.
         rest, asked = self.cleared(photo, DISC, BOARDS, **first)
-        self.assertEqual((rest.ok, asked), (True, ['even', 'around', 'light', 'exact']))
+        self.assertEqual((rest.ok, asked), (True, ['around', 'light', 'exact']))
         fine, asked, given = self.drawn(photo, DISC, BOARDS, worse, around=lambda photo, mask: (BOARDS, None))
-        self.assertEqual((fine.ok, asked, given), (True, ['even', 'around'], []))
+        self.assertEqual((fine.ok, asked, given), (True, ['around'], []))
 
     def test_on_plain_ground_no_model_is_asked_and_under_a_line_on_any_other_it_is(self):
         # There a model draws the shadow beside the thing on into its place.
@@ -51,14 +51,14 @@ class Model(Clears):
         shows = lambda photo, mask: (np.where(near(mask, 4)[..., None], dimmed(plain, np.ones((HIGH, WIDE)), 0.12), photo), None)
         for way in ('even', 'around', 'light'):
             made, asked, given = self.drawn(standing(plain, DISC), DISC, plain, plain, shadow=way != 'light', exact=shows, **{'light': shows, way: shows})
-            self.assertEqual((made.ok, way in asked, given), (False, True, []))
+            self.assertEqual((made.ok, ('around' if way == 'even' else way) in asked, given), (False, True, []))
         # Where a pole stood the kit lays the light of any ground, and here joints end at it.
         pole = (np.abs(XS - 200) < 7).astype(np.float32)
         joints, blank = (colored(tone + grain(3, 1.4)) for tone in (np.where(YS % 40 < 3, 50, 160), np.full((HIGH, WIDE), 160)))
         for shadow in (True, False):
             light = {way: lambda photo, mask: (np.where(near(mask, 4)[..., None], blank, photo), None) for way in ('even', 'light')}
             made, asked, given = self.drawn(standing(joints, pole), pole, joints, joints, shadow=shadow, **light)
-            self.assertEqual((made.ok, asked, len(given)), (True, ['even' if shadow else 'light'], 1), made.why)
+            self.assertEqual((made.ok, asked, len(given)), (True, ['around' if shadow else 'light'], 1), made.why)
 
     def test_a_sky_over_trees_is_no_plain_ground_though_most_of_it_is_calm(self):
         tops = np.max([height - 5 * np.abs(XS[0] - x) for x, height in zip(range(0, WIDE, 9), np.random.default_rng(1).uniform(20, 75, WIDE))], axis=0)
@@ -86,7 +86,7 @@ class Model(Clears):
         self.assertRegex(made.why, r'^A long edge of the ground breaks off in the filled place at \(\d+')
         self.assertEqual((made.ok, made.changed[~near(DISC, 4)].any()), (False, False))
         made, asked, _ = self.drawn(photo, DISC, blank, wall, even=even)
-        self.assertEqual((made.ok, asked, made.why), (True, ['even'], clearing.DREW))
+        self.assertEqual((made.ok, asked, made.why), (True, ['around'], clearing.DREW))
         np.testing.assert_array_equal(made, wall)
 
     def test_the_model_gets_the_ground_in_the_light_that_it_got_back(self):
@@ -96,7 +96,7 @@ class Model(Clears):
         # On this ground a soft shadow is seen best, and no model would be asked.
         with mock.patch.object(clearing, 'is_plain', lambda img, mask: False):
             made, asked, (given,) = self.drawn(photo, DISC, plain, plain, around=lambda photo, mask: (patch, None))
-        self.assertEqual((made.ok, asked, made.why), (True, ['even', 'around'], f'{clearing.DREW} {clearing.WITH_SHADOW}'))
+        self.assertEqual((made.ok, asked, made.why), (True, ['around'], f'{clearing.DREW} {clearing.WITH_SHADOW}'))
         np.testing.assert_allclose(given[~near(DISC, 4)].astype(int), plain[~near(DISC, 4)], atol=1)
         np.testing.assert_array_equal(given[near(DISC, 4)], photo[near(DISC, 4)])
 

@@ -124,7 +124,7 @@ class Ground(unittest.TestCase):
     def test_a_way_whose_place_shows_as_a_faint_box_is_passed_over_for_one_that_does_not(self):
         around = lambda photo, mask: (np.where(near(mask, 4)[..., None], lighter(WATER, 6), photo), None)
         made, asked = cleared(standing(WATER, THING), WATER, around=around)
-        self.assertEqual((made.ok, asked), (True, ['even', 'around', 'light', 'exact']), made.why)
+        self.assertEqual((made.ok, asked), (True, ['around', 'light', 'exact']), made.why)
         np.testing.assert_array_equal(made, WATER)
         # Where no way is better it is given, and told with its place.
         made, _ = cleared(standing(WATER, THING), WATER, around=around, exact=lambda photo, mask: (np.where(near(mask, 4)[..., None], lighter(WATER, 9), photo), None))

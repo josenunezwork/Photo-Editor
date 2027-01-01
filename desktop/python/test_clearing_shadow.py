@@ -57,12 +57,12 @@ class Shadow(Clears):
         photo = standing(dimmed(plain, soft, 0.35), DISC)
         made, asked = self.cleared(photo, DISC, plain, around=lambda photo, mask: (plain, None))
         beside = (soft > 0.3) & ~near(DISC, 4)
-        self.assertEqual((made.ok, asked), (True, ['even', 'around']), made.why)
+        self.assertEqual((made.ok, asked), (True, ['around']), made.why)
         self.assertLess(self.unlike(made, plain, beside), 0.3 * self.unlike(photo, plain, beside))
         # Where its filling shows, the place is filled again out of that lit ground, and never out of the shadow.
         patch = np.where(near(DISC, 4)[..., None], dimmed(plain, np.ones((HIGH, WIDE)), 0.2), plain)
         again, asked = self.cleared(photo, DISC, plain, around=lambda photo, mask: (patch, None))
-        self.assertEqual((again.ok, asked), (True, ['even', 'around', 'exact']), again.why)
+        self.assertEqual((again.ok, asked), (True, ['around', 'exact']), again.why)
         # A change by a single step is no light.
         np.testing.assert_allclose(np.asarray(again).astype(int), plain, atol=1)
 
@@ -73,7 +73,7 @@ class Shadow(Clears):
             with self.subTest(thing=name):
                 photo = standing(dimmed(plain, soft, much), DISC)
                 made, asked = self.cleared(photo, DISC, plain, even=lambda photo, mask: (plain, None))
-                self.assertEqual((made.ok, asked, made.why), (True, ['even'], ''))
+                self.assertEqual((made.ok, asked, made.why), (True, ['around'], ''))
                 self.assertTrue((photo != plain)[~near(DISC, 4)].any())
                 self.assertEqual(bool(made.changed[~near(DISC, 4)].any()), goes)
                 if goes:
