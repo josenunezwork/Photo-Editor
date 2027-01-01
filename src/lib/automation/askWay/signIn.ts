@@ -3,9 +3,9 @@
  * second costs money for each question. Its own `claude auth status` tells them apart; what it does not say is not known, and never taken for a plan.
  */
 import { isRecord } from '@/lib/guards';
+import type { DesktopAccountCli } from '@/lib/platform/host/desktopBridgeContract';
 
-export const SIGN_INS = ['plan', 'billed'] as const;
-export type SignIn = (typeof SIGN_INS)[number];
+export type SignIn = NonNullable<DesktopAccountCli['paidBy']>;
 
 /** `apiKeySource` is there when a key answers: one that the sign-in with a Console account made, or one of the person's settings. */
 export function signInOf(status: unknown): SignIn | null {
