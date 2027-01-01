@@ -8,24 +8,21 @@ import { LARGE_FILL_FILE, LARGE_FILL_KEPT_SHA256 } from '@/lib/segmentation/larg
 
 import { localModelCacheDirectory } from '../../../scripts/marketplaceBatch/liteRtNode';
 import type { DrawView } from './fillHere';
-import { graphicsModel, type GraphicsModel, type ModelAt } from './graphicsModels';
+import { graphicsRun, type FileAt } from './graphicsModels';
 
-export const largeFillAt = (): ModelAt => ({ path: join(localModelCacheDirectory(), `big-lama-${LARGE_FILL_KEPT_SHA256.slice(0, 12)}.bin`), byteLength: lamaLayout().byteLength, sha256: LARGE_FILL_KEPT_SHA256 });
+export const largeFillAt = (): FileAt => ({ path: join(localModelCacheDirectory(), `big-lama-${LARGE_FILL_KEPT_SHA256.slice(0, 12)}.bin`), byteLength: lamaLayout().byteLength, sha256: LARGE_FILL_KEPT_SHA256 });
 
 export interface DeskLargeFill { /** Asked before each call: it may be brought in the middle of a wish. */ readonly isHere: () => boolean; /** Throws where it does not run. */ readonly draw: (view: Parameters<DrawView>[0]) => Promise<Uint8ClampedArray> }
-let running: { readonly path: string; readonly model: GraphicsModel } | null = null;
-/** One page for all desks of a process. */
+const run = graphicsRun(() => ({ is: 'fill', files: [largeFillAt()] }));
 export const largeFillHere: DeskLargeFill = {
   isHere: () => { const { byteLength, path } = largeFillAt(); try { return statSync(path).size === byteLength; } catch { return false; } },
   draw: async (view) => {
-    const at = largeFillAt();
-    if (running?.path !== at.path) { running?.model.close(); running = { path: at.path, model: graphicsModel(at) }; }
-    const { buffer, byteLength, byteOffset } = await running.model.run(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+    const { buffer, byteLength, byteOffset } = await run(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
     return new Uint8ClampedArray(buffer, byteOffset, byteLength);
   },
 };
 
-const isWhole = (bytes: Uint8Array, { byteLength, sha256 }: Pick<ModelAt, 'byteLength' | 'sha256'>): boolean => bytes.byteLength === byteLength && createHash('sha256').update(bytes).digest('hex') === sha256;
+const isWhole = (bytes: Uint8Array, { byteLength, sha256 }: Pick<FileAt, 'byteLength' | 'sha256'>): boolean => bytes.byteLength === byteLength && createHash('sha256').update(bytes).digest('hex') === sha256;
 /** Whole and unharmed. */
 export function isLargeFillSound(): boolean { try { return isWhole(readFileSync(largeFillAt().path), largeFillAt()); } catch { return false; } }
 /** Bytes that are not the model's are not kept. */
