@@ -102,8 +102,7 @@ say(over=off(made, strap)[hand == 1].max(), beside=off(made, strap)[402:425, 280
 
   it('finds free room that never touches what is kept, the calmest first, as the kit has it', async () => {
     const said = await facts<{ rooms: { box: number[]; busy: number; why: string }[]; kept: number; spread: number[]; size: number[]; none: string }>(`
-# As much air as the kit leaves.
-rooms = cg.free_room(beach, keep=dog, size=(300, 90), margin=int(min(beach.shape[:2]) * 0.03 + 0.5))
+rooms = cg.free_room(beach, keep=dog, size=(300, 90))
 beach.tofile('beach.bin')
 def part(img, box): return img[box[1]:box[3], box[0]:box[2]]
 try: cg.free_room(beach, keep=dog, size=(900, 500))

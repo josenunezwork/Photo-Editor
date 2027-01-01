@@ -1,4 +1,4 @@
-/** The guide for whoever writes a program for the desk: desktop/python/guide.py makes it, with the first paragraph of the help of each function of `cg`. It is our own code and runs before any model has said a word, so it needs no lock. */
+/** The guide for whoever writes a program for the desk: desktop/python/guide.py makes it from the help of `cg` itself, whole. It is our own code and runs before any model has said a word, so it needs no lock. */
 import { execFile } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';

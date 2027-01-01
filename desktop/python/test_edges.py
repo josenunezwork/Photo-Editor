@@ -135,10 +135,10 @@ class Edges(unittest.TestCase):
         img = mixed(mask)
         cut = cg.cutout(img, mask=mask)
         for given, named in (((mask, img), {}), ((cut.mask, img), {}), ((cut, img[:50]), {}), ((cut, img), {'at': (900, 0)}), ((cut, img), {'at': 5}), ((cut, img), {'scale': 0.5}), ((cut, img), {'at': (0, 0), 'scale': 0})):
-            with self.assertRaisesRegex(cg.WrongCall, r'cg\.lay\(cut, ground, at=None, scale=1\) -> '):
+            with self.assertRaisesRegex(cg.WrongCall, r'cg\.lay\(cut, ground\) -> '):
                 cg.lay(*given, **named)
         for named in ({'mask': mask[:9]}, {'mask': mask, 'words': 'the ball'}):
-            with self.assertRaisesRegex(cg.WrongCall, r'the thing on clear ground, as large as img'):
+            with self.assertRaisesRegex(cg.WrongCall, r'the thing on clear ground, RGBA'):
                 cg.cutout(img, **named)
         with self.assertRaises(cg.NothingFound):
             cg.cutout(img, mask=mask * 0)

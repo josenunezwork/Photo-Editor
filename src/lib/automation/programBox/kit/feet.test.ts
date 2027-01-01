@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { expect, it } from 'vitest';
 
 import { legsOf } from './feet';
@@ -19,12 +21,12 @@ it('lays a shadow under each foot of a table, also under the ones farther back',
   // Two legs in front; behind them one between the two, and one beside them that ends far up.
   const feet = [[20, 400], [90, 330], [250, 400], [360, 290]] as const, table = painted(400, 400, (x, y) => (y < 120 || feet.some(([from, to]) => within(x, from, from + 24) && y < to) ? CLAY : null)), shade = shadow(table);
   expect(legs(table)).toEqual([400, 400, 330, 290]);
-  for (const [from, to] of feet) expect([from, darkAt(shade, from + 12, to) > 40]).toEqual([from, true]);
+  for (const [from, to] of feet) expect([from, darkAt(shade, from + 12, to + 2) > 60]).toEqual([from, true]);
   // And none in the air, far below the one beside them.
   expect(darkAt(shade, 372, 398)).toBeLessThan(12);
 });
 
-it('takes what hangs beside a thing for no foot', () => {
+it('gives none to what hangs, and leaves what stands on one base as it was, to the pixel', () => {
   const body = (x: number, y: number): boolean => within(x, 100, 260) && y >= 60, hanging: Readonly<Record<string, (x: number, y: number) => boolean>> = {
     strap: (x, y) => within(x, 40, 52) && y < 220 || within(x, 40, 110) && within(y, 80, 100),
     leaf: (x, y) => within(y, 80, 300) && Math.abs(x - 40) < (300 - y) / 6 || within(x, 40, 110) && within(y, 80, 100),
@@ -33,6 +35,8 @@ it('takes what hangs beside a thing for no foot', () => {
   for (const [name, hangs] of Object.entries(hanging)) expect([name, legs(painted(350, 400, (x, y) => (body(x, y) || hangs(x, y) ? CLAY : null))).length <= 1]).toEqual([name, true]);
   // Two legs, and hands that end far above them.
   expect(legs(painted(200, 400, (x, y) => (y < 100 || within(y, 100, 200) && within(x, 60, 140) || y >= 200 && (within(x, 66, 90) || within(x, 110, 134)) || y < 230 && (within(x, 10, 34) || within(x, 166, 190)) ? CLAY : null)))).toEqual([400, 400]);
+  const jar = shadow(painted(60, 90, (x, y) => (within(x, 5, 55) && y > 8 || within(x, 15, 45) ? CLAY : null)));
+  expect([jar.width, jar.height, createHash('sha256').update(jar.data).digest('hex').slice(0, 16)]).toEqual([89, 56, 'c3bc737dffb244fe']);
 });
 
 it('takes the violet light of a room off a clay pot, and leaves a violet pot in white light violet', () => {
