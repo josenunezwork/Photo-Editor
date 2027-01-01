@@ -16,5 +16,10 @@ the color of very dark skin grew by 84 to 92 %, that of light skin by 50 to 68 %
 - A Vibrance without the setting gives what it gave before: saved photos, Looks and recordings.
 - The rule only ever holds back more than the older one, never less, so the measured limits for a safe Vibrance stay true.
 
+**Ask and hidden settings.** Ask reads its earlier looks back from the photo by what it would write today, so a look from before a hidden setting was taken for the
+person's own. It now compares the visible settings alone, for every effect that has a newer rule (Vibrance, Clarity, Sharpen, Film Grain, Shadows-Highlights,
+Hue-Saturation). When Ask changes such a look, only its amounts move: **it keeps the rule it was made with**, as a slider moved by hand does. A new look
+gets the newer rule. The check whether Ask can work on a photo at all leaves hidden settings out in the same way.
+
 **Left out.** Nothing looks for a face. Brown wood and leather have the hues of skin and are held back in the same way. The app's own Looks keep the older
 rule. The measure is on drawn tones, not on photographs of people.
