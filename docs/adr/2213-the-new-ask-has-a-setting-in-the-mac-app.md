@@ -30,7 +30,10 @@ closed. Files of a bar that is gone can be reached only with the setting on, and
 ## Amendment, 31 December 2026: on for whoever never chose
 Decided by the owner that day, on these numbers: of 45 wishes that nobody had tuned for, the new Ask did 20 right and today's Ask 5,
 and it wrongly called 11 results done where today's Ask did so with 13. It still makes mistakes, so nothing is kept without a look.
-The wishes were done with Claude. How well another account or a model on the Mac writes programs was not measured in them.
+These numbers describe the new Ask itself. They do not say what a person gets over all wishes: what this
+Mac does whole never reaches the new Ask. Of 116 other wishes typed into the built app, the earlier Ask finished 55 on the Mac, and with
+the new Ask on 54 of them still are. The one left had lost half of its words without a sign, and now opens the card.
+The 45 wishes were done with Claude. How well another account or a model on the Mac writes programs was not measured in them.
 
 **What may now happen**
 - `NEW_ASK_BY_DEFAULT` is true. A data folder without `new-ask.json`, new or of an older version, has the new Ask on in the Mac app.
