@@ -24,7 +24,7 @@ def whose(img, cut, photo, is_page):
     gone = np.zeros(held.shape, bool)
     for was, away in changes.before(img):
         if away is not None:
-            gone |= away if away.shape == held.shape else cv2.resize(away.astype(np.uint8), held.shape[::-1], interpolation=cv2.INTER_NEAREST) > 0
+            gone |= away
         if _stands(was, cut, its):
             share = gone[held].mean() if held.any() else 0
             if share > 0.98:
@@ -62,9 +62,7 @@ def _stands(picture, cut, its):
         part, mask, spot, _ = its
         return _is_same(picture[spot], part, mask > 0)
     if picture.shape != cut.shape:
-        if picture.shape[0] >= cut.shape[0] or abs(picture.shape[1] / cut.shape[1] - picture.shape[0] / cut.shape[0]) > 0.01:
-            return False
-        cut = cv2.resize(np.ascontiguousarray(cut), picture.shape[1::-1], interpolation=cv2.INTER_AREA)
+        return False
     # What is half clear has other colors in its photo, for the ground shines through.
     spot = _box(cut[..., 3] > 0)
     solid = cut[spot][..., 3] == 255
