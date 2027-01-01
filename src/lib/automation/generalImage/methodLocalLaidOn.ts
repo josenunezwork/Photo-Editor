@@ -4,8 +4,8 @@ import { hasRowOfLetters, type LogoRaster } from './methodLocalLettering';
 const EDGE = 6;
 /** A round badge: its radius, and the share of its rim that must be there. On a product seen at a slant a round part is an ellipse. */
 const ROUND_LEAST = 13, ROUND_MOST = 120, ROUND_MET = 0.8, TURNS = 48;
-/** A label or square badge: one side this long, and both sides beside it at least so long. Corners may be rounded by this much. Where a side wavers by a pixel or has gaps, as with a fall of light, all four must be there: so much of the fourth, and of the two beside it. */
-const SIDE_LEAST = 24, SIDE_MOST = 420, ARM = 13, ROUNDED = 16, CLOSED = 0.6, GAP = 12;
+/** A label or square badge: one side this long, and both sides beside it at least so long. A side may have small gaps, and corners may be rounded by this much. Where a side wavers by a pixel or has wider gaps, as with a fall of light, all four must be there: so much of the fourth, and of the two beside it. */
+const SIDE_LEAST = 24, SIDE_MOST = 420, ARM = 13, SMALL_GAP = 5, ROUNDED = 20, CLOSED = 0.6, GAP = 12;
 /** A badge of any other shape is a patch of one color: its colors lie this close, and with what is written on it it is this large and this thick (its pixels for each pixel of its outer rim). */
 const PATCH_EVEN = 5, PATCH_LEAST = 500, PATCH_MOST = 0.05, PATCH_THICK = 6;
 /** So much of its rim is a hard edge, which rises within a few pixels. A soft shadow rises slower. A thicker patch may have a little less of a stronger one. */
@@ -106,7 +106,7 @@ function hasLevelBox({ w, h, across, down, on }: Edges): boolean {
     };
     for (const wavers of [[0], [0, -1, 1]] as const) for (let line = 2; line < lines - 2; line++) for (let along = 2, from = -1, last = 0; along <= length - 2; along++) {
       if (along < length - 2 && wavers.some(o => runs(at(along, line + o)))) { if (from < 0) from = along; last = along; continue; }
-      if (from < 0 || along - last <= (wavers.length > 1 ? GAP : 3)) continue;
+      if (from < 0 || along - last <= (wavers.length > 1 ? GAP : SMALL_GAP)) continue;
       const start = from;
       from = -1;
       if (last - start >= SIDE_LEAST && last - start <= SIDE_MOST && [-1, 1].some(side => wavers.length > 1 ? closes(start, last, line, side) : turnsOff(start, -1, line, side, ARM) && turnsOff(last, 1, line, side, ARM))) return true;
