@@ -148,13 +148,13 @@ export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep 
   /** One stage as it is after a crash or a finding, or null where no answer can stand for it: then it stays as it is. The last of `said` ends with what is to be done. */
   const writeAgain = async (about: 'crash' | 'redo', said: readonly Said[], program: readonly ProgramStage[], stage: ProgramStage, before: StageLeft['names']): Promise<ProgramStage | null> => {
     const inMemory = before.map(([name]) => name), isLong = stage.code.length > MOST_ANEW && !onlyWhole.has(stage);
-    const ask = async (how: string, share: number): Promise<ProgramStage | null> => { mends[about] += 1; return stageIn(await write(about, [...said, how]), stage, inMemory, stage.code.length * share); };
     // Of 78 saved stages and programs that were written again, one was shorter than two thirds of the old one, and it was a third. What one stage of several leaves out shows in no name.
     const least = program.length > 1 ? 0.25 : 0;
-    const mended = await ask(isLong ? onlyChanges(program) : onlyThis(program), isLong ? 0.5 : least);
+    const ask = async (how: string, isAsked: boolean): Promise<ProgramStage | null> => { mends[about] += 1; return stageIn(await write(about, [...said, how]), stage, { inMemory, isAsked, least: stage.code.length * (isAsked ? least : 0.5) }); };
+    const mended = await ask(isLong ? onlyChanges(program) : onlyThis(program), !isLong);
     if (mended || !isLong) return mended;
     onlyWhole.add(stage);
-    return mends[about] < MOST_MENDS[about] ? ask(`An answer came before, and it could not be laid into the code. ${onlyThis(program)}`, least) : null;
+    return mends[about] < MOST_MENDS[about] ? ask(`An answer came before, and it could not be laid into the code. ${onlyThis(program)}`, true) : null;
   };
 
   /** The stages that lie in the memory of the process, in order. */

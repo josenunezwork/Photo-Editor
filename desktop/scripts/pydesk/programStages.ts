@@ -40,8 +40,9 @@ export function changedBy(answer: string, code: string): string | 'unfit' | null
 const WORD = String.raw`[A-Za-z_]\w*`, GIVEN = new RegExp(String.raw`^[ \t]*(?:(?:def|class)[ \t]+(${WORD})|(${WORD}(?:[ \t]*,[ \t]*${WORD})*)[ \t]*=(?!=))`, 'gmu');
 
 const ASIDE = /("""|''')[\s\S]*?\1|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*/gu, ENDS = /\bcg\.(?:finish|look|ask)\(/u;
-/** What no whole program holds: marks of a change, a diff, and a word that something is left out. */
-const IN_PART = [/^[ \t]*(?:<{4,}|>{4,})/mu, /^[ \t]*@@ .*@@/mu, /^-(?!\d)[^\n]*\n(?:[-+ ][^\n]*\n)*\+/mu, /^[ \t]*(?:#[ \t]*)?(?:\.\.\.|…)/mu];
+/** What no whole program holds: marks of a change, and a diff. */
+const MARKS = [/^[ \t]*(?:<{4,}|>{4,})/mu, /^[ \t]*@@ .*@@/mu, /^-(?!\d)[^\n]*\n(?:[-+ ][^\n]*\n)*\+/mu], LEFT_OUT = /^[ \t]*(?:#[ \t]*)?(?:\.\.\.|…)/mu;
+const shows = (code: string, before: string) => (sign: RegExp): boolean => sign.test(code) && !sign.test(before);
 const wordsIn = (text: string): readonly string[] => text.match(/[A-Za-z_]\w*/gu) ?? [];
 const GIVES = [
   GIVEN, /^[ \t]*(\(?[\w \t,*]+(?:\)[ \t]*)?)=(?!=)/gmu, /([A-Za-z_]\w*)[ \t]*:?=(?!=)/gu, /^[ \t]*(\w+)[ \t]*:[^=\n]+=(?!=)/gmu, /\bfor\s+([^:\n]+?)\s+in\b/gu,
@@ -49,18 +50,26 @@ const GIVES = [
 ];
 /** Every name that the code may give something, in whatever way. */
 const givenIn = (code: string): ReadonlySet<string> => new Set(GIVES.flatMap((way) => [...code.matchAll(way)].flatMap(([, ...parts]) => wordsIn(parts.filter(Boolean).join(' ')))));
+/** As long as this share of the old code, an answer to a question for the whole is the whole: 77 of 78 saved rewrites were. */
+const WHOLE_SHARE = 2 / 3;
 /**
  * Whether new code can stand in the place of the code before it, and is not only the lines of it that are to become others. Laid in for the whole, such a part would be all that is left of a program.
- * It is a part where it says so itself, where it no longer hands over, and where it uses a name that only the code before it gave something. `inMemory`: the names that are there without that code.
+ * It is a part where it says so itself, where it no longer hands over, and where it uses a name that only the code before it gave something. Names are read
+ * from the text and not by Python, so a right program can look like a part: where the whole was asked for and it is long enough, only marks count (`isAsked`). `inMemory`: the names that are there without that code.
  */
-function isWhole(code: string, before: string, inMemory: readonly string[]): boolean {
-  if (IN_PART.some((sign) => sign.test(code) && !sign.test(before)) || (ENDS.test(before) && !ENDS.test(code))) return false;
+function isWhole(code: string, before: string, { inMemory = [], isAsked = false }: StageAsked): boolean {
+  const isIn = shows(code, before);
+  if (MARKS.some(isIn)) return false;
+  if (isAsked && code.length >= before.length * WHOLE_SHARE) return true;
+  if (isIn(LEFT_OUT) || (ENDS.test(before) && !ENDS.test(code))) return false;
   const plain = code.replace(ASIDE, "''"), given = givenIn(plain), gone = new Set([...before.replace(ASIDE, "''").matchAll(GIVEN)].flatMap(([, own, values]) => own ?? wordsIn(values!)).filter((name) => !given.has(name) && !inMemory.includes(name)));
   return ![...plain.matchAll(/(?<![\w.])[A-Za-z_]\w*/gu)].some(([name]) => gone.has(name));
 }
-/** An answer to a question for one stage: all of it is that stage, whatever lines it holds, or the changes to it. Null where it is neither for sure. `least`: letters below which it is no whole stage. */
-export function stageIn(answer: string, before: ProgramStage, inMemory: readonly string[] = [], least = 0): ProgramStage | null {
-  const changed = changedBy(answer, before.code), said = changed === null ? programIn(answer) : null, code = changed ?? (said !== null && said.length >= least && isWhole(said, before.code, inMemory) ? said : null);
+/** `isAsked`: for the whole stage, and not for changes to it. `least`: letters below which an answer is no whole stage. */
+export interface StageAsked { readonly inMemory?: readonly string[]; readonly isAsked?: boolean; readonly least?: number }
+/** An answer to a question for one stage: all of it is that stage, whatever lines it holds, or the changes to it. Null where it is neither for sure. */
+export function stageIn(answer: string, before: ProgramStage, asked: StageAsked = {}): ProgramStage | null {
+  const changed = changedBy(answer, before.code), said = changed === null ? programIn(answer) : null, code = changed ?? (said !== null && said.length >= (asked.least ?? 0) && isWhole(said, before.code, asked) ? said : null);
   return code === null || code === 'unfit' ? null : { title: before.title, code: LINE.test(code) || !isNamedStage(before) ? code : `# stage: ${before.title}\n${code}` };
 }
 

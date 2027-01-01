@@ -42,7 +42,7 @@ it('lays changes into the code, and none of them where one does not say for sure
 /** What a model gives that was asked for changes and did not keep to their form. */
 const PARTS = (old: string, made: string): readonly string[] => [change(old, made).replace(/^/gmu, '  '), `@@ -5 +5 @@\n-${old}\n+${made}`, `-${old}\n+${made}`, made, `# ... as before\n${made}\n# ... as before`];
 it('takes no part of a program for the whole of it', () => {
-  const code = "import math\nimg = cg.open('cup.png')\ndef paint(one, by):\n    out = one.copy()\n    out[:] = by\n    return out\nred = paint(img, 90)\ncg.finish(red, 'It is red.')", all = { title: 'all', code }, whole = (answer: string, names?: readonly string[]): unknown => stageIn(block(answer), all, names)?.code ?? null;
+  const code = "import math\nimg = cg.open('cup.png')\ndef paint(one, by):\n    out = one.copy()\n    out[:] = by\n    return out\nred = paint(img, 90)\ncg.finish(red, 'It is red.')", all = { title: 'all', code }, whole = (answer: string, names?: readonly string[]): unknown => stageIn(block(answer), all, { inMemory: names ?? [] })?.code ?? null;
   for (const part of PARTS('red = paint(img, 90)', 'red = paint(img, 20)')) expect(whole(part)).toBeNull();
   // Here every name is made and it hands over: only its form says that it is no program.
   for (const part of [change(code, code.replace('90', '20')).replace(/^/gmu, '  '), code.replace(/^/gmu, ' ').replace(/^ (red = .*)90\)$/mu, '-$190)\n+$120)').slice(1), code.replace('    out[:] = by', '    # ... as before')]) expect(whole(part)).toBeNull();
@@ -50,7 +50,20 @@ it('takes no part of a program for the whole of it', () => {
   expect(whole("cg.finish(red[:40], 'It is red.')")).toBeNull();
   expect(whole("cg.finish(red[:40], 'It is red.')", ['red'])).not.toBeNull();
   for (const anew of [code.replace('90', '20'), "cup = cg.open('cup.png')\nif cup.size: red = cup[:40]\ncg.finish(red, 'It is red.')", "for img, red in [(cg.open('cup.png'), 1)]:\n    cg.finish(img, out='img')", "with_red = [red for red in (1, 2)]\ncg.finish(cg.open('cup.png'), 'red, out of img')"]) expect(whole(anew)).toBe(anew);
-  expect(stageIn(block("cg.finish(cg.open('cup.png'))"), all, [], code.length / 2)).toBeNull();
+  expect(stageIn(block("cg.finish(cg.open('cup.png'))"), all, { least: code.length / 2 })).toBeNull();
+});
+
+const PLACES = "img = cg.open('cup.png')\nx0, y0, x1, y1 = missing\nred = img.copy()\nred[y0:y1, x0:x1, 1:3] = 90\ncg.finish(red, 'It is red.')", placed = (line: string): string => PLACES.replace('x0, y0, x1, y1 = missing', line);
+const HIDES = "img = cg.open('cup.png')\nmax = 90\nred = img.copy()\nred[:, :60, 1:3] = max(20, 90)\ncg.finish(red, 'It is red.')";
+/** Right programs whose text looks as if a name were made nowhere or something left out: the old one, and the new one. */
+const RIGHT: readonly (readonly [string, string])[] = [[PLACES, placed('(x0, y0), (x1, y1) = (0, 0), (60, 80)')], [PLACES, placed('x0, y0 = 0, 0; x1, y1 = 60, 80')], [HIDES, HIDES.replace('max = 90', 'most = 90').replace('max(20, 90)', 'max(20, most)')], [PLACES, placed('# ... the left half\nx0, y0, x1, y1 = 0, 0, 60, 80')]];
+it('takes a long enough answer for the whole where the whole was asked for, whatever its names and dots, but for the marks of a change', () => {
+  for (const [code, anew] of RIGHT) {
+    expect(stageIn(block(anew), { title: 'all', code }, { isAsked: true })?.code).toBe(anew);
+    expect(stageIn(block(change(code, anew).replace(/^/gmu, '  ')), { title: 'all', code }, { isAsked: true })).toBeNull();
+  }
+  // Less than two thirds of it is looked at more closely.
+  expect(stageIn(block('red[y0:y1, x0:x1, 1:3] = 90\ncg.finish(red)'), { title: 'all', code: PLACES }, { isAsked: true })).toBeNull();
 });
 
 // Side by side, each in a folder of its own: nearly all their time is the start of a Python.
@@ -168,6 +181,13 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     }));
     const { end, record, words } = await go({ program: () => block(LONG), look: (nth) => (nth <= 2 ? found(1) : fine), redo: (nth) => block(nth === 1 ? 'red[mask > 0.5, 1:3] = 20' : LONG.replace('= 90', '= 20')), compare: better }, { by: 'lead' });
     expect([end.end, record.redos.map(({ isKept }) => isKept), words('redo').map((one) => one.includes(LONG))]).toEqual(['done', [true], [true, true]]);
+  });
+
+  it('goes on after one answer that holds the whole program, in whatever way its names are made', async () => {
+    await Promise.all(RIGHT.map(async ([code, anew]) => {
+      const { asked, end, record } = await go({ program: () => block(code), crash: () => block(anew), look: () => fine });
+      expect([end.files.length, asked.filter(({ about }) => about === 'crash').length, record.program[0]!.code]).toEqual([1, 1, anew]);
+    }));
   });
 
   it('keeps a stage where only some lines of it come back', async () => {
