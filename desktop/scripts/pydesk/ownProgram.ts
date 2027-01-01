@@ -5,13 +5,14 @@
  */
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, lstat, mkdir, open, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 
 import type { DeskTools, Place } from './deskToolsPort';
 import { isRecord } from './frames';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
 import { isNamedStage, stagesOf, type ProgramStage } from './programStages';
+import { isPhotoFile } from './photoFile';
 import { openPyDesk, type CellResult, type PyDesk } from './pyDesk';
 import { filesIn, savedFor } from './savedFiles';
 
@@ -73,18 +74,12 @@ export interface OwnEnd {
 
 interface OwnRecord { readonly is: 'creative-gates-own-program'; readonly version: 1; /** A print of all that the stages hang on beside their code. */ readonly ground: string; /** How many of the live cells are stages: looks come after them. */ readonly stages: number; readonly tries: number }
 
-const PYTHON = resolve(import.meta.dirname, '../../python'), STAGE_MS = 180_000, MEASURE_MS = 120_000, MOST_SHOWN = 4, MOST_BESIDE = 8, MOST_DOUBTS = 3, LAYERED = /\.ps[db]$/iu, /** With these a thing is not to be as it was in its photo. */ TURNS = /\bcg\.(?:recolor|match|relight)\(/u;
+const PYTHON = resolve(import.meta.dirname, '../../python'), STAGE_MS = 180_000, MEASURE_MS = 120_000, MOST_SHOWN = 4, MOST_BESIDE = 8, MOST_DOUBTS = 3, PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, LAYERED = /\.ps[db]$/iu, /** With these a thing is not to be as it was in its photo. */ TURNS = /\bcg\.(?:recolor|match|relight)\(/u;
 const readJson = async (path: string): Promise<unknown> => readFile(path, 'utf8').then((text) => JSON.parse(text) as unknown, () => null);
 const lay = (path: string, value: object): Promise<void> => writeFile(path, `${JSON.stringify(value, null, 1)}\n`);
 const copyTo = async (from: string, to: string): Promise<void> => { await mkdir(dirname(to), { recursive: true }); await copyFile(from, to, constants.COPYFILE_FICLONE); };
 const isFile = (path: string): Promise<boolean> => lstat(path).then((one) => one.isFile(), () => false);
 const texts = (value: unknown): readonly string[] => (Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : []);
-
-/** Whether cg.open reads it, by how it begins: a name says nothing. The app hands a photo in under the name that the person gave it, whatever the file is now. */
-async function isPicture(path: string): Promise<boolean> {
-  const file = await open(path);
-  try { const head = Buffer.alloc(12); await file.read(head, 0, 12, 0); return /^(?:\x89PNG\r\n\x1a\n|\xff\xd8\xff|II\*\0|MM\0\*|RIFF[^]{4}WEBP)/u.test(head.toString('latin1')); } finally { await file.close(); }
-}
 
 /** All that a stage hangs on beside its code and the stages before it: what was given, the tools, and our own Python. */
 async function groundOf(given: readonly string[], { name }: DeskTools): Promise<string> {
@@ -154,23 +149,24 @@ function photosFor(file: string, photos: readonly string[]): readonly string[] {
   return photos.filter((name) => basename(file).toLowerCase().includes(basename(name, extname(name)).toLowerCase())).slice(0, MOST_BESIDE);
 }
 /** What code alone can say of the results: the checks that the goals call for, what the tools say of their own work, and of the first ones facts, and views of the whole and of the places that count. */
-async function measured(ask: OwnFolder, home: string, name: string, program: string, { files, folder, goals }: Omit<OwnTry, 'check'>, own: Pick<OwnCheck, 'doubts' | 'findings'>): Promise<OwnCheck> {
-  const arePictures = await Promise.all(ask.given.map(isPicture)), photos = ask.given.filter((_, n) => arePictures[n]), eye = await openEye({ ...ask, home }, photos);
+async function measured(ask: OwnFolder & Pick<OwnProgram, 'signal'>, home: string, name: string, program: string, { files, folder, goals }: Omit<OwnTry, 'check'>, own: Pick<OwnCheck, 'doubts' | 'findings'>): Promise<OwnCheck> {
+  const arePhotos = await Promise.all(ask.given.map(isPhotoFile)), photos = ask.given.filter((_, n) => arePhotos[n]), eye = await openEye({ ...ask, home }, photos);
   const findings = [...own.findings], doubts = [...own.doubts], facts: string[] = [], views: OwnCheck['views'][number][] = [], broken: string[] = [], checked = new Set<string>();
+  /** One that cannot be measured is named, and the others are measured all the same. */
+  const unmeasured = (file: string, why: string): void => { broken.push(`${file} was not measured: ${why}`); };
   try {
     for (const [n, file] of files.entries()) {
       const laid = `${name}-${n + 1}-${basename(file)}`;
-      await eye.lay(join(folder, file), laid);
-      const { said, views: shown, why } = await eye.run(`import glance\nglance.result(${JSON.stringify(laid)}, ${JSON.stringify(photosFor(file, photos.map((path) => basename(path))))}, ${JSON.stringify(goals)}, ${files.length}, '', ${TURNS.test(program) ? 'True' : 'False'})`);
-      if (why !== null || !isRecord(said)) { broken.push(`${file}: ${why ?? 'nothing was said of it'}`); continue; }
-      if (said.isPicture !== true) { facts.push(`${file} is no picture that code can measure`); continue; }
+      const { said, views: shown, why } = await eye.lay(join(folder, file), laid).then(() => eye.run(`import glance\nglance.result(${JSON.stringify(laid)}, ${JSON.stringify(photosFor(file, photos.map((path) => basename(path))))}, ${JSON.stringify(goals)}, ${files.length}, '', ${TURNS.test(program) ? 'True' : 'False'})`)).catch((error: unknown) => { if (ask.signal.aborted) throw error; return { said: null, views: [], why: error instanceof Error ? error.message : String(error) }; });
+      if (why !== null || !isRecord(said)) { unmeasured(file, why ?? 'nothing was said of it.'); continue; }
+      if (said.isPicture !== true) { if (PICTURE.test(file)) unmeasured(file, 'it cannot be opened as a picture.'); else facts.push(`${file} is no picture that code can measure`); continue; }
       // A sign is no verdict: it says where to look.
       const signs = texts(said.signs);
       if (n < MOST_SHOWN) {
         doubts.push(...signs.map((why) => ({ id: 'signs of work', file, why, at: null })));
         facts.push(...texts(said.facts).filter((fact) => !signs.some((why) => fact.endsWith(why))).map((fact) => `${file}: ${fact}`));
       }
-      broken.push(...texts(said.broken));
+      broken.push(...texts(said.broken).filter((one) => !broken.includes(one)));
       for (const one of texts(said.checked)) checked.add(one);
       // The places of a layered file are those of the flat picture beside it.
       if (n < MOST_SHOWN) views.push(...texts(said.views).slice(0, LAYERED.test(file) && files.length > 1 ? 1 : undefined).flatMap((title, k) => (shown[k] ? [{ title: `${file}, ${title.replace(/^enlarged, /u, '').replace(/(?=: |$)/u, ` at ${shown[k].scale.toFixed(2)} times`)}`, path: shown[k].path }] : [])));

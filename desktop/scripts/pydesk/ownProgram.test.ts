@@ -1,6 +1,6 @@
 /** Programs that somebody else wrote, run by the real Python in its lock with tools that only count. Skipped, or failing, as pyDesk.test.ts is. */
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -117,6 +117,24 @@ print(0)`);
     await run(whole(ONE, "# stage: save\ncg.save(img[:9], 'side.png'); cg.save(img, 'other.png')\ncg.finish(img[:40], 'All.')"));
     const { beside, files } = await handedBy({ folder: desk, given, tools, signal: never }, { program, files: [join(desk, 'tries/try-1/result.png')], note: 'All.', isStraight: false });
     expect([files.map(({ path }) => path), beside.map(({ name, path }) => [name, python(`print(Image.open('${path}').height)`)]), made]).toEqual([[join(desk, 'tries/try-1/result.png')], [['side.png', 80]], ['cutout']]);
+  });
+
+  it('measures against every photo that can be opened, and names what could not, whatever lies beside it', async () => {
+    const { given, run } = request(), beside = (name: string, bytes: Uint8Array): void => { const path = join(given[0]!, '..', name); writeFileSync(path, bytes); given.push(path); };
+    const unchanged = async (): Promise<readonly [readonly string[], readonly string[]]> => { const { check } = (await run("cg.finish(cg.open('cup.png'), 'As it was.')")).end.made!; return [check!.findings.map(({ id }) => id), check!.broken]; };
+    // A camera's raw files begin as a TIFF does, or come in the box of a HEIC.
+    beside('raw.cr2', Buffer.from('II*\0\x10\0\0\0CR\x02\0 and more', 'latin1'));
+    beside('raw.cr3', Buffer.from('\0\0\0\x18ftypcrx \0\0\0\x01crx isom', 'latin1'));
+    beside('prices.csv', Buffer.from('cup;9'));
+    expect(await unchanged()).toEqual([['changed'], []]);
+    beside('phone.heic', Buffer.from('\0\0\0\x18ftypheic\0\0\0\0mif1heic', 'latin1'));
+    beside('half.png', readFileSync(given[0]!).subarray(0, 60));
+    expect(await unchanged()).toEqual([['changed'], [expect.stringMatching(/^phone\.heic could not be opened/u), expect.stringMatching(/^half\.png could not be opened/u)]]);
+  });
+
+  it('measures the other results where one cannot be, and says which', async () => {
+    const { run } = request(), { check } = (await run("open('bad.png', 'w').write('none')\ncg.save(cg.open('cup.png')[:50], 'good.png')\ncg.finish(['bad.png', 'good.png'])")).end.made!;
+    expect([check!.broken, check!.facts.some((fact) => fact.startsWith('good.png: 120 wide, 50 high'))]).toEqual([['bad.png was not measured: it cannot be opened as a picture.'], true]);
   });
 
   it('runs all anew once a photo changed', async () => {

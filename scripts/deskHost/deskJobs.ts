@@ -81,7 +81,8 @@ function namedIn(rows: readonly AnyDeskRow[]): ReadonlySet<unknown> {
 
 export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: DeskJobsAsk): DeskJobs {
   mkdirSync(given, { recursive: true });
-  const root = realpathSync(given);
+  // With the letters as the disk has them: the desk names its files so.
+  const root = realpathSync.native(given);
   seeEveryStart();
   /** All that are not over, in their order. */
   const live = new Map<string, Held>();
@@ -145,7 +146,7 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: D
   const close = (held: Held, last: LastRow | null): void => {
     if (!held.rows.isOver()) held.isWritten = endJob(held, last);
     // All of them are ended, so nobody has to look for them.
-    rmSync(join(folderOf(held.job.id), PROCESSES), { force: true });
+    try { rmSync(join(folderOf(held.job.id), PROCESSES), { force: true }); } catch { /* The next host finds none of them alive. */ }
     live.delete(held.job.id);
     held.end();
   };

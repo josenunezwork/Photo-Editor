@@ -181,7 +181,12 @@ def result(name, given_names, goals=(), results=1, wish='', is_turned=False):
     except Exception:
         _say({'isPicture': False, 'facts': [], 'views': [], 'findings': [], 'broken': []})
         return
-    photos = {one: cg.open(one) for one in given_names}
+    photos, unread = {}, []
+    for one in given_names:
+        try:
+            photos[one] = cg.open(one)
+        except Exception as error:
+            unread.append(f'{one} could not be opened, so nothing was held against it: {type(error).__name__}'[:300])
     height, width = img.shape[:2]
     source, is_new = _changed(img, photos)
     color, share = _ground(img)
@@ -199,7 +204,7 @@ def result(name, given_names, goals=(), results=1, wish='', is_turned=False):
         at = _whole(box, (height, width), 0.12)
         cg.show(img if source is None else photos[source], at=at, **({} if source is None else {'beside': img}))
         views.append(f'enlarged, the place ({", ".join(map(str, at))})' + (f': {source} on the left, the finished one on the right' if source else ''))
-    _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken + lost, 'checked': asked, 'signs': [one['why'] for one in signs[:MOST_PLACES]]})
+    _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': unread + broken + lost, 'checked': asked, 'signs': [one['why'] for one in signs[:MOST_PLACES]]})
 
 
 WORDS = re.compile(r'\b(texts?|words?|letters?|lettering|writing|titles?|headlines?|headings?|captions?|slogans?|prices?|names?|says|reads|schrift|worte?|titel|preise?|textos?|palabras?|t[ií]tulos?|precios?)\b', re.I)
