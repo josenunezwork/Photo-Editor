@@ -10,7 +10,7 @@ type PhotoSize = Pick<Document, 'width' | 'height'>;
 
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 64;
-const FIT_MARGIN = 56;
+export const FIT_MARGIN = 56;
 // 32 px clears Free Transform rotate handles (24 px outward) and Crop/Move grips on a narrow stage;
 // when rulers are shown, fitInsets.left keeps the left margin at FIT_MARGIN so left handles clear the 28 px vertical ruler.
 const NARROW_FIT_MARGIN = 32;
@@ -80,6 +80,7 @@ export function fitToWindowViewport(state: { readonly canvasSize: InsetCanvasSiz
       top: canvasSize.fitInsets?.top ?? 0,
       bottom: Math.max(canvasSize.fitInsets?.bottom ?? 0, canvasSize.transientFitBottom ?? 0),
       left: canvasSize.fitInsets?.left,
+      isExact: canvasSize.fitInsets?.isExact,
     },
   });
 }

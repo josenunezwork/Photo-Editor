@@ -25,6 +25,7 @@ import { layersBack, type LayersBack } from './deskLayersBack';
 import { looksAlike } from './deskLooksAlike';
 import type { DeskPicture, DeskPixels } from './deskPicture';
 import { pictureAside } from './deskPictureAside';
+import { lookAtDraft } from './draftLook';
 import { NoLongerThere, pause, type DeskHandOver, type DeskLaid } from './deskRoad';
 
 const COPY = {
@@ -258,7 +259,10 @@ async function resultOf(actions: CanvasActions, lone: Lone | null, others: reado
   const keeps = (): readonly (string | null)[] => [...(isMade() && !isFile ? [null] : []), ...files().map((file) => file.name)];
   return {
     get lines() { return [...(picture?.is === 'same' ? [COPY.same] : []), ...says]; },
+    // That it lies in layers, or has fewer bits, changes nothing that the person sees.
+    get short() { return [...(picture?.is === 'same' ? [COPY.same] : []), ...says.filter((one) => one !== COPY.rounded && !(sheet && one === COPY.layered(sheet.back.kept.length, sheet.back.hasWords)))]; },
     get keeps() { return keeps(); },
+    look: edge => (draft ? lookAtDraft((draft as ProgramBoxDraft).after, edge) : null),
     show(is) { shows = is; draft?.show(is); },
     async keep(leaveOut) {
       if (isMade() && !isFile && !isKept) {
