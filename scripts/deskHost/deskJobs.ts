@@ -53,7 +53,12 @@ const ALONE = 0x20, MOST_WAIT = 30;
 export async function takeFolder(root: string): Promise<boolean> {
   mkdirSync(root, { recursive: true });
   for (let times = 0; times < MOST_WAIT; times += 1) {
-    try { const file = openSync(join(root, 'host.lock'), constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK | ALONE); ftruncateSync(file); writeSync(file, JSON.stringify({ pid: process.pid, since: Date.now() })); return true; } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EAGAIN') throw error; }
+    try {
+      const file = openSync(join(root, 'host.lock'), constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK | ALONE);
+      // Only for whoever looks: it is held without that, too, and a full disk takes no note.
+      try { ftruncateSync(file); writeSync(file, JSON.stringify({ pid: process.pid, since: Date.now() })); } catch { /* It is held. */ }
+      return true;
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EAGAIN') throw error; }
     await pause(100);
   }
   return false;
