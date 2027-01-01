@@ -96,10 +96,17 @@ class CutShadow(unittest.TestCase):
             with self.subTest(name):
                 self.assertFalse(check.cut_shadow(img).ok)
 
-    def test_tells_it_of_a_thing_hardly_darker_than_its_page_and_of_one_that_lies_in_its_shadow(self):
-        flat = oval((450, 350), (200, 200))
+    def test_tells_it_of_a_pale_thing_of_one_that_lies_in_its_shadow_and_of_a_row(self):
+        flat, feet = oval((450, 350), (200, 200)), range(160, 581, 140)
         around = cv2.GaussianBlur(flat, (0, 0), 30) * 0.5 * box(0, 0, 665, HIGH)
-        for name, img in {'pale': vase(dimmed(ground(), shade() * box(*CROPPED['right of'][0])), (226, 222, 216)), 'in its shadow': laid(dimmed(ground(), around), flat, (150, 82, 52))}.items():
+        row = np.max([oval((x, 310), (55, 120)) for x in feet], 0)
+        under = np.max([np.roll(shade(0.3, (110, 45)), x - FOOT[0], 1) for x in feet], 0) * box(0, 0, 660, HIGH)
+        lit = np.float32((200, 110, 70)) * (1 - (ACROSS - 105) % 140 / 220)[..., None]
+        for name, img in {
+            'pale': vase(dimmed(ground(), shade() * box(*CROPPED['right of'][0])), (226, 222, 216)),
+            'in its shadow': laid(dimmed(ground(), around), flat, (150, 82, 52)),
+            'four in a row': laid(dimmed(ground(), under), row, lit),
+        }.items():
             with self.subTest(name):
                 self.assertEqual([one.kind for one in check.cut_shadow(picture(img)).faults], ['cut shadow'])
 

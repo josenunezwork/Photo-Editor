@@ -11,8 +11,8 @@ SEEN, SHORTEST, MOST, TRIED = 3.0, 16, 3, 8
 """So many levels of 255 a cut is at least deep, more than the blocks of a JPEG part by, and so many pixels long; so many places are told, and so many on each side are looked at for a thing."""
 BARE, NEAR, DEEP, WALK = (18, 25), 6, 24, 160
 """So much of the ground beside the line is even, across and down. So near to it a shadow is smooth, whatever stands behind it, and for so far it does not get lighter; farther than the last nobody looks."""
-OFF, HUE, DARKEST = 12, 9, 0.3
-"""So many levels a thing is at least off its ground. A shade keeps the ground's hue to so many, and is no darker than that share of it."""
+OFF, HUE, DARKEST, FLAT = 12, 9, 0.3, 6
+"""So many levels a thing is at least off its ground. A shade keeps the ground's hue to so many, and is no darker than that share of it. What varies by no more than the last has one color."""
 LUMA = np.array([0.3, 0.6, 0.1], np.float32)
 SIDES = ("right of", "below", "left of", "above")
 """Where the ground is bare, seen from the line, after so many quarter turns."""
@@ -115,7 +115,7 @@ def _cut(rgb, x, start, stop):
 
 def _lies_at_a_thing(rgb, deep, x, y0, y1):
     """Whether the dark place beside the line reaches a thing: something that is no soft shade of the ground, is large beside the line, and stands out of the dark place into the light or fills it.
-    Letters are many of one size, and a mark lies in the middle of its panel."""
+    Letters are many of one size and have one color each, and a mark lies in the middle of its panel."""
     long, part = y1 - y0, cv2.blur(rgb[:, :x - 1], (3, 3))
     page = _mean(rgb[y0:y1, x + 1:x + 1 + NEAR].mean(1), 1, 3)
     ground = page[np.clip(np.arange(len(part)) - y0, 0, long - 1)][:, None]
@@ -134,11 +134,14 @@ def _lies_at_a_thing(rgb, deep, x, y0, y1):
     is_rim = other > cv2.erode(other, _square(3))
     rim, at_dark, at_bare = (np.bincount(names[is_rim & one], minlength=len(sizes)) for one in (True, is_dark, is_bare))
     wide, high, area = sizes[:, cv2.CC_STAT_WIDTH], sizes[:, cv2.CC_STAT_HEIGHT], sizes[:, cv2.CC_STAT_AREA]
+    is_body = ~is_shade & ~is_edge
+    many, total, squares = (np.bincount(names[is_body], weigh, len(sizes)) for weigh in (None, gray[is_body], gray[is_body] ** 2))
+    is_flat = squares * many - total ** 2 <= (FLAT * many) ** 2
     touches = at_dark > 0
-    fourth = np.sort(np.append(area[touches], (0, 0, 0, 0)))[-4]
+    fourth = np.sort(np.append(area[touches & is_flat], (0, 0, 0, 0)))[-4]
     stands_out = (wide >= 8) & (high >= max(SHORTEST, 0.25 * long)) & (at_bare > 0.25 * rim)
     fills = (high >= 1.2 * long) & (area >= 0.5 * long ** 2)
-    return bool((touches & (area > 4 * fourth) & (stands_out | fills)).any())
+    return bool((touches & (~is_flat | (area > 4 * fourth)) & (stands_out | fills)).any())
 
 
 def cut_shadow(img):
