@@ -233,7 +233,8 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
     const first = await climb({ programs: { haiku: new NoAnswer('off') }, lost: { haiku: 'Haiku could not be asked.' } });
     expect([first.ups, first.end, first.asked.map(({ by }) => by)]).toEqual([[['haiku', 'lost', null]], { end: 'refused', files: [], note: 'Haiku could not be asked.', doubts: [], question: null }, ['haiku']]);
     const second = await climb({ looks: () => seen({}), programs: { sonnet: new NoAnswer('off') }, lost: { sonnet: 'Sonnet could not be asked.' } });
-    expect([second.ladder.lost, second.ladder.from, second.end.end, second.end.doubts, second.ups.length]).toEqual(['Sonnet could not be asked.', 'haiku', 'in doubt', ['The red is pale.', 'Sonnet could not be asked.'], 2]);
+    // Its way was closed before it began, so there is no step of it.
+    expect([second.ladder.lost, second.ladder.from, second.end.end, second.end.doubts, second.ups.length]).toEqual(['Sonnet could not be asked.', 'haiku', 'in doubt', ['The red is pale.', 'Sonnet could not be asked.'], 1]);
     const eye = await climb({ looks: () => new NoAnswer('off'), lost: { eye: 'Sonnet could not be asked.' } });
     expect([eye.ups, eye.end.end, eye.end.doubts]).toEqual([[['haiku', 'in doubt', null]], 'in doubt', ['Nobody could look at the result.', 'Sonnet could not be asked.']]);
   });
