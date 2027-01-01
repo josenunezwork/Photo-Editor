@@ -60,7 +60,7 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
   const isThree = (phase === 'works' || phase === 'plans') && live.length > 0 && live.length < names.length;
   const stateOf = ({ is, name }: AskLiveTile): TileState => (left.has(name) ? 'left' : doubted.has(name) && isOver ? 'doubt' : is === 'made' ? 'made' : name === hand ? 'read' : isCalm ? 'own' : isThree && !inWork.has(name) ? 'waiting' : isOver ? (isUsed(name) ? 'own' : 'same') : hasBegun ? 'waiting' : 'own');
   const lots = isThree ? [{ name: phase === 'plans' ? SHEET_COPY.threeDone : SHEET_COPY.three, of: all.filter(({ name }) => inWork.has(name) || !names.includes(name)) }, { name: (phase === 'plans' ? SHEET_COPY.rest : SHEET_COPY.restLater)(names.length - live.length), of: all.filter(({ name }) => !inWork.has(name) && names.includes(name)) }] : [{ name: '', of: all }];
-  const grid = sheetGrid(all.length, Math.max(0, size.width - 128), size.height), edge = edgeFor(grid.cell);
+  const hasSheet = opened === null || !all.some(({ name }) => name === opened), grid = sheetGrid(all.length, Math.max(0, size.width - 128), size.height), edge = edgeFor(grid.cell);
 
   useLayoutEffect(() => {
     const at = scroll.current;
@@ -68,7 +68,7 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
     const watch = new ResizeObserver(() => setSize({ width: at.clientWidth, height: at.clientHeight }));
     watch.observe(at);
     return () => watch.disconnect();
-  }, [opened === null]);
+  }, [hasSheet]);
   const tileOf = (name: string): HTMLElement | undefined => [...scroll.current?.querySelectorAll<HTMLElement>('[data-ask-sheet-tile]') ?? []].find(one => one.dataset.askSheetTile === name);
   useEffect(() => { if (hand !== undefined) tileOf(hand)?.scrollIntoView?.({ block: 'nearest' }); }, [hand]);
   // While it works all of them are in sight again.
