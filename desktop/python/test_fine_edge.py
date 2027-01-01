@@ -35,6 +35,7 @@ class LastStep(unittest.TestCase):
             one.__enter__()
             self.addCleanup(one.__exit__, None, None, None)
         fine_edge._drawn.clear()
+        fine_edge._settled.clear()
 
     def call(self, tool, args, pictures):
         if tool == 'cutout':
@@ -54,7 +55,7 @@ class LastStep(unittest.TestCase):
         darker[..., :3] //= 2
         np.testing.assert_array_equal(cg.cutout(darker, mask=mask)[..., 3], eight_bit(self.right))
         self.assertEqual(len(self.asked), 1)
-        cg.cutout(self.photo, mask=self.found)
+        cg.cutout(self.photo, mask=cv2.erode(self.found, np.ones((3, 3))))
         self.assertEqual(self.asked[1:], [{'own': True, 'settled': False, 'waits': False}])
 
     def test_without_them_the_edge_is_that_of_the_mask_and_the_program_hears_of_it_where_it_matters(self):
@@ -65,10 +66,11 @@ class LastStep(unittest.TestCase):
             cut = cg.cutout(self.photo)
             np.testing.assert_array_equal(cut[..., 3], eight_bit(found))
             self.assertEqual((why in cut.why, why in self.said.getvalue(), cut.sure, OLD_RIM in cut.why), (is_told, is_told, False, True))
-        # Who found no room is asked again.
-        before = len(self.asked)
-        cg.cutout(self.photo)
-        self.assertEqual(len(self.asked), before + 1)
+        # Who found no room is asked again, and a mask that comes back is settled as it was.
+        for more in ({}, {'mask': cut.mask}):
+            before = len(self.asked)
+            cg.cutout(self.photo, **more)
+            self.assertEqual(self.asked[before:], [{'own': False, 'settled': True, 'waits': False}])
 
     def test_where_the_network_sees_the_same_thing_nobody_has_to_look_at_its_openings_or_its_rim(self):
         # The edge that comes back lies a little outside of the one in the photo.

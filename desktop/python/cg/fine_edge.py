@@ -28,6 +28,8 @@ class Edge:
 
 _drawn = deque(maxlen=64)
 """The prints of the newest masks that came from here, and `is_same` of each: a program gives one back for the same photo in another light, and its edge is not drawn twice."""
+_settled = deque(maxlen=64)
+"""And of those whose openings were settled: one that found no room here comes back without that word."""
 _left_out = []
 
 
@@ -51,11 +53,13 @@ def finer(img, mask, is_own=False, is_settled=False, waits=False):
     if _left_out:
         return Edge(mask, is_unseen=True)
     its = _print(mask)
+    if is_settled:
+        _settled.append(its)
     for one, is_same in _drawn:
         if one == its:
             return Edge(mask, True, is_same=is_same)
     try:
-        value, blocks = asked_in_rounds('edge', {'own': is_own, 'settled': is_settled, 'waits': waits}, [np.ascontiguousarray(img), packed(mask, mask.shape)])
+        value, blocks = asked_in_rounds('edge', {'own': is_own, 'settled': its in _settled, 'waits': waits}, [np.ascontiguousarray(img), packed(mask, mask.shape)])
     except RuntimeError:
         # Why stands in the record of the desk.
         return Edge(mask)
