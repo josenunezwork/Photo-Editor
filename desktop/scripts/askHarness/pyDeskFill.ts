@@ -123,16 +123,16 @@ function asTheKit(of: Picture, what: Mask, chain: (photo: Pixels, places: readon
 const WAYS = ['around', 'light', 'exact'] as const;
 export const clearTool = (large: DeskLargeFill): NamedTool => ({ way }, [photo, mask, ...more]) => {
   if (!photo || !isMaskOf(mask, photo) || more.length || !WAYS.includes(way as typeof WAYS[number])) return null;
-  const isHere = large.isHere();
+  const isHere = large.isHere(), larger = isHere ? 'here' : large.canBring === false ? 'none' : 'lacking';
   return {
-    args: { made: MADE, way, large: isHere },
+    args: { made: MADE, way, large: larger },
     make: async ([own, cover], signal) => {
       const of = asPicture(own!), what = maskIn(of, cover!);
       let isStuck = false;
       // One that did not run is not waited for again.
       const fill = fillWith(isHere ? async (view) => { if (isStuck) return null; try { return await large.draw(view, signal); } catch { signal.throwIfAborted(); isStuck = true; return null; } } : null);
-      /** `larger`: whether the large model is here, is not on this Mac, or is here and did not run. */
-      const told = (one: Filled | null, isEven = false) => ({ value: { isFilled: one !== null, isEven, against: one?.against ?? null, larger: isStuck ? 'stuck' : isHere ? 'here' : 'lacking' }, blocks: one ? [bytesOf(one.made)] : [], isPassing: isStuck });
+      /** `larger`: whether the large model is here, is not on this Mac, never is where this runs, or is here and did not run. */
+      const told = (one: Filled | null, isEven = false) => ({ value: { isFilled: one !== null, isEven, against: one?.against ?? null, larger: isStuck ? 'stuck' : larger }, blocks: one ? [bytesOf(one.made)] : [], isPassing: isStuck });
       if (way === 'around') {
         const { isEven, one } = await asTheKit(of, what, (from, places, keep) => withShadow(from, places, keep, fill, signal));
         signal.throwIfAborted();

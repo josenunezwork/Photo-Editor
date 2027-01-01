@@ -99,6 +99,10 @@ it('lets the large model draw where it is here, and keeps its own filling where 
   expect(beside.args).not.toEqual(without.args);
   // Whether it is here is told of each way, for cg draws a place with it too.
   for (const way of ['around', 'light', 'exact'] as const) expect([(await fill(way)).larger, (await fill(way, pink)).larger]).toEqual(['lacking', 'here']);
+  // In the Mac app nobody can bring it. An answer that was kept beside a command line is none there, for it says how.
+  const never = await fill('exact', { ...model(null), canBring: false });
+  expect([never.larger, Buffer.compare(never.made!, without.made!)]).toEqual(['none', 0]);
+  expect(never.args).not.toEqual(without.args);
 });
 
 it('asks a model that does not run once, goes on without it and says so', async () => {
