@@ -39,6 +39,8 @@ it('gives the plan’s command no key, and no account that pays for each request
   const seen = readFileSync(join(desk, 'env.txt'), 'utf8');
   expect(seen).toContain('PATH=');
   expect(seen).not.toMatch(/sk-ant|API_KEY|ANTHROPIC|CLAUDE_CODE_USE_/u);
+  // It would tell the model of the folder it runs in, and of what the person's Claude noted there.
+  expect([seen.includes('CLAUDE_CODE_DISABLE_AUTO_MEMORY=1'), /^PWD=.*$/mu.exec(seen)?.[0].includes(process.cwd())]).toEqual([true, false]);
 });
 
 it('has a Python program written by Opus on the plan, by Sonnet with a key, and looked at by Haiku', async () => {
