@@ -74,12 +74,13 @@ function styleInFile({ caps, color, fontFamily, fontSize: asked, fontWeight, ita
   return {
     font: { name: face.name },
     fontSize,
+    // Said of every letter, also where it is not so: words that say nothing take what the first words have.
     // A browser thickens or slants a font that has no such cut, and so does Photoshop.
-    ...(fontWeight >= 600 && face.weight < 600 ? { fauxBold: true } : {}),
-    ...(italic && !face.italic ? { fauxItalic: true } : {}),
-    ...(caps === 'all' ? { fontCaps: 2 } : {}),
-    ...(strikethrough ? { strikethrough: true } : {}),
-    ...(underline ? { underline: true } : {}),
+    fauxBold: fontWeight >= 600 && face.weight < 600,
+    fauxItalic: italic && !face.italic,
+    fontCaps: caps === 'all' ? 2 : 0,
+    strikethrough,
+    underline,
     autoLeading: false,
     leading: fontSize * lineHeight,
     // Photoshop counts in whole thousandths of the size.

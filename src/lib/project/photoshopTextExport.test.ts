@@ -68,6 +68,8 @@ describe('words in a PSD stay words and come back the same', () => {
     ['in a weight between', { fontFamily: '"Avenir Next"', fontWeight: 600, bold: true, italic: true }, ['AvenirNext-DemiBoldItalic']],
     ['in a font that only its file names', { fontFamily: 'AcmeGrotesk-Medium, sans-serif' }, ['AcmeGrotesk-Medium']],
     ['thickened by the browser', { fontFamily: 'Impact', fontWeight: 700, bold: true }, ['Impact']],
+    ['struck out, underlined and in capitals in its first words only', { content: 'Now 24', runs: [{ start: 0, end: 3, style: { caps: 'all', strikethrough: true, underline: true } }] }, ['Georgia', 'Georgia']],
+    ['thickened and slanted in its first words only', { content: 'Now 24', fontFamily: 'Impact', runs: [{ start: 0, end: 3, style: { bold: true, fontWeight: 700, italic: true } }] }, ['Impact', 'Impact']],
     ['on two lines, in the middle', { content: 'Linen\nlamp', align: 'center', x: 300 }, ['Georgia']],
     ['to the right, with tracking', { align: 'right', x: 500, letterSpacing: 2 }, ['Georgia']],
     ['in two colors, sizes and fonts on two lines', { content: 'Now 24\nwas 30', runs: [{ start: 4, end: 6, style: { color: '#c02020', fontSize: 60, fontFamily: 'Arial', fontWeight: 700, bold: true } }] }, ['Georgia', 'Arial-BoldMT', 'Georgia']],
