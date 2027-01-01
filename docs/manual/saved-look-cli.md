@@ -59,8 +59,8 @@ made, `2` when some need a check, and `1` when it could not run.
 
 ### Photos that are too small
 
-The product is enlarged up to 1.5 times. If that is not enough, it stands smaller in the frame than the others. Such a photo is
-finished but not a `pass`: it is listed apart as `look`, with how much of the frame it fills, its picture is in `needs-check/`, and
+The product is enlarged up to 1.5 times. If that is not enough, it stands smaller in the frame than asked. Such a photo is finished
+but not a `pass`: it is listed apart as `look`, with how much of the frame it fills and how far it was enlarged, its picture is in `needs-check/`, and
 no package holds it until somebody accepts it with `--review-pack` and `--answers` (see [Hand it over](#3-hand-it-over)). With
 `--baseline`, `--allow-smaller` or `--catalogue-release`, and in a folder begun with an older version, such a photo is held.
 

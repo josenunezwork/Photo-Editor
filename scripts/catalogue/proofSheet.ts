@@ -29,6 +29,7 @@ import { decodeSourceSrgbOrRaw } from './rawSource';
 import type { MethodRunRow } from './methodRun';
 import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_MARGIN_REVIEW_TITLE, METHOD_SMALL_TITLES, type MethodExceptionGroup, type MethodRunException } from './report';
 import { LIFESTYLE_SOURCE_TITLE } from './lifestyleSource';
+import { othersFill } from './standSmaller';
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const htmlPath = (path: string) => path.split(sep).map(encodeURIComponent).join('/');
@@ -45,6 +46,8 @@ export function methodContactSheet(
   const exceptions = new Map(report.exceptions.map(exception => [exception.photo, exception]));
   const sections = report.groups.map(group => {
     const advice = group.recommendedNextStep ? METHOD_EXCEPTION_ACTION_TEXT[group.recommendedNextStep] : 'Review the reported failure.';
+    const others = group.recommendedNextStep === 'take-smaller' ? othersFill(rows) : null;
+    const beside = others === null ? '' : ` In the finished photos the product fills ${Math.round(others * 100)}% of the frame.`;
     const cards = group.photos.map(photo => byPhoto.get(photo)!).sort(byThresholdDistance).map(row => {
       const exception = exceptions.get(row.source)!;
       const draft = row.outputs.find(output => output.path.endsWith('.png'));
@@ -67,7 +70,7 @@ export function methodContactSheet(
     const title = group.recommendedNextStep === 'review-margin-marks' ? METHOD_MARGIN_REVIEW_TITLE
       : group.recommendedNextStep === 'keep-lifestyle-source' ? LIFESTYLE_SOURCE_TITLE
       : group.recommendedNextStep === 'review-logo-contrast' ? 'Logo contrast' : group.recommendedNextStep && METHOD_SMALL_TITLES[group.recommendedNextStep] || group.reason;
-    return `<section><h2>${escapeHtml(title)} (${group.count})</h2><p>${escapeHtml(advice)}</p><div class="photos">${cards.join('')}</div></section>`;
+    return `<section><h2>${escapeHtml(title)} (${group.count})</h2><p>${escapeHtml(advice + beside)}</p><div class="photos">${cards.join('')}</div></section>`;
   });
   const openingNote = report.exceptions.some(exception => exception.advisory)
     ? 'Open a photo to inspect its output or original.'

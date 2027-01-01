@@ -40,7 +40,7 @@ export const METHOD_EXCEPTION_ACTION_TEXT: Readonly<Record<MethodExceptionNextSt
   'keep-lifestyle-source': LIFESTYLE_SOURCE_ACTION,
   'review-logo-contrast': 'Part of the replacement logo blends into the background. Review it on the finished image.',
   'review-mark': 'A shop logo sits on the product or on a busy background. Review it, or remove it by hand.',
-  'take-smaller': 'Finished, and smaller in the frame than the others because the photo has no more pixels. Accept it, or use a larger original.',
+  'take-smaller': 'Finished, and smaller in the frame than the Look asks for, because the photo is small. Accept it, or use a larger original.',
   'take-enlarged': 'Finished, and enlarged more than the Look allows. Look at it at full size. Accept it, or use a larger original.',
   'review-margin-marks': 'Text beside the product still needs review. Recurring detached captions are removed by default when the margin checks pass. Run `method margin-marks --in <folder>` to review other captions, or crop by hand.',
 };

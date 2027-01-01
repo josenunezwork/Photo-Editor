@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import jpeg from 'jpeg-js';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { localMethodFixture } from '@/test/localMethodFixture';
+import { encodeReplacementMarkPng } from '@/lib/automation/generalImage/methodBrandMarks';
 import * as renderer from '@/lib/automation/generalImage/methodLocalPixels';
 import type { LocalMethodResult } from '@/lib/automation/generalImage/methodLocalRunner';
 import { standSmallPhoto, type LocalLook } from '@/lib/automation/generalImage/methodSmallPhoto';
@@ -18,7 +19,7 @@ import { recordAnswers } from './reviewPack/answers';
 import { lockedRun, openReviewRun } from './reviewPack/runs';
 import { readTruths } from './reviewPack/truth';
 import { writeReviewPack } from './reviewPack/write';
-import { finishesUnasked, standsSmallerNote } from './standSmaller';
+import { finishesUnasked, standsSmallerNote, standsSmallerReport, standsSmallerVerdict } from './standSmaller';
 
 const roots: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); });
@@ -46,6 +47,16 @@ function bowlOn(wide: number, edge: number, paint?: Paint): Photo {
   return { width: edge, height: edge, data };
 }
 
+/** A square tile of the bowl's clay: unlike the bowl it has corners, so a logo in the corner takes room from it. */
+function tileOn(wide: number, edge: number): Photo {
+  const data = new Uint8Array(edge * edge * 4), start = Math.round((edge - wide) / 2);
+  for (let y = 0; y < wide; y++) for (let x = 0; x < wide; x++) {
+    const at = (Math.floor(700 + y * 300 / wide) * bowl.width + Math.floor(420 + x * 300 / wide)) * 4;
+    data.set(bowl.data.subarray(at, at + 4), ((start + y) * edge + start + x) * 4);
+  }
+  return { width: edge, height: edge, data };
+}
+
 /** The frame is 300 px and a product takes 80% of it, so the bowl has to become 240 px wide. */
 async function look(artifact: Partial<LocalLook['artifact']> = {}): Promise<LocalLook> {
   const made = await localMethodFixture();
@@ -70,18 +81,18 @@ async function drawnShare(path: string) {
 
 describe('a folder that nobody answers for', () => {
   it('finishes the small photos at the size they can have, calls none of them a pass, and lists them apart', async () => {
-    const { root, input, run } = await folder({ 'large.png': bowlOn(240, 400), 'reaches.png': bowlOn(170, 400), 'small.png': bowlOn(100, 400), 'tiny.png': bowlOn(18, 200) });
+    const { root, input, run } = await folder({ 'large.png': bowlOn(240, 300), 'reaches.png': bowlOn(170, 300), 'small.png': bowlOn(100, 300), 'tiny.png': bowlOn(18, 200) });
     const asked = await run('asked'), made = await run('made', { standSmaller: true });
     expect(asked.rows.map(row => row.verdict)).toEqual(['pass', 'held', 'held', 'held']);
     expect(made.rows[0]).toEqual(asked.rows[0]);
     expect(await readFile(join(root, 'made', made.rows[0]!.outputs[0]!.path))).toEqual(await readFile(join(root, 'asked', asked.rows[0]!.outputs[0]!.path)));
-    expect(made).toMatchObject({ written: 1, needsCheck: 3, standsSmaller: { count: 2, photos: [{ source: 'reaches.png', why: 'enlarged' }, { source: 'small.png', why: 'stands-smaller' }] } });
+    expect(made).toMatchObject({ written: 1, needsCheck: 3, standsSmaller: { count: 2, othersFill: expect.closeTo(0.8, 2), photos: [{ source: 'reaches.png', why: 'enlarged' }, { source: 'small.png', why: 'stands-smaller' }] } });
 
     const [, reaches, small, tiny] = made.rows;
-    expect(reaches).toMatchObject({ status: 'needs-check', verdict: 'look', failures: ['enlarged'], originalUnchanged: true, standsSmaller: { scale: expect.closeTo(1.41, 1), others: 0.8 } });
-    expect(reaches!.reason).toMatch(/^Finished, but enlarged 1\.4\d times to fill 80% of the frame like the others/);
-    expect(small).toMatchObject({ status: 'needs-check', verdict: 'look', failures: ['stands-smaller'], standsSmaller: { scale: expect.closeTo(1.5, 1), others: 0.8 } });
-    expect(small!.reason).toBe('Finished, but it stands smaller: the product fills 49% of the frame, the others 80%.');
+    expect(reaches).toMatchObject({ status: 'needs-check', verdict: 'look', failures: ['enlarged'], originalUnchanged: true, standsSmaller: { scale: expect.closeTo(1.41, 1), asked: expect.closeTo(0.8, 2), pastLook: true } });
+    expect(reaches!.reason).toMatch(/^Finished, but enlarged 1\.4\d times to fill 80% of the frame, so it may look soft\.$/);
+    expect(small).toMatchObject({ status: 'needs-check', verdict: 'look', failures: ['stands-smaller'], standsSmaller: { scale: expect.closeTo(1.5, 1), asked: expect.closeTo(0.8, 2), pastLook: true } });
+    expect(small!.reason).toBe('Finished, but it stands smaller: enlarged 1.50 times, the product still fills only 49% of the frame. It may look soft.');
     expect(await drawnShare(join(root, 'made', reaches!.outputs[0]!.path))).toBeCloseTo(0.8, 1);
     expect(await drawnShare(join(root, 'made', small!.outputs[0]!.path))).toBeCloseTo(0.5, 1);
     for (const row of [reaches!, small!]) expect(row.outputs.map(({ path }) => path.startsWith('needs-check/'))).toEqual([true, true]);
@@ -92,7 +103,11 @@ describe('a folder that nobody answers for', () => {
     expect(groups).toEqual(expect.arrayContaining([expect.objectContaining({ reason: 'stands-smaller', count: 1, photos: ['small.png'] }), expect.objectContaining({ reason: 'enlarged', count: 1, photos: ['reaches.png'] })]));
     expect(await readFile(join(root, 'made', 'needs-check.html'), 'utf8')).toContain(small!.reason);
     expect(made.notes).toEqual([standsSmallerNote(made.rows)]);
-    expect(methodAnswer(small!, undefined)).toMatchObject({ verdict: 'look', code: 'stands-smaller', at: [{ code: 'stands-smaller', value: small!.standsSmaller!.fills, limit: 0.8 }] });
+    expect(made.notes![0]).toContain('fills 49% of the frame, the others 80%. It was enlarged more than the Look allows, up to 1.50 times');
+    // Alone it has no others, and nothing speaks of them.
+    expect(standsSmallerNote([small!])).not.toMatch(/others/);
+    expect(standsSmallerReport([small!], true)).not.toHaveProperty('standsSmaller.othersFill');
+    expect(methodAnswer(small!, undefined)).toMatchObject({ verdict: 'look', code: 'stands-smaller', notes: [{ code: 'enlarged' }], at: [{ code: 'stands-smaller', value: small!.standsSmaller!.fills, limit: small!.standsSmaller!.asked }] });
     expect(methodAnswer(reaches!, undefined)).toMatchObject({ verdict: 'look', code: 'enlarged' });
 
     // A person takes or refuses each picture in the review that held photos already have, and no package holds one before.
@@ -126,10 +141,45 @@ describe('a folder that nobody answers for', () => {
   });
 
   it('never enlarges more than a Look that was set lower than usual', async () => {
-    const { root, run } = await folder({ 'small.png': bowlOn(150, 400) }, { maxEnlargement: 1 });
+    const { root, run } = await folder({ 'small.png': bowlOn(150, 300) }, { maxEnlargement: 1 });
     const { rows: [row] } = await run('out', { standSmaller: true });
-    expect(row).toMatchObject({ verdict: 'look', standsSmaller: { why: 'stands-smaller', scale: 1 } });
+    expect(row).toMatchObject({ verdict: 'look', reason: 'Finished, but it stands smaller: at its own size the product fills only 49% of the frame.', standsSmaller: { why: 'stands-smaller', scale: 1 } });
+    expect(row!.standsSmaller).not.toHaveProperty('pastLook');
     expect(await drawnShare(join(root, 'out', row!.outputs[0]!.path))).toBeCloseTo(0.5, 1);
+    const nearly = (await (await folder({ 'nearly.png': bowlOn(245, 300) }, { maxEnlargement: 1 })).run('out', { standSmaller: true })).rows[0]!;
+    expect(nearly.reason).toMatch(/^Finished, but it stands smaller: at its own size the product fills only 79\.\d% of the frame\.$/);
+  });
+
+  it('enlarges as far beside a corner logo as anywhere, and calls a product smaller only when it is', async () => {
+    const ink = new Uint8Array(60 * 24 * 4); for (let i = 0; i < 60 * 24; i++) ink.set([20, 60, 160, 255], i * 4);
+    const mark = await encodeReplacementMarkPng({ width: 60, height: 24, rgba: ink, corner: 'bottom-right', size: 0.28, inset: 0.02 });
+    const { run } = await folder({ 'large.png': tileOn(240, 300), 'mid.png': tileOn(165, 300), 'small.png': tileOn(90, 300) }, { logos: { policy: 'replace', mark } });
+    const { rows: [large, mid, small], standsSmaller } = await run('out', { standSmaller: true, brandMarks: 'auto' });
+    const share = (standsSmaller as { othersFill: number }).othersFill;
+    expect(large).toMatchObject({ verdict: 'pass' });
+    expect(share).toBeLessThan(0.78);
+    expect(mid).toMatchObject({ verdict: 'look', standsSmaller: { why: 'enlarged', fills: expect.closeTo(share, 2), asked: expect.closeTo(share, 2) } });
+    expect(small).toMatchObject({ verdict: 'look', standsSmaller: { why: 'stands-smaller', asked: expect.closeTo(share, 1) } });
+    expect(small!.standsSmaller!.scale).toBeGreaterThan(1.47);
+    expect(small!.standsSmaller!.scale).toBeLessThanOrEqual(1.5);
+  });
+
+  it('enlarges a product cut off at one edge as far, where the margin is only on the other side', async () => {
+    const whole = bowlOn(160, 400), data = new Uint8Array(200 * 400 * 4);
+    for (let y = 0; y < 400; y++) data.set(whole.data.subarray((y * 400 + 200) * 4, (y * 400 + 400) * 4), y * 200 * 4);
+    const made = await look(), helpers = made.artifact.helpers.map(helper => helper.op === 'frame-subject' ? { ...helper, edgeClipped: 'anchor-flush' as const } : helper);
+    const { run } = await folder({ 'cut.png': { width: 200, height: 400, data } }, { helpers });
+    const { rows: [row] } = await run('out', { standSmaller: true });
+    expect(row).toMatchObject({ verdict: 'look', standsSmaller: { why: 'stands-smaller' } });
+    expect(row!.standsSmaller!.scale).toBeGreaterThan(1.47);
+  });
+
+  it('tells what a finished photo would have told beside its picture', () => {
+    const standsSmaller = { why: 'stands-smaller', scale: 1.5, fills: 0.5, asked: 0.8, pastLook: true } as const;
+    const reason = (execution: unknown) => standsSmallerVerdict({ standsSmaller, execution })!.reason;
+    expect(reason({ replacementLogoVisibility: { lowContrastFraction: 0.3 } })).toContain('new logo blends into the background');
+    expect(reason({ logoSeen: 'unsure' })).toContain('may be a logo');
+    expect(reason({ replacementLogoVisibility: { lowContrastFraction: 0 }, logoSeen: 'none' })).not.toContain('logo');
   });
 });
 
@@ -147,7 +197,7 @@ describe('whatever else holds a photo still holds it, large or small', () => {
   it('a damaged product', async () => {
     const draw = renderer.renderLocalBackground;
     vi.spyOn(renderer, 'renderLocalBackground').mockImplementation(async options => ({ ...await draw(options), bodyAltered: true }));
-    await holds(wide => bowlOn(wide, 400), 'product-body-altered');
+    await holds(wide => bowlOn(wide, 300), 'product-body-altered');
   });
   it('a logo that may have to go', async () => {
     const badge = (wide: number): Paint => (data, width) => {
@@ -157,9 +207,9 @@ describe('whatever else holds a photo still holds it, large or small', () => {
     };
     await holds(wide => bowlOn(wide, wide * 5 / 3 | 0, badge(wide)), 'logo-uncertain', { logos: { policy: 'remove' } }, { brandMarks: 'auto' });
   });
-  it('a photo with nothing in it', () => holds(() => ({ width: 400, height: 400, data: new Uint8Array(400 * 400 * 4) }), 'mask covers').then(() => undefined));
-  it('a broken file', () => holds(wide => encodeRgba8Png(bowlOn(wide, 400)).subarray(0, 3000), 'photo-unsafe').then(() => undefined));
-  it('a cut-out that is not sure', () => holds(wide => bowlOn(wide, 400, (data, width) => {
+  it('a photo with nothing in it', () => holds(() => ({ width: 300, height: 300, data: new Uint8Array(300 * 300 * 4) }), 'mask covers').then(() => undefined));
+  it('a broken file', () => holds(wide => encodeRgba8Png(bowlOn(wide, 300)).subarray(0, 3000), 'photo-unsafe').then(() => undefined));
+  it('a cut-out that is not sure', () => holds(wide => bowlOn(wide, 300, (data, width) => {
     // The bowl before a wall of soft blotches as red as itself: nothing says where the product ends.
     for (let i = 0; i < data.length; i += 4) if (!data[i + 3]) {
       const x = i / 4 % width, y = Math.floor(i / 4 / width), wave = 30 * Math.sin(x / 9) * Math.cos(y / 11);

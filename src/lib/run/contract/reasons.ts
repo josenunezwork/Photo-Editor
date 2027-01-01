@@ -57,7 +57,7 @@ export const RUN_REASONS = {
   'photo-too-small': reason(UNFIT, 'The photo is too small for the size asked for.'),
   'enlarged': reason(UNFIT, 'The photo was enlarged a lot, so it may look soft.'),
   'made-smaller': reason(UNFIT, 'The picture is smaller than asked, because the photo is small.'),
-  'stands-smaller': reason(UNFIT, 'The product stands smaller in the frame than in the other photos, because the photo is small.'),
+  'stands-smaller': reason(UNFIT, 'The product stands smaller in the frame than asked for, because the photo is small.'),
   'does-not-fit': reason(UNFIT, 'The product does not fit in the shape or size asked for.'),
   'wrong-size': reason(UNFIT, 'The picture does not have the size or shape asked for.'),
   'wrong-position': reason(UNFIT, 'The product is off center or not the usual size in the frame.'),

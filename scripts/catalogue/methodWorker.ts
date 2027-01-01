@@ -8,7 +8,7 @@ import type { LocalMethodCandidate, LocalMethodCapabilitySessionHandle } from '@
 import { validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { MethodRunAnswers, StandsSmaller } from '@/lib/automation/generalImage/methodRunAnswers';
-import { lookFill, type SmallPhotoFraming } from '@/lib/automation/generalImage/methodSmallPhoto';
+import { lookEnlargement } from '@/lib/automation/generalImage/methodSmallPhoto';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { CataloguePlacedMarkMeasurement } from '@/lib/automation/generalImage/catalogueSetSummary';
 import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -107,15 +107,15 @@ async function encodeMethodOutputs(...args: Parameters<typeof encodeLocalMethodO
 let wasmEncodeFailureLogged = false;
 
 const rounded = (value: number) => Math.round(value * 10_000) / 10_000;
-const percent = (share: number) => Math.round(share * 100);
 
 /** A small photo that a run without a person finished. It is never a pass: the picture waits for somebody to take it. */
-function standsSmaller(work: MethodWork, kind: SmallPhotoFraming | undefined, scale: number, fills: number): StandsSmaller | undefined {
+function standsSmaller(work: MethodWork, needs: number, scale: number, fills: number): StandsSmaller | undefined {
   const look = parseStoredGeneralImageMethodDefinition(work.method);
-  if (!work.standSmaller || !kind || look?.schema !== 'general-image-method-v6') return undefined;
-  const others = lookFill(look, work.parameters) ?? 1;
-  return { why: percent(fills) < percent(others) ? 'stands-smaller' : 'enlarged', scale: rounded(scale), fills: rounded(fills), others: rounded(others),
-    ...(look.artifact.whenTooSmall === 'keep-size' ? { othersVary: true as const } : {}) };
+  if (look?.schema !== 'general-image-method-v6') return undefined;
+  const pastLook = scale > lookEnlargement(look) + 0.005;
+  // `needs` has two decimals.
+  return { why: pastLook && scale > needs - 0.01 ? 'enlarged' : 'stands-smaller', scale: rounded(scale), fills: rounded(fills),
+    asked: rounded(Math.max(fills, fills * needs / scale)), ...(pastLook ? { pastLook } : {}) };
 }
 
 async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
@@ -143,8 +143,8 @@ async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Pro
   const { framingFallback } = result;
   const box = candidate?.transform.placedBox;
   const fill = candidate && box ? Math.max((box.right - box.left) / candidate.width, (box.bottom - box.top) / candidate.height) : undefined;
-  const smaller = result.status === 'checks-passed' && candidate && fill !== undefined
-    ? standsSmaller(work, framingFallback?.kind, candidate.transform.scale, fill) : undefined;
+  const smaller = work.standSmaller && result.status === 'checks-passed' && candidate && fill !== undefined && framingFallback?.needs !== undefined
+    ? standsSmaller(work, framingFallback.needs, candidate.transform.scale, fill) : undefined;
   const receipt = { ...result.receipt, ...(catalogueLogo ? { catalogueLogo } : {}),
     ...(smaller ? { failures: [smaller.why] } : {}), ...(heldLogo ? { failures: ['logo-kept-not-native'] } : {}) };
   const method = framingFallback?.method ?? work.method as Parameters<typeof encodeLocalMethodOutputs>[1];

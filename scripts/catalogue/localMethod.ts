@@ -159,7 +159,8 @@ export async function resolveCatalogueSubject(
 type CatalogueMethodResult = LocalMethodResult & {
   readonly holdReason?: CatalogueHoldReason;
   readonly receipt: LocalMethodResult['receipt'] & { readonly subjectAdmission?: SubjectAdmissionRecord };
-  readonly framingFallback?: { readonly kind: SmallPhotoFraming; readonly method: GeneralImageMethodDefinition };
+  /** `needs` is set by `standSmallPhoto` alone. */
+  readonly framingFallback?: { readonly kind: SmallPhotoFraming; readonly method: GeneralImageMethodDefinition; readonly needs?: number };
 };
 
 /** Detached candidates only. Delivery and native project serialization belong to the explicit CLI destination path. */

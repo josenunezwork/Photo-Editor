@@ -2,6 +2,7 @@
 import { join } from 'node:path';
 import { heldForSize } from '@/lib/automation/generalImage/methodSmallPhoto';
 import { isRecord } from '@/lib/guards';
+import type { LayoutTransform } from '@/lib/marketplace/layout';
 import { batchRead } from './batchJournal';
 import type { MethodRunRow } from './methodRun';
 
@@ -20,24 +21,40 @@ function alsoSeen(execution: unknown): string {
     + (typeof logoSeen === 'string' && logoSeen !== 'none' ? ' Something at the product may be a logo.' : '');
 }
 
+/** Says only what this picture shows. What the others fill is known when the run ends: `othersFill`. */
 export function standsSmallerVerdict(row: Pick<MethodRunRow, 'standsSmaller' | 'execution'>): { verdict: 'look'; reason: string } | null {
   if (!row.standsSmaller) return null;
-  const { why, scale, fills, others, othersVary } = row.standsSmaller;
-  const reason = why === 'enlarged'
-    ? `Finished, but enlarged ${scale.toFixed(2)} times to fill ${percent(fills)} of the frame like the others, so it may look soft.`
-    : `Finished, but it stands smaller: the product fills ${percent(fills)} of the frame, the others ${othersVary ? 'up to ' : ''}${percent(others)}.`;
+  const { why, scale, fills, asked, pastLook } = row.standsSmaller, times = scale.toFixed(2);
+  const share = why !== 'enlarged' && percent(fills) === percent(asked) ? (fills * 100).toFixed(1) + '%' : percent(fills);
+  const reason = why === 'enlarged' ? `Finished, but enlarged ${times} times to fill ${share} of the frame, so it may look soft.`
+    : times === '1.00' ? `Finished, but it stands smaller: at its own size the product fills only ${share} of the frame.`
+      : `Finished, but it stands smaller: enlarged ${times} times, the product still fills only ${share} of the frame.${pastLook ? ' It may look soft.' : ''}`;
   return { verdict: 'look', reason: reason + alsoSeen(row.execution) };
+}
+
+/** The middle of what the products in the finished photos really fill, or null when the run finished none without a question. */
+export function othersFill(rows: readonly MethodRunRow[]): number | null {
+  const shares = rows.flatMap(({ status, execution }) => {
+    const derived = status === 'written' && isRecord(execution) ? execution.derived : undefined;
+    if (!isRecord(derived) || !isRecord(derived.transform)) return [];
+    const { placedBox: box, canvas } = derived.transform as unknown as LayoutTransform;
+    return [Math.max((box.right - box.left) / canvas.width, (box.bottom - box.top) / canvas.height)];
+  }).sort((a, b) => a - b), middle = shares.length >> 1;
+  return !shares.length ? null : shares.length % 2 ? shares[middle]! : (shares[middle - 1]! + shares[middle]!) / 2;
 }
 
 const finished = (rows: readonly MethodRunRow[]) => rows.flatMap(({ source, standsSmaller }) => standsSmaller ? [{ source, ...standsSmaller }] : []);
 
 export function standsSmallerNote(rows: readonly MethodRunRow[]): string | null {
   const made = finished(rows), smaller = made.filter(({ why }) => why === 'stands-smaller'), enlarged = made.length - smaller.length;
-  const held = rows.filter(row => heldForSize({ status: row.status, receipt: row })).length;
+  const held = rows.filter(row => heldForSize({ status: row.status, receipt: row })).length, others = othersFill(rows);
+  const soft = smaller.filter(({ pastLook }) => pastLook), most = Math.max(...soft.map(({ scale }) => scale)).toFixed(2);
+  const softOnes = smaller.length === 1 ? 'It was' : soft.length === smaller.length ? 'All were' : soft.length === 1 ? '1 of them was' : `${soft.length} of them were`;
+  const beside = others === null ? '' : `, the others ${percent(others)}`;
   const lines = [
-    ...(smaller.length ? [`${photos(smaller.length)} finished, but ${smaller.length === 1 ? 'it stands' : 'they stand'} smaller: the product fills ${range(smaller.map(({ fills }) => fills))} of the frame, `
-      + `the others ${smaller[0]!.othersVary ? 'up to ' : ''}${percent(smaller[0]!.others)}.`] : []),
-    ...(enlarged ? [`${photos(enlarged)} finished, but enlarged more than the Look allows, so ${enlarged === 1 ? 'it' : 'they'} may look soft.`] : []),
+    ...(smaller.length ? [`${photos(smaller.length)} finished, but ${smaller.length === 1 ? 'it stands' : 'they stand'} smaller: the product fills ${range(smaller.map(({ fills }) => fills))} of the frame${beside}.`] : []),
+    ...(soft.length ? [`${softOnes} enlarged more than the Look allows, up to ${most} times, and may look soft.`] : []),
+    ...(enlarged ? [`${photos(enlarged)} finished at the size the Look asks for, but enlarged more than it allows, so ${enlarged === 1 ? 'it' : 'they'} may look soft.`] : []),
     ...(made.length ? [`${made.length === 1 ? 'It is not counted as Ready: see it' : 'None of them counts as Ready: see them'} in needs-check.html, and accept or refuse each with --review-pack. `
       + 'With --small-photos ask such a photo is held instead.'] : []),
     ...(held ? [`${photos(held)} still held: even at the largest size allowed the product is too small.`] : []),
@@ -48,8 +65,8 @@ export function standsSmallerNote(rows: readonly MethodRunRow[]): string | null 
 /** Nothing for a run that asks, so that its receipt stays byte for byte what it was. */
 export function standsSmallerReport(rows: readonly MethodRunRow[], on: boolean | undefined) {
   if (!on) return {};
-  const made = finished(rows), note = standsSmallerNote(rows);
-  return { standsSmaller: { count: made.length, photos: made }, ...(note ? { notes: [note] } : {}) };
+  const made = finished(rows), note = standsSmallerNote(rows), others = othersFill(rows);
+  return { standsSmaller: { count: made.length, ...(others === null ? {} : { othersFill: Math.round(others * 10_000) / 10_000 }), photos: made }, ...(note ? { notes: [note] } : {}) };
 }
 
 /**

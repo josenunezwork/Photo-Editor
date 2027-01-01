@@ -190,8 +190,8 @@ it.concurrent('finishes a small photo that nobody answers for and says how large
   const made = await run('--json', '--jobs', '1');
   expect(made.code, made.stderr).toBe(2);
   expect(JSON.parse(made.stdout)).toMatchObject({ written: 0, needsCheck: 1, verdicts: { pass: 0, look: 1, held: 0 }, standsSmaller: { count: 1 },
-    photos: [{ verdict: 'look', outputPath: expect.stringMatching(/^needs-check\//), standsSmaller: { scale: expect.closeTo(1.5, 1), others: 0.8 } }] });
-  expect(made.stderr.trimEnd().split('\n').at(-1)).toMatch(/^1 small photo finished, but it stands smaller: the product fills 4\d% of the frame, the others 80%\./);
+    photos: [{ verdict: 'look', outputPath: expect.stringMatching(/^needs-check\//), standsSmaller: { scale: expect.closeTo(1.5, 1), asked: expect.closeTo(0.8, 2) } }] });
+  expect(made.stderr.trimEnd().split('\n').at(-1)).toMatch(/^1 small photo finished, but it stands smaller: the product fills 4\d% of the frame\. It was enlarged more than the Look allows/);
   const line = JSON.parse((await readFile(join(out, 'run-v1', 'photos.ndjson'), 'utf8')).trim().split('\n').at(-1)!);
   expect(line).toMatchObject({ verdict: 'look', code: 'stands-smaller', outputs: [{ role: 'picture' }, { role: 'project' }] });
 

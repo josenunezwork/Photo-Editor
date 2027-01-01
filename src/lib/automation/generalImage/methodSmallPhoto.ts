@@ -124,28 +124,59 @@ export async function answerSmallPhoto(answer: SmallPhotosAnswer, look: LocalLoo
   return refused ?? held;
 }
 
+/** The most a Look itself lets a product be enlarged. */
+export const lookEnlargement = (look: LocalLook): number => look.artifact.maxEnlargement ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultEnlargement;
+
+/** The widest margin a Look may have, and how often a margin is corrected before the product keeps its own size. */
+const WIDEST_MARGIN = 0.45, MOST_TRIES = 6;
+
 /**
  * For a run in which nobody answers: a photo held for size alone is enlarged as far as any Look may, and what is still too
- * small keeps the size it can have. A Look that was set to enlarge less than usual keeps its own limit. Unlike a person's
- * `finish`, the first check that refuses the fitted picture holds the photo: no other size is tried to get past it.
+ * small keeps the size it can have. A Look set to enlarge less than usual keeps its own limit. Unlike a person's `finish`, the
+ * first check that refuses the fitted picture holds the photo: no other size is tried to get past it. `needs` is the
+ * enlargement that the Look's own frame asks for.
+ *
+ * A logo in a corner or a product cut off at an edge makes the room differ from the margin, so the margin is corrected by
+ * what each refused try still needed.
  */
-export async function standSmallPhoto(look: LocalLook, held: LocalMethodResult, photo: SmallPhoto): Promise<SmallPhotoResult> {
+export async function standSmallPhoto(look: LocalLook, held: LocalMethodResult, photo: SmallPhoto): Promise<LocalMethodResult & {
+  readonly framingFallback?: { readonly kind: SmallPhotoFraming; readonly method: LocalLook; readonly needs: number };
+}> {
   if (!heldForSize(held)) return held;
   const { defaultEnlargement: usual, maxEnlargement: most } = GENERAL_IMAGE_METHOD_MARK_LIMITS;
-  const own = look.artifact.maxEnlargement ?? usual, limit = own < usual ? own : most;
-  const method = withArtifact(look, { maxEnlargement: limit }), size = await neededEnlargement(look, held, photo);
-  for (const fit of method && size ? smallProductFits(method, photo.parameters, { needs: size.needs, limit }, true) : []) {
-    const result = await photo.run(fit.method, fit.margin);
-    if (!heldForSize(result)) return { ...result, framingFallback: { kind: fit.kind, method: fit.method } };
+  const limit = lookEnlargement(look) < usual ? lookEnlargement(look) : most;
+  // Without keep-size a margin that is not wide enough is refused with a number, and never quietly gives the own size.
+  const { whenTooSmall: _whenTooSmall, keepSizeMinFill: _keepSizeMinFill, ...artifact } = look.artifact;
+  const method = withArtifact({ ...look, artifact }, { maxEnlargement: limit });
+  const margin = lookMargin(look, photo.parameters), size = await neededEnlargement(look, held, photo);
+  if (!method || margin === null || !size) return held;
+  const { needs } = size;
+  if (limit > 1 && needs <= limit) {
+    const result = await photo.run(method);
+    if (!heldForSize(result)) return { ...result, framingFallback: { kind: 'limited-enlargement', method, needs } };
+  }
+  let before: { margin: number; needs: number } | undefined, last = { margin, needs };
+  for (let tries = 0; limit > 1 && tries < MOST_TRIES && last.margin < WIDEST_MARGIN; tries++) {
+    // `needs` has two decimals, so the product stays a hair under the limit and never over it.
+    const over = last.needs + 0.005 - limit, slope = before ? (before.needs - last.needs) / (last.margin - before.margin) : 0;
+    const wider = slope > 0 ? last.margin + over / slope : (1 - (1 - 2 * last.margin) * limit / (last.needs + 0.005)) / 2;
+    const next = Math.min(WIDEST_MARGIN, Math.max(last.margin + 0.0005, Math.ceil(wider * 10_000) / 10_000));
+    const fitted = withArtifact(method, { helpers: artifact.helpers.map(helper => helper.op === 'frame-subject' ? { ...helper, margin: next } : helper) });
+    if (!fitted) break;
+    const result = await photo.run(fitted, next);
+    if (!heldForSize(result)) return { ...result, framingFallback: { kind: 'limited-enlargement', method: fitted, needs } };
+    const still = result.receipt.requiredEnlargement;
+    if (still === undefined) break;
+    // The first step starts beside the logo and ends clear of it, so its slope says nothing about the next one.
+    before = tries ? last : undefined;
+    last = { margin: next, needs: still };
+  }
+  for (const fit of nativeFit(look, look.artifact.targetProfile)) {
+    const result = await photo.run(fit.method);
+    if (!heldForSize(result)) return { ...result, framingFallback: { kind: fit.kind, method: fit.method, needs } };
   }
   return held;
 }
-
-/** The share of the frame that the Look gives a product it does not have to hold. */
-export const lookFill = (look: LocalLook, parameters: SmallPhoto['parameters']): number | null => {
-  const margin = lookMargin(look, parameters);
-  return margin === null ? null : 1 - 2 * margin;
-};
 
 /** A release finishes every product it can within the Look's limit; size alone never leaves a photo for a person. */
 export async function finishSmallReleasePhoto(look: LocalLook, first: LocalMethodResult, photo: SmallPhoto): Promise<SmallPhotoResult> {
