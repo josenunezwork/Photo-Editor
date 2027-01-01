@@ -1,5 +1,5 @@
 /** The one place of this command that handles a key: where it comes from, and what may never be written. */
-import { takeSecrets } from '../askHarness/chainPorts';
+import { takeSecrets } from '../askHarness/takeSecrets';
 
 export const KEY_PLACE = 'ANTHROPIC_API_KEY';
 

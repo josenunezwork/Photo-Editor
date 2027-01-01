@@ -158,17 +158,20 @@ def _changed(img, photos):
 
 
 def _checked(table, seen):
-    findings, broken = [], []
+    findings, broken, asked = [], [], []
     for name, held in table.items():
         try:
             said = held(seen)
         except Exception as error:
             broken.append(f'{name}: {type(error).__name__}: {error}'[:300])
             continue
-        if said is not None and not said.ok:
+        if said is None:
+            continue
+        asked.append(name)
+        if not said.ok:
             faults = [one for one in getattr(said, 'faults', ()) if one.sure >= 0.5]
             findings += [{'id': name, 'why': one.why, 'at': None if one.box is None else [int(v) for v in one.box]} for one in faults] or [{'id': name, 'why': said.why, 'at': None}]
-    return findings, broken
+    return findings, broken, asked
 
 
 def result(name, given_names, goals=(), results=1, wish='', is_turned=False):
@@ -187,8 +190,8 @@ def result(name, given_names, goals=(), results=1, wish='', is_turned=False):
         facts.append(f'{float((img[..., 3] < 250).mean()):.0%} of it is see-through')
     facts.append(f'{float(is_new.mean()):.1%} of its pixels differ from {source}, which is as large' if source else f'its edge is {_hex(color[:3])} along {share:.0%}')
     seen = Seen(img, photos, source, is_new, list(goals), results, wish, is_turned)
-    findings, broken = _checked(CHECKS, seen)
-    signs, lost = _checked(SIGNS, seen)
+    findings, broken, asked = _checked(CHECKS, seen)
+    signs, lost, _ = _checked(SIGNS, seen)
     facts += [f'a place to look at, which may be right: {one["why"]}' for one in signs[:MOST_PLACES]]
     cg.show(img)
     views = ['all of it']
@@ -196,7 +199,7 @@ def result(name, given_names, goals=(), results=1, wish='', is_turned=False):
         at = _whole(box, (height, width), 0.12)
         cg.show(img if source is None else photos[source], at=at, **({} if source is None else {'beside': img}))
         views.append(f'enlarged, the place ({", ".join(map(str, at))})' + (f': {source} on the left, the finished one on the right' if source else ''))
-    _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken + lost})
+    _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken + lost, 'checked': asked, 'signs': [one['why'] for one in signs[:MOST_PLACES]]})
 
 
 WORDS = re.compile(r'\b(texts?|words?|letters?|lettering|writing|titles?|headlines?|headings?|captions?|slogans?|prices?|names?|says|reads|schrift|worte?|titel|preise?|textos?|palabras?|t[ií]tulos?|precios?)\b', re.I)

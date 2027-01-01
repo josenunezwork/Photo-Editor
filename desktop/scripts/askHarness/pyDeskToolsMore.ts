@@ -4,16 +4,16 @@ import { mayBeEven } from '@/lib/automation/programBox/kit/clearBeside';
 import { makeCommands } from '@/lib/automation/programBox/kit/commands';
 import { fixLight, type LightOptions } from '@/lib/automation/programBox/kit/fixLight';
 import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
-import type { Doc, Layer } from '@/lib/automation/programBox/kit/kit';
+import { Layer, type Doc } from '@/lib/automation/programBox/kit/kit';
 import { like } from '@/lib/automation/programBox/kit/like';
 import { outlinesOf } from '@/lib/automation/programBox/kit/maskLines';
 import { Mask } from '@/lib/automation/programBox/kit/maskOf';
 import { ownShadow } from '@/lib/automation/programBox/kit/ownShadow';
 import { photoTools } from '@/lib/automation/programBox/kit/photoTools';
-import { blankPicture, type Picture } from '@/lib/automation/programBox/kit/pictures';
+import { blankPicture, readColor, type Picture } from '@/lib/automation/programBox/kit/pictures';
 import { recolor } from '@/lib/automation/programBox/kit/recolor';
 import { standingSignsOf } from '@/lib/automation/programBox/kit/standing';
-import { rememberWords } from '@/lib/automation/programBox/kit/textLayer';
+import { nameInFile, rememberWords, textRecord } from '@/lib/automation/programBox/kit/textLayer';
 
 import { ToldFailure, type DeskPicture, type NamedCall, type NamedTool } from '../pydesk/deskToolsPort';
 import { isRecord } from '../pydesk/frames';
@@ -128,13 +128,34 @@ const textTool = (letters: DeskLetters): NamedTool => (args, pictures) => {
 };
 
 const MOST_LAYERS = 200, MOST_SIDE = 30_000, MOST_FILE = 900_000_000;
-interface Laid { readonly name: string; readonly at: readonly [number, number]; readonly size: readonly [number, number]; readonly opacity: number; readonly blend: string; readonly words: (Said & { readonly left: number; readonly top: number }) | null }
+const ALIGNS = ['left', 'center', 'right'] as const;
+/** `align` and `gap`, pixels more between two lines, of words in several lines; null for one line. */
+interface LaidWords extends Said { readonly left: number; readonly top: number; readonly align: (typeof ALIGNS)[number] | null; readonly gap: number }
+function laidWordsIn(words: Values): LaidWords | null {
+  const said = saidIn(words), { align = said?.text.includes('\n') ? 'left' : null, gap = 0, left, top } = words;
+  return said && isWhole(left, -MOST_SIDE, MOST_SIDE) && isWhole(top, -MOST_SIDE, MOST_SIDE) && (align === null || ALIGNS.includes(align as typeof ALIGNS[number])) && isIn(gap, -MOST_SIDE, MOST_SIDE) ? { ...said, left, top, align: align as LaidWords['align'], gap } : null;
+}
+interface Laid { readonly name: string; readonly at: readonly [number, number]; readonly size: readonly [number, number]; readonly opacity: number; readonly blend: string; readonly words: LaidWords | null }
 function laidOf(one: unknown): Laid | null {
   if (!isRecord(one) || !isName(one.name) || !isIn(one.opacity, 0, 1) || typeof one.blend !== 'string' || !/^[a-z ]{1,30}$/u.test(one.blend)) return null;
   const { at, blend, name, opacity, size, words } = one;
   if (!Array.isArray(at) || at.length !== 2 || !at.every((side) => isWhole(side, -300_000, 300_000)) || !Array.isArray(size) || size.length !== 2 || !size.every((side) => isWhole(side, 1, MOST_SIDE))) return null;
-  const said = isRecord(words) ? saidIn(words) : null, own = isRecord(words) && said && isWhole(words.left, -MOST_SIDE, MOST_SIDE) && isWhole(words.top, -MOST_SIDE, MOST_SIDE) ? { ...said, left: words.left, top: words.top } : null;
+  const own = isRecord(words) ? laidWordsIn(words) : null;
   return words !== null && !own ? null : { name, at: at as unknown as Laid['at'], size: size as unknown as Laid['size'], opacity, blend, words: own };
+}
+/** Words as a text layer. Of one line the kit tells by its place how it is set, but lines stay aligned as they were drawn, or they would jump as soon as somebody edits them. */
+function addWords(doc: Doc, picture: Picture, name: string, words: LaidWords): Layer {
+  const { align, bold, color, font, gap, size, text } = words, { left, top, width } = picture, inFile = nameInFile(font, bold);
+  if (!align || inFile === null) {
+    // Words are known by where their ink lay when they were set; the place in the file is another one.
+    rememberWords({ ...picture, left: words.left, top: words.top }, words);
+    return doc.add(picture, { name });
+  }
+  const [r, g, b] = readColor(color), x = align === 'left' ? left - words.left + size : align === 'right' ? left + width : left + width / 2, line = size * 1.25;
+  const record = textRecord(doc.file, { name, id: doc.freshId() }, { text, align, at: [x, top - words.top + line], style: { font: { name: inFile }, fontSize: size, tracking: 0, autoLeading: false, leading: line + gap, fillColor: { r, g, b } } }, picture);
+  const layer = new Layer(doc, record, null);
+  doc.inside.push(layer);
+  return layer;
 }
 /** `groups`: each of numbers; a group is numbered on after the layers and the groups before it. */
 const docTool: NamedTool = ({ groups, height, layers, width }, [packed, ...more]) => {
@@ -149,10 +170,8 @@ const docTool: NamedTool = ({ groups, height, layers, width }, [packed, ...more]
       try {
         const doc = newDoc(folder, width, height);
         for (const { at: [left, top], blend, name, opacity, size: [w, h], words } of all) {
-          const picture: Picture = { ...blankPicture(w, h), data: bytes!.data.slice(from, from += w * h * 4) };
-          // Words are known by where their ink lay when they were set; the place in the file is another one.
-          if (words) rememberWords({ ...picture, left: words.left, top: words.top }, words);
-          const layer = doc.add(picture, { name, left, top });
+          const picture: Picture = { ...blankPicture(w, h, left, top), data: bytes!.data.slice(from, from += w * h * 4) };
+          const layer = words ? addWords(doc, picture, name, words) : doc.add(picture, { name });
           if (opacity < 1) layer.opacity = opacity;
           if (blend !== 'normal') layer.blendMode = blend as typeof layer.blendMode;
           made.push(layer);

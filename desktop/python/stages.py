@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 SEEN, LEAST, MOST_NAMES = 480, 24, 60
+LOOKS = ('print', 'show')
 
 
 class Marks:
@@ -117,7 +118,7 @@ def _touched(code):
                     base(target)
             elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
                 base(node.target)
-            elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and getattr(node.value.func, 'attr', getattr(node.value.func, 'id', '')) not in LOOKS:
                 if isinstance(node.value.func, ast.Attribute):
                     base(node.value.func.value)
                 # cv2 and cg.finish take what they work on as their first value.

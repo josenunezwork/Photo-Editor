@@ -23,7 +23,7 @@ Sonnet and 6 of 9 with Opus, so it stays for Opus alone. A model that was free t
 - Code checks every result; the look sees the first four. The run is not done where a result was not seen, and it says which.
 - A program that asks something of the person ends with that question. The guide does not offer it, as long as nobody can answer in the middle of a run.
 - A file of words over 6,000 letters is cut for the writer, who is told so and where the whole of it lies. A run that failed tells the person the line that names the error.
-- A layered file that a program saved, and a file that its note names, are handed over even if the program forgot them.
+- A layered file that a program saved, and a file that its note names, count as results even if the program forgot them. All else that it saved is handed over beside them ([record](draft-pydoor.md)).
 - The run ends as done, in doubt with what is not true, or refused with why. Every result, stage, answer and price of it lies in `.ask/python` of the output folder.
 - `--relay` sends to an address on this computer in the place of Claude, for trials.
 
@@ -38,8 +38,8 @@ Sonnet and 6 of 9 with Opus, so it stays for Opus alone. A model that was free t
 **How a part is gone back to.** Before each part the names in memory are copied, with every picture that it could change in place; one that stayed as it was is copied once. Where
 something cannot be copied, the process starts again and runs the earlier stages, with their costly calls out of the store.
 
-**The guide** is made from the help texts of the package `cg`, so a function that is added is in it. It stays under 3,000 letters: each function is told as fully as there is room for, and if not even the
-calls fit, it fails.
+**The guide** is made from the help texts of the package `cg`, so a function that is added is in it. It holds every one with the whole of its help, and has no limit ([record](draft-pydoor.md)). At first it had
+3,000 letters, and each function that came made the help of the others shorter.
 
 **What was measured.** Two wishes on sample photos, one run each, Opus on a plan. A sale picture with a layered file: 144 seconds, 7 answers, 3 looks and 1 crash; both lines of words are text in the file. Red laces
 on a shoe: 163 seconds, 9 answers, 5 looks and 1 crash; 0.8 % of the pixels changed. The answers after the looks took 93 and 122 of these seconds. In both something was mended after a look (a pink rim, pale edges

@@ -14,6 +14,7 @@ import type { Knobs } from '@/lib/automation/programBox/lineRecipeRules';
 import type { BoxStart, Front, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
+import type { DeskTools } from '../pydesk/deskToolsPort';
 import type { Asker, WriterEffort } from './askAskers';
 import type { Mark } from './askDoubts';
 import type { Given } from './askFiles';
@@ -96,6 +97,8 @@ export interface Hands {
   readonly openBox: () => Promise<AskBox>;
   /** `masks`: the folder where the masks of this run stay, by the print of each photo. */
   readonly macTools: (masks: string) => MacTools;
+  /** What a Python program reaches in the app, on this Mac alone. */
+  readonly deskTools: (masks: string) => DeskTools | Promise<DeskTools>;
   /** The way that is saved for the app and the command line. */
   readonly savedWay: () => AskWay;
   /** Whether that way can be gone: a sentence when not. */
