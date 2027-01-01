@@ -65,6 +65,8 @@ export type AskFaceEvent =
    */
   /** What lies there is not kept yet, and is another thing now: its photo is in front again, was changed or is closed. Heard only once the work is done. */
   | { readonly kind: 'did anew'; readonly lines: readonly string[]; readonly keeps: readonly (string | null)[] }
+  /** Right before a `done` that brings nothing: whole paragraphs behind a press, such as what it was made with. */
+  | { readonly kind: 'more'; readonly more: readonly string[] }
   /** After `done`: something was made that the card does not show, such as a result that could not be brought. `bring` of the run brings it, and costs nothing. */
   | { readonly kind: 'waits' }
   | { readonly kind: 'did'; readonly lines: readonly string[]; /** Whole paragraphs, behind a press. */ readonly more?: readonly string[]; readonly doubts?: readonly AskFaceDoubt[]; readonly keeps?: readonly (string | null)[]; /** It broke off before it was finished, and nobody has looked at it: the first thing to do is to go on. */ readonly isUnfinished?: true; /** It lies there already while the work goes on, and somebody still looks at it: no `done` follows. Without lines it is taken away again. */ readonly isEarly?: true; /** It ended early: so many files it had not come to. `agree` does them, too. */ readonly others?: number; /** New files that stand in the place of no chosen one: made from several, from none, or one more from the same. */ readonly fresh?: readonly AskFaceNew[] };
@@ -142,6 +144,7 @@ export function nextAskFace(now: AskFaceNow, event: AskFaceEvent | { readonly ki
   switch (event.kind) {
     case 'agreed': return now.phase === 'plans' ? { ...now, phase: 'works' } : now;
     case 'card anew': return { ...NOTHING_ASKED, spentUsd: now.spentUsd, guessUsd: now.guessUsd };
+    case 'more': return { ...now, more: event.more };
     case 'so far': return { ...now, soFar: { since: event.since ?? now.soFar.since, words: event.words ?? now.soFar.words } };
     case 'on the way': return { ...now, onTheWay: event.picture };
     case 'plans': return { ...now, phase: 'plans', plan: event.plan };

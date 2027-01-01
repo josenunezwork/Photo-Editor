@@ -47,7 +47,7 @@ export interface DeskLaid {
 export interface DeskAsks { readonly question: number; readonly by: DeskQuestionRow['by']; readonly asks: string; readonly choices: readonly string[]; /** Choices that are not shown, for there are too many. */ readonly others: number }
 export interface DeskRoadRun extends AskRoadRun { readonly asks: DeskAsks | null }
 
-const WAIT_MS = 20_000, PAUSE_MS = 250, MOST_MISSES = 6, LAST_ROW_MS = 5000, START_MS = 5000, MOST_STOPS = 3, LINE = 200, SAID = 300, /** As much as the desk lets a row say. */ WHOLE = 4000, MOST_WORDS = 18, LONG_WORD = 30, TITLE = 80, CHOICE = 60, MOST_CHOICES = 6, MOST_HANDED_ON = 8, /** The runner draws them far smaller. */ MOST_EDGE = 2048;
+const WAIT_MS = 20_000, PAUSE_MS = 250, MOST_MISSES = 6, LAST_ROW_MS = 5000, START_MS = 5000, MOST_STOPS = 3, LINE = 200, SAID = 300, /** As much as the desk lets a row say. */ WHOLE = 4000, MOST_WORDS = 18, LONG_WORD = 30, TITLE = 80, /** With the words before it that is two lines on the card. All of it stands in the rows. */ WHY = 64, CHOICE = 60, MOST_CHOICES = 6, MOST_HANDED_ON = 8, /** The runner draws them far smaller. */ MOST_EDGE = 2048;
 const LACKS: Readonly<Record<DesktopDeskLack, string>> = {
   python: 'Ask needs Python for this, and there is none for this Mac.', lock: 'Ask runs programs only behind a lock, and that lock does not hold on this Mac.',
   damaged: 'A part of this app is damaged. Install the app again.', host: 'The part of this app that does the work did not start. Open the app again.',
@@ -57,10 +57,10 @@ const unended = (words: string): string => words.replace(/(?<=[^.])\.$/u, '');
 const COPY = {
   noHandOver: 'This way of working cannot take your photos yet.', noClaude: 'This way of working needs Claude. Look at “How Ask runs” under Power in Preferences.', stillAtWork: 'Ask is still at work on what you asked before.', notThis: 'Ask does not do this to a picture of a person.',
   notBegun: 'The work could not begin. Nothing was sent. Try again in a moment.', notGiven: 'Your photo could not be handed over. Nothing was sent.', goesOn: 'It goes on where it was', stops: 'Stopping', notStopped: 'It could not be stopped. Press Stop again.', nothingSent: 'Stopped. Nothing was sent.',
-  early: 'Stopped early.', best: (says: string) => `${says}, so this is the best result so far.`, limit: (says: string) => `It reached a limit and was stopped early${says === '' ? '' : `: ${says}`}.`, trouble: 'It broke off before its end.', unread: 'It is over, and this version of the app cannot read how it ended.', unchanged: 'Your originals have not changed.', stays: 'What was made until then is still there.', unchecked: 'It broke off before its end, so nobody has checked this.',
+  early: 'Stopped.', best: (says: string) => `${says}, so this is the best result so far.`, limit: (says: string) => `It reached a limit and was stopped early${says === '' ? '' : `: ${says}`}.`, trouble: 'It broke off before its end.', unread: 'It is over, and this version of the app cannot read how it ended.', unchanged: (isFiles: boolean) => (isFiles ? 'Your originals have not changed.' : 'Your photo has not changed.'), stays: 'What was made until then is still there.', unchecked: 'It broke off before its end, so nobody has checked this.',
   silent: 'The work does not answer. It may still be running: open Ask again in a moment to see it.', gone: 'This work is no longer there. Ask again.', fromBefore: 'This was asked before the window closed. Press Try Again and say all of it once more.', nothingToKeep: 'There is nothing to keep yet.', brings: 'Bringing it to your photo', notBrought: 'The result could not be brought to your photo.', stillThere: 'It is still there, and to fetch it again costs nothing.', notThere: 'It is no longer there.', whileAway: 'What you asked before came to its end while Ask was closed.',
   noRoom: (needs: string, free: string) => `This Mac’s disk has too little room for work on this photo: that needs about ${needs}, and ${free} are free. Make room, then open Ask again.`, lastAgain: 'This is the result from before.',
-  before: (count: number) => `${countNoun(count, 'answer')} came before that.`, doing: (title: string) => `Working on “${unended(title)}”`, quotes: (says: string, why: string) => `${says}: “${unended(why)}”`, /** The order of the ladder, as the app keeps it (scripts/deskHost/whoAnswers.ts). */ who: { plan: 'Claude Sonnet does the work and looks at the result. Claude Opus goes on only where that is not enough.', other: 'Claude Sonnet does the work and looks at the result.' }, money: (usd: number) => `${moneyText(usd)} so far`, answers: (count: number) => `${countNoun(count, 'answer')} so far`, better: 'The second try is better and takes the place of the first', notBetter: 'The second try was no better, so the first one stays',
+  before: (count: number) => `${countNoun(count, 'answer')} came before that.`, doing: (title: string) => `Working on “${unended(title)}”`, checks: 'Claude checks', quotes: (says: string, why: string) => `${says}: “${unended(why)}”`, /** The order of the ladder, as the app keeps it (scripts/deskHost/whoAnswers.ts). */ who: { plan: 'Claude Sonnet does the work and looks at the result. Claude Opus goes on only where that is not enough.', other: 'Claude Sonnet does the work and looks at the result.' }, money: (usd: number) => `${moneyText(usd)} so far`, answers: (count: number) => `${countNoun(count, 'answer')} so far`, better: 'The second try is better and takes the place of the first', notBetter: 'The second try was no better, so the first one stays',
   asks: (by: string, words: string) => (by === 'desk' ? `Ask wants to know: ${words}` : `${by === 'program' ? 'The program asks' : by === 'writer' ? 'Claude asks' : 'The work asks'}: “${words}”`), offers: (choices: string, others: number) => `It offers: ${choices}${others > 0 ? ` and ${String(others)} more` : ''}.`, noAnswerYet: 'This version cannot send an answer yet, so the work waits. Stop ends it, and what is made so far is kept.',
   notHandedOn: 'The result from before could not be handed over, so nothing was sent. Press Try Again and say all of it once more.', about: (names: string, went: number, of: number) => `What these words led to is in ${names}${went < of ? `, ${String(went)} of its ${String(of)} files` : ''}. What follows is about it:`, someWent: (went: number, of: number) => `Claude gets ${String(went)} of the ${String(of)} results from before.`,
   sameNames: (one: string, other: string) => `“${one}” and “${other}” are one name to this Mac, so one would take the place of the other. Rename one of them.`,
@@ -144,9 +144,12 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, p
     const reason = plain(why, SAID), maker = engine ? { engine, model, tools: used } : made;
     asks = null;
     if (isOtherSignIn(why)) { anew(why); return; }
+    // What may have cost dollars by key stands there at once.
+    const money = by === 'person' ? [cost()].filter(Boolean) : answers > 0 ? paid() : [], hasKey = way === 'key';
+    send({ kind: 'more', more: [...(tries.size > 0 && maker ? [madeByWords(maker)] : []), ...(hasKey ? [] : money)] });
     send({
       kind: 'done', how: by === 'person' ? 'stopped' : 'gave up',
-      words: [by === 'person' ? COPY.early : by === 'limit' ? COPY.limit(limit) : COPY.trouble, ...(by === 'person' || reason === '' ? [] : [`${COPY.reason(reason)}.`]), COPY.unchanged, ...(tries.size > 0 ? [COPY.stays, ...(maker ? [madeByWords(maker)] : [])] : []), ...(by === 'person' ? [cost()].filter(Boolean) : answers > 0 ? paid() : [])].join(' '),
+      words: [by === 'person' ? COPY.early : by === 'limit' ? COPY.limit(limit) : COPY.trouble, ...(by === 'person' || reason === '' ? [] : [`${COPY.reason(reason)}.`]), COPY.unchanged(isFiles), ...(tries.size > 0 ? [COPY.stays] : []), ...(hasKey ? money : [])].join(' '),
     });
   };
   /** What a job that did not come to its end had made until then. */
@@ -169,7 +172,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, p
     const note = plain(row.note, WHOLE), { end } = row;
     asks = null;
     if (end === 'refused' && isOtherSignIn(row.note)) { anew(row.note); return; }
-    if (end === 'refused') { send({ kind: 'done', how: 'gave up', words: [COPY.nothingMade, ...(limit === '' ? [] : [`${limit}.`]), ...(note === '' ? [] : [`${COPY.reason(note)}.`]), ...(answers > 0 && way !== 'key' ? paid() : [])].join(' ') }); return; }
+    if (end === 'refused') { send({ kind: 'more', more: answers > 0 && way !== 'key' ? paid() : [] }); send({ kind: 'done', how: 'gave up', words: [COPY.nothingMade, ...(limit === '' ? [] : [`${limit}.`]), ...(note === '' ? [] : [`${COPY.reason(note)}.`])].join(' ') }); return; }
     send(didOf(row, null));
     send({ kind: 'done', how: 'finished' });
   };
@@ -180,8 +183,8 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, p
         if (row.does === 'long') { long = plain(row.says).replace(/\.$/u, ''); line(); return; }
         hasAsked ||= ASKS.has(row.does); tools.clear(); step = plain(row.says).replace(/\.$/u, '');
         // How many stages there will be nobody knows, for after a look more are written. What a stage is called, and what is looked at or mended, are words of the writer.
-        const title = row.does === 'run' ? plain(row.title, TITLE) : '', why = row.does === 'goOn' || row.does === 'redo' ? plain(row.why) : '';
-        if (title !== '') step = COPY.doing(title); else if (step !== '' && why !== '') step = COPY.quotes(step, why);
+        const title = row.does === 'run' ? plain(row.title, TITLE) : '', why = row.does === 'goOn' || row.does === 'redo' ? plain(row.why, WHY) : '';
+        if (title !== '') step = COPY.doing(title); else if (step !== '' && why !== '') step = COPY.quotes(row.does === 'goOn' ? COPY.checks : step, why);
         say(step, row.does === 'measure' || row.does === 'look' ? 'checking' : 'saying');
         return;
       }
@@ -202,7 +205,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, p
       case 'photo': return;
     }
   };
-  return { hear, stopped, didOf, leftOver, brings: (isLeftOver: boolean) => { isQuiet = false; isBroken = isLeftOver && !isSaid; asks = null; tools.clear(); step = COPY.brings; line(); }, lost: (isGone: boolean) => { send({ kind: 'done', how: 'gave up', words: [COPY.notBrought, isGone ? COPY.notThere : COPY.stillThere, COPY.unchanged, cost()].filter(Boolean).join(' ') }); }, begins: (words: string) => { beginning = words; say(words); }, get asks() { return asks; }, stops: (is: boolean) => { isQuiet = true; send({ kind: 'saying', words: is ? COPY.stops : COPY.notStopped }); } };
+  return { hear, stopped, didOf, leftOver, brings: (isLeftOver: boolean) => { isQuiet = false; isBroken = isLeftOver && !isSaid; asks = null; tools.clear(); step = COPY.brings; line(); }, lost: (isGone: boolean) => { const hasKey = way === 'key'; send({ kind: 'more', more: hasKey ? [] : [cost()].filter(Boolean) }); send({ kind: 'done', how: 'gave up', words: [COPY.notBrought, isGone ? COPY.notThere : COPY.stillThere, COPY.unchanged(isFiles), hasKey ? cost() : ''].filter(Boolean).join(' ') }); }, begins: (words: string) => { beginning = words; say(words); }, get asks() { return asks; }, stops: (is: boolean) => { isQuiet = true; send({ kind: 'saying', words: is ? COPY.stops : COPY.notStopped }); } };
 }
 function choicesOf(all: readonly string[]): Pick<DeskAsks, 'choices' | 'others'> {
   const some = all.slice(0, MOST_CHOICES).map((one) => plain(one, CHOICE)).filter(Boolean);
@@ -229,12 +232,14 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
     for (const id of told) if (id !== result?.id && id !== waiting?.job.id && (isAll || id !== now?.id || now.made.length === 0)) { told.delete(id); void letGo(desk, id); }
   };
   /** A job that brings nothing leaves the result from before where it was. */
+  let more: readonly string[] = [];
   const send = (event: AskFaceEvent): void => {
+    if (event.kind === 'more') { ({ more } = event); if (!result) toCard(event); return; }
     const words = event.kind === 'did' && event.keeps?.length === 0 ? event.lines.join(' ') : event.kind === 'card anew' ? event.why : event.kind === 'done' && event.how !== 'finished' ? event.words ?? '' : null;
     if (!result || words === null) { toCard(event); return; }
     const did = result.did();
     result.laid.show(true);
-    toCard({ ...did, lines: [words, COPY.lastAgain, ...did.lines].filter(Boolean), more: [...(event.kind === 'did' ? event.more ?? [] : []), ...(did.more ?? [])] });
+    toCard({ ...did, lines: [words, COPY.lastAgain, ...did.lines].filter(Boolean), more: [...(event.kind === 'did' ? event.more ?? [] : event.kind === 'done' ? more : []), ...(did.more ?? [])] });
     if (event.kind !== 'did') toCard({ kind: 'done', how: 'finished' });
   };
   let now: Job | null = null, said: readonly string[] = 'there' in work ? [] : [work.words];

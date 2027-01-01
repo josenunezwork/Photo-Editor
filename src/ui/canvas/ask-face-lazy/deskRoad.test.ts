@@ -85,9 +85,9 @@ it('a job tells its lines in order: what is being done, with the words of its wr
   expect(desk.calls).toEqual(['give 32', 'start']);
   expect(isDeskJob(job().job)).toBe(true);
   expect(job().job).toMatchObject({ is: 'wish', wish: 'A white ground', photos: ['cup.jpg'], way: 'plan', mostUsd: 0 });
-  tell(STARTED, step('Writing the program', { does: 'write' }), { is: 'spent', way: 'plan', usd: 0, answers: 1 }, step('Working on it', { stage: 0, of: 2, title: 'Type your password' }), tool(1, 'Cutting the cup out', 'begun'), tool(1, 'Cutting the cup out', 'done'), { is: 'of-a-later-version', more: 1 } as never, step('Claude looks at it', { does: 'goOn', stage: 1, of: 2, why: 'whether the rim is clean.' }), step('Working on it', { stage: 2, of: 3 }), step('A step is written again', { does: 'mend', stage: 2, of: 3, why: 'NameError: cup' }), step('Looking at it', { does: 'look' }));
+  tell(STARTED, step('Writing the program', { does: 'write' }), { is: 'spent', way: 'plan', usd: 0, answers: 1 }, step('Working on it', { stage: 0, of: 2, title: 'Type your password' }), tool(1, 'Cutting the cup out', 'begun'), tool(1, 'Cutting the cup out', 'done'), { is: 'of-a-later-version', more: 1 } as never, step('Claude looks at it', { does: 'goOn', stage: 1, of: 2, why: `whether the rim is clean and ${'so on '.repeat(20)}` }), step('Working on it', { stage: 2, of: 3 }), step('A step is written again', { does: 'mend', stage: 2, of: 3, why: 'NameError: cup' }), step('Looking at it', { does: 'look' }));
   await until(() => { expect(lines.at(-1)).toContain('Looking'); });
-  expect(lines).toEqual(['Claude reads your wish', 'Writing the program', 'Working on “Type your password”', 'Cutting the cup out', 'Working on “Type your password”', 'Claude looks at it: “whether the rim is clean”', 'Working on it', 'A step is written again', 'Looking at it']);
+  expect(lines).toEqual(['Claude reads your wish', 'Writing the program', 'Working on “Type your password”', 'Cutting the cup out', 'Working on “Type your password”', 'Claude checks: “whether the rim is clean and so on so on so on so on so on so…”', 'Working on it', 'A step is written again', 'Looking at it']);
   expect(now.soFar).toEqual({ since: 1, words: '1 answer so far' });
   expect(now.phase).toBe('works');
 });
@@ -195,7 +195,7 @@ it.each([['plan', { ...ENDED, end: 'refused', files: [] }], ['billed', { ...ENDE
   await begin();
   tell(STARTED, step('Writing the program', { does: 'write' }), { is: 'spent', way: 'plan', usd: 0, answers: 2 }, { ...row, ...('end' in row ? { note: why } : { why }) });
   await until(() => { expect(now.live.end).toBe('gave up'); });
-  expect(now.live.line.endsWith(`2 answers came before that. ${SIGN_IN_COST[paidBy]}`)).toBe(true);
+  expect(now.more).toEqual(['2 answers came before that.', SIGN_IN_COST[paidBy]]);
   expect(now.live.line).not.toContain('nothing was sent');
 });
 
@@ -205,7 +205,7 @@ it.each([['plan', 'It may still have used your Claude plan'], ['billed', 'it may
   tell(STARTED, step('Writing the program', { does: 'write' }));
   await until(() => { expect(now.live.line).toBe('Writing the program'); });
   run.stop();
-  await until(() => { expect([now.live.end, now.live.line]).toEqual(['stopped', expect.stringContaining(words)]); });
+  await until(() => { expect([now.live.end, now.live.line, now.more]).toEqual(['stopped', 'Stopped. Your photo has not changed.', [expect.stringContaining(words)]]); });
 });
 
 it('Stop ends the job and says that it was stopped early; one that fails says so and can be pressed again', async () => {
@@ -220,7 +220,7 @@ it('Stop ends the job and says that it was stopped early; one that fails says so
   expect(now.live.line).toBe('It could not be stopped. Press Stop again.');
   desk.stops = 'ends';
   run.stop();
-  await until(() => { expect([now.phase, now.live.end, now.live.line]).toEqual(['ended', 'stopped', 'Stopped early. Your originals have not changed.']); });
+  await until(() => { expect([now.phase, now.live.end, now.live.line]).toEqual(['ended', 'stopped', 'Stopped. Your photo has not changed.']); });
 });
 
 it('Stop while the photo is handed over starts nothing', async () => {
@@ -357,9 +357,9 @@ it('a desk that is silent is given up after some tries, and may still be running
 });
 
 it.each<[string, readonly Loose[], readonly string[]]>([
-  ['a limit', [made(1, 'made'), { is: 'limit', limit: 'run-ms', value: 1, says: 'twenty minutes are over.' }, { is: 'stopped', by: 'limit', why: null, engine: 'python', model: 'claude-opus-5-6', tools: [] }], ['gave up', 'It reached a limit and was stopped early: twenty minutes are over. Your originals have not changed. What was made until then is still there. Made on this Mac with Python, by a program that Claude Opus 5.6 wrote.']],
+  ['a limit', [made(1, 'made'), { is: 'limit', limit: 'run-ms', value: 1, says: 'twenty minutes are over.' }, { is: 'stopped', by: 'limit', why: null, engine: 'python', model: 'claude-opus-5-6', tools: [] }], ['gave up', 'It reached a limit and was stopped early: twenty minutes are over. Your photo has not changed. What was made until then is still there.']],
   ['a refusal', [{ ...ENDED, end: 'refused', files: [], note: 'There is no cup' }], ['gave up', 'Nothing was made. The reason given: “There is no cup”.']],
-  ['trouble', [{ is: 'stopped', by: 'trouble', why: 'No memory' }], ['gave up', 'It broke off before its end. The reason given: “No memory”. Your originals have not changed.']],
+  ['trouble', [{ is: 'stopped', by: 'trouble', why: 'No memory' }], ['gave up', 'It broke off before its end. The reason given: “No memory”. Your photo has not changed.']],
 ])('%s ends it in plain words', async (_, rows, said) => {
   await begin();
   tell(...rows);
@@ -421,7 +421,7 @@ it('on the card itself: a job that ran while no window stood there is drawn when
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(desk.calls).toContain('back: Something new');
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
-  expect(await screen.findByText(/^Stopped early\./u)).toBeTruthy();
+  expect(await screen.findByText(/^Stopped\./u)).toBeTruthy();
 });
 
 it('a look for the Ask panel’s box, and a job thrown away here, pick nothing up', async () => {
@@ -438,7 +438,7 @@ it('a look for the Ask panel’s box, and a job thrown away here, pick nothing u
   expect(await deskRoad(handOver).sends(null, signal())).toHaveProperty('short');
 });
 
-it.each([['a job that was cut off', () => { job().isOver = true; for (const wake of desk.hears) wake(); }, 'It broke off before its end. Your originals have not changed.'], ['a job that is gone', () => { desk.jobs.clear(); for (const wake of desk.hears) wake(); tellNothing(); }, 'This work is no longer there. Ask again.']])('%s is no endless wait', async (_, act, words) => {
+it.each([['a job that was cut off', () => { job().isOver = true; for (const wake of desk.hears) wake(); }, 'It broke off before its end. Your photo has not changed.'], ['a job that is gone', () => { desk.jobs.clear(); for (const wake of desk.hears) wake(); tellNothing(); }, 'This work is no longer there. Ask again.']])('%s is no endless wait', async (_, act, words) => {
   await begin();
   tell(step('Working on it'));
   await until(() => { expect(now.live.line).toBe('Working on it'); });
@@ -502,7 +502,7 @@ it.each(['Stop', 'drop', 'leave'] as const)('%s while the result is on its way l
   await until(() => { expect(desk.calls).toContain('start'); });
   tell(made(1, 'made'), ENDED);
   await until(() => { expect(desk.calls).toContain('lay'); });
-  if (how === 'Stop') { run.stop(); expect([now.live.end, now.live.line.startsWith('Stopped early.')]).toEqual(['stopped', true]); } else run[how]();
+  if (how === 'Stop') { run.stop(); expect([now.live.end, now.live.line.startsWith('Stopped.')]).toEqual(['stopped', true]); } else run[how]();
   expect(halted!.aborted).toBe(true);
   come(laidAs([null]));
   await until(() => { expect(desk.calls.at(-1)).toBe('drop'); });

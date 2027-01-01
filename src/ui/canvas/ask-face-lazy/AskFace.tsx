@@ -147,6 +147,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
   const choose = (chosen: readonly File[]) => { setTrouble(chosen.length > PROGRAM_BOX_LIMITS.files ? PROGRAM_BOX_COPY.tooMany(PROGRAM_BOX_LIMITS.files) : null); if (chosen.length > 0 && chosen.length <= PROGRAM_BOX_LIMITS.files) setFiles(namedApart(chosen).files); };
   if (!host) return null;
 
+  const more = now.more.length > 0 ? <details className={`${SMALL} text-secondary`} data-ask-more="true"><summary className="focus-ring w-fit cursor-pointer rounded hover:text-primary">{COPY.more}</summary><div className="mt-1 flex max-h-48 flex-col gap-1.5 overflow-y-auto">{now.more.map(words => <p className="text-[13px] leading-[18px] text-primary [overflow-wrap:anywhere]" key={words}>{words}</p>)}</div></details> : null;
   const did = now.did.length > 0 || now.isEarly ? now.did.join(' ') : live.line, count = now.keeps ? now.keeps.filter(key => key === null || !left.has(key)).length : live.tiles.filter(({ is, name }) => is === 'made' && !left.has(name)).length, /** An answer in words: there is nothing to keep or to lose. */ isOnlySaid = now.keeps?.length === 0, /** Nothing of it lies on the photo. */ isFiles = hasTable || (now.keeps !== null && now.keeps.length > 0 && !now.keeps.includes(null)), field = (label: string, button: string, act: () => void) => (
     <div className="flex items-center gap-2 rounded bg-inset py-1 pl-2.5 pr-1">
       <input aria-label={label} className={FIELD} data-ask-face-first={phase === 'asks' || undefined} maxLength={500} onChange={event => setReply(event.target.value)} onKeyDown={enter(act)} placeholder={label} value={reply} />
@@ -166,7 +167,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
       <AskFaceLens bottom={height} costs={costs} documentId={about} doubt={open[0]} onFine={() => setAnswered(all => new Set([...all, open[0]!.at]))} onMend={() => still(`${COPY.mend}: ${open[0]!.why}${open[0]!.box ? ` ${COPY.at(open[0]!.box)}` : ''}`, open[0]!.mendUsd)} />
     </> : null}
     <section aria-label={COPY.name} className="absolute z-[9] flex -translate-x-1/2 flex-col gap-2 rounded-dialog bg-panel p-3 text-primary shadow-xl outline-none" data-ask-draft-bar="true" data-ask-face={phase} data-automation-workspace-host="true" ref={root} tabIndex={-1}
-      style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))', maxWidth: phase === 'works' && !now.isEarly ? 480 : 640 } as CSSProperties}>
+      style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))', maxWidth: phase === 'works' && !now.isEarly ? (now.onTheWay ? 560 : 480) : 640 } as CSSProperties}>
       {phase === 'say' ? <>
         <div className="flex items-start gap-2.5">
           <span className="mt-[3px] shrink-0"><AskMark size={16} /></span>
@@ -213,6 +214,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
       {phase === 'plans' && plan?.files !== undefined ? <>{field(COPY.still, COPY.send, () => still(reply))}{goes === '' ? null : <p className={`numeric ${SMALL} text-secondary`}>{goes}</p>}</> : null}
       {phase === 'asks' ? <><p className={LINE} role="status">{live.line}</p>{field(COPY.answer, COPY.send, () => still(reply))}{goes === '' ? null : <p className={`numeric ${SMALL} text-secondary`}>{goes}</p>}</> : null}
       {phase === 'ended' ? <div className="flex items-center gap-2"><p className="max-h-60 min-w-0 flex-1 overflow-y-auto text-[13px] leading-[18px]" role="status">{live.line}{COPY.paid(now) ? <span className={`numeric ${SMALL} block text-secondary`}>{COPY.paid(now)}</span> : null}{trouble ? <span className="block" role="alert">{trouble}</span> : null}</p>{now.waits ? <><button className={BUTTON_SECONDARY} onClick={back} type="button">{COPY.throwAway}</button>{bringButton}</> : <>{earlierButton}<button className={BUTTON_SECONDARY} data-ask-face-first="true" onClick={back} type="button">{COPY.again}</button></>}</div> : null}
+      {phase === 'ended' ? more : null}
       {isDone && closes && went === null ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="alert">{trouble ?? (closes === 'bar' ? COPY.notKept : COPY.lostForEarlier)}</p><button className={BUTTON_SECONDARY} onClick={closes === 'bar' ? throwAway : toEarlier} type="button">{closes === 'bar' ? COPY.throwAway : COPY.throwAwayForEarlier}</button><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => setCloses(null)} type="button">{COPY.back}</button></div> : null}
       {went !== null ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="status">{went}</p><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => onClose(true)} type="button">{COPY.okay}</button></div> : null}
       {isDone && !closes && went === null ? <>
@@ -225,7 +227,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
           {isOnlySaid ? <button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => onClose(false)} type="button">{COPY.okay}</button> : <button className={open.length > 0 || now.isUnfinished ? BUTTON_SECONDARY : BUTTON_PRIMARY} aria-disabled={saving !== null || undefined} data-ask-face-first={(open.length === 0 && !now.isUnfinished) || undefined} onClick={() => void keep()} type="button">{saving ? saving : isFiles ? (run.current?.intoProject ? COPY.keepIn(count) : COPY.save(count)) : open.length > 0 || now.isUnfinished ? COPY.keepAnyway : COPY.keep}</button>}
           <button aria-label={COPY.close} className={BUTTON_ICON} onClick={close} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
         </div>
-        {now.more.length > 0 ? <details className={`${SMALL} text-secondary`} data-ask-more="true"><summary className="focus-ring w-fit cursor-pointer rounded hover:text-primary">{COPY.more}</summary><div className="mt-1 flex max-h-48 flex-col gap-1.5 overflow-y-auto">{now.more.map(words => <p className="text-[13px] leading-[18px] text-primary [overflow-wrap:anywhere]" key={words}>{words}</p>)}</div></details> : null}
+        {more}
         {field(COPY.still, COPY.send, () => still(reply))}
         {trouble ? <p className="text-[13px] leading-[18px]" role="alert">{trouble}</p> : null}
         {COPY.paid(now) || goes !== '' || live.text !== '' || earlierLink ? <div className={`${SMALL} flex items-start gap-3 text-secondary`}>

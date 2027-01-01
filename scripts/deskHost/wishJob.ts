@@ -24,7 +24,7 @@ const TOO_LONG = `It took longer than ${(TRY_MS / 60_000).toString()} minutes`;
 /** The card says before Send who does the work, so this is for the ladder alone. */
 const NO_TOP = 'Claude Opus goes on only where a Claude plan pays.';
 const SAYS: Readonly<Record<StepAt['does'], (who: string) => string>> = {
-  write: (who) => `${who} is writing the program`, run: () => 'Working on it', mend: () => 'A step stopped and is written again', goOn: () => 'Claude looks at what is there so far',
+  write: (who) => `${who} is writing the program`, run: () => 'Working on it', mend: () => 'A step stopped and is written again', goOn: () => 'Claude checks what is there so far',
   measure: () => 'Measuring the result', look: () => 'Looking at the result', redo: () => 'A step is done again',
 };
 
