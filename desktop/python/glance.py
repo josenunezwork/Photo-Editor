@@ -278,8 +278,8 @@ def _apart(img, other, by):
     """Where a picture lies further than that from another one, or from one color. In strips: of 50 megapixels at once the numbers between take 4 GB."""
     out = np.empty(img.shape[:2], bool)
     for first in range(0, len(img), ROWS):
-        part = img[first:first + ROWS].astype(np.float32)
-        out[first:first + ROWS] = np.abs(part - (other if other.ndim == 1 else other[first:first + ROWS])).max(axis=2) > by
+        part = img[first:first + ROWS]
+        out[first:first + ROWS] = (np.abs(part.astype(np.float32) - other) if other.ndim == 1 else cv2.absdiff(part, other[first:first + ROWS])).max(axis=2) > by
     return out
 
 

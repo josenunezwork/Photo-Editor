@@ -43,7 +43,7 @@ export interface LockedPython { readonly command: string; readonly args: readonl
 
 const OUTER = '/usr/bin/sandbox-exec';
 /** `folder`: the request's, with `work/.tmp` in it. The Python looks at its lock before it does anything, and closes itself in by rules of its own where the outer one does not hold (desktop/python/ownlock.py). */
-export function lockedPython(folder: string, given?: string): LockedPython {
+export function lockedPython(folder: string, given?: string, /** LARGE_PIXELS */ isForLarge = false): LockedPython {
   const env = given ?? deskEnv(), lacks = given && process.platform === 'darwin' ? null : lacksDesk();
   if (lacks) throw new Error(lacks);
   if (!existsSync(join(env, 'bin/python'))) throw new Error(damagedDesk());
@@ -54,8 +54,8 @@ export function lockedPython(folder: string, given?: string): LockedPython {
   return {
     command: command!, args,
     // By their way from the working folder: the whole way has the name of the person's account in it.
-    // A Mac keeps large blocks that a process let go as the process's own, for the next ones. Of pictures of 50 megapixels that came to several GB that nobody used, and they counted against the limit of the cell.
-    env: { PATH: '/usr/bin:/bin', HOME: '.tmp', TMPDIR: '.tmp', LANG: 'en_US.UTF-8', PYTHONUTF8: '1', PYTHONHASHSEED: '0', MallocLargeCache: '0' },
+    // A Mac keeps large blocks that a process let go as the process's own, for the next ones. Of pictures of 50 megapixels that came to several GB that nobody used, and they counted against the limit of the cell. To give them back costs time, so it is done only for large photos.
+    env: { PATH: '/usr/bin:/bin', HOME: '.tmp', TMPDIR: '.tmp', LANG: 'en_US.UTF-8', PYTHONUTF8: '1', PYTHONHASHSEED: '0', ...(isForLarge ? { MallocLargeCache: '0' } : {}) },
     cwd: work,
   };
 }

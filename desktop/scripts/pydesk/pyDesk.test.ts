@@ -245,8 +245,13 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
     expect(made).toEqual(['cutout']);
   });
 
-  it('measures a wholly new result of 24 megapixels in a small part of the memory that a cell may take', async () => {
-    const one = await desk();
+  it('measures a wholly new result beside a photo that is large in a small part of the memory that a cell may take, and takes no time for that beside a usual one', async () => {
+    /** The head of a PNG: nobody reads on. */
+    const headOf = (name: string, width: number, height: number): string => { const head = Buffer.alloc(57); head.set([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]); head.writeUInt32BE(width, 16); head.writeUInt32BE(height, 20); head.set([8, 6], 24); head.write('IDAT', 37); head.write('IEND', 49); const path = join(at, name); writeFileSync(path, head); return path; };
+    const usual = await desk({ folder: join(at, 'usual'), photos: [headOf('usual.png', 6000, 4000)] }), GIVES_BACK = "import os\nprint(os.environ.get('MallocLargeCache'))";
+    expect((await usual.run(GIVES_BACK)).printed.trim()).toBe('None');
+    const one = await desk({ photos: [headOf('large.png', 8064, 6048)] });
+    expect((await one.run(GIVES_BACK)).printed.trim()).toBe('0');
     const { printed, why } = await one.run(`import glance, resource
 old = np.zeros((4000, 6000, 4), np.uint8); old[..., 3] = 255; old[1400:2800, 2000:3500, :3] = 90
 new = old.copy(); new[..., :3] += 60

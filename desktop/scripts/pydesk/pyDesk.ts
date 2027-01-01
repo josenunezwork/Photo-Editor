@@ -7,12 +7,12 @@ import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:
 import { join } from 'node:path';
 
 import { brokenTool } from './brokenTool';
-import { AGAIN, CELL_MB, CELL_MS, MOST_FILES, TOOL_MS } from './deskLimits';
+import { AGAIN, CELL_MB, CELL_MS, LARGE_PIXELS, MOST_FILES, TOOL_MS } from './deskLimits';
 import { callDigest, deskStore, pictureDigest } from './deskStore';
 import type { DeskAnswer, DeskPicture, DeskTools, NamedCall, Place } from './deskToolsPort';
 import { stayedFor, takeHanded, takeSaved, tooMany, whyUnwritten } from './forPerson';
 import { isRecord } from './frames';
-import { handIn } from './handIn';
+import { handIn, largestIn } from './handIn';
 import { startKernel, type CellEnd, type CellLimits, type EndFault, type Kernel, type KernelAnswer, type KernelCall, type OwnFault, type StageLeft, type Stopped } from './kernelProcess';
 import { removeLeft } from './plainFiles';
 
@@ -184,7 +184,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
     if (kernel && !kernel.isOver()) return { kernel };
     await removeLeft(at('work'));
     await mkdir(at('work', '.tmp'), { recursive: true });
-    const start = startKernel(home, env, until), otherwise: number[] = [];
+    const start = startKernel(home, env, until, await largestIn(at('given')) > LARGE_PIXELS), otherwise: number[] = [];
     starting = start.catch(() => undefined);
     const fresh = await start;
     for (const { cell, code, limits: most, ok } of ran) {
