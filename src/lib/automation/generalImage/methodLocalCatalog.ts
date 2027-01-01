@@ -19,6 +19,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodLocalSourceAlpha.ts',
   'src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts',
   'src/lib/automation/generalImage/methodLocalLogoSigns.ts',
+  'src/lib/automation/generalImage/methodLocalLaidOn.ts',
   'src/lib/automation/generalImage/methodLocalLettering.ts',
   'src/lib/automation/generalImage/methodBrandMarks.ts',
   'src/lib/automation/generalImage/methodLookPresentation.ts',

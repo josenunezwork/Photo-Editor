@@ -15,7 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Saved Looks
-- A Look that takes logos away no longer holds a photo only for a soft shadow or for the gaps between a cabinet's doors. Anything else that may be a logo still holds it, and it now also sees labels and names over a product's edge that it used to miss.
+- A Look that takes logos away holds fewer photos only for a soft shadow. It lets one go when nothing on the photo looks like a label, a badge or a name. It also sees labels and names over a product's edge that it used to miss.
 
 ### A plain new background from Ask
 - When you ask for nothing but a plain new background, Ask may set your product larger and in the middle, where there is room, and it says so and how to get the old place back. Say anything of size or place, and it stays as it was. People and animals always stay as they are.

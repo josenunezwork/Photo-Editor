@@ -1,9 +1,10 @@
 {
   "lane": "logohold",
   "files": [
+    "src/lib/automation/generalImage/methodLocalLaidOn.ts",
     "src/lib/automation/generalImage/methodLocalLettering.ts",
     "src/lib/automation/generalImage/methodLocalLogoSigns.ts"
   ],
   "kind": "identity-change",
-  "reason": "Which photos a Look that removes or replaces logos holds as logo-uncertain changes in a folder that shares no logo: a soft shadow, and the gaps and flat doors of a cabinet, no longer hold a photo; a label and a row of letters over the product's edge that the outline took in now do, also letters that lie on their own soft shadow. Every other sign holds as before. No pixel is changed."
+  "reason": "Which photos a Look that removes or replaces logos holds as logo-uncertain changes in a folder that shares no logo: a soft shadow no longer holds a photo on which nothing else has the look of a label, a badge or a row of letters; a label and a row of letters over the product's edge that the outline took in now do, also letters that lie on their own soft shadow. Every other sign holds as before. No pixel is changed."
 }
