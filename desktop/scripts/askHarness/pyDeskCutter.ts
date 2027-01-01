@@ -116,7 +116,7 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
       const isLooked = sam !== null && await hasRoom(), one = done(only(await byUsual(photo, asked, isLooked ? sam : null, signal)), sam && !isLooked ? [NOBODY_LOOKED] : []);
       return sam && !isLooked ? { ...one, isSure: false, isPassing: true } : one;
     }
-    const settle = (one: One, other: One | null): Settled => (other ? settledPieces(photo, one.cover, other.cover) : { cover: one.cover, taken: [], open: [], print: null, beside: [] });
+    const lit = [first, second].flatMap((one) => (one?.cut?.ok ? one.cut.lit ?? [] : [])), settle = (one: One, other: One | null): Settled => (other ? settledPieces(photo, one.cover, other.cover, lit) : { cover: one.cover, taken: [], open: [], print: null, beside: [] });
     // The cut of the usual one takes over where the stronger one's is refused, and where that holds only a mark on the mug: it goes by what stands out most.
     const canTakeOver = second?.isRefused === false, found = canTakeOver && first.isRefused ? null : settle(first, second), print = canTakeOver && found ? found.print : null, isSwapped = canTakeOver && (!found || print !== null);
     const [own, other] = isSwapped ? [second, first] : [first, second], { beside, cover, open, taken } = found && !isSwapped ? found : settle(own, other);
