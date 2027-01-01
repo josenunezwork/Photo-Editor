@@ -33,13 +33,13 @@ afterEach(() => { vi.unstubAllGlobals(); });
 it('draws on the first sum with every sentence that follows, says how much is left, and asks at a new price once it is used', async () => {
   const all: AskFaceEvent[] = [], road = programRoad({} as never), files = [new File(['a'], 'a.jpg')], ends = (count: number) => vi.waitFor(() => { expect(all.filter(({ kind }) => kind === 'done')).toHaveLength(count); });
   const sends = await road.sends(files, new AbortController().signal);
-  fake.usd = 0.1;
+  fake.usd = 0.104;
   const run = road.begin({ words: 'Take the cable away', files, pictures: true }, (event) => { all.push(event); });
   await ends(1);
   const [{ mostUsd, wish }] = fake.asked as [{ wish: string; mostUsd: number }], cents = Math.round(mostUsd * 100);
   expect((sends as { pays: string }).pays).toContain(`up to ${String(cents)} cents`);
-  expect(run.nextPays).toBe(`API key · up to ${String(cents - 10)} cents more for this wish`);
-  fake.usd = mostUsd - 0.12;
+  expect(run.nextPays).toBe(`API key · up to ${String(cents - 11)} cents more for this wish`);
+  fake.usd = mostUsd - 0.124;
   run.still('Fix This: an edge is rough', 0);
   await ends(2);
   expect(fake.asked[1]).toEqual({ wish, mostUsd });
