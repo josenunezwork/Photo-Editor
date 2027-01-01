@@ -15,3 +15,15 @@ was the whole program once more, of which most stays letter by letter as it was.
 
 **What stays.** The number of looks, of tries and of questions to the writer before a run ends, the thinking of every model, the checks by code, and the rule by which a result is taken.
 Where code found the fault, the comparison comes after the check, as before.
+
+**What was measured.**
+- The answers that saved runs had kept were given once more to the command before and after, in the place of the model, and the looks were stood in for. All 24 runs, each with its stages and without them, gave the same
+  files to the byte, the same findings, the same facts and the same end.
+- What needs no model takes as long as before: three times each, 13.3 s before and 13.5 s after in the median run, and 324 s both times for all 24 together.
+- From the saved times and the length of the changes one can reckon that the median run with Opus gets about 13 % shorter, and with Sonnet about 5 %. That is reckoned, not measured.
+- Four wishes with Opus, once before and once after, all ended sooner with the new command. Only one pair took the same way: 239 s and 189 s. Four runs prove nothing about quality.
+
+**Known and left open.**
+- Whether a model mends as well by changes as by writing anew was seen in those four wishes only. A measure on many wishes has to say it.
+- The first program is now the largest part, and nearly all of that is the model itself.
+- Where a person's own program is run again with a new last stage, six stages on 12 megapixels take about 4 s, of which 1.6 to 2.2 s bring the stages before it back. It was left as it is.
