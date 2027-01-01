@@ -13,7 +13,9 @@ was written again. The look at the end read sizes off a ruler, doubted what a pi
 - On a plain ground code finds what stands there, and each thing's place in its photo by its outline or, where things overlap, by its points: also when it was sized, turned left to right or cut off. The look is told
   the size of each thing whose photo is known, and sees the foot and the most mixed piece of rim of the three largest, beside their photos.
 - That the edge cuts a thing off though its photo shows it whole, that words stand nearer than 3 % to an edge, and that two things run into each other by less than 3 % are told to the look as facts, beside the wish.
-- After the result was checked the writer gets the whole program and may write anew from any stage on. The stages before that stay in memory. A stage that an answer leaves out stays. After a crash it is still the one stage.
+  Whoever runs a program of their own has no such look, and hears of a thing that is cut off as a doubt.
+- After the result was checked the writer gets the whole program and may write anew from any stage on. The stages before that stay in memory. A stage that an answer leaves out stays; the writer is told that
+  one goes only where its line stands with `pass` alone under it. Of several stages with one title none runs twice. After a crash it is still the one stage.
 - Whatever the look sends back is written again. Where nothing tells the stage, the last stands for it.
 
 **What still may not happen.**

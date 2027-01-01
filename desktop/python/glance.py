@@ -166,6 +166,8 @@ SIGNS = {
 }
 # The question of the look that a place is for.
 ASKED_BY = {'cut_off': 'whole', 'near_edge': 'whole', 'grazes': 'stands'}
+# Whoever runs their own program hears these as doubts: no eye comes after it that would take up a fact.
+DOUBTED = 'cut_off', 'pasted'
 
 
 def _say(value):
@@ -309,7 +311,7 @@ def result(name, given_names, goals=(), results=1, wish='', is_turned=False):
         views.append(f'enlarged, the place ({", ".join(map(str, at))})' + (f': {source} on the left, the finished one on the right' if source else ''))
     global _last
     _last = seen
-    _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken + lost, 'checked': asked, 'signs': [one['why'] for one in signs if one['id'] not in ASKED_BY]})
+    _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken + lost, 'checked': asked, 'signs': [one['why'] for one in signs if one['id'] in DOUBTED]})
 
 
 _last = None

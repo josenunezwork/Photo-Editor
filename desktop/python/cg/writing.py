@@ -54,7 +54,7 @@ def _near(at, size):
 
 @told
 def write_on(img, words, keep=None, kind='title', at=None, color=None, was=None, shape=None, look='modern', big=False, size=None):
-    """cg.write_on(img, words, keep=cut, kind="title", at=None, color=None, was=None, shape=None, look="modern", big=False, size=None) -> img with words set as by hand: size, place, color and contrast come from the photo. keep: what the words may not lie on; [] where img is only ground.
+    """cg.write_on(img, words, keep=cut, kind="title", at=None, color=None, was=None, shape=None, look="modern", big=False, size=None) -> img with words set as by hand: size, place, color and contrast come from the photo. keep is needed: what the words may not lie on; [] where img is only ground.
     kind: "title", "caption", "badge", "price" (was="$30" is struck through), "tag", "strip". at: "top right", a place, or {"under": thing}. It has .box and .layer. In a layered file these are a picture.
 
     words: a text, a list of lines, or a list of pairs ["Coffee", "$4"], which is a price list.

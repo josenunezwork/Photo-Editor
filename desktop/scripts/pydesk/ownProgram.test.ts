@@ -113,6 +113,20 @@ print(0)`);
     expect([gone.findings, gone.doubts, small.findings, small.doubts].map(ofTools)).toEqual([[], [], [], ['A patch is left.']]);
   });
 
+  it('tells as a doubt, and not only as a fact, that the edge cuts off a thing of a photo', async () => {
+    const { given, run, tools } = request(), [x0, y0, x1, y1] = [100, 40, 330, 260];
+    // A thing is known again by its grain.
+    python(`import random; random.seed(3); one = Image.new('RGB', (400, 300), (205,) * 3)
+for x in range(${x0}, ${x1}):
+    for y in range(${y0}, ${y1}): one.putpixel((x, y), tuple(random.randrange(140) for _ in range(3)))
+one.save('${given[0]}'); print(0)`);
+    const cutting: DeskTools = { ...tools, cutout: ({ height, width }) => Promise.resolve({ value: { box: [x0, y0, x1, y1], sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => { const x = p % width, y = Math.floor(p / width); return x >= x0 && x < x1 && y >= y0 && y < y1 ? 255 : 0; })] }) };
+    const checked = async (x: number) => (await run(`cut = cg.cutout(cg.open('cup.png'))\npage = np.full((640, 800, 4), (240, 232, 215, 255), np.uint8)\ncg.finish(cg.lay(cut, page, at=(${x}, 200)), 'It stands there.')`, {}, cutting)).end.made!.check!;
+    const off = await checked(640), inside = await checked(300);
+    expect([off.findings, off.doubts.map(({ why }) => why), off.facts.filter((fact) => fact.includes('cuts off'))]).toEqual([[], [expect.stringMatching(/^The right edge of the picture cuts off the thing at .* though cup\.png shows all of it\./u)], []]);
+    expect(inside.doubts).toEqual([]);
+  });
+
   it('hands over what the program behind a result saved, whatever a later try wrote in its place', async () => {
     const { folder, given, made, run, tools } = request(), desk = join(folder, 'desk'), program = [{ title: 'open it', code: ONE }, { title: 'save', code: "# stage: save\ncg.save(img, 'side.png')\ncg.finish(img[:40], 'All.')" }];
     await run(whole(ONE, "# stage: save\ncg.save(img[:9], 'side.png'); cg.save(img, 'other.png')\ncg.finish(img[:40], 'All.')"));

@@ -236,6 +236,13 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect([unfit.end.end, unfit.words('redo').map((one) => [one.includes('ran two'), one.includes('<<<<<<< OLD')]), unfit.record.ran.length]).toEqual(['in doubt', [[true, true], [true, false]], 3]);
   });
 
+  it('leaves a stage out of the run that the writer took out, and tells it how', async () => {
+    const extra = "# stage: darken it\nprint('ran dark')\nred = red // 2", less = TWO.replace('= 90', '= 20');
+    const { end, printed, record, words } = await go({ program: () => block([ONE, TWO, extra, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(4) : fine), redo: () => block(`${less}\n# stage: darken it\npass\n${THREE}`), compare: better }, { by: 'lead' });
+    expect([end.end, printed.slice(4), record.program.map(({ code }) => code)]).toEqual(['done', ['ran two', 'ran three'], [ONE, less, THREE]]);
+    expect(words('redo')[0]).toContain('To take one out, or where you joined it to another, write its `# stage:` line with only `pass` under it.');
+  });
+
   it('asks for no more mends where no answer can be used, and never loses the program', async () => {
     for (const unfit of [block(change('not there', 'x')), 'I see.']) {
       const crashed = await go({ program: () => block(BROKEN), crash: () => unfit });

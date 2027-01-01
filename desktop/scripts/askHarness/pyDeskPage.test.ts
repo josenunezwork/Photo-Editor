@@ -120,6 +120,28 @@ print(json.dumps([[size, how, why] for size in ((1920, 1080), (1000, 1000), (630
     ])).toEqual([]);
   });
 
+  it('says "is needed" of each value without which a call does not run, though it is shown like a default', async () => {
+    // The line of a function begins with how it is called.
+    const lines = page.split('\n'), shown = calls.filter((call) => /^cg\.\w+\(/u.test(call) && lines.some((line) => line.startsWith(call))), { printed, why } = await run(`
+import ast, inspect, json
+needed = set()
+for call in ${JSON.stringify(shown)}:
+    tree = ast.parse(call, mode='eval').body
+    own = inspect.signature(getattr(cg, tree.func.attr)).parameters
+    for one in list(tree.keywords):
+        # Where it is the function's own, leaving it out changes nothing.
+        if ast.unparse(one.value) == repr(own[one.arg].default): continue
+        tree.keywords.remove(one)
+        try: eval(ast.unparse(tree))
+        except cg.WrongCall: needed.add((tree.func.attr, one.arg))
+        tree.keywords.append(one)
+print(json.dumps(sorted(needed)))`);
+    expect(why).toBeNull();
+    const needed = JSON.parse(printed.trim().split('\n').at(-1)!) as readonly (readonly [string, string])[];
+    expect(needed).toEqual(expect.arrayContaining([['free_room', 'size'], ['write_on', 'keep']]));
+    expect(needed.filter(([name, value]) => !lines.some((line) => line.startsWith(`cg.${name}(`) && line.includes(`${value} is needed`)))).toEqual([]);
+  });
+
   it('names the calls that say whether they came out well, and no others', async () => {
     const said = /^- What (.*) give has \.ok and \.why/mu.exec(page)![1]!.match(/cg\.\w+/gu)!, shown = calls.filter((call) => /^cg\.\w+\(\w+[,)]/u.test(call) && !/^cg\.(?:finish|look|goals|show)\(/u.test(call));
     const has: string[] = [];

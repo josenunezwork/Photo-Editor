@@ -7,7 +7,7 @@
 import { copyFile, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
-import { ANEW_FROM_THERE, ANY_STAGE, programSaid, rewritten, stagesFrom } from './anyStage';
+import { ANEW_FROM_THERE, ANY_STAGE, programSaid, rewritten, stagesFrom, TAKEN_OUT } from './anyStage';
 import { deskGuide } from './deskGuide';
 import { MOST_LOOKS, MOST_MEND_QUESTIONS, PROGRAM_MS, type MendQuestions } from './deskLimits';
 import type { DeskTools } from './deskToolsPort';
@@ -171,7 +171,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     if (program.length === 1) { const next = await writeAgain('redo', said, program, program[0]!, []); return next && [next]; }
     const whole = programSaid(program), isLong = whole.length > MOST_ANEW && !onlyWhole.has(program);
     const ask = async (how: string): Promise<string> => { used.redo += 1; return write('redo', [...said, how]); };
-    const reply = await ask(isLong ? onlyChanges('program') : ANEW_FROM_THERE), changed = changedBy(reply, whole);
+    const reply = await ask(isLong ? `${onlyChanges('program')} ${TAKEN_OUT}` : ANEW_FROM_THERE), changed = changedBy(reply, whole);
     const next = changed === null ? rewritten(reply, program, at) : changed === 'unfit' ? null : stagesFrom(changed, program);
     if (next || !isLong) return next;
     onlyWhole.add(program);

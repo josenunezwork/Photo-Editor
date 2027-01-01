@@ -228,11 +228,12 @@ class Standing(InAFolder):
         # The photo is laid to where the thing stands now.
         np.testing.assert_array_equal(foot['beside'][300:400, 300:350], self.thing[100:200, 180:230])
 
-    def test_that_the_edge_cuts_a_thing_off_is_a_fact_for_the_look_and_never_a_finding(self):
+    def test_that_the_edge_cuts_a_thing_off_is_a_fact_for_the_look_a_sign_where_nobody_looks_and_never_a_finding(self):
         """A wish may ask for it."""
         def told(said):
-            self.assertEqual([said['findings'], said['signs']], [[], []])
-            return [one for one in said['facts'] if 'cuts off' in one]
+            facts = [one for one in said['facts'] if 'cuts off' in one]
+            self.assertEqual([said['findings'], [f'a place to look at for the question whole, which may be right: {one}' for one in said['signs']]], [[], facts])
+            return facts
         (fact,), none = told(self.page('cut.png', 480, 200)), told(self.page('cut.png', 440, 200))
         self.assertRegex(fact, r'for the question whole, which may be right: The right edge .* \(581, 241, 800, 460\), though thing\.png shows all of it\.')
         self.assertEqual(none, [])
@@ -292,7 +293,7 @@ class Standing(InAFolder):
         facts = {}
         for wish, (x, y, draw) in wanted.items():
             said = self.page('wanted.png', x, y, draw=draw)
-            self.assertEqual([said['findings'], said['signs'], said['broken']], [[], [], []], wish)
+            self.assertEqual([said['findings'], [one for one in said['signs'] if 'cuts off' not in one], said['broken']], [[], [], []], wish)
             facts[wish] = [one for one in said['facts'] if 'to look at' in one]
             self.assertTrue(all('which may be right' in one for one in facts[wish]), wish)
         # Each sign is among them, or this would show nothing.

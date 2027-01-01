@@ -158,7 +158,7 @@ def _size(value):
 
 @told
 def free_room(img, keep=None, size=None, many=5, corners=False, margin=None):
-    """cg.free_room(img, size=(300, 100), keep=None, many=5, corners=False, margin=None) -> the calmest free places of that size, best first, each with .box and .busy. keep: masks or places that none may touch.
+    """cg.free_room(img, keep=None, size=(300, 100), many=5, corners=False, margin=None) -> the calmest free places of that size, best first, each with .box and .busy. size is needed, (width, height). keep: masks or places that none may touch.
 
     .box is (x0, y0, x1, y1), and .why says where it lies. .busy: near 0.1 for a bare wall, 0.35 for a carpet, over 0.5 where leaves, print or a thing are to be seen.
     size: (width, height) in pixels, or the picture that is to be laid there; cg.text_size tells it of words.
