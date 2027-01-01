@@ -2320,7 +2320,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     canReturn: () => discardedDraft.held() !== null, bringBack: () => bringBackDraft() !== null, isReturning: () => restoringRef.current,
   });
   const setRun = useSetRun(() => photosMeant(false));
-  const newAskDoor = useNewAskDoor({ box: draft.text, photo: currentDocumentId, photosMeant: () => photosMeant(false), commands: () => commandCatalog.getCommands(), servesHere: text => onDeviceServes(text) || hand.takes(text),
+  const newAskDoor = useNewAskDoor({ box: draft.text, photo: currentDocumentId, photosMeant: () => photosMeant(false), commands: () => commandCatalog.getCommands(), servesHere: onDeviceServes, byHand: text => hand.takes(text),
     hasOwnWork: () => draftWaits || liveEngineKeep || generalImageOpen || hand.running !== null || acknowledgedRef.current !== null || askSet.view.open && !askSet.view.settled, view, say: line => { if (mounted.current) setFailure(line); }, emptyBox: (sent) => { if (mounted.current && draftRef.current.text === sent) changeDraft({ text: '', context: null }); } });
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     localFrameAttempt.current?.abort();

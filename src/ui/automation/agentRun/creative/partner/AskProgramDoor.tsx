@@ -17,7 +17,7 @@ export function AskProgramDoor({ words }: { readonly words: string }) {
   const [writer, setWriter] = useState<ProgramWriter | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    void programWriters(getPlatformHost().ai).then((found) => { if (live) setWriter(found[0] ?? null); });
+    void programWriters(getPlatformHost().ai).then((found) => { if (live) setWriter(found.find(({ kind }) => kind === 'cli') ?? null); });
     return () => { live = false; };
   }, []);
   if (writer === null) return <p className="text-[13px] leading-5 text-secondary" data-ask-program-needs="true">With your Claude plan or a Claude API key, Ask can try more. Set it up in Preferences, under Power.</p>;

@@ -59,14 +59,16 @@ export type AskWriter = (prompt: string, pictures: readonly SeenPicture[], signa
 /** Programs the first model writes before the next one is asked. */
 export const BY_THE_SMALL = 2;
 
-export interface WriterConsent { readonly grant: object | null; readonly runId: string; readonly documentId: string; readonly writer: DesktopCliSourceV1; /** With the key: what this press may cost. */ readonly mostUsd: number }
+export interface WriterConsent { readonly grant: object | null; readonly runId: string; readonly documentId: string; readonly writer: DesktopCliSourceV1; /** With the key: whose money it is, and how much of it there is. All presses of one wish share it. */ readonly allowance: WishAllowance }
+/** The most one wish may cost with a key, and what of it is gone. The shell holds the same sum by the name of the wish. */
+export interface WishAllowance { readonly wish: string; readonly mostUsd: number; spentUsd: number }
 /** Call it in the click itself: without one the grant is null and nothing is sent. */
-export function consentToWrite(writer: DesktopCliSourceV1, documentId: string, look: WriterGear['look'] = gearOf(writer.id).look, hasEyes = false): WriterConsent {
+export function consentToWrite(writer: DesktopCliSourceV1, documentId: string, look: WriterGear['look'] = gearOf(writer.id).look, hasEyes = false, /** Of an earlier press of the same wish. */ allowance: WishAllowance | null = null): WriterConsent {
   const runId = newId();
-  return { runId, documentId, writer, mostUsd: priceOfPress(writer, look, hasEyes)?.mostUsd ?? 0, grant: mintDesktopCliProviderGrantV1({ descriptor: { version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId, documentId, sourceId: writer.id, billing: writer.billing, maxTurns: turnsFor(look) } }) };
+  return { runId, documentId, writer, allowance: allowance ?? { wish: runId, mostUsd: priceOfPress(writer, look, hasEyes)?.mostUsd ?? 0, spentUsd: 0 }, grant: mintDesktopCliProviderGrantV1({ descriptor: { version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId, documentId, sourceId: writer.id, billing: writer.billing, maxTurns: turnsFor(look) } }) };
 }
 
-export const purseOf = ({ mostUsd, runId, writer }: WriterConsent, onSpent: KeyPurse['onSpent']): KeyPurse => ({ wish: runId, mostUsd, once: writer === KEY_WRITER_ONCE, onSpent });
+export const purseOf = ({ allowance: { mostUsd, wish }, writer }: WriterConsent, onSpent: KeyPurse['onSpent']): KeyPurse => ({ wish, mostUsd, once: writer === KEY_WRITER_ONCE, onSpent });
 
 /** What the bridge to the person's own model is given, besides the text and the pictures. */
 export function howToAsk(writerId: string, prompt: string, who: Who = 'small'): { readonly model?: string; readonly effort?: 'low' | 'medium' | 'high'; readonly system?: string; readonly prompt: string } {
