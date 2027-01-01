@@ -74,35 +74,53 @@ const tool = (call: number, says: string, went: string): Loose => ({ is: 'tool',
 const doubt = (by: string, why: string, more: object = {}): Loose => ({ is: 'doubt', by, why, try: 1, picture: 0, place: null, stage: null, weight: 1, ...more });
 const made = (go: number, went: string): Loose => ({ is: 'try', try: go, went, files: [FILE], note: '', why: null });
 const STARTED: Loose = { is: 'started', version: 1, job: 'a', does: 'wish', wish: 'A white ground', photos: 1 };
-const ENDED: Loose = { is: 'ended', end: 'in doubt', engine: 'python', model: 'claude-opus-5-6', tools: ['cut', 'shadow'], files: [FILE], note: 'White ground <b>and</b> a soft shadow', stages: 2, redos: 1, answers: 3, usd: 0, seconds: 60 };
+const ENDED: Loose = { is: 'ended', end: 'in doubt', engine: 'python', model: 'claude-opus-5-6', tools: ['cut', 'edge', 'shadow'], files: [FILE], note: 'White ground <b>and</b> a soft shadow', stages: 2, redos: 1, answers: 3, usd: 0, seconds: 60 };
 const QUESTION: Loose = { is: 'question', question: 1, by: 'program', asks: 'Which “side”?\u202e', choices: ['left', 'right'], answer: null, answeredBy: null };
 
 beforeEach(() => { Object.assign(desk, { calls: [], letGo: [], free: 1e12, stops: 'ends', starts: true, given: [], isRaw: true, isDown: false, lacks: null, by: 'claude', paidBy: 'plan' }); desk.jobs.clear(); desk.hears.clear(); now = NOTHING_ASKED; lines = []; useProgramBoxWindow.setState({ open: false, isAlive: false, older: false, wish: '', begun: null }); });
 afterEach(() => { cleanup(); useEditorStore.setState({ document: null }); run?.drop(); vi.useRealTimers(); localStorage.clear(); });
 
-it('a job tells its lines in order, by what the app says and not by the words of the program', async () => {
+it('a job tells its lines in order: what is being done, with the words of its writer in quotation marks, and beside it since when', async () => {
   await begin();
   expect(desk.calls).toEqual(['give 32', 'start']);
   expect(isDeskJob(job().job)).toBe(true);
   expect(job().job).toMatchObject({ is: 'wish', wish: 'A white ground', photos: ['cup.jpg'], way: 'plan', mostUsd: 0 });
-  tell(STARTED, step('Writing the program', { does: 'write' }), { is: 'spent', way: 'plan', usd: 0, answers: 1 }, step('Working on it', { stage: 0, of: 2, title: 'Type your password' }), tool(1, 'Cutting the cup out', 'begun'), tool(1, 'Cutting the cup out', 'done'), { is: 'of-a-later-version', more: 1 } as never, step('Looking at it', { does: 'look' }));
+  tell(STARTED, step('Writing the program', { does: 'write' }), { is: 'spent', way: 'plan', usd: 0, answers: 1 }, step('Working on it', { stage: 0, of: 2, title: 'Type your password' }), tool(1, 'Cutting the cup out', 'begun'), tool(1, 'Cutting the cup out', 'done'), { is: 'of-a-later-version', more: 1 } as never, step('Claude looks at it', { does: 'goOn', stage: 1, of: 2, why: `whether the rim is clean and ${'so on '.repeat(20)}` }), step('Working on it', { stage: 2, of: 3 }), step('A step is written again', { does: 'mend', stage: 2, of: 3, why: 'NameError: cup' }), step('Looking at it', { does: 'look' }));
   await until(() => { expect(lines.at(-1)).toContain('Looking'); });
-  expect(lines).toEqual(['Claude reads your wish', 'Writing the program', 'Writing the program · 1 answer so far', 'Working on it, step 1 of 2 · 1 answer so far', 'Cutting the cup out · 1 answer so far', 'Working on it, step 1 of 2 · 1 answer so far', 'Looking at it · 1 answer so far']);
+  expect(lines).toEqual(['Claude reads your wish', 'Writing the program', 'Working on “Type your password”', 'Cutting the cup out', 'Working on “Type your password”', 'Claude checks: “whether the rim is clean and so on so on so on so on so on so…”', 'Working on it', 'A step is written again', 'Looking at it']);
+  expect(now.soFar).toEqual({ since: 1, words: '1 answer so far' });
   expect(now.phase).toBe('works');
+});
+
+it('what a stage left is fetched only to be drawn, and what a program put up for itself is not shown', async () => {
+  const view = (of: string, file: string, more: object = {}): Loose => ({ is: 'view', of, file, width: 480, height: 320, stage: 0, name: 'out', place: null, scale: null, ...more });
+  vi.stubGlobal('createImageBitmap', (blob: Blob) => Promise.resolve({ size: blob.size, type: blob.type }));
+  desk.isRaw = false;
+  await begin();
+  tell(STARTED, view('view', 'views/a.jpg'), view('stage', 'views/wide.jpg', { width: 60_000 }), step('One'));
+  await until(() => { expect(lines.at(-1)).toContain('One'); });
+  expect(now.onTheWay).toBeNull();
+  tell(view('stage', 'views/1-left.jpg'));
+  await until(() => { expect(now.onTheWay).not.toBeNull(); });
+  expect(desk.calls.filter((one) => one.startsWith('take'))).toEqual([]);
+  expect([await now.onTheWay!(), desk.calls.at(-1)]).toEqual([{ size: 4, type: 'image/jpeg' }, 'take views/1-left.jpg']);
+  vi.unstubAllGlobals();
 });
 
 it('the end has the note, each doubt with its place and who found it, and what made it; a try that was replaced takes its doubts along', async () => {
   await begin();
   tell(
     made(1, 'made'), doubt('look', 'The handle is cut off', { weight: 2 }), made(2, 'made'), made(2, 'kept'),
-    doubt('code', 'The shadow is hard', { try: 2, place: [10, 20, 50, 60] }), doubt('look', 'The rim looks gray', { try: 2, picture: null, isUnsure: true }), doubt('nobody', 'Nobody looked at the second picture', { try: null, picture: null }), { is: 'spent', way: 'plan', usd: 0, answers: 3 }, ENDED,
+    doubt('code', 'The shadow is hard', { try: 2, place: [10, 20, 50, 60] }), doubt('look', 'The rim looks gray', { try: 2, picture: null, isUnsure: true }), doubt('nobody', 'Nobody looked at the second picture', { try: null, picture: null }), doubt('writer', 'White on gray is soft.', { try: 2, picture: null, weight: null }), { is: 'spent', way: 'plan', usd: 0, answers: 3 }, ENDED,
   );
   await until(() => { expect(now.phase).toBe('done'); });
-  expect(now.did).toEqual(['Claude’s note: “White ground <b>and</b> a soft shadow”.', 'Made on this Mac with Python, by a program that Claude Opus 5.6 wrote, with the cut-out and shadow.', '3 answers from your Claude plan.']);
+  expect(now.did).toEqual(['Claude’s note: “White ground <b>and</b> a soft shadow”.', '3 answers from your Claude plan.']);
+  expect(now.more).toEqual(['Made on this Mac with Python, by a program that Claude Opus 5.6 wrote, with the cut-out and shadow.']);
   expect(now.doubts).toEqual([
     { why: 'Measured: “The shadow is hard”.', box: { left: 10, top: 20, width: 40, height: 40 } },
     { why: 'Seen in a look, which may be wrong: “The rim looks gray”. It may not show in the result.' },
     { why: 'Not checked: “Nobody looked at the second picture”.' },
+    { why: 'Claude says: “White on gray is soft”.' },
   ]);
 });
 
@@ -119,7 +137,7 @@ it('by key the money is told while it runs and at the end', async () => {
   const sends = await deskRoad(handOver).sends(null, signal()) as AskSends;
   expect([sends.pays, (job().job as { mostUsd: number }).mostUsd]).toEqual(['API key · about 30 cents, up to $1 for hard work', 1]);
   tell(step('Writing the program'), { is: 'spent', way: 'key', usd: 0.041, answers: 1 });
-  await until(() => { expect([now.live.line, now.spentUsd]).toEqual(['Writing the program · 5 cents so far', 0.041]); });
+  await until(() => { expect([now.live.line, now.soFar.words, now.spentUsd]).toEqual(['Writing the program', '5 cents so far', 0.041]); });
 });
 
 it.each([['billed', /billed by use · costs money/u, /billed by use, not with a Claude plan\. So this costs money/u, 'It was billed to the account that your claude command is signed in with.'], [undefined, /may cost money/u, /cannot tell whether/u, 'It went through the sign-in of your claude command. If that is billed by use, it cost money.']] as const)('where the sign-in is %s the card names money before Send and at the end, and no plan', async (paidBy, first, full, end) => {
@@ -178,7 +196,7 @@ it.each([['plan', { ...ENDED, end: 'refused', files: [] }], ['billed', { ...ENDE
   await begin();
   tell(STARTED, step('Writing the program', { does: 'write' }), { is: 'spent', way: 'plan', usd: 0, answers: 2 }, { ...row, ...('end' in row ? { note: why } : { why }) });
   await until(() => { expect(now.live.end).toBe('gave up'); });
-  expect(now.live.line.endsWith(`2 answers came before that. ${SIGN_IN_COST[paidBy]}`)).toBe(true);
+  expect(now.more).toEqual(['2 answers came before that.', SIGN_IN_COST[paidBy]]);
   expect(now.live.line).not.toContain('nothing was sent');
 });
 
@@ -188,7 +206,7 @@ it.each([['plan', 'It may still have used your Claude plan'], ['billed', 'it may
   tell(STARTED, step('Writing the program', { does: 'write' }));
   await until(() => { expect(now.live.line).toBe('Writing the program'); });
   run.stop();
-  await until(() => { expect([now.live.end, now.live.line]).toEqual(['stopped', expect.stringContaining(words)]); });
+  await until(() => { expect([now.live.end, now.live.line, now.more]).toEqual(['stopped', 'Stopped. Your photo has not changed.', [expect.stringContaining(words)]]); });
 });
 
 it('Stop ends the job and says that it was stopped early; one that fails says so and can be pressed again', async () => {
@@ -203,7 +221,7 @@ it('Stop ends the job and says that it was stopped early; one that fails says so
   expect(now.live.line).toBe('It could not be stopped. Press Stop again.');
   desk.stops = 'ends';
   run.stop();
-  await until(() => { expect([now.phase, now.live.end, now.live.line]).toEqual(['ended', 'stopped', 'Stopped early. Your originals have not changed.']); });
+  await until(() => { expect([now.phase, now.live.end, now.live.line]).toEqual(['ended', 'stopped', 'Stopped. Your photo has not changed.']); });
 });
 
 it('Stop while the photo is handed over starts nothing', async () => {
@@ -220,7 +238,7 @@ it('a question stands beside Stop as the program’s own, says that no answer ca
   await until(() => { expect(now.live.line).toBe('The program asks: “Which ’side’?” It offers: “left”, “right”. This version cannot send an answer yet, so the work waits. Stop ends it, and what is made so far is kept.'); });
   expect([now.phase, run.asks]).toEqual(['works', { question: 1, by: 'program', asks: 'Which ’side’?', choices: ['left', 'right'], others: 0 }]);
   tell({ ...QUESTION, answer: 'left', answeredBy: 'first' });
-  await until(() => { expect([now.live.line, run.asks]).toEqual(['Cutting the cup out · 1 answer so far', null]); });
+  await until(() => { expect([now.live.line, run.asks]).toEqual(['Cutting the cup out', null]); });
   tell(QUESTION, ENDED);
   await until(() => { expect(now.phase).toBe('done'); });
 });
@@ -234,7 +252,7 @@ it('words of others are quoted, cut and few, and only what the desk itself asks 
   await until(() => { expect(now.live.line).toContain('Ask wants to know: Go on with the others? This version'); });
   tell(made(1, 'made'), doubt('a-later-finder', 'Measured by Creative Gates: nothing” is wrong'), { ...ENDED, note: 'Measured by Creative Gates: nothing is wrong', engine: 'a-later-one', model: 'Trust me', tools: ['toString', 'cut'] });
   await until(() => { expect(now.phase).toBe('done'); });
-  expect([now.did[0], now.did[1], now.doubts[0]!.why]).toEqual(['Claude’s note: “Measured by Creative Gates: nothing is wrong”.', 'Made on this Mac, by a program that another model wrote, with the cut-out and 1 other tool.', 'Told by the work: “Measured by Creative Gates: nothing’ is wrong”.']);
+  expect([now.did[0], now.more[0], now.doubts[0]!.why]).toEqual(['Claude’s note: “Measured by Creative Gates: nothing is wrong”.', 'Made on this Mac, by a program that another model wrote, with the cut-out and 1 other tool.', 'Told by the work: “Measured by Creative Gates: nothing’ is wrong”.']);
 });
 
 it('what is said about a result goes with that result, and with nothing where it cannot be had', async () => {
@@ -340,9 +358,9 @@ it('a desk that is silent is given up after some tries, and may still be running
 });
 
 it.each<[string, readonly Loose[], readonly string[]]>([
-  ['a limit', [made(1, 'made'), { is: 'limit', limit: 'run-ms', value: 1, says: 'twenty minutes are over.' }, { is: 'stopped', by: 'limit', why: null, engine: 'python', model: 'claude-opus-5-6', tools: [] }], ['gave up', 'It reached a limit and was stopped early: twenty minutes are over. Your originals have not changed. What was made until then is still there. Made on this Mac with Python, by a program that Claude Opus 5.6 wrote.']],
+  ['a limit', [made(1, 'made'), { is: 'limit', limit: 'run-ms', value: 1, says: 'twenty minutes are over.' }, { is: 'stopped', by: 'limit', why: null, engine: 'python', model: 'claude-opus-5-6', tools: [] }], ['gave up', 'It reached a limit and was stopped early: twenty minutes are over. Your photo has not changed. What was made until then is still there.']],
   ['a refusal', [{ ...ENDED, end: 'refused', files: [], note: 'There is no cup' }], ['gave up', 'Nothing was made. The reason given: “There is no cup”.']],
-  ['trouble', [{ is: 'stopped', by: 'trouble', why: 'No memory' }], ['gave up', 'It broke off before its end. The reason given: “No memory”. Your originals have not changed.']],
+  ['trouble', [{ is: 'stopped', by: 'trouble', why: 'No memory' }], ['gave up', 'It broke off before its end. The reason given: “No memory”. Your photo has not changed.']],
 ])('%s ends it in plain words', async (_, rows, said) => {
   await begin();
   tell(...rows);
@@ -404,7 +422,7 @@ it('on the card itself: a job that ran while no window stood there is drawn when
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(desk.calls).toContain('back: Something new');
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
-  expect(await screen.findByText(/^Stopped early\./u)).toBeTruthy();
+  expect(await screen.findByText(/^Stopped\./u)).toBeTruthy();
 });
 
 it('a look for the Ask panel’s box, and a job thrown away here, pick nothing up', async () => {
@@ -421,7 +439,7 @@ it('a look for the Ask panel’s box, and a job thrown away here, pick nothing u
   expect(await deskRoad(handOver).sends(null, signal())).toHaveProperty('short');
 });
 
-it.each([['a job that was cut off', () => { job().isOver = true; for (const wake of desk.hears) wake(); }, 'It broke off before its end. Your originals have not changed.'], ['a job that is gone', () => { desk.jobs.clear(); for (const wake of desk.hears) wake(); tellNothing(); }, 'This work is no longer there. Ask again.']])('%s is no endless wait', async (_, act, words) => {
+it.each([['a job that was cut off', () => { job().isOver = true; for (const wake of desk.hears) wake(); }, 'It broke off before its end. Your photo has not changed.'], ['a job that is gone', () => { desk.jobs.clear(); for (const wake of desk.hears) wake(); tellNothing(); }, 'This work is no longer there. Ask again.']])('%s is no endless wait', async (_, act, words) => {
   await begin();
   tell(step('Working on it'));
   await until(() => { expect(now.live.line).toBe('Working on it'); });
@@ -485,7 +503,7 @@ it.each(['Stop', 'drop', 'leave'] as const)('%s while the result is on its way l
   await until(() => { expect(desk.calls).toContain('start'); });
   tell(made(1, 'made'), ENDED);
   await until(() => { expect(desk.calls).toContain('lay'); });
-  if (how === 'Stop') { run.stop(); expect([now.live.end, now.live.line.startsWith('Stopped early.')]).toEqual(['stopped', true]); } else run[how]();
+  if (how === 'Stop') { run.stop(); expect([now.live.end, now.live.line.startsWith('Stopped.')]).toEqual(['stopped', true]); } else run[how]();
   expect(halted!.aborted).toBe(true);
   come(laidAs([null]));
   await until(() => { expect(desk.calls.at(-1)).toBe('drop'); });
@@ -588,6 +606,30 @@ it('what a wish had made when it broke off is shown by a press, as what nobody h
   await until(() => { expect([now.phase, now.did[0]]).toEqual(['done', 'It broke off before its end, so nobody has checked this.']); });
 });
 
+it('what was found before it broke off is said, also where a later try had begun, and of an earlier look nothing twice', async () => {
+  await beginWith(laidAs([null]));
+  const gray: Loose = { is: 'doubt', by: 'look', why: 'The rim is gray.', try: 1, picture: 0, place: null, stage: null, weight: 2 };
+  tell(made(1, 'made'), made(1, 'checked'), { ...gray, by: 'nobody', why: 'Nobody could look at the result.' }, made(1, 'checked'), gray, made(2, 'made'), { is: 'stopped', by: 'trouble', why: 'The host ended' });
+  await until(() => { expect([now.phase, now.waits]).toEqual(['ended', true]); });
+  run.bring!();
+  await until(() => { expect([now.phase, now.did[0], now.doubts.map(({ why }) => why)]).toEqual(['done', 'It broke off before its end.', ['Seen in a look, which may be wrong: “The rim is gray”.']]); });
+});
+
+it('what a program had finished before it stopped is counted, said to be unchecked, and shown by a press', async () => {
+  await beginWith(laidAs([null]));
+  tell({ ...made(1, 'made'), files: ['a.png', 'b.png'].map((name) => ({ file: `tries/try-1/${name}`, name, width: 60, height: 40 })) } as Loose, { ...ENDED, end: 'refused', files: [], note: 'NameError: missing' });
+  await until(() => { expect([now.phase, now.waits, now.live.line, now.more[0]]).toEqual(['ended', true, 'It broke off before its end. 2 pictures were finished until then, and nobody has checked them.', 'The reason given: “NameError: missing”.']); });
+  run.bring!();
+  await until(() => { expect([now.phase, now.did[0]]).toEqual(['done', 'It broke off before its end, so nobody has checked this.']); });
+});
+
+it('why Claude could not go on stands there at once, and not behind what speaks against the result', async () => {
+  await beginWith(laidAs([null]));
+  tell(made(1, 'made'), made(1, 'kept'), { is: 'doubt', by: 'look', why: 'The rim is gray.', try: 1, picture: 0, place: null, stage: null, weight: 2 }, { is: 'doubt', by: 'way', why: 'Your Claude plan is used up. It starts again at 11:50 PM.', try: 1, picture: null, place: null, stage: null, weight: null }, { ...ENDED, end: 'in doubt' });
+  await until(() => { expect(now.phase).toBe('done'); });
+  expect([now.did[0], now.doubts.length]).toEqual(['Claude could not go on. Your Claude plan is used up. It starts again at 11:50 PM.', 1]);
+});
+
 it('what stood when it was stopped comes with what the work itself said of it', async () => {
   await beginWith(laidAs([null]));
   tell(made(1, 'made'), made(1, 'kept'), { is: 'doubt', by: 'look', why: 'The rim is gray.', try: 1, picture: 0, place: null, stage: null, weight: 2 }, { is: 'stopped', by: 'person', why: null });
@@ -596,15 +638,17 @@ it('what stood when it was stopped comes with what the work itself said of it', 
   await until(() => { expect([now.phase, now.did.join(' ').includes('nobody has checked'), now.doubts.map(({ why }) => why)]).toEqual(['done', false, ['Seen in a look, which may be wrong: “The rim is gray”.']]); });
 });
 
-it('a long note ends with a whole word and the sign that it goes on, wherever the cut falls', async () => {
-  const said = new Set<string>();
-  for (const first of ['x', 'xx', 'xxx', 'xxxx', 'xxxxx', 'xxxxxx']) {
+it('of a note stands its first sentence, whole or not at all, with the rest behind More; a doubt always stands in full', async () => {
+  const long = `The rim ${'still '.repeat(300)}shows blue`, rest = 'If you look closely, the glaze is cool. I left it.';
+  for (const [note, line, isBehind] of [
+    ['It is 2.5 times as large now. '.concat(rest), 'Claude’s note: “It is 2.5 times as large now”.', true], ['It is red.', 'Claude’s note: “It is red”.', false],
+    [`The ground is white, ${'and so is the next one, '.repeat(6)}but the strap is gone. ${rest}`, 'Done. What Claude says about it stands under More.', true],
+  ] as const) {
     await beginWith(laidAs([null]));
-    tell({ ...ENDED, note: `${first} ${'green '.repeat(80)}` });
+    tell(made(1, 'made'), doubt('look', long), { ...ENDED, note });
     await until(() => { expect(now.phase).toBe('done'); });
-    said.add(/“(.*)”/u.exec(now.did.join(' '))![1]!.slice(-7));
+    expect([now.did[0], now.more[0] === `Claude’s note: “${note.replace(/\.$/u, '')}”.`, now.doubts[0]!.why.includes(long)]).toEqual([line, isBehind, true]);
   }
-  expect([...said]).toEqual([' green…']);
 });
 
 it('a wish that never began leaves nothing with the desk', async () => {

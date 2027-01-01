@@ -7,6 +7,11 @@ const MB = 2 ** 20;
 export const PROGRAM_MS = 180_000;
 /** Of one cell where nobody says otherwise. Six GB let through a printed page of 300 dpi with its layers, and leave room for the app on a Mac with 16. */
 export const CELL_MS = 60_000, CELL_MB = 6000;
+/**
+ * A photo of more pixels is large: its programs could come near the memory of a cell, so their Python gives every large block back at once. That costs time, about 1.4 times the reckoning at
+ * 48 megapixels and twice at 12, so the photos that a camera usually makes, of 12 and 24 megapixels, go without it. They take up to 3.2 GB, one of 48 took 6.2 and takes 3.7.
+ */
+export const LARGE_PIXELS = 36e6;
 /** What our own code measures, shows or lays side by side takes seconds; on a busy Mac and a large set, a minute. */
 export const MEASURE_MS = 120_000;
 /** A tool of the app that does not come back would hold its cell for good. It counts as work (workTime.ts), for one that waits behind other programs is not late: by the clock it is never more than twice as long. */

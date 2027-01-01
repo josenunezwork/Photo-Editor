@@ -267,7 +267,7 @@ async function runFixture(page: Page, scenario: Scenario) {
           { id: 'oracle-temperature', type: 'color-temperature', params: { temperature: temperature / 1000,
             tint: recipe && recipe !== 'basic' ? 0.03 : 0 }, enabled: true, opacity: 1 },
           ...(recipe && recipe !== 'basic' ? [
-            { id: 'oracle-vibrance', type: 'vibrance' as const, params: { vibrance: 0.12, saturation: -0.04 }, enabled: true, opacity: 1 },
+            { id: 'oracle-vibrance', type: 'vibrance' as const, params: registry.withNewOpVersionedParams('vibrance', { vibrance: 0.12, saturation: -0.04 }), enabled: true, opacity: 1 },
             { id: 'oracle-clarity', type: 'clarity' as const, params: registry.withNewOpVersionedParams('clarity', { amount: 0.11, radius: 2 * documentScale }), enabled: true, opacity: 1 },
             ...(recipe === 'gaussian' ? [{ id: 'oracle-soften', type: 'gaussian-blur' as const,
               params: { stdDevX: 1.25 * documentScale, stdDevY: 1.25 * documentScale }, enabled: true, opacity: 1 }]

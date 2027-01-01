@@ -20,7 +20,7 @@ import { freeMemory } from './freeMemory';
 import { keptMasks } from './keptMasks';
 import { restModels } from './largeModels';
 import { settledPieces, shared, type Settled } from './pyDeskPieces';
-import { isStrongCutterHere } from './strongCutterFiles';
+import { canBringStrongCutter, isStrongCutterHere } from './strongCutterFiles';
 
 /** So many bytes have to be free for SAM where nobody named a thing. */
 const ROOM_FOR_SAM = 12 * 2 ** 30;
@@ -111,7 +111,7 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
   /** `alike`: what is still said of it where a third one sees the same thing. */
   const done = ({ cover, cut, doubt, isAlone, isRefused, isUsual }: One, beside = PLAIN, alike = beside, isSettled = false): DeskCut => {
     const isSmaller = isBroken && isUsual, own = cut?.ok ? cut : null;
-    const said = (its: Judged | null, words: string, { isGood, more }: Beside): Said => { const isSure = isGood(its); return { doubt: [isSmaller ? SMALLER : '', isAlone ? ALONE : '', words, ...more, !isSure && !isBroken && !isStrongCutterHere() ? BETTER : ''].filter(Boolean).join(' '), isSure: isSure && !isSmaller && !isAlone }; };
+    const said = (its: Judged | null, words: string, { isGood, more }: Beside): Said => { const isSure = isGood(its); return { doubt: [isSmaller ? SMALLER : '', isAlone ? ALONE : '', words, ...more, !isSure && !isBroken && canBringStrongCutter && !isStrongCutterHere() ? BETTER : ''].filter(Boolean).join(' '), isSure: isSure && !isSmaller && !isAlone }; };
     const again = (judge: typeof redrawn, its: Beside): Said => { const anew = own && judge(own); return said(anew, anew ? anew.say.filter((one) => !SAM_HINTS.has(one)).join(' ') : doubt, its); };
     return { cover, made: cut, ...said(own, doubt, beside), anew: { redrawn: again(redrawn, beside), seenAlike: again(seenAlike, alike), isSettled }, isRefused, isPassing: isBroken || isAlone };
   };

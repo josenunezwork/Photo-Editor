@@ -62,4 +62,5 @@ In one program each further photo takes 1 to 7 seconds, 30 where SAM is asked, t
 - A rim eaten by about three pixels, on a ground of nearly its color, is not told. Nor are fine hairs that were lost where both models agree.
 - A strip of pale tile can stay under a lamp's shade, and a ball that the photo cuts off at the bottom gets a small foot there.
 - A thing that a program names gets no second look by the other model. SAM draws named things of wire too full; that is always told.
+- The desk inside the Mac app works with the usual model on the processor, as before. Its process is no Electron and opens no page for the graphics chip, so the stronger model runs only from the command line, and the app does not name the command that would bring it.
 - Ask itself still works with one finder. Whether a mark on a product misleads it as it misled the desk was not looked at.

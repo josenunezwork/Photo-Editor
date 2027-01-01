@@ -1,5 +1,7 @@
 import { graphBeforeKeptLooksV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { splitOpVersionedParams } from '@/engine/ops/registry';
+import { withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import type {
   DocumentGeometryOperation,
 } from '@/lib/document/documentGeometry';
@@ -251,6 +253,22 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     await waitForState(() => expect(ask.view()).toMatchObject({ execution: 'idle', actions: { keep: { enabled: true } } }));
     expect(ask.view().currentDraft).toEqual(draft);
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+  });
+
+  it.each(['older', 'newer'])('keeps the %s rule of a kept look when it is asked for again after the photo was opened', async rule => {
+    const first = await conversing(horizon());
+    await keepsSaying(first, 'more saturation');
+    if (rule === 'older') {
+      const document = useEditorStore.getState().document!;
+      useEditorStore.getState().setDocument({ ...document, layers: document.layers.map((layer, index) => withLayerFingerprintV1({ ...layer,
+        effects: layer.effects.map(effect => ({ ...effect, params: splitOpVersionedParams(effect.type, effect.params).settings })) as Layer['effects'] }, index === 0, () => true)) });
+    }
+    const looks = () => layersNow().flatMap(layer => layer.effects), ask = await reopened(first.h), [once] = looks();
+    await keepsSaying(ask, 'more saturation');
+    expect(looks()).toHaveLength(1);
+    const amount = (effect = once!) => Number(effect.params.vibrance) + Number(effect.params.saturation);
+    expect(amount(looks()[0])).toBeGreaterThan(amount());
+    expect([once, looks()[0]].map(effect => effect!.params.evenSkin)).toEqual(rule === 'older' ? [undefined, undefined] : [1, 1]);
   });
 
   it('changes only the look that is asked for again, and leaves the one kept beside it alone', async () => {

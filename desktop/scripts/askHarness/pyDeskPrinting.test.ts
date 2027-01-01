@@ -9,11 +9,13 @@ import { SEEING } from '@/lib/automation/programBox/pixelKit/pixelSeeing';
 import type { DeskTools } from '../pydesk/deskToolsPort';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
+import { thisMac } from './fineEdge/edgeHost';
+import { edgeTool } from './pyDeskEdge';
 import { PRINTING_TOOLS } from './pyDeskPrinting';
 
 const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
 const no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
-const tools: DeskTools = { name: 'the kit', find: no, cutout: no, more: PRINTING_TOOLS, close: () => undefined };
+const tools: DeskTools = { name: 'the kit', find: no, cutout: no, more: { ...PRINTING_TOOLS, edge: edgeTool({ ...thisMac, lacks: () => 'networks' }) }, close: () => undefined };
 
 /** `six`: the body of the mug without its handle. `beach` stands on its head, so that its calm sky is not what is looked at first; `dog`: a box around the dog, who is no ground. `thing`: the bowl, by its color. */
 const BEGIN = `
@@ -206,7 +208,7 @@ say(same=[same(cloth), same(rooms), same(lambda m: cg.print_on(mug, blue, six, i
   it('answers out of the store the second time', async () => {
     const code = 'cg.print_on(mug, blue, six, size=90); cg.shading_of(bowl, thing); cg.sticker(cg.cutout(bowl, mask=thing), rim=5)';
     await run(code);
-    expect((await run(code)).calls.map(({ isKept, tool }) => [tool, isKept])).toEqual(['print_on', 'shading_of', 'sticker'].map((tool) => [tool, true]));
+    expect((await run(code)).calls.map(({ isKept, tool }) => [tool, isKept])).toEqual(['print_on', 'shading_of', 'edge', 'sticker'].map((tool) => [tool, true]));
   });
 
   it('answers a wrong call with the few lines of help of that function', async () => {

@@ -31,6 +31,12 @@ class Finish(unittest.TestCase):
             cg.finish(result, note)
         return self.desk.said['finished']['files'], self.desk.said['finished']['note']
 
+    def test_what_the_person_should_look_at_goes_beside_the_note_and_never_stops_the_end(self):
+        for doubt, told in (((), []), ('White on gray\n is soft.', ['White on gray is soft.']), (['One.', '', 'Two.'], ['One.', 'Two.']), (None, []), (7, [])):
+            with self.assertRaises(link.Ended):
+                cg.finish(PLAIN[0], 'Done.', doubt)
+            self.assertEqual((self.desk.said['finished']['note'], self.desk.said['finished']['doubts']), ('Done.', told))
+
     def left(self, made, names):
         """As a tool leaves some photos of a set out."""
         made.left = [sets.Named(name, f'{name} is cut off') for name in names]

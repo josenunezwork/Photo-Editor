@@ -31,7 +31,7 @@ export const MOST_WHY = 4000;
 /** `# stage 2: lay it` says the same as `# stage: lay it`. */
 const NUMBERED = /^(# ?stage)[ \t]+\d+[ \t]*[:.)–-]/gimu;
 const SAYS: Readonly<Record<string, string>> = {
-  find: 'Looking for what is in the picture', cutout: 'Cutting it out', recolor: 'Changing a color', match: 'Matching light and color', relight: 'Changing the light', shadow: 'Laying a shadow', clear: 'Clearing something away', text: 'Setting the words',
+  find: 'Looking for what is in the picture', cutout: 'Cutting it out', edge: 'Finishing its edge', recolor: 'Changing a color', match: 'Matching light and color', relight: 'Changing the light', shadow: 'Laying a shadow', clear: 'Clearing something away', text: 'Setting the words',
   doc: 'Making the layered file', print_on: 'Printing it on', shading_of: 'Reading folds and shading', sticker: 'Making a sticker', paragraph: 'Setting the words', plate: 'Setting the words', text_on_arc: 'Setting the words', write_on: 'Finding room for the words',
 };
 const saysOf = (tool: string): string => SAYS[tool] ?? 'Working on the picture';
@@ -96,7 +96,7 @@ export async function runProgramJob({ photos, program: text, texts = [] }: DeskP
   // A job that goes on tells first which stages are there from before.
   if (!isFile(join(folder, 'own.json'))) begin(0);
   let ran = 0, stopped: OwnStage | null = null;
-  const { end, made, question } = await runOwnProgram({
+  const { end, made, question, unchecked } = await runOwnProgram({
     folder, given: names.map(handed), tools: toldTools(tools, tell, next), program, name: 'program.py', signal, limits: STAGE_MOST,
     onStage: (one) => { ran = one.stage; stopped = one.trouble === null ? null : one; tellStage(one); },
   });
@@ -114,6 +114,7 @@ export async function runProgramJob({ photos, program: text, texts = [] }: DeskP
     return ended(findings.length || broken.length ? 'in doubt' : 'done', made.note, files);
   }
   if (end === 'stopped') {
+    if (unchecked?.files.length) tell({ is: 'try', try: 1, went: 'made', files: filesOf({ folder: unchecked.folder, files: unchecked.files, beside: [] }, inJob), note: unchecked.note, why: 'The program stopped before its end, so nobody has checked these.', ...madeBy() });
     const { stopped: by = null, trouble = '' } = stopped as OwnStage | null ?? {};
     return { is: 'stopped', by: by === 'time' || by === 'memory' ? 'limit' : 'trouble', why: trouble?.slice(0, MOST_WHY) ?? null, ...madeBy() };
   }

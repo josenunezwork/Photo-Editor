@@ -242,8 +242,9 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
       from = kept - 1;
     }
     /** Once, when nothing can change the files any more. */
-    const handOver = async ({ files: names, note }: NonNullable<CellResult['finished']>, before: readonly string[] = []) => {
-      const from = performance.now();
+    const noteOf = ({ doubts = [], note }: NonNullable<CellResult['finished']>): string => [note, ...doubts].filter(Boolean).join(' ');
+    const handOver = async (made: NonNullable<CellResult['finished']>, before: readonly string[] = []) => {
+      const from = performance.now(), { files: names } = made, note = noteOf(made);
       await desk.close();
       // A wish that Claude did in this folder has tries of its own.
       const number = 1 + Math.max(0, ...(await readdir(join(home, 'tries')).catch(() => [])).map((one) => Number(/^try-(\d+)$/u.exec(one)?.[1] ?? 0))), folder = join(home, 'tries', `try-${number}`), work = join(home, 'work');
@@ -274,7 +275,7 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
     }
     // A look that has more stages after it was gone on from already.
     if (!last?.finished || !handed) return { end: 'open', question: last?.look ?? null, made: null, unchecked: null, isAgain: false };
-    const { finished: { files: finished, note }, stepsEnd } = last as CellResult & { readonly finished: NonNullable<CellResult['finished']> }, goals = desk.live().findLast(({ result }) => result.goals)?.result.goals ?? [], { beside, called, changed, files, folder, missing, number, stayed } = handed;
+    const { finished: end, stepsEnd } = last as CellResult & { readonly finished: NonNullable<CellResult['finished']> }, { files: finished } = end, note = noteOf(end), goals = desk.live().findLast(({ result }) => result.goals)?.result.goals ?? [], { beside, called, changed, files, folder, missing, number, stayed } = handed;
     const opened = new Set(desk.live().flatMap(({ result }) => result.opened ?? [])), own = ownFaults(stepsEnd, (picture) => called.get(finished[picture] ?? '') ?? files[0]!, lineOf), made: Omit<OwnTry, 'check'> = { folder, files, beside, ...(stayed.length ? { stayed } : {}), ...(missing.length ? { missing } : {}), ...(changed.length ? { changed } : {}), note, goals };
     const whole: OwnTry = { ...made, check: ask.isUnmeasured ? null : await measured(ask, home, `try-${number}`, program, made, own, opened) };
     await lay(`${folder}.json`, whole);

@@ -9,7 +9,7 @@ import { app } from 'electron';
 
 import { openBoxPage } from '../../src/codeBox/electron';
 import { ProgramBox } from '../../src/codeBox/host';
-import { boxMemoryBytes } from '../../src/sections/programBox';
+import { boxMemoryBytes } from '../../src/codeBox/appBox';
 import { BOX_OPS, frameReader, packed } from './boxFrames';
 
 const folder = process.argv.at(-1)!;

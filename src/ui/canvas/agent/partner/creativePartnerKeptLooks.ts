@@ -1,3 +1,5 @@
+import { splitOpVersionedParams } from '@/engine/ops/registry';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { creativePartnerDocumentModelV1 } from '@/ui/canvas/agent/creativePartnerSelectionContext';
@@ -134,6 +136,10 @@ export function keptLooksAfterV1(input: Readonly<{
   return Object.freeze([...prior.filter(look => !own.has(look.operation.instanceId)), ...made]);
 }
 
+/** The settings of `next` under the hidden rules `kept` was made with: changing a look moves its amounts, never the rule it is drawn by. */
+const withRuleOf = (kept: AdjustmentNode, next: AdjustmentNode) => ({ ...splitOpVersionedParams(next.type, next.params).settings,
+  ...splitOpVersionedParams(kept.type, kept.params).versioned }) as AdjustmentNode['params'];
+
 /**
  * The one place a kept look is lent to a draft. A graph holds only what the draft adds (`settleKeptLooksV1` names the
  * look each part answers), so talk, steps and Undo know nothing of kept looks. Here the two are added up, compiled as if
@@ -166,8 +172,9 @@ export function createCreativePartnerKeptLookCompilerV1(compiler: CreativeAssign
       const placed = new Map(changed.flatMap(([look, instanceId]) => {
         const node = nodes.get(made.get(instanceId) ?? '');
         if (!node || !nodes.has(look.effectId)) return [];
-        const { selection: _selection, ...next } = structuredClone(node), { selection } = nodes.get(look.effectId)!, scale = look.edge / longEdge(input.sourceDocument);
+        const { selection: _selection, ...next } = structuredClone(node), kept = nodes.get(look.effectId)!, { selection } = kept, scale = look.edge / longEdge(input.sourceDocument);
         if (scale !== 1) scaleCreativeAssignmentNodeV1(next, scale);
+        next.params = withRuleOf(kept, next);
         return [[look.effectId, { ...next, id: look.effectId, ...(selection ? { selection } : {}) }] as const];
       }));
       const moved = new Set([...placed.keys()].map(asNewId)), free = memory.freeIn(input.sourceDocument), own = new Set([...made.values(), ...placed.keys()]);

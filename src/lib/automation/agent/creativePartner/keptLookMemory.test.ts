@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { withNewOpVersionedParams } from '@/engine/ops/registry';
+import { opVersionedParams, splitOpVersionedParams, withNewOpVersionedParams } from '@/engine/ops/registry';
 import { parseEffects } from '@/lib/project/gimpshop';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument, remapImportedDocumentIds, type Document } from '@/model/Document';
@@ -58,6 +58,18 @@ describe('looks read back from a saved document', () => {
     const layer = photo([kept(value)]), { id } = layer.effects[0]!;
     expect(read(documentOf(layer))).toEqual([{ effectId: id, maskedLayerId: null, operation: { ...value, instanceId: id, scope: { kind: 'whole-photo' } } }]);
   });
+
+  // A Keep from before an effect had a hidden setting wrote the same effect without it.
+  it.each(EVERY_LOOK.filter(({ kind }) => Object.keys(opVersionedParams(mapCreativeAssignmentTreatmentV1({ ...EVERY_LOOK.find(look => look.kind === kind)! }, 'cp-global-1')!.type)).length))(
+    'reads $kind back as it was kept before its newer rule, with the looks beside and under it', value => {
+      const now = kept(value, '2'), before = { ...now, params: splitOpVersionedParams(now.type, now.params).settings } as AdjustmentNode;
+      expect(before.params).not.toEqual(now.params);
+      for (const effect of [before, now]) {
+        expect(values(documentOf(photo([kept(exposure())]), look([kept(sepia), effect])))).toEqual([exposure(), sepia, value]);
+      }
+      const name = Object.keys(opVersionedParams(now.type))[0]!;
+      expect(read(documentOf(photo([kept(exposure()), { ...now, params: { ...now.params, [name]: 2 } }])))).toEqual([]);
+    });
 
   it('finds the same looks each time the photo is opened, whose ids are all new, and gives two open copies no id in common', () => {
     const saved = documentOf(photo([kept(exposure())]), look([kept(sepia, '2')]), onProduct([kept(exposure(90), '3')]));

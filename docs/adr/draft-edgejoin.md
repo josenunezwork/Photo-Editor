@@ -10,7 +10,7 @@ And the mask that a program draws itself has the edge that it is meant to have: 
 **What changed.**
 - `cg.cutout` asks for the edge at one place, `finer` in `cg/fine_edge.py`, for whatever becomes a cut-out: the mask of the cutter, one that a program drew, each photo of a set. `.is_drawn` says whether the networks drew it. A mask that came from
   there is known again when it is given back for the same photo in another light, and its edge is not drawn twice.
-- The desk has a tool `edge` for it (`pyDeskEdge.ts`). It hears two things of a mask: `own`, a program drew it; `settled`, two cut-out models had their say on where the thing is open.
+- The desk has a tool `edge` for it (`pyDeskEdge.ts`). It hears two things of a mask: `own`, a program drew it; `settled`, two cut-out models had their say on where the thing is open. The card of the Mac app says "Finishing its edge" meanwhile, and counts it as part of the cut-out.
 - *Doubts.* The cutter says three times what it thinks of its cut: as it is; for a new edge (`redrawn`), without what was said of the old rim; and for an edge whose first network, which looks at the whole thing, sees the same one (`seenAlike`). Then nobody
   has to look any more whether something solid is a hole, nor at a part that only one of two models saw, and the rim is not checked once more. What lies beside the thing, a mark that may be meant in its place, and a place that is open and may be a pale
   part are told in all three: that network takes a pale dial for the ground, too. Of the area that the cutter had opened wrongly in 232 drawn things it saw four fifths as open.

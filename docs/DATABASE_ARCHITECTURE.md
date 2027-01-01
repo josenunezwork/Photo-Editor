@@ -616,7 +616,8 @@ function resumes one durable deletion request and, in strict order:
    mapped Stripe Customer;
 3. deletes the Stripe Customer;
 4. records `provider_cleaned` in PostgreSQL;
-5. records `auth_deleting`, then deletes the Supabase Auth user;
+5. records `auth_deleting`, removes the account's project files from Storage
+   and deletes the Supabase Auth user;
 6. marks the tombstone `completed`.
 
 Provider calls tolerate already-missing objects, making retries idempotent. A
@@ -626,7 +627,8 @@ provider failure returns HTTP 502 `account_provider_cleanup_failed` with
 `Retry-After: 60`. Success is HTTP 200 with `deleted=true` and the deletion
 request ID. If Auth deletion succeeds but final tombstone marking is temporarily
 unavailable, HTTP 202 still reports `deleted=true`; daily cleanup recognizes an
-`auth_deleting` row whose Auth user is gone and finalizes it.
+`auth_deleting` row whose Auth user is gone and finalizes it, or leaves it to
+`delete-account` while `last_error_code` is `project_files_cleanup_failed`.
 
 ### `stripe-webhook`
 

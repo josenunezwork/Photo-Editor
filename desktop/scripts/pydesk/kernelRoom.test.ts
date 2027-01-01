@@ -33,3 +33,11 @@ it.runIf(canTestDesk())('starts no Python where Stop came while the disk was ask
   disk.onAsk = () => { halt.abort(new Error('Stop was pressed.')); };
   try { await expect(startKernel(at, undefined, halt.signal).then((kernel) => kernel.close())).rejects.toThrow('Stop was pressed.'); } finally { disk.onAsk = () => undefined; rmSync(at, { recursive: true, force: true }); }
 });
+
+it.runIf(canTestDesk())('counts a Python as over from the moment it is ended', async () => {
+  const at = realpathSync(mkdtempSync(join(tmpdir(), 'py-room-')));
+  mkdirSync(join(at, 'work/.tmp'), { recursive: true });
+  const kernel = await startKernel(at);
+  const closed = kernel.close();
+  try { expect(kernel.isOver()).toBe(true); } finally { await closed; rmSync(at, { recursive: true, force: true }); }
+});
