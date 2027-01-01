@@ -79,6 +79,37 @@ describe('a shadow on the floor', () => {
     expect(flat(150, 158)).toBeLessThan(20);
   });
 
+  /** Within so much of a line from one place to another. */
+  const isOn = (x: number, y: number, [x0, y0, x1, y1]: readonly [number, number, number, number], thick: number): boolean => { const dx = x1 - x0, dy = y1 - y0, on = Math.min(1, Math.max(0, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy))); return Math.hypot(x - x0 - on * dx, y - y0 - on * dy) <= thick / 2; };
+  const meanIn = (shade: Picture, x0: number, x1: number, y0: number, y1: number): number => { const alpha = alphaIn(shade); let sum = 0, count = 0; for (let y = Math.round(y0); y < y1; y += 1) for (let x = Math.round(x0); x < x1; x += 1) { sum += alpha(x, y); count += 1; } return sum / count; };
+
+  it('begins at each of three leaning legs, the nearest of which ends lowest, in whatever size the stool comes', () => {
+    for (const size of [0.4, 0.6, 0.87, 1, 1.13, 1.4]) {
+      const stool = painted(Math.round(400 * size), Math.round(490 * size), (u, v) => { const x = (u + 0.5) / size, y = (v + 0.5) / size; return ((x - 200) / 180) ** 2 + ((y - 30) / 28) ** 2 < 1 || isOn(x, y, [80, 40, 20, 440], 18) || isOn(x, y, [320, 40, 380, 440], 18) || isOn(x, y, [200, 40, 200, 480], 18) ? CLAY : null; }), shade = shadow(stool, { toRight: 0 });
+      for (const foot of [20, 380]) { const at = (from: number, to: number): number => meanIn(shade, (foot - 16) * size, (foot + 16) * size, from * size, to * size); expect(at(446, 454), `${size} ${foot}`).toBeGreaterThan(3 * at(466, 480)); }
+    }
+  });
+
+  it('is thrown by what is there and not by a solid: thin inside a ring, and nothing stands out before a shoe on its heel and toe or a box on wheels', () => {
+    const ring = shadow(painted(300, 300, (x, y) => (Math.abs(Math.hypot(x - 150, y - 150) - 135) < 13 ? CLAY : null)), { toRight: 0.8 }), inside = alphaIn(ring);
+    expect(Math.max(...Array.from({ length: 70 }, (_, n) => inside(150, 200 + n)))).toBeLessThan(30);
+    const shoe = painted(400, 260, (x, y) => ((x < 24 && y > 90) || (y < 90 && x < 120) || (x >= 60 && y > (x - 60) * 0.55 && y < 90 + Math.max(0, x - 90) * 1.1) || (x > 240 && y > 200) ? CLAY : null));
+    expect(meanIn(shadow(shoe, { toRight: 0.8 }), 40, 380, 266, 280)).toBeLessThan(15);
+    const box = painted(250, 275, (x, y) => (y < 225 || [35, 215].some((at) => Math.hypot(x - at, y - 250) < 25) ? CLAY : null));
+    expect(meanIn(shadow(box, { toRight: 0.8 }), 70, 180, 281, 290)).toBeLessThan(20);
+  });
+
+  it('lets a book and a pen lie on the floor, and gives a box that is seen from its corner no more than the height of its sides', () => {
+    const book = shadow(painted(540, 170, (x, y) => (y > (x < 370 ? 40 - x * 40 / 370 : (x - 370) * 80 / 170) && y < (x < 140 ? 68 + x * 102 / 140 : 170 - (x - 140) * 60 / 400) ? CLAY : null)), { toRight: 0.8 }), behind = alphaIn(book);
+    for (let x = 20; x < 360; x += 10) for (let y = -60; y < 36 - x * 40 / 370; y += 2) expect(behind(x, y), `${x} ${y}`).toBeLessThan(4);
+    expect(alphaIn(book)(300, 149)).toBeGreaterThan(20);
+    const pen = shadow(painted(600, 166, (x, y) => (isOn(x, y, [8, 158, 592, 8], 16) ? CLAY : null)), { toRight: 0.8 });
+    expect(meanIn(pen, 400, 590, 110, 160)).toBeLessThan(2);
+    expect(Math.max(...Array.from({ length: 20 }, (_, n) => alphaIn(pen)(300, 84 + n)))).toBeGreaterThan(40);
+    const box = shadow(painted(360, 730, (x, y) => (y > (x < 180 ? 30 - x / 6 : (x - 180) * 40 / 180) && y < (x < 170 ? 670 + x * 60 / 170 : 730 - (x - 170) * 55 / 190) ? CLAY : null)), { toRight: 0.8 });
+    expect(meanIn(box, 365, 420, 640, 680)).toBeGreaterThan(30);
+  });
+
   it('lies level and even below a thing in the air, whatever way its outline goes, for it has no foot there', () => {
     // A sole that comes down on the left, where its toe is round.
     const sole = painted(WIDE, HIGH, (x, y) => { const low = x < 70 ? 290 - (70 - x) ** 2 / 60 : 290 - (x - 70) * 0.9; return y < low && y > low - 90 ? CLAY : null; }), alpha = alphaIn(shadow(sole, { above: 70, toRight: 0 }));

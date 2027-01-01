@@ -12,7 +12,7 @@ import type { DeskPicture, NamedTool } from '../pydesk/deskToolsPort';
 import { thingsApart } from './thingsApart';
 
 /** Goes into the print of each call: raise it when the same call gives another shadow. */
-const MADE = 8;
+const MADE = 9;
 const KINDS = ['own', 'contact', 'floor', 'wall'] as const;
 const OUTSIDE = 'The photo ends at the foot of the thing, so no shadow on a floor can be seen.';
 /** A photo has a ground of its own, that could tell of its shadow, where so much around the thing is not see-through. */

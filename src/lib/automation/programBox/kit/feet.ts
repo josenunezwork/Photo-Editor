@@ -14,7 +14,9 @@ const PLANE = 0.65;
 export interface Leg { readonly left: number; readonly right: number; /** The line below its lowest pixel. */ readonly at: number }
 /** Its end, without the round of it. */
 export const treads = ({ at }: Leg, height: number, under: number): boolean => under > at - upOf(height) / 4;
-const upOf = (height: number): number => Math.max(4, Math.round(height * END));
+/** At least so many rows, or a round end is one pixel wide at its lowest row and passes for a point. */
+const ROWS = 8;
+const upOf = (height: number): number => Math.max(ROWS, Math.round(height * END));
 
 /** From the lowest on, those that stand on one floor; none where the thing stands on something else. `under`: the line below the lowest solid pixel of each column. */
 export function legsOf(data: Uint8ClampedArray, width: number, height: number, under: ArrayLike<number>): readonly Leg[] {
@@ -73,6 +75,13 @@ const FLATTEST = 0.2, ROUNDEST = 0.4, UNDER_LEGS = 0.25;
 /** A foot whose near side is straight has a far side, too: so deep, as a share of its width as that is seen on the floor. */
 const DEEP = 0.15;
 
+/** Seen from its corner a box, a book or a card stands on both its lower edges: straight from the lowest pixel to both sides, each at least so long and off a straight line by no more than this, as shares of the thing's width, and going up between these two. */
+const EDGE = 0.1, STRAIGHT = 0.02, RISING = 0.03, FALLING = 1.2;
+/** What lies flat throws as much as if it were so high, as a share of its width, or it looks printed on the floor. */
+const FLATLY = 0.08;
+/** A pen or a spoon that lies there goes up to one side only, no steeper than this, and it is so thin along all of its way, as a share of its width. */
+const SLOPES = 0.7, STICK = 0.15;
+
 export interface Floor {
   /** Where the floor lies under each column, from the top of the picture: along the near side of the foot, level beside it, and from one leg straight to the next. */
   readonly floor: Float32Array;
@@ -82,16 +91,46 @@ export interface Floor {
   readonly flat: number;
   /** The columns that touch the floor. */
   readonly stands: readonly number[];
+  /** It stands on legs, and what they carry does not stand out before them. */
+  readonly isOnLegs: boolean;
+  /** Infinity, or for a thing that one sees from its corner the height of its sides: what is seen over that is its top, which lies farther back and not higher up. */
+  readonly top: number;
 }
 
-/** The first and the last column of the foot. */
-function widthOfFoot(under: ArrayLike<number>, first: number, last: number, foot: number): readonly [left: number, right: number] {
+/** A thing seen from its corner, or null. */
+function cornerOn(under: ArrayLike<number>, tallAt: (x: number) => number, first: number, last: number, foot: number): Floor | null {
+  const wide = last - first + 1, end = Math.max(1, Math.round(wide * 0.015)), from = first + end, to = last - end;
   let low = first, high = last;
-  while (under[low] !== foot) low += 1;
-  while (under[high] !== foot) high -= 1;
-  const middle = under[(low + high) >> 1] === foot ? (low + high) >> 1 : low, step = Math.max(3, Math.round((last - first) * STEP)), rise = (x: number): number => (x < first || x > last ? Infinity : foot - under[x]!);
+  while (under[low]! < foot) low += 1;
+  while (under[high]! < foot) high -= 1;
+  const corner = (low + high) >> 1, isStraight = (side: number): boolean => { const rise = (foot - under[side]!) / Math.abs(side - corner), way = Math.sign(side - corner); if (rise < RISING || rise > FALLING) return false; for (let x = corner; x !== side; x += way) if (Math.abs(foot - Math.abs(x - corner) * rise - under[x]!) > Math.max(1.5, wide * STRAIGHT)) return false; return true; };
+  const left = corner - first, right = last - corner, middleOf = (all: number[]): number => all.sort((a, b) => a - b)[all.length >> 1]!;
+  const floor = Float32Array.from(under), stands = Array.from({ length: wide }, (_, n) => first + n), rest = { floor, isOnLegs: false, stands };
+  for (let x = 0; x < floor.length; x += 1) if (x < first || x > last) floor[x] = floor[x < first ? first : last]!;
+  if (Math.min(left, right) >= wide * EDGE && isStraight(from) && isStraight(to)) {
+    const sides = [first, last].map((x, n) => middleOf(Array.from({ length: end + 1 }, (_, off) => tallAt(n ? x - off : x + off)))), high = Math.max(...sides);
+    // Over the height of its sides one sees its top, which is as deep as its foot.
+    const depth = Float32Array.from(floor, (_, x) => (x < first || x > last ? 0 : Math.max(0, tallAt(x) - high)));
+    return { ...rest, depth, flat: Math.min(ROUNDEST, Math.max(FLATTEST, (2 * foot - under[from]! - under[to]!) / wide)), top: Math.max(1.05 * high, FLATLY * wide) };
+  }
+  const tall = Array.from({ length: wide - 2 * end }, (_, n) => tallAt(from + n)), side = left < right ? to : from, slope = (foot - under[side]!) / Math.max(1, Math.abs(side - corner));
+  if (Math.min(left, right) < wide * EDGE && slope <= SLOPES && Math.max(...tall) <= wide * STICK && isStraight(side)) { const thick = middleOf(tall); return { ...rest, depth: new Float32Array(floor.length).fill(thick * FLATTEST), flat: FLATTEST, top: thick }; }
+  return null;
+}
+
+/** What ends no higher than this over the lowest pixel, as a share of the thing's height, touches the floor as well. */
+const TOUCHES = 0.01;
+
+/** The first and the last column of the foot. */
+function widthOfFoot(under: ArrayLike<number>, first: number, last: number, foot: number, height: number): readonly [left: number, right: number] {
+  // All that comes down to it counts: a shoe stands on its heel and on its toe.
+  const touches = foot - Math.max(1, Math.round(height * TOUCHES));
+  let low = first, high = last;
+  while (under[low]! < touches) low += 1;
+  while (under[high]! < touches) high -= 1;
+  const middle = (low + high) >> 1, step = Math.max(3, Math.round((last - first) * STEP)), rise = (x: number): number => (x < first || x > last ? Infinity : foot - under[x]!);
   const mayGoOn = (x: number, way: 1 | -1): boolean => { const far = Math.min(last, Math.max(first, x + way * step)); return x !== (way > 0 ? last : first) && rise(far) - rise(x) <= STEEP * Math.abs(far - x); };
-  let left = middle, right = middle, hasGrown = true;
+  let left = low, right = high, hasGrown = true;
   // The foot may be narrow to one side, as at the corner of a box: the other side then still makes it wide.
   while (hasGrown) {
     hasGrown = false;
@@ -111,13 +150,15 @@ function widthOfFoot(under: ArrayLike<number>, first: number, last: number, foot
 export function floorUnder(data: Uint8ClampedArray, width: number, height: number): Floor {
   const under = Float32Array.from({ length: width }, (_, x) => { let y = height; while (y > 0 && data[((y - 1) * width + x) * 4 + 3]! < 128) y -= 1; return y; }), foot = under.reduce((most, at) => Math.max(most, at), 0);
   const floor = new Float32Array(width).fill(foot), depth = new Float32Array(width);
-  if (!foot) return { floor, depth, flat: FLATTEST, stands: [] };
+  if (!foot) return { depth, flat: FLATTEST, floor, isOnLegs: false, stands: [], top: Infinity };
   const legs = legsOf(data, width, height, under), stands: number[] = [];
   let first = under.findIndex((at) => at > 0), last = width - 1;
   while (!under[last]) last -= 1;
   if (legs.length > 1) { for (const leg of [...legs].sort((one, other) => one.left - other.left)) for (let x = leg.left; x <= leg.right; x += 1) if (treads(leg, height, under[x]!)) stands.push(x); }
   else {
-    [first, last] = widthOfFoot(under, first, last, foot);
+    const corner = cornerOn(under, (x) => { let y = under[x]!; while (y > 0 && data[((y - 1) * width + x) * 4 + 3]! >= 128) y -= 1; return under[x]! - y; }, first, last, foot);
+    if (corner) return corner;
+    [first, last] = widthOfFoot(under, first, last, foot, height);
     // What lies higher than a straight line from one place to another does not touch the floor: the arch of a sole.
     for (let x = first; x <= last; x += 1) {
       while (stands.length > 1) { const one = stands.at(-2)!, two = stands.at(-1)!; if ((under[two]! - under[one]!) * (x - one) > (under[x]! - under[one]!) * (two - one)) break; stands.pop(); }
@@ -128,12 +169,12 @@ export function floorUnder(data: Uint8ClampedArray, width: number, height: numbe
     const from = stands[n - 1], to = stands[n], start = under[from ?? to!]!, end = under[to ?? from!]!, begins = from ?? -1, ends = to ?? width;
     for (let x = Math.max(0, begins); x < ends; x += 1) floor[x] = start + (end - start) * (x - begins) / (ends - begins);
   }
-  if (legs.length > 1) return { floor, depth: depth.fill(UNDER_LEGS * legs.reduce((sum, { left, right }) => sum + right - left + 1, 0) / legs.length), flat: UNDER_LEGS, stands };
+  if (legs.length > 1) return { depth: depth.fill(UNDER_LEGS * legs.reduce((sum, { left, right }) => sum + right - left + 1, 0) / legs.length), flat: UNDER_LEGS, floor, isOnLegs: true, stands, top: Infinity };
   // Its two ends lie in the middle of the foot; its far side is as far behind them as its near side is before them.
   const wide = Math.max(1, last - first), sag = Float32Array.from(floor, (at, x) => Math.max(0, at - (floor[first]! + (floor[last]! - floor[first]!) * Math.min(1, Math.max(0, (x - first) / wide))))), most = sag.reduce((one, other) => Math.max(one, other), 0), flat = Math.min(ROUNDEST, Math.max(FLATTEST, 2 * most / wide));
   // Rows are whole, so its outline lies on that line in steps.
   const touching = Array.from({ length: wide + 1 }, (_, n) => first + n).filter((x) => x < width && floor[x]! - under[x]! <= 1);
-  return { floor, depth: depth.map((_, x) => Math.max(2 * sag[x]!, DEEP * flat * wide)), flat, stands: touching };
+  return { depth: depth.map((_, x) => Math.max(2 * sag[x]!, DEEP * flat * wide)), flat, floor, isOnLegs: false, stands: touching, top: Infinity };
 }
 
 /** From its front to its back a thing measures about so much of its width. */
@@ -141,5 +182,5 @@ const BODY = 0.3;
 /** For a thing in the air, whose outline tells of no foot: on the level of its lowest row, `foot`, a round that is as wide as the thing. */
 export function floorBelow(width: number, foot: number): Floor {
   const depth = Float32Array.from({ length: width }, (_, x) => BODY * UNDER_LEGS * width * Math.sqrt(1 - ((x + 0.5) / width * 2 - 1) ** 2));
-  return { floor: depth.map((deep) => foot + deep / 2), depth, flat: UNDER_LEGS, stands: [] };
+  return { depth, flat: UNDER_LEGS, floor: depth.map((deep) => foot + deep / 2), isOnLegs: false, stands: [], top: Infinity };
 }
