@@ -12,13 +12,13 @@ import { deskCutter, type CutAsked, type DeskCut } from './pyDeskCutter';
 
 const WIDE = 240, HIGH = 200, GB = 2 ** 30, signal = new AbortController().signal;
 type Place = readonly [number, number, number, number];
-/** A boot, a strip of the ground beside it, a pale label on it, a pale pane and a dial in it, a mark that hangs over its rim, and a haze around it, which is half seen. */
-const BODY: Place = [60, 30, 180, 140], FOOT: Place = [70, 139, 110, 170], STRIP: Place = [180, 30, 215, 140], LABEL: Place = [105, 70, 135, 95], /** So large that the ground lies right behind its rim. */ PANE: Place = [84, 54, 156, 116], DIAL: Place = [84, 54, 156, 116], MARK: Place = [165, 60, 205, 90], HAZE: Place = [56, 26, 184, 144], ALL = [BODY, FOOT];
+/** A boot, a strip of the ground beside it, a pale label on it, a pale pane and a dial in it, a mark that hangs over its rim, a bead on a thread, and a haze around it, which is half seen. */
+const BODY: Place = [60, 30, 180, 140], FOOT: Place = [70, 139, 110, 170], STRIP: Place = [180, 30, 215, 140], LABEL: Place = [105, 70, 135, 95], /** So large that the ground lies right behind its rim. */ PANE: Place = [84, 54, 156, 116], DIAL: Place = [84, 54, 156, 116], MARK: Place = [165, 60, 205, 90], HAZE: Place = [56, 26, 184, 144], THREAD: Place = [180, 62, 191, 64], BEAD: Place = [190, 60, 197, 67], ALL = [BODY, FOOT];
 /** What a model sees. */
 type Sees = readonly Place[] | 'not here' | 'breaks';
 const now = { strong: [BODY] as Sees, usual: ALL as Sees, isStrongHere: true, free: 64 * GB, isSilent: false }, asked = { strong: 0, usual: 0, sam: 0, rested: 0, first: '' };
 /** Each place has a shade of its own, the strip, the label and the pane one that nobody else can tell from the ground: so a stand-in knows it again in any part of the photo. */
-const COLORS = new Map<Place, readonly number[]>([[BODY, [50, 70, 130]], [FOOT, [50, 70, 138]], [STRIP, [214, 208, 199]], [LABEL, [214, 208, 197]], [PANE, [214, 207, 198]], [DIAL, [228, 222, 212]], [MARK, [190, 50, 40]], [HAZE, [180, 180, 190]]]), GROUND = [214, 208, 198];
+const COLORS = new Map<Place, readonly number[]>([[BODY, [50, 70, 130]], [FOOT, [50, 70, 138]], [STRIP, [214, 208, 199]], [LABEL, [214, 208, 197]], [PANE, [214, 207, 198]], [DIAL, [228, 222, 212]], [MARK, [190, 50, 40]], [HAZE, [180, 180, 190]], [THREAD, [50, 70, 126]], [BEAD, [188, 52, 40]]]), GROUND = [214, 208, 198];
 const drawn = (has: readonly Place[], ground: (x: number, y: number) => readonly number[] = () => GROUND): Pixels => ({ width: WIDE, height: HIGH, data: Uint8ClampedArray.from({ length: WIDE * HIGH * 4 }, (_, n) => {
   const p = n >> 2, x = p % WIDE, y = Math.floor(p / WIDE), place = has.findLast(([x0, y0, x1, y1]) => x >= x0 && x < x1 && y >= y0 && y < y1);
   return n % 4 === 3 ? 255 : (place ? COLORS.get(place)! : ground(x, y))[n % 4]!;
@@ -78,6 +78,15 @@ it('counts a cut of one model as settled where the light told a pale face from t
   const face = await cut(DIAL), open = await cut(PANE);
   expect([middle(face), tellsOfLight(face.anew.redrawn.doubt), face.anew.isSettled, face.anew.seenAlike.doubt]).toEqual([255, true, true, '']);
   expect([middle(open), tellsOfLight(open.doubt), open.anew.isSettled]).toEqual([0, false, false]);
+});
+
+it('keeps a bead on a thread that only the stronger one saw, says where it is, and is not sure', async () => {
+  Object.assign(now, { strong: [BODY, THREAD, BEAD], usual: [BODY] });
+  const made = await deskCutter(masks, null).cut(drawn([BODY, THREAD, BEAD]), ANYTHING, signal);
+  expect([made.cover[63 * WIDE + 193], made.isSure, made.isRefused]).toEqual([255, false, false]);
+  expect(made.doubt).toMatch(/At \((189|190|191), (59|60|61), 19[6-8], 6[6-8]\) something small hangs on a hair or on nothing/u);
+  // The third one is of the stronger one's family, and sees the same spots.
+  expect(made.anew.seenAlike).toEqual({ doubt: expect.stringContaining('something small hangs') as string, isSure: false });
 });
 
 it('tells of a ground of many colors and is sure all the same, as long as both models drew the same thing', async () => {

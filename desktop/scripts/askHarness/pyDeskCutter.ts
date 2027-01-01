@@ -134,19 +134,20 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
       const isLooked = sam !== null && await hasRoom(), one = only(await byUsual(photo, asked, isLooked ? sam : null, signal));
       return sam && !isLooked ? { ...done(one, { more: [NOBODY_LOOKED], isGood: () => false }, PLAIN), isPassing: true } : done(one);
     }
-    const lit = [first, second].flatMap((one) => (one?.cut?.ok ? one.cut.lit ?? [] : [])), settle = (one: One, other: One | null): Settled => (other ? settledPieces(photo, one.cover, other.cover, lit) : { cover: one.cover, taken: [], open: [], print: null, beside: [] });
+    const lit = [first, second].flatMap((one) => (one?.cut?.ok ? one.cut.lit ?? [] : [])), settle = (one: One, other: One | null): Settled => (other ? settledPieces(photo, one.cover, other.cover, lit) : { cover: one.cover, taken: [], open: [], print: null, beside: [], loose: [] });
     // The cut of the usual one takes over where the stronger one's is refused, and where that holds only a mark on the mug: it goes by what stands out most.
     const canTakeOver = second?.isRefused === false, found = canTakeOver && first.isRefused ? null : settle(first, second), print = canTakeOver && found ? found.print : null, isSwapped = canTakeOver && (!found || print !== null);
-    const [own, other] = isSwapped ? [second, first] : [first, second], { beside, cover, open, taken } = found && !isSwapped ? found : settle(own, other);
+    const [own, other] = isSwapped ? [second, first] : [first, second], { beside, cover, loose, open, taken } = found && !isSwapped ? found : settle(own, other);
     const isAlike = second !== null && !first.isRefused && !second.isRefused && shared(cover, second.cover).same >= ALIKE, isWire = isOfWire(cover, photo) && !(own.cut?.ok && isInPieces(own.cut.report)), isInDoubt = !print && !own.isSure && !isAlike && !isWire, isLooked = sam !== null && isInDoubt && await hasRoom();
     const seen = !isLooked ? null : isSwapped ? await byUsual(photo, asked, sam, signal) : await byStrong(photo, asked, sam, signal, second);
     const isSettled = second !== null && !first.isRefused && !second.isRefused;
     if (seen && !seen.isAlone && (!seen.isRefused || own.isRefused)) return done(seen, PLAIN, PLAIN, isSettled);
-    const isUnasked = sam !== null && isInDoubt && !isLooked, isClean = (its: Judged | null): boolean => its !== null && (its.use === 'yes' || (isAlike && isOnlyBeside(its.report))) && !print && !beside.length && !open.length;
+    const isUnasked = sam !== null && isInDoubt && !isLooked, isClean = (its: Judged | null): boolean => its !== null && (its.use === 'yes' || (isAlike && isOnlyBeside(its.report))) && !print && !beside.length && !open.length && !loose.length;
     const staysSaid = [
       print ? `At first only something smaller was seen, at ${places([print])}, as a print or a mark on it: the cut is of the whole thing that is there. If only the smaller one is meant, give a box round it.` : '',
       beside.length && !print ? `At ${places(beside)} something with an outline of its own was left out. If it belongs to the thing, give a box round both.` : '',
       open.length ? `Only one of the two cut-out models saw the ground through the thing at ${places(open)}: its color is the ground's, and it is open in the cut. If a pale or a clear part of the thing is there, fill the place in its mask and cut with that mask.` : '',
+      loose.length ? `At ${places(loose)} something small hangs on a hair or on nothing, and only one of the two cut-out models saw it: see whether it belongs to the thing or is a spot of the ground. It is in the cut. If it does not belong there, take it out of the mask and cut with that mask.` : '',
     ], isSettledThen = [
       taken.length ? `Only one of the two cut-out models saw the parts at ${places(taken)}: by their edges and colors they belong to it, and they are in the cut.` : '',
       isUnasked ? NOBODY_LOOKED : '',
