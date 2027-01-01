@@ -21,6 +21,7 @@ import { standIn, stateOf, type StandIn } from './askHands.harness';
 import { forTerminal } from './askPlain';
 import { PROGRAM_HEAD } from './askProgramGuide';
 import { askPython } from './askPython';
+import { printOf } from './askRecord';
 import { askedIn, Sentence } from './askWords';
 
 const made: StandIn[] = [];
@@ -152,13 +153,25 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
   it.each<readonly [when: string, programs: readonly string[], at: 'look' | 'work/begun' | 'handed/work/begun', files: readonly string[], says: RegExp]>([
     ['while it is looked at', [`${OPEN}\n${SAVE}`], 'look', ['half.jpg', 'page.psd', 'white.png'], /^In doubt\.[^]*- It was stopped before anybody had finished checking it\.$/u],
     // What the mend had written by then would go out as the program's own.
-    ['while a mend writes over what lies beside it', [`${OPEN}\n# stage: hand it over\ncg.save(img[:90], 'half.jpg')\ncg.finish(img, 'As it was.')`, "# stage: hand it over\ncg.save(img[:9], 'half.jpg'); open('begun', 'w').write('x')\nimport time; time.sleep(60)"], 'work/begun', ['result.png'], /^In doubt\.[^]*- It was stopped before anybody had finished checking it\.$/u],
+    ['while a mend writes over what lies beside it', [`${OPEN}\n# stage: hand it over\ncg.save(img[:90], 'half.jpg')\ncg.finish(img, 'As it was.')`, "# stage: hand it over\ncg.save(img[:9], 'half.jpg'); open('begun', 'w').write('x')\nimport time; time.sleep(60)\ncg.finish(img, 'As it was.')"], 'work/begun', ['result.png'], /^In doubt\.[^]*- It was stopped before anybody had finished checking it\.$/u],
     ['while its program runs once more to be handed over', [`${OPEN}\nmissing`, `${OPEN}\nopen('begun', 'w').write('x')\nimport time; time.sleep(3)\n${SAVE}`], 'handed/work/begun', ['page.psd', 'white.png'], /^Done: nothing was found against it\.$/u],
   ])('hands over the result that is there at Stop, %s, and ends as a stopped run', async (_, programs, at, files, says) => {
     const wrote = writes(...programs), one: StandIn = fresh({ askerFor: () => ({ ...wrote, ask: async (asked, signal) => { if (at === 'look' && asked.model === 'small') { one.halt.abort(new Error('Stopped.')); signal.throwIfAborted(); } return wrote.ask(asked, signal); } }) }), { hands, here, rows, said } = one;
     if (at !== 'look') void vi.waitUntil(() => existsSync(join(here, 'out/.ask/python', at)), { timeout: 60_000, interval: 20 }).then(() => { one.halt.abort(new Error('Stopped.')); });
     expect(await refused(askPython(WISH, hands))).toBe('Stopped.');
     expect([readdirSync(join(here, 'out')).filter((name) => name !== '.ask').sort(), said.some((line) => says.test(line)), said.some((line) => line.startsWith('What else its program saved')), rows.at(-1)]).toMatchObject([files, true, at !== 'look', { is: 'python', files: expect.arrayContaining([...files]) as unknown }]);
+  });
+
+  it.each([['wish', 'python-1/handed'], ['program of one’s own', 'python-1/tries/try-1']])('says at Stop where the files lie whole that its own replaced, those of an earlier %s', async (earlier, lies) => {
+    let isLast = false;
+    const one: StandIn = fresh({ askerFor: () => meanwhile(writes(`${OPEN}\n${isLast ? SAVE.replace('= 240', '= 200') : SAVE}`), ({ model }) => { if (isLast && model === 'small') { one.halt.abort(new Error('Stopped.')); one.halt.signal.throwIfAborted(); } }) });
+    const { hands, here, said } = one, out = join(here, 'out'), prints = (folder: string): readonly string[] => ['half.jpg', 'page.psd', 'white.png'].map((name) => printOf(join(folder, name)));
+    writeFileSync(join(here, 'program.py'), `${OPEN}\n${SAVE}`);
+    await (earlier === 'wish' ? askPython(WISH, hands) : typed(one, 'python --run program.py --in photos/mug.jpg --out out'));
+    const before = prints(out), kept = join(out, '.ask', lies);
+    isLast = true;
+    expect(await refused(askPython(WISH, hands))).toBe('Stopped.');
+    expect([prints(kept), prints(out).filter((print) => before.includes(print)), said.filter((line) => line.startsWith('These replaced'))]).toEqual([before, [], [`These replaced the files of an earlier run, and those lie whole in ${kept}`]]);
   });
 
   it('lays a result beside what the person saved there in the meantime, and lets nobody else write there', async () => {

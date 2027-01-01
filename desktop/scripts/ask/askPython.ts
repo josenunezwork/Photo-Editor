@@ -26,7 +26,7 @@ import type { AskModel } from '../pydesk/resultEye';
 import { goTwice, TriesLate, twiceNotice, type TwoTries } from '../pydesk/twoTries';
 import { troubleText, type Asker, type Trouble } from './askAskers';
 import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
-import { beginRecord, bindFolder, boundTo, layOut, lockOut, openDesk, recordIn, refuseBusy, typedAs } from './askHandOver';
+import { beginRecord, bindFolder, boundTo, layOut, lockOut, openDesk, recordIn, refuseBusy, typedAs, wholeIn } from './askHandOver';
 import type { Counts, Hands } from './askHands';
 import { ladderOf } from './askLadder';
 import { agreed, ceilingOf } from './askMoney';
@@ -122,10 +122,13 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     // Whatever was found of it: where no file of it can go to the person, nothing was made for them.
     const end = isMade && !handed.files.length ? 'refused' : found, isLaid = handed.files.length + handed.beside.length > 0;
     const otherFrom = two?.other && isLaid ? join(two.other.folder, 'handed') : null, other = otherFrom ? await takeSaved(two!.other!.files.map((path) => [path, basename(path)] as const), otherFrom) : null, others = (other?.taken ?? []).map((name) => ({ name: join(OTHER, name), path: join(otherFrom!, name) }));
+    // Nobody has finished checking these, and an earlier run may have laid out checked ones.
+    const replaced = isLaid && (stop.aborted || ran.end.isCutOff) ? wholeIn(out, was) : [];
     const laid = isLaid ? layOut(out, [...handed.files, ...handed.beside, ...others], was) : was, names = isLaid ? laid.slice(0, laid.length - others.length).map(({ name }) => name) : [], beside = others.length ? dirname(laid.at(-1)!.name) : null, unseen = names.slice(handed.files.length);
     bindFolder(out, from, laid);
     for (const name of names.slice(0, handed.files.length)) told.say(`Saved: ${join(out, name)}`);
     for (const name of unseen) told.say(`Saved with it, and looked at by nobody: ${join(out, name)}`);
+    if (laid !== was && replaced.length) told.say(`These replaced the files of an earlier run, and those lie whole in ${listed(replaced)}`);
     if (handed.changed.length) told.say(saidChanged(handed.changed));
     if (handed.stayed.length) told.say(saidStayed(handed.stayed, handed.work));
     if (handed.isPart) told.say('What else its program saved could not be made once more, so that is not handed over.');
