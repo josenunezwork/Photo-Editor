@@ -3,7 +3,7 @@
  * out of another. What it remembers of the canvas (`left`, `top`) only says where doc.add puts it. Inside the kit they are places on the canvas.
  */
 import { colorsIn } from './colorsIn';
-import { mendedLight, LIGHT_ENOUGH, type LightWord } from './fixLight';
+import { inFull, mendedLight, LIGHT_ENOUGH, type LightWord } from './fixLight';
 import { inset as insetOnCanvas, type Inset } from './layout';
 import { areas as areasOnCanvas, change as changeOnCanvas, checkedPicture, cut as cutOnCanvas, measure as measureOnCanvas, type Area, type Box, type Measured, type Picture } from './pictures';
 import { partOf as partIn, type Part } from './partOf';
@@ -66,16 +66,17 @@ export const inset = (picture: Picture, place: PlaceIn, how?: Inset): Picture =>
 const LIGHT_SAYS: Readonly<Record<Exclude<LightWord, 'enough'>, string>> = {
   meant: 'this photo is dark and looks as if it was meant so, so it stayed as it was. {by: 0.5} makes it lighter all the same.',
   'still dark': 'this photo is lighter now, but still dark. More light would only bring out the grain. A new photo in better light is the way.',
-  'held back': 'this photo is a little lighter now, but still dark, for it may have been meant so. {by: 0.6} makes it clearly lighter.',
-  'gray ground': 'nobody can see whether the ground of this photo is gray or white. If it is gray, the photo may have been right as it was. If it is pale, {by: 0.6} makes all of it lighter. If it is white, name a place of it as white: {white: [left, top, right, bottom]}.',
+  'held back': 'this photo is a little lighter now, but still dark, for it may have been meant so. {by: #BY} makes it lighter.',
+  'gray ground': 'nobody can see whether the ground of this photo is gray or white. If it is gray, the photo may have been right as it was. If it is pale, {by: #BY} makes all of it lighter. If it is white, name a place of it as white: {white: [left, top, right, bottom]}.',
   'pale ground': 'the ground of this photo was gray and is pale now. If it is gray in truth, take the photo as it was.',
+  'other white': 'something that was nearly gray has a color now. What was named as white may have a color of its own, like cream, wood or a painted wall: then take the photo as it was, or name paper or a label.',
   'made white': 'the white place was the lightest in a dark photo, so the whole photo got lighter with it. {by: 0, white: place} takes only the tint out.',
   gray: 'the place that was to be white has lost its tint, but it is still gray. {by: 0.5} makes the whole photo lighter. A plain ground gets white with newGround(photo, things, \'#ffffff\').',
 };
 /** `white`: a box or `seen`, in the count of this picture, or a thing that was cut out of it. `warn` says what its writer has to look at. */
 export function fixLight(photo: Picture, how: { readonly by?: number; readonly white?: PlaceIn | Picture; readonly warmer?: number } = {}, warn: (words: string) => void = () => undefined): Picture {
-  const { white, ...rest } = how, isThing = !!white && 'data' in white, box = !white || isThing ? null : boxOf(white), { made, word } = mendedLight(atZero(photo), isThing || box ? { ...rest, white: isThing ? white : box! } : rest);
+  const { white, ...rest } = how, isThing = !!white && 'data' in white, box = !white || isThing ? null : boxOf(white), { made, word, ...more } = mendedLight(atZero(photo), isThing || box ? { ...rest, white: isThing ? white : box! } : rest);
   if (word === 'enough') throw new Error(LIGHT_ENOUGH);
-  if (word) warn(LIGHT_SAYS[word]);
+  if (word) warn(inFull(LIGHT_SAYS[word], more));
   return { ...made, left: photo.left, top: photo.top };
 }

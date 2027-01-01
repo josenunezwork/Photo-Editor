@@ -1,6 +1,6 @@
 /** What cg.recolor, match, relight, shadow, text and doc reach in the app: the functions that Ask's kit has for them. All of it is code on this Mac; no model runs and nothing is sent. cg.clear: pyDeskFill.ts. */
 import { makeCommands } from '@/lib/automation/programBox/kit/commands';
-import { mendedLight, tintOf, type LightOptions, type LightWord } from '@/lib/automation/programBox/kit/fixLight';
+import { inFull, mendedLight, tintOf, type LightOptions, type LightWord } from '@/lib/automation/programBox/kit/fixLight';
 import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
 import { Layer, type Doc } from '@/lib/automation/programBox/kit/kit';
 import { like } from '@/lib/automation/programBox/kit/like';
@@ -58,9 +58,10 @@ const LIGHT_SAYS: Readonly<Record<LightWord, string>> = {
   enough: 'This photo is as light as photos usually are, so it stays as it is. by=0.3 makes it a little lighter all the same.',
   meant: 'This photo is dark and looks as if it was meant so, as a black thing on black or a night, so it stays as it is. by=0.5 makes it lighter all the same.',
   'still dark': 'It is lighter now, but still dark: more light would only bring out the grain. A new photo in better light is the way; say so in the note.',
-  'held back': 'It is a little lighter now, but still dark, for it may have been meant so. by=0.6 makes it clearly lighter.',
-  'gray ground': 'It cannot be seen whether the ground of this photo is gray or white, so it got little more light or none. If that ground is gray in truth, the photo may have been right as it was. If it is pale, by=0.6 makes all of it lighter. If it is white, name a place of it, white=(x0, y0, x1, y1), and the photo gets the light that it lacks.',
+  'held back': 'It is a little lighter now, but still dark, for it may have been meant so. by=#BY makes it lighter.',
+  'gray ground': 'It cannot be seen whether the ground of this photo is gray or white, so it got little more light or none. If that ground is gray in truth, the photo may have been right as it was. If it is pale, by=#BY makes all of it lighter. If it is white, name a place of it, white=(x0, y0, x1, y1), and the photo gets the light that it lacks.',
   'pale ground': 'The ground was gray and is pale now, for the photo lacked light. If that ground is gray in truth, take the photo as it was.',
+  'other white': 'Something that was nearly gray has a color now. What was named as white may have a color of its own, like cream, wood or a painted wall: then take the photo as it was, or name paper or a label. If that thing has this color in truth, all is well.',
   'made white': 'What was named as white was the lightest in a dark photo, so the whole photo got lighter until it was white. by=0 with the same white takes only the tint out.',
   gray: 'The tint is gone, but what was named as white is still gray: more light would burn out the rest. by=0.6 makes all of it lighter all the same.',
 };
@@ -75,7 +76,7 @@ const NO_LIGHT: readonly (readonly [string, string])[] = [
 ];
 /** A program that cannot have the one still gets the rest, and hears of it: a light is seldom worth its end. */
 function lightOr(of: Picture, how: LightOptions): { readonly made: Picture; readonly value: { readonly ok: boolean; readonly why: string } } {
-  const done = (one: LightOptions): { readonly made: Picture; readonly why: string; readonly ok: boolean } => { const { made, word, isDark } = mendedLight(of, one), tint = one.by === undefined && one.warmer === undefined && !one.white ? tintOf(of) : null; return { made, ok: !isDark, why: [word ? LIGHT_SAYS[word] : '', tint ? stayed(tint) : ''].filter(Boolean).join(' ') }; };
+  const done = (one: LightOptions): { readonly made: Picture; readonly why: string; readonly ok: boolean } => { const { made, word, isDark, ...more } = mendedLight(of, one), tint = one.by === undefined && one.warmer === undefined && !one.white ? tintOf(of) : null; return { made, ok: !isDark, why: [word ? inFull(LIGHT_SAYS[word], more) : '', tint ? stayed(tint) : ''].filter(Boolean).join(' ') }; };
   try { const { made, ok, why } = done(how); return { made, value: { ok, why } }; }
   catch (error) {
     const { white, ...rest } = how, no = NO_LIGHT.find(([one]) => (error as Error).message.includes(one));

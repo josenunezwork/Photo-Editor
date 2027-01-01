@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { byteOf, middleOf } from './byColor';
-import { mendedLight, tintOf } from './fixLight';
+import { inFull, mendedLight, tintOf } from './fixLight';
 import { fixLight, measure, partOf } from './ownPlaces';
 import { blankPicture, change, fill, type Picture, type Rgb } from './pictures';
 import { recolor } from './recolor';
@@ -102,10 +102,18 @@ it('mends by itself what lacks light, leaves as it is what is light enough or da
   // A dark gray ground gets the smaller step, and that is said.
   const gray = mendedLight(on([90, 90, 92], [137, 85, 60]));
   expect([gray.word, at(gray.made, 5, 5)[0]! < 140]).toEqual(['gray ground', true]);
+  let seed = 1;
+  const noise = (): number => { seed = seed * 16807 % 2147483647; return seed / 2147483647 - 0.5; };
   // Grain is named only where grain is the reason: pale paper in bad light and gray paper look alike, and a blue night may be one.
   const told = (of: Picture): unknown[] => { const { isDark, word } = mendedLight(of); return [word, isDark]; };
   expect(told(on([117, 117, 119], [25, 28, 40]))).toEqual(['gray ground', true]);
   expect(told(on([8, 12, 40], [12, 18, 60]))).toEqual(['held back', true]);
+  // The `by` that is named gives more light than it got by itself.
+  const blue = on([8, 12, 40], [12, 18, 60]), alone = mendedLight(blue);
+  expect(at(mendedLight(blue, { by: alone.more! }).made, 120, 80)[2]!).toBeGreaterThan(at(alone.made, 120, 80)[2]!);
+  const grained = (of: Picture): ReturnType<typeof mendedLight> => mendedLight(change(of, (r, g, b) => { const by = 1 + noise() * 0.9; return [r * by, g * by, b * by]; }));
+  expect([alone.word, grained(blue).word]).toEqual(['held back', 'still dark']);
+  expect([alone, { isGrainy: true }].map((one) => inFull('by #BY.', one))).toEqual(['by 1.', expect.stringContaining('grain') as string]);
   // The ground alone cannot tell it, a person can.
   const dim = on([128, 128, 128], [40, 40, 44]);
   expect(at(mendedLight(dim, { white: { left: 2, top: 2, right: 40, bottom: 40 } }).made, 5, 5)[0]!).toBeGreaterThan(230);
@@ -113,8 +121,7 @@ it('mends by itself what lacks light, leaves as it is what is light enough or da
   // Dark gray paper beside something white loses its tint and gets no lighter.
   const paper = mendedLight(on([108, 98, 78], [240, 220, 180]), { white: { left: 2, top: 2, right: 40, bottom: 40 } });
   expect([paper.word, Math.max(...at(paper.made, 5, 5)) < 130]).toEqual(['gray', true]);
-  let seed = 1;
-  const noise = (): number => { seed = seed * 16807 % 2147483647; return seed / 2147483647 - 0.5; }, grainy = mendedLight(change(dimmed(mug, 0.03), (r, g, b) => { const by = 1 + noise() * 0.9; return [r * by, g * by, b * by]; }));
+  const grainy = mendedLight(change(dimmed(mug, 0.03), (r, g, b) => { const by = 1 + noise() * 0.9; return [r * by, g * by, b * by]; }));
   expect(grainy.word).toBe('still dark');
 });
 
@@ -141,6 +148,9 @@ it('takes all of the cast off what is named as white, and tells of a warm photo 
     const off = [10, 50].map((x, n) => { const apart = at(made, x, 20).map((value, c) => value - truth[n]![c]!); return Math.max(...apart) - Math.min(...apart); });
     expect(Math.max(...at(made, 10, 20)) - Math.min(...at(made, 10, 20)), lamp.join()).toBeLessThan(3); expect(off[1]!, lamp.join()).toBeLessThan(8);
   }
+  // A beige wall is no lamp: the gray cup before it turned blue, and that is told. Under a lamp nothing was gray.
+  const beside = (wall: Rgb, cup: Rgb): unknown => mendedLight(drawn((x) => (x < 30 ? wall : cup)), { white: { left: 2, top: 2, right: 28, bottom: 38 } }).word;
+  expect([beside([222, 203, 172], [205, 200, 190]), beside([236, 214, 173], [205, 181, 139])]).toEqual(['other white', null]);
   const plain = (color: Rgb): Picture => drawn(() => color);
   expect([[250, 215, 170], [240, 238, 232], [170, 205, 250], [250, 220, 0]].map((color) => tintOf(plain(color as unknown as Rgb)))).toEqual(['warm', null, 'cold', null]);
 });
