@@ -73,12 +73,13 @@ class Made(np.ndarray):
     """A picture like any other that also knows how it came out. What is worked out from it is a picture that knows nothing."""
     ok = None
     why = ''
+    by = None
 
 
 def made(img, ok, why, name):
     """What `why` says is printed, too, for the program may not ask."""
     out = img.view(Made)
-    out.ok, out.why = ok, why
+    out.ok, out.why, out.by = ok, why, name
     if why:
         print(f'cg.{name}: {why}')
     return out

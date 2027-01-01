@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { byteOf, middleOf } from './byColor';
 import { fixLight, measure, partOf } from './ownPlaces';
 import { blankPicture, change, fill, type Picture, type Rgb } from './pictures';
@@ -89,6 +90,20 @@ it('gets a white thing white and not only gray, and leaves what is pure white al
   expect(clay[0]! - clay[2]!).toBeGreaterThan(60);
   // Said how light, that counts: only the tint goes then.
   expect(Math.max(...at(fixLight(wall, { by: 0, white: [2, 12, 30, 38] }), 10, 25))).toBeLessThan(205);
+});
+
+it('takes the color of the lamp off a white thing by its lit side: neither its side in the shade nor what is burnt out tells it', () => {
+  const vase = drawn((x) => (x < 4 ? [255, 240, 172] : x < 34 ? [240, 224, 158] : [150, 146, 132])), lit = at(fixLight(vase, { by: 0, white: vase }), 15, 20);
+  expect(Math.max(...lit) - Math.min(...lit)).toBeLessThan(12);
+});
+
+it('takes so much of a strong cast that a white thing and the ground beside it both come back near to their true colors', () => {
+  // In good photos one white thing is a little warm and another is not. With less taken the white stays cream, with all of it the ground turns blue.
+  const lit = (value: number, times: number): number => Math.round(linearToSrgbChannel(Math.min(1, srgbToLinearChannel(value / 255) * times)) * 255), underLamp = ([r, g, b]: Rgb): Rgb => [lit(r, 1.07), lit(g, 0.95), lit(b, 0.48)];
+  for (const [white, ground] of [[[228, 226, 219], [168, 181, 198]], [[226, 226, 226], [214, 204, 188]]] as const) {
+    const made = fixLight(drawn((x) => underLamp(x < 30 ? white : ground)), { by: 0, white: [2, 2, 28, 38] });
+    for (const [x, truth] of [[10, white], [50, ground]] as const) { const off = at(made, x, 20).map((value, c) => value - truth[c]!); expect(Math.max(...off) - Math.min(...off), `${truth}`).toBeLessThan(9); }
+  }
 });
 
 it('gives a black thing a new color without the blocks of its JPEG', () => {

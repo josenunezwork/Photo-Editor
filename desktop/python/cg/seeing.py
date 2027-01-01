@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import check, edges, link, selfcheck
+from .known_cuts import remember
 from .pictures import mask as held
 from .pictures import picture, place
 from .told import WrongCall, told
@@ -34,6 +35,8 @@ class Cut(np.ndarray):
     why = ''
     is_soft = None
     _of = None
+    _photo = None
+    _has_good_rim = False
 
     def __array_ufunc__(self, work, way, *given, **named):
         return getattr(work, way)(*_plain(given), **_plain(named))
@@ -66,7 +69,11 @@ class Cut(np.ndarray):
         if fine is None:
             print('cg.cutout: no finer rim was found, so .soft is None. Go on with the cut-out as it is.')
             return None
-        return _cut(photo, fine, spot, size, self.sure, self.why, True)
+        finer = _cut(photo, fine, spot, size, self.sure, self.why, True)
+        finer.ok, finer._photo, finer._has_good_rim = self.ok, self._photo, self._has_good_rim
+        if finer._has_good_rim:
+            remember(finer)
+        return finer
 
 
 def _ordinary(name):
@@ -150,11 +157,16 @@ def cutout(img, words=None, box=None, mask=None):
     photo, part = img[spot].copy(), np.array(whole[spot])
     soft = edges.soft_share(part)
     made = _cut(photo, part, spot, size, sure, why, soft >= edges.SOFT_SHARE)
+    made._photo = img
     # A mask of one's own may end where the photo shows no edge, and a thing may be cut off by the photo and still be laid rightly.
     doubts = selfcheck.rim(img, whole, mask is None) + selfcheck.doubts_of('whole', check.whole(img, whole), False)
     if mask is None:
         # One warning in fifteen is false, so it is something to look at and never a fault that is certain.
         doubts = selfcheck.doubts_of('parts', check.parts(img, whole), False) + doubts
+    made._has_good_rim = not any(one.check == 'rim' for one in doubts)
+    if made._has_good_rim:
+        # Not before its rim was checked, or it would vouch for itself there.
+        remember(made)
     if doubts:
         made.ok, made.why = False, selfcheck.said(doubts, why)
         selfcheck.tell('cutout', doubts, img, made)

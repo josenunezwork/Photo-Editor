@@ -1,4 +1,4 @@
-/** The tools behind cg.recolor, match, relight, shadow, clear, text and doc, called by cells in the locked Python on the app's sample photos made smaller. Needs the desk's Python, as pyDesk.test.ts does. */
+/** The tools behind cg.recolor, match, relight, clear, text and doc, called by cells in the locked Python on the app's sample photos made smaller. Needs the desk's Python, as pyDesk.test.ts does. */
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -87,50 +87,29 @@ say(was=apart(bowl, other), now=apart(cg.match(bowl, other), other), ground=np.a
     expect(said.kept).toBeLessThan(8);
   });
 
-  it('mends the light: a dark photo gets light, and a place that is white in truth gets white', async () => {
-    const said = await facts<Record<'dark' | 'light' | 'cast' | 'castNow', number>>(`
+  it('mends the light: a dark photo gets light, and what is white in truth gets white, by a place or by its mask', async () => {
+    const said = await facts<Record<'dark' | 'light' | 'cast' | 'byPlace' | 'byMask', number>>(`
 def lit(by): return np.dstack([(bowl[..., :3] * by).astype(np.uint8), bowl[..., 3]])
 dark, lamplit = lit(0.4), lit([0.92, 0.84, 0.74])
 def cast(img): return np.ptp(img[:60, :60, :3].mean((0, 1)))
-say(dark=dark[..., :3].mean(), light=cg.relight(dark)[..., :3].mean(), cast=cast(lamplit), castNow=cast(cg.relight(lamplit, by=0, white=(0, 0, 60, 60))))`);
+wall = np.zeros(thing.shape); wall[:60] = 1
+say(dark=dark[..., :3].mean(), light=cg.relight(dark)[..., :3].mean(), cast=cast(lamplit), byPlace=cast(cg.relight(lamplit, by=0, white=(0, 0, 60, 60))), byMask=cast(cg.relight(lamplit, by=0, white=wall)))`);
     expect(said.light).toBeGreaterThan(said.dark * 1.3);
-    expect(said.castNow).toBeLessThan(said.cast / 2);
+    expect(said.cast).toBeGreaterThan(20);
+    expect(said.byPlace).toBeLessThan(4);
+    expect(said.byMask).toBeLessThan(4);
   });
 
-  it('casts a shadow under a thing on a new ground: dark below it, soft, to the side that was asked, and the thing as it was', async () => {
-    const said = await facts<Record<'under' | 'peak' | 'thing' | 'left' | 'right' | 'soft' | 'softer' | 'own', number> & { shape: number[]; moved: number }>(`
-ground = np.full((*bowl.shape[:2], 4), 255, np.uint8); ground[..., :3] = (200, 180, 150)
-made, foot = cg.shadow(bowl, thing, 'floor', ground='#c8b496'), int(np.flatnonzero((thing > 0.5).any(1)).max())
-middle = int(np.flatnonzero(thing[foot - 4] > 0.5).mean())
-dark = (150 - made[..., 2].astype(int)) * ~grown(thing, 2)
-def lean(way):
-    alpha = cg.shadow(bowl, thing, 'floor', to_right=way)[..., 3].astype(float)
-    return (alpha.sum(0) * np.arange(alpha.shape[1])).sum() / alpha.sum()
-def widest(by):
-    alpha = cg.shadow(bowl, thing, 'floor', softer=by)[..., 3].astype(int)
-    return np.abs(np.diff(alpha, axis=0)).max()
-far = cg.shadow(bowl, thing, 'floor', ground=ground.repeat(2, 1), at=(100, 0))
-say(under=dark[foot + 3:foot + 9, middle - 20:middle + 20].mean(), peak=cg.shadow(bowl, thing, 'floor')[..., 3].max(), thing=off(made, bowl)[inner].max(), left=lean(-1.5), right=lean(1.5),
-    soft=widest(1), softer=widest(4), own=cg.shadow(bowl, thing)[..., 3].max(), shape=far.shape, moved=off(far[:, 100:100 + bowl.shape[1]], bowl)[inner].max())`);
-    expect(said.under).toBeGreaterThan(15);
-    expect(said.soft).toBeLessThan(said.peak / 3);
-    expect([said.thing, said.moved]).toEqual([0, 0]);
-    expect(said.right - said.left).toBeGreaterThan(10);
-    expect(said.softer).toBeLessThan(said.soft);
-    expect(said.own).toBeGreaterThan(10);
-    expect(said.shape).toEqual([400, 640, 4]);
-  });
-
-  it('says that a photo shows no shadow, so that the program can take another one', async () => {
-    const { printed } = await run("flat = np.full((200, 200, 4), 255, np.uint8); flat[60:140, 60:140, :3] = (200, 30, 30)\nspot = np.zeros((200, 200)); spot[60:140, 60:140] = 1\ntry: cg.shadow(flat, spot, 'own')\nexcept cg.NothingFound as error: print('none:', error)");
-    expect(printed).toMatch(/^none: No shadow of it/u);
-    const said = await facts<{ why: string; ok: boolean; peak: number; own: string; cut: [string, boolean, number[]] }>(`
-cast, low = cg.shadow(flat, spot), np.zeros((200, 200)); low[60:, 60:140] = 1
-none = cg.shadow(flat, low, ground='#c8b496', at=(3, 0))
-say(why=cast.why, ok=cast.ok, peak=cast[..., 3].max(), own=cg.shadow(bowl, thing).why, cut=[none.why, none.ok, none[70, 73].tolist()])`);
-    expect(said.why).toMatch(/^No shadow of it.*It is a new soft shadow/u);
-    expect([said.ok, said.peak > 20, said.own]).toEqual([true, true, 'It is the shadow that the thing has in the photo.']);
-    expect(said.cut).toEqual([expect.stringMatching(/ends at the foot.*It has no shadow/u), false, [200, 30, 30, 255]]);
+  it('gives a photo back whose light cannot be mended, says why, and does what else was asked', async () => {
+    const said = await facts<Record<'enough' | 'black' | 'red', { readonly ok: boolean; readonly why: string; readonly off: number }> & { readonly lighter: number }>(`
+def told(img): return dict(ok=img.ok, why=img.why, off=off(img, bowl).max())
+shade = bowl.copy(); shade[:60, :60, :3] = 9
+black = cg.relight(shade, white=(0, 0, 60, 60))
+say(enough=told(cg.relight(bowl)), black=dict(ok=black.ok, why=black.why, off=off(black, shade).max()), red=told(cg.relight(bowl, white=inner)), lighter=cg.relight(shade, by=0.3, white=(0, 0, 60, 60)).mean() - shade.mean())`);
+    expect(said.enough).toEqual({ ok: true, off: 0, why: expect.stringContaining('as light as photos usually are') as string });
+    expect(said.black).toEqual({ ok: false, off: 0, why: expect.stringContaining('too dark to be white') as string });
+    expect(said.red).toEqual({ ok: false, off: 0, why: expect.stringContaining('a color of its own') as string });
+    expect(said.lighter).toBeGreaterThan(5);
   });
 
   it('clears a thing: its place is ground, with no seam, and all else stays', async () => {
@@ -255,7 +234,7 @@ say(ok=[good.ok, part.ok, left.ok, cg.clear(bowl, thing).ok], why=[good.why, par
       ["cg.recolor(bowl, thing[:9], 'red')", 'as large as the picture', 'Outside the mask nothing changes'],
       ['cg.match(bowl, bowl)', 'the same picture', 'in the light and the tint'],
       ['cg.relight(bowl, by=3)', 'by must be', 'white in truth'],
-      ["cg.shadow(bowl, thing, 'under')", 'kind must be one of', 'a new cast one'],
+      ["cg.shadow(bowl, thing, 'under')", 'kind must be one of', 'drawn by hand looks pasted'],
       ['cg.clear(bowl, thing * 0)', 'mask is empty', 'the ground is uneven'],
       ["cg.text('', 20)", 'words must be', 'the words stay text'],
       ['cg.doc(0, 10)', 'whole numbers', 'lies lowest'],
