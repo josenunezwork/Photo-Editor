@@ -84,7 +84,7 @@ function tell() {
     line.append(number, go); list.append(line);
   });
   if (item && !item.doubts.length && !one.isAnswered) { const line = document.createElement('li'); line.textContent = 'Code found nothing against it. Look at its rims and at its color.'; list.append(line); }
-  if (!item) { const line = document.createElement('li'); line.textContent = items.has(at) ? 'One moment…' : 'The photo is not there any more.'; list.append(line); }
+  if (!item) { const line = document.createElement('li'); line.textContent = items.has(at) ? 'One moment…' : 'This one cannot be compared: a file of it is damaged or cannot be opened. The command says which when you press End.'; list.append(line); }
   why.append(list);
 }
 const steps = new Map();

@@ -3,7 +3,7 @@
  * upright sRGB pixels and nothing else, a list becomes the CSV that lies beside its name, a drawing stays one and loses what was noted in it. Any other file goes through as it is. Each is read where a Stop ends it, but for a photo, which takes some seconds at most.
  */
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
@@ -13,6 +13,7 @@ import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 
 import { decodeSourceSrgb, sniffFormat, sniffHeic } from '../../../scripts/marketplaceBatch/decode';
 import { drawSvg } from '../askHarness/svgDrawing';
+import { whyShut } from './askFiles';
 import { readExcel } from './excelReading';
 
 /** What a wish at the desk takes as a photo, and lists that are not text. */
@@ -68,9 +69,10 @@ export async function readableFiles(paths: readonly string[], kept: string, sign
     const name = oneLine(basename(from));
     // Excel lays it beside a list that is open.
     if (name.startsWith('~$')) { files.push({ from, path: null }); continue; }
-    const maker = makerOf(from);
-    if (!maker) { files.push({ from, path: from }); continue; }
     try {
+      accessSync(from, constants.R_OK);
+      const maker = makerOf(from);
+      if (!maker) { files.push({ from, path: from }); continue; }
       if (statSync(from).size > MOST_BYTES) throw new Unreadable('it is larger than 200 MB.');
       const bytes = new Uint8Array(readFileSync(from)), home = join(kept, createHash('sha256').update(JSON.stringify([MADE, name, Intl.DateTimeFormat().resolvedOptions().locale])).update(bytes).digest('hex').slice(0, 24)), record = join(home, 'made.json');
       let made: Kept | null = null;
@@ -88,7 +90,7 @@ export async function readableFiles(paths: readonly string[], kept: string, sign
     } catch (error) {
       if (signal.aborted) throw error;
       files.push({ from, path: null });
-      const why = error instanceof Unreadable ? error.message : 'the part of the app that opens such files did not start.';
+      const shut = whyShut(error), why = error instanceof Unreadable ? error.message : shut ? inSentence(shut) : 'the part of the app that opens such files did not start.';
       said.push(`${name} was left out: ${why}`);
     }
   }

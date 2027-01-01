@@ -29,6 +29,12 @@ export function photosIn(full: string, most = MOST_PHOTOS, tooMany = 'Put fewer 
   return { folder: full, names, left: all.filter((name) => !photo.test(name)), isWhole: true };
 }
 
+/** Why the system did not hand a file out; null where the fault is another one. */
+export function whyShut(error: unknown): string | null {
+  const code = error instanceof Error && 'code' in error ? error.code : null;
+  return code === 'EACCES' || code === 'EPERM' ? 'This Mac does not let the command open it. Get Info in the Finder shows who may read it.' : typeof code === 'string' && /^E[A-Z]+$/u.test(code) ? `The file could not be opened (${code}).` : null;
+}
+
 /** Where a path lies, whatever of it is there yet. */
 const real = (path: string): string => { try { return realpathSync.native(path); } catch { return dirname(path) === path ? path : join(real(dirname(path)), basename(path)); } };
 /** Made before anything is sent, so that no paid result is left without a place. Never the folder of the photos; and where that folder itself was named, none inside it. */

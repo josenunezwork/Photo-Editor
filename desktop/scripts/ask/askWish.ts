@@ -30,7 +30,7 @@ import { declares, provedAs } from './askKeepAs';
 import { noteMadeBy } from './askMadeBy';
 import { agreed, ceilingOf } from './askMoney';
 import { isOfSet, tableFor } from './askPlan';
-import { HIDDEN, openRecord, printOf } from './askRecord';
+import { HIDDEN, openRecord, printsOf } from './askRecord';
 import { keepRows, tellRows } from './askRows';
 import { readPhotos, runWish } from './askRun';
 import { isForSet, runSet } from './askRunSet';
@@ -59,7 +59,7 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
   const given = photosIn(resolve(here, asked.given), MOST_IN_SET, TOO_MANY), out = openOut(resolve(here, asked.out), given);
   const record = await openRecord(out, given.folder, given.names, { word: 'wish', what: asked.wish, knobs: {}, front: asked.front }, 'model');
   try {
-    const prints = new Map(given.names.map((name) => [name, printOf(join(given.folder, name))])), todo: string[] = [];
+    const prints = printsOf(given.folder, given.names), todo: string[] = [];
     for (const name of given.names) if (!await record.made(name, prints.get(name)!)) todo.push(name);
     if (!todo.length) told.say('This very wish was answered for these photos before, and what it made is still there: nothing is asked or made twice.');
     else {

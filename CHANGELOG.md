@@ -40,6 +40,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - A small foreign patch on a product that was to stay as it is, is pointed out with its place. It may be there on purpose, so look at it yourself. A wide smear is not reported.
 - A photo with a strong tint can be matched to the same photo without it.
 
+### Files that cannot be opened, in `npm run ask`
+- `line`, `look`, `run` and `cards` no longer stop at a file that is damaged or that your Mac does not let them open. The others are made, that one is named with the reason, and the command ends with 2, for not all is done. `python` does the same now with a file that it may not open. Only a line that takes its photos by number, such as `photos[2]`, still stops, for it would change another photo than you mean.
+- `review` names a picture that it could not show, with the reason, and no longer counts it as good.
+
 ### Ctrl-C in `npm run ask`
 - One **Ctrl-C** while a wish is made or looked at keeps the picture that is there, and says that its check was not finished and what it cost. Run the same command again to go on: an answer that came before the stop is not asked or paid for again. Only `python` begins anew. Press **Ctrl-C** once more to end at once.
 

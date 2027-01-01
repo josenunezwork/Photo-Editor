@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { readPsd } from 'ag-psd';
@@ -106,6 +106,15 @@ it('says in one sentence what is wrong with the file, the list, the sizes or the
   mkdirSync(join(here, 'mine')); writeFileSync(join(here, 'mine/M1.jpg'), 'mine');
   expect(await said(askCards({ ...CARDS, out: 'mine' }, hands))).toMatch(/did not make/u);
   expect(readdirSync(join(here, 'mine'))).toEqual(['M1.jpg']);
+});
+
+it('makes the other cards where a photo cannot be opened, and names it', async () => {
+  const { hands, here } = await shop(), jar = join(here, 'out/white', runOf(here, 'out/white').photos.find(({ name }) => name === 'jar.jpg')!.files[0]!);
+  chmodSync(jar, 0);
+  expect(await askCards(CARDS, hands)).toEqual({ good: 1, check: 0, left: 1 });
+  expect(runOf(here, 'out/cards').photos.find(({ state }) => state === 'left')).toMatchObject({ name: 'J2', why: expect.stringContaining('jar.jpg cannot be read.') as string });
+  chmodSync(jar, 0o644);
+  expect(await askCards(CARDS, hands)).toEqual({ good: 2, check: 0, left: 0 });
 });
 
 it('goes on where it was stopped, and tries a card again that this Mac did not get done', async () => {

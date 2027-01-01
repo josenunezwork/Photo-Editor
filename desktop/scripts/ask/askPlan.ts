@@ -33,6 +33,12 @@ export const SAME_FINDS = 'the thing';
 /** Whether a line says something of all its photos together. */
 export const isOfSet = (line: string, front: Front): boolean => front === 4 && /\bphotos\s*\./u.test(line);
 
+/** A line that takes a photo by its place in the folder would change another one than is meant, with one left out before it. Throws where that can be. */
+export function refuseByPlace(line: string, names: readonly string[], unread: ReadonlyMap<string, string>): void {
+  const from = names.findIndex((name) => unread.has(name)), isByPlace = /\]\s*=\s*(?:photos|files)\b/u.test(line) || [...line.matchAll(/\b(?:photos|files)\s*(?:\[|\.\s*at\s*\()\s*(-?\d+)/gu)].some(([, at]) => Number(at) < 0 || Number(at) >= from);
+  if (from >= 0 && isByPlace) throw new Sentence(`${unread.get(names[from]!)!} This line takes its photos by their places in the folder, and without that one they are others: take it out of the folder, or name the photos, as in open('mug.jpg').`);
+}
+
 export interface LineSet { readonly given: Given; readonly prints: ReadonlyMap<string, string>; readonly out: string; readonly box: AskBox; readonly tools: MacTools; readonly signal: AbortSignal; readonly start: BoxStart; readonly beside?: () => KeptIn }
 const setOf = ({ beside, box, given: { folder }, out, prints, signal, start, tools }: LineSet): SetPhotosHere => photosOfSet({ folder, hidden: join(out, HIDDEN, 'set'), prints, box, tools, signal, wish: SAME_FINDS, cutOut: cutByMeasure, start, ...(beside ? { beside } : {}), ports: { ...macPorts(tools, start.front), asks: 1, ask: () => Promise.reject(new NoAnswer('No model is asked by this command.')) } });
 /** What code measures of these photos, as the box reads it. A photo that cannot be read has no row. */
@@ -67,12 +73,16 @@ export async function runLinePlan({ box, front, given, line, noPlan, prints, rea
     // A photo's own program reads what is kept and leaves nothing: it may run at any time, and side by side with another.
     const set = setOf({ given, prints, out: record.out, box, tools, signal, start, beside: () => besides(table, shelf?.files(() => undefined)) }), { find, gone, hands, keptAs, savedAs } = set, { file, print, rows } = await measured(set, given.names, front);
     table = file;
+    // What cannot be read is no photo of the set: a sheet of them all would end at it.
+    const open = given.names.filter((name) => !gone.has(name));
+    if (!open.length) throw new Sentence(`None of the photos in ${given.folder} can be read.`);
+    refuseByPlace(line, given.names, gone);
     // The program makes nothing of so many photos: it says what is to be done with each of them.
-    const photos = new ReadInTurn(given, readPhotos), outcome = await box.run(line, { given, photos, signal }, undefined, besides(file, lent?.files()), start).catch((error: unknown) => {
+    const photos = new ReadInTurn(given, readPhotos), outcome = await box.run(line, { given: { ...given, names: open }, photos, signal }, undefined, besides(file, lent?.files()), start).catch((error: unknown) => {
       if (signal.aborted || !(error instanceof ProgramBoxError)) throw error;
       lent?.takeIn(false);
       throw new Sentence(`The line stopped before anything was made. ${error.detail || error.code}`);
-    }), { answer, results } = outcome, words = inWords(line, outcome), { others, plan } = planAmong(withoutKeptNames(results).flatMap((one) => (one.kind === 'move' || one.kind === 'layer' ? [] : [one])), given.names);
+    }), { answer, results } = outcome, words = inWords(line, outcome), { others, plan } = planAmong(withoutKeptNames(results).flatMap((one) => (one.kind === 'move' || one.kind === 'layer' ? [] : [one])), open);
     lent?.takeIn(true);
     if (words) {
       told.say(words); told.row({ is: 'answer', words });

@@ -26,6 +26,8 @@ export interface PictureFile { readonly bytes: Uint8Array; readonly type: string
 /** All that the server can ask for: by the number of a photo in the list, never by a name or a path. */
 export interface Review {
   readonly title: string;
+  /** Of the photos that were asked for and cannot be compared, for their photo or a picture of them cannot be opened: why. */
+  readonly unread: ReadonlyMap<string, string>;
   list(): readonly Listed[];
   item(n: number): Promise<Item | null>;
   photo(n: number): PictureFile | null;
