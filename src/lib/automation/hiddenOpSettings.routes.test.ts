@@ -64,7 +64,7 @@ function lastEffect(): AdjustmentNode {
   return effects.at(-1)!;
 }
 
-/** A small photo-like raster: coloured print on grey, a hard edge and hashed noise. */
+/** A small photo-like raster: dark skin, coloured print on grey, a hard edge and hashed noise. */
 function photo(): Raster {
   const width = 32;
   const height = 24;
@@ -73,7 +73,7 @@ function photo(): Raster {
     for (let x = 0; x < width; x += 1) {
       const p = (y * width + x) * 4;
       const hash = ((x * 73856093) ^ (y * 19349663)) >>> 0;
-      const base = x >= 10 && x < 14 ? [70, 74, 92] : x >= 22 ? [200, 60, 150] : [180, 182, 178];
+      const base = x < 4 ? [84, 54, 40] : x >= 10 && x < 14 ? [70, 74, 92] : x >= 22 ? [200, 60, 150] : [180, 182, 178];
       for (let c = 0; c < 3; c += 1) data[p + c] = Math.max(0, Math.min(255, base[c]! + (((hash >>> (c * 8)) & 0xff) % 13) - 6));
       data[p + 3] = 255;
     }
@@ -103,8 +103,8 @@ describe('hidden versioned settings', () => {
     installPhoto();
   });
 
-  it('are declared on Sharpen, Clarity, Lens Flare, Lens Correction, Selective Color, Hue-Saturation, Glitch, Scanlines, Motion Blur, Radial Blur, Film Grain, Ripple, Waves, Comic, Shadows-Highlights and Smooth Skin only, and select a different picture', () => {
-    expect(VERSIONED.map((definition) => definition.type).sort()).toEqual(['clarity', 'comic', 'film-grain', 'glitch', 'hue-saturation', 'lens-correction', 'lens-flare', 'motion-blur', 'radial-blur', 'ripple', 'scanlines', 'selective-color', 'shadows-highlights', 'sharpen', 'smooth-skin', 'waves']);
+  it('are declared on Sharpen, Clarity, Lens Flare, Lens Correction, Selective Color, Hue-Saturation, Glitch, Scanlines, Motion Blur, Radial Blur, Film Grain, Ripple, Waves, Comic, Shadows-Highlights, Smooth Skin and Vibrance only, and select a different picture', () => {
+    expect(VERSIONED.map((definition) => definition.type).sort()).toEqual(['clarity', 'comic', 'film-grain', 'glitch', 'hue-saturation', 'lens-correction', 'lens-flare', 'motion-blur', 'radial-blur', 'ripple', 'scanlines', 'selective-color', 'shadows-highlights', 'sharpen', 'smooth-skin', 'vibrance', 'waves']);
     for (const definition of VERSIONED) {
       for (const [name, value] of Object.entries(opVersionedParams(definition.type))) {
         expect(definition.params.some((spec) => spec.name === name)).toBe(false);
@@ -116,6 +116,7 @@ describe('hidden versioned settings', () => {
         const older = createAdjustmentNode(definition.type);
         // Shadows-Highlights and Hue-Saturation start out changing nothing.
         if (definition.type === 'shadows-highlights') Object.assign(older.params, { highlights: -0.8, radius: 6 });
+        if (definition.type === 'vibrance') older.params.vibrance = 0.5;
         if (definition.type === 'hue-saturation') Object.assign(older.params, { saturation: [0, 0.8, 0, 0, 0, 0, 0] });
         expect(pixels({ type: older.type, params: { ...older.params, [name]: value } })).not.toBe(pixels(older));
       }

@@ -232,3 +232,20 @@ export function cubic(y0: number, y1: number, y2: number, y3: number, t: number)
   const omt = 1 - t;
   return y0 * omt * omt * omt + 3 * y1 * omt * omt * t + 3 * y2 * omt * t * t + y3 * t * t * t;
 }
+
+/** Skin from light to very dark counts as at most this colorful, which is about what light skin is. */
+const SKIN_COLORFULNESS = 0.35;
+
+const smoothstep = (from: number, to: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - from) / (to - from))); return t * t * (3 - 2 * t); };
+
+/**
+ * How colorful Vibrance takes a pixel to be, 0 to 1 from sRGB-encoded channels: the more, the less it changes it. With the
+ * hidden `evenSkin` setting, hues of skin are measured against their own brightness, so dark skin is guarded like light skin.
+ * `vibranceFragmentShader` holds the same rule; change both.
+ */
+export function vibranceColorfulness(r: number, g: number, b: number, evenSkin: boolean): number {
+  const most = Math.max(r, g, b), range = most - Math.min(r, g, b);
+  if (!evenSkin || r < most || range <= 0) return range;
+  const hue = (60 * (g - b)) / range, skin = smoothstep(-15, 8, hue) * (1 - smoothstep(42, 60, hue));
+  return Math.max(range, range + (Math.min(SKIN_COLORFULNESS, range / most) - range) * skin);
+}

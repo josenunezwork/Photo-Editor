@@ -358,6 +358,7 @@ in vec2 vUv;
 uniform sampler2D uSource;
 uniform float uVibrance;
 uniform float uSaturation;
+uniform int uEvenSkin;
 out vec4 outColor;
 ${colorManagementGLSL}
 void main() {
@@ -365,6 +366,13 @@ void main() {
   vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
   float luma = dot(p, vec3(0.2126, 0.7152, 0.0722));
   float sat = max(p.r, max(p.g, p.b)) - min(p.r, min(p.g, p.b));
+  // The same rule as vibranceColorfulness in engine/ops/curveMath.ts; change both.
+  float most = max(p.r, max(p.g, p.b));
+  if (uEvenSkin == 1 && p.r >= most && sat > 0.0) {
+    float hue = 60.0 * (p.g - p.b) / sat;
+    float skin = smoothstep(-15.0, 8.0, hue) * (1.0 - smoothstep(42.0, 60.0, hue));
+    sat = max(sat, mix(sat, min(0.35, sat / most), skin));
+  }
   float amt = uSaturation + uVibrance * (1.0 - clamp(sat, 0.0, 1.0));
   vec3 o = mix(vec3(luma), p, max(0.0, 1.0 + amt));
   outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
