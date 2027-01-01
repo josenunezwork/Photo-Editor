@@ -5,18 +5,19 @@ import type { KitFolder } from './folder';
 import type { Picture } from './pictures';
 
 interface Layer { picture(): Picture }
-interface Doc { add(picture: Picture, how?: { name?: string; left?: number; top?: number }): Layer; draw(): Picture }
+interface Doc { add(picture: Picture, how?: { name?: string; left?: number; top?: number }): Layer; draw(): Picture; saveCopy(name: string): void }
 interface Names {
   newFile(size: { width: number; height: number }): Doc;
+  openFile(name: string): Promise<Doc>;
   fill(width: number, height: number, color: string): Picture;
   shadow(thing: Picture, how?: { toRight?: number }): Picture;
   savePicture(picture: Picture, path: string): void;
   together(things: readonly Picture[], how?: object): Promise<Picture & { parts: { things: readonly Picture[]; shadows: readonly Picture[] } }>;
 }
 const PAGE = { width: 900, height: 500 };
-function box(): { readonly kit: Names; readonly printed: string[] } {
-  const printed: string[] = [];
-  return { printed, kit: makeCommands({ names: [], open: null, results: [], letters: () => null, print: (line) => { printed.push(line); }, read: () => Promise.resolve(null), readLayer: () => Promise.reject(new Error('none')) } as KitFolder).names as unknown as Names };
+function box(files: Readonly<Record<string, Uint8Array>> = {}): { readonly folder: KitFolder; readonly kit: Names; readonly printed: string[] } {
+  const printed: string[] = [], folder = { names: Object.keys(files), open: null, results: [], letters: () => null, print: (line) => { printed.push(line); }, read: (name) => Promise.resolve(files[name] ? new Uint8Array(files[name]) : null), readLayer: () => Promise.reject(new Error('none')) } as KitFolder;
+  return { folder, printed, kit: makeCommands(folder).names as unknown as Names };
 }
 /** A round pot, cut out, that is lighter on one side: -1 on the left, 1 on the right. */
 function pot(name: string, side: number, left: number): Picture & { readonly name: string } {
@@ -51,6 +52,21 @@ it('says nothing where both are lit from one side, leaves a shadow that was told
   for (const one of [mug, jar]) { alike.add(kit.shadow(one)); alike.add(one); }
   kit.savePicture(alike.draw(), 'pair.png');
   expect(printed).toEqual([]);
+});
+
+it('takes the light of a file that was saved and opened again from the shadow that lies in it, and says it where another thing is lit from the other side', async () => {
+  for (const [toRight, name, side] of [[undefined, 'bowl', 1], [-0.8, 'jar', -1]] as const) {
+    const first = box(), doc = first.kit.newFile(PAGE), mug = pot('mug', -1, 120);
+    doc.add(first.kit.fill(PAGE.width, PAGE.height, '#eeeeea'), { name: 'Ground' });
+    doc.add(first.kit.shadow(mug, toRight === undefined ? {} : { toRight }), { name: 'Shadow' }); doc.add(mug, { name: 'mug' });
+    doc.saveCopy('card.psd');
+    const { kit, printed } = box({ 'card.psd': new Uint8Array(first.folder.results[0]!.bytes) }), again = await kit.openFile('card.psd'), other = pot(name, side, 560);
+    // Alone it falls to the other side.
+    expect([leansRight(kit.shadow(other), other), leansRight(again.add(kit.shadow(other), { name: 'Shadow' }).picture(), other)]).toEqual(toRight === undefined ? [-1, 1] : [1, -1]);
+    again.add(other, { name });
+    kit.savePicture(again.draw(), 'pair.png');
+    expect(printed).toEqual([expect.stringMatching(new RegExp(`“${name}” is lit from the ${side > 0 ? 'right' : 'left'} and “mug” from the ${side > 0 ? 'left' : 'right'}`, 'u'))]);
+  }
 });
 
 it('sets things together in one light, that of most of them, and says which one is lit otherwise', async () => {

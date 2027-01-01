@@ -38,10 +38,21 @@ function wayOf(own: Picture, thing: Picture): ShadowWay | null {
 
 /** Of a pattern it is looked for once, by the records of both. */
 const known = new WeakMap<object, { readonly under: object; readonly way: ShadowWay | null }>();
-/** The layer right under the thing, when it is the shadow that `shadow` gives of it. */
-export function shadowUnder(thing: Layer): OwnShadow | null {
+/** The layer right under the thing that could be its shadow: a picture by itself that lies there, too. */
+function pictureUnder(thing: Layer): Layer | null {
   const beside = thing.parent ? thing.parent.layers : thing.doc.layers, under = beside[beside.findIndex(({ record }) => record === thing.record) + 1];
   if (!under || under.kind !== 'picture' || under.hasMask || under.clipping || (thing.kind !== 'picture' && thing.kind !== 'smart object') || thing.right <= under.left || thing.left >= under.right || thing.bottom <= under.top || thing.top >= under.bottom) return null;
+  return under;
+}
+/** That layer when it is dark and of one color, whoever drew it. */
+export function darkUnder(thing: Layer): Picture | null {
+  const own = pictureUnder(thing)?.picture(), color = own?.data.length ? onlyColor(own) : null;
+  return own && color !== null && readColor(color).every((value) => value <= DARK) ? own : null;
+}
+/** The layer right under the thing, when it is the shadow that `shadow` gives of it. */
+export function shadowUnder(thing: Layer): OwnShadow | null {
+  const under = pictureUnder(thing);
+  if (!under) return null;
   const kept = known.get(thing.record), way = kept?.under === under.record ? kept.way : wayOf(under.picture(), thing.picture());
   known.set(thing.record, { under: under.record, way });
   return way && { layer: under, way };

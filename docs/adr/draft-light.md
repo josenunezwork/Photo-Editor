@@ -10,13 +10,19 @@ Decided by the lane that built it, 31 December 2026, from the faults that two bl
 - Two things that were lit from two sides stood side by side, and nothing said so.
 
 **How a shadow on a floor is drawn now** (`lampShadow.ts`, in the kit, for Ask, for sets and for the desk).
-- The thing stands as a few cards on the round of its foot, and above it as deep as it is wide there, so that a bowl on a narrow foot throws a pool and no streak. Many points of a wide lamp, and of the light of the room, throw it on the
-  floor. A place is as dark as the share of those points that it does not see.
+- The thing stands as a few cards on the round of its foot, and above it each piece is as deep as it is wide, so that a bowl on a narrow foot throws a pool, and a wire, a leg and the band of a ring throw a line. Many points of a
+  wide lamp, and of the light of the room, throw it on the floor. A place is as dark as the share of those points that it does not see.
+- On what it stands is read off finer cells than it is drawn in: in coarse ones the round end of a leg is a pixel wide and passes for a point, and then two feet of a stool hang over their shadow. All that comes down to the floor
+  counts, as the heel and the toe of a shoe. What legs carry does not stand out before them.
+- What is seen from its corner, as a box, a book or a card, stands on both its lower edges, and it is no higher than its sides: what one sees over them is its top. A pen that lies there lies.
 - So it begins at the foot, is deepest there, gets softer with the height that throws it, and has no edge. Below a thing that floats it lies level, even and lighter, for such a thing has no foot.
 - It falls away from the light. A shadow in the photo that lies to one side tells from where. Where that lies evenly, or there is none, the two sides of the thing tell it, right at its outline and only where they are of one stuff.
   Where neither tells, it lies evenly around the foot.
 - On one ground all shadows fall to one side, that of the first thing that shows its light. Another thing that is lit from the other side is told, with the remedy: mirror it, unless words are on it.
   At the desk this is certain only where both photos show it by their shadows. Where the look of a thing tells it, that may have two colors, and it is a doubt.
+- The picture itself tells it, and not the object that held it: a program copies it, writes on it, saves and opens it. At the desk a ground is known again by the pixels of what was set down on it (`lit_grounds.py`), also when it was made
+  lighter or warmer as a whole. In the kit an opened file tells it by the shadow that lies in it, held against the ones that its thing throws to either side. Where nothing is known, as on a ground with other things on it or between two
+  layers, `.why` says so.
 
 **What changed in the calls at the desk.**
 - `cg.shadow(photo, cut, ground=page, at=(x, y), scale=0.5)` sets a thing down and gives it its shadow, and the first line of its help says so. `at` is now the corner of the thing's box, as in `cg.lay`; before it
@@ -30,9 +36,11 @@ Decided by the lane that built it, 31 December 2026, from the faults that two bl
 - `white=` takes a mask, too, such as that of a white thing. Its lit side tells the color of the lamp.
 - The light repair takes 90 hundredths of a cast, and no longer 85: a white vase had stayed cream under a strong yellow lamp. This holds for `fixLight` in the kit as well. It does not take all of it, as
   [ADR 2143](2143-ask-corrects-a-named-color-cast-in-full.md) does for a cast that a person names: what is called white is often a little warm in truth, and then the rest of the photo turns blue.
-- The desk remembers the cut-outs it made (`known_cuts.py`) and knows them again when a program mirrored them, cropped them, made them smaller or larger, or laid them on a clear page, alone or beside others. Their rim is not
-  checked again then, for the photo whose edges could tell is not there. Before, each such cut-out was called doubtful, good results with them, and a doubt has a program written again. What a program cut out by hand is checked as
-  before, and so is a cut-out of the desk once a piece was taken from it.
+- The desk remembers the cut-outs whose rim it found good (`known_cuts.py`) and knows them again when a program mirrored or turned them, cropped them, made them smaller or larger, or laid them on a clear page, alone or beside others.
+  Their rim is not checked again then, for the photo whose edges could tell is not there. Before, each such cut-out was called doubtful, good results with them, and a doubt has a program written again. It remembers them after the check
+  and not before, or each would vouch for itself. One of nearly the same size was cut out with another mask and is checked, and so is one with its photo still under the clear pixels, one from which a piece was taken, and what a program
+  cut out by hand, also when it goes into `cg.shadow` alone.
+- A cut-out that was cropped at its foot gets its shadow. Only one whose photo ended there gets none.
 
 **What still may not happen.** Nothing outside the shadow changes: the ground stays as it is, and the thing is the one that `cg.lay` lays. A direction, a softness or a strength that a program names is followed and never bettered.
 

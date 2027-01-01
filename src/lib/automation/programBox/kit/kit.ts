@@ -752,7 +752,7 @@ export class Doc {
   /** On top of everything. It lies where the picture says it does. What `words` made is a text layer, every other picture a picture. */
   add(given: Picture, { name: called = 'Picture', left: x, top: y }: { name?: string; left?: number; top?: number } = {}): Layer {
     this.assertCanWritePixels('add');
-    const picture = inOneLight(this.inside, given), left = x === undefined ? picture.left : x + picture.left - given.left, top = y === undefined ? picture.top : y + picture.top - given.top;
+    const picture = inOneLight(this.inside, given, () => this.layers), left = x === undefined ? picture.left : x + picture.left - given.left, top = y === undefined ? picture.top : y + picture.top - given.top;
     const name = nameGiven(called);
     this.noteColors();
     const laid = { ...this.colors.into(checked(picture)), left: Math.round(left), top: Math.round(top) }, words = recordOfWords(this.file, () => ({ name, id: this.freshId() }), picture, laid, this.colors.intoColor);
