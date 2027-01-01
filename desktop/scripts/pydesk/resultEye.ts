@@ -22,6 +22,8 @@ export interface Finding {
   /** Of the results, from 0. */
   readonly picture: number;
   readonly at: Place | null;
+  /** Of the thing, 0 to 1, where a check counts it: so much is gone, or is wrong. The size of `at` says nothing of it. */
+  readonly share?: number;
   /** It says only that something changed which nobody asked for. A repair and what follows from the wish look like that, too, so it is told and moves nothing. */
   readonly isUnasked?: true;
   /** Of the program, from 0: the one to do again. Null where nothing tells. */
@@ -98,8 +100,11 @@ const blamed = (named: number | null, changedBy: readonly number[]): number | nu
 
 export async function openResultEye({ env, folder, photos: files, store, tools }: { readonly env?: string; readonly folder: string; readonly photos: readonly string[]; readonly store: string; readonly tools: DeskTools }, ask: AskModel, photoNames: readonly string[]): Promise<ResultEye> {
   const desk: PyDesk = await openPyDesk({ folder, photos: files, store, tools: { ...tools, close: () => undefined }, ...(env ? { env } : {}) });
+  let isFree: Promise<unknown> = Promise.resolve();
+  /** One after the other: the desk runs one cell at a time, and a look and a comparison may go side by side. */
+  const run = (code: string): Promise<CellResult> => { const mine = isFree.then(() => desk.run(code, { ms: 120_000 })); isFree = mine.catch(() => undefined); return mine; };
   const glance = async (call: string): Promise<{ readonly said: unknown; readonly views: readonly string[] }> => {
-    const { printed, views, why }: CellResult = await desk.run(`import glance\nglance.${call}`, { ms: 120_000 });
+    const { printed, views, why }: CellResult = await run(`import glance\nglance.${call}`);
     if (why !== null) throw new Error(`The result could not be measured. ${why}`);
     return { said: JSON.parse(printed.trim().split('\n').at(-1)!), views: views.map(({ file }) => join(folder, 'views', file)) };
   };
@@ -143,12 +148,12 @@ export async function openResultEye({ env, folder, photos: files, store, tools }
       for (const [n, file] of made.files.entries()) {
         const name = await lay(file, nameOf(made, n)), { said, views } = await glance(`result(${JSON.stringify(name)}, ${JSON.stringify(photoNames)}, ${JSON.stringify(made.goals)}, ${made.files.length}, ${JSON.stringify(wish)}, ${TURNS.test(made.code) ? 'True' : 'False'})`);
         seen.push(isRecord(said) && said.isPicture === true ? views[0]! : null);
-        if (!isRecord(said) || said.isPicture !== true) { facts.push(`result ${n + 1}, ${file.split('/').at(-1)!}, is a file that is not looked at`); sizes.push(null); continue; }
+        if (!isRecord(said) || said.isPicture !== true) { facts.push(`result ${n + 1} is a file that is not looked at; somebody named it ${JSON.stringify(file.split('/').at(-1)!)}`); sizes.push(null); continue; }
         const own = texts(said.facts), size = /^(\d+) wide, (\d+) high/u.exec(own[0] ?? '');
         sizes.push(size ? [Number(size[1]), Number(size[2])] : null);
         facts.push(...own.map((fact) => `result ${n + 1}: ${fact}`)); broken.push(...texts(said.broken));
         if (n < MOST_LOOKED_AT) looked.push(...texts(said.views).flatMap((title, k): Said[] => [`Finished picture ${n + 1}, ${title}:`, { jpeg: views[k]! }]));
-        for (const one of Array.isArray(said.findings) ? said.findings : []) if (isRecord(one)) byCode.push({ id: String(one.id), by: 'code', why: String(one.why), weight: 2, picture: n, at: isPlace(one.at) ? one.at : null, stage: null });
+        for (const one of Array.isArray(said.findings) ? said.findings : []) if (isRecord(one)) byCode.push({ id: String(one.id), by: 'code', why: String(one.why), weight: 2, picture: n, at: isPlace(one.at) ? one.at : null, stage: null, ...(typeof one.share === 'number' ? { share: one.share } : {}) });
       }
       for (const [n, file] of made.files.entries()) if (LAYERED.test(file)) byCode.push(...await wordsLost(wish, made, n));
       const notSeen = made.files.flatMap((file, n) => (n < MOST_LOOKED_AT && seen[n] ? [] : [file.split('/').at(-1)!]));

@@ -150,3 +150,11 @@ it('says that it cost no money only where that is certain; a question without an
   writeFileSync(join(desk, 'claude'), '#!/bin/sh\nsleep 20\n');
   expect(await after('billed', AbortSignal.timeout(300))).toMatch(/may still have cost something/u);
 });
+
+it('says what a question may have cost that was broken off on its way, so that the record of a run can count it', async () => {
+  const stop = new AbortController(), send = vi.fn<KeyDeps['fetch']>((_, given) => new Promise((_done, fail) => { given!.signal!.addEventListener('abort', () => { fail(new Error('Ended.')); }, { once: true }); stop.abort(); })), byKey = keyAsker(KEY, 1, depsWith(send), desk);
+  const error = await byKey.ask(question('small'), stop.signal).then(() => null, (one: unknown) => one as Error & { readonly usd?: number });
+  expect([error!.name, send.mock.calls.length]).toEqual(['AbortError', 1]);
+  expect(error!.usd).toBeGreaterThan(0);
+  expect(error!.usd).toBe(byKey.usd());
+});

@@ -67,14 +67,23 @@ export const namesPlace = (words: string): boolean => /(?:^|[\s"'\u201c\u2018([{
 
 /** What is in the words that go to a model and is not this side's: it goes as it is. `answers`: all that the model wrote so far; `texts`: the files of words. */
 export interface Own { readonly answers: readonly string[]; readonly folders: readonly string[]; readonly texts: readonly { readonly name: string; readonly text: string }[]; readonly wish: string }
+const STAGE = /^# ?stage\s*:/iu;
 type Stretch = readonly [from: number, to: number];
 function* all(words: string, lead: string): Generator<number> { for (let at = words.indexOf(lead); at >= 0; at = words.indexOf(lead, at + 1)) yield at + lead.length; }
 function ownIn(words: string, { answers, texts, wish }: Own): readonly Stretch[] {
   const found: Stretch[] = [], keep = (at: number, text: string): void => { let many = 0; while (many < text.length && words[at + many] === text[many]) many += 1; if (many) found.push([at, at + many]); };
   for (const [lead, text] of [['The wish:\n', wish], ['The wish: ', JSON.stringify(wish)]] as const) for (const at of all(words, lead)) if (words.startsWith(text, at)) keep(at, text);
   for (const { name, text } of texts) for (const at of all(words, `Given: ${name}, in ../given`)) { const from = words.indexOf(':\n', at); if (from >= 0) keep(from + 2, text); }
-  // Code that is sent back is the code that ran. A program can print such a block, too: then it is none that the model wrote.
-  for (const block of words.matchAll(/```python\n([\s\S]*?)\n```/gu)) { const code = block[1]!, at = block.index + '```python\n'.length; if (answers.some((one) => one.includes(code) || one.includes(code.replace(/^.*\n/u, '')))) found.push([at, at + code.length]); }
+  // Code that is sent back is the code that ran: of stages of several answers, and with changes laid in. A program can print such a block, too: then a line of it is none that the model wrote.
+  const written = new Set(answers.flatMap((one) => one.split('\n').map((line) => line.trimEnd()))), isWritten = (line: string): boolean => line.trim() === '' || written.has(line.trimEnd());
+  for (const block of words.matchAll(/```python\n([\s\S]*?)\n```/gu)) {
+    const lines = block[1]!.split('\n');
+    if (!lines.every((line) => isWritten(line) || STAGE.test(line))) continue;
+    let at = block.index + '```python\n'.length, from = at;
+    // The name that this side gave a stage is not the model's.
+    for (const line of lines) { if (!isWritten(line)) { found.push([from, at]); from = at + line.length; } at += line.length + 1; }
+    found.push([from, at]);
+  }
   return found.sort(([a], [b]) => a - b);
 }
 /** All words that go to a model for a program go through here. Tabs stay, for tables and code have them. */
