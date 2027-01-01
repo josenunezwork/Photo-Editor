@@ -35,7 +35,7 @@ const OPEN = "# stage: open it\nimg = cg.open('mug.jpg')\ncut = cg.cutout(img)\n
 const RUN = 'python --run program.py --in photos/mug.jpg --out out/mug';
 
 /** A writer that gives these programs, and eyes that find nothing. */
-const writes = (...programs: readonly string[]): Asker => { let nth = 0; return { asks: 2, trouble: () => null, cost: () => 'It cost nothing.', usd: () => 0, ask: ({ model }) => Promise.resolve({ usd: 0, ms: 1, text: model === 'small' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}' : `\`\`\`python\n${programs[Math.min(nth++, programs.length - 1)]!}\n\`\`\`` }) }; };
+const writes = (...programs: readonly string[]): Asker => { let nth = 0; return { asks: 2, trouble: () => null, cost: () => 'It cost nothing.', usd: () => 0, ask: ({ model }) => Promise.resolve({ usd: 0, ms: 1, text: model === 'small' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "words", "see": "none", "grade": "fine"}]}' : `\`\`\`python\n${programs[Math.min(nth++, programs.length - 1)]!}\n\`\`\`` }) }; };
 const WISH = { is: 'python', given: 'photos/mug.jpg', out: 'out', wish: 'on white', relay: null, redo: null, json: false, way: null, mostUsd: 1, yes: true } as const;
 it.runIf(canTestDesk())('hands over the result that is there when the 20 minutes are over, says so, and ends as a stopped run', async () => {
   const over = new AbortController(), real = AbortSignal.timeout.bind(AbortSignal), loads = vi.spyOn(WRITERS, 'webp'), clock = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => (ms === 20 * 60_000 ? over.signal : real(ms))), wrote = writes(`${OPEN}\n${SAVE}`);

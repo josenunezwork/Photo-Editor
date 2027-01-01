@@ -75,11 +75,12 @@ export async function askLook({ front, given: path, outDir }: Extract<Asked, { i
         const first = await foundFirst({ files: given.names, front, photo: (name) => Promise.resolve(photos.get(name) ?? null), things: (photo, stop) => findKeepable(photo, tools.cutout, stop), signal });
         for (const [n, name] of given.names.entries()) {
           if (before(name)) continue;
-          const photo = photos.get(name)!, shown = behind.get(seen.pictures[n]!.jpeg)!, seenFile = free(`${base(name)}.seen.jpg`);
+          // Cut before anything of the photo is written: a look that is stopped leaves no half of itself behind.
+          const photo = photos.get(name)!, whole = await tools.cutout(photo, signal).catch((error: unknown) => { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return null; });
+          const shown = behind.get(seen.pictures[n]!.jpeg)!, seenFile = free(`${base(name)}.seen.jpg`);
           await saveHandImage(join(out, seenFile), shown.width, shown.height, shown.data, { quality: 90 });
           let found: LookFile['found'] = null;
           if (first && given.names.length === 1) { const file = free(`${base(name)}.found.jpg`); await saveHandImage(join(out, file), first.sheet.width, first.sheet.height, first.sheet.data, { quality: 90 }); found = { file, told: first.words }; }
-          const whole = await tools.cutout(photo, signal).catch((error: unknown) => { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return null; });
           const gist = gistOf(name, photo, whole && ((small) => coverAt({ width: photo.width, height: photo.height, alpha: whole }, small))), { copy: _copy, name: _name, ...measured } = gist, { file: _file, ...own } = ownOf(gist, front);
           writeFileSync(fileOf(name), `${JSON.stringify({ is: 'creative-gates-look', version: 1, name, print: prints.get(name)!, front, seen: { file: seenFile, width: shown.width, height: shown.height }, found, own, measured } satisfies LookFile, null, 1)}\n`, { flag: 'wx' });
         }

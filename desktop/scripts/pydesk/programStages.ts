@@ -73,6 +73,9 @@ export function stageIn(answer: string, before: ProgramStage, asked: StageAsked 
   return code === null || code === 'unfit' ? null : { title: before.title, code: LINE.test(code) || !isNamedStage(before) ? code : `# stage: ${before.title}\n${code}` };
 }
 
+/** The names that a stage gives something outside of a function. They are gone with it when it crashes. */
+export const namesSetIn = (code: string): readonly string[] => [...new Set([...code.replace(ASIDE, "''").matchAll(GIVEN)].filter(([line]) => !/^[ \t]/u.test(line)).flatMap(([, own, values]) => own ?? wordsIn(values!)))];
+
 /** The names that a stage gives something and that a later stage writes. */
 export function namesUsedLater(program: readonly ProgramStage[], at: number): readonly string[] {
   const names = new Set([...program[at]!.code.matchAll(GIVEN)].flatMap(([, own, values]) => own ?? values!.split(',').map((one) => one.trim()))), later = new Set(program.slice(at + 1).flatMap(({ code }) => code.match(/[A-Za-z_]\w*/gu) ?? []));
