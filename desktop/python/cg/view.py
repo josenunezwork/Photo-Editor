@@ -112,6 +112,6 @@ def from_view(img, box):
     except (TypeError, ValueError):
         raise WrongCall(f'box must be (x0, y0, x1, y1) in thousandths, not {box!r}.') from None
     # One thousandth is no place: whoever gives such numbers means shares of 1.
-    if not (0 <= x0 < x1 <= 1000 and 0 <= y0 < y1 <= 1000) or max(x1, y1) <= 1:
+    if not (0 <= x0 < x1 <= 1000 and 0 <= y0 < y1 <= 1000) or min(x1 - x0, y1 - y0) <= 1:
         raise WrongCall(f'box must be (x0, y0, x1, y1) in thousandths of the picture, each from 0 to 1000, not {box!r}. A place in pixels is used as it is.')
     return place((x0 * width / 1000, y0 * height / 1000, x1 * width / 1000, y1 * height / 1000), (height, width))
