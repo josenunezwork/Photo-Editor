@@ -15,16 +15,16 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 vi.mock('electron', () => ({ safeStorage: {} }));
 
 import { writeAskWay } from '../../../scripts/claudeKey/askWayChoice';
+import { LOOK_PAGES } from '../../../scripts/deskHost/deskQuestion';
 import { saveHandImage } from '../../../scripts/hand/io';
 import type { AnyDeskRow, DeskJob, DesktopAccountCli } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { buildDeskHost } from '../../scripts/buildDeskHost.mjs';
 import { canTestDesk } from '../../scripts/pydesk/lockedPython';
-import { EYE_PAGES } from '../../scripts/pydesk/resultEye';
 import { createRoute, type AppWindowLike, type DesktopSection } from '../ipcRouter';
 import { createSection, deskModelsFor, type DeskBundle } from './desk';
 import { createKeyStore, type SafeStorageLike } from './keys';
 
-const ROOT = resolve(import.meta.dirname, '../../..'), KEY = 'sk-ant-test-made-up-0000', PAGE = EYE_PAGES[0]!;
+const ROOT = resolve(import.meta.dirname, '../../..'), KEY = 'sk-ant-test-made-up-0000', PAGE = LOOK_PAGES[0]!;
 const safeStorage: SafeStorageLike = { isEncryptionAvailable: () => true, encryptString: (plain) => Buffer.from(plain, 'utf8').map((byte) => byte ^ 0x5a) as Buffer, decryptString: (hidden) => Buffer.from(hidden.map((byte) => byte ^ 0x5a)).toString('utf8') };
 /** `cutout` holds up the whole host, as a tool that works on a large picture does. */
 const STUBS = `export const deskTools = () => ({ name: 'stubs', close: () => undefined, find: () => new Promise(() => undefined), cutout: () => { for (const end = Date.now() + 2500; Date.now() < end;); return Promise.reject(new Error('Too late.')); } });`;

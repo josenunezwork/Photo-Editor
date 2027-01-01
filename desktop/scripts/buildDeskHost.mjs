@@ -1,5 +1,5 @@
 // Builds the desk host that ships inside the desktop app: one esbuild ESM bundle of `scripts/deskHost/host.ts`, and beside it,
-// laid out as in the repo, the files it reads at run time: the Python of the desk and the fill. Each source finds its files from
+// laid out as in the repo, the files it reads at run time: the Python of the desk, the fill, and what reads and packs pictures anew. Each source finds its files from
 // where it lies in the repo, so the bundle turns its address to the copied place (`atItsPlace` in buildBatch.mjs).
 //
 // The command line's tools stand on a few modules that only a shell has. Those are answered here. The build fails when the bundle
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import { atItsPlace } from './buildBatch.mjs';
 import { importWarnings, isHoldoutPath } from './buildEngine.mjs';
+import { layPacker } from './packDeskPython.mjs';
 
 export const DESK_HOST_ENTRY = 'scripts/deskHost/host.ts';
 export const DESK_HOST_OUT = '.tmp/desktop-deskhost';
@@ -19,13 +20,16 @@ export const DESK_HOST_OUT = '.tmp/desktop-deskhost';
 export const DESK_HOST_BUNDLE = 'bundle/host.mjs';
 /** Beside the host lies what the app's main side runs in a thread: the check of each question for Claude. */
 const QUESTION_ENTRY = 'scripts/deskHost/questionWorker.ts', QUESTION_BUNDLE = 'bundle/question.mjs';
-const PYTHON = 'desktop/python', OPENED = ['native/fill-wasm/fill.wasm'];
+const PYTHON = 'desktop/python', OPENED = ['native/fill-wasm/fill.wasm', 'native/colour-wasm/colour.wasm', 'native/jpeg-wasm/jpeg_encoder.wasm'];
 const TOOLS = 'desktop/scripts/askHarness/pyDeskTools.ts', TOOLS_NAME = 'desktop/scripts/askHarness/pyDeskToolsName.ts', LIMITS = 'scripts/deskHost/jobLimits.ts';
 /** Modules of a shell, and what stands for them: no Electron is started for words, and no photo is opened by our own decoders. */
 const ANSWERED = {
   'desktop/scripts/askHarness/boxPort.ts': "export const openBox = () => Promise.reject(new Error('The desk host has no box for words yet.'));",
   'desktop/scripts/askHarness/wishFolder.ts': 'export const factsOf = () => null;',
+  'scripts/cli/loopbackEgress.ts': "const no = () => { throw new Error('The desk host opens no browser.'); }; export const loopbackOnlyProxy = no, startEgressSink = no;",
 };
+/** The batch's way to read a few rare pictures in a browser. Here such a picture is one that cannot be read. */
+const BROWSER_WAY = 'scripts/marketplaceBatch/decode.ts', NO_BROWSER = "const no = () => { throw new Error('The desk host opens no browser.'); }; export const chromium = new Proxy({}, { get: no }), createServer = no;";
 const NETWORK = /^(?:node:)?(?:net|tls|http|https|http2|dgram|dns|dns\/promises|inspector|inspector\/promises|electron)$/u;
 const BANNER = `import{createRequire as __batchRequire}from'node:module';import{dirname as __batchDirname}from'node:path';import{fileURLToPath as __batchPath}from'node:url';const require=__batchRequire(import.meta.url);const __batchUrl=file=>new URL('../'+file,import.meta.url).href,__batchDir=file=>__batchDirname(__batchPath(__batchUrl(file)));`;
 
@@ -38,6 +42,8 @@ async function toolsName(build, root) {
 
 function hostPlugin(root, answered) {
   return { name: 'desk-host', setup(builder) {
+    builder.onResolve({ filter: /^(?:@playwright\/|node:)/ }, ({ importer, path }) => (importer === nodePath.join(root, BROWSER_WAY) && (NETWORK.test(path) || path.startsWith('@')) ? { path, namespace: 'no-browser' } : undefined));
+    builder.onLoad({ filter: /./, namespace: 'no-browser' }, () => ({ contents: NO_BROWSER, loader: 'js' }));
     builder.onLoad({ filter: /\.(?:ts|mjs)$/ }, (args) => {
       const file = nodePath.relative(root, args.path).split(nodePath.sep).join('/');
       if (Object.hasOwn(answered, file)) return { contents: answered[file], loader: 'js' };
@@ -76,6 +82,7 @@ export async function buildDeskHost({ root, out = nodePath.join(root, DESK_HOST_
     copyFileSync(nodePath.join(root, path), to);
     copied += statSync(to).size;
   }
+  layPacker(nodePath.join(out, PYTHON));
   return { bundle, question: nodePath.join(out, QUESTION_BUNDLE), outside, files: python.length + OPENED.length, bytes: statSync(bundle).size, copied };
 }
 

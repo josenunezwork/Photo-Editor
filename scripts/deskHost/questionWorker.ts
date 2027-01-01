@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { parentPort } from 'node:worker_threads';
 
 import { deskGuide } from '../../desktop/scripts/pydesk/deskGuide';
-import { EYE_PAGES } from '../../desktop/scripts/pydesk/resultEye';
+import { LOOK_PAGES } from '../../desktop/scripts/pydesk/deskPages';
 import { readyQuestion, type AskedFor, type ReadyQuestion } from './deskQuestion';
 import type { SentQuestion } from './hostWire';
 
@@ -19,7 +19,7 @@ export type Checked = { readonly ready: ReadyQuestion } | { readonly refused: re
 let guide: Promise<string> | null = null;
 const listIn = (folder: string, name: string): { readonly name: string; readonly words: string } => { const path = join(folder, name); if (!lstatSync(path).isFile()) throw new Error('A list is no file.'); return { name, words: readFileSync(path, 'utf8') }; };
 async function check({ asked, handed, question, texts }: ToCheck): Promise<Checked> {
-  const instructions = EYE_PAGES.includes(question.page) ? EYE_PAGES : [await (guide ??= deskGuide())], ready = readyQuestion(question, { ...asked, lists: texts.map((name) => listIn(handed, name)) }, instructions);
+  const instructions = LOOK_PAGES.includes(question.page) ? LOOK_PAGES : [await (guide ??= deskGuide())], ready = readyQuestion(question, { ...asked, lists: texts.map((name) => listIn(handed, name)) }, instructions);
   return 'refused' in ready ? ready : { ready };
 }
 parentPort!.on('message', (one: ToCheck) => { void check(one).catch((error: unknown): Checked => ({ broken: error instanceof Error ? error.message : String(error) })).then((said) => { parentPort!.postMessage(said); }); });

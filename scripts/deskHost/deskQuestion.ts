@@ -7,6 +7,8 @@ import type { DeskSending } from '@/lib/automation/askDesk/deskSends';
 
 import type { SentQuestion } from './hostWire';
 
+export { LOOK_PAGES } from '../../desktop/scripts/pydesk/deskPages';
+
 /** What the person handed over with the wish. */
 export interface AskedFor extends Pick<DeskSending, 'places'> { readonly wish: string; readonly photos: readonly string[]; readonly lists: readonly { readonly name: string; readonly words: string }[] }
 /** `words` names each picture on a line of its own, `[picture 1]`, as a question with a key does (askChain/inOrder.ts). */

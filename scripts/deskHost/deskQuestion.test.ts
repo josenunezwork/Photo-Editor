@@ -8,7 +8,8 @@ import { expect, it } from 'vitest';
 import { deskGuide } from '../../desktop/scripts/pydesk/deskGuide';
 import { canTestDesk, deskEnv } from '../../desktop/scripts/pydesk/lockedPython';
 import { goInOneGo } from '../../desktop/scripts/pydesk/oneGo';
-import { EYE_PAGES, type Question } from '../../desktop/scripts/pydesk/resultEye';
+import { LOOK_PAGES } from '../../desktop/scripts/pydesk/deskPages';
+import type { Question } from '../../desktop/scripts/pydesk/resultEye';
 import { readyQuestion, type AskedFor } from './deskQuestion';
 import type { SentQuestion } from './hostWire';
 
@@ -50,7 +51,7 @@ it.runIf(canTestDesk())('every question of a real run may go: the program, a loo
     await goInOneGo({ wish, photos: [photo], texts: [list], folder, redoFor: 'look', signal: new AbortController().signal, tools: { name: 'none', close: () => undefined, find: () => Promise.reject(new Error('No.')), cutout: () => Promise.reject(new Error('No.')) }, ask: (one) => { all.push(one); const isFirstLook = one.about === 'look' && all.filter(({ about }) => about === 'look').length <= 2; return Promise.resolve({ text: isFirstLook ? PALE : answers[one.about], usd: 0 }); } });
     const guide = await deskGuide(), jpegOf = (path: string): Uint8Array => new Uint8Array(readFileSync(path));
     for (const { said, ...one } of all) {
-      const sent = readyQuestion({ ...one, said: said.map((part) => (typeof part === 'string' ? part : { jpeg: jpegOf(part.jpeg) })) }, { wish, photos: ['cup.png'], lists: [{ name: 'prices.csv', words: LIST }], places: [homedir(), home] }, [guide, ...EYE_PAGES]);
+      const sent = readyQuestion({ ...one, said: said.map((part) => (typeof part === 'string' ? part : { jpeg: jpegOf(part.jpeg) })) }, { wish, photos: ['cup.png'], lists: [{ name: 'prices.csv', words: LIST }], places: [homedir(), home] }, [guide, ...LOOK_PAGES]);
       expect(sent, one.about).toMatchObject({ page: one.page });
     }
     expect(new Set(all.map(({ about }) => about))).toEqual(new Set(Object.keys(answers)));

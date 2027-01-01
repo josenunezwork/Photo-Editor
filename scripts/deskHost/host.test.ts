@@ -34,14 +34,8 @@ const ENDLESS = "# stage: wait\nopen('begun', 'w').close()\nwhile True: pass";
 
 /** A row as it lies in the file: what its kind is, is asked field by field. */
 type Row = Readonly<Record<string, unknown>>;
-/** It speaks for the desk over the desk's own channel, and says that the stage left something under a name of 3.9 million letters. */
-const FORGED = `import io, json, os
-from PIL import Image
-b = io.BytesIO(); Image.new('RGB', (20, 20)).save(b, 'JPEG'); b = b.getvalue()
-rest = memoryview(json.dumps({'is': 'left', 'names': [], 'name': 'N' * 3900000, 'width': 20, 'height': 20, 'bytes': [len(b)]}).encode() + b'\\n' + b + json.dumps({'is': 'done', 'why': None}).encode() + b'\\n')
-while rest: rest = rest[os.write(4, rest):]
-# stage: wait
-while True: pass`;
+/** Its note takes more bytes than a row may have in the host with small limits. */
+const WORDY = "cg.finish(cg.open('cup.jpg'), '\u754c' * 1900)";
 interface Started { readonly child: ChildProcess; readonly door: DeskHostDoor; readonly rows: Map<string, AnyDeskRow[]>; readonly beside: () => string; readonly gone: Promise<number | null> }
 
 describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () => {
@@ -51,7 +45,7 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     const root = resolve(import.meta.dirname, '../..');
     ({ bundle: shipped, outside } = await buildDeskHost({ root, out: join(home, 'shipped') }));
     ({ bundle: stubbed } = await buildDeskHost({ root, out: join(home, 'stubbed'), tools: STUBS }));
-    ({ bundle: small } = await buildDeskHost({ root, out: join(home, 'small'), tools: STUBS, limits: readFileSync(join(root, 'scripts/deskHost/jobLimits.ts'), 'utf8').replace('180_000', '4_000').replace('6000', '700') }));
+    ({ bundle: small } = await buildDeskHost({ root, out: join(home, 'small'), tools: STUBS, limits: readFileSync(join(root, 'scripts/deskHost/jobLimits.ts'), 'utf8').replace('180_000', '4_000').replace('6000', '700').replace('row: MB', 'row: 3_000') }));
   }, 120_000);
   afterEach(async () => { for (const { child, gone } of open) { child.kill('SIGKILL'); await gone; } open = []; });
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
@@ -139,6 +133,11 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     expect(rows.filter(({ is }) => is === 'tool').map(({ tool, went }) => [tool, went])).toEqual([['cutout', 'begun'], ['cutout', 'done'], ['recolor', 'begun'], ['recolor', 'done']]);
     expect(rows.at(-1)).toMatchObject({ is: 'ended', tools: ['cutout', 'recolor'] });
     expect((JSON.parse(readFileSync(join(home, 'real', job.id, 'cells/001.json'), 'utf8')) as { readonly printed: string }).printed).toContain('(15, 10, 45, 30)\n');
+    // Each kind is written anew by what lies beside the bundle, and as small as a file for the web is: packed step by step, which nothing else here does.
+    const kinds = program("img = cg.open('cup.jpg')[..., :3]\nfor name in ('a.jpg', 'a.webp', 'a.png', 'a.tif'): cg.save(img, name)\ncg.finish(['a.jpg', 'a.webp', 'a.png', 'a.tif'])");
+    await begin(host, kinds);
+    const all = await read(host, kinds), files = all.at(-1)!.files as readonly { readonly file: string; readonly name: string }[], jpeg = readFileSync(join(home, 'real', kinds.id, files[0]!.file));
+    expect([files.map(({ name }) => name), all.filter(({ why }) => String(why).startsWith('Not handed over')), jpeg.includes(Buffer.from([0xff, 0xc2]))]).toEqual([['a.jpg', 'a.webp', 'a.png', 'a.tif'], [], true]);
   });
 
   it('says so when its Python is killed in the middle, ends that job, and does the next', async () => {
@@ -230,7 +229,7 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     await ended('a fault', program('missing'), { ...trouble, why: expect.stringContaining('NameError') as string });
     await ended('time', program('while True: pass'), { is: 'stopped', by: 'limit', why: expect.stringContaining('seconds') as string });
     await ended('memory', program('much = np.ones(2 ** 30, np.uint8)\nwhile True: pass'), { is: 'stopped', by: 'limit', why: expect.stringContaining('MB of memory') as string });
-    await ended('told too much', program(FORGED), { is: 'stopped', by: 'limit', why: expect.stringContaining('told more') as string });
+    await ended('told too much', program(WORDY), { is: 'stopped', by: 'limit', why: expect.stringContaining('told more') as string });
     const killed = program(ENDLESS), stopped = program(ENDLESS), measured = program(GOOD), full = program(ENDLESS);
     await ended('its Python killed', killed, trouble, async () => { process.kill(await inLoop(one, 'ways', killed), 'SIGKILL'); });
     await ended('Stop', stopped, person, async () => { await inLoop(one, 'ways', stopped); expect(await one.door.call('stop', { id: stopped.id })).toMatchObject({ ok: true }); });
