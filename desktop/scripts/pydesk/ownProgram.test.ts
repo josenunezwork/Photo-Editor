@@ -27,6 +27,7 @@ print(0)`);
   const request = () => {
     const folder = mkdtempSync(join(home, 'request-')), made: string[] = [], given = [join(folder, 'cup.png')];
     copyFileSync(join(home, 'cup.png'), given[0]!);
+    // Besides the program's own, whoever measures a result has the thing of its photo cut out, once.
     const tools: DeskTools = {
       name: 'counting', close: () => undefined, find: () => Promise.reject(new Error('Not asked here.')),
       cutout: ({ height, width }) => { made.push('cutout'); return Promise.resolve({ value: { box: THING, sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => { const x = p % width, y = Math.floor(p / width); return x >= THING[0] && x < THING[2] && y >= THING[1] && y < THING[3] ? 255 : 0; })] }); },
@@ -82,12 +83,12 @@ print(0)`);
     const over = await run(whole(ONE, `${TWO}\nwhile True: pass`, THREE), { ms: 300 });
     expect([over.ran, over.stages.at(-1)!.stopped, over.end.end]).toEqual([[2], 'time', 'stopped']);
     const { end, ran } = await run(whole(ONE, TWO, THREE.replace('red,', 'img,')));
-    expect([ran, python(`print(json.dumps(Image.open('${join(end.made!.folder, 'result.png')}').getpixel((5, 40))))`), made]).toEqual([[2, 3], [250, 250, 250, 255], ['cutout']]);
+    expect([ran, python(`print(json.dumps(Image.open('${join(end.made!.folder, 'result.png')}').getpixel((5, 40))))`), made]).toEqual([[2, 3], [250, 250, 250, 255], ['cutout', 'cutout']]);
   });
 
   it('names the line of the file and the reason, with the help of the function that was called wrongly', async () => {
     const { run } = request(), wrong = async (...stages: readonly string[]): Promise<string> => (await run(whole(...stages))).stages.at(-1)!.trouble!;
-    expect(await wrong(ONE, `${TWO}\ncg.lay(cut)`)).toMatch(/^line 14 of program\.py: cg\.lay\(cut\)\ncg\.lay: missing a required argument: 'ground'\ncg\.lay\(cut, ground\) -> (?:.*\n){4}/u);
+    expect(await wrong(ONE, `${TWO}\ncg.lay(cut)`)).toMatch(/^line 14 of program\.py: cg\.lay\(cut\)\ncg\.lay: missing a required argument: 'ground'\ncg\.lay\(cut, ground, at=None, scale=1\) -> (?:.*\n){4}/u);
     // In a function of an earlier stage, which was not run again.
     expect(await wrong(ONE, "# stage 2: shade it\nshade('x')")).toMatch(/^line 10 of program\.py: shade\('x'\)\nin shade, line 7 of program\.py: return np\.full_like\(img, by\)\nValueError: /u);
     expect(await wrong(ONE, '# stage: broken\nfor one in (1, 2)\n    pass')).toMatch(/File "program\.py", line 10\n[\s\S]*SyntaxError: expected ':'/u);
@@ -116,7 +117,7 @@ print(0)`);
     const { folder, given, made, run, tools } = request(), desk = join(folder, 'desk'), program = [{ title: 'open it', code: ONE }, { title: 'save', code: "# stage: save\ncg.save(img, 'side.png')\ncg.finish(img[:40], 'All.')" }];
     await run(whole(ONE, "# stage: save\ncg.save(img[:9], 'side.png'); cg.save(img, 'other.png')\ncg.finish(img[:40], 'All.')"));
     const { beside, files } = await handedBy({ folder: desk, given, tools, signal: never }, { program, files: [join(desk, 'tries/try-1/result.png')], note: 'All.', isStraight: false });
-    expect([files.map(({ path }) => path), beside.map(({ name, path }) => [name, python(`print(Image.open('${path}').height)`)]), made]).toEqual([[join(desk, 'tries/try-1/result.png')], [['side.png', 80]], ['cutout']]);
+    expect([files.map(({ path }) => path), beside.map(({ name, path }) => [name, python(`print(Image.open('${path}').height)`)]), made]).toEqual([[join(desk, 'tries/try-1/result.png')], [['side.png', 80]], ['cutout', 'cutout']]);
   });
 
   it('ends at Stop while its result is measured, too', async () => {

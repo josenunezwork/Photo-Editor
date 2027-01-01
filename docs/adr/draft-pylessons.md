@@ -20,7 +20,8 @@ was written again. The look at the end read sizes off a ruler, doubted what a pi
 - A sign is never held against a result by itself, and no size is told of a thing whose photo is not known: its shadow might be counted in.
 
 **What was decided on the way.**
-- "Nearer than 3 %" counts against the side that runs to that edge, so at the foot of a tall page against its height.
+- "Nearer than 3 %" counts against the height at the top and the foot of a picture, and against the shorter side at its left and right. Counted against the shorter side everywhere, it missed each of the three logos
+  on tall pages that it was made for; counted against the width of wide sheets, it spoke four times without need.
 - Two boxes may overlap at a corner where neither thing is: both must have pixels there.
 - The first picture that a stage left is held against the given photo of the same size. Where there is none, that stage made the place.
 

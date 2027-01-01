@@ -253,7 +253,7 @@ say(ok=[good.ok, part.ok, left.ok, cg.clear(bowl, thing).ok], why=[good.why, par
     const calls: readonly (readonly [string, string, string])[] = [
       ["cg.recolor(bowl, thing, 'no color')", 'color must be', 'Outside the mask nothing changes'],
       ["cg.recolor(bowl, thing[:9], 'red')", 'as large as the picture', 'Outside the mask nothing changes'],
-      ['cg.match(bowl, bowl)', 'the same picture', 'in the light and the tint'],
+      ['cg.match(bowl, bowl)', 'the same picture', 'in the light and tint'],
       ['cg.relight(bowl, by=3)', 'by must be', 'white in truth'],
       ["cg.shadow(bowl, thing, 'under')", 'kind must be one of', 'a new cast one'],
       ['cg.clear(bowl, thing * 0)', 'mask is empty', 'the ground is uneven'],

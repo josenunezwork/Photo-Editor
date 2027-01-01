@@ -121,14 +121,15 @@ def _cut_off(seen):
 
 
 def _near_edge(seen):
-    """Words or a mark with hardly any air. What touches the edge may be meant to run over it."""
+    """Words or a mark with hardly any air, counted against the height at the top and the foot, and against the shorter side at the left and the right. What touches the edge may be meant to run over it."""
     height, width = seen.img.shape[:2]
+    beside = min(height, width)
     faults = []
     for one in seen.parts:
         x0, y0, x1, y1 = one.box
-        share, air, side = min((by / of, by, side) for by, of, side in zip((x0, y0, width - x1, height - y1), (width, height) * 2, SIDES))
+        share, air, side = min((by / of, by, side) for by, of, side in zip((x0, y0, width - x1, height - y1), (beside, height) * 2, SIDES))
         if one.kind == 'mark' and not any(standing.touches(one.box, (height, width))) and share < NEAR_EDGE and (x1 - x0) * (y1 - y0) < LARGEST_MARK * height * width:
-            faults.append(check.Fault('near edge', f'Words or a mark at {_at(one.box)} stand only {air} pixels from the {side} edge, {share:.1%} of the picture.', one.box))
+            faults.append(check.Fault('near edge', f'Words or a mark at {_at(one.box)} stand only {air} pixels from the {side} edge, {share:.1%} of its {"height" if side in ("top", "bottom") else "shorter side"}.', one.box))
     return check.Result(not faults, '', {}, tuple(faults))
 
 

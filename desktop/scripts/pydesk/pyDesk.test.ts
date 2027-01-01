@@ -332,7 +332,7 @@ for tool, args, pictures in (('unknown', {'by': 1}, [one, two]), ('toString', {'
 
   it('answers a wrong call with the help of that function', async () => {
     const one = await desk(), { why } = await one.run('cg.cutout(np.zeros((4, 4, 2)))');
-    expect(why).toMatch(/line 1 of cell 1.*cg\.cutout: img must be a picture.*It has \.box/su);
+    expect(why).toMatch(/line 1 of cell 1.*cg\.cutout: img must be a picture.*It has \.ok/su);
     expect((await one.run('cg.show()')).why).toContain('at=(x0, y0, x1, y1)');
   });
 
