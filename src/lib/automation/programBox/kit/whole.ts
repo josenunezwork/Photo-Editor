@@ -1,5 +1,5 @@
 /** Guards against placing a cut-off thing free in the open where the flat edge of its source photo would show. */
-import type { ProgramBoxPlace, ProgramBoxVariant } from '@/lib/automation/programBox/programBox';
+import type { ProgramBoxAnew, ProgramBoxLaid, ProgramBoxVariant } from '@/lib/automation/programBox/programBox';
 
 import type { Box, Picture } from './pictures';
 import { rememberStood } from './standing';
@@ -22,7 +22,8 @@ const shadows = new WeakSet<Picture>();
 const cutOffByLayer = new WeakMap<object, readonly string[]>();
 const shadowLayers = new WeakSet<object>();
 const added = new WeakSet<object>();
-const laid = new WeakMap<Picture, readonly ProgramBoxPlace[]>();
+const laid = new WeakMap<Picture, readonly ProgramBoxLaid[]>();
+const setAs = new WeakMap<object, ProgramBoxAnew>();
 
 /** Marks a generated shadow picture so it never counts as a backing photo that hides a cut-off edge. */
 export function markShadow<T extends Picture>(picture: T): T {
@@ -30,11 +31,17 @@ export function markShadow<T extends Picture>(picture: T): T {
   return picture;
 }
 
+/** Says of a cut-out how it was set on its new ground: a finished picture remembers it with the place. */
+export function markAnew<T extends Picture>(picture: T, anew: ProgramBoxAnew): T { setAs.set(picture, anew); return picture; }
+
 /** Records a picture's cut-off sides and shadow role on the layer that holds it. */
 export function rememberLayer<T extends object>(layer: T, picture: Picture & { readonly cutOff?: readonly string[] }): T {
   added.add(layer);
   if (picture.cutOff?.length) cutOffByLayer.set(layer, [...picture.cutOff]);
   else cutOffByLayer.delete(layer);
+  const anew = setAs.get(picture);
+  if (anew) setAs.set(layer, anew);
+  else setAs.delete(layer);
   if (shadows.has(picture)) shadowLayers.add(layer);
   else shadowLayers.delete(layer);
   return rememberStood(layer, picture);
@@ -47,10 +54,15 @@ export function rememberLaid(picture: Picture, layers: readonly PlacedLayer[]): 
   const { height, width } = picture, places = layers.flatMap((layer) => {
     if (layer.inside || !layer.shown || !added.has(layer) || shadowLayers.has(layer)) return [];
     const left = Math.max(0, layer.left), top = Math.max(0, layer.top), right = Math.min(width, layer.left + layer.width), bottom = Math.min(height, layer.top + layer.height);
-    return right <= left || bottom <= top || (right - left > width * GROUND && bottom - top > height * GROUND) ? [] : [{ left, top, right, bottom }];
+    return right <= left || bottom <= top || (right - left > width * GROUND && bottom - top > height * GROUND) ? [] : [{ left, top, right, bottom, ...(setAs.has(layer) ? { anew: setAs.get(layer)! } : {}) }];
   });
   if (places.length) laid.set(picture, places);
   return picture;
+}
+/** The next step of a line made this picture out of that one: what was set anew there is so still. */
+export function carryAnew(from: Picture, to: Picture): void {
+  const set = from === to ? [] : (laid.get(from) ?? []).filter(({ anew }) => anew), there = laid.get(to) ?? [];
+  if (set.length && from.width === to.width && from.height === to.height && !there.some(({ anew }) => anew)) laid.set(to, [...there, ...set]);
 }
 const paper = new WeakMap<Picture, number>();
 /** Pixels for each inch of paper, for this very picture: one that is made smaller or cut out of it has none. */
@@ -64,7 +76,7 @@ export function rememberVariant(picture: Picture, of: string, places: readonly B
   return picture;
 }
 export const variantOf = (picture: Picture | undefined): { readonly variant?: ProgramBoxVariant } => { const variant = picture && variants.get(picture); return variant ? { variant } : {}; };
-export const laidOn = (picture: Picture): { readonly laid?: readonly ProgramBoxPlace[] } => { const places = laid.get(picture); return places ? { laid: places } : {}; };
+export const laidOn = (picture: Picture): { readonly laid?: readonly ProgramBoxLaid[] } => { const places = laid.get(picture); return places ? { laid: places } : {}; };
 
 /** Tight [left, top, right, bottom] bounds of solid pixels in canvas coordinates, or null when nothing is solid. */
 function solidEnds(picture: Picture): readonly [number, number, number, number] | null {
