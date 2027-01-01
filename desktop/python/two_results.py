@@ -70,11 +70,15 @@ def given(names):
 
 
 def _layers(name):
+    """The size of a layered file, how many layers it has, and the first of them: name, whether it is text, and how it looks alone, small."""
     from psd_tools import PSDImage
     file = PSDImage.open(name if os.path.isfile(name) else os.path.join('..', 'given', name))
-    layers = [one for one in file.descendants() if not one.is_group()]
-    drawn = [one.composite(viewport=file.viewbox) if one.width and one.height else None for one in layers[:MOST_LAYERS]]
-    return file.size, len(layers), [(one.name, one.kind == 'type', None if img is None else img.convert('RGBA')) for one, img in zip(layers, drawn)]
+    layers, by, out = [one for one in file.descendants() if not one.is_group()], CELL / max(file.size), []
+    for one in layers[:MOST_LAYERS]:
+        # Made small at once: all of a printed page in full would fill the memory.
+        drawn = one.composite(viewport=file.viewbox).convert('RGBA').resize((round(file.width * by), round(file.height * by)), Image.Resampling.LANCZOS) if one.width and one.height else None
+        out.append((one.name, one.kind == 'type', drawn))
+    return file.size, len(layers), out
 
 
 def _layer_page(size, layers):
@@ -84,11 +88,10 @@ def _layer_page(size, layers):
     page = Image.new('RGB', (across * (width + 10), -(-len(layers) // across) * (height + 30)), (255, 255, 255))
     draw, font, (ys, xs) = ImageDraw.Draw(page), ImageFont.load_default(15), np.mgrid[0:height, 0:width]
     squares = Image.fromarray(np.where((xs // 9 + ys // 9) % 2, 205, 245).astype(np.uint8)).convert('RGB')
-    for n, (name, _, img) in enumerate(layers):
+    for n, (name, _, drawn) in enumerate(layers):
         left, top, cell = n % across * (width + 10), n // across * (height + 30), squares.copy()
-        if img is not None:
-            img = img.resize((width, height), Image.Resampling.LANCZOS)
-            cell.paste(img, mask=img.getchannel('A'))
+        if drawn is not None:
+            cell.paste(drawn, mask=drawn.getchannel('A'))
         draw.text((left + 3, top + 5), f'{n + 1} {name[:30]}', (0, 0, 0), font)
         page.paste(cell, (left, top + 28))
     return page

@@ -29,7 +29,7 @@ type Which = 0 | 1;
 /** One look at both. `faults`: how heavy those are that it counted in each. */
 interface Look { readonly better: Which; readonly faults: readonly [number, number]; readonly why: string }
 
-const NAMES = ['first', 'second'] as const, MEMORY_FOR_TWO = 16 * 2 ** 30, MOST_TEXT = 3000, WEIGHTS: Readonly<Record<string, number>> = { small: 1, wrong: 3 };
+const NAMES = ['first', 'second'] as const, MEMORY_FOR_TWO = 32 * 2 ** 30, MOST_TEXT = 3000, WEIGHTS: Readonly<Record<string, number>> = { small: 1, wrong: 3 };
 const PAGE = `Two programs, each on its own, made a result for the same wish from the same given photos. You made neither. You say which of the two the owner of a small shop should get, who is strict and wants to use it today.
 
 Take the wish apart into its parts: every thing, number, color, place, size, shape, format and manner that it names. Grade each part for both results:

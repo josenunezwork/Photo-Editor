@@ -6,7 +6,7 @@ It adds to [a wish in one go](draft-pyonego.md).
 **Why.** Opus writes a right program for 7 of 12 hard wishes, and not for the same 7 each time. Over four rounds the better of any two tries was right for 9.2 of 12 on average. That is worth something only if something can say which one it is.
 
 **What may now happen.**
-- `goTwice` (`desktop/scripts/pydesk/twoTries.ts`) takes what `goInOneGo` takes. Two programs are written, run and checked side by side, each in its own folder.
+- `goTwice` (`desktop/scripts/pydesk/twoTries.ts`) takes what `goInOneGo` takes. Two programs are written, run and checked side by side, each in its own folder. On a Mac with less than 32 GB they go one after the other.
 - Then the model that writes looks at both results next to each other, against the wish, in both orders. It is shown both whole, what code counts of each (files, layers, sizes, free room, what is cut off), and up to six places where the two differ most, enlarged beside the same place of the given photo.
   `desktop/python/two_results.py` makes these views in a desk of its own, in which no program of a model runs.
 - Where both looks agree, that one is kept. Where they do not, the one with fewer faults in both looks; where that tells nothing, the one that nothing was found against.
@@ -22,9 +22,12 @@ It adds to [a wish in one go](draft-pyonego.md).
 | Opus, two looks | 35 (8.1 of 10) | 12 | 23 | 8 s |
 | Sonnet, two looks | 32 (7.4) | 12 | 20 | 19 s, on a busy Mac |
 | Haiku, one look | 28 (6.5) | 9 | 19 | 20 s, on a busy Mac |
-| Code alone | 24 (5.5) | 6.5 | 17 | – |
+| Code alone | 23.5 (5.5) | 6.5 | 17 | – |
 
 By kind, Opus took the right one over the wrong one in 13 of 13, over the nearly right one in 13 of 17, and the nearly right one over the wrong one in 9 of 13. On the eight wishes it was tuned on it was right for all 25 pairs of Opus.
+
+**What it costs.** Nothing on a Claude plan. Laying both side by side and looking at them took 7 and 11 s. One wish was done live, a printed page at 300 dpi with a layered file, one try after the other on a busy Mac: the tries took 180 and 171 s, so that two side by side are about 23 s more than one.
+One such try held up to 10 GB with the app's own tools, so two at once may need about 17 GB. That was reckoned, not run.
 
 **What the numbers do not say.** 35 of 43 is far from luck, but that it is above 8 in 10 for pairs of every kind is no more than even. For two tries of Opus, which is what is built, it was right in all 37 pairs, 12 of them held apart, and these come from only four wishes. The judges were models, too.
 
