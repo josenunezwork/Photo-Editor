@@ -3,7 +3,7 @@ import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const ASK_FACE_COPY = {
-  partlyHere: 'This Mac can do only a part of this by itself, so all of it goes to Ask.', name: 'Ask', wish: 'What should happen?', ask: 'Ask', close: 'Close', files: 'Files…', someFiles: (count: number) => countNoun(count, 'File'), photo: 'This Photo',
+  partlyHere: 'This Mac can do only a part of this by itself, so all of it goes to Ask.', name: 'Ask', byHand: 'Edit by Hand', wish: 'What should happen?', ask: 'Ask', close: 'Close', files: 'Files…', someFiles: (count: number) => countNoun(count, 'File'), photo: 'This Photo',
   /** In one line: the way and its price, then who gets what. */ line: ({ pays, short }: Pick<AskSends, 'pays' | 'short'>) => (pays === undefined ? short(true) : `${pays}. ${short(true)}`), looking: 'Looking at what you have', nobody: 'This needs Claude. Sign in to your Claude plan or add a Claude API key: Preferences, Power, “How Ask runs”. Ask beside the photo works without it.', showSent: 'See What Is Sent', withoutImage: (name: string) => `Leave ${name} out`, older: 'Your Buttons and Programs', pictures: 'Send the small pictures, too',
   back: 'Back', send: 'Send', stop: 'Stop', keep: 'Keep', keepAnyway: 'Keep Anyway', before: 'Before', now: 'Now', still: 'Still wrong? Say what', answer: 'Your answer',
   /** Goes with “Fix This” to the writer. */

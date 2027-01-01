@@ -59,7 +59,7 @@ export function AskFaceLens({ bottom, documentId, doubt, goes, isPointing, onFin
   const width = [300, 256, LENS].find(one => place(one).line !== null) ?? 256, { left, line, top } = place(width), isBeside = line !== null;
   return <>
     {line && doubt.box && isPointing ? <div aria-hidden="true" className="pointer-events-none absolute z-[8] h-0.5" style={{ background: 'var(--door)', left: line.left, width: line.width, top: line.top }} /> : null}
-    <section aria-label={doubt.why} className={`mo-reveal absolute z-[9] flex flex-col gap-2.5 ${isBeside ? 'text-on-canvas' : 'rounded-panel bg-panel p-3 text-primary shadow-xl'}`} data-ask-face-doubt="true" ref={ref} style={{ left, top, width }}>
+    <section aria-label={doubt.why} className={`mo-reveal absolute z-[9] flex flex-col gap-2.5 ${isBeside ? 'text-on-canvas-strong' : 'rounded-panel bg-panel p-3 text-primary shadow-xl'}`} data-ask-face-doubt="true" ref={ref} style={{ left, top, width }}>
       <AskDoubt from={doubt.from} goes={goes} isFirst onFine={onFine} onMend={onMend} why={doubt.why}>
         {doubt.before && doubt.picture ? <div className="flex flex-col gap-2">{[doubt.before, doubt.picture].map((load, at) => (
           <figure className="relative" key={`${doubt.why} ${String(at)}`}><AskLivePictureView className="max-h-[150px] w-full rounded-inner bg-inset object-cover" edge={640} label={at === 0 ? COPY.before : COPY.now} load={load} /><AskFaceCaption>{at === 0 ? COPY.before : COPY.now}</AskFaceCaption></figure>

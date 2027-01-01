@@ -138,7 +138,7 @@ for (const [name, theme] of Object.entries(THEMES)) {
     });
 
     it('messages over the canvas, and ruler numbers', () => {
-      text(['text-on-canvas'], ['bg-canvas']);
+      text(['text-on-canvas', 'text-on-canvas-strong'], ['bg-canvas']);
       text(['ruler-ink'], ['bg-app']);
     });
 

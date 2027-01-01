@@ -5,6 +5,7 @@ import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { keepUnsentWords } from '@/lib/shell/unsentAskWords';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
 
 import { AskFace } from './AskFace';
@@ -12,7 +13,7 @@ import { ASK_FACE_COPY } from './askFaceCopy';
 import { giveBackUnsaid, giveToEarlierAsk } from './askPanelBox';
 import { askRoads } from './askRoads';
 import { NewAskCard } from './NewAskCard';
-import { useOneAsk } from './oneAsk';
+import { useOneAsk, useQuietStage } from './oneAsk';
 
 const ProgramBoxWindow = lazy(async () => ({ default: (await import('@/ui/canvas/program-box-lazy/ProgramBoxWindow')).ProgramBoxWindow }));
 
@@ -20,13 +21,22 @@ const ProgramBoxWindow = lazy(async () => ({ default: (await import('@/ui/canvas
 export function AskFaceWindow() {
   const open = useProgramBoxWindow(state => state.open), wish = useProgramBoxWindow(state => state.wish), isPartlyHere = useProgramBoxWindow(state => state.isPartlyHere), files = useProgramBoxWindow(state => state.files), added = useProgramBoxWindow(state => state.added?.file ?? null), page = useProjectPage(files !== null && open), [layer, setLayer] = useState<HTMLElement | null>(null);
   const older = useProgramBoxWindow(state => state.older), /** Never in the place of work that is there. */ isNew = useProgramBoxWindow(state => state.isNew && !state.isAlive);
-  useOneAsk(open && !older && page === null);
+  const isStage = open && !older && page === null;
+  useOneAsk(isStage);
+  useQuietStage(isStage);
   if (older) return <Suspense fallback={null}><ProgramBoxWindow /></Suspense>;
   const at = page ? layer : document.getElementById('canvas-workspace');
   // Above the page's own head, which stays in sight while the page is scrolled.
   const place = page ? createPortal(<div className="pointer-events-none absolute inset-0 z-30 [&>*]:pointer-events-auto" ref={setLayer} />, page) : null;
-  if (open && isNew) return <>{place}<FirstTime at={at} isOnPhoto={files === null} isPartlyHere={isPartlyHere} wish={wish} /></>;
-  return open ? <>{place}<Opened added={added} at={at} files={files} isPartlyHere={isPartlyHere} key={[wish, ...files?.map(({ name }) => name) ?? [], ...(added ? [`${added.name} ${String(added.size)} ${String(added.lastModified)}`] : [])].join('\n')} wish={wish} /></> : null;
+  const byHand = isStage ? <ByHand at={at} /> : null;
+  if (open && isNew) return <>{place}{byHand}<FirstTime at={at} isOnPhoto={files === null} isPartlyHere={isPartlyHere} wish={wish} /></>;
+  return open ? <>{place}{byHand}<Opened added={added} at={at} files={files} isPartlyHere={isPartlyHere} key={[wish, ...files?.map(({ name }) => name) ?? [], ...(added ? [`${added.name} ${String(added.size)} ${String(added.lastModified)}`] : [])].join('\n')} wish={wish} /></> : null;
+}
+
+/** Brings the panels and the tool's options back. Ask stays. */
+function ByHand({ at }: { readonly at: HTMLElement | null }) {
+  const isQuiet = useProgramBoxWindow(state => state.isQuiet);
+  return isQuiet && at ? createPortal(<button className={`${BUTTON_GHOST} absolute bottom-3 left-3 z-[9]`} data-ask-by-hand="true" onClick={() => useProgramBoxWindow.setState({ isQuiet: false })} type="button">{ASK_FACE_COPY.byHand}</button>, at) : null;
 }
 
 /** The page of the project whose photos the bar holds, as long as that is what is open. */

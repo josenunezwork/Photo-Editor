@@ -17,6 +17,8 @@
   --text-secondary: #c4c4c8;
   --text-muted: #bfbfc3;
   --text-on-canvas: #adadb1;
+  /* The one thing to read beside a photo: a doubt about it. */
+  --text-on-canvas-strong: #f5f5f7;
   /* Graphite ink, not a hue: coral (--ask) is the only colour accent. Content on an accent fill uses --on-accent. */
   --accent: #d1d1d6;
   --accent-hover: #e5e5ea;
@@ -227,6 +229,7 @@
   --text-secondary: #4a4a4a;
   --text-muted: #555555;
   --text-on-canvas: #f5f5f5;
+  --text-on-canvas-strong: #ffffff;
   --brush-ground-light: #ececf0;
   --reference-ground: #a4a8af;
   --accent: #2c2c2e;
