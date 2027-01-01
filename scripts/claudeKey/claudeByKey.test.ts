@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { usdFor, type KeyTrouble } from '@/lib/automation/askWay/askWay';
+import { usdFor, wishPrice, type KeyTrouble } from '@/lib/automation/askWay/askWay';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { WriterError, writeProgram, type Who } from '@/lib/automation/program/writeProgram';
 
@@ -24,6 +24,13 @@ const GOOD_USD = usdFor(SONNET, { fresh: 100, written: 0, read: 0, out: 50 });
 
 const over = (send: (init: RequestInit) => Response | Promise<Response>, more: Partial<KeyDeps> = {}): KeyDeps => ({ address: 'http://127.0.0.1:9', fetch: (_url, init) => Promise.resolve().then(() => send(init!)), lanes: new Lanes(), wait: () => Promise.resolve(), ...more });
 const ask = (deps: KeyDeps, { given = question, key = KEY, ms = 2000, purse = new WishPurse(1), signal = never }: { given?: KeyQuestion; key?: string; ms?: number; purse?: WishPurse; signal?: AbortSignal } = {}): Promise<KeyAnswer> => askByKey(deps, key, given, purse, signal, ms);
+/** Claude counts beforehand as it bills; `tokens` may say something else. */
+const counting = (tokens: () => number | null, send: (init: RequestInit) => Response, seen: string[] = []): KeyDeps => ({ ...over(send), fetch: (url, init) => {
+  seen.push(String(url).replace('http://127.0.0.1:9', ''));
+  if (!String(url).endsWith('/count_tokens')) return Promise.resolve().then(() => send(init!));
+  const said = tokens();
+  return Promise.resolve(said === null ? new Response('{}', { status: 404 }) : Response.json({ input_tokens: said }));
+} });
 const asked = (init: RequestInit): { readonly max_tokens: number } => JSON.parse(init.body as string) as { max_tokens: number };
 
 const open: (() => void)[] = [];
@@ -83,7 +90,7 @@ it('an answer that is cut because little was left of the amount says so', async 
 it('sets the higher price aside for a question to Haiku that is long', async () => {
   // Every letter one token: past 100,000 of them the whole question costs five times as much.
   const text = '红'.repeat(120_000), purse = new WishPurse(0.2);
-  const answer = await ask(over((init) => stream({ type: 'message_start', message: { usage: { input_tokens: 0, cache_creation_input_tokens: text.length, output_tokens: 1 } } }, says('Yes.'), ends({ output_tokens: asked(init).max_tokens }), STOP)), { purse, given: { model: HAIKU, system: '', content: [{ type: 'text', text }] } });
+  const answer = await ask(counting(() => text.length, (init) => stream({ type: 'message_start', message: { usage: { input_tokens: 0, cache_creation_input_tokens: text.length, output_tokens: 1 } } }, says('Yes.'), ends({ output_tokens: asked(init).max_tokens }), STOP)), { purse, given: { model: HAIKU, system: '', content: [{ type: 'text', text }] } });
   expect(answer.usd).toBeGreaterThan(text.length * 0.625 / 1e6);
   expect(purse.spentUsd).toBeLessThanOrEqual(0.2);
 });
@@ -242,19 +249,93 @@ it.each<[string, string, number, number]>([
   expect([whys.length > least, purse.spentUsd > 0.8, purse.spentUsd <= 1]).toEqual([true, true, true]);
 });
 
+const COUNT = '/v1/messages/count_tokens', picture = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AA==' } } as const;
+const billed = (tokens: number, most = (given: number) => given) => (init: RequestInit): Response => stream({ type: 'message_start', message: { usage: { input_tokens: 0, cache_creation_input_tokens: tokens, output_tokens: 1 } } }, says('Yes.'), ends({ output_tokens: most(asked(init).max_tokens) }), STOP);
+
+// The answers after plain questions say nothing of what comes: only here did a wish pass its amount.
+it.each<[string, string, number, number]>([
+  ['dense print', 'qXvZkJw '.repeat(7500), 1, 0], ['a rare script', 'ཀཁགང'.repeat(5000), 3, 0], ['dense print and pictures of the largest kind', 'qXvZkJw '.repeat(4000), 1, 6],
+])('a wish is held to its amount with %s after any number of plain questions, whether Claude counts beforehand, a little too low, or not at all', async (_name, dense, each, pictures) => {
+  const page = 'words of a page '.repeat(900), past: number[] = [];
+  for (const how of ['right', 'low', 'none']) for (const cap of [0.13, 0.5, 1]) for (let plain = 0; plain <= 16; plain += 2) for (const out of [300, 2000, 5000, 12_000]) {
+    const purse = new WishPurse(cap);
+    let now = 0;
+    for (let n = 0, is = 'answer'; is === 'answer'; n += 1) {
+      const text = n < plain ? 'Go on.' : dense;
+      now = 40 + pictures * 4784 + Math.ceil(page.length / 4) + (n < plain ? 2 : dense.length * each);
+      ({ is } = await ask(counting(() => (how === 'none' ? null : Math.ceil(now * (how === 'low' ? 0.96 : 1))), billed(now, (most) => (n < plain ? Math.min(out, most) : most))), { purse, given: { model: SONNET, system: page, content: [...Array.from({ length: pictures }, () => picture), { type: 'text', text }] } }));
+    }
+    if (purse.spentUsd > cap) past.push(purse.spentUsd);
+  }
+  expect(past).toEqual([]);
+});
+
+it('a long talk, its questions side by side and growing, is held to the amount, and only the bytes decide without a count', async () => {
+  for (const has of [true, false]) {
+    const purse = new WishPurse(0.53), seen: string[] = [];
+    await Promise.all(Array.from({ length: 24 }, (_, n) => { const text = 'qXvZkJwQ'.repeat(600 * (n + 1)); return ask(counting(() => (has ? text.length : null), billed(text.length), seen), { purse, given: { model: SONNET, system: '', content: [{ type: 'text', text }] } }); }));
+    expect([purse.spentUsd <= 0.53, purse.spentUsd > 0.3, seen.includes(COUNT)]).toEqual([true, true, true]);
+  }
+});
+
+it.each<[string, number]>([['of 1', 0], ['30 % too low', 0.7]])('a count %s does not take a wish past its amount, for no less is set aside than by usual words', async (_name, share) => {
+  // Prose with a rare script behind it: code knows both, and the utmost is far above them.
+  const prose = 'words of a page '.repeat(1500), rare = 'ཀཁགང'.repeat(1000), text = prose + rare, tokens = Math.ceil(prose.length / 3.2) + rare.length * 3, past: number[] = [];
+  for (const cap of [0.3, 0.5, 1]) {
+    const purse = new WishPurse(cap), seen: string[] = [];
+    await Promise.all(Array.from({ length: 12 }, () => ask(counting(() => Math.ceil(tokens * share) || 1, billed(tokens), seen), { purse, given: { model: SONNET, system: '', content: [{ type: 'text', text }] } })));
+    expect(seen).toContain(COUNT);
+    if (purse.spentUsd > cap) past.push(purse.spentUsd);
+  }
+  expect(past).toEqual([]);
+});
+
+it('a key that Claude refuses at the count is told as that, and not as a price, and nothing more is sent', async () => {
+  for (const [status, why] of [[401, 'key-refused'], [403, 'key-refused'], [402, 'no-credit']] as const) {
+    const seen: string[] = [], deps = { ...over(good), fetch: ((url: string) => { seen.push(url); return Promise.resolve(new Response('{}', { status })); }) as unknown as typeof fetch }, purse = new WishPurse(0.1);
+    expect([await ask(deps, { purse, given: { model: SONNET, system: '', content: [{ type: 'text', text: 'x'.repeat(40_000) }] } }), seen, purse.spentUsd]).toEqual([{ is: 'none', why, usd: 0 }, [`http://127.0.0.1:9${COUNT}`], 0]);
+  }
+});
+
+it('the usual wishes all go as before: most without a count, and where little is left Claude’s own count lets them go', async () => {
+  // As recorded: three letters or more for a token; the page with the kit, looks with two pictures, a mend.
+  const writes = { model: SONNET, letters: 45_000, pictures: 1, out: 1800 }, looks = { model: HAIKU, letters: 6000, pictures: 2, out: 400 }, checks = { ...looks, model: SONNET, out: 600 };
+  for (const [programs, steps] of [[1, [writes, looks]], [3, [writes, looks, writes, looks, checks]], [5, [writes, looks, writes, looks, writes, looks, checks]]] as const) {
+    const purse = new WishPurse(wishPrice(programs, true).mostUsd), seen: string[] = [], got: string[] = [];
+    for (const { letters, model, out, pictures } of steps) {
+      const tokens = Math.ceil(letters / 3.2) + pictures * 2916, text = 'The red mug. '.repeat(letters / 13);
+      got.push((await ask(counting(() => tokens, billed(tokens, (most) => Math.min(out, most)), seen), { purse, given: { model, system: '', content: [...Array.from({ length: pictures }, () => picture), { type: 'text', text }] } })).is);
+    }
+    expect(got).toEqual(steps.map(() => 'answer'));
+    expect(seen.filter((url) => url === COUNT).length).toBeLessThanOrEqual(steps.length);
+  }
+});
+
+it('counts only what would be sent, and sends the same words and pictures to the same address for it', async () => {
+  const sent: { url: string; body: Record<string, unknown> }[] = [], given: KeyQuestion = { model: SONNET, effort: 'low', system: 'The page.', content: [picture, { type: 'text', text: 'x'.repeat(40_000) }] };
+  const deps = { ...over(good), fetch: ((url: string, init: RequestInit) => { sent.push({ url, body: JSON.parse(init.body as string) as Record<string, unknown> }); return Promise.resolve(url.endsWith('/count_tokens') ? Response.json({ input_tokens: 14_000 }) : good()); }) as unknown as typeof fetch };
+  expect((await ask(deps, { given, purse: new WishPurse(0.1) })).is).toBe('answer');
+  const [{ body: counted, url }, { body: { max_tokens: most, stream: isStream, ...rest }, url: to }] = sent as [typeof sent[0], typeof sent[0]];
+  expect([url, to, counted, typeof most, isStream]).toEqual([`http://127.0.0.1:9${COUNT}`, 'http://127.0.0.1:9/v1/messages', rest, 'number', true]);
+  sent.length = 0;
+  // Too dear by usual words already: as before nothing leaves.
+  expect([(await ask(deps, { given, purse: new WishPurse(0.03) })), sent]).toMatchObject([{ why: 'limit', usd: 0 }, []]);
+  expect([(await ask(deps, { given, purse: new WishPurse(1) })).is, sent.length]).toEqual(['answer', 1]);
+});
+
 it('a wish of the desk never comes to more than its amount, whatever it asks and however Claude counts: one token for each byte, after any number of plain questions, with the longest answers and with pictures', async () => {
-  const page = 'words of a guide '.repeat(1000), print = 'qXvZkJw '.repeat(7500), rare = 'ཀཁགང'.repeat(5000), sums: number[] = [], picture = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AA==' } } as const;
+  const page = 'words of a guide '.repeat(1000), print = 'qXvZkJw '.repeat(7500), rare = 'ཀཁགང'.repeat(5000), sums: number[] = [], seen: string[] = [];
   for (const [dense, pictures] of [[print, 0], [print, 6], [rare, 2]] as const) for (let plain = 0; plain <= 24; plain += 2) for (const out of [300, 2000, 4100, 7300, 12_000]) {
     const purse = new WishPurse(1, true);
     let isPlain = true;
     // Around the words and pictures stand some tokens of the message itself.
     const real = (): number => 40 + pictures * 3000 + (isPlain ? Math.ceil(page.length / 4) : Buffer.byteLength(page + dense));
-    const deps = over((init) => stream({ type: 'message_start', message: { usage: { input_tokens: 0, cache_creation_input_tokens: real(), output_tokens: 1 } } }, says('Yes.'), ends({ output_tokens: isPlain ? Math.min(out, asked(init).max_tokens) : asked(init).max_tokens }), STOP));
+    const deps = counting(real, (init) => billed(real(), (most) => (isPlain ? Math.min(out, most) : most))(init), seen);
     for (let n = 0, is = 'answer'; is === 'answer'; n += 1) { isPlain = n < plain; ({ is } = await ask(deps, { purse, given: { model: SONNET, system: page, content: [...Array.from({ length: pictures }, () => picture), { type: 'text', text: isPlain ? 'Go on.' : dense }] } })); }
     sums.push(purse.spentUsd);
   }
-  // Not by asking next to nothing.
-  expect([Math.max(...sums) <= 1, Math.min(...sums) > 0.6]).toEqual([true, true]);
+  // Nothing rests on a count here, which is an estimate; and it is not by asking next to nothing.
+  expect([Math.max(...sums) <= 1, Math.min(...sums) > 0.6, seen.includes(COUNT)]).toEqual([true, true, false]);
 });
 
 it('a picture and a short question say nothing about how dense words are', async () => {
