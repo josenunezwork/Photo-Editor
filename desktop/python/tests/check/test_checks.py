@@ -46,7 +46,7 @@ def run(name, given, args):
         return check.pasted(of["before"], of["after"])
     if name == "untouched":
         return check.untouched(of["before"], of["after"], of["mask"])
-    return getattr(check, name)(of["before"], of["after"], of["mask"])
+    return getattr(check, name)(of["before"], of["after"], of["mask"], **args)
 
 
 def differs(one, other):

@@ -278,6 +278,10 @@ def all_cases():
             for way, now in (("on white", on_white), ("on white with a halo", halo), ("on an uneven ground", laid(photo, half, mask)), ("with a bite", bite), ("with a patch of the old ground", patch), ("lighter", laid(lit, white, mask)),
                              ("in another color", laid(new, white, mask)), ("blurred", laid(blurred(photo, 3), white, mask)), ("smaller than its photo", small), ("cut to a square", square)):
                 add(check, f"{name} {way}", None, {"before": photo, "after": now, "mask": mask})
+        for way, good, now in (("in a new color", True, dyed), ("in black", True, laid(tone_of(photo, mask, "#111111"), photo, mask)), ("in white", True, laid(tone_of(photo, mask, "#f4f4f4"), photo, mask)),
+                               # The glaze of the vase is so smooth that a slight blur cannot be told there.
+                               ("in a new color and blurred", None if name == "vase" else False, laid(blurred(new, 3), photo, mask)), ("in black with a bite", False, laid(tone_of(photo, mask, "#111111"), white, np.where(bite[..., :3].min(axis=2) == 255, 0, mask)))):
+            add("thing", f"{name} {way}, as asked", good, {"before": photo, "after": now, "mask": mask}, keeps_color=False)
         for way, now in (("dyed", dyed), ("dyed, and a spot beside it", None), ("on white", on_white)):
             if now is None:
                 now = dyed.copy()

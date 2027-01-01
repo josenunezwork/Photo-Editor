@@ -29,7 +29,7 @@ import { heldAgainst } from '@/lib/automation/projectGist/against';
 
 interface File extends Size { readonly file: string }
 type Four = readonly [number, number, number, number];
-interface Args { readonly asked?: string; readonly wish?: string; readonly laid?: readonly Four[]; readonly known?: readonly Four[]; readonly drawn?: boolean; readonly kept_is_rough?: boolean; readonly corners?: readonly (readonly number[])[]; readonly at?: readonly [number, number] | null }
+interface Args { readonly asked?: string; readonly wish?: string; readonly laid?: readonly Four[]; readonly known?: readonly Four[]; readonly drawn?: boolean; readonly kept_is_rough?: boolean; readonly keeps_color?: boolean; readonly corners?: readonly (readonly number[])[]; readonly at?: readonly [number, number] | null }
 interface Case { readonly check: string; readonly name: string; readonly good: boolean | null; readonly print: string; readonly files: Readonly<Record<string, File>>; readonly args: Args }
 interface Answer { readonly ok: boolean; readonly [name: string]: unknown }
 
@@ -88,7 +88,7 @@ function answerOf({ args, check, files }: Case): Answer {
     }
     case 'pasted': { const signs = signsOf(before, picture('after')); return { ok: !signs.length, faults: signs.map(({ box, kind, words }) => ({ kind, box: listOf(box), words })) }; }
     case 'ground': case 'thing': case 'untouched': {
-      const { faults, ground, shade } = heldAgainst('', before, picture('after'), copyOf(mask('mask')), { hasNewGround: check === 'ground', keepsColor: check === 'thing', keepsRest: check === 'untouched' });
+      const { faults, ground, shade } = heldAgainst('', before, picture('after'), copyOf(mask('mask')), { hasNewGround: check === 'ground', keepsColor: check === 'thing' && args.keeps_color !== false, keepsRest: check === 'untouched' });
       return { ok: !faults.length, faults: wordsOf(faults), ...(check === 'ground' ? { ground, shade } : {}) };
     }
     case 'whole': { const { faults } = heldByCode('', before, before, copyOf(mask('mask')), 'photo.ground({size: 1})'); return { ok: !faults.some(({ why }) => /stands on feet|cuts it off/u.test(why)), faults: wordsOf(faults.filter(({ why }) => /stands on feet|cuts it off/u.test(why))) }; }

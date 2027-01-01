@@ -5,6 +5,7 @@ from ._pixels import Parts, cover_of, luma, picture, rounded, scaled, shrunk, si
 from ._result import Fault, at, result
 
 EDGE, SOLID, TURNED, LOST, SOFTER, BESIDE, LEFT = 640, 230, 14, 0.0009, 0.62, 26, 0.1
+WIPED, LIKE_GROUND, RUNS_ON = 0.38, 24, 0.6
 NEAR, KEPT, FLAT, LEAST = 16, 3, 6, 0.0004
 FOOT_EDGE, FOOT, ASIDE = 400, 0.05, 0.15
 
@@ -56,7 +57,7 @@ class _Held:
 
 def thing(before, after, mask, keeps_color=True):
     """Whether the thing itself is as in the photo: whole, in its color and light, and as sharp.
-    `mask`: the thing in the photo; the result has it at the same place. `keeps_color=False` where its color was to change.
+    `mask`: the thing in the photo; the result has it at the same place. `keeps_color=False` where its color was to change: dark colors have fainter detail, so only how fine it is counts then.
     Numbers: `gone`, the share of the picture that shows the new ground in it; `turned`, of 255; `sharp`, its fine detail against the photo's."""
     held = _Held(before, after, mask)
     a, b, cover = held.a, held.b, held.cover
@@ -69,8 +70,27 @@ def thing(before, after, mask, keeps_color=True):
         green = of[..., 1]
         ys, xs = np.nonzero(deep)
         return int((np.abs(green[ys, xs] - green[ys, xs + 1]) + np.abs(green[ys, xs] - green[ys + 1, xs])).sum())
-    was, now = fine(a), fine(b)
-    lost = deep & (np.abs(b - held.color).max(axis=2) < 10) & (held.off > 24) & held.is_even
+
+    def fineness(of):
+        """How much of its detail lies between one pixel and the next, whatever the color makes of its strength."""
+        light = of.sum(axis=2)
+        ys, xs = np.nonzero(deep)
+        mid, right, left, below, above = light[ys, xs], light[ys, xs + 1], light[ys, xs - 1], light[ys + 1, xs], light[ys - 1, xs]
+        steps = int((np.abs(mid - right) + np.abs(mid - below)).sum())
+        bends = int((np.abs(2 * mid - left - right) + np.abs(2 * mid - above - below)).sum())
+        wide = int((np.abs(light[ys, xs + 3] - light[ys, xs - 3]) + np.abs(light[ys + 3, xs] - light[ys - 3, xs])).sum())
+        return bends * bends / (steps * wide) if steps and wide else 0.0
+    was, now = (fine(a), fine(b)) if keeps_color else (fineness(a), fineness(b))
+    from_ground = np.abs(b - held.color).max(axis=2)
+    lost = deep & (from_ground < 10) & (held.off > 24) & held.is_even
+    if not keeps_color and lost.any():
+        # A bite ends at an edge. Where the new color itself is near that of the ground, its shades run on into it, and that is no bite.
+        beside = np.zeros_like(lost)
+        beside[3:-3, 3:-3] = lost[3:-3, :-6] | lost[3:-3, 6:] | lost[:-6, 3:-3] | lost[6:, 3:-3]
+        beside &= deep & (from_ground >= 10)
+        runs_on, ends = np.count_nonzero(from_ground[beside] < LIKE_GROUND), np.count_nonzero(from_ground[beside] >= LIKE_GROUND)
+        if np.sort(from_ground[deep])[count >> 1] < LIKE_GROUND or runs_on > ends * RUNS_ON:
+            lost[:] = False
     gone = np.count_nonzero(lost)
     some = np.sort(held.off[deep][4::5])
     turned = int(some[some.size >> 1]) if some.size else 0
@@ -79,7 +99,7 @@ def thing(before, after, mask, keeps_color=True):
         faults.append(held.fault("part gone", lost, "A part of the thing is gone and the new ground shows there{at}: put it back into the mask."))
     if keeps_color and turned > TURNED:
         faults.append(Fault("other color", "All of the thing has another color or light than in its photo: take its pixels from the photo unchanged."))
-    if count and now < was * SOFTER:
+    if count and now < was * (SOFTER if keeps_color else WIPED):
         faults.append(Fault("softer", "All of the thing is softer than in its photo: take its pixels from the photo, and size it once only."))
     return result(faults, "The thing is as in its photo.", {"gone": gone / cover.size, "turned": turned, "sharp": now / was if was else 1.0})
 
