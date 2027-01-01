@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { NoAnswer, type ModelAsk } from '@/lib/automation/askChain/types';
+import { WALK_PAGE } from '@/lib/automation/askLook/look';
 import { setPrice } from '@/lib/automation/askSet/setPrice';
 import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import { lineRecipeText } from '@/lib/automation/lineRecipe/lineRecipe';
@@ -336,6 +337,24 @@ it.each([
   // The line has its answer and is not asked for again; the picture is the same one, and now it is checked.
   expect(await askWish({ ...WISH, yes: true, mostUsd: 1 }, asking(false))).toEqual({ good: 1, check: 0, left: 0 });
   expect([asked.filter((what) => what === 'steer').length, pictures(here, 'out/wish')]).toEqual([1, first]);
+});
+
+it.each([['while its mend is written', 2, 1], ['in the look at its mend', 2, 2]])('a wish that is stopped %s keeps the picture from before, says that something was found in it, and is not done', async (_, stopAt, lines) => {
+  const asked: string[] = [], one = fresh(), { hands, here } = one, usual = hands.askerFor('key', 1, '', null), notYet = { see: 'it is as dark as before', ok: false }, fine = { see: 'x', ok: true };
+  const asking = { ...hands, askerFor: () => ({ ...usual, ask: async (question: ModelAsk, signal: AbortSignal) => {
+    const isLine = question.for === 'steer';
+    asked.push(isLine ? 'line' : question.page === WALK_PAGE ? 'look' : 'close');
+    const so = asked.filter((what) => what === (isLine ? 'line' : 'look')).length;
+    if (so === stopAt && asked.at(-1) === (lines === 1 ? 'line' : 'look')) { one.halt.abort(new Error('Stopped.')); signal.throwIfAborted(); }
+    const answer = await usual.ask(question, signal);
+    return isLine ? { ...answer, text: `\`\`\`js\nphoto.light(${so === 1 ? '0.1' : '0.35'})\n\`\`\`` } : question.page === WALK_PAGE ? { ...answer, text: JSON.stringify({ asked: [so === 1 ? notYet : fine], stands: [], whole: [fine], first: fine }) } : answer;
+  } }) };
+  expect(await said(askWish({ ...WISH, yes: true, mostUsd: 1 }, asking))).toMatch(/^Stopped/u);
+  const [row] = runOf(here, 'out/wish').photos, before = asked.length;
+  expect([row!.state, row!.files, row!.why.endsWith('It was stopped before what was found in it was mended.')]).toEqual(['check', pictures(here, 'out/wish'), true]);
+  // It has its row, and yet the same command goes on with it.
+  await askWish({ ...WISH, yes: true, mostUsd: 1 }, { ...asking, signal: new AbortController().signal });
+  expect([asked.length > before, asked.filter((what) => what === 'line').length, runOf(here, 'out/wish').sum]).toMatchObject([true, lines + 1, { good: 1, check: 0 }]);
 });
 
 it('a mend that is stopped in the middle says what it cost and what stays, and a look leaves no half of itself behind', async () => {

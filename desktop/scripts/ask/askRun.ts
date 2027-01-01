@@ -46,22 +46,25 @@ export async function runWish({ ask, asks, beside, box, files, front, onStage, r
       throw new WriterError('why' in error && error.why === 'plan-used-up' ? 'plan-used-up' : 'failed');
     }
   };
-  let stands: RoadEnd | null = null, isCutOff = false;
+  let stands: RoadEnd | null = null, isCutOff = false, isMending = false;
+  /** What a Stop breaks off is not done, also where the road goes on without it. */
+  const whole = <T,>(work: Promise<T>): Promise<T> => work.catch((error: unknown) => { isCutOff ||= signal.aborted; throw error; });
+  const cutOff = (one: RoadEnd): RoadEnd => ({ ...one, doubts: [...one.doubts, `${endedBy(signal)} before ${isMending || one.looks.length ? 'what was found in it was mended' : 'anybody had finished checking it'}.`] });
   const end = await takeRoad({
     wish, files: names, lists: '', page: kitPage(),
     photo: (name) => Promise.resolve(photos.get(name) ?? null), memory, cutOut: tools.cutOut, ...(tools.clear ? { clear: tools.clear } : {}), imagine: tools.imagine, signal, look: gearOf('claude').look, jpeg, standsOut: tools.cutout,
     pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length, inLines: IN_LINES, ...inFront },
     ...inFront, ...(front === 4 ? { shelf: new KeptShelf(new LinesLeft()), ...(recipes ? { recipes } : {}) } : {}),
-    agree: () => Promise.resolve(false), onStage, onStands: (now) => { stands = { ...now, memory }; },
-    ports: { ...macPorts(tools, front), asks, ask },
-    glance: (outcome) => box.glance(files, jpeg, outcome),
+    agree: () => Promise.resolve(false), onStage: (step) => { isMending ||= step === 'mending'; onStage(step); }, onStands: (now) => { stands = { ...now, memory }; isMending = false; },
+    ports: { ...macPorts(tools, front), asks, ask: (...asked) => whole(ask(...asked)) },
+    glance: (outcome) => whole(box.glance(files, jpeg, outcome)),
     write: strongest ? strongestFirst(write, strongest) : write,
-    run: async (program, still, kept) => box.run(program, files, still, besides(await beside?.(program), kept), { front, ...(kept?.isShelf ? { desk: false } : {}) }),
-  }).catch((error: unknown) => {
+    run: async (program, still, kept) => whole(box.run(program, files, still, besides(await beside?.(program), kept), { front, ...(kept?.isShelf ? { desk: false } : {}) })),
+  }).then((one) => (isCutOff ? cutOff(one) : one), (error: unknown) => {
     // Who stops now keeps what stands.
     if (!signal.aborted || !stands) throw error;
     isCutOff = true;
-    return { ...stands, doubts: [...stands.doubts, `${endedBy(signal)} before ${stands.looks.length ? 'it was mended to the end' : 'anybody had finished checking it'}.`] };
+    return cutOff(stands);
   });
   return { end, isCutOff, wantedPicture: [...memory.steps.values()].some(({ tool }) => tool === 'imagine') };
 }
