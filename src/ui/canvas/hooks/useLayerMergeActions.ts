@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, type MutableRefObject, type SetStateAct
 
 import { aiMadeIn } from '@/lib/layer/aiMade';
 import type { LayerPhotographicMergeActions, LayerPhotographicMergeBinding, LayerPhotographicMergeOutcome, LayerPhotographicMergeRequest } from '@/lib/layer/layerPhotographicMergeContract';
-import { layerMergeDownLockReason, mergedNameFor, mergeDownDone, mergeDownMayLookDifferent } from '@/lib/layer/layerMerge';
+import { layerMergeDownLockReason, mergedNameFor, mergeDownDone, mergeDownMayLookDifferent, withCutOffNote, withLooksDifferentNote } from '@/lib/layer/layerMerge';
 import { layerMergeSetDone, layerMergeSetMeta, layersWithStamp, unlockedCopy, layersAfterMergeSet, type LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
 import { registerCommandBottomEvictionResources, type HistoryState } from '@/state/history';
 
@@ -40,7 +40,9 @@ import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { uploadMergedPixels } from '@/ui/canvas/keptPixelBounds';
+import { looksDifferent } from '@/ui/canvas/looksDifferent';
 import type { MultiLayerMergeWorkerHost } from '@/ui/canvas/pixelOps/multiLayerMergeWorkerHost';
+import { joinPastEdges, mergeRoomPastEdges, type JoinedMerge, type MergeRoom } from './mergePastEdges';
 import { countAsWork } from './saveAfterWork';
 
 const ASYNC_LAYER_MERGE_MIN_PIXELS = 4_000_000;
@@ -50,9 +52,6 @@ function withExactMergeReadback<T>(compositor: Compositor, fn: () => T): T {
     ? compositor.withExactSpatialOps(fn)
     : fn();
 }
-
-/** Two 8-bit roundings, the merged pixels and then the photo made from them, move a channel this far at most. */
-const MERGE_ROUNDING = 3;
 
 /** The longest edge a photo too large to read at once is compared at. */
 const MERGE_COMPARE_EDGE = 2000;
@@ -67,7 +66,12 @@ function compositesDiffer(compositor: Compositor, before: EditorDocument, after:
       : compositor.readCompositePixelsSrgb(target))).data);
   };
   const [first, second] = [read(before), read(after)];
-  return first.some((value, index) => Math.abs(value - second[index]!) > MERGE_ROUNDING);
+  return looksDifferent(first, second);
+}
+
+/** Whether effects or styles are merged into pixels: what they do may go by their place, so the photo is compared. */
+function bakesEffects({ layers }: EditorDocument): boolean {
+  return layers.some(({ effects, styles }) => effects.some(({ enabled }) => enabled) || styles.some(({ enabled }) => enabled));
 }
 
 export function undoUploadedLayerResource(compositor: Compositor | null, layerId: string): void {
@@ -257,11 +261,27 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     beforeEpoch: number,
     compositor: Compositor,
     readTarget: EditorDocument,
-    commitWithPixels: (pixels: ReadbackPixels) => void,
+    commitWithPixels: (pixels: ReadbackPixels, joined: JoinedMerge) => void,
+    /** Where what lies outside the photo is drawn too. */
+    room: MergeRoom | null = null,
   ) => {
+    const commit = (inside: ReadbackPixels, around: ReadbackPixels | null) => {
+      const joined = joinPastEdges(inside, around, room);
+      commitWithPixels(joined.pixels, joined);
+    };
+    const readRoom = (): ReadbackPixels | null => {
+      if (!room) return null;
+      try {
+        return withExactMergeReadback(compositor, () => readPixelOnlyDocumentOutput('flatten', room.document, (target) => compositor.readCompositePixelsSrgb(target)));
+      } catch {
+        // Too large after all: the merge goes on with the photo's own area, and says so.
+        return null;
+      }
+    };
     // The readback below would bake a stroke still in progress into the merged pixels.
     rollBackLiveRasterGesture();
-    if (beforeDocument.width * beforeDocument.height <= ASYNC_LAYER_MERGE_MIN_PIXELS) {
+    const { height, width } = room?.document ?? beforeDocument;
+    if (width * height <= ASYNC_LAYER_MERGE_MIN_PIXELS) {
       compositor.invalidate();
       let pixels: ReadbackPixels;
       try {
@@ -272,7 +292,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
         showToast(pixelFailureReason(EDITOR_ERROR.merge), 'error');
         return;
       }
-      commitWithPixels(pixels);
+      commit(pixels, readRoom());
       return;
     }
 
@@ -309,6 +329,12 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
                 compositor.readCompositePixelsSrgb(target),
               ),
             );
+        const around = !room || !pixels || controller.signal.aborted ? null
+          : typeof compositor.readCompositePixelsSrgbAsync === 'function'
+            ? await readPixelOnlyDocumentOutput('flatten', room.document, (target) =>
+                compositor.readCompositePixelsSrgbAsync(target, controller.signal, { exactSpatialOps: true }),
+              ).catch(() => null)
+            : readRoom();
         unsubscribe();
         if (controller.signal.aborted || !isCurrent()) {
           return;
@@ -323,12 +349,12 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           // told) and the pixels are read again, at once, from layers History owns.
           rollBackLiveRasterGesture('arrival');
           compositor.invalidate();
-          commitWithPixels(withExactMergeReadback(compositor, () =>
+          commit(withExactMergeReadback(compositor, () =>
             readPixelOnlyDocumentOutput('flatten', readTarget, (target) => compositor.readCompositePixelsSrgb(target)),
-          ));
+          ), readRoom());
           return;
         }
-        commitWithPixels(pixels);
+        commit(pixels, around);
       } catch {
         if (!closedRef.current) {
           showToast(pixelFailureReason(EDITOR_ERROR.merge), 'error');
@@ -531,17 +557,20 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       selection: null,
       revision: currentDocument.revision + 1000003,
     };
+    const past = mergeRoomPastEdges(previewDocument, currentDocument, currentState.history, compositor);
     runLayerMergeReadback(
       'Merging layer down',
       currentDocument,
       currentState.documentReplacementEpoch,
       compositor,
       previewDocument,
-      (pixels) => {
+      (pixels, { cutOff, x, y }) => {
+        const { height, width } = pixels;
         const mergedLayer = createRasterLayer({
           name: mergedNameFor(lower.name),
-          width: currentDocument.width,
-          height: currentDocument.height,
+          width,
+          height,
+          offset: { x, y },
           parentId: lower.parentId,
           clipToBelow: lower.clipToBelow,
           aiMade: aiMadeIn(previewDocument),
@@ -558,7 +587,8 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
         const afterLayers = currentDocument.layers.filter((_, index) => index !== lowerIndex && index !== activeIndex);
         afterLayers.splice(lowerIndex, 0, mergedLayer);
         const after = replaceLayers(currentDocument, afterLayers, mergedLayer.id);
-        const looksDifferent = mergeDownMayLookDifferent(currentDocument, active, lower) && compositesDiffer(compositor, currentDocument, after);
+        const foreseen = mergeDownMayLookDifferent(currentDocument, active, lower);
+        const differs = (foreseen || (!cutOff && bakesEffects(previewDocument))) && compositesDiffer(compositor, currentDocument, after);
         const liveSelected = useEditorStore.getState().selectedLayerIds;
         const selectedLayerIdsAfter = [
           ...liveSelected.filter((layerId) => layerId !== active.id && layerId !== lower.id),
@@ -580,8 +610,9 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           [lower.id, active.id].filter((id) => id !== mergedLayer.id),
           compositorRef,
         );
-        showDocumentEditSuccess(showToast, mergeDownDone(active, lower, looksDifferent), witness);
+        showDocumentEditSuccess(showToast, withLooksDifferentNote(withCutOffNote(mergeDownDone(active, lower, foreseen && differs), cutOff), !foreseen && differs), witness);
       },
+      past,
     );
   }, [commitCompletedDocumentResourceCommand, compositorRef, runLayerMergeReadback, showToast]);
 
@@ -601,18 +632,23 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       return;
     }
 
+    // A stamp shows what is on the photo now, and the layers it was made from stay.
+    const past = keep ? null : mergeRoomPastEdges(plan.readTarget, currentDocument, currentState.history, compositor);
     runLayerMergeReadback(
       keep ? 'Stamping layers' : kind === 'visible' ? 'Merging visible layers' : 'Merging layers',
       currentDocument,
       currentState.documentReplacementEpoch,
       compositor,
       plan.readTarget,
-      (pixels) => {
-        const layer = createRasterLayer({ ...plan.merged, ...(keep ? { name: plan.merged.name.replace(/ merged$/, '') + ' stamped' } : {}), width: currentDocument.width, height: currentDocument.height,
+      (pixels, { cutOff, x, y }) => {
+        const { height, width } = pixels;
+        const layer = createRasterLayer({ ...plan.merged, ...(keep ? { name: plan.merged.name.replace(/ merged$/, '') + ' stamped' } : {}), width, height,
+          offset: { x, y },
           aiMade: aiMadeIn(plan.readTarget) });
         uploadMergedPixels(compositor, layer.id, pixels);
         const after = replaceLayers(currentDocument, keep ? layersWithStamp(currentDocument, roots, layer) : layersAfterMergeSet(currentDocument, plan, layer), layer.id);
-        const looksDifferent = !keep && plan.mayLookDifferent && compositesDiffer(compositor, currentDocument, after);
+        const foreseen = plan.mayLookDifferent;
+        const differs = !keep && (foreseen || (!cutOff && bakesEffects(plan.readTarget))) && compositesDiffer(compositor, currentDocument, after);
         const witness = commitCompletedDocumentResourceCommand(
           label,
           currentDocument,
@@ -624,8 +660,9 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           { selectedLayerIdsAfter: [layer.id] },
         );
         if (!keep) registerRetiredMergeSourceResources(witness, [...plan.removedIds], compositorRef);
-        showDocumentEditSuccess(showToast, keep ? 'Stamped the selected layers into a new one' : layerMergeSetDone(label, plan, looksDifferent), witness);
+        showDocumentEditSuccess(showToast, keep ? 'Stamped the selected layers into a new one' : withLooksDifferentNote(withCutOffNote(layerMergeSetDone(label, plan, foreseen && differs), cutOff), !foreseen && differs), witness);
       },
+      past,
     );
   }, [commitCompletedDocumentResourceCommand, compositorRef, runLayerMergeReadback, showToast]);
 
