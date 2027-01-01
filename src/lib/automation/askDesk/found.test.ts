@@ -47,6 +47,17 @@ describe('what is found before anybody is asked', () => {
     expect(thin[0]!.box.bottom).toBeGreaterThan(178);
   });
 
+  it('keeps the numbers of the finder to the last row and column of a photo whose small copy does not divide it evenly, and the box of each cover', async () => {
+    const width = 1337, height = 911, inThing = (x: number, y: number): boolean => x >= 700 && y >= 400, data = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) data.set(inThing(x, y) ? [40, 90, 160] : [200, 200, 196], (y * width + x) * 4);
+    const seen = Uint8Array.from({ length: width * height }, (_, p) => (inThing(p % width, Math.floor(p / width)) ? 200 + p % 56 : 0)), things = await findThings({ width, height, data }, () => Promise.resolve(seen), signal);
+    expect(things[0]!.cover).toEqual(seen);
+    for (const { box, cover } of things) {
+      const set = [...cover.keys()].filter((p) => cover[p]! > 127), across = set.map((p) => p % width), down = set.map((p) => Math.floor(p / width)), end = (all: number[], is: (a: number, b: number) => number): number => all.reduce((a, b) => is(a, b));
+      expect(box).toEqual({ left: end(across, Math.min), top: end(down, Math.min), right: end(across, Math.max) + 1, bottom: end(down, Math.max) + 1 });
+    }
+  });
+
   it('looks through the photo by itself where there is no finder, and finds nothing on an even ground', async () => {
     expect(Math.max(...(await findThings(photo(), undefined, signal)).map(({ cover }) => share(cover, (x, y) => inMug(x, y) || inStick(x, y))))).toBeGreaterThan(0.9);
     expect(await findThings({ width: 60, height: 40, data: new Uint8ClampedArray(9600).fill(200) }, () => Promise.reject(new Error('not here')), signal)).toEqual([]);
