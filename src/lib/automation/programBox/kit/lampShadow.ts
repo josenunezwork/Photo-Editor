@@ -93,6 +93,12 @@ function floorOf(thing: Picture, each: number, width: number): Floor {
   return { depth: coarse(depth), flat, floor: coarse(floor), isLoop, isOnLegs, stands: [...new Set(stands.map((x) => Math.min(width - 1, Math.floor(x / much))))], top: top / much };
 }
 
+/** From which column of its picture to which the thing stands on its floor, all its feet; null where it shows none. */
+export function footOf(thing: Picture): readonly [left: number, right: number] | null {
+  const made = inCells(thing, FINE), stands = made ? floorUnder(made.cells.data, made.cells.width, made.cells.height).stands : [];
+  return made && stands.length ? [made.left + stands[0]! * made.each, made.left + (stands.at(-1)! + 1) * made.each] : null;
+}
+
 /** Null where the picture holds nothing that throws a shadow. */
 export function lampShadow(thing: Picture, { above, back, low, right, strength, wide }: Lamp): Thrown | null {
   const made = inCells(thing, CELLS);

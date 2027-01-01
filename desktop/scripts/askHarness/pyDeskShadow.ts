@@ -3,6 +3,7 @@
  * the shadow that the thing has in the photo, and where there is none, off the light on the thing. Several things on one clear page throw one each, all to one side.
  */
 import { footShadow, OFF, shadow } from '@/lib/automation/programBox/kit/castShadow';
+import { footOf } from '@/lib/automation/programBox/kit/lampShadow';
 import { fallsAs, LEANS, lightSide, type Falls } from '@/lib/automation/programBox/kit/lightSide';
 import { lightOver } from '@/lib/automation/programBox/kit/oneLight';
 import { ownShadow } from '@/lib/automation/programBox/kit/ownShadow';
@@ -12,7 +13,7 @@ import type { DeskPicture, NamedTool } from '../pydesk/deskToolsPort';
 import { thingsApart } from './thingsApart';
 
 /** Goes into the print of each call: raise it when the same call gives another shadow. */
-const MADE = 9;
+const MADE = 10;
 const KINDS = ['own', 'contact', 'floor', 'wall'] as const;
 const OUTSIDE = 'The photo ends at the foot of the thing, so no shadow on a floor can be seen.';
 /** A photo has a ground of its own, that could tell of its shadow, where so much around the thing is not see-through. */
@@ -65,9 +66,9 @@ export const shadowTool: NamedTool = ({ kind, softer, stands, strength, toRight 
       const isSeen = seen !== null && (seen.above > 0 || Math.abs(seen.toRight) >= EVEN || Math.abs(side) < ONE_SIDE), falls: Falls = isSeen ? seen : { toRight: -side * LEANS, above: 0 }, way = toRight ?? falls.toRight;
       const above = things.length > 1 ? 0 : falls.above, floats = above > 0 && !stands, much = strength ?? (floats && kind === 'floor' ? FLOATING : undefined), how = { softer, ...(much === undefined ? {} : { strength: much }) };
       const cast = (one: Picture): Picture => (kind === 'contact' ? footShadow(one, much) : kind === 'wall' ? shadow(one, { ...how, on: 'wall', toRight: toRight ?? (way <= -EVEN ? -OFF : OFF) }) : shadow(one, { ...how, above: floats ? above : 0, toRight: way }));
-      const { dark, ...place } = joined(kind === 'own' && 'shadow' in its ? [its.shadow] : things.map(cast));
-      // `toRight` and `above`: as the photo has it, whatever was asked. `told`: by what that is known. `isSplit`: some of the things are lit from the other side.
-      return Promise.resolve({ value: { why: null, ...place, toRight: falls.toRight, above: Math.round(above), told: isSeen ? 'shadow' : side ? 'thing' : null, isSplit: says !== null && !isSeen }, blocks: [dark] });
+      const { dark, ...place } = joined(kind === 'own' && 'shadow' in its ? [its.shadow] : things.map(cast)), feet = kind === 'wall' || floats ? [] : things.flatMap((one) => (footOf(one) ?? []).map((x) => x + one.left));
+      // `toRight` and `above`: as the photo has it, whatever was asked. `told`: by what that is known. `isSplit`: some of the things are lit from the other side. `foot`: from which column to which all of them stand on the floor.
+      return Promise.resolve({ value: { why: null, ...place, toRight: falls.toRight, above: Math.round(above), told: isSeen ? 'shadow' : side ? 'thing' : null, isSplit: says !== null && !isSeen, foot: feet.length ? [Math.min(...feet), Math.max(...feet)] : null }, blocks: [dark] });
     },
     sizes: ({ height, why, width }) => (why === null ? [Number(width) * Number(height)] : []),
   };
