@@ -65,7 +65,9 @@ export interface AiDeps {
   readonly killGroup: (pid: number, signal: NodeJS.Signals) => void;
   readonly now: () => number;
   /** What claude reads: the words and the pictures of a question. */
-  readonly claudeInput: (prompt: string, images: readonly Uint8Array[]) => string;
+  readonly claudeInput: (prompt: string, images: readonly Uint8Array[], runId: string) => string;
+  /** What else `claude` is told in its environment, such as how long it keeps what it read. */
+  readonly claudeEnv?: (runId: string) => Readonly<Record<string, string>>;
   /** Between SIGTERM and SIGKILL. */
   readonly graceMs: number;
   /** The very last step before a command starts, when its list, files and words are ready. Where it throws, nothing starts. */
@@ -300,8 +302,8 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
         await nodeFs.writeFile(nodePath.join(folder, name), bytes, { flag: 'wx', mode: 0o600 }).catch(() => { throw new DesktopSectionError('failed'); });
         names.push(name);
       }
-      const plan = planRun(entry, request, names), alone = entry.kind === 'claude' ? CLAUDE_ALONE : entry.kind === 'codex' ? await codexAlone(folder, deps.codexHome()).catch((error: unknown) => { throw error instanceof DesktopSectionError ? error : new DesktopSectionError('failed'); }) : {};
-      const stdin = entry.kind === 'claude' ? deps.claudeInput(request.prompt, images) : plan.stdin;
+      const plan = planRun(entry, request, names), alone = entry.kind === 'claude' ? { ...CLAUDE_ALONE, ...deps.claudeEnv?.(request.runId) } : entry.kind === 'codex' ? await codexAlone(folder, deps.codexHome()).catch((error: unknown) => { throw error instanceof DesktopSectionError ? error : new DesktopSectionError('failed'); }) : {};
+      const stdin = entry.kind === 'claude' ? deps.claudeInput(request.prompt, images, request.runId) : plan.stdin;
       await deps.mayStart?.(request.runId);
       if (stopReason !== null) throw new DesktopSectionError('cancelled');
 

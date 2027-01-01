@@ -10,19 +10,19 @@ import type { AskedFor } from '../../scripts/deskHost/deskQuestion';
 import type { ModelAnswer, SentQuestion } from '../../scripts/deskHost/hostWire';
 import { answerByKey, answerBySignIn, checkSignIn, countQuestion, isAsSaid, NoDeskAnswer, openWish, type WishSoFar } from '../../scripts/deskHost/whoAnswers';
 import type { DeskJob, DeskWishJob, DesktopAccountCli, DesktopAiRunRequest, DesktopAskWayAnswer, DesktopAskWayRequest } from '../../src/lib/platform/host/desktopBridgeContract';
+import { AskedBefore } from './askedBefore';
+import { claudeKeeps } from './claudeAlone';
 import type { QuestionCheck } from './deskQuestionCheck';
 import type { DesktopSection } from './ipcRouter';
-import { claudeMessage, claudePicture, MAX_IN_FLIGHT } from './sections/ai';
+import { claudeMessage, claudePicture, MAX_IN_FLIGHT, type AiDeps } from './sections/ai';
 
 const ANSWER_MS = 240_000;
 /** The `claude` command of a job is gone well within a second after Stop, whether it heeds the first signal or not. */
 export const DESK_GRACE_MS = 400;
-/** Pictures where the words name them, as with a key. */
-export const claudeInputInPlaces = (prompt: string, images: readonly Uint8Array[]): string => claudeMessage(inPlaces(prompt, images.map((one): KeyContent => claudePicture(one))));
 
 export interface DeskModelsDeps {
-  /** `mayStart`: awaited with the number of a run right before its `claude` starts (sections/ai.ts). */
-  readonly ai: (mayStart: (runId: string) => Promise<void>) => Pick<DesktopSection, 'handlers' | 'stop'>;
+  /** `mayStart`: awaited with the number of a run right before its `claude` starts (sections/ai.ts). `said`: what that one reads, and what it keeps of it. */
+  readonly ai: (mayStart: (runId: string) => Promise<void>, said: Pick<AiDeps, 'claudeEnv' | 'claudeInput'>) => Pick<DesktopSection, 'handlers' | 'stop'>;
   readonly askWay: Pick<DesktopSection, 'handlers' | 'stop'>;
   /** What the sign-in of `claude` is paid by, looked up anew. */
   readonly signIn: () => Promise<DesktopAccountCli>;
@@ -58,8 +58,15 @@ export function openDeskModels({ ai: openAi, askWay, check, handedOf, places, si
   };
   /** That section refuses a third at once, and this one is the desk's alone. Two tries side by side ask four: the others wait, and their time begins when they go. */
   const lanes = new Lanes(MAX_IN_FLIGHT);
-  /** Of every run that waits for its start: the look at what pays. One that nobody knows does not start. */
-  const looks = new Map<string, () => Promise<void>>(), ai = openAi(async (runId) => { const look = looks.get(runId); if (!look) throw new Error('Nobody looked at what pays for this.'); await look(); });
+  /** Of every run until it has ended: the look at what pays, and the question's page and wish. One that nobody knows does not start. */
+  const runs = new Map<string, { readonly look: () => Promise<void>; readonly page: string; readonly before: AskedBefore }>(), known = (runId: string) => { const one = runs.get(runId); if (!one) throw new Error('Nobody looked at what pays for this.'); return one; };
+  const ai = openAi((runId) => known(runId).look(), {
+    // Pictures where the words name them, as with a key.
+    claudeInput: (prompt, images, runId) => { const { before, page } = known(runId); return claudeMessage(before.laid(page, inPlaces(prompt, images.map((one): KeyContent => claudePicture(one))))); },
+    claudeEnv: (runId) => claudeKeeps(known(runId).page),
+  });
+  /** What the questions of a wish began with. */
+  const begun = new Map<string, AskedBefore>(), beforeOf = (id: string): AskedBefore => { const one = begun.get(id) ?? new AskedBefore(); begun.set(id, one); return one; };
   /** What pays is looked at again right before `claude` starts: that can be minutes after it was asked, and its list of commands alone can take seconds. */
   const byCommand = async (job: DeskWishJob, so: WishSoFar, request: Omit<DesktopAiRunRequest, 'runId' | 'id' | 'timeoutMs'>, signal: AbortSignal): Promise<{ readonly text: string }> => {
     await lanes.enter(signal);
@@ -71,8 +78,8 @@ export function openDeskModels({ ai: openAi, askWay, check, handedOf, places, si
     };
     try {
       return await ending((runId) => ai.handlers['ai.cancel']!({ runId }), signal, async (runId) => {
-        looks.set(runId, look);
-        try { return await ai.handlers['ai.run']!({ ...request, runId, id: 'claude', timeoutMs: ANSWER_MS }); } catch (error) { throw refusal ?? error; } finally { looks.delete(runId); }
+        runs.set(runId, { look, page: request.system ?? '', before: beforeOf(job.id) });
+        try { return await ai.handlers['ai.run']!({ ...request, runId, id: 'claude', timeoutMs: ANSWER_MS }); } catch (error) { throw refusal ?? error; } finally { runs.delete(runId); }
       });
     } finally { lanes.leave(); }
   };
@@ -106,7 +113,7 @@ export function openDeskModels({ ai: openAi, askWay, check, handedOf, places, si
       try { const answer = await asking; stop.throwIfAborted(); return answer; } finally { running.delete(asking); }
     },
     halt: (id) => { haltOf(id).abort(new Error('The job was stopped.')); },
-    forget: (id) => { wishes.delete(id); halts.delete(id); inTurn.delete(id); },
+    forget: (id) => { wishes.delete(id); halts.delete(id); inTurn.delete(id); begun.delete(id); },
     stop: async () => { check.close(); void ai.stop?.(); void askWay.stop?.(); await Promise.allSettled([...running]); },
   };
 }

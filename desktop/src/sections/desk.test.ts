@@ -282,6 +282,16 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       expect(pythonsOf(one)).toEqual([]);
     });
 
+    it('a question after a look begins with a piece that is letter by letter the first question, and nothing of a look at the result is kept', async () => {
+      does('writes');
+      const one = app(shipped), job = await begin(one, `${OPEN}try:\n    seen\nexcept NameError:\n    seen = True\n    cg.show(red)\n    cg.look('Is it red?')\ncg.finish(red, 'It is red.')`);
+      expect((await read(one, job)).at(-1)).toMatchObject({ is: 'ended', end: 'done' });
+      const [first, then, ...looks] = asked(), many = first!.content.length, { text, ...mark } = then!.content[many - 1] as { readonly text?: string };
+      expect([{ text, ...then!.content.slice(0, many - 1) }, mark]).toEqual([{ text: first!.content[many - 1]!.text, ...first!.content.slice(0, many - 1) }, { type: 'text', cache_control: { type: 'ephemeral' } }]);
+      expect(then!.content[many]!.text).toMatch(/^\nYou wrote this/u);
+      expect([first, then, ...looks].map((one) => one!.env.filter((name) => name.includes('PROMPT_CACHING')))).toEqual([['FORCE_PROMPT_CACHING_5M'], ['FORCE_PROMPT_CACHING_5M'], ['DISABLE_PROMPT_CACHING'], ['DISABLE_PROMPT_CACHING']]);
+      expect(JSON.stringify(looks)).not.toContain('cache_control');
+    });
     it('where Sonnet does not get there Opus goes on, on a plan, and the one result that stands comes with what speaks against it', async () => {
       does('writes'); sees('back');
       const one = app(shipped), job = await begin(one, `${OPEN}cg.finish(red, 'It is red.')`), rows = await read(one, job), end = rows.at(-1)!, all = asked();
