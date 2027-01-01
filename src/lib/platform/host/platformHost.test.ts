@@ -721,7 +721,7 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
   },
   'programBox.end': { good: { box: 1 }, badRequests: [{ frame: BYTES }, { box: 4 }, { box: null }], goodReply: null, badReplies: [{}] },
   'desk.status': {
-    good: {}, badRequests: [{ id: GRANT }], goodReply: { lacks: null, jobs: [{ id: GRANT, is: 'wish', state: 'working', rows: 4 }], over: [{ id: GRANT, is: 'folder', rows: 9, at: 1 }], brokeOff: [{ id: GRANT, is: 'wish', at: 0, goesOn: false }] },
+    good: {}, badRequests: [{ id: GRANT }], goodReply: { lacks: null, jobs: [{ id: GRANT, is: 'wish', state: 'working', rows: 4 }], over: [{ id: GRANT, is: 'folder', rows: 9, at: 1 }], brokeOff: [{ id: GRANT, is: 'wish', at: 0, goesOn: false }], free: 9e9 },
     badReplies: [null, { lacks: null, jobs: [], brokeOff: [{ id: GRANT, is: 'wish', at: 0 }] }, { lacks: null, jobs: [], over: [{ id: GRANT, is: 'wish' }] }, { lacks: null, jobs: [], over: new Array(21).fill({ id: GRANT, is: 'wish', rows: 1, at: 1 }) }, { lacks: 'money', jobs: [] }, { lacks: null, jobs: [{ id: GRANT, is: 'wish', state: 'working', rows: 4, folder: '/Users/dev/run' }] }, { lacks: null, jobs: [{ id: 'run', is: 'wish', state: 'working', rows: 4 }] }],
   },
   'desk.start': {
@@ -738,6 +738,7 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
   },
   'desk.goOn': { good: { id: GRANT }, badRequests: [{}, { id: GRANT, job: {} }], goodReply: null, badReplies: [{}] },
   'desk.stop': { good: { id: GRANT }, badRequests: [{}, { id: 7 }, { id: GRANT, all: true }], goodReply: null, badReplies: [{}] },
+  'desk.letGo': { good: { id: GRANT }, badRequests: [{}, { id: '..' }, { id: GRANT, all: true }], goodReply: null, badReplies: [{}] },
   'desk.answer': {
     good: { id: GRANT, question: 1, answer: 'left' }, badRequests: [{ id: GRANT, question: 1 }, { id: GRANT, question: -1, answer: 'left' }, { id: GRANT, question: 1, answer: '' }, { id: GRANT, question: 1, answer: 'x'.repeat(2001) }],
     goodReply: null, badReplies: [{}],

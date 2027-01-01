@@ -23,12 +23,12 @@ import { readCompositeStrips } from '@/ui/canvas/readCompositeStrips';
 
 import type { DeskPicture, DeskPixels } from './deskPicture';
 import { pictureAside } from './deskPictureAside';
-import type { DeskHandOver, DeskLaid } from './deskRoad';
+import { NoLongerThere, pause, type DeskHandOver, type DeskLaid } from './deskRoad';
 
 const COPY = {
   onlyOpen: 'This way of working takes the open photo, and no files yet.', noPhoto: 'Open a photo first.', marked: 'You marked a part of the photo, and this way of working does not see marks yet. Take the mark away to go on.',
   tooLarge: (most: number) => `This photo is too large for this way of working. ${String(most)} megapixels are the most.`, unread: 'Your photo could not be read. Nothing was sent.', noImage: 'The image you added could not be read.',
-  changed: 'The photo has changed. Ask again.', notInFront: (name: string) => `This is for “${name}”. Turn back to it first.`, notGiven: 'Your photo could not be handed over. Nothing was sent.',
+  changed: 'The photo has changed. Ask again.', notInFront: (name: string) => `This is for “${name}”. Turn back to it first.`, notGiven: 'Your photo could not be handed over. Nothing was sent.', noRoom: 'This Mac’s disk has too little room for work on this photo. Nothing was sent. Make room, then try again.',
   same: 'Nothing is changed in this picture: it is the same as the one you gave.', ready: (name: string) => `It is ready. Turn back to “${name}” to see and keep it.`, closed: 'The photo this was for is closed, so the result is a file now.',
   changedUnder: 'You changed your photo meanwhile. This lies on it as a new layer and takes nothing of yours away.', hidden: 'Your own layers are still there, hidden under the new one.', asFile: 'It cannot lie on your photo, so it is a file now.',
   asMasked: 'It has another size than your photo, and a mask in your photo is made for the old one. So it is a file, and your photo stays as it is.', gone: 'The result could not be read.', rounded: 'Your photo has 16 bits for each color, and what is new has 8.', notSaved: 'Something could not be saved. Press Keep again.',
@@ -37,6 +37,8 @@ const COPY = {
 const MOST_MEGAPIXELS = 64;
 /** A photo that is being painted on is left alone until the hand rests. While tabs change places, a photo is in none of them for a moment. */
 const RESTS_MS = 300, SETTLES_MS = 400;
+/** A finished result that cannot be read is asked for again after so long, and then the card offers to fetch it. A desk that went away is started by the next call. */
+const AGAIN_MS = [300, 1000, 2500] as const;
 /** `masked` and `changed` are told apart from the others by what they say. */
 const WORDS = { ...PROGRAM_BOX_COPY, changed: COPY.changed, masked: COPY.asMasked };
 
@@ -81,15 +83,22 @@ function deskName(name: string): string {
   const plain = name.normalize('NFC').replaceAll(/[\p{Cc}\p{Cf}/:\\]+/gu, ' ').trim(), named = PICTURE.test(plain) ? plain : `${plain.replace(/\.[a-z0-9]{2,5}$/iu, '').slice(0, 80) || 'photo'}.png`;
   return isDeskFileName(named) && new TextEncoder().encode(named).length <= 200 ? named : 'photo.png';
 }
-const refusalOf = (code: DesktopErrorCode): string => (code === 'too-large' ? COPY.tooLarge(MOST_MEGAPIXELS) : COPY.notGiven);
+const refusalOf = (code: DesktopErrorCode): string => (code === 'too-large' ? COPY.tooLarge(MOST_MEGAPIXELS) : code === 'no-room' ? COPY.noRoom : COPY.notGiven);
 
 interface Looked { readonly document: Document; readonly beside: DeskPixels | null; /** Its first wish has begun: what is said after it is about the photo as it is then. */ isUsed: boolean }
 
 export function deskHandOver(actions: CanvasActions, desk: PlatformDeskSection): DeskHandOver {
-  const bytesOf = async (id: string, { file }: DeskFile): Promise<Uint8Array> => {
-    const reply = await desk.take({ id, file });
-    if (!reply.ok || !('bytes' in reply.value)) throw new Error(COPY.gone);
-    return reply.value.bytes;
+  const bytesOf = async (id: string, { file }: DeskFile, signal: AbortSignal): Promise<Uint8Array> => {
+    for (let times = 0; ; times += 1) {
+      const reply = await desk.take({ id, file }).catch(() => null);
+      signal.throwIfAborted();
+      if (reply?.ok && 'bytes' in reply.value) return reply.value.bytes;
+      const code = reply?.ok ? 'bad-reply' : reply?.code ?? 'unavailable';
+      if (code === 'not-found') throw new NoLongerThere(COPY.gone);
+      if (times >= AGAIN_MS.length) throw new Error(COPY.gone, { cause: code });
+      await pause(AGAIN_MS[times]!, signal);
+      signal.throwIfAborted();
+    }
   };
   let looked: Looked | null = null, /** The photo as the newest job got it. */ given: { readonly id: string; readonly document: Document; was: DeskPixels | null } | null = null;
   return {
@@ -130,15 +139,17 @@ export function deskHandOver(actions: CanvasActions, desk: PlatformDeskSection):
       return null;
     },
     async lay(id, files, signal, onChange) {
-      const mine = given?.id === id ? given : null, pictures = files.filter(({ width }) => width !== null), [one] = pictures, lone = mine?.was && one && pictures.length === 1 ? one : null, take = (file: DeskFile): Promise<Uint8Array> => bytesOf(id, file);
+      const mine = given?.id === id ? given : null, pictures = files.filter(({ width }) => width !== null), [one] = pictures, lone = one && pictures.length === 1 ? one : null, take = (file: DeskFile, stop: AbortSignal): Promise<Uint8Array> => bytesOf(id, file, stop);
       if (!mine || !lone) return resultOf(actions, null, files, take, signal, onChange);
-      const was = mine.was;
+      // Until the result is here the photo stays as well: where it cannot be had, it is asked for again.
+      const bytes = await take(lone, signal), was = mine.was;
+      // It goes to the worker. Should that fail, the result lies over the photo whole the next time.
       mine.was = null;
-      const picture = await pictureAside({ bytes: await take(lone) }, was, signal), others = files.filter((other) => other !== lone);
+      const picture = await pictureAside({ bytes }, was, signal), others = files.filter((other) => other !== lone);
       return resultOf(actions, { document: mine.document, file: lone, picture, size: { width: lone.width!, height: lone.height! } }, others, take, signal, onChange);
     },
     async read(id, file, signal) {
-      const picture = await pictureAside({ bytes: await bytesOf(id, file) }, null, signal);
+      const picture = await pictureAside({ bytes: await bytesOf(id, file, signal) }, null, signal);
       if (picture.is !== 'whole') throw new Error(COPY.gone);
       const { data, height, width } = picture.picture;
       return { width, height, pixels: data };
@@ -148,7 +159,7 @@ export function deskHandOver(actions: CanvasActions, desk: PlatformDeskSection):
 
 interface Lone { readonly document: Document; readonly file: DeskFile; readonly picture: DeskPicture; readonly size: { readonly width: number; readonly height: number } }
 /** A result until it is kept or thrown away. Wherever the person goes meanwhile and whatever they do to their photo, it lies there again once the photo is in front and at rest; where that cannot be, it is a file. */
-async function resultOf(actions: CanvasActions, lone: Lone | null, others: readonly DeskFile[], take: (file: DeskFile) => Promise<Uint8Array>, signal: AbortSignal, onChange: () => void): Promise<DeskLaid> {
+async function resultOf(actions: CanvasActions, lone: Lone | null, others: readonly DeskFile[], take: (file: DeskFile, stop: AbortSignal) => Promise<Uint8Array>, signal: AbortSignal, onChange: () => void): Promise<DeskLaid> {
   const closed = new AbortController(), saved = new Set<DeskFile>(), { id, name } = lone?.document ?? { id: '', name: '' }, made = lone && lone.picture.is !== 'same' ? lone.picture : null;
   let draft: ProgramBoxDraft | null = null, shows = false, isKept = false, isFile = false, /** Of one time that it is laid. */ turn = new AbortController(), laying: Promise<unknown> = Promise.resolve(), says: readonly string[] = [], /** Not laid yet, or its photo is not in front. */ isAway = false, tellAway: () => void = () => undefined;
   const away = new Promise<void>((done) => { tellAway = done; });
@@ -160,7 +171,7 @@ async function resultOf(actions: CanvasActions, lone: Lone | null, others: reado
     isAway = false;
     if (!now) { isFile = true; says = [COPY.closed]; onChange(); return; }
     // The canvas was cut or grew: places of what is new are no places there any more.
-    const fits = made!.is === 'whole' || (now.width === lone!.size.width && now.height === lone!.size.height), whole = fits ? made! : await pictureAside({ bytes: await take(lone!.file) }, null, stop);
+    const fits = made!.is === 'whole' || (now.width === lone!.size.width && now.height === lone!.size.height), whole = fits ? made! : await pictureAside({ bytes: await take(lone!.file, stop) }, null, stop);
     if (whole.is === 'same') return;
     const { data, height, width } = whole.picture, { left, top } = whole.is === 'over' ? whole : { left: 0, top: 0 }, hidesPhoto = whole.is === 'whole';
     const laid = await openProgramBoxDraft(actions, now, [{ kind: 'layer', name: 'Ask', left, top, width, height, opacity: 1, blendMode: 'normal', bytes: data }], stop, (words) => { if (words === WORDS.changed) again(); else { says = [words]; onChange(); } }, { frame: hidesPhoto ? { width, height } : null, hidesPhoto, words: WORDS });
@@ -208,7 +219,7 @@ async function resultOf(actions: CanvasActions, lone: Lone | null, others: reado
       }
       for (const file of files()) {
         if (saved.has(file) || leaveOut.includes(file.name)) continue;
-        try { await saveResults([{ kind: 'file', name: file.name, bytes: await take(file) }], () => undefined, () => undefined); } catch { return COPY.notSaved; }
+        try { await saveResults([{ kind: 'file', name: file.name, bytes: await take(file, closed.signal) }], () => undefined, () => undefined); } catch { return COPY.notSaved; }
         saved.add(file);
       }
       return null;

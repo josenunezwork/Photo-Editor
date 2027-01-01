@@ -155,6 +155,7 @@ export interface PlatformDeskSection {
   readonly start: Call<'desk.start'>;
   readonly goOn: Call<'desk.goOn'>;
   readonly stop: Call<'desk.stop'>;
+  readonly letGo: Call<'desk.letGo'>;
   readonly answer: Call<'desk.answer'>;
   readonly rows: Call<'desk.rows'>;
   readonly give: Call<'desk.give'>;

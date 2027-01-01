@@ -9,13 +9,16 @@ import { isDeskJobOver, isDeskRow, type AnyDeskRow, type DeskJob, type DeskRow }
 import { isDeskJob } from '@/lib/platform/host/desktopBridgeContract';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
+import { createDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 
 /** A desk that stands in for the app's: it keeps jobs and their rows, and outlives every road that reads them. */
-const desk = vi.hoisted(() => ({ jobs: new Map<string, { job: unknown; rows: unknown[]; isOver: boolean }>(), calls: [] as string[], hears: new Set<() => void>(), stops: 'ends' as 'ends' | 'fails' | 'silent', starts: true as boolean | 'never' | 'taken back', takesBack: () => undefined as void, given: [] as unknown[], isRaw: true, isDown: false, lacks: null as string | null, by: 'claude' as 'claude' | 'claude-key', paidBy: 'plan' as 'plan' | 'billed' | undefined }));
+const desk = vi.hoisted(() => ({ jobs: new Map<string, { job: unknown; rows: unknown[]; isOver: boolean }>(), calls: [] as string[], hears: new Set<() => void>(), stops: 'ends' as 'ends' | 'fails' | 'silent', starts: true as boolean | 'never' | 'taken back', takesBack: () => undefined as void, given: [] as unknown[], letGo: [] as string[], free: 1e12, isRaw: true, isDown: false, lacks: null as string | null, by: 'claude' as 'claude' | 'claude-key', paidBy: 'plan' as 'plan' | 'billed' | undefined }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => {
   const own = await original<{ getPlatformHost: () => object }>(), ok = (value: unknown) => Promise.resolve({ ok: true, value }), no = (code: string) => Promise.resolve({ ok: false, code });
   const section = {
-    status: () => ok({ lacks: desk.lacks, jobs: [...desk.jobs].filter(([, { isOver }]) => !isOver).map(([id, { job, rows }]) => ({ id, is: (job as DeskJob).is, state: 'working', rows: rows.length })) }),
+    status: () => ok({ lacks: desk.lacks, jobs: [...desk.jobs].filter(([, { isOver }]) => !isOver).map(([id, { job, rows }]) => ({ id, is: (job as DeskJob).is, state: 'working', rows: rows.length })), over: [...desk.jobs].filter(([, { isOver }]) => isOver).map(([id, { job, rows }]) => ({ id, is: (job as DeskJob).is, rows: rows.length, at: 1 })), free: desk.free }),
+    letGo: ({ id }: { id: string }) => { desk.letGo.push(id); desk.jobs.delete(id); return ok(null); },
     start: ({ job }: { job: DeskJob }) => { desk.calls.push('start'); if (desk.starts === 'never') return new Promise(() => undefined); if (desk.starts === 'taken back') return new Promise((done) => { desk.takesBack = () => { done({ ok: false, code: 'cancelled' }); }; }); if (!desk.starts) return no('failed'); desk.jobs.set(job.id, { job, rows: [], isOver: false }); return ok(null); },
     stop: ({ id }: { id: string }) => { desk.calls.push('stop'); if (desk.starts === 'taken back') { desk.takesBack(); return ok(null); } const one = desk.jobs.get(id); if (desk.stops === 'fails') return no('unavailable'); if (!one) return no('not-found'); if (desk.stops === 'ends') { one.rows.push({ is: 'stopped', at: 9, by: 'person', why: null }); one.isOver = true; for (const hear of desk.hears) hear(); } return ok(null); },
     give: (one: unknown) => { desk.given.push(one); return ok(null); },
@@ -36,6 +39,7 @@ vi.mock('./askPanelBox', () => ({ giveBackUnsaid: (words: string) => { desk.call
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => ({}) }));
 vi.mock('./programRoad', () => ({ programRoad: (actions: object) => ({ today: actions }) }));
 
+import { AskFace } from './AskFace';
 import { AskFaceWindow } from './AskFaceWindow';
 import { askRoads } from './askRoads';
 import { deskRoad, deskRun, type DeskHandOver, type DeskLaid, type DeskRoadRun } from './deskRoad';
@@ -73,8 +77,8 @@ const STARTED: Loose = { is: 'started', version: 1, job: 'a', does: 'wish', wish
 const ENDED: Loose = { is: 'ended', end: 'in doubt', engine: 'python', model: 'claude-opus-5-6', tools: ['cut', 'shadow'], files: [FILE], note: 'White ground <b>and</b> a soft shadow', stages: 2, redos: 1, answers: 3, usd: 0, seconds: 60 };
 const QUESTION: Loose = { is: 'question', question: 1, by: 'program', asks: 'Which “side”?\u202e', choices: ['left', 'right'], answer: null, answeredBy: null };
 
-beforeEach(() => { Object.assign(desk, { calls: [], stops: 'ends', starts: true, given: [], isRaw: true, isDown: false, lacks: null, by: 'claude', paidBy: 'plan' }); desk.jobs.clear(); desk.hears.clear(); now = NOTHING_ASKED; lines = []; useProgramBoxWindow.setState({ open: false, isAlive: false, older: false, wish: '', begun: null }); });
-afterEach(() => { cleanup(); run?.drop(); vi.useRealTimers(); localStorage.clear(); });
+beforeEach(() => { Object.assign(desk, { calls: [], letGo: [], free: 1e12, stops: 'ends', starts: true, given: [], isRaw: true, isDown: false, lacks: null, by: 'claude', paidBy: 'plan' }); desk.jobs.clear(); desk.hears.clear(); now = NOTHING_ASKED; lines = []; useProgramBoxWindow.setState({ open: false, isAlive: false, older: false, wish: '', begun: null }); });
+afterEach(() => { cleanup(); useEditorStore.setState({ document: null }); run?.drop(); vi.useRealTimers(); localStorage.clear(); });
 
 it('a job tells its lines in order, by what the app says and not by the words of the program', async () => {
   await begin();
@@ -336,7 +340,7 @@ it('a desk that is silent is given up after some tries, and may still be running
 });
 
 it.each<[string, readonly Loose[], readonly string[]]>([
-  ['a limit', [made(1, 'made'), { is: 'limit', limit: 'run-ms', value: 1, says: 'twenty minutes are over.' }, { is: 'stopped', by: 'limit', why: null, engine: 'python', model: 'claude-opus-5-6', tools: [] }], ['gave up', 'It reached a limit and was stopped early: twenty minutes are over. Your originals have not changed. What was made so far is kept, and this version cannot show it yet. Made on this Mac with Python, by a program that Claude Opus 5.6 wrote.']],
+  ['a limit', [made(1, 'made'), { is: 'limit', limit: 'run-ms', value: 1, says: 'twenty minutes are over.' }, { is: 'stopped', by: 'limit', why: null, engine: 'python', model: 'claude-opus-5-6', tools: [] }], ['gave up', 'It reached a limit and was stopped early: twenty minutes are over. Your originals have not changed. What was made until then is still there. Made on this Mac with Python, by a program that Claude Opus 5.6 wrote.']],
   ['a refusal', [{ ...ENDED, end: 'refused', files: [], note: 'There is no cup' }], ['gave up', 'Nothing was made. The reason given: “There is no cup”.']],
   ['trouble', [{ is: 'stopped', by: 'trouble', why: 'No memory' }], ['gave up', 'It broke off before its end. The reason given: “No memory”. Your originals have not changed.']],
 ])('%s ends it in plain words', async (_, rows, said) => {
@@ -499,7 +503,117 @@ it('a wish that came to its end just as it was stopped brings nothing', async ()
   run.stop();
   tell(made(1, 'made'), ENDED);
   await until(() => { expect([now.phase, now.live.end]).toEqual(['ended', 'stopped']); });
-  expect([lay.mock.calls.length, run.holds()]).toEqual([0, false]);
+  expect([lay.mock.calls.length, run.holds(), now.waits, desk.letGo]).toEqual([0, false, true, []]);
+  // By a press alone.
+  run.bring!();
+  await until(() => { expect([now.phase, now.keeps, lay.mock.calls.length]).toEqual(['done', [null], 1]); });
+});
+
+const ids = (): string[] => [...desk.jobs.keys()];
+/** Each brings what the test says, or null where it cannot be had. */
+async function beginWith(...brings: (DeskLaid | null)[]): Promise<void> {
+  const road = deskRoad({ ...handOver, lay: () => { const one = brings.shift(); return one ? Promise.resolve(one) : Promise.reject(new Error('The result could not be read.')); } });
+  await road.sends(null, signal());
+  run = road.begin({ words: 'x', files: null, pictures: true }, hear) as DeskRoadRun;
+  await until(() => { expect(desk.calls).toContain('start'); });
+}
+
+it('a finished result that cannot be brought stays with the desk, and a press fetches it without a new wish', async () => {
+  await beginWith(null, null, laidAs([null]));
+  tell(made(1, 'made'), ENDED);
+  for (let n = 0; n < 2; n += 1) {
+    await until(() => { expect([now.phase, now.waits, now.live.line]).toEqual(['ended', true, expect.stringContaining('The result could not be brought to your photo. It is still there, and to fetch it again costs nothing.')]); });
+    run.bring!();
+    expect([now.phase, now.waits]).toEqual(['works', false]);
+  }
+  await until(() => { expect([now.phase, now.keeps, now.did[0]]).toEqual(['done', [null], 'Claude’s note: “White ground <b>and</b> a soft shadow”.']); });
+  expect([desk.calls.filter((one) => one === 'start').length, desk.letGo]).toEqual([1, []]);
+  const [mine] = ids();
+  expect([await run.keep([], () => undefined), desk.letGo]).toEqual([null, [mine]]);
+});
+
+it('a result goes from the desk once it is kept, thrown away or replaced, and never because the card went', async () => {
+  await beginWith(laidAs([null]), laidAs([null]), null);
+  tell(made(1, 'made'), ENDED);
+  await until(() => { expect(now.phase).toBe('done'); });
+  const [first] = ids();
+  run.still('darker', 0);
+  await until(() => { expect(ids()).toHaveLength(2); });
+  expect(desk.letGo).toEqual([]);
+  tell(made(1, 'made'), ENDED);
+  await until(() => { expect([now.phase, desk.letGo]).toEqual(['done', [first]]); });
+  const [second] = ids();
+  run.still('darker still', 0);
+  await until(() => { expect(ids()).toHaveLength(2); });
+  tell(made(1, 'made'), ENDED);
+  await until(() => { expect([now.phase, now.waits]).toEqual(['done', true]); });
+  const third = ids()[1]!;
+  // Thrown away is what lies there. What could not be brought was never seen.
+  run.drop();
+  expect([desk.letGo, ids()]).toEqual([[first, second], [third]]);
+  useProgramBoxWindow.setState({ open: true });
+  expect(await deskRoad(handOver).sends(null, signal())).toEqual({ cannot: 'What you asked before came to its end while Ask was closed.' });
+  useProgramBoxWindow.getState().begun!.run.leave();
+  expect(ids()).toEqual([third]);
+});
+
+it('a wish that ended while no window followed it is offered by the next one, and what the person stopped is not', async () => {
+  for (const rows of [[STARTED, { is: 'stopped', by: 'person', why: null }], [STARTED, made(1, 'made'), ENDED]] as const) desk.jobs.set(String(desk.jobs.size + 1).repeat(32), { job: { is: 'wish' }, rows: rows.map((row) => ({ at: 1, ...row })), isOver: true });
+  useProgramBoxWindow.setState({ open: true });
+  await deskRoad(handOver).sends(null, signal());
+  const begun = useProgramBoxWindow.getState().begun!;
+  begun.hears(hear); run = begun.run as DeskRoadRun;
+  await until(() => { expect([now.phase, now.did[0], now.keeps]).toEqual(['done', 'What you asked before came to its end while Ask was closed.', [null]]); });
+  expect([begun.words, desk.letGo]).toEqual(['A white ground', ['1'.repeat(32)]]);
+  expect([await run.keep([], () => undefined), ids()]).toEqual([null, []]);
+});
+
+it('what a wish had made when it broke off is shown by a press, as what nobody has checked', async () => {
+  await beginWith(laidAs([null]));
+  tell(made(1, 'made'), { is: 'stopped', by: 'trouble', why: 'No memory' });
+  await until(() => { expect([now.phase, now.waits]).toEqual(['ended', true]); });
+  run.bring!();
+  await until(() => { expect([now.phase, now.did[0]]).toEqual(['done', 'It broke off before its end, so nobody has checked this.']); });
+});
+
+it('a wish that never began leaves nothing with the desk', async () => {
+  const road = deskRoad({ ...handOver, give: () => Promise.resolve('No.') });
+  await road.sends(null, signal());
+  run = road.begin({ words: 'x', files: null, pictures: true }, hear) as DeskRoadRun;
+  await until(() => { expect([now.phase, desk.letGo.length, desk.calls]).toEqual(['ended', 1, []]); });
+});
+
+it('a full disk is told before Send', async () => {
+  desk.free = 300 * 1024 ** 2;
+  expect(await deskRoad(handOver).sends(null, signal())).toEqual({ cannot: 'This Mac’s disk has too little room for work on this photo: that needs about 479 MB, and 300 MB are free. Make room, then open Ask again.' });
+});
+
+it('on the card itself: Show the Result brings what could not be brought, and Discard throws it away', async () => {
+  HTMLElement.prototype.checkVisibility = () => true;
+  document.body.innerHTML = '<div id="canvas-workspace"></div>';
+  let isThere = false;
+  useEditorStore.setState({ document: createDocument({ name: 'Cup', width: 4, height: 3 }) });
+  const road = deskRoad({ ...handOver, lay: () => (isThere ? Promise.resolve(laidAs([null])) : Promise.reject(new Error('Gone.'))) }), onClose = vi.fn();
+  render(createElement(AskFace, { firstWish: 'Redder', onClose, road }));
+  const ask = async (): Promise<HTMLElement> => {
+    const button = await screen.findByRole('button', { name: 'Ask' });
+    await until(() => { expect((button as HTMLButtonElement).disabled).toBe(false); });
+    const starts = desk.jobs.size;
+    fireEvent.click(button);
+    await until(() => { expect(desk.jobs.size).toBe(starts + 1); });
+    tell(made(1, 'made'), ENDED);
+    return screen.findByRole('button', { name: 'Show the Result' });
+  };
+  await ask();
+  expect(screen.queryByRole('button', { name: 'Try Again' })).toBeNull();
+  const [first] = ids();
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+  expect(desk.letGo).toEqual([first]);
+  fireEvent.click(await ask());
+  isThere = true;
+  fireEvent.click(await screen.findByRole('button', { name: 'Show the Result' }));
+  expect(await screen.findByRole('button', { name: 'Keep' })).toBeTruthy();
+  expect([desk.calls.filter((one) => one === 'start').length, desk.letGo]).toEqual([2, [first]]);
 });
 
 it('the next words hide the result; it comes back where they bring none, and goes where they do', async () => {

@@ -4,7 +4,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { DeskFile } from '@/lib/deskWire';
 import type { PlatformDeskSection } from '@/lib/platform/host/platformHost';
 import { createDocument, type Document } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 /** The store, the pixels of the photo and the way into the graphics card stand in; the draft, the comparing and the reading of files are the app's. */
@@ -22,12 +22,12 @@ vi.mock('@/ui/canvas/restore-old-photo-lazy/keptPixels', () => ({ commitWithPixe
 vi.mock('./deskPictureAside', async () => { const { onPhoto, readTaken } = await import('./deskPicture'); return { pictureAside: async (taken: never, was: never) => onPhoto(await readTaken(taken), was) }; });
 
 import { deskHandOver } from './deskHandOver';
-import type { DeskHandOver } from './deskRoad';
+import { NoLongerThere, type DeskHandOver } from './deskRoad';
 
 const ID = 'a'.repeat(32), WIDE = 4, HIGH = 3, signal = (): AbortSignal => new AbortController().signal;
 const shown: unknown[] = [], actions = { previewTransientDocument: (one: { kind: string; previewDocument?: Document }) => { if (one.kind === 'show') shown.push(one.previewDocument); return { code: 'shown', leaseToken: 'a' }; } } as unknown as CanvasActions;
-const files = new Map<string, Uint8Array>(), given: { name: string; width: number; height: number; pixels: Uint8Array }[] = [];
-const desk = { give: (one: never) => { given.push(one); return Promise.resolve({ ok: true, value: null }); }, take: ({ file }: { file: string }) => Promise.resolve(files.has(file) ? { ok: true, value: { bytes: files.get(file)! } } : { ok: false, code: 'not-found' }) } as unknown as PlatformDeskSection;
+const refusals: { ok: false; code: string }[] = [], files = new Map<string, Uint8Array>(), given: { name: string; width: number; height: number; pixels: Uint8Array }[] = [];
+const desk = { give: (one: never) => { given.push(one); return Promise.resolve({ ok: true, value: null }); }, take: ({ file }: { file: string }) => Promise.resolve(refusals.shift() ?? (files.has(file) ? { ok: true, value: { bytes: files.get(file)! } } : { ok: false, code: 'not-found' })) } as unknown as PlatformDeskSection;
 const PHOTO = Uint8Array.from({ length: WIDE * HIGH * 4 }, (_, n) => (n % 4 === 3 ? 255 : n * 3));
 const photo = (more: Partial<Document> = {}): Document => ({ ...createDocument({ name: 'Cup/one', width: WIDE, height: HIGH }), layers: [createRasterLayer({ name: 'cup', width: WIDE, height: HIGH })], ...more });
 /** As every change in the app: another document of the same number. */
@@ -137,6 +137,27 @@ it('what is stopped while it is laid, or thrown away, lets its pixels go and kee
   const laid = await over.lay(ID, [file(painted())], signal(), onChange);
   laid.drop();
   expect([kept.commit.mock.calls.length, kept.drop.mock.calls.length, shown.length]).toEqual([0, 1, 0]);
+});
+
+it('a result that could not be read once is read again, and after many times the photo is still known', async () => {
+  await handIn();
+  vi.useFakeTimers();
+  try {
+    const no = { ok: false, code: 'unavailable' } as const, one = file(painted()), lay = (): Promise<unknown> => { const laying = over.lay(ID, [one], signal(), onChange).then((laid) => laid.keeps, (error: unknown) => error); return vi.advanceTimersByTimeAsync(10_000).then(() => laying); };
+    refusals.push(no, no, no, no);
+    expect(await lay()).toMatchObject({ message: 'The result could not be read.', cause: 'unavailable' });
+    refusals.push(no, no, no);
+    expect(await lay()).toEqual([null]);
+    // What the desk no longer has is asked for once.
+    files.clear();
+    expect(await lay()).toBeInstanceOf(NoLongerThere);
+  } finally { vi.useRealTimers(); }
+});
+
+it('a picture of another size on a photo with a mask of the old size is a file, and the photo stays', async () => {
+  const plain = photo(), masked = { ...createAdjustmentLayer({ name: 'light', width: WIDE, height: HIGH, effects: [] }), hasMask: true } as Document['layers'][number], before = await handIn({ ...plain, layers: [...plain.layers, masked] });
+  const laid = await over.lay(ID, [file(new Uint8Array(40).fill(130), 2, 5)], signal(), onChange);
+  expect([laid.lines, laid.keeps, await laid.keep([]), kept.saved.length, kept.commit.mock.calls.length, app.document === before]).toEqual([['It has another size than your photo, and a mask in your photo is made for the old one. So it is a file, and your photo stays as it is.'], ['cup.png'], null, 1, 0, true]);
 });
 
 it('a photo that changed between the card and the press is not sent', async () => {

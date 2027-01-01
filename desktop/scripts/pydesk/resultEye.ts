@@ -2,13 +2,13 @@
  * The end check of a program's result: first what code measures, then one look of a model at the whole and at the enlarged places, asked twice side
  * by side. It has a desk of its own, in which no program of a model runs, so that none can change what is measured and seen (desktop/python/glance.py).
  */
-import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { MEASURE_MS } from './deskLimits';
 import { EYE_PAGE, TWO_PAGE } from './deskPages';
 import type { DeskTools, Place } from './deskToolsPort';
 import { isRecord } from './frames';
+import { layOver } from './handIn';
 import { openPyDesk, type CellResult, type PyDesk } from './pyDesk';
 
 /** Words, and pictures as JPEG files, in the order they are said. */
@@ -102,7 +102,7 @@ export async function openResultEye({ env, folder, photos: files, signal: until,
     if (why !== null) throw new Error(`The result could not be measured. ${why}`);
     return { said: JSON.parse(printed.trim().split('\n').at(-1)!), views: views.map(({ file }) => join(folder, 'views', file)) };
   };
-  const lay = async (from: string, name: string): Promise<string> => { await copyFile(from, join(folder, 'given', name)); return name; };
+  const lay = async (from: string, name: string): Promise<string> => { await layOver(from, join(folder, 'given', name)); return name; };
   const nameOf = (made: MadeResult, picture: number): string => `${made.name}-${picture + 1}-${made.files[picture]!.split('/').at(-1)!}`;
   const texts = (value: unknown): readonly string[] => (Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : []);
 

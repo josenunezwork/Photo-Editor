@@ -15,7 +15,7 @@ import { DESK_JOBS, DESK_PAYS, isAnyDeskRow, isDeskFileName, sameDeskNames, type
 import { MOST_PROGRAM_BOXES, PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
 // The desk's own words, for `desktop/`, which reaches `src/` only through this file.
-export { DESK_LIMITS, DESK_ROW_KINDS, DESK_ROWS_VERSION, DESK_SAME_NAMES, DESK_STEPS, isAnyDeskRow, isDeskFileName, isDeskJobOver, isDeskRow, knownDeskRow, othersWordsIn, sameDeskNames } from '@/lib/deskWire';
+export { DESK_LIMITS, DESK_ROW_KINDS, DESK_ROWS_VERSION, DESK_SAME_NAMES, DESK_STEPS, deskRoom, isAnyDeskRow, isDeskFileName, isDeskJobOver, isDeskRow, knownDeskRow, othersWordsIn, sameDeskNames } from '@/lib/deskWire';
 export type {
   AnyDeskRow, DeskDoubtRow, DeskEndedRow, DeskFile, DeskFolderJob, DeskJob, DeskLimit, DeskLimitRow, DeskMadeBy, DeskPhotoRow, DeskPlace, DeskProgramJob, DeskQuestionRow, DeskRow,
   DeskSpentRow, DeskStartedRow, DeskStep, DeskStepRow, DeskStoppedRow, DeskToolRow, DeskTryRow, DeskViewRow, DeskWishJob, OrLater, OtherDeskRow,
@@ -85,6 +85,8 @@ export const DESKTOP_ERROR_CODES = Object.freeze([
   'own-notes',
   // An `ai.run` or `models.segment` that ran out of time.
   'timeout',
+  // The disk of this Mac has too little room for it.
+  'no-room',
 ] as const);
 export type DesktopErrorCode = (typeof DESKTOP_ERROR_CODES)[number];
 export interface DesktopError { readonly ok: false; readonly code: DesktopErrorCode; /** Only with `plan-used-up`: when the plan starts again, where Claude said so. */ readonly until?: number }
@@ -369,8 +371,8 @@ export interface DesktopDeskJob { readonly id: string; readonly is: DeskJob['is'
 export interface DesktopDeskOver { readonly id: string; readonly is: DeskJob['is']; readonly rows: number; readonly at: number }
 /** A job that broke off: the app was quit, or the process around it went. `at`: when it had begun, 0 where it still waited. `goesOn`: `desk.goOn` takes it up where it was. Not so a wish of an earlier run of the app: what it has cost so far is no longer known, so it is asked anew, under a price. */
 export interface DesktopDeskBrokeOff { readonly id: string; readonly is: DeskJob['is']; readonly at: number; readonly goesOn: boolean }
-/** `brokeOff`: none of them runs, nor starts by itself; the last that began first. `jobs`: those that are not over, in their order. `over`: the last that are, the newest first, for a window that was closed when they ended and holds no id. */
-export interface DesktopDeskStatus { readonly lacks: DesktopDeskLack | null; readonly jobs: readonly DesktopDeskJob[]; readonly over?: readonly DesktopDeskOver[]; readonly brokeOff?: readonly DesktopDeskBrokeOff[] }
+/** `brokeOff`: none of them runs, nor starts by itself; the last that began first. `jobs`: those that are not over, in their order. `over`: the last that are, the newest first, for a window that was closed when they ended and holds no id: each until `desk.letGo`. `free`: the room on the disk, in bytes. */
+export interface DesktopDeskStatus { readonly lacks: DesktopDeskLack | null; readonly jobs: readonly DesktopDeskJob[]; readonly over?: readonly DesktopDeskOver[]; readonly brokeOff?: readonly DesktopDeskBrokeOff[]; readonly free?: number }
 /** Into a job that is named by its id, before it starts or while it runs: a picture as RGBA, 8 bit, sRGB and upright, or a file of words as it is. */
 export type DesktopDeskGive = { readonly id: string; readonly name: string } & (
   | { readonly width: number; readonly height: number; readonly pixels: Uint8Array }
@@ -928,9 +930,9 @@ const isDeskBrokeOff = (value: unknown): value is readonly DesktopDeskBrokeOff[]
   hasExactKeys(job, ['id', 'is', 'at', 'goesOn']) && isGrantId(job.id) && isOneOf(DESK_JOBS, job.is) && isTime(job.at) && typeof job.goesOn === 'boolean'
 ));
 const deskStatus: Parse<DesktopDeskStatus> = input => (
-  hasExactKeys(input, ['lacks', 'jobs'], ['over', 'brokeOff']) && (!Object.hasOwn(input, 'brokeOff') || isDeskBrokeOff(input.brokeOff)) && (input.lacks === null || isOneOf(DESKTOP_DESK_LACKS, input.lacks)) && arrayOf(input.jobs, DESKTOP_MOST_DESK_JOBS, (job): job is DesktopDeskJob => (
+  hasExactKeys(input, ['lacks', 'jobs'], ['over', 'brokeOff', 'free']) && (!Object.hasOwn(input, 'free') || isCount(input.free, Number.MAX_SAFE_INTEGER)) && (!Object.hasOwn(input, 'brokeOff') || isDeskBrokeOff(input.brokeOff)) && (input.lacks === null || isOneOf(DESKTOP_DESK_LACKS, input.lacks)) && arrayOf(input.jobs, DESKTOP_MOST_DESK_JOBS, (job): job is DesktopDeskJob => (
     hasExactKeys(job, ['id', 'is', 'state', 'rows']) && isGrantId(job.id) && isOneOf(DESK_JOBS, job.is) && isOneOf(['waiting', 'working'], job.state) && isCount(job.rows, Number.MAX_SAFE_INTEGER)
-  )) && (!Object.hasOwn(input, 'over') || isDeskOver(input.over)) ? { lacks: input.lacks, jobs: [...input.jobs], ...(isDeskOver(input.over) ? { over: [...input.over] } : {}), ...(isDeskBrokeOff(input.brokeOff) ? { brokeOff: [...input.brokeOff] } : {}) } : undefined
+  )) && (!Object.hasOwn(input, 'over') || isDeskOver(input.over)) ? { lacks: input.lacks, jobs: [...input.jobs], ...(isDeskOver(input.over) ? { over: [...input.over] } : {}), ...(isDeskBrokeOff(input.brokeOff) ? { brokeOff: [...input.brokeOff] } : {}), ...(typeof input.free === 'number' ? { free: input.free } : {}) } : undefined
 );
 const isDeskPixels = (value: Rec): value is Rec & { readonly width: number; readonly height: number; readonly pixels: Uint8Array } => (
   isPositiveCount(value.width, DESKTOP_MAX_IMAGE_EDGE) && isPositiveCount(value.height, DESKTOP_MAX_IMAGE_EDGE) && isBytes(value.pixels) && value.pixels.byteLength === value.width * value.height * 4
@@ -1443,6 +1445,8 @@ export const DESKTOP_CHANNELS = Object.freeze({
   // A job that broke off. Nothing else starts one again.
   'desk.goOn': { section: 'desk', request: jobOnly, response: nothing },
   'desk.stop': { section: 'desk', request: jobOnly, response: nothing },
+  // The person kept what came of it or threw it away, or it was never started: nothing of it stays. Until then what came of a job lies there, however often it is read.
+  'desk.letGo': { section: 'desk', request: jobOnly, response: nothing },
   'desk.answer': {
     section: 'desk',
     request: (input: unknown): { readonly id: string; readonly question: number; readonly answer: string } | undefined => (

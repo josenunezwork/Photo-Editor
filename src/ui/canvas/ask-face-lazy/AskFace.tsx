@@ -110,6 +110,8 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
   const canGoEarlier = onEarlier !== undefined && wish.trim() !== '' && !isUndressingWish(wish), earlierButton = canGoEarlier ? <button className={BUTTON_SECONDARY} onClick={toEarlier} title={COPY.earlierSays} type="button">{COPY.earlier}</button> : null;
   /** Beside other things. What lies there unkept does not go without a question. */
   const earlierLink = canGoEarlier ? <button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => { if (run.current?.holds()) setCloses('for earlier'); else toEarlier(); }} title={COPY.earlierSays} type="button">{COPY.earlier}</button> : null;
+  /** What was made and is not shown: with nothing else on the card it is the first thing to do. */
+  const bringButton = <button className={isDone ? BUTTON_SECONDARY : BUTTON_PRIMARY} data-ask-face-first={!isDone || undefined} disabled={saving !== null} onClick={() => { again(); run.current?.bring?.(); }} title={COPY.bringSays} type="button">{COPY.bring}</button>;
   const throwAway = () => { run.current?.drop(); run.current = null; onClose(false); };
   const ask = () => {
     const words = wish.trim();
@@ -139,7 +141,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     leaveBehind(rest);
     if (!isGone.current) { setEarlier(rest); setSaving(null); }
   };
-  const close = () => { if (went !== null) onClose(true); else if (isDone && now.keeps?.length === 0) onClose(false); else if (isDone) setCloses('bar'); else if (phase === 'works') run.current?.stop(); else if (phase === 'say') onClose(false); else if (phase === 'ended') back(); else aside(); };
+  const close = () => { if (went !== null) onClose(true); else if (isDone && now.keeps?.length === 0) onClose(false); else if (isDone) setCloses('bar'); else if (phase === 'works') run.current?.stop(); else if (phase === 'say') onClose(false); else if (phase === 'ended' && !now.waits) back(); else if (phase === 'ended') onClose(false); else aside(); };
   const enter = (act: () => void) => (event: KeyboardEvent) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!event.repeat) act(); } };
   const choose = (chosen: readonly File[]) => { setTrouble(chosen.length > PROGRAM_BOX_LIMITS.files ? PROGRAM_BOX_COPY.tooMany(PROGRAM_BOX_LIMITS.files) : null); if (chosen.length > 0 && chosen.length <= PROGRAM_BOX_LIMITS.files) setFiles(namedApart(chosen).files); };
   if (!host) return null;
@@ -208,13 +210,14 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
       ) : null}
       {phase === 'plans' && plan?.files !== undefined ? <>{field(COPY.still, COPY.send, () => still(reply))}{goes === '' ? null : <p className={`numeric ${SMALL} text-secondary`}>{goes}</p>}</> : null}
       {phase === 'asks' ? <><p className={LINE} role="status">{live.line}</p>{field(COPY.answer, COPY.send, () => still(reply))}{goes === '' ? null : <p className={`numeric ${SMALL} text-secondary`}>{goes}</p>}</> : null}
-      {phase === 'ended' ? <div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[13px] leading-[18px]" role="status">{live.line}{COPY.paid(now) ? <span className={`numeric ${SMALL} block text-secondary`}>{COPY.paid(now)}</span> : null}{trouble ? <span className="block" role="alert">{trouble}</span> : null}</p>{earlierButton}<button className={BUTTON_SECONDARY} data-ask-face-first="true" onClick={back} type="button">{COPY.again}</button></div> : null}
+      {phase === 'ended' ? <div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[13px] leading-[18px]" role="status">{live.line}{COPY.paid(now) ? <span className={`numeric ${SMALL} block text-secondary`}>{COPY.paid(now)}</span> : null}{trouble ? <span className="block" role="alert">{trouble}</span> : null}</p>{now.waits ? <><button className={BUTTON_SECONDARY} onClick={back} type="button">{COPY.throwAway}</button>{bringButton}</> : <>{earlierButton}<button className={BUTTON_SECONDARY} data-ask-face-first="true" onClick={back} type="button">{COPY.again}</button></>}</div> : null}
       {isDone && closes && went === null ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="alert">{trouble ?? (closes === 'bar' ? COPY.notKept : COPY.lostForEarlier)}</p><button className={BUTTON_SECONDARY} onClick={closes === 'bar' ? throwAway : toEarlier} type="button">{closes === 'bar' ? COPY.throwAway : COPY.throwAwayForEarlier}</button><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => setCloses(null)} type="button">{COPY.back}</button></div> : null}
       {went !== null ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="status">{went}</p><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => onClose(true)} type="button">{COPY.okay}</button></div> : null}
       {isDone && !closes && went === null ? <>
         <div className="flex items-center gap-2">
           <p className={`${LINE} flex-1`} role="status">{did}</p>
           {now.others > 0 ? <button className={BUTTON_SECONDARY} disabled={saving !== null} onClick={() => run.current?.agree(0)} type="button">{PROGRAM_BOX_COPY.doOthers(now.others)}</button> : null}
+          {now.waits ? bringButton : null}
           {now.isUnfinished ? <button className={BUTTON_PRIMARY} data-ask-face-first="true" disabled={saving !== null} onClick={() => still(COPY.goOnWords)} type="button">{COPY.goOn}</button> : null}
           {isFiles || isOnlySaid ? null : <HoldBefore onHold={shows => run.current?.before(shows)} />}
           {isOnlySaid ? <button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => onClose(false)} type="button">{COPY.okay}</button> : <button className={open.length > 0 || now.isUnfinished ? BUTTON_SECONDARY : BUTTON_PRIMARY} aria-disabled={saving !== null || undefined} data-ask-face-first={(open.length === 0 && !now.isUnfinished) || undefined} onClick={() => void keep()} type="button">{saving ? saving : isFiles ? (run.current?.intoProject ? COPY.keepIn(count) : COPY.save(count)) : open.length > 0 || now.isUnfinished ? COPY.keepAnyway : COPY.keep}</button>}

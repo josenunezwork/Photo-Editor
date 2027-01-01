@@ -151,6 +151,12 @@ export function createSection(context: SectionContext, deps: DeskSectionDeps = e
         isOver(given.id);
         return said;
       },
+      'desk.letGo': async (given) => {
+        if (live.has(given.id) || starting.has(given.id)) throw new DesktopSectionError('exists');
+        const said = await call('letGo', given);
+        isOver(given.id);
+        return said;
+      },
       'desk.answer': (given) => call('answer', given),
       'desk.rows': async (given) => {
         await host().catch(() => undefined);
