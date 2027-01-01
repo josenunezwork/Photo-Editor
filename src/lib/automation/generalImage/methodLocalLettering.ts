@@ -1,4 +1,4 @@
-import { erode, labelComponents } from '@/lib/marketplace/morphology';
+import { dilate, erode, labelComponents } from '@/lib/marketplace/morphology';
 
 export interface LogoRaster { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 
@@ -9,14 +9,14 @@ export const AT_OUTLINE = 10;
 /** So many letters make a row, this high on the photo as it is read, and no larger than this at the size where their strokes are thin. */
 const LETTERS = 4, LETTER_LEAST = 10, LETTER_MOST = 150, LETTER_WIDEST = 70;
 /** What stands out this much is read as a stroke, and this much as lettering. */
-const LETTER_FAINT = 12, LETTER_INK = 30;
+const LETTER_FAINT = 12, LETTER_INK = 30, SAME_COLOR = 24, GROUND_BY = 60;
 /** The share of a row that stands on one line, is of one ink where it runs from the ground onto the product, and is evenly apart. */
-const ON_ONE_LINE = 0.8, IN_ONE_INK = 0.5, SPACED = 0.8;
+const ON_ONE_LINE = 0.7, IN_ONE_INK = 0.5, SPACED = 0.8;
 
 export const middle = (values: readonly number[]): number => values.slice().sort((a, b) => a - b)[values.length >> 1]!;
 export const largest = (color: readonly number[]): number => Math.max(Math.abs(color[0]!), Math.abs(color[1]!), Math.abs(color[2]!));
 
-interface Letter { readonly at: number[]; x0: number; y0: number; x1: number; y1: number; readonly ink: number[]; readonly size: number; readonly x: number; readonly y: number }
+interface Letter { readonly at: number[]; x0: number; y0: number; x1: number; y1: number; readonly ink: number[]; readonly color: number[]; readonly size: number; readonly x: number; readonly y: number }
 
 /** Thin pieces of one shade against what is on both sides of them, darker or lighter, whatever lies under them. */
 function letterPieces({ width: w, height: h, data }: LogoRaster, least: number): Letter[][] {
@@ -46,20 +46,26 @@ function letterPieces({ width: w, height: h, data }: LogoRaster, least: number):
       for (const i of at) { const x = i % w, y = (i - x) / w; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
       const size = Math.max(x1 - x0, y1 - y0) + 1, narrow = Math.min(x1 - x0, y1 - y0) + 1;
       if (at.length < 8 || size < 6 || size > LETTER_WIDEST || size >= 9 * narrow) continue;
-      found.push({ at, x0, y0, x1, y1, ink: [0, 1, 2].map(c => middle(at.map(i => over[i * 3 + c]!))), size, x: (x0 + x1) / 2, y: (y0 + y1) / 2 });
+      found.push({ at, x0, y0, x1, y1, ink: [0, 1, 2].map(c => middle(at.map(i => over[i * 3 + c]!))), color: [0, 1, 2].map(c => middle(at.map(i => data[i * 4 + c]!))), size, x: (x0 + x1) / 2, y: (y0 + y1) / 2 });
     }
     return found;
   });
 }
+
+/** One ink: the same step from what lies beside it, or, where that changes from the ground to the product, the same color. */
+const sameInk = (p: Pick<Letter, 'ink' | 'color'>, q: Pick<Letter, 'ink' | 'color'>, part: number): boolean => {
+  const strong = Math.max(largest(p.ink), largest(q.ink));
+  return p.ink.every((v, c) => Math.abs(v - q.ink[c]!) <= Math.max(6, strong * part)) || p.color.every((v, c) => Math.abs(v - q.color[c]!) <= SAME_COLOR);
+};
 
 /** Letters standing side by side, each no further from the next than letters are, and of like size and ink. */
 function letterRows(pieces: readonly Letter[]): Letter[][] {
   const sorted = pieces.slice().sort((a, b) => a.x - b.x), leads = sorted.map((_, k) => k);
   const lead = (k: number): number => { while (leads[k] !== k) { leads[k] = leads[leads[k]!]!; k = leads[k]!; } return k; };
   for (let a = 0; a < sorted.length; a++) for (let b = a + 1; b < sorted.length && sorted[b]!.x - sorted[a]!.x <= 1.7 * LETTER_WIDEST; b++) {
-    const p = sorted[a]!, q = sorted[b]!, big = Math.max(p.size, q.size), strong = Math.max(largest(p.ink), largest(q.ink));
+    const p = sorted[a]!, q = sorted[b]!, big = Math.max(p.size, q.size);
     if (Math.hypot(p.x - q.x, p.y - q.y) <= 1.7 * big && Math.min(p.size, q.size) >= big * 0.4
-      && p.ink.every((v, c) => Math.abs(v - q.ink[c]!) <= Math.max(6, strong * 0.4))) leads[lead(a)] = lead(b);
+      && sameInk(p, q, 0.4)) leads[lead(a)] = lead(b);
   }
   const rows = new Map<number, Letter[]>();
   sorted.forEach((p, k) => { const row = rows.get(lead(k)); if (row) row.push(p); else rows.set(lead(k), [p]); });
@@ -68,8 +74,8 @@ function letterRows(pieces: readonly Letter[]): Letter[][] {
 
 /** Letters stand on one line, or hang from one, evenly apart, in one ink. Folds, seams, laces, fur and specks do some of it, never all. */
 function isLettering(row: readonly Letter[], w: number): boolean {
-  const ink = [0, 1, 2].map(c => middle(row.map(p => p.ink[c]!))), strong = largest(ink);
-  if (strong < LETTER_INK || row.filter(p => p.ink.every((v, c) => Math.abs(v - ink[c]!) <= Math.max(4, strong * 0.25))).length < row.length * IN_ONE_INK) return false;
+  const lead = { ink: [0, 1, 2].map(c => middle(row.map(p => p.ink[c]!))), color: [0, 1, 2].map(c => middle(row.map(p => p.color[c]!))) };
+  if (largest(lead.ink) < LETTER_INK || row.filter(p => sameInk(p, lead, 0.25)).length < row.length * IN_ONE_INK) return false;
   const mx = row.reduce((sum, p) => sum + p.x, 0) / row.length, my = row.reduce((sum, p) => sum + p.y, 0) / row.length;
   let xx = 0, yy = 0, xy = 0;
   for (const p of row) { xx += (p.x - mx) ** 2; yy += (p.y - my) ** 2; xy += (p.x - mx) * (p.y - my); }
@@ -100,18 +106,37 @@ function halved({ width: w, height: h, data }: LogoRaster): LogoRaster {
   return { width, height, data: out };
 }
 
-/** Lettering that leaves the product or comes to its outline, also where the outline took it in. A name printed on the product keeps away from it. */
+/** The mean color of the ground around a letter, or null where none is near. */
+function groundBy({ width: w, height: h, data }: LogoRaster, inside: Uint8Array, p: Letter, scale: number): number[] | null {
+  const sum = [0, 0, 0];
+  let n = 0;
+  for (let y = Math.max(0, p.y0 * scale - GROUND_BY); y <= Math.min(h - 1, p.y1 * scale + GROUND_BY); y += 2) for (let x = Math.max(0, p.x0 * scale - GROUND_BY); x <= Math.min(w - 1, p.x1 * scale + GROUND_BY); x += 2) {
+    const i = y * w + x;
+    if (inside[i]) continue;
+    n++;
+    for (let c = 0; c < 3; c++) sum[c]! += data[i * 4 + c]!;
+  }
+  return n < 50 ? null : sum.map(v => v / n);
+}
+
+/**
+ * Lettering that stands on the ground with at least one letter, also where the outline took that ground in: a part of the
+ * outline hardly wider than the writing on it, of the color of the ground beside it. A name printed on the product has the product under it.
+ */
 export function hasLetteringOverEdge(raster: LogoRaster, inside: Uint8Array): boolean {
   const { width: w, height: h } = raster;
-  let close: Uint8Array | undefined, beside: Uint8Array | undefined;
   let read = raster;
   for (const scale of [1, 2, 4]) {
     if (scale > 1) read = halved(read);
     for (const pieces of letterPieces(read, LETTER_FAINT)) for (const row of letterRows(pieces)) {
       const size = middle(row.map(p => p.size));
-      if (size < LETTER_LEAST || size * scale > LETTER_MOST) continue;
-      const leaves = (deep: Uint8Array) => row.some(p => p.at.filter(i => { const x = i % read.width; return !deep[(i - x) / read.width * scale * w + x * scale]; }).length * 2 >= p.at.length);
-      if (isLettering(row, read.width) && (leaves(close ??= erode(inside, w, h, AT_OUTLINE)) || row.length > LETTERS && leaves(beside ??= erode(inside, w, h, AT_OUTLINE * 2)))) return true;
+      if (size < LETTER_LEAST || size * scale > LETTER_MOST || !isLettering(row, read.width)) continue;
+      const wide = Math.max(AT_OUTLINE, 2 * size * scale), body = dilate(erode(inside, w, h, wide), w, h, wide);
+      if (row.some(p => {
+        if (p.at.filter(i => { const x = i % read.width, at = (i - x) / read.width * scale * w + x * scale; return !inside[at] || !body[at]; }).length * 2 < p.at.length) return false;
+        const ground = groundBy(raster, inside, p, scale);
+        return ground !== null && p.color.every((v, c) => Math.abs(v - p.ink[c]! - ground[c]!) <= SAME_COLOR);
+      })) return true;
     }
   }
   return false;

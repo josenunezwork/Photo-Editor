@@ -88,14 +88,16 @@ it("leaves a product its own print and its own flat doors", () => {
   const gap = (x: number, y: number) => (x - 200) % 100 > 95 || (y - 180) % 100 > 95;
   const cabinet = drawn((x, y) => !product(x, y) ? [225, 225, 225] : gap(x, y) ? INK : [70, 96, 120], product);
   expect(findLogoSign(cabinet.raster, cabinet.alpha)).toBeNull();
+  const cap = (x: number, y: number) => x >= 240 && x < 360 && y >= 150 && y < 190, neck = (x: number, y: number) => x >= 265 && x < 335 && y >= 190 && y < 215;
+  const capped = drawn((x, y) => cap(x, y) ? [196, 160, 110] : neck(x, y) || product(x, y) && y >= 215 ? [120, 124, 130] : [225, 225, 225], (x, y) => cap(x, y) || neck(x, y) || product(x, y) && y >= 215);
+  expect(readLogo(capped.raster, capped.alpha, {})).toBeNull();
 });
 
 it('looks into a narrow corner piece of the outline: a badge holds, a cable is only told', () => {
   const cable = (x: number, y: number) => x >= 60 && x < 200 && y >= 462 && y < 468, badge = (x: number, y: number) => Math.hypot(x - 70, y - 530) < 34;
   const around = (x: number, y: number) => x >= 50 && x < 200 && y >= 455 && y < 475;
   const wired = drawn((x, y) => product(x, y) ? WOOD : cable(x, y) ? INK : [225, 225, 225], (x, y) => product(x, y) || around(x, y));
-  const corner = { reason: 'thinly-attached-matte', corner: 'bottom-left' } as const;
-  expect(readLogo(wired.raster, wired.alpha, corner)).toBe('unsure');
+  expect(readLogo(wired.raster, wired.alpha, { reason: 'thinly-attached-matte' })).toBe('unsure');
   const badged = drawn((x, y) => product(x, y) ? WOOD : badge(x, y) ? [150, 30, 40] : [225, 225, 225], (x, y) => product(x, y) || badge(x, y));
-  expect(readLogo(badged.raster, badged.alpha, { ...corner, reason: 'detached-matte' })).toBe('across-the-product');
+  expect(readLogo(badged.raster, badged.alpha, { reason: 'detached-matte' })).toBe('across-the-product');
 });
