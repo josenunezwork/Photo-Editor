@@ -30,7 +30,7 @@ vi.mock('@/ui/canvas/program-box-lazy/programGlance', () => ({ glanceAtFiles: (f
 vi.mock('@/ui/canvas/program-box-lazy/programBoxResults', async original => ({ ...await original<object>(), readForProgram: () => Promise.resolve({ width: 1, height: 1, data: new Uint8Array(4) }) }));
 
 const saved = vi.hoisted((): string[] => []);
-vi.mock('@/lib/export/saveToDownloads', () => ({ saveToDownloads: async (blob: Blob, name: string) => { saved.push(`${name}:${String(new Uint8Array(await blob.arrayBuffer())[0])}`); } }));
+vi.mock('@/lib/export/saveToDownloads', () => ({ saveToDownloads: (blob: Blob, name: string) => new Promise<void>((done) => { const reader = new FileReader(); reader.onload = () => { saved.push(`${name}:${String(new Uint8Array(reader.result as ArrayBuffer)[0])}`); done(); }; reader.readAsArrayBuffer(blob); }) }));
 
 import { programRoad } from './programRoad';
 

@@ -164,7 +164,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     {isDone && !hasTable && !open[0] ? <AskLivePlaces documentId={about} isOver places={live.places} /> : null}
     {isDone && !closes && !hasTable && open[0] ? <>
       {open[0].box ? <AskFaceLights documentId={about} named={false} places={[{ box: open[0].box, name: '' }]} /> : null}
-      <AskFaceLens bottom={height} costs={costs} documentId={about} doubt={open[0]} onFine={() => setAnswered(all => new Set([...all, open[0]!.at]))} onMend={() => still(`${COPY.mend}: ${open[0]!.why}${open[0]!.box ? ` ${COPY.at(open[0]!.box)}` : ''}`, open[0]!.mendUsd)} />
+      <AskFaceLens bottom={height} goes={COPY.mendGoes({ costs, usd: open[0].mendUsd })} documentId={about} doubt={open[0]} onFine={() => setAnswered(all => new Set([...all, open[0]!.at]))} onMend={() => still(`${COPY.mend}: ${open[0]!.why}${open[0]!.box ? ` ${COPY.at(open[0]!.box)}` : ''}`, open[0]!.mendUsd)} />
     </> : null}
     <section aria-label={COPY.name} className="absolute z-[9] flex -translate-x-1/2 flex-col gap-2 rounded-dialog bg-panel p-3 text-primary shadow-xl outline-none" data-ask-draft-bar="true" data-ask-face={phase} data-automation-workspace-host="true" ref={root} tabIndex={-1}
       style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))', maxWidth: phase === 'works' && !now.isEarly ? (now.onTheWay ? 560 : 480) : 640 } as CSSProperties}>
