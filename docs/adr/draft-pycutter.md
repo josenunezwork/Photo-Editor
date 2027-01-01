@@ -7,9 +7,10 @@ It adds to [the desk's tools](2315-a-program-at-the-python-desk-may-call-the-app
 And on a crowded Mac the same photo and the same call gave another cut, called sure and kept: a model that had not answered in time was treated like one that had found nothing.
 
 **What may now happen.**
-- Where the app's stronger model (BiRefNet V2 lite) is on this Mac it looks first, in the hidden page of Electron that fills places too, and IS-Net looks behind it: each of the two loses parts that the other one has. Without the stronger one all works as it did, and the answer names the command that brings it.
+- Where the app's stronger model (BiRefNet V2 lite) is on this Mac it looks first, in the hidden page of Electron that fills places too, and IS-Net looks behind it: each of the two loses parts that the other one has. Without the stronger one all works as it did, and a program hears once which command brings it and how large it is.
 - `desktop/scripts/askHarness/pyDeskPieces.ts` settles by code what only one of the two has. A piece belongs to the thing where its outline has an edge in the photo and its colors are the thing's; a thing with an outline of its own stays out and is told. Where the first model saw only a mark on the mug, the cut is of the mug, and says so.
   A place that the thing shuts in, in the very color of the ground and with an edge of its own, is an opening, as the lenses of glasses are: it stays open and is told.
+  Something small that hangs on a hair or on nothing, and that only one of the two saw, stays in the cut, is told with its place, and `.sure` is False: a dark spot of the beach under the belly of a dog looks to the code like the knob of an antenna. Only a tuft of the color of what it hangs on goes without a word, where the ground beside it has not that color.
 - **A pale face is told from the ground behind a ring by its light** (`cutTool/paleFaces.ts`). Both models take the middle of a plate with a dark rim, of a tray, a dial or a mirror for the ground, and neither their own doubt nor SAM's tells it from a true ring.
   The photo mostly does. The shadow of a rim falls inside on the one side and outside on the other, so behind a true opening the ground right across the rim is as often darker as it is lighter. A face takes no shadow there: beside the ground it is lighter only. Where the ground's own light goes on behind the rim, only another hue shows a face; near a bright rim that is no sign, for the rim throws its color on the ground, too.
   Such a face is filled, and the colors of the ground open nothing in it. Where neither model had seen it as solid, that is told with the place.
@@ -43,7 +44,8 @@ A bench of 41 cut-outs whose truth is known, with the same things for both. A nu
 56 drawn things of the kinds that are hardest to cut: 27 right, of these 14 told; 7 wrong and called fine: two ferns, lace, a colander, a chain, a clear bottle and a tan bag on wood.
 
 Real photos have no truth. Two cuts of each, sides mixed, judged by eye before the key was opened: on 13 hard ones (fur, hair, wool, a feather, a ball of rattan) the new one was better on all 13; on 14 easy ones it was better on 9, the same on 5, worse on none.
-Of 34 product photos with a strange mark laid on them the first form of this change cut out the mark alone on 16. Now no product is lost; in two a part that lies under the mark is missing, and told. Of the same 25 products without a mark 24 come out whole, 23 of them called sure; of a helmet the white middle of its chin pad is missing, and told.
+Of 34 product photos with a strange mark laid on them the first form of this change cut out the mark alone on 16. Now no product is lost; in two a part that lies under the mark is missing, and told. The same 25 products without a mark all come out whole, 23 of them called sure; a helmet keeps a strip of ground between two white bars, and is told.
+Pale faces behind a dark rim, drawn by somebody else once the rule stood: of 12 none was right before and 6 were called sure; now 9 are right, and 3 are wrong and told. Of 18 true openings 17 stay open, and one is filled and told.
 36 drawn things of wire: 206,853 pixels off before the step for wire, 125,052 with it; wrong and called sure 15 before, 3 now.
 
 The same call while a model was held still, ended or taken away: 26,919 pixels off and called sure before; now none off, or told.
@@ -63,9 +65,12 @@ In one program each further photo takes 1 to 7 seconds, 30 where SAM is asked, t
 - 48 megapixels take 4.4 GB and not under 4. What is left is the page of IS-Net (2.6 GB) and the photo itself. A switch of macOS for Node's memory (`MallocLargeCache=0`) takes half a gigabyte more off.
 - Glass and clear plastic keep their old ground, and so does one lens of a pair of gold glasses. That is told, but for one soft bottle. Lace, ferns, a colander and the links of a chain stay filled where the ground in their small holes is shaded, and nothing is said.
 - A pale middle whose light shows neither face nor ground stays open and is told: a tray whose floor has just the ground's light, a mirror that shows something darker. So are true frames that lie flat or hang close to their wall.
+- A collar that flares outward, under light from straight above, throws its shadow outside all round. So its opening is taken for a pale face, filled and told. A lampshade or a funnel seen from above may do the same.
 - Pale fields side by side, as the keys of a keyboard, the squares of a chessboard or the panes of an album, have no ground right behind their rim, so their light is not read. Where both models take them for the ground, they are lost: told in most drawings, silent at a pale fence and at the stitches of a button and a strap.
 - Three of 36 drawn things of wire are still wrong and called sure, by little (68 to 69 of 100), and very thin right ones are often told, because the check of the rim finds no edge at a line of a few pixels.
 - A rim eaten by about three pixels, on a ground of nearly its color, is not told. Nor are fine hairs that were lost where both models agree.
 - A strip of pale tile can stay under a lamp's shade, and a ball that the photo cuts off at the bottom gets a small foot there.
+- Photos that are cut as a set (`pyDeskSets.ts`) are still cut by IS-Net alone, as before. The stronger model comes there later.
+- What touches nothing and is smaller than 0.4 % of the thing is dropped without a word before the two models are held against each other (`cutTool/found.ts`), as before.
 - A thing that a program names gets no second look by the other model. SAM draws named things of wire too full; that is always told.
 - Ask itself still works with one finder. Whether a mark on a product misleads it as it misled the desk was not looked at.

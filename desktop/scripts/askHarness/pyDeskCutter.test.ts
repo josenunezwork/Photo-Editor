@@ -12,12 +12,12 @@ import { deskCutter, type CutAsked, type DeskCut } from './pyDeskCutter';
 const WIDE = 240, HIGH = 200, GB = 2 ** 30, signal = new AbortController().signal;
 type Place = readonly [number, number, number, number];
 /** A boot, a strip of the ground beside it, a pale label on it, and a mark that hangs over its rim. */
-const BODY: Place = [60, 30, 180, 140], FOOT: Place = [70, 139, 110, 170], STRIP: Place = [180, 30, 215, 140], LABEL: Place = [105, 70, 135, 95], /** So large that the ground lies right behind its rim. */ PANE: Place = [84, 54, 156, 116], MARK: Place = [165, 60, 205, 90], ALL = [BODY, FOOT];
+const BODY: Place = [60, 30, 180, 140], FOOT: Place = [70, 139, 110, 170], STRIP: Place = [180, 30, 215, 140], LABEL: Place = [105, 70, 135, 95], /** So large that the ground lies right behind its rim. */ PANE: Place = [84, 54, 156, 116], MARK: Place = [165, 60, 205, 90], THREAD: Place = [180, 62, 191, 64], BEAD: Place = [190, 60, 197, 67], ALL = [BODY, FOOT];
 /** What a model sees. */
 type Sees = readonly Place[] | 'not here' | 'breaks';
 const now = { strong: [BODY] as Sees, usual: ALL as Sees, isStrongHere: true, free: 64 * GB, isSilent: false }, asked = { strong: 0, usual: 0, sam: 0, rested: 0, first: '' };
 /** Each place has a shade of its own, the strip and the label one that nobody else can tell from the ground: so a stand-in knows it again in any part of the photo. */
-const COLORS = new Map<Place, readonly number[]>([[BODY, [50, 70, 130]], [FOOT, [50, 70, 138]], [STRIP, [214, 208, 199]], [LABEL, [214, 208, 197]], [PANE, [214, 207, 198]], [MARK, [190, 50, 40]]]), GROUND = [214, 208, 198];
+const COLORS = new Map<Place, readonly number[]>([[BODY, [50, 70, 130]], [FOOT, [50, 70, 138]], [STRIP, [214, 208, 199]], [LABEL, [214, 208, 197]], [PANE, [214, 207, 198]], [MARK, [190, 50, 40]], [THREAD, [50, 70, 126]], [BEAD, [188, 52, 40]]]), GROUND = [214, 208, 198];
 const drawn = (has: readonly Place[], ground: (x: number, y: number) => readonly number[] = () => GROUND): Pixels => ({ width: WIDE, height: HIGH, data: Uint8ClampedArray.from({ length: WIDE * HIGH * 4 }, (_, n) => {
   const p = n >> 2, x = p % WIDE, y = Math.floor(p / WIDE), place = has.findLast(([x0, y0, x1, y1]) => x >= x0 && x < x1 && y >= y0 && y < y1);
   return n % 4 === 3 ? 255 : (place ? COLORS.get(place)! : ground(x, y))[n % 4]!;
@@ -69,6 +69,13 @@ it('opens a pane that the stronger one filled, where the ground’s light goes o
   const made = await deskCutter(masks, null).cut(drawn([BODY, PANE]), ANYTHING, signal);
   expect([hasBody(made), made.cover[40 * WIDE + 120], made.isSure]).toEqual([false, 255, false]);
   expect(made.doubt).toContain('saw the ground through the thing at (8');
+});
+
+it('keeps a bead on a thread that only the stronger one saw, says where it is, and is not sure', async () => {
+  Object.assign(now, { strong: [BODY, THREAD, BEAD], usual: [BODY] });
+  const made = await deskCutter(masks, null).cut(drawn([BODY, THREAD, BEAD]), ANYTHING, signal);
+  expect([made.cover[63 * WIDE + 193], made.isSure, made.isRefused]).toEqual([255, false, false]);
+  expect(made.doubt).toMatch(/At \((189|190|191), (59|60|61), 19[6-8], 6[6-8]\) something small hangs on a hair or on nothing/u);
 });
 
 it('tells of a ground of many colors and is sure all the same, as long as both models drew the same thing', async () => {
