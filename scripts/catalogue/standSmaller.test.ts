@@ -12,6 +12,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { methodAnswer } from '../run/answers';
 import { openMethodArtifactInput } from './methodArtifactInput';
+import { continueMethodRun } from './methodContinue';
 import { packageMethodCatalogue } from './methodPackage';
 import { retryMethodHold, runMethodFiles, type MethodRunOptions } from './methodRun';
 import { executeMethodWork } from './methodWorker';
@@ -92,7 +93,7 @@ describe('a folder that nobody answers for', () => {
     expect(reaches).toMatchObject({ status: 'needs-check', verdict: 'look', failures: ['enlarged'], originalUnchanged: true, standsSmaller: { scale: expect.closeTo(1.41, 1), asked: expect.closeTo(0.8, 2), pastLook: true } });
     expect(reaches!.reason).toMatch(/^Finished, but enlarged 1\.4\d times to fill 80% of the frame, so it may look soft\.$/);
     expect(small).toMatchObject({ status: 'needs-check', verdict: 'look', failures: ['stands-smaller'], standsSmaller: { scale: expect.closeTo(1.5, 1), asked: expect.closeTo(0.8, 2), pastLook: true } });
-    expect(small!.reason).toBe('Finished, but it stands smaller: enlarged 1.50 times, the product still fills only 49% of the frame. It may look soft.');
+    expect(small!.reason).toBe('Finished, but it stands smaller: enlarged 1.50 times, the product still fills only 49% of the frame. It may look soft. It will look small beside the others: a larger photo is better.');
     expect(await drawnShare(join(root, 'made', reaches!.outputs[0]!.path))).toBeCloseTo(0.8, 1);
     expect(await drawnShare(join(root, 'made', small!.outputs[0]!.path))).toBeCloseTo(0.5, 1);
     for (const row of [reaches!, small!]) expect(row.outputs.map(({ path }) => path.startsWith('needs-check/'))).toEqual([true, true]);
@@ -143,7 +144,7 @@ describe('a folder that nobody answers for', () => {
   it('never enlarges more than a Look that was set lower than usual', async () => {
     const { root, run } = await folder({ 'small.png': bowlOn(150, 300) }, { maxEnlargement: 1 });
     const { rows: [row] } = await run('out', { standSmaller: true });
-    expect(row).toMatchObject({ verdict: 'look', reason: 'Finished, but it stands smaller: at its own size the product fills only 49% of the frame.', standsSmaller: { why: 'stands-smaller', scale: 1 } });
+    expect(row).toMatchObject({ verdict: 'look', reason: 'Finished, but it stands smaller: at its own size the product fills only 49% of the frame. It will look small: a larger photo is better.', standsSmaller: { why: 'stands-smaller', scale: 1 } });
     expect(row!.standsSmaller).not.toHaveProperty('pastLook');
     expect(await drawnShare(join(root, 'out', row!.outputs[0]!.path))).toBeCloseTo(0.5, 1);
     const nearly = (await (await folder({ 'nearly.png': bowlOn(245, 300) }, { maxEnlargement: 1 })).run('out', { standSmaller: true })).rows[0]!;
@@ -174,9 +175,29 @@ describe('a folder that nobody answers for', () => {
     expect(row!.standsSmaller!.scale).toBeGreaterThan(1.47);
   });
 
+  it('warns below 60% of the frame, and speaks of others only where there are some', () => {
+    const reason = (fills: number, hasOthers: boolean, why: 'stands-smaller' | 'enlarged' = 'stands-smaller') =>
+      standsSmallerVerdict({ standsSmaller: { why, scale: 1.5, fills, asked: 0.85, pastLook: true } }, hasOthers)!.reason;
+    expect(reason(0.59, true)).toMatch(/ It will look small beside the others: a larger photo is better\.$/);
+    expect(reason(0.59, false)).toMatch(/ It will look small: a larger photo is better\.$/);
+    expect(reason(0.6, true)).not.toContain('look small');
+    expect(reason(0.5, true, 'enlarged')).not.toContain('look small');
+  });
+
+  it('says it again, and right, when a photo joins a folder of one, and makes nothing again for that', async () => {
+    const { root, input } = await folder({ 'small.png': bowlOn(100, 300) }), execute = vi.fn(executeMethodWork);
+    const go = async () => (await continueMethodRun({ method: await look(), input, out: join(root, 'out'), jobs: 1, execute, brandMarks: 'off', keepCaptions: true, standSmaller: true }, { log: () => undefined })).receipt.rows;
+    const [alone] = await go();
+    expect(alone!.reason).toMatch(/look small: a larger/);
+    await writeFile(join(input, 'z-large.png'), encodeRgba8Png(bowlOn(240, 300)));
+    expect((await go())[0]!.reason).toMatch(/look small beside the others: a larger/);
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(await readFile(join(root, 'out', 'run-v1', 'photos.ndjson'), 'utf8')).toContain('beside the others');
+  });
+
   it('tells what a finished photo would have told beside its picture', () => {
     const standsSmaller = { why: 'stands-smaller', scale: 1.5, fills: 0.5, asked: 0.8, pastLook: true } as const;
-    const reason = (execution: unknown) => standsSmallerVerdict({ standsSmaller, execution })!.reason;
+    const reason = (execution: unknown) => standsSmallerVerdict({ standsSmaller, execution }, true)!.reason;
     expect(reason({ replacementLogoVisibility: { lowContrastFraction: 0.3 } })).toContain('new logo blends into the background');
     expect(reason({ logoSeen: 'unsure' })).toContain('may be a logo');
     expect(reason({ replacementLogoVisibility: { lowContrastFraction: 0 }, logoSeen: 'none' })).not.toContain('logo');

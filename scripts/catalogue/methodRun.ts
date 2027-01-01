@@ -40,7 +40,7 @@ import { LIFESTYLE_SOURCE_HOLD, lifestyleSourceGroup, type CatalogueHoldReason }
 import { refuseHeldOutPath } from './batchJournal';
 import { BatchStoppedError, WorkerLostError } from './batchSupervisor';
 import { methodRowVerdict, smallPhotosNote } from './methodVerdict';
-import { standsSmallerReport, standsSmallerVerdict } from './standSmaller';
+import { isPhotoSet, standsSmallerReport, standsSmallerVerdict } from './standSmaller';
 import { createRecoveringMethodWorker, METHOD_WORKER_LOST, MethodWorkerRecovery } from './methodWorkerRecovery';
 
 type RoleMethodOptions = Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal' | 'mattes'>;
@@ -1233,7 +1233,7 @@ async function runMethodFilesWithWorkers(
     try { await file.truncate(truncateTo); await file.sync(); } finally { await file.close(); }
   }
   const journal = await open(journalPath, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW);
-  const rows: MethodRunRow[] = new Array(entries.length);
+  const rows: MethodRunRow[] = new Array(entries.length), hasOthers = isPhotoSet(entries);
   const run = {
     method: invocation.method,
     ...(options.catalogueRelease ? { catalogueRelease: true } : {}),
@@ -1345,7 +1345,7 @@ async function runMethodFilesWithWorkers(
         ...(execution === undefined ? {} : { execution }) };
     }
     const matteSha256 = photo.matteSha256;
-    row = { ...row, ...(matteSha256 ? { matteSha256 } : {}), ...(standsSmallerVerdict(row) ?? methodRowVerdict(row, target)) };
+    row = { ...row, ...(matteSha256 ? { matteSha256 } : {}), ...(standsSmallerVerdict(row, hasOthers) ?? methodRowVerdict(row, target)) };
     rows[index] = row;
     const line = JSON.stringify(row);
     const skipped = line === JSON.stringify(previous.get(source));

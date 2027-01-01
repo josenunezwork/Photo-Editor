@@ -4,6 +4,7 @@ import { heldForSize } from '@/lib/automation/generalImage/methodSmallPhoto';
 import { isRecord } from '@/lib/guards';
 import type { LayoutTransform } from '@/lib/marketplace/layout';
 import { batchRead } from './batchJournal';
+import { isCatalogueSourceFileName } from './catalogueFolderInput';
 import type { MethodRunRow } from './methodRun';
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
@@ -21,15 +22,23 @@ function alsoSeen(execution: unknown): string {
     + (typeof logoSeen === 'string' && logoSeen !== 'none' ? ' Something at the product may be a logo.' : '');
 }
 
-/** Says only what this picture shows. What the others fill is known when the run ends: `othersFill`. */
-export function standsSmallerVerdict(row: Pick<MethodRunRow, 'standsSmaller' | 'execution'>): { verdict: 'look'; reason: string } | null {
+/** Under this share of the frame two judges refused a product beside photos that fill 85%; from 66% up they took it. */
+const LOOKS_SMALL_PERCENT = 60;
+
+/** Whether a run holds more than one photo. */
+export const isPhotoSet = (names: Iterable<string>): boolean => [...names].filter(isCatalogueSourceFileName).length > 1;
+
+/** Says only what this picture shows, and whether it has others beside it. What those fill is known when the run ends: `othersFill`. */
+export function standsSmallerVerdict(row: Pick<MethodRunRow, 'standsSmaller' | 'execution'>, hasOthers: boolean): { verdict: 'look'; reason: string } | null {
   if (!row.standsSmaller) return null;
   const { why, scale, fills, asked, pastLook } = row.standsSmaller, times = scale.toFixed(2);
   const share = why !== 'enlarged' && percent(fills) === percent(asked) ? (fills * 100).toFixed(1) + '%' : percent(fills);
   const reason = why === 'enlarged' ? `Finished, but enlarged ${times} times to fill ${share} of the frame, so it may look soft.`
     : times === '1.00' ? `Finished, but it stands smaller: at its own size the product fills only ${share} of the frame.`
       : `Finished, but it stands smaller: enlarged ${times} times, the product still fills only ${share} of the frame.${pastLook ? ' It may look soft.' : ''}`;
-  return { verdict: 'look', reason: reason + alsoSeen(row.execution) };
+  const small = why === 'stands-smaller' && Math.round(fills * 100) < LOOKS_SMALL_PERCENT
+    ? ` It will look small${hasOthers ? ' beside the others' : ''}: a larger photo is better.` : '';
+  return { verdict: 'look', reason: reason + alsoSeen(row.execution) + small };
 }
 
 /** The middle of what the products in the finished photos really fill, or null when the run finished none without a question. */

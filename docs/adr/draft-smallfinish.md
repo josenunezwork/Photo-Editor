@@ -16,6 +16,8 @@ In a run without a person nobody answers. The photo stays held, although nothing
    fills only 50% of the frame. It may look soft.") or `enlarged`, when 1.5 times was enough. The sentence says what is measured
    in this picture and nothing else. What the others fill is the median of the finished photos of the run. It is said at the
    end of the run and in the reports, and left out when the run finished no other photo.
+   Below 60% of the frame the sentence ends with "It will look small beside the others: a larger photo is better." In a trial two
+   blind judges agreed on every photo: they took products at 66% and 69% with a remark, and refused them at 50% and 52%.
 3. **The report lists them apart**, with their count, in `receipt.json`, `exceptions.json`, `needs-check.html`, `run-v1` and the last
    line of the run.
 4. **A person takes or refuses each** in the review that held photos already have (`--review-pack`, `--answers`).
