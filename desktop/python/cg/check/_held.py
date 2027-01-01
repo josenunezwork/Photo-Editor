@@ -102,6 +102,9 @@ def _patch(a, b, deep, count, keeps_color):
         if pieces.pixels[most] <= count * PATCH_LEAST:
             break
         patch = pieces.labels == 1 + int(most)
+        # In a new color only what is flat counts, and no shine is.
+        if not keeps_color:
+            return patch
         around = patch.astype(np.uint8)
         # Where it is nearly of the color of the thing only a part of its edge is found.
         if (np.percentile(step[cv2.dilate(around, np.ones((5, 5), np.uint8)) > cv2.erode(around, kernel)], (50, 75)) > ENDS).any():
