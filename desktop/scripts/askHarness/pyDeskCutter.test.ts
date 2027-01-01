@@ -138,6 +138,14 @@ it('asks SAM about what the two cuts leave in doubt, and says so where there is 
   expect(made.doubt).toContain('Nobody looked');
 });
 
+it('asks SAM about print that lies apart, and not about a rack of rods, which it draws too full', async () => {
+  const rods = [60, 90, 120, 150, 180].map((x): Place => [x, 30, x + 3, 140]), held: Place[] = [...rods, [60, 30, 183, 33], [60, 137, 183, 140]], plate: Place = [60, 30, 183, 140];
+  for (const place of held) COLORS.set(place, COLORS.get(BODY)!);
+  COLORS.set(plate, COLORS.get(LABEL)!);
+  const times = async (has: readonly Place[]): Promise<number> => { Object.assign(now, { strong: has, usual: [plate, ...has] }); asked.sam = 0; await deskCutter(masks, sam).cut(drawn([plate, ...has]), ANYTHING, signal); return asked.sam; };
+  expect([await times(held), await times(rods) > 0]).toEqual([0, true]);
+});
+
 it('lets the models give their memory back after a large photo, and keeps them for the next small one', async () => {
   const cutter = deskCutter(masks, null);
   await cutter.cut(photo, ANYTHING, signal);

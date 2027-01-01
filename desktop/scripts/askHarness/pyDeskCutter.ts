@@ -7,7 +7,7 @@ import { NoAnswer, type Box, type Pixels } from '@/lib/automation/askChain/types
 import { printOf } from '@/lib/automation/askRoad/passes';
 import { cutProduct, type ProductCut } from '@/lib/automation/askSet/productCut';
 import { cutOut, type Cut, type Second } from '@/lib/automation/cutTool/cutOut';
-import { isOnlyBeside } from '@/lib/automation/cutTool/cutReport';
+import { isInPieces, isOnlyBeside } from '@/lib/automation/cutTool/cutReport';
 import type { SamFinder } from '@/lib/automation/cutTool/samLooks';
 import { isOfWire } from '@/lib/automation/cutTool/wire';
 import type { WordFinds } from '@/lib/segmentation/findNamedThing';
@@ -120,7 +120,7 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
     // The cut of the usual one takes over where the stronger one's is refused, and where that holds only a mark on the mug: it goes by what stands out most.
     const canTakeOver = second?.isRefused === false, found = canTakeOver && first.isRefused ? null : settle(first, second), print = canTakeOver && found ? found.print : null, isSwapped = canTakeOver && (!found || print !== null);
     const [own, other] = isSwapped ? [second, first] : [first, second], { beside, cover, open, taken } = found && !isSwapped ? found : settle(own, other);
-    const isAlike = second !== null && !first.isRefused && !second.isRefused && shared(cover, second.cover).same >= ALIKE, isInDoubt = !print && !own.isSure && !isAlike && !isOfWire(cover, photo), isLooked = sam !== null && isInDoubt && await hasRoom();
+    const isAlike = second !== null && !first.isRefused && !second.isRefused && shared(cover, second.cover).same >= ALIKE, isWire = isOfWire(cover, photo) && !(own.cut?.ok && isInPieces(own.cut.report)), isInDoubt = !print && !own.isSure && !isAlike && !isWire, isLooked = sam !== null && isInDoubt && await hasRoom();
     const seen = !isLooked ? null : isSwapped ? await byUsual(photo, asked, sam, signal) : await byStrong(photo, asked, sam, signal, second);
     if (seen && !seen.isAlone && (!seen.isRefused || own.isRefused)) return done(seen);
     const isUnasked = sam !== null && isInDoubt && !isLooked;
