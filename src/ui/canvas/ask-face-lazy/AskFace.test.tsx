@@ -197,6 +197,20 @@ it('draws what the work has in hand and says that it is not finished; the one be
   expect([drawn(), screen.queryByText('Not finished yet')]).toEqual([[], null]);
 });
 
+it('remembers what was answered about the first three, and keeps nothing that nobody has decided about', async () => {
+  const names = ['a', 'b', 'c', 'd', 'e'].map(name => `${name}.jpg`), doubts = [{ name: 'a.jpg', why: 'Cut off at the edge.' }, { name: 'b.jpg', why: 'Rough.' }];
+  render(<AskFace firstWish="White ground" onClose={vi.fn()} road={road} />);
+  await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: names.map(file) } }); await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  act(() => { send({ kind: 'started', who: 'Claude', files: names.slice(0, 3) }); for (const name of names.slice(0, 3)) send({ kind: 'made', name, from: name }); send({ kind: 'plans', plan: { words: 'These three first.', aboutUsd: 0, mostUsd: 0, gets: '', files: 2, doubts } }); });
+  fireEvent.click(screen.getByRole('button', { name: 'Leave Out' }));
+  expect(screen.getByText('Rough.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Do All 5' }));
+  act(() => { send({ kind: 'started', who: null, files: names }); for (const name of names) send({ kind: 'made', name, from: name }); send({ kind: 'did', lines: ['Done.'], keeps: names, doubts }); send({ kind: 'done', how: 'finished' }); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save 3 Files' })); await Promise.resolve(); });
+  expect(run.keep.mock.calls[0]).toEqual([['a.jpg'], expect.any(Function), ['b.jpg']]);
+});
+
 it('shows a new picture that belongs to none of the files, before it is saved', async () => {
   render(<AskFace firstWish="Both in one" onClose={vi.fn()} road={road} />);
   await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: [file('a.png'), file('b.png')] } }); await Promise.resolve(); });

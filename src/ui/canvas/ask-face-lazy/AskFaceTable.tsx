@@ -16,6 +16,8 @@ export function AskFaceCaption({ children }: { readonly children: string }) {
   return <figcaption aria-hidden="true" className="absolute left-1.5 top-1.5 rounded-[4px] bg-black/60 px-1.5 text-[11px] leading-[14px] text-white">{children}</figcaption>;
 }
 
+/** The bar says a line or two, by turns: the photos do not jump with it. */
+const HEAD = 116;
 type TileState = 'own' | 'waiting' | 'read' | 'made' | 'left' | 'doubt' | 'same';
 const DIM: ReadonlySet<TileState> = new Set(['waiting']);
 /** The screen's pixels for one picture, in steps, so that a window being drawn larger does not read every photo again. */
@@ -24,7 +26,7 @@ const edgeFor = (cell: number): number => { const pixels = cell * Math.min(2, gl
 const SheetTile = memo(function SheetTile({ edge, given, isChosen, made, name, onOpen, onTakeBack, showsGiven, state, title }: { readonly edge: number; readonly given: AskLivePicture | undefined; readonly made: AskLivePicture | undefined; readonly name: string; readonly title: string; readonly state: TileState; readonly showsGiven: boolean; /** The one that Tab comes to. */ readonly isChosen: boolean; readonly onOpen: (name: string) => void; readonly onTakeBack: (name: string) => void }) {
   const [box, isNear] = useIsNear<HTMLSpanElement>(), isLit = state === 'read' || state === 'doubt';
   return (
-    <li className="min-w-0" data-ask-live-tile={state} title={name}>
+    <li className="relative min-w-0" data-ask-live-tile={state} title={name}>
       <button aria-label={SHEET_COPY.open(name, state === 'own' ? '' : SHEET_COPY.is[state])} className="focus-ring block w-full rounded-[4px]" data-ask-sheet-tile={name} onClick={() => onOpen(name)} tabIndex={isChosen ? 0 : -1} type="button">
         <span className="relative block aspect-square overflow-hidden rounded-[4px] bg-inset" ref={box} style={isLit ? { boxShadow: '0 0 0 2px var(--door)' } : undefined}>
           <span className={`absolute inset-0 transition-opacity duration-300 motion-reduce:transition-none ${DIM.has(state) ? 'opacity-40' : ''}`}>{isNear ? <SheetPair edge={edge} given={given} made={made} name={name} showsGiven={showsGiven || state === 'left'} /> : null}</span>
@@ -32,10 +34,10 @@ const SheetTile = memo(function SheetTile({ edge, given, isChosen, made, name, o
         <span className="flex items-center justify-center gap-1.5 overflow-hidden text-[13px] leading-5 text-on-canvas" style={{ height: SHEET_NAME, paddingBottom: 8 }}>
           {state === 'made' ? <Check aria-hidden="true" className="h-3 w-3 shrink-0" strokeWidth={2.5} /> : null}
           <span className={`truncate ${state === 'waiting' ? 'opacity-75' : ''}`}>{state === 'read' ? SHEET_COPY.working(title) : title}</span>
-          {state === 'doubt' ? <span className="shrink-0 font-medium">· {SHEET_COPY.lookAt}</span> : state === 'same' ? <span className="shrink-0 opacity-75">· {SHEET_COPY.notChanged}</span> : null}
+          {state === 'doubt' ? <span className="shrink-0 font-medium">· {SHEET_COPY.lookAt}</span> : state === 'same' || state === 'left' ? <span className="shrink-0 opacity-75">· {SHEET_COPY.is[state]}</span> : null}
         </span>
       </button>
-      {state === 'left' ? <p className="flex flex-col items-center gap-1 pb-2 text-center text-[12px] leading-4 text-on-canvas">{SHEET_COPY.left}<button className={BUTTON_SECONDARY} onClick={() => onTakeBack(name)} type="button">{COPY.takeBack}</button></p> : null}
+      {state === 'left' ? <button className={`${BUTTON_SECONDARY} absolute left-1/2 -translate-x-1/2 !bg-panel !text-primary shadow-lg`} onClick={() => onTakeBack(name)} style={{ bottom: SHEET_NAME + 12 }} type="button">{COPY.takeBack}</button> : null}
     </li>
   );
 });
@@ -98,7 +100,7 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
   const tabStop = chosen !== null && titles.has(chosen) ? chosen : all[0]?.name, current = all.find(({ name }) => name === opened), named = doubts.filter(({ name }) => name !== undefined), doubt = named.find(({ name }) => name === opened), general = doubts.filter(({ name }) => name === undefined || !titles.has(name));
   const showsGiven = (name: string): boolean => showsBefore && sources.has(name);
   return (
-    <div className="absolute inset-0 z-[8] bg-canvas" data-ask-face-table={all.length} style={{ paddingTop: top }}>
+    <div className="absolute inset-0 z-[8] bg-canvas" data-ask-face-table={all.length} style={{ paddingTop: Math.max(top, HEAD) }}>
       {current && isOver ? (
         <SheetOpened doubt={doubt} doubtAt={doubt && named.length > 1 ? SHEET_COPY.of(named.indexOf(doubt) + 1, named.length) : ''} given={sources.get(current.name)} goes={doubt ? mendGoes(doubt) : null} made={current.picture} name={current.name} onAnswer={answer} onBack={back} onMend={onMend} onMove={move} showsGiven={showsBefore || left.has(current.name)} title={titles.get(current.name)!}>
           <ul aria-label={SHEET_COPY.others} className="grid max-h-[184px] grid-cols-[repeat(auto-fill,88px)] gap-2 overflow-y-auto p-0.5">{all.filter(one => one !== current).map(one => <SmallTile given={sources.get(one.name)} isLit={stateOf(one) === 'doubt'} key={one.name} made={one.picture} name={one.name} onOpen={open} showsGiven={showsGiven(one.name) || left.has(one.name)} title={titles.get(one.name)!} />)}</ul>

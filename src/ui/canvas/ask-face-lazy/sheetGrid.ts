@@ -1,5 +1,5 @@
 /** Under a picture of the sheet stands its name. */
-export const SHEET_GAP = 24, SHEET_NAME = 36, SHEET_LEAST = 200;
+export const SHEET_GAP = 24, SHEET_NAME = 36, SHEET_LEAST = 180;
 
 /** As large as they can be with all of them in sight; where they would get too small to judge, the sheet scrolls. */
 export function sheetGrid(count: number, width: number, height: number): { readonly columns: number; readonly cell: number } {

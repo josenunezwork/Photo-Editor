@@ -1,7 +1,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const SHEET_COPY = {
-  working: (name: string) => `Working on ${name}`, notChanged: 'not changed', left: 'Left out, stays as it was', lookAt: 'Please look', tiles: 'Your photos', open: (name: string, state: string) => (state === '' ? name : `${name}, ${state}`), is: { waiting: 'waiting', read: 'in hand', made: 'done', left: 'left out', doubt: 'please look', same: 'not changed' },
+  working: (name: string) => `Working on ${name}`, lookAt: 'Please look', tiles: 'Your photos', open: (name: string, state: string) => (state === '' ? name : `${name}, ${state}`), is: { waiting: 'waiting', read: 'in hand', made: 'done', left: 'left out', doubt: 'please look', same: 'not changed' },
   three: 'These three first', threeDone: 'The first three', rest: (count: number) => (count === 1 ? 'One more waits for your yes' : `${countNoun(count, 'more photo')} wait for your yes`), restLater: (count: number) => (count === 1 ? 'One more comes after them' : `${countNoun(count, 'more photo')} come after them`),
   all: 'All Photos', previous: 'Photo before', next: 'Next photo', close: (when: string) => `${when}, close up`, of: (at: number, count: number) => `${String(at)} of ${String(count)} to look at`, others: 'The other photos',
 } as const;
