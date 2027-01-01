@@ -31,6 +31,7 @@ Decided by the lane that built it, 31 December 2026, from the faults that two bl
 - `cg.shadow(photo, cut, ground=page, at=(x, y), scale=0.5)` sets a thing down and gives it its shadow, and the first line of its help says so. `at` is now the corner of the thing's box, as in `cg.lay`; before it
   was that of the photo. `at=(0, 0)` on a page as large as the picture still means "not moved".
 - A cut-out remembers its photo, so `cg.shadow(cut, ground=page)` is enough. One that was turned, mirrored or laid on a clear page goes in alone, too. A photo that was recolored since it was cut out counts with its new color.
+  Where both were made smaller after that, the cut-out's own pixels are laid, and `.ok` is False.
 - Several things get one kind of shadow and one side, by a call for each on the same ground, or by one call with a clear page on which they lie apart (`thingsApart.ts`). Each shadow begins at the foot of its own thing. Two kinds on one
   ground are told.
 - Without a kind a thing that floats in its photo floats on the new ground, too, but only while it is alone there. With `kind="floor"`, or beside others, it stands.
@@ -85,5 +86,7 @@ good mask, with one too wide or with a mere box, it tells the same 69 as before.
 **Known and left open.**
 - The color of an old ground that shines in a clear or white part, as in the sole of a shoe, stays at the desk. The kit has `seeThrough` and `withoutRoomLight` for it, and no call of `cg` reaches them.
 - A set measures how deep the shadows of its cards are. That number was taken anew on things cut out of photos. Things that are lit quite evenly and are flat in front, as boxes are, throw less than it says.
+- A program that makes the whole photo half as dark by its own arithmetic and then gives it to `cg.shadow` with the older cut-out can get the wrong pixels for the thing with `.ok` True. It was seen on two drawn pictures, a flat
+  white thing on nearly white and a soft shade on strong stripes, and not on a real photo.
 - The light is read as left or right, not as high or low. A thing that stands close before a wall throws no shadow on it.
 - Two things that touch on one clear page count as one thing in one call, and the one behind then seems to float: an outline alone does not tell a second foot from the handle of a mug. A call for each is the way there, and the help says so.
