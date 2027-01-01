@@ -58,6 +58,8 @@ export function openDeskModels({ ai: openAi, askWay, check, handedOf, places, si
   };
   /** That section refuses a third at once, and this one is the desk's alone. Two tries side by side ask four: the others wait, and their time begins when they go. */
   const lanes = new Lanes(MAX_IN_FLIGHT);
+  /** The numbers of every `claude` of a job: one that has answered may still be on its way out when a Stop comes. What pays, as it was when it was last looked at and right. */
+  const started = new Map<string, string[]>(), lastAccount = new Map<string, DesktopAccountCli>();
   /** Of every run until it has ended: the look at what pays, and the question's page and wish. One that nobody knows does not start. */
   const runs = new Map<string, { readonly look: () => Promise<void>; readonly page: string; readonly before: AskedBefore }>(), known = (runId: string) => { const one = runs.get(runId); if (!one) throw new Error('Nobody looked at what pays for this.'); return one; };
   const ai = openAi((runId) => known(runId).look(), {
@@ -73,11 +75,12 @@ export function openDeskModels({ ai: openAi, askWay, check, handedOf, places, si
     // The section knows only errors of the bridge, and the person is to read this one.
     let refusal: unknown = null;
     const look = async (): Promise<void> => {
-      try { checkSignIn(job, so, await signInFor(job)); signal.throwIfAborted(); } catch (error) { refusal = error; throw error; }
+      try { const account = await signInFor(job); checkSignIn(job, so, account); signal.throwIfAborted(); lastAccount.set(job.id, account); } catch (error) { refusal = error; throw error; }
       so.sent += 1;
     };
     try {
       return await ending((runId) => ai.handlers['ai.cancel']!({ runId }), signal, async (runId) => {
+        started.set(job.id, [...started.get(job.id) ?? [], runId]);
         runs.set(runId, { look, page: request.system ?? '', before: beforeOf(job.id) });
         try { return await ai.handlers['ai.run']!({ ...request, runId, id: 'claude', timeoutMs: ANSWER_MS }); } catch (error) { throw refusal ?? error; } finally { runs.delete(runId); }
       });
@@ -96,7 +99,8 @@ export function openDeskModels({ ai: openAi, askWay, check, handedOf, places, si
     wishes.set(id, so);
     let paidBy: DesktopAccountCli['paidBy'];
     if (way === 'plan') {
-      const account = await signInFor(job);
+      // Before the first question it is looked at here as well, for it tells who is asked. Before every one it is looked at right before the command starts.
+      const account = lastAccount.get(id) ?? await signInFor(job);
       checkSignIn(job, so, account);
       countQuestion(so);
       ({ paidBy } = account);
@@ -112,8 +116,8 @@ export function openDeskModels({ ai: openAi, askWay, check, handedOf, places, si
       running.add(asking);
       try { const answer = await asking; stop.throwIfAborted(); return answer; } finally { running.delete(asking); }
     },
-    halt: (id) => { haltOf(id).abort(new Error('The job was stopped.')); },
-    forget: (id) => { wishes.delete(id); halts.delete(id); inTurn.delete(id); begun.delete(id); },
-    stop: async () => { check.close(); void ai.stop?.(); void askWay.stop?.(); await Promise.allSettled([...running]); },
+    halt: (id) => { haltOf(id).abort(new Error('The job was stopped.')); for (const runId of started.get(id) ?? []) void ai.handlers['ai.cancel']!({ runId }); },
+    forget: (id) => { wishes.delete(id); halts.delete(id); inTurn.delete(id); begun.delete(id); started.delete(id); lastAccount.delete(id); },
+    stop: async () => { check.close(); const left = ai.stop?.(); void askWay.stop?.(); await Promise.allSettled([left, ...running]); },
   };
 }

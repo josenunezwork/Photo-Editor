@@ -42,6 +42,8 @@ export const MAX_IN_FLIGHT = 2;
 export const MAX_STDOUT_BYTES = 4 * 1024 * 1024;
 /** Between SIGTERM and SIGKILL. */
 export const KILL_GRACE_MS = 2000;
+/** So long a command that has said its whole answer may take to end by itself: it mostly takes half a second, in which nobody has to wait for it. */
+export const LEAVE_MS = 1500;
 /** A catalogue older than this is detected again before a run. */
 export const CATALOG_TTL_MS = 60_000;
 const TEMP_PREFIX = 'gimpshop-ai-';
@@ -121,6 +123,15 @@ function withoutControls(text: string): string {
   return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/gu, '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/gu, '');
 }
 
+/** Hears when the whole answer has been said, piece of output by piece. One that says a failure is waited for to its end: how it ends tells what it was. */
+export function claudeHasAnswered(): (said: string) => boolean {
+  let rest = '';
+  return (said) => {
+    const lines = (rest + said).split('\n');
+    rest = lines.pop()!;
+    return lines.some((line) => line.includes('"result"') && claudeStreamResult(line) !== null);
+  };
+}
 /** The `result` text of claude's stream-json output; null unless it is one successful result event. */
 export function claudeStreamResult(stdout: string): string | null {
   let result = null as string | null;
@@ -258,12 +269,14 @@ export const claudeInput = (prompt: string, images: readonly Uint8Array[]): stri
 // --- The section ------------------------------------------------------------------------------------
 
 interface ActiveRun {
+  /** Its answer is whole, and its command is on its way out. */
+  isLeaving: boolean;
   stop(reason: 'cancelled' | 'shutdown'): void;
 }
 
 export function createSection(context: SectionContext, overrides: Partial<AiDeps> = {}): DesktopSection {
   const deps: AiDeps = { ...nodeDeps(), ...overrides };
-  const active = new Map<string, ActiveRun>();
+  const active = new Map<string, ActiveRun>(), leaving = new Set<Promise<void>>();
   let catalog = null as { at: number; value: AiCatalog } | null;
   let detecting = null as Promise<AiCatalog> | null;
 
@@ -276,7 +289,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
   const run = async (request: DesktopAiRunRequest): Promise<{ text: string }> => {
     if (deps.platform === 'win32') throw new DesktopSectionError('unavailable');
     if (active.has(request.runId)) throw new DesktopSectionError('exists');
-    if (active.size >= MAX_IN_FLIGHT) throw new DesktopSectionError('unavailable');
+    if ([...active.values()].filter((one) => !one.isLeaving).length >= MAX_IN_FLIGHT) throw new DesktopSectionError('unavailable');
     const images = request.images ?? [];
     const extensions = images.map(imageExtension);
     if (extensions.some(extension => extension === null)) throw new DesktopSectionError('bad-request');
@@ -284,9 +297,9 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
     // Reserve the run id before the first await so a second run or a cancel sees it.
     let stopReason = null as 'cancelled' | 'shutdown' | 'timeout' | 'too-large' | 'offline' | null;
     let stopChild = (): void => undefined;
-    const handle: ActiveRun = { stop: (reason) => { stopReason ??= reason; stopChild(); } };
+    const handle: ActiveRun = { isLeaving: false, stop: (reason) => { stopReason ??= reason; stopChild(); } };
     active.set(request.runId, handle);
-    let folder = null as string | null;
+    let folder = null as string | null, gone = Promise.resolve();
     try {
       const entry = (await currentCatalog(false).catch(() => { throw new DesktopSectionError('failed'); })).runnable.get(request.id);
       if (!entry) throw new DesktopSectionError('not-found');
@@ -317,10 +330,13 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
           reject(new DesktopSectionError('failed'));
           return;
         }
+        let isGone = (): void => undefined;
+        gone = new Promise((done) => { isGone = done; });
+        const hasAnswered = entry.kind === 'claude' ? claudeHasAnswered() : null;
         const chunks: Buffer[] = [], decoder = new StringDecoder('utf8'), piecesOf = request.pieces ? plan.pieces?.() : undefined, isOffline = entry.kind === 'claude' ? claudeIsOffline() : null;
         let bytes = 0;
         let exited = false;
-        let killTimer = null as ReturnType<typeof setTimeout> | null;
+        let killTimer = null as ReturnType<typeof setTimeout> | null, leaveTimer = null as ReturnType<typeof setTimeout> | null;
         const terminate = () => {
           if (exited || child.pid === undefined) return;
           deps.killGroup(child.pid, 'SIGTERM');
@@ -335,6 +351,11 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
           const said = decoder.write(chunk), text = piecesOf?.(said) ?? '';
           if (isOffline?.(said)) { stopReason ??= 'offline'; terminate(); return; }
           if (text !== '' && stopReason === null) context.emit('ai.wrote', { runId: request.runId, text });
+          if (handle.isLeaving || stopReason !== null || !hasAnswered?.(said)) return;
+          handle.isLeaving = true;
+          clearTimeout(deadline);
+          leaveTimer = setTimeout(terminate, LEAVE_MS);
+          resolve({ stdout: Buffer.concat(chunks).toString('utf8'), code: 0 });
         });
         child.stderr!.on('data', () => undefined);
         child.stdin!.on('error', () => undefined);
@@ -342,14 +363,17 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
           // A spawn that never started emits no 'close'.
           if (child.pid !== undefined) return;
           clearTimeout(deadline);
+          isGone();
           reject(new DesktopSectionError('failed'));
         });
         child.on('close', (code) => {
           exited = true;
           clearTimeout(deadline);
           if (killTimer !== null) clearTimeout(killTimer);
+          if (leaveTimer !== null) clearTimeout(leaveTimer);
           // Anything the CLI left running in its own group goes with it, at once.
           if (child.pid !== undefined) deps.killGroup(child.pid, 'SIGKILL');
+          isGone();
           resolve({ stdout: Buffer.concat(chunks).toString('utf8'), code });
         });
         if (stopReason !== null) terminate();
@@ -377,8 +401,13 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
       if (typeof error === 'object' && error !== null && 'desktopCode' in error) throw error;
       throw new DesktopSectionError('failed');
     } finally {
-      active.delete(request.runId);
-      if (folder !== null) await deps.removeDir(folder).catch(() => undefined);
+      const clear = async (): Promise<void> => {
+        active.delete(request.runId);
+        if (folder !== null) await deps.removeDir(folder).catch(() => undefined);
+      };
+      // Until its command is gone, a run is found by its number, and its folder is the command's.
+      if (!handle.isLeaving) await clear();
+      else { const last = gone.then(clear); leaving.add(last); void last.finally(() => { leaving.delete(last); }); }
     }
   };
 
@@ -401,8 +430,10 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
       },
     },
     start: () => { sweepStaleTempFolders(tmpdir(), TEMP_PREFIX); },
-    stop: () => {
+    /** Settles when also those are gone whose answer was whole. */
+    stop: async () => {
       for (const handle of active.values()) handle.stop('shutdown');
+      await Promise.all(leaving);
     },
   };
 }

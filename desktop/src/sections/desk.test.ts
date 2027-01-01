@@ -51,7 +51,9 @@ const { appendFileSync, readFileSync, writeFileSync } = require('node:fs'), { jo
 const mode = readFileSync(join(__dirname, 'mode'), 'utf8'), args = process.argv.slice(2), after = (name) => args[args.indexOf(name) + 1], model = after('--model');
 appendFileSync(join(__dirname, 'asked.jsonl'), JSON.stringify({ at: Date.now(), model, effort: after('--effort'), page: after('--system-prompt'), env: Object.keys(process.env), content: JSON.parse(readFileSync(0, 'utf8')).message.content }) + '\\n');
 const looks = () => { const all = JSON.parse(readFileSync(join(__dirname, 'looks'), 'utf8')), nth = readFileSync(join(__dirname, 'asked.jsonl'), 'utf8').split('\\n').filter((line) => line.includes('"effort":"low"')).length; return JSON.stringify(all[Math.min(nth, all.length) - 1]); };
-if (mode === 'hang' || (mode === 'top hangs' && model.includes('opus'))) { process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1000); writeFileSync(join(__dirname, 'pid'), String(process.pid)); }
+const isFirst = readFileSync(join(__dirname, 'asked.jsonl'), 'utf8').trim().split('\\n').length === 1, stay = () => { process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1000); appendFileSync(join(__dirname, 'pids'), process.pid + '\\n'); };
+if (mode === 'stays, then hangs') { stay(); if (isFirst) console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'From ' + model })); }
+else if (mode === 'hang' || (mode === 'top hangs' && model.includes('opus'))) { process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1000); writeFileSync(join(__dirname, 'pid'), String(process.pid)); }
 else if (mode === 'writes' || mode === 'top hangs') console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: after('--effort') === 'low' ? looks() : after('--system-prompt').startsWith('Two programs') ? '{"parts": [], "why": "They are the same.", "better": 1}' : readFileSync(join(__dirname, 'program'), 'utf8') }));
 else if (mode === 'fail' || (mode === 'no opus' && model.includes('opus'))) process.exit(1);
 else setTimeout(() => console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'From ' + model })), mode === 'slow' ? 300 : 0);`;
@@ -90,7 +92,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
   afterEach(async () => { shut(); shut = () => undefined; vi.unstubAllEnvs(); for (const { children, section } of apps) { await section.stop?.(); for (const one of children) one.kill('SIGKILL'); } apps = []; });
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
-  const does = (mode: 'answer' | 'fail' | 'hang' | 'no opus' | 'slow' | 'top hangs' | 'writes'): void => { writeFileSync(join(claude, 'mode'), mode); };
+  const does = (mode: 'answer' | 'fail' | 'hang' | 'no opus' | 'slow' | 'stays, then hangs' | 'top hangs' | 'writes'): void => { writeFileSync(join(claude, 'mode'), mode); };
   /** Every look in its turn, and the last one for all that come after it. */
   const sees = (...grades: readonly ('fine' | 'back')[]): void => { writeFileSync(join(claude, 'looks'), JSON.stringify(grades.map((grade) => ({ answers: [{ q: 'wish', see: grade === 'fine' ? 'All there.' : 'The box is still blue.', grade, kind: grade === 'fine' ? null : 'other', picture: 1, at: grade === 'fine' ? null : [10, 10, 40, 30], stage: null }, { q: 'words', see: 'There are none.', grade: 'fine' }] })))); };
   const asked = (): readonly Asked[] => (existsSync(join(claude, 'asked.jsonl')) ? readFileSync(join(claude, 'asked.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Asked) : []);
@@ -420,7 +422,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       expect(await heard([WRITE, WRITE], { pays })).toMatchObject([{ why: `${OTHER_SIGN_IN}.` }, { why: `${OTHER_SIGN_IN}.` }]);
       expect(asked()).toEqual([]);
       signIn = { installed: true, signedIn: 'yes', ...(pays === 'unknown' ? {} : { paidBy: pays }) };
-      // Looked at twice for each question: when it comes, and when its turn has come.
+      // Looked at twice for the first question, when it comes and when its turn has come, and once for each later one.
       let looks = 0;
       onSignIn = () => { looks += 1; if (looks === 2) signIn = other; };
       const all = await heard([WRITE, WRITE], { pays });
@@ -446,7 +448,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
 
     it('what pays is looked at last of all, when the list of commands and the files are ready', async () => {
       await heard([WRITE, WRITE]);
-      expect(steps).toEqual(['look', 'list', 'files', 'look', 'start', 'look', 'files', 'look', 'start']);
+      expect(steps).toEqual(['look', 'list', 'files', 'look', 'start', 'files', 'look', 'start']);
     });
 
     it.each([[{ installed: true, signedIn: 'no' }, 'not signed in'], [{ installed: false, signedIn: 'no' }, 'not on this Mac']] as const)('a claude that is gone or signed out is not asked, and after an answer nobody reads that nothing was sent: %o', async (later, words) => {
@@ -485,6 +487,17 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       expect(isAlive(pid)).toBe(true);
       if (how === 'Quit') { await one.section.stop?.(); expect(isAlive(pid)).toBe(false); } else void one.call('desk.stop', { id: job.id });
       await until(() => !isAlive(pid));
+      expect(Date.now() - from).toBeLessThan(1000);
+    });
+
+    it.each(['Stop', 'Quit'])('%s ends also the claude that has answered already and has not gone yet', async (how) => {
+      does('stays, then hangs');
+      const one = app(asking), job = await wish(one, [WRITE, WRITE]), path = join(claude, 'pids'), pids = (): number[] => (existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').map(Number) : []);
+      await until(() => pids().length === 2);
+      const both = pids(), from = Date.now();
+      expect(both.map(isAlive)).toEqual([true, true]);
+      if (how === 'Quit') { await one.section.stop?.(); expect(both.map(isAlive)).toEqual([false, false]); } else void one.call('desk.stop', { id: job.id });
+      await until(() => !both.some(isAlive));
       expect(Date.now() - from).toBeLessThan(1000);
     });
 
