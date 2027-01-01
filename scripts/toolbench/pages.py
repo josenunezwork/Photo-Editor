@@ -320,7 +320,7 @@ case('save', 'a mask', small_photo, lambda s: (cg.save(s.cover, 'bench-out.png')
 
 def small_set():
     some = []
-    for n, (kind, on, by, move) in enumerate((('ball', 'plain', 0.5, (0.1, 0)), ('vessel', 'white', 0.9, (-0.1, 0.05)), ('box', 'gray', 0.7, (0, -0.1)))):
+    for n, (kind, on, by, move) in enumerate((('ball', 'plain', 0.7, (0.1, 0)), ('vessel', 'white', 0.9, (-0.1, 0.05)), ('box', 'gray', 0.7, (0, -0.1)))):
         name = f'bench-set-{n}.png'
         cg.save(scene(kind, on, h=800, w=1000, by=by, move=move).img, name)
         some.append(name)

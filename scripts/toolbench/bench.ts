@@ -1,7 +1,7 @@
 /**
  * The bench of the tools behind cg, and of the app's image library under them: cases whose right answer is known, through the real locked Python and the app's own services. It asks no model and sends nothing.
  *   npx vite-node scripts/toolbench/bench.ts -- [--short] [--times 2,12,48] [--only "recolor,clear | ball"] [--out <folder>] [--keep]
- * `quality.md` has one row a case: right or wrong, the number from 0 to 100, and whether the tool told the truth of itself; the same bytes each time. `times.md` has seconds and memory and is another each time.
+ * `quality.md` has one row a case: right or wrong, the number from 0 to 100, and whether the tool told the truth of itself (.ok, and .sure where it has one); the same bytes each time. `times.md` has seconds and memory and is another each time.
  * A call during which a landing ran does not count: it is left out, and the same command with the same folder measures only what is still missing.
  * --short takes one or two easy cases of each tool, and the seconds at 2 megapixels of some. --keep lays photo, truth and result of each case beside each other in `seen`, and below them truth and result at the worst place, enlarged.
  */
@@ -16,7 +16,7 @@ import { openPyDesk, type CellResult, type PyDesk } from '../../desktop/scripts/
 
 const HERE = import.meta.dirname, SAMPLES = resolve(HERE, '../../src/ui/hub/samples'), P3 = '/System/Library/ColorSync/Profiles/Display P3.icc', MB = 1024;
 const { values: asked } = parseArgs({ args: process.argv.slice(process.argv.indexOf('--') + 1 || 2), options: { short: { type: 'boolean' }, times: { type: 'string' }, only: { type: 'string' }, out: { type: 'string' }, keep: { type: 'boolean' }, 'no-quality': { type: 'boolean' } } });
-const out = resolve(asked.out ?? 'toolbench-out'), run = promisify(execFile), SOME_TIMED = ['cutout with a mask', 'lay', 'recolor', 'clear'];
+const out = resolve(asked.out ?? 'toolbench-out'), run = promisify(execFile), SOME_TIMED = ['cutout', 'lay', 'recolor', 'shadow on a ground'];
 /** More than the desk allows, so that a tool that needs too much is measured and not stopped. */
 const LIMITS = { ms: 175_000, mb: 20_000 };
 type Row = Readonly<Record<string, string | number | boolean | null>>;
@@ -68,7 +68,7 @@ except Exception as error:
     row['right'] = bool(c.expects and kind in c.expects)
     row['score'], row['note'] = 100 if row['right'] else 0, ('' if row['right'] else 'raised ') + f'{kind}: {why}'
 else:
-    said = getattr(made, 'ok', None)
+    said = False if getattr(made, 'sure', None) is False else getattr(made, 'ok', None)
     row['ok'] = None if said is None else bool(said)
     told = c.judge(s, made)
     row['score'] = round(float(told['score']), 1)
@@ -130,7 +130,7 @@ async function times(sizes: readonly string[]): Promise<Row[]> {
       let row: Row = { tool: name, size, load: Math.round(load), first: Number(first.said.seconds ?? 0), app: first.toolMs / 1000, python: first.python, python_more: first.python - first.before, app_mb: first.app, up: Number(first.said.up ?? 0) / 1e6, twice: Number(first.said.twice ?? 0) / 1e6, calls: Number(first.said.calls ?? 0), why: String(first.said.why ?? '') };
       if (first.stopped) { await desk.close(); rmSync(join(at, `times-${size}`), { recursive: true, force: true }); desk = await open(`times-${size}`); isNew = true; } else {
         // One pixel of another color is another photo: nothing kept fits, and all is loaded.
-        await desk.run('s.img[0, 0, 0] ^= 64; s.cut[0, 0, 0] ^= 64');
+        await desk.run(`s.img[0, 0, 0] ^= 64; s.cut[0, 0, 0] ^= 64\nif ${quoted(name)}.startswith('layered'): own_page(s)`);
         const other = await call(), same = other.stopped ? null : await call(), inside = other.stopped ? null : saidBy(await desk.run(`profiled(${quoted(name)}, s)`), `times-${size}`);
         row = { ...row, other: Number(other.said.seconds ?? 0), other_app: other.toolMs / 1000, same: Number(same?.said.seconds ?? 0), python: Math.max(first.python, other.python), app_mb: Math.max(first.app, other.app), inside: JSON.stringify(inside) };
         if (other.stopped) { await desk.close(); rmSync(join(at, `times-${size}`), { recursive: true, force: true }); desk = await open(`times-${size}`); isNew = true; }
@@ -155,7 +155,7 @@ try {
     const broken = strange.filter(({ way }) => way === 'broken');
     writeFileSync(join(out, 'quality.json'), `${JSON.stringify({ rows, strange }, null, 1)}\n`);
     writeFileSync(join(out, 'quality.md'), `${['# The tools on cases whose right answer is known', table(['tool', 'cases', 'right', 'mean', 'false fine', 'false alarm'], sum), `Odd pictures, masks and wrong calls: ${strange.length}, of which ${broken.length} broke or were taken without a word.`,
-      '## Every case', table(['tool', 'case', 'right', 'number', 'its own .ok', 'what it says is', 'note'], rows.map((one) => [String(one.tool), String(one.case), one.right ? 'right' : 'WRONG', number(one.score), one.ok === null || one.ok === undefined ? '-' : one.ok ? 'fine' : 'not fine', honest(one), `${String(one.note)}${one.why && honest(one) === 'false alarm' ? ` (it says: ${String(one.why).slice(0, 160)})` : ''}`])),
+      '## Every case', table(['tool', 'case', 'right', 'number', 'it says', 'what it says is', 'note'], rows.map((one) => [String(one.tool), String(one.case), one.right ? 'right' : 'WRONG', number(one.score), one.ok === null || one.ok === undefined ? '-' : one.ok ? 'fine' : 'not fine', honest(one), `${String(one.note)}${one.why && honest(one) === 'false alarm' ? ` (it says: ${String(one.why).slice(0, 160)})` : ''}`])),
       '## What broke on odd pictures, masks and wrong calls', table(['tool', 'given', 'what came'], broken.map((one) => [String(one.tool), String(one.case), String(one.note)]))].join('\n\n')}\n`);
   }
   const sizes = asked.times?.split(',') ?? (asked.short ? ['2'] : []);

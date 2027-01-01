@@ -50,12 +50,14 @@ def over_page(cut, page):
 def judge_cut(s, out):
     """Laid on a light and a dark page, as the person will see it; and how much of the thing is there at all."""
     s.truth = s.cut
-    number, place = eye(s.truth, np.asarray(out))
+    # The rim of a thing out of a photo is known to a few pixels only, that of a drawn one wholly.
+    number, place = eye(s.truth, np.asarray(out), reach=3 if s.albedo is None else 1)
     a, b = np.asarray(out)[..., 3] > 127, s.cover > 0.5
     share = (a & b).sum() / max(1, (a | b).sum())
     return {'score': number, 'note': f'same area {share:.3f}' + ('' if place is None else f', worst at {place}')}
 
 
+# Real hair is not among them: what its true edge is nobody knows.
 CUTS = [
     ('ball on plain', dict(kind='ball', shadow=0.5), True), ('ball on boards', dict(kind='ball', on='boards', shadow=0.5), False),
     ('vessel on lake', dict(kind='vessel', on='lake'), False), ('ring with three holes on plain', dict(kind='ring'), True), ('ring with three holes on boards', dict(kind='ring', on='boards'), False),
@@ -67,7 +69,7 @@ CUTS = [
     ('thing of 20 pixels in a large photo', dict(kind='ball', by=0.05), False),
     ('the mug on boards', dict(kind='mug', on='boards', shadow=0.5), False), ('the mug on white', dict(kind='mug', on='white', shadow=0.3), False), ('the shoe on plain', dict(kind='shoe', shadow=0.5), False),
     ('the shoe on lake', dict(kind='shoe', on='lake'), False), ('the backpack on black', dict(kind='backpack', on='black'), False), ('the lamp on tiles', dict(kind='lamp', on='tiles'), False),
-    ('the lamp on white', dict(kind='lamp', on='white', shadow=0.3), False), ('the dog on gradient', dict(kind='dog', on='gradient'), False), ('the dog on boards', dict(kind='dog', on='boards'), False),
+    ('the lamp on white', dict(kind='lamp', on='white', shadow=0.3), False),
     ('the bowl on gray', dict(kind='bowl', on='gray', shadow=0.4), False), ('the vase on cloth', dict(kind='vase', on='cloth', shadow=0.4), False),
 ]
 for name, how, short in CUTS:
@@ -81,7 +83,7 @@ case('cutout', 'nothing but boards', lambda: Scene(img=rgba(ground('boards', 900
 for name, how in (('ball on boards', dict(kind='ball', on='boards')), ('fur on plain', dict(kind='fur', color='#8a5a34')), ('wire on plain', dict(kind='wire', color='#303030')), ('glass on gradient', dict(kind='glass', on='gradient')), ('the dog on boards', dict(kind='dog', on='boards'))):
     # The colors at the rim alone: who gives the true mask must get the true thing.
     case('cutout with the true mask', name, lambda how=how: scene(**how), lambda s: cg.cutout(s.img, mask=s.cover), judge_cut, name == 'ball on boards')
-for name, how in (('fur on plain', dict(kind='fur', color='#8a5a34')), ('the dog on gradient', dict(kind='dog', on='gradient')), ('fur on cloth', dict(kind='fur', color='#c9b49a', on='cloth'))):
+for name, how in (('fur on plain', dict(kind='fur', color='#8a5a34')), ('fur on cloth', dict(kind='fur', color='#c9b49a', on='cloth'))):
     case('cutout.soft', name, lambda how=how: scene(**how), lambda s: cg.cutout(s.img).soft, lambda s, out: {'score': 0, 'note': '.soft is None'} if out is None else judge_cut(s, out))
 for many, name in ((6, 'six pixels too narrow'), (-6, 'six pixels too wide')):
     def own_mask(s, many=many):

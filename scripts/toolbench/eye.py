@@ -1,14 +1,15 @@
 """How far a picture is from the right one, as an eye would say it: one number from 0 (ruined) to 100 (nobody sees a difference).
 The difference is taken in Lab and smoothed with its sign, so that noise cancels itself while a rim, a patch or a soft cast does not. Three sizes of place each have their own limit, as a wide
-place is seen at a smaller difference. What counts is how much lies over the limit, by its logarithm: ten times as much is twenty points less."""
+place is seen at a smaller difference. An edge a pixel beside the right one is no fault, so a color counts only where the other picture has none like it near. What counts is how much lies over the limit, by its logarithm: ten times as much is twenty points less."""
 import cv2
 import numpy as np
 
 # Smoothing and least area in pixels of a picture with a long side of 1600, and the limit in steps of Lab.
 SCALES = ((1.2, 5.0, 14), (4.0, 2.6, 60), (14.0, 1.3, 900))
 FLECK = 150
-RIGHT = 75
-"""From here on a result counts as right: set by looking at 24 pairs laid beside each other (bench.ts --keep): see LOOKED_AT."""
+RIGHT = 70
+"""From here on a result counts as right. Set on 31 pairs that were laid beside each other and looked at enlarged (bench.ts --keep): the 17 that an eye calls wrong have 15 to 67, the 11 that it calls right 74 or more.
+Three lie between, and all three have less than 70: a wire with ground between its strands (56), a ball with one corner rounded off (65), a mug without a few rows of its rim (59)."""
 
 
 def _lab(img, page):
@@ -16,18 +17,25 @@ def _lab(img, page):
     return cv2.cvtColor(img[..., :3].astype(np.float32) / 255 * a + np.float32(page) * (1 - a), cv2.COLOR_RGB2Lab)
 
 
-def over_limit(right, made, where=None):
-    """The weight of all that an eye sees, in pixels of a picture with a long side of 1600, and the place of the strongest."""
+def _beyond(img, like, reach):
+    """By how much each color lies past all that the other picture has within so many pixels of it."""
+    near = np.ones((2 * reach + 1,) * 2, np.uint8)
+    return img - np.clip(img, cv2.erode(like, near), cv2.dilate(like, near))
+
+
+def over_limit(right, made, where=None, reach=1):
+    """`reach`: an edge may lie so many pixels beside the right one. The weight of all that an eye sees, in pixels of a picture with a long side of 1600, and the place of the strongest."""
     h, w = right.shape[:2]
     # A small picture is not looked at as large as the screen.
     k = max(0.5, max(h, w) / 1600)
     pages = ((1.0,) * 3,) if right[..., 3].min() == 255 == made[..., 3].min() else ((0.97, 0.97, 0.95), (0.10, 0.16, 0.22))
     most, place = 0.0, None
     for page in pages:
-        apart = _lab(made, page) - _lab(right, page)
-        if where is not None:
-            apart *= where[..., None]
-        for sigma, limit, least in SCALES:
+        one, other = _lab(right, page), _lab(made, page)
+        # What is there and should not be, and what should be there and is not, as a wire that got lost.
+        for apart, (sigma, limit, least) in ((apart, scale) for apart in (_beyond(other, one, reach), _beyond(one, other, reach)) for scale in SCALES):
+            if where is not None:
+                apart = apart * where[..., None]
             f = max(1, int(sigma * k / 3))
             small = cv2.resize(apart, (max(1, w // f), max(1, h // f)), interpolation=cv2.INTER_AREA) if f > 1 else apart
             strong = np.sqrt((cv2.GaussianBlur(small, (0, 0), max(0.3, sigma * k / f), borderType=cv2.BORDER_REPLICATE) ** 2).sum(2))
@@ -41,11 +49,11 @@ def over_limit(right, made, where=None):
     return most, place
 
 
-def eye(right, made, where=None):
+def eye(right, made, where=None, reach=1):
     """-> (0 to 100, the place that is worst or None)"""
     if right.shape != made.shape:
         return 0.0, None
-    weight, place = over_limit(right, made, where)
+    weight, place = over_limit(right, made, where, reach)
     return float(np.clip(100 - 20 * np.log10(1 + weight / FLECK), 0, 100)), place
 
 
