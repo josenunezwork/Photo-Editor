@@ -13,7 +13,7 @@
 
 The walker is gone, and the headline stands where there was room for it. The dog did not change by a single pixel.
 
-This is a real wish, typed on the command line of a Mac. Claude wrote a small program for it, and the program ran on the Mac. It took 2 minutes and 11 seconds; the film leaves out the wait.
+This is a real wish, typed on the command line of a Mac. Claude wrote a small Python program for it, and the program ran on the Mac. It took 2 minutes and 11 seconds; the film leaves out the wait.
 
 Ask still makes mistakes. Look at every result, large, before you use it.
 
@@ -65,24 +65,23 @@ More: [the Mac app](./desktop/README.md) · [offline use](./docs/manual/performa
 
 Open this folder in Claude Code or Codex and say what you need. [Five guides](./.claude/skills) tell it how; point Codex to them. Or type the commands yourself, after `npm --prefix desktop ci`, once.
 
-This brings your product photos, in the folder `photos`, to one look. It asks no model and costs nothing:
+This makes the folder above from the app's sample photos. It asks no model and costs nothing:
 
 ```bash
+mkdir photos
+cp src/ui/hub/samples/sample-product-*.jpg photos
 npm run ask -- line \
   "photos.same({ground: '#f4f1ec', size: [1200, 1200], fills: 0.7, foot: 0.85})" \
   --front 4 --in photos --out set
 ```
 
-This makes the cards, also with no model. The layers in your `card.psd` are named like the columns of your list. [How to make both](./.claude/skills/creative-gates-catalog/SKILL.md)
+The cards need no model either, but a list and a card file of yours. [How to make them](./.claude/skills/creative-gates-catalog/SKILL.md)
+
+A wish needs a Mac and your own Claude. Run `sh desktop/python/setup.sh` once first. The command tells you what is sent and what it can cost, and waits for your yes:
 
 ```bash
-npm run ask -- cards card.psd --list list.csv --photos set --out cards
-```
-
-This is a wish by your own Claude, on a Mac. Run `sh desktop/python/setup.sh` once before it. The command tells you what is sent and what it can cost, and waits for your yes:
-
-```bash
-npm run ask -- python --in dog.jpg --out out \
+npm run ask -- python --out out \
+  --in src/ui/hub/samples/sample-photo-dog.jpg \
   --say "Take the person at the back out"
 ```
 
@@ -94,7 +93,7 @@ Your originals are never changed. [Every command](./docs/agents/ask-cli.md)
 |---|---|---|---|
 | The full editor | Yes | Yes | |
 | Small wishes, done on your computer | Yes | Yes | |
-| Wishes of several steps, with your own Claude | | Yes, but not yet the way the first film shows | Yes, on a Mac |
+| Wishes of several steps, with your own Claude | | Yes, but without Python programs yet | Yes, on a Mac |
 | A folder in one look | On white | On white, or as you ask Claude | Any color and size |
 
 ## What leaves your computer
@@ -107,7 +106,7 @@ Nothing, until you start it. Opening, editing, projects and export send nothing.
 - **Downloads** of larger parts come once, when you first need them. They carry nothing about your photos.
 - **A coding agent** sees the pictures that it opens, so they go to its maker.
 
-[The full list](./docs/manual/performance-and-privacy.md#what-leaves-your-device). Someone who hosts the app can add [a sign-in, which sends your e-mail address, and a cloud backup](./docs/manual/hosted-access.md).
+[The full list](./docs/manual/performance-and-privacy.md#what-leaves-your-device). Someone who hosts the app can add [a sign-in and a cloud backup](./docs/manual/hosted-access.md): they send the host your e-mail address, and the projects that you back up.
 
 ## Contributing
 
