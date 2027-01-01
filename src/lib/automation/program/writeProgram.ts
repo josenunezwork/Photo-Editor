@@ -16,6 +16,7 @@ import { isByKey, KEY_WRITER, KEY_WRITER_ONCE, keyInsteadOfCommand, type KeyPurs
 import { KEY_TROUBLE_COPY, wayOf, wishPrice, type KeyTrouble } from '@/lib/automation/askWay/askWay';
 import type { SignIn } from '@/lib/automation/askWay/signIn';
 import { KEY_GOES_ON, usedUpWords } from '@/lib/automation/askWay/usedUp';
+import { OWN_NOTES_WOULD_GO } from '@/lib/automation/provider/whatCommandsAdd';
 import { getPlatformHost, type PlatformAccountsSection, type PlatformAiSection, type PlatformAskWaySection } from '@/lib/platform/host/platformHost';
 
 import { isLookWorth } from './lookWorth';
@@ -97,7 +98,7 @@ export const askConnected = (own: PlatformAiSection | null, consent: WriterConse
     if (isAway && !reply.ok) throw new WriterError('offline');
     if (!reply.ok) {
       const trouble = why as KeyTrouble | null, code = trouble ?? reply.code;
-      throw new WriterError(code === 'timeout' || code === 'cancelled' || code === 'offline' || code === 'plan-used-up' ? code : 'failed', trouble ? KEY_TROUBLE_COPY[trouble] : reply.until ? `${usedUpWords(reply.until)} ${KEY_GOES_ON}` : undefined, reply.until);
+      throw new WriterError(code === 'timeout' || code === 'cancelled' || code === 'offline' || code === 'plan-used-up' ? code : 'failed', trouble ? KEY_TROUBLE_COPY[trouble] : reply.code === 'own-notes' ? OWN_NOTES_WOULD_GO : reply.until ? `${usedUpWords(reply.until)} ${KEY_GOES_ON}` : undefined, reply.until);
     }
     return reply.value.text;
   } finally { clearTimeout(away); signal.removeEventListener('abort', cancel); deafen?.(); }

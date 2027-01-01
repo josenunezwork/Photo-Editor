@@ -98,6 +98,9 @@ it('lets the command put nothing of its own behind a question of the desk, for u
   const page = 'You write. '.repeat(400), started = async (more: object): Promise<string> => { expect((await said(call('ask', question({ page, ...more })))).status).toBe(200); return readFile(join(desk, 'started'), 'utf8'); };
   const step = await started({ for: 'desk', pictures: Array.from({ length: 36 }, () => ({ jpeg: small(40, 30) })) });
   for (const one of ['"CLAUDE_CODE_DISABLE_ENVIRONMENT_INFO":"1"', '"CLAUDE_CODE_DISABLE_CURRENT_DATE":"1"', '"FORCE_PROMPT_CACHING_5M":"1"']) expect(step).toContain(one);
+  // None of the person's notes, settings or folders, with a short page, too.
+  const short = await started({ page: 'You steer.' });
+  for (const one of ['"--setting-sources",""', '"CLAUDE_CODE_DISABLE_CLAUDE_MDS":"1"', '"CLAUDE_CODE_DISABLE_AUTO_MEMORY":"1"', '"CLAUDE_CODE_DISABLE_ENVIRONMENT_INFO":"1"']) expect(short).toContain(one);
   expect(step).not.toContain('--max-budget-usd');
   expect(await started({})).toContain('--max-budget-usd');
   expect((await said(call('ask', question({ page, pictures: Array.from({ length: 13 }, () => ({ jpeg: small(40, 30) })) })))).status).toBe(400);

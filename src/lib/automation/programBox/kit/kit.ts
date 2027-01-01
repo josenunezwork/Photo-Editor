@@ -11,7 +11,7 @@ import type { BlendMode, Layer as PsdLayer, LayerColor, LayerEffectsInfo, Placed
 import { PSD_TO_EDITOR_BLEND } from '@/lib/project/photoshopMixing';
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
-import { joinPsd, withChannelsBehind, type Block, type LayerRecord, type PsdParts, type Resource } from './container';
+import { joinPsd, LINKED_PARTS, withChannelsBehind, type Block, type LayerRecord, type PsdParts, type Resource } from './container';
 import { drawLayers, whatCannotBeDrawn, type Drawable } from './draw';
 import { effectsOn } from './effects';
 import { colorsOf, haveSameNumbers, SAME as PLAIN, withEffectColors, type FileColors } from './fileColors';
@@ -688,7 +688,7 @@ export class Doc {
   get lettering(): Pick<KitFolder, 'letters' | 'advance' | 'lacking'> { const { advance, lacking, letters } = folders.get(this)!; return { advance, letters, ...(lacking && { lacking }) }; }
   freshId(): number { this.nextId += 1; return this.nextId - 1; }
   linkedFiles(): { id: string; name: string; data?: Uint8Array }[] {
-    return this.linked ??= readPhotoshopFile(joinPsd({ ...this.file, records: [], resources: [], picture: new Uint8Array(2) }), { skipCompositeImageData: true, skipLayerImageData: true, skipThumbnail: true }).linkedFiles ?? [];
+    return this.linked ??= readPhotoshopFile(joinPsd({ ...this.file, records: [], resources: [], blocks: this.file.blocks.filter(({ key }) => LINKED_PARTS.has(key)), picture: new Uint8Array(2) }), { skipCompositeImageData: true, skipLayerImageData: true, skipThumbnail: true }).linkedFiles ?? [];
   }
   takeBlocks(blocks: readonly Block[]): void { this.file.blocks = blocks; this.linked = null; }
   /** Photoshop's second list of all words. It makes a new one from the layers; an old one would bring the old words back. */
