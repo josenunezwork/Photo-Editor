@@ -134,3 +134,105 @@ export async function deleteUserProjectFiles(
   if (firstError) throw projectFilesCleanupFailed();
   return paths.length;
 }
+
+// ---------------------------------------------------------------------------
+// The account and its files.
+// ---------------------------------------------------------------------------
+
+export type Wait = (milliseconds: number) => Promise<void>;
+
+/** Pauses between passes: while the person waits, and after the answer. */
+export const SWEEPS_BEFORE_ANSWER_MS: readonly number[] = [0, 1_000, 2_000];
+export const SWEEPS_AFTER_ANSWER_MS: readonly number[] = [
+  10_000,
+  20_000,
+  30_000,
+  40_000,
+];
+
+/** Removes the account's files, one pass per pause. True when the last pass succeeded. */
+export async function sweepProjectFiles(
+  storage: ProjectFilesStorage,
+  userId: string,
+  pauses: readonly number[],
+  wait: Wait,
+): Promise<boolean> {
+  let succeeded = false;
+  for (const pause of pauses) {
+    if (pause > 0) await wait(pause);
+    try {
+      await deleteUserProjectFiles(storage, userId);
+      succeeded = true;
+    } catch {
+      succeeded = false;
+    }
+  }
+  return succeeded;
+}
+
+/**
+ * Removes the account's files and its sign-in. Throws while the sign-in still exists, so the caller can retry; after
+ * that the answer says whether the files are gone.
+ */
+export async function deleteAccountAndFiles(
+  { storage, userId, deleteSignIn, wait }: {
+    readonly storage: ProjectFilesStorage;
+    readonly userId: string;
+    readonly deleteSignIn: () => Promise<void>;
+    readonly wait: Wait;
+  },
+): Promise<boolean> {
+  await deleteUserProjectFiles(storage, userId);
+  await deleteSignIn();
+  return await sweepProjectFiles(
+    storage,
+    userId,
+    SWEEPS_BEFORE_ANSWER_MS,
+    wait,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Earlier deletions.
+// ---------------------------------------------------------------------------
+
+/** A row of the service-only deletion table. */
+export interface EarlierDeletion {
+  readonly requestId: string;
+  readonly userId: string;
+}
+
+const ACCOUNT_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** True only when Auth itself names the user as unknown. Any other error, a plain 404 included, says nothing. */
+export function isUnknownUser(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error &&
+    error.code === "user_not_found";
+}
+
+/**
+ * Finishes earlier account deletions. Files are touched only under a whole account id from the deletion table, and only
+ * when `isSignInGone` says so. One whose files cannot be removed is recorded and stops none of the others.
+ */
+export async function finishEarlierDeletions(
+  { storage, deletions, isSignInGone, complete, recordFailure }: {
+    readonly storage: ProjectFilesStorage;
+    readonly deletions: readonly EarlierDeletion[];
+    readonly isSignInGone: (userId: string) => Promise<boolean>;
+    readonly complete: (requestId: string) => Promise<void>;
+    readonly recordFailure: (requestId: string) => Promise<void>;
+  },
+): Promise<void> {
+  for (const { requestId, userId } of deletions) {
+    const isGone = ACCOUNT_ID.test(userId) &&
+      await isSignInGone(userId).catch(() => false);
+    if (!isGone) continue;
+    try {
+      await deleteUserProjectFiles(storage, userId);
+      await complete(requestId);
+    } catch {
+      await recordFailure(requestId).catch(() => undefined);
+    }
+  }
+}
