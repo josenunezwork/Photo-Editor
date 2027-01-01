@@ -56,7 +56,7 @@ it('stays with a plan that is used up or signed out: it asks once, sends nothing
 });
 
 it('goes on asking the usual model when the plan has no more of the strongest, and never asks that one by key', async () => {
-  const plan = planAsker(desk), send = vi.fn<KeyDeps['fetch']>();
+  const plan = planAsker(desk, 'plan'), send = vi.fn<KeyDeps['fetch']>();
   fakeClaude({ is_error: true, terminal_reason: 'api_error', result: 'You’ve hit your limit · resets 3pm' });
   await expect(plan.ask(question('lead'), never)).rejects.toMatchObject({ why: 'plan-used-up' });
   expect(plan.trouble()).toBeNull();
@@ -109,5 +109,15 @@ it('takes the front of the lines behind each word that writes or runs one, and n
   for (const typed of [line, TYPED, run, ['guide']]) {
     expect([frontOf(...typed, '--front', '3'), frontOf(...typed, '--front', '4')]).toEqual([3, 4]);
     for (const wrong of ['5', '4.0', '']) expect(() => askedIn([...typed, '--front', wrong])).toThrow(/3 or 4/u);
+  }
+});
+
+it('asks the strongest model over the command only where a plan pays, and says what a run cost', async () => {
+  fakeClaude({ is_error: false, result: 'fine' });
+  for (const [paidBy, cost] of [['plan', /used your Claude plan and cost no money/u], ['billed', /billed to the account/u], [null, /If that is billed by use, it cost money/u]] as const) {
+    const asker = planAsker(desk, paidBy);
+    await (paidBy === 'plan' ? expect(asker.ask(question('lead'), never)).resolves.toMatchObject({ text: 'fine' }) : expect(asker.ask(question('lead'), never)).rejects.toThrow(/only asked on a Claude plan/u));
+    await asker.ask(question('large'), never);
+    expect(asker.cost()).toMatch(cost);
   }
 });

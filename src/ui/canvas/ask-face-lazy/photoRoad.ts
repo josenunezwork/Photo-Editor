@@ -41,6 +41,7 @@ import { photoGuide } from '@/lib/automation/program/photoGuide';
 import { ASK_FRONT } from '@/lib/automation/program/askFront';
 import { IN_LINES, isPatternSet, type ProgramTask } from '@/lib/automation/program/programTask';
 import { WriterError, type AskWriter, type WrittenProgram } from '@/lib/automation/program/writeProgram';
+import { SIGN_IN_COPY } from '@/lib/automation/askWay/signIn';
 import { gearOf, type WriterGear } from '@/lib/automation/program/writerGears';
 import { engineAsk } from '@/lib/automation/generalImage/chainClient';
 import { AGY_PLAN_CARD } from '@/lib/shell/agyPlan';
@@ -58,12 +59,14 @@ import { photoAhead, thingsIn } from './foundAhead';
 import { photoPorts, readOpenPhoto, restCutter, warmCutter, type PhotoToolsCan } from './photoPorts';
 
 const { name: USUAL = '', next: { name: STRONGEST } = { name: '' } } = gearOf('claude');
+/** What pays for what Claude does. */
+export type Pays = 'billed' | 'key' | 'plan' | 'unknown';
 const LISTED = new Intl.ListFormat('en', { type: 'conjunction', style: 'long' });
 const COPY = {
   bySignIn: 'through the engine on this Mac and with your own sign-in', byKey: 'with your API key',
   looks: (who: string, more: readonly string[], how: string) => `Before you see the result, ${who} looks at it close up, ${how}: it gets your words, what was made or said, the photos you gave once more, small, close views of the things that are cut out and of the places that changed${more.map((one) => `, and ${one}`).join('')}.`,
   reads: (who: string, more: readonly string[], how: string) => `Before you see the result, ${who} checks it, ${how}: it gets ${LISTED.format(['your words', 'the names of your files', 'what was made or said', ...more])}.`,
-  steps: (who: string, byKey: boolean) => ` What one program seldom gets right, such as a new color for one part or something taken away, and what the first one did not do well, ${who} does step by step: in up to ${String(DESK_STEPS)} steps and up to ${String(DESK_MINUTES)} minutes. With each it gets your words, its programs with what they printed and made, and up to 12 pictures: your photos, places in them at full size, and what is made of them. ${byKey ? 'This is paid with your key and can take all of the amount that is named here as the most, never more.' : `${STRONGEST} leads what is hard or unclear by your words from the first step on, such as a new color for one part, something taken away, a repair or a poster, and goes on with all else where ${USUAL} is stuck. This uses more of your plan and costs no other money.`} When you stop it, the best so far stays.`,
+  steps: (who: string, pays: Pays) => ` What one program seldom gets right, such as a new color for one part or something taken away, and what the first one did not do well, ${who} does step by step: in up to ${String(DESK_STEPS)} steps and up to ${String(DESK_MINUTES)} minutes. With each it gets your words, its programs with what they printed and made, and up to 12 pictures: your photos, places in them at full size, and what is made of them. ${pays === 'key' ? 'This is paid with your key and can take all of the amount that is named here as the most, never more.' : pays !== 'plan' ? SIGN_IN_COPY.steps[pays] : `${STRONGEST} leads what is hard or unclear by your words from the first step on, such as a new color for one part, something taken away, a repair or a poster, and goes on with all else where ${USUAL} is stuck. This uses more of your plan and costs no other money.`} When you stop it, the best so far stays.`,
   goesOn: (who: string) => ` Your photo is still as your last wish left it, so ${who} goes on from there: it also gets what you asked for before, the program that made it, and the photo as it was without it.`,
   /** `did`: what the step before ended with, which is what is being looked at now. */
   onStep: (count: number, did: string | undefined) => `${did === 'run' ? 'Checking what came out' : did === 'look' ? 'Looking closer' : 'Working out how to do this'} · step ${String(count)}`,
@@ -121,7 +124,7 @@ const mayNumber = (files: readonly File[] | null): boolean => IN_LINES && (files
 /** The first question as it is shown before anything is looked for. */
 export const withNumbersTold = (task: ProgramTask, files: readonly File[] | null): ProgramTask => (task.pictures > 0 && mayNumber(files) ? { ...task, pictures: task.pictures + 1, found: COPY.found } : task);
 /** What leaves beside the program's own turns, in words. `hasPictures`: no picture is there to be looked at where only lists were given. */
-export const photoSends = (way: PhotoWay | null, files: readonly File[] | null, hasPictures = true, /** Whether what is hard may be done in steps. */ hasSteps = false, byKey = false, /** It begins where the wish before it ended. */ goesOn = false): string => [`${COPY[hasPictures ? 'looks' : 'reads'](LOOKER, [...(files?.some(isList) ? [COPY.lists] : []), ...(files?.some(({ name }) => /\.ps[db]$/iu.test(name)) ? [COPY.layers] : [])], byKey ? COPY.byKey : COPY.bySignIn)}${way?.asks !== undefined && hasPictures && hasSteps ? COPY.steps(LOOKER, byKey) : ''}${goesOn ? COPY.goesOn(LOOKER) : ''}`, ...(way && hasPictures && mayNumber(files) ? [COPY.numbers] : []), ...(way?.canPaint ? [way.by ? COPY.drawsByPlan : COPY.draws] : [])].join('\n');
+export const photoSends = (way: PhotoWay | null, files: readonly File[] | null, hasPictures = true, /** Whether what is hard may be done in steps. */ hasSteps = false, pays: Pays = 'unknown', /** It begins where the wish before it ended. */ goesOn = false): string => [`${COPY[hasPictures ? 'looks' : 'reads'](LOOKER, [...(files?.some(isList) ? [COPY.lists] : []), ...(files?.some(({ name }) => /\.ps[db]$/iu.test(name)) ? [COPY.layers] : [])], pays === 'key' ? COPY.byKey : COPY.bySignIn)}${way?.asks !== undefined && hasPictures && hasSteps ? COPY.steps(LOOKER, pays) : ''}${goesOn ? COPY.goesOn(LOOKER) : ''}`, ...(way && hasPictures && mayNumber(files) ? [COPY.numbers] : []), ...(way?.canPaint ? [way.by ? COPY.drawsByPlan : COPY.draws] : [])].join('\n');
 
 /** Each photo is decoded once while there is room: a program runs several times. One that could not be read is read again. */
 const HELD_BYTES = 512 * 1024 * 1024;
@@ -285,8 +288,10 @@ export interface PhotoJob {
   readonly look: WriterGear['look'];
   readonly port: ProgramBoxPort;
   readonly ask: AskWriter;
-  /** `ask` has a stronger model behind it (writerGears.ts), which writes what is hard. */
+  /** `ask` has a stronger model behind it (writeProgram.ts, nextOf), which writes what is hard. */
   readonly hasNext?: boolean;
+  /** A Claude plan pays for the questions of the engine, and the app knows it. */
+  readonly isPlan?: boolean;
   /** `front`: the one of the guide that the program was written from, as whoever handed that guide on says it. */
   readonly run: (program: string, tools: ProgramBoxTools, kept?: KeptFiles & Partial<Pick<DeskFiles, 'onResult'>>, front?: Front) => Promise<ProgramBoxOutcome>;
   /** The project whose photos these are: what it has of a brand goes into the box under front 4. */
@@ -305,7 +310,7 @@ export interface PhotoJob {
 }
 export interface PhotoEnd { readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts: readonly AskFaceDoubt[]; /** For the person, beside what the program says. */ readonly notes: readonly string[]; /** Another size for the canvas. */ readonly frame: { readonly width: number; readonly height: number } | null; /** The new layer holds all there is to be seen. */ readonly hidesPhoto: boolean; /** Nothing at all is changed on the open photo, whatever the program says. */ readonly isSame: boolean; /** The whole picture that the new layer was made of: a file, for when the layer cannot lie there. */ readonly picture: ProgramBoxResult | null; /** The desk broke off, and nobody has looked at this state. */ readonly isUnfinished?: true; /** What the program gave back, before it was laid: two ends with the same one are the same picture. */ readonly ran: ProgramBoxOutcome; /** What stands on the desk with it, for the next wish about it. */ readonly stay?: Stay }
 
-export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: eyes, leftUsd, checkStillOpen, desk, document, files, front: guideFront, hasNext = false, live, look, onDesk, onStands, page, port, project = null, read, ready: isReady, run: runs, send, signal, task, way: { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } }, wish }: PhotoJob): Promise<PhotoEnd> {
+export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: eyes, leftUsd, checkStillOpen, desk, document, files, front: guideFront, hasNext = false, isPlan: isClaudePlan = false, live, look, onDesk, onStands, page, port, project = null, read, ready: isReady, run: runs, send, signal, task, way: { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } }, wish }: PhotoJob): Promise<PhotoEnd> {
   const names = flat === null ? files!.map(({ name }) => name) : [flat, ...(beside ? [beside.name] : [])], own = flat === null ? null : await desk.photo(flat), isPlan = by !== undefined, ports = await photoPorts(canPaint, by, asks, eyes), memory = desk.memory ? goingOn(desk.memory) : newMemory();
   warmCutter(signal);
   const lists = await listsIn(files ?? []), before = new Set(memory.steps.values());
@@ -385,7 +390,7 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
     },
     read,
     glance: (outcome) => glanceAtOutcome(outcome, open, files ?? (beside ? [beside] : []), port, signal, own && flat !== null ? { name: flat, photo: own } : null),
-    write: hasNext && isHardWish(wish) ? strongestFirst(write, strongest) : write, ...(files ? { wordsIn: () => wordsIn(files, port, signal) } : {}),
+    write: hasNext && isHardWish(wish, goesOn?.stay.done.at(-1)?.words) ? strongestFirst(write, strongest) : write, ...(files ? { wordsIn: () => wordsIn(files, port, signal) } : {}),
     run: async (text, tools, kept, front?: Front) => {
       const steps = new Set<Step>();
       const outcome = await run(text, { ...tools, answer: async (question, stop) => { const given = await tools.answer(question, stop), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) steps.add(step); return given; } }, kept, front);
@@ -410,10 +415,10 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
     const before = first && { ...first, used: first.used ?? madeWith.get(first.outcome) ?? [] }, joined = <T extends Omit<Weighed, 'memory'>>(one: T): T => { const all = besideFirst(one, before, names); madeWith.set(all.outcome, [...new Set([...used, ...(all === one ? [] : all.used ?? [])])]); return { ...all, used: madeWith.get(all.outcome)! }; };
     const { isStep, takeHardRoad } = await import('./hardRoad'), made = await takeHardRoad({
       ...(leftUsd ? { leftUsd: leftUsd() } : {}),
-      ...job, page: photoPage(page, true), about,
+      ...job, isPlan: isClaudePlan, page: photoPage(page, true), about,
       // There the model tells things from their ground far better, so what is lacking is offered before the work and not in the middle of it. After Not Now the photo's own edges do.
       things: async (photo, stop) => { const { hasSpare, model } = await lacksModel(); if (model && !hasSpare) await ready('cut'); return thingsIn(photo, stop); },
-      memory, handed, canPaint, wish: words, ...(isHardWish(words) ? { strongest } : {}), photo, waited: waits.ms, onLeft: (one) => { its = one; },
+      memory, handed, canPaint, wish: words, ...(isHardWish(words, on?.stay.done.at(-1)?.words) ? { strongest } : {}), photo, waited: waits.ms, onLeft: (one) => { its = one; },
       ...(on && left ? { before: left, stood: stoodWords(on.stay, left) } : {}),
       ask: async (one, stop) => {
         if (!isStep(one)) return job.ports.ask(one, stop);

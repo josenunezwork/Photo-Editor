@@ -8,6 +8,7 @@
 //   environment and a 5 s timeout. Only the enum survives: stdout and stderr are dropped once read.
 //   - claude: `auth status` (JSON `loggedIn`), and only on a claude whose offline `auth --help` lists `status` and
 //     `login`. On an older claude (2.1.37) `auth status` is not a command but a prompt sent to the model.
+//     The same answer says whether a Claude plan or an account billed by use pays (`signIn.ts`); no name or address of it is kept.
 //   - codex: `login status` (exit 0 signed in, exit 1 not).
 //   - gemini and agy have no offline status command: `unknown`.
 //   Evidence (each answer identical with the network denied): docs/adr/0274-draft-adr-the-desktop-shell-s-accounts-section-key-hint-and.md.
@@ -29,6 +30,7 @@ import {
   type DesktopAccountCliId,
   type DesktopAccountList,
 } from '../../src/lib/platform/host/desktopBridgeContract';
+import { signInOf, type SignIn } from '../../src/lib/automation/askWay/signIn';
 import { candidatePaths, canRunCli, cliSearchPath, fixedCliFolders, isNativeProgram, isSafeExecutable, newestExecutable, parseVersion, refusedAt, SCRUBBED_PATH, scrubbedEnvironment, statCli, versionManagerPaths } from './aiCliCatalog';
 import { DesktopSectionError } from './ipcRouter';
 
@@ -175,8 +177,15 @@ export function signedInFrom(id: DesktopAccountCliId, outcome: ProbeOutcome): De
   return 'unknown';
 }
 
+/** What pays for the sign-in of claude, in its own words; null where they do not say. */
+export function paidByFrom(outcome: ProbeOutcome): SignIn | null {
+  try { return outcome.code === 0 ? signInOf(JSON.parse(outcome.stdout)) : null; } catch { return null; }
+}
+
 export interface CliAccounts {
   list(): Promise<DesktopAccountList>;
+  /** One of them alone, looked up anew. */
+  one(id: DesktopAccountCliId): Promise<DesktopAccountCli>;
   /** Opens the CLI's own sign-in in Terminal. Errors: `not-found` (not installed), `unavailable`. */
   signIn(id: DesktopAccountCliId): Promise<void>;
   /** Removes every sign-in folder still held (quit). */
@@ -219,12 +228,13 @@ export function createCliAccounts(deps: CliAccountsDeps): CliAccounts {
       return { id, installed: false, signedIn: 'unknown', ...(entry === null ? {} : { refusedAt: entry }) };
     }
     const status = STATUS_ARGV[id];
-    let signedIn: DesktopAccountCli['signedIn'] = 'unknown';
+    let signedIn: DesktopAccountCli['signedIn'] = 'unknown', paidBy: SignIn | null = null;
     if (status !== null && found.authCommands) {
       const outcome = await deps.sandboxed(found.path, status).catch(() => ({ code: null, stdout: '' }));
       signedIn = signedInFrom(id, outcome);
+      if (id === 'claude' && signedIn === 'yes') paidBy = paidByFrom(outcome);
     }
-    return { id, installed: true, ...(found.version === undefined ? {} : { version: found.version }), signedIn };
+    return { id, installed: true, ...(found.version === undefined ? {} : { version: found.version }), signedIn, ...(paidBy === null ? {} : { paidBy }) };
   };
 
   const removeLater = (folder: string): void => {
@@ -237,6 +247,7 @@ export function createCliAccounts(deps: CliAccountsDeps): CliAccounts {
 
   return {
     list: async () => ({ clis: await Promise.all(DESKTOP_ACCOUNT_CLIS.map(describe)) }),
+    one: describe,
     signIn: async (id) => {
       if (!(DESKTOP_ACCOUNT_CLIS as readonly string[]).includes(id)) throw new DesktopSectionError('bad-request');
       const found = await find(id);

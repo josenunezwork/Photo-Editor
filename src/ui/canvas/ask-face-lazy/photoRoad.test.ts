@@ -19,7 +19,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 
-const fake = vi.hoisted(() => ({ /** Whose sign-in or key writes; which model each program was asked of; and what stops one. */ writer: 'claude', who: [] as string[], stops: null as ((who: string) => Error | null) | null, can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], folders: [] as (readonly string[])[], eyes: null as unknown, desk: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], /** Wishes are written as lines. */ inLines: false, /** The one that the app speaks, and what the box was told of each program. */ front: 3 as 3 | 4, ran: [] as (readonly [program: string, front: unknown])[], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, /** The app's engine, and what the person chose to draw with. */ engine: 'ready', chosen: 'none', fetched: 0, cut: null as unknown }));
+const fake = vi.hoisted(() => ({ /** Whose sign-in or key writes; which model each program was asked of; and what stops one. */ writer: 'claude', paidBy: 'plan' as 'plan' | 'billed' | undefined, who: [] as string[], stops: null as ((who: string) => Error | null) | null, can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], folders: [] as (readonly string[])[], eyes: null as unknown, desk: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], /** Wishes are written as lines. */ inLines: false, /** The one that the app speaks, and what the box was told of each program. */ front: 3 as 3 | 4, ran: [] as (readonly [program: string, front: unknown])[], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, /** The app's engine, and what the person chose to draw with. */ engine: 'ready', chosen: 'none', fetched: 0, cut: null as unknown }));
 vi.mock('@/ui/canvas/cutout-finder/subjectObjectFinder', () => ({ isSubjectObjectModelOnDevice: () => Promise.resolve(fake.isHere) }));
 vi.mock('@/lib/automation/program/programTask', async original => ({ ...await original<object>(), get IN_LINES() { return fake.inLines; } }));
 vi.mock('@/lib/automation/program/askFront', () => ({ get ASK_FRONT() { return fake.front; } }));
@@ -28,7 +28,7 @@ vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: a
 vi.mock('@/lib/platform/host/platformHost', async (original) => { const own = await original<{ getPlatformHost: () => object }>(); return { ...own, getPlatformHost: () => ({ ...own.getPlatformHost(), ai: {}, engine: { status: () => Promise.resolve({ ok: true, value: { state: fake.engine } }), setup: () => Promise.resolve({ ok: true, value: { pictures: { chosen: fake.chosen } } }) }, models: { status: () => Promise.resolve({ ok: true, value: { available: [] } }) } }) }; });
 vi.mock('@/lib/automation/generalImage/chainClient', () => ({ chainCan: () => Promise.resolve(fake.can), engineAsk: (one: ModelAsk) => ((one.for === 'desk' ? fake.desk : fake.eyes) as (one: unknown) => unknown)(one), enginePaint: (one: unknown) => (fake.paint as (one: unknown) => unknown)(one) }));
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
-  ...await original<object>(), programWriters: () => Promise.resolve([{ id: fake.writer, label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' }]),
+  ...await original<object>(), programWriters: () => Promise.resolve([{ id: fake.writer, label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered', ...(fake.paidBy ? { paidBy: fake.paidBy } : {}) }]),
   consentToWrite: (_writer: unknown, _document: string, look: unknown) => { fake.turns.push(look); return {}; },
   askConnected: () => (prompt: string, _pictures: unknown, _signal: unknown, who = 'small') => { fake.sent.push(prompt); fake.who.push(who); const why = fake.stops?.(who); if (why) return Promise.reject(why); return Promise.resolve(`\`\`\`js\n${fake.says.shift() ?? ''}\n\`\`\``); },
 }));
@@ -69,7 +69,7 @@ async function begun(files: readonly File[] | null, pictures = true, words = 'Ta
 }
 
 beforeEach(() => {
-  Object.assign(fake, { writer: 'claude', who: [], stops: null, inLines: false, front: 3, ran: [], can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], folders: [], eyes: eyes(false), /** An engine that knows no desk. */ desk: () => Promise.reject(new NoAnswer('This is no question.')), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null, isHere: true, engine: 'ready', chosen: 'none', fetched: 0, cut: vi.fn(() => Promise.resolve(new Uint8Array(80 * 60))) });
+  Object.assign(fake, { writer: 'claude', paidBy: 'plan', who: [], stops: null, inLines: false, front: 3, ran: [], can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], folders: [], eyes: eyes(false), /** An engine that knows no desk. */ desk: () => Promise.reject(new NoAnswer('This is no question.')), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null, isHere: true, engine: 'ready', chosen: 'none', fetched: 0, cut: vi.fn(() => Promise.resolve(new Uint8Array(80 * 60))) });
   resetCutoutFinderPromptForTests();
   setLacksHands(() => Promise.resolve({ offer: () => ({ words: 'offer', aboutUsd: 0, mostUsd: 0, gets: '', offer: { yes: 'Yes', no: 'No' } }), bring: () => { fake.fetched += 1; fake.isHere = true; return Promise.resolve(null); } }));
   events.length = 0;
@@ -604,6 +604,24 @@ it.each([
   await until('done');
   expect([of('done')[0]!.how, fake.who]).toEqual(['finished', who]);
   expect(of('did')[0]!.lines.join(' ')).not.toMatch(/went on with this/u);
+});
+it.each([['billed', /billed by use[\s\S]*costs money/u], [undefined, /cannot tell whether[\s\S]*costs money/u]] as const)('asks no dearer model where the sign-in is %s, in no step, and says that it costs money', async (paidBy, told) => {
+  for (const [words, says] of [[HARD, [LIGHTER]], [EASY, [BROKEN, BROKEN, LIGHTER]]] as const) {
+    Object.assign(fake, { paidBy, says: [...says], who: [] });
+    events.length = 0;
+    const card = await begun([file('a.jpg')], true, words);
+    expect(card).toMatch(told);
+    expect(card).not.toMatch(/Claude Opus|your plan/u);
+    await until('done');
+    // The third is asked as the next one and goes to the same model (writeProgram.ts).
+    expect([of('done')[0]!.how, fake.who.slice(0, 2)]).toEqual(['finished', says.slice(0, 2).map(() => 'small')]);
+  }
+  const led: string[] = [], RUN = '{"tool": "run", "look": [{"of": "result"}]}\n```js\nconst photo = await readPicture("a.jpg"); for (let p = 0; p < 4000; p += 4) photo.data[p] = 0; keep("result", photo);\n```', steps = [RUN, '{"tool": "finish", "pictures": [{"kept": "result", "as": "a.jpg"}], "say": "The hand is gone."}'];
+  Object.assign(fake, { can: { ask: true, paint: true, say: '', asks: 3 }, desk: (one: ModelAsk) => { if (one.words.startsWith('## What is asked')) led.push(one.model); return Promise.resolve({ usd: 0, ms: 1, text: one.words.startsWith('## What is asked') ? steps.shift()! : '{"asked": [{"see": "x", "ok": true}], "faults": []}' }); } });
+  events.length = 0;
+  expect(await begun([file('a.jpg')], true, HARD)).not.toMatch(/Claude Opus|your plan/u);
+  await until('done');
+  expect(led).toEqual(['large', 'large']);
 });
 it('goes on with the usual model when the plan has no more of the strongest, and says so; with nothing left at all it ends as ever', async () => {
   Object.assign(fake, { says: [BROKEN, LIGHTER], stops: (who: string) => (who === 'large' ? new WriterError('plan-used-up') : null) });

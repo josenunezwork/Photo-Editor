@@ -7,6 +7,7 @@ import { NoAnswer, NotSent, type ChainPorts, type ModelAsk, type Pixels } from '
 import { asksAtOnce } from '@/lib/automation/askSet/sideBySide';
 import { KEY_ASKS } from '@/lib/automation/askWay/askByKey';
 import { ASK_WAY_COPY, KEY_TROUBLE_COPY, type KeyModel, type KeyTrouble, type wishPrice } from '@/lib/automation/askWay/askWay';
+import { unlessPlan, type SignIn } from '@/lib/automation/askWay/signIn';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 
 import { askByKey, inPlaces, WishPurse, type KeyContent, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
@@ -31,7 +32,7 @@ export interface Asker {
 
 const ASK_MS = 240_000, MODELS = { small: 'claude-haiku-5-5', large: 'claude-sonnet-5-6' } as const satisfies Record<string, KeyModel>, STRONGEST = 'claude-opus-5-6';
 /** With a key only models with a price are asked. */
-const modelOf = (model: ModelAsk['model']): KeyModel => { if (model === 'lead') throw new NoAnswer('This model is not asked with an API key.'); return MODELS[model]; };
+const modelOf = (model: ModelAsk['model']): KeyModel => { if (model === 'lead') throw new NoAnswer('This model is only asked on a Claude plan.'); return MODELS[model]; };
 /** After these nothing more is sent: every other question would end the same way. */
 const LASTING: ReadonlySet<Trouble> = new Set<Trouble>(['plan-used-up', 'not-signed-in', 'no-command', 'no-key', 'key-refused', 'no-credit']);
 
@@ -50,12 +51,14 @@ function kept(send: ChainPorts['ask']): { readonly ask: ChainPorts['ask']; reado
   };
 }
 
+/** What a run over the signed-in command cost, as far as anybody knows it. */
+const COST = { plan: 'It used your Claude plan and cost no money.', billed: 'It was billed to the account that your claude command is signed in with.', unknown: 'It went through the sign-in of your claude command. If that is billed by use, it cost money.' } as const;
 /** The signed-in `claude` command. `desk`: a folder of this run alone. */
-export function planAsker(desk: string): Asker {
+export function planAsker(desk: string, paidBy: SignIn | null = null): Asker {
   const send = askClaude({ asker: null, env: {}, desk, effort: 'low', purse: new Purse(join(desk, 'none.jsonl'), { claude: 0, pictures: 0 }) });
   let hasAnswered = false;
   const { ask, fail, trouble } = kept(async (one, signal) => {
-    const late = AbortSignal.timeout(ASK_MS), model = one.model === 'lead' ? STRONGEST : modelOf(one.model);
+    const late = AbortSignal.timeout(ASK_MS), model = one.model === 'lead' && paidBy === 'plan' ? STRONGEST : modelOf(one.model);
     try { const { ms, text } = await send(one, AbortSignal.any([signal, late])); hasAnswered = true; return { text, ms, usd: 0 }; } catch (error) {
       if (signal.aborted) throw error;
       const why = late.aborted ? 'timeout' : planTrouble(error, model);
@@ -64,7 +67,7 @@ export function planAsker(desk: string): Asker {
       throw Object.assign(error instanceof NoAnswer ? error : new NoAnswer('The claude command gave no answer.'), { why });
     }
   });
-  return { ask, trouble, asks: asksAtOnce(totalmem()), cost: () => (hasAnswered ? 'It used your Claude plan and cost no money.' : 'It cost no money.'), usd: () => 0 };
+  return { ask, trouble, asks: asksAtOnce(totalmem()), cost: () => (hasAnswered ? COST[paidBy === 'plan' ? paidBy : unlessPlan(paidBy)] : 'It cost no money.'), usd: () => 0 };
 }
 function planTrouble(error: unknown, model: string): Trouble {
   const { code, heard } = error as { readonly code?: unknown; readonly heard?: unknown };

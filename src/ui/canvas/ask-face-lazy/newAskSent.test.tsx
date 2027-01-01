@@ -24,7 +24,7 @@ vi.mock('@/lib/platform/host/platformHost', async (original) => {
 });
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
   ...await original<object>(), consentToWrite: () => ({}),
-  programWriters: () => { fake.calls.push('ai.list'); return Promise.resolve([{ id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' }]); },
+  programWriters: () => { fake.calls.push('ai.list'); return Promise.resolve([{ id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered', paidBy: 'plan' }]); },
   askConnected: () => () => { fake.calls.push('writer'); return fake.fails ? Promise.reject(new Error('no answer')) : new Promise(() => undefined); },
 }));
 vi.mock('@/lib/automation/generalImage/chainClient', () => ({

@@ -168,6 +168,16 @@ it('a hard wish on the plan is written by the strongest model, which the questio
   }
 });
 
+it('an account that is billed by use is no plan: the usual model writes a hard wish, and the question says that it costs money', async () => {
+  for (const [paidBy, told] of [['billed', /billed by use, not with a Claude plan\. So this costs money/u], [null, /cannot tell whether.*costs money/u]] as const) {
+    const wrote: string[] = [], questions: string[] = [], { hands } = fresh(), asker = hands.askerFor('plan', 1, '');
+    await askWish({ ...WISH, wish: 'Take the sticker off the mug', way: 'plan' }, { ...hands, paidBy: () => Promise.resolve(paidBy), terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve('y'); } }, askerFor: () => ({ ...asker, ask: (one: ModelAsk, signal: AbortSignal) => { if (one.for === 'steer') wrote.push(one.model); return asker.ask(one, signal); } }) });
+    expect([...new Set(wrote)]).toEqual(['large']);
+    expect(questions[0]).toMatch(told);
+    expect(questions[0]).not.toMatch(/Claude Opus|no money/u);
+  }
+});
+
 it('a shape in a kept recipe of front 4 is counted on the usual photo of the folder, also for one that is made later', async () => {
   const { asked, hands, here } = fresh();
   keepIn(here, recipeOn({ name: 'tall', front: 4, program: "(photo, knobs) => photo.fit('4:5')" }));

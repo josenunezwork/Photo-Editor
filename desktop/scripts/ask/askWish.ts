@@ -10,6 +10,7 @@ import { remembered } from '@/lib/automation/askChain/memory';
 import { isHardWish, openStrongest } from '@/lib/automation/askDesk/whoLeads';
 import { setPrice } from '@/lib/automation/askSet/setPrice';
 import { ASK_WAY_COPY, wishPrice, type AskWay } from '@/lib/automation/askWay/askWay';
+import { SIGN_IN_COPY, unlessPlan, type SignIn } from '@/lib/automation/askWay/signIn';
 import { turnsFor } from '@/lib/automation/program/programTask';
 import { WriterError } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
@@ -39,7 +40,7 @@ const RUN_MS = 20 * 60_000, SET_MS = 12 * 60 * 60_000;
 const MOST_IN_SET = 300, TOO_MANY = 'Put up to that many into a folder, then do the others after them; or run a kept recipe, which takes any number and asks nobody: npm run ask -- run <name> --in <folder> --out <new folder>';
 /** What a wish over so many photos costs, about and at the most: a few on the road of one wish, more as a set. */
 export const priceOf = (photos: number): { readonly aboutUsd: number; readonly mostUsd: number } => { if (photos <= MOST_PHOTOS) return wishPrice(turnsFor(gearOf('claude-key').look), true); const { about, most } = setPrice(photos); return { aboutUsd: about / 100, mostUsd: most / 100 }; };
-const goes = (photos: number, way: AskWay, price: { readonly aboutUsd: number; readonly mostUsd: number }, isSet: boolean, isLed: boolean): string => `${countNoun(photos, 'photo')}. Your words and small pictures of ${photos === 1 ? 'it' : 'them'} and of what is made${isSet ? ', and enlarged parts of them,' : ''} go to Claude. ${way === 'key' ? ASK_WAY_COPY.usesKey(price) : `${isLed ? `Uses your Claude plan, and more of it than usual: this is hard, or may be, so ${gearOf('claude').next!.name!} writes it.` : ASK_WAY_COPY.usesPlan} It costs no money.`}`;
+const goes = (photos: number, way: AskWay, price: { readonly aboutUsd: number; readonly mostUsd: number }, isSet: boolean, isLed: boolean, paidBy: SignIn | null): string => `${countNoun(photos, 'photo')}. Your words and small pictures of ${photos === 1 ? 'it' : 'them'} and of what is made${isSet ? ', and enlarged parts of them,' : ''} go to Claude. ${way === 'key' ? ASK_WAY_COPY.usesKey(price) : paidBy !== 'plan' ? SIGN_IN_COPY.pays[unlessPlan(paidBy)] : `${isLed ? `Uses your Claude plan, and more of it than usual: this is hard, or may be, so ${gearOf('claude').next!.name!} writes it.` : ASK_WAY_COPY.usesPlan} It costs no money.`}`;
 
 /** Why it ended, without a word of what went wrong inside. */
 function endText(error: unknown): string {
@@ -61,13 +62,13 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
     if (!todo.length) told.say('This very wish was answered for these photos before, and what it made is still there: nothing is asked or made twice.');
     else {
       if (given.left.length) told.say(`Left out, because it takes photos only: ${namesOf(given.left, 5)}.`);
-      const isSet = isForSet(out, asked, todo, prints), isLed = way === 'plan' && !isSet && isHardWish(asked.wish);
+      const isSet = isForSet(out, asked, todo, prints), paidBy = way === 'plan' ? await hands.paidBy() : null, isLed = paidBy === 'plan' && !isSet && isHardWish(asked.wish);
       if (isSet && asked.mend && !joined.mendOne) throw new Sentence('Mending by itself is not joined to this command yet, so nothing was sent. Run it without --mend: what is not right is named, with why.');
       const price = priceOf(todo.length), mostUsd = ceilingOf(price.mostUsd, asked);
-      await agreed(goes(todo.length, way, { aboutUsd: Math.min(price.aboutUsd, mostUsd), mostUsd }, isSet, isLed), asked, hands.terminal, told);
+      await agreed(goes(todo.length, way, { aboutUsd: Math.min(price.aboutUsd, mostUsd), mostUsd }, isSet, isLed, paidBy), asked, hands.terminal, told);
       const desk = mkdtempSync(join(tmpdir(), 'gimpshop-ask-')), late = AbortSignal.timeout(isSet ? SET_MS : RUN_MS), signal = AbortSignal.any([stop, late]), tools = hands.macTools(join(out, HIDDEN, 'cuts'));
       try {
-        const asker = hands.askerFor(way, mostUsd, desk), ask = remembered(asker.ask, answersIn(join(out, HIDDEN, 'answers')));
+        const asker = hands.askerFor(way, mostUsd, desk, paidBy), ask = remembered(asker.ask, answersIn(join(out, HIDDEN, 'answers')));
         let ended: unknown = null;
         try {
           const box = await hands.openBox();

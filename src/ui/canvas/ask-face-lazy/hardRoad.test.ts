@@ -9,9 +9,9 @@ import { takeHardRoad } from './hardRoad';
 vi.mock('@/lib/automation/askDesk/takeDesk', async (original) => ({ ...await original<object>(), takeDesk: vi.fn(() => Promise.resolve({})) }));
 afterEach(() => { vi.clearAllMocks(); });
 
-const asked = async (leftUsd?: number, strongest?: Strongest): Promise<object> => {
+const asked = async (leftUsd?: number, strongest?: Strongest, isPlan = leftUsd === undefined): Promise<object> => {
   const about: ProgramTask = { words: 'Take the cable away', about: 'photo.jpg: a photo of 600 × 400', pictures: 1 };
-  await takeHardRoad({ about, ask: vi.fn(), canPaint: false, page: '', ...(leftUsd === undefined ? {} : { leftUsd }), ...(strongest ? { strongest } : {}) } as unknown as Parameters<typeof takeHardRoad>[0]);
+  await takeHardRoad({ about, ask: vi.fn(), canPaint: false, isPlan, page: '', ...(leftUsd === undefined ? {} : { leftUsd }), ...(strongest ? { strongest } : {}) } as unknown as Parameters<typeof takeHardRoad>[0]);
   return vi.mocked(takeDesk).mock.calls[0]![0];
 };
 
@@ -37,4 +37,10 @@ it('asks nobody stronger with a key of the person’s own, and pays no more than
   const task = await asked(0.12);
   expect(task).toMatchObject({ model: 'large', limits: { usd: 0.12 } });
   expect(Object.keys(task).filter((key) => ['stronger', 'isBriefed', 'isEarly', 'advisor'].includes(key))).toEqual([]);
+});
+
+it('never asks the strongest model where no plan is known to pay: neither first nor when the desk is stuck', async () => {
+  const task = await asked(undefined, openStrongest(() => undefined), false);
+  expect(task).toMatchObject({ model: 'large' });
+  expect(Object.values(task)).not.toContain('lead');
 });
