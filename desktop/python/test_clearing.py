@@ -255,6 +255,10 @@ class Clearing(unittest.TestCase):
             both, asked, _ = self.drawn(photo, DISC, BOARDS, made, **first)
             self.assertEqual((both.ok, asked, clearing.DREW in both.why), (False, ['even', 'around'], is_drawn), both.why)
             self.assertRegex(both.why, r'edge of the filled place shows at \(\d+')
+        # Less than half a fault between the two says nothing, and the model's stands.
+        for much, is_drawn in ((1.4, True), (1.6, False)):
+            both, _, _ = self.drawn(photo, DISC, BOARDS, BOARDS, judge={'why': 'it shows', 'much': much, 'at': None}, around=lambda photo, mask: (BOARDS, {'why': 'it shows', 'much': 1, 'at': None}))
+            self.assertEqual((both.ok, clearing.DREW in both.why), (False, is_drawn), both.why)
         # The app's own judge is heard, too.
         doubted, _, _ = self.drawn(photo, DISC, BOARDS, BOARDS, judge={'why': 'what lay behind is only guessed', 'much': 0.1, 'at': None}, **first)
         self.assertEqual((doubted.ok, doubted.why), (False, f'{clearing.DREW} What lay behind is only guessed. {clearing.SHOWS}'))

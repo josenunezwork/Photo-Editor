@@ -18,6 +18,8 @@ FAINT = 2.5
 """Nobody sees a light that differs by so many steps of 255 over a whole piece of ground."""
 ENOUGH = 40
 """Seconds. After that no other way is begun, and the best so far is given."""
+HALF = 0.5
+"""Doubts that differ by less than half a fault say nothing. There the filling of the model was the nearer one to the ground that had lain there."""
 
 
 @told
@@ -116,8 +118,9 @@ class _Place:
         if not made:
             return False
         value, _ = asked('judge', {}, [self.ground, packed(self.mask, self.mask.shape), made.out])
-        # Of two that show as much it is nearer to the ground that lay there, so it comes first.
-        self.tries.insert(0, self._seen(made.out, {**value, 'larger': 'here'}, DREW if self.ground is self.img else f'{DREW} {WITH_SHADOW}'))
+        drawn = self._seen(made.out, {**value, 'larger': 'here'}, DREW if self.ground is self.img else f'{DREW} {WITH_SHADOW}')
+        drawn.weight -= HALF
+        self.tries.insert(0, drawn)
         if made.left:
             # It stands beside the mask whichever filling is taken, so it speaks against both.
             for one in self.tries:

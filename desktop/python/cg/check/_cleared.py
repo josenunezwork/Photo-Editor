@@ -51,7 +51,7 @@ def _near(before, after, cover):
     high, wide = cover[part].shape
     by = max(1.0, max(high, wide) / LONG)
     size = max(1, round(wide / by)), max(1, round(high / by))
-    before, after, mask = (cv2.resize(one[part], size, interpolation=cv2.INTER_AREA) for one in (before, after, cover.astype(np.float32) / 255))
+    before, after, mask = (cv2.resize(one, size, interpolation=cv2.INTER_AREA) for one in (before[part], after[part], cover[part].astype(np.float32) / 255))
     more = max(1, round(RIM / by))
     return _Near(before, after, mask, cv2.dilate((mask > SOME).astype(np.uint8), np.ones((2 * more + 1, 2 * more + 1), np.uint8)), left, top, left + wide == cover.shape[1], top + high == cover.shape[0], by)
 
