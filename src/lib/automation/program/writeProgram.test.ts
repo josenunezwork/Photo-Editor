@@ -173,14 +173,26 @@ it('has the next model write the last program, and the first again where the pla
 it('lets only the chosen way write: nobody else steps in, and least of all the paid key', async () => {
   const ai = { list: () => Promise.resolve({ ok: true, value: { clis: [{ id: 'codex', version: '1' }, { id: 'claude', version: '1' }], local: [] } }) } as never;
   const who = async (chosen: 'plan' | 'key' | null, hasKey: boolean) => (await programWriters(ai, { state: () => Promise.resolve({ ok: true, value: { chosen, hasKey, hint: null } }) } as never)).map(({ id }) => id);
-  expect([await who(null, true), await who('plan', true), await who('key', true), await who('key', false)]).toEqual([['codex', 'claude'], ['claude'], ['claude-key'], []]);
+  expect([await who(null, true), await who('plan', true), await who('key', true), await who('key', false)]).toEqual([['claude', 'codex'], ['claude'], ['claude-key'], []]);
+});
+
+it('passes over a command that says nobody is signed in, asks it again before it does so, and keeps one that cannot say', async () => {
+  const ai = { list: () => Promise.resolve({ ok: true, value: { clis: [{ id: 'claude', version: '1' }, { id: 'codex', version: '1' }], local: [{ id: 'ollama:one', label: 'one' }] } }) } as never;
+  const reply = (claude: string, codex: string) => () => Promise.resolve({ ok: true, value: { clis: [{ id: 'claude', installed: true, signedIn: claude }, { id: 'codex', installed: true, signedIn: codex }] } });
+  const who = async (list: unknown, refresh: unknown) => (await programWriters(ai, null, { list, refresh } as never)).map(({ id }) => id);
+  expect(await who(reply('no', 'no'), reply('no', 'no'))).toEqual(['ollama:one']);
+  expect(await who(reply('no', 'yes'), reply('yes', 'yes'))).toEqual(['claude', 'codex', 'ollama:one']);
+  const again = vi.fn(reply('no', 'no'));
+  expect(await who(reply('unknown', 'yes'), again)).toEqual(['claude', 'codex', 'ollama:one']);
+  expect(again).not.toHaveBeenCalled();
+  expect(await who(() => Promise.reject(new Error('gone')), again)).toEqual(['claude', 'codex', 'ollama:one']);
 });
 
 it('knows a next model only for a claude whose sign-in is a plan, asked anew each time; an older shell or another account has none', async () => {
   const ai = { list: () => Promise.resolve({ ok: true, value: { clis: [{ id: 'codex', version: '1' }, { id: 'claude', version: '1' }], local: [] } }) } as never, list = vi.fn();
   const next = async (reply: () => Promise<unknown>) => { list.mockImplementation(reply); return (await programWriters(ai, null, { list } as never)).map((one) => nextOf(one)?.name ?? null); };
   const paid = (paidBy?: string) => () => Promise.resolve({ ok: true, value: { clis: [{ id: 'claude', installed: true, signedIn: 'yes', ...(paidBy ? { paidBy } : {}) }] } });
-  expect([await next(paid('plan')), await next(paid('billed')), await next(paid()), await next(() => Promise.resolve({ ok: false, code: 'bad-request' })), await next(() => Promise.reject(new Error('gone')))]).toEqual([[null, 'Claude Opus'], [null, null], [null, null], [null, null], [null, null]]);
+  expect([await next(paid('plan')), await next(paid('billed')), await next(paid()), await next(() => Promise.resolve({ ok: false, code: 'bad-request' })), await next(() => Promise.reject(new Error('gone')))]).toEqual([['Claude Opus', null], [null, null], [null, null], [null, null], [null, null]]);
   expect(list.mock.calls.every(([asked]) => (asked as { signIns?: true }).signIns === true)).toBe(true);
   expect(nextOf(KEY_WRITER)).toBeUndefined();
 });

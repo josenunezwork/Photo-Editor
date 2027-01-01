@@ -64,6 +64,8 @@ export interface AppMenuActions {
   readonly showInDock?: (rows: MenuItemConstructorOptions[]) => void;
   readonly isPackaged: boolean;
   readonly runBatch?: () => void;
+  /** The licences of the Python that the app carries and of its packages, where it carries one; of nothing else in the app. */
+  readonly showPythonLicenses?: () => void;
 }
 
 /** Electron reads one `&` as an underline mark and drops it. */
@@ -190,6 +192,7 @@ function appMenuTemplate(menus: ReadonlyMap<DesktopMenu, Rows>, editing: () => D
       label: APP_MENU_NAME,
       submenu: [
         { label: `About ${APP_MENU_NAME}`, role: 'about' },
+        ...(actions.showPythonLicenses ? [{ label: 'Licenses of Python and Its Packages', click: () => { actions.showPythonLicenses?.(); } }] : []),
         { type: 'separator' },
         { label: 'Settings…', accelerator: 'Command+,', click: () => actions.openSettings() },
         { type: 'separator' },

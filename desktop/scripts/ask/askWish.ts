@@ -41,7 +41,7 @@ const RUN_MS = 20 * 60_000, SET_MS = 12 * 60 * 60_000;
 const MOST_IN_SET = 300, TOO_MANY = 'Put up to that many into a folder, then do the others after them; or run a kept recipe, which takes any number and asks nobody: npm run ask -- run <name> --in <folder> --out <new folder>';
 /** What a wish over so many photos costs, about and at the most: a few on the road of one wish, more as a set. */
 export const priceOf = (photos: number): { readonly aboutUsd: number; readonly mostUsd: number } => { if (photos <= MOST_PHOTOS) return wishPrice(turnsFor(gearOf('claude-key').look), true); const { about, most } = setPrice(photos); return { aboutUsd: about / 100, mostUsd: most / 100 }; };
-const goes = (photos: number, way: AskWay, price: { readonly aboutUsd: number; readonly mostUsd: number }, isSet: boolean, isLed: boolean, paidBy: SignIn | null): string => `${countNoun(photos, 'photo')}. Your words, the ${photos === 1 ? 'file’s name' : 'files’ names'} and small pictures of ${photos === 1 ? 'it' : 'them'} and of what is made${isSet ? ', and enlarged parts of them,' : ''} go to Claude. ${way === 'key' ? ASK_WAY_COPY.usesKey(price) : paidBy !== 'plan' ? SIGN_IN_COPY.pays[unlessPlan(paidBy)] : `${isLed ? `Uses your Claude plan, and more of it than usual: this is hard, or may be, so ${gearOf('claude').next!.name!} writes it.` : ASK_WAY_COPY.usesPlan} ${SIGN_IN_COPY.pastPlan}`}${way === 'key' ? '' : ` ${addedBy('claude')!}`}`;
+const goes = (photos: number, way: AskWay, price: { readonly aboutUsd: number; readonly mostUsd: number }, isLed: boolean, paidBy: SignIn | null): string => `${countNoun(photos, 'photo')}. Your words, the ${photos === 1 ? 'file’s name' : 'files’ names'} and small pictures of ${photos === 1 ? 'it' : 'them'} and of what is made, and places in them at full size, go to Claude. ${way === 'key' ? ASK_WAY_COPY.usesKey(price) : paidBy !== 'plan' ? SIGN_IN_COPY.pays[unlessPlan(paidBy)] : `${isLed ? `Uses your Claude plan, and more of it than usual: this is hard, or may be, so ${gearOf('claude').next!.name!} writes it.` : ASK_WAY_COPY.usesPlan} ${SIGN_IN_COPY.pastPlan}`}${way === 'key' ? '' : ` ${addedBy('claude')!}`}`;
 
 /** Why it ended, without a word of what went wrong inside. */
 function endText(error: unknown): string {
@@ -66,7 +66,7 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
       const isSet = isForSet(out, asked, todo, prints), paidBy = way === 'plan' ? await hands.paidBy() : null, isLed = paidBy === 'plan' && !isSet && isHardWish(asked.wish);
       if (isSet && asked.mend && !joined.mendOne) throw new Sentence('Mending by itself is not joined to this command yet, so nothing was sent. Run it without --mend: what is not right is named, with why.');
       const price = priceOf(todo.length), mostUsd = ceilingOf(price.mostUsd, asked);
-      await agreed(goes(todo.length, way, { aboutUsd: Math.min(price.aboutUsd, mostUsd), mostUsd }, isSet, isLed, paidBy), asked, hands.terminal, told, way === 'key' || paidBy === 'plan');
+      await agreed(goes(todo.length, way, { aboutUsd: Math.min(price.aboutUsd, mostUsd), mostUsd }, isLed, paidBy), asked, hands.terminal, told, way === 'key' || paidBy === 'plan');
       const desk = mkdtempSync(join(tmpdir(), 'gimpshop-ask-')), late = AbortSignal.timeout(isSet ? SET_MS : RUN_MS), signal = AbortSignal.any([stop, late]), tools = hands.macTools(join(out, HIDDEN, 'cuts'));
       try {
         const asker = hands.askerFor(way, mostUsd, desk, paidBy), ask = remembered(asker.ask, answersIn(join(out, HIDDEN, 'answers')));

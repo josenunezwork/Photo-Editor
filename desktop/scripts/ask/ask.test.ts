@@ -9,6 +9,7 @@ import { wishPrice } from '@/lib/automation/askWay/askWay';
 
 import { Lanes, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
 import { keyAsker, planAsker, troubleText } from './askAskers';
+import { askedOver } from './askPython';
 import { takeKey, withoutKeys } from './askKey';
 import { askedIn } from './askWords';
 
@@ -32,12 +33,27 @@ const depsWith = (fetch: KeyDeps['fetch']): KeyDeps => ({ address: 'http://127.0
 it('gives the plan’s command no key, and no account that pays for each request', async () => {
   for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'OPENAI_API_KEY']) vi.stubEnv(name, KEY);
   vi.stubEnv('CLAUDE_CODE_USE_BEDROCK', '1');
+  vi.stubEnv('CLAUDE_CODE_USER_EMAIL', 'somebody@example.com');
   fakeClaude({ is_error: false, result: 'fine' });
   expect(takeKey()).toBe(KEY);
   expect(await planAsker(desk).ask(question('small'), never)).toMatchObject({ text: 'fine', usd: 0 });
   const seen = readFileSync(join(desk, 'env.txt'), 'utf8');
   expect(seen).toContain('PATH=');
-  expect(seen).not.toMatch(/sk-ant|API_KEY|ANTHROPIC|CLAUDE_CODE_USE_/u);
+  expect(seen).not.toMatch(/sk-ant|API_KEY|ANTHROPIC|CLAUDE_CODE_USE_|@example/u);
+  // It would tell the model of the folder it runs in, and of what the person's Claude noted there.
+  expect([seen.includes('CLAUDE_CODE_DISABLE_AUTO_MEMORY=1'), /^PWD=.*$/mu.exec(seen)?.[0].includes(process.cwd())]).toEqual([true, false]);
+});
+
+it('has a Python program written by Opus on the plan, by Sonnet with a key, and looked at by Haiku', async () => {
+  fakeClaude({ is_error: false, result: 'fine' });
+  writeFileSync(join(desk, 'claude'), readFileSync(join(desk, 'claude'), 'utf8').replace('cat > /dev/null', `cat > /dev/null\necho "$@" >> "${desk}/asked.txt"`));
+  const send = vi.fn<KeyDeps['fetch']>(() => Promise.resolve(answer({ input_tokens: 1, output_tokens: 1 }))), key = keyAsker(KEY, 1, depsWith(send), desk), by: unknown[] = [];
+  for (const ask of [askedOver(planAsker(desk, 'plan'), 'lead'), askedOver(key, 'large')]) for (const to of ['writer', 'eye'] as const) by.push((await ask({ about: to === 'eye' ? 'look' : 'program', page: 'a page', said: ['a word'], to }, never)).by);
+  // What is written again hangs on who wrote (pydesk/oneGo.ts).
+  expect(by).toEqual(['lead', 'small', 'large', 'small']);
+  expect(readFileSync(join(desk, 'asked.txt'), 'utf8').match(/claude-[a-z]+-[\d-]+/gu)).toEqual(['claude-opus-5-6', 'claude-haiku-5-5']);
+  expect(send.mock.calls.map(([, init]) => (JSON.parse(init!.body as string) as { model: string }).model)).toEqual(['claude-sonnet-5-6', 'claude-haiku-5-5']);
+  await expect(key.ask(question('lead'), never)).rejects.toThrow(/only asked on a Claude plan/u);
 });
 
 it('stays with a plan that is used up or signed out: it asks once, sends nothing by key, and names the key with its price', async () => {
@@ -89,7 +105,7 @@ it('stops at a refused key, and nothing it says or throws holds the key', async 
 
 it('refuses a key in the command without repeating it, after every first word', () => {
   const typed: string[][] = [['--key', KEY], [`--key=${KEY}`], ['--key', 'another-secret'], ['another-secret'], ['--with', KEY], ['--with', 'another-secret'], ['--most', 'another-secret'], ['--set', 'another-secret']].map((more) => [...TYPED, ...more]);
-  for (const word of ['look', 'line', 'guide', 'recipes', 'show', 'run', 'review', 'cards', 'failed', 'mend', 'keep', 'another-secret']) typed.push([word, 'another-secret', 'another-secret', '--in', 'a', '--out', 'b', '--another-secret'], [word, KEY], [word, '--set', `color=${KEY}`]);
+  for (const word of ['python', 'look', 'line', 'guide', 'recipes', 'show', 'run', 'review', 'cards', 'failed', 'mend', 'keep', 'another-secret']) typed.push([word, 'another-secret', 'another-secret', '--in', 'a', '--out', 'b', '--another-secret'], [word, KEY], [word, '--set', `color=${KEY}`]);
   for (const one of typed) {
     let said = '';
     try { askedIn(one); } catch (error) { said = String(error); }
@@ -133,4 +149,12 @@ it('says that it cost no money only where that is certain; a question without an
   // Stopped while it was still being worked on, as after too long a wait.
   writeFileSync(join(desk, 'claude'), '#!/bin/sh\nsleep 20\n');
   expect(await after('billed', AbortSignal.timeout(300))).toMatch(/may still have cost something/u);
+});
+
+it('says what a question may have cost that was broken off on its way, so that the record of a run can count it', async () => {
+  const stop = new AbortController(), send = vi.fn<KeyDeps['fetch']>((_, given) => new Promise((_done, fail) => { given!.signal!.addEventListener('abort', () => { fail(new Error('Ended.')); }, { once: true }); stop.abort(); })), byKey = keyAsker(KEY, 1, depsWith(send), desk);
+  const error = await byKey.ask(question('small'), stop.signal).then(() => null, (one: unknown) => one as Error & { readonly usd?: number });
+  expect([error!.name, send.mock.calls.length]).toEqual(['AbortError', 1]);
+  expect(error!.usd).toBeGreaterThan(0);
+  expect(error!.usd).toBe(byKey.usd());
 });
