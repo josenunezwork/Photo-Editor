@@ -84,6 +84,17 @@ say(voted=voted[None], right=[[to_right(one) for one in look] for look in (frame
     expect(voted).toBe('left');
   });
 
+  it('leaves a thing that its photo cuts off on the edge where it was, among others whose shadows fall to one side, also of two photos of one name', async () => {
+    const { cut, twins } = await facts<{ cut: unknown[]; twins: number }>(`
+half = np.ascontiguousarray(seven['product-mug'][:, 78:]); look = cg.same({**seven, 'half a mug': half}, ground='#f4f1ec')
+of = {one.name: one for one in look}['half a mug']
+import cg.one_look as by
+twice = cg.photos(seven); twice[1].name = twice[0].name
+say(cut=[len(look), len(look.left), list(of.size), bool((of.mask()[:, :2] > 0.5).any())], twins=len(by._one_light(twice)))`);
+    expect(cut).toEqual([8, 0, [114, 240], true]);
+    expect(twins).toBe(8);
+  });
+
   it('stands a thing on its body and not on a loose thread', async () => {
     const { body, thread } = await facts<{ body: number; thread: number }>(`
 drawn = np.full((200, 200, 4), (214, 214, 214, 255), np.uint8); drawn[50:150, 40:160, :3] = (190, 40, 40); drawn[150:162, 99:101, :3] = (190, 40, 40)

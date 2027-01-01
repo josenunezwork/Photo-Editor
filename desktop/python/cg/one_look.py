@@ -104,7 +104,7 @@ class Target:
     light: float | None = None
     shadow: float | None = None
     lit: dict | None = None
-    """From where the light comes in each photo, by its name; under None from where it comes for all."""
+    """From where the light comes in each photo that is made; under None from where it comes for all."""
 
     @property
     def is_framed(self):
@@ -116,7 +116,7 @@ def _shade(photo, img, laid, target, strength):
     side = target.lit[None] if target.lit else None
     if strength is None and not target.is_framed:
         try:
-            if side and target.lit[photo.name] not in (None, side):
+            if side and target.lit[photo] not in (None, side):
                 raise NothingFound('its own shadow falls to the other side')
             return shadow_of(img, photo.mask(), 'own')
         except NothingFound:
@@ -159,9 +159,14 @@ def _in_look(photo, target, strength, light):
         laid = np.zeros((height, width, 4), np.uint8)
         laid[spot] = thing
     page, shade = page_of(width, height, target.ground), _shade(photo, img, laid, target, strength)
-    other = target.lit and target.lit[photo.name] not in (None, target.lit[None]) and shade is not None
-    against = [f'its photo is lit from the {target.lit[photo.name]}, and the shadows of this set fall as by light from the {target.lit[None]}: mirror the photo first, unless words are on it'] if other else []
+    other = target.lit and target.lit[photo] not in (None, target.lit[None]) and shade is not None
+    against = [f'its photo is lit from the {target.lit[photo]}, and the shadows of this set fall as by light from the {target.lit[None]}: mirror the photo first, unless words are on it'] if other else []
     return over(laid, page if shade is None else over(shade, page)), '; '.join([*filter(None, [row['doubt'].rstrip('.')]), *soft, *against]), laid[..., 3]
+
+
+def _not_made(row, target):
+    """Why not, or ''. What the photo itself cuts off may stay on the edge where it is, and stand nowhere else."""
+    return '' if target.ground is None and not target.is_framed or row['isCutOff'] and not target.is_framed else row['why']
 
 
 def _one_light(photos):
@@ -173,7 +178,7 @@ def _one_light(photos):
         except Exception:
             # It has no vote. What stops here stops again where this photo is made, and is told there.
             side, is_seen = None, False
-        lit[one.name] = side if is_seen else None
+        lit[one] = side if is_seen else None
         if side:
             votes[is_seen].append(side)
     sides = votes[True] or votes[False]
@@ -234,13 +239,10 @@ def same(photos, ground=None, size=None, fills=None, foot=None, light=None, shad
         target, alone = Target(**plan['plan']['target']), {one['n']: one['why'] for one in plan['plan']['alone']}
         target = target if how else _agreed(target, some)
     if target.ground is not None and shadow != 0:
-        target = replace(target, lit=_one_light([one for one in some if one._row['box'] and not one._row['why']]))
+        target = replace(target, lit=_one_light([one for one in some if one._row['box'] and not _not_made(one._row, target)]))
     made, lights = Several(), _lights(some) if light else [None] * len(some)
     for n, one in enumerate(some):
-        row = one._row
-        # What the photo itself cuts off may stay on the edge where it is, and stand nowhere else.
-        own = '' if target.ground is None and not target.is_framed or row['isCutOff'] and not target.is_framed else row['why']
-        why = own or alone.get(n)
+        why = _not_made(one._row, target) or alone.get(n)
         try:
             if why:
                 raise NothingFound(why)
