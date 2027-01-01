@@ -16,12 +16,31 @@ export function engineLaunchCommand(args, { home = homedir(), exists = existsSyn
   return [sessionNode, sessionCli, 'run', '--profile', 'photo-editor', '--aliases', ENGINE_KEY_ALIASES, '--', ...engine];
 }
 
+// Until then a further signal belongs to the same stop: npm passes Ctrl+C on a second time, and the shell and the system both tell of a closed window.
+const ONE_STOP_MS = 1500;
+
 function main() {
   const [command, ...rest] = engineLaunchCommand(process.argv.slice(2));
   // Its own process group, so a stop request reaches the engine too: the key wrapper does not forward signals.
-  const child = spawn(command, rest, { stdio: 'inherit', detached: true });
-  const forward = signal => { try { process.kill(-child.pid, signal); } catch {} };
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => forward(signal));
+  // Its words go through here, because a line written to a closed window would end it. That also keeps this launcher until the engine has ended, should the wrapper end before.
+  const child = spawn(command, rest, { stdio: ['inherit', 'pipe', 'pipe'], detached: true });
+  let isStopping = false, mayEnd = false;
+  // SIGINT for every stop, and one: the engine does not hear a closed window, vite-node may end it at a SIGTERM, and a second signal ends it before it knows what its open pictures cost.
+  const stop = signal => {
+    if (isStopping && !(mayEnd && signal === 'SIGINT')) return;
+    try { process.kill(-child.pid, 'SIGINT'); } catch {}
+    if (isStopping) return;
+    isStopping = true;
+    setTimeout(() => {
+      mayEnd = true;
+      if (signal === 'SIGINT') process.stderr.write('The engine is still finishing. If it has asked for a picture, it waits up to 2 minutes for the price. Press Ctrl+C again to end it at once; such a picture then counts at its highest price.\n');
+    }, ONE_STOP_MS).unref();
+  };
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, stop);
+  for (const name of ['stdout', 'stderr']) {
+    child[name].on('data', words => { process[name].write(words); });
+    process[name].on('error', () => { stop('SIGHUP'); });
+  }
   child.on('error', () => { process.stderr.write('Could not start the image engine.\n'); process.exitCode = 1; });
   child.on('exit', (code, signal) => { process.exitCode = code ?? (signal ? 1 : 0); });
 }
