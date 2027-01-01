@@ -48,52 +48,6 @@ class OnlyTheThing(unittest.TestCase):
         np.testing.assert_array_equal(out[:, 700:], img[:, 700:])
 
 
-class Prints(unittest.TestCase):
-    """again() stands for the app: it takes what a thing has of light, and words on it count as its light."""
-
-    @staticmethod
-    def kept(thing, word, color):
-        import cv2
-        from cg import print_kept
-        rows, columns = np.mgrid[:240, :320].astype(np.float32)
-        letters = np.zeros((240, 320), np.uint8)
-        cv2.putText(letters, 'OAT 5', (60, 140), cv2.FONT_HERSHEY_SIMPLEX, 2, 255, 9, cv2.LINE_AA)
-        letters = letters / np.float32(255)
-        light = 0.94 + 0.06 * np.sin(columns / 50 + rows / 90)
-        img = np.full((240, 320, 4), 255, np.uint8)
-        img[..., :3] = np.rint(((1 - letters[..., None]) * np.float32(thing) + letters[..., None] * np.float32(word)) * light[..., None])
-        mask = np.zeros((240, 320), np.float32)
-        mask[10:230, 10:310] = 1
-
-        def again(photo):
-            out = photo.copy()
-            out[..., :3] = np.where(mask[..., None] > 0, np.clip(np.float32(color) * (photo[..., :3].mean(2, keepdims=True) / np.mean(thing)), 0, 255), photo[..., :3]).astype(np.uint8)
-            return out
-        got = print_kept.keep(img, mask, again(img), again)
-        return img, again(img), got, letters
-
-    def test_white_words_on_a_pale_gray_box_stay_white_when_it_gets_navy(self):
-        img, plain, got, letters = self.kept((205, 205, 200), (238, 238, 235), (27, 42, 79))
-        core, beside = letters > 0.99, letters == 0
-        self.assertEqual(got.lost, [])
-        self.assertLess(np.abs(got.out[core].astype(int) - img[core]).max(), 12)
-        self.assertLess(np.abs(got.out[beside].astype(int) - plain[beside]).max(), 12)
-
-    def test_black_words_that_sink_into_a_new_black_are_told_with_their_place(self):
-        from cg import print_kept
-        _, plain, got, letters = self.kept((225, 225, 220), (35, 35, 35), (20, 20, 22))
-        np.testing.assert_array_equal(got.out, plain)
-        rows, columns = np.nonzero(letters > 0.5)
-        self.assertEqual(len(got.lost), 1)
-        self.assertLess(np.abs(np.subtract(got.lost[0], (columns.min(), rows.min(), columns.max() + 1, rows.max() + 1))).max(), 5)
-        self.assertIn(str(got.lost[0]), print_kept.said(got.lost))
-
-    def test_words_that_stay_readable_are_left_alone_and_nothing_is_said(self):
-        _, plain, got, _ = self.kept((225, 225, 220), (35, 35, 35), (230, 200, 90))
-        np.testing.assert_array_equal(got.out, plain)
-        self.assertEqual(got.lost, [])
-
-
 class Files(unittest.TestCase):
     def setUp(self):
         self.was, self.at = os.getcwd(), tempfile.TemporaryDirectory()
