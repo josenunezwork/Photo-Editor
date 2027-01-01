@@ -61,7 +61,9 @@ describe('what is found before anybody is asked', () => {
 
   it('looks through the photo by itself where there is no finder, and finds nothing on an even ground', async () => {
     expect(Math.max(...(await findThings(photo(), undefined, signal)).map(({ cover }) => share(cover, (x, y) => inMug(x, y) || inStick(x, y))))).toBeGreaterThan(0.9);
-    expect(await findThings({ width: 60, height: 40, data: new Uint8ClampedArray(9600).fill(200) }, () => Promise.reject(new Error('not here')), signal)).toEqual([]);
+    const even = { width: 60, height: 40, data: new Uint8ClampedArray(9600).fill(200) };
+    expect(await findThings(even, undefined, signal)).toEqual([]);
+    expect(await findThings(even, () => Promise.reject(new Error('not here')), signal)).toEqual(Object.assign([], { lacksFinder: true }));
   });
 
   it('shows each thing on a tile of its own', async () => {
@@ -107,5 +109,18 @@ describe('what is found before anybody is asked', () => {
     expect([await partsWith(gleam), await partsWith(lamp), await partsWith(gleam, false)]).toEqual([0, 0, 0]);
     const label = (x: number, y: number): number => Number(x >= 250 && x < 350 && y >= 190 && y < 260), blurred = (x: number, y: number): number => 1 / (1 + Math.exp((Math.hypot(x - 300, y - 225) - 50) / 2.5));
     expect([await partsWith(label), await partsWith(blurred)]).toEqual([1, 1]);
+  });
+
+  it('keeps a thing that is lit from one side, as light as what is behind it all in all', async () => {
+    const width = 600, height = 450, big = [194, 176, 100], isBig = (x: number, y: number): boolean => x >= 90 && x < 510 && y >= 50 && y < 400, seen = Uint8Array.from({ length: width * height }, (_, p) => (isBig(p % width, Math.floor(p / width)) ? 255 : 0));
+    const partsWith = async (own: readonly number[], lit: readonly [number, number], shine: number): Promise<number> => {
+      const data = new Uint8ClampedArray(width * height * 4).fill(255);
+      for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+        const across = (x - 290) / 60, down = (y - 215) / 60, far = Math.hypot(across, down), up = Math.sqrt(Math.max(0, 1 - far * far)), share = Math.min(1, Math.max(0, (1 - far) * 30 + 0.5)), falls = Math.max(0, up * 0.7 - across * 0.45 - down * 0.55), gleam = shine * Math.max(0, up * 0.86 - across * 0.22 - down * 0.27) ** 30;
+        data.set((isBig(x, y) ? big : [44, 64, 58]).map((one, c) => one * (1 - share) + (own[c]! * (lit[0] + lit[1] * falls) + gleam) * share), (y * width + x) * 4);
+      }
+      return (await findThings({ width, height, data }, () => Promise.resolve(seen), signal)).length - 1;
+    };
+    expect([await partsWith([238, 224, 205], [0.45, 0.58], 0), await partsWith(big, [0.7, 0.9], 230)]).toEqual([1, 1]);
   });
 });

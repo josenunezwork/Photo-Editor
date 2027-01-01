@@ -17,7 +17,12 @@ on as if nothing stood in the photo.
 - In doubt a piece stays a thing. So a light with a sharp line (a window on a mug) is still told as a thing, and so are some round soft lamps: they
   cannot be told from a button out of focus by their rim.
 - The size is taken from where half of the light is gone, not from the line of the piece: a finder draws that line at any distance.
+- The mean all round its rim hides a thing that is lit from one side: lighter than what is behind it here, darker there. So the rim is looked at in six
+  directions, too. Where it gets lighter outward in one of them, or begins at a line in two, it is a thing. This costs some lights with a hard side, which
+  are told as things; a lost thing weighs more.
 - Its bright middle is often a piece of its own, and the light around it a ring. Holes are filled before it is judged.
+- That the finder gave no answer is a mark on the list of things itself (`lacksFinder`), so that it comes out of the worker and through the search ahead
+  of a wish. Whoever makes a new list of it takes the mark along.
 - `searched` throws on when the person stopped. Any other failure is told, never an empty list alone.
 
 **Left out.** A test that nothing around a gleam may be brighter in any one color. It was built for a thing of two colors that is far out of focus, whose

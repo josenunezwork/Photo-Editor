@@ -3,7 +3,7 @@
  * number and takes `found[2]`, instead of typing a box and waiting for a cut. The box reads the masks as files that only it knows, so nothing of
  * them is sent; the picture with the numbers goes to the same writer as the small photo does.
  */
-import { sheetOf, toldThings, type FoundThing } from '@/lib/automation/askDesk/found';
+import { sheetOf, toldThings, type FoundThing, type FoundThings } from '@/lib/automation/askDesk/found';
 import { searched } from '@/lib/automation/askDesk/searched';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { declaredIn } from '@/lib/automation/lineRecipe/recipeFiles';
@@ -19,7 +19,7 @@ export interface KeptFiles { readonly names: readonly string[]; readonly read: (
 /** What a run is lent of recipes, the note and the brand (lineRecipe/recipeFiles.ts), handed in ready made: whoever has none of it loads none of its rules. `told`: what the project learned before, for the writer. */
 export interface Lent { readonly files: KeptFiles; readonly told?: string; readonly declaredIn: typeof declaredIn }
 export interface FoundFirst { readonly sheet: Pixels; readonly words: string; readonly kept: KeptFiles; /** The same masks on a shelf, as `found1` and on: where a road has one, the box reads them from there. */ readonly lay: (shelf: KeptShelf) => void }
-export interface Looking { readonly files: readonly string[]; readonly photo: (name: string) => Promise<Pixels | null>; readonly things?: ((photo: Pixels, signal: AbortSignal) => Promise<readonly FoundThing[]>) | undefined; readonly standsOut?: ((photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>) | undefined; readonly signal: AbortSignal; /** Whose words and whose unit the things are told in; without a word 3. */ readonly front?: Front }
+export interface Looking { readonly files: readonly string[]; readonly photo: (name: string) => Promise<Pixels | null>; readonly things?: ((photo: Pixels, signal: AbortSignal) => Promise<FoundThings>) | undefined; readonly standsOut?: ((photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>) | undefined; readonly signal: AbortSignal; /** Whose words and whose unit the things are told in; without a word 3. */ readonly front?: Front }
 
 const PICTURE = /\.(?:png|jpe?g|webp|tiff?|heic|avif|bmp|gif)$/iu;
 function filesOf(name: string, { height, width }: Pixels, things: readonly FoundThing[]): KeptFiles {

@@ -169,12 +169,14 @@ function settled(all: readonly Pick<One, 'cover' | 'within'>[], { height, width 
 const scaledBox = ({ bottom, left, right, top }: Box, by: number, { height, width }: Size, room = 0): Box => ({ left: Math.max(0, Math.floor((left - room) * by)), top: Math.max(0, Math.floor((top - room) * by)), right: Math.min(width, Math.ceil((right + room) * by)), bottom: Math.min(height, Math.ceil((bottom + room) * by)) });
 
 interface One { readonly small: Uint8Array; readonly cover: Uint8Array; /** Outside of this its cover is 0. */ readonly within: Box; /** The whole it is a part of, or -1. */ readonly of: number; readonly isThin?: boolean }
+/** `lacksFinder`: a finder was asked and gave no answer, so these are by edges and colors alone. It goes with the list out of the worker and through whoever keeps it; whoever makes a new list of it takes it along. */
+export type FoundThings = readonly FoundThing[] & { readonly lacksFinder?: true };
 export type Finder = (photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>;
 /** A long search does not hold up the page. */
 const breath = (signal: AbortSignal): Promise<void> => new Promise((done) => { setTimeout(done, 0); }).then(() => { signal.throwIfAborted(); });
 
 /** `standsOut`: the finder, asked only where it is here already. */
-export async function findThings(photo: Pixels, standsOut: Finder | undefined, signal: AbortSignal): Promise<readonly FoundThing[]> {
+export async function findThings(photo: Pixels, standsOut: Finder | undefined, signal: AbortSignal): Promise<FoundThings> {
   const from = { ...photo, left: 0, top: 0 }, copy = meanCopy(from, EDGE), small: Size = { width: copy.width, height: copy.height }, all = small.width * small.height, by = photo.width / small.width;
   const seen = standsOut ? await standsOut(photo, signal).catch((error: unknown) => { if (signal.aborted) throw error; return null; }) : null, seenSmall = seen && laidOn(seen, photo, small);
   await breath(signal);
@@ -223,7 +225,8 @@ export async function findThings(photo: Pixels, standsOut: Finder | undefined, s
     const solids = found.filter((one) => !one.isThin);
     parts.push(...solids.slice(0, whole ? PARTS : PARTS + 1), ...found.filter((one) => one.isThin));
   }
-  return [...wholes, ...parts].slice(0, MOST).map(({ cover, isThin = false, of, within }): FoundThing => { const box = boxOf(cover, photo, within); return { cover, box, partOf: of >= 0 ? of + 1 : null, isThin, color: mostly(photo, cover), others: isThin || of >= 0 ? [] : otherColors(photo, cover, box) }; });
+  const things = [...wholes, ...parts].slice(0, MOST).map(({ cover, isThin = false, of, within }): FoundThing => { const box = boxOf(cover, photo, within); return { cover, box, partOf: of >= 0 ? of + 1 : null, isThin, color: mostly(photo, cover), others: isThin || of >= 0 ? [] : otherColors(photo, cover, box) }; });
+  return standsOut && !seen ? Object.assign(things, { lacksFinder: true as const }) : things;
 }
 /** What stands out of one of them, on an enlarged copy of its own place. `isFree`: no finder counted it to the thing, so it is looked for on the ground around it first. */
 function thinIn(photo: Pixels, { cover: own, within }: One, of: number, small: Size, isFree = false): One[] {

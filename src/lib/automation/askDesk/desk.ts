@@ -19,7 +19,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { isRecord } from '@/lib/guards';
 
 import { ALL_FACTS, isFrom, outsideFacts, placeFacts, rimFacts, signFacts, Told, Ways, type Facts } from './facts';
-import { sheetOf, toldThings, type FoundThing } from './found';
+import { sheetOf, toldThings, type FoundThing, type FoundThings } from './found';
 import { piecesOf } from './freshEye';
 import { LinesLeft } from './linesLeft';
 import { countedAt } from './placeTold';
@@ -50,7 +50,7 @@ export interface DeskJob extends Omit<PassJob, 'isLast' | 'run' | 'standsBy' | '
   /** The finder, where it is on this Mac already; null when it is not, and nothing is fetched for it. */
   readonly standsOut?: (photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>;
   /** What stands in the photo, where somebody has looked already or looks elsewhere (foundAside.ts); without it the desk looks itself. */
-  readonly things?: (photo: Pixels, signal: AbortSignal) => Promise<readonly FoundThing[]>;
+  readonly things?: (photo: Pixels, signal: AbortSignal) => Promise<FoundThings>;
   /** Which free facts are told; all, when it says nothing. */
   readonly facts?: Partial<Facts>;
 }
