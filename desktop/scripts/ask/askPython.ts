@@ -1,7 +1,7 @@
 /** `npm run ask -- python`: a wish done by one Python program that Claude writes and that runs in stages in the desk's lock on this Mac (pydesk/oneGo.ts). */
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
@@ -9,14 +9,14 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 import { apiAddress } from '../../../scripts/claudeKey/claudeByKey';
 import { loadHandImage } from '../../../scripts/hand/io';
-import { lacksDesk } from '../pydesk/lockedPython';
+import { deskEnv, lacksDesk } from '../pydesk/lockedPython';
 import { goInOneGo } from '../pydesk/oneGo';
 import { handedBy, programText } from '../pydesk/ownProgram';
 import { copyWithoutNotes } from '../pydesk/photoWithoutNotes';
 import type { AskModel } from '../pydesk/resultEye';
 import { troubleText, type Asker } from './askAskers';
 import { openOut, photosIn } from './askFiles';
-import { beginRecord, bindFolder, boundTo, layOut, lockOut, recordIn, refuseBusy } from './askHandOver';
+import { beginRecord, bindFolder, boundTo, layOut, lockOut, recordIn, refuseBusy, typedAs } from './askHandOver';
 import type { Counts, Hands } from './askHands';
 import { agreed, ceilingOf } from './askMoney';
 import { forModel } from './askPlain';
@@ -38,6 +38,8 @@ export function askedOver({ ask }: Pick<Asker, 'ask'>, writer: 'large' | 'lead')
 
 /** Nothing of this Mac goes along but what was named in the question before. */
 const withoutMac = (asker: Asker, folders: readonly string[]): Asker => ({ ...asker, ask: (one, signal) => asker.ask({ ...one, words: forModel(one.words, folders) }, signal) });
+/** Where the Python itself lies: a program can print that, too. */
+const deskPlaces = (): readonly string[] => [deskEnv(), dirname(dirname(realpathSync(join(deskEnv(), 'bin/python')))), resolve(import.meta.dirname, '../../python')];
 const listed = (names: readonly string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}` : names.join(''));
 
 export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskTools, here, savedWay, signal: stop, terminal, told, wayTrouble, ...hands }: Hands): Promise<Counts> {
@@ -46,7 +48,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
   if (trouble) throw new Sentence(trouble);
   try { if (relay) apiAddress({ GIMPSHOP_CLAUDE_API: relay }); } catch { throw new Sentence('After --relay comes an address on this computer, like http://127.0.0.1:8080.'); }
   const from = resolve(here, asked.given), given = photosIn(from), out = openOut(resolve(here, asked.out), given);
-  folders.push(recordIn(out), out, given.folder);
+  folders.push(recordIn(out), out, given.folder, ...deskPlaces());
   await refuseBusy(out);
   boundTo(out, from, { isNew: true });
   const texts = given.left.filter((name) => WORDS.test(name) && statSync(join(given.folder, name)).size <= MOST_WORDS_FILE), others = given.left.filter((name) => !texts.includes(name));
@@ -80,7 +82,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     for (const name of unseen) told.say(`Saved with it, and looked at by nobody: ${join(out, name)}`);
     if (note && question === null) told.say(note);
     told.say(end === 'done' ? 'Done: nothing was found against it.' : question !== null ? `It asks: ${question} Put your answer into --say with your wish, then run it again.` : end === 'refused' ? 'Nothing was made.' : `In doubt. What was found against it:\n${doubts.map((one) => `- ${one}`).join('\n')}`);
-    if (isMade) { writeFileSync(join(folder, 'program.py'), programText(program)); told.say(`Its program, for going on by hand with --run: ${join(folder, 'program.py')}`); }
+    if (isMade) { writeFileSync(join(folder, 'program.py'), programText(program)); told.say(`To go on by hand with its program: npm --silent run ask -- python --run ${typedAs(join(folder, 'program.py'))} --out ${typedAs(out)}`); }
     if (!isMade && was.length) told.say(`What lies in ${out} is of an earlier run.`);
     told.say(spent());
     told.row({ is: 'python', end, files: names, unseen, note, question, doubts, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round(asker.usd() * 10_000) / 100, seconds: Math.round((Date.now() - began) / 100) / 10, record: folder });

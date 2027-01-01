@@ -167,7 +167,7 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
   });
 
   it('sends nothing that the question before did not name', async () => {
-    const sent: string[] = [], questions: string[] = [], LOOKS = "import os, pathlib, platform\nfrom PIL import Image\nprint(os.getcwd(), dict(os.environ), list(pathlib.Path.cwd().parents), platform.node())\nprint(Image.open('../given/mug.jpg').getexif())\nopen(os.path.abspath('no.txt'))", /** What a crash printed goes along from the middle of a path on. */ CUT = "import os\nprint('x' * 900 + os.getcwd() + '/a.png' + 'y' * 1400)\nprint('\\x1b[2K\\x1b]0;t\\x07red\\u202e')\nmissing";
+    const sent: string[] = [], questions: string[] = [], LOOKS = "import os, pathlib, platform\nfrom PIL import Image\nprint(os.getcwd(), dict(os.environ), list(pathlib.Path.cwd().parents), platform.node())\nprint(Image.open('../given/mug.jpg').getexif())\nopen(os.path.abspath('no.txt'))", /** What a crash printed goes along from the middle of a path on. */ CUT = "import sys\nprint('\\x1b[2K\\x1b]0;t\\x07red\\u202e')\nprint(sys.executable + 'y' * (1410 - len(sys.executable)) + '\\n' + sys.executable + 'z' * (97 - len(sys.executable)))\nmissing";
     const { hands, here } = fresh({ askerFor: () => meanwhile(writes(LOOKS, CUT, `${OPEN}\n${SAVE}`), ({ words }) => { sent.push(words); }), terminal: { ask: (question) => { expect(sent).toEqual([]); questions.push(question); return Promise.resolve('y'); } } }), photo = join(here, 'photos/mug.jpg'), bytes = readFileSync(photo), tiff = Buffer.from('4d4d002a000000080001013b00020000000c0000001a00000000416e6e6120417274697374', 'hex');
     writeFileSync(photo, Buffer.concat([bytes.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, tiff.length + 8]), Buffer.from('Exif\0\0'), tiff, bytes.subarray(2)]));
     writeFileSync(join(here, 'photos/prices.csv'), 'mug\t12');
@@ -177,7 +177,7 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
     expect(questions).toEqual([expect.stringMatching(/^2 photos\. This goes to Claude: your words, the names of the files, what stands in prices\.csv, small pictures and close-ups .*reads in the files and reports back\..* Notes inside scan\.tif, .* can go along\./u)]);
     const all = sent.join('\n');
     expect([all.includes('mug\t12'), all.includes('like mug.jpg'), /'HOME': 'work'/u.test(all), /No such file or directory: 'work\/no\.txt'/u.test(all), all.includes('red')]).toEqual([true, true, true, true, true]);
-    expect([here, realpathSync(here), basename(here), homedir(), hostname(), 'Anna', '\u001b', '\u202e', '\u0007'].filter((one) => all.includes(one))).toEqual([]);
+    expect([here, realpathSync(here), basename(here), homedir(), hostname(), 'Anna', `${basename(homedir()).slice(-3)}/.cache`, '\u001b', '\u202e', '\u0007'].filter((one) => all.includes(one))).toEqual([]);
   });
 
   it('gives a result its new name also where its pixels are as before, and no name of a file does anything to a terminal', async () => {
@@ -214,8 +214,8 @@ it('shows nothing that moves in a terminal, and names no folder of this Mac', ()
   const shop = '/Volumes/Anna B/My Shop/out.v2', hidden = (text: string): string => withoutPlaces(text, [shop, `${homedir()}/Shop`]);
   for (const [text, left] of [
     [`${shop}/.ask/python/work/a b.png`, '.ask/python/work/a b.png'], [`in ${shop}.`, 'in a folder.'], ["[PosixPath('/Volumes/Anna B/My Shop'), PosixPath('/Volumes/Anna B')]", "[PosixPath('a folder'), PosixPath('a folder')]"],
-    ['na B/My Shop/out.v2/x.png and more', 'x.png and more'], [`'${homedir()}/Other Shop/list of "all".csv'`, `'Other Shop/list of "all".csv'`.replace('Other Shop/', '')], ['/Users/some.body and /Users/some/My Files/b.png, ~/Old/c.png', 'a folder and b.png, c.png'],
-    ['file:///Users/some/My%20Mug.png', 'My Mug.png'], ['https://a.shop/home/x.png, 3/4 and 12/31/2026', 'https://a.shop/home/x.png, 3/4 and 12/31/2026'],
+    ['na B/My Shop/out.v2/x.png and more', 'x.png and more'], [`'${homedir()}/Other Shop/list of "all".csv'`, `'Other Shop/list of "all".csv'`.replace('Other Shop/', '')], ['/Volumes/some.body and /Volumes/some/My Files/b.png, ~/Old/c.png', 'a folder and b.png, c.png'],
+    ['file:///Volumes/some/My%20Mug.png', 'My Mug.png'], ['https://a.shop/home/x.png, 3/4 and 12/31/2026', 'https://a.shop/home/x.png, 3/4 and 12/31/2026'],
   ] as const) expect([text, hidden(text)]).toEqual([text, left]);
 });
 

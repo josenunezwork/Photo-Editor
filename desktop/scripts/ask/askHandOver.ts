@@ -50,6 +50,9 @@ export function beginRecord(out: string, from: string, laid: readonly Laid[]): s
   return folder;
 }
 
+/** As it is typed in a shell. */
+export const typedAs = (path: string): string => (/^[\w./~-]+$/u.test(path) && !path.startsWith('~') ? path : `'${path.replaceAll("'", String.raw`'\''`)}'`);
+
 const isTaken = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined, isFolder = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 /** Where the last run that made something counts: what an earlier one laid there goes, and is still in the record. All else stays as it is, and a name that is taken gets a number. */
 export function layOut(out: string, wanted: readonly ToLay[], laid: readonly Laid[]): readonly Laid[] {

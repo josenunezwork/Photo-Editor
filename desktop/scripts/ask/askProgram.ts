@@ -11,7 +11,7 @@ import { deskGuide } from '../pydesk/deskGuide';
 import { lacksDesk } from '../pydesk/lockedPython';
 import { fileInRequest, lookAtOwn, runOwnProgram, type OwnEnd, type OwnFinding, type OwnLook, type OwnStage, type OwnTry, type OwnView } from '../pydesk/ownProgram';
 import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
-import { bindFolder, boundIn, boundTo, layOut, lockOut, recordIn, type Laid } from './askHandOver';
+import { bindFolder, boundIn, boundTo, layOut, lockOut, recordIn, typedAs, type Laid } from './askHandOver';
 import type { Counts, Hands, Told } from './askHands';
 import { PROGRAM_HEAD } from './askProgramGuide';
 import { HIDDEN } from './askRecord';
@@ -30,9 +30,6 @@ function tellStage({ calls, left, ms, of, printed, stage, title, views }: OwnSta
   for (const view of views) say(`  View: ${inWords(view)}`);
   if (left) say(`  Left ${left.name}, a ${left.isMask ? 'mask' : 'picture'} ${left.width} wide and ${left.height} high. Small: ${left.path}`);
 }
-
-/** As it is typed in a shell. */
-const typedAs = (path: string): string => (/^[\w./~-]+$/u.test(path) && !path.startsWith('~') ? path : `'${path.replaceAll("'", String.raw`'\''`)}'`);
 
 const found = (all: readonly OwnFinding[]): string => all.map(({ at, file, id, why }) => `- ${file}, ${id}: ${why}${at && !why.includes(at.join(', ')) ? ` It is at (${at.join(', ')}).` : ''}`).join('\n');
 function tellMade(out: string, { beside, check, files, folder, goals, note }: OwnTry, laid: readonly Laid[], { say }: Told): Counts {
