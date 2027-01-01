@@ -102,6 +102,10 @@ it('mends by itself what lacks light, leaves as it is what is light enough or da
   // A dark gray ground gets the smaller step, and that is said.
   const gray = mendedLight(on([90, 90, 92], [137, 85, 60]));
   expect([gray.word, at(gray.made, 5, 5)[0]! < 140]).toEqual(['gray ground', true]);
+  // Grain is named only where grain is the reason: pale paper in bad light and gray paper look alike, and a blue night may be one.
+  const told = (of: Picture): unknown[] => { const { isDark, word } = mendedLight(of); return [word, isDark]; };
+  expect(told(on([117, 117, 119], [25, 28, 40]))).toEqual(['gray ground', true]);
+  expect(told(on([8, 12, 40], [12, 18, 60]))).toEqual(['held back', true]);
   // The ground alone cannot tell it, a person can.
   const dim = on([128, 128, 128], [40, 40, 44]);
   expect(at(mendedLight(dim, { white: { left: 2, top: 2, right: 40, bottom: 40 } }).made, 5, 5)[0]!).toBeGreaterThan(230);

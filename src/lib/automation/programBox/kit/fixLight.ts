@@ -59,12 +59,12 @@ function exposed(light: number, times: number): number {
 /** A white thing is the lightest in a photo, or nearly: where something shines so many times more, what was named is gray. */
 const LIGHTEST = 1.6;
 /**
- * 'enough': as light as photos usually are. 'meant': dark, and it looks chosen. 'still dark': it got all the light that it bears. 'gray ground': nobody can see whether its ground is gray or white, so it got no more than the smaller step. 'pale ground': a ground that was gray is pale now.
+ * 'enough': as light as photos usually are. 'meant': dark, and it looks chosen. 'still dark': it got all the light that it bears. 'held back': it is still dark, for it may have been meant so. 'gray ground': nobody can see whether its ground is gray or white, so it got no more than the smaller step. 'pale ground': a ground that was gray is pale now.
  * 'gray': what was named as white lost its tint and is gray. 'made white': it was the lightest in a dark photo, so all of it got lighter.
  */
-export type LightWord = 'enough' | 'meant' | 'still dark' | 'gray ground' | 'pale ground' | 'gray' | 'made white';
+export type LightWord = 'enough' | 'meant' | 'still dark' | 'held back' | 'gray ground' | 'pale ground' | 'gray' | 'made white';
 /** So many times the light as by a longer exposure, or a step of `by`. */
-interface Lack { readonly times: number; readonly by: number; readonly word: LightWord | null; /** What was named as white tells how many. */ readonly isByWhite?: boolean }
+interface Lack { readonly times: number; readonly by: number; readonly word: LightWord | null; /** It got the smaller step and is dark after it. */ readonly isDark?: boolean; /** What was named as white tells how many. */ readonly isByWhite?: boolean }
 const STAYS = (word: LightWord): Lack => ({ times: 1, by: 0, word });
 type Light = readonly [r: number, g: number, b: number];
 
@@ -99,7 +99,7 @@ function lacking({ data, height, width }: Picture, white: number | null): Lack {
     const rough = Math.min(1, Math.max(0, (part(grain, CALM) - CLEAN) / (GRAINY - CLEAN))), times = Math.max(1, Math.min(MOST_TIMES + (MOST_IN_GRAIN - MOST_TIMES) * rough, to / Math.max(1e-4, top)));
     return { times, by: 0, word: top * times < LOOKS_DARK ? 'still dark' : word };
   };
-  const smaller = (word: LightWord | null): Lack => { const by = toUsual(colors); return { times: 1, by, word: by && lifted(top, MOST ** by) < LOOKS_DARK ? 'still dark' : word ?? (by ? null : 'enough') }; };
+  const smaller = (word: LightWord | null): Lack => { const by = toUsual(colors); const isDark = by > 0 && lifted(top, MOST ** by) < LOOKS_DARK; return { times: 1, by, isDark, word: word ?? (isDark ? 'held back' : by ? null : 'enough') }; };
   if (white !== null && top < white * LIGHTEST) return { ...exposure(WHITE * top / white, 'made white'), isByWhite: true };
   const hasLight = top >= REAL_LIGHT, tip = part(all, 0.999);
   // A lamp is that light even where it is too small for `top`.
@@ -155,10 +155,10 @@ function castOf(photo: Picture, white: Box | Picture): readonly [r: number, g: n
 }
 
 /** The photo in its new light, and what is to be said of it. One that is light enough, or dark as it was meant, comes back as it is. */
-export function mendedLight<T extends Picture>(photo: T, { warmer: warm, ...how }: LightOptions = {}): { readonly made: T; readonly word: LightWord | null } {
+export function mendedLight<T extends Picture>(photo: T, { warmer: warm, ...how }: LightOptions = {}): { readonly made: T; readonly word: LightWord | null; /** What was to get lighter is still dark. */ readonly isDark?: boolean } {
   const wrong = Object.keys(how).find((name) => name !== 'by' && name !== 'white');
   if (wrong) throw new Error(`fixLight takes {by, white, warmer}, not ${wrong}.`);
-  if (warm !== undefined) { const { made, word } = how.by === undefined && !how.white ? { made: photo, word: null } : mendedLight(photo, how); return { made: warmer(made, warm), word }; }
+  if (warm !== undefined) { const { made, ...said } = how.by === undefined && !how.white ? { made: photo, word: null } : mendedLight(photo, how); return { ...said, made: warmer(made, warm) }; }
   const of = checkedPicture(photo), cast = how.white ? castOf(of, how.white) : [1, 1, 1, 1] as const, said = how.by === undefined ? 0 : inRange(how.by, -1, 1, 'by', '0.3 is a little lighter, 0.6 clearly, -0.3 a little darker.');
   // Said how light, that counts; else the white thing is to be white.
   let open = 1, lacks: Lack = how.by === undefined ? lacking(of, how.white ? cast[3] : null) : { times: 1, by: 0, word: null };
@@ -177,7 +177,7 @@ export function mendedLight<T extends Picture>(photo: T, { warmer: warm, ...how 
     into[0] = shownOf(r); into[1] = shownOf(g); into[2] = shownOf(b);
   });
   const isGray = how.by === undefined && !!how.white && lacks.word !== 'still dark' && (lacks.times > 1 ? exposed(cast[3], lacks.times) : opened(cast[3], open)) < LOOKS_WHITE;
-  return { made: { ...photo, data: out }, word: isGray ? 'gray' : how.white && lacks.word !== 'still dark' && lacks.word !== 'made white' ? null : lacks.word };
+  return { made: { ...photo, data: out }, isDark: lacks.word === 'still dark' || !how.white && lacks.isDark === true, word: isGray ? 'gray' : how.white && lacks.word !== 'still dark' && lacks.word !== 'made white' ? null : lacks.word };
 }
 /** From so much more red than blue on, or blue than red, the lightest parts of a photo look warm or cold. More than `THING` of it is the color of a thing. */
 const WARM = 1.5, COLD = 1.65, THING = 4;
