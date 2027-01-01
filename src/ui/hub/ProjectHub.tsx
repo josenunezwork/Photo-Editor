@@ -39,6 +39,8 @@ import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRoutin
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
+import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
+import { forgetUnsentWords, waitingUnsentWords } from '@/lib/shell/unsentAskWords';
 
 import { ContinueStrip } from './ContinueStrip';
 import { OpenDocumentsButton } from '@/ui/layout/OpenDocumentsButton';
@@ -108,6 +110,10 @@ const sectionIcons: readonly (typeof FolderKanban)[] = [
 
 /** Ties the refused Ask button to the sr-only sentence naming what is blocking it. */
 const ASK_ENTRY_BUSY_DESCRIPTION_ID = 'project-hub-ask-busy';
+
+const WAITING_WISH_COPY = {
+  region: 'Words for Ask from last time', says: (words: readonly string[]) => `You had written ${words.map(one => `“${one}”`).join(' and ')}. Nothing came of it before the app closed.`, open: 'Back to Ask', forget: 'Forget these words',
+} as const;
 
 /** DOM id of the search results listbox — referenced by the combobox's `aria-controls`. */
 const HUB_SEARCH_LIST_ID = 'hub-search-results';
@@ -207,6 +213,20 @@ function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView |
           </Tooltip>
         </span>
       ) : null}
+    </div>
+  );
+}
+
+/** Words for Ask that were lost sight of when the app ended. */
+function WaitingWish({ onOpen }: { readonly onOpen: () => void }) {
+  const isOn = useProgramBoxWindow(state => state.on), [words, setWords] = useState(waitingUnsentWords);
+  if (!isOn || words.length === 0) return null;
+  return (
+    <div aria-label={WAITING_WISH_COPY.region} className="mx-3 mt-2 flex min-h-9 min-w-0 items-center gap-2 rounded-panel bg-panel py-1.5 pl-3 pr-1 text-[13px] text-primary" data-waiting-wish="true" role="region">
+      <span className="shrink-0"><AskMark size={14} /></span>
+      <p className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]" role="status">{WAITING_WISH_COPY.says(words)}</p>
+      <button className={SECONDARY} onClick={() => { setWords([]); onOpen(); }} type="button">{WAITING_WISH_COPY.open}</button>
+      <button aria-label={WAITING_WISH_COPY.forget} className={ICON_GHOST} onClick={() => { forgetUnsentWords(); setWords([]); }} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
     </div>
   );
 }
@@ -1343,6 +1363,7 @@ export function ProjectHub(props: ProjectHubProps) {
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <RecoveryStartupNotice notice={props.recoveryNotice ?? null} />
+          <WaitingWish onOpen={openHubAsk} />
           {/* Keyed: going to another project page or back is the person's move, and its strip is there at once. */}
           <ContinueStrip key={inProjectDetail ? hubProjectId : null} activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={visibleContinueTabs} />
           <ProjectCleanupNotice className="mx-4 mt-2" />
