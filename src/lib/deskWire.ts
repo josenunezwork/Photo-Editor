@@ -42,7 +42,7 @@ export function sameDeskNames(names: readonly string[]): readonly [string, strin
   return null;
 }
 /** For the person, where `sameDeskNames` finds two: such a job does not start. */
-/** In bytes: the room on the disk that work on so many pixels needs. The photo lies there once, all its other copies share that, and a result three times: as the program saved it, as it handed it over, and written anew for the person. Two models may make one each. */
+/** In bytes: the room on the disk that work on so many pixels needs. The photo lies there once, all its other copies share that, and a result three times: as the program saved it, as it handed it over, and written anew for the person. Two models may make one each. Measured at the worst, 24 megapixels of noise painted anew by both and once more: 994 MB, where this asks for 1,172. */
 export const deskRoom = (pixels: number): number => 500_000_000 + 28 * pixels;
 export const DESK_SAME_NAMES = 'Two of these files have the same name for this Mac, which does not tell capital letters apart. Rename one of them.';
 
