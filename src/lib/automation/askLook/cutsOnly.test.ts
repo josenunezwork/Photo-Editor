@@ -3,7 +3,9 @@ import { expect, it, vi } from 'vitest';
 import { blank } from '@/lib/automation/askChain/picture';
 import type { ModelAsk } from '@/lib/automation/askChain/types';
 
-import { AGAIN, isCutsOnly } from './cutsOnly';
+import { isCutsOnly } from '@/lib/automation/programBox/isCutsOnly';
+
+import { AGAIN } from './cutsOnly';
 import { EDGES_PAGE, lastLook } from './edges';
 import type { Doubt, Finished } from './look';
 

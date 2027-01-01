@@ -90,6 +90,8 @@ export interface BoxStart {
   readonly isRecipe?: boolean;
   /** Of a recipe that runs over a folder, under front 4: the size of photo that a shape like '4:5' is counted on, for all of its photos come out in one size. Without a word it is 1000 by 1000. */
   readonly usual?: { readonly width: number; readonly height: number };
+  /** One photo, and a wish that asks for a plain new ground and nothing more (askRoad/leftOpen.ts): the words that name its thing there, none where it has no name. Where the program names it so as well (`open: 'mug'`, kit/setAnew.ts), it is set large and in the middle. Without both it stays just where and as large as it was. */
+  readonly leftOpen?: readonly string[];
 }
 
 /** All a program is told at its start: the names of the files it may ask for, `folder/name`, and the open picture. */
@@ -116,6 +118,10 @@ export interface ProgramBoxFacts {
 
 /** In pixels of a picture. */
 export interface ProgramBoxPlace { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
+/** A thing that was set anew on a plain ground, for the wish left that open: so many times as large, and so far from its old place, in shares of the picture. */
+export interface ProgramBoxAnew { readonly larger: number; readonly moved: number }
+/** Where something was laid on a finished picture. */
+export interface ProgramBoxLaid extends ProgramBoxPlace { readonly anew?: ProgramBoxAnew }
 
 /** One of many files made from one layered file by the kit's own command: what it was made from, and where it differs from it. `places` null: the sheet with all of them for the person. */
 export interface ProgramBoxVariant { readonly of: string; readonly places: readonly ProgramBoxPlace[] | null }
@@ -124,7 +130,7 @@ export type ProgramBoxResultHead =
   /** A new layer for the open picture. */
   | { readonly kind: 'layer'; readonly name: string; readonly left: number; readonly top: number; readonly width: number; readonly height: number; readonly opacity: number; /** In Photoshop's words. The app takes one it does not know as 'normal'. */ readonly blendMode: string }
   /** `laid`: where the program laid things and words on it. Only told to whoever looks at it close; a program may say anything there. `dpi`: of a finished Photoshop file, how large it is on paper. */
-  | { readonly kind: 'picture'; readonly name: string; readonly width: number; readonly height: number; readonly quality: number | null; readonly laid?: readonly ProgramBoxPlace[]; readonly dpi?: number; readonly variant?: ProgramBoxVariant }
+  | { readonly kind: 'picture'; readonly name: string; readonly width: number; readonly height: number; readonly quality: number | null; readonly laid?: readonly ProgramBoxLaid[]; readonly dpi?: number; readonly variant?: ProgramBoxVariant }
   /** `notes`: what a person must know about this copy, said by the kit and not by the program. */
   | { readonly kind: 'photoshop'; readonly name: string; readonly notes: readonly string[]; readonly variant?: ProgramBoxVariant }
   | { readonly kind: 'file'; readonly name: string }
@@ -210,6 +216,11 @@ export const keepsEnding = (from: string, to: string): boolean => endingOf(from)
 const MOST_PLACES = 24;
 /** Checks what a program says about one result, and gives back a fresh copy with nothing in it that was not asked for. */
 const placesIn = (given: unknown, width: number, height: number): ProgramBoxPlace[] => (Array.isArray(given) ? given as unknown[] : []).slice(0, MOST_PLACES).flatMap(one => (isRecord(one) && isWhole(one.left, 0, width) && isWhole(one.top, 0, height) && isWhole(one.right, one.left + 1, width) && isWhole(one.bottom, one.top + 1, height) ? [{ left: one.left, top: one.top, right: one.right, bottom: one.bottom }] : []));
+const isShare = (value: unknown, most: number): value is number => typeof value === 'number' && value >= 0 && value <= most;
+const laidIn = (given: unknown, width: number, height: number): ProgramBoxLaid[] => (Array.isArray(given) ? given as unknown[] : []).slice(0, MOST_PLACES).flatMap((one) => placesIn([one], width, height).map((place): ProgramBoxLaid => {
+  const anew = isRecord(one) && isRecord(one.anew) ? one.anew : null;
+  return anew && isShare(anew.larger, 100) && isShare(anew.moved, 2) ? { ...place, anew: { larger: anew.larger, moved: anew.moved } } : place;
+}));
 const variantIn = ({ variant }: Record<string, unknown>, width: number, height: number): { readonly variant?: ProgramBoxVariant } => (isRecord(variant) && typeof variant.of === 'string' && /\.ps[db]$/iu.test(variant.of) && resultName(variant.of) !== null ? { variant: { of: variant.of, places: variant.places === null ? null : placesIn(variant.places, width, height) } } : {});
 export function checkResultHead(input: unknown, bytes: number): ProgramBoxResultHead {
   const { edge, pixels, itemBytes } = PROGRAM_BOX_LIMITS;
@@ -220,7 +231,7 @@ export function checkResultHead(input: unknown, bytes: number): ProgramBoxResult
     if (!isWhole(width, 1, edge) || !isWhole(height, 1, edge) || width * height > pixels) return refuse('size');
     if (bytes !== width * height * 4) return refuse('bytes do not match the size');
     if (input.kind === 'picture') {
-      const laid = placesIn(input.laid, width, height);
+      const laid = laidIn(input.laid, width, height);
       return { kind: 'picture', name: resultPath(input.name, PICTURE_ENDINGS), width, height, quality: isWhole(input.quality, 1, 100) ? input.quality : null, ...(laid.length ? { laid } : {}), ...(typeof input.dpi === 'number' && input.dpi >= 1 && input.dpi <= 9600 ? { dpi: input.dpi } : {}), ...variantIn(input, width, height) };
     }
     const { left, top } = input;
