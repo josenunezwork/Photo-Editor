@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 import cg
-from cg import check, clearing, groundfill, left_over, link
+from cg import check, clearing, groundfill, left_over, link, shades
 from cg.check import _pixels
 
 HIGH, WIDE = 300, 420
@@ -279,6 +279,28 @@ class Clearing(unittest.TestCase):
         _, whole = looked(3, 1 << 30)
         self.assertEqual(looked(3, 100)[1], whole)
         self.assertEqual([one.ok for one in whole], [False, False])
+
+    def test_a_shadow_beside_a_thing_on_a_large_photo_is_looked_for_with_little_memory(self):
+        soft = np.exp(-np.hypot((XS - 200) / 95, (YS - 150) / 75) ** 2)
+        plain = colored(170 + 0.1 * XS - 0.08 * YS + grain(1, 1.2))
+        photo, lit, mask = (cv2.resize(one, None, fx=8, fy=8, interpolation=cv2.INTER_LINEAR) for one in (standing(dimmed(plain, soft, 0.35), DISC), plain, DISC))
+        place = clearing._Place(photo, mask)
+
+        def looked(rows=_pixels.ROWS):
+            out, most = [], []
+            with mock.patch.object(_pixels, 'ROWS', rows):
+                for look in (lambda: shades.was_missing(photo, lit, mask), lambda: shades.things_beside(photo, mask), lambda: place._only_beside(lit), lambda: place._is_lit_beside(lit)):
+                    tracemalloc.start()
+                    out.append(look())
+                    most.append(tracemalloc.get_traced_memory()[1] / mask.size)
+                    tracemalloc.stop()
+            return out, most
+        # Bytes for each pixel. All at once it was up to 30: more than all that the filling itself takes.
+        out, most = looked()
+        self.assertLess(max(most), 18, most)
+        for one, other in zip(out, looked(1 << 30)[0]):
+            np.testing.assert_array_equal(one, other)
+        self.assertEqual((out[0], out[3]), (True, True))
 
     def test_it_says_which_filling_it_is_and_takes_none_in_silence(self):
         broken = {'why': 'a line of the ground breaks off in it', 'much': 1, 'at': [150, 118, 250, 122]}

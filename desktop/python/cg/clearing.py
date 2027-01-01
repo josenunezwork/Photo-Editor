@@ -8,6 +8,7 @@ import numpy as np
 from . import edges, groundfill, left_over, selfcheck, shades
 from .asked import asked, made, packed, picture_of
 from .check._cleared import is_plain
+from .check._pixels import strips
 from .pictures import mask as held
 from .pictures import picture
 from .told import WrongCall, told
@@ -150,13 +151,17 @@ class _Place:
         """Whether the ground beside the thing got a light that an eye can tell from the one it had. Light lies over a whole piece of it: where a joint of a wall was wiped away there is none."""
         x, y, wide, high = cv2.boundingRect(self.rim.astype(np.uint8))
         over = 2 * max(2, round(0.02 * max(wide, high))) + 1
-        more = np.abs(out[..., :3].mean(axis=-1, dtype=np.float32) - self.img[..., :3].mean(axis=-1, dtype=np.float32))
-        is_more = cv2.medianBlur((more > FAINT).astype(np.uint8), over)
-        return bool(is_more[cv2.dilate(self.rim.astype(np.uint8), np.ones((over, over), np.uint8)) == 0].any())
+        is_more = np.zeros(self.rim.shape, np.uint8)
+        for first, end in strips(len(is_more)):
+            is_more[first:end] = np.abs(out[first:end, :, :3].mean(axis=-1, dtype=np.float32) - self.img[first:end, :, :3].mean(axis=-1, dtype=np.float32)) > FAINT
+        return bool(cv2.medianBlur(is_more, over)[cv2.dilate(self.rim.astype(np.uint8), np.ones((over, over), np.uint8)) == 0].any())
 
     def _only_beside(self, out):
         """What changed far from the thing stays as it was in the photo, for a shadow hangs on its thing; and so does whatever else stands there."""
-        changed = (np.abs(out.astype(np.int16) - self.img).max(axis=-1) > 1) & ~shades.things_beside(self.img, self.mask) | self.rim
+        changed = ~shades.things_beside(self.img, self.mask)
+        for first, end in strips(len(changed)):
+            changed[first:end] &= cv2.absdiff(out[first:end], self.img[first:end]).max(axis=-1) > 1
+        changed |= self.rim
         _, pieces = cv2.connectedComponents(changed.astype(np.uint8), connectivity=8)
         return np.where(np.isin(pieces, np.unique(pieces[self.rim]))[..., None], out, self.img)
 
