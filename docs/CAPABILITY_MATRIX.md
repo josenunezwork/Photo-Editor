@@ -18,7 +18,7 @@ the app disagree, the app is right: please correct the page.
 | open my photos? | **Yes** | JPEG, PNG, WebP, AVIF, TIFF, BMP, HEIC and SVG. Of a moving GIF, the first picture. [All types](manual/documents-and-files.md#which-files-open) |
 | open camera RAW files? | **In part** | DNG, Nikon NEF and Sony ARW, developed with the white balance of the camera. There are no RAW settings |
 | open Photoshop files? | **In part** | PSD and PSB with layers, groups, masks, blend modes and the common layer styles. Simple text stays text. Smart Objects, shapes and most adjustment layers become pictures of what they looked like. A CMYK file opens as one flat picture with approximate colors |
-| write Photoshop files? | **In part** | PSD with layers, groups, masks and most styles. Adjustment layers are left out, and text in a box, on a curve or with decorations becomes a picture. [What each layered format keeps](manual/saving-and-export.md#files-with-layers) |
+| write Photoshop files? | **In part** | PSD with layers, groups, masks and most styles. Adjustment layers are left out, and text on a curve, turned or scaled becomes a picture. [What each layered format keeps](manual/saving-and-export.md#files-with-layers) |
 | open PDF, Illustrator, EPS or GIMP's XCF? | **No** | Save them as PNG, or XCF as ORA, in the program that made them |
 | export what I need? | **Yes** | JPEG, PNG, WebP, TIFF, BMP, PDF, SVG, PSD and OpenRaster, and AVIF where the browser can write it. [Which one to take](manual/saving-and-export.md#which-format) |
 | keep 16 bits per color? | **In part** | It calculates with 16 bits. A project file and a 16-bit TIFF keep them; **Projects** and all other formats keep 8 |

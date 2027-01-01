@@ -16,6 +16,7 @@ export const photoshopExportCopy = {
 } as const;
 
 export const photoshopImportCopy = {
+  boxBreaksOtherwise: 'This text stays a picture: its lines would break at other words here, or its font is not on this device.',
   fillInOpacity: 'Photoshop’s Fill became part of the layer’s Opacity, which looks the same.',
   fillPainted: 'This color fill came in as a painted layer. To change its color, fill it again.',
 } as const;
