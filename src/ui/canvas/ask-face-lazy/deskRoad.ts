@@ -119,7 +119,7 @@ function doubtFor({ by, isUnasked, isUnsure, place, why }: DeskDoubtRow, file: D
   };
 }
 
-interface Told { /** The open photo that the job works on, where that is known. */ readonly photo: DeskGiven['photos'][number] | null; readonly isFiles: boolean; /** What the card said before Send; null for a job from before. */ readonly pays: Pays | null; /** A picture of the job, fetched when the card draws it. */ readonly picture: (file: string) => AskLivePicture }
+interface Told { /** The open photo that the job works on, where that is known. */ readonly photo: DeskGiven['photos'][number] | null; readonly isFiles: boolean; /** What the card said before Send; null for a job from before. */ readonly pays: Pays | null; /** A picture of the job, fetched when it is drawn: the first of these files that can be had. */ readonly picture: (...files: readonly string[]) => AskLivePicture }
 /** Steps in which Claude is asked. */
 const ASKS: ReadonlySet<string> = new Set<DeskStep>(['write', 'mend', 'goOn', 'look', 'redo']);
 /** Rows as the card draws them. */
@@ -216,7 +216,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, p
       case 'stopped': stopped(row); return;
       case 'ended': finished(row); return;
       // What a stage left is shown while it works. What a program put up for itself is mostly a close piece of it.
-      case 'view': if (row.of === 'stage' && !isQuiet && Math.max(row.width, row.height) <= MOST_EDGE) send({ kind: 'on the way', picture: picture(row.file), isWhole: row.isWhole === true }); return;
+      case 'view': if (row.of === 'stage' && !isQuiet && Math.max(row.width, row.height) <= MOST_EDGE) send({ kind: 'on the way', picture: picture(...(isFiles || row.large === undefined ? [] : [row.large]), row.file), isWhole: row.isWhole === true }); return;
       // A folder's photos have no place on this card.
       case 'photo': return;
     }
@@ -269,11 +269,13 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
     end(job, () => { tell(); if (row && row.files.length > 0 && work.handOver) { waiting = { job, row }; toCard({ kind: 'waits' }); } if (isForGood) told.add(job.id); clear(false); });
   };
   const tellStopped = (job: Job, row = job.rows.leftOver()): void => { tellEnd(job, row, () => { job.rows.stopped({ by: 'person', why: null }); }); };
-  const pictureOf = (id: string, halt: AbortController) => (file: string): AskLivePicture => async () => {
-    const reply = await desk.take({ id, file });
-    halt.signal.throwIfAborted();
-    if (!reply.ok || !('bytes' in reply.value)) throw new Error('There is no such picture.');
-    return createImageBitmap(new Blob([reply.value.bytes.slice()], { type: 'image/jpeg' }));
+  const pictureOf = (id: string, halt: AbortController): Told['picture'] => (...files) => async () => {
+    for (const file of files) {
+      const reply = await desk.take({ id, file });
+      halt.signal.throwIfAborted();
+      if (reply.ok && 'bytes' in reply.value) return createImageBitmap(new Blob([reply.value.bytes.slice()], { type: 'image/jpeg' }));
+    }
+    throw new Error('There is no such picture.');
   };
   const open = (id: string, told: Omit<Told, 'picture'>): Job => { inHand.add(id); const halt = new AbortController(); return now = { id, halt, rows: tellRows(send, { ...told, picture: pictureOf(id, halt) }), starting: null, isOver: false, isStopping: false, isUnwanted: false, brought: null, made: [] }; };
 

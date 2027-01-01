@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import { load } from 'js-yaml';
 
-import { compileAll, DESK, layPython, PACKAGES, pinned, run } from './deskPython.mjs';
+import { compileAll, DESK, deskPythonPlace, layPython, PACKAGES, pinned, run } from './deskPython.mjs';
 import { PACKER_FILES } from './packagePlan.mjs';
 
 const desktopDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -56,7 +56,8 @@ export function signingIdentity({ hardenedRuntime, identity }) {
 /** The Python as the app carries it. */
 export async function layForApp(tree, list = pinned(), say = () => undefined) {
   await layPython(tree, list, say);
-  writeFileSync(join(tree, 'desk-is-ready'), '');
+  // The print that names its place in a working copy: here it lies in another one (pydesk/lockedPython.ts, deskPrints).
+  writeFileSync(join(tree, 'desk-is-ready'), basename(deskPythonPlace()));
 }
 
 /** Every licence that goes along, whole: of Python and what is built into it, and of each package and what lies inside that, wherever it lies. */

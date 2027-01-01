@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { deskGuide } from './deskGuide';
@@ -88,11 +88,11 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   const THREE = "# stage: hand it over\nprint('ran three')\nred[:4] = 0\ncg.finish(red, 'It is red.')";
   const fine = '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', found = (stage: number): string => `{"answers": [{"q": "light", "see": "The red is pale.", "grade": "back", "at": [10, 20, 40, 60], "stage": ${stage}}]}`;
   type Answers = Partial<Record<Question['about'], (nth: number, question: Question, signal: AbortSignal) => string | Promise<string>>>;
-  const go = async (answers: Answers, { by, isRaw, mendQuestions, redoFor, signal: over = new AbortController().signal, texts = [] }: { readonly isRaw?: true; readonly by?: 'large' | 'lead'; readonly mendQuestions?: MendQuestions; readonly redoFor?: 'code' | 'look'; readonly signal?: AbortSignal; readonly texts?: readonly string[] } = {}) => {
+  const go = async (answers: Answers, { by, isRaw, largeFor, mendQuestions, redoFor, signal: over = new AbortController().signal, texts = [] }: { readonly isRaw?: true; readonly largeFor?: { readonly width: number; readonly height: number }; readonly by?: 'large' | 'lead'; readonly mendQuestions?: MendQuestions; readonly redoFor?: 'code' | 'look'; readonly signal?: AbortSignal; readonly texts?: readonly string[] } = {}) => {
     const asked: Question[] = [], folder = mkdtempSync(join(home, 'request-'));
     let cuts = 0;
     const { end, record } = await goInOneGo({
-      wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, texts, ...(redoFor ? { redoFor } : {}), ...(mendQuestions ? { mendQuestions } : {}), tools: countingTools(() => { cuts += 1; }), signal: over,
+      wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, texts, ...(largeFor ? { largeFor } : {}), ...(redoFor ? { redoFor } : {}), ...(mendQuestions ? { mendQuestions } : {}), tools: countingTools(() => { cuts += 1; }), signal: over,
       ask: async (question, signal) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); const text = await answer(nth, question, signal); return { text: question.about === 'look' && !isRaw ? wholeLook(text) : text, usd: 0.01, ...(by && question.to === 'writer' ? { by } : {}) }; },
     });
     /** Cells before which the process had to come back and run earlier stages again. */
@@ -195,6 +195,13 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     const { asked, end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth, _, signal) => (nth <= 2 ? found(2) : never(signal)), redo: (nth) => block(TWO.replace('= 90', `= ${nth}`)), compare: () => '{"place": 1, "whole": 1}' }, { redoFor: 'look' });
     expect([end.end, end.doubts, record.redos.map(({ isKept }) => isKept), asked.filter(({ about }) => about === 'look').length]).toEqual(['in doubt', ['The red is pale.'], [false, false], 6]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
+  });
+
+  it('shows a model the small picture of a stage, and the larger one that is laid down for the person never', async () => {
+    const wide = (by: number): string => `# stage: lay it wide\nwide = cv2.resize(img, (600, 400))\nwide[:9] = ${by}`;
+    const { asked, folder } = await go({ program: () => block(`# stage: open it\nimg = cg.open('cup.png')\n${wide(1)}\n# stage: hand it over\ncg.finish(wide, 'It is wide.')`), look: () => found(2), redo: () => block(wide(2)), compare: better }, { by: 'lead', largeFor: { width: 600, height: 400 } });
+    const shown = asked.flatMap(({ about, said }) => said.flatMap((one) => (typeof one === 'string' ? [] : [`${about} ${basename(one.jpeg)}`]))), large = readdirSync(join(folder, 'views')).filter((name) => name.endsWith('-large.jpg'));
+    expect([large.includes('002-left-large.jpg'), shown.includes('redo 002-left.jpg'), shown.filter((one) => one.includes('large'))]).toEqual([true, true, []]);
   });
 
   it('says after a crash which names are gone, and none that an earlier stage left', async () => {

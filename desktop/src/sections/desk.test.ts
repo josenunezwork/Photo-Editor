@@ -380,7 +380,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
 
     it('Sonnet begins and looks, also where the wish is hard, and Opus answers only what its own step asks: with the page, the words and no key', async () => {
       vi.stubEnv('ANTHROPIC_API_KEY', KEY);
-      expect(await heard([question('writer', `The wish:\n${HARD}`), question('eye', 'Look.'), ON_TOP, WRITE])).toEqual([{ text: 'From claude-sonnet-5-6', usd: 0, by: 'large' }, { text: 'From claude-sonnet-5-6', usd: 0, by: 'large' }, { text: 'From claude-opus-5-6', usd: 0, by: 'lead' }, { text: 'From claude-sonnet-5-6', usd: 0, by: 'large' }]);
+      expect(await heard([question('writer', `The wish:\n${HARD}`), question('eye', 'Look.'), ON_TOP, WRITE])).toEqual([['claude-sonnet-5-6', 'large'], ['claude-sonnet-5-6', 'large'], ['claude-opus-5-6', 'lead'], ['claude-sonnet-5-6', 'large']].map(([model, by]) => ({ text: `From ${model}`, usd: 0, by, model })));
       expect(asked().map(({ effort }) => effort)).toEqual(['medium', 'low', 'medium', 'medium']);
       expect(asked()[0]).toMatchObject({ page: PAGE, content: [{ type: 'text', text: `The wish:\n${HARD}` }] });
       expect(asked().flatMap(({ env }) => env)).not.toContain('ANTHROPIC_API_KEY');

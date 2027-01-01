@@ -13,7 +13,7 @@ import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
 /** A desk that stands in for the app's: it keeps jobs and their rows, and outlives every road that reads them. */
-const desk = vi.hoisted(() => ({ jobs: new Map<string, { job: unknown; rows: unknown[]; isOver: boolean; /** The app was quit or died under it: whether it can go on. */ goesOn?: boolean }>(), calls: [] as string[], hears: new Set<() => void>(), stops: 'ends' as 'ends' | 'fails' | 'silent', starts: true as boolean | 'never' | 'taken back', takesBack: () => undefined as void, given: [] as unknown[], letGo: [] as string[], free: 1e12, isRaw: true, isDown: false, lacks: null as string | null, by: 'claude' as 'claude' | 'claude-key', paidBy: 'plan' as 'plan' | 'billed' | undefined }));
+const desk = vi.hoisted(() => ({ /** A file that is not there any more. */ gone: '', jobs: new Map<string, { job: unknown; rows: unknown[]; isOver: boolean; /** The app was quit or died under it: whether it can go on. */ goesOn?: boolean }>(), calls: [] as string[], hears: new Set<() => void>(), stops: 'ends' as 'ends' | 'fails' | 'silent', starts: true as boolean | 'never' | 'taken back', takesBack: () => undefined as void, given: [] as unknown[], letGo: [] as string[], free: 1e12, isRaw: true, isDown: false, lacks: null as string | null, by: 'claude' as 'claude' | 'claude-key', paidBy: 'plan' as 'plan' | 'billed' | undefined }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => {
   const own = await original<{ getPlatformHost: () => object }>(), ok = (value: unknown) => Promise.resolve({ ok: true, value }), no = (code: string) => Promise.resolve({ ok: false, code });
   const section = {
@@ -22,7 +22,7 @@ vi.mock('@/lib/platform/host/platformHost', async (original) => {
     start: ({ job }: { job: DeskJob }) => { desk.calls.push('start'); if (desk.starts === 'never') return new Promise(() => undefined); if (desk.starts === 'taken back') return new Promise((done) => { desk.takesBack = () => { done({ ok: false, code: 'cancelled' }); }; }); if (!desk.starts) return no('failed'); desk.jobs.set(job.id, { job, rows: [], isOver: false }); return ok(null); },
     stop: ({ id }: { id: string }) => { desk.calls.push('stop'); if (desk.starts === 'taken back') { desk.takesBack(); return ok(null); } const one = desk.jobs.get(id); if (desk.stops === 'fails') return no('unavailable'); if (!one) return no('not-found'); if (desk.stops === 'ends') { one.rows.push({ is: 'stopped', at: 9, by: 'person', why: null }); one.isOver = true; for (const hear of desk.hears) hear(); } return ok(null); },
     give: (one: unknown) => { desk.given.push(one); return ok(null); },
-    take: ({ file }: { file: string }) => { desk.calls.push(`take ${file}`); return ok(desk.isRaw ? { width: 1, height: 1, pixels: new Uint8Array(4) } : { bytes: new Uint8Array(4) }); },
+    take: ({ file }: { file: string }) => { desk.calls.push(`take ${file}`); return file === desk.gone ? no('not-found') : ok(desk.isRaw ? { width: 1, height: 1, pixels: new Uint8Array(4) } : { bytes: new Uint8Array(4) }); },
     rows: async ({ from, id, waitMs }: { id: string; from: number; waitMs?: number }) => {
       if (desk.isDown) return no('unavailable');
       const one = desk.jobs.get(id);
@@ -77,7 +77,7 @@ const STARTED: Loose = { is: 'started', version: 1, job: 'a', does: 'wish', wish
 const ENDED: Loose = { is: 'ended', end: 'in doubt', engine: 'python', model: 'claude-opus-5-6', tools: ['cut', 'shadow'], files: [FILE], note: 'White ground <b>and</b> a soft shadow', stages: 2, redos: 1, answers: 3, usd: 0, seconds: 60 };
 const QUESTION: Loose = { is: 'question', question: 1, by: 'program', asks: 'Which “side”?\u202e', choices: ['left', 'right'], answer: null, answeredBy: null };
 
-beforeEach(() => { Object.assign(desk, { calls: [], letGo: [], free: 1e12, stops: 'ends', starts: true, given: [], isRaw: true, isDown: false, lacks: null, by: 'claude', paidBy: 'plan' }); desk.jobs.clear(); desk.hears.clear(); now = NOTHING_ASKED; lines = []; useProgramBoxWindow.setState({ open: false, isAlive: false, older: false, wish: '', begun: null }); });
+beforeEach(() => { Object.assign(desk, { gone: '', calls: [], letGo: [], free: 1e12, stops: 'ends', starts: true, given: [], isRaw: true, isDown: false, lacks: null, by: 'claude', paidBy: 'plan' }); desk.jobs.clear(); desk.hears.clear(); now = NOTHING_ASKED; lines = []; useProgramBoxWindow.setState({ open: false, isAlive: false, older: false, wish: '', begun: null }); });
 afterEach(() => { cleanup(); useEditorStore.setState({ document: null }); run?.drop(); vi.useRealTimers(); localStorage.clear(); });
 
 it('a job tells its lines in order: what is being done, with the words of its writer in quotation marks, and beside it since when', async () => {
@@ -104,6 +104,13 @@ it('what a stage left is fetched only to be drawn, and what a program put up for
   await until(() => { expect(now.onTheWay).not.toBeNull(); });
   expect(desk.calls.filter((one) => one.startsWith('take'))).toEqual([]);
   expect([await now.onTheWay!(), desk.calls.at(-1)]).toEqual([{ size: 4, type: 'image/jpeg' }, 'take views/1-left.jpg']);
+  // The whole picture stands where the photo stands, so it comes as large as there is one.
+  tell(view('stage', 'views/2-left.jpg', { isWhole: true, large: 'views/2-left-large.jpg' }));
+  await until(() => { expect(now.isWholeOnTheWay).toBe(true); });
+  await now.onTheWay!();
+  desk.gone = 'views/2-left-large.jpg';
+  await now.onTheWay!();
+  expect(desk.calls.slice(-3)).toEqual(['take views/2-left-large.jpg', 'take views/2-left-large.jpg', 'take views/2-left.jpg']);
   vi.unstubAllGlobals();
 });
 

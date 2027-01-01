@@ -4,12 +4,13 @@ import copy
 import io
 import types
 
+import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
 from cg.sets import left_now
 
-SEEN, LEAST, MOST_NAMES = 480, 24, 60
+SEEN, LARGE, LEAST, MOST_NAMES = 480, 1600, 24, 60
 LOOKS = ('print', 'show')
 
 
@@ -139,19 +140,31 @@ def _touched(code):
     return [name for at, name in enumerate(order) if name not in order[at + 1:]]
 
 
-def _seen(value):
-    """As a small picture without see-through parts, and whether it is a mask; or None."""
+def _dots(value):
+    """The array of what can be seen as a picture or a mask, or None."""
     if isinstance(value, Image.Image):
         value = np.asarray(value.convert('L' if value.mode in ('1', 'L') else 'RGBA'))
     if not isinstance(value, np.ndarray) or value.ndim not in (2, 3) or min(value.shape[:2]) < LEAST or (value.ndim == 3 and value.shape[2] not in (3, 4)) or value.dtype.kind not in 'buf':
         return None
+    return value
+
+
+def _packed(picture, quality):
+    out = io.BytesIO()
+    picture.save(out, 'JPEG', quality=quality, subsampling=0)
+    return out.getvalue()
+
+
+def _seen(value):
+    """A small JPEG of it with its clear parts on white, what its numbers are multiplied by to come to 255, and its facts; None for numbers that no mask has."""
     height, width = value.shape[:2]
     hop = max(1, max(height, width) // (SEEN * 2))
     part = np.nan_to_num(np.asarray(value[::hop, ::hop], np.float32))
     most, least = float(part.max()), float(part.min())
     if value.ndim == 2 and (least < 0 or most > (1.001 if value.dtype.kind in 'bf' else 255)):
         return None
-    part = np.clip(part * (255 if most <= 1.001 and value.dtype.kind in 'bf' else 1), 0, 255).astype(np.uint8)
+    by = 255 if most <= 1.001 and value.dtype.kind in 'bf' else 1
+    part = np.clip(part * by, 0, 255).astype(np.uint8)
     if value.ndim == 3 and value.shape[2] == 4:
         ground = Image.new('RGB', (part.shape[1], part.shape[0]), (255, 255, 255))
         ground.paste(Image.fromarray(part[..., :3].copy()), mask=Image.fromarray(part[..., 3].copy()))
@@ -159,9 +172,32 @@ def _seen(value):
     else:
         small = Image.fromarray(part).convert('RGB')
     small.thumbnail((SEEN, SEEN), Image.Resampling.LANCZOS)
-    out = io.BytesIO()
-    small.save(out, 'JPEG', quality=90, subsampling=0)
-    return out.getvalue(), {'width': width, 'height': height, 'isMask': value.ndim == 2}
+    return _packed(small, 90), by, {'width': width, 'height': height, 'isMask': value.ndim == 2}
+
+
+def _large(value, by):
+    """The same picture for the person's screen. Nothing hangs on it, so whatever goes wrong here costs only this."""
+    try:
+        height, width = value.shape[:2]
+        scale = min(1, LARGE / max(height, width))
+        size = (max(1, round(width * scale)), max(1, round(height * scale)))
+        whole = np.ascontiguousarray(value if value.dtype in (np.uint8, np.uint16, np.float32, np.float64) else value.astype(np.float32))
+
+        def less(one):
+            return cv2.resize(one, size, interpolation=cv2.INTER_AREA)
+        made = less(whole)
+        if whole.shape[2] == 4:
+            light = made[..., 3:] * (by / 255)
+            made = made[..., :3]
+            if light.min() < 0.998:
+                # Each dot counts as much as it can be seen: the hidden color beside an edge would make a rim.
+                alpha = cv2.extractChannel(whole, 3)
+                made = np.dstack([less(cv2.multiply(cv2.extractChannel(whole, at), alpha, scale=by / 255, dtype=cv2.CV_32F)) for at in range(3)]) + (1 - light) * (255 / by)
+        if made.dtype != np.uint8:
+            made = np.clip(np.nan_to_num(made) * by + 0.5, 0, 255).astype(np.uint8)
+        return _packed(Image.fromarray(np.ascontiguousarray(made)), 88)
+    except Exception:
+        return None
 
 
 def _told(value):
@@ -179,14 +215,18 @@ def _told(value):
     return said if len(said) <= 80 else f'{said[:70]}…'
 
 
-def what_is_left(code, names):
-    """All names with what they are, and the last picture or mask that the stage made."""
+def what_is_left(code, names, whole=None):
+    """All names with what they are, and as JPEGs the last picture or mask that the stage made. Of a picture as large as `whole` (width, height) a larger one comes behind the small one, for the person alone."""
     try:
         told = [[name, _told(value)] for name, value in names.items() if not name.startswith('_') and not isinstance(value, types.ModuleType)][-MOST_NAMES:]
         for name in reversed(_touched(code)):
-            made = _seen(names.get(name))
+            dots = _dots(names.get(name))
+            made = None if dots is None else _seen(dots)
             if made:
-                return {'names': told, 'name': name, **made[1]}, made[0]
-        return {'names': told}, None
+                small, by, facts = made
+                is_whole = whole is not None and [facts['width'], facts['height']] == list(whole) and not facts['isMask'] and max(whole) > SEEN
+                large = _large(dots, by) if is_whole else None
+                return {'names': told, 'name': name, **facts}, [small, *([large] if large else [])]
+        return {'names': told}, []
     except Exception:
-        return {'names': []}, None
+        return {'names': []}, []

@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 import { describe, expect, it } from 'vitest';
@@ -39,6 +39,8 @@ describe('the Python of the desk', () => {
       for (const one of [tree, made]) { mkdirSync(dirname(join(one, planted)), { recursive: true }); writeFileSync(join(one, planted), 'print("planted")'); writeFileSync(join(one, 'desk-is-ready'), ''); }
       process.env.HOME = at;
       await layForApp(tree, { ...pinned(), files: [python] });
+      // It lies in another place than a working copy's: who made a result is known by this all the same.
+      expect(readFileSync(join(tree, 'desk-is-ready'), 'utf8')).toBe(basename(made));
       const files = readdirSync(tree, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => join(one.parentPath, one.name));
       expect(files.filter((one) => one.endsWith('.pyc')).length).toBeGreaterThan(500);
       expect(files.filter((one) => one.includes('sitecustomize') || readFileSync(one).includes(at))).toEqual([]);
