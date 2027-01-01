@@ -99,6 +99,21 @@ describe('a shadow on the floor', () => {
     expect(meanIn(shadow(box, { toRight: 0.8 }), 70, 180, 281, 290)).toBeLessThan(20);
   });
 
+  it('lies level with the place where a ring and each of two wheels touch the floor, and not higher up their round', () => {
+    const isBand = (x: number, y: number, at: number): boolean => Math.abs(Math.hypot(x - at, y - 100) - 92) < 7;
+    for (const [name, thing] of [['a ring', painted(200, 200, (x, y) => (isBand(x, y, 100) ? CLAY : null))], ['two wheels', painted(600, 200, (x, y) => (isBand(x, y, 100) || isBand(x, y, 500) || (Math.abs(y - 100) < 6 && x > 190 && x < 410) ? CLAY : null))]] as const) {
+      const alpha = alphaIn(shadow(thing, { toRight: 0.8 })), rows = Array.from({ length: 140 }, (_, n) => alpha(thing.width - 45, 100 + n));
+      expect(Math.abs(100 + rows.indexOf(Math.max(...rows)) - 199), name).toBeLessThan(10);
+    }
+  });
+
+  it('has no ripples under the top of a table, which the points of the lamp would throw one by one', () => {
+    const table = painted(640, 450, (x, y) => (y < 50 || [[10, 450], [610, 450], [120, 390], [500, 390]].some(([left, foot]) => x >= left! && x < left! + 28 && y < foot!) ? CLAY : null)), alpha = alphaIn(shadow(table, { toRight: 0.8 }));
+    let ripples = 0;
+    for (const x of [240, 300, 360, 420]) { const rows = Array.from({ length: 230 }, (_, n) => (alpha(x - 1, 300 + n) + alpha(x, 300 + n) + alpha(x + 1, 300 + n)) / 3); for (let y = 6; y < rows.length - 6; y += 1) if (rows[y]! > rows[y - 5]! + 0.7 && rows[y]! > rows[y + 5]! + 0.7 && rows[y] === Math.max(...rows.slice(y - 5, y + 6))) ripples += 1; }
+    expect(ripples).toBeLessThan(3);
+  });
+
   it('lets a book and a pen lie on the floor, and gives a box that is seen from its corner no more than the height of its sides', () => {
     const book = shadow(painted(540, 170, (x, y) => (y > (x < 370 ? 40 - x * 40 / 370 : (x - 370) * 80 / 170) && y < (x < 140 ? 68 + x * 102 / 140 : 170 - (x - 140) * 60 / 400) ? CLAY : null)), { toRight: 0.8 }), behind = alphaIn(book);
     for (let x = 20; x < 360; x += 10) for (let y = -60; y < 36 - x * 40 / 370; y += 2) expect(behind(x, y), `${x} ${y}`).toBeLessThan(4);

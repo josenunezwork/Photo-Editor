@@ -29,8 +29,8 @@ const LAMP = 0.45, ROOM = 0.35, TOUCH = 0.6;
 const LAMP_POINTS = 96, ROOM_POINTS = 80, CARDS = 4;
 /** From its front to its back a thing measures about so much of its width at each height, and not only what its foot does: a bowl on a narrow foot throws a round shadow, and no streak. It is so deep from this share of its height on. */
 const BODY = 0.6, SOON = 0.12;
-/** A thing of which so much is open inside its outline is a loop; and what is thinner from above than this, as a share of the long side, is a rod across. */
-const OPEN = 0.5, ROD = 0.025;
+/** What is thinner from above than this, as a share of the long side, is a rod across. */
+const ROD = 0.025;
 /** Lower than this over the floor no light of the room is reckoned with: its shadow would be long, and too faint to be seen. */
 const LOWEST = 0.92;
 /** The floor beside the thing, in lengths of its long side: past that nothing is dark enough. */
@@ -38,6 +38,8 @@ const BESIDE = 1.25, BEHIND = 0.55, BEFORE = 0.3;
 /** Fainter than this it ends, or its edge would be seen on an even ground. */
 const FAINT = 0.008, MOST = 0.985;
 const GAMMA = 1 / 2.2, SOLID = 115;
+/** From so many cells over the floor on, what is thrown is laid over itself so softly, in cells: else one sees the points of the lamp one by one, as ripples under a table. */
+const SOFTLY = [[0, 0.8], [20, 1.8], [70, 3.5]] as const;
 
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 /** Points spread evenly over a round place. */
@@ -66,53 +68,54 @@ function inCells({ data, height, width }: Picture, most: number): { readonly cel
 
 /** Each value with a part of those beside it. */
 function softened(of: Float32Array, width: number, height: number, by: number): Float32Array {
-  const reach = Math.max(1, Math.ceil(by * 2.5)), kernel = Array.from({ length: reach + 1 }, (_, n) => Math.exp(-(n * n) / (2 * by * by))), all = kernel.reduce((sum, one, n) => sum + (n ? 2 : 1) * one, 0);
-  let from = of;
-  for (const [step, last, isAcross] of [[1, width, true], [width, height, false]] as const) {
-    const to = new Float32Array(of.length);
-    for (let p = 0; p < of.length; p += 1) {
-      const at = isAcross ? p % width : Math.floor(p / width);
-      let sum = from[p]! * kernel[0]!;
-      for (let n = 1; n <= reach; n += 1) { if (at >= n) sum += from[p - n * step]! * kernel[n]!; if (at + n < last) sum += from[p + n * step]! * kernel[n]!; }
-      to[p] = sum / all;
-    }
-    from = to;
+  const reach = Math.max(1, Math.ceil(by * 2.5)), kernel = Array.from({ length: reach + 1 }, (_, n) => Math.exp(-(n * n) / (2 * by * by))), all = kernel.reduce((sum, one, n) => sum + (n ? 2 : 1) * one, 0), start = of.findIndex((value) => value > 0), to = new Float32Array(of.length);
+  if (start < 0) return to;
+  // Most rows are empty.
+  const top = Math.floor(start / width), bottom = Math.floor(of.findLastIndex((value) => value > 0) / width), across = new Float32Array(of.length);
+  for (let y = top; y <= bottom; y += 1) for (let x = 0, p = y * width; x < width; x += 1, p += 1) {
+    let sum = of[p]! * kernel[0]!;
+    for (let n = 1; n <= reach; n += 1) sum += ((x >= n ? of[p - n]! : 0) + (x + n < width ? of[p + n]! : 0)) * kernel[n]!;
+    across[p] = sum / all;
   }
-  return from;
+  for (let y = Math.max(0, top - reach); y <= Math.min(height - 1, bottom + reach); y += 1) for (let x = 0, p = y * width; x < width; x += 1, p += 1) {
+    let sum = across[p]! * kernel[0]!;
+    for (let n = 1; n <= reach; n += 1) sum += ((y >= n ? across[p - n * width]! : 0) + (y + n < height ? across[p + n * width]! : 0)) * kernel[n]!;
+    to[p] = sum / all;
+  }
+  return to;
 }
 
 /** On what the thing stands, in its coarse cells. */
 function floorOf(thing: Picture, each: number, width: number): Floor {
-  const { cells, each: fine } = inCells(thing, FINE)!, much = each / fine, { depth, flat, floor, isOnLegs, stands, top } = floorUnder(cells.data, cells.width, cells.height), at = (x: number): number => Math.min(cells.width - 1, Math.floor((x + 0.5) * much)), coarse = (of: Float32Array): Float32Array => Float32Array.from({ length: width }, (_, x) => of[at(x)]! / much);
-  return { depth: coarse(depth), flat, floor: coarse(floor), isOnLegs, stands: [...new Set(stands.map((x) => Math.min(width - 1, Math.floor(x / much))))], top: top / much };
+  const { cells, each: fine } = inCells(thing, FINE)!, much = each / fine, { depth, flat, floor, isLoop, isOnLegs, stands, top } = floorUnder(cells.data, cells.width, cells.height), at = (x: number): number => Math.min(cells.width - 1, Math.floor((x + 0.5) * much)), coarse = (of: Float32Array): Float32Array => Float32Array.from({ length: width }, (_, x) => of[at(x)]! / much);
+  return { depth: coarse(depth), flat, floor: coarse(floor), isLoop, isOnLegs, stands: [...new Set(stands.map((x) => Math.min(width - 1, Math.floor(x / much))))], top: top / much };
 }
 
 /** Null where the picture holds nothing that throws a shadow. */
 export function lampShadow(thing: Picture, { above, back, low, right, strength, wide }: Lamp): Thrown | null {
   const made = inCells(thing, CELLS);
   if (!made) return null;
-  const { cells: { data, height, width }, each } = made, high = above / each, { depth, flat, floor, isOnLegs, stands, top } = high < 1 ? floorOf(thing, each, width) : floorBelow(width, height), long = Math.max(width, height);
+  const { cells: { data, height, width }, each } = made, high = above / each, { depth, flat, floor, isLoop, isOnLegs, stands, top } = high < 1 ? floorOf(thing, each, width) : floorBelow(width, height), long = Math.max(width, height);
   const beside = Math.ceil(long * BESIDE) + 2, behind = Math.ceil(long * BEHIND * Math.max(flat, 0.3) / 0.3) + 2, w = width + beside * 2, h = height + behind + Math.ceil(long * BEFORE + high) + 2;
   // Each solid cell by its height above the floor that lies under it.
   const many = data.reduce((sum, one, at) => sum + (at % 4 === 3 && one ? 1 : 0), 0), xs = new Float32Array(many), heights = new Float32Array(many), feet = new Float32Array(many), deep = new Float32Array(many);
   const footWide = isOnLegs || !stands.length ? width : stands.at(-1)! - stands[0]! + 1, solid = (x: number, y: number): boolean => data[(y * width + x) * 4 + 3]! > 0;
   const rows = Array.from({ length: height }, (_, y) => { const all: [number, number][] = []; for (let x = 0; x < width; x += 1) if (solid(x, y)) { const from = x; while (x < width && solid(x, y)) x += 1; all.push([from, x]); } return all; });
-  // A ring and a strap are open inside: they are as deep as their band is thick, and not as it is long where it lies across.
-  const isLoop = !isOnLegs && many < (1 - OPEN) * rows.reduce((sum, all) => sum + (all.length ? all.at(-1)![1] - all[0]![0] : 0), 0);
-  const thickAt = (x: number, y: number): number => { let from = y, to = y; while (from > 0 && solid(x, from - 1)) from -= 1; while (to < height - 1 && solid(x, to + 1)) to += 1; return to - from + 1; };
+  // A ring and a strap are as deep as their band is thick, and not as it is long where it lies across.
+  const thick = new Int32Array(width * height);
+  for (let x = 0; x < width; x += 1) for (let y = 0; y < height; y += 1) { const from = y; while (y < height && solid(x, y)) y += 1; for (let v = from; v < y; v += 1) thick[v * width + x] = y - from; }
   let points = 0;
-  rows.forEach((all, y) => {
-    for (const [from, to] of all) for (let x = from; x < to; x += 1) {
-      const up = floor[x]! + high - y - 0.5;
-      if (up < 0 || up > top || (low !== undefined && up > low * height)) continue;
-      // Each piece of a row by itself is as deep as it is wide, and no deeper: a wire, a leg and the rim of a wheel throw a line.
-      const thick = thickAt(x, y), across = isLoop || thick < ROD * long ? Math.min(to - from, thick) : to - from, isRound = high < 1 && top === Infinity;
-      const round = isRound ? BODY * flat * Math.sqrt(1 - ((x + 0.5 - from) / (to - from) * 2 - 1) ** 2) * Math.min(1, up / (SOON * height)) : 0, foot = isRound ? Math.min(depth[x]!, flat * across) : depth[x]!;
-      // Only what is wider than the foot stands out before it, as a bowl does and a box does not.
-      xs[points] = x + beside + 0.5; heights[points] = up; feet[points] = floor[x]! + high - 1 + behind + round * Math.max(0, across - footWide) / 2; deep[points] = Math.max(foot, round * across) / (CARDS - 1); points += 1;
-    }
-  });
-  const light = new Float32Array(w * h), seen = new Int32Array(w * h);
+  // From the foot up: where two heights take the same light from one place, the lower one does.
+  for (let y = height - 1; y >= 0; y -= 1) for (const [from, to] of rows[y]!) for (let x = from; x < to; x += 1) {
+    const up = floor[x]! + high - y - 0.5;
+    if (up < 0 || up > top || (low !== undefined && up > low * height)) continue;
+    // Each piece of a row by itself is as deep as it is wide, and no deeper: a wire, a leg and the rim of a wheel throw a line.
+    const own = thick[y * width + x]!, across = isLoop || own < ROD * long ? Math.min(to - from, own) : to - from, isRound = high < 1 && top === Infinity;
+    const round = isRound ? BODY * flat * Math.sqrt(1 - ((x + 0.5 - from) / (to - from) * 2 - 1) ** 2) * Math.min(1, up / (SOON * height)) : 0, foot = isRound ? Math.min(depth[x]!, flat * across) : depth[x]!;
+    // Only what is wider than the foot stands out before it, as a bowl does and a box does not.
+    xs[points] = x + beside + 0.5; heights[points] = up; feet[points] = floor[x]! + high - 1 + behind + round * Math.max(0, across - footWide) / 2; deep[points] = Math.max(foot, round * across) / (CARDS - 1); points += 1;
+  }
+  const light = SOFTLY.map(() => new Float32Array(w * h)), seen = new Int32Array(w * h);
   let turn = 0;
   const throwFrom = (across: number, away: number, much: number): void => {
     turn += 1;
@@ -121,12 +124,13 @@ export function lampShadow(thing: Picture, { above, back, low, right, strength, 
     for (let n = 0; n < points; n += 1) {
       const lift = heights[n]!, x = xs[n]! + across * lift;
       if (x < 0 || x >= w) continue;
+      const to = light[lift < SOFTLY[1][0] ? 0 : lift < SOFTLY[2][0] ? 1 : 2]!;
       for (let card = 0; card < CARDS; card += 1) {
         const y = feet[n]! - up * lift - (card && card < CARDS - 1 ? card + off : card) * deep[n]!;
         if (y < 0 || y >= h) continue;
         const p = (y | 0) * w + (x | 0);
         // Two cards before one point of the lamp take it away once.
-        if (seen[p] !== turn) { seen[p] = turn; light[p]! += much; }
+        if (seen[p] !== turn) { seen[p] = turn; to[p]! += much; }
       }
     }
   };
@@ -135,8 +139,8 @@ export function lampShadow(thing: Picture, { above, back, low, right, strength, 
   const touches = new Float32Array(w * h);
   // Between two rows, as the outline of the foot runs.
   if (high < 1) for (const x of stands) { const at = floor[x]! - 0.5 + behind, row = Math.floor(at), p = row * w + x + beside; if (row >= 0 && row + 1 < h) { touches[p]! += 1 - at + row; touches[p + w]! += at - row; } }
-  // From higher up the points of the lamp are seen one by one, unless they are laid over each other a little.
-  const lost = softened(light, w, h, 0.8 + 0.07 * high), line = softened(touches, w, h, 1.1), dark = new Float32Array(w * h);
+  const line = softened(touches, w, h, 1.1), dark = new Float32Array(w * h), lost = new Float32Array(w * h);
+  light.forEach((one, n) => { const soft = softened(one, w, h, Math.max(SOFTLY[n]![1], 0.8 + 0.07 * high)); for (let p = 0; p < lost.length; p += 1) lost[p]! += soft[p]!; });
   for (let p = 0; p < dark.length; p += 1) dark[p] = Math.max(0, 1 - (1 - Math.min(MOST, strength * (lost[p]! + TOUCH * line[p]!))) ** GAMMA - FAINT) / (1 - FAINT);
   return { dark, width: w, height: h, left: made.left - beside * each, top: made.top - behind * each, each };
 }
