@@ -55,6 +55,9 @@ import {
 } from './geminiOutlineRequest';
 import { decodeGeminiJpeg, hasExpectedGeminiJpegGeometry, GeminiJpegDecodeFailure } from './geminiJpegDecode';
 import { readGeminiJpegGeometry } from './geminiJpegGeometry';
+import { cpuBudgetMs } from '@/test/cpuBudget';
+
+const LIMIT_MS = cpuBudgetMs(60_000);
 
 const NB3 = 'gemini-nano-banana-3';
 const signal = () => new AbortController().signal;
@@ -346,13 +349,13 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
     expect(maskless(body)).toBe(maskless(today));
     expect(JSON.stringify(await send({ pasteZone: unmeasured })) === JSON.stringify(today)).toBe(true);
     expect(JSON.stringify(await send({ softZone, pasteZone })) === JSON.stringify(await send({ softZone }))).toBe(true);
-  }, 60_000);
+  }, LIMIT_MS);
 
   it('sends the older request where the zone is too complex, or names no target in the crop', async () => {
     const { send } = drawn([[beside, NEIGHBOUR]]), today = JSON.stringify(await send({}));
     expect(JSON.stringify(await send({ pasteZone: PASTE_ZONE_TOO_COMPLEX })) === today).toBe(true);
     expect(JSON.stringify(await send({ pasteZone: drawn([[beside, NEIGHBOUR]], nothing, nothing).pasteZone })) === today).toBe(true);
-  }, 60_000);
+  }, LIMIT_MS);
 
   it.each([
     [0.4, 60, 10, 0], [0.4, 75, 10, 0], [0.4, 90, 10, 0], [0.5, 120, 10, 0], [0.35, 120, 10, 0.5],
@@ -362,11 +365,11 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
     const { shadow, out, asToday } = await shadowLeft();
     expect(shadow).toBeGreaterThan(2000);
     expect({ out, asToday }).toEqual({ out: 0, asToday: false });
-  }, 60_000);
+  }, LIMIT_MS);
 
   it.each([[0.06, 40, 10], [0.1, 40, 10], [0.4, 90, 10], [0.4, 30, 80]])('sends the older request rather than cut a shadow nobody measured: %f dark, %i px long, %i px rim', async (strength, length, soft) => {
     expect((await drawn([], nothing, target, below(strength, length, soft), false).shadowLeft()).asToday).toBe(true);
-  }, 60_000);
+  }, LIMIT_MS);
 
   it('keeps a neighbour out while it covers the shadow, and sends the older request for a dark piece lying apart', async () => {
     const shaded = drawn([[beside, NEIGHBOUR]], nothing, target, below(0.4, 90));
@@ -374,25 +377,25 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
     expect((await under(await shaded.send({ pasteZone: shaded.pasteZone }))).neighbour).toEqual({ pixels: 130 * 136, white: 0 });
     const apart = drawn([[box(920, 1064, 1080, 1100), [80, 72, 60]]]);
     expect(JSON.stringify(await apart.send({ pasteZone: apart.pasteZone })) === JSON.stringify(await apart.send({}))).toBe(true);
-  }, 60_000);
+  }, LIMIT_MS);
 
   const wood = (x: number, y: number) => 20 * Math.sin(y / 37) + 10 * Math.sin(y / 3 + Math.sin(x / 41) * 2), boards = (x: number) => Math.floor(x / 60) % 2 ? 9 : -9;
   it.each([['wood', wood, 0.06], ['wood', wood, 0.08], ['boards', boards, 0.1]] as const)('does not cut an unmeasured shadow on $0, $2 dark', async (_name, relief, strength) => {
     expect(await drawn([], nothing, target, below(strength, 40, 10), false, size, relief).shadowLeft()).toMatchObject({ out: 0, asToday: true });
-  }, 60_000);
+  }, LIMIT_MS);
   it.each([['wood', wood, 0.08], ['boards', boards, 0.1]] as const)('covers the same shadow when measured, or sends the older request, on %s', async (_name, relief, strength) => {
     expect(await drawn([], nothing, target, below(strength, 40, 10), true, size, relief).shadowLeft()).toMatchObject({ out: 0 });
-  }, 60_000);
+  }, LIMIT_MS);
   it.each([[25, 0.1], [25, 0.12], [35, 0.1]])('keeps the older request for a faint shadow apart from the target, %i px below it, %f dark', async (gap, strength) => {
     const on = box(920, 1040 + gap, 1080, 1070 + gap);
     const { shadow, out, asToday } = await drawn([], nothing, target, (x, y) => on(x, y) ? strength : 0, false).shadowLeft();
     expect(shadow).toBe(4800);
     expect(asToday ? 0 : out).toBe(0);
-  }, 60_000);
+  }, LIMIT_MS);
   it('keeps the older request for a 6 px cord the outline missed, 45 px long, inside the write area', async () => {
     const { out, asToday } = await drawn([], nothing, target, (x, y) => box(996, 1040, 1002, 1085)(x, y) ? 0.6 : 0, false).shadowLeft();
     expect(asToday ? 0 : out).toBe(0);
-  }, 60_000);
+  }, LIMIT_MS);
 
   it('labels a measured shadow so that a worker from before the label reads it as part of the write area', () => {
     expect(PASTE_ZONE_SHADOW).toBe(PASTE_ZONE.write | PASTE_ZONE.follow);
@@ -409,7 +412,7 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
     expect(tagged(body!)).toBe(false);
     expect(result!.measurements.hardMaskTight).toBe(0);
     expect(result!.measurements.regionalHardMask).toBeUndefined();
-  }, 60_000);
+  }, LIMIT_MS);
 
   const stripes = (x: number) => Math.floor(x / 24) % 2 ? 12 : -12, flat = () => 0;
   it.each([
@@ -421,7 +424,7 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
     expect(older).toMatchObject({ refused: null, tight: 0 });
     expect(now).toMatchObject({ refused: null, tight });
     expect(now.sentMask === older.sentMask).toBe(tight === 0);
-  }, 60_000);
+  }, LIMIT_MS);
 });
 
 describe('an object that touches the target (touchingObjects)', () => {

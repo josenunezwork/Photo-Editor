@@ -22,7 +22,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { documentWithPutOn, drawPutOn, effectOfPutOn, loadFontsOf, type PutOnEffect } from '@/ui/dialogs/putOnPhoto';
+import { documentWithPutOn, drawPutOn, effectOfPutOn, isPrice, loadFontsOf, type PutOnEffect } from '@/ui/dialogs/putOnPhoto';
 import { recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
 import { photosByReason } from '@/ui/projects/photosByReason';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
@@ -283,15 +283,29 @@ export async function editPhotos(run: PhotosEditRun, createOffscreen: () => Prom
     notes: photosByReason(inOrder(said).flatMap(({ notes, title }) => [...notes].map((reason) => ({ title, reason })))) };
 }
 
-/** By photo, what `putOn` would take away or cover there, read from the stored layers without a pixel. A linked file has none the app could read this fast. */
-export async function effectsOfPutOn(photos: readonly LibraryDocumentRef[], putOn: readonly PutOnPhoto[]): Promise<ReadonlyMap<string, PutOnEffect>> {
-  if (putOn.length === 0) return new Map();
-  const stored = photos.flatMap(({ id, source }) => (source.kind === 'snapshot' ? [{ id, tiles: source.tileDocumentId }] : []));
-  const [headers] = await Promise.all([loadProjectDocumentSnapshotHeaders(stored.map(({ tiles }) => tiles)), loadFontsOf(putOn)]);
-  return new Map(stored.flatMap(({ id, tiles }) => {
-    const document = headers.get(tiles)?.document;
-    return document ? [[id, effectOfPutOn(document, putOn)] as const] : [];
-  }));
+/** Why nobody can say before the run what happens to the things on a photo. */
+export type NotLookedAt = 'unread' | 'linked' | 'linked-price';
+
+/**
+ * By photo, what `putOn` would take away or cover there, read from the stored layers without a pixel. A linked file is too
+ * slow to read for that, and only one with layers can hold something that goes. A price in a Photoshop file may be a
+ * picture, which stays.
+ */
+export async function effectsOfPutOn(photos: readonly LibraryDocumentRef[], putOn: readonly PutOnPhoto[]): Promise<ReadonlyMap<string, PutOnEffect | NotLookedAt>> {
+  const found = new Map<string, PutOnEffect | NotLookedAt>();
+  if (putOn.length === 0) return found;
+  const tiles = photos.flatMap(({ source }) => (source.kind === 'snapshot' ? [source.tileDocumentId] : []));
+  const headers = await Promise.all([loadProjectDocumentSnapshotHeaders(tiles), loadFontsOf(putOn)]).then(([read]) => read, () => null);
+  for (const { id, layerCount, source } of photos) {
+    if (source.kind === 'snapshot') {
+      const document = headers?.get(source.tileDocumentId)?.document;
+      found.set(id, 'unread');
+      try { if (document) found.set(id, effectOfPutOn(document, putOn)); } catch { /* It stays unread, and the window says so. */ }
+    } else if (layerCount > 1) {
+      found.set(id, putOn.some(isPrice) ? 'linked-price' : 'linked');
+    }
+  }
+  return found;
 }
 
 /** Gives the copied adjustments, and what was put on the photo they come from, to photos. */

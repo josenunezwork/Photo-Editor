@@ -46,10 +46,10 @@ editor action. It now has this one exception, and no other:
 - **Still never:** a saved Method, a recorded automation, a job on a schedule, the watched folder, an agent or an MCP tool.
   They have no way to a set's Send, and none may be given one without a decision of its own.
 
-**The rule's test cannot see this on a Mac.** `desktopNativeSegmentation.test.ts` looks for callers with `git grep -E` and `\b`,
-and Apple's git (2.54.0, Apple Git-157) finds nothing with `\b`: `git grep -E '\bnativeSegment\b'` has 0 files where `-w` has 4.
-So it passes there whatever is added. Where git does know `\b` it will stop at `samCutFinder.ts`, and rightly: that file is the
-one new row for its list. The test was left as it is; whoever mends its search adds that row and names this amendment.
+**The rule's test** (`desktopNativeSegmentation.test.ts`) lists every file that is let in, by its record, and fails on one more or
+one less. Under this record stand `samCutFinder.ts` and the set's run, because whoever imports that file has the model. Until 31
+December 2026 it looked for callers with `git grep -E` and `\b`, which Apple's git does not know: on a Mac it found nothing and
+passed whatever was added.
 
 ## Turned down
 - **The set's own cut as a second opinion.** Two ways to cut are two places to mend. It stays only where it is asked for by

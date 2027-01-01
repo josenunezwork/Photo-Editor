@@ -17,6 +17,7 @@ import type { Counts, Hands } from './askHands';
 import { keepAs } from './askKeepAs';
 import { KEY_PLACE, RELAY_KEY, withoutKeys } from './askKey';
 import { mendOne } from './askMendOne';
+import { paidByHere } from './askSignIn';
 import { priceOf } from './askWish';
 import { Sentence, type Asked } from './askWords';
 
@@ -39,7 +40,8 @@ export function carryOutHere(asked: Exclude<Asked, { is: 'way' | 'help' }>, key:
     openBox: openAskBox, macTools, deskTools: async (masks) => deskTools(masks, await finderByWordsHere()),
     savedWay: () => wayOf(readAskWay(appFolder())),
     wayTrouble: (way) => (way === 'key' && !key ? troubleText('no-key', price) : way === 'plan' && !hasCommand() ? troubleText('no-command', price) : null),
-    askerFor: (way, mostUsd, desk, effort) => (way === 'key' ? keyAsker(key!, mostUsd, keyDeps(process.env), desk, effort) : planAsker(desk, effort)),
+    paidBy: paidByHere,
+    askerFor: (way, mostUsd, desk, paidBy, effort) => (way === 'key' ? keyAsker(key!, mostUsd, keyDeps(process.env), desk, effort) : planAsker(desk, paidBy, effort)),
     relayAsker: (address, mostUsd, desk, effort) => keyAsker(RELAY_KEY, mostUsd, keyDeps({ GIMPSHOP_CLAUDE_API: address }), desk, effort),
     today: () => new Date().toISOString().slice(0, 10),
     openPage: (address) => { spawn('open', [address], { stdio: 'ignore', detached: true }).on('error', () => undefined).unref(); },

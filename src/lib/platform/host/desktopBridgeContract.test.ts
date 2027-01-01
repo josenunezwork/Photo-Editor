@@ -43,6 +43,13 @@ describe('accounts channels', () => {
     }
   });
 
+  it('says what pays only for a claude that is signed in, and only when asked', () => {
+    const of = (more: object) => ({ clis: [{ id: 'claude', installed: true, signedIn: 'yes', ...more }] });
+    expect([request('accounts.list', { signIns: true }), request('accounts.list', { signIns: false }), request('accounts.list', { plans: true })]).toEqual([true, false, false]);
+    expect(parseResponse('accounts.list', { ok: true, value: of({ paidBy: 'plan' }) })).toEqual({ ok: true, value: of({ paidBy: 'plan' }) });
+    expect([of({ paidBy: 'billed' }), of({ paidBy: 'max' }), of({ paidBy: 'plan', signedIn: 'no' }), of({ paidBy: 'plan', id: 'codex' })].map(one => reply('accounts.list', one))).toEqual([true, false, false, false]);
+  });
+
   it('accounts.signIn takes one closed id and answers nothing', () => {
     expect(request('accounts.signIn', { id: 'gemini' })).toBe(true);
     for (const bad of [{}, { id: 'cursor' }, { id: 'gemini', args: [] }, { id: 1 }, null]) expect(request('accounts.signIn', bad)).toBe(false);

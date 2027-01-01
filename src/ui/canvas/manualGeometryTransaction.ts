@@ -11,7 +11,7 @@ import { publishPointMove } from '@/lib/document/canvasPointMoves';
 import { prepareSavedSelectionMove } from '@/lib/selection/savedSelectionMoveWorker';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { selectionRetainedBytes } from '@/model/Selection';
-import { useEditorStore, type DocumentCommitWitness, type DocumentIsolationToken, type LayerResourceBridge } from '@/state/editorStore';
+import { flushPendingRasterCommit, useEditorStore, type DocumentCommitWitness, type DocumentIsolationToken, type LayerResourceBridge } from '@/state/editorStore';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { prepareScaledGeometryTextLayers, textRedrawAbilities } from '@/state/sourceLayerPixels';
 import { scaleDocumentGeometryText } from '@/state/textUniformScale';
@@ -93,6 +93,7 @@ export async function executeCheckedGeometry({
     showToast(geometryEditRendererUnavailableMessage, 'error');
     return;
   }
+  flushPendingRasterCommit(); // A stroke just let go: the check below must see it, not the lock that follows.
   const prepared = withGeometryCompanion(useEditorStore.getState(), companion);
   if (prepared.document !== beforeDocument || prepared.history !== initial.history || prepared.resourceBridge !== bridge
     || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {

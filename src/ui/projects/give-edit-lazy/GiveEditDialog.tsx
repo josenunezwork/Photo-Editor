@@ -16,13 +16,16 @@ import { Checkbox, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS, DIALOG_WIDTH_LG } from '@/ui/primitives/dialogLayout';
 import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { isProjectShopReadyRunning, SHOP_READY_RUNNING_REFUSAL, subscribeProjectShopReady } from '@/ui/projects/shop-ready-lazy/shopReadyRunState';
-import type { PutOnEffect } from '@/ui/dialogs/putOnPhoto';
-import { photosByReason } from '@/ui/projects/photosByReason';
+import { NAMES_SHOWN, photosByReason } from '@/ui/projects/photosByReason';
 import { giveEditToPhotos, photoRefusal, effectsOfPutOn } from './giveEdit';
 import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
 import { forgetGivenEdit, rememberGivenEdit } from './givenEdits';
 import { PhotoChoice } from './PhotoChoice';
 import { tellPhotosEdited } from './tellPhotosEdited';
+
+const NOT_LOOKED_AT = ['unread', 'linked-price', 'linked'] as const;
+const PUT_ON_KINDS = ['goes', 'covered', 'partly'] as const;
+const WARNINGS_SHOWN = 2;
 
 function toggled<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
   const next = new Set(set);
@@ -53,19 +56,25 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
   const items = copied.items.filter((item) => (item.bound === null ? !left.has(adjustmentPartOf(item.node.type)) : added.has(item)));
   const putOn = (copied.putOn ?? []).filter((thing) => !leftOn.has(thing));
   /** By photo, what goes or gets covered if the edit is given; null until the photos were looked at. */
-  const [effects, setEffects] = useState<ReadonlyMap<string, PutOnEffect> | null>(copied.putOn?.length ? null : new Map());
+  const [effects, setEffects] = useState<Awaited<ReturnType<typeof effectsOfPutOn>> | null>(copied.putOn?.length ? null : new Map());
   useEffect(() => {
     let isLatest = true;
-    const chosen = (copied.putOn ?? []).filter((thing) => !leftOn.has(thing));
-    // What cannot be read here is named in the result.
-    void effectsOfPutOn(rows.filter(({ refusal }) => !refusal).map(({ photo }) => photo), chosen).catch(() => new Map<string, PutOnEffect>())
-      .then((found) => { if (isLatest) setEffects(found); });
+    const wanted = (copied.putOn ?? []).filter((thing) => !leftOn.has(thing));
+    void effectsOfPutOn(rows.filter(({ refusal }) => !refusal).map(({ photo }) => photo), wanted).then((found) => { if (isLatest) setEffects(found); });
     return () => { isLatest = false; };
   }, [copied.putOn, leftOn, rows]);
-  const warnings = photosByReason(rows.flatMap(({ photo: { id, title } }) => {
-    const effect = ticked.has(id) ? effects?.get(id) : undefined;
-    return effect ? COPY.putOnWill(effect).map((reason) => ({ title, reason })) : [];
-  }));
+  const [isAllShown, setAllShown] = useState(false);
+  const chosen = rows.filter(({ photo }) => ticked.has(photo.id)).map(({ photo }) => photo);
+  // What nobody could look at comes first: the other lines must not read as if they were all.
+  const warned = [...NOT_LOOKED_AT.flatMap((why) => chosen.filter(({ id }) => effects?.get(id) === why).map(({ title }) => ({ title, reason: COPY.notLookedAt[why] }))),
+    ...PUT_ON_KINDS.flatMap((kind) => chosen.flatMap(({ id, title }) => {
+      const effect = effects?.get(id);
+      return effect && typeof effect === 'object' ? effect[kind].map((name) => ({ title, reason: COPY.putOnWill[kind](name) })) : [];
+    }))];
+  const reasons = [...new Set(warned.map(({ reason }) => reason))];
+  const isMoreToShow = reasons.length > WARNINGS_SHOWN || reasons.some((reason) => warned.filter((one) => one.reason === reason).length > NAMES_SHOWN);
+  const warnings = isAllShown && isMoreToShow ? reasons.map((reason) => `${warned.filter((one) => one.reason === reason).map(({ title }) => title).join(', ')}: ${reason}`)
+    : photosByReason(warned).slice(0, WARNINGS_SHOWN);
   const shopReadyRunning = useSyncExternalStore(
     subscribeProjectShopReady,
     useCallback(() => isProjectShopReadyRunning(project.id), [project.id]),
@@ -81,13 +90,12 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
     if (refusal || !actions || run || isProjectShopReadyRunning(project.id)) return;
     const abort = new AbortController();
     const at = Date.now();
-    const chosen = rows.filter(({ photo }) => ticked.has(photo.id)).map(({ photo }) => photo.id);
     setRun({ abort, all: chosen.length, done: 0, isStopping: false, refused: 0 });
     // On the project page the cards change one by one, and the photos passing through the editor stay out of sight.
     const target = { section: 'projects', projectId: project.id } as const;
     await (actions.leaveEditorForProjectHub?.(target) ?? openProjectHub(target));
     try {
-      const result = await giveEditToPhotos({ project, photoIds: chosen, items, putOn, actions, signal: abort.signal,
+      const result = await giveEditToPhotos({ project, photoIds: chosen.map(({ id }) => id), items, putOn, actions, signal: abort.signal,
         onDone: (done, refused) => setRun((current) => current && { ...current, done, refused }) });
       if (result.given.length > 0) rememberGivenEdit({ projectId: project.id, createdAt: project.createdAt, at, fromPhotoId, photoName: copied.photoName, items, putOn, toldUpTo: at });
       // Taken back, the edit is not the project's any more, and a later photo is not offered it.
@@ -148,7 +156,11 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
                 onChange={() => setLeftOn((current) => toggled(current, thing))} />
             ))}
             {copied.putOn?.length ? <p className="col-span-2 pt-1 text-[11px] leading-4 text-secondary">{COPY.putOnPlace}</p> : null}
-            <div aria-live="polite" className="col-span-2 text-[11px] leading-4 text-primary">{warnings.map((line) => <p className="pt-1" key={line}>{line}.</p>)}</div>
+            <div aria-live="polite" className="col-span-2 text-[11px] leading-4 text-primary">{warnings.map((line) => <p className="pt-1 [overflow-wrap:anywhere]" key={line}>{line}.</p>)}</div>
+            {isMoreToShow ? (
+              <button aria-expanded={isAllShown} className="btn btn-ghost focus-ring mo-press col-span-2 -ml-2 h-7 justify-self-start rounded px-2 text-[12px] text-secondary hover:bg-button-fill hover:text-primary"
+                onClick={() => setAllShown(!isAllShown)} type="button">{isAllShown ? COPY.showFewer : COPY.showAll(warned.length)}</button>
+            ) : null}
             {copied.staysOnPhoto?.length ? <p className="col-span-2 pt-1 text-[11px] leading-4 text-secondary">{COPY.staysHere(copied.staysOnPhoto)}.</p> : null}
             {copied.leftBehind ? <p className="col-span-2 pt-1 text-[11px] leading-4 text-secondary">{fittedLeftOutText(copied.leftBehind)}.</p> : null}
           </fieldset>

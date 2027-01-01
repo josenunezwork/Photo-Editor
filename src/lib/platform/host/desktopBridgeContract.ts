@@ -257,6 +257,8 @@ export interface DesktopAiRunRequest {
 export const DESKTOP_ACCOUNT_CLIS = Object.freeze(['claude', 'codex', 'gemini', 'agy'] as const);
 export type DesktopAccountCliId = (typeof DESKTOP_ACCOUNT_CLIS)[number];
 export const DESKTOP_ACCOUNT_SIGNED_IN = Object.freeze(['yes', 'no', 'unknown'] as const);
+/** What a sign-in is paid by: a plan, or an account that is billed by use. */
+export const DESKTOP_ACCOUNT_PAID_BY = Object.freeze(['plan', 'billed'] as const);
 export interface DesktopAccountCli {
   readonly id: DesktopAccountCliId;
   readonly installed: boolean;
@@ -267,9 +269,12 @@ export interface DesktopAccountCli {
    * folder, link or file on the way to it. The home folder is written `~`. Absent from an older shell.
    */
   readonly refusedAt?: string;
+  /** Only for claude, signed in, and only to a page that asks (`signIns`): a Claude plan, or an account that is billed by use. Absent: it did not say. */
+  readonly paidBy?: (typeof DESKTOP_ACCOUNT_PAID_BY)[number];
 }
 /** `refusals` asks for `refusedAt`, which an older page could not read. An older shell answers `bad-request` to it: ask again with `{}`. */
-export interface DesktopAccountListRequest { readonly refusals?: true }
+/** `signIns` asks for claude alone, looked up anew, with `paidBy`. An older shell refuses it, too: then nobody knows. */
+export interface DesktopAccountListRequest { readonly refusals?: true; readonly signIns?: true }
 export interface DesktopAccountList { readonly clis: readonly DesktopAccountCli[] }
 /** Outcome of a $0 key test; never carries the key or the provider's message. */
 export const DESKTOP_KEY_TEST_RESULTS = Object.freeze(['ok', 'rejected', 'rate-limited', 'unreachable', 'failed'] as const);
@@ -591,10 +596,11 @@ export function isRefusedAt(value: unknown): value is string {
 }
 
 function isAccountCli(value: unknown): value is DesktopAccountCli {
-  return hasExactKeys(value, ['id', 'installed', 'signedIn'], ['version', 'refusedAt']) && isOneOf(DESKTOP_ACCOUNT_CLIS, value.id)
+  return hasExactKeys(value, ['id', 'installed', 'signedIn'], ['version', 'refusedAt', 'paidBy']) && isOneOf(DESKTOP_ACCOUNT_CLIS, value.id)
     && typeof value.installed === 'boolean' && isOneOf(DESKTOP_ACCOUNT_SIGNED_IN, value.signedIn)
     && (!hasKey(value, 'version') || (typeof value.version === 'string' && ACCOUNT_VERSION.test(value.version)))
     && (!hasKey(value, 'refusedAt') || (value.installed === false && isRefusedAt(value.refusedAt)))
+    && (!hasKey(value, 'paidBy') || (value.id === 'claude' && value.signedIn === 'yes' && isOneOf(DESKTOP_ACCOUNT_PAID_BY, value.paidBy)))
     // A CLI that is not installed cannot be signed in, and has no version to report.
     && (value.installed === true || (value.signedIn !== 'yes' && !hasKey(value, 'version')));
 }
@@ -642,12 +648,13 @@ const accountList: Parse<DesktopAccountList> = input => {
       ...(cli.version === undefined ? {} : { version: cli.version }),
       signedIn: cli.signedIn,
       ...(cli.refusedAt === undefined ? {} : { refusedAt: cli.refusedAt }),
+      ...(cli.paidBy === undefined ? {} : { paidBy: cli.paidBy }),
     })),
   };
 };
 
 const accountListRequest: Parse<DesktopAccountListRequest> = input => (
-  !hasExactKeys(input, [], ['refusals']) || (hasKey(input, 'refusals') && input.refusals !== true) ? undefined : hasKey(input, 'refusals') ? { refusals: true } : {}
+  !hasExactKeys(input, [], ['refusals', 'signIns']) || Object.values(input).some(one => one !== true) ? undefined : { ...(hasKey(input, 'refusals') ? { refusals: true as const } : {}), ...(hasKey(input, 'signIns') ? { signIns: true as const } : {}) }
 );
 
 const engineSetup: Parse<DesktopEngineSetup> = input => {

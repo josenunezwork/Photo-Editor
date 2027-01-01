@@ -13,6 +13,9 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeminiFullFrameImageService, createGeminiRoutedImageService, GEMINI_IMAGE_LITE_MODEL } from './geminiImageService';
 import { createOpenAIImageService } from './openAIImageService';
+import { cpuBudgetMs } from '@/test/cpuBudget';
+
+const LIMIT_MS = cpuBudgetMs(120_000);
 
 const signal = new AbortController().signal;
 type Picture = { width: number; height: number; data: Uint8Array };
@@ -135,7 +138,7 @@ describe('a marked area: the share of the photo that leaves decides whether the 
     }
     if (name === 'openai' || cap === CAPS[1] || canvas) expect(seen.asked).toBeGreaterThan(0);
     expect(seen.crop).toBeGreaterThan(0);
-  }, 120_000);
+  }, LIMIT_MS);
 
   it('sends a smaller crop, unasked, where the usual window shows nearly the whole photo', async () => {
     for (const [name, size, mark, canvas] of [
@@ -147,7 +150,7 @@ describe('a marked area: the share of the photo that leaves decides whether the 
       expect(marked.shown, marked.label).toBeLessThan(0.9);
       expect({ sent: marked.sent, asked: marked.asked }).toEqual({ sent: 1, asked: false });
     }
-  });
+  }, LIMIT_MS);
 });
 
 describe('the same rule through a whole turn', () => {
@@ -189,7 +192,7 @@ describe('the same rule through a whole turn', () => {
     const nearlyAll = await extendAndRemove(name, 0.85);
     expect(nearlyAll).toMatchObject({ asked: true, before: 0, framed: true });
     expect(nearlyAll.shown).toBeGreaterThan(0.86);
-  }, 120_000);
+  }, LIMIT_MS);
 });
 
 describe('no marked area', () => {
@@ -204,5 +207,5 @@ describe('no marked area', () => {
       for (const { width, height, data } of pictures) digest.update(`${width}x${height}`).update(data);
     }
     expect(digest.digest('hex').slice(0, 16)).toBe(MAIN[name]);
-  }, 120_000);
+  }, LIMIT_MS);
 });
