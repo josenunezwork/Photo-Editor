@@ -136,6 +136,16 @@ class CutShadow(unittest.TestCase):
             with self.subTest(size):
                 self.assertTrue(check.cut_shadow(np.full((*size, 4), 200, np.uint8)).ok)
 
+    def test_a_thin_picture_breaks_no_look_at_a_result(self):
+        for size in ((1, 4000), (4000, 1), (3, 20000)):
+            photo = np.full((*size, 4), 255, np.uint8)
+            result = photo.copy()
+            result[size[0] // 2, size[1] // 2, :3] = 40
+            seen = glance.Seen(result, {'photo.png': photo}, 'photo.png', (result != photo).any(2), [], 1)
+            for table in (glance.CHECKS, glance.SIGNS):
+                with self.subTest(size, signs=table is glance.SIGNS):
+                    self.assertEqual(glance._checked(table, seen)[1], [])
+
     def test_a_larger_picture_needs_no_more_memory(self):
         def room(k):
             img = np.repeat(np.repeat(cropped(), k, 0), k, 1)

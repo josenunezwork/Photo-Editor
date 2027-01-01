@@ -90,7 +90,7 @@ def _is_flat(img, mask):
 def _small(img):
     height, width = img.shape[:2]
     by = min(1, LONG / max(height, width))
-    return img if by == 1 else cv2.resize(img, (round(width * by), round(height * by)), interpolation=cv2.INTER_AREA)
+    return img if by == 1 else cv2.resize(img, (max(1, round(width * by)), max(1, round(height * by))), interpolation=cv2.INTER_AREA)
 
 
 def _marks_in(flat):
