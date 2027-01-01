@@ -13,7 +13,7 @@ VISIBLE, WORTH, WIPED_PART = 8, 150, 0.03
 LIKE_GROUND, RUNS_ON = 24, 0.6
 BORDER, FREE = 24, 200
 NEAR, KEPT, FLAT, LEAST = 16, 3, 6, 0.0004
-PATCH, PATCH_LEAST, TONES, ROUNDED, ENDS, MOST_PIECES = 45, 0.0015, 16, 3, 25, 8
+PATCH, PATCH_LEAST, TONES, ROUNDED, ENDS, MOST_PIECES = 45, 0.0015, 16, 3, (25, 45), 8
 FOOT_EDGE, FOOT, ASIDE = 400, 0.05, 0.15
 
 
@@ -103,7 +103,8 @@ def _patch(a, b, deep, count, keeps_color):
             break
         patch = pieces.labels == 1 + int(most)
         around = patch.astype(np.uint8)
-        if np.median(step[cv2.dilate(around, np.ones((5, 5), np.uint8)) > cv2.erode(around, kernel)]) > ENDS:
+        # Where it is nearly of the color of the thing only a part of its edge is found.
+        if (np.percentile(step[cv2.dilate(around, np.ones((5, 5), np.uint8)) > cv2.erode(around, kernel)], (50, 75)) > ENDS).any():
             return patch
     return None
 
