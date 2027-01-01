@@ -7,8 +7,9 @@ It adds to [a wish in one go](draft-pyonego.md).
 
 **What may now happen.**
 - `goTwice` (`desktop/scripts/pydesk/twoTries.ts`) takes what `goInOneGo` takes. Two programs are written, run and checked, each in its own folder.
-- They run at once only while this Mac has the memory free for both and a reserve beside them, and macOS tells of no pressure (`tryMemory.ts`). What is built in decides nothing. Else they run one after the other. Where pressure rises while both run, the second is halted and done after the first, with the program it was given already. Where pressure is critical, it is left out.
-- Each try has the 20 minutes that one alone has. What is done is handed over, whatever happens to the other, and the person is told.
+- They run at once only while this Mac has the memory free for both and a reserve beside them, and macOS tells of no pressure (`tryMemory.ts`). What is built in decides nothing. Else they run one after the other.
+- Memory is read every 2 seconds while both run. Where pressure rises, the second is halted: its Pythons are ended at once, whatever their cell is at (`endPythons.ts`), and it is done after the first, with the program it was given already. A second that has its result keeps it: only its program goes, and nothing more of it is mended. Where pressure is critical, one without a result is left out.
+- Each try has the 20 minutes that one alone has, so both and the look take at most 45. The person reads that before the yes, and again when the second is put behind the first. What is done is handed over, whatever happens to the other.
 - Then the model that writes looks at both results next to each other, against the wish, in both orders (`betterResult.ts`). It is shown both whole, what code counts of each (files, layers, sizes, free room, what is cut off), and up to six places where the two differ most, enlarged beside the same place of the given photo.
   `desktop/python/two_results.py` makes these views in a desk of its own, in which no program of a model runs. Names of layers and files reach the look as somebody's words, not as facts.
 - Where both looks agree, that one is kept. Where they do not, the one with fewer faults in both looks; where that tells nothing, the one that nothing was found against.
@@ -41,7 +42,7 @@ By kind, Opus took the right one over the wrong one in 13 of 13, over the nearly
 | The same page again | 219 | 166 | 28 | 55 |
 | A repaired photo in a frame | 165 | 261 | 8 | 56 |
 
-One try held up to 9 or 10 GB with the app's own tools, 7.4 GB of it in its Pythons. Two at once were reckoned, not run.
+One try held up to 9 or 10 GB with the app's own tools, 7.4 GB of it in its Pythons: it is counted as 8, 6,000 MB for its program and the rest for the desk that measures its result. Two at once were reckoned, not run.
 
 **What it does not see.** Where each result has one small fault of another kind, it weighs them otherwise than the judges did: one common ground against a cast left on it, words beside a thing against a margin that is too narrow, a jagged rim against a damaged buckle. The judges called most of these unsure themselves.
 

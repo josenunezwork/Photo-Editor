@@ -2,7 +2,7 @@
  * One wish done by two programs that know nothing of each other. A look at both results (betterResult.ts) says which is the better one: that one is handed
  * over, and the other is kept beside it for a person to see. Both run at once only while this Mac has the memory for it.
  */
-import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -11,9 +11,10 @@ import { durationText } from '@/lib/shell/timeFormat';
 import { chooseBetter, type Choice, type Which } from './betterResult';
 import { callDigest, pictureDigest } from './deskStore';
 import type { DeskAnswer, DeskPicture, DeskTools } from './deskToolsPort';
+import { endPythonsIn } from './endPythons';
 import { goInOneGo, type GoRecord, type OneGoAsk, type OneGoEnd } from './oneGo';
 import type { AskModel, Question } from './resultEye';
-import { mayTrySideBySide, readMacMemory, type MacMemory } from './tryMemory';
+import { mayTrySideBySide, readMacMemory, type MacMemory, type RunningDesk } from './tryMemory';
 
 /** What this Mac has free, and what macOS says of it. */
 export type Room = Pick<MacMemory, 'freeBytes' | 'level' | 'totalBytes'>;
@@ -39,14 +40,19 @@ export class TriesLate extends Error {}
 /** `lost`: why nothing came back from a try. */
 interface Tried { readonly ran: OneTry | null; readonly lost: 'broke off' | 'late' | 'halted' | 'left out' | null; readonly error: unknown }
 
-const NAMES = ['first', 'second'] as const, TRY_MS = 20 * 60_000, LOOK_MS = 5 * 60_000;
-/** The most that the Pythons of one try held at once, on a printed page of 300 dpi with a layered file, rounded up. */
-const TRY_BYTES = 8 * 2 ** 30;
+const NAMES = ['first', 'second'] as const, TRY_MS = 20 * 60_000, LOOK_MS = 5 * 60_000, END_AGAIN_MS = 100;
+const MB = 2 ** 20;
+/** One try counts as 8 GB. Its Pythons held up to 7.4 GB at once, on a printed page of 300 dpi with a layered file: its program may take 6,000 MB (the desk's own limit), and the rest is for the desk that measures and shows its result. */
+const PROGRAM_BYTES = 6000 * MB, MEASURER: RunningDesk = { budgetBytes: 2192 * MB, heldBytes: 0, isWish: true };
+/** Whether both tries have room at once on this Mac as it is now. */
+export const hasRoomForTwo = (room: Room): boolean => mayTrySideBySide({ ...room, budgetBytes: PROGRAM_BYTES, running: [MEASURER, MEASURER] });
+/** Both one after the other, with the look at both. */
+const MOST_SAID = `at most ${durationText(2 * TRY_MS + LOOK_MS)} in all`;
 
 /** For the person, before the yes: what two tries use, and about how much longer they take on this Mac as it is now. */
 export async function twiceNotice(read: () => Promise<Room> = readMacMemory): Promise<string> {
-  const isSideBySide = mayTrySideBySide({ ...await read(), budgetBytes: TRY_BYTES });
-  return `Two programs are written for your wish, and the better result is kept: that uses your plan about twice. ${isSideBySide ? 'They run side by side, which takes about a minute longer than one.' : 'This Mac has too little memory free for both at once, so they run one after the other, which takes about twice as long as one.'}`;
+  const isSideBySide = hasRoomForTwo(await read());
+  return `Two programs are written for your wish, and the better result is kept: that uses your plan about twice. ${isSideBySide ? 'They run side by side, which takes about a minute longer than one. Should memory get short meanwhile, the second waits for the first, and it takes about twice as long as one,' : 'This Mac has too little memory free for both at once, so they run one after the other, which takes about twice as long as one,'} ${MOST_SAID}.`;
 }
 
 /** Both tries and the look after them want the same cut-outs, often at the same moment: each is made once. */
@@ -78,12 +84,15 @@ function keptAnswers(ask: AskModel): { readonly keep: AskModel; readonly again: 
 export async function goTwice({ late = () => AbortSignal.timeout(TRY_MS), now = Date.now, onStep = () => undefined, readEveryMs = 2000, readMemory = readMacMemory, tools: own, ...asked }: TwoTriesAsk): Promise<TwoTries> {
   const { folder, signal } = asked, tools = madeOnce(own), from = now(), at = (name: string): string => join(folder, name), took: [number, number] = [0, 0], answers = keptAnswers(asked.ask);
   const goOnce = async (n: Which, ask: AskModel, halt?: AbortSignal): Promise<Tried> => {
-    const mine = at(NAMES[n]), start = now(), time = late();
+    const mine = at(NAMES[n]), start = now(), time = late(), until = AbortSignal.any([signal, time, ...(halt ? [halt] : [])]);
+    let isOver = false;
+    // Its memory is wanted now. The run itself sees the end only between two cells, and until then it may start a Python anew.
+    until.addEventListener('abort', () => { void (async () => { while (!isOver) { await endPythonsIn(mine); await wait(END_AGAIN_MS); } })(); }, { once: true });
     try {
       await mkdir(mine, { recursive: true });
-      const ran = await goInOneGo({ ...asked, ask, tools, folder: mine, signal: AbortSignal.any([signal, time, ...(halt ? [halt] : [])]), onStep: (step) => { if (!halt?.aborted) onStep(`Try ${n + 1}: ${step}`); } });
+      const ran = await goInOneGo({ ...asked, ask, tools, folder: mine, signal: until, onStep: (step) => { if (!halt?.aborted) onStep(`Try ${n + 1}: ${step}`); } });
       return { ran: { folder: mine, ...ran }, lost: null, error: null };
-    } catch (error) { return { ran: null, lost: halt?.aborted ? 'halted' : time.aborted ? 'late' : 'broke off', error }; } finally { took[n] = now() - start; }
+    } catch (error) { return { ran: null, lost: halt?.aborted ? 'halted' : time.aborted ? 'late' : 'broke off', error }; } finally { isOver = true; took[n] = now() - start; }
   };
   const goSecond = async (first: Tried, ask: AskModel): Promise<Tried> => {
     signal.throwIfAborted();
@@ -92,15 +101,23 @@ export async function goTwice({ late = () => AbortSignal.timeout(TRY_MS), now = 
     return goOnce(1, ask);
   };
   const goBoth = async (): Promise<readonly [Tried, Tried]> => {
-    if (!mayTrySideBySide({ ...await readMemory(), budgetBytes: TRY_BYTES })) { const first = await goOnce(0, asked.ask); return [first, await goSecond(first, asked.ask)]; }
-    const halt = new AbortController(), over = new AbortController(), running = [goOnce(0, asked.ask), goOnce(1, answers.keep, halt.signal)] as const;
+    if (!hasRoomForTwo(await readMemory())) { const first = await goOnce(0, asked.ask); return [first, await goSecond(first, asked.ask)]; }
+    const mine = at(NAMES[1]), halt = new AbortController(), over = new AbortController();
+    let isShort = false;
+    // Without a writer a result that is there is handed over as it is, with what was found against it.
+    const askSecond: AskModel = (question, stop) => (isShort && question.to === 'writer' ? Promise.reject(new Error('This Mac is short of memory, so nothing more is mended.')) : answers.keep(question, stop));
+    const running = [goOnce(0, asked.ask), goOnce(1, askSecond, halt.signal)] as const;
     const watch = async (): Promise<void> => {
       while (!over.signal.aborted) {
         await wait(readEveryMs, undefined, { signal: over.signal }).catch(() => undefined);
-        if (over.signal.aborted || (await readMemory()).level === 'normal') continue;
-        onStep('This Mac is short of memory. The second try waits until the first is done.');
-        halt.abort();
-        return;
+        if (over.signal.aborted) return;
+        const { level } = await readMemory();
+        if (level === 'normal' && !isShort) continue;
+        const hasResult = (await readdir(join(mine, 'tries')).catch(() => [])).length > 0;
+        if (!isShort) onStep(`This Mac is short of memory. ${hasResult ? 'The second try has its result, and that is kept as it is.' : `The second try starts again once the first is done: both take about twice as long as one, ${MOST_SAID}.`}`);
+        isShort = true;
+        // What is made is not made again. Only its program goes, which holds the most; what looks at it goes, too, where the Mac itself is in danger.
+        if (!hasResult) halt.abort(); else await endPythonsIn(level === 'critical' ? mine : join(mine, 'work'));
       }
     };
     const watching = watch();
@@ -109,7 +126,7 @@ export async function goTwice({ late = () => AbortSignal.timeout(TRY_MS), now = 
     await watching;
     const [first, second] = await Promise.all(running);
     if (second.lost !== 'halted') return [first, second];
-    await rm(at(NAMES[1]), { recursive: true, force: true });
+    await rm(mine, { recursive: true, force: true });
     return [first, await goSecond(first, answers.again)];
   };
   try {

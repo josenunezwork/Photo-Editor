@@ -7,10 +7,14 @@ const GB = 2 ** 30;
 export type PressureLevel = 'normal' | 'warning' | 'critical';
 export interface MacMemory { readonly level: PressureLevel; readonly totalBytes: number; readonly freeBytes: number }
 
+/** A desk that runs, or is counted in because it will: what it may take, and what it holds already. */
+export interface RunningDesk { readonly budgetBytes: number; readonly heldBytes: number; readonly isWish: boolean }
+
 /** What stays free for macOS and all that is open beside the tries. */
 const reserveBytes = (totalBytes: number): number => Math.max(4 * GB, totalBytes / 4);
-/** Asked before either try starts. If not, they run one after the other. */
-export const mayTrySideBySide = ({ budgetBytes, freeBytes, level, totalBytes }: MacMemory & { /** Of one try. */ readonly budgetBytes: number }): boolean => level === 'normal' && freeBytes - reserveBytes(totalBytes) >= 2 * budgetBytes;
+/** Asked before either try starts. If not, they run one after the other. `budgetBytes`: of the program of one try; `running`: every desk beside the two programs. */
+export const mayTrySideBySide = ({ budgetBytes, freeBytes, level, running, totalBytes }: MacMemory & { readonly budgetBytes: number; readonly running: readonly RunningDesk[] }): boolean =>
+  level === 'normal' && freeBytes - reserveBytes(totalBytes) - running.reduce((sum, desk) => sum + Math.max(0, desk.budgetBytes - desk.heldBytes), 0) >= 2 * budgetBytes;
 
 const LEVELS: Readonly<Record<string, PressureLevel>> = { 1: 'normal', 2: 'warning', 4: 'critical' };
 const LEVEL = 'kern.memorystatus_vm_pressure_level', PAGE = 'vm.pagesize', FREE_PAGES = ['vm.page_free_count', 'vm.page_pageable_external_count', 'vm.page_purgeable_count'] as const;
