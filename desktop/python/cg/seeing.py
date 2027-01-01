@@ -133,6 +133,8 @@ def find(img, words=None):
     value, masks = _asked('find', picture(img), {'words': _words(words)})
     if words and not value['things']:
         print(f'cg.find: nothing in the picture was found as "{words}". If you see it there, call it by a plainer word.')
+    elif not value['things'] and value.get('why'):
+        print(f'cg.find: nothing was found. {value["why"]} So that does not say that nothing stands there.')
     return [Thing(tuple(one['box']), one['color'], one['sure'], one['why'], one['partOf'], mask) for one, mask in zip(value['things'], masks)]
 
 

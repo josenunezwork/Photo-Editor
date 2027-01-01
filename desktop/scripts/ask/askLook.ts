@@ -6,6 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
+import { SEARCH_BROKE } from '@/lib/automation/askDesk/searched';
 import { foundFirst } from '@/lib/automation/askRoad/foundFirst';
 import { coverAt } from '@/lib/automation/askSet/coverAt';
 import { measurePhoto } from '@/lib/automation/lineRecipe/runLineRecipe';
@@ -83,7 +84,9 @@ export async function askLook({ front, given: path, outDir }: Extract<Asked, { i
       try {
         const seen = await box.see(job, (picture) => { const token = new Uint8Array(1); behind.set(token, picture); return Promise.resolve(token); }, front);
         if (seen.pictures.length !== given.names.length) throw new Error('Not every photo was shown.');
-        const first = await foundFirst({ files: given.names, front, photo: (name) => Promise.resolve(photos.get(name) ?? null), things: (photo, stop) => findKeepable(photo, tools.cutout, stop), signal });
+        const { first, trouble } = await foundFirst({ files: given.names, front, photo: (name) => Promise.resolve(photos.get(name) ?? null), things: (photo, stop) => findKeepable(photo, tools.cutout, stop), signal });
+        // Where only the model is missing, the last sentence says so, and of all that was measured.
+        if (trouble === SEARCH_BROKE || trouble && !tools.lacksCutter()) told.say(trouble);
         for (const [n, name] of given.names.entries()) {
           if (before(name)) continue;
           // Cut before anything of the photo is written: a look that is stopped leaves no half of itself behind.

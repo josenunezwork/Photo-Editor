@@ -20,16 +20,17 @@ const signal = new AbortController().signal, things = vi.fn(() => Promise.resolv
 
 it('one photo is looked over before the first question, a logo beside it is none; two photos and a list are left as they were', async () => {
   const all: Record<string, Pixels> = { 'logo.png': photo(0.4), 'mug.jpg': photo(), 'cup.jpg': photo() }, ask = (files: readonly string[]) => foundFirst({ files, photo: (name) => Promise.resolve(all[name] ?? null), things, signal });
-  const first = await ask(['logo.png', 'mug.jpg']);
+  const { first } = await ask(['logo.png', 'mug.jpg']);
   // Places are told as they are read off the small picture.
   expect(first!.words).toMatch(/^found\[1\]: a thing by itself, [a-z ]+ #283ca0, inside \[100, 150, 300, 350\]$/u);
   expect(first!.kept.names).toEqual(['~kept/found1.json', '~kept/found1.png']);
-  expect([await ask(['mug.jpg', 'cup.jpg']), await ask(['mug.jpg', 'list.csv']), await ask(['menu.psd'])]).toEqual([null, null, null]);
+  const not = { first: null, trouble: '' };
+  expect([await ask(['mug.jpg', 'cup.jpg']), await ask(['mug.jpg', 'list.csv']), await ask(['menu.psd'])]).toEqual([not, not, not]);
   expect(things).toHaveBeenCalledTimes(1);
 });
 
 it('a line takes a find by its number, in the photo it stands in, and the prompt says which picture shows the numbers', async () => {
-  const first = (await foundFirst({ files: ['logo.png', 'mug.jpg'], photo: (name) => Promise.resolve(photo(name === 'logo.png' ? 0.4 : 0)), things, signal }))!, saved: string[] = [], results: { name: string; bytes: Uint8Array }[] = [];
+  const first = (await foundFirst({ files: ['logo.png', 'mug.jpg'], photo: (name) => Promise.resolve(photo(name === 'logo.png' ? 0.4 : 0)), things, signal })).first!, saved: string[] = [], results: { name: string; bytes: Uint8Array }[] = [];
   const read = (name: string): Promise<Picture | Uint8Array> => { const own = first.kept.read(name); return Promise.resolve(own ? ('bytes' in own ? own.bytes : { width: own.width, height: own.height, left: 0, top: 0, data: new Uint8ClampedArray(own.data) }) : { ...photo(name === 'logo.png' ? 0.4 : 0), left: 0, top: 0 }); };
   const made = makeCommands({ names: ['logo.png', 'mug.jpg', ...first.kept.names], read, results, print: () => undefined, advance: null } as unknown as KitFolder);
   await made.namesFor("found[1].color('#7a2433')");
@@ -46,10 +47,21 @@ it('a line takes a find by its number, in the photo it stands in, and the prompt
 
 it('lays what is found on a shelf, keeps what lines know of a number as long as it means the same thing, and leaves no number that means nothing', async () => {
   const shelf = new KeptShelf(new LinesLeft()), knows = (): boolean => { const had = shelf.lines.names.length > 0; shelf.lines.take({ kind: 'file', name: outName(lineFile('ab'), 1, 'json'), bytes: new Uint8Array(9) }); return had; };
-  const lay = async (...all: FoundThing[]): Promise<string[]> => { (await foundFirst({ files: ['mug.jpg'], photo: () => Promise.resolve(photo()), things: () => Promise.resolve(all), signal }))!.lay(shelf); return [...shelf.pictures.keys()]; };
+  const lay = async (...all: FoundThing[]): Promise<string[]> => { (await foundFirst({ files: ['mug.jpg'], photo: () => Promise.resolve(photo()), things: () => Promise.resolve(all), signal })).first!.lay(shelf); return [...shelf.pictures.keys()]; };
   const other = { ...thing, cover: cover.slice() };
   expect([await lay(thing, other), knows()]).toEqual([['found1', 'found2'], false]);
   expect([await lay(thing, other), knows()]).toEqual([['found1', 'found2'], true]);
   expect([await lay(thing), knows()]).toEqual([['found1'], false]);
   expect([await lay(other), knows(), shelf.pictures.get('found1')!.facts]).toEqual([['found1'], false, { left: 0, top: 0, isMask: true, of: 'mug.jpg' }]);
+});
+
+it('tells a search that broke off from one that found nothing, and a finder that gave no answer, but not a stop', async () => {
+  const look = (how: object) => foundFirst({ files: ['mug.jpg'], photo: () => Promise.resolve(photo()), signal, ...how }), broken = () => Promise.reject(new Error('broke'));
+  expect(await look({ things: () => Promise.resolve([]) })).toEqual({ first: null, trouble: '' });
+  const broke = await look({ things: broken });
+  expect([broke.first, broke.trouble]).toEqual([null, expect.stringContaining('broke off')]);
+  const byEdges = await look({ standsOut: broken });
+  expect([byEdges.first !== null, byEdges.trouble]).toEqual([true, expect.stringContaining('gave no answer')]);
+  const stop = new AbortController(); stop.abort();
+  await expect(look({ things: broken, signal: stop.signal })).rejects.toThrow('broke');
 });
