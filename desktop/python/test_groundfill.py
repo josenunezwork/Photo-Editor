@@ -50,14 +50,14 @@ def boards_go_on(view, hole):
     return np.where(hole[..., None], made, view).astype(np.float32)
 
 
-def carries_on(view, hole):
-    """Such a network, but where something blue stands right above or below the place, it draws that on through it."""
+def carries_on(view, hole, far=SEES):
+    """Such a network, but where something blue stands right above or below the place, it draws that on through it, or so many rows far."""
     made, rows = boards_go_on(view, hole), np.arange(SEES)
     for x in np.flatnonzero(hole.any(0)):
         at = rows[hole[:, x]]
         ends = [view[y, x] for y in (at[0] - 3, at[-1] + 3) if 0 <= y < SEES and not hole[y, x]]
         if any(np.abs(one.astype(int) - BLUE).max() < 40 for one in ends):
-            made[hole[:, x], x] = BLUE
+            made[at[:far], x] = BLUE
     return made
 
 
@@ -248,6 +248,19 @@ class GroundFill(unittest.TestCase):
             # Where the mask holds all of it, nothing is told.
             mask[340:790, 670:830] = True
             self.assertIsNone(grown(photo, mask, carries_on).left)
+
+    def test_a_blot_in_a_very_wide_place_is_found_like_one_in_a_small_place(self):
+        photo, mask = self.photo[:640, :640].copy(), np.zeros((640, 640), bool)
+        clean = photo.copy()
+        photo[90:400, 300:345, :3] = BLUE
+        mask[130:525, 120:515] = True
+        with mock.patch.object(left_over, 'find', lambda *_: None):
+            made = grown(photo, mask, lambda view, hole: carries_on(view, hole, 20))
+        # It was less than a hundredth of the place, and passed for none.
+        self.assertIsNotNone(made.left)
+        left, top, right, bottom = made.left
+        self.assertTrue(280 < left <= 300 and 70 < top <= 90 and 345 <= right < 365 and 125 < bottom < 135, made.left)
+        self.assertLess(np.abs(made.out.astype(int) - clean)[135:160, 302:343, :3].mean(), 20)
 
     def test_it_reckons_what_it_needs_and_stays_below(self):
         img = np.tile(self.photo, (3, 3, 1))[:2000, :3000]

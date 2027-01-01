@@ -1,4 +1,4 @@
-"""What a fill network draws on into a place only because a piece of the thing still stands at its rim: the foot of a vase becomes a bowl. The app's guard against it (src/lib/fill/leftOver.ts), with the same numbers.
+"""What a fill network draws on into a place only because a piece of the thing still stands at its rim: the foot of a vase becomes a bowl. The app's guard against it (src/lib/fill/leftOver.ts), with the same numbers and one more.
 
 The network is asked a second time, for the ground without all that lies right around the place. What the photo shows there instead, in the colors of the thing and hanging together with it, was left over. That is
 hidden, and the network is asked again. Its first picture stays where there is no such piece, or where hiding it does not take it out of the place."""
@@ -24,8 +24,9 @@ GOES_ON, SAME, SMOOTH, ALIKE = 0.15, 14, 10, 5
 """What goes on with so small a step along more than this share of its edge belongs to the photo. Smaller steps than `SMOOTH` between neighbors are those of even ground."""
 SOFT = 2
 """The soft edge that goes with it, in cells."""
-REDRAWN, GONE, LEAST_GONE = 0.5, 0.65, 0.01
-"""The network drew the thing where its color is so many times nearer to the thing's than the ground's is, and did not where it is so far from it. As much of the place has to be cured."""
+REDRAWN, GONE, LEAST_GONE, SEEN_ANYWHERE = 0.5, 0.65, 0.01, 30
+"""The network drew the thing where its color is so many times nearer to the thing's than the ground's is, and did not where it is so far from it. As much of the place has to be cured,
+or so many cells: a blot of that size is seen in a place of any size. That last number the app has not."""
 
 _WIDE = np.ones((3, 3), np.uint8)
 
@@ -90,6 +91,7 @@ def without_what_was_left(view, hole, drawn, window, length, draw):
     ground = _cells(draw(view, hole | np.kron(away <= reach, np.ones((CELL, CELL), bool))))
     photo, first = _cells(view), _cells(drawn)
     off, many = _apart(photo, ground), np.count_nonzero(inside)
+    least = min(LEAST_GONE * many, SEEN_ANYWHERE)
     redrawn = inside & (off >= BESIDE) & (_apart(first, photo) < REDRAWN * off)
     others = _nearest(photo, (away > reach) & (away <= FURTHER * reach))
 
@@ -111,7 +113,7 @@ def without_what_was_left(view, hole, drawn, window, length, draw):
 
     def was_left(piece):
         size = np.count_nonzero(piece)
-        if size < LEAST_CELLS or away[piece].max() > ENDS * reach or np.count_nonzero(_touched(redrawn & ~piece, piece)) < LEAST_GONE * many:
+        if size < LEAST_CELLS or away[piece].max() > ENDS * reach or np.count_nonzero(_touched(redrawn & ~piece, piece)) < least:
             return False
         if _share_that_goes_on(piece, photo, ~inside, (away > reach) | (off >= BESIDE)) > GOES_ON or off[piece].mean() < CLEARLY:
             return False
@@ -138,7 +140,7 @@ def without_what_was_left(view, hole, drawn, window, length, draw):
     last = draw(view, hole | mark)
     gone = redrawn & (_apart(_cells(last), photo) > GONE * off)
     cured = np.count_nonzero((_touched(gone, aside) | (gone & aside)) & (others > ALIKE))
-    return None if cured < LEAST_GONE * many else (mark, last)
+    return None if cured < least else (mark, last)
 
 
 def _share_that_goes_on(piece, photo, outside, may):
