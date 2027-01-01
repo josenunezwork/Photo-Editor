@@ -24,7 +24,7 @@ vi.mock('@/lib/platform/host/platformHost', async (original) => {
 });
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
   ...await original<object>(), consentToWrite: () => ({}),
-  programWriters: () => { fake.calls.push('ai.list'); return Promise.resolve([{ id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' }]); },
+  programWriters: () => { fake.calls.push('ai.list'); return Promise.resolve([{ id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered', paidBy: 'plan' }]); },
   askConnected: () => () => { fake.calls.push('writer'); return fake.fails ? Promise.reject(new Error('no answer')) : new Promise(() => undefined); },
 }));
 vi.mock('@/lib/automation/generalImage/chainClient', () => ({
@@ -83,6 +83,8 @@ it('says before Ask that Claude looks at the result with the photos once more, a
   expect((await lookAhead({} as never, null, new AbortController().signal))?.says).toMatch(/^Claude plan\. Claude gets your words and a small picture, then close views of your photo and of the result\.$/u);
   await press('See What Is Sent');
   await screen.findByText(/Before you see the result, Claude looks at it close up.*the photos you gave once more, small/su);
+  // The first line names the plan alone; what it may cost stands here, with its condition.
+  await screen.findByText(/If usage credits are switched on for your account, it may cost money past your plan’s limit\./u);
   beforeAsk();
   await press('Ask');
   // The look waits for a result: until there is one, only the writer has been asked.

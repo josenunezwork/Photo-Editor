@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, expect, it } from 'vitest';
 
-import type { ModelAsk } from '@/lib/automation/askChain/types';
+import { NoAnswer, type ModelAsk } from '@/lib/automation/askChain/types';
 import { setPrice } from '@/lib/automation/askSet/setPrice';
 import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import { lineRecipeText } from '@/lib/automation/lineRecipe/lineRecipe';
@@ -163,6 +163,43 @@ it('leaves size and place open for one photo that was named by itself alone: not
   expect(new Set(await told({ keepAs: 'white' } as never))).toEqual(new Set([null]));
   // A folder stays a set when there is one photo in it, or one that is new.
   for (const photos of [1, 2]) expect(new Set(await told({ given: 'photos', out: 'out/set' }, photos))).toEqual(new Set([null]));
+});
+
+it('a hard wish on the plan is written by the strongest model, which the question says before; an easy one and any by key as ever; and without it the usual one writes, which is told', async () => {
+  const hard = 'Take the sticker off the mug', other = 'A bit brighter';
+  for (const [way, wish, isGone, who] of [['plan', hard, false, ['lead']], ['plan', hard, true, ['lead', 'large']], ['plan', other, false, ['large']], ['key', hard, false, ['large']]] as const) {
+    const wrote: string[] = [], questions: string[] = [], { hands, said: told } = fresh(), asker = hands.askerFor(way, 1, '');
+    await askWish({ ...WISH, wish, way }, { ...hands, terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve('y'); } }, askerFor: () => ({ ...asker, ask: (one: ModelAsk, signal: AbortSignal) => {
+      if (one.for === 'steer') wrote.push(one.model);
+      return one.model === 'lead' && isGone ? Promise.reject(Object.assign(new NoAnswer('no'), { why: 'plan-used-up' })) : asker.ask(one, signal);
+    } }) });
+    expect([way, wish, wrote.slice(0, who.length), new Set(wrote.slice(who.length - 1)).size, questions[0]!.includes('Claude Opus'), told.some((one) => /no Claude Opus left.*Claude Sonnet went on/u.test(one))]).toEqual([way, wish, who, 1, who[0] === 'lead', isGone]);
+  }
+});
+
+it('an account that is billed by use is no plan: the usual model writes a hard wish, and the question says that it costs money', async () => {
+  for (const [paidBy, told] of [['billed', /billed by use, not with a Claude plan\. So this costs money/u], [null, /cannot tell whether.*costs money/u]] as const) {
+    const wrote: string[] = [], questions: string[] = [], { hands } = fresh(), asker = hands.askerFor('plan', 1, '');
+    await askWish({ ...WISH, wish: 'Take the sticker off the mug', way: 'plan' }, { ...hands, paidBy: () => Promise.resolve(paidBy), terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve('y'); } }, askerFor: () => ({ ...asker, ask: (one: ModelAsk, signal: AbortSignal) => { if (one.for === 'steer') wrote.push(one.model); return asker.ask(one, signal); } }) });
+    expect([...new Set(wrote)]).toEqual(['large']);
+    expect(questions[0]).toMatch(told);
+    expect(questions[0]).not.toMatch(/Claude Opus|no money/u);
+  }
+});
+
+it('takes no amount that it cannot keep: with an account that is billed by use, or one it cannot tell, nothing is sent after --most, whoever sits there', async () => {
+  const atTerminal = { ask: () => Promise.resolve('y') };
+  for (const paidBy of ['billed', null] as const) for (const terminal of [null, atTerminal]) {
+    const { asked, hands } = fresh(), run = (more: object) => askWish({ ...WISH, way: 'plan', yes: true, ...more }, { ...hands, paidBy: () => Promise.resolve(paidBy), terminal });
+    await expect(run({ mostUsd: 0.1 })).rejects.toThrow(/costs money.*amount after --most could not be kept, and nothing was sent\. Run it with your API key/u);
+    if (!terminal) await expect(run({ mostUsd: null })).rejects.toThrow(/Nobody sits at a terminal.*nothing was sent/u);
+    expect([asked.askers, asked.boxes, asked.questions]).toEqual([0, 0, 0]);
+    if (terminal) expect(await run({ mostUsd: null })).toMatchObject({ good: 1 });
+  }
+  const { hands, said } = fresh();
+  expect(await askWish({ ...WISH, way: 'plan', yes: true, mostUsd: 0.1 }, { ...hands, terminal: null })).toMatchObject({ good: 1 });
+  expect(said.join(' ')).toMatch(/Uses your Claude plan\. If usage credits are switched on for your account, it may cost money past your plan’s limit/u);
+  expect(said.join(' ')).not.toMatch(/It costs no money/u);
 });
 
 it('a shape in a kept recipe of front 4 is counted on the usual photo of the folder, also for one that is made later', async () => {
