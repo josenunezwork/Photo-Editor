@@ -21,7 +21,7 @@ ENOUGH = 40
 """Seconds. After that no other way is begun, and the best so far is given."""
 FAULT, HALF = 1, 0.5
 """From so much on what the app says of a filling is a fault. Less is a word about it, as that it is a guess: another way is still tried, and where nothing else is seen the place is fine.
-Two fillings that differ by less than half a fault count as equal. Then the one of the model stands, which was the nearer one to the ground that had lain there."""
+Two fillings that show and differ by less than half a fault count as equal. Then the one of the model stands, which was the nearer one to the ground that had lain there."""
 
 
 @told
@@ -68,21 +68,31 @@ class _Try:
 
 class _Place:
     """A thing in its photo, and the ways to fill its place. Each way is a whole fill, so the next one is begun only where the one before shows.
-    Right after the first that shows, the fill model of the app draws the place by itself, and the better of these two stands. On plain ground it is not asked: there it draws the shadow beside a thing on into its place."""
+    Right after the first that shows, the fill model of the app draws the place by itself. Where that shows, too, the others are tried after it. On plain ground it is not asked: there it draws the shadow beside a thing on into its place."""
 
     def __init__(self, img, mask):
         self.img, self.mask, self.tries, self.began = img, mask, [], time.monotonic()
         self.rim = cv2.dilate((mask > SOME).astype(np.uint8), np.ones((2 * RIM + 1, 2 * RIM + 1), np.uint8)) > 0
-        self.ground = img
-        """The photo, with its light where a soft shadow beside the thing was believed."""
+        self.ground, self.left = img, None
+        """The photo, with its light where a soft shadow beside the thing was believed; and the box of a piece of the thing that its mask left out."""
 
     def cleared(self, with_shadow):
+        is_drawn = False
         for way in self._ways() if with_shadow else self._as_marked():
-            self.tries += [way] if way else []
-            if way and (not way.weight or len(self.tries) == 1 and self._is_drawn()) or self.tries and time.monotonic() - self.began > ENOUGH:
+            if way:
+                self.tries.append(way)
+                if is_drawn:
+                    self._with_left(way).weight += HALF
+                is_drawn = is_drawn or len(self.tries) == 1 and way.weight > 0 and self._is_drawn()
+                if not way.weight or is_drawn and not self._best().doubts:
+                    break
+            if self.tries and time.monotonic() - self.began > ENOUGH:
                 break
-        # Of several that show the one that shows least, and the first of two that are as good.
-        return min(self.tries, key=lambda one: one.weight)
+        return self._best()
+
+    def _best(self):
+        """One without a doubt before all others; of several that show the one that shows least, and the first of two that are as good."""
+        return min(self.tries, key=lambda one: (bool(one.doubts), one.weight))
 
     def _ways(self):
         """On even ground the kit's own way, which takes a soft shadow along; on any other the app's chain, which knows soft shadows, too. It is believed only where the ground that it lit had lain in one.
@@ -122,12 +132,16 @@ class _Place:
         drawn = self._seen(made.out, {**value, 'larger': 'here'}, DREW if self.ground is self.img else f'{DREW} {WITH_SHADOW}')
         drawn.weight -= HALF
         self.tries.insert(0, drawn)
-        if made.left:
-            # It stands beside the mask whichever filling is taken, so it speaks against both.
-            for one in self.tries:
-                if not any(doubt.why.startswith(left_over.STANDS) for doubt in one.doubts):
-                    one.doubts, one.weight = [selfcheck.Doubt('rest', left_over.said(made.left), made.left, {}), *one.doubts], one.weight + 1
+        self.left = made.left
+        for one in self.tries:
+            self._with_left(one)
         return True
+
+    def _with_left(self, one):
+        """A piece of the thing stands beside the mask whichever filling is taken, so it speaks against each."""
+        if self.left and not any(doubt.why.startswith(left_over.STANDS) for doubt in one.doubts):
+            one.doubts, one.weight = [selfcheck.Doubt('rest', left_over.said(self.left), self.left, {}), *one.doubts], one.weight + 1
+        return one
 
     def _filled(self, way, img):
         """What the app makes of it in one of its ways (pyDeskFill.ts), or None where that way is none here."""
