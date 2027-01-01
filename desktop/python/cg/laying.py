@@ -20,11 +20,19 @@ def _mixed(thing, ground):
     return np.rint(np.clip(np.dstack([colors, covers]), 0, 1) * 255).astype(np.uint8)
 
 
+def corner_box(cut, thing):
+    """The box whose corner `at` names: that of what is painted. Words round a circle have their whole picture, as in a layered file: its middle is that of the circle, and from there one reckons."""
+    if getattr(cut, 'is_round', False):
+        return 0, 0, thing.shape[1], thing.shape[0]
+    return box_of(thing[..., 3] / np.float32(255))
+
+
 @told
 def lay(cut, ground, at=None, scale=1):
     """cg.lay(cut, ground, at=None, scale=1) -> the cut-out on a ground. Without at it stays where it stood, on a ground as large as its photo.
     at=(x, y): where the upper left corner of the thing's own box goes; scale=0.5: half as large. It casts no shadow.
     Words go onto a picture the same way: cg.lay(title, img, at=(x, y)).
+    Of words round a circle, as cg.text_on_arc gave them, it is the corner of their whole picture.
 
     cut is what cg.cutout gave, also after a change of its colors, or any other picture on clear ground; ground is a picture. No rim of the old ground comes along, and what reaches over the new one is cut off. cg.shadow lays a thing with its shadow, by the same at and scale.
     The result has .ok and .why: whether color of the old ground is left on the thing's rim."""
@@ -35,7 +43,7 @@ def lay(cut, ground, at=None, scale=1):
         print('cg.lay: nothing of cut is see-through, so it is laid as a whole picture. For the thing alone lay cg.cutout(img).')
     if isinstance(scale, bool) or not isinstance(scale, Real) or not 0 < scale <= 64:
         raise WrongCall(f'scale must be a number from 0 to 64, not {scale!r}.')
-    box = box_of(thing[..., 3] / np.float32(255))
+    box = corner_box(cut, thing)
     if not box:
         raise WrongCall('cut is empty: nothing in it covers.')
     if at is None:

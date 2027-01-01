@@ -120,6 +120,17 @@ say(over=ring(over), below=ring(below))`);
     expect([over[2] < 0.4, below[2] > 0.6]).toEqual([true, true]);
   });
 
+  it('lays words round a circle by the middle of their picture, in cg.lay and cg.shadow as in a file', async () => {
+    const { off } = await facts<{ off: number[][] }>(`
+page = np.zeros((420, 420, 4), np.uint8); page[:] = (34, 48, 74, 255); off = []
+for up in (True, False):
+    arc = cg.text_on_arc('MADE BY HAND', 150, 44, color='#ffffff', upward=up); at = (210 - arc.shape[1] // 2, 210 - arc.shape[0] // 2)
+    for laid in (cg.lay(arc, page, at=at), cg.shadow(arc, ground=page, at=at, kind='wall')):
+        ys, xs = np.nonzero(laid[..., 0] > 200); far = np.hypot(xs + 0.5 - 210, ys + 0.5 - 210); off.append([float(far.min()), float(far.max())])
+say(off=off)`);
+    for (const [near, far] of off) { expect(near).toBeGreaterThan(122); expect(far).toBeLessThan(178); }
+  });
+
   it('writes a badge and then a price on a photo: beside the thing, beside each other, and nothing else changes', async () => {
     const said = await facts<{ on: number; meet: boolean; beside: number; layer: number; ok: boolean[]; strip: number[] }>(`
 badge = cg.write_on(mug, '20% off', keep=body, kind='badge', at='top right')

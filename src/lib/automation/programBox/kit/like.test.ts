@@ -24,6 +24,18 @@ it('the ground becomes that of the other photo and keeps its shadow; the thing k
   expect([r > 150, g < 60, b < 60]).toEqual([true, true, true]);
 });
 
+it('one photo in two lights gets all of the other light, however strong, and a thing that stayed as it was on a new ground does not', () => {
+  const photo = photoOf(GRAY), tinted = (by: readonly number[]): Picture => change(photo, (r, g, b) => [r * by[0]!, g * by[1]!, b * by[2]!, 255]);
+  for (const by of [[0.9, 0.75, 0.4], [1, 0.85, 0.3], [0.5, 0.7, 1]]) {
+    const made = like(tinted(by), photo);
+    expect([made.isSamePhoto, made.misfits]).toEqual([true, []]);
+    // Near black a filter on the values of the file and a lamp are two things, so the red box may stay a little off.
+    for (const [x, y, near] of [[60, 150, 6], [190, 150, 15]] as const) at(made, x, y).forEach((one, c) => { expect(Math.abs(one - at(photo, x, y)[c]!)).toBeLessThan(near); });
+  }
+  const yellow = photoOf([186, 155, 83]);
+  expect(like(yellow, photo).isSamePhoto).toBe(false);
+});
+
 it('a ground of another color is not taken for another lamp, and what does not fit is said', () => {
   const photo = photoOf(GRAY), green = photoOf([190, 225, 200]), whole = like(photo, green);
   expect(whole.took).not.toContain('color');

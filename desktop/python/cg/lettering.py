@@ -86,12 +86,12 @@ def text_on_arc(words, radius, size, color='#000000', font='Helvetica', bold=Fal
     """cg.text_on_arc(words, radius, size, color="#000000", font="Helvetica", bold=False, upward=True) -> one line round a circle. A picture, no text.
 
     It runs over the top of the circle, or with upward=False along its bottom. radius: pixels from the middle of the circle to the middle of the letters.
-    The middle of the picture is the middle of the circle: lay it with that on a badge or a plate."""
+    The middle of the picture is the middle of the circle. Round the point (x, y): arc = cg.text_on_arc(words, 150, 40), then cg.lay(arc, img, at=(x - arc.shape[1] // 2, y - arc.shape[0] // 2))."""
     size = number(size, 4, 4000, 'size')
     args = {'text': text_of(words, 'words', 2000), 'radius': number(radius, size, 5000, 'radius'), 'size': size, 'color': color_of(color), 'font': text_of(font, 'font'), 'bold': bool(bold), 'upward': bool(upward)}
     value, (block,) = _set('text_on_arc', args)
     made = picture_of(block, value['width'], value['height']).view(Words)
-    made.print, made.why = _print(made), 'on an arc each letter is turned by itself'
+    made.print, made.is_round, made.why = _print(made), True, 'on an arc each letter is turned by itself'
     return made
 
 

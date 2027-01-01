@@ -65,6 +65,19 @@ say(made=[dict(name=one.name, size=one.size, **stands(one.img)) for one in look]
     expect(left).toEqual([['half a mug', expect.stringContaining('ends in the middle')]]);
   });
 
+  it('lets the shadows of a set fall to one side, that of most photos, and names the thing that is lit from the other', async () => {
+    const { doubts, right } = await facts<{ right: boolean[][]; doubts: string[] }>(`
+def to_right(one):
+    light, thing = one.img[..., :3].astype(float).sum(2), one.mask() > 0.02
+    dark, on = np.clip(light[2, 2] - light, 0, None) * ~thing, np.flatnonzero(thing.any(0))
+    return bool(dark[:, on[-1]:].sum() >= dark[:, :on[0]].sum())
+four = {name: seven[name] for name in ('product-lamp', 'product-bowl', 'product-vase', 'product-mug')}
+framed, kept = cg.same(four, ground='#f4f1ec', size=(240, 240), fills=0.6, foot=0.8, shadow=0.6), cg.same(four, ground='#f4f1ec')
+say(right=[[to_right(one) for one in look] for look in (framed, kept)], doubts=[one.name for one in framed if 'lit from the right' in (one.doubt or '')])`);
+    expect(right).toEqual([[true, true, true, true], [true, true, true, true]]);
+    expect(doubts).toEqual(['product-bowl']);
+  });
+
   it('stands a thing on its body and not on a loose thread', async () => {
     const { body, thread } = await facts<{ body: number; thread: number }>(`
 drawn = np.full((200, 200, 4), (214, 214, 214, 255), np.uint8); drawn[50:150, 40:160, :3] = (190, 40, 40); drawn[150:162, 99:101, :3] = (190, 40, 40)

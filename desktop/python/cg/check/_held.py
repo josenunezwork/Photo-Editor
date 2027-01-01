@@ -1,6 +1,7 @@
 """A result held against its photo with the mask of its thing, on copies with a long side of 640."""
 import math
 
+import cv2
 import numpy as np
 
 from ._pixels import Parts, cover_of, luma, on_gray, picture, rounded, scaled, shrunk, sized, squares_alike, steps_to
@@ -12,6 +13,7 @@ VISIBLE, WORTH, WIPED_PART = 8, 150, 0.03
 LIKE_GROUND, RUNS_ON = 24, 0.6
 BORDER, FREE = 24, 200
 NEAR, KEPT, FLAT, LEAST = 16, 3, 6, 0.0004
+PATCH, PATCH_LEAST, TONES, ROUNDED = 45, 0.0015, 16, 3
 FOOT_EDGE, FOOT, ASIDE = 400, 0.05, 0.15
 
 
@@ -70,8 +72,33 @@ class _Held:
         return Fault(kind, why.format(at=at(box)), box)
 
 
+def _patch(a, b, deep, count, keeps_color):
+    """The largest piece of the thing that did not change as all else of the same tone did; None where there is none. A new light or a new color changes each tone in one way, a thing laid on it, or a hole, does not.
+    Where the color was to change a pattern may have been asked for, so there only a piece without any of the photo's folds and grain counts."""
+    tones, off = a.sum(axis=2) * TONES // 766, np.zeros(deep.shape, np.int32)
+    for tone in range(TONES):
+        of = deep & (tones == tone)
+        change = (b - a)[of]
+        if len(change):
+            off[of] = np.abs(change - np.median(change, axis=0)).max(axis=1)
+    odd = deep & (off > PATCH)
+    if not keeps_color:
+        light, was = b.sum(axis=2), a.sum(axis=2)
+        flat = np.zeros_like(deep)
+        mid = np.s_[1:-1, 1:-1]
+        sides = (np.s_[:-2, 1:-1], np.s_[2:, 1:-1], np.s_[1:-1, :-2], np.s_[1:-1, 2:])
+        flat[mid] = np.max([np.abs(light[mid] - light[one]) for one in sides], axis=0) == 0
+        odd &= flat & (was > 0)
+    # A thin line along an edge is the sizing of the picture.
+    kernel = np.ones((ROUNDED, ROUNDED), np.uint8)
+    pieces = Parts(cv2.morphologyEx(odd.astype(np.uint8), cv2.MORPH_OPEN, kernel) > 0, 4)
+    if not pieces.count or pieces.pixels.max() <= count * PATCH_LEAST:
+        return None
+    return pieces.labels == 1 + int(np.argmax(pieces.pixels))
+
+
 def thing(before, after, mask, keeps_color=True):
-    """Whether the thing itself is as in the photo: whole, in its color and light, and as sharp.
+    """Whether the thing itself is as in the photo: whole, with nothing over it, in its color and light, and as sharp.
     `mask`: the thing in the photo; the result has it at the same place. `keeps_color=False` where its color was to change: dark colors have fainter detail, so only how fine it is counts then.
     Numbers: `gone`, the share of the picture that shows the new ground in it; `turned`, of 255; `sharp`, its fine detail against the photo's."""
     held = _Held(before, after, mask)
@@ -137,6 +164,8 @@ def thing(before, after, mask, keeps_color=True):
     elif bare.any() and (pieces := Parts(bare, 4)).pixels.max() > count * WIPED_PART:
         bare = pieces.labels == 1 + int(np.argmax(pieces.pixels))
         faults.append(held.fault("wiped", bare, "A part of the thing has lost its folds and its grain{at}: it was painted over there. Lay the new color on with the light of the photo."))
+    if not any(one.kind in ('part gone', 'wiped') for one in faults) and (patch := _patch(a, b, deep, count, keeps_color)) is not None:
+        faults.append(held.fault('patch', patch, 'A place on the thing is not as in its photo{at}, and the rest of it is: something lies over it there, or it was painted over. Take its pixels there from the photo.'))
     return result(faults, "The thing is as in its photo.", {"gone": gone / cover.size, "turned": turned, "sharp": now / was if was else 1.0})
 
 

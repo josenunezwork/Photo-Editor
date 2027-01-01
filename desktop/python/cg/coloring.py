@@ -1,4 +1,6 @@
 """Color and light: a part in a new color, and one picture in the light of another."""
+import cv2
+
 from . import check, selfcheck
 from .asked import asked, color_of, made, number, number_or_none, packed, picture_of
 from .pictures import mask as held
@@ -29,6 +31,7 @@ def recolor(img, mask, color, around=False):
 def match(img, like, thing=None, light=1, color=1):
     """cg.match(img, like, thing=None, light=1, color=1) -> img in the light and tint of like. With thing=mask the thing keeps its colors, and like's plain ground comes behind it with its shadow.
 
+    Where like is the same photo in another light all of it takes that light, the thing too.
     light and color: how much of it, 0 none, 1 as it is. The result has .ok and .why: what could only be brought near."""
     img, like = picture(img), picture(like, 'like')
     if img.shape == like.shape and (img == like).all():
@@ -41,7 +44,10 @@ def match(img, like, thing=None, light=1, color=1):
     if thing is None:
         doubts = selfcheck.doubts_of('changed', check.changed(img, out), False)
     else:
-        doubts = selfcheck.doubts_of('thing', check.thing(img, out, thing), False) + ([] if is_checked else selfcheck.rim(img, thing, False))
+        # Of one photo in two lights the good one shows how its thing has to look, once all of its light is taken.
+        is_shown = value['isSame'] and args['light'] == args['color'] == 1
+        right = img if not is_shown else like if like.shape == img.shape else cv2.resize(like, (width, height), interpolation=cv2.INTER_AREA)
+        doubts = selfcheck.doubts_of('thing', check.thing(right, out, thing), False) + ([] if is_checked else selfcheck.rim(img, thing, False))
     selfcheck.tell('match', doubts, img, out)
     own = ''.join(f'{one}. ' for one in value['misfits']).strip()
     return made(out, not own and not doubts, selfcheck.said(doubts, own), 'match')

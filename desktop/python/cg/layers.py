@@ -19,6 +19,8 @@ class Words(np.ndarray):
     print = None
     parts = ()
     """Of words on a plate each layer by itself, the lowest first: its name, its picture, and where that lies on this one."""
+    is_round = False
+    """Round a circle: the middle of its picture is the middle of that."""
     why = 'a plate and its words cannot share an opacity or a blend'
     """Why it goes into a file as a picture although nobody painted on it."""
 

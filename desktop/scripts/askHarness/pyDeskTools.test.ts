@@ -74,6 +74,16 @@ say(was=apart(bowl), now=apart(made), light=np.corrcoef(lab(bowl)[inner][:, 0], 
     expect(said.glow).toBeGreaterThan(0);
   });
 
+  it('takes a strong tint off where the same photo is there without it, also with its thing named and in another size', async () => {
+    const { off, ok } = await facts<{ ok: boolean[]; off: number[] }>(`
+yellow = bowl.copy(); yellow[..., :3] = (bowl[..., :3] * np.float32((0.9, 0.75, 0.4))).round().astype(np.uint8)
+half = cv2.resize(bowl, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+made = [cg.match(yellow, bowl), cg.match(yellow, bowl, thing=thing), cg.match(yellow, half, thing=thing)]
+say(ok=[bool(one.ok) for one in made], off=[np.abs(one[..., :3].astype(int) - bowl[..., :3]).mean() for one in made])`);
+    expect(ok).toEqual([true, true, true]);
+    for (const one of off) expect(one).toBeLessThan(5);
+  });
+
   it('brings a photo to the light and tint of another, and with its thing named to its ground', async () => {
     const said = await facts<Record<'was' | 'now' | 'ground' | 'groundNow' | 'kept', number>>(`
 other = np.dstack([np.clip(bowl[..., :3] * [0.92, 0.84, 0.74], 0, 255).astype(np.uint8), bowl[..., 3]])

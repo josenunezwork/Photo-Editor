@@ -10,6 +10,7 @@ from .layout import sized
 from .laying import _mixed
 from .seeing import NothingFound
 from .sets import Named, Photo, Several, keep_account, laid_down, look_at, reckoned, set_of
+from .shadows import FALLS, lit_in_photo
 from .shadows import shadow as shadow_of
 from .told import WrongCall, told
 
@@ -102,6 +103,8 @@ class Target:
     center: float | None = None
     light: float | None = None
     shadow: float | None = None
+    lit: dict | None = None
+    """From where the light comes in each photo, by its name; under None from where it comes for all."""
 
     @property
     def is_framed(self):
@@ -109,9 +112,12 @@ class Target:
 
 
 def _shade(photo, img, laid, target, strength):
-    """The shadow on the new ground: the photo's own where its thing stays in its place, and else a new one, as strong as was asked or as is usual among them."""
+    """The shadow on the new ground, to the same side for all: the photo's own where its thing stays in its place and that falls there, and else a new one, as strong as was asked or as is usual among them."""
+    side = target.lit[None] if target.lit else None
     if strength is None and not target.is_framed:
         try:
+            if side and target.lit[photo.name] not in (None, side):
+                raise NothingFound('its own shadow falls to the other side')
             return shadow_of(img, photo.mask(), 'own')
         except NothingFound:
             strength = photo.shadow
@@ -121,7 +127,7 @@ def _shade(photo, img, laid, target, strength):
     if strength == 0:
         return None
     try:
-        return shadow_of(laid, laid[..., 3] / np.float32(255), 'floor', strength=FULL * min(1, 1 if strength is None else strength))
+        return shadow_of(laid, laid[..., 3] / np.float32(255), 'floor', to_right=None if side is None else FALLS['floor'] * (1 if side == 'left' else -1), strength=FULL * min(1, 1 if strength is None else strength))
     except NothingFound:
         return None
 
@@ -153,7 +159,21 @@ def _in_look(photo, target, strength, light):
         laid = np.zeros((height, width, 4), np.uint8)
         laid[spot] = thing
     page, shade = page_of(width, height, target.ground), _shade(photo, img, laid, target, strength)
-    return over(laid, page if shade is None else over(shade, page)), '; '.join([*filter(None, [row['doubt'].rstrip('.')]), *soft]), laid[..., 3]
+    other = target.lit and target.lit[photo.name] not in (None, target.lit[None]) and shade is not None
+    against = [f'its photo is lit from the {target.lit[photo.name]}, and the shadows of this set fall as by light from the {target.lit[None]}: mirror the photo first, unless words are on it'] if other else []
+    return over(laid, page if shade is None else over(shade, page)), '; '.join([*filter(None, [row['doubt'].rstrip('.')]), *soft, *against]), laid[..., 3]
+
+
+def _one_light(photos):
+    """From where the light comes in most of the photos. One that shows its shadow counts before all that only look lit from a side; of as many the left one, for so most shops light."""
+    lit, votes = {}, {True: [], False: []}
+    for one in photos:
+        side, is_seen = lit_in_photo(one.img, one.mask())
+        lit[one.name] = side if is_seen else None
+        if side:
+            votes[is_seen].append(side)
+    sides = votes[True] or votes[False]
+    return {**lit, None: 'right' if sides.count('right') * 2 > len(sides) else 'left'} if sides else None
 
 
 def _asked_for(ground, size, fills, foot, shadow):
@@ -194,6 +214,7 @@ def same(photos, ground=None, size=None, fills=None, foot=None, light=None, shad
     """cg.same(photos, ground="#f4f1ec", size=(1200, 1200), fills=0.7, foot=0.86, light=None, shadow=None) -> the photos in one look, a list like that of cg.photos. Only what you name gets the same; True takes what is usual among them; with nothing named they get one ground, one size and one foot line. What cannot be done rightly is not made and stands in .left, with .name and .why.
 
     fills: how much of the picture each thing takes, along the side that it fills most. foot: the share of the height at which all stand.
+    Their shadows all fall to one side, the one that most photos show; a doubt names a thing that is lit from the other.
     light=True makes dark photos as light as the others and takes the tint of a lamp off. shadow: 0 none to 1 dark; left out, as it is usual among them.
     What cannot be done rightly is not made: made.left has it with .name and .why, and one.doubt says what to look at in one that was made.
     cg.finish(made, note) hands them over under their own names and tells the person what was left out."""
@@ -208,6 +229,8 @@ def same(photos, ground=None, size=None, fills=None, foot=None, light=None, shad
             raise WrongCall('fills=True takes the size that these photos have in common, and they have none. Say a share, as fills=0.7.')
         target, alone = Target(**plan['plan']['target']), {one['n']: one['why'] for one in plan['plan']['alone']}
         target = target if how else _agreed(target, some)
+    if target.ground is not None and shadow != 0:
+        target = replace(target, lit=_one_light([one for one in some if one._row['box'] and not one._row['why']]))
     made, lights = Several(), _lights(some) if light else [None] * len(some)
     for n, one in enumerate(some):
         row = one._row
