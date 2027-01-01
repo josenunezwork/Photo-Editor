@@ -32,7 +32,7 @@ Product photos come back on one background, at one size, on one line.
 
 One command did this in 50 seconds, with no model. What looks wrong is named, with the reason, and waits for you. “Good” only means that code found no fault. Here it saw that the shoe leans, but not that its sole lost a corner at the heel.
 
-In the app, [Make Shop-Ready](./docs/manual/project-hub.md#make-a-whole-project-shop-ready) puts a project on white with one click. It is strict: of 24 test photos it finished 9, and left the others as they were.
+In the app, [Make Shop-Ready](./docs/manual/project-hub.md#make-a-whole-project-shop-ready) puts a project on white with one click. It is strict, and leaves a photo as it was when it is not sure of it.
 
 ## Files with layers
 
@@ -101,7 +101,8 @@ Your originals are never changed. [Every command](./docs/agents/ask-cli.md)
 
 Nothing, until you start it. Opening, editing, projects and export send nothing. There is no account, no tracking and no advertising.
 
-- **A wish to Claude** sends your words, the names of files and layers, small pictures of your photo and, for a closer look, places in it at full size. They go to your own Claude account, or to the other AI command that the app names, and you are told first. On a Claude plan, Claude's own program adds your account's e-mail address and number, a number for your Mac, and its system.
+- **A wish to Claude** sends your words, the names of files and layers, small pictures of your photo and, for a closer look, places in it at full size. You are told first.
+- **It goes to** your own Claude account, or to the other AI command that the app names. On a Claude plan, Claude's own program adds your account's e-mail address and number, a number for your Mac, and its system.
 - **The image engine**, only once you have set it up, sends your words and the photo, or a part of it, to the services on its card, after you press **Send**. It has a spending limit.
 - **Downloads** of larger parts come once, when you first need them. They carry nothing about your photos.
 - **A coding agent** sees the pictures that it opens, so they go to its maker.
