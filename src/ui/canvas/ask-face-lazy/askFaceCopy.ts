@@ -8,7 +8,10 @@ export const ASK_FACE_COPY = {
   back: 'Back', send: 'Send', stop: 'Stop', keep: 'Keep', keepAnyway: 'Keep Anyway', before: 'Before', now: 'Now', still: 'Still wrong? Say what', answer: 'Your answer',
   /** Goes with “Fix This” to the writer. */
   at: ({ height, left, top, width }: { readonly left: number; readonly top: number; readonly width: number; readonly height: number }) => `It lies at [${[left, top, left + width, top + height].map(Math.round).join(', ')}] of the photo's own pixels.`,
-  fine: 'Fine', mend: 'Fix This', mendFor: (usd: number) => `Fix This, about ${moneyText(usd)}`, leaveOut: 'Leave Out', takeBack: 'Take It Back In', leave: (name: string) => `Leave “${name}” as it is`, stays: (name: string) => `${name}: this stays as it is.`,
+  fine: 'Looks Fine', mend: 'Fix It',
+  /** After “Fix It”. */
+  mendGoes: ({ costs, usd }: { /** The way and the most it can cost. */ readonly costs?: string | undefined; readonly usd?: number | undefined }) => [`sends your words, this place and close views of it to Claude${usd && !costs?.includes(moneyText(usd)) ? `, about ${moneyText(usd)}` : ''}.`, costs === undefined ? '' : `${costs}.`].filter(Boolean).join(' '),
+  toLookAt: (count: number) => (count === 1 ? 'One place to look at.' : `${String(count)} places to look at.`), sayMore: 'Say More', details: 'Details', cannotBegin: 'Ask cannot start', leaveOut: 'Leave Out', takeBack: 'Take It Back In', leave: (name: string) => `Leave “${name}” as it is`, stays: (name: string) => `${name}: this stays as it is.`,
   /** Empty when nothing was paid. */
   paid: ({ guessUsd, spentUsd }: { readonly spentUsd: number; readonly guessUsd: number }) => [spentUsd > 0 ? `Paid so far: ${moneyText(spentUsd)}.` : '', guessUsd > 0 ? `Perhaps ${moneyText(guessUsd)}${spentUsd > 0 ? ' more' : ''}: no answer said what a picture cost.` : ''].filter(Boolean).join(' '),
   goesAlong: 'These words are sent like the first ones, with small pictures and close views of the result.', goOnGoes: 'Go On sends your words again, with what was made so far and with small pictures and close views of it.', leaveGoes: 'When you leave something out, Claude is asked again.', answerGoes: 'Your answer is sent like the first words, with the same pictures.',
