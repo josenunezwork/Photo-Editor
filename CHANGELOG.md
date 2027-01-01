@@ -16,7 +16,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Small mends in the editor (2027-01-01)
 - Ask takes a thing in the photo for a typing error far less often. "Darken the couch" was read as "darken the touch", and "stroller", "boots", "folder" and "marker" were changed in the same way. Real typing errors are still put right, also where the slip makes another word, as in "turn up the contract".
-- "Put it in my project" or "on my desktop" is no longer taken for a new scene. Ask asks what you meant.
+- "Put it in an album" is no longer taken for a new scene, and "put it in my project" is no longer just refused. Ask asks what you meant.
 - "Make it bolder" gives more contrast and color. Before, it made the photo colder.
 - **Restore Old Photo** keeps the repairs you switched on when you go on to the Healing Brush. The button then says **Keep and Use the Healing Brush**. Before, they were lost. One **Undo** takes them back.
 - A new **Vibrance** treats dark skin as gently as light skin. Before, it raised the color of dark skin more. Other colors are as before, and so is every Vibrance in saved photos and Looks.
