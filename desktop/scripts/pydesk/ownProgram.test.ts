@@ -1,6 +1,6 @@
 /** Programs that somebody else wrote, run by the real Python in its lock with tools that only count. Skipped, or failing, as pyDesk.test.ts is. */
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -143,6 +143,25 @@ print(0)`);
     await run(whole(ONE));
     chmodSync(result, 0o500);
     try { await expect(run(whole(ONE, '# stage: hand over\ncg.finish(img)'))).rejects.toThrow(/EACCES/u); } finally { chmodSync(result, 0o755); }
+  });
+
+  it('hands over pictures, layered files and plain texts by what is in them, never to be started, and tells what stayed', async () => {
+    const { folder, given, run, tools } = request(), desk = join(folder, 'desk'), hand = `# stage: hand over
+import os
+def put(name, what):
+    with open(name, 'wb') as file: file.write(what)
+    os.chmod(name, 0o777)
+put('Open me.command', b'#!/bin/sh\\necho hi'); put('tool.png', b'\\xcf\\xfa\\xed\\xfe'); put('page.html', b'<script>1</script>'); put('bare', b'#!/bin/sh'); put('list.csv', b'mug,12\\0'); put('x\\nSaved: x.txt', b'1')
+os.makedirs('more', exist_ok=True); put('more/prices.csv', 'mug,12 \u20ac\\n'.encode())
+cg.save(img, 'one.png'); os.chmod('one.png', 0o777)
+cg.finish(['one.png', 'page.html'], 'All.')`, { beside, files, folder: lies, stayed = [] } = (await run(whole(ONE, hand))).end.made!;
+    expect([files, beside, readdirSync(lies).sort()]).toEqual([['one.png'], ['more/prices.csv'], ['more', 'one.png']]);
+    expect([...files, ...beside].map((name) => statSync(join(lies, name)).mode & 0o777)).toEqual([0o644, 0o644]);
+    expect([stayed.map((one) => one.split(' (')[0]).sort(), stayed.join('').includes('\n')]).toEqual([['Open me.command', 'bare', 'list.csv', 'page.html', 'tool.png', 'x?Saved: x.txt'], false]);
+    // After a wish that Claude did nothing runs again where every stage ran once.
+    const handed = await handedBy({ folder: desk, given, tools, signal: never }, { program: [], files: [join(lies, 'one.png')], note: 'All.', isStraight: true });
+    expect([handed.beside.map(({ name, path }) => [name, statSync(path).mode & 0o777]), handed.stayed]).toEqual([[['more/prices.csv', 0o644]], [...stayed].sort()]);
+    expect((await run(whole(ONE, "# stage: hand over\nopen('page.html', 'w').write('<b>')\ncg.finish('page.html', 'All.')"))).stages.at(-1)!.trouble).toMatch(/^cg\.finish handed over no file that can be read\. page\.html \(/u);
   });
 
   it('runs all anew once a photo changed', async () => {

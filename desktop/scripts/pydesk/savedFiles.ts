@@ -3,6 +3,7 @@ import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { printOf } from './handIn';
+import { isNamedForPerson } from './plainFiles';
 
 /** Its name says that it is not for the person: `_mask.png`, `tmp-1.png`, `rim_debug.png`, `view2.png`. */
 const SCRATCH = /^[._~]|(?:^|[^a-z])(?:tmp|temp|scratch|debug)(?:[^a-z]|$)|^views?[^a-z]*\.[a-z]+$/iu;
@@ -25,7 +26,7 @@ export async function savedFor(work: string, finished: readonly string[], note: 
   const all = await filesIn(work), prints = new Map<string, string>(), called = new Map<string, string>();
   for (const name of all) prints.set(name, await printOf(join(work, name)));
   const isMeant = (name: string): boolean => !name.split('/').some((part) => SCRATCH.test(part)) || note.includes(basename(name));
-  for (const name of finished) called.set(name, (UNNAMED.test(name) ? all.find((other) => other !== name && !UNNAMED.test(other) && isMeant(other) && prints.get(other) === prints.get(name)) : null) ?? name);
+  for (const name of finished) called.set(name, (UNNAMED.test(name) ? all.find((other) => other !== name && !UNNAMED.test(other) && isNamedForPerson(other) && isMeant(other) && prints.get(other) === prints.get(name)) : null) ?? name);
   const files = new Set(called.values());
   return { files: [...files], beside: all.filter((name) => !files.has(name) && !finished.includes(name) && isMeant(name)), called };
 }

@@ -199,7 +199,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   });
 
   it('hands over the layered file that was saved, and what the note names, though the program forgot them', async () => {
-    const { end } = await go({ program: () => block("img = cg.open('cup.png')[:40]\nfor name in ('flat.png', 'try.png'): cg.save(img, name)\nopen('page.psd', 'w').write('x')\ncg.finish(img, 'The picture is flat.png.')"), look: () => fine });
+    const { end } = await go({ program: () => block("img = cg.open('cup.png')[:40]\nfor name in ('flat.png', 'try.png'): cg.save(img, name)\nfrom PIL import Image\n__import__('psd_tools').PSDImage.frompil(Image.fromarray(img[..., :3])).save('page.psd')\ncg.finish(img, 'The picture is flat.png.')"), look: () => fine });
     expect(end.files.map((file) => file.split('/').at(-1))).toEqual(['result.png', 'flat.png', 'page.psd']);
   });
 

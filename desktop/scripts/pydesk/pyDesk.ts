@@ -11,7 +11,7 @@ import { ToldFailure, type DeskAnswer, type DeskPicture, type DeskTools, type Na
 import { isRecord } from './frames';
 import { handIn } from './handIn';
 import { startKernel, type CellEnd, type CellLimits, type EndFault, type Kernel, type KernelAnswer, type KernelCall, type OwnFault, type StageLeft, type Stopped } from './kernelProcess';
-import { takePlain } from './plainFiles';
+import { stayedFor, takePlain } from './plainFiles';
 
 export interface DeskRecord {
   readonly is: 'creative-gates-python-desk'; readonly version: 1;
@@ -36,6 +36,8 @@ export interface CellResult {
   readonly asked: string | null;
   readonly look: string | null;
   readonly finished: CellEnd['finished'];
+  /** Files that cg.finish was given and that the app does not take, each with the reason. */
+  readonly stayed?: readonly string[];
   readonly steps: readonly OwnFault[];
   readonly stepsEnd: readonly EndFault[];
   readonly ms: number;
@@ -196,13 +198,16 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
     if (backTo !== undefined) { undo(backTo); if (kernel && !kernel.isOver() && !await kernel.goBack(backTo)) await kernel.close(); }
     const { again, kernel: ready } = await bringBack(), cell = last += 1, calls: CellResult['calls'][number][] = [];
     await writeFile(at('cells', `${numbered(cell)}.py`), code);
-    const { asked, finished, goals, left, look, ms, printed, steps, stepsEnd, stopped, views, why } = await ready.run(cell, code, most, serveInto(calls), isStaged), shown: CellResult['views'][number][] = [], files: string[] = [];
+    const { asked, finished, goals, left, look, ms, printed, steps, stepsEnd, stopped, views, why } = await ready.run(cell, code, most, serveInto(calls), isStaged), shown: CellResult['views'][number][] = [], files: string[] = [], stayed: string[] = [];
     until.throwIfAborted();
     for (const [n, { jpeg, ...view }] of views.entries()) { const file = `${numbered(cell)}-${n + 1}.jpg`; await writeFile(at('views', file), jpeg); shown.push({ file, ...view }); }
-    for (const name of finished?.files ?? []) if (PLAIN_NAME.test(name) && await takePlain(at('work', name), at('result', name), until) === null) files.push(name);
+    for (const name of finished?.files ?? []) {
+      const why = PLAIN_NAME.test(name) ? await takePlain(at('work', name), at('result', name), { forPerson: true, signal: until }) : 'it is no plain name';
+      if (why === null) files.push(name); else stayed.push(stayedFor(name, why));
+    }
     const seen = left?.seen ? { file: `${numbered(cell)}-left.jpg`, name: left.seen.name, isMask: left.seen.isMask, width: left.seen.width, height: left.seen.height } : null;
     if (seen) await writeFile(at('views', seen.file), left!.seen!.jpeg);
-    const result: CellResult = { cell, ok: !stopped && why === null, stopped, why, printed: cutShort(printed), views: shown, calls, goals, asked, look, finished: finished && { files, note: finished.note }, steps, stepsEnd, ms: Math.round(ms * 100) / 100, limits: most, ...(again ? { again } : {}), ...(backTo === undefined ? {} : { backTo }), ...(left ? { left: { names: left.names, seen } } : {}) };
+    const result: CellResult = { cell, ok: !stopped && why === null, stopped, why, printed: cutShort(printed), views: shown, calls, goals, asked, look, finished: finished && { files, note: finished.note }, ...(stayed.length ? { stayed } : {}), steps, stepsEnd, ms: Math.round(ms * 100) / 100, limits: most, ...(again ? { again } : {}), ...(backTo === undefined ? {} : { backTo }), ...(left ? { left: { names: left.names, seen } } : {}) };
     record.spent.cellMs += Math.round(ms);
     if (goals) record.goals = goals;
     record.steps = [...record.steps ?? [], ...steps.map((one) => ({ cell, ...one }))];
