@@ -206,6 +206,8 @@ export const BY_COLORS = 0.2;
 /** What stands in front of a thing has its foot lower in the picture: past the bottom of the box counts much sooner than past a side. */
 const LOWER = 0.025;
 const LOOK = { agrees: SURE, past: 0.07, pieces: 3, unsure: 0.02, filled: 0.02, soft: 0.012, empty: 0.13, beside: 0.35, faint: 0.45 }, REFUSE = { unsure: 0.12 };
+/** Something between them was not found, as the label of which only the print is there. */
+export const isInPieces = ({ pieces }: Pick<CutReport, 'pieces'>): boolean => pieces >= LOOK.pieces;
 /** From the first on a box is so empty at one side that only a part of the thing may have been found, or that the box was drawn with much room. Below the second two looks of the free finder part so far that one of them is wrong, and often it is not the one that was taken. */
 const MOSTLY_EMPTY = 0.25, PARTED = 0.72;
 /** Only eyes can tell whether such a cut is whole: it is looked at, and where nobody looks it is not used. SAM's cut is not doubted for what the free finder saw. */
@@ -245,7 +247,7 @@ function judged(report: Omit<CutReport, 'doubt'>, thing: string): { readonly dou
   if (isLeftOut) tell(0.1, false, `Something that lies against “${thing}” was left out. If it belongs to it, name it with it.`);
   if (agrees !== null && agrees < LOOK.agrees) tell((1 - agrees) * 1.5, false, `Two looks at it agree on only ${share(agrees)}: something beside it was taken for a part of it, or a part is missing.`);
   if (past.share > (past.side === 'bottom' ? LOWER : LOOK.past)) tell(past.share, false, `It reaches ${share(past.share)} past the ${past.side} of the box: something in front of it or beside it may have come along.`);
-  if (pieces >= LOOK.pieces) tell(0.1, false, `It lies there in ${pieces.toString()} pieces: something between them was not found.`);
+  if (isInPieces(report)) tell(0.1, false, `It lies there in ${pieces.toString()} pieces: something between them was not found.`);
   if (touches.length) tell(0.3, false, `It runs into something beside it at the ${touches.join(' and the ')}.`);
   if (beside > LOOK.beside) tell(0.1, false, `Other things lie against ${share(beside)} of its outline: one of them may hide a part of it.`);
   if (unclear) tell(0.1, false, `${unclear === 1 ? 'One place in it has' : `${unclear.toString()} places in it have`} the color of the ground${unclearAt.length ? `, ${unclearAt.join(' and ')}` : ''}: see whether ${unclear === 1 ? 'it is a hole or its' : 'they are holes or its'} own print.`);
