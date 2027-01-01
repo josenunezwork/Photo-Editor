@@ -72,7 +72,7 @@ describe('web host', () => {
     expect(webPlatformHost.engine).toBeNull();
     expect(webPlatformHost.image).toBeNull();
     for (const section of WAVE3_SECTIONS) expect(webPlatformHost[section], section).toBeNull();
-    expect(Object.keys(webPlatformHost).sort()).toEqual(['accounts', 'ai', 'askWay', 'background', 'engine', 'files', 'folders', 'image', 'keys', 'login', 'memory', 'models', 'notify', 'photos', 'programBox', 'window']);
+    expect(Object.keys(webPlatformHost).sort()).toEqual(['accounts', 'ai', 'askWay', 'background', 'desk', 'engine', 'files', 'folders', 'image', 'keys', 'login', 'memory', 'models', 'notify', 'photos', 'programBox', 'window']);
     expect(getPlatformHost()).toBe(webPlatformHost);
   });
 
@@ -718,9 +718,56 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
     goodReply: { frame: null, failed: 'memory' }, badReplies: [{ frame: BYTES }],
   },
   'programBox.end': { good: { box: 1 }, badRequests: [{ frame: BYTES }, { box: 4 }, { box: null }], goodReply: null, badReplies: [{}] },
+  'desk.status': {
+    good: {}, badRequests: [{ id: GRANT }], goodReply: { lacks: null, jobs: [{ id: GRANT, is: 'wish', state: 'working', rows: 4 }] },
+    badReplies: [null, { lacks: 'money', jobs: [] }, { lacks: null, jobs: [{ id: GRANT, is: 'wish', state: 'working', rows: 4, folder: '/Users/dev/run' }] }, { lacks: null, jobs: [{ id: 'run', is: 'wish', state: 'working', rows: 4 }] }],
+  },
+  'desk.start': {
+    good: { job: { is: 'wish', id: GRANT, wish: 'A white ground', photos: ['cup.jpg'], texts: ['prices.csv'], way: 'key', mostUsd: 0.6 } },
+    badRequests: [
+      {}, { job: { is: 'shell', id: GRANT, photos: ['cup.jpg'] } },
+      ...[{ mostUsd: 0 }, { mostUsd: 2.01 }, { way: 'free' }, { wish: ' ' }, { photos: [] }, { photos: ['../cup.jpg'] }, { photos: ['/Users/dev/cup.jpg'] }, { photos: ['cup.jpg', 'cup.jpg'] }, { texts: ['a/b.csv'] }, { id: '../run' }, { folder: '/tmp' }]
+        .map(wrong => ({ job: { is: 'wish', id: GRANT, wish: 'A white ground', photos: ['cup.jpg'], way: 'key', mostUsd: 0.6, ...wrong } })),
+      { job: { is: 'program', id: GRANT, program: 'cg.finish(1)', photos: ['cup.jpg'], mostUsd: 1 } }, { job: { is: 'program', id: GRANT, program: 'x'.repeat(24_577), photos: ['cup.jpg'] } },
+      { job: { is: 'folder', id: GRANT, program: 'cg.finish(1)' } }, { job: { is: 'folder', id: GRANT, program: 'cg.finish(1)', photos: ['sub/cup.jpg'] } }, { job: { is: 'folder', id: GRANT, program: 'cg.finish(1)', grantId: '/tmp' } },
+      { job: { is: 'folder', id: GRANT, program: 'cg.finish(1)', grantId: GRANT, photos: ['../cup.jpg'] } },
+    ],
+    goodReply: null, badReplies: [{ id: GRANT }],
+  },
+  'desk.stop': { good: { id: GRANT }, badRequests: [{}, { id: 7 }, { id: GRANT, all: true }], goodReply: null, badReplies: [{}] },
+  'desk.answer': {
+    good: { id: GRANT, question: 1, answer: 'left' }, badRequests: [{ id: GRANT, question: 1 }, { id: GRANT, question: -1, answer: 'left' }, { id: GRANT, question: 1, answer: '' }, { id: GRANT, question: 1, answer: 'x'.repeat(2001) }],
+    goodReply: null, badReplies: [{}],
+  },
+  'desk.rows': {
+    good: { id: GRANT, from: 0, waitMs: 30_000 }, badRequests: [{ id: GRANT }, { id: GRANT, from: -1 }, { id: GRANT, from: 0, waitMs: 30_001 }, { id: GRANT, from: 0, waitMs: 0 }, { id: GRANT, from: 0, waitMs: undefined }],
+    goodReply: { rows: [{ is: 'spent', at: 1, way: 'plan', usd: 0, answers: 2 }, { is: 'of-a-later-version', more: [1] }], next: 2, isOver: false },
+    badReplies: [{ rows: [], next: 0 }, { rows: [{ is: 'spent', at: 1 }], next: 1, isOver: false }, { rows: [{ is: 'of-a-later-version', when: new Date(0) }], next: 1, isOver: false }, { rows: [7], next: 1, isOver: false }],
+  },
+  'desk.give': {
+    good: { id: GRANT, name: 'cup.jpg', width: 2, height: 1, pixels: new Uint8Array(8) },
+    badRequests: [
+      { id: GRANT, name: 'cup.jpg', width: 2, height: 1, pixels: new Uint8Array(7) }, { id: GRANT, name: 'cup.jpg', width: 0, height: 1, pixels: new Uint8Array(0) }, { id: GRANT, name: '../cup.jpg', width: 2, height: 1, pixels: new Uint8Array(8) },
+      { id: GRANT, name: 'cup.jpg', width: 2, height: 1, pixels: new Uint8Array(8), words: BYTES }, { id: GRANT, name: 'prices.csv', words: new Uint8Array(256 * 1024 + 1) }, { id: GRANT, name: 'prices.csv', words: 'text' },
+    ],
+    goodReply: null, badReplies: [{ path: '/tmp/cup.jpg' }],
+  },
+  'desk.take': {
+    good: { id: GRANT, file: 'tries/try-1/cup.png' }, badRequests: [{ id: GRANT }, { id: GRANT, file: '../record.json' }, { id: GRANT, file: '/etc/passwd' }, { id: GRANT, file: 'views\\1.jpg' }],
+    goodReply: { width: 1, height: 2, pixels: new Uint8Array(8) }, badReplies: [null, { bytes: new Uint8Array(0) }, { width: 1, height: 2, pixels: new Uint8Array(4) }, { bytes: BYTES, path: '/tmp/a.png' }],
+  },
 };
 
 describe('channel parsers', () => {
+  it('the desk takes a program, a folder by its grant, one fed from the page, and a file of words', () => {
+    for (const job of [
+      { is: 'program', id: GRANT, program: 'cg.finish(1)', photos: ['cup.jpg'] }, { is: 'folder', id: GRANT, program: 'cg.finish(1)', grantId: GRANT },
+      { is: 'folder', id: GRANT, program: 'cg.finish(1)', grantId: GRANT, photos: ['sub/cup.jpg'] }, { is: 'folder', id: GRANT, program: 'cg.finish(1)', photos: ['cup.jpg'] },
+    ] as const) expect(parseRequest('desk.start', { job })).toEqual({ ok: true, value: { job } });
+    expect(parseRequest('desk.give', { id: GRANT, name: 'prices.csv', words: BYTES }).ok).toBe(true);
+    expect(parseResponse('desk.take', { ok: true, value: { bytes: BYTES } }).ok).toBe(true);
+  });
+
   it('cover every channel in the table', () => {
     expect(Object.keys(CHANNEL_CASES).sort()).toEqual(Object.keys(DESKTOP_CHANNELS).sort());
   });

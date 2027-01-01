@@ -146,6 +146,20 @@ export interface PlatformProgramBoxSection {
   readonly end: Call<'programBox.end'>;
 }
 
+/**
+ * The Python desk: a job by an id that the page mints, its pictures handed in before it starts, and its rows read from wherever the page got to.
+ * `start` and `answer` answer a person's click only.
+ */
+export interface PlatformDeskSection {
+  readonly status: Call<'desk.status'>;
+  readonly start: Call<'desk.start'>;
+  readonly stop: Call<'desk.stop'>;
+  readonly answer: Call<'desk.answer'>;
+  readonly rows: Call<'desk.rows'>;
+  readonly give: Call<'desk.give'>;
+  readonly take: Call<'desk.take'>;
+}
+
 /** The real memory limits, where the browser signals are capped. */
 export interface PlatformMemorySection {
   readonly limits: Call<'memory.limits'>;
@@ -210,6 +224,7 @@ export interface PlatformHost {
   readonly accounts: PlatformAccountsSection | null;
   readonly programBox: PlatformProgramBoxSection | null;
   readonly askWay: PlatformAskWaySection | null;
+  readonly desk: PlatformDeskSection | null;
 }
 
 export const webPlatformHost = Object.freeze({
@@ -231,6 +246,7 @@ export const webPlatformHost = Object.freeze({
   accounts: null,
   programBox: null,
   askWay: null,
+  desk: null,
 }) satisfies PlatformHost;
 
 let current: PlatformHost = webPlatformHost;
