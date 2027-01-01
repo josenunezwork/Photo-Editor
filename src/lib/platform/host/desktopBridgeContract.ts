@@ -11,11 +11,11 @@
 // channels answer a person's click only: docs/adr/0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md.
 
 import { isAskWay, isKeyModel, KEY_TROUBLES, type AskWay, type KeyModel, type KeyTrouble } from '@/lib/automation/askWay/askWay';
-import { DESK_JOBS, isAnyDeskRow, isDeskFileName, type AnyDeskRow, type DeskJob } from '@/lib/deskWire';
+import { DESK_JOBS, isAnyDeskRow, isDeskFileName, sameDeskNames, type AnyDeskRow, type DeskJob } from '@/lib/deskWire';
 import { MOST_PROGRAM_BOXES, PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
 // The desk's own words, for `desktop/`, which reaches `src/` only through this file.
-export { DESK_LIMITS, DESK_ROW_KINDS, DESK_ROWS_VERSION, DESK_STEPS, isAnyDeskRow, isDeskFileName, isDeskJobOver, isDeskRow, knownDeskRow, othersWordsIn } from '@/lib/deskWire';
+export { DESK_LIMITS, DESK_ROW_KINDS, DESK_ROWS_VERSION, DESK_SAME_NAMES, DESK_STEPS, isAnyDeskRow, isDeskFileName, isDeskJobOver, isDeskRow, knownDeskRow, othersWordsIn, sameDeskNames } from '@/lib/deskWire';
 export type {
   AnyDeskRow, DeskDoubtRow, DeskEndedRow, DeskFile, DeskFolderJob, DeskJob, DeskLimit, DeskLimitRow, DeskMadeBy, DeskPhotoRow, DeskPlace, DeskProgramJob, DeskQuestionRow, DeskRow,
   DeskSpentRow, DeskStartedRow, DeskStep, DeskStepRow, DeskStoppedRow, DeskToolRow, DeskTryRow, DeskViewRow, DeskWishJob, OrLater, OtherDeskRow,
@@ -895,8 +895,8 @@ const deskText = (value: unknown, most: number): value is string => typeof value
 const jobOnly: Parse<{ readonly id: string }> = input => (hasExactKeys(input, ['id']) && isGrantId(input.id) ? { id: input.id } : undefined);
 /** The name of one file that is handed in. */
 const isGivenName = (value: unknown): value is string => isDeskFileName(value) && !value.includes('/');
-/** Some names, each once. */
-const deskNames = (value: unknown, isName: (one: unknown) => one is string): value is readonly string[] => arrayOf(value, DESKTOP_MAX_FILES, isName) && value.length > 0 && new Set(value).size === value.length;
+/** Some names, each of a file of its own on the disk. */
+const deskNames = (value: unknown, isName: (one: unknown) => one is string): value is readonly string[] => arrayOf(value, DESKTOP_MAX_FILES, isName) && value.length > 0 && sameDeskNames(value) === null;
 /** A job as it crosses the bridge, and as it is read back from its folder. */
 export function isDeskJob(value: unknown): value is DeskJob {
   if (!isRecord(value) || !isGrantId(value.id)) return false;
@@ -905,7 +905,7 @@ export function isDeskJob(value: unknown): value is DeskJob {
     return hasExactKeys(value, isLinked ? ['is', 'id', 'program', 'grantId'] : ['is', 'id', 'program', 'photos'], isLinked ? ['photos'] : []) && deskText(value.program, DESKTOP_MOST_DESK_PROGRAM_LENGTH)
       && (!isLinked || isGrantId(value.grantId)) && (!Object.hasOwn(value, 'photos') || deskNames(value.photos, isLinked ? isSafeRelativePath : isGivenName));
   }
-  if (!deskNames(value.photos, isGivenName) || (Object.hasOwn(value, 'texts') && !deskNames(value.texts, isGivenName))) return false;
+  if (!deskNames(value.photos, isGivenName) || (Object.hasOwn(value, 'texts') && !(deskNames(value.texts, isGivenName) && sameDeskNames([...value.photos, ...value.texts]) === null))) return false;
   if (value.is === 'program') return hasExactKeys(value, ['is', 'id', 'program', 'photos'], ['texts']) && deskText(value.program, DESKTOP_MOST_DESK_PROGRAM_LENGTH);
   return value.is === 'wish' && hasExactKeys(value, ['is', 'id', 'wish', 'photos', 'way', 'mostUsd'], ['texts']) && deskText(value.wish, DESKTOP_MOST_DESK_WISH_LENGTH)
     && isAskWay(value.way) && isUsd(value.mostUsd) && (value.mostUsd > 0 || value.way === 'plan') && value.mostUsd <= DESKTOP_MOST_WISH_USD;

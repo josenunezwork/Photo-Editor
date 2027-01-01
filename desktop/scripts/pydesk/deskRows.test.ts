@@ -66,10 +66,22 @@ it('names only files in the job’s folder', () => {
   }
 });
 
+it('a job is over by its own end after its last start: not by that of one photo, and a row that comes late does not take it back', () => {
+  const start = ROWS.started[1]!, late = [ROWS.spent[0]!, { is: 'of-a-later-version' }, { is: 'unread' }, ROWS.photo[0]!];
+  for (const end of [ROWS.ended[0]!, ROWS.stopped[0]!]) {
+    expect(isDeskJobOver([start, { ...end, photo: 'cup.jpg' }])).toBe(false);
+    for (const row of late) expect(isDeskJobOver([start, end, row]), row.is).toBe(true);
+    expect(isDeskJobOver([start, end, { ...end, photo: 'cup.jpg' }])).toBe(true);
+    expect(isDeskJobOver([start, end, ...late, start, ROWS.spent[0]!])).toBe(false);
+  }
+  expect([isDeskJobOver([]), isDeskJobOver([start])]).toEqual([false, false]);
+});
+
 it('tells which words are not the app’s', () => {
   expect(Object.fromEntries(DESK_ROW_KINDS.map((is) => [is, othersWordsIn(ROWS[is][0]!)]))).toEqual({
     started: ['wish'], step: ['title', 'why'], tool: ['photo'], view: ['name'], try: ['files', 'note', 'why'], doubt: ['why'], question: ['asks', 'choices', 'answer'], spent: [], limit: [], photo: ['photo', 'why', 'files'], stopped: ['why'], ended: ['files', 'note'],
   });
+  expect(othersWordsIn({ ...ROWS.question[0]!, by: 'desk', photo: 'cup.jpg' })).toEqual(['answer', 'photo']);
   // The desk's own question is ours. One by somebody whom this version does not know is not.
   expect([othersWordsIn({ ...ROWS.question[0]!, by: 'desk' }), othersWordsIn({ ...ROWS.question[0]!, by: 'a later one' })]).toEqual([['answer'], ['asks', 'choices', 'answer']]);
 });

@@ -13,7 +13,10 @@ that comes back reads on from the row it had. `rows` can wait for the next one, 
 - A wish names the way to Claude and the most it may cost, as the person agreed to them. The app's main side holds to both.
 - Words of a program are never told as the app's own. Each field that holds words says whose they are, or the code does not compile, and `othersWordsIn` tells it.
 - Nobody writes a row with a wrong field (`isDeskRow`). Whoever reads keeps every row (`isAnyDeskRow`), also one of another version with values it does not
-  know, and never loses a reply over one. Whether a job is over goes by the kind of its last row alone, so none runs twice for a word that is new.
+  know, and never loses a reply over one. A job is over when an `ended` or `stopped` without a `photo` stands after its last
+  `started`: neither a word that is new nor a row that comes late has it run twice, and the end of one photo does not end a folder.
+
+- No job starts with two files that the disk would take for one (`sameDeskNames`): `Cup.jpg` and `cup.jpg`, or two spellings of an accent.
 
 **The limits, and why.**
 
