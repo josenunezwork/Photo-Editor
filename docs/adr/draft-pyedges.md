@@ -47,6 +47,8 @@ there in the mask and are mostly gone:
 - With the mask that `cg.cutout` has today, the same seven go from 134.7 to 81.2, 59.3 to 40.8, 94.1 to 15.1, 184.6 to 125.7 and 84.1 to 57.2. Two stay bad, 4096.7 to 3748.3 and 1118.5 to 952.7: that mask had lost the shawls and the green hair,
   and the networks do not bring back what the mask does not know.
 - The square around the tip of a running dog's paw was covered to .57 in the mask and to .41 by the trial's rules. As built it is .57 again.
+- The app's own sample photos: on the lamp today's mask has a bite in the lower rim of the shade, and the networks close it. On the running shoe seven of eleven masks, made with unlike boxes, lacked 456 to 2,095 pixels of it and lack 24 at
+  most now; the other four had lost the clear sole, 23,721 to 49,757 pixels, and stay without it.
 - On a calm Mac with an M5 Ultra, both processes new: 2.3 to 2.6 s and 3.5 GB at 2 megapixels, 3.9 to 4.9 s and 3.7 GB at 12, 6.3 s and 4.1 GB at 24, 6.5 s and 5.5 GB at 48. The first call after the networks came takes up to 15 s. Once,
   with a whole run of the test suite beside it, 48 megapixels took 67 s.
 
@@ -61,6 +63,9 @@ lie here were made.
 
 **Known and left open.**
 - The call in `cg.cutout`, and two lines in `cg` by which a program hears who drew the edge.
+- A mask that a program draws itself, `cg.cutout(img, mask=mask)`, never comes here, for that call stays in the Python. Four such masks of the shoe, made by a threshold on its colors, had toothed rims; the same rules, run over them by hand,
+  made them smooth. Whether such masks shall come this way is not decided: a mask may be meant to end where the photo shows no edge.
+- The light of the old ground on the thing is no matter of its edge: the clear sole of the shoe keeps the green that it has in the photo.
 - The packed Mac app has neither the helper nor the command. There a Mac has the networks only if somebody ran the command from a working copy.
 - The Neural Engine was not tried, nor another Mac than one with an M5 Ultra.
 - Where the thing has the ground's own color, something still goes: one gray thread before gray cloth is half clear, a patch of blond hair before oak was taken for an opening, and cream plush before a cream wall has a softer rim than it should.
