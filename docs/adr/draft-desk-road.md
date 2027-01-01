@@ -7,9 +7,9 @@ without it Ask takes the road it took before and does not even load the new one.
 - A press on Ask starts a job and the card tells what its rows say. The job runs outside the window: closing the window leaves it running, and the bar goes on
   with it when it opens again. Stop, Back and Discard end the job.
 - What goes to Claude is one list (`deskSends.ts`). The words before Send are made of it, and a question may go only as `questionThatMayGo` (`deskDoor.ts`)
-  gives it back. A kind that the words do not name is refused, and then nothing of the question goes. A picture is opened and written anew from its pixels, no
-  larger than the desk draws them, so that no part of a file goes along. Findings and prints may not name a folder of this person on this Mac, nor hold bytes
-  written as letters, and have a limit for a whole question.
+  gives it back. A kind that the words do not name is refused, and then nothing of the question goes. Of a picture's file
+  only what draws the picture goes, no larger than the desk draws them, so that nothing else in it goes along. Findings and prints may not name a folder of
+  this person on this Mac, nor hold bytes written as letters, and have a limit for a whole question.
 - What a person says about a result starts a new job, and the result goes into it beside the photo. Where it cannot be had, nothing is sent.
 
 **What still may not happen.**

@@ -38,6 +38,8 @@ interface Item<K extends DeskPart['is']> {
 const MOST_PHOTO = { long: 1100, short: 1100 }, MOST_VIEW = { long: 3200, short: 1600 };
 /** Letters of all findings in one question: the longest program with its prints, twice. */
 const MOST_MADE = 60_000;
+/** Pictures of results and of steps in one question: twice what the desk shows of four results and of one part of a program. */
+const MOST_VIEWS = 40, MOST_OF_A_PHOTO = 8;
 
 /** A name as a person can read it: a disk takes line breaks, signs that turn the text around, and nothing but spaces. */
 export const shownName = (name: string): string => name.replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\s]+/gu, ' ').trim() || 'a file without a name';
@@ -101,10 +103,11 @@ export const deskSendsFull = (given: DeskGiven): string => ['Claude gets:', ...I
 
 /** What in a question is not on the list: the kinds, each piece for itself. Empty: it may go. */
 export function notOnList(parts: readonly DeskPart[], sending: DeskSending): readonly string[] {
-  let made = 0;
+  let made = 0, photos = 0, views = 0;
   return parts.flatMap((part) => {
     const item = Object.hasOwn(LIST, part.is) ? LIST[part.is] as Item<DeskPart['is']> : null;
-    if (part.is === 'made') made += part.text.length;
-    return item?.says(sending) && item.fits(part, sending) && (part.is !== 'made' || made <= MOST_MADE) ? [] : [String(part.is)];
+    if (part.is === 'made') made += part.text.length; else if (part.is === 'photo') photos += 1; else if (part.is === 'view' || part.is === 'result') views += 1;
+    const isTooMuch = part.is === 'made' ? made > MOST_MADE : part.is === 'photo' ? photos > sending.photos.length * MOST_OF_A_PHOTO : (part.is === 'view' || part.is === 'result') && views > MOST_VIEWS;
+    return item?.says(sending) && item.fits(part, sending) && !isTooMuch ? [] : [String(part.is)];
   });
 }

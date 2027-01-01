@@ -20,8 +20,8 @@ it('carries a question with its pictures to whoever started the host, and the an
     const asked: [string, SentQuestion][] = [], { host } = wired((id, one) => { asked.push([id, one]); return Promise.resolve({ text: `For ${id}`, usd: 0.02 }); });
     const answers = await Promise.all(['a', 'b'].map((id) => host.of(id)({ ...question, said: ['The wish', { jpeg }] }, never)));
     expect(answers).toEqual([{ text: 'For a', usd: 0.02 }, { text: 'For b', usd: 0.02 }]);
-    // The picture itself and no path of it.
-    expect(asked).toEqual(['a', 'b'].map((id) => [id, { ...question, said: ['The wish', { jpeg: new Uint8Array([0xff, 0xd8, 7]) }] }]));
+    // The picture itself and no path of it. Which of two goes first is not said: each reads its pictures before.
+    expect(asked.sort(([one], [other]) => one.localeCompare(other))).toEqual(['a', 'b'].map((id) => [id, { ...question, said: ['The wish', { jpeg: new Uint8Array([0xff, 0xd8, 7]) }] }]));
   } finally { rmSync(folder, { recursive: true }); }
 });
 

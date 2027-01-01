@@ -7,7 +7,7 @@ import type { DesktopDeskLack } from '@/lib/platform/host/desktopBridgeContract'
 import { lacksDesk } from '../../desktop/scripts/pydesk/lockedPython';
 import { lateTools } from '../../desktop/scripts/pydesk/deskToolsPort';
 import { deskToolsName } from '../../desktop/scripts/askHarness/pyDeskToolsName';
-import { endLeftPythons, openDeskJobs } from './deskJobs';
+import { openDeskJobs, takeFolder } from './deskJobs';
 import { askOverWire, deskHostEnv, type FromHost, type ToHost } from './hostWire';
 
 const leaveWith = (why: string): never => { process.stderr.write(`${why}\n`); process.exit(1); };
@@ -34,15 +34,15 @@ function shutNetwork(): void {
 }
 
 /** The app speaks with a process of Electron's over `parentPort`, and a script with a forked one over `process.send`. */
-function channelToParent(hear: (message: ToHost) => void, onGone: () => void): (message: FromHost) => void {
+function channelToParent(hear: (message: unknown) => void, onGone: () => void): (message: FromHost) => void {
   const { parentPort: port } = process as unknown as { readonly parentPort?: { readonly postMessage: (message: unknown) => void; readonly on: (event: 'message' | 'close', listener: (event: { readonly data: unknown }) => void) => void } };
   if (port) {
-    port.on('message', ({ data }) => { hear(data as ToHost); });
+    port.on('message', ({ data }) => { hear(data); });
     port.on('close', onGone);
     return (message) => { port.postMessage(message); };
   }
-  if (!process.send) return leaveWith('The desk host is started by the app, which speaks with it over a channel.');
-  process.on('message', (message) => { hear(message as ToHost); });
+  if (!process.send || !process.connected) return leaveWith('The desk host is started by the app, which speaks with it over a channel.');
+  process.on('message', (message) => { hear(message); });
   process.once('disconnect', onGone);
   return (message) => { if (process.connected) process.send!(message, undefined, undefined, () => undefined); };
 }
@@ -52,10 +52,14 @@ const lacks = (): DesktopDeskLack | null => (lacksDesk() === null ? null : proce
 cleanEnvironment();
 shutNetwork();
 const root = process.argv[2] ?? leaveWith('The desk host needs the folder of its jobs.');
-const post = channelToParent((message) => {
+if (!await takeFolder(root)) leaveWith('Another desk host works in this folder already.');
+const post = channelToParent((heard) => {
+  const message = (typeof heard === 'object' && heard !== null ? heard : {}) as ToHost;
   if (message.is === 'call') { const { call, given, n } = message; void jobs.call(call, given).then((reply) => { post({ is: 'reply', n, reply }); }); }
   else if (message.is === 'said') asker.said(message);
-  else void end();
+  else if (message.is === 'end') void end();
+  // From an app of another version, perhaps. Whoever waits for an answer gets one, and the jobs go on.
+  else post({ is: 'reply', n: Number((message as { readonly n?: unknown }).n ?? -1), reply: { ok: false, code: 'bad-request', why: 'The desk host does not know such a message.' } });
 }, () => { void end(); });
 const asker = askOverWire(post);
 const jobs = openDeskJobs({
@@ -66,5 +70,5 @@ const jobs = openDeskJobs({
 let ending: Promise<void> | null = null;
 function end(): Promise<void> { return ending ??= jobs.leave().finally(() => { process.exit(0); }); }
 
-await endLeftPythons();
+await jobs.endLeft();
 post({ is: 'ready', lacks: lacks(), cutOff: jobs.cutOff });

@@ -76,6 +76,11 @@ it('prints without an end are refused by their sum', () => {
   expect([refused([print, print]), refused([print, print, print])]).toEqual([[], ['made']]);
 });
 
+it('so are pictures without an end, and a photo that comes again and again', () => {
+  const view: DeskAskedPart = { is: 'view', jpeg: VIEW }, photo: DeskAskedPart = { is: 'photo', name: 'cup.jpg', jpeg: PHOTO };
+  expect([refused(Array.from({ length: 40 }, () => view)), refused(Array.from({ length: 41 }, () => view)), refused(Array.from({ length: 9 }, () => photo))]).toEqual([[], ['view'], ['photo']]);
+});
+
 it.each(['Kitchen/Home/Garden,12', 'https://shop.example/home/cups?size=12', '/Volumes/Shop photosets is another disk, and about ~3/4 of it', 'https://shop.example/~/cup', `${'0.1234, '.repeat(900)}`, 'a'.repeat(64), `${'0011011101'.repeat(6)}0110\n`.repeat(30), `${'0123456789'.repeat(6)}0110\n`.repeat(30), '-'.repeat(900)])('a print that names no place on this Mac goes: %#', (text) => {
   expect(refused([{ is: 'made', text }])).toEqual([]);
 });

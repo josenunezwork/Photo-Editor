@@ -67,7 +67,7 @@ const STARTED: Loose = { is: 'started', version: 1, job: 'a', does: 'wish', wish
 const ENDED: Loose = { is: 'ended', end: 'in doubt', engine: 'python', model: 'claude-opus-5-6', tools: ['cut', 'shadow'], files: [FILE], note: 'White ground <b>and</b> a soft shadow', stages: 2, redos: 1, answers: 3, usd: 0, seconds: 60 };
 const QUESTION: Loose = { is: 'question', question: 1, by: 'program', asks: 'Which “side”?\u202e', choices: ['left', 'right'], answer: null, answeredBy: null };
 
-beforeEach(() => { Object.assign(desk, { calls: [], stops: 'ends', starts: true, given: [], isRaw: true, isDown: false, lacks: null, by: 'claude' }); desk.jobs.clear(); desk.hears.clear(); now = NOTHING_ASKED; lines = []; useProgramBoxWindow.setState({ open: false, isAlive: false, older: false, wish: '', begun: null }); });
+beforeEach(() => { Object.assign(desk, { calls: [], stops: 'ends', starts: true, given: [], isRaw: true, isDown: false, lacks: null, by: 'claude', paidBy: 'plan' }); desk.jobs.clear(); desk.hears.clear(); now = NOTHING_ASKED; lines = []; useProgramBoxWindow.setState({ open: false, isAlive: false, older: false, wish: '', begun: null }); });
 afterEach(() => { cleanup(); run?.drop(); vi.useRealTimers(); localStorage.clear(); });
 
 it('a job tells its lines in order, by what the app says and not by the words of the program', async () => {
@@ -107,6 +107,24 @@ it('by key the money is told while it runs and at the end', async () => {
   await begin();
   tell(step('Writing the program'), { is: 'spent', way: 'key', usd: 0.041, answers: 1 });
   await until(() => { expect([now.live.line, now.spentUsd]).toEqual(['Writing the program · 5 cents so far', 0.041]); });
+});
+
+it.each([['billed', /billed by use · costs money/u, /billed by use, not with a Claude plan\. So this costs money/u, 'It was billed to the account that your claude command is signed in with.'], [undefined, /may cost money/u, /cannot tell whether/u, 'It went through the sign-in of your claude command. If that is billed by use, it cost money.']] as const)('where the sign-in is %s the card names money before Send and at the end, and no plan', async (paidBy, first, full, end) => {
+  desk.paidBy = paidBy;
+  const sends = await deskRoad(handOver).sends(null, signal()) as AskSends;
+  expect([sends.pays, sends.full(true)]).toEqual([expect.stringMatching(first), expect.stringMatching(full)]);
+  await begin();
+  tell(STARTED, step('Writing the program', { does: 'write' }), { is: 'spent', way: 'plan', usd: 0, answers: 1 }, made(1, 'made'), ENDED);
+  await until(() => { expect(now.did?.at(-1)).toBe(end); });
+});
+
+it.each([['plan', 'It may still have used your Claude plan'], ['billed', 'it may still have cost something'], [undefined, 'it may still have cost something']] as const)('Stop while Claude is asked says that it may have cost something: %s', async (paidBy, words) => {
+  desk.paidBy = paidBy;
+  await begin();
+  tell(STARTED, step('Writing the program', { does: 'write' }));
+  await until(() => { expect(now.live.line).toBe('Writing the program'); });
+  run.stop();
+  await until(() => { expect([now.live.end, now.live.line]).toEqual(['stopped', expect.stringContaining(words)]); });
 });
 
 it('Stop ends the job and says that it was stopped early; one that fails says so and can be pressed again', async () => {

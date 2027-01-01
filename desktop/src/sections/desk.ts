@@ -125,9 +125,11 @@ export function createSection(context: SectionContext, deps: DeskSectionDeps = e
       },
       'desk.answer': (given) => call('answer', given),
       'desk.rows': async (given) => {
-        const said = await call('rows', given);
+        await host().catch(() => undefined);
+        if (!brokeOff.has(given.id)) return call('rows', given);
         // No more will come, and nobody is to wait for it.
-        return brokeOff.has(given.id) && said.rows.length === 0 ? { ...said, isOver: true } : said;
+        const said = await call('rows', { id: given.id, from: given.from });
+        return said.rows.length === 0 ? { ...said, isOver: true } : said;
       },
       'desk.give': (given) => call('give', given),
       'desk.take': (given) => call('take', given),
@@ -135,13 +137,14 @@ export function createSection(context: SectionContext, deps: DeskSectionDeps = e
     keepsAppAlive: () => (live.size > 0 ? 'work' : null),
     stop: async () => {
       isStopping = true;
-      models?.stop();
-      const now = await up?.catch(() => null);
-      if (!now) return;
-      const { child, door } = now, late = setTimeout(child.kill, END_MS);
-      door.end();
-      await child.gone;
-      clearTimeout(late);
+      const quiet = models?.stop(), now = await up?.catch(() => null);
+      if (now) {
+        const { child, door } = now, late = setTimeout(child.kill, END_MS);
+        door.end();
+        await child.gone;
+        clearTimeout(late);
+      }
+      await quiet;
     },
   };
 }

@@ -37,11 +37,13 @@ export interface DeskModels {
   readonly halt: (id: string) => void;
   /** That job is over. */
   readonly forget: (id: string) => void;
-  readonly stop: () => void;
+  /** Settles when none of its `claude` is left. */
+  readonly stop: () => Promise<void>;
 }
 
 export function openDeskModels({ ai, askWay, check, handedOf, places, signIn }: DeskModelsDeps): DeskModels {
   const wishes = new Map<string, WishSoFar>(), halts = new Map<string, AbortController>(), haltOf = (id: string): AbortController => { const one = halts.get(id) ?? new AbortController(); halts.set(id, one); return one; };
+  const running = new Set<Promise<unknown>>();
   let reading: Promise<DesktopAccountCli> | null = null;
   const signInNow = (): Promise<DesktopAccountCli> => (reading ??= signIn().finally(() => { reading = null; }));
   /** Runs it under an id of its own, and ends it with the signal. */
@@ -74,12 +76,12 @@ export function openDeskModels({ ai, askWay, check, handedOf, places, signIn }: 
   return {
     ask: async (job, question, signal) => {
       if (job?.is !== 'wish') throw new NoDeskAnswer('Only a wish asks Claude, so nothing was sent.');
-      const stop = AbortSignal.any([signal, haltOf(job.id).signal]), answer = await askFor(job, question, stop);
-      stop.throwIfAborted();
-      return answer;
+      const stop = AbortSignal.any([signal, haltOf(job.id).signal]), asking = askFor(job, question, stop);
+      running.add(asking);
+      try { const answer = await asking; stop.throwIfAborted(); return answer; } finally { running.delete(asking); }
     },
     halt: (id) => { haltOf(id).abort(new Error('The job was stopped.')); },
     forget: (id) => { wishes.delete(id); halts.delete(id); },
-    stop: () => { check.close(); void ai.stop?.(); void askWay.stop?.(); },
+    stop: async () => { check.close(); void ai.stop?.(); void askWay.stop?.(); await Promise.allSettled([...running]); },
   };
 }

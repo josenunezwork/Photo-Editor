@@ -20,7 +20,7 @@ export const DESK_HOST_BUNDLE = 'bundle/host.mjs';
 /** Beside the host lies what the app's main side runs in a thread: the check of each question for Claude. */
 const QUESTION_ENTRY = 'scripts/deskHost/questionWorker.ts', QUESTION_BUNDLE = 'bundle/question.mjs';
 const PYTHON = 'desktop/python', OPENED = ['native/fill-wasm/fill.wasm'];
-const TOOLS = 'desktop/scripts/askHarness/pyDeskTools.ts', TOOLS_NAME = 'desktop/scripts/askHarness/pyDeskToolsName.ts';
+const TOOLS = 'desktop/scripts/askHarness/pyDeskTools.ts', TOOLS_NAME = 'desktop/scripts/askHarness/pyDeskToolsName.ts', LIMITS = 'scripts/deskHost/jobLimits.ts';
 /** Modules of a shell, and what stands for them: no Electron is started for words, and no photo is opened by our own decoders. */
 const ANSWERED = {
   'desktop/scripts/askHarness/boxPort.ts': "export const openBox = () => Promise.reject(new Error('The desk host has no box for words yet.'));",
@@ -50,18 +50,18 @@ function hostPlugin(root, answered) {
 /** The outside modules that the bundle names, each once. */
 export const outsideOf = (metafile) => [...new Set(Object.values(metafile.outputs).flatMap(({ imports }) => imports).filter(({ external }) => external).map(({ path }) => path))].sort();
 
-/** `tools`: the text of a module in the place of the command line's tools, for a test. */
-export async function buildDeskHost({ root, out = nodePath.join(root, DESK_HOST_OUT), tools = null }) {
+/** For a test: `tools`, the text of a module in the place of the command line's tools, and `limits`, of one in the place of a job's limits, and `entry`, another host. */
+export async function buildDeskHost({ root, out = nodePath.join(root, DESK_HOST_OUT), tools = null, limits = null, entry = DESK_HOST_ENTRY }) {
   if (isHoldoutPath(root)) throw new Error('buildDeskHost: the repo path names a held-out folder');
   rmSync(out, { recursive: true, force: true });
   const { build } = await import('esbuild');
-  const answered = { ...ANSWERED, [TOOLS_NAME]: `export const deskToolsName = () => ${JSON.stringify(tools === null ? await toolsName(build, root) : 'tools of a test')};`, ...(tools === null ? {} : { [TOOLS]: tools }) };
+  const answered = { ...ANSWERED, [TOOLS_NAME]: `export const deskToolsName = () => ${JSON.stringify(tools === null ? await toolsName(build, root) : 'tools of a test')};`, ...(tools === null ? {} : { [TOOLS]: tools }), ...(limits === null ? {} : { [LIMITS]: limits }) };
   const bundle = nodePath.join(out, DESK_HOST_BUNDLE);
-  const bundled = (entry, outfile) => build({
-    absWorkingDir: root, entryPoints: [nodePath.join(root, entry)], outfile, bundle: true, platform: 'node', format: 'esm', target: 'node24', metafile: true, logLevel: 'silent',
+  const bundled = (from, outfile) => build({
+    absWorkingDir: root, entryPoints: [nodePath.join(root, from)], outfile, bundle: true, platform: 'node', format: 'esm', target: 'node24', metafile: true, logLevel: 'silent',
     alias: { '@': nodePath.join(root, 'src') }, banner: { js: BANNER }, plugins: [hostPlugin(root, answered)],
   });
-  const { metafile, warnings } = await bundled(DESK_HOST_ENTRY, bundle), question = await bundled(QUESTION_ENTRY, nodePath.join(out, QUESTION_BUNDLE));
+  const { metafile, warnings } = await bundled(entry, bundle), question = await bundled(QUESTION_ENTRY, nodePath.join(out, QUESTION_BUNDLE));
   const bad = importWarnings([...warnings, ...question.warnings]);
   if (bad.length > 0) throw new Error(`buildDeskHost: ${bad.map(({ text }) => text).join('; ')}`);
   const outside = [...new Set([...outsideOf(metafile), ...outsideOf(question.metafile)])].sort(), network = outside.filter(name => NETWORK.test(name));

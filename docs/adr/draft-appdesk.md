@@ -3,7 +3,7 @@
 Decided by the lane that built it, 31 December 2026, for Ask's work in Python in the Mac app. It settles words only: no process is started by it, and
 every call still answers `unavailable` on the Mac and is not there in a browser.
 
-**What may now happen.** The bridge has a section `desk` with seven calls: `status`, `start`, `stop`, `answer`, `rows`, `give`, `take`. A job is a wish, a
+**What may now happen.** The bridge has a section `desk` with eight calls: `status`, `start`, `goOn`, `stop`, `answer`, `rows`, `give`, `take`. A job is a wish, a
 program or a folder, and what it tells is a list of rows, each one line of JSON (`src/lib/deskWire.ts`). The same lines lie in the job's folder, so a window
 that comes back reads on from the row it had. `rows` can wait for the next one, so there is no event beside it that could be missed.
 
