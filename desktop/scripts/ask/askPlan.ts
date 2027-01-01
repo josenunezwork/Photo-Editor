@@ -26,6 +26,7 @@ import { ASIDE, inWords, keepRows, NOTHING, UNSAVED } from './askRows';
 import { pictureOf } from './askRunRecipe';
 import { photosOfSet, write, type SetPhotosHere } from './askSetFiles';
 import { lend } from './askShelf';
+import { sourcesIn, whoseIs } from './askWhose';
 import { Sentence } from './askWords';
 
 /** By these words `same` has the thing of each photo cut out. The passes take a word only from the line or from the person, and no line holds these (askRoad/passes.ts). */
@@ -113,14 +114,15 @@ export async function runLinePlan({ box, front, given, line, noPlan, prints, rea
       },
     });
     const asSaved = (name: string, kept: string): ProgramBoxResult => { const own = pictureOf(name, keptAs(kept)), how = savedAs(kept); return own.kind === 'picture' && how ? { ...own, name: how.name, quality: how.quality } : own; };
+    const signs = whoseIs(signsOf(outcome.printed), sourcesIn(line, others, () => null, open, () => true), open.length, signForPerson);
     const made = new Map((end?.rows ?? []).map((row) => [row.name, row]));
     for (const name of todo) {
       const row = made.get(name);
       if (!row) continue;
       const { kept } = row;
-      await keepRows(record, { ...given, names: [name] }, [name], prints, { by: 'line', results: kept ? [asSaved(name, kept)] : [], doubt: () => (kept ? doubtOf(kept, row.why) : row.why), none: () => gone.get(name) ?? (row.why || NOTHING), lasts: () => end?.isWhole !== false && !gone.has(name) }, desk);
+      await keepRows(record, { ...given, names: [name] }, [name], prints, { by: 'line', results: kept ? [asSaved(name, kept)] : [], doubt: () => (kept ? [doubtOf(kept, row.why), ...signs.of(name)].filter(Boolean).join(' ') : row.why), unnamed: signs.unnamed, none: () => gone.get(name) ?? (row.why || NOTHING), lasts: () => end?.isWhole !== false && !gone.has(name) }, desk);
     }
     // A picture of all of them, like a sheet, was made at once: it is that of every photo in it which the plan does not name.
-    return await keepRows(record, { ...given, names: [] }, todo.filter((name) => !made.has(name)), prints, { by: 'line', results: others, read: photos.asked, doubt: () => signsOf(outcome.printed).map(signForPerson).join(' '), none: (name) => gone.get(name) ?? NOTHING, lasts: () => !gone.size }, desk);
+    return await keepRows(record, { ...given, names: [] }, todo.filter((name) => !made.has(name)), prints, { by: 'line', results: others, read: photos.asked, doubt: (name) => signs.of(name).join(' '), unnamed: signs.unnamed, none: (name) => gone.get(name) ?? NOTHING, lasts: () => !gone.size }, desk);
   } finally { rmSync(desk, { recursive: true, force: true }); }
 }

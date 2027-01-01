@@ -12,6 +12,9 @@ Decided by the lane that built it, 1 January 2027. It changes what `fixLight(pho
 - Only a ground with next to no color counts as gray, judged by its color for its light. Nobody can tell gray paper from white paper in bad light, so the words say what was taken for what, and ask for a place that is white in truth.
 - A place named as white gets lighter as before, by no more than twice, and where it is still gray then, the words say so. Where it is the lightest in a dark photo it is taken at its word, and all of the photo gets lighter until it is white.
 
+- A place that a person named as white loses all of the lamp's tint, not nine tenths of it: a cream ground that was named comes out white, and the rest turns as much bluer. Without a named white no tint is touched, and at the desk `.why` says that a warm or cold light was left on purpose, for it can be the evening, a candle or the thing's own color.
+- A ground counts as deep in color only when the palest thing before it has not the same tint: else a warm lamp made it look so, and it gets the light that it lacks.
+
 **What is given up.** A dark gray studio ground with a dark thing on it that shines nowhere gets pale; the words say so. A black thing with a light rim in a third of its light is taken for dark on purpose. Both are helped by saying how light.
 
 **A tool that broke off** no longer says only "The tool failed.": a cell hears what to change in its call, or that the fault is the app's own. The cause stands in the record without the folders of a person.

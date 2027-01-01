@@ -10,10 +10,12 @@ export const THE_THING = 'the thing';
 export const CAREFUL = 'Careful: ';
 export const signsOf = (words: string): string[] => words.split('\n').filter(line => line.startsWith(CAREFUL));
 
+/** A file's name at the beginning stays as it is written: capitalised, it would be the name of no file. */
+const BEGINS_WITH_FILE = /^[^:“]*\.\p{L}[\p{L}\d]{1,4}:/u;
 /** A sign as a person reads it: what is the matter, without what its writer could do about it. */
 export function signForPerson(sign: string): string {
   const words = sign.slice(CAREFUL.length).split(/(?<=\.) (?=\p{Lu})/u, 1)[0]!;
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+  return BEGINS_WITH_FILE.test(words) ? words : `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 /**

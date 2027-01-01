@@ -2,7 +2,7 @@
 import cv2
 import numpy as np
 
-from . import changes
+from . import changes, shrunk
 
 ALIKE = 4
 """Two pictures show the same where no pixel differs by more steps of 255: so much does making both smaller."""
@@ -38,18 +38,39 @@ def whose(img, cut, photo, is_page):
     if alike < OTHER_THING and not is_there:
         return 'cut', True, False
     if its:
-        if photo is not None and any(np.array_equal(was, img) for was, _ in changes.before(photo)) or changes.is_from_file(img) and not changes.is_cut_from_file(cut):
+        if changes.is_from_before_cut(img, cut) or changes.is_from_file(img) and not changes.is_cut_from_file(cut):
             # Cut out after the change, and given with the photo from before it.
             return 'cut', True, True
         is_its_photo = photo is not None and photo.shape == img.shape and photo.ctypes.data == img.ctypes.data
         if is_its_photo or alike > SAME_THING and is_there and changes.is_cut_from_file(cut):
             # The cut-out is as it was cut, and from the photo as it was given: so it is this picture that was changed since.
             return 'img', True, True
-    elif any(size == img.shape[:2] and _is_same(img[spot], part, mask > 0) and np.array_equal(cut[spot][..., 3] > 0, mask > 0) for part, mask, spot, size in changes.cuts()):
+    elif any(size == img.shape[:2] and _is_same(img[spot], part, mask > 0) and np.array_equal(cut[spot][..., 3] > 0, mask > 0) for (part, mask, spot, size), _ in changes.cuts()):
         # The photo is as it was, so it is the cut-out that was changed since.
         return 'cut', True, True
+    else:
+        which = _changed_when_smaller(img, cut, alike > SAME_THING and is_there)
+        if which:
+            return which, True, True
     which = 'cut' if is_page or not its else 'img'
     return which, False, not is_page
+
+
+def _changed_when_smaller(img, cut, is_its_thing):
+    """Which of the two was changed where both were made smaller: the other one is still what is kept here. None where that is true of both or of neither.
+    All that is kept is asked, for a photo may have been cut out before a change and after it."""
+    is_photo = is_cut = was_untouched = False
+    for its, is_untouched in changes.cuts():
+        if img.shape != cut.shape or not shrunk.is_made_smaller(img, its[3]):
+            continue
+        has_outline, has_colors = shrunk.cut_is(cut, its)
+        if has_outline:
+            is_photo = is_photo or shrunk.photo_is(img, its)
+            is_cut, was_untouched = is_cut or has_colors, was_untouched or has_colors and is_untouched
+    if is_photo and not is_cut:
+        return 'cut'
+    # A cut-out of a changed photo is as it was cut, too, beside the photo from before that change.
+    return 'img' if is_cut and not is_photo and was_untouched and is_its_thing else None
 
 
 def _is_same(one, other, where):

@@ -17,7 +17,8 @@ import { turnsFor } from '@/lib/automation/program/programTask';
 import { WriterError } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
 import { ProgramBoxError } from '@/lib/automation/programBox/programBox';
-import { namesOf } from '@/lib/automation/programBox/manyNames';
+import { namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
+import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 import { isRecord } from '@/lib/guards';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -34,6 +35,7 @@ import { HIDDEN, openRecord, printsOf } from './askRecord';
 import { keepRows, tellRows } from './askRows';
 import { readPhotos, runWish } from './askRun';
 import { isForSet, runSet } from './askRunSet';
+import { sourcesIn, whoseIs } from './askWhose';
 import { Sentence, type Asked } from './askWords';
 
 /** One wish is answered by then, or never; a set goes on for as long as it makes its photos. */
@@ -82,10 +84,12 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
               const some = given.names.length > MOST_PHOTOS ? { ...given, names: todo } : given;
               let table: ReturnType<typeof tableFor> | null = null;
               const beside = async (program: string): Promise<KeptIn | null> => (some.names.length > 1 && isOfSet(program, asked.front) ? table ??= tableFor({ given: some, prints, out, box, tools, signal, start: { front: asked.front } }) : null);
-              const files = { given: some, photos: readPhotos(some), signal }, { end: { declared, doubts, looks, notes = [], outcome: { answer, results }, program }, isCutOff, wantedPicture } = await runWish({ ask, asks: asker.asks, beside, box, front: asked.front, files, onStage: () => undefined, isAlone: !given.isWhole && given.names.length === 1 && asked.keepAs === null, ...(asked.keepAs !== null && asked.front === 4 ? { recipes: declares(asked.keepAs) } : {}), ...(isLed ? { strongest: openStrongest((words) => { told.say(words); }) } : {}), tools, wish: asked.wish }), isDone = answer?.did === 'done';
-              const all = isDone ? [...doubts, ...notes] : [], none = answer?.did === 'ask' ? `It asks: ${answer.say} Put your answer into --say with your wish, then run it again.` : answer?.say || 'Nothing was made of it.';
+              const files = { given: some, photos: readPhotos(some), signal }, { end: { declared, doubts, looks, notes = [], outcome: { answer, printed, results }, program }, isCutOff, wantedPicture } = await runWish({ ask, asks: asker.asks, beside, box, front: asked.front, files, onStage: () => undefined, isAlone: !given.isWhole && given.names.length === 1 && asked.keepAs === null, ...(asked.keepAs !== null && asked.front === 4 ? { recipes: declares(asked.keepAs) } : {}), ...(isLed ? { strongest: openStrongest((words) => { told.say(words); }) } : {}), tools, wish: asked.wish }), isDone = answer?.did === 'done';
+              // Of several photos the kit's own signs count, also those that the writer was asked about and stands by.
+              const signs = isDone && some.names.length > 1 ? signsOf(printed) : [], own = new Set(signs.map(signForPerson)), all = isDone ? [...signs, ...doubts.filter((one) => !own.has(one)), ...notes] : [], none = answer?.did === 'ask' ? `It asks: ${answer.say} Put your answer into --say with your wish, then run it again.` : answer?.say || 'Nothing was made of it.';
+              const from = sourcesOf(results, some.names, { anyKind: true }), whose = whoseIs(all, sourcesIn(program, results, from, some.names, (name) => results.some((one) => from(one.name) === name)), some.names.length, (one) => (signs.includes(one) ? signForPerson(one) : one));
               noteMadeBy(record, todo.map((name) => prints.get(name)!), { program, note: '' });
-              await keepRows(record, some, todo, prints, { by: 'wish', usd: asker.usd(), isCutOff, lasts: () => !tools.lacksCutter(), results: isDone ? results : [], none: () => none, doubt: (_, made) => [...looks.flatMap(({ doubts: found, name }) => (!made.includes(name) ? [] : found === null ? [`Nobody could look at ${name} close up.`] : found.map(({ why }) => why))), ...all].join(' ') }, desk);
+              await keepRows(record, some, todo, prints, { by: 'wish', usd: asker.usd(), isCutOff, lasts: () => !tools.lacksCutter(), results: isDone ? results : [], none: () => none, doubt: (photo, made) => [...looks.flatMap(({ doubts: found, name }) => (!made.includes(name) ? [] : found === null ? [`Nobody could look at ${name} close up.`] : found.map(({ why }) => why))), ...whose.of(photo)].join(' '), unnamed: whose.unnamed }, desk);
               if (isDone && answer.say) told.say(answer.say);
               const anew = isDone ? setAnewSaid(results) : null;
               if (anew) told.say(anew);
