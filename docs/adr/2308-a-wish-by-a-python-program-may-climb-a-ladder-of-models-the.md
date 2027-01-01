@@ -1,7 +1,7 @@
 # ADR 2308 — A wish by a Python program may climb a ladder of models: the small one begins, and a larger one goes on where that is not enough
 
 Decided by the owner, 31 December 2026, as an option to be measured. What counts as a reason to go up, what the next model is given and what is written down were decided by the lane that built it.
-It adds to [wishes by one Python program](draft-pyonego.md). Nothing changes for a person who does not name it.
+It adds to [wishes by one Python program](2310-from-the-command-line-a-model-may-do-a-wish-by-one-python.md). Nothing changes for a person who does not name it.
 
 **Why.** Opus on a plan makes the fewest wrong results and takes the longest. Most wishes are small, and a small model does many of them for a fraction of a cent. Nobody knows yet how often it does, and how many
 of its wrong results would go out as done. So the ladder comes with the numbers that would tell.
@@ -52,7 +52,7 @@ of its wrong results would go out as done. So the ladder comes with the numbers 
 - A look counts what strikes one first even where it calls it small. That was measured for Haiku as the looker, not for Sonnet. It was left as it is: in the one real case the small doubt was right, for the shadow lay beneath
   the mug without touching its foot. To count such doubts for Haiku alone would have let that picture out as done.
 - A tool that is not sure of its own work sends a result of Haiku up although nobody knows whether it shows. The table counts each reason, so that this can be seen.
-- The look at both is the one of [two tries of one wish](draft-twice.md) (`betterResult.ts`): on 43 pairs held apart Opus took the better one 8.1 times in 10, Sonnet 7.4, and code alone 5.5, hardly more than a coin. Those were pairs of one model,
+- The look at both is the one of [two tries of one wish](2316-ask-may-do-one-wish-twice-and-keep-the-better-result.md) (`betterResult.ts`): on 43 pairs held apart Opus took the better one 8.1 times in 10, Sonnet 7.4, and code alone 5.5, hardly more than a coin. Those were pairs of one model,
   not a small one's result beside a large one's. The look that the ladder had before had no such record and is gone.
 - **What was tried and is gone:** an order by what code had counted and by the number of doubts. It let a cup with most of it gone win over one with a fifth gone, because the check of the thing says nothing any more from about half on.
 - A step that had a result and was cut off while it was still being checked or redone hands that result to nobody; it lies in the step's folder. The runner of one wish (`oneGo.ts`) does so,
