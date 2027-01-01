@@ -113,19 +113,17 @@ const VALID_NON_TARGET_VOCABULARY = [
  * treat them as a thing (`isAThing`), so a wish typed wrong is still read as the wish.
  */
 const REAL_WORDS_NEAR_TARGETS: ReadonlySet<string> = /* @__PURE__ */ new Set((''
-  + 'balancer barker beaker beater bedcover bedder beeper bellows blank blanks blower blusher blushers boots bower braise calamity calder calve '
-  + 'caroling charity clans cleaners cleanser cleansers cleaver cleavers clods clues coder colander collider colons coloring colorist consoler '
-  + 'contours contract contrail cooker cooking coolers cooper corder couch coupling cower creds criminal crimper crisps croup darter deceased '
-  + 'degreaser dialogue dividers dynamite eighteen farmed farmer farming farther fellows fight fighter fighters flattener flues flurry flusher '
-  + 'flutter folder freighter fright gardener gearing gentry getter glazing gleaner glower glues goody grail grange granny gratin greed greek greeks '
-  + 'greenery greeter greeters groin gusher halva hardness harper highlighter highlighters hoody hunch insert knightly latter laughter leaker '
-  + 'lighters lightnings linter littler loner loser lover luster marker marsh matted metro minter motte munch mused mutes netter noodling often '
-  + 'oleander orangery parker parlance paster pastes paunch peeper pinch pitchier platters polarity pooler processional professions punching pusher '
-  + 'reader receiver reckoner recorder recovery reeder reeds relative remover removers render repro revolver riches rudder rusher salutation salve '
-  + 'scarp schooling scolder scooping screener sedative setter shakiness shallows shard sharpener sharpeners sifter sighting sightings situation '
-  + 'slacks slurry softener solder sorter splatter squire stands stank stranger strangers stringer stroller subset subtitle swarm tinter tweaker '
-  + 'twine usher valance valances valve vantage waiter warder warning warnings warper washer wearer weaver whiner whistler whistles whitener winder '
-  + 'wright writer '
+  + 'balancer barker beaker beater bedcover bedder beeper bellows blower blusher blushers boots bower braise calamity calder calve caroling charity '
+  + 'clans cleaners cleanser cleansers cleaver cleavers clods clues coder colander collider colorist consoler contours contract contrail cooker '
+  + 'cooking coolers cooper corder couch coupling cower creds criminal crimper crisps croup darter deceased degreaser dialogue dividers dynamite '
+  + 'eighteen farmed farmer farming farther fellows fight fighter fighters flattener flues flurry flusher flutter folder freighter fright gardener '
+  + 'gearing gentry getter glazing gleaner glower glues goody grail grange granny gratin greenery greeter greeters groin gusher halva harper hoody '
+  + 'hunch insert knightly latter laughter leaker lighters linter littler loner loser lover luster marker marsh matted metro minter motte mused mutes '
+  + 'netter noodling often oleander orangery parker parlance paster pastes paunch peeper pitchier platters polarity pooler processional professions '
+  + 'punching pusher reader receiver reckoner recorder recovery reeder reeds relative remover removers render repro revolver riches rudder rusher '
+  + 'salutation salve scarp schooling scolder scooping screener sedative setter shallows shard sharpener sharpeners sifter sighting sightings slacks '
+  + 'slurry softener solder sorter splatter squire stands stank stranger strangers stringer stroller subset subtitle swarm tinter tweaker twine usher '
+  + 'valance valances valve vantage waiter warder warper washer wearer weaver whiner whistler whistles whitener winder wright writer '
 ).trim().split(' '));
 
 /** Looks the repair would read as another one ("creamy" as "dreamy"). They stay as typed, and Ask asks what is meant. */
@@ -139,13 +137,13 @@ const VALID_VOCABULARY: ReadonlySet<string> = new Set([
   ...UNREAD_LOOKS, 'catalogue', 'recreate', 'blackish', 'whiteish', 'yellowish', 'orangish',
 ]);
 
-const WHOSE = '(?:the|an?|my|our|your|his|her|its|their|this|that|these|those|some|two|three|new)';
-/** Before a thing: "the couch", "a red couch", "on boots", "remove boots". "A bit farmer" is none. */
-const THING_BEFORE_RE = /* @__PURE__ */ new RegExp(`\\b(?:${WHOSE}(?: (?!(?:bit|little|touch|tad|lot|much|more|less) )[\\w'-]+)?|(?:add|remove|erase|delete|insert)(?: more)?|in|into|on|onto|to|of|with|from|behind|near|under) $`, 'iu');
+const WHOSE = '(?:the|an?|my|our|your|his|her|its|their|this|that|these|those|some|two|three|all|both|every|new)';
+/** Before a thing: "the couch", "the big red boots", "on boots", "remove boots". "A bit farmer" is none. */
+const THING_BEFORE_RE = /* @__PURE__ */ new RegExp(`\\b(?:${WHOSE}(?: (?!(?:bit|little|touch|tad|lot|much|more|less|even|far|way|very|really|slightly|so|too|looks?|be|is|are) )[\\w'-]+){0,2}|(?:add|remove|erase|delete|insert|brighten|darken|lighten|sharpen|blur)(?: more)?|in|into|on|onto|to|of|with|from|behind|near|under) $`, 'iu');
 /** What the photo or a part of it should become: "make it waiter", "make the wall waiter" are "whiter". */
-const BECOMES_BEFORE_RE = /* @__PURE__ */ new RegExp(`\\b(?:make|making|turn|get|want) (?:it|this|that|them|her|him|${WHOSE} [\\w-]+) $`, 'iu');
+const BECOMES_BEFORE_RE = /* @__PURE__ */ new RegExp(`\\b(?:make|making|turn|get|want) (?:it|this|that|them|her|him|${WHOSE} [\\w-]+(?: [\\w-]+)?) $|\\bturn .+ into an? $`, 'iu');
 const ENDS_RE = /^(?:\s*$|\s*[,.!?;]|\s+(?:and|but|please)\b)/iu;
-const LOOK_AFTER_RE = /^ (?:look|feel|vibe|style|tones?)\b/iu;
+const LOOK_AFTER_RE = /^ (?:look|feel|vibe|style|tones?|tint|cast|shade|light|one)\b/iu;
 const AMOUNT_RE = /^(?:brightness|clarity|contrast|exposure|saturation|sharpness|temperature)$/u;
 const LIT_BEFORE_RE = /* @__PURE__ */ new RegExp(`\\b(?:brighten|darken|lighten|sharpen|blur|crop|straighten|read|remove|erase|delete|make|behind|under|near|on|in|of) ${WHOSE} $`, 'iu');
 const AMOUNT_AFTER_RE = /^ (?:up|down|higher|lower|stronger|weaker)\b/iu;
@@ -235,6 +233,18 @@ function findUniqueRepairTarget(word: string): string | null {
   return dist2.length === 1 ? dist2[0]! : null;
 }
 
+/** What a word typed here stands for, or null where it stays as typed. */
+function meantWord(word: string, before: string, after: string, text: string): string | null {
+  const look = PLAIN_LOOKS[word];
+  if (look !== undefined) {
+    if (!LETTERING_RE.test(text) && !isAThing(look, before, after)) return look;
+    // "The shadowy areas" are the shadows; "the bolder font" is not "colder".
+    if (word !== 'shadowy') return null;
+  }
+  const target = findUniqueRepairTarget(word);
+  return target === null || REAL_WORDS_NEAR_TARGETS.has(word) && isAThing(target, before, after) ? null : target;
+}
+
 function matchCase(original: string, repaired: string): string {
   if (original === original.toUpperCase()) return repaired.toUpperCase();
   if (original[0] === original[0]?.toUpperCase() && original.slice(1) === original.slice(1).toLowerCase()) {
@@ -261,16 +271,15 @@ export function repairAskSpellingV1(text: string): AskSpellingRepairResultV1 {
     return { text: typeof text === 'string' ? text : '', repairs: Object.freeze([]) };
   }
   const repairs: AskSpellingRepairV1[] = [];
-  const spelled = text.replace(SHORTHAND_RE, word => SHORTHAND[word.toLowerCase()]!).replace(/(?<=\bless )(yellow|orang)ish\b/giu, (_, color: string) => color.length === 5 ? 'orange' : 'yellow').replace(COUCH_FOR_TOUCH_RE, token => {
+  const spelled = text.replace(SHORTHAND_RE, word => SHORTHAND[word.toLowerCase()]!).replace(/(?<=\b(?:more|less) )(yellow|orang)ish\b/giu, (_, color: string) => color.length === 5 ? 'orange' : 'yellow').replace(COUCH_FOR_TOUCH_RE, token => {
     repairs.push(Object.freeze({ from: token, to: 'touch' }));
     return matchCase(token, 'touch');
   });
   // Typos are repaired before everyday wording is read, so "a bit blury" meets the rule for "a bit blurry".
   const repairedText = readEverydayAskWordsV1(spelled.replace(/(?<![a-zA-Z'-])[a-zA-Z]{5,}(?![a-zA-Z'-])/gu, (token, at: number) => {
     const lower = token.toLowerCase();
-    const before = spelled.slice(0, at), after = spelled.slice(at + token.length);
-    const target = lower in PLAIN_LOOKS ? LETTERING_RE.test(spelled) ? null : PLAIN_LOOKS[lower]! : findUniqueRepairTarget(lower);
-    if (!target || (REAL_WORDS_NEAR_TARGETS.has(lower) || lower in PLAIN_LOOKS) && isAThing(target, before, after)) return token;
+    const target = meantWord(lower, spelled.slice(0, at), spelled.slice(at + token.length), spelled);
+    if (!target) return token;
     repairs.push(Object.freeze({ from: token, to: target }));
     return matchCase(token, target);
   }));

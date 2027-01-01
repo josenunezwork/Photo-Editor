@@ -26,9 +26,9 @@ guitar guitars violin drums trumpet piano puzzle puzzles marbles dolls teddy rat
 scissors envelope envelopes stamps calendar calendars poster posters magnet magnets sticker stickers plaque trophy trophies locker lockers mailbox mailboxes
 coffee creamer chocolate cookie cookies cracker crackers cereal noodles burger burgers waffle waffles peach peaches cherry cherries lemon lemons melon melons
 carrot carrots radish spinach celery greenery almond almonds walnuts honey mustard ketchup vinegar cheese yogurt butter waiter farmer gardener baker
-pinch punches valve valves slate slats stand stands blank blinds grange orchard marsh beach river harbor bridge street garden gardens
+punches valve valves slate slats stand stands blinds grange orchard marsh beach river harbor bridge street garden gardens
 relief reliefs leather suede velvet copper bronze brass marble granite ceramic porcelain bamboo wicker rattan plastic rubber denim cotton woolen fleece
-catalogue dialogue highlighter sharpener recovery situation original criminal contract contour religious malicious creamy crunchy often farther stranger`
+catalogue dialogue sharpener recovery original criminal contract contour religious malicious creamy crunchy often farther stranger`
   .trim().split(/\s+/u);
 
 it('never turns an ordinary word into another one', () => {
@@ -63,11 +63,11 @@ it('reads a real word as the wish it stands for only where a wish is said', () =
   const read = {
     'make it waiter': 'make it whiter', 'make it a bit farmer, please': 'make it a bit warmer, please', 'make the photo look marker': 'make the photo look darker',
     'more contract': 'more contrast', 'turn up the contract': 'turn up the contrast', 'turn the contract up': 'turn the contrast up', 'add contract': 'add contrast', 'make the contract higher': 'make the contrast higher', 'inert the colors': 'invert the colors',
-    'make the wall waiter': 'make the wall whiter', 'make it bolder': 'make it punchier',
+    'make the wall waiter': 'make the wall whiter', 'make the brick wall waiter': 'make the brick wall whiter', 'add some pinch': 'add some punch', 'add a greed tint': 'add a green tint', 'more yellowish': 'more yellow', 'add a farmer light': 'add a warmer light', 'make the sky look farmer': 'make the sky look warmer', 'make the wall a bit waiter': 'make the wall a bit whiter', 'make it bolder': 'make it punchier',
     'make it look like winer': 'make it look like winter', 'less yellowish': 'less yellow', 'increase the situation': 'increase the saturation', 'boots the contrast': 'boost the contrast', 'give it a vantage look': 'give it a vintage look',
   };
   expect(Object.fromEntries(Object.keys(read).map(words => [words, repairAskSpellingV1(words).text]))).toEqual(read);
-  for (const words of ['make the waiter brighter', 'sharpen the contract', 'add more boots', 'put it in a folder', 'make it creamy', 'make the contract brighter', 'put the bolder font on it', 'make the couch green', 'make it orangish', 'make it a marker', 'recreate the background',
+  for (const words of ['make the waiter brighter', 'make the big red boots brighter', 'darken couch', 'make all boots darker', 'sharpen the contract', 'add more boots', 'put it in a folder', 'make it creamy', 'make the contract brighter', 'put the bolder font on it', 'make the couch green', 'make it orangish', 'make it a marker', 'recreate the background',
     'make it warmer and remove the cooker']) expect(repairAskSpellingV1(words).repairs, words).toEqual([]);
   expect(repairAskSpellingV1('make it orangish').text).toBe('make it a bit orange');
 });

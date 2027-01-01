@@ -2015,7 +2015,7 @@ function parseClauseAnywhere(wording: string, request: ProgramInput, singleClaus
     }
   }
   const targetFailure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] =>
-    one({ operation: null, scope: targetScope, support });
+    one({ operation: null, scope: targetScope, support: support === 'unsupported' && (asksToFileV1(wording) || isUnreadLookV1(wording)) ? 'needs-clarification' : support });
   if (!targetReady && (CREATIVE_ASSIGNMENT_PART_TARGET_RE_V1.test(text) || /\bthem\b/u.test(text))) {
     return targetFailure(describeNearestOnDeviceV1(wording) || imageEngineFallbackKind(wording) ? 'unsupported' : 'needs-target');
   }
@@ -2051,7 +2051,7 @@ function parseClauseAnywhere(wording: string, request: ProgramInput, singleClaus
     return look([...looks.values()][0]!, request, targetScope);
   }
   if (film && !(properties.size === 1 && properties.has('monochrome'))) unknown = true;
-  if (properties.size === 0) return targetFailure(asksToFileV1(wording) || isUnreadLookV1(wording) ? 'needs-clarification' : 'unsupported');
+  if (properties.size === 0) return targetFailure('unsupported');
   const [property, implied] = [...properties.entries()][0]!;
   const spec = CREATIVE_ASSIGNMENT_STEPS_V1[property];
   if (strong && !['vignette', 'grain', 'sepia', 'glow', 'dreamy', 'shadows', 'highlights', 'dynamicRange'].includes(property)) return targetFailure('unsupported');
