@@ -1,0 +1,88 @@
+{
+  "macOS": "15.0",
+  "files": [
+    {
+      "name": "python 3.12.16",
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz",
+      "bytes": 22754654,
+      "sha256": "608715a9847420a9928bdf8d2fb8138b85fdd688880a5f957c25513160597255"
+    },
+    {
+      "name": "attrs 26.1.0",
+      "url": "https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl",
+      "bytes": 67548,
+      "sha256": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309"
+    },
+    {
+      "name": "numpy 2.6.0",
+      "url": "https://files.pythonhosted.org/packages/47/b5/d53fb3d55d51586353594b303e3fb37e727a038ed4fce24972dfc1680a84/numpy-2.6.0-cp312-cp312-macosx_14_0_arm64.whl",
+      "bytes": 5882961,
+      "sha256": "d1d547b9a856331708e9d722ff6c291d93b79730d27103513b63590e186befeb"
+    },
+    {
+      "name": "opencv-python-headless 5.1.0.95",
+      "url": "https://files.pythonhosted.org/packages/a7/76/95bb6ecdb317bf839fc653d26055df7355b9290876ffebc0a8a68f0c8740/opencv_python_headless-5.1.0.95-cp37-abi3-macosx_15_0_arm64.whl",
+      "bytes": 25824488,
+      "sha256": "512f5c704eeedd0c550cf2daca42e4312f6d30bb047680f1563c661eb9ee7e82"
+    },
+    {
+      "name": "pillow 13.0.0",
+      "url": "https://files.pythonhosted.org/packages/39/4b/f2ed53d83aa44ac19599ac0a54897f867fafb95f406980d1e24083f8cbe3/pillow-13.0.0-cp312-cp312-macosx_11_0_arm64.whl",
+      "bytes": 4852329,
+      "sha256": "fc481f742ccda20e9ed760b8f978dff50f2a4e9bc253ac167fb0a05b0783ef52"
+    },
+    {
+      "name": "psd-tools 1.29.0",
+      "url": "https://files.pythonhosted.org/packages/d9/51/2c0ae61cbaf862c5fb8e5fb168dfc7695272b36986adcf2f095351e05443/psd_tools-1.29.0-cp312-cp312-macosx_11_0_arm64.whl",
+      "bytes": 586609,
+      "sha256": "d6cbd1867a003f8e13e8945e6940bc6480326892c23a54512654943c51e97299"
+    },
+    {
+      "name": "scipy 1.18.1",
+      "url": "https://files.pythonhosted.org/packages/a5/f6/a5b82f8abbe14d134691b8b903696f701d25a081353a29dc655c364d9e62/scipy-1.18.1-cp312-cp312-macosx_14_0_arm64.whl",
+      "bytes": 20475078,
+      "sha256": "7bbf207c4453ce1ad2e00b17313852b33310b83090c2311bdaf97f93c0380d12"
+    }
+  ],
+  "leaveOut": [
+    "python/include",
+    "python/share",
+    "python/bin/[!p]*",
+    "python/bin/pip*",
+    "python/bin/pydoc*",
+    "python/bin/python",
+    "python/bin/python3",
+    "python/bin/python*-config",
+    "python/lib/libpython*",
+    "python/lib/tcl*",
+    "python/lib/tk*",
+    "python/lib/itcl*",
+    "python/lib/thread*",
+    "python/lib/libtcl*",
+    "python/lib/pkgconfig",
+    "*/ensurepip",
+    "*/idlelib",
+    "*/tkinter",
+    "*/turtledemo",
+    "*/turtle.py",
+    "*/lib2to3",
+    "*/pydoc_data",
+    "*/config-3.12-darwin",
+    "*/lib-dynload/_tkinter*",
+    "*/lib-dynload/_test*",
+    "*/lib-dynload/xx*",
+    "*/site-packages/pip",
+    "*/site-packages/pip-*",
+    "*/__pycache__",
+    "*/tests",
+    "*/test",
+    "numpy/_core/include",
+    "numpy/_core/lib",
+    "*.pyi",
+    "*.pxd",
+    "*.pyx",
+    "*.h",
+    "*.a",
+    "*.c"
+  ]
+}

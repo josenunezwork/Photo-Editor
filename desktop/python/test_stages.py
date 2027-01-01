@@ -126,6 +126,26 @@ class Glance(unittest.TestCase):
             held = ['thing' in [one['id'] for one in self.said(glance.result, 'navy.png', ['thing.png'], goals, 1, wish, is_turned)[0]['findings']] for goals, wish, is_turned in cases]
         self.assertEqual(held, [True, False, False, True, False])
 
+    def test_a_lost_part_says_how_much_of_the_thing_it_is_though_its_place_is_as_large_as_that_of_a_small_hole(self):
+        photo = np.full((200, 200, 4), 255, np.uint8)
+        photo[..., :3] = (120, 90, 60)
+        photo[50:150, 50:150, :3] = 250
+        cg.save(photo, 'thing.png')
+        mask = np.zeros((200, 200), np.float32)
+        mask[50:150, 50:150] = 1
+        found = []
+        for name, high, wide in (('hole.png', slice(90, 105), slice(90, 105)), ('half.png', slice(50, 100), slice(50, 150))):
+            made = photo.copy()
+            made[mask < 0.5, :3] = (40, 90, 60)
+            made[high, wide, :3] = (40, 90, 60)
+            cg.save(made, name)
+            with mock.patch.object(glance.Seen, 'thing', mask):
+                found += [one for one in self.said(glance.result, name, ['thing.png'], ['the mug is unchanged'])[0]['findings'] if one['id'] == 'thing']
+        hole, half = found
+        size = [(x1 - x0) * (y1 - y0) for x0, y0, x1, y1 in (hole['at'], half['at'])]
+        self.assertLess(abs(size[0] / size[1] - 1), 0.1)
+        self.assertTrue(0.01 < hole['share'] < 0.03 and 0.4 < half['share'] <= 0.5, (hole, half))
+
     def test_words_as_pixels_are_found_and_a_file_without_words_is_left_alone(self):
         def file(name, layers):
             made = PSDImage.new('RGB', (160, 120))

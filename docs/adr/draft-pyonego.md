@@ -9,7 +9,7 @@ Sonnet and 6 of 9 with Opus, so it stays for Opus alone. A model that was free t
 **What may now happen.**
 - `npm run ask -- python --in … --out … --say …` sends the words of the wish, small pictures of the photos, and what stands in the files of words beside them (a price list) to Claude. It says so
   first, with the most it may cost, and nothing leaves before the one yes. It goes by the person's plan or their key, as every wish of this command does; 60 cents at most, or what `--most` says.
-- Claude writes one program: Opus on a person's plan, Sonnet by key. Our code runs it in the lock of the desk. What crashes is asked for again, three times at most in a run. If the writer gave the program lines
+- Claude writes one program: Opus on a person's plan, Sonnet by key, and on the plan where Opus gives no answer: then the run says so and goes on. Our code runs it in the lock of the desk. What crashes is asked for again, three times at most in a run. If the writer gave the program lines
   `# stage: …`, only the stage that crashed is.
 - With `cg.look("…")` a program stops where the model wants to see something. The model is sent what it put up with `cg.show` and what it printed, every name stays in memory, and it writes how it goes on. Six times
   at most in a run.

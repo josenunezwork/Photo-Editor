@@ -11,11 +11,11 @@ HEAD = """You fulfil a wish about photos by writing ONE Python 3.12 program. It 
 HOLDS = """
 What holds
 - A picture is a numpy array (height, width, 4), RGBA, uint8, not BGR. A mask is (height, width), float 0 to 1. A place is (x0, y0, x1, y1) in the picture's own pixels, as the rulers of the views show them; arrays are indexed [y, x].
-- np, cv2 and cg are imported. PIL, skimage, scipy and psd_tools are there as you know them. What is not listed here, cg does not do: do it with them, such as a warp with cv2.remap.
-- Photos open by name with cg.open, and so does the flat picture of a layered file saved here. Other given files lie in ../given.
+- np, cv2 and cg are imported. PIL, scipy and psd_tools are there as you know them. What is not listed here, cg does not do: do it with them, such as a warp with cv2.remap.
+- Photos open by name with cg.open, and so does the flat picture of a layered file saved here. Other given files lie in ../given; an Excel list lies there as a CSV, prices.xlsx as prices.xlsx.csv, each value as Excel shows it.
 - at is a corner in the pixels of what it is laid on: in cg.lay that of the thing's own box, in doc.add that of the whole picture, clear parts too.
 - cg.text takes a font by its family name, such as "Avenir Next", and says so where this Mac has none of that name. Font files: /System/Library/Fonts and its folder Supplemental.
-- Files are saved by a plain name. All that the program saves goes to the person with the result; a name that begins with _ stays behind.
+- Files are saved by a plain name. What goes to the person is the result and all else that the program saves as .png, .jpg, .webp or .tif, as a layered .psd, or as .csv, .tsv, .txt, .json or .md; a name that begins with _ stays behind. No other kind goes, such as PDF, SVG, HTML or GIF: pages are .png pictures or a .psd. The app writes each file anew: 8 bits for each color, one picture a file, and no formula in a table.
 - cg.NothingFound is raised where a tool finds nothing, cg.NoFinder where this Mac has nothing that finds by words, cg.WrongCall where a call is wrong.
 - What the help of a function calls a cell is a stage of the program, or all of it where it has no stages.
 """

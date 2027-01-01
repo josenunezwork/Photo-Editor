@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, expect, it } from 'vitest';
@@ -212,19 +212,28 @@ it('a wish in front 4 over several photos may ask what code measured of them tog
 it.runIf(canTestDesk())('a wish by a Python program says what goes where before the one yes, and to no relay but one on this computer', async () => {
   const { asked, hands, here } = fresh(), wish = { is: 'python', given: 'photos', out: 'out', wish: 'a price in a corner', relay: null, redo: null, json: false, way: null, mostUsd: null, yes: false } as const, questions: string[] = [];
   writeFileSync(join(here, 'photos/prices.csv'), 'mug,12');
+  writeFileSync(join(here, 'photos/old.xls'), new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]));
   const atTerminal = { ...hands, terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve('n'); } } };
   expect(await said(askPython(wish, hands))).toMatch(/--yes together with --most/u);
   expect(await said(askPython(wish, atTerminal))).toMatch(/Nothing was sent/u);
-  expect(questions[0]).toMatch(/what stands in prices\.csv, and small pictures.*go to Claude.*never more than/u);
+  expect(questions[0]).toMatch(/goes to Claude: your words, the names of the files, what stands in prices\.csv, small pictures.*reads in the files and reports back.*never more than/u);
+  expect(await said(askPython({ ...wish, way: 'plan' }, atTerminal))).toMatch(/Nothing was sent/u);
+  expect(questions.map((one) => one.includes('adds the e-mail address of your account and the kind of system'))).toEqual([false, true]);
   for (const relay of ['https://example.com', 'http://192.168.0.2:80', 'nonsense']) expect(await said(askPython({ ...wish, relay, yes: true, mostUsd: 1 }, hands))).toMatch(/on this computer/u);
   writeFileSync(join(here, 'out/mine.txt'), 'x');
   expect(await said(askPython({ ...wish, yes: true, mostUsd: 1 }, hands))).toMatch(/Name a new folder/u);
+  // A logo beside eight photos is no ninth one.
+  mkdirSync(join(here, 'eight'));
+  for (let n = 1; n <= 8; n += 1) copyFileSync(join(here, 'photos/mug.jpg'), join(here, `eight/${n}.jpg`));
+  writeFileSync(join(here, 'eight/logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1"><rect width="1" height="1"/></svg>');
+  expect(await said(askPython({ ...wish, given: 'eight', out: 'out-of-eight' }, atTerminal))).toMatch(/Nothing was sent/u);
+  expect(questions.at(-1)).toMatch(/^8 photos and 1 SVG drawing\./u);
   expect(asked.askers).toBe(0);
 });
 
 it.runIf(canTestDesk())('a wish by a Python program keeps to the rules about money: only a plan is called one and gets the strongest model, and no amount is taken that cannot be kept', async () => {
   const wish = { is: 'python', given: 'photos', out: 'out', wish: 'a price in a corner', relay: null, redo: null, json: false, way: 'plan', mostUsd: null, yes: true } as const;
-  for (const [paidBy, model, told] of [['plan', 'lead', /Uses your Claude plan\. If usage credits are switched on/u], ['billed', 'large', /billed by use.*costs money/u], [null, 'large', /cannot tell whether.*costs money/u]] as const) {
+  for (const [paidBy, models, told] of [['plan', ['lead', 'large'], /Uses your Claude plan, and more of it than usual: Claude Opus writes the program\. If usage credits are switched on/u], ['billed', ['large'], /billed by use.*costs money/u], [null, ['large'], /cannot tell whether.*costs money/u]] as const) {
     const { hands, said: lines } = fresh(), wrote: string[] = [], given: unknown[] = [], asker = hands.askerFor('plan', 1, ''), own = { ...hands, paidBy: () => Promise.resolve(paidBy), terminal: { ask: () => Promise.resolve('y') }, askerFor: (...more: Parameters<typeof hands.askerFor>) => { given.push(more[3]); return { ...asker, ask: (one: ModelAsk) => { wrote.push(one.model); return Promise.reject(Object.assign(new NoAnswer('no'), { why: 'plan-used-up' })); } }; } };
     if (paidBy !== 'plan') {
       expect(await said(askPython({ ...wish, mostUsd: 0.1 }, own))).toMatch(/amount after --most could not be kept, and nothing was sent/u);
@@ -233,7 +242,7 @@ it.runIf(canTestDesk())('a wish by a Python program keeps to the rules about mon
     }
     // The person hears why nothing came, whichever model was asked.
     expect(await said(askPython(wish, own))).toMatch(/plan is used up for now/u);
-    expect([given, wrote]).toEqual([[paidBy], [model]]);
+    expect([given, wrote]).toEqual([[paidBy], models]);
     expect(lines.join(' ')).toMatch(told);
     expect(lines.join(' ')).not.toMatch(/It costs no money/u);
   }

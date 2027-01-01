@@ -33,12 +33,15 @@ const depsWith = (fetch: KeyDeps['fetch']): KeyDeps => ({ address: 'http://127.0
 it('gives the plan’s command no key, and no account that pays for each request', async () => {
   for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'OPENAI_API_KEY']) vi.stubEnv(name, KEY);
   vi.stubEnv('CLAUDE_CODE_USE_BEDROCK', '1');
+  vi.stubEnv('CLAUDE_CODE_USER_EMAIL', 'somebody@example.com');
   fakeClaude({ is_error: false, result: 'fine' });
   expect(takeKey()).toBe(KEY);
   expect(await planAsker(desk).ask(question('small'), never)).toMatchObject({ text: 'fine', usd: 0 });
   const seen = readFileSync(join(desk, 'env.txt'), 'utf8');
   expect(seen).toContain('PATH=');
-  expect(seen).not.toMatch(/sk-ant|API_KEY|ANTHROPIC|CLAUDE_CODE_USE_/u);
+  expect(seen).not.toMatch(/sk-ant|API_KEY|ANTHROPIC|CLAUDE_CODE_USE_|@example/u);
+  // It would tell the model of the folder it runs in, and of what the person's Claude noted there.
+  expect([seen.includes('CLAUDE_CODE_DISABLE_AUTO_MEMORY=1'), /^PWD=.*$/mu.exec(seen)?.[0].includes(process.cwd())]).toEqual([true, false]);
 });
 
 it('has a Python program written by Opus on the plan, by Sonnet with a key, and looked at by Haiku', async () => {
@@ -146,4 +149,12 @@ it('says that it cost no money only where that is certain; a question without an
   // Stopped while it was still being worked on, as after too long a wait.
   writeFileSync(join(desk, 'claude'), '#!/bin/sh\nsleep 20\n');
   expect(await after('billed', AbortSignal.timeout(300))).toMatch(/may still have cost something/u);
+});
+
+it('says what a question may have cost that was broken off on its way, so that the record of a run can count it', async () => {
+  const stop = new AbortController(), send = vi.fn<KeyDeps['fetch']>((_, given) => new Promise((_done, fail) => { given!.signal!.addEventListener('abort', () => { fail(new Error('Ended.')); }, { once: true }); stop.abort(); })), byKey = keyAsker(KEY, 1, depsWith(send), desk);
+  const error = await byKey.ask(question('small'), stop.signal).then(() => null, (one: unknown) => one as Error & { readonly usd?: number });
+  expect([error!.name, send.mock.calls.length]).toEqual(['AbortError', 1]);
+  expect(error!.usd).toBeGreaterThan(0);
+  expect(error!.usd).toBe(byKey.usd());
 });

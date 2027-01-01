@@ -13,6 +13,7 @@ function createMockCompositor() {
   const uploadedIds = new Set<string>();
   const disposedIds: string[] = [];
   const compositor = {
+    drawnFrame: () => null,
     invalidate: vi.fn(),
     readCompositePixelsSrgb: vi.fn((doc: { width: number; height: number }) => ({
       width: doc.width,
