@@ -212,8 +212,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-27: raised from 105 kB; the same readers of a wish (106.36 kB measured).
   'worker-lazy/projectMethodSampleSubject.worker': 108 * KB,
   'worker-lazy/showProduct.worker': 34 * KB,
-  // 2026-12-31: raised from 354 kB; a logo is told from the photo's own shade and pattern here (356.39 kB measured).
-  'worker-lazy/projectMethodSampleTrial.worker': 357 * KB,
+  // 2027-01-01: raised from 354 kB; a photo is searched for labels, badges and names before its shadow lets it go (358.32 kB measured).
+  'worker-lazy/projectMethodSampleTrial.worker': 360 * KB,
   'worker-lazy/projectPhotoPrep.worker': 129 * KB,
   'worker-lazy/projectThumbnail.worker': 58 * KB,
   'worker-lazy/quickSelect.worker': 12 * KB,

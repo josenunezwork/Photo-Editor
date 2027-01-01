@@ -47,5 +47,5 @@ therefore never let go for what it is not.
 
 ## Cost
 
-The worker that tries a saved Look on sample photos is loaded on demand. Its size ceiling is raised from 354 kB, under the
+The worker that tries a saved Look on sample photos is loaded on demand. Its size ceiling is raised from 354 to 360 kB, under the
 owner's word of 2026-12-22 that such ceilings may be raised when they stall a change.
