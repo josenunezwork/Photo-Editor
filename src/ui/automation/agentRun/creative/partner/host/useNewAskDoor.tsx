@@ -37,7 +37,7 @@ import { isOnDeviceFollowUp } from './askTakeBackAction';
 const COPY = {
   busy: 'Ask still has work open. Keep it or close it, then send this.',
   unread: 'These photos could not be read. Your words are still here.',
-  goes: 'Opens under your photo · nothing is sent yet', part: 'This Mac can do only a part of it by itself, so all of it goes to Ask.', looking: 'Looking at what you have', first: 'Look First', firstSays: 'Opens under your photo. Nothing is sent.',
+  goes: 'Opens under your photo · nothing is sent yet', part: 'This Mac can do only a part of it by itself, so all of it goes to Ask.', looking: 'Looking at what you have', notYet: 'Nothing is sent yet.', nowItGoes: 'Return sends it now.', first: 'Look First', firstSays: 'Opens under your photo. Nothing is sent.',
 } as const;
 
 /** Of more photos the bar does three first: then it is opened, and says so before anything is sent. */
@@ -97,6 +97,9 @@ export function useNewAskDoor(panel: PanelNow) {
     const timer = setTimeout(() => { wasKept.current = box.trim() !== ''; keepUnsentWords('box', box); }, box.trim() === '' ? 0 : 250);
     return () => clearTimeout(timer);
   }, [box, isSwitchedOn]);
+  /** These words were to go while the box still looked. */
+  const [early, setEarly] = useState('');
+  useEffect(() => { setEarly(was => (was === box.trim() ? was : '')); }, [box]);
   useEffect(() => {
     if (box.trim() !== '') hadWords.current = true;
     else if (hadWords.current) { hadWords.current = false; useProgramBoxWindow.setState({ wantsEarlier: false }); }
@@ -170,14 +173,16 @@ export function useNewAskDoor(panel: PanelNow) {
       if (isBarBusy) return null;
       const part = wishHere(text) === 'part' ? `${COPY.part} ` : '';
       if (isNew || !actions || isCurrent && !looked.ahead) return `${part}${COPY.goes}`;
-      return isCurrent && looked.ahead ? <>{part}{looked.ahead.says} <button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => { open(text, looked.ahead!.files); }} title={COPY.firstSays} type="button">{COPY.first}</button></> : COPY.looking;
+      const isEarly = early !== '' && early === text.trim();
+      return isCurrent && looked.ahead ? <>{part}{looked.ahead.says} {isEarly ? `${COPY.nowItGoes} ` : ''}<button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => { open(text, looked.ahead!.files); }} title={COPY.firstSays} type="button">{COPY.first}</button></> : isEarly ? `${COPY.looking}. ${COPY.notYet}` : COPY.looking;
     },
-    /** The press. It sends when the box has said who gets what of this very photo or these very photos; else it puts the words into the bar, where its own Ask button sends them. While the bar has work they stay in the box. */
+    /** The press. It sends once the box has said who gets what of this very photo or these very photos; while the box still looks, the words stay in it and nothing goes. What the box cannot say, the bar does, and its own Ask button sends. While the bar has work they stay in the box. */
     take: (text: string, how: 'new' | 'wait') => {
       if (how === 'wait') { panel.say(COPY.busy); return undefined; }
       panel.say(null);
       const said = named.current, now = photo !== null ? useEditorStore.getState().document : printOf(photosOfProject());
       if (said?.ahead && said.of === now && said.added === added && text.trim() === box.trim() && !useProgramBoxWindow.getState().isNew) { open(text, said.ahead.files, said.ahead.begin(text.trim())); return { code: 'accepted' as const }; }
+      if (goes && !isCurrent && !isNew && actions && text.trim() === box.trim()) { setEarly(text.trim()); return undefined; }
       if (photo !== null) open(text, null); else {
         const page = pageNow();
         // Gone to another page while they were read: the words stay in the box they were written in.

@@ -431,15 +431,17 @@ describe('the box of the panel with the new Ask on', () => {
     const { composer } = await renderWithAccount(), named = `${SHORT} Look First`;
     let look!: () => void;
     road.wait = new Promise((done) => { look = done; });
-    // Not looked at yet: the press only opens the bar.
-    say(composer, wish);
-    await waitFor(() => expect(bar()).toMatchObject({ open: true, wish, begun: null }));
-    expect(road.sent).toEqual([]);
-    act(() => { useProgramBoxWindow.setState({ open: false }); });
-    look();
+    // Not looked at yet: the words stay, nothing goes, and no other window opens. Once it is said, the press is asked for again.
     fireEvent.change(composer, { target: { value: wish } });
-    await waitFor(() => expect(line()).toBe(named));
+    await waitFor(() => expect(road.looks).toBeGreaterThan(0));
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(line()).toBe('Looking at what you have. Nothing is sent yet.'));
+    expect([box(), bar().open, road.sent]).toEqual([wish, false, []]);
+    look();
+    await waitFor(() => expect(line()).toBe(`${SHORT} Return sends it now. Look First`));
     expect(road.sent).toEqual([]);
+    fireEvent.change(composer, { target: { value: `${wish} now` } });
+    fireEvent.change(composer, { target: { value: wish } });
     // Another picture of the photo by now than the one that was named.
     act(() => { const { document: open, setDocument } = useEditorStore.getState(); setDocument({ ...open!, revision: open!.revision + 1 }); fireEvent.keyDown(composer, { key: 'Enter' }); });
     await waitFor(() => expect(bar()).toMatchObject({ open: true, begun: null }));
