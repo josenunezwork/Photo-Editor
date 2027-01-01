@@ -31,11 +31,16 @@ const answer = (usage: object, text = 'fine'): Response => new Response([
 ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''));
 const depsWith = (fetch: KeyDeps['fetch']): KeyDeps => ({ address: 'http://127.0.0.1:1', fetch, lanes: new Lanes(), wait: () => Promise.resolve() });
 
-it('takes the two signals of one Ctrl-C under npm for one press, and ends at once at a second', () => {
-  let at = 0;
-  const heard: string[] = [], press = oncePressed(() => { heard.push('stop'); }, () => { heard.push('end'); }, () => at);
-  for (at of [0, 3, 900]) press();
-  expect(heard).toEqual(['stop', 'end']);
+it('takes the two signals of one Ctrl-C under npm for one press, though it is busy for long between them, and ends at once at a second', async () => {
+  const heard: string[] = [], later = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, ms); }), send = (): void => { process.kill(process.pid, 'SIGUSR2'); };
+  const press = oncePressed(() => { heard.push('stop'); send(); for (const until = performance.now() + 600; performance.now() < until;); }, () => { heard.push('end'); });
+  process.on('SIGUSR2', press);
+  try {
+    send(); await later(800);
+    expect(heard).toEqual(['stop']);
+    send(); await later(50);
+    expect(heard).toEqual(['stop', 'end']);
+  } finally { process.off('SIGUSR2', press); }
 });
 
 it('gives the plan’s command no key, and no account that pays for each request', async () => {
