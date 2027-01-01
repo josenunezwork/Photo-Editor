@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { findLogoSign, readLogo } from './methodLocalLogoSigns';
+import { findLogoSign, readLogo, seeLogo } from './methodLocalLogoSigns';
 
 /** A product on a ground with a fall of light, and bars like lettering with their left end at `at`. */
 function photo(at?: readonly [number, number], step = 14) {
@@ -100,4 +100,16 @@ it('looks into a narrow corner piece of the outline: a badge holds, a cable is o
   expect(readLogo(wired.raster, wired.alpha, { reason: 'thinly-attached-matte' })).toBe('unsure');
   const badged = drawn((x, y) => product(x, y) ? WOOD : badge(x, y) ? [150, 30, 40] : [225, 225, 225], (x, y) => product(x, y) || badge(x, y));
   expect(readLogo(badged.raster, badged.alpha, { reason: 'detached-matte' })).toBe('across-the-product');
+});
+
+it('holds a photo with a label over the edge or a badge on a corner of the product, and lets a table on flat thin legs through, but says so', () => {
+  const see = ({ raster, alpha }: ReturnType<typeof drawn>) => seeLogo({ width: raster.width, height: raster.height, rgba: raster.data }, alpha, false);
+  const label = (x: number, y: number) => x >= 340 && x < 460 && y >= 300 && y < 350;
+  expect(see(drawn((x, y) => label(x, y) ? [200, 50, 40] : product(x, y) ? WOOD : [225, 225, 225], (x, y) => product(x, y) || label(x, y))))
+    .toEqual({ logoSeen: 'across-the-product', holds: true });
+  const badge = (x: number, y: number) => x >= 380 && x < 440 && y >= 430 && y < 476;
+  expect(see(drawn((x, y) => badge(x, y) ? [146, 72, 182] : product(x, y) ? WOOD : [225, 225, 225], (x, y) => product(x, y) || badge(x, y))).holds).toBe(true);
+  const top = (x: number, y: number) => x >= 150 && x < 450 && y >= 120 && y < 330, leg = (x: number, y: number) => y >= 330 && y < 500 && x >= 170 && x < 430 && (x - 170) % 251 < 9;
+  expect(see(drawn((x, y) => leg(x, y) ? INK : top(x, y) ? WOOD : [225, 225, 225], (x, y) => top(x, y) || leg(x, y))))
+    .toEqual({ logoSeen: 'unsure', holds: false });
 });

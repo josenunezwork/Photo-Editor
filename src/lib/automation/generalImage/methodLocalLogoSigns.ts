@@ -32,7 +32,7 @@ const WRITTEN = 5;
 const INK_CONTRAST = 30, INK_FLAT = 10, INK_SAME = 8;
 
 /** A plate: this even in color, of this share of the photo and at most this share of the product, hard-edged nearly all round, and this much of it within so many pixels of the ground. */
-const PLATE_EVEN = 4, PLATE_SAME = 9, PLATE_LEAST = 0.0012, PLATE_MOST = 0.25, PLATE_STEP = 14, PLATE_EDGED = 0.9, PLATE_OUT = 0.2, PLATE_BESIDE = 6, PLATE_SOLID = 0.7, PLATE_WRITTEN = 1.05, PLATE_OUT_BY = 8;
+const PLATE_EVEN = 4, PLATE_SAME = 9, PLATE_LEAST = 0.0012, PLATE_MOST = 0.25, PLATE_STEP = 14, PLATE_EDGED = 0.9, PLATE_OUT = 0.2, PLATE_BESIDE = 6, PLATE_SOLID = 0.7, PLATE_WRITTEN = 1.05, PLATE_AT_END = 0.08, PLATE_OUT_BY = 8;
 
 export type LogoSign = 'on-the-ground' | 'at-the-frame' | 'across-the-product';
 export type LogoSeen = LogoSign | 'none' | 'unsure' | 'filled-corner';
@@ -228,9 +228,10 @@ const isLabelShaped = (area: number, wide: number, high: number): boolean => are
 /**
  * Whether a plate stands out beyond the product's own outline. A label laid over the edge does on one side, with the product
  * beside it on the other and going on past both its ends. A door, panel, stripe or patch ends where the outline goes on, and a
- * cap, lid or seat has ground on both sides. At an end of the product, or hanging from it with writing, it may be either.
+ * cap, lid or seat has ground on both sides. At an end of the product only a small plate is a label; a large one there, or
+ * one that hangs from the product with writing on it, may be either.
  */
-function standsOut(inside: Uint8Array, w: number, h: number, left: number, right: number, top: number, bottom: number, written: boolean): 'label' | 'plate' | null {
+function standsOut(inside: Uint8Array, w: number, h: number, left: number, right: number, top: number, bottom: number, written: boolean, small: boolean): 'label' | 'plate' | null {
   let place: 'plate' | null = null;
   for (const [along, from, to, first, last, length, lines] of [[1, left, right, top, bottom, w, h], [w, top, bottom, left, right, h, w]] as const) for (const back of [false, true]) {
     const held = (line: number, at: number) => line >= 0 && line < lines && at >= 0 && at < length && !!inside[at * along + line * (along === 1 ? w : 1)];
@@ -244,7 +245,7 @@ function standsOut(inside: Uint8Array, w: number, h: number, left: number, right
     let joined = 0;
     for (let line = first; line <= last; line++) if (held(line, back ? from - AT_OUTLINE : to + AT_OUTLINE)) joined++;
     const joins = joined * 4 >= last - first + 1;
-    if (beside.length === 2 && joins) return 'label';
+    if ((beside.length === 2 || beside.length === 1 && small) && joins) return 'label';
     if (beside.length ? joins || written && beside.length === 2 : written) place = 'plate';
   }
   return place;
@@ -306,7 +307,7 @@ function plateSeen(raster: LogoRaster, inside: Uint8Array): 'label' | 'plate' | 
     for (const v of open) if (v !== 1) solid++;
     // An outline that took a margin of ground in has a ring of it. A plate is filled, but for what is written on it.
     if (plate.length * 2 >= solid && edged >= rim.length * PLATE_EDGED && out >= rim.length * PLATE_OUT && solid >= (right - left + 1) * (bottom - top + 1) * PLATE_SOLID) {
-      const place = standsOut(inside, w, h, left, right, top, bottom, solid >= plate.length * PLATE_WRITTEN);
+      const place = standsOut(inside, w, h, left, right, top, bottom, solid >= plate.length * PLATE_WRITTEN, solid <= product * PLATE_AT_END);
       if (place === 'label' && isLabelShaped(solid, right - left + 1, bottom - top + 1)) return 'label';
       if (place) found = 'plate';
     }
@@ -318,8 +319,8 @@ function plateSeen(raster: LogoRaster, inside: Uint8Array): 'label' | 'plate' | 
  * Looks in one photo for a logo, caption or badge nobody taught the run: on the ground, cut by the frame, or drawn across
  * the product's edge. Of several, the one that reaches the product is named, as only that one can stay in a cut-out.
  * A flat ink or plate at the outline that has not the shape and place of a label is as often a chair's leg, a seat or a
- * guard: that is `unsure`. Null says nothing was seen. Print lying wholly on the
- * product is taken for the product's own: a photo alone cannot tell the two apart.
+ * guard: that is `unsure`. Null says nothing was seen. Print lying wholly on the product is taken for the product's own: a
+ * photo alone cannot tell the two apart.
  */
 export function findLogoSign(raster: LogoRaster, alpha: Uint8Array, onlyWriting = false): LogoSign | 'unsure' | null {
   const { width: w, height: h } = raster, inside = new Uint8Array(w * h);
