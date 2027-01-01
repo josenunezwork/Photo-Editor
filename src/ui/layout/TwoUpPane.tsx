@@ -191,7 +191,7 @@ function TwoUpHeader({ active, onActivate, onRight, second, tabId }: {
   }), [choices, tabId]);
   return (
     // The active photo's name stands on the photo area's own colour, as its tab does; the other lies on the bar.
-    <header className={`flex min-w-0 items-center gap-0.5 pl-1.5 pr-1 transition-colors duration-150 ease-pro ${active ? "bg-canvas text-primary [[data-theme='light']_&]:text-on-canvas" : 'bg-panel text-muted shadow-[inset_0_-1px_0_var(--hairline)]'}`}
+    <header className={`flex min-w-0 items-center gap-0.5 pl-1.5 pr-1 transition-colors duration-150 ease-pro ${active ? 'bg-canvas text-primary' : 'bg-panel text-muted shadow-[inset_0_-1px_0_var(--hairline)]'}`}
       data-two-up-active={active || undefined} data-two-up-controls="true" style={{ gridColumn: twoUpColumn(onRight), gridRow: 1 }}>
       <div className="flex min-w-0 flex-1 items-center">
         {second ? (

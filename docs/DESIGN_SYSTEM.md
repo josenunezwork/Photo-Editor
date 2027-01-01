@@ -40,7 +40,7 @@ Every token of `src/theme/tokens.css` and what it is for. `npm run docs:check` f
 
 ```text
 Surfaces, from back to front
---bg-canvas:                    around the photo; dark in Light too, so a photo never sits on white
+--bg-canvas:                    around the photo; a light grey in Light, darker than the panels, so a white photo still shows its edge
 --bg-app:                       the window, menu bar and options row
 --bg-panel:                     a panel
 --bg-panel-raised:              a card on a panel, a menu
@@ -97,6 +97,7 @@ Ask, and Ask at work
 --ask-glow:                     the halo of the box while it has the focus
 --energy-a:  --energy-b:        the colors of the light; the photo's own may replace them
 --energy-key:  --energy-track:  --energy-veil:             the line, the empty part and the shade under the light
+--energy-photo-line:  --energy-photo-head:                  the same round a whole photo, on the ground
 --energy-width:  --energy-bloom:  --energy-reach:          how thick the light is and how far it shines
 --energy-turn:  --energy-step:  --energy-settle:  --energy-reveal:  --energy-drain:      its times
 --ai-working:  --ai-ready:  --ai-advisory:  --ai-advisory-surface:  --ai-error:          one name for each state
@@ -111,7 +112,8 @@ States
 On the photo and in graphs
 --canvas-ink:  --canvas-ink-casing:                        white marks on the photo (handles, frames, guides) and the dark edge under them
 --mark-casing:                  under a line in the color of the controls
---brush-ground-light:  --reference-ground:                 behind a brush picture, behind an attached logo
+--brush-ground-light:  --brush-ground-dark:  --reference-ground:      behind a dark and a light brush picture, behind an attached logo
+--canvas-checker-dark:  --canvas-checker-light:             the canvas's own transparent squares
 --checker-tint:  --checker-sm-base:  --checker-sm-cell:   the squares that mean transparent
 --tile-edge:                    keeps a picture apart from the panel
 --graph-guide:  --graph-neutral:  --graph-red:  --graph-green:  --graph-blue:            curves and histograms

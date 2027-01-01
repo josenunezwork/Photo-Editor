@@ -95,8 +95,8 @@ function observeTabDocument(log: TabDocumentLog, tabId: string, documentId: stri
   log.last = { tabId, documentId };
 }
 
-/** Its surface is dark in Light too, so there the small door is the logo's own coral. */
-const ACTIVE_TAB = "mt-[3px] rounded-t-inner bg-canvas text-primary [--door:var(--ask-action)] [[data-theme='light']_&]:text-on-canvas";
+/** It stands on the photo area's own colour, where the small door needs Ask's deeper coral in Light. */
+const ACTIVE_TAB = 'mt-[3px] rounded-t-inner bg-canvas text-primary [--door:var(--ask)]';
 
 /** The two small curves where the active tab's foot runs out into the photo area. */
 function TabFeet() {

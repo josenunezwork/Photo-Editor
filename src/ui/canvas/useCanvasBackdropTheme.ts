@@ -1,8 +1,12 @@
 import { useEffect, type MutableRefObject, type RefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
-import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
+import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb, canvasCheckerGreys } from '@/lib/platform/appearance';
 import { useEditorStore, type EditorState } from '@/state/editorStore';
+
+export function setCanvasGround(compositor: Compositor, theme: EditorState['appearance']['theme']): void {
+  compositor.setBackdrop(canvasBackdropRgb(theme), canvasCheckerGreys(theme));
+}
 
 export function useCanvasBackdropTheme(
   compositorRef: RefObject<Compositor | null>,
@@ -15,7 +19,7 @@ export function useCanvasBackdropTheme(
     const compositor = compositorRef.current;
 
     if (compositor) {
-      compositor.setBackdrop(canvasBackdropRgb(themeMode));
+      setCanvasGround(compositor, themeMode);
       dirtyRef.current = true;
     }
   }, [compositorRef, dirtyRef, themeMode]);
@@ -25,7 +29,7 @@ export function useCanvasBackdropTheme(
       const compositor = compositorRef.current;
 
       if (compositor) {
-        compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme));
+        setCanvasGround(compositor, useEditorStore.getState().appearance.theme);
         dirtyRef.current = true;
       }
     };

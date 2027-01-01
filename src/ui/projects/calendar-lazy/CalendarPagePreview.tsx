@@ -87,7 +87,7 @@ export function CalendarPagePreview({ layout, photo, maxWidth, maxHeight, onFocu
       onDrop={onDropFiles ? (e: DragEvent) => { e.preventDefault(); setFileOver(false); if (e.dataTransfer.files.length) onDropFiles(Array.from(e.dataTransfer.files)); } : undefined}
       style={{ height: maxHeight + 24 }}
     >
-      <div className={'relative overflow-hidden shadow-[0_6px_28px_rgba(0,0,0,0.34),0_0_0_1px_var(--hairline)] ' + (fileOver ? 'outline outline-2 outline-offset-2 outline-[var(--door)]' : '')} data-calendar-sheet="true" style={{ width: Math.round(layout.width * scale), height: Math.round(layout.height * scale), backgroundColor: layout.paperColor }}>
+      <div className={'relative overflow-hidden shadow-[0_6px_28px_rgba(0,0,0,0.34),0_0_0_1px_var(--hairline)] ' + (fileOver ? 'outline outline-2 outline-offset-2 outline-ask' : '')} data-calendar-sheet="true" style={{ width: Math.round(layout.width * scale), height: Math.round(layout.height * scale), backgroundColor: layout.paperColor }}>
         {photo ? (
           <div className="group/photo absolute overflow-hidden" style={frameStyle}>
             <div aria-label={`Frame ${photo.name}. Use arrow keys or drag to reframe.`} className="focus-ring h-full w-full touch-none cursor-grab active:cursor-grabbing" data-calendar-photo-frame="true" onKeyDown={onKey} onPointerCancel={() => { dragRef.current = null; }} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => { dragRef.current = null; }} role="button" tabIndex={0}>

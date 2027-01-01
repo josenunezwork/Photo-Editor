@@ -42,7 +42,7 @@ const DRAWINGS: Record<GesturePicture, Drawing> = {
   crop: { track: 'M49 27L41 22', marks: <><rect {...BODY} height="17" width="31" x="10" y="5" /><path {...STROKE} d="M10 10V5H15M36 5H41V10M15 22H10V17" strokeLinecap="butt" strokeWidth="2" /><path {...STROKE} className="g-ride" d="M41 17V22H36" strokeLinecap="butt" strokeWidth="2" /></> },
   paint: { track: WAVE, marks: <path {...STROKE} className="g-draw" d={WAVE} pathLength="1" strokeWidth="6" /> },
   pencil: { track: WAVE, marks: <path {...STROKE} className="g-draw" d={WAVE} pathLength="1" strokeWidth="1.75" /> },
-  erase: { track: WAVE, marks: <><rect {...BODY} height="22" rx="2" width="44" x="6" y="4" /><path {...STROKE} className="g-draw" d={WAVE} pathLength="1" stroke="var(--bg-canvas)" strokeWidth="7" /></> },
+  erase: { track: WAVE, marks: <><rect {...BODY} height="22" rx="2" width="44" x="6" y="4" /><path {...STROKE} className="g-draw" d={WAVE} pathLength="1" stroke="var(--bg-app)" strokeWidth="7" /></> },
   fill: { track: 'M28 15L28 15', marks: <><path {...STROKE} d={BLOB} strokeWidth="1.5" /><path className="g-land" d={BLOB} fill="currentColor" fillOpacity="0.75" /></> },
   gradient: { track: 'M10 15L45 15', marks: <><g className="g-land">{[0, 1, 2, 3, 4, 5, 6].map((step) => <rect fill="currentColor" fillOpacity={0.8 - step * 0.12} height="36" key={step} width="8" x={step * 8} />)}</g><path {...LINE} className="g-draw" d="M10 15L45 15" pathLength="1" />{handle(10, 15)}</> },
   clone: { track: 'M36 17L44 13', marks: <><circle {...BODY} cx="15" cy="15" r="6" /><path {...LINE} d="M15 11.5V18.5M11.5 15H18.5" /><circle className="g-land" cx="41" cy="14.5" fill="currentColor" fillOpacity="0.6" r="6" /></> },

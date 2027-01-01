@@ -1,6 +1,6 @@
 import { presentFragmentShader } from '@/engine/Compositor.shaders';
 import { crispPan, photoPixelsMeetWithinScreenPixels } from '@/engine/crispPan';
-import { fullscreenVertexShader } from '@/engine/shaders/common';
+import { fullscreenVertexShader, type CheckerGreys } from '@/engine/shaders/common';
 import { DisplayPyramid } from './displayPyramid';
 import { Program } from './program';
 import { FullscreenQuad } from './quad';
@@ -161,10 +161,10 @@ export class ScreenPresenter {
   }
 
   /**
-   * Draws `layers` in order over a cleared canvas the size of the editor's canvas. Returns the reason when a picture
+   * Draws `layers` in order over a cleared canvas the size of the editor's canvas, see-through parts over `checker`. Returns the reason when a picture
    * could not be drawn, so the caller shows its own picture instead; null when everything was drawn.
    */
-  draw(layers: readonly ScreenPictureLayer[], view: ScreenView, size: ScreenSize): ScreenDrawFailure | null {
+  draw(layers: readonly ScreenPictureLayer[], view: ScreenView, size: ScreenSize, checker: CheckerGreys): ScreenDrawFailure | null {
     if (this.isContextLost()) return 'context-lost';
     const gl = this.gl;
     const width = Math.max(1, Math.round(size.width * size.dpr));
@@ -214,6 +214,7 @@ export class ScreenPresenter {
       this.program.setUniform('uDevicePixelRatio', size.dpr);
       this.program.setUniform('uFootprint', footprintOf(sampled));
       this.program.setUniform('uBackdropSrgb', [0, 0, 0]);
+      this.program.setUniform('uCheckerSrgb', checker);
       this.program.setUniform('uMaskView', { kind: 'int', value: 0 });
       this.program.setUniform('uChannelMode', { kind: 'int', value: 0 });
       this.program.setUniform('uChannelMask', [1, 1, 1]);

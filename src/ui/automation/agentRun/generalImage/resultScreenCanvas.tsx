@@ -4,6 +4,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import type { AreaEditRect } from '@/lib/automation/generalImage/areaEdit';
 import type { GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
+import { canvasCheckerGreys } from '@/lib/platform/appearance';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { useEditorStore } from '@/state/editorStore';
 import { renderGeneralImageAreaPreviewPatch, renderGeneralImageScaledPreviewAsync } from '@/ui/canvas/agent/generalImage/generalImageLivePreview';
@@ -200,6 +201,7 @@ export interface ResultScreenCanvasProps {
 export function ResultScreenCanvas({ layers, frame, split, before, style, onShown }: ResultScreenCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const presenterRef = useRef<ScreenPresenter | null>(null);
+  const theme = useEditorStore(state => state.appearance.theme);
   const [lost, setLost] = useState(false);
   const [shownKeys, setShownKeys] = useState<readonly string[] | null>(null);
   const [fallback, setFallback] = useState<ResultScreenFallback | null>(null);
@@ -248,7 +250,7 @@ export function ResultScreenCanvas({ layers, frame, split, before, style, onShow
             const left = Math.ceil(x) + edgeInset, top = Math.ceil(y) + edgeInset;
             const right = Math.floor(x + w) - edgeInset, bottom = Math.floor(y + h) - edgeInset;
             return { ...layer, clip: { x: Math.max(0, left), y: Math.max(0, top), width: Math.max(0, Math.min(width, right) - Math.max(0, left)), height: Math.max(0, Math.min(height, bottom) - Math.max(0, top)) } };
-          }), viewport, canvasSize);
+          }), viewport, canvasSize, canvasCheckerGreys(theme));
           if (!failure) drawn = layers.map(layer => layer.key);
         }
       }
@@ -261,7 +263,7 @@ export function ResultScreenCanvas({ layers, frame, split, before, style, onShow
       setShownKeys(drawn);
       tell.current(drawn);
     }
-  }, [canvasSize, layers, lost, viewport]);
+  }, [canvasSize, layers, lost, theme, viewport]);
 
   const leftClip = before ? null : frame.left + (Math.min(100, Math.max(0, split)) / 100) * frame.width;
   // What is on screen by kind (whole, area, preview, native), for anyone checking the page; addresses are left out.
