@@ -1,6 +1,5 @@
 /** The small photos that a run without a person finished: their own sentence, their own list, and when a run makes them. */
 import { join } from 'node:path';
-import type { StandsSmaller } from '@/lib/automation/generalImage/methodRunAnswers';
 import { heldForSize } from '@/lib/automation/generalImage/methodSmallPhoto';
 import { isRecord } from '@/lib/guards';
 import { batchRead } from './batchJournal';

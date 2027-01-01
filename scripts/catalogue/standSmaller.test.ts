@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import jpeg from 'jpeg-js';
@@ -11,9 +11,13 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { methodAnswer } from '../run/answers';
 import { openMethodArtifactInput } from './methodArtifactInput';
+import { packageMethodCatalogue } from './methodPackage';
 import { retryMethodHold, runMethodFiles, type MethodRunOptions } from './methodRun';
 import { executeMethodWork } from './methodWorker';
-import { openReviewRun } from './reviewPack/runs';
+import { recordAnswers } from './reviewPack/answers';
+import { lockedRun, openReviewRun } from './reviewPack/runs';
+import { readTruths } from './reviewPack/truth';
+import { writeReviewPack } from './reviewPack/write';
 import { finishesUnasked, standsSmallerNote } from './standSmaller';
 
 const roots: string[] = [];
@@ -107,6 +111,20 @@ describe('a folder that nobody answers for', () => {
     for (const [out, fresh] of [['asked', true], ['made', false], ['new', false]] as const) expect(await finishesUnasked(join(root, out), fresh)).toBe(true);
   });
 
+  it('goes into the package once a person accepts it, and stays out when a person refuses it', async () => {
+    const { root, input, run } = await folder({ 'refused.png': bowlOn(110, 300), 'taken.png': bowlOn(100, 300) });
+    const out = join(root, 'out'), made = await run('out', { standSmaller: true });
+    const pack = await lockedRun(out, review => writeReviewPack(review, join(root, 'pack'), async () => false, () => undefined));
+    const { items } = (await readTruths(out)).find(truth => truth.pack === pack.pack)!;
+    const file = join(root, 'answers.json'), skuMap = join(root, 'codes.json'), zip = join(root, 'shop.zip');
+    await writeFile(file, JSON.stringify({ schema: 'review-answers-v1', pack: pack.pack, answers: Object.fromEntries(items.map(({ item, source }) => [item, source === 'taken.png' ? '1' : 'none'])) }));
+    await writeFile(skuMap, JSON.stringify({ 'taken.png': 'BOWL-1' }));
+    await expect(packageMethodCatalogue({ input, out, file: zip, skuMap })).rejects.toThrow('no written photos');
+    await recordAnswers({ out, file, reviewer: { name: 'Ana', kind: 'person' } });
+    expect(await packageMethodCatalogue({ input, out, file: zip, skuMap })).toMatchObject({ written: 0, accepted: 1, needsCheck: 1,
+      photos: [{ source: 'taken.png', acceptedBy: 'Ana', sha256: made.rows[1]!.outputs[0]!.sha256 }] });
+  });
+
   it('never enlarges more than a Look that was set lower than usual', async () => {
     const { root, run } = await folder({ 'small.png': bowlOn(150, 400) }, { maxEnlargement: 1 });
     const { rows: [row] } = await run('out', { standSmaller: true });
@@ -117,12 +135,12 @@ describe('a folder that nobody answers for', () => {
 
 describe('whatever else holds a photo still holds it, large or small', () => {
   const holds = async (photo: (wide: number) => Photo | Uint8Array, reason: string, artifact?: Partial<LocalLook['artifact']>, more?: Partial<MethodRunOptions>) => {
-    const { root, run } = await folder({ 'large.png': photo(240), 'small.png': photo(140) }, artifact);
+    const { run } = await folder({ 'large.png': photo(240), 'small.png': photo(140) }, artifact);
     const made = await run('made', { standSmaller: true, ...more });
     for (const row of made.rows) expect(row, row.source).toMatchObject({ status: 'needs-check', verdict: 'held', failures: [expect.stringContaining(reason)] });
     for (const row of made.rows) expect(row).not.toHaveProperty('standsSmaller');
     expect(made).toMatchObject({ written: 0, standsSmaller: { count: 0, photos: [] } });
-    expect((await readdir(join(root, 'made'))).filter(name => /\.(png|gates)$/u.test(name))).toEqual([]);
+    expect(made.rows.flatMap(row => row.outputs).filter(({ path }) => !path.startsWith('needs-check/'))).toEqual([]);
     return made;
   };
 

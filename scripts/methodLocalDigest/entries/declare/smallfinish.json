@@ -2,6 +2,7 @@
   "lane": "smallfinish",
   "files": [
     "scripts/catalogue/localMethod.ts",
+    "scripts/catalogue/methodRun.ts",
     "scripts/catalogue/methodWorker.ts",
     "src/lib/automation/generalImage/methodSmallPhoto.ts"
   ],
