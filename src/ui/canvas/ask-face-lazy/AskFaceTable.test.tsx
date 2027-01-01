@@ -72,6 +72,6 @@ it('a doubt that names no photo stands in sight, also while another photo is ope
 
 it('keeps what is sure and what was accepted, and names what nobody has decided about', () => {
   const keeps = ['a.jpg', 'b.jpg', 'c.jpg', null], open = [{ name: 'b.jpg', why: 'Rough.' }];
-  expect(surelyKept({ keeps, open, left: new Set(['c.jpg']) })).toEqual({ count: 2, undecided: ['b.jpg'], waits: 1 });
-  expect(surelyKept({ keeps, open: [], left: new Set() })).toEqual({ count: 4, undecided: [], waits: 0 });
+  expect(surelyKept({ keeps, open, left: new Set(['c.jpg']) })).toEqual({ count: 2, sure: ['a.jpg', null], undecided: ['b.jpg'], waits: 1 });
+  expect(surelyKept({ keeps, open: [], left: new Set() })).toEqual({ count: 4, sure: keeps, undecided: [], waits: 0 });
 });

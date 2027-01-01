@@ -217,6 +217,27 @@ it('remembers what was answered about the first three, and keeps nothing that no
   expect(run.keep.mock.calls[0]).toEqual([['a.jpg'], expect.any(Function), ['b.jpg']]);
 });
 
+it('takes a photo back in as it was, doubt and all, and the keyboard stays on the sheet, also after a Save that leaves one waiting', async () => {
+  const names = ['a', 'b', 'c'].map(name => `${name}.jpg`), doubts = [{ name: 'b.jpg', why: 'Rough.' }];
+  render(<AskFace firstWish="White ground" onClose={vi.fn()} road={road} />);
+  await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: names.map(file) } }); await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  act(() => { send({ kind: 'started', who: null, files: names }); for (const name of names) send({ kind: 'made', name, from: name }); send({ kind: 'did', lines: ['Done.'], keeps: names, doubts }); send({ kind: 'done', how: 'finished' }); });
+  fireEvent.click(screen.getByRole('button', { name: 'Leave Out' }));
+  expect(screen.queryByText('1 waits for you')).toBeNull();
+  const back = screen.getByRole('button', { name: 'Take It Back In' });
+  back.focus(); fireEvent.click(back);
+  expect(screen.getByText('1 waits for you')).toBeTruthy();
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('b.jpg, please look');
+  const save = screen.getByRole('button', { name: 'Save 2 Files' });
+  // A browser takes the keyboard from a button that is switched off.
+  save.blur();
+  run.keep.mockImplementationOnce(() => { send({ kind: 'did anew', lines: ['2 are saved.'], keeps: ['b.jpg'] }); return Promise.resolve({ went: '', waits: 1 }); });
+  await act(async () => { fireEvent.click(save); (document.activeElement as HTMLElement).blur(); await Promise.resolve(); await Promise.resolve(); });
+  expect(run.keep.mock.calls[0]).toEqual([[], expect.any(Function), ['b.jpg']]);
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('b.jpg, please look');
+});
+
 it('says at Discard how many are kept already and how many are not', async () => {
   const names = ['a', 'b', 'c', 'd', 'e', 'f'].map(name => `${name}.jpg`), waiting = names.slice(4), doubts = waiting.map(name => ({ name, why: `Look at ${name}.` }));
   render(<AskFace firstWish="White ground" onClose={vi.fn()} road={road} />);
