@@ -786,6 +786,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askLook/better.ts',
     'src/lib/automation/askLook/checked.ts',
     'src/lib/automation/askLook/cutsOnly.ts',
+    'src/lib/automation/programBox/isCutsOnly.ts',
     'src/lib/automation/askLook/edges.ts',
     'src/lib/automation/askLook/faint.ts',
     'src/lib/automation/askLook/flawSheet.ts',

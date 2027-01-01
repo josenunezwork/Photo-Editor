@@ -2,6 +2,7 @@
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { PixelKit, pixelKit } from '@/lib/automation/programBox/pixelKit/pixelKit';
 import type { BoxStart, ProgramBoxFacts } from '@/lib/automation/programBox/programBox';
+import { isCutsOnly } from '@/lib/automation/programBox/isCutsOnly';
 import { isKeptName, KEPT, KEPT_LIST, nameOfOut, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 import type { CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
@@ -20,7 +21,6 @@ import { typeset } from './lettering/type';
 import { rememberWords } from './textLayer';
 import { pointAt, writeAs, type Ways } from './lettering/ways';
 import { widen } from './ground';
-import { isCutsOnly } from '@/lib/automation/askLook/cutsOnly';
 import { newGround, type GroundOptions } from './newGround';
 import { fit, type FitHow, type Shape } from './fit';
 import { qualityOf } from './fileWeight';

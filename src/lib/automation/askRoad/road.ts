@@ -7,7 +7,7 @@ import { view } from '@/lib/automation/askChain/shown';
 import { NoAnswer, NotSent, type Box, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
 import type { FoundThing } from '@/lib/automation/askDesk/found';
 import { lookAgain, type AgainJob } from '@/lib/automation/askLook/again';
-import { isCutsOnly } from '@/lib/automation/askLook/cutsOnly';
+import { isCutsOnly } from '@/lib/automation/programBox/isCutsOnly';
 import { isLightOnly } from '@/lib/automation/askLook/lightOnly';
 import type { Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
 import { pairOf } from '@/lib/automation/askLook/pairs';
