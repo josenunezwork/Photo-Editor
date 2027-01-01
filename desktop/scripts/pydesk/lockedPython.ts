@@ -39,13 +39,13 @@ export function canTestDesk(lacks = lacksDesk()): boolean {
 export interface LockedPython { readonly command: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly cwd: string }
 
 const OUTER = '/usr/bin/sandbox-exec';
-/** `folder`: the request's, with `work/.tmp` in it. The Python looks at its lock before it does anything, and closes itself in by the same rules where the outer one does not hold (desktop/python/ownlock.py). */
+/** `folder`: the request's, with `work/.tmp` in it. The Python looks at its lock before it does anything, and closes itself in by rules of its own where the outer one does not hold (desktop/python/ownlock.py). */
 export function lockedPython(folder: string, given?: string): LockedPython {
   const env = given ?? deskEnv(), lacks = given && process.platform === 'darwin' ? null : lacksDesk();
   if (lacks) throw new Error(lacks);
   const home = realpathSync(folder), work = join(home, 'work'), desk = realpathSync(deskCode()), packages = realpathSync(env), python = join(packages, 'bin/python'), own = dirname(dirname(realpathSync(python)));
-  const places = { ENV: packages, PYTHON: own, DESK: desk, FOLDER: home, WORK: work }, rules = join(desk, 'lock.sb');
-  const run = [python, '-s', '-P', '-B', join(desk, 'kernel.py'), rules, JSON.stringify(places)];
+  const places = { ENV: packages, PYTHON: own, DESK: desk, FOLDER: home, WORK: work }, rules = join(desk, 'lock.sb'), ownRules = join(desk, 'ownlock.sb');
+  const run = [python, '-s', '-P', '-B', join(desk, 'kernel.py'), ownRules, JSON.stringify(places)];
   const [command, ...args] = existsSync(OUTER) ? [OUTER, ...Object.entries(places).flatMap(([name, path]) => ['-D', `${name}=${path}`]), '-f', rules, ...run] : run;
   return {
     command: command!, args,

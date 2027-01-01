@@ -1,5 +1,5 @@
 // The smoke checks of the Python that the app carries (scripts/packDeskPython.mjs): a cell with every library runs in the lock, the lock holds with either
-// of its two holds taken away, and without both the desk does not open. An app started unpackaged on a Mac without that Python leaves them out.
+// of its two holds taken away, and without both, or with a gap in the outer one, the desk does not open. An app started unpackaged on a Mac without that Python leaves them out.
 
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,7 +22,7 @@ export async function pythonDeskChecks(log: (line: string) => void): Promise<Rec
     return {
       'python-desk-runs': isRight,
       'python-desk-lock-holds': isHeld(tried.get('both')!) && isHeld(tried.get('outer alone')!) && isHeld(tried.get('own alone')!),
-      'python-desk-shut-without-lock': isShut(tried.get('neither')!),
+      'python-desk-shut-without-lock': isShut(tried.get('neither')!) && isShut(tried.get('outer with a gap')!),
     };
   } catch (error) {
     log(`python desk: ${String(error)}`);

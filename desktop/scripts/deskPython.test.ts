@@ -26,7 +26,7 @@ describe('the Python of the desk', () => {
   it('is looked for where it is made', () => { expect(deskEnv()).toBe(deskPythonPlace()); });
 
   it('takes along the code of a program, and no test or maker of it', () => {
-    expect(['kernel.py', 'ownlock.py', 'cg/__init__.py', 'lock.sb'].every(isDeskCode)).toBe(true);
+    expect(['kernel.py', 'ownlock.py', 'cg/__init__.py', 'lock.sb', 'ownlock.sb'].every(isDeskCode)).toBe(true);
     expect(['test_kernel.py', 'tests/check/test_rims.py', 'cg/tests/one.py', 'setup.sh', 'pinned.json'].some(isDeskCode)).toBe(false);
   });
 

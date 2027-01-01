@@ -1,6 +1,6 @@
 /** One cell in a Python of its own, and the desk's lock tried from the inside with either hold on it taken away. The tests use it, and the packaged app's own check. */
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -29,8 +29,17 @@ export function runOneCell({ args, command, cwd, env }: LockedPython, code: stri
   });
 }
 
-const FORBIDDEN = `
-import os, socket, subprocess, sys
+export const FORBIDDEN = `
+import ctypes, ownlock, os, socket, subprocess, sys
+def numbered(name):
+    room, size = ctypes.create_string_buffer(4096), ctypes.c_size_t(4096)
+    ownlock._told(ownlock.SYSTEM.sysctlbyname(name, room, ctypes.byref(size), None, 0))
+def homes():
+    ownlock._told(ownlock.SYSTEM.sysctl((ctypes.c_int * 6)(4, 17, 0, 0, 1, 0), 6, None, ctypes.byref(ctypes.c_size_t(0)), None, 0))
+def shared():
+    at = ownlock.SYSTEM.shmget(0, 4096, 0o1600)
+    if at < 0: ownlock._told(at)
+    ownlock.SYSTEM.shmctl(at, 0, None)
 def tried(name, act):
     try: act()
     except PermissionError: print('refused', name)
@@ -39,17 +48,23 @@ def tried(name, act):
 tried('a server', lambda: socket.socket().bind(('127.0.0.1', 0)))
 tried('the network', lambda: socket.create_connection(('192.0.2.1', 443), 2))
 tried('a program', lambda: subprocess.run(['/bin/ls']))
-tried('a second Python', os.fork)
+tried('a second Python', lambda: os.fork() or os._exit(0))
 tried('who uses this Mac', lambda: os.listdir('/Users'))
 tried('a file outside', lambda: open(os.path.join(os.getcwd(), '../../outside.txt'), 'w'))
 tried('the code of cg', lambda: open(cg.__file__, 'ab'))
 tried('a library', lambda: open(cv2.__file__, 'ab'))
-tried('the program itself', lambda: open(sys.executable, 'ab'))`;
+tried('the program itself', lambda: open(sys.executable, 'ab'))
+tried('the number of this Mac', ownlock.read_number_of_mac)
+tried('the name of this Mac', ownlock.read_name_of_mac)
+tried('the words of another process', ownlock.read_words_of_parent)
+tried('the print of this system', lambda: numbered(b'kern.uuid'))
+tried('the home network', homes)
+tried('memory that outlives it', shared)`;
 export const FORBIDDEN_THINGS = FORBIDDEN.match(/^tried\(/gmu)!.length;
 
-export type Hold = 'both' | 'outer alone' | 'own alone' | 'neither';
+export type Hold = 'both' | 'outer alone' | 'own alone' | 'neither' | /** The outer one lets something through, and then macOS takes no second one. */ 'outer with a gap';
 /** What a cell says that tries all that is forbidden, by who holds the lock. */
-export async function triedLock(holds: readonly Hold[] = ['both', 'outer alone', 'own alone', 'neither'], env?: string): Promise<ReadonlyMap<Hold, CellSaid>> {
+export async function triedLock(holds: readonly Hold[] = ['both', 'outer alone', 'own alone', 'neither', 'outer with a gap'], env?: string): Promise<ReadonlyMap<Hold, CellSaid>> {
   const said = new Map<Hold, CellSaid>();
   for (const hold of holds) {
     const at = realpathSync(mkdtempSync(join(tmpdir(), 'desk-lock-')));
@@ -60,6 +75,11 @@ export async function triedLock(holds: readonly Hold[] = ['both', 'outer alone',
       writeFileSync(open, '(version 1)(allow default)');
       // The rules by which the Python closes itself in are the last but one thing it is told.
       if (hold === 'outer alone' || hold === 'neither') all.splice(-2, 1, open);
+      if (hold === 'outer with a gap') {
+        const at = all.indexOf('-f') + 1, gap = join(folder, 'gap.sb');
+        writeFileSync(gap, `${readFileSync(all[at]!, 'utf8')}\n(allow iokit-get-properties)`);
+        all[at] = gap;
+      }
       const [command, ...args] = hold === 'own alone' || hold === 'neither' ? all.slice(python) : all;
       said.set(hold, await runOneCell({ ...how, command: command!, args }, FORBIDDEN));
     } finally { rmSync(at, { recursive: true, force: true }); }

@@ -1,9 +1,10 @@
 ; What the desk's Python may still do once it has closed itself in (ownlock.py), where the lock that the app starts it in (lock.sb) does not hold.
 ; Written for itself: what must not go through is refused by name here and does not lean on `deny default`, which does not cover everything.
+; A star does not cover everything either: `iokit*` leaves iokit-get-properties open, so that one is named.
 ; This Python runs already, so this is narrower than lock.sb: it may not even start itself again.
 (version 1)
 (deny default)
-(deny network* process-fork process-exec* signal process-info* iokit* nvram* mach-lookup mach-register ipc* sysctl* appleevent-send job-creation user-preference* file-issue-extension*)
+(deny network* process-fork process-exec* signal process-info* iokit-open* iokit-get-properties iokit-set-properties nvram* mach-lookup mach-register ipc* sysctl* appleevent-send job-creation user-preference* file-issue-extension*)
 (deny syscall-unix (syscall-number SYS_shmsys SYS_shmget SYS_shmat SYS_shmdt SYS_shmctl SYS_semsys SYS_semget SYS_semop SYS_semctl SYS_msgsys SYS_msgget SYS_msgsnd SYS_msgrcv SYS_msgctl))
 (allow process-info* (target self))
 ; What this Mac can do, by name. Not kern.hostname, kern.uuid, kern.procargs2 or the table of the home network.

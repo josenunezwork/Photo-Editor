@@ -27,7 +27,7 @@ function isMachO(file) {
 }
 
 /** The code that a program at the desk needs, without tests and without what makes the Python. */
-export const isDeskCode = (path) => (path.endsWith('.py') && !/(^|\/)(tests\/|test_)/u.test(path)) || path === 'lock.sb';
+export const isDeskCode = (path) => (path.endsWith('.py') && !/(^|\/)(tests\/|test_)/u.test(path)) || path.endsWith('.sb');
 
 /** How `codesign` is called. A library has the team of the program only under a Developer ID: without one the program must be told to take it all the same. */
 export function signArgs(identity, exceptions) {
