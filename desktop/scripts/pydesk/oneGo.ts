@@ -18,7 +18,7 @@ import { openPyDesk, type CellResult } from './pyDesk';
 import { openResultEye, type AskModel, type Doubted, type Finding, type Judged, type MadeResult, type Measured, type Question, type Said } from './resultEye';
 
 /** A step as plain values, for whoever shows it in words of their own. Stages count from 0. `why` and `title` are a program's or a model's words. */
-export interface StepAt { readonly does: 'write' | 'run' | 'mend' | 'goOn' | 'measure' | 'look' | 'redo'; readonly stage?: number; readonly of?: number; readonly title?: string; readonly why?: string; /** On a ladder: from here on this model writes. */ readonly by?: string }
+export interface StepAt { readonly does: 'write' | 'run' | 'mend' | 'goOn' | 'measure' | 'look' | 'redo'; readonly stage?: number; readonly of?: number; /** Only where the writer gave it one. */ readonly title?: string; readonly why?: string; /** On a ladder: from here on this model writes. */ readonly by?: string }
 export type OnStep = (step: string, at?: StepAt) => void;
 /** A try that has its files. Nobody has measured or looked at them yet. */
 export interface TryMade { readonly files: readonly string[]; readonly note: string; readonly code: string }
@@ -229,6 +229,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     return [...program, ...stagesOf(next, `after look ${looks}`)];
   };
   /** Runs the program from its first stage that does not lie in memory already. */
+  const titleOf = (stage: ProgramStage): Pick<StepAt, 'title'> => (isNamedStage(stage) ? { title: stage.title } : {});
   const runProgram = async (wanted: readonly ProgramStage[]): Promise<Made> => {
     let program = wanted;
     const other = live.findIndex(({ isGood, stage }, n) => !isGood || stage.code !== program[n]?.code);
@@ -236,7 +237,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     for (let at = Math.min(other < 0 ? live.length : other, program.length - 1); ;) {
       signal.throwIfAborted();
       const stage = program[at]!;
-      onStep(`Stage ${at + 1} of ${program.length}: ${stage.title}`, { does: 'run', stage: at, of: program.length, title: stage.title });
+      onStep(`Stage ${at + 1} of ${program.length}: ${stage.title}`, { does: 'run', stage: at, of: program.length, ...titleOf(stage) });
       const result = await desk.run(stage.code, undefined, live[at]?.result.cell), { asked: question, finished, left, look, stayed = [] } = result, files = finished?.files ?? [];
       const isOver = look !== null && !answered.has(stage) && looks >= MOST_LOOKS ? `All ${MOST_LOOKS} looks are used. Go on without one to cg.finish.` : null;
       const nothing = isOver ?? (look !== null ? null : !finished ? at === program.length - 1 ? 'The program ended without cg.finish(result, note).' : null 
@@ -254,7 +255,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
         // What stopped once is not run again as it was.
         while (!mended) {
           if (used.crash >= mendQuestions.crash) { record.program = program; throw new Refused(`The program did not run to its end. ${errorLine(trouble)}`); }
-          onStep(`Stage ${at + 1} stopped and is written again`, { does: 'mend', stage: at, of: program.length, title: stage.title, why: errorLine(trouble) });
+          onStep(`Stage ${at + 1} stopped and is written again`, { does: 'mend', stage: at, of: program.length, ...titleOf(stage), why: errorLine(trouble) });
           mended = await writeAgain('crash', [...(isNamedStage(stage) ? [] : first), `${oneStageSaid(wish, program, at, names)}\n\n${printed}It stopped:\n${trouble}\n${goneSaid(stage.code, names)}`], program, stage, names);
         }
         program = program.with(at, mended);
@@ -263,7 +264,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
       if (question) throw new Refused(question, question);
       if (look !== null && !(answered.has(stage) && at < program.length - 1)) {
         looks += 1;
-        onStep(`It stops to look: ${look}`, { does: 'goOn', stage: at, of: program.length, title: stage.title, why: look });
+        onStep(`It stops to look: ${look}`, { does: 'goOn', stage: at, of: program.length, ...titleOf(stage), why: look });
         // What a program with stages had planned after this is written anew by what is seen.
         program = await goOn(program.slice(0, at + 1), result);
         answered.add(stage);
@@ -319,7 +320,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
       if (at === null) break;
       const older: Made = best, before: Judged = judged, findings = before.findings.filter((one) => one.stage === at && moves(one)).sort((a, b) => Number(byCode(b)) - Number(byCode(a)) || b.weight - a.weight), left = older.stages[at]!.picture, { length } = older.program;
       const told = (isKept: boolean, why: string): void => { record.redos.push({ stage: at, findings: findings.map((one) => one.why), isKept, why }); if (!isKept) inVain.add(at); };
-      onStep(`Stage ${at + 1} is done again: ${findings[0]!.why}`, { does: 'redo', stage: at, of: older.program.length, title: older.program[at]!.title, why: findings[0]!.why });
+      onStep(`Stage ${at + 1} is done again: ${findings[0]!.why}`, { does: 'redo', stage: at, of: older.program.length, ...titleOf(older.program[at]!), why: findings[0]!.why });
       const close: Said[] = [];
       for (const one of findings.slice(0, MOST_CLOSE)) close.push(...await eye.closeUp(older, one));
       const next = await redoneFrom(older, at, [

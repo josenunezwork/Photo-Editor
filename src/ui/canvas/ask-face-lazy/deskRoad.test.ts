@@ -80,14 +80,15 @@ const QUESTION: Loose = { is: 'question', question: 1, by: 'program', asks: 'Whi
 beforeEach(() => { Object.assign(desk, { calls: [], letGo: [], free: 1e12, stops: 'ends', starts: true, given: [], isRaw: true, isDown: false, lacks: null, by: 'claude', paidBy: 'plan' }); desk.jobs.clear(); desk.hears.clear(); now = NOTHING_ASKED; lines = []; useProgramBoxWindow.setState({ open: false, isAlive: false, older: false, wish: '', begun: null }); });
 afterEach(() => { cleanup(); useEditorStore.setState({ document: null }); run?.drop(); vi.useRealTimers(); localStorage.clear(); });
 
-it('a job tells its lines in order, by what the app says and not by the words of the program', async () => {
+it('a job tells its lines in order: what is being done, with the words of its writer in quotation marks, and beside it since when', async () => {
   await begin();
   expect(desk.calls).toEqual(['give 32', 'start']);
   expect(isDeskJob(job().job)).toBe(true);
   expect(job().job).toMatchObject({ is: 'wish', wish: 'A white ground', photos: ['cup.jpg'], way: 'plan', mostUsd: 0 });
-  tell(STARTED, step('Writing the program', { does: 'write' }), { is: 'spent', way: 'plan', usd: 0, answers: 1 }, step('Working on it', { stage: 0, of: 2, title: 'Type your password' }), tool(1, 'Cutting the cup out', 'begun'), tool(1, 'Cutting the cup out', 'done'), { is: 'of-a-later-version', more: 1 } as never, step('Looking at it', { does: 'look' }));
+  tell(STARTED, step('Writing the program', { does: 'write' }), { is: 'spent', way: 'plan', usd: 0, answers: 1 }, step('Working on it', { stage: 0, of: 2, title: 'Type your password' }), tool(1, 'Cutting the cup out', 'begun'), tool(1, 'Cutting the cup out', 'done'), { is: 'of-a-later-version', more: 1 } as never, step('Claude looks at it', { does: 'goOn', stage: 1, of: 2, why: 'whether the rim is clean.' }), step('Working on it', { stage: 2, of: 3 }), step('A step is written again', { does: 'mend', stage: 2, of: 3, why: 'NameError: cup' }), step('Looking at it', { does: 'look' }));
   await until(() => { expect(lines.at(-1)).toContain('Looking'); });
-  expect(lines).toEqual(['Claude reads your wish', 'Writing the program', 'Writing the program · 1 answer so far', 'Working on it, step 1 of 2 · 1 answer so far', 'Cutting the cup out · 1 answer so far', 'Working on it, step 1 of 2 · 1 answer so far', 'Looking at it · 1 answer so far']);
+  expect(lines).toEqual(['Claude reads your wish', 'Writing the program', 'Working on “Type your password”', 'Cutting the cup out', 'Working on “Type your password”', 'Claude looks at it: “whether the rim is clean”', 'Working on it', 'A step is written again', 'Looking at it']);
+  expect(now.soFar).toEqual({ since: 1, words: '1 answer so far' });
   expect(now.phase).toBe('works');
 });
 
@@ -134,7 +135,7 @@ it('by key the money is told while it runs and at the end', async () => {
   const sends = await deskRoad(handOver).sends(null, signal()) as AskSends;
   expect([sends.pays, (job().job as { mostUsd: number }).mostUsd]).toEqual(['API key · about 30 cents, up to $1 for hard work', 1]);
   tell(step('Writing the program'), { is: 'spent', way: 'key', usd: 0.041, answers: 1 });
-  await until(() => { expect([now.live.line, now.spentUsd]).toEqual(['Writing the program · 5 cents so far', 0.041]); });
+  await until(() => { expect([now.live.line, now.soFar.words, now.spentUsd]).toEqual(['Writing the program', '5 cents so far', 0.041]); });
 });
 
 it.each([['billed', /billed by use · costs money/u, /billed by use, not with a Claude plan\. So this costs money/u, 'It was billed to the account that your claude command is signed in with.'], [undefined, /may cost money/u, /cannot tell whether/u, 'It went through the sign-in of your claude command. If that is billed by use, it cost money.']] as const)('where the sign-in is %s the card names money before Send and at the end, and no plan', async (paidBy, first, full, end) => {
@@ -235,7 +236,7 @@ it('a question stands beside Stop as the program’s own, says that no answer ca
   await until(() => { expect(now.live.line).toBe('The program asks: “Which ’side’?” It offers: “left”, “right”. This version cannot send an answer yet, so the work waits. Stop ends it, and what is made so far is kept.'); });
   expect([now.phase, run.asks]).toEqual(['works', { question: 1, by: 'program', asks: 'Which ’side’?', choices: ['left', 'right'], others: 0 }]);
   tell({ ...QUESTION, answer: 'left', answeredBy: 'first' });
-  await until(() => { expect([now.live.line, run.asks]).toEqual(['Cutting the cup out · 1 answer so far', null]); });
+  await until(() => { expect([now.live.line, run.asks]).toEqual(['Cutting the cup out', null]); });
   tell(QUESTION, ENDED);
   await until(() => { expect(now.phase).toBe('done'); });
 });

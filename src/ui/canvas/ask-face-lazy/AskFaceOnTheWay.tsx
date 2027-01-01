@@ -1,8 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { AskLivePicture } from '@/lib/automation/askLive/askLiveEvents';
+import { runningClockText } from '@/lib/shell/timeFormat';
 
 import { ASK_FACE_COPY as COPY } from './askFaceCopy';
+
+/** How long it has worked, and what came of it so far. No screen reader says it each second: it stands outside the line that is read out. */
+export function AskFaceSoFar({ since, words }: { readonly since: number | null; readonly words: string }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (since === null) return undefined;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [since]);
+  const said = [since === null ? '' : runningClockText(now - since), words].filter(Boolean).join(' · ');
+  return said === '' ? null : <p className="numeric text-[12px] leading-4 text-secondary" data-ask-so-far="true">{said}</p>;
+}
 
 /** Twice what it is drawn at. */
 const HIGH = 224;
