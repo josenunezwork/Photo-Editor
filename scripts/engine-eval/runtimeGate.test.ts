@@ -2,6 +2,7 @@ import { mkdtemp, readFile, realpath, rm, symlink, writeFile, cp, readdir } from
 import { tmpdir } from 'node:os';
 import { join, resolve, relative } from 'node:path';
 import { describe, expect, it, afterAll, beforeAll, afterEach, vi } from 'vitest';
+import { cpuBudgetMs } from '@/test/cpuBudget';
 import { assertDevelopmentPath, DAMAGE_SUBSET_IDS, evaluateDamageRepairReceipt, evaluateInsertionReceipts, findBlockedVerdictInJson, INSERTION_SUBSET_IDS, evaluateLiveGuardRatchet, PERSPECTIVE_SUBSET_IDS, type DamageRepairReceipt, type InsertionReceipt, runPaidCarrierCassetteReplayCheck } from './runtimeGateChecks';
 import { createHash } from 'node:crypto';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -264,7 +265,7 @@ describe('paid carrier cassette replay check', () => {
     ]);
     results = { pass, stricter, looser, extra, missing };
     realComposeCalls = real.calls();
-  }, 300_000);
+  }, cpuBudgetMs(300_000));
   afterAll(async () => { if (sharedDir) await rm(sharedDir, { recursive: true, force: true }); });
 
   it('passes on the committed synthetic bank with every verdict pinned, offline', () => {
