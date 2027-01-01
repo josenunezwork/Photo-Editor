@@ -6,10 +6,12 @@ import numpy as np
 
 from . import edges
 from .asked import asked, color_of, number, picture_of
+from .each import Turns
 from .layout import sized
 from .laying import _mixed
 from .seeing import NothingFound
-from .sets import Named, Photo, Several, keep_account, laid_down, look_at, reckoned, set_of
+from .odd import drawings
+from .sets import DRAWING, Named, Photo, Several, keep_account, laid_down, look_at, reckoned, set_of
 from .shadows import shadow as shadow_of
 from .told import WrongCall, told
 
@@ -202,26 +204,39 @@ def same(photos, ground=None, size=None, fills=None, foot=None, light=None, shad
         raise WrongCall(f'light must be True or left out, not {light!r}. One photo gets lighter or darker with cg.relight(one.img, by=0.3).')
     how, target, alone = _asked_for(ground, size, fills, foot, shadow), Target(), {}
     look_at(some)
+    drawn = drawings(some)
     if how or not (light or shadow is not None):
-        plan = reckoned(some, how)
+        # A drawing shapes nothing of what is usual; its own number stays, for the plan goes by numbers.
+        plan = reckoned(some, how, drawn)
         if fills is True and plan['usual']['fills'] is None:
             raise WrongCall('fills=True takes the size that these photos have in common, and they have none. Say a share, as fills=0.7.')
         target, alone = Target(**plan['plan']['target']), {one['n']: one['why'] for one in plan['plan']['alone']}
-        target = target if how else _agreed(target, some)
-    made, lights = Several(), _lights(some) if light else [None] * len(some)
+        target = target if how else _agreed(target, [one for one in some if one not in drawn])
+    turns = Turns()
+    # A drawing keeps its own colors, and its light says nothing of that of the photos.
+    shot = [one for one in some if one not in drawn]
+    made, lit = Several(), dict(zip(map(id, shot), _lights(shot))) if light else {}
     for n, one in enumerate(some):
         row = one._row
         # What the photo itself cuts off may stay on the edge where it is, and stand nowhere else.
-        own = '' if target.ground is None and not target.is_framed or row['isCutOff'] and not target.is_framed else row['why']
-        why = own or alone.get(n)
+        is_moved = target.ground is not None or target.is_framed
+        own = '' if not is_moved or row['isCutOff'] and not target.is_framed else row['why']
+        why = DRAWING if one in drawn and is_moved else own or alone.get(n)
         try:
             if why:
                 raise NothingFound(why)
-            img, doubt, cover = _in_look(one, target, None if shadow is None else float(shadow), lights[n])
+            img, doubt, cover = _in_look(one, target, None if shadow is None else float(shadow), lit.get(id(one)))
         except NothingFound as error:
             made.left.append(Named(one.name, str(error).rstrip('.')))
             continue
+        except Exception as error:
+            # A tool that fails at this photo says nothing of the others.
+            turns.stop(one.name, error)
+            made.left.append(turns.left[-1])
+            continue
+        turns.finish()
         made.append(Photo(one.name, laid_down(img, cover), doubt))
+    turns.end()
     for one in made:
         one._among = made
     looks = [f'look at {one.name}: {one.doubt}' for one in made if one.doubt]

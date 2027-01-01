@@ -15,6 +15,7 @@ from PIL import Image, ImageOps
 from . import check, edges, link, selfcheck
 from .asked import asked, packed
 from .layout import in_it, seen_of
+from .odd import drawings, standing_apart
 from .pictures import GIVEN, LAYERED, PHOTOS, names_here, picture, read_picture, why_unreadable
 from .rounds import asked_in_rounds
 from .seeing import NothingFound, cutout
@@ -161,7 +162,7 @@ class Account:
     of the desk (selfcheck.py), so that it is forgotten together with its cell. A program that is written in one go sees no line that is printed here."""
 
     def __init__(self, tool, made, looks, says=(), faults=()):
-        self.tool, self.line, self.made, self.left, self.looks, self.says, self.faults = tool, selfcheck._line(), [one.name for one in made], list(made.left), looks, says, faults
+        self.tool, self.line, self.made, self.left, self.looks, self.says, self.faults = tool, selfcheck._line(), [one if isinstance(one, str) else one.name for one in made], list(made.left), looks, says, faults
 
     def went(self, results):
         # What was left out is in the note of cg.finish.
@@ -216,17 +217,29 @@ class Usual:
     twice: list
 
 
+DRAWING = 'it is a drawing of flat colors, such as a logo, and not a photo like the others'
+
+
+def _not_sure(row):
+    """Only on a plain ground is what reaches the edge, or what runs on beside the cut-out, surely of the thing. In a room, on cloth or among other things it may be something else, so that is no reason to leave a photo out: somebody must look."""
+    if row['isCutOff'] and row['why']:
+        row['why'], row['isCutOff'] = '', False
+        row['doubt'] = ' '.join(filter(None, ['What was cut out reaches the edge of the photo, so a part of the thing may be missing, or something beside it was cut out with it.', row['doubt']]))
+
+
 def _looked_over(one):
     """Nobody looks at each cut-out of a large set. A photo of whose thing a part seems to be left out is not taken, unless a second finder saw the cut and the app
-    has no doubt about it either: then it is only told. One that came on clear ground is as somebody wanted it."""
+    has no doubt about it either, or other things are around it: then it is only told. One that came on clear ground is as somebody wanted it."""
     row = one._row
+    if row['kind'] == 'scene':
+        _not_sure(row)
     lost, name = '', 'why' if row['why'] else 'doubt'
     if row['box'] and not row['why']:
         key = _print_of(one._path), hash(one._cover)
         if key not in _lost:
             _lost[key] = '' if one.img[..., 3].min() < 255 else ' '.join(part.why for part in selfcheck.doubts_of('parts', check.parts(one.img, one.mask())))
         lost = _lost[key]
-        if lost and (row['doubt'] or not row['isSeenTwice']):
+        if lost and row['kind'] != 'scene' and (row['doubt'] or not row['isSeenTwice']):
             name = 'why'
             # Where its thing stands and how large it is was measured on a part of it, and must not shape what is usual among the others.
             row['isPart'] = True
@@ -348,10 +361,10 @@ def photos(names=None):
     return made
 
 
-def reckoned(photos, how):
+def reckoned(photos, how, without=()):
     look_at(photos)
     unknown = {'facts': None, 'box': None, 'fills': None, 'foot': None}
-    value, _ = asked('usual', {'how': how, 'rows': [{**one._row, **(unknown if one._row.get('isPart') else {}), 'name': one.name} for one in photos]}, [])
+    value, _ = asked('usual', {'how': how, 'rows': [{**one._row, **(unknown if one._row.get('isPart') or one in without else {}), 'name': one.name} for one in photos]}, [])
     return value
 
 
@@ -361,9 +374,15 @@ def usual(photos):
 
     .size is (width, height), .fills (how much of its picture the thing takes, None where they do
     not agree), .foot (at which share of the height it stands), .ground ("#rrggbb"), .light and .shadow (0 to 1).
-    .odd names those that stand apart, each with .name and .why. .twice has lists of names that are the same photo at another size or saved again."""
+    .odd names those that stand apart, each with .name and .why; one that says "look at this one" is not sure. .twice has lists of names that are the same photo at another size or saved again."""
     some = set_of(photos)
-    value = reckoned(some, None)
-    own = value['usual']
+    look_at(some)
+    drawn = drawings(some)
+    alike = [one for one in some if one not in drawn]
+    value, (apart, dark) = reckoned(alike, None), standing_apart(alike)
+    own, said = value['usual'], {one['n']: one['why'] for one in value['odd']}
+    # Ground, shadow and tint of a much darker photo follow from its light.
+    why = {n: '; '.join(filter(None, [apart.get(n), None if n in dark else said.get(n)])) for n in {**said, **apart}}
+    odd = {id(alike[n]): text for n, text in why.items()} | {id(one): DRAWING for one in drawn}
     return Usual((own['width'], own['height']), own['fills'], own['foot'], own['ground'], round(own['brightness'], 3), own['shadow'],
-                 [Named(some[one['n']].name, one['why']) for one in value['odd']], [[some[n].name for n in all_one] for all_one in value['twice']])
+                 [Named(one.name, odd[id(one)]) for one in some if id(one) in odd], [[alike[n].name for n in all_one] for all_one in value['twice']])

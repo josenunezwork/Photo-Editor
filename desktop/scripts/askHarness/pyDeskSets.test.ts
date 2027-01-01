@@ -51,6 +51,21 @@ describe.runIf(canTestDesk())('a set of photos', () => {
   });
   afterAll(async () => { await desk.close(); rmSync(at, { recursive: true, force: true }); });
 
+  it('hands over what was finished where the work stops at one photo, names that one, and ends at once at a wrong program', async () => {
+    const all = '{name: seven[name] for name in names}';
+    const { finished, why } = await desk.run(`
+def work(one):
+    cg.save(one.img[:30, :30], f'step-{one.name}.png')
+    assert one.name != 'product-lamp', 'the lamp is too tall'
+    return one.img[:40, :40]
+cg.finish(cg.each(${all}, work), 'Done.')`);
+    expect(why).toBeNull();
+    expect(finished?.files).toEqual(['photo-dog.png', 'product-backpack.png', 'product-bowl.png', 'product-mug.png', 'product-shoe.png', 'product-vase.png']);
+    expect(finished?.note).toMatch(/Left out: product-lamp: .*the lamp is too tall/u);
+    const wrong = await desk.run(`cg.finish(cg.each(${all}, lambda one: one.img[:40, :40] + nothing), 'Done.')`);
+    expect([wrong.finished, wrong.why]).toEqual([null, expect.stringContaining("name 'nothing' is not defined")]);
+  });
+
   it('brings seven unlike photos to one ground, one size and one foot line, and leaves the one whose photo cuts it off', async () => {
     const { left, made } = await facts<{ made: { name: string; size: number[]; fills: number; foot: number; middle: number; ground: number[]; rest: number }[]; left: [string, string][] }>(`
 look = cg.same({**seven, 'half a mug': seven['product-mug'][:, 78:]}, ground='#2f9e6e', size=(240, 300), fills=0.7, foot=0.86, shadow=0)
@@ -112,6 +127,42 @@ say(made=[one.doubt for one in look], left=[one.why for one in look.left], trust
 lost = {f'shoe {n}': np.ascontiguousarray(soled[:, n:]) for n in range(23, 27)}
 say(left=len(cg.same(lost, **how).left), foot=cg.usual({**lost, **${mug}}).foot, whole=cg.usual(${mug}).foot)`);
     expect([left, foot]).toEqual([4, whole]);
+  });
+
+  it('leaves no photo out for what it cannot be sure of where other things are around it, and says what to look at', async () => {
+    const { left, made } = await facts<{ left: string[]; made: [string, string][] }>(`
+mug = seven['product-mug'][:, 78:].copy()
+h, w = mug.shape[:2]
+rows, across = np.mgrid[0:h, 0:w]
+page = np.abs(mug[..., :3].astype(int) - mug[2, -2, :3]).max(-1) < 30
+mug[page, :3] = np.clip(mug[page, :3].astype(int) + 14 * np.sign(np.sin(rows / 3) * np.sin(across / 4))[page][:, None].astype(int), 0, 255)
+one = cg.photos({'half a mug': mug})
+look = cg.same(one, **how)
+say(made=[(one.kind, two.doubt) for one, two in zip(one, look)], left=[one.why for one in look.left])`);
+    expect(left).toEqual([]);
+    expect(made).toEqual([['scene', expect.stringContaining('reaches the edge of the photo')]]);
+  });
+
+  it('names the dark photo, the logo and two unlike things for what they are, and no good one', async () => {
+    const { left, odd } = await facts<{ left: string[]; odd: Record<string, string> }>(`
+mug = seven['product-mug']
+many = {f'mug {n}': np.ascontiguousarray(np.roll(mug, 2 * n, 1)) for n in range(5)}
+dark = mug.copy(); dark[..., :3] = np.rint(mug[..., :3] * 0.35)
+def two(a, b):
+    page = np.full((240, 192, 4), (230, 230, 230, 255), np.uint8); page[110:180, 20:80, :3] = a; page[110:180, 110:170, :3] = b
+    return page
+logo = np.full((240, 192, 4), 255, np.uint8); logo[60:150, 40:150, :3] = (200, 30, 60); logo[160:170, 40:150, :3] = 20
+some = {**many, 'dark': dark, 'unlike': two((190, 40, 40), (30, 60, 160)), 'a pair': two((190, 40, 40), (184, 44, 42)), 'logo': logo}
+# The drawn ones have no grain, which is how a drawing is known.
+grain = np.random.default_rng(1).normal(0, 6, (240, 192, 1))
+for name in ('unlike', 'a pair'): some[name][..., :3] = np.clip(some[name][..., :3] + grain, 0, 255)
+say(odd={one.name: one.why for one in cg.usual(some).odd}, left=[one.name for one in cg.same(some, **how).left])`);
+    expect(odd.dark).toMatch(/^it is much darker than the others \(its light is 0\.\d+, and 0\.\d+ is usual\)$/u);
+    expect(odd.logo).toContain('a drawing of flat colors');
+    expect(odd.unlike).toContain('look at this one: more than one thing');
+    expect(odd['a pair'] ?? '').not.toContain('more than one thing');
+    expect(Object.keys(odd).filter((name) => name.startsWith('mug'))).toEqual([]);
+    expect(left).toEqual(['logo']);
   });
 
   it('names given photos of a kind that it cannot open, also to the person', async () => {
