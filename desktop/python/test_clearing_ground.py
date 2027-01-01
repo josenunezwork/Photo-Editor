@@ -102,6 +102,17 @@ class Ground(unittest.TestCase):
             with self.subTest(waves=seed, as_long=across):
                 self.assertNotIn('again', [one.kind for one in check.fill(standing(ground, DISC), ground, DISC).faults])
 
+    def test_a_soft_wave_that_lies_there_twice_is_told(self):
+        for seed, across, down, (y, x), (high, wide), step in ((1, 30, 6, (105, 140), (70, 70), (20, 50)), (1, 14, 5, (115, 134), (70, 70), (0, 64)), (3, 30, 6, (100, 155), (60, 90), (40, 0))):
+            waves = cv2.GaussianBlur(np.random.default_rng(seed).normal(0, 1, (HIGH, WIDE)), (0, 0), sigmaX=across, sigmaY=down)
+            ground, piece = colored(150 + 8 * waves / waves.std() + grain(1, 1.0)), np.zeros((HIGH, WIDE), np.float32)
+            piece[y + step[0]:y + step[0] + high, x + step[1]:x + step[1] + wide] = 1
+            soft = cv2.GaussianBlur(piece, (0, 0), 4)[..., None] * (DISC[..., None] > 0.5)
+            twice = np.rint(ground * (1 - soft) + np.roll(ground, step, (0, 1)) * soft).astype(np.uint8)
+            with self.subTest(waves=seed, as_long=across, step=step):
+                self.assertNotIn('again', [one.kind for one in check.fill(standing(ground, DISC), ground, DISC).faults])
+                self.assertIn('again', [one.kind for one in check.fill(standing(ground, DISC), twice, DISC).faults])
+
     def test_a_few_rows_break_no_look_and_of_many_rims_only_some_are_looked_at_closely(self):
         for high, wide in ((1, 300), (300, 3), (18, 24)):
             place = np.zeros((high, wide), np.float32)

@@ -14,12 +14,13 @@ PIECES, PIECE, HOP, APART = 240, 36, 6, 9
 """Pieces of so many cells, in a place that is so many cells long; the next one begins `HOP` farther, on the ground twice that, and another place begins `APART` away."""
 ALIKE, HALF_WAY, VISIBLE = 0.8, 0.4, 1.5
 """Two are one from such a likeness on, and only where no two pieces of the ground are as alike. A line is like itself at any step along it, so half way the likeness has to be gone. Nobody sees a pattern weaker than `VISIBLE` of 255."""
-CHANCE = 8
-"""The likeness has to be so many standard errors from chance (Fisher's), by the number of separate marks in a piece. Soft waves have few of them, and so has a plain piece with an edge in its corner: among thousands of pairs some of those are alike."""
+CHANCE, MANY, ONE_STEP, MOSTLY = 8, 3, 2, 0.3
+"""The likeness has to be so many standard errors from chance (Fisher's), by the number of separate marks in a piece. Soft waves have few of them, and so has a plain piece with an edge in its corner: among thousands of pairs some of
+those are alike. What was laid again lies there at one and the same step, give or take `ONE_STEP` cells: so many pieces, and such a share of all that are alike. Waves and boards are alike at any."""
+LESS_CHANCE, TOGETHER, MORE_OFTEN = 5, 5, 2
+"""A wave that lies there twice has few marks, too. Less is enough where the pieces at one step go so far beyond it together, and half of what all go beyond it, and where a piece has its like so many times more often than on the ground."""
 STANDS_OUT = 1.15
 """A piece with so many times the pattern of the ground catches the eye where it lies twice; of a weaker one three have to lie in a row, for a fill takes its ground from somewhere."""
-MANY, ONE_STEP, MOSTLY = 3, 2, 0.3
-"""What was laid again lies there at one and the same step, give or take `ONE_STEP` cells: so many pieces, and such a share of all that are alike. Waves and boards are alike at any."""
 
 
 def _small(cover, long_as, room, *others):
@@ -179,7 +180,7 @@ def repeated(img, cover):
     least = max(VISIBLE, 0.7 * usual)
 
     def read(is_own):
-        """Of each piece the likeness and the step to the place where it lies again best; those too weak to see are left out, and so are those that are alike by chance."""
+        """Of each piece that is strong enough to be seen the likeness, the step to the place where it lies again best, its own place, and how far from chance that is."""
         hop = HOP if is_own else 2 * HOP
         ys, xs = np.nonzero((inside > 0.9 if is_own else inside < 0.02)[::hop, ::hop])
         out = []
@@ -191,25 +192,39 @@ def repeated(img, cover):
             down, across = np.ogrid[t - y:t - y + like.shape[0], l - x:l - x + like.shape[1]]
             where = inside[t:t + like.shape[0], l:l + like.shape[1]]
             ok = (where > 0.9 if is_own else where < 0.02) & ((np.abs(down) >= APART) | (np.abs(across) >= APART)) & (like[down // 2 + y - t, across // 2 + x - l] < HALF_WAY)
-            if ok.any():
-                at = np.unravel_index(np.where(ok, like, -1).argmax(), like.shape)
-                by = np.array([at[0] + t - y, at[1] + l - x])
-                third = max((float(like[tuple(spot)]) for spot in ([y - t, x - l] - by, [y - t, x - l] + 2 * by) if (spot >= 0).all() and (spot < like.shape).all()), default=0.0)
-                much = min(float(like[at]), third) if is_own and strong[y, x] < STANDS_OUT * usual else float(like[at])
-                few = min(marks[y, x], marks[y + by[0], x + by[1]])
-                if np.arctanh(np.clip(much, 0, 0.9999)) * np.sqrt(max(few - 3, 0)) > CHANCE:
-                    out.append((much, *(int(one) for one in by), int(y), int(x)))
-        return out
+            if not ok.any():
+                out.append((0, 0, 0, y, x, 0))
+                continue
+            at = np.unravel_index(np.where(ok, like, -1).argmax(), like.shape)
+            by = np.array([at[0] + t - y, at[1] + l - x])
+            third = max((float(like[tuple(spot)]) for spot in ([y - t, x - l] - by, [y - t, x - l] + 2 * by) if (spot >= 0).all() and (spot < like.shape).all()), default=0.0)
+            much = min(float(like[at]), third) if is_own and strong[y, x] < STANDS_OUT * usual else float(like[at])
+            few = min(marks[y, x], marks[y + by[0], x + by[1]])
+            out.append((much, *by, y, x, np.arctanh(np.clip(much, 0, 0.9999)) * np.sqrt(max(few - 3, 0))))
+        return np.array(out, np.float64).reshape(-1, 6)
+
+    def alike(pieces, chance):
+        return pieces[(pieces[:, 0] > ALIKE) & (pieces[:, 5] > chance)]
+
+    def at_one_step(pieces, weights):
+        """Of all that lie again at one and the same step those that weigh the most, and how much that is."""
+        # Forwards from the one is backwards from the other.
+        steps = np.where((pieces[:, 1:2] < 0) | (pieces[:, 1:2] == 0) & (pieces[:, 2:3] < 0), -pieces[:, 1:3], pieces[:, 1:3])
+        groups = [np.minimum(np.abs(steps - one), np.abs(steps + one)).max(axis=1) <= ONE_STEP for one in steps]
+        best = max(groups, key=lambda one: weights[one].sum(), default=np.zeros(0, bool))
+        return pieces[best], weights[best].sum()
     own = read(True)
-    if len(own) < MANY or max(own)[0] <= ALIKE:
+    likely = alike(own, LESS_CHANCE)
+    if len(likely) < MANY:
         return None
-    above = max([ALIKE, *(one[0] for one in read(False))])
-    alike = np.array([one for one in own if one[0] > above], np.float64).reshape(-1, 5)
-    # Forwards from the one is backwards from the other.
-    steps = np.where((alike[:, 1:2] < 0) | (alike[:, 1:2] == 0) & (alike[:, 2:3] < 0), -alike[:, 1:3], alike[:, 1:3])
-    beside = [np.minimum(np.abs(steps - one), np.abs(steps + one)).max(axis=1) <= ONE_STEP for one in steps]
-    most = max(beside, key=np.count_nonzero, default=np.zeros(0, bool))
-    if np.count_nonzero(most) < max(MANY, MOSTLY * len(alike)):
-        return None
-    ys, xs = alike[most, 3], alike[most, 4]
+    ground = read(False)
+    sure = alike(own, CHANCE)
+    sure = sure[sure[:, 0] > alike(ground, CHANCE)[:, 0].max(initial=ALIKE)]
+    laid, much = at_one_step(sure, np.ones(len(sure)))
+    if much < max(MANY, MOSTLY * len(sure)):
+        beyond = likely[:, 5] - LESS_CHANCE
+        laid, much = at_one_step(likely, beyond)
+        if len(laid) < MANY or much < max(TOGETHER, beyond.sum() / 2) or len(likely) / len(own) < MORE_OFTEN * (len(alike(ground, LESS_CHANCE)) + 1) / (len(ground) + 1):
+            return None
+    ys, xs = laid[:, 3], laid[:, 4]
     return int(left + xs.min() * by), int(top + ys.min() * by), int(left + (xs.max() + n) * by) + 1, int(top + (ys.max() + n) * by) + 1
