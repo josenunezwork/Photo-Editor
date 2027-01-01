@@ -18,8 +18,10 @@ of its wrong results would go out as done. So the ladder comes with the numbers 
 - **A question goes to the person**, once, and to no other model. The run ends there.
 - **The next model is given** the wish and the photos as ever, and the best result from below and the last try: of each the program, the picture it made, small, and each thing that was wrong with its place. So a step that made nothing takes
   nothing from the one after it. It may keep, change or drop all of it, and is told that whoever looked can be mistaken. What the slow tools gave is kept for all steps together.
-- **Handed over is the best result of all steps, not the last.** First counts what code is certain of: that nothing was changed, that only an empty ground is left, that the thing is lost; then any other fault found by code; then whether the
-  look would send it back, or nobody saw it; then a light doubt. Of two that are equally bad the later one stands. `ladder.json` says whose result it is, and the person is told what came of the steps after it.
+- **Handed over is the best result of all steps, not the last.** The order stands in `desktop/scripts/pydesk/worseResult.ts`, with its reason, and is the one in which a person would send results back. Worst is one where nothing is there:
+  an empty picture, or the photo as it was. Then comes what code is certain of, weighed by how much of the thing is gone or wrong, where the check counts that and it is a tenth or more. Then the number of faults that one sees at a normal look: each doubt for which
+  the look would send it back, and each other fault of code, such as a small hole or another size; a result that nobody saw counts as one. Light doubts do not count. Of two that are equal the later one stands. `ladder.json` says whose result it is, and the person is told what
+  came of the steps after it.
 - **`--looker haiku` or `--looker sonnet`** names who looks at the results of every step; Sonnet, where nobody says. The look is a question of its own. It is given neither the note of the program nor any other word its
   writer said about the result.
 - **`ladder.json`** lies beside the folders of the steps: for each step the model, seconds, answers, cents, what the plan's answers would have cost by key, crashes, how it ended, its files, what it asked, and why it went up.
@@ -49,6 +51,8 @@ of its wrong results would go out as done. So the ladder comes with the numbers 
 - A tool that is not sure of its own work sends a result of Haiku up although nobody knows whether it shows. The table counts each reason, so that this can be seen.
 - Between two results that are equally bad by our checks nobody looks; the later one is taken. `goTwice` (`twoTries.ts`, on a branch of its own) has a look that lays two results side by side. It does not serve here as it is: it makes both tries
   itself, keeps its chooser to itself, and asks Opus twice more. It was measured on pairs of one model, not on a small one's beside a large one's.
-- A step that had a result and was cut off while it was still being checked or redone hands that result to nobody; it lies in the step's folder.
+- A step that had a result and was cut off while it was still being checked or redone hands that result to nobody; it lies in the step's folder. The runner of one wish (`oneGo.ts`) does so,
+  without the ladder too, and it is not mended here.
+- The order of results was written down by reason and tested on pairs that were made up. No judge has held it against real ones.
 - What the plan's answers would have cost by key is the count of the `claude` command itself. It is higher than the same question by key, for that command sends more along.
 - With the ladder, `--show` does not find what a program left in memory: each step has a folder of its own.

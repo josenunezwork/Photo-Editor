@@ -23,22 +23,25 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
   const paints = (by: number, end = "cg.finish(img, 'It is red.')"): string => `img = cg.open('cup.png').copy()\nmask = cg.cutout(img, box=(0, 0, 60, 80)).mask\nimg[mask > 0.5, 1:3] = ${by}\n${end}`;
   beforeAll(() => {
     home = realpathSync(mkdtempSync(join(tmpdir(), 'ladder-')));
-    execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-c', `from PIL import Image; one = Image.new('RGB', (120, 80), (250, 250, 250)); one.paste((190, 200, 210), (60, 0, 120, 80)); one.paste((190, 200, 210), (0, 78, 60, 80)); one.save('${join(home, 'cup.png')}')`]);
+    execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-c', `from PIL import Image; one = Image.new('RGB', (120, 80), (250, 250, 250)); one.paste((190, 200, 210), (60, 0, 120, 80)); one.paste((190, 200, 210), (0, 78, 60, 80)); one.save('${join(home, 'cup.png')}'); two = Image.new('RGB', (120, 80), (190, 200, 210)); two.paste((250, 250, 250), (30, 15, 90, 65)); two.save('${join(home, 'inside.png')}')`]);
   });
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
   type Answer = string | Error | ((signal: AbortSignal) => Promise<string>);
   interface Told { readonly by: Rung; readonly question: Question }
   /** The look had to search for it. */
-  const LIGHTLY = seen({ q: 'first', see: 'A thin rim.', grade: 'small' }), EMPTY = block("img = cg.open('cup.png').copy()\nimg[:, :, :3] = 200\ncg.finish(img, 'Red.')");
+  const LIGHTLY = seen({ q: 'first', see: 'A thin rim.', grade: 'small' }), empty = (photo: string): string => block(`img = cg.open('${photo}').copy()\nimg[:, :, :3] = 200\ncg.finish(img, 'Red.')`), EMPTY = empty('cup.png');
+  /** The cup on a new ground, which shows through where a piece of it is gone. */
+  const onGreen = (gone: string): string => `cg.goals(['the cup is unchanged, on a plain ground'])\nimg = cg.open('inside.png').copy()\nmask = cg.cutout(img).mask\nimg[mask < 0.5, :3] = (40, 90, 60)\nimg[${gone}, :3] = (40, 90, 60)\ncg.finish(img, 'On green.')`;
   const PROGRAMS: Readonly<Record<Rung, Answer>> = { haiku: block(paints(90)), sonnet: block(paints(60)), opus: block(paints(30)) };
-  const climb = async ({ looks = () => FINE, lost = {}, programs = {}, crash, ...more }: { readonly programs?: Partial<Record<Rung, Answer>>; readonly crash?: string; readonly looks?: (picturesOf: Rung) => Answer; readonly lost?: Partial<Record<Rung | 'eye', string>> } & Partial<Pick<LadderAsk, 'looker' | 'signal' | 'start'>>) => {
+  const climb = async ({ looks = () => FINE, lost = {}, programs = {}, crash, photo = 'cup.png', ...more }: { readonly photo?: string; readonly programs?: Partial<Record<Rung, Answer>>; readonly crash?: string; readonly looks?: (picturesOf: Rung) => Answer; readonly lost?: Partial<Record<Rung | 'eye', string>> } & Partial<Pick<LadderAsk, 'looker' | 'signal' | 'start'>>) => {
     const asked: Told[] = [], folder = mkdtempSync(join(home, 'request-')), counts = { cuts: 0, closed: 0 };
     let writing: Rung = 'haiku';
-    const tools: DeskTools = { name: 'counting', close: () => { counts.closed += 1; }, find: () => Promise.resolve({ value: { things: [] }, masks: [] }), cutout: ({ height, width }) => { counts.cuts += 1; return Promise.resolve({ value: { box: [0, 0, width / 2, height], sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width < width / 2 && p < width * (height - 2) ? 255 : 0))] }); } };
+    const cup = photo === 'cup.png' ? [0, 0, 60, 78] : [30, 15, 90, 65];
+    const tools: DeskTools = { name: 'counting', close: () => { counts.closed += 1; }, find: () => Promise.resolve({ value: { things: [] }, masks: [] }), cutout: ({ height, width }) => { counts.cuts += 1; return Promise.resolve({ value: { box: cup, sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width >= cup[0]! && p % width < cup[2]! && p >= width * cup[1]! && p < width * cup[3]! ? 255 : 0))] }); } };
     const say = async (by: Rung, question: Question, given: Answer, signal: AbortSignal): Promise<{ text: string; usd: number }> => { asked.push({ by, question }); const answer = typeof given === 'function' ? await given(signal) : given; return typeof answer === 'string' ? Promise.resolve({ text: answer, usd: by === 'haiku' ? 0.01 : 0 }) : Promise.reject(answer); };
     const { end, folder: at, ladder } = await climbLadder({
-      wish: 'A warmer left half', photos: [join(home, 'cup.png')], folder, tools, signal: new AbortController().signal, looker: 'sonnet', start: easy('easy'), ...more,
+      wish: photo === 'cup.png' ? 'A warmer left half' : 'The cup on a plain green ground', photos: [join(home, photo)], folder, tools, signal: new AbortController().signal, looker: 'sonnet', start: easy('easy'), ...more,
       writerOf: (model) => { writing = model; return { lost: () => lost[model] ?? null, ask: (question, signal) => say(model, question, question.about === 'crash' ? crash ?? '' : { ...PROGRAMS, ...programs }[model], signal) }; },
       lookerOf: (model) => ({ lost: () => lost.eye ?? null, ask: (question, signal) => say(model, question, looks(writing), signal) }),
     });
@@ -92,6 +95,17 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
     expect(first('opus')).toMatch(/1:3\] = 90[^]*What Haiku made:[^]*A thin rim\.[^]*:3\] = 200[^]*What Sonnet made:/u);
     const top = await climb({ looks: (of) => (of === 'opus' ? FINE : seen({})), programs: { opus: EMPTY } });
     expect([top.ladder.from, top.end.end]).toEqual(['sonnet', 'in doubt']);
+  });
+
+  it('never hands over an empty picture where a smaller model left a small hole, nor five doubts where a larger one left that hole', async () => {
+    const HOLE = block(onGreen('30:40, 50:60')), THIRD = block(onGreen('15:33, 30:90')), WHOLE = block(onGreen('0:1, 0:1'));
+    const blank = await climb({ photo: 'inside.png', looks: () => seen({}), programs: { haiku: HOLE, sonnet: empty('inside.png'), opus: 'I cannot.' } });
+    expect([blank.ups.map(([, , why]) => why), blank.ladder.from]).toEqual([[['code', 'look'], ['code', 'look'], null], 'haiku']);
+    const FIVE = JSON.stringify({ answers: ['wish', 'edge', 'light', 'stands', 'whole'].map((q) => ({ q, see: `Bad ${q}.`, grade: 'back' })) }), hole = await climb({ photo: 'inside.png', looks: (of) => (of === 'haiku' ? FIVE : FINE), programs: { haiku: WHOLE, sonnet: HOLE, opus: 'I cannot.' } });
+    expect([hole.ups.map(([, , why]) => why), hole.ladder.from]).toEqual([[['look'], ['code'], null], 'sonnet']);
+    // How much is gone is counted, and comes from the check to here.
+    const third = await climb({ photo: 'inside.png', looks: (of) => (of === 'haiku' ? FIVE : FINE), programs: { haiku: WHOLE, sonnet: THIRD, opus: 'I cannot.' } });
+    expect([third.ups.map(([, , why]) => why), third.ladder.from]).toEqual([[['look'], ['code'], null], 'haiku']);
   });
 
   it('does not go to the top for a light doubt, and tells it', async () => {

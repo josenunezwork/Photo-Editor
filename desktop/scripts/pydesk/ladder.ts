@@ -13,6 +13,7 @@ import type { HardOrEasy } from '@/lib/automation/askDesk/hardOrEasy';
 import type { DeskTools } from './deskToolsPort';
 import { goInOneGo, placeSaid, type GoRecord, type OneGoAsk, type OneGoEnd } from './oneGo';
 import type { AskModel, Finding, Said } from './resultEye';
+import { isWorse, type FoundAgainst } from './worseResult';
 
 /** From the small one to the top. */
 export const RUNGS = ['haiku', 'sonnet', 'opus'] as const;
@@ -99,15 +100,8 @@ function againstRun({ end: { doubts, end, files, note, question }, made, record:
   return { why, said: [...findings.map((one) => `${one.why} (${placeSaid(one, files.length)})${one.mend ? ` ${one.mend}` : ''}${one.isUnasked ? ' It may follow from the wish, and then it is right.' : ''}`), ...own] };
 }
 
-/** Checks (glance.py) after which there is no result to speak of: nothing was changed, only an empty ground is left, the thing is lost. */
-const RUINED: ReadonlySet<string> = new Set(['changed', 'not_empty', 'thing']);
-/** How bad a result is, the heaviest first: what code is certain of, and after it the look. A result that was not seen, or not all of it, stands beside one that the look would send back. */
-function badness({ end: { doubts }, made, record: { findings } }: Ran): readonly number[] {
-  const code = findings.filter(({ by }) => by === 'code'), isHeavy = findings.some((one) => byWhy(one) === 'look') || doubts.length > findings.length + (made?.ownDoubts.length ?? 0);
-  return [code.filter(({ id }) => RUINED.has(id)).length, code.length, isHeavy ? 2 : Number(doubts.length > 0)];
-}
-/** Of two that are equally bad the later one stands: it was made by a larger model that knew what was wrong. Two looks at both would tell more (twoTries.ts on its own branch), and take two more answers of the top. */
-function isWorse(later: Ran, older: Ran): boolean { const now = badness(later), before = badness(older), at = now.findIndex((one, n) => one !== before[n]); return at >= 0 && now[at]! > before[at]!; }
+/** What the order of results (worseResult.ts) goes by. A doubt beyond the findings and those of the tools says that nobody saw the result, or not all of it. */
+const foundAgainst = ({ end: { doubts, files }, made, record: { findings } }: Ran): FoundAgainst => ({ findings, files: files.length, isSeen: doubts.length <= findings.length + (made?.ownDoubts.length ?? 0) });
 
 /** The last code of each stage: a run that broke off keeps no program. */
 const programOf = ({ program, ran }: Ran['record']): string => (program.length ? program : [...new Map(ran.map((one) => [one.stage, one])).values()]).map(({ code }) => code).join('\n');
@@ -183,7 +177,7 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
 
       const now: Below = { model, ran, at, said: against?.said ?? [] };
       last = now;
-      if (ran?.end.files.length && (!best || !isWorse(ran, best.ran))) { best = { ...now, ran }; last = best; more.length = 0; }
+      if (ran?.end.files.length && (!best || !isWorse(foundAgainst(ran), foundAgainst(best.ran)))) { best = { ...now, ran }; last = best; more.length = 0; }
       else if (best) more.push(broken ? `${NAMES[model]} was asked after that. ${broken.why}` : ran?.end.question ? `${NAMES[model]} was asked after that, and it asks: ${ran.end.question}` : ran?.end.files.length ? `${NAMES[model]} was asked after that, and its result was worse: ${against?.said[0] ?? 'nobody could look at it.'}` : lost ? '' : `${NAMES[model]} was asked after that and made nothing. ${ran?.end.note ?? ''}`.trim());
       if (!goesUp || !against) break;
       onStep(`${NAMES[model]} is not enough: ${against.said[0]!.split('\n')[0]!}`);
