@@ -89,7 +89,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Cut-outs in Python and in Ask
 - A program at the Python desk gets its cut-outs from the app's stronger model where it is on your Mac, and the smaller one looks a second time, for each of them loses parts that the other one keeps. Without the stronger one all works as before, and a program says once how you get it: `npm run desk:models` brings it (162 MB) and asks first. Programs that run inside the Mac app cut with the smaller one, as before.
 - A right cut-out is seldom called doubtful any more. What does speak against one is said in words: a part that may be missing, a piece that hangs free in an opening, wire in nearly the color of its ground.
-- The pale middle of a plate, a tray, a dial or a mirror with a dark rim is no longer taken for the ground behind a ring, in Python and in Ask. Rings, frames and handles stay open. Where the photo does not show which of the two it is, the place is named.
+- The pale middle of a plate, a tray, a dial or a mirror with a dark rim is no longer taken for the ground behind a ring, in Python and in Ask. Rings, frames and handles stay open; one whose sides lean outward, seen from above, can be filled, and then the place is named. Where the photo does not show which of the two it is, the place is named.
 - On a busy Mac the same photo gives the same cut-out. Where a model did not answer in time it is said, and that cut-out is made anew the next time.
 - A cut-out from a photo of 48 megapixels takes about 4.5 GB of memory at its peak, where it took about 10.
 - In Ask, too, a part of a product in nearly the color of its ground stays, as the brown foot of a mug on boards, and the ground between the wires of a basket or a chair goes.
