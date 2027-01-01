@@ -22,7 +22,7 @@ UNEVEN, STANDS_OUT, BUSY = 0.32, 3.2, 0.1
 """How much a change of the light and a thing count beside what is rough; and what is half way from calm to busy."""
 AS_CALM = 0.005
 """Two places that differ by less are as calm as each other to the eye."""
-MARGIN = 0.05
+MARGIN = 0.03
 GROUNDS = np.array([(255, 255, 255), (0, 0, 0), (128, 128, 128), (0, 190, 0), (220, 0, 220)])
 SOME = 20_000
 
@@ -32,11 +32,6 @@ class Room:
     box: tuple
     busy: float
     why: str
-
-
-def margin_of(size):
-    """How many pixels are left free around a place where nobody says it. `size`: height and width."""
-    return math.floor(min(size) * MARGIN + 0.5)
 
 
 def _cell_of(size):
@@ -158,18 +153,17 @@ def _size(value):
 
 @told
 def free_room(img, keep=None, size=None, many=5, corners=False, margin=None):
-    """cg.free_room(img, size=(300, 100), keep=None, many=5, corners=False, margin=None) -> the calmest free places of that size, best first, each with .box and .busy. keep: masks or places that none may touch.
-
-    .box is (x0, y0, x1, y1), and .why says where it lies. .busy: near 0.1 for a bare wall, 0.35 for a carpet, over 0.5 where leaves, print or a thing are to be seen.
-    size: (width, height) in pixels, or the picture that is to be laid there; cg.text_size tells it of words.
-    corners=True tries the four corners alone, as for a badge. margin: pixels left free around a place, else 5 % of the shorter side of img.
+    """cg.free_room(img, keep=mug, size=(600, 200)) -> the calmest free places of that size, best first, as a list. Each has .box (x0, y0, x1, y1), .busy and .why.
+    .busy: near 0.1 for a bare wall, 0.35 for a carpet, over 0.5 where leaves, print or a thing are to be seen.
+    keep: what no place may touch, a mask, a place, or a list of them. size: (width, height) in pixels, or the picture that is to be laid there; cg.text_size tells it of words.
+    corners=True tries the four corners alone, as for a badge. margin: pixels left free around a place, else 3 % of the shorter side of img.
     Where nothing of that size is free it raises cg.NothingFound and says how large a place there is."""
     img = picture(img)
     (height, width), (wide, high) = img.shape[:2], _size(size)
     if not (1 <= wide <= width and 1 <= high <= height):
         raise WrongCall(f'size {wide} by {high} does not fit into a picture {width} wide and {height} high.')
     many = int(number(many, 1, 50, 'many'))
-    room = margin_of((height, width)) if margin is None else int(number(margin, 0, min(width, height) / 2, 'margin'))
+    room = math.floor(min(width, height) * MARGIN + 0.5) if margin is None else int(number(margin, 0, min(width, height) / 2, 'margin'))
     kept = _kept(keep, (height, width))
     places, found = _free(kept, wide, high, room, corners), []
     if not len(places):

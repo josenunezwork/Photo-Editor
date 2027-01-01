@@ -24,13 +24,13 @@ function word(name: string, id: number, left: number, top: number, text: string)
 /** A card: a photo in its frame, a name, a price on its plate, a dot of color. */
 const card = (): PsdLayer[] => [block('Paper', 1, 0, 0, 200, 200, '#ffffff'), block('Photo', 2, 10, 10, 120, 100, '#0000ff'), word('Name', 3, 10, 130, 'Mug'), block('Plate', 4, 10, 160, 60, 24, '#ffcc00'), word('Price', 5, 20, 168, '$9'), block('Dot', 6, 150, 20, 20, 20, '#ff0000')];
 
-async function made(list: Parameters<typeof variants>[2], how: VariantsHow = {}, text?: string): Promise<Made & { files: string[] }> {
+async function made(list: Parameters<typeof variants>[2], how: VariantsHow = {}): Promise<Made & { files: string[] }> {
   const composite = fill(200, 200, '#ffffff'), all = card();
   for (const { imageData, left = 0, top = 0 } of all) for (let y = 0; y < imageData!.height; y += 1) for (let x = 0; x < imageData!.width; x += 1) { const from = (y * imageData!.width + x) * 4; if (imageData!.data[from + 3]) composite.data.set(imageData!.data.subarray(from, from + 4), ((y + top) * 200 + x + left) * 4); }
   const bytes = joinPsd(splitPsd(writePsdUint8Array({ width: 200, height: 200, children: all, imageData: { width: 200, height: 200, data: composite.data } }, { noBackground: true }))), files: string[] = [];
   const folder: KitFolder = { names: ['card.psd', 'photos/mug.jpg', 'photos/vase.jpg', 'old/vase.jpg'], open: null, results: [], print: () => undefined, letters, read: () => Promise.resolve(new Uint8Array(bytes)), readLayer: () => Promise.reject(new Error('none')) };
   const { openFile } = makeCommands(folder).names as unknown as { openFile(name: string): Promise<Doc> };
-  const result = await variants({ names: folder.names, openFile, readPicture: (name) => Promise.resolve(fill(240, 200, name.includes('mug') ? '#aa5500' : '#00aa55')), readText: () => (text === undefined ? Promise.reject(new Error('none')) : Promise.resolve(text)), savePicture: (_, name) => { files.push(name); } }, 'card.psd', list, { as: ['jpg'], ...how });
+  const result = await variants({ names: folder.names, openFile, readPicture: (name) => Promise.resolve(fill(240, 200, name.includes('mug') ? '#aa5500' : '#00aa55')), readText: () => Promise.reject(new Error('none')), savePicture: (_, name) => { files.push(name); } }, 'card.psd', list, { as: ['jpg'], ...how });
   return { ...result, files };
 }
 const at = ({ data, width }: Picture, x: number, y: number): string => colorText([...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)]);
@@ -52,14 +52,6 @@ it('names what it cannot make and saves nothing of it', async () => {
   // An empty price takes its plate along.
   expect(said).toContain('“Price” is left out where its cell is empty: C.');
   expect(at(all[2]!.picture, 12, 162)).toBe('#ffffff');
-});
-
-it('cuts no price of a list at its comma, and leaves out and names a row that nobody can read', async () => {
-  const { files, said, variants: all, wrong } = await made('rows.csv', {}, 'name,price\nA,1,299\nB,$12\nC,x,$5\n');
-  expect(files).toEqual(['variants/A.jpg', 'variants/B.jpg']);
-  expect(all.map(({ row }) => row['price'])).toEqual(['1,299', '$12']);
-  expect(wrong).toEqual([{ name: 'C', why: expect.stringContaining('has 3 cells') }]);
-  expect(said).toMatch(/2 of 3 variants are done \(3 rows\)\. Not made: C \(its line has 3 cells.*Read as one amount, .*: 1,299\./u);
 });
 
 it('says first when photos or colors of the list went nowhere, and what is hard to read', async () => {

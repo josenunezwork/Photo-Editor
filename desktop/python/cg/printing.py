@@ -39,11 +39,9 @@ def _share(corners, at):
 
 @told
 def print_on(img, mark, face, on=None, size='medium', at=None, in_front=None, ground=None, anyway=False):
-    """cg.print_on(img, mark, face, on=None, size="medium", at=None, in_front=None, ground=None, anyway=False) -> a logo, or words from cg.text, printed on a thing along its slant, curve and folds.
-    face: four corners clockwise from the top left, or six for a round body; on="cloth" for a free piece of cloth.
-    ground="stays" keeps the white ground of a logo; anyway=True: it is meant to lie over an edge, a zip or lettering.
-
-    face may also be a place. The six are top left, top middle, top right, bottom right, bottom middle, bottom left of the body without its handle; the middle ones lie on the front edge, where it bows towards you.
+    """cg.print_on(img, mark, face) -> img with a logo, or the words that cg.text gave, printed on a thing: along its slant, curve and folds, in its light and grain.
+    face: the four corners of a flat face, clockwise from its top left, or a place; on="cloth" for a free piece of a shirt or a bag. Six points make it round, as a mug or a bottle: top left, top middle,
+    top right, bottom right, bottom middle, bottom left of the body without its handle; the middle ones lie on the front edge, where it bows towards you.
     size: "small", "medium", "large", or its width in pixels; at=(x, y): where its middle goes, else the middle of the face; in_front: the mask of what lies over that place.
     The plain white ground of a logo goes by itself; ground="stays" keeps it, as on a label. The result has .ok and .why: whether the print is to be seen and sits in its place.
     A print over an edge, a zip or lettering, or in the color of the thing, is made, too, but then .ok is False; anyway=True says that it is meant so."""
