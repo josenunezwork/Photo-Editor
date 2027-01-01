@@ -15,7 +15,7 @@ type Place = readonly [number, number, number, number];
 const BODY: Place = [60, 30, 180, 140], FOOT: Place = [70, 139, 110, 170], STRIP: Place = [180, 30, 215, 140], ALL = [BODY, FOOT];
 /** What a model sees. */
 type Sees = readonly Place[] | 'not here' | 'breaks';
-const now = { strong: [BODY] as Sees, usual: ALL as Sees, isStrongHere: true, free: 64 * GB }, asked = { strong: 0, usual: 0, sam: 0 };
+const now = { strong: [BODY] as Sees, usual: ALL as Sees, isStrongHere: true, free: 64 * GB }, asked = { strong: 0, usual: 0, sam: 0, rested: 0, first: '' };
 /** Each place has a shade of its own, the strip one that nobody else can tell from the ground: so a stand-in knows it again in any part of the photo. */
 const COLORS = new Map<Place, readonly number[]>([[BODY, [50, 70, 130]], [FOOT, [50, 70, 138]], [STRIP, [214, 208, 199]]]);
 const photo: Pixels = { width: WIDE, height: HIGH, data: Uint8ClampedArray.from({ length: WIDE * HIGH * 4 }, (_, n) => {
@@ -27,22 +27,24 @@ function look(sees: Sees, part: Pixels): Uint8Array {
   if (sees === 'not here') throw new NoAnswer('The cut-out model is not on this Mac.');
   return Uint8Array.from({ length: part.width * part.height }, (_, p) => (sees.some((place) => COLORS.get(place)!.every((value, c) => part.data[p * 4 + c] === value)) ? 255 : 0));
 }
-vi.mock('../ask/askBox', () => ({ macTools: () => ({ cutout: (part: Pixels) => { asked.usual += 1; return Promise.resolve().then(() => look(now.usual, part)); }, lacksCutter: () => now.usual === 'not here', close: () => undefined }) }));
-vi.mock('./deskCutters', () => ({ usualMask: null, strongMask: (part: Pixels) => { asked.strong += 1; return Promise.resolve().then(() => ({ width: part.width, height: part.height, alpha: look(now.strong, part) })); } }));
+vi.mock('../ask/askBox', () => ({ macTools: () => ({ cutout: (part: Pixels) => { asked.usual += 1; asked.first ||= 'usual'; return Promise.resolve().then(() => look(now.usual, part)); }, lacksCutter: () => now.usual === 'not here', close: () => undefined }) }));
+vi.mock('./deskCutters', () => ({ usualMask: null, strongMask: (part: Pixels) => { asked.strong += 1; asked.first ||= 'strong'; return Promise.resolve().then(() => ({ width: part.width, height: part.height, alpha: look(now.strong, part) })); } }));
 vi.mock('./strongCutterFiles', () => ({ isStrongCutterHere: () => now.isStrongHere }));
 vi.mock('./freeMemory', () => ({ freeMemory: () => now.free }));
+vi.mock('./largeModels', () => ({ restModels: () => { asked.rested += 1; return Promise.resolve(); } }));
 /** It knows the thing with its foot. */
 const sam = { byName: (part: Pixels): Promise<WordFinds> => { asked.sam += 1; return Promise.resolve({ outlines: [{ alpha: look(ALL, part), score: 0.99 }] }); }, inBox: (part: Pixels): Promise<WordFinds> => { asked.sam += 1; const one = { alpha: look(ALL, part), score: 0.99 }; return Promise.resolve({ outlines: [one, one, one] }); } };
 
 let masks = '';
-beforeEach(() => { masks = mkdtempSync(join(tmpdir(), 'py-cutter-')); Object.assign(now, { strong: [BODY], usual: ALL, isStrongHere: true, free: 64 * GB }); Object.assign(asked, { strong: 0, usual: 0, sam: 0 }); });
+beforeEach(() => { masks = mkdtempSync(join(tmpdir(), 'py-cutter-')); Object.assign(now, { strong: [BODY], usual: ALL, isStrongHere: true, free: 64 * GB }); Object.assign(asked, { strong: 0, usual: 0, sam: 0, rested: 0, first: '' }); });
 afterEach(() => { rmSync(masks, { recursive: true, force: true }); });
 const ANYTHING: CutAsked = { box: undefined, thing: null, isNamed: false }, NAMED: CutAsked = { box: { left: 60, top: 30, right: 180, bottom: 170 }, thing: 'the boot', isNamed: true };
 const hasFoot = ({ cover }: DeskCut): boolean => cover[155 * WIDE + 90]! > 200, hasBody = ({ cover }: DeskCut): boolean => cover[80 * WIDE + 120]! > 200;
 
 it('cuts with the stronger one and adds the part that only the usual one saw, with its place; nobody else is asked', async () => {
   const made = await deskCutter(masks, sam).cut(photo, ANYTHING, signal);
-  expect([hasBody(made), hasFoot(made), made.isPassing, asked.sam]).toEqual([true, true, false, 0]);
+  // The usual one needs more memory: it comes while the least has been made of the photo.
+  expect([hasBody(made), hasFoot(made), made.isPassing, asked.sam, asked.first]).toEqual([true, true, false, 0, 'usual']);
   expect(made.doubt).toMatch(/Only one of the two cut-out models saw the parts at \(\d+, 1[34]\d, 1[01]\d, 1[67]\d\)/u);
   // So large a part is worth a look.
   expect(made.isSure).toBe(false);
@@ -102,4 +104,13 @@ it('asks SAM about what the two cuts leave in doubt, and says so where there is 
   const made = await deskCutter(masks, sam).cut(photo, ANYTHING, signal);
   expect([asked.sam, made.isPassing, made.isSure]).toEqual([0, true, false]);
   expect(made.doubt).toContain('Nobody looked');
+});
+
+it('lets the models give their memory back after a large photo, and keeps them for the next small one', async () => {
+  const cutter = deskCutter(masks, null);
+  await cutter.cut(photo, ANYTHING, signal);
+  expect(asked.rested).toBe(0);
+  // It came cut out, so that no model has to look at it here.
+  await cutter.cut({ width: 6000, height: 4000, data: new Uint8ClampedArray(6000 * 4000 * 4) }, ANYTHING, signal);
+  expect(asked.rested).toBe(1);
 });

@@ -10,7 +10,9 @@ import type { ModelAt } from './graphicsAsked';
 
 type Bytes = Uint8Array<ArrayBuffer>;
 type Made = Bytes | Uint8ClampedArray<ArrayBuffer>;
-export type ToPage = { readonly id: number; readonly is: ModelAt['is']; readonly files: readonly Bytes[] } | { readonly id: number; readonly view: Bytes };
+/** The files of the model in pieces, then what it is, then one view after the other. */
+export type Asked = { readonly of: number; readonly size: number; readonly at: number; readonly piece: Bytes } | { readonly is: ModelAt['is'] } | { readonly view: Bytes };
+export type ToPage = Asked & { readonly id: number };
 export type FromPage = { readonly id: number; readonly made?: Made; readonly wrong?: string };
 
 const NOT_ON_THIS_CHIP = 'The graphics chip of this Mac does not run it.';
@@ -39,9 +41,16 @@ const OPEN: Readonly<Record<ModelAt['is'], (files: readonly Bytes[]) => Promise<
   },
 };
 
-let run: ((view: Bytes) => Promise<Made>) | null = null;
-async function answer(asked: ToPage): Promise<Made | undefined> {
-  if ('files' in asked) { run = await OPEN[asked.is](asked.files); return undefined; }
+let files: Bytes[] = [], run: ((view: Bytes) => Promise<Made>) | null = null;
+async function answer(asked: Asked): Promise<Made | undefined> {
+  if ('piece' in asked) { (files[asked.of] ??= new Uint8Array(asked.size)).set(asked.piece, asked.at); return undefined; }
+  if ('is' in asked) {
+    run = await OPEN[asked.is](files);
+    // The model has its own copy by now, and up to 200 MB would wait here for a clean-up that may not come.
+    for (const { buffer } of files) buffer.transfer(0);
+    files = [];
+    return undefined;
+  }
   if (!run) throw new Error('It is not open.');
   return run(asked.view);
 }

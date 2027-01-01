@@ -4,6 +4,8 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { hasLargePhoto } from './largePhoto';
+
 /** The files of the packaged app, where this runs in one: they lie beside each other, wherever the app was put. */
 function appFiles(): string | null {
   const { resourcesPath } = process as { readonly resourcesPath?: string };
@@ -53,8 +55,8 @@ export function lockedPython(folder: string, given?: string): LockedPython {
   const [command, ...args] = existsSync(OUTER) ? [OUTER, ...Object.entries(places).flatMap(([name, path]) => ['-D', `${name}=${path}`]), '-f', rules, ...run] : run;
   return {
     command: command!, args,
-    // By their way from the working folder: the whole way has the name of the person's account in it.
-    env: { PATH: '/usr/bin:/bin', HOME: '.tmp', TMPDIR: '.tmp', LANG: 'en_US.UTF-8', PYTHONUTF8: '1', PYTHONHASHSEED: '0' },
+    // HOME and TMPDIR by their way from the working folder: the whole way has the name of the person's account in it. macOS else keeps up to 3 GB of what numpy gave free.
+    env: { PATH: '/usr/bin:/bin', HOME: '.tmp', TMPDIR: '.tmp', LANG: 'en_US.UTF-8', PYTHONUTF8: '1', PYTHONHASHSEED: '0', ...(hasLargePhoto(join(home, 'given')) ? { MallocLargeCache: '0' } : {}) },
     cwd: work,
   };
 }

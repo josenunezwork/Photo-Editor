@@ -9,18 +9,21 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import splu
 
-SOFT_FROM = 10
-"""Partly covered pixels for each pixel of outline, from which on an edge is soft. A clean line has 1 to 4. It was set on seven photos, one of them of fur."""
-SOFT_SHARE = 0.02
-"""So much of the outline must be soft for the thing to count as soft."""
-LEAST_SCALE = 0.5
-"""A thing under 800 pixels is counted as if it had 800: in a small picture a clean line, too, is a pixel or two wide."""
+LOOKED = 768
+"""The long side of the copy on which a rim is judged. On it single hairs, as one cut-out model draws them, and the haze that another one lays over fur look alike, and a clean line is a pixel wide."""
+SOFT_FROM, SOFT_SHARE = 1.9, 0.12
+"""From so many undecided pixels for each pixel of the evened outline on an edge is soft: a clean line has up to 1.8. And so much of the outline must be soft for the thing to count as soft.
+Set on the masks of both models for 34 photos, 15 of them of fur or hair, as they are and down to an eighth."""
 AROUND = 40
 """Pixels of the old ground that are looked at around the thing."""
 MOST_KEPT = 400_000_000
 """Bytes. The pixels are kept in this process alone: working them out again takes no longer than reading them from a disk."""
-MOST_IN_DOUBT = 400_000
-"""Pixels of a rim that are worked out hair by hair. Fur in a photo of 12 megapixels has about half as many; far more would take the memory of the cell."""
+MOST_IN_DOUBT, WINDOWS = 400_000, 40_000
+"""Pixels of a rim that are worked out hair by hair, and how many of them at a time. Fur in a photo of 12 megapixels has about half as many; far more would take the memory of the cell."""
+
+STRIP, BESIDE = 256, 10
+"""Rows of a photo that are worked out at a time, so that one of 48 megapixels takes little more memory than a small one; and rows on both sides of them that are worked out along and
+thrown away. A pixel leans on others up to 8 rows away: 4 by which the rim is widened, and 4 that two turns reach."""
 
 _kept = OrderedDict()
 
@@ -68,25 +71,28 @@ def _scale(mask):
 @kept
 def soft_share(mask):
     """How much of the outline is soft, 0 to 1. `mask` is cut to the thing's place."""
-    inside = (mask > 0.5).astype(np.uint8)
-    outline = (inside - cv2.erode(inside, _round(1))).astype(np.float32)
-    partly = ((mask > 0.03) & (mask < 0.97)).astype(np.float32)
-    scale = _scale(mask)
-    lines, parts = (cv2.GaussianBlur(one, (0, 0), 24 * scale) for one in (outline, partly))
-    middle = (mask > 0.4) & (mask < 0.6) & (lines > 0.008)
-    return float((parts[middle] / (lines[middle] + 0.004) / max(scale, LEAST_SCALE) > SOFT_FROM).mean()) if middle.any() else 0.0
+    by = min(1, LOOKED / max(mask.shape))
+    small = cv2.resize(mask, None, fx=by, fy=by, interpolation=cv2.INTER_AREA) if by < 1 else mask
+    evened = cv2.GaussianBlur(small, (0, 0), LOOKED * 0.012)
+    # Summed up across the outline its slope is one for each pixel of length, whichever way the outline runs.
+    slope = cv2.magnitude(*(cv2.Sobel(evened, cv2.CV_32F, *way, scale=1 / 8) for way in ((1, 0), (0, 1))))
+    # A half covered pixel counts whole, and one that is nearly all thing or all ground next to nothing.
+    lines, parts = (cv2.GaussianBlur(one, (0, 0), LOOKED * 0.015) for one in (slope, 1 - np.abs(2 * small - 1)))
+    inside = (evened > 0.5).astype(np.uint8)
+    at = inside != cv2.erode(inside, _round(1))
+    return float((parts[at] / lines[at] > SOFT_FROM).mean()) if at.any() else 0.0
 
 
-def _swept(image, alpha, both, at, turns):
+def _swept(image, alpha, both, at, turns, top):
     """The thing's color and the ground's, six values a pixel, at the pixels `at`, in place: each pulled towards the photo's mix and towards its four neighbors.
-    The pixels are taken like the fields of a chessboard, first those of one color and then the other."""
+    The pixels are taken like the fields of a chessboard, first those of one color and then the other. `top`: the row of the picture that is the first one here."""
     high, wide = alpha.shape
     cover, colors, flat = alpha.ravel(), image.reshape(-1, 3), both.reshape(-1, 6)
     at = at.astype(np.int32)
     ys, xs = np.divmod(at, np.int32(wide))
     fields = []
     for field in (0, 1):
-        mine = (ys + xs) % 2 == field
+        mine = (ys + xs + top) % 2 == field
         here, x, y = at[mine], xs[mine], ys[mine]
         # A neighbor outside the picture is the pixel itself.
         near = [here - (x > 0), here + (x < wide - 1), here - wide * (y > 0), here + wide * (y < high - 1)]
@@ -106,83 +112,109 @@ def _swept(image, alpha, both, at, turns):
             flat[here] = np.clip(np.hstack([first * f + cross * b, cross * f + second * b]), 0, 1)
 
 
-def _thing_alone(image, alpha):
-    """Fast multi-level foreground estimation (Germer and others, 2020), as PyMatting has it: from one pixel up to full size, each size starting from the one before.
-    At the large sizes only the rim is worked out; elsewhere a pixel is all thing or all ground."""
-    high, wide = alpha.shape
-    both = np.concatenate([image[which].mean(0) if which.any() else np.zeros(3) for which in (alpha > 0.9, alpha < 0.1)]).astype(np.float32).reshape(1, 1, 6)
-    levels = max(1, int(np.ceil(np.log2(max(wide, high)))))
-    for level in range(levels + 1):
-        size = round(wide ** (level / levels)), round(high ** (level / levels))
-        part, cover, both = (cv2.resize(one, size, interpolation=cv2.INTER_NEAREST).reshape(size[1], size[0], -1) for one in (image, alpha, both))
-        cover = cover[..., 0]
-        is_small = max(size) <= 32
+def _nearest(size, to):
+    """Which of `size` pixels in a row cv2 takes for each of `to`, where it takes the nearest."""
+    return np.minimum(np.floor(np.arange(to) * (1 / (to / size))).astype(np.int64), size - 1)
+
+
+def _at_size(photo, cover, before, wide, high):
+    """One size of `_thing_alone`, in strips of rows: each strip as it comes, with its first row."""
+    xs, ys = _nearest(photo.shape[1], wide), _nearest(photo.shape[0], high)
+    was_x, was_y = _nearest(before.shape[1], wide), _nearest(before.shape[0], high)
+    is_small = max(wide, high) <= 32
+    for first in range(0, high, STRIP):
+        rows = slice(max(0, first - BESIDE), min(high, first + STRIP + BESIDE))
+        image, alpha = (one[ys[rows]][:, xs].astype(np.float32) / 255 for one in (photo[..., :3], cover))
+        # In one piece, or what is written into its flat view below would be lost.
+        both = np.ascontiguousarray(before[was_y[rows]][:, was_x])
         if is_small:
-            at = np.arange(cover.size)
+            at = np.arange(alpha.size)
         else:
             # Wide enough that no pixel of the rim looks at one outside of it that still has the color of a smaller size.
-            at = np.flatnonzero(cv2.dilate(((cover > 0) & (cover < 1)).astype(np.uint8), np.ones((9, 9), np.uint8)))
-            flat, a, colors = both.reshape(-1, 6), cover.ravel()[at], part.reshape(-1, 3)[at]
+            at = np.flatnonzero(cv2.dilate(((alpha > 0) & (alpha < 1)).astype(np.uint8), np.ones((9, 9), np.uint8)))
+            flat, a, colors = both.reshape(-1, 6), alpha.ravel()[at], image.reshape(-1, 3)[at]
             starts = flat[at]
             starts[a >= 1, :3], starts[a <= 0, 3:] = colors[a >= 1], colors[a <= 0]
             flat[at] = starts
-        _swept(part, cover, both, at, 10 if is_small else 2)
-    return both[..., :3]
+        _swept(image, alpha, both, at, 10 if is_small else 2, rows.start)
+        yield first, both[first - rows.start:][:STRIP]
+
+
+def _thing_alone(photo, cover):
+    """Fast multi-level foreground estimation (Germer and others, 2020), as PyMatting has it: from one pixel up to full size, each size starting from the one before.
+    At the large sizes only the rim is worked out; elsewhere a pixel is all thing or all ground. All is counted to 255, as in the photo."""
+    high, wide = cover.shape
+    both = np.concatenate([cv2.mean(photo, which.astype(np.uint8))[:3] for which in (cover > 0.9 * 255, cover < 0.1 * 255)]).astype(np.float32).reshape(1, 1, 6) / 255
+    levels = max(1, int(np.ceil(np.log2(max(wide, high)))))
+    for level in range(levels):
+        size = round(wide ** (level / levels)), round(high ** (level / levels))
+        made = np.empty((size[1], size[0], 6), np.float32)
+        for first, strip in _at_size(photo, cover, both, *size):
+            made[first:first + STRIP] = strip
+        both = made
+    colors = np.empty((high, wide, 3), np.uint8)
+    for first, strip in _at_size(photo, cover, both, wide, high):
+        colors[first:first + STRIP] = np.rint(strip[..., :3] * 255)
+    return colors
 
 
 @kept
 def own_colors(photo, mask):
     """The thing on clear ground, RGBA. `photo` and `mask` are cut to the thing's place. A pixel that is all thing stays as it is."""
-    cover = np.rint(mask * 255).astype(np.uint8)
-    colors = np.rint(_thing_alone(photo[..., :3].astype(np.float32) / 255, cover.astype(np.float32) / 255) * 255).astype(np.uint8)
+    cover = cv2.convertScaleAbs(mask, alpha=255)
+    colors = _thing_alone(photo, cover)
     # A pixel that came see-through holds no old ground: its color is the thing's own.
-    stays = (cover == 255) | (photo[..., 3] < 255)
-    colors[stays] = photo[stays][:, :3]
+    np.copyto(colors, photo[..., :3], where=((cover == 255) | (photo[..., 3] < 255))[..., None])
     return np.dstack([colors, np.minimum(cover, photo[..., 3])])
 
 
 def _doubt(mask, radius):
-    """1 the thing, 0 the ground, 0.5 the narrow band between them that is worked out again."""
-    radius *= _scale(mask)
-    band = np.full(mask.shape, 0.5)
-    band[cv2.erode((mask >= 0.95).astype(np.uint8), _round(radius)) > 0] = 1
-    band[cv2.dilate((mask > 0.05).astype(np.uint8), _round(radius)) == 0] = 0
+    """2 the thing, 0 the ground, 1 the narrow band between them that is worked out again."""
+    radius, band = _round(radius * _scale(mask)), np.ones(mask.shape, np.uint8)
+    band[cv2.erode((mask >= 0.95).astype(np.uint8), radius) > 0] = 2
+    band[cv2.dilate((mask > 0.05).astype(np.uint8), radius) == 0] = 0
     return band
+
+
+def _pulls(photo, band, inside):
+    """How the covers of the pixels `inside` lean on each other, as a matrix, and on the pixels that are settled, as one number each: Levin's matting Laplacian, from each window of nine pixels."""
+    high, wide = band.shape
+    ys, xs = np.nonzero(cv2.dilate((band == 1).astype(np.uint8), np.ones((3, 3), np.uint8)))
+    inner = (ys > 0) & (ys < high - 1) & (xs > 0) & (xs < wide - 1)
+    middle, around = (ys * wide + xs)[inner], np.array([dy * wide + dx for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
+    leans, settled = sparse.csc_matrix((inside.size,) * 2), np.zeros(inside.size)
+    for start in range(0, middle.size, WINDOWS):
+        nine = middle[start:start + WINDOWS, None] + around
+        colors = photo.reshape(-1, photo.shape[2])[nine][..., :3].astype(np.float64) / 255
+        colors -= colors.mean(1, keepdims=True)
+        spread = np.einsum('nki,nkj->nij', colors, colors) / 9 + 1e-6 / 9 * np.eye(3)
+        share = np.eye(9) - (1 + np.einsum('nki,nij,nlj->nkl', colors, np.linalg.inv(spread), colors, optimize=True)) / 9
+        kinds = band.ravel()[nine]
+        number = np.where(kinds == 1, np.searchsorted(inside, nine), -1).astype(np.int32)
+        rows, columns, known = np.repeat(number, 9, 1).ravel(), np.tile(number, 9).ravel(), np.tile(kinds, 9).ravel()
+        is_ours, is_free = rows >= 0, columns >= 0
+        both, other, values = is_ours & is_free, is_ours & ~is_free, share.ravel()
+        settled += np.bincount(rows[other], values[other] * known[other] / 2, inside.size)
+        leans += sparse.csc_matrix((values[both], (rows[both], columns[both])), (inside.size,) * 2)
+    return leans, settled
 
 
 @kept
 def fine_mask(photo, mask):
     """Closed-form matting (Levin and others, 2008) in a narrow band at the rim, or None where it finds no answer."""
     band = _doubt(mask, 3)
-    unknown = band == 0.5
-    if not unknown.any():
+    inside = np.flatnonzero(band == 1)
+    if not inside.size:
         return mask
-    if np.count_nonzero(unknown) > MOST_IN_DOUBT:
+    if inside.size > MOST_IN_DOUBT:
         return None
-    high, wide = band.shape
-    image = photo[..., :3].astype(np.float64) / 255
-    ys, xs = np.nonzero(cv2.dilate(unknown.astype(np.uint8), np.ones((3, 3), np.uint8)))
-    inner = (ys > 0) & (ys < high - 1) & (xs > 0) & (xs < wide - 1)
-    middle = (ys * wide + xs)[inner]
-    nine = middle.astype(np.int32)[:, None] + np.array([dy * wide + dx for dy in (-1, 0, 1) for dx in (-1, 0, 1)], np.int32)
-    colors = image.reshape(-1, 3)[nine]
-    colors -= colors.mean(1, keepdims=True)
-    spread = np.einsum('nki,nkj->nij', colors, colors) / 9 + 1e-6 / 9 * np.eye(3)
-    share = np.eye(9) - (1 + np.einsum('nki,nij,nlj->nkl', colors, np.linalg.inv(spread), colors, optimize=True)) / 9
-    number = np.full(high * wide, -1, np.int32)
-    inside = np.flatnonzero(unknown)
-    number[inside] = np.arange(inside.size)
-    rows, columns = number[np.repeat(nine, 9, 1).ravel()], np.tile(nine, 9).ravel()
-    ours = rows >= 0
-    rows, columns, values = rows[ours], columns[ours], share.ravel()[ours]
-    free = number[columns] >= 0
-    pulled = np.bincount(rows[~free], values[~free] * band.ravel()[columns[~free]], inside.size)
+    leans, settled = _pulls(photo, band, inside)
     try:
-        answer = splu(sparse.csc_matrix((values[free], (rows[free], number[columns[free]])), (inside.size,) * 2), 'MMD_AT_PLUS_A', options={'SymmetricMode': True}, diag_pivot_thresh=0).solve(-pulled)
+        answer = splu(leans, 'MMD_AT_PLUS_A', options={'SymmetricMode': True}, diag_pivot_thresh=0).solve(-settled)
     except RuntimeError:
         return None
     if not np.isfinite(answer).all():
         return None
-    made = band.ravel()
-    made[inside] = np.clip(answer, 0, 1)
-    return made.reshape(high, wide).astype(np.float32)
+    made = band.astype(np.float32) / 2
+    made.ravel()[inside] = np.clip(answer, 0, 1)
+    return made

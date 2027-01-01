@@ -4,7 +4,7 @@ import numpy as np
 
 from ..pictures import cover_in
 
-HALF = 128
+HALF, STRIP = 128, 256
 _S = np.arange(256) / 255
 LINEAR = np.where(_S <= 0.04045, _S / 12.92, ((_S + 0.055) / 1.055) ** 2.4)
 LOG = np.log(np.arange(256) + 2.0)
@@ -75,16 +75,23 @@ def _edges(size, to):
     return first, end
 
 
-def _sums(channels, rows, cols):
-    """The sum of each cell, from a table of sums; whole numbers stay exact."""
+def _sums(channels, rows, cols, by=None):
+    """The sum of each cell, from a table of sums; whole numbers stay exact. `by`: how much each pixel counts.
+    The table is four to eight times as heavy as the picture: it is made for a strip of cells at a time."""
     (y0, y1), (x0, x1) = rows, cols
-    if channels.dtype == np.uint8:
-        # The table may run over 32 bits; its differences are right all the same, for no cell is that large.
-        table = cv2.integral(channels).view(np.uint32)
-        cell = table[np.ix_(y1, x1)] - table[np.ix_(y0, x1)] - table[np.ix_(y1, x0)] + table[np.ix_(y0, x0)]
-        return cell.astype(np.float64)
-    table = cv2.integral(channels, sdepth=cv2.CV_64F)
-    return table[np.ix_(y1, x1)] - table[np.ix_(y0, x1)] - table[np.ix_(y1, x0)] + table[np.ix_(y0, x0)]
+    out, at = np.empty((y0.size, x0.size) + channels.shape[2:]), 0
+    while at < y0.size:
+        top = int(y0[at])
+        to = max(at + 1, int(np.searchsorted(y1, top + STRIP, "right")))
+        part = np.ascontiguousarray(channels[top:y1[to - 1]])
+        if by is not None:
+            part = part * by[top:y1[to - 1]].astype(np.uint16)
+        # A table of 32 bits may run over; its differences are right all the same, for no cell is that large.
+        table = cv2.integral(part).view(np.uint32) if part.dtype == np.uint8 else cv2.integral(part, sdepth=cv2.CV_64F)
+        first, end = y0[at:to] - top, y1[at:to] - top
+        out[at:to] = table[np.ix_(end, x1)] - table[np.ix_(first, x1)] - table[np.ix_(end, x0)] + table[np.ix_(first, x0)]
+        at = to
+    return out
 
 
 def is_opaque(img):
@@ -107,12 +114,11 @@ def mean_to(img, width, height):
     count = ((rows[1] - rows[0])[:, None] * (cols[1] - cols[0])[None, :]).astype(np.float64)
     out = np.zeros((height, width, 4), np.uint8)
     if is_opaque(img):
-        out[..., :3] = np.rint(_sums(img[..., :3].copy(), rows, cols) / count[..., None])
+        out[..., :3] = np.rint(_sums(img[..., :3], rows, cols) / count[..., None])
         out[..., 3] = 255
         return out
-    alpha = img[..., 3:4].astype(np.uint16)
-    color = _sums(img[..., :3] * alpha, rows, cols)
-    there = _sums(img[..., 3].copy(), rows, cols)
+    color = _sums(img[..., :3], rows, cols, img[..., 3:4])
+    there = _sums(img[..., 3], rows, cols)
     out[..., :3] = np.rint(color / np.maximum(there, 1)[..., None])
     out[..., 3] = np.rint(there / count)
     return out
@@ -133,7 +139,7 @@ def shrunk(cover, edge):
         return cover
     rows, cols = _edges(height, h), _edges(width, w)
     count = (rows[1] - rows[0])[:, None] * (cols[1] - cols[0])[None, :]
-    return np.rint(_sums(np.ascontiguousarray(cover), rows, cols) / count).astype(np.uint8)
+    return np.rint(_sums(cover, rows, cols) / count).astype(np.uint8)
 
 
 def _enlarged(img, width, height):

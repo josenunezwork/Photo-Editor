@@ -23,6 +23,8 @@ const ROOM_FOR_SAM = 12 * 2 ** 30;
 const ALIKE = 0.95;
 /** From this share of the thing on somebody should look at what only one of the two saw; and so many places are told. */
 const LARGE = 0.03, TOLD = 4;
+/** From so many pixels on a photo itself takes gigabytes, here and in Python: the models give theirs back before the program goes on. They come again in a second or two. */
+const LARGE_PHOTO = 24_000_000;
 const NOBODY_LOOKED = 'Nobody looked for a part that may be missing: that takes 12 GB of free memory.', BETTER = 'With the stronger cut-out model of the app such a cut often comes out better: `npm run desk:models` brings it to this Mac.';
 
 type Find = (photo: Pixels, signal: AbortSignal) => Promise<Uint8Array>;
@@ -97,13 +99,14 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
     return done(only(first && (!second || second.isRefused) ? first : second));
   }
   async function unnamed(photo: Pixels, asked: CutAsked, signal: AbortSignal): Promise<DeskCut> {
-    const first = await byStrong(photo, asked, null, signal);
+    // The usual one takes twice the memory of the stronger one: it comes first, while the least has been made of the photo, and whoever asks next finds the stronger one here.
+    const second = !isBroken && isStrongCutterHere() ? await byUsual(photo, asked, null, signal) : null, first = await byStrong(photo, asked, null, signal);
     if (!first) {
       // The usual model alone loses a white sole on a pale ground without a sign.
       const isLooked = sam !== null && await hasRoom(), one = done(only(await byUsual(photo, asked, isLooked ? sam : null, signal)), sam && !isLooked ? [NOBODY_LOOKED] : []);
       return { ...one, isPassing: one.isPassing || (sam !== null && !isLooked) };
     }
-    const second = await byUsual(photo, asked, null, signal), isSwapped = first.isRefused && second?.isRefused === false, [own, other] = isSwapped ? [second, first] : [first, second];
+    const isSwapped = first.isRefused && second?.isRefused === false, [own, other] = isSwapped ? [second, first] : [first, second];
     const { beside, cover, print, taken } = other ? settledPieces(photo, own.cover, other.cover) : { cover: own.cover, taken: [], print: null, beside: [] };
     const isInDoubt = !print && !own.isSure && (!second || first.isRefused || second.isRefused || shared(cover, second.cover).same < ALIKE), isLooked = sam !== null && isInDoubt && await hasRoom();
     if (isLooked) {
@@ -121,7 +124,9 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
   }
   return {
     cover: async (photo, signal) => { if (!isBroken && isStrongCutterHere()) try { return await strongly(photo, signal); } catch (error) { if (signal.aborted) throw error; } return mac.cutout(photo, signal); },
-    cut: (photo, asked, signal) => (asked.isNamed ? named : unnamed)(photo, asked, signal),
+    cut: async (photo, asked, signal) => {
+      try { return await (asked.isNamed ? named : unnamed)(photo, asked, signal); } finally { if (photo.width * photo.height >= LARGE_PHOTO) await restModels(); }
+    },
     lacks: mac.lacksCutter,
     isBroken: () => isBroken,
     close: () => { mac.close(); },
