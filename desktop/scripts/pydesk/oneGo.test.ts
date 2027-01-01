@@ -230,6 +230,13 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     await second.close();
   });
 
+  it('ends at Stop in the middle of a stage, and asks nobody anything after it', async () => {
+    const halt = new AbortController(), folder = mkdtempSync(join(home, 'request-')), asked: string[] = [];
+    const over = goInOneGo({ wish: 'w', photos: [join(home, 'cup.png')], folder, tools: countingTools(), signal: halt.signal, onStep: (step) => { if (step.startsWith('Stage 1')) setTimeout(() => { halt.abort(new Error('Stop was pressed.')); }, 50); }, ask: ({ about }) => { asked.push(about); return Promise.resolve({ text: block('import time\ntime.sleep(60)'), usd: 0 }); } });
+    await expect(over).rejects.toThrow('Stop was pressed.');
+    expect(asked).toEqual(['program']);
+  });
+
   it('gives its writer the whole guide, whatever its length', async () => {
     const { asked } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: () => fine }), guide = await deskGuide(), far = 40_000;
     expect(asked[0]).toMatchObject({ to: 'writer', about: 'program', page: guide });

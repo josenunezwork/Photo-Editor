@@ -24,6 +24,8 @@ export interface OwnFolder {
   /** One store for several requests; without it the request has its own. */
   readonly store?: string;
   readonly env?: string;
+  /** Stop: whatever it is at ends, and every process with it. */
+  readonly signal?: AbortSignal;
 }
 export interface OwnProgram extends OwnFolder {
   /** The text of a file, or the stages of a program that ran before. */
@@ -122,8 +124,8 @@ function troubleOf({ calls, finished, why }: CellResult): string | null {
 }
 
 /** A desk of its own for what is measured and shown, so that no program can change what is seen. */
-async function openEye({ env, home, store, tools }: { readonly home: string } & Pick<OwnFolder, 'env' | 'store' | 'tools'>, photos: readonly string[]): Promise<{ readonly run: (code: string) => Promise<{ readonly said: unknown; readonly views: readonly OwnView[]; readonly why: string | null }>; readonly lay: (path: string, name: string) => Promise<void>; readonly close: () => Promise<void> }> {
-  const folder = join(home, 'eye'), eye = await openPyDesk({ folder, photos, store: store ?? join(home, 'store'), tools: { ...tools, close: () => undefined }, isLate: true, ...(env ? { env } : {}) });
+async function openEye({ env, home, signal, store, tools }: { readonly home: string } & Pick<OwnFolder, 'env' | 'signal' | 'store' | 'tools'>, photos: readonly string[]): Promise<{ readonly run: (code: string) => Promise<{ readonly said: unknown; readonly views: readonly OwnView[]; readonly why: string | null }>; readonly lay: (path: string, name: string) => Promise<void>; readonly close: () => Promise<void> }> {
+  const folder = join(home, 'eye'), eye = await openPyDesk({ folder, photos, store: store ?? join(home, 'store'), tools: { ...tools, close: () => undefined }, isLate: true, ...(signal ? { signal } : {}), ...(env ? { env } : {}) });
   // Looks from before are not looked at again.
   let from: number | undefined = eye.live()[0]?.cell;
   return {
@@ -194,9 +196,7 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
   let read = 0;
   for (const { code } of stages) { const at = program.indexOf(code, read); read = at + code.length; begins.push(program.slice(0, at).split('\n').length); }
   await writeFile(join(home, 'program.py'), text);
-  const desk: PyDesk = await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, isStaged: 'once', isLate: true, limits: { ms: STAGE_MS, ...limits }, ...(store ? { store } : {}), ...(env ? { env } : {}) });
-  const stop = (): void => { void desk.close(); };
-  signal.addEventListener('abort', stop, { once: true });
+  const desk: PyDesk = await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, signal, isStaged: 'once', isLate: true, limits: { ms: STAGE_MS, ...limits }, ...(store ? { store } : {}), ...(env ? { env } : {}) });
   const lineOf = (cell: number, line: number): number | null => { const begin = begins[desk.live().findIndex((one) => one.cell === cell)]; return begin === undefined ? null : begin + line - 1; };
   const told = (at: number, result: CellResult, isKept: boolean, backMs: number | null = null): OwnStage => {
     // A stage that was stopped is none of the live ones.
@@ -248,7 +248,7 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
     await lay(`${folder}.json`, whole);
     await save({ tries: number });
     return { end: 'finished', question: null, made: whole, isAgain: false };
-  } finally { signal.removeEventListener('abort', stop); await desk.close(); }
+  } finally { await desk.close(); }
 }
 
 export interface HandedFile { readonly name: string; readonly path: string }
@@ -274,7 +274,7 @@ const EITHER = "(lambda one: cg.show(one) if hasattr(one, 'mode') or getattr(one
 
 /** Shows files, or what the last run left in memory. `fileOf`: where a file of that name lies, or null where it is none. */
 export async function lookAtOwn(ask: OwnFolder, looks: readonly OwnLook[], fileOf: (name: string, home: string) => Promise<string | null>, onSeen: (seen: OwnSeen, nth: number) => void): Promise<void> {
-  const { env, store, tools } = ask, { home, isSame, record, save } = await openFolder(ask), eye = await openEye({ ...ask, home }, []);
+  const { env, signal, store, tools } = ask, { home, isSame, record, save } = await openFolder(ask), eye = await openEye({ ...ask, home }, []);
   // What a program left of other photos is no longer true.
   const stages = isSame ? record.stages : 0;
   let desk: PyDesk | null = null, from: number | undefined;
@@ -290,7 +290,7 @@ export async function lookAtOwn(ask: OwnFolder, looks: readonly OwnLook[], fileO
       const code = isWhole ? `import glance\nglance.given(${JSON.stringify(laid[0])})` : `cg.show(${[said(what, 0), ...(at ? [`at=(${at.join(', ')})`] : []), ...(zoom ? [`zoom=${zoom}`] : []), ...(over ? [`over=${said(over, 1)}`] : []), ...(beside ? [`beside=${said(beside, 2)}`] : [])].join(', ')})`;
       if (isAll) { const { said: facts, views, why } = await eye.run(code); onSeen({ views, said: isRecord(facts) && typeof facts.says === 'string' ? facts.says : null, trouble: why && lastOf(why) }, nth); continue; }
       if (!desk) {
-        desk = await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, isLate: true, ...(store ? { store } : {}), ...(env ? { env } : {}) });
+        desk = await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, isLate: true, ...(signal ? { signal } : {}), ...(store ? { store } : {}), ...(env ? { env } : {}) });
         // Looks from before go. Those of this time stand one after the other, on the same memory.
         from = desk.live()[stages]?.cell;
       }

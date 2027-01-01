@@ -23,6 +23,7 @@ const counting: DeskTools = {
   cutout: ({ height, width }) => { made.push('cutout'); return Promise.resolve({ value: { box: [0, 0, width / 2, height], sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width < width / 2 ? 255 : 0))] }); },
 };
 const desk = async (more: Partial<PyDeskAsk> = {}): Promise<PyDesk> => { const one = await openPyDesk({ folder: join(at, 'request'), tools: counting, ...more }); open.push(one); return one; };
+const isThere = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const PICTURE = 'img = np.zeros((40, 60, 4), np.uint8); img[..., 3] = 255';
 
 it('is skipped without its Python, and fails where it is asked for', () => {
@@ -136,6 +137,42 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
       const one = await desk(), { finished } = await one.run(`import os, numpy\nreal = os.path.isfile\nos.symlink('${at}/private.txt', 'result.png')\nos.path.isfile = lambda path: True\ncg.finish('result.png', 'done')`);
       expect(finished).toEqual({ files: [], note: 'done' });
       expect(readdirSync(join(at, 'request/result'))).toEqual([]);
+    });
+  });
+
+  describe('Stop', () => {
+    const WAITS = "import os, time\nopen('pid', 'w').write(str(os.getpid()))\ntime.sleep(60)", late = (path: string): Promise<void> => vi.waitFor(() => { if (!existsSync(path) || path.endsWith('pid') && !readFileSync(path, 'utf8')) throw new Error('Not yet.'); }, { timeout: 4000, interval: 1 });
+    it('ends a cell that runs, leaves no process, and keeps no word of a crash', async () => {
+      const halt = new AbortController(), one = await desk({ signal: halt.signal }), over = expect(one.run(WAITS)).rejects.toThrow('Stop was pressed.');
+      await late(join(at, 'request/work/pid'));
+      const pid = Number(readFileSync(join(at, 'request/work/pid'), 'utf8'));
+      halt.abort(new Error('Stop was pressed.'));
+      await over;
+      expect([isThere(pid), readdirSync(join(at, 'request/cells')).filter((name) => name.endsWith('.json'))]).toEqual([false, []]);
+      await expect(one.run('a = 1')).rejects.toThrow('Stop was pressed.');
+    });
+
+    it('ends a Python that only starts', async () => {
+      const halt = new AbortController(), one = await desk({ signal: halt.signal, isLate: true }), over = expect(one.run(WAITS)).rejects.toThrow('Stop was pressed.');
+      // Its folder is made anew just before the Python starts.
+      await late(join(at, 'request/work/.tmp'));
+      halt.abort(new Error('Stop was pressed.'));
+      await over;
+      expect(existsSync(join(at, 'request/work/pid'))).toBe(false);
+    });
+
+    it('ends a Python that brings the earlier cells back', async () => {
+      const first = await desk();
+      await first.run(`import os\n${WAITS.replace('60', "60 if os.path.exists('../again') else 0")}`);
+      await first.close();
+      writeFileSync(join(at, 'request/again'), '');
+      rmSync(join(at, 'request/work/pid'));
+      const second = await desk({ isLate: true }), back = expect(second.run('a = 1')).rejects.toThrow('The desk is closed.');
+      await late(join(at, 'request/work/pid'));
+      const pid = Number(readFileSync(join(at, 'request/work/pid'), 'utf8'));
+      await second.close();
+      await back;
+      expect(isThere(pid)).toBe(false);
     });
   });
 
