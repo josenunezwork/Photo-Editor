@@ -6,7 +6,6 @@ import type { AskLivePicture, AskLiveTile } from '@/lib/automation/askLive/askLi
 import { isList } from '@/lib/automation/programBox/manyNames';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 
-import './askSheet.css';
 import { ASK_FACE_COPY as COPY } from './askFaceCopy';
 import { SHEET_COPY, sheetNames } from './sheetCopy';
 import { SHEET_GAP, SHEET_NAME, sheetGrid } from './sheetGrid';
