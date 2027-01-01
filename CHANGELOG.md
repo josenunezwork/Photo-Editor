@@ -14,6 +14,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### A plain new background from Ask
+- When you ask for nothing but a plain new background, Ask may set your product larger and in the middle, where there is room, and it says so and how to get the old place back. Say anything of size or place, and it stays as it was. People and animals always stay as they are.
+
+### Saved looks from the command line
+- `method run` no longer holds a photo only because the product in it is small. It enlarges the product up to 1.5 times and finishes the photo. Where that is not enough, the product stands smaller in the frame, and the run says how much of the frame it fills. These photos are listed apart and go into no package until you accept them. A product that would still fill less than about a tenth of the frame is held. `--small-photos ask` holds them all as before. Nothing changes with `--baseline`, `--allow-smaller` or `--catalogue-release`, nor in a folder that you have already begun.
+
+### Quick Selection (2026-12-31)
+
+- One click takes a white shoe on a white ground whole. Before, it took a small patch of it.
+- When an object sits on or inside another, a second click at the same place selects the larger one. **Undo** goes back to the first.
+
 ### What Ask sends
 - Ask no longer reads from your files when or where a photo was taken, nor the camera data, remarks and file paths kept inside a Photoshop file, and your own notes for Claude and Codex (CLAUDE.md, AGENTS.md) no longer go along with its questions. So it can no longer sort photos by the day they were taken, and Antigravity, when it draws for you, still follows your own rules for it.
 
@@ -37,7 +48,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - `line` runs a line that you or your coding agent wrote, on one photo or a folder. The next line can go on from what it kept.
 - `run` puts a kept recipe over a whole folder with no model, in about 4 to 8 seconds a photo. Every photo comes out as good, to look at, or left, with the reason. "Good" means that code found nothing: nobody has looked.
 - `review` opens a page on your Mac to look through a run: photo and result side by side, doubts marked, a key for yes and one for no.
-- `python` does a wish of several steps on a Mac. With `--say` your Claude writes one Python program for it, after a question that says what is sent and what it costs; the program runs locked in on your Mac, and its result is looked at before you get it, with what is in doubt. With `--run` it runs a program that you or your coding agent wrote, asks no model and sends nothing. It takes iPhone photos, SVG logos and Excel lists, too, and hands over pictures, layered files, tables and texts. It needs a Python of its own, which `desktop/python/setup.sh` fetches once (about 80 MB).
+- `python` does a wish of several steps on a Mac. With `--say` your Claude writes one Python program for it, after a question that says what is sent and what it costs; the program runs locked in on your Mac, and its result is looked at before you get it, with what is in doubt. With `--run` it runs a program that you or your coding agent wrote, asks no model and sends nothing. It takes iPhone photos, SVG logos and Excel lists, too, and hands over pictures, layered files, tables and texts. A program can also bring a whole folder to one look, make a card or a layered file for each row of a list, and name the photos that do not fit in; a damaged photo or an unclear row is named and left out, and the rest are made. Shadows start at the foot of a thing and fall to one side. It needs a Python of its own, which `desktop/python/setup.sh` fetches once (about 80 MB).
 - `cards` fills a layered file from a list, a card for each row in every size you ask for. The words stay text that you can change.
 - A wish takes up to 300 photos, not 8.
 - The same command typed again makes only what is missing, and `failed` names what did not come out, and why.

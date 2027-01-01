@@ -6,7 +6,7 @@ import numpy as np
 
 from .. import left_over, shades
 from . import _fill, _patches, _rest
-from ._pixels import box_of, cover_of, up_to_1
+from ._pixels import box_of, cover_of, on_gray, up_to_1
 from ._result import Fault, at, result
 from ._seams import Rim, line_along, repeated, step_along
 from ._surface import inside
@@ -51,7 +51,7 @@ def _near(before, after, cover):
     high, wide = cover[part].shape
     by = max(1.0, max(high, wide) / LONG)
     size = max(1, round(wide / by)), max(1, round(high / by))
-    before, after, mask = (cv2.resize(one, size, interpolation=cv2.INTER_AREA) for one in (before[part], after[part], cover[part].astype(np.float32) / 255))
+    before, after, mask = (cv2.resize(one, size, interpolation=cv2.INTER_AREA) for one in (before[part], after[part], np.divide(cover[part], np.float32(255), dtype=np.float32)))
     more = max(1, round(RIM / by))
     return _Near(before, after, mask, cv2.dilate((mask > SOME).astype(np.uint8), np.ones((2 * more + 1, 2 * more + 1), np.uint8)), left, top, left + wide == cover.shape[1], top + high == cover.shape[0], by)
 
@@ -79,11 +79,7 @@ def _left_standing(before, after, cover):
 
 def _left_out(near, stays):
     """The box of a piece of the thing that its mask left out and that stands there still, or None. `stays`: how far what was to stay covers each pixel of the picture, or None; that is no such piece."""
-    try:
-        found = left_over.find(near.before, near.rim > 0)
-    except RuntimeError:
-        # Nobody sees what lies under see-through ground, so nothing is said of it.
-        return None
+    found = left_over.find(near.before, near.rim > 0)
     if not found or not found.box:
         return None
     x0, y0, x1, y1 = found.box
@@ -139,6 +135,8 @@ def rest(before, after, mask, kept=None):
     `mask`: what was to go; `kept`: a mask of what was to stay. A soft shade of the ground itself is no fault.
     Numbers: `step`, how much darker (below 0) or lighter the filled place is all around its rim; `pattern`, how much of the ground's own pattern it has, 1 as much as beside it."""
     own, cover = _rest.rest(before, after, mask, kept), cover_of(mask, before)
+    # Nobody sees the colors that a file keeps under what is clear.
+    before, after = on_gray(before), on_gray(after)
     near, faults = _near(before, after, cover), []
     if not near:
         return own
@@ -159,7 +157,7 @@ def fill(before, after, mask, stays=None):
     `mask`: the filled place; `stays`: a mask of what was held out of it. It is measured on a copy with a long side of 1400 at most.
     Numbers: `rough`, its hard edges that go on from nothing, in lengths of the place; `strange`, how many times stranger than bare ground, None where there is none to compare."""
     own = _fill.fill(before, after, mask, stays)
-    near = _near(before, after, cover_of(mask, before))
+    near = _near(on_gray(before), on_gray(after), cover_of(mask, before))
     if not near:
         return own
     faults, places = [], _places(near)

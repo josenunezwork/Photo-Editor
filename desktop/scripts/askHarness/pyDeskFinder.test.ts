@@ -41,12 +41,10 @@ it('cuts out the part that was named, not the thing it is a part of', async () =
   expect(cut.masks).toEqual([coverOf(HANDLE)]);
 });
 
-it('does not wake the finder by words where nothing is named', async () => {
-  const sam = { inBox: vi.fn(() => Promise.resolve(null)), byName: vi.fn(() => Promise.resolve({ outlines: [{ alpha: coverOf(RIGHT), score: 0.9 }] })) }, tools = deskTools('', { close: () => undefined, sam });
-  for (const box of [null, LEFT]) expect((await tools.cutout(photo(), { words: null, box }, signal)).masks).toHaveLength(1);
-  expect([sam.inBox, sam.byName].map(({ mock }) => mock.calls.length)).toEqual([0, 0]);
-  await tools.cutout(photo(), { words: 'the mug', box: null }, signal);
-  expect(sam.byName).toHaveBeenCalled();
+it('asks the other finder about a cut-out also where nothing is named', async () => {
+  const sam = { inBox: vi.fn(() => Promise.resolve(null)), byName: vi.fn(() => Promise.resolve(null)) }, tools = deskTools('', { close: () => undefined, sam });
+  expect((await tools.cutout(photo(), { words: null, box: LEFT }, signal)).masks).toHaveLength(1);
+  expect(sam.inBox).toHaveBeenCalled();
 });
 
 it('says so where no finder is there or it does not answer, also for a picture that came cut out, and keeps no such answer', async () => {

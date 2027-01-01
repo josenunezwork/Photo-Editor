@@ -11,9 +11,13 @@ import { findNamedThing, MOST_PLACES, readThingName, type NamedThing, type WordO
 import { macTools } from '../ask/askBox';
 import { findKeepable } from '../ask/askKeepable';
 import { ToldFailure, type DeskAnswer, type DeskTools, type Place } from '../pydesk/deskToolsPort';
+import { deskBoxes } from './pyDeskBoxes';
 import { DRAWING_TOOLS } from './pyDeskDrawings';
+import { layeredTools } from './pyDeskLayered';
 import { lettersInBox } from './pyDeskLetters';
 import { PRINTING_TOOLS } from './pyDeskPrinting';
+import { inRounds } from './pyDeskRounds';
+import { setHands, setTools } from './pyDeskSets';
 import { moreTools } from './pyDeskToolsMore';
 import { deskToolsName } from './pyDeskToolsName';
 import { wordTools } from './pyDeskWords';
@@ -43,7 +47,7 @@ function eachOf(all: Uint8Array, seen: readonly WordOutline[]): WordOutline[] {
 
 /** `masks`: where the finder's own masks stay, by print. `byWords`: the finder by words, where this Mac has it (shellModels.ts). */
 export function deskTools(masks: string, byWords: FinderByWords | null = null): DeskTools {
-  const sam = byWords?.sam ?? null, mac = macTools(masks), letters = lettersInBox(), cover = async (photo: Pixels, signal: AbortSignal): Promise<Uint8Array> => {
+  const sam = byWords?.sam ?? null, mac = macTools(masks), letters = lettersInBox(), boxes = deskBoxes(), sets = setHands(masks, sam), rounds = inRounds(), cover = async (photo: Pixels, signal: AbortSignal): Promise<Uint8Array> => {
     try { return await mac.cutout(photo, signal); } catch (error) { throw error instanceof NoAnswer ? new ToldFailure(error.message) : error; }
   };
   /** Never something else in the place of what was named: cg raises an error of its own kind for it. */
@@ -57,8 +61,8 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null): 
   };
   return {
     name: [deskToolsName(), ...(sam ? ['SAM 3.1'] : [])].join(', '),
-    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...DRAWING_TOOLS },
-    close: () => { mac.close(); letters.close(); byWords?.close(); },
+    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds), ...DRAWING_TOOLS },
+    close: () => { mac.close(); letters.close(); rounds.close(); boxes.close(); sets.close(); byWords?.close(); },
     find: async (photo, { words }, signal) => {
       if (words !== null) {
         const said = await named(photo, words, signal);
@@ -94,7 +98,7 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null): 
       }
       const asked: Box | undefined = box ? { left: box[0], top: box[1], right: box[2], bottom: box[3] } : (place && boxOf(place, photo.width, HALF)) ?? undefined;
       let last: Cut | null = null;
-      const { cover: found, doubt, isRefused } = await cutProduct(photo, '', asked, { cover: (part, _print, stop) => cover(part, stop), cut: async (how, stop) => { last = await cutOut(place ? { ...how, thing: words! } : how, stop); return last; }, /* It takes 5 GB, and nobody named a thing. */ sam: words === null ? null : sam }, signal), made = last as Cut | null;
+      const { cover: found, doubt, isRefused } = await cutProduct(photo, '', asked, { cover: (part, _print, stop) => cover(part, stop), cut: async (how, stop) => { last = await cutOut(place ? { ...how, thing: words! } : how, stop); return last; }, /* Also where nobody named a thing: without it a white sole on a pale ground is lost. */ sam }, signal), made = last as Cut | null;
       const isOther = place !== null && shared(found, place).same < SAME, mask = isOther ? place! : found, at = boxOf(mask, photo.width, HALF);
       if (!at) return { value: { box: null, sure: false, why: 'Nothing that stands out was found there.' }, masks: [] };
       const why = [doubted, isOther ? 'Its edge is only as fine as the finder by words draws it.' : doubt, isRefused && !doubt && !isOther ? 'No clean cut was found.' : ''].filter(Boolean).join(' ');

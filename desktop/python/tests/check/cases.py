@@ -93,6 +93,12 @@ def tone_of(img, mask, color):
     return rgba(rgb * light[..., None] // max(1, usual))
 
 
+def whitened(img, mask):
+    """White with all of its folds, and nowhere burnt out."""
+    light = img[..., :3].astype(np.int64).sum(axis=2, keepdims=True)
+    return rgba(np.array((150, 150, 148)) + 100 * light // max(1, int(light[mask > 200].max())))
+
+
 def box_mask(img, x0, y0, x1, y1):
     out = np.zeros(img.shape[:2], np.uint8)
     out[y0:y1, x0:x1] = 255
@@ -216,6 +222,14 @@ def all_cases():
         lack = solid.copy()
         lack[:, x0 + tw * 2 // 3:] = 0
         add("color", f"{name} dyed in part", None, {"before": photo, "after": laid(new, photo, lack), "mask": lack}, asked=asked)
+        lower = mask.copy()
+        lower[:cy] = 0
+        add("color", f"{name} with its upper half left", False, {"before": photo, "after": laid(new, photo, lower), "mask": mask}, asked=asked)
+        # A pale thing on a ground of its own color.
+        pale = laid(tone_of(photo, mask, "#e0d8c6"), rgba(empty[..., :3].astype(np.int64).sum(axis=2, keepdims=True) * np.array((224, 216, 200)) // int(empty[:40, :40, :3].astype(np.int64).sum(axis=2).mean())), mask)
+        after = tone_of(pale, mask, asked)
+        add("color", f"{name} pale on a like ground, dyed", None, {"before": pale, "after": laid(after, pale, mask), "mask": mask}, asked=asked)
+        add("color", f"{name} pale on a like ground, its upper half left", False, {"before": pale, "after": laid(after, pale, lower), "mask": mask}, asked=asked)
         hole = solid.copy()
         hole[cy - th // 8:cy + th // 8, cx - tw // 8:cx + tw // 8] = 0
         add("color", f"{name} with a piece left", None, {"before": photo, "after": laid(new, photo, hole), "mask": solid}, asked=asked)
@@ -240,6 +254,18 @@ def all_cases():
                 if way == "with a part of it still there":
                     now[cy:cy + th // 6, cx:cx + tw // 6] = photo[cy:cy + th // 6, cx:cx + tw // 6]
                 add(check, f"{name} {way}", None, {"before": photo, "after": now, "mask": at})
+        add("rest", f"{name} not taken away", False, {"before": photo, "after": photo, "mask": wide})
+        under = wide.copy()
+        under[:cy] = 0
+        add("rest", f"{name} with its upper half still there", False, {"before": photo, "after": laid(empty, photo, under), "mask": wide})
+        # Marks taken off the thing itself, with a mask that holds much of it as well: what is left there is its surface, and no rest.
+        marks = np.zeros((h, w), np.uint8)
+        for n in range(4):
+            marks[cy - th // 20:cy + th // 20, cx - tw // 6 + n * (tw // 12):cx - tw // 6 + n * (tw // 12) + tw // 30] = 255
+        marked = laid(plain(photo, (30, 90, 200)), photo, marks)
+        for by in (5, 30):
+            add("rest", f"{name} with its marks gone, a mask {by} wider", None, {"before": marked, "after": photo, "mask": grown(marks, by)})
+            add("rest", f"{name} with its marks still there, a mask {by} wider", False, {"before": marked, "after": marked, "mask": grown(marks, by)})
         # a cut-out's rim
         teeth = mask.copy()
         rows = (np.arange(h) // 9 % 2 == 0)[:, None] & (np.arange(w) < cx)[None, :]
@@ -278,6 +304,36 @@ def all_cases():
             for way, now in (("on white", on_white), ("on white with a halo", halo), ("on an uneven ground", laid(photo, half, mask)), ("with a bite", bite), ("with a patch of the old ground", patch), ("lighter", laid(lit, white, mask)),
                              ("in another color", laid(new, white, mask)), ("blurred", laid(blurred(photo, 3), white, mask)), ("smaller than its photo", small), ("cut to a square", square)):
                 add(check, f"{name} {way}", None, {"before": photo, "after": now, "mask": mask})
+        for way, good, now in (("in a new color", True, dyed), ("in black", True, laid(tone_of(photo, mask, "#111111"), photo, mask)), ("in white", True, laid(whitened(photo, mask), photo, mask)),
+                               # The glaze of the vase is so smooth that a slight blur cannot be told there.
+                               ("in a new color and blurred", None if name == "vase" else False, laid(blurred(new, 3), photo, mask)), ("in black with a bite", False, laid(tone_of(photo, mask, "#111111"), white, np.where(bite[..., :3].min(axis=2) == 255, 0, mask)))):
+            add("thing", f"{name} {way}, as asked", good, {"before": photo, "after": now, "mask": mask}, keeps_color=False)
+        # Blank, untouched and ruined: a check that holds these for good says nothing.
+        painted, hidden, noise = dyed.copy(), photo.copy(), photo.copy()
+        painted[:, :cx, :3] = 0
+        hidden[..., 3] = 0
+        noise[..., :3] = (np.arange(h)[:, None, None] * 7919 + np.arange(w)[None, :, None] * 104_729 + np.arange(3) * 31) ** 2 // 97 % 256
+        for way, now in (("painted black on its left", painted), ("with nothing but noise", noise), ("all clear over its own colors", hidden)):
+            add("thing", f"{name} {way}", False, {"before": photo, "after": now, "mask": mask}, keeps_color=False)
+        add("thing", f"{name} untouched, with a mask of everything", True, {"before": photo, "after": photo, "mask": np.full((h, w), 255, np.uint8)}, keeps_color=False)
+        add("unasked", f"{name} all clear over its own colors", None, {"before": photo, "after": hidden, "thing": mask})
+        add("untouched", f"{name} all clear over its own colors", False, {"before": photo, "after": hidden, "mask": mask})
+        for way, now in (("with all of the picture black", plain(photo, (0, 0, 0))), ("with nothing but noise", noise), ("all clear over its own colors", hidden)):
+            add("rest", f"{name} {way}", False, {"before": photo, "after": now, "mask": wide})
+        add("rest", f"{name} untouched, with a mask of everything", False, {"before": photo, "after": photo, "mask": np.full((h, w), 255, np.uint8)})
+        add("rest", f"{name} cleared, and all of it lighter", None, {"before": photo, "after": rgba(laid(empty, photo, wide)[..., :3].astype(np.int64) * 53 // 50), "mask": wide})
+        light_gray, low = plain(photo, (216, 216, 214)), mask.copy()
+        low[:y0 + th // 4] = 0
+        pale = whitened(photo, mask)
+        frame, gap = np.s_[max(0, y0 - 20):y1 - th // 5, max(0, x0 - tw // 3):cx + tw // 4], plain(photo, (230, 228, 224))
+        whole, bitten = laid(new, gap, mask), laid(new, gap, np.where(bite[..., :3].min(axis=2) == 255, 0, mask))
+        corner = mask.copy()
+        corner[y1 - th // 4:y1, x0:x0 + tw // 4] = 0
+        add("thing", f"{name} in a new color with a narrow bite at its rim", False, {"before": photo, "after": laid(new, gap, corner), "mask": mask}, keeps_color=False)
+        add("thing", f"{name} cut off by the frame", True, {"before": photo[frame].copy(), "after": whole[frame].copy(), "mask": mask[frame].copy()}, keeps_color=False)
+        add("thing", f"{name} cut off by the frame, with a bite", False, {"before": photo[frame].copy(), "after": bitten[frame].copy(), "mask": mask[frame].copy()}, keeps_color=False)
+        add("thing", f"{name} in white on light gray", True, {"before": photo, "after": laid(pale, light_gray, mask), "mask": mask}, keeps_color=False)
+        add("thing", f"{name} in white on light gray, its top quarter gone", False, {"before": photo, "after": laid(pale, light_gray, low), "mask": mask}, keeps_color=False)
         for way, now in (("dyed", dyed), ("dyed, and a spot beside it", None), ("on white", on_white)):
             if now is None:
                 now = dyed.copy()
@@ -295,6 +351,8 @@ def all_cases():
             now, at = photo.copy(), np.s_[cy + dy - ph:cy + dy + ph, cx + dx - pw:cx + dx + pw, :3]
             now[at] = now[at] + ink if ink and now[at].max() < 250 else (now[at] - 3 if ink else 255 - now[at])
             add("print_place", f"{name} with a print {way}", None, {"before": photo, "after": now}, corners=face, at=[0.5, 0.5])
+        for way, now in (("and all of the picture black", plain(photo, (0, 0, 0))), ("and nothing but noise", noise)):
+            add("print_place", f"{name} with a print {way}", False, {"before": photo, "after": now}, corners=face, at=[0.5, 0.5])
         six = [face[0], [cx, y0 + th // 4 + 12], face[1], face[2], [cx, y1 - th // 4 + 10], face[3]]
         add("print_place", f"{name} with a print anywhere", None, {"before": photo, "after": spot}, corners=six, at=None)
         add("print_place", f"{name} with a print on a round face", None, {"before": photo, "after": spot}, corners=six, at=[0.2, 0.7])
@@ -335,6 +393,8 @@ def all_cases():
         add("color", name, good, given, asked=asked, **args)
     thing = d.thing
     dye("box dyed", True, thing, thing)
+    dye("box with its left half left", False, thing & (x >= 160), thing)
+    dye("box that was not dyed", False, thing & (x < 0), thing)
     hole, end = (x >= 120) & (x < 160) & (y >= 90) & (y < 130), x >= 215
     dye("box with its middle missed", False, thing & ~hole, thing & ~hole)
     dye("box with its end missed", False, thing & ~end, thing & ~end)
@@ -375,6 +435,15 @@ def all_cases():
     away("box with a piece left", False, d.scene(GRAY, thing & ~left), thing & ~left)
     away("box with a piece left that was named to stay", None, d.scene(GRAY, thing & ~left), thing & ~left, kept=on(left))
     away("box gone, its place darker", False, d.paint(np.broadcast_to(np.array(GRAY), (240, 320, 3)), np.where(thing, d.light * 88 // 100, d.light)), thing)
+    away("box not taken away", False, d.photo, thing)
+    away("box still there and paler", False, rgba((d.photo[..., :3].astype(np.int64) * 3 + d.ground[..., :3]) // 4), thing)
+    # Under what is clear a file may keep any color, and the app clears a place down to black.
+    for hidden in (255, 0):
+        layer = rgba(np.where(thing[..., None], d.photo[..., :3], hidden), on(thing))
+        for name, good, after in (("taken off clear ground", True, rgba(np.where(thing[..., None], 0, hidden) + np.zeros((1, 1, 3), np.int64), 0)), ("left on clear ground", False, layer)):
+            add("rest", f"box {name} over a hidden {hidden}", good, {"before": layer, "after": after, "mask": on(thing)})
+            if good:
+                add("fill", f"box {name} over a hidden {hidden}", good, {"before": layer, "after": after, "mask": on(thing)})
     corners = [[60, 50], [260, 50], [260, 190], [60, 190]]
     for name, good, px, py, ink, at in (("in its place", True, 160, 120, (20, 60, 40), [0.5, 0.5]), ("off its place", False, 110, 160, (20, 60, 40), [0.5, 0.5]), ("anywhere", True, 110, 160, (20, 60, 40), None), ("not there", False, 160, 120, (75, 115, 195), [0.5, 0.5])):
         add("print_place", f"box with a print {name}", good, {"before": d.photo, "after": d.scene(ink, (abs(x - px) < 40) & (abs(y - py) < 16))}, corners=corners, at=at)

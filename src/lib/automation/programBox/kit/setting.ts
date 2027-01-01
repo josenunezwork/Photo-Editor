@@ -35,7 +35,7 @@ const ARRANGE_MOST_ENLARGED = 1.29;
 /** From this cover on one sees it: what is fainter round a cut is haze, and glass is not. */
 const SEEN = 32;
 /** What one sees of it, in its own pixels; all of it when nothing is that solid. */
-function seenBox({ data, height, width }: Picture): Box {
+export function seenBox({ data, height, width }: Picture): Box {
   let left = width, top = height, right = 0, bottom = 0;
   for (let y = 0, at = 3; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) if (data[at]! >= SEEN) {
     left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = y + 1;

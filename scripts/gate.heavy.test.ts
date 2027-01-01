@@ -75,7 +75,7 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
   const root = temporaryRoot();
   for (const folder of ['scripts/gate', 'scripts/ready', 'node_modules', 'scripts/featureProjects/workingSet', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
   if (options.desktopDeps !== false) mkdirSync(resolve(root, 'desktop/node_modules'), { recursive: true });
-  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/contractLinks.json', 'scripts/gate/contractLinks.mjs', 'scripts/gate/importedFiles.mjs', 'scripts/ready/ownTemporaryFolders.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/gate/relatedTests.mjs', 'scripts/gate/build.mjs', 'scripts/gate/buildStamp.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
+  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/contractLinks.json', 'scripts/gate/contractLinks.mjs', 'scripts/gate/importedFiles.mjs', 'scripts/ready/ownTemporaryFolders.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/gate/relatedTests.mjs', 'scripts/gate/slowUnitFiles.mjs', 'scripts/gate/build.mjs', 'scripts/gate/buildStamp.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
   for (const file of gateFiles) copyFileSync(resolve(file), resolve(root, file));
   symlinkSync(realpathSync('node_modules/typescript'), resolve(root, 'node_modules/typescript'));
   if (options.requiredNode) {
@@ -441,7 +441,7 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
     expect(plan.stdout).toMatch(/PLAN_LAYOUT (?:discovery=beside typecheck and build source=\d process=\d \(load-aware[^)]*\) \(GATE_PROCESS_SHARDS\)|serial)/);
     expect(layoutLines({}, { source: 2, process: 8, parallel: true }, {})).toEqual([
       'PLAN_LAYOUT discovery=beside typecheck and build source=2 process=8 packing=longest recorded duration first',
-      'PLAN_LAYOUT browsers shard after chunk-evaluation',
+      'PLAN_LAYOUT browsers shard from the start',
       'PLAN_LAYOUT timeout=1x; an overlapped failure reruns after every shard, one file per child, and must pass',
     ]);
     expect(layoutLines({ failFast: true }, { source: 2, process: 8, parallel: true }, {})[0]).toContain('discovery=first');

@@ -12,7 +12,7 @@ import { graphicsModel, type GraphicsModel, type ModelAt } from './graphicsModel
 
 export const largeFillAt = (): ModelAt => ({ path: join(localModelCacheDirectory(), `big-lama-${LARGE_FILL_KEPT_SHA256.slice(0, 12)}.bin`), byteLength: lamaLayout().byteLength, sha256: LARGE_FILL_KEPT_SHA256 });
 
-export interface DeskLargeFill { /** Asked before each call: it may be brought in the middle of a wish. */ readonly isHere: () => boolean; /** Throws where it does not run. */ readonly draw: (view: Parameters<DrawView>[0]) => Promise<Uint8ClampedArray> }
+export interface DeskLargeFill { /** Asked before each call: it may be brought in the middle of a wish. */ readonly isHere: () => boolean; /** Throws where it does not run. */ readonly draw: DrawView }
 let running: { readonly path: string; readonly model: GraphicsModel } | null = null;
 /** One page for all desks of a process. */
 export const largeFillHere: DeskLargeFill = {

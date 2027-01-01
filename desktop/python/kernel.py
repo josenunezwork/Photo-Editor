@@ -100,6 +100,17 @@ class Desk:
         self.cell = cell
         self.views = 0
         self.said = {}
+        self.opened = set()
+
+    def note_opened(self, given):
+        """Which of the given files a cell reads, by cg or by any other library that opens files as Python does: the app holds the result against those. OpenCV reads past this."""
+        def heard(event, args):
+            if event != 'open' or not isinstance(args[0], (str, bytes, os.PathLike)):
+                return
+            path = os.path.abspath(os.fsdecode(args[0]))
+            if os.path.dirname(path) == given:
+                self.opened.add(os.path.basename(path))
+        sys.addaudithook(heard)
 
     def forget(self, cell):
         self.steps = [one for one in self.steps if one[0] < cell]
@@ -197,6 +208,7 @@ def main():
     sys.modules['cells'] = room
     room.__dict__.update(cg=cg, np=numpy, numpy=numpy, cv2=cv2)
     work, marks = os.getcwd(), Marks(room)
+    desk.note_opened(os.path.join(os.path.dirname(work), 'given'))
     threading.Thread(target=end_with, args=(os.getppid(),), daemon=True).start()
     pipe.tell({'is': 'ready'})
     while True:
@@ -230,7 +242,7 @@ def main():
         if is_stage and why is None:
             left, jpeg = what_is_left(code, room.__dict__)
             pipe.tell({'is': 'left', **left}, *([jpeg] if jpeg else []))
-        pipe.tell({'is': 'done', 'cell': message['cell'], 'ok': why is None, 'ms': round(ms, 2), 'printed': printed.many, **({'why': why} if why else {}), 'steps': [step.told() for cell, step in desk.steps if cell == desk.cell], **desk.said})
+        pipe.tell({'is': 'done', 'cell': message['cell'], 'ok': why is None, 'ms': round(ms, 2), 'printed': printed.many, **({'why': why} if why else {}), 'steps': [step.told() for cell, step in desk.steps if cell == desk.cell], 'opened': sorted(desk.opened), **desk.said})
 
 
 if __name__ == '__main__':

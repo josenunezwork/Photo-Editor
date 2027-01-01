@@ -5,6 +5,8 @@ import { cut, inkBox, type Picture } from './pictures';
 /** `gone`: all of that color. `outside`: only what lies round the logo. `stays`: a label with its ground. */
 export type LogoGround = 'gone' | 'outside' | 'stays';
 
+/** What stands on one line with another just as high, each within this share of its height, is a letter of a word, unless it fills its box as a sign does. */
+const ONE_LINE = 0.08, FILLED = 0.9;
 /** A ground of a color belongs to a label, and so does one inside a frame that leaves less than this round it. Only plain white is no ground. */
 const NEAR = 12, EVEN = 0.85, WHITE = 240, FRAMED = 0.12;
 
@@ -61,7 +63,8 @@ export function freeLogo(given: Picture, ground?: LogoGround): Picture {
       one.pixels += 1; one.ink += 1 - flat[p]!;
       for (const box of [one, all]) { box.left = Math.min(box.left, x); box.right = Math.max(box.right, x + 1); box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y + 1); }
     });
-    const isSign = about.map(({ bottom, ink, left, pixels, right, top }) => right - left >= (all.right - all.left) * 0.2 && bottom - top >= (all.bottom - all.top) * 0.5 && ink >= pixels * 0.6 && pixels >= (right - left) * (bottom - top) * 0.45);
+    const isLetter = about.map(({ bottom, left, pixels, right, top }, n) => pixels < (right - left) * (bottom - top) * FILLED && about.some((other, m) => m !== n && other.pixels > 0 && Math.max(Math.abs(other.top - top), Math.abs(other.bottom - bottom)) <= (bottom - top) * ONE_LINE));
+    const isSign = about.map(({ bottom, ink, left, pixels, right, top }, n) => !isLetter[n] && right - left >= (all.right - all.left) * 0.2 && bottom - top >= (all.bottom - all.top) * 0.5 && ink >= pixels * 0.6 && pixels >= (right - left) * (bottom - top) * 0.45);
     labels.forEach((label, p) => { if (label && !isSign[whole.labels[p]!]) goes[label] = 1; });
   }
 

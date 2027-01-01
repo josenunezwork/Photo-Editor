@@ -69,6 +69,7 @@ export const RUN_REMEDIES: Readonly<Record<RunReasonCode, RunRemedy>> = {
   'photo-too-small': free('Ask for a smaller size, allow a smaller product in the frame, or use a larger original.'),
   'enlarged': person('Look at the picture at full size. If it is soft, use a larger original.'),
   'made-smaller': person('Check that the smaller size is enough, or use a larger original.'),
+  'stands-smaller': person('Accept the picture as it is, or use a larger original.'),
   'does-not-fit': free('Choose a shape or size that the product fits in.'),
   'wrong-size': free('Make the picture in the size and shape you want. If the photo cannot reach that, ask for another size.'),
   'wrong-position': person('Look at how the product sits in the frame.'),

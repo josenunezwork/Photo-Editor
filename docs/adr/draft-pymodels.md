@@ -1,7 +1,7 @@
 # ADR draft — The Python desk clears a thing off uneven ground as the app does, and calls a place fine only where nothing of it shows
 
 Decided by the lead, 31 December 2026; how the model is run, when a shadow is believed and what counts as showing was decided by the lane that built it.
-It adds to [the desk's tools](draft-pytools.md) and uses the chain of [ADR 2234](2234-ask-takes-a-thing-off-its-ground-with-the-app-s-own-fill.md) and [ADR 2289](2289-clearing-a-thing-away-tells-whose-shadow-is-whose-and-says.md).
+It adds to [the desk's tools](2315-a-program-at-the-python-desk-may-call-the-app-s-tools-for.md) and uses the chain of [ADR 2234](2234-ask-takes-a-thing-off-its-ground-with-the-app-s-own-fill.md) and [ADR 2289](2289-clearing-a-thing-away-tells-whose-shadow-is-whose-and-says.md).
 
 **Why.** On boards, cloth, sand or a patterned floor `cg.clear` laid only the light of the ground into the place. That shows at once, and its help sent programs to `cv2.inpaint`, which did worst of all ways that were measured. The app has had better ones for long.
 The first form of this change took them, and a second reader found that it called fillings fine that showed, left shadows standing and changed ground beside a flat mark without a word.
@@ -20,7 +20,6 @@ The first form of this change took them, and a second reader found that it calle
 - The model runs in a hidden page of Electron beside the desk's lock (`graphicsModels.ts`), in the app's own code for the graphics chip. The page reaches no address and no file but its own. It opens at the first place, ends after a minute without work, and a place that it
   does not fill within 20 seconds is filled without it. Its file is read by length and SHA-256 at each start. The locked Python gets no new right.
 - `npm run desk:models` brings the file. It says from where and how much, and fetches only after a yes, by the code and from the address that the app uses. `--from` takes a file that is here already. 204 MB are fetched and 102 MB kept, in the folder of the models of the command line.
-- `cg.cutout` without words no longer starts the finder by words, which took 5 GB for a question that nobody had asked.
 
 **What still may not happen.** Nothing is fetched by a call, nothing leaves the Mac, and nothing is paid. Bytes that are not the model's are neither kept nor run. Without the model all works as said above, and `.why` names the command that brings it.
 

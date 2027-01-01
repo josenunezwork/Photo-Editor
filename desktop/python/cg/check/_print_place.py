@@ -3,8 +3,9 @@ import math
 import cv2
 import numpy as np
 
-from ._pixels import picture, rounded, same_size, up_to_1
+from ._pixels import box_of, on_gray, picture, rounded, same_size, up_to_1
 from ._result import Fault, at as told, result
+from ._surface import is_other_ground, look_at
 
 LAID, OFF, FAR = 0.001, 0.1, 0.2
 
@@ -34,7 +35,7 @@ def print_place(before, after, corners, at=(0.5, 0.5)):
     """Whether a print is to be seen, and stands where it was asked for on its face.
     `corners`: the face in the picture's pixels, 4 points from the top left clockwise, or 6 on a round body; `at`: the middle that was asked for,
     in shares of the face, None for anywhere. Numbers: `changed`, the share of the face; `off`, in shares of its shorter side."""
-    before, after = picture(before, "before"), picture(after, "after")
+    before, after = on_gray(picture(before, "before")), on_gray(picture(after, "after"))
     same_size(before, after)
     if len(corners) not in (4, 6):
         raise ValueError("corners needs 4 points, or 6 on a round body.")
@@ -45,6 +46,12 @@ def print_place(before, after, corners, at=(0.5, 0.5)):
     good = "The print is to be seen and stands in its place."
     if long <= 0:
         raise ValueError("The corners lie on one point.")
+    cover = np.zeros((height, width), np.uint8)
+    cover[max(0, math.floor(face[1])):max(0, math.ceil(face[3])), max(0, math.floor(face[0])):max(0, math.ceil(face[2]))] = 255
+    on_photo = box_of(cover)
+    if on_photo and is_other_ground(look_at(before, after, cover, None, on_photo)):
+        where = tuple(rounded(v) for v in face)
+        return result([Fault("not there", f"All around the face{told(where)} is not as in the photo any more, so no print can be told from the rest: give the picture just before the print and the one just after it.", face, 1.0, 0.95)], good, {"changed": 1.0, "off": 0.0})
     room = math.ceil(long * 0.5)
     x0, y0 = max(0, math.floor(face[0] - room)), max(0, math.floor(face[1] - room))
     x1, y1 = min(width, math.ceil(face[2] + room)), min(height, math.ceil(face[3] + room))
