@@ -63,7 +63,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
   /** Undefined while it is still looking. */
   const [sends, setSends] = useState<AskSends | null | undefined>(undefined), [cannot, setCannot] = useState<string | null>(null), [about, setAbout] = useState<string | null>(null);
   const [begunPays, setBegunPays] = useState<string>(), pays = sends?.pays ?? begunPays;
-  const [reply, setReply] = useState(''), [answered, setAnswered] = useState<ReadonlySet<AskFaceDoubt>>(new Set()), [left, setLeft] = useState(NONE), [trouble, setTrouble] = useState<string | null>(null), [saving, setSaving] = useState<string | null>(null), [closes, setCloses] = useState<'bar' | 'for earlier' | null>(null), /** Kept, and where it all went. */ [went, setWent] = useState<string | null>(null), [height, setHeight] = useState(0), /** From the bar's top to the end of the canvas. */ [below, setBelow] = useState(0), [earlier, setEarlier] = useState(filesLeftBehind);
+  const [reply, setReply] = useState(''), [answered, setAnswered] = useState<ReadonlySet<AskFaceDoubt>>(new Set()), [left, setLeft] = useState(NONE), [trouble, setTrouble] = useState<string | null>(null), [saving, setSaving] = useState<string | null>(null), [closes, setCloses] = useState<'bar' | 'for earlier' | null>(null), /** Kept, and where it all went. */ [went, setWent] = useState<string | null>(null), [height, setHeight] = useState(0), /** How many this work has kept already. */ [kept, setKept] = useState<number | null>(0), /** From the bar's top to the end of the canvas. */ [below, setBelow] = useState(0), [earlier, setEarlier] = useState(filesLeftBehind);
   const { phase, live, plan } = now, /** The open photo as it is right now, while nothing is asked yet. */ looksAt = useEditorStore(state => (phase === 'say' && !files ? state.document : null)), line = useSteadyLine(live), sources = useMemo(() => new Map((files ?? []).filter(isPhotoFile).map(file => [file.name, () => smallPhoto(file)])), [files]);
   const open = now.doubts.filter(doubt => !answered.has(doubt)), places = phase === 'plans' ? plan?.places ?? live.places : live.places, isDone = phase === 'done', hasTable = went === null && (files !== null || live.tiles.length > 0 || (isDone && now.fresh.length > 0)), names = useMemo(() => (files ?? []).map(({ name }) => name), [files]);
 
@@ -135,6 +135,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     if (words === '' || !sends || run.current) return;
     const said: AskWish = { words, files, pictures: (pictures || sends.needsPictures === true) && sends.pictures.length > 0, ...(added && !files ? { added } : {}) };
     hasToldWhich = true;
+    setKept(0);
     again(); setAbout(files ? null : openId);
     // What Keep could not do is no longer so once the result is laid anew.
     run.current = road.begin(said, (event) => { if (event.kind === 'started') setTrouble(null); if (event.kind === 'card anew') anew.current(event.why); else hear.current(event); });
@@ -148,7 +149,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     // Thrown away, or closed with its photo, while it was saving: another bar may be open by now.
     if (isGone.current || !run.current) return;
     setSaving(null);
-    if (refusal === null) onClose(true); else if (typeof refusal === 'string') setTrouble(refusal); else if (refusal.waits) /* What nobody has decided about still lies there. */ setTrouble(refusal.went); else { run.current.drop(); run.current = null; setWent(refusal.went); }
+    if (refusal === null) onClose(true); else if (typeof refusal === 'string') { setTrouble(refusal); setKept(null); } else if (refusal.waits) /* What nobody has decided about still lies there. */ { setTrouble(refusal.went === '' ? null : refusal.went); setKept(was => (was === null ? null : was + sure.count)); } else { run.current.drop(); run.current = null; setWent(refusal.went); }
   };
   const saveEarlier = async () => {
     if (saving !== null) return;
@@ -251,7 +252,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
         </> : null}
         {phase === 'asks' ? <><p className={LINE} role="status">{live.line}</p>{field(COPY.answer, COPY.send, () => still(reply))}</> : null}
         {phase === 'ended' ? <div className="flex items-center gap-2"><p className={`${LINE} max-h-60 flex-1 overflow-y-auto`} role="status">{live.line}{COPY.paid(now) ? <span className={`numeric ${SMALL} block text-secondary`}>{COPY.paid(now)}</span> : null}{trouble ? <span className="block" role="alert">{trouble}</span> : null}</p>{now.waits ? <><button className={BUTTON_SECONDARY} onClick={back} type="button">{COPY.throwAway}</button>{bringButton}</> : <>{earlierButton}<button className={BUTTON_SECONDARY_LARGE} data-ask-face-first="true" onClick={back} type="button">{COPY.again}</button></>}</div> : null}
-        {isDone && closes && went === null ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="alert">{trouble ?? (closes === 'bar' ? COPY.notKept : COPY.lostForEarlier)}</p><button className={BUTTON_SECONDARY} onClick={closes === 'bar' ? throwAway : toEarlier} type="button">{closes === 'bar' ? COPY.throwAway : COPY.throwAwayForEarlier}</button><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => setCloses(null)} type="button">{COPY.back}</button></div> : null}
+        {isDone && closes && went === null ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="alert">{[COPY.notKept({ kept, left: (now.keeps ?? []).filter(key => key === null || !left.has(key)).length }), closes === 'bar' ? null : COPY.lostForEarlier, trouble].filter(Boolean).join(' ')}</p><button className={BUTTON_SECONDARY} onClick={closes === 'bar' ? throwAway : toEarlier} type="button">{closes === 'bar' ? COPY.throwAway : COPY.throwAwayForEarlier}</button><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => setCloses(null)} type="button">{COPY.back}</button></div> : null}
         {went !== null ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="status">{went}</p><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => onClose(true)} type="button">{COPY.okay}</button></div> : null}
         {isShown ? <>
           <div className="flex items-center gap-2">

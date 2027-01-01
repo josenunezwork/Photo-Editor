@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import type { AskFaceEvent, AskRoad } from '@/lib/automation/askFace/askFace';
+import type { AskRoadRun, AskFaceEvent, AskRoad } from '@/lib/automation/askFace/askFace';
 
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -11,7 +11,7 @@ import { AskFace } from './AskFace';
 import { lensPlace } from './AskFaceOnPhoto';
 
 let send: (event: AskFaceEvent) => void = () => undefined;
-const run = { goWithout: vi.fn(), agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn((): Promise<string | null> => Promise.resolve(null)), drop: vi.fn(), leave: vi.fn(), holds: vi.fn(() => false), stillGoes: { to: 'Codex and Claude', hasPictures: true } };
+const run = { goWithout: vi.fn(), agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn((): ReturnType<AskRoadRun['keep']> => Promise.resolve(null)), drop: vi.fn(), leave: vi.fn(), holds: vi.fn(() => false), stillGoes: { to: 'Codex and Claude', hasPictures: true } };
 const begin = vi.fn((_wish: unknown, to: typeof send) => { send = to; return run; });
 const road: AskRoad = { sends: () => Promise.resolve({ short: () => 'Claude gets your words.', full: () => 'All of it.', pictures: [], text: () => 'the text' }), begin };
 const file = (name: string) => new File([new Uint8Array(4)], name, { type: 'text/csv' });
@@ -215,6 +215,27 @@ it('remembers what was answered about the first three, and keeps nothing that no
   expect(screen.getByText('1 waits for you')).toBeTruthy();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save 3 Files' })); await Promise.resolve(); });
   expect(run.keep.mock.calls[0]).toEqual([['a.jpg'], expect.any(Function), ['b.jpg']]);
+});
+
+it('says at Discard how many are kept already and how many are not', async () => {
+  const names = ['a', 'b', 'c', 'd', 'e', 'f'].map(name => `${name}.jpg`), waiting = names.slice(4), doubts = waiting.map(name => ({ name, why: `Look at ${name}.` }));
+  render(<AskFace firstWish="White ground" onClose={vi.fn()} road={road} />);
+  await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: names.map(file) } }); await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  act(() => { send({ kind: 'started', who: null, files: names }); send({ kind: 'did', lines: ['Done.'], keeps: names, doubts }); send({ kind: 'done', how: 'finished' }); });
+  const atDiscard = (): string => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); const said = screen.getByRole('alert').textContent!; fireEvent.click(screen.getByRole('button', { name: 'Back' })); return said; };
+  const keep = async (name: string): Promise<void> => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); await Promise.resolve(); await Promise.resolve(); }); };
+  expect(atDiscard()).toMatch(/^Nothing is kept/u);
+  run.keep.mockImplementationOnce(() => { send({ kind: 'did anew', lines: ['4 are saved.'], keeps: waiting }); return Promise.resolve({ went: '', waits: 2 }); });
+  await keep('Save 4 Files');
+  expect(atDiscard()).toMatch(/\b4 are kept.*\b2 are not/u);
+  // It broke off on the way: nobody can say how many, and not that there are none.
+  fireEvent.click(screen.getByRole('button', { name: 'Looks Fine' }));
+  run.keep.mockImplementationOnce(() => Promise.resolve('The disk is full.'));
+  await keep('Save 1 File');
+  const said = atDiscard();
+  expect(said).toContain('The disk is full.');
+  expect(said).not.toMatch(/Nothing is kept|\d/u);
 });
 
 it('shows a new picture that belongs to none of the files, before it is saved', async () => {
