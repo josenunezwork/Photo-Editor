@@ -15,6 +15,7 @@ import { fileInRequest, lookAtOwn, runOwnProgram, type OwnEnd, type OwnFinding, 
 import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
 import type { Counts, Hands, Told } from './askHands';
 import { PROGRAM_HEAD } from './askProgramGuide';
+import { DESK_TAKES, readableFiles } from './askReadable';
 import { HIDDEN, printOf } from './askRecord';
 import { Sentence, type OwnAsked } from './askWords';
 
@@ -96,7 +97,7 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
   const text = file === null ? '' : readFileSync(file, 'utf8');
   if (file !== null && !text.trim()) throw new Sentence(`There is nothing in ${file}.`);
   // A program that lies beside the photos is none of them: with each change of it everything would run anew.
-  const photos = photosIn(from, MOST_GIVEN), given = [...photos.names, ...photos.left.filter((name) => !name.endsWith('.py'))].map((name) => join(photos.folder, name));
+  const photos = photosIn(from, MOST_GIVEN, undefined, DESK_TAKES), lying = [...photos.names, ...photos.left.filter((name) => !name.endsWith('.py'))].map((name) => join(photos.folder, name));
   openOut(out, photos);
   if (!was && readdirSync(out).some((name) => name !== '.DS_Store' && join(out, name) !== file)) throw new Sentence(`There are files in ${out} already that this command did not make, and none of them was changed. Name a new folder after --out.`);
   mkdirSync(folder, { recursive: true });
@@ -104,8 +105,11 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
   const release = await batchLock(hidden), tools = await deskTools(join(hidden, 'cuts'));
   try {
     if (!was) bindFolder(folder, from, out, []);
+    const read = await readableFiles(lying, join(hidden, 'readable'), signal), given = read.files.flatMap(({ path }) => path ?? []), names = photos.names.filter((name) => read.files.some(({ from: own, path }) => path !== null && own === join(photos.folder, name)));
+    for (const one of read.said) told.say(one);
+    if (!names.length) throw new Sentence(`None of the photos in ${photos.folder} can be read.`);
     if (asked.does === 'show') {
-      const { at, beside, over, what, zoom } = asked, all = what === null ? photos.names.slice(0, MOST_PHOTOS) : at.map(() => what);
+      const { at, beside, over, what, zoom } = asked, all = what === null ? names.slice(0, MOST_PHOTOS) : at.map(() => what);
       const looks = (all.length ? all : [what!]).map((name, n): OwnLook => ({ what: name, over, beside, at: at[n] ?? null, zoom }));
       const fileOf = async (name: string, home: string): Promise<string | null> => await fileInRequest(name, home) ?? [join(out, name), resolve(here, name)].find((one) => isPicture(one) && existsSync(one)) ?? null;
       await lookAtOwn({ folder, given, tools }, looks, fileOf, ({ said, trouble: wrong, views }, n) => {
@@ -115,7 +119,7 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
         told.row({ is: 'view', of: looks[n]!.what, views, ...(said ? { measured: said } : {}) });
       });
       if (what === null) {
-        if (photos.names.length > all.length) told.say(`The first ${all.length} of ${photos.names.length} photos. See another with --show NAME.`);
+        if (names.length > all.length) told.say(`The first ${all.length} of ${names.length} photos. See another with --show NAME.`);
         told.say(`Now write a program by the guide and run it: npm --silent run ask -- python --run program.py --out ${/\s/u.test(asked.out) ? `"${asked.out}"` : asked.out}`);
       }
       return none;

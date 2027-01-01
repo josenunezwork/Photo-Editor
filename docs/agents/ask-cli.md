@@ -29,7 +29,7 @@ Four pages tell how a whole job is done with these words, each to be read by its
 | `npm run ask -- keep FILE --as NAME --project FOLDER` | Your word that a recipe a run proposed is kept: it is laid into `FOLDER/recipes` under that name. | none |
 | `npm run ask:way [-- plan\|key]` | Says or sets how Ask reaches Claude, for the app and the command line: your Claude plan, or your API key. | none |
 
-`--in` takes one photo or a folder of them (JPEG, PNG, WebP, TIFF). Every word takes `--json`: then each row goes out as one line of JSON, the sum last, and what a person reads goes beside them on the other stream. The command says so in one sentence when a word is not part of this build yet.
+`--in` takes one photo or a folder of them (JPEG, PNG, WebP, TIFF; `python` takes iPhone photos in HEIC, SVG drawings and Excel lists, too, and says of each what it read and what not: a list is its first sheet as Excel shows it, without hidden rows and columns). Every word takes `--json`: then each row goes out as one line of JSON, the sum last, and what a person reads goes beside them on the other stream. The command says so in one sentence when a word is not part of this build yet.
 
 ## What comes out
 

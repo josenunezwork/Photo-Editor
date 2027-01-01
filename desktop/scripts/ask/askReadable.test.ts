@@ -1,0 +1,84 @@
+/** iPhone photos, Excel lists and SVG drawings on their way into the desk: made here, read by the app, and opened by the real Python in its lock. */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { strToU8, zipSync } from 'fflate';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { DRAWING_TOOLS } from '../askHarness/pyDeskDrawings';
+import { canTestDesk, deskEnv } from '../pydesk/lockedPython';
+import { openPyDesk } from '../pydesk/pyDesk';
+import { readableFiles } from './askReadable';
+
+const LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><!-- by Ann --><rect x="10" width="20" height="20" fill="#c02040"/></svg>';
+const LIST = zipSync(Object.fromEntries(Object.entries({
+  '_rels/.rels': '<Relationships><Relationship Id="a" Type="x/officeDocument" Target="xl/workbook.xml"/></Relationships>', 'xl/workbook.xml': '<workbook><sheets><sheet name="Prices" r:id="s"/></sheets></workbook>',
+  'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="s" Type="x/worksheet" Target="sheet.xml"/><Relationship Id="f" Type="x/styles" Target="styles.xml"/></Relationships>',
+  'xl/styles.xml': '<styleSheet><numFmts><numFmt numFmtId="200" formatCode="&quot;$&quot;0000"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="200"/></cellXfs></styleSheet>',
+  'xl/sheet.xml': '<worksheet><cols><col min="3" max="3" hidden="1"/></cols><sheetData><row><c t="inlineStr"><is><t>mug, blue</t></is></c><c s="1"><f>6*7</f><v>42</v></c><c><v>7</v></c></row></sheetData></worksheet>',
+}).map(([name, text]) => [name, strToU8(text)])));
+const signal = new AbortController().signal, no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
+
+describe.runIf(canTestDesk())('files that Python cannot read by itself', () => {
+  let home = '', at = (name: string): string => name;
+  beforeAll(() => {
+    home = realpathSync(mkdtempSync(join(tmpdir(), 'readable-')));
+    at = (name) => join(home, name);
+    // Lies on its side as a phone writes it, in the colors of its screen: red above and white below once it is upright.
+    execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-c', `
+from PIL import Image
+one = Image.new('RGB', (160, 96), (255, 255, 255)); one.paste((234, 51, 35), (0, 0, 80, 96))
+notes = Image.Exif(); notes[0x0112] = 6; notes[0x010F] = 'Somebody'; notes.get_ifd(0x8825)[2] = (48.0, 8.0, 15.0)
+one.save('${at('lying.jpg')}', quality=100, subsampling=0, exif=notes, icc_profile=open('/System/Library/ColorSync/Profiles/Display P3.icc', 'rb').read())`]);
+    execFileSync('/usr/bin/sips', ['-s', 'format', 'heic', '-s', 'formatOptions', '100', at('lying.jpg'), '--out', at('IMG_1.HEIC')], { stdio: 'ignore' });
+    writeFileSync(at('IMG_2.jpg'), readFileSync(at('IMG_1.HEIC')));
+    writeFileSync(at('logo.svg'), LOGO);
+    writeFileSync(at('prices.xlsx'), LIST);
+    writeFileSync(at('words.txt'), 'as it is');
+  });
+  afterAll(() => { rmSync(home, { recursive: true, force: true }); });
+
+  it('open in the lock: the photo upright and in sRGB without its notes, the list as a table, the drawing at the asked size', async () => {
+    const names = ['IMG_1.HEIC', 'IMG_2.jpg', 'logo.svg', 'prices.xlsx', 'words.txt', 'lying.jpg'], { files, said } = await readableFiles(names.map(at), at('kept'), signal), paths = files.map(({ path }) => path!);
+    expect(paths.map((path) => basename(path))).toEqual(['IMG_1.HEIC', 'IMG_2.jpg', 'logo.svg', 'prices.xlsx.csv', 'words.txt', 'lying.jpg']);
+    expect(paths.slice(4)).toEqual([at('words.txt'), at('lying.jpg')]);
+    expect(readFileSync(paths[3]!, 'utf8')).toBe('"mug, blue",$0042\n');
+    expect(readFileSync(paths[2]!, 'utf8')).not.toContain('Ann');
+    expect([...readFileSync(paths[0]!).toString('latin1').matchAll(/eXIf|iTXt|tEXt|zTXt|Somebody/gu)]).toEqual([]);
+    expect(said).toEqual([expect.stringMatching(/^IMG_1\.HEIC was opened by the app: 96 × 160 px, upright, its colors brought from Display P3 to sRGB\./u), expect.stringMatching(/^IMG_2\.jpg was opened/u), 'prices.xlsx is read as a table: its first sheet, “Prices”, 1 row and 2 columns, as Excel shows them. Not read: 1 hidden column.']);
+
+    const desk = await openPyDesk({ folder: at('desk'), photos: paths, tools: { name: 'drawings', find: no, cutout: no, more: DRAWING_TOOLS, close: () => undefined } });
+    try {
+      const { printed, why } = await desk.run(`
+for name in ('IMG_1.HEIC', 'IMG_2.jpg'):
+    img = cg.open(name)
+    print(img.shape, np.abs(img[10, 48].astype(int) - (255, 0, 0, 255)).max() < 9, img[150, 48].min() > 250)
+logo = cg.open('logo.svg', width=400)
+print(logo.shape, logo[100, 200].tolist(), logo[5, 5].tolist(), cg.open('logo.svg').shape)
+logo[:] = 0
+import csv
+print(list(csv.reader(open('../given/prices.xlsx.csv'))))`);
+      expect([why, printed.trim().split('\n')]).toEqual([null, ['(160, 96, 4) True True', '(160, 96, 4) True True', '(200, 400, 4) [192, 32, 64, 255] [0, 0, 0, 0] (512, 1024, 4)', "[['mug, blue', '$0042']]"]]);
+      expect((await desk.run("cg.open('lying.jpg', width=40)")).why).toContain('width is for SVG alone');
+      expect((await desk.run("cg.open('logo.svg', width=9999)")).why).toMatch(/logo\.svg cannot be drawn\. It would be 9999 wide/u);
+      expect((await desk.run("cg.open('words.txt')")).why).toContain('is no picture that can be read here');
+    } finally { await desk.close(); }
+
+    // What was made once is there for the next run.
+    const made = statSync(paths[0]!).mtimeMs, again = await readableFiles(names.map(at), at('kept'), signal);
+    expect([again, statSync(again.files[0]!.path!).mtimeMs]).toEqual([{ files, said: [] }, made]);
+  }, 60_000);
+
+  it('are left out with a plain sentence where they cannot be read', async () => {
+    const bad = at('bad');
+    mkdirSync(bad);
+    writeFileSync(join(bad, 'half.heic'), readFileSync(at('IMG_1.HEIC')).subarray(0, 900));
+    writeFileSync(join(bad, 'old.xls'), new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 1, 1, 1, 1]));
+    writeFileSync(join(bad, 'evil.svg'), '<!DOCTYPE svg [<!ENTITY a SYSTEM "file:///etc/hosts">]><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><text>&a;</text></svg>');
+    writeFileSync(join(bad, '~$prices.xlsx'), 'open');
+    const { files, said } = await readableFiles(['half.heic', 'old.xls', 'evil.svg', '~$prices.xlsx'].map((name) => join(bad, name)), at('kept'), signal);
+    expect(files.map(({ path }) => path)).toEqual([null, null, null, null]);
+    expect(said).toEqual(['half.heic was left out: the file is damaged or not whole.', expect.stringMatching(/^old\.xls was left out: it is locked with a password, or it is of the old kind/u), 'evil.svg was left out: it is no SVG that can be read.']);
+  }, 60_000);
+});
