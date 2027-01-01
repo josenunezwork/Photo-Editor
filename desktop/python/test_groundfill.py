@@ -13,7 +13,7 @@ import numpy as np
 from cg import groundfill, left_over
 from cg.groundfill import SEES, filled, grown
 
-JOINTS = range(50, 720, 130)
+JOINTS, BLUE = range(50, 720, 130), (40, 60, 200)
 
 
 def boards(high=720, wide=1100):
@@ -48,6 +48,17 @@ def boards_go_on(view, hole):
     grain = cv2.GaussianBlur(np.random.default_rng(5).normal(0, 1, (SEES, SEES, 1)).astype(np.float32), (0, 0), sigmaX=3, sigmaY=0.6)
     made = tone * cv2.GaussianBlur(light, (0, 0), sigmaX=30, sigmaY=0.01) + 3 * (grain / grain.std())[..., None]
     return np.where(hole[..., None], made, view).astype(np.float32)
+
+
+def carries_on(view, hole):
+    """Such a network, but where something blue stands right above or below the place, it draws that on through it."""
+    made, rows = boards_go_on(view, hole), np.arange(SEES)
+    for x in np.flatnonzero(hole.any(0)):
+        at = rows[hole[:, x]]
+        ends = [view[y, x] for y in (at[0] - 3, at[-1] + 3) if 0 <= y < SEES and not hole[y, x]]
+        if any(np.abs(one.astype(int) - BLUE).max() < 40 for one in ends):
+            made[hole[:, x], x] = BLUE
+    return made
 
 
 def answered(tool, args, pictures):
@@ -89,7 +100,7 @@ class GroundFill(unittest.TestCase):
         slow = [cv2.GaussianBlur(one[..., :3].astype(np.float32), (0, 0), 12) for one in (made, self.photo)]
         self.assertLess(np.abs(slow[0] - slow[1])[inner].mean(), 5)
         # Grain as strong as in the boards beside, where the network's own picture has hardly any.
-        bare, _ = groundfill.drawn(self.hidden, self.place, boards_go_on)
+        bare, _, _ = groundfill.drawn(self.hidden, self.place, boards_go_on)
         its, own, drawn = grain_in(made, boards_), grain_in(self.photo, boards_), grain_in(bare, boards_)
         self.assertLess(drawn, 0.5 * own)
         self.assertGreater(its, 0.75 * own)
@@ -203,34 +214,40 @@ class GroundFill(unittest.TestCase):
                 self.assertTrue((made[0].out[140:-140] == made[1].out[140:-140]).all())
 
     def test_what_a_careless_mask_left_standing_is_not_carried_on(self):
-        """The network is played: it draws the mean color of what it sees right above and below the place, as one that carries on what stands there."""
-        photo, mask = np.tile(self.photo, (2, 2, 1))[:1100, :1500], np.zeros((1100, 1500), np.float32)
+        photo, mask = np.tile(self.photo, (2, 2, 1))[:1100, :1500], np.zeros((1100, 1500), bool)
         clean = photo.copy()
-        photo[250:850, 690:810, :3] = (40, 60, 200)
-        mask[400:700, 680:820] = 1
-
-        def carries_on(view, hole):
-            high, low = np.nonzero(hole.any(1))[0][[0, -1]]
-            made = boards_go_on(view, hole)
-            for x in np.flatnonzero(hole.any(0)):
-                ends = [view[y, x] for y in (high - 3, low + 3) if 0 <= y < SEES and not hole[y, x]]
-                if ends and np.abs(np.mean(ends, 0) - (40, 60, 200)).max() < 60:
-                    made[hole[:, x], x] = (40, 60, 200)
-            return np.where(hole[..., None], made, view)
-        made = grown(photo, mask > 0, carries_on)
+        photo[250:850, 690:810, :3] = BLUE
+        mask[400:700, 680:820] = True
+        made = grown(photo, mask, carries_on)
         self.assertLess(np.abs(made.out.astype(int) - clean)[410:690, 700:800, :3].mean(), 20)
-        self.assertTrue((made.out[mask == 0] == photo[mask == 0]).all())
-        found = left_over.find(photo, mask > 0)
-        # However good it looks, the place is not fine: the piece stands there still.
-        self.assertEqual(made.against, {'why': 'a piece of the thing still stands beside the mask', 'much': 1, 'at': list(found.box)})
+        self.assertTrue((made.out[~mask] == photo[~mask]).all())
+        found = left_over.find(photo, mask)
         self.assertTrue(found.aside[300, 750] and found.aside[800, 750] and not found.aside[:200].any())
         left, top, right, bottom = found.box
         self.assertTrue(670 < left < 700 and 800 < right < 830 and (abs(top - 250) < 12 or abs(bottom - 850) < 12), found.box)
+        # However good it looks, the place is not fine: the piece stands there still.
+        self.assertEqual(made.against, {'why': 'a piece of the thing still stands beside the mask', 'much': 1, 'at': list(found.box)})
         # A mask that holds all of it, or much ground around it, leaves nothing over.
         for more in (10, 60, 150):
             whole = np.zeros(mask.shape, bool)
             whole[250 - more:850 + more, 690 - more:810 + more] = True
             self.assertIsNone(left_over.find(photo, whole), more)
+            self.assertIsNone(grown(photo, whole, carries_on).against, more)
+
+    def test_a_piece_that_no_color_gives_away_is_found_by_asking_twice(self):
+        photo, mask = np.tile(self.photo, (2, 2, 1))[:1100, :1500], np.zeros((1100, 1500), bool)
+        clean = photo.copy()
+        photo[350:770, 680:820, :3] = BLUE
+        mask[340:700, 670:830] = True
+        with mock.patch.object(left_over, 'find', lambda *_: None):
+            made = grown(photo, mask, carries_on)
+            self.assertLess(np.abs(made.out.astype(int) - clean)[350:690, 690:810, :3].mean(), 20)
+            self.assertTrue((made.out[~mask] == photo[~mask]).all())
+            left, top, right, bottom = made.against['at']
+            self.assertTrue(660 < left < 690 and 690 < top < 710 and 810 < right < 840 and 760 < bottom < 790, made.against)
+            # Where the mask holds all of it, nothing is told.
+            mask[340:790, 670:830] = True
+            self.assertIsNone(grown(photo, mask, carries_on).against)
 
     def test_it_reckons_what_it_needs_and_stays_below(self):
         img = np.tile(self.photo, (3, 3, 1))[:2000, :3000]

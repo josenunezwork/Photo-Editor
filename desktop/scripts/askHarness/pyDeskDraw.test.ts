@@ -60,7 +60,7 @@ tone = np.where(np.arange(700) % 120 < 6, 40, 130 + 15 * (np.arange(700) // 120 
 photo = np.dstack([np.clip(tone * by, 0, 255) for by in (1.1, 1, 0.8)] + [np.full((700, 900), 255)]).astype(np.uint8)
 mask = np.zeros((700, 900)); cv2.ellipse(mask, (450, 350), (290, 210), 0, 0, 360, 1, -1)
 hidden = photo.copy(); hidden[mask > 0, :3] = (250, 0, 250)
-made = groundfill.filled(hidden, mask).out
+made = groundfill.filled(hidden, mask)
 near = cv2.dilate(mask, np.ones((9, 9))) > 0
 joints = np.zeros_like(near); joints[[y for y in range(150, 550) if y % 120 in (2, 3)], 300:600] = True
 print((made[~near] == hidden[~near]).all(), made[joints][:, 1].mean() < 70, 110 < made[mask > 0][:, 1].mean() < 160)`);

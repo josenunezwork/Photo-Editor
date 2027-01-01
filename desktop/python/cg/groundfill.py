@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from . import left_over
+from . import carried_on, left_over
 from .asked import asked, picture_of
 from .smaller import STRIP, smaller
 
@@ -24,6 +24,8 @@ SEES = 512
 """Pixels on a side of what the network sees and draws."""
 AROUND, WALK, HARDLY = 2, 5, 1.3
 """A place is seen whole with half its length of ground on every side. A long thin one is walked along, in windows five times as wide as it is thick, unless it is hardly longer than one."""
+LOOKS = 3
+"""A place that is walked along is still looked at as a whole once, for what a careless mask left beside it, up to so many times such a window."""
 MOST_VIEWS = 200
 LONGEST = 20
 """Seconds. After that no other view is begun: one takes a tenth of a second, and whoever called has another way."""
@@ -69,7 +71,7 @@ def _thick(place):
 
 def _asked_of(draw, view, hole):
     """What goes is not shown. On some chips such a network gives nonsense: what does not even have the colors of its rim is no answer."""
-    made = draw(np.where(hole[..., None], 0, view).astype(np.uint8), hole)
+    made = draw(np.rint(np.where(hole[..., None], 0, view)).astype(np.uint8), hole)
     wide, inside = np.ones((9, 9), np.uint8), hole.astype(np.uint8)
     rim, inner = (cv2.dilate(inside, wide) > 0) & ~hole, hole & (cv2.erode(inside, wide) == 0)
     if rim.any() and np.abs(view[rim].mean(0) - made[inner].mean(0)).max() > NONSENSE:
@@ -127,31 +129,75 @@ def _lay(out, hidden, at, is_whole, made):
         on[:] = False
 
 
+def _seen(out, unseen, at):
+    """That window as the network sees it, 512 by 512, and what of it is not shown. Where the photo itself ends before that, it is mirrored."""
+    top, left, high, wide = at
+    part = np.s_[top:top + high, left:left + wide]
+    if max(high, wide) <= SEES:
+        pad = (0, SEES - high), (0, SEES - wide)
+        return np.pad(_solid(out[part])[..., :3], (*pad, (0, 0)), mode='symmetric'), np.pad(unseen[part], pad, mode='symmetric')
+    small, share = smaller(out, unseen, at, (SEES, SEES))
+    return small, share < 0.999
+
+
+def _without_what_was_left(img, at, length, unseen, hole, made, draw):
+    """What the network draws of a window once nothing of the thing is shown to it any more, and the box of that piece; or None where nothing was left over. It is marked in `unseen`, too."""
+    top, left, high, wide = at
+    thing, _ = _seen(img, np.zeros_like(unseen) if max(high, wide) <= SEES else None, at)
+    shown = (SEES, SEES) if max(high, wide) <= SEES else (high, wide)
+    try:
+        found = carried_on.without_what_was_left(thing, hole, made, shown, length, lambda view, hole: _asked_of(draw, view, hole))
+    except RuntimeError:
+        return None
+    if not found:
+        return None
+    mark, last = found
+    mark = mark[:high, :wide] if max(high, wide) <= SEES else cv2.resize(mark.view(np.uint8), (wide, high), interpolation=cv2.INTER_NEAREST).view(bool)
+    unseen[top:top + high, left:left + wide] |= mark
+    y0, y1, x0, x1 = _box(np.ascontiguousarray(mark))
+    return last, (left + x0, top + y0, left + x1, top + y1)
+
+
 def drawn(img, place, draw, aside=None):
-    """The picture with what the network draws in the place, and how many times that had to be enlarged. What is marked in `aside` stays as it is, and is not shown to the network."""
-    out, hidden, scale = img.copy(), place.copy(), 1.0
-    unseen = hidden if aside is None else place | aside
-    walk = max(SEES, int(WALK * _thick(place)))
-    for _ in range(MOST_VIEWS):
+    """The picture with what the network draws in the place, how many times that had to be enlarged, and the box of a piece of the thing at its rim that the network drew on, or None.
+    What is marked in `aside` stays as it is, and is not shown to the network; that piece is marked there, too."""
+    out, hidden, scale, piece = img.copy(), place.copy(), 1.0, None
+    aside = np.zeros_like(place) if aside is None else aside
+    unseen = place | aside
+    y0, y1, x0, x1 = _box(place)
+    walk, length = max(SEES, int(WALK * _thick(place))), max(y1 - y0, x1 - x0)
+
+    def looked_at(at):
+        """The window without what was left over, and what the network makes of it."""
+        nonlocal piece
+        view, hole = _seen(out, unseen, at)
+        made = _asked_of(draw, view, hole)
+        found = _without_what_was_left(img, at, length, unseen, hole, made, draw)
+        if found:
+            made, piece = found
+            aside[unseen & ~place] = True
+            view, hole = _seen(out, unseen, at)
+        return view, hole, made
+    if AROUND * length <= LOOKS * walk and not _window(hidden, walk)[1]:
+        looked_at(_window(hidden, np.inf)[0])
+    for turn in range(MOST_VIEWS):
         if not hidden.any():
-            return out, scale
+            return out, scale, piece
         at, is_whole = _window(hidden, walk)
         top, left, high, wide = at
-        part = np.s_[top:top + high, left:left + wide]
-        _solid(out[part])
-        if max(high, wide) <= SEES:
-            # Where the photo itself ends, it is mirrored.
-            pad = (0, SEES - high), (0, SEES - wide)
-            made = _asked_of(draw, np.pad(out[part][..., :3], (*pad, (0, 0)), mode='symmetric'), np.pad(unseen[part], pad, mode='symmetric'))[:high, :wide]
+        if turn == 0 and is_whole:
+            view, hole, made = looked_at(at)
         else:
-            small, share = smaller(out, unseen, at, (SEES, SEES))
-            hole = share < 0.999
+            view, hole = _seen(out, unseen, at)
+            made = _asked_of(draw, view, hole)
+        if max(high, wide) <= SEES:
+            made = made[:high, :wide]
+        else:
             # The ground beside the place keeps its own colors, so that enlarging bends the picture to the rim.
-            made = np.where(hole[..., None], _asked_of(draw, np.clip(np.rint(small), 0, 255), hole), small).astype(np.float32)
+            made = np.where(hole[..., None], made, view).astype(np.float32)
             scale = max(scale, max(high, wide) / SEES)
         _lay(out, hidden, at, is_whole, made)
-        if aside is not None:
-            unseen[part] = hidden[part] | aside[part]
+        unseen[top:top + high, left:left + wide] = hidden[top:top + high, left:left + wide] | aside[top:top + high, left:left + wide]
     raise RuntimeError('The walk along the place does not end.')
 
 
@@ -209,7 +255,7 @@ def _looks(own, ys, xs, radius, reach, size):
     return out
 
 
-def _lay_grain(out, place, scale, aside=None):
+def _lay_grain(out, place, scale, aside):
     """Lays the photo's own fine detail over what stands in the place, which was enlarged `scale` times. Each piece of it comes from a spot beside the place with the same color and
     the same coarser texture, which the network does draw: by color alone the weave of a basket would come to lie on a floor of that color."""
     y0, y1, x0, x1 = _box(place)
@@ -223,7 +269,7 @@ def _lay_grain(out, place, scale, aside=None):
         return
     step = max(size // 4, round((high * wide / PLACES) ** 0.5))
     grid = np.arange(0, high - size + 1, step), np.arange(0, wide - size + 1, step)
-    ys, xs = _on(~_meets(hole if aside is None else hole | aside[here], grid[0] - reach - 1, grid[1] - reach - 1, size + 2 * reach + 2), *grid)
+    ys, xs = _on(~_meets(hole | aside[here], grid[0] - reach - 1, grid[1] - reach - 1, size + 2 * reach + 2), *grid)
     if len(ys) < FEWEST:
         return
     # Pieces over all of the place, half a piece apart, and the eight around each. An edge is thin and a texture broad: a piece on an edge of the drawing goes by its calmest neighbor.
@@ -278,11 +324,12 @@ def grown(img, place, draw):
     if not place.any() or np.count_nonzero(place) > MOST * place.size:
         return None
     left = left_over.find(img, place)
-    aside = left and left.aside
-    out, scale = drawn(img, place, draw, aside)
+    aside = left.aside if left else np.zeros_like(place)
+    out, scale, piece = drawn(img, place, draw, aside)
     if scale > SOFT_FROM:
         _lay_grain(out, place, scale, aside)
-    return Filled(out, {'why': 'a piece of the thing still stands beside the mask', 'much': 1, 'at': list(left.box)} if left and left.box else None)
+    piece = left.box if left and left.box else piece
+    return Filled(out, {'why': 'a piece of the thing still stands beside the mask', 'much': 1, 'at': list(map(int, piece))} if piece else None)
 
 
 def _drawn_by_the_app(view, hole, mb):
