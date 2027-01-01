@@ -180,6 +180,22 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
     });
   });
 
+  describe('its clock', () => {
+    /** A call that cg would never make. */
+    const call = (nth: number): string => `link.here().pipe.tell({'is': 'call', 'call': ${nth}, 'tool': 'cutout', 'args': {'words': None, 'box': None}, 'pictures': [{'width': 10, 'height': 10, 'print': '${'a'.repeat(64)}'}]})`;
+    it('goes on while the app waits for pixels that never come', async () => {
+      const one = await desk(), { stopped } = await one.run(`from cg import link\n${call(1)}\nwhile True: pass`, { ms: 300 });
+      expect([stopped, made]).toEqual(['time', []]);
+    });
+
+    it('rests for the app’s own work, and takes no second call beside the first', async () => {
+      const slow: DeskTools = { ...counting, cutout: async (...asked) => { await new Promise((done) => { setTimeout(done, 600); }); return counting.cutout(...asked); } }, one = await desk({ tools: slow });
+      expect([(await one.run(`${PICTURE}\ncg.cutout(img)`, { ms: 500 })).why, made]).toEqual([null, ['cutout']]);
+      const { stopped, why } = await one.run(`from cg import link\n${call(1)}\n${call(2)}\nwhile True: pass`, { ms: 3000 });
+      expect([stopped, why]).toEqual(['crash', expect.stringContaining('asked twice at once') as string]);
+    });
+  });
+
   it('keeps names from cell to cell, and an error tells its line and costs nothing of them', async () => {
     const one = await desk();
     await one.run('n = 20');

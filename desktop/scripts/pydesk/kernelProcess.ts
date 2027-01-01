@@ -92,7 +92,7 @@ const memoryOf = (pid: number): Promise<number | null> => new Promise((done) => 
 function workClock(most: number, onOver: () => void): { readonly goOn: () => void; readonly rest: () => number } {
   let used = 0, since: number | null = null, timer: ReturnType<typeof setTimeout> | undefined;
   return {
-    goOn: () => { since = performance.now(); timer = setTimeout(onOver, Math.max(1, most - used)); },
+    goOn: () => { if (since !== null) return; since = performance.now(); timer = setTimeout(onOver, Math.max(1, most - used)); },
     rest: () => { clearTimeout(timer); if (since !== null) used += performance.now() - since; since = null; return used; },
   };
 }
@@ -139,7 +139,7 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
     }),
     run: (cell, code, limits, serve, isStage = false) => new Promise((done) => {
       const views: CellView[] = [], serving = new AbortController();
-      let left: StageLeft | null = null, printed = '', stopped: Stopped = 'crash', sent: ((blocks: readonly Block[]) => void) | null = null, isLooking = false;
+      let left: StageLeft | null = null, printed = '', stopped: Stopped = 'crash', sent: ((blocks: readonly Block[]) => void) | null = null, isLooking = false, isServing = false;
       const stop = (why: Stopped): void => { stopped = why; void kill(); }, clock = workClock(limits.ms, () => { stop('time'); });
       const looks = setInterval(() => {
         if (isLooking) return;
@@ -156,14 +156,19 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
         end({ stopped, why: over[stopped] });
       };
       const answer = async (call: unknown, asked: Omit<KernelCall, 'pixels'>): Promise<void> => {
+        isServing = true;
         clock.rest();
         const pixels = (): Promise<readonly Block[]> => new Promise((come, fail) => {
-          sent = come;
+          if (serving.signal.aborted) { fail(new Error('The cell has ended.')); return; }
           serving.signal.addEventListener('abort', () => { fail(new Error('The cell has ended.')); }, { once: true });
+          // Until they are here it is the cell's turn, and it may never send them.
+          sent = (blocks) => { clock.rest(); come(blocks); };
           tell({ is: 'send', call });
+          clock.goOn();
         });
         const said = await serve({ ...asked, pixels }, serving.signal).catch((): KernelAnswer => ({ ok: false, why: 'The tool failed.' }));
         if (serving.signal.aborted) return;
+        isServing = false;
         if (said.ok) tell({ is: 'answer', call, ok: true, value: said.value }, said.blocks); else tell({ is: 'answer', call, ok: false, why: said.why });
         clock.goOn();
       };
@@ -172,7 +177,11 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
         if (is === 'printed') { if (isText(text) && printed.length < MOST_PRINTED) printed += text; }
         else if (is === 'view') { if (views.length < MOST_VIEWS) views.push(viewOf(message, blocks)); }
         else if (is === 'left') left = leftOf(message, blocks);
-        else if (is === 'call' && isText(tool)) void answer(call, { tool, args, pictures: picturesOf(message.pictures) });
+        else if (is === 'call' && isText(tool)) {
+          // Each of them would stop the clock for the other.
+          if (isServing) throw new Error('The Python asked twice at once.');
+          void answer(call, { tool, args, pictures: picturesOf(message.pictures) });
+        }
         else if (is === 'pictures') { sent?.(blocks); sent = null; }
         else if (is === 'done') end({ stopped: null, why: isText(why) ? why : null, goals: Array.isArray(goals) ? goals.filter(isText) : null, asked: isText(asked) ? asked : null, look: isText(look) ? look : null, finished: finishedOf(message.finished), steps: faultsOf(message.steps).map(ownFault), stepsEnd: faultsOf(message.steps_end) });
         else throw new Error('The Python said something unknown.');
