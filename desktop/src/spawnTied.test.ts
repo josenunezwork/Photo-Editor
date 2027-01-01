@@ -42,6 +42,9 @@ it('is the command itself to whoever started it, and takes its helpers along whe
   // The folder that it runs in would name the person's account.
   const env = spawnTied('/usr/bin/env', [], { stdio: ['pipe', 'pipe', 'ignore'], cwd: folder, env: { HOME: '.tmp' } });
   expect(await text(env.stdout)).not.toContain(folder);
+  // A helper that it leaves running in a session of its own would hold any other file of ours open, and then its end is never told.
+  const openOf = (start: typeof spawn | typeof spawnTied): Promise<string> => text(start('/bin/ls', ['/dev/fd'], { stdio: ['pipe', 'pipe', 'ignore'] }).stdout);
+  expect(await openOf(spawnTied)).toBe(await openOf(spawn));
   expect(() => spawnTied('/usr/bin/true', [], { stdio: ['pipe', 'pipe', 'ignore'], signal: AbortSignal.abort(new Error('Stopped.')) })).toThrow('Stopped.');
   await expect(once(spawnTied(join(folder, 'none'), [], { stdio: ['pipe', 'pipe', 'ignore'] }), 'close')).rejects.toMatchObject({ code: 'ENOENT' });
 });

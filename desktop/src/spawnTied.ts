@@ -9,7 +9,8 @@ import type { Readable, Writable } from 'node:stream';
 const TIED = `command -v "$1" >/dev/null 2>&1 || exit 127
 ( { trap '' HUP INT TERM; read -r _; kill -TERM 0; /bin/sleep 2; kill -KILL 0; } <&3 >/dev/null 2>&1 & )
 unset PWD
-exec "$@" 3<&-`;
+exec 3<&-
+exec "$@"`;
 /** What a shell says of a command that is not there. */
 const NOT_THERE = 127;
 
