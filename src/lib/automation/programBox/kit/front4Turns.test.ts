@@ -82,6 +82,18 @@ describe('nobody has to write await', () => {
     const files = shelfOf(await made(RESULT, [], { ...SHELF, front: 3 }));
     await expect(made("const base = kept('result'); console.log(base.width);", [], { ...SHELF, front: 3, files })).rejects.toThrow('Reading takes a moment: write “await kept(\'result\')”.');
   });
+  it('under front 3 a command waits for a picture that is still being made and says so once; code that reads it, or lays it into a file, is stopped', async () => {
+    const how = { ...SHELF, front: 3 as const, files: shelfOf(await made(RESULT, [], { ...SHELF, front: 3 })) }, small = "const base = kept('result'), small = resize(base, {width: 160}); savePicture(small, 'a.png');";
+    const one = (await made(small, [], how)).find(({ name }: One) => name === 'a.png') as One;
+    expect([(one as Sized).width, at(one, 2, 2)]).toEqual([160, at((await made("savePicture(resize(await kept('result'), {width: 160}), 'a.png');", [], how)).find(({ name }: One) => name === 'a.png') as One, 2, 2)]);
+    expect((await printed(small, how)).split('waited for it')).toHaveLength(2);
+    expect(await printed("savePicture(resize(await kept('result'), {width: 160}), 'a.png');", how)).not.toContain('waited for it');
+    await expect(made("const small = resize(kept('result'), {width: 160}); console.log(small.width);", [], how)).rejects.toThrow('write “await resize(…)”');
+    // A number that is on its way is none yet: nothing is reckoned or said with it.
+    for (const use of ['Math.min(900, high)', 'high > 5', "'It is ' + high", '`${high}`']) await expect(made(`const high = tallest(kept('result')); const now = ${use}; savePicture(await kept('result'), 'a.png');`, [], how)).rejects.toThrow('write “await tallest(…)”');
+    await expect(made("const doc = newFile({width: 20, height: 20}); doc.add(kept('result'), {name: 'a'}); savePicture(doc.draw(), 'a.png');", [], how)).rejects.toThrow('Reading takes a moment');
+    await expect(made("savePicture(resize(kept('nothing'), {width: 160}), 'a.png');", [], how)).rejects.toThrow('nothing');
+  });
 });
 
 type Sized = Extract<One, { kind: 'picture' }>;
@@ -246,8 +258,9 @@ describe('shadows, words behind a thing and one thing that turns', () => {
     await expect(made('found[1].rotate(0, {level: true})', [], FOUR)).rejects.toThrow('photo.rotate(0, {level: true})');
     await expect(made('found[1].turn(16)', [], { front: 3 })).rejects.toThrow('turn turns the whole photo');
   });
-  it('a refusal begins with its reason', async () => {
-    await expect(made("found[1].background('#ffffff', {size: [1600, 800], fills: 0.6}).save('a.png')", [], FOUR)).rejects.toThrow(/^The thing fills only 24 % .* Take \{fills: 0\.24\}, or a smaller size\. So nothing of this line was saved\./u);
+  it('a thing that came out smaller than it was asked for is saved all the same; a refusal begins with its reason', async () => {
+    expect(await made("found[1].background('#ffffff', {size: [1600, 800], fills: 0.6}).save('a.png')", [], FOUR)).toHaveLength(1);
+    await expect(made("found[1].background('#ffffff', {size: [400, 400], at: [0.02, 0.9], fills: 0.6}).save('a.png')", [], FOUR)).rejects.toThrow(/^(?!Nothing|So ).*cut off there: another place in \{at\}, or a smaller \{fills\}\. So nothing of this line was saved\./u);
   });
   it('imagine leaves a find as it was, too', async () => {
     const all = await made("open(await imagine(photo, 'the same on a green table', {keep: found[1]})).save('a.png')", [], { ...FOUR, ask: () => Promise.resolve({ header: { step: 'drawn' }, payload: fill(320, 240, '#28a046').data }) as never });

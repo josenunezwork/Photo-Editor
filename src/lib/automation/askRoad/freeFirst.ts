@@ -1,4 +1,5 @@
 /** A cut that failed does not lead to a paid picture while a free way was not tried: said once, before anybody is asked for money. */
+import { BY_ITS_COLORS } from './contract';
 import type { Memory } from './passes';
 
 /** What the kit can do with a cut-out: a color, a plain ground, a shadow. */
@@ -15,5 +16,5 @@ export function freeFirst(wish: string, program: string, { steps }: Memory, file
   const cuts = [...steps.values()].filter(({ of, tool }) => tool === 'cutOut' && of === file), failed = cuts.filter(({ isOnlyNow, state }) => state === 'refused' && !isOnlyNow);
   if (!failed.length) return null;
   told.add(steps);
-  return `A drawn picture is not free, and what they asked for needs none: ${failed.at(-1)!.words} could not be cut out, but the way its refusal names mends that for nothing, or \`traced(photo, name, seen(photo, points))\` cuts it along your own outline, and then \`recolor\` or \`newGround\` goes on as always. Change nothing they did not name. Is it hidden in part or not to be told from what lies around it, let \`answer({did: 'ask'})\` ask them for a photo in which it lies free.`;
+  return `A drawn picture is not free, and what they asked for needs none: ${failed.at(-1)!.words} could not be cut out, but its rough mask costs nothing: the same cutOut with \`{rough: true}\` after the box, mended with \`.without(…)\` and \`.join(…)\`; or, ${BY_ITS_COLORS}. Then \`recolor\` or \`newGround\` goes on as always. Change nothing they did not name. Is it hidden in part or not to be told from what lies around it, let \`answer({did: 'ask'})\` ask them for a photo in which it lies free.`;
 }

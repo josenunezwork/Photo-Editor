@@ -21,13 +21,15 @@ const task = (more: Partial<LaterAsk>, ...answers: readonly (string | Error)[]) 
 const says = (better: string): string => JSON.stringify({ A: 'a dark corner', B: 'nothing', better });
 
 describe('a later state', () => {
-  it('is better only when both looks say so, whichever came first', async () => {
+  it('loses its place when both looks do not call it better, and not by the no of one alone', async () => {
     const both = task({}, says('B'), says('A'));
     expect(await isLaterBetter(both.ask)).toMatchObject({ better: true, usd: 0.01 });
     expect(both.asked).toHaveLength(2);
-    // The same letter twice is a look that goes by the order.
-    expect(await isLaterBetter(task({}, says('B'), says('B')).ask)).toMatchObject({ better: false });
-    expect(await isLaterBetter(task({}, says('same'), says('A')).ask)).toMatchObject({ better: false });
+    // The same letter twice is a look that goes by the order, and says nothing against either.
+    expect(await isLaterBetter(task({}, says('B'), says('B')).ask)).toMatchObject({ better: true });
+    expect(await isLaterBetter(task({}, says('same'), says('A')).ask)).toMatchObject({ better: true });
+    expect(await isLaterBetter(task({}, says('A'), says('B')).ask)).toMatchObject({ better: false, why: expect.stringContaining('a dark corner') as string });
+    expect(await isLaterBetter(task({}, says('same'), says('same')).ask)).toMatchObject({ better: false });
   });
   it('was not compared when a look gave no answer, when nothing differs or when the sizes do', async () => {
     expect((await isLaterBetter(task({}, new NoAnswer('gone'), says('A')).ask)).better).toBeNull();
