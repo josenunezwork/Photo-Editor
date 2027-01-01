@@ -25,7 +25,7 @@ const LARGEST = 0.6, LEAST_WHOLE = 0.004;
 const LEAST_PART = 0.03, LARGEST_PART = 0.85, SOLID = 0.5, SLIVER = 0.012;
 /** So much is the same of two that are one, and so much of a part lies inside of its whole. */
 const SAME = 0.72, INSIDE = 0.8;
-/** Its rim, laid along the photo's edge in full size, stays within so many pixels of the copy on which a part is seen first. Of 69 parts in 23 pictures none went farther than 3. */
+/** Its rim, laid along the photo's edge in full size, stays within so many pixels of the copy on which a part is looked at before. Of 69 parts in 23 pictures none went farther than 3. */
 const STRAY = 4;
 /** So many are handed over, so many of them parts of one, and on so much of its rim the photo must have an edge. */
 const MOST = 5, PARTS = 2, ON_EDGE = 0.55, HARD = HALF;
@@ -131,7 +131,7 @@ function keptWhere(values: Uint8Array | null, cover: Uint8Array, from: Size, to:
   }
   return out;
 }
-/** Whether a part, seen on a `copy` of the place `near`, will be one of these again wherever its rim comes to lie: then nobody needs to draw it in full size. */
+/** Whether a part, seen without its rim on a `copy` of the place `near`, will be one of these again wherever its rim comes to lie: then nobody needs to draw it in full size. */
 function isSureAgain(part: Uint8Array, copy: Size, near: Box, photo: Size, small: Size, others: readonly Uint8Array[]): boolean {
   if (!others.length) return false;
   const least = shrunk(part, copy, STRAY), most = grown(part, copy, STRAY), both = others.map(() => 0), any = others.map(() => 0);
@@ -200,7 +200,7 @@ export async function findThings(photo: Pixels, standsOut: Finder | undefined, s
     const found: One[] = [], known = (): Uint8Array[] => [...wholes, ...parts, ...found].map((one) => one.small), isNew = (one: Uint8Array): boolean => known().every((other) => { const { any, both } = shared(one, other); return both < any * SAME; });
     for (const piece of rough.sort((a, b) => count(b) - count(a)).slice(0, whole ? PARTS : MOST)) {
       await breath(signal);
-      const at = scaledBox(boxOf(piece, size), step, part, 2), drawn = await coverInBox(from, { left: at.left + box.left, top: at.top + box.top, right: at.right + box.left, bottom: at.bottom + box.top }, (...seenFirst) => !isSureAgain(...seenFirst, photo, small, known()));
+      const at = scaledBox(boxOf(piece, size), step, part, 2), drawn = await coverInBox(from, { left: at.left + box.left, top: at.top + box.top, right: at.right + box.left, bottom: at.bottom + box.top }, (...unrimmed) => !isSureAgain(...unrimmed, photo, small, known()));
       if (!drawn) continue;
       const { cover, within } = whole ? endedWith(drawn, whole, small, photo) : { cover: drawn, within: boundsOf(drawn, photo) }, one = laidOn(cover, photo, small), amount = count(one);
       if (!amount || amount > all * LARGEST || onEdge(copy.data, one, small) < ON_EDGE || !isNew(one)) continue;

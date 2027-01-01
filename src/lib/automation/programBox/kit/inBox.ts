@@ -42,8 +42,8 @@ function withoutCrumbs(rough: Uint8Array, size: Size, slim: number): Uint8Array 
   return holesFilled(main.map((one, p) => (body[p]! >= HALF ? one : 0)), size, size.width * size.height * CRUMB);
 }
 /**
- * Its cover in the whole photo, 0 to 255, or null when nothing in the box differs from what is around it. `isWanted` is asked before the long
- * work in full size, with the thing as a copy of the place `near` shows it; where it says no, null comes back.
+ * Its cover in the whole photo, 0 to 255, or null when nothing in the box differs from what is around it. `isWanted` is asked before its
+ * rim is laid, which takes longest, with the thing as a copy of the place `near` shows it; where it says no, null comes back.
  */
 export async function coverInBox(photo: Picture, box: Box, isWanted?: (thing: Uint8Array, copy: Size, near: Box) => boolean): Promise<Uint8Array | null> {
   const { picture } = onPlain(photo), long = Math.max(box.right - box.left, box.bottom - box.top), room = Math.max(12, Math.round(long * ROOM));
@@ -52,10 +52,12 @@ export async function coverInBox(photo: Picture, box: Box, isWanted?: (thing: Ui
   const first = await cutOutInBox(small, { x: Math.floor((box.left - near.left) * by), y: Math.floor((box.top - near.top) * by), width: Math.ceil((box.right - box.left) * by), height: Math.ceil((box.bottom - box.top) * by) });
   if (!first) return null;
   const sharp = sharpenCut(middle, first, small.width, small.height);
-  if (isWanted && !isWanted(withoutCrumbs(sharp.map((one) => (one ? 255 : 0)), middle, 1), middle, near)) return null;
   const rough = new Uint8Array(size.width * size.height), step = part.width / middle.width;
   for (let y = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1) rough[y * size.width + x] = sharp[Math.min(middle.height - 1, Math.floor(y / step)) * middle.width + Math.min(middle.width - 1, Math.floor(x / step))] ? 255 : 0;
-  const line = grown(evened(alongEdge(picture, withoutCrumbs(rough, size, Math.max(1, step)), size, Math.max(2, Math.ceil(step * REACH)), near, step), size, Math.min(MOST_EVEN, Math.max(2, long * EVEN))), size, OUT), out = new Uint8Array(photo.width * photo.height);
+  const clean = withoutCrumbs(rough, size, Math.max(1, step));
+  // A piece on a thin neck is there or gone only now: on the copy the neck may hold that breaks here.
+  if (isWanted && !isWanted(Uint8Array.from({ length: middle.width * middle.height }, (_, p) => clean[Math.min(size.height - 1, Math.floor((Math.floor(p / middle.width) + 0.5) * step)) * size.width + Math.min(size.width - 1, Math.floor((p % middle.width + 0.5) * step))]!), middle, near)) return null;
+  const line = grown(evened(alongEdge(picture, clean, size, Math.max(2, Math.ceil(step * REACH)), near, step), size, Math.min(MOST_EVEN, Math.max(2, long * EVEN))), size, OUT), out = new Uint8Array(photo.width * photo.height);
   for (let y = 0; y < size.height; y += 1) out.set(line.subarray(y * size.width, (y + 1) * size.width), (y + near.top) * photo.width + near.left);
   return out;
 }

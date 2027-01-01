@@ -77,4 +77,12 @@ describe('what is found before anybody is asked', () => {
     // The box without its lid is four fifths of the box; the lid is new.
     expect([things.map(({ box }) => Math.round(box.bottom / 10)), calls]).toEqual([[59, 19], 1]);
   });
+
+  it('keeps a piece that hangs on by a neck so thin that it breaks only in full size', async () => {
+    const width = 1284, height = 1156, inArms = (x: number, y: number): boolean => x >= 304 && x < 980 && y >= 240 && y < 916 && (x < 546 || y >= 674), inNotch = (x: number, y: number): boolean => x >= 563 && x < 980 && y >= 240 && y < 657, inNeck = (x: number, y: number): boolean => x >= 545 && x < 564 && y >= 386 && y < 391;
+    const data = new Uint8ClampedArray(width * height * 4).fill(255), seen = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const is = inArms(x, y) || inNotch(x, y) || inNeck(x, y), p = y * width + x; if (is) seen[p] = 255; data.set((is ? [49, 18, 58] : [181, 163, 213]).map((one) => one + (x * 7 + y * 13) % 3), p * 4); }
+    const things = await findThings({ width, height, data }, () => Promise.resolve(seen), signal);
+    expect(things.map(({ box, partOf }) => [partOf, Math.round(box.left / 10), Math.round(box.bottom / 10)])).toEqual([[null, 30, 92], [1, 30, 92], [1, 56, 66]]);
+  });
 });
