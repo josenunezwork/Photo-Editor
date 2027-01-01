@@ -94,12 +94,24 @@ class Desk:
         self.is_open = False
         # What the tools found wrong in their own work, each with its cell (cg/selfcheck.py).
         self.steps = []
+        self.seconds, self.began, self.waited = None, time.perf_counter(), 0
         self.begin(0)
 
     def begin(self, cell):
         self.cell = cell
         self.views = 0
         self.said = {}
+
+    def start_clock(self, ms):
+        """How long this cell may work. As the app counts it: without the time that the app itself takes for a call."""
+        self.seconds, self.began, self.waited = ms / 1000 if ms else None, time.perf_counter(), 0
+
+    def worked(self):
+        return time.perf_counter() - self.began - self.waited
+
+    def is_speaking(self):
+        """Whether a message is on its way: whoever broke that off would leave the app with half of it."""
+        return self.pipe.lock._is_owned()
 
     def forget(self, cell):
         self.steps = [one for one in self.steps if one[0] < cell]
@@ -114,11 +126,18 @@ class Desk:
             call = self.calls
             told = [{'width': one.shape[1], 'height': one.shape[0], 'print': print_of(one)} for one in pictures]
             self.pipe.tell({'is': 'call', 'call': call, 'tool': tool, 'args': args, 'pictures': told})
-            message, blocks = self.pipe.hear()
+            message, blocks = self._heard()
             if message['is'] == 'send':
                 self.pipe.tell({'is': 'pictures', 'call': call}, *pictures)
-                message, blocks = self.pipe.hear()
+                message, blocks = self._heard()
             return message, blocks
+
+    def _heard(self):
+        since = time.perf_counter()
+        try:
+            return self.pipe.hear()
+        finally:
+            self.waited += time.perf_counter() - since
 
     def view(self, jpeg, facts):
         self.views += 1
@@ -211,6 +230,7 @@ def main():
         code, name = message['code'], f'<cell {message["cell"]}>'
         linecache.cache[name] = (len(code), None, code.splitlines(True), name)
         desk.begin(message['cell'])
+        desk.start_clock(message.get('ms'))
         os.chdir(work)
         seeds.begin(code)
         printed = Printed(pipe)

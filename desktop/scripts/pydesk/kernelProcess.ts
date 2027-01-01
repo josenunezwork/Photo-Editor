@@ -212,7 +212,7 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
         else throw new Error('The Python said something unknown.');
       };
       if (isOver) { leave(); return; }
-      tell({ is: 'cell', cell, code, ...(isStage ? { stage: true, once: isStage === 'once' } : {}) });
+      tell({ is: 'cell', cell, code, ms: limits.ms, ...(isStage ? { stage: true, once: isStage === 'once' } : {}) });
       clock.goOn();
     }),
   };
