@@ -1,7 +1,8 @@
 """What a careless mask leaves standing at its rim: the head above a body, the handle of a mug, the dark line where a thing stood. Whoever fills the place takes it for something that goes on
 behind the thing, and carries it on. So it is not shown to the network that fills (groundfill.py), and where it is the thing's own, it is told.
 
-It is looked for on a small copy. It lies at the rim, hardly has its like in the ground farther off, and ends near the thing. Boards, patterns, horizons and light go on, or come again elsewhere."""
+It is looked for on a small copy, by two signs, and ends near the thing by both. Either it lies at the rim and hardly has its like in the ground farther off: boards, patterns, horizons and light go on, or come
+again elsewhere. Or the thing itself runs on over the rim without an edge. It is the thing's own only where no outline lies between the two, for around a whole thing there is one."""
 from dataclasses import dataclass
 
 import cv2
@@ -19,8 +20,10 @@ ENDS, SAME, ELSEWHERE = 0.9, 3, 0.5
 photo, and so does what is larger than the place itself."""
 FLAT, CLOSE, PART = 4, 3, 0.25
 """A large piece would vouch for its own color as ground. So what runs on without an edge, in steps smaller than that, from so many cells off the rim on, and is a smaller share of all that lies around, does not count as ground."""
-OWN, LEAST = 14, 12
-"""It is the thing's own where right across the rim the thing has a color within so many steps, and it is told from so many cells on."""
+OUTLINE, WAY, FEW, LEAST = 16, 12, 10, 12
+"""No outline is in between where the color makes no larger step than that on the way in over the rim, so many cells long; on so many of a hundred ways that is enough. And it is told from so many cells on."""
+SMOOTH, MUCH = 3, 0.1
+"""The thing runs on over the rim where one area without an edge, in steps smaller than that, fills such a share of the place and goes on beside it."""
 GROUND, MOST = 100, 3000
 """With fewer cells of ground nothing can be said, and more than so many of it say no more."""
 
@@ -44,16 +47,26 @@ def _lab(colors):
     return cv2.cvtColor(np.clip(colors / 255, 0, 1).astype(np.float32), cv2.COLOR_RGB2LAB)
 
 
+def _areas(color, some, step):
+    """The areas of these cells in which the color runs on in steps smaller than that: how many, a number for each cell, 0 where there is an edge, and how far from the place each reaches."""
+    flat = some.copy()
+    for first, second in ((np.s_[:-1], np.s_[1:]), (np.s_[:, :-1], np.s_[:, 1:])):
+        runs_on = ((color[first] - color[second]) ** 2).sum(2) < step ** 2
+        flat[first] &= runs_on | ~some[second]
+        flat[second] &= runs_on | ~some[first]
+    return cv2.connectedComponents(flat.astype(np.uint8), connectivity=4)
+
+
+def _farthest(many, areas, away):
+    out = np.zeros(many)
+    np.maximum.at(out, areas.ravel(), away.ravel())
+    return out
+
+
 def _areas_at_the_rim(color, hole, away, cell):
     """The areas without an edge that come close to the rim, end near it, and are no large part of what lies around."""
-    flat = ~hole
-    for first, second in ((np.s_[:-1], np.s_[1:]), (np.s_[:, :-1], np.s_[:, 1:])):
-        runs_on = ((color[first] - color[second]) ** 2).sum(2) < FLAT ** 2
-        flat[first] &= runs_on | hole[second]
-        flat[second] &= runs_on | hole[first]
-    many, areas = cv2.connectedComponents(flat.astype(np.uint8), connectivity=4)
-    farthest, nearest = np.zeros(many), np.full(many, np.inf)
-    np.maximum.at(farthest, areas.ravel(), away.ravel())
+    many, areas = _areas(color, ~hole, FLAT)
+    farthest, nearest = _farthest(many, areas, away), np.full(many, np.inf)
     np.minimum.at(nearest, areas.ravel(), away.ravel())
     some = (nearest <= CLOSE * cell) & (farthest <= ENDS) & (np.bincount(areas.ravel(), minlength=many) < PART * np.count_nonzero(~hole))
     some[0] = False
@@ -69,14 +82,53 @@ def _photo_ends(shape, at_top, at_bottom, at_left, at_right):
     return out
 
 
-def _is_own(color, inner, at_rim):
-    """Whether the thing goes on over the rim there: in two cells or more it has the color of a cell of the thing at most two cells away."""
-    many = 0
-    for y, x in zip(*np.nonzero(at_rim)):
-        near = np.s_[max(0, y - 2):y + 3, max(0, x - 2):x + 3]
-        some = color[near][inner[near]]
-        many += len(some) > 0 and ((some - color[y, x]) ** 2).sum(1).min() < OWN ** 2
-    return many >= 2
+def _is_own(color, hole, on):
+    """Whether the thing goes on over the rim into that piece, with no outline in between."""
+    deep = cv2.distanceTransform(hole.astype(np.uint8), cv2.DIST_L2, 5)
+    at = np.stack(np.nonzero(hole & (deep <= 1.5) & (cv2.dilate(on.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)))
+    inwards = np.stack(np.gradient(cv2.GaussianBlur(deep, (0, 0), 2)))[:, *at]
+    way = at + inwards / (np.hypot(*inwards) + 1e-9) * np.arange(-2, WAY + 1)[:, None, None]
+    ys, xs = (np.clip(np.rint(way[:, side]).astype(int), 0, hole.shape[side] - 1) for side in (0, 1))
+    steps = np.sqrt((np.diff(color[ys, xs], axis=0) ** 2).sum(-1)).max(0)
+    return steps.size > 0 and np.percentile(steps, FEW) <= OUTLINE
+
+
+def _runs_on_over_the_rim(color, hole, away, edge, cell):
+    """Each part of the thing that goes on over the rim without an edge and ends near it. Where more of its color lies elsewhere it is a brick or a board that a wide mask cut."""
+    many, areas = _areas(color, np.ones_like(hole), SMOOTH)
+    inner, outer, all_ = np.bincount(areas[hole], minlength=many), np.bincount(areas[~hole], minlength=many), np.count_nonzero(hole)
+    is_cut = (inner >= MUCH * all_) & (outer >= LEAST) & (outer <= all_) & (_farthest(many, areas, away) <= ENDS)
+    is_cut[0] = False
+    is_cut[areas[edge & ~hole]] = False
+    for one in np.flatnonzero(is_cut):
+        its = (areas == one) & ~hole
+        # With its own outline, which is an edge.
+        on = cv2.dilate(its.astype(np.uint8), np.ones((5, 5), np.uint8)).view(bool) & ~hole
+        if cKDTree(color[~hole & ~on & (away > 2 * cell)]).query_ball_point(color[its], SAME, return_length=True).mean() < outer[one]:
+            yield on
+
+
+def _foreign(color, hole, away, edge, cell):
+    """Each piece at the rim that is foreign to the ground, and whether it is the thing's own."""
+    far, near = color[(away > FAR) & ~_areas_at_the_rim(color, hole, away, cell)], away <= 1
+    if len(far) < 2 * GROUND:
+        return
+    far, foreign = far[::max(1, len(far) // MOST)], np.zeros_like(hole)
+    foreign[near] = cKDTree(far).query_ball_point(color[near], LIKE, return_length=True) < RARE * len(far)
+    beside = foreign & ~hole
+    at_rim = beside & (away <= 1.5 * cell)
+    _, pieces = cv2.connectedComponents(beside.astype(np.uint8), connectivity=8)
+    names = np.unique(pieces[at_rim])
+    ground = color[~hole & ~np.isin(pieces, names) & (away > 2 * cell)]
+    if not len(names) or len(ground) < GROUND:
+        return
+    ground = cKDTree(ground)
+    for name in names:
+        on = pieces == name
+        if away[on].max() > ENDS or (on & edge).any() or np.count_nonzero(on) > np.count_nonzero(hole):
+            continue
+        if np.isfinite(ground.query(color[on], distance_upper_bound=SAME)[0]).mean() < ELSEWHERE:
+            yield on, np.count_nonzero(on) >= LEAST and _is_own(color, hole, on)
 
 
 def find(img, place):
@@ -94,28 +146,11 @@ def find(img, place):
     cell = by / long
     hole, away = share < 0.5, cv2.distanceTransform((share > 1 - 1e-4).astype(np.uint8), cv2.DIST_L2, 5) * cell
     color = np.where(hole[..., None], _lab(smaller(img, ~place, at, size)[0]), _lab(outside))
-    far, near = color[(away > FAR) & ~_areas_at_the_rim(color, hole, away, cell)], away <= 1
-    if len(far) < 2 * GROUND:
-        return None
-    far, foreign = far[::max(1, len(far) // MOST)], np.zeros_like(hole)
-    foreign[near] = cKDTree(far).query_ball_point(color[near], LIKE, return_length=True) < RARE * len(far)
-    beside = foreign & ~hole
-    at_rim = beside & (away <= 1.5 * cell)
-    _, pieces = cv2.connectedComponents(beside.astype(np.uint8), connectivity=8)
-    names = np.unique(pieces[at_rim])
-    ground = color[~hole & ~np.isin(pieces, names) & (away > 2 * cell)]
-    if not len(names) or len(ground) < GROUND:
-        return None
-    ground, aside, largest, box = cKDTree(ground), np.zeros_like(hole), LEAST - 1, None
     edge = _photo_ends(hole.shape, top == 0, top + at[2] == img.shape[0], left == 0, left + at[3] == img.shape[1])
-    for name in names:
-        on = pieces == name
-        if away[on].max() > ENDS or (on & edge).any() or np.count_nonzero(on) > np.count_nonzero(hole):
-            continue
-        if np.isfinite(ground.query(color[on], distance_upper_bound=SAME)[0]).mean() >= ELSEWHERE:
-            continue
+    aside, largest, box = np.zeros_like(hole), 0, None
+    for on, is_own in (*((on, True) for on in _runs_on_over_the_rim(color, hole, away, edge, cell)), *_foreign(color, hole, away, edge, cell)):
         aside |= on
-        if np.count_nonzero(on) > largest and _is_own(color, foreign & hole, on & at_rim):
+        if is_own and np.count_nonzero(on) > largest:
             ys, xs = np.nonzero(on)
             largest, box = len(ys), tuple(int(round(cell * by + home)) for cell, home in ((xs.min(), left), (ys.min(), top), (xs.max() + 1, left), (ys.max() + 1, top)))
     if not aside.any():

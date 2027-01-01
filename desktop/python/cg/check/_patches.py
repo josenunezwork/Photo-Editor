@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from ._pixels import LINEAR, LOG, Parts, block_means, block_sums, colors_differ, nearest_set, oklab, rounded
+from ._pixels import LINEAR, LOG, Parts, block_means, block_sums, box_of, colors_differ, cover_of, nearest_set, oklab, rounded
 
 PLACES, CELLS, AROUND = 160, 72, 0.5
 LEAST, MOST = 10, 4
@@ -198,33 +198,61 @@ def _broken_at(before, after, place, near, differs):
 LOOK_CELLS, LOOK_ROOM, STEP = 120, 0.18, 2
 LOOK_SOFT, CALM, HOLLOW, FEW, SHARES = 0.5, 0.002, 0.03, 80, (0.5, 0.8)
 RIM_DARKER, OVER, THING, STRAYS, HUE = 0.012, 3, 0.12, 3, 0.02
+COARSE = 4
+"""In cells of so many pixels the grain of a photo is gone."""
+
+
+def _cross(of):
+    """Each cell and the four beside it, so many cells away."""
+    return of[STEP:-STEP, STEP:-STEP], of[STEP:-STEP, :-2 * STEP], of[STEP:-STEP, 2 * STEP:], of[:-2 * STEP, STEP:-STEP], of[2 * STEP:, STEP:-STEP]
+
+
+def _all_of_cross(of):
+    out = np.zeros(of.shape, bool)
+    out[STEP:-STEP, STEP:-STEP] = np.logical_and.reduce(_cross(of))
+    return out
+
+
+def _cells(img, cover, box, least=1):
+    """The part of the picture around the place, its cells in Oklab, how much of each is covered, how far its light differs from that beside it, and how many pixels, `least` or more, a cell is long. None where there are too few."""
+    height, width = img.shape[:2]
+    room = math.ceil(max(box[2] - box[0], box[3] - box[1]) * LOOK_ROOM) + 4 * least
+    left, top, right, bottom = max(0, box[0] - room), max(0, box[1] - room), min(width, box[2] + room), min(height, box[3] + room)
+    by = max(least, math.ceil(max(right - left, bottom - top) / LOOK_CELLS))
+    w, h = (right - left) // by, (bottom - top) // by
+    if w <= 2 * STEP or h <= 2 * STEP:
+        return None
+    part = np.s_[top:top + h * by, left:left + w * by]
+    means = block_means(img[part], by, LINEAR)
+    lab = oklab(means[..., 0], means[..., 1], means[..., 2]).astype(np.float32).astype(np.float64)
+    mid, *beside = _cross(lab[..., 0])
+    rough = np.zeros((h, w), np.float32)
+    rough[STEP:-STEP, STEP:-STEP] = np.abs(mid - sum(beside) / 4)
+    return part, lab, (block_sums(cover[part], by) / (by * by) / 255).astype(np.float32), rough, by
+
+
+def is_calm(img, mask):
+    """Whether the ground around the place has so little pattern that its light alone is enough there."""
+    cover = cover_of(mask, img)
+    box = box_of(cover)
+    cells = box and _cells(img, cover, box, COARSE)
+    if not cells:
+        return False
+    _, _, much, rough, _ = cells
+    around = np.sort(rough[_all_of_cross(much < 0.02)])
+    return around.size > 0 and float(around[math.floor(around.size * SHARES[0])]) < CALM
 
 
 def place_look(before, after, cover, box, kept):
     """Of the ground's own pattern: how much the place has, how strong it is in the ground, and along how much of its rim the place breaks off dark."""
-    height, width = before.shape[:2]
-    room = math.ceil(max(box[2] - box[0], box[3] - box[1]) * LOOK_ROOM) + 4
-    left, top, right, bottom = max(0, box[0] - room), max(0, box[1] - room), min(width, box[2] + room), min(height, box[3] + room)
-    by = max(1, math.ceil(max(right - left, bottom - top) / LOOK_CELLS))
-    w, h = (right - left) // by, (bottom - top) // by
-    part = np.s_[top:top + h * by, left:left + w * by]
-    means = block_means(after[part], by, LINEAR)
-    lab = oklab(means[..., 0], means[..., 1], means[..., 2]).astype(np.float32).astype(np.float64)
-    light = lab[..., 0]
-    much = (block_sums(cover[part], by) / (by * by) / 255).astype(np.float32)
+    cells = _cells(after, cover, box)
+    if not cells:
+        return None
+    part, lab, much, rough, by = cells
+    h, w = much.shape
     changed = (block_sums(colors_differ(before[part].copy(), after[part].copy()), by) / (by * by)).astype(np.float32)
     stays = block_sums(kept[part] > 0, by) > 0 if kept is not None else np.zeros((h, w), bool)
-
-    def cross(of):
-        return of[STEP:-STEP, STEP:-STEP], of[STEP:-STEP, :-2 * STEP], of[STEP:-STEP, 2 * STEP:], of[:-2 * STEP, STEP:-STEP], of[2 * STEP:, STEP:-STEP]
-    if w <= 2 * STEP or h <= 2 * STEP:
-        return None
-    mid, *beside = cross(light)
-    rough = np.zeros((h, w), np.float32)
-    rough[STEP:-STEP, STEP:-STEP] = np.abs(mid - sum(beside) / 4)
-    inner, ground = np.zeros((h, w), bool), np.zeros((h, w), bool)
-    inner[STEP:-STEP, STEP:-STEP] = np.logical_and.reduce(cross(much > 0.5))
-    ground[STEP:-STEP, STEP:-STEP] = np.logical_and.reduce(cross((much < 0.02) & ~stays & (changed < 0.2)))
+    inner, ground = _all_of_cross(much > 0.5), _all_of_cross((much < 0.02) & ~stays & (changed < 0.2))
     if np.count_nonzero(inner) < FEW or not ground.any():
         return None
     dx, dy, _ = nearest_set(ground)

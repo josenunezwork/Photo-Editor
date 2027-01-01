@@ -4,11 +4,12 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from .. import shades
-from . import _fill, _rest
+from .. import left_over, shades
+from . import _fill, _patches, _rest
 from ._pixels import box_of, cover_of, up_to_1
 from ._result import Fault, at, result
 from ._seams import Rim, line_along, repeated, step_along
+from ._surface import inside
 
 ROOM, LONG = 1.15, 1000
 """The ground is looked at so far around the place, in lengths of it, on a copy whose long side is so many pixels."""
@@ -55,6 +56,12 @@ def _near(before, after, cover):
     return _Near(before, after, mask, cv2.dilate((mask > SOME).astype(np.uint8), np.ones((2 * more + 1, 2 * more + 1), np.uint8)), left, top, left + wide == cover.shape[1], top + high == cover.shape[0], by)
 
 
+def is_calm(img, mask):
+    """Whether the ground around a place has hardly any pattern, as a wall or paper: the grain of the photo is none. False where no ground is to be seen."""
+    near = _near(img, img, cover_of(mask, img))
+    return bool(near and _patches.is_calm(near.before, near.mask))
+
+
 def _left_standing(before, after, cover):
     """The box of pixels that were to go and are still those of the photo, where they stand out of what lies around them now; None where there are none."""
     same = ((cover > 127) & (after[..., :3] == before[..., :3]).all(axis=-1)).astype(np.uint8)
@@ -68,6 +75,24 @@ def _left_standing(before, after, cover):
         return None
     x0, y0, x1, y1 = box_of(stands)
     return left + x0, top + y0, left + x1, top + y1
+
+
+def _left_out(near, stays):
+    """The box of a piece of the thing that its mask left out and that stands there still, or None. `stays`: how far what was to stay covers each pixel of the picture, or None; that is no such piece."""
+    try:
+        found = left_over.find(near.before, near.rim > 0)
+    except RuntimeError:
+        # Nobody sees what lies under see-through ground, so nothing is said of it.
+        return None
+    if not found or not found.box:
+        return None
+    x0, y0, x1, y1 = found.box
+    part = np.s_[y0:y1, x0:x1]
+    is_gone = cv2.absdiff(near.after[part], near.before[part])[..., :3].max(axis=-1) > 2
+    if stays is not None:
+        left, top, right, bottom = near.own(found.box)
+        is_gone |= cv2.resize(stays[top:bottom, left:right], (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA) > 127
+    return None if is_gone[found.aside[part]].mean() > 0.5 else found.box
 
 
 def _ending_edges(near):
@@ -120,7 +145,10 @@ def rest(before, after, mask, kept=None):
     left = _left_standing(before, after, cover if kept is None else np.where(cover_of(kept, before, 'kept') > 127, 0, cover).astype(np.uint8))
     if left:
         faults.append(Fault('left over', f'A piece of it still stands{at(left)}, as a line or some specks: fill that place again, a little wider.', left))
-    still = shades.standing(near.after, near.mask, near.before)
+    still, out = shades.standing(near.after, near.mask, near.before), _left_out(near, None if kept is None else cover_of(kept, before, 'kept'))
+    # What is known for a shadow is no piece of the thing besides.
+    if out and not (still and inside(out, still) > 0.5):
+        faults.append(Fault('left out', left_over.said(near.own(out)), near.own(out)))
     if still:
         faults.append(Fault('shadow', f'Its shadow still stands{at(near.own(still))}: mark it, too, and nothing else that stands there.', near.own(still)))
     return result([*own.faults, *faults], own.why, own.numbers)

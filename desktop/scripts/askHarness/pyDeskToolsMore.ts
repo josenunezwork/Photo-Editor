@@ -14,7 +14,8 @@ import { LOOKS } from '@/lib/automation/programBox/pixelKit/pixelLooks';
 import { ToldFailure, type DeskPicture, type NamedCall, type NamedTool } from '../pydesk/deskToolsPort';
 import { isRecord } from '../pydesk/frames';
 import { largeFillHere, type DeskLargeFill } from './deskLargeFill';
-import { clearTool } from './pyDeskFill';
+import { drawTool } from './pyDeskDraw';
+import { clearTool, judgeTool } from './pyDeskFill';
 import type { DeskLetters } from './pyDeskLetters';
 import { areaOf, asPicture, bytesOf, isMaskOf, maskIn, type Size } from './pyDeskPictures';
 
@@ -171,4 +172,4 @@ const docTool: NamedTool = ({ groups, height, layers, width }, [packed, ...more]
   };
 };
 
-export const moreTools = (letters: DeskLetters, large: DeskLargeFill = largeFillHere): Readonly<Record<string, NamedTool>> => ({ recolor: recolorTool, match: matchTool, relight: relightTool, shadow: shadowTool, clear: clearTool(large), text: textTool(letters), doc: docTool });
+export const moreTools = (letters: DeskLetters, large: DeskLargeFill = largeFillHere): Readonly<Record<string, NamedTool>> => ({ recolor: recolorTool, match: matchTool, relight: relightTool, shadow: shadowTool, clear: clearTool(large), draw: drawTool(large), judge: judgeTool, text: textTool(letters), doc: docTool });

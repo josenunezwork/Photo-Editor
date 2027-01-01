@@ -51,16 +51,23 @@ function markOn({ height, width }: Pixels, { data: cover, height: high, width: w
   for (let p = 0; p < cover.length; p += 1) if (cover[p]! >= GOES) own[Math.min(height - 1, Math.floor((Math.floor(p / wide) + 0.5) * height / high)) * width + Math.min(width - 1, Math.floor((p % wide + 0.5) * width / wide))] = 1;
   return Uint8Array.from(stepsToValue(own, 1, width, height, more + 1), (steps) => Number(steps <= more));
 }
+/** What speaks against a picture of that photo with the place filled, by the look that the chain has at its own fillings. */
+function speaksAgainst(photo: Pixels, small: Pixels, place: Uint8Array, made: Pixels): { readonly against: Against | null; readonly isFaulty: boolean; readonly rough: number } {
+  const view = scaled(made, PLAN), stays = new Uint8Array(place.length), { faults: [fault], rough } = judged(small, [{ view, place }], stays)[0]!;
+  if (!fault) return { against: isGuess(view, place, stays) ? GUESSED : null, isFaulty: false, rough };
+  const by = photo.width / small.width, [left, top, right, bottom] = fault.at;
+  return { against: placed(SAYS[fault.what], { left: left * by, top: top * by, right: right * by, bottom: bottom * by }), isFaulty: true, rough };
+}
 async function asMarked(photo: Pixels, what: Mask, fill: Fill, signal: AbortSignal): Promise<Filled | null> {
-  const goes = markOn(photo, what), none = new Uint8Array(goes.length), small = scaled(photo, PLAN), place = small.width === photo.width ? goes : markOn(small, what), stays = new Uint8Array(place.length);
+  const goes = markOn(photo, what), none = new Uint8Array(goes.length), small = scaled(photo, PLAN), place = small.width === photo.width ? goes : markOn(small, what);
   if (goes.reduce((sum, is) => sum + is, 0) > MOST * goes.length) return null;
   let least: (Filled & { readonly rough: number }) | null = null;
   for (const isApart of [true, false]) {
     const done = await filledIn(photo, photo, goes, none, { isLit: false, isApart, isExact: true, way: 'foot' }, fill, signal, none);
     if (!done || done === 'same') continue;
-    const view = scaled(done.picture, PLAN), { faults: [fault], rough } = judged(small, [{ view, place }], stays)[0]!;
-    if (!fault) return { made: done.picture, against: isGuess(view, place, stays) ? GUESSED : null };
-    if (!least || rough < least.rough) { const by = photo.width / small.width, [left, top, right, bottom] = fault.at; least = { made: done.picture, rough, against: placed(SAYS[fault.what], { left: left * by, top: top * by, right: right * by, bottom: bottom * by }) }; }
+    const { against, isFaulty, rough } = speaksAgainst(photo, small, place, done.picture);
+    if (!isFaulty) return { made: done.picture, against };
+    if (!least || rough < least.rough) least = { made: done.picture, rough, against };
     if (!done.isParted) break;
   }
   return least;
@@ -74,6 +81,19 @@ function inItsLight(of: Picture, what: Mask): Filled {
   const made = clearCover(of, what.data, what.box, null, false), look = placeLook(of, made, what.data, what.box);
   return { made: made as Pixels, against: standingSignsOf(made).length || !look || look.ground > CALM ? ONLY_LIGHT : null };
 }
+
+/** What the chain's own judge says of a picture that somebody else filled there, as `against` above. */
+export const judgeTool: NamedTool = (args, [photo, mask, made, ...more]) => {
+  if (!photo || !isMaskOf(mask, photo) || !made || made.width !== photo.width || made.height !== photo.height || more.length || Object.keys(args).length) return null;
+  return {
+    args: { made: MADE },
+    make: ([own, cover, filled]) => {
+      const of = asPicture(own!) as Pixels, small = scaled(of, PLAN), place = markOn(small, maskIn(asPicture(own!), cover!));
+      return Promise.resolve({ value: { against: speaksAgainst(of, small, place, asPicture(filled!) as Pixels).against }, blocks: [] });
+    },
+    sizes: () => [],
+  };
+};
 
 const WAYS = ['even', 'around', 'light', 'exact'] as const;
 export const clearTool = (large: DeskLargeFill): NamedTool => ({ way }, [photo, mask, ...more]) => {

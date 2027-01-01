@@ -5,8 +5,9 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from . import edges, selfcheck, shades
+from . import edges, groundfill, left_over, selfcheck, shades
 from .asked import asked, made, packed, picture_of
+from .check._cleared import is_calm
 from .pictures import mask as held
 from .pictures import picture
 from .told import WrongCall, told
@@ -45,6 +46,7 @@ _FROM = 'Where .ok is False the place shows.'
 SHOWS = _FROM + ' '.join(clear.__doc__.split()).partition(_FROM)[2]
 """What is printed is said in the very words of the help."""
 AROUND, LIGHT = 'The ground there is not even: it goes on out of what lies around the place.', 'Only the light of the ground was laid there.'
+DREW = 'The ground there is not even: the fill model of the app drew how it goes on.'
 WITH_SHADOW = 'The soft shadow around it got its light back.'
 HINTS = {'lacking': 'With the larger fill of the app such ground often comes out better: `npm run desk:models` brings it to this Mac.',
          'stuck': 'The larger fill of the app is on this Mac but did not run: `npm run desk:models` looks after it.', 'here': ''}
@@ -62,16 +64,19 @@ class _Try:
 
 
 class _Place:
-    """A thing in its photo, and the ways to fill its place. Each way is a whole fill, so the next one is begun only where the one before shows."""
+    """A thing in its photo, and the ways to fill its place. Each way is a whole fill, so the next one is begun only where the one before shows.
+    Right after the first that shows, the fill model of the app draws the place by itself, and the better of these two stands. On plain ground it is not asked: there it draws the shadow beside a thing on into its place."""
 
     def __init__(self, img, mask):
         self.img, self.mask, self.tries, self.began = img, mask, [], time.monotonic()
         self.rim = cv2.dilate((mask > SOME).astype(np.uint8), np.ones((2 * RIM + 1, 2 * RIM + 1), np.uint8)) > 0
+        self.ground = img
+        """The photo, with its light where a soft shadow beside the thing was believed."""
 
     def cleared(self, with_shadow):
         for way in self._ways() if with_shadow else self._as_marked():
             self.tries += [way] if way else []
-            if way and not way.doubts or self.tries and time.monotonic() - self.began > ENOUGH:
+            if way and (not way.doubts or len(self.tries) == 1 and self._is_drawn()) or self.tries and time.monotonic() - self.began > ENOUGH:
                 break
         # Of several that show the one that shows least, and the first of two that are as good.
         return min(self.tries, key=lambda one: one.weight)
@@ -82,14 +87,17 @@ class _Place:
         even = self._filled('even', self.img)
         if even:
             # Its way with a soft shadow goes over the ground beside anything, a flat mark, too.
-            yield self._seen(even[0] if self._is_lit_beside(even[0]) else self._cut_to_rim(even[0], self.img), even[1], '')
+            if self._is_lit_beside(even[0]):
+                self.ground = np.where(self.rim[..., None], self.img, even[0])
+            yield self._seen(self._cut_to_rim(even[0], self.ground), even[1], '')
             return
         around = self._filled('around', self.img)
         if around and shades.was_missing(self.img, around[0], self.mask):
             lit = self._only_beside(around[0])
-            yield self._seen(lit, around[1], f'{AROUND} {WITH_SHADOW}')
             # Filled as it is marked it would be filled out of its shadow.
-            exact = self._filled('exact', np.where(self.rim[..., None], self.img, lit))
+            self.ground = np.where(self.rim[..., None], self.img, lit)
+            yield self._seen(lit, around[1], f'{AROUND} {WITH_SHADOW}')
+            exact = self._filled('exact', self.ground)
             yield exact and self._seen(*exact, f'{AROUND} {WITH_SHADOW}')
             return
         if around:
@@ -101,6 +109,21 @@ class _Place:
         yield self._seen(*self._filled('light', self.img), LIGHT)
         exact = self._filled('exact', self.img)
         yield exact and self._seen(*exact, AROUND)
+
+    def _is_drawn(self):
+        """Whether the fill model of the app drew the place by itself (groundfill.py). That is a try like the first one, and goes through the same looks."""
+        made = None if is_calm(self.img, self.mask) else groundfill.filled(self.ground, self.mask)
+        if not made:
+            return False
+        value, _ = asked('judge', {}, [self.ground, packed(self.mask, self.mask.shape), made.out])
+        # Of two that show as much it is nearer to the ground that lay there, so it comes first.
+        self.tries.insert(0, self._seen(made.out, {**value, 'larger': 'here'}, DREW if self.ground is self.img else f'{DREW} {WITH_SHADOW}'))
+        if made.left:
+            # It stands beside the mask whichever filling is taken, so it speaks against both.
+            for one in self.tries:
+                if not any(doubt.why.startswith(left_over.STANDS) for doubt in one.doubts):
+                    one.doubts, one.weight = [selfcheck.Doubt('rest', left_over.said(made.left), made.left, {}), *one.doubts], one.weight + 1
+        return True
 
     def _filled(self, way, img):
         """What the app makes of it in one of its ways (pyDeskFill.ts), or None where that way is none here."""

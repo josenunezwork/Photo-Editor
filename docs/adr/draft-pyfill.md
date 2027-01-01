@@ -9,12 +9,12 @@ Decided by the lane that built it, 31 December 2026, by rules that were written 
 - `groundfill.filled(img, mask)` (`desktop/python/cg/groundfill.py`) gives the picture with the place of the mask, and four pixels around it, filled. The app's large fill model (Big LaMa, [ADR 2151](2151-draft-adr-u5-lamaapp-a-larger-fill-model-runs-on-the.md))
   draws the place in views of 512 pixels; where a view had to be made smaller, the photo's own grain from beside the place is laid over it. A long thin place is walked along.
   That is the way of the app's own large fill (`src/lib/fill/largeFill.ts`, `photoGrain.ts`), written with numpy and OpenCV.
-- `cg.clear` asks it right after the first of its other ways that shows a doubt. What it draws goes through the same looks: the checks of `cg.check`, and the app's own judge of fillings (the tool `judge`). Where both show a doubt the
-  one with the smaller doubt stands, and the doubt is told. Where there is no such model, the other ways follow as before.
+- `cg.clear` asks it right after the first of its other ways that shows a doubt, and only where the ground around the place has a pattern. What it draws goes through the same looks: the checks of `cg.check`, and the app's own judge of
+  fillings (the tool `judge`). Where both show a doubt the one with the smaller doubt stands, the model's where both are as large, and the doubt is told. Where there is no such model, the other ways follow as before.
 - It is given the photo itself, never a picture that was filled before.
 - A careless mask leaves a piece of its thing standing, and the model draws that on into the place: the foot of a vase becomes a bowl. So what stands at the rim is looked for in two ways, and is not shown to the model. `cg/left_over.py`
-  goes by color and needs no model; `cg/carried_on.py` is the app's own guard (`src/lib/fill/leftOver.ts`) with the same numbers, and asks the model twice. Where such a piece is found, `.ok` is False with its place, whichever filling
-  stands. The first of the two is part of `cg.check.rest`, so a program that fills by itself is told, too.
+  goes by color and needs no model: a color that the ground does not have, or the thing itself running on over the rim without an edge. `cg/carried_on.py` is the app's own guard (`src/lib/fill/leftOver.ts`) with the same numbers, and
+  asks the model twice. Where such a piece is found, `.ok` is False with its place, whichever filling stands. The first of the two is part of `cg.check.rest`, so a program that fills by itself is told, too.
 - A photo is worked on in strips of rows. What a place will take is reckoned from its size before anything begins: past 4 GB for the whole program, or where the Mac has no memory to spare, there is no such filling.
 - The model runs outside of the desk's lock. Python asks for each view by the tool `draw` (`desktop/scripts/askHarness/pyDeskDraw.ts`), which takes any `PlaceDrawer`. The locked Python gets no new right.
 - It gives None, and the other filling stands, where this Mac has no such model or too little memory, where a view does not come within 20 seconds or the place would need more time than that, where what it drew does not even have the
