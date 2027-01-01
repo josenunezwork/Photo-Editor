@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import type { Layer, LayerMaskData, PixelData, Psd } from 'ag-psd';
 
-import { NotForPerson, writeBytes } from './anewPicture';
+import { NotForPerson, writeBytes, WRITERS } from './anewPicture';
 
 /** Of a layer all that is seen of it and that a person can change. Not here: smart objects, which hold a file of their own, artboards, and what the reader only carries along. */
 const KEPT = ['name', 'nameSource', 'id', 'left', 'top', 'right', 'bottom', 'opacity', 'fillOpacity', 'blendMode', 'hidden', 'clipping', 'opened', 'transparencyProtected', 'protected', 'layerColor', 'knockout', 'blendClippendElements', 'blendInteriorElements',
@@ -29,7 +29,7 @@ export function writeLayeredAnew(path: string, isLarge: boolean, signal?: AbortS
   return mine;
 }
 async function writeOne(path: string, isLarge: boolean): Promise<readonly string[]> {
-  const { initializeCanvas, readPsd, writePsdUint8Array } = await import('ag-psd');
+  const { initializeCanvas, readPsd, writePsdUint8Array } = await WRITERS.layered();
   initializeCanvas(() => { throw new Error('There is no canvas here.'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4), colorSpace: 'srgb' }) as ImageData);
   let file: Psd;
   try { file = readPsd(await readFile(path), { useImageData: true, skipThumbnail: true, skipLinkedFilesData: true }); } catch (error) { throw new NotForPerson(`the app cannot read it as a layered file: ${error instanceof Error ? error.message : String(error)}`); }

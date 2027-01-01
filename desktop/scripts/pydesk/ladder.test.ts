@@ -39,7 +39,7 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
   const cupIn = (said: readonly Said[], nth: number): number => { const at = said.findIndex((one) => typeof one === 'string' && one.startsWith(`RESULT ${nth}, `)), first = said.slice(at).find((one) => typeof one !== 'string')!, { data } = loadHandImage((first as { jpeg: string }).jpeg).photo; let white = 0; for (let p = 0; p < data.length; p += 4) if (data[p]! > 240 && data[p + 1]! > 240 && data[p + 2]! > 240) white += 1; return white; };
   const seesMore = ({ said }: Question): string => { const [one, two] = [cupIn(said, 1), cupIn(said, 2)]; return JSON.stringify({ why: 'More of the cup is there.', better: Math.abs(one - two) < 20 ? 0 : one > two ? 1 : 2 }); };
   const PROGRAMS: Readonly<Record<Rung, Answer>> = { haiku: block(paints(90)), sonnet: block(paints(60)), opus: block(paints(30)) };
-  const climb = async ({ looks = () => FINE, lost = {}, programs = {}, crash, photo = 'cup.png', picks = seesMore, ...more }: { readonly picks?: (question: Question) => Answer; readonly photo?: string; readonly programs?: Partial<Record<Rung, Answer>>; readonly crash?: string; readonly looks?: (picturesOf: Rung) => Answer; readonly lost?: Partial<Record<Rung | 'eye', string>> } & Partial<Pick<LadderAsk, 'looker' | 'signal' | 'start'>>) => {
+  const climb = async ({ looks = () => FINE, lost = {}, programs = {}, crash, photo = 'cup.png', picks = seesMore, ...more }: { readonly picks?: (question: Question) => Answer; readonly photo?: string; readonly programs?: Partial<Record<Rung, Answer>>; readonly crash?: string; readonly looks?: (picturesOf: Rung) => Answer; readonly lost?: Partial<Record<Rung | 'eye', string>> } & Partial<Pick<LadderAsk, 'looker' | 'planUsd' | 'signal' | 'start'>>) => {
     const asked: Told[] = [], folder = mkdtempSync(join(home, 'request-')), counts = { cuts: 0, closed: 0 };
     let writing: Rung = 'haiku';
     const cup = photo === 'cup.png' ? [0, 0, 60, 78] : [30, 15, 90, 65];
@@ -191,8 +191,22 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
     // No time is left to compare two that are there.
     const over = new AbortController(), both = await climb({ looks: () => seen({}), signal: over.signal, programs: { opus: hangs(() => { over.abort(new DOMException('over', 'TimeoutError')); }) } });
     expect([both.ladder.from, both.ladder.chosen!.by, compared(both), both.end.doubts.slice(1)]).toEqual(['sonnet', 'later', [], ['Of the results of Haiku and Sonnet nobody knows which is better, and that of Sonnet was taken. The time was over before anybody could compare them.', 'Opus was asked after that. The time was over before it had ended.']]);
-    // The person's own Stop ends all.
-    await expect(climb({ looks: () => seen({}), signal: stop.signal, programs: { sonnet: hangs(() => { stop.abort(new Error('Stopped.')); }) } })).rejects.toThrow('Stopped.');
+  });
+
+  it('hands over what there is at the person’s Stop, too, and asks no larger model after it', async () => {
+    const at = (stop: AbortController) => (signal: AbortSignal): Promise<string> => new Promise((_, no) => { signal.addEventListener('abort', () => { no(signal.reason as Error); }); setTimeout(() => { stop.abort(new Error('Stopped.')); }, 50); });
+    const [one, two, three] = [new AbortController(), new AbortController(), new AbortController()], later = await climb({ looks: () => seen({}), signal: one.signal, programs: { sonnet: at(one) } });
+    expect([later.ups, later.ladder.from, later.end.files.length, later.end.doubts]).toEqual([[['haiku', 'in doubt', ['look']], ['sonnet', 'broke off', null]], 'haiku', 1, ['The red is pale.', 'Sonnet was asked after that. It was stopped before it had ended.']]);
+    // Code has found something against it, which would go to the next model.
+    const first = await climb({ looks: () => at(two), signal: two.signal, programs: { haiku: block("cg.finish(cg.open('cup.png'))") } });
+    expect([first.ups, first.end.isCutOff, first.end.doubts.at(-1), first.asked.map(({ by }) => by)]).toEqual([[['haiku', 'in doubt', null]], true, 'It was stopped before anybody had finished checking it.', ['haiku', 'sonnet', 'sonnet']]);
+    // Between two steps: what the plan has cost is read once before the first, and at the beginning and the end of each.
+    const four = new AbortController();
+    let reads = 0;
+    const between = await climb({ looks: () => seen({}), signal: four.signal, planUsd: () => { if ((reads += 1) === 3) four.abort(new Error('Stopped.')); return 0; } });
+    expect([between.ups, between.end.doubts]).toEqual([[['haiku', 'in doubt', null]], ['The red is pale.', 'It was stopped before a larger model was asked.']]);
+    const both = await climb({ looks: () => seen({}), signal: three.signal, programs: { opus: 'I cannot.' }, picks: () => at(three) });
+    expect([both.ladder.from, both.end.doubts[1]]).toEqual(['sonnet', 'Of the results of Haiku and Sonnet nobody knows which is better, and that of Sonnet was taken. It was stopped before they were compared.']);
   });
 
   it('closes its tools where it is stopped while it still asks whether the wish is hard', async () => {

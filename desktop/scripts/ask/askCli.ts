@@ -12,6 +12,7 @@
  */
 import { deskToolsName } from '../askHarness/pyDeskToolsName';
 import { lateTools } from '../pydesk/deskToolsPort';
+import { oncePressed } from './askHands';
 import { takeKey } from './askKey';
 import { forTerminal, rowText } from './askPlain';
 import { askedIn, helpText, Sentence } from './askWords';
@@ -28,7 +29,9 @@ try {
   if (asked.is === 'help') console.log(helpText());
   else if (asked.is === 'way') (await import('./askHere')).tellWay(asked.save, key, say);
   else {
-    process.once('SIGINT', () => { halt.abort(new Error('Stopped.')); });
+    const stop = (): void => { halt.abort(new Error('Stopped.')); };
+    // The other words still end at the second signal of one press, before they can say what is kept.
+    if (asked.is === 'python' || asked.is === 'program') process.on('SIGINT', oncePressed(stop, () => { process.exit(130); })); else process.once('SIGINT', stop);
     // Whoever writes a program runs this many times, so it loads only what that needs, and the app's tools at the first call that nothing kept answers.
     const { check, left } = asked.is === 'program'
       ? await (await import('./askProgram')).askProgram(asked, { ...hands, deskTools: (masks) => lateTools(deskToolsName(), async () => (await import('../askHarness/pyDeskTools')).deskTools(masks, await (await import('../askHarness/shellModels')).finderByWordsHere())) })
