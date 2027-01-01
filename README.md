@@ -123,7 +123,8 @@ the shoe leans.
 Each photo comes out as good, to look at, or left alone, with the reason. "Good" means that code found no fault; nobody
 has looked yet.
 
-A product that its photo cuts off does not stop a folder: `line` leaves it at that edge and tells you to look at the set.
+A product that its photo cuts off does not stop a folder: `line` leaves it at that edge, names
+it as the one to look at, and the others stay good.
 In a Python program, `cg.each` makes the other photos and names the one that failed. `line`, recipes and price cards go on
 in the same way past a photo that cannot be opened. A line that takes photos by their place, such as `photos[2]`, stops
 instead, so that it never changes another photo than you mean.

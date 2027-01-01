@@ -16,7 +16,7 @@ import { mostCentsFor } from '@/ui/automation/agentRun/setRun/setRunCopy';
 
 import { canTestDesk } from '../pydesk/lockedPython';
 import { askMend, tellFailed } from './askFailed';
-import type { AskBox } from './askHands';
+import { isOpen, type AskBox } from './askHands';
 import { recipeOn, standIn, stateOf, type StandIn } from './askHands.harness';
 import { askLine } from './askLine';
 import { askLook } from './askLook';
@@ -141,6 +141,43 @@ it.each([['a line', 3, { line: 'for (const one of photos) one.light(0.3).save()'
   // Once it can be opened, the same command makes it.
   chmodSync(jar, 0o644); writeFileSync(jar, whole);
   expect(await askLine(asked, hands)).toEqual({ good: photos, check: 0, left: 0 });
+});
+
+/** The real box, whose kit says this of it, too. */
+const saying = (hands: StandIn['hands'], ...signs: string[]): StandIn['hands'] => boxWith(hands, (box) => async (...given) => ({ ...await box.run(...given), printed: signs.map((sign) => `Careful: ${sign}`).join('\n') }));
+const CUT_OFF = 'mug.jpg: the photo cuts it off at the right, so it stays at that edge.';
+
+it('what is said of one photo of a set makes that one to look at, and the others stay good', async () => {
+  const { hands, here, rows, said: told } = fresh({ photos: 3 }), LIGHT = { ...LINE, given: 'photos', line: 'for (const one of photos) one.light(0.3).save()', out: 'out/set' }, whole = saying(hands, CUT_OFF);
+  expect(await askLine(LIGHT, whole)).toEqual({ good: 2, check: 1, left: 0 });
+  expect(runOf(here, 'out/set').photos.map(({ name, state, why }) => [name, state, why])).toEqual([['jar.jpg', 'good', ''], ['more-1.jpg', 'good', ''], ['mug.jpg', 'check', CUT_OFF]]);
+  expect([told.filter((line) => line.includes('cuts it off')).length, rows.some(({ is }) => is === 'set')]).toEqual([1, false]);
+  expect(tellFailed({ is: 'failed', out: 'out/set', json: false }, hands)).toEqual({ good: 2, check: 1, left: 0 });
+  // One picture of all of them has that fault, whoever else is in it, and it is told once.
+  told.length = 0;
+  expect(await askLine({ ...LIGHT, front: 4, line: "photos.sheet({columns: 3}).save('all.jpg')", out: 'out/sheet' }, whole)).toEqual({ good: 0, check: 3, left: 0 });
+  expect(told.filter((line) => line.includes('cuts it off'))).toEqual([`Look at all.jpg: ${CUT_OFF}`]);
+});
+
+it('a photo that is too small is named by the kit itself, and a large one of the same set stays good', async () => {
+  const { hands, here } = fresh({ photos: 3 }), large = fresh({ by: 8 }).here;
+  writeFileSync(join(here, 'photos/jar.jpg'), readFileSync(join(large, 'photos/jar.jpg')));
+  await askLine({ ...LINE, given: 'photos', line: 'for (const one of photos) one.fit([2000, 2000]).save()', out: 'out/set' }, hands);
+  const { photos, sum } = runOf(here, 'out/set');
+  expect([photos.filter(({ why }) => /larger it would get soft/u.test(why)).map(({ name }) => name), sum]).toMatchObject([['more-1.jpg', 'mug.jpg'], { good: 1, check: 2, left: 0 }]);
+});
+
+it('what is said of no photo by name is told once for the set, which then waits for a person', async () => {
+  const { hands, here, rows, said: told } = fresh({ photos: 3 }), why = 'The sizes of these do not match.', asked = { ...LINE, given: 'photos', line: 'for (const one of photos) one.light(0.3).save()', out: 'out/set' }, open = { good: 3, check: 0, left: 0, set: 1 }, once = (): void => { expect([told.filter((line) => line.includes(why)).length, rows.filter(({ is }) => is === 'set')]).toEqual([1, [{ is: 'set', why }]]); told.length = 0; rows.length = 0; };
+  expect(await askLine(asked, saying(hands, 'the sizes of these do not match.'))).toEqual(open);
+  once();
+  // Typed again nothing is made, and it is still said.
+  expect(await askLine(asked, hands)).toEqual(open);
+  once();
+  expect(tellFailed({ is: 'failed', out: 'out/set', json: false }, hands)).toEqual(open);
+  once();
+  expect([isOpen(open), isOpen({ good: 3, check: 0, left: 0 })]).toEqual([true, false]);
+  expect(runOf(here, 'out/set').sum).toMatchObject(open);
 });
 
 it('a line that could take another photo for the one that is missing makes nothing, and says how to go on', async () => {

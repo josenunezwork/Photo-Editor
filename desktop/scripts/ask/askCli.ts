@@ -14,7 +14,7 @@ import { rmSync } from 'node:fs';
 
 import { deskToolsName } from '../askHarness/pyDeskToolsName';
 import { lateTools } from '../pydesk/deskToolsPort';
-import { oncePressed, pressHeard } from './askHands';
+import { isOpen, oncePressed, pressHeard } from './askHands';
 import { takeKey } from './askKey';
 import { forTerminal, rowText } from './askPlain';
 import { askedIn, helpText, Sentence } from './askWords';
@@ -52,10 +52,10 @@ try {
       process.on('exit', () => { rmSync(desk, { recursive: true, force: true }); });
     }
     // Whoever writes a program runs this many times, so it loads only what that needs, and the app's tools at the first call that nothing kept answers.
-    const { check, left } = asked.is === 'program'
+    const counts = asked.is === 'program'
       ? await (await import('./askProgram')).askProgram(asked, { ...hands, deskTools: (masks) => lateTools(deskToolsName(), async () => (await import('../askHarness/pyDeskTools')).deskTools(masks, await (await import('../askHarness/shellModels')).finderByWordsHere())) })
       : await (await import('./askHere')).carryOutHere(asked, key, hands);
-    if (check + left > 0) process.exitCode = 2;
+    if (isOpen(counts)) process.exitCode = 2;
   }
 } catch (error) {
   await pressHeard();

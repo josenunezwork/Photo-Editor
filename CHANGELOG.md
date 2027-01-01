@@ -48,6 +48,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - `review` names a picture that it could not show, with the reason, and no longer counts it as good.
 - A folder or a link that is named like a photo is named as left out.
 
+### One photo of a set that needs a look, in `npm run ask`
+- When `line` finds something in one photo of a folder, such as a product that its photo cuts off, only that photo is one to look at, and the others stay good. Before, all of them were to look at, each with the line about the one. `failed`, `review`, `cards` and `--json` go by it, too.
+- What is true of no single photo is said once, for all of them together, and the command still ends with 2. With `--json` it is a row of its own, `{"is":"set"}`, and the sum counts it as `set`.
+- A photo that is too small for what a line asks is named where a program makes several.
+
 ### Ctrl-C in `npm run ask`
 - However `npm run ask` ends, nothing that it started goes on by itself or costs anything more: also when its window is closed or the command is ended hard from outside.
 - One **Ctrl-C** while a wish is made or looked at keeps the picture that is there, and says that its check was not finished and what it cost. Run the same command again to go on: an answer that came before the stop is not asked or paid for again. Only `python` begins anew. Press **Ctrl-C** once more to end at once.
