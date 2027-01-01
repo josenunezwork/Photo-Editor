@@ -1,5 +1,6 @@
 import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setDirectWords';
 import { readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { keepsSomethingApart } from '@/lib/automation/generalImage/workOnTheFiles';
 import { usableAskSetRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { startsNewAskSet } from '@/ui/automation/agentRun/creative/partner/askSetProjectScope';
@@ -22,6 +23,12 @@ export interface AskSetRoutingView {
 export function usableSetRequest(compiled: AskSetCompiledIntent | null, text: string): AskSetCompiledIntent | null {
   return usableAskSetRequest(compiled, text, setWordsReshapePhotos);
 }
+
+/** The set on this Mac does all of it, and sends nothing: no part is left for an engine, and nothing the words keep apart is dropped. */
+export const isSetDoneHere = (own: AskSetCompiledIntent | null): boolean => own !== null && own.engineStepWords === null && !keepsSomethingApart(own.directAdjustmentWords);
+
+/** It could do some of it, and the rest would be left over. */
+export const isSetDoneInPart = (own: AskSetCompiledIntent | null): boolean => own !== null && !isSetDoneHere(own) && (own.backgroundFill !== null || own.directAdjustmentWords !== null || own.toneMatch !== 'none');
 
 /** Whether the live set claims these words instead of letting a fresh request or the open photo run. */
 export function askSetHandlesWords(askSet: AskSetRoutingView, text: string, singlePhotoInEditor: boolean): boolean {

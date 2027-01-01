@@ -109,3 +109,12 @@ it('leaves orders to the app, questions about it and what this Mac does at once 
     await waitFor(() => expect(line()).not.toMatch(NEW), { timeout: 4_000 }).catch(() => { throw new Error(`${words}: "${line()}"`); });
   }
 });
+
+it('says of the photos of a project, too, when a part of the wish could have been done on this Mac', { timeout: 60_000 }, async () => {
+  await beside();
+  const part = 'This Mac can do only a part of it by itself, so all of it goes to Ask.';
+  type('Put each piece on gray, without its stand');
+  await waitFor(() => expect(line()).toContain(part), { timeout: 4_000 });
+  type('Number the photos from 1 to 20 in the top right corner');
+  await waitFor(() => { expect(line()).toMatch(NEW); expect(line()).not.toContain(part); }, { timeout: 4_000 });
+});

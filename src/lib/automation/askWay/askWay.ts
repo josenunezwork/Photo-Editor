@@ -51,6 +51,9 @@ export const ASK_WAY_COPY = {
   /** First on the card before Send: the way and its price, nothing else. */
   planFirst: 'Claude plan',
   keyFirst: ({ aboutUsd, mostUsd }: { readonly aboutUsd: number; readonly mostUsd: number }) => `API key · about ${moneyText(aboutUsd)}, up to ${moneyText(mostUsd)} for hard work`,
+  /** For what is said after the first press: it draws on the same sum. Rounded down, so that all of it never comes to more than was said first. */
+  keyLeft: (leftUsd: number) => `API key · up to ${moneyText(Math.floor(leftUsd * 100 + 1e-6) / 100)} more for this wish`,
+  keyAsks: 'API key · you see a new price before anything is sent',
   usesPlan: 'Uses your Claude plan.',
   usesKey: ({ aboutUsd, mostUsd }: { readonly aboutUsd: number; readonly mostUsd: number }) => `About ${moneyText(aboutUsd)} on your API key. Hard work, such as a new color or taking something away, takes more, but never more than ${moneyText(mostUsd)}.`,
 } as const;

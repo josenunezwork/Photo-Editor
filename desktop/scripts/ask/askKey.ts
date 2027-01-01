@@ -1,7 +1,10 @@
 /** The one place of this command that handles a key: where it comes from, and what may never be written. */
-import { takeSecrets } from '../askHarness/chainPorts';
+import { takeSecrets } from '../askHarness/takeSecrets';
 
 export const KEY_PLACE = 'ANTHROPIC_API_KEY';
+
+/** Made up: what a relay on this computer is told in the place of a key. */
+export const RELAY_KEY = 'sk-ant-test-made-up-key-0000';
 
 const KEY = /sk-ant-[\w-]*/giu;
 export const holdsKey = (text: string): boolean => text.search(KEY) >= 0;

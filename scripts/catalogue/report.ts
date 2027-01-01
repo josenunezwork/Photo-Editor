@@ -14,7 +14,7 @@ import type { ComparableViewApproval } from './comparableViews';
 import { LIFESTYLE_SOURCE_ACTION, LIFESTYLE_SOURCE_HOLD, LIFESTYLE_SOURCE_TITLE, lifestyleSourceGroup, type CatalogueHoldReason } from './lifestyleSource';
 
 export type MethodExceptionNextStep = 'smaller-frame' | 'keep-size' | 'engine-overlay-text' | 'manual-crop'
-  | 'multi-product' | 'unseparable-scene' | 'review-logo-contrast' | 'review-mark' | 'review-margin-marks' | 'keep-lifestyle-source';
+  | 'multi-product' | 'unseparable-scene' | 'review-logo-contrast' | 'review-mark' | 'review-margin-marks' | 'keep-lifestyle-source' | 'take-smaller' | 'take-enlarged';
 
 export interface MethodRunException extends MethodException {
   readonly reason: string;
@@ -40,9 +40,13 @@ export const METHOD_EXCEPTION_ACTION_TEXT: Readonly<Record<MethodExceptionNextSt
   'keep-lifestyle-source': LIFESTYLE_SOURCE_ACTION,
   'review-logo-contrast': 'Part of the replacement logo blends into the background. Review it on the finished image.',
   'review-mark': 'A shop logo sits on the product or on a busy background. Review it, or remove it by hand.',
+  'take-smaller': 'Finished, and smaller in the frame than the Look asks for, because the photo is small. Accept it, or use a larger original.',
+  'take-enlarged': 'Finished, and enlarged more than the Look allows. Look at it at full size. Accept it, or use a larger original.',
   'review-margin-marks': 'Text beside the product still needs review. Recurring detached captions are removed by default when the margin checks pass. Run `method margin-marks --in <folder>` to review other captions, or crop by hand.',
 };
 
+/** The heading of a group whose reason is not plain words already. */
+export const METHOD_SMALL_TITLES: Partial<Record<MethodExceptionNextStep, string>> = { 'take-smaller': 'Stands smaller', 'take-enlarged': 'Enlarged' };
 export const METHOD_MARGIN_REVIEW_TITLE = 'Review Margin Marks';
 export const METHOD_LOGO_VISIBILITY_REASON = 'replacement-logo-low-contrast';
 export const METHOD_LOGO_UNSAFE_REASON = 'logo kept: removal unsafe';
@@ -50,6 +54,7 @@ export const METHOD_LOGO_NOT_NATIVE_REASON = 'logo kept: not native (held)';
 
 const STEPS_BY_REASON = new Map<string, MethodExceptionNextStep>([
   ['source-enlargement-required', 'smaller-frame'],
+  ['stands-smaller', 'take-smaller'], ['enlarged', 'take-enlarged'],
   ['overlay-text', 'engine-overlay-text'], ['possible-overlay-text', 'engine-overlay-text'],
   ['margin-text', 'review-margin-marks'], ['adjacent-text-or-marks', 'manual-crop'], ['edge-text-or-marks', 'manual-crop'],
   ['cropped-at-source-frame', 'manual-crop'], ['mark-overlap', 'manual-crop'],

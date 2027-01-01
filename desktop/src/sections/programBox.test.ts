@@ -5,7 +5,6 @@ import * as nodePath from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
 import type { SectionContext } from '../ipcRouter';
-import { NEW_ASK_BY_DEFAULT } from '../newAskChoice';
 import { createSection } from './programBox';
 
 let folder = '';
@@ -22,11 +21,11 @@ function start(isForced = false) {
   return { call, on: () => (call('programBox.status') as { on: boolean }).on, pageGone: () => section.pageGone?.(), ran: () => ran, opened: () => opened, run: () => call('programBox.start', { frame: new Uint8Array(1) }) };
 }
 
-it('keeps what the person chose over a restart, and the default for who never chose', () => {
+it('is on for who never chose, before and after the card, and keeps what the person chose over a restart', () => {
   const first = start();
-  expect(first.call('programBox.status')).toEqual({ on: NEW_ASK_BY_DEFAULT, isForced: false, isKnown: false });
+  expect(first.call('programBox.status')).toEqual({ on: true, isForced: false, isKnown: false });
   first.call('programBox.known');
-  expect(start().call('programBox.status')).toEqual({ on: NEW_ASK_BY_DEFAULT, isForced: false, isKnown: true });
+  expect(start().call('programBox.status')).toEqual({ on: true, isForced: false, isKnown: true });
   expect(JSON.parse(readFileSync(file(), 'utf8'))).toEqual({ on: null, isKnown: true });
   for (const on of [true, false]) {
     first.call('programBox.choose', { on });
@@ -34,7 +33,17 @@ it('keeps what the person chose over a restart, and the default for who never ch
   }
 });
 
+it('keeps an off and an on that an earlier version stored, with the card read or not', () => {
+  for (const on of [true, false]) for (const isKnown of [true, false]) {
+    writeFileSync(file(), JSON.stringify({ on, isKnown }));
+    expect(start().call('programBox.status')).toEqual({ on, isForced: false, isKnown });
+  }
+});
+
 it('stays off where the stored choice cannot be read', () => {
+  mkdirSync(file());
+  expect(start().on(), 'a folder').toBe(false);
+  rmSync(file(), { recursive: true });
   for (const damaged of ['', '{"on":tr', 'null', '{}', '{"on":"yes"}']) {
     writeFileSync(file(), damaged);
     expect(start().on(), damaged).toBe(false);

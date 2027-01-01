@@ -18,8 +18,7 @@ shoe on white.
 - The outline across a table and a wall is not asked for the thing, since it takes the shadow along. It is asked for openings: the ground seen
   through a handle is ground.
 - Only the piece that was clicked is taken, and only if it still holds the click once its shade is cut away.
-- `thingUnderClick` is untouched. A subject that Select Subject is sure of wins over the second look. With the object finder on the device the
-  second look is not used.
+- `thingUnderClick` is untouched. A subject that Select Subject is sure of wins over the second look. With the object finder on the device the second look is used only where the finder gives no outline.
 
 **Left out.** Casting rays from the click for a closed outline took a cup on wood, a mug and two lamps, and as readily a patch of sand, wet road
 or sky. No measure of edge, color or closeness told the two apart on 376 clicks. It can come back once something else says that a thing is there.

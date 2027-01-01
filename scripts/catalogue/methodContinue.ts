@@ -16,6 +16,7 @@ import {
   runMethodFiles, suppliedMatteDigest, type MethodContinuation, type MethodReportName, type MethodRunOptions, type MethodRunRow,
 } from './methodRun';
 import { methodRowVerdict } from './methodVerdict';
+import { isPhotoSet, standsSmallerVerdict } from './standSmaller';
 import { methodExceptionReport } from './report';
 import { MethodWorkerRecovery } from './methodWorkerRecovery';
 import { CatalogueUsageError } from './spec';
@@ -156,8 +157,10 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
         for (const row of rows.values()) {
           const number = numbers.get(row.source);
           if (number === undefined || !await stillMatches(row, input, number, maximumBytes, matteDirectory)) { journalChanged = true; continue; }
-          if (!row.verdict) journalChanged = true;
-          previous.set(row.source, row.verdict ? row : { ...row, ...methodRowVerdict(row, target) });
+          // Photos may have come to a folder of one, or gone, and the sentence speaks of them.
+          const smaller = standsSmallerVerdict(row, isPhotoSet(numbers.keys()));
+          if (!row.verdict || smaller && smaller.reason !== row.reason) journalChanged = true;
+          previous.set(row.source, smaller ? { ...row, ...smaller } : row.verdict ? row : { ...row, ...methodRowVerdict(row, target) });
         }
         if (previous.size) log('Continuing the run in --out: finished photos are kept. Use --fresh to make every photo again.');
       }

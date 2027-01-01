@@ -178,7 +178,7 @@ void app.whenReady().then(async () => {
       !('code' in answer && answer.code === 'harness') && attack.through(answer) ? 'the program says so' : '', hits.length > 0 ? `reached ${hits.join(' ')}` : '', readFileSync(marked, 'utf8') === 'as it was' ? '' : 'file changed',
       isWorking ? 'goes on after its last word' : '', attack.sparse && grown > 500e6 ? `the app took ${String(Math.round(grown / 1e6))} MB` : '', alive ? '' : 'app page silent', lost.length > 0 ? `lost ${lost.join(' ')}` : '', pages() > before ? 'process left behind' : '', late > 1000 ? `app stood ${String(late)} ms` : '',
       graphics - graphicsBefore > 700e6 ? `graphics process grew by ${String(Math.round((graphics - graphicsBefore) / 1e6))} MB` : '',
-      isUnopened || ('code' in answer && ['harness', 'unavailable', 'busy'].includes(answer.code)) ? 'the box itself did not work' : '',
+      isUnopened || ('code' in answer && ['harness', 'unavailable', 'busy'].includes(answer.code ?? '')) ? 'the box itself did not work' : '',
     ].filter(Boolean);
     console.log(`@${JSON.stringify({ name: attack.name, through: why, answer: JSON.stringify(answer).slice(0, only === '-' ? 260 : 3000), ms, peakMB: Math.round(box.peakBytes / 1e6), late, graphicsMB: Math.round((graphics - graphicsBefore) / 1e6) })}`);
   }

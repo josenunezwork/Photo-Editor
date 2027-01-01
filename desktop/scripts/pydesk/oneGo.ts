@@ -1,0 +1,315 @@
+/**
+ * A wish in one go: a model writes one Python program, our code runs it at the desk and checks the result. The model may stop where it wants to
+ * see something, and goes on from there with all names in memory; nothing asks it to. Written again is what crashed or what code found wrong, and
+ * for the model that leads also what the look at the end doubts. A program that has stage lines is run and written again by stages. The request's folder holds the
+ * record: the desk's own (pyDesk.ts), `tries` (the results of each try), `eye` (the desk that measures and shows) and `go.json`.
+ */
+import { copyFile, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+
+import { deskGuide } from './deskGuide';
+import { MOST_LOOKS, MOST_MEND_QUESTIONS, PROGRAM_MS, type MendQuestions } from './deskLimits';
+import type { DeskTools } from './deskToolsPort';
+import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
+import { isNamedStage, namesUsedLater, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
+import { noFile } from './forPerson';
+import { openPyDesk, type CellResult } from './pyDesk';
+import { openResultEye, type AskModel, type Finding, type Judged, type MadeResult, type Measured, type Question, type Said } from './resultEye';
+
+export interface OneGoAsk {
+  readonly wish: string;
+  readonly photos: readonly string[];
+  /** Files of words, such as a price list: the writer reads them, and the program finds them beside the photos. */
+  readonly texts?: readonly string[];
+  /** New for each wish. */
+  readonly folder: string;
+  readonly tools: DeskTools;
+  readonly ask: AskModel;
+  readonly signal: AbortSignal;
+  readonly onStep?: (step: string) => void;
+  readonly limits?: Partial<CellLimits>;
+  readonly env?: string;
+  /** `look`: written again also for a doubt of the look at the end. Without a word it is so where the model that leads writes: most of its second tries were better, and those of the smaller one were not. */
+  readonly redoFor?: 'code' | 'look';
+  /** What somebody made for this wish before and what was wrong with it: the writer sees it before the wish. */
+  readonly before?: readonly Said[];
+  /** Fewer than the usual ones. */
+  readonly mendQuestions?: MendQuestions;
+}
+/** Of the result that stands, for whoever goes on from it. `ownDoubts`: what its tools were not sure of. */
+export interface OneGoMade { readonly shown: readonly Said[]; readonly ownDoubts: readonly string[] }
+export interface OneGoEnd {
+  /** `done`: nothing speaks against it. `in doubt`: there is a result, and `doubts` says what is not true of it. `refused`: there is none, and `note` says why. */
+  readonly end: 'done' | 'in doubt' | 'refused';
+  readonly files: readonly string[];
+  readonly note: string;
+  readonly doubts: readonly string[];
+  /** What the program wants to know of the person; then nothing was made. */
+  readonly question: string | null;
+}
+export interface GoRecord {
+  readonly is: 'creative-gates-one-go';
+  readonly version: 1;
+  readonly wish: string;
+  /** Every stage, or part up to a look, as it was run, in order, the stopped and the redone ones, too. `picture` lies in `views`. */
+  readonly ran: { readonly stage: number; readonly title: string; readonly code: string; readonly cell: number; readonly printed: string; readonly why: string | null; readonly ms: number; readonly picture: string | null; /** It ended there because the model wanted to see this; `views` were shown to it. */ readonly look: string | null; readonly views: readonly string[] }[];
+  /** The program behind the result that stands, and what was said of it. */
+  program: readonly ProgramStage[];
+  goals: readonly string[];
+  findings: readonly Finding[];
+  facts: readonly string[];
+  /** Checks that failed themselves. */
+  broken: readonly string[];
+  readonly redos: { readonly stage: number; readonly findings: readonly string[]; readonly isKept: boolean; readonly why: string }[];
+  readonly answers: { readonly to: Question['to']; readonly about: Question['about']; readonly usd: number; readonly ms: number; /** Of the answer: the rest of its time was thinking and waiting. */ readonly letters: number }[];
+  /** What ended the run early, although there was a result. */
+  brokeOff: string | null;
+  end: OneGoEnd | null;
+}
+
+const MOST_TEXT = 6000, MOST_CLOSE = 2, MOST_OWN_DOUBTS = 3, NO_BLOCK = 'No whole ```python block was found in that answer.', NO_MEND = 'No answer was a whole program, or changes that fit.';
+const onlyThis = (program: readonly ProgramStage[]): string => (program.length === 1 ? 'Write the program anew, whole, as one ```python block.' : 'Write this ONE stage anew, whole, as one ```python block. The others stay as they are.');
+/** Longer code is mended by its changes: to write again what stays takes a model longer than to find what to change. */
+const MOST_ANEW = 2000;
+const onlyChanges = (program: readonly ProgramStage[]): string => [
+  `Do not write again what stays as it is: give the changes to this ${program.length === 1 ? 'program' : 'ONE stage'}, as many as it needs, all in one \`\`\`python block, each in this form:`,
+  '<<<<<<< OLD', 'the old lines, whole and letter by letter, as many as it takes for them to stand only once in the code', '=======', 'the new lines', '>>>>>>> NEW',
+  'Where most of it becomes another, write all of it anew instead, as one ```python block without these marks.',
+].join('\n');
+
+/** Of what a cell said when it stopped, the line that names the error: before it stand lines of the program, after it may stand the help of a function. */
+const errorLine = (trouble: string): string => { const lines = trouble.split('\n'); return (lines.find((line) => /^[A-Za-z_][\w.]*(?::|$)/u.test(line)) ?? lines[0]!).replace(/^cg\.told\.WrongCall: /u, ''); };
+/** A file of words as the writer reads it, and a word that it is not all of it. */
+const wordsOf = (name: string, text: string): string => `Given: ${name}, in ../given${text.length > MOST_TEXT ? `, cut here after ${MOST_TEXT} of its ${text.length} letters; the program finds the whole of it there` : ''}:\n${text.slice(0, MOST_TEXT)}`;
+
+/** Ends the run without a result, in words for the person. */
+class Refused extends Error { constructor(message: string, readonly question: string | null = null) { super(message); } }
+interface Live { readonly stage: ProgramStage; readonly isGood: boolean; readonly result: CellResult }
+interface Made extends MadeResult { /** What the tools found wrong in their own work and what went on into the result, or may have. */ readonly own: readonly Finding[]; readonly ownDoubts: readonly string[]; readonly note: string; readonly program: readonly ProgramStage[]; /** In memory after each stage. */ readonly names: readonly StageLeft['names'][] }
+
+const byCode = ({ by }: Finding): boolean => by === 'code';
+/** Where a finding of code names no stage: a layered file belongs to where it is made, all else to the end. */
+const MAKES_LAYERS = /cg\.doc\(|\.ps[db]\b/u;
+const placed = (program: readonly ProgramStage[]) => (one: Finding): Finding => {
+  if (one.stage !== null || !byCode(one)) return one;
+  const at = one.id === 'words' ? program.findLastIndex(({ code }) => MAKES_LAYERS.test(code)) : -1;
+  return { ...one, stage: at >= 0 ? at : program.length - 1 };
+};
+/** What a tool says of its own work counts as found by code only where that work is seen in the result and nobody can have meant it so. Each thing once. */
+function ownFaults(all: readonly EndFault[], live: readonly Live[]): Pick<Made, 'own' | 'ownDoubts'> {
+  const own: Finding[] = [], ownDoubts: string[] = [], told = new Set<string>();
+  for (const { at, cell, certain, check, line, picture, tool, went, why } of [...all].sort((a, b) => Number(b.certain && b.went === 'on') - Number(a.certain && a.went === 'on'))) {
+    if (went === 'gone' || told.has(why)) continue;
+    told.add(why);
+    const stage = live.findIndex(({ result }) => result.cell === cell), by = `cg.${tool}${line === null ? '' : ` in line ${line}`}`;
+    if (certain && went === 'on') own.push({ id: `${tool}: ${check}`, by: 'code', why, mend: `${by} says it of its own work, in .ok and .why.`, weight: 2, picture, at, stage: stage < 0 ? null : stage });
+    else if (ownDoubts.length < MOST_OWN_DOUBTS) ownDoubts.push(`${by}: ${why} Whether that is seen in the result is not known.`);
+  }
+  return { own, ownDoubts };
+}
+/** What can have something written again. */
+const moves = ({ isUnasked }: Finding): boolean => !isUnasked;
+const weightOf = (findings: readonly Finding[]): number => findings.filter(moves).reduce((sum, { weight }) => sum + weight, 0);
+/** The stage that most speaks against, the earliest of equals; one that was redone in vain comes after all others. */
+function worstStage(findings: readonly Finding[], inVain: ReadonlySet<number>): number | null {
+  const by = new Map<number, number>();
+  for (const { stage, weight } of findings.filter(moves)) if (stage !== null) by.set(stage, (by.get(stage) ?? 0) + weight);
+  return [...by].sort(([a, one], [b, other]) => Number(inVain.has(a)) - Number(inVain.has(b)) || other - one || a - b)[0]?.[0] ?? null;
+}
+const endOf = ({ files, note, ownDoubts }: Made, { findings, notSeen, unseen }: Judged, brokeOff = ''): OneGoEnd => {
+  const doubts = [...findings.map(({ why }) => why), ...ownDoubts, unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
+  return { end: doubts.length ? 'in doubt' : 'done', files, note, doubts, question: null };
+};
+export const placeSaid = ({ at, picture }: Finding, many: number): string => `${at ? `at (${at.join(', ')}) of the result` : 'in all of the result'}${many > 1 ? `, picture ${picture + 1}` : ''}`;
+/** All that a writer needs for one stage, and the code of no other. */
+function oneStageSaid(wish: string, program: readonly ProgramStage[], at: number, before: StageLeft['names']): string {
+  const later = namesUsedLater(program, at);
+  return [
+    `The wish:\n${wish}`,
+    `The stages of the program:\n${program.map(({ title }, n) => `${n + 1}. ${title}${n === at ? '   <- this one' : ''}`).join('\n')}`,
+    ...(before.length ? [`In memory before this stage:\n${before.map(([name, what]) => `- ${name}: ${what}`).join('\n')}`] : []),
+    ...(later.length ? [`Later stages use of this one: ${later.join(', ')}. Leave them under these names and of the same kind.`] : []),
+    `The code of this stage:\n\`\`\`python\n${program[at]!.code}\n\`\`\``,
+  ].join('\n\n');
+}
+
+export async function goInOneGo({ ask: send, before: earlier = [], env, folder: asked, limits, mendQuestions = MOST_MEND_QUESTIONS, onStep = () => undefined, photos, redoFor, signal, texts = [], tools, wish }: OneGoAsk): Promise<{ readonly end: OneGoEnd; readonly record: Readonly<GoRecord>; readonly made: OneGoMade | null }> {
+  await mkdir(join(asked, 'tries'), { recursive: true });
+  const folder = await realpath(asked), photoNames = photos.map((path) => basename(path)), own = env ? { env } : {};
+  if ((await readdir(join(folder, 'tries'))).length) throw new Error('This folder holds a run already.');
+  const record: GoRecord = { is: 'creative-gates-one-go', version: 1, wish, ran: [], program: [], goals: [], findings: [], facts: [], broken: [], redos: [], answers: [], brokeOff: null, end: null };
+  const save = (): Promise<void> => writeFile(join(folder, 'go.json'), `${JSON.stringify(record, null, 1)}\n`);
+  const opening = openPyDesk({ folder, photos: [...photos, ...texts], tools, signal, isStaged: true, limits: { ms: PROGRAM_MS, ...limits }, ...own }), reading = deskGuide(env, 'writer', signal);
+  const [guide, desk] = await Promise.all([reading, opening]).catch(async (error: unknown) => { await opening.then((one) => one.close(), () => undefined); throw error; });
+
+  const ask: AskModel = async (question, stop) => {
+    const from = performance.now(), tell = async (usd: number, letters = 0): Promise<void> => { record.answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - from), letters }); await desk.addSpent(usd); };
+    try { const answer = await send(question, stop); await tell(answer.usd, answer.text.length); return answer; } catch (error) { await tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
+  };
+  let writer: 'small' | 'large' | 'lead' = 'large';
+  const write = async (about: Question['about'], said: readonly Said[]): Promise<string> => { signal.throwIfAborted(); const answer = await ask({ to: 'writer', about, page: guide, said }, signal); writer = answer.by ?? writer; return answer.text; };
+
+  /** Questions for a mend so far. */
+  const used = { crash: 0, redo: 0 };
+  /** Stages whose changes came back unfit: from then on they are asked for whole. */
+  const onlyWhole = new WeakSet<ProgramStage>();
+  /** One stage as it is after a crash or a finding, or null where no answer can stand for it: then it stays as it is. The last of `said` ends with what is to be done. */
+  const writeAgain = async (about: 'crash' | 'redo', said: readonly Said[], program: readonly ProgramStage[], stage: ProgramStage, before: StageLeft['names']): Promise<ProgramStage | null> => {
+    const inMemory = before.map(([name]) => name), isLong = stage.code.length > MOST_ANEW && !onlyWhole.has(stage);
+    // Of 78 saved stages and programs that were written again, one was shorter than two thirds of the old one, and it was a third. What one stage of several leaves out shows in no name.
+    const least = program.length > 1 ? 0.25 : 0;
+    const ask = async (how: string, isAsked: boolean): Promise<ProgramStage | null> => { used[about] += 1; return stageIn(await write(about, [...said, how]), stage, { inMemory, isAsked, least: stage.code.length * (isAsked ? least : 0.5) }); };
+    const mended = await ask(isLong ? onlyChanges(program) : onlyThis(program), !isLong);
+    if (mended || !isLong) return mended;
+    onlyWhole.add(stage);
+    return used[about] < mendQuestions[about] ? ask(`An answer came before, and it could not be laid into the code. ${onlyThis(program)}`, true) : null;
+  };
+
+  /** The stages that lie in the memory of the process, in order. */
+  const live: Live[] = [];
+  let tries = 0, looks = 0;
+  /** What the writer was shown at first: the photos, the files of words and the wish. */
+  let first: readonly Said[] = [];
+  /** Parts that stopped to look and have been gone on from. */
+  const answered = new WeakSet<ProgramStage>();
+  const goOn = async (program: readonly ProgramStage[], { look, printed, views }: CellResult): Promise<readonly ProgramStage[]> => {
+    const left = MOST_LOOKS - looks, said = [
+      ...first, `You wrote this, and it has run up to its last cg.look:\n${program.map(({ code }) => `\`\`\`python\n${code}\n\`\`\``).join('\n')}`,
+      ...views.flatMap(({ at, file }, n): Said[] => [`View ${n + 1}, of (${at.join(', ')}):`, { jpeg: join(folder, 'views', file) }]),
+      `You wanted to see: ${look!}\n\n${printed.trim() ? `It printed:\n${printed.slice(-3000)}\n\n` : ''}Every name is still in memory. Write how it goes on from here, as one \`\`\`python block, and nothing that has run already. ${left ? `You may look ${left} more time${left === 1 ? '' : 's'}.` : 'That was the last look: go on to cg.finish.'}`,
+    ];
+    const next = programIn(await write('goOn', said)) ?? programIn(await write('goOn', [...said, `${NO_BLOCK} Write how it goes on as one whole block, shorter.`]));
+    if (next === null) throw new Refused('No program came back after the look.');
+    return [...program, ...stagesOf(next, `after look ${looks}`)];
+  };
+  /** Runs the program from its first stage that does not lie in memory already. */
+  const runProgram = async (wanted: readonly ProgramStage[]): Promise<Made> => {
+    let program = wanted;
+    const other = live.findIndex(({ isGood, stage }, n) => !isGood || stage.code !== program[n]?.code);
+    // Where all of it lies there, its last part hands over once more.
+    for (let at = Math.min(other < 0 ? live.length : other, program.length - 1); ;) {
+      signal.throwIfAborted();
+      const stage = program[at]!;
+      onStep(`Stage ${at + 1} of ${program.length}: ${stage.title}`);
+      const result = await desk.run(stage.code, undefined, live[at]?.result.cell), { asked: question, finished, left, look, stayed = [] } = result, files = finished?.files ?? [];
+      const isOver = look !== null && !answered.has(stage) && looks >= MOST_LOOKS ? `All ${MOST_LOOKS} looks are used. Go on without one to cg.finish.` : null;
+      const nothing = isOver ?? (look !== null ? null : !finished ? at === program.length - 1 ? 'The program ended without cg.finish(result, note).' : null 
+        : files.length ? null : noFile(stayed)), trouble = result.why ?? (question ? null : nothing);
+      live.splice(at);
+      live.push({ stage, isGood: trouble === null, result });
+      record.ran.push({ stage: at, title: stage.title, code: stage.code, cell: result.cell, printed: result.printed, why: trouble, ms: result.ms, picture: left?.seen?.file ?? null, look, views: result.views.map(({ file }) => file) });
+      if (result.goals) record.goals = result.goals;
+      await save();
+      if (trouble !== null) {
+        const printed = result.printed.trim() ? `It printed:\n${result.printed.slice(-1500)}\n\n` : '';
+        const names = live[at - 1]?.result.left?.names ?? [];
+        let mended: ProgramStage | null = null;
+        // What stopped once is not run again as it was.
+        while (!mended) {
+          if (used.crash >= mendQuestions.crash) { record.program = program; throw new Refused(`The program did not run to its end. ${errorLine(trouble)}`); }
+          onStep(`Stage ${at + 1} stopped and is written again`);
+          mended = await writeAgain('crash', [...(isNamedStage(stage) ? [] : first), `${oneStageSaid(wish, program, at, names)}\n\n${printed}It stopped:\n${trouble}\n`], program, stage, names);
+        }
+        program = program.with(at, mended);
+        continue;
+      }
+      if (question) throw new Refused(question, question);
+      if (look !== null && !(answered.has(stage) && at < program.length - 1)) {
+        looks += 1;
+        onStep(`It stops to look: ${look}`);
+        // What a program with stages had planned after this is written anew by what is seen.
+        program = await goOn(program.slice(0, at + 1), result);
+        answered.add(stage);
+      }
+      if (finished) {
+        const name = `try-${tries += 1}`, lies = join(folder, 'tries', name);
+        await mkdir(lies);
+        // The next try writes over the desk's own `result`.
+        for (const file of files) await copyFile(join(folder, 'result', file), join(lies, file));
+        const lefts = live.map((one) => one.result.left);
+        return {
+          ...ownFaults(result.stepsEnd, live), name, files: files.map((file) => join(lies, file)), note: finished.note, program: program.slice(0, at + 1), goals: record.goals, code: live.map(({ stage: { code } }) => code).join('\n'), names: lefts.map((one) => one?.names ?? []),
+          stages: lefts.map((one, n) => ({ title: program[n]!.title, picture: one?.seen ? { path: join(folder, 'views', one.seen.file), width: one.seen.width, height: one.seen.height } : null })),
+        };
+      }
+      at += 1;
+    }
+  };
+
+  let best: Made | null = null, judged: Judged | null = null;
+  const go = async (eye: Awaited<ReturnType<typeof openResultEye>>): Promise<OneGoEnd> => {
+    const words = await Promise.all(texts.map(async (path) => wordsOf(basename(path), await readFile(path, 'utf8'))));
+    const given = eye.photos.flatMap(({ name, says, view }): Said[] => [`Given: ${name} (${says}):`, { jpeg: view }]);
+    first = [...given, ...earlier, [...words, `The wish:\n${wish}`].join('\n\n')];
+    onStep('The program is written');
+    const program = programIn(await write('program', first)) ?? programIn(await write('program', [...first, `${NO_BLOCK} Write the program as one whole block, shorter.`]));
+    if (program === null) throw new Refused('No program came back.');
+    best = await runProgram(stagesOf(program));
+    const isByLook = (redoFor ?? (writer === 'lead' ? 'look' : 'code')) === 'look';
+    const measuredOf = async (made: Made): Promise<Measured> => {
+      onStep(isByLook ? 'The result is measured and looked at' : 'The result is measured');
+      const raw = await eye.measure(wish, made);
+      return { ...raw, findings: [...raw.findings, ...made.own].map(placed(made.program)) };
+    };
+    /** The look costs answers: where it moves nothing, it waits for the result that stands. */
+    const held = async (made: Made): Promise<{ readonly measured: Measured; readonly judged: Judged }> => {
+      const measured = await measuredOf(made);
+      return { measured, judged: isByLook ? await eye.look(wish, made, measured, signal) : { ...measured, unseen: null } };
+    };
+    /** A doubt is mended only if both say so, the look at the new result and the two beside each other: so they go side by side, and the long one ends where the short one has said no. */
+    const heldBeside = async (older: Made, newer: Made, finding: Finding): Promise<{ readonly measured: Measured; readonly judged: Judged | null }> => {
+      const measured = await measuredOf(newer), stop = new AbortController(), looking = eye.look(wish, newer, measured, AbortSignal.any([signal, stop.signal])), ended = looking.then(() => undefined, () => undefined);
+      try { return { measured, judged: await eye.compare(wish, older, newer, finding, signal) === 'better' ? await looking : null }; } finally { stop.abort(); await ended; }
+    };
+    let standing = await held(best);
+    judged = standing.judged;
+    const inVain = new Set<number>(), seenCodes = new Set<string>();
+    while (used.redo < mendQuestions.redo) {
+      const at = worstStage(judged.findings, inVain);
+      if (at === null) break;
+      const older: Made = best, before: Judged = judged, findings = before.findings.filter((one) => one.stage === at && moves(one)).sort((a, b) => Number(byCode(b)) - Number(byCode(a)) || b.weight - a.weight), stage = older.program[at]!, left = older.stages[at]!.picture;
+      const told = (isKept: boolean, why: string): void => { record.redos.push({ stage: at, findings: findings.map((one) => one.why), isKept, why }); if (!isKept) inVain.add(at); };
+      onStep(`Stage ${at + 1} is done again: ${findings[0]!.why}`);
+      const close: Said[] = [];
+      for (const one of findings.slice(0, MOST_CLOSE)) close.push(...await eye.closeUp(older, one));
+      const next = await writeAgain('redo', [
+        ...given, 'The result now:', ...eye.wholeOf(older, findings.map(({ picture }) => picture)), ...close, ...(left ? ['What this stage left, small:', { jpeg: left.path }] : []),
+        [...words, oneStageSaid(wish, older.program, at, older.names[at - 1] ?? []), `The result was checked. What is wrong comes from this ${older.program.length === 1 ? 'program' : 'stage'}:\n${findings.map((one) => `- ${one.why} (${placeSaid(one, older.files.length)})${one.mend ? ` ${one.mend}` : ''}`).join('\n')}`, ...(inVain.has(at) ? ['It was written anew once and became no better: do it in another way.'] : []), 'Mend that and leave what is right.'].join('\n\n'),
+      ], older.program, stage, older.names[at - 1] ?? []);
+      if (!next || next.code === stage.code || seenCodes.has(next.code)) { told(false, next ? 'The same stage came back.' : NO_MEND); continue; }
+      seenCodes.add(next.code);
+      let newer: Made;
+      try { newer = await runProgram(older.program.with(at, next)); } catch (error) { if (!(error instanceof Refused)) throw error; told(false, error.message); continue; }
+      const finding = findings[0]!, isCertain = byCode(finding), fresh = isByLook && !isCertain ? await heldBeside(older, newer, finding) : await held(newer), now = fresh.judged;
+      const of = (all: Judged): number => weightOf(isCertain ? all.findings.filter(byCode) : all.findings), isLess = now !== null && now.unseen === null && of(now) < of(before);
+      // What code is certain of needs no eye to be better; it is only not to be paid for with a picture that is worse.
+      const isKept = isLess && (!isCertain || await eye.compare(wish, older, newer, finding, signal) !== 'worse');
+      told(isKept, isKept ? 'Less speaks against it.' : isLess || now === null ? 'It was not seen to be better, or the picture was worse.' : 'No less speaks against it.');
+      if (isKept) { best = newer; standing = { measured: fresh.measured, judged: now }; judged = now; }
+      await save();
+    }
+    if (!isByLook) {
+      judged = { ...judged, unseen: 'Nobody could look at the result.' };
+      onStep('The result is looked at');
+      judged = await eye.look(wish, best, standing.measured, signal);
+    }
+    return endOf(best, judged);
+  };
+
+  try {
+    const eye = await openResultEye({ folder: join(folder, 'eye'), photos, signal, store: join(folder, 'store'), tools, ...own }, ask, photoNames);
+    let end: OneGoEnd;
+    try { end = await go(eye); } catch (error) {
+      const made = best as Made | null, seen = judged as Judged | null;
+      if (signal.aborted || (!made && !(error instanceof Refused))) throw error;
+      // What was made is handed over, whatever broke off the rest.
+      if (made) record.brokeOff = error instanceof Error ? error.message : String(error);
+      end = made ? endOf(made, seen ?? { findings: [], unseen: 'Nobody could look at the result.', notSeen: [], broken: [], facts: [] }, seen ? 'The mending broke off before its end.' : '') : { end: 'refused', files: [], note: (error as Refused).message, doubts: [], question: (error as Refused).question };
+    } finally { await eye.close(); }
+    const made = best as Made | null, seen = judged as Judged | null;
+    if (made) { record.program = made.program; record.goals = made.goals; }
+    if (seen) { record.findings = seen.findings; record.facts = seen.facts; record.broken = seen.broken; }
+    record.end = end;
+    return { end, record, made: made && { shown: eye.wholeOf(made, []), ownDoubts: made.ownDoubts } };
+  } finally { await save(); await desk.close(); }
+}
