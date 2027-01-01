@@ -116,21 +116,21 @@ export function liteRtWasmDirectory(): string {
   return join(dirname(require.resolve('@litertjs/core/package.json')), 'wasm');
 }
 
+/** The most threads that one process takes unasked: the measured knee for the object model. */
+const MOST_THREADS = 8;
+
 /**
- * Threads for the shared runtime: `max(1, min(4, floor(cores / 4)))`, so four parallel method jobs on an 8-core
- * machine use 4 × 2 = 8 threads, never more than the cores. `GIMPSHOP_OBJECT_MODEL_THREADS` overrides it with a
- * whole number (at most 16); `off` or 0 selects the single-thread build. One thread also means the single-thread
- * build: the threaded one would only add its worker memory.
+ * Threads for the shared runtime: `max(1, min(8, floor(cores / 2)))`, so two commands at once never ask for more
+ * than the cores. Whoever starts many workers gives each its share (`applyLiteRtThreadsForWorkers`).
+ * `GIMPSHOP_OBJECT_MODEL_THREADS` overrides it with a whole number (at most 16); `off` or 0 selects the
+ * single-thread build. One thread also means the single-thread build: the threaded one would only add its worker memory.
  */
 export function liteRtNodeThreadCount(env: NodeJS.ProcessEnv = process.env, cores = availableParallelism()): number {
   const raw = env.GIMPSHOP_OBJECT_MODEL_THREADS?.trim().toLowerCase();
   if (raw === 'off') return 0;
   if (raw && /^\d+$/.test(raw)) return Math.min(16, Number(raw));
-  return Math.max(1, Math.min(4, Math.floor(cores / 4)));
+  return Math.max(1, Math.min(MOST_THREADS, Math.floor(cores / 2)));
 }
-
-/** The most threads the per-worker split gives one process: the measured knee for the object model. */
-export const LITERT_PER_WORKER_MAX_THREADS = 8;
 
 /**
  * The thread count for each of `workers` parallel method workers: `clamp(floor(cores / workers), 1, 8)`, so one worker
@@ -139,7 +139,7 @@ export const LITERT_PER_WORKER_MAX_THREADS = 8;
  */
 export function liteRtNodeThreadsForWorkers(workers: number, env: NodeJS.ProcessEnv = process.env, cores = availableParallelism()): number | undefined {
   if (env.GIMPSHOP_OBJECT_MODEL_THREADS?.trim()) return undefined;
-  return Math.max(1, Math.min(LITERT_PER_WORKER_MAX_THREADS, Math.floor(cores / Math.max(1, workers))));
+  return Math.max(1, Math.min(MOST_THREADS, Math.floor(cores / Math.max(1, workers))));
 }
 
 /**
