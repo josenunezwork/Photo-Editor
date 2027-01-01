@@ -47,9 +47,14 @@ export function settledEdge(photo: Picture, thing: Named): { readonly thing: Nam
     if (!many || !bare) continue;
     for (let c = 0; c < 3; c += 1) { its[c]! /= many; ground[c]! /= bare; }
     const itsLight = lightOf(its), groundLight = lightOf(ground), hereLight = (seen[to]! + seen[to + 1]! + seen[to + 2]!) / 3;
+    // In the crease beside a white sole coral is dark coral: how dark, and how much of the white is mixed in, are asked together, or the crease counts as ground and keeps its old color as a thin line.
+    let itsSelf = 0, groundSelf = 0, both = 0, itsHere = 0, groundHere = 0;
+    for (let c = 0; c < 3; c += 1) { itsSelf += its[c]! ** 2; groundSelf += ground[c]! ** 2; both += its[c]! * ground[c]!; itsHere += its[c]! * seen[to + c]!; groundHere += ground[c]! * seen[to + c]!; }
+    const apart = itsSelf * groundSelf - both * both, part = apart > 1 ? (itsHere * groundSelf - groundHere * both) / apart : 1, rest = apart > 1 ? (groundHere * itsSelf - itsHere * both) / apart : 0;
+    const shade = part > 0 && rest < 1 ? Math.min(1, Math.max(lightOf(low) / Math.max(1, itsLight), part / (1 - Math.max(0, rest)))) : 1;
     let all = 0, along = 0, tintAll = 0, tintAlong = 0;
     for (let c = 0; c < 3; c += 1) {
-      const way = its[c]! - ground[c]!, here = seen[to + c]! - ground[c]!, tint = way - itsLight + groundLight;
+      const way = its[c]! * shade - ground[c]!, here = seen[to + c]! - ground[c]!, tint = way - itsLight * shade + groundLight;
       all += way * way; along += way * here; tintAll += tint * tint; tintAlong += tint * (here - hereLight + groundLight);
     }
     // Brown fur on brown wood: there light and dark places tell nothing.

@@ -39,3 +39,19 @@ it('leaves no rim of the old red where a soft mask is two pixels too narrow', ()
   const { out } = made([181, 69, 47], [220, 218, 214], (_, y) => (y < TOP - 1 ? 0 : [1, 2, 20, 130, 240][y - TOP + 1] ?? 255), '#1b2a4f');
   for (let y = TOP; y < TOP + 3; y += 1) for (let x = 12; x < 68; x += 1) expect(at(out, x, y)[0]).toBeLessThan(90);
 });
+
+it('leaves no dark red line in the crease between coral knit and its white sole, and keeps the sole white', () => {
+  const coral = [214, 92, 74], sole = [240, 238, 236], data = new Uint8ClampedArray(SIDE * SIDE * 4), mask = new Uint8Array(SIDE * SIDE);
+  // Coral above, darker toward the sole; the last row is the crease with a little of the white in it, and the mask holds most of it.
+  for (let y = 0; y < SIDE; y += 1) for (let x = 0; x < SIDE; x += 1) {
+    const light = y < TOP - 4 ? 1 : 0.8 - (y - TOP + 4) * 0.14, its = y < TOP ? 1 : y === TOP ? 0.9 : 0;
+    data.set([0, 1, 2].map((c) => coral[c]! * (y === TOP ? 0.3 : light) * its + sole[c]! * (1 - its)).concat(255), (y * SIDE + x) * 4);
+    mask[y * SIDE + x] = y < TOP ? 255 : y === TOP ? 215 : 0;
+  }
+  const photo: Named = { width: SIDE, height: SIDE, left: 0, top: 0, data }, out = recolor(photo, new Mask(photo, mask), '#27375f');
+  for (let x = 12; x < 68; x += 1) {
+    const [red, , blue] = at(out, x, TOP);
+    expect(red! - blue!).toBeLessThan(0);
+    expect(at(out, x, TOP + 1)).toEqual(at(photo, x, TOP + 1));
+  }
+});
