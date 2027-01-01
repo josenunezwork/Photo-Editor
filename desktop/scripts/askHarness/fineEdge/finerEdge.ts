@@ -49,8 +49,8 @@ type Cut = Pick<CutThing, 'report' | 'thing'>;
 type Judged = ReturnType<typeof withRimShared>;
 /** A cut as it is judged once the networks drew its edge: by what it is, and no longer by how its old rim lay. `cg.cutout` looks at the new rim by itself. */
 export const redrawn = ({ report, thing }: Cut): Judged => withRimShared({ ...report, rim: { bitten: 0, beyond: 0, open: 0, short: 0 }, soft: 0, ragged: 0 }, thing);
-/** And where the network that looks at the whole thing sees the same one (`Drawn.isSame`): then nobody has to tell a print from a hole, or a pale part from the ground. */
-export const seenAlike = ({ report, thing }: Cut): Judged => redrawn({ report: { ...report, adrift: [], faint: 0, filled: 0, unclear: 0, unclearAt: [] }, thing });
+/** And where the network that looks at the whole thing sees the same one (`Drawn.isSame`): then nobody has to look whether what is solid is a hole. That what is open may be a pale part stays said, for the network takes such a part for the ground as well. */
+export const seenAlike = ({ report, thing }: Cut): Judged => redrawn({ report: { ...report, faint: 0, filled: 0, unclear: 0, unclearAt: [] }, thing });
 
 /** They come and go with each photo, so there is never anything to put to rest; and `drawIn` hears of the Stop by itself. */
 const NETWORKS: LargeModel = { rest: () => Promise.resolve(), end: () => undefined };

@@ -12,7 +12,8 @@ And the mask that a program draws itself has the edge that it is meant to have: 
   there is known again when it is given back for the same photo in another light, and its edge is not drawn twice.
 - The desk has a tool `edge` for it (`pyDeskEdge.ts`). It hears two things of a mask: `own`, a program drew it; `settled`, two cut-out models had their say on where the thing is open.
 - *Doubts.* The cutter says three times what it thinks of its cut: as it is; for a new edge (`redrawn`), without what was said of the old rim; and for an edge whose first network, which looks at the whole thing, sees the same one (`seenAlike`). Then nobody
-  has to tell a hole from a print any more, nor a part that only one of two models saw, and the rim is not checked once more. What lies beside the thing, and a mark that may be meant in its place, is told in all three.
+  has to look any more whether something solid is a hole, nor at a part that only one of two models saw, and the rim is not checked once more. What lies beside the thing, a mark that may be meant in its place, and a place that is open and may be a pale
+  part are told in all three: that network takes a pale dial for the ground, too. Of the area that the cutter had opened wrongly in 232 drawn things it saw four fifths as open.
 - *Room.* The networks stay out while another large model is in memory; those of the desk itself leave first. One photo keeps the mask's edge then, and the person is told that it may be finer another time. In a set each photo waits, ten minutes for all
   of them together, for its edges are to be of one hand; if it waited in vain, somebody is asked to look.
 

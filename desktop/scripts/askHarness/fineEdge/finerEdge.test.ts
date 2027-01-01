@@ -54,9 +54,9 @@ it('takes back what was said of the old rim once there is a new one, and keeps w
   expect(redrawn({ report, thing: 'shoe' })).toMatchObject({ use: 'yes', say: [] });
   const still = redrawn({ report: { ...report, filled: 0.06, agrees: 0.9 }, thing: 'shoe' });
   expect([still.use, still.say.length, still.say.join(' ')]).toEqual(['look', 2, expect.stringMatching(/opening.* 90 %/u)]);
-  // Whether something is a hole or a print, or nearly the ground, is no question where a network sees the same thing. That two looks differ still is one.
+  // Whether what is solid is a hole is no question where a network sees the same thing. What is open may be a pale part all the same, and that two looks differ still is a question.
   const open = { report: { ...report, filled: 0.06, faint: 0.6, unclear: 2, unclearAt: ['at the left'], adrift: ['at the top'], agrees: 0.9 }, thing: 'shoe' };
-  expect([redrawn(open).say.length, seenAlike(open).say]).toEqual([5, [expect.stringContaining(' 90 %')]]);
+  expect([redrawn(open).say.length, seenAlike(open).say]).toEqual([5, [expect.stringContaining('hangs free in an opening'), expect.stringContaining(' 90 %')]]);
   // A set has only the words of the report.
   const { say } = withRimShared(report, 'shoe');
   expect([say.length, saidOfRim(`The photo is small. ${say.join(' ')} ${still.say.join(' ')}`)]).toEqual([3, say]);

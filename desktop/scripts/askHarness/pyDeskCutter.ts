@@ -142,16 +142,16 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
     const seen = !isLooked ? null : isSwapped ? await byUsual(photo, asked, sam, signal) : await byStrong(photo, asked, sam, signal, second);
     const isSettled = second !== null && !first.isRefused && !second.isRefused;
     if (seen && !seen.isAlone && (!seen.isRefused || own.isRefused)) return done(seen, PLAIN, PLAIN, isSettled);
-    const isUnasked = sam !== null && isInDoubt && !isLooked, isClean = (its: Judged | null): boolean => its !== null && (its.use === 'yes' || (isAlike && isOnlyBeside(its.report))) && !print && !beside.length;
-    const isMeant = [
+    const isUnasked = sam !== null && isInDoubt && !isLooked, isClean = (its: Judged | null): boolean => its !== null && (its.use === 'yes' || (isAlike && isOnlyBeside(its.report))) && !print && !beside.length && !open.length;
+    const staysSaid = [
       print ? `At first only something smaller was seen, at ${places([print])}, as a print or a mark on it: the cut is of the whole thing that is there. If only the smaller one is meant, give a box round it.` : '',
       beside.length && !print ? `At ${places(beside)} something with an outline of its own was left out. If it belongs to the thing, give a box round both.` : '',
-    ], isOfIt = [
-      taken.length ? `Only one of the two cut-out models saw the parts at ${places(taken)}: by their edges and colors they belong to it, and they are in the cut.` : '',
       open.length ? `Only one of the two cut-out models saw the ground through the thing at ${places(open)}: its color is the ground's, and it is open in the cut. If a pale or a clear part of the thing is there, fill the place in its mask and cut with that mask.` : '',
+    ], isSettledThen = [
+      taken.length ? `Only one of the two cut-out models saw the parts at ${places(taken)}: by their edges and colors they belong to it, and they are in the cut.` : '',
       isUnasked ? NOBODY_LOOKED : '',
     ];
-    const made = done({ ...own, cover, isAlone: isLooked && seen?.isAlone !== false }, { more: [...isMeant, ...isOfIt], isGood: (its) => isClean(its) && !open.length && shared(own.cover, cover).same > 1 - LARGE }, { more: isMeant, isGood: isClean }, isSettled);
+    const made = done({ ...own, cover, isAlone: isLooked && seen?.isAlone !== false }, { more: [...staysSaid, ...isSettledThen], isGood: (its) => isClean(its) && shared(own.cover, cover).same > 1 - LARGE }, { more: staysSaid, isGood: isClean }, isSettled);
     return { ...made, isPassing: made.isPassing || isUnasked };
   }
   return {

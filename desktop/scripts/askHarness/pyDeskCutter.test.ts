@@ -11,13 +11,13 @@ import { deskCutter, type CutAsked, type DeskCut } from './pyDeskCutter';
 
 const WIDE = 240, HIGH = 200, GB = 2 ** 30, signal = new AbortController().signal;
 type Place = readonly [number, number, number, number];
-/** A boot, a strip of the ground beside it, a pale label on it, a mark that hangs over its rim, and a haze around it, which is half seen. */
-const BODY: Place = [60, 30, 180, 140], FOOT: Place = [70, 139, 110, 170], STRIP: Place = [180, 30, 215, 140], LABEL: Place = [105, 70, 135, 95], MARK: Place = [165, 60, 205, 90], HAZE: Place = [56, 26, 184, 144], ALL = [BODY, FOOT];
+/** A boot, a strip of the ground beside it, a pale label on it and a pale pane near its rim, a mark that hangs over its rim, and a haze around it, which is half seen. */
+const BODY: Place = [60, 30, 180, 140], FOOT: Place = [70, 139, 110, 170], STRIP: Place = [180, 30, 215, 140], LABEL: Place = [105, 70, 135, 95], PANE: Place = [66, 40, 104, 104], MARK: Place = [165, 60, 205, 90], HAZE: Place = [56, 26, 184, 144], ALL = [BODY, FOOT];
 /** What a model sees. */
 type Sees = readonly Place[] | 'not here' | 'breaks';
 const now = { strong: [BODY] as Sees, usual: ALL as Sees, isStrongHere: true, free: 64 * GB, isSilent: false }, asked = { strong: 0, usual: 0, sam: 0, rested: 0, first: '' };
-/** Each place has a shade of its own, the strip and the label one that nobody else can tell from the ground: so a stand-in knows it again in any part of the photo. */
-const COLORS = new Map<Place, readonly number[]>([[BODY, [50, 70, 130]], [FOOT, [50, 70, 138]], [STRIP, [214, 208, 199]], [LABEL, [214, 208, 197]], [MARK, [190, 50, 40]], [HAZE, [180, 180, 190]]]), GROUND = [214, 208, 198];
+/** Each place has a shade of its own, the strip, the label and the pane one that nobody else can tell from the ground: so a stand-in knows it again in any part of the photo. */
+const COLORS = new Map<Place, readonly number[]>([[BODY, [50, 70, 130]], [FOOT, [50, 70, 138]], [STRIP, [214, 208, 199]], [LABEL, [214, 208, 197]], [PANE, [214, 208, 196]], [MARK, [190, 50, 40]], [HAZE, [180, 180, 190]]]), GROUND = [214, 208, 198];
 const drawn = (has: readonly Place[], ground: (x: number, y: number) => readonly number[] = () => GROUND): Pixels => ({ width: WIDE, height: HIGH, data: Uint8ClampedArray.from({ length: WIDE * HIGH * 4 }, (_, n) => {
   const p = n >> 2, x = p % WIDE, y = Math.floor(p / WIDE), place = has.findLast(([x0, y0, x1, y1]) => x >= x0 && x < x1 && y >= y0 && y < y1);
   return n % 4 === 3 ? 255 : (place ? COLORS.get(place)! : ground(x, y))[n % 4]!;
@@ -124,11 +124,13 @@ it('says so of a cut that SAM was asked about and did not answer, is not sure of
 
 it('has a second word on each cut, in which nothing is said of an edge that is drawn anew, and all else stays', async () => {
   const cut = (of: Pixels, strong: Sees, usual = strong) => { Object.assign(now, { strong, usual }); return deskCutter(mkdtempSync(join(masks, 'of-')), null).cut(of, ANYTHING, signal); };
-  const hazy = await cut(drawn([HAZE, BODY]), [HAZE, BODY]), foot = await cut(photo, [BODY], ALL), mark = await cut(drawn([BODY, MARK]), [MARK], [BODY, MARK]);
+  const hazy = await cut(drawn([HAZE, BODY]), [HAZE, BODY]), foot = await cut(photo, [BODY], ALL), mark = await cut(drawn([BODY, MARK]), [MARK], [BODY, MARK]), open = await cut(drawn([BODY, PANE]), [BODY, PANE], [BODY]);
   expect([hazy.isSure, hazy.doubt, hazy.anew.redrawn]).toEqual([false, expect.stringMatching(/^A part of its rim fades out[^.]*\.$/u), { doubt: '', isSure: true }]);
   // A third one that sees the same settles what only one of the two saw. What the person meant it cannot know.
   expect([foot.isSure, foot.anew]).toEqual([false, { redrawn: { doubt: expect.stringContaining('Only one of the two cut-out models saw the parts') as string, isSure: false }, seenAlike: { doubt: '', isSure: true }, isSettled: true }]);
   expect(mark.anew.seenAlike).toEqual({ doubt: expect.stringMatching(/^At first only something smaller was seen/u) as string, isSure: false });
+  // A pale part in the color of the ground is open to that one, too.
+  expect(open.anew.seenAlike).toEqual({ doubt: expect.stringContaining('saw the ground through the thing at') as string, isSure: false });
 });
 
 it('takes the cut of the usual one where the stronger one sees nothing', async () => {
