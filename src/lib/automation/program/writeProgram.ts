@@ -29,7 +29,7 @@ export interface ProgramWriter extends DesktopCliSourceV1 { readonly paidBy?: Si
 /** The stronger model behind a writer. Only where the app knows that a Claude plan pays: with an account that is billed by use, or one it cannot tell, no dearer model is asked than with a key. */
 export const nextOf = ({ id, paidBy }: Pick<ProgramWriter, 'id' | 'paidBy'>): WriterGear['next'] => (paidBy === 'plan' ? gearOf(id).next : undefined);
 /** Asked anew each time: the person may have signed in with another account since. An older shell, or an older command, does not say. */
-async function paidByNow(accounts: PlatformAccountsSection | null): Promise<SignIn | undefined> {
+export async function paidByNow(accounts: PlatformAccountsSection | null): Promise<SignIn | undefined> {
   const reply = await accounts?.list({ signIns: true }).catch(() => null);
   return reply?.ok ? reply.value.clis.find(({ id }) => id === 'claude')?.paidBy : undefined;
 }

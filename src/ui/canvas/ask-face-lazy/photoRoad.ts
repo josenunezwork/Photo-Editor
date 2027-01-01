@@ -41,7 +41,7 @@ import { photoGuide } from '@/lib/automation/program/photoGuide';
 import { ASK_FRONT } from '@/lib/automation/program/askFront';
 import { IN_LINES, isPatternSet, type ProgramTask } from '@/lib/automation/program/programTask';
 import { WriterError, type AskWriter, type WrittenProgram } from '@/lib/automation/program/writeProgram';
-import { SIGN_IN_COPY } from '@/lib/automation/askWay/signIn';
+import { SIGN_IN_COPY, type Pays } from '@/lib/automation/askWay/signIn';
 import { gearOf, type WriterGear } from '@/lib/automation/program/writerGears';
 import { engineAsk } from '@/lib/automation/generalImage/chainClient';
 import { AGY_PLAN_CARD } from '@/lib/shell/agyPlan';
@@ -59,8 +59,6 @@ import { photoAhead, thingsIn } from './foundAhead';
 import { photoPorts, readOpenPhoto, restCutter, warmCutter, type PhotoToolsCan } from './photoPorts';
 
 const { name: USUAL = '', next: { name: STRONGEST } = { name: '' } } = gearOf('claude');
-/** What pays for what Claude does. */
-export type Pays = 'billed' | 'key' | 'plan' | 'unknown';
 const LISTED = new Intl.ListFormat('en', { type: 'conjunction', style: 'long' });
 const COPY = {
   bySignIn: 'through the engine on this Mac and with your own sign-in', byKey: 'with your API key',

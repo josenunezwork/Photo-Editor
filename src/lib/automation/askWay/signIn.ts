@@ -5,6 +5,8 @@
 import type { DesktopAccountCli } from '@/lib/platform/host/desktopBridgeContract';
 
 export type SignIn = NonNullable<DesktopAccountCli['paidBy']>;
+/** What pays for what Claude does, as a card says it. */
+export type Pays = SignIn | 'key' | 'unknown';
 
 /** Said instead of the plan where there is none, or where nobody knows. */
 export const SIGN_IN_COPY = {
