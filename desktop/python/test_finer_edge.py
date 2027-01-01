@@ -1,0 +1,139 @@
+"""The rules around the two networks of the fine edge, with networks that are made up: what they may change, and what they may not. Run: desktop/python/test.sh"""
+import unittest
+
+import cv2
+import numpy as np
+
+import finer_edge
+
+HIGH, WIDE = 600, 800
+RED, GREEN, WHITE = (200, 40, 30), (40, 160, 60), (245, 245, 243)
+
+
+def drawn(*shapes):
+    """Each a call of cv2 on a picture four times as large, 0 to 1."""
+    big = np.zeros((HIGH * 4, WIDE * 4), np.uint8)
+    for shape in shapes:
+        shape(big)
+    return cv2.resize(big, (WIDE, HIGH), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+
+
+def ball(x, y, radius, value=255):
+    return lambda big: cv2.circle(big, (x * 4, y * 4), radius * 4, value, -1)
+
+
+def bar(x0, y0, x1, y1, wide, value=255):
+    return lambda big: cv2.line(big, (x0 * 4, y0 * 4), (x1 * 4, y1 * 4), value, wide * 4)
+
+
+def photo_of(cover, thing=RED, ground=GREEN):
+    """The thing on its ground, with a little grain."""
+    dice, a = np.random.default_rng(3), cover[..., None]
+    return np.clip(np.array(thing) * a + np.array(ground) * (1 - a) + dice.normal(0, 3, (*cover.shape, 3)), 0, 255).round().astype(np.uint8)
+
+
+def whole(cover):
+    return np.rint(cover * 255).astype(np.uint8)
+
+
+class Seeing:
+    """Networks that see what they are told. The crop is found again in the whole by the size that `finer` makes of the mask."""
+
+    def __init__(self, mask, outline, strands=None):
+        x, y, wide, high = cv2.boundingRect((mask >= 128).astype(np.uint8))
+        room = max(32, round(finer_edge.ROOM * max(wide, high)))
+        self.spot = np.s_[max(0, y - room):y + high + room, max(0, x - room):x + wide + room]
+        self.seen, self.fine = outline[self.spot], (outline if strands is None else strands)[self.spot]
+
+    def outline(self, picture):
+        assert picture.shape == (3, 1024, 1024)
+        return cv2.resize(self.seen, (1024, 1024), interpolation=cv2.INTER_LINEAR)
+
+    def strands(self, picture):
+        # The crop is smaller than a square of the network, so there is one square, filled up with its mirror.
+        high, wide = self.fine.shape
+        return cv2.copyMakeBorder(self.fine, 0, 1024 - high, 0, 1024 - wide, cv2.BORDER_REFLECT_101)
+
+
+def asked(photo, mask, outline, strands=None):
+    seeing = Seeing(mask, outline, strands)
+    return finer_edge.finer(photo, mask, seeing.outline, seeing.strands)
+
+
+class FinerEdge(unittest.TestCase):
+    def test_outside_of_the_band_every_pixel_stays_whatever_the_networks_say(self):
+        thing = drawn(ball(400, 300, 150))
+        mask, dice = whole(thing), np.random.default_rng(5)
+        mask[20:40, 20:40] = 30
+        inside = mask >= 128
+        far_out = cv2.distanceTransform((~inside).astype(np.uint8), cv2.DIST_L2, 5) > 0.08 * WIDE + 3
+        deep = cv2.distanceTransform(inside.astype(np.uint8), cv2.DIST_L2, 5) > 0.018 * WIDE + 3
+        for outline in (dice.random(mask.shape).astype(np.float32), np.zeros(mask.shape, np.float32), np.ones(mask.shape, np.float32), 1 - thing):
+            made, band = asked(photo_of(thing), mask, outline, dice.random(mask.shape).astype(np.float32))
+            np.testing.assert_array_equal(made[~band], mask[~band])
+            np.testing.assert_array_equal(made[far_out | deep], mask[far_out | deep])
+            self.assertLess(band.mean(), 0.35)
+
+    def test_hairs_that_the_mask_lacks_are_found_and_the_edge_comes_nearer_to_the_truth(self):
+        dice = np.random.default_rng(7)
+        hairs = [bar(int(400 + 148 * np.cos(turn)), int(300 + 148 * np.sin(turn)), int(400 + far * np.cos(turn + 0.1)), int(300 + far * np.sin(turn + 0.1)), 1) for turn, far in zip(dice.uniform(0, 6.28, 240), dice.uniform(155, 172, 240))]
+        true, mask = drawn(ball(400, 300, 150), *hairs), whole(cv2.GaussianBlur(drawn(ball(400, 300, 153)), (0, 0), 3))
+        made, _ = asked(photo_of(true), mask, cv2.GaussianBlur(true, (0, 0), 1.5), true)
+        off = [float(np.abs(one.astype(np.float32) / 255 - true).sum()) for one in (mask, made)]
+        self.assertLess(off[1], 0.35 * off[0])
+
+    def test_a_part_that_the_networks_miss_stays(self):
+        body, arm = ball(330, 300, 130), bar(440, 300, 640, 300, 18)
+        true = drawn(body, arm)
+        for thing, ground in ((RED, GREEN), (WHITE, WHITE), ((60, 52, 48), (52, 46, 44))):
+            with self.subTest(thing=thing):
+                made, _ = asked(photo_of(true, thing, ground), whole(true), drawn(body))
+                self.assertGreater(made[300, 480:630].min(), 250)
+
+    def test_a_body_that_the_networks_see_half_clear_on_a_ground_like_itself_stays_full(self):
+        # White down on white paper: nothing in the picture speaks for either.
+        true = drawn(ball(330, 300, 120), ball(520, 340, 50))
+        made, _ = asked(photo_of(true, WHITE, WHITE), whole(true), drawn(ball(330, 300, 120), ball(520, 340, 50, 90)))
+        self.assertGreater(made[320:360, 500:540].min(), 250)
+
+    def test_an_opening_that_shows_the_ground_is_opened_and_one_that_does_not_stays(self):
+        true, filled = drawn(ball(400, 300, 180), ball(400, 300, 50, 0)), drawn(ball(400, 300, 180))
+        made, band = asked(photo_of(true), whole(filled), true)
+        self.assertLess(made[270:330, 370:430].max(), 5)
+        self.assertTrue(band[300, 400])
+        # The networks see the same opening, and the photo has the thing's own color there.
+        made, _ = asked(photo_of(filled), whole(filled), true)
+        np.testing.assert_array_equal(made[270:330, 370:430], 255)
+
+    def test_another_thing_beside_it_is_not_taken_along(self):
+        true, both = drawn(ball(300, 300, 110)), drawn(ball(300, 300, 110), ball(470, 300, 70))
+        photo = photo_of(both)
+        photo[both - true > 0.5] = (30, 60, 190)
+        made, _ = asked(photo, whole(true), both)
+        self.assertLess(made[240:360, 440:520].max(), 5)
+
+    def test_without_a_thing_nobody_is_asked(self):
+        mask = np.full((HIGH, WIDE), 90, np.uint8)
+        made, band = finer_edge.finer(photo_of(drawn()), mask, None, None)
+        np.testing.assert_array_equal(made, mask)
+        self.assertFalse(band.any())
+
+    def test_a_large_photo_goes_in_squares_that_run_into_one_another(self):
+        cover = np.zeros((1500, 2300), np.float32)
+        cv2.ellipse(cover, (1150, 750), (1000, 600), 0, 0, 360, 1, -1)
+        cover = cv2.GaussianBlur(cover, (0, 0), 3)
+        band, squares = finer_edge.unsure(cover, 2300), []
+
+        def strands(picture):
+            self.assertEqual(picture.shape, (4, 1024, 1024))
+            squares.append(1)
+            return np.where(picture[3] == 0.5, picture[0] / 2 + 0.5, 0)
+        photo = np.repeat((cover * 255).round().astype(np.uint8)[..., None], 3, 2)
+        fine = finer_edge.strands_in(strands, photo, cover, band)
+        self.assertEqual(len(squares), 6)
+        self.assertLess(np.abs(fine - cover)[band].max(), 0.01)
+        np.testing.assert_array_equal(fine[~band], cover[~band])
+
+
+if __name__ == '__main__':
+    unittest.main()

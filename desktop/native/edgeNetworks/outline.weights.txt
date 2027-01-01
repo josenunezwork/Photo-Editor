@@ -1,0 +1,726 @@
+copy bb.patch_embed.proj.weight
+copy bb.patch_embed.proj.bias
+copy bb.patch_embed.norm.weight
+copy bb.patch_embed.norm.bias
+copy bb.layers.0.blocks.0.norm1.weight
+copy bb.layers.0.blocks.0.norm1.bias
+copy bb.layers.0.blocks.0.attn.qkv.weight
+copy bb.layers.0.blocks.0.attn.qkv.bias
+bias bb.layers.0.blocks.0.attn.relative_position_bias_table
+copy bb.layers.0.blocks.0.attn.proj.weight
+copy bb.layers.0.blocks.0.attn.proj.bias
+copy bb.layers.0.blocks.0.norm2.weight
+copy bb.layers.0.blocks.0.norm2.bias
+copy bb.layers.0.blocks.0.mlp.fc1.weight
+copy bb.layers.0.blocks.0.mlp.fc1.bias
+copy bb.layers.0.blocks.0.mlp.fc2.weight
+copy bb.layers.0.blocks.0.mlp.fc2.bias
+copy bb.layers.0.blocks.1.norm1.weight
+copy bb.layers.0.blocks.1.norm1.bias
+turn 264 6
+copy bb.layers.0.blocks.1.attn.qkv.weight
+copy bb.layers.0.blocks.1.attn.qkv.bias
+bias bb.layers.0.blocks.1.attn.relative_position_bias_table
+shift 256
+copy bb.layers.0.blocks.1.attn.proj.weight
+copy bb.layers.0.blocks.1.attn.proj.bias
+turn 264 258
+copy bb.layers.0.blocks.1.norm2.weight
+copy bb.layers.0.blocks.1.norm2.bias
+copy bb.layers.0.blocks.1.mlp.fc1.weight
+copy bb.layers.0.blocks.1.mlp.fc1.bias
+copy bb.layers.0.blocks.1.mlp.fc2.weight
+copy bb.layers.0.blocks.1.mlp.fc2.bias
+copy bb.layers.0.downsample.norm.weight
+copy bb.layers.0.downsample.norm.bias
+copy bb.layers.0.downsample.reduction.weight
+fill 0 384
+copy bb.norm0.weight
+copy bb.norm0.bias
+copy bb.layers.1.blocks.0.norm1.weight
+copy bb.layers.1.blocks.0.norm1.bias
+copy bb.layers.1.blocks.0.attn.qkv.weight
+copy bb.layers.1.blocks.0.attn.qkv.bias
+bias bb.layers.1.blocks.0.attn.relative_position_bias_table
+copy bb.layers.1.blocks.0.attn.proj.weight
+copy bb.layers.1.blocks.0.attn.proj.bias
+copy bb.layers.1.blocks.0.norm2.weight
+copy bb.layers.1.blocks.0.norm2.bias
+copy bb.layers.1.blocks.0.mlp.fc1.weight
+copy bb.layers.1.blocks.0.mlp.fc1.bias
+copy bb.layers.1.blocks.0.mlp.fc2.weight
+copy bb.layers.1.blocks.0.mlp.fc2.bias
+copy bb.layers.1.blocks.1.norm1.weight
+copy bb.layers.1.blocks.1.norm1.bias
+turn 132 6
+copy bb.layers.1.blocks.1.attn.qkv.weight
+copy bb.layers.1.blocks.1.attn.qkv.bias
+bias bb.layers.1.blocks.1.attn.relative_position_bias_table
+shift 128
+copy bb.layers.1.blocks.1.attn.proj.weight
+copy bb.layers.1.blocks.1.attn.proj.bias
+turn 132 126
+copy bb.layers.1.blocks.1.norm2.weight
+copy bb.layers.1.blocks.1.norm2.bias
+copy bb.layers.1.blocks.1.mlp.fc1.weight
+copy bb.layers.1.blocks.1.mlp.fc1.bias
+copy bb.layers.1.blocks.1.mlp.fc2.weight
+copy bb.layers.1.blocks.1.mlp.fc2.bias
+copy bb.layers.1.downsample.norm.weight
+copy bb.layers.1.downsample.norm.bias
+copy bb.layers.1.downsample.reduction.weight
+fill 0 768
+copy bb.norm1.weight
+copy bb.norm1.bias
+copy bb.layers.2.blocks.0.norm1.weight
+copy bb.layers.2.blocks.0.norm1.bias
+copy bb.layers.2.blocks.0.attn.qkv.weight
+copy bb.layers.2.blocks.0.attn.qkv.bias
+bias bb.layers.2.blocks.0.attn.relative_position_bias_table
+copy bb.layers.2.blocks.0.attn.proj.weight
+copy bb.layers.2.blocks.0.attn.proj.bias
+copy bb.layers.2.blocks.0.norm2.weight
+copy bb.layers.2.blocks.0.norm2.bias
+copy bb.layers.2.blocks.0.mlp.fc1.weight
+copy bb.layers.2.blocks.0.mlp.fc1.bias
+copy bb.layers.2.blocks.0.mlp.fc2.weight
+copy bb.layers.2.blocks.0.mlp.fc2.bias
+copy bb.layers.2.blocks.1.norm1.weight
+copy bb.layers.2.blocks.1.norm1.bias
+turn 72 6
+turn 72 6
+copy bb.layers.2.blocks.1.attn.qkv.weight
+copy bb.layers.2.blocks.1.attn.qkv.bias
+bias bb.layers.2.blocks.1.attn.relative_position_bias_table
+shift 64
+copy bb.layers.2.blocks.1.attn.proj.weight
+copy bb.layers.2.blocks.1.attn.proj.bias
+turn 72 66
+turn 72 66
+copy bb.layers.2.blocks.1.norm2.weight
+copy bb.layers.2.blocks.1.norm2.bias
+copy bb.layers.2.blocks.1.mlp.fc1.weight
+copy bb.layers.2.blocks.1.mlp.fc1.bias
+copy bb.layers.2.blocks.1.mlp.fc2.weight
+copy bb.layers.2.blocks.1.mlp.fc2.bias
+copy bb.layers.2.blocks.2.norm1.weight
+copy bb.layers.2.blocks.2.norm1.bias
+copy bb.layers.2.blocks.2.attn.qkv.weight
+copy bb.layers.2.blocks.2.attn.qkv.bias
+bias bb.layers.2.blocks.2.attn.relative_position_bias_table
+copy bb.layers.2.blocks.2.attn.proj.weight
+copy bb.layers.2.blocks.2.attn.proj.bias
+copy bb.layers.2.blocks.2.norm2.weight
+copy bb.layers.2.blocks.2.norm2.bias
+copy bb.layers.2.blocks.2.mlp.fc1.weight
+copy bb.layers.2.blocks.2.mlp.fc1.bias
+copy bb.layers.2.blocks.2.mlp.fc2.weight
+copy bb.layers.2.blocks.2.mlp.fc2.bias
+copy bb.layers.2.blocks.3.norm1.weight
+copy bb.layers.2.blocks.3.norm1.bias
+turn 72 6
+turn 72 6
+copy bb.layers.2.blocks.3.attn.qkv.weight
+copy bb.layers.2.blocks.3.attn.qkv.bias
+bias bb.layers.2.blocks.3.attn.relative_position_bias_table
+copy bb.layers.2.blocks.3.attn.proj.weight
+copy bb.layers.2.blocks.3.attn.proj.bias
+turn 72 66
+turn 72 66
+copy bb.layers.2.blocks.3.norm2.weight
+copy bb.layers.2.blocks.3.norm2.bias
+copy bb.layers.2.blocks.3.mlp.fc1.weight
+copy bb.layers.2.blocks.3.mlp.fc1.bias
+copy bb.layers.2.blocks.3.mlp.fc2.weight
+copy bb.layers.2.blocks.3.mlp.fc2.bias
+copy bb.layers.2.blocks.4.norm1.weight
+copy bb.layers.2.blocks.4.norm1.bias
+copy bb.layers.2.blocks.4.attn.qkv.weight
+copy bb.layers.2.blocks.4.attn.qkv.bias
+bias bb.layers.2.blocks.4.attn.relative_position_bias_table
+copy bb.layers.2.blocks.4.attn.proj.weight
+copy bb.layers.2.blocks.4.attn.proj.bias
+copy bb.layers.2.blocks.4.norm2.weight
+copy bb.layers.2.blocks.4.norm2.bias
+copy bb.layers.2.blocks.4.mlp.fc1.weight
+copy bb.layers.2.blocks.4.mlp.fc1.bias
+copy bb.layers.2.blocks.4.mlp.fc2.weight
+copy bb.layers.2.blocks.4.mlp.fc2.bias
+copy bb.layers.2.blocks.5.norm1.weight
+copy bb.layers.2.blocks.5.norm1.bias
+turn 72 6
+turn 72 6
+copy bb.layers.2.blocks.5.attn.qkv.weight
+copy bb.layers.2.blocks.5.attn.qkv.bias
+bias bb.layers.2.blocks.5.attn.relative_position_bias_table
+copy bb.layers.2.blocks.5.attn.proj.weight
+copy bb.layers.2.blocks.5.attn.proj.bias
+turn 72 66
+turn 72 66
+copy bb.layers.2.blocks.5.norm2.weight
+copy bb.layers.2.blocks.5.norm2.bias
+copy bb.layers.2.blocks.5.mlp.fc1.weight
+copy bb.layers.2.blocks.5.mlp.fc1.bias
+copy bb.layers.2.blocks.5.mlp.fc2.weight
+copy bb.layers.2.blocks.5.mlp.fc2.bias
+copy bb.layers.2.blocks.6.norm1.weight
+copy bb.layers.2.blocks.6.norm1.bias
+copy bb.layers.2.blocks.6.attn.qkv.weight
+copy bb.layers.2.blocks.6.attn.qkv.bias
+bias bb.layers.2.blocks.6.attn.relative_position_bias_table
+copy bb.layers.2.blocks.6.attn.proj.weight
+copy bb.layers.2.blocks.6.attn.proj.bias
+copy bb.layers.2.blocks.6.norm2.weight
+copy bb.layers.2.blocks.6.norm2.bias
+copy bb.layers.2.blocks.6.mlp.fc1.weight
+copy bb.layers.2.blocks.6.mlp.fc1.bias
+copy bb.layers.2.blocks.6.mlp.fc2.weight
+copy bb.layers.2.blocks.6.mlp.fc2.bias
+copy bb.layers.2.blocks.7.norm1.weight
+copy bb.layers.2.blocks.7.norm1.bias
+turn 72 6
+turn 72 6
+copy bb.layers.2.blocks.7.attn.qkv.weight
+copy bb.layers.2.blocks.7.attn.qkv.bias
+bias bb.layers.2.blocks.7.attn.relative_position_bias_table
+copy bb.layers.2.blocks.7.attn.proj.weight
+copy bb.layers.2.blocks.7.attn.proj.bias
+turn 72 66
+turn 72 66
+copy bb.layers.2.blocks.7.norm2.weight
+copy bb.layers.2.blocks.7.norm2.bias
+copy bb.layers.2.blocks.7.mlp.fc1.weight
+copy bb.layers.2.blocks.7.mlp.fc1.bias
+copy bb.layers.2.blocks.7.mlp.fc2.weight
+copy bb.layers.2.blocks.7.mlp.fc2.bias
+copy bb.layers.2.blocks.8.norm1.weight
+copy bb.layers.2.blocks.8.norm1.bias
+copy bb.layers.2.blocks.8.attn.qkv.weight
+copy bb.layers.2.blocks.8.attn.qkv.bias
+bias bb.layers.2.blocks.8.attn.relative_position_bias_table
+copy bb.layers.2.blocks.8.attn.proj.weight
+copy bb.layers.2.blocks.8.attn.proj.bias
+copy bb.layers.2.blocks.8.norm2.weight
+copy bb.layers.2.blocks.8.norm2.bias
+copy bb.layers.2.blocks.8.mlp.fc1.weight
+copy bb.layers.2.blocks.8.mlp.fc1.bias
+copy bb.layers.2.blocks.8.mlp.fc2.weight
+copy bb.layers.2.blocks.8.mlp.fc2.bias
+copy bb.layers.2.blocks.9.norm1.weight
+copy bb.layers.2.blocks.9.norm1.bias
+turn 72 6
+turn 72 6
+copy bb.layers.2.blocks.9.attn.qkv.weight
+copy bb.layers.2.blocks.9.attn.qkv.bias
+bias bb.layers.2.blocks.9.attn.relative_position_bias_table
+copy bb.layers.2.blocks.9.attn.proj.weight
+copy bb.layers.2.blocks.9.attn.proj.bias
+turn 72 66
+turn 72 66
+copy bb.layers.2.blocks.9.norm2.weight
+copy bb.layers.2.blocks.9.norm2.bias
+copy bb.layers.2.blocks.9.mlp.fc1.weight
+copy bb.layers.2.blocks.9.mlp.fc1.bias
+copy bb.layers.2.blocks.9.mlp.fc2.weight
+copy bb.layers.2.blocks.9.mlp.fc2.bias
+copy bb.layers.2.blocks.10.norm1.weight
+copy bb.layers.2.blocks.10.norm1.bias
+copy bb.layers.2.blocks.10.attn.qkv.weight
+copy bb.layers.2.blocks.10.attn.qkv.bias
+bias bb.layers.2.blocks.10.attn.relative_position_bias_table
+copy bb.layers.2.blocks.10.attn.proj.weight
+copy bb.layers.2.blocks.10.attn.proj.bias
+copy bb.layers.2.blocks.10.norm2.weight
+copy bb.layers.2.blocks.10.norm2.bias
+copy bb.layers.2.blocks.10.mlp.fc1.weight
+copy bb.layers.2.blocks.10.mlp.fc1.bias
+copy bb.layers.2.blocks.10.mlp.fc2.weight
+copy bb.layers.2.blocks.10.mlp.fc2.bias
+copy bb.layers.2.blocks.11.norm1.weight
+copy bb.layers.2.blocks.11.norm1.bias
+turn 72 6
+turn 72 6
+copy bb.layers.2.blocks.11.attn.qkv.weight
+copy bb.layers.2.blocks.11.attn.qkv.bias
+bias bb.layers.2.blocks.11.attn.relative_position_bias_table
+copy bb.layers.2.blocks.11.attn.proj.weight
+copy bb.layers.2.blocks.11.attn.proj.bias
+turn 72 66
+turn 72 66
+copy bb.layers.2.blocks.11.norm2.weight
+copy bb.layers.2.blocks.11.norm2.bias
+copy bb.layers.2.blocks.11.mlp.fc1.weight
+copy bb.layers.2.blocks.11.mlp.fc1.bias
+copy bb.layers.2.blocks.11.mlp.fc2.weight
+copy bb.layers.2.blocks.11.mlp.fc2.bias
+copy bb.layers.2.blocks.12.norm1.weight
+copy bb.layers.2.blocks.12.norm1.bias
+copy bb.layers.2.blocks.12.attn.qkv.weight
+copy bb.layers.2.blocks.12.attn.qkv.bias
+bias bb.layers.2.blocks.12.attn.relative_position_bias_table
+copy bb.layers.2.blocks.12.attn.proj.weight
+copy bb.layers.2.blocks.12.attn.proj.bias
+copy bb.layers.2.blocks.12.norm2.weight
+copy bb.layers.2.blocks.12.norm2.bias
+copy bb.layers.2.blocks.12.mlp.fc1.weight
+copy bb.layers.2.blocks.12.mlp.fc1.bias
+copy bb.layers.2.blocks.12.mlp.fc2.weight
+copy bb.layers.2.blocks.12.mlp.fc2.bias
+copy bb.layers.2.blocks.13.norm1.weight
+copy bb.layers.2.blocks.13.norm1.bias
+turn 72 6
+turn 72 6
+copy bb.layers.2.blocks.13.attn.qkv.weight
+copy bb.layers.2.blocks.13.attn.qkv.bias
+bias bb.layers.2.blocks.13.attn.relative_position_bias_table
+copy bb.layers.2.blocks.13.attn.proj.weight
+copy bb.layers.2.blocks.13.attn.proj.bias
+turn 72 66
+turn 72 66
+copy bb.layers.2.blocks.13.norm2.weight
+copy bb.layers.2.blocks.13.norm2.bias
+copy bb.layers.2.blocks.13.mlp.fc1.weight
+copy bb.layers.2.blocks.13.mlp.fc1.bias
+copy bb.layers.2.blocks.13.mlp.fc2.weight
+copy bb.layers.2.blocks.13.mlp.fc2.bias
+copy bb.layers.2.blocks.14.norm1.weight
+copy bb.layers.2.blocks.14.norm1.bias
+copy bb.layers.2.blocks.14.attn.qkv.weight
+copy bb.layers.2.blocks.14.attn.qkv.bias
+bias bb.layers.2.blocks.14.attn.relative_position_bias_table
+copy bb.layers.2.blocks.14.attn.proj.weight
+copy bb.layers.2.blocks.14.attn.proj.bias
+copy bb.layers.2.blocks.14.norm2.weight
+copy bb.layers.2.blocks.14.norm2.bias
+copy bb.layers.2.blocks.14.mlp.fc1.weight
+copy bb.layers.2.blocks.14.mlp.fc1.bias
+copy bb.layers.2.blocks.14.mlp.fc2.weight
+copy bb.layers.2.blocks.14.mlp.fc2.bias
+copy bb.layers.2.blocks.15.norm1.weight
+copy bb.layers.2.blocks.15.norm1.bias
+turn 72 6
+turn 72 6
+copy bb.layers.2.blocks.15.attn.qkv.weight
+copy bb.layers.2.blocks.15.attn.qkv.bias
+bias bb.layers.2.blocks.15.attn.relative_position_bias_table
+copy bb.layers.2.blocks.15.attn.proj.weight
+copy bb.layers.2.blocks.15.attn.proj.bias
+turn 72 66
+turn 72 66
+copy bb.layers.2.blocks.15.norm2.weight
+copy bb.layers.2.blocks.15.norm2.bias
+copy bb.layers.2.blocks.15.mlp.fc1.weight
+copy bb.layers.2.blocks.15.mlp.fc1.bias
+copy bb.layers.2.blocks.15.mlp.fc2.weight
+copy bb.layers.2.blocks.15.mlp.fc2.bias
+copy bb.layers.2.blocks.16.norm1.weight
+copy bb.layers.2.blocks.16.norm1.bias
+copy bb.layers.2.blocks.16.attn.qkv.weight
+copy bb.layers.2.blocks.16.attn.qkv.bias
+bias bb.layers.2.blocks.16.attn.relative_position_bias_table
+copy bb.layers.2.blocks.16.attn.proj.weight
+copy bb.layers.2.blocks.16.attn.proj.bias
+copy bb.layers.2.blocks.16.norm2.weight
+copy bb.layers.2.blocks.16.norm2.bias
+copy bb.layers.2.blocks.16.mlp.fc1.weight
+copy bb.layers.2.blocks.16.mlp.fc1.bias
+copy bb.layers.2.blocks.16.mlp.fc2.weight
+copy bb.layers.2.blocks.16.mlp.fc2.bias
+copy bb.layers.2.blocks.17.norm1.weight
+copy bb.layers.2.blocks.17.norm1.bias
+turn 72 6
+turn 72 6
+copy bb.layers.2.blocks.17.attn.qkv.weight
+copy bb.layers.2.blocks.17.attn.qkv.bias
+bias bb.layers.2.blocks.17.attn.relative_position_bias_table
+copy bb.layers.2.blocks.17.attn.proj.weight
+copy bb.layers.2.blocks.17.attn.proj.bias
+turn 72 66
+turn 72 66
+copy bb.layers.2.blocks.17.norm2.weight
+copy bb.layers.2.blocks.17.norm2.bias
+copy bb.layers.2.blocks.17.mlp.fc1.weight
+copy bb.layers.2.blocks.17.mlp.fc1.bias
+copy bb.layers.2.blocks.17.mlp.fc2.weight
+copy bb.layers.2.blocks.17.mlp.fc2.bias
+copy bb.layers.2.downsample.norm.weight
+copy bb.layers.2.downsample.norm.bias
+copy bb.layers.2.downsample.reduction.weight
+fill 0 1536
+copy bb.norm2.weight
+copy bb.norm2.bias
+copy bb.layers.3.blocks.0.norm1.weight
+copy bb.layers.3.blocks.0.norm1.bias
+copy bb.layers.3.blocks.0.attn.qkv.weight
+copy bb.layers.3.blocks.0.attn.qkv.bias
+bias bb.layers.3.blocks.0.attn.relative_position_bias_table
+copy bb.layers.3.blocks.0.attn.proj.weight
+copy bb.layers.3.blocks.0.attn.proj.bias
+copy bb.layers.3.blocks.0.norm2.weight
+copy bb.layers.3.blocks.0.norm2.bias
+copy bb.layers.3.blocks.0.mlp.fc1.weight
+copy bb.layers.3.blocks.0.mlp.fc1.bias
+copy bb.layers.3.blocks.0.mlp.fc2.weight
+copy bb.layers.3.blocks.0.mlp.fc2.bias
+copy bb.layers.3.blocks.1.norm1.weight
+copy bb.layers.3.blocks.1.norm1.bias
+turn 36 6
+turn 36 6
+copy bb.layers.3.blocks.1.attn.qkv.weight
+copy bb.layers.3.blocks.1.attn.qkv.bias
+bias bb.layers.3.blocks.1.attn.relative_position_bias_table
+shift 32
+copy bb.layers.3.blocks.1.attn.proj.weight
+copy bb.layers.3.blocks.1.attn.proj.bias
+turn 36 30
+turn 36 30
+copy bb.layers.3.blocks.1.norm2.weight
+copy bb.layers.3.blocks.1.norm2.bias
+copy bb.layers.3.blocks.1.mlp.fc1.weight
+copy bb.layers.3.blocks.1.mlp.fc1.bias
+copy bb.layers.3.blocks.1.mlp.fc2.weight
+copy bb.layers.3.blocks.1.mlp.fc2.bias
+copy bb.norm3.weight
+copy bb.norm3.bias
+turn 72 6
+turn 72 6
+turn 72 66
+turn 72 66
+turn 36 6
+turn 36 6
+turn 36 30
+turn 36 30
+turn 36 6
+turn 36 6
+turn 36 30
+turn 36 30
+turn 36 6
+turn 36 6
+turn 36 30
+turn 36 30
+turn 36 6
+turn 36 6
+turn 36 30
+turn 36 30
+turn 36 6
+turn 36 6
+turn 36 30
+turn 36 30
+turn 36 6
+turn 36 6
+turn 36 30
+turn 36 30
+turn 36 6
+turn 36 6
+turn 36 30
+turn 36 30
+turn 36 6
+turn 36 6
+turn 36 30
+turn 36 30
+turn 36 6
+turn 36 6
+turn 36 30
+turn 36 30
+turn 24 6
+turn 24 6
+shift 16
+turn 24 18
+turn 24 18
+fused squeeze_module.0.conv_in.weight squeeze_module.0.bn_in
+fusedbias squeeze_module.0.conv_in.weight squeeze_module.0.bn_in
+copy squeeze_module.0.dec_att.aspp1.atrous_conv.offset_conv.weight
+copy squeeze_module.0.dec_att.aspp1.atrous_conv.modulator_conv.weight
+across 1 32
+down 1 32 0
+fused squeeze_module.0.dec_att.aspp1.atrous_conv.regular_conv.weight squeeze_module.0.dec_att.aspp1.bn
+fusedbias squeeze_module.0.dec_att.aspp1.atrous_conv.regular_conv.weight squeeze_module.0.dec_att.aspp1.bn
+copy squeeze_module.0.dec_att.aspp_deforms.0.atrous_conv.offset_conv.weight
+copy squeeze_module.0.dec_att.aspp_deforms.0.atrous_conv.modulator_conv.weight
+fused squeeze_module.0.dec_att.aspp_deforms.0.atrous_conv.regular_conv.weight squeeze_module.0.dec_att.aspp_deforms.0.bn
+fusedbias squeeze_module.0.dec_att.aspp_deforms.0.atrous_conv.regular_conv.weight squeeze_module.0.dec_att.aspp_deforms.0.bn
+copy squeeze_module.0.dec_att.aspp_deforms.1.atrous_conv.offset_conv.weight
+copy squeeze_module.0.dec_att.aspp_deforms.1.atrous_conv.offset_conv.bias
+copy squeeze_module.0.dec_att.aspp_deforms.1.atrous_conv.modulator_conv.weight
+across 3 32
+down 3 32 0
+row 0 squeeze_module.0.dec_att.aspp_deforms.1.atrous_conv.regular_conv.weight
+down 3 32 1
+row 1 squeeze_module.0.dec_att.aspp_deforms.1.atrous_conv.regular_conv.weight
+down 3 32 2
+row 2 squeeze_module.0.dec_att.aspp_deforms.1.atrous_conv.regular_conv.weight
+copy squeeze_module.0.dec_att.aspp_deforms.1.bn.running_mean
+copy squeeze_module.0.dec_att.aspp_deforms.1.bn.running_var
+copy squeeze_module.0.dec_att.aspp_deforms.1.bn.weight
+copy squeeze_module.0.dec_att.aspp_deforms.1.bn.bias
+copy squeeze_module.0.dec_att.aspp_deforms.2.atrous_conv.offset_conv.weight
+copy squeeze_module.0.dec_att.aspp_deforms.2.atrous_conv.offset_conv.bias
+copy squeeze_module.0.dec_att.aspp_deforms.2.atrous_conv.modulator_conv.weight
+copy squeeze_module.0.dec_att.aspp_deforms.2.atrous_conv.modulator_conv.bias
+across 7 32
+down 7 32 0
+row 0 squeeze_module.0.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 32 1
+row 1 squeeze_module.0.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 32 2
+row 2 squeeze_module.0.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 32 3
+row 3 squeeze_module.0.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 32 4
+row 4 squeeze_module.0.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 32 5
+row 5 squeeze_module.0.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 32 6
+row 6 squeeze_module.0.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+copy squeeze_module.0.dec_att.aspp_deforms.2.bn.running_mean
+copy squeeze_module.0.dec_att.aspp_deforms.2.bn.running_var
+copy squeeze_module.0.dec_att.aspp_deforms.2.bn.weight
+copy squeeze_module.0.dec_att.aspp_deforms.2.bn.bias
+fused squeeze_module.0.dec_att.global_avg_pool.1.weight squeeze_module.0.dec_att.global_avg_pool.2
+fusedbias squeeze_module.0.dec_att.global_avg_pool.1.weight squeeze_module.0.dec_att.global_avg_pool.2
+fused squeeze_module.0.dec_att.conv1.weight squeeze_module.0.dec_att.bn1
+fusedbias squeeze_module.0.dec_att.conv1.weight squeeze_module.0.dec_att.bn1
+fused squeeze_module.0.conv_out.weight squeeze_module.0.bn_out
+fusedbias squeeze_module.0.conv_out.weight squeeze_module.0.bn_out
+copy decoder.ipt_blk5.conv1.weight
+copy decoder.ipt_blk5.conv1.bias
+copy decoder.ipt_blk5.conv_out.weight
+copy decoder.ipt_blk5.conv_out.bias
+fused decoder.decoder_block4.conv_in.weight decoder.decoder_block4.bn_in
+fusedbias decoder.decoder_block4.conv_in.weight decoder.decoder_block4.bn_in
+copy decoder.decoder_block4.dec_att.aspp1.atrous_conv.offset_conv.weight
+copy decoder.decoder_block4.dec_att.aspp1.atrous_conv.modulator_conv.weight
+fused decoder.decoder_block4.dec_att.aspp1.atrous_conv.regular_conv.weight decoder.decoder_block4.dec_att.aspp1.bn
+fusedbias decoder.decoder_block4.dec_att.aspp1.atrous_conv.regular_conv.weight decoder.decoder_block4.dec_att.aspp1.bn
+copy decoder.decoder_block4.dec_att.aspp_deforms.0.atrous_conv.offset_conv.weight
+copy decoder.decoder_block4.dec_att.aspp_deforms.0.atrous_conv.modulator_conv.weight
+fused decoder.decoder_block4.dec_att.aspp_deforms.0.atrous_conv.regular_conv.weight decoder.decoder_block4.dec_att.aspp_deforms.0.bn
+fusedbias decoder.decoder_block4.dec_att.aspp_deforms.0.atrous_conv.regular_conv.weight decoder.decoder_block4.dec_att.aspp_deforms.0.bn
+copy decoder.decoder_block4.dec_att.aspp_deforms.1.atrous_conv.offset_conv.weight
+copy decoder.decoder_block4.dec_att.aspp_deforms.1.atrous_conv.offset_conv.bias
+copy decoder.decoder_block4.dec_att.aspp_deforms.1.atrous_conv.modulator_conv.weight
+row 0 decoder.decoder_block4.dec_att.aspp_deforms.1.atrous_conv.regular_conv.weight
+row 1 decoder.decoder_block4.dec_att.aspp_deforms.1.atrous_conv.regular_conv.weight
+row 2 decoder.decoder_block4.dec_att.aspp_deforms.1.atrous_conv.regular_conv.weight
+copy decoder.decoder_block4.dec_att.aspp_deforms.1.bn.running_mean
+copy decoder.decoder_block4.dec_att.aspp_deforms.1.bn.running_var
+copy decoder.decoder_block4.dec_att.aspp_deforms.1.bn.weight
+copy decoder.decoder_block4.dec_att.aspp_deforms.1.bn.bias
+copy decoder.decoder_block4.dec_att.aspp_deforms.2.atrous_conv.offset_conv.weight
+copy decoder.decoder_block4.dec_att.aspp_deforms.2.atrous_conv.offset_conv.bias
+copy decoder.decoder_block4.dec_att.aspp_deforms.2.atrous_conv.modulator_conv.weight
+copy decoder.decoder_block4.dec_att.aspp_deforms.2.atrous_conv.modulator_conv.bias
+row 0 decoder.decoder_block4.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+row 1 decoder.decoder_block4.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+row 2 decoder.decoder_block4.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+row 3 decoder.decoder_block4.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+row 4 decoder.decoder_block4.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+row 5 decoder.decoder_block4.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+row 6 decoder.decoder_block4.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+copy decoder.decoder_block4.dec_att.aspp_deforms.2.bn.running_mean
+copy decoder.decoder_block4.dec_att.aspp_deforms.2.bn.running_var
+copy decoder.decoder_block4.dec_att.aspp_deforms.2.bn.weight
+copy decoder.decoder_block4.dec_att.aspp_deforms.2.bn.bias
+fused decoder.decoder_block4.dec_att.global_avg_pool.1.weight decoder.decoder_block4.dec_att.global_avg_pool.2
+fusedbias decoder.decoder_block4.dec_att.global_avg_pool.1.weight decoder.decoder_block4.dec_att.global_avg_pool.2
+fused decoder.decoder_block4.dec_att.conv1.weight decoder.decoder_block4.dec_att.bn1
+fusedbias decoder.decoder_block4.dec_att.conv1.weight decoder.decoder_block4.dec_att.bn1
+fused decoder.decoder_block4.conv_out.weight decoder.decoder_block4.bn_out
+fusedbias decoder.decoder_block4.conv_out.weight decoder.decoder_block4.bn_out
+fused decoder.gdt_convs_4.0.weight decoder.gdt_convs_4.1
+fusedbias decoder.gdt_convs_4.0.weight decoder.gdt_convs_4.1
+copy decoder.gdt_convs_attn_4.0.weight
+copy decoder.lateral_block4.conv.weight
+copy decoder.lateral_block4.conv.bias
+copy decoder.ipt_blk4.conv1.weight
+copy decoder.ipt_blk4.conv1.bias
+copy decoder.ipt_blk4.conv_out.weight
+copy decoder.ipt_blk4.conv_out.bias
+fused decoder.decoder_block3.conv_in.weight decoder.decoder_block3.bn_in
+fusedbias decoder.decoder_block3.conv_in.weight decoder.decoder_block3.bn_in
+copy decoder.decoder_block3.dec_att.aspp1.atrous_conv.offset_conv.weight
+copy decoder.decoder_block3.dec_att.aspp1.atrous_conv.modulator_conv.weight
+across 1 64
+down 1 64 0
+fused decoder.decoder_block3.dec_att.aspp1.atrous_conv.regular_conv.weight decoder.decoder_block3.dec_att.aspp1.bn
+fusedbias decoder.decoder_block3.dec_att.aspp1.atrous_conv.regular_conv.weight decoder.decoder_block3.dec_att.aspp1.bn
+copy decoder.decoder_block3.dec_att.aspp_deforms.0.atrous_conv.offset_conv.weight
+copy decoder.decoder_block3.dec_att.aspp_deforms.0.atrous_conv.modulator_conv.weight
+fused decoder.decoder_block3.dec_att.aspp_deforms.0.atrous_conv.regular_conv.weight decoder.decoder_block3.dec_att.aspp_deforms.0.bn
+fusedbias decoder.decoder_block3.dec_att.aspp_deforms.0.atrous_conv.regular_conv.weight decoder.decoder_block3.dec_att.aspp_deforms.0.bn
+copy decoder.decoder_block3.dec_att.aspp_deforms.1.atrous_conv.offset_conv.weight
+copy decoder.decoder_block3.dec_att.aspp_deforms.1.atrous_conv.offset_conv.bias
+copy decoder.decoder_block3.dec_att.aspp_deforms.1.atrous_conv.modulator_conv.weight
+across 3 64
+down 3 64 0
+row 0 decoder.decoder_block3.dec_att.aspp_deforms.1.atrous_conv.regular_conv.weight
+down 3 64 1
+row 1 decoder.decoder_block3.dec_att.aspp_deforms.1.atrous_conv.regular_conv.weight
+down 3 64 2
+row 2 decoder.decoder_block3.dec_att.aspp_deforms.1.atrous_conv.regular_conv.weight
+copy decoder.decoder_block3.dec_att.aspp_deforms.1.bn.running_mean
+copy decoder.decoder_block3.dec_att.aspp_deforms.1.bn.running_var
+copy decoder.decoder_block3.dec_att.aspp_deforms.1.bn.weight
+copy decoder.decoder_block3.dec_att.aspp_deforms.1.bn.bias
+copy decoder.decoder_block3.dec_att.aspp_deforms.2.atrous_conv.offset_conv.weight
+copy decoder.decoder_block3.dec_att.aspp_deforms.2.atrous_conv.offset_conv.bias
+copy decoder.decoder_block3.dec_att.aspp_deforms.2.atrous_conv.modulator_conv.weight
+copy decoder.decoder_block3.dec_att.aspp_deforms.2.atrous_conv.modulator_conv.bias
+across 7 64
+down 7 64 0
+row 0 decoder.decoder_block3.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 64 1
+row 1 decoder.decoder_block3.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 64 2
+row 2 decoder.decoder_block3.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 64 3
+row 3 decoder.decoder_block3.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 64 4
+row 4 decoder.decoder_block3.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 64 5
+row 5 decoder.decoder_block3.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 64 6
+row 6 decoder.decoder_block3.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+copy decoder.decoder_block3.dec_att.aspp_deforms.2.bn.running_mean
+copy decoder.decoder_block3.dec_att.aspp_deforms.2.bn.running_var
+copy decoder.decoder_block3.dec_att.aspp_deforms.2.bn.weight
+copy decoder.decoder_block3.dec_att.aspp_deforms.2.bn.bias
+fused decoder.decoder_block3.dec_att.global_avg_pool.1.weight decoder.decoder_block3.dec_att.global_avg_pool.2
+fusedbias decoder.decoder_block3.dec_att.global_avg_pool.1.weight decoder.decoder_block3.dec_att.global_avg_pool.2
+fused decoder.decoder_block3.dec_att.conv1.weight decoder.decoder_block3.dec_att.bn1
+fusedbias decoder.decoder_block3.dec_att.conv1.weight decoder.decoder_block3.dec_att.bn1
+fused decoder.decoder_block3.conv_out.weight decoder.decoder_block3.bn_out
+fusedbias decoder.decoder_block3.conv_out.weight decoder.decoder_block3.bn_out
+fused decoder.gdt_convs_3.0.weight decoder.gdt_convs_3.1
+fusedbias decoder.gdt_convs_3.0.weight decoder.gdt_convs_3.1
+copy decoder.gdt_convs_attn_3.0.weight
+copy decoder.lateral_block3.conv.weight
+copy decoder.lateral_block3.conv.bias
+copy decoder.ipt_blk3.conv1.weight
+copy decoder.ipt_blk3.conv1.bias
+copy decoder.ipt_blk3.conv_out.weight
+copy decoder.ipt_blk3.conv_out.bias
+fused decoder.decoder_block2.conv_in.weight decoder.decoder_block2.bn_in
+fusedbias decoder.decoder_block2.conv_in.weight decoder.decoder_block2.bn_in
+copy decoder.decoder_block2.dec_att.aspp1.atrous_conv.offset_conv.weight
+copy decoder.decoder_block2.dec_att.aspp1.atrous_conv.modulator_conv.weight
+across 1 128
+down 1 128 0
+fused decoder.decoder_block2.dec_att.aspp1.atrous_conv.regular_conv.weight decoder.decoder_block2.dec_att.aspp1.bn
+fusedbias decoder.decoder_block2.dec_att.aspp1.atrous_conv.regular_conv.weight decoder.decoder_block2.dec_att.aspp1.bn
+copy decoder.decoder_block2.dec_att.aspp_deforms.0.atrous_conv.offset_conv.weight
+copy decoder.decoder_block2.dec_att.aspp_deforms.0.atrous_conv.modulator_conv.weight
+fused decoder.decoder_block2.dec_att.aspp_deforms.0.atrous_conv.regular_conv.weight decoder.decoder_block2.dec_att.aspp_deforms.0.bn
+fusedbias decoder.decoder_block2.dec_att.aspp_deforms.0.atrous_conv.regular_conv.weight decoder.decoder_block2.dec_att.aspp_deforms.0.bn
+copy decoder.decoder_block2.dec_att.aspp_deforms.1.atrous_conv.offset_conv.weight
+copy decoder.decoder_block2.dec_att.aspp_deforms.1.atrous_conv.offset_conv.bias
+copy decoder.decoder_block2.dec_att.aspp_deforms.1.atrous_conv.modulator_conv.weight
+across 3 128
+down 3 128 0
+row 0 decoder.decoder_block2.dec_att.aspp_deforms.1.atrous_conv.regular_conv.weight
+down 3 128 1
+row 1 decoder.decoder_block2.dec_att.aspp_deforms.1.atrous_conv.regular_conv.weight
+down 3 128 2
+row 2 decoder.decoder_block2.dec_att.aspp_deforms.1.atrous_conv.regular_conv.weight
+copy decoder.decoder_block2.dec_att.aspp_deforms.1.bn.running_mean
+copy decoder.decoder_block2.dec_att.aspp_deforms.1.bn.running_var
+copy decoder.decoder_block2.dec_att.aspp_deforms.1.bn.weight
+copy decoder.decoder_block2.dec_att.aspp_deforms.1.bn.bias
+copy decoder.decoder_block2.dec_att.aspp_deforms.2.atrous_conv.offset_conv.weight
+copy decoder.decoder_block2.dec_att.aspp_deforms.2.atrous_conv.offset_conv.bias
+copy decoder.decoder_block2.dec_att.aspp_deforms.2.atrous_conv.modulator_conv.weight
+copy decoder.decoder_block2.dec_att.aspp_deforms.2.atrous_conv.modulator_conv.bias
+across 7 128
+down 7 128 0
+row 0 decoder.decoder_block2.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 128 1
+row 1 decoder.decoder_block2.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 128 2
+row 2 decoder.decoder_block2.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 128 3
+row 3 decoder.decoder_block2.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 128 4
+row 4 decoder.decoder_block2.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 128 5
+row 5 decoder.decoder_block2.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 128 6
+row 6 decoder.decoder_block2.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+copy decoder.decoder_block2.dec_att.aspp_deforms.2.bn.running_mean
+copy decoder.decoder_block2.dec_att.aspp_deforms.2.bn.running_var
+copy decoder.decoder_block2.dec_att.aspp_deforms.2.bn.weight
+copy decoder.decoder_block2.dec_att.aspp_deforms.2.bn.bias
+fused decoder.decoder_block2.dec_att.global_avg_pool.1.weight decoder.decoder_block2.dec_att.global_avg_pool.2
+fusedbias decoder.decoder_block2.dec_att.global_avg_pool.1.weight decoder.decoder_block2.dec_att.global_avg_pool.2
+fused decoder.decoder_block2.dec_att.conv1.weight decoder.decoder_block2.dec_att.bn1
+fusedbias decoder.decoder_block2.dec_att.conv1.weight decoder.decoder_block2.dec_att.bn1
+fused decoder.decoder_block2.conv_out.weight decoder.decoder_block2.bn_out
+fusedbias decoder.decoder_block2.conv_out.weight decoder.decoder_block2.bn_out
+fused decoder.gdt_convs_2.0.weight decoder.gdt_convs_2.1
+fusedbias decoder.gdt_convs_2.0.weight decoder.gdt_convs_2.1
+copy decoder.gdt_convs_attn_2.0.weight
+copy decoder.lateral_block2.conv.weight
+copy decoder.lateral_block2.conv.bias
+copy decoder.ipt_blk2.conv1.weight
+copy decoder.ipt_blk2.conv1.bias
+copy decoder.ipt_blk2.conv_out.weight
+copy decoder.ipt_blk2.conv_out.bias
+fused decoder.decoder_block1.conv_in.weight decoder.decoder_block1.bn_in
+fusedbias decoder.decoder_block1.conv_in.weight decoder.decoder_block1.bn_in
+copy decoder.decoder_block1.dec_att.aspp1.atrous_conv.offset_conv.weight
+copy decoder.decoder_block1.dec_att.aspp1.atrous_conv.modulator_conv.weight
+across 1 256
+down 1 256 0
+fused decoder.decoder_block1.dec_att.aspp1.atrous_conv.regular_conv.weight decoder.decoder_block1.dec_att.aspp1.bn
+fusedbias decoder.decoder_block1.dec_att.aspp1.atrous_conv.regular_conv.weight decoder.decoder_block1.dec_att.aspp1.bn
+copy decoder.decoder_block1.dec_att.aspp_deforms.0.atrous_conv.offset_conv.weight
+copy decoder.decoder_block1.dec_att.aspp_deforms.0.atrous_conv.modulator_conv.weight
+fused decoder.decoder_block1.dec_att.aspp_deforms.0.atrous_conv.regular_conv.weight decoder.decoder_block1.dec_att.aspp_deforms.0.bn
+fusedbias decoder.decoder_block1.dec_att.aspp_deforms.0.atrous_conv.regular_conv.weight decoder.decoder_block1.dec_att.aspp_deforms.0.bn
+copy decoder.decoder_block1.dec_att.aspp_deforms.1.atrous_conv.offset_conv.weight
+copy decoder.decoder_block1.dec_att.aspp_deforms.1.atrous_conv.offset_conv.bias
+copy decoder.decoder_block1.dec_att.aspp_deforms.1.atrous_conv.modulator_conv.weight
+across 3 256
+down 3 256 0
+row 0 decoder.decoder_block1.dec_att.aspp_deforms.1.atrous_conv.regular_conv.weight
+down 3 256 1
+row 1 decoder.decoder_block1.dec_att.aspp_deforms.1.atrous_conv.regular_conv.weight
+down 3 256 2
+row 2 decoder.decoder_block1.dec_att.aspp_deforms.1.atrous_conv.regular_conv.weight
+copy decoder.decoder_block1.dec_att.aspp_deforms.1.bn.running_mean
+copy decoder.decoder_block1.dec_att.aspp_deforms.1.bn.running_var
+copy decoder.decoder_block1.dec_att.aspp_deforms.1.bn.weight
+copy decoder.decoder_block1.dec_att.aspp_deforms.1.bn.bias
+copy decoder.decoder_block1.dec_att.aspp_deforms.2.atrous_conv.offset_conv.weight
+copy decoder.decoder_block1.dec_att.aspp_deforms.2.atrous_conv.offset_conv.bias
+copy decoder.decoder_block1.dec_att.aspp_deforms.2.atrous_conv.modulator_conv.weight
+copy decoder.decoder_block1.dec_att.aspp_deforms.2.atrous_conv.modulator_conv.bias
+across 7 256
+down 7 256 0
+row 0 decoder.decoder_block1.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 256 1
+row 1 decoder.decoder_block1.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 256 2
+row 2 decoder.decoder_block1.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 256 3
+row 3 decoder.decoder_block1.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 256 4
+row 4 decoder.decoder_block1.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 256 5
+row 5 decoder.decoder_block1.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+down 7 256 6
+row 6 decoder.decoder_block1.dec_att.aspp_deforms.2.atrous_conv.regular_conv.weight
+copy decoder.decoder_block1.dec_att.aspp_deforms.2.bn.running_mean
+copy decoder.decoder_block1.dec_att.aspp_deforms.2.bn.running_var
+copy decoder.decoder_block1.dec_att.aspp_deforms.2.bn.weight
+copy decoder.decoder_block1.dec_att.aspp_deforms.2.bn.bias
+fused decoder.decoder_block1.dec_att.global_avg_pool.1.weight decoder.decoder_block1.dec_att.global_avg_pool.2
+fusedbias decoder.decoder_block1.dec_att.global_avg_pool.1.weight decoder.decoder_block1.dec_att.global_avg_pool.2
+fused decoder.decoder_block1.dec_att.conv1.weight decoder.decoder_block1.dec_att.bn1
+fusedbias decoder.decoder_block1.dec_att.conv1.weight decoder.decoder_block1.dec_att.bn1
+fused decoder.decoder_block1.conv_out.weight decoder.decoder_block1.bn_out
+fusedbias decoder.decoder_block1.conv_out.weight decoder.decoder_block1.bn_out
+copy decoder.ipt_blk1.conv1.weight
+copy decoder.ipt_blk1.conv1.bias
+copy decoder.ipt_blk1.conv_out.weight
+copy decoder.ipt_blk1.conv_out.bias
+copy decoder.conv_out1.0.weight
