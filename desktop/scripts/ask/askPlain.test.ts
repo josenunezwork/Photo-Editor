@@ -25,6 +25,19 @@ it('takes out the places that a program can know, each by its whole real path, a
   ] as const) expect([text, withoutPlaces(text, [SHOP])]).toEqual([text, left]);
 });
 
+it('knows a folder in the ways in which Python prints its path', () => {
+  const folder = "/Volumes/Anna B/Anna's shöp (old) 1/out", at = `${folder}/.ask/python`, left = (text: string): string => withoutPlaces(text, [at, folder]);
+  // Each as Python 3.12 printed it.
+  for (const [how, text] of [
+    ['as_uri()', 'file:///Volumes/Anna%20B/Anna%27s%20sh%C3%B6p%20%28old%29%201/out/.ask/python/work/a.png'], ['quote_plus()', '%2FVolumes%2FAnna+B%2FAnna%27s+sh%C3%B6p+%28old%29+1%2Fout%2F.ask%2Fpython%2Fwork%2Fa.png'],
+    ['ascii()', String.raw`"/Volumes/Anna B/Anna's sh\xf6p (old) 1/out/.ask/python/work/a.png"`], ['json', String.raw`"/Volumes/Anna B/Anna's sh\u00f6p (old) 1/out/.ask/python/work/a.png"`], ['bytes', String.raw`b"/Volumes/Anna B/Anna's sh\xc3\xb6p (old) 1/out/.ask/python/work/a.png"`],
+    ['both quotes', String.raw`'/Volumes/Anna B/Anna\'s shöp (old) 1/out/.ask/python/work/"a".png'`], ['parts', `('/', 'Volumes', 'Anna B', "Anna's shöp (old) 1", 'out', '.ask', 'python', 'work', 'a.png')`], ['parts, a line each', "/\nVolumes\nAnna B\nAnna's shöp (old) 1\nout\n.ask\npython\nwork"],
+    ["relpath(here, '/')", "Volumes/Anna B/Anna's shöp (old) 1/out/.ask/python/work"], ["relpath(here, '/tmp')", "../Volumes/Anna B/Anna's shöp (old) 1/out/.ask/python/work"], ["relpath(here, '/Volumes')", "lies in Anna B/Anna's shöp (old) 1/out/.ask/python/work"], ["relpath(here, '/Volumes/Anna B')", "lies in Anna's shöp (old) 1/out/.ask/python/work"],
+    ['upper()', "/VOLUMES/ANNA B/ANNA'S SHÖP (OLD) 1/OUT/.ASK/PYTHON/WORK"], ['a file beside it', "/Volumes/Anna B/Anna's shöp (old) 1/other.png"], ['a folder above it', String.raw`PosixPath("/Volumes/Anna B/Anna's shöp (old) 1")`],
+  ] as const) expect([how, /anna|sh(?:ö|o|\\|%)|\bold\b|Volumes/iu.exec(left(text))?.[0], /work|other\.png|a folder/iu.test(left(text))]).toEqual([how, undefined, true]);
+  expect(left(`{'PWD': '${at}', 'LANG': 'de'} ('/', 'Volumes', 'Other')`)).toBe("{'PWD': 'a folder', 'LANG': 'de'} ('/', 'Volumes', 'Other')");
+});
+
 it('never changes the words of the person, their files of words, or code that the model wrote', () => {
   const wish = 'lay ~/Desktop/logo.png on the left/right side. Write: Mac & Cheese $5 from Mac.local\tas in /Volumes/me/b.png', code = `# stage: a\nfonts = ${FONTS}\nlogo = '${SHOP}/logo.png'`, text = `mug,${SHOP}/mug.jpg,Mac.local\n`;
   const own: Own = { wish, folders: [SHOP], texts: [{ name: 'prices.csv', text }], answers: [`Here it is:\n\`\`\`python\n${code}\n\`\`\``] }, sent = (words: string): string => forModel(words, own);
@@ -32,6 +45,6 @@ it('never changes the words of the person, their files of words, or code that th
   // What a program prints is none of these, whatever it looks like.
   expect(sent(`The wish:\n${SHOP}/a.png`)).toBe('The wish:\na.png');
   expect(sent(`It printed:\n\`\`\`python\nx = '${SHOP}/a.png'\n\`\`\`\n${wish}`)).toBe(`It printed:\n\`\`\`python\nx = 'a.png'\n\`\`\`\n${wish.replace('from Mac.local', 'from this-mac.local')}`);
-  expect(['lay ~/Desktop/logo.png', 'as “/Volumes/Card/a.png”', 'file:///Volumes/me/a.png'].map(namesPlace)).toEqual([true, true, true]);
+  expect(['lay ~/Desktop/logo.png', 'as “/Volumes/Card/a.png”', 'file:///Volumes/me/a.png', 'mug;/Volumes/me/a.png', 'name,photo\nmug,~/Pictures/mug.jpg'].map(namesPlace)).toEqual([true, true, true, true, true]);
   expect(['on the left/right side', 'Mac & Cheese $5, 3/4', 'see https://a.shop/Volumes/x', '~ 5 cm'].map(namesPlace)).toEqual([false, false, false, false]);
 });

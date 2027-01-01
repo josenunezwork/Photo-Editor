@@ -101,14 +101,15 @@ export async function stillHeld(pid: number, claim: string): Promise<boolean> {
   return info !== undefined && Date.now() - info.mtimeMs < OTHER_MAC_MS;
 }
 
-export async function whoHolds(root: string): Promise<number[]> {
-  const lockDir = join(root, LOCKS), holders: number[] = [];
+export async function heldClaims(root: string): Promise<{ readonly pid: number; readonly path: string }[]> {
+  const lockDir = join(root, LOCKS), holders: { pid: number; path: string }[] = [];
   for (const name of await readdir(lockDir).catch(error => { if (!missing(error)) throw error; return []; })) {
     const pid = claimant(name);
-    if (pid !== undefined && await stillHeld(pid, join(lockDir, name))) holders.push(pid);
+    if (pid !== undefined && await stillHeld(pid, join(lockDir, name))) holders.push({ pid, path: join(lockDir, name) });
   }
   return holders;
 }
+export const whoHolds = async (root: string): Promise<number[]> => (await heldClaims(root)).map(({ pid }) => pid);
 
 export async function batchLock(root: string): Promise<() => Promise<void>> {
   const lockDir = join(root, LOCKS);

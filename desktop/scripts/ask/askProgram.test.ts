@@ -170,13 +170,16 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
     const TYPED = 'lay ~/Desktop/logo.png on the left/right side. Write: Mac & Cheese $5', sent: string[] = [], questions: string[] = [], LOOKS = "import glob, os, pathlib, platform\nfonts = glob.glob('/System/Library/Fonts/Supplemental/Georgia*.ttf')\nprint(fonts[:1])\nfrom PIL import Image\nprint(os.getcwd(), dict(os.environ), list(pathlib.Path.cwd().parents), platform.node())\nprint(Image.open('../given/mug.jpg').getexif())\nopen(os.path.abspath('no.txt'))", /** What a crash printed goes along from the middle of a path on. */ CUT = "import sys\nprint('\\x1b[2K\\x1b]0;t\\x07red\\u202e')\nprint(sys.executable + 'y' * (1410 - len(sys.executable)) + '\\n' + sys.executable + 'z' * (97 - len(sys.executable)))\nmissing";
     const { hands, here } = fresh({ askerFor: () => meanwhile(writes(LOOKS, CUT, `${OPEN}\n${SAVE}`), ({ words }) => { sent.push(words); }), terminal: { ask: (question) => { expect(sent).toEqual([]); questions.push(question); return Promise.resolve('y'); } } }), photo = join(here, 'photos/mug.jpg'), bytes = readFileSync(photo), tiff = Buffer.from('4d4d002a000000080001013b00020000000c0000001a00000000416e6e6120417274697374', 'hex');
     writeFileSync(photo, Buffer.concat([bytes.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, tiff.length + 8]), Buffer.from('Exif\0\0'), tiff, bytes.subarray(2)]));
-    writeFileSync(join(here, 'photos/prices.csv'), 'mug\t12');
+    writeFileSync(join(here, 'photos/prices.csv'), 'mug\t12\t/Volumes/Shop/mug.jpg');
+    writeFileSync(join(here, 'photos/notes.txt'), 'on the left/right side');
     rmSync(join(here, 'photos/jar.jpg'));
-    writeFileSync(join(here, 'photos/scan.tif'), encodeTiff({ width: 20, height: 20, data: new Uint8ClampedArray(1600).fill(200) }));
+    writeFileSync(join(here, 'photos/scan.tif'), encodeTiff({ width: 20, height: 20, data: new Uint8Array(1600).fill(200) }));
     await askPython({ ...WISH, given: 'photos', wish: TYPED, yes: false }, hands);
-    expect(questions).toEqual([expect.stringMatching(/^2 photos\. This goes to Claude: your words, the names of the files, what stands in prices\.csv, small pictures and close-ups .*reads in the files and reports back\..* Notes inside scan\.tif, .* can go along\. Your words name a folder of this Mac; it goes as you wrote it\./u)]);
+    expect(questions).toEqual([expect.stringMatching(/^2 photos\. This goes to Claude: your words, the names of the files, what stands in notes\.txt and prices\.csv, small pictures and close-ups .*reads in the files and reports back\..* Notes inside scan\.tif, .* can go along\. Your words name a folder of this Mac; it goes as you wrote it\. prices\.csv names a folder of this Mac; it goes as it is written\. /u)]);
+    // No promise that a program could break.
+    expect([questions[0]!.includes('No folder of this Mac is named'), questions[0]!.includes('where they are recognized')]).toEqual([false, true]);
     const all = sent.join('\n');
-    expect([all.includes('mug\t12'), sent.every((words) => words.includes(`The wish:\n${TYPED}`) || words.includes(`The wish: ${JSON.stringify(TYPED)}`)), all.includes(`\`\`\`python\n${LOOKS}\n\`\`\``), /'HOME': 'work'/u.test(all), /No such file or directory: 'work\/no\.txt'/u.test(all), all.includes('red')]).toEqual([true, true, true, true, true, true]);
+    expect([all.includes('mug\t12\t/Volumes/Shop/mug.jpg'), sent.every((words) => words.includes(`The wish:\n${TYPED}`) || words.includes(`The wish: ${JSON.stringify(TYPED)}`)), all.includes(`\`\`\`python\n${LOOKS}\n\`\`\``), /'HOME': 'work'/u.test(all), /No such file or directory: 'work\/no\.txt'/u.test(all), all.includes('red')]).toEqual([true, true, true, true, true, true]);
     expect([here, realpathSync(here), basename(here), homedir(), hostname(), 'Anna', `${basename(homedir()).slice(-3)}/.cache`, '\u001b', '\u202e', '\u0007'].filter((one) => all.includes(one))).toEqual([]);
   });
 
@@ -210,7 +213,12 @@ it('takes the lock of another Mac for held, until it is a day old', async () => 
   const { here } = fresh(), out = join(here, 'out'), locks = join(out, '.ask/.batch-locks'), theirs = join(locks, `${spawnSync('/usr/bin/true').pid.toString()}-${randomUUID()}.0123456789ab`);
   mkdirSync(locks, { recursive: true });
   writeFileSync(theirs, '');
-  expect(await refused(lockOut(out))).toMatch(/^Another run is writing/u);
+  // What the message tells a person to do works.
+  const why = await refused(lockOut(out));
+  expect(why).toMatch(/^Another run is writing/u);
+  rmSync(/delete this file: (.*)$/u.exec(why)![1]!);
+  await (await lockOut(out))();
+  writeFileSync(theirs, '');
   utimesSync(theirs, new Date(), new Date(Date.now() - 25 * 3_600_000));
   await (await lockOut(out))();
   expect(readdirSync(locks)).toEqual([]);

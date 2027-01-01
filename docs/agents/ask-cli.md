@@ -128,7 +128,7 @@ A wish over more than 8 photos goes as a set. Code measures every photo, one loo
 
 A wish and `mend` send your words and small pictures of the photos to your Claude. They say first what goes and what it costs at most, and ask once: `Go on? (y/n)`. Nothing is sent before the yes.
 
-With `python --say` a program reads the files, and what it prints goes to your Claude, too. So it gets copies of the photos without their notes: no place, date, name, camera or preview of a JPEG, PNG or WebP. Where that cannot be done, as with a TIFF, the question names the file. The names of the files go. Your own words go as you typed them, and the question says so where they name a folder of your Mac; no other folder goes. On your plan, Claude's own command adds the e-mail address of your account and the kind of system.
+With `python --say` a program reads the files, and what it prints goes to your Claude, too. So it gets copies of the photos without their notes: no place, date, name, camera or preview of a JPEG, PNG or WebP. Where that cannot be done, as with a TIFF, the question names the file. The names of the files go. Your own words go as you typed them, and so do your files of words; the question says where they name a folder of your Mac. Paths of your folders are cut out of what the program reports where they are recognized. On your plan, Claude's own command adds the e-mail address of your account and the kind of system.
 
 - `--with plan` or `--with key` chooses the way for one run; without it the way saved by `npm run ask:way` counts. By plan it costs no money. A key is read from `ANTHROPIC_API_KEY` alone, never from the command.
 - `--most DOLLARS` lowers the most it may cost. It never costs more than was said.

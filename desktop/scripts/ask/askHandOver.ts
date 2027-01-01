@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 import { freeName, oneLine } from '@/lib/automation/programBox/fileNames';
 
-import { batchLock, stillHeld, whoHolds } from '../../../scripts/catalogue/batchJournal';
+import { batchLock, heldClaims, stillHeld } from '../../../scripts/catalogue/batchJournal';
 import { HIDDEN, printOf } from './askRecord';
 import { Sentence } from './askWords';
 
@@ -34,11 +34,13 @@ export function boundTo(out: string, from: string, { isNew = false, mine = null 
   return was;
 }
 
-const busy = (out: string): Sentence => new Sentence(`Another run is writing to ${out} right now. Wait for it, or name another folder after --out.`);
+/** `claim`: the file that says so. */
+export const busy = (out: string, claim: string): Sentence => new Sentence(`Another run is writing to ${out} right now. Wait for it, or name another folder after --out. If you are sure that none is, here or on another Mac, delete this file: ${claim}`);
 export async function refuseBusy(out: string): Promise<void> {
   const hidden = join(out, HIDDEN);
   for (const one of [hidden, recordIn(out), join(hidden, '.batch-locks')]) try { accessSync(one, constants.R_OK | constants.W_OK | constants.X_OK); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Sentence(`The record of ${out} lies in ${one}, and nothing can be written there. Name another folder after --out.`); }
-  if ((await whoHolds(hidden)).length) throw busy(out);
+  const [claim] = await heldClaims(hidden);
+  if (claim) throw busy(out, claim.path);
 }
 /** One run at a time. The lock of a process that is gone counts for nothing, also where its number has gone to another one since. */
 export async function lockOut(out: string): Promise<() => Promise<void>> {
