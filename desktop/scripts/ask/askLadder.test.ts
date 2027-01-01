@@ -88,7 +88,7 @@ it.runIf(canTestDesk())('says that Opus is used up, which ends no run by itself,
     expect(await askPython({ ...asPython('--start', 'opus'), relay: null }, hands)).toEqual({ good: 0, check: 0, left: 1 });
     expect(readFileSync(join(desk, 'asked.txt'), 'utf8')).toMatch(/claude-opus-5-6/u);
     expect(rows.at(-1)).toMatchObject({ end: 'refused', note: expect.stringMatching(/Opus could not be asked: the Claude plan is used up for now/u) as unknown });
-    expect([said.some((line) => /Sonnet and Opus use your Claude plan\. If usage credits are switched on/u.test(line)), said.some((line) => /cost no money\. |costs no money/u.test(line))]).toEqual([true, false]);
+    expect([said.some((line) => /Sonnet and Opus use your Claude plan, Opus more of it\. If usage credits are switched on/u.test(line)), said.some((line) => /cost no money\. |costs no money/u.test(line))]).toEqual([true, false]);
   } finally { rmSync(here, { recursive: true, force: true }); }
 });
 

@@ -7,6 +7,7 @@ import { basename, join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
+import { NoAnswer } from '@/lib/automation/askChain/types';
 import { encodeTiff } from '@/lib/export/tiff';
 
 import { deskGuide } from '../pydesk/deskGuide';
@@ -164,6 +165,15 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
     expect(await refused(askPython({ ...WISH, given: 'photos/jar.jpg' }, hands))).toMatch(/is for .*mug\.jpg\. Name a new folder/u);
     mkdirSync(join(here, 'mine')); writeFileSync(join(here, 'mine/a.txt'), '');
     expect(await refused(askPython({ ...WISH, out: 'mine' }, hands))).toMatch(/did not make/u);
+  });
+
+  it('goes on with the usual model where the strongest gives no answer, asks that one no more, and says so', async () => {
+    const wrote: string[] = [], usual = writes(`${OPEN}\nmissing`, `${OPEN}\n${SAVE}`), { hands, said } = fresh({ askerFor: () => ({ ...usual, ask: (one, signal) => {
+      if (one.model !== 'small') wrote.push(one.model);
+      return one.model === 'lead' ? Promise.reject(Object.assign(new NoAnswer('no'), { why: 'plan-used-up' })) : usual.ask(one, signal);
+    } }) });
+    expect(await askPython({ ...WISH, way: 'plan' }, hands)).toEqual({ good: 1, check: 0, left: 0 });
+    expect([wrote, said.filter((line) => /no Claude Opus left.*Claude Sonnet went on/u.test(line)).length]).toEqual([['lead', 'large', 'large'], 1]);
   });
 
   it('sends nothing that the question before did not name', async () => {

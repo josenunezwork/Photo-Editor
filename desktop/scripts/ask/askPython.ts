@@ -3,9 +3,12 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync 
 import { dirname, join, resolve } from 'node:path';
 
 import { NoAnswer, type ModelAsk } from '@/lib/automation/askChain/types';
+import { openStrongest, type Strongest } from '@/lib/automation/askDesk/whoLeads';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
 import { SIGN_IN_COPY, unlessPlan } from '@/lib/automation/askWay/signIn';
+import { WriterError } from '@/lib/automation/program/writeProgram';
+import { gearOf } from '@/lib/automation/program/writerGears';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { apiAddress } from '../../../scripts/claudeKey/claudeByKey';
@@ -39,6 +42,16 @@ export function askedOver({ ask }: Pick<Asker, 'ask'>, writer: ModelAsk['model']
   };
 }
 
+/** Where the strongest model gives no answer the usual one goes on for the rest of the run, as with any other wish (askRun.ts). */
+const orUsual = (ask: Asker['ask'], { isGone, onGone }: Strongest): Asker['ask'] => async (one, signal) => {
+  if (one.model !== 'lead') return ask(one, signal);
+  if (!isGone()) try { return await ask(one, signal); } catch (error) {
+    if (signal.aborted || !(error instanceof NoAnswer)) throw error;
+    onGone(new WriterError('why' in error && error.why === 'plan-used-up' ? 'plan-used-up' : 'failed'));
+  }
+  return ask({ ...one, model: 'large' }, signal);
+};
+
 /** Nothing of this Mac goes along but what was named in the question before. */
 const withoutMac = (asker: Asker, own: Own & { readonly answers: string[] }): Asker => ({ ...asker, ask: async (one, signal) => { const answer = await asker.ask({ ...one, words: forModel(one.words, own) }, signal); own.answers.push(answer.text); return answer; } });
 /** Where the Python itself lies: a program can print that, too. */
@@ -58,7 +71,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
   const texts = given.left.filter((name) => WORDS.test(name) && statSync(join(given.folder, name)).size <= MOST_WORDS_FILE), others = given.left.filter((name) => !texts.includes(name));
   words.push(...texts.map((name) => ({ name, text: readFileSync(join(given.folder, name), 'utf8') })));
   if (others.length) told.say(`Left out: ${others.join(', ')}. This takes photos and files of words.`);
-  const mostUsd = ceilingOf(PRICE.mostUsd, asked), to = ladder ? ladder.to : relay ? `the relay at ${relay}` : 'Claude', cost = ladder ? ladder.cost(mostUsd) : relay ? `The relay is asked for at most ${moneyText(mostUsd)}.` : way === 'key' ? ASK_WAY_COPY.usesKey({ aboutUsd: Math.min(PRICE.aboutUsd, mostUsd), mostUsd }) : signIn !== 'plan' ? SIGN_IN_COPY.pays[unlessPlan(signIn)] : `${ASK_WAY_COPY.usesPlan} ${SIGN_IN_COPY.pastPlan}`;
+  const mostUsd = ceilingOf(PRICE.mostUsd, asked), to = ladder ? ladder.to : relay ? `the relay at ${relay}` : 'Claude', cost = ladder ? ladder.cost(mostUsd) : relay ? `The relay is asked for at most ${moneyText(mostUsd)}.` : way === 'key' ? ASK_WAY_COPY.usesKey({ aboutUsd: Math.min(PRICE.aboutUsd, mostUsd), mostUsd }) : signIn !== 'plan' ? SIGN_IN_COPY.pays[unlessPlan(signIn)] : `Uses your Claude plan, and more of it than usual: ${gearOf('claude').next!.name} writes the program. ${SIGN_IN_COPY.pastPlan}`;
   const desk = await openDesk(), leave = (error: unknown): never => { rmSync(desk, { recursive: true, force: true }); throw error; }, copyOf = (name: string): string => join(desk, 'given', name), withNotes: string[] = [];
   mkdirSync(join(desk, 'given'));
   for (const name of given.names) if (!await copyWithoutNotes(join(given.folder, name), copyOf(name)).catch(leave)) withNotes.push(name);
@@ -74,7 +87,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     let ran: Omit<LadderRan, 'ladder'>;
     try {
       const run = { ...(redo ? { redoFor: redo } : {}), wish: asked.wish, photos: given.names.map(at), texts: texts.map(at), folder, tools: await deskTools(join(out, HIDDEN, 'cuts')), signal: AbortSignal.any([stop, late]), onStep: (step: string) => { told.say(step); } };
-      ran = climb ? await climb.go(run) : { ...await goInOneGo({ ...run, ask: askedOver(asker as Asker, signIn === 'plan' ? 'lead' : 'large') }), folder };
+      ran = climb ? await climb.go(run) : { ...await goInOneGo({ ...run, ask: signIn === 'plan' ? askedOver({ ask: orUsual((asker as Asker).ask, openStrongest((words) => { told.say(words); })) }, 'lead') : askedOver(asker as Asker, 'large') }), folder };
     } catch (error) {
       told.say(spent());
       const failed = asker.trouble() ?? (error instanceof NoAnswer && 'why' in error ? error.why as Trouble : null);

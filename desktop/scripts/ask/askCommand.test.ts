@@ -226,7 +226,7 @@ it.runIf(canTestDesk())('a wish by a Python program says what goes where before 
 
 it.runIf(canTestDesk())('a wish by a Python program keeps to the rules about money: only a plan is called one and gets the strongest model, and no amount is taken that cannot be kept', async () => {
   const wish = { is: 'python', given: 'photos', out: 'out', wish: 'a price in a corner', relay: null, redo: null, json: false, way: 'plan', mostUsd: null, yes: true } as const;
-  for (const [paidBy, model, told] of [['plan', 'lead', /Uses your Claude plan\. If usage credits are switched on/u], ['billed', 'large', /billed by use.*costs money/u], [null, 'large', /cannot tell whether.*costs money/u]] as const) {
+  for (const [paidBy, models, told] of [['plan', ['lead', 'large'], /Uses your Claude plan, and more of it than usual: Claude Opus writes the program\. If usage credits are switched on/u], ['billed', ['large'], /billed by use.*costs money/u], [null, ['large'], /cannot tell whether.*costs money/u]] as const) {
     const { hands, said: lines } = fresh(), wrote: string[] = [], given: unknown[] = [], asker = hands.askerFor('plan', 1, ''), own = { ...hands, paidBy: () => Promise.resolve(paidBy), terminal: { ask: () => Promise.resolve('y') }, askerFor: (...more: Parameters<typeof hands.askerFor>) => { given.push(more[3]); return { ...asker, ask: (one: ModelAsk) => { wrote.push(one.model); return Promise.reject(Object.assign(new NoAnswer('no'), { why: 'plan-used-up' })); } }; } };
     if (paidBy !== 'plan') {
       expect(await said(askPython({ ...wish, mostUsd: 0.1 }, own))).toMatch(/amount after --most could not be kept, and nothing was sent/u);
@@ -235,7 +235,7 @@ it.runIf(canTestDesk())('a wish by a Python program keeps to the rules about mon
     }
     // The person hears why nothing came, whichever model was asked.
     expect(await said(askPython(wish, own))).toMatch(/plan is used up for now/u);
-    expect([given, wrote]).toEqual([[paidBy], [model]]);
+    expect([given, wrote]).toEqual([[paidBy], models]);
     expect(lines.join(' ')).toMatch(told);
     expect(lines.join(' ')).not.toMatch(/It costs no money/u);
   }
