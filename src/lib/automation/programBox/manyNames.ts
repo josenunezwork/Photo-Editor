@@ -65,6 +65,12 @@ export function numbersFor(names: readonly string[]): { readonly of: ReadonlyMap
 /** Names in one line, each whole; when there are very many, how many more. */
 export const namesOf = (names: readonly string[], most = 60): string => `${names.slice(0, most).map(oneLine).join(', ')}${names.length > most ? ` and ${(names.length - most).toString()} more` : ''}`;
 
+/** The names that stand in a sentence, each whole: the longer one counts, so 1.jpg is not in “11.jpg”. */
+export function namesIn(sentence: string, names: Iterable<string>): string[] {
+  const all = [...names].sort((a, b) => b.length - a.length).map((name) => name.replaceAll(/[\\^$.*+?()[\]{}|]/gu, '\\$&'));
+  return all.length ? sentence.match(new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${all.join('|')})`, 'gu')) ?? [] : [];
+}
+
 export function groupsOf<T>(all: readonly T[], by: (one: T) => string): [string, T[]][] {
   const groups = new Map<string, T[]>();
   for (const one of all) { const key = by(one), group = groups.get(key); if (group) group.push(one); else groups.set(key, [one]); }

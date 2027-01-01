@@ -314,6 +314,39 @@ say(written=[far(small_of(bowl), small_of(word), small_of(word))[0], True], inPl
     for (const [name, [away, ok]] of Object.entries(said)) expect([name, away <= 4, ok]).toEqual([name, true, true]);
   });
 
+  it('knows which of photo and cut-out was changed also when both were made smaller, and doubts where both were', async () => {
+    expect(await facts<Record<string, unknown[]>>(`
+import contextlib, io
+from PIL import Image
+from cg import changes as files
+yy, xx = np.mgrid[0:200, 0:200]; on = (xx - 100) ** 2 + (yy - 100) ** 2 < 2500; rng = np.random.default_rng(1)
+photo = np.dstack([rng.integers(225, 240, (200, 200, 3)), np.full((200, 200), 255)]).astype(np.uint8); photo[on, :3] = (np.dstack([190 - yy // 2, 40 + xx // 4, 40 + yy // 4]) + (xx // 12 % 2 * 40)[..., None])[on]; files.remember_file(photo)
+cut = cg.cutout(photo, mask=cv2.GaussianBlur(on.astype(np.float32), (5, 5), 0))
+def word(img, tone): img = np.array(img); img[98:104, 90:110, :3] = tone; return img
+def told(img, cut, to):
+    img, cut = to(np.array(img)), to(np.array(cut)); x, y, wide, high = cv2.boundingRect((cut[..., 3] > 127).astype(np.uint8)); page = np.full((240, 240, 4), (190, 200, 180, 255), np.uint8)
+    with contextlib.redirect_stdout(io.StringIO()): out = cg.shadow(img, cut, ground=page, at=(60, 60))
+    return [name for name, one in (('cut', cut), ('img', img)) if (out[60 + high // 2, 60 + wide // 2, :3] == one[y + high // 2, x + wide // 2, :3]).all()] + [out.ok]
+ways = dict(area=lambda a: cv2.resize(a, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA), linear=lambda a: cv2.resize(a, (130, 130)), lanczos=lambda a: np.asarray(Image.fromarray(a).resize((90, 90), Image.Resampling.LANCZOS)))
+blue, green = (40, 60, 200), (40, 160, 60)
+said = {name: [told(photo, word(cut, blue), to), told(word(photo, blue), cut, to), told(word(photo, blue), word(cut, green), to)[-1:]] for name, to in ways.items()}
+dyed = photo.copy(); dyed[on, :3] = photo[on][:, [2, 1, 0]]; late = cg.cutout(asked_made(dyed, True, '', 'recolor', photo), mask=on.astype(np.float32)); said['cutAfterATool'] = told(photo, late, ways['area'])
+cg.cutout(word(photo, blue), mask=cut.mask); say(**said, cutTwice=told(word(photo, blue), cut, ways['area'])[-1:])`))
+      .toEqual({ ...Object.fromEntries(['area', 'linear', 'lanczos'].map((way) => [way, [['cut', true], ['img', true], [false]]])), cutAfterATool: ['cut', false], cutTwice: [false] });
+  });
+
+  it('lays a cut-out as it is, also a plain copy, that was cut after a tool changed the photo, where the photo from before is given', async () => {
+    expect(await facts<Record<string, boolean[]>>(`
+yy, xx = np.mgrid[0:200, 0:200]; on = (xx - 100) ** 2 + (yy - 100) ** 2 < 2500; rng = np.random.default_rng(1)
+photo = np.dstack([rng.integers(225, 240, (200, 200, 3)), np.full((200, 200), 255)]).astype(np.uint8); photo[on, :3] = (np.dstack([190 - yy // 2, 40 + xx // 4, 40 + yy // 4]) + (xx // 12 % 2 * 40)[..., None])[on]
+from cg import changes as files
+files.remember_file(photo); dyed = photo.copy(); dyed[on, :3] = photo[on][:, [2, 1, 0]]; cut = np.array(cg.cutout(asked_made(dyed, True, '', 'recolor', photo), mask=on.astype(np.float32)))
+def told(img):
+    out = cg.shadow(img, cut, ground=np.full((240, 240, 4), (190, 200, 180, 255), np.uint8), at=(50, 50)); return [bool((out[100, 100, :3] == cut[100, 100, :3]).all()), out.ok]
+darker = photo.copy(); darker[..., :3] = photo[..., :3] * 0.9
+say(before=told(photo), changedOtherwise=told(darker)[1:])`)).toEqual({ before: [true, true], changedOtherwise: [false] });
+  });
+
   // Last, for it makes so many notes that later cells get no steps. A row is an img, a column a mask: a cut-out, a plain copy of it, one that was recolored, and a bare mask.
   // In each cell: what is laid, and why it is not ok, with img itself as the ground, the same with the thing moved, and with another ground.
   it('decides once whose pixels are laid, and is not ok where nothing tells it', async () => {

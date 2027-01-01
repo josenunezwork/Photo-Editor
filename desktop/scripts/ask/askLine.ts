@@ -34,6 +34,7 @@ import { ASIDE, inWords, keepRows, NOTHING, tellRows, UNSAVED, type Came } from 
 import { readPhotos, readWhatCan } from './askRun';
 import { likeText, runOverPhotos } from './askRunRecipe';
 import { lend, shelfAfter, shelfIn, usesShelf } from './askShelf';
+import { sourcesIn, whoseIs } from './askWhose';
 import { Sentence, type Asked } from './askWords';
 
 const TOO_MANY = 'A line runs on these at once. For a whole folder write it as one function of the photo and its knobs, which runs on each photo by itself: npm run ask -- line "(photo, knobs) => photo.light(knobs.by)" --set by=0.3 --in <folder> --out <new folder>';
@@ -85,13 +86,12 @@ export async function madeAlone(program: string, files: BoxJob, box: AskBox, too
     const why = isEmptied(meant, now, given) ? 'Nothing but an empty ground was left in its picture, so that was not saved.' : isUntouched(now, given) ? 'Its picture came out as the photo was: nothing a person sees was changed, so nothing was saved.' : null;
     if (why) { held.add(one); never.set(from(one.name), why); }
   }
-  const signs = signsOf(printed).map(signForPerson);
-  // A sign names the photo or what was made of it. One that names neither is told of all of them.
-  const namedIn = new Map(signs.map((sign) => [sign, new Set([...names.filter((name) => sign.includes(name)), ...results.flatMap((one) => { const name = sign.includes(one.name) ? from(one.name) : null; return name === null ? [] : [name]; })])])), isOf = (sign: string, name: string): boolean => { const named = namedIn.get(sign)!; return named.size === 0 || named.has(name); };
+  const why = (name: string): string => never.get(name) ?? saidOf(answer?.say ?? '', name), own = new Set(results.map((one) => from(one.name)));
+  const signs = whoseIs(signsOf(printed), sourcesIn(program, results, from, names, (name) => own.has(name) || why(name) !== ''), names.length, signForPerson);
   return {
     results: results.filter((one) => !held.has(one)),
-    doubt: (name) => [...new Set([...[...used].flatMap((step) => (step.doubt && isStepOf(step, name) ? [step.doubt] : [])), ...signs.filter((sign) => isOf(sign, name))])].join(' '),
-    none: (name) => never.get(name) ?? (saidOf(answer?.say ?? '', name) || NOTHING), read, kept,
+    doubt: (name) => [...new Set([...[...used].flatMap((step) => (step.doubt && isStepOf(step, name) ? [step.doubt] : [])), ...signs.of(name)])].join(' '), unnamed: signs.unnamed,
+    none: (name) => why(name) || NOTHING, read, kept,
     // A photo that was left for want of the cutter is tried again once the cutter is there.
     lasts: () => !tools.lacksCutter(),
   };

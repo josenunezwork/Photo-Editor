@@ -37,7 +37,8 @@ Decided by the lane that built it, 31 December 2026, from the faults that two bl
 - `cg.shadow(photo, cut, ground=page, at=(x, y), scale=0.5)` sets a thing down and gives it its shadow, and the first line of its help says so. `at` is now the corner of the thing's box, as in `cg.lay`; before it
   was that of the photo. `at=(0, 0)` on a page as large as the picture still means "not moved".
 - A cut-out remembers its photo, so `cg.shadow(cut, ground=page)` is enough. One that was turned, mirrored or laid on a clear page goes in alone, too. A photo that was recolored since it was cut out counts with its new color.
-  Where both were made smaller after that, the cut-out's own pixels are laid, and `.ok` is False.
+  Where both were made smaller after that, the desk makes the photo and the cut-out it knows smaller, too, in each of the usual ways. If just one of the two is still what it knows, the other one was changed, and that one's
+  colors are laid. Where both were changed, or neither is known again, the cut-out's own pixels are laid, and `.ok` is False. So it is mostly after `cv2.resize` with `fx=` where the new size does not come out even.
 - Several things get one kind of shadow and one side, by a call for each on the same ground, or by one call with a clear page on which they lie apart (`thingsApart.ts`). Each shadow begins at the foot of its own thing. Two kinds on one
   ground are told.
 - Without a kind a thing that floats in its photo floats on the new ground, too, but only while it is alone there. With `kind="floor"`, or beside others, it stands.
