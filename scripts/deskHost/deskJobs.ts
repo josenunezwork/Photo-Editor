@@ -136,7 +136,8 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: D
     try {
       if (!rows.all().length) begin({ job, rows });
       const isTold = rows.all().some(({ is }) => is === 'try'), made = job.is === 'program' && last.is === 'stopped' && !isTold ? handedOver(folderOf(job.id)) : null;
-      if (made) rows.tell({ at: Date.now(), ...made } as AnyDeskRow);
+      // What is too long to be told takes the reason of the end with it no more than anything else.
+      if (made) try { rows.tell({ at: Date.now(), ...made } as AnyDeskRow); } catch (error) { if (!(error instanceof TooMuchTold)) throw error; }
       tellLast(rows, last);
     } catch { try { rows.tellUnwritten({ at: Date.now(), ...last }); } catch { isWritten = false; } }
     over = newest([overOf(job, rows), ...over]);
