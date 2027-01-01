@@ -25,6 +25,8 @@ import type {
   LocalMethodFailedCapability,
   LocalMethodSource,
 } from '@/lib/automation/generalImage/methodLocalRunner';
+import type { LogoPlace } from '@/lib/automation/generalImage/methodLocalLogoSigns';
+import { isLogoPlace } from '@/lib/automation/generalImage/logoPlaceWords';
 import { yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import { automationJobsDatabase, type AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectMethodPhotos, readReferencedProjectMethodDigests } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -282,6 +284,7 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
             failedCapability: r.failedCapability,
             capabilityVerdicts: r.capabilityVerdicts,
             capabilityMeasurements: r.capabilityMeasurements,
+            logoPlace: r.logoPlace,
           });
           const holdingStepName = r.failedCapability?.name
             ?? r.capabilityVerdicts?.find(v => !v.pass)?.name;
@@ -611,6 +614,7 @@ export interface ProjectMethodFailureSummary {
   readonly failedCapability?: LocalMethodFailedCapability;
   readonly capabilityVerdicts?: readonly LocalMethodCapabilityVerdictRecord[];
   readonly capabilityMeasurements?: Readonly<Record<string, readonly number[]>>;
+  readonly logoPlace?: LogoPlace;
 }
 
 export interface ProjectMethodResultRow {
@@ -721,6 +725,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
         capabilityVerdicts?: unknown;
         capabilityMeasurements?: unknown;
         appliedCapabilities?: unknown;
+        logoPlace?: unknown;
       } | null;
       const recorded = summary?.failures;
       if (typeof summary?.subject?.route === 'string') subjectRoute = summary.subject.route;
@@ -762,6 +767,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
           ...(failedCapability ? { failedCapability } : {}),
           ...(capabilityVerdicts ? { capabilityVerdicts } : {}),
           ...(capabilityMeasurements ? { capabilityMeasurements } : {}),
+          ...(isLogoPlace(summary.logoPlace) ? { logoPlace: summary.logoPlace } : {}),
         };
       }
     } catch { /* Missing failure details leave the original skip reason available. */ }
@@ -789,11 +795,12 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
     const isStaleHead = (rawState === 'changed' || rawState === 'needs-check') && Boolean(project)
       && !projectMethodHeadCurrentIndexed(heads, projectCreatedAt, documentRefId, recordedHead);
     const state = isStaleHead ? 'stale' as const : rawState;
-    const capabilityReasonContext = failure && (failure.failedCapability || failure.capabilityVerdicts || failure.capabilityMeasurements)
+    const capabilityReasonContext = failure && (failure.failedCapability || failure.capabilityVerdicts || failure.capabilityMeasurements || failure.logoPlace)
       ? {
           failedCapability: failure.failedCapability,
           capabilityVerdicts: failure.capabilityVerdicts,
           capabilityMeasurements: failure.capabilityMeasurements,
+          logoPlace: failure.logoPlace,
         }
       : undefined;
     rows.push({ ordinal, documentRefId, state,

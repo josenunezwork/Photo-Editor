@@ -53,10 +53,34 @@ function piecesOf({ data, height, width }: { readonly width: number; readonly he
 }
 
 function count(cover: Uint8Array): number { let many = 0; for (let p = 0; p < cover.length; p += 1) if (cover[p]! >= HARD) many += 1; return many; }
-function boxOf(cover: Uint8Array, { height, width }: Size): Box {
+const allOf = ({ height, width }: Size): Box => ({ left: 0, top: 0, right: width, bottom: height });
+/** `within`: outside of it nothing is set. */
+function boxOf(cover: Uint8Array, size: Size, within = allOf(size)): Box {
+  const { height, width } = size;
   let left = width, top = height, right = 0, bottom = 0;
-  for (let y = 0, p = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 1) if (cover[p]! >= HARD) { if (x < left) left = x; if (x >= right) right = x + 1; if (y < top) top = y; bottom = y + 1; }
+  for (let y = within.top; y < within.bottom; y += 1) {
+    const row = y * width, end = row + within.right;
+    let first = row + within.left, last = end - 1;
+    while (first < end && cover[first]! < HARD) first += 1;
+    if (first === end) continue;
+    while (cover[last]! < HARD) last -= 1;
+    left = Math.min(left, first - row); right = Math.max(right, last + 1 - row); top = Math.min(top, y); bottom = y + 1;
+  }
   return { left, top, right, bottom };
+}
+/** A box around all that is not 0, four pixels looked at in one. */
+function boundsOf(cover: Uint8Array, { height, width }: Size): Box {
+  const from = cover.byteOffset % 4 ? cover.slice() : cover, fours = new Uint32Array(from.buffer, from.byteOffset, from.length >> 2);
+  let left = width, top = height, right = 0, bottom = 0;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width, end = row + width;
+    let first = row, last = end - 1;
+    while (first < end && !from[first]) first += first % 4 === 0 && first + 4 <= end && fours[first >> 2] === 0 ? 4 : 1;
+    if (first >= end) continue;
+    while (!from[last]) last -= last % 4 === 3 && last - 4 >= first && fours[last >> 2] === 0 ? 4 : 1;
+    left = Math.min(left, first - row); right = Math.max(right, last + 1 - row); top = Math.min(top, y); bottom = y + 1;
+  }
+  return right ? { left, top, right, bottom } : { left: 0, top: 0, right: 0, bottom: 0 };
 }
 const sidesOf = ({ bottom, left, right, top }: Box, { height, width }: Size): number => Number(left <= 1) + Number(top <= 1) + Number(right >= width - 1) + Number(bottom >= height - 1);
 function shared(one: Uint8Array, other: Uint8Array): { readonly both: number; readonly any: number } { let both = 0, any = 0; for (let p = 0; p < one.length; p += 1) { const a = one[p]! >= HARD, b = other[p]! >= HARD; if (a && b) both += 1; if (a || b) any += 1; } return { both, any }; }
@@ -78,12 +102,30 @@ function onEdge(data: Uint8Array, cover: Uint8Array, { height, width }: Size): n
   return rim ? real / rim : 0;
 }
 /** A cover on another size of the same photo, between its places. */
-function laidOn(cover: ArrayLike<number>, from: Size, { height, width }: Size, isHard = false): Uint8Array {
+function laidOn(cover: ArrayLike<number>, from: Size, { height, width }: Size): Uint8Array {
   const out = new Uint8Array(width * height);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    if (isHard) { out[y * width + x] = cover[Math.min(from.height - 1, Math.floor((y + 0.5) * from.height / height)) * from.width + Math.min(from.width - 1, Math.floor((x + 0.5) * from.width / width))]!; continue; }
     const u = Math.min(from.width - 1.001, Math.max(0, (x + 0.5) * from.width / width - 0.5)), v = Math.min(from.height - 1.001, Math.max(0, (y + 0.5) * from.height / height - 0.5)), l = Math.floor(u), t = Math.floor(v), p = t * from.width + l;
     out[y * width + x] = (cover[p]! * (1 - u + l) + cover[p + 1]! * (u - l)) * (1 - v + t) + (cover[p + from.width]! * (1 - u + l) + cover[p + from.width + 1]! * (u - l)) * (v - t);
+  }
+  return out;
+}
+/** The part `box` of `values`, which has the size `to`, where a cover of a small copy is set, each of its pixels taken as the square it stands for; elsewhere 0. Null for 255 in all places. */
+function keptWhere(values: Uint8Array | null, cover: Uint8Array, from: Size, to: Size, box: Box): Uint8Array {
+  const { height, width } = to, wide = box.right - box.left, out = new Uint8Array(wide * (box.bottom - box.top)), starts = new Int32Array(from.width + 1).fill(width);
+  // Where the square of each column begins.
+  for (let x = width - 1; x >= 0; x -= 1) starts[Math.min(from.width - 1, Math.floor((x + 0.5) * from.width / width))] = x;
+  for (let s = from.width - 1; s >= 0; s -= 1) starts[s] = Math.min(starts[s]!, starts[s + 1]!);
+  for (let y = box.top; y < box.bottom; y += 1) {
+    const row = Math.min(from.height - 1, Math.floor((y + 0.5) * from.height / height)) * from.width, at = y * width, into = (y - box.top) * wide - box.left;
+    for (let s = 0; s < from.width; s += 1) {
+      if (!cover[row + s]) continue;
+      const first = s;
+      while (s + 1 < from.width && cover[row + s + 1]) s += 1;
+      const begin = Math.max(box.left, starts[first]!), end = Math.min(box.right, starts[s + 1]!);
+      if (end <= begin) continue;
+      if (values) out.set(values.subarray(at + begin, at + end), into + begin); else out.fill(255, into + begin, into + end);
+    }
   }
   return out;
 }
@@ -93,10 +135,11 @@ function apartFrom(cover: Uint8Array, { height, width }: Size, least: number): U
   return components.filter(({ pixels }) => pixels >= least).sort((a, b) => b.pixels - a.pixels).slice(0, MOST).map(({ id }) => cover.map((_, p) => (labels[p] === id ? 255 : 0)));
 }
 /** Two whole things that stand close both hold the pixels in between: each of these goes to the one it hangs on, and only then to the nearer one, or a change of the one would take a slice of the other along. */
-function settled(covers: readonly Uint8Array[], { height, width }: Size): void {
-  if (covers.length < 2) return;
+function settled(all: readonly Pick<One, 'cover' | 'within'>[], { height, width }: Size): void {
+  if (!all.some(({ within: a }, n) => all.some(({ within: b }, m) => m > n && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom))) return;
+  const covers = all.map(({ cover }) => cover);
   const owner = new Int8Array(width * height).fill(-1), open: number[] = [];
-  for (let p = 0; p < owner.length; p += 1) { let many = 0, last = -1; covers.forEach((one, n) => { if (one[p]) { many += 1; last = n; } }); if (many === 1) owner[p] = last; else if (many) { owner[p] = -2; open.push(p); } }
+  all.forEach(({ cover, within: { bottom, left, right, top } }, n) => { for (let y = top; y < bottom; y += 1) for (let p = y * width + left, end = y * width + right; p < end; p += 1) if (cover[p]) { if (owner[p] === -1) owner[p] = n; else if (owner[p] !== -2) { owner[p] = -2; open.push(p); } } });
   if (!open.length) return;
   for (const least of [HARD, 1]) {
     let edge = open.filter((p) => owner[p] === -2 && covers.some((one) => one[p]! >= least));
@@ -111,7 +154,7 @@ function settled(covers: readonly Uint8Array[], { height, width }: Size): void {
 }
 const scaledBox = ({ bottom, left, right, top }: Box, by: number, { height, width }: Size, room = 0): Box => ({ left: Math.max(0, Math.floor((left - room) * by)), top: Math.max(0, Math.floor((top - room) * by)), right: Math.min(width, Math.ceil((right + room) * by)), bottom: Math.min(height, Math.ceil((bottom + room) * by)) });
 
-interface One { readonly small: Uint8Array; readonly cover: Uint8Array; /** The whole it is a part of, or -1. */ readonly of: number; readonly isThin?: boolean }
+interface One { readonly small: Uint8Array; readonly cover: Uint8Array; /** Outside of this its cover is 0. */ readonly within: Box; /** The whole it is a part of, or -1. */ readonly of: number; readonly isThin?: boolean }
 export type Finder = (photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>;
 /** A long search does not hold up the page. */
 const breath = (signal: AbortSignal): Promise<void> => new Promise((done) => { setTimeout(done, 0); }).then(() => { signal.throwIfAborted(); });
@@ -121,8 +164,8 @@ export async function findThings(photo: Pixels, standsOut: Finder | undefined, s
   const from = { ...photo, left: 0, top: 0 }, copy = meanCopy(from, EDGE), small: Size = { width: copy.width, height: copy.height }, all = small.width * small.height, by = photo.width / small.width;
   const seen = standsOut ? await standsOut(photo, signal).catch((error: unknown) => { if (signal.aborted) throw error; return null; }) : null, seenSmall = seen && laidOn(seen, photo, small);
   await breath(signal);
-  const wholes = seen && seenSmall && count(seenSmall) < all * LARGEST ? apartFrom(seenSmall, small, all * LEAST_WHOLE).map((one): One => { const near = laidOn(grown(one, small, 3), small, photo, true); return { small: one, cover: seen.map((value, p) => (near[p] ? value : 0)), of: -1 }; }) : [];
-  settled(wholes.map((one) => one.cover), photo);
+  const wholes = seen && seenSmall && count(seenSmall) < all * LARGEST ? apartFrom(seenSmall, small, all * LEAST_WHOLE).map((one): One => { const cover = keptWhere(seen, grown(one, small, 3), small, photo, allOf(photo)); return { small: one, cover, within: boundsOf(cover, photo), of: -1 }; }) : [];
+  settled(wholes, photo);
   // Parts are looked for inside of a whole thing, enlarged; without one the photo is looked through.
   const parts: One[] = [];
   for (const [of, box] of wholes.length ? wholes.slice(0, 3).map((one, n) => [n, scaledBox(boxOf(one.small, small), by, photo, 3)] as const) : [[-1, { left: 0, top: 0, right: photo.width, bottom: photo.height }] as const]) {
@@ -146,40 +189,42 @@ export async function findThings(photo: Pixels, standsOut: Finder | undefined, s
       await breath(signal);
       const at = scaledBox(boxOf(piece, size), step, part, 2), drawn = await coverInBox(from, { left: at.left + box.left, top: at.top + box.top, right: at.right + box.left, bottom: at.bottom + box.top });
       if (!drawn) continue;
-      const cover = whole ? endedWith(drawn, whole, small, photo) : drawn, one = laidOn(cover, photo, small), amount = count(one);
+      const { cover, within } = whole ? endedWith(drawn, whole, small, photo) : { cover: drawn, within: boundsOf(drawn, photo) }, one = laidOn(cover, photo, small), amount = count(one);
       if (!amount || amount > all * LARGEST || onEdge(copy.data, one, small) < ON_EDGE || !isNew(one)) continue;
-      found.push({ small: one, cover, of });
+      found.push({ small: one, cover, within, of });
       if (!whole || found.length > 1) continue;
-      const left = whole.cover.map((value, p) => Math.min(value, 255 - cover[p]!)), other = inPart && solid(laidOn(cut1(left, photo.width, box), part, size), size);
+      const left = cut1(whole.cover, photo.width, box), taken = cut1(cover, photo.width, box);
+      for (let p = 0; p < left.length; p += 1) left[p] = Math.min(left[p]!, 255 - taken[p]!);
+      const other = inPart && solid(laidOn(left, part, size), size);
       if (!other) continue;
-      const wide = laidOn(grown(other, size, 1), size, part, true), besides = new Uint8Array(left.length);
-      for (let y = 0; y < part.height; y += 1) for (let x = 0; x < part.width; x += 1) if (wide[y * part.width + x]) { const p = (y + box.top) * photo.width + x + box.left; besides[p] = left[p]!; }
+      const kept = keptWhere(left, grown(other, size, 1), size, part, allOf(part)), besides = new Uint8Array(photo.width * photo.height);
+      for (let y = 0; y < part.height; y += 1) besides.set(kept.subarray(y * part.width, (y + 1) * part.width), (y + box.top) * photo.width + box.left);
       const rest = laidOn(besides, photo, small);
-      if (isNew(rest)) found.push({ small: rest, cover: besides, of });
+      if (isNew(rest)) found.push({ small: rest, cover: besides, within: box, of });
     }
-    if (whole) found.push(...thinIn(photo, whole.cover, of, small));
-    else for (const [n, one] of found.slice(0, PARTS).entries()) found.push(...thinIn(photo, one.cover, n, small, true));
+    if (whole) found.push(...thinIn(photo, whole, of, small));
+    else for (const [n, one] of found.slice(0, PARTS).entries()) found.push(...thinIn(photo, one, n, small, true));
     const solids = found.filter((one) => !one.isThin);
     parts.push(...solids.slice(0, whole ? PARTS : PARTS + 1), ...found.filter((one) => one.isThin));
   }
-  return [...wholes, ...parts].slice(0, MOST).map(({ cover, isThin = false, of }): FoundThing => { const box = boxOf(cover, photo); return { cover, box, partOf: of >= 0 ? of + 1 : null, isThin, color: mostly(photo, cover), others: isThin || of >= 0 ? [] : otherColors(photo, cover, box) }; });
+  return [...wholes, ...parts].slice(0, MOST).map(({ cover, isThin = false, of, within }): FoundThing => { const box = boxOf(cover, photo, within); return { cover, box, partOf: of >= 0 ? of + 1 : null, isThin, color: mostly(photo, cover), others: isThin || of >= 0 ? [] : otherColors(photo, cover, box) }; });
 }
 /** What stands out of one of them, on an enlarged copy of its own place. `isFree`: no finder counted it to the thing, so it is looked for on the ground around it first. */
-function thinIn(photo: Pixels, own: Uint8Array, of: number, small: Size, isFree = false): One[] {
-  const { bottom, left, right, top } = boxOf(own, photo), box = scaledBox({ left, top, right, bottom }, 1, photo, isFree ? Math.round(Math.max(right - left, bottom - top) * AROUND) : 6), cover = isFree ? withStanding(photo, own, box) : own, part = { width: box.right - box.left, height: box.bottom - box.top }, by = Math.max(1, Math.max(part.width, part.height) / (isFree ? EDGE * (1 + 2 * AROUND) : EDGE)), size = { width: Math.max(1, Math.round(part.width / by)), height: Math.max(1, Math.round(part.height / by)) };
-  return thinPartsOf(photo, cover, laidOn(cut1(cover, photo.width, box), part, size), size, part.width / size.width, [box.left, box.top], isFree ? laidOn(cut1(own, photo.width, box), part, size) : null).map((one): One => ({ small: laidOn(one.cover, photo, small), cover: one.cover, of, isThin: true }));
+function thinIn(photo: Pixels, { cover: own, within }: One, of: number, small: Size, isFree = false): One[] {
+  const { bottom, left, right, top } = boxOf(own, photo, within), box = scaledBox({ left, top, right, bottom }, 1, photo, isFree ? Math.round(Math.max(right - left, bottom - top) * AROUND) : 6), cover = isFree ? withStanding(photo, own, box) : own, part = { width: box.right - box.left, height: box.bottom - box.top }, by = Math.max(1, Math.max(part.width, part.height) / (isFree ? EDGE * (1 + 2 * AROUND) : EDGE)), size = { width: Math.max(1, Math.round(part.width / by)), height: Math.max(1, Math.round(part.height / by)) };
+  return thinPartsOf(photo, cover, laidOn(cut1(cover, photo.width, box), part, size), size, part.width / size.width, [box.left, box.top], isFree ? laidOn(cut1(own, photo.width, box), part, size) : null).map((one): One => ({ small: laidOn(one.cover, photo, small), cover: one.cover, within: boundsOf(one.cover, photo), of, isThin: true }));
 }
 function cut1(cover: Uint8Array, width: number, { bottom, left, right, top }: Box): Uint8Array { const out = new Uint8Array((right - left) * (bottom - top)); for (let y = top; y < bottom; y += 1) out.set(cover.subarray(y * width + left, y * width + right), (y - top) * (right - left)); return out; }
 /** Where a part ends with its whole, the finder's rim is the finer one; but only as far as the part's own line runs along it, or a piece of the neighbor hangs on where the two part. */
 const ALONG = 1.2, STEP = 0.01, AS_WELL = 0.02;
-function endedWith(cover: Uint8Array, whole: One, small: Size, photo: Pixels): Uint8Array {
-  const rim = laidOn(whole.small.map((_, p) => (atRim(whole.small, p, small) ? 255 : 0)), small, photo, true), { bottom, left, right, top } = boxOf(cover, photo), box = { left: Math.max(0, left - 8), top: Math.max(0, top - 8), right: Math.min(photo.width, right + 8), bottom: Math.min(photo.height, bottom + 8) }, size = { width: box.right - box.left, height: box.bottom - box.top };
-  const own = cut1(cover, photo.width, box), wide = grown(own, size, ALONG), narrow = shrunk(own, size, ALONG), out = new Uint8Array(cover.length), made = new Uint8Array(own.length);
-  for (let y = 0, q = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1, q += 1) { const p = (y + box.top) * photo.width + x + box.left, finer = whole.cover[p]!; made[q] = rim[p] && wide[q]! > 0 && narrow[q]! < 255 ? finer : own[q]!; }
+function endedWith(cover: Uint8Array, whole: One, small: Size, photo: Pixels): Pick<One, 'cover' | 'within'> {
+  const rim = whole.small.map((_, p) => (atRim(whole.small, p, small) ? 255 : 0)), { bottom, left, right, top } = boxOf(cover, photo, boundsOf(cover, photo)), box = { left: Math.max(0, left - 8), top: Math.max(0, top - 8), right: Math.min(photo.width, right + 8), bottom: Math.min(photo.height, bottom + 8) }, size = { width: box.right - box.left, height: box.bottom - box.top };
+  const own = cut1(cover, photo.width, box), wide = grown(own, size, ALONG), narrow = shrunk(own, size, ALONG), out = new Uint8Array(cover.length), finer = keptWhere(whole.cover, rim, small, photo, box), isRim = keptWhere(null, rim, small, photo, box), made = own.slice();
+  for (let q = 0; q < made.length; q += 1) if (isRim[q] && wide[q]! > 0 && narrow[q]! < 255) made[q] = finer[q]!;
   // The two lines meet with a step of a pixel or two: it is evened out over a hundredth of the thing. Where the part's own line lies on the edges of the photo just as well, it runs through without such steps.
   const by = Math.min(20, Math.max(3, Math.max(size.width, size.height) * STEP)), place = { ...cut({ ...photo, left: 0, top: 0 }, box), left: 0, top: 0 }, at = { left: 0, top: 0, right: size.width, bottom: size.height }, [both, alone] = [made, own].map((one) => evened(one, size, by)) as [Uint8Array, Uint8Array], even = edgeShare(place, alone, at) >= edgeShare(place, both, at) - AS_WELL ? alone : both;
-  for (let y = 0, q = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1, q += 1) out[(y + box.top) * photo.width + x + box.left] = even[q]!;
-  return out;
+  for (let y = 0; y < size.height; y += 1) out.set(even.subarray(y * size.width, (y + 1) * size.width), (y + box.top) * photo.width + box.left);
+  return { cover: out, within: box };
 }
 /** Whether a place lies at the rim of a thing, inside or out, within two steps. */
 function atRim(cover: Uint8Array, p: number, { height, width }: Size): boolean {

@@ -4,6 +4,8 @@ import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from 
 import { arrowText, countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
 import { whenFragment } from '@/lib/shell/timeFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
+import type { LogoPlace } from '@/lib/automation/generalImage/methodLocalLogoSigns';
+import { logoPlaceWords } from '@/lib/automation/generalImage/logoPlaceWords';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import {
   APPLY_UPDATED_PROJECT_LOOK_LABEL,
@@ -917,6 +919,8 @@ export interface ProjectMethodCapabilityReasonContext {
   readonly failedCapability?: LocalMethodFailedCapability;
   readonly capabilityVerdicts?: readonly LocalMethodCapabilityVerdictRecord[];
   readonly capabilityMeasurements?: Readonly<Record<string, readonly number[]>>;
+  /** Where the thing lies that holds the photo as `logo-uncertain`. */
+  readonly logoPlace?: LogoPlace;
 }
 
 function formatCapabilityNumber(value: number): string {
@@ -994,6 +998,7 @@ export function projectMethodReasonText(
       return PROJECT_METHODS_COPY.cardCapabilitySafetyLimit;
     }
     for (const reason of failure.split('; ').reverse()) {
+      if (reason === 'logo-uncertain' && capability?.logoPlace) return logoPlaceWords(capability.logoPlace);
       if (Object.hasOwn(REASONS, reason)) return REASONS[reason]!;
     }
     const metric = failure.split(':')[0]!;

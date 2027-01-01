@@ -27,6 +27,7 @@ import {
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { decodeSourceSrgbOrRaw } from './rawSource';
 import type { MethodRunRow } from './methodRun';
+import { possibleLogoWords } from './methodVerdict';
 import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_MARGIN_REVIEW_TITLE, METHOD_SMALL_TITLES, type MethodExceptionGroup, type MethodRunException } from './report';
 import { LIFESTYLE_SOURCE_TITLE } from './lifestyleSource';
 import { othersFill } from './standSmaller';
@@ -64,11 +65,12 @@ export function methodContactSheet(
         ? `<p>${Math.round(exception.value * 100)}% of the logo has very low contrast.</p>`
         : `<p>${escapeHtml(exception.check)}: ${exception.value}</p>`;
       const originalLink = draft && originalHref ? `<a href="${originalHref}" aria-label="Open original for ${name}">Open original</a>` : '';
-      const reason = exception.advisory ? '' : `<p>${escapeHtml(row.standsSmaller && row.reason || exception.failures.join('; ') || exception.reason)}</p>`;
+      const reason = exception.advisory ? '' : `<p>${escapeHtml(possibleLogoWords(row) ?? (row.standsSmaller && row.reason || exception.failures.join('; ') || exception.reason))}</p>`;
       return `<figure>${image}<figcaption><strong>${name}</strong>${reason}${measurement}${originalLink}</figcaption></figure>`;
     });
     const title = group.recommendedNextStep === 'review-margin-marks' ? METHOD_MARGIN_REVIEW_TITLE
       : group.recommendedNextStep === 'keep-lifestyle-source' ? LIFESTYLE_SOURCE_TITLE
+      : group.reason === 'logo-uncertain' ? 'Possible logo, scrap or shadow'
       : group.recommendedNextStep === 'review-logo-contrast' ? 'Logo contrast' : group.recommendedNextStep && METHOD_SMALL_TITLES[group.recommendedNextStep] || group.reason;
     return `<section><h2>${escapeHtml(title)} (${group.count})</h2><p>${escapeHtml(advice + beside)}</p><div class="photos">${cards.join('')}</div></section>`;
   });

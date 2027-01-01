@@ -2,8 +2,6 @@
  * The writer the app has: the person's own signed-in command, found and started by the Mac app's own code
  * (desktop/src/sections/ai.ts), with the row of the gear table. Nothing here but the count of tokens is the runner's.
  */
-import { spawn } from 'node:child_process';
-
 import type { SeenPicture } from '@/lib/automation/program/programTask';
 import { howToAsk, WriterError } from '@/lib/automation/program/writeProgram';
 import type { WriterGear } from '@/lib/automation/program/writerGears';
@@ -11,6 +9,7 @@ import { DESKTOP_MAX_AI_IMAGES, DESKTOP_MAX_AI_PROMPT_LENGTH } from '@/lib/platf
 
 import { canRunCli, scrubbedEnvironment } from '../../src/aiCliCatalog';
 import { createSection } from '../../src/sections/ai';
+import { spawnTied } from '../../src/spawnTied';
 import type { Answered } from './writer';
 
 const newId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -23,8 +22,8 @@ export function connectedWriter(id: string, gear: Pick<WriterGear, 'effort' | 'm
     const section = createSection({} as never, {
       spawn: (file, args, options) => {
         if (!canRunCli(file)) throw new Error(`${file} cannot be run.`);
-        const child = spawn(file, [...args], options);
-        child.stdout?.on('data', (piece: Buffer) => { heard += piece.toString('utf8'); });
+        const child = spawnTied(file, args, { ...options, stdio: ['pipe', 'pipe', 'pipe'] });
+        child.stdout.on('data', (piece: Buffer) => { heard += piece.toString('utf8'); });
         return child;
       },
       // Another account of the same person, when the one who starts the run names it.
