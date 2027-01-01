@@ -189,6 +189,9 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   const three = wish.files ? firstThree(wish.files) : null;
   /** What came of the look at those. */
   let threeSeen: 'all' | 'some' | 'none' = 'none';
+  /** What was doubted in them: the same program makes them again with all the others, and nobody looks a second time. */
+  let threeDoubts: readonly AskFaceDoubt[] = [];
+  const doubtsOfThree = (one: Pick<Result, 'over' | 'results'>): readonly AskFaceDoubt[] => { if (threeDoubts.length === 0) return []; const made = new Set(fromWhich(one)); return threeDoubts.filter(({ name }) => name === undefined || made.has(name)); };
 
   /** Whether another photo is in front. */
   const isAside = (): boolean => Boolean(seen?.document) && useEditorStore.getState().document?.id !== seen?.document?.id;
@@ -285,7 +288,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     if (made.length === 0) return null;
     const { others, unsure } = finished.notReached(names.filter(name => !unread.has(name) && !stoppedAt.has(name)), program), leftOut = leftOutOf(turnNow), { isOneRun, results } = besideEachOther(goesOn?.results ?? [], made, (goesOn?.over ?? over ?? []).map(({ name }) => name)), left = over!.filter(({ name }) => others.includes(name));
     return {
-      program, over: goesOn?.over ?? over, results, outcome: { answer: null, printed: '', results }, doubts: [], draft: null, picture: null, isFirstThree: false, others: left, leftOut, saved: goesOn?.saved ?? new Set(),
+      program, over: goesOn?.over ?? over, results, outcome: { answer: null, printed: '', results }, doubts: doubtsOfThree({ over: goesOn?.over ?? over, results }), draft: null, picture: null, isFirstThree: false, others: left, leftOut, saved: goesOn?.saved ?? new Set(),
       lines: [PROGRAM_BOX_COPY.stoppedEarly(results.length), ...(left.length > 0 ? [COPY.notDone(namesOf(others, 5))] : []), ...(unsure.length > 0 ? [PROGRAM_BOX_COPY.unsure(unsure)] : []), ...(!isOneRun ? [PROGRAM_BOX_COPY.twoHalves] : []), ...recordOf([], new Set(), leftOut.unread, made, '', leftOut.stoppedAt), ...unseenWords(results, goesOn?.over ?? over), COPY.originals],
     };
   };
@@ -336,7 +339,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       return files.length === 0 ? draftWords(draft) : { program, front, over: whole, results: files, outcome: { ...outcome, results: files }, lines: [draftWords(draft), COPY.filesStay], doubts: made?.doubts ?? [], draft: null, picture: null, isFirstThree, saved: goesOn?.saved ?? new Set() };
     }
     const lines = [answer ? plainSay(answer.say) : printed, ...(layers.length > 0 && seen?.look.isMarked ? [made?.frame ? COPY.newSize : PROGRAM_BOX_COPY.onlyMarked] : []), refusal() ?? '', ...(isByHand && results.length > 0 ? [COPY.byHand] : []), ...(!isOneRun ? [PROGRAM_BOX_COPY.twoHalves] : []), ...(halves?.saved.size ? [COPY.anew] : []), ...notes, ...notesOf(results), ...(over ? recordOf(over, new Set([...looked, ...results.flatMap(one => (one.kind === 'move' ? [one.from] : []))]), leftOut.unread, [], answer?.say, leftOut.stoppedAt) : []), ...(isWish ? [] : unseenWords(results, whole)), ...(over && results.length > 0 ? [COPY.originals] : [])].filter(Boolean);
-    return { program, front, over: whole, results, leftOut, outcome: { ...outcome, results }, lines: results.length === 0 && lines.length === 0 ? [NOTHING_CAME] : lines, doubts: doubts.map(why => (typeof why === 'string' ? { why } : why)), draft, lay, picture: made?.picture ?? null, heard: answers.length, ...(made?.stay ? { stay: made.stay } : {}), ...(made?.isUnfinished ? { isUnfinished: true } : {}), isFirstThree, saved: goesOn?.saved ?? new Set() };
+    return { program, front, over: whole, results, leftOut, outcome: { ...outcome, results }, lines: results.length === 0 && lines.length === 0 ? [NOTHING_CAME] : lines, doubts: isWish ? doubts.map(why => (typeof why === 'string' ? { why } : why)) : doubtsOfThree({ over: whole, results }), draft, lay, picture: made?.picture ?? null, heard: answers.length, ...(made?.stay ? { stay: made.stay } : {}), ...(made?.isUnfinished ? { isUnfinished: true } : {}), isFirstThree, saved: goesOn?.saved ?? new Set() };
   };
 
   /** One turn over the open photo or over files. Not a wish: the last program once more, on all of them or on those it had not come to, and no model is asked. */
@@ -411,6 +414,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         void turn(goesOn.over!.filter(({ name }) => !leftOut?.unread.has(name) && !leftOut?.stoppedAt.has(name)), false, false, null, one);
         return;
       }
+      if (isWish) threeDoubts = isFirstThree ? one.doubts : [];
       before?.draft?.drop();
       if (!seenAs) was.early?.one.draft?.drop();
       show(one, null, false);
