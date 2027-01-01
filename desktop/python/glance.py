@@ -14,6 +14,7 @@ import cg
 import standing
 from cg import check
 from cg.rooms import margin_of
+from cg.view import show_bare
 
 MOST_PLACES, CHANGED, FAR, STAGE_CHANGED = 4, 14, 22, 5
 PLAIN_FROM, CUT_FROM = 0.6, 0.9
@@ -190,8 +191,8 @@ def _ground(img):
     return color, float((np.abs(edge - color).max(axis=1) < FAR).mean())
 
 
-def given(name):
-    """One given photo: its facts, and a view with its ruler."""
+def given(name, has_ruler=True):
+    """One given photo: its facts, and a view, with its ruler or without."""
     img = cg.open(name)
     height, width = img.shape[:2]
     says = [f'{width} wide, {height} high']
@@ -210,7 +211,10 @@ def given(name):
             says.append('cg.cutout(img) finds nothing that stands out')
         color, share = _ground(img)
         says.append(f'its edge is {_hex(color[:3])} along {share:.0%}')
-    cg.show(img)
+    if has_ruler:
+        cg.show(img)
+    else:
+        show_bare(img)
     _say({'box': box, 'says': '; '.join(says)})
 
 

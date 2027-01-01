@@ -63,7 +63,7 @@ const LAYERED = /\.ps[db]$/iu, TURNS = /\bcg\.(?:recolor|match|relight)\(/u, SET
   first: 'Somebody sees it for the first time and knows nothing of the wish. Is there one place where the work shows: a patch, a smear, a rim of another color, a hole, a part cut off, a thing that floats or runs into another? Name the place and what is there. If there is none, grade fine.',
 } as const;
 const EYE_PAGE = `You check a finished picture for the owner of a small shop, who is strict and wants to use it today. A program made it from given photos and a wish. You did not make it. Do not ask yourself whether it is nice: answer narrow questions, each by looking at the place it is about, also in the enlarged views.
-Every view has a ruler in the pixels of its own picture along two sides. Ruler and squares behind see-through parts are not in the picture. Facts that code counted are certain.
+The given photos are shown without a ruler, every view of the finished picture has one in its own pixels along two sides. Ruler and squares behind see-through parts are not in the picture. Facts that code counted are certain.
 Sizes, ratios, distances and counts are in the facts or nowhere: do not read them off a ruler. Where the wish names a number and no fact gives it, grade fine and say that nobody measured it.
 You see pictures. Whether a file has layers, whether its words stay words, its size in centimeters: you cannot see that; grade fine.
 What the wish asked to be added or changed is meant to be seen. Words, a tag, a bar, a frame and a logo are flat and drawn by their nature; a new color is new. Say what is wrong at a place (a rim, a patch, a hole, a part cut off, a thing in the air), not how the whole feels (flat, plastic, pasted, drawn). A feeling without a place is fine.
@@ -129,7 +129,7 @@ export async function openResultEye({ env, folder, photos: files, signal: until,
 
   const photos: GivenPhoto[] = [], wholes = new Map<string, (string | null)[]>();
   try {
-    for (const name of photoNames) { const { said, views } = await glance(`given(${JSON.stringify(name)})`); photos.push({ name, says: isRecord(said) ? String(said.says) : '', view: views[0]! }); }
+    for (const name of photoNames) { const { said, views } = await glance(`given(${JSON.stringify(name)}, has_ruler=False)`); photos.push({ name, says: isRecord(said) ? String(said.says) : '', view: views[0]! }); }
   } catch (error) { await desk.close(); throw error; }
   const given = (): Said[] => photos.flatMap(({ name, says, view }): Said[] => [`Given: ${name} (${says}):`, { jpeg: view }]);
 

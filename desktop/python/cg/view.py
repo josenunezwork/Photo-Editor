@@ -19,7 +19,7 @@ def _step(length, scale):
     return next(int(ten * by) for by in (1, 2, 5, 10) if ten * by >= least)
 
 
-def _drawn(img, at, zoom, over):
+def _drawn(img, at, zoom, over, has_ruler=True):
     left, top, right, bottom = at
     wide, high = right - left, bottom - top
     scale = min(zoom or FITS / max(wide, high), MOST / max(wide, high))
@@ -40,6 +40,8 @@ def _drawn(img, at, zoom, over):
         rim = inside[1:-1, 1:-1] & ~(inside[:-2, 1:-1] & inside[2:, 1:-1] & inside[1:-1, :-2] & inside[1:-1, 2:])
         colors[rim] = (0, 255, 255)
         seen = Image.fromarray(np.clip(colors, 0, 255).astype(np.uint8))
+    if not has_ruler:
+        return seen, scale
     page = Image.new('RGB', (size[0] + RULER + 14, size[1] + RULER), (255, 255, 255))
     page.paste(seen, (RULER + 14, RULER))
     draw, font = ImageDraw.Draw(page), ImageFont.load_default(12)
@@ -82,7 +84,33 @@ def show(img, at=None, zoom=None, over=None, beside=None):
     for one, _, _ in pages:
         page.paste(one, (left, 0))
         left += one.width + 12
+    _, scale, spot = pages[0]
+    _put_up(page, scale, spot)
+
+
+def _put_up(page, scale, spot):
     out = io.BytesIO()
     page.save(out, 'JPEG', quality=90, subsampling=0)
-    _, scale, spot = pages[0]
-    desk.view(out.getbuffer(), {'width': page.width, 'height': page.height, 'at': spot, 'scale': round(scale, 4)})
+    link.here().view(out.getbuffer(), {'width': page.width, 'height': page.height, 'at': spot, 'scale': round(scale, 4)})
+
+
+def show_bare(img):
+    """All of a picture with no ruler, for who reads places off it in thousandths (`from_view`). On a view that is smaller than its picture, models read the pixels of the view and not the numbers of the ruler."""
+    height, width = img.shape[:2]
+    _put_up(*_drawn(img, (0, 0, width, height), None, None, has_ruler=False), (0, 0, width, height))
+
+
+@told
+def from_view(img, box):
+    """cg.from_view(img, (288, 494, 691, 637)) -> the place in pixels of what you read in thousandths off a view that has no ruler: 0 is its left or top edge, 1000 the right or bottom edge.
+
+    box is (x0, y0, x1, y1), the order of every place. It goes wherever a place goes: cg.show(img, at=cg.from_view(img, box)), cg.cutout(img, box=cg.from_view(img, box)).
+    A view of cg.show has a ruler in pixels: what is read off that one goes in as it is."""
+    height, width = picture(img).shape[:2]
+    try:
+        x0, y0, x1, y1 = (float(one) for one in box)
+    except (TypeError, ValueError):
+        raise WrongCall(f'box must be (x0, y0, x1, y1) in thousandths, not {box!r}.') from None
+    if not (0 <= x0 < x1 <= 1000 and 0 <= y0 < y1 <= 1000):
+        raise WrongCall(f'box must be (x0, y0, x1, y1) in thousandths of the picture, each from 0 to 1000, not {box!r}. A place in pixels is used as it is.')
+    return place((x0 * width / 1000, y0 * height / 1000, x1 * width / 1000, y1 * height / 1000), (height, width))

@@ -40,6 +40,13 @@ class ByWords(unittest.TestCase):
             self.assertEqual((bool(told), any(one.is_certain for one in told), 'left out' in said.getvalue()), (bool(words), False, bool(words)))
             self.assertEqual('left out' in made.why, bool(words))
 
+    def test_what_is_read_off_a_view_comes_in_pixels_and_pixels_are_not_taken_for_it(self):
+        img = np.zeros((1600, 1280, 4), np.uint8)
+        self.assertEqual(cg.from_view(img, (288, 494, 691, 637)), (368, 790, 885, 1020))
+        for wrong in ((350, 780, 905, 1040), (500, 10, 400, 20), (1, 2)):
+            with self.assertRaisesRegex(cg.WrongCall, 'thousandths'):
+                cg.from_view(img, wrong)
+
 
 if __name__ == '__main__':
     unittest.main()
