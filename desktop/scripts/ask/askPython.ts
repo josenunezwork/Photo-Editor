@@ -1,6 +1,6 @@
 /** `npm run ask -- python`: a wish done by one Python program that Claude writes and that runs in stages in the desk's lock on this Mac (pydesk/oneGo.ts). */
 import { mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import { NoAnswer, type ModelAsk } from '@/lib/automation/askChain/types';
 import { openStrongest, type Strongest } from '@/lib/automation/askDesk/whoLeads';
@@ -9,6 +9,7 @@ import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
 import { SIGN_IN_COPY, unlessPlan } from '@/lib/automation/askWay/signIn';
 import { WriterError } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
+import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { apiAddress } from '../../../scripts/claudeKey/claudeByKey';
@@ -20,12 +21,13 @@ import { handedBy, programText } from '../pydesk/ownProgram';
 import { copyWithoutNotes } from '../pydesk/photoWithoutNotes';
 import type { AskModel } from '../pydesk/resultEye';
 import { troubleText, type Asker, type Trouble } from './askAskers';
-import { openOut, photosIn } from './askFiles';
+import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
 import { beginRecord, bindFolder, boundTo, layOut, lockOut, openDesk, recordIn, refuseBusy, typedAs } from './askHandOver';
 import type { Counts, Hands } from './askHands';
 import { ladderOf } from './askLadder';
 import { agreed, ceilingOf, COMMAND_ADDS } from './askMoney';
 import { forModel, namesPlace, type Own } from './askPlain';
+import { DESK_TAKES, EXCEL, readableFiles } from './askReadable';
 import { HIDDEN } from './askRecord';
 import { Sentence, type Asked } from './askWords';
 
@@ -64,29 +66,40 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
   const ladder = asked.ladder ? ladderOf({ ...asked.ladder, signIn, wish: asked.wish }, relay, { askerFor, relayAsker, wayTrouble }) : null, trouble = lacksDesk() ?? (ladder ? ladder.trouble : relay ? null : wayTrouble(way));
   if (trouble) throw new Sentence(trouble);
   try { if (relay) apiAddress({ GIMPSHOP_CLAUDE_API: relay }); } catch { throw new Sentence('After --relay comes an address on this computer, like http://127.0.0.1:8080.'); }
-  const from = resolve(here, asked.given), given = photosIn(from), out = openOut(resolve(here, asked.out), given);
+  const from = resolve(here, asked.given), given = photosIn(from, MOST_PHOTOS, undefined, DESK_TAKES), out = openOut(resolve(here, asked.out), given);
   folders.push(recordIn(out), out, given.folder, ...deskPlaces());
   await refuseBusy(out);
   boundTo(out, from, { isNew: true });
-  const texts = given.left.filter((name) => WORDS.test(name) && statSync(join(given.folder, name)).size <= MOST_WORDS_FILE), others = given.left.filter((name) => !texts.includes(name));
-  words.push(...texts.map((name) => ({ name, text: readFileSync(join(given.folder, name), 'utf8') })));
-  if (others.length) told.say(`Left out: ${others.join(', ')}. This takes photos and files of words.`);
   const mostUsd = ceilingOf(PRICE.mostUsd, asked), to = ladder ? ladder.to : relay ? `the relay at ${relay}` : 'Claude', cost = ladder ? ladder.cost(mostUsd) : relay ? `The relay is asked for at most ${moneyText(mostUsd)}.` : way === 'key' ? ASK_WAY_COPY.usesKey({ aboutUsd: Math.min(PRICE.aboutUsd, mostUsd), mostUsd }) : signIn !== 'plan' ? SIGN_IN_COPY.pays[unlessPlan(signIn)] : `Uses your Claude plan, and more of it than usual: ${gearOf('claude').next!.name} writes the program. ${SIGN_IN_COPY.pastPlan}`;
-  const desk = await openDesk(), leave = (error: unknown): never => { rmSync(desk, { recursive: true, force: true }); throw error; }, copyOf = (name: string): string => join(desk, 'given', name), withNotes: string[] = [];
+  const desk = await openDesk(), leave = (error: unknown): never => { rmSync(desk, { recursive: true, force: true }); throw error; }, lists = given.left.filter((name) => WORDS.test(name) || EXCEL.test(name));
+  const read = await readableFiles([...given.names, ...lists].map((name) => join(given.folder, name)), join(desk, 'read'), stop).catch(leave), ready = read.files.flatMap(({ from, path }) => (path === null ? [] : [{ from, path, name: oneLine(basename(from)) }])), isPhoto = ({ from }: { readonly from: string }): boolean => given.names.includes(basename(from));
+  for (const one of read.said) told.say(one);
+  const texts = ready.filter((one) => !isPhoto(one) && statSync(one.path).size <= MOST_WORDS_FILE), others = [...given.left.filter((name) => !lists.includes(name)).map(oneLine), ...ready.filter((one) => !isPhoto(one) && !texts.includes(one)).map(({ name }) => name)], photos: string[] = [], withNotes: string[] = [];
   mkdirSync(join(desk, 'given'));
-  for (const name of given.names) if (!await copyWithoutNotes(join(given.folder, name), copyOf(name)).catch(leave)) withNotes.push(name);
-  const placed = words.filter(({ text }) => namesPlace(text)).map(({ name }) => name), photos = given.names.length === 1 ? 'the photo' : 'the photos', notes = withNotes.length ? ` Notes inside ${listed(withNotes)}, such as the place, the date or a name, cannot be taken out and can go along.` : '';
-  await agreed(`${countNoun(given.names.length, 'photo')}. This goes to ${to}: your words, the names of the files${texts.length ? `, what stands in ${listed(texts)}` : ''}, small pictures and close-ups of ${photos} and of what is made, and what the program reads in the files and reports back. What a photo file notes of the place, the date, names and the camera is taken out before.${notes} Paths of your folders are cut out of what the program reports where they are recognized; one that is written in an unusual way can go along.${namesPlace(asked.wish) ? ' Your words name a folder of this Mac; it goes as you wrote it.' : ''}${placed.length ? ` ${listed(placed)} ${placed.length === 1 ? 'names a folder of this Mac; it goes as it is' : 'name folders of this Mac; they go as they are'} written.` : ''}${isOverCommand ? ` ${COMMAND_ADDS}` : ''} ${cost}`, asked, terminal, told, !isOverCommand || signIn === 'plan').catch(leave);
+  for (const { from: own, name, path } of ready.filter(isPhoto)) {
+    // What the app made readable holds no notes any more.
+    if (path !== own) { photos.push(path); continue; }
+    const copy = join(desk, 'given', basename(own));
+    if (!await copyWithoutNotes(path, copy).catch(leave)) withNotes.push(name);
+    photos.push(copy);
+  }
+  if (!photos.length) leave(new Sentence(`None of the photos in ${given.folder} can be read.`));
+  // As the program and the questions know them: a list in Excel has become a CSV.
+  words.push(...texts.map(({ path }) => ({ name: basename(path), text: readFileSync(path, 'utf8') })));
+  if (others.length) told.say(`Left out: ${others.join(', ')}. This takes photos, SVG drawings, and lists and other files of words up to ${MOST_WORDS_FILE / 1024} KB.`);
+  const logos = photos.filter((path) => DESK_TAKES.beside.test(path)).length, kinds = ([[photos.length - logos, 'photo'], [logos, 'SVG drawing']] as const).filter(([many]) => many > 0), counted = kinds.map(([many, what]) => countNoun(many, what)).join(' and '), shown = kinds.map(([many, what]) => `the ${what}${many === 1 ? '' : 's'}`).join(' and ');
+  const placed = texts.filter((_, n) => namesPlace(words[n]!.text)).map(({ name }) => name), notes = withNotes.length ? ` Notes inside ${listed(withNotes)}, such as the place, the date or a name, cannot be taken out and can go along.` : '';
+  await agreed(`${counted}. This goes to ${to}: your words, the names of the files${texts.length ? `, what stands in ${listed(texts.map(({ name }) => name))}` : ''}, small pictures and close-ups of ${shown} and of what is made, and what the program reads in the files and reports back. What a photo file notes of the place, the date, names and the camera is taken out before.${notes} Paths of your folders are cut out of what the program reports where they are recognized; one that is written in an unusual way can go along.${namesPlace(asked.wish) ? ' Your words name a folder of this Mac; it goes as you wrote it.' : ''}${placed.length ? ` ${listed(placed)} ${placed.length === 1 ? 'names a folder of this Mac; it goes as it is' : 'name folders of this Mac; they go as they are'} written.` : ''}${isOverCommand ? ` ${COMMAND_ADDS}` : ''} ${cost}`, asked, terminal, told, !isOverCommand || signIn === 'plan').catch(leave);
 
-  const release = await lockOut(out).catch(leave), late = AbortSignal.timeout(RUN_MS), at = (name: string): string => (given.names.includes(name) ? copyOf(name) : join(given.folder, name)), began = Date.now();
+  const release = await lockOut(out).catch(leave), late = AbortSignal.timeout(RUN_MS), laidIn = { photos, texts: texts.map(({ path }) => path) }, began = Date.now();
   try {
     // A run that has just ended may have laid something there.
     const was = boundTo(out, from, { isNew: true })?.laid ?? [], folder = beginRecord(out, from, was);
-    const climb = ladder?.open(mostUsd, desk, askedOver, { photos: given.names.length, signal: AbortSignal.any([stop, late]) }) ?? null, spent = (): string => (relay && !climb ? `The relay's answers would have cost ${moneyText(asker.usd())}.` : asker.cost());
+    const climb = ladder?.open(mostUsd, desk, askedOver, { photos: photos.length, signal: AbortSignal.any([stop, late]) }) ?? null, spent = (): string => (relay && !climb ? `The relay's answers would have cost ${moneyText(asker.usd())}.` : asker.cost());
     const asker = climb ?? (relay ? relayAsker(relay, mostUsd, desk, 'medium') : askerFor(way, mostUsd, desk, signIn, 'medium'));
     let ran: Omit<LadderRan, 'ladder'>;
     try {
-      const run = { ...(redo ? { redoFor: redo } : {}), wish: asked.wish, photos: given.names.map(at), texts: texts.map(at), folder, tools: await deskTools(join(out, HIDDEN, 'cuts')), signal: AbortSignal.any([stop, late]), onStep: (step: string) => { told.say(step); } };
+      const run = { ...(redo ? { redoFor: redo } : {}), wish: asked.wish, ...laidIn, folder, tools: await deskTools(join(out, HIDDEN, 'cuts')), signal: AbortSignal.any([stop, late]), onStep: (step: string) => { told.say(step); } };
       ran = climb ? await climb.go(run) : { ...await goInOneGo({ ...run, ask: signIn === 'plan' ? askedOver({ ask: orUsual((asker as Asker).ask, openStrongest((words) => { told.say(words); })) }, 'lead') : askedOver(asker as Asker, 'large') }), folder };
     } catch (error) {
       told.say(spent());
@@ -94,7 +107,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
       throw stop.aborted ? new Sentence('Stopped.') : late.aborted ? new Sentence('It took longer than 20 minutes, so it was stopped. Ask for less at once.') : failed === 'limit' && mostUsd < PRICE.mostUsd ? new Sentence(`This would have cost more than --most allows, so it was stopped. Run it again with a higher --most, up to ${PRICE.mostUsd.toFixed(2)}.`) : failed ? new Sentence(troubleText(failed, PRICE)) : error;
     }
     const { question = null } = ran.end as { readonly question?: string | null }, { end: { doubts, end, files, note }, record: { answers, program, ran: stages, redos } } = ran, tools = await deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;
-    const handed = isMade ? await handedBy({ folder: ran.folder, given: [...given.names, ...texts].map(at), tools, signal: stop }, { program, files, note, isStraight: stages.length === program.length }).finally(() => { tools.close(); }) : { files: [], beside: [] };
+    const handed = isMade ? await handedBy({ folder: ran.folder, given: [...laidIn.photos, ...laidIn.texts], tools, signal: stop }, { program, files, note, isStraight: stages.length === program.length }).finally(() => { tools.close(); }) : { files: [], beside: [] };
     const laid = isMade ? layOut(out, [...handed.files, ...handed.beside], was) : was, names = isMade ? laid.map(({ name }) => name) : [], unseen = names.slice(handed.files.length);
     bindFolder(out, from, laid);
     for (const name of names.slice(0, handed.files.length)) told.say(`Saved: ${join(out, name)}`);

@@ -73,7 +73,7 @@ export interface OwnEnd {
 
 interface OwnRecord { readonly is: 'creative-gates-own-program'; readonly version: 1; /** A print of all that the stages hang on beside their code. */ readonly ground: string; /** How many of the live cells are stages: looks come after them. */ readonly stages: number; readonly tries: number }
 
-const PYTHON = resolve(import.meta.dirname, '../../python'), STAGE_MS = 180_000, MEASURE_MS = 120_000, MOST_SHOWN = 4, MOST_BESIDE = 8, MOST_DOUBTS = 3, PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, LAYERED = /\.ps[db]$/iu, /** With these a thing is not to be as it was in its photo. */ TURNS = /\bcg\.(?:recolor|match|relight)\(/u;
+const PYTHON = resolve(import.meta.dirname, '../../python'), STAGE_MS = 180_000, MEASURE_MS = 120_000, MOST_SHOWN = 4, MOST_BESIDE = 8, MOST_DOUBTS = 3, /** An iPhone photo is pixels under its old name by now (askReadable.ts). */ PICTURE = /\.(?:png|jpe?g|webp|tiff?|hei[cf])$/iu, LAYERED = /\.ps[db]$/iu, /** With these a thing is not to be as it was in its photo. */ TURNS = /\bcg\.(?:recolor|match|relight)\(/u;
 const readJson = async (path: string): Promise<unknown> => readFile(path, 'utf8').then((text) => JSON.parse(text) as unknown, () => null);
 const lay = (path: string, value: object): Promise<void> => writeFile(path, `${JSON.stringify(value, null, 1)}\n`);
 const copyTo = async (from: string, to: string): Promise<void> => { await mkdir(dirname(to), { recursive: true }); await copyFile(from, to, constants.COPYFILE_FICLONE); };

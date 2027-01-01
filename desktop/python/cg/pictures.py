@@ -4,7 +4,7 @@ import os
 import re
 
 import numpy as np
-from PIL import Image, ImageCms, ImageOps
+from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 
 from .told import WrongCall, told
 
@@ -130,16 +130,25 @@ def _in_srgb(image):
 
 
 @told
-def open(name):
+def open(name, width=None):
     """cg.open("mug.jpg") -> the picture as a numpy array (height, width, 4), RGBA, uint8.
-    It opens a file the person gave or one saved in an earlier cell, turned upright and in sRGB."""
+    It opens a file the person gave, an iPhone photo (.heic) too, or one saved in an earlier cell, turned upright and in sRGB.
+    cg.open("logo.svg", width=800) draws an SVG that wide, sharp at any size, see-through where nothing is drawn. width is for SVG alone."""
     if not isinstance(name, str):
         raise WrongCall(f'the name of a file, not {said_shape(name)}.')
     path = next((path for path in (name, os.path.join(GIVEN, name)) if os.path.isfile(path)), None)
     if not path:
         raise WrongCall(f'there is no file {name!r}. Files here: {", ".join(names_here()) or "none"}.')
-    with Image.open(path) as image:
-        return of_pil(image if image.mode.startswith('I;16') else _in_srgb(ImageOps.exif_transpose(image)))
+    if path.lower().endswith('.svg'):
+        from .drawings import drawn
+        return drawn(path, width)
+    if width is not None:
+        raise WrongCall(f'width is for SVG alone; {name!r} has pixels of its own. cv2.resize(img, (width, height), interpolation=cv2.INTER_AREA) makes it smaller.')
+    try:
+        with Image.open(path) as image:
+            return of_pil(image if image.mode.startswith('I;16') else _in_srgb(ImageOps.exif_transpose(image)))
+    except UnidentifiedImageError:
+        raise WrongCall(f'{name!r} is no picture that can be read here.') from None
 
 
 @told
