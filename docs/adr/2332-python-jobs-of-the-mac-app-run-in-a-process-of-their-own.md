@@ -1,4 +1,4 @@
-# ADR draft — Python jobs of the Mac app run in a process of their own
+# ADR 2332 — Python jobs of the Mac app run in a process of their own
 
 Decided by the lane that built it, 31 December 2026. Nothing in the app starts this process yet.
 

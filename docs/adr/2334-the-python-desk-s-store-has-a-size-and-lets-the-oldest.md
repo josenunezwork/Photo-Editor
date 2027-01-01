@@ -1,4 +1,4 @@
-# ADR draft — The Python desk's store has a size, and lets the oldest answers go
+# ADR 2334 — The Python desk's store has a size, and lets the oldest answers go
 
 Decided by the lane that built it, 31 December 2026.
 

@@ -1,15 +1,17 @@
 {
-  "base": "bf9503db0416c679447b1d552d9e88254e3fa5feba0309704d264c71f6b0a5c0",
-  "result": "b543668414d7852b06f1ca6cd53550c81976db8693b4d7dab863539fe76095c7",
+  "base": "b543668414d7852b06f1ca6cd53550c81976db8693b4d7dab863539fe76095c7",
+  "result": "fdd1d79c62ff1a2418b3ff03f41458f1abe7e3d0d3d43f1809d99bdbcef95997",
   "declarations": [
     {
-      "lane": "logohold",
+      "lane": "logotaken",
       "files": [
         "src/lib/automation/generalImage/methodLocalLettering.ts",
-        "src/lib/automation/generalImage/methodLocalLogoSigns.ts"
+        "src/lib/automation/generalImage/methodLocalLogoSigns.ts",
+        "src/lib/automation/generalImage/methodLocalRunner.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"
       ],
       "kind": "identity-change",
-      "reason": "Which photos a Look that removes or replaces logos holds as logo-uncertain changes in a folder that shares no logo: a label and a row of letters over the product's edge that the outline took in now hold it, also letters that lie on their own soft shadow. Every sign that held a photo before still does. No pixel is changed."
+      "reason": "A photo held as logo-uncertain now carries logoPlace on its receipt: where the first sign lies that holds it, seen from the product. In a folder that shares no logo, a flat shape of one color over the product's edge that the outline took in now holds the photo too. Every sign that held a photo before still does. The window reads that place to say it in words. No pixel is changed."
     }
   ]
 }

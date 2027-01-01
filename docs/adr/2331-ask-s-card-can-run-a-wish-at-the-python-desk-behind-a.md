@@ -1,4 +1,4 @@
-# ADR draft — Ask's card can run a wish at the Python desk, behind a setting that is off
+# ADR 2331 — Ask's card can run a wish at the Python desk, behind a setting that is off
 
 Decided by the lane that built it, 31 December 2026. Nothing changes for anybody: the setting (`gimpshop:askAtPythonDesk`) has no control in the app, and
 without it Ask takes the road it took before and does not even load the new one.
