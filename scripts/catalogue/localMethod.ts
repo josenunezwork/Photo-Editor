@@ -17,7 +17,7 @@ import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/cap
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { MethodRunAnswers } from '@/lib/automation/generalImage/methodRunAnswers';
-import { answerSmallPhoto, CATALOGUE_RELEASE_MIN_EDGE, finishSmallReleasePhoto, type SmallPhoto, type SmallPhotoFraming } from '@/lib/automation/generalImage/methodSmallPhoto';
+import { answerSmallPhoto, CATALOGUE_RELEASE_MIN_EDGE, finishSmallReleasePhoto, standSmallPhoto, type SmallPhoto, type SmallPhotoFraming } from '@/lib/automation/generalImage/methodSmallPhoto';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import {
@@ -69,6 +69,8 @@ export interface CatalogueMethodInput {
   readonly allowSmaller?: boolean;
   /** What a person answered for the whole run. An answer about small photos stands in place of `allowSmaller`. */
   readonly answers?: MethodRunAnswers;
+  /** Nobody answers for this run: a photo held for size alone is finished at the size it can have (`standSmallPhoto`). */
+  readonly standSmaller?: boolean;
   /** A catalogue release run: a smaller frame must keep its shorter edge at `CATALOGUE_RELEASE_MIN_EDGE` or more. */
   readonly catalogueRelease?: boolean;
   /** Optional reusable colour decoder; otherwise the shared decoder owns its lifetime. */
@@ -223,6 +225,8 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
     const answer = input.answers?.smallPhotos;
     if (answer && parsedMethod?.schema === 'general-image-method-v6') {
       result = await answerSmallPhoto(answer, parsedMethod, result, smallPhoto);
+    } else if (input.standSmaller && parsedMethod?.schema === 'general-image-method-v6') {
+      result = await standSmallPhoto(parsedMethod, result, smallPhoto);
       // A ground line is placed inside the Look's own margin, so a baseline release keeps the older steps below.
     } else if (input.catalogueRelease && input.allowSmaller && input.baseline === undefined && parsedMethod?.schema === 'general-image-method-v6') {
       result = await finishSmallReleasePhoto(parsedMethod, result, smallPhoto);

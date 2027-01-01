@@ -1,0 +1,10 @@
+{
+  "lane": "smallfinish",
+  "files": [
+    "scripts/catalogue/localMethod.ts",
+    "scripts/catalogue/methodWorker.ts",
+    "src/lib/automation/generalImage/methodSmallPhoto.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The new step runs only when a run carries the setting standSmaller, which is part of run.json and which no Look, project or release sets. Without it every path and every result is the one before. methodRun.test.ts and methodSmallPhoto.test.ts are unchanged and pass, and standSmaller.test.ts shows that with the setting a photo the Look finishes is the same row and the same file."
+}

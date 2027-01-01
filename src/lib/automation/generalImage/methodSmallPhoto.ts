@@ -124,6 +124,29 @@ export async function answerSmallPhoto(answer: SmallPhotosAnswer, look: LocalLoo
   return refused ?? held;
 }
 
+/**
+ * For a run in which nobody answers: a photo held for size alone is enlarged as far as any Look may, and what is still too
+ * small keeps the size it can have. A Look that was set to enlarge less than usual keeps its own limit. Unlike a person's
+ * `finish`, the first check that refuses the fitted picture holds the photo: no other size is tried to get past it.
+ */
+export async function standSmallPhoto(look: LocalLook, held: LocalMethodResult, photo: SmallPhoto): Promise<SmallPhotoResult> {
+  if (!heldForSize(held)) return held;
+  const { defaultEnlargement: usual, maxEnlargement: most } = GENERAL_IMAGE_METHOD_MARK_LIMITS;
+  const own = look.artifact.maxEnlargement ?? usual, limit = own < usual ? own : most;
+  const method = withArtifact(look, { maxEnlargement: limit }), size = await neededEnlargement(look, held, photo);
+  for (const fit of method && size ? smallProductFits(method, photo.parameters, { needs: size.needs, limit }, true) : []) {
+    const result = await photo.run(fit.method, fit.margin);
+    if (!heldForSize(result)) return { ...result, framingFallback: { kind: fit.kind, method: fit.method } };
+  }
+  return held;
+}
+
+/** The share of the frame that the Look gives a product it does not have to hold. */
+export const lookFill = (look: LocalLook, parameters: SmallPhoto['parameters']): number | null => {
+  const margin = lookMargin(look, parameters);
+  return margin === null ? null : 1 - 2 * margin;
+};
+
 /** A release finishes every product it can within the Look's limit; size alone never leaves a photo for a person. */
 export async function finishSmallReleasePhoto(look: LocalLook, first: LocalMethodResult, photo: SmallPhoto): Promise<SmallPhotoResult> {
   // A picture the Look made at the product's own size may still be enlarged to the limit.

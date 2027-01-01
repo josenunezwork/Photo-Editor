@@ -50,7 +50,7 @@ You get, for each photo, a PNG and a `.gates` file that opens in the app with it
 | --- | --- |
 | `receipt.json` | Every photo with `pass` (use it), `look` (made, but check it) or `held` (do not use it), and the reason |
 | `needs-check.html` | The held photos, to look at |
-| `needs-check/` | Drafts of held photos |
+| `needs-check/` | Drafts of held photos, and finished pictures that wait for a look |
 
 It holds back whatever it cannot do cleanly. With a styled or textured background that can be most of the photos.
 
@@ -59,11 +59,16 @@ made, `2` when some need a check, and `1` when it could not run.
 
 ### Photos that are too small
 
+The product is enlarged up to 1.5 times. If that is not enough, it stands smaller in the frame than the others. Such a photo is
+finished but not a `pass`: it is listed apart as `look`, with how much of the frame it fills, its picture is in `needs-check/`, and
+no package holds it until somebody accepts it with `--review-pack` and `--answers` (see [Hand it over](#3-hand-it-over)). With
+`--baseline`, `--allow-smaller` or `--catalogue-release`, and in a folder begun with an older version, such a photo is held.
+
 `--small-photos` decides about all of them at once:
 
 | Answer | Result |
 | --- | --- |
-| `ask` | They stay held. This is what happens without the option |
+| `ask` | They are held, and no picture is made |
 | `finish` | The size you asked for, with the product smaller in the frame |
 | `larger` | Enlarged up to 1.5 times. It can look softer |
 | `keep-size` | The size you asked for, with the product as large as it is in the photo |
