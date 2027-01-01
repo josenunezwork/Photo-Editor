@@ -131,7 +131,7 @@ one.save('${given[0]}'); print(0)`);
     const { folder, given, run } = request();
     for (let n = 1; n <= 9; n += 1) { given.push(join(folder, `dark${n}.png`)); copyFileSync(join(home, 'dark.png'), given.at(-1)!); }
     const checked = async (program: string) => { const { doubts, facts } = (await run(program)).end.made!.check!; return [facts.some((fact) => fact.includes('differ from cup.png')), doubts]; };
-    const red = "red = img.copy(); red[:, :60, 1:3] = 90\n", all = "import glob\nfrom PIL import Image\nfor one in glob.glob('../given/*'): Image.open(one).load()\nimg = cg.open('cup.png')\n";
+    const red = 'red = img.copy(); red[:, :60, 1:3] = 90\n', all = "import glob\nfrom PIL import Image\nfor one in glob.glob('../given/*'): Image.open(one).load()\nimg = cg.open('cup.png')\n";
     // By a library of its own, and in a stage that is kept.
     expect(await checked(`# stage: open\nfrom PIL import Image\nimg = np.array(Image.open('../given/cup.png').convert('RGBA'))\n# stage: color it\n${red}cg.finish(red, 'Red.')`)).toEqual([true, []]);
     expect(await checked(`# stage: open\nfrom PIL import Image\nimg = np.array(Image.open('../given/cup.png').convert('RGBA'))\n# stage: color it\n${red}cg.finish(red, 'It is red.')`)).toEqual([true, []]);
