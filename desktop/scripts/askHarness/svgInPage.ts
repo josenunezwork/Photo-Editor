@@ -32,12 +32,19 @@ function notesOf(page: Document): string[] {
 }
 /** What a picture inside of a picture may come to: so deep, and so many pixels. */
 const MOST_DEEP = 3, TAKEN_OUT = 'A picture inside of it cannot be read, or is too large, and was left out.';
+/** What a `data:` link holds: its type, and its bytes. */
+function heldIn(link: string): { readonly type: string; readonly text: () => string } | null {
+  const comma = link.indexOf(','), head = link.slice(5, comma).toLowerCase(), body = link.slice(comma + 1);
+  if (comma < 0) return null;
+  const read = (): string => { const open = body.includes('%') ? decodeURIComponent(body) : body; return head.endsWith(';base64') ? new TextDecoder().decode(Uint8Array.from(atob(open.replace(/\s/gu, '')), (one) => one.charCodeAt(0))) : open; };
+  return { type: head.split(';')[0]!.trim(), text: read };
+}
 /** A picture that lies in the file, drawn anew: the camera, the place and whatever else was noted in it are gone, and it stands as it did. Null where that cannot be done. */
 async function withoutNotes(link: string, deep: number): Promise<string | null> {
-  const response = await fetch(link).catch(() => null), held = response && await response.blob();
+  const held = heldIn(link);
   if (!held) return null;
   if (held.type.startsWith('image/svg')) {
-    const page = deep < MOST_DEEP ? parseSvgText(await held.text()) : null;
+    const page = deep < MOST_DEEP ? parseSvgText(held.text()) : null;
     if (!page) return null;
     await clean(page, deep + 1);
     return asLink(new Blob([new XMLSerializer().serializeToString(page)], { type: 'image/svg+xml' }));
@@ -49,7 +56,7 @@ async function withoutNotes(link: string, deep: number): Promise<string | null> 
   if (!width || !height || width * height > MOST_SVG_PIXELS) return null;
   const canvas = new OffscreenCanvas(width, height);
   canvas.getContext('2d')!.drawImage(image, 0, 0);
-  return asLink(await canvas.convertToBlob(held.type === 'image/jpeg' ? { type: 'image/jpeg', quality: 0.95 } : { type: 'image/png' }));
+  return asLink(await canvas.convertToBlob(/^image\/jpe?g$/u.test(held.type) ? { type: 'image/jpeg', quality: 0.95 } : { type: 'image/png' }));
 }
 const asLink = (held: Blob): Promise<string> => new Promise((done, fail) => { const reader = new FileReader(); reader.onload = () => { done(String(reader.result)); }; reader.onerror = () => { fail(new Error('It cannot be read.')); }; reader.readAsDataURL(held); });
 const isLeftOut = (one: Element): boolean => leadsOut(one) || (one.namespaceURI !== SVG_NAMESPACE) || ['metadata', 'title', 'desc', 'script', 'foreignObject'].includes(one.localName);
