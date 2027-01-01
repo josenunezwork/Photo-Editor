@@ -63,7 +63,8 @@ a shoe. Mean distance in color (Lab) from the good photo:
 
 With 90 both came nearer than with 85 in six of the ten cases, stayed the same in two and were farther off in two, the vase under the weak yellow lamp and under green tubes. With 95 the vase's own photo lost what the shoe's won. Two photos
 are few: 90 is a little nearer on average, and more than that is not shown. The photo in which the fault was found, the vase under a strong yellow lamp
-and with dust on it, comes back with its ground at 168/181/198, as in the good photo, and the lit side of the vase at 226/225/217 where that has 228/226/219.
+and with dust on it, comes back with its ground at 168/181/198, as in the good photo, and the lit side of the vase at 226/225/217 where that has 228/226/219. Seen beside the good photo under random
+codes, ten pairs, 90 came nearer in five, no nearer in four, and in one the old strength did, the vase under the weak yellow lamp: so said the other vendor's model and the builder's eye, each by itself.
 
 On six photos in two sizes the old check of the rim called 75 of 90 pictures doubtful in which cut-outs of the desk had only been mirrored, cropped, made smaller or larger or laid on a page; now none. Of 72 made by hand, with a good mask, with
 one too wide or with a mere box, it tells the same 69 as before.
