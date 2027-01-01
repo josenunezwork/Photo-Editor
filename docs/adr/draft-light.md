@@ -34,7 +34,7 @@ Decided by the lane that built it, 31 December 2026, from the faults that two bl
   checked again then, for the photo whose edges could tell is not there. Before, each such cut-out was called doubtful, good results with them, and a doubt has a program written again. What a program cut out by hand is checked as
   before, and so is a cut-out of the desk once a piece was taken from it.
 
-**What still may not happen.** Nothing outside the shadow changes. A direction, a softness or a strength that a program names is followed and never bettered.
+**What still may not happen.** Nothing outside the shadow changes: the ground stays as it is, and the thing is the one that `cg.lay` lays. A direction, a softness or a strength that a program names is followed and never bettered.
 
 **What is given up.** The app knows the kit's shadow in a layered file again by drawing it once more. Files that were saved with the old drawing, which is a day old, are not known that way any more: their shadow stays a layer like any other.
 At the desk a thing is set down with the rim that `cg.lay` gives it. The old tool also took the old ground out of pixels that are fully covered, up to two inside the rim; in the outermost line of them 1 to 9 hundredths of it stay now, where
