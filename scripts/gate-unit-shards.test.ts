@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { balanceFiles, DEFAULT_PROCESS_SHARDS, durationLines, estimateSourceShard, loadAwareProcessShards, loadUnitDurations, planProcessShards, planUnitShards, shardCapacity, shardStepAfter, validateUnitReport } from './gate-unit-shards.mjs';
-import { runSteps } from './gate.mjs';
+import { balanceFiles, DEFAULT_PROCESS_SHARDS, durationLines, estimateSourceShard, loadAwareProcessShards, loadUnitDurations, planProcessShards, planUnitShards, retainUnitDurations, shardCapacity, shardStepAfter, validateUnitReport } from './gate-unit-shards.mjs';
+import { readDurations, SLOW_UNIT_FILES, slowestTimes } from './gate/slowUnitFiles.mjs';
+import { listFiles, runSteps } from './gate.mjs';
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -13,6 +14,8 @@ it('sizes source pools and process controllers together, retaining the serial ro
   expect(shardCapacity(8, 16 * 1024 ** 3, 6).parallel).toBe(false);
   expect(shardCapacity(12, 32 * 1024 ** 3, 6)).toEqual({ source: 1, process: 8, parallel: true, sourceWorkers: 6 });
   expect(shardCapacity(10, 32 * 1024 ** 3, 6)).toEqual({ source: 1, process: 8, parallel: true, sourceWorkers: 6 });
+  expect(shardCapacity(30, 96 * 1024 ** 3, 6)).toEqual({ source: 2, process: 10, parallel: true, sourceWorkers: 6 });
+  expect(shardCapacity(30, 48 * 1024 ** 3, 6).process).toBe(DEFAULT_PROCESS_SHARDS);
 });
 
 it('takes an explicit process controller count and refuses a malformed one', () => {
@@ -158,7 +161,7 @@ it('splits process files evenly by count, and says so, when no durations file ex
   }
 });
 
-it('weighs a file without a recorded duration as a typical one, so a partial record does not pile files up', () => {
+it('weighs a file without a recorded duration as one just below the slow ones, so a partial record does not pile files up', () => {
   const files = Array.from({ length: 800 }, (_, index) => `p${String(index).padStart(3, '0')}`);
   const durations = Object.fromEntries(files.slice(0, 40).map((file, index) => [file, 1000 + index * 100]));
   const counts = balanceFiles(files, 8, durations).map(group => group.length);
@@ -197,4 +200,46 @@ it('plans late controllers after the source shards they wait for, which the gate
     expect(events.indexOf(`start:unit:${shard.id}`)).toBeGreaterThan(events.indexOf(`end:unit:${dependency}`));
   }
   expect(events.slice(0, 5)).toEqual(['start:unit:source-1', 'start:unit:source-2', 'start:unit:process-1', 'start:unit:process-2', 'start:unit:process-3']);
+});
+
+it('puts every test file of the repository in exactly one shard, packed by the committed times, with a file nobody has timed', () => {
+  const root = resolve(import.meta.dirname, '..');
+  const untimed = 'scripts/neverTimed.test.ts';
+  const selected = [...listFiles(), ...listFiles(undefined, 'src'), ...listFiles(undefined, 'tests/unit'), untimed]
+    .filter(file => /\.test\.tsx?$/.test(file) && !/\.heavy\.test\.tsx?$/.test(file));
+  const inventory = selected.map(file => ({ file, projectName: file.startsWith('scripts/') ? `process-boundaries:${file}` : file.includes('.browser.test.') ? 'independent-browsers' : 'isolated-source' }));
+  const durations = readDurations(resolve(root, SLOW_UNIT_FILES));
+  expect(Object.keys(durations).length).toBeGreaterThan(100);
+  expect(durations[untimed]).toBeUndefined();
+  for (const capacity of [shardCapacity(30, 96 * 1024 ** 3, 6), { ...shardCapacity(30, 96 * 1024 ** 3, 6), process: 3, configuredProcess: 10 }]) {
+    const plan = planUnitShards(inventory, selected, capacity, () => '', durations);
+    const counted = new Map<string, number>();
+    for (const file of plan.flatMap(shard => shard.files)) counted.set(file, (counted.get(file) ?? 0) + 1);
+    expect([...counted.values()].every(count => count === 1)).toBe(true);
+    expect([...counted.keys()].sort()).toEqual([...selected].sort());
+    expect(counted.get(untimed)).toBe(1);
+  }
+  const processes = selected.filter(file => file.startsWith('scripts/'));
+  const ends = planProcessShards(processes, { process: 10 }, [], durations).map(shard => shard.files.reduce((sum, file) => sum + (durations[file] ?? 3000) + 2000, 0));
+  const longestFile = Math.max(...processes.map(file => durations[file] ?? 0)) + 2000;
+  expect(Math.max(...ends)).toBeLessThanOrEqual(Math.max(longestFile, 1.1 * ends.reduce((sum, end) => sum + end, 0) / ends.length));
+});
+
+it('starts a fresh checkout from the committed times, prefers its own record and keeps the two apart', () => {
+  const root = mkdtempSync(resolve(tmpdir(), 'gate-slow-files-')); roots.push(root);
+  mkdirSync(resolve(root, 'scripts/gate'), { recursive: true });
+  mkdirSync(resolve(root, '.artifacts/gate'), { recursive: true });
+  writeFileSync(resolve(root, SLOW_UNIT_FILES), JSON.stringify({ a: 90_000, b: 50_000, odd: 'x' }));
+  expect(loadUnitDurations(root)).toEqual({ a: 90_000, b: 50_000 });
+  const report = resolve(root, 'report.json');
+  writeFileSync(report, JSON.stringify({ testResults: [{ name: resolve(root, 'a'), startTime: 10, endTime: 20_010 }] }));
+  retainUnitDurations(root, [report]);
+  expect(JSON.parse(readFileSync(resolve(root, '.artifacts/gate/unit-durations.json'), 'utf8'))).toEqual({ a: 20_000 });
+  expect(loadUnitDurations(root)).toEqual({ a: 20_000, b: 50_000 });
+  writeFileSync(resolve(root, SLOW_UNIT_FILES), 'broken');
+  expect(loadUnitDurations(root)).toEqual({ a: 20_000 });
+});
+
+it('records the slowest time of each slow file and forgets files that are gone', () => {
+  expect(slowestTimes([{ b: 4_200, a: 9_000, quick: 900, gone: 60_000 }, { a: 11_600 }], file => file !== 'gone')).toEqual({ a: 12_000, b: 4_000 });
 });

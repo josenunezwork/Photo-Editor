@@ -755,8 +755,8 @@ function executeStep(step, signal) {
     let output = '';
     const before = cpus();
     const timed = existsSync('/usr/bin/time');
-    const command = timed ? '/usr/bin/time' : step.command;
-    const args = timed ? [process.platform === 'darwin' ? '-lp' : '-p', step.command, ...step.args] : step.args;
+    const wanted = [...(step.standsBack && existsSync('/usr/bin/nice') ? ['/usr/bin/nice', '-n', '5'] : []), step.command, ...step.args];
+    const [command, ...args] = timed ? ['/usr/bin/time', process.platform === 'darwin' ? '-lp' : '-p', ...wanted] : wanted;
     if (step.unitReport) rmSync(step.unitReport, { force: true });
     const child = spawn(command, args, { cwd: ROOT, env: { ...process.env, GATE_UNIT_GROUPS: '', GATE_UNIT_FILES: '', ...step.env } });
     const record = (/** @type {Buffer} */ chunk, /** @type {NodeJS.WriteStream} */ stream) => {
@@ -1158,6 +1158,8 @@ export async function main(argv = process.argv.slice(2)) {
       unitFiles: shard.files, unitReport: resolve(reportRoot, `${shard.id}.json`),
       after: options.only ? shardStepAfter(shard) : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shard.browser && artifact ? ['chunk-evaluation'] : shardStepAfter(shard),
       browser: shard.browser && sharded,
+      // The browser files wait for the build and its checks, so on a full host those go first.
+      standsBack: sharded && !shard.browser,
     }));
     return sharded;
   };

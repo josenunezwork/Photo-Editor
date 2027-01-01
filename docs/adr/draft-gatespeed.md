@@ -1,0 +1,22 @@
+# Draft ADR — The full check packs its test files by measured time, also in a fresh checkout
+
+Status: Accepted — decided by the lead session under the owner's delegation, 31 December 2026.
+
+## Decision
+
+The gate already packs the files of its unit shards longest first, but only where an earlier run left its times in the same
+checkout. Landings use fresh checkouts, so they were packed by count. The times of the slow files (3 seconds and more) are
+now committed in `scripts/gate/slowUnitFiles.json`, written from the gate's own records by `scripts/gate/slowUnitFiles.mjs`.
+A checkout's own record wins over it. A file without a time weighs 3 seconds.
+
+On a host with at least 24 cores and 64 GB there are ten process shards instead of eight. The source and process shards
+run at a lower priority than the build and its checks, because the browser files wait for those.
+
+Times decide only where a file runs. What runs is still the exact selected set, in exactly one shard each, and every shard
+must report exactly its files.
+
+## Reason
+
+On four landings the slowest process shard took 332 to 633 seconds while others ended after 10 to 200 and cores stood idle.
+Replaying one of them with the times of the three before it gives 400 seconds for the slowest shard of ten, which is one
+single file, and under 300 for all others. More than ten shards would not end sooner and each holds 1.4 to 2.7 GB.
