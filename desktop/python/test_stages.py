@@ -239,11 +239,9 @@ class Standing(InAFolder):
 
     def test_two_boxes_that_overlap_where_nothing_is_do_not_run_into_each_other(self):
         """The arm of the thing leaves the lower right corner of its box empty, and its body reaches the foot of it."""
-        def mark(x):
-            def draw(made):
-                made[455:475, x:x + 60] = (20, 30, 60, 255)
-            return [one for one in self.page('corner.png', 120, 200, draw=draw)['facts'] if 'run into' in one]
-        self.assertEqual([len(mark(425)), len(mark(320))], [0, 0])
+        def draw(made):
+            made[452:512, 430:550] = (20, 30, 60, 255)
+        self.assertEqual([one for one in self.page('corner.png', 120, 200, draw=draw)['facts'] if 'run into' in one], [])
         (left, right) = (standing.Part('thing', (221, 241, 450, 460), self.mask[41:260, 101:330], 1), standing.Part('mark', (425, 455, 485, 475), np.ones((20, 60), bool), 1))
         self.assertEqual([left.is_in((425, 455, 450, 460)), right.is_in((425, 455, 450, 460)), left.is_in((300, 455, 330, 460))], [False, True, True])
 
