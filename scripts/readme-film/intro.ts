@@ -18,26 +18,13 @@ function node(script: string, args: readonly string[]): void {
   if (run.status !== 0) throw new Error(`intro/${script} failed.`);
 }
 
-export async function makeIntro(out: string, dark: string, light: string): Promise<void> {
+export async function makeIntro(out: string, svg: string): Promise<void> {
   const kit = join(out, 'intro');
   await mkdir(kit, { recursive: true });
   await writeFile(join(kit, 'brand.json'), JSON.stringify({ name: APP_NAME, tagline: APP_TAGLINE }));
   const small = join(kit, 'small');
   node('pictures.mjs', [out, photoFolder(), small]);
-  node('make.mjs', [kit, small, dark]);
-  node('make.mjs', [kit, small, light, 'light']);
-}
-
-export async function stillIntro(svg: string, picture: string): Promise<void> {
-  const browser = await chromium.launch();
-  try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 640 }, deviceScaleFactor: 1.5, reducedMotion: 'reduce' });
-    await page.setContent(`<body style="margin:0">${await readFile(svg, 'utf8')}</body>`);
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: picture, omitBackground: true });
-  } finally {
-    await browser.close();
-  }
+  node('make.mjs', [kit, small, svg]);
 }
 
 export async function filmIntro(out: string, svg: string): Promise<void> {

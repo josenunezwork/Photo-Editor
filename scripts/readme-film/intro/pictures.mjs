@@ -1,11 +1,13 @@
 import { chromium } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const [takes, photos, work] = process.argv.slice(2).map((path) => resolve(path));
 if (!work) throw new Error('Give three folders: the takes, the film photos, and where the small pictures go.');
 
-const PAGE_WIDTH = 1280;
+const SAMPLES = fileURLToPath(new URL('../../../src/ui/hub/samples', import.meta.url));
+const PAGE_WIDTH = 1440;
 const WIDE = { width: 960, height: 640, quality: 0.78 };
 const TILE = { width: 300, height: 300, quality: 0.82 };
 const LIST = [
@@ -13,12 +15,10 @@ const LIST = [
   { name: 'dusk', take: 'peak', mark: 'dusk', ...WIDE },
   { name: 'shoe', photo: 'coral-shoe', ...WIDE },
   { name: 'blue', take: 'recolour', mark: 'blue', ...WIDE },
-  { name: 'backpack', photo: 'navy-backpack', box: [0.183, 0.038, 0.63], ...TILE },
-  { name: 'bottle', photo: 'ribbed-vase', box: [-0.037, 0.172, 1.075], ...TILE },
-  { name: 'mug', photo: 'clay-mug', box: [0.257, 0.199, 0.643], ...TILE },
-  { name: 'runner', photo: 'coral-shoe', box: [0.238, 0.103, 0.529], ...TILE },
-  { name: 'candle', photo: 'blue-candle', box: [0.283, 0.209, 0.435], ...TILE },
-  ...[['backpack', 'Navy backpack'], ['bottle', 'Bottle vase'], ['mug', 'Clay mug'], ['runner', 'Coral runner'], ['candle', 'Blue candle'], ['headphones', 'Cream headphones'], ['sneaker', 'White sneaker']]
+  { name: 'bowl', photo: 'sample-product-bowl', box: [0.1, 0.22, 0.8], ...TILE },
+  { name: 'bottle', photo: 'sample-product-vase', box: [-0.037, 0.172, 1.075], ...TILE },
+  { name: 'runner', photo: 'sample-product-shoe', box: [0.238, 0.103, 0.529], ...TILE },
+  ...[['bowl', 'Clay bowl'], ['bottle', 'Bottle vase'], ['runner', 'Coral runner'], ['lamp', 'Linen lamp']]
     .map(([name, mark]) => ({ name: `${name}-white`, take: 'shop', mark, square: true, ...TILE })),
 ];
 
@@ -28,7 +28,7 @@ function middle({ x, y, width, height }) {
 }
 
 async function find({ photo, take, mark, square }) {
-  if (photo) return { file: join(photos, `${photo}.jpg`) };
+  if (photo) return { file: join(photo.startsWith('sample-') ? SAMPLES : photos, `${photo}.jpg`) };
   const dir = join(takes, take, 'frames');
   const { frames, marks } = JSON.parse(await readFile(join(dir, 'frames.json'), 'utf8'));
   const found = marks.find((entry) => entry.label === mark);

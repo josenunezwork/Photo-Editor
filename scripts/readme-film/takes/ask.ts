@@ -1,7 +1,7 @@
 import type { Clip, Still, Take } from './types';
 
 const SHOE = [0.5, 0.5] as const;
-const REST = { x: 640, y: 700 };
+const REST = { x: 640, y: 795 };
 
 export const takes: Record<string, Take> = {
   recolour: {
@@ -30,7 +30,8 @@ export const takes: Record<string, Take> = {
       await s.role('button', 'Keep').waitFor({ timeout: 60_000 });
       await s.mark('draft');
       await s.pause(700);
-      const divider = await s.point(s.role('slider', 'Compare before and after'));
+      const divider = await s.rest(s.role('slider', 'Compare before and after'));
+      await s.mark('divider');
       const [left, right] = await Promise.all([s.photo(0.08, 0.5), s.photo(0.8, 0.5)]);
       await s.hover(divider, 500);
       await s.mark('compare');
@@ -56,8 +57,8 @@ export const takes: Record<string, Take> = {
 
 export const stills: Record<string, Still> = {};
 
-const PHOTO = { x: 56, y: 192, width: 800 };
-const WORDS = { x: 380, y: 234, width: 860 };
+const PHOTO = { x: 46, y: 187, width: 984 };
+const WORDS = { x: 430, y: 262, width: 968 };
 
 export const clips: Record<string, Clip> = {
   recolour: {
@@ -65,7 +66,9 @@ export const clips: Record<string, Clip> = {
     segments: [
       { take: 'recolour', from: 'start', to: 'marked+1' },
       { take: 'recolour', from: 'type+0.15', to: 'send+0.5', view: WORDS },
-      { take: 'recolour', from: 'draft+0.05', to: 'draft+1.2' },
+      // Between these two the divider opens by itself once, and its line and handle part for half a second (ResultSplitCompare).
+      { take: 'recolour', from: 'draft+0.05', to: 'draft+0.6' },
+      { take: 'recolour', from: 'divider-0.3', to: 'compare' },
       { take: 'recolour', from: 'compare', to: 'compared', view: PHOTO },
       { take: 'recolour', from: 'compared+0.2', to: 'keep+0.6' },
       { take: 'recolour', from: 'last', to: 'last+2.2', view: PHOTO },
