@@ -14,13 +14,11 @@ const LETTER_FAINT = 12, LETTER_INK = 30, SAME_COLOR = 24, GROUND_BY = 60;
 const SHADOWED_INK = 50, SHADOWED_SAME = 10, OFF_THE_BODY = 2;
 /** A letter's own soft shadow leaves at least half of the ground's light. */
 const DIMMEST = 0.5;
-/** Dark strokes on the product are read from this step on. */
-const DARK_FAINT = 8;
 /** The share of a row that stands on one line, is of one ink where it runs from the ground onto the product, and is evenly apart. */
 const ON_ONE_LINE = 0.7, IN_ONE_INK = 0.5, SPACED = 0.8;
 
-export const middle = (values: readonly number[]): number => values.slice().sort((a, b) => a - b)[values.length >> 1]!;
-export const largest = (color: readonly number[]): number => Math.max(Math.abs(color[0]!), Math.abs(color[1]!), Math.abs(color[2]!));
+const middle = (values: readonly number[]): number => values.slice().sort((a, b) => a - b)[values.length >> 1]!;
+const largest = (color: readonly number[]): number => Math.max(Math.abs(color[0]!), Math.abs(color[1]!), Math.abs(color[2]!));
 
 interface Letter { readonly at: number[]; x0: number; y0: number; x1: number; y1: number; readonly ink: number[]; readonly color: number[]; readonly size: number; readonly x: number; readonly y: number }
 
@@ -102,14 +100,11 @@ function isLettering(row: readonly Letter[], w: number): boolean {
   return lined >= row.length * ON_ONE_LINE && spaced >= (row.length - 1) * SPACED && varied;
 }
 
-/** Each row, without the pieces that are not of its color. */
-const ofOneColor = (rows: readonly Letter[][]): Letter[][] => rows.map(row => {
+/** Rows of strong letters in one color, without the scraps of shadow and product that lie between them. Under such a name is its shadow, not the ground. */
+const shadowedRows = (pieces: readonly Letter[]): Letter[][] => letterRows(pieces.filter(p => largest(p.ink) >= SHADOWED_INK)).map(row => {
   const color = [0, 1, 2].map(c => middle(row.map(p => p.color[c]!)));
   return row.filter(p => p.color.every((v, c) => Math.abs(v - color[c]!) <= SHADOWED_SAME));
 }).filter(row => row.length >= LETTERS);
-
-/** Rows of strong letters in one color, without the scraps of shadow and product that lie between them. Under such a name is its shadow, not the ground. */
-const shadowedRows = (pieces: readonly Letter[]): Letter[][] => ofOneColor(letterRows(pieces.filter(p => largest(p.ink) >= SHADOWED_INK)));
 
 /** Half as wide and high, so that a large letter has thin strokes too. */
 function halved({ width: w, height: h, data }: LogoRaster): LogoRaster {
@@ -144,9 +139,9 @@ const isOnDimmedGround = (p: Letter, ground: readonly number[] | null): boolean 
 /**
  * Lettering that comes to the product and stands on the ground with at least one letter, also where the outline took that ground
  * in: a part of it hardly wider than the writing, of the color of the ground beside it. A name printed on the product has the product under it.
- * A name on its own shadow is looked for too, by two letters with the ground under that shadow. Where another shadow was let go, its ground is not asked.
+ * A name on its own shadow is looked for too, by two letters with the ground under that shadow.
  */
-export function hasLetteringOverEdge(raster: LogoRaster, inside: Uint8Array, shadeLetGo: boolean): boolean {
+export function hasLetteringOverEdge(raster: LogoRaster, inside: Uint8Array): boolean {
   const { width: w, height: h } = raster, touched = dilate(inside, w, h, AT_OUTLINE);
   let read = raster;
   for (const scale of [1, 2, 4]) {
@@ -158,25 +153,12 @@ export function hasLetteringOverEdge(raster: LogoRaster, inside: Uint8Array, sha
       if (!row.some(p => p.at.some(i => touched[onPhoto(i)]))) continue;
       const wide = Math.max(AT_OUTLINE, 2 * size * scale), body = dilate(erode(inside, w, h, wide), w, h, wide);
       const off = row.filter(p => p.at.filter(i => { const at = onPhoto(i); return !inside[at] || !body[at]; }).length * 2 >= p.at.length);
-      if (shadowed && off.length >= OFF_THE_BODY && (shadeLetGo || off.filter(p => isOnDimmedGround(p, groundBy(raster, inside, p, scale))).length >= OFF_THE_BODY)) return true;
+      if (shadowed && off.length >= OFF_THE_BODY && off.filter(p => isOnDimmedGround(p, groundBy(raster, inside, p, scale))).length >= OFF_THE_BODY) return true;
       if (!shadowed && off.some(p => {
         const ground = groundBy(raster, inside, p, scale);
         return ground !== null && p.color.every((v, c) => Math.abs(v - p.ink[c]! - ground[c]!) <= SAME_COLOR);
       })) return true;
     }
-  }
-  return false;
-}
-
-/** A row of letters anywhere, also on the product. Gloss makes light specks in a row, so light ones must read as lettering. Dark ones need not. */
-export function hasRowOfLetters(raster: LogoRaster): boolean {
-  let read = raster;
-  for (const scale of [1, 2, 4]) {
-    if (scale > 1) read = halved(read);
-    const fits = (row: readonly Letter[], least: number) => { const size = middle(row.map(p => p.size)); return size >= least && size * scale <= LETTER_MOST; };
-    const light = letterPieces(read, LETTER_FAINT)[1]!, dark = letterPieces(read, DARK_FAINT)[0]!;
-    if ([12, 20, 30, 50].some(least => ofOneColor(letterRows(light.filter(p => largest(p.ink) >= least))).some(row => fits(row, LETTER_LEAST) && isLettering(row, read.width)))) return true;
-    if (ofOneColor(letterRows(dark.filter(p => largest(p.ink) >= SHADOWED_INK))).some(row => fits(row, LETTER_LEAST))) return true;
   }
   return false;
 }

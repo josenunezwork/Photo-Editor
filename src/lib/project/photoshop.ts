@@ -18,7 +18,8 @@ import { losesMaskSettings, photoshopMask } from './photoshopMaskExport';
 import { effectsLoss, importedMaskProperties, isFillLikeOpacity, maskLoss, maskSettingsLoss, photoshopExportCopy, photoshopImportCopy, shareOfThinMask } from './photoshopReadingLoss';
 import { hasClippingBase, isLeftOut, photoshopSpecialLayerKind } from './photoshopSpecialLayers';
 import { drawShownPhotoshopLayer, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
-import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
+import { firstBaselineBelowOrigin } from '@/lib/text/textLinePlace';
+import { exportPhotoshopPointText, photoshopPointTextFontFamily } from './photoshopTextExport';
 import { warningSummaryLine } from '@/lib/project/warningSummaryLine';
 import {
   writePsdUint8Array,
@@ -1954,14 +1955,9 @@ function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWa
   const paragraph = text.paragraphStyleRuns?.[0]?.style ?? text.paragraphStyle;
   const base = psdCharacterStyleFields(style, Math.max(12, Math.round(layer.size.h / 3)), warnings, layer);
   const fontSize = base.fontSize;
-  const transformX = finiteNumber(text.transform?.[4], source.left ?? 0);
-  const transformY = finiteNumber(text.transform?.[5], source.top ?? 0);
   const align = importTextAlignment(paragraph?.justification);
   const content = text.text || '';
-  const pointAnchor = importPhotoshopPointTextAnchor(text, { ...base, align, content }, base.fontWeight);
-  const x = (pointAnchor?.x ?? finiteNumber(text.left, transformX)) - layer.offset.x;
-  const y = (pointAnchor?.y ?? finiteNumber(text.top, transformY)) - layer.offset.y;
-  const lineHeight = style.leading && style.leading > 0 ? style.leading / fontSize : 1.25;
+  const lineHeight = clampNumber(style.autoLeading !== true && style.leading && style.leading > 0 ? style.leading / fontSize : 1.2, 0.5, 4);
   const runs = importTextStyleRuns(text.styleRuns, text.style, content, base, warnings, layer);
 
   if ((text.styleRuns?.length ?? 0) > 1) {
@@ -1982,7 +1978,7 @@ function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWa
 
   addWarning(warnings, 'text-layout-approximated', 'Editable text uses one CSS font/style and approximate positioning; the PSD raster preview is preserved until the text is changed.', 'lossy', layer);
 
-  return {
+  const imported: TextContent = {
     align,
     bold: base.bold,
     color: base.color,
@@ -1993,15 +1989,23 @@ function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWa
     fontWeight: base.fontWeight,
     italic: base.italic,
     letterSpacing: base.letterSpacing,
-    lineHeight: clampNumber(lineHeight, 0.5, 4),
-    x: clampNumber(x, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE),
-    y: clampNumber(y, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE),
+    lineHeight,
+    x: 0,
+    y: 0,
     // Omitted when every run resolves to the layer default, so a single-style
     // PSD imports byte-identically to the pre-CS3a importer.
     ...(runs ? { runs } : {}),
   };
+  const place = (value: number) => clampNumber(value, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE);
+  const [, , , , anchorX, baselineY] = text.transform ?? [];
+  return {
+    ...imported,
+    x: place(finiteNumber(anchorX, finiteNumber(text.left, layer.offset.x)) - layer.offset.x),
+    // The transform's point is on the baseline of the first line, and a text here hangs from its top.
+    y: place((baselineY !== undefined && Number.isFinite(baselineY) ? baselineY - (firstBaselineBelowOrigin(imported) ?? fontSize * 0.8)
+      : finiteNumber(text.top, layer.offset.y)) - layer.offset.y),
+  };
 }
-
 
 /**
  * Photoshop's four-stop band is packed into a `number[4]` as two 16-bit pairs — `[a, b, c, d]` in

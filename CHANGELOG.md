@@ -15,12 +15,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Saved Looks
-- A Look that takes logos away holds fewer photos only for a soft shadow. It lets one go when nothing on the photo looks like a label, a badge or a name. It also sees labels and names over a product's edge that it used to miss.
+- A Look that takes logos away finds more logos that reach over a product's edge: a label or a name that the cut-out would have kept, and a name that lies on its own soft shadow. It holds those photos for you to look at.
+
+### Text in Photoshop files
+- Words in a PSD keep their place when you retype them. Before, the title of a card made by `npm run ask -- cards` dropped onto the price, and words in other files could jump to the upper left corner. Text that you open with **Edit on Canvas** and close unchanged stays exactly as it was, and leaves no step in History. Lines with automatic leading keep their distance.
 
 ### Wishes in Python from the command line (`npm run ask -- python`)
 - When a program takes a thing out of a photo, what stands beside it stays exactly as it was. Where the filling shows, or a shadow or a part of the thing is left, it says so and where.
 - **Ctrl-C** no longer throws a finished picture away: you get it, with the word that the check was not finished. The same holds when the time runs out. Press **Ctrl-C** once more to end at once.
 - A new shadow fades out softly before the edge of its picture, so it no longer ends in a straight line on a larger page.
+- A flaw that shows only on a close search no longer leaves a finished picture **In doubt**. It says **Done** and names the flaw in its note. A wrong word or number, or a missing thing or file, still leaves it in doubt.
+- When one photo of a folder cannot be finished, the others are still handed over, and that one is named with the reason. Every photo that you should look at is named, too.
+
+### Ctrl-C in `npm run ask`
+- One **Ctrl-C** while a wish is made or looked at keeps the picture that is there, and says that its check was not finished and what it cost. Run the same command again to go on: an answer that came before the stop is not asked or paid for again. Only `python` begins anew. Press **Ctrl-C** once more to end at once.
 
 ### A plain new background from Ask
 - When you ask for nothing but a plain new background, Ask may set your product larger and in the middle, where there is room, and it says so and how to get the old place back. Say anything of size or place, and it stays as it was. People and animals always stay as they are.

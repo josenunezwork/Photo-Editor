@@ -25,6 +25,8 @@ export interface Came {
   readonly usd?: number;
   /** False: what was left was left for want of something on this Mac, so the same command tries it again. */
   readonly lasts?: () => boolean;
+  /** Nobody had finished checking it when it was stopped: it is there for the person, and the same command goes on with it. */
+  readonly isCutOff?: boolean;
 }
 
 /** Why nothing was made of a photo where nothing was to be made of it: the line did what it says, so this is no failure. */
@@ -44,7 +46,7 @@ export function inWords(program: string, outcome: ProgramBoxOutcome): string {
 export const isAside = ({ state, why }: Pick<PhotoRow, 'state' | 'why'>): boolean => state === 'left' && NO_FAILURE.has(why);
 
 /** `todo`: the photos without a row; `prints`: of each photo's bytes. Gives the files that no row names. */
-export async function keepRows(record: AskRecord, given: Given, todo: readonly string[], prints: ReadonlyMap<string, string>, { by, doubt, lasts = () => true, marks, none, read, results, usd = 0 }: Came, desk: string): Promise<string[]> {
+export async function keepRows(record: AskRecord, given: Given, todo: readonly string[], prints: ReadonlyMap<string, string>, { by, doubt, isCutOff = false, lasts = () => true, marks, none, read, results, usd = 0 }: Came, desk: string): Promise<string[]> {
   const from = sourcesOf(results, given.names, { anyKind: true }), sourceOf = (one: ProgramBoxResult): string | null => (one.kind === 'move' ? one.from : from(one.name));
   const saved = await saveResults(results.filter((one) => { const source = sourceOf(one); return source === null || todo.includes(source); }), given.folder, record.out, desk), cents = Math.ceil(usd * 100 / Math.max(1, todo.length) - 1e-6);
   const pictures = saved.filter(({ of }) => of.kind === 'picture' || of.kind === 'photoshop'), ofSeveral = pictures.filter(({ of }) => sourceOf(of) === null), told = new Set<string>();
@@ -55,7 +57,7 @@ export async function keepRows(record: AskRecord, given: Given, todo: readonly s
     const own = saved.filter(({ of }) => sourceOf(of) === name), isShared = isIn(name), mine = isShared ? ofSeveral : own, isLent = isShared && !mine.length && pictures.length > 0;
     const why = mine.length ? (isShared ? doubtOfSeveral() : doubt(name, mine.map(({ of }) => of.name))) : isLent ? `It was used for ${pictures.map(({ name: file }) => file).join(', ')}.` : none(name);
     for (const { name: file } of mine) told.add(file);
-    await record.add({ is: 'photo', name, print: prints.get(name)!, state: isLent ? 'good' : mine.length ? (why ? 'check' : 'good') : 'left', why, by, cents, files: mine.map(({ name: file }) => file), ...(why && marks?.length ? { marks } : {}) }, mine.length > 0 || isLent || lasts());
+    await record.add({ is: 'photo', name, print: prints.get(name)!, state: isLent ? 'good' : mine.length ? (why ? 'check' : 'good') : 'left', why, by, cents, files: mine.map(({ name: file }) => file), ...(why && marks?.length ? { marks } : {}) }, !isCutOff && (mine.length > 0 || isLent || lasts()));
   }
   return saved.flatMap(({ name }) => (told.has(name) ? [] : [name]));
 }

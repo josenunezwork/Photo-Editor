@@ -17,6 +17,8 @@ folder must be new and how the record lies in it. It adds to [ADR 2202](2202-wha
 - A wish over 9 to 300 photos goes as a set. Before, more than eight were refused. Small copies of the photos and results, and enlarged parts of them, go
   to the person's Claude.
 - `run.json` has a row for each photo, and the same command typed again makes only what is missing. No answer that was given is asked for again.
+- One press of Ctrl-C stops a word. A wish then hands over the picture that is finished, as it does when its 20 minutes are over, and says that nobody finished checking it. That row
+  does not count as done, so the same command looks at the picture again. Its temporary files go, however it ends. A second press ends it at once.
 
 **Money and sending** (kept rule 2).
 - A wish says first what goes and what it costs at most, and asks once on a terminal. Before, it was sent without a question: **the default is now the

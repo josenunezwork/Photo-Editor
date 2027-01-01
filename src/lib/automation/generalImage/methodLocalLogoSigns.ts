@@ -1,7 +1,6 @@
 import { checkSourceCornerZonesEmpty } from '@/lib/marketplace/brandMarks';
 import { dilate, erode, labelComponents } from '@/lib/marketplace/morphology';
-import { AT_OUTLINE, DIRECTIONS, hasLetteringOverEdge, largest, middle, STROKE_REACH, type LogoRaster } from './methodLocalLettering';
-import { hasLaidOnMark } from './methodLocalLaidOn';
+import { AT_OUTLINE, DIRECTIONS, hasLetteringOverEdge, STROKE_REACH, type LogoRaster } from './methodLocalLettering';
 import { localMethodWorkingSource, resampleAlphaArea } from './methodLocalSubject';
 
 /** The photo is read at this size, so a letter's stroke is two to ten pixels wide whatever the camera. */
@@ -22,12 +21,6 @@ const GRAIN = 5, FAINTEST = 4;
 const DRAWN = 0.85;
 /** A sign no higher than this is a line, not lettering: on the photo itself, and once its grain is smoothed away. */
 const LINE = 8, SMOOTH_LINE = 11;
-/** Shade goes on in the same direction well beyond a step in it: this far out it has changed this many times the step. At this share of a sign's edge it is shade. */
-const SHADE_FAR = 13, SHADE_ON = 1.5, SHADE = 0.8;
-/** A part of the outline narrower than twice one of these may be a mark it took in, small or large, and a mark fills this share of its place. */
-const NARROW = [16, 30, 45] as const, FILLED = 0.42;
-/** Where a shadow is let go, this much of one flat ink at the outline is enough to keep the photo held. The product's rim is this wide. A color this far from that of most of it is foreign to it, and this many pixels of it are more than a zip or a tag. */
-const LITTLE_INK = 300, RIM = 16, FOREIGN = 45, FOREIGN_LEAST = 500;
 /** The product's own flat strokes: contrast, spread within one stroke, and spread around the one ink color. */
 const INK_CONTRAST = 30, INK_FLAT = 10, INK_SAME = 8;
 
@@ -109,9 +102,7 @@ function stepNear({ width: w, height: h, data }: LogoRaster, i: number): number 
   return step;
 }
 
-interface Read { signs: Sign[]; hits: Uint8Array; labels: Int32Array }
-
-function readSigns(raster: LogoRaster, heights: Uint8Array, least: number, near: Uint8Array, leaveOut: Uint8Array | null): Read {
+function readSigns(raster: LogoRaster, heights: Uint8Array, least: number, near: Uint8Array, leaveOut: Uint8Array | null): { signs: Sign[]; hits: Uint8Array; labels: Int32Array } {
   const { width: w, height: h } = raster;
   const hits = new Uint8Array(w * h);
   for (let i = 0; i < hits.length; i++) if (heights[i]! > least && !leaveOut?.[i]) hits[i] = 1;
@@ -124,39 +115,6 @@ function readSigns(raster: LogoRaster, heights: Uint8Array, least: number, near:
     sign.count++; sign.near += near[i]!; sign.drawn += stepNear(raster, i) / heights[i]!;
   }
   return { signs: [...signs.values()].filter(sign => sign.count >= 100), hits, labels };
-}
-
-/** The signs that `isSign` lets through. One that is shade nearly all along is read once more without its shade, so that a mark lying in it is still seen. */
-function readMarks(raster: LogoRaster, heights: Uint8Array, least: number, near: Uint8Array, leaveOut: Uint8Array | null, isSign: (sign: Sign, read: Read) => boolean): { marks: Sign[]; read: Read; letGo: boolean } {
-  const read = readSigns(raster, heights, least, near, leaveOut), marks: Sign[] = [];
-  let rest: Uint8Array | null = null;
-  for (const sign of read.signs) {
-    if (!isSign(sign, read)) continue;
-    const shade: number[] = [];
-    for (let y = sign.y0; y <= sign.y1; y++) for (let x = sign.x0; x <= sign.x1; x++) { const i = y * raster.width + x; if (read.hits[i] && read.labels[i] === sign.id && isShadeAt(raster, i)) shade.push(i); }
-    if (shade.length < sign.count * SHADE) { marks.push(sign); continue; }
-    rest ??= heights.slice();
-    for (const i of shade) rest[i] = 0;
-  }
-  if (marks.length || !rest) return { marks, read, letGo: !!rest };
-  const again = readSigns(raster, rest, least, near, leaveOut);
-  return { marks: again.signs.filter(sign => isSign(sign, again)), read: again, letGo: true };
-}
-
-/** Where the ground goes on changing beyond a step as it does at the step: a fall of light or a soft shadow in bands. Beside a mark it is on both sides what it was. */
-function isShadeAt({ width: w, height: h, data }: LogoRaster, i: number): boolean {
-  const x = i % w, y = (i - x) / w, room = SHADE_FAR + 4;
-  if (x < room || y < room || x >= w - room || y >= h - room) return false;
-  let most = 0, goesOn = false;
-  for (const d of [1, w]) for (let j = i - 3 * d; j <= i + 3 * d; j += d) {
-    const over = (near: number, far: number) => [0, 1, 2].map(c => (data[(j + near * d) * 4 + c]! + data[(j + far * d) * 4 + c]! - data[(j - near * d) * 4 + c]! - data[(j - far * d) * 4 + c]!) / 2);
-    const step = over(1, 2), size = largest(step);
-    if (size <= most) continue;
-    most = size;
-    const beyond = over(SHADE_FAR - 1, SHADE_FAR + 1);
-    goesOn = step.reduce((sum, v, c) => sum + v * beyond[c]!, 0) > SHADE_ON * step.reduce((sum, v) => sum + v * v, 0);
-  }
-  return goesOn;
 }
 
 /** The share of the directions out of its middle in which a sign has an edge well away from the middle: a badge is closed, a crease is not. */
@@ -175,7 +133,7 @@ function goesRound(sign: Sign, hits: Uint8Array, labels: Int32Array, near: Uint8
 }
 
 /** One flat ink in thin strokes on the matte: lettering or a ring that the outline took in with the product. */
-function hasDrawnInk(raster: LogoRaster, inside: Uint8Array, little = false): boolean {
+function hasDrawnInk(raster: LogoRaster, inside: Uint8Array): boolean {
   const { width: w, height: h, data } = raster, heights = strokeHeights(raster, null, inside), ink: number[] = [], bins = new Map<number, number[]>();
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
     const i = y * w + x;
@@ -195,12 +153,12 @@ function hasDrawnInk(raster: LogoRaster, inside: Uint8Array, little = false): bo
   for (const bin of bins.values()) if (bin.length > lead.length) lead = bin;
   if (lead.length < 100) return false;
   const tone = [0, 1, 2].map(c => lead.map(i => data[i * 4 + c]!).sort((a, b) => a - b)[lead.length >> 1]!);
-  const mark = ink.filter(i => tone.every((v, c) => Math.abs(data[i * 4 + c]! - v) <= INK_SAME)), same = mark.length;
+  const same = ink.reduce((sum, i) => sum + (tone.every((v, c) => Math.abs(data[i * 4 + c]! - v) <= INK_SAME) ? 1 : 0), 0);
   // Burned-out white is flat by itself, as on a sole or a glaze.
-  if (same < (little ? LITTLE_INK : Math.min(...tone) >= 235 ? 1500 : 900) || same < ink.length / 2) return false;
+  if (same < (Math.min(...tone) >= 235 ? 1500 : 900) || same < ink.length / 2) return false;
   // A number on a door or a name on a mug lies well inside: that is the product's own. A mark drawn over the outline is also at it.
   const deep = erode(inside, w, h, AT_OUTLINE);
-  return mark.filter(i => !deep[i]).length >= same * 0.15;
+  return ink.filter(i => !deep[i] && tone.every((v, c) => Math.abs(data[i * 4 + c]! - v) <= INK_SAME)).length >= same * 0.15;
 }
 
 /**
@@ -364,43 +322,8 @@ function hasLabel(raster: LogoRaster, inside: Uint8Array): boolean {
  * photo alone cannot tell the two apart. A pale plain disc on rough plaster can also stay unseen.
  */
 export function findLogoSign(raster: LogoRaster, alpha: Uint8Array): LogoSign | null {
-  const inside = alpha.map(v => v >= 16 ? 1 : 0), { seen, letGo } = signsOnGround(raster, inside);
-  if (seen === 'across-the-product' || hasDrawnInk(raster, inside) || hasPlate(raster, inside) || hasLabel(raster, inside) || hasLetteringOverEdge(raster, inside, letGo)) return 'across-the-product';
-  return letGo && (hasMarkTakenIn(raster, inside) || !seen && hasLaidOnMark(raster, inside)) ? 'across-the-product' : seen;
-}
-
-/** Whether a piece of the product's rim is of a color that the rest has not, as a badge over the edge is. Lighter and darker is the same color. */
-function hasForeignRim({ width: w, height: h, data }: LogoRaster, inside: Uint8Array): boolean {
-  const from = erode(inside, w, h, 3), to = erode(inside, w, h, RIM), rim: number[] = [];
-  for (let i = 0; i < from.length; i++) if (from[i] && !to[i]) rim.push(i);
-  if (!rim.length) return true;
-  const red = (i: number) => data[i * 4]! - data[i * 4 + 1]!, blue = (i: number) => data[i * 4 + 2]! - data[i * 4 + 1]!;
-  const ownRed = middle(rim.map(red)), ownBlue = middle(rim.map(blue));
-  return rim.filter(i => Math.max(Math.abs(red(i) - ownRed), Math.abs(blue(i) - ownBlue)) > FOREIGN).length >= FOREIGN_LEAST;
-}
-
-/**
- * A shadow is no reason to hold a photo, but the outline may have taken a mark in beside it. So before a sign is let go as
- * shade, the narrow parts of the outline are read as ground: letters and badges fill their place, straps and stitches do not.
- */
-function hasMarkTakenIn(raster: LogoRaster, inside: Uint8Array): boolean {
-  const { width: w, height: h } = raster;
-  return hasForeignRim(raster, inside) || hasDrawnInk(raster, inside, true) || NARROW.some(wide => {
-    const core = dilate(erode(inside, w, h, wide), w, h, wide + 2);
-    return signsOnGround(raster, inside.map((v, i) => v && core[i] ? 1 : 0), inside).seen !== null;
-  });
-}
-
-/** The signs round an outline. `takenIn`: only those that fill their place and lie in there at least in part, where `inside` is that outline without its narrow parts. */
-function signsOnGround(raster: LogoRaster, inside: Uint8Array, takenIn?: Uint8Array): { seen: LogoSign | null; letGo: boolean } {
-  const { width: w, height: h } = raster;
-  let letGo = false;
-  const filled = takenIn ? FILLED : 0, counts = (s: Sign, { hits, labels }: Read) => {
-    if (!takenIn) return true;
-    let there = 0;
-    for (let y = s.y0; y <= s.y1; y++) for (let x = s.x0; x <= s.x1; x++) { const i = y * w + x; if (takenIn[i] && hits[i] && labels[i] === s.id) there++; }
-    return there * 10 >= s.count;
-  };
+  const { width: w, height: h } = raster, inside = new Uint8Array(w * h);
+  for (let i = 0; i < inside.length; i++) if (alpha[i]! >= 16) inside[i] = 1;
   const halo = dilate(inside, w, h, HALO), near = dilate(inside, w, h, NEAR);
   const share = (s: Sign) => s.count / ((s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1)), smooth = smoothed(raster);
   const strokes = strokeHeights(raster, halo, null), grain = groundMedian(strokes, halo);
@@ -414,29 +337,26 @@ function signsOnGround(raster: LogoRaster, inside: Uint8Array, takenIn?: Uint8Ar
   // Rough plaster is as strong as pale lettering once the grain is gone, but never as dense. A line one stroke high is the edge of a table.
   for (const [heights, dense, line] of [[strokes, 0.08, LINE], [smoothStrokes, 0.16, SMOOTH_LINE]] as const) {
     const least = Math.max(FAINTEST, GRAIN * groundMedian(heights, halo));
-    const { marks: drawn, read, letGo: shade } = readMarks(raster, heights, least, near, near, (s, found) => s.drawn / s.count >= DRAWN && share(s) >= Math.max(dense, filled)
-      && Math.min(s.x1 - s.x0, s.y1 - s.y0) >= line && counts(s, found));
-    letGo ||= shade;
-    if (drawn.some(s => reaches(s, read))) return { seen: 'across-the-product', letGo };
+    const read = readSigns(raster, heights, least, near, near), drawn = read.signs.filter(s => s.drawn / s.count >= DRAWN && share(s) >= dense
+      && Math.min(s.x1 - s.x0, s.y1 - s.y0) >= line);
+    if (drawn.some(s => reaches(s, read))) return 'across-the-product';
     if (drawn.length) seen = 'on-the-ground';
   }
-  const beside = readMarks(raster, strokes, Math.max(FAINTEST, GRAIN * grain), near, null,
-    (s, found) => s.near >= s.count * 0.3 && s.drawn / s.count >= 1.1 && share(s) >= Math.max(0.2, filled) && s.count >= 300 && counts(s, found));
-  letGo ||= beside.letGo;
-  if (beside.marks.length) return { seen: 'across-the-product', letGo };
-  // A strap is as closed an edge as a badge. A badge in the outline is known by its color.
-  if (takenIn) return { seen, letGo };
+  if (readSigns(raster, strokes, Math.max(FAINTEST, GRAIN * grain), near, null).signs
+    .some(s => s.near >= s.count * 0.3 && s.drawn / s.count >= 1.1 && share(s) >= 0.2 && s.count >= 300)) return 'across-the-product';
   // A strong badge on uneven ground is joined to the ground's own faint edges, so each round asks for stronger ones.
   const edges = edgeHeights(smooth, halo);
   for (let least = Math.max(FAINTEST, 2.5 + 1.5 * grain); least < 128; least *= 2) {
-    const atFrame = (s: Sign) => s.x0 < 12 || s.y0 < 12 || s.x1 > w - 13 || s.y1 > h - 13;
-    const { marks, read, letGo: shade } = readMarks(raster, edges, least, near, near, (s, { hits, labels }) => Math.min(s.x1 - s.x0, s.y1 - s.y0) + 1 >= w * 0.03
-      && s.drawn / s.count >= 0.9 && share(s) >= 0.05 && goesRound(s, hits, labels, near, w, h) >= (atFrame(s) ? 0.6 : 0.8));
-    letGo ||= shade;
-    if (marks.some(s => reaches(s, read))) return { seen: 'across-the-product', letGo };
-    if (marks.length) seen ??= atFrame(marks[0]!) ? 'at-the-frame' : 'on-the-ground';
+    const { signs, hits, labels } = readSigns(raster, edges, least, near, near);
+    for (const s of signs) {
+      const across = s.x1 - s.x0 + 1, down = s.y1 - s.y0 + 1, atFrame = s.x0 < 12 || s.y0 < 12 || s.x1 > w - 13 || s.y1 > h - 13;
+      if (Math.min(across, down) >= w * 0.03 && s.drawn / s.count >= 0.9 && share(s) >= 0.05 && goesRound(s, hits, labels, near, w, h) >= (atFrame ? 0.6 : 0.8)) {
+        if (reaches(s, { hits, labels })) return 'across-the-product';
+        seen ??= atFrame ? 'at-the-frame' : 'on-the-ground';
+      }
+    }
   }
-  return { seen, letGo };
+  return hasDrawnInk(raster, inside) || hasPlate(raster, inside) || hasLabel(raster, inside) || hasLetteringOverEdge(raster, inside) ? 'across-the-product' : seen;
 }
 
 /** What a photo that no learned logo matched shows, and whether that holds it. `shared`: its folder did share a logo. */

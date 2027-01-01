@@ -7,8 +7,16 @@ import types
 import numpy as np
 from PIL import Image, ImageDraw
 
+from cg.sets import left_now
+
 SEEN, LEAST, MOST_NAMES = 480, 24, 60
 LOOKS = ('print', 'show')
+
+
+def missing_said(error):
+    """Of a program that stopped after photos were left out: that may be why."""
+    left = list(left_now()) if isinstance(error, (AssertionError, LookupError, StopIteration)) else []
+    return f'\nBefore this cg.each or cg.same had left out {", ".join(left)}: what came back is without {"it" if len(left) == 1 else "them"}. Do not assert that all came back, and look nothing up by such a name: they are in .left, and the note of cg.finish names them.' if left else ''
 
 
 class Marks:

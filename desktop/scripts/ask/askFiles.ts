@@ -1,5 +1,5 @@
 /** The photos a person names, and the folder their results go to: nothing that is there already is ever changed. */
-import { accessSync, constants, copyFileSync, existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
 import { freeName } from '@/lib/automation/programBox/fileNames';
@@ -49,6 +49,9 @@ export async function saveResults(results: readonly ProgramBoxResult[], given: s
     if (one.kind === 'picture') await saveHandImage(from, one.width, one.height, one.bytes, one.quality === null ? {} : { quality: one.quality });
     else if (one.kind === 'move') from = join(given, one.from);
     else { mkdirSync(dirname(from), { recursive: true }); writeFileSync(from, one.bytes); }
+    // The very picture that lies there, as after a run that was stopped while it was looked at, gets no second name.
+    const isThis = (taken: string): boolean => { try { return readFileSync(join(out, taken)).equals(readFileSync(from)); } catch { return false; } };
+    if (isThis(one.name)) { saved.push({ of: one, name: one.name }); continue; }
     for (;;) {
       const name = freeName(one.name, (taken) => existsSync(join(out, taken))), to = join(out, name);
       mkdirSync(dirname(to), { recursive: true });

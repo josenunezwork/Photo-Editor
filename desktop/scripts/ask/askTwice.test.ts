@@ -40,7 +40,7 @@ describe.runIf(canTestDesk()).concurrent('a wish done twice by the command', { t
       const narrow = words.split('RESULT 2:\n')[1]!.includes('a picture, 160 wide') ? 2 : 1;
       return JSON.stringify({ parts: [], why: `Result ${narrow} is narrow.`, better: narrow });
     };
-    const asker: Asker = { asks: 2, trouble: () => null, cost: () => 'It cost nothing.', usd: () => 0, ask: ({ model, words }) => Promise.resolve({ usd: 0, ms: 1, text: model === 'small' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}' : answer(words) }) };
+    const asker: Asker = { asks: 2, trouble: () => null, cost: () => 'It cost nothing.', usd: () => 0, ask: ({ model, words }) => Promise.resolve({ usd: 0, ms: 1, text: model === 'small' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "words", "see": "none", "grade": "fine"}]}' : answer(words) }) };
     const { asked, hands, here, rows, said } = fresh({ askerFor: () => asker, paidBy: () => Promise.resolve('plan'), terminal: { ask: (question) => { questions.push(question); return Promise.resolve('y'); } } });
     // Nobody looks at a list, so the result is told as one to look at.
     expect(await askPython(WISH, hands)).toEqual({ good: 0, check: 1, left: 0 });
