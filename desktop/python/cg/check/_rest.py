@@ -5,11 +5,11 @@ import numpy as np
 from ._patches import CALM, HOLLOW, LOOK_SOFT, patches_in, place_look
 from ._pixels import Parts, box_of, cover_of, on_gray, picture, rounded, same_size, squares_alike, up_to_1
 from ._result import Fault, at, percent, result, side_of
-from ._surface import ANOTHER, EDGE, EVEN, HUE, LEAST, TIMES, apart, inside, look_at, middle, mostly_in, step_on, told
+from ._surface import ANOTHER, EDGE, EVEN, GROUND, HUE, LEAST, TIMES, apart, inside, is_other_ground, look_at, middle, mostly_in, step_on, told
 
 PARTS, ALIKE, STEP, OVER = 16, 0.8, 0.014, 1.6
 BREAK, RESEMBLES, SEEN = 8, 0.06, 0.04
-SHADES, BESIDE, COMMON, GROUND, AS_BEFORE, STANDS = 20, 3, 0.001, 40, 0.6, 0.01
+SHADES, BESIDE, COMMON, AS_BEFORE, STANDS = 20, 3, 0.001, 0.6, 0.01
 PLAIN, UNCHANGED, MORE, MOST = 4e-6, 0.8, 2, 0.98
 
 
@@ -67,20 +67,19 @@ def _still_there(look, own):
         for u in range(2 * BESIDE + 1):
             near[v:v + h, u:u + w] |= on
     ground = np.flatnonzero(~near[BESIDE:-BESIDE, BESIDE:-BESIDE].ravel())
-    if ground.size < GROUND:
-        return []
+    has_ground = ground.size >= GROUND
     # One number for each shade of color, with room for the next one on each side.
     shades = np.floor(now * np.array([1, HUE, HUE]) * SHADES + 0.5).astype(np.int64) @ np.array([10_000, 100, 1])
     names, many = np.unique(shades[ground], return_counts=True)
     names = names[many >= max(2, ground.size * COMMON)]
     steps = np.array([l * 10_000 + a * 100 + b for l in (-1, 0, 1) for a in (-1, 0, 1) for b in (-1, 0, 1)])
-    is_strange = ~np.isin(shades, (names[:, None] + steps).ravel())
+    is_strange = has_ground & ~np.isin(shades, (names[:, None] + steps).ravel())
     usual = np.array([middle(now[ground, c]) for c in range(3)])
     inside, light = (look.cover > 0.5) & (look.kept < 0.5), (was[:, 0].reshape(h, w), now[:, 0].reshape(h, w))
     shows, much = (of.ravel() for of in squares_alike(*light, inside.reshape(h, w)))
     is_bare = np.zeros(w * h, bool)
     is_bare[ground] = True
-    usually = np.sort(squares_alike(*light, is_bare.reshape(h, w))[1].ravel()[ground])[int(ground.size * MOST)]
+    usually = np.sort(squares_alike(*light, is_bare.reshape(h, w))[1].ravel()[ground])[int(ground.size * MOST)] if has_ground else 0.0
     is_same = squares_alike(*light, inside.reshape(h, w), UNCHANGED)[0].ravel() & (much > max(PLAIN, usually * MORE))
     stands = inside & ((is_strange & (shows | (much < PLAIN)) & (apart(was, now) < apart(was, usual) * AS_BEFORE)) | is_same)
     parts = Parts(stands.reshape(h, w), 4)
@@ -100,6 +99,8 @@ def rest(before, after, mask, kept=None):
     look = look_at(before, after, cover, keeps, box)
     w, h, was, now = look.width, look.height, look.was, look.now
     is_in, is_out = look.cover > 0.5, (look.cover < 0.05) & (apart(was, now) < 0.02)
+    if is_other_ground(look):
+        return result([Fault("left over", f"The ground around the place{at(box)} is not that of the photo any more, so nothing can be told of what was taken away: give the picture just before the clearing and the one just after it.", box, 1.0, 0.95)], good, numbers)
     own = np.count_nonzero(is_in)
     faults = [Fault("left over", f"What was to go still stands {side_of(where, box)}{at(where)}, {percent(count / own)} of all that the mask holds: it was not taken away there. Clear that place once more.",
                     where, up_to_1(math.sqrt(count / own / 0.03)), 0.95) for count, where in _still_there(look, own)]

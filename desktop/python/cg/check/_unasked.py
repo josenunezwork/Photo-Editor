@@ -3,7 +3,7 @@ import re
 
 import numpy as np
 
-from ._pixels import Parts, box_of, cover_of, picture, rounded, scaled
+from ._pixels import Parts, box_of, cover_of, on_gray, picture, rounded, scaled
 from ._result import Fault, at, result
 
 _PLACE = re.compile(
@@ -120,7 +120,7 @@ def unasked(before, after, things, wish="", laid=(), known=(), drawn=False):
     `things`: {"the mug": mask}, masks of the photo; `laid`: the places a thing was set at; `known`: places of other things found in the photo;
     `drawn`: an image model had a hand in it. A `wish` that names a size or a place is not held against the result.
     Returns a fault for each, with its place."""
-    before, after = picture(before, "before"), picture(after, "after")
+    before, after = on_gray(picture(before, "before")), on_gray(picture(after, "after"))
     all_things = []
     for words, mask in dict(things).items():
         cover = cover_of(mask, before, words)

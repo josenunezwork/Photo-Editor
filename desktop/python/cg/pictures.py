@@ -4,7 +4,7 @@ import os
 import re
 
 import numpy as np
-from PIL import Image, ImageCms, ImageOps
+from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 
 from .told import WrongCall, told
 
@@ -133,6 +133,13 @@ def _in_srgb(image):
         return image
 
 
+def _opened(file, name):
+    try:
+        return Image.open(file)
+    except UnidentifiedImageError:
+        raise UnidentifiedImageError(f'cannot identify image file {name!r}') from None
+
+
 @told
 def open(name):
     """cg.open("mug.jpg") -> the picture as a numpy array (height, width, 4), RGBA, uint8.
@@ -143,8 +150,10 @@ def open(name):
     if not path:
         raise WrongCall(f'there is no file {name!r}. Files here: {", ".join(names_here()) or "none"}.')
     # By its name Pillow maps a plain gray TIFF into memory and turns it upright twice.
-    with io.open(path, 'rb') as file, Image.open(file) as image:
+    with io.open(path, 'rb') as file, _opened(file, name) as image:
         if image.format == 'PSD':
+            # Of a file that ends too early psd-tools says nothing and leaves the rest of the picture out; this raises.
+            image.load()
             # The finished picture in it is laid on white, and a fourth channel may be only a kept selection: psd-tools knows both.
             from psd_tools import PSDImage
             try:

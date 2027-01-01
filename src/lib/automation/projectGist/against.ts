@@ -5,6 +5,7 @@ import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { oldGroundIn } from '@/lib/automation/askSet/oldGround';
 import { rimColor } from '@/lib/automation/askSet/unlike';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
+import { asSeen } from '@/lib/pixelOps/asSeen';
 import { squaresAlike } from '@/lib/pixelOps/squaresAlike';
 
 const EDGE = 640, SOLID = 230;
@@ -16,6 +17,10 @@ const LOST = 0.0009;
 const SOFTER = 0.62;
 /** Where the color was to change, a darker one has fainter detail and is as sharp. It is soft when its detail is less fine than this share of the photo's, and when of the photo's own finest less is left than half of what is left of the larger; of fewer cells nothing is said. */
 const WIPED = 0.6, HALF = 0.5, TELLS = 100, /** With less in common than this nothing is left at all. */ TRACED = 0.05, /** And with more, square by square, the photo still shows there. */ SHOWS = 0.2;
+/** A change that is seen, of 255. */
+const VISIBLE = 8;
+/** Squares with more light and dark than this have folds or grain to lose, and of a thing that lost them in so much of it a part was painted over. */
+const WORTH = 60, WIPED_PART = 0.15;
 /** Darker than the ground by this, right under and beside the thing: a shadow that is seen. */
 const SHADE = 0.035;
 /** So far off, of 255, a place that the wish does not name was changed. */
@@ -44,9 +49,19 @@ function placeOf(marked: Uint8Array, { height, width }: Size): Box | null {
   return { left: Math.max(0, (x - 1) / SIDE), top: Math.max(0, (y - 1) / SIDE), right: Math.min(1, (x + 2) / SIDE), bottom: Math.min(1, (y + 2) / SIDE) };
 }
 
+/** So many cells from the edge inward, and at least so many of them free. */
+const BORDER = 24, FREE = 200;
+/** The color around the edge of a picture where the thing does not reach it; null where it is not the same nearly everywhere. */
+function groundBeside({ data, height, width }: Pixels, cover: Uint8Array): readonly number[] | null {
+  const free = [...cover.keys()].filter((p) => { const x = p % width, y = (p - x) / width; return cover[p] === 0 && (x < BORDER || y < BORDER || x >= width - BORDER || y >= height - BORDER); });
+  if (free.length < FREE) return null;
+  const color = [0, 1, 2].map((c) => free.map((p) => data[p * 4 + c]!).sort((x, y) => x - y)[free.length >> 1]!);
+  return free.filter((p) => color.every((v, c) => Math.abs(data[p * 4 + c]! - v) <= 12)).length >= free.length * 0.85 ? color : null;
+}
+
 /** `coverOf`: the mask that the result was made with, in the size it is asked for: one found ahead may still hold a stand. `isMoved`: the wish moves or sizes the thing, so that places are not the same. `keepsColor`: the wish changes nothing on the thing itself. `keepsRest`: it changes nothing beside the thing. */
-export function heldAgainst(name: string, photo: Pixels, result: Pixels, coverOf: ((size: Size) => Uint8Array) | null, { hasNewGround = true, isMoved = false, keepsColor = true, keepsRest = false } = {}): Held {
-  const faults: { why: string; at: Box | null }[] = [], ground = rimColor(scaled(result, EDGE));
+export function heldAgainst(name: string, given: Pixels, made: Pixels, coverOf: ((size: Size) => Uint8Array) | null, { hasNewGround = true, isMoved = false, keepsColor = true, keepsRest = false } = {}): Held {
+  const photo = asSeen(given), result = asSeen(made), faults: { why: string; at: Box | null }[] = [], ground = rimColor(scaled(result, EDGE));
   if (!isMoved && Math.abs(Math.log((photo.width * result.height) / (photo.height * result.width))) > 0.01) faults.push({ why: 'another shape than its photo', at: null });
   else if (!isMoved && Math.max(result.width, result.height) < Math.max(photo.width, photo.height) * 0.98) faults.push({ why: 'smaller than its photo', at: null });
   if (hasNewGround && !ground) faults.push({ why: 'its ground is not one even color', at: null });
@@ -63,24 +78,27 @@ export function heldAgainst(name: string, photo: Pixels, result: Pixels, coverOf
     const left = ({ both, ofNow, ofWas }: typeof steps): number => (both > TRACED * Math.sqrt(ofWas) * Math.sqrt(ofNow) ? both / ofWas : 0), large = left(wide);
     return fineness('now') < fineness('was') * WIPED && (!large || left(bends) < large * HALF);
   };
-  const fromGround = (p: number): number => (ground ? Math.max(...[0, 1, 2].map((c) => Math.abs(b[p * 4 + c]! - ground[c]!))) : Infinity);
+  const beside = ground ?? groundBeside(after, cover), fromGround = (p: number): number => (beside ? Math.max(...[0, 1, 2].map((c) => Math.abs(b[p * 4 + c]! - beside[c]!))) : Infinity);
   let count = 0, gone = 0, fineBefore = 0, fineAfter = 0;
   for (let p = 0; p < cover.length; p += 1) {
     if (!deep(p)) continue;
     count += 1; const by = off(p);
     fineBefore += Math.abs(a[p * 4 + 1]! - a[p * 4 + 5]!) + Math.abs(a[p * 4 + 1]! - a[(p + width) * 4 + 1]!); fineAfter += Math.abs(b[p * 4 + 1]! - b[p * 4 + 5]!) + Math.abs(b[p * 4 + 1]! - b[(p + width) * 4 + 1]!);
     if (count % 5 === 0) inside.push(by);
-    if (fromGround(p) < 10 && (!keepsColor || by > 24)) { lost[p] = 1; gone += 1; }
+    if (fromGround(p) < 10 && by > (keepsColor ? 24 : VISIBLE)) { lost[p] = 1; gone += 1; }
   }
-  if (!keepsColor && gone) {
+  let wiped = 0;
+  const bare = new Uint8Array(cover.length);
+  if (!keepsColor && count) {
     // Where the folds and the grain of the photo are still to be seen, the new color itself came near to that of the ground. In a bite there is nothing of them.
-    const lightOf = (of: Pixels['data']): number[] => Array.from(lost, (_, p) => of[p * 4]! + of[p * 4 + 1]! + of[p * 4 + 2]!), { alike } = squaresAlike(lightOf(a), lightOf(b), Uint8Array.from(lost, (_, p) => Number(deep(p))), width, height, SHOWS);
-    for (let p = 0; p < lost.length; p += 1) if (lost[p] && alike[p]) { lost[p] = 0; gone -= 1; }
+    const lightOf = (of: Pixels['data']): number[] => Array.from(lost, (_, p) => of[p * 4]! + of[p * 4 + 1]! + of[p * 4 + 2]!), { alike, much } = squaresAlike(lightOf(a), lightOf(b), Uint8Array.from(lost, (_, p) => Number(deep(p))), width, height, SHOWS);
+    for (let p = 0; p < lost.length; p += 1) if (alike[p]) { if (lost[p]) { lost[p] = 0; gone -= 1; } } else if (!lost[p] && much[p]! > WORTH) { bare[p] = 1; wiped += 1; }
   }
   if (gone > cover.length * LOST) faults.push({ why: 'a part of the thing is gone, the new ground shows there', at: placeOf(lost, before) });
   const middle = inside.sort((x, y) => x - y)[inside.length >> 1] ?? 0;
   if (keepsColor && middle > TURNED) faults.push({ why: 'the thing has another color or light than in its photo', at: null });
   if (keepsColor ? count && fineAfter < fineBefore * SOFTER : count >= TELLS && isSoftInNewColor()) faults.push({ why: 'the thing is softer than in its photo', at: null });
+  else if (wiped > count * WIPED_PART) faults.push({ why: 'a part of the thing has lost its folds and its grain', at: placeOf(bare, before) });
   if (keepsRest) {
     const beside = new Uint8Array(cover.length), far = stepsTo((p) => cover[p]! > 25, width, height, 9);
     let all = 0;

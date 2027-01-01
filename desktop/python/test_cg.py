@@ -58,6 +58,12 @@ class Files(unittest.TestCase):
                 np.testing.assert_array_equal(cg.open(name)[..., :3], np.asarray(flat))
             self.assertEqual(told.getvalue().count('\n'), 1 if said else 0)
             self.assertIn(said, told.getvalue())
+        Path('ends.psd').write_bytes(whole[:-20])
+        with self.assertRaisesRegex(OSError, 'truncated'):
+            cg.open('ends.psd')
+        Path('none.psd').write_bytes(whole[:20])
+        with self.assertRaisesRegex(OSError, "cannot identify image file 'none.psd'"):
+            cg.open('none.psd')
 
     def test_see_through_parts_are_white_in_a_jpg(self):
         cg.save(np.zeros((16, 16, 4), np.uint8), 'clear.jpg')

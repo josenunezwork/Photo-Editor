@@ -3,11 +3,13 @@ import math
 
 import numpy as np
 
-from ._pixels import Parts, cover_of, luma, picture, rounded, scaled, shrunk, sized, squares_alike, steps_to
+from ._pixels import Parts, cover_of, luma, on_gray, picture, rounded, scaled, shrunk, sized, squares_alike, steps_to
 from ._result import Fault, at, result
 
 EDGE, SOLID, TURNED, LOST, SOFTER, BESIDE, LEFT = 640, 230, 14, 0.0009, 0.62, 26, 0.1
 WIPED, HALF, TRACED, TELLS, SHOWS = 0.6, 0.5, 0.05, 100, 0.2
+VISIBLE, WORTH, WIPED_PART = 8, 60, 0.15
+BORDER, FREE = 24, 200
 NEAR, KEPT, FLAT, LEAST = 16, 3, 6, 0.0004
 FOOT_EDGE, FOOT, ASIDE = 400, 0.05, 0.15
 
@@ -31,7 +33,7 @@ def _place_of(marked):
 
 class _Held:
     def __init__(self, photo, after, mask):
-        self.photo, self.result = picture(photo, "before"), picture(after, "after")
+        self.photo, self.result = on_gray(picture(photo, "before")), on_gray(picture(after, "after"))
         cover = cover_of(mask, self.photo)
         h, w = self.photo.shape[:2]
         rh, rw = self.result.shape[:2]
@@ -51,6 +53,16 @@ class _Held:
     def box(self, shares):
         h, w = self.result.shape[:2]
         return rounded(shares[0] * w), rounded(shares[1] * h), rounded(shares[2] * w), rounded(shares[3] * h)
+
+    def ground_beside(self):
+        """The color around the edge of the picture where the thing does not reach it, and whether it is the same nearly everywhere."""
+        free = self.cover == 0
+        free[BORDER:-BORDER, BORDER:-BORDER] = False
+        colors = self.b[free]
+        if len(colors) < FREE:
+            return self.color, False
+        middle = np.sort(colors, axis=0)[len(colors) >> 1]
+        return middle, np.count_nonzero((np.abs(colors - middle) <= 12).all(axis=1)) >= len(colors) * 0.85
 
     def fault(self, kind, marked, why):
         box = self.box(_place_of(marked))
@@ -96,10 +108,15 @@ def thing(before, after, mask, keeps_color=True):
         one, other = detail(a), detail(b)
         was, now, large = fineness(*one), fineness(*other), kept(one[2], other[2])
         is_soft = count >= TELLS and now < was * WIPED and (not large or kept(one[1], other[1]) < large * HALF)
-    from_ground = np.abs(b - held.color).max(axis=2)
-    lost = deep & (from_ground < 10) & held.is_even
+    color, is_even = (held.color, True) if held.is_even else held.ground_beside()
+    from_ground = np.abs(b - color).max(axis=2)
+    lost = deep & (from_ground < 10) & is_even & (held.off > (24 if keeps_color else VISIBLE))
+    bare = np.zeros_like(lost)
     # Where the folds and the grain of the photo are still to be seen, the new color itself came near to that of the ground. In a bite there is nothing of them.
-    lost &= held.off > 24 if keeps_color else ~squares_alike(a.sum(axis=2), b.sum(axis=2), deep, SHOWS)[0]
+    if not keeps_color and count:
+        shows, much = squares_alike(a.sum(axis=2), b.sum(axis=2), deep, SHOWS)
+        lost &= ~shows
+        bare = deep & ~shows & ~lost & (much > WORTH)
     gone = np.count_nonzero(lost)
     some = np.sort(held.off[deep][4::5])
     turned = int(some[some.size >> 1]) if some.size else 0
@@ -110,6 +127,8 @@ def thing(before, after, mask, keeps_color=True):
         faults.append(Fault("other color", "All of the thing has another color or light than in its photo: take its pixels from the photo unchanged."))
     if is_soft:
         faults.append(Fault("softer", "All of the thing is softer than in its photo: take its pixels from the photo, and size it once only."))
+    elif np.count_nonzero(bare) > count * WIPED_PART:
+        faults.append(held.fault("wiped", bare, "A part of the thing has lost its folds and its grain{at}: it was painted over there. Lay the new color on with the light of the photo."))
     return result(faults, "The thing is as in its photo.", {"gone": gone / cover.size, "turned": turned, "sharp": now / was if was else 1.0})
 
 
