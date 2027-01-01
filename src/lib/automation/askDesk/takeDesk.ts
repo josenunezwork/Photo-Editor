@@ -14,6 +14,7 @@ import type { Front, ProgramBoxAnswer, ProgramBoxOutcome, ProgramBoxResult } fro
 import { resultName } from '@/lib/automation/programBox/fileNames';
 import { toldPlace } from '@/lib/automation/programBox/seenUnit';
 import { isRecord } from '@/lib/guards';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 import { adviceAsk, adviceSaid, ADVICE_PAGE, ADVISE_TOOL, MOST_ADVICE, readAdvice, type Advisor } from './advice';
 import { withoutTwice } from './declaredTwice';
@@ -117,7 +118,8 @@ export interface AtDesk {
   readonly pay: (usd: number) => { readonly usd: number; readonly turn: number };
   /** The best there is, for whoever is out of money, time or answers. */
   readonly best: () => DeskEnd | null;
-  readonly nothing: () => DeskEnd;
+  /** `why`: what the time went by with, where that was no work. */
+  readonly nothing: (why?: string) => DeskEnd;
   /** What was tried, and the signs that it goes round in a circle. */
   readonly trail: Trail;
   /** What stands, as an advisor gets it; kept under a name of its own when another picture has its name now. */
@@ -425,7 +427,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     pay: (more) => { usd += more; count += 1; desk.newTurn(); return { usd, turn: count }; },
     best: brokenOff,
     left: (end) => { task.onLeft?.(leftOf(end)); },
-    nothing: () => wordsOnly('refuse', 'It did not come to a good end in the time and for the money that was agreed to, so your photo is as it was.', true),
+    nothing: (why = '') => wordsOnly('refuse', ['It did not come to a good end in the time and for the money that was agreed to, so your photo is as it was.', why].filter(Boolean).join(' '), true),
   };
 }
 
@@ -440,22 +442,34 @@ const isPassing = (error: unknown): boolean => error instanceof NotSent || (isRe
 const paidIn = (error: unknown): number => (isRecord(error) && typeof error.usd === 'number' ? error.usd : 0);
 const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((done) => { const end = (): void => { clearTimeout(timer); signal.removeEventListener('abort', end); done(); }, timer = setTimeout(end, ms); signal.addEventListener('abort', end, { once: true }); });
 const BEAT = 1500;
+/** An answer that was waited for so long and did not come is not waited for a second time where somebody else can go on: the time is for the work. */
+const LONG_MS = 60_000;
+/** The time in which Claude was asked and gave no answer. */
+function openSilence(): { readonly asks: () => void; readonly answered: () => void; /** How long the question took that failed now. */ readonly failed: () => number; readonly why: () => string } {
+  let from: number | null = null, lost = 0;
+  const open = (): number => (from === null ? 0 : Date.now() - from);
+  return {
+    asks: () => { from = Date.now(); }, answered: () => { from = null; }, failed: () => { const took = open(); lost += took; from = null; return took; },
+    why: () => { const minutes = Math.round((lost + open()) / 60_000); return minutes < 1 ? '' : `For about ${countNoun(minutes, 'minute')} of that time Claude gave no answer. Try it again in a while.`; },
+  };
+}
 
 /** The time that was named ends the work also in the middle of a turn, a program or a look: what is there goes out. Only a person's own Stop throws. */
 export async function takeDesk(given: DeskTask): Promise<DeskEnd> {
   const clock = openClock(given.limits.ms, given.waited), task = { ...given, signal: AbortSignal.any([given.signal, clock.signal]) };
+  const silence = openSilence();
   let desk: AtDesk | null = null;
-  try { return await Promise.race([leadDesk(task, (one) => { desk = one; }), clock.over]); }
+  try { return await Promise.race([leadDesk(task, (one) => { desk = one; }, silence), clock.over]); }
   catch (error) {
     const left = desk as AtDesk | null;
     if (given.signal.aborted || !clock.signal.aborted || isOver(error) || !left) throw error;
     given.onTurn?.('the time was up in the middle of a step');
-    const end = left.best() ?? left.nothing();
+    const end = left.best() ?? left.nothing(silence.why());
     left.left(end);
     return end;
   } finally { clock.end(); }
 }
-async function leadDesk(task: DeskTask, onDesk: (desk: AtDesk) => void): Promise<DeskEnd> {
+async function leadDesk(task: DeskTask, onDesk: (desk: AtDesk) => void, silence: ReturnType<typeof openSilence>): Promise<DeskEnd> {
   const { advisor, onInstead, onTurn, page, signal, talk } = task;
   const freshEye: DeskTask['freshEye'] = async (eyePage, said, size) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: size }, signal); return { text: textIn(blocks), usd }; };
   const desk = await atDesk({ freshEye, ...task, mostShown: task.mostShown ?? talk.mostShown });
@@ -478,12 +492,13 @@ async function leadDesk(task: DeskTask, onDesk: (desk: AtDesk) => void): Promise
     if (isHelped) desk.takenOver();
     asked = who;
     let answer;
-    try { answer = await talk({ page, tools, turns, model: who }, signal); }
+    try { silence.asks(); answer = await talk({ page, tools, turns, model: who }, signal); silence.answered(); }
     catch (error) {
       if (signal.aborted || isOver(error)) throw error;
+      const isLong = silence.failed() >= LONG_MS && (isHelped || instead !== undefined);
       const { usd } = desk.pay(paidIn(error));
       onTurn?.(`no answer ($${usd.toFixed(4)}): ${error instanceof Error ? error.message : String(error)}`);
-      if (isPassing(error) && failed < 1 && !desk.isLast()) { failed += 1; await pause(error instanceof NotSent ? error.afterMs : BEAT, signal); continue; }
+      if (isPassing(error) && !isLong && failed < 1 && !desk.isLast()) { failed += 1; await pause(error instanceof NotSent ? error.afterMs : BEAT, signal); continue; }
       // The stronger one cannot be had: the first one goes on.
       if (isHelped) { stronger = undefined; failed = 0; if (whole) { turns = whole; whole = null; } continue; }
       if (instead) { model = instead; instead = undefined; failed = 0; onInstead?.(error); continue; }
@@ -514,7 +529,7 @@ async function leadDesk(task: DeskTask, onDesk: (desk: AtDesk) => void): Promise
     const note = desk.note(), sign = mayAdvise() ? desk.trail.sign() : null, helps = sign ? await advice(sign) : '';
     turns = [...turns, { by: 'model', blocks: answer.blocks }, { by: 'desk', replies, said: [helps, note].filter(Boolean).map((text) => ({ is: 'words', text })) }];
   }
-  const end = desk.best() ?? desk.nothing();
+  const end = desk.best() ?? desk.nothing(silence.why());
   desk.left(end);
   return end;
 }
