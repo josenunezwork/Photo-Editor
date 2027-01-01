@@ -10,9 +10,9 @@ it('holds everything that any effect or style draws past the artwork', async () 
     const rows = await page.evaluate(async () => {
       const [{ Compositor }, docs, layers, vectors, { createAdjustmentNode }, { OP_SPATIAL_CLASS }, { drawnFrame }] = await Promise.all([
         (0, eval)('import("/src/engine/Compositor.ts")'), (0, eval)('import("/src/model/Document.ts")'), (0, eval)('import("/src/model/Layer.ts")'),
-        (0, eval)('import("/src/lib/vector/vector.ts")'), (0, eval)('import("/src/engine/ops/registry.ts")'),
+        (0, eval)('import("/src/model/VectorContent.ts")'), (0, eval)('import("/src/engine/ops/registry.ts")'),
         (0, eval)('import("/src/engine/ops/opSpatialClass.ts")'), (0, eval)('import("/src/engine/drawnFrame.ts")'),
-      ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer'), typeof import('@/lib/vector/vector'),
+      ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer'), typeof import('@/model/VectorContent'),
         typeof import('./ops/registry'), typeof import('./ops/opSpatialClass'), typeof import('./drawnFrame')];
       type Layer = import('@/model/Layer').Layer;
       const [width, height, around] = [120, 90, 150], wide = { height: height + 2 * around, width: width + 2 * around };

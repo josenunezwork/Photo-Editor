@@ -1030,7 +1030,6 @@ export function MenuBar() {
   }, []);
 
   const flattenImage = useCallback(() => { actions?.flattenImage(); }, [actions]);
-
   const groupActiveLayer = useCallback((includeSelection?: boolean) => { groupLayers(actions?.showToast, includeSelection); }, [actions]);
 
   const mergeDownOrSelection = useCallback(() => {
