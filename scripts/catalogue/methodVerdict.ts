@@ -16,6 +16,12 @@ const PLAIN_REASONS: Readonly<Record<string, string>> = {
   'original-changed-during-run': 'The original changed while the photo was being made.',
 };
 
+/** Where the thing lies that holds a photo as a possible logo, in words. Null for every other photo, and in a receipt from before the place was kept. */
+export function possibleLogoWords(row: MethodRunRow): string | null {
+  const place = (row.execution as { readonly logoPlace?: unknown } | undefined)?.logoPlace;
+  return row.status === 'needs-check' && row.failures[0] === 'logo-uncertain' && isLogoPlace(place) ? logoPlaceWords(place) : null;
+}
+
 /**
  * The plain answer for one photo. A held photo may still have a draft under `needs-check/`; it is held all the same,
  * because a check the Look requires did not pass.
@@ -26,8 +32,8 @@ export function methodRowVerdict(row: MethodRunRow, target?: Size): { verdict: '
   const verdict = row.status === 'written' ? 'look' : 'held';
   const lost = row.failures.find(failure => failure.startsWith(METHOD_WORKER_LOST));
   if (lost) return { verdict, reason: lost.slice(METHOD_WORKER_LOST.length + 2) + '.' };
-  const place = (row.execution as { readonly logoPlace?: unknown } | undefined)?.logoPlace;
-  if (row.status === 'needs-check' && row.failures[0] === 'logo-uncertain' && isLogoPlace(place)) return { verdict, reason: logoPlaceWords(place) };
+  const logo = possibleLogoWords(row);
+  if (logo) return { verdict, reason: logo };
   const reason = exception?.reason ?? 'needs a check';
   const step = exception?.recommendedNextStep;
   const detail = row.failures.find(failure => failure.startsWith(reason + ': '))?.slice(reason.length + 2);
