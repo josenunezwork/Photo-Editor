@@ -90,8 +90,8 @@ export interface BoxStart {
   readonly isRecipe?: boolean;
   /** Of a recipe that runs over a folder, under front 4: the size of photo that a shape like '4:5' is counted on, for all of its photos come out in one size. Without a word it is 1000 by 1000. */
   readonly usual?: { readonly width: number; readonly height: number };
-  /** One photo, and a wish that asks for a plain new ground and nothing more (askRoad/leftOpen.ts): where the program says `open: true` as well, the thing is set large and in the middle there. Without both it stays just where and as large as it was. */
-  readonly leftOpen?: true;
+  /** One photo, and a wish that asks for a plain new ground and nothing more (askRoad/leftOpen.ts): the words that name its thing there, none where it has no name. Where the program names it so as well (`open: 'mug'`, kit/setAnew.ts), it is set large and in the middle. Without both it stays just where and as large as it was. */
+  readonly leftOpen?: readonly string[];
 }
 
 /** All a program is told at its start: the names of the files it may ask for, `folder/name`, and the open picture. */

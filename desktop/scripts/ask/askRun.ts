@@ -38,7 +38,7 @@ export async function runWish({ ask, asks, beside, box, files, front, isAlone, o
   const { given: { names }, photos, signal } = files;
   // Whoever is asked makes the JPEG; until then a token stands for the pixels.
   const behind = new WeakMap<Uint8Array, Pixels>(), jpeg = (picture: Pixels): Promise<Uint8Array<ArrayBuffer>> => { const token = new Uint8Array(1); behind.set(token, picture); return Promise.resolve(token); };
-  const isOpen = isAlone && leavesPlaceOpen(wish), memory = newMemory(), about = await box.see(files, jpeg, front), inFront = front === 4 ? { front } : {};
+  const leftOpen = isAlone ? leavesPlaceOpen(wish) : null, memory = newMemory(), about = await box.see(files, jpeg, front), inFront = front === 4 ? { front } : {};
   const write: RoadJob['write'] = async (prompt, pictures, who, stop) => {
     const { page, task } = pageAndTask(prompt), isLed = strongest !== undefined && who === 'large';
     try { return (await ask({ for: 'steer', model: isLed ? 'lead' : 'large', page, words: task, pictures: pictures.map(({ jpeg: token }) => behind.get(token)!) }, stop)).text; } catch (error) {
@@ -55,7 +55,7 @@ export async function runWish({ ask, asks, beside, box, files, front, isAlone, o
     ports: { ...macPorts(tools, front), asks, ask },
     glance: (outcome) => box.glance(files, jpeg, outcome),
     write: strongest ? strongestFirst(write, strongest) : write,
-    run: async (program, still, kept) => box.run(program, files, still, besides(await beside?.(program), kept), { front, ...(kept?.isShelf ? { desk: false } : {}), ...(isOpen ? { leftOpen: true as const } : {}) }),
+    run: async (program, still, kept) => box.run(program, files, still, besides(await beside?.(program), kept), { front, ...(kept?.isShelf ? { desk: false } : {}), ...(leftOpen ? { leftOpen } : {}) }),
   });
   return { end, wantedPicture: [...memory.steps.values()].some(({ tool }) => tool === 'imagine') };
 }

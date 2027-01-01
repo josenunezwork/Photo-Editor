@@ -22,7 +22,7 @@ const block = (left: number, top: number, width: number, height: number, color: 
 };
 const newFile = (size: { width: number; height: number }): Doc => (makeCommands({ names: [], open: null, results: [], letters: () => null, print: () => undefined } as never).names['newFile'] as (size: object) => Doc)(size);
 /** As a program that says `open` gets it where the wish leaves it open, too. */
-const onGround = (things: Named | readonly Named[], how: GroundOptions = {}, isLeftOpen = true, photo = room()): Picture => newGround(newFile, photo, things, GROUND, { on: false, open: true, ...how }, undefined, isLeftOpen || undefined);
+const onGround = (things: Named | readonly Named[], how: GroundOptions = {}, isLeftOpen = true, photo = room()): Picture => newGround(newFile, photo, things, GROUND, { on: false, open: true, ...how }, undefined, isLeftOpen ? [] : undefined);
 /** Where anything but the ground is seen. */
 const seenIn = ({ data, height, width }: Picture, [from, to] = [0, Infinity]): { left: number; top: number; right: number; bottom: number } => {
   const box = { left: width, top: height, right: 0, bottom: 0 };
@@ -83,7 +83,7 @@ it('throws a shadow under a wheel that ends much higher than the one in front', 
 });
 
 it('a line does the same, and tells with the picture what it did; without `open`, without a wish that leaves it open, with words above it or a named size it does not', async () => {
-  const run = async (line: string, isLeftOpen = true): ReturnType<typeof ran> => ran(line, [], { front: 3, desk: false, ...(isLeftOpen ? { leftOpen: true } : {}) }), laidBy = async (line: string, isLeftOpen = true): Promise<readonly ProgramBoxLaid[]> => ((await run(line, isLeftOpen)).results[0] as { laid?: readonly ProgramBoxLaid[] }).laid ?? [];
+  const run = async (line: string, isLeftOpen = true): ReturnType<typeof ran> => ran(line, [], { front: 3, desk: false, ...(isLeftOpen ? { leftOpen: [] } : {}) }), laidBy = async (line: string, isLeftOpen = true): Promise<readonly ProgramBoxLaid[]> => ((await run(line, isLeftOpen)).results[0] as { laid?: readonly ProgramBoxLaid[] }).laid ?? [];
   const [set] = await laidBy("found[1].ground('#ffffff', {open: true})"), high = set!.bottom - set!.top;
   expect([near(high, 182, 2), near((set!.left + set!.right) / 2, 160, 2), near(set!.anew!.larger, 1.52, 0.02)]).toEqual([true, true, true]);
   for (const [line, isLeftOpen] of [["found[1].ground('#ffffff', {open: true})", false], ["found[1].ground('#ffffff')", true], ["found[1].ground('#ffffff', {open: true}).write('Mug', {at: 'top right'})", true]] as const) {
@@ -94,7 +94,7 @@ it('a line does the same, and tells with the picture what it did; without `open`
 });
 
 it('a find at the desk does the same with what it was found by, and the picture that is kept there tells it', async () => {
-  const kept = async (step: string): Promise<(number | undefined)[]> => { const { results } = await ran(`await handedBack(await (async () => {${step}\n})());`, [], { front: 3, leftOpen: true, files: { [KEPT_LIST]: {} } }); return results.flatMap((one) => (one.kind === 'picture' ? [(one.laid as readonly ProgramBoxLaid[] | undefined)?.[0]?.anew?.larger] : [])); };
+  const kept = async (step: string): Promise<(number | undefined)[]> => { const { results } = await ran(`await handedBack(await (async () => {${step}\n})());`, [], { front: 3, leftOpen: [], files: { [KEPT_LIST]: {} } }); return results.flatMap((one) => (one.kind === 'picture' ? [(one.laid as readonly ProgramBoxLaid[] | undefined)?.[0]?.anew?.larger] : [])); };
   expect((await kept("return found[1].ground('#ffffff', {open: true})")).map((one) => Math.round(one! * 100))).toEqual([152]);
   expect(await kept("return found[1].ground('#ffffff')")).toEqual([undefined]);
 });

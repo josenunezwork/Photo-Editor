@@ -158,7 +158,8 @@ it('a wish in front 4: the price first, then the guide, the size and the box of 
 
 it('leaves size and place open for one photo that was named by itself alone: not where it joins a folder that is done, and not where a recipe is to come of it', async () => {
   const wish = 'Put it on a plain white background.', told = async (more: Partial<typeof WISH>, photos = 1): Promise<unknown[]> => { const { asked, hands } = fresh({ photos, joined: { keepAs: () => Promise.resolve(() => Promise.resolve()) } }); await askWish({ ...WISH, wish, yes: true, mostUsd: 1, ...more } as never, hands); return asked.starts.map(({ leftOpen }) => leftOpen ?? null); };
-  expect(new Set(await told({}))).toEqual(new Set([true]));
+  expect(await told({})).toContainEqual([]);
+  expect(await told({ wish: 'Put the mug on white' })).toContainEqual(['the', 'mug']);
   expect(new Set(await told({ wish: 'a touch brighter' }))).toEqual(new Set([null]));
   expect(new Set(await told({ keepAs: 'white' } as never))).toEqual(new Set([null]));
   // A folder stays a set when there is one photo in it, or one that is new.

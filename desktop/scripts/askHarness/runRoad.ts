@@ -151,7 +151,7 @@ const inTurn = <T,>(work: () => Promise<T>): Promise<T> => { const mine = isFree
 const NO_WRITER = 'Nobody was asked for a program.', isPhoto = (name: string): boolean => /\.(?:jpe?g|png|webp)$/iu.test(name);
 await Promise.all(list.map(async (id) => {
   const home = join(jobs, id), { files, first: made, then: next, words: wish } = JSON.parse(readFileSync(join(home, 'job.json'), 'utf8')) as { files: string[]; words: string; /** The program that makes the first picture. */ first?: string; /** What the person says when they have it. */ then?: string }, desk = join(out, id), from = Date.now(), memory = newMemory(), seen = new Map<string, Pixels>(), halt = new AbortController(), signal = AbortSignal.any([halt.signal, AbortSignal.timeout(Number(args.minutes) * 60_000)]);
-  const isOpen = files.length === 1 && leavesPlaceOpen(wish);
+  const leftOpen = files.length === 1 ? leavesPlaceOpen(wish) : null;
   mkdirSync(desk, { recursive: true });
   const photo = (name: string): Promise<Pixels | null> => { if (!isPhoto(name)) return Promise.resolve(null); const known = seen.get(name) ?? pixelsOf(join(home, 'in', name)); seen.set(name, known); return Promise.resolve(known); };
   const drawn = drawingsOf(id, (line) => { note(line); }, halt), real = openMadeTruth(home), played: PlayedReply[] = [], saved: string[] = [], used: LineUse[] = [];
@@ -200,7 +200,7 @@ await Promise.all(list.map(async (id) => {
         return text;
       },
       run: (text, still, names, kept, front) => { passes += 1; if (!existsSync(join(desk, `program-${written.toString()}.js`)) || readFileSync(join(desk, `program-${written.toString()}.js`), 'utf8') !== text) { written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), text); if (args.chain) used.push(lineUseOf(text)); } return inTurn(async () => {
-        const once = (): Promise<ProgramBoxOutcome> => timed(() => runProgramInBox(box.port, { folder: { files: [...names, ...kept?.names ?? []], open: null }, program: text, front, ...(isOpen ? { leftOpen: true as const } : {}), ...(kept?.isShelf ? { desk: false } : {}), tools: still, readFile: (name) => { const own = kept?.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name) }, signal));
+        const once = (): Promise<ProgramBoxOutcome> => timed(() => runProgramInBox(box.port, { folder: { files: [...names, ...kept?.names ?? []], open: null }, program: text, front, ...(leftOpen ? { leftOpen } : {}), ...(kept?.isShelf ? { desk: false } : {}), tools: still, readFile: (name) => { const own = kept?.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name) }, signal));
         // As in the app (programOver.ts): a full Mac ends the box or does not open it, and that says nothing of the program.
         const outcome = await once().catch((error: unknown) => { if (!(error instanceof ProgramBoxError) || !['crashed', 'unavailable'].includes(error.code) || signal.aborted) throw error; note('the box ended or did not open; the program runs once more'); return once(); }).catch((error: unknown) => { if (error instanceof ProgramBoxError) note(`program ${written.toString()} was sent back: ${error.code}${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}`); throw error; });
         // What each program made, so that who chose between them can be judged, too.
