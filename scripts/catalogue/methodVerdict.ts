@@ -76,7 +76,9 @@ export function noSharedLogoNote(rows: readonly MethodRunRow[], brandMarks: unkn
   }
   const clean = rows.filter(row => row.status === 'written' && seen(row) === 'none').length;
   const held = rows.filter(row => row.status === 'needs-check' && row.failures.includes('logo-uncertain')).length;
+  const unsure = rows.filter(row => row.status === 'written' && seen(row) && seen(row) !== 'none').map(row => row.source);
   return [
+    ...(unsure.length ? [`Finished, but look at ${unsure.slice(0, 10).join(', ')}${unsure.length > 10 ? ` and ${unsure.length - 10} more` : ''}: a flat piece at the edge of the product may be a logo or a part of it. Nothing was taken off.`] : []),
     ...(clean ? [`No logo found in ${photos(clean, 'that is', 'that are')} finished, so nothing was taken off. Print on the product itself counts as its own.`] : []),
     ...(held ? [`${photos(held, 'is', 'are')} held: something like a logo is there, and these photos share none that could be learned. `
       + 'Learn it from a larger folder with --save-brand-marks and give it here with --brand-marks. If it is no logo, use a look made without --remove-logo and --replace-logo, and a new output folder.'] : []),

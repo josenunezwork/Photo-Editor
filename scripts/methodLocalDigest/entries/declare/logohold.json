@@ -1,0 +1,9 @@
+{
+  "lane": "logohold",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalLettering.ts",
+    "src/lib/automation/generalImage/methodLocalLogoSigns.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Which photos a Look that removes or replaces logos holds as logo-uncertain changes in a folder that shares no logo: shadow bands, fur, knit, door gaps and flat parts at the outline no longer hold a photo, and labels and letters that the outline took in now do. No pixel is changed."
+}
