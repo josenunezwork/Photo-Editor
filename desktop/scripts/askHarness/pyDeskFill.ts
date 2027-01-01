@@ -24,7 +24,7 @@ import { fillWith } from './fillHere';
 import { areaOf, asPicture, bytesOf, isMaskOf, maskIn } from './pyDeskPictures';
 
 /** Goes into the print of each call: raise it when the chain or the fill behind it gives something else, or old answers are given out for new ones. */
-const MADE = 1;
+const MADE = 2;
 
 type Fill = ReturnType<typeof fillWith>;
 /** What speaks against a filling, how much, and where in the photo; a guess has no place. */

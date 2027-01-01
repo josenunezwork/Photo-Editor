@@ -48,7 +48,7 @@ def run(name, given, args, is_twin=False):
         return check.pasted(of["before"], of["after"])
     if name == "untouched":
         return check.untouched(of["before"], of["after"], of["mask"])
-    return getattr(check, name)(of["before"], of["after"], of["mask"])
+    return getattr(check, name)(of["before"], of["after"], of["mask"], **args)
 
 
 def differs(one, other):
@@ -59,7 +59,7 @@ def boxes_differ(one, other):
     return (one is None) != (other is None) or (one is not None and any(abs(a - b) > 1e-6 for a, b in zip(one, other)))
 
 
-SAID = {"another shape": "shape", "smaller than its": "smaller", "one even color": "uneven", "part of the thing is gone": "part gone", "another color or light": "other color", "softer": "softer", "beside the thing": "beside",
+SAID = {"another shape": "shape", "smaller than its": "smaller", "one even color": "uneven", "part of the thing is gone": "part gone", "another color or light": "other color", "softer": "softer", "lost its folds": "wiped", "beside the thing": "beside",
         "left at its edge": "old edge", "flat patch": "old patch", "stands on feet": "aside", "cuts it off": "cut off", "changed its color": "color elsewhere"}
 
 

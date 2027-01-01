@@ -6,7 +6,7 @@ import numpy as np
 
 from .. import shades
 from . import _fill, _rest
-from ._pixels import box_of, cover_of, up_to_1
+from ._pixels import box_of, cover_of, on_gray, up_to_1
 from ._result import Fault, at, result
 from ._seams import Rim, line_along, repeated, step_along
 
@@ -114,6 +114,8 @@ def rest(before, after, mask, kept=None):
     `mask`: what was to go; `kept`: a mask of what was to stay. A soft shade of the ground itself is no fault.
     Numbers: `step`, how much darker (below 0) or lighter the filled place is all around its rim; `pattern`, how much of the ground's own pattern it has, 1 as much as beside it."""
     own, cover = _rest.rest(before, after, mask, kept), cover_of(mask, before)
+    # Nobody sees the colors that a file keeps under what is clear.
+    before, after = on_gray(before), on_gray(after)
     near, faults = _near(before, after, cover), []
     if not near:
         return own
@@ -131,7 +133,7 @@ def fill(before, after, mask, stays=None):
     `mask`: the filled place; `stays`: a mask of what was held out of it. It is measured on a copy with a long side of 1400 at most.
     Numbers: `rough`, its hard edges that go on from nothing, in lengths of the place; `strange`, how many times stranger than bare ground, None where there is none to compare."""
     own = _fill.fill(before, after, mask, stays)
-    near = _near(before, after, cover_of(mask, before))
+    near = _near(on_gray(before), on_gray(after), cover_of(mask, before))
     if not near:
         return own
     faults, places = [], _places(near)

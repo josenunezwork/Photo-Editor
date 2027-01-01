@@ -65,7 +65,10 @@ const usage = [
   '  --fresh                Make every photo again. A file that comes out different replaces the old one, which is kept in',
   '                         .replaced-outputs inside --out. After Ctrl+C, leave it out to go on with the photos that are left.',
   '  --small-photos ANSWER  One answer for every photo held only because its product is too small for the Look:',
-  ...SMALL_PHOTOS_ANSWERS.map(answer => `                         ${(answer + (answer === 'ask' ? ' (default)' : '')).padEnd(15)} ${SMALL_PHOTOS_WORDS[answer]}`),
+  ...SMALL_PHOTOS_ANSWERS.map(answer => `                         ${answer.padEnd(15)} ${SMALL_PHOTOS_WORDS[answer]}`),
+  '                         Without an answer the product is enlarged as far as any Look may and the photo is finished at the size',
+  '                         it can have. Such a photo is listed apart, as one to look at. With --baseline, --allow-smaller or',
+  '                         --catalogue-release, and in a folder begun before this, it is held.',
   '  [--allow-smaller]      After an enlargement-only hold, try a smaller frame or keep the product at native scale.',
   '                         Unlike --small-photos, the picture can come out smaller than the size asked for.',
   '  --sources PATH,PATH|@FILE.json  Run only these exact paths relative to --in. JSON lists are limited to 1 MB.',
@@ -201,6 +204,7 @@ function photoSummary(row: MethodRunRow) {
     ...(row.outputFill !== undefined ? { outputFill: row.outputFill } : {}),
     ...(row.keptOwnSize ? { keptOwnSize: row.keptOwnSize } : {}),
     ...(row.smallPhoto ? { smallPhoto: row.smallPhoto } : {}),
+    ...(row.standsSmaller ? { standsSmaller: row.standsSmaller } : {}),
     verdict: row.verdict,
     verdictReason: row.reason ?? null,
   };
@@ -433,12 +437,13 @@ async function main() {
   const json = flags.has('--json');
   let resumed = 0;
   // Preload cleanup modules before installing the Ctrl+C handler: terminal Ctrl+C also kills the compiler that loads modules.
-  const [{ continueMethodRun }, { noSharedLogoNote, shadowsLeftOutNote, smallPhotosNote }, { writeMethodProofSheet }, { secondOutlineForMethodRun }, escalation] = await Promise.all([
-    import('./catalogue/methodContinue'), import('./catalogue/methodVerdict'), import('./catalogue/proofSheet'), import('./catalogue/methodSecondOutline'),
+  const [{ continueMethodRun }, { noSharedLogoNote, shadowsLeftOutNote, smallPhotosNote }, { finishesUnasked, standsSmallerNote }, { writeMethodProofSheet }, { secondOutlineForMethodRun }, escalation] = await Promise.all([
+    import('./catalogue/methodContinue'), import('./catalogue/methodVerdict'), import('./catalogue/standSmaller'), import('./catalogue/proofSheet'), import('./catalogue/methodSecondOutline'),
     flags.has('--escalate') ? import('./catalogue/methodEscalate') : null, import('@/lib/automation/generalImage/roleProgram'),
   ]);
+  const standSmaller = smallPhotos === undefined && !['--allow-smaller', '--catalogue-release', '--baseline'].some(flag => flags.has(flag)) && await finishesUnasked(out, flags.has('--fresh'));
   const { receipt, tally } = await continueMethodRun({
-    ...options,
+    ...options, ...(standSmaller ? { standSmaller } : {}),
     onProgress: progress => {
       if (progress.skipped) resumed++;
       if (!json) {
@@ -454,11 +459,11 @@ async function main() {
   const { line: secondLine, ...second } = await secondOutlineForMethodRun(options, receipt) ?? {};
   const verdicts = { pass: 0, look: 0, held: 0 };
   for (const { verdict } of receipt.rows) if (verdict) verdicts[verdict]++;
-  const notes = [shadowsLeftOutNote(receipt.rows), smallPhotosNote(receipt.rows, options, { makesAgain: flags.has('--resume') || flags.has('--fresh'), savesMarks: flags.has('--save-brand-marks') }),
+  const notes = [shadowsLeftOutNote(receipt.rows), standSmaller ? standsSmallerNote(receipt.rows) : smallPhotosNote(receipt.rows, options, { makesAgain: flags.has('--resume') || flags.has('--fresh'), savesMarks: flags.has('--save-brand-marks') }),
     noSharedLogoNote(receipt.rows, receipt.brandMarks)].filter(note => note !== null);
   const totals = { methodDigest: receipt.methodDigest, count: receipt.count, written: receipt.written,
     needsCheck: receipt.needsCheck, keptOwnSize: receipt.keptOwnSize, brandMarks: receipt.brandMarks, providerRequests: 0, providerSpend: 0,
-    ...(receipt.holdGroups ? { holdGroups: receipt.holdGroups } : {}), ...(notes.length ? { notes } : {}), verdicts, thisRun: tally, ...(secondLine ? { secondOutline: second } : {}) };
+    ...('standsSmaller' in receipt ? { standsSmaller: receipt.standsSmaller } : {}), ...(receipt.holdGroups ? { holdGroups: receipt.holdGroups } : {}), ...(notes.length ? { notes } : {}), verdicts, thisRun: tally, ...(secondLine ? { secondOutline: second } : {}) };
   if (json) console.error(`Kept at own size: ${receipt.keptOwnSize}`);
   else console.log(JSON.stringify(totals));
 

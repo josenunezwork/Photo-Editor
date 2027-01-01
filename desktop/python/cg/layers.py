@@ -29,10 +29,11 @@ def _print(img):
 
 @told
 def text(words, size, color='#000000', font='Helvetica', bold=False):
-    """cg.text("Fresh today", 96, "#ffffff", font="Georgia", bold=True) -> words to lay on a picture, or into a layered file, where only these stay text.
-    They come as a picture just as large as their ink, clear around it.
-    size: the height of the letters in pixels, 4 to 4000. A line break in words begins a new line. The fonts are those of this Mac.
-    Lay it on a picture by its alpha, or into a file with doc.add: there the words stay text."""
+    """cg.text(words, size, color="#000000", font="Helvetica", bold=False) -> the words as a picture as large as their ink. size: the height of the letters in pixels; "\\n" breaks a line.
+    In a layered file only what cg.text, cg.paragraph and cg.plate gave stays text.
+
+    size is 4 to 4000. font is a family name of this Mac, such as "Avenir Next".
+    Lay it on a picture by its alpha, or into a file with doc.add: there the words stay text as long as nobody changed what came."""
     args = {'text': text_of(words, 'words', 2000), 'size': number(size, 4, 4000, 'size'), 'color': color_of(color), 'font': text_of(font, 'font'), 'bold': bool(bold)}
     value, (block,) = asked('text', args, [])
     out = picture_of(block, value['width'], value['height']).view(Words)
@@ -131,7 +132,9 @@ class Doc:
 
 @told
 def doc(width, height):
-    """cg.doc(width, height) -> an empty layered file. The first layer added lies lowest:
+    """cg.doc(width, height) -> a layered file. page.add(img, name, at=(0, 0), opacity=1, blend="normal") lays a layer on top; the first lies lowest, and at is the corner of the whole picture.
+    What cg.text gave, unchanged, becomes a text layer. page.group([a, b], name). page.save("poster.psd").
+
     page = cg.doc(1200, 800); page.add(ground, "Ground"); mug = page.add(cut, "Mug", at=(300, 120)); page.save("page.psd")
     page.group([one, two], "Name") puts layers into a group. Say help(page.add) for opacity and blend."""
     for side in (width, height):

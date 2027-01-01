@@ -59,7 +59,7 @@ export interface RunPlace {
   /** The line's own `code`, or the one of a note. */
   readonly code: string;
   readonly box?: RunBox;
-  /** What was measured, in the tool's own unit; `photo-too-small` and `enlarged` count times larger. */
+  /** What was measured, in the tool's own unit; `photo-too-small` and `enlarged` count times larger, `stands-smaller` shares of the frame. */
   readonly value?: number;
   /** What `value` was held against. */
   readonly limit?: number;

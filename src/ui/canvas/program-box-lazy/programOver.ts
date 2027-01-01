@@ -4,7 +4,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import type { DeskFiles } from '@/lib/automation/askDesk/desk';
 import type { KeptFiles } from '@/lib/automation/askRoad/foundFirst';
 import { helpersIn } from '@/lib/automation/programBox/manyNames';
-import { ProgramBoxError, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { ProgramBoxError, type BoxStart, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort, type ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import type { Document } from '@/model/Document';
@@ -33,6 +33,8 @@ export interface ProgramOver {
   readonly program: string;
   /** The front of the guide that the program was written from. */
   readonly front?: Front;
+  /** What the wish left open for a plain new ground. */
+  readonly leftOpen?: BoxStart['leftOpen'] | undefined;
   /** Null: the open photo, `document`. */
   readonly over: readonly File[] | null;
   readonly document: Document | null;
@@ -50,7 +52,7 @@ export interface ProgramOver {
   readonly signal: AbortSignal;
 }
 
-export function runProgramOver({ document, finished, front, inFront, isWish, live, over, photos = null, port, program, record: { layers, looked, stoppedAt, unread }, signal }: ProgramOver): Promise<ProgramBoxOutcome> {
+export function runProgramOver({ document, finished, front, inFront, isWish, leftOpen, live, over, photos = null, port, program, record: { layers, looked, stoppedAt, unread }, signal }: ProgramOver): Promise<ProgramBoxOutcome> {
   const chosen = new Map((over ?? []).map(file => [file.name, file])), { open, at } = !over && document ? describeForProgram(document) : { open: null, at: new Map<number, never>() };
   const mark = over ? null : markOn(document), bad = new Set<string>(), pictures = picturePacker(), cannotRead = (name: string): void => { unread.add(name); bad.add(name); };
   const comesTo = (name: string): void => { looked.add(name); finished.comesTo(name); live()?.reads({ file: name }); };
@@ -58,7 +60,7 @@ export function runProgramOver({ document, finished, front, inFront, isWish, liv
   let reads = 0, hangs = 0, hasCrashed = false;
   looked.clear(); unread.clear(); stoppedAt.clear(); layers.clear();
   const once = (names: readonly string[]): Promise<ProgramBoxOutcome> => runProgramInBox(port, {
-    folder: { files: desk ? [...names, ...desk.names] : names, open }, program, front, ...(desk?.isShelf ? { desk: false } : {}), ...(photos ? { tools: photos.tools } : {}),
+    folder: { files: desk ? [...names, ...desk.names] : names, open }, program, front, ...(leftOpen ? { leftOpen } : {}), ...(desk?.isShelf ? { desk: false } : {}), ...(photos ? { tools: photos.tools } : {}),
     pack: async (made) => { if (desk?.onResult && desk.onResult(made) !== false) return made; const { inHand } = finished, read = finished.takeRead(), held = { ...await pictures.pack(mark ? insideMark(made, mark, photos?.flat ? await photos.photo(photos.flat) : null) : made), read }; finished.add(held, inHand); return held; },
     readFile: async (name) => {
       const kept = desk?.read(name);

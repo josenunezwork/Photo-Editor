@@ -12,19 +12,20 @@ const SCRATCH = /^[._~]|(?:^|[^a-z])(?:tmp|temp|scratch|debug)(?:[^a-z]|$)|^view
 const UNNAMED = /^result(?:-\d+)?\.png$/u, MOST_DEEP = 3;
 
 /** Every plain file in there, also in folders of it, by its name from there. */
-export async function filesIn(folder: string, deep = MOST_DEEP): Promise<readonly string[]> {
+export const filesIn = async (folder: string): Promise<readonly string[]> => (await allIn(folder)).slice(0, MOST_FILES);
+async function allIn(folder: string, deep = MOST_DEEP): Promise<readonly string[]> {
   const found: string[] = [];
   for (const entry of (await readdir(folder, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1))) {
     if (entry.name.startsWith('.')) continue;
     if (entry.isFile()) found.push(entry.name);
-    else if (entry.isDirectory() && deep > 1) found.push(...(await filesIn(join(folder, entry.name), deep - 1)).map((name) => join(entry.name, name)));
+    else if (entry.isDirectory() && deep > 1) for (const name of await allIn(join(folder, entry.name), deep - 1)) found.push(join(entry.name, name));
   }
-  return found.slice(0, MOST_FILES);
+  return found;
 }
 
 /** `files`: what cg.finish handed over, and a picture that the program itself saved under a name only under that one; `called` says which. `beside`: all else, unless its name says that it is scratch and the note does not name it. */
 export async function savedFor(work: string, finished: readonly string[], note: string, signal?: AbortSignal): Promise<{ readonly files: readonly string[]; readonly beside: readonly string[]; readonly called: ReadonlyMap<string, string>; /** That there are still others, for the person. */ readonly more: readonly string[] }> {
-  const all = await filesIn(work), called = new Map<string, string>(), prints = new Map<string, Promise<string>>(), at = (name: string): string => join(work, name);
+  const made = await allIn(work), all = made.slice(0, MOST_FILES), called = new Map<string, string>(), prints = new Map<string, Promise<string>>(), at = (name: string): string => join(work, name);
   const isSame = async (one: string, other: string): Promise<boolean> => {
     const [size, its] = await Promise.all([one, other].map((name) => stat(at(name)).then(({ size }) => size, () => null)));
     if (size === null || size !== its) return false;
@@ -37,5 +38,5 @@ export async function savedFor(work: string, finished: readonly string[], note: 
     if (UNNAMED.test(name)) for (const other of all) if (!UNNAMED.test(other) && isNamedForPerson(other) && isMeant(other) && await isSame(name, other)) { called.set(name, other); break; }
   }
   const files = new Set(called.values());
-  return { files: [...files], beside: all.filter((name) => !files.has(name) && !finished.includes(name) && isMeant(name)), called, more: all.length < MOST_FILES ? [] : [`more files than ${MOST_FILES}, which is the most at once`] };
+  return { files: [...files], beside: all.filter((name) => !files.has(name) && !finished.includes(name) && isMeant(name)), called, more: made.length > MOST_FILES ? [`${made.length - MOST_FILES} of the ${made.length} files that it made, for ${MOST_FILES} is the most at once`] : [] };
 }

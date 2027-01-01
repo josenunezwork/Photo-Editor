@@ -21,14 +21,13 @@ ENOUGH = 40
 
 @told
 def clear(img, mask, shadow=True):
-    """The mask holds all of the thing, and its mirror image or cast shadow where it throws one.
-    cg.clear(img, mask) -> the picture without the thing in the mask and without the shadow beside it: the ground goes on there, with its light,
-    lines and grain, also over boards or a pattern. Nothing changes but what the mask holds, its soft rim, 4 pixels wide, and the ground in a soft shadow
-    around it. A dark shadow beside it stays where the mask does not hold it, and .ok is False then. With shadow=False each shadow stays: for letters,
-    a logo or a mark, or where the mask holds the shadow.
+    """cg.clear(img, mask, shadow=True) -> the picture without what the mask holds and without its soft shadow: the ground goes on there, with its light, lines and grain, also over boards or a pattern.
+
+    The mask holds all of the thing, and its mirror image or cast shadow where it throws one. Nothing changes but what the mask holds, its soft rim, 4 pixels wide, and the ground in a soft shadow
+    around it. A dark shadow beside it stays where the mask does not hold it, and .ok is False then. With shadow=False each shadow stays: for letters, a logo or a mark, or where the mask holds the shadow.
     The result has .ok, .why, which says how it was filled, and .changed, a mask of all that is not as in the photo.
     Where .ok is False the place shows. Fill it yourself from the ground on both sides, each row from its own row, and look at it enlarged
-    before you build on it: cg.show(out, at=place, zoom=3), cg.look(...). cv2.inpaint smears all that is larger than a speck."""
+    before you build on it, with cg.show and zoom=3 or with cg.look. cv2.inpaint smears all that is larger than a speck."""
     img = picture(img)
     if not isinstance(shadow, bool):
         raise WrongCall(f'shadow must be True or False, not {shadow!r}.')

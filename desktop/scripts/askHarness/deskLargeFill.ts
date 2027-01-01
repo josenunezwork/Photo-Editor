@@ -12,7 +12,7 @@ import { graphicsRun, type FileAt } from './graphicsModels';
 
 export const largeFillAt = (): FileAt => ({ path: join(localModelCacheDirectory(), `big-lama-${LARGE_FILL_KEPT_SHA256.slice(0, 12)}.bin`), byteLength: lamaLayout().byteLength, sha256: LARGE_FILL_KEPT_SHA256 });
 
-export interface DeskLargeFill { /** Asked before each call: it may be brought in the middle of a wish. */ readonly isHere: () => boolean; /** Throws where it does not run. */ readonly draw: (view: Parameters<DrawView>[0]) => Promise<Uint8ClampedArray> }
+export interface DeskLargeFill { /** Asked before each call: it may be brought in the middle of a wish. */ readonly isHere: () => boolean; /** Throws where it does not run. */ readonly draw: DrawView }
 const run = graphicsRun(() => ({ is: 'fill', files: [largeFillAt()] }));
 export const largeFillHere: DeskLargeFill = {
   isHere: () => { const { byteLength, path } = largeFillAt(); try { return statSync(path).size === byteLength; } catch { return false; } },

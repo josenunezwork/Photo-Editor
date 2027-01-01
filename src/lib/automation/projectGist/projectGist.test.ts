@@ -99,6 +99,22 @@ describe('a result held against its photo', () => {
     expect(why(made((x, y, isThing) => { const p = (y * SIDE + x) * 4; return isThing ? [photo.data[p]! * 0.6, photo.data[p + 1]!, Math.min(255, photo.data[p + 2]! + 60)] : null; }))).toContain('another color');
     expect(why(made((x, y, isThing) => (!isThing && x > 170 && x < 200 && y > 100 && y < 130 ? [180, 180, 180] : null)))).toContain('old ground');
   });
+  it('holds a thing in a new color, dark or near to its ground, for as sharp and whole as it was, and finds a blur and a bite in it', () => {
+    const grained = { ...photo, data: photo.data.map((one, p) => (p % 4 === 3 ? one : one + ((p >> 2) * 7 + Math.floor((p >> 2) / SIDE) * 13) % 23 - 11)) }, mask = cover(photo), lightAt = (p: number): number => grained.data[p * 4]! + grained.data[p * 4 + 1]! + grained.data[p * 4 + 2]!;
+    const usual = lightAt(120 * SIDE + 120), faultsOf = (color: Rgb, toward: (p: number) => number = lightAt, isBite: (p: number) => boolean = () => false, ground: Rgb = [180, 180, 180]): string[] => {
+      const data = grained.data.slice();
+      for (let p = 0; p < mask.length; p += 1) if (mask[p]! > 127) data.set(isBite(p) ? ground : color.map((one) => one * toward(p) / usual), p * 4);
+      for (let p = 0; p < mask.length; p += 1) if (mask[p]! <= 127) data.set(ground, p * 4);
+      return heldAgainst('a', grained, { ...grained, data }, cover, { keepsColor: false, hasNewGround: false }).faults.map((one) => one.why);
+    };
+    const blurred = (p: number): number => { let sum = 0; for (let v = -2; v <= 2; v += 1) for (let u = -2; u <= 2; u += 1) sum += lightAt(p + v * SIDE + u); return sum / 25; };
+    for (const color of [[24, 24, 26], [30, 60, 140], [186, 184, 182]] as Rgb[]) expect(faultsOf(color)).toEqual([]);
+    // Of a white one on light gray, too, a part that is gone is told, however near the two colors are.
+    expect(faultsOf([236, 236, 235], lightAt, () => false, [216, 216, 215])).toEqual([]);
+    expect(faultsOf([236, 236, 235], lightAt, (p) => p < 95 * SIDE, [216, 216, 215])).toEqual(['a part of the thing is gone, the new ground shows there']);
+    expect(faultsOf([30, 60, 140], blurred)).toEqual(['the thing is softer than in its photo']);
+    expect(faultsOf([30, 60, 140], lightAt, (p) => Math.hypot(p % SIDE - 120, Math.floor(p / SIDE) - 120) < 12)).toEqual(['a part of the thing is gone, the new ground shows there']);
+  });
   it('sees in the group which one has another ground', () => {
     const all = amongOthers([made(() => null), made(() => null), made(() => null), made((_x, _y, isThing) => (isThing ? null : [214, 220, 230]))].map((one, n) => heldAgainst(n.toString(), photo, one, cover)));
     expect(all.map(({ faults }) => faults.some((one) => one.why.includes('not the one of the others')))).toEqual([false, false, false, true]);

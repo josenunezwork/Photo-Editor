@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from ._pixels import LINEAR, means_of, oklab
+from ._pixels import LINEAR, means_of, oklab, squares_alike
 from ._result import Fault
 
 CELLS, SPOTS, ROOM = 400, 3, 0.18
@@ -77,6 +77,18 @@ def middle(values):
     values = np.asarray(values, np.float32)
     n = values.size
     return float(np.partition(values, n >> 1)[n >> 1]) if n else 0.0
+
+
+CHANGED_GROUND, STILL_SEEN, GROUND = 0.04, 0.2, 40
+
+
+def is_other_ground(look):
+    """Whether the ground beside the mask is another one than before: most of it changed, and next to nothing of its own light and dark is still to be seen. Then nothing can be told of what was done in the mask."""
+    on = look.cover < 0.02
+    if np.count_nonzero(on) < GROUND or middle(apart(look.was, look.now)[on]) <= CHANGED_GROUND:
+        return False
+    shape = look.height, look.width
+    return bool(squares_alike(look.was[:, 0].reshape(shape), look.now[:, 0].reshape(shape), on.reshape(shape))[0].ravel()[on].mean() < STILL_SEEN)
 
 
 def inside(one, other):

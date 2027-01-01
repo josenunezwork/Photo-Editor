@@ -62,6 +62,8 @@ export interface GroundHow {
   readonly shadow?: number | false | Picture;
   /** How much of the picture's height or width the thing fills, and where the middle of its foot stands: shares from 0 to 1. When the photo has no pixels for that, `wrong` says so. */
   readonly fills?: number; readonly at?: readonly [number, number];
+  /** The wish leaves size and place open: of one photo, and where it asks for nothing but this ground, the thing is set large in the middle. It is the name of the thing in the wish, true where it has none there. */
+  readonly open?: string | boolean;
 }
 export interface WriteHow<L> {
   /** What nothing may lie on; not needed when the line is for a thing. */ readonly keep?: Keep<L>;
@@ -272,7 +274,7 @@ export const TAKES: Readonly<Record<Step, Takes>> = {
   grow: { most: 1, like: 'found[2].grow(1)' }, shrink: { most: 1, like: 'found[2].shrink(1)' }, rim: { most: 1, like: 'found[2].rim()' },
   color: { most: 2, how: options<Keeps & { all: unknown }>()('keep', 'all'), trial: ['finish'], like: "found[2].color('#2f6b46', {keep: found[1]})" },
   light: { most: 1, how: ['white', 'warmer'], like: 'photo.light(0.4), photo.light({white: place}) or photo.light({warmer: 0.3}); what stays as it is: photo.without(found[2]).light(0.4)' },
-  ground: { most: 2, how: options<GroundHow>()('size', 'on', 'shadow', 'fills', 'at'), trial: ['clear'], like: "found[2].ground('#ffffff', {size: [1200, 1200]})" },
+  ground: { most: 2, how: options<GroundHow>()('size', 'on', 'shadow', 'fills', 'at', 'open'), trial: ['clear'], like: "found[2].ground('#ffffff', {size: [1200, 1200]})" },
   away: { most: 2, how: options<Keeps>()('keep'), like: 'photo.away([[120, 402], [240, 380], [246, 392]], {keep: found[1]})' },
   write: { most: 2, how: options<WriteHow<unknown>>()('keep', 'as', 'at', 'was', 'color', 'shape', 'small', 'size'), like: "photo.write(['Spring Sale', 'Until Sunday'], {keep: found[1], at: 'top right'})" },
   print: { most: 3, how: options<PrintHow<unknown>>()('on', 'size', 'at', 'keep'), like: "photo.print('logo.png', corners, {on: 'cloth', size: 'small'})" },

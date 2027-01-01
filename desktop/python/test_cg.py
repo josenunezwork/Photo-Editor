@@ -1,10 +1,14 @@
 """What cg does without the app. Run: desktop/python/test.sh"""
+import contextlib
+import io
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from psd_tools import PSDImage
 
 import cg
 
@@ -32,6 +36,38 @@ class Files(unittest.TestCase):
     def test_sixteen_bits_keep_their_light(self):
         Image.fromarray(np.full((5, 5), 32896, np.uint16)).save('deep.png')
         self.assertEqual(cg.open('deep.png')[0, 0].tolist(), [128, 128, 128, 255])
+
+    def test_gray_in_any_depth_is_upright_and_as_light_as_it_was(self):
+        exif, light = Image.Exif(), np.linspace(0, 255, 600).reshape(20, 30).round()
+        exif[0x0112] = 6
+        for name, deep in (('deep.png', (light * 257).astype(np.uint16)), ('deep.tif', (light * 257).astype(np.uint16)), ('plain.tif', light.astype(np.uint8)), ('whole.tif', (light * 257).astype(np.int32)), ('share.tif', (light / 255).astype(np.float32)), ('float.tif', light.astype(np.float32))):
+            with self.subTest(name):
+                Image.fromarray(deep).save(name, exif=exif)
+                np.testing.assert_allclose(cg.open(name)[..., 0], np.rot90(light, -1), atol=1)
+
+    def test_a_layered_file_with_damaged_layers_still_gives_its_finished_picture_and_says_where_that_costs_something(self):
+        # Only where the finished picture has clear ground are the layers needed for its true colors.
+        for channels, costs in ((3, False), (4, True)):
+            values = np.random.default_rng(1).integers(0, 256, (20, 30, channels), np.uint8)
+            values[..., 3:] = 255
+            flat = Image.fromarray(values)
+            file = PSDImage.frompil(flat)
+            file.create_pixel_layer(flat.convert('RGBA'), name='One')
+            file.save('whole.psd')
+            whole = Path('whole.psd').read_bytes()
+            self.assertEqual((whole.count(b'8BIMnorm'), whole[13]), (1, channels))
+            Path('damaged.psd').write_bytes(whole.replace(b'8BIMnorm', b'8BxMnorm'))
+            for name, said in (('whole.psd', ''), ('damaged.psd', 'the layers of damaged.psd are damaged' if costs else '')):
+                with self.subTest(name, channels=channels), contextlib.redirect_stdout(io.StringIO()) as told:
+                    np.testing.assert_array_equal(cg.open(name)[..., :3], values[..., :3])
+                    self.assertEqual(told.getvalue().count('\n'), 1 if said else 0)
+                    self.assertIn(said, told.getvalue())
+        Path('ends.psd').write_bytes(whole[:-20])
+        with self.assertRaisesRegex(cg.WrongCall, "'ends.psd' is damaged, or no layered file"):
+            cg.open('ends.psd')
+        Path('none.psd').write_bytes(whole[:20])
+        with self.assertRaisesRegex(cg.WrongCall, "'none.psd' is damaged, or no layered file"):
+            cg.open('none.psd')
 
     def test_see_through_parts_are_white_in_a_jpg(self):
         cg.save(np.zeros((16, 16, 4), np.uint8), 'clear.jpg')

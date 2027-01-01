@@ -12,6 +12,7 @@
  */
 import { deskToolsName } from '../askHarness/pyDeskToolsName';
 import { lateTools } from '../pydesk/deskToolsPort';
+import { oncePressed } from './askHands';
 import { takeKey } from './askKey';
 import { forTerminal, rowText } from './askPlain';
 import { askedIn, helpText, Sentence } from './askWords';
@@ -19,7 +20,7 @@ import { askedIn, helpText, Sentence } from './askWords';
 const key = takeKey(), typed = process.argv.slice(2), isJson = typed.includes('--json');
 /** With `--json` the rows go out alone, and what a person reads goes beside them. */
 const say = (line: string): void => { (isJson ? console.error : console.log)(forTerminal(line)); };
-const halt = new AbortController();
+const halt = new AbortController(), TWIN_MS = 250;
 // npm starts this in the folder of the project; the person meant the one they are in.
 const hands = { here: process.env.INIT_CWD ?? process.cwd(), signal: halt.signal, told: { say, row: (row: object): void => { if (isJson) console.log(rowText(row)); } } };
 
@@ -28,7 +29,10 @@ try {
   if (asked.is === 'help') console.log(helpText());
   else if (asked.is === 'way') (await import('./askHere')).tellWay(asked.save, key, say);
   else {
-    process.once('SIGINT', () => { halt.abort(new Error('Stopped.')); });
+    const early = process.listeners('SIGINT');
+    process.on('SIGINT', oncePressed(() => { halt.abort(new Error('Stopped.')); }, () => { console.error('Stopped.'); process.exit(130); }));
+    // The one of start.mjs goes only now, so that there is no moment in which nobody hears.
+    for (const one of early) process.off('SIGINT', one);
     // Whoever writes a program runs this many times, so it loads only what that needs, and the app's tools at the first call that nothing kept answers.
     const { check, left } = asked.is === 'program'
       ? await (await import('./askProgram')).askProgram(asked, { ...hands, deskTools: (masks) => lateTools(deskToolsName(), async () => (await import('../askHarness/pyDeskTools')).deskTools(masks, await (await import('../askHarness/shellModels')).finderByWordsHere())) })
@@ -40,4 +44,6 @@ try {
   console.error(said);
   if (isJson) console.log(rowText({ is: 'sum', failed: said }));
   process.exitCode = 1;
+  // While node closes it hears nothing, and the twin of this Stop would end it as if nothing had been told.
+  if (halt.signal.aborted) await new Promise((done) => { setTimeout(done, TWIN_MS); });
 }
