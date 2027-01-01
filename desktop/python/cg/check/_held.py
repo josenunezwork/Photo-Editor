@@ -13,7 +13,7 @@ VISIBLE, WORTH, WIPED_PART = 8, 150, 0.03
 LIKE_GROUND, RUNS_ON = 24, 0.6
 BORDER, FREE = 24, 200
 NEAR, KEPT, FLAT, LEAST = 16, 3, 6, 0.0004
-PATCH, PATCH_LEAST, TONES, ROUNDED = 45, 0.0015, 16, 3
+PATCH, PATCH_LEAST, TONES, ROUNDED, ENDS, MOST_PIECES = 45, 0.0015, 16, 3, 25, 8
 FOOT_EDGE, FOOT, ASIDE = 400, 0.05, 0.15
 
 
@@ -88,13 +88,24 @@ def _patch(a, b, deep, count, keeps_color):
         mid = np.s_[1:-1, 1:-1]
         sides = (np.s_[:-2, 1:-1], np.s_[2:, 1:-1], np.s_[1:-1, :-2], np.s_[1:-1, 2:])
         flat[mid] = np.max([np.abs(light[mid] - light[one]) for one in sides], axis=0) == 0
-        odd &= flat & (was > 0)
+        # What the photo itself has as flat as that, such as a drawn label, has no grain to lose.
+        smooth = np.zeros_like(deep)
+        smooth[mid] = np.max([np.abs(was[mid] - was[one]) for one in sides], axis=0) == 0
+        odd &= flat & (was > 0) & ~smooth
     # A thin line along an edge is the sizing of the picture.
     kernel = np.ones((ROUNDED, ROUNDED), np.uint8)
     pieces = Parts(cv2.morphologyEx(odd.astype(np.uint8), cv2.MORPH_OPEN, kernel) > 0, 4)
-    if not pieces.count or pieces.pixels.max() <= count * PATCH_LEAST:
-        return None
-    return pieces.labels == 1 + int(np.argmax(pieces.pixels))
+    # What was laid on ends at an edge. A shine or a lamp fades out.
+    change, step = (b - a).astype(np.int32), np.zeros(deep.shape, np.int32)
+    step[3:-3, 3:-3] = np.maximum(np.abs(change[3:-3, 6:] - change[3:-3, :-6]).max(axis=2), np.abs(change[6:, 3:-3] - change[:-6, 3:-3]).max(axis=2))
+    for most in np.argsort(-pieces.pixels)[:MOST_PIECES] if pieces.count else ():
+        if pieces.pixels[most] <= count * PATCH_LEAST:
+            break
+        patch = pieces.labels == 1 + int(most)
+        around = patch.astype(np.uint8)
+        if np.median(step[cv2.dilate(around, np.ones((5, 5), np.uint8)) > cv2.erode(around, kernel)]) > ENDS:
+            return patch
+    return None
 
 
 def thing(before, after, mask, keeps_color=True):
@@ -166,7 +177,7 @@ def thing(before, after, mask, keeps_color=True):
         faults.append(held.fault("wiped", bare, "A part of the thing has lost its folds and its grain{at}: it was painted over there. Lay the new color on with the light of the photo."))
     # A blur carries colors over edges, and that is no thing laid on it.
     if not any(one.kind in ('part gone', 'wiped', 'softer') for one in faults) and (patch := _patch(a, b, deep, count, keeps_color)) is not None:
-        faults.append(held.fault('patch', patch, 'A place on the thing is not as in its photo{at}, and the rest of it is: something lies over it there, or it was painted over. Take its pixels there from the photo.'))
+        faults.append(held.fault('patch', patch, 'Something lies over the thing{at} that its photo does not show. It is right if it was laid, written or printed there on purpose; if not, the thing is spoiled there.'))
     return result(faults, "The thing is as in its photo.", {"gone": gone / cover.size, "turned": turned, "sharp": now / was if was else 1.0})
 
 

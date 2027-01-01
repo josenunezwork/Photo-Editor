@@ -20,9 +20,12 @@ class Words(np.ndarray):
     parts = ()
     """Of words on a plate each layer by itself, the lowest first: its name, its picture, and where that lies on this one."""
     is_round = False
-    """Round a circle: the middle of its picture is the middle of that."""
+    """Round a circle: the middle of its picture is the middle of that. A copy of it is so, too, and a part of it is not."""
     why = 'a plate and its words cannot share an opacity or a blend'
     """Why it goes into a file as a picture although nobody painted on it."""
+
+    def __array_finalize__(self, of):
+        self.is_round = getattr(of, 'is_round', False) and of.shape == self.shape
 
 
 def _print(img):

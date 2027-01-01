@@ -177,6 +177,21 @@ class ChecksOfAPicture(unittest.TestCase):
                     self.assertFalse(said.ok)
                     self.assertLess(said.faults[0].box[0], 210)
 
+    def test_a_shine_that_fades_out_and_a_flat_label_that_stayed_lie_over_nothing(self):
+        ys, xs = np.mgrid[:400, :400]
+        photo = np.full((400, 400, 4), 225, np.uint8)
+        photo[40:360, 40:360, :3] = np.random.default_rng(3).integers(90, 110, (320, 320, 1))
+        photo[..., 3], mask = 255, np.zeros((400, 400), np.float32)
+        mask[40:360, 40:360] = 1
+        shine = photo.copy()
+        shine[..., :3] = 255 - (255 - photo[..., :3]) * (1 - 0.6 * np.exp(-((xs - 200) ** 2 + (ys - 200) ** 2) / 50 ** 2)[..., None])
+        self.assertTrue(check.thing(photo, shine, mask).ok)
+        photo[170:230, 150:250, :3] = 250
+        red = photo.copy()
+        red[40:360, 40:360, :3] = (photo[40:360, 40:360, :3] * (1, 0.4, 0.4)).astype(np.uint8)
+        red[170:230, 150:250, :3] = 250
+        self.assertTrue(check.thing(photo, red, mask, keeps_color=False).ok)
+
     def test_refuses_what_is_no_mask_and_no_picture(self):
         photo = cases.Drawn().photo
         with self.assertRaisesRegex(ValueError, "float 0 to 1"):
