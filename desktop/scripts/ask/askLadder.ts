@@ -31,13 +31,14 @@ export interface OpenLadder {
   /** For the one yes: to whom it goes, and what it costs at most. */
   readonly to: string;
   readonly cost: (mostUsd: number) => string;
-  /** After the yes. `desk`: a folder of this run alone. `over`: the desk's questions, asked of an asker. Where words do not tell whether the wish is hard, Haiku is asked at once, while the tools of the desk are still being opened. */
+  /** After the yes. `desk`: a folder of this run alone. `over`: the desk's questions, asked of an asker. Where no first model is named, Haiku is asked at once whether the wish is hard, while the tools of the desk are still being opened. */
   readonly open: (mostUsd: number, desk: string, over: (asker: Pick<Asker, 'ask'>, writer: ModelAsk['model'], looker: ModelAsk['model']) => AskModel, run: { readonly photos: number; readonly signal: AbortSignal }) => Climb;
 }
 
 export function ladderOf({ looker, start, wish }: { readonly start: Rung | null; readonly looker: Looker; readonly wish: string }, relay: string | null, { askerFor, relayAsker, wayTrouble }: Pick<Hands, 'askerFor' | 'relayAsker' | 'wayTrouble'>): OpenLadder {
-  const byWords = hardOrEasyByWords(wish), first = start ?? (byWords && (byWords === 'hard' ? 'opus' : 'haiku')), isKeyed = first === null || first === 'haiku' || looker === 'haiku', place = relay ? `the relay at ${relay}` : 'your API key';
-  const lacksKey = isKeyed && !relay && wayTrouble('key') !== null, lacksPlan = wayTrouble('plan') !== null;
+  // Without a key words decide, and only a wish that they take for hard can begin: no step of it needs Haiku.
+  const canAsk = relay !== null || wayTrouble('key') === null, first = start ?? (!canAsk && hardOrEasyByWords(wish) === 'hard' ? 'opus' : null), isKeyed = first === null || first === 'haiku' || looker === 'haiku', place = relay ? `the relay at ${relay}` : 'your API key';
+  const lacksKey = isKeyed && !canAsk, lacksPlan = wayTrouble('plan') !== null;
   return {
     trouble: lacksPlan ? 'The ladder asks Sonnet and Opus over your Claude plan, and the claude command is not on this Mac. Install Claude Code and sign in. No key takes its place.'
       : lacksKey ? `The ladder asks Haiku with your API key: put it into ${KEY_PLACE}. Your plan does not take its place; without a key begin with --start sonnet --looker sonnet.` : null,
@@ -52,7 +53,7 @@ export function ladderOf({ looker, start, wish }: { readonly start: Rung | null;
         const asker = model === 'haiku' ? key! : onPlan, by = MODELS[model];
         return { ask: over(asker, by, by), lost: () => { const trouble = asker.trouble(), why = trouble && GONE[trouble]; return why ? `${NAMES[model]} could not be asked: ${why}. No other model takes its place.` : null; } };
       };
-      const begins = start ?? hardOrEasy(wish, photos, key ? key.ask : () => Promise.reject(new Error('Haiku is not asked over the plan.')), signal);
+      const begins = start ?? hardOrEasy(wish, photos, key && first === null ? key.ask : null, signal);
       // A run that breaks off before it waits for this answer tells its own reason.
       if (typeof begins !== 'string') begins.catch(() => undefined);
       const usd = (): number => key?.usd() ?? 0;
