@@ -134,22 +134,21 @@ def _shadow_of(img, mask):
     return found, least, (part[1].start, part[0].start), by
 
 
-def standing(img, mask, before=None):
-    """Where the shadow of what the mask holds, or held, stands beside it: left, top, right, bottom; None where there is none. A thing of another color that stands in it is left out.
-    `before`: the photo that `img` was made of. Then a piece of its shadow that was left is seen, too, also where it no longer reaches the foot of the thing."""
+def beside(img, mask, before):
+    """What of a thing that went from the photo `before` is still to be seen beside its place in `img`, and where: ('shadow', box) for its shadow, ('part', box) for a piece of what was dark around it, which the mask left out.
+    That piece may be of its shadow or of the thing itself, as a hand: this cannot tell. None where nothing is left. A thing of another color that stands in the shadow is no part of the box."""
     now = _shadow_of(img, mask)
     if not now:
         return None
     stands, missing, (left, top), by = now
-    if before is not None and not stands.any():
+    what = 'shadow' if stands.any() else 'part'
+    if what == 'part':
         was, lost, _, _ = _shadow_of(before, mask)
-        rest = cv2.morphologyEx((was & (missing > np.maximum(DEEP / 2, STAYS * lost))).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0
-        if np.count_nonzero(rest) >= MUCH * np.count_nonzero(was):
-            stands = rest
-    if not stands.any():
-        return None
+        stands = cv2.morphologyEx((was & (missing > np.maximum(DEEP / 2, STAYS * lost))).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0
+        if not stands.any() or np.count_nonzero(stands) < MUCH * np.count_nonzero(was):
+            return None
     x, y, wide, high = cv2.boundingRect(stands.astype(np.uint8))
-    return int(left + x * by), int(top + y * by), int(min(mask.shape[1], left + (x + wide) * by + 1)), int(min(mask.shape[0], top + (y + high) * by + 1))
+    return what, (int(left + x * by), int(top + y * by), int(min(mask.shape[1], left + (x + wide) * by + 1)), int(min(mask.shape[0], top + (y + high) * by + 1)))
 
 
 def _unlike(before, after, cover, changed):

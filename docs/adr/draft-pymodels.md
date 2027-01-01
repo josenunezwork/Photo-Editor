@@ -11,10 +11,13 @@ The first form of this change took them, and a second reader found that it calle
   `cg/clearing.py` decides which is tried, begins the next only where the one before shows, and gives the one that shows least. After 40 seconds no other way is begun.
 - A soft shadow goes with its thing, as it always did on even ground. On any other ground the chain, which knows soft shadows, is believed only where the ground that it lit had lain in one, and what stands there and is closed off by a hard edge of its own, as a phone or a cup, stays to the pixel.
 - A dark shadow stays. `cg/shades.py` looks for it, says where it stands, and changes no pixel: what is dark beside a thing may be another thing, and only who marked the one can say. A form of this change that gave such shadows their light back erased a phone and a box beside a mug.
-  Then `.ok` is False, and the answer says to mark the shadow, too. Where there is no shadow, nothing but the mask and four pixels around it changes, and with `shadow=False` nothing else ever does.
+  Then `.ok` is False, and the answer says to mark the shadow, too. Where something dark that lay around the thing was left although no shadow stands any more, the answer calls it a part that the mask left out: it may be a hand as well as a shadow, and this cannot tell.
+  Where there is no shadow, nothing but the mask and four pixels around it changes, and with `shadow=False` nothing else ever does.
 - `.changed` is a mask of all that is not as in the photo. `.why` says how the place was filled, also where it is fine. No filling takes the place of another in silence.
-- `cg.check.rest` and `cg.check.fill` see more than the app's own checks, whose answers they still hold (`cg/check/_cleared.py`): a shadow that still stands, a line of the thing that was left, a step of light or color or a thin line along the rim, lines that end there, and a piece that lies
-  there again. So a program that fills by itself hears it, too, and `cg.clear` is judged by nothing else.
+- `.ok` is False only where something was seen that shows. That the app only guessed what lay behind is a word in `.why`. As a fault it sent a program on to fill the place by itself, and worse.
+- Where a place shows, the help says to lay a piece of the same ground there. It said before to fill each row from both sides: on plain ground that is right, and on a speckled glaze it drew streaks.
+- `cg.check.rest` and `cg.check.fill` see more than the app's own checks, whose answers they still hold (`cg/check/_cleared.py`): a shadow that still stands, a line of the thing that was left, a step of light or color or a thin line along the rim, lines that end there, a piece that lies
+  there again, and a smear, which has the light of the ground and not its grain. So a program that fills by itself hears it, too, and `cg.clear` is judged by nothing else.
 - Where the app's larger fill (Big LaMa) is on this Mac, each place is drawn by it, too, and the app's own rule keeps one of the two (`isLargerBetter`): the larger one, unless it drew something that the ground around has nowhere or that is off its light. That is a guess by code and can be wrong:
   on a weave of linen it kept the model's over a truer one. Where its picture has less than 0.85 of the fine texture of the photo there, it gets the photo's grain.
 - The model runs in a hidden page of Electron beside the desk's lock (`graphicsModels.ts`), in the app's own code for the graphics chip. The page reaches no address and no file but its own. It opens at the first place, ends after a minute without work, and a place that it
@@ -63,6 +66,8 @@ What the checks tell of 32 bare places, as they are and ruined on purpose, count
 | smeared | 27 | 27 |
 | shifted by a ninth of its height | 11 | 16 |
 | the shadow left standing | 8 | 25 |
+
+Filled row by row on purpose, 231 of 334 places are told as smeared, and softened 250. The rest of the first kind lies on ground with next to no grain: 1.6 steps of 255 from pixel to pixel in the middle. Of 340 places that nobody touched, half of them under letters, none is told, and of 99 fillings of the chain none.
 
 A call takes as long as the place is large at full size, times the ways that it needs: one on even ground, two to four elsewhere. At 2 megapixels 50 calls took 4 seconds in the middle and 26 at most, on a Mac that was busy with other work all the time. At 12 megapixels a large mug on boards took 53 seconds there, a mark on a shore 21.
 No way is begun after 40 seconds, so the longest wait is that and the one way that runs then. The page of the larger fill takes 0.27 GB of memory of its own beside 0.2 to 0.3 GB that Electron shares among its processes, and gives all of it back after a minute.
