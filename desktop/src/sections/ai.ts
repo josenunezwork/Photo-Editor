@@ -173,7 +173,7 @@ export { CODEX_TOOLS_OFF } from '../aiCliCatalog';
  */
 async function codexAlone(folder: string, own: string): Promise<Record<string, string>> {
   const isThere = (name: string): boolean => existsSync(nodePath.join(own, name));
-  if (!isThere('auth.json')) { if (['AGENTS.md', 'AGENTS.override.md'].some(isThere)) throw new DesktopSectionError('unavailable'); return {}; }
+  if (!isThere('auth.json')) { if (['AGENTS.md', 'AGENTS.override.md'].some(isThere)) throw new DesktopSectionError('own-notes'); return {}; }
   const home = nodePath.join(folder, 'codex-home');
   await nodeFs.mkdir(home, { mode: 0o700 });
   await nodeFs.symlink(nodePath.join(own, 'auth.json'), nodePath.join(home, 'auth.json'));

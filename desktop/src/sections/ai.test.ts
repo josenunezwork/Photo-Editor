@@ -249,7 +249,7 @@ describe('fix round 1: a planner turn gets no agent tools', () => {
     const own = nodePath.join(root, 'codex-own'), path = stub('codex-home', `cat > /dev/null\n{ ls -A "$CODEX_HOME"; cat "$CODEX_HOME/auth.json"; } > reply.txt`), ask = (): Promise<{ text: string }> => setup({ kind: 'codex', id: 'codex', path, version: '1' }, { codexHome: () => own }).run({});
     mkdirSync(own, { recursive: true });
     writeFileSync(nodePath.join(own, 'AGENTS.md'), 'note');
-    await expect(ask()).rejects.toThrow();
+    expect(await codeOf(ask())).toBe('own-notes');
     writeFileSync(nodePath.join(own, 'auth.json'), 'made up');
     expect((await ask()).text).toBe('auth.json\nmade up');
   });

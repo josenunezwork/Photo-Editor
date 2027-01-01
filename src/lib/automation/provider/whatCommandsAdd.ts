@@ -6,3 +6,5 @@ const ADDED: ReadonlyMap<string, string> = new Map([
 ]);
 /** Null for a model of this Mac, and for a key, with which no command is started. */
 export const addedBy = (sourceId: string): string | null => ADDED.get(sourceId) ?? null;
+/** Where codex keeps its sign-in in the keychain, its notes file cannot be left out (desktop/src/sections/ai.ts). */
+export const OWN_NOTES_WOULD_GO = 'Codex was not asked, because your own AGENTS.md would be sent along; choose your Claude plan or an API key under Power in Preferences instead.';
