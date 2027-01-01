@@ -1,6 +1,10 @@
-/** The first sheet of an Excel file (.xlsx) as a plain table of what the person sees in it: the values, never the formulas, and nothing that is hidden. */
+/**
+ * The first sheet of an Excel file (.xlsx) as a plain table of what the person sees in it: the values, never the formulas, and nothing that is hidden. A file may come from anywhere, so
+ * each part is read in one pass that never looks back, and only the parts that are needed are unpacked. It runs where it can be ended from outside (excelReading.ts).
+ */
 import { unzipSync } from 'fflate';
 
+import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { formatByNumber, numberSeen, textSeen } from './excelNumber';
@@ -12,145 +16,264 @@ export interface ExcelTable {
   readonly rows: readonly (readonly string[])[];
   /** What of the file is not in the table, for the person. */
   readonly without: readonly string[];
+  /** What stands in the table otherwise than in the sheet: whole sentences. */
+  readonly notes: readonly string[];
 }
 
-const MOST_FILE = 50_000_000, MOST_PART = 100_000_000, MOST_CELLS = 500_000, MOST_COLUMNS = 16_384, NOT_WHOLE = 'It cannot be read: the file is damaged, or it is no Excel file.';
-interface Tag { readonly name: string; readonly of: Readonly<Record<string, string>>; readonly end: boolean; /** Nothing stands in it. */ readonly isEmpty: boolean }
+/** In bytes: the file, and all of its parts together that are read. */
+export const MOST_EXCEL = 50_000_000;
+const MOST_UNPACKED = 64_000_000;
+/** How many times larger than in the file a part may be. Excel's own come to 50, and a small one does no harm. */
+const MOST_RATIO = 200, SMALL = 1_000_000;
+const MOST_CELLS = 500_000, MOST_LETTERS = 10_000_000, MOST_COLUMNS = 16_384, MOST_TAG = 100_000, MOST_FORMAT = 255;
+export const NOT_WHOLE = 'It cannot be read: the file is damaged, or it is no Excel file.', TOO_LARGE = 'Its table is too large to be read here. Put the rows that are needed into a file of their own.';
 
+interface Tag { readonly name: string; readonly of: Readonly<Record<string, string | undefined>>; readonly end: boolean; /** Nothing stands in it. */ readonly isEmpty: boolean }
 const NAMED: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const letterOf = (code: number): string => (code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '');
-const said = (text: string): string => text.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(\w{2,4}));/giu, (all: string, hex?: string, number?: string, name?: string) => (hex ? letterOf(parseInt(hex, 16)) : number ? letterOf(Number(number)) : NAMED[name!] ?? all));
-/** Excel's own way to write a sign that XML cannot hold. */
-const plain = (text: string): string => text.replace(/_x([0-9a-f]{4})_/giu, (_, code: string) => letterOf(parseInt(code, 16))).replace(/\r\n?/gu, '\n');
+const said = (text: string): string => (text.includes('&') ? text.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(\w{2,4}));/giu, (all: string, hex?: string, number?: string, name?: string) => (hex ? letterOf(parseInt(hex, 16)) : number ? letterOf(Number(number)) : NAMED[name!] ?? all)) : text);
+/** Signs that no one sees and that do something: to a terminal, or to the order in which words are read. Ends of lines and tabs stay. */
+const UNSEEN = /[\p{Cs}\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/gu;
+/** With Excel's own way to write a sign that XML cannot hold. */
+const plain = (text: string): string => text.replace(/_x([0-9a-f]{4})_/giu, (_, code: string) => letterOf(parseInt(code, 16))).replace(/\r\n?/gu, '\n').replace(UNSEEN, '');
 
-/** Walks through the tags of a part. Names go without the short word of their namespace. */
+function tagIn(body: string): Tag {
+  const end = body.startsWith('/'), isEmpty = body.endsWith('/'), from = Number(end), stop = /[\s/]/u.exec(body.slice(from))?.index ?? body.length - from, of: Record<string, string> = {}, next = /\s*([^\s=/]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/uy;
+  next.lastIndex = from + stop;
+  for (let found = next.exec(body); found; found = next.exec(body)) of[found[1]!.replace(/^(?!r:)[^:]*:/u, '')] = said(found[2] ?? found[3] ?? '');
+  const name = body.slice(from, from + stop);
+  return { name: name.slice(name.indexOf(':') + 1), of, end, isEmpty };
+}
+/** Walks through a part once, from its first letter to its last. What has no end is no part of Excel's. Names go without the short word of their namespace. */
 function walk(xml: string, onTag: (tag: Tag) => void, onText: (text: string) => void = () => undefined): void {
-  if (/<!DOCTYPE|<!ENTITY/iu.test(xml)) throw new UnreadTable(NOT_WHOLE);
-  for (const [all, note, held, isEnd, name, given, isEmpty] of xml.matchAll(/<!--([\s\S]*?)-->|<!\[CDATA\[([\s\S]*?)\]\]>|<(\/?)([\w:.-]+)((?:[^<>"']|"[^"]*"|'[^']*')*?)(\/?)>|<\?[^>]*>|[^<]+/gu)) {
-    if (note !== undefined) continue;
-    if (held !== undefined) onText(held);
-    else if (name === undefined) { if (!all.startsWith('<')) onText(said(all)); }
+  const after = (mark: string, from: number): number => { const at = xml.indexOf(mark, from); if (at < 0) throw new UnreadTable(NOT_WHOLE); return at + mark.length; };
+  for (let at = 0; at < xml.length;) {
+    const open = xml.indexOf('<', at), to = open < 0 ? xml.length : open;
+    if (to > at) onText(said(xml.slice(at, to)));
+    if (open < 0) return;
+    if (xml.startsWith('<!--', open)) at = after('-->', open + 4);
+    else if (xml.startsWith('<![CDATA[', open)) { at = after(']]>', open + 9); onText(xml.slice(open + 9, at - 3)); }
+    else if (xml.startsWith('<?', open)) at = after('?>', open + 2);
+    // A DOCTYPE can hold names that grow into more without limit, and Excel writes none.
+    else if (xml.startsWith('<!', open)) throw new UnreadTable(NOT_WHOLE);
     else {
-      const of: Record<string, string> = {};
-      for (const [, key, one, other] of given!.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu)) of[key!.replace(/^(?!r:).*:/u, '')] = said(one ?? other ?? '');
-      onTag({ name: name.replace(/^.*:/u, ''), of, end: isEnd === '/', isEmpty: isEmpty === '/' });
+      let end = open + 1, quote = 0;
+      for (; ; end += 1) {
+        const letter = xml.charCodeAt(end);
+        if (end >= xml.length || end - open > MOST_TAG) throw new UnreadTable(NOT_WHOLE);
+        if (quote) { if (letter === quote) quote = 0; } else if (letter === 34 || letter === 39) quote = letter; else if (letter === 62) break;
+      }
+      onTag(tagIn(xml.slice(open + 1, end)));
+      at = end + 1;
     }
   }
 }
 const isOn = (value: string | undefined): boolean => value === '1' || value === 'true';
 
+/** Each part is unpacked when it is asked for, and no other. */
 function partsIn(bytes: Uint8Array): (path: string) => string | null {
   if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new UnreadTable('It is locked with a password, or it is of the old kind (.xls). Save it in Excel as .xlsx without a password, or as CSV.');
-  if (bytes.length > MOST_FILE) throw new UnreadTable('It is larger than 50 MB. Put the list alone into a file of its own.');
-  let isTooLarge = false, files: Readonly<Record<string, Uint8Array>>;
-  try {
-    // The unpacked size that the file names is made room for, and no more than that is unpacked.
-    files = unzipSync(bytes, { filter: ({ name, originalSize }) => { if (!/\.(?:xml|rels)$/iu.test(name)) return false; if (originalSize > MOST_PART) isTooLarge = true; return originalSize <= MOST_PART; } });
-  } catch { throw new UnreadTable(NOT_WHOLE); }
-  if (isTooLarge) throw new UnreadTable('Its table is too large to be read here. Put the rows that are needed into a file of their own.');
-  const byName = new Map(Object.entries(files).map(([name, file]) => [name.toLowerCase(), file]));
-  return (path) => { const file = byName.get(path.replace(/^\//u, '').toLowerCase()); return file ? new TextDecoder().decode(file) : null; };
+  let left = MOST_UNPACKED;
+  return (path) => {
+    const wanted = path.replace(/^\//u, '').toLowerCase();
+    let isFound = false, isTooLarge = false, file: Uint8Array | undefined;
+    try {
+      // The size that the file names is made room for, and no more than that is unpacked.
+      [file] = Object.values(unzipSync(bytes, { filter: ({ name, originalSize, size }) => {
+        if (isFound || name.toLowerCase() !== wanted) return false;
+        isFound = true;
+        isTooLarge = originalSize > left || (originalSize > SMALL && originalSize > size * MOST_RATIO);
+        left -= originalSize;
+        return !isTooLarge;
+      } }));
+    } catch { throw new UnreadTable(NOT_WHOLE); }
+    if (isTooLarge) throw new UnreadTable(TOO_LARGE);
+    return file ? new TextDecoder().decode(file) : null;
+  };
 }
 
-function wordsIn(xml: string): readonly string[] {
-  const all: string[] = [];
-  let text = '', isText = false, isSound = false;
-  walk(xml, ({ end, isEmpty, name }) => {
-    if (name === 'si') { if (end || isEmpty) all.push(plain(text)); text = ''; }
-    // How a Japanese name is said, which stands small above it.
-    else if (name === 'rPh') isSound = !end && !isEmpty;
-    else if (name === 't') isText = !end && !isEmpty;
-  }, (one) => { if (isText && !isSound) text += one; });
+type Color = readonly [red: number, green: number, blue: number];
+const BLACK: Color = [0, 0, 0], WHITE: Color = [255, 255, 255], FIRST: readonly Color[] = [BLACK, WHITE, [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [255, 0, 255], [0, 255, 255]];
+/** Words of so nearly the color of their ground that nobody reads them. */
+const isLost = (color: Color, ground: Color): boolean => color.every((one, n) => Math.abs(one - ground[n]!) <= 16);
+const hexColor = (text: string | undefined): Color | null => { const hex = /([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/iu.exec(text ?? ''); return hex ? [parseInt(hex[1]!, 16), parseInt(hex[2]!, 16), parseInt(hex[3]!, 16)] : null; };
+/** How a color is named in this file; null where that is not known here. */
+function colorsIn(theme: string): (of: Tag['of']) => Color | null {
+  const own: (Color | null)[] = [];
+  let isScheme = false;
+  walk(theme, ({ end, name, of }) => { if (name === 'clrScheme') isScheme = !end; else if (isScheme && !end && (name === 'sysClr' || name === 'srgbClr')) own.push(hexColor(name === 'sysClr' ? of.lastClr : of.val)); });
+  return (of) => {
+    const number = Number(of.theme), named = Number(of.indexed);
+    const color = of.rgb ? hexColor(of.rgb) : of.theme !== undefined ? own[number < 4 ? [1, 0, 3, 2][number]! : number] ?? [WHITE, BLACK][number] ?? null : of.indexed !== undefined ? (named === 64 ? BLACK : named === 65 ? WHITE : FIRST[named < 8 ? named : named - 8] ?? null) : null;
+    const tint = Math.max(-1, Math.min(1, Number(of.tint ?? 0) || 0));
+    return color && (color.map((one) => (tint < 0 ? one * (1 + tint) : one + (255 - one) * tint)) as unknown as Color);
+  };
+}
+type ColorOf = ReturnType<typeof colorsIn>;
+
+interface Words { readonly text: string; /** Where pieces of it have colors of their own. */ readonly pieces: readonly { readonly text: string; readonly color: Color | null }[] | null }
+const NONE: Words = { text: '', pieces: null };
+/** Puts the words of one cell together out of its pieces. */
+function wordsReader(colorOf: ColorOf) {
+  let pieces: { text: string; readonly color: Color | null }[] = [], color: Color | null = null, isText = false, isSound = false, isLook = false;
+  return {
+    onTag: ({ end, isEmpty, name, of }: Tag): void => {
+      const isIn = !end && !isEmpty;
+      if (name === 'r') color = null;
+      else if (name === 'rPr') isLook = isIn;
+      else if (name === 'color' && isLook && !end) color = colorOf(of);
+      // How a Japanese name is said, which stands small above it.
+      else if (name === 'rPh') isSound = isIn;
+      else if (name === 't') isText = isIn;
+    },
+    onText: (text: string): void => { if (isText && !isSound) pieces.push({ text, color }); },
+    take: (): Words => {
+      const own = pieces.map((one) => ({ text: plain(one.text), color: one.color })), text = own.length === 1 ? own[0]!.text : own.map((one) => one.text).join('');
+      pieces = []; color = null; isText = false; isSound = false; isLook = false;
+      return { text, pieces: own.some((one) => one.color) ? own : null };
+    },
+  };
+}
+function sharedWords(xml: string, colorOf: ColorOf): readonly Words[] {
+  const all: Words[] = [], words = wordsReader(colorOf);
+  walk(xml, (tag) => { if (tag.name !== 'si') words.onTag(tag); else if (tag.end || tag.isEmpty) all.push(words.take()); }, words.onText);
   return all;
 }
-function formatsIn(xml: string): readonly string[] {
-  const own = new Map<number, string>(), all: string[] = [];
-  let isCells = false;
+
+interface Look { readonly format: string; /** Null: the color is not known here. */ readonly color: Color | null; readonly ground: Color | null }
+const PLAIN_LOOK: Look = { format: 'General', color: BLACK, ground: WHITE };
+function looksIn(xml: string, colorOf: ColorOf): readonly Look[] {
+  const own = new Map<number, string>(), fonts: (Color | null)[] = [], fills: (Color | null)[] = [], all: Look[] = [];
+  let list = '', isSolid = false;
   walk(xml, ({ end, name, of }) => {
-    if (name === 'cellXfs') isCells = !end;
-    else if (end) return;
-    else if (name === 'numFmt') own.set(Number(of.numFmtId), of.formatCode ?? 'General');
-    else if (name === 'xf' && isCells) { const id = Number(of.numFmtId ?? 0); all.push(own.get(id) ?? formatByNumber(id)); }
+    if (['fonts', 'fills', 'cellXfs', 'numFmts'].includes(name)) { list = end ? '' : name; return; }
+    if (end) return;
+    if (list === 'numFmts' && name === 'numFmt') own.set(Number(of.numFmtId), (of.formatCode ?? '').length > MOST_FORMAT ? 'General' : of.formatCode ?? 'General');
+    else if (list === 'fonts' && name === 'font') fonts.push(BLACK);
+    else if (list === 'fonts' && name === 'color') fonts[fonts.length - 1] = isOn(of.auto) ? BLACK : colorOf(of);
+    else if (list === 'fills' && name === 'fill') fills.push(WHITE);
+    else if (list === 'fills' && name === 'patternFill') { isSolid = of.patternType === 'solid'; if (!isSolid && of.patternType && of.patternType !== 'none') fills[fills.length - 1] = null; }
+    else if (list === 'fills' && name === 'gradientFill') fills[fills.length - 1] = null;
+    else if (list === 'fills' && name === 'fgColor' && isSolid) fills[fills.length - 1] = colorOf(of);
+    else if (list === 'cellXfs' && name === 'xf') {
+      const id = Number(of.numFmtId ?? 0), font = fonts[Number(of.fontId ?? 0)], fill = fills[Number(of.fillId ?? 0)];
+      all.push({ format: own.get(id) ?? formatByNumber(id), color: font === undefined ? BLACK : font, ground: fill === undefined ? WHITE : fill });
+    }
   });
   return all;
 }
-function columnOf(place: string | undefined): number | null {
-  const letters = /^([A-Z]{1,3})\d+$/iu.exec(place ?? '')?.[1];
-  return letters ? [...letters.toUpperCase()].reduce((sum, one) => sum * 26 + one.charCodeAt(0) - 64, 0) - 1 : null;
-}
 
-export function excelTable(bytes: Uint8Array, locale = Intl.DateTimeFormat().resolvedOptions().locale): ExcelTable {
-  const part = partsIn(bytes), top = (() => { let at: string | null = null; walk(part('_rels/.rels') ?? '', ({ name, of }) => { if (name === 'Relationship' && of.Type?.endsWith('/officeDocument')) at = of.Target ?? null; }); return (at as string | null)?.replace(/^\//u, '') ?? 'xl/workbook.xml'; })(), book = part(top);
+/** Column and row, from 0. */
+function placeOf(place: string | undefined): readonly [column: number, row: number] | null {
+  const found = /^([A-Z]{1,3})(\d{1,7})$/iu.exec(place ?? '');
+  return found ? [[...found[1]!.toUpperCase()].reduce((sum, one) => sum * 26 + one.charCodeAt(0) - 64, 0) - 1, Number(found[2]) - 1] : null;
+}
+/** Begins like a formula, and is neither a number, a price nor a dash. A table program would work it out. */
+const isFormula = (text: string): boolean => /^\s*[=+@-]/u.test(text) && !/^\s*[+-]?\s*(?:\p{Sc}|[A-Z]{3})?\s*\d[\d.,'’\s]{0,40}(?:\p{Sc}|%|\p{L}{1,12}\.?)?\s*$/u.test(text) && !/^\s*-+\s*$/u.test(text);
+
+export function excelTable(bytes: Uint8Array, locale: string): ExcelTable {
+  const part = partsIn(bytes);
+  let top = 'xl/workbook.xml', is1904 = false;
+  walk(part('_rels/.rels') ?? '', ({ name, of }) => { if (name === 'Relationship' && of.Type?.endsWith('/officeDocument') && of.Target) top = of.Target.replace(/^\//u, ''); });
+  const book = part(top);
   if (book === null) throw new UnreadTable(NOT_WHOLE);
   const folder = top.slice(0, top.lastIndexOf('/') + 1), leads = new Map<string, { readonly to: string; readonly type: string }>(), sheets: { readonly name: string; readonly id: string; readonly isHidden: boolean }[] = [];
-  let is1904 = false;
   walk(part(`${folder}_rels/${top.slice(folder.length)}.rels`) ?? '', ({ name, of }) => { if (name === 'Relationship' && of.Id && of.Target) leads.set(of.Id, { to: of.Target.startsWith('/') ? of.Target : `${folder}${of.Target}`, type: of.Type?.split('/').at(-1) ?? '' }); });
   walk(book, ({ end, name, of }) => {
     if (end) return;
     if (name === 'workbookPr') is1904 = isOn(of.date1904);
-    if (name === 'sheet') sheets.push({ name: of.name ?? '', id: of['r:id'] ?? of.id ?? '', isHidden: of.state === 'hidden' || of.state === 'veryHidden' });
+    if (name === 'sheet') sheets.push({ name: oneLine(of.name ?? '').slice(0, 60), id: of['r:id'] ?? of.id ?? '', isHidden: of.state === 'hidden' || of.state === 'veryHidden' });
   });
-  const tables = sheets.filter(({ id }) => leads.get(id)?.type === 'worksheet'), sheet = tables.find(({ isHidden }) => !isHidden), xml = sheet && part(leads.get(sheet.id)!.to);
+  const sheet = sheets.find(({ id, isHidden }) => !isHidden && leads.get(id)?.type === 'worksheet'), xml = sheet && part(leads.get(sheet.id)!.to);
   if (!xml) throw new UnreadTable(NOT_WHOLE);
   const partOf = (type: string): string => { const lead = [...leads.values()].find((one) => one.type === type); return (lead && part(lead.to)) ?? ''; };
-  const words = wordsIn(partOf('sharedStrings')), formats = formatsIn(partOf('styles')), manner = { is1904, locale };
+  const colorOf = colorsIn(partOf('theme')), words = sharedWords(partOf('sharedStrings'), colorOf), looks = looksIn(partOf('styles'), colorOf), manner = { is1904, locale };
 
-  const rows: Map<number, string>[] = [], hiddenColumns: (readonly [from: number, to: number])[] = [], used = new Set<number>(), hidden = new Set<number>();
-  let row: Map<number, string> | null = null, isHiddenRow = false, column = -1, cell: { readonly type: string; readonly format: string } | null = null, value = '', inside: 'v' | 't' | null = null, isSound = false, hasFormula = false, hiddenRows = 0, empty = 0, plainly = 0, cells = 0, hasPicture = false;
-  const shown = (): string => {
-    const { format, type } = cell!;
-    if (type === 's') return textSeen(words[Number(value)] ?? '', format);
-    if (type === 'str' || type === 'inlineStr') return textSeen(plain(value), format);
-    if (type === 'b') return isOn(value.trim()) ? 'TRUE' : 'FALSE';
-    if (type === 'e') return value;
-    if (type === 'd') return value.replace(/T00:00(?::00(?:\.0+)?)?Z?$/u, '');
-    const number = Number(value);
-    if (!Number.isFinite(number)) return value;
-    const { isPlain, text } = numberSeen(number, format, manner);
+  interface Row { readonly at: number; readonly cells: Map<number, string> }
+  interface Cell { readonly type: string; readonly look: Look }
+  const rows: Row[] = [], merged: (readonly [from: readonly [number, number], to: readonly [number, number]])[] = [], hiddenFrom = new Int32Array(MOST_COLUMNS + 1), hiddenTo = new Int32Array(MOST_COLUMNS + 1), hidden = new Set<number>(), isHiddenColumn = new Uint8Array(MOST_COLUMNS), inCell = wordsReader(colorOf);
+  let row: Row | null = null, isHiddenRow = false, column = -1, line = -1, cell: Cell | null = null, value = '', isValue = false, hasFormula = false, showsZero = true, hasPicture = false, hiddenRows = 0, unseen = 0, empty = 0, plainly = 0, cells = 0, letters = 0;
+  /** What of the cell can be seen, and whether something in it cannot. */
+  const shown = ({ look: { color, format, ground }, type }: Cell): { readonly text: string; readonly isLess: boolean } => {
+    const seen = (one: Color | null): boolean => !one || !ground || !isLost(one, ground);
+    if (type === 's' || type === 'str' || type === 'inlineStr') {
+      const { pieces, text } = type === 's' ? words[Number(value)] ?? NONE : type === 'str' ? { text: plain(value), pieces: null } : inCell.take(), left = pieces ? pieces.filter((one) => seen(one.color ?? color)).map((one) => one.text).join('') : seen(color) ? text : '', own = textSeen(left, format), out = left.trim() && (own.color === null || seen(hexColor(own.color))) ? own.text : '';
+      return { text: out, isLess: left.trim() !== text.trim() || (!out.trim() && text.trim() !== '') };
+    }
+    const number = type === 'n' ? Number(value) : NaN;
+    if (!value.trim()) return { text: '', isLess: false };
+    if (!seen(color) || (number === 0 && !showsZero)) return { text: '', isLess: true };
+    if (type === 'b') return { text: isOn(value.trim()) ? 'TRUE' : 'FALSE', isLess: false };
+    if (!Number.isFinite(number)) return { text: plain(type === 'd' ? value.replace(/T00:00(?::00(?:\.0{1,9})?)?Z?$/u, '') : value), isLess: false };
+    const { color: painted, isPlain, text } = numberSeen(number, format, manner), isSeen = painted === null || seen(hexColor(painted));
     plainly += Number(isPlain);
-    return text;
+    return { text: isSeen ? plain(text) : '', isLess: !isSeen || !text.trim() };
   };
   const close = (): void => {
-    if (!cell) return;
+    if (!cell || !row) return;
     if (hasFormula && !value) empty += 1;
-    const text = value ? shown() : '';
-    if (text.trim()) {
-      if (hiddenColumns.some(([from, to]) => column >= from && column <= to)) hidden.add(column);
-      else {
-        row!.set(column, text); used.add(column); cells += 1;
-        if (cells > MOST_CELLS || used.size * (rows.length + 1) > 4 * MOST_CELLS) throw new UnreadTable('Its table is too large to be read here. Put the rows that are needed into a file of their own.');
-      }
-    }
+    const { isLess, text } = shown(cell);
     cell = null;
+    cells += 1; letters += text.length;
+    if (cells > MOST_CELLS || letters > MOST_LETTERS) throw new UnreadTable(TOO_LARGE);
+    if (isHiddenRow) { if (text.trim() || isLess) row.cells.set(column, ''); return; }
+    if (isHiddenColumn[column]) { if (text.trim() || isLess) hidden.add(column); return; }
+    unseen += Number(isLess);
+    if (text.trim()) row.cells.set(column, text);
   };
-  walk(xml, ({ end, isEmpty, name, of }) => {
-    if (name === 'col' && !end) { if (isOn(of.hidden) || of.width === '0') hiddenColumns.push([Number(of.min) - 1, Number(of.max) - 1]); }
+  walk(xml, (tag) => {
+    const { end, isEmpty, name, of } = tag;
+    if (name === 'col' && !end) {
+      const from = Math.max(0, Number(of.min) - 1), to = Math.min(MOST_COLUMNS, Number(of.max));
+      if ((isOn(of.hidden) || Number(of.width ?? 9) < 0.5) && from < to) { hiddenFrom[from]! += 1; hiddenTo[to]! += 1; }
+    } else if (name === 'sheetView' && !end) showsZero = of.showZeros === undefined || isOn(of.showZeros);
+    else if (name === 'sheetData' && !end) { for (let n = 0, open = 0; n < MOST_COLUMNS; n += 1) { open += hiddenFrom[n]! - hiddenTo[n]!; isHiddenColumn[n] = Number(open > 0); } }
     else if (name === 'row') {
-      if (end || isEmpty) { if (row?.size) { if (isHiddenRow) hiddenRows += 1; else rows.push(row); } row = null; }
-      if (!end && !isEmpty) { row = new Map(); isHiddenRow = isOn(of.hidden); column = -1; }
+      if ((end || isEmpty) && row) { if (isHiddenRow) hiddenRows += Number(row.cells.size > 0); else if (row.cells.size) rows.push(row); row = null; }
+      if (!end) { line = of.r ? Number(of.r) - 1 : line + 1; column = -1; }
+      if (!end && !isEmpty) { row = { at: line, cells: new Map() }; isHiddenRow = isOn(of.hidden) || Number(of.ht ?? 9) < 1; }
     } else if (name === 'c' && row) {
       if (!end) {
-        column = columnOf(of.r) ?? column + 1;
+        column = placeOf(of.r)?.[0] ?? column + 1;
         if (column >= MOST_COLUMNS) throw new UnreadTable(NOT_WHOLE);
-        cell = { type: of.t ?? 'n', format: formats[Number(of.s ?? 0)] ?? 'General' }; value = ''; hasFormula = false;
+        cell = { type: of.t ?? 'n', look: looks[Number(of.s ?? 0)] ?? PLAIN_LOOK }; value = ''; hasFormula = false; inCell.take();
       }
       if (end || isEmpty) close();
     } else if (name === 'f') hasFormula = true;
-    else if (name === 'rPh') isSound = !end && !isEmpty;
-    else if (name === 'v' || name === 't') inside = end || isEmpty ? null : name;
+    else if (name === 'v') isValue = !end && !isEmpty;
     else if (name === 'drawing' || name === 'picture') hasPicture = true;
-  }, (text) => { if (cell && inside && !isSound && !(inside === 't' && cell.type !== 'inlineStr')) value += text; });
-  // The hidden columns count only in rows that are seen; a column that is empty from top to bottom is none.
-  const columns = [...used].filter((one) => rows.some((of) => of.has(one))).sort((a, b) => a - b), without: string[] = [];
-  if (!rows.length) throw new UnreadTable(`Its first sheet, “${sheet.name}”, has nothing in it that can be seen.`);
-  const others = sheets.length - 1;
+    else if (name === 'mergeCell' && !end) { const [from, to] = (of.ref ?? '').split(':').map(placeOf); if (from && to) merged.push([from, to]); }
+    else if (cell?.type === 'inlineStr') inCell.onTag(tag);
+  }, (text) => { if (!cell) return; if (isValue) value += text; else if (cell.type === 'inlineStr') inCell.onText(text); });
+
+  // What lies under a merged field is still in the file, and nobody sees it.
+  const byPlace = new Map(rows.map((one) => [one.at, one.cells])), last = rows.reduce((most, one) => Math.max(most, one.at), -1);
+  for (const [[left, upper], [right, lower]] of merged) {
+    for (let at = upper; at <= Math.min(lower, last); at += 1) {
+      const under = byPlace.get(at);
+      if (!under) continue;
+      const drop = (one: number): void => { if ((one !== left || at !== upper) && under.delete(one)) unseen += 1; };
+      if (right - left < under.size) for (let one = left; one <= right; one += 1) drop(one); else for (const one of [...under.keys()]) if (one >= left && one <= right) drop(one);
+    }
+  }
+  const seenRows = rows.filter((one) => one.cells.size), used = new Set<number>();
+  for (const one of seenRows) for (const at of one.cells.keys()) used.add(at);
+  if (used.size * seenRows.length > 4 * MOST_CELLS) throw new UnreadTable(TOO_LARGE);
+  let guarded = 0;
+  const safe = (text: string): string => { if (!isFormula(text)) return text; guarded += 1; return `'${text}`; }, columns = [...used].sort((a, b) => a - b), table = seenRows.map((one) => columns.map((at) => safe(one.cells.get(at) ?? '')));
+
+  const without: string[] = [], notes: string[] = [], others = sheets.length - 1;
   if (others) without.push(countNoun(others, 'other sheet'));
   if (hidden.size) without.push(countNoun(hidden.size, 'hidden column'));
   if (hiddenRows) without.push(countNoun(hiddenRows, 'hidden row'));
+  if (unseen) without.push(`what ${countNoun(unseen, 'cell')} ${unseen === 1 ? 'holds' : 'hold'} that cannot be seen in the sheet`);
+  if (!table.length) throw new UnreadTable(`Its first sheet, “${sheet.name}”, has nothing in it that can be seen.${without.length ? ` Not read: ${without.join('; ')}.` : ''}`);
   if (hasPicture) without.push('the pictures and charts on the sheet');
   if (empty) without.push(`${countNoun(empty, 'cell')} with a formula that has no value in the file (open it in Excel and save it once)`);
-  if (plainly) without.push(`the format of ${countNoun(plainly, 'number')}, which ${plainly === 1 ? 'stands' : 'stand'} there plainly`);
-  return { sheet: sheet.name, rows: rows.map((of) => columns.map((one) => of.get(one) ?? '')), without };
+  if (merged.length) notes.push(`What stands in a merged field stands in its first cell, and its other cells are empty (${countNoun(merged.length, 'field')}).`);
+  if (guarded) notes.push(`${countNoun(guarded, 'cell')} that ${guarded === 1 ? 'begins' : 'begin'} like a formula ${guarded === 1 ? 'has' : 'have'} an apostrophe in front.`);
+  if (plainly) notes.push(`${countNoun(plainly, 'number')} ${plainly === 1 ? 'stands' : 'stand'} there without ${plainly === 1 ? 'its' : 'their'} format.`);
+  return { sheet: sheet.name, rows: table, without, notes };
 }
 
 export const csvText = (rows: ExcelTable['rows']): string => rows.map((row) => `${row.map((one) => (/[",\n]|^\s|\s$/u.test(one) ? `"${one.replaceAll('"', '""')}"` : one)).join(',')}\n`).join('');

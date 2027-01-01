@@ -3,6 +3,8 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { crc32 } from 'node:zlib';
+import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
 
 import { drawSvg } from './svgDrawing';
@@ -35,6 +37,24 @@ describe('an SVG in the closed window', () => {
     const { clean } = await drawn(svg('<!-- by Ann --><title>secret</title><metadata><who>Ann</who></metadata><i:view i:path="/Volumes/ann"/><g i:name="ann.svg" onload="x()"><rect id="a" width="9" height="9"/><use href="#a" x="20"/></g><script>x()</script>', 'viewBox="0 0 40 20" xmlns:i="http://i.example/"'));
     expect(clean).not.toMatch(/ann|secret|script|onload|x\(\)/iu);
     expect((await drawn(clean)).at(110, 10)[3]).toBe(255);
+  }, 60_000);
+
+  it('leaves out a web page inside of it and draws the rest, as Illustrator writes it', async () => {
+    const { at, notes } = await drawn(svg('<switch><foreignObject requiredExtensions="&ns_ai;" x="0" y="0" width="1" height="1"><i:aipgfRef xmlns:i="&ns_ai;" href="#x"/></foreignObject><g i:extraneous="self" xmlns:i="&ns_ai;"><rect width="20" height="20" fill="#c02040"/></g></switch><foreignObject width="40" height="20"><p xmlns="http://www.w3.org/1999/xhtml">page</p></foreignObject>').replace(/^/u, '<!DOCTYPE svg [<!ENTITY ns_ai "http://ns.adobe.com/AdobeIllustrator/10.0/">]>'));
+    expect([at(50, 50), at(150, 50)[3], notes]).toEqual([[192, 32, 64, 255], 0, [expect.stringMatching(/web page.*was left out, and the rest is drawn/u)]]);
+  }, 60_000);
+
+  it('takes the notes out of a picture that lies in it, also in a drawing inside of it', async () => {
+    const red = new PNG({ width: 4, height: 4 });
+    for (let at = 0; at < 64; at += 4) red.data.set([200, 30, 60, 255], at);
+    const plain = PNG.sync.write(red), note = Buffer.from('tEXtPlace\0Anna, 48.13 N', 'latin1'), chunk = Buffer.alloc(note.length + 8);
+    chunk.writeUInt32BE(note.length - 4); note.copy(chunk, 4); chunk.writeUInt32BE(crc32(note), note.length + 4);
+    const link = `data:image/png;base64,${Buffer.concat([plain.subarray(0, 33), chunk, plain.subarray(33)]).toString('base64')}`, inner = `data:image/svg+xml;base64,${Buffer.from(svg(`<!-- Anna --><image href="${link}" width="40" height="20" preserveAspectRatio="none"/>`)).toString('base64')}`;
+    const { at, clean, notes } = await drawn(svg(`<image href="${link}" width="20" height="20"/><image xlink:href="${inner}" x="20" width="20" height="10"/><image href="data:image/png;base64,AAAA" width="5" height="5"/>`));
+    expect([at(50, 50), at(150, 25), notes]).toEqual([[200, 30, 60, 255], [200, 30, 60, 255], ['A picture inside of it cannot be read, or is too large, and was left out.']]);
+    const opened = (text: string): string => text.replace(/data:[^"]*?base64,([\w+/=]+)/gu, (_, held: string) => opened(Buffer.from(held, 'base64').toString('latin1')));
+    expect(opened(svg(`<image href="${link}"/><image href="${inner}"/>`)).match(/Anna/gu)).toHaveLength(3);
+    expect(opened(clean)).not.toContain('Anna');
   }, 60_000);
 
   it('follows no link, runs no script and tells what is missing', async () => {

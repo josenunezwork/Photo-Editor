@@ -3,22 +3,23 @@ import { zipSync, strToU8 } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { numberSeen } from './excelNumber';
+import { readExcel } from './excelReading';
 import { csvText, excelTable, UnreadTable } from './excelTable';
 
 const OFFICE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
-interface Book { readonly sheets?: readonly (readonly [name: string, xml: string, state?: string])[]; readonly words?: string; readonly formats?: readonly string[]; readonly is1904?: boolean; readonly more?: Readonly<Record<string, Uint8Array>> }
+interface Book { readonly sheets?: readonly (readonly [name: string, xml: string, state?: string])[]; readonly words?: string; readonly formats?: readonly string[]; readonly is1904?: boolean; readonly looks?: string; /** As Excel writes it; else each part lies there as it is, so that nothing stops a slow one before it is read. */ readonly isPacked?: boolean; readonly more?: Readonly<Record<string, Uint8Array>> }
 /** `formats`: style 1 is the first of them, and so on. */
-function excelFile({ formats = [], is1904 = false, more = {}, sheets = [], words = '' }: Book): Uint8Array {
+function excelFile({ formats = [], is1904 = false, isPacked = false, looks = '', more = {}, sheets = [], words = '' }: Book): Uint8Array {
   const link = (id: string, type: string, to: string): string => `<Relationship Id="${id}" Type="${OFFICE}/${type}" Target="${to}"/>`;
   return zipSync({
     '_rels/.rels': strToU8(`<Relationships>${link('rId1', 'officeDocument', 'xl/workbook.xml')}</Relationships>`),
     'xl/workbook.xml': strToU8(`<?xml version="1.0"?><workbook ${MAIN} xmlns:r="${OFFICE}"><workbookPr${is1904 ? ' date1904="1"' : ''}/><sheets>${sheets.map(([name, , state], n) => `<sheet name="${name}" sheetId="${n + 1}"${state ? ` state="${state}"` : ''} r:id="s${n + 1}"/>`).join('')}</sheets></workbook>`),
     'xl/_rels/workbook.xml.rels': strToU8(`<Relationships>${sheets.map((_, n) => link(`s${n + 1}`, 'worksheet', `worksheets/sheet${n + 1}.xml`)).join('')}${link('w', 'sharedStrings', 'sharedStrings.xml')}${link('f', 'styles', '/xl/styles.xml')}</Relationships>`),
     'xl/sharedStrings.xml': strToU8(`<sst ${MAIN}>${words}</sst>`),
-    'xl/styles.xml': strToU8(`<styleSheet ${MAIN}><numFmts>${formats.map((one, n) => `<numFmt numFmtId="${200 + n}" formatCode="${one.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"/>`).join('')}</numFmts><cellStyleXfs><xf numFmtId="9"/></cellStyleXfs><cellXfs><xf numFmtId="0"/>${formats.map((_, n) => `<xf numFmtId="${200 + n}"/>`).join('')}<xf numFmtId="14"/></cellXfs></styleSheet>`),
+    'xl/styles.xml': strToU8(`<styleSheet ${MAIN}><numFmts>${formats.map((one, n) => `<numFmt numFmtId="${200 + n}" formatCode="${one.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"/>`).join('')}</numFmts><fonts><font/><font><color rgb="FFFFFFFF"/></font><font><color theme="0"/></font></fonts><fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F3A8A"/></patternFill></fill></fills><cellStyleXfs><xf numFmtId="9"/></cellStyleXfs><cellXfs><xf numFmtId="0"/>${formats.map((_, n) => `<xf numFmtId="${200 + n}"/>`).join('')}<xf numFmtId="14"/>${looks}</cellXfs></styleSheet>`),
     ...Object.fromEntries(sheets.map(([, xml], n) => [`xl/worksheets/sheet${n + 1}.xml`, strToU8(`<worksheet ${MAIN}>${xml}</worksheet>`)])),
     ...more,
-  });
+  }, { level: isPacked ? 6 : 0 });
 }
 
 const seen = (value: number, format: string, locale = 'en-US', is1904 = false): string => numberSeen(value, format, { is1904, locale }).text;
@@ -40,8 +41,12 @@ describe('numbers as Excel shows them', () => {
   });
 
   it('says where it does not follow a format', () => {
-    for (const format of ['# ?/?', '[>100]0.0;0', '##0.0E+0']) expect(numberSeen(1.5, format, { is1904: false, locale: 'en-US' })).toEqual({ text: '1.5', isPlain: true });
-    expect(numberSeen(-5, 'yyyy', { is1904: false, locale: 'en-US' })).toEqual({ text: '-5', isPlain: true });
+    for (const format of ['# ?/?', '##0.0E+0', `0.${'0'.repeat(200)}`]) expect(numberSeen(1.5, format, { is1904: false, locale: 'en-US' })).toEqual({ text: '1.5', isPlain: true, color: null });
+    expect(numberSeen(-5, 'yyyy', { is1904: false, locale: 'en-US' })).toEqual({ text: '-5', isPlain: true, color: null });
+  });
+
+  it('takes the section whose condition is true', () => {
+    expect([seen(150, '[>100]0.0;0'), seen(-7, '[<0]0.0;0'), seen(5, '[Red][<9]"";0')]).toEqual(['150.0', '-7.0', '']);
   });
 });
 
@@ -63,12 +68,13 @@ lines, one_x0009_tab</t></is></c></row></sheetData>`]],
 
   it('leaves out what is hidden in it, and tells that and all else that is missing', () => {
     const cell = (at: string, text: string): string => `<c r="${at}" t="inlineStr"><is><t>${text}</t></is></c>`;
-    const { rows, sheet, without } = excelTable(excelFile({ formats: ['# ?/?'], sheets: [
+    const { notes, rows, sheet, without } = excelTable(excelFile({ formats: ['# ?/?'], sheets: [
       ['Old', `<sheetData><row>${cell('A1', 'old')}</row></sheetData>`, 'hidden'],
       ['Now', `<cols><col min="2" max="2" hidden="1"/></cols><sheetData><row r="1">${cell('A1', 'mug')}${cell('B1', 'what we pay')}<c r="C1"><f>A2*2</f></c><c r="D1" s="1"><v>1.5</v></c></row><row r="2" hidden="1">${cell('A2', 'secret')}</row></sheetData><drawing r:id="d"/>`],
     ] }), 'en-US');
     expect({ rows, sheet }).toEqual({ sheet: 'Now', rows: [['mug', '1.5']] });
-    expect(without.join('; ')).toMatch(/^1 other sheet; 1 hidden column; 1 hidden row; the pictures and charts on the sheet; 1 cell with a formula that has no value .*; the format of 1 number,/u);
+    expect(without.join('; ')).toMatch(/^1 other sheet; 1 hidden column; 1 hidden row; the pictures and charts on the sheet; 1 cell with a formula that has no value/u);
+    expect(notes).toEqual(['1 number stands there without its format.']);
   });
 
   it('says why a file cannot be read', () => {
@@ -77,8 +83,50 @@ lines, one_x0009_tab</t></is></c></row></sheetData>`]],
     expect(why(strToU8('name,price'))).toContain('no Excel file');
     expect(why(excelFile({ sheets: [['Empty', '<sheetData/>']] }))).toContain('“Empty”, has nothing');
     expect(why(excelFile({ sheets: [['A', '<sheetData/>']], more: { 'xl/workbook.xml': strToU8('<!DOCTYPE a [<!ENTITY b "bbbb">]><workbook/>') } }))).toContain('no Excel file');
-    const huge = Buffer.from(excelFile({ sheets: [['A', '<sheetData/>']] }));
-    huge.writeUInt32LE(100_000_001, huge.indexOf('PK\x01\x02', 0, 'latin1') + 24);
-    expect(why(huge)).toContain('too large');
+  });
+
+  const cell = (at: string, text: string, style = 0): string => `<c r="${at}" s="${style}" t="inlineStr"><is><t>${text}</t></is></c>`, sheetOf = (xml: string, more: Book = {}): Uint8Array => excelFile({ ...more, sheets: [['A', xml]] });
+
+  it('holds nothing that nobody can see in the sheet, and tells how much that was', () => {
+    const { rows, without } = excelTable(sheetOf(`<cols><col min="4" max="5" width="0"/></cols><sheetData>
+      <row r="1">${cell('A1', 'mug')}${cell('B1', 'hidden by its format', 1)}${cell('C1', 'white on white', 4)}${cell('D1', 'narrow')}<c r="F1" s="1"><v>5</v></c></row>
+      <row r="2" ht="0">${cell('A2', 'flat')}</row>
+      <row r="3"><c r="A3" t="s"><v>0</v></c>${cell('B3', 'on blue', 6)}${cell('C3', 'theme', 5)}<c r="F3" s="2"><v>7</v></c></row>
+      <row r="4">${cell('A4', 'over two')}${cell('B4', 'under it')}</row></sheetData><mergeCells><mergeCell ref="A4:C4"/></mergeCells>`, {
+      formats: [';;;', '[White]0'], words: '<si><r><t>seen</t></r><r><rPr><color rgb="FFFEFEFE"/></rPr><t> unseen</t></r></si>', looks: '<xf numFmtId="0" fontId="1"/><xf numFmtId="0" fontId="2"/><xf numFmtId="0" fontId="1" fillId="2"/>',
+    }), 'en-US');
+    expect(rows).toEqual([['mug', ''], ['seen', 'on blue'], ['over two', '']]);
+    expect(without).toEqual(['1 hidden column', '1 hidden row', 'what 7 cells hold that cannot be seen in the sheet']);
+  });
+
+  it('says how merged fields are read, and lets no cell do anything to a terminal or a table program', () => {
+    const { notes, rows, sheet } = excelTable(excelFile({ sheets: [['Pri&#27;[31mces', `<sheetData><row>${['=1+1', '@SUM(A1)', '-2+3|x', '+49 170 1234', '-12,50 €', '-', '- $5.00', 'red&#27;[2J_x001b_]0;x&#x202e; mug'].map((text) => `<c t="inlineStr"><is><t>${text}</t></is></c>`).join('')}<c><v>-3</v></c></row></sheetData><mergeCells><mergeCell ref="A1:A2"/></mergeCells>`]] }), 'en-US');
+    expect(rows).toEqual([["'=1+1", "'@SUM(A1)", "'-2+3|x", '+49 170 1234', '-12,50 €', '-', '- $5.00', 'red[2J]0;x mug', '-3']]);
+    expect(sheet).not.toMatch(/\p{Cc}/u);
+    expect(notes).toEqual(['What stands in a merged field stands in its first cell, and its other cells are empty (1 field).', '3 cells that begin like a formula have an apostrophe in front.']);
+  });
+
+  const never = new AbortController().signal, whyNot = async (file: Uint8Array, mostMs = 15_000): Promise<string> => { const read = await readExcel(new Uint8Array(file), never, { locale: 'en-US', mostMs }); return 'why' in read ? read.why : 'read'; };
+  it('reads a file that was made to be slow in one pass', async () => {
+    for (const xml of [`<a${' b'.repeat(750_000)}`, `<a ${'b'.repeat(90_000)}>`.repeat(20), '<!--'.repeat(400_000), '<![CDATA['.repeat(200_000), `<a b="${'<'.repeat(1_000_000)}`, '<'.repeat(1_000_000), `<a>${' '.repeat(1_000_000)}`]) expect(await whyNot(sheetOf(xml))).toMatch(/damaged|nothing in it/u);
+  });
+
+  it('ends when its time is over, and at once when somebody stops it', async () => {
+    const many = sheetOf(`<sheetData>${Array.from({ length: 2000 }, (_, n) => `<row r="${n + 1}"><c r="A${n + 1}"><v>1</v></c></row>`).join('')}</sheetData>${'<mergeCell ref="B1:C1048576"/>'.repeat(400_000)}`), stop = new AbortController();
+    expect(await whyNot(many, 400)).toMatch(/took too long/u);
+    setTimeout(() => { stop.abort(new Error('Stopped.')); }, 100);
+    await expect(readExcel(new Uint8Array(many), stop.signal)).rejects.toThrow('Stopped.');
+  });
+
+  it('unpacks only the parts that it reads, and no part that grows too much', async () => {
+    const named = (file: Uint8Array, name: string, size: number): Uint8Array => { const all = Buffer.from(file); all.writeUInt32LE(size, all.lastIndexOf(name) - 22); return all; };
+    const list = `<sheetData><row>${cell('A1', 'mug')}</row></sheetData>`, beside = Object.fromEntries(Array.from({ length: 25 }, (_, n) => [`xl/other${n}.xml`, new Uint8Array(10)]));
+    let file = sheetOf(list, { more: beside });
+    for (const name of Object.keys(beside)) file = named(file, name, 4_000_000_000);
+    expect(await whyNot(file)).toBe('read');
+    expect(await whyNot(named(sheetOf(list), 'xl/worksheets/sheet1.xml', 64_000_001))).toContain('too large');
+    expect(await whyNot(sheetOf(`${list}${' '.repeat(3_000_000)}`, { isPacked: true }))).toContain('too large');
+    const long = `<si><t>${'a'.repeat(30_000)}</t></si>`;
+    expect(await whyNot(sheetOf(`<sheetData><row>${'<c t="s"><v>0</v></c>'.repeat(400)}</row></sheetData>`, { words: long }))).toContain('too large');
   });
 });

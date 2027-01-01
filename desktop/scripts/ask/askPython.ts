@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
+import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { apiAddress } from '../../../scripts/claudeKey/claudeByKey';
@@ -46,9 +47,10 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { asker
   const read = await readableFiles([...given.names, ...lists].map((name) => join(given.folder, name)), join(desk, 'given'), stop).catch(leave), ready = read.files.filter((one): one is { readonly from: string; readonly path: string } => one.path !== null);
   for (const one of read.said) told.say(one);
   const photos = ready.filter(({ from }) => given.names.includes(basename(from))), texts = ready.filter((one) => !photos.includes(one) && statSync(one.path).size <= MOST_WORDS_FILE), others = [...given.left.filter((name) => !lists.includes(name)), ...ready.filter((one) => !photos.includes(one) && !texts.includes(one)).map(({ from }) => basename(from))];
+  const logos = photos.filter(({ from }) => DESK_TAKES.beside.test(from)).length;
   if (!photos.length) leave(new Sentence(`None of the photos in ${given.folder} can be read.`));
-  if (others.length) told.say(`Left out: ${others.join(', ')}. This takes photos, SVG drawings, and lists and other files of words up to ${MOST_WORDS_FILE / 1024} KB.`);
-  await agreed(`${countNoun(photos.length, 'photo')}. Your words${texts.length ? `, what stands in ${texts.map(({ from }) => basename(from)).join(', ')},` : ''} and small pictures of ${photos.length === 1 ? 'it' : 'them'} and of what is made go to ${to}. ${cost}`, asked, terminal, told).catch(leave);
+  if (others.length) told.say(`Left out: ${others.map(oneLine).join(', ')}. This takes photos, SVG drawings, and lists and other files of words up to ${MOST_WORDS_FILE / 1024} KB.`);
+  await agreed(`${[[photos.length - logos, 'photo'], [logos, 'SVG drawing']].flatMap(([many, what]) => (many ? [countNoun(Number(many), String(what))] : [])).join(' and ')}. Your words${texts.length ? `, what stands in ${texts.map(({ from }) => oneLine(basename(from))).join(', ')},` : ''} and small pictures of ${photos.length === 1 ? 'it' : 'them'} and of what is made go to ${to}. ${cost}`, asked, terminal, told).catch(leave);
 
   const late = AbortSignal.timeout(RUN_MS), pathOf = ({ path }: { readonly path: string }): string => path, folder = join(out, HIDDEN, 'python'), bind = (names: readonly string[]): void => { bindFolder(folder, resolve(here, asked.given), out, names); }, from = Date.now();
   bind([]);
