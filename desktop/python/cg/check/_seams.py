@@ -12,8 +12,10 @@ TIMES, LEAST, SHARE, PLAIN_TIMES, PLAIN_LEAST = 2, 1.5, 0.3, 4, 2.5
 """An edge shows where over such a share of the rim the step is so many times that, and never below so many steps of 100 from black to white; or where on the whole it is plainly more."""
 PIECES, PIECE, HOP, APART = 240, 36, 6, 9
 """Pieces of so many cells, in a place that is so many cells long; the next one begins `HOP` farther, on the ground twice that, and another place begins `APART` away."""
-ALIKE, AS_GROUND, HALF_WAY, VISIBLE = 0.8, 99, 0.4, 1.5
-"""Two are one from such a likeness on, and only where so many of a hundred pieces of the ground are less alike. A line is like itself at any step along it, so half way the likeness has to be gone. Nobody sees a pattern weaker than `VISIBLE` of 255."""
+ALIKE, HALF_WAY, VISIBLE = 0.8, 0.4, 1.5
+"""Two are one from such a likeness on, and only where no two pieces of the ground are as alike. A line is like itself at any step along it, so half way the likeness has to be gone. Nobody sees a pattern weaker than `VISIBLE` of 255."""
+CHANCE = 8
+"""The likeness has to be so many standard errors from chance (Fisher's), by the number of separate marks in a piece. Soft waves have few of them, and so has a plain piece with an edge in its corner: among thousands of pairs some of those are alike."""
 STANDS_OUT = 1.15
 """A piece with so many times the pattern of the ground catches the eye where it lies twice; of a weaker one three have to lie in a row, for a fill takes its ground from somewhere."""
 MANY, ONE_STEP, MOSTLY = 3, 2, 0.3
@@ -167,13 +169,17 @@ def repeated(img, cover):
     def over(plane):
         return cv2.boxFilter(plane, -1, (n, n), anchor=(0, 0), borderType=cv2.BORDER_CONSTANT)[:high - n + 1, :wide - n + 1]
     inside, strong = over((held > 0.5).astype(np.float32)), np.sqrt(over(fine * fine))
+    squares = fine.astype(np.float64) ** 2
+    slopes = sum(np.gradient(fine.astype(np.float64), axis=axis) ** 2 for axis in (0, 1)) / 2
+    # As many as there is room for, by how far the light runs until it is another one; fewer where the pattern stands in one corner.
+    marks = 3 * n * n * over(squares) * over(slopes) / np.maximum(2 * np.pi * over(squares * squares), 1e-9)
     if not (inside < 0.02).any():
         return None
     usual = float(np.median(strong[inside < 0.02]))
     least = max(VISIBLE, 0.7 * usual)
 
     def read(is_own):
-        """Of each piece the likeness and the step to the place where it lies again best; those too weak to see are left out."""
+        """Of each piece the likeness and the step to the place where it lies again best; those too weak to see are left out, and of the filling those that are alike by chance."""
         hop = HOP if is_own else 2 * HOP
         ys, xs = np.nonzero((inside > 0.9 if is_own else inside < 0.02)[::hop, ::hop])
         out = []
@@ -189,13 +195,15 @@ def repeated(img, cover):
                 at = np.unravel_index(np.where(ok, like, -1).argmax(), like.shape)
                 by = np.array([at[0] + t - y, at[1] + l - x])
                 third = max((float(like[tuple(spot)]) for spot in ([y - t, x - l] - by, [y - t, x - l] + 2 * by) if (spot >= 0).all() and (spot < like.shape).all()), default=0.0)
-                out.append((min(float(like[at]), third) if is_own and strong[y, x] < STANDS_OUT * usual else float(like[at]), *(int(one) for one in by), int(y), int(x)))
+                much = min(float(like[at]), third) if is_own and strong[y, x] < STANDS_OUT * usual else float(like[at])
+                few = min(marks[y, x], marks[y + by[0], x + by[1]])
+                if not is_own or np.arctanh(np.clip(much, 0, 0.9999)) * np.sqrt(max(few - 3, 0)) > CHANCE:
+                    out.append((much, *(int(one) for one in by), int(y), int(x)))
         return out
     own = read(True)
     if len(own) < MANY or max(own)[0] <= ALIKE:
         return None
-    ground = [one[0] for one in read(False)]
-    above = max(ALIKE, float(np.percentile(ground, AS_GROUND)) if ground else 0)
+    above = max([ALIKE, *(one[0] for one in read(False))])
     alike = np.array([one for one in own if one[0] > above], np.float64).reshape(-1, 5)
     # Forwards from the one is backwards from the other.
     steps = np.where((alike[:, 1:2] < 0) | (alike[:, 1:2] == 0) & (alike[:, 2:3] < 0), -alike[:, 1:3], alike[:, 1:3])

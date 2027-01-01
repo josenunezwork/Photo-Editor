@@ -73,6 +73,13 @@ class Ground(unittest.TestCase):
                 whys = [one.why for one in check.fill(standing(cloth, THING), made, THING).faults]
                 self.assertEqual(any('nothing on the ground around it is as sharp' in why for why in whys), shows, whys)
 
+    def test_soft_waves_are_alike_by_chance_and_nothing_lies_there_twice(self):
+        for seed, across, down in ((1, 30, 6), (2, 30, 6), (2, 8, 8), (5, 18, 4), (7, 12, 5), (7, 18, 4)):
+            waves = cv2.GaussianBlur(np.random.default_rng(seed).normal(0, 1, (HIGH, WIDE)), (0, 0), sigmaX=across, sigmaY=down)
+            ground = colored(150 + 8 * waves / waves.std() + grain(1, 1.0))
+            with self.subTest(waves=seed, as_long=across):
+                self.assertNotIn('again', [one.kind for one in check.fill(standing(ground, DISC), ground, DISC).faults])
+
     def test_a_few_rows_break_no_look_and_of_many_rims_only_some_are_looked_at_closely(self):
         for high, wide in ((1, 300), (300, 3), (18, 24)):
             place = np.zeros((high, wide), np.float32)
