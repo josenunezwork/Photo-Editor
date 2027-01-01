@@ -8,11 +8,10 @@
  * a verdict file is {"way/job/step": "right" | "nearly" | "wrong"}. To compare with a start on Sonnet, run the same jobs under another name with --start sonnet.
  */
 import { spawn } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import type { LadderRecord } from './ladder';
-import { trialSums, trialTable, type TrialRun, type Verdict } from './ladderTable';
+import { readTrials, trialSums, trialTable } from './ladderTable';
 
 interface Job { readonly id: string; readonly in: string; readonly words: string }
 const START = resolve(import.meta.dirname, '../ask/start.mjs'), OF_RUN = join('out', '.ask', 'python', 'ladder.json');
@@ -31,10 +30,9 @@ async function run([jobs = '', folder = '', way = '', atOnce = '1', ...rest]: re
   await Promise.all(Array.from({ length: Number(atOnce) }, async () => { for (let job = waiting.shift(); job; job = waiting.shift()) { const at = resolve(folder, way, job.id); mkdirSync(at, { recursive: true }); await carried(job, at, flags); } }));
 }
 function table([folder = '', verdicts]: readonly string[]): void {
-  const inside = (at: string): string[] => readdirSync(at, { withFileTypes: true }).filter((one) => one.isDirectory()).map(({ name }) => name).sort(), missing: string[] = [];
-  const runs = inside(folder).flatMap((arm) => inside(join(folder, arm)).flatMap((wish): TrialRun[] => { const path = join(folder, arm, wish, OF_RUN); if (existsSync(path)) return [{ arm, wish, record: jsonAt(path) as LadderRecord }]; missing.push(`${arm}/${wish}`); return []; }));
-  const judged = verdicts ? jsonAt(verdicts) as Record<string, Verdict> : {};
+  const { broken, missing, runs } = readTrials(folder, OF_RUN), judged = verdicts ? jsonAt(verdicts) as Record<string, unknown> : {};
   console.log(trialTable(runs, judged));
+  if (broken.length) console.log(`\nCannot be read, and in no number above: ${broken.join(', ')}`);
   if (missing.length) console.log(`\nWithout a record, and in no number above: ${missing.join(', ')}`);
   for (const { files, key } of trialSums(runs, judged).unjudged) { const [arm, wish] = key.split('/') as [string, string]; console.log(`${key}: ${files.map((file) => join(folder, arm, wish, 'out/.ask/python', file)).join(', ')}`); }
 }
