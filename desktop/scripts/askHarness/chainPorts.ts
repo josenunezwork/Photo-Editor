@@ -74,7 +74,7 @@ export function talkClaude({ asker, desk, effort, env, purse }: Omit<AskOptions,
 }
 
 /** Without a key and without another sign-in. */
-const plainEnv = (): NodeJS.ProcessEnv => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|KEY|TOKEN|SECRET/u.test(name))), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' });
+const plainEnv = (): NodeJS.ProcessEnv => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|EMAIL|KEY|TOKEN|SECRET/u.test(name))), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' });
 /** The command tells the model in which folder it runs, and sends along what the person's Claude has noted for the project there. So it runs where there is nothing and whose name says nothing. */
 const NOWHERE = existsSync('/var/empty') ? '/var/empty' : tmpdir();
 /** One question over the signed-in `claude` command, words and pictures in the order they are said. No key and no other sign-in goes along. */
