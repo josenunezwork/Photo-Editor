@@ -43,7 +43,7 @@ function Surround({ className, inner, outer, place, style }: {
   return <div className={`absolute ${className ?? ''}`} style={{ ...style, ...place(outer), clipPath: hole }} />;
 }
 
-/** The new bounds on the photo itself: what is added shows its fill, what is cut goes dark. */
+/** The new bounds on the photo itself: what is added shows its fill, what is cut sinks into the ground round the photo. */
 export function FrameOnPhoto({ cuts, fill, frame, photo }: {
   cuts: boolean;
   /** The color of added canvas; absent, it shows as see-through. */

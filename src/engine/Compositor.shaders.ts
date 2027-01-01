@@ -298,6 +298,7 @@ uniform int uPixelsMeet;
 // 1 when uAccumulator holds a premultiplied linear-light pyramid level; 0 on the exact base texture.
 uniform int uAccumulatorPremul;
 uniform vec3 uBackdropSrgb;
+uniform vec2 uCheckerSrgb;
 uniform sampler2D uInspectMask;
 uniform int uMaskView;
 uniform vec3 uMaskTint;
@@ -423,7 +424,7 @@ void main() {
   if (uMaskView == 1 || uMaskView == 2) {
     float coverage = inspectedCoverage(imagePx);
     if (uMaskView == 1) { outColor = vec4(vec3(coverage), 1.0); return; }
-    vec3 checkerLinear = srgb_to_linear(checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio));
+    vec3 checkerLinear = srgb_to_linear(checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio, uCheckerSrgb));
     vec3 display = linear_to_srgb(mix(checkerLinear, clamp(linearColor.rgb, 0.0, 1.0), clamp(linearColor.a, 0.0, 1.0)));
     outColor = vec4(mix(display, uMaskTint, (1.0 - coverage) * 0.5), 1.0);
     return;
@@ -444,7 +445,7 @@ void main() {
       display = srgb * uChannelMask;
     }
   } else {
-    vec3 checkerSrgb = checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio);
+    vec3 checkerSrgb = checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio, uCheckerSrgb);
     vec3 checkerLinear = srgb_to_linear(checkerSrgb);
     vec3 compositedLinear = mix(checkerLinear, clamp(linearColor.rgb, 0.0, 1.0), clamp(linearColor.a, 0.0, 1.0));
     display = linear_to_srgb(compositedLinear);
@@ -465,7 +466,7 @@ void main() {
     if (uZoom >= 1.0) reach = vec2(0.0);
     float coverage = 0.25 * (texture(uInspectMask, (at + reach) / uMaskSize).r + texture(uInspectMask, (at - reach) / uMaskSize).r
       + texture(uInspectMask, (at + vec2(reach.x, -reach.y)) / uMaskSize).r + texture(uInspectMask, (at + vec2(-reach.x, reach.y)) / uMaskSize).r);
-    vec3 behind = uMaskView == 4 ? uMaskTint : srgb_to_linear(checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio));
+    vec3 behind = uMaskView == 4 ? uMaskTint : srgb_to_linear(checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio, uCheckerSrgb));
     outColor = vec4(linear_to_srgb(mix(behind, srgb_to_linear(display), mix(0.22, 1.0, coverage))), 1.0);
     return;
   }

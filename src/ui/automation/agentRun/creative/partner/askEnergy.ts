@@ -8,8 +8,8 @@ import type { GeneralImagePhotoWorkStep } from '@/ui/automation/agentRun/general
  * shows in words, so the light can never claim more than the words beside it.
  */
 
-/** The canvas surround is dark in both appearances, so a whole photo's light is always judged against it. */
-export const ASK_ENERGY_SURROUND_LUMINANCE = 0.03;
+/** About the luminance of the ground round the photo (`--bg-canvas`), which a whole photo's light is judged against. */
+const GROUND_LUMINANCE = { dark: 0.03, light: 0.55 } as const;
 
 /** What `--energy-veil` (60% black), the casing that travels with an area light, leaves of the photo under it. Keep the two in step. */
 export const ASK_ENERGY_AREA_VEIL = 0.4;
@@ -116,7 +116,7 @@ type Frame = Readonly<{ left: string; top: string; width: string; height: string
  */
 export function askEnergyTints(source: Rgba | null, area: boolean): EnergyTints | null {
   if (!source) return null;
-  return energyTints(energySampleBase64Rgba(source), area ? { veil: ASK_ENERGY_AREA_VEIL } : { backdrop: ASK_ENERGY_SURROUND_LUMINANCE });
+  return energyTints(energySampleBase64Rgba(source), area ? { veil: ASK_ENERGY_AREA_VEIL } : { backdrop: GROUND_LUMINANCE[document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'] });
 }
 
 /**

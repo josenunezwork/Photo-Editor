@@ -2504,7 +2504,7 @@ function BrushTipPicker({
               </span>
             ) : (
               <>
-                <span className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas"><BrushTipThumbnail dataUrl={activeStored?.dataUrl} size="h-4 w-4" /></span>
+                <span className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-sm bg-[var(--brush-ground-dark)]"><BrushTipThumbnail dataUrl={activeStored?.dataUrl} size="h-4 w-4" /></span>
                 <span className="min-w-0 flex-1 truncate text-left">{activeName}</span>
               </>
             )}
@@ -2534,7 +2534,7 @@ function BrushTipPicker({
                     <button aria-label={name} aria-pressed={active} className={clsx('focus-ring flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1 text-left text-[12px]', active ? 'text-primary' : 'text-secondary')} onClick={() => pickTip(round ? null : id)} ref={round ? roundTipRef : undefined} type="button">
                       {round || tip
                         ? <BrushDabPreview {...look} diameter={options.brushSize * zoom} edge={44} />
-                        : <span className="grid h-11 w-11 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored?.dataUrl} /></span>}
+                        : <span className="grid h-11 w-11 shrink-0 place-items-center rounded bg-[var(--brush-ground-dark)]"><BrushTipThumbnail dataUrl={stored?.dataUrl} /></span>}
                       <span className="min-w-0 flex-1 truncate">{name}</span>
                       {active ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /> : null}
                       {round || tip ? <BrushStrokePreview {...look} diameter={22} height={44} width={stored ? 128 : 160} /> : null}

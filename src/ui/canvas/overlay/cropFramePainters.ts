@@ -6,6 +6,7 @@
 import type { CropOverlay } from '@/tools/cropSession';
 import type { RectShape } from '@/model/Selection';
 import { clampRectToDocument, rectHasArea, type LocalPoint, type RectDragKind } from '@/ui/canvas/geometry/rectTransform';
+import { readCanvasInk } from './canvasInk';
 import { crisp } from './markPainters';
 import type { OverlayPaintFrame } from './overlayPaintFrame';
 
@@ -25,8 +26,12 @@ const GRIP_WIDTH = { rest: 3, hover: 7, held: 9 } as const;
 /** Below this side length the middle grips would touch the corner ones, so only the corners are drawn. */
 const MIDDLE_GRIP_MIN_SIDE = 72;
 
-/** What the crop drops: dark at rest so the result reads as finished, lighter in a drag so it can be recovered by eye. */
+/**
+ * What the crop drops sinks into the ground round the photo, dark or light with the appearance: deep at rest so the result
+ * reads as finished, thinner in a drag so it can be recovered by eye.
+ */
 function cropShadeFill(dragging: boolean): string {
+  if (readCanvasInk().light) return dragging ? 'rgba(196,196,196,0.56)' : 'rgba(196,196,196,0.8)';
   return dragging ? 'rgba(0,0,0,0.42)' : 'rgba(0,0,0,0.62)';
 }
 

@@ -169,7 +169,7 @@ import {
   replaceImageFragmentShader,
   resampleFragmentShader,
 } from './Compositor.shaders';
-import { fullscreenVertexShader } from './shaders/common';
+import { CHECKER_ON_DARK, fullscreenVertexShader, type CheckerGreys } from './shaders/common';
 import {
   blitLazyBackupTileRuns,
   createLazyBackupEntry,
@@ -540,6 +540,7 @@ export class Compositor {
   lastResidentCheckpointStats: IncrementalCheckpointStats | null = null;
   // sRGB backdrop for the area around the document; theme-driven (see setBackdrop).
   private backdrop: readonly [number, number, number] = [0.094, 0.094, 0.094];
+  private checker: CheckerGreys = CHECKER_ON_DARK;
 
   constructor(canvas: HTMLCanvasElement | OffscreenCanvas, sharedProgramCache?: ProgramCache) {
     this.canvas = canvas;
@@ -1292,7 +1293,7 @@ export class Compositor {
     this.askDraftModelCache = { source: document, window, preview };
 
     const child = this.askDraftRenderer ??= new Compositor(this.canvas, this.ops.programCache);
-    child.setBackdrop(this.backdrop);
+    child.setBackdrop(this.backdrop, this.checker);
     child.setChannelView(this.channelView);
     child.setChannelTarget(this.channelTarget);
     child.setQuickMaskView(this.quickMaskView);
@@ -1497,7 +1498,7 @@ export class Compositor {
     this.askDraftModelCache = null;
 
     const child = this.askDraftRenderer ??= new Compositor(this.canvas, this.ops.programCache);
-    child.setBackdrop(this.backdrop);
+    child.setBackdrop(this.backdrop, this.checker);
     child.setChannelView(this.channelView);
     child.setChannelTarget(this.channelTarget);
     child.setQuickMaskView(this.quickMaskView);
@@ -2299,7 +2300,7 @@ export class Compositor {
       child.releaseBorrowedDocument();
       this.thumbnailSamplerInUse = false;
     };
-    child.setBackdrop(this.backdrop);
+    child.setBackdrop(this.backdrop, this.checker);
     child.setChannelView(ALL_CHANNELS_VISIBLE);
 
     try {
@@ -2940,18 +2941,15 @@ export class Compositor {
     return { keys, reach: entries.map((entry) => entryReach(entry, document, sources)) };
   }
 
-  /** Set the sRGB backdrop color drawn around the document (theme-aware). */
-  setBackdrop(color: readonly [number, number, number]): void {
-    if (
-      this.backdrop[0] !== color[0]
-      || this.backdrop[1] !== color[1]
-      || this.backdrop[2] !== color[2]
-    ) {
+  /** Set the sRGB color drawn around the document, and the greys of its transparency squares (theme-aware). */
+  setBackdrop(color: readonly [number, number, number], checker: CheckerGreys = CHECKER_ON_DARK): void {
+    if (color.some((channel, i) => channel !== this.backdrop[i]) || checker.some((grey, i) => grey !== this.checker[i])) {
       this.backdropGeneration += 1;
       this.invalidateComparisonCapture();
     }
 
     this.backdrop = color;
+    this.checker = checker;
   }
 
   /**
@@ -3077,6 +3075,7 @@ export class Compositor {
       this.presentProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
       this.presentProgram.setUniform('uFootprint', [sampledTexture.width / (document.width * screenPixels), sampledTexture.height / (document.height * screenPixels)]);
       this.presentProgram.setUniform('uBackdropSrgb', this.backdrop);
+      this.presentProgram.setUniform('uCheckerSrgb', this.checker);
       this.presentProgram.setUniform('uMaskView', { kind: 'int', value: maskViewMode });
       if (maskViewMode > 1) this.presentProgram.setUniform('uMaskTint', [this.maskTint[0] / 255, this.maskTint[1] / 255, this.maskTint[2] / 255]);
       if (mend && mendMask) {

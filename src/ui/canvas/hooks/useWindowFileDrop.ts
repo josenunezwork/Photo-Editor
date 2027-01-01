@@ -30,10 +30,12 @@ export function useWindowFileDrop(onDrop: (event: DragEvent) => void): WindowFil
     };
     const over = (event: DragEvent) => {
       if (!hasFiles(event)) return;
-      event.preventDefault();
+      const ownDrag = isDraggingFileOut();
+      // Before preventDefault: a drag that a panel already prevented shows no hint here.
+      if (!ownDrag) show(event);
       // Prevented and refused: left alone, a dropped file would replace the page.
-      if (isDraggingFileOut()) { if (event.dataTransfer) event.dataTransfer.dropEffect = 'none'; return; }
-      show(event);
+      event.preventDefault();
+      if (ownDrag && event.dataTransfer) event.dataTransfer.dropEffect = 'none';
     };
     const leave = () => {
       depth = Math.max(0, depth - 1);

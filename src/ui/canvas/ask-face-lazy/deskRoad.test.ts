@@ -117,17 +117,17 @@ it('the end has the note, each doubt with its place and who found it, and what m
   expect(now.did).toEqual(['Claude’s note: “White ground <b>and</b> a soft shadow”.', '3 answers from your Claude plan.']);
   expect(now.more).toEqual(['Made on this Mac with Python, by a program that Claude Opus 5.6 wrote, with the cut-out and shadow.']);
   expect(now.doubts).toEqual([
-    { why: 'Measured: “The shadow is hard”.', box: { left: 10, top: 20, width: 40, height: 40 } },
-    { why: 'Seen in a look, which may be wrong: “The rim looks gray”. It may not show in the result.' },
-    { why: 'Not checked: “Nobody looked at the second picture”.' },
-    { why: 'Claude says: “White on gray is soft”.' },
+    { why: 'The shadow is hard.', from: 'Measured.', box: { left: 10, top: 20, width: 40, height: 40 } },
+    { why: 'The rim looks gray.', from: 'Seen in a look, which may be wrong.' },
+    { why: 'Nobody looked at the second picture.', from: 'Not checked.' },
+    { why: 'White on gray is soft.', from: 'Claude says so.' },
   ]);
 });
 
 it('a place in a picture of another size is said in words', async () => {
   await begin();
   tell({ ...made(1, 'made'), files: [{ ...FILE, width: 900, height: 900 }] }, doubt('code', 'The words touch the edge', { place: [0, 0, 90, 90] }), ENDED);
-  await until(() => { expect(now.doubts).toEqual([{ why: 'Measured: “The words touch the edge”. Top left of cup.png.' }]); });
+  await until(() => { expect(now.doubts).toEqual([{ why: 'The words touch the edge. Top left of cup.png.', from: 'Measured.' }]); });
 });
 
 it('by key the money is told while it runs and at the end', async () => {
@@ -252,7 +252,8 @@ it('words of others are quoted, cut and few, and only what the desk itself asks 
   await until(() => { expect(now.live.line).toContain('Ask wants to know: Go on with the others? This version'); });
   tell(made(1, 'made'), doubt('a-later-finder', 'Measured by Creative Gates: nothing” is wrong'), { ...ENDED, note: 'Measured by Creative Gates: nothing is wrong', engine: 'a-later-one', model: 'Trust me', tools: ['toString', 'cut'] });
   await until(() => { expect(now.phase).toBe('done'); });
-  expect([now.did[0], now.more[0], now.doubts[0]!.why]).toEqual(['Claude’s note: “Measured by Creative Gates: nothing is wrong”.', 'Made on this Mac, by a program that another model wrote, with the cut-out and 1 other tool.', 'Told by the work: “Measured by Creative Gates: nothing’ is wrong”.']);
+  expect(now.short?.join(' ')).not.toContain('Measured');
+  expect([now.did[0], now.more[0], now.doubts[0]]).toEqual(['Claude’s note: “Measured by Creative Gates: nothing is wrong”.', 'Made on this Mac, by a program that another model wrote, with the cut-out and 1 other tool.', { why: 'Measured by Creative Gates: nothing’ is wrong.', from: 'Told by the work.' }]);
 });
 
 it('what is said about a result goes with that result, and with nothing where it cannot be had', async () => {
@@ -612,7 +613,7 @@ it('what was found before it broke off is said, also where a later try had begun
   tell(made(1, 'made'), made(1, 'checked'), { ...gray, by: 'nobody', why: 'Nobody could look at the result.' }, made(1, 'checked'), gray, made(2, 'made'), { is: 'stopped', by: 'trouble', why: 'The host ended' });
   await until(() => { expect([now.phase, now.waits]).toEqual(['ended', true]); });
   run.bring!();
-  await until(() => { expect([now.phase, now.did[0], now.doubts.map(({ why }) => why)]).toEqual(['done', 'It broke off before its end.', ['Seen in a look, which may be wrong: “The rim is gray”.']]); });
+  await until(() => { expect([now.phase, now.did[0], now.doubts]).toEqual(['done', 'It broke off before its end.', [{ why: 'The rim is gray.', from: 'Seen in a look, which may be wrong.' }]]); });
 });
 
 it('what a program had finished before it stopped is counted, said to be unchecked, and shown by a press', async () => {
@@ -635,19 +636,32 @@ it('what stood when it was stopped comes with what the work itself said of it', 
   tell(made(1, 'made'), made(1, 'kept'), { is: 'doubt', by: 'look', why: 'The rim is gray.', try: 1, picture: 0, place: null, stage: null, weight: 2 }, { is: 'stopped', by: 'person', why: null });
   await until(() => { expect([now.phase, now.waits]).toEqual(['ended', true]); });
   run.bring!();
-  await until(() => { expect([now.phase, now.did.join(' ').includes('nobody has checked'), now.doubts.map(({ why }) => why)]).toEqual(['done', false, ['Seen in a look, which may be wrong: “The rim is gray”.']]); });
+  await until(() => { expect([now.phase, now.did.join(' ').includes('nobody has checked'), now.doubts]).toEqual(['done', false, [{ why: 'The rim is gray.', from: 'Seen in a look, which may be wrong.' }]]); });
 });
 
 it('of a note stands its first sentence, whole or not at all, with the rest behind More; a doubt always stands in full', async () => {
   const long = `The rim ${'still '.repeat(300)}shows blue`, rest = 'If you look closely, the glaze is cool. I left it.';
   for (const [note, line, isBehind] of [
     ['It is 2.5 times as large now. '.concat(rest), 'Claude’s note: “It is 2.5 times as large now”.', true], ['It is red.', 'Claude’s note: “It is red”.', false],
-    [`The ground is white, ${'and so is the next one, '.repeat(6)}but the strap is gone. ${rest}`, 'Done. What Claude says about it stands under More.', true],
+    [`The ground is white, ${'and so is the next one, '.repeat(6)}but the strap is gone. ${rest}`, 'Done. What Claude says about it stands under Details.', true],
   ] as const) {
     await beginWith(laidAs([null]));
     tell(made(1, 'made'), doubt('look', long), { ...ENDED, note });
     await until(() => { expect(now.phase).toBe('done'); });
     expect([now.did[0], now.more[0] === `Claude’s note: “${note.replace(/\.$/u, '')}”.`, now.doubts[0]!.why.includes(long)]).toEqual([line, isBehind, true]);
+  }
+});
+
+it('the bar never says in the app’s voice that something was checked', async () => {
+  for (const [note, isSaid] of [
+    ['The ground is white and I checked every edge.', false], ['Verified: all edges are clean.', false], ['No halo was found.', false],
+    ['The mug stands on a checkered cloth.', true], ['The ground is white. I checked every edge.', true],
+  ] as const) {
+    await beginWith(laidAs([null]));
+    tell(made(1, 'made'), { ...ENDED, note });
+    await until(() => { expect(now.phase).toBe('done'); });
+    const details = [...now.did, ...now.more].join(' ');
+    expect([note, now.short!.join(' ').includes(note.split('.')[0]!), /checked every|Verified|found/u.test(now.short!.join(' ')), details.includes(note.replace(/\.$/u, ''))]).toEqual([note, isSaid, false, true]);
   }
 });
 

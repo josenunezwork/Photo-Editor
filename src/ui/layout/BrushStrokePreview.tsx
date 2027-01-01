@@ -94,7 +94,7 @@ function drawCoverage(canvas: HTMLCanvasElement | null, width: number, height: n
 
 /** A dark paint is shown on a light ground, everything else on the dark one. */
 function groundClass(ink: string): string {
-  return colorContrastRatio(ink, DARK_GROUND) < 3 ? 'bg-[var(--brush-ground-light)]' : 'bg-canvas';
+  return colorContrastRatio(ink, DARK_GROUND) < 3 ? 'bg-[var(--brush-ground-light)]' : 'bg-[var(--brush-ground-dark)]';
 }
 
 interface PreviewInk {

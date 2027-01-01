@@ -293,9 +293,13 @@ describe('Graphite shared chrome', () => {
   });
 
   it('keeps the WebGL backdrop in sync with the shipped stylesheet', async () => {
-    const { canvasBackdropRgb } = await import('@/lib/platform/appearance');
-    const hex = '#' + canvasBackdropRgb('dark').map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('');
-    expect(hex).toBe(tokenValue(':root', 'bg-canvas'));
+    const { canvasBackdropRgb, canvasCheckerGreys } = await import('@/lib/platform/appearance');
+    const byte = (channel: number): string => Math.round(channel * 255).toString(16).padStart(2, '0');
+    for (const theme of THEMES) {
+      expect('#' + canvasBackdropRgb(theme).map(byte).join('')).toBe(tokenValue(SELECTOR[theme], 'bg-canvas'));
+      expect(canvasCheckerGreys(theme).map((grey) => '#' + byte(grey).repeat(3)))
+        .toEqual(['canvas-checker-dark', 'canvas-checker-light'].map((name) => tokenValue(SELECTOR[theme], name)));
+    }
   });
 });
 
@@ -325,7 +329,7 @@ describe('complete light appearance', () => {
     }
   });
 
-  it('keeps preview messages readable on the dark surround in both appearances', () => {
+  it('keeps preview messages readable on the ground round the photo in both appearances', () => {
     for (const theme of THEMES) {
       expect(contrastRatio(tokenValue(SELECTOR[theme], 'text-on-canvas'), tokenValue(SELECTOR[theme], 'bg-canvas')))
         .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
@@ -339,7 +343,7 @@ describe('complete light appearance', () => {
     }
   });
 
-  it('keeps light chrome neutrally grey and the photo surround darker than chrome', async () => {
+  it('keeps light chrome neutrally grey, and the ground round the photo darker than it and apart from white', () => {
     for (const role of ['bg-canvas', 'bg-app', 'bg-panel', 'bg-panel-raised', 'bg-input', 'bg-hover', 'bg-active', 'border-control', 'text-primary', 'text-secondary', 'text-muted', 'ruler-ink']) {
       const hex = tokenValue(SELECTOR.light, role);
       expect(hex.slice(1, 3), role).toBe(hex.slice(3, 5));
@@ -349,10 +353,11 @@ describe('complete light appearance', () => {
     for (const role of ['border', 'border-strong', 'hairline', 'hairline-fine']) {
       expect(tokenBlock(SELECTOR.light), role).toMatch(new RegExp('--' + role + ': rgba\\(0, 0, 0, 0\\.\\d+\\);'));
     }
-    const { canvasBackdropRgb, relativeLuminance } = await import('@/lib/platform/appearance');
-    expect(relativeLuminance(tokenValue(SELECTOR.light, 'bg-canvas'))).toBeLessThan(0.1);
-    expect('#' + canvasBackdropRgb('light').map(c => Math.round(c * 255).toString(16).padStart(2, '0')).join(''))
-      .toBe(tokenValue(SELECTOR.light, 'bg-canvas'));
+    const ground = tokenValue(SELECTOR.light, 'bg-canvas');
+    expect(contrastRatio('#ffffff', ground), 'a white photo').toBeGreaterThanOrEqual(1.7);
+    for (const chrome of ['bg-app', 'bg-panel']) {
+      expect(contrastRatio(tokenValue(SELECTOR.light, chrome), ground), chrome).toBeGreaterThanOrEqual(1.4);
+    }
   });
 
   for (const theme of THEMES) {

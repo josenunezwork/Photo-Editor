@@ -27,7 +27,7 @@ export interface TryMade { readonly files: readonly string[]; readonly note: str
 export interface TryChecked { readonly files: readonly string[]; readonly doubts: readonly string[]; readonly findings: readonly Finding[]; readonly ownDoubts: readonly string[] }
 
 /** `path`: where the runner keeps it. `name`: as the program calls it. */
-export interface StagePicture { readonly path: string; readonly name: string; readonly stage: number }
+export interface StagePicture { readonly path: string; readonly name: string; readonly stage: number; /** As large as it is in the program; the file is smaller. */ readonly width: number; readonly height: number }
 export interface OneGoAsk {
   readonly wish: string;
   readonly photos: readonly string[];
@@ -257,7 +257,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
       live.push({ stage, isGood: trouble === null, result });
       record.ran.push({ stage: at, title: stage.title, code: stage.code, cell: result.cell, printed: result.printed, why: trouble, ms: result.ms, picture: left?.seen?.file ?? null, look, views: result.views.map(({ file }) => file) });
       if (result.goals) record.goals = result.goals;
-      if (trouble === null && left?.seen && !left.seen.isMask) onLeft({ path: join(folder, 'views', left.seen.file), name: left.seen.name, stage: at });
+      if (trouble === null && left?.seen && !left.seen.isMask) onLeft({ path: join(folder, 'views', left.seen.file), name: left.seen.name, stage: at, width: left.seen.width, height: left.seen.height });
       await save();
       if (trouble !== null) {
         const printed = result.printed.trim() ? `It printed:\n${result.printed.slice(-1500)}\n\n` : '';

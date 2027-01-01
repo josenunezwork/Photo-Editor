@@ -189,12 +189,12 @@ export function PrintSheetStage({
               {showMargin ? <GuideRect dash="3 3" dataAttr="margin" rect={{ x: page.trimBox.x + page.printerMarginMm, y: page.trimBox.y + page.printerMarginMm, w: page.trimBox.w - page.printerMarginMm * 2, h: page.trimBox.h - page.printerMarginMm * 2 }} stroke="rgba(28, 28, 30, 0.28)" /> : null}
               {showBleed ? (plan.isEdgeToEdgeBleedSheet ? (
                 <>
-                  <GuideRect dash="2 2" dataAttr="bleed" opacity={0.85} rect={page.bleedBox} stroke="var(--ask-action)" />
+                  <GuideRect dash="2 2" dataAttr="bleed" opacity={0.85} rect={page.bleedBox} stroke="var(--ask)" />
                   <GuideRect dash="4 2" dataAttr="trim" rect={page.trimBox} stroke="rgba(28, 28, 30, 0.72)" />
                 </>
               ) : page.cells.map((cell) => (
                 <g key={`gd-${cell.cellId}`}>
-                  {cell.bleedRect.w > cell.trimRect.w + 0.05 ? <GuideRect dash="2 2" dataAttr="bleed" opacity={0.85} rect={cell.bleedRect} stroke="var(--ask-action)" /> : null}
+                  {cell.bleedRect.w > cell.trimRect.w + 0.05 ? <GuideRect dash="2 2" dataAttr="bleed" opacity={0.85} rect={cell.bleedRect} stroke="var(--ask)" /> : null}
                   <GuideRect dash="3 2" dataAttr="trim" rect={cell.trimRect} stroke="rgba(28, 28, 30, 0.68)" />
                 </g>
               ))) : null}
@@ -210,7 +210,7 @@ export function PrintSheetStage({
           {showBleed ? (
             <>
               <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block w-2.5 border-t border-dashed border-on-canvas" />{COPY.trimLegend}</span>
-              <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block w-2.5 border-t border-dashed" style={{ borderColor: 'var(--ask-action)' }} />{COPY.bleedLegend}</span>
+              <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="inline-block w-2.5 border-t border-dashed" style={{ borderColor: 'var(--ask)' }} />{COPY.bleedLegend}</span>
             </>
           ) : null}
         </div>
