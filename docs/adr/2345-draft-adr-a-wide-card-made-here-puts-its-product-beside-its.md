@@ -1,4 +1,4 @@
-# Draft ADR: A wide card made here puts its product beside its words
+# ADR 2345 — Draft ADR: A wide card made here puts its product beside its words
 
 - Status: accepted
 - Date: 2027-01-01

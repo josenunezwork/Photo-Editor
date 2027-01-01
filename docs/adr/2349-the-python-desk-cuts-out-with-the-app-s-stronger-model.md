@@ -1,4 +1,4 @@
-# ADR draft — The Python desk cuts out with the app's stronger model, settles by code what only one of two models saw, and says what it was made without
+# ADR 2349 — The Python desk cuts out with the app's stronger model, settles by code what only one of two models saw, and says what it was made without
 
 Decided by the lead, 31 December 2026 and 1 January 2027; which piece belongs to a thing, what the colors may open and how long a model is waited for was decided by the lane that built it.
 It adds to [the desk's tools](2315-a-program-at-the-python-desk-may-call-the-app-s-tools-for.md) and to [the fill of the desk](2323-the-python-desk-clears-a-thing-off-uneven-ground-as-the-app.md), and uses the cut-out of Ask (`src/lib/automation/cutTool`).

@@ -1,4 +1,4 @@
-# A Gleam Is No Thing, and a Search That Broke Off Says So
+# ADR 2348 — A Gleam Is No Thing, and a Search That Broke Off Says So
 
 - Status: accepted
 - Decided by: the builder of this change, on an order to make `find` right in all cases

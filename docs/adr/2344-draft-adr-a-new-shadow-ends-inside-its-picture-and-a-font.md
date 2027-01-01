@@ -1,4 +1,4 @@
-# Draft ADR: A new shadow ends inside its picture, and a font keeps the baseline
+# ADR 2344 — Draft ADR: A new shadow ends inside its picture, and a font keeps the baseline
 
 - Status: accepted
 - Date: 2027-01-01

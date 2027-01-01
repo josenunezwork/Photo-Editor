@@ -1,4 +1,4 @@
-# A new color adds a gleam as light, and the photo settles the edge
+# ADR 2347 — A new color adds a gleam as light, and the photo settles the edge
 
 Status: proposed (1 January 2027)
 
