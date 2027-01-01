@@ -18,10 +18,10 @@ of its wrong results would go out as done. So the ladder comes with the numbers 
 - **A question goes to the person**, once, and to no other model. The run ends there.
 - **The next model is given** the wish and the photos as ever, and the best result from below and the last try: of each the program, the picture it made, small, and each thing that was wrong with its place. So a step that made nothing takes
   nothing from the one after it. It may keep, change or drop all of it, and is told that whoever looked can be mistaken. What the slow tools gave is kept for all steps together.
-- **Handed over is the best result of all steps, not the last.** The order stands in `desktop/scripts/pydesk/worseResult.ts`, with its reason, and is the one in which a person would send results back. Worst is one where nothing is there:
-  an empty picture, or the photo as it was. Then comes what code is certain of, weighed by how much of the thing is gone or wrong, where the check counts that and it is a tenth or more. Then the number of faults that one sees at a normal look: each doubt for which
-  the look would send it back, and each other fault of code, such as a small hole or another size; a result that nobody saw counts as one. Light doubts do not count. Of two that are equal the later one stands. `ladder.json` says whose result it is, and the person is told what
-  came of the steps after it.
+- **Handed over is the best result of all steps, not the last.** Code decides only what it is sure of: a result with nothing in it, or the photo as it was, never stands while there is another. A result that nothing speaks against
+  stands. Where all that are left are doubted, a look takes the better one: it is shown the wish, the photos, both results whole and enlarged, and what code counted, such as how much of the thing is gone. It is asked twice, each result
+  first once, and the largest model that gave an answer in this run is asked. Where it sees no difference, or the two answers do not agree, or nobody can answer, the later result stands; in the last two cases the person is told so.
+  There are at most two such comparisons, from the last step down, and none where the last step ended well. `ladder.json` says whose result it is and how it was chosen: as the only one, because it passed, by code, by a look, or as the later.
 - **`--looker haiku` or `--looker sonnet`** names who looks at the results of every step; Sonnet, where nobody says. The look is a question of its own. It is given neither the note of the program nor any other word its
   writer said about the result.
 - **`ladder.json`** lies beside the folders of the steps: for each step the model, seconds, answers, cents, what the plan's answers would have cost by key, crashes, how it ended, its files, what it asked, and why it went up.
@@ -29,7 +29,7 @@ of its wrong results would go out as done. So the ladder comes with the numbers 
 
 **What still may not happen.**
 - No model takes the place of another whose way is gone. The run ends there, hands over what was made as a result in doubt, and says which model could not be asked and why.
-- All steps together cost no more than was said before the one yes: there is one purse.
+- All steps together, and the looks that compare, cost no more than was said before the one yes: there is one purse. A comparison needs two results, so Sonnet or Opus answers it, over the plan.
 - Nothing is sent before that yes, the question about easy or hard included.
 - Nothing is called done that nobody could look at. That nobody could is no reason to go up: the next result would not be seen either.
 - What a step made is not lost when a later one makes nothing, makes something worse, breaks off, or is still at work when the 20 minutes of the run are over. The person gets it, with what speaks against it, and the step that was cut off stands
@@ -43,16 +43,18 @@ of its wrong results would go out as done. So the ladder comes with the numbers 
   (a shadow that did not touch the thing, a shadow that was gone), and none to Opus. All six were usable at the end, by one pair of eyes that knew who had made them; two of the four by Haiku only nearly right (a light ground driven to its
   limit, bands one level high in added ground). Together 0.9 cents at the relay. 60 to 834 seconds each, on a computer that was overloaded: no measure of speed.
 - **Two more for real after the mends**, one of each way: one of the six wishes went from Haiku by Sonnet to Opus in 140 seconds and came out right; one began on Sonnet and ended there in 38 seconds, right.
+- **The look at both, for real**, on five pairs whose better one was known to the one who made them, in three of them the earlier result and in two the later: Opus took it five times, Sonnet four. That shows that it works, and no rate. One comparison took
+  5 to 11 seconds and no money; by key its two answers would have cost about 9 cents with Sonnet and 17 with Opus. A climb on which nothing ends well has at most two of them.
 
 **Known and left open.**
 - Whether the ladder is better than a start on Sonnet. That is for the measure it was built for.
 - A look counts what strikes one first even where it calls it small. That was measured for Haiku as the looker, not for Sonnet. It was left as it is: in the one real case the small doubt was right, for the shadow lay beneath
   the mug without touching its foot. To count such doubts for Haiku alone would have let that picture out as done.
 - A tool that is not sure of its own work sends a result of Haiku up although nobody knows whether it shows. The table counts each reason, so that this can be seen.
-- Between two results that are equally bad by our checks nobody looks; the later one is taken. `goTwice` (`twoTries.ts`, on a branch of its own) has a look that lays two results side by side. It does not serve here as it is: it makes both tries
-  itself, keeps its chooser to itself, and asks Opus twice more. It was measured on pairs of one model, not on a small one's beside a large one's.
+- The look at both (`pickResult.ts`) is not measured. The one that was written for two tries of one wish is, on 43 pairs held apart: Opus took the better one 8.1 times in 10, Sonnet 7.4, and code alone 5.5, hardly more than a coin. It lies on a
+  branch of its own and makes its two tries itself; the ladder knows only `PickResult`, so that it can take that place. Those were pairs of one model, not a small one's result beside a large one's.
+- **What was tried and is gone:** an order by what code had counted and by the number of doubts. It let a cup with most of it gone win over one with a fifth gone, because the check of the thing says nothing any more from about half on.
 - A step that had a result and was cut off while it was still being checked or redone hands that result to nobody; it lies in the step's folder. The runner of one wish (`oneGo.ts`) does so,
   without the ladder too, and it is not mended here.
-- The order of results was written down by reason and tested on pairs that were made up. No judge has held it against real ones.
 - What the plan's answers would have cost by key is the count of the `claude` command itself. It is higher than the same question by key, for that command sends more along.
 - With the ladder, `--show` does not find what a program left in memory: each step has a folder of its own.
