@@ -68,7 +68,8 @@ export function setHands(folder: string, sam: SamFinder | null = null): SetHands
   let rows: readonly KnowAside[] = [], desk = '', next = 0;
   const begin = (): void => { if (!rows.length) rows = Array.from({ length: availableParallelism() >= CORES_FOR_TWO ? 2 : 1 }, () => knowAside(folder, finder)); if (!desk) desk = mkdtempSync(join(tmpdir(), 'py-desk-set-')); mkdirSync(folder, { recursive: true }); };
   const cutOne: SetHands['know'] = async (photo, print, signal) => {
-    const path = join(folder, `${MADE_BY}-${print}.cut`);
+    // SAM cuts better, so what was cut before it was on this Mac is not given out for its work.
+    const path = join(folder, `${MADE_BY}-${print}${sam ? '-sam' : ''}.cut`);
     if (existsSync(path)) try { return deserialize(readFileSync(path)) as KeptCut; } catch { /* It is not whole, so it is made anew. */ }
     begin();
     // The processes read a photo from its file.

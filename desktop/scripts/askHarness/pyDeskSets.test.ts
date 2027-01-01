@@ -71,6 +71,30 @@ say(body=np.flatnonzero(rows > 20)[-1] + 1, thread=np.flatnonzero(rows)[-1] + 1)
     expect(thread).toBeGreaterThan(198);
   });
 
+  it('tells where a part of the thing seems to be left out, and takes a better cut-out in its place', async () => {
+    const { lost, mended } = await facts<{ lost: string[]; mended: { doubt: string; foot: number } }>(`
+drawn = np.full((300, 300, 4), (214, 214, 214, 255), np.uint8); drawn[90:180, 60:240, :3] = (190, 40, 40); drawn[180:215, 60:240, :3] = (240, 240, 240)
+some = cg.photos({'shoe': drawn, 'product-mug': seven['product-mug']})
+how = dict(ground='#2f9e6e', size=(240, 240), fills=0.6, foot=0.8, shadow=0)
+lost = [one.doubt for one in cg.same(some, **how)]
+whole = np.zeros((300, 300), np.float32); whole[90:215, 60:240] = 1
+some[0].img = cg.cutout(some[0].img, mask=whole)
+shoe = cg.same(some, **how)[0]
+say(lost=lost, mended=dict(doubt=shoe.doubt, foot=stands(shoe.img)['foot'], white=bool((shoe.img[170:190, 120, :3] > 230).all())))`);
+    expect(lost[0]).toMatch(/seems to be left out of the mask at the bottom at \(6\d, 18\d, 2[34]\d, 21\d\)/u);
+    expect(lost[1]).toBe('');
+    expect(mended).toEqual({ doubt: '', foot: 192, white: true });
+    // The app is in doubt about the cut as well.
+    know.mockImplementationOnce(async (...given) => { const kept = await knowBy(seenIn)(...given); return { ...kept, facts: { ...kept.facts, doubt: 'It may be ragged.' } }; });
+    const { left, trusted } = await facts<{ left: string[]; trusted: number }>(`
+some = cg.photos({'shoe': np.ascontiguousarray(drawn[:, 10:])})
+left = [one.why for one in cg.same(some, **how).left]
+some[0].img = some[0].cut
+say(left=left, trusted=len(cg.same(some, **how)))`);
+    expect(left).toEqual([expect.stringMatching(/seems to be left out.*It may be ragged/u)]);
+    expect(trusted).toBe(1);
+  });
+
   it('changes only what is named: on their own grounds the things come to one size and foot line, and the ground goes on where there is none', async () => {
     const { made, off, seam } = await facts<{ made: { fills: number; foot: number }[]; off: number; seam: number }>(`
 own = {name: seven[name] for name in ('product-lamp', 'product-mug')}

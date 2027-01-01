@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import edges, link, selfcheck
+from . import check, edges, link, selfcheck
 from .asked import asked, packed
 from .layout import in_it, seen_of
 from .pictures import ENDINGS, GIVEN, names_here, picture
@@ -26,14 +26,18 @@ MOST_NAMED = 12
 """So many are named in one sentence for the person."""
 
 _open = OrderedDict()
-_covers = {}
-"""Where the thing lies in a picture that was made here, by its file. So who hands it on as an array need not have it cut out again."""
+_covers, _lost = {}, {}
+"""Where the thing lies in a picture that was made here, by its file: so who hands it on as an array need not have it cut out again. And what seems to be left out of a cut-out."""
+
+
+def _print_of(path):
+    stat = os.stat(path)
+    return path, stat.st_mtime_ns, stat.st_size
 
 
 def _opened(path):
     """Read only: what is painted on a picture that is opened anew each time would be lost without a word."""
-    stat = os.stat(path)
-    key = path, stat.st_mtime_ns, stat.st_size
+    key = _print_of(path)
     if key not in _open:
         img = np.load(path) if path.endswith('.npy') else open_file(path)
         img.flags.writeable = False
@@ -197,6 +201,19 @@ class Usual:
     twice: list
 
 
+def _looked_over(one):
+    """Nobody looks at each cut-out of a large set, so a part that seems to be left out is told; and where the app is in doubt about the cut, too, two looks that
+    know nothing of each other agree, and the photo is not taken. One that came on clear ground is as somebody wanted it."""
+    row = one._row
+    if row['why'] or not row['box']:
+        return
+    key = _print_of(one._path), hash(one._cover)
+    if key not in _lost:
+        _lost[key] = '' if one.img[..., 3].min() < 255 else ' '.join(part.why for part in selfcheck.doubts_of('parts', check.parts(one.img, one.mask())))
+    lost, own = _lost[key], row['doubt']
+    row['why' if lost and own else 'doubt'] = ' '.join(filter(None, [lost, own]))
+
+
 def look_at(photos):
     """Several go up at once, for the app cuts them out side by side. Where the thing lies in a picture that was made here is known, and it is only measured."""
     for one in photos:
@@ -209,6 +226,7 @@ def look_at(photos):
         value, covers = asked_in_rounds('photos', {}, [one.img for one in some])
         for one, row, cover in zip(some, value['rows'], covers):
             one._row, one._cover = row, zlib.compress(cover, 1)
+            _looked_over(one)
 
 
 def standing_free(photo):
@@ -272,7 +290,7 @@ def photos(names=None):
     """cg.photos() -> the given photos as a set: a list, each with .name and .img, its picture. cg.photos(["a.jpg", "b.jpg"]) takes only these.
     Each knows of its thing .box, .fills (the share of its picture that it takes, 0 to 1), .foot (the share of the height at which it stands) and .cut
     (as cg.cutout gives it); of itself .size, .ground, .light and .why, which says why it has no place in a set. All are looked at together, once.
-    .img is read only: paint on one.img.copy(); one.img = new puts another picture there."""
+    .img is read only: paint on one.img.copy(). one.img = cg.cutout(one.img, mask=mask) puts a better cut-out there, and one.img = one.cut says that it is right."""
     if names is None and not photos_in(GIVEN):
         raise WrongCall('no photo was given.')
     return Several(set_of(photos_in(GIVEN) if names is None else names))

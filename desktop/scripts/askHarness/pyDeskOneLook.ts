@@ -1,6 +1,7 @@
 /**
  * The seven sample photos in one look, and 50 cards from a list, with the real tools: where the things stand, and the seconds, first and out of the store. One line of JSON.
- *   npx vite-node desktop/scripts/askHarness/pyDeskOneLook.ts -- [--keep <folder>]
+ *   npx vite-node desktop/scripts/askHarness/pyDeskOneLook.ts -- [--keep <folder>] [--plain]
+ * --plain: without the finder by words, as on a Mac that has none.
  */
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,9 +10,10 @@ import { parseArgs } from 'node:util';
 
 import { openPyDesk } from '../pydesk/pyDesk';
 import { deskTools } from './pyDeskTools';
+import { finderByWordsHere } from './shellModels';
 
 const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
-const { values: { keep } } = parseArgs({ args: process.argv.slice(process.argv.indexOf('--') + 1 || 2), options: { keep: { type: 'string' } } });
+const { values: { keep, plain } } = parseArgs({ args: process.argv.slice(process.argv.indexOf('--') + 1 || 2), options: { keep: { type: 'string' }, plain: { type: 'boolean' } } });
 const at = keep ? resolve(keep) : realpathSync(mkdtempSync(join(tmpdir(), 'py-desk-look-')));
 mkdirSync(at, { recursive: true });
 
@@ -55,11 +57,11 @@ print('\\n' + json.dumps({'made': len(made), 'files': sum(len(one.files) for one
 `;
 
 const facts = async (folder: string, ...cells: readonly string[]): Promise<Record<string, unknown>> => {
-  const desk = await openPyDesk({ folder: join(at, folder), store: join(at, 'store'), photos: readdirSync(SAMPLES).filter((name) => name.endsWith('.jpg')).map((name) => join(SAMPLES, name)), tools: deskTools(join(at, 'cuts')), limits: { ms: 240_000 } });
+  const byWords = plain ? null : await finderByWordsHere(), desk = await openPyDesk({ folder: join(at, folder), store: join(at, 'store'), photos: readdirSync(SAMPLES).filter((name) => name.endsWith('.jpg')).map((name) => join(SAMPLES, name)), tools: deskTools(join(at, 'cuts'), byWords), limits: { ms: 240_000 } });
   try {
     let said: Record<string, unknown> = {};
     for (const cell of cells) { const { printed, why } = await desk.run(cell); if (why !== null) return { why }; said = JSON.parse(printed.trim().split('\n').at(-1) ?? '{}') as Record<string, unknown>; }
-    return said;
+    return { 'by words': byWords !== null, ...said };
   } finally { await desk.close(); }
 };
 const look = await facts('look', `${BEGIN}\nprint('{}')`, LOOK), anew = await facts('look anew', `${BEGIN}\nprint(json.dumps({'seconds': timed(look)[1]}))`), cards = await facts('cards', `${BEGIN}\nprint('{}')`, CARDS);

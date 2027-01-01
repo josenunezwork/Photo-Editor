@@ -1,6 +1,7 @@
 """A set of photos in one look: the same ground, the things equally large on one foot line, in one light. Each part changes only where it is named."""
 from dataclasses import dataclass, replace
 
+import cv2
 import numpy as np
 
 from . import edges
@@ -14,8 +15,9 @@ from .told import WrongCall, told
 
 OWN_SHADOW, NO_SHADOW, FULL = 0.14, 0.02, 0.72
 """As it is measured beside a thing: a new shadow at its full strength, and what is none; and that strength as cg.shadow takes it."""
-SOFT, CARRIES = 1.8, 0.02
-"""Enlarged more than so many times a photo is softer than the others, which one sees. And so much of its width must a line of the thing cover for it to stand on that."""
+SOFT, CARRIES, SEEN = 1.8, 0.02, 0.25
+"""Enlarged more than so many times a photo is softer than the others, which one sees. And so much of its width must a line of the thing cover for it to stand on
+that; fur or a foot in motion ends softly, and is seen down to where it covers as much as the last."""
 LIGHTEST, LEAST_LIGHT, MOST_LIGHT, SAME_LIGHT = 99.5, 200, 4, 1.12
 """A photo is as light as its lightest parts: this share of its pixels is darker. No set is taken for darker than the second, no photo gets more than so many
 times its light, and what is less apart than the last is one light."""
@@ -58,16 +60,21 @@ def page_of(width, height, color):
 
 
 def over(top, under):
-    """Two pictures of one size, the first over the second."""
-    top = np.asarray(top).astype(np.float32) / 255
-    top[..., :3] *= top[..., 3:]
-    return _mixed(top, under.astype(np.float32) / 255)
+    """Two pictures of one size, the first over the second. Nothing is reckoned where the first is clear, which on a page is most of it."""
+    top, made = np.asarray(top), under.copy()
+    x, y, wide, high = cv2.boundingRect(top[..., 3])
+    if wide:
+        spot = np.s_[y:y + high, x:x + wide]
+        part = top[spot].astype(np.float32) / 255
+        part[..., :3] *= part[..., 3:]
+        made[spot] = _mixed(part, under[spot].astype(np.float32) / 255)
+    return made
 
 
 def _lowest(mask):
     """The line below what the thing stands on. A thread, a tag or a few stray pixels do not carry it."""
     x0, _, x1, y1 = edges.box_of(mask)
-    carries = np.flatnonzero((mask >= 0.5).sum(1) >= max(2, (x1 - x0) * CARRIES))
+    carries = np.flatnonzero((mask >= SEEN).sum(1) >= max(2, (x1 - x0) * CARRIES))
     return int(carries[-1]) + 1 if len(carries) else y1
 
 
