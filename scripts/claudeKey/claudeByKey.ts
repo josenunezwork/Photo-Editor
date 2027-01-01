@@ -128,37 +128,40 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
   const room = (written: number): number => Math.min(MOST_OUT, Math.floor((purse.leftUsd - costs(written, 0)) * 1e6 / pricesFor(model, written).out));
   const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' };
   const question = { model, ...(system ? { system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] } : {}), ...(effort ? { output_config: { effort } } : {}), messages: [{ role: 'user', content: keptPictures(content) }] };
-  /** Claude's own count, which costs nothing. Undefined: not asked yet. Null: there is none. */
+  /** Claude's own count, which costs nothing. Undefined: not asked yet. Null: there is none. Where the key itself is refused, the question would be too: that is the answer then. */
   let counted: number | null | undefined;
-  const count = async (): Promise<number | null> => {
+  const count = async (): Promise<number | null | KeyTrouble> => {
     try {
       const response = await send(`${address}/v1/messages/count_tokens`, { method: 'POST', redirect: 'error', credentials: 'omit', headers, body: JSON.stringify(question), signal: AbortSignal.any([stop, AbortSignal.timeout(COUNT_MS)]) });
+      if ([401, 402, 403].includes(response.status)) return await whyNot(response);
       const { input_tokens: tokens } = (response.ok ? await response.json() : {}) as { readonly input_tokens?: unknown };
       return typeof tokens === 'number' && Number.isSafeInteger(tokens) && tokens > 0 ? tokens : null;
     } catch { return null; }
   };
   /**
    * So many tokens of the question and of its answer are set aside. Usual words decide whether it may go at all. Where the utmost fits too, that is held. Only where it does not is Claude asked for its count, so nothing is counted
-   * that would not be sent; and without a count the utmost decides. It is set aside in the same moment in which it fits: another question would take the same money a moment later.
+   * that would not be sent; and without a count the utmost decides. A count below the usual reckoning is not believed. It is set aside in the same moment in which it fits: another question would take the same money a moment later.
    */
-  const setAside = async (): Promise<{ readonly most: number; readonly out: number; readonly settle: (real: number) => void } | null> => {
+  const setAside = async (): Promise<{ readonly most: number; readonly out: number; readonly settle: (real: number) => void } | KeyTrouble> => {
     const held = (written: number, out: number) => { const most = costs(written, out); return { most, out, settle: purse.hold(most) }; };
     for (;;) {
-      const usual = purse.most(words) + pictures, exact = counted === undefined ? null : counted === null ? utmost : Math.min(utmost, purse.mostOf(counted)), written = exact ?? usual, out = room(written);
+      const usual = purse.most(words) + pictures, exact = counted === undefined ? null : counted === null ? utmost : Math.min(utmost, Math.max(usual, purse.mostOf(counted))), written = exact ?? usual, out = room(written);
       // What others have set aside mostly comes back: it is waited for before this one is cut short or refused.
       if (out < MOST_OUT && purse.isHeld) { await purse.changed(stop); continue; }
-      if (out < LEAST_OUT) return null;
+      if (out < LEAST_OUT) return 'limit';
       if (exact !== null) return held(written, out);
       if (costs(utmost, out) <= purse.leftUsd) return held(utmost, out);
-      counted = await count();
+      const heardOf = await count();
       stop.throwIfAborted();
+      if (typeof heardOf === 'string') return heardOf;
+      counted = heardOf;
     }
   };
   /** One question, once. With `waitMs` it was sent back for nothing, and may go again after that. */
   const once = async (tries: number): Promise<KeyAnswer & { readonly waitMs?: number }> => {
     let aside: Awaited<ReturnType<typeof setAside>>;
     try { aside = await setAside(); } catch { return ended(); }
-    if (aside === null) return none('limit');
+    if (typeof aside === 'string') return none(aside);
     const { most, out, settle } = aside, sentAt = lanes.pace, waitMs = WAIT_MS * 2 ** (tries - 1);
     /** Until the other side has said what it counted, anything that left may have cost all of it. */
     let real = most;

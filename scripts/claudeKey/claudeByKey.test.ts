@@ -278,6 +278,25 @@ it('a long talk, its questions side by side and growing, is held to the amount, 
   }
 });
 
+it.each<[string, number]>([['of 1', 0], ['30 % too low', 0.7]])('a count %s does not take a wish past its amount, for no less is set aside than by usual words', async (_name, share) => {
+  // Prose with a rare script behind it: code knows both, and the utmost is far above them.
+  const prose = 'words of a page '.repeat(1500), rare = 'ཀཁགང'.repeat(1000), text = prose + rare, tokens = Math.ceil(prose.length / 3.2) + rare.length * 3, past: number[] = [];
+  for (const cap of [0.3, 0.5, 1]) {
+    const purse = new WishPurse(cap), seen: string[] = [];
+    await Promise.all(Array.from({ length: 12 }, () => ask(counting(() => Math.ceil(tokens * share) || 1, billed(tokens), seen), { purse, given: { model: SONNET, system: '', content: [{ type: 'text', text }] } })));
+    expect(seen).toContain(COUNT);
+    if (purse.spentUsd > cap) past.push(purse.spentUsd);
+  }
+  expect(past).toEqual([]);
+});
+
+it('a key that Claude refuses at the count is told as that, and not as a price, and nothing more is sent', async () => {
+  for (const [status, why] of [[401, 'key-refused'], [403, 'key-refused'], [402, 'no-credit']] as const) {
+    const seen: string[] = [], deps = { ...over(good), fetch: ((url: string) => { seen.push(url); return Promise.resolve(new Response('{}', { status })); }) as unknown as typeof fetch }, purse = new WishPurse(0.1);
+    expect([await ask(deps, { purse, given: { model: SONNET, system: '', content: [{ type: 'text', text: 'x'.repeat(40_000) }] } }), seen, purse.spentUsd]).toEqual([{ is: 'none', why, usd: 0 }, [`http://127.0.0.1:9${COUNT}`], 0]);
+  }
+});
+
 it('the usual wishes all go as before: most without a count, and where little is left Claude’s own count lets them go', async () => {
   // As recorded: three letters or more for a token; the page with the kit, looks with two pictures, a mend.
   const writes = { model: SONNET, letters: 45_000, pictures: 1, out: 1800 }, looks = { model: HAIKU, letters: 6000, pictures: 2, out: 400 }, checks = { ...looks, model: SONNET, out: 600 };
