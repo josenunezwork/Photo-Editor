@@ -32,7 +32,7 @@ const start = (more: Start = {}): Start => ({ front: 4, ...more, files: { ...Obj
 it('keeps the text of front 3 to the letter: the app speaks it, and measures were taken with it', () => {
   const print = (text: string): string => createHash('sha256').update(text).digest('hex');
   expect([chainPage(page), partsFor(page, SEVERAL), partsFor(page, LAYERED)].map((text) => [text.length, print(text)])).toEqual([
-    [17_951, 'ad7539ae363a9949b8d13e73cb6775d6251681f5f0522901b5e1ca15beab3ff2'], [581, 'd033be9537a90536c922b136884a281950b115cb4251e32d9c078fe3962dd373'], [1233, '33c83303be8566e1d0c11e74156da3cbd028ac1f19ada3fd4267ec6449626a7b'],
+    [17_985, '4fd17c9b07e9563458c370098a6d14534a6e5ea4e788543e4ebab79a32a28278'], [581, 'd033be9537a90536c922b136884a281950b115cb4251e32d9c078fe3962dd373'], [1233, '33c83303be8566e1d0c11e74156da3cbd028ac1f19ada3fd4267ec6449626a7b'],
   ]);
   expect(chainPage(page, 3)).toBe(chainPage(page));
 });

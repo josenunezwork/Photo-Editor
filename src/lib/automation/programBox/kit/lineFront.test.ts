@@ -96,7 +96,7 @@ it.each([
 ])('%s is refused with the next step', async (program, next) => { await expect(made(program.startsWith('found[1]') && program === 'found[1]' ? "photo.find('the thing', [[60, 60], [140, 60], [140, 180]])" : program)).rejects.toThrow(next); });
 
 it.each([
-  ["found[1].ground('#ffffff', {width: 1200, height: 1200})", '{size: [1200, 1200]}'], ["found[1].ground('#ffffff', {sise: [1200, 1200]})", '{size, on, shadow, fills, at}'], ['photo.light(0.4, {keep: 1})', 'photo.without(found[2]).light(0.4)'], ["found[1].color('#2f8b46', '#ffffff', 3)", '2 values at most'],
+  ["found[1].ground('#ffffff', {width: 1200, height: 1200})", '{size: [1200, 1200]}'], ["found[1].ground('#ffffff', {sise: [1200, 1200]})", '{size, on, shadow, fills, at, stay}'], ['photo.light(0.4, {keep: 1})', 'photo.without(found[2]).light(0.4)'], ["found[1].color('#2f8b46', '#ffffff', 3)", '2 values at most'],
   ["found[1].color('#2f8b46').turn(10)", ''], ['found[1].turn(10)', 'photo.turn(-3'], ["found[1].ground('#ffffff', {size: 'tall'})", "'4:5'"], ["photo.write('Sale', {keep: 1, size: [600, 600]})", '.fit([1200, 1200])'], ['photo.fit([]).light(0.1)', 'takes a size'], ["photo.fit(['square', 'wide']).light(0.1)", 'comes last'], ['photo.save(3)', 'takes names'], ['found[1].only([200, 60, 240, 180]).color("#2f8b46")', 'narrows what is there'],
 ])('%s: what a call does not know is refused, never left out in silence', async (program, next) => { if (next) await expect(made(program)).rejects.toThrow(next); else await expect(made(program)).resolves.toHaveLength(1); });
 

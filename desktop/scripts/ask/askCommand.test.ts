@@ -153,7 +153,7 @@ it('a wish in front 4: the price first, then the guide, the size and the box of 
   for (const front of [3, 4] as const) expect(await askWish({ ...WISH, front }, answering('y'))).toEqual({ good: 1, check: 0, left: 0 });
   const written = asks.filter((one) => one.for === 'steer');
   expect(written.map(({ page, pictures }) => [page, pictures[0]!.width])).toEqual(([3, 4] as const).map((front) => [chainPage(kitPage(), front), seenEdge(front)]));
-  expect([asked.starts.slice(0, 1), asked.starts.slice(-1), runOf(here, WISH.out).asked.front]).toEqual([[{ front: 3 }], [{ front: 4, desk: false }], 4]);
+  expect([asked.starts.slice(0, 1), asked.starts.slice(-1), runOf(here, WISH.out).asked.front]).toEqual([[{ front: 3, leftOpen: { light: false } }], [{ front: 4, desk: false, leftOpen: { light: false } }], 4]);
 });
 
 it('a shape in a kept recipe of front 4 is counted on the usual photo of the folder, also for one that is made later', async () => {

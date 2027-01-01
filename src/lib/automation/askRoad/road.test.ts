@@ -13,7 +13,7 @@ import type { ClearAway, CutOut, Imagine } from './contract';
 import { files, photos, run, thing } from './kitRun.harness';
 import { lookHere } from './overLook';
 import { newMemory } from './passes';
-import { takeRoad, type RoadJob } from './road';
+import { takeRoad, type RoadJob, type RoadEnd } from './road';
 
 const HAND = "const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'Take the hand away'); savePicture(done, 'new.png'); answer({say: 'The hand is gone.'});";
 const js = (program: string): string => `\`\`\`js\n${program}\n\`\`\``, other = (words: string): string => js(HAND.replace('Take the hand away', `Take the hand away, ${words}`));
@@ -294,6 +294,13 @@ it('begins the last look while a cut that is measured as good is still being loo
     return [before, walked(asked), asked.some(({ page }) => page === EDGES_PAGE), end.outcome.results.length, mine.write.mock.calls.length];
   };
   expect([await went(true), await went(false)]).toEqual([[1, 1, false, 1, 1], [0, 1, false, 1, 1]]);
+});
+
+it('a program that only lays a cut on a plain ground sets it anew, and no look takes that for a change nobody asked for; one that goes on with the ground finds it where it was', async () => {
+  const end = async (program: string): Promise<RoadEnd & { readonly asked: readonly ModelAsk[] }> => { const { asked, mine } = job({ writes: [js(program), js(program)] }); return { ...await takeRoad({ ...mine, wish: 'The jar on a plain ground', files: ['a.jpg'], run: (text, tools) => run(text, tools, undefined, undefined, undefined, undefined, undefined, undefined, { light: true }) }), asked }; };
+  const set = await end(LAID), on = await end(LAID.replace('savePicture(newGround(photo, jar,', "const doc = newFile({width: 80, height: 60}); doc.add(newGround(photo, jar,").replace("), 'white.png')", "), {name: 'Ground'}); savePicture(doc.draw(), 'white.png')"));
+  const anewIn = ({ outcome: { results: [one] } }: RoadEnd): number | undefined => (one as { laid?: readonly { anew?: { larger: number } }[] }).laid?.[0]?.anew?.larger;
+  expect([anewIn(set), set.looks.flatMap(({ doubts }) => doubts ?? []), set.asked.some(({ words }) => words.includes('the app itself set the thing anew')), anewIn(on)]).toEqual([1.6, [], true, undefined]);
 });
 
 it('throws the early look away when the cut changes, and looks at what is made with the other one', async () => {

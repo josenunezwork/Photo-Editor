@@ -153,7 +153,7 @@ it('a new ground shows through what is said to be clear, also at another size, i
   const isThrough = ([r, , b]: readonly number[]): boolean => b! > r! + 40, isPrint = ([r, g]: readonly number[]): boolean => r! > g! + 90;
   expect([isThrough(at(shut!, 180, 80)), isThrough(at(open!, 180, 80)), isPrint(at(open!, 145, 115)), isThrough(at(large!, 190, 60)), isPrint(at(large!, 153, 99))]).toEqual([false, true, true, true, true]);
   await expect(made(`${JAR} jar.ground('#466e96', {clear: [10, 10, 40, 40]})`)).rejects.toThrow('Nothing could be made clear');
-  await expect(made("found[1].ground('#ffffff', {clean: 1})")).rejects.toThrow('ground takes {size, on, shadow, fills, at}, and not clean');
+  await expect(made("found[1].ground('#ffffff', {clean: 1})")).rejects.toThrow('ground takes {size, on, shadow, fills, at, stay}, and not clean');
 });
 
 it('a thing that stays where it stood keeps the shadow it has in the photo, and the person is told which shadow it is', async () => {
