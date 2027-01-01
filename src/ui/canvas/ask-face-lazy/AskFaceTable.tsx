@@ -1,108 +1,128 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Check } from 'lucide-react';
 
-import type { AskFaceDoubt, AskFaceNew } from '@/lib/automation/askFace/askFace';
+import type { AskFaceDoubt, AskFaceNew, AskFaceNow } from '@/lib/automation/askFace/askFace';
 import type { AskLivePicture, AskLiveTile } from '@/lib/automation/askLive/askLiveEvents';
 import { isList } from '@/lib/automation/programBox/manyNames';
-import { AskLivePictureView } from '@/ui/canvas/ask-live-lazy/AskLivePictureView';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 
 import { ASK_FACE_COPY as COPY } from './askFaceCopy';
-
-const asked: (() => Promise<void>)[] = [], others: (() => Promise<void>)[] = [];
-let isMaking = false;
-async function makeWaiting(): Promise<void> {
-  if (isMaking) return;
-  isMaking = true;
-  for (let next = asked.shift() ?? others.shift(); next; next = asked.shift() ?? others.shift()) await next();
-  isMaking = false;
-}
-const FileName = ({ name }: { readonly name: string }) => <span className="block h-full bg-inset p-1.5 text-[11px] leading-[14px] text-secondary [overflow-wrap:anywhere]">{name}</span>;
-/** One picture after the other: first what a person is asked about, then the rest. One that is out of view again by its turn is never read: three hundred whole photos would stand before the pair a person waits for. */
-function inTurn(load: AskLivePicture, isWanted: () => boolean, isAsked: boolean): Promise<ImageBitmap> {
-  return new Promise((resolve, reject) => {
-    (isAsked ? asked : others).push(() => isWanted() ? load().then(resolve, reject) : Promise.resolve(reject(new Error('Out of view.'))));
-    void makeWaiting();
-  });
-}
-function InTurn({ className, isAsked, label, load, name }: { readonly className: string; readonly isAsked: boolean; readonly label: string; readonly load: AskLivePicture; /** Stands there when there is no picture to be had. */ readonly name: string }) {
-  const isThere = useRef(true), [isBroken, setBroken] = useState(false);
-  useEffect(() => { isThere.current = true; return () => { isThere.current = false; }; }, []);
-  if (isBroken) return <FileName name={name} />;
-  return <AskLivePictureView className={className} label={label} load={() => inTurn(load, () => isThere.current, isAsked).catch((error: unknown) => { if (isThere.current) setBroken(true); throw error; })} />;
-}
-/** Its picture is made when the tile comes near, and let go when it is far: three hundred at once would fill the memory. */
-function WhenNear({ box, picture, ...rest }: { readonly box: string; /** Another word for another picture. */ readonly picture: string } & Parameters<typeof InTurn>[0]) {
-  const ref = useRef<HTMLSpanElement>(null), [isNear, setNear] = useState(false);
-  useEffect(() => {
-    if (!ref.current || typeof IntersectionObserver === 'undefined') { setNear(true); return undefined; }
-    const watch = new IntersectionObserver(entries => setNear(entries.at(-1)!.isIntersecting), { rootMargin: '300px' });
-    watch.observe(ref.current);
-    return () => watch.disconnect();
-  }, []);
-  return <span className={box} ref={ref}>{isNear ? <InTurn key={picture} {...rest} /> : null}</span>;
-}
+import { SHEET_COPY, sheetNames } from './sheetCopy';
+import { SHEET_GAP, SHEET_NAME, sheetGrid } from './sheetGrid';
+import { SheetOpened } from './SheetOpened';
+import { SheetPair, useIsNear } from './SheetPicture';
 
 export function AskFaceCaption({ children }: { readonly children: string }) {
   return <figcaption aria-hidden="true" className="absolute left-1.5 top-1.5 rounded-[4px] bg-black/60 px-1.5 text-[11px] leading-[14px] text-white">{children}</figcaption>;
 }
 
-/** The files as a light table over the canvas: what waits is dim, what is in hand is lit, what is done has a tick. In doubt stands first, large, before and now; then the smaller lot of what was changed and what was not. */
-export function AskFaceTable({ bottom, doubts, fresh, isOver, left, onAnswer, onTakeBack, sources, tiles: given }: {
-  /** The chosen files. */ readonly tiles: readonly AskLiveTile[]; /** New ones that stand in no chosen file's place: they come first. */ readonly fresh: readonly AskFaceNew[]; readonly sources: ReadonlyMap<string, AskLivePicture>; /** Only those still to be answered. */ readonly doubts: readonly AskFaceDoubt[];
-  /** Files the person leaves out. */ readonly left: ReadonlySet<string>; readonly onAnswer: (index: number, isFine: boolean) => void; /** A file that was left out comes along again. */ readonly onTakeBack: (name: string) => void; /** Room for the bar. */ readonly bottom: number; /** Nothing is in hand: it is done, or waits for the person. */ readonly isOver: boolean;
-}) {
-  const tiles: readonly AskLiveTile[] = [...fresh.map((one) => ({ ...one, is: 'made' as const })), ...given], inHand = useRef<HTMLLIElement>(null), /** The last one read: a program may read all of them before it gives anything back. */ hand = isOver ? undefined : tiles.filter(({ is }) => is === 'read').at(-1)?.name, few = tiles.length <= 3, asked = new Set(doubts.map(({ name }) => name));
-  const scroll = useRef<HTMLDivElement>(null), hasDoubts = doubts.length > 0;
-  useEffect(() => { inHand.current?.scrollIntoView?.({ block: 'nearest' }); }, [hand]);
-  // What a person has to look at now stands at the top.
-  useEffect(() => { if ((hasDoubts || isOver) && scroll.current) scroll.current.scrollTop = 0; }, [hasDoubts, isOver]);
-  // A list of colors or prices that pictures were made by was used: nothing had to be done with it.
-  const made = tiles.filter(({ is }) => is === 'made'), untouched = tiles.filter(({ is, name }) => is !== 'made' && (!isList(name) || made.some((one) => isList(one.name)))), isMixed = isOver && !few && made.length > 0 && untouched.length > 0;
-  const lots = isMixed ? [{ name: COPY.untouched(untouched.length), of: untouched }, { name: COPY.changed(made.length), of: made }].sort((one, other) => one.of.length - other.of.length) : [{ name: '', of: isOver && made.length ? tiles.filter((one) => made.includes(one) || untouched.includes(one)) : tiles }];
+type TileState = 'own' | 'waiting' | 'read' | 'made' | 'left' | 'doubt' | 'same';
+const DIM: ReadonlySet<TileState> = new Set(['waiting']);
+/** The screen's pixels for one picture, in steps, so that a window being drawn larger does not read every photo again. */
+const edgeFor = (cell: number): number => { const pixels = cell * Math.min(2, globalThis.devicePixelRatio || 1); return pixels <= 320 ? 320 : pixels <= 640 ? 640 : 1_280; };
+
+const SheetTile = memo(function SheetTile({ edge, given, isChosen, made, name, onOpen, onTakeBack, showsGiven, state, title }: { readonly edge: number; readonly given: AskLivePicture | undefined; readonly made: AskLivePicture | undefined; readonly name: string; readonly title: string; readonly state: TileState; readonly showsGiven: boolean; /** The one that Tab comes to. */ readonly isChosen: boolean; readonly onOpen: (name: string) => void; readonly onTakeBack: (name: string) => void }) {
+  const [box, isNear] = useIsNear<HTMLSpanElement>(), isLit = state === 'read' || state === 'doubt';
   return (
-    <div className="absolute inset-0 z-[8] bg-canvas" data-ask-face-table={tiles.length} style={{ paddingBottom: bottom }}>
-    <div className="h-full overflow-y-auto px-6 py-5" ref={scroll}>
-      {hasDoubts ? (
-        <section aria-label={COPY.look(doubts.length)} className="mb-5 flex flex-col gap-3">
-          <p className="text-[15px] leading-[22px] text-on-canvas">{COPY.look(doubts.length)}</p>
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
-            {doubts.map((doubt, index) => {
-              const name = doubt.name ?? '', given = sources.get(name), made = doubt.picture ?? tiles.find(tile => tile.name === name)?.picture;
-              return (
-                <li className="flex flex-col gap-2 rounded-panel bg-panel p-2.5 text-[13px] leading-[18px] text-primary" key={`${name} ${String(index)}`}>
-                  <div className="grid grid-cols-2 gap-1">
-                    {[given, made].map((load, at) => load ? <figure className="relative" key={at}><WhenNear box="block aspect-square w-full overflow-hidden rounded-inner bg-inset" className="h-full w-full object-contain" isAsked label={at === 0 ? COPY.before : COPY.now} load={load} name={name} picture="asked" /><AskFaceCaption>{at === 0 ? COPY.before : COPY.now}</AskFaceCaption></figure> : null)}
-                  </div>
-                  <p className="flex-1 [overflow-wrap:anywhere]">{doubt.why} <span className="text-secondary">{name}</span></p>
-                  <div className="flex gap-2"><button className={BUTTON_SECONDARY} data-ask-face-first={index === 0 || undefined} onClick={() => onAnswer(index, true)} type="button">{COPY.fine}</button>{doubt.name === undefined ? null : <button className={BUTTON_SECONDARY} onClick={() => onAnswer(index, false)} type="button">{COPY.leaveOut}</button>}</div>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ) : null}
-      {lots.map(lot => (
-        <section className={few ? 'h-full' : 'mb-5'} key={lot.name}>
-          {lot.name === '' ? null : <p className="mb-3 text-[15px] leading-[22px] text-on-canvas">{lot.name}</p>}
-          <ul aria-label={lot.name || COPY.yourFiles} className={few ? 'mx-auto grid h-full max-w-5xl auto-cols-fr grid-flow-col items-center gap-4' : 'grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-2'}>
-            {lot.of.map(({ is, name, picture }) => {
-              const load = picture ?? sources.get(name), isOut = left.has(name);
-              return (
-                <li aria-label={(isOver && is !== 'made') || (is === 'read' && name !== hand) ? name : `${name}, ${isOut ? COPY.leaveOut : COPY.tile[is]}`} className={few ? 'flex min-w-0 flex-col gap-2' : 'min-w-0'} data-ask-live-tile={is} key={name} ref={name === hand ? inHand : undefined} title={name}>
-                  <span className="relative block aspect-square overflow-hidden rounded" style={name === hand ? { boxShadow: '0 0 0 2px var(--door)' } : undefined}>
-                    {load ? <WhenNear box="absolute inset-0" className={`h-full w-full object-contain transition-opacity duration-150 motion-reduce:transition-none ${(is === 'waiting' && !isOver) || isOut ? 'opacity-35' : ''}`} isAsked={false} label="" load={load} name={name} picture={picture ? 'made' : 'given'} /> : <FileName name={name} />}
-                    {is === 'made' && !few && !isOut && !asked.has(name) ? <span className="mo-light absolute bottom-1 right-1 grid h-4 w-4 place-items-center rounded-full bg-black text-white"><Check aria-hidden="true" className="h-2.5 w-2.5" strokeWidth={3} /></span> : null}
-                  </span>
-                  {few ? <span className="text-center text-[12px] leading-4 text-on-canvas"><span className="block truncate">{name}</span>{isOver && is !== 'made' ? COPY.notChanged : null}</span> : null}
-                  {isOut ? <button className={`${BUTTON_SECONDARY} mt-1 w-full`} onClick={() => onTakeBack(name)} type="button">{COPY.takeBack}</button> : null}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
-    </div>
+    <li className="min-w-0" data-ask-live-tile={state} title={name}>
+      <button aria-label={SHEET_COPY.open(name, state === 'own' ? '' : SHEET_COPY.is[state])} className="focus-ring block w-full rounded-[4px]" data-ask-sheet-tile={name} onClick={() => onOpen(name)} tabIndex={isChosen ? 0 : -1} type="button">
+        <span className="relative block aspect-square overflow-hidden rounded-[4px] bg-inset" ref={box} style={isLit ? { boxShadow: '0 0 0 2px var(--door)' } : undefined}>
+          <span className={`absolute inset-0 transition-opacity duration-300 motion-reduce:transition-none ${DIM.has(state) ? 'opacity-40' : ''}`}>{isNear ? <SheetPair edge={edge} given={given} made={made} name={name} showsGiven={showsGiven || state === 'left'} /> : null}</span>
+        </span>
+        <span className="flex items-center justify-center gap-1.5 overflow-hidden text-[13px] leading-5 text-on-canvas" style={{ height: SHEET_NAME, paddingBottom: 8 }}>
+          {state === 'made' ? <Check aria-hidden="true" className="h-3 w-3 shrink-0" strokeWidth={2.5} /> : null}
+          <span className={`truncate ${state === 'waiting' ? 'opacity-75' : ''}`}>{state === 'read' ? SHEET_COPY.working(title) : title}</span>
+          {state === 'doubt' ? <span className="shrink-0 font-medium">· {SHEET_COPY.lookAt}</span> : state === 'same' ? <span className="shrink-0 opacity-75">· {SHEET_COPY.notChanged}</span> : null}
+        </span>
+      </button>
+      {state === 'left' ? <p className="flex flex-col items-center gap-1 pb-2 text-center text-[12px] leading-4 text-on-canvas">{SHEET_COPY.left}<button className={BUTTON_SECONDARY} onClick={() => onTakeBack(name)} type="button">{COPY.takeBack}</button></p> : null}
+    </li>
+  );
+});
+
+/**
+ * The chosen photos as one sheet: each changes in its place. Before the press their own photos, then dim is what waits, ringed what is in
+ * hand, and lit with a tick what is done. One in doubt comes forward by itself (SheetOpened).
+ */
+export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, onMend, onTakeBack, phase, showsBefore, sources, tiles: live, top }: {
+  /** All the chosen files, in their order. */ readonly names: readonly string[]; /** What the work has said of them so far. */ readonly tiles: readonly AskLiveTile[]; /** New ones that stand in no chosen file's place: they come first. */ readonly fresh: readonly AskFaceNew[]; readonly sources: ReadonlyMap<string, AskLivePicture>;
+  /** Only those still to be answered. */ readonly doubts: readonly AskFaceDoubt[]; /** Files the person leaves out. */ readonly left: ReadonlySet<string>; /** Fine, or left out. */ readonly onAnswer: (doubt: AskFaceDoubt, isFine: boolean) => void; readonly onMend: (doubt: AskFaceDoubt) => void; /** What “Fix It” sends, to whom and for how much; null where it cannot be made again alone. */ readonly mendGoes: (doubt: AskFaceDoubt) => string | null; /** A file that was left out comes along again. */ readonly onTakeBack: (name: string) => void;
+  readonly phase: AskFaceNow['phase']; /** Every photo as it was. */ readonly showsBefore: boolean; /** Room for the bar. */ readonly top: number;
+}) {
+  const scroll = useRef<HTMLDivElement>(null), [size, setSize] = useState({ width: 0, height: 0 }), [opened, setOpened] = useState<string | null>(null), [chosen, setChosen] = useState<string | null>(null), offered = useRef(new Set<AskFaceDoubt>()), goesBackTo = useRef<string | null>(null);
+  const isOver = phase === 'done' || phase === 'plans', isCalm = phase === 'say' || phase === 'ended' || phase === 'asks';
+  const all = useMemo(() => { const said = new Map(live.map(one => [one.name, one])); return [...fresh.map((one): AskLiveTile => ({ ...one, is: 'made' })), ...names.map((name): AskLiveTile => said.get(name) ?? { name, is: 'waiting' })]; }, [fresh, live, names]), titles = useMemo(() => sheetNames(all.map(({ name }) => name)), [all]);
+  /** The last one read: a program may read all of them before it gives anything back. */
+  const hand = phase === 'works' ? live.filter(({ is }) => is === 'read').at(-1)?.name : undefined, hasBegun = live.some(({ is }) => is !== 'waiting'), hasMade = all.some(({ is }) => is === 'made'), doubted = new Set(doubts.map(({ name }) => name)), inWork = new Set(live.map(({ name }) => name));
+  /** Of very many the first three are done first, and the others wait for a yes. */
+  const isThree = (phase === 'works' || phase === 'plans') && live.length > 0 && live.length < names.length;
+  const stateOf = ({ is, name }: AskLiveTile): TileState => (left.has(name) ? 'left' : doubted.has(name) && isOver ? 'doubt' : is === 'made' ? 'made' : name === hand ? 'read' : isCalm ? 'own' : isThree && !inWork.has(name) ? 'waiting' : isOver ? (hasMade && !isList(name) ? 'same' : 'own') : hasBegun ? 'waiting' : 'own');
+  const lots = isThree ? [{ name: phase === 'plans' ? SHEET_COPY.threeDone : SHEET_COPY.three, of: all.filter(({ name }) => inWork.has(name) || !names.includes(name)) }, { name: (phase === 'plans' ? SHEET_COPY.rest : SHEET_COPY.restLater)(names.length - live.length), of: all.filter(({ name }) => !inWork.has(name) && names.includes(name)) }] : [{ name: '', of: all }];
+  const grid = sheetGrid(all.length, Math.max(0, size.width - 128), size.height), edge = edgeFor(grid.cell);
+
+  useLayoutEffect(() => {
+    const at = scroll.current;
+    if (!at || typeof ResizeObserver === 'undefined') return undefined;
+    const watch = new ResizeObserver(() => setSize({ width: at.clientWidth, height: at.clientHeight }));
+    watch.observe(at);
+    return () => watch.disconnect();
+  }, [opened === null]);
+  const tileOf = (name: string): HTMLElement | undefined => [...scroll.current?.querySelectorAll<HTMLElement>('[data-ask-sheet-tile]') ?? []].find(one => one.dataset.askSheetTile === name);
+  useEffect(() => { if (hand !== undefined) tileOf(hand)?.scrollIntoView?.({ block: 'nearest' }); }, [hand]);
+  // While it works all of them are in sight again.
+  useEffect(() => { if (phase === 'works') { offered.current.clear(); setOpened(null); } }, [phase]);
+  // What a person has to look at comes forward once; afterwards they go where they like.
+  useEffect(() => {
+    if (!isOver) return;
+    const next = doubts.find(one => one.name !== undefined && !offered.current.has(one));
+    if (!next || opened !== null) return;
+    for (const one of doubts) offered.current.add(one);
+    setOpened(next.name!);
+  }, [doubts, isOver, opened]);
+  useEffect(() => { if (opened === null && goesBackTo.current !== null) { tileOf(goesBackTo.current)?.focus(); goesBackTo.current = null; } }, [opened]);
+
+  const open = useCallback((name: string) => { setChosen(name); setOpened(name); }, []), back = () => { goesBackTo.current = opened; setChosen(opened); setOpened(null); };
+  const answer = (doubt: AskFaceDoubt, isFine: boolean): void => {
+    const rest = doubts.filter(one => one !== doubt && one.name !== undefined && (isFine || one.name !== doubt.name)), next = rest.find(({ name }) => name === doubt.name) ?? rest[0];
+    onAnswer(doubt, isFine);
+    if (opened !== null) { if (next) setOpened(next.name!); else back(); }
+  };
+  const move = (by: number): void => { const at = all.findIndex(({ name }) => name === opened), next = all[(at + by + all.length) % all.length]; if (next) setOpened(next.name); };
+  const keys = (event: KeyboardEvent): void => {
+    const name = (event.target as HTMLElement).dataset.askSheetTile, order = lots.flatMap(({ of }) => of.map(one => one.name)), at = name === undefined ? -1 : order.indexOf(name), by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -grid.columns, ArrowDown: grid.columns, Home: -at, End: order.length - 1 - at }[event.key];
+    if (at < 0 || by === undefined || event.metaKey || event.ctrlKey || event.altKey) return;
+    event.preventDefault();
+    const next = order[at + by];
+    if (next !== undefined) { setChosen(next); tileOf(next)?.focus(); }
+  };
+  const tabStop = chosen !== null && titles.has(chosen) ? chosen : all[0]?.name, current = all.find(({ name }) => name === opened), named = doubts.filter(({ name }) => name !== undefined), doubt = named.find(({ name }) => name === opened), general = doubts.filter(({ name }) => name === undefined || !titles.has(name));
+  const showsGiven = (name: string): boolean => showsBefore && sources.has(name);
+  return (
+    <div className="absolute inset-0 z-[8] bg-canvas" data-ask-face-table={all.length} style={{ paddingTop: top }}>
+      {current && isOver ? (
+        <SheetOpened doubt={doubt} doubtAt={doubt && named.length > 1 ? SHEET_COPY.of(named.indexOf(doubt) + 1, named.length) : ''} given={sources.get(current.name)} goes={doubt ? mendGoes(doubt) : null} made={current.picture} name={current.name} onAnswer={answer} onBack={back} onMend={onMend} onMove={move} showsGiven={showsBefore || left.has(current.name)} title={titles.get(current.name)!}>
+          <ul aria-label={SHEET_COPY.others} className="grid max-h-[184px] grid-cols-[repeat(auto-fill,88px)] gap-2 overflow-y-auto p-0.5">{all.filter(one => one !== current).map(one => <SmallTile given={sources.get(one.name)} isLit={stateOf(one) === 'doubt'} key={one.name} made={one.picture} name={one.name} onOpen={open} showsGiven={showsGiven(one.name) || left.has(one.name)} title={titles.get(one.name)!} />)}</ul>
+        </SheetOpened>
+      ) : current ? (
+        <SheetOpened doubt={undefined} doubtAt="" given={sources.get(current.name)} goes={null} made={current.picture} name={current.name} onAnswer={answer} onBack={back} onMend={onMend} onMove={move} showsGiven={showsBefore} title={titles.get(current.name)!}>{null}</SheetOpened>
+      ) : (
+        <div className="h-full overflow-y-auto px-16 pt-0.5" onKeyDown={keys} ref={scroll}>
+          {general.map(one => <p className="mb-4 flex items-center gap-3 text-[15px] leading-[22px] text-on-canvas" key={one.why}><span className="min-w-0 [overflow-wrap:anywhere]">{one.why}</span><button className={BUTTON_SECONDARY} onClick={() => answer(one, true)} type="button">{COPY.fine}</button></p>)}
+          {lots.map(lot => (
+            <section aria-label={lot.name || SHEET_COPY.tiles} key={lot.name}>
+              {lot.name === '' ? null : <p className="mb-3 text-[15px] leading-[22px] text-on-canvas">{lot.name}</p>}
+              <ul aria-label={lot.name || SHEET_COPY.tiles} className="grid justify-center" style={{ columnGap: SHEET_GAP, rowGap: 2, gridTemplateColumns: `repeat(${String(grid.columns)}, ${size.width === 0 ? 'minmax(0, 1fr)' : `${String(grid.cell)}px`})` }}>
+                {lot.of.map(one => <SheetTile edge={edge} given={sources.get(one.name)} isChosen={one.name === tabStop} key={one.name} made={one.picture} name={one.name} onOpen={open} onTakeBack={onTakeBack} showsGiven={showsGiven(one.name)} state={stateOf(one)} title={titles.get(one.name)!} />)}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
+
+const SmallTile = memo(function SmallTile({ given, isLit, made, name, onOpen, showsGiven, title }: { readonly given: AskLivePicture | undefined; readonly isLit: boolean; readonly made: AskLivePicture | undefined; readonly name: string; readonly onOpen: (name: string) => void; readonly showsGiven: boolean; readonly title: string }) {
+  const [box, isNear] = useIsNear<HTMLLIElement>();
+  return <li ref={box}><button aria-label={isLit ? SHEET_COPY.open(name, SHEET_COPY.is.doubt) : name} className="focus-ring relative block h-[88px] w-[88px] overflow-hidden rounded-[4px] bg-inset" onClick={() => onOpen(name)} style={isLit ? { boxShadow: '0 0 0 2px var(--door)' } : undefined} title={title} type="button">{isNear ? <SheetPair edge={176} given={given} made={made} name={title} showsGiven={showsGiven} /> : null}</button></li>;
+});
