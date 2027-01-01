@@ -103,11 +103,14 @@ function agreeOnPhoto(inside: ReadbackPixels, around: ReadbackPixels, { x, y }: 
   return true;
 }
 
-interface Drawn { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number; readonly shows: boolean }
+interface Drawn { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number; readonly shows: boolean; readonly runsOut: boolean }
 
-/** The box of the photo with every pixel drawn outside it, in the room's pixels, and whether any of those can be seen. */
+/**
+ * The box of the photo with every pixel drawn outside it, in the room's pixels; whether any of those can be seen, and
+ * whether one that can lies on a side that was widened: those are clear when the room holds everything.
+ */
 function drawnPastPhoto({ data, height, width }: ReadbackPixels, photo: { readonly height: number; readonly width: number }, { x, y }: Pick<MergeRoom, 'x' | 'y'>): Drawn {
-  let left = -x, top = -y, right = left + photo.width, bottom = top + photo.height, shows = false;
+  let left = -x, top = -y, right = left + photo.width, bottom = top + photo.height, runsOut = false, shows = false;
   const [photoLeft, photoTop, photoRight, photoBottom] = [left, top, right, bottom];
   for (let row = 0; row < height; row += 1) {
     const besidePhoto = row >= photoTop && row < photoBottom;
@@ -115,12 +118,16 @@ function drawnPastPhoto({ data, height, width }: ReadbackPixels, photo: { readon
       if (besidePhoto && column === photoLeft) column = photoRight;
       const alpha = column < width ? data[(row * width + column) * 4 + 3]! : 0;
       if (alpha === 0) continue;
-      shows ||= alpha > SAME;
+      if (alpha > SAME) {
+        shows = true;
+        runsOut ||= (column === 0 && photoLeft > 0) || (row === 0 && photoTop > 0)
+          || (column === width - 1 && photoRight < width) || (row === height - 1 && photoBottom < height);
+      }
       left = Math.min(left, column); right = Math.max(right, column + 1);
       top = Math.min(top, row); bottom = Math.max(bottom, row + 1);
     }
   }
-  return { bottom, left, right, shows, top };
+  return { bottom, left, right, runsOut, shows, top };
 }
 
 /** What becomes of a merge: its pixels, where their corner lies on the photo, and whether something that showed outside is lost. */
@@ -142,12 +149,9 @@ export function joinPastEdges(inside: ReadbackPixels, around: ReadbackPixels | n
   const photoOnly = (cutOff: boolean): JoinedMerge => ({ cutOff, pixels: inside, x: 0, y: 0 });
   if (!room) return photoOnly(false);
   if (!around) return photoOnly(true);
-  const { bottom, left, right, shows, top } = drawnPastPhoto(around, inside, room);
+  const { bottom, left, right, runsOut, shows, top } = drawnPastPhoto(around, inside, room);
   if (!shows) return photoOnly(room.goesOn);
-  const { height, width } = around;
-  // The outermost pixels of a side that was widened are clear when the room holds everything.
-  const runsOut = (room.x < 0 && left === 0) || (room.y < 0 && top === 0)
-    || (room.x + width > inside.width && right === width) || (room.y + height > inside.height && bottom === height);
+  const { width } = around;
   if (!room.mayBeKept || runsOut || endsAtPhotoEdge(inside, around, room) || !agreeOnPhoto(inside, around, room)) return photoOnly(true);
   const [w, h] = [right - left, bottom - top], data = new Uint8Array(w * h * 4);
   for (let row = 0; row < h; row += 1) {

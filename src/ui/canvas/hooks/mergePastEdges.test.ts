@@ -32,6 +32,10 @@ describe('joinPastEdges', () => {
     expect(joined((column) => Math.max(0, 76 + column * 4))).toEqual({ cutOff: false, width: 58, x: -18 });
   });
 
+  it('keeps a picture whose soft edge ends in the outermost pixels too faintly to be seen', () => {
+    expect(joined((column) => (column === -20 ? 3 : 255))).toEqual({ cutOff: false, width: 60, x: -20 });
+  });
+
   it('says so when the picture goes on past the room, or may not be kept', () => {
     expect(joined((column) => (column < 40 ? 255 : 0))).toEqual(alone);
     expect(joined((column) => (column > -20 ? 255 : 0), { mayBeKept: false })).toEqual(alone);
