@@ -164,7 +164,8 @@ def thing(before, after, mask, keeps_color=True):
     elif bare.any() and (pieces := Parts(bare, 4)).pixels.max() > count * WIPED_PART:
         bare = pieces.labels == 1 + int(np.argmax(pieces.pixels))
         faults.append(held.fault("wiped", bare, "A part of the thing has lost its folds and its grain{at}: it was painted over there. Lay the new color on with the light of the photo."))
-    if not any(one.kind in ('part gone', 'wiped') for one in faults) and (patch := _patch(a, b, deep, count, keeps_color)) is not None:
+    # A blur carries colors over edges, and that is no thing laid on it.
+    if not any(one.kind in ('part gone', 'wiped', 'softer') for one in faults) and (patch := _patch(a, b, deep, count, keeps_color)) is not None:
         faults.append(held.fault('patch', patch, 'A place on the thing is not as in its photo{at}, and the rest of it is: something lies over it there, or it was painted over. Take its pixels there from the photo.'))
     return result(faults, "The thing is as in its photo.", {"gone": gone / cover.size, "turned": turned, "sharp": now / was if was else 1.0})
 
