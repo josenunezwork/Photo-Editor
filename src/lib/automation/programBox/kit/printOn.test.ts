@@ -58,6 +58,8 @@ describe('printOn', () => {
   it('says when a face is not there, when a logo cannot be seen, and when something lies in the place', () => {
     const plain = fill(300, 300, '#808080'), corners: Corner[] = [[20, 20], [280, 20], [280, 280], [20, 280]];
     expect(() => run(plain, corners, { on: 'flat' })).toThrow('are not where you say');
+    const { made } = run(plain, corners, { on: 'flat', width: 0.5, anyway: true });
+    expect([isRed(at(made, Math.round((corners[0]![0] + corners[2]![0]) / 2), Math.round((corners[0]![1] + corners[2]![1]) / 2))), isRed(at(made, corners[0]![0] + 2, corners[0]![1] + 2))]).toEqual([true, false]);
     expect(() => run(fill(300, 300, '#c81e28'), corners, { on: 'cloth' })).toThrow('hardly be seen');
     expect(run(fill(300, 300, '#c81e28'), corners, { on: 'cloth', anyway: true }).said).toEqual([]);
     expect(() => run(painted(300, 300, (x) => (x < 140 ? [128, 128, 128, 255] : [40, 80, 200, 255])), corners, { on: 'cloth', width: 0.5 })).toThrow('something else');

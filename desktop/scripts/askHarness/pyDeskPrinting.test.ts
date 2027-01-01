@@ -68,6 +68,14 @@ say(same=[bool((right == other).all()), bool((round_ == turned).all())], ok=[rig
     expect(said.mirrored[1]).toBeGreaterThan(10);
   });
 
+  it('prints on a place without edges of its own when that is meant', async () => {
+    const said = await facts<{ at: number[]; ok: boolean }>(`
+made = cg.print_on(mug, blue, (40, 20, 300, 200), size=100, at=(150, 110), ground='stays', anyway=True)
+ys, xs = np.nonzero(off(made, mug) > 8); say(at=[(xs.min() + xs.max()) / 2, (ys.min() + ys.max()) / 2, xs.max() + 1 - xs.min()], ok=made.ok)`);
+    expect(said.ok).toBe(true);
+    [150, 110, 100].forEach((one, n) => { expect(Math.abs(said.at[n]! - one)).toBeLessThan(4); });
+  });
+
   it('prints as wide as it was asked for, with its middle where it was asked for, and says when it had to go elsewhere', async () => {
     const { printed, steps } = await run(`
 made = cg.print_on(mug, blue, six, size=120, at=(280, 420), ground='stays')
