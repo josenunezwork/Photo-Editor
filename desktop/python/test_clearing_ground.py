@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 import cg
-from cg import check, link
+from cg import check, edges, left_over, link, shades
 from cg.check import _unlike
 from test_clearing import App, BOARDS, DISC, GLAZE, HIGH, LETTERS, SAND, SKY, THING, WALL, WIDE, XS, YS, colored, grain, near, only_light, standing
 
@@ -73,6 +73,15 @@ class Ground(unittest.TestCase):
         with mock.patch.object(_unlike, '_sharper', side_effect=_unlike._sharper) as looked:
             sharp, _ = _unlike.edges(np.where(near(dots, 4)[..., None], lighter(SAND, 40), SAND), near(dots, 4).astype(np.uint8))
         self.assertEqual((looked.call_count, sharp[0]), (_unlike.MOST, _unlike.PLAINEST))
+
+    def test_the_photo_is_searched_once_however_many_fillings_are_looked_at(self):
+        edges._kept.clear()
+        photo = standing(SAND, THING)
+        with mock.patch.object(shades, '_on_lines', wraps=shades._on_lines) as shadow, mock.patch.object(left_over, '_foreign', wraps=left_over._foreign) as piece:
+            for by in (4, 8, 12):
+                check.rest(photo, np.where(near(THING, 4)[..., None], lighter(SAND, by), photo), THING)
+        # A shadow is looked for along four directions: in the photo, and in each filling.
+        self.assertEqual((shadow.call_count, piece.call_count), (4 * (1 + 3), 1))
 
     def test_a_way_whose_place_shows_as_a_faint_box_is_passed_over_for_one_that_does_not(self):
         around = lambda photo, mask: (np.where(near(mask, 4)[..., None], lighter(WATER, 6), photo), None)

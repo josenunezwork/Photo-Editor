@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 
 from .. import left_over, shades
+from ..edges import kept as once
 from . import _fill, _patches, _rest, _unlike
 from ._grain import smeared
 from ._pixels import box_of, cover_of, on_gray, up_to_1
@@ -83,9 +84,13 @@ def _left_standing(before, after, cover):
     return left + x0, top + y0, left + x1, top + y1
 
 
+_left_in = once(left_over.find)
+"""The photo and the mask are the same for every filling that is tried, and so is what was left standing."""
+
+
 def _left_out(near, stays):
     """The box of a piece of the thing that its mask left out and that stands there still, or None. `stays`: how far what was to stay covers each pixel of the picture, or None; that is no such piece."""
-    found = left_over.find(near.before, near.rim > 0)
+    found = _left_in(near.before, near.rim > 0)
     if not found or not found.box:
         return None
     x0, y0, x1, y1 = found.box

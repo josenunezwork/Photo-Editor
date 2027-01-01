@@ -25,17 +25,23 @@ MOST_IN_DOUBT = 400_000
 _kept = OrderedDict()
 
 
+def _size(answer):
+    """The bytes of an answer with all that is in it."""
+    parts = answer if isinstance(answer, tuple) else vars(answer).values() if hasattr(answer, '__dict__') else ()
+    return getattr(answer, 'nbytes', 0) + sum(map(_size, parts))
+
+
 def kept(work):
     """The same pixels and values give the answer that is there already."""
     def called(*given):
-        made = hashlib.sha256(work.__name__.encode())
+        made = hashlib.sha256(f'{work.__module__}.{work.__name__}'.encode())
         for one in given:
             made.update(f'{one.shape} {one.dtype}'.encode())
             made.update(memoryview(np.ascontiguousarray(one)).cast('B'))
         key = made.digest()
         if key not in _kept:
             _kept[key] = work(*given)
-            while len(_kept) > 1 and sum(getattr(one, 'nbytes', 0) for one in _kept.values()) > MOST_KEPT:
+            while len(_kept) > 1 and sum(map(_size, _kept.values())) > MOST_KEPT:
                 _kept.popitem(last=False)
         _kept.move_to_end(key)
         return _kept[key]
