@@ -185,6 +185,13 @@ for tool, args, pictures in (('unknown', {'by': 1}, [one, two]), ('toString', {'
     expect(made).toEqual(['find', 'find']);
   });
 
+  it('uses nothing in the store any more once it is closed', async () => {
+    const one = await desk();
+    await one.run(`${PICTURE}\ncg.cutout(img)`);
+    await one.close();
+    expect(readdirSync(join(at, 'request/store')).map((name) => name.replace(/^.*\./u, ''))).toEqual(['answer']);
+  });
+
   it('keeps nothing under a print that is not that of the pixels', async () => {
     const one = await desk(), forged = await one.run(`${PICTURE}\nimport sys\nsys.modules['__main__'].print_of = lambda picture: 'a' * 64\ncg.cutout(img)`);
     expect([forged.ok, made, readdirSync(join(at, 'request/store'))]).toEqual([false, [], []]);
