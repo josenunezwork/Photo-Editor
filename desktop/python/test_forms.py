@@ -39,9 +39,9 @@ class Forms(unittest.TestCase):
             self.addCleanup(one.__exit__, None, None, None)
 
     def call(self, tool, args, given):
-        """A tool that gives the picture back; what went up is kept. Nobody draws a finer edge."""
+        """A tool that gives the picture back; what went up is kept. This Mac has no networks for a finer edge."""
         if tool == 'edge':
-            return {'ok': False, 'why': 'Nobody.'}, []
+            return {'ok': True, 'value': {'by': 'mask', 'why': '', 'isPassing': False}}, []
         self.sent = given
         return {'ok': True, 'value': {'ok': True, 'why': '', 'isFilled': True, 'against': None, 'larger': 'here'}}, [given[0].tobytes()]
 

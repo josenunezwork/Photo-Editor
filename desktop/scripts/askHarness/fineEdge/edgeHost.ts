@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
 
-import { messageReader, writtenMessage } from '../../pydesk/frames';
+import { messageReader, writtenMessage, type Block, type Message } from '../../pydesk/frames';
 import { deskCode, deskEnv, lacksDesk } from '../../pydesk/lockedPython';
 import { afterWork } from '../../pydesk/workTime';
 import { freeMemory } from '../freeMemory';
@@ -66,30 +66,43 @@ const MODELS = /\b(?:sam31Native|outlineNative|lamaNative|isnetNative)\.py\b|\bs
 const OFFLINE = '(version 1)(allow default)(deny network*)';
 export const edgeRules = (): string => join(deskCode(), 'finer_edge.py');
 
-/** In a process of its own, which gives all its memory back at its end. */
-export function drawIn(folder: string, { isOwn, isSettled, mask, photo: { data, height, width } }: Undrawn, signal: AbortSignal): Promise<Drawn | null> {
-  const colors = new Uint8Array(width * height * 3);
-  for (let from = 0, to = 0; to < colors.length; from += 4, to += 3) { colors[to] = data[from]!; colors[to + 1] = data[from + 1]!; colors[to + 2] = data[from + 2]!; }
+/** Runs a program of the desk's Python that asks the networks in `folder`, in a process of its own, which gives all its memory back at its end. `heard` finds the answer in what it says; `most`: so many bytes may come with a line. */
+function inProcess<T>(program: string, folder: string, told: readonly Uint8Array[], most: number, heard: (message: Message, blocks: readonly Block[]) => T | undefined, signal: AbortSignal): Promise<T> {
   return new Promise((done, fail) => {
     signal.throwIfAborted();
     const { HOME = '', TMPDIR = '/tmp' } = process.env, env = { PATH: '/usr/bin:/bin', HOME, TMPDIR, LANG: 'en_US.UTF-8', PYTHONUTF8: '1' };
-    const child = spawn('/usr/bin/sandbox-exec', ['-p', OFFLINE, join(deskEnv(), 'bin/python'), '-s', '-P', '-B', edgeRules(), helperIn(folder), folder], { env, stdio: 'pipe', detached: true });
-    let beside = '', answer: Drawn | null | undefined;
+    const child = spawn('/usr/bin/sandbox-exec', ['-p', OFFLINE, join(deskEnv(), 'bin/python'), '-s', '-P', '-B', program, helperIn(folder), folder], { env, stdio: 'pipe', detached: true });
+    let beside = '', answer: T | undefined;
     const failed = (): void => { fail(new Error(beside.trim().split('\n').at(-1) || 'The networks did not come to an end.')); };
     // All of its group, or a helper that hangs would stay in memory. Nobody waits for it: on a busy graphics chip it took two seconds to be gone.
     const end = (): void => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* It is gone. */ } failed(); }, stopClock = afterWork(MOST_MS, end), isOver = (): void => { stopClock(); signal.removeEventListener('abort', end); };
     signal.addEventListener('abort', end, { once: true });
-    const read = messageReader(({ is, same }, [made, band]) => { if (is === 'made' && made && band) answer = { made, band, isSame: same === true }; else if (is === 'other') answer = null; }, () => mask.length * 2);
+    const read = messageReader((message, blocks) => { if (answer === undefined) answer = heard(message, blocks); }, () => most);
     child.stdout.on('data', (piece: Buffer) => { try { read(piece); } catch (error) { beside = String(error); end(); } });
     child.stderr.setEncoding('utf8').on('data', (piece: string) => { beside = (beside + piece).slice(-2000); });
-    // It may end while the photo is still being written to it; `close` says so.
+    // It may end while it is still being told; `close` says so.
     child.stdin.on('error', () => undefined);
     child.once('error', (error) => { isOver(); fail(error); });
     child.once('close', () => { isOver(); if (answer !== undefined) done(answer); else failed(); });
-    for (const part of writtenMessage({ is: 'edge', width, height, own: isOwn, settled: isSettled }, [colors, mask])) child.stdin.write(part);
+    for (const part of told) child.stdin.write(part);
     child.stdin.end();
   });
 }
+export function drawIn(folder: string, { isOwn, isSettled, mask, photo: { data, height, width } }: Undrawn, signal: AbortSignal): Promise<Drawn | null> {
+  const colors = new Uint8Array(width * height * 3);
+  for (let from = 0, to = 0; to < colors.length; from += 4, to += 3) { colors[to] = data[from]!; colors[to + 1] = data[from + 1]!; colors[to + 2] = data[from + 2]!; }
+  const told = writtenMessage({ is: 'edge', width, height, own: isOwn, settled: isSettled }, [colors, mask]);
+  return inProcess<Drawn | null>(edgeRules(), folder, told, mask.length * 2, ({ is, same }, [made, band]) => (is === 'made' && made && band ? { made, band, isSame: same === true } : is === 'other' ? null : undefined), signal);
+}
+export interface Tried {
+  /** Which of the two does not see what is there. */
+  readonly wrong: readonly string[];
+  /** Whether an edge came of what they see. */
+  readonly isDrawn: boolean;
+}
+/** Shows both of them a thing that is known (desktop/python/edge_trial.py). */
+export const tryIn = (folder: string, signal: AbortSignal): Promise<Tried> =>
+  inProcess(join(deskCode(), 'edge_trial.py'), folder, [], 0, ({ drawn, is, wrong }) => (is === 'tried' && Array.isArray(wrong) ? { wrong: wrong.map(String), isDrawn: drawn === true } : undefined), signal);
 
 export const thisMac: EdgeHost = {
   lacks: () => !suits() ? 'mac' : lacksDesk() !== null ? 'desk' : areEdgeNetworksHere() ? null : 'networks',

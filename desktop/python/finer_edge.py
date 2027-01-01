@@ -3,6 +3,7 @@ picture, the other at hair and threads in full size. This file holds the rules a
 
 It runs beside the desk's lock as a process of its own, for one photo (desktop/scripts/askHarness/fineEdge/edgeHost.ts starts it), and starts the networks itself
 (desktop/native/edgeNetworks). Lengths are shares of the photo's longer side, so a photo of 2 and one of 12 megapixels are treated alike."""
+import contextlib
 import fcntl
 import json
 import os
@@ -435,10 +436,9 @@ def _tell(stream, message, blocks=()):
     stream.flush()
 
 
-def main(program, folder):
-    """One photo on standard input, its RGB and its mask; the finer mask and the band on standard output."""
-    said, (photo, mask) = _hear(sys.stdin.buffer)
-    size = said['height'], said['width']
+@contextlib.contextmanager
+def asking(program, folder):
+    """What asks the outline and what asks the strands, of the networks in `folder`."""
     # Two never compute side by side: the second waits here. The system opens the lock by itself when a process is gone.
     alone = os.open(os.path.join(folder, 'in-use'), os.O_RDWR | os.O_CREAT, 0o600)
     fcntl.flock(alone, fcntl.LOCK_EX)
@@ -450,9 +450,17 @@ def main(program, folder):
         networks.rest()
         return seen
     try:
-        made = finer(np.frombuffer(photo, np.uint8).reshape(*size, 3), np.frombuffer(mask, np.uint8).reshape(size), outline, lambda picture: networks.ask('strands', picture), said['own'], said['settled'])
+        yield outline, lambda picture: networks.ask('strands', picture)
     finally:
         networks.close()
+
+
+def main(program, folder):
+    """One photo on standard input, its RGB and its mask; the finer mask and the band on standard output."""
+    said, (photo, mask) = _hear(sys.stdin.buffer)
+    size = said['height'], said['width']
+    with asking(program, folder) as (outline, strands):
+        made = finer(np.frombuffer(photo, np.uint8).reshape(*size, 3), np.frombuffer(mask, np.uint8).reshape(size), outline, strands, said['own'], said['settled'])
     if made is None:
         _tell(sys.stdout.buffer, {'is': 'other'})
     else:

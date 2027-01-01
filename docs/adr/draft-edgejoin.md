@@ -9,7 +9,8 @@ And the mask that a program draws itself has the edge that it is meant to have: 
 
 **What changed.**
 - `cg.cutout` asks for the edge at one place, `finer` in `cg/fine_edge.py`, for whatever becomes a cut-out: the mask of the cutter, one that a program drew, each photo of a set. `.is_drawn` says whether the networks drew it. A mask that came from
-  there is known again when it is given back for the same photo in another light, and its edge is not drawn twice.
+  there is known again when a program gives it back, and its edge is not drawn twice. What the networks saw holds for the photo that they were asked with and for no other: in any other one the rim is checked as that of every mask is, for the thing
+  may stand elsewhere in it.
 - The desk has a tool `edge` for it (`pyDeskEdge.ts`). It hears of a mask whether a program drew it (`own`), what speaks against it (`said`), and whether somebody else had his say on where the thing is open (`settled`): a second cut-out model, or the
   light in an opening, by which the cutter tells a pale face from the ground. That last word stays with a mask that found no room here and comes back from the program. The card of the Mac app says "Finishing its edge" meanwhile, and counts it as part
   of the cut-out. Where the app cannot have the networks it says nothing of them, and names no command.
@@ -77,3 +78,17 @@ number.
 - A ring, a frame or a cone that leans toward the camera has another light in its opening than round it, so the cutter fills it and says so. With both models that happened to 5 of 10 drawn ones; the networks leave them filled, and all five stay told.
   With one model alone 8 of the 10 were filled. The networks open three of them again, one not to its rim; that one, and a washer that stays filled, are called right, as they were before the edge.
 - In sets, which are cut with one model, a right cut stays doubted for a print in the color of the ground as before.
+- A finished mask that a program gives back for the same photo in another light may be doubted there although it was right: of 231 right ones the check of the rim speaks against 5 in their own light, and against 7 to 12 in four other lights. That is
+  the price of the rule that what was seen holds for one photo. Without it nobody heard of a mask that was laid on another photo. With it 876 of 887 are told, in which the thing stands 12 or 40 pixels aside or the photo is quite
+  another one. Where it stands 6 pixels aside seven in ten are told, and where it stands 3 aside one in seven: as on main, where the same check stands alone.
+
+**The trial of the networks when they come.** `npm run desk:edges` asks both once. Its trial refused right ones, on every Mac that had the room to hold it, and nobody had seen that: since the trial asks what they see, another large model was in memory each time
+that the lane ran the command, so it was not held, and the line that says so was read as a success. It showed the networks a flat red disc on green. To the first one that is no thing: it answered 0.007 at most.
+- It is shown a ball with light on it in a picture with grain now. Of 18 flat discs the first network saw four; of eight balls of unlike colors with light and no grain it missed three, and with grain and no light one. With both it saw 64 of 64, in
+  eight colors, three sizes, three strengths of grain and three shares of the picture.
+- Each network is judged by its own answer to what it was shown, and never by what the rules above make of it. A network that answers gray or white everywhere leaves the edge as it was, and a rule that lets nothing through does the same, so that says
+  nothing of this Mac. Right answers were off by 0.002 and 0.08 on average, by the graphics chip and by the processor alone. Of thirteen wrong ones, such as nothing, everything, noise, a part missing or rows out of their place, the nearest were off by
+  0.046 and 0.23. The limits are 0.03 and 0.15.
+- The command says which of four things came of it: the networks do not run here; they run and see wrong, and which of the two; they see right and no edge came of it, which is no fault of this Mac, so they are kept; or all is well. And where they
+  could not be tried it says how to do it later.
+- *Worth trying one day:* drawings and rendered pictures have no grain, so the first network may see nothing in them, and they keep the edge of the mask. Grain in the copy that it is shown, and only there, might give them the finer one as well.

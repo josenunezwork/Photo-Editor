@@ -29,14 +29,15 @@ class Edge:
 
 
 _drawn = deque(maxlen=64)
-"""The prints of the newest masks that came from here, with `is_same` and `still` of each: a program gives one back for the same photo in another light, and its edge is not drawn twice."""
+"""The newest masks that came from here: the print of each and of its photo, and its `is_same` and `still`, which hold for that photo alone. A program gives one back for the same photo in
+another light, and its edge is not drawn twice."""
 _settled = deque(maxlen=64)
 """And of those whose openings were settled: one that found no room here comes back without that word."""
 _left_out = []
 
 
-def _print(mask):
-    return mask.shape, hashlib.blake2b(np.rint(mask * 255).astype(np.uint8)).digest()
+def _print(pixels):
+    return pixels.shape, hashlib.blake2b(np.ascontiguousarray(pixels)).digest()
 
 
 @contextlib.contextmanager
@@ -49,26 +50,29 @@ def without():
         _left_out.pop()
 
 
-def finer(img, mask, is_own=False, is_settled=False, waits=False, said=''):
+def finer(img, mask, is_own=False, is_settled=False, waits=False, said='', is_given=False):
     """`mask`: as large as `img`, and not empty. `is_own`: a program drew it, and where its line runs along no edge it was meant so. `is_settled`: two cut-out models, or one
     and the light in its openings, had their say on where the thing is open. `waits`: in a set all edges are to be of one hand, so each photo waits some time for room.
-    `said`: what speaks against the mask."""
+    `said`: what speaks against the mask. `is_given`: it was not found in `img` now, but a program brought it along."""
     if _left_out:
         return Edge(mask, is_unseen=True)
-    its = _print(mask)
+    its, photo = _print(np.rint(mask * 255).astype(np.uint8)), _print(img)
     if is_settled:
         _settled.append(its)
-    for one, *how in _drawn:
-        if one == its:
-            return Edge(mask, True, is_same=how[0], still=how[1])
+    known = {of: how for one, of, *how in _drawn if one == its}
+    if photo in known:
+        is_same, still = known[photo]
+        return Edge(mask, True, is_same=is_same, still=still)
+    if known and is_given:
+        # Perhaps the same photo in another light, perhaps one in which the thing stands elsewhere: its rim is checked there like that of any mask.
+        return Edge(mask, True)
     try:
         value, blocks = asked_in_rounds('edge', {'own': is_own, 'said': said, 'settled': its in _settled, 'waits': waits}, [np.ascontiguousarray(img), packed(mask, mask.shape)])
     except RuntimeError:
         # Why stands in the record of the desk.
-        return Edge(mask)
+        return Edge(mask, False, 'The networks that draw an edge hair by hair gave no answer this time, so its edge is that of the mask.', True)
     if not blocks:
         return Edge(mask, False, value['why'], value['isPassing'])
-    made = np.frombuffer(blocks[0], np.uint8).reshape(mask.shape) / np.float32(255)
-    still = tuple(value['still'])
-    _drawn.append((_print(made), value['isSame'], still))
-    return Edge(made, True, is_same=value['isSame'], still=still)
+    fine, still = np.frombuffer(blocks[0], np.uint8).reshape(mask.shape), tuple(value['still'])
+    _drawn.append((_print(fine), photo, value['isSame'], still))
+    return Edge(fine / np.float32(255), True, is_same=value['isSame'], still=still)

@@ -41,6 +41,8 @@ class LastStep(unittest.TestCase):
         if tool == 'cutout':
             return {'ok': True, 'value': {'sure': False, 'why': OLD_RIM, 'anew': self.anew}}, [eight_bit(self.found).tobytes()]
         self.asked.append(args)
+        if self.edge is None:
+            return {'ok': False, 'why': 'It broke.'}, []
         return {'ok': True, 'value': self.edge}, [eight_bit(self.right).tobytes()] if self.edge['by'] == 'networks' else []
 
     def test_a_cut_out_has_the_edge_that_the_networks_drew_and_nothing_counts_that_was_said_of_the_old_one(self):
@@ -67,6 +69,30 @@ class LastStep(unittest.TestCase):
         cg.cutout(self.photo, mask=cv2.erode(self.found, np.ones((3, 3))))
         self.assertEqual(self.asked[1:], [{'own': True, 'said': '', 'settled': False, 'waits': False}])
 
+    def test_what_the_networks_saw_holds_for_its_own_photo_and_in_any_other_one_the_rim_is_looked_at(self):
+        self.edge['isSame'] = True
+        mask, darker, board = cg.cutout(self.photo).mask, self.photo.copy(), np.zeros_like(self.right)
+        darker[..., :3] //= 2
+        board[30:110, 20:150] = 1
+        for name, photo, is_right in (('its own', self.photo, True), ('in another light', darker, True), ('the thing stands aside', np.roll(self.photo, 6, 1), False), ('quite another', mixed(board), False)):
+            with self.subTest(name):
+                cut = cg.cutout(photo, mask=mask)
+                self.assertEqual((cut.ok, 'lies on an edge of the photo' in cut.why, cut.is_drawn, len(self.asked)), (is_right, not is_right, True, 1))
+
+    def test_where_the_same_mask_is_found_in_another_photo_the_networks_look_there_too(self):
+        # They leave it as it is, so the app finds the finished mask itself.
+        self.found, self.edge['isSame'], darker = self.right, True, self.photo.copy()
+        darker[..., :3] //= 2
+        self.assertTrue(cg.cutout(self.photo).sure)
+        self.edge = {**self.edge, 'isSame': False, 'still': [OLD_RIM]}
+        cut = cg.cutout(darker)
+        self.assertEqual((cut.sure, cut.why, len(self.asked)), (False, OLD_RIM, 2))
+
+    def test_who_gets_no_answer_hears_of_it(self):
+        self.edge = None
+        self.assertIn('gave no answer this time', cg.cutout(self.photo).why)
+        self.assertIn('gave no answer this time', self.said.getvalue())
+
     def test_without_them_the_edge_is_that_of_the_mask_and_the_program_hears_of_it_where_it_matters(self):
         sharp, (clean, fur) = self.found, tufted(0)
         for why, is_passing, found, photo, is_told in (('No room now.', True, sharp, self.photo, True), ('They are not here.', False, sharp, self.photo, False), ('They are not here.', False, fur, mixed(clean), True)):
@@ -91,7 +117,7 @@ class LastStep(unittest.TestCase):
                 self.edge['isSame'] = is_same
                 cut = cg.cutout(self.photo)
                 self.assertEqual((cut.sure, cut.ok, 'Is it a hole?' in cut.why, len(cut.why) > 20), (is_same, is_same, not is_same, not is_same))
-                # Its mask for the same photo in another light is no other thing.
+                # Nor where a program gives its mask back for this photo.
                 self.assertIs(cg.cutout(self.photo, mask=cut.mask).ok, is_same)
 
     def test_fur_that_they_drew_needs_no_second_look_at_a_finer_rim(self):

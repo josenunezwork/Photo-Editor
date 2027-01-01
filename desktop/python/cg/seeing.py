@@ -197,7 +197,7 @@ def cut_out(img, words=None, box=None, mask=None):
     if not edges.box_of(whole):
         raise NothingFound('The mask is empty: no pixel of it is half covered or more.')
     is_ours = mask is None or is_own_mask(whole)
-    edge = finer(img, whole, not is_ours, anew.get('isSettled', False), said=why)
+    edge = finer(img, whole, not is_ours, anew.get('isSettled', False), said=why, is_given=mask is not None)
     if anew and (edge.is_drawn or edge.is_unseen):
         said, still = anew['seenAlike' if edge.is_same else 'redrawn'], [one for one in edge.still if one in why]
         sure, why = said['sure'] and not still, ' '.join([*still, said['why']]).strip()
