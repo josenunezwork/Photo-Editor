@@ -5,17 +5,21 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from . import lit_grounds, selfcheck
+from . import changes, lit_grounds, selfcheck
 from .asked import asked, color_of, made, number, number_or_none, packed, spot
 from .edges import box_of
 from .known_cuts import is_cut_off
-from .laying import _mixed, lay
+from .laying import _mixed, lay, say_if_round
 from .pictures import mask as held
 from .pictures import picture
 from .seeing import NothingFound, cutout
 from .told import WrongCall, told
+from .whose import whose
 
 KINDS = ('own', 'contact', 'floor', 'wall')
+NO_COLORS = 'This mask says where the thing is and not what it looks like, and img is the ground itself, so the ground’s own colors were laid. Give the cut-out, which has its colors: cg.shadow(cut, ground=ground, at=(x, y)).'
+UNCLEAR = ('The thing does not look in img as it does in the cut-out, and nothing tells which of the two is meant: it was laid as {} shows it. As its cut-out shows it: cg.shadow(cut, ground=ground, at=(x, y)). '
+           'As img shows it, where that is its photo in other colors: cg.shadow(cg.cutout(img, mask=cut), ground=ground, at=(x, y)).')
 ALL_ROUND = 8
 """Pixels of free room that a cut-out gets which was cropped at its foot. Only a photo that ends there hides the foot."""
 SEEN = 1.5 / 255
@@ -49,14 +53,23 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     if mask is not None and ground is None and _is_whole(mask) and not _is_whole(img):
         # cg.shadow(cut, page), as cg.lay is called.
         mask, ground = None, mask
+    is_from_img, unclear = not _has_pixels(mask), None
+    if mask is not None and isinstance(mask, (np.ndarray, Image.Image)) and ground is not None:
+        if picture_size(mask) != img.shape[:2]:
+            given, img, mask = _of_other_size(given, img, mask, ground)
+        else:
+            is_from_img, goes_alone, unclear = _whose_pixels(given, img, mask, ground)
+            if goes_alone:
+                given, img, mask = mask, picture(mask), None
     if ground is None and (at is not None or scale != 1):
-        raise WrongCall('at and scale go with ground. A layer is moved by where it is laid: doc.add(layer, "Shadow", at=(x, y)).')
+        raise WrongCall('at and scale go with ground. For the finished picture say on what the thing stands, a color or a picture: cg.shadow(img, mask=cut, ground="#dde6ec", at=(x, y), scale=0.5). '
+                        'For the shadow alone leave both out: layer = cg.shadow(img, mask=cut). A layer is moved by where it is laid: doc.add(layer, "Shadow", at=(x, y)).')
     if isinstance(scale, bool) or not isinstance(scale, Real) or not 0 < scale <= 64:
         raise WrongCall(f'scale must be a number from 0 to 64, not {scale!r}.')
     if mask is None and _is_whole(img):
         raise WrongCall('nothing of this picture is see-through, so it is not told what throws the shadow. Give the cut-out, too: cg.shadow(photo, cg.cutout(photo), ground=page).')
     size, is_checked = img.shape[:2], getattr(given if mask is None else mask, 'is_soft', None) is not None
-    cut, cover = (given, img[..., 3] / np.float32(255)) if mask is None else _cut_of(img, mask, size)
+    cut, cover = (given, img[..., 3] / np.float32(255)) if mask is None else _cut_of(img, mask, size, is_from_img)
     box = box_of(cover)
     if not box:
         raise WrongCall('mask is empty: no pixel of it is half covered or more.')
@@ -65,6 +78,8 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     lit_before, was_seen, before = (known.lit_from, known.is_seen, known.holds) if known else (None, False, None)
     if ground is not None and at is None and (scale != 1 or ground.shape[:2] != size):
         raise WrongCall('say at=(x, y), too: where on the ground the upper left corner of the thing comes to lie. Without it the thing stays where it stood in its photo, as large as it is there.')
+    if at is not None:
+        say_if_round('shadow', cut, box)
     if at is not None and scale == 1 and ground.shape[:2] == size and not any(spot(at)):
         # Meant as “not moved”: nobody sets a thing into the very corner of a page on which it lies already.
         at = None
@@ -104,6 +119,10 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
         is_fine = bool(out.ok) and (dark is not None or is_at_edge)
         said = [out.why, '' if dark is None and is_at_edge else told_so['why'] if dark is not None else f'{told_so["why"]} Let it end at the lower edge of the new ground, too, or take another photo.']
         doubts += [] if is_checked else selfcheck.rim(img, cover, False)
+        if unclear:
+            doubts.insert(0, selfcheck.Doubt('thing', unclear, None, {}))
+        elif mask is not None and not _has_pixels(mask) and _vanished(out, ground, cover, box, corner, scale):
+            doubts.insert(0, selfcheck.Doubt('thing', 'The thing is not to be seen on this ground: what was laid there has the ground’s own even color. img is the photo that the thing was cut out of; what cg.cutout gave goes in alone: cg.shadow(cut, ground=ground, at=(x, y)).', None, {}))
         now = lit_grounds.Ground(lit_before, was_seen, before or laid) if lit_before else lit_grounds.Ground(lit, is_seen, before or laid)
         if place:
             lit_grounds.remember(ground, shaded, np.asarray(out), place, now)
@@ -113,6 +132,51 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     return made(np.asarray(out), is_fine and not doubts, selfcheck.said(doubts, ' '.join(filter(None, said))), 'shadow')
 
 
+def picture_size(value):
+    return value.shape[:2] if isinstance(value, np.ndarray) else value.size[::-1]
+
+
+def _is_the_ground(given, img, ground):
+    return isinstance(ground, (np.ndarray, Image.Image)) and (ground is given or np.array_equal(picture(ground, 'ground'), img))
+
+
+def _whose_pixels(given, img, mask, ground):
+    """Whether the thing is laid as `img` shows it, or else with the pixels of its cut-out; whether the cut-out goes alone, for `img` tells nothing of its light; and what to say where that is a guess."""
+    is_page = _is_the_ground(given, img, ground)
+    if not _has_pixels(mask):
+        return True, False, NO_COLORS if is_page else None
+    which, is_sure, tells = whose(img, picture(mask), getattr(mask, '_photo', None), is_page)
+    return which == 'img', not tells, None if is_sure else UNCLEAR.format('img' if which == 'img' else 'the cut-out')
+
+
+def _has_pixels(mask):
+    """A cut-out, and not only where one is."""
+    return (isinstance(mask, Image.Image) and 'A' in mask.mode or isinstance(mask, np.ndarray) and mask.ndim == 3 and mask.shape[2] == 4) and not _is_whole(mask)
+
+
+def _vanished(out, ground, cover, box, corner, scale):
+    """Whether where the thing was laid there is nothing but even ground."""
+    part = (cover[box[1]:box[3], box[0]:box[2]] > 0.98).astype(np.uint8)
+    part = cv2.resize(part, (max(1, round(part.shape[1] * scale)), max(1, round(part.shape[0] * scale))), interpolation=cv2.INTER_NEAREST)
+    x, y = corner
+    y0, x0, y1, x1 = max(0, y), max(0, x), min(out.shape[0], y + part.shape[0]), min(out.shape[1], x + part.shape[1])
+    inside = part[y0 - y:y1 - y, x0 - x:x1 - x] > 0
+    now, was = (np.asarray(of)[y0:y1, x0:x1, :3].astype(np.int16)[inside] for of in (out, ground))
+    return len(now) > 0 and float((np.abs(now - was).max(-1) > 4).mean()) < 0.01 and float(now.std(0).max()) < 2
+
+
+def _of_other_size(given, img, cut, ground):
+    """A cut-out of another size than `img` was not cut out of it. Where `img` is the ground itself, only one thing can be meant: this cut-out, whose photo it knows, on that ground."""
+    size, its = (f'{one[1]} wide and {one[0]} high' for one in (img.shape[:2], picture_size(cut)))
+    if getattr(cut, 'by', None) == 'lay':
+        raise WrongCall(f'img is {size}, the mask {its}: it is a page on which cg.lay put the thing already, at its place and in its size. So it goes in alone, without at and scale: cg.shadow(small, ground=ground). '
+                        'Or the cut-out as cg.cutout gave it, with them: cg.shadow(cut, ground=ground, at=(x, y), scale=0.5).')
+    if getattr(cut, '_photo', None) is None or not _is_the_ground(given, img, ground):
+        raise WrongCall(f'mask must be as large as img, which is {size}; this is {its}. img is the photo that the thing was cut out of, and the new ground goes in as ground. '
+                        'What cg.cutout gave remembers its photo and goes in alone: cg.shadow(cut, ground=ground, at=(x, y), scale=0.5).')
+    return cut, picture(cut), None
+
+
 def _is_whole(value):
     """A picture with nothing see-through."""
     if isinstance(value, Image.Image):
@@ -120,20 +184,15 @@ def _is_whole(value):
     return isinstance(value, np.ndarray) and value.ndim == 3 and (value.shape[2] == 3 or value.shape[2] == 4 and value[..., 3].min() >= (255 if value.dtype.kind in 'ui' else 1))
 
 
-def _cut_of(img, mask, size):
+def _cut_of(img, mask, size, is_from_img):
     """The thing with its own colors at its rim, and how much it covers."""
     cover = held(mask, size)
-    is_picture = isinstance(mask, np.ndarray) and mask.ndim == 3 and mask.shape[2] == 4 or isinstance(mask, Image.Image) and mask.mode == 'RGBA'
-    return (mask if is_picture and not _is_older(mask, img) else cutout(img, mask=cover)), cover
-
-
-def _is_older(cut, img):
-    """Whether the thing in the photo was changed, as by a new color, since this was cut out of it. Then the cut-out has the old colors."""
-    if getattr(cut, '_of', None) is None:
-        return False
-    photo, _, spot, _ = cut._of
-    inside = np.asarray(cut)[spot][..., 3] == 255
-    return not np.array_equal(photo[inside][:, :3], img[spot][inside][:, :3])
+    if not is_from_img:
+        return mask, cover
+    cut = cutout(img, mask=cover)
+    # The program never saw this one, so nothing that it gives later came from it.
+    changes.forget_last_cut()
+    return cut, cover
 
 
 def _photo_of(given, img, mask):
@@ -179,6 +238,12 @@ def _dark(img, cover, box, kind, how):
     else:
         why = '' if value['told'] else 'Nothing shows from where the light comes, so the shadow lies right around the foot.'
     return dark, {**value, 'why': why, 'floats': floats}
+
+
+def lit_in_photo(img, cover):
+    """From where the light comes in a photo, 'left', 'right' or None, and whether a shadow shows it or only the thing itself."""
+    _, told_so = _dark(img, cover, box_of(cover), 'floor', {'softer': 1, 'strength': None, 'toRight': None, 'stands': True})
+    return _lit_from(told_so, None), told_so['told'] == 'shadow'
 
 
 def _lit_from(told_so, asked_for):

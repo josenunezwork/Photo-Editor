@@ -314,8 +314,9 @@ export function ResultSplitCompare({
     {evenBox ? <canvas ref={evenRef} aria-hidden="true" data-result-split-compare-even="true" className="pointer-events-none absolute select-none"
       style={{ ...evenBox, clipPath: splitCompareBeforeClip(evenBox, open ? x : 0), ...glide('clip-path') }} /> : null}</> : null}
     {overlay ? overlay(photo) : null}
-    {showing ? <>{open ? <div aria-hidden="true" data-result-split-compare-line="true" className="pointer-events-none absolute w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
-      style={{ left: x - 1, top: span.top, height: span.height, ...glide('left') }} /> : null}
+    {showing ? <>{/* One line for rest and open, so that it glides with the handle; a new one would stand at its goal at once. */}
+    <div aria-hidden="true" data-result-split-compare-line="true" className="pointer-events-none absolute w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
+      style={{ left: (open ? x : handleLeft + SPLIT_COMPARE_HANDLE.width / 2) - 1, top: span.top, height: span.height, ...glide('left') }} />
     {labelsWhenOpen && !open ? null : <><span aria-hidden="true" data-result-split-compare-label="before" className={labelClass}
       style={{ left: span.left + PILL_INSET_PX, top: span.top + 8,
         opacity: clamp01((x - (span.left + PILL_INSET_PX + PILL_WIDTH_PX.before)) / PILL_FADE_PX), ...glide('opacity') }}>{beforeLabel}</span>
@@ -324,9 +325,6 @@ export function ResultSplitCompare({
         opacity: clamp01((span.left + span.width - PILL_INSET_PX - PILL_WIDTH_PX.after - x) / PILL_FADE_PX), ...glide('opacity') }}>
       {isNeutral ? null : <span data-result-split-compare-pill-dot="true" className="mr-1.5 inline-block size-1.5 rounded-full align-middle" style={{ background: accentColor }} />}{afterLabel}
     </span></>}
-    {open ? null : <div aria-hidden="true" data-result-split-compare-stub="true"
-      className="pointer-events-none absolute w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
-      style={{ left: handleLeft + SPLIT_COMPARE_HANDLE.width / 2 - 1, top: span.top, height: span.height }} />}
     <div role="slider" tabIndex={0} aria-label={COPY.handle} aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
       aria-valuetext={percent <= 0 ? COPY.valueRest : percent >= 100 ? COPY.valueAll : COPY.value(percent)} title={COPY.handleTitle}
       data-result-split-compare-handle={dragging ? 'dragging' : 'idle'}

@@ -15,9 +15,9 @@ import { BOX_OPS, frameReader, packed } from './boxFrames';
 type Answer = Awaited<ReturnType<ProgramBoxPort['start']>>;
 const HERE = nodePath.dirname(fileURLToPath(import.meta.url));
 
-/** Why the box cannot open from this folder, or null. It asks without Electron's own index, which would fetch what is missing. */
+/** Why the box cannot open from this folder, or null. It asks without Electron's own index, which would fetch what is missing. Electron writes `path.txt` last, when all of it is there. */
 export function lacksBox(desktop = nodePath.join(HERE, '..', '..')): string | null {
-  try { if (existsSync(nodePath.join(nodePath.dirname(createRequire(nodePath.join(desktop, 'package.json')).resolve('electron/package.json')), 'dist'))) return null; } catch { /* Not there at all. */ }
+  try { if (existsSync(nodePath.join(nodePath.dirname(createRequire(nodePath.join(desktop, 'package.json')).resolve('electron/package.json')), 'path.txt'))) return null; } catch { /* Not there at all. */ }
   return 'The box in which the app sets words, brings photos to one look and changes layered files needs Electron, which is not in this folder: run npm --prefix desktop ci once.';
 }
 /** For tests: false where they may be skipped, which is said aloud. In the gate (it sets GATE_BASE) and in CI a skip on a Mac would pass for a proof, so it throws. */

@@ -15,7 +15,7 @@ import { shellQuote } from '../../../scripts/catalogue/storage';
 import { pictureFor, readCardList, type CardList, type Found, type Row } from './askCardList';
 import { openOut, saveResults, type Given } from './askFiles';
 import type { AskBox, BoxJob, Counts, Hands, KeptIn, PhotoRow } from './askHands';
-import { HIDDEN, openRecord, printOf, readRun, type AskRecord } from './askRecord';
+import { HIDDEN, openRecord, printOf, printOrNone, readRun, type AskRecord } from './askRecord';
 import { tellRows } from './askRows';
 import { readPhotos } from './askRun';
 import { readJson, write } from './askSetFiles';
@@ -135,7 +135,7 @@ export async function askCards(asked: Extract<Asked, { is: 'cards' }>, { here, o
       let isNew = false;
       for (const [n, row] of rows.entries()) {
         if (signal.aborted) break;
-        const name = names[n]!, found = photoColumns.map(({ column }) => pictureFor(row[column]!, run.photos, from)), files = found.flatMap((one) => ('file' in one ? [one.file] : [])), one: Omit<PhotoRow, 'files' | 'state' | 'why'> = { is: 'card', name, by: 'cards', cents: 0, print: batchDigest([row, room, found, files.map((file) => printOf(join(from, file)))]), ...(files[0] === undefined ? {} : { of: files[0] }) };
+        const name = names[n]!, found = photoColumns.map(({ column }) => pictureFor(row[column]!, run.photos, from)), files = found.flatMap((one) => ('file' in one ? [one.file] : [])), one: Omit<PhotoRow, 'files' | 'state' | 'why'> = { is: 'card', name, by: 'cards', cents: 0, print: batchDigest([row, room, found, files.map((file) => printOrNone(join(from, file)))]), ...(files[0] === undefined ? {} : { of: files[0] }) };
         if (await record.made(name, one.print)) continue;
         isNew = true;
         const none = list.unread.get(n) ?? whyNot(row, found, looked);

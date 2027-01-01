@@ -127,6 +127,13 @@ it('marks the place of a doubt that the check knew or that the mask shows, and s
   expect(items[1]?.doubts).toEqual([]);
 });
 
+it('goes on past a picture that cannot be opened, names it with why, and does not count it as good', async () => {
+  const got: number[] = [], one = await shop(3, async (address) => { for (const n of [0, 1, 2]) got.push((await fetch(`${address}item/${n.toString()}`)).status); });
+  writeFileSync(join(one.here, 'out/white', runOf(one.here).photos.find(({ name }) => name === 'jar.jpg')!.files[0]!), 'no picture');
+  expect(await one.review()).toEqual({ good: 2, check: 1, left: 0 });
+  expect([got.sort(), one.said.join('\n')]).toEqual([[200, 200, 404], expect.stringMatching(/jar\.jpg could not be looked at\. What was made of it, .* cannot be read\./u)]);
+});
+
 it('ends with the command, and says so where there is nothing to look through', async () => {
   const { halt, hands, here, review, said } = await shop(1, () => Promise.resolve());
   await review({ openPage: () => { halt.abort(); } });

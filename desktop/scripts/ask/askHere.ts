@@ -13,7 +13,7 @@ import { finderByWordsHere } from '../askHarness/shellModels';
 import { keyAsker, planAsker, troubleText } from './askAskers';
 import { macTools, openAskBox } from './askBox';
 import { carryOut } from './askCarry';
-import type { Counts, Hands } from './askHands';
+import { pressHeard, type Counts, type Hands } from './askHands';
 import { keepAs } from './askKeepAs';
 import { KEY_PLACE, RELAY_KEY } from './askKey';
 import { mendOne } from './askMendOne';
@@ -37,8 +37,9 @@ export function tellWay(save: AskWay | null, key: string | null, say: (line: str
 export function carryOutHere(asked: Exclude<Asked, { is: 'way' | 'help' }>, key: string | null, { here, signal, told }: Pick<Hands, 'here' | 'signal' | 'told'>): Promise<Counts> {
   return carryOut(asked, {
     here, signal, told,
-    terminal: process.stdin.isTTY && process.stdout.isTTY ? { ask: async (question) => { const lines = createInterface({ input: process.stdin, output: process.stdout }); try { return await lines.question(forTerminal(question), { signal }); } finally { lines.close(); } } } : null,
-    openBox: openAskBox, macTools, deskTools: async (masks) => deskTools(masks, await finderByWordsHere()),
+    terminal: process.stdin.isTTY && process.stdout.isTTY ? { ask: async (question) => { const lines = createInterface({ input: process.stdin, output: process.stdout }).on('SIGINT', () => { process.stdout.write('\n'); process.kill(process.pid, 'SIGINT'); }); try { return await lines.question(forTerminal(question), { signal }); } catch (error) { if (signal.aborted) throw error; process.stdout.write('\n'); return ''; } finally { lines.close(); } } } : null,
+    // Ctrl-C ends a box that is being opened, too, and that says nothing of this Mac.
+    openBox: () => openAskBox().catch(async (error: unknown) => { await pressHeard(); signal.throwIfAborted(); throw error; }), macTools, deskTools: async (masks) => deskTools(masks, await finderByWordsHere()),
     savedWay: () => wayOf(readAskWay(appFolder())),
     wayTrouble: (way) => (way === 'key' && !key ? troubleText('no-key', price) : way === 'plan' && !hasCommand() ? troubleText('no-command', price) : null),
     paidBy: paidByHere,

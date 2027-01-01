@@ -93,7 +93,9 @@ export interface LadderAsk extends Omit<OneGoAsk, 'ask' | 'before' | 'mendQuesti
 export interface LadderRan {
   readonly end: OneGoEnd;
   /** Of the step whose result stands, but for `answers`: those are of all steps. */
-  readonly record: Pick<GoRecord, 'answers' | 'program' | 'ran' | 'redos'>;
+  readonly record: Pick<GoRecord, 'answers' | 'findings' | 'program' | 'ran' | 'redos' | 'unread'>;
+  /** What its tools were not sure of in their own work, as it stands among the doubts of `end`. */
+  readonly ownDoubts?: readonly string[];
   /** Where that step lies. */
   readonly folder: string;
   readonly ladder: LadderRecord;
@@ -143,7 +145,7 @@ interface Choice extends Pick<Chosen, 'by' | 'compared' | 'why'> { readonly made
 async function choose(all: readonly Made[], compare: (earlier: Made, later: Made) => Promise<Picked>): Promise<Choice | null> {
   const full = all.filter(({ ran }) => !isEmpty(ran)), left = full.length ? full : all.slice(-1), passed = left.findLast(({ ran }) => ran.end.end === 'done'), last = left.at(-1);
   if (!last) return null;
-  if (passed) return { made: passed, by: all.length > 1 ? 'passed' : 'only', why: 'Nothing was found against it.', compared: [], told: [] };
+  if (passed) return { made: passed, by: all.length > 1 ? 'passed' : 'only', why: passed.ran.end.small ? 'Nothing was found against it at a normal look.' : 'Nothing was found against it.', compared: [], told: [] };
   const empty = all.filter((one) => !left.includes(one)), saidOf = ({ model }: Made): string => `What ${NAMES[model]} made was empty, or the photo as it was.`, told = empty.filter((one) => all.indexOf(one) > all.indexOf(last)).map(saidOf);
   let made = last, by: ChosenBy = !empty.length ? 'only' : full.length ? 'code' : 'later', why = !empty.length ? 'No other step made anything.' : full.length ? empty.map(saidOf).join(' ') : 'Every result was empty, or the photo as it was.';
   const compared: Compared[] = [];
@@ -188,10 +190,12 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
     };
     for (const model of RUNGS.slice(RUNGS.indexOf(start))) {
       const isTop = model === 'opus', name = `${own.steps.length + 1}-${model}`, stepFrom = performance.now(), stepPlan = planUsd(), first = answers.length, heard = { writer: 0, looks: 0 }, writer = writerOf(model), at = join(folder, name);
+      // A way that is known to be closed is not begun: nothing is opened for it, and what there is stands.
+      if (last && (own.lost = writer.lost())) break;
       const before = toldUp(last && !all.some((one) => one === last) ? [...all, last] : all);
       await mkdir(at, { recursive: true });
       await symlink('../store', join(at, 'store'));
-      onStep(`${NAMES[model]} takes the wish${before.length ? ', with what was made before and what was wrong with it' : ''}`);
+      onStep(`${NAMES[model]} takes the wish${before.length ? ', with what was made before and what was wrong with it' : ''}`, { does: 'write', by: model });
       const ask = askOf(writer, eye, heard);
       let ran: Ran | null = null, lost: string | null = null, against: LadderStep['up'] = null, broken: { readonly why: string; readonly error: unknown } | null = null;
       try {
@@ -234,7 +238,7 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
     let pairs = 0;
     const choice = await choose(all, async (earlier, later) => {
       if (signal.aborted || !top) return { better: 'split', why: `${endedBy(signal)} before anybody could compare them.` };
-      onStep(`${NAMES[top]} looks at the results of ${NAMES[earlier.model]} and ${NAMES[later.model]} beside each other`);
+      onStep(`${NAMES[top]} looks at the results of ${NAMES[earlier.model]} and ${NAMES[later.model]} beside each other`, { does: 'look' });
       const picker = writerOf(top);
       try { return await pick({ wish: asked.wish, photos: asked.photos, signal, tools, store, folder: join(folder, `choice-${pairs += 1}`), earlier: contender(earlier), later: contender(later), ask: askOf(picker, picker, heard), ...(asked.texts ? { texts: asked.texts } : {}), ...(asked.env ? { env: asked.env } : {}) }); } catch { return { better: 'split', why: signal.aborted ? `${endedBy(signal)} before they were compared.` : 'Nobody could compare them.' }; }
     });
@@ -245,6 +249,6 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
     const end: OneGoEnd = made.end === 'refused' ? { ...made, note: [made.note, ...doubts].filter(Boolean).join(' ') || 'No answer could be used.' } : { ...made, end: doubts.length ? 'in doubt' : made.end, doubts: [...made.doubts, ...doubts] };
     own.end = end.end;
     own.from = choice?.made.model ?? null;
-    return { end, folder: where, ladder: own, record: { program: ran?.record.program ?? [], ran: ran?.record.ran ?? [], redos: ran?.record.redos ?? [], answers } };
+    return { end, folder: where, ladder: own, record: { program: ran?.record.program ?? [], ran: ran?.record.ran ?? [], redos: ran?.record.redos ?? [], findings: ran?.record.findings ?? [], unread: ran?.record.unread ?? [], answers }, ownDoubts: ran?.made?.ownDoubts ?? [] };
   } finally { given.close(); if (record) await save(); }
 }

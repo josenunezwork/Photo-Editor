@@ -179,8 +179,13 @@ class Step:
                 'numbers': {name: one for name, one in numbers.items() if np.isfinite(one)}, 'certain': bool(self.doubt.is_certain)}
 
 
+heard = []
+"""(tool, why) of every doubt, also of those for which the record has no room: cg.each asks which of them are of the photo that it works on."""
+
+
 def tell(tool, doubts, before, after):
     """Into the desk's record. Nothing stops the program."""
+    heard.extend((tool, doubt.why) for doubt in doubts)
     if link.desk is None or not doubts:
         return
     for doubt in doubts:
@@ -198,7 +203,9 @@ def end(results, opened):
             pictures.append(None)
     pictures = [one if one is not None and one.ndim == 3 and one.shape[2] == 4 else None for one in pictures]
     out = []
-    for cell, step in link.desk.steps:
-        way, picture = step.went(pictures)
-        out.append({**step.told(), 'cell': cell, 'went': way, 'picture': picture})
+    # The app reads only so many, and one sentence of a set may be of all its photos: those come first.
+    for cell, step in sorted(link.desk.steps, key=lambda one: isinstance(one[1], Step)):
+        if said := step.told():
+            way, picture = step.went(pictures)
+            out.append({**said, 'cell': cell, 'went': way, 'picture': picture})
     return out

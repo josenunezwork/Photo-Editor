@@ -1,8 +1,9 @@
 /** The desk's Python as a process of its own: started in the lock, given cells, and ended from outside when a cell runs over its time or memory. */
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { statfs } from 'node:fs/promises';
 
-import { BACK_MS, LEAST_ROOM, LOOK_MS, MOST_TAKEN, START_MS } from './deskLimits';
+import { spawnTied } from '../../src/spawnTied';
+import { BACK_MS, LEAST_ROOM, LOOK_MS, MEASURE_MS, MOST_TAKEN, START_MS } from './deskLimits';
 import { isRecord, messageReader, oneLine, plainText, writtenMessage, type Block, type Message } from './frames';
 import { damagedDesk, lockedPython } from './lockedPython';
 
@@ -47,9 +48,13 @@ export interface Kernel {
   readonly run: (cell: number, code: string, limits: CellLimits, serve: (call: KernelCall, signal: AbortSignal) => Promise<KernelAnswer>, isStage?: boolean | 'once') => Promise<CellEnd>;
   /** To the memory as it was before that stage. False where it cannot be said for sure: then the cells before it have to run in a new process. */
   readonly goBack: (cell: number) => Promise<boolean>;
+  /** After a cell that stopped: what the sets of the program had finished before. Null where there is nothing, or the process is gone; `lost` is the code of the error where it could not be saved. */
+  readonly rest: () => Promise<CellEnd['finished'] | { readonly lost: string }>;
   readonly close: () => Promise<void>;
 }
 
+/** The note names every photo that was left out or is to be looked at, and a set has up to 1000 of them: cg.finish keeps the reasons short, and a name is never cut off here. */
+const MOST_NOTE = 400_000;
 const MOST_PRINTED = 250_000, MOST_VIEWS = 6, MOST_JPEG = 20_000_000, MOST_PIXELS = 200_000_000, MOST_PICTURES = 4, MOST_NAMES = 60, MOST_FAULTS = 40, MOST_OPENED = 1000;
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
 const isText = (value: unknown): value is string => typeof value === 'string';
@@ -71,7 +76,7 @@ function leftOf({ height, isMask, name, names, width }: Message, [jpeg]: readonl
 }
 function finishedOf(value: unknown): CellEnd['finished'] {
   if (!isRecord(value) || !Array.isArray(value.files)) return null;
-  return { files: value.files.filter(isText), note: isText(value.note) ? oneLine(value.note, 2000) : '' };
+  return { files: value.files.filter(isText), note: isText(value.note) ? oneLine(value.note, MOST_NOTE) : '' };
 }
 
 function faultsOf(value: unknown): readonly EndFault[] {
@@ -113,7 +118,7 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
   const room = await roomAt(folder);
   // After the wait: a stop that came during it would be heard by nobody.
   until?.throwIfAborted();
-  const how = lockedPython(folder, env), child = spawn(how.command, how.args, { cwd: how.cwd, env: how.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const how = lockedPython(folder, env), child = spawnTied(how.command, how.args, { cwd: how.cwd, env: how.env, stdio: ['pipe', 'pipe', 'pipe'] });
   let isOver = false, beside = '', broken = '', hear: ((message: Message, blocks: readonly Block[]) => void) | null = null, leave: (() => void) | null = null;
   const gone = new Promise<void>((done) => {
     const end = (): void => { isOver = true; done(); leave?.(); };
@@ -167,6 +172,13 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
       hear = ({ is, ok }) => { if (is === 'back') end(ok === true); };
       tell({ is: 'back', cell });
     }),
+    rest: () => new Promise((done) => {
+      if (isOver) { done(null); return; }
+      const end = (made: CellEnd['finished'] | { readonly lost: string }): void => { clearTimeout(timer); hear = null; leave = null; done(made); }, timer = setTimeout(() => { void kill(); }, MEASURE_MS);
+      leave = () => { end({ lost: 'unknown' }); };
+      hear = (message) => { if (message.is === 'rest') end(isText(message.lost) ? { lost: message.lost } : finishedOf(message)); };
+      tell({ is: 'rest' });
+    }),
     run: (cell, code, limits, serve, isStage = false) => new Promise((done) => {
       const views: CellView[] = [], serving = new AbortController();
       let left: StageLeft | null = null, printed = '', stopped: Stopped = 'crash', sent: ((blocks: readonly Block[]) => void) | null = null, isServing = false;
@@ -214,7 +226,7 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
         else throw new Error('The Python said something unknown.');
       };
       if (isOver) { leave(); return; }
-      tell({ is: 'cell', cell, code, ...(isStage ? { stage: true, once: isStage === 'once' } : {}) });
+      tell({ is: 'cell', cell, code, ms: limits.ms, ...(isStage ? { stage: true, once: isStage === 'once' } : {}) });
       clock.goOn();
     }),
   };

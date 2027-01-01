@@ -1,9 +1,10 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import { NoAnswer, type ModelAsk } from '@/lib/automation/askChain/types';
+import { WALK_PAGE } from '@/lib/automation/askLook/look';
 import { setPrice } from '@/lib/automation/askSet/setPrice';
 import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import { lineRecipeText } from '@/lib/automation/lineRecipe/lineRecipe';
@@ -15,6 +16,8 @@ import { mostCentsFor } from '@/ui/automation/agentRun/setRun/setRunCopy';
 
 import { canTestDesk } from '../pydesk/lockedPython';
 import { askMend, tellFailed } from './askFailed';
+import { LIST, layCard } from './askCards.harness';
+import { askCards } from './askCards';
 import type { AskBox } from './askHands';
 import { recipeOn, standIn, stateOf, type StandIn } from './askHands.harness';
 import { askLine } from './askLine';
@@ -127,6 +130,122 @@ it('a line that stops leaves its photos, with what the kit said; and what code d
   expect(pictures(here, 'out/same')).toEqual([]);
   expect(tellFailed({ is: 'failed', out: 'out/same', json: false }, hands)).toEqual({ good: 0, check: 0, left: 1 });
   expect(await said(() => tellFailed({ is: 'failed', out: 'photos', json: false }, hands))).toMatch(/no record/u);
+});
+
+it.each([['a line', 3, { line: 'for (const one of photos) one.light(0.3).save()' }], ['a sheet of a set', 10, { front: 4, line: 'photos.sheet({columns: 2}).save()' }], ['a function of the photo', 3, { line: '(photo, knobs) => photo.light(knobs.by)', sets: [['by', '0.3']] }]] as const)('%s makes the others where a file cannot be opened, and names that one', async (_, photos, over) => {
+  const { hands, here, said: told } = fresh({ photos }), asked = { ...LINE, given: 'photos', out: 'out/all', ...over }, jar = join(here, 'photos/jar.jpg'), whole = readFileSync(jar);
+  for (const spoil of [() => { writeFileSync(jar, whole.subarray(0, 300)); }, () => { chmodSync(jar, 0); }]) {
+    spoil();
+    expect(await askLine(asked, hands)).toEqual({ good: photos - 1, check: 0, left: 1 });
+    expect(runOf(here, 'out/all').photos.find(({ state }) => state === 'left')).toMatchObject({ name: 'jar.jpg', why: expect.stringMatching(/^jar\.jpg cannot be read\. [A-Z].*\.$/u) as string });
+    expect(told.join('\n')).toContain('Left as it was: jar.jpg.');
+  }
+  // Once it can be opened, the same command makes it.
+  chmodSync(jar, 0o644); writeFileSync(jar, whole);
+  expect(await askLine(asked, hands)).toEqual({ good: photos, check: 0, left: 0 });
+});
+
+/** The real box, whose kit says this of it, too. */
+const saying = (hands: StandIn['hands'], ...signs: string[]): StandIn['hands'] => boxWith(hands, (box) => async (...given) => ({ ...await box.run(...given), printed: signs.map((sign) => `Careful: ${sign}`).join('\n') }));
+const CUT_OFF = 'mug.jpg: the photo cuts it off at the right, so it stays at that edge.';
+
+it('what is said of one photo of a set makes that one to look at, and the others stay good', async () => {
+  const { hands, here, rows, said: told } = fresh({ photos: 3 }), LIGHT = { ...LINE, given: 'photos', line: 'for (const one of photos) one.light(0.3).save()', out: 'out/set' }, whole = saying(hands, CUT_OFF);
+  expect(await askLine(LIGHT, whole)).toEqual({ good: 2, check: 1, left: 0 });
+  expect(runOf(here, 'out/set').photos.map(({ name, state, why }) => [name, state, why])).toEqual([['jar.jpg', 'good', ''], ['more-1.jpg', 'good', ''], ['mug.jpg', 'check', CUT_OFF]]);
+  expect([told.filter((line) => line.includes('cuts it off')).length, rows.some(({ is }) => is === 'set')]).toEqual([1, false]);
+  expect(tellFailed({ is: 'failed', out: 'out/set', json: false }, hands)).toEqual({ good: 2, check: 1, left: 0 });
+  // One picture of all of them has that fault, whoever else is in it, and it is told once.
+  told.length = 0;
+  expect(await askLine({ ...LIGHT, front: 4, line: "photos.sheet({columns: 3}).save('all.jpg')", out: 'out/sheet' }, whole)).toEqual({ good: 0, check: 3, left: 0 });
+  expect(told.filter((line) => line.includes('cuts it off'))).toEqual([`Look at all.jpg: ${CUT_OFF}`]);
+});
+
+it('a photo that is too small is named by the kit itself, and a large one of the same set stays good', async () => {
+  const { hands, here } = fresh({ photos: 3 }), large = fresh({ by: 8 }).here;
+  writeFileSync(join(here, 'photos/jar.jpg'), readFileSync(join(large, 'photos/jar.jpg')));
+  await askLine({ ...LINE, given: 'photos', line: 'for (const one of photos) one.fit([2000, 2000]).save()', out: 'out/set' }, hands);
+  const { photos, sum } = runOf(here, 'out/set');
+  expect([photos.filter(({ why }) => /larger it would get soft/u.test(why)).map(({ name }) => name), sum]).toMatchObject([['more-1.jpg', 'mug.jpg'], { good: 1, check: 2, left: 0 }]);
+});
+
+it('what names no photo keeps each of them to look at, and is told once', async () => {
+  const { hands, here, said: told } = fresh({ photos: 3 }), why = 'A rest of the old ground is at its rim.', asked = { ...LINE, given: 'photos', line: 'for (const one of photos) one.light(0.3).save()', out: 'out/set' }, all = { good: 0, check: 3, left: 0 }, once = (): void => { expect(told.filter((line) => line.includes(why))).toEqual([expect.stringMatching(/^Look at jar.*, more-1.*, mug.*, for this does not say which/u)]); told.length = 0; };
+  expect(await askLine(asked, saying(hands, 'a rest of the old ground is at its rim.'))).toEqual(all);
+  once();
+  expect(await askLine(asked, hands)).toEqual(all);
+  once();
+  expect(tellFailed({ is: 'failed', out: 'out/set', json: false }, hands)).toEqual(all);
+  once();
+  expect(runOf(here, 'out/set').photos.map((one) => one.why)).toEqual([why, why, why]);
+});
+
+const SMALL = "fit(p, name === 'mug.jpg' ? [900, 900] : [200, 200])", OWN = (made: string): string => `for (const name of files) { const p = await readPicture(name); savePicture(${made}, name.replace('.jpg', '-new.jpg')); }`;
+it.each([['a picture as it was read', OWN(SMALL), { good: 2, check: 1, left: 0 }], ['a changed one, whose photo nobody knows', OWN(SMALL.replace('(p,', '(fixLight(p, {by: 0.1}),')), { good: 0, check: 3, left: 0 }], ['one that is laid into the picture of another', "const jar = await readPicture('jar.jpg'), doc = newFile(jar); doc.add(jar, {name: 'jar'}); doc.add(fit(await readPicture('mug.jpg'), [900, 900]), {name: 'mug'}); savePicture(doc.draw(), 'jar-new.jpg');", { good: 1, check: 1 }]] as const)('in a program of one’s own a doubt never leaves its picture good: %s', async (_, line, counts) => {
+  const { hands, here } = fresh({ photos: 3 });
+  expect(await askLine({ ...LINE, given: 'photos', line, out: 'out/white' }, hands)).toMatchObject(counts);
+  const { photos } = runOf(here, 'out/white'), odd = photos.find(({ files }) => files.includes(line.includes('doc.') ? 'jar-new.jpg' : 'mug-new.jpg'))!;
+  expect([odd.state, odd.why]).toEqual(['check', expect.stringContaining('larger it would get soft')]);
+});
+
+const LAID = "const jar = await readPicture('jar.jpg'), mug = fit(await readPicture('mug.jpg'), [900, 900]), doc = newFile(jar); doc.add(jar, {name: 'jar'}); doc.add(mug, {name: 'mug'}); savePicture(doc.draw(), 'jar-new.jpg');", BOTH = `${LAID} savePicture(mug, 'mug-new.jpg');`;
+it.each([['the answer names it', `${LAID} answer({did: 'done', say: 'The thing of “mug.jpg” lies in the picture of the jar.'});`], ['it has a picture of its own too', BOTH]] as const)('a soft photo laid into the picture of another leaves that one good nowhere, and on no card: %s', async (_, line) => {
+  const { hands, here } = fresh({ photos: 3 });
+  layCard(here, LIST);
+  await askLine({ ...LINE, given: 'photos', line, out: 'out/white' }, hands);
+  expect(runOf(here, 'out/white').photos.find(({ files }) => files.includes('jar-new.jpg'))).toMatchObject({ state: 'check', why: expect.stringContaining('larger it would get soft') as string });
+  await askCards({ is: 'cards', card: 'card.psd', list: 'rows.csv', photos: 'out/white', out: 'out/cards', sizes: [], json: false }, hands);
+  expect(runOf(here, 'out/cards').photos.filter(({ of, state }) => of === 'jar-new.jpg' && state !== 'left')).toEqual([]);
+});
+
+it.each([['one of them is made too large', OWN(SMALL), ['mug.jpg']], ['it is laid into another one too', BOTH, ['jar.jpg', 'mug.jpg']]] as const)('in a wish over several photos a soft one is never good, and the others stay so: %s', async (_, program, soft) => {
+  const { hands, here } = fresh({ photos: 3 }), asker = hands.askerFor('key', 1, here, null);
+  const ask: typeof asker.ask = async (one, signal) => { const got = await asker.ask(one, signal); return one.for === 'steer' ? { ...got, text: `\`\`\`js\n${program} answer({did: 'done', say: 'All are square.'});\n\`\`\`` } : got; };
+  await askWish({ ...WISH, given: 'photos', yes: true, mostUsd: 1 }, { ...hands, askerFor: () => ({ ...asker, asks: 4, ask }) });
+  const { photos } = runOf(here, 'out/wish');
+  expect(photos.filter(({ state }) => state === 'check').map(({ name }) => name).sort()).toEqual(soft);
+  for (const { state, why } of photos) if (state === 'check') expect(why.match(/larger it would get soft/gu)).toHaveLength(1);
+});
+
+it('a photo with a doubt goes on no card, and the command ends as one with something left', async () => {
+  const { hands, here } = fresh({ photos: 3 });
+  layCard(here, LIST);
+  await askLine({ ...LINE, given: 'photos', line: OWN(SMALL), out: 'out/white' }, hands);
+  await askCards({ is: 'cards', card: 'card.psd', list: 'rows.csv', photos: 'out/white', out: 'out/cards', sizes: [], json: false }, hands);
+  expect(runOf(here, 'out/cards').photos.filter(({ of, state }) => of?.startsWith('mug') && state !== 'left')).toEqual([]);
+  expect(runOf(here, 'out/cards').sum.left).toBeGreaterThan(0);
+});
+
+it('a line that could take another photo for the one that is missing makes nothing, and says how to go on', async () => {
+  const { hands, here } = fresh({ photos: 3 }), light = 'photos.forEach((one, n) => one.light([0.1, 0.5, 0.2][n]).save())';
+  writeFileSync(join(here, 'photos/jar.jpg'), 'no photo');
+  for (const [front, line, way] of [[3, light, 'for (const one of photos)'], [3, 'photos[1].light(0.3).save()', 'for (const one of photos)'], [4, 'photos.each((one, n) => one.light([0.1, 0.5, 0.2][n]))', 'photos.each((one) =>']] as const) expect(await said(askLine({ ...LINE, given: 'photos', out: `out/front${front.toString()}`, front, line }, hands))).toMatch(new RegExp(`^jar\\.jpg cannot be read.*Nothing was made.*${way.replaceAll(/[()]/gu, '\\$&')}`, 'u'));
+  expect([pictures(here, 'out/front3'), pictures(here, 'out/front4')]).toEqual([[], []]);
+});
+
+it('a mend names a photo that cannot be opened before it asks, and sends the others', async () => {
+  const { asked, hands, here, said: told } = fresh({ photos: 3 }), jar = join(here, 'photos/jar.jpg');
+  // Nothing is changed in any of them, so each is left.
+  await askLine({ ...LINE, given: 'photos', line: 'for (const one of photos) one.light(0).save()', out: 'out/white' }, hands);
+  chmodSync(jar, 0);
+  expect(await askMend({ ...MEND, yes: true, mostUsd: 1 }, hands)).toEqual({ good: 2, check: 0, left: 1 });
+  expect(asked.mends).toEqual(['more-1.jpg', 'mug.jpg']);
+  expect(told.findIndex((line) => line.startsWith('Not sent: jar.jpg cannot be read.'))).toBeLessThan(told.findIndex((line) => /^2 photos go to Claude/u.test(line)));
+  chmodSync(jar, 0o644);
+});
+
+it('a recipe and a look go on past a file that this Mac does not let them open, and name it', async () => {
+  const { hands, here, said: told } = fresh({ photos: 3 }), jar = join(here, 'photos/jar.jpg');
+  const LOOK = { is: 'look', front: 3, given: 'photos', outDir: 'out/look', json: false } as const;
+  await askLook(LOOK, hands);
+  chmodSync(jar, 0);
+  mkdirSync(join(here, 'photos/cup.jpg'));
+  expect(await askRunRecipe(RUN, hands)).toEqual({ good: 2, check: 0, left: 1 });
+  expect(await askLook(LOOK, hands)).toEqual({ good: 2, check: 0, left: 1 });
+  expect(told.filter((line) => line.startsWith('Left out, because it is a folder or a link and no photo: cup.jpg'))).toHaveLength(2);
+  expect(told.filter((line) => line.includes('jar.jpg cannot be read. This Mac does not let'))).toHaveLength(2);
+  chmodSync(jar, 0o644);
+  expect(await askRunRecipe(RUN, hands)).toEqual({ good: 3, check: 0, left: 0 });
 });
 
 it('a recipe runs on a photo that is like one of those it was made on, whatever the others were', async () => {
@@ -328,6 +447,65 @@ it('a mend says the most it may cost, is held to what was typed, keeps what was 
   expect([sent.length, asked.askers]).toEqual([2, 1]);
   await askMend({ ...MEND, yes: true, mostUsd: 5, only: ['jar.jpg'] }, doubting);
   expect([asked.mends, mostOf.at(-1), runOf(here, 'out/white').sum]).toMatchObject([['more-1.jpg', 'jar.jpg'], 0.12, { good: 3, check: 0 }]);
+});
+
+it.each([
+  ['at the person’s Stop', 'It was stopped', /^Stopped\. What Claude has answered is kept: the same command goes on, and asks only what has no answer yet\.$/u],
+  ['when the 20 minutes are over', 'The time was over', /^It took longer than 20 minutes/u],
+])('a wish hands over the picture that somebody still looks at %s, and the same command goes on with it', async (_, why, word) => {
+  const late = new AbortController(), clock = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(late.signal), asked: string[] = [], one = fresh(), { hands, here, said: told } = one, usual = hands.askerFor('key', 1, '', null);
+  const press = (): void => { if (why === 'It was stopped') one.halt.abort(new Error('Stopped.')); else late.abort(new DOMException('', 'TimeoutError')); };
+  const asking = (isStopped: boolean): typeof hands => ({ ...hands, signal: isStopped ? hands.signal : new AbortController().signal, askerFor: () => ({ ...usual, ask: async (question, signal) => {
+    asked.push(question.for);
+    if (isStopped && question.for !== 'steer') { press(); signal.throwIfAborted(); }
+    const answer = await usual.ask(question, signal);
+    // Its first line breaks. That is mended, too, and is no fault that was found in the picture.
+    return asked.length === 1 ? { ...answer, text: '```js\nphoto.lighter(0.3)\n```' } : answer;
+  } }) });
+  try {
+    expect(await said(askWish({ ...WISH, yes: true, mostUsd: 1 }, asking(true)))).toMatch(word);
+  } finally { clock.mockRestore(); }
+  const first = pictures(here, 'out/wish'), doubt = `${why} before anybody had finished checking it.`;
+  expect([first.length, runOf(here, 'out/wish').photos]).toMatchObject([1, [{ state: 'check', files: first, why: doubt }]]);
+  expect(told).toEqual(expect.arrayContaining([`Look at ${first[0]!}: ${doubt}`, 'It cost 2 cents on your API key.']));
+  // Both lines have their answers and are not asked for again; the picture is the same one, and now it is checked.
+  expect(await askWish({ ...WISH, yes: true, mostUsd: 1 }, asking(false))).toEqual({ good: 1, check: 0, left: 0 });
+  expect([asked.filter((what) => what === 'steer').length, pictures(here, 'out/wish')]).toEqual([2, first]);
+});
+
+// A question that was broken off is asked again, and one that has its answer is not.
+it.each([['while its mend is written', 'line', 3], ['as its mend is shown', 'glance', 2], ['in the look at its mend', 'look', 2]])('a wish that is stopped %s keeps the picture from before, says that something was found in it, and is not done', async (_, at, lines) => {
+  const asked: string[] = [], one = fresh(), { hands, here } = one, usual = hands.askerFor('key', 1, '', null), notYet = { see: 'it is as dark as before', ok: false }, fine = { see: 'x', ok: true };
+  let glances = 0;
+  const openBox = async (): Promise<AskBox> => { const box = await hands.openBox(); return { ...box, glance: async (...given) => { glances += 1; if (glances === 2 && at === 'glance') { one.halt.abort(new Error('Stopped.')); throw one.halt.signal.reason; } return box.glance(...given); } }; };
+  const asking = { ...hands, openBox, askerFor: () => ({ ...usual, ask: async (question: ModelAsk, signal: AbortSignal) => {
+    const isLine = question.for === 'steer';
+    asked.push(isLine ? 'line' : question.page === WALK_PAGE ? 'look' : 'close');
+    const so = asked.filter((what) => what === (isLine ? 'line' : 'look')).length;
+    if (so === 2 && asked.at(-1) === at) { one.halt.abort(new Error('Stopped.')); signal.throwIfAborted(); }
+    const answer = await usual.ask(question, signal);
+    return isLine ? { ...answer, text: `\`\`\`js\nphoto.light(${so === 1 ? '0.1' : '0.35'})\n\`\`\`` } : question.page === WALK_PAGE ? { ...answer, text: JSON.stringify({ asked: [so === 1 ? notYet : fine], stands: [], whole: [fine], first: fine }) } : answer;
+  } }) };
+  expect(await said(askWish({ ...WISH, yes: true, mostUsd: 1 }, asking))).toMatch(/^Stopped/u);
+  const [row] = runOf(here, 'out/wish').photos, before = asked.length;
+  expect([row!.state, row!.files, row!.why.endsWith('It was stopped before what was found in it was mended.')]).toEqual(['check', pictures(here, 'out/wish'), true]);
+  // It has its row, and yet the same command goes on with it.
+  await askWish({ ...WISH, yes: true, mostUsd: 1 }, { ...asking, signal: new AbortController().signal });
+  expect([asked.length > before, asked.filter((what) => what === 'line').length, runOf(here, 'out/wish').sum]).toMatchObject([true, lines, { good: 1, check: 0 }]);
+});
+
+it('a mend that is stopped in the middle says what it cost and what stays, and a look leaves no half of itself behind', async () => {
+  const one = fresh({ photos: 3 }), { hands, here, said: told } = one, press = (): never => { one.halt.abort(new Error('Stopped.')); throw one.halt.signal.reason; }, going = { ...hands, signal: new AbortController().signal };
+  await askRunRecipe(RUN, boxWith(going, (box) => async (...given) => ({ ...await box.run(...given), printed: 'Careful: a rest of the old ground is at its rim.' })));
+  const before = stateOf(join(here, 'out/white')).filter((line) => /^[^.].*\.jpg /u.test(line));
+  expect(await said(askMend({ ...MEND, yes: true, mostUsd: 1 }, { ...hands, joined: { ...hands.joined, mendOne: () => Promise.resolve().then(press) } }))).toMatch(/^Stopped\. What is mended stays/u);
+  expect([told.at(-1), stateOf(join(here, 'out/white'))]).toEqual(['It cost 2 cents on your API key.', expect.arrayContaining(before)]);
+  let cuts = 0;
+  const look = { is: 'look', front: 3, given: 'photos', outDir: 'views', json: false } as const, tools = hands.macTools(''), halt = new AbortController();
+  await expect(askLook(look, { ...hands, signal: halt.signal, macTools: () => ({ ...tools, cutout: (photo, signal) => { if ((cuts += 1) === 2) halt.abort(new Error('Stopped.')); signal.throwIfAborted(); return tools.cutout(photo, signal); } }) })).rejects.toThrow('Stopped.');
+  const half = readdirSync(join(here, 'views')).filter((name) => !name.startsWith('.'));
+  await askLook(look, going);
+  expect([half.length, readdirSync(join(here, 'views')).filter((name) => !name.startsWith('.')).length]).toEqual([2, 6]);
 });
 
 it('a dry run names the photos that would be left, and writes, cuts and counts nothing', async () => {

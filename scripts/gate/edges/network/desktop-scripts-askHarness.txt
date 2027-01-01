@@ -1,1 +1,2 @@
+desktop/scripts/askHarness/fineEdge/edgeNetworks.ts | host:huggingface.co | model-download | The pinned addresses of the two networks for the fine edge of a cut-out; bringEdgeNetworks.ts downloads them after the person's yes, and a wish never does.
 desktop/scripts/askHarness/graphicsPage.ts | importScripts | sends-nothing | A function that does nothing stands in its place, so that the model runtime, whose script has run already, loads no second one.

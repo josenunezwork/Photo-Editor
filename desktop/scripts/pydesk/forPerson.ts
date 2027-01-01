@@ -3,11 +3,11 @@
  * its layers; a table or a text from its letters. So no second file behind a picture, no profile or note made to harm the program that opens it, and no cell that a spreadsheet would run.
  */
 import { readFile, rm, stat } from 'node:fs/promises';
-import { extname } from 'node:path';
+import { extname, join } from 'node:path';
 
 import { writeLayeredAnew } from './anewLayered';
 import { NotForPerson, writeBytes, writePictureAnew } from './anewPicture';
-import { MOST_HANDED } from './deskLimits';
+import { MOST_FILES, MOST_HANDED } from './deskLimits';
 import { takePlain, toldName } from './plainFiles';
 
 const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, LAYERED = /\.ps[db]$/iu, WORDS = /\.(?:csv|tsv|txt|json|md)$/iu, TABLE = /\.[ct]sv$/iu;
@@ -29,6 +29,10 @@ export const isNamedForPerson = (name: string): boolean => toldName(name) === na
 export const takeHanded = async (from: string, to: string, signal?: AbortSignal): Promise<string | null> => whyNot(from.slice(from.lastIndexOf('/') + 1)) ?? takePlain(from, to, { most: mostOf(from), signal });
 /** As it is told to the person, on one line each. */
 export const stayedFor = (name: string, why: string): string => `${toldName(name)} (${why})`;
+/** By the code of the error, for the person. */
+export const whyUnwritten = (code: unknown): string => (code === 'ENOSPC' || code === 'EDQUOT' ? 'this Mac has no room left on its disk' : code === 'EACCES' || code === 'EPERM' || code === 'EROFS' ? 'nothing may be written there' : 'they could not be written');
+/** That there are still others, for the person. */
+export const tooMany = (many: number): readonly string[] => (many > MOST_FILES ? [`${many - MOST_FILES} of the ${many} files that it made, for ${MOST_FILES} is the most at once`] : []);
 const listed = (all: readonly string[]): string => `${all.slice(0, 20).join('; ')}${all.length > 20 ? `; and ${all.length - 20} more` : ''}`;
 export const saidStayed = (stayed: readonly string[], work: string): string => `Not handed over: ${listed(stayed)}. You get ${KINDS}. What stayed lies in ${work}`;
 /** For whoever wrote the program, and for the person where nobody writes it again. */
@@ -76,4 +80,19 @@ export async function takeForPerson(from: string, to: string, signal?: AbortSign
     const { size: is } = await stat(to);
     return { changed: is > was * GREW && is - was > 50_000 ? [...changed, `it grew from ${inKb(was)} to ${inKb(is)} KB`] : changed };
   } catch (error) { await rm(to, { force: true }); if (error instanceof NotForPerson) return { why: error.message }; throw error; }
+}
+
+interface Saved { readonly taken: readonly string[]; readonly stayed: readonly string[]; readonly changed: readonly string[] }
+/** Writes what a program saved anew where the person gets it from: each file by where it lies and the name that it is to have. What may not go to a person, or cannot be written anew, stays where it is and takes no other with it. */
+export async function takeSaved(files: readonly (readonly [from: string, name: string])[], to: string, signal?: AbortSignal): Promise<Saved> {
+  const taken: string[] = [], stayed: string[] = [], changed: string[] = [], waiting = files.entries(), all: Awaited<ReturnType<typeof takeForPerson>>[] = [];
+  // Three side by side: the packing of each works beside the others, and more of them would fill the memory. Layered files wait for each other (anewLayered.ts).
+  await Promise.all([1, 2, 3].map(async () => { for (const [n, [from, name]] of waiting) all[n] = await takeForPerson(from, join(to, name), signal); }));
+  for (const [n, [, name]] of files.entries()) {
+    const one = all[n]!;
+    if ('why' in one) { stayed.push(stayedFor(name, one.why)); continue; }
+    taken.push(name);
+    if (one.changed.length) changed.push(stayedFor(name, one.changed.join(', ')));
+  }
+  return { taken, stayed, changed };
 }

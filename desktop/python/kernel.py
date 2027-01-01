@@ -3,6 +3,7 @@
 A message is one line of JSON; where that line says `bytes: [n, ...]`, so many raw bytes follow it. Time and memory are held by the app from
 outside (desktop/scripts/pydesk/kernelProcess.ts), since a cell could switch off whatever is held in here.
 """
+import errno
 import hashlib
 import io
 import json
@@ -94,6 +95,7 @@ class Desk:
         self.is_open = False
         # What the tools found wrong in their own work, each with its cell (cg/selfcheck.py).
         self.steps = []
+        self.seconds, self.began, self.waited = None, time.perf_counter(), 0
         self.begin(0)
 
     def begin(self, cell):
@@ -112,6 +114,17 @@ class Desk:
                 self.opened.add(os.path.basename(path))
         sys.addaudithook(heard)
 
+    def start_clock(self, ms):
+        """How long this cell may work. As the app counts it: without the time that the app itself takes for a call."""
+        self.seconds, self.began, self.waited = ms / 1000 if ms else None, time.perf_counter(), 0
+
+    def worked(self):
+        return time.perf_counter() - self.began - self.waited
+
+    def is_speaking(self):
+        """Whether a message is on its way: whoever broke that off would leave the app with half of it."""
+        return self.pipe.lock._is_owned()
+
     def forget(self, cell):
         self.steps = [one for one in self.steps if one[0] < cell]
 
@@ -125,11 +138,18 @@ class Desk:
             call = self.calls
             told = [{'width': one.shape[1], 'height': one.shape[0], 'print': print_of(one)} for one in pictures]
             self.pipe.tell({'is': 'call', 'call': call, 'tool': tool, 'args': args, 'pictures': told})
-            message, blocks = self.pipe.hear()
+            message, blocks = self._heard()
             if message['is'] == 'send':
                 self.pipe.tell({'is': 'pictures', 'call': call}, *pictures)
-                message, blocks = self.pipe.hear()
+                message, blocks = self._heard()
             return message, blocks
+
+    def _heard(self):
+        since = time.perf_counter()
+        try:
+            return self.pipe.hear()
+        finally:
+            self.waited += time.perf_counter() - since
 
     def view(self, jpeg, facts):
         self.views += 1
@@ -172,6 +192,16 @@ def told_error(error, name):
     return '\n'.join([*where, ''.join(traceback.format_exception_only(error)).strip()]) or name
 
 
+def rest_of(desk):
+    """What a program that stopped had finished, or `lost` where it could not be saved. It must never take the place of why the program stopped."""
+    from cg import talk
+    desk.said, sys.stdout = {}, io.StringIO()
+    try:
+        return talk.so_far() or {}
+    except BaseException as error:
+        return {'lost': errno.errorcode.get(getattr(error, 'errno', None), 'unknown')}
+
+
 def end_with(parent):
     """A cell that never ends does not outlive the app."""
     while os.getppid() == parent:
@@ -197,7 +227,7 @@ def main():
         os.environ.pop('LD_LIBRARY_PATH', None)
         import cg
         from cg import link
-        from stages import Marks, what_is_left
+        from stages import Marks, missing_said, what_is_left
     except ImportError as gone:
         sys.exit(f'A part of the Python of Creative Gates is missing or damaged ({gone.name or "a library"}).')
 
@@ -217,12 +247,16 @@ def main():
             desk.forget(message['cell'])
             pipe.tell({'is': 'back', 'ok': marks.go_back(message['cell'])})
             continue
+        if message['is'] == 'rest':
+            pipe.tell({'is': 'rest', **rest_of(desk)})
+            continue
         is_stage = message.get('stage') is True
         if is_stage and message.get('once') is not True:
             marks.take(message['cell'])
         code, name = message['code'], f'<cell {message["cell"]}>'
         linecache.cache[name] = (len(code), None, code.splitlines(True), name)
         desk.begin(message['cell'])
+        desk.start_clock(message.get('ms'))
         os.chdir(work)
         seeds.begin(code)
         printed = Printed(pipe)
@@ -234,7 +268,7 @@ def main():
         except (link.Ended, SystemExit):
             pass
         except BaseException as error:
-            why = told_error(error, name)
+            why = told_error(error, name) + missing_said(error)
         ms = (time.perf_counter() - began) * 1000
         printed.flush()
         with pipe.lock:
@@ -242,7 +276,7 @@ def main():
         if is_stage and why is None:
             left, jpeg = what_is_left(code, room.__dict__)
             pipe.tell({'is': 'left', **left}, *([jpeg] if jpeg else []))
-        pipe.tell({'is': 'done', 'cell': message['cell'], 'ok': why is None, 'ms': round(ms, 2), 'printed': printed.many, **({'why': why} if why else {}), 'steps': [step.told() for cell, step in desk.steps if cell == desk.cell], 'opened': sorted(desk.opened), **desk.said})
+        pipe.tell({'is': 'done', 'cell': message['cell'], 'ok': why is None, 'ms': round(ms, 2), 'printed': printed.many, **({'why': why} if why else {}), 'steps': [said for cell, step in desk.steps if cell == desk.cell and (said := step.told())], 'opened': sorted(desk.opened), **desk.said})
 
 
 if __name__ == '__main__':

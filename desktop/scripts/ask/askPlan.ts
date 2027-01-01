@@ -26,12 +26,21 @@ import { ASIDE, inWords, keepRows, NOTHING, UNSAVED } from './askRows';
 import { pictureOf } from './askRunRecipe';
 import { photosOfSet, write, type SetPhotosHere } from './askSetFiles';
 import { lend } from './askShelf';
+import { sourcesIn, whoseIs } from './askWhose';
 import { Sentence } from './askWords';
 
 /** By these words `same` has the thing of each photo cut out. The passes take a word only from the line or from the person, and no line holds these (askRoad/passes.ts). */
 export const SAME_FINDS = 'the thing';
 /** Whether a line says something of all its photos together. */
 export const isOfSet = (line: string, front: Front): boolean => front === 4 && /\bphotos\s*\./u.test(line);
+
+/** Throws where photos are missing and the line could then take another one for the one that is meant. Nothing was made by then. */
+export async function refuseByPlace(line: string, front: Front, unread: ReadonlyMap<string, string>): Promise<void> {
+  const [why] = unread.values();
+  // The parser is loaded only where a file is bad.
+  if (why === undefined || (await import('./askAlike')).treatsAlike(line)) return;
+  throw new Sentence(`${why} Nothing was made: without that file, this line could change another photo than the one you mean. Take the file out of the folder, or write the line so that it does the same to each photo by itself: ${front === 4 ? 'photos.each((one) => one.light(0.3))' : 'for (const one of photos) one.light(0.3).save()'}`);
+}
 
 export interface LineSet { readonly given: Given; readonly prints: ReadonlyMap<string, string>; readonly out: string; readonly box: AskBox; readonly tools: MacTools; readonly signal: AbortSignal; readonly start: BoxStart; readonly beside?: () => KeptIn }
 const setOf = ({ beside, box, given: { folder }, out, prints, signal, start, tools }: LineSet): SetPhotosHere => photosOfSet({ folder, hidden: join(out, HIDDEN, 'set'), prints, box, tools, signal, wish: SAME_FINDS, cutOut: cutByMeasure, start, ...(beside ? { beside } : {}), ports: { ...macPorts(tools, start.front), asks: 1, ask: () => Promise.reject(new NoAnswer('No model is asked by this command.')) } });
@@ -67,12 +76,16 @@ export async function runLinePlan({ box, front, given, line, noPlan, prints, rea
     // A photo's own program reads what is kept and leaves nothing: it may run at any time, and side by side with another.
     const set = setOf({ given, prints, out: record.out, box, tools, signal, start, beside: () => besides(table, shelf?.files(() => undefined)) }), { find, gone, hands, keptAs, savedAs } = set, { file, print, rows } = await measured(set, given.names, front);
     table = file;
+    // What cannot be read is no photo of the set: a sheet of them all would end at it.
+    const open = given.names.filter((name) => !gone.has(name));
+    if (!open.length) throw new Sentence(`None of the photos in ${given.folder} can be read.`);
+    await refuseByPlace(line, front, gone);
     // The program makes nothing of so many photos: it says what is to be done with each of them.
-    const photos = new ReadInTurn(given, readPhotos), outcome = await box.run(line, { given, photos, signal }, undefined, besides(file, lent?.files()), start).catch((error: unknown) => {
+    const photos = new ReadInTurn(given, readPhotos), outcome = await box.run(line, { given: { ...given, names: open }, photos, signal }, undefined, besides(file, lent?.files()), start).catch((error: unknown) => {
       if (signal.aborted || !(error instanceof ProgramBoxError)) throw error;
       lent?.takeIn(false);
       throw new Sentence(`The line stopped before anything was made. ${error.detail || error.code}`);
-    }), { answer, results } = outcome, words = inWords(line, outcome), { others, plan } = planAmong(withoutKeptNames(results).flatMap((one) => (one.kind === 'move' || one.kind === 'layer' ? [] : [one])), given.names);
+    }), { answer, results } = outcome, words = inWords(line, outcome), { others, plan } = planAmong(withoutKeptNames(results).flatMap((one) => (one.kind === 'move' || one.kind === 'layer' ? [] : [one])), open);
     lent?.takeIn(true);
     if (words) {
       told.say(words); told.row({ is: 'answer', words });
@@ -101,14 +114,15 @@ export async function runLinePlan({ box, front, given, line, noPlan, prints, rea
       },
     });
     const asSaved = (name: string, kept: string): ProgramBoxResult => { const own = pictureOf(name, keptAs(kept)), how = savedAs(kept); return own.kind === 'picture' && how ? { ...own, name: how.name, quality: how.quality } : own; };
+    const signs = whoseIs(signsOf(outcome.printed), sourcesIn(line, others, () => null, open, () => true), open.length, signForPerson);
     const made = new Map((end?.rows ?? []).map((row) => [row.name, row]));
     for (const name of todo) {
       const row = made.get(name);
       if (!row) continue;
       const { kept } = row;
-      await keepRows(record, { ...given, names: [name] }, [name], prints, { by: 'line', results: kept ? [asSaved(name, kept)] : [], doubt: () => (kept ? doubtOf(kept, row.why) : row.why), none: () => gone.get(name) ?? (row.why || NOTHING), lasts: () => end?.isWhole !== false && !gone.has(name) }, desk);
+      await keepRows(record, { ...given, names: [name] }, [name], prints, { by: 'line', results: kept ? [asSaved(name, kept)] : [], doubt: () => (kept ? [doubtOf(kept, row.why), ...signs.of(name)].filter(Boolean).join(' ') : row.why), unnamed: signs.unnamed, none: () => gone.get(name) ?? (row.why || NOTHING), lasts: () => end?.isWhole !== false && !gone.has(name) }, desk);
     }
     // A picture of all of them, like a sheet, was made at once: it is that of every photo in it which the plan does not name.
-    return await keepRows(record, { ...given, names: [] }, todo.filter((name) => !made.has(name)), prints, { by: 'line', results: others, read: photos.asked, doubt: () => signsOf(outcome.printed).map(signForPerson).join(' '), none: (name) => gone.get(name) ?? NOTHING, lasts: () => !gone.size }, desk);
+    return await keepRows(record, { ...given, names: [] }, todo.filter((name) => !made.has(name)), prints, { by: 'line', results: others, read: photos.asked, doubt: (name) => signs.of(name).join(' '), unnamed: signs.unnamed, none: (name) => gone.get(name) ?? NOTHING, lasts: () => !gone.size }, desk);
   } finally { rmSync(desk, { recursive: true, force: true }); }
 }

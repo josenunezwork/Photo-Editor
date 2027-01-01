@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 
 import type { DeskPicture } from '../pydesk/deskToolsPort';
 import type { DeskLargeFill } from './deskLargeFill';
-import { clearTool } from './pyDeskFill';
+import { clearTool, judgeTool } from './pyDeskFill';
 
 const WIDE = 400, HIGH = 300, LEFT = 150, TOP = 90, RIGHT = 230, BOTTOM = 190, BOARD = 34;
 const isIn = (x: number, y: number): boolean => x >= LEFT && x < RIGHT && y >= TOP && y < BOTTOM;
@@ -13,6 +13,8 @@ const painted = (color: (x: number, y: number) => readonly number[]): DeskPictur
 const photo = painted((x, y) => (isIn(x, y) ? [40, 70, 170] : ground(x, y))), bare = painted(ground);
 const masked = (goes: (x: number, y: number) => boolean): DeskPicture => { const data = new Uint8ClampedArray(WIDE * HIGH); for (let p = 0; p < data.length; p += 1) if (goes(p % WIDE, Math.floor(p / WIDE))) data[p] = 255; return { width: WIDE / 4, height: HIGH, data }; };
 const mask = masked(isIn);
+/** The corner of four of these lies under the block: nothing around it says how they meet. */
+const fields = painted((x, y) => { const tone = ((Math.floor(x / 37) + Math.floor(y / 41)) % 2 ? 210 : 70) + (x * 31 + y * 17) % 13 - 6; return isIn(x, y) ? [40, 70, 170] : [tone, tone * 0.8, tone * 0.6]; });
 
 /** A large fill model that answers as the test wants it, and how often it was asked. */
 const model = (draw: DeskLargeFill['draw'] | null): DeskLargeFill & { asked: number } => ({ asked: 0, isHere: () => draw !== null, draw(...given) { this.asked += 1; return draw ? draw(...given) : Promise.reject(new Error('Not asked.')); } });
@@ -46,13 +48,20 @@ it('changes nothing farther than four pixels from the mask, also where the thing
 });
 
 it('gives a filling that shows, and says what speaks against it and where', async () => {
-  // The corner of four fields lies under the block: nothing around it says how they meet.
-  const fields = painted((x, y) => { const tone = ((Math.floor(x / 37) + Math.floor(y / 41)) % 2 ? 210 : 70) + (x * 31 + y * 17) % 13 - 6; return isIn(x, y) ? [40, 70, 170] : [tone, tone * 0.8, tone * 0.6]; });
   for (const way of ['around', 'exact'] as const) {
     const { against, isFilled } = await fill(way, model(null), fields), [left, top, right, bottom] = against?.at ?? [];
     expect([isFilled, against?.why]).toEqual([true, 'a patch shows that fits nothing beside it']);
     expect([left! >= LEFT - 8, top! >= TOP - 8, right! <= RIGHT + 8, bottom! <= BOTTOM + 8]).toEqual([true, true, true, true]);
   }
+});
+
+it('judges a place that somebody else filled as the chain judges its own', async () => {
+  const judge = async (of: DeskPicture, made: DeskPicture): Promise<unknown> => (await judgeTool({}, [of, mask, made])!.make([of, mask, made], new AbortController().signal)).value.against;
+  expect(await judge(photo, bare)).toBeNull();
+  const { against, made } = await fill('exact', model(null), fields);
+  expect([against?.at, await judge(fields, { ...fields, data: Uint8ClampedArray.from(made!) })]).toEqual([expect.any(Array), against]);
+  for (const given of [[photo, mask], [photo, mask, mask], [photo, bare, bare], [photo, mask, bare, bare]]) expect(judgeTool({}, given)).toBeNull();
+  expect(judgeTool({ way: 'exact' }, [photo, mask, bare])).toBeNull();
 });
 
 it('says where the light alone is laid that the pattern is missing', async () => {

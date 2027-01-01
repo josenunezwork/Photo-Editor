@@ -14,6 +14,7 @@ import cg
 import standing
 from cg import check
 from cg.rooms import margin_of
+from cg.view import show_bare
 
 MOST_PLACES, CHANGED, FAR, STAGE_CHANGED = 4, 14, 22, 5
 PLAIN_FROM, CUT_FROM = 0.6, 0.9
@@ -96,6 +97,13 @@ class Seen:
             return None
         return mask if self.is_new[inside].mean() < 0.5 and self.is_new[outside].mean() > 0.6 else None
 
+    @cached_property
+    def held(self):
+        """The thing against its photo, or None where the goals do not say that it was to stay."""
+        if not self.says(KEPT) or self.says(LAID) or LAID.search(self.wish) or self.is_turned or turns_thing([self.wish, *self.goals]) or self.thing is None:
+            return None
+        return check.thing(self.photos[self.source], self.img, self.thing)
+
     def says(self, words):
         return any(words.search(goal) for goal in self.goals)
 
@@ -149,25 +157,41 @@ def _grazes(seen):
     return check.Result(not faults, '', {}, tuple(faults))
 
 
+def _of_held(seen, counts):
+    if seen.held is None:
+        return None
+    faults = tuple(one for one in seen.held.faults if counts(one.kind))
+    return check.Result(not faults, '', seen.held.numbers, faults)
+
+
+def _cut_shadow(seen):
+    """Nobody can tell whose such a line is where a given photo shows one, too."""
+    said = check.cut_shadow(seen.img)
+    return None if not said.ok and any(not check.cut_shadow(one).ok for one in seen.photos.values()) else said
+
+
 # Each gives what cg.check gives, or None where the program's own goals do not say that it applies: a check that does not fit the wish would send a
 # right result back.
 CHECKS = {
     'changed': lambda seen: check.changed(seen.photos[seen.source], seen.img) if seen.source and seen.results == 1 else None,
     'not_empty': lambda seen: check.not_empty(seen.img, *seen.photos.values()) if seen.photos else None,
     'ground': lambda seen: check.ground(seen.photos[seen.source], seen.img, seen.thing) if seen.says(PLAIN) and not seen.says(LAID) and seen.thing is not None else None,
-    'thing': lambda seen: check.thing(seen.photos[seen.source], seen.img, seen.thing) if seen.says(KEPT) and not seen.says(LAID) and not LAID.search(seen.wish) and not seen.is_turned and not turns_thing([seen.wish, *seen.goals]) and seen.thing is not None else None,
+    'thing': lambda seen: _of_held(seen, lambda kind: kind != 'patch'),
+    'cut_shadow': _cut_shadow,
 }
 # These say where to look and are no verdict: the eye hears them as places, beside the wish, and they are never held against a result by themselves.
 SIGNS = {
     'cut_off': _cut_off,
     'near_edge': _near_edge,
     'grazes': _grazes,
+    # Nobody here knows what the program laid there on purpose, such as a second thing in front.
+    'over it': lambda seen: _of_held(seen, lambda kind: kind == 'patch'),
     'pasted': lambda seen: check.pasted(seen.photos[seen.source], seen.img) if seen.source else None,
 }
 # The question of the look that a place is for.
 ASKED_BY = {'cut_off': 'whole', 'near_edge': 'whole', 'grazes': 'stands'}
 # Whoever runs their own program hears these as doubts: no eye comes after it that would take up a fact.
-DOUBTED = 'cut_off', 'pasted'
+DOUBTED = 'cut_off', 'over it', 'pasted'
 
 
 def _say(value):
@@ -192,9 +216,15 @@ def _ground(img):
     return color, float((np.abs(edge - color).max(axis=1) < FAR).mean())
 
 
-def given(name):
-    """One given photo: its facts, and a view with its ruler."""
-    img = cg.open(name)
+def given(name, has_ruler=True):
+    """One given photo: its facts, and a view, with its ruler or without. For the eye, which has no ruler, one that cannot be read is named and costs the others nothing."""
+    try:
+        img = cg.open(name)
+    except Exception:
+        if has_ruler:
+            raise
+        _say({'unread': [name]})
+        return
     height, width = img.shape[:2]
     says = [f'{width} wide, {height} high']
     clear = float((img[..., 3] < 250).mean())
@@ -212,7 +242,10 @@ def given(name):
             says.append('cg.cutout(img) finds nothing that stands out')
         color, share = _ground(img)
         says.append(f'its edge is {_hex(color[:3])} along {share:.0%}')
-    cg.show(img)
+    if has_ruler:
+        cg.show(img)
+    else:
+        show_bare(img)
     _say({'box': box, 'says': '; '.join(says)})
 
 
@@ -318,7 +351,7 @@ def result(name, given_names, goals=(), results=1, wish='', is_turned=False):
         views.append(f'enlarged, the place ({", ".join(map(str, at))})' + (f': {source} on the left, the finished one on the right' if source else ''))
     global _last
     _last = seen
-    _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken + lost, 'checked': asked, 'signs': [one['why'] for one in signs if one['id'] in DOUBTED]})
+    _say({'isPicture': True, 'unread': lost_photos, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken + lost, 'checked': asked, 'signs': [one['why'] for one in signs if one['id'] in DOUBTED]})
 
 
 _last = None
@@ -406,12 +439,12 @@ def two(first, second, at=None):
     one, other = cg.open(first), cg.open(second)
     cg.show(one)
     cg.show(other)
-    views = ['picture 1, all of it', 'picture 2, all of it']
+    views = ['version 1, all of it', 'version 2, all of it']
     if at:
         by = other.shape[1] / one.shape[1], other.shape[0] / one.shape[0]
         cg.show(one, at=_whole(at, one.shape[:2], 0.15))
         cg.show(other, at=_whole([at[0] * by[0], at[1] * by[1], at[2] * by[0], at[3] * by[1]], other.shape[:2], 0.15))
-        views += ['picture 1, the place, enlarged', 'picture 2, the place, enlarged']
+        views += ['version 1, the place, enlarged', 'version 2, the place, enlarged']
     _say({'views': views})
 
 

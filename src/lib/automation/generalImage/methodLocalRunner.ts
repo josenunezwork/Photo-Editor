@@ -5,7 +5,7 @@ import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, fitBrandMarkToSlot,
   prepareBrandMark, retainedBrandMarkBox, type BrandMarkPlacementKind } from './logoPlacement';
-import { seeLogo, type LogoSeen } from './methodLocalLogoSigns';
+import { seeLogo, type LogoPlace, type LogoSeen } from './methodLocalLogoSigns';
 import { detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { checkedOutlineAnswer, outlineFaultOr, type OutlineAnswer, type OutlinePlace } from '@/lib/marketplace/outlineFault';
@@ -329,8 +329,8 @@ const OUTLINE_SPECK_ROUTES: ReadonlySet<string> = new Set(['plain-background', '
 const PHOTO_CUTOUT_ROUTES: ReadonlySet<string> = new Set([...OUTLINE_SPECK_ROUTES, 'source-alpha']);
 export interface LocalMethodReceipt {
   readonly logoRemoval?: { readonly cornerResidual: number };
-  /** What a Look that removes or replaces logos saw in a photo no learned logo matched. */
-  readonly logoSeen?: LogoSeen;
+  /** What a Look that removes or replaces logos saw in a photo no learned logo matched, and where that lies when it holds the photo. */
+  readonly logoSeen?: LogoSeen; readonly logoPlace?: LogoPlace;
   readonly methodDigest: string | null;
   readonly invocationDigest: string | null;
   readonly catalogDigest: string | null;
@@ -1703,9 +1703,9 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       // No learned logo matched, so the photo itself is asked. Without the run's own reading nobody looked for text over it either.
       if (validatedMark.setLearnedLogos === undefined) return refuse('logo-uncertain');
       const looked = marginTextOutcome.marginTextLeftOut || capExclusionMask !== null ? cleanSource : source;
-      const { logoSeen, holds } = seeLogo(looked, mask, validatedMark.setLearnedLogos);
+      const { logoPlace, logoSeen, holds } = seeLogo(looked, mask, validatedMark.setLearnedLogos);
       const { markNotCheckedReason: _unasked, ...asked } = receipt;
-      receipt = { ...asked, logoSeen };
+      receipt = { ...asked, logoSeen, ...(holds && logoPlace ? { logoPlace } : {}) };
       if (holds) return refuse('logo-uncertain');
     }
     const maxMainPieces = subject?.route === CAPABILITY_SUBJECT_ROUTE

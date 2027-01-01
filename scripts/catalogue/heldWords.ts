@@ -1,9 +1,13 @@
+import { logoPlaceWords } from '@/lib/automation/generalImage/logoPlaceWords';
+import type { LogoPlace } from '@/lib/automation/generalImage/methodLocalLogoSigns';
 import { LIFESTYLE_SOURCE_HOLD, LOOSE_PIECE_HOLD } from './lifestyleSource';
 import type { ReleasePersonReading } from './releasePersonCheck';
 
 interface HeldRow {
   readonly source: string; readonly status: string; readonly reasons: readonly string[];
   readonly methodReasons?: readonly string[];
+  /** Where the thing lies that holds it as `logo-uncertain`. */
+  readonly logoPlace?: LogoPlace;
   readonly draft?: { readonly stage?: string; readonly outputs: readonly { readonly path: string }[] }; readonly personCheck?: ReleasePersonReading;
 }
 const MOST = 20;
@@ -19,7 +23,7 @@ const WORDS: readonly (readonly [RegExp, string])[] = [
   [/^loose-piece/u, 'Beside the product lies something small: a shadow, a logo or a loose part.'],
   [/more-than-one-product|multi-product|incomplete-pair/u, 'There is more than one product in it.'],
   [/enlargement|too-small/u, 'The product is too small in the photo for this size.'],
-  [/^logo-uncertain/u, 'Something like a logo is in it, and it is not one that the photos of this folder share.'],
+  [/^logo-uncertain/u, 'Something that may be a logo is in it, and it is not one that the photos of this folder share.'],
   [/^(?:vendor-mark|mark-|logo|source-mark)/u, 'A logo in it could not be taken off cleanly.'],
   [/overlay-text|margin-text|text-or-marks/u, 'There is writing in the photo.'],
   [/cropped-at-source-frame|clipped/u, 'The photo cuts the product off.'],
@@ -46,7 +50,7 @@ const LABELS: readonly (readonly [RegExp, string])[] = [
   [/^loose-piece/u, 'Something small beside the product'],
   [/more-than-one-product|multi-product|incomplete-pair/u, 'More than one product in photo'],
   [/enlargement|too-small/u, 'Product too small for output size'],
-  [/^logo-uncertain/u, 'Something like a logo in photo'],
+  [/^logo-uncertain/u, 'Possible logo, scrap or shadow in photo'],
   [/^(?:vendor-mark|mark-|logo|source-mark)/u, 'Logo or mark could not be removed'],
   [/overlay-text|margin-text|text-or-marks/u, 'Text or writing in photo'],
   [/cropped-at-source-frame|(?<!output)clipped(?!\s*=\s*0\b)|outputClipped=(?!0\b)/iu, 'Product cut off at photo edge'],
@@ -76,7 +80,7 @@ export function heldLabels({ draft, personCheck, reasons: every }: HeldRow): str
   return labels.length ? labels : ['Held without a reason'];
 }
 
-export function heldWords({ draft, methodReasons = [], personCheck, reasons }: HeldRow): string {
+export function heldWords({ draft, logoPlace, methodReasons = [], personCheck, reasons }: HeldRow): string {
   if (personCheck?.verdict === 'person' && personCheck.samSeesPerson === undefined && draft && reasons.every((reason) => reason === LIFESTYLE_SOURCE_HOLD)) {
     return 'The picture is finished and passed every other check, but the finder of people took something in it for a person, and no second model is set up here to confirm that. Look at it: if there is no person, only this check was wrong.';
   }
@@ -84,7 +88,7 @@ export function heldWords({ draft, methodReasons = [], personCheck, reasons }: H
   const seen = doubtOnly && draft?.stage === 'prepare' ? reasons.filter((reason) => reason.startsWith('render:')) : [];
   for (const said of [reasons.filter((reason) => reason === LIFESTYLE_SOURCE_HOLD), seen, methodReasons, reasons]) {
     const plain = said.filter((reason) => !/clipped=0|outputClipped=0/iu.test(reason));
-    for (const [pattern, words] of WORDS) if (plain.some((reason) => pattern.test(reason))) return words;
+    for (const [pattern, words] of WORDS) if (plain.some((reason) => pattern.test(reason))) return logoPlace && pattern.test('logo-uncertain') ? logoPlaceWords(logoPlace) : words;
   }
   return reasons.length ? `Held for ${reasons[0]!.split('(')[0]!}.` : 'Held without a reason.';
 }

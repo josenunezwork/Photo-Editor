@@ -84,7 +84,7 @@ export function setHere({ counted, doubt, lighter, lineOf, names, read, recipe, 
   };
   /** Whether each thing gets a place on a ground of its own: then one that its photo cuts off sticks to an edge of the new picture, where the others stand free. */
   const isSetDown = ({ center, fills, foot, ground, size }: SameTarget): boolean => ground !== null && (size !== null || fills !== null || foot !== null || center !== null);
-  const tellCutOff = (name: string, on: State['on']): void => { const sides = on !== null && 'data' in on && 'cutOff' in on ? on.cutOff ?? [] : []; if (sides.length) doubt?.(`${name}: the photo cuts it off at the ${sides.join(' and the ')}, so it stays at that edge.`); };
+  const tellCutOff = (name: string, on: State['on']): void => { const sides = on !== null && 'data' in on && 'cutOff' in on ? on.cutOff ?? [] : []; if (sides.length) doubt?.(`${name}: the photo cuts it off at the ${sides.join(' and the ')}, so it stays at that edge${(table?.rows.length ?? names.length) > 1 ? ' and breaks the one look of the set' : ''}.`); };
   /** One photo of `same`, as the steps of its line: only what the target names is touched. */
   function sameLine(line: Work, { on, photo }: State, row: PhotoFacts, { center, fills, foot, ground, light, shadow, size: asked }: SameTarget): Work {
     const by = light === null ? 0 : lightFor(row, light), isFramed = asked !== null || fills !== null || foot !== null || center !== null;

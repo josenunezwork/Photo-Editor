@@ -6,10 +6,13 @@ import numpy as np
 
 from . import edges
 from .asked import asked, color_of, number, picture_of
+from .each import Turns
 from .layout import sized
 from .laying import _mixed
 from .seeing import NothingFound
-from .sets import Named, Photo, Several, keep_account, laid_down, look_at, reckoned, set_of
+from .odd import drawings
+from .sets import DRAWING, Named, Photo, Several, keep_account, laid_down, look_at, marks_now, once_each, reckoned, set_of
+from .shadows import FALLS, lit_in_photo
 from .shadows import shadow as shadow_of
 from .told import WrongCall, told
 
@@ -102,6 +105,8 @@ class Target:
     center: float | None = None
     light: float | None = None
     shadow: float | None = None
+    lit: dict | None = None
+    """From where the light comes in each photo that is made; under None from where it comes for all."""
 
     @property
     def is_framed(self):
@@ -109,9 +114,12 @@ class Target:
 
 
 def _shade(photo, img, laid, target, strength):
-    """The shadow on the new ground: the photo's own where its thing stays in its place, and else a new one, as strong as was asked or as is usual among them."""
+    """The shadow on the new ground, to the same side for all: the photo's own where its thing stays in its place and that falls there, and else a new one, as strong as was asked or as is usual among them."""
+    side = target.lit[None] if target.lit else None
     if strength is None and not target.is_framed:
         try:
+            if side and target.lit[photo] not in (None, side):
+                raise NothingFound('its own shadow falls to the other side')
             return shadow_of(img, photo.mask(), 'own')
         except NothingFound:
             strength = photo.shadow
@@ -121,7 +129,7 @@ def _shade(photo, img, laid, target, strength):
     if strength == 0:
         return None
     try:
-        return shadow_of(laid, laid[..., 3] / np.float32(255), 'floor', strength=FULL * min(1, 1 if strength is None else strength))
+        return shadow_of(laid, laid[..., 3] / np.float32(255), 'floor', to_right=None if side is None else FALLS['floor'] * (1 if side == 'left' else -1), strength=FULL * min(1, 1 if strength is None else strength))
     except NothingFound:
         return None
 
@@ -153,7 +161,30 @@ def _in_look(photo, target, strength, light):
         laid = np.zeros((height, width, 4), np.uint8)
         laid[spot] = thing
     page, shade = page_of(width, height, target.ground), _shade(photo, img, laid, target, strength)
-    return over(laid, page if shade is None else over(shade, page)), '; '.join([*filter(None, [row['doubt'].rstrip('.')]), *soft]), laid[..., 3]
+    other = target.lit and target.lit[photo] not in (None, target.lit[None]) and shade is not None
+    against = [f'its photo is lit from the {target.lit[photo]}, and the shadows of this set fall as by light from the {target.lit[None]}: mirror the photo first, unless words are on it'] if other else []
+    return over(laid, page if shade is None else over(shade, page)), '; '.join([*filter(None, [row['doubt'].rstrip('.')]), *soft, *against]), laid[..., 3]
+
+
+def _not_made(row, target):
+    """Why not, or ''. What the photo itself cuts off may stay on the edge where it is, and stand nowhere else."""
+    return '' if target.ground is None and not target.is_framed or row['isCutOff'] and not target.is_framed else row['why']
+
+
+def _one_light(photos):
+    """From where the light comes in most of the photos. One that shows its shadow counts before all that only look lit from a side; of as many the left one, for so most shops light."""
+    lit, votes = {}, {True: [], False: []}
+    for one in photos:
+        try:
+            side, is_seen = lit_in_photo(one.img, one.mask())
+        except Exception:
+            # It has no vote. What stops here stops again where this photo is made, and is told there.
+            side, is_seen = None, False
+        lit[one] = side if is_seen else None
+        if side:
+            votes[is_seen].append(side)
+    sides = votes[True] or votes[False]
+    return {**lit, None: 'right' if sides.count('right') * 2 > len(sides) else 'left'} if sides else None
 
 
 def _asked_for(ground, size, fills, foot, shadow):
@@ -194,6 +225,7 @@ def same(photos, ground=None, size=None, fills=None, foot=None, light=None, shad
     """cg.same(photos, ground="#f4f1ec", size=(1200, 1200), fills=0.7, foot=0.86, light=None, shadow=None) -> the photos in one look, a list like that of cg.photos. Only what you name gets the same; True takes what is usual among them; with nothing named they get one ground, one size and one foot line. What cannot be done rightly is not made and stands in .left, with .name and .why.
 
     fills: how much of the picture each thing takes, along the side that it fills most. foot: the share of the height at which all stand.
+    On a new ground their shadows all fall to one side, the one that most photos show; a doubt names a thing that is lit from the other. Without ground each keeps its own ground and its own shadow.
     light=True makes dark photos as light as the others and takes the tint of a lamp off. shadow: 0 none to 1 dark; left out, as it is usual among them.
     What cannot be done rightly is not made: made.left has it with .name and .why, and one.doubt says what to look at in one that was made.
     cg.finish(made, note) hands them over under their own names and tells the person what was left out."""
@@ -202,31 +234,46 @@ def same(photos, ground=None, size=None, fills=None, foot=None, light=None, shad
         raise WrongCall(f'light must be True or left out, not {light!r}. One photo gets lighter or darker with cg.relight(one.img, by=0.3).')
     how, target, alone = _asked_for(ground, size, fills, foot, shadow), Target(), {}
     look_at(some)
+    drawn = drawings(some)
     if how or not (light or shadow is not None):
-        plan = reckoned(some, how)
+        # A drawing shapes nothing of what is usual; its own number stays, for the plan goes by numbers.
+        plan = reckoned(some, how, drawn)
         if fills is True and plan['usual']['fills'] is None:
             raise WrongCall('fills=True takes the size that these photos have in common, and they have none. Say a share, as fills=0.7.')
         target, alone = Target(**plan['plan']['target']), {one['n']: one['why'] for one in plan['plan']['alone']}
-        target = target if how else _agreed(target, some)
-    made, lights = Several(), _lights(some) if light else [None] * len(some)
-    for n, one in enumerate(some):
-        row = one._row
-        # What the photo itself cuts off may stay on the edge where it is, and stand nowhere else.
-        own = '' if target.ground is None and not target.is_framed or row['isCutOff'] and not target.is_framed else row['why']
-        why = own or alone.get(n)
+        target = target if how else _agreed(target, [one for one in some if one not in drawn])
+    turns = Turns(len(some))
+    # A drawing keeps its own colors, and its light says nothing of that of the photos.
+    shot = [one for one in some if one not in drawn]
+    if target.ground is not None and shadow != 0:
+        target = replace(target, lit=_one_light([one for one in shot if one._row['box'] and not _not_made(one._row, target)]))
+    done, left, marks, lit = {}, [], marks_now(), dict(zip(map(id, shot), _lights(shot))) if light else {}
+    for n in turns:
+        one = some[n]
+        is_moved = target.ground is not None or target.is_framed
+        why = DRAWING if one in drawn and is_moved else _not_made(one._row, target) or alone.get(n)
         try:
             if why:
                 raise NothingFound(why)
-            img, doubt, cover = _in_look(one, target, None if shadow is None else float(shadow), lights[n])
+            img, doubt, cover = _in_look(one, target, None if shadow is None else float(shadow), lit.get(id(one)))
         except NothingFound as error:
-            made.left.append(Named(one.name, str(error).rstrip('.')))
+            left.append(Named(one.label, str(error).rstrip('.'), one._path))
             continue
-        made.append(Photo(one.name, laid_down(img, cover), doubt))
+        except Exception as error:
+            # A tool that fails at this photo says nothing of the others.
+            turns.stop(one.label, error, one._path)
+            left.append(turns.left[-1])
+            continue
+        turns.finish()
+        done[n] = Photo(one.name, laid_down(img, cover), once_each(doubt, one.doubt, marks.get(one.label)), one._nth)
+    turns.end()
+    made, place = Several(done[n] for n in sorted(done)), {one.label: n for n, one in enumerate(some)}
+    made.left = sorted(left, key=lambda one: place[one.name])
     for one in made:
         one._among = made
-    looks = [f'look at {one.name}: {one.doubt}' for one in made if one.doubt]
+    looks = [f'look at {one.label}: {one.doubt}' for one in made if one.doubt]
     for one in (*(f'{one.name} is left as it was: {one.why}' for one in made.left), *looks):
         print(f'cg.same: {one}.')
     made.left = [*getattr(photos, 'left', ()), *some.left, *made.left]
-    keep_account('same', made, looks)
+    keep_account('same', made, looks, gave=made)
     return made

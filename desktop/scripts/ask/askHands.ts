@@ -24,7 +24,7 @@ import type { AskRecord } from './askRecord';
 /** `good`: code found nothing. `check`: made, and something stands out. `left`: nothing made, the photo is as it was; or a person said no to what was made. `accepted`: a person looked at it and said yes. */
 export type State = 'good' | 'check' | 'left' | 'accepted';
 /** A card is made from a row of a list and carries the name of that row. */
-export interface PhotoRow { readonly is: 'photo' | 'card'; readonly name: string; /** Of the photo's bytes; of a card, of all that it is made from. */ readonly print: string; readonly state: State; readonly why: string; readonly by: 'wish' | 'line' | 'recipe' | 'mend' | 'cards'; readonly cents: number; /** What was made of it, as it lies in the output folder. */ readonly files: readonly string[]; /** Of a card: the picture in it, as it lies in the folder of the run. */ readonly of?: string; /** What code had said before a person looked. */ readonly was?: { readonly state: State; readonly why: string }; /** Places in the photo that the check itself knew, in shares of it. */ readonly marks?: readonly Mark[] }
+export interface PhotoRow { readonly is: 'photo' | 'card'; readonly name: string; /** Of the photo's bytes; of a card, of all that it is made from. */ readonly print: string; readonly state: State; readonly why: string; readonly by: 'wish' | 'line' | 'recipe' | 'mend' | 'cards'; readonly cents: number; /** What was made of it, as it lies in the output folder. */ readonly files: readonly string[]; /** Of a card: the picture in it, as it lies in the folder of the run. */ readonly of?: string; /** What code had said before a person looked. */ readonly was?: { readonly state: State; readonly why: string }; /** Places in the photo that the check itself knew, in shares of it. */ readonly marks?: readonly Mark[]; /** The end of `why`, where it names no photo: it is in the row of each that it could be about. */ readonly unnamed?: string }
 export interface Counts { readonly good: number; readonly check: number; readonly left: number; /** Only where a person accepted some. */ readonly accepted?: number }
 export const countsOf = (rows: readonly Pick<PhotoRow, 'state'>[]): Counts => ({ good: rows.filter(({ state }) => state === 'good').length, check: rows.filter(({ state }) => state === 'check').length, left: rows.filter(({ state }) => state === 'left').length, ...(rows.some(({ state }) => state === 'accepted') ? { accepted: rows.filter(({ state }) => state === 'accepted').length } : {}) });
 /** Nothing about them is left to do. */
@@ -47,6 +47,8 @@ export function oncePressed(stop: () => void, end: () => void): () => void {
     stop();
   };
 }
+/** The press also ends esbuild, which compiles this command and builds its box, and that end is heard before the press itself. Whoever says why something failed waits for this first. */
+export const pressHeard = (): Promise<void> => new Promise((done) => { setTimeout(done, 50); });
 /** Somebody sits at a terminal: their answer to one question, as they typed it. */
 export interface Terminal { ask(question: string): Promise<string> }
 

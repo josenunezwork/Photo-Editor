@@ -17,6 +17,7 @@ import {
   DESKTOP_CHANNELS,
   DESKTOP_ERROR_CODES,
   DESKTOP_MAX_TRANSFER_BYTES,
+  DESKTOP_REQUEST_ROOM,
   DESKTOP_SECTIONS,
   isDesktopChannel,
   parseEvent,
@@ -91,7 +92,7 @@ function codeOf(error: unknown): DesktopErrorCode {
 
 // --- Size caps -------------------------------------------------------------------------------
 
-/** Structured (non-binary) payload budget: keys, strings and numbers. Paths are at most 1,024. */
+/** Structured (non-binary) payload budget: keys, strings and numbers. Paths are at most 1,024. `DESKTOP_REQUEST_ROOM` names the channels that have more. */
 export const MAX_STRUCTURED_PAYLOAD = 64 * 1024;
 const MAX_PAYLOAD_DEPTH = 8;
 
@@ -121,18 +122,18 @@ const SLOT_COST = 8;
 
 /**
  * Checks a payload against the caps: binary bytes within the 512 MB transfer cap, everything else
- * within 64 KB, at most 8 levels deep (`too-large`), and only plain objects, arrays, primitives and
+ * within `most` (64 KB), at most 8 levels deep (`too-large`), and only plain objects, arrays, primitives and
  * binary buffers (`bad-request`). Null when it fits. Stops walking at the first failure.
  *
  * Costs: every value 8 bytes plus its content (strings 2 bytes per code unit); every object key and
  * every non-index array key 8 bytes plus 2 per code unit; every array slot 8 bytes, charged by
  * `length` before the walk, so sparse holes (which carry no entry) still count.
  */
-export function payloadCapFailure(payload: unknown): 'too-large' | 'bad-request' | null {
+export function payloadCapFailure(payload: unknown, most = MAX_STRUCTURED_PAYLOAD): 'too-large' | 'bad-request' | null {
   let structured = 0;
   let binary = 0;
   let failure: 'too-large' | 'bad-request' = 'too-large';
-  const overBudget = (): boolean => structured > MAX_STRUCTURED_PAYLOAD || binary > DESKTOP_MAX_TRANSFER_BYTES;
+  const overBudget = (): boolean => structured > most || binary > DESKTOP_MAX_TRANSFER_BYTES;
   const walk = (value: unknown, depth: number): boolean => {
     if (depth > MAX_PAYLOAD_DEPTH) return false;
     structured += SLOT_COST;
@@ -223,7 +224,7 @@ export function createRoute(options: RouterOptions): Route {
   return async (channel, event, payload) => {
     if (!isTrustedSender(event, options.getWindow())) return fail('denied');
     if (!isDesktopChannel(channel)) return fail('bad-request');
-    const capFailure = payloadCapFailure(payload);
+    const capFailure = payloadCapFailure(payload, DESKTOP_REQUEST_ROOM[channel]);
     if (capFailure !== null) return fail(capFailure);
     const request = parseRequest(channel, payload);
     if (!request.ok) return fail(request.code);

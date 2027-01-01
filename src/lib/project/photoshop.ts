@@ -18,7 +18,10 @@ import { losesMaskSettings, photoshopMask } from './photoshopMaskExport';
 import { effectsLoss, importedMaskProperties, isFillLikeOpacity, maskLoss, maskSettingsLoss, photoshopExportCopy, photoshopImportCopy, shareOfThinMask } from './photoshopReadingLoss';
 import { hasClippingBase, isLeftOut, photoshopSpecialLayerKind } from './photoshopSpecialLayers';
 import { drawShownPhotoshopLayer, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
-import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
+import { firstBaselineBelowOrigin } from '@/lib/text/textLinePlace';
+import { photoshopFontFace } from './photoshopFontNames';
+import { textInPhotoshopBox } from './photoshopTextBox';
+import { exportPhotoshopPointText } from './photoshopTextExport';
 import { warningSummaryLine } from '@/lib/project/warningSummaryLine';
 import {
   writePsdUint8Array,
@@ -78,6 +81,7 @@ import {
   type LayerStyle,
   type LayerStyleType,
   type LayerColorLabel,
+  type ResolvedRunStyle,
   type TextContent,
   type TextRun,
   type TextRunStyle,
@@ -225,7 +229,7 @@ const PHOTOSHOP_CAPABILITY_ENTRIES = [
   { area: 'Groups', import: 'full', export: 'full', note: 'Nested order, visibility, opacity, collapse state, and pass-through/isolation blend mode.' },
   { area: 'Clipping', import: 'full', export: 'full', note: 'Same-parent clipping runs are preserved and invalid runs are normalized by the document model.' },
   { area: 'Bitmap masks', import: 'partial', export: 'partial', note: 'Mask pixels and enabled state are preserved; feather, density, vector editability, and independent mask transforms are not.' },
-  { area: 'Text', import: 'partial', export: 'partial', note: 'Character style runs import as editable runs over one layer-level default, but only for family, size, color, weight, italic, stretch, and tracking. Original unsupported character styling, text geometry, paragraph layout, or per-run leading keeps the supplied raster preview without editable text; unsupported text without a preview is rejected. Mapped mixed character runs remain editable. Plain single-line point text in supported standard font faces exports editable metadata with its raster preview. Rich, boxed, transformed, or unsupported text stays raster-only; external font substitution and redraw can change layout.' },
+  { area: 'Text', import: 'partial', export: 'partial', note: 'Character style runs import as editable runs over one layer-level default, but only for family, size, color, weight, italic, stretch, and tracking. Original unsupported character styling, text geometry, paragraph layout, or per-run leading keeps the supplied raster preview without editable text; unsupported text without a preview is rejected. Mapped mixed character runs remain editable. Point and box text, in one or several fonts, sizes and colors, underlined, struck out or in capitals, exports as text beside its raster preview wherever the PostScript name of its font is known. A box reads back as text only where its lines break as in the preview. Bent, transformed, adjusted or raised text stays raster-only, and the export names the reason; external font substitution and redraw can change layout.' },
   { area: 'Adjustment, vector, and smart layers', import: 'partial', export: 'none', note: 'In RGB 8-bit files Levels, Curves, Invert, Posterize and Channel Mixer without a constant import as editable adjustment layers with their bitmap mask and clipping, given Normal blending, full Fill and no special features. Where a see-through one would be mixed otherwise, its opacity is worked into its values. Other adjustments are left out. A color fill layer is painted in its color. Other special layers use available raster previews; their source semantics are not reconstructed.' },
   { area: 'Layer effects', import: 'partial', export: 'partial', note: 'Drop shadow, inner shadow, outer/inner glow, bevel, stroke, color overlay, and gradient overlay import onto raster layers as editable layer styles, in Photoshop\'s paint order, with each effect\'s angle converted to this renderer\'s own convention. Effects on a GROUP are refused rather than attached, because layer styles render on raster layers only. Satin and Pattern Overlay have no counterpart. Per-effect blend modes, contours, spread/choke, noise, technique, gradients beyond two stops, and non-color stroke fills are reported, not approximated. On export the same eight styles are written back as real Photoshop effects, reproducing what this renderer drew rather than Photoshop\'s authoring conventions: styles composite src-over here, so they are written Normal where Photoshop would customarily use Multiply or Screen, and that divergence is reported. Photoshop keeps one slot each for outer glow, inner glow, and bevel, so a second instance of those is dropped with a warning; disabled styles are omitted.' },
   { area: 'Blend If', import: 'partial', export: 'partial', note: 'The four-stop This Layer / Underlying Layer bands round-trip. Photoshop keeps a composite-gray band AND an independent band per channel and multiplies all of them; this model carries one selector, so exactly one non-default band is reconstructed and any additional band is reported lossy. Gray is Rec.709 luma on encoded values, matching the in-app histogram rather than Photoshop\'s composite gray, so stops round-trip exactly while a saturated-color result can differ.' },
@@ -1397,7 +1401,9 @@ function appendImportedSiblings(
         }
         addWarning(context.warnings, 'text-retained-as-raster', `Photoshop text uses unsupported ${textLosses.join(', ')}. Its rendered pixels were retained as a raster layer; editable text metadata was not imported.`, 'lossy', raster, 'editing');
       } else {
-        raster.text = importTextContent(source, raster, context.warnings);
+        const words = importTextContent(source, raster, context.warnings);
+        raster.text = source.text.shapeType === 'box' ? textInPhotoshopBox(words, source.text, offset, pixels) ?? undefined : words;
+        if (!raster.text) addWarning(context.warnings, 'text-retained-as-raster', photoshopImportCopy.boxBreaksOtherwise, 'lossy', raster, 'editing');
       }
     }
 
@@ -1791,16 +1797,7 @@ function importMask(
  */
 // ── 5. Text and Blend If Translation ──────────────────────────────────────────
 
-interface PsdCharacterStyleFields {
-  bold: boolean;
-  color: string;
-  fontFamily: string;
-  fontSize: number;
-  fontStretch: number;
-  fontWeight: number;
-  italic: boolean;
-  letterSpacing: number;
-}
+type PsdCharacterStyleFields = Omit<ResolvedRunStyle, 'baselineShift'>;
 
 function psdCharacterStyleFields(
   style: PsdTextStyle,
@@ -1810,19 +1807,23 @@ function psdCharacterStyleFields(
 ): PsdCharacterStyleFields {
   const fontSize = finitePositive(style.fontSize, fallbackFontSize);
   const fontName = safeFontName(style.font?.name);
-  const bold = style.fauxBold === true || /(?:bold|black|heavy|semibold|demibold)/i.test(fontName);
-  const italic = style.fauxItalic === true || /(?:italic|oblique)/i.test(fontName);
+  const face = photoshopFontFace(fontName);
+  const bold = style.fauxBold === true || (face ? face.weight >= 600 : /(?:bold|black|heavy|semibold|demibold)/i.test(fontName));
+  const italic = style.fauxItalic === true || (face?.italic ?? /(?:italic|oblique)/i.test(fontName));
 
   return {
     bold,
+    caps: style.fontCaps === 2 ? 'all' : 'none',
     color: psdColorToHex(style.fillColor, warnings, layer),
-    fontFamily: quoteFontFamily(photoshopPointTextFontFamily(fontName)),
+    fontFamily: quoteFontFamily(face?.family ?? fontName),
     fontSize,
     // PSD character scale is a factor; the editor stores CSS percentages.
     fontStretch: clampNumber(finiteNumber(style.horizontalScale, 1) * 100, 50, 200),
-    fontWeight: bold ? 700 : 400,
+    fontWeight: style.fauxBold === true ? 700 : face?.weight ?? (bold ? 700 : 400),
     italic,
     letterSpacing: finiteNumber(style.tracking, 0) / 1000 * fontSize,
+    strikethrough: style.strikethrough === true,
+    underline: style.underline === true,
   };
 }
 
@@ -1832,7 +1833,8 @@ function psdCharacterStyleFields(
  * is what `reportUnmappedRunStyles` exists to say out loud.
  */
 const MAPPED_PSD_STYLE_KEYS: ReadonlySet<string> = new Set([
-  'font', 'fontSize', 'fauxBold', 'fauxItalic', 'fillColor', 'horizontalScale', 'tracking',
+  'font', 'fontSize', 'fauxBold', 'fauxItalic', 'fillColor', 'horizontalScale', 'tracking', 'leading',
+  'fontCaps', 'strikethrough', 'underline',
 ]);
 
 /**
@@ -1853,8 +1855,7 @@ function mergePsdRunStyle(base: PsdTextStyle | undefined, style: PsdTextStyle | 
 /**
  * Warns when character runs differ in an attribute the importer cannot carry.
  *
- * Only eight PSD character attributes map onto `TextRunStyle`; `underline`,
- * `strikethrough`, `baselineShift`, `fontCaps`, `verticalScale`, `kerning`,
+ * Only these PSD character attributes map onto `TextRunStyle`; `baselineShift`, `verticalScale`, `kerning`,
  * `leading` and `strokeColor` among others are dropped. Runs that agree on such
  * an attribute lose nothing the layer default did not already lose, so the
  * signal is *divergence*: two runs that differ in an unmapped attribute import
@@ -1881,7 +1882,7 @@ function reportUnmappedRunStyles(
     const first = JSON.stringify(merged[0]![key] ?? null);
 
     if (merged.some((style) => JSON.stringify(style[key] ?? null) !== first)) {
-      addWarning(warnings, 'mixed-text-styles-approximated', 'Photoshop character runs differ in attributes this editor cannot represent (such as underline, baseline shift, or per-run leading); those differences were dropped and the imported bitmap remains the visual reference.', 'lossy', layer, 'editing');
+      addWarning(warnings, 'mixed-text-styles-approximated', 'Photoshop character runs differ in attributes this editor cannot represent (such as baseline shift or kerning); those differences were dropped and the imported bitmap remains the visual reference.', 'lossy', layer, 'editing');
       return;
     }
   }
@@ -1920,16 +1921,7 @@ function importTextStyleRuns(
     }
 
     const fields = psdCharacterStyleFields(mergePsdRunStyle(hoisted, run.style), base.fontSize, warnings, layer);
-    const style: { -readonly [K in keyof TextRunStyle]: TextRunStyle[K] } = {};
-
-    if (fields.fontFamily !== base.fontFamily) style.fontFamily = fields.fontFamily;
-    if (fields.fontSize !== base.fontSize) style.fontSize = fields.fontSize;
-    if (fields.color !== base.color) style.color = fields.color;
-    if (fields.bold !== base.bold) style.bold = fields.bold;
-    if (fields.italic !== base.italic) style.italic = fields.italic;
-    if (fields.fontWeight !== base.fontWeight) style.fontWeight = fields.fontWeight;
-    if (fields.fontStretch !== base.fontStretch) style.fontStretch = fields.fontStretch;
-    if (fields.letterSpacing !== base.letterSpacing) style.letterSpacing = fields.letterSpacing;
+    const style: TextRunStyle = Object.fromEntries(Object.entries(fields).filter(([key, value]) => value !== base[key as keyof PsdCharacterStyleFields]));
 
     if (Object.keys(style).length === 0) {
       continue;
@@ -1954,14 +1946,9 @@ function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWa
   const paragraph = text.paragraphStyleRuns?.[0]?.style ?? text.paragraphStyle;
   const base = psdCharacterStyleFields(style, Math.max(12, Math.round(layer.size.h / 3)), warnings, layer);
   const fontSize = base.fontSize;
-  const transformX = finiteNumber(text.transform?.[4], source.left ?? 0);
-  const transformY = finiteNumber(text.transform?.[5], source.top ?? 0);
   const align = importTextAlignment(paragraph?.justification);
   const content = text.text || '';
-  const pointAnchor = importPhotoshopPointTextAnchor(text, { ...base, align, content }, base.fontWeight);
-  const x = (pointAnchor?.x ?? finiteNumber(text.left, transformX)) - layer.offset.x;
-  const y = (pointAnchor?.y ?? finiteNumber(text.top, transformY)) - layer.offset.y;
-  const lineHeight = style.leading && style.leading > 0 ? style.leading / fontSize : 1.25;
+  const lineHeight = clampNumber(style.autoLeading !== true && style.leading && style.leading > 0 ? style.leading / fontSize : 1.2, 0.5, 4);
   const runs = importTextStyleRuns(text.styleRuns, text.style, content, base, warnings, layer);
 
   if ((text.styleRuns?.length ?? 0) > 1) {
@@ -1982,7 +1969,7 @@ function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWa
 
   addWarning(warnings, 'text-layout-approximated', 'Editable text uses one CSS font/style and approximate positioning; the PSD raster preview is preserved until the text is changed.', 'lossy', layer);
 
-  return {
+  const imported: TextContent = {
     align,
     bold: base.bold,
     color: base.color,
@@ -1993,15 +1980,26 @@ function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWa
     fontWeight: base.fontWeight,
     italic: base.italic,
     letterSpacing: base.letterSpacing,
-    lineHeight: clampNumber(lineHeight, 0.5, 4),
-    x: clampNumber(x, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE),
-    y: clampNumber(y, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE),
+    lineHeight,
+    ...(base.caps === 'none' ? {} : { caps: base.caps }),
+    ...(base.strikethrough ? { strikethrough: true } : {}),
+    ...(base.underline ? { underline: true } : {}),
+    x: 0,
+    y: 0,
     // Omitted when every run resolves to the layer default, so a single-style
     // PSD imports byte-identically to the pre-CS3a importer.
     ...(runs ? { runs } : {}),
   };
+  const place = (value: number) => clampNumber(value, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE);
+  const [, , , , anchorX, baselineY] = text.transform ?? [];
+  return {
+    ...imported,
+    x: place(finiteNumber(anchorX, finiteNumber(text.left, layer.offset.x)) - layer.offset.x),
+    // The transform's point is on the baseline of the first line, and a text here hangs from its top.
+    y: place((baselineY !== undefined && Number.isFinite(baselineY) ? baselineY - (firstBaselineBelowOrigin(imported) ?? fontSize * 0.8)
+      : finiteNumber(text.top, layer.offset.y)) - layer.offset.y),
+  };
 }
-
 
 /**
  * Photoshop's four-stop band is packed into a `number[4]` as two 16-bit pairs — `[a, b, c, d]` in
@@ -3088,12 +3086,12 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
     }
 
     if (layer.text) {
-      const editableText = shown ? null : exportPhotoshopPointText(layer);
-      if (editableText) {
-        exported.text = editableText;
+      const words = exportPhotoshopPointText(layer, pixels);
+      if ('text' in words && !shown) {
+        exported.text = words.text;
         addWarning(context.warnings, 'text-layout-approximated-on-export', 'Plain point text is editable in the PSD and retains its raster preview; font substitution or text redraw in another application may change its layout.', 'lossy', layer);
       } else {
-        addWarning(context.warnings, 'text-rasterized-on-export', 'This text uses unsupported typography, layout, or transforms, or its ink is clipped or too close to its source edge; only its raster source is exported and editable PSD text metadata is omitted.', 'lossy', layer);
+        addWarning(context.warnings, 'text-rasterized-on-export', 'why' in words ? words.why : photoshopExportCopy.textDrawnAsShown, 'lossy', layer);
       }
     }
 
@@ -3340,7 +3338,7 @@ function importTextAlignment(value: string | undefined): TextContent['align'] {
     return 'center';
   }
 
-  return 'left';
+  return value === 'justify-left' ? 'justify' : 'left';
 }
 
 function psdColorToHex(

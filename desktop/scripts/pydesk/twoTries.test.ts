@@ -39,7 +39,7 @@ describe.runIf(canTestDesk()).concurrent('a wish done twice', () => {
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
   interface Stands { readonly clock?: readonly number[]; readonly memory?: () => Room; readonly late?: () => AbortSignal; /** The person's Stop. */ readonly stop?: AbortSignal; /** Waited for before a program or a look is answered. */ readonly before?: (asked: string, signal: AbortSignal) => unknown; readonly look?: (nth: 1 | 2) => string; /** With the folder of the request, before it begins. */ readonly prepare?: (folder: string) => void; readonly onStep?: (step: string, folder: string) => void }
-  const go = async (programs: readonly [string | Error, string | Error], compare: (question: Question) => string, { before, clock = [], late, look = () => '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', memory = () => ROOMY, onStep, prepare, stop = new AbortController().signal }: Stands = {}) => {
+  const go = async (programs: readonly [string | Error, string | Error], compare: (question: Question) => string, { before, clock = [], late, look = () => '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "words", "see": "none", "grade": "fine"}]}', memory = () => ROOMY, onStep, prepare, stop = new AbortController().signal }: Stands = {}) => {
     const asked: string[] = [], steps: string[] = [], times = [...clock], opened = { cuts: 0, closed: 0 }, folder = mkdtempSync(join(home, 'Büro 1\\2 é-'));
     prepare?.(folder);
     const tools: DeskTools = {
@@ -70,7 +70,7 @@ describe.runIf(canTestDesk()).concurrent('a wish done twice', () => {
     expect([done.end.end, done.widths, done.ms]).toEqual(['done', [[60], [120]], { all: 125_000, more: 45_000, choice: 25_000 }]);
     expect(done.said).toEqual(['Two tries were made, and the second is kept. The one kept is narrow as asked, and the other one is not.', 'Together they took 2 min 5 s, 45 s more than one alone.']);
     // Both tries, their looks and the look at both want the same cut-out, and so does whoever goes on in that folder.
-    expect([done.programs.length, done.compares, done.cuts, done.closed, readdirSync(join(done.folder, 'store')).filter((name) => name.endsWith('.mask')).length]).toEqual([2, 2, 1, 1, 1]);
+    expect([done.programs.length, done.compares, done.cuts, done.closed, readdirSync(join(done.folder, 'store')).filter((name) => name.endsWith('.answer')).length]).toEqual([2, 2, 1, 1, 1]);
   });
 
   it('takes the one with fewer faults where the two looks do not agree', async () => {

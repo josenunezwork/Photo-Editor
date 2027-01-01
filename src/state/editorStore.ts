@@ -111,6 +111,7 @@ import {
   MIN_TEXT_LINE_HEIGHT,
   TEXT_BOX_FIT_LABELS,
   TEXT_FIT_LABELS,
+  changedTextLayout,
   clampFiniteNumber,
   normalizeTextUpdate,
   textLayerRequest,
@@ -376,16 +377,17 @@ function selectionIsFullyOpaque(selection: Selection | null, width: number, heig
 }
 
 function sameTextStyleFields(left: object, right: object): boolean {
-  const leftEntries = Object.entries(left);
-  const rightEntries = Object.entries(right);
+  const isStated = ([, value]: [string, unknown]) => value !== undefined;
+  const leftEntries = Object.entries(left).filter(isStated);
+  const rightEntries = Object.entries(right).filter(isStated);
   return leftEntries.length === rightEntries.length
     && leftEntries.every(([key, value]) => Object.is(value, (right as Record<string, unknown>)[key]));
 }
 
 function textContentEquivalent(left: TextContent, right: TextContent): boolean {
-  const { paragraphs: leftParagraphs, runs: leftRuns, ...leftBase } = left;
-  const { paragraphs: rightParagraphs, runs: rightRuns, ...rightBase } = right;
-  if (!sameTextStyleFields(leftBase, rightBase)) return false;
+  const { overflow: leftOverflow = 'visible', paragraphs: leftParagraphs, runs: leftRuns, ...leftBase } = left;
+  const { overflow: rightOverflow = 'visible', paragraphs: rightParagraphs, runs: rightRuns, ...rightBase } = right;
+  if (leftOverflow !== rightOverflow || !sameTextStyleFields(leftBase, rightBase)) return false;
   if ((leftRuns?.length ?? 0) !== (rightRuns?.length ?? 0) || (leftParagraphs?.length ?? 0) !== (rightParagraphs?.length ?? 0)) return false;
   if (!(leftRuns ?? []).every((run, index) => {
     const candidate = rightRuns?.[index];
@@ -7484,8 +7486,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
           const sourceSize = layerSourceSize(current);
           const room = get().resourceBridge ? textBoxRoomV1(current, document) : undefined;
-          const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h, room);
-          const text = wordsKeptOnPhoto(current, textBoxShowingWords(current.text, 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next,
+          // Where nobody moved the words, they keep the exact place they have; admission would round it.
+          const { y = current.text.y } = partial;
+          const next = { ...normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h, room), ...(y === current.text.y ? { y } : {}) };
+          const text = wordsKeptOnPhoto(current, textBoxShowingWords(current.text, keepTextLinesInPlace(current.text, next),
             textBoxReachV1(current, get().resourceBridge ? document : null).bottom), document);
           return { ...current, name: textLayerNameAfterEdit(current.name, current.text.content, text.content), text, ...(text.fontSize === current.text.fontSize && text.fontFamily === current.text.fontFamily ? {} : { offset: offsetKeepingWordsOnPhoto(current, text, document) }) };
         }),
@@ -7618,30 +7622,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             const size = layerSourceSize(layer);
             let finalText = request.layout || request.runs !== undefined ? normalizeTextUpdate(replayed.text, {
               ...(request.runs !== undefined ? { runs: request.runs ?? undefined } : {}),
-              ...(request.layout ? {
-              // Admission rounds an origin, so an unmoved fractional one is left out rather than nudged.
-              ...(request.layout.x !== undefined && request.layout.x !== layer.text.x ? { x: request.layout.x } : {}),
-              ...(request.layout.y !== undefined && request.layout.y !== layer.text.y ? { y: request.layout.y } : {}),
-              ...Object.prototype.hasOwnProperty.call(request.layout, 'boxWidth') ? { boxWidth: request.layout.boxWidth } : {},
-              ...Object.prototype.hasOwnProperty.call(request.layout, 'boxHeight') ? { boxHeight: request.layout.boxHeight } : {},
-              ...(request.layout.overflow !== undefined ? { overflow: request.layout.overflow } : {}),
-              ...(request.layout.fontSize !== undefined ? { fontSize: request.layout.fontSize } : {}),
-              ...(request.layout.fontFamily !== undefined ? { fontFamily: request.layout.fontFamily } : {}),
-              ...(request.layout.bold !== undefined ? { bold: request.layout.bold } : {}),
-              ...(request.layout.fontWeight !== undefined ? { fontWeight: request.layout.fontWeight } : {}),
-              ...(request.layout.italic !== undefined ? { italic: request.layout.italic } : {}),
-              ...(request.layout.align !== undefined ? { align: request.layout.align } : {}),
-              ...(request.layout.lineHeight !== undefined ? { lineHeight: request.layout.lineHeight } : {}),
-              ...(request.layout.letterSpacing !== undefined ? { letterSpacing: request.layout.letterSpacing } : {}),
-              ...(request.layout.color !== undefined ? { color: request.layout.color } : {}),
-              ...(request.layout.caps !== undefined ? { caps: request.layout.caps } : {}),
-              ...(Object.prototype.hasOwnProperty.call(request.layout, 'bend') ? { bend: request.layout.bend } : {}),
-              } : {}),
+              ...(request.layout ? changedTextLayout(layer.text, request.layout) : {}),
             }, size.w, size.h, get().resourceBridge ? textBoxRoomV1(layer, document) : undefined) : keepTextLinesInPlace(layer.text, replayed.text);
-            // Admission keeps an origin inside the layer; one that keeps recolored lines in place may sit just above it.
+            // Admission keeps an origin inside the layer; one that keeps the lines in place may sit just above it.
             const keptY = request.layout?.y;
             if (request.layout && get().resourceBridge) finalText = pointTextAtDraftOriginV1(layer, finalText, request.layout);
-            if (finalText.runs?.length && keptY !== undefined && keptY < 0 && keptY >= -finalText.fontSize / 2) finalText = { ...finalText, y: keptY };
+            if (keptY !== undefined && (finalText.runs?.length || layer.text.y < 0 || keepTextLinesInPlace(layer.text, { ...finalText, y: layer.text.y }).y === keptY) && keptY < 0 && keptY >= Math.min(0, layer.text.y) - finalText.fontSize / 2) finalText = { ...finalText, y: keptY };
             if (textContentEquivalent(finalText, layer.text) && request.readable === undefined) {
               result.status = 'unchanged';
               return document;

@@ -20,11 +20,18 @@ def _mixed(thing, ground):
     return np.rint(np.clip(np.dstack([colors, covers]), 0, 1) * 255).astype(np.uint8)
 
 
+def say_if_round(tool, cut, box):
+    """Whoever reckons from the middle of a circle has the corner of the whole picture in hand, and `at` is that of the letters."""
+    if getattr(cut, 'is_round', False) and box:
+        print(f'cg.{tool}: at is the corner of the letters, which lies at ({box[0]}, {box[1]}) in the picture of cg.text_on_arc, and not the corner of that picture. By the middle of the circle: cg.lay(arc, img, circle=(x, y)).')
+
+
 @told
-def lay(cut, ground, at=None, scale=1):
-    """cg.lay(cut, ground, at=None, scale=1) -> the cut-out on a ground. Without at it stays where it stood, on a ground as large as its photo.
+def lay(cut, ground, at=None, scale=1, circle=None):
+    """cg.lay(cut, ground, at=None, scale=1, circle=None) -> the cut-out on a ground. Without at it stays where it stood, on a ground as large as its photo.
     at=(x, y): where the upper left corner of the thing's own box goes; scale=0.5: half as large. It casts no shadow.
     Words go onto a picture the same way: cg.lay(title, img, at=(x, y)).
+    circle=(x, y), in the place of at and only for what cg.text_on_arc gave: where the middle of its circle goes.
 
     cut is what cg.cutout gave, also after a change of its colors, or any other picture on clear ground; ground is a picture. No rim of the old ground comes along, and what reaches over the new one is cut off. cg.shadow lays a thing with its shadow, by the same at and scale.
     The result has .ok and .why: whether color of the old ground is left on the thing's rim."""
@@ -38,6 +45,15 @@ def lay(cut, ground, at=None, scale=1):
     box = box_of(thing[..., 3] / np.float32(255))
     if not box:
         raise WrongCall('cut is empty: nothing in it covers.')
+    if circle is not None:
+        if at is not None:
+            raise WrongCall('say at or circle, not both.')
+        try:
+            at = tuple(float(one) + (corner - side // 2) * scale for one, corner, side in zip(circle, box[:2], (thing.shape[1], thing.shape[0]), strict=True))
+        except (TypeError, ValueError):
+            raise WrongCall(f'circle must be (x, y) in pixels of the ground, not {circle!r}.') from None
+    elif at is not None:
+        say_if_round('lay', cut, box)
     if at is None:
         if thing.shape != ground.shape:
             raise WrongCall(f'the ground is {ground.shape[1]} wide and {ground.shape[0]} high, the photo of the thing {thing.shape[1]} and {thing.shape[0]}. Say at=(x, y).')
@@ -61,7 +77,7 @@ def lay(cut, ground, at=None, scale=1):
     x0, y0 = x + round((left - box[0]) * scale), y + round((top - box[1]) * scale)
     x1, y1 = min(ground.shape[1], x0 + part.shape[1]), min(ground.shape[0], y0 + part.shape[0])
     if x1 <= max(0, x0) or y1 <= max(0, y0):
-        raise WrongCall(f'at={tuple(at)} lays the thing outside the ground, which is {ground.shape[1]} wide and {ground.shape[0]} high.')
+        raise WrongCall(f'{"at" if circle is None else "circle"}={tuple(at if circle is None else circle)} lays the thing outside the ground, which is {ground.shape[1]} wide and {ground.shape[0]} high.')
     seen = part[max(0, -y0):y1 - y0, max(0, -x0):x1 - x0]
     made, spot = ground.copy(), (slice(max(0, y0), y1), slice(max(0, x0), x1))
     under = ground[spot]

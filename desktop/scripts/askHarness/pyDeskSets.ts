@@ -35,7 +35,7 @@ import { knowAside, type KnowAside } from './knowAside';
 import type { Rounds } from './pyDeskRounds';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 2;
+const MADE = 4;
 const MOST_PHOTOS = 1000;
 
 /** `isSeenTwice`: SAM has looked at it as well. `isPassing`: it is there and did not answer, so the same photo may be cut better later. */
@@ -120,10 +120,10 @@ function knownOf(photo: Pixels, kept: SeenCut): Known {
 }
 const unknown = ({ height, width }: Pixels, why: string): Known => ({ cover: new Uint8Array(width * height), facts: null, light: [1, 1, 1], why, isCutOff: false, doubt: '', isSeenTwice: false, later: '' });
 function rowOf(photo: Pixels, { cover, doubt, facts, isCutOff, isSeenTwice, later, light, why }: Known): Row {
-  const { height, width } = photo, shown = bringsItsCut(photo) ? onWhite(photo) : photo, gist = gistOf('', shown, (small) => coverAt({ width, height, alpha: cover }, small)), { brightness, colors, ground, kind, sharpness } = factsOfGist(gist, rimMiddle(shown), 'own'), box = facts?.box;
+  const { height, width } = photo, shown = bringsItsCut(photo) ? onWhite(photo) : photo, gist = gistOf('', shown, (small) => coverAt({ width, height, alpha: cover }, small)), { brightness, colors, ground, kind, sharpness } = factsOfGist(gist, rimMiddle(shown), 'own'), box = facts?.box, isShadowRead = kind !== 'scene';
   return {
     width, height, box: box ? [Math.round(box.left * width), Math.round(box.top * height), Math.round(box.right * width), Math.round(box.bottom * height)] : null, fills: facts?.size ?? null, foot: facts?.foot ?? null,
-    ground: facts ? colorText(facts.ground) : ground, shadow: facts?.shadow.strength ?? null, light: brightness, sharp: sharpness, kind, colors, why, isCutOff, doubt, isSeenTwice, later, even: light, facts, copy: Buffer.from(gist.copy.data).toString('base64'),
+    ground: facts ? colorText(facts.ground) : ground, shadow: isShadowRead ? facts?.shadow.strength ?? null : null, light: brightness, sharp: sharpness, kind, colors, why, isCutOff, doubt, isSeenTwice, later, even: light, facts: facts && { ...facts, isShadowRead }, copy: Buffer.from(gist.copy.data).toString('base64'),
   };
 }
 const photosTool = ({ know }: SetHands): NamedTool => (args, photos) => (Object.keys(args).length || !photos.length ? null : {

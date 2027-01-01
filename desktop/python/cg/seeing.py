@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import check, edges, link, selfcheck
+from .changes import remember_cut
 from .known_cuts import is_own_mask, remember, remember_mask
 from .pictures import mask as held
 from .pictures import picture, place
@@ -71,6 +72,7 @@ class Cut(np.ndarray):
             return None
         finer = _cut(photo, fine, spot, size, self.sure, self.why, True)
         finer.ok, finer._photo, finer._has_good_rim = self.ok, self._photo, self._has_good_rim
+        remember_cut(finer, finer._of, self._photo)
         if finer._has_good_rim:
             remember(finer)
         return finer
@@ -145,9 +147,17 @@ def cutout(img, words=None, box=None, mask=None):
     img = picture(img)
     size = img.shape[:2]
     if mask is not None:
-        if words is not None or box is not None:
-            raise WrongCall('either a mask, or words and a box.')
+        if words is not None:
+            raise WrongCall('a mask says already what the thing is, so it goes without words: cg.cutout(img, mask=mask).')
         whole, sure, why = held(mask, size), True, ''
+        if box is not None:
+            # A box round all of the mask says the same once more. One that leaves a part of it out could mean two things.
+            x0, y0, x1, y1 = place(box, size)
+            inside = np.zeros_like(whole)
+            inside[y0:y1, x0:x1] = whole[y0:y1, x0:x1]
+            if ((whole >= 0.5) & (inside < 0.5)).any():
+                raise WrongCall(f'the mask reaches to {edges.box_of(whole)}, out of the box {(x0, y0, x1, y1)}. For all of the mask leave the box out: cg.cutout(img, mask=mask). '
+                                f'For its part in the box alone: part = np.zeros_like(mask); part[{y0}:{y1}, {x0}:{x1}] = mask[{y0}:{y1}, {x0}:{x1}]; cg.cutout(img, mask=part).')
     else:
         value, masks = _asked('cutout', img, {'words': _words(words), 'box': None if box is None else place(box, size)})
         if not masks:
@@ -160,6 +170,7 @@ def cutout(img, words=None, box=None, mask=None):
     soft = edges.soft_share(part)
     made = _cut(photo, part, spot, size, sure, why, soft >= edges.SOFT_SHARE)
     made._photo = img
+    remember_cut(made, made._of, img)
     # A mask of one's own may end where the photo shows no edge, and a thing may be cut off by the photo and still be laid rightly.
     stands = check.whole(img, whole)
     doubts = selfcheck.rim(img, whole, mask is None or is_own_mask(whole)) + selfcheck.doubts_of('whole', stands, False, lambda one: one.kind != 'aside')

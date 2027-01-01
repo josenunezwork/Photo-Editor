@@ -12,8 +12,6 @@ async function scrollPanel(s: Stage, distance: number): Promise<void> {
 
 const look = (s: Stage, name: string) => s.role('button', new RegExp(`^Apply ${name}`));
 
-const SLIDERS = { x: 440, y: 275, width: 840 };
-
 export const takes: Record<string, Take> = {
   looks: {
     scheme: 'dark',
@@ -21,7 +19,7 @@ export const takes: Record<string, Take> = {
     prepare: async (s) => {
       await s.openPhoto('alpine-lake');
       await s.idle();
-      await s.hover({ x: 1136, y: 640 }, 0);
+      await s.hover({ x: 1296, y: 740 }, 0);
       await scrollPanel(s, 130);
       await s.hover(await s.photo(0.86, 0.62), 0);
       await s.idle();
@@ -31,7 +29,7 @@ export const takes: Record<string, Take> = {
       await s.pause(350);
       for (const name of ['Cool Cinematic', 'B&W Film', 'Teal & Orange']) {
         await s.hover(look(s, name), 550);
-        await s.page.locator('[data-look-previewing="true"]', { hasText: name }).waitFor({ timeout: 5000 });
+        await s.page.locator('[data-look-previewing="true"]', { hasText: name }).waitFor({ timeout: 90_000 });
         await s.pause(520);
         await s.mark(name);
       }
@@ -39,7 +37,7 @@ export const takes: Record<string, Take> = {
       await s.pause(500);
       await s.mark('chosen');
       // Beside the looks: under a pointer that rests on them the panel would bring up another look, and the photo flickers.
-      await s.hover({ x: 1273, y: (await s.point(look(s, 'Teal & Orange'))).y }, 250);
+      await s.hover({ x: 1433, y: (await s.point(look(s, 'Teal & Orange'))).y }, 250);
       await scrollPanel(s, -130);
       await s.click(s.role('button', /^Show the effects in/), 500);
       await s.role('slider', 'Balance').waitFor();
@@ -47,12 +45,7 @@ export const takes: Record<string, Take> = {
       await s.mark('balance');
       await s.slide(s.role('slider', 'Balance'), [0.04, 0.72], 900, 150);
       await s.mark('balanced');
-      await scrollPanel(s, 110);
-      await s.click(s.page.getByText('Vibrance', { exact: true }).last(), 450);
-      await s.role('slider', 'Vibrance').waitFor();
-      await s.pause(250);
-      await s.mark('vibrance');
-      await s.slide(s.role('slider', 'Vibrance'), [0.92], 1000, 150);
+      await s.hover({ x: 700, y: 400 }, 700);
       await s.mark('finished');
       await s.pause(1900);
     },
@@ -88,12 +81,15 @@ export const takes: Record<string, Take> = {
       await s.page.mouse.click(letter.x, letter.y, { button: 'right' });
       await s.pause(600);
       await s.mark('menu');
-      await s.click(s.role('menuitem', /^Put Behind/), 600, { fx: 0.3 });
+      const item = s.role('menuitem', /^Put Behind/);
+      const box = (await item.boundingBox())!;
+      await s.hover({ x: box.x - 14, y: box.y + box.height / 2 }, 400);
+      await s.click(item, 400, { fx: 0.3 });
       await s.pause(300);
       await s.mark('press');
       await s.click(await s.photo(0.62, 0.42), 900);
       await s.mark('pressed');
-      await s.page.getByText('The layer now stands behind it').first().waitFor({ timeout: 30_000 });
+      await s.page.getByText('The layer now stands behind it').first().waitFor({ timeout: 90_000 });
       await s.mark('behind');
       await s.pause(700);
       await s.key('v');
@@ -106,7 +102,7 @@ export const takes: Record<string, Take> = {
       await s.key('h');
       await s.hover(ASIDE, 800);
       await s.mark('done');
-      await s.page.getByText('The layer now stands behind it').first().waitFor({ state: 'hidden', timeout: 30_000 });
+      await s.page.getByText('The layer now stands behind it').first().waitFor({ state: 'hidden', timeout: 90_000 });
       await s.pause(400);
       await s.mark('clear');
       await s.pause(2400);
@@ -181,7 +177,7 @@ async function putBehind(s: Stage, words: { x: number; y: number }, front: { x: 
   await s.click(s.role('menuitem', /^Put Behind/), 0);
   await s.page.getByText('Press what should stand in front').first().waitFor();
   await s.click(front, 0);
-  await s.page.getByText('The layer now stands behind it').first().waitFor({ timeout: 30_000 });
+  await s.page.getByText('The layer now stands behind it').first().waitFor({ timeout: 90_000 });
   await s.tidy();
   await s.pause(400);
 }
@@ -210,12 +206,4 @@ export const stills: Record<string, Still> = {
   },
 };
 
-export const clips: Record<string, Clip> = {
-  looks: { file: 'clip-looks.webp', width: 1280, fps: 12, quality: 57, segments: [
-    { take: 'looks', from: 'start+0.2', to: 'chosen' },
-    { take: 'looks', from: 'chosen', to: 'balance', seconds: 1.2 },
-    { take: 'looks', from: 'balance+0.1', to: 'balanced', seconds: 1.9, view: SLIDERS },
-    { take: 'looks', from: 'vibrance-0.3', to: 'finished', seconds: 1.6, view: SLIDERS },
-    { take: 'looks', from: 'finished+0.1', to: 'end' },
-  ] },
-};
+export const clips: Record<string, Clip> = {};

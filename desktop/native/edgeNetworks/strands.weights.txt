@@ -1,0 +1,228 @@
+copy backbone.embeddings.projection.weight
+copy backbone.embeddings.projection.bias
+places 64 backbone.embeddings.position_embeddings
+copy backbone.encoder.layer.0.norm1.weight
+copy backbone.encoder.layer.0.norm1.bias
+copy backbone.encoder.layer.0.attention.qkv.weight
+copy backbone.encoder.layer.0.attention.qkv.bias
+apart 14 backbone.encoder.layer.0.attention.rel_pos_h
+apart 14 backbone.encoder.layer.0.attention.rel_pos_w
+copy backbone.encoder.layer.0.attention.proj.weight
+copy backbone.encoder.layer.0.attention.proj.bias
+copy backbone.encoder.layer.0.norm2.weight
+copy backbone.encoder.layer.0.norm2.bias
+copy backbone.encoder.layer.0.mlp.fc1.weight
+copy backbone.encoder.layer.0.mlp.fc1.bias
+copy backbone.encoder.layer.0.mlp.fc2.weight
+copy backbone.encoder.layer.0.mlp.fc2.bias
+copy backbone.encoder.layer.1.norm1.weight
+copy backbone.encoder.layer.1.norm1.bias
+copy backbone.encoder.layer.1.attention.qkv.weight
+copy backbone.encoder.layer.1.attention.qkv.bias
+apart 14 backbone.encoder.layer.1.attention.rel_pos_h
+apart 14 backbone.encoder.layer.1.attention.rel_pos_w
+copy backbone.encoder.layer.1.attention.proj.weight
+copy backbone.encoder.layer.1.attention.proj.bias
+copy backbone.encoder.layer.1.norm2.weight
+copy backbone.encoder.layer.1.norm2.bias
+copy backbone.encoder.layer.1.mlp.fc1.weight
+copy backbone.encoder.layer.1.mlp.fc1.bias
+copy backbone.encoder.layer.1.mlp.fc2.weight
+copy backbone.encoder.layer.1.mlp.fc2.bias
+copy backbone.encoder.layer.2.norm1.weight
+copy backbone.encoder.layer.2.norm1.bias
+copy backbone.encoder.layer.2.attention.qkv.weight
+copy backbone.encoder.layer.2.attention.qkv.bias
+apart 64 backbone.encoder.layer.2.attention.rel_pos_h
+apart 64 backbone.encoder.layer.2.attention.rel_pos_w
+copy backbone.encoder.layer.2.attention.proj.weight
+copy backbone.encoder.layer.2.attention.proj.bias
+copy backbone.encoder.layer.2.norm2.weight
+copy backbone.encoder.layer.2.norm2.bias
+copy backbone.encoder.layer.2.mlp.fc1.weight
+copy backbone.encoder.layer.2.mlp.fc1.bias
+copy backbone.encoder.layer.2.mlp.fc2.weight
+copy backbone.encoder.layer.2.mlp.fc2.bias
+copy backbone.encoder.layer.2.residual.conv1.weight
+fill 0 192
+fill 1 192
+copy backbone.encoder.layer.2.residual.norm1.weight
+copy backbone.encoder.layer.2.residual.norm1.bias
+copy backbone.encoder.layer.2.residual.conv2.weight
+copy backbone.encoder.layer.2.residual.norm2.weight
+copy backbone.encoder.layer.2.residual.norm2.bias
+copy backbone.encoder.layer.2.residual.conv3.weight
+fill 0 384
+fill 1 384
+copy backbone.encoder.layer.2.residual.norm3.weight
+copy backbone.encoder.layer.2.residual.norm3.bias
+copy backbone.encoder.layer.3.norm1.weight
+copy backbone.encoder.layer.3.norm1.bias
+copy backbone.encoder.layer.3.attention.qkv.weight
+copy backbone.encoder.layer.3.attention.qkv.bias
+apart 14 backbone.encoder.layer.3.attention.rel_pos_h
+apart 14 backbone.encoder.layer.3.attention.rel_pos_w
+copy backbone.encoder.layer.3.attention.proj.weight
+copy backbone.encoder.layer.3.attention.proj.bias
+copy backbone.encoder.layer.3.norm2.weight
+copy backbone.encoder.layer.3.norm2.bias
+copy backbone.encoder.layer.3.mlp.fc1.weight
+copy backbone.encoder.layer.3.mlp.fc1.bias
+copy backbone.encoder.layer.3.mlp.fc2.weight
+copy backbone.encoder.layer.3.mlp.fc2.bias
+copy backbone.encoder.layer.4.norm1.weight
+copy backbone.encoder.layer.4.norm1.bias
+copy backbone.encoder.layer.4.attention.qkv.weight
+copy backbone.encoder.layer.4.attention.qkv.bias
+apart 14 backbone.encoder.layer.4.attention.rel_pos_h
+apart 14 backbone.encoder.layer.4.attention.rel_pos_w
+copy backbone.encoder.layer.4.attention.proj.weight
+copy backbone.encoder.layer.4.attention.proj.bias
+copy backbone.encoder.layer.4.norm2.weight
+copy backbone.encoder.layer.4.norm2.bias
+copy backbone.encoder.layer.4.mlp.fc1.weight
+copy backbone.encoder.layer.4.mlp.fc1.bias
+copy backbone.encoder.layer.4.mlp.fc2.weight
+copy backbone.encoder.layer.4.mlp.fc2.bias
+copy backbone.encoder.layer.5.norm1.weight
+copy backbone.encoder.layer.5.norm1.bias
+copy backbone.encoder.layer.5.attention.qkv.weight
+copy backbone.encoder.layer.5.attention.qkv.bias
+apart 64 backbone.encoder.layer.5.attention.rel_pos_h
+apart 64 backbone.encoder.layer.5.attention.rel_pos_w
+copy backbone.encoder.layer.5.attention.proj.weight
+copy backbone.encoder.layer.5.attention.proj.bias
+copy backbone.encoder.layer.5.norm2.weight
+copy backbone.encoder.layer.5.norm2.bias
+copy backbone.encoder.layer.5.mlp.fc1.weight
+copy backbone.encoder.layer.5.mlp.fc1.bias
+copy backbone.encoder.layer.5.mlp.fc2.weight
+copy backbone.encoder.layer.5.mlp.fc2.bias
+copy backbone.encoder.layer.5.residual.conv1.weight
+copy backbone.encoder.layer.5.residual.norm1.weight
+copy backbone.encoder.layer.5.residual.norm1.bias
+copy backbone.encoder.layer.5.residual.conv2.weight
+copy backbone.encoder.layer.5.residual.norm2.weight
+copy backbone.encoder.layer.5.residual.norm2.bias
+copy backbone.encoder.layer.5.residual.conv3.weight
+copy backbone.encoder.layer.5.residual.norm3.weight
+copy backbone.encoder.layer.5.residual.norm3.bias
+copy backbone.encoder.layer.6.norm1.weight
+copy backbone.encoder.layer.6.norm1.bias
+copy backbone.encoder.layer.6.attention.qkv.weight
+copy backbone.encoder.layer.6.attention.qkv.bias
+apart 14 backbone.encoder.layer.6.attention.rel_pos_h
+apart 14 backbone.encoder.layer.6.attention.rel_pos_w
+copy backbone.encoder.layer.6.attention.proj.weight
+copy backbone.encoder.layer.6.attention.proj.bias
+copy backbone.encoder.layer.6.norm2.weight
+copy backbone.encoder.layer.6.norm2.bias
+copy backbone.encoder.layer.6.mlp.fc1.weight
+copy backbone.encoder.layer.6.mlp.fc1.bias
+copy backbone.encoder.layer.6.mlp.fc2.weight
+copy backbone.encoder.layer.6.mlp.fc2.bias
+copy backbone.encoder.layer.7.norm1.weight
+copy backbone.encoder.layer.7.norm1.bias
+copy backbone.encoder.layer.7.attention.qkv.weight
+copy backbone.encoder.layer.7.attention.qkv.bias
+apart 14 backbone.encoder.layer.7.attention.rel_pos_h
+apart 14 backbone.encoder.layer.7.attention.rel_pos_w
+copy backbone.encoder.layer.7.attention.proj.weight
+copy backbone.encoder.layer.7.attention.proj.bias
+copy backbone.encoder.layer.7.norm2.weight
+copy backbone.encoder.layer.7.norm2.bias
+copy backbone.encoder.layer.7.mlp.fc1.weight
+copy backbone.encoder.layer.7.mlp.fc1.bias
+copy backbone.encoder.layer.7.mlp.fc2.weight
+copy backbone.encoder.layer.7.mlp.fc2.bias
+copy backbone.encoder.layer.8.norm1.weight
+copy backbone.encoder.layer.8.norm1.bias
+copy backbone.encoder.layer.8.attention.qkv.weight
+copy backbone.encoder.layer.8.attention.qkv.bias
+apart 64 backbone.encoder.layer.8.attention.rel_pos_h
+apart 64 backbone.encoder.layer.8.attention.rel_pos_w
+copy backbone.encoder.layer.8.attention.proj.weight
+copy backbone.encoder.layer.8.attention.proj.bias
+copy backbone.encoder.layer.8.norm2.weight
+copy backbone.encoder.layer.8.norm2.bias
+copy backbone.encoder.layer.8.mlp.fc1.weight
+copy backbone.encoder.layer.8.mlp.fc1.bias
+copy backbone.encoder.layer.8.mlp.fc2.weight
+copy backbone.encoder.layer.8.mlp.fc2.bias
+copy backbone.encoder.layer.8.residual.conv1.weight
+copy backbone.encoder.layer.8.residual.norm1.weight
+copy backbone.encoder.layer.8.residual.norm1.bias
+copy backbone.encoder.layer.8.residual.conv2.weight
+copy backbone.encoder.layer.8.residual.norm2.weight
+copy backbone.encoder.layer.8.residual.norm2.bias
+copy backbone.encoder.layer.8.residual.conv3.weight
+copy backbone.encoder.layer.8.residual.norm3.weight
+copy backbone.encoder.layer.8.residual.norm3.bias
+copy backbone.encoder.layer.9.norm1.weight
+copy backbone.encoder.layer.9.norm1.bias
+copy backbone.encoder.layer.9.attention.qkv.weight
+copy backbone.encoder.layer.9.attention.qkv.bias
+apart 14 backbone.encoder.layer.9.attention.rel_pos_h
+apart 14 backbone.encoder.layer.9.attention.rel_pos_w
+copy backbone.encoder.layer.9.attention.proj.weight
+copy backbone.encoder.layer.9.attention.proj.bias
+copy backbone.encoder.layer.9.norm2.weight
+copy backbone.encoder.layer.9.norm2.bias
+copy backbone.encoder.layer.9.mlp.fc1.weight
+copy backbone.encoder.layer.9.mlp.fc1.bias
+copy backbone.encoder.layer.9.mlp.fc2.weight
+copy backbone.encoder.layer.9.mlp.fc2.bias
+copy backbone.encoder.layer.10.norm1.weight
+copy backbone.encoder.layer.10.norm1.bias
+copy backbone.encoder.layer.10.attention.qkv.weight
+copy backbone.encoder.layer.10.attention.qkv.bias
+apart 14 backbone.encoder.layer.10.attention.rel_pos_h
+apart 14 backbone.encoder.layer.10.attention.rel_pos_w
+copy backbone.encoder.layer.10.attention.proj.weight
+copy backbone.encoder.layer.10.attention.proj.bias
+copy backbone.encoder.layer.10.norm2.weight
+copy backbone.encoder.layer.10.norm2.bias
+copy backbone.encoder.layer.10.mlp.fc1.weight
+copy backbone.encoder.layer.10.mlp.fc1.bias
+copy backbone.encoder.layer.10.mlp.fc2.weight
+copy backbone.encoder.layer.10.mlp.fc2.bias
+copy backbone.encoder.layer.11.norm1.weight
+copy backbone.encoder.layer.11.norm1.bias
+copy backbone.encoder.layer.11.attention.qkv.weight
+copy backbone.encoder.layer.11.attention.qkv.bias
+apart 64 backbone.encoder.layer.11.attention.rel_pos_h
+apart 64 backbone.encoder.layer.11.attention.rel_pos_w
+copy backbone.encoder.layer.11.attention.proj.weight
+copy backbone.encoder.layer.11.attention.proj.bias
+copy backbone.encoder.layer.11.norm2.weight
+copy backbone.encoder.layer.11.norm2.bias
+copy backbone.encoder.layer.11.mlp.fc1.weight
+copy backbone.encoder.layer.11.mlp.fc1.bias
+copy backbone.encoder.layer.11.mlp.fc2.weight
+copy backbone.encoder.layer.11.mlp.fc2.bias
+copy backbone.encoder.layer.11.residual.conv1.weight
+copy backbone.encoder.layer.11.residual.norm1.weight
+copy backbone.encoder.layer.11.residual.norm1.bias
+copy backbone.encoder.layer.11.residual.conv2.weight
+copy backbone.encoder.layer.11.residual.norm2.weight
+copy backbone.encoder.layer.11.residual.norm2.bias
+copy backbone.encoder.layer.11.residual.conv3.weight
+copy backbone.encoder.layer.11.residual.norm3.weight
+copy backbone.encoder.layer.11.residual.norm3.bias
+fused decoder.convstream.convs.0.conv.weight decoder.convstream.convs.0.batch_norm
+fusedbias decoder.convstream.convs.0.conv.weight decoder.convstream.convs.0.batch_norm
+fused decoder.convstream.convs.1.conv.weight decoder.convstream.convs.1.batch_norm
+fusedbias decoder.convstream.convs.1.conv.weight decoder.convstream.convs.1.batch_norm
+fused decoder.convstream.convs.2.conv.weight decoder.convstream.convs.2.batch_norm
+fusedbias decoder.convstream.convs.2.conv.weight decoder.convstream.convs.2.batch_norm
+fused decoder.fusion_blocks.0.conv.conv.weight decoder.fusion_blocks.0.conv.batch_norm
+fusedbias decoder.fusion_blocks.0.conv.conv.weight decoder.fusion_blocks.0.conv.batch_norm
+fused decoder.fusion_blocks.1.conv.conv.weight decoder.fusion_blocks.1.conv.batch_norm
+fusedbias decoder.fusion_blocks.1.conv.conv.weight decoder.fusion_blocks.1.conv.batch_norm
+fused decoder.fusion_blocks.2.conv.conv.weight decoder.fusion_blocks.2.conv.batch_norm
+fusedbias decoder.fusion_blocks.2.conv.conv.weight decoder.fusion_blocks.2.conv.batch_norm
+fused decoder.fusion_blocks.3.conv.conv.weight decoder.fusion_blocks.3.conv.batch_norm
+fusedbias decoder.fusion_blocks.3.conv.conv.weight decoder.fusion_blocks.3.conv.batch_norm
+fused decoder.matting_head.matting_convs.0.weight decoder.matting_head.matting_convs.1
+fusedbias decoder.matting_head.matting_convs.0.weight decoder.matting_head.matting_convs.1
+copy decoder.matting_head.matting_convs.3.weight

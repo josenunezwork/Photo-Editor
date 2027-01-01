@@ -23,6 +23,7 @@ def thing_of(img):
     many, parts, stats, _ = cv2.connectedComponentsWithStats(off.astype(np.uint8))
     lines, _ = cv2.findContours((parts == 1 + stats[1:, 4].argmax()).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     return cv2.GaussianBlur(cv2.drawContours(np.zeros(img.shape[:2], np.uint8), lines, -1, 1, -1).astype(np.float32), (3, 3), 0)
+from cg.asked import made as asked_made
 def say(**facts): print(json.dumps(facts, default=float))
 def page(high=400, wide=640): return np.full((high, wide, 4), (240, 230, 214, 255), np.uint8)
 def off(one, other): return np.abs(np.asarray(one).astype(int) - np.asarray(other))[..., :3].max(-1)
@@ -48,6 +49,17 @@ describe.runIf(canTestDesk())('cg.shadow', () => {
     for (const share of shares) { expect(share).toBeGreaterThan(0.1); expect(share).toBeLessThan(0.4); }
   });
   afterAll(async () => { await desk.close(); rmSync(at, { recursive: true, force: true }); });
+
+  it('takes a cut-out of another size than the page it is to stand on, and where that could mean two things says the call that works', async () => {
+    const said = await facts<{ same: number; why: string[] }>(`
+ground, why = page(500, 700), []
+for call in (lambda: cg.shadow(bowl, cg.lay(thing, np.zeros((500, 700, 4), np.uint8), at=(200, 150)), ground=ground, at=(200, 150)), lambda: cg.shadow(page(300, 300), thing, ground=ground, at=(200, 150)), lambda: cg.shadow(bowl, thing, at=(200, 150))):
+    try: call()
+    except cg.WrongCall as error: why.append(str(error))
+say(same=off(cg.shadow(ground, thing, ground=ground, at=(200, 150), scale=0.8), cg.shadow(thing, ground=ground, at=(200, 150), scale=0.8)).max(), why=why)`);
+    expect(said.same).toBe(0);
+    expect(said.why).toEqual([expect.stringContaining('cg.shadow(small, ground=ground)'), expect.stringContaining('cg.shadow(cut, ground=ground, at=(x, y), scale=0.5)'), expect.stringContaining('layer = cg.shadow(img, mask=cut)')]);
+  });
 
   it('stands a thing on a new ground where cg.lay lays it, with a shadow that falls away from the light in its photo', async () => {
     const said = await facts<{ of: number[]; mirrored: number[]; thing: number; why: string[]; ok: boolean[]; shape: number[] }>(`
@@ -288,5 +300,90 @@ def under_rear(wide):
 say(near=under_rear(240), free=under_rear(900))`);
     expect(near).toBeGreaterThan(40);
     expect(near).toBeGreaterThan(free * 0.9);
+  });
+
+  it('takes the thing as its photo shows it now, also painted in place, half clear or made smaller', async () => {
+    const said = await facts<Record<string, [number, boolean]>>(`
+def small_of(img): return cv2.resize(np.array(img), None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+def far(img, cut, want): made = cg.shadow(img, cut, ground=page(600, 900), at=(200, 150)); return [int(off(made, cg.lay(want, page(600, 900), at=(200, 150)))[np.asarray(cg.lay(want, page(600, 900) * 0, at=(200, 150)))[..., 3] == 255].max()), made.ok]
+own = bowl.copy(); cut = cg.cutout(own, mask=thing.mask); cv2.circle(own, tuple(int(one) for one in np.add(thing.box[:2], thing.box[2:]) // 2), 30, (10, 200, 10, 255), -1)
+cap = thing.mask * np.where(np.arange(bowl.shape[0])[:, None] < thing.box[1] + 20, 1, 0.7).astype(np.float32); glass = cg.cutout(bowl, mask=cap); tinted = bowl.copy(); tinted[(cap > 0) & (cap < 1), :3] = (30, 60, 160)
+tinted = asked_made(tinted, True, '', 'recolor', bowl); spotted = bowl.copy(); spotted[thing.box[3] - 30:thing.box[3] - 24, 100:106, :3] = 200; spotted = asked_made(spotted, True, '', 'clear', bowl, np.abs(spotted.astype(int) - bowl).max(-1) > 0)
+word = np.array(thing); cv2.putText(word, 'NEW', (thing.box[0] + 30, sum(thing.box[1::2]) // 2), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (250, 250, 250, 255), 3); word[..., 3] = np.asarray(thing)[..., 3]
+say(written=[far(small_of(bowl), small_of(word), small_of(word))[0], True], inPlace=far(own, cut, cg.cutout(own, mask=thing.mask)), halfClear=far(tinted, glass, cg.cutout(tinted, mask=cap)), halfClearOk=[off(cg.shadow(tinted, glass, ground=page(600, 900), at=(200, 150)), cg.shadow(cg.cutout(tinted, mask=cap), ground=page(600, 900), at=(200, 150))).max(), True], spotCleared=far(spotted, thing, cg.cutout(spotted, mask=thing.mask)), twice=far(np.asarray(thing), thing, thing), smaller=far(small_of(bowl), small_of(thing), small_of(thing)))`);
+    for (const [name, [away, ok]] of Object.entries(said)) expect([name, away <= 4, ok]).toEqual([name, true, true]);
+  });
+
+  it('knows which of photo and cut-out was changed also when both were made smaller, and doubts where both were', async () => {
+    expect(await facts<Record<string, unknown[]>>(`
+import contextlib, io
+from PIL import Image
+from cg import changes as files
+yy, xx = np.mgrid[0:200, 0:200]; on = (xx - 100) ** 2 + (yy - 100) ** 2 < 2500; rng = np.random.default_rng(1)
+photo = np.dstack([rng.integers(225, 240, (200, 200, 3)), np.full((200, 200), 255)]).astype(np.uint8); photo[on, :3] = (np.dstack([190 - yy // 2, 40 + xx // 4, 40 + yy // 4]) + (xx // 12 % 2 * 40)[..., None])[on]; files.remember_file(photo)
+cut = cg.cutout(photo, mask=cv2.GaussianBlur(on.astype(np.float32), (5, 5), 0))
+def word(img, tone): img = np.array(img); img[98:104, 90:110, :3] = tone; return img
+def told(img, cut, to):
+    img, cut = to(np.array(img)), to(np.array(cut)); x, y, wide, high = cv2.boundingRect((cut[..., 3] > 127).astype(np.uint8)); page = np.full((240, 240, 4), (190, 200, 180, 255), np.uint8)
+    with contextlib.redirect_stdout(io.StringIO()): out = cg.shadow(img, cut, ground=page, at=(60, 60))
+    return [name for name, one in (('cut', cut), ('img', img)) if (out[60 + high // 2, 60 + wide // 2, :3] == one[y + high // 2, x + wide // 2, :3]).all()] + [out.ok]
+ways = dict(area=lambda a: cv2.resize(a, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA), linear=lambda a: cv2.resize(a, (130, 130)), lanczos=lambda a: np.asarray(Image.fromarray(a).resize((90, 90), Image.Resampling.LANCZOS)))
+blue, green = (40, 60, 200), (40, 160, 60)
+said = {name: [told(photo, word(cut, blue), to), told(word(photo, blue), cut, to), told(word(photo, blue), word(cut, green), to)[-1:]] for name, to in ways.items()}
+dyed = photo.copy(); dyed[on, :3] = photo[on][:, [2, 1, 0]]; late = cg.cutout(asked_made(dyed, True, '', 'recolor', photo), mask=on.astype(np.float32)); said['cutAfterATool'] = told(photo, late, ways['area'])
+cg.cutout(word(photo, blue), mask=cut.mask); say(**said, cutTwice=told(word(photo, blue), cut, ways['area'])[-1:])`))
+      .toEqual({ ...Object.fromEntries(['area', 'linear', 'lanczos'].map((way) => [way, [['cut', true], ['img', true], [false]]])), cutAfterATool: ['cut', false], cutTwice: [false] });
+  });
+
+  it('lays a cut-out as it is, also a plain copy, that was cut after a tool changed the photo, where the photo from before is given', async () => {
+    expect(await facts<Record<string, boolean[]>>(`
+yy, xx = np.mgrid[0:200, 0:200]; on = (xx - 100) ** 2 + (yy - 100) ** 2 < 2500; rng = np.random.default_rng(1)
+photo = np.dstack([rng.integers(225, 240, (200, 200, 3)), np.full((200, 200), 255)]).astype(np.uint8); photo[on, :3] = (np.dstack([190 - yy // 2, 40 + xx // 4, 40 + yy // 4]) + (xx // 12 % 2 * 40)[..., None])[on]
+from cg import changes as files
+files.remember_file(photo); dyed = photo.copy(); dyed[on, :3] = photo[on][:, [2, 1, 0]]; cut = np.array(cg.cutout(asked_made(dyed, True, '', 'recolor', photo), mask=on.astype(np.float32)))
+def told(img):
+    out = cg.shadow(img, cut, ground=np.full((240, 240, 4), (190, 200, 180, 255), np.uint8), at=(50, 50)); return [bool((out[100, 100, :3] == cut[100, 100, :3]).all()), out.ok]
+darker = photo.copy(); darker[..., :3] = photo[..., :3] * 0.9
+say(before=told(photo), changedOtherwise=told(darker)[1:])`)).toEqual({ before: [true, true], changedOtherwise: [false] });
+  });
+
+  // Last, for it makes so many notes that later cells get no steps. A row is an img, a column a mask: a cut-out, a plain copy of it, one that was recolored, and a bare mask.
+  // In each cell: what is laid, and why it is not ok, with img itself as the ground, the same with the thing moved, and with another ground.
+  it('decides once whose pixels are laid, and is not ok where nothing tells it', async () => {
+    const said = await facts<Record<string, string[]>>(`
+import contextlib, io
+from cg import changes as files
+yy, xx = np.mgrid[0:160, 0:160]; on = (xx - 80) ** 2 + (yy - 80) ** 2 < 1600; full = np.full((160, 160), 255); rng = np.random.default_rng(1)
+photo = np.dstack([rng.integers(225, 240, (160, 160, 3)), full]).astype(np.uint8); photo[on, :3] = np.dstack([180 - yy // 2, 40 + xx // 4, 40 + yy // 4])[on] + (xx // 9 % 2 * 40)[on][:, None]; files.remember_file(photo)
+cut, core = cg.cutout(photo, mask=on.astype(np.float32)), cv2.erode(on.astype(np.uint8), np.ones((7, 7))) > 0
+def dyed(img, order): img = np.array(img); img[on, :3] = img[on][:, order]; return img
+def dotted(img, tone): img = np.array(img); img[3:9, 3:9, :3] = tone; return img
+blue, spot, plate = asked_made(dyed(photo, [2, 1, 0]), True, '', 'recolor', photo), (xx < 9) & (yy < 9), np.where(on[..., None], photo[1:2], photo)
+imgs = {'its photo': photo, 'recolored': blue, 'recolored, plain array': np.array(blue), 'recolored, then a spot cleared': asked_made(dotted(blue, 230), True, '', 'clear', blue, spot), 'the thing cleared away': asked_made(plate.copy(), True, '', 'clear', photo, on),
+        'recolored, then painted beside it': dotted(blue, 90), 'dyed by hand': dyed(photo, [1, 2, 0]), 'lighter by hand': np.dstack([np.minimum(255, photo[..., :3] * 1.07), full]).astype(np.uint8), 'painted over by hand': np.where(on[..., None], np.array([30, 60, 160, 255], np.uint8), photo), 'painted away by hand': np.where(on[..., None], photo[:1], photo),
+        'an even page': np.full((160, 160, 4), (200, 215, 225, 255), np.uint8), 'a sloped page': np.dstack([240 - 80 * xx / 160] * 3 + [full]).astype(np.uint8), 'another photo': np.roll(photo, (70, 90), (0, 1))}
+masks = [cut, np.array(cut), asked_made(dyed(cut, [0, 2, 1]), True, '', 'recolor', np.asarray(cut)), cut.mask]
+def told(img, mask, ground, at):
+    with contextlib.redirect_stdout(io.StringIO()): out = cg.shadow(img, mask, ground=ground, at=at)
+    x, y = at or cut.box[:2]; got = np.roll(np.asarray(out), (cut.box[1] - y, cut.box[0] - x), (0, 1))[:160, :160][core]
+    laid = [name for name, one in (('cut', mask), ('img', img)) if one.ndim == 3 and (got == np.asarray(one)[core]).all()]
+    return f"{laid[0] if laid else '?'}{'' if out.ok else ' guessed' if f'laid as {dict(img="img", cut="the cut-out").get(laid[0])} shows it' in out.why else ' no colors' if 'not what it looks like' in out.why else ' lost' if 'not to be seen' in out.why else ' not ok'}"
+say(**{name: [', '.join(told(img, mask, *to) for to in ((img, None), (img, (45, 38)), (np.full((200, 220, 4), (190, 200, 180, 255), np.uint8), (60, 70)))) for mask in masks] for name, img in imgs.items()})`);
+    const cut = 'cut, cut, cut', img = 'img, img, img', cutGuessed = 'cut guessed, cut guessed, cut guessed', bare = 'img no colors, img no colors, img', bareLost = `${bare} not ok`;
+    expect(said).toEqual({
+      'its photo': [cut, cut, cut, bare],
+      recolored: [img, img, cutGuessed, bare],
+      'recolored, plain array': [img, img, cutGuessed, bare],
+      'recolored, then a spot cleared': [img, img, cutGuessed, bare],
+      'the thing cleared away': [cut, cut, cut, bareLost],
+      'recolored, then painted beside it': [img, img, cutGuessed, bare],
+      'dyed by hand': [img, img, cutGuessed, bare],
+      'lighter by hand': [img, img, cutGuessed, bare],
+      'painted over by hand': ['cut guessed, cut guessed, img guessed', 'cut guessed, cut guessed, img guessed', cutGuessed, bare],
+      'painted away by hand': [cut, cut, cut, bareLost],
+      'an even page': [cut, cut, cut, bareLost],
+      'a sloped page': [cut, cut, cut, bareLost],
+      'another photo': [cut, cut, cut, bareLost],
+    });
   });
 });

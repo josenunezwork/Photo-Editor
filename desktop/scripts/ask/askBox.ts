@@ -13,11 +13,12 @@ import { openBox } from '../askHarness/boxPort';
 import { fillHere } from '../askHarness/fillHere';
 import { cutterIn, type OnChip } from '../askHarness/setCuts';
 import { factsOf } from '../askHarness/wishFolder';
+import { ToldFailure } from '../pydesk/deskToolsPort';
 import type { AskBox, BoxJob, Jpeg, MacTools } from './askHands';
 import { Sentence } from './askWords';
 
 export async function openAskBox(): Promise<AskBox> {
-  const box = await openBox().catch(() => { throw new Sentence('The box that programs run in did not open. Run npm install in the folder “desktop”, then try again.'); });
+  const box = await openBox().catch((error: unknown) => { throw new Sentence(error instanceof ToldFailure ? error.message : 'The box that programs run in did not open. Try again when this Mac is less busy.'); });
   let isFree: Promise<unknown> = Promise.resolve();
   /** One box, and one program in it at a time. */
   const inTurn = <T,>(work: () => Promise<T>): Promise<T> => { const mine = isFree.then(work); isFree = mine.catch(() => undefined); return mine; };
