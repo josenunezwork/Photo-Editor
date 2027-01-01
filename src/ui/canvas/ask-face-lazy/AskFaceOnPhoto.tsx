@@ -3,15 +3,33 @@ import { X } from 'lucide-react';
 
 import type { AskFaceDoubt } from '@/lib/automation/askFace/askFace';
 import type { AskLiveBox, AskLivePlace } from '@/lib/automation/askLive/askLiveEvents';
+import { navigatorFitRectViewport } from '@/lib/shell/navigator';
+import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { useEditorStore } from '@/state/editorStore';
 import { AskLivePictureView } from '@/ui/canvas/ask-live-lazy/AskLivePictureView';
 import { boxOfLayer } from '@/ui/canvas/ask-live-lazy/AskLivePlaces';
+import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 
 import { ASK_FACE_COPY as COPY } from './askFaceCopy';
 import { AskFaceCaption } from './AskFaceTable';
 import { AskDoubt } from './AskParts';
 
-const RING = '0 0 0 2px var(--door), 0 0 0 3px rgb(0 0 0 / 45%)', LENS = 208, GAP = 16;
+const RING = '0 0 0 2px var(--door), 0 0 0 3px rgb(0 0 0 / 45%)', LENS = 208, GAP = 16, /** Around a place that is looked at near. */ NEAR_MARGIN = 72, /** Below “Edit by Hand”, which stands in the corner. */ UNDER_CORNER = 52;
+
+const wholePhoto = (): void => { glideViewportChange(useEditorStore.getState, () => useEditorStore.getState().fitToWindow()); };
+/** To the place above the bar, and back to the whole photo. With the doubt it ends, and the photo stands whole again. */
+function LookCloser({ bottom, box }: { readonly box: AskLiveBox; readonly bottom: number }) {
+  const [isNear, setNear] = useState(false), near = useRef(false);
+  useEffect(() => () => { if (near.current) wholePhoto(); }, []);
+  const press = (): void => {
+    const { canvasSize, document, setViewport } = useEditorStore.getState();
+    if (!document) return;
+    const next = near.current ? null : navigatorFitRectViewport({ x: box.left, y: box.top, w: box.width, h: box.height }, document.width, document.height, canvasSize.width, canvasSize.height - bottom, NEAR_MARGIN);
+    near.current = next !== null; setNear(near.current);
+    if (next) glideViewportChange(useEditorStore.getState, () => setViewport(next)); else wholePhoto();
+  };
+  return <button className={BUTTON_SECONDARY} onClick={press} type="button">{isNear ? COPY.whole : COPY.nearer}</button>;
+}
 
 /** What it has in hand, or is about to touch, lit on the photo, with the name of the thing while a person decides. */
 export function AskFaceLights({ documentId, named, onLeave, places }: { readonly documentId: string | null; readonly places: readonly AskLivePlace[]; /** Names stand on the lights. */ readonly named: boolean; /** The person wants this one left as it is. */ readonly onLeave?: (name: string) => void }) {
@@ -42,7 +60,7 @@ export function lensPlace(box: AskLiveBox, photo: { readonly width: number }, { 
   const top = Math.max(GAP, Math.min(canvas.height - height - GAP, middle - height / 2)), isLeft = from - panX < end - to, roomLeft = panX - GAP - width >= 8, roomRight = end + GAP + width <= canvas.width - 8;
   if (roomLeft && (isLeft || !roomRight)) return { left: panX - GAP - width, top, line: { left: panX - GAP, width: Math.max(0, from - panX + GAP - 3), top: middle - 1 } };
   if (roomRight) return { left: end + GAP, top, line: { left: to + 3, width: Math.max(0, end + GAP - to - 3), top: middle - 1 } };
-  return { left: from + to > canvas.width ? 12 : canvas.width - width - 12, top, line: null };
+  return { left: from + to > canvas.width ? 12 : canvas.width - width - 12, top: Math.max(UNDER_CORNER, top), line: null };
 }
 
 /** One thing the person should look at, close, beside its place. Beside the photo it lies on the canvas itself; over the photo it has ground of its own. */
@@ -59,8 +77,8 @@ export function AskFaceLens({ bottom, documentId, doubt, goes, isPointing, onFin
   const width = [300, 256, LENS].find(one => place(one).line !== null) ?? 256, { left, line, top } = place(width), isBeside = line !== null;
   return <>
     {line && doubt.box && isPointing ? <div aria-hidden="true" className="pointer-events-none absolute z-[8] h-0.5" style={{ background: 'var(--ask)', left: line.left, width: line.width, top: line.top }} /> : null}
-    <section aria-label={doubt.why} className={`mo-reveal absolute z-[9] flex flex-col gap-2.5 ${isBeside ? 'text-on-canvas-strong' : 'rounded-panel bg-panel p-3 text-primary shadow-xl'} overflow-hidden`} data-ask-face-doubt="true" ref={ref} style={{ left, top, width, maxHeight: Math.max(0, canvas.height - 2 * GAP) }}>
-      <AskDoubt from={doubt.from} goes={goes} isFirst onFine={onFine} onMend={onMend} why={doubt.why}>
+    <section aria-label={doubt.why} className={`mo-reveal absolute z-[9] flex flex-col gap-2.5 ${isBeside ? 'text-on-canvas-strong' : 'rounded-panel bg-panel p-3 text-primary shadow-xl'} overflow-hidden`} data-ask-face-doubt="true" ref={ref} style={{ left, top, width, maxHeight: Math.max(0, canvas.height - GAP - (isBeside ? GAP : UNDER_CORNER)) }}>
+      <AskDoubt from={doubt.from} goes={goes} isFirst near={doubt.box ? <LookCloser bottom={bottom} box={doubt.box} /> : undefined} onFine={onFine} onMend={onMend} why={doubt.why}>
         {doubt.before && doubt.picture ? <div className="flex min-h-0 flex-col gap-2 overflow-hidden">{[doubt.before, doubt.picture].map((load, at) => (
           <figure className="relative" key={`${doubt.why} ${String(at)}`}><AskLivePictureView className="max-h-[150px] w-full rounded-inner bg-inset object-cover" edge={640} label={at === 0 ? COPY.before : COPY.now} load={load} /><AskFaceCaption>{at === 0 ? COPY.before : COPY.now}</AskFaceCaption></figure>
         ))}</div> : doubt.picture ? <AskLivePictureView className="max-h-[220px] min-h-0 w-full rounded-inner bg-inset object-cover" edge={640} key={doubt.why} label={doubt.why} load={doubt.picture} /> : null}

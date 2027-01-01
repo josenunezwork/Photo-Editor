@@ -55,7 +55,7 @@ export function AskResultLine({ doubts, words }: { readonly words: string; /** S
 }
 
 /** One doubt, said once: what it is, then who found it, a close view, and the two answers. `goes`: what Fix It sends and costs; null where it cannot be fixed from here. */
-export function AskDoubt({ children, from, goes, isFirst, onFine, onLeave, onMend, why }: { readonly why: string; readonly from?: string | undefined; readonly goes: string | null; /** The close views. */ readonly children?: ReactNode; /** The keyboard comes here first. */ readonly isFirst?: boolean; readonly onFine: () => void; /** One of many: this file stays out of what is kept. */ readonly onLeave?: (() => void) | undefined; readonly onMend: () => void }) {
+export function AskDoubt({ children, from, goes, isFirst, near, onFine, onLeave, onMend, why }: { readonly why: string; readonly from?: string | undefined; readonly goes: string | null; /** The close views. */ readonly children?: ReactNode; /** The keyboard comes here first. */ readonly isFirst?: boolean; /** The button that goes to the place on the photo. */ readonly near?: ReactNode; readonly onFine: () => void; /** One of many: this file stays out of what is kept. */ readonly onLeave?: (() => void) | undefined; readonly onMend: () => void }) {
   return <>
     <div className="flex min-h-0 flex-col gap-2.5 overflow-y-auto">
     <div className="shrink-0"><p className="max-h-44 overflow-y-auto text-[20px] leading-[27px] [overflow-wrap:anywhere]">{why}</p>{from ? <p className={`${SMALL} opacity-75`}>{from}</p> : null}</div>
@@ -67,6 +67,7 @@ export function AskDoubt({ children, from, goes, isFirst, onFine, onLeave, onMen
     {/* On ground of their own: a photo's surround is no panel. */}
     <div className="flex shrink-0 flex-wrap gap-2 [&>button]:!bg-panel [&>button]:shadow [&>button:hover]:!bg-panel-raised">
       <button className={BUTTON_SECONDARY} data-ask-face-first={isFirst || undefined} onClick={onFine} type="button">{COPY.fine}</button>
+      {near}
       {goes === null ? null : <button className={BUTTON_SECONDARY} onClick={onMend} type="button">{COPY.mend}</button>}
       {onLeave ? <button className={BUTTON_SECONDARY} onClick={onLeave} type="button">{COPY.leaveOut}</button> : null}
     </div>
