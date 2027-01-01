@@ -49,16 +49,18 @@ def match(img, like, thing=None, light=1, color=1):
 
 @told
 def relight(img, by=None, white=None, warmer=None):
-    """cg.relight(img) -> a dark photo as light as photos usually are; nothing burns out and colors keep their hue.
+    """cg.relight(photo, white=vase) -> a photo that came out yellow, blue or green in its true colors. white: what is white in truth, such as
+    the thing itself, paper or a wall, as a mask or a box (x0, y0, x1, y1).
+    cg.relight(photo) -> a dark photo as light as photos usually are; nothing burns out and colors keep their hue. One that is light enough comes back as it is.
     by: -1 to 1, 0.3 is a little lighter. warmer: -1 to 1, below 0 is cooler.
-    white=(x0, y0, x1, y1): a place that is white in truth, such as paper or a wall; the color of the lamp goes with it.
     The result has .ok and .why."""
     img = picture(img)
     height, width = img.shape[:2]
-    args = {'by': number_or_none(by, -1, 1, 'by'), 'warmer': number_or_none(warmer, -1, 1, 'warmer'), 'white': None if white is None else place(white, (height, width), 'white')}
-    _, (block,) = asked('relight', args, [img])
+    is_mask = getattr(white, 'ndim', 0) >= 2
+    args = {'by': number_or_none(by, -1, 1, 'by'), 'warmer': number_or_none(warmer, -1, 1, 'warmer'), 'white': None if white is None or is_mask else place(white, (height, width), 'white')}
+    value, (block,) = asked('relight', args, [img, *([packed(white, (height, width), 'white')] if is_mask else [])])
     out = picture_of(block, width, height)
     # A lamp that had no color of its own leaves the photo rightly as it was.
     doubts = selfcheck.doubts_of('changed', check.changed(img, out), False) if by or warmer else []
     selfcheck.tell('relight', doubts, img, out)
-    return made(out, not doubts, selfcheck.said(doubts), 'relight')
+    return made(out, value['ok'] and not doubts, selfcheck.said(doubts, value['why']), 'relight')
