@@ -643,3 +643,5 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2325 | [The cut-out model takes up to eight threads in a command, at most half the cores](2325-the-cut-out-model-takes-up-to-eight-threads-in-a-command-at.md) |
 | 2326 | [ADR draft (logohold) — The finder also sees labels and names that the outline took in](2326-adr-draft-logohold-the-finder-also-sees-labels-and-names.md) |
 | 2327 | [A place on any ground is filled at the Python desk by the app's large fill model, with the photo's own grain](2327-a-place-on-any-ground-is-filled-at-the-python-desk-by-the.md) |
+| 2328 | [Draft ADR: large photos and layered files cost less time, with the same pixels](2328-draft-adr-large-photos-and-layered-files-cost-less-time-with.md) |
+| 2329 | [A photo that lacks light is told by its brightest part, and one that is dark on purpose stays](2329-a-photo-that-lacks-light-is-told-by-its-brightest-part-and.md) |
