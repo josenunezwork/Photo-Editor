@@ -14,6 +14,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Small mends in the editor (2027-01-01)
+- Ask no longer reads a real word as a typing error. "Darken the couch" was read as "darken the touch", and "stroller", "boots", "folder", "marker" and several hundred more words were changed in the same way. Real typing errors are still put right.
+- **Restore Old Photo** keeps the repairs you switched on when you go on to the Healing Brush. The button then says **Keep and Use the Healing Brush**. Before, they were lost. One **Undo** takes them back.
+- A new **Vibrance** treats dark skin as gently as light skin. Before, it raised the color of dark skin more. Other colors are as before, and so is every Vibrance in saved photos and Looks.
+- Ask still knows the looks it kept in a photo after an effect gets a newer rule, and changes them instead of laying a second one on top. A look it changes
+  keeps the rule it was made with.
+
 ### Saved Looks
 - A Look that takes logos away finds more logos that reach over a product's edge: a label, a name or a flat shape in one color that the cut-out would have kept, and a name that lies on its own soft shadow. It holds those photos for you to look at.
 - When a photo is held because something in it may be a logo, the app and the commands now say where the first such thing lies, and what else it may be: a scrap, a shadow, or a part of the product that the outline left out.

@@ -108,10 +108,60 @@ const VALID_NON_TARGET_VOCABULARY = [
   'building', 'buildings', 'walls', 'perspective', 'keystone', 'keystoning',
 ] as const;
 
+/**
+ * Ordinary English words that lie one or two typing errors from a repair target and mean something else, found by running
+ * a whole dictionary through the repair. After adding a target, look for its neighbours the same way.
+ */
+const REAL_WORDS_NEAR_TARGETS = (''
+  + 'abetter aflutter aigrette alack alacks alacrity alighting analogies analogize analogous analogy appeasing appraising apprising apprizing aright arise '
+  + 'armed armer arming arranges awarding backs balancer barker bashed beaker beater bedcover bedder beeper begetter bellow bellows belter bester bette '
+  + 'betted betters bettor bigoting blackish blank blanks blare blaring blearier blearing blight blighting bloodier blower bluds blusher blushers bolden '
+  + 'bolder boots bourrier bower braise brightener brighteners broodier bunchier bunchy burrier burry cajoling calamity calder calve careener caroling '
+  + 'caroming cashed catalogue celerity centrist chariness charity charming choler choosing christen cinematize civid clack clacks clans clarify clatter '
+  + 'clatters clattery cleaners cleanser cleansers clearer clearers cleaver cleavers clods clouts clues coaler coaling cobbling cockling coddling coder '
+  + 'codling codlings coiler coiling colander collider colluder colon colons colored coloring colorist coloured condoler condoling consoler consoling '
+  + 'contours contract contrail cooer cooing cooker cooking cookings coolers cooper cooping corder couch coupling cower cowling cowlings creamy creds '
+  + 'criminal crimp crimper crimpers crippler crips crispers crisps crispy criss crooking crooning croup crunchier danker darer darner darter dashed '
+  + 'decease deceased deceases deduce deemer degrease degreased degreaser degreases delirious deranges dialogue disprove divid dividers doable dolour '
+  + 'dolours doodling doody dower dreamt dreary drooling dwarfing dynamics dynamism dynamist dynamite educe eighteen embodier estranger exposers faced '
+  + 'fader faked famed fared farmed farmer farming farmings farther fated fatter faved faxed fazed felicitous fellows fetter fight fighter fighters '
+  + 'fightings filmi flack flacks flaring flatten flattener flattens flattery flaunter flightier flightily flighting flitter flitters floatier flues '
+  + 'flurried flurries flurry flusher flushers flutter flutters fluttery folder fooler fooling footling foozling fraise freighter fright frighten frightens '
+  + 'gardener gashed gearing gearings genteeler gentiles gentry getter gladding glade glamming glancing glassing glazing glazings gleaming gleaner gleaners '
+  + 'gleaning gloaming gloating glorying glower gluer glues gnarling goodlier goody gradin grail grange grangers granges granny gratin greed greedier '
+  + 'greeds greek greeks greenery greenish greet greeter greeters greets groin guarding gulden gusher halva hardness harken harmed harmer harming harper '
+  + 'hashed helve highlighter highlighters hilarity hinter hither holden hoody hunch improper improvise inert insert inter invent inver invest jaded '
+  + 'kinematic kinematics knighting knightly lacks laded larker lashed lasher latter laughter leaker leaner legating ligating lighters lightness lightnings '
+  + 'limiting linter littler littles livid lofter loner loser lover lowed lowers lowery luster luted magnetos malicious marker marsh mated matted mattes '
+  + 'matts maturate maturated maturates maturation maturations mellows meted metro mightier mintage mintages minter mivid molarity molder moldier moldy '
+  + 'monodies monody moods moonier moony motte munch mured murther mused musher muter mutes mutex negating negation netter nigher noodling often ofter '
+  + 'olden oleander orangery orangish originate outed outrange outranges paise parker parlance passel pastels paster pastes pastil patchier paunch '
+  + 'paunchier paunchy peachier peeper perverse petter pinch pinter pitchier platters plighter plighting plower plusher plushier poetizing polarity polder '
+  + 'pooler pooling pouchier preen preener preeners preens processional processionals professions punching pusher radder reader rearming receiver reckoner '
+  + 'recoiler recolored reconvened reconvert reconverted reconvey recorder recovery recreate redds reeder reeds rehearse relative religious remover '
+  + 'removers render rends repro reprover resaturated resolver retry reverb reverent reveres reverie reveries reverted reverter revet revolver ricer riches '
+  + 'ridder righting rightness rodder rootling rouble rower rudder ruddy rusher salutation salve sashed satiated satiation saturating scarp scarper '
+  + 'scarpers schooler schooling scold scolder scolders scooping scooting scowling scratchy screener scrimper scrounger sedative seduce sepias septa setter '
+  + 'shadiness shadower shadowy shagreen shakiness shallows shaper shard sharer sharpener sharpeners shortness shrapnels shuttler sifter sighter sighters '
+  + 'sighting sightings sightly sinter situated situation slacks slattern slighter slighting slightness slower slurries slurry slushier smartness softener '
+  + 'solder sorter sower spareness splatter spooling sprightly springer spurrier squire stands stank starkness stooling straights strander stranger '
+  + 'strangers strangler stringed stringer stringers stringier stroller subset subtitle sutler swarm swarmed swarmer swarmers swarming swartness swashed '
+  + 'temperate tightens tightness tinter tooler tooling toolings tootling touchy tough traverse trice tweaker tweakier twine uncovered unsaturated unset '
+  + 'uprightness usher valance valanced valances valiance valve vantage vantages vcivid vcvid vdivid vdvid viiid vilvid vimid vimvid virginal vixid vixvid '
+  + 'vlivid vlvid vmivid vmvid vouch vower vxivid vxvid waded waiter waker wanter warbling warded warder warding warier waring warmers warned warner '
+  + 'warning warnings warped warper warping warred warring warted washer wasted weaner wearer wearying weaver weeper weighting wetter whamming wharfing '
+  + 'whiles whine whiner whines whistler whistles whiteish whitener whither whittles wight wighting wincer winder winer winger winier winker winters '
+  + 'wintery wintrier wished witter woodier woodsier wormed wormer worming wrangles wright writer writes xivid yellowish '
+).trim().split(' ');
+
 const VALID_VOCABULARY: ReadonlySet<string> = new Set([
   ...COMPILER_REPAIR_TARGETS,
   ...VALID_NON_TARGET_VOCABULARY,
+  ...REAL_WORDS_NEAR_TARGETS,
 ]);
+
+/** "Make it a couch warmer": nothing is a couch and warmer, so here, and only here, "couch" is "touch" typed wrong. */
+const COUCH_FOR_TOUCH_RE = /* @__PURE__ */ new RegExp(`(?<=\\b(?:it|this|that|them) a )couch(?= (?:${COMPILER_REPAIR_TARGETS.join('|')})\\b)`, 'giu');
 
 /** Bounded Damerau-Levenshtein (optimal string alignment) distance; stops early when a row exceeds `limit`. */
 export function boundedEditDistanceV1(a: string, b: string, limit: number): number {
@@ -197,15 +247,19 @@ const SHORTHAND_RE = /* @__PURE__ */ new RegExp(`(?<![\\p{L}\\p{N}'’.-])(?:${O
 /**
  * Repairs standalone misspellings over the compiler vocabulary: edit distance 1 for words of 5+ letters
  * and edit distance 2 for words of 8+ letters, only when a single vocabulary word matches and never for
- * words that are already valid vocabulary.
+ * words that are already valid vocabulary, nor for a real word that means something else.
  */
 export function repairAskSpellingV1(text: string): AskSpellingRepairResultV1 {
   if (typeof text !== 'string' || text.length === 0 || text.length > 2000) {
     return { text: typeof text === 'string' ? text : '', repairs: Object.freeze([]) };
   }
   const repairs: AskSpellingRepairV1[] = [];
+  const spelled = text.replace(SHORTHAND_RE, word => SHORTHAND[word.toLowerCase()]!).replace(COUCH_FOR_TOUCH_RE, token => {
+    repairs.push(Object.freeze({ from: token, to: 'touch' }));
+    return matchCase(token, 'touch');
+  });
   // Typos are repaired before everyday wording is read, so "a bit blury" meets the rule for "a bit blurry".
-  const repairedText = readEverydayAskWordsV1(text.replace(SHORTHAND_RE, word => SHORTHAND[word.toLowerCase()]!).replace(/(?<![a-zA-Z'-])[a-zA-Z]{5,}(?![a-zA-Z'-])/gu, token => {
+  const repairedText = readEverydayAskWordsV1(spelled.replace(/(?<![a-zA-Z'-])[a-zA-Z]{5,}(?![a-zA-Z'-])/gu, token => {
     const lower = token.toLowerCase();
     const target = findUniqueRepairTarget(lower);
     if (!target) return token;

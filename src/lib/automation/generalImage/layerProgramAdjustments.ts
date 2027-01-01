@@ -1,8 +1,8 @@
-import { usesAreaStoppingAtEdges, usesCalmFlats, usesEdgeSafeDetail, usesSmoothHueRanges } from '@/engine/ops/registry';
+import { usesAreaStoppingAtEdges, usesCalmFlats, usesEdgeSafeDetail, usesEvenSkin, usesSmoothHueRanges } from '@/engine/ops/registry';
 import { type AreaLevels, areaLevels, areaLuminanceAt } from '@/engine/ops/areaLevels';
 import { areaGrid, areaReach } from '@/engine/ops/areaLightness';
 import { CLARITY_EPS, clarityGuideSigma, edgeSafeDetailLinear, linearLightness, sharpenCalmFloor } from '@/engine/ops/edgeSafeDetail';
-import { buildCurveLut, colorParam, curveParam, gaussianHalfUnbounded, levelsParam } from '@/engine/ops/curveMath';
+import { buildCurveLut, colorParam, curveParam, gaussianHalfUnbounded, levelsParam, vibranceColorfulness } from '@/engine/ops/curveMath';
 import { exactGaussianDirectFits, gaussianPyramidPlan } from '@/engine/ops/gaussianPyramid';
 import { readStudioLightField, studioLightFieldBounds } from '@/engine/ops/studioLightField';
 import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
@@ -1369,6 +1369,7 @@ function buildPixelKernel(
     case 'vibrance': {
       const vibrance = numParam(node, 'vibrance', 0);
       const saturation = numParam(node, 'saturation', 0);
+      const evenSkin = usesEvenSkin(node.params);
       return {
         srgb: true,
         run: (r, g, b, _rx, t) => {
@@ -1376,7 +1377,7 @@ function buildPixelKernel(
           const gS = RT[g]!;
           const bS = RT[b]!;
           const luma = 0.2126 * rS + 0.7152 * gS + 0.0722 * bS;
-          const factor = Math.max(0, 1 + saturation + vibrance * (1 - (Math.max(rS, gS, bS) - Math.min(rS, gS, bS))));
+          const factor = Math.max(0, 1 + saturation + vibrance * (1 - vibranceColorfulness(rS, gS, bS, evenSkin)));
           t[0] = clamp01(luma + (rS - luma) * factor);
           t[1] = clamp01(luma + (gS - luma) * factor);
           t[2] = clamp01(luma + (bS - luma) * factor);

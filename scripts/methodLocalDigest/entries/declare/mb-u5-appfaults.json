@@ -1,0 +1,10 @@
+{
+  "lane": "mb-u5-appfaults",
+  "files": [
+    "src/engine/ops/curveMath.ts",
+    "src/engine/ops/registry.ts",
+    "src/lib/automation/generalImage/layerProgramAdjustments.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The newer Vibrance rule runs only for a node that carries the hidden setting evenSkin, and no saved Look does. Without it vibranceColorfulness returns the same largest minus smallest channel as the line it replaces; src/engine/ops/vibrance.test.ts compares it with the older formula on 18 colors at three strengths."
+}
