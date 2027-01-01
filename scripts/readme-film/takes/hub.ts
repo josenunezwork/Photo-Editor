@@ -7,7 +7,7 @@ const HUB_PROJECTS: readonly Parameters<Stage['photoProject']>[0][] = [
   { name: 'Shoe launch', colorLabel: 'blue', photos: ['sneaker', 'knit-sneaker', 'box-sneakers'] },
   { name: 'Desk lamps', colorLabel: 'yellow', photos: ['desk-lamp3', 'desk-lamp', 'desk-lamp2'] },
   { name: 'Old prints', colorLabel: 'gray', photos: ['seaside-1960s'] },
-  { name: 'Gift guide', colorLabel: 'red', photos: ['candle-amber', 'cream-headphones', 'blue-candle', 'navy-backpack'] },
+  { name: 'Gift guide', colorLabel: 'red', photos: ['candle-amber', 'sample-product-lamp', 'blue-candle', 'navy-backpack'] },
   { name: 'City at night', colorLabel: 'purple', photos: ['city-rain'] },
   { name: 'Living room', colorLabel: 'green', photos: ['green-sofa', 'cat-cushion', 'linen-lamp'] },
   { name: 'Portraits', colorLabel: 'orange', photos: ['portrait-curls'] },

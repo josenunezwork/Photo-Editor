@@ -3,11 +3,11 @@ import type { Stage } from '../stage';
 /**
  * The project "Spring collection", the same wherever the README shows it: products on plain grounds, the most colorful four
  * first, because its card shows those, and like shapes apart. Make Shop-Ready finishes all but the white sneaker on white,
- * which it leaves as it was, with the reason.
+ * which it leaves as it was, with the reason. Each of their files says that an image model made it; the README says so, too.
  */
 export const SPRING = [
-  ['coral-shoe', 'Coral runner'], ['cat-bowl', 'Clay bowl'], ['cream-headphones', 'Cream headphones'],
-  ['cat-sneaker', 'White sneaker'], ['ribbed-vase', 'Bottle vase'],
+  ['sample-product-shoe', 'Coral runner'], ['sample-product-bowl', 'Clay bowl'], ['sample-product-lamp', 'Linen lamp'],
+  ['cat-sneaker', 'White sneaker'], ['sample-product-vase', 'Bottle vase'],
 ] as const;
 
 export const ASIDE = { x: 300, y: 790 } as const;

@@ -18,8 +18,9 @@ Both are real requests, made with `npm run ask` on a Mac and replayed here witho
 2 min 11 s for the dog. Claude wrote a program for each, and it ran on the Mac. These are good results; some wishes still
 go wrong. In the Mac app, this way of Ask is not switched on yet.
 
-Most photos here are [the samples that come with the app](./src/ui/hub/samples). They were made with an image model, and
-their files say so. In the clips below, waits are cut and some parts play faster.
+All photos here were made with an image model: no real people, products or shops. Most are
+[the samples that come with the app](./src/ui/hub/samples), and their files say so. In the clips below, waits are cut and
+some parts play faster.
 
 ## One sentence, one picture
 
@@ -39,11 +40,11 @@ This part is new and still makes mistakes. Look at a result before you keep it.
 of a project on white, at one size, with a soft shadow. It runs on your computer. A photo it is unsure about stays as
 it was, with the reason.
 
-It is made for products on a plain background, and it is strict: of 24 sample photos that we gave it, it finished 9 and
-left 15 as they were. Some edges come out a little rough, so look at the results large. The clip shows five of the easy
-ones.
+It is made for products on a plain background, and it is strict: of 24 test photos that we gave it, it finished 9 and left
+15 as they were. Some edges come out a little rough, so look at the results large. The clip shows four easy ones and one
+that it left.
 
-<p><img src="./docs/readme/clip-shop-ready.webp" alt="A project of five product photos on green, beige, white and gray backgrounds. Make Shop-Ready is chosen in the project menu, and one by one a coral shoe, a clay bowl, headphones and a vase appear on white, centered in squares. A white sneaker is left as it was, and the reason is given: parts of the product look just like the background. Show Before switches to the originals and back." width="800" loading="lazy" /></p>
+<p><img src="./docs/readme/clip-shop-ready.webp" alt="A project of five product photos on green, gray, pink, white and blue backgrounds. Make Shop-Ready is chosen in the project menu, and one by one a coral shoe, a clay bowl, a lamp and a vase appear on white, centered in squares. A white sneaker is left as it was, and the reason is given: parts of the product look just like the background. Show Before switches to the originals and back." width="800" loading="lazy" /></p>
 
 **With one sentence**, in the Mac app, with Claude. For example: "Make them all look alike: the same light gray
 background, the same size and the same soft shadow." A photo that looks wrong is set apart with the reason, and you choose

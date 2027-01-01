@@ -25,7 +25,7 @@ const STORY = [
 ];
 const BRUSH = STORY[0], SHOP = STORY.at(-1);
 const SENTENCE = 'make it blue';
-const PRODUCTS = ['bowl', 'bottle', 'runner', 'headphones'];
+const PRODUCTS = ['bowl', 'bottle', 'runner', 'lamp'];
 
 const W = 1280, H = 640, MID = W / 2;
 const FRAME = { x: 190, y: 40, w: 900, h: 560, r: 16 };
@@ -189,7 +189,7 @@ STORY.forEach(({ icon: name }, i) => {
   const front = isBag ? '' : (() => {
     const product = PRODUCTS[i];
     if (!product) return face;
-    const before = product === 'headphones' ? '' : product, side = CELL.size, h = side / 2, wipe = 15.26 + ((i % 4) + (i > 3 ? 0.5 : 0)) * 0.06;
+    const before = product === 'lamp' ? '' : product, side = CELL.size, h = side / 2, wipe = 15.26 + ((i % 4) + (i > 3 ? 0.5 : 0)) * 0.06;
     const white = `<rect x="${-h}" y="${-h}" width="${side}" height="${side}" fill="#fff"/>${picture(`${product}-white`, `w${i}`, -h, -h, side, side)}`;
     if (!before) return `<g clip-path="url(#tileclip)">${white}</g>`;
     defs.push(`<clipPath id="wipe${i}"><path d="M0 0">${smil('d', wipe, wipe + 0.34, (t) => { const k = easeBoth(span(t, wipe, wipe + 0.34)), e = lerp(-h - 60, h + 60, k); return line([[-h - 90, -h], [e + 50, -h], [e - 50, h], [-h - 90, h]], 'Z'); })}</path></clipPath>`);
