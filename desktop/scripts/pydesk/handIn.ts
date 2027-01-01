@@ -24,14 +24,16 @@ export async function handIn(path: string, folder: string): Promise<void> { awai
 
 const COUNTS = /\.(?:png|jpe?g|webp|tiff?|gif|bmp|avif|hei[cf]|ps[db]|csv|tsv|txt|json|md|py)$/iu;
 /** A piece at a time: a file may be larger than the memory has room for. */
-export async function printOf(path: string): Promise<string> {
+export async function printOf(path: string, signal?: AbortSignal): Promise<string> {
   const made = createHash('sha256');
-  for await (const piece of createReadStream(path, { highWaterMark: 4 * 1024 * 1024 })) made.update(piece as Buffer);
+  for await (const piece of createReadStream(path, { highWaterMark: 4 * 1024 * 1024, ...(signal ? { signal } : {}) })) made.update(piece as Buffer);
   return made.digest('hex');
 }
+/** 31 December 2026. An empty file can say that it has 100 TB, and a day goes by while that is read. Two GB let through every photo, a layered file of 24 megapixels with twenty full layers, and a list of ten million products; of a larger one its size and the time of its last change have to do. */
+const MOST_READ = 2 * 1024 ** 3;
 /** What tells one state of a given file from another. Of what is no picture, list or layered file, such as a film, not all is read for it: its size and the time of its last change say it. */
-export async function markOf(path: string): Promise<string> {
-  if (COUNTS.test(path)) return printOf(path);
+export async function markOf(path: string, signal?: AbortSignal): Promise<string> {
   const { mtimeMs, size } = await stat(path);
+  if (COUNTS.test(path) && size <= MOST_READ) return printOf(path, signal);
   return `${size} ${mtimeMs}`;
 }
