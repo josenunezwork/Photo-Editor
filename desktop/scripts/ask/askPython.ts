@@ -116,6 +116,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     const { question = null } = ran.end as { readonly question?: string | null }, { end: { doubts, end: found, files, note }, record: { answers, program, ran: stages, redos } } = ran, tools = await deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;
     // A mend that was cut off may have written over what the program saved beside its result.
     const isStraight = stages.length === program.length && !(ran.end.isCutOff && answers.some(({ about }) => about === 'redo'));
+    if (isMade && stop.aborted) told.say('What was made is written out now. Ctrl-C once more ends this at once.');
     const handed = isMade ? await handedBy({ folder: ran.folder, given: [...laidIn.photos, ...laidIn.texts], tools, signal: stop }, { program, files, note, isStraight }).finally(() => { tools.close(); }) : { files: [], beside: [], stayed: [], changed: [], work: ran.folder, isPart: false };
     // Whatever was found of it: where no file of it can go to the person, nothing was made for them.
     const end = isMade && !handed.files.length ? 'refused' : found, isLaid = handed.files.length + handed.beside.length > 0;
