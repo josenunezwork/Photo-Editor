@@ -32,7 +32,7 @@ describe('an SVG in the closed window', () => {
   }, 60_000);
 
   it('is handed on without what somebody noted in the file', async () => {
-    const { clean } = await drawn(svg('<!-- by Ann --><title>secret</title><metadata><who>Ann</who></metadata><i:view i:path="/Users/ann"/><g i:name="ann.svg" onload="x()"><rect id="a" width="9" height="9"/><use href="#a" x="20"/></g><script>x()</script>', 'viewBox="0 0 40 20" xmlns:i="http://i.example/"'));
+    const { clean } = await drawn(svg('<!-- by Ann --><title>secret</title><metadata><who>Ann</who></metadata><i:view i:path="/Volumes/ann"/><g i:name="ann.svg" onload="x()"><rect id="a" width="9" height="9"/><use href="#a" x="20"/></g><script>x()</script>', 'viewBox="0 0 40 20" xmlns:i="http://i.example/"'));
     expect(clean).not.toMatch(/ann|secret|script|onload|x\(\)/iu);
     expect((await drawn(clean)).at(110, 10)[3]).toBe(255);
   }, 60_000);
