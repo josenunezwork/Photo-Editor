@@ -13,7 +13,7 @@ import { handIn, layOver, markOf } from './handIn';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
 import { isNamedStage, stagesOf, type ProgramStage } from './programStages';
 import { takePlain } from './plainFiles';
-import { openPyDesk, type CellResult, type PyDesk } from './pyDesk';
+import { NotBack, openPyDesk, type CellResult, type PyDesk } from './pyDesk';
 import { filesIn, savedFor } from './savedFiles';
 
 export interface OwnFolder {
@@ -228,12 +228,17 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
       if (!last?.finished || made) return { end: made ? 'finished' : 'open', question: made ? null : last?.look ?? null, made, isAgain: true };
       from = kept - 1;
     }
+    let isAnew = false;
     for (let at = from; at < stages.length; at += 1) {
       signal.throwIfAborted();
-      const began = performance.now(), result = await desk.run(stages[at]!.code, undefined, at === from ? desk.live()[at]?.cell : undefined).catch((error: unknown) => { if (signal.aborted || at === 0) throw error; return null; });
+      const began = performance.now(), result = await desk.run(stages[at]!.code, undefined, at === from ? desk.live()[at]?.cell : undefined).catch((error: unknown) => { if (!(error instanceof NotBack) || isAnew) throw error; return null; });
       signal.throwIfAborted();
-      // The stages before it did not come back as they were: then all of them run again, as at first.
-      if (!result || result.again?.otherwise.length) { at = -1; from = 0; continue; }
+      // The stages before it did not come back as they were: then all of them run again, as at first, and once.
+      if (!result || result.again?.otherwise.length) {
+        if (isAnew) throw new Error(`The stages before “${stages[at]!.title}” do not end the same way twice, so nothing can go on from them. A program that reads the clock or counts on something it left running does that.`);
+        isAnew = true; at = -1; from = 0;
+        continue;
+      }
       last = result;
       await save({ stages: desk.live().length });
       const one = told(at, result, false, result.again ? performance.now() - began - result.ms - result.calls.reduce((sum, { ms }) => sum + ms, 0) : null);

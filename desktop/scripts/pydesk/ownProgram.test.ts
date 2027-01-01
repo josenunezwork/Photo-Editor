@@ -138,6 +138,13 @@ print(0)`);
     } finally { execFileSync('/usr/bin/chflags', ['nouchg', film]); }
   });
 
+  it('says what is wrong, where all of it once more would end the same', async () => {
+    const { folder, run } = request(), result = join(folder, 'desk/result');
+    await run(whole(ONE));
+    chmodSync(result, 0o500);
+    try { await expect(run(whole(ONE, '# stage: hand over\ncg.finish(img)'))).rejects.toThrow(/EACCES/u); } finally { chmodSync(result, 0o755); }
+  });
+
   it('runs all anew once a photo changed', async () => {
     const { given, run } = request();
     await run(whole(ONE, TWO));

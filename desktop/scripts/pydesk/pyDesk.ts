@@ -115,6 +115,11 @@ async function inTime<T>(work: (signal: AbortSignal) => Promise<T>, stop: AbortS
 
 async function layWhole(path: string, value: object): Promise<void> { await writeFile(`${path}.part`, `${JSON.stringify(value, null, 1)}\n`); await rename(`${path}.part`, path); }
 
+/** The earlier cells did not run again as they did. Whoever has the whole program may run all of it from its first cell. */
+export class NotBack extends Error {}
+/** In words for the person, where the disk is at fault. */
+const inWords = (error: unknown): unknown => (['ENOSPC', 'EDQUOT'].includes((error as NodeJS.ErrnoException).code ?? '') ? new Error('The disk of this Mac has no room left for what the program made. Make room and run it again.', { cause: error }) : error);
+
 /** A new request, or one that lies in the folder already: that one goes on where it ended. */
 export async function openPyDesk({ env, folder, isLate = false, isStaged = false, limits: own, photos = [], signal, store: storeFolder, tools }: PyDeskAsk): Promise<PyDesk> {
   for (const one of FOLDERS) await mkdir(join(folder, one), { recursive: true });
@@ -178,7 +183,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
     for (const { cell, code, limits: most, ok } of ran) {
       const { stopped, why } = await fresh.run(cell, code, { ...most, ms: most.ms * AGAIN }, serveInto([]), isStaged);
       until.throwIfAborted();
-      if (stopped) { await fresh.close(); throw new Error(`The desk could not come back: cell ${cell} did not run to its end again. ${why ?? ''}`); }
+      if (stopped) { await fresh.close(); throw new NotBack(`The desk could not come back: cell ${cell} did not run to its end again. ${why ?? ''}`); }
       if ((why === null) !== ok) otherwise.push(cell);
     }
     kernel = fresh;
@@ -214,7 +219,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
       if (isClosed) throw new Error('The desk is closed.');
       if (isBusy) throw new Error('The desk runs one cell at a time.');
       isBusy = true;
-      try { return await runCell(code, { ...limits, ...given }, backTo); } finally { isBusy = false; }
+      try { return await runCell(code, { ...limits, ...given }, backTo); } catch (error) { throw inWords(error); } finally { isBusy = false; }
     },
     addFinding: async (cell, text) => { record.findings = [...record.findings, { cell, text }]; await save(); },
     addSpent: async (usd) => { record.spent.usd += usd; await save(); },
