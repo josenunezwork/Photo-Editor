@@ -153,7 +153,7 @@ describe('a folder that nobody answers for', () => {
   it('enlarges as far beside a corner logo as anywhere, and calls a product smaller only when it is', async () => {
     const ink = new Uint8Array(60 * 24 * 4); for (let i = 0; i < 60 * 24; i++) ink.set([20, 60, 160, 255], i * 4);
     const mark = await encodeReplacementMarkPng({ width: 60, height: 24, rgba: ink, corner: 'bottom-right', size: 0.28, inset: 0.02 });
-    const { run } = await folder({ 'large.png': tileOn(240, 300), 'mid.png': tileOn(165, 300), 'small.png': tileOn(90, 300) }, { logos: { policy: 'replace', mark } });
+    const { run } = await folder({ 'large.png': tileOn(240, 400), 'mid.png': tileOn(165, 400), 'small.png': tileOn(90, 400) }, { logos: { policy: 'replace', mark } });
     const { rows: [large, mid, small], standsSmaller } = await run('out', { standSmaller: true, brandMarks: 'auto' });
     const share = (standsSmaller as { othersFill: number }).othersFill;
     expect(large).toMatchObject({ verdict: 'pass' });
@@ -209,7 +209,7 @@ describe('whatever else holds a photo still holds it, large or small', () => {
   });
   it('a photo with nothing in it', () => holds(() => ({ width: 300, height: 300, data: new Uint8Array(300 * 300 * 4) }), 'mask covers').then(() => undefined));
   it('a broken file', () => holds(wide => encodeRgba8Png(bowlOn(wide, 300)).subarray(0, 3000), 'photo-unsafe').then(() => undefined));
-  it('a cut-out that is not sure', () => holds(wide => bowlOn(wide, 300, (data, width) => {
+  it('a cut-out that is not sure', () => holds(wide => bowlOn(wide, 400, (data, width) => {
     // The bowl before a wall of soft blotches as red as itself: nothing says where the product ends.
     for (let i = 0; i < data.length; i += 4) if (!data[i + 3]) {
       const x = i / 4 % width, y = Math.floor(i / 4 / width), wave = 30 * Math.sin(x / 9) * Math.cos(y / 11);
