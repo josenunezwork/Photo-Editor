@@ -68,6 +68,9 @@ const shade = (x: number, y: number): Color => { const level = 224 - 5 * Math.ma
 it('takes a shadow in bands for no logo, but lets no photo go for it whose outline took a mark in', () => {
   const clean = drawn((x, y) => vase(x, y) ? WOOD : shade(x, y), vase);
   expect(findLogoSign(clean.raster, clean.alpha)).toBeNull();
+  // A leather tag has a color of its own too, but it shades off.
+  const tagged = drawn((x, y) => Math.abs(x - 300) < 9 && Math.abs(y - 300) < 30 ? [150 + (y - 270), 90 + (y - 270), 50 + (y - 270) / 2] : vase(x, y) ? [60, 70, 96] : shade(x, y), vase);
+  expect(findLogoSign(tagged.raster, tagged.alpha)).toBeNull();
   const badge = (x: number, y: number) => Math.hypot(x - 200, y - 300) < 36, tone = (x: number): Color => x < 200 ? [60, 90, 210] : [230, 60, 130];
   const badged = drawn((x, y) => badge(x, y) ? tone(x) : vase(x, y) ? WOOD : shade(x, y), (x, y) => vase(x, y) || badge(x, y));
   expect(findLogoSign(badged.raster, badged.alpha)).toBe('across-the-product');
@@ -83,6 +86,9 @@ it.each<[string, (x: number, y: number) => Color | null]>([
   ['a label', (x, y) => Math.abs(x - 300) < 60 && Math.abs(y - 300) < 16 ? letters(242, 290)(x, y) ? [230, 230, 230] : [40, 40, 44] : null],
   ['a ring', (x, y) => Math.abs(Math.hypot(x - 300, y - 300) - 30) < 2 ? [60, 60, 64] : null],
   ['a pale rhomb', (x, y) => Math.abs(x - 300) + Math.abs(y - 300) < 34 ? [190, 190, 188] : null],
+  ['a square with a fall of light', (x, y) => { const level = 250 - 2 * (x - 270) - (y - 270) / 2; return Math.abs(x - 300) < 30 && Math.abs(y - 300) < 30 ? [level, level, level] : null; }],
+  ['a small oval with a letter', (x, y) => Math.hypot((x - 300) / 26, (y - 300) / 15) >= 1 ? null : Math.abs(x - 300) < 3 && Math.abs(y - 300) < 9 ? [250, 250, 250] : [40, 70, 130]],
+  ['a thin green sign', (x, y) => Math.abs(y - 300 + (x - 300) ** 2 / 90) < 5 && Math.abs(x - 300) < 34 ? [31, 111, 92] : null],
   ['a name', (x, y) => letters(240, 290)(x, y) ? [40, 40, 44] : null],
 ])('lets no photo go for its shadow with %s on the product', (_, mark) => {
   const { raster, alpha } = drawn((x, y) => mark(x, y) ?? (vase(x, y) ? [120, 120, 124] : shade(x, y)), vase);

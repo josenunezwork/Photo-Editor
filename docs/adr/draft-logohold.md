@@ -16,7 +16,8 @@ hold their marks would go out. The whole photo, also the product itself, is ther
 - for a mark that the outline took in: writing in its narrow parts, a little flat ink, a color at the product's rim that the
   rest of the rim has not, or strong letters of one color off the product's body;
 - for anything that looks laid on ([methodLocalLaidOn.ts](../../src/lib/automation/generalImage/methodLocalLaidOn.ts)): a box that
-  lies level, a true circle, a patch of one color with a hard edge nearly all around, or a row of letters.
+  lies level, a true circle, a patch of one color with a hard edge nearly all around, a spot of one even color that nothing else
+  in the photo has, or a row of letters.
 
 This search runs only on photos that the shade would let go.
 
@@ -38,8 +39,8 @@ therefore never let go for what it is not.
 ## Known limits
 
 - A product that is a level box itself, or has round or flat parts with hard edges, stays held for its shadow.
-- A mark without a box, a circle, a patch or letters, such as a thin drawn sign, can go out with a shadow. So can one that
-  hardly differs from what lies under it.
+- A thin mark in a color that the photo has elsewhere, and a mark that hardly differs from what lies under it, can go out with a
+  shadow.
 - Still held without a logo: fur, planks, tiles, cracked walls, table edges, and products whose own flat thin parts lie at their
   outline, such as a black chair.
 - A mark that the outline took in whole, in the color of the product and the ground, can go unseen, as before.
