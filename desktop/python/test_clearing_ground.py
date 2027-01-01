@@ -16,6 +16,13 @@ SHORE = colored(np.where(YS > 138, 105 + grain(5, 2.5), 215 - 0.15 * YS + grain(
 ROCKS = np.where(YS[..., None] > 176 - 0.25 * XS[..., None], colored(110 + grain(30, 1.6) + grain(12, 5), (1, 0.97, 0.94)), colored(205 - 0.1 * YS + grain(1.5, 1.3), (0.9, 0.95, 1)))
 TILES = colored(np.where((XS % 64 < 3) | (YS % 64 < 3), 62, 118 + 14 * np.sin(XS // 64 * 2.1 + YS // 64 * 3.7)) + grain(2, 1.3))
 WATER, STONES = colored(190 + grain(1.5, 1.2) + grain(9, 16)), colored(150 + grain(4, 1.2) + grain(18, 5))
+WOOD = colored(150 + 9 * cv2.GaussianBlur(grain(20), (0, 0), 30, None, 1.2) + grain(1.5, 0.8))
+
+
+def weave(wide, turned):
+    """Threads that cross each other, so many pixels wide and turned by so much."""
+    along, across = XS * np.cos(turned) + YS * np.sin(turned), YS * np.cos(turned) - XS * np.sin(turned)
+    return colored(120 + 22 * np.sin(along * np.pi / wide) * np.sin(across * np.pi / wide) + grain(2, 0.8))
 
 
 def trees(seed):
@@ -47,6 +54,21 @@ class Ground(unittest.TestCase):
         # A plain edge counts for more than one that is hardly seen, so of two places that both show the better one is given.
         faint, seen, plain = (next(one.strong for one in check.fill(standing(WATER, THING), np.where(near(THING, 4)[..., None], lighter(WATER, by), WATER), THING).faults if one.kind == 'step') for by in (3, 4, 9))
         self.assertTrue(faint < 0.6 < seen < 1 < plain, (faint, seen, plain))
+
+    def test_marks_that_run_as_nowhere_on_the_ground_are_told_though_the_place_has_as_much_pattern(self):
+        ticks = cv2.GaussianBlur(((XS % 17 < 3) & (YS % 31 < 12)).astype(np.float32), (0, 0), 1)
+        across = lighter(WOOD, 0).astype(np.float32)
+        across[..., :3] += 16 * ticks[..., None]
+        for name, ground, made in (('across the grain of wood', WOOD, np.rint(across).clip(0, 255).astype(np.uint8)), ('a weave drawn another way', weave(3, 0), weave(4.5, 0.6))):
+            with self.subTest(filled=name):
+                # It goes over into the ground without an edge.
+                soft = cv2.GaussianBlur((near(THING, 2)).astype(np.float32), (0, 0), 3)[..., None]
+                filled = np.rint(ground * (1 - soft) + made * soft).astype(np.uint8)
+                told = check.fill(standing(ground, THING), filled, THING)
+                self.assertEqual([one.kind for one in told.faults], ['marks'], told.why)
+                x0, y0, x1, y1 = told.faults[0].box
+                self.assertTrue(140 <= x0 < x1 <= 260 and 70 <= y0 < y1 <= 210, told.faults[0].box)
+                self.assertEqual(check.fill(standing(ground, THING), ground, THING).faults, ())
 
     def test_an_edge_that_the_ground_has_itself_is_none_of_the_filling(self):
         # A far shore goes straight through the place, one joint runs along the rim of two places and close above the letters, and the joints of tiles along pieces of it.

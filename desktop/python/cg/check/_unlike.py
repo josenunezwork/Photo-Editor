@@ -1,4 +1,4 @@
-"""What a filled place shows and the ground near it shows nowhere: an edge along its rim, a straight one right through it, an even field.
+"""What a filled place shows and the ground near it shows nowhere: an edge along its rim, a straight one right through it, an even field, marks across its grain.
 Each is read in the same way on the bare ground, with the same line or shape laid there at random many times over. What the ground has anywhere itself is no fault."""
 import cv2
 import numpy as np
@@ -28,6 +28,12 @@ BENT, ASIDE, GOES_ON, LOOKS, MOST = (-0.24, -0.12, 0, 0.12, 0.24), 3, (0.5, 0.4)
 BLOCK, SQUARE, EVEN, MOSTLY, WEAK, ROOM = 4, 6, 1.5, 0.75, 1.0, 0.7
 """Pattern is how far the blocks of 4 pixels in a square of 6 by 6 lie from one even slope. A place is an even field where the ground has so many times its pattern wherever its shape is laid; `MOSTLY`: most of its squares have no more.
 Nobody misses less than `WEAK` of 255. The shape may hang over the ground by 1 - `ROOM`."""
+FLECK, POINTS, SIZES, TOPS, MARKED, STEADY, UNSEEN = 2000, 600, (1, 2, 4), (0.9, 0.98), 1.4, 1.25, 0.6
+"""Marks are looked for in places of so many pixels and more, at so many of these: the steps on copies so many times smaller, in four directions, where a tenth and where a fiftieth of them has more.
+They show where that is `MARKED` times the most that the shape has anywhere on the ground, if the ground has much the same everywhere, as wood, cloth or ribs: its most no more than `STEADY` times its middle.
+Who has a thing and its rim beside the place cannot say what does not belong there. Nobody sees less than `UNSEEN` of 255."""
+DIRECTIONS = np.array([[1, 0, 0], [0.5, 1, 0.5], [0, 0, 1], [0.5, -1, 0.5]], np.float32)
+"""The steps across and down, each squared, and their product in the middle: what of them goes across, down, and the two ways aslant."""
 
 
 def _read(steps, seen, long, flawed, in_common=False):
@@ -256,6 +262,22 @@ def _pattern(light):
     return np.sqrt(np.maximum(over(blocks * blocks, ones, ones) - over(blocks, ones, ones) ** 2 - slope, 0))
 
 
+def _laid(y, x, is_bare, far, dice):
+    """Those points laid elsewhere, at random and wherever enough of them fall on bare ground, and which of them do: the rows, the columns and that. So far away, and farther out where that is too seldom."""
+    count, (high, wide) = 0, is_bare.shape
+    for wider in WIDER:
+        down, across = dice.integers(-int(far * wider), int(far * wider) + 1, (2, TRIES, 1))
+        v, u = y + down, x + across
+        ok = (v >= 0) & (u >= 0) & (v < high) & (u < wide)
+        ok[ok] = is_bare[v[ok], u[ok]]
+        on = ok.mean(axis=1) >= ROOM
+        count += np.count_nonzero(on)
+        if on.any():
+            yield v[on].clip(0, high - 1), u[on].clip(0, wide - 1), ok[on]
+        if count >= ENOUGH:
+            return
+
+
 def even_field(img, rim):
     """The box of a filled place that is a more even field than its shape has anywhere on the ground near by; None where there is none, or nothing to hold it against."""
     if min(rim.shape) < SQUARE * BLOCK:
@@ -275,17 +297,45 @@ def even_field(img, rim):
         some = np.linspace(0, len(y) - 1, min(len(y), 300)).astype(int)
         y, x, found = y[some], x[some], np.zeros(0)
         own = max(WEAK, float(np.quantile(pattern[y, x], MOSTLY)))
-        for wider in WIDER:
-            far = int(max(NEAR, 1.5 * max(facts[part, 2:4])) * wider / BLOCK)
-            down, across = dice.integers(-far, far + 1, (2, TRIES, 1))
-            v, u = y + down, x + across
-            ok = (v >= 0) & (u >= 0) & (v < high) & (u < wide)
-            ok[ok] = is_bare[v[ok], u[ok]]
-            on = ok.mean(axis=1) >= ROOM
-            if on.any():
-                found = np.concatenate([found, np.nanquantile(np.where(ok, pattern[v.clip(0, high - 1), u.clip(0, wide - 1)], np.nan)[on], MOSTLY, axis=1)])
-            if len(found) >= ENOUGH:
-                break
+        for v, u, ok in _laid(y, x, is_bare, max(NEAR, 1.5 * max(facts[part, 2:4])) / BLOCK, dice):
+            found = np.concatenate([found, np.nanquantile(np.where(ok, pattern[v, u], np.nan), MOSTLY, axis=1)])
         if len(found) >= FEWEST and found.min() > EVEN * own:
             return box_of(parts == part)
     return None
+
+
+def _tops(steps, ok):
+    """What the strongest tenth and the strongest fiftieth of the points have at least, of those that count, in each row of them."""
+    line = np.sort(np.where(ok, steps, -1), axis=-1)
+    last, many = steps.shape[-1] - 1, np.count_nonzero(ok, axis=-1)
+    at = last - np.rint((1 - np.array(TOPS)) * (many[..., None] - 1)).astype(int)
+    return np.sqrt(np.take_along_axis(line, at, axis=-1))
+
+
+def marks(img, rim):
+    """The box of what runs through a filled place and through no ground near by: marks across the grain of wood, a weave drawn another way, the ends of a joint that breaks off. None where there is none, or nothing to hold it against."""
+    y, x = np.nonzero(cv2.erode(rim, np.ones((7, 7), np.uint8)))
+    if np.count_nonzero(rim) < FLECK or len(y) < POINTS:
+        return None
+    some, box = np.linspace(0, len(y) - 1, POINTS).astype(int), box_of(rim)
+    y, x = y[some], x[some]
+    laid = list(_laid(y, x, cv2.dilate(rim, np.ones((17, 17), np.uint8)) == 0, max(NEAR, 1.5 * max(box[2] - box[0], box[3] - box[1])), np.random.default_rng(7)))
+    v, u, ok = (np.concatenate(one) for one in zip(*laid)) if laid else (np.zeros((0, 1), int),) * 3
+    if len(v) < FEWEST:
+        return None
+    light, most_of_all, found = img[..., :3].mean(axis=-1, dtype=np.float32), 1.0, None
+    for by in SIZES:
+        high, wide = (max(1, side // by) for side in rim.shape)
+        soft = cv2.GaussianBlur(cv2.resize(light, (wide, high), interpolation=cv2.INTER_AREA), (0, 0), 1)
+        across, down = cv2.Sobel(soft, cv2.CV_32F, 1, 0, ksize=1), cv2.Sobel(soft, cv2.CV_32F, 0, 1, ksize=1)
+        steps = cv2.GaussianBlur(cv2.merge([across * across, across * down, down * down]), (0, 0), 2)
+        at, there = (steps[(rows // by).clip(0, high - 1), (columns // by).clip(0, wide - 1)] for rows, columns in ((y, x), (v, u)))
+        for way in DIRECTIONS:
+            own, others = _tops(at @ way, np.ones(len(y), bool)), np.maximum(_tops(there @ way, ok), UNSEEN)
+            most = others.max(axis=0)
+            over = np.where(most < STEADY * np.median(others, axis=0), own / most, 0)
+            best = int(np.argmax(over))
+            if over[best] > max(MARKED, most_of_all):
+                shows = cv2.resize((steps @ way > most[best] ** 2).view(np.uint8), rim.shape[::-1], interpolation=cv2.INTER_NEAREST)
+                most_of_all, found = over[best], box_of(shows & rim)
+    return found
