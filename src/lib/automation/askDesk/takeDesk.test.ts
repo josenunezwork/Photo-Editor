@@ -9,6 +9,7 @@ import { notAsNamed } from './asNamed';
 import { LATER_PAGE } from './better';
 import { CLOSE_PAGE } from './closeLook';
 import type { DeskFiles } from './desk';
+import { SEARCH_BROKE } from './searched';
 import { takeDesk, type DeskTask } from './takeDesk';
 import { LEFT_PICTURES, MOST_PICTURES, withoutOld, type Block, type Turn } from './talk';
 import { besideFirst } from './tries';
@@ -51,6 +52,11 @@ describe('the desk', () => {
     expect(given[1]).toContain('~kept/half.png');
     expect(end.outcome.answer?.did).toBe('done');
     expect(end.outcome.results.map(({ name }) => name)).toEqual(['a-new.jpg']);
+  });
+  it('says in its first words that the search of the photo broke off, and nothing of it where nothing was found', async () => {
+    const first = async (things: () => Promise<[]>): Promise<string> => { const { heard, task: one } = task([call('ask', { question: 'How dark?' })], () => undefined); await takeDesk({ ...one, things }); return wordsOf(heard[0]![0]); };
+    expect(await first(() => Promise.reject(new Error('Invalid typed array length: -7215')))).toContain(SEARCH_BROKE);
+    expect(await first(() => Promise.resolve([]))).not.toContain(SEARCH_BROKE);
   });
   it('calls the fourth try of one photo as its photo, whether the desk names it so or not at all', async () => {
     for (const pictures of [[{ kept: 'result4', as: 'result4.jpg' }], ['result4']]) {

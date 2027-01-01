@@ -28,6 +28,8 @@ export interface Spots { readonly width: number; readonly height: number; readon
 
 /** Half the width of the widest bite that is closed, as a share of the thing's long side; up to which difference from the ground, in Lab, a color is the ground's; and from which on it is not: so many times what the ground itself differs by, and between these two. */
 const BITE = 0.035, SAME = 3, NOISE = 7, OTHER_LEAST = 4, OTHER_MOST = 14;
+/** Tiles or a landscape: where the largest of these limits is too small for the ground, and this much of it lies beyond that, no color is foreign to it. */
+const BUSY = 0.1;
 /** The least spot, as a share of the thing, and how much of a bite's line must lie against the thing. */
 const LEAST = 0.0004, HELD = 0.45;
 /** A bite is given back where the thing goes on in it: the step at its line is less than this share of what tells it from the ground. A finger or a shadow has a step of its own. */
@@ -66,11 +68,11 @@ export function spotsOf(photo: Pixels, cover: Uint8Array): Spots {
     const by = Math.max(3, Math.round(long * BITE)), closed = outsideOf(grownRuns(outsideOf(grownRuns(thing, by)), by));
     const around: number[] = [], under = outsideOf(thing), outside = chosenOf(under, partsOf(under, 0), ({ touchesFrame }) => touchesFrame);
     eachRun(outside, (from, end) => { for (let p = Math.ceil(from / 7) * 7; p < end; p += 7) if (off[p]! < 900) around.push(off[p]!); });
-    const other = Math.min(OTHER_MOST, Math.max(OTHER_LEAST, middle(Float32Array.from(around)) * NOISE));
+    const noise = middle(Float32Array.from(around)) * NOISE, other = Math.min(OTHER_MOST, Math.max(OTHER_LEAST, noise)), isBusy = noise > OTHER_MOST && around.filter((far) => far > OTHER_MOST).length > around.length * BUSY;
     // At the end of the photo nobody sees whether the thing goes on or its ground does: such a corner is no bite.
     const isAtFrame = (p: number): boolean => { const x = p % w, y = (p - x) / w; return x < FRAME || y < FRAME || x >= w - FRAME || y >= h - FRAME; };
     // A hole that is not closed by the first half width still has the thing all round.
-    for (const { cells, rim } of parts(thoseOf(less(under, less(outside, closed)), (p) => off[p]! > other && off[p]! < 900))) if (!cells.some(isAtFrame) && rim.filter((p) => on[p]).length > rim.length * HELD) { const bite = spotOf('bite', cells, off); if (bite.step < bite.off * (bite.ends === null ? GOES_ON_IN : GOES_ON) && (bite.ends === null || bite.ends > Math.max(PLAIN, bite.step))) all.push(bite); }
+    if (!isBusy) for (const { cells, rim } of parts(thoseOf(less(under, less(outside, closed)), (p) => off[p]! > other && off[p]! < 900))) if (!cells.some(isAtFrame) && rim.filter((p) => on[p]).length > rim.length * HELD) { const bite = spotOf('bite', cells, off); if (bite.step < bite.off * (bite.ends === null ? GOES_ON_IN : GOES_ON) && (bite.ends === null || bite.ends > Math.max(PLAIN, bite.step))) all.push(bite); }
     const thin = Math.max(2, Math.round(long * STRIP / 2)), core = grownRuns(outsideOf(grownRuns(outsideOf(thoseOf(thing, (p) => off[p]! < SAME)), thin)), thin), taken = new Set(all.flatMap((one) => one.cells));
     for (const { cells, rim } of parts(both(thing, core))) if (!cells.some((p) => taken.has(p))) {
       const isAtRim = rim.some((p) => !on[p]), spot = spotOf(isAtRim ? 'strip' : 'hole', cells, off);

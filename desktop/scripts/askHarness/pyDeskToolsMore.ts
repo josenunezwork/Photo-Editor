@@ -5,7 +5,7 @@ import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
 import { Layer, type Doc } from '@/lib/automation/programBox/kit/kit';
 import { like } from '@/lib/automation/programBox/kit/like';
 import { blankPicture, readColor, type Picture } from '@/lib/automation/programBox/kit/pictures';
-import { recolor } from '@/lib/automation/programBox/kit/recolor';
+import { recolor, recolorInside } from '@/lib/automation/programBox/kit/recolor';
 import { nameInFile, rememberWords, textRecord } from '@/lib/automation/programBox/kit/textLayer';
 
 import { ToldFailure, type DeskPicture, type NamedCall, type NamedTool } from '../pydesk/deskToolsPort';
@@ -18,7 +18,7 @@ import { areaOf, asPicture, bytesOf, isMaskOf, maskIn, type Size } from './pyDes
 import { shadowTool } from './pyDeskShadow';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 6;
+const MADE = 7;
 type Values = Parameters<NamedTool>[0];
 
 const isIn = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && value >= least && value <= most;
@@ -38,7 +38,7 @@ const onePicture = (photo: Size, args: object, make: (pictures: readonly DeskPic
 /** `around`: a red mug throws a reddish light on its table, and the kit lets that follow. Without it nothing outside of the mask changes. */
 const recolorTool: NamedTool = ({ around, color }, [photo, mask, ...more]) => (!photo || !isMaskOf(mask, photo) || more.length || !isColor(color) || typeof around !== 'boolean' ? null
   : onePicture(photo, { around, color }, ([own, cover]) => {
-    const of = asPicture(own!), what = maskIn(of, cover!), made = recolor(of, what.cut('it', true), color);
+    const of = asPicture(own!), what = maskIn(of, cover!), thing = what.cut('it', true), made = around ? recolor(of, thing, color) : recolorInside(of, thing, color);
     if (!around) for (let p = 0; p < what.data.length; p += 1) if (!what.data[p]) made.data.set(of.data.subarray(p * 4, p * 4 + 4), p * 4);
     return { made, value: {} };
   }));

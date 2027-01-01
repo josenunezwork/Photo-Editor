@@ -25,7 +25,7 @@ BESIDE = 2
 def shading_of(img, mask=None):
     """cg.shading_of(img, mask=None) -> the light alone on what the mask holds.
 
-    It is (height, width) float: 1 in its usual light, 0.5 where half as much falls, up to 2 on its lit side. Folds, shade and gleams are in it; the color of the surface, a print on it and its fine grain are not. Outside the mask it is 1.
+    It is (height, width) float: 1 in its usual light, 0.5 where the values of the picture are half as high, up to 2 on its lit side. Folds, shade and gleams are in it; the color of the surface, a print on it and its fine grain are not. Outside the mask it is 1.
     For a new cloth, pattern or color: cg.apply_shading(cloth, cg.shading_of(img, mask), img, mask)."""
     img = picture(img)
     height, width = img.shape[:2]

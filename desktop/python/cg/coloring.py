@@ -1,16 +1,51 @@
 """Color and light: a part in a new color, and one picture in the light of another."""
 import cv2
+import numpy as np
 
-from . import check, selfcheck
+from . import check, print_kept, selfcheck
 from .asked import asked, color_of, made, number, number_or_none, packed, picture_of
+from .check._result import percent
 from .pictures import mask as held
 from .pictures import picture, place
 from .told import WrongCall, told
 
 
+BURNT, DARKER, LOST = 249, 40, (0.08, 0.9)
+"""From this light on, of 255, a pixel is burnt out; where the new color is not darker by so much, nobody sees it. A gleam alone is a smaller share than the first; past the second the thing is a flat white one, a sign or a logo, and had no light to lose."""
+
+
+def _burnt(img, out, mask):
+    """How much of the thing had run out to pure white in the photo and is dark now: no light is left there to show its shape by."""
+    on = mask > 0.5
+    light = img[on][:, :3] @ np.float32((0.2126, 0.7152, 0.0722))
+    if not light.size:
+        return ''
+    is_white = light >= BURNT
+    is_white[is_white] = out[on][is_white][:, :3].max(axis=1) < BURNT - DARKER
+    share = float(is_white.mean())
+    return f'About {percent(share)} of it was burnt out to white in the photo, so its light and its gleams are missing there, and it looks flat in the new color. A photo with less light is the way; say so in the note.' if LOST[0] < share < LOST[1] else ''
+
+
+NEAR = 48
+"""Pixels of ground that the app reads beside a thing, to tell the two apart at the edge; it reads 30 and a few."""
+
+
+def _room(mask, around):
+    """What the app has to see of a photo: the thing and some ground. Its light on the ground goes no farther than this, and its mirror image two and a half times its height down."""
+    height, width = mask.shape
+    rows, columns = np.flatnonzero(mask.any(1)), np.flatnonzero(mask.any(0))
+    if not len(rows):
+        return 0, height, 0, width
+    top, bottom, left, right = rows[0], rows[-1] + 1, columns[0], columns[-1] + 1
+    high, wide = bottom - top, right - left
+    side = NEAR + (int(1.1 * min(high, wide)) if around else 0)
+    down = max(side, NEAR + int(2.5 * high)) if around else side
+    return max(0, top - side), min(height, bottom + down), max(0, left - side), min(width, right + side)
+
+
 @told
 def recolor(img, mask, color, around=False):
-    """cg.recolor(img, mask, color, around=False) -> what the mask holds in that color; light, folds, shine and a print on it stay. Leave out of the mask what keeps its color.
+    """cg.recolor(img, mask, color, around=False) -> what the mask holds in that color; light, folds and shine stay, and a light print keeps its own color on a dark thing. .why names a print that can hardly be read any more; a broad faint shine on a pale thing gets dim in a dark color, and that is not named. Leave out of the mask what keeps its color.
 
     color: "#rrggbb", a name, or (red, green, blue). Outside the mask nothing changes;
     around=True lets the colored light follow, too, that the thing throws on the ground beside it.
@@ -20,11 +55,21 @@ def recolor(img, mask, color, around=False):
         raise WrongCall(f'around must be True or False, not {around!r}.')
     height, width = img.shape[:2]
     mask = held(mask, (height, width))
-    _, (block,) = asked('recolor', {'color': color, 'around': around}, [img, packed(mask, (height, width))])
-    out = picture_of(block, width, height)
-    doubts = selfcheck.color(img, out, mask, color)
-    selfcheck.tell('recolor', doubts, img, out)
-    return made(out, not doubts, selfcheck.said(doubts), 'recolor', img)
+    top, bottom, left, right = _room(mask, around)
+    held_part = mask[top:bottom, left:right]
+
+    def colored(photo):
+        part = np.ascontiguousarray(photo[top:bottom, left:right])
+        _, (block,) = asked('recolor', {'color': color, 'around': around}, [part, packed(held_part, part.shape[:2])])
+        out = photo.copy()
+        out[top:bottom, left:right] = picture_of(block, right - left, bottom - top)
+        return out
+    kept = print_kept.keep(img, mask, colored(img), colored)
+    # A print that is laid back has not taken the color, and rightly so: what is checked is the thing under it.
+    doubts = selfcheck.color(kept.img, kept.plain, mask, color)
+    selfcheck.tell('recolor', doubts, img, kept.out)
+    own = ' '.join(one for one in (_burnt(kept.img, kept.plain, mask), print_kept.said(kept.lost)) if one)
+    return made(kept.out, not doubts and not own, selfcheck.said(doubts, own), 'recolor', img)
 
 
 @told

@@ -28,7 +28,7 @@ export function inRounds(ms = ROUND_MS): Rounds {
             if (made) { open.delete(key); return made; }
             // Nobody listens until it is asked for again.
             work.catch(() => undefined);
-            return { value: { isOpen: true }, blocks: [], isPassing: true };
+            return { value: { isOpen: true }, blocks: [], isOpen: true };
           } catch (error) { open.delete(key); throw error; } finally { clearTimeout(clock); }
         },
       };

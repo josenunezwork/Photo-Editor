@@ -11,6 +11,8 @@ const STEP = 24;
 const LEAST = 12;
 /** The slope of the light is read over this many rows. It darkens the ground by this share at most, and brightens it by less, so that nothing turns blank white. */
 const SLOPE = 32, DARKER = 0.5, BRIGHTER = 0.12;
+/** An edge of one color: nearly all of it is no farther off than this, of 255. */
+const ONE_COLOR = 2, NEARLY = 0.99;
 
 /** Averages over `radius` to both sides, along `count` numbers that lie `stride` apart. */
 function smooth(values: Float32Array, start: number, count: number, stride: number, radius: number, line: Float32Array): void {
@@ -53,6 +55,10 @@ function widenOne(picture: Picture, side: Side, more: number): Picture {
   // Light that falls off toward the edge goes on falling, less and less, and for all colors alike.
   const fall = new Float32Array(long), run = Math.min(SLOPE, ground - 1 - BLUR), soft = more * 0.25 + 40, bright = (deep: number, index: number): number => lows[0]![deep * long + index]! + lows[1]![deep * long + index]! + lows[2]![deep * long + index]!;
   if (run >= SLOPE / 2) for (let index = 0; index < long; index += 1) fall[index] = (bright(BLUR, index) / Math.max(1, bright(BLUR + run, index)) - 1) / run;
+  // On one flat color a shadow that has died out at the edge is neither falling light nor grain: gone on with, one would see where the photo ended.
+  const middle = (all: Iterable<number>, share = 0.5): number => [...all].sort((a, b) => a - b)[Math.floor((long - 1) * share)]!, isOneColor = [0, 1, 2].every((channel) => { const own = Array.from({ length: long }, (_, index) => data[(edge + index * along) * 4 + channel]!), usually = middle(own); return middle(own.map((one) => Math.abs(one - usually)), NEARLY) <= ONE_COLOR; });
+  const isFlat = isOneColor && middle(fall.map(Math.abs)) * run < 1 / 255;
+  if (isFlat) fall.fill(0);
   smooth(fall, 0, long, 1, wide, line);
   const lit = (index: number, way: number): number => { const most = fall[index]! < 0 ? DARKER : BRIGHTER; return 1 + most * Math.tanh(fall[index]! * way / most); };
   for (const [channel, low] of lows.entries()) {
@@ -62,7 +68,7 @@ function widenOne(picture: Picture, side: Side, more: number): Picture {
     for (let step = 0; step < more; step += 1) {
       const turn = step % (2 * ground), deep = turn < ground ? turn : 2 * ground - 1 - turn, share = Math.min(1, step / soft), way = soft * (1 - Math.exp(-step / soft));
       for (let index = 0; index < long; index += 1) {
-        const grain = data[(edge + index * along + deep * inward) * 4 + channel]! - low[deep * long + index]!, to = (outEdge + index * outAlong + (step + 1) * outward) * 4;
+        const grain = isFlat ? 0 : data[(edge + index * along + deep * inward) * 4 + channel]! - low[deep * long + index]!, to = (outEdge + index * outAlong + (step + 1) * outward) * 4;
         out.data[to + channel] = (low[index]! * (1 - share) + far[index]! * share) * lit(index, way) + grain;
         out.data[to + 3] = 255;
       }
