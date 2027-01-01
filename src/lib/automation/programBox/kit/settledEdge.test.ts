@@ -29,3 +29,8 @@ it('trusts the mask where the thing and its ground are of one color', () => {
   const { photo, out } = made([150, 150, 150], [150, 150, 150], (_, y) => (y < TOP ? 0 : y === TOP ? 128 : 255), '#1b2a4f'), moved = (y: number): number => at(photo, 40, y)[0]! - at(out, 40, y)[0]!;
   expect(Math.abs(moved(TOP) / moved(TOP + 20) - 0.5)).toBeLessThan(0.1);
 });
+
+it('colors the last row of a red lace that the mask hardly holds', () => {
+  const { out } = made([221, 74, 76], [166, 213, 195], (_, y) => (y < TOP ? 0 : y === TOP ? 6 : 255), '#1b2a4f');
+  for (let x = 10; x < 70; x += 1) expect(at(out, x, TOP)[0]).toBeLessThan(90);
+});
