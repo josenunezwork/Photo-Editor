@@ -92,13 +92,15 @@ class _Line:
         self.changed.discard(None)
 
     def _call(self, call, functions, of_functions):
+        # A function of the program may be called here, also where it is only handed on, as to map.
+        if _names([call]) & functions:
+            self.changed |= of_functions
+            self.together.append(of_functions)
         if _of_cg(call) or _is_plain(call, NUMBERS | HOLDS, ASKS, lambda tool: tool not in WRITES_INTO):
             return
         # It may change whatever it is given, and what it is a part of, and may keep the one in the other.
         owner = {_root(call.func)} if isinstance(call.func, ast.Attribute) else set()
         touched = owner.union(*(_shares(one) for one in (*call.args, *(one.value for one in call.keywords)))) - LIBRARIES - {None}
-        if _names([call.func]) & functions:
-            touched |= of_functions
         self.changed |= touched
         self.together.append(touched)
 
@@ -115,7 +117,7 @@ def _has_ended(body):
 
 def _can_follow(trees):
     for one in (one for tree in trees for one in ast.walk(tree)):
-        if isinstance(one, (ast.ClassDef, ast.Global, ast.Nonlocal, ast.Delete)) or isinstance(one, ast.Name) and one.id == 'SystemExit' or isinstance(one, ast.ImportFrom) and one.names[0].name == '*':
+        if isinstance(one, (ast.ClassDef, ast.Global, ast.Nonlocal, ast.Delete, ast.Match)) or isinstance(one, ast.Name) and one.id == 'SystemExit' or isinstance(one, ast.ImportFrom) and one.names[0].name == '*':
             return False
         if isinstance(one, ast.Call) and ((one.func.attr if isinstance(one.func, ast.Attribute) else getattr(one.func, 'id', None)) in LOST or isinstance(one.func, ast.Name) and one.func.id == 'open'):
             return False
