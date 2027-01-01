@@ -102,7 +102,7 @@ def show_bare(img):
 
 @told
 def from_view(img, box):
-    """cg.from_view(img, box) -> a place in pixels. box is what you read off a view that has no ruler, in thousandths of its width and height, such as (120, 250, 560, 800): 0 is the left or top edge, 1000 the right or bottom edge.
+    """cg.from_view(img, box) -> a place in pixels. box is what you read off a view that has no ruler, in thousandths of its width and height, such as (20, 60, 180, 140): 0 is the left or top edge, 1000 the right or bottom edge.
 
     box is (x0, y0, x1, y1), the order of every place. It goes wherever a place goes: cg.show(img, at=cg.from_view(img, box)), cg.cutout(img, box=cg.from_view(img, box)).
     A view of cg.show has a ruler in pixels: what is read off that one goes in as it is."""

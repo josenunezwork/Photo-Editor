@@ -20,7 +20,7 @@ WHERE = re.compile(r'(top|bottom|middle)( (left|right))?|left|right')
 ONLY = {'shape': ('badge',), 'was': ('price', 'tag'), 'big': ('title', 'price'), 'size': ('strip',)}
 """What goes with some kinds alone."""
 MOST_KEPT = 12
-OWN_SIZE = 'For letters of a height of your own set them and lay them: words = cg.text("Fresh today", 64, color="#3a2a22", bold=True), then cg.lay(words, img, at=(x, y)).'
+OWN_SIZE = 'For letters of a height of your own set them and lay them: words = cg.text("Fresh today", 64, color="#2b2b2b", bold=True), then cg.lay(words, img, at=(x, y)).'
 
 
 class Written(Made):

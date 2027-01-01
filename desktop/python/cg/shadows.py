@@ -50,7 +50,7 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     if mask is not None and isinstance(mask, (np.ndarray, Image.Image)) and ground is not None and picture_size(mask) != img.shape[:2]:
         given, img, mask = _of_other_size(given, img, mask, ground)
     if ground is None and (at is not None or scale != 1):
-        raise WrongCall('at and scale go with ground. For the finished picture say on what the thing stands, a color or a picture: cg.shadow(img, mask=cut, ground="#f4f1ea", at=(x, y), scale=0.5). '
+        raise WrongCall('at and scale go with ground. For the finished picture say on what the thing stands, a color or a picture: cg.shadow(img, mask=cut, ground="#dde6ec", at=(x, y), scale=0.5). '
                         'For the shadow alone leave both out: layer = cg.shadow(img, mask=cut). A layer is moved by where it is laid: doc.add(layer, "Shadow", at=(x, y)).')
     if isinstance(scale, bool) or not isinstance(scale, Real) or not 0 < scale <= 64:
         raise WrongCall(f'scale must be a number from 0 to 64, not {scale!r}.')
