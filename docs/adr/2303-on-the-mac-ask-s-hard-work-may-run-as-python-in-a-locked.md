@@ -1,4 +1,4 @@
-# ADR draft — On the Mac, Ask's hard work may run as Python in a locked process
+# ADR 2303 — On the Mac, Ask's hard work may run as Python in a locked process
 
 Decided by the owner, 31 December 2026 (the desktop is the place for this work, in stages); the lock, the store and the bridge were decided by the lane that built them.
 Off: no part of the app starts it, and no command offers it.
@@ -53,7 +53,7 @@ its `desktop:test` step and for the heavy tests: then a missing Python, or a mis
 
 **Known and left open.**
 - `sandbox-exec`, which lays the lock, is called deprecated by Apple. Another way has to be found before people get this.
-- How Python comes to a person's Mac: the app carries it, the same that `desktop/python/setup.sh` makes for development (`draft-pyship.md`).
+- How Python comes to a person's Mac: the app carries it, the same that `desktop/python/setup.sh` makes for development (`2313-the-mac-app-carries-the-python-of-the-desk.md`).
 - Memory and disk are looked at four times a second, and once a second between two cells, so a program can be over a limit for a moment.
 - A program can still learn that a process of some number is there, its group, and how its program is signed.
 - Of the program's own bytes a layered file that was written anew still has the names of its layers, its words with their fonts and sizes, its pixels, and the numbers of its effects and adjustments. Its notes,

@@ -1,7 +1,7 @@
-# ADR draft — A program that is mended is not written whole again, and two results are compared while the new one is looked at
+# ADR 2314 — A program that is mended is not written whole again, and two results are compared while the new one is looked at
 
 Decided by the owner, 31 December 2026: find where the seconds go in saved runs, take the largest cause away, lose no quality. How it is done was decided by the lane that built it.
-It changes how the command of [the Python program](draft-pyonego.md) asks for a mend. What is sent, to whom, and what a run may cost stay as they were.
+It changes how the command of [the Python program](2310-from-the-command-line-a-model-may-do-a-wish-by-one-python.md) asks for a mend. What is sent, to whom, and what a run may cost stay as they were.
 
 **Why.** Of 24 saved runs, about two fifths of the time with Opus went into the first program and a fifth into the answers after a doubt. Since programs are no longer asked for in stages, each such answer
 was the whole program once more, of which most stays letter by letter as it was. About half of the time of an answer is the letters of the code, the rest is thinking.
