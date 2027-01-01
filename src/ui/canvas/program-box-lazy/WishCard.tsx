@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 
+import { addedBy } from '@/lib/automation/provider/whatCommandsAdd';
 import type { SeenPicture } from '@/lib/automation/program/programTask';
 import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
 import { priceOfPress, type ProgramWriter } from '@/lib/automation/program/writeProgram';
@@ -38,7 +39,7 @@ export function WishCard({ busy, files, glance, label, onSend, onTick, onWriter,
       <details className="text-[12px] text-secondary">
         <summary className="focus-ring cursor-pointer rounded hover:text-primary">{COPY.showSent}</summary>
         <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-inset p-2 text-[11px]">{glance ? prompt(sends ? pictures.length : 0) : ''}</pre>
-        {writer.id === 'claude' ? <p className="mt-1">{COPY.adds}</p> : null}
+        {addedBy(writer.id) ? <p className="mt-1">{addedBy(writer.id)}</p> : null}
       </details>
       <button className={`${BUTTON_ASK} self-start`} disabled={busy || !ready || glance === null} onClick={() => onSend(sends ? pictures : NONE)} type="button">{label}</button>
     </div>

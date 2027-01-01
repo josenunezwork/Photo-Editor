@@ -22,6 +22,10 @@ it('never hands out an empty picture, or one that a look calls blank, and says s
 it('never hands out the photo as it was with words that something was done, but lets one stand that was right already', () => {
   const saved = plain((x) => (x > 20 && x < 80 ? [x * 2 + 3, 42, 90] : [240, 240, 240])), left = end(['a.png'], [{ place: null, why: 'The writing is still on the mug.', isMissed: true } as Doubt]), untouched = new Set(['a.png']);
   expect([isUntouched(saved, [photo]), isUntouched(white, [photo])]).toEqual([true, false]);
+  // A pin that is gone from a photo of two megapixels: 196 pixels side by side. As many far from each other are what saving does.
+  const large: Pixels = { width: 1600, height: 1280, data: new Uint8ClampedArray(1600 * 1280 * 4).fill(200) };
+  const without = (at: (n: number) => number): Pixels => { const data = large.data.slice(); for (let n = 0; n < 196; n += 1) data.fill(140, at(n) * 4, at(n) * 4 + 3); return { ...large, data }; };
+  expect([isUntouched(without((n) => (503 + Math.floor(n / 14)) * 1600 + 501 + n % 14), [large]), isUntouched(without((n) => n * 9973), [large])]).toEqual([false, true]);
   // Warmer by a little everywhere: no pixel is far from what it was, and yet something was done.
   expect(isUntouched({ ...photo, data: photo.data.map((one, n) => (n % 4 === 0 ? one + 9 : n % 4 === 2 ? one - 9 : one)) }, [photo])).toBe(false);
   expect(withoutHeld(left, judged({ looks: left.looks, untouched })).outcome.answer?.say).toMatch(/^It was not done, and your photo is as it was: the writing/u);

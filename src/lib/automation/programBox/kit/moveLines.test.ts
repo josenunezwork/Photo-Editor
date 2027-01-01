@@ -67,7 +67,13 @@ it('a ground out of focus: the thing keeps every pixel, and nothing of its color
   expect(r! - g!).toBeLessThan(6);
   expect(Math.abs(at(made, 40, 60)[1]! - at(made, 56, 60)[1]!)).toBeLessThan(Math.abs(at(was, 40, 60)[1]! - at(was, 56, 60)[1]!) / 2);
   near(at(same, 40, 60), at(made, 40, 60), 1);
-  await expect(run(`${IT}.blur(0.4)`)).rejects.toThrow(/keep: found\[1\]/u);
+});
+
+it('a line that is for a thing makes that thing soft, as every other step does, says so, and leaves the rest', async () => {
+  const was = change(photoOf(), (r, g, b, a, x, y) => (x >= 232 && x < 238 && y >= 140 && y < 240 ? [240, 240, 240, 255] : [r, g, b, a])), { made, said } = await run(`${IT}.blur(0.6).save('soft.png')`, was), soft = made ?? (await run(`kept(await ${IT}.blur(0.6))`, was)).made;
+  expect(at(soft, 235, 190)[1]!).toBeLessThan(200);
+  expect([at(soft, 40, 60), at(soft, 460, 300)]).toEqual([at(was, 40, 60), at(was, 460, 300)]);
+  expect(said).toContain('itself is out of focus now');
 });
 
 it('warmer and cooler, of all or of one thing: white stays white, and the light as strong as it was', async () => {

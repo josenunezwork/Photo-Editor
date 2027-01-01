@@ -2,9 +2,9 @@
 
 One command for product photos, for a person at a terminal and for a coding agent. The first word after `ask` says what to do; a wish in words has no such word and begins with `--in`. The originals never change, and results go into a folder of their own.
 
-An agent that writes its own lines runs `npm --silent run ask -- guide` first. It prints how to look at a photo and run a line, and then the guide for lines: the same text that the app's own writer is given, so the two cannot differ. This page lists the words, their flags, the record of a run, and the rules about money. `npm run ask -- --help` prints how each word is written.
+An agent that writes its own lines runs `npm --silent run ask -- guide` first. It prints how to look at a photo and run a line, and then the guide for lines: the same text that the app's own writer is given, so the two cannot differ. One that would rather write Python runs `npm --silent run ask -- python --guide` and has numpy, OpenCV and the app's tools (see below). This page lists the words, their flags, the record of a run, and the rules about money. `npm run ask -- --help` prints how each word is written.
 
-Three pages tell how a whole job is done with these words, each to be read by itself: [a folder of unlike photos to one look](../../.claude/skills/creative-gates-one-look/SKILL.md), [cards from a list of names and prices](../../.claude/skills/creative-gates-catalog/SKILL.md), [one change to one photo](../../.claude/skills/creative-gates-line/SKILL.md).
+Four pages tell how a whole job is done with these words, each to be read by itself: [a folder of unlike photos to one look](../../.claude/skills/creative-gates-one-look/SKILL.md), [cards from a list of names and prices](../../.claude/skills/creative-gates-catalog/SKILL.md), [one change to one photo](../../.claude/skills/creative-gates-line/SKILL.md), [a wish of several steps by a Python program](../../.claude/skills/creative-gates-python/SKILL.md).
 
 ## The words
 
@@ -21,10 +21,16 @@ Three pages tell how a whole job is done with these words, each to be read by it
 | `npm run ask -- failed --out FOLDER` | Reads the record of a run and names each photo that is to look at or was left, with why. | none |
 | `npm run ask -- mend --out FOLDER [--only NAMES] [--most DOLLARS] [--yes]` | Sends what failed to your Claude, one photo at a time, with what it was made by and why it failed; in `review` your own words are the why. Its line runs in the box, is measured by code and looked at, and the row says `by` mend. At most 12 cents a photo. | says the price first |
 | `npm run ask -- --in PHOTO --out NEW_FOLDER --say "WISH" [--with plan\|key] [--most DOLLARS] [--yes] [--keep-as NAME] [--project FOLDER] [--front 3\|4]` | A wish in words: your Claude writes the line, the box runs it, and Claude looks at what came out. More than 8 photos, up to 300, go as a set (see below). With `--front 4` Claude writes by the guide of front 4 and sees each photo larger; the price said and the most it may cost are the same. | says the price first |
+| `npm run ask -- python --in PHOTO --out FOLDER --say "WISH" [--with plan\|key] [--most DOLLARS] [--yes]` | A wish of several steps, on a Mac: your Claude writes one Python program, it runs locked in on this Mac, and Claude may stop it to look at something and go on. What crashes, or what code finds wrong, is written again; then the result is looked at, and what is doubted is told; on your plan, where Opus writes, which uses more of it, it is written again for a doubt, too; where Opus gives no answer, Sonnet goes on, and the run says so. Up to 8 photos, and logos in SVG beside them; a price list or another file of words in the folder is read, too, and goes to Claude. It ends as done, in doubt (it says what is not true) or with nothing made. All that the program saved is handed over, and its text lies beside the record for going on by hand. Typed again, also with the answer to what it asked, it goes into the same folder. With `--twice`, on your plan only, two programs do the wish, a look at both results keeps the better one, and the other lies in `other try` beside it. That uses the plan about twice. Both run at once where this Mac has the memory free, and then it takes about a minute longer than one; else one after the other, which takes about twice as long. Each has 20 minutes, with the look at both it is 45 at most, and one that is done is handed over although the other is not. For trials: `--relay ADDRESS`, a relay on this computer in the place of Claude, and `--redo code` or `--redo look`: written again only for what code finds, or for a doubt, too. | says the price first |
+| `npm run ask -- python --in PHOTO --out FOLDER --say "WISH" --ladder [--start haiku\|sonnet\|opus] [--looker haiku\|sonnet] [--most DOLLARS] [--yes]` | For trials, off unless named: the same wish on a ladder of models. Haiku says whether the wish is easy; it begins an easy one itself, and Opus a hard one. `--start` names the first model instead, and alone means the ladder, too. From Haiku goes up to Sonnet what still stops after two questions for a mend, fails a check or is doubted; from Sonnet to Opus only what is more than a light doubt. The best result of all steps is handed over, with what speaks against it. `--looker` names who looks at the results; without it Sonnet. Haiku is asked with your API key (or at `--relay ADDRESS`), Sonnet and Opus over your Claude plan; where the `claude` command is billed by use, or does not say, nobody is asked; none takes the place of another, and `--with` is refused. What `--most` says holds for all steps together. `ladder.json` beside the record tells of each step. | says the price first |
+| `npm run ask -- python --in PHOTO --out FOLDER` | The first look for a Python program of your own: each photo with a ruler in its own pixels, its size, where its thing stands and what color its edge has. | none |
+| `npm run ask -- python --run PROGRAM.py --in PHOTO --out FOLDER` | Runs a Python program that you wrote, locked in on this Mac, on up to 300 photos and the files beside them. It tells of each stage what it printed, showed and left, of an error the line and the reason, and of the result what code measured. Typed again it does only what comes from the first changed stage on (see below). | none |
+| `npm run ask -- python --show NAME --out FOLDER [--at X0,Y0,X1,Y1] [--zoom N] [--over MASK] [--beside OTHER]` | Shows a photo, a result, or what the last run left in memory, enlarged at a place, with a ruler in the picture's own pixels. `--at` said again gives a view of each place. | none |
+| `npm --silent run ask -- python --guide` | Prints the guide for whoever writes such a program: every function of `cg` with the whole of its help. It is the text that Claude is given for `--say`. | none |
 | `npm run ask -- keep FILE --as NAME --project FOLDER` | Your word that a recipe a run proposed is kept: it is laid into `FOLDER/recipes` under that name. | none |
 | `npm run ask:way [-- plan\|key]` | Says or sets how Ask reaches Claude, for the app and the command line: your Claude plan, or your API key. | none |
 
-`--in` takes one photo or a folder of them (JPEG, PNG, WebP, TIFF). Every word takes `--json`: then each row goes out as one line of JSON, the sum last, and what a person reads goes beside them on the other stream. The command says so in one sentence when a word is not part of this build yet.
+`--in` takes one photo or a folder of them (JPEG, PNG, WebP, TIFF; `python` takes iPhone photos in HEIC, SVG drawings and Excel lists, too, and says of each what it read and what not: a list is its first sheet as Excel shows it, without what is hidden in it). Every word takes `--json`: then each row goes out as one line of JSON, the sum last, and what a person reads goes beside them on the other stream. The command says so in one sentence when a word is not part of this build yet.
 
 ## What comes out
 
@@ -63,6 +69,19 @@ A front is the set of words that a line is written in. Front 3 is the usual one,
 `mend` goes through the photos of a run that are to look at or were left: of a recipe, a line or a wish, not of cards. It is told the size of the others, so a mended photo fits among them. What it cannot mend keeps the picture it had, and is not sent again by itself: name it after `--only` to try once more. `--mend` in a wish does the same within the price of the wish.
 
 `--keep-as NAME` turns the line that a wish came to into one function with knobs, and proposes it as `OUT/recipes/NAME.recipe.json`. The knobs are the ground (`color`), the `size` and the `share` it fills, where the line names each with one value. A place that was read off one photo becomes `own.box`. Groups of a set that need the same line get one recipe; others are called `NAME-2` and so on. At a terminal you are asked, once the results are there, whether to keep it. Where nobody sits at one it stays a proposal, and `keep` is your word: `--yes` is none for this. A name that is taken stops before anything is sent.
+
+## A Python program of your own
+
+`python` runs on a Mac, and needs a Python of its own there. Where that is missing the command says in one sentence what to run and how much it fetches: `desktop/python/setup.sh`, once, about 80 MB, 210 MB once unpacked. It is the same Python that the Mac app carries.
+
+- **What a program has.** `np`, `cv2` and `cg` are imported; Pillow, SciPy and psd-tools are there. `cg` reaches the app's own tools: cutting out, light, color, shadows, clearing, words, layered files, checks. The program is locked in: no network, no other program, nothing to read but what it was given, and nothing to write outside its own folder.
+- **Stages.** A line `# stage: what it is for` at the left margin begins one. None is needed, but a program without them runs again as a whole after each change. With them only the first changed stage runs, and those after it. The names and files of the earlier ones are brought back by running them again out of sight, and what they had asked the app for is not worked out twice. A photo that changed makes all of it anew.
+- **What is told.** Of each stage what it printed, the views of `cg.show` as files, and a small picture of what it left. An error names the stage, the line of your file and the reason, with the help of the `cg` function that was called wrongly. After `cg.finish(result, note)` code holds the result against the photos, against the few goals that it can measure, and against what the tools say of their own work, and it names views of the places that count. No model looks.
+- **What comes out.** In `OUT` lies what the last run that ended with `cg.finish` handed over: the result, and every other file that the program saved, but none whose name begins with `_` or says `tmp`, `temp`, `scratch`, `debug` or `view`. The next such run takes its place. Any other file there stays, also one of these that you changed since, and the new one gets a number. Every earlier result stays in `OUT/.ask/python/tries`, the program, the views and the cut-outs beside it; a new `--say` begins a record of its own and keeps the one before as `OUT/.ask/python-1`. One run at a time works in a folder. There is no `run.json`, so `failed`, `review` and `mend` do not take this folder.
+- **Without a stage for it** `--show` looks at anything. Its name is that of a file, or what Python would say: `img`, `cut.mask`, `laid[:, :, 3] / 255`. What is no picture is printed: `cut.box`.
+- `--in` may be left out after the first look or run: the folder knows its photos then. The command ends with 0 when code found nothing against the result or the program has no `cg.finish` yet, with 2 when it found something or the program stopped, with 1 when it could not run.
+
+The page [a wish of several steps](../../.claude/skills/creative-gates-python/SKILL.md) tells how to go about it. To go on by hand from a wish that Claude did, run its program, `OUT/.ask/python/program.py`, into the same `OUT`.
 
 ## Look through a run
 
@@ -106,20 +125,22 @@ A wish over more than 8 photos goes as a set. Code measures every photo, one loo
 
 ## Money and sending
 
-`look`, `line`, `guide`, `recipes`, `show`, `run`, `review`, `cards`, `failed` and `keep` ask no model, send nothing and cost nothing.
+`look`, `line`, `guide`, `recipes`, `show`, `run`, `review`, `cards`, `failed`, `keep`, and `python` without `--say` ask no model, send nothing and cost nothing.
 
-A wish and `mend` send your words and small pictures of the photos to your Claude. They say first what goes and what it costs at most, and ask once: `Go on? (y/n)`. Nothing is sent before the yes.
+A wish and `mend` send your words, the names of the files (never the folder they lie in), small pictures of the photos and places in them at full size to your Claude. When and where a photo was taken is never read from it. On a Claude plan the `claude` command adds the e-mail address and number of your account, a number for this Mac and its system; none of your notes files, settings or folders go along. They say first what goes and what it costs at most, and ask once: `Go on? (y/n)`. Nothing is sent before the yes.
+
+With `python --say` a program reads the files, and what it prints goes to your Claude, too. So it gets copies of the photos without their notes: no place, date, name, camera or preview of a JPEG, PNG or WebP. Where that cannot be done, as with a TIFF, the question names the file. The names of the files go. Your own words go as you typed them, and so do your files of words; the question says where they name a folder of your Mac. Paths of your folders are cut out of what the program reports where they are recognized.
 
 - `--with plan` or `--with key` chooses the way for one run; without it the way saved by `npm run ask:way` counts. On a Claude plan it costs money only past the plan's limit, where usage credits are switched on, and a wish that is hard or unclear by its words, such as a new color for one part, something taken away, a repair or a poster, is written by Claude Opus, which uses more of the plan. Where the `claude` command is signed in with an account that is billed by use, or does not say, the question says that it costs money, or may, and Claude Sonnet writes all. A key is read from `ANTHROPIC_API_KEY` alone, never from the command.
 - `--most DOLLARS` lowers the most it may cost. It never costs more than was said. Where the `claude` command is billed by use, or does not say, the amount could not be kept: then nothing is sent, and the run asks for `--with key`.
 - A set costs about 20 cents and 3 cents a photo, and never more than $1.40 and 3 cents a photo, as in the app.
-- `--yes` answers the question ahead. Where nobody sits at a terminal, a run that sends goes on only with `--yes` together with `--most DOLLARS`.
+- `--yes` answers the question ahead. Where nobody sits at a terminal, a run that sends goes on only with `--yes` together with `--most DOLLARS`, also with `--with plan`.
 
 **For an agent:** `review` asks for a person's eye. Start it for them and tell them the address; never answer in it yourself, for a yes says that a person looked. Use `--say`, `mend`, `--with key`, `--yes`, `--keep-as` and `keep` only when the owner asked for it in this session. Never write a `.recipe.json` or a `run.json` by hand: the command makes them.
 
 ## Examples
 
-Each of these runs in `desktop/scripts/ask/askGuide.test.ts`, in this order, in one folder.
+Each of these runs in `desktop/scripts/ask/askGuide.test.ts`, in this order, in one folder. `program.py` is the program of the page for Python.
 
 ```sh
 npm run ask -- look --in photos/mug.jpg --out-dir views
@@ -141,6 +162,10 @@ npm run ask -- run white-4x5 --in photos --out out/white --project shop/creative
 npm run ask -- failed --out out/white --json
 npm run ask -- review --out out/white
 npm run ask -- cards card.psd --list rows.csv --photos out/white --out out/cards --sizes 1:1
+npm run ask -- python --in photos/mug.jpg --out out/program
+npm run ask -- python --run program.py --out out/program
+npm run ask -- python --show cut.mask --at 80,40,130,70 --zoom 4 --out out/program
+npm --silent run ask -- python --guide
 npm run ask -- --in photos/mug.jpg --out out/brighter --say "a touch brighter" --yes --most 0.50
 npm run ask -- --in photos/mug.jpg --out out/brighter-4 --say "a touch brighter" --front 4 --yes --most 0.50
 ```

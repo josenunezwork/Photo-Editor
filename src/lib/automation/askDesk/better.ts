@@ -1,8 +1,9 @@
 /**
  * Whether a later state may take the place of the one that stands. A mend can spoil what was good without anybody naming a fault: so
- * two looks compare them, the whole picture beside the places that differ, once as A and B and once the other way round, and both must
- * call the later one better. On 37 mends, judged by eye and not blind, that kept 8 of 10 good ones and let 1 of 18 bad ones through;
- * looks at the place alone let 6 through. A wrong color they do not see well, so the color that was asked for is measured before.
+ * two looks compare them, the whole picture beside the places that differ, once as A and B and once the other way round, and the later one
+ * loses its place when neither calls it better. A no of one look alone says little: of 23 such pairs, judged by eye and not blind, the later
+ * one was better in 7 and worse in 3; where both looks said no it was worse in 13 of 21 and never better. A wrong color they do not see
+ * well, so the color that was asked for is measured before.
  */
 import { onSquares } from '@/lib/automation/askChain/shown';
 import { apart, blank, boxOf, cut, cutCover, scaled, sized, within } from '@/lib/automation/askChain/picture';
@@ -143,8 +144,7 @@ export async function isLaterBetter({ before, checked, eye, later, signal, stand
   };
   const looks = await Promise.all([look(false), look(true)]), usd = looks[0].usd + looks[1].usd, no = looks.filter(({ isLater }) => isLater === false);
   signal.throwIfAborted();
-  // One no is enough, whatever became of the other look.
-  if (no.length) return { better: false, usd, why: [`${no.length > 1 ? 'Both looks do' : 'One look does'} not call the later one better.`, ...new Set(no.map(({ says }) => says).filter(Boolean))].join(' ') };
+  if (no.length === looks.length) return { better: false, usd, why: ['Both looks do not call the later one better.', ...new Set(no.map(({ says }) => says).filter(Boolean))].join(' ') };
   if (looks.some(({ isLater }) => isLater === null)) return { better: null, usd, why: 'A look gave no answer that can be read, so nobody has compared them.' };
-  return { better: true, usd, why: 'Both looks call the later one better, whichever came first.' };
+  return { better: true, usd, why: no.length ? 'One of two looks calls the later one better, and that is enough.' : 'Both looks call the later one better, whichever came first.' };
 }

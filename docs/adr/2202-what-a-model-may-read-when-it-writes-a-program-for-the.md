@@ -23,11 +23,10 @@ on the owner's order to measure any model on the same wishes.
   keeps the best: a last program nobody looked at spoiled good results. A program that only looked may
   save pictures; at most six of them go to the writer the same way, and nothing of them is kept. So a model can now see a part
   of a photo larger than on the first small picture: whatever asks a person before sending must say so.
-- A program may ask for the size in bytes, the day and time the photo was taken, the size in pixels and the kind of each given
-  file (`fileFacts`, lane askfacts, 29 December), and what it prints of them goes to the writer. The date is the camera's own
-  (0x9003) or nothing. **Place, owner, camera and serial numbers are not given:** the app reads these five facts itself and
-  hands over only them (`programBoxRun.ts`), and a photo goes into the box as pixels. A Photoshop file still goes in whole,
-  with whatever its maker wrote into it.
+- A program may ask for the size in bytes, the size in pixels and the kind of each given file (`fileFacts`, lane askfacts,
+  29 December), and what it prints of them goes to the writer. **Place, day of taking, owner, camera and serial numbers are not
+  given:** the app reads these facts itself and hands over only them (`programBoxRun.ts`), and a photo goes into the box as
+  pixels. Of a Photoshop file the notes beside its picture are blanked first (2301-what-lies-in-a-file-beside-its-picture-stays-on-the-mac-when.md, 31 December).
 - Of one photo alone the writer is also told what stands on its even ground (`src/lib/automation/programBox/kit/things.ts`): number,
   place, size and average color, found by our code on this Mac, with the numbers drawn on the small picture. This is no more
   than the picture shows. In a room or on a set table nothing is listed, and the command says why.

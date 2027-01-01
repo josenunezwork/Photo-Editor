@@ -42,3 +42,12 @@ it('keeps a picture that a program of front 4 saves once, and hands that one ove
     expect([program, [...desk.pictures.keys()].filter((name) => !name.startsWith('found')), desk.madeResults(), desk.saved()]).toEqual([program, ['mug'], ['mug'], ['mug']]);
   }
 });
+
+it('a file that was asked to be light stays so at the desk, also when it is saved again as it is', async () => {
+  const desk = await four(), pressed = (name: string): number | undefined => desk.pictures.get(name)?.facts.quality;
+  await desk.run("const { width, height } = await photo; photo.fit([width, height], {weight: 6}).save('mug.jpg');");
+  expect(pressed('mug')).toBeGreaterThan(1); expect(pressed('mug')).toBeLessThan(93);
+  await desk.run("kept('mug').save('cup.jpg');");
+  await desk.run("photo.light(0.2).save('pot.jpg');");
+  expect([pressed('cup'), pressed('pot')]).toEqual([pressed('mug'), undefined]);
+});

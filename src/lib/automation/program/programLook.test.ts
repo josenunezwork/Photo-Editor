@@ -28,3 +28,10 @@ it('shows files made from one layered file once each, with their pattern, and th
   expect(others).not.toMatch(/v\/|overview/u);
   expect(words).not.toContain('Nothing new was made of: card.psd');
 });
+
+it('tells no writer what stands in a file that its program only called a list', async () => {
+  const answer = () => Promise.reject(new Error('Nothing to look at.')), bytes = Uint8Array.from('\u00ff\u00d8\u00ff\u00e1\0 at Hollow Lane', (letter) => letter.charCodeAt(0));
+  const { words } = await lookAtOutcome({ port: { start: answer, step: answer, end: () => undefined }, readFile: () => Promise.resolve(null), jpeg: () => Promise.resolve(new Uint8Array()) }, [], { results: [{ kind: 'file', name: 'about.txt', bytes }], printed: '', answer: { did: 'done', say: 'x', value: null } });
+  expect(words).toContain('not shown here');
+  expect(words).not.toContain('Hollow Lane');
+});

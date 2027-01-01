@@ -1,6 +1,7 @@
 /** What a chain may call, outside the app: the cut-out model of this tree, Claude through a command, and the image model. */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { AnswerMemory } from '@/lib/automation/askChain/memory';
@@ -14,18 +15,14 @@ import { pageAndTask } from '@/lib/automation/program/programTask';
 import { saveHandImage } from '../../../scripts/hand/io';
 import { chainPainter, type SendPicture } from '../../../scripts/generalImageWorker/chainPaint';
 import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObjectModel';
+import { CLAUDE_ALONE } from '../../src/claudeAlone';
 import type { Purse } from './purse';
+
+export { takeSecrets } from './takeSecrets';
 
 /** What one question may cost at most; its price stands in askWay.ts. */
 const MODELS = { small: { name: 'claude-haiku-5-5', most: 0.01 }, large: { name: 'claude-sonnet-5-6', most: 0.15 }, /** Only over the signed-in command, never for API money. */ lead: { name: 'claude-opus-5-6', most: 0 } } as const;
 interface Usage { readonly input_tokens: number; readonly output_tokens: number; readonly cache_read_input_tokens?: number; readonly cache_creation_input_tokens?: number }
-
-/** Everything secret leaves the environment at once and goes only to the one command that asks; what is started later (the program box, Python) cannot see it. */
-export function takeSecrets(): NodeJS.ProcessEnv {
-  const all = { ...process.env };
-  for (const name of Object.keys(process.env)) if (/KEY|TOKEN|SECRET/u.test(name)) Reflect.deleteProperty(process.env, name);
-  return all;
-}
 
 async function jpeg({ data, height, width }: Pixels, path: string): Promise<string> {
   await saveHandImage(path, width, height, data, { quality: 90 });
@@ -78,7 +75,7 @@ export function talkClaude({ asker, desk, effort, env, purse }: Omit<AskOptions,
 }
 
 /** Without a key and without another sign-in. */
-export const plainEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|KEY|TOKEN|SECRET/u.test(name)));
+export const plainEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|EMAIL|KEY|TOKEN|SECRET/u.test(name)));
 /** One question over the signed-in `claude` command, words and pictures in the order they are said. No key and no other sign-in goes along. */
 export function eyeByCommand(desk: string, signal: AbortSignal, model: keyof typeof MODELS = 'large', effort = 'low') {
   let count = 0;
@@ -89,9 +86,9 @@ export function eyeByCommand(desk: string, signal: AbortSignal, model: keyof typ
   };
 }
 
-function commandSays(command: string, args: readonly string[], given: string, signal: AbortSignal, env = process.env): Promise<string> {
+function commandSays(command: string, args: readonly string[], given: string, signal: AbortSignal, env = process.env, cwd?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], signal, env });
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], signal, env, ...(cwd === undefined ? {} : { cwd }) });
     let out = '';
     child.stdout.setEncoding('utf8').on('data', (piece: string) => { out += piece; });
     child.once('error', reject);
@@ -100,8 +97,10 @@ function commandSays(command: string, args: readonly string[], given: string, si
   });
 }
 
+/** In a fresh folder each time: the command keeps notes of its own for each folder that it was ever started in. */
 async function byCommand(model: string, page: string, content: unknown, effort: string, from: number, signal: AbortSignal, env = process.env): Promise<ModelAnswer> {
-  const out = await commandSays('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, signal, page.length < PAGE_WORTH_KEEPING ? { ...env, DISABLE_PROMPT_CACHING: '1' } : env);
+  const folder = mkdtempSync(join(tmpdir(), 'ask-claude-'));
+  const out = await commandSays('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, signal, { ...env, ...CLAUDE_ALONE, ...(page.length < PAGE_WORTH_KEEPING ? { DISABLE_PROMPT_CACHING: '1' } : {}) }, folder).finally(() => { rmSync(folder, { recursive: true, force: true }); });
   const last = out.split('\n').filter((line) => line.includes('"type":"result"')).map((line) => JSON.parse(line) as { is_error?: boolean; result?: string; total_cost_usd?: number }).at(-1);
   if (!last || last.is_error || typeof last.result !== 'string') throw Object.assign(new NoAnswer(`claude gave no answer${last?.result ? `: ${last.result.slice(0, 200)}` : ''}.`), { heard: out });
   return { text: last.result, usd: last.total_cost_usd ?? 0, ms: Date.now() - from };

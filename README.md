@@ -22,8 +22,8 @@ account and no upload, and it works offline.
 It is becoming a workshop. You fix one picture by hand, by clicking on a thing, or by saying what
 you want. The app does the same to a whole shop's worth of photos and shows you the doubtful ones.
 
-Everything below was filmed in the real app. The newest part, [In the works](#in-the-works), is off
-by default. The results were made on the computer itself; only the two image engine clips and the
+Everything below was filmed in the real app. The newest part, [In the works](#in-the-works), is only
+in the Mac app. The results were made on the computer itself; only the two image engine clips and the
 clips under In the works used online models. Waits are cut, and some parts play faster. The photos
 were made for this page, so no real people, products or brands appear.
 
@@ -188,12 +188,13 @@ Words behind a mountain, one curves layer for the dusk, and the photo underneath
 
 ## In the works
 
-A stronger [Ask](./docs/manual/ask.md) is new, off by default and only in the Mac app, and it still
-makes mistakes, so look at the results before you press Keep. You switch it on in Preferences, under
+A stronger [Ask](./docs/manual/ask.md) is new, on from the start and only in the Mac app, and it still
+makes mistakes, so look at the results before you press Keep. It needs your Claude plan or a Claude
+API key. Without one Ask works as before, and you can switch the new one off in Preferences, under
 Ask, as [New Ask](./docs/manual/preferences-and-shell.md).
 
 Claude, with your own sign-in, writes a program for your wish, and the program runs closed off
-on your Mac. Ask says who gets your words and small pictures before you send them. No paid image
+on your Mac. Ask says who gets your words and pictures before you send them. No paid image
 model was used in these clips.
 
 One sentence takes a mug off the kitchen table and puts it on a new ground:
@@ -240,6 +241,10 @@ npm run dev
 The standard build has no account, no upload, no analytics and no telemetry. Apart from its own
 files it can download two models, one for cut-outs and one for clicking on things. Each comes only
 after you press Download, and the request carries nothing about your photos.
+
+In the Mac app, Ask can send your words, the names of your files and layers, small pictures of your
+photo and places in it at full size to an AI account of your own. It first says who gets what, and
+nothing goes out before you press. What your Mac can do by itself stays there.
 
 Two things are optional, and each is a separate build:
 
