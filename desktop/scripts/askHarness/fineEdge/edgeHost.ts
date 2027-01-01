@@ -23,9 +23,9 @@ export interface EdgeHost {
   readonly draw: (photo: Pixels, mask: Uint8Array, signal: AbortSignal) => Promise<Drawn | null>;
 }
 
-/** Measured on 31 December 2026: first the one network, which takes the most, and when that is gone the other one beside the rules, which take so much for each pixel. */
-const ALONE = 3.7e9, BESIDE = 2.2e9, PIXEL = 100, /** For whoever works beside them. */ LEFT = 2e9;
-/** A photo of 12 megapixels takes five seconds, and the very first one on a Mac up to half a minute. What takes this long is not coming. */
+/** What both processes take together, measured at 2, 12, 24 and 48 megapixels on 31 December 2026: 3.5, 3.7, 4.1 and 5.5 GB. The third is for whoever works beside them. */
+const NETWORK = 3.7e9, PIXEL = 40, LEFT = 2e9;
+/** A photo of 12 megapixels takes five seconds, on a Mac under full load a minute. What takes this long is not coming. */
 const MOST_MS = 120_000;
 /** A Mac of 8 GB would never have the room. */
 export const hasMemory = (): boolean => totalmem() > 15e9;
@@ -42,7 +42,7 @@ export async function lacksRoom(pixels: number, host: EdgeHost, signal: AbortSig
     signal.throwIfAborted();
   }
   if (others) return 'busy';
-  return await host.freeBytes() < Math.max(ALONE, BESIDE + PIXEL * pixels) + LEFT ? 'full' : null;
+  return await host.freeBytes() < NETWORK + PIXEL * pixels + LEFT ? 'full' : null;
 }
 
 const said = (command: string, args: readonly string[]): Promise<string> => new Promise((done, fail) => { execFile(command, args, { maxBuffer: 1 << 26 }, (error, out) => { if (error) fail(new Error(`${command} did not answer.`)); else done(out); }); });
