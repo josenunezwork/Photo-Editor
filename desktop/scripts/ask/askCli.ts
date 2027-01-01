@@ -25,6 +25,7 @@ import { keepAs } from './askKeepAs';
 import { KEY_PLACE, takeKey, withoutKeys } from './askKey';
 import { mendOne } from './askMendOne';
 import { priceOf } from './askWish';
+import { paidByHere } from './askSignIn';
 import { askedIn, helpText, Sentence } from './askWords';
 
 const key = takeKey(), price = priceOf(1), typed = process.argv.slice(2), isJson = typed.includes('--json');
@@ -50,7 +51,8 @@ const hands: Hands = {
   signal: halt.signal, openBox: openAskBox, macTools,
   savedWay: () => wayOf(readAskWay(appFolder())),
   wayTrouble: (way) => (way === 'key' && !key ? troubleText('no-key', price) : way === 'plan' && !hasCommand() ? troubleText('no-command', price) : null),
-  askerFor: (way, mostUsd, desk) => (way === 'key' ? keyAsker(key!, mostUsd, keyDeps(process.env), desk) : planAsker(desk)),
+  paidBy: paidByHere,
+  askerFor: (way, mostUsd, desk, paidBy) => (way === 'key' ? keyAsker(key!, mostUsd, keyDeps(process.env), desk) : planAsker(desk, paidBy)),
   today: () => new Date().toISOString().slice(0, 10),
   openPage: (address) => { spawn('open', [address], { stdio: 'ignore', detached: true }).on('error', () => undefined).unref(); },
   joined: { mendOne, keepAs },
