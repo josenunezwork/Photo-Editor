@@ -4,7 +4,7 @@ Develop with the dev set. The benchmark operator opens the fresh split when a ca
 
 ## One scoring command
 
-For the next registered round, use `--shared-baseline`. The evaluator resolves Main A and Main B from the exact local `main` commit under `~/.gimpshop-tools/engine-baselines/<main-revision>/` (or resolves only Main A when combined with `--single-main --extended-cohorts` for `--screen`, `--score --dev-only`, or `--qualify-heldout`; pass `--comparison-main <sha>` to pin an earlier ancestor main revision in the registry). The revision directory contains one registration per arm, each with the score file's canonical path and SHA-256. Keep those score files and their receipt directories in place and private. The evaluator checks the required registrations before dispatch and still verifies protocol, fixture and rubric receipts. Benchmarks already registered with explicit baseline paths keep their commands and protocol.
+For the next registered round, use `--shared-baseline`. The evaluator resolves Main A and Main B from the exact local `main` commit in the local registry of main pairs, a folder outside the repository with one folder for each main revision (`registryRoot` in `scripts/engine-eval/run.ts`). It resolves only Main A when combined with `--single-main --extended-cohorts` for `--screen`, `--score --dev-only`, or `--qualify-heldout`. Pass `--comparison-main <sha>` to pin an earlier ancestor main revision in the registry. The revision directory contains one registration per arm, each with the score file's canonical path and SHA-256. Keep those score files and their receipt directories in place and private. The evaluator checks the required registrations before dispatch and still verifies protocol, fixture and rubric receipts. Benchmarks already registered with explicit baseline paths keep their commands and protocol.
 
 Before dispatch, establish the authorized upstream charge bound described in the ledger and set `CAP_MICROS` to that cap in microdollars. Run from the branch being measured in a clean worktree. Set `NEAR_MISS_ROOT` to the saved 18b report directory containing the three hash-bound drafts. Set `OUT` to a fresh local directory.
 
@@ -14,8 +14,7 @@ For qualification, make the private `holdout-fixtures/` directory available unde
 export PATH="$HOME/.npm/_npx/387698761821791d/node_modules/node/bin:$PATH"
 export DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"
 
-~/.gimpshop-tools/scheduler/slot run --class bench -- \
-  <your own key wrapper> run \
+<your own key wrapper> run \
   --profile photo-editor --aliases openai -- \
   env VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- \
   --score --shared-baseline --out "$OUT" \
@@ -63,7 +62,7 @@ Keep the output directory and budget ledger together. A changed revision, protoc
 
 ### Register the main pair once
 
-Use the scoring command from a clean worktree at the exact local `main` commit. Omit `--heldout-gemini-replay` and `--agy-judge` (or pass `--extended-cohorts --removal-dev "$MARKED_DEV" --agy-judge` for extended cohorts). Run `--score --shared-baseline --register-main a` and then `--score --shared-baseline --register-main b`, with a fresh output directory and a unique budget scope each time. For stable locations, put the output directories under `~/.gimpshop-tools/engine-baselines/<main-revision>/attempts/`. Main B loads Main A from the registry.
+Use the scoring command from a clean worktree at the exact local `main` commit. Omit `--heldout-gemini-replay` and `--agy-judge` (or pass `--extended-cohorts --removal-dev "$MARKED_DEV" --agy-judge` for extended cohorts). Run `--score --shared-baseline --register-main a` and then `--score --shared-baseline --register-main b`, with a fresh output directory and a unique budget scope each time. For stable locations, put the output directories under `<main-revision>/attempts/` in that registry. Main B loads Main A from the registry.
 
 Use a **single** shared ledger for both arms and every retry. Create a private `heldout/` directory with mode 0700 and pass `--budget-ledger /absolute/path/heldout/noise-budget.json` to all invocations. The authorized cap applies to combined settled and in-flight reservations. An OpenAI charge above its reservation invalidates the run and stops dispatch. See the ledger for the upstream cost-limit constraint.
 
@@ -96,7 +95,7 @@ The evaluator checks all three N1 repeats before pairing the candidate with N1â€
 
 For an authorized paired image-on rerun, add `--generation-pair "$OFF_OUT/qualification-summary.json"`, use a fresh `--out`, and set `--image-provider openai --image-cost-micros 500000 --budget-micros "$CAP_MICROS"`. Submit the benchmark command with the OpenAI key wrapper through the lane scheduler. The evaluator reruns the requests N1 made paid calls on and carries forward the other image-off receipts with their byte-verified verdicts. The new aggregate summary gives the three comparisons and separately counts where both arms made a paid call.
 
-A registered main pair lives only on the machine that made it, under `~/.gimpshop-tools/engine-baselines/`. Where that folder has none, register both arms first.
+A registered main pair lives only on the machine that made it. Where its registry has none, register both arms first.
 
 ## Weekly canary regression check
 
@@ -106,8 +105,7 @@ Run on the revision under test from a clean worktree. Set `BASELINE4_REPORT` and
 export PATH="$HOME/.npm/_npx/387698761821791d/node_modules/node/bin:$PATH"
 export DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"
 
-~/.gimpshop-tools/scheduler/slot run --class bench -- \
-  <your own key wrapper> run \
+<your own key wrapper> run \
   --profile photo-editor --aliases openai -- \
   env VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- \
   --set canary --out "$WEEKLY_OUT" \
