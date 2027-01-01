@@ -169,6 +169,10 @@ class FinerEdge(unittest.TestCase):
         body, within = drawn(ball(400, 300, 190)), lambda far: drawn(ball(400, 300, 190 - far))
         black, pale, steel, shade = (30, 28, 30), (226, 225, 222), (60, 60, 66), (120, 22, 16)
         zebra, dots = stripes(3, 9, body), drawn(*[ball(int(400 + 181 * np.cos(turn)), int(300 + 181 * np.sin(turn)), 4) for turn in np.arange(0, 6.2, 0.2)])
+        beads = [[lambda big, at=(int(1600 + far * np.cos(turn)), int(1200 + far * np.sin(turn))): cv2.circle(big, at, 7, 255, -1) for turn in np.arange(0, 6.27, 0.03)] for far in range(728, 540, -24)]
+        studs, some, round_hole = drawn(*sum(beads, [])), drawn(*beads[0][::3]) * (np.arange(WIDE) < 480), drawn(ball(232, 300, 9))
+        keys = drawn(*[ball(x, y, 20) for x in range(280, 521, 48) for y in range(204, 397, 48)])
+        few, dull, two = keys * (np.arange(WIDE) < 360), (20, 90, 130), np.where(np.arange(WIDE)[:, None] < 205, (20, 90, 130), GREEN)
         post = drawn(ball(230, 300, 110))
         on, off_wire = np.maximum(post, drawn(loop(5))), np.maximum(post, drawn(loop(9)))
         along = (drawn(loop(1)) > 0.3) & (post < 0.01)
@@ -184,11 +188,23 @@ class FinerEdge(unittest.TestCase):
         weave = np.sin(np.arange(WIDE) * 1.6) * np.sin(np.arange(HIGH) * 1.3)[:, None]
         cloth, frayed = np.clip(photo_of(body, (190, 170, 140), (240, 170, 150)) + 60 * (weave * body)[..., None], 0, 255).astype(np.uint8), (within(1) - within(5)) * (np.arange(WIDE) > 480)
         half = np.clip(within(40) + (body - within(40)) * (0.5 + 0.45 * np.sin(np.add.outer(0.5 * np.arange(HIGH), np.arange(WIDE)) * np.pi / 2)), 0, 1)
+        grid = drawn(ball(200, 300, 90), *[bar(280, y, 620, y, 10) for y in range(232, 388, 44)], *[bar(x, 232, x, 348, 10) for x in range(330, 621, 44)])
+        cells, beside = drawn(bar(330, 298, 418, 298, 44)), drawn(bar(322, 298, 426, 298, 60))
+        slits = blurred((np.sin(90 * np.arctan2(np.arange(HIGH)[:, None] - 300, np.arange(WIDE) - 400)) > 0.8).astype(np.float32), 1)
+        fringe = within(24) + (body - within(24)) * 0.5 * (1 - slits)
         rows, full, empty = np.s_[100:500], (204, 256), (-1, 26)
         for name, photo, mask, made, there, (least, most) in (
                 ('stripes of its own', with_spot(photo_of(body, WHITE), zebra, black), drawn(ball(400, 300, 193)), body - stripes(3, 9, body - within(30)), (zebra > 0.9) & (within(8) > 0.9) & (within(30) < 0.1), full),
                 ('dots of its own', with_spot(photo_of(body), dots, (30, 30, 90)), body, body * (1 - 0.9 * dots), dots > 0.9, full),
+                ('a few dots of many, all in the colors of the ground', with_spot(photo_of(body), studs, GREEN), body, body * (1 - some), some > 0.9, full),
+                ('holes beside a few such dots', with_spot(photo_of(body), np.maximum(some, drawn(*beads[2][::4])), GREEN), body, body * (1 - some), some > 0.9, empty),
+                ('holes beside dots in another color of the ground', with_spot(with_spot(photo_of(body, RED, two), studs, dull), some, GREEN), body, body * (1 - some), some > 0.9, empty),
+                ('a thick hole beside dots in its color', with_spot(photo_of(body), np.maximum(studs, round_hole), GREEN), body, body * (1 - round_hole), round_hole > 0.9, empty),
+                ('keys in the colors of the ground', with_spot(photo_of(body), keys, GREEN), body, body * (1 - keys), keys > 0.9, full),
+                ('a few thick holes', with_spot(photo_of(body), few, GREEN), body, body * (1 - few), few > 0.9, empty),
                 ('a wire that the networks see half', photo_of(on, steel, pale), off_wire, np.maximum(post, 0.5 * on), along, full),
+                ('wires nearly as pale as their ground', photo_of(grid, (226, 224, 219), (202, 200, 202)), np.maximum(grid, cells), np.maximum(drawn(ball(200, 300, 90)), 0.5 * grid), np.minimum(grid, beside) > 0.9, full),
+                ('a fringe that is half clear all over, in colors unlike the ground', photo_of(fringe), body, fringe, (within(6) > 0.9) & (within(20) < 0.1) & (slits < 0.02), (100, 160)),
                 ('the light side of a thin wire', photo_of(light_side(6)[1], steel, pale), *light_side(6), outer[0], full),
                 ('the light side of a thick wire', photo_of(light_side(12)[1], steel, pale), *light_side(12), outer[1], full),
                 ('a part in the colors of the ground', photo_of(body), apart, body, drawn(ball(618, 300, 8)) > 0.9, full),
