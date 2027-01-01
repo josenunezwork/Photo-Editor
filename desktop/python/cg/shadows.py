@@ -29,9 +29,9 @@ SEEN_AS = {'floor': 'one of kind="floor"', 'contact': 'one of kind="contact"', '
 
 @told
 def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=None, softer=1, strength=None):
-    """cg.shadow(photo, cut, ground=page, at=(x, y), scale=0.5) -> the finished picture: the cut-out thing stands on that ground, and its soft shadow falls as the light of its photo has it.
+    """cg.shadow(img, cut, ground=ground, at=(x, y), scale=0.5) -> the finished picture: the cut-out thing stands on that ground, and its soft shadow falls as the light of its photo has it.
     The usual way to set a thing on a new ground: a shadow drawn by hand looks pasted. at and scale are those of cg.lay; ground is a picture or a color, and what comes back is the ground for the next thing.
-    img is the photo that the thing stands in. What cg.cutout gave remembers it: cg.shadow(cut, ground=page) is enough. A cut-out that was turned, mirrored or laid on a clear page goes in alone, too.
+    img is the photo that the thing stands in. What cg.cutout gave remembers it: cg.shadow(cut, ground=ground) is enough. A cut-out that was turned, mirrored or laid on a clear page goes in alone, too.
     Several things: a call for each, on what the last one gave, and the same kind for all. One call with a clear page on which they all lie does as well, unless one touches another: two that touch count as one thing.
     Each shadow begins at the foot of its own thing. On what cg.shadow gave all fall to one side, also when more was laid or written on it since. Of another ground it does not know the light, and .why says so.
     Two things that are lit from two sides never look like one photo: mirror one first, photo[:, ::-1] and cut[:, ::-1], unless words are on it. .ok and .why say it, and .why from where the light comes.

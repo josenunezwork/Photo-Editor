@@ -131,9 +131,9 @@ def _in_srgb(image):
 
 @told
 def open(name, width=None):
-    """cg.open("mug.jpg") -> the picture as a numpy array (height, width, 4), RGBA, uint8.
-    It opens a file the person gave, an iPhone photo (.heic) too, or one saved in an earlier cell, turned upright and in sRGB.
-    cg.open("logo.svg", width=800) draws an SVG that wide, sharp at any size, see-through where nothing is drawn. width is for SVG alone."""
+    """cg.open(name, width=None) -> the picture, upright and in sRGB; of a layered file its flat picture. An iPhone photo (.heic) opens, too, and an SVG, drawn as many pixels wide as width says.
+
+    It is a numpy array (height, width, 4), RGBA, uint8, of a file the person gave, such as "mug.jpg", or of one that the program saved. width is for SVG alone, which is sharp at any size and see-through where nothing is drawn."""
     if not isinstance(name, str):
         raise WrongCall(f'the name of a file, not {said_shape(name)}.')
     path = next((path for path in (name, os.path.join(GIVEN, name)) if os.path.isfile(path)), None)
@@ -153,8 +153,9 @@ def open(name, width=None):
 
 @told
 def save(img, name, quality=95):
-    """cg.save(img, "name.png") -> the name. png, jpg, webp or tif, by the ending; quality 1 to 100 counts for jpg and webp.
-    A jpg has no see-through parts: they come out on white. A mask is saved as a grey picture.
+    """cg.save(img, name, quality=95) -> the name; png, jpg, webp or tif by its ending.
+
+    quality 1 to 100 counts for jpg and webp. A jpg has no see-through parts: they come out on white. A mask is saved as a grey picture.
     A plain name without a folder: files stand beside each other in the folder of this request."""
     if not isinstance(name, str) or not re.fullmatch(r'[^/\\\0.][^/\\\0]{0,150}', name):
         raise WrongCall(f'a plain name such as "result.png", not {name!r}.')
