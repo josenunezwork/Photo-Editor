@@ -12,6 +12,8 @@ BREAK, RESEMBLES, SEEN = 8, 0.06, 0.04
 SHADES, BESIDE, COMMON, AS_BEFORE, STANDS = 20, 3, 0.001, 0.6, 0.01
 PLAIN, UNCHANGED, MORE, MOST = 4e-6, 0.8, 2, 0.98
 AS_IT_WAS, CLEARED, ANOTHER_THING, PLAINLY, MAIN = 0.01, 0.01, 0.1, 0.05, 0.05
+SMEAR = "It is not cleared"
+"""So the sentence begins that tells of a smooth smear or a dark hollow in the place."""
 
 
 def _step_round(look, near, far, step):
@@ -190,9 +192,9 @@ def rest(before, after, mask, kept=None):
         numbers["pattern"] = has
         why = None
         if has < LOOK_SOFT and pattern >= CALM:
-            why = f"It is not cleared: where it stood{at(box)} only a smooth smear lies, with {max(1, rounded(has * 100))} % of the pattern that the ground has around it. Fill that place from the ground beside it."
+            why = f"{SMEAR}: where it stood{at(box)} only a smooth smear lies, with {max(1, rounded(has * 100))} % of the pattern that the ground has around it. Fill that place from the ground beside it."
         elif has < LOOK_SOFT and dark >= HOLLOW:
-            why = f"It is not cleared: a dark hollow stays where it stood{at(box)}, for the filling began in its shadow. Take the shadow at its foot into the mask too."
+            why = f"{SMEAR}: a dark hollow stays where it stood{at(box)}, for the filling began in its shadow. Take the shadow at its foot into the mask too."
         if why:
             faults.append(Fault("left over", why, box, up_to_1(1.2 - has), min(0.95, 1.1 - has)))
     return result([one for one in told(faults) if not mostly_in(one.box, keeps)], good, numbers)

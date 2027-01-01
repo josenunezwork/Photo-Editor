@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from . import check, link
+from .check._rest import SMEAR
 from .edges import box_of, kept
 from .known_cuts import is_known
 
@@ -78,10 +79,12 @@ def color(before, after, mask, asked):
 
 
 def cleared(before, after, mask):
-    """What speaks against a cleared place, and how much in all. One reason is enough to tell; how bad it is, all of them say."""
+    """What speaks against a cleared place, and how much in all. One reason is enough to tell; how bad it is, all of them say.
+    A smear is a cloud, too, where the ground is calm: both looks see one thing, and the stronger of them counts."""
     both = {'rest': check.rest(before, after, mask), 'fill': check.fill(before, after, mask)}
-    doubts = [doubts_of(name, one) for name, one in both.items()]
-    return doubts[0] or doubts[1], sum(one.strong for result in both.values() for one in result.faults if one.sure >= 0.5)
+    doubts, faults = [doubts_of(name, one) for name, one in both.items()], [one for result in both.values() for one in result.faults if one.sure >= 0.5]
+    twice = min(max((one.strong for one in faults if is_it(one)), default=0) for is_it in (lambda one: one.why.startswith(SMEAR), lambda one: one.kind == 'cloud'))
+    return doubts[0] or doubts[1], sum(one.strong for one in faults) - twice
 
 
 def old_ground_on(cut):

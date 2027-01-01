@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 import cg
-from cg import check, clearing, edges, left_over, link, shades
+from cg import check, clearing, edges, left_over, link, selfcheck, shades
 from cg.check import _unlike
 from test_clearing import App, BOARDS, DISC, GLAZE, HIGH, LETTERS, SAND, SKY, THING, WALL, WIDE, XS, YS, colored, grain, near, only_light, standing
 
@@ -16,6 +16,7 @@ SHORE = colored(np.where(YS > 138, 105 + grain(5, 2.5), 215 - 0.15 * YS + grain(
 ROCKS = np.where(YS[..., None] > 176 - 0.25 * XS[..., None], colored(110 + grain(30, 1.6) + grain(12, 5), (1, 0.97, 0.94)), colored(205 - 0.1 * YS + grain(1.5, 1.3), (0.9, 0.95, 1)))
 TILES = colored(np.where((XS % 64 < 3) | (YS % 64 < 3), 62, 118 + 14 * np.sin(XS // 64 * 2.1 + YS // 64 * 3.7)) + grain(2, 1.3))
 WATER, STONES = colored(190 + grain(1.5, 1.2) + grain(9, 16)), colored(150 + grain(4, 1.2) + grain(18, 5))
+CLOUDS = colored(200 - 0.1 * YS + grain(9, 40) + grain(1.5, 1.2))
 WOOD = colored(150 + 9 * cv2.GaussianBlur(grain(20), (0, 0), 30, None, 1.2) + grain(1.5, 0.8))
 
 
@@ -33,6 +34,11 @@ def trees(seed):
 
 def lighter(ground, by):
     return np.dstack([np.clip(ground[..., :3].astype(int) + by, 0, 255).astype(np.uint8), ground[..., 3]])
+
+
+def clouded(ground, by):
+    """That ground with a soft cloud where the thing stood, as much darker in its middle."""
+    return lighter(ground, -by * np.clip(cv2.distanceTransform(near(THING, 4).astype(np.uint8), cv2.DIST_L2, 5) / 24, 0, 1)[..., None])
 
 
 def cleared(photo, ground, **ways):
@@ -70,21 +76,41 @@ class Ground(unittest.TestCase):
                 self.assertTrue(140 <= x0 < x1 <= 260 and 70 <= y0 < y1 <= 210, told.faults[0].box)
                 self.assertEqual(check.fill(standing(ground, THING), ground, THING).faults, ())
 
+    def test_a_soft_cloud_in_a_calm_sky_is_told_and_a_filling_without_one_is_given(self):
+        for name, ground, by, kinds in (('over rocks', ROCKS, 16, ['cloud']), ('a light one', ROCKS, -12, ['cloud']), ('over trees', trees(5), 16, ['patch', 'cloud'])):
+            with self.subTest(sky=name):
+                told = check.fill(standing(ground, THING), clouded(ground, by), THING).faults
+                self.assertEqual([one.kind for one in told], kinds)
+                x0, y0, x1, y1 = told[-1].box
+                self.assertTrue(150 <= x0 < 170 < 230 < x1 <= 250 and 80 <= y0 < y1 <= 130, told[-1].box)
+                self.assertRegex(told[-1].why, r'^A soft cloud lies in the filled place at \(\d+, \d+, \d+, \d+\): the calm ground around it goes on without one\. Lay a piece of the same ground')
+        made, asked = cleared(standing(ROCKS, THING), ROCKS, around=lambda photo, mask: (clouded(ROCKS, 16), None))
+        self.assertEqual((made.ok, asked[0], len(asked) > 1), (True, 'around', True), made.why)
+        np.testing.assert_array_equal(made, ROCKS)
+
+    def test_a_smear_that_two_looks_see_counts_once(self):
+        ground = trees(5)
+        photo, smear = standing(ground, THING), np.where(near(THING, 4)[..., None], clouded(cv2.GaussianBlur(ground, (0, 0), 14), 16), ground)
+        faults = [*check.rest(photo, smear, THING).faults, *check.fill(photo, smear, THING).faults]
+        seen = [one.strong for one in faults if one.why.startswith('It is not cleared') or one.kind == 'cloud']
+        self.assertEqual(len(seen), 2, [one.why for one in faults])
+        self.assertAlmostEqual(selfcheck.cleared(photo, smear, THING)[1], sum(one.strong for one in faults if one.sure >= 0.5) - min(seen))
+
     def test_an_edge_that_the_ground_has_itself_is_none_of_the_filling(self):
         # A far shore goes straight through the place, one joint runs along the rim of two places and close above the letters, and the joints of tiles along pieces of it.
         pole, joints = (np.abs(XS - 200) < 7).astype(np.float32), colored(np.where(np.abs(YS - 86) < 1.5, 60, 150) + grain(4, 1.3))
-        for name, ground in (('shore', SHORE), ('joints', joints), ('water', WATER), ('stones', STONES), ('wall', WALL), ('boards', BOARDS), ('sand', SAND), ('glaze', GLAZE), ('sky', SKY), ('white', colored(np.full((HIGH, WIDE), 255.0), (1, 1, 1))), ('rocks', ROCKS), ('tiles', TILES)):
+        for name, ground in (('shore', SHORE), ('joints', joints), ('water', WATER), ('stones', STONES), ('wall', WALL), ('boards', BOARDS), ('sand', SAND), ('glaze', GLAZE), ('sky', SKY), ('white', colored(np.full((HIGH, WIDE), 255.0), (1, 1, 1))), ('rocks', ROCKS), ('tiles', TILES), ('clouds', CLOUDS)):
             for what, place in (('disc', DISC), ('letters', LETTERS), ('pole', pole), ('box', np.roll(THING, 9, axis=0))):
                 # Not known yet: the disc's rim goes around a corner of two joints there, and among the rocks an older look takes a shade of the ground for a step.
                 if (name, what) in (('tiles', 'disc'), ('rocks', 'letters')):
                     continue
                 with self.subTest(ground=name, place=what):
                     said = check.fill(standing(ground, place), ground, place)
-                    self.assertEqual([one.why for one in said.faults if one.kind in ('straight', 'step', 'even')], [])
+                    self.assertEqual([one.why for one in said.faults if one.kind in ('straight', 'step', 'even', 'cloud')], [])
         # Other trees in the place of these are as good, where they go over into them softly.
         soft = np.clip(cv2.distanceTransform(near(THING, 4).astype(np.uint8), cv2.DIST_L2, 5) / 12, 0, 1)[..., None]
         said = check.fill(standing(trees(5), THING), np.rint(trees(6) * soft + trees(5) * (1 - soft)).astype(np.uint8), THING)
-        self.assertEqual([one.why for one in said.faults if one.kind in ('straight', 'step', 'even')], [])
+        self.assertEqual([one.why for one in said.faults if one.kind in ('straight', 'step', 'even', 'cloud')], [])
 
     def test_a_step_that_goes_over_many_pixels_shows_too(self):
         """Sixteen of them, on cloth: from pixel to pixel the weave steps more than that."""
