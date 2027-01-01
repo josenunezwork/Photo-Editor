@@ -9,7 +9,7 @@ from PIL import Image
 
 from . import link, selfcheck
 from .pictures import ENDINGS, names_here, open, picture, save
-from .sets import left_out, listed
+from .sets import left_out, listed, standing
 from .told import WrongCall, told
 
 MOST_COMPARED, AT_ONCE, MOST_WHY = 60, 8, 180
@@ -115,7 +115,9 @@ def finish(result, note=''):
     # The person is not told of a file that they do not get.
     files += [one for one in sorted(os.listdir('.')) if one not in files and os.path.isfile(one) and not one.startswith('.') and (one in note or one.lower().endswith(('.psd', '.psb')))]
     twice = [f'{len(own) + 1} results are called {name}, so {"the second is" if len(own) == 1 else "the others are"} {", ".join(own)}.' for name, own in twins.items()]
-    note = ' '.join(filter(None, [note, *twice, _left_said({*files, *(getattr(one, 'name', None) for one in some)}, note)]))
+    # What a wrong price on every card looks like, or a file without a picture, nobody sees by himself.
+    told = dict.fromkeys(one for step in standing() for one in step.says if one not in note)
+    note = ' '.join(filter(None, [note, *twice, *told, _left_said({*files, *(getattr(one, 'name', None) for one in some)}, note)]))
     is_held = any(isinstance(step, selfcheck.Step) for _, step in desk.steps)
     desk.said['finished'], desk.said['steps_end'] = {'files': files, 'note': note}, selfcheck.end(results[:MOST_COMPARED] if is_held else [], open)
     raise link.Ended

@@ -14,16 +14,22 @@ of them, and had to cut, measure and lay each photo by itself.
   things or words as large as a place holds.
 - `cg.layered` opens a layered file: its layers as a list, other words, another picture, another color, hidden or shown, moved, saved.
 - `cg.variants` makes a layered file and a flat picture for each row of a list, in several sizes if asked, many side by side.
+- What of the list went nowhere, and which words are the same on all results, the cell is told and the person reads in the note, for a wrong price looks right. Where a column seems to belong to a layer that waits for one, by its name or
+  because both hold money ("Retail" and “$24”), both are named, the cell gets the line that puts it right, and it counts as a fault until that is done or the program says that the layer stays. So is a row told that says nothing of a layer.
+- No cell of a list is lost. A price such as 1,299 without quotes around it is read as one where nothing else can be meant, and said; another row with more cells than the first line names is left out and named.
 - `cg.finish` takes what these give as it is. Photos go out under their own names, a second one of the same name gets a number, and the person is told both that and what was left out and why, also where only a sheet of the set
   is handed over. Whatever has a picture as `.img` is taken wherever `cg` asks for a picture.
-- Nobody looks at each cut-out of a large set, so each goes through [the check for left out parts](draft-pyparts.md), and what it finds is told beside the photo's name. Where the app is in doubt about that cut, too, the
-  photo is left, with both reasons. `one.img = cg.cutout(one.img, mask=mask)` puts a better cut-out in, and `one.img = one.cut` says that it is right as it is.
-- On a Mac that is full a set goes on beyond the five minutes of one call, for at most twenty. A finder by words that gives no answer for 80 seconds is not asked again for five minutes; what is in doubt for want of it says so and is
-  not kept. The closed program box is tried three times. Then the cell is told that it was the Mac's doing, and not that the program is wrong.
+- Nobody looks at each cut-out of a large set, so each goes through [the check for left out parts](draft-pyparts.md), and what it finds is told beside the photo's name. A photo of whose thing it misses a
+  part is left, with the reason. It is taken only where the finder by words saw the cut, too, and the app has no doubt about it either. `one.img = cg.cutout(one.img, mask=mask)` puts a better cut-out in, and `one.img = one.cut` says that
+  it is right as it is.
+- On a Mac that is full a set goes on beyond the five minutes of one call, for at most twenty. A finder by words that gives no answer for 80 seconds is not asked again for five minutes; what is in doubt or left for want of it says so,
+  and is cut anew once it answers. The closed program box is tried three times. Then the cell is told that it was the Mac's doing, and not that the program is wrong.
 
 **What still may not happen.**
-- Nothing is forced. A photo that is cut off in the middle of its thing, too small, a page of words, or without a thing, is not made and is named with why; so is one of whose thing two looks say that a part is missing, and a row whose
-  words have no room or whose photo is not there.
+- Nothing is forced. A photo that is cut off in the middle of its thing, too small, a page of words, or without a thing, is not made and is named with why; so is one whose cut-out lost a part, and a row whose words have no room or whose
+  photo is not there.
+- No old picture goes out as the new one. Some layers only Photoshop can draw, such as hue and saturation. With one of them a changed file has no finished picture: `card.img` and `cg.open` refuse, `cg.finish` hands over the layered file
+  alone, and the note says so. In the file itself a white page takes the place of the old picture, marked as Photoshop marks it, for other programs show that picture. `cg.variants` then makes the layered files alone, if only those are asked.
 - `light=True` takes the tint of a lamp away and no light. Nothing is taken for the usual where the photos do not agree: `fills=True` is refused then. Only where nothing at all is named do the things take the middle size of all, and
   the cell is told.
 - The ground of a photo goes on only where it is even; else the photo is left. Nothing is painted anew over a thing.
@@ -79,7 +85,8 @@ of them, and had to cut, measure and lay each photo by itself.
 **Known and left open.**
 - What the cut misses, the set shows. On the samples that is a light notch in the lower rim of the lampshade, an edge under the shoe's sole that is a little ragged, which is told, and the finest hair of the dog; where no finder by words
   is there, haze stays at its tail instead.
-- Without that finder a copy of the shoe a third as large loses the back of its sole. Two looks say so, and it is left.
-- The check for left out parts is wrong on about one whole cut-out in fifteen. A photo that was left for it is taken after `one.img = one.cut`.
+- Without that finder four of six copies of the shoe (turned, darker, bluer, gray) lose a part, up to all of the sole. All four are left and named; the six copies each of the mug and of the lamp, and the two other shoes, are whole.
+- The check for left out parts is wrong on about one whole cut-out in fifteen. Where no finder by words is there such a photo is left, and taken after `one.img = one.cut`.
+- Which column may belong to a layer is a guess by the look of the words. It names money, photos, colors and names that are nearly the same, and nothing else.
 - On the seven unlike samples no size is usual. Nothing stands apart among fewer than four photos.
 

@@ -3,7 +3,7 @@
  * and what each is to be brought to (kit/photoSet.ts), and a photo on its own ground in another size (kit/carry.ts). No model but the cut-out one of
  * this Mac runs, and nothing is sent.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
@@ -35,18 +35,20 @@ import { knowAside, type KnowAside } from './knowAside';
 import type { Rounds } from './pyDeskRounds';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 1;
+const MADE = 2;
 const MOST_PHOTOS = 1000;
 
+/** `isSeenTwice`: SAM has looked at it as well. `isPassing`: it is there and did not answer, so the same photo may be cut better later. */
+export type SeenCut = KeptCut & { readonly isSeenTwice?: boolean; readonly isPassing?: boolean };
 export interface SetHands {
-  /** Several at once. It throws where this Mac could not do it, which says nothing of the photo. `isPassing`: it is in doubt, and SAM, which might have settled that, did not answer. */
-  readonly know: (photo: Pixels, print: string, signal: AbortSignal) => Promise<KeptCut & { readonly isPassing?: boolean }>;
+  /** Several at once. It throws where this Mac could not do it, which says nothing of the photo. */
+  readonly know: (photo: Pixels, print: string, signal: AbortSignal) => Promise<SeenCut>;
   readonly close: () => void;
 }
 /** So long the app waits for SAM; and so long nobody asks it again after it came to that. */
 const NO_ANSWER_MS = 80_000, RESTS_MS = 300_000;
-/** On a full Mac SAM answers nothing, and each photo of a set would wait a minute and a half to learn that. `missed`: questions that got no answer for it. */
-export function whileItAnswers(sam: SamFinder, noAnswerMs = NO_ANSWER_MS): SamFinder & { readonly missed: () => number } {
+/** On a full Mac SAM answers nothing, and each photo of a set would wait a minute and a half to learn that. `missed`: questions that got no answer for it. `rests`: it is not asked just now. */
+export function whileItAnswers(sam: SamFinder, noAnswerMs = NO_ANSWER_MS): SamFinder & { readonly missed: () => number; readonly rests: () => boolean } {
   let restsTo = 0, missed = 0, line: Promise<unknown> = Promise.resolve();
   // One question after the other, as SAM takes them: so those that wait hear in time that there is no answer to be had.
   const ask = <T>(work: () => Promise<T | null>): Promise<T | null> => {
@@ -58,7 +60,7 @@ export function whileItAnswers(sam: SamFinder, noAnswerMs = NO_ANSWER_MS): SamFi
     line = mine.catch(() => undefined);
     return mine;
   };
-  return { byName: (...given) => ask(() => sam.byName(...given)), inBox: (...given) => ask(() => sam.inBox(...given)), missed: () => missed };
+  return { byName: (...given) => ask(() => sam.byName(...given)), inBox: (...given) => ask(() => sam.inBox(...given)), missed: () => missed, rests: () => performance.now() < restsTo };
 }
 /** From so many cores on two of the app's rows of processes stand side by side: each of them holds back for a window that is not here. */
 const CORES_FOR_TWO = 24;
@@ -68,19 +70,20 @@ export function setHands(folder: string, sam: SamFinder | null = null): SetHands
   let rows: readonly KnowAside[] = [], desk = '', next = 0;
   const begin = (): void => { if (!rows.length) rows = Array.from({ length: availableParallelism() >= CORES_FOR_TWO ? 2 : 1 }, () => knowAside(folder, finder)); if (!desk) desk = mkdtempSync(join(tmpdir(), 'py-desk-set-')); mkdirSync(folder, { recursive: true }); };
   const cutOne: SetHands['know'] = async (photo, print, signal) => {
-    // SAM cuts better, so what was cut before it was on this Mac is not given out for its work.
-    const path = join(folder, `${MADE_BY}-${print}${sam ? '-sam' : ''}.cut`);
-    if (existsSync(path)) try { return deserialize(readFileSync(path)) as KeptCut; } catch { /* It is not whole, so it is made anew. */ }
+    // SAM cuts better, so what was cut without it lies under a name of its own, and is given out only where SAM is not there or does not answer.
+    const pathOf = (isSeen: boolean): string => join(folder, `${MADE_BY}-${print}${isSeen ? '-sam' : ''}.cut`), kept = (isSeen: boolean): KeptCut | null => { try { return deserialize(readFileSync(pathOf(isSeen))) as KeptCut; } catch { return null; } };
+    const seen = finder && kept(true), alone = seen || (finder && !finder.rests()) ? null : kept(false);
+    if (seen) return { ...seen, isSeenTwice: true };
+    if (alone) return { ...alone, isPassing: finder !== null };
     begin();
     // The processes read a photo from its file.
     const file = join(desk, `${next}.tif`), aside = rows[next % rows.length]!;
     next += 1;
     writeFileSync(file, encodeTiff({ width: photo.width, height: photo.height, data: new Uint8Array(photo.data.buffer, photo.data.byteOffset, photo.data.byteLength) }, { compression: 'none' }));
     try {
-      const missed = finder?.missed(), made = await aside.know(file, { name: print, print, how: {} }, signal), part = `${path}.${process.pid}.part`;
-      if (missed !== finder?.missed() && (made.facts.doubt || made.facts.not)) return { ...made, isPassing: true };
+      const missed = finder?.missed(), made = await aside.know(file, { name: print, print, how: {} }, signal), isSeen = finder !== null && missed === finder.missed(), path = pathOf(isSeen), part = `${path}.${process.pid}.part`;
       writeFileSync(part, serialize(made)); renameSync(part, path);
-      return made;
+      return { ...made, isSeenTwice: isSeen, isPassing: finder !== null && !isSeen };
     } finally { rmSync(file, { force: true }); }
   };
   return {
@@ -96,6 +99,7 @@ type Size = Parameters<NamedTool>[1][number];
 interface Row {
   readonly width: number; readonly height: number; readonly box: Place | null; readonly fills: number | null; readonly foot: number | null; readonly ground: string | null; readonly shadow: number | null;
   readonly light: number; readonly sharp: number; readonly kind: PhotoFacts['kind']; readonly colors: PhotoFacts['colors']; readonly why: string; readonly isCutOff: boolean; readonly doubt: string;
+  /** The cut-out was looked at by a second finder; and what to say of a doubt where that one had no time. */ readonly isSeenTwice: boolean; readonly later: string;
   /** What each channel is multiplied by for a neutral light, as bright as that of the others. */ readonly even: readonly number[];
   readonly facts: SetFacts | null; /** 32 by 32, to know the same photo again. */ readonly copy: string;
 }
@@ -108,23 +112,18 @@ function onWhite({ data, height, width }: Pixels): Pixels {
   return { width, height, data: out };
 }
 /** What is known of the thing in a photo: by the cut that was made here, or by a mask that somebody has already. */
-interface Known { readonly cover: Uint8Array; readonly facts: SetFacts | null; readonly light: readonly number[]; readonly why: string; readonly isCutOff: boolean; readonly doubt: string }
-function knownOf(photo: Pixels, kept: KeptCut): Known {
-  const { cover, facts: { doubt = '', facts, isMostLost, not, sides }, light } = unpackCut(photo, kept);
-  return { cover, facts, light, why: not ? whyNot(not, sides) : '', isCutOff: not === 'cut', doubt: isMostLost ? 'most of the thing may be missing in its cut-out' : doubt };
-}
+interface Known { readonly cover: Uint8Array; readonly facts: SetFacts | null; readonly light: readonly number[]; readonly why: string; readonly isCutOff: boolean; readonly doubt: string; readonly isSeenTwice: boolean; readonly later: string }
 const LATER = 'This Mac was too busy for a second look at it, so the same call may do better later.';
-/** What is in doubt or refused for want of that second look says so. */
-function saidLater(known: Known): Known {
-  const more = (text: string): string => (text ? `${text}${text.endsWith('.') ? '' : '.'} ${LATER}` : '');
-  return { ...known, why: more(known.why), doubt: known.why ? known.doubt : more(known.doubt) };
+function knownOf(photo: Pixels, kept: SeenCut): Known {
+  const { cover, facts: { doubt = '', facts, isMostLost, not, sides }, light } = unpackCut(photo, kept);
+  return { cover, facts, light, why: not ? whyNot(not, sides) : '', isCutOff: not === 'cut', doubt: isMostLost ? 'most of the thing may be missing in its cut-out' : doubt, isSeenTwice: kept.isSeenTwice === true, later: kept.isPassing ? LATER : '' };
 }
-const unknown = ({ height, width }: Pixels, why: string): Known => ({ cover: new Uint8Array(width * height), facts: null, light: [1, 1, 1], why, isCutOff: false, doubt: '' });
-function rowOf(photo: Pixels, { cover, doubt, facts, isCutOff, light, why }: Known): Row {
+const unknown = ({ height, width }: Pixels, why: string): Known => ({ cover: new Uint8Array(width * height), facts: null, light: [1, 1, 1], why, isCutOff: false, doubt: '', isSeenTwice: false, later: '' });
+function rowOf(photo: Pixels, { cover, doubt, facts, isCutOff, isSeenTwice, later, light, why }: Known): Row {
   const { height, width } = photo, shown = bringsItsCut(photo) ? onWhite(photo) : photo, gist = gistOf('', shown, (small) => coverAt({ width, height, alpha: cover }, small)), { brightness, colors, ground, kind, sharpness } = factsOfGist(gist, rimMiddle(shown), 'own'), box = facts?.box;
   return {
     width, height, box: box ? [Math.round(box.left * width), Math.round(box.top * height), Math.round(box.right * width), Math.round(box.bottom * height)] : null, fills: facts?.size ?? null, foot: facts?.foot ?? null,
-    ground: facts ? colorText(facts.ground) : ground, shadow: facts?.shadow.strength ?? null, light: brightness, sharp: sharpness, kind, colors, why, isCutOff, doubt, even: light, facts, copy: Buffer.from(gist.copy.data).toString('base64'),
+    ground: facts ? colorText(facts.ground) : ground, shadow: facts?.shadow.strength ?? null, light: brightness, sharp: sharpness, kind, colors, why, isCutOff, doubt, isSeenTwice, later, even: light, facts, copy: Buffer.from(gist.copy.data).toString('base64'),
   };
 }
 const photosTool = ({ know }: SetHands): NamedTool => (args, photos) => (Object.keys(args).length || !photos.length ? null : {
@@ -134,9 +133,9 @@ const photosTool = ({ know }: SetHands): NamedTool => (args, photos) => (Object.
     const known = await Promise.all(all.map(async (one): Promise<Known> => {
       const photo = asPixels(one);
       try {
-        const kept = await know(photo, pictureDigest(one.width, one.height, new Uint8Array(one.data.buffer, one.data.byteOffset, one.data.byteLength)), signal), known = knownOf(photo, kept);
+        const kept = await know(photo, pictureDigest(one.width, one.height, new Uint8Array(one.data.buffer, one.data.byteOffset, one.data.byteLength)), signal);
         isPassing ||= kept.isPassing === true;
-        return kept.isPassing ? saidLater(known) : known;
+        return knownOf(photo, kept);
       } catch (error) {
         signal.throwIfAborted();
         isPassing = true;

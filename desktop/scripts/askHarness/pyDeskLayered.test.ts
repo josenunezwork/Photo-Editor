@@ -1,7 +1,8 @@
 /** What cg.layered, cg.variants and the words of cg.fit make of a small card, with the app's own box behind them, which starts Electron. */
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { readPsd, writePsdUint8Array, type Layer } from 'ag-psd';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { canTestDesk } from '../pydesk/lockedPython';
@@ -30,7 +31,21 @@ page.add(cg.text('Speckled mug', 30, '#2b2622', font='Georgia'), 'Title', at=(30
 page.save('card.psd')
 def read(name): return {one.name: one for one in PSDImage.open(name).descendants()}
 def alike(one, two): return one.bbox == two.bbox and one.visible == two.visible and all(a.data == b.data for a, b in zip(one._channels, two._channels))
+def refused(work):
+    try: work()
+    except cg.WrongCall as error: return str(error)
 `;
+
+const LOGO = '20953ddb-9391-11ec-b4f1-c15674f50bc4';
+/** The small card with what only Photoshop makes: a layer that the app cannot draw, a smart object that holds a layered file, and the file in the kind for large ones. */
+function asPhotoshopHasIt(card: Buffer): Readonly<Record<string, Uint8Array>> {
+  const given = readPsd(card, { useImageData: true, skipThumbnail: true }), layers = given.children!, red = { width: 36, height: 44, data: Uint8ClampedArray.from({ length: 36 * 44 * 4 }, (_, at) => [200, 60, 50, 255][at % 4]!) };
+  const tint: Layer = { name: 'Tint', adjustment: { type: 'hue/saturation', master: { a: 0, b: 0, c: 0, d: 0, hue: 40, saturation: 10, lightness: 0 } } };
+  const logo: Layer = { name: 'Logo', left: 20, top: 20, imageData: red, placedLayer: { id: LOGO, type: 'raster', transform: [20, 20, 56, 20, 56, 64, 20, 64], width: 360, height: 440, resolution: { units: 'Density', value: 72 } } };
+  const inner = writePsdUint8Array({ width: 360, height: 440, children: [{ name: 'in', left: 0, top: 0, imageData: { width: 360, height: 440, data: new Uint8ClampedArray(360 * 440 * 4).map((_, at) => red.data[at % 4]!) } }] }, { noBackground: true });
+  const withMore = (...more: readonly Layer[]): Uint8Array => writePsdUint8Array({ ...given, children: [...layers, ...more], linkedFiles: [{ id: LOGO, name: 'logo.psd', type: '8BPS', creator: '8BIM', data: inner }] }, { noBackground: true });
+  return { 'tint.psd': withMore(tint), 'smart.psd': withMore(logo), 'large.psb': writePsdUint8Array(given, { noBackground: true, psb: true }) };
+}
 
 describe.runIf(canTestDesk())('a layered file that is there', () => {
   let at = '', desk: PyDesk;
@@ -44,6 +59,7 @@ describe.runIf(canTestDesk())('a layered file that is there', () => {
       tools: { name: 'cards', find: no, cutout: no, more: { ...moreTools(letters), ...setTools({ know: knowBy(standsOut), close: () => undefined }, rounds), ...layeredTools(boxes, rounds) }, close: () => { letters.close(); boxes.close(); } },
     });
     await run(BEGIN);
+    for (const [name, bytes] of Object.entries(asPhotoshopHasIt(readFileSync(join(at, 'work', 'card.psd'))))) writeFileSync(join(at, 'given', name), bytes);
   }, 60_000);
   afterAll(async () => { await desk.close(); rmSync(at, { recursive: true, force: true }); });
 
@@ -97,13 +113,76 @@ say(many=len(made), wrong=wrong, left=[(one.name, one.why) for one in made.left]
 
   it('hands all of them over with what was left out, tells of words that can hardly be read, and lays a card out in another size', async () => {
     const { finished, stepsEnd } = await desk.run(`
-some = cg.variants(page, [{'Title': 'Dark', 'Ground': '#302a26'}, {'Title': 'Light'}, {'Title': 'None', 'Photo': 'none.jpg'}], name='{Title}', sizes=['360x440', '440x360'])
+some = cg.variants(page, [{'Title': 'Dark', 'Ground': '#302a26', 'Photo': 'mug.png'}, {'Title': 'Light', 'Photo': 'mug.png'}, {'Title': 'None', 'Photo': 'none.jpg'}], name='{Title}', sizes=['360x440', '440x360'])
 assert [one.img.shape[:2] for one in some] == [(440, 360), (360, 440)] * 2, [one.img.shape for one in some]
 assert [bool(one.doubt) for one in some] == [True, True, False, False], [one.doubt for one in some]
 cg.finish(some, 'Two cards.')`);
     expect(finished?.files.slice(0, 8)).toEqual(['Dark-360x440', 'Dark-440x360', 'Light-360x440', 'Light-440x360'].flatMap((name) => [`${name}.psd`, `${name}.jpg`]));
-    expect(finished?.note).toMatch(/^Two cards\. Left out: .*None-360x440: .*none\.jpg.*; None-440x360: /u);
+    expect(finished?.note).toMatch(/^Two cards\. .*Left out: .*None-360x440: .*none\.jpg.*; None-440x360: /u);
     expect(stepsEnd.map(({ certain, tool, went }) => [tool, went, certain]).at(-1)).toEqual(['variants', 'unknown', false]);
+  });
+
+  it('tells the person and the program of a price that went nowhere, and no more once it has its place', async () => {
+    const cards = (put: string) => desk.run(`
+rows = [{'sku': 'A-1', 'Title': 'Clay bowl', 'Retail': '31.50', 'Stock': '4'}, {'sku': 'A-2', 'Title': 'Blue mug', 'Retail': '18.00', 'Stock': '9'}]
+made = cg.variants('card.psd', rows, files='psd'${put})
+print([read(one.files[0])['Price'].text for one in made])
+cg.finish(made, 'Two cards.')`), first = await cards(''), last = (all: CellResult): unknown => all.stepsEnd.map(({ certain, tool, went, why }) => [tool, went, certain, why]).at(-1);
+    expect(first.printed).toContain("['$24', '$24']");
+    expect(first.finished?.note).toMatch(/^Two cards\..* “Price” says “\$24” on all of them, as in card\.psd\. In the list “Retail” may belong there, and went nowhere\. Not used from the list: “Stock”\. The same on all of them, as in card\.psd: “Badge” \(“New”\)\./u);
+    expect(last(first)).toEqual(['variants', 'on', true, expect.stringContaining('put={"Price": lambda row: "$" + row["Retail"]}')]);
+    const second = await cards(`, put={"Price": lambda row: "$" + row["Retail"]}`);
+    expect(second.printed).toContain("['$31.50', '$18.00']");
+    expect(second.finished?.note).not.toMatch(/“Price” says|Retail/u);
+    const standing = ({ stepsEnd }: CellResult): readonly string[] => stepsEnd.filter(({ tool, went }) => tool === 'variants' && went !== 'gone').map(({ why }) => why.slice(0, 20));
+    expect(standing(second)).toEqual(standing(first).slice(0, -1));
+    // A list without the sign, and a layer that is to stay.
+    expect((await cards(`, put={"Price": "Retail"}`)).finished?.note).toContain('“Price” has no “$”, for the list has none.');
+    expect(standing(await cards(`, put={"Price": None}`))).toEqual(standing(second));
+  });
+
+  it('cuts no price at its comma, names a row that nobody can read, and tells where a row says nothing of a layer', async () => {
+    const said = await facts<{ prices: Record<string, string>; left: string[][]; stays: string[] }>(`
+with open('comma.csv', 'w') as file: file.write('sku,Title,Price\\nC-1,Clay bowl,1,299\\nC-2,Blue mug,899\\nC-3,Vase, tall,$30\\nC-4,Oak plate,2,450.00\\n')
+made = cg.variants('card.psd', 'comma.csv', files='psd')
+some = cg.variants('card.psd', [{'Title': 'One', 'Price': '$5'}, {'Title': 'Two'}], files='psd')
+say(prices={one.name: read(one.files[0])['Price'].text for one in made}, left=[(one.name, one.why) for one in made.left], stays=[one.doubt for one in some])`);
+    expect(said.prices).toEqual({ 'C-1': '1,299', 'C-2': '899', 'C-4': '2,450.00' });
+    expect(said.left).toEqual([['C-3', expect.stringContaining('“Vase”, “tall”, “$30”')]]);
+    expect(said.stays).toEqual(['', expect.stringContaining('“Price” says “$24” there, as in card.psd')]);
+  });
+
+  it('hands over no picture with the old words of a card that it cannot draw, and makes its layered files all the same', async () => {
+    const said = await facts<{ text: string; same: boolean[]; told: string[]; inside: number[][]; made: string[][]; left: string[][]; pictures: string }>(`
+from PIL import Image
+def inside(name): return sorted({*np.unique(np.array(Image.open(name))).tolist()})
+card = cg.layered('tint.psd').set({'Price': '$99'})
+was, now = read('../given/tint.psd'), read(card.save('new.psd'))
+made = cg.variants('tint.psd', [{'sku': 'T-1', 'Title': 'Clay bowl', 'Price': '$5', 'Photo': 'bowl.png'}, {'sku': 'T-2', 'Title': 'Blue mug', 'Price': ''}, {'sku': 'T-3', 'Title': 'x', 'Photo': 'none.jpg'}], files='psd')
+say(text=now['Price'].text, same=[alike(was[name], now[name]) for name in was if name != 'Price'], told=[refused(lambda: card.img), refused(lambda: cg.open('new.psd'))], inside=[inside('new.psd'), inside(made[0].files[0])],
+    made=[[read(one.files[0])['Title'].text, *[layer.name for layer in PSDImage.open(one.files[0]).descendants() if not layer.visible]] for one in made], left=[(one.name, one.why) for one in made.left], pictures=refused(lambda: cg.variants('tint.psd', [{'Title': 'x'}])))`);
+    expect([said.text, said.same.every(Boolean), said.inside]).toEqual(['$99', true, [[255], [255]]]);
+    expect(said.told).toEqual([expect.stringMatching(/cannot draw it: “Tint”.*\.img is not there/u), expect.stringContaining('no finished picture')]);
+    expect(said.made).toEqual([['Clay bowl'], ['Blue mug', 'Price']]);
+    expect(said.left).toEqual([['T-3', expect.stringContaining('none.jpg')]]);
+    expect(said.pictures).toMatch(/cannot draw this card.*“Tint”.*files="psd"/u);
+    const { finished } = await desk.run("cg.finish(card, 'It costs $99 now.')");
+    expect(finished?.files.filter((name) => !name.endsWith('.psd'))).toEqual([]);
+    expect(finished?.note).toMatch(/^It costs \$99 now\..* There is no finished picture of tint\.psd as it is now, for the app cannot draw it: “Tint”/u);
+  });
+
+  it('puts a picture into a smart object that holds a layered file, and opens the larger kind of file, and one without a ground, with its own colors', async () => {
+    const said = await facts<{ place: number[]; color: number[]; large: number[][]; files: string[]; clear: number[][] }>(`
+page = cg.doc(200, 120); page.add(np.full((60, 100, 4), (200, 60, 50, 128), np.uint8), 'Plate', at=(50, 30)); page.add(cg.text('$24', 30, '#102030'), 'Price', at=(60, 40)); page.save('clear.psd')
+half = cg.variants('clear.psd', [{'Price': '$5'}], name=['half'], files=('psd', 'png'))[0]
+card = cg.layered('smart.psd').set({'Logo': 'bowl.png'})
+made, large = card.find('Logo'), cg.variants('large.psb', [{'Title': 'Clay bowl'}], name=['large one'])[0]
+say(place=made.place, color=made.img[8:36, 8:28, :3].mean((0, 1)).tolist(), large=[large.img.shape[:2], cg.open(large.files[1]).shape[:2], cg.layered('large.psb').img.shape[:2]], files=large.files, clear=[one[35, 60].tolist() for one in (cg.open('clear.psd'), half.img, cg.open(half.files[1]))])`);
+    expect(said.place).toEqual([20, 20, 56, 64]);
+    expect(said.color[1]!).toBeGreaterThan(70);
+    expect(said.large).toEqual([[440, 360], [440, 360], [440, 360]]);
+    expect(said.files).toEqual(['large one.psb', 'large one.jpg']);
+    for (const [red, green, blue, cover] of said.clear) expect(Math.max(Math.abs(red! - 200), Math.abs(green! - 60), Math.abs(blue! - 50), Math.abs(cover! - 128))).toBeLessThanOrEqual(4);
   });
 
   it('sets words as large as a place holds, in the lines that suit them, and refuses what has no room', async () => {

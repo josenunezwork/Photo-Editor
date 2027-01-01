@@ -128,7 +128,9 @@ class Photo:
         made = cutout(self.img, mask=self.mask())
         doubt = self._row and (self._row['why'] or self._row['doubt'])
         if doubt:
-            made.sure, made.why = False, ' '.join(filter(None, [f'{doubt.rstrip(".")}.', made.why]))
+            made.ok, made.sure, made.why = False, False, ' '.join(filter(None, [f'{doubt.rstrip(".")}.', made.why]))
+            print(f'{self.name}: look at its cut-out: {doubt.rstrip(".")}.')
+            selfcheck.tell('cutout', [selfcheck.Doubt('parts', doubt, self.box, {}, False)], self.img, made)
         return made
 
 
@@ -151,24 +153,33 @@ def listed(some):
 
 
 class Account:
-    """What one call made, what it left out, and what is to be looked at in the rest. It lies among the steps of the desk (selfcheck.py), so that it is
-    forgotten together with its cell. A program that is written in one go sees no line that is printed here."""
+    """What one call made, what it left out, what is to be looked at in the rest or is surely wrong there, and what the person hears of it. It lies among the steps
+    of the desk (selfcheck.py), so that it is forgotten together with its cell. A program that is written in one go sees no line that is printed here."""
 
-    def __init__(self, tool, made, looks):
-        self.tool, self.line, self.made, self.left, self.looks = tool, selfcheck._line(), [one.name for one in made], list(made.left), looks
+    def __init__(self, tool, made, looks, says=(), faults=()):
+        self.tool, self.line, self.made, self.left, self.looks, self.says, self.faults = tool, selfcheck._line(), [one.name for one in made], list(made.left), looks, says, faults
 
     def went(self, results):
         # What was left out is in the note of cg.finish.
-        return 'unknown' if self.looks else 'gone', 0
+        return 'gone' if not (self.faults or self.looks) or self not in standing() else 'on' if self.faults else 'unknown', 0
 
     def told(self):
         # Without a sentence the desk takes it for no fault.
-        return {'tool': self.tool, 'line': self.line, 'check': 'look', 'why': f'{listed(self.looks)}.', 'at': None, 'numbers': {}, 'certain': False} if self.looks else {}
+        said = [one.rstrip('.') for one in (*self.faults, *self.looks)]
+        return {'tool': self.tool, 'line': self.line, 'check': 'look', 'why': f'{listed(said)}.', 'at': None, 'numbers': {}, 'certain': bool(self.faults)} if said else {}
 
 
-def keep_account(tool, made, looks):
+def keep_account(tool, made, looks, says=(), faults=()):
     if link.desk is not None:
-        link.desk.steps.append((link.desk.cell, Account(tool, made, looks)))
+        link.desk.steps.append((link.desk.cell, Account(tool, made, looks, says, faults)))
+
+
+def standing():
+    """Of all calls the last for each name: what an earlier one said of it counts no more."""
+    if link.desk is None:
+        return []
+    last = {name: step for _, step in link.desk.steps if isinstance(step, Account) for name in (*step.made, *(one.name for one in step.left))}
+    return list(dict.fromkeys(last.values()))
 
 
 def left_out(names):
@@ -202,16 +213,20 @@ class Usual:
 
 
 def _looked_over(one):
-    """Nobody looks at each cut-out of a large set, so a part that seems to be left out is told; and where the app is in doubt about the cut, too, two looks that
-    know nothing of each other agree, and the photo is not taken. One that came on clear ground is as somebody wanted it."""
+    """Nobody looks at each cut-out of a large set. A photo of whose thing a part seems to be left out is not taken, unless a second finder saw the cut and the app
+    has no doubt about it either: then it is only told. One that came on clear ground is as somebody wanted it."""
     row = one._row
-    if row['why'] or not row['box']:
-        return
-    key = _print_of(one._path), hash(one._cover)
-    if key not in _lost:
-        _lost[key] = '' if one.img[..., 3].min() < 255 else ' '.join(part.why for part in selfcheck.doubts_of('parts', check.parts(one.img, one.mask())))
-    lost, own = _lost[key], row['doubt']
-    row['why' if lost and own else 'doubt'] = ' '.join(filter(None, [lost, own]))
+    lost, name = '', 'why' if row['why'] else 'doubt'
+    if row['box'] and not row['why']:
+        key = _print_of(one._path), hash(one._cover)
+        if key not in _lost:
+            _lost[key] = '' if one.img[..., 3].min() < 255 else ' '.join(part.why for part in selfcheck.doubts_of('parts', check.parts(one.img, one.mask())))
+        lost = _lost[key]
+        if lost and (row['doubt'] or not row['isSeenTwice']):
+            name = 'why'
+    said = [lost, row[name] or row['doubt']]
+    if any(said):
+        row[name] = ' '.join(f'{one.rstrip(".")}.' for one in [*said, row['later']] if one)
 
 
 def look_at(photos):

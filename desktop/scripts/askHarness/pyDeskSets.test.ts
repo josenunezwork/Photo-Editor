@@ -37,7 +37,8 @@ def stands(img, by=40):
 `;
 
 describe.runIf(canTestDesk())('a set of photos', () => {
-  const know = vi.fn<SetHands['know']>(knowBy(seenIn));
+  // By color alone the pale parts of the lamp and the shoe are lost; a second finder would have seen them.
+  const byColor = knowBy(seenIn), know = vi.fn<SetHands['know']>(async (...given) => ({ ...await byColor(...given), isSeenTwice: true }));
   let at = '', desk: PyDesk;
   const facts = async <T>(code: string): Promise<T> => { const { printed, why } = await desk.run(code); expect(why).toBeNull(); return JSON.parse(printed.trim().split('\n').at(-1)!) as T; };
   beforeAll(async () => {
@@ -71,28 +72,36 @@ say(body=np.flatnonzero(rows > 20)[-1] + 1, thread=np.flatnonzero(rows)[-1] + 1)
     expect(thread).toBeGreaterThan(198);
   });
 
-  it('tells where a part of the thing seems to be left out, and takes a better cut-out in its place', async () => {
-    const { lost, mended } = await facts<{ lost: string[]; mended: { doubt: string; foot: number } }>(`
+  it('leaves a photo of whose thing a part was lost, says where, and takes a better cut-out in its place', async () => {
+    know.mockImplementationOnce(byColor);
+    const { cut, lost, mended } = await facts<{ cut: unknown[]; lost: string[][]; mended: { doubt: string; foot: number } }>(`
 drawn = np.full((300, 300, 4), (214, 214, 214, 255), np.uint8); drawn[90:180, 60:240, :3] = (190, 40, 40); drawn[180:215, 60:240, :3] = (240, 240, 240)
 some = cg.photos({'shoe': drawn, 'product-mug': seven['product-mug']})
 how = dict(ground='#2f9e6e', size=(240, 240), fills=0.6, foot=0.8, shadow=0)
-lost = [one.doubt for one in cg.same(some, **how)]
+lost = [(one.name, one.why) for one in cg.same(some, **how).left]
+cut = some[0].cut
 whole = np.zeros((300, 300), np.float32); whole[90:215, 60:240] = 1
 some[0].img = cg.cutout(some[0].img, mask=whole)
 shoe = cg.same(some, **how)[0]
-say(lost=lost, mended=dict(doubt=shoe.doubt, foot=stands(shoe.img)['foot'], white=bool((shoe.img[170:190, 120, :3] > 230).all())))`);
-    expect(lost[0]).toMatch(/seems to be left out of the mask at the bottom at \(6\d, 18\d, 2[34]\d, 21\d\)/u);
-    expect(lost[1]).toBe('');
+say(cut=[cut.ok, cut.sure, cut.why[:25]], lost=lost, mended=dict(doubt=shoe.doubt, foot=stands(shoe.img)['foot'], white=bool((shoe.img[170:190, 120, :3] > 230).all())))`);
+    expect(lost).toEqual([['shoe', expect.stringMatching(/seems to be left out of the mask at the bottom at \(6\d, 18\d, 2[34]\d, 21\d\)/u)]]);
+    // Who takes the cut-out by itself hears of it as well.
+    expect(cut).toEqual([false, false, 'A part of the thing seems']);
     expect(mended).toEqual({ doubt: '', foot: 192, white: true });
-    // The app is in doubt about the cut as well.
-    know.mockImplementationOnce(async (...given) => { const kept = await knowBy(seenIn)(...given); return { ...kept, facts: { ...kept.facts, doubt: 'It may be ragged.' } }; });
-    const { left, trusted } = await facts<{ left: string[]; trusted: number }>(`
-some = cg.photos({'shoe': np.ascontiguousarray(drawn[:, 10:])})
-left = [one.why for one in cg.same(some, **how).left]
+  });
+
+  it('takes a cut-out that a second finder saw in spite of such a part, unless the app is in doubt about it, too, and believes whoever looked', async () => {
+    const said: unknown[] = [];
+    for (const [from, doubt, isPassing] of [[20, '', false], [21, 'It may be ragged.', false], [22, '', true]] as const) {
+      know.mockImplementationOnce(async (...given) => { const kept = await byColor(...given); return { ...kept, facts: { ...kept.facts, doubt }, isSeenTwice: !isPassing, isPassing }; });
+      said.push(await facts(`
+some = cg.photos({'shoe': np.ascontiguousarray(drawn[:, ${from.toString()}:])})
+look = cg.same(some, **how)
 some[0].img = some[0].cut
-say(left=left, trusted=len(cg.same(some, **how)))`);
-    expect(left).toEqual([expect.stringMatching(/seems to be left out.*It may be ragged/u)]);
-    expect(trusted).toBe(1);
+say(made=[one.doubt for one in look], left=[one.why for one in look.left], trusted=len(cg.same(some, **how)))`));
+    }
+    const part = 'A part of the thing seems to be left out', isSaid = (...all: readonly string[]): unknown => expect.stringMatching(new RegExp(all.join('.*'), 'u'));
+    expect(said).toEqual([{ made: [isSaid(part)], left: [], trusted: 1 }, { made: [], left: [isSaid(part, 'It may be ragged')], trusted: 1 }, { made: [], left: [isSaid(part, 'too busy for a second look')], trusted: 1 }]);
   });
 
   it('changes only what is named: on their own grounds the things come to one size and foot line, and the ground goes on where there is none', async () => {
@@ -108,14 +117,17 @@ say(made=[stands(one.img) for one in look], off=max(np.abs(one.img[2:16, 2:16, :
   });
 
   it('makes a dark photo as light as the others, and no good one darker', async () => {
-    const said = await facts<{ was: number; now: number; good: number }>(`
+    const said = await facts<{ was: number; now: number; good: number; bright: number }>(`
 dark = seven['product-mug'].copy(); dark[..., :3] = dark[..., :3] * 0.55
-look = {one.name: one.img[..., :3].astype(float) for one in cg.same({'dark': dark, **{name: seven[name] for name in ('product-mug', 'product-bowl', 'product-vase', 'product-lamp')}}, light=True)}
+bright = np.full((180, 144, 4), 255, np.uint8); bright[60:140, 40:100, :3] = (60, 90, 160)
+look = {one.name: one.img[..., :3].astype(float) for one in cg.same({'dark': dark, 'bright': bright, **{name: seven[name] for name in ('product-mug', 'product-bowl', 'product-vase', 'product-lamp')}}, light=True)}
 mug = seven['product-mug'][..., :3]
-say(was=mug.mean() - dark[..., :3].mean(), now=abs(look['product-mug'].mean() - look['dark'].mean()), good=min((look[name] - seven[name][..., :3]).mean() for name in ('product-mug', 'product-bowl', 'product-lamp')))`);
+say(was=mug.mean() - dark[..., :3].mean(), now=abs(look['product-mug'].mean() - look['dark'].mean()), good=min((look[name] - seven[name][..., :3]).mean() for name in ('product-mug', 'product-bowl', 'product-lamp')), bright=np.abs(look['bright'] - bright[..., :3]).max())`);
     expect(said.was).toBeGreaterThan(60);
     expect(said.now).toBeLessThan(12);
     expect(said.good).toBeGreaterThanOrEqual(0);
+    // Lighter than is usual among them: it stays so.
+    expect(said.bright).toBe(0);
   });
 
   it('knows what is usual, which photo stands apart and which is there twice', async () => {

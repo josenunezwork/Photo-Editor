@@ -2,6 +2,7 @@
 import io
 import os
 import re
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageCms, ImageOps
@@ -131,6 +132,18 @@ def _in_srgb(image):
         return image
 
 
+def finished_picture(data):
+    """The finished picture that lies in a layered file, in sRGB. None: the file itself says that its layers look otherwise now."""
+    version, channels, mode = (int.from_bytes(data[at:at + 2], 'big') for at in (4, 12, 24))
+    if version == 2 or mode == 3 and channels > 3:
+        # PIL opens only the smaller kind of these files, and leaves the white in what is half clear: Photoshop mixes it in there.
+        from psd_tools import PSDImage
+        file = PSDImage.open(io.BytesIO(data))
+        return of_pil(file.topil()) if file.has_preview() else None
+    with Image.open(io.BytesIO(data)) as image:
+        return None if any(number == 1057 and own[4:5] == b'\0' for number, _, own in image.resources) else of_pil(_in_srgb(image))
+
+
 @told
 def open(name):
     """cg.open("mug.jpg") -> the picture as a numpy array (height, width, 4), RGBA, uint8.
@@ -140,6 +153,11 @@ def open(name):
     path = next((path for path in (name, os.path.join(GIVEN, name)) if os.path.isfile(path)), None)
     if not path:
         raise WrongCall(f'there is no file {name!r}. Files here: {", ".join(names_here()) or "none"}.')
+    if path.lower().endswith(('.psd', '.psb')):
+        img = finished_picture(Path(path).read_bytes())
+        if img is None:
+            raise WrongCall(f'{name} holds no finished picture of its layers as they are now. cg.layered({name!r}) opens its layers.')
+        return img
     with Image.open(path) as image:
         return of_pil(image if image.mode.startswith('I;16') else _in_srgb(ImageOps.exif_transpose(image)))
 

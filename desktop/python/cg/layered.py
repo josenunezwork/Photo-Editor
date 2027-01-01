@@ -11,10 +11,10 @@ from PIL import Image
 from .asked import color_of, spot
 from .layers import Doc
 from .layout import in_it
-from .pictures import ENDINGS, GIVEN, _in_srgb, names_here, picture, said_shape, save
+from .pictures import ENDINGS, GIVEN, finished_picture, names_here, picture, said_shape, save
 from .rounds import asked_in_rounds
 from .seeing import NothingFound
-from .sets import look_at, photo_of, standing_free
+from .sets import Named, Several, keep_account, look_at, photo_of, standing, standing_free
 from .told import WrongCall, told
 
 ACROSS, MOST_FILE, IS_LAYERED = 1024, 480 * 1024 * 1024, re.compile(r'\.ps[db]$', re.I)
@@ -33,12 +33,6 @@ def pictures_strip(some):
     """Pictures of any size as one, for a call has room for only a few; with the name and size of each."""
     whole = np.concatenate([picture(img).reshape(-1, 4) for _, img in some])
     return [{'name': name, 'width': img.shape[1], 'height': img.shape[0]} for name, img in some], np.pad(whole, ((0, -len(whole) % ACROSS), (0, 0))).reshape(-1, ACROSS, 4)
-
-
-def finished_picture(data):
-    """The finished picture that lies in a layered file, in sRGB."""
-    with Image.open(io.BytesIO(data)) as image:
-        return np.array(_in_srgb(image).convert('RGBA'))
 
 
 @dataclass(frozen=True)
@@ -111,11 +105,11 @@ class Layered:
         # Its bytes are never changed, only exchanged.
         memo[id(self)] = made = object.__new__(Layered)
         made.name, made._data, made._saved = self.name, self._data, self._saved
-        made._take({'width': self.width, 'height': self.height, 'layers': self._told})
+        made._take({'width': self.width, 'height': self.height, 'layers': self._told, 'undrawn': self._undrawn})
         return made
 
     def _take(self, value):
-        self.width, self.height, self._told = value['width'], value['height'], value['layers']
+        self.width, self.height, self._told, self._undrawn = value['width'], value['height'], value['layers'], value['undrawn']
         self.layers = [LayerSeen(**{**one, 'place': tuple(one['place'])}, _of=self, _n=n) for n, one in enumerate(self._told)]
         for note in value.get('notes', []):
             print(f'{self.name}: {_said(note)}')
@@ -169,11 +163,17 @@ class Layered:
     def _change(self, value, moves, pictures):
         """All or nothing: a refusal leaves the file in memory as it was."""
         facts, strip = pictures_strip(pictures) if pictures else ([], None)
-        was = {one.name: one.hidden for one in self.layers}
+        was, was_undrawn = {one.name: one.hidden for one in self.layers}, self._undrawn
         value, (data,) = asked_or_refused('layered_set', {'bytes': len(self._data), 'set': value, 'moves': moves, 'pictures': facts}, [as_strip(self._data), *([] if strip is None else [strip])])
         self._data = bytes(data)
         self._take(value)
+        if self._undrawn and self._undrawn != was_undrawn:
+            print(self._not_drawn())
         return was
+
+    def _not_drawn(self):
+        """For the person as well. The old picture would show the old words, so nobody gets that."""
+        return f'There is no finished picture of {self.name} as it is now, for the app cannot draw it: {self._undrawn}. What was set is in the layers, and Photoshop draws them when it opens the file.'
 
     @_of_file
     def set(self, values):
@@ -222,6 +222,8 @@ class Layered:
     @property
     def img(self):
         """The finished picture as it is now."""
+        if self._undrawn:
+            raise WrongCall(f'{self._not_drawn()} So .img is not there, and cg.finish(card, note) hands over the layered file alone.')
         return finished_picture(self._data)
 
     @_of_file
@@ -232,12 +234,14 @@ class Layered:
             raise WrongCall(f'a plain name that ends in {ending}, such as "result{ending}", not {name!r}.')
         lay_file(name, self._data)
         self._saved = name, self._data
+        if self._undrawn or any(name in one.made for one in standing()):
+            keep_account('layered', Several([Named(name, '')]), [], [self._not_drawn()] if self._undrawn else [])
         return name
 
     def files(self):
-        """For cg.finish, which asks for them: the file as it is now, saved under its own name where it was not saved since its last change, and its picture beside it."""
+        """For cg.finish, which asks for them: the file as it is now, saved under its own name where it was not saved since its last change, and beside it its picture, if it has one."""
         name = self._saved[0] if self._saved[1] is self._data else self.save(self.name)
-        return [name, save(self.img, f'{os.path.splitext(name)[0]}.png')]
+        return [name] if self._undrawn else [name, save(self.img, f'{os.path.splitext(name)[0]}.png')]
 
 
 def lay_file(name, data):
