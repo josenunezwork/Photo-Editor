@@ -27,6 +27,8 @@ export interface Asker {
   readonly cost: () => string;
   /** The same in dollars: at most that much. */
   readonly usd: () => number;
+  /** Of a plan: what its answers would have cost by key, as the command counts it. */
+  readonly planUsd?: () => number;
 }
 
 const ASK_MS = 240_000, MODELS = { small: 'claude-haiku-5-5', large: 'claude-sonnet-5-6' } as const satisfies Record<string, KeyModel>;
@@ -56,16 +58,16 @@ export type WriterEffort = 'low' | 'medium';
 /** The signed-in `claude` command. `desk`: a folder of this run alone. */
 export function planAsker(desk: string, effort: WriterEffort = 'low'): Asker {
   const by = (how: WriterEffort): ChainPorts['ask'] => askClaude({ asker: null, env: {}, desk: join(desk, how), effort: how, purse: new Purse(join(desk, 'none.jsonl'), { claude: 0, pictures: 0 }) }), sends = { small: by('low'), large: by(effort), lead: by(effort) };
-  let hasAnswered = false;
+  let hasAnswered = false, planUsd = 0;
   const { ask, fail, trouble } = kept(async (one, signal) => {
     const late = AbortSignal.timeout(ASK_MS), model = one.model === 'lead' ? LEAD : modelOf(one.model);
-    try { const { ms, text } = await sends[one.model](one, AbortSignal.any([signal, late])); hasAnswered = true; return { text, ms, usd: 0, by: one.model }; } catch (error) {
+    try { const { ms, text, usd } = await sends[one.model](one, AbortSignal.any([signal, late])); hasAnswered = true; planUsd += usd; return { text, ms, usd: 0, by: one.model }; } catch (error) {
       if (signal.aborted) throw error;
       fail(late.aborted ? 'timeout' : planTrouble(error, model));
       throw error instanceof NoAnswer ? error : new NoAnswer('The claude command gave no answer.');
     }
   });
-  return { ask, trouble, asks: asksAtOnce(totalmem()), cost: () => (hasAnswered ? 'It used your Claude plan and cost no money.' : 'It cost no money.'), usd: () => 0 };
+  return { ask, trouble, asks: asksAtOnce(totalmem()), cost: () => (hasAnswered ? 'It used your Claude plan and cost no money.' : 'It cost no money.'), usd: () => 0, planUsd: () => planUsd };
 }
 function planTrouble(error: unknown, model: string): Trouble {
   const { code, heard } = error as { readonly code?: unknown; readonly heard?: unknown };

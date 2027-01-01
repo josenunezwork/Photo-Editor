@@ -29,7 +29,13 @@ export interface OneGoAsk {
   readonly env?: string;
   /** `look`: written again also for a doubt of the look at the end. Without a word it is so where the model that leads writes: most of its second tries were better, and those of the smaller one were not. */
   readonly redoFor?: 'code' | 'look';
+  /** What somebody made for this wish before and what was wrong with it: the writer sees it before the wish. */
+  readonly before?: readonly Said[];
+  /** Lower limits than the usual ones: how many crashes, and how many results, are written again. */
+  readonly most?: { readonly crashes: number; readonly redos: number };
 }
+/** Of the result that stands, for whoever goes on from it. `ownDoubts`: what its tools were not sure of. */
+export interface OneGoMade { readonly shown: readonly Said[]; readonly ownDoubts: readonly string[] }
 export interface OneGoEnd {
   /** `done`: nothing speaks against it. `in doubt`: there is a result, and `doubts` says what is not true of it. `refused`: there is none, and `note` says why. */
   readonly end: 'done' | 'in doubt' | 'refused';
@@ -105,7 +111,7 @@ const endOf = ({ files, note, ownDoubts }: Made, { findings, notSeen, unseen }: 
   const doubts = [...findings.map(({ why }) => why), ...ownDoubts, unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
   return { end: doubts.length ? 'in doubt' : 'done', files, note, doubts, question: null };
 };
-const placeSaid = ({ at, picture }: Finding, many: number): string => `${at ? `at (${at.join(', ')}) of the result` : 'in all of the result'}${many > 1 ? `, picture ${picture + 1}` : ''}`;
+export const placeSaid = ({ at, picture }: Finding, many: number): string => `${at ? `at (${at.join(', ')}) of the result` : 'in all of the result'}${many > 1 ? `, picture ${picture + 1}` : ''}`;
 /** All that a writer needs for one stage, and the code of no other. */
 function oneStageSaid(wish: string, program: readonly ProgramStage[], at: number, before: StageLeft['names']): string {
   const later = namesUsedLater(program, at);
@@ -118,7 +124,7 @@ function oneStageSaid(wish: string, program: readonly ProgramStage[], at: number
   ].join('\n\n');
 }
 
-export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep = () => undefined, photos, redoFor, signal, texts = [], tools, wish }: OneGoAsk): Promise<{ readonly end: OneGoEnd; readonly record: Readonly<GoRecord> }> {
+export async function goInOneGo({ ask: send, before: earlier = [], env, folder: asked, limits, most = { crashes: MOST_CRASHES, redos: MOST_REDOS }, onStep = () => undefined, photos, redoFor, signal, texts = [], tools, wish }: OneGoAsk): Promise<{ readonly end: OneGoEnd; readonly record: Readonly<GoRecord>; readonly made: OneGoMade | null }> {
   await mkdir(join(asked, 'tries'), { recursive: true });
   const folder = await realpath(asked), photoNames = photos.map((path) => basename(path)), own = env ? { env } : {};
   if ((await readdir(join(folder, 'tries'))).length) throw new Error('This folder holds a run already.');
@@ -170,7 +176,7 @@ export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep 
       if (result.goals) record.goals = result.goals;
       await save();
       if (trouble !== null) {
-        if (crashes >= MOST_CRASHES) throw new Refused(`The program did not run to its end. ${errorLine(trouble)}`);
+        if (crashes >= most.crashes) { record.program = program; throw new Refused(`The program did not run to its end. ${errorLine(trouble)}`); }
         crashes += 1;
         onStep(`Stage ${at + 1} stopped and is written again`);
         const printed = result.printed.trim() ? `It printed:\n${result.printed.slice(-1500)}\n\n` : '';
@@ -205,7 +211,7 @@ export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep 
   const go = async (eye: Awaited<ReturnType<typeof openResultEye>>): Promise<OneGoEnd> => {
     const words = await Promise.all(texts.map(async (path) => wordsOf(basename(path), await readFile(path, 'utf8'))));
     const given = eye.photos.flatMap(({ name, says, view }): Said[] => [`Given: ${name} (${says}):`, { jpeg: view }]);
-    first = [...given, [...words, `The wish:\n${wish}`].join('\n\n')];
+    first = [...given, ...earlier, [...words, `The wish:\n${wish}`].join('\n\n')];
     onStep('The program is written');
     const program = programIn(await write('program', first)) ?? programIn(await write('program', [...first, `${NO_BLOCK} Write the program as one whole block, shorter.`]));
     if (program === null) throw new Refused('No program came back.');
@@ -220,7 +226,7 @@ export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep 
     let standing = await held(best);
     judged = standing.judged;
     const inVain = new Set<number>(), seenCodes = new Set<string>();
-    for (let turn = 0; turn < MOST_REDOS; turn += 1) {
+    for (let turn = 0; turn < most.redos; turn += 1) {
       const at = worstStage(judged.findings, inVain);
       if (at === null) break;
       const older: Made = best, before: Judged = judged, findings = before.findings.filter((one) => one.stage === at && moves(one)).sort((a, b) => Number(byCode(b)) - Number(byCode(a)) || b.weight - a.weight), stage = older.program[at]!, left = older.stages[at]!.picture;
@@ -266,6 +272,6 @@ export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep 
     if (made) { record.program = made.program; record.goals = made.goals; }
     if (seen) { record.findings = seen.findings; record.facts = seen.facts; record.broken = seen.broken; }
     record.end = end;
-    return { end, record };
+    return { end, record, made: made && { shown: eye.wholeOf(made, []), ownDoubts: made.ownDoubts } };
   } finally { await save(); await desk.close(); }
 }
