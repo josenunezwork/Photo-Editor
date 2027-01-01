@@ -1,7 +1,7 @@
 # ADR draft (logotaken) — A held photo says where the doubt lies, and a flat shape over the edge holds it
 
 Status — draft, decided 2027-01-01 by the lead under the owner's order “Fix the false ‘looks like a logo’ hold on saved looks. Real logos must still be caught.”
-Amends the draft [logohold](draft-logohold.md) and [ADR 2162](2162-a-photo-is-asked-for-a-logo-when-its-folder-shares-none.md).
+Amends [ADR 2326](2326-adr-draft-logohold-the-finder-also-sees-labels-and-names.md) and [ADR 2162](2162-a-photo-is-asked-for-a-logo-when-its-folder-shares-none.md).
 
 ## Decision
 
