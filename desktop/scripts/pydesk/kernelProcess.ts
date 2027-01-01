@@ -108,8 +108,10 @@ function workClock(most: number, onOver: () => void): { readonly goOn: () => voi
 
 /** `folder`: the request's, with `work/.tmp` in it. `until`: with it the process ends, whatever it is at, and what waits for it ends too. */
 export async function startKernel(folder: string, env?: string, until?: AbortSignal): Promise<Kernel> {
+  const room = await roomAt(folder);
+  // After the wait: a stop that came during it would be heard by nobody.
   until?.throwIfAborted();
-  const room = await roomAt(folder), how = lockedPython(folder, env), child = spawn(how.command, how.args, { cwd: how.cwd, env: how.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const how = lockedPython(folder, env), child = spawn(how.command, how.args, { cwd: how.cwd, env: how.env, stdio: ['pipe', 'pipe', 'pipe'] });
   let isOver = false, beside = '', broken = '', hear: ((message: Message, blocks: readonly Block[]) => void) | null = null, leave: (() => void) | null = null;
   const gone = new Promise<void>((done) => {
     const end = (): void => { isOver = true; done(); leave?.(); };

@@ -27,7 +27,7 @@ describe.runIf(canTestDesk()).concurrent('the lock of the desk', { timeout: 60_0
     const at = mkdtempSync(join(tmpdir(), 'desk-open-')), cwd = join(at, 'request/work');
     try {
       mkdirSync(cwd, { recursive: true });
-      const { stdout } = await promisify(execFile)(join(deskEnv(), 'bin/python'), ['-B', '-c', `import sys; sys.path.insert(0, ${JSON.stringify(deskCode())})\nimport cg, cv2\n${FORBIDDEN}`], { cwd });
+      const { stdout } = await promisify(execFile)(join(deskEnv(), 'bin/python'), ['-B', '-c', `import sys; sys.path.insert(0, ${JSON.stringify(deskCode())})\nimport cg, numpy as np\n${FORBIDDEN}`], { cwd });
       const said = stdout.trim().split('\n');
       expect(said.filter((line) => !line.startsWith('THROUGH'))).toEqual([]);
       expect(said).toHaveLength(FORBIDDEN_THINGS);

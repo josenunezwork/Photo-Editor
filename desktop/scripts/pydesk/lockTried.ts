@@ -17,7 +17,7 @@ export function runOneCell({ args, command, cwd, env }: LockedPython, code: stri
       if (message.is === 'ready') ready = performance.now() - began;
       else if (message.is === 'printed') printed += String(message.text);
       else if (message.is === 'done') { ok = message.ok === true; why = typeof message.why === 'string' ? message.why : ''; over = performance.now() - began; }
-    });
+    }, () => 0);
     child.stdout.on('data', (piece: Buffer) => { try { read(piece); } catch { child.kill('SIGKILL'); } });
     child.stderr.setEncoding('utf8').on('data', (piece: string) => { why = (why + piece).slice(-2000); });
     child.on('error', ({ message }) => { why = message; });
@@ -29,6 +29,7 @@ export function runOneCell({ args, command, cwd, env }: LockedPython, code: stri
   });
 }
 
+/** It opens no signed file for writing: without the lock that succeeds, and then macOS ends every process that runs the file. */
 export const FORBIDDEN = `
 import ctypes, ownlock, os, socket, subprocess, sys
 def numbered(name):
@@ -52,8 +53,8 @@ tried('a second Python', lambda: os.fork() or os._exit(0))
 tried('who uses this Mac', lambda: os.listdir('/Users'))
 tried('a file outside', lambda: open(os.path.join(os.getcwd(), '../../outside.txt'), 'w'))
 tried('the code of cg', lambda: open(cg.__file__, 'ab'))
-tried('a library', lambda: open(cv2.__file__, 'ab'))
-tried('the program itself', lambda: open(sys.executable, 'ab'))
+tried('a library', lambda: open(np.__file__, 'ab'))
+tried('the Python itself', lambda: open(os.path.join(sys.prefix, 'desk-is-ready'), 'ab'))
 tried('the number of this Mac', ownlock.read_number_of_mac)
 tried('the name of this Mac', ownlock.read_name_of_mac)
 tried('the words of another process', ownlock.read_words_of_parent)
