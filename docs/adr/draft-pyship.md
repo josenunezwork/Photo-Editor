@@ -30,7 +30,7 @@ outer one holds with a gap that these tries find, the desk does not open; a gap 
 **scikit-image is gone**, 44 MB on the disk with what only it needs. `cg` never used it. Two saved programs did, for changes between RGB, Lab and HSV, which OpenCV does too, and not to the last digit: on sample photos
 a color comes back at most 0.5 to 0.64 of one step of 255 away, on random colors 1.3, and at most a quarter of a percent of the pixels of a sample change.
 
-**What was measured.** One Mac with 30 cores. The packaged app takes 642 MB on the disk, 421 without the Python and its code; as a ZIP 256 MB against 181, as a disk image 241. In an app whose signatures this Mac had never seen the Python was
+**What was measured.** One Mac with 30 cores. The packaged app takes 634 MB on the disk, about 415 without the Python and its code; as a ZIP 256 MB against 181, as a disk image 241. In an app whose signatures this Mac had never seen the Python was
 ready after 0.5 s and the first program done after 1.0 s; later 0.3 and 0.7 s. While the Mac was very busy the same took 11 and 13 s the first time. The quiet start took under 5 s in the background class. The app's check was whole in a folder with spaces,
 on a read-only disk image and after a move, and its seal was whole afterwards.
 

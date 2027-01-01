@@ -107,11 +107,11 @@ describe('desktop package plan', () => {
   });
 
   it('finds every file that names who built the app', () => {
-    const files = new Map([['a.app/clean.pyc', 'python/lib/os.py'], ['a.app/home.pyc', '\0x\0/Users/somebody/lib/os.py'], ['a.app/account.map', 'by somebody'], ['a.app/somebody.txt', '']]);
+    const files = new Map([['a.app/clean.pyc', 'python/lib/os.py'], ['a.app/home.pyc', '\0x\0/Volumes/Homes/somebody/lib/os.py'], ['a.app/account.map', 'by somebody'], ['a.app/somebody.txt', '']]);
     const naming = (account: string, home: string) => filesNaming([...files.keys()], { account, home }, (file: string) => Buffer.from(files.get(file)!));
-    expect(naming('somebody', '/Users/somebody')).toEqual(['a.app/home.pyc', 'a.app/account.map', 'a.app/somebody.txt']);
+    expect(naming('somebody', '/Volumes/Homes/somebody')).toEqual(['a.app/home.pyc', 'a.app/account.map', 'a.app/somebody.txt']);
     // A short name is an ordinary word, too.
-    expect(naming('lib', '/Users/lib')).toEqual([]);
+    expect(naming('lib', '/Volumes/Homes/lib')).toEqual([]);
   });
 
   it('names the smoke checks that failed', () => {
