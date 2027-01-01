@@ -22,6 +22,8 @@ export interface Finding {
   /** Of the results, from 0. */
   readonly picture: number;
   readonly at: Place | null;
+  /** Of the thing, 0 to 1, where a check counts it: so much is gone, or is wrong. The size of `at` says nothing of it. */
+  readonly share?: number;
   /** It says only that something changed which nobody asked for. A repair and what follows from the wish look like that, too, so it is told and moves nothing. */
   readonly isUnasked?: true;
   /** Of the program, from 0: the one to do again. Null where nothing tells. */
@@ -148,7 +150,7 @@ export async function openResultEye({ env, folder, photos: files, store, tools }
         sizes.push(size ? [Number(size[1]), Number(size[2])] : null);
         facts.push(...own.map((fact) => `result ${n + 1}: ${fact}`)); broken.push(...texts(said.broken));
         if (n < MOST_LOOKED_AT) looked.push(...texts(said.views).flatMap((title, k): Said[] => [`Finished picture ${n + 1}, ${title}:`, { jpeg: views[k]! }]));
-        for (const one of Array.isArray(said.findings) ? said.findings : []) if (isRecord(one)) byCode.push({ id: String(one.id), by: 'code', why: String(one.why), weight: 2, picture: n, at: isPlace(one.at) ? one.at : null, stage: null });
+        for (const one of Array.isArray(said.findings) ? said.findings : []) if (isRecord(one)) byCode.push({ id: String(one.id), by: 'code', why: String(one.why), weight: 2, picture: n, at: isPlace(one.at) ? one.at : null, stage: null, ...(typeof one.share === 'number' ? { share: one.share } : {}) });
       }
       for (const [n, file] of made.files.entries()) if (LAYERED.test(file)) byCode.push(...await wordsLost(wish, made, n));
       const notSeen = made.files.flatMap((file, n) => (n < MOST_LOOKED_AT && seen[n] ? [] : [file.split('/').at(-1)!]));
