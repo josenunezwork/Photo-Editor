@@ -253,13 +253,13 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
         {went !== null ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="status">{went}</p><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => onClose(true)} type="button">{COPY.okay}</button></div> : null}
         {isShown ? <>
           <div className="flex items-center gap-2">
-            <AskResultLine doubts={isSheet || open.length > 1 ? open.length : 0} words={did} />
+            <AskResultLine doubts={sure.waits === 0 && (isSheet || open.length > 1) ? open.length : 0} words={did} />
             {now.others > 0 ? <button className={BUTTON_SECONDARY} disabled={saving !== null} onClick={() => run.current?.agree(0)} type="button">{PROGRAM_BOX_COPY.doOthers(now.others)}</button> : null}
             {now.waits ? bringButton : null}
             {now.isUnfinished ? <button className={BUTTON_PRIMARY} data-ask-face-first="true" disabled={saving !== null} onClick={() => still(COPY.goOnWords)} type="button">{COPY.goOn}</button> : null}
             {beforeButton}
             <button aria-expanded={opens === 'say'} className={BUTTON_GHOST} onClick={toggle('say')} type="button">{COPY.sayMore}</button>
-            {isOnlySaid ? <button className={BUTTON_PRIMARY_LARGE} data-ask-face-first="true" onClick={() => onClose(false)} type="button">{COPY.okay}</button> : keepButton}
+            {isOnlySaid ? <button className={BUTTON_PRIMARY_LARGE} data-ask-face-first="true" onClick={() => onClose(false)} type="button">{COPY.okay}</button> : <>{sure.waits > 0 ? <span className="numeric shrink-0 pl-2 text-[13px] leading-[18px] text-primary" role="status">{COPY.waitForYou(sure.waits)}</span> : null}{keepButton}</>}
           </div>
           {opens === 'say' ? field(COPY.still, COPY.send, () => still(reply)) : null}
           {alert}

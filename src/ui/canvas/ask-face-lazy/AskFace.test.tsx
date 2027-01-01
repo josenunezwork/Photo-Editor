@@ -211,6 +211,7 @@ it('remembers what was answered about the first three, and keeps nothing that no
   expect(screen.getByText('Rough.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Do All 5' }));
   act(() => { send({ kind: 'started', who: null, files: names }); for (const name of names) send({ kind: 'made', name, from: name }); send({ kind: 'did', lines: ['Done.'], keeps: names, doubts }); send({ kind: 'done', how: 'finished' }); });
+  expect(screen.getByText('1 waits for you')).toBeTruthy();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save 3 Files' })); await Promise.resolve(); });
   expect(run.keep.mock.calls[0]).toEqual([['a.jpg'], expect.any(Function), ['b.jpg']]);
 });
