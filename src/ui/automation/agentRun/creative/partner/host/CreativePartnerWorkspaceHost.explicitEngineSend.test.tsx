@@ -437,9 +437,14 @@ describe('the box of the panel with the new Ask on', () => {
     fireEvent.keyDown(composer, { key: 'Enter' });
     await waitFor(() => expect(line()).toBe('Looking at what you have. Nothing is sent yet.'));
     expect([box(), bar().open, road.sent]).toEqual([wish, false, []]);
+    const held = setInterval(() => { fireEvent.keyDown(composer, { key: 'Enter', repeat: true }); }, 33);
     look();
     await waitFor(() => expect(line()).toBe(`${SHORT} Return sends it now. Look First`));
-    expect(road.sent).toEqual([]);
+    // A quick second tap, and the key held down for longer than the line needs to be read.
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)); });
+    clearInterval(held);
+    expect([box(), bar().open, road.sent]).toEqual([wish, false, []]);
     fireEvent.change(composer, { target: { value: `${wish} now` } });
     fireEvent.change(composer, { target: { value: wish } });
     // Another picture of the photo by now than the one that was named.

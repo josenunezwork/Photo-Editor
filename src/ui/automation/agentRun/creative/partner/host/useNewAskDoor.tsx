@@ -41,7 +41,7 @@ const COPY = {
 } as const;
 
 /** Of more photos the bar does three first: then it is opened, and says so before anything is sent. */
-const MOST_AHEAD = 40, LATER_MS = 400;
+const MOST_AHEAD = 40, LATER_MS = 400, READ_MS = 500;
 /** What the box has looked at, and what that was. */
 interface Looked { readonly of: string | Document; readonly ahead: AskAhead | null; /** The image that stood in the box beside the open photo. */ readonly added: AskReferenceAttachment | null }
 const printOf = (photos: readonly LibraryDocumentRef[]): string => JSON.stringify(photos.map(ref => [ref.id, projectPhotoHead(ref), ref.source.kind]));
@@ -98,7 +98,7 @@ export function useNewAskDoor(panel: PanelNow) {
     return () => clearTimeout(timer);
   }, [box, isSwitchedOn]);
   /** These words were to go while the box still looked. */
-  const [early, setEarly] = useState('');
+  const [early, setEarly] = useState(''), saidSince = useRef(0);
   useEffect(() => { setEarly(was => (was === box.trim() ? was : '')); }, [box]);
   useEffect(() => {
     if (box.trim() !== '') hadWords.current = true;
@@ -133,7 +133,7 @@ export function useNewAskDoor(panel: PanelNow) {
   lineIsAsked.current = false;
   // After each drawing: only then does anybody know what stands there.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- setting the same value again ends it
-  useEffect(() => { setGoes(lineIsAsked.current); named.current = lineIsAsked.current && isCurrent ? looked : null; });
+  useEffect(() => { setGoes(lineIsAsked.current); const says = lineIsAsked.current && isCurrent ? looked : null; if (says !== named.current) saidSince.current = performance.now(); named.current = says; });
   useEffect(() => {
     if (!goes) return undefined;
     // An account can be another one by now.
@@ -181,6 +181,8 @@ export function useNewAskDoor(panel: PanelNow) {
       if (how === 'wait') { panel.say(COPY.busy); return undefined; }
       panel.say(null);
       const said = named.current, now = photo !== null ? useEditorStore.getState().document : printOf(photosOfProject());
+      // A second tap that was meant for the first one comes before anybody has read the line.
+      if (said?.ahead && early !== '' && early === text.trim() && performance.now() - saidSince.current < READ_MS) return undefined;
       if (said?.ahead && said.of === now && said.added === added && text.trim() === box.trim() && !useProgramBoxWindow.getState().isNew) { open(text, said.ahead.files, said.ahead.begin(text.trim())); return { code: 'accepted' as const }; }
       if (goes && !isCurrent && !isNew && actions && text.trim() === box.trim()) { setEarly(text.trim()); return undefined; }
       if (photo !== null) open(text, null); else {

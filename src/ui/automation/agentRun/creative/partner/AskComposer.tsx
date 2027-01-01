@@ -402,7 +402,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const sendable = canSubmit && text.trim().length > 0;
   const showHint = !sent && !continuation;
   const waitsForStroke = useRef(false);
-  const submit = (fromHeldRead = false, repeat = false) => {
+  const submit = (fromHeldRead = false) => {
     if (composing.current || compositionActive) return;
     // Ask answers for the photo it reads now, and a stroke that ends later would make that answer a stale one.
     if (hasPendingRasterCommit() && !isUndoInWords(text)) {
@@ -411,7 +411,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       void releasedStrokeFinished().then(() => {
         waitsForStroke.current = false;
         // Words changed or a panel closed meanwhile is not what was sent.
-        if (fieldRef.current?.value === text) submitRef.current(fromHeldRead, repeat);
+        if (fieldRef.current?.value === text) submitRef.current(fromHeldRead);
       });
       return;
     }
@@ -434,8 +434,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     }
     heldSend.current = null;
     mirrorHeld();
-    if (holdSend?.(repeat)) {
-      if (!repeat) setNudge(count => count + 1);
+    if (holdSend?.(false)) {
+      setNudge(count => count + 1);
       return;
     }
     recalled.current = null;
@@ -592,7 +592,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           onListKey('down');
         } else if (event.key === 'Enter' && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
           event.preventDefault();
-          submit(false, event.repeat);
+          // A key that is held down sends nothing: what stands there by now was not read before the press.
+          if (event.repeat) holdSend?.(true); else submit();
         }
       }} />
     {/* The field keeps 56 px clear on its right while this shows, so a two-digit "10 / 12" never sits on the words. */}
