@@ -606,6 +606,22 @@ it('what a wish had made when it broke off is shown by a press, as what nobody h
   await until(() => { expect([now.phase, now.did[0]]).toEqual(['done', 'It broke off before its end, so nobody has checked this.']); });
 });
 
+it('what was found before it broke off is said, also where a later try had begun, and of an earlier look nothing twice', async () => {
+  await beginWith(laidAs([null]));
+  const gray: Loose = { is: 'doubt', by: 'look', why: 'The rim is gray.', try: 1, picture: 0, place: null, stage: null, weight: 2 };
+  tell(made(1, 'made'), made(1, 'checked'), { ...gray, by: 'nobody', why: 'Nobody could look at the result.' }, made(1, 'checked'), gray, made(2, 'made'), { is: 'stopped', by: 'trouble', why: 'The host ended' });
+  await until(() => { expect([now.phase, now.waits]).toEqual(['ended', true]); });
+  run.bring!();
+  await until(() => { expect([now.phase, now.did[0], now.doubts.map(({ why }) => why)]).toEqual(['done', 'It broke off before its end.', ['Seen in a look, which may be wrong: “The rim is gray”.']]); });
+});
+
+it('why Claude could not go on stands there at once, and not behind what speaks against the result', async () => {
+  await beginWith(laidAs([null]));
+  tell(made(1, 'made'), made(1, 'kept'), { is: 'doubt', by: 'look', why: 'The rim is gray.', try: 1, picture: 0, place: null, stage: null, weight: 2 }, { is: 'doubt', by: 'way', why: 'Your Claude plan is used up. It starts again at 11:50 PM.', try: 1, picture: null, place: null, stage: null, weight: null }, { ...ENDED, end: 'in doubt' });
+  await until(() => { expect(now.phase).toBe('done'); });
+  expect([now.did[0], now.doubts.length]).toEqual(['Claude could not go on. Your Claude plan is used up. It starts again at 11:50 PM.', 1]);
+});
+
 it('what stood when it was stopped comes with what the work itself said of it', async () => {
   await beginWith(laidAs([null]));
   tell(made(1, 'made'), made(1, 'kept'), { is: 'doubt', by: 'look', why: 'The rim is gray.', try: 1, picture: 0, place: null, stage: null, weight: 2 }, { is: 'stopped', by: 'person', why: null });

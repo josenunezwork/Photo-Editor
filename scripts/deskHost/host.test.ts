@@ -103,6 +103,17 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     expect([steps[0] ?? 'sonnet', steps.at(-1), rows.filter((row) => row.is === 'step').map(({ says }) => says)]).toEqual(['sonnet', 'opus', expect.arrayContaining(['Claude Sonnet is writing the program', 'That is not enough yet, so Claude Opus goes on', 'Claude Opus is writing the program'])]);
   });
 
+  it('tells what the look found before anybody else is asked, and at the end why Opus could not go on', async () => {
+    const LOST = 'The plan is used up.', FOUND = 'The rim shows blue.', code = `red = cg.open('cup.jpg').copy()\nred[..., 0] = ${RED}\ncg.finish(red, 'It is red.')`;
+    const look = JSON.stringify({ answers: [{ q: 'wish', see: FOUND, grade: 'back', kind: 'other', picture: 1, at: null, stage: null }, { q: 'words', see: 'There are none.', grade: 'fine' }] });
+    const host = start('found', { ask: (_, { step, to }) => (step === 'opus' ? Promise.reject(new Error(LOST)) : Promise.resolve({ text: to === 'writer' ? `\`\`\`python\n${code}\n\`\`\`` : look, usd: 0 })) });
+    const job: DeskJob = { is: 'wish', id: program('').id, wish: 'Make it red', photos: ['cup.jpg'], way: 'plan', pays: 'plan', mostUsd: 0 };
+    await begin(host, job);
+    const rows = await read(host, job), goesOn = rows.findIndex(({ says }) => says === 'That is not enough yet, so Claude Opus goes on');
+    const told = (some: readonly Row[]): unknown[] => some.flatMap(({ by, is, try: nth, went, why }) => (is === 'try' ? [[went, nth]] : is === 'doubt' ? [[by, why]] : []));
+    expect([told(rows.slice(0, goesOn)), told(rows.slice(goesOn))]).toEqual([[['made', 1], ['checked', 1], ['nobody', 'Nobody could look at the result.'], ['checked', 1], ['look', FOUND]], [['kept', 1], ['look', FOUND], ['way', LOST]]]);
+  });
+
   it('tells of a wish the small picture that each stage leaves, as it comes, but for a mask, and at the end what its writer wants the person to look at', async () => {
     const stages = `# stage: open it\nimg = cg.open('cup.jpg')\n# stage: find it\nmask = img[..., 0] > 9\n# stage: color it\nred = img.copy()\nred[..., 0] = ${RED}\nred[..., 3] = 255\n# stage: hand it over\ncg.finish(red, 'It is red.', 'Red on red is hard to read.')`;
     const host = start('pictures', { ask: (_, { to }) => Promise.resolve({ text: to === 'writer' ? `\`\`\`python\n${stages}\n\`\`\`` : 'I cannot.', usd: 0 }) });

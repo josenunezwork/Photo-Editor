@@ -23,6 +23,9 @@ export type OnStep = (step: string, at?: StepAt) => void;
 /** A try that has its files. Nobody has measured or looked at them yet. */
 export interface TryMade { readonly files: readonly string[]; readonly note: string; readonly code: string }
 
+/** What speaks against a try, as of now. `doubts` in words for the person; those that a check or a look found stand in `findings` too. */
+export interface TryChecked { readonly files: readonly string[]; readonly doubts: readonly string[]; readonly findings: readonly Finding[]; readonly ownDoubts: readonly string[] }
+
 /** `path`: where the runner keeps it. `name`: as the program calls it. */
 export interface StagePicture { readonly path: string; readonly name: string; readonly stage: number }
 export interface OneGoAsk {
@@ -38,6 +41,8 @@ export interface OneGoAsk {
   readonly onStep?: OnStep;
   /** Told of each try as soon as it is there: a Stop later on is not to lose it. */
   readonly onMade?: (made: TryMade) => void;
+  /** Told of the try that stands as soon as it was checked, and again when that changes: whatever breaks off later, what was found is known. */
+  readonly onChecked?: (checked: TryChecked) => void;
   /** Told of the small picture that a stage left, as soon as it is there. Never of a mask: that is no picture to a person. */
   readonly onLeft?: (left: StagePicture) => void;
   readonly limits?: Partial<CellLimits>;
@@ -169,7 +174,7 @@ function oneStageSaid(wish: string, program: readonly ProgramStage[], at: number
   ].join('\n\n');
 }
 
-export async function goInOneGo({ ask: send, before: earlier = [], env, folder: asked, limits, mendQuestions = MOST_MEND_QUESTIONS, onLeft = () => undefined, onMade = () => undefined, onStep = () => undefined, photos, redoFor, signal, texts = [], tools, wish }: OneGoAsk): Promise<{ readonly end: OneGoEnd; readonly record: Readonly<GoRecord>; readonly made: OneGoMade | null }> {
+export async function goInOneGo({ ask: send, before: earlier = [], env, folder: asked, limits, mendQuestions = MOST_MEND_QUESTIONS, onChecked = () => undefined, onLeft = () => undefined, onMade = () => undefined, onStep = () => undefined, photos, redoFor, signal, texts = [], tools, wish }: OneGoAsk): Promise<{ readonly end: OneGoEnd; readonly record: Readonly<GoRecord>; readonly made: OneGoMade | null }> {
   await mkdir(join(asked, 'tries'), { recursive: true });
   const folder = await realpath(asked), photoNames = photos.map((path) => basename(path)), own = env ? { env } : {};
   if ((await readdir(join(folder, 'tries'))).length) throw new Error('This folder holds a run already.');
@@ -313,8 +318,11 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
       const measured = await measuredOf(newer), stop = new AbortController(), looking = eye.look(wish, newer, measured, AbortSignal.any([signal, stop.signal])), ended = looking.then(() => undefined, () => undefined);
       try { return { measured, judged: await eye.compare(wish, older, newer, finding, signal) === 'better' ? await looking : null }; } finally { stop.abort(); await ended; }
     };
+    const nobodyLooked = 'Nobody could look at the result.';
+    const tellChecked = (made: Made, seen: Judged): void => { onChecked({ files: made.files, doubts: endOf(made, seen).doubts, findings: seen.findings, ownDoubts: ownDoubtsOf(made, seen) }); };
     let standing = await held(best);
     judged = standing.judged;
+    tellChecked(best, isByLook ? judged : { ...judged, unseen: nobodyLooked });
     const inVain = new Set<number>(), seenCodes = new Set<string>();
     while (used.redo < mendQuestions.redo) {
       // Every stage gets one try. After one in vain it gets another for what code is certain of, or an eye sees at a normal look and can point at: of the small things none was ever mended so.
@@ -338,13 +346,14 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
       // What code is certain of needs no eye to be better; it is only not to be paid for with a picture that is worse.
       const isKept = isLess && (!isCertain || await eye.compare(wish, older, newer, finding, signal) !== 'worse');
       told(isKept, isKept ? 'Less speaks against it.' : isLess || now === null ? 'It was not seen to be better, or the picture was worse.' : 'No less speaks against it.');
-      if (isKept) { best = newer; standing = { measured: fresh.measured, judged: now }; judged = now; }
+      if (isKept) { best = newer; standing = { measured: fresh.measured, judged: now }; judged = now; tellChecked(best, isByLook ? judged : { ...judged, unseen: nobodyLooked }); }
       await save();
     }
     if (!isByLook) {
-      judged = { ...judged, unseen: 'Nobody could look at the result.' };
+      judged = { ...judged, unseen: nobodyLooked };
       onStep('The result is looked at', { does: 'look' });
       judged = await eye.look(wish, best, standing.measured, signal);
+      tellChecked(best, judged);
     }
     return endOf(best, judged);
   };
