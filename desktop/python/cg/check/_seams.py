@@ -179,7 +179,7 @@ def repeated(img, cover):
     least = max(VISIBLE, 0.7 * usual)
 
     def read(is_own):
-        """Of each piece the likeness and the step to the place where it lies again best; those too weak to see are left out, and of the filling those that are alike by chance."""
+        """Of each piece the likeness and the step to the place where it lies again best; those too weak to see are left out, and so are those that are alike by chance."""
         hop = HOP if is_own else 2 * HOP
         ys, xs = np.nonzero((inside > 0.9 if is_own else inside < 0.02)[::hop, ::hop])
         out = []
@@ -197,7 +197,7 @@ def repeated(img, cover):
                 third = max((float(like[tuple(spot)]) for spot in ([y - t, x - l] - by, [y - t, x - l] + 2 * by) if (spot >= 0).all() and (spot < like.shape).all()), default=0.0)
                 much = min(float(like[at]), third) if is_own and strong[y, x] < STANDS_OUT * usual else float(like[at])
                 few = min(marks[y, x], marks[y + by[0], x + by[1]])
-                if not is_own or np.arctanh(np.clip(much, 0, 0.9999)) * np.sqrt(max(few - 3, 0)) > CHANCE:
+                if np.arctanh(np.clip(much, 0, 0.9999)) * np.sqrt(max(few - 3, 0)) > CHANCE:
                     out.append((much, *(int(one) for one in by), int(y), int(x)))
         return out
     own = read(True)
