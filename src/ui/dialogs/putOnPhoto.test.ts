@@ -47,12 +47,12 @@ it('replaces a price wherever it was moved to and however it is written, and nam
   // As plain words, far from the corner: nothing but what it says shows that it is a price.
   const moved = withLayers(photo(1500, 1000), words('price', '25,00 €', 300, 700), words('size', '250 g', 600, 700));
   expect(wordsOn(documentWithPutOn(moved, given).document)).toEqual(['250 g', '$29.00']);
-  expect(effectOfPutOn(moved, given)).toEqual({ goes: ['25,00 €'], covered: [] });
+  expect(effectOfPutOn(moved, given)).toEqual({ goes: ['25,00 €'], covered: [], partly: [] });
 
   // Own words typed into the badge that was given: it is replaced, and the words are named.
   const first = documentWithPutOn(photo(1500, 1000), given).document;
   const typedOver = replaceLayers(first, first.layers.map((layer) => (layer.text ? { ...layer, text: { ...layer.text, content: 'Handmade in Lisbon' } } : layer)), null);
-  expect(effectOfPutOn(first, given)).toEqual({ goes: [], covered: [] });
+  expect(effectOfPutOn(first, given)).toEqual({ goes: [], covered: [], partly: [] });
   expect(effectOfPutOn(typedOver, given).goes).toEqual(['Handmade in Lisbon']);
   expect(wordsOn(documentWithPutOn(typedOver, given).document)).toEqual(['$29.00']);
   // The old price was moved away and other words lie in its place: one price stays.
@@ -70,9 +70,9 @@ it('leaves what a person put on the photo, however much it looks like what is gi
     expect(wordsOn(after)).toEqual(['New', '$25']);
     expect(after.layers.filter(({ name }) => name === 'mug' || name === 'logo').map(({ name }) => name)).toEqual(['mug', 'logo']);
   }
-  expect(effectOfPutOn(own, giving)).toEqual({ goes: [], covered: [] });
+  expect(effectOfPutOn(own, giving)).toEqual({ goes: [], covered: [], partly: [] });
   // At the very place of the price: it stays too, and a person is told that it lies under it.
-  expect(effectOfPutOn(priced(photo(1500, 1000), 'New'), giving)).toEqual({ goes: [], covered: ['New'] });
+  expect(effectOfPutOn(priced(photo(1500, 1000), 'New'), giving)).toEqual({ goes: [], covered: ['New'], partly: [] });
   // The same logo placed by hand on both photos is one logo.
   expect(documentWithPutOn(logo(photo(1500, 1000)), putOnPhoto(logo(photo(1500, 1000)), read)).document.layers).toHaveLength(2);
 });

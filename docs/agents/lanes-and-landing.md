@@ -58,6 +58,7 @@ It is not a second review of each lane. A fault goes back as a fix with its own 
 | Start-up imports, without a build | `node scripts/gate/boundary.mjs` | `scripts/gate/boundary.mjs` |
 | Docs, privacy and dependency policy | `npm run docs:check` | `scripts/check-docs.ts` |
 | Comments | `npm run comments:check` | `scripts/check-comment-conventions.ts` |
+| Known holes in installed packages, by today's advisories | `npm run audit:check` | `scripts/ci-audit-gate.mjs` |
 | UI contract | `npm run ui:contract:check` | `scripts/check-ui-contract.ts` |
 | Download size | part of the gate | `scripts/check-bundle-budget.ts` |
 | Generated records | `npm run pins` | `scripts/refresh-pins.mjs` |

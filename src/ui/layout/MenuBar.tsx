@@ -160,6 +160,7 @@ import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
 import { layerStyleTargetRefusal } from '@/state/slices/layerStyleSlice';
 import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSelection, useEditorStore } from '@/state/editorStore';
+import { afterReleasedStroke } from '@/state/releasedStroke';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { closePasteAdjustments, requestPasteAdjustments, useAdjustmentClipboardStore } from '@/state/adjustmentClipboardStore';
@@ -876,7 +877,7 @@ export function MenuBar() {
   const { openPrintDialog, printDialog } = usePrintDialog(applyTypedWords, getProjectDocumentLink);
   const { openPassportPhotoDialog, passportPhotoDialog } = usePassportPhotoDialog(applyTypedWords);
   const { openMovingPictureDialog, movingPictureDialog } = useMovingPictureDialog(applyTypedWords);
-  const openExportDialog = useCallback(() => {
+  const showExportDialog = useCallback(() => {
     if (!applyTypedWords()) return;
     const currentDocument = useEditorStore.getState().document;
     if (currentDocument) {
@@ -893,6 +894,7 @@ export function MenuBar() {
       setExportDialogOpen(true);
     }
   }, [applyTypedWords]);
+  const openExportDialog = useCallback(() => { afterReleasedStroke(showExportDialog, 'Export', actions?.showToast); }, [actions, showExportDialog]);
 
   const quickExportLast = useCallback(async () => {
     if (!actions || !applyTypedWords()) return;

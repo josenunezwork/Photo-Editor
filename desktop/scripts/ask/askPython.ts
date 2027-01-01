@@ -3,8 +3,10 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, wr
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
+import { NoAnswer } from '@/lib/automation/askChain/types';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
+import { SIGN_IN_COPY, unlessPlan } from '@/lib/automation/askWay/signIn';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { apiAddress } from '../../../scripts/claudeKey/claudeByKey';
@@ -13,7 +15,7 @@ import { lacksDesk } from '../pydesk/lockedPython';
 import { goInOneGo } from '../pydesk/oneGo';
 import { handedBy, programText } from '../pydesk/ownProgram';
 import type { AskModel } from '../pydesk/resultEye';
-import { troubleText, type Asker } from './askAskers';
+import { troubleText, type Asker, type Trouble } from './askAskers';
 import { openOut, photosIn } from './askFiles';
 import type { Counts, Hands } from './askHands';
 import { agreed, ceilingOf } from './askMoney';
@@ -34,7 +36,7 @@ export function askedOver({ ask }: Pick<Asker, 'ask'>, writer: 'large' | 'lead')
   };
 }
 
-export async function askPython(asked: Extract<Asked, { is: 'python' }>, { askerFor, deskTools, here, relayAsker, savedWay, signal: stop, terminal, told, wayTrouble }: Hands): Promise<Counts> {
+export async function askPython(asked: Extract<Asked, { is: 'python' }>, { askerFor, deskTools, here, paidBy, relayAsker, savedWay, signal: stop, terminal, told, wayTrouble }: Hands): Promise<Counts> {
   const { redo, relay } = asked, way = asked.way ?? savedWay(), trouble = lacksDesk() ?? (relay ? null : wayTrouble(way));
   if (trouble) throw new Sentence(trouble);
   try { if (relay) apiAddress({ GIMPSHOP_CLAUDE_API: relay }); } catch { throw new Sentence('After --relay comes an address on this computer, like http://127.0.0.1:8080.'); }
@@ -42,20 +44,20 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { asker
   if (readdirSync(out).some((name) => name !== '.DS_Store')) throw new Sentence(`There are files in ${out} already. Name a new folder after --out.`);
   const texts = given.left.filter((name) => WORDS.test(name) && statSync(join(given.folder, name)).size <= MOST_WORDS_FILE), others = given.left.filter((name) => !texts.includes(name));
   if (others.length) told.say(`Left out: ${others.join(', ')}. This takes photos and files of words.`);
-  const mostUsd = ceilingOf(PRICE.mostUsd, asked), to = relay ? `the relay at ${relay}` : 'Claude', cost = relay ? `The relay is asked for at most ${moneyText(mostUsd)}.` : way === 'key' ? ASK_WAY_COPY.usesKey({ aboutUsd: Math.min(PRICE.aboutUsd, mostUsd), mostUsd }) : `${ASK_WAY_COPY.usesPlan} It costs no money.`;
-  await agreed(`${countNoun(given.names.length, 'photo')}. Your words${texts.length ? `, what stands in ${texts.join(', ')},` : ''} and small pictures of ${given.names.length === 1 ? 'it' : 'them'} and of what is made go to ${to}. ${cost}`, asked, terminal, told);
+  const signIn = !relay && way === 'plan' ? await paidBy() : null, mostUsd = ceilingOf(PRICE.mostUsd, asked), to = relay ? `the relay at ${relay}` : 'Claude', cost = relay ? `The relay is asked for at most ${moneyText(mostUsd)}.` : way === 'key' ? ASK_WAY_COPY.usesKey({ aboutUsd: Math.min(PRICE.aboutUsd, mostUsd), mostUsd }) : signIn !== 'plan' ? SIGN_IN_COPY.pays[unlessPlan(signIn)] : `${ASK_WAY_COPY.usesPlan} ${SIGN_IN_COPY.pastPlan}`;
+  await agreed(`${countNoun(given.names.length, 'photo')}. Your words${texts.length ? `, what stands in ${texts.join(', ')},` : ''} and small pictures of ${given.names.length === 1 ? 'it' : 'them'} and of what is made go to ${to}. ${cost}`, asked, terminal, told, relay !== null || way === 'key' || signIn === 'plan');
 
   const desk = mkdtempSync(join(tmpdir(), 'gimpshop-ask-')), late = AbortSignal.timeout(RUN_MS), at = (name: string): string => join(given.folder, name), folder = join(out, HIDDEN, 'python'), bind = (names: readonly string[]): void => { bindFolder(folder, resolve(here, asked.given), out, names); }, from = Date.now();
   bind([]);
   try {
     const spent = (): string => (relay ? `The relay's answers would have cost ${moneyText(asker.usd())}.` : asker.cost());
-    const asker = relay ? relayAsker(relay, mostUsd, desk, 'medium') : askerFor(way, mostUsd, desk, 'medium');
+    const asker = relay ? relayAsker(relay, mostUsd, desk, 'medium') : askerFor(way, mostUsd, desk, signIn, 'medium');
     let ran: Awaited<ReturnType<typeof goInOneGo>>;
     try {
-      ran = await goInOneGo({ ...(redo ? { redoFor: redo } : {}), wish: asked.wish, photos: given.names.map(at), texts: texts.map(at), folder, tools: await deskTools(join(out, HIDDEN, 'cuts')), ask: askedOver(asker, !relay && way === 'plan' ? 'lead' : 'large'), signal: AbortSignal.any([stop, late]), onStep: (step) => { told.say(step); } });
+      ran = await goInOneGo({ ...(redo ? { redoFor: redo } : {}), wish: asked.wish, photos: given.names.map(at), texts: texts.map(at), folder, tools: await deskTools(join(out, HIDDEN, 'cuts')), ask: askedOver(asker, signIn === 'plan' ? 'lead' : 'large'), signal: AbortSignal.any([stop, late]), onStep: (step) => { told.say(step); } });
     } catch (error) {
       told.say(spent());
-      const failed = asker.trouble();
+      const failed = asker.trouble() ?? (error instanceof NoAnswer && 'why' in error ? error.why as Trouble : null);
       throw stop.aborted ? new Sentence('Stopped.') : late.aborted ? new Sentence('It took longer than 20 minutes, so it was stopped. Ask for less at once.') : failed ? new Sentence(troubleText(failed, PRICE)) : error;
     }
     const { question = null } = ran.end as { readonly question?: string | null }, { end: { doubts, end, files, note }, record: { answers, program, ran: stages, redos } } = ran, tools = await deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;

@@ -300,14 +300,14 @@ fs.copyFileSync(file, path.join(folder, 'edit_1.png')); reply(path.join(folder, 
       expect({ outcomes: squares, ok: from > 0 && words.every((said, at) => said === (at < from ? 'sent' : 'agy-too-soft')) }).toEqual({ outcomes: squares, ok: true });
       expect(new Map(squares).get(850)).toBe('sent');
       expect(new Map(squares).get(900)).toBe('agy-too-soft');
-    }, 60_000); // Measured 9.9 s in taskpolicy -b; 60 s leaves headroom under heavy parallel load.
+    }, 120_000); // 3 s alone, 10 s in taskpolicy -b, and six times as long where coverage is measured.
 
     it('is monotone across wide marked areas', async () => {
       const wide: [number, unknown][] = [];
       for (const side of [1100, 1200, 1280, 1300, 1340, 1344, 1350, 1500]) wide.push([side, await outcome(side, 300, 2000, 1500)]);
       const words = wide.map(([, said]) => said), from = words.indexOf('agy-too-soft');
       expect({ outcomes: wide, ok: from > 0 && words.every((said, at) => said === (at < from ? 'sent' : 'agy-too-soft')) }).toEqual({ outcomes: wide, ok: true });
-    }, 60_000); // Measured 7.4 s in taskpolicy -b; 60 s leaves headroom under heavy parallel load.
+    }, 120_000);
 
     it.each([
       [1000, 1000, 1100, 1100, 50, 50], [1000, 1050, 1100, 1100, 50, 25], [1000, 1000, 1200, 1200, 0, 0],
