@@ -1,17 +1,14 @@
 {
-  "base": "7a6e317cf659281d261a700f7fb6aac0086da453ff563cd0fc32c63c663814ec",
-  "result": "1e2f923941f71ece87726d2f2511d9eb2c5c47b0770109c804c51bf93f06ec15",
+  "base": "1e2f923941f71ece87726d2f2511d9eb2c5c47b0770109c804c51bf93f06ec15",
+  "result": "bf9503db0416c679447b1d552d9e88254e3fa5feba0309704d264c71f6b0a5c0",
   "declarations": [
     {
-      "lane": "smallfinish",
+      "lane": "mb-u5-pythreads",
       "files": [
-        "scripts/catalogue/localMethod.ts",
-        "scripts/catalogue/methodRun.ts",
-        "scripts/catalogue/methodWorker.ts",
-        "src/lib/automation/generalImage/methodSmallPhoto.ts"
+        "scripts/marketplaceBatch/liteRtNode.ts"
       ],
       "kind": "equivalent",
-      "reason": "The new step runs only when a run carries the setting standSmaller, which is part of run.json and which no Look, project or release sets. Without it every path and every result is the one before. methodRun.test.ts and methodSmallPhoto.test.ts are unchanged and pass, and standSmaller.test.ts shows that with the setting a photo the Look finishes is the same row and the same file."
+      "reason": "Only the number of threads that one process takes unasked changed: at most 8 and half the cores, before at most 4 and a quarter of them. The raw answer of the cut-out model on the seven sample photos is the same to the byte with the single-thread build and with every count from 1 to 8 (one SHA-256 over all seven, 4940c562fca6be5e). Counts up to 8 were already given to parallel method workers."
     }
   ]
 }

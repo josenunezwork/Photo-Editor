@@ -636,3 +636,8 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2318 | [Draft ADR: a click with Quick Selection looks a second time](2318-draft-adr-a-click-with-quick-selection-looks-a-second-time.md) |
 | 2319 | [A thing on a plain new ground is set large and in the middle](2319-a-thing-on-a-plain-new-ground-is-set-large-and-in-the-middle.md) |
 | 2320 | [The full check packs its test files by measured time, also in a fresh checkout](2320-the-full-check-packs-its-test-files-by-measured-time-also-in.md) |
+| 2321 | [A new shadow is thrown by the light of its photo, and a light that cannot be mended ends no program](2321-a-new-shadow-is-thrown-by-the-light-of-its-photo-and-a-light.md) |
+| 2322 | [The desk's guide says what decides a right result, and the look at the end is shown places and asked for places](2322-the-desk-s-guide-says-what-decides-a-right-result-and-the.md) |
+| 2323 | [The Python desk clears a thing off uneven ground as the app does, and calls a place fine only where nothing of it shows](2323-the-python-desk-clears-a-thing-off-uneven-ground-as-the-app.md) |
+| 2324 | [A program at the Python desk works on whole sets of photos, on layered files that are there, and makes a result for each row of a list](2324-a-program-at-the-python-desk-works-on-whole-sets-of-photos.md) |
+| 2325 | [The cut-out model takes up to eight threads in a command, at most half the cores](2325-the-cut-out-model-takes-up-to-eight-threads-in-a-command-at.md) |

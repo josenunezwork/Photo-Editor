@@ -1,4 +1,4 @@
-# ADR draft — The desk's guide says what decides a right result, and the look at the end is shown places and asked for places
+# ADR 2322 — The desk's guide says what decides a right result, and the look at the end is shown places and asked for places
 
 Decided by the lead and the lane that built it, 31 December 2026, after a reading of every saved result that was not right. It adds to [wishes by one Python program](2310-from-the-command-line-a-model-may-do-a-wish-by-one-python.md). What it says of the guide
 takes the place of what [the record of the command](2304-a-person-s-own-coding-agent-may-run-its-python-program-at.md) says of it.

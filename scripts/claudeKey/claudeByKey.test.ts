@@ -217,3 +217,10 @@ it('halves the pace once for a burst of refusals, sends them again in turn, and 
   expect(most).toBeLessThanOrEqual(KEYS_AT_ONCE / 2 + 3);
   expect(purse.spentUsd).toBeLessThanOrEqual(0.1);
 });
+
+it('a wish stays under its amount though Claude counts 1.27 times the tokens that three letters for each give, the worst of 991 recorded questions', async () => {
+  const purse = new WishPurse(1), said = 'x'.repeat(45_000), whys: string[] = [];
+  const deps = over((init) => stream({ type: 'message_start', message: { usage: { input_tokens: 0, cache_creation_input_tokens: Math.ceil(1.27 * said.length / 3), output_tokens: 1 } } }, says('Yes.'), ends({ output_tokens: asked(init).max_tokens }), STOP));
+  while (!whys.includes('limit')) { const one = await ask(deps, { purse, given: { model: SONNET, system: '', content: [{ type: 'text', text: said }] } }); whys.push(one.is === 'answer' ? 'answer' : one.why); }
+  expect([whys.length > 3, purse.spentUsd > 0.8, purse.spentUsd <= 1]).toEqual([true, true, true]);
+});
