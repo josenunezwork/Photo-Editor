@@ -1,14 +1,15 @@
 {
-  "base": "1e2f923941f71ece87726d2f2511d9eb2c5c47b0770109c804c51bf93f06ec15",
-  "result": "bf9503db0416c679447b1d552d9e88254e3fa5feba0309704d264c71f6b0a5c0",
+  "base": "bf9503db0416c679447b1d552d9e88254e3fa5feba0309704d264c71f6b0a5c0",
+  "result": "b543668414d7852b06f1ca6cd53550c81976db8693b4d7dab863539fe76095c7",
   "declarations": [
     {
-      "lane": "mb-u5-pythreads",
+      "lane": "logohold",
       "files": [
-        "scripts/marketplaceBatch/liteRtNode.ts"
+        "src/lib/automation/generalImage/methodLocalLettering.ts",
+        "src/lib/automation/generalImage/methodLocalLogoSigns.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Only the number of threads that one process takes unasked changed: at most 8 and half the cores, before at most 4 and a quarter of them. The raw answer of the cut-out model on the seven sample photos is the same to the byte with the single-thread build and with every count from 1 to 8 (one SHA-256 over all seven, 4940c562fca6be5e). Counts up to 8 were already given to parallel method workers."
+      "kind": "identity-change",
+      "reason": "Which photos a Look that removes or replaces logos holds as logo-uncertain changes in a folder that shares no logo: a label and a row of letters over the product's edge that the outline took in now hold it, also letters that lie on their own soft shadow. Every sign that held a photo before still does. No pixel is changed."
     }
   ]
 }

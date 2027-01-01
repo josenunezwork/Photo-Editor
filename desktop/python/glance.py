@@ -97,6 +97,13 @@ class Seen:
             return None
         return mask if self.is_new[inside].mean() < 0.5 and self.is_new[outside].mean() > 0.6 else None
 
+    @cached_property
+    def held(self):
+        """The thing against its photo, or None where the goals do not say that it was to stay."""
+        if not self.says(KEPT) or self.says(LAID) or LAID.search(self.wish) or self.is_turned or turns_thing([self.wish, *self.goals]) or self.thing is None:
+            return None
+        return check.thing(self.photos[self.source], self.img, self.thing)
+
     def says(self, words):
         return any(words.search(goal) for goal in self.goals)
 
@@ -150,25 +157,34 @@ def _grazes(seen):
     return check.Result(not faults, '', {}, tuple(faults))
 
 
+def _of_held(seen, counts):
+    if seen.held is None:
+        return None
+    faults = tuple(one for one in seen.held.faults if counts(one.kind))
+    return check.Result(not faults, '', seen.held.numbers, faults)
+
+
 # Each gives what cg.check gives, or None where the program's own goals do not say that it applies: a check that does not fit the wish would send a
 # right result back.
 CHECKS = {
     'changed': lambda seen: check.changed(seen.photos[seen.source], seen.img) if seen.source and seen.results == 1 else None,
     'not_empty': lambda seen: check.not_empty(seen.img, *seen.photos.values()) if seen.photos else None,
     'ground': lambda seen: check.ground(seen.photos[seen.source], seen.img, seen.thing) if seen.says(PLAIN) and not seen.says(LAID) and seen.thing is not None else None,
-    'thing': lambda seen: check.thing(seen.photos[seen.source], seen.img, seen.thing) if seen.says(KEPT) and not seen.says(LAID) and not LAID.search(seen.wish) and not seen.is_turned and not turns_thing([seen.wish, *seen.goals]) and seen.thing is not None else None,
+    'thing': lambda seen: _of_held(seen, lambda kind: kind != 'patch'),
 }
 # These say where to look and are no verdict: the eye hears them as places, beside the wish, and they are never held against a result by themselves.
 SIGNS = {
     'cut_off': _cut_off,
     'near_edge': _near_edge,
     'grazes': _grazes,
+    # Nobody here knows what the program laid there on purpose, such as a second thing in front.
+    'over it': lambda seen: _of_held(seen, lambda kind: kind == 'patch'),
     'pasted': lambda seen: check.pasted(seen.photos[seen.source], seen.img) if seen.source else None,
 }
 # The question of the look that a place is for.
 ASKED_BY = {'cut_off': 'whole', 'near_edge': 'whole', 'grazes': 'stands'}
 # Whoever runs their own program hears these as doubts: no eye comes after it that would take up a fact.
-DOUBTED = 'cut_off', 'pasted'
+DOUBTED = 'cut_off', 'over it', 'pasted'
 
 
 def _say(value):

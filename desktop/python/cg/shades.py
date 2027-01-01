@@ -7,6 +7,8 @@ one. A shadow takes the same share of all three colors, lies along the foot of t
 import cv2
 import numpy as np
 
+from .check._pixels import strips
+
 CELLS, ROOM, REACH, TURNS = 300, 1.15, 0.8, (0, 45, 90, 135)
 """The part around the thing is so many cells long and reaches so far past it, in lengths of the thing. A shadow reaches no farther than `REACH`."""
 DARK, CLEAR_OF, ROUGHLY, EVEN = 0.05, 2.5, 3, 0.025
@@ -28,20 +30,24 @@ HARD, HARDER, A_THING = 0.14, 4, 0.004
 
 
 def _part_around(mask):
-    ys, xs = np.nonzero(mask > 0.15)
-    if not ys.size:
+    x, y, wide, high = cv2.boundingRect((mask > 0.15).astype(np.uint8))
+    long = max(wide, high)
+    if not long:
         return None
-    x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
-    long = max(x1 - x0, y1 - y0)
     room = int(long * ROOM) + 16
-    return np.s_[max(0, y0 - room):y1 + room, max(0, x0 - room):x1 + room], long
+    return np.s_[max(0, y - room):y + high + room, max(0, x - room):x + wide + room], long
+
+
+def _means(img, is_free, size):
+    """The colors of what is free, in cells, what is not free counted as black. One color at a time: all of a large photo as floats is a gigabyte."""
+    return np.dstack([cv2.resize((img[..., c] * is_free).astype(np.float32), size, interpolation=cv2.INTER_AREA) for c in range(3)])
 
 
 def _in_cells(img, cover, by):
     """The logarithms of the colors in cells, and how much of each cell is free."""
     size = max(8, round(cover.shape[1] / by)), max(8, round(cover.shape[0] / by))
     free = cv2.resize((cover == 0).astype(np.float32), size, interpolation=cv2.INTER_AREA)
-    return np.log(cv2.resize(img[..., :3].astype(np.float32) * (cover == 0)[..., None], size, interpolation=cv2.INTER_AREA) / np.maximum(free, 1e-3)[..., None] + 4), free > 0.5
+    return np.log(_means(img, cover == 0, size) / np.maximum(free, 1e-3)[..., None] + 4), free > 0.5
 
 
 def _on_lines(colors, is_free, far, near, turn):
@@ -159,7 +165,7 @@ def _unlike(before, after, cover, changed):
     share = cv2.resize(is_free.astype(np.float32), size, interpolation=cv2.INTER_AREA)
 
     def cells(img):
-        return (cv2.resize(img[..., :3].astype(np.float32) * is_free[..., None], size, interpolation=cv2.INTER_AREA) / np.maximum(share, 1e-3)[..., None]).reshape(-1, 3)
+        return (_means(img, is_free, size) / np.maximum(share, 1e-3)[..., None]).reshape(-1, 3)
 
     def over_patches(plane):
         out = np.zeros((high, wide), np.float32)
@@ -221,12 +227,14 @@ def was_missing(img, lit, mask):
     part, _ = around
     held = mask[part] > 0.15
     away = cv2.distanceTransform((~held).astype(np.uint8), cv2.DIST_L1, 3)
-    more = lit[part][..., :3].astype(np.int16) - img[part][..., :3]
-    changed = (np.abs(more).max(axis=-1) > 1) & (away > 4)
-    ring = (away > 5) & (away <= 5 + np.sqrt(np.count_nonzero(held)) / 4)
-    if not ring.any() or np.count_nonzero(ring & (more.min(axis=-1) >= 0) & (more.max(axis=-1) >= 2)) < LIT * np.count_nonzero(ring):
-        return False
-    if np.count_nonzero(changed & (more.sum(axis=-1) < -3)) > DARKER * np.count_nonzero(changed):
+    changed, ring, lighter, darker = away > 4, (away > 5) & (away <= 5 + np.sqrt(np.count_nonzero(held)) / 4), 0, 0
+    for first, end in strips(len(away)):
+        rows = np.s_[first:end]
+        more = lit[part][rows, :, :3].astype(np.int16) - img[part][rows, :, :3]
+        changed[rows] &= np.abs(more).max(axis=-1) > 1
+        lighter += np.count_nonzero(ring[rows] & (more.min(axis=-1) >= 0) & (more.max(axis=-1) >= 2))
+        darker += np.count_nonzero(changed[rows] & (more.sum(axis=-1) < -3))
+    if not ring.any() or lighter < LIT * np.count_nonzero(ring) or darker > DARKER * np.count_nonzero(changed):
         return False
     says = _unlike(img[part], lit[part], (away <= 4).astype(np.uint8), changed)
     return says is not None and says[1] < LESS_UNLIKE * says[0]

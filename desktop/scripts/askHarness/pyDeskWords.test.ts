@@ -120,6 +120,23 @@ say(over=ring(over), below=ring(below))`);
     expect([over[2] < 0.4, below[2] > 0.6]).toEqual([true, true]);
   });
 
+  it('lays words round a circle by its middle, also a copy of them, and by the corner of the letters as ever, with a word about it', async () => {
+    const { same, off } = await facts<{ same: boolean[]; off: number[][] }>(`
+page = np.zeros((420, 420, 4), np.uint8); page[:] = (34, 48, 74, 255); off, same = [], []
+for up in (True, False):
+    arc = cg.text_on_arc('MADE BY HAND', 150, 44, color='#ffffff', upward=up); x, y = 210 - arc.shape[1] // 2, 210 - arc.shape[0] // 2
+    x0, y0 = [int(one.min()) for one in np.nonzero(arc[..., 3])][::-1]; laid = cg.lay(arc, page, circle=(210, 210))
+    same += [bool((laid == other).all()) for other in (cg.lay(arc.copy(), page, circle=(210, 210)), cg.lay(np.array(arc), page, circle=(210, 210)))]
+    for one, r in ((laid, 1), (cg.lay(arc, page, at=(x + x0, y + y0)), 1), (cg.shadow(arc, ground=page, at=(x + x0, y + y0), kind='wall'), 1), (cg.lay(arc, page, circle=(210, 210), scale=0.5), 2)):
+        ys, xs = np.nonzero(one[..., 0] > 200); far = np.hypot(xs + 0.5 - 210, ys + 0.5 - 210) * r; off.append([float(far.min()), float(far.max())])
+say(off=off, same=same)`);
+    expect(same).toEqual(same.map(() => true));
+    for (const [near, far] of off) { expect(near).toBeGreaterThan(122); expect(far).toBeLessThan(178); }
+    const at = (arc: string) => desk.run(`arc = cg.text_on_arc('MADE', 150, 44)\ncg.lay(${arc}, np.full((500, 500, 4), 255, np.uint8), at=(60, 60))`);
+    for (const arc of ['arc', 'arc.copy()']) expect((await at(arc)).printed).toMatch(/corner of the letters.*circle=\(x, y\)/u);
+    expect((await at('arc[20:, 20:]')).printed).not.toContain('circle');
+  });
+
   it('writes a badge and then a price on a photo: beside the thing, beside each other, and nothing else changes', async () => {
     const said = await facts<{ on: number; meet: boolean; beside: number; layer: number; ok: boolean[]; strip: number[] }>(`
 badge = cg.write_on(mug, '20% off', keep=body, kind='badge', at='top right')

@@ -131,6 +131,21 @@ class Glance(InAFolder):
             held = ['thing' in [one['id'] for one in self.said(glance.result, 'navy.png', ['thing.png'], goals, 1, wish, is_turned)[0]['findings']] for goals, wish, is_turned in cases]
         self.assertEqual(held, [True, False, False, True, False])
 
+    def test_a_second_thing_in_front_is_a_place_to_look_at_and_no_fault(self):
+        photo = np.full((200, 200, 4), 255, np.uint8)
+        photo[..., :3] = (120, 90, 60)
+        photo[40:160, 40:160, :3] = np.random.default_rng(2).integers(60, 90, (120, 120, 1))
+        made, mask = photo.copy(), np.zeros((200, 200), np.float32)
+        mask[40:160, 40:160] = 1
+        made[mask < 0.5, :3] = (200, 225, 205)
+        made[110:150, 60:100, :3] = np.random.default_rng(3).integers(200, 230, (40, 40, 1))
+        cg.save(photo, 'thing.png')
+        cg.save(made, 'front.png')
+        with mock.patch.object(glance.Seen, 'thing', mask):
+            said, _ = self.said(glance.result, 'front.png', ['thing.png'], ['the backpack is unchanged', 'a mug stands in front of it'])
+        self.assertEqual([one for one in said['findings'] if one['id'] == 'thing'], [])
+        self.assertEqual(sum('lies over the thing' in one for one in said['signs']), 1)
+
     def test_a_lost_part_says_how_much_of_the_thing_it_is_though_its_place_is_as_large_as_that_of_a_small_hole(self):
         photo = np.full((200, 200, 4), 255, np.uint8)
         photo[..., :3] = (120, 90, 60)

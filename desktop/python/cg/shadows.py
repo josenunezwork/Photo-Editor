@@ -9,7 +9,7 @@ from . import lit_grounds, selfcheck
 from .asked import asked, color_of, made, number, number_or_none, packed, spot
 from .edges import box_of
 from .known_cuts import is_cut_off
-from .laying import _mixed, lay
+from .laying import _mixed, lay, say_if_round
 from .pictures import mask as held
 from .pictures import picture
 from .seeing import NothingFound, cutout
@@ -82,6 +82,8 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     lit_before, was_seen, before = (known.lit_from, known.is_seen, known.holds) if known else (None, False, None)
     if ground is not None and at is None and (scale != 1 or ground.shape[:2] != size):
         raise WrongCall('say at=(x, y), too: where on the ground the upper left corner of the thing comes to lie. Without it the thing stays where it stood in its photo, as large as it is there.')
+    if at is not None:
+        say_if_round('shadow', cut, box)
     if at is not None and scale == 1 and ground.shape[:2] == size and not any(spot(at)):
         # Meant as “not moved”: nobody sets a thing into the very corner of a page on which it lies already.
         at = None
@@ -245,6 +247,12 @@ def _dark(img, cover, box, kind, how):
     else:
         why = '' if value['told'] else 'Nothing shows from where the light comes, so the shadow lies right around the foot.'
     return dark, {**value, 'why': why, 'floats': floats}
+
+
+def lit_in_photo(img, cover):
+    """From where the light comes in a photo, 'left', 'right' or None, and whether a shadow shows it or only the thing itself."""
+    _, told_so = _dark(img, cover, box_of(cover), 'floor', {'softer': 1, 'strength': None, 'toRight': None, 'stands': True})
+    return _lit_from(told_so, None), told_so['told'] == 'shadow'
 
 
 def _lit_from(told_so, asked_for):
