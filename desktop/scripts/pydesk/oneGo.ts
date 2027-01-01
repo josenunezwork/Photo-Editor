@@ -8,6 +8,7 @@ import { copyFile, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs
 import { basename, join } from 'node:path';
 
 import { deskGuide } from './deskGuide';
+import { MOST_LOOKS, MOST_MEND_QUESTIONS, PROGRAM_MS, type MendQuestions } from './deskLimits';
 import type { DeskTools } from './deskToolsPort';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
 import { isNamedStage, namesUsedLater, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
@@ -31,8 +32,8 @@ export interface OneGoAsk {
   readonly redoFor?: 'code' | 'look';
   /** What somebody made for this wish before and what was wrong with it: the writer sees it before the wish. */
   readonly before?: readonly Said[];
-  /** Lower limits than the usual ones: how many questions for a mend the writer is asked after crashes, and how many after doubts. */
-  readonly most?: { readonly crash: number; readonly redo: number };
+  /** Fewer than the usual ones. */
+  readonly mendQuestions?: MendQuestions;
 }
 /** Of the result that stands, for whoever goes on from it. `ownDoubts`: what its tools were not sure of. */
 export interface OneGoMade { readonly shown: readonly Said[]; readonly ownDoubts: readonly string[] }
@@ -65,7 +66,7 @@ export interface GoRecord {
   end: OneGoEnd | null;
 }
 
-const PROGRAM_MS = 180_000, MOST_LOOKS = 6, MOST_MENDS = { crash: 3, redo: 2 } as const, MOST_TEXT = 6000, MOST_CLOSE = 2, MOST_OWN_DOUBTS = 3, NO_BLOCK = 'No whole ```python block was found in that answer.', NO_MEND = 'No answer was a whole program, or changes that fit.';
+const MOST_TEXT = 6000, MOST_CLOSE = 2, MOST_OWN_DOUBTS = 3, NO_BLOCK = 'No whole ```python block was found in that answer.', NO_MEND = 'No answer was a whole program, or changes that fit.';
 const onlyThis = (program: readonly ProgramStage[]): string => (program.length === 1 ? 'Write the program anew, whole, as one ```python block.' : 'Write this ONE stage anew, whole, as one ```python block. The others stay as they are.');
 /** Longer code is mended by its changes: to write again what stays takes a model longer than to find what to change. */
 const MOST_ANEW = 2000;
@@ -131,7 +132,7 @@ function oneStageSaid(wish: string, program: readonly ProgramStage[], at: number
   ].join('\n\n');
 }
 
-export async function goInOneGo({ ask: send, before: earlier = [], env, folder: asked, limits, most = MOST_MENDS, onStep = () => undefined, photos, redoFor, signal, texts = [], tools, wish }: OneGoAsk): Promise<{ readonly end: OneGoEnd; readonly record: Readonly<GoRecord>; readonly made: OneGoMade | null }> {
+export async function goInOneGo({ ask: send, before: earlier = [], env, folder: asked, limits, mendQuestions = MOST_MEND_QUESTIONS, onStep = () => undefined, photos, redoFor, signal, texts = [], tools, wish }: OneGoAsk): Promise<{ readonly end: OneGoEnd; readonly record: Readonly<GoRecord>; readonly made: OneGoMade | null }> {
   await mkdir(join(asked, 'tries'), { recursive: true });
   const folder = await realpath(asked), photoNames = photos.map((path) => basename(path)), own = env ? { env } : {};
   if ((await readdir(join(folder, 'tries'))).length) throw new Error('This folder holds a run already.');
@@ -147,8 +148,8 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
   let writer: 'small' | 'large' | 'lead' = 'large';
   const write = async (about: Question['about'], said: readonly Said[]): Promise<string> => { signal.throwIfAborted(); const answer = await ask({ to: 'writer', about, page: guide, said }, signal); writer = answer.by ?? writer; return answer.text; };
 
-  /** Questions to the writer for a mend, whatever their form and whether their answer could be used. */
-  const mends = { crash: 0, redo: 0 };
+  /** Questions for a mend so far. */
+  const used = { crash: 0, redo: 0 };
   /** Stages whose changes came back unfit: from then on they are asked for whole. */
   const onlyWhole = new WeakSet<ProgramStage>();
   /** One stage as it is after a crash or a finding, or null where no answer can stand for it: then it stays as it is. The last of `said` ends with what is to be done. */
@@ -156,11 +157,11 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     const inMemory = before.map(([name]) => name), isLong = stage.code.length > MOST_ANEW && !onlyWhole.has(stage);
     // Of 78 saved stages and programs that were written again, one was shorter than two thirds of the old one, and it was a third. What one stage of several leaves out shows in no name.
     const least = program.length > 1 ? 0.25 : 0;
-    const ask = async (how: string, isAsked: boolean): Promise<ProgramStage | null> => { mends[about] += 1; return stageIn(await write(about, [...said, how]), stage, { inMemory, isAsked, least: stage.code.length * (isAsked ? least : 0.5) }); };
+    const ask = async (how: string, isAsked: boolean): Promise<ProgramStage | null> => { used[about] += 1; return stageIn(await write(about, [...said, how]), stage, { inMemory, isAsked, least: stage.code.length * (isAsked ? least : 0.5) }); };
     const mended = await ask(isLong ? onlyChanges(program) : onlyThis(program), !isLong);
     if (mended || !isLong) return mended;
     onlyWhole.add(stage);
-    return mends[about] < most[about] ? ask(`An answer came before, and it could not be laid into the code. ${onlyThis(program)}`, true) : null;
+    return used[about] < mendQuestions[about] ? ask(`An answer came before, and it could not be laid into the code. ${onlyThis(program)}`, true) : null;
   };
 
   /** The stages that lie in the memory of the process, in order. */
@@ -199,11 +200,16 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
       if (result.goals) record.goals = result.goals;
       await save();
       if (trouble !== null) {
-        if (mends.crash >= most.crash) { record.program = program; throw new Refused(`The program did not run to its end. ${errorLine(trouble)}`); }
-        onStep(`Stage ${at + 1} stopped and is written again`);
         const printed = result.printed.trim() ? `It printed:\n${result.printed.slice(-1500)}\n\n` : '';
-        const names = live[at - 1]?.result.left?.names ?? [], mended = await writeAgain('crash', [...(isNamedStage(stage) ? [] : first), `${oneStageSaid(wish, program, at, names)}\n\n${printed}It stopped:\n${trouble}\n`], program, stage, names);
-        if (mended) program = program.with(at, mended);
+        const names = live[at - 1]?.result.left?.names ?? [];
+        let mended: ProgramStage | null = null;
+        // What stopped once is not run again as it was.
+        while (!mended) {
+          if (used.crash >= mendQuestions.crash) { record.program = program; throw new Refused(`The program did not run to its end. ${errorLine(trouble)}`); }
+          onStep(`Stage ${at + 1} stopped and is written again`);
+          mended = await writeAgain('crash', [...(isNamedStage(stage) ? [] : first), `${oneStageSaid(wish, program, at, names)}\n\n${printed}It stopped:\n${trouble}\n`], program, stage, names);
+        }
+        program = program.with(at, mended);
         continue;
       }
       if (question) throw new Refused(question, question);
@@ -257,7 +263,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     let standing = await held(best);
     judged = standing.judged;
     const inVain = new Set<number>(), seenCodes = new Set<string>();
-    while (mends.redo < most.redo) {
+    while (used.redo < mendQuestions.redo) {
       const at = worstStage(judged.findings, inVain);
       if (at === null) break;
       const older: Made = best, before: Judged = judged, findings = before.findings.filter((one) => one.stage === at && moves(one)).sort((a, b) => Number(byCode(b)) - Number(byCode(a)) || b.weight - a.weight), stage = older.program[at]!, left = older.stages[at]!.picture;

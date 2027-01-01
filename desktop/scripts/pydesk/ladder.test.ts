@@ -72,7 +72,7 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
 
   it('goes up once for each kind of trouble, never down and never twice to one model', async () => {
     const crash = await climb({ programs: { haiku: block('missing') }, crash: block('missing_too') });
-    expect([crash.ups, crash.asked.filter(({ question }) => question.about === 'crash').length]).toEqual([[['haiku', 'refused', ['crash']], ['sonnet', 'done', null]], 1]);
+    expect([crash.ups, crash.asked.filter(({ question }) => question.about === 'crash').length]).toEqual([[['haiku', 'refused', ['crash']], ['sonnet', 'done', null]], 2]);
     expect(crash.first('sonnet')).toMatch(/python\nmissing_too\n[^]*name 'missing_too' is not defined/u);
     const mended = await climb({ programs: { haiku: block('missing') }, crash: block(paints(90)) });
     expect(mended.ups).toEqual([['haiku', 'done', null]]);

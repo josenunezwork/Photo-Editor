@@ -12,7 +12,7 @@ of its wrong results would go out as done. So the ladder comes with the numbers 
   Where the sign-in of the `claude` command is not known to be a plan, the ladder does not begin: nobody is asked, Haiku included, and the person is told why.
 - **Easy or hard** is told by `src/lib/automation/askDesk/hardOrEasy.ts`: Haiku is asked one short question about every wish, while the tools of the desk are still being opened. Only the one word “easy” counts as easy; any other
   answer, or none, means hard. Words decide only where nobody can be asked: a wish of more than 19 words is hard, and one that names nothing but light, tint, turn or format is easy. The app does not use it.
-- **From Haiku goes up** to Sonnet, in the owner's words, what crashes, is doubted or fails a check: a program that stops again after it was mended once, no program, a fault found by code, a tool that is not sure of its own work, and any
+- **From Haiku goes up** to Sonnet, in the owner's words, what crashes, is doubted or fails a check: a program that still stops after two questions for a mend, no program, a fault found by code, a tool that is not sure of its own work, and any
   doubt of the look. **From Sonnet goes up** to Opus only what is more than a light doubt: a crash, no program, a fault found by code, or something for which the look would send the result back. A light doubt (the look had to search for it,
   it saw only that something changed that nobody asked for, or a tool is not sure) is told and ends there, so that a harmless doubt does not make the ladder a slower Opus. Never down, and never twice to one. Haiku and Sonnet redo nothing:
   that is what the next model is for. Opus redoes its own work as it did before.

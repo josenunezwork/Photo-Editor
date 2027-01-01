@@ -14,7 +14,7 @@ was the whole program once more, of which most stays letter by letter as it was.
 - A part of the code never takes the place of the whole. An answer without the marks of a change is taken for the whole only if nothing shows that it is a part: marks that are set in, a diff, a word that something is
   left out, no handing over at the end, a name that only the old code made, or, where changes were asked for, less than half of its length. Where the whole was asked for, an answer of at
   least two thirds of the old length is the whole, whatever its names or dots, unless it holds marks of a change or a diff. Else the program stays as it was, and the next question still shows it.
-- Every question to the writer for a mend counts, whatever its form and whether its answer could be used: three after crashes, two after doubts. An unfit answer uses one of them up.
+- Every question to the writer for a mend counts, whatever its form and whether its answer could be used: three after crashes, two after doubts. An unfit answer uses one of them up, and nothing runs again for it: the next question is asked at once.
 - After a doubt, the small model looks at the new result and compares it with the old one at the same time, not one after the other. The new result is taken only if both speak for it, as before. Where the comparison
   does not, the look at the new result is broken off: it could not change anything any more. With an API key a question that is broken off may have to be paid all the same; the record of the run counts it.
 

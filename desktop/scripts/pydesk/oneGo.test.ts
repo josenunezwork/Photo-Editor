@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { deskGuide } from './deskGuide';
+import { MOST_MEND_QUESTIONS, type MendQuestions } from './deskLimits';
 import type { DeskTools } from './deskToolsPort';
 import { canTestDesk, deskEnv } from './lockedPython';
 import { goInOneGo } from './oneGo';
@@ -85,11 +86,11 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   const THREE = "# stage: hand it over\nprint('ran three')\nred[:4] = 0\ncg.finish(red, 'It is red.')";
   const fine = '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', found = (stage: number): string => `{"answers": [{"q": "light", "see": "The red is pale.", "grade": "back", "at": [10, 20, 40, 60], "stage": ${stage}}]}`;
   type Answers = Partial<Record<Question['about'], (nth: number, question: Question, signal: AbortSignal) => string | Promise<string>>>;
-  const go = async (answers: Answers, { by, most, redoFor, texts = [] }: { readonly by?: 'large' | 'lead'; readonly most?: { readonly crash: number; readonly redo: number }; readonly redoFor?: 'code' | 'look'; readonly texts?: readonly string[] } = {}) => {
+  const go = async (answers: Answers, { by, mendQuestions, redoFor, texts = [] }: { readonly by?: 'large' | 'lead'; readonly mendQuestions?: MendQuestions; readonly redoFor?: 'code' | 'look'; readonly texts?: readonly string[] } = {}) => {
     const asked: Question[] = [], folder = mkdtempSync(join(home, 'request-'));
     let cuts = 0;
     const { end, record } = await goInOneGo({
-      wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, texts, ...(redoFor ? { redoFor } : {}), ...(most ? { most } : {}), tools: countingTools(() => { cuts += 1; }), signal: new AbortController().signal,
+      wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, texts, ...(redoFor ? { redoFor } : {}), ...(mendQuestions ? { mendQuestions } : {}), tools: countingTools(() => { cuts += 1; }), signal: new AbortController().signal,
       ask: async (question, signal) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); return { text: await answer(nth, question, signal), usd: 0.01, ...(by && question.to === 'writer' ? { by } : {}) }; },
     });
     /** Cells before which the process had to come back and run earlier stages again. */
@@ -193,7 +194,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   it('keeps a stage where only some lines of it come back', async () => {
     const stage = `# stage: color it\nred = img.copy()\n${'red[mask > 0.5, 1:3] = 90\n'.repeat(4)}red[mask > 0.5, 0] = 250\nmissing`, mended = stage.replace('missing', "print('mended')");
     const { end, record } = await go({ program: () => block([ONE, stage, THREE].join('\n')), crash: (nth) => block(nth === 1 ? "print('mended')" : mended), look: () => fine });
-    expect([end.end, record.ran.map(({ code }) => code)]).toEqual(['done', [ONE, stage, stage, mended, THREE]]);
+    expect([end.end, record.ran.map(({ code }) => code)]).toEqual(['done', [ONE, stage, mended, THREE]]);
   });
 
   it('asks for no more mends where no answer can be used, and never loses the program', async () => {
@@ -206,10 +207,19 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   });
 
   it('keeps to the lower limits that it is given, whatever the form of a question, and leaves the program that stopped', async () => {
-    const most = { crash: 1, redo: 0 }, crashed = await go({ program: () => block(BROKEN), crash: () => block(change('not there', 'x')) }, { most });
-    expect([crashed.end.end, crashed.asked.map(({ about }) => about), crashed.record.program.map(({ code }) => code)]).toEqual(['refused', ['program', 'crash'], [BROKEN]]);
-    const doubted = await go({ program: () => block(LONG), look: () => found(1) }, { by: 'lead', most });
+    const mendQuestions = { crash: 2, redo: 0 }, crashed = await go({ program: () => block(BROKEN), crash: () => block(change('not there', 'x')) }, { mendQuestions });
+    expect([crashed.end.end, crashed.asked.map(({ about }) => about), crashed.record.program.map(({ code }) => code)]).toEqual(['refused', ['program', 'crash', 'crash'], [BROKEN]]);
+    // No answer could be used, so there was nothing new to run.
+    expect(crashed.record.ran.map(({ code }) => code)).toEqual([BROKEN]);
+    const doubted = await go({ program: () => block(LONG), look: () => found(1) }, { by: 'lead', mendQuestions });
     expect([doubted.end.doubts, doubted.asked.filter(({ to }) => to === 'writer').map(({ about }) => about)]).toEqual([['The red is pale.'], ['program']]);
+  });
+
+  it('ends after the most questions where the writer gives the same program again and again', async () => {
+    const stuck = await go({ program: () => block(BROKEN), crash: () => block(BROKEN) });
+    expect([stuck.end.end, stuck.asked.map(({ about }) => about)]).toEqual(['refused', ['program', ...Array.from({ length: MOST_MEND_QUESTIONS.crash }, () => 'crash')]]);
+    const doubted = await go({ program: () => block(LONG), look: () => found(1), redo: () => block(LONG) }, { by: 'lead' });
+    expect([doubted.end.end, doubted.asked.filter(({ about }) => about === 'redo').length, doubted.record.ran.length]).toEqual(['in doubt', MOST_MEND_QUESTIONS.redo, 1]);
   });
 
   it('asks for the whole after changes that do not fit only while a question is left', async () => {

@@ -1,6 +1,6 @@
 /**
- * A wish on a ladder of models: an easy one begins with the small model, a hard one at the top (hardOrEasy.ts). From the small one goes up what crashes
- * twice, fails a check or is doubted at all; to the top only what is more than a light doubt. Each larger one is given the programs, small pictures and
+ * A wish on a ladder of models: an easy one begins with the small model, a hard one at the top (hardOrEasy.ts). From the small one goes up what
+ * it cannot mend, fails a check or is doubted at all; to the top only what is more than a light doubt. Each larger one is given the programs, small pictures and
  * faults from below. Handed over is the best result of all steps, not the last: see `choose`. Each step is a run of its own (oneGo.ts) in a folder of its own; what the
  * slow tools gave is kept for all of them together. `ladder.json` beside these folders says how it went.
  */
@@ -10,6 +10,7 @@ import { join, relative } from 'node:path';
 import { NoAnswer } from '@/lib/automation/askChain/types';
 import type { HardOrEasy } from '@/lib/automation/askDesk/hardOrEasy';
 
+import { MEND_QUESTIONS_BELOW_TOP } from './deskLimits';
 import type { DeskTools } from './deskToolsPort';
 import { goInOneGo, placeSaid, type GoRecord, type OneGoAsk, type OneGoEnd } from './oneGo';
 import { lookAtBoth, type Contender, type Picked, type PickResult } from './pickResult';
@@ -21,7 +22,7 @@ export type Rung = (typeof RUNGS)[number];
 export type Looker = Exclude<Rung, 'opus'>;
 const NAMES: Readonly<Record<Rung, string>> = { haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' };
 
-/** `crash`: it stopped, and stopped again after it was mended. `nothing`: no program came. `code`: found by code. `look`: the look would send it back. The light ones: `small`: the look had to search for it. `unasked`: it saw only that something changed that nobody asked for. `tool`: a tool is not sure of its own work. */
+/** `crash`: it stopped, and no answer of its writer mended it. `nothing`: no program came. `code`: found by code. `look`: the look would send it back. The light ones: `small`: the look had to search for it. `unasked`: it saw only that something changed that nobody asked for. `tool`: a tool is not sure of its own work. */
 export type StepUpWhy = 'crash' | 'nothing' | 'code' | 'look' | 'small' | 'unasked' | 'tool';
 const LIGHT: ReadonlySet<StepUpWhy> = new Set<StepUpWhy>(['small', 'unasked', 'tool']);
 export interface LadderStep {
@@ -77,7 +78,7 @@ export interface LadderRecord {
 
 /** One way to one model. `lost`: why it is gone, in a sentence, or null while it is there. */
 export interface RungAsker { readonly ask: AskModel; readonly lost: () => string | null }
-export interface LadderAsk extends Omit<OneGoAsk, 'ask' | 'before' | 'most'> {
+export interface LadderAsk extends Omit<OneGoAsk, 'ask' | 'before' | 'mendQuestions'> {
   /** The first model, or whether the wish is hard, which may still be asked: a hard one begins at the top. */
   readonly start: Rung | Promise<HardOrEasy>;
   readonly looker: Looker;
@@ -196,7 +197,7 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
       const ask = askOf(writer, eye, heard);
       let ran: Ran | null = null, lost: string | null = null, against: LadderStep['up'] = null, broken: { readonly why: string; readonly error: unknown } | null = null;
       try {
-        ran = await goInOneGo({ ...asked, folder: at, tools, ask, onStep, before, ...(isTop ? (redoFor ? { redoFor } : {}) : { most: { crash: 1, redo: 0 } }) });
+        ran = await goInOneGo({ ...asked, folder: at, tools, ask, onStep, before, ...(isTop ? (redoFor ? { redoFor } : {}) : { mendQuestions: MEND_QUESTIONS_BELOW_TOP }) });
         lost = answers.slice(first).some(({ to }) => to === 'eye') && !heard.looks ? eye.lost() : null;
         against = againstRun(ran);
       } catch (error) {
