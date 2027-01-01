@@ -22,6 +22,8 @@ And the mask that a program draws itself has the edge that it is meant to have: 
 | Rule | Without it | Three unlike cases |
 |---|---|---|
 | *Settled:* nothing is opened farther in than 2 to 3 %, and no thick piece that does not reach the rim | 106 drawn things: the error grows from 2,148 thousand pixels to 2,301 instead of falling to 2,048 | keys of a remote control, a chessboard, a piano; small dots on wool, on a cowhide, on a turntable |
+| but between hairs it is the rim still, however far in: where one comes from the ground outside to a gap across nothing thicker than .004. The hairs round such gaps were .003 at most, the bars round a piano's white keys .012 | 1,457 pixels more are off in the four; the bench's eye says 58 of 100 and not 75, 70 and not 82, 84 and not 93 | fur on plain paper, fur on cloth, a fern on plaster, a gold chain |
+| and a faint rest of cover goes out of an opening that the mask has itself | 566 pixels more are off; the eye says 60 and not 74 | found in one picture only, a pair of glasses with a shadow in the lens; it takes nothing that was solid, and changed nothing in the other 231 |
 | *Shadow:* a cover that is faint (under .25) and even (ups and downs under .15 to .25 of it) beside the thing stays out. Hair is uneven | a veil of 4 to 11 % where a shadow falls | a lamp on white (92 of 100 on the bench, 100 with it), a disc with holes, a tire |
 | *Own mask:* a fringe is not drawn anew: 2.5 to 3.5 half clear pixels for each pixel of its line | the dog of the bench, cut out with its true mask: 66 of 100 | a dog's fur, a fade, a shadow drawn on purpose |
 | or .06 to .12 of them in hairs and in gaps between hairs | 2,235, 1,192 and 1,135 pixels off | cream hair, gray wool, white hair |
@@ -34,7 +36,8 @@ And the mask that a program draws itself has the edge that it is meant to have: 
 
 **What it gives.**
 - The bench of 41 cut-outs whose truth is known: BENCH.
-- 232 drawn things, the cutter's masks and the edge on them: 130 come out plainly better than the mask, 95 the same, 7 worse; the error goes from 3,149 to 2,914 thousand pixels. With the rules as they were on main it was 3,134.
+- 232 drawn things, the cutter's masks and the edge on them: 128 come out better than the mask by a twentieth of its error, 97 the same, 7 worse; the error goes from 3,149 to 2,913 thousand pixels. With the rules as they were on main it was 3,134. The bench's eye calls 93 of the masks right and 107 of the
+  finer ones; the mean is 61.2 before and 65.0 after.
 - 125 exact masks of a program: 18 come back plainly worse instead of 56, and the sum of the harm is 10 thousand pixels instead of 78. The bench's eye sees nothing in 117 of them. Rough ones still gain, up to a quarter.
 
 **What it costs.** 2.5 to 3.2 s for each new photo at 2 megapixels, 3.6 at 12 and 3.7 at 24. The models take turns, so the memory does not add up: 4.8 GB at the peak for both, 5.4 at 24 megapixels. Without the networks (`npm run desk:edges` brings them) nothing changes: the 41 cut-outs

@@ -33,6 +33,8 @@ CHOICE, LOOK, SHARP = 1600, 0.002, 0.0025
 MEANT, BESIDE, OTHER = 0.005, 0.03, 0.04
 """Of a mask that a program drew itself: a line that was meant to follow the edge runs so near to it; so far around a place the line is looked at; and with so much beside the thing,
 or so much of it left out, of the mask's own size, it was meant to hold something else than the thing."""
+HAIR = 0.004
+"""As thick, of the side, may a hair be that closes in a gap. Those round the gaps of two furs were 0.003 at most, and the bars round the white keys of a piano 0.012."""
 ALIKE = 0.003
 """Half the width, of the side, up to which a strip between two outlines says nothing about what the thing is."""
 AGREED = 0.5
@@ -202,13 +204,19 @@ def _unfollowed(photo, cover, near):
     return np.clip(1 - told / whole, 0, 1)
 
 
-def _pieces(mask, made, like, thin, furry, after, sharp, is_settled):
+def _at_the_rim(mask, made, side):
+    """Where one comes from the ground around the thing through what the new cover has open, across nothing thicker than a hair, 0 or 1. Between hairs that is the rim still, however far in."""
+    opened = made < 0.5
+    _, ground = cv2.connectedComponents((mask < 0.5).astype(np.uint8))
+    border = np.unique(np.concatenate([ground[0], ground[-1], ground[:, 0], ground[:, -1]]))
+    _, name = cv2.connectedComponents((_far_from(opened) <= max(1, HAIR * side / 2)).astype(np.uint8), connectivity=8)
+    return np.isin(name, np.unique(name[opened & np.isin(ground, border[border > 0])])).astype(np.float32)
+
+
+def _pieces(mask, made, like, thin, furry, after, sharp, rim):
     """What the networks take away or add in a thick piece is judged as a whole, or half a piece of ground would stay. -> where such a piece is taken, where it is refused,
     and where it is refused whatever its neighbors say, 0 to 1. What is half clear hair by hair is no piece."""
     words = np.zeros((3, *mask.shape), np.float32)
-    ground = cv2.connectedComponents((mask < 0.5).astype(np.uint8))[1]
-    around = np.unique(np.concatenate([ground[0], ground[-1], ground[:, 0], ground[:, -1]]))
-    into = _far_from(np.isin(ground, around[around > 0]))
     for sign in (-1, 1):
         change, settled = (made - mask) * sign, made < 0.25 if sign < 0 else made > 0.8
         core = _solid(change > 0.25, sharp)
@@ -220,7 +228,7 @@ def _pieces(mask, made, like, thin, furry, after, sharp, is_settled):
         of_core = np.zeros(int(nearest.max()) + 1, np.int32)
         of_core[nearest[core]] = label[core]
         own = of_core[nearest]
-        now, looks, follows, slim, hairy = (np.bincount(label.ravel(), weights=one.ravel(), minlength=count) / size for one in (made, like, after, thin, furry))
+        now, looks, follows, slim, hairy, solid = (np.bincount(label.ravel(), weights=one.ravel(), minlength=count) / size for one in (made, like, after, thin, furry, mask >= 0.5))
         if sign < 0:
             ring = (away > sharp) & (away <= 2 * sharp)
             beside = np.bincount(own[ring], weights=((made > 0.7) & (mask > 0.7))[ring], minlength=count) / (np.bincount(own[ring], minlength=count) + 1e-6)
@@ -229,7 +237,7 @@ def _pieces(mask, made, like, thin, furry, after, sharp, is_settled):
             is_clear, good, is_hair = now > 0.8, looks < 0.55, (follows < 0.3) & (looks < 0.55)
         # A gap that shows the ground is never filled. And nothing thick is opened in the midst of a thing whose openings are settled: what is still solid there in the ground's color is a
         # mark of its own, a key or a white field.
-        never = ~good if sign > 0 else is_settled & (ndimage.minimum(into, label, np.arange(count)) > 2 * sharp)
+        never = ~good if sign > 0 else (solid > 0.5) & (ndimage.maximum(rim, label, np.arange(count)) < 1)
         good &= is_clear & ~never
         # A soft piece runs out slowly: its faint end goes with it.
         _, name = cv2.connectedComponents((core | _solid((change > 0.03) & settled, sharp)).astype(np.uint8), connectivity=8)
@@ -276,8 +284,8 @@ def chosen(photo, mask, made, is_settled=False, own=False):
     deep = _blurred(gone * (_far_from(~inside) > 0.004 * side), wide) / (_blurred(gone, wide) + 1e-3)
     furry = deep * _step(_blurred(inside & ~thin, 2 * wide) / (_blurred(inside, 2 * wide) + 1e-3), (0.1, 0.3))
     # Deeper in than hair hangs over there is no ground between the hairs, unless what goes has its colors and nobody else had a say on where the thing is open.
-    far = NEIGHBORS * side
-    shows = np.maximum(0 if is_settled else _step(_blurred(gone * like, far) / (_blurred(gone, far) + 1e-3), (0.55, 0.7)), 1 - _step(_far_from(~inside), (0.02 * side, 0.03 * side)))
+    far, rim = NEIGHBORS * side, _at_the_rim(mask, made, side) if is_settled else np.ones_like(mask)
+    shows = np.maximum(rim * _step(_blurred(gone * like, far) / (_blurred(gone, far) + 1e-3), (0.55, 0.7)), 1 - _step(_far_from(~inside), (0.02 * side, 0.03 * side)))
     fur = _step(furry, (0.1, 0.25)) * (1 - _step(after, (0.5, 0.7))) * is_ground * some * shows
     follows = (1 - _step(after / (before + 0.02), (0.3, 0.5) if own else (0.45, 0.65))) * holds * (1 - (1 - is_ground) * some) * shows
     # What was half clear and is not any more speaks for the new edge where there is one: away from it, hair before hair is half clear by right. It opens nothing that was solid.
@@ -285,7 +293,7 @@ def chosen(photo, mask, made, is_settled=False, own=False):
     opens = _step(over(((mask > 0.95) & (made < 0.9)).astype(np.float32)), (0.1, 0.3))
     was_unsure = np.maximum(_step(over(_ramp(mask, 2 * near)) / sharp, (1.6, 2.4)), _step(over(half(mask) - half(made)), (0.3, 0.5)) * an_edge) * holds * (1 - opens)
     # A refused piece is one voice among its neighbors: alone it would stand out of an edge that runs on without it.
-    taken, refused, never = _pieces(mask, made, like, thin, furry, after, sharp, is_settled)
+    taken, refused, never = _pieces(mask, made, like, thin, furry, after, sharp, rim)
     if own:
         # A fringe that the mask brought along is not drawn anew, and no thick piece goes or comes for its colors.
         was_unsure, taken, never = 0 * was_unsure, 0 * taken, np.maximum.reduce([never, taken, _has_a_fringe(mask, wide)])

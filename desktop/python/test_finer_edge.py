@@ -294,7 +294,7 @@ class FinerEdge(unittest.TestCase):
         # White fields of a black thing on white paper: a key beside the rim, a dial, the same dial beside an opening that is one, and dots too small to be a piece.
         body, black = ball(400, 300, 180), (30, 30, 34)
         dots = [ball(x, y, 2) for x in range(330, 480, 20) for y in range(230, 380, 20)]
-        for name, fields, more in (('a key', [ball(400, 440, 22)], []), ('a dial', [ball(400, 300, 60)], []), ('beside an opening', [ball(360, 300, 40)], [ball(460, 300, 30, 0)]), ('small dots', dots, [])):
+        for name, fields, more in (('a key', [ball(400, 450, 22)], []), ('a dial', [ball(400, 300, 60)], []), ('beside an opening', [ball(360, 300, 40)], [ball(460, 300, 30, 0)]), ('small dots', dots, [])):
             with self.subTest(name):
                 true, white = drawn(body, *more), drawn(*fields)
                 photo, seen = with_spot(photo_of(true, black, WHITE), white, WHITE), true * (1 - white)
@@ -307,6 +307,20 @@ class FinerEdge(unittest.TestCase):
         body, wedge = ball(300, 300, 130), bar(300, 300, 470, 300, 90)
         made, _ = asked(photo_of(drawn(body)), whole(drawn(body, wedge)), drawn(body), is_settled=True)
         self.assertLess(made[275:325, 440:500].max(), 5)
+        # So does a faint rest of cover in an opening that the mask has itself.
+        true, rest = drawn(ball(400, 300, 180), ball(400, 300, 90, 0)), drawn(ball(400, 300, 90)) * (np.arange(WIDE) < 360)
+        made, _ = asked(photo_of(true), whole(np.maximum(true, 0.4 * rest)), true, is_settled=True)
+        self.assertLess(made[(rest > 0.99) & (true < 0.01)].max(), 5)
+
+    def test_between_hairs_it_is_the_rim_still_however_far_in(self):
+        # Hairs with others across them close in gaps beside the body, and the mask has them all as one piece.
+        rings = [lambda big, r=r: cv2.circle(big, (1600, 1200), r * 4, 255, 8) for r in (150, 170)]
+        for name, many in (('wide gaps', 48), ('gaps too narrow to be a piece', 192)):
+            with self.subTest(name):
+                hairs = [bar(400, 300, 400 + round(170 * np.cos(a)), 300 + round(170 * np.sin(a)), 2) for a in np.arange(many) * 2 * np.pi / many]
+                true = drawn(ball(400, 300, 130), *hairs, *rings)
+                made, _ = asked(photo_of(true), whole(drawn(ball(400, 300, 171))), true, is_settled=True)
+                self.assertLess(made[(true < 0.01) & (drawn(ball(400, 300, 149)) > 0.99)].max(), 5)
 
     def test_a_shadow_on_the_ground_is_no_part_of_the_thing_and_hair_as_faint_as_that_is(self):
         foot = lambda big: cv2.ellipse(big, (1600, 1830), (560, 60), 0, 0, 360, 255, -1)
