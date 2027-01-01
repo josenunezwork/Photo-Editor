@@ -1,11 +1,13 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { crc32, deflateSync } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { initializeCanvas, readPsd, writePsdUint8Array, type Psd } from 'ag-psd';
 import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 import { afterAll, expect, it } from 'vitest';
+
+import { extractImageDensityFromBytes } from '@/lib/image/density';
 
 import { takeForPerson, withoutFormulas } from './forPerson';
 
@@ -26,10 +28,20 @@ it('hands over the pixels of a picture and none of its other bytes', async () =>
   const carried = Buffer.concat([png.subarray(0, 33), chunk('tEXt', Buffer.from(`Comment\0${MARK}`)), chunk('iCCP', Buffer.concat([Buffer.from('own\0\0'), deflateSync(Buffer.from(MARK.repeat(20)))])), png.subarray(33)]);
   const made = await taken('carried.png', carried) as Buffer, read = PNG.sync.read(made);
   expect([read.width, read.height, read.data.equals(data), made.includes(MARK), made.includes('iCCP')]).toEqual([WIDTH, HEIGHT, true, false, true]);
-  // The reader of the app takes none that goes on behind its end.
-  expect(await taken('tail.png', Buffer.concat([png, SCRIPT]))).toContain('cannot be read as a picture');
+  const ended = await taken('tail.png', Buffer.concat([png.subarray(0, 33), chunk('tEXt', Buffer.from(`Comment\0${MARK}`)), png.subarray(33), SCRIPT])) as Buffer;
+  expect([PNG.sync.read(ended).data.equals(data), ended.includes(MARK), ended.includes('sRGB')]).toEqual([true, false, true]);
   const photo = jpeg.encode({ width: WIDTH, height: HEIGHT, data }, 95).data, noted = Buffer.concat([photo.subarray(0, 2), Buffer.from([0xff, 0xfe, 0, MARK.length + 2]), Buffer.from(MARK), photo.subarray(2), SCRIPT]), again = await taken('noted.jpg', noted) as Buffer;
   expect([jpeg.decode(again).width, again.includes(MARK)]).toEqual([WIDTH, false]);
+});
+
+it('keeps the print density, 16 bits and greys, and packs a JPEG about as finely as it was', async () => {
+  const dense = Buffer.concat([png.subarray(0, 33), chunk('pHYs', Buffer.from([0, 0, 0x2e, 0x23, 0, 0, 0x2e, 0x23, 1])), png.subarray(33)]), rows = Buffer.from(Array.from({ length: 4 }, (_, y) => [0, y, 200, 7, y * 9]).flat()), head = Buffer.from([0, 0, 0, 2, 0, 0, 0, 4, 16, 0, 0, 0, 0]);
+  const deep = Buffer.concat([SIGN, chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]), made = await taken('deep.png', deep) as Buffer, at = made.indexOf('IDAT');
+  expect([made.subarray(16, 29).equals(head), inflateSync(made.subarray(at + 4, at + 4 + made.readUInt32BE(at - 4))).equals(rows), extractImageDensityFromBytes(await taken('dense.png', dense) as Buffer)]).toEqual([true, true, 300]);
+  const size = 256, noise = Buffer.from(Array.from({ length: size * size }, (_, n) => [(n * 7919) % 251, (n * 31) % 239, n % 256, 255]).flat()), photo = jpeg.encode({ width: size, height: size, data: noise }, 60).data;
+  photo[13] = 1; photo.writeUInt16BE(300, 14); photo.writeUInt16BE(300, 16);
+  const again = await taken('web.jpg', photo) as Buffer;
+  expect([extractImageDensityFromBytes(again), again.length < photo.length * 1.5, again.length > photo.length * 0.5]).toEqual([300, true, true]);
 });
 
 it('hands over nothing that is no picture, or one larger than the app reads', async () => {
@@ -42,10 +54,10 @@ it('writes a layered file anew, with its layers, names, words and groups, and wi
   const pixels = (alpha: number) => ({ width: WIDTH, height: HEIGHT, data: new Uint8ClampedArray(data.map((value, n) => (n % 4 === 3 ? alpha : value))) });
   const page: Psd = {
     width: WIDTH, height: HEIGHT, imageData: pixels(255), linkedFiles: [{ id: '20953ddb-9391-11ec-b4f1-c15674f50bc4', name: 'in.bin', data: SCRIPT }], imageResources: { xmpMetadata: MARK, resolutionInfo: { horizontalResolution: 300, horizontalResolutionUnit: 'PPI', widthUnit: 'Inches', verticalResolution: 300, verticalResolutionUnit: 'PPI', heightUnit: 'Inches' } },
-    children: [{ name: 'Ground', imageData: pixels(255) }, { name: 'Set', opened: true, children: [{ name: 'Mug', blendMode: 'multiply', opacity: 0.5, left: 0, top: 0, imageData: pixels(128) }, { name: 'Title', text: { text: 'Fresh today', style: { font: { name: 'Georgia' }, fontSize: 12 } } }] }],
+    children: [{ name: 'Ground', imageData: pixels(255) }, { name: 'Set', opened: true, children: [{ name: 'Mug', blendMode: 'multiply', opacity: 0.5, fillOpacity: 0.6, left: 0, top: 0, imageData: pixels(128) }, { name: 'Title', text: { text: 'Fresh today', style: { font: { name: 'Georgia' }, fontSize: 12 } } }] }],
   };
   const given = Buffer.from(writePsdUint8Array(page)), made = await taken('page.psd', given) as Buffer, read = (bytes: Buffer): Psd => readPsd(bytes, { useImageData: true });
-  const facts = ({ children = [], imageData, imageResources }: Psd): unknown => [children.map(({ children: own, imageData: one, name }) => [name, one?.data.join(), own?.map(({ blendMode, imageData: its, name: called, opacity, text }) => [called, blendMode, opacity, its?.data.join(), text?.text, text?.style?.font?.name])]), imageData?.data.join(), imageResources?.resolutionInfo];
+  const facts = ({ children = [], imageData, imageResources }: Psd): unknown => [children.map(({ children: own, imageData: one, name }) => [name, one?.data.join(), own?.map(({ blendMode, fillOpacity, imageData: its, name: called, opacity, text }) => [called, blendMode, fillOpacity, opacity, its?.data.join(), text?.text, text?.style?.font?.name])]), imageData?.data.join(), imageResources?.resolutionInfo];
   expect(facts(read(made))).toEqual(facts(read(given)));
   expect([given.includes(MARK), made.includes(MARK)]).toEqual([true, false]);
 });

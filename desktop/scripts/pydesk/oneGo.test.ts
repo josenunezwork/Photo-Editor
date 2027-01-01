@@ -203,6 +203,13 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect(end.files.map((file) => file.split('/').at(-1))).toEqual(['result.png', 'flat.png', 'page.psd']);
   });
 
+  it('says at once why a PDF cannot be handed over, to the writer and at the end to the person', async () => {
+    const pdf = block("from PIL import Image\nImage.fromarray(cg.open('cup.png')[..., :3]).save('list.pdf')\ncg.finish('list.pdf', 'The list.')");
+    const { end, words } = await go({ program: () => pdf, crash: () => block("cg.finish(cg.open('cup.png')[:40], 'The list.')"), look: () => fine });
+    expect([end.end, words('crash').length, /list\.pdf \(a PDF .*\.png.*What can: PNG/su.test(words('crash')[0]!)]).toEqual(['done', 1, true]);
+    expect((await go({ program: () => pdf, crash: () => pdf })).end).toMatchObject({ end: 'refused', note: expect.stringContaining('a PDF can hold more') as string });
+  });
+
   it('calls nothing done that nobody could look at', async () => {
     const { end } = await go({ program: () => block([ONE, TWO, THREE].join('\n')) });
     expect([end.end, end.doubts, end.files.length]).toEqual(['in doubt', ['Nobody could look at the result.'], 1]);

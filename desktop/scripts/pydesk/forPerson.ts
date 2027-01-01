@@ -2,10 +2,11 @@
  * What a program made, on its way to the person. Nothing of its bytes goes along: a picture is decoded here, outside of the program's process and by none of its code, and written anew from its pixels; a layered file from
  * its layers; a table or a text from its letters. So no second file behind a picture, no profile or note made to harm the program that opens it, and no cell that a spreadsheet would run.
  */
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { extname } from 'node:path';
-import type { Layer as PsdLayer, Psd } from 'ag-psd';
 
+import { writeLayeredAnew } from './anewLayered';
+import { NotForPerson, writeBytes, writePictureAnew } from './anewPicture';
 import { takePlain, toldName } from './plainFiles';
 
 const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, LAYERED = /\.ps[db]$/iu, WORDS = /\.(?:csv|tsv|txt|json|md)$/iu, TABLE = /\.[ct]sv$/iu, MB = 1024 ** 2;
@@ -14,15 +15,29 @@ const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, LAYERED = /\.ps[db]$/iu, WORDS 
  * 24 megapixels with ten full layers (900 MB), and a list of a million products (60 MB). How many pixels a picture may have is the limit of the app's own decoder, 64 million.
  */
 const MOST = { picture: 400 * MB, layered: 1500 * MB, words: 100 * MB };
-const KINDS = 'a PNG, JPEG, WebP or TIFF picture, a layered file (.psd, .psb), or a table or text (.csv, .tsv, .txt, .json, .md)';
+const mostOf = (name: string): number => (PICTURE.test(name) ? MOST.picture : LAYERED.test(name) ? MOST.layered : MOST.words);
+const KINDS = 'PNG, JPEG, WebP and TIFF pictures, layered files (.psd, .psb), and tables and texts (.csv, .tsv, .txt, .json, .md)';
+/**
+ * 31 December 2026: kinds that stay behind, for the app has nothing that writes them anew, and as they are they can do more than show a picture.
+ * A PDF can hold scripts, other files and orders to open a page; an SVG and an HTML page are programs of the browser that opens them. A GIF or an AVIF only shows pictures, but it is read by the program that opens it, and the app's side has no reader for it.
+ * What still goes, for the wishes that lead there: a price list as PNG or as a layered file with its words as text, a logo as PNG with a clear ground, a table for a shop page as .csv, a short film of three pictures as three PNGs.
+ * What it would take: for PDF and GIF a writer of the app's own around pictures that were written anew (one page or one frame each), for AVIF a reader that runs without a browser; for SVG and HTML there is none that is safe and keeps them what they are.
+ */
+const INSTEAD: readonly (readonly [RegExp, string])[] = [[/\.pdf$/iu, 'a PDF can hold more than its pages, and the app cannot write one anew yet: save each page as .png, or as a .psd with cg.doc'], [/\.(?:svg|html?)$/iu, 'it is a small program for a browser: save it as a .png picture'], [/\.(?:gif|avif|heic|bmp)$/iu, 'the app cannot write this kind of picture anew: save it as .png or .jpg, and an animation as one picture for each step']];
+const whyNamed = (name: string): string => INSTEAD.find(([kind]) => kind.test(name))?.[1] ?? 'it is of another kind';
+const whyNot = (name: string): string | null => (isNamedForPerson(name) ? null : whyNamed(name));
 
 /** Whether its name lets a file of a program go to the person at all. What is in it has to agree. */
 export const isNamedForPerson = (name: string): boolean => toldName(name) === name && (PICTURE.test(name) || LAYERED.test(name) || WORDS.test(name));
+/** Why a file that a program hands over can never go to the person, as far as its name and size say: told at once, while whoever wrote the program can still make another one. */
+export const takeHanded = async (from: string, to: string, signal?: AbortSignal): Promise<string | null> => whyNot(from.slice(from.lastIndexOf('/') + 1)) ?? takePlain(from, to, { most: mostOf(from), signal });
 /** As it is told to the person, on one line each. */
 export const stayedFor = (name: string, why: string): string => `${toldName(name)} (${why})`;
 const listed = (all: readonly string[]): string => `${all.slice(0, 5).join('; ')}${all.length > 5 ? `; and ${all.length - 5} more` : ''}`;
-export const saidStayed = (stayed: readonly string[], work: string): string => `Not handed over, and left in its folder: ${listed(stayed)}. In ${work}`;
-export const saidChanged = (changed: readonly string[]): string => `So that a spreadsheet takes them for words and runs none of them, an apostrophe was put before cells that begin like a formula: ${listed(changed)}`;
+export const saidStayed = (stayed: readonly string[], work: string): string => `Not handed over: ${listed(stayed)}. You get ${KINDS}. What stayed lies in ${work}`;
+/** For whoever wrote the program, and for the person where nobody writes it again. */
+export const noFile = (stayed: readonly string[]): string => `cg.finish handed over no file that can go to the person.${stayed.length ? ` ${listed(stayed)}. What can: ${KINDS}.` : ''}`;
+export const saidChanged = (changed: readonly string[]): string => `Not quite as the program made them: ${listed(changed)}`;
 
 /** A number, a price, a date, a telephone number or a dash, also with a sign before it. */
 const PLAIN = /^[+\-\uff0b\uff0d]?\s*(?:[€$£¥]\s*)?(?:\d[\d\s.,'’()/:-]*(?:[eE][+-]?\d+)?\s*(?:%|[€$£¥]|[a-zA-Z]{1,3})?|\(\d+\)[\d\s/-]+|[+\-\s]*)$/u;
@@ -38,56 +53,27 @@ export function withoutFormulas(text: string): { readonly text: string; readonly
   return { text: out, cells };
 }
 
-async function writeWords(path: string): Promise<number> {
+async function writeWords(path: string): Promise<readonly string[]> {
   const bytes = await readFile(path);
   if (bytes.some((byte) => byte < 32 && byte !== 9 && byte !== 10 && byte !== 13 || byte === 127)) throw new NotForPerson('it is no plain text');
-  if (!TABLE.test(path)) return 0;
+  if (!TABLE.test(path)) return [];
   // Letters that are no UTF-8 stay the bytes they were.
   let code: 'utf8' | 'latin1' = 'utf8', text: string;
   try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch { code = 'latin1'; text = bytes.toString('latin1'); }
   const mark = text.startsWith('\uFEFF') ? '\uFEFF' : '', { cells, text: safe } = withoutFormulas(text.slice(mark.length));
-  if (cells) await writeBytes(path, Buffer.from(mark + safe, code));
-  return cells;
+  if (!cells) return [];
+  await writeBytes(path, Buffer.from(mark + safe, code));
+  return [`an apostrophe stands before ${cells} cell${cells === 1 ? '' : 's'}, or a spreadsheet would run ${cells === 1 ? 'it' : 'them'} as a formula`];
 }
 
-/** Its words are told to the person and to whoever wrote the program. */
-class NotForPerson extends Error {}
-const writeBytes = (path: string, bytes: Uint8Array): Promise<void> => writeFile(path, bytes, { mode: 0o644 });
-
-async function writePicture(path: string): Promise<void> {
-  const { PNG } = await import('pngjs'), { loadHandImage, saveHandImage } = await import('../../../scripts/hand/io'), { srgbIccProfile } = await import('@/lib/export/srgbProfile'), { embedPngIccProfile } = await import('@/lib/export/metadata');
-  let photo: ReturnType<typeof loadHandImage>['photo'];
-  try { ({ photo } = loadHandImage(path)); } catch (error) { throw new NotForPerson(`it cannot be read as a picture: ${error instanceof Error ? error.message : String(error)}`); }
-  const { data, height, width } = photo, colorProfile = srgbIccProfile();
-  if (extname(path).toLowerCase() !== '.png') { await saveHandImage(path, width, height, data, { quality: 95, meta: { colorProfile, cameraData: null } }); return; }
-  // zlib of Node, and one way of packing for all rows: a third of the time of the app's own writer, and as small.
-  const picture = Object.assign(new PNG({ width, height }), { data: Buffer.from(data.buffer, data.byteOffset, data.byteLength) });
-  await writeBytes(path, await embedPngIccProfile(PNG.sync.write(picture, { deflateLevel: 3, filterType: 4 }), colorProfile, 'sRGB'));
-}
-
-/** Of a layer all that a person sees and can change. Left out are smart objects, which hold a file of their own, and every block that the reader only carries along. */
-const KEPT = ['name', 'id', 'left', 'top', 'right', 'bottom', 'imageData', 'opacity', 'blendMode', 'hidden', 'clipping', 'opened', 'transparencyProtected', 'protected', 'layerColor', 'knockout', 'blendClippendElements', 'blendInteriorElements', 'sectionDivider',
-  'mask', 'effects', 'text', 'adjustment', 'vectorFill', 'vectorStroke', 'vectorMask'] as const satisfies readonly (keyof PsdLayer)[];
-const keptOf = (layer: PsdLayer): PsdLayer => ({ ...Object.fromEntries(KEPT.flatMap((name) => (layer[name] === undefined ? [] : [[name, layer[name]]]))), ...(layer.children ? { children: layer.children.map(keptOf) } : {}) });
-async function writeLayered(path: string): Promise<void> {
-  const { initializeCanvas, readPsd, writePsdUint8Array } = await import('ag-psd');
-  initializeCanvas(() => { throw new Error('There is no canvas here.'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4), colorSpace: 'srgb' }) as ImageData);
-  let file: Psd;
-  try { file = readPsd(await readFile(path), { useImageData: true, skipThumbnail: true, skipLinkedFilesData: true }); } catch (error) { throw new NotForPerson(`it cannot be read as a layered file: ${error instanceof Error ? error.message : String(error)}`); }
-  const { children = [], height, imageData, imageResources, width } = file, { resolutionInfo, versionInfo } = imageResources ?? {};
-  await writeBytes(path, writePsdUint8Array({ width, height, children: children.map(keptOf), ...(imageData ? { imageData } : {}), imageResources: { ...(resolutionInfo ? { resolutionInfo } : {}), ...(versionInfo ? { versionInfo: { hasRealMergedData: versionInfo.hasRealMergedData, writerName: 'Creative Gates', readerName: 'Adobe Photoshop', fileVersion: 1 } } : {}) } }, { noBackground: true, psb: path.toLowerCase().endsWith('.psb') }));
-}
-
-/** Takes a file of a program for the person: why not, or in how many cells of a table an apostrophe stands now. */
-export async function takeForPerson(from: string, to: string, signal?: AbortSignal): Promise<{ readonly why: string } | { readonly cells: number }> {
-  if (!isNamedForPerson(from.slice(from.lastIndexOf('/') + 1))) return { why: `it is not ${KINDS}` };
-  const isPicture = PICTURE.test(from), most = isPicture ? MOST.picture : LAYERED.test(from) ? MOST.layered : MOST.words;
-  const why = await takePlain(from, to, { most, signal });
+/** Takes a file of a program for the person: why not, or what of it is other than the program made it. */
+export async function takeForPerson(from: string, to: string, signal?: AbortSignal): Promise<{ readonly why: string } | { readonly changed: readonly string[] }> {
+  const why = whyNot(from.slice(from.lastIndexOf('/') + 1)) ?? await takePlain(from, to, { most: mostOf(from), signal });
   if (why !== null) return { why };
   try {
     signal?.throwIfAborted();
-    if (isPicture) await writePicture(to); else if (LAYERED.test(from)) await writeLayered(to); else return { cells: await writeWords(to) };
+    const changed = PICTURE.test(from) ? await writePictureAnew(to, extname(from).toLowerCase(), signal) : LAYERED.test(from) ? await writeLayeredAnew(to, /b$/iu.test(from)) : await writeWords(to);
     signal?.throwIfAborted();
-    return { cells: 0 };
+    return { changed };
   } catch (error) { await rm(to, { force: true }); if (error instanceof NotForPerson) return { why: error.message }; throw error; }
 }

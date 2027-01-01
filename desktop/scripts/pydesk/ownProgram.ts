@@ -8,7 +8,7 @@ import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:f
 import { basename, extname, join, resolve } from 'node:path';
 
 import type { DeskTools, Place } from './deskToolsPort';
-import { stayedFor, takeForPerson } from './forPerson';
+import { noFile, stayedFor, takeForPerson } from './forPerson';
 import { isRecord } from './frames';
 import { handIn, layOver, markOf } from './handIn';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
@@ -64,7 +64,7 @@ export interface OwnFinding { readonly id: string; readonly file: string; readon
 /** What code alone found. Nobody has looked. */
 export interface OwnCheck { readonly findings: readonly OwnFinding[]; /** What code cannot tell from what may be right: signs of work, and what a tool says against a step that may not be seen in the result, or may be meant so. */ readonly doubts: readonly OwnFinding[]; readonly facts: readonly string[]; readonly views: readonly { readonly title: string; readonly path: string }[]; /** The checks that the goals called for. */ readonly checked: readonly string[]; /** Checks that failed themselves. */ readonly broken: readonly string[] }
 /** What a whole run handed over. The files lie in `folder`. */
-export interface OwnTry { readonly folder: string; /** What cg.finish was given. */ readonly files: readonly string[]; /** Saved beside that. */ readonly beside: readonly string[]; /** Left in `work`, each with the reason. */ readonly stayed?: readonly string[]; /** Tables in which cells that begin like a formula were made words. */ readonly changed?: readonly string[]; readonly note: string; readonly goals: readonly string[]; readonly check: OwnCheck | null }
+export interface OwnTry { readonly folder: string; /** What cg.finish was given. */ readonly files: readonly string[]; /** Saved beside that. */ readonly beside: readonly string[]; /** Left in `work`, each with the reason. */ readonly stayed?: readonly string[]; /** What of a file is other than the program made it. */ readonly changed?: readonly string[]; readonly note: string; readonly goals: readonly string[]; readonly check: OwnCheck | null }
 export interface OwnEnd {
   /** `asks`: ended by cg.ask. `open`: it ran to its end, and cg.finish is still to come. */
   readonly end: 'finished' | 'stopped' | 'asks' | 'open';
@@ -84,16 +84,16 @@ const isFile = (path: string): Promise<boolean> => lstat(path).then((one) => one
 const texts = (value: unknown): readonly string[] => (Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : []);
 
 /** All that a stage hangs on beside its code and the stages before it: what was given, the tools, and our own Python. */
-async function groundOf(given: readonly string[], { name }: DeskTools): Promise<string> {
+async function groundOf(given: readonly string[], { name }: DeskTools, signal?: AbortSignal): Promise<string> {
   const made = createHash('sha256').update(name), own = (await filesIn(PYTHON)).filter((one) => /(?:^requirements\.txt|\.py)$/u.test(one) && !/^test/u.test(one));
-  for (const path of [...given, ...own.map((one) => join(PYTHON, one))]) made.update(`${basename(path)}\n`).update(await markOf(path));
+  for (const path of [...given, ...own.map((one) => join(PYTHON, one))]) made.update(`${basename(path)}\n`).update(await markOf(path, signal));
   return made.digest('hex');
 }
 
 /** The folder of a request, with what is given laid into it. What a run before it had and this one has not goes. */
-async function openFolder({ folder, given, tools }: OwnFolder): Promise<{ readonly home: string; readonly record: OwnRecord; readonly isSame: boolean; readonly save: (next: Partial<OwnRecord>) => Promise<void> }> {
+async function openFolder({ folder, given, signal, tools }: OwnFolder): Promise<{ readonly home: string; readonly record: OwnRecord; readonly isSame: boolean; readonly save: (next: Partial<OwnRecord>) => Promise<void> }> {
   await mkdir(join(folder, 'given'), { recursive: true });
-  const home = await realpath(folder), path = join(home, 'own.json'), was = await readJson(path) as OwnRecord | null, ground = await groundOf(given, tools);
+  const home = await realpath(folder), path = join(home, 'own.json'), was = await readJson(path) as OwnRecord | null, ground = await groundOf(given, tools, signal);
   let record: OwnRecord = { is: 'creative-gates-own-program', version: 1, stages: 0, tries: 0, ...was, ground };
   const names = new Set(given.map((one) => basename(one)));
   for (const name of await readdir(join(home, 'given'))) if (!names.has(name)) await rm(join(home, 'given', name), { recursive: true });
@@ -119,19 +119,22 @@ function inFile(name: string, lineOf: (cell: number, line: number) => number | n
 }
 /** What went wrong, short: our own errors are known by the name they are called by, and of a tool that failed also what the app alone heard. */
 function troubleOf({ calls, finished, stayed = [], why }: CellResult): string | null {
-  if (why === null) return finished && !finished.files.length ? `cg.finish handed over no file that can be read.${stayed.length ? ` ${stayed.join('; ')}` : ''}` : null;
+  if (why === null) return finished && !finished.files.length ? noFile(stayed) : null;
   const wrong = /^RuntimeError: cg\.\w+ did not work: /mu.test(why) ? calls.at(-1)?.wrong : undefined;
   return `${why.replace(/^cg\.told\.WrongCall: /mu, '').replace(/^cg\.\w+\.NothingFound/mu, 'cg.NothingFound')}${wrong && !why.includes(wrong) ? `\nThe app heard: ${wrong}` : ''}`;
 }
 
-/** Lays what a program saved where the person gets it from, by its names. What may not go to a person stays where it is. */
-async function takeSaved(work: string, names: readonly string[], to: string, signal: AbortSignal): Promise<{ readonly taken: readonly string[]; readonly stayed: readonly string[]; readonly changed: readonly string[] }> {
-  const taken: string[] = [], stayed: string[] = [], changed: string[] = [];
-  for (const name of names) {
-    const one = await takeForPerson(join(work, name), join(to, name), signal);
+interface Saved extends Required<Pick<OwnTry, 'changed' | 'stayed'>> { readonly taken: readonly string[] }
+/** Writes what a program saved anew where the person gets it from: each file by where it lies and the name that it is to have. What may not go to a person, or cannot be written anew, stays where it is and takes no other with it. */
+async function takeSaved(files: readonly (readonly [from: string, name: string])[], to: string, signal: AbortSignal): Promise<Saved> {
+  const taken: string[] = [], stayed: string[] = [], changed: string[] = [], waiting = files.entries(), all: Awaited<ReturnType<typeof takeForPerson>>[] = [];
+  // Three side by side: the packing of each works beside the others, and more of them would fill the memory.
+  await Promise.all([1, 2, 3].map(async () => { for (const [n, [from, name]] of waiting) all[n] = await takeForPerson(from, join(to, name), signal); }));
+  for (const [n, [, name]] of files.entries()) {
+    const one = all[n]!;
     if ('why' in one) { stayed.push(stayedFor(name, one.why)); continue; }
     taken.push(name);
-    if (one.cells) changed.push(stayedFor(name, `${one.cells}`));
+    if (one.changed.length) changed.push(stayedFor(name, one.changed.join(', ')));
   }
   return { taken, stayed, changed };
 }
@@ -241,7 +244,16 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
       if (!last?.finished || made) return { end: made ? 'finished' : 'open', question: made ? null : last?.look ?? null, made, isAgain: true };
       from = kept - 1;
     }
-    let isAnew = false;
+    /** Once, when nothing can change the files any more. */
+    const handOver = async ({ files: names, note }: NonNullable<CellResult['finished']>, before: readonly string[] = []) => {
+      const from = performance.now();
+      await desk.close();
+      // A wish that Claude did in this folder has tries of its own.
+      const number = 1 + Math.max(0, ...(await readdir(join(home, 'tries')).catch(() => [])).map((one) => Number(/^try-(\d+)$/u.exec(one)?.[1] ?? 0))), folder = join(home, 'tries', `try-${number}`), work = join(home, 'work');
+      const { beside, called, files, more } = await savedFor(work, names, note, signal), all = await takeSaved([...files.map((file) => [join(home, 'result', names.find((name) => called.get(name) === file)!), file] as const), ...beside.map((file) => [join(work, file), file] as const)], folder, signal);
+      return { number, folder, called, files: files.filter((file) => all.taken.includes(file)), beside: beside.filter((file) => all.taken.includes(file)), stayed: [...new Set([...before, ...all.stayed, ...more])], changed: all.changed, ms: performance.now() - from };
+    };
+    let isAnew = false, handed: Awaited<ReturnType<typeof handOver>> | null = null;
     for (let at = from; at < stages.length; at += 1) {
       signal.throwIfAborted();
       const began = performance.now(), result = await desk.run(stages[at]!.code, undefined, at === from ? desk.live()[at]?.cell : undefined).catch((error: unknown) => { if (!(error instanceof NotBack) || isAnew) throw error; return null; });
@@ -254,22 +266,18 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
       }
       last = result;
       await save({ stages: desk.live().length });
-      const one = told(at, result, false, result.again ? performance.now() - began - result.ms - result.calls.reduce((sum, { ms }) => sum + ms, 0) : null);
+      if (result.finished?.files.length) handed = await handOver(result.finished, result.stayed);
+      const ran = told(at, result, false, result.again ? performance.now() - began - result.ms - result.calls.reduce((sum, { ms }) => sum + ms, 0) - (handed?.ms ?? 0) : null), one = handed && !handed.files.length ? { ...ran, trouble: noFile(handed.stayed) } : ran;
       onStage(one);
       if (one.trouble !== null) return { end: 'stopped', question: null, made: null, isAgain: false };
       if (result.asked !== null) return { end: 'asks', question: result.asked, made: null, isAgain: false };
       if (result.finished) break;
     }
     // A look that has more stages after it was gone on from already.
-    if (!last?.finished) return { end: 'open', question: last?.look ?? null, made: null, isAgain: false };
-    const { finished: { files: finished, note }, stepsEnd } = last as CellResult & { readonly finished: NonNullable<CellResult['finished']> }, goals = desk.live().findLast(({ result }) => result.goals)?.result.goals ?? [];
-    await desk.close();
-    // A wish that Claude did in this folder has tries of its own.
-    const number = 1 + Math.max(0, ...(await readdir(join(home, 'tries')).catch(() => [])).map((one) => Number(/^try-(\d+)$/u.exec(one)?.[1] ?? 0))), folder = join(home, 'tries', `try-${number}`), work = join(home, 'work');
-    const { called, files, ...saved } = await savedFor(work, finished, note), own = ownFaults(stepsEnd, (picture) => called.get(finished[picture] ?? '') ?? files[0]!, lineOf);
-    for (const file of files) await layOver(join(home, 'result', finished.includes(file) ? file : finished.find((name) => called.get(name) === file)!), join(folder, file));
-    const more = await takeSaved(work, saved.beside, folder, signal), beside = more.taken, stayed = [...new Set([...last.stayed ?? [], ...more.stayed])], changed = [...last.changed ?? [], ...more.changed];
-    const made: Omit<OwnTry, 'check'> = { folder, files, beside, ...(stayed.length ? { stayed } : {}), ...(changed.length ? { changed } : {}), note, goals }, whole: OwnTry = { ...made, check: ask.isUnmeasured ? null : await measured(ask, home, `try-${number}`, program, made, own) };
+    if (!last?.finished || !handed) return { end: 'open', question: last?.look ?? null, made: null, isAgain: false };
+    const { finished: { files: finished, note }, stepsEnd } = last as CellResult & { readonly finished: NonNullable<CellResult['finished']> }, goals = desk.live().findLast(({ result }) => result.goals)?.result.goals ?? [], { beside, called, changed, files, folder, number, stayed } = handed;
+    const own = ownFaults(stepsEnd, (picture) => called.get(finished[picture] ?? '') ?? files[0]!, lineOf), made: Omit<OwnTry, 'check'> = { folder, files, beside, ...(stayed.length ? { stayed } : {}), ...(changed.length ? { changed } : {}), note, goals };
+    const whole: OwnTry = { ...made, check: ask.isUnmeasured ? null : await measured(ask, home, `try-${number}`, program, made, own) };
     await lay(`${folder}.json`, whole);
     await save({ tries: number });
     return { end: 'finished', question: null, made: whole, isAgain: false };
@@ -284,15 +292,20 @@ export interface HandedFile { readonly name: string; readonly path: string }
 export async function handedBy(ask: OwnFolder & Pick<OwnProgram, 'signal'>, { files, isStraight, note, program }: { readonly program: readonly ProgramStage[]; readonly files: readonly string[]; readonly note: string; readonly isStraight: boolean }): Promise<{ readonly files: readonly HandedFile[]; readonly beside: readonly HandedFile[]; readonly stayed: readonly string[]; readonly changed: readonly string[]; /** Where what stayed lies. */ readonly work: string }> {
   const seen = new Map(files.map((path) => [basename(path), path])), work = join(ask.folder, 'work');
   const straight = async (): Promise<Pick<OwnTry, 'beside' | 'changed' | 'files' | 'folder' | 'stayed'>> => {
-    const folder = join(ask.folder, 'handed'), { beside, files } = await savedFor(work, [...seen.keys()], note), home = await realpath(work);
-    const { taken, ...told } = await takeSaved(home, [...files.filter((name) => !seen.has(name)), ...beside], folder, ask.signal);
-    return { folder, files, beside: beside.filter((name) => taken.includes(name)), ...told };
+    const folder = join(ask.folder, 'handed'), { beside, files, more } = await savedFor(work, [...seen.keys()], note, ask.signal), home = await realpath(work), isTaken = (name: string): boolean => all.taken.includes(name);
+    const all = await takeSaved([...files, ...beside].map((name) => [seen.get(name) ?? join(home, name), name]), folder, ask.signal);
+    return { folder, files: files.filter(isTaken), beside: beside.filter(isTaken), changed: all.changed, stayed: [...all.stayed, ...more] };
   };
-  const saved = isStraight ? await straight()
-    : (await runOwnProgram({ ...ask, folder: join(ask.folder, 'handed'), store: join(ask.folder, 'store'), program, name: 'program.py', isUnmeasured: true }).catch((error: unknown) => { if (ask.signal.aborted) throw error; return null; }))?.made;
-  if (!saved) return { files: [...seen].map(([name, path]) => ({ name, path })), beside: [], stayed: [], changed: [], work };
-  const at = (name: string): HandedFile => ({ name, path: seen.get(name) ?? join(saved.folder, name) });
-  return { files: saved.files.map(at), beside: saved.beside.map(at), stayed: saved.stayed ?? [], changed: saved.changed ?? [], work: isStraight ? work : join(ask.folder, 'handed/work') };
+  /** Other tries ran after it: what it saved beside its result is made again, and the result is the one that was looked at. */
+  const again = async (): Promise<Pick<OwnTry, 'beside' | 'changed' | 'files' | 'folder' | 'stayed'>> => {
+    const folder = join(ask.folder, 'handed/looked-at'), one = (await runOwnProgram({ ...ask, folder: join(ask.folder, 'handed'), store: join(ask.folder, 'store'), program, name: 'program.py', isUnmeasured: true }).catch((error: unknown) => { if (ask.signal.aborted) throw error; return null; }))?.made;
+    const wanted = one?.files ?? [...seen.keys()], own = await takeSaved(wanted.flatMap((name) => { const path = seen.get(name); return path ? [[path, name] as const] : []; }), folder, ask.signal), beside = (one?.beside ?? []).filter((name) => !seen.has(name));
+    const others = [...wanted.filter((name) => !seen.has(name)), ...beside], isOther = (told: string): boolean => ![...seen.keys()].some((name) => told.startsWith(`${name} (`));
+    for (const name of others) await layOver(join(one!.folder, name), join(folder, name));
+    return { folder, files: wanted.filter((name) => own.taken.includes(name) || others.includes(name)), beside, changed: [...own.changed, ...(one?.changed ?? []).filter(isOther)], stayed: [...own.stayed, ...(one?.stayed ?? []).filter(isOther)] };
+  };
+  const { beside, changed = [], files: names, folder, stayed = [] } = isStraight ? await straight() : await again(), at = (name: string): HandedFile => ({ name, path: join(folder, name) });
+  return { files: names.map(at), beside: beside.map(at), stayed, changed, work: isStraight ? work : join(ask.folder, 'handed/work') };
 }
 
 /** What to look at: a file, or what a program left in memory, by its name or as Python says it: `cut.rgba`. */

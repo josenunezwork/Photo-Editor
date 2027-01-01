@@ -116,7 +116,7 @@ print(0)`);
     const { folder, given, made, run, tools } = request(), desk = join(folder, 'desk'), program = [{ title: 'open it', code: ONE }, { title: 'save', code: "# stage: save\ncg.save(img, 'side.png')\ncg.finish(img[:40], 'All.')" }];
     await run(whole(ONE, "# stage: save\ncg.save(img[:9], 'side.png'); cg.save(img, 'other.png')\ncg.finish(img[:40], 'All.')"));
     const { beside, files } = await handedBy({ folder: desk, given, tools, signal: never }, { program, files: [join(desk, 'tries/try-1/result.png')], note: 'All.', isStraight: false });
-    expect([files.map(({ path }) => path), beside.map(({ name, path }) => [name, python(`print(Image.open('${path}').height)`)]), made]).toEqual([[join(desk, 'tries/try-1/result.png')], [['side.png', 80]], ['cutout']]);
+    expect([files.map(({ name, path }) => [name, python(`print(Image.open('${path}').height)`)]), beside.map(({ name, path }) => [name, python(`print(Image.open('${path}').height)`)]), made]).toEqual([[['result.png', 40]], [['side.png', 80]], ['cutout']]);
   });
 
   it('ends at Stop while its result is measured, too', async () => {
@@ -124,6 +124,20 @@ print(0)`);
     const over = runOwnProgram({ folder: join(folder, 'desk'), given, tools, program: "cg.finish(cg.open('cup.png'))", name: 'program.py', signal: halt.signal, onStage: () => { setTimeout(() => { halt.abort(new Error('Stop was pressed.')); }, 1); } });
     await expect(over).rejects.toThrow('Stop was pressed.');
     expect(existsSync(join(folder, 'desk/tries/try-1.json'))).toBe(false);
+  });
+
+  it('hands over what it can where one file cannot be written anew, and tells what became plainer', async () => {
+    const { run } = request(), { changed = [], beside, files, folder, stayed = [] } = (await run(whole(ONE, `# stage: save all
+import tifffile
+from PIL import Image
+from psd_tools import PSDImage
+deep = np.full((20, 30, 3), 40000, np.uint16); small = Image.fromarray(img[:20, :30, :3])
+cg.save(img, 'one.png'); tifffile.imwrite('deep.tif', deep, photometric='rgb'); small.convert('CMYK').save('inks.tif')
+small.save('film.png', save_all=True, append_images=[small.rotate(180)]); small.save('pages.tif', save_all=True, append_images=[small])
+PSDImage.new('RGB', (30, 20), depth=32).save('light.psd'); PSDImage.new('RGB', (30, 20), depth=16).save('deep.psd')
+cg.finish(['one.png', 'light.psd'], 'All.')`))).end.made!;
+    expect([files, [...beside].sort(), stayed.map((one) => one.split(' (')[0])]).toEqual([['one.png', 'deep.psd'], ['deep.tif', 'film.png', 'inks.tif', 'pages.tif'], ['light.psd']]);
+    expect([changed.map((one) => one.split(' (')[0]).sort(), [...files, ...beside].every((name) => existsSync(join(folder, name)))]).toEqual([['deep.psd', 'deep.tif', 'film.png', 'inks.tif', 'pages.tif'], true]);
   });
 
   it('runs again with a photo that nobody may write to, and with a locked film beside it that no memory holds', async () => {
@@ -161,7 +175,7 @@ cg.finish(['one.png', 'page.html'], 'All.')`, { beside, files, folder: lies, sta
     // After a wish that Claude did nothing runs again where every stage ran once.
     const handed = await handedBy({ folder: desk, given, tools, signal: never }, { program: [], files: [join(lies, 'one.png')], note: 'All.', isStraight: true });
     expect([handed.beside.map(({ name, path }) => [name, statSync(path).mode & 0o777]), handed.stayed]).toEqual([[['more/prices.csv', 0o644]], [...stayed].sort()]);
-    expect((await run(whole(ONE, "# stage: hand over\nopen('page.html', 'w').write('<b>')\ncg.finish('page.html', 'All.')"))).stages.at(-1)!.trouble).toMatch(/^cg\.finish handed over no file that can be read\. page\.html \(/u);
+    expect((await run(whole(ONE, "# stage: hand over\nopen('page.html', 'w').write('<b>')\ncg.finish('page.html', 'All.')"))).stages.at(-1)!.trouble).toMatch(/^cg\.finish handed over no file that can go to the person\. page\.html \(/u);
   });
 
   it('runs all anew once a photo changed', async () => {
