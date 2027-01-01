@@ -7,13 +7,13 @@
 // - `ai.list` answers the catalogue (aiCliCatalog.ts) with each CLI's status (`needs-check` for codex); paths never
 //   cross IPC. Listing never runs codex in the person's own codex home (that probe uses their sign-in); each codex
 //   `ai.run` does, immediately before the run.
-// - `ai.run` starts only a runner the catalogue found, with `spawn(path, args, { shell: false })` and a fixed
-//   argument array per runner. The prompt goes on stdin, never argv. The environment is an allowlist: no provider
+// - `ai.run` starts only a runner the catalogue found, by its path and a fixed argument array per runner that no
+//   shell takes apart (spawnTied.ts). The prompt goes on stdin, never argv. The environment is an allowlist: no provider
 //   key variable is inherited, so a CLI uses its own login rather than an API key the app happens to have.
 // - Images are written as 0600 files inside a private `mkdtemp` folder (the run's working directory) and the folder
 //   is removed on every outcome.
 // - The child runs in its own process group. The timeout (`timeoutMs`) and `ai.cancel` send SIGTERM to that group,
-//   then SIGKILL after a grace. Nothing else is ever signalled.
+//   then SIGKILL after a grace, and so does the end of this app, however it comes. Nothing else is ever signalled.
 // - stdout is capped; stderr is drained and dropped. Every failure is a coded `DesktopSectionError`: no stderr, path,
 //   prompt or reply text crosses IPC or reaches a log.
 // - A run that asks for `pieces` also sends the answer's text as it arrives (`ai.wrote`), to the app's own page only.
@@ -21,7 +21,7 @@
 // - Which renderer code may call `ai.run` (a person's Ask turn only, under its own consent grant) is pinned in
 //   src/lib/automation/provider/desktopCliProviderTurn.ts.
 
-import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -34,6 +34,7 @@ import { CLAUDE_ALONE } from '../claudeAlone';
 import { canRunCli, codexRunOverrides, codexToolsCleared, detectAiCatalog, nodeCatalogDeps, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 import { imageExtension } from '../pictureKind';
+import { spawnTied } from '../spawnTied';
 import { sweepStaleTempFolders } from '../staleTempFolders';
 
 export const MAX_IN_FLIGHT = 2;
@@ -78,7 +79,7 @@ export function nodeDeps(): AiDeps {
     codexCleared: (entry, model) => codexToolsCleared(nodeCatalogDeps(), entry.path, entry.version ?? '', model),
     spawn: (file, args, options) => {
       if (!canRunCli(file)) throw new DesktopSectionError('failed');
-      return spawn(file, [...args], options);
+      return spawnTied(file, args, { ...options, stdio: ['pipe', 'pipe', 'pipe'] });
     },
     env: file => scrubbedEnvironment(process.env, file),
     codexHome: () => nodePath.join(homedir(), '.codex'),

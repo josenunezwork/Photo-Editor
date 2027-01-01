@@ -19,6 +19,10 @@ folder must be new and how the record lies in it. It adds to [ADR 2202](2202-wha
 - `run.json` has a row for each photo, and the same command typed again makes only what is missing. No answer that was given is asked for again.
 - One press of Ctrl-C stops a word. A wish then hands over the picture that is finished, as it does when its 20 minutes are over, and says that nobody finished checking it. That row
   does not count as done, so the same command looks at the picture again. Its temporary files go, however it ends. A second press ends it at once.
+- `kill` and a closed window count as one press, and no model works on for a command that is gone. macOS tells a process nothing when whoever started it
+  ends. So `claude` and the desk's Python are started together with a shell that waits at a pipe which only the command holds
+  (`desktop/src/spawnTied.ts`): however the command ends, the pipe closes, and the shell ends them. Before, a model answered on, and cost, for nobody.
+  The app starts a person's own AI commands the same way.
 
 **Money and sending** (kept rule 2).
 - A wish says first what goes and what it costs at most, and asks once on a terminal. Before, it was sent without a question: **the default is now the

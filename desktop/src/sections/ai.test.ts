@@ -12,12 +12,13 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
+import { text } from 'node:stream/consumers';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { parseRequest, parseResponse, type DesktopPhotosReply } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { CODEX_CONFIG_OVERRIDES, CODEX_TOOLS_PROBE_ARGS, codexToolsProbeArgs, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import type { SectionContext } from '../ipcRouter';
-import { claudeIsOffline, claudePieces, claudeStreamResult, CODEX_TOOLS_OFF, createSection, imageExtension, KILL_GRACE_MS, MAX_IN_FLIGHT, MAX_STDOUT_BYTES, planRun, type AiDeps, type SpawnLike } from './ai';
+import { claudeIsOffline, claudePieces, claudeStreamResult, CODEX_TOOLS_OFF, createSection, imageExtension, KILL_GRACE_MS, MAX_IN_FLIGHT, MAX_STDOUT_BYTES, nodeDeps, planRun, type AiDeps, type SpawnLike } from './ai';
 import { parseHelperLine, PHOTOS_TEMP_PREFIX, type PhotosDeps, createSection as createSection2 } from './photos';
 
 // Every CLI here is a tiny /bin/sh stub in its own temp folder: no live CLI and no paid call is ever made.
@@ -147,6 +148,10 @@ describe('ai.run', () => {
     const { run } = setup({ kind: 'agy', id: 'agy', path, version: '1' });
     expect(await codeOf(run({}))).toBe('too-large');
   }, 15_000);
+
+  it('takes along what a CLI has started, once that ends', async () => {
+    expect(await text(nodeDeps().spawn('/bin/sh', ['-c', 'sleep 60 & echo said'], { env: {} }).stdout!)).toBe('said\n');
+  });
 
   it('cancel stops a run by its id and answers cancelled', async () => {
     const path = stub('slow', 'sleep 30');
