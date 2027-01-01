@@ -13,13 +13,15 @@ import { callDigest, pictureDigest } from './deskStore';
 import type { DeskAnswer, DeskPicture, DeskTools } from './deskToolsPort';
 import { goInOneGo, type GoRecord, type OneGoAsk, type OneGoEnd } from './oneGo';
 import type { AskModel, Question } from './resultEye';
-import { mayTrySideBySide, readMacMemory } from './tryMemory';
+import { mayTrySideBySide, readMacMemory, type MacMemory } from './tryMemory';
 
+/** What this Mac has free, and what macOS says of it. */
+export type Room = Pick<MacMemory, 'freeBytes' | 'level' | 'totalBytes'>;
 export interface TwoTriesAsk extends OneGoAsk {
   /** The time of one try, asked for at the start of each: both have as long as one alone. What is done is handed over, whatever happens to the other. */
   readonly late?: () => AbortSignal;
   /** Read before both start, and again and again while they run. */
-  readonly readMemory?: typeof readMacMemory;
+  readonly readMemory?: () => Promise<Room>;
   readonly readEveryMs?: number;
   readonly now?: () => number;
 }
@@ -32,6 +34,8 @@ export interface TwoTries extends OneTry {
   /** `more`: over what one try alone took, the middle of both. `choice`: laying both side by side and looking at them. */
   readonly ms: { readonly all: number; readonly more: number; readonly choice: number };
 }
+/** Neither try was done in its time. */
+export class TriesLate extends Error {}
 /** `lost`: why nothing came back from a try. */
 interface Tried { readonly ran: OneTry | null; readonly lost: 'broke off' | 'late' | 'halted' | 'left out' | null; readonly error: unknown }
 
@@ -40,7 +44,7 @@ const NAMES = ['first', 'second'] as const, TRY_MS = 20 * 60_000, LOOK_MS = 5 * 
 const TRY_BYTES = 8 * 2 ** 30;
 
 /** For the person, before the yes: what two tries use, and about how much longer they take on this Mac as it is now. */
-export async function twiceNotice(read: typeof readMacMemory = readMacMemory): Promise<string> {
+export async function twiceNotice(read: () => Promise<Room> = readMacMemory): Promise<string> {
   const isSideBySide = mayTrySideBySide({ ...await read(), budgetBytes: TRY_BYTES });
   return `Two programs are written for your wish, and the better result is kept: that uses your plan about twice. ${isSideBySide ? 'They run side by side, which takes about a minute longer than one.' : 'This Mac has too little memory free for both at once, so they run one after the other, which takes about twice as long as one.'}`;
 }
@@ -79,7 +83,7 @@ export async function goTwice({ late = () => AbortSignal.timeout(TRY_MS), now = 
       await mkdir(mine, { recursive: true });
       const ran = await goInOneGo({ ...asked, ask, tools, folder: mine, signal: AbortSignal.any([signal, time, ...(halt ? [halt] : [])]), onStep: (step) => { if (!halt?.aborted) onStep(`Try ${n + 1}: ${step}`); } });
       return { ran: { folder: mine, ...ran }, lost: null, error: null };
-    } catch (error) { return { ran: null, lost: halt?.aborted ? 'halted' : time.aborted ? 'late' : 'broke off', error: time.aborted ? time.reason : error }; } finally { took[n] = now() - start; }
+    } catch (error) { return { ran: null, lost: halt?.aborted ? 'halted' : time.aborted ? 'late' : 'broke off', error }; } finally { took[n] = now() - start; }
   };
   const goSecond = async (first: Tried, ask: AskModel): Promise<Tried> => {
     signal.throwIfAborted();
@@ -111,7 +115,7 @@ export async function goTwice({ late = () => AbortSignal.timeout(TRY_MS), now = 
   try {
     const tried = await goBoth(), tries = tried.map(({ ran }) => ran), [one, two] = tries.map((ran) => (ran?.end.files.length ? ran : null)), done = now();
     signal.throwIfAborted();
-    if (!tries[0] && !tries[1]) throw tried[0].error;
+    if (!tries[0] && !tries[1]) { const broke = tried.find(({ lost }) => lost !== 'late'); throw broke ? broke.error : new TriesLate('Neither try was done in its time.'); }
     let choice: Choice = { better: null, looks: [], why: 'Nobody could compare them.' }, trouble: string | null = null;
     if (one && two) {
       onStep('Both tries have a result. The two are laid side by side, and the better one is kept.');
