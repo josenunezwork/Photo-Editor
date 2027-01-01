@@ -13,6 +13,10 @@ wish in Spanish read by English words. Each rule had a reason once. The mends ke
 
 Both stand in `AGENTS.md`.
 
+- **Code measures, and the look judges.** Code does not read a wish by its words to decide what was asked. It measures what is there and hands that to whoever looks as a
+  fact: the sides, the colors along the edges, how much of them is still the photo's. Whether it is what the wish asked is said by whoever reads the wish, and
+  nothing that code hands over tells them what to pass over.
+
 ## Rule by rule
 
 **1. A cut from a roomy box.** *Was:* a cut was refused, and nobody looked at it, when a quarter of its box stayed empty at one side; it was then told
@@ -57,16 +61,18 @@ changed nothing and said done. An exception for lighter files was built here and
 photo. So "under 500 KB but keep all the pixels" still cannot be handed in. What did change: how strongly a file is to be pressed is no longer lost at the desk.
 
 **11. "Nobody asked for it".** *Was:* code called a thing larger, moved, reshaped or recolored a fault unless the wish held one of about a hundred
-English words. *Cost:* 8 of 8 such hand-ins were sent back wrongly. *Now:* the measure goes to whoever looks, with the place, as a question beside the wish.
-Where nobody answers the look, the person hears the measure. A thing that lost its fine texture is still a fault by code: no wish is read for that.
+English words. *Cost:* 8 of 8 such hand-ins were sent back wrongly. *Now:* the measure goes to whoever looks, with the place, as a question beside the wish. Where nobody answers the
+look, the person hears the measure. A thing that lost its fine texture is still a fault by code: no wish is read for that.
 
 **12. Size, format and ground read off single words.** *Was:* "off white background" was held to #ffffff, "open 9:30" to a format, "the square box" to
-a square. *Cost:* 6 of 7 hand-ins held to white were wrong. *Now:* code measures what the wish says of the picture itself: "make it square", "on plain white", "a white background",
-a number, a pair beside "crop" or "format", no ground at all. Where that is met, whoever looks is told so. Off white, white marble, a square box and a time are for whoever looks.
+a square. *Cost:* 6 of 7 hand-ins held to white were wrong. *Tried here and taken back:* a better rule for "square" and "plain white". It took "change the mug to white" for a wish
+about the ground and sent a right picture back until the desk gave up. *Now:* no ground and no shape is read out of words at the desk, and neither is a color number beside them: "a ribbon, red,
+#C81E28" had been held to a red ground, and "make the transparent bottle blue" to none. Whoever looks gets the sides and the colors of the edges as measures. Only a size or a format in numbers is still held by code.
 
-**13. A logo counted as a photo.** *Was:* "They gave 7 photos and only 6 are finished", 4 of 4 times about a logo. *Now:* a picture with a clear ground needs no finished one of its own only where a program
-lays it onto something by its name, and it is drawn in few inks. Where code works with such a picture, or a photographed thing was laid onto another, the person is told that it has none of its
-own, and nothing is sent back. In every other case it is missing and that is said, also where a program only names it. By this rule the four are free: two in silence, two told.
+**13. A logo counted as a photo.** *Was:* "They gave 7 photos and only 6 are finished", 4 of 4 times about a logo. *Now:* a picture with a clear ground is not sent back for
+where a program lays it onto something by its name, or works with it in code and it is drawn in few inks; a line that is commented out counts for nothing. By this the four are free. A program's text decides
+no more than that. That a given picture has no finished one is said to the person in every case, by the files and results alone: at the desk, and on the short way also where nobody looks.
+A logo gets that line, too. Where results have names of their own, it is said that there are fewer.
 
 **14. The page at the desk under front 3.** *Was:* it explained only the commands that English words of the wish called for, to save tokens. *Now:* all of
 them, always the same, so that it can also be read from the cache.
@@ -80,11 +86,13 @@ could not be used. *Now:* the advice names the rough mask, the thing's own color
   looks, not fewer.
 - An empty result never goes out, and neither does a photo that nobody changed.
 - No photo of a set is missing without a word.
+- Nothing is sent back or doubted for a word of color in the wish.
 
 ## Not proven
 
-- No model was asked. That whoever looks answers the questions of rules 1, 2 and 11 rightly is not measured.
+- No model was asked. That whoever looks answers the questions of rules 1, 2 and 11 rightly, or finds a wrong ground by the measures of rule 12, is not measured.
 - The page of rule 14 is longer: it was 13 to 44 % shorter before. What that costs with the cache was not measured.
 - `scale` on a found thing still refuses past 1.6 times.
+- One finished picture of several given ones is told of only where the wish says “all” or the like in English, German or Spanish: else it may be all they wanted.
 - In a line, the way out of a refused cut is still an outline of one's own.
 - The pictures of the cuts in rule 2 were not opened again, so their rims were not measured a second time.
