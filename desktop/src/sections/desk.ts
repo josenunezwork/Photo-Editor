@@ -10,17 +10,20 @@
 // - After the third death of the host in five minutes none is started until the app is.
 
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 import { Worker } from 'node:worker_threads';
 
-import { deskHostDoor, deskHostEnv, type DeskCall, type DeskGiven, type DeskHostDoor, type DeskReply } from '../../../scripts/deskHost/hostWire';
+import { deskHostDoor, deskHostEnv, type BoxKeeper, type DeskCall, type DeskGiven, type DeskHostDoor, type DeskReply } from '../../../scripts/deskHost/hostWire';
 import { heldToMost } from '../../../scripts/deskHost/whoAnswers';
+import { boxesAtOnce } from '../../../src/lib/automation/programBox/programBox';
 import { DESKTOP_MOST_DESK_OVER, isDeskJobOver, type AnyDeskRow, type DeskJob, type DesktopDeskStatus, type DesktopResponse } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { askWayHandlers } from '../askWayByKey';
 import { APP_SHORT_NAME } from '../brand';
+import { appBoxes } from '../codeBox/appBox';
 import { createCliAccounts, nodeCliAccountsDeps } from '../cliAccounts';
 import { claudeInputInPlaces, DESK_GRACE_MS, openDeskModels, type DeskModels, type DeskModelsDeps } from '../deskModels';
+import { deskBoxKeeper } from '../deskWords';
 import { openQuestionCheck } from '../deskQuestionCheck';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 import { createSection as createAiSection, type AiDeps } from './ai';
@@ -40,6 +43,8 @@ export interface DeskSectionDeps {
   readonly bundle: () => DeskBundle | null;
   readonly fork: (entry: string, args: readonly string[], env: Readonly<Record<string, string>>, hear: (message: unknown) => void) => HostChild;
   readonly models: (bundle: DeskBundle, root: string) => DeskModels;
+  /** The boxes that the tools set words in, for one host. Without it no words are set. */
+  readonly boxes?: () => BoxKeeper;
   readonly now: () => number;
 }
 
@@ -59,7 +64,7 @@ export function createSection(context: SectionContext, deps: DeskSectionDeps = e
   /** Null where it went by itself before it was ready. */
   const startHost = async (bundle: DeskBundle, root: string, answers: DeskModels): Promise<Host | null> => {
     const child = deps.fork(bundle.host, [root, since.toString()], deskHostEnv(process.env), (message) => { door.hear(message); });
-    const door = deskHostDoor(child.post, { ask: (id, question, signal) => answers.ask(live.get(id), question, signal), onRow });
+    const door = deskHostDoor(child.post, { ask: (id, question, signal) => answers.ask(live.get(id), question, signal), ...(deps.boxes ? { boxes: deps.boxes() } : {}), onRow });
     let isReady = false, isGone = false;
     unready = child;
     const late = setTimeout(child.kill, READY_MS);
@@ -203,6 +208,8 @@ function electronDeps(context: SectionContext): DeskSectionDeps {
       return { post: (message) => { child.postMessage(message); }, kill: () => { child.kill(); }, gone: new Promise((done) => { child.once('exit', done); }) };
     },
     models: (bundle, root) => deskModelsFor(context, bundle, root, electron().safeStorage),
+    // One sets words, and the others change layered files side by side.
+    boxes: () => deskBoxKeeper(appBoxes(__dirname), boxesAtOnce(totalmem()) + 1),
     now: Date.now,
   };
 }
@@ -210,7 +217,7 @@ function electronDeps(context: SectionContext): DeskSectionDeps {
 export function deskModelsFor(context: SectionContext, { host, question }: DeskBundle, root: string, safeStorage: SafeStorageLike, more: Partial<Pick<DeskModelsDeps, 'signIn'>> & { readonly ai?: Partial<AiDeps> } = {}): DeskModels {
   const silent: SectionContext = { ...context, getWindow: () => null, emit: () => undefined }, accounts = createCliAccounts(nodeCliAccountsDeps(context.userDataPath));
   return openDeskModels({
-    ai: (mayStart) => createAiSection(silent, { claudeInput: claudeInputInPlaces, graceMs: DESK_GRACE_MS, ...more.ai, mayStart }), askWay: askWayHandlers(silent, createKeyStore(context.userDataPath, safeStorage)),
+    ai: (mayStart) => createAiSection(silent, { claudeInput: claudeInputInPlaces, graceMs: DESK_GRACE_MS, ...more.ai, mayStart }), askWay: askWayHandlers(silent, createKeyStore(context.userDataPath, safeStorage), undefined, true),
     signIn: more.signIn ?? (() => accounts.one('claude')), check: openQuestionCheck(() => new Worker(question, { env: deskHostEnv(process.env), stdout: true, stderr: true })),
     places: [homedir(), root, nodePath.dirname(nodePath.dirname(host))], handedOf: (id) => nodePath.join(root, id, 'handed'),
   });

@@ -172,6 +172,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/automation/agentRun/creative/partner/AskProgramDoor.tsx',
     'src/ui/canvas/ask-face-lazy/AskFace.tsx',
     'src/ui/canvas/ask-face-lazy/AskFaceOnPhoto.tsx',
+    'src/ui/canvas/ask-face-lazy/AskFaceOnTheWay.tsx',
     'src/ui/canvas/ask-face-lazy/AskFaceTable.tsx',
     'src/ui/canvas/ask-face-lazy/AskFaceWindow.tsx',
     'src/ui/canvas/ask-face-lazy/askAhead.ts',
@@ -973,6 +974,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Ask at the Python desk: only in the Mac app, behind a setting that is off.
   'menu-rare-ask-desk': [
     'src/ui/canvas/ask-face-lazy/deskHandOver.ts',
+    'src/ui/canvas/ask-face-lazy/deskLayersBack.ts',
+    'src/ui/canvas/ask-face-lazy/deskLooksAlike.ts',
     'src/ui/canvas/ask-face-lazy/deskPicture.ts',
     'src/ui/canvas/ask-face-lazy/deskPictureAside.ts',
     'src/ui/canvas/ask-face-lazy/deskRoad.ts',

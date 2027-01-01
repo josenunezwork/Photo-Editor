@@ -656,3 +656,6 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2338 | [Two networks on the Mac draw the edge of a cut-out hair by hair, and it is taken only where the photo speaks for it](2338-two-networks-on-the-mac-draw-the-edge-of-a-cut-out-hair-by.md) |
 | 2339 | [Draft ADR: Ask from the command line gives freed memory back to the Mac](2339-draft-adr-ask-from-the-command-line-gives-freed-memory-back.md) |
 | 2340 | [Draft ADR: large photos and layered files cost less time, with the same pixels](2340-draft-adr-large-photos-and-layered-files-cost-less-time-with.md) |
+| 2341 | [Draft ADR: Vibrance guards skin from light to very dark alike](2341-draft-adr-vibrance-guards-skin-from-light-to-very-dark-alike.md) |
+| 2342 | [with an API key, a wish is held to its amount whatever its words are](2342-with-an-api-key-a-wish-is-held-to-its-amount-whatever-its.md) |
+| 2343 | [what the desk's card shows while it works and at its end](2343-what-the-desk-s-card-shows-while-it-works-and-at-its-end.md) |

@@ -1,3 +1,4 @@
+import { splitOpVersionedParams } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import { isDefaultBlendIf, type Layer } from '@/model/Layer';
@@ -51,7 +52,8 @@ function effectRefusal(effect: AdjustmentNode): CreativePartnerExistingGraphRefu
   const params: Readonly<Record<string, readonly number[]>> =
     CREATIVE_PARTNER_EXISTING_PARAMS_V1[effect.type as keyof typeof CREATIVE_PARTNER_EXISTING_PARAMS_V1];
   // Missing native parameters retain the renderer's existing defaults; never materialize or clamp them.
-  for (const [name, value] of Object.entries(effect.params)) {
+  // The hidden setting of a newer rule is the editor's own, and no reason to refuse the photo.
+  for (const [name, value] of Object.entries(splitOpVersionedParams(effect.type, effect.params).settings)) {
     const range = params[name];
     if (!Object.prototype.hasOwnProperty.call(params, name) || typeof value !== 'number' || !Number.isFinite(value)
       || value < range[0] || value > range[1]) return 'effect-parameters';

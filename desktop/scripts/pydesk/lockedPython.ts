@@ -4,8 +4,6 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { hasLargePhoto } from './largePhoto';
-
 /** The files of the packaged app, where this runs in one: they lie beside each other, wherever the app was put. */
 function appFiles(): string | null {
   const { resourcesPath } = process as { readonly resourcesPath?: string };
@@ -45,7 +43,7 @@ export interface LockedPython { readonly command: string; readonly args: readonl
 
 const OUTER = '/usr/bin/sandbox-exec';
 /** `folder`: the request's, with `work/.tmp` in it. The Python looks at its lock before it does anything, and closes itself in by rules of its own where the outer one does not hold (desktop/python/ownlock.py). */
-export function lockedPython(folder: string, given?: string): LockedPython {
+export function lockedPython(folder: string, given?: string, /** LARGE_PIXELS */ isForLarge = false): LockedPython {
   const env = given ?? deskEnv(), lacks = given && process.platform === 'darwin' ? null : lacksDesk();
   if (lacks) throw new Error(lacks);
   if (!existsSync(join(env, 'bin/python'))) throw new Error(damagedDesk());
@@ -55,8 +53,9 @@ export function lockedPython(folder: string, given?: string): LockedPython {
   const [command, ...args] = existsSync(OUTER) ? [OUTER, ...Object.entries(places).flatMap(([name, path]) => ['-D', `${name}=${path}`]), '-f', rules, ...run] : run;
   return {
     command: command!, args,
-    // HOME and TMPDIR by their way from the working folder: the whole way has the name of the person's account in it. macOS else keeps up to 3 GB of what numpy gave free.
-    env: { PATH: '/usr/bin:/bin', HOME: '.tmp', TMPDIR: '.tmp', LANG: 'en_US.UTF-8', PYTHONUTF8: '1', PYTHONHASHSEED: '0', ...(hasLargePhoto(join(home, 'given')) ? { MallocLargeCache: '0' } : {}) },
+    // By their way from the working folder: the whole way has the name of the person's account in it.
+    // A Mac keeps large blocks that a process let go as the process's own, for the next ones. Of pictures of 50 megapixels that came to several GB that nobody used, and they counted against the limit of the cell. To give them back costs time, so it is done only for large photos.
+    env: { PATH: '/usr/bin:/bin', HOME: '.tmp', TMPDIR: '.tmp', LANG: 'en_US.UTF-8', PYTHONUTF8: '1', PYTHONHASHSEED: '0', ...(isForLarge ? { MallocLargeCache: '0' } : {}) },
     cwd: work,
   };
 }

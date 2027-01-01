@@ -14,10 +14,10 @@ export interface DeskLetters { readonly set: (asked: WordsAsked, signal: AbortSi
 export type RunInBox = (program: string, signal: AbortSignal, given?: Readonly<Record<string, ProgramBoxGiven>>) => Promise<ProgramBoxOutcome>;
 
 const FORM = 'words.png';
-export function lettersInBox(): DeskLetters & { readonly run: RunInBox } {
+export function lettersInBox(open = openBox): DeskLetters & { readonly run: RunInBox } {
   let box: ReturnType<typeof openBox> | null = null;
   const boxHere = async (): ReturnType<typeof openBox> => {
-    box ??= openBox();
+    box ??= open();
     // One that did not open is tried again at the next word.
     try { return await box; } catch (error) { box = null; throw error instanceof ToldFailure ? error : new ToldFailure('Words cannot be set here: the box that sets them did not open.', { cause: error }); }
   };

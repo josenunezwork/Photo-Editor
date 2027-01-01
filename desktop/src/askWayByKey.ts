@@ -17,7 +17,7 @@ const MOST_WISHES = 64;
 const addressEnv = ({ isPackaged }: Pick<SectionContext, 'isPackaged'>, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => (isPackaged ? {} : env);
 const MEDIA = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as const;
 
-export function askWayHandlers(context: Pick<SectionContext, 'emit' | 'isPackaged' | 'userDataPath'>, store: KeyStore, given: NodeJS.ProcessEnv = process.env): { readonly handlers: DesktopSection['handlers']; readonly stop: () => void } {
+export function askWayHandlers(context: Pick<SectionContext, 'emit' | 'isPackaged' | 'userDataPath'>, store: KeyStore, given: NodeJS.ProcessEnv = process.env, /** A wish may not come to more than its amount, whatever its words are (WishPurse). */ isToTheByte = false): { readonly handlers: DesktopSection['handlers']; readonly stop: () => void } {
   const running = new Map<string, AbortController>(), purses = new Map<string, WishPurse>(), /** Their money is not given a second time. */ over = new Set<string>(), env = addressEnv(context, given), folder = context.userDataPath;
   let deps: ReturnType<typeof keyDeps> | null = null;
 
@@ -26,7 +26,7 @@ export function askWayHandlers(context: Pick<SectionContext, 'emit' | 'isPackage
     return { chosen: readAskWay(folder), hasKey: key !== null, hint: key === null ? null : keyHint(key) };
   };
   const purseOf = (wish: string, mostUsd: number): WishPurse => {
-    const known = purses.get(wish) ?? new WishPurse(Math.min(mostUsd, DESKTOP_MOST_WISH_USD));
+    const known = purses.get(wish) ?? new WishPurse(Math.min(mostUsd, DESKTOP_MOST_WISH_USD), isToTheByte);
     purses.delete(wish); purses.set(wish, known);
     if (purses.size > MOST_WISHES) { const oldest = purses.keys().next().value!; purses.delete(oldest); over.add(oldest); }
     return known;
