@@ -51,8 +51,11 @@ it.runIf(canTestDesk())('holds all steps together to the one price that was said
   const asked: string[] = [], sent: number[] = [], built: number[] = [], deps: KeyDeps = { address: 'http://127.0.0.1:9', fetch: costly(asked, sent), lanes: new Lanes(), wait: () => Promise.resolve() };
   const { hands, here, rows, said } = standIn({ photos: 1, askerFor: (way, _most, at, paidBy, effort) => { if (way === 'key') throw new Error('The key was asked for.'); return planAsker(at, paidBy, effort); }, relayAsker: (_to, most, at, effort) => { built.push(most); return keyAsker(RELAY_KEY, most, deps, at, effort); } });
   mkdirSync(join(here, 'out'), { recursive: true });
+  writeFileSync(join(here, 'photos/jar.jpg'), 'bad');
   try {
     await askPython(asPython('--start', 'haiku', '--looker', 'haiku'), hands);
+    // Once, and not for each model that took the wish.
+    expect(said.filter((line) => line.startsWith('jar.jpg cannot be read'))).toHaveLength(1);
     expect(built).toEqual([0.02]);
     expect(sent.reduce((sum, usd) => sum + usd, 0)).toBeLessThanOrEqual(0.02);
     expect([...new Set(asked)]).toEqual(['claude-haiku-5-5']);

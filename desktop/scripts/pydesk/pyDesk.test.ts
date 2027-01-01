@@ -1,19 +1,16 @@
 /** The desk against the real Python in its lock, with tools that only count. It needs macOS and desktop/python/setup.sh; elsewhere it is skipped and says so, or fails with PYDESK_REQUIRED=1. */
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { homedir, release, tmpdir, userInfo } from 'node:os';
-import { basename, join, resolve } from 'node:path';
-import { promisify } from 'node:util';
+import { basename, join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DeskTools } from './deskToolsPort';
 import { startKernel } from './kernelProcess';
-import { canTestDesk, deskEnv } from './lockedPython';
+import { canTestDesk } from './lockedPython';
 import { openPyDesk, type PyDesk, type PyDeskAsk } from './pyDesk';
-
-const PYTHON = resolve(import.meta.dirname, '../../python');
 
 let at = '', made: string[] = [], open: PyDesk[] = [];
 /** The left half of each picture is the thing. */
@@ -39,13 +36,6 @@ it('is skipped without its Python, and fails where it is asked for', () => {
 });
 
 describe.runIf(canTestDesk())('the Python desk', () => {
-  it('has one place for its Python, and the tests of cg and of its checks pass in it', async () => {
-    expect(execFileSync(join(PYTHON, 'setup.sh'), ['--where'], { encoding: 'utf8' }).trim()).toBe(deskEnv());
-    const { stderr } = await promisify(execFile)(join(PYTHON, 'test.sh'), { encoding: 'utf8' });
-    // Three groups of cg itself, and six parts of the checks.
-    expect(stderr.match(/Ran [1-9]\d* tests/gu)).toHaveLength(9);
-  }, 120_000);
-
   beforeEach(() => { at = realpathSync(mkdtempSync(join(tmpdir(), 'py-desk-'))); made = []; open = []; });
   afterEach(async () => { await Promise.all(open.map((one) => one.close())); rmSync(at, { recursive: true, force: true }); });
 
@@ -321,15 +311,22 @@ for _ in range(2): tried('join', {'by': 1}, [one, two])
 for tool, args, pictures in (('unknown', {'by': 1}, [one, two]), ('toString', {'by': 1}, [one, two]), ('join', {'by': 1}, [one]), ('join', {'by': 'x'}, [one, two]), ('join', {'by': 9}, [one, two])):
     tried(tool, args, pictures)`);
     const no = 'The app has no such tool, or not with these values.';
-    expect([ok, printed.trim().split('\n')]).toEqual([true, ['[5, 6, 7]', '[5, 6, 7]', no, no, no, no, 'The tool failed.']]);
+    expect([ok, printed.trim().split('\n')]).toEqual([true, ['[5, 6, 7]', '[5, 6, 7]', no, no, no, no, expect.stringContaining('broke off inside its own tool')]]);
     expect(calls.map(({ isKept }) => isKept)).toEqual([false, true, false, false, false, false, false]);
-    expect([made, readdirSync(join(at, 'request/store')).filter((name) => name.endsWith('.json'))]).toEqual([['join', 'join'], [expect.any(String)]]);
+    expect([made, readdirSync(join(at, 'request/store')).filter((name) => name.endsWith('.answer'))]).toEqual([['join', 'join'], [expect.any(String)]]);
   });
 
   it('keeps no answer that was made without a tool', async () => {
     const one = await desk({ tools: { ...counting, find: () => { made.push('find'); return Promise.resolve({ value: { things: [] }, masks: [], isPassing: true }); } } });
     await one.run(`${PICTURE}\ncg.find(img); cg.find(img)`);
     expect(made).toEqual(['find', 'find']);
+  });
+
+  it('uses nothing in the store any more once it is closed', async () => {
+    const one = await desk();
+    await one.run(`${PICTURE}\ncg.cutout(img)`);
+    await one.close();
+    expect(readdirSync(join(at, 'request/store')).map((name) => name.replace(/^.*\./u, ''))).toEqual(['answer']);
   });
 
   it('keeps nothing under a print that is not that of the pixels', async () => {

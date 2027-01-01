@@ -105,8 +105,8 @@ class _Ground:
                     break
         return most if count >= FEWEST else None
 
-    def beyond(self, line, out, way, step, many, long):
-        """The most that a line has of its step in so many pieces right beyond its ends. None where no bare ground is to be seen there."""
+    def beyond(self, line, out, way, step, many, long, fewest=1):
+        """The most that a line has of its step in so many pieces right beyond its ends, or in as many as there is bare ground for. None where it is not enough for the fewest."""
         far, most, aside = np.arange(2, 2 + max(NEAR, 4 * many * long))[:, None], None, np.array([-way[1], way[0]])
         # Across the line and as the step was read, whichever hand that is.
         aside = aside if aside @ out > 0 else -aside
@@ -117,9 +117,10 @@ class _Ground:
                     there = end + (ahead + aside * bent) * far + aside * off
                     steps, ok = self.steps(there, aside)
                     steps = steps[ok & self.at(self.is_bare, there)][:many * long]
-                    if len(steps) == many * long:
-                        share = np.sort(steps.reshape(many, long, 3).mean(axis=1) @ step) / size
-                        most = max(most or 0.0, float(share[round(GAPS * (many - 1))]) / np.sqrt(3))
+                    some = len(steps) // long
+                    if some >= fewest:
+                        share = np.sort(steps[:some * long].reshape(some, long, 3).mean(axis=1) @ step) / size
+                        most = max(most or 0.0, float(share[round(GAPS * (some - 1))]) / np.sqrt(3))
         return most
 
 
@@ -212,7 +213,7 @@ def _through(ground):
                 line, out = np.stack([np.arange(a, b), np.full(b - a, top + rows[n] - 0.5)], axis=1), np.array([0.0, 1.0])
                 if not is_row:
                     line, out = line[:, ::-1], out[::-1]
-                beyond = ground.beyond(line, out, out[::-1], mean[n].mean(axis=0), 4, (b - a) // PARTS)
+                beyond = ground.beyond(line, out, out[::-1], mean[n].mean(axis=0), 4, (b - a) // PARTS, fewest=4)
                 most = ground.elsewhere(line, out, out[::-1], (b - a) // PARTS, GAPS, True) if beyond is not None and beyond < GOES_ON[1] * own else None
                 if most is not None:
                     best = max(best, (own / max(LEAST, most), _around(line)), key=lambda one: one[0])

@@ -1,9 +1,10 @@
 /** Asks a writer for a program, and counts what it read and wrote. */
-import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { SeenPicture } from '@/lib/automation/program/programTask';
+
+import { spawnTied } from '../../src/spawnTied';
 
 export interface Answered { readonly text: string; readonly usage: Record<string, unknown> | null }
 export interface Counted { readonly text: string; readonly tokensIn: number; readonly tokensOut: number; /** Counted from letters and pixels, because the writer did not say. */ readonly isEstimate: boolean; readonly ms: number }
@@ -16,7 +17,7 @@ const LETTERS = 3.7, PIXELS = 750;
 export const commandWriter = (command: string): Writer => async (prompt, pictures, seconds, folder) => {
   const paths = pictures.map((_, index) => join(folder, `picture-${(index + 1).toString()}.jpg`));
   const out = await new Promise<string>((resolve, reject) => {
-    const child = spawn('/bin/sh', ['-c', command], { cwd: folder, env: { ...process.env, ASK_PROMPT: join(folder, 'prompt.md'), ASK_PICTURE: paths[0] ?? '', ASK_PICTURES: paths.join('\n') }, stdio: ['pipe', 'pipe', 'inherit'], detached: true });
+    const child = spawnTied('/bin/sh', ['-c', command], { cwd: folder, env: { ...process.env, ASK_PROMPT: join(folder, 'prompt.md'), ASK_PICTURE: paths[0] ?? '', ASK_PICTURES: paths.join('\n') }, stdio: ['pipe', 'pipe', 'inherit'] });
     const stop = setTimeout(() => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* It has ended. */ } reject(new Error(`The writer took longer than ${seconds.toString()} s.`)); }, seconds * 1000);
     let text = '';
     child.stdout.setEncoding('utf8').on('data', (piece: string) => { text += piece; });

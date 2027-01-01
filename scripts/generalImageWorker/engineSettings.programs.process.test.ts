@@ -12,7 +12,7 @@ afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { rec
 
 const ORIGIN = 'http://127.0.0.1:5173';
 const KEYS = ['OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'ANTHROPIC_API_KEY'];
-const PASSED_ON = ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'NO_COLOR', 'AGY_CLI_DISABLE_AUTO_UPDATE', 'CODEX_HOME'];
+const PASSED_ON = ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'NO_COLOR', 'AGY_CLI_DISABLE_AUTO_UPDATE', 'CODEX_HOME', 'SHLVL'];
 const OLD = `5:${'0'.repeat(64)}:0.9`;
 interface Start { readonly tool: string; readonly argument: string; readonly names: readonly string[] }
 interface Tools { readonly planner: string; readonly critic: string }

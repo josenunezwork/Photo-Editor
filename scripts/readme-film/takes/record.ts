@@ -10,7 +10,7 @@ const ARRIVALS = [
 ] as const;
 
 async function press(s: Stage, target: Locator, ms: number): Promise<void> {
-  await target.waitFor({ timeout: 5000 });
+  await target.waitFor({ timeout: 90_000 });
   for (let wait = 0; !(await target.isEnabled()); wait += 1) {
     if (wait === 50) throw new Error(`Stays disabled: ${target.toString()}`);
     await s.pause(100);
@@ -36,7 +36,7 @@ export const takes: Record<string, Take> = {
       await s.photoProject({ name: 'New arrivals', photos: ARRIVALS });
       await s.idle();
       await press(s, s.role('button', 'Not Now'), 0);
-      await s.page.getByText(/^8 photos added to/).first().waitFor({ timeout: 8000 }).catch(() => undefined);
+      await s.page.getByText(/^8 photos added to/).first().waitFor({ timeout: 90_000 }).catch(() => undefined);
       await s.pause(600);
       await s.tidy();
     },
@@ -83,7 +83,7 @@ export const takes: Record<string, Take> = {
       await press(s, s.role('button', 'Preview Samples'), 600);
       await s.mark('samples');
       const approvals = s.page.getByRole('checkbox', { name: 'Looks right' });
-      await approvals.nth(2).waitFor({ timeout: 40_000 });
+      await approvals.nth(2).waitFor({ timeout: 90_000 });
       await s.pause(300);
       await s.mark('previewed');
       await s.pause(900);
@@ -92,19 +92,19 @@ export const takes: Record<string, Take> = {
       await s.mark('approved');
       await press(s, s.role('button', 'Save for This Project'), 700);
       const check = s.role('button', 'Check Photos');
-      await check.waitFor({ timeout: 20_000 });
+      await check.waitFor({ timeout: 90_000 });
       await s.pause(300);
       await s.mark('check');
       await press(s, check, 700);
       const exportReady = s.role('button', /^Export Ready Photos/);
-      await exportReady.waitFor({ timeout: 40_000 });
+      await exportReady.waitFor({ timeout: 90_000 });
       await s.pause(300);
       await s.mark('checked');
       await s.pause(900);
       await press(s, exportReady, 800);
       await s.pause(500);
       await s.hover({ x: 1150, y: 215 }, 600);
-      await s.page.getByText(/^Exported \d+ photos as a zip/).first().waitFor({ timeout: 40_000 });
+      await s.page.getByText(/^Exported \d+ photos as a zip/).first().waitFor({ timeout: 90_000 });
       await s.pause(300);
       await s.mark('exported');
       await s.pause(2500);
@@ -114,10 +114,10 @@ export const takes: Record<string, Take> = {
 
 export const stills: Record<string, Still> = {};
 
-const EDITOR = { x: 280, y: 48, width: 1000 };
-const PROJECT = { x: 160, y: 80, width: 1120 };
-const SAVE = { x: 120, y: 130, width: 1040 };
-const RUN = { x: 80, y: 90, width: 1120 };
+const EDITOR = { x: 240, y: 145, width: 1200 };
+const PROJECT = { x: 160, y: 80, width: 1280 };
+const SAVE = { x: 240, y: 130, width: 980 };
+const RUN = { x: 140, y: 50, width: 1160 };
 
 export const clips: Record<string, Clip> = {
   record: {

@@ -57,6 +57,12 @@ export const wishPrice = (programs: number, hasEyes: boolean): { readonly aboutU
   aboutUsd: ABOUT_A_PROGRAM + (hasEyes ? ABOUT_THE_LOOKS : 0), mostUsd: programs * MOST_A_PROGRAM + (hasEyes ? MOST_THE_LOOKS : 0),
 });
 
+/**
+ * Of a wish at the Python desk, where Sonnet writes and looks. From 32 runs on 31 December 2026, by what the command counted for them: 15 to 64 cents, 25 in the middle; an answer with a program
+ * is about 6 cents and a look 2.4. With a key no larger model goes on, so Sonnet mends its own work twice at most, which is some 25 cents more; and no question leaves for which its most is not there any more.
+ */
+export const DESK_PRICE = { aboutUsd: 0.3, mostUsd: 1 };
+
 export const ASK_WAY_COPY = {
   /** First on the card before Send: the way and its price, nothing else. */
   planFirst: 'Claude plan',

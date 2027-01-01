@@ -53,6 +53,8 @@ function picturesIn(all: readonly Named[], strip: DeskPicture | undefined): BoxF
 const cardOf = (bytes: Uint8Array): string => (bytes[5] === 2 ? 'card.psb' : 'card.psd');
 const asJson = (value: unknown): ProgramBoxGiven => ({ bytes: new TextEncoder().encode(JSON.stringify(value)) });
 
+/** Bytes that came out of the box, which nobody writes into: as they are, for a layered file can have hundreds of megabytes. */
+const ownOf = (bytes: Uint8Array): Uint8Array<ArrayBuffer> => (bytes.buffer instanceof ArrayBuffer ? bytes as Uint8Array<ArrayBuffer> : new Uint8Array(bytes));
 /** The file outside of the box: whoever asks changes no words in it. */
 async function docOf(bytes: Uint8Array<ArrayBuffer>): Promise<Doc> {
   const name = cardOf(bytes), folder: KitFolder = { names: [name], open: null, results: [], print: () => undefined, letters: () => null, read: () => Promise.resolve(bytes), readLayer: () => Promise.reject(new Error('No picture is open.')) };
@@ -128,7 +130,7 @@ const changeTool = (boxes: DeskBoxes): NamedTool => ({ bytes, moves, pictures, s
       const card = bytesIn(one!, bytes), closed = pictures.length ? await closedIn(card) : [], asked = set.map(([name, value]): readonly [string, unknown] => [name, isRecord(value) && closed.includes(name) ? { ...value, isNew: true } : value]);
       const outcome = await boxes.run(CHANGE, { [cardOf(card)]: { bytes: card }, 'ask.json': asJson({ moves, set: asked }), ...picturesIn(pictures, other) }, signal), last = outcome.results.findLast((result) => result.kind === 'photoshop');
       if (!last) throw new Error('The box gave no file.');
-      const doc = await docOf(Uint8Array.from(last.bytes)), said = notesOf(answered<string>(outcome), last.notes), why = last.notes.map((note) => IS_OLD.exec(note)?.[1]).find(Boolean), facts = listed(doc), made = facts.undrawn === null ? last.bytes : withoutOldPicture(doc.file);
+      const doc = await docOf(ownOf(last.bytes)), said = notesOf(answered<string>(outcome), last.notes), why = last.notes.map((note) => IS_OLD.exec(note)?.[1]).find(Boolean), facts = listed(doc), made = facts.undrawn === null ? last.bytes : withoutOldPicture(doc.file);
       return { value: { ...facts, undrawn: facts.undrawn === null ? null : why ?? facts.undrawn, bytes: made.length, notes: said.filter((note) => !IS_OLD.test(note) && !note.startsWith('Previews show it until')) }, blocks: [made] };
     },
     sizes: ({ bytes: size }) => (isWhole(size, 1, MOST_FILE) ? [size] : []),
@@ -215,7 +217,7 @@ const variantsTool = (boxes: DeskBoxes): NamedTool => ({ bytes, from, layered, n
         for (const result of outcome.results) {
           const [, row, size = ''] = result.kind === 'photoshop' ? ROW.exec(result.name.replace(/\.ps[db]$/u, '')) ?? [] : [];
           if (row === undefined || result.kind !== 'photoshop') continue;
-          const { file } = layered ? await docOf(Uint8Array.from(result.bytes)) : { file: null }, isDrawn = !file || !isMarkedOld(file), own = isDrawn ? result.bytes : withoutOldPicture(file);
+          const { file } = layered ? await docOf(ownOf(result.bytes)) : { file: null }, isDrawn = !file || !isMarkedOld(file), own = isDrawn ? result.bytes : withoutOldPicture(file);
           made.push({ row: Number(row) - 1, size, bytes: own.length, isDrawn }); blocks.push(own);
           for (const note of result.notes) if (!IS_OLD.test(note)) notes.add(note);
         }

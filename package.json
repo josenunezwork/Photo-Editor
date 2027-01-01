@@ -9,6 +9,7 @@
   "scripts": {
     "ask": "node desktop/scripts/ask/start.mjs",
     "ask:way": "node desktop/scripts/ask/start.mjs way",
+    "desk:edges": "vite-node desktop/scripts/askHarness/fineEdge/bringEdgeNetworksCli.ts --",
     "desk:models": "vite-node desktop/scripts/askHarness/deskModelsCli.ts --",
     "photos:judge": "vite-node scripts/photoJudge/cli.ts",
     "app:drive": "vite-node scripts/drive/cli.ts",

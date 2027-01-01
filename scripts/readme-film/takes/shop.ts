@@ -14,8 +14,8 @@ export const takes: Record<string, Take> = {
       await s.click(s.role('button', 'View'), 0);
       await s.click(s.role('button', 'Large'), 0);
       await s.key('Escape');
-      await s.idle();
-      await s.hover({ x: 1000, y: 215 }, 0);
+      await s.idle(480_000);
+      await s.hover({ x: 1130, y: 215 }, 0);
       await s.tidy();
       await s.pause(800);
     },
@@ -28,9 +28,9 @@ export const takes: Record<string, Take> = {
       await s.mark('run');
       await s.pause(1500);
       await s.mark('running');
-      await s.page.locator('[data-project-shop-ready="done"]').waitFor({ timeout: 60_000 });
-      const held = s.page.getByText(/ left as (it was|they were)$/).first();
-      if (await held.isVisible()) throw new Error(`Make Shop-Ready did not make all of them: ${await held.innerText()}.`);
+      await s.page.locator('[data-project-shop-ready="done"]').waitFor({ timeout: 240_000 });
+      await s.page.getByText('4 photos made shop-ready').first().waitFor();
+      await s.page.getByText('Parts of the product look just like the background.').first().waitFor();
       await s.mark('made');
       await s.pause(1200);
       await s.click(s.role('button', 'Show Before'), 900);
@@ -89,15 +89,15 @@ export const takes: Record<string, Take> = {
 
 export const stills: Record<string, Still> = {};
 
-const DIALOG = { x: 165, y: 110, width: 950 };
-const GRID = { x: 170, y: 100, width: 1110 };
+const DIALOG = { x: 90, y: 50, width: 1260 };
+const GRID = { x: 176, y: 106, width: 1250 };
 
 export const clips: Record<string, Clip> = {
   shop: {
     file: 'clip-shop-ready.webp', width: 1280, fps: 15,
     segments: [
       { take: 'shop', from: 'start+0.3', to: 'run+0.3' },
-      { take: 'shop', from: 'run+0.35', to: 'made+0.4', seconds: 1.1, view: DIALOG },
+      { take: 'shop', from: 'run+0.35', to: 'made+0.4', seconds: 2.4, view: DIALOG },
       { take: 'shop', from: 'made+0.9', to: 'after+0.8', view: DIALOG },
       { take: 'shop', from: 'done+0.1', to: 'end', view: GRID },
     ],

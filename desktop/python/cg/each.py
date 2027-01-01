@@ -1,10 +1,11 @@
 """The same work for every photo of a folder, each by itself: one that stops is left out with the reason, and costs the others nothing."""
 import os
+import re
 import signal
 import threading
 import time
 import traceback
-from collections import deque
+from collections import Counter, deque
 from contextlib import contextmanager
 
 import numpy as np
@@ -13,7 +14,7 @@ from PIL import Image
 from . import link, selfcheck
 from .pictures import picture
 from .seeing import NothingFound
-from .sets import Named, Photo, Several, hidden, keep_account, laid_down, marks_now, once_each, set_of
+from .sets import Named, Photo, Several, hidden, keep_account, laid_down, listed, mark_of, marks_now, once_each, set_of
 from .told import WrongCall, told
 
 ALIKE, ALIKE_BY_CHECK = 3, 8
@@ -28,6 +29,14 @@ KEPT_BACK, SHARE = 0.15, 0.5
 
 OF_ONE_PHOTO = ('.png', '.jpg', '.jpeg', '.webp', '.avif', '.heic', '.tif', '.tiff', '.gif', '.bmp', '.svg', '.psd', '.psb')
 """A picture or a layered file is of one photo. A list, a text or settings may be written by all of them."""
+TEXTS, MOST_TEXT = ('.csv', '.tsv', '.txt', '.json', '.md'), 4_000_000
+"""Texts that go to the person. And so many bytes of one are read after each photo."""
+SCRATCH = re.compile(r'^[._~]|(?:^|[^a-z])(?:tmp|temp|scratch|debug)(?:[^a-z]|$)|^views?[^a-z]*\.[a-z]+$', re.I)
+"""Its name says that it is not for the person, as savedFiles.ts has it."""
+
+
+def _is_scratch(path):
+    return any(SCRATCH.search(part) for part in path.split(os.sep))
 
 
 class OutOfTime(BaseException):
@@ -145,8 +154,7 @@ def _files():
         for name in names:
             path = os.path.normpath(os.path.join(folder, name))
             if not name.startswith('.'):
-                stat = os.stat(path)
-                found[path] = stat.st_mtime_ns, stat.st_size, stat.st_ino
+                found[path] = mark_of(path)
     return found
 
 
@@ -172,6 +180,30 @@ def _hold_back(paths, label, of_before=()):
 def _written_over(since, gave):
     """{the photo whose result was written over: the file}. For the Mac two names that differ only in capitals are one file."""
     return {gave[path.casefold()]: path for path in sorted(since) if _is_of_one(path) and path.casefold() in gave}
+
+
+class Texts:
+    """What the photos wrote into texts that they share, by the name of the photo. Where the file was written anew after that it is gone, and no error says so."""
+
+    def __init__(self):
+        self._rows = {}
+
+    @staticmethod
+    def _has(path, name):
+        with open(path, encoding='utf-8', errors='replace') as file:
+            return re.search(rf'(?<!\w){re.escape(os.path.splitext(name)[0])}(?!\w)', file.read()) is not None
+
+    def seen(self, since, name):
+        for path in since:
+            if path.lower().endswith(TEXTS) and not _is_scratch(path) and os.path.getsize(path) <= MOST_TEXT and self._has(path, name):
+                self._rows.setdefault(path, []).append(name)
+
+    def __iter__(self):
+        """Asked at the end: the program may have put it right since."""
+        for path, names in self._rows.items():
+            gone = [name for name in names if not self._has(path, name)] if os.path.isfile(path) else []
+            if gone:
+                yield f'{path} no longer has what was written there for {listed(gone)}: the file was written anew after that.'
 
 
 def _results(one, made, since):
@@ -207,7 +239,7 @@ def each(photos, work):
     if not callable(work):
         raise WrongCall(f'work must be a function of one photo, as def work(one): return one.cut, not {work!r}.')
     some, desk = set_of(photos), link.desk
-    turns, done, gave, clashes = Turns(len(some)), {}, {}, {}
+    turns, texts, done, gave, clashes, wrote, writers = Turns(len(some)), Texts(), {}, {}, {}, {}, Counter()
     for n in turns:
         one, left = some[n], _seconds_left()
         if left is not None and left <= 0:
@@ -240,6 +272,9 @@ def each(photos, work):
             done[n] = results, once_each(one.doubt, marks_now().get(one.label), *(why for tool, why in selfcheck.heard if tool == 'cutout'))
             gave.update({result.casefold(): n for result in results if isinstance(result, str)})
             _saved[one.label] = _saved.get(one.label, set()) | since
+            wrote[n] = since
+            texts.seen(since, one.name)
+        writers.update(since)
         for lost, path in over.items():
             if done.pop(lost, None):
                 turns.left.append(Named(some[lost].label, f'{one.label} was saved under the same name, {path}, and took its place', some[lost]._path))
@@ -274,5 +309,10 @@ def each(photos, work):
         print(f'cg.each: {one}.')
     account = Several(names)
     account.left = made.left
-    keep_account('each', account, [f'look at {name}: {why}' for name, why in looks.items()], faults=faults, marks=looks, of=of)
+    for said in texts:
+        print(f'cg.each: {said} For all of them open it with "a", or write it once behind cg.each.')
+    there, given = _files(), {one for one in made if isinstance(one, str)}
+    own = {path for n in done for path in wrote[n] if path in there and (path in given or not _is_scratch(path))}
+    keep_account('each', account, [f'look at {name}: {why}' for name, why in looks.items()], texts, faults=faults, marks=looks, of=of, gave=made,
+                 files={path: there[path] if _is_of_one(path) or writers[path] == 1 else None for path in own})
     return made

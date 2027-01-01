@@ -1,0 +1,49 @@
+The two networks for the fine edge of a cut-out
+===============================================
+
+outline: BiRefNet_HR-matting, by Peng Zheng and others
+  https://huggingface.co/ZhengPeng7/BiRefNet_HR-matting, revision 235c7cfcaf922db398d9ef61365f7709dea159f0
+  Its code: https://github.com/ZhengPeng7/BiRefNet. Code and numbers: MIT.
+strands: ViTMatte small, trained on Composition-1k, by Jingfeng Yao and others (Hust Vision Lab)
+  https://huggingface.co/hustvl/vitmatte-small-composition-1k, revision 6a58ad7646403c1df626fbd746900aec7361ea1d
+  Its code: https://github.com/hustvl/ViTMatte, MIT; as it was converted, that of Hugging Face Transformers 4.57.6, Apache-2.0.
+  The numbers: Apache-2.0 by their page. The pictures they were trained on, Adobe's Composition-1k, were given for research only.
+
+What lies here, and what does not. The numbers of the networks are not in this folder and not in the app: `npm run desk:edges` fetches
+them from the two pages above, after the person's yes, and checks their length and SHA-256 (desktop/scripts/askHarness/fineEdge).
+Here are only the programs that compute with them, and for each list of numbers a line that says where it goes.
+
+NAME.mlmodel.gz: the program for Core ML, without numbers, in 16 bits, for a square of 1024 pixels, macOS 15 and later. Made on
+31 December 2026 from the makers' PyTorch code with torch 2.7.1 and coremltools 9.0. For the first network some steps that Core ML does
+not have were written in others that compute the same: the convolutions that look beside their place as samples from a grid, and the
+windows without a list of pictures. Against PyTorch in 32 bits the answers differ by 0.00003 on average and by 0.034 at most (outline),
+and by 0.003 at most (strands), of 1.
+
+NAME.weights.txt: one line for each list of numbers, in the order of the program. Most are the makers' own; some are turned, folded
+into the step before them, or worked out from their place alone (desktop/scripts/askHarness/fineEdge/buildNetwork.ts).
+
+Apache-2.0: its whole text lies in src/assets/models/fsrcnn-x4-160.LICENSE.txt.
+
+MIT License
+
+Copyright (c) 2024 ZhengPeng
+Copyright (c) 2023 Hust Vision Lab
+Copyright (c) 2021 Microsoft (the Swin Transformer inside the first network)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

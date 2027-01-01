@@ -53,7 +53,7 @@ print(0)`);
     expect([view!.at, size, tick < 90, beside > 200]).toEqual([[20, 10, 100, 60], [44 + 80 * 4, 30 + 50 * 4], true, true]);
     const { check, files, folder, note } = end.made!;
     expect([end.end, files, note, python(`print(json.dumps(Image.open('${join(folder, 'result.png')}').getpixel((5, 40))))`)]).toEqual(['finished', ['result.png'], 'It is red.', [250, 90, 90, 255]]);
-    expect([check!.findings, check!.checked, check!.views.every(({ path }) => existsSync(path)), check!.facts.some((fact) => fact.includes('differ from cup.png'))]).toEqual([[], ['changed', 'not_empty'], true, true]);
+    expect([check!.findings, check!.checked, check!.views.every(({ path }) => existsSync(path)), check!.facts.some((fact) => fact.includes('differ from cup.png'))]).toEqual([[], ['changed', 'not_empty', 'cut_shadow'], true, true]);
   });
 
   it('does again only what comes from the first changed stage on, and works no costly call out twice', async () => {
@@ -84,6 +84,17 @@ print(0)`);
     expect([over.ran, over.stages.at(-1)!.stopped, over.end.end]).toEqual([[2], 'time', 'stopped']);
     const { end, ran } = await run(whole(ONE, TWO, THREE.replace('red,', 'img,')));
     expect([ran, python(`print(json.dumps(Image.open('${join(end.made!.folder, 'result.png')}').getpixel((5, 40))))`), made]).toEqual([[2, 3], [250, 250, 250, 255], ['cutout', 'cutout']]);
+  });
+
+  it('hands over what cg.each had finished where the program stops after it, apart from what was finished whole', async () => {
+    const { run } = request(), EACH = "# stage: cards\nmade = cg.each({'a.png': img, 'b.png': img}, lambda one: cg.save(one.img, 'card-' + one.name) or 'card-' + one.name)", good = await run(whole(ONE, EACH, "# stage: hand over\ncg.finish(made, 'All.')"));
+    const { end, stages } = await run(whole(ONE, EACH, "# stage: hand over\ncg.save(img[:9], 'sheet.png')\nmissing"));
+    expect([end.end, end.made, stages.at(-1)!.trouble]).toEqual(['stopped', null, expect.stringMatching(/NameError: name 'missing'/u)]);
+    expect([end.unchecked!.files, readdirSync(end.unchecked!.folder).sort()]).toEqual([['card-a.png', 'card-b.png'], ['card-a.png', 'card-b.png']]);
+    expect(end.unchecked!.note).toMatch(/nobody has checked/u);
+    expect(readdirSync(good.end.made!.folder).sort()).toEqual(['card-a.png', 'card-b.png']);
+    // A question of the program, and a stop before anything was finished, leave nothing.
+    expect([(await run(whole(ONE, EACH, "cg.ask('Which?')"))).end.unchecked, (await run('missing')).end.unchecked]).toEqual([null, null]);
   });
 
   it('names the line of the file and the reason, with the help of the function that was called wrongly', async () => {
@@ -215,6 +226,24 @@ cg.finish(['one.png', 'page.html'], 'All.')`, { beside, files, folder: lies, sta
     const handed = await handedBy({ folder: desk, given, tools, signal: never }, { program: [], files: [join(lies, 'one.png')], note: 'All.', isStraight: true });
     expect([handed.beside.map(({ name, path }) => [name, statSync(path).mode & 0o777]), handed.stayed]).toEqual([[['more/prices.csv', 0o644]], [...stayed].sort()]);
     expect((await run(whole(ONE, "# stage: hand over\nopen('page.html', 'w').write('<b>')\ncg.finish('page.html', 'All.')"))).stages.at(-1)!.trouble).toMatch(/^cg\.finish handed over no file that can go to the person\. page\.html \(/u);
+  });
+
+  it('measures against every photo that can be opened, and names what could not, whatever lies beside it', async () => {
+    const { given, run } = request(), beside = (name: string, bytes: Uint8Array): void => { const path = join(given[0]!, '..', name); writeFileSync(path, bytes); given.push(path); };
+    const unchanged = async (): Promise<readonly [readonly string[], readonly string[]]> => { const { check } = (await run("cg.finish(cg.open('cup.png'), 'As it was.')")).end.made!; return [check!.findings.map(({ id }) => id), [...check!.broken, ...check!.facts.filter((one) => one.includes('held against'))]]; };
+    // A camera's raw files begin as a TIFF does, or come in the box of a HEIC.
+    beside('raw.cr2', Buffer.from('II*\0\x10\0\0\0CR\x02\0 and more', 'latin1'));
+    beside('raw.cr3', Buffer.from('\0\0\0\x18ftypcrx \0\0\0\x01crx isom', 'latin1'));
+    beside('prices.csv', Buffer.from('cup;9'));
+    expect(await unchanged()).toEqual([['changed'], []]);
+    beside('phone.heic', Buffer.from('\0\0\0\x18ftypheic\0\0\0\0mif1heic', 'latin1'));
+    beside('half.png', readFileSync(given[0]!).subarray(0, 60));
+    expect(await unchanged()).toEqual([['changed'], [expect.stringMatching(/it was not held against phone\.heic and half\.png, which cannot be read$/u)]]);
+  });
+
+  it('hands over and measures the other results where one cannot be opened, and says which is missing', async () => {
+    const { run } = request(), { check, files, missing } = (await run("open('bad.png', 'w').write('none')\ncg.save(cg.open('cup.png')[:50], 'good.png')\ncg.finish(['bad.png', 'good.png'])")).end.made!;
+    expect([files, missing, check!.broken, check!.facts.some((fact) => fact.startsWith('good.png: 120 wide, 50 high'))]).toEqual([['good.png'], [expect.stringMatching(/^bad\.png \(/u)], [], true]);
   });
 
   it('runs all anew once a photo changed', async () => {

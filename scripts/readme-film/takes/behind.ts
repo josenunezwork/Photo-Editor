@@ -5,7 +5,7 @@ import { setField } from './hand';
 import type { Clip, Still, Take } from './types';
 
 async function soon(s: Stage, target: Locator, ms = 0, at?: { fx?: number; fy?: number }): Promise<void> {
-  await target.waitFor({ timeout: 5000 });
+  await target.waitFor({ timeout: 90_000 });
   await s.click(target, ms, at);
 }
 
@@ -55,12 +55,15 @@ export const takes: Record<string, Take> = {
       await s.page.mouse.click(at.x, at.y, { button: 'right' });
       await s.pause(700);
       await s.mark('menu');
-      await soon(s, s.role('menuitem', /^Put Behind/), 700, { fx: 0.3 });
+      const item = s.role('menuitem', /^Put Behind/);
+      const box = (await item.boundingBox())!;
+      await s.hover({ x: box.x - 14, y: box.y + box.height / 2 }, 400);
+      await s.click(item, 400, { fx: 0.3 });
       await s.pause(500);
       await s.mark('press');
       await s.click(await s.photo(0.5, 0.55), 1000);
       await s.mark('pressed');
-      await s.page.getByText('The layer now stands behind it').first().waitFor({ timeout: 25_000 });
+      await s.page.getByText('The layer now stands behind it').first().waitFor({ timeout: 90_000 });
       await s.mark('behind');
       await s.pause(1100);
       await s.hover({ x: 190, y: 310 }, 800);
@@ -78,12 +81,11 @@ export const takes: Record<string, Take> = {
 
 export const stills: Record<string, Still> = {};
 
-const CLOSE = { x: 60, y: 112, width: 920 };
+const CLOSE = { x: 55, y: 135, width: 1095 };
 
 export const clips: Record<string, Clip> = {
   behind: { file: 'clip-behind.webp', width: 1280, fps: 15, segments: [
-    { take: 'behind', from: 'start+0.3', to: 'menu-0.75' },
-    { take: 'behind', from: 'menu-0.6', to: 'pressed+0.05', view: CLOSE },
-    { take: 'behind', from: 'behind-0.4', to: 'end', view: CLOSE },
+    { take: 'behind', from: 'start+0.3', to: 'menu-0.85' },
+    { take: 'behind', from: 'menu-0.45', to: 'end', view: CLOSE },
   ] },
 };
