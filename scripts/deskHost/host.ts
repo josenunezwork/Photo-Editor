@@ -66,4 +66,4 @@ let ending: Promise<void> | null = null;
 function end(): Promise<void> { return ending ??= jobs.leave().finally(() => { process.exit(0); }); }
 
 await endLeftPythons();
-post({ is: 'ready', lacks: lacks(), cutOff: jobs.cutOff() });
+post({ is: 'ready', lacks: lacks(), cutOff: jobs.cutOff });

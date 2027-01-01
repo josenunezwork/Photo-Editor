@@ -98,10 +98,11 @@ export async function runProgramJob({ photos, program: text, texts = [] }: DeskP
     folder, given: names.map(handed), tools: toldTools(tools, tell, next), program, name: 'program.py', signal, limits: LIMITS,
     onStage: (one) => { ran = one.stage; stopped = one.trouble === null ? null : one; tellStage(one); },
   });
-  const ended = (how: DeskEndedRow['end'], note: string, files: readonly DeskFile[] = []): LastRow => ({ is: 'ended', end: how, engine: 'python', model: null, tools: [...answered], files, note, stages: ran, redos: 0, answers: 0, usd: 0, seconds: Math.round((performance.now() - from) / 100) / 10 });
+  const madeBy = (): Pick<DeskEndedRow, 'engine' | 'model' | 'tools'> => ({ engine: 'python', model: null, tools: [...answered] });
+  const ended = (how: DeskEndedRow['end'], note: string, files: readonly DeskFile[] = []): LastRow => ({ is: 'ended', end: how, ...madeBy(), files, note, stages: ran, redos: 0, answers: 0, usd: 0, seconds: Math.round((performance.now() - from) / 100) / 10 });
   if (made) {
     const files = filesOf(made, inJob), { doubts = [], findings = [] } = made.check ?? {};
-    tell({ is: 'try', try: 1, went: 'made', files, note: made.note, why: null });
+    tell({ is: 'try', try: 1, went: 'made', files, note: made.note, why: null, ...madeBy() });
     const doubt = ({ at, file, why }: OwnFinding, more: { readonly weight: 2 | null; readonly isUnsure?: true }): void => { tell({ is: 'doubt', by: 'code', why, try: 1, picture: made.files.indexOf(file), place: at, stage: null, ...more }); };
     for (const one of findings) doubt(one, { weight: 2 });
     for (const one of doubts) doubt(one, { weight: null, isUnsure: true });
@@ -109,7 +110,7 @@ export async function runProgramJob({ photos, program: text, texts = [] }: DeskP
   }
   if (end === 'stopped') {
     const { stopped: by = null, trouble = '' } = stopped as OwnStage | null ?? {};
-    return { is: 'stopped', by: by === 'time' || by === 'memory' ? 'limit' : 'trouble', why: trouble?.slice(0, MOST_WHY) ?? null };
+    return { is: 'stopped', by: by === 'time' || by === 'memory' ? 'limit' : 'trouble', why: trouble?.slice(0, MOST_WHY) ?? null, ...madeBy() };
   }
   if (end === 'asks') { tell({ is: 'question', question: 1, by: 'program', asks: question ?? '', choices: [], answer: null, answeredBy: null }); return ended('refused', 'The program asks something, and an answer cannot reach it yet.'); }
   return ended('refused', 'The program ran to its end and handed nothing over.');

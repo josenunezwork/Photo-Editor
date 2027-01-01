@@ -13,7 +13,7 @@ import { crc32, deflate } from 'node:zlib';
 import { DESK_ROWS_VERSION, isDeskJob, type AnyDeskRow, type DeskJob } from '../../desktop/scripts/pydesk/deskRows';
 import type { DeskTools } from '../../desktop/scripts/pydesk/deskToolsPort';
 import type { AskModel } from '../../desktop/scripts/pydesk/resultEye';
-import { DESKTOP_MOST_DESK_JOBS, parseRequest, type DesktopDeskGive, type DesktopDeskJob, type DesktopDeskLack } from '../../src/lib/platform/host/desktopBridgeContract';
+import { DESKTOP_MOST_DESK_JOBS, DESKTOP_MOST_DESK_OVER, parseRequest, type DesktopDeskGive, type DesktopDeskJob, type DesktopDeskLack, type DesktopDeskOver } from '../../src/lib/platform/host/desktopBridgeContract';
 import type { DeskCall, DeskRefusal, DeskReply, HostReady } from './hostWire';
 import { jobRows, type JobRows } from './jobRows';
 import { runProgramJob, type LastRow, type Told } from './programJob';
@@ -28,7 +28,8 @@ export interface DeskJobsAsk {
   readonly onRow: (id: string, row: AnyDeskRow, at: number) => void;
 }
 export interface DeskJobs {
-  readonly cutOff: () => HostReady['cutOff'];
+  /** As it was when this began. */
+  readonly cutOff: HostReady['cutOff'];
   /** What came over the wire, held to the form of the bridge. */
   readonly call: (call: DeskCall, given: unknown) => Promise<DeskReply<DeskCall>>;
   /** Ends all work without an end in its rows, so that it goes on another time. */
@@ -82,11 +83,17 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root }: DeskJobs
   let isLeaving = false, isBusy = false, parts = 0;
   const folderOf = (id: string): string => join(root, id);
   const jobIn = (id: string): DeskJob | null => { try { const job: unknown = JSON.parse(readFileSync(join(folderOf(id), 'job.json'), 'utf8')); return isDeskJob(job) && job.id === id ? job : null; } catch { return null; } };
+  const overOf = (job: DeskJob, rows: JobRows): DesktopDeskOver => ({ id: job.id, is: job.is, rows: rows.all().length, at: Number(rows.all().at(-1)?.at) || 0 });
+  const newest = (all: readonly DesktopDeskOver[]): readonly DesktopDeskOver[] => [...all].sort((a, b) => b.at - a.at).slice(0, DESKTOP_MOST_DESK_OVER);
+  const there = readdirSync(root).flatMap((id) => { const job = jobIn(id); return job ? [{ job, rows: jobRows(folderOf(id)) }] : []; });
+  let over = newest(there.filter(({ rows }) => rows.isOver()).map(({ job, rows }) => overOf(job, rows)));
+  const cutOff = there.filter(({ rows }) => !rows.isOver()).map(({ job }) => job);
 
   const close = (held: Held, last: LastRow | null): void => {
     // A disk without room takes no last row either.
     if (last) try { held.rows.tell({ at: Date.now(), ...last }); } catch { held.rows.giveUp(); }
     live.delete(held.job.id);
+    if (last) over = newest([overOf(held.job, held.rows), ...over]);
     held.end();
   };
   const begin = ({ job, rows }: Held): void => {
@@ -116,7 +123,7 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root }: DeskJobs
   };
 
   const calls: { readonly [C in DeskCall]: (given: never) => Promise<DeskReply<DeskCall>> | DeskReply<DeskCall> } = {
-    status: () => ({ ok: true, value: { lacks: lacks(), jobs: [...live.values()].map(({ isWorking, job, rows }): DesktopDeskJob => ({ id: job.id, is: job.is, state: isWorking ? 'working' : 'waiting', rows: rows.all().length })) } }),
+    status: () => ({ ok: true, value: { lacks: lacks(), jobs: [...live.values()].map(({ isWorking, job, rows }): DesktopDeskJob => ({ id: job.id, is: job.is, state: isWorking ? 'working' : 'waiting', rows: rows.all().length })), over } }),
     start: ({ job }: { readonly job: DeskJob }) => {
       const folder = folderOf(job.id), before = jobIn(job.id), lack = lacks();
       if (lack) return refuse('unavailable', `Nothing can run here: ${lack}.`);
@@ -162,12 +169,12 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root }: DeskJobs
       if (!rows || !namedIn(rows.all()).has(file)) return none;
       const found = await open(join(folderOf(id), file), constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
       if (!found) return none;
-      try { return (await found.stat()).isFile() ? { ok: true, value: { bytes: new Uint8Array(await found.readFile()) } } : none; } finally { await found.close(); }
+      try { const facts = await found.stat(); return facts.isFile() && facts.size > 0 ? { ok: true, value: { bytes: new Uint8Array(await found.readFile()) } } : none; } finally { await found.close(); }
     },
   };
 
   return {
-    cutOff: () => readdirSync(root).flatMap((id) => { const job = live.has(id) ? null : jobIn(id); return job && !jobRows(folderOf(id)).isOver() ? [job] : []; }),
+    cutOff,
     call: async (call, given) => {
       if (!Object.hasOwn(calls, call)) return refuse('bad-request', 'The desk has no such call.');
       const asked = parseRequest(`desk.${call}`, given);

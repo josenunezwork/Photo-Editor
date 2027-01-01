@@ -88,6 +88,7 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     expect(rowsOfLines(readFileSync(join(folder, 'rows.jsonl'), 'utf8'))).toEqual({ rows, unread: 0 });
     expect(host.rows.get(job.id)).toEqual(rows);
     const made = rows.find(({ is }) => is === 'try') as unknown as DeskTryRow, end = rows.at(-1) as unknown as DeskEndedRow, [result] = end.files as readonly [DeskFile];
+    expect([made.engine, made.tools]).toEqual(['python', ['cutout']]);
     expect([made.files, end.end, end.note, end.tools, result.name, result.width, result.height]).toEqual([end.files, 'done', 'It is red.', ['cutout'], 'result.png', WIDTH, HEIGHT]);
     // The program saw the very pixels that were handed in.
     const cell = JSON.parse(readFileSync(join(folder, 'cells/001.json'), 'utf8')) as { readonly printed: string };
@@ -117,10 +118,10 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     await read(host, job, runs);
     expect(await host.door.call('status', {})).toMatchObject({ value: { jobs: [{ id: job.id, state: 'working' }, { id: next.id, state: 'waiting', rows: 0 }] } });
     process.kill(await inLoop(host, 'killed', job), 'SIGKILL');
-    expect((await read(host, job)).at(-1)).toMatchObject({ is: 'stopped', by: 'trouble', why: 'The Python ended by itself.' });
+    expect((await read(host, job)).at(-1)).toMatchObject({ is: 'stopped', by: 'trouble', why: 'The Python ended by itself.', engine: 'python', model: null, tools: [] });
     const after = await read(host, next);
     expect([after.at(-1)!.is, after[0]!.at as number >= (host.rows.get(job.id)!.at(-1)!.at as number), pythons(host)]).toEqual(['ended', true, []]);
-    expect(await host.door.call('status', {})).toEqual({ ok: true, value: { lacks: null, jobs: [] } });
+    expect(await host.door.call('status', {})).toMatchObject({ ok: true, value: { lacks: null, jobs: [], over: [{ id: next.id, is: 'program', rows: after.length, at: after.at(-1)!.at }, { id: job.id }] } });
   });
 
   it('ends the Python at once on a stop: while it starts, while it works, while a tool hangs, and while the result is measured', async () => {
