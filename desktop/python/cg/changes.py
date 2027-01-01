@@ -43,8 +43,7 @@ def is_from_file(picture):
 
 def remember_cut(cut, its, photo):
     """`its`: the pixels of its photo and how much of them it holds, in its own place, nobody else's to paint on."""
-    earlier = [was for was, _ in before(photo)]
-    _add(_cuts, _Note(_key(cut), its, from_file=any(_is_file_turned(one) for one in (photo, *earlier)), earlier=frozenset(_key(was) for was in earlier)))
+    _add(_cuts, _Note(_key(cut), its, from_file=_is_file_turned(photo), earlier=frozenset(_key(was) for was, _ in before(photo))))
 
 
 def forget_last_cut():
@@ -68,7 +67,7 @@ def cut_from(cut):
 
 
 def is_cut_from_file(cut):
-    """Also where the photo was mirrored or turned before, or changed by the tools."""
+    """Also where the photo was mirrored or turned before, but not where it was changed."""
     note = _found(_cuts, cut)
     return bool(note and note.from_file)
 
