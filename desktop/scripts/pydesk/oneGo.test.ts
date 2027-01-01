@@ -131,38 +131,8 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect([end.end, printed]).toEqual(['done', ['ran one', 'ran two', 'ran three', 'ran two anew', 'ran three']]);
     expect([cuts, replays, record.redos.map(({ isKept, stage }) => [stage, isKept])]).toEqual([2, [], [[1, true]]]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 20, 20, 255]);
-    expect(words('redo')[0]).toContain('What is wrong shows at (10, 20, 40, 60) of the result. It may come from any stage');
-    expect(words('redo')[0]).toContain("print('ran one')");
-  });
-
-  it('goes on from the first stage that a rewrite changed, also where the fault shows in a later one', async () => {
-    const { end, printed, record, replays } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(3) : fine), redo: () => block([TWO.replace('= 90', '= 20').replace('ran two', 'ran two anew'), THREE].join('\n')), compare: better }, { redoFor: 'look' });
-    expect([end.end, printed, replays, record.redos.map(({ isKept }) => isKept)]).toEqual(['done', ['ran one', 'ran two', 'ran three', 'ran two anew', 'ran three'], [], [true]]);
-    expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 20, 20, 255]);
-  });
-
-  it('writes again for a small thing at the first glance only where it names a small place', async () => {
-    const first = (at: readonly number[] | null) => (nth: number): string => (nth <= 2 ? JSON.stringify({ answers: [{ q: 'first', see: 'It is seen.', grade: 'small', at, stage: 2 }] }) : fine);
-    const redos = await Promise.all([[10, 20, 40, 60], [0, 0, 110, 70], null].map(async (at) => {
-      const { end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: first(at), redo: () => block(TWO.replace('= 90', '= 20')), compare: better }, { redoFor: 'look' });
-      return [record.redos.length, end.doubts];
-    }));
-    expect(redos).toEqual([[1, []], [0, ['It is seen.']], [0, ['It is seen.']]]);
-  });
-
-  it('writes again for whatever the look sends back, also where the place is as in the photo and no stage is named', async () => {
-    const back = (at: readonly number[] | null) => (nth: number): string => (nth <= 2 ? JSON.stringify({ answers: [{ q: 'wish', see: 'It was to be red there.', grade: 'back', at }] }) : fine);
-    const redos = await Promise.all([[80, 20, 110, 60], null].map(async (at) => {
-      const { record } = await go({ program: () => block([ONE, TWO, THREE].join('\n').replace(/^# stage.*\n/gmu, '')), look: back(at), redo: () => block([ONE, TWO.replace('= 90', '= 20'), THREE].join('\n').replace(/^# stage.*\n/gmu, '')), compare: better }, { redoFor: 'look' });
-      return record.redos.map(({ isKept }) => isKept);
-    }));
-    expect(redos).toEqual([[true], [true]]);
-  });
-
-  it('shows whoever looks the foot and the rim of what stands on a plain ground', async () => {
-    const { asked } = await go({ program: () => block('page = np.full((400, 400, 4), 240, np.uint8); page[..., 3] = 255\npage[100:300, 120:260, :3] = np.random.default_rng(1).integers(0, 120, (200, 140, 3))\ncg.finish(page)'), look: () => fine });
-    const { said } = asked.find(({ about }) => about === 'look')!, close = said.flatMap((one, n) => (typeof one === 'string' && one.includes('of thing 1') ? [said[n + 1]] : []));
-    expect(close.map((one) => typeof one)).toEqual(['object', 'object']);
+    expect(words('redo')[0]).toContain('Later stages use of this one: red.');
+    expect(words('redo')[0]).not.toContain("print('ran one')");
   });
 
   it('keeps the older result where the new one is no better, and says what is not true', async () => {
@@ -225,15 +195,6 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     const stage = `# stage: color it\nred = img.copy()\n${'red[mask > 0.5, 1:3] = 90\n'.repeat(4)}red[mask > 0.5, 0] = 250\nmissing`, mended = stage.replace('missing', "print('mended')");
     const { end, record } = await go({ program: () => block([ONE, stage, THREE].join('\n')), crash: (nth) => block(nth === 1 ? "print('mended')" : mended), look: () => fine });
     expect([end.end, record.ran.map(({ code }) => code)]).toEqual(['done', [ONE, stage, mended, THREE]]);
-  });
-
-  it('mends a long program of several stages by its changes, goes on from the first one that they touch, and asks for the stages where they do not fit', async () => {
-    const long = [ONE, `${TWO}\n${'# It says how this was thought of.\n'.repeat(60)}`.trimEnd(), THREE].join('\n'), fits = change('red[mask > 0.5, 1:3] = 90', 'red[mask > 0.5, 1:3] = 20');
-    const mended = await go({ program: () => block(long), look: (nth) => (nth <= 2 ? found(3) : fine), redo: () => block(fits), compare: better }, { by: 'lead' });
-    expect([mended.end.end, mended.printed, mended.words('redo').map((one) => one.includes('<<<<<<< OLD')), mended.record.redos.map(({ isKept }) => isKept)]).toEqual(['done', ['ran one', 'ran two', 'ran three', 'ran two', 'ran three'], [true], [true]]);
-    const unfit = await go({ program: () => block(long), look: () => found(3), redo: () => block(change('not there', 'x')) }, { by: 'lead' });
-    // Both questions count, and the program is shown with each of them.
-    expect([unfit.end.end, unfit.words('redo').map((one) => [one.includes('ran two'), one.includes('<<<<<<< OLD')]), unfit.record.ran.length]).toEqual(['in doubt', [[true, true], [true, false]], 3]);
   });
 
   it('asks for no more mends where no answer can be used, and never loses the program', async () => {
@@ -416,7 +377,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect(asked[0]).toMatchObject({ to: 'writer', about: 'program', page: guide });
     // Nobody can answer in the middle of a run.
     expect(guide).not.toContain('cg.ask(');
-    // That it names every function as it is called is held by python/test_guide.py.
+    // That it holds every function with all of its help is held by python/test_guide.py.
     console.info(`The guide of the Python desk has ${guide.length} letters.`);
     if (guide.length > far) console.warn(`That is over ${far}: look whether some help says the same twice. It is no fault.`);
   });

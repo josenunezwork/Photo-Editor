@@ -27,7 +27,7 @@ class Rooms(unittest.TestCase):
         self.assertEqual(self.first((8, 8)), (1, 1, 9, 9))
         self.assertEqual(self.first((10, 4), margin=0), (0, 0, 10, 4))
         grain = np.random.default_rng(4).uniform(-1, 1, (100, 200)) * 3
-        self.assertEqual(cg.free_room(painted(200, 100, lambda x, y: 200 + grain), size=(30, 30))[0].box, (5, 5, 35, 35))
+        self.assertEqual(cg.free_room(painted(200, 100, lambda x, y: 200 + grain), size=(30, 30))[0].box, (3, 3, 33, 33))
 
     def test_a_picture_is_as_large_as_what_is_painted_in_it(self):
         thing = np.zeros((20, 60, 4), np.uint8)

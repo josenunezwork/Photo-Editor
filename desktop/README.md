@@ -140,7 +140,6 @@ npm --silent run ask -- python --guide # what whoever writes a program is told; 
 desktop/python/test.sh    # the tests of cg alone; the line above runs them too
 npx vite-node desktop/scripts/askHarness/pyDeskOnSample.ts # the real cut-out on a sample photo, and the times
 npx vite-node desktop/scripts/askHarness/pyDeskRims.ts # the edges of three sample photos on new grounds: old ground left before and after, and the times
-npx vite-node desktop/scripts/askHarness/pyDeskOneLook.ts # the seven sample photos in one look and 50 cards from a list: where the things stand, and the times
 ```
 
 Without that Python the tests are skipped and say so; with `PYDESK_REQUIRED=1` they fail.

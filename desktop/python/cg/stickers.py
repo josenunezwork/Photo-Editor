@@ -10,9 +10,8 @@ from .told import WrongCall, told
 
 @told
 def sticker(cut, rim=None, color='#ffffff'):
-    """cg.sticker(cut, rim=None, color="#ffffff") -> the cut-out with an even rim round it.
-
-    It is a picture just as large as thing and rim, clear around it. rim: how wide it is in pixels, else a hundredth of the longer side of the photo. Around fur and loose threads it is one closed line. Lay it with cg.lay(it, ground, at=(x, y)).
+    """cg.sticker(cut) -> the thing that cg.cutout gave with an even white rim around it, as on a sticker: a picture just as large as thing and rim, clear around it.
+    rim: how wide it is in pixels, else a hundredth of the longer side of the photo. Around fur and loose threads it is one closed line. Lay it with cg.lay(it, ground, at=(x, y)).
     The result has .ok and .why: whether color of the old ground is left on the thing's rim, with the place in the pixels of cut."""
     if isinstance(cut, np.ndarray) and cut.ndim == 2:
         raise WrongCall('this is only a mask and has no colors. Take cut = cg.cutout(img, mask=mask).')

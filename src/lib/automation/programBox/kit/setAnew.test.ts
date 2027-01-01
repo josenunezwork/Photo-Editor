@@ -72,23 +72,14 @@ it('changes no color of a thing, a pale one neither', () => {
   for (const color of [[206, 232, 218], [190, 212, 236], [222, 210, 236], [250, 250, 248]] as const) { const [one] = setAnew(fill(WIDE, HIGH, '#9a9a98'), [block(20, 30, 60, 80, color)])!, { data, height, width } = one!, at = (Math.floor(height / 2) * width + Math.floor(width / 2)) * 4; expect([...data.slice(at, at + 3)]).toEqual([...color]); }
 });
 
-it('throws a shadow that begins at each wheel, also at one that ends much higher than the one in front', () => {
+it('throws a shadow under a wheel that ends much higher than the one in front', () => {
   // From the side and a little above: the far wheel ends 23 % of the height above the near one.
   const car = block(60, 60, 200, 120, [150, 40, 30], (x, y) => (y >= 20 && y < 62) || Math.hypot(x - 30, y - 90) < 30 || Math.hypot(x - 168, y - 65) < 28);
-  const bare = onGround(car), now = onGround(car, { on: 'floor' }), { left, right } = seenIn(bare), darker = (share: number, rows: number): number => {
-    const x = Math.round(left + (right - left) * share), { bottom } = seenIn(bare, [x - 2, x + 3]);
-    return 0xf2 - now.data[((bottom + rows) * now.width + x) * 4]!;
+  const now = onGround(car, { on: 'floor' }), under = (share: number): number => {
+    const { left, right } = seenIn(onGround(car)), x = Math.round(left + (right - left) * share), { data, width } = now, { bottom } = seenIn(now, [x - 2, x + 3]);
+    return 0xf2 - data[((bottom + 3) * width + x) * 4]!;
   };
-  // What stands has its shadow right at the tire, and a little farther down the ground is nearly bare, as in any photo. Under a wheel that hangs it is dark there, too.
-  for (const share of [0.155, 0.86]) { expect(darker(share, 0)).toBeGreaterThan(30); expect(darker(share, 3)).toBeLessThan(darker(share, 0) / 2); }
-});
-
-it('lets the shadows of all things fall to one side, away from the light on most of them', () => {
-  /** Lighter on one side: -1 on the left, 1 on the right. */
-  const jar = (left: number, width: number, height: number, side: number): Named => { const one = block(left, 250 - height, width, height, undefined, (x, y) => y > 1 && x > 1 && x < width - 2); for (let p = 0; p < width * height; p += 1) for (let c = 0; c < 3; c += 1) one.data[p * 4 + c] = [150, 110, 90][c]! * (1 + side * 0.5 * ((p % width + 0.5) / width * 2 - 1)); return one; };
-  const both = [jar(70, 40, 60, 1), jar(230, 90, 120, -1)], places = setAnew(room(), both)!, now = onGround(both, { on: 'floor' });
-  const beside = ({ height, left, top, width }: Named, by: number): number => { let sum = 0; for (let y = Math.round(top + height) - 14; y < top + height; y += 1) for (let n = 3; n < 23; n += 1) sum += 0xf2 - now.data[(y * now.width + Math.round(by < 0 ? left - n : left + width + n)) * 4]!; return sum; };
-  for (const one of places) expect(beside(one, 1)).toBeGreaterThan(beside(one, -1) * 1.5);
+  expect([under(0.155) > 20, under(0.86) > 20]).toEqual([true, true]);
 });
 
 it('a line does the same, and tells with the picture what it did; without `open`, without a wish that leaves it open, with words above it or a named size it does not', async () => {

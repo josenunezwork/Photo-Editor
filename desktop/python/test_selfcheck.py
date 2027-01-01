@@ -9,15 +9,14 @@ import cv2
 import numpy as np
 
 import cg
-from cg import known_cuts, link, selfcheck
-from cg.known_cuts import is_known
+from cg import link, selfcheck
 from test_edges import disc, flat, mixed
 
 
 class OwnWork(unittest.TestCase):
     def setUp(self):
         self.desk = types.SimpleNamespace(steps=[], cell=3)
-        for one in (mock.patch.object(link, 'desk', self.desk), mock.patch.object(known_cuts, '_known', []), contextlib.redirect_stdout(io.StringIO())):
+        for one in (mock.patch.object(link, 'desk', self.desk), contextlib.redirect_stdout(io.StringIO())):
             one.__enter__()
             self.addCleanup(one.__exit__, None, None, None)
 
@@ -58,80 +57,6 @@ class OwnWork(unittest.TestCase):
         laid = cg.lay(by_hand, flat((0, 0, 0)))
         self.assertEqual([laid.ok, cg.lay(cg.cutout(photo, mask=mask).copy(), flat((0, 0, 0))).ok], [False, True])
         self.assertIn('color of the old ground', laid.why)
-
-    def test_a_cut_out_of_the_desk_is_known_again_and_one_made_by_hand_is_checked_as_ever(self):
-        mask = disc()
-        high, wide = mask.shape
-        photo = mixed(mask)
-        photo[..., :3] = np.rint(photo[..., :3] * np.linspace(0.6, 1, wide, dtype=np.float32)[None, :, None])
-        ours = np.array(cg.cutout(photo, mask=mask))
-        rows, columns = np.where(mask > 0.5)
-        x0, y0, x1, y1 = columns.min() - 4, rows.min() - 4, columns.max() + 5, rows.max() + 5
-        page = np.zeros((high + 80, 2 * wide + 80, 4), np.uint8)
-        page[30:30 + y1 - y0, 20:20 + x1 - x0] = ours[y0:y1, x0:x1]
-        alone = page[:, :wide + 20].copy()
-        page[60:60 + y1 - y0, wide + 50:wide + 50 + x1 - x0] = ours[y0:y1, x0:x1][:, ::-1]
-        smaller = cv2.resize(ours, None, fx=0.6, fy=0.6, interpolation=cv2.INTER_AREA)
-        for what, one in {'mirrored': ours[:, ::-1], 'cropped': ours[y0:y1, x0:x1], 'on a page': alone, 'two on a page': page, 'smaller': smaller}.items():
-            with self.subTest(what):
-                self.assertEqual([selfcheck.rim(one, one[..., 3] / np.float32(255), False), selfcheck.old_ground_on(one)], [[], []])
-        self.assertTrue(cg.cutout(alone, mask=alone[..., 3] / np.float32(255)).ok)
-        # With a piece cut out of it by hand it is another.
-        holed = ours.copy()
-        holed[y0 + 40:y0 + 60, x0 + 40:x0 + 60, 3] = 0
-        self.assertEqual([is_known(ours), is_known(holed)], [True, False])
-        # Its photo lies under the clear pixels of these, or around them, and the mask is off: a little, by much, and a mere box.
-        boxed = np.zeros_like(mask)
-        boxed[y0:y1, x0:x1] = 1
-        for off in (cv2.dilate(mask, np.ones((13, 13))), cv2.dilate(mask, np.ones((31, 31))), boxed):
-            by_hand = np.dstack([photo[..., :3], np.rint(off * 255).astype(np.uint8)])
-            self.assertEqual([bool(selfcheck.rim(one, off, False)) for one in (photo, by_hand)], [True, True])
-        self.assertEqual(selfcheck.rim(photo, mask, False), [])
-
-    def test_a_cut_out_in_doubt_does_not_vouch_for_itself(self):
-        """Made by hand, with its photo under the clear pixels, and the mask off. It goes through the tools that remember, more than once, and also after a good one of the same thing."""
-        mask = disc()
-        photo, boxed = mixed(mask), np.zeros_like(mask)
-        rows, columns = np.where(mask > 0.5)
-        boxed[rows.min() - 9:rows.max() + 10, columns.min() - 9:columns.max() + 10] = 1
-        off = {'narrow': cv2.erode(mask, np.ones((13, 13))), 'wide': cv2.dilate(mask, np.ones((13, 13))), 'very wide': cv2.dilate(mask, np.ones((31, 31))), 'a box': boxed}
-        for is_good_one_known in (False, True):
-            if is_good_one_known:
-                self.assertTrue(cg.cutout(photo, mask=mask).ok)
-            for what, one in off.items():
-                by_hand = np.dstack([photo[..., :3], np.rint(one * 255).astype(np.uint8)])
-                with self.subTest(what, is_good_one_known=is_good_one_known):
-                    self.assertEqual([cg.cutout(by_hand, mask=one).ok for _ in range(2)], [False, False])
-                    self.assertFalse(is_known(np.array(cg.cutout(photo, mask=one))))
-
-    def test_a_mask_that_is_a_little_narrow_is_told_though_the_good_one_looks_nearly_the_same(self):
-        """A pale thing on a pale ground, as a white vase before a wall: a rim that is off by a hundredth changes little there."""
-        mask = cv2.GaussianBlur(cv2.ellipse(np.zeros((700, 420), np.float32), (210, 350), (130, 300), 0, 0, 360, 1, -1), (3, 3), 0)
-        photo = np.dstack([np.rint(mask[..., None] * (228, 226, 219) + (1 - mask[..., None]) * (168, 181, 198)).astype(np.uint8), np.full(mask.shape, 255, np.uint8)])
-        self.assertTrue(cg.cutout(photo, mask=mask).ok)
-        narrow = cv2.erode(mask, np.ones((11, 11)))
-        by_hand = np.dstack([photo[..., :3], np.rint(narrow * 255).astype(np.uint8)])
-        # As large as the good one, for a dot of it lies at each end.
-        as_large = by_hand.copy()
-        as_large[[49, 50, 649, 650], 210, 3] = as_large[350, [79, 80, 339, 340], 3] = 255
-        self.assertEqual([cg.cutout(one, mask=one[..., 3] / np.float32(255)).ok for one in (by_hand, as_large)], [False, False])
-
-    def test_what_looks_like_a_cut_out_of_the_desk_but_has_its_photo_under_it_is_checked(self):
-        mask = disc()
-        photo = mixed(mask)
-        good = np.array(cg.cutout(photo, mask=mask))
-        by_hand = np.dstack([photo[..., :3], np.rint(mask * 255).astype(np.uint8)])
-        by_hand[..., 3][cv2.dilate(mask, np.ones((3, 3))) > 0.5] = 255
-        small, smaller = (cv2.resize(one, None, fx=0.6, fy=0.6, interpolation=cv2.INTER_AREA) for one in (by_hand, good))
-        self.assertEqual([cg.lay(one, flat((0, 0, 0))[:one.shape[0], :one.shape[1]]).ok for one in (small, smaller)], [False, True])
-
-    def test_the_finer_rim_of_a_cut_out_in_doubt_is_in_doubt(self):
-        with mock.patch.object(cg.edges, 'SOFT_SHARE', 0), mock.patch.object(cg.edges, 'fine_mask', lambda _, mask: mask):
-            mask = disc()
-            photo, wide = mixed(mask), cv2.dilate(mask, np.ones((13, 13)))
-            good, bad = cg.cutout(photo, mask=mask), cg.cutout(photo, mask=wide)
-            self.assertEqual([good.ok, good.soft.ok, bad.ok, bad.soft.ok], [True, True, False, False])
-            self.assertEqual([is_known(np.array(one.soft)[:, ::-1]) for one in (good, bad)], [True, False])
 
     def test_the_place_is_told_in_the_pixels_of_the_whole_picture(self):
         mask = np.zeros((900, 1400), np.float32)

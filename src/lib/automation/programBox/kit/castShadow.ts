@@ -1,7 +1,6 @@
 /** The soft shadow of a thing that stands on a floor or hangs on a wall. Apart from setting it down (setting.ts): the last look needs only this. */
-import { lampShadow, type Lamp } from './lampShadow';
-import { LEANS, lightSide } from './lightSide';
-import { blankPicture, checkedPicture, inRange, type Picture } from './pictures';
+import { legsOf, treads, type Leg } from './feet';
+import { checkedPicture, inRange, type Picture } from './pictures';
 import type { Named } from './setting';
 import { markShadow } from './whole';
 
@@ -52,66 +51,62 @@ function wallShadow(thing: Named, strength: number, toRight: number): Shadow {
   return markShadow({ width: across, height: down, left: left + rightShift - room, top: top + drop - room, data: out, name: `Shadow of ${thing.name ?? 'it'}` });
 }
 
+/** Behind a shadow lying on the ground, seen from a little above: this much of its height. */
+const FLAT = 0.16;
+/** What ends higher than the foot by less than this share of the height stands on the floor too, farther back: the heel of a shoe, a hind leg. */
+const BACK = 0.2;
+/** Seen from a little above, a foot is flat below, or nearly so, for a little way on one side: one that rises faster is the round of a ball. */
+const FLAT_FOOT = 0.35, WAY = 0.03;
+/** Where the floor lies under each column: at the foot that stands there, and between two feet on the line from one to the other. What lies lower on both sides of it is a belly, and what rises faster than one to one is the side of the thing. */
+function floorUnder(data: Uint8ClampedArray, width: number, height: number, foot: number): { readonly floor: Float32Array; /** The lowest solid pixel of each column, and the outermost columns that stand. */ readonly under: Float32Array; readonly first: number; readonly last: number; /** Legs farther back that end between two lower ones. */ readonly behind: readonly Leg[] } {
+  const under = Float32Array.from({ length: width }, (_, x) => { let y = foot; while (y > 0 && data[((y - 1) * width + x) * 4 + 3]! < 128) y -= 1; return y; }), floor = new Float32Array(width).fill(-1), stands: number[] = [];
+  const right = under.slice(), rightRise = under.slice();
+  for (let x = width - 2; x >= 0; x -= 1) { right[x] = Math.max(right[x]!, right[x + 1]!); rightRise[x] = Math.max(rightRise[x]!, rightRise[x + 1]! - 1); }
+  const step = Math.max(2, Math.round(width * WAY)), isFlat = (x: number): boolean => [x - step, x + step].some((beside) => beside >= 0 && beside < width && Math.abs(under[beside]! - under[x]!) <= step * FLAT_FOOT);
+  for (let x = 0, left = 0, leftRise = 0; x < width; x += 1) {
+    const at = under[x]!;
+    left = Math.max(left, at); leftRise = Math.max(leftRise - 1, at);
+    if (at > foot - height * BACK && isFlat(x) && at >= Math.min(left, right[x]!) - 1 && at >= Math.max(leftRise, rightRise[x]!) - 1) { floor[x] = at; stands.push(x); }
+  }
+  // A leg may end higher than that; between two others it stands by itself, and at the side the floor goes on to it.
+  const all = legsOf(data, width, height, under), legs = (all.length > 1 ? all : []).filter(({ left, right: end }) => !stands.some((x) => x >= left && x <= end)), isBehind = ({ at, left, right: end }: Leg): boolean => (right[end + 1] ?? 0) > at && under.subarray(0, left).some((one) => one > at), behind = legs.filter(isBehind);
+  for (const leg of legs) if (!isBehind(leg)) for (let x = leg.left; x <= leg.right; x += 1) if (treads(leg, height, under[x]!)) { floor[x] = under[x]!; stands.push(x); }
+  stands.sort((one, other) => one - other);
+  for (let n = 0; n <= stands.length; n += 1) {
+    const from = stands[n - 1], to = stands[n], first = from ?? -1, last = to ?? width, start = floor[from ?? to ?? 0]!, end = floor[to ?? from ?? 0]!;
+    for (let x = first + 1; x < last; x += 1) floor[x] = stands.length ? start + (end - start) * (x - first) / (last - first) : foot;
+  }
+  return { behind, floor, under, first: stands[0] ?? 0, last: stands.at(-1) ?? width - 1 };
+}
+
 /** How soft a shadow on the floor is by itself, of the longer side of its thing. */
 export const SOFT = 0.025;
-/** By itself a shadow on the floor is so dark, and one on a wall. */
-const USUAL = 0.72, ON_WALL = 0.5;
-/** A shadow that is told to fall by 1 to the right goes half as far there as its thing is high. */
-const HALF = 0.5;
-/** The lamp stands before the thing a little, and it is as wide as this for each pixel of height. */
-const BACK = 0.25, WIDE = 0.45;
-/** How far a shadow on a wall is off to the side, where nobody says it and the thing does not tell. */
-export const OFF = 0.3;
-
-/** Up to this share of its height a thing darkens the floor right at its foot. */
-const LOW = 0.12;
-
-/** On the floor it is thrown by a wide lamp and the light of the room (lampShadow.ts). */
-function floorShadow(thing: Named, lamp: Omit<Lamp, 'back'>): Shadow {
-  const { left, top } = checkedPicture(thing), name = `Shadow of ${thing.name ?? 'it'}`, thrown = lamp.strength > 0 ? lampShadow(thing, { ...lamp, back: BACK, strength: lamp.strength / USUAL }) : null;
-  if (!thrown) return markShadow({ ...blankPicture(1, 1, left, top), name });
-  const { dark, each, height: h, width: w } = thrown;
-  let from = w, to = -1, begins = h, ends = -1;
-  for (let p = 0; p < dark.length; p += 1) if (dark[p]! > 0) { const x = p % w, y = (p - x) / w; if (x < from) from = x; if (x > to) to = x; if (y < begins) begins = y; ends = y; }
-  if (to < 0) return markShadow({ ...blankPicture(1, 1, left, top), name });
-  // One cell more on each side, where it has run out.
-  const x0 = Math.floor(thrown.left + (from - 1) * each), y0 = Math.floor(thrown.top + (begins - 1) * each), width = Math.ceil(thrown.left + (to + 2) * each) - x0, height = Math.ceil(thrown.top + (ends + 2) * each) - y0, data = new Uint8ClampedArray(width * height * 4);
-  const columns = Float32Array.from({ length: width }, (_, x) => Math.min(w - 1, Math.max(0, (x + x0 + 0.5 - thrown.left) / each - 0.5)));
-  for (let y = 0, at = 3; y < height; y += 1) {
-    const v = Math.min(h - 1, Math.max(0, (y + y0 + 0.5 - thrown.top) / each - 0.5)), j = Math.floor(v), dv = v - j, above = j * w, below = Math.min(h - 1, j + 1) * w;
-    for (let x = 0; x < width; x += 1, at += 4) { const u = columns[x]!, i = Math.floor(u), du = u - i, k = Math.min(w - 1, i + 1); data[at] = 255 * ((dark[above + i]! * (1 - du) + dark[above + k]! * du) * (1 - dv) + (dark[below + i]! * (1 - du) + dark[below + k]! * du) * dv); }
-  }
-  return markShadow({ width, height, left: left + x0, top: top + y0, data, name });
-}
-
-export interface ShadowHow {
-  readonly on?: 'floor' | 'wall';
-  /** 0 to 1. */
-  readonly strength?: number;
-  /** -2 to 2, below 0 it falls to the left. Without it it falls away from the light that is seen on the thing. */
-  readonly toRight?: number;
-  /** So many times as soft on the floor. */
-  readonly softer?: number;
-  /** How far above its floor the thing hangs, in its pixels. */
-  readonly above?: number;
-}
-/** To where a shadow falls when the light comes from that side of the thing. */
-export const awayFrom = (side: number, on: ShadowHow['on']): number => (on === 'wall' ? (side > 0 ? -OFF : OFF) : -side * LEANS);
-interface Cast { readonly thing: Named; readonly how: ShadowHow; readonly side: number }
-const casts = new WeakMap<Picture, Cast>();
-/** Of a shadow that nobody told where to fall: what threw it, and from which side that is lit. */
-export const castOf = (picture: Picture): Cast | undefined => casts.get(picture);
+/** Beside its feet a thing rises from the floor: the higher it hangs there, as a share of its height, the fainter is its shadow, and the floor below it is dark, too. */
+const LIFTED = 0.07;
 
 /** The soft shadow of a thing that stands on a floor (default) or hangs on a wall (`on: 'wall'`). Add it before the thing. */
-export function shadow(thing: Named, how: ShadowHow = {}): Shadow {
-  const { above = 0, on, softer = 1, strength = on === 'wall' ? ON_WALL : USUAL, toRight } = how;
-  inRange(strength, 0, 1, 'shadow(thing, {strength})');
-  if (toRight !== undefined) inRange(toRight, -2, 2, 'shadow(thing, {toRight})');
+export function shadow(thing: Named, { on, softer = 1, strength = on === 'wall' ? 0.5 : 0.72, toRight = on === 'wall' ? 0.3 : 0.12 }: { readonly on?: 'floor' | 'wall'; readonly strength?: number; readonly toRight?: number; /** So many times as soft on the floor. */ readonly softer?: number } = {}): Shadow {
+  const { data, height, left, top, width } = checkedPicture(thing);
+  inRange(strength, 0, 1, 'shadow(thing, {strength})'); inRange(toRight, -2, 2, 'shadow(thing, {toRight})');
   if (on !== undefined && on !== 'floor' && on !== 'wall') throw new Error(`shadow(thing, { on }) takes 'floor' or 'wall', not ${String(on)}.`);
-  const side = toRight === undefined ? lightSide(checkedPicture(thing)) : 0, way = toRight ?? awayFrom(side, on);
-  const made = on === 'wall' ? wallShadow(thing, strength, way) : floorShadow(thing, { above, right: way * HALF, strength, wide: WIDE * softer });
-  if (toRight === undefined) casts.set(made, { thing, how, side });
-  return made;
+  if (on === 'wall') return wallShadow(thing, strength, toRight);
+  const foot = lowest(thing), { behind, first, floor: ground, last, under } = floorUnder(data, width, height, foot), farther = Math.max(0, foot - height * BACK - [...behind.map(({ at }) => at), ...ground].reduce((one, other) => Math.min(one, other))), soft = softer === 1 ? Math.max(3, Math.round(Math.max(width, height) * SOFT)) : Math.max(1, Math.round(Math.max(width, height) * SOFT * softer)), room = soft * 4, lean = Math.round(Math.abs(toRight) * height * 0.5), across = width + lean + room * 2, /* A foot farther back throws its shadow as far as the foremost, from higher up. */ up = Math.round(height * (FLAT + BACK) + farther) + room, down = up + room, from = room + (toRight < 0 ? lean : 0), wide = new Float32Array(across * down), near = new Float32Array(across * down);
+  const cast = (column: number, stands: number, lift: number): void => {
+    const floor = up - foot + stands, faint = Math.exp(-lift / (height * LIFTED));
+    for (let y = 0; y < floor; y += 1) {
+      const back = (floor - y - 0.5) / FLAT, row = Math.round(stands - 1 - back), x = Math.round(column + from + toRight * back * 0.5);
+      if (row < 0 || x < 0 || x >= across) continue;
+      const solid = (back < lift ? 1 : data[(row * width + column) * 4 + 3]! / 255) * faint, p = y * across + x;
+      wide[p] = Math.max(wide[p]!, solid * (1 - back / height) ** 1.5);
+      if (back < height * 0.05) near[p] = Math.max(near[p]!, solid * faint ** 2);
+    }
+  };
+  for (let column = 0; column < width; column += 1) { const stands = Math.round(ground[column]!); cast(column, stands, column < first || column > last ? Math.max(0, stands - under[column]!) : 0); }
+  for (const { at, left: start, right: end } of behind) { const beside = (end - start) >> 1; for (let column = Math.max(0, start - beside); column <= Math.min(width - 1, end + beside); column += 1) if (under[column]! <= at) cast(column, at, at - under[column]!); }
+  blurred(wide, across, down, soft); blurred(near, across, down, Math.max(1, Math.round(soft / 3)));
+  const out = new Uint8ClampedArray(across * down * 4);
+  // The light comes from above and a little from behind: some of the shadow lies in front, where one sees it.
+  const fore = Math.round(soft * 0.8) * across;
+  for (let p = 0; p < across * down; p += 1) out[p * 4 + 3] = Math.round(255 * Math.min(0.85, strength * (p < fore ? 0 : wide[p - fore]!) + strength * 0.6 * near[p]!));
+  return markShadow({ width: across, height: down, left: left - from, top: top + foot - up, data: out, name: `Shadow of ${thing.name ?? 'it'}` });
 }
-/** Only the soft dark line where a thing touches its floor. */
-export const footShadow = (thing: Named, strength = USUAL): Shadow => floorShadow(thing, { above: 0, low: LOW, right: 0, strength: inRange(strength, 0, 1, 'footShadow(thing, strength)'), wide: 0 });
