@@ -180,12 +180,12 @@ def what_may_go(mask, made, like, side):
 def _without_loose_bits(mask, made):
     """A bit that hung on the thing in the mask and floats beside it now shows more than one that is gone."""
     (many, now), (_, was) = (cv2.connectedComponents(cv2.dilate((one > 0.08).astype(np.uint8), _round(1)), connectivity=8) for one in (made, mask))
-    amount, home = np.bincount(now.ravel(), weights=made.ravel(), minlength=many), np.zeros(many, np.int64)
-    np.maximum.at(home, now.ravel(), was.ravel())
+    amount, home, both = np.bincount(now.ravel(), weights=made.ravel(), minlength=many), np.zeros(many, np.int64), (now > 0) & (was > 0)
+    # Any pixel of a piece will do: it lies in one piece of the mask alone, or joins several.
+    home[now[both]] = was[both]
     largest = np.zeros(int(home.max()) + 1)
     np.maximum.at(largest, home[1:], amount[1:])
     is_loose = (amount < LOOSE * largest[home]) & (home > 0)
-    is_loose[0] = False
     return np.where(is_loose[now], 0, made).astype(np.float32)
 
 
