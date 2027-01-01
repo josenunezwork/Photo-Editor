@@ -4,7 +4,7 @@
  */
 import { accessSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { freeName, oneLine } from '@/lib/automation/programBox/fileNames';
 
@@ -71,9 +71,21 @@ export function beginRecord(out: string, from: string, laid: readonly Laid[]): s
 export const typedAs = (path: string): string => (/^[\w./~-]+$/u.test(path) && !path.startsWith('~') ? path : `'${path.replaceAll("'", String.raw`'\''`)}'`);
 
 const isTaken = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined, isFolder = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+const isWhole = (folder: string, file: string, print: string): boolean => lstatSync(join(folder, file), { throwIfNoEntry: false })?.isFile() === true && printOf(join(folder, file)) === print;
+/** Where a run puts what it hands over: one try of two and a step of the ladder have a folder of their own for that. */
+const HANDED = /(?:^|\/)(?:handed(?:\/looked-at)?|tries\/try-\d+)$/u;
+/** Of what an earlier run laid out and a new one takes away: the folders in which it lies whole, in the records that moved aside. */
+export function wholeIn(out: string, laid: readonly Laid[]): readonly string[] {
+  const folders: string[] = [];
+  for (let n = 1; existsSync(`${recordIn(out)}-${n.toString()}`); n += 1) {
+    const record = `${recordIn(out)}-${n.toString()}`;
+    folders.unshift(...readdirSync(record, { recursive: true, encoding: 'utf8' }).filter((one) => HANDED.test(one)).sort().map((one) => join(record, one)));
+  }
+  return [...new Set(laid.filter(({ name, print }) => isWhole(out, name, print)).flatMap(({ as, name, print }) => folders.find((one) => [as ?? name, basename(as ?? name)].some((file) => isWhole(one, file, print))) ?? []))];
+}
 /** Where the last run that made something counts: what an earlier one laid there goes, and is still in the record. All else stays as it is, and a name that is taken gets a number. */
 export function layOut(out: string, wanted: readonly ToLay[], laid: readonly Laid[]): readonly Laid[] {
-  const isThere = ({ name, print }: Laid): boolean => existsSync(join(out, name)) && printOf(join(out, name)) === print;
+  const isThere = ({ name, print }: Laid): boolean => isWhole(out, name, print);
   if (laid.length === wanted.length && laid.every((one, n) => one.as === wanted[n]!.name && isThere(one) && printOf(wanted[n]!.path) === one.print)) return laid;
   for (const one of laid) if (isThere(one)) rmSync(join(out, one.name));
   return wanted.map(({ name: as, path }) => {
