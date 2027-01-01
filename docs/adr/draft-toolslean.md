@@ -28,7 +28,7 @@ each pixel.
   changes how `coverInBox` or `endedWith` lays a rim measures it again. A part that is unsure is drawn in full, as before.
 - The setting stands in the command in `package.json`: the allocator reads it once, before node runs a line. Apple has it in the published source
   of its allocator, `libmalloc`, for macOS 15.0 and for the later ones published so far, but not in the manual. So it may go one day: a system
-  that does not know it passes it by, and only the memory comes back. The locked Python gets a closed list of settings without it.
+  that does not know it passes it by, and only the memory comes back. Each new block is then asked of macOS anew: about 3 % of the time. The locked Python gets a closed list of settings without it.
 - In `programBoxRun.ts` a Stop is heard between reading a file and sending it into the box.
 
 **Left out.** The page keeps about 0.5 GB of pictures that nobody needs any more until the browser collects them. The Mac app does not have the
