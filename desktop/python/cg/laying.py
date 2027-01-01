@@ -22,11 +22,11 @@ def _mixed(thing, ground):
 
 @told
 def lay(cut, ground, at=None, scale=1):
-    """cg.lay(cut, ground) -> the picture of the cut-out thing on a new ground, without a rim of its old one.
-    cut is what cg.cutout gave, also after a change of its colors, or any other picture on clear ground; ground is a picture.
-    Without at, the thing stays where it stood in its photo, and the ground must be as large as that photo.
-    at=(x, y) is where the upper left corner of the thing's box comes to lie on the ground; scale=0.5 makes the thing half as large.
-    What reaches over the ground is cut off. It casts no shadow. The result has .ok and .why: whether color of the old ground is left on the thing's rim."""
+    """cg.lay(cut, ground, at=None, scale=1) -> the cut-out on a ground. Without at it stays where it stood, on a ground as large as its photo.
+    at=(x, y): where the upper left corner of the thing's own box goes; scale=0.5: half as large. It casts no shadow.
+
+    cut is what cg.cutout gave, also after a change of its colors, or any other picture on clear ground; ground is a picture. No rim of the old ground comes along, and what reaches over the new one is cut off.
+    The result has .ok and .why: whether color of the old ground is left on the thing's rim."""
     if isinstance(cut, np.ndarray) and cut.ndim == 2 and cut.dtype != np.uint8:
         raise WrongCall('this is only a mask and has no colors. Take cut = cg.cutout(img, mask=mask) and lay that.')
     thing, ground = picture(cut, 'cut'), picture(ground, 'ground')

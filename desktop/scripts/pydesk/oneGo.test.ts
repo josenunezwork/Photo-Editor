@@ -247,7 +247,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect(asked[0]).toMatchObject({ to: 'writer', about: 'program', page: guide });
     // Nobody can answer in the middle of a run.
     expect(guide).not.toContain('cg.ask(');
-    // That it holds every function with all of its help is held by python/test_guide.py.
+    // That it names every function as it is called is held by python/test_guide.py.
     console.info(`The guide of the Python desk has ${guide.length} letters.`);
     if (guide.length > far) console.warn(`That is over ${far}: look whether some help says the same twice. It is no fault.`);
   });

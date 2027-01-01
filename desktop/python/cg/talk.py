@@ -17,8 +17,8 @@ def _text(value, name, most=2000):
 
 @told
 def goals(sentences):
-    """cg.goals(["the cup is blue", "nothing else changed"]) says in plain sentences what must be true at the end.
-    Say it in the first cell. Said again, the new list takes the place of the old one."""
+    """cg.goals(["the cup is blue", "nothing else changed"]) says first what a person must be able to see in the finished picture, in plain sentences.
+    Said again, the new list takes the place of the old one."""
     if not isinstance(sentences, (list, tuple)) or not 0 < len(sentences) <= 20:
         raise WrongCall('a list of 1 to 20 sentences.')
     link.here().said['goals'] = [_text(one, 'each goal', 300) for one in sentences]
@@ -41,8 +41,8 @@ def look(what):
 
 @told
 def finish(result, note=''):
-    """cg.finish(img, "What was done, in a sentence") ends the work. result is a picture, the name of a saved file, or a list of these.
-    A layered file saved here, and any saved file that the note names, goes along. The note is for the person: what was done, and what is not as they wished."""
+    """cg.finish(result, note) ends the work. result is a picture, the name of a saved file, or a list of them: hand over what was asked and nothing else, and no overview sheet.
+    Every file the program saves goes to the person; a name that begins with _ stays behind. The note tells the person what was done and what is not as they wished."""
     desk = link.here()
     some = list(result) if isinstance(result, (list, tuple)) else [result]
     if not some:
