@@ -112,7 +112,7 @@ const sectionIcons: readonly (typeof FolderKanban)[] = [
 const ASK_ENTRY_BUSY_DESCRIPTION_ID = 'project-hub-ask-busy';
 
 const WAITING_WISH_COPY = {
-  region: 'Words for Ask from last time', says: (words: readonly string[]) => `You had written ${words.map(one => `“${one}”`).join(' and ')}. Nothing came of it before the app closed.`, open: 'Back to Ask', forget: 'Forget these words',
+  region: 'Words for Ask from last time', says: (words: readonly string[]) => `You had written ${words.map(one => `“${one}”`).join(' and ')}. Nothing of it was kept when the app closed.`, open: 'Back to Ask', forget: 'Forget these words',
 } as const;
 
 /** DOM id of the search results listbox — referenced by the combobox's `aria-controls`. */
