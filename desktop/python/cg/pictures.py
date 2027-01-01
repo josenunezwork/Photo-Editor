@@ -171,6 +171,11 @@ def open(name, width=None):
             return of_pil(image if image.mode.startswith('I;16') else _in_srgb(ImageOps.exif_transpose(image)))
     except UnidentifiedImageError:
         raise WrongCall(f'{name!r} is no picture that can be read here.') from None
+    except (OSError, SyntaxError) as error:
+        # PIL says so of bytes that are missing or wrong; an error of the disk has a number.
+        if getattr(error, 'errno', None):
+            raise
+        raise WrongCall(f'{name!r} is damaged or not whole, so it cannot be read.') from None
 
 
 @told
