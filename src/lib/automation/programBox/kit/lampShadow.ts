@@ -26,7 +26,7 @@ export interface Thrown { readonly dark: Float32Array; readonly width: number; r
 const CELLS = 200, FINE = 800;
 /** Of the light of the floor so much comes from the lamp and so much from the room; the rest reaches it always. The last is what the line where the thing touches loses besides. */
 const LAMP = 0.45, ROOM = 0.35, TOUCH = 0.6;
-const LAMP_POINTS = 96, ROOM_POINTS = 80, CARDS = 4;
+const LAMP_POINTS = 96, ROOM_POINTS = 80, /** What is high up is so many cards, one behind the other; near the floor the lamp does not blur them into one, and it takes more. */ CARDS = 4, MOST_CARDS = 14;
 /** From its front to its back a thing measures about so much of its width at each height, and not only what its foot does: a bowl on a narrow foot throws a round shadow, and no streak. It is so deep from this share of its height on. */
 const BODY = 0.6, SOON = 0.12;
 /** What is thinner from above than this, as a share of the long side, is a rod across. */
@@ -98,7 +98,7 @@ export function lampShadow(thing: Picture, { above, back, low, right, strength, 
   const { cells: { data, height, width }, each } = made, high = above / each, { depth, flat, floor, isLoop, isOnLegs, stands, top } = high < 1 ? floorOf(thing, each, width) : floorBelow(width, height), long = Math.max(width, height);
   const beside = Math.ceil(long * BESIDE) + 2, behind = Math.ceil(long * BEHIND * Math.max(flat, 0.3) / 0.3) + 2, w = width + beside * 2, h = height + behind + Math.ceil(long * BEFORE + high) + 2;
   // Each solid cell by its height above the floor that lies under it.
-  const many = data.reduce((sum, one, at) => sum + (at % 4 === 3 && one ? 1 : 0), 0), xs = new Float32Array(many), heights = new Float32Array(many), feet = new Float32Array(many), deep = new Float32Array(many);
+  const many = data.reduce((sum, one, at) => sum + (at % 4 === 3 && one ? 1 : 0), 0), xs = new Float32Array(many), heights = new Float32Array(many), feet = new Float32Array(many), deep = new Float32Array(many), cards = new Uint8Array(many);
   const footWide = isOnLegs || !stands.length ? width : stands.at(-1)! - stands[0]! + 1, solid = (x: number, y: number): boolean => data[(y * width + x) * 4 + 3]! > 0;
   const rows = Array.from({ length: height }, (_, y) => { const all: [number, number][] = []; for (let x = 0; x < width; x += 1) if (solid(x, y)) { const from = x; while (x < width && solid(x, y)) x += 1; all.push([from, x]); } return all; });
   // A ring and a strap are as deep as their band is thick, and not as it is long where it lies across.
@@ -113,7 +113,7 @@ export function lampShadow(thing: Picture, { above, back, low, right, strength, 
     const own = thick[y * width + x]!, across = isLoop || own < ROD * long ? Math.min(to - from, own) : to - from, isRound = high < 1 && top === Infinity;
     const round = isRound ? BODY * flat * Math.sqrt(1 - ((x + 0.5 - from) / (to - from) * 2 - 1) ** 2) * Math.min(1, up / (SOON * height)) : 0, foot = isRound ? Math.min(depth[x]!, flat * across) : depth[x]!;
     // Only what is wider than the foot stands out before it, as a bowl does and a box does not.
-    xs[points] = x + beside + 0.5; heights[points] = up; feet[points] = floor[x]! + high - 1 + behind + round * Math.max(0, across - footWide) / 2; deep[points] = Math.max(foot, round * across) / (CARDS - 1); points += 1;
+    xs[points] = x + beside + 0.5; heights[points] = up; feet[points] = floor[x]! + high - 1 + behind + round * Math.max(0, across - footWide) / 2; const all = Math.max(foot, round * across); cards[points] = Math.min(MOST_CARDS, Math.max(CARDS, Math.ceil(all / Math.max(1.5, 2 * wide * flat * up)) + 1)); deep[points] = all / (cards[points]! - 1); points += 1;
   }
   const light = SOFTLY.map(() => new Float32Array(w * h)), seen = new Int32Array(w * h);
   let turn = 0;
@@ -125,8 +125,8 @@ export function lampShadow(thing: Picture, { above, back, low, right, strength, 
       const lift = heights[n]!, x = xs[n]! + across * lift;
       if (x < 0 || x >= w) continue;
       const to = light[lift < SOFTLY[1][0] ? 0 : lift < SOFTLY[2][0] ? 1 : 2]!;
-      for (let card = 0; card < CARDS; card += 1) {
-        const y = feet[n]! - up * lift - (card && card < CARDS - 1 ? card + off : card) * deep[n]!;
+      for (let card = 0, last = cards[n]! - 1; card <= last; card += 1) {
+        const y = feet[n]! - up * lift - (card && card < last ? card + off : card) * deep[n]!;
         if (y < 0 || y >= h) continue;
         const p = (y | 0) * w + (x | 0);
         // Two cards before one point of the lamp take it away once.
