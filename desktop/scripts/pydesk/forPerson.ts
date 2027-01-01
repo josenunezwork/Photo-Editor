@@ -7,7 +7,7 @@ import { extname, join } from 'node:path';
 
 import { writeLayeredAnew } from './anewLayered';
 import { NotForPerson, writeBytes, writePictureAnew } from './anewPicture';
-import { MOST_HANDED } from './deskLimits';
+import { MOST_FILES, MOST_HANDED } from './deskLimits';
 import { takePlain, toldName } from './plainFiles';
 
 const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, LAYERED = /\.ps[db]$/iu, WORDS = /\.(?:csv|tsv|txt|json|md)$/iu, TABLE = /\.[ct]sv$/iu;
@@ -29,6 +29,8 @@ export const isNamedForPerson = (name: string): boolean => toldName(name) === na
 export const takeHanded = async (from: string, to: string, signal?: AbortSignal): Promise<string | null> => whyNot(from.slice(from.lastIndexOf('/') + 1)) ?? takePlain(from, to, { most: mostOf(from), signal });
 /** As it is told to the person, on one line each. */
 export const stayedFor = (name: string, why: string): string => `${toldName(name)} (${why})`;
+/** That there are still others, for the person. */
+export const tooMany = (many: number): readonly string[] => (many > MOST_FILES ? [`${many - MOST_FILES} of the ${many} files that it made, for ${MOST_FILES} is the most at once`] : []);
 const listed = (all: readonly string[]): string => `${all.slice(0, 20).join('; ')}${all.length > 20 ? `; and ${all.length - 20} more` : ''}`;
 export const saidStayed = (stayed: readonly string[], work: string): string => `Not handed over: ${listed(stayed)}. You get ${KINDS}. What stayed lies in ${work}`;
 /** For whoever wrote the program, and for the person where nobody writes it again. */

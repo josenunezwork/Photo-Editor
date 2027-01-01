@@ -6,10 +6,10 @@
 import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { AGAIN, CELL_MB, CELL_MS, TOOL_MS } from './deskLimits';
+import { AGAIN, CELL_MB, CELL_MS, MOST_FILES, TOOL_MS } from './deskLimits';
 import { callDigest, deskStore, pictureDigest } from './deskStore';
 import { ToldFailure, type DeskAnswer, type DeskPicture, type DeskTools, type NamedCall, type Place } from './deskToolsPort';
-import { stayedFor, takeHanded, takeSaved } from './forPerson';
+import { stayedFor, takeHanded, takeSaved, tooMany } from './forPerson';
 import { isRecord } from './frames';
 import { handIn } from './handIn';
 import { startKernel, type CellEnd, type CellLimits, type EndFault, type Kernel, type KernelAnswer, type KernelCall, type OwnFault, type StageLeft, type Stopped } from './kernelProcess';
@@ -239,8 +239,8 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
         until.throwIfAborted();
         if (!made?.files.length) return null;
         await rm(folder, { recursive: true, force: true });
-        const { changed, stayed, taken } = await takeSaved(made.files.filter((name) => PLAIN_NAME.test(name)).map((name) => [at('work', name), name]), folder, until);
-        return taken.length ? { folder, files: taken, note: made.note, stayed, changed } : null;
+        const all = made.files.filter((name) => PLAIN_NAME.test(name)), { changed, stayed, taken } = await takeSaved(all.slice(0, MOST_FILES).map((name) => [at('work', name), name]), folder, until);
+        return taken.length ? { folder, files: taken, note: made.note, stayed: [...stayed, ...tooMany(all.length)], changed } : null;
       } catch {
         // Why the program stopped is worth more than this, and a full disk must not take its place.
         until.throwIfAborted();
