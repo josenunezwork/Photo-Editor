@@ -1,9 +1,11 @@
 """The fine edge of a cut-out. The mask that the app found says what the thing is; two networks say how its edge runs: one looks at the whole thing in a small
 picture, the other at hair and threads in full size. This file holds the rules around them: where a network is believed, and where the mask stays as it was.
 
-It runs beside the desk's lock as a process of its own, for one photo (desktop/scripts/fineEdge/finerEdge.ts starts it), and starts the networks itself
-(desktop/native/edgeNetworks.swift). Lengths are shares of the photo's longer side, so a photo of 2 and one of 12 megapixels are treated alike."""
+It runs beside the desk's lock as a process of its own, for one photo (desktop/scripts/fineEdge/edgeHost.ts starts it), and starts the networks itself
+(desktop/native/edgeNetworks). Lengths are shares of the photo's longer side, so a photo of 2 and one of 12 megapixels are treated alike."""
+import fcntl
 import json
+import os
 import subprocess
 import sys
 
@@ -293,13 +295,17 @@ def main(program, folder):
     """One photo on standard input, its RGB and its mask; the finer mask and the band on standard output."""
     said, (photo, mask) = _hear(sys.stdin.buffer)
     size = said['height'], said['width']
+    # Two never compute side by side: the second waits here. The system opens the lock by itself when a process is gone.
+    alone = os.open(os.path.join(folder, 'in-use'), os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(alone, fcntl.LOCK_EX)
     networks = Networks(program, folder)
+
+    def outline(picture):
+        seen = networks.ask('outline', picture)
+        # It is asked once, and takes twice as much memory as the other.
+        networks.rest()
+        return seen
     try:
-        def outline(picture):
-            seen = networks.ask('outline', picture)
-            # It is asked once, and takes twice as much memory as the other.
-            networks.rest()
-            return seen
         made, band = finer(np.frombuffer(photo, np.uint8).reshape(*size, 3), np.frombuffer(mask, np.uint8).reshape(size), outline, lambda picture: networks.ask('strands', picture))
     finally:
         networks.close()

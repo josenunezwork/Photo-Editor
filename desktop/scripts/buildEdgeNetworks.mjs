@@ -19,9 +19,9 @@ function realRun(command, args) {
 
 /** Null where it was built, else why not. `output`: the whole path of the helper. */
 export function buildEdgeNetworks(output, run = realRun, platform = process.platform) {
-  const swiftc = findSwiftc(run, platform);
-  if (swiftc === null) return 'The developer tools of this Mac are missing: `xcode-select --install` brings them.';
+  if (findSwiftc(run, platform) === null) return 'The developer tools of this Mac are missing: `xcode-select --install` brings them.';
   mkdirSync(nodePath.dirname(output), { recursive: true });
-  const { status } = run(swiftc, ['-O', '-target', HELPER_TARGET, '-framework', 'CoreML', '-o', output, SOURCE]);
+  // Through xcrun, which also says where the system's own libraries lie: started by its path, swiftc did not find them.
+  const { status } = run('/usr/bin/xcrun', ['swiftc', '-O', '-target', HELPER_TARGET, '-framework', 'CoreML', '-o', output, SOURCE]);
   return status === 0 ? null : 'The helper for the networks could not be built.';
 }

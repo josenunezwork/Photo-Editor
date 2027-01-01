@@ -9,8 +9,9 @@ interface Kept { readonly byteLength: number; readonly sha256: string }
 export interface EdgeNetwork {
   /** The makers' own file, at one version of their page. */
   readonly file: Kept & { readonly url: string };
-  /** What is made of it here. */
+  /** The numbers, as buildNetwork.ts makes them of that file. */
   readonly weights: Kept;
+  /** What is computed with them: desktop/native/edgeNetworks/NAME.mlmodel.gz, unpacked. */
   readonly program: Kept;
 }
 export type EdgeNetworkName = 'outline' | 'strands';
@@ -32,21 +33,18 @@ export const EDGE_NETWORK_NAMES = Object.keys(EDGE_NETWORKS) as readonly EdgeNet
 
 /** What ships with the app: the programs, the recipes for their weights, and the helper that runs them. */
 export const EDGE_SOURCES = resolve(import.meta.dirname, '../../native/edgeNetworks');
-/** A version of its own for each set of networks: another set lies beside it and is never taken for it. */
-export const EDGE_PRINT = createHash('sha256').update(EDGE_NETWORK_NAMES.map((name) => EDGE_NETWORKS[name].weights.sha256 + EDGE_NETWORKS[name].program.sha256).join()).digest('hex').slice(0, 12);
-export const edgeFolder = (): string => join(localModelCacheDirectory(), `edge-networks-${EDGE_PRINT}`);
+/** Each set of networks has a folder of its own, so a later set is never taken for this one. */
+const PRINT = createHash('sha256').update(EDGE_NETWORK_NAMES.map((name) => EDGE_NETWORKS[name].weights.sha256 + EDGE_NETWORKS[name].program.sha256).join()).digest('hex').slice(0, 12);
+export const edgeFolder = (): string => join(localModelCacheDirectory(), `edge-networks-${PRINT}`);
 export const helperIn = (folder: string): string => join(folder, 'edgeNetworks');
-/** As Core ML wants a package laid out. */
-export const partsOf = (folder: string, name: EdgeNetworkName): { readonly package: string; readonly program: string; readonly weights: string } => {
-  const home = join(folder, `${name}.mlpackage`), data = join(home, 'Data/com.apple.CoreML');
-  return { package: home, program: join(data, 'model.mlmodel'), weights: join(data, 'weights/weight.bin') };
-};
+/** As Core ML reads it once it is made ready for this Mac. */
+export const readyIn = (folder: string, name: EdgeNetworkName): string => join(folder, `${name}.mlmodelc`);
 
 const sizeOf = (path: string): number | null => { try { return statSync(path).size; } catch { return null; } };
-const filesOf = (folder: string): readonly (readonly [path: string, kept: Kept])[] => EDGE_NETWORK_NAMES.flatMap((name) => { const at = partsOf(folder, name); return [[at.program, EDGE_NETWORKS[name].program], [at.weights, EDGE_NETWORKS[name].weights]] as const; });
-/** Quick: each file is there in its length, and the helper. Asked before each cut. */
+const weightsIn = (folder: string): readonly (readonly [path: string, kept: Kept])[] => EDGE_NETWORK_NAMES.map((name) => [join(readyIn(folder, name), 'weights/weight.bin'), EDGE_NETWORKS[name].weights]);
+/** Quick, for it is asked before each cut: a folder is only there when it is whole (bringEdgeNetworks.ts). */
 export function areEdgeNetworksHere(folder = edgeFolder()): boolean {
-  return process.platform === 'darwin' && sizeOf(helperIn(folder)) !== null && filesOf(folder).every(([path, { byteLength }]) => sizeOf(path) === byteLength);
+  return process.platform === 'darwin' && sizeOf(helperIn(folder)) !== null && weightsIn(folder).every(([path, { byteLength }]) => sizeOf(path) === byteLength);
 }
 
 /** In pieces, for the largest is half a gigabyte. */
@@ -55,11 +53,11 @@ export function sumOf(path: string): string {
   try { for (let read = readSync(from, piece); read > 0; read = readSync(from, piece)) sum.update(piece.subarray(0, read)); } finally { closeSync(from); }
   return sum.digest('hex');
 }
-/** Files that were found whole, with the time of their last change. A file that nobody has touched since is not read again by this process. */
+/** Files that were found sound, with the time of their last change: until the next change they are not read again. */
 const sound = new Map<string, number>();
-/** Every byte of them, before the first use in a process and after each change. */
+/** Every byte of their numbers: half a second at the first use. */
 export function areEdgeNetworksSound(folder = edgeFolder()): boolean {
-  return areEdgeNetworksHere(folder) && filesOf(folder).every(([path, { sha256 }]) => {
+  return areEdgeNetworksHere(folder) && weightsIn(folder).every(([path, { sha256 }]) => {
     const changed = statSync(path).mtimeMs;
     if (sound.get(path) === changed) return true;
     if (sumOf(path) !== sha256) return false;
