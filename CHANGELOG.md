@@ -14,6 +14,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Small mends in the editor (2027-01-01)
+- **Restore Old Photo** keeps the repairs you switched on when you go on to the Healing Brush. The button then says **Keep and Use the Healing Brush**. Before, they were lost. One **Undo** takes them back.
+- A new **Vibrance** treats dark skin as gently as light skin. Before, it raised the color of dark skin more. Other colors are as before, and so is every Vibrance in saved photos and Looks.
+- Ask still knows the looks it kept in a photo after an effect gets a newer rule, and changes them instead of laying a second one on top. A look it changes
+  keeps the rule it was made with.
+
 ### Account (2027-01-01)
 - Account deletion is more thorough.
 
@@ -31,8 +37,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Underline, strikethrough, bold, italic, capitals and justified lines no longer move a text: its first line keeps its place, in a text box too. Before, underlining a whole text moved it down by about an eighth of its size. Underlined text that gets another size or font keeps its top in place, as plain text does. Saved projects look as they did.
 
 ### Wishes in Python from the command line (`npm run ask -- python`)
+- A result of 50 megapixels that is new all over is checked and looked at like any other. Before, such a run could stop because checking it took too much memory. Programs for large photos need less memory, too.
+- What you should look at yourself is told on a line of its own, and no longer only in a later sentence of the note.
 - On a Mac, the app's part takes about 3.7 GB of memory at its peak, where it took about 5, when a program makes a layered file of 43 megapixels
-  and changes its words. The Python program itself takes nearly 5 GB more, as before.
+  and changes its words. What the Python program itself takes comes on top of that.
 - Several like things in one large photo are found in about a quarter less time.
 - When a program takes a thing out of a photo, what stands beside it stays exactly as it was. Where the filling shows, or a shadow or a part of the thing is left, it says so and where.
 - On boards, brick, cloth and other ground with a pattern, the place of a removed thing can now be filled with that pattern, and no longer only softly. This needs the larger fill on your Mac: `npm run desk:models` brings it, after a yes.
@@ -118,6 +126,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The new Ask is now on in the Mac app for everybody who never chose. If you turned it off, it stays off. It runs on your Claude plan or a Claude API key. Before its first use a card says what is new, and nothing is sent before you press. It still makes mistakes: look before you Keep. With no AI account connected, or only a model on your Mac, Ask stays as it was. Turn it off in **Preferences**, under Ask.
 - Only what your Mac cannot do by itself goes to the new Ask. The rest is done there first, as before, and sends nothing. Where it could do only a part, Ask says so and takes the whole wish.
 - With an API key one wish has one amount, whatever you say after it. Each button that spends says how much is left, and a further amount begins only when you say yes to its price.
+- With an API key, a wish is held to its amount with very dense text too, such as long codes or a rare script. Where it could be close, Claude counts the question before it is sent, which is free. That count is an estimate, so a little more is set aside. For that count your words and pictures go to Claude, after your yes; the wish can then still be refused, if it would cost more than is left.
 - **Use Earlier Ask** is there before you send and after a result, not only when Ask gives up.
 - Where both Claude and Codex are on your Mac and you chose nothing under **Power**, Claude does the work. An account that is signed out is passed over.
 - A thing on a new background keeps the shadow it has in the photo where that can be told. Else it gets a new one, and the answer says which.

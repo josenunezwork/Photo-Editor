@@ -5,6 +5,8 @@ import { startModuleBrowser } from '@/test/moduleBrowser';
 import { selectiveColorChannelBoundPixel } from '@/engine/shaders/ops/color';
 import { applyAdjustmentNodeToRaster } from '@/lib/automation/generalImage/layerProgramAdjustments';
 import { parseEffects } from '@/lib/project/gimpshop';
+import { OTHER_COLORS, SKIN_TONES, olderVibrance } from './vibrance.fixtures';
+import { vibranceColorfulness } from './curveMath';
 
 /**
  * Real-WebGL2 checks for the colour shaders whose maths changed: each case runs OpExecutor on an RGBA32F texture in
@@ -198,6 +200,21 @@ describe('the newer rules of Comic, Ripple, Waves and Oil Paint on real WebGL2',
   it('Oil Paint with a wide radius takes no color from under clear pixels', async () => {
     const cut = wall.map((_, i) => (i % 7 < 2 ? [1, 0, 1, 0] : [0.3, 0.5, 0.4, 1]));
     for (const radius of [9, 16]) expectPixels(await render({ type: 'oil-paint', params: { radius } }, cut), cut, 0.002);
+  }, 60_000);
+});
+
+describe('Vibrance on skin on real WebGL2', () => {
+  it('draws stored nodes as before, and new ones by the rule of the CPU', async () => {
+    const colors = [...SKIN_TONES, ...OTHER_COLORS].map((rgb) => rgb.map((c) => c / 255)), pixels = colors.map((rgb) => [...rgb, 1]);
+    for (const vibrance of [-0.6, 0.5, 1]) {
+      const params = { vibrance, saturation: 0.1 };
+      expectPixels((await render({ type: 'vibrance', params }, pixels)).map((pixel) => pixel.slice(0, 3)), colors.map((rgb) => olderVibrance(rgb, vibrance, 0.1)), 1e-3);
+      const even = colors.map(([r, g, b]) => {
+        const luma = 0.2126 * r! + 0.7152 * g! + 0.0722 * b!, grow = 1.1 + vibrance * (1 - vibranceColorfulness(r!, g!, b!, true));
+        return [r!, g!, b!].map((c) => Math.min(1, Math.max(0, luma + (c - luma) * grow)));
+      });
+      expectPixels((await render({ type: 'vibrance', params: { ...params, evenSkin: 1 } }, pixels)).map((pixel) => pixel.slice(0, 3)), even, 1e-3);
+    }
   }, 60_000);
 });
 

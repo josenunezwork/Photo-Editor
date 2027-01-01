@@ -53,6 +53,10 @@ export type AskFaceEvent =
   | { readonly kind: 'card anew'; readonly why: string }
   /** The road waits for `agree`. Also again, when it would cost more than was agreed. */
   | { readonly kind: 'plans'; readonly plan: AskPlan }
+  /** What the work has in hand, and no result: small on the card, in the place of the one before. The photo itself stays as it is. */
+  | { readonly kind: 'on the way'; readonly picture: AskLivePicture }
+  /** Stands quietly under the line for as long as it works. `since`: when it began, in milliseconds since 1970; a clock runs from there. What is left out stays as it was. */
+  | { readonly kind: 'so far'; readonly since?: number; readonly words?: string }
   /** All that was paid for this wish so far. `guessUsd`: what may have been paid besides, where no answer said it. */
   | { readonly kind: 'spent'; readonly usd: number; readonly guessUsd?: number }
   /**
@@ -61,9 +65,11 @@ export type AskFaceEvent =
    */
   /** What lies there is not kept yet, and is another thing now: its photo is in front again, was changed or is closed. Heard only once the work is done. */
   | { readonly kind: 'did anew'; readonly lines: readonly string[]; readonly keeps: readonly (string | null)[] }
+  /** Right before a `done` that brings nothing: whole paragraphs behind a press, such as what it was made with. */
+  | { readonly kind: 'more'; readonly more: readonly string[] }
   /** After `done`: something was made that the card does not show, such as a result that could not be brought. `bring` of the run brings it, and costs nothing. */
   | { readonly kind: 'waits' }
-  | { readonly kind: 'did'; readonly lines: readonly string[]; readonly doubts?: readonly AskFaceDoubt[]; readonly keeps?: readonly (string | null)[]; /** It broke off before it was finished, and nobody has looked at it: the first thing to do is to go on. */ readonly isUnfinished?: true; /** It lies there already while the work goes on, and somebody still looks at it: no `done` follows. Without lines it is taken away again. */ readonly isEarly?: true; /** It ended early: so many files it had not come to. `agree` does them, too. */ readonly others?: number; /** New files that stand in the place of no chosen one: made from several, from none, or one more from the same. */ readonly fresh?: readonly AskFaceNew[] };
+  | { readonly kind: 'did'; readonly lines: readonly string[]; /** Whole paragraphs, behind a press. */ readonly more?: readonly string[]; readonly doubts?: readonly AskFaceDoubt[]; readonly keeps?: readonly (string | null)[]; /** It broke off before it was finished, and nobody has looked at it: the first thing to do is to go on. */ readonly isUnfinished?: true; /** It lies there already while the work goes on, and somebody still looks at it: no `done` follows. Without lines it is taken away again. */ readonly isEarly?: true; /** It ended early: so many files it had not come to. `agree` does them, too. */ readonly others?: number; /** New files that stand in the place of no chosen one: made from several, from none, or one more from the same. */ readonly fresh?: readonly AskFaceNew[] };
 export interface AskFaceNew { readonly name: string; readonly picture?: AskLivePicture }
 
 export interface AskRoad {
@@ -110,6 +116,7 @@ export interface AskFaceNow {
   readonly spentUsd: number;
   readonly guessUsd: number;
   readonly did: readonly string[];
+  readonly more: readonly string[];
   readonly doubts: readonly AskFaceDoubt[];
   /** Null: the road did not say. */
   readonly keeps: readonly (string | null)[] | null;
@@ -121,9 +128,11 @@ export interface AskFaceNow {
   readonly fresh: readonly AskFaceNew[];
   /** Something was made that is not shown, and can be fetched at no cost. */
   readonly waits: boolean;
+  readonly onTheWay: AskLivePicture | null;
+  readonly soFar: { readonly since: number | null; readonly words: string };
 }
 
-export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, guessUsd: 0, did: [], doubts: [], keeps: null, others: 0, isUnfinished: false, isEarly: false, fresh: [], waits: false };
+export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, guessUsd: 0, did: [], more: [], doubts: [], keeps: null, others: 0, isUnfinished: false, isEarly: false, fresh: [], waits: false, onTheWay: null, soFar: { since: null, words: '' } };
 
 /** One event more. `agreed` is the person's own press. After an end only a new start moves anything. */
 export function nextAskFace(now: AskFaceNow, event: AskFaceEvent | { readonly kind: 'agreed' }): AskFaceNow {
@@ -135,9 +144,12 @@ export function nextAskFace(now: AskFaceNow, event: AskFaceEvent | { readonly ki
   switch (event.kind) {
     case 'agreed': return now.phase === 'plans' ? { ...now, phase: 'works' } : now;
     case 'card anew': return { ...NOTHING_ASKED, spentUsd: now.spentUsd, guessUsd: now.guessUsd };
+    case 'more': return { ...now, more: event.more };
+    case 'so far': return { ...now, soFar: { since: event.since ?? now.soFar.since, words: event.words ?? now.soFar.words } };
+    case 'on the way': return { ...now, onTheWay: event.picture };
     case 'plans': return { ...now, phase: 'plans', plan: event.plan };
     // What was said last was about the work before this result.
-    case 'did': return { ...now, ...(event.isEarly ? { live: { ...now.live, line: '' } } : {}), did: event.lines, doubts: event.doubts ?? [], keeps: event.keeps ?? null, others: event.others ?? 0, isUnfinished: event.isUnfinished === true, isEarly: event.isEarly === true, fresh: event.fresh ?? [] };
+    case 'did': return { ...now, ...(event.isEarly ? { live: { ...now.live, line: '' } } : {}), did: event.lines, more: event.more ?? [], doubts: event.doubts ?? [], keeps: event.keeps ?? null, others: event.others ?? 0, isUnfinished: event.isUnfinished === true, isEarly: event.isEarly === true, fresh: event.fresh ?? [] };
     case 'started': return { ...NOTHING_ASKED, phase: 'works', live: nextAskLive(now.live, event), spentUsd: now.spentUsd, guessUsd: now.guessUsd };
     default: {
       const live = nextAskLive(now.live, event);

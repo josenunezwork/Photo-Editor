@@ -1,4 +1,4 @@
-import { withNewOpVersionedParams } from '@/engine/ops/registry';
+import { splitOpVersionedParams } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createId, createRasterLayer, type Layer } from '@/model/Layer';
@@ -98,9 +98,9 @@ function readEffect(effect: AdjustmentNode, longEdge: number, onPhoto: boolean):
     const { subjectSafeMask, ...params } = effect.params as Readonly<Record<string, unknown>>;
     if (subjectSafeMask !== undefined && (subjectSafeMask !== true || effect.type !== 'gaussian-blur')) return null;
     // On the photo itself, a look that is not marked for all of it follows whatever is selected.
-    const made = { id: effect.id, type: node.type, enabled: true, opacity: 1, params: withNewOpVersionedParams(node.type, node.params),
-      ...(onPhoto ? { selection: 'ignore' } : {}) };
-    return sameValue(present({ opacity: 1, ...stored, params }), made) ? value : null;
+    const made = { id: effect.id, type: node.type, enabled: true, opacity: 1, params: node.params, ...(onPhoto ? { selection: 'ignore' } : {}) };
+    // A look kept before its effect had a newer rule lacks that hidden setting, and is Ask's all the same.
+    return sameValue(present({ opacity: 1, ...stored, params: splitOpVersionedParams(node.type, params).settings }), made) ? value : null;
   } catch { return null; }
 }
 

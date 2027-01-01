@@ -46,10 +46,10 @@ it('calls it a plan only where the command says so; any other sign-in costs, or 
       Object.assign(host, { paidBy });
       const said = await priceOn(work, isUnderWay);
       expect(said).toMatch(told);
-      expect(said).not.toMatch(/of your Claude plan|never more than/u);
+      expect(said).not.toMatch(/of your Claude plan|never more than|held to/u);
     }
     Object.assign(host, { isKey: true });
-    expect(await priceOn(work)).toMatch(/on your API key, never more than/u);
+    expect(await priceOn(work)).toMatch(/on your API key, held to/u);
   }
 });
 
