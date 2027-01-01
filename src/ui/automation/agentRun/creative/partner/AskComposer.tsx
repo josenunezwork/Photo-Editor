@@ -18,6 +18,7 @@ import { ENERGY_REST as ENERGY_REST_VIEW, energyView } from '@/ui/primitives/ene
 import { askComposerEnergy } from './askEnergy';
 import { isUndoInWords } from './host/askKeepUndoWords';
 import { askEmptyBoxHistory } from './askBoxHistory';
+import { handOnPress } from './askPress';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { ASK_TOOL_ON_CLASS } from './askConversationStyle';
 import { preloadAskMarkMenu, useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
@@ -174,7 +175,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   // The read in flight, if any: a send pressed meanwhile waits for it instead of going out without the image.
   const reading = useRef<{ sequence: number; at: number } | null>(null);
   const [readPending, setReadPending] = useState(false);
-  const heldSend = useRef<{ text: string; at: number; afterRead: boolean; active: boolean; settling: boolean } | null>(null);
+  const heldSend = useRef<{ text: string; at: number; /** `at` moves on while it is held. */ readonly pressedAt: number; afterRead: boolean; active: boolean; settling: boolean } | null>(null);
   // What the Send button shows of the hold above. It is read from the hold and never written back to it.
   const [held, setHeld] = useState<AskSendHeld | null>(null);
   const heldMirrored = useRef<AskSendHeld | null>(null);
@@ -402,7 +403,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const sendable = canSubmit && text.trim().length > 0;
   const showHint = !sent && !continuation;
   const waitsForStroke = useRef(false);
-  const submit = (fromHeldRead = false) => {
+  const submit = (fromHeldRead = false, pressedAt = Date.now()) => {
     if (composing.current || compositionActive) return;
     // Ask answers for the photo it reads now, and a stroke that ends later would make that answer a stale one.
     if (hasPendingRasterCommit() && !isUndoInWords(text)) {
@@ -411,7 +412,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       void releasedStrokeFinished().then(() => {
         waitsForStroke.current = false;
         // Words changed or a panel closed meanwhile is not what was sent.
-        if (fieldRef.current?.value === text) submitRef.current(fromHeldRead);
+        if (fieldRef.current?.value === text) submitRef.current(fromHeldRead, pressedAt);
       });
       return;
     }
@@ -419,13 +420,13 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     // settles. A read that outlives the hold no longer blocks sending.
     const read = reading.current;
     if (read && Date.now() - read.at <= ASK_HELD_SEND_MS && text.trim().length > 0) {
-      heldSend.current = { text, at: Date.now(), afterRead: true, active: false, settling: false };
+      heldSend.current = { text, at: Date.now(), pressedAt, afterRead: true, active: false, settling: false };
       mirrorHeld();
       return;
     }
     if (!sendable) {
       heldSend.current = holdSendWhileReloading && text.trim().length > 0
-        ? { text, at: Date.now(), afterRead: false, active: holdSendWhileReloading === 'active', settling: false } : null;
+        ? { text, at: Date.now(), pressedAt, afterRead: false, active: holdSendWhileReloading === 'active', settling: false } : null;
       if (heldSend.current) onSendHeld?.();
       mirrorHeld();
       // Words that cannot go and are not held: the button says so with a nudge instead of doing nothing.
@@ -450,7 +451,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     if (!fromHeldRead) setUnreadable(null);
     // The pill stays until the engine takes the image; a send answered on the device leaves it attached.
     handoffAskReferenceOnSubmit(attachDocumentId, text);
-    onSubmit();
+    handOnPress(pressedAt, onSubmit);
     fieldRef.current?.focus({ preventScroll: true });
   };
   const submitRef = useRef(submit);
@@ -482,7 +483,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       }
       return;
     }
-    submitRef.current(held.afterRead);
+    submitRef.current(held.afterRead, held.pressedAt);
   }, [sendable, text, compositionActive, readPending, holdSendWhileReloading, settleCheck]);
   // Every other place the hold is dropped or changed re-renders, so one look after each render keeps the ring true.
   useEffect(mirrorHeld);

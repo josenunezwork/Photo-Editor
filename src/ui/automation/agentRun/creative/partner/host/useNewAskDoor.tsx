@@ -25,6 +25,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AskAhead } from '@/ui/canvas/ask-face-lazy/askAhead';
 import type { HomeProject } from '@/ui/canvas/ask-face-lazy/projectFiles';
 import { isExplicitImageEngineRequest, isTakenOutByClick } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { pressTime } from '@/ui/automation/agentRun/creative/partner/askPress';
 import { carryAskReference, stageAskReference, takeAskReference, useStagedAskReference, type AskReferenceAttachment } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 import { readWishHere, type WishHere } from '@/ui/automation/agentRun/creative/partner/wholeWishHere';
@@ -133,7 +134,7 @@ export function useNewAskDoor(panel: PanelNow) {
   lineIsAsked.current = false;
   // After each drawing: only then does anybody know what stands there.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- setting the same value again ends it
-  useEffect(() => { setGoes(lineIsAsked.current); const says = lineIsAsked.current && isCurrent ? looked : null; if (says !== named.current) saidSince.current = performance.now(); named.current = says; });
+  useEffect(() => { setGoes(lineIsAsked.current); const says = lineIsAsked.current && isCurrent ? looked : null; if (says !== named.current) saidSince.current = Date.now(); named.current = says; });
   useEffect(() => {
     if (!goes) return undefined;
     // An account can be another one by now.
@@ -181,8 +182,8 @@ export function useNewAskDoor(panel: PanelNow) {
       if (how === 'wait') { panel.say(COPY.busy); return undefined; }
       panel.say(null);
       const said = named.current, now = photo !== null ? useEditorStore.getState().document : printOf(photosOfProject());
-      // A second tap that was meant for the first one comes before anybody has read the line.
-      if (said?.ahead && early !== '' && early === text.trim() && performance.now() - saidSince.current < READ_MS) return undefined;
+      // A press from before the line stood there, held back until now, has read nothing. Nor has a second tap that was meant for the first one.
+      if (said?.ahead && text.trim() === box.trim() && pressTime() - saidSince.current < (early === text.trim() ? READ_MS : 0)) { setEarly(text.trim()); return undefined; }
       if (said?.ahead && said.of === now && said.added === added && text.trim() === box.trim() && !useProgramBoxWindow.getState().isNew) { open(text, said.ahead.files, said.ahead.begin(text.trim())); return { code: 'accepted' as const }; }
       if (goes && !isCurrent && !isNew && actions && text.trim() === box.trim()) { setEarly(text.trim()); return undefined; }
       if (photo !== null) open(text, null); else {
