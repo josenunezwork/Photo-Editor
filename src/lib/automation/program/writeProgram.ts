@@ -38,8 +38,19 @@ export async function paidByNow(accounts: PlatformAccountsSection | null): Promi
 export async function programWriters(ai: PlatformAiSection | null, askWay: PlatformAskWaySection | null = getPlatformHost().askWay, accounts: PlatformAccountsSection | null = getPlatformHost().accounts): Promise<readonly ProgramWriter[]> {
   const state = await askWay?.state({}).catch(() => null);
   if (state?.ok && wayOf(state.value.chosen) === 'key') return state.value.hasKey ? [KEY_WRITER] : [];
-  const found = await desktopCliProviderSourcesV1(ai), paidBy = found.some(({ id }) => id === 'claude') ? await paidByNow(accounts) : undefined, own = paidBy ? found.map((one) => (one.id === 'claude' ? { ...one, paidBy } : one)) : found;
-  return state?.ok && state.value.chosen === 'plan' ? own.filter(({ id }) => id === 'claude') : own;
+  const own = await notSignedOut(await desktopCliProviderSourcesV1(ai), accounts), isHere = own.some(({ id }) => id === 'claude'), paidBy = isHere ? await paidByNow(accounts) : undefined;
+  const claude = own.filter(({ id }) => id === 'claude').map((one): ProgramWriter => (paidBy ? { ...one, paidBy } : one));
+  // The first one writes. Power says "Claude plan" to whoever has not chosen, so where Claude is there it is that one.
+  return state?.ok && state.value.chosen === 'plan' ? claude : [...claude, ...own.filter(({ id }) => id !== 'claude')];
+}
+/** Without the commands that say themselves that nobody is signed in: a wish given to one of those only fails. One that cannot say stays. */
+async function notSignedOut(own: readonly DesktopCliSourceV1[], accounts: PlatformAccountsSection | null): Promise<readonly DesktopCliSourceV1[]> {
+  if (!accounts || own.every(({ kind }) => kind !== 'cli')) return own;
+  const outIn = async (ask: 'list' | 'refresh'): Promise<ReadonlySet<string>> => { const reply = await accounts[ask]({ signIns: true }).catch(() => null); return new Set(reply?.ok ? reply.value.clis.flatMap(({ id, signedIn }) => (signedIn === 'no' ? [id] : [])) : []); };
+  const hasOut = (out: ReadonlySet<string>): boolean => own.some(({ id }) => out.has(id));
+  // The list may be from before they signed in.
+  const known = await outIn('list'), out = hasOut(known) ? await outIn('refresh') : known;
+  return hasOut(out) ? own.filter(({ id }) => !out.has(id)) : own;
 }
 /** What a press with this writer costs with the key; null on a plan or a model of this Mac. */
 export const priceOfPress = (writer: DesktopCliSourceV1, look: WriterGear['look'], hasEyes: boolean): ReturnType<typeof wishPrice> | null => (isByKey(writer) ? wishPrice(turnsFor(look), hasEyes) : null);
@@ -58,14 +69,16 @@ export type AskWriter = (prompt: string, pictures: readonly SeenPicture[], signa
 /** Programs the first model writes before the next one is asked. */
 export const BY_THE_SMALL = 2;
 
-export interface WriterConsent { readonly grant: object | null; readonly runId: string; readonly documentId: string; readonly writer: ProgramWriter; /** With the key: what this press may cost. */ readonly mostUsd: number }
+export interface WriterConsent { readonly grant: object | null; readonly runId: string; readonly documentId: string; readonly writer: ProgramWriter; /** With the key: whose money it is, and how much of it there is. All presses of one wish share it. */ readonly allowance: WishAllowance }
+/** The most one wish may cost with a key, and what of it is gone. The shell holds the same sum by the name of the wish. */
+export interface WishAllowance { readonly wish: string; readonly mostUsd: number; spentUsd: number }
 /** Call it in the click itself: without one the grant is null and nothing is sent. */
-export function consentToWrite(writer: ProgramWriter, documentId: string, look: WriterGear['look'] = gearOf(writer.id).look, hasEyes = false): WriterConsent {
+export function consentToWrite(writer: ProgramWriter, documentId: string, look: WriterGear['look'] = gearOf(writer.id).look, hasEyes = false, /** Of an earlier press of the same wish. */ allowance: WishAllowance | null = null): WriterConsent {
   const runId = newId();
-  return { runId, documentId, writer, mostUsd: priceOfPress(writer, look, hasEyes)?.mostUsd ?? 0, grant: mintDesktopCliProviderGrantV1({ descriptor: { version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId, documentId, sourceId: writer.id, billing: writer.billing, maxTurns: turnsFor(look) } }) };
+  return { runId, documentId, writer, allowance: allowance ?? { wish: runId, mostUsd: priceOfPress(writer, look, hasEyes)?.mostUsd ?? 0, spentUsd: 0 }, grant: mintDesktopCliProviderGrantV1({ descriptor: { version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId, documentId, sourceId: writer.id, billing: writer.billing, maxTurns: turnsFor(look) } }) };
 }
 
-export const purseOf = ({ mostUsd, runId, writer }: WriterConsent, onSpent: KeyPurse['onSpent']): KeyPurse => ({ wish: runId, mostUsd, once: writer === KEY_WRITER_ONCE, onSpent });
+export const purseOf = ({ allowance: { mostUsd, wish }, writer }: WriterConsent, onSpent: KeyPurse['onSpent']): KeyPurse => ({ wish, mostUsd, once: writer === KEY_WRITER_ONCE, onSpent });
 
 /** What the bridge to the person's own model is given, besides the text and the pictures. */
 export function howToAsk(writerId: string, prompt: string, who: Who = 'small'): { readonly model?: string; readonly effort?: 'low' | 'medium' | 'high'; readonly system?: string; readonly prompt: string } {

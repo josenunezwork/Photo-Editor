@@ -6,8 +6,6 @@ import { freeName } from '@/lib/automation/programBox/fileNames';
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
 import { inside } from '../../../scripts/catalogue/storage';
-import { saveHandImage } from '../../../scripts/hand/io';
-import { isFolder } from '../askHarness/wishFolder';
 import { Sentence } from './askWords';
 
 /** Photos that one program takes at once, and that a writer is shown beside one question. */
@@ -15,17 +13,20 @@ export const MOST_PHOTOS = 8;
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu;
 
 export interface Given { readonly folder: string; readonly names: readonly string[]; /** Lies in the folder and is no photo that can be read here. */ readonly left: readonly string[]; /** The folder itself was named, and not one photo in it. */ readonly isWhole?: true }
+/** `beside`: of what it takes, what is no photo and counts by itself, such as a logo. */
+interface Takes { readonly photo: RegExp; readonly said: string; readonly beside?: RegExp }
 /** `tooMany`: what to do with a folder of more than `most` photos, for the word that asks. */
-export function photosIn(full: string, most = MOST_PHOTOS, tooMany = 'Put fewer into a folder, then do the others after them.'): Given {
+export function photosIn(full: string, most = MOST_PHOTOS, tooMany = 'Put fewer into a folder, then do the others after them.', { beside, photo, said }: Takes = { photo: PHOTO, said: 'JPEG, PNG, WebP or TIFF photo' }): Given {
   if (!existsSync(full)) throw new Sentence(`There is nothing at ${full}. Look at the path after --in.`);
-  if (!isFolder(full)) {
-    if (!PHOTO.test(full)) throw new Sentence('This file cannot be read here. Give a JPEG, PNG, WebP or TIFF photo.');
+  if (!statSync(full).isDirectory()) {
+    if (!photo.test(full)) throw new Sentence(`This file cannot be read here. Give a ${said}.`);
     return { folder: dirname(full), names: [basename(full)], left: [] };
   }
-  const all = readdirSync(full, { withFileTypes: true }).filter((entry) => entry.isFile() && !entry.name.startsWith('.')).map(({ name }) => name).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })), names = all.filter((name) => PHOTO.test(name));
-  if (!names.length) throw new Sentence(`There is no photo in ${full}. It takes JPEG, PNG, WebP and TIFF.`);
-  if (names.length > most) throw new Sentence(`There are ${names.length.toString()} photos in ${full}, and this takes ${most.toString()} at most. ${tooMany}`);
-  return { folder: full, names, left: all.filter((name) => !PHOTO.test(name)), isWhole: true };
+  const all = readdirSync(full, { withFileTypes: true }).filter((entry) => entry.isFile() && !entry.name.startsWith('.')).map(({ name }) => name).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })), names = all.filter((name) => photo.test(name));
+  if (!names.length) throw new Sentence(`There is no photo in ${full}. It takes ${said.replace(/ \w+$/u, '').replace(' or ', ' and ')}.`);
+  const logos = names.filter((name) => beside?.test(name)).length;
+  for (const [many, what] of [[names.length - logos, 'photos'], [logos, 'drawings']] as const) if (many > most) throw new Sentence(`There are ${many.toString()} ${what} in ${full}, and this takes ${most.toString()} at most. ${tooMany}`);
+  return { folder: full, names, left: all.filter((name) => !photo.test(name)), isWhole: true };
 }
 
 /** Where a path lies, whatever of it is there yet. */
@@ -40,7 +41,8 @@ export function openOut(out: string, { folder, isWhole }: Pick<Given, 'folder' |
 
 /** What was written, in the order of the results, each by the name it has in `out`: none that was there is ever written over. `desk`: a folder of this run alone. */
 export async function saveResults(results: readonly ProgramBoxResult[], given: string, out: string, desk: string): Promise<{ readonly of: ProgramBoxResult; readonly name: string }[]> {
-  const saved: { of: ProgramBoxResult; name: string }[] = [];
+  // Loaded here: a word that saves no picture by it does not wait for it.
+  const { saveHandImage } = await import('../../../scripts/hand/io'), saved: { of: ProgramBoxResult; name: string }[] = [];
   for (const [n, one] of results.entries()) {
     if (one.kind === 'layer') continue;
     let from = join(desk, n.toString(), basename(one.name));

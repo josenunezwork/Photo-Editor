@@ -15,7 +15,8 @@ import type { Knobs } from '@/lib/automation/programBox/lineRecipeRules';
 import type { BoxStart, Front, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
-import type { Asker } from './askAskers';
+import type { DeskTools } from '../pydesk/deskToolsPort';
+import type { Asker, WriterEffort } from './askAskers';
 import type { Mark } from './askDoubts';
 import type { Given } from './askFiles';
 import type { AskRecord } from './askRecord';
@@ -97,6 +98,8 @@ export interface Hands {
   readonly openBox: () => Promise<AskBox>;
   /** `masks`: the folder where the masks of this run stay, by the print of each photo. */
   readonly macTools: (masks: string) => MacTools;
+  /** What a Python program reaches in the app, on this Mac alone. */
+  readonly deskTools: (masks: string) => DeskTools | Promise<DeskTools>;
   /** The way that is saved for the app and the command line. */
   readonly savedWay: () => AskWay;
   /** Whether that way can be gone: a sentence when not. */
@@ -104,7 +107,9 @@ export interface Hands {
   /** What the sign-in of the claude command is paid by; null where it does not say. */
   readonly paidBy: () => Promise<SignIn | null>;
   /** Who answers the questions of a run that sends. Built only after the person's yes. `desk`: a folder of this run alone. */
-  readonly askerFor: (way: AskWay, mostUsd: number, desk: string, paidBy?: SignIn | null) => Asker;
+  readonly askerFor: (way: AskWay, mostUsd: number, desk: string, paidBy?: SignIn | null, effort?: WriterEffort) => Asker;
+  /** For trials: a relay on this computer in the place of Claude. It is never sent a key of the person. */
+  readonly relayAsker: (address: string, mostUsd: number, desk: string, effort: WriterEffort) => Asker;
   /** The day, as a kept recipe names it: 2026-12-31. */
   readonly today: () => string;
   /** Opens the page of `review` in the person's browser. Where that fails the address still stands in the terminal. */

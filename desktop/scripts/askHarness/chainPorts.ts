@@ -18,16 +18,11 @@ import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObj
 import { CLAUDE_ALONE } from '../../src/claudeAlone';
 import type { Purse } from './purse';
 
+export { takeSecrets } from './takeSecrets';
+
 /** What one question may cost at most; its price stands in askWay.ts. */
 const MODELS = { small: { name: 'claude-haiku-5-5', most: 0.01 }, large: { name: 'claude-sonnet-5-6', most: 0.15 }, /** Only over the signed-in command, never for API money. */ lead: { name: 'claude-opus-5-6', most: 0 } } as const;
 interface Usage { readonly input_tokens: number; readonly output_tokens: number; readonly cache_read_input_tokens?: number; readonly cache_creation_input_tokens?: number }
-
-/** Everything secret leaves the environment at once and goes only to the one command that asks; what is started later (the program box, Python) cannot see it. */
-export function takeSecrets(): NodeJS.ProcessEnv {
-  const all = { ...process.env };
-  for (const name of Object.keys(process.env)) if (/KEY|TOKEN|SECRET/u.test(name)) Reflect.deleteProperty(process.env, name);
-  return all;
-}
 
 async function jpeg({ data, height, width }: Pixels, path: string): Promise<string> {
   await saveHandImage(path, width, height, data, { quality: 90 });
@@ -80,7 +75,7 @@ export function talkClaude({ asker, desk, effort, env, purse }: Omit<AskOptions,
 }
 
 /** Without a key and without another sign-in. */
-export const plainEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|KEY|TOKEN|SECRET/u.test(name)));
+export const plainEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|EMAIL|KEY|TOKEN|SECRET/u.test(name)));
 /** One question over the signed-in `claude` command, words and pictures in the order they are said. No key and no other sign-in goes along. */
 export function eyeByCommand(desk: string, signal: AbortSignal, model: keyof typeof MODELS = 'large', effort = 'low') {
   let count = 0;

@@ -1,0 +1,1 @@
+desktop/scripts/deskPython.mjs | fetch | model-download | No model, but pinned public files in the same way: the desk's Python and its packages from GitHub and PyPI, as desktop/python/pinned.json names them, each refused unless its length and SHA-256 are right. Run by a developer or by the packaging, never by the app; the request carries nothing of the person.
