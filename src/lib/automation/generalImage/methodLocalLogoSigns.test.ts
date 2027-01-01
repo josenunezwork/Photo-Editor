@@ -93,6 +93,16 @@ it('sees a white name by its shadow alone', () => {
   expect(findLogoSign(raster, alpha)).not.toBeNull();
 });
 
+it.each([['beside', 90, 300], ['below', 240, 484]] as const)('sees a white name with a soft shadow that the outline took in %s the product', (_, x0, y0) => {
+  const name = letters(x0, y0), CREAM: Color = [214, 206, 194];
+  const away = (x: number, y: number) => { for (let r = 0; r < 9; r += 1) for (let k = 0; k < 16; k += 1) if (name(Math.round(x + r * Math.cos(k * Math.PI / 8)), Math.round(y - 2 + r * Math.sin(k * Math.PI / 8)))) return r; return 9; };
+  const dim = (color: Color, by: number): Color => [color[0] - by, color[1] - by, color[2] - by];
+  const near = (x: number, y: number) => x > x0 - 9 && x < x0 + 144 && y > y0 - 9 && y < y0 + 33 ? away(x, y) : 9;
+  const see = (marked: boolean) => { const { raster, alpha } = drawn((x, y) => marked && name(x, y) ? [255, 255, 255] : dim(product(x, y) ? CREAM : shade(x, y), marked ? 10 * (9 - near(x, y)) : 0), (x, y) => product(x, y) || marked && near(x, y) < 9); return findLogoSign(raster, alpha); };
+  expect(see(true)).toBe('across-the-product');
+  expect(see(false)).toBeNull();
+});
+
 it('sees a label and a name over the edge that the outline took in, and a badge on a corner of the product', () => {
   const see = ({ raster, alpha }: ReturnType<typeof drawn>) => seeLogo({ width: raster.width, height: raster.height, rgba: raster.data }, alpha, false);
   const label = (x: number, y: number) => x >= 340 && x < 460 && y >= 300 && y < 350;

@@ -417,7 +417,7 @@ function hasLabel(raster: LogoRaster, inside: Uint8Array): boolean {
  */
 export function findLogoSign(raster: LogoRaster, alpha: Uint8Array): LogoSign | null {
   const inside = alpha.map(v => v >= 16 ? 1 : 0), { seen, letGo } = signsOnGround(raster, inside);
-  if (seen === 'across-the-product' || hasDrawnInk(raster, inside) || hasPlate(raster, inside) || hasLabel(raster, inside) || hasLetteringOverEdge(raster, inside)) return 'across-the-product';
+  if (seen === 'across-the-product' || hasDrawnInk(raster, inside) || hasPlate(raster, inside) || hasLabel(raster, inside) || hasLetteringOverEdge(raster, inside, letGo)) return 'across-the-product';
   return letGo && hasMarkTakenIn(raster, inside) ? 'across-the-product' : seen;
 }
 

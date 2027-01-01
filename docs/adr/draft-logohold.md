@@ -11,7 +11,9 @@ itself ([methodLocalLogoSigns.ts](../../src/lib/automation/generalImage/methodLo
 - **Shade.** Beyond the edge the ground goes on changing in the same direction, all along the sign. That is a soft shadow in
   bands, or the contact shadow between two feet. Beside a mark the ground is the same on both sides. Before the shade is let
   go, the outline is read for a mark it took in: writing in its narrow parts, a little flat ink, or a color at the product's
-  rim that the rest of the rim has not. Any of them keeps the photo held.
+  rim that the rest of the rim has not. Any of them keeps the photo held. So does a row of strong letters of one
+  color with two of them off the product's body: a white name that the outline took in together with its own soft shadow.
+  It is looked for only where a shadow is let go, since the dots of a pierced seat or a dial pass for such a row.
 - **Gaps and doors.** A flat ink in straight lines over half the product, or a plate in line with the outline, with no foreign
   color at the rim.
 
