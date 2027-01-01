@@ -56,7 +56,7 @@ async function recordTake(name: string, take: Take, url: string, { out }: Folder
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
   let way: readonly Step[] = [];
-  const problems = await onStage({ url, outDir: dir, scheme: take.scheme, ...PAGE, models: take.models, rehearse }, 'failed', async (stage) => {
+  const problems = await onStage({ url, outDir: dir, scheme: take.scheme, ...(take.size ?? PAGE), models: take.models, rehearse, isPlain: take.isPlain ?? false }, 'failed', async (stage) => {
     await take.prepare(stage);
     await stage.record();
     await take.play(stage);
@@ -93,13 +93,15 @@ async function readTake(out: string, name: string): Promise<TakeFrames> {
 async function cutClip(name: string, clip: Clip, { out, media }: Folders, only?: Reel['only']): Promise<string> {
   const names = [...new Set(clip.segments.map((segment) => segment.take))];
   const takes = Object.fromEntries(await Promise.all(names.map(async (take) => [take, await readTake(out, take)] as const)));
+  const [page = PAGE, ...others] = names.map((take) => TAKES[take]?.size ?? PAGE);
+  if (others.some(({ width }) => width !== page.width)) throw new Error('Its takes are filmed in windows of two sizes.');
   const timeline = planCut(takes, clip.segments, clip.travels ?? false);
   const work = join(out, 'cut', name);
   await mkdir(work, { recursive: true });
   const target = only === undefined ? join(media, clip.file) : join(work, `part-${clip.file}`);
   const sheet = join(work, 'sheet.jpg');
   await drawReel({
-    timeline, width: clip.width, height: even(clip.width * (clip.shape ?? PAGE.height / PAGE.width)), fps: clip.fps, page: PAGE, backdrop: clip.backdrop ?? false, travels: clip.travels ?? false,
+    timeline, width: clip.width, height: even(clip.width * (clip.shape ?? page.height / page.width)), fps: clip.fps, page, backdrop: clip.backdrop ?? false, travels: clip.travels ?? false,
     quality: clip.quality ?? 72, target, sheet: { path: sheet, count: clip.backdrop ? 24 : 12 }, only,
   });
   const made = only === 'sheet' ? '' : `${target}, ${((await stat(target)).size / 1024).toFixed(0)} kB, `;
@@ -166,7 +168,8 @@ async function main(): Promise<number> {
   const known: Readonly<Record<string, Readonly<Record<string, unknown>>>> = { all: {}, take: TAKES, rehearse: TAKES, still: STILLS, cut: { ...CLIPS, [INTRO]: true } };
   const usable = known[action] !== undefined && (action === 'all') === (names.length === 0) && names.every((name) => name in known[action]!);
   const filming = action !== 'cut';
-  if (!usable || (filming && (values.url === undefined) === (values.serve !== 'dev'))) {
+  const isPlain = action !== 'still' && names.length > 0 && names.every((name) => TAKES[name]?.isPlain);
+  if (!usable || (filming && !isPlain && (values.url === undefined) === (values.serve !== 'dev'))) {
     console.error(USAGE);
     return 2;
   }
@@ -183,8 +186,8 @@ async function main(): Promise<number> {
     return failed.length === 0 ? 0 : 1;
   }
   if (values.url !== undefined) requireDriveUrl(values.url);
-  const server = values.url === undefined ? await startDevServer(ROOT) : null;
-  const url = values.url ?? server!.url;
+  const server = values.url === undefined && !isPlain ? await startDevServer(ROOT) : null;
+  const url = values.url ?? server?.url ?? 'http://127.0.0.1';
   try {
     if (action === 'all') failed.push(...await filmAll(url, folders));
     for (const name of names) await run(name, () => (action === 'still' ? takeStill(name, STILLS[name]!, url, folders) : recordTake(name, TAKES[name]!, url, folders, action === 'rehearse')));

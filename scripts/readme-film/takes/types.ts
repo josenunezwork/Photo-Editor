@@ -5,6 +5,10 @@ export interface Take {
   readonly scheme: 'dark' | 'light';
   readonly models: boolean;
   readonly off?: string | undefined;
+  /** The window it is filmed in, where it is not the usual one. All takes of a clip share one size. */
+  readonly size?: { readonly width: number; readonly height: number };
+  /** A page without the app: it needs no server. */
+  readonly isPlain?: boolean;
   readonly prepare: (stage: Stage) => Promise<void>;
   readonly play: (stage: Stage) => Promise<void>;
 }

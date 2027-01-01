@@ -15,10 +15,12 @@ import * as engine from './engine';
 import * as skin from './skin';
 import * as exposures from './exposures';
 import * as panorama from './panorama';
+import * as runs from './runs';
+import * as card from './card';
 import * as video from './video';
 import type { Clip, Still, Take } from './types';
 
-const PARTS = [behind, shop, heal, looks, filters, ask, newAsk, sizes, catalog, record, cutout, hub, remove, engine, skin, exposures, panorama, video];
+const PARTS = [behind, shop, heal, looks, filters, ask, newAsk, sizes, catalog, record, cutout, hub, remove, engine, skin, exposures, panorama, runs, card, video];
 
 export const TAKES: Readonly<Record<string, Take>> = Object.assign({}, ...PARTS.map((part) => part.takes));
 export const STILLS: Readonly<Record<string, Still>> = Object.assign({}, ...PARTS.map((part) => part.stills));

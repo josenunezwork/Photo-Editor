@@ -18,6 +18,7 @@ export interface StageOptions {
   readonly scale?: number;
   readonly models: boolean;
   readonly rehearse?: boolean;
+  readonly isPlain?: boolean;
 }
 
 export type Target = Locator | { readonly x: number; readonly y: number };
@@ -66,6 +67,7 @@ export class Stage {
     const events = emptyRunEvents();
     const browser = await launchDriveBrowser({ width: options.width, height: options.height, scale: options.scale ?? 2, scheme: options.scheme, profile: null, cursor: true, headed: false, browser: 'chromium' }, events, new URL(options.url).origin, () => undefined);
     const stage = new Stage(browser, events, options);
+    if (options.isPlain) return stage;
     if (options.models) await seedLocalModels(stage.page, new URL(options.url).origin);
     await stage.page.goto(options.url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     await stage.page.waitForFunction(() => window.__gimpshopDriver !== undefined, null, { timeout: 60_000 });
