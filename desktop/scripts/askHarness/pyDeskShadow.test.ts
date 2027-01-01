@@ -78,10 +78,10 @@ say(contact=below('contact'), floor=below('floor'))`);
 
   it('follows what is asked: to a side, softer, weaker', async () => {
     const said = await facts<Record<'left' | 'right' | 'usual' | 'softer' | 'weaker', number>>(`
-def alpha(**how): return np.asarray(cg.shadow(bowl, thing, 'floor', **how))[..., 3].astype(float)
+free = cg.lay(thing, np.zeros((600, 1000, 4), np.uint8), at=(380, 250)); far = cv2.dilate(np.asarray(free)[..., 3], np.ones((25, 25), np.uint8)) == 0
+def alpha(**how): return np.asarray(cg.shadow(free, kind='floor', **how))[..., 3].astype(float)
 def middle(dark): return (dark.sum(0) * np.arange(dark.shape[1])).sum() / dark.sum()
-far = cv2.dilate(thing.mask, np.ones((25, 25))) == 0
-def steepest(dark): return np.abs(np.diff(dark, axis=1))[far[:, 1:]].max()
+def steepest(dark): return np.abs(dark[:, 8:] - dark[:, :-8])[far[:, 8:] & far[:, :-8]].max()
 say(left=middle(alpha(to_right=-1.5)), right=middle(alpha(to_right=1.5)), usual=steepest(alpha(to_right=-1)), softer=steepest(alpha(to_right=-1, softer=3)), weaker=alpha(strength=0.3).sum() / alpha().sum())`);
     expect(said.right - said.left).toBeGreaterThan(20);
     expect(said.softer).toBeLessThan(said.usual);
@@ -262,13 +262,31 @@ say(ok=[inside.ok, at_edge.ok], why=[inside.why, at_edge.why], now=inside[150, 1
     expect(said.why).toEqual([expect.stringMatching(/ends at the foot.*lower edge/u), '']);
   });
 
-  it('lets a shadow that is taken as a layer go on over the border of its page, as in one call, and ends it softly where only the photo of its thing ends', async () => {
-    const said = await facts<{ apart: number; atBorder: number; ends: [number, number][] }>(`
-laid = cg.lay(thing, np.zeros((400, 640, 4), np.uint8), at=(610 - thing.box[2] + thing.box[0], 150)); layer, one = (np.asarray(cg.shadow(laid, laid, 'floor', ground=ground, to_right=0.8)) for ground in (None, page()))
-flat = page()[..., :3] * (1 - layer[..., 3:] / 255); ends = [np.asarray(one)[..., 3] for one in (cg.shadow(thing, kind='floor', to_right=2), cg.shadow(bowl, thing, 'floor', to_right=2), cg.shadow(flipped(thing), kind='floor', to_right=2))]
-say(apart=np.abs(flat - one[..., :3]).max(-1)[np.asarray(laid)[..., 3] == 0].max(), atBorder=layer[:, -1, 3].max(), ends=[[dark[:, -1].max(), dark[:, -25].max()] for dark in ends])`);
-    expect(said.atBorder).toBeGreaterThan(20);
-    expect(said.apart).toBeLessThan(4);
-    for (const [last, inside] of said.ends) { expect(inside).toBeGreaterThan(20); expect(last).toBeLessThan(5); }
+  it('lets a shadow die out before its picture ends, as a layer and on any ground, so that no line is seen where it lies on a larger page', async () => {
+    const said = await facts<{ last: number[]; steps: number[]; inside: number[]; low: number; apart: number; kept: boolean }>(`
+wide, high = thing.box[2] - thing.box[0], thing.box[3] - thing.box[1]; clear = np.zeros((400, 640, 4), np.uint8); white = np.full_like(clear, 255); laid = cg.lay(thing, clear, at=(600 - wide, 150))
+layers = [np.asarray(one)[..., 3].astype(float) for one in (cg.shadow(thing, kind='floor', to_right=2), cg.shadow(bowl, thing, 'floor', to_right=2), cg.shadow(laid, kind='floor', to_right=0.8), cg.shadow(thing, kind='floor', to_right=-2)[:, ::-1])]
+one = cg.shadow(laid, kind='floor', ground=white, to_right=0.8); pictures = [255 - np.asarray(one)[..., 1].astype(float) for one in (one, cg.shadow(thing, kind='floor', ground='white', to_right=2), cg.shadow(thing, kind='floor', ground=white, at=(600 - wide, 150), to_right=2))]
+apart = np.abs(layers[2] - pictures[0])[np.asarray(laid)[..., 3] == 0].max(); low = np.asarray(cg.shadow(cg.lay(thing, clear, at=(200, 394 - high)), kind='floor'))[-1, :, 3].max()
+yy, xx = np.mgrid[:60, :200]; spot = np.clip(0.5 - np.hypot((xx - 100) / 190, (yy - 30) / 55), 0, 1).astype(np.float32); kept = np.array_equal(cg.shadows._inside(spot, 10, 20, (60, 0, 160, 50), (80, 210))[0], spot)
+say(last=[one[:, -1].max() for one in layers + pictures], steps=[np.abs(np.diff(one[:, -24:], axis=1)).max() for one in layers + pictures], inside=[one[:, -60].max() for one in layers], low=low, apart=apart, kept=kept)`);
+    for (const last of said.last) expect(last).toBeLessThan(2);
+    for (const step of said.steps) expect(step).toBeLessThan(4);
+    for (const inside of said.inside) expect(inside).toBeGreaterThan(8);
+    expect(said.low).toBeLessThan(3);
+    expect(said.apart).toBeLessThan(3);
+    // One that ends by itself, and be it just at the border, stays as it is.
+    expect(said.kept).toBe(true);
+  });
+
+  it('keeps the dark line under every foot, also under a wheel that ends higher and stands close to the border', async () => {
+    const { free, near } = await facts<{ free: number; near: number }>(`
+yy, xx = np.mgrid[:120, :200]; car = (yy >= 20) & (yy < 62) | (np.hypot(xx - 30, yy - 90) < 30) | (np.hypot(xx - 168, yy - 65) < 28)
+def under_rear(wide):
+    drawn = np.zeros((300, wide, 4), np.uint8); drawn[100:220, 30:230][car] = (150, 40, 30, 255)
+    return np.asarray(cg.shadow(drawn, kind='floor', to_right=0.8))[193, 190:206, 3].max()
+say(near=under_rear(240), free=under_rear(900))`);
+    expect(near).toBeGreaterThan(40);
+    expect(near).toBeGreaterThan(free * 0.9);
   });
 });

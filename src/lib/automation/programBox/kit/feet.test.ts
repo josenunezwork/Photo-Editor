@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 
 import { legsOf } from './feet';
+import { footOf } from './lampShadow';
 import { withoutRoomLight } from './like';
 import type { Picture } from './pictures';
 import { shadow } from './setting';
@@ -19,6 +20,7 @@ it('lays a shadow under each foot of a table, also under the ones farther back',
   // Two legs in front; behind them one between the two, and one beside them that ends far up.
   const feet = [[20, 400], [90, 330], [250, 400], [360, 290]] as const, table = painted(400, 400, (x, y) => (y < 120 || feet.some(([from, to]) => within(x, from, from + 24) && y < to) ? CLAY : null)), shade = shadow(table);
   expect(legs(table)).toEqual([400, 400, 330, 290]);
+  expect(footOf(table)).toEqual([20, 384]);
   for (const [from, to] of feet) expect([from, darkAt(shade, from + 12, to) > 40]).toEqual([from, true]);
   // And none in the air, far below the one beside them.
   expect(darkAt(shade, 372, 398)).toBeLessThan(12);

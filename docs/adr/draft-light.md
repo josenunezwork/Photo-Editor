@@ -16,6 +16,9 @@ Decided by the lane that built it, 31 December 2026, from the faults that two bl
   counts, as the heel and the toe of a shoe. What legs carry does not stand out before them.
 - What is seen from its corner, as a box, a book or a card, stands on both its lower edges, and it is no higher than its sides: what one sees over them is its top. A pen that lies there lies.
 - So it begins at the foot, is deepest there, gets softer with the height that throws it, and has no edge. Below a thing that floats it lies level, even and lighter, for such a thing has no foot.
+- At the desk it has died out when its picture ends (`_inside` in `shadows.py`). Where it would still be dark at the border it gets fainter from farther in, the farther the darker it is there, but from no farther in than the foot that
+  stands nearest to that border, or the foot would float. Programs lay a shadow, or a finished picture on a plain color, on a larger page, in a mat or beside others, and there a shadow that had run over the border ended in a straight
+  line. One that ends in its picture stays as it was, to the pixel. So near the border of a page a shadow is a little shorter than a camera shows it.
 - It falls away from the light. A shadow in the photo that lies to one side tells from where. Where that lies evenly, or there is none, the two sides of the thing tell it, right at its outline and only where they are of one stuff.
   Where neither tells, it lies evenly around the foot.
 - On one ground all shadows fall to one side, that of the first thing that shows its light. Another thing that is lit from the other side is told, with the remedy: mirror it, unless words are on it.

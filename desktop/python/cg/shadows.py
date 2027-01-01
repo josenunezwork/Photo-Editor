@@ -18,8 +18,10 @@ from .told import WrongCall, told
 KINDS = ('own', 'contact', 'floor', 'wall')
 ALL_ROUND = 8
 """Pixels of free room that a cut-out gets which was cropped at its foot. Only a photo that ends there hides the foot."""
-FADES = 0.05
-"""Where its photo ends a shadow would end in a straight line, so it runs out over this share of the shorter side."""
+SEEN = 1.5 / 255
+"""Fainter than this nobody sees where it ends."""
+SLOWLY = 8
+"""Over so many heights of its thing a shadow dies out, for as dark as it still is where its picture ends. Half of that still shows an edge."""
 ONE_SIDE = 0.35
 """From here on, of -1 to 1, the light comes from one side. Set on seven photos: six are at 0.7 or more."""
 FALLS = {None: 0.8, 'floor': 0.8, 'wall': 0.3}
@@ -69,7 +71,7 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     # Alone a thing may float as in its photo; beside others it stands as they do, or the picture has two kinds of shadow.
     kind = 'contact' if kind is None and before == 'contact' else kind
     photo, how['stands'] = _photo_of(given, img, mask), kind == 'floor' or before == 'floor'
-    dark, told_so = _dark(photo, cover, kind, how)
+    dark, told_so = _dark(photo, cover, box, kind, how)
     if dark is None and kind == 'own':
         raise NothingFound(told_so['why'])
     # Two-colored things can look lit from a side. Only what the photos show by their shadows is certain.
@@ -77,7 +79,7 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     if dark is not None and lit_before and lit != lit_before and to_right is None:
         if kind in FALLS:
             # On one ground all shadows fall to one side, whatever the photos had.
-            dark, _ = _dark(photo, cover, kind, {**how, 'toRight': FALLS[kind] * (1 if lit_before == 'left' else -1)})
+            dark, _ = _dark(photo, cover, box, kind, {**how, 'toRight': FALLS[kind] * (1 if lit_before == 'left' else -1)})
         if lit:
             doubts.append(selfcheck.Doubt('light', f'The light on this thing comes from the {lit}, that on what stands on this ground already from the {lit_before}: they will not look like one photo. '
                                                    'Mirror one of the two before it is laid, photo[:, ::-1] and cut[:, ::-1], unless words are on it.', None, {}, was_seen and is_seen))
@@ -88,8 +90,7 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     if before and laid and laid != before:
         doubts.append(selfcheck.Doubt('light', f'Two kinds of shadow lie on this ground, {SEEN_AS[before]} and {SEEN_AS[laid]}: give all its things the same kind.', None, {}, False))
     if ground is None:
-        is_page = any(getattr(one, 'by', None) == 'lay' for one in (given, mask))
-        out, is_fine = _alone(dark, size, is_page), dark is not None
+        out, is_fine = _alone(dark, size), dark is not None
         falls = lit if kind != 'contact' and dark is not None else None
         one_before = lit_grounds.side_of_layer_before(falls)
         if falls and one_before and one_before != falls:
@@ -150,8 +151,8 @@ def _ground_of(ground, size):
     return np.dstack([np.full(size, int(color[n:n + 2], 16), np.uint8) for n in (1, 3, 5)] + [np.full(size, 255, np.uint8)])
 
 
-def _dark(img, cover, kind, how):
-    """How dark the ground gets, 0 to 1, with its corner in the pixels of img, and what the tool says of the light; None for a thing without a foot in its photo."""
+def _dark(img, cover, box, kind, how):
+    """How dark the ground gets, 0 to 1, with its corner in the pixels of img and from where to where the thing stands there, and what the tool says of the light; None for a thing without a foot in its photo."""
     height, width = cover.shape
     room = 0
     if (cover[-1] > 0.5).any() and not _is_whole(img) and not is_cut_off(img):
@@ -162,10 +163,11 @@ def _dark(img, cover, kind, how):
     if not blocks:
         return None, {'why': value['why'], 'toRight': 0, 'told': None}
     layer = np.frombuffer(blocks[0], np.uint8).reshape(value['height'], value['width']).astype(np.float32) / 255
-    left, top = value['left'] - room, value['top'] - room
+    first, last = (at - room for at in value['foot']) if value['foot'] else (box[0], box[2])
+    dark = layer, value['left'] - room, value['top'] - room, (first, box[1], last, box[3])
     if kind == 'own':
-        _run_out(layer, left, top, height, width)
-        return (layer, left, top), {**value, 'why': '', 'floats': False}
+        # Past the end of its photo nobody knows it, wherever it is laid.
+        return _inside(*dark, (height, width)), {**value, 'why': '', 'floats': False}
     side = 'left' if value['toRight'] > 0 else 'right'
     is_one_side, floats = abs(value['toRight']) >= ONE_SIDE * 0.8, value['above'] > 0 and not how['stands']
     if kind == 'contact' or how['toRight'] is not None:
@@ -176,7 +178,7 @@ def _dark(img, cover, kind, how):
         why = f'The light comes from the {side}, as {"the shadow in the photo" if value["told"] == "shadow" else "the thing itself"} shows.'
     else:
         why = '' if value['told'] else 'Nothing shows from where the light comes, so the shadow lies right around the foot.'
-    return (layer, left, top), {**value, 'why': why, 'floats': floats}
+    return dark, {**value, 'why': why, 'floats': floats}
 
 
 def _lit_from(told_so, asked_for):
@@ -188,40 +190,44 @@ def _far_from(side):
     return 'left' if side == 'right' else 'right'
 
 
-def _run_out(layer, left, top, height, width):
-    """In place."""
-    wide = max(1, round(FADES * min(height, width)))
-    for axis, begin, size in ((1, left, width), (0, top, height)):
-        at = np.arange(layer.shape[axis], dtype=np.float32) + begin + 0.5
-        share = np.clip(np.minimum(at, size - at) / wide, 0, 1)
-        layer *= share[None, :] if axis else share[:, None]
+def _inside(layer, left, top, stands, size):
+    """What of a shadow lies in a picture of this size, and its corner there. Where it would go on past the border it gets fainter from far in and has died out when the picture ends:
+    else one sees a line there as soon as the picture lies on a larger page. It begins no farther in than where the thing stands, or that would float."""
+    x, y = max(0, left), max(0, top)
+    part = layer[y - top:max(0, size[0] - top), x - left:max(0, size[1] - left)]
+    if not part.size:
+        return None
+    for axis, rooms in ((1, (stands[0] - x, x + part.shape[1] - stands[2])), (0, (stands[1] - y, y + part.shape[0] - stands[3]))):
+        for end, room in zip((0, -1), rooms):
+            dark = float(part.take(end, axis).max())
+            if dark > SEEN and room > 0:
+                share = np.clip((np.arange(part.shape[axis], dtype=np.float32) + 0.5) / min(room, max(1, SLOWLY * dark * (stands[3] - stands[1]))), 0, 1)
+                share = (share * share * (3 - 2 * share))[::-1 if end else 1]
+                part = part * (share if axis else share[:, None])
+    return part, x, y, stands
 
 
-def _alone(dark, size, is_page):
-    """As large as what came in. Over the border of a page a shadow goes on; where only the photo of its thing ends, the page may not."""
+def _alone(dark, size):
+    """As large as what came in."""
     out = np.zeros((*size, 4), np.uint8)
-    if dark is None:
-        return out
-    layer, left, top = dark[0].copy(), *dark[1:]
-    y0, x0, y1, x1 = max(0, top), max(0, left), min(size[0], top + layer.shape[0]), min(size[1], left + layer.shape[1])
-    if y1 > y0 and x1 > x0:
-        if not is_page:
-            _run_out(layer, left, top, *size)
-        out[y0:y1, x0:x1, 3] = np.rint(layer[y0 - top:y1 - top, x0 - left:x1 - left] * 255)
+    lies = dark and _inside(*dark, size)
+    if lies:
+        part, x, y, _ = lies
+        out[y:y + part.shape[0], x:x + part.shape[1], 3] = np.rint(part * 255)
     return out
 
 
 def _darkened(ground, dark, corner, box, scale):
     """And in what place of it the shadow lies."""
-    layer, left, top = dark
+    layer, left, top, stands = dark
     if scale != 1:
         layer = cv2.resize(layer, (max(1, round(layer.shape[1] * scale)), max(1, round(layer.shape[0] * scale))), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
-    x, y = corner[0] + round((left - box[0]) * scale), corner[1] + round((top - box[1]) * scale)
-    y0, x0, y1, x1 = max(0, y), max(0, x), min(ground.shape[0], y + layer.shape[0]), min(ground.shape[1], x + layer.shape[1])
-    if y1 <= y0 or x1 <= x0:
+    lies = _inside(layer, corner[0] + round((left - box[0]) * scale), corner[1] + round((top - box[1]) * scale), [corner[n % 2] + (at - box[n % 2]) * scale for n, at in enumerate(stands)], ground.shape[:2])
+    if lies is None:
         return ground, None
-    out, part = ground.copy(), layer[y0 - y:y1 - y, x0 - x:x1 - x]
-    under = ground[y0:y1, x0:x1]
+    part, x0, y0, _ = lies
+    y1, x1 = y0 + part.shape[0], x0 + part.shape[1]
+    out, under = ground.copy(), ground[y0:y1, x0:x1]
     if under[..., 3].min() < 255:
         out[y0:y1, x0:x1] = np.where(part[..., None] > 0, _mixed(np.dstack([np.zeros((*part.shape, 3), np.float32), part]), under.astype(np.float32) / 255), under)
         return out, (x0, y0, x1, y1)
