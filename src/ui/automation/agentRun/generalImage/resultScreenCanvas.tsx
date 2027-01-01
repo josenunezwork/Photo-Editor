@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { ScreenPresenter, type ScreenDrawFailure, type ScreenPictureLayer, type ScreenPictureSource } from '@/engine/gl/screenPresent';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { AreaEditRect } from '@/lib/automation/generalImage/areaEdit';
 import type { GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
-import { canvasCheckerGreys } from '@/lib/platform/appearance';
+import { APPEARANCE_RESOLVED_EVENT, canvasCheckerGreys, resolveThemeMode } from '@/lib/platform/appearance';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { useEditorStore } from '@/state/editorStore';
 import { renderGeneralImageAreaPreviewPatch, renderGeneralImageScaledPreviewAsync } from '@/ui/canvas/agent/generalImage/generalImageLivePreview';
@@ -201,7 +201,13 @@ export interface ResultScreenCanvasProps {
 export function ResultScreenCanvas({ layers, frame, split, before, style, onShown }: ResultScreenCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const presenterRef = useRef<ScreenPresenter | null>(null);
-  const theme = useEditorStore(state => state.appearance.theme);
+  const appearance = useEditorStore(state => state.appearance.theme);
+  const [, seeAppearance] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    window.addEventListener(APPEARANCE_RESOLVED_EVENT, seeAppearance);
+    return () => window.removeEventListener(APPEARANCE_RESOLVED_EVENT, seeAppearance);
+  }, []);
+  const theme = resolveThemeMode(appearance);
   const [lost, setLost] = useState(false);
   const [shownKeys, setShownKeys] = useState<readonly string[] | null>(null);
   const [fallback, setFallback] = useState<ResultScreenFallback | null>(null);

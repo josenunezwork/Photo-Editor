@@ -58,6 +58,7 @@ Text
 --text-secondary:               second in importance
 --text-muted:                   section labels, placeholders, help
 --text-on-canvas:               words straight on the surround of the photo
+--mark-on-canvas:  --mark-on-canvas-soft:                  lines straight on it
 --ruler-ink:                    numbers on the rulers
 
 Lines
