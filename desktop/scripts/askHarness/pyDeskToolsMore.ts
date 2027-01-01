@@ -71,7 +71,6 @@ const matchTool: NamedTool = ({ color, light, thing }, [photo, other, mask, ...m
 
 /** What the kit's refusals of a light come to, for cg.relight. */
 const NO_LIGHT: readonly (readonly [string, string])[] = [
-  ['as light as photos', 'This photo is as light as photos usually are. Say how much: by=0.3 is a little lighter.'],
   ['pure white already', 'The white place is burnt out, so it does not tell the color of the lamp. Take a pale one that is a little darker.'],
   ['too dark', 'The white place is too dark to be white in truth. Take paper, a label or a wall.'],
   ['of a color of its own', 'The white place has a color of its own. Take paper, a label or a wall.'],
@@ -83,7 +82,11 @@ const relightTool: NamedTool = ({ by, warmer, white }, [photo, ...more]) => {
   const [left, top, right, bottom] = (white ?? []) as number[];
   return onePicture(photo, { by, warmer, white }, ([own]) => {
     try { return { made: fixLight(asPicture(own!), { ...(by === null ? {} : { by }), ...(warmer === null ? {} : { warmer }), ...(white ? { white: { left: left!, top: top!, right: right!, bottom: bottom! } } : {}) }), value: {} }; }
-    catch (error) { const said = NO_LIGHT.find(([part]) => (error as Error).message.includes(part)); throw said ? new ToldFailure(said[1]) : error; }
+    catch (error) {
+      // Nothing to do is no error: one good photo would end the work on a whole folder.
+      if ((error as Error).message.includes('as light as photos')) return { made: asPicture(own!), value: { left: 'This photo is as light as photos usually are, so it was left as it is. by=0.3 makes it a little lighter.' } };
+      const said = NO_LIGHT.find(([part]) => (error as Error).message.includes(part)); throw said ? new ToldFailure(said[1]) : error;
+    }
   });
 };
 

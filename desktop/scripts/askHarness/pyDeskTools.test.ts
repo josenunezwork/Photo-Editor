@@ -97,6 +97,11 @@ say(dark=dark[..., :3].mean(), light=cg.relight(dark)[..., :3].mean(), cast=cast
     expect(said.castNow).toBeLessThan(said.cast / 2);
   });
 
+  it('gives a photo back that is light enough, and says so, for a program goes on with the next one of a folder', async () => {
+    const said = await facts<{ same: boolean; ok: boolean; why: string }>('made = cg.relight(bowl); say(same=bool((made == bowl).all()), ok=made.ok, why=made.why)');
+    expect(said).toEqual({ same: true, ok: true, why: expect.stringContaining('left as it is') });
+  });
+
   it('casts a shadow under a thing on a new ground: dark below it, soft, to the side that was asked, and the thing as it was', async () => {
     const said = await facts<Record<'under' | 'peak' | 'thing' | 'left' | 'right' | 'soft' | 'softer' | 'own', number> & { shape: number[]; moved: number }>(`
 ground = np.full((*bowl.shape[:2], 4), 255, np.uint8); ground[..., :3] = (200, 180, 150)

@@ -49,16 +49,16 @@ def match(img, like, thing=None, light=1, color=1):
 
 @told
 def relight(img, by=None, white=None, warmer=None):
-    """cg.relight(img) -> a dark photo as light as photos usually are; nothing burns out and colors keep their hue.
+    """cg.relight(img) -> a dark photo as light as photos usually are; nothing burns out and colors keep their hue. One that is light enough comes back as it is, and .why says so.
     by: -1 to 1, 0.3 is a little lighter. warmer: -1 to 1, below 0 is cooler.
     white=(x0, y0, x1, y1): a place that is white in truth, such as paper or a wall; the color of the lamp goes with it.
     The result has .ok and .why."""
     img = picture(img)
     height, width = img.shape[:2]
     args = {'by': number_or_none(by, -1, 1, 'by'), 'warmer': number_or_none(warmer, -1, 1, 'warmer'), 'white': None if white is None else place(white, (height, width), 'white')}
-    _, (block,) = asked('relight', args, [img])
+    value, (block,) = asked('relight', args, [img])
     out = picture_of(block, width, height)
     # A lamp that had no color of its own leaves the photo rightly as it was.
     doubts = selfcheck.doubts_of('changed', check.changed(img, out), False) if by or warmer else []
     selfcheck.tell('relight', doubts, img, out)
-    return made(out, not doubts, selfcheck.said(doubts), 'relight')
+    return made(out, not doubts, selfcheck.said(doubts, value.get('left', '')), 'relight')

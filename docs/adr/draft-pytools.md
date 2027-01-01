@@ -14,6 +14,8 @@ Python program could not reach them.
 - `cg.text` sets words in the app's closed program box, which opens at the first word and closes with the desk (`pyDeskLetters.ts`). The words of a cell go into that box as a quoted value, never as code.
 - `doc.save` gives the bytes of a `.psd`, and the cell writes them into its own folder. Words that nobody painted on since `cg.text` gave them are a text layer there.
 
+- `relight` gives a photo that is light enough back as it is and says so: it is no error, which would end the work on a whole folder.
+
 **What still may not happen.**
 - A name that is not in the table, other values, another number of pictures, or an answer of another size is refused. The print of every picture is counted again by the app, as before.
 - `clear` asks no model and pays for nothing. Where the kit has no clean way it says so (`.ok`, `.why`), and the program chooses what to do.
