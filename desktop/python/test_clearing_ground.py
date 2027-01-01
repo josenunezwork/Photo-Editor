@@ -64,6 +64,15 @@ class Ground(unittest.TestCase):
         said = check.fill(standing(trees(5), THING), np.rint(trees(6) * soft + trees(5) * (1 - soft)).astype(np.uint8), THING)
         self.assertEqual([one.why for one in said.faults if one.kind in ('straight', 'step', 'even')], [])
 
+    def test_a_step_that_goes_over_many_pixels_shows_too(self):
+        soft = np.clip(cv2.distanceTransform(near(THING, 4).astype(np.uint8), cv2.DIST_L2, 5) / 16, 0, 1)[..., None]
+        for name, ground in (('the sky', colored(214 - 0.05 * YS + grain(1, 1.2))), ('water', WATER)):
+            with self.subTest(ground=name):
+                photo, made = standing(ground, THING), np.rint(ground + soft * (lighter(ground, 24).astype(float) - ground)).astype(np.uint8)
+                said = check.fill(photo, made, THING)
+                self.assertTrue(any('nothing on the ground around it is as sharp' in one.why for one in said.faults), [one.why for one in said.faults])
+                self.assertEqual([one.why for one in check.fill(photo, ground, THING).faults if one.kind == 'step'], [])
+
     def test_a_few_rows_break_no_look_and_of_many_rims_only_some_are_looked_at_closely(self):
         for high, wide in ((1, 300), (300, 3), (18, 24)):
             place = np.zeros((high, wide), np.float32)

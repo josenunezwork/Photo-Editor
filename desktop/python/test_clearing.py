@@ -341,6 +341,10 @@ class Clearing(unittest.TestCase):
             ways = {way: lambda photo, mask, much=of: (BOARDS, {'why': 'it shows', 'much': much, 'at': None}) for way, of in (('around', 1 if late == 2 else 3), ('exact', late))}
             both, _, _ = self.drawn(photo, DISC, BOARDS, BOARDS, judge={'why': 'it shows', 'much': much, 'at': None}, **ways)
             self.assertEqual((both.ok, clearing.DREW in both.why), (False, is_drawn), both.why)
+        # That nothing is told of a later way is no reason to take it: the model's is the nearer one, and the looks do not see all.
+        for much, is_drawn in ((1, True), (1.1, False)):
+            one, _, _ = self.drawn(photo, DISC, BOARDS, BOARDS, judge={'why': 'it shows', 'much': much, 'at': None}, **first)
+            self.assertEqual((one.ok, clearing.DREW in one.why), (not is_drawn, is_drawn), one.why)
         # The app's own judge is heard, too: a fault, and a word that is none.
         for why, much, said in (('the pattern of the ground is missing in it', 1, f' {clearing.SHOWS}'), ('what lay behind is only guessed', 0.5, '')):
             shows = lambda photo, mask: (np.where(near(mask, 4)[..., None], worse, photo), None)

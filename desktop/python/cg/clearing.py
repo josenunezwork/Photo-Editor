@@ -91,8 +91,8 @@ class _Place:
         return self._best()
 
     def _best(self):
-        """One without a doubt before all others; of several that show the one that shows least, and the first of two that are as good."""
-        return min(self.tries, key=lambda one: (bool(one.doubts), one.weight))
+        """The one that shows least, and the first of two that are as good. That a filling has no doubt is no reason of its own: the looks do not see all that an eye sees."""
+        return min(self.tries, key=lambda one: one.weight)
 
     def _ways(self):
         """On even ground the kit's own way, which takes a soft shadow along; on any other the app's chain, which knows soft shadows, too. It is believed only where the ground that it lit had lain in one.
