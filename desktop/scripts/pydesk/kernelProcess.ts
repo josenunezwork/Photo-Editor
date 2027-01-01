@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process';
 import { statfs } from 'node:fs/promises';
 
 import { isRecord, messageReader, oneLine, plainText, writtenMessage, type Block, type Message } from './frames';
-import { lockedPython } from './lockedPython';
+import { damagedDesk, lockedPython } from './lockedPython';
 
 export interface CellLimits { /** Of the cell's own work: while the app works for it the clock stands still. */ readonly ms: number; readonly mb: number }
 interface Shown { readonly width: number; readonly height: number }
@@ -147,9 +147,10 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
   const reason = (): string => [broken, beside.trim()].filter(Boolean).join('\n') || 'The Python ended by itself.';
 
   await new Promise<void>((done, fail) => {
-    const timer = setTimeout(() => { void kill(); }, START_MS);
+    let isLate = false;
+    const timer = setTimeout(() => { isLate = true; void kill(); }, START_MS);
     hear = ({ is }) => { if (is === 'ready') { clearTimeout(timer); hear = null; leave = null; done(); } };
-    leave = () => { clearTimeout(timer); fail(until?.aborted ? until.reason as Error : new Error(`The desk's Python did not start. ${reason()}`)); };
+    leave = () => { clearTimeout(timer); fail(until?.aborted ? until.reason as Error : new Error(isLate ? 'This Mac was too busy to start the Python of the desk: try again.' : /^The lock of the desk .*$/mu.exec(beside)?.[0] ?? damagedDesk(), { cause: reason() })); };
   });
 
   return {

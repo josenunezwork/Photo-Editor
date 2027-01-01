@@ -23,11 +23,13 @@ export function deskEnv(): string {
   const app = appFiles(), code = deskCode();
   return app ? join(app, 'python') : join(homedir(), readFileSync(join(code, 'place.txt'), 'utf8').trim(), createHash('sha256').update(readFileSync(join(code, 'pinned.json'))).digest('hex').slice(0, 16));
 }
+/** For a person, where the Python is not whole: what Python and macOS say of that themselves is for developers. */
+export const damagedDesk = (): string => (appFiles() ? 'A part of Creative Gates is missing or damaged, so no program can run here: install the app again.' : `A part of the desk's Python is missing or damaged: remove ${deskEnv()} and run sh "${join(deskCode(), 'setup.sh')}".`);
 /** Why the desk cannot open here, or null. */
 export function lacksDesk(): string | null {
   if (process.platform !== 'darwin') return 'The desk has a lock only on macOS, and without the lock it does not open.';
   if (existsSync(join(deskEnv(), 'desk-is-ready'))) return null;
-  return appFiles() ? 'A part of Creative Gates is missing, so no program can run here. Install the app again.' : `Programs need a Python of their own on this Mac, so run this once: sh "${join(deskCode(), 'setup.sh')}" (it fetches Python, numpy, OpenCV, SciPy, Pillow and psd-tools from their makers, about 80 MB and 210 MB once unpacked, into ${dirname(deskEnv())}).`;
+  return appFiles() ? damagedDesk() : `Programs need a Python of their own on this Mac, so run this once: sh "${join(deskCode(), 'setup.sh')}" (it fetches Python, numpy, OpenCV, SciPy, Pillow and psd-tools from their makers, about 80 MB and 210 MB once unpacked, into ${dirname(deskEnv())}).`;
 }
 /** For tests: false where they may be skipped, which is said aloud. With PYDESK_REQUIRED=1 a skip would pass for a proof, so it throws. */
 export function canTestDesk(lacks = lacksDesk()): boolean {
@@ -44,6 +46,7 @@ const OUTER = '/usr/bin/sandbox-exec';
 export function lockedPython(folder: string, given?: string): LockedPython {
   const env = given ?? deskEnv(), lacks = given && process.platform === 'darwin' ? null : lacksDesk();
   if (lacks) throw new Error(lacks);
+  if (!existsSync(join(env, 'bin/python'))) throw new Error(damagedDesk());
   const home = realpathSync(folder), work = join(home, 'work'), desk = realpathSync(deskCode()), packages = realpathSync(env), python = join(packages, 'bin/python'), own = dirname(dirname(realpathSync(python)));
   const places = { ENV: packages, PYTHON: own, DESK: desk, FOLDER: home, WORK: work }, rules = join(desk, 'lock.sb'), ownRules = join(desk, 'ownlock.sb');
   const run = [python, '-s', '-P', '-B', join(desk, 'kernel.py'), ownRules, JSON.stringify(places)];

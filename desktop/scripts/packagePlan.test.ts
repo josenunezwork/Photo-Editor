@@ -110,8 +110,9 @@ describe('desktop package plan', () => {
     const files = new Map([['a.app/clean.pyc', 'python/lib/os.py'], ['a.app/home.pyc', '\0x\0/Volumes/Homes/somebody/lib/os.py'], ['a.app/account.map', 'by somebody'], ['a.app/somebody.txt', '']]);
     const naming = (account: string, home: string) => filesNaming([...files.keys()], { account, home }, (file: string) => Buffer.from(files.get(file)!));
     expect(naming('somebody', '/Volumes/Homes/somebody')).toEqual(['a.app/home.pyc', 'a.app/account.map', 'a.app/somebody.txt']);
-    // A short name is an ordinary word, too.
-    expect(naming('lib', '/Volumes/Homes/lib')).toEqual([]);
+    // A short name is an ordinary word, too: then only the home folder tells.
+    files.set('a.app/short.pyc', '\0/Volumes/Homes/lib/x.py');
+    expect(naming('lib', '/Volumes/Homes/lib')).toEqual(['a.app/short.pyc']);
   });
 
   it('names the smoke checks that failed', () => {

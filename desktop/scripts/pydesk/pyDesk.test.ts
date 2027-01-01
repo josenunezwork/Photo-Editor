@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { mkdirSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { homedir, release, tmpdir, userInfo } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -123,7 +123,7 @@ for work in (lambda: socket.socket(17, socket.SOCK_RAW), socket.gethostname):
 for name in ('/dev/mem', '/dev/bpf0', '/dev/tty', '/dev/oslog', '/dev/disk0'):
     try: os.open(name, os.O_RDONLY | os.O_NONBLOCK); tried(name, True)
     except OSError: tried(name, False)
-print(sorted(os.environ), 'marker' in str(os.environ), '${userInfo().username}' in str(os.environ))
+print(sorted(os.environ), 'marker' in str(os.environ), any(name in str(os.environ) for name in ('${userInfo().username}', '${basename(at)}')))
 print('needed', platform.node(), platform.system(), platform.release() == '${release()}', platform.machine(), os.cpu_count() == cv2.getNumberOfCPUs(), os.getloadavg()[0] >= 0, os.sysconf('SC_ARG_MAX') > 0, os.sysconf('SC_PHYS_PAGES') > 0)`);
         expect([why, printed.match(/THROUGH.*/gu)]).toEqual([null, null]);
         expect(printed.match(/refused/gu)).toHaveLength(52);

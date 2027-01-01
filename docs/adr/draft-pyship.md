@@ -38,6 +38,9 @@ on a read-only disk image and after a move, and its seal was whole afterwards.
 - Signing with a Developer ID is written for and was never tried: there is no identity. Without one, the Python needs an exception so that it may load its own libraries (`desktop/python/adhoc.entitlements`); with one it gets none, and that this is
   enough is not proven. Electron needs exceptions of its own then, which are not written. Until then other people's Macs warn before they open the app.
 - It was not tried on a Mac without developer tools, nor on macOS 15.
+- The app shows the licences of its Python and that Python's packages (the app menu, Licenses of Python and Its Packages). Those of Electron, of Chromium and of the npm packages are still missing in the app, as before this change. They are a
+  piece of their own, and it has to come before the app goes to other people.
+- A program can still read the name of the person's account in `sys.orig_argv` and in the path of its working folder. A later piece closes this: the folder that a program works in will lie under a path without the name.
 - The App Sandbox, the way that Apple supports, needs a real identity and was not tried.
 - OpenCV brings video code that we do not use, about 27 MB. One of our own could leave it out.
 - `scripts/gate/edges/network/desktop-scripts.txt` names a new door: the script that fetches the pinned files.
