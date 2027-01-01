@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Merging and grouping layers
+- Merging layers keeps what they have past the edge of the photo, with their shadows, glows and blurs, so you can still move it back in. Where the photo itself ends at its edge, the part that hangs over is cut off as before, and now it says so.
+- Grouping layers that are clipped to the same layer keeps them clipped to it. Where grouping does change the picture, as with a clipped and an unclipped layer together, it now says so.
+
 ### The window keeps answering (2026-12-31)
 
 - Filters, cuts and many other commands on a large photo hold the window still far shorter than before, most of them under a quarter of a second. The pictures are the same, and the work takes about as long.
@@ -50,6 +54,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The large model now looks over every finished picture of a simple wish. By key such a wish is said to cost about 5 cents, not 4.
 - What was seen and not mended is told beside the result.
 - When the time for a hard wish runs out, you get what was saved, with a word that it is not finished.
+- Fewer good results are held back: a wish in another language, an off white background and a logo beside the photos are no longer taken for mistakes.
+- A thing is enlarged up to three times where you ask for it, and the answer says how much. A dark logo on a dark thing is printed in a light form or with a thin edge.
 - Many versions from one layered file come as pictures. Ask for the layered files too if you want them.
 
 #### Saving, projects and Ask in the app

@@ -62,6 +62,7 @@ import { PlacedLayerCopies } from './placedLayerCopies';
 import { regridLayer } from './regridLayer';
 import { closingStroke, isStyleBeyondRim, RimPainter } from './rimPainter';
 import { DrawArea } from './drawArea';
+import { drawnFrame } from './drawnFrame';
 import { changedPhotoPart, clippingRunPart, entryReach, finishedRun, type DrawnEntries } from './entryPhotoPart';
 import type { StylePart } from './layerPhotoPart';
 import { LayerExchange } from './layerExchange';
@@ -6896,6 +6897,7 @@ export class Compositor {
   }
 
   readonly effectReach = effectReach;
+  readonly drawnFrame = drawnFrame;
 
   /** Cuts or widens a layer and its mask to whole pixels of its own; what lies outside is lost, new room is empty. */
   regridLayer(layer: Layer, rect: { x: number; y: number; w: number; h: number }): void {

@@ -5,7 +5,7 @@ import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { freeFirst } from './freeFirst';
 import { lookOver } from './overLook';
 import { newMemory, type Memory, type Step } from './passes';
-import { namesAPlace, thingsOf, unaskedIn } from './unasked';
+import { askedOfEye, namesAPlace, thingsOf, unaskedIn } from './unasked';
 
 type Paint = (x: number, y: number) => readonly [number, number, number];
 const WIDE = 200, HIGH = 150, AT: Box = { left: 40, top: 50, right: 90, bottom: 110 };
@@ -72,4 +72,16 @@ it('does not call a black thing softer when it gets a light color, and does so w
   const black = over((light) => [light, light, light]), blue = over((light) => [130 + light * 0.6, 160 + light * 0.6, 190 + light * 0.6]), soft = over((_, x, y) => { const light = [-1, 0, 1].reduce((sum, by) => sum + Math.max(14, at(Math.min(AT.right - 1, Math.max(AT.left, x + by)), y)), 0) / 3; return [130 + light * 0.6, 160 + light * 0.6, 190 + light * 0.6]; });
   const cap = [{ words: 'the black cap', thing: { ...things[0]!.thing, pixels: picture(50, 60, (x, y) => { const light = at(x + AT.left, y + AT.top); return [light, light, light]; }) } }], said = (now: Pixels): string => unaskedIn('The cap in light blue.', black, now, { things: cap, isDrawn: false, laid: undefined }).map(({ why }) => why).join(' ');
   expect(said(blue)).not.toContain('softer'); expect(said(soft)).toContain('softer');
+});
+
+it('asks whoever looks whether a larger thing was asked for, in any language, and calls only a lost texture a fault by itself', async () => {
+  const wish = 'Haz la taza más alta, por favor.', now = picture(WIDE, HIGH, withThing(white, { left: 40, top: 20, right: 110, bottom: 104 })), one = { name: 'a.png', now, before: photo, given: null, known: '', laid: [{ left: 40, top: 20, right: 110, bottom: 104 }] }, asks: string[] = [];
+  const small = ({ words }: { readonly words: string }): Promise<null> => { asks.push(words); return Promise.resolve(null); };
+  const { looked } = await lookOver({ wish, one, known: 'Told before.', pictures: 1, given: [photo], canMend: false, found: how }, small, small);
+  expect(asks.some((words) => words.includes('Told before.') && words.includes('is 40 % larger than in your photo') && words.includes('It cannot read what they asked'))).toBe(true);
+  // Here nobody answers: then the person hears it, and nobody is sent back for it.
+  expect(looked.doubts).toContainEqual(expect.objectContaining({ why: expect.stringMatching(/larger than in your photo.*\. Nobody could look/u) as string, isSlight: true }));
+  const answers = ({ words }: { readonly words: string }): Promise<string> => Promise.resolve(JSON.stringify({ asked: [{ ok: true, see: 'it' }], stands: [], whole: [], first: [], close: Array.from({ length: Number(/(\d+) close-up/u.exec(words)?.[1] ?? 0) }, () => ({ see: 'it', ok: true })) })), seen = await lookOver({ wish, one, known: '', pictures: 1, given: [photo], canMend: false, found: how }, answers, answers);
+  expect((seen.looked.doubts ?? []).some(({ why }) => why.includes('larger'))).toBe(false);
+  expect(askedOfEye([{ why: 'The mug is softer.', box: AT, isFault: true }], photo)).toBe('');
 });

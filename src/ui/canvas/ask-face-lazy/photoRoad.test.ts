@@ -335,6 +335,18 @@ it('hands over what belongs to no single photo, so that it is seen before it is 
   expect(of('did')[0]!.fresh?.map(({ name }) => name)).toEqual(['both.png', 'a-small.png']);
 });
 
+it('says once which of the given photos has no picture, by the files alone, and nothing where each has one', async () => {
+  const names = ['a.jpg', 'b.jpg', 'c.jpg'], had = photos['c.jpg'], saves = (...some: string[]): string => `for (const name of ${JSON.stringify(some)}) savePicture(change(await readPicture(name), (r, g, b) => [b, g, r]), name.replace('.', '-new.')); answer({say: 'Done.'});`;
+  photos['c.jpg'] ??= photos['a.jpg']!;
+  try {
+    for (const [some, lone] of [[['a.jpg', 'b.jpg'], 1], [names, 0]] as const) {
+      events.length = 0; fake.says = [saves(...some)];
+      await begun(names.map(file), true, 'Fond bleu'); await until('done');
+      expect([some, of('did').at(-1)!.doubts!.filter(({ why }) => why === 'There is no picture of c.jpg by itself.').length]).toEqual([some, lone]);
+    }
+  } finally { if (!had) delete photos['c.jpg']; }
+});
+
 const other = (): void => { useEditorStore.getState().setDocument({ ...createBlankDocument(80, 60), name: 'other.jpg' }); };
 const offered = (): unknown[] => [paint.mock.calls.length, of('did').at(-1)?.lines[0], of('did').at(-1)?.keeps, of('did').at(-1)?.fresh?.length];
 it('a paid drawing laid as a layer stays as a file when its photo is closed while somebody looks', async () => {

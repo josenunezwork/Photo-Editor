@@ -11,6 +11,8 @@ import type { KeptPicture, KeptShelf } from '@/lib/automation/programBox/keptShe
 import type { Front, ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
 import { unitOf } from '@/lib/automation/programBox/seenUnit';
 
+import { isPhoto } from './photosOf';
+
 /** Files that only the box reads, besides the given ones. */
 export interface KeptFiles { readonly names: readonly string[]; readonly read: (name: string) => ProgramBoxGiven | null; /** A road's shelf and no desk: the door says so to the box (`desk: false`), or a line there would only be kept and never saved. */ readonly isShelf?: true }
 /** What a run is lent of recipes, the note and the brand (lineRecipe/recipeFiles.ts), handed in ready made: whoever has none of it loads none of its rules. `told`: what the project learned before, for the writer. */
@@ -18,8 +20,7 @@ export interface Lent { readonly files: KeptFiles; readonly told?: string; reado
 export interface FoundFirst { readonly sheet: Pixels; readonly words: string; readonly kept: KeptFiles; /** The same masks on a shelf, as `found1` and on: where a road has one, the box reads them from there. */ readonly lay: (shelf: KeptShelf) => void }
 export interface Looking { readonly files: readonly string[]; readonly photo: (name: string) => Promise<Pixels | null>; readonly things?: ((photo: Pixels, signal: AbortSignal) => Promise<readonly FoundThing[]>) | undefined; readonly standsOut?: ((photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>) | undefined; readonly signal: AbortSignal; /** Whose words and whose unit the things are told in; without a word 3. */ readonly front?: Front }
 
-const PICTURE = /\.(?:png|jpe?g|webp|tiff?|heic|avif|bmp|gif)$/iu, /** From this share of clear pixels on a picture is a logo or a cut thing, and no photo. */ CLEAR = 0.05;
-function isPhoto({ data }: Pixels): boolean { let clear = 0, all = 0; for (let at = 3; at < data.length; at += 4 * 97) { all += 1; clear += Number(data[at]! < 20); } return clear < all * CLEAR; }
+const PICTURE = /\.(?:png|jpe?g|webp|tiff?|heic|avif|bmp|gif)$/iu;
 function filesOf(name: string, { height, width }: Pixels, things: readonly FoundThing[]): KeptFiles {
   const nameOf = (n: number): string => `${KEPT}found${(n + 1).toString()}`, said = new TextEncoder().encode(JSON.stringify({ is: 'picture', facts: { left: 0, top: 0, isMask: true, of: name } }));
   return {

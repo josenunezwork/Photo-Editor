@@ -18,3 +18,9 @@ it('enlarges what changed, and puts a fault back on its place in the photo', () 
   const whys = (...all: string[]) => read(JSON.stringify({ faults: all.map((why) => ({ piece: 1, why })) }))?.map(({ why }) => why);
   expect(whys('A lighter ring, but it reads as natural wax sheen rather than a defect; no clear fault.', 'No fault at the top, but a gray rim on the left.')).toEqual(['No fault at the top, but a gray rim on the left.']);
 });
+
+it('is told that a picture is one of several, so that it does not miss the others in it; and nothing of the kind of a picture that came alone', () => {
+  const one = { name: 'mug.png', before: null, given: null, now: plain(40, 40, 90) }, told = (more: object): string => eyeAsk('All six on light gray', { ...one, ...more } as never).said.flatMap((part) => (part.is === 'words' ? [part.text] : [])).join('\n');
+  expect(told({ besides: 'This is one of 6 finished pictures.' })).toContain('one of 6 finished pictures');
+  expect(told({})).not.toContain('finished pictures');
+});
