@@ -90,11 +90,12 @@ const LEAST_ROOM = 2000, MOST_TAKEN = 1000;
 export const takesLastRoom = (before: number, now: number): boolean => now < LEAST_ROOM && before - now > MOST_TAKEN;
 const roomAt = (folder: string): Promise<number | null> => statfs(folder).then(({ bavail, bsize }) => bavail * bsize / 1024 ** 2, () => null);
 
-const said = (command: string, ...args: readonly string[]): Promise<string> => new Promise((done) => { execFile(command, args, (error, text) => { done(error ? '' : text); }); });
-/** In MB, or null where the process is gone. `footprint` also counts what a full Mac has pressed together or written to its disk, and `ps`, where that gives no answer, only what lies in memory right now. */
-async function memoryOf(pid: number): Promise<number | null> {
-  const bytes = Number(/Footprint: (\d+) B/u.exec(await said('/usr/bin/footprint', '-f', 'bytes', '-p', pid.toString()))?.[1] ?? 0) || Number((await said('/bin/ps', '-o', 'rss=', '-p', pid.toString())).trim()) * 1024;
-  return bytes ? bytes / 1024 ** 2 : null;
+const said = (signal: AbortSignal, command: string, ...args: readonly string[]): Promise<string> => new Promise((done) => { execFile(command, args, { signal, killSignal: 'SIGKILL' }, (error, text) => { done(error ? '' : text); }); });
+/** In MB, or null where the process is gone. `ps` says what lies in memory right now. `isWhole`: also what a full Mac has pressed together or written to its disk, which `footprint` goes through page by page. */
+async function memoryOf(pid: number, isWhole: boolean, signal: AbortSignal): Promise<number | null> {
+  const [now, all] = await Promise.all([said(signal, '/bin/ps', '-o', 'rss=', '-p', pid.toString()), isWhole ? said(signal, '/usr/bin/footprint', '-f', 'bytes', '-p', pid.toString()) : '']);
+  const mb = Math.max(Number(now.trim()) / 1024, Number(/Footprint: (\d+) B/u.exec(all)?.[1] ?? 0) / 1024 ** 2);
+  return mb || null;
 }
 
 /** Runs only while the cell itself works. */
@@ -109,14 +110,18 @@ function workClock(most: number, onOver: () => void): { readonly goOn: () => voi
 /** `folder`: the request's, with `work/.tmp` in it. `until`: with it the process ends, whatever it is at, and what waits for it ends too. */
 export async function startKernel(folder: string, env?: string, until?: AbortSignal): Promise<Kernel> {
   until?.throwIfAborted();
-  const room = await roomAt(folder), how = lockedPython(folder, env), child = spawn(how.command, how.args, { cwd: how.cwd, env: how.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const room = await roomAt(folder);
+  // Stop may have come while the disk was asked, and nobody listened for it yet.
+  until?.throwIfAborted();
+  const how = lockedPython(folder, env), child = spawn(how.command, how.args, { cwd: how.cwd, env: how.env, stdio: ['pipe', 'pipe', 'pipe'] });
   let isOver = false, beside = '', broken = '', hear: ((message: Message, blocks: readonly Block[]) => void) | null = null, leave: (() => void) | null = null;
   const gone = new Promise<void>((done) => {
     const end = (): void => { isOver = true; done(); leave?.(); };
     child.once('close', end);
     child.once('error', ({ message }) => { beside += message; end(); });
   });
-  const kill = (): Promise<void> => { child.kill('SIGKILL'); return gone; }, halt = (): void => { void kill(); };
+  /** Whoever still counts the memory of a process would hold up its end. */
+  const counting = new AbortController(), kill = (): Promise<void> => { counting.abort(); child.kill('SIGKILL'); return gone; }, halt = (): void => { void kill(); };
   until?.addEventListener('abort', halt, { once: true });
   void gone.then(() => { until?.removeEventListener('abort', halt); });
   /** What the app asked for, and nothing while it asked for none. */
@@ -134,9 +139,10 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
   // Also between two cells, where a thread may go on, though not as often: the app may wait there for minutes.
   const looks = setInterval(() => {
     ticks += 1;
-    if (isLooking || (!stopCell && ticks % 4)) return;
+    const isFourth = ticks % 4 === 0;
+    if (isLooking || (!stopCell && !isFourth)) return;
     isLooking = true;
-    void Promise.all([memoryOf(child.pid!), roomAt(folder)]).then(([mb, now]) => {
+    void Promise.all([memoryOf(child.pid!, isFourth, counting.signal), roomAt(folder)]).then(([mb, now]) => {
       isLooking = false;
       if (mb !== null && mb > most) (stopCell ?? halt)('memory'); else if (room !== null && now !== null && takesLastRoom(room, now)) (stopCell ?? halt)('disk');
     });

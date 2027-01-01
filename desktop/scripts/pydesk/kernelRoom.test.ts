@@ -7,8 +7,8 @@ import { expect, it, vi } from 'vitest';
 import { startKernel, takesLastRoom } from './kernelProcess';
 import { canTestDesk } from './lockedPython';
 
-const disk = vi.hoisted(() => ({ freeMb: 100_000 }));
-vi.mock('node:fs/promises', async (real) => ({ ...await real<object>(), statfs: () => Promise.resolve({ bavail: disk.freeMb, bsize: 1024 ** 2 }) }));
+const disk = vi.hoisted(() => ({ freeMb: 100_000, onAsk: () => undefined as void }));
+vi.mock('node:fs/promises', async (real) => ({ ...await real<object>(), statfs: () => { disk.onAsk(); return Promise.resolve({ bavail: disk.freeMb, bsize: 1024 ** 2 }); } }));
 
 it('stops only who takes much of the last room', () => {
   // A small stick that is nearly full, a Mac that was full before, a set of layered files on a large disk, and a disk that others fill slowly.
@@ -25,4 +25,11 @@ it.runIf(canTestDesk())('stops a cell that leaves the Mac no room', async () => 
     disk.freeMb = 500;
     expect((await over).stopped).toBe('disk');
   } finally { await kernel.close(); rmSync(at, { recursive: true, force: true }); }
+});
+
+it.runIf(canTestDesk())('starts no Python where Stop came while the disk was asked', async () => {
+  const halt = new AbortController(), at = realpathSync(mkdtempSync(join(tmpdir(), 'py-room-')));
+  mkdirSync(join(at, 'work/.tmp'), { recursive: true });
+  disk.onAsk = () => { halt.abort(new Error('Stop was pressed.')); };
+  try { await expect(startKernel(at, undefined, halt.signal).then((kernel) => kernel.close())).rejects.toThrow('Stop was pressed.'); } finally { disk.onAsk = () => undefined; rmSync(at, { recursive: true, force: true }); }
 });
