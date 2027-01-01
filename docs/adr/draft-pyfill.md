@@ -61,8 +61,8 @@ same blot again and again. 34 places were called fine, and 33 without it. A call
   color: it is called fine, as it was before this step.
 - The look for such pieces alone, without the model, was set on 99 pictures. On fresh ones it told 137 of 156 careless masks, and wrongly one of 156 careful ones. Of masks that are drawn wide on purpose, a box or an ellipse around the thing, it
   took the ground for a piece of the thing in 11 of 312, and of masks over ground where no thing stood in 6 of 156: on a lake, a ridge, rocks and the sea.
-- The app's guard asks for a hundredth of the place, and so passed over a brown blot where an ear of the dog stayed at the rim of a place that filled most of the view. On 620 fresh places of such width, 481 of them with a mask that holds the
-  whole thing, the added number found one more piece, and rightly; of those 481 two were called wrongly, with it and without it.
+- The app's guard asks for a hundredth of the place, and so passed over a brown blot where an ear of the dog stayed at the rim of a place that filled most of the view. On 620 fresh places of such width, 455 of them with a mask that holds the
+  whole thing, the added number found one more piece, and rightly; of those 455 two were called wrongly, with it and without it.
 - Six things on plain ground, with a careful mask: no model was asked, and all are fine, as before.
 - Clean ground with one long edge behind the thing, 24 drawn ones (a table before a wall, a joint, the corner of a room, large tiles; without a shadow, with a soft one and with a dark one): it was asked on 13 and was nearer to the truth on 11,
   with an error of 0.35 instead of 0.53. On the two others a dark shadow lies beside the thing; there both show, and both are told.
