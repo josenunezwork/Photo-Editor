@@ -20,9 +20,9 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 import { batchDigest } from '../../../scripts/catalogue/batchJournal';
 import type { Given } from './askFiles';
-import { besides, macPorts, type AskBox, type KeptIn, type MacTools, type Terminal, type Told } from './askHands';
+import { ASIDE, besides, macPorts, type AskBox, type KeptIn, type MacTools, type Terminal, type Told } from './askHands';
 import { HIDDEN, type AskRecord } from './askRecord';
-import { ASIDE, inWords, keepRows, NOTHING, UNSAVED } from './askRows';
+import { inWords, keepRows, NOTHING, UNSAVED } from './askRows';
 import { pictureOf } from './askRunRecipe';
 import { photosOfSet, write, type SetPhotosHere } from './askSetFiles';
 import { lend } from './askShelf';

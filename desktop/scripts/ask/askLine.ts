@@ -26,11 +26,11 @@ import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 
 import { shellQuote } from '../../../scripts/catalogue/storage';
 import { MOST_PHOTOS, openOut, photosIn, tellPassed, type Given } from './askFiles';
-import { besides, macPorts, type AskBox, type BoxJob, type Counts, type Hands, type KeptIn, type MacTools } from './askHands';
+import { ASIDE, besides, macPorts, type AskBox, type BoxJob, type Counts, type Hands, type KeptIn, type MacTools } from './askHands';
 import { isOfSet, refuseByPlace, runLinePlan, SAME_FINDS, tableFor } from './askPlan';
 import { orSentence } from './askRecipes';
 import { HIDDEN, openRecord, printsOf } from './askRecord';
-import { ASIDE, inWords, keepRows, NOTHING, tellRows, UNSAVED, type Came } from './askRows';
+import { inWords, keepRows, NOTHING, tellRows, UNSAVED, type Came } from './askRows';
 import { readPhotos, readWhatCan } from './askRun';
 import { likeText, runOverPhotos } from './askRunRecipe';
 import { lend, shelfAfter, shelfIn, usesShelf } from './askShelf';

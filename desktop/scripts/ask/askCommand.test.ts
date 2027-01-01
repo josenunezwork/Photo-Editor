@@ -1,6 +1,7 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import jpeg from 'jpeg-js';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { NoAnswer, type ModelAsk } from '@/lib/automation/askChain/types';
@@ -153,9 +154,21 @@ it.each([3, 12])('a line that only answers in words tells of each of %i photos b
     told.length = 0;
     expect(await askLine(asked, hands)).toEqual(counts);
     expect(told.join('\n')).toMatch(/^mug\.jpg \d+$/mu);
+    expect(runOf(here, 'out/facts').sum.left).toBe(1);
     expect(told.filter((line) => line.startsWith('Left as it was:'))).toEqual([expect.stringMatching(/^Left as it was: jar\.jpg\. jar\.jpg cannot be read\./u)]);
   }
   expect(tellFailed({ is: 'failed', out: 'out/facts', json: false }, hands)).toEqual(counts);
+});
+
+it.each([1, 2])('a line that takes a number where none is hears a way that works, over %i photos', async (photos) => {
+  const { hands, here, said: told } = fresh({ photos }), asked = { ...LINE, front: 4 as const, given: 'photos' }, mug = join(here, 'photos/mug.jpg'), whole = readFileSync(mug), { macTools } = hands, blind: StandIn['hands'] = { ...hands, macTools: (kept) => ({ ...macTools(kept), cutout: () => Promise.reject(new NoAnswer('Nothing stands out.')) }) };
+  // One photo has no number only where nothing stands out in it.
+  if (photos === 1) writeFileSync(mug, jpeg.encode({ width: 240, height: 180, data: Buffer.alloc(240 * 180 * 4, 205) }, 95).data);
+  expect(await askLine({ ...asked, line: 'found[1].light(0.3)', out: 'out/number' }, blind)).toEqual({ good: 0, check: 0, left: photos });
+  writeFileSync(mug, whole);
+  const way = /(?:\(photo\) => )?photo\.find\('[^']+', [^)]+\)/u.exec(told.join('\n'))![0].replace('[left, top, right, bottom]', '[80, 45, 160, 140]');
+  const { check, good, left } = await askLine({ ...asked, line: `${way}.light(0.3)`, out: 'out/way' }, hands);
+  expect([good + check, left]).toEqual([photos, 0]);
 });
 
 /** The real box, whose kit says this of it, too. */
