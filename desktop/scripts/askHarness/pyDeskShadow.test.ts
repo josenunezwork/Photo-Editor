@@ -60,6 +60,15 @@ say(same=off(cg.shadow(ground, thing, ground=ground, at=(200, 150), scale=0.8), 
     expect(said.why).toEqual([expect.stringContaining('cg.shadow(small, ground=ground)'), expect.stringContaining('cg.shadow(cut, ground=ground, at=(x, y), scale=0.5)'), expect.stringContaining('layer = cg.shadow(img, mask=cut)')]);
   });
 
+  it('never loses the thing: a page as large as its photo is a page, too, and what cannot be seen is not ok', async () => {
+    const said = await facts<{ same: number; lost: [boolean, string]; other: boolean; kept: boolean[] }>(`
+even = page(*bowl.shape[:2]); lost = cg.shadow(even, thing.mask, ground=even, at=(90, 120))
+relit = np.clip(bowl.astype(float) * (1.2, 1.1, 0.9, 1) + 10, 0, 255).astype(np.uint8); navy = (bowl[..., :3].mean(-1, keepdims=True) * (0.3, 0.5, 0.8, 0) + (0, 0, 0, 255)).astype(np.uint8)
+say(same=off(cg.shadow(even, thing, ground=even, at=(90, 120)), cg.shadow(thing, ground=even, at=(90, 120))).max(), lost=(lost.ok, lost.why), other=cg.shadow(bowl[::-1].copy(), thing, ground=page(500, 700), at=(90, 120)).ok,
+    kept=[cg.shadow(img, thing, ground=page(500, 700), at=(90, 120)).ok for img in (bowl, relit, navy)])`);
+    expect(said).toEqual({ same: 0, lost: [false, expect.stringContaining('not to be seen on this ground')], other: false, kept: [true, true, true] });
+  });
+
   it('stands a thing on a new ground where cg.lay lays it, with a shadow that falls away from the light in its photo', async () => {
     const said = await facts<{ of: number[]; mirrored: number[]; thing: number; why: string[]; ok: boolean[]; shape: number[] }>(`
 wide, high = thing.box[2] - thing.box[0], thing.box[3] - thing.box[1]
