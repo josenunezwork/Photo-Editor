@@ -118,7 +118,7 @@ lines, one_x0009_tab</t></is></c></row></sheetData>`]],
     // The band of a table, of a pivot table, and a picture behind the sheet.
     for (const one of [read(`${list}<tableParts count="1"><tablePart r:id="t"/></tableParts>`), read(list, { more: rels }), read(`${list}<picture r:id="p"/>`)]) {
       expect(one.rows).toEqual([['name', 'price'], ['mug', '']]);
-      expect(one.notes).toEqual([expect.stringMatching(/^2 cells with white words were read/u)]);
+      expect(one.notes).toEqual([expect.stringMatching(/^2 cells with words that may not be seen were read/u)]);
     }
     // A rule goes before the color that a cell has of its own.
     const ruled = read(`${list}<conditionalFormatting sqref="A1"><cfRule type="expression"/></conditionalFormatting>`);
@@ -127,6 +127,10 @@ lines, one_x0009_tab</t></is></c></row></sheetData>`]],
     // A ground out of the theme.
     expect(read(`<sheetData><row>${cell('A1', 'name', 3)}</row></sheetData>`).rows).toEqual([['name']]);
     expect(read(list).rows).toEqual([['mug']]);
+    // The same color of the theme for both is seen in no theme. In another shade, or as a white of its own, the words stay, and that is told.
+    const themed = (font: number, xml = ''): ReturnType<typeof read> => read(`<sheetData><row>${cell('A1', 'mug')}${cell('B1', 'what we pay', 5)}</row></sheetData>${xml}`, { looks: `${white}<xf numFmtId="0" fontId="${font}" fillId="3"/>` });
+    expect(themed(2)).toMatchObject({ rows: [['mug']], without: ['what 1 cell holds that cannot be seen in the sheet'], notes: [] });
+    expect(themed(1)).toMatchObject({ rows: [['mug', 'what we pay']], without: [], notes: [expect.stringMatching(/^1 cell with words that may not be seen was read/u)] });
   });
 
   it('leaves out letters that are too small to be seen, and does not count cells that are empty', () => {

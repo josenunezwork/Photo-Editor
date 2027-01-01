@@ -7,7 +7,7 @@ import { MOST_CLEAN_LETTERS, MOST_SVG_PIXELS, MOST_SVG_SIDE, PLAIN_SVG_SIDE, typ
 
 /** So long a side tells the shape of the page to a hundred thousandth. */
 const FINE = 100_000, ENDLESS = 'It repeats its parts without end, or has more of them than can be drawn.', XLINK = 'http://www.w3.org/1999/xlink';
-const OUTSIDE = /url\(\s*(?!["']?\s*(?:#|data:))|@import/giu;
+const OUTSIDE = /url\((?!\s*["']?\s*(?:#|data:))|@import/giu;
 
 function leadsOut(one: Element): boolean {
   const link = one.localName === 'a' ? null : one.getAttribute('href') ?? one.getAttributeNS(XLINK, 'href') ?? one.getAttribute('src');
@@ -53,8 +53,8 @@ async function withoutNotes(link: string, deep: number, left: { pixels: number }
   image.src = link;
   await image.decode().catch(() => undefined);
   const { naturalHeight: height, naturalWidth: width } = image;
+  if (!width || !height || width * height > left.pixels) return null;
   left.pixels -= width * height;
-  if (!width || !height || left.pixels < 0) return null;
   const canvas = new OffscreenCanvas(width, height);
   canvas.getContext('2d')!.drawImage(image, 0, 0);
   // A photo in PNG would be many times as large.
@@ -64,7 +64,7 @@ const asLink = (held: Blob): Promise<string> => new Promise((done, fail) => { co
 const isLeftOut = (one: Element): boolean => leadsOut(one) || (one.namespaceURI !== SVG_NAMESPACE) || ['metadata', 'title', 'desc', 'script', 'foreignObject'].includes(one.localName);
 const INNER = /url\(\s*(["']?)data:image\/[^)]*\)/giu;
 /** It names a place, and what stands after it counts where there is nothing. */
-const PLACE = /url\(\s*(?!["']?\s*(?:#|data:))[^)]*\)/giu;
+const PLACE = /url\((?!\s*["']?\s*(?:#|data:))[^)]*\)/giu;
 /**
  * Drawing programs write the names of folders and people into attributes and elements of their own. In the place of a picture from outside the browser would draw a torn page, and with a web page
  * inside it gives no picture away at all. A link to click on does nothing in a picture, and can name a folder of this Mac. Says whether a picture that lies in the file had to go.

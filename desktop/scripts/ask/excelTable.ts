@@ -92,7 +92,8 @@ function partsIn(bytes: Uint8Array): (path: string) => string | null {
   };
 }
 
-type Color = readonly [red: number, green: number, blue: number];
+/** `theme`: the name of one that the theme of the file gives, which another theme would change. */
+type Color = readonly [red: number, green: number, blue: number] & { readonly theme?: string };
 const BLACK: Color = [0, 0, 0], WHITE: Color = [255, 255, 255], FIRST: readonly Color[] = [BLACK, WHITE, [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [255, 0, 255], [0, 255, 255]];
 /** Words of so nearly the color of their ground that nobody reads them. */
 const isLost = (color: Color, ground: Color): boolean => color.every((one, n) => Math.abs(one - ground[n]!) <= 16);
@@ -106,7 +107,7 @@ function colorsIn(theme: string): (of: Tag['of']) => Color | null {
     const number = Number(of.theme), named = Number(of.indexed);
     const color = of.rgb ? hexColor(of.rgb) : of.theme !== undefined ? own[number < 4 ? [1, 0, 3, 2][number]! : number] ?? [WHITE, BLACK][number] ?? null : of.indexed !== undefined ? (named === 64 ? BLACK : named === 65 ? WHITE : FIRST[named < 8 ? named : named - 8] ?? null) : null;
     const tint = Math.max(-1, Math.min(1, Number(of.tint ?? 0) || 0));
-    return color && (color.map((one) => (tint < 0 ? one * (1 + tint) : one + (255 - one) * tint)) as unknown as Color);
+    return color && (Object.assign(color.map((one) => (tint < 0 ? one * (1 + tint) : one + (255 - one) * tint)), !of.rgb && of.theme !== undefined ? { theme: `${number} ${tint}` } : {}) as unknown as Color);
   };
 }
 type ColorOf = ReturnType<typeof colorsIn>;
@@ -158,7 +159,7 @@ function looksIn(xml: string, colorOf: ColorOf): readonly Look[] {
     else if (list === 'fills' && name === 'fill') fills.push('none');
     else if (list === 'fills' && name === 'patternFill') { isSolid = of.patternType === 'solid'; if (!isSolid && of.patternType && of.patternType !== 'none') fills[fills.length - 1] = null; }
     else if (list === 'fills' && name === 'gradientFill') fills[fills.length - 1] = null;
-    else if (list === 'fills' && name === 'fgColor' && isSolid) fills[fills.length - 1] = of.theme === undefined ? colorOf(of) : null;
+    else if (list === 'fills' && name === 'fgColor' && isSolid) fills[fills.length - 1] = colorOf(of);
     else if (list === 'cellXfs' && name === 'xf') {
       const id = Number(of.numFmtId ?? 0), font = fonts[Number(of.fontId ?? 0)], fill = fills[Number(of.fillId ?? 0)];
       all.push({ format: own.get(id) ?? formatByNumber(id), color: font === undefined ? BLACK : font, ground: fill === undefined ? 'none' : fill, isTiny: tiny.has(Number(of.fontId ?? 0)) });
@@ -202,7 +203,7 @@ export function excelTable(bytes: Uint8Array, locale: string): ExcelTable {
   let row: Row | null = null, isHiddenRow = false, column = -1, line = -1, cell: Cell | null = null, value = '', isValue = false, hasFormula = false, showsZero = true, hasPicture = false, hiddenRows = 0, unseen = 0, empty = 0, plainly = 0, unsure = 0, cells = 0, letters = 0;
   /** What of the cell can be seen, and whether something in it cannot. */
   const shown = ({ look: { color, format, ground: own, isTiny }, type }: Cell): { readonly text: string; readonly isLess: boolean } => {
-    const ground = own === 'none' ? (isBare ? WHITE : null) : hasRules ? null : own, seen = (one: Color | null, isSmall = isTiny): boolean => !isSmall && (!one || !ground || !isLost(one, ground));
+    const ground = own === 'none' ? (isBare ? WHITE : null) : hasRules ? null : own, seen = (one: Color | null, isSmall = isTiny): boolean => !isSmall && (!one || !ground || !(ground.theme === undefined ? isLost(one, ground) : one.theme === ground.theme));
     if (type === 's' || type === 'str' || type === 'inlineStr') {
       const { pieces, text } = type === 's' ? words[Number(value)] ?? NONE : type === 'str' ? { text: plain(value), pieces: null } : inCell.take(), left = pieces ? pieces.filter((one) => seen(one.color ?? color, one.isTiny ?? isTiny)).map((one) => one.text).join('') : seen(color) ? text : '', formed = textSeen(left, format), out = left.trim() && (formed.color === null || seen(hexColor(formed.color), false)) ? formed.text : '';
       return { text: out, isLess: left.trim() !== text.trim() || (!out.trim() && text.trim() !== '') };
@@ -227,7 +228,7 @@ export function excelTable(bytes: Uint8Array, locale: string): ExcelTable {
     if (isHiddenRow) { if (text.trim() || isLess) row.cells.set(column, ''); return; }
     if (isHiddenColumn[column]) { if (text.trim() || isLess) hidden.add(column); return; }
     unseen += Number(isLess);
-    unsure += Number(text !== '' && ground === 'none' && !isBare && color !== null && isLost(color, WHITE));
+    unsure += Number(text !== '' && color !== null && (ground === 'none' ? !isBare && isLost(color, WHITE) : ground?.theme !== undefined && isLost(color, ground)));
     if (text.trim()) row.cells.set(column, text);
   };
   walk(xml, (tag) => {
@@ -280,7 +281,7 @@ export function excelTable(bytes: Uint8Array, locale: string): ExcelTable {
   if (empty) without.push(`${countNoun(empty, 'cell')} with a formula that has no value in the file (open it in Excel and save it once)`);
   if (merged.length) notes.push(`What stands in a merged field stands in its first cell, and its other cells are empty (${countNoun(merged.length, 'field')}).`);
   if (hasRules) notes.push('The sheet has rules that color or hide cells by what they hold (conditional formats). What only such a rule hides was read.');
-  if (unsure) notes.push(`${countNoun(unsure, 'cell')} with white words ${unsure === 1 ? 'was' : 'were'} read, for a table or a picture may lie behind ${unsure === 1 ? 'it' : 'them'}.`);
+  if (unsure) notes.push(`${countNoun(unsure, 'cell')} with words that may not be seen ${unsure === 1 ? 'was' : 'were'} read, for ${unsure === 1 ? 'its' : 'their'} ground is not known for sure.`);
   if (plainly) notes.push(`${countNoun(plainly, 'number')} ${plainly === 1 ? 'stands' : 'stand'} there without ${plainly === 1 ? 'its' : 'their'} format.`);
   return { sheet: sheet.name, rows: table, without, notes };
 }

@@ -62,6 +62,12 @@ describe('an SVG in the closed window', () => {
     expect([at(50, 50), clean.match(/Volumes|anna/u)]).toEqual([[192, 32, 64, 255], null]);
   }, 60_000);
 
+  it('keeps a small picture beside one that is too large, and a fill of its own however it is written', async () => {
+    const png = (width: number, height: number): string => `data:image/png;base64,${PNG.sync.write(Object.assign(new PNG({ width, height }), { data: Buffer.alloc(width * height * 4, 255) })).toString('base64')}`;
+    const { at, notes } = await drawn(svg(`<linearGradient id="g"><stop stop-color="#c02040"/></linearGradient><image href="${png(5200, 5000)}" width="10" height="10"/><image href="${png(4, 4)}" x="10" width="10" height="10"/><rect x="20" width="20" height="20" fill="url( '#g' )"/>`));
+    expect([at(25, 25)[3], at(75, 25)[3], at(150, 50), notes]).toEqual([0, 255, [192, 32, 64, 255], ['A picture inside of it cannot be read, or is too large, and was left out.']]);
+  }, 60_000);
+
   it('follows no link, runs no script and tells what is missing', async () => {
     const asked: string[] = [], server = createServer((request, answer) => { asked.push(request.url!); answer.end(); });
     await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
