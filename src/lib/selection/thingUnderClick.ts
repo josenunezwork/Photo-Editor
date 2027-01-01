@@ -8,8 +8,6 @@ export interface ClickGridPhoto {
   readonly width: number;
   readonly height: number;
   readonly data: Uint8Array | Uint8ClampedArray;
-  /** Optional compositor content/revision key; when omitted, every pixel is hashed so edits never hit stale caches. */
-  readonly key?: string;
 }
 
 export interface PreparedClickGrid {
@@ -202,23 +200,10 @@ export function joinedTo(start: number, on: Uint8Array, w: number, h: number): U
   return out;
 }
 
-/** `on` with all that it holds on every side (flooding outside from all four image borders). */
+/** `on` with all that it holds on every side. */
 export function filled(on: Uint8Array, w: number, h: number): Uint8Array {
-  const n = w * h, outside = new Uint8Array(n), q = new Int32Array(n);
-  let head = 0, tail = 0;
-  const push = (i: number) => { if (!on[i] && !outside[i]) { outside[i] = 1; q[tail++] = i; } };
-  for (let x = 0; x < w; x += 1) { push(x); push(n - w + x); }
-  for (let y = 0; y < h; y += 1) { push(y * w); push(y * w + w - 1); }
-  while (head < tail) {
-    const i = q[head++]!, x = i % w;
-    if (x > 0) push(i - 1);
-    if (x < w - 1) push(i + 1);
-    if (i >= w) push(i - w);
-    if (i < n - w) push(i + w);
-  }
-  const out = new Uint8Array(n);
-  for (let i = 0; i < n; i += 1) out[i] = outside[i] ? 0 : 1;
-  return out;
+  const open = joinedTo(0, on.map(v => 1 - v), w, h);
+  return open.map(v => 1 - v);
 }
 
 /** Red-black SOR relaxation bringing `share` (0 ground, 1 thing) to agree with bonded neighbours and `told`. */
@@ -252,9 +237,8 @@ export function relaxGrid(
 
 let cachedGrid: PreparedClickGrid | null = null;
 
-function photoStamp({ width, height, data, key }: ClickGridPhoto): string {
-  if (key) return `${width}:${height}:${key}`;
-  // Hash every pixel (never stride-skipping) so local edits anywhere in the photo invalidate the grid cache.
+/** Reads every pixel: a photo that was painted on in one place is another photo. */
+function photoStamp({ width, height, data }: ClickGridPhoto): string {
   let h1 = Math.imul(width, 2654435761) >>> 0, h2 = Math.imul(height, 2246822519) >>> 0;
   if ((data.byteOffset & 3) === 0 && (data.byteLength & 3) === 0) {
     const u32 = new Uint32Array(data.buffer, data.byteOffset, data.byteLength >>> 2);

@@ -115,4 +115,21 @@ describe('enhanceClickThing', () => {
     const largerArea = enhanced!.larger!.reduce((sum, v) => sum + Number(v >= 128), 0);
     expect(largerArea).toBeGreaterThan(enhArea * 2);
   });
+
+  it('leaves a thing alone that the photo cuts off at two sides', () => {
+    const w = 160, h = 120;
+    const photo = makePhoto(w, h, (x, y) => (x < 70 && y > 50 ? [150, 60, 40] : [225, 224, 220]));
+    const seed = Uint8Array.from({ length: w * h }, (_, i) => (i % w < 70 && i >= 51 * w ? 255 : 0));
+    const base: ClickCandidate = { width: w, height: h, onEdge: 0.95, seed, larger: null, holes: null };
+    expect(enhanceClickThing(photo, 30 / w, 90 / h, base)?.seed).toEqual(seed);
+  });
+
+  it('finds nothing on bare, uneven ground', () => {
+    const w = 160, h = 120;
+    const photo = makePhoto(w, h, (x, y) => {
+      const v = 170 + 14 * Math.sin(x * 0.21 + Math.sin(y * 0.13) * 2) + 10 * Math.sin(y * 0.31 + x * 0.07);
+      return [v, v * 0.92, v * 0.8];
+    });
+    for (const [x, y] of [[0.5, 0.5], [0.3, 0.7], [0.75, 0.35]] as const) expect(enhanceClickThing(photo, x, y, null)).toBeNull();
+  });
 });

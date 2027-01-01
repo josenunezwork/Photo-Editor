@@ -17,8 +17,6 @@ import {
   type PreparedClickGrid,
 } from './thingUnderClick';
 
-export type ClickPhoto = ClickGridPhoto;
-
 export interface ClickCandidate {
   readonly width: number;
   readonly height: number;
@@ -36,6 +34,10 @@ export interface ClickCandidate {
 }
 
 const RIM = 3;
+/** The least share of a side that a thing touches rather than grazes. */
+const TOUCHES = 0.03;
+/** The least share of an outline on edges of the photo for a thing that no other look confirms: less is a patch of sand or wall. */
+const SOUND = 0.85;
 
 const SRGB_LIN = /* @__PURE__ */ Float32Array.from({ length: 256 }, (_, v) => srgbToLinear(v / 255));
 
@@ -195,7 +197,15 @@ function multiScaleOnEdge(mask: Uint8Array, maps: CachedPhotoMaps, thresholdScal
   return outline ? held / outline : 0;
 }
 
-/** Total border share and maximum share along any single border edge (detects desk/floor leaks like `lamp3`). */
+/** A desk or a wall runs on to three sides of the photo; a thing that the photo cuts off mostly to one or two. */
+function runsOn(mask: Uint8Array, w: number, h: number): boolean {
+  let top = 0, bottom = 0, left = 0, right = 0;
+  for (let x = 0; x < w; x += 1) { top += Number(mask[RIM * w + x]! > 0); bottom += Number(mask[(h - 1 - RIM) * w + x]! > 0); }
+  for (let y = 0; y < h; y += 1) { left += Number(mask[y * w + RIM]! > 0); right += Number(mask[y * w + w - 1 - RIM]! > 0); }
+  return [top / w, bottom / w, left / h, right / h].filter(share => share >= TOUCHES).length >= 3;
+}
+
+/** The share of the whole rim that a mask touches, and the largest share of any one side. */
 function rimContact(mask: Uint8Array, w: number, h: number): { total: number; maxSide: number } {
   let top = 0, bot = 0, left = 0, right = 0;
   for (let x = 0; x < w; x += 1) {
@@ -683,10 +693,10 @@ function refineSeedLocally(
  *    when the click sits inside a crisp smaller closed object within a larger cluster, keep the smaller object for click 1
  *    and offer the enclosing whole as `larger` for click 2.
  * 2. Ray-bounded multi-scale closed-contour click segmentation when `base` returned null or leaked into a border/table.
- * 3. Local thin-part / rim-highlight recovery, false-hole protection, and soft side-shadow trimming.
+ * 3. Local thin-part recovery and false-hole protection.
  */
 export function enhanceClickThing(
-  photo: ClickPhoto,
+  photo: ClickGridPhoto,
   x: number,
   y: number,
   base: ClickCandidate | null,
@@ -698,20 +708,7 @@ export function enhanceClickThing(
   const n = w * h;
 
   const baseAtGrid = base ? resampleMask(base.seed, base.width, base.height, w, h) : null;
-  const baseRim = baseAtGrid ? rimContact(baseAtGrid, w, h) : { total: 0, maxSide: 0 };
-  let baseSpanLeak = false;
-  if (baseAtGrid) {
-    let minX = w, maxX = -1, totalOn = 0, lowerOn = 0;
-    const lowerY = Math.floor(h * 0.68);
-    for (let i = 0; i < n; i += 1) if (baseAtGrid[i]! >= 128) {
-      const gx = i % w, gy = (i - gx) / w;
-      totalOn += 1;
-      if (gx < minX) minX = gx; if (gx > maxX) maxX = gx;
-      if (gy >= lowerY) lowerOn += 1;
-    }
-    if (y < 0.5 && maxX - minX + 1 >= w * 0.84 && lowerOn >= totalOn * 0.62 && totalOn >= n * 0.14) baseSpanLeak = true;
-  }
-  const baseLeaked = base !== null && (baseRim.total > 0.16 || baseRim.maxSide > 0.52 || baseSpanLeak);
+  const baseLeaked = baseAtGrid !== null && runsOn(baseAtGrid, w, h);
 
   const getPale = () => (maps.pale !== undefined ? maps.pale : (maps.pale = outlinePaleOnPaper(photo, null, photo.width, photo.height)));
   const getHue = () => (maps.hue !== undefined ? maps.hue : (maps.hue = maps.rimChroma >= 8 ? findSubjectByHue(photo) : null));
@@ -733,7 +730,7 @@ export function enhanceClickThing(
     faintEdge: boolean,
   ): ClickCandidate => {
     const ray = getRay();
-    if (ray && ray.onEdge >= 0.84) {
+    if (ray && ray.onEdge >= SOUND) {
       const wholeAtGrid = resampleMask(wholeSeed, wholeW, wholeH, w, h);
       let cArea = 0, wArea = 0, cInW = 0, cPerim = 0, cOutWhole = 0;
       for (let i = 0; i < n; i += 1) {
@@ -753,9 +750,9 @@ export function enhanceClickThing(
           }
         }
       }
-      // Distinct small clicked object bordering the outside of a much larger cluster (e.g. vase beside sofa, single berry):
-      // require `bordersOutside` so an interior rib/stripe completely inside one product (`ribbed-vase`) is never split off,
-      // and cap at 30% of `whole` so two-part studio products (`linen-lamp`, `cat-lamp`) stay whole.
+      // Distinct small clicked object bordering the outside of a much larger cluster (a vase beside a sofa, a single berry):
+      // require `bordersOutside` so an interior rib/stripe completely inside one product is never split off,
+      // and cap at 30% of `whole` so a product of two parts, such as a lamp, stays whole.
       const bordersOutside = cOutWhole >= cPerim * 0.15;
       if (bordersOutside && cArea >= n * 0.004 && cArea <= wArea * 0.3 && cInW >= cArea * 0.85) {
         const refined = refineSeedLocally(maps, ray.seed, null, x, y);
@@ -798,7 +795,7 @@ export function enhanceClickThing(
       if (holesAtGrid?.[i]) holeArea += 1;
     }
     if (bInH >= bArea * 0.9 && hArea >= (bArea + holeArea) * 1.2) {
-      if (base.onEdge >= 0.85) {
+      if (base.onEdge >= SOUND) {
         // Sound smaller clicked object: keep `base` and its holes for click 1, offer the enclosing hue foreground for click 2.
         hueLarger = hueAtGrid;
       } else {
@@ -825,7 +822,7 @@ export function enhanceClickThing(
     const closedCand = getRay();
     if (closedCand) {
       const refined = refineSeedLocally(maps, closedCand.seed, null, x, y);
-      return {
+      if (refined.onEdge >= SOUND) return {
         width: w, height: h, seed: refined.seed, onEdge: refined.onEdge,
         larger: closedCand.larger, holes: refined.holes,
       };
@@ -833,7 +830,7 @@ export function enhanceClickThing(
     return base;
   }
 
-  // 4) `base` exists and did not leak: apply local refinements (false-hole guard, elongated handles/straps, rim notches, side shadow).
+  // 4) `base` exists and did not leak: apply local refinements (false-hole guard, elongated handles and straps).
   const holesAtGrid = base.holes ? resampleMask(base.holes, base.width, base.height, w, h) : null;
   const refined = refineSeedLocally(maps, baseAtGrid!, holesAtGrid, x, y);
   const existingLarger = base.larger ? resampleMask(base.larger, base.width, base.height, w, h) : null;

@@ -76,116 +76,80 @@ it('looks for nothing once another tool is picked', async () => {
   expect(await press(0, true)).not.toHaveBeenCalled();
 });
 
-it('resolves lazy larger on click 2 without running a wasted brush stroke, respects document zoom/pan, and supports Undo', async () => {
-  const resolveLarger = vi.fn(async () => row(6));
-  const findThing = vi.fn<QuickSelectGesturePorts['findThing']>((_, __, show) => {
-    const small = row(3);
-    show(small);
-    // Attaching `larger` with the same `thing` must not re-commit `thing`.
-    show(small, resolveLarger);
-    return Promise.resolve();
-  });
-  const ports = { source: () => null, preview: vi.fn(), failed: vi.fn(), prepareThing: () => Promise.resolve(), findThing };
+/** The brush with a finder of its own; `click` presses at a document point and lets go, after `drag` pixels. */
+function brushWith(findThing: QuickSelectGesturePorts['findThing']) {
+  const ports: QuickSelectGesturePorts = { source: () => null, preview: vi.fn(), failed: vi.fn(), prepareThing: () => Promise.resolve(), findThing };
   const { result } = renderHook(({ on }) => useQuickSelectGesture(on, { current: ports }), { initialProps: { on: true } });
   const place = Object.assign(document.createElement('canvas'), { setPointerCapture: () => undefined, hasPointerCapture: () => false });
-  const at = (clientX: number, clientY = 2, shiftKey = false) => ({ pointerId: 1, clientX, clientY, shiftKey, currentTarget: place }) as unknown as PointerEvent<HTMLCanvasElement>;
+  const click = async (x: number, { shiftKey = false, subtract = false, drag = 0 } = {}) => {
+    const at = (clientX: number) => ({ pointerId: 1, clientX, clientY: 2, shiftKey, currentTarget: place }) as unknown as PointerEvent<HTMLCanvasElement>;
+    await act(async () => {
+      result.current.begin(at(2), { x, y: 2 }, { size: 2, subtract });
+      if (drag) result.current.move(at(2 + drag), { x, y: 2 });
+      result.current.end(at(2 + drag), false);
+      await vi.dynamicImportSettled();
+      await new Promise((resolve) => { setTimeout(resolve); });
+    });
+  };
+  return click;
+}
+const rowsSelected = () => { const data = useEditorStore.getState().document?.selection?.data; return Array.from({ length: SIZE }, (_, y) => data?.[y * SIZE] ?? 0).join(''); };
+/** Finds three rows, and six for a second click. */
+const threeThenSix = () => {
+  const larger = vi.fn(() => Promise.resolve<Selection | null>(row(6)));
+  return { larger, find: vi.fn<QuickSelectGesturePorts['findThing']>((_, __, show) => { show(row(3), larger); return Promise.resolve(); }) };
+};
 
-  act(() => {
-    result.current.begin(at(2), { x: 2, y: 2 }, { size: 2, subtract: false });
-    result.current.end(at(2), false);
-  });
-  await act(async () => {
-    await vi.waitFor(() => { expect(useEditorStore.getState().document?.selection?.bounds?.h).toBe(3); });
-  });
-  expect(resolveLarger).not.toHaveBeenCalled();
-  expect(runSpy).toHaveBeenCalledTimes(1);
-
-  // Zoom in (2x) and move viewport coordinates: clicking the same document point still expands without running brush stroke.
+it('a second click at the same place takes what the thing stands on, as a History step of its own', async () => {
+  const { find, larger } = threeThenSix(), click = brushWith(find);
+  await click(2);
+  expect([rowsSelected(), larger.mock.calls.length]).toEqual(['11100000', 0]);
   useEditorStore.setState({ viewport: { zoom: 2, panX: 100, panY: 50 } });
-  act(() => {
-    result.current.begin(at(240, 180), { x: 3, y: 2 }, { size: 2, subtract: false });
-    result.current.end(at(240, 180), false);
-  });
-  await act(async () => {
-    await vi.waitFor(() => { expect(useEditorStore.getState().document?.selection?.bounds?.h).toBe(6); });
-  });
-  expect(resolveLarger).toHaveBeenCalledOnce();
-  expect(runSpy).toHaveBeenCalledTimes(1);
-  expect(findThing).toHaveBeenCalledOnce();
-
-  // Undo restores the smaller reading, and a second Undo clears the selection.
+  await click(3);
+  expect([rowsSelected(), runSpy.mock.calls.length, find.mock.calls.length]).toEqual(['11111100', 1, 1]);
   act(() => { useEditorStore.getState().undo(); });
-  expect(useEditorStore.getState().document?.selection?.bounds?.h).toBe(3);
+  expect(rowsSelected()).toBe('11100000');
   act(() => { useEditorStore.getState().undo(); });
   expect(useEditorStore.getState().document?.selection?.bounds ?? null).toBeNull();
 });
 
-it('does not expand after panning to a different document point, and allows Shift-click 2 after Shift-click 1', async () => {
+it('a second Shift-click adds the larger thing to what was selected before', async () => {
   useEditorStore.getState().setSelectionDirect(bottomRow(1), 'Initial');
-  const findThing = vi.fn<QuickSelectGesturePorts['findThing']>((_, __, show) => { show(row(2), row(5)); return Promise.resolve(); });
-  const ports = { source: () => null, preview: vi.fn(), failed: vi.fn(), prepareThing: () => Promise.resolve(), findThing };
-  const { result } = renderHook(({ on }) => useQuickSelectGesture(on, { current: ports }), { initialProps: { on: true } });
-  const place = Object.assign(document.createElement('canvas'), { setPointerCapture: () => undefined, hasPointerCapture: () => false });
-  const at = (clientX: number, shiftKey = false) => ({ pointerId: 1, clientX, clientY: 2, shiftKey, currentTarget: place }) as unknown as PointerEvent<HTMLCanvasElement>;
-
-  // Shift-click 1 adds row(2) to bottomRow(1).
-  act(() => {
-    result.current.begin(at(2, true), { x: 2, y: 2 }, { size: 2, subtract: false });
-    result.current.end(at(2, true), false);
-  });
-  await act(async () => {
-    await vi.waitFor(() => { expect(useEditorStore.getState().document?.selection?.data[SIZE]).toBe(1); });
-  });
-  expect(useEditorStore.getState().document?.selection?.data[SIZE * 4]).toBe(0);
-
-  // Shift-click 2 at the same document point expands to row(5) + bottomRow(1).
-  act(() => {
-    result.current.begin(at(2, true), { x: 2, y: 2 }, { size: 2, subtract: false });
-    result.current.end(at(2, true), false);
-  });
-  await act(async () => {
-    await vi.waitFor(() => { expect(useEditorStore.getState().document?.selection?.data[SIZE * 4]).toBe(1); });
-  });
-  expect(useEditorStore.getState().document?.selection?.data[SIZE * 7]).toBe(1);
-
-  // After cancel(), stale wider state is cleared.
-  act(() => { result.current.cancel(); });
-  expect(findThing).toHaveBeenCalledOnce();
+  const { find } = threeThenSix(), click = brushWith(find);
+  await click(2, { shiftKey: true });
+  expect(rowsSelected()).toBe('11100001');
+  await click(2, { shiftKey: true });
+  expect(rowsSelected()).toBe('11111101');
 });
 
-it('leaves click 1 selection and History untouched when lazy larger resolves null on click 2', async () => {
-  const resolveLarger = vi.fn(async () => null);
-  const findThing = vi.fn<QuickSelectGesturePorts['findThing']>((_, __, show) => {
-    show(row(3), resolveLarger);
-    return Promise.resolve();
-  });
-  const ports = { source: () => null, preview: vi.fn(), failed: vi.fn(), prepareThing: () => Promise.resolve(), findThing };
-  const { result } = renderHook(({ on }) => useQuickSelectGesture(on, { current: ports }), { initialProps: { on: true } });
-  const place = Object.assign(document.createElement('canvas'), { setPointerCapture: () => undefined, hasPointerCapture: () => false });
-  const at = (clientX: number) => ({ pointerId: 1, clientX, clientY: 2, shiftKey: false, currentTarget: place }) as unknown as PointerEvent<HTMLCanvasElement>;
+it.each([
+  ['elsewhere', 1, 9, {}],
+  ['with Alt', 2, 1, { subtract: true }],
+  ['that turns into a drag', 2, 1, { drag: 12 }],
+])('a second press %s paints as before', async (_, first, zoom, how) => {
+  const { find, larger } = threeThenSix(), click = brushWith(find);
+  await click(first);
+  useEditorStore.setState({ viewport: { zoom, panX: 0, panY: 0 } });
+  await click(2, how);
+  expect([larger.mock.calls.length, runSpy.mock.calls.length]).toEqual([0, 2]);
+});
 
-  act(() => {
-    result.current.begin(at(2), { x: 2, y: 2 }, { size: 2, subtract: false });
-    result.current.end(at(2), false);
-  });
-  await act(async () => {
-    await vi.waitFor(() => { expect(useEditorStore.getState().document?.selection?.bounds?.h).toBe(3); });
-  });
-  const selAfterClick1 = useEditorStore.getState().document?.selection?.id;
+it('offers nothing larger once anything in the document has changed', async () => {
+  const { find, larger } = threeThenSix(), click = brushWith(find);
+  await click(2);
+  const before = useEditorStore.getState().document!;
+  useEditorStore.setState({ document: { ...before, revision: before.revision + 1 } });
+  await click(2);
+  expect([larger.mock.calls.length, runSpy.mock.calls.length]).toEqual([0, 2]);
+});
 
-  // Click 2 at the same spot invokes lazy larger, gets null, and neither shrinks selection nor runs a brush stroke.
-  act(() => {
-    result.current.begin(at(2), { x: 2, y: 2 }, { size: 2, subtract: false });
-    result.current.end(at(2), false);
-  });
-  await act(async () => {
-    await vi.waitFor(() => { expect(resolveLarger).toHaveBeenCalledOnce(); });
-  });
-  expect(useEditorStore.getState().document?.selection?.id).toBe(selAfterClick1);
-  expect(useEditorStore.getState().document?.selection?.bounds?.h).toBe(3);
-  expect(runSpy).toHaveBeenCalledTimes(1);
-
-  // One Undo still clears click 1 directly (no extra History step was pushed by the rejected click 2).
+it('leaves the selection and History alone where nothing larger was found after all', async () => {
+  const { find, larger } = threeThenSix(), click = brushWith(find);
+  larger.mockResolvedValue(null);
+  await click(2);
+  const { id } = useEditorStore.getState().document!.selection!;
+  await click(2);
+  expect([larger.mock.calls.length, useEditorStore.getState().document!.selection!.id]).toEqual([1, id]);
   act(() => { useEditorStore.getState().undo(); });
   expect(useEditorStore.getState().document?.selection?.bounds ?? null).toBeNull();
 });

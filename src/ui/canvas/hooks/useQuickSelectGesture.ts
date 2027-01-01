@@ -6,8 +6,8 @@ import { useEditorStore } from '@/state/editorStore';
 import type { QuickSelectController, QuickSelectGesture, QuickSelectSource } from '@/tools/select/quickSelect/quickSelectController';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 
-/** A wider enclosing reading offered for a second click on the same place: either ready or refined on demand. */
-export type QuickSelectLargerOffer = Selection | ((signal: AbortSignal) => Promise<Selection | null>);
+/** Cuts out what the thing stands on; null where there is nothing larger after all. */
+export type FindLargerThing = (signal: AbortSignal) => Promise<Selection | null>;
 
 export interface QuickSelectGesturePorts {
   readonly source: (document: Document) => QuickSelectSource | null;
@@ -15,8 +15,8 @@ export interface QuickSelectGesturePorts {
   readonly failed: () => void;
   /** Lets the object finder read the photo ahead of the first click, where it is on this device. */
   readonly prepareThing: (document: Document) => Promise<void>;
-  /** Shows the whole thing under a document pixel, and optionally a wider plausible reading for a second click on the same place. */
-  readonly findThing: (document: Document, point: LocalPoint, show: (thing: Selection, larger?: QuickSelectLargerOffer | null) => void, signal: AbortSignal) => Promise<void>;
+  /** Shows the whole thing under a document pixel, and once more where that was only a part of it. `larger` is for a second click at the same place. */
+  readonly findThing: (document: Document, point: LocalPoint, show: (thing: Selection, larger?: FindLargerThing | null) => void, signal: AbortSignal) => Promise<void>;
 }
 
 export interface QuickSelectBrush {
@@ -31,13 +31,13 @@ export interface QuickSelectBrush {
   pointerId: () => number | null;
 }
 
-interface WiderClickState {
-  readonly documentId: string;
-  readonly selectionId: string;
+/** What a second click may take: only while the document is still the very one the first click left. */
+interface LargerOffer {
+  readonly document: Document;
   readonly point: LocalPoint;
-  readonly shift: boolean;
-  readonly beforeSelection: Selection | null;
-  readonly larger: QuickSelectLargerOffer;
+  /** What was selected before the first click, which the thing was added to. */
+  readonly before: Selection | null;
+  readonly find: FindLargerThing;
 }
 
 /** Long enough for the tool switch to paint first, and for a tool only passed through to read nothing. */
@@ -46,7 +46,7 @@ const READY_AFTER_MS = 100;
 const READY_AGAIN_MS = 15_000;
 /** How far a press may stray, in screen pixels, and still be a click. */
 const CLICK_SLOP = 3;
-/** How close a second click must be, in screen pixels (scaled by zoom in document space), to expand to the larger reading. */
+/** How far from the first click, in screen pixels, a second one still means the same place. */
 const SAME_CLICK_SLOP = 8;
 const HISTORY_LABEL = 'Quick selection';
 let clicks = 0;
@@ -62,10 +62,9 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
   const placeRef = useRef<HTMLElement | null>(null);
   /** The search for the thing under the last click. */
   const searchRef = useRef<AbortController | null>(null);
-  /** Wider plausible reading offered for a second click on the same document point while the smaller selection is still active. */
-  const widerRef = useRef<WiderClickState | null>(null);
-  /** Pending second-click expansion deferred until pointer release so click 2 never runs a wasted brush stroke. */
-  const pendingWiderRef = useRef<{ readonly gesture: QuickSelectGesture; readonly wider: WiderClickState } | null>(null);
+  const offerRef = useRef<LargerOffer | null>(null);
+  /** A press at the place of the offer: let go it takes the larger thing, moved it is a stroke like any other. */
+  const secondPressRef = useRef<{ readonly gesture: QuickSelectGesture; readonly offer: LargerOffer } | null>(null);
 
   const brush = useMemo<QuickSelectBrush>(() => {
     const endSearch = (): boolean => {
@@ -90,59 +89,33 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
     /** The patch is selected at once; the thing takes its place in the same History step, unless anything has changed by then. With no patch, the step comes with the thing. */
     const commit = (selection: Selection | null, gesture: QuickSelectGesture) => {
       const { document: before, setSelectionDirect } = useEditorStore.getState();
-      if (!gesture.click || !before) { widerRef.current = null; setSelectionDirect(selection, HISTORY_LABEL); return; }
-      widerRef.current = null;
+      offerRef.current = null;
+      if (!gesture.click || !before) { setSelectionDirect(selection, HISTORY_LABEL); return; }
       const step = { coalesceKey: `quick-select-click:${(clicks += 1).toString()}`, undoDocument: before };
       if (selection) setSelectionDirect(selection, HISTORY_LABEL, step);
       let shown = useEditorStore.getState().document;
       // A press made while the patch was still settling, or another tool, has ended this search before it began.
       if (!shown || !controllerRef.current || [...gesturesRef.current].some((other) => other !== gesture)) return;
-      const search = startSearch();
-      const clickPoint = gesture.points[0]!;
-      const beforeSelection = before.selection?.bounds ? before.selection : null;
-      let lastShownThing: Selection | null = null;
-      void portsRef.current.findThing(shown, clickPoint, (thing, larger) => {
+      const search = startSearch(), point = gesture.points[0]!, selected = before.selection?.bounds ? before.selection : null;
+      let last: Selection | null = null;
+      void portsRef.current.findThing(shown, point, (thing, larger) => {
         if (searchRef.current !== search) return;
         if (useEditorStore.getState().document !== shown) { endSearch(); return; }
-        if (thing !== lastShownThing) {
-          lastShownThing = thing;
-          const nextSelection = beforeSelection ? combineSelectionsOwned(beforeSelection, thing, 'add', before.width, before.height) : thing;
-          setSelectionDirect(nextSelection, HISTORY_LABEL, step);
+        if (thing !== last) {
+          last = thing;
+          setSelectionDirect(selected ? combineSelectionsOwned(selected, thing, 'add', before.width, before.height) : thing, HISTORY_LABEL, step);
           shown = useEditorStore.getState().document;
         }
-        if (larger && shown?.selection) {
-          widerRef.current = {
-            documentId: shown.id,
-            selectionId: shown.selection.id,
-            point: clickPoint,
-            shift: beforeSelection !== null,
-            beforeSelection,
-            larger,
-          };
-        } else {
-          widerRef.current = null;
-        }
+        offerRef.current = larger && shown ? { document: shown, point, before: selected, find: larger } : null;
       }, search.signal).catch(() => undefined).finally(() => { if (searchRef.current === search) endSearch(); });
     };
-    const commitLarger = (wider: WiderClickState) => {
-      const { document: expected } = useEditorStore.getState();
-      if (!expected || expected.id !== wider.documentId || expected.selection?.id !== wider.selectionId) return;
-      const apply = (resolved: Selection | null) => {
-        if (!resolved?.bounds) return;
-        const { document: live, setSelectionDirect } = useEditorStore.getState();
-        if (live !== expected) return;
-        const combined = wider.beforeSelection ? combineSelectionsOwned(wider.beforeSelection, resolved, 'add', expected.width, expected.height) : resolved;
-        if (combined?.bounds) setSelectionDirect(combined, HISTORY_LABEL);
-      };
-      if (typeof wider.larger !== 'function') {
-        apply(wider.larger);
-        return;
-      }
+    const takeLarger = ({ before, document, find }: LargerOffer) => {
       const search = startSearch();
-      void wider.larger(search.signal)
-        .then((resolved) => { if (searchRef.current === search) apply(resolved); })
-        .catch(() => undefined)
-        .finally(() => { if (searchRef.current === search) endSearch(); });
+      void find(search.signal).then((larger) => {
+        const { document: now, setSelectionDirect } = useEditorStore.getState();
+        if (!larger?.bounds || searchRef.current !== search || now !== document) return;
+        setSelectionDirect(before ? combineSelectionsOwned(before, larger, 'add', document.width, document.height) : larger, HISTORY_LABEL);
+      }).catch(() => undefined).finally(() => { if (searchRef.current === search) endSearch(); });
     };
     const controller = () => controllerRef.current ??= Promise.all([
       import('@/tools/select/quickSelect/quickSelectController'),
@@ -174,25 +147,18 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
         endSearch();
         pressRef.current = { x: event.clientX, y: event.clientY };
         placeRef.current = event.currentTarget;
-        const wider = widerRef.current;
-        const zoom = viewport && viewport.zoom > 0 ? viewport.zoom : 1;
-        const canExpand = !subtract && (!event.shiftKey || wider?.shift === true) && wider !== null
-          && wider.documentId === document.id && document.selection?.id === wider.selectionId
-          && Math.hypot(point.x - wider.point.x, point.y - wider.point.y) * zoom <= SAME_CLICK_SLOP;
+        const offer = offerRef.current;
+        const isSecond = offer !== null && !subtract && offer.document === document && (!event.shiftKey || offer.before !== null)
+          && Math.hypot(point.x - offer.point.x, point.y - offer.point.y) * viewport.zoom <= SAME_CLICK_SLOP;
         const gesture: QuickSelectGesture = {
           pointerId: event.pointerId, documentId: document.id, points: [point], radius: size / 2, subtract,
-          click: !subtract && (event.shiftKey || !document.selection?.bounds || canExpand),
+          click: !subtract && (event.shiftKey || !document.selection?.bounds || isSecond),
           released: false, cancelled: false, wake: () => undefined,
         };
         gesturesRef.current.add(gesture);
         event.currentTarget.setPointerCapture(event.pointerId);
-        if (canExpand && wider) {
-          // Defer brush grow/preview until drag exceeds CLICK_SLOP so click 2 never wastes a full brush stroke.
-          pendingWiderRef.current = { gesture, wider };
-          return;
-        }
-        pendingWiderRef.current = null;
-        runBrush(gesture);
+        secondPressRef.current = isSecond ? { gesture, offer } : null;
+        if (!isSecond) runBrush(gesture);
       },
       move: (event, point) => {
         const gesture = painting();
@@ -200,11 +166,7 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
         gesture.points.push(point);
         if (Math.hypot(event.clientX - pressRef.current.x, event.clientY - pressRef.current.y) > CLICK_SLOP) {
           gesture.click = false;
-          if (pendingWiderRef.current?.gesture === gesture) {
-            pendingWiderRef.current = null;
-            widerRef.current = null;
-            runBrush(gesture);
-          }
+          if (secondPressRef.current?.gesture === gesture) { secondPressRef.current = null; runBrush(gesture); }
         }
         gesture.wake();
         return true;
@@ -215,12 +177,11 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
         gesture.released = true;
         gesture.cancelled ||= cancelled;
         if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-        const pending = pendingWiderRef.current;
-        if (pending?.gesture === gesture) {
-          pendingWiderRef.current = null;
-          widerRef.current = null;
+        const second = secondPressRef.current;
+        secondPressRef.current = null;
+        if (second?.gesture === gesture) {
           gesturesRef.current.delete(gesture);
-          if (!gesture.cancelled && gesture.click) commitLarger(pending.wider);
+          if (!gesture.cancelled) { offerRef.current = null; takeLarger(second.offer); }
           return true;
         }
         gesture.wake();
@@ -228,16 +189,16 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
       },
       cancel: () => {
         const searching = endSearch();
-        widerRef.current = null;
-        const pending = pendingWiderRef.current;
-        pendingWiderRef.current = null;
+        const second = secondPressRef.current;
+        offerRef.current = null;
+        secondPressRef.current = null;
         const dropped = [...gesturesRef.current].filter((gesture) => !gesture.cancelled);
         for (const gesture of dropped) {
           gesture.cancelled = true;
           gesture.released = true;
           gesture.wake();
         }
-        if (pending) gesturesRef.current.delete(pending.gesture);
+        if (second) gesturesRef.current.delete(second.gesture);
         if (dropped.length > 0) portsRef.current.preview(null);
         return searching || dropped.length > 0;
       },
@@ -254,8 +215,8 @@ export function useQuickSelectGesture(active: boolean, portsRef: MutableRefObjec
       clearTimeout(getReady);
       searchRef.current?.abort();
       searchRef.current = null;
-      widerRef.current = null;
-      pendingWiderRef.current = null;
+      offerRef.current = null;
+      secondPressRef.current = null;
       const closing = controllerRef.current;
       controllerRef.current = null;
       warmedRef.current = null;
