@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import check, edges, link, selfcheck
+from .known_cuts import remember
 from .pictures import mask as held
 from .pictures import picture, place
 from .told import WrongCall, told
@@ -88,6 +89,7 @@ def _cut(photo, mask, spot, size, sure, why, is_soft):
     whole[spot] = edges.own_colors(photo, mask)
     made = whole.view(Cut)
     made.ok, made.sure, made.why, made.is_soft, made._of = True, sure, why, is_soft, (photo, mask, spot, size)
+    remember(made)
     return made
 
 

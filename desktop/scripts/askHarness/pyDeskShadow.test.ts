@@ -180,7 +180,7 @@ say(ok=[first.ok, second.ok, mirrored.ok], why=second.why, dark=[sides(first, on
   });
 
   it('is not certain of two lights where only the look of a thing tells its own, for that may have two colors', async () => {
-    const { steps, why } = await run("cg.shadow(thing, ground=cg.shadow(flipped(thing), ground=page(500, 900), at=(80, 120)), at=(480, 200)); cg.shadow(np.asarray(thing).copy(), ground=cg.shadow(other, ground=page(500, 900), at=(80, 120)), at=(460, 300))");
+    const { steps, why } = await run('cg.shadow(thing, ground=cg.shadow(flipped(thing), ground=page(500, 900), at=(80, 120)), at=(480, 200)); cg.shadow(np.asarray(thing).copy(), ground=cg.shadow(other, ground=page(500, 900), at=(80, 120)), at=(460, 300))');
     expect(why).toBeNull();
     expect(steps.map(({ certain, check }) => [check, certain])).toEqual([['light', false], ['light', false]]);
   });

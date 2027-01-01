@@ -10,6 +10,7 @@ import numpy as np
 
 import cg
 from cg import link, selfcheck
+from cg.known_cuts import is_known
 from test_edges import disc, flat, mixed
 
 
@@ -58,15 +59,34 @@ class OwnWork(unittest.TestCase):
         self.assertEqual([laid.ok, cg.lay(cg.cutout(photo, mask=mask).copy(), flat((0, 0, 0))).ok], [False, True])
         self.assertIn('color of the old ground', laid.why)
 
-    def test_a_cut_out_on_a_clear_page_is_not_held_against_a_photo_that_is_not_there(self):
+    def test_a_cut_out_of_the_desk_is_known_again_and_one_made_by_hand_is_checked_as_ever(self):
         mask = disc()
-        photo, wide = mixed(mask), cv2.dilate(mask, np.ones((13, 13)))
-        page = np.array(cg.cutout(photo, mask=mask))
-        covers = page[..., 3] / np.float32(255)
-        self.assertEqual([selfcheck.rim(page, covers, False), cg.cutout(page, mask=covers).ok], [[], True])
-        # A rim that is off the edge is told all the same, in the photo and where that still lies under the clear pixels.
-        by_hand = np.dstack([photo[..., :3], np.rint(wide * 255).astype(np.uint8)])
-        self.assertEqual([bool(selfcheck.rim(*one, False)) for one in ((photo, wide), (by_hand, wide), (photo, mask))], [True, True, False])
+        high, wide = mask.shape
+        photo = mixed(mask)
+        photo[..., :3] = np.rint(photo[..., :3] * np.linspace(0.6, 1, wide, dtype=np.float32)[None, :, None])
+        ours = np.array(cg.cutout(photo, mask=mask))
+        rows, columns = np.where(mask > 0.5)
+        x0, y0, x1, y1 = columns.min() - 4, rows.min() - 4, columns.max() + 5, rows.max() + 5
+        page = np.zeros((high + 80, 2 * wide + 80, 4), np.uint8)
+        page[30:30 + y1 - y0, 20:20 + x1 - x0] = ours[y0:y1, x0:x1]
+        alone = page[:, :wide + 20].copy()
+        page[60:60 + y1 - y0, wide + 50:wide + 50 + x1 - x0] = ours[y0:y1, x0:x1][:, ::-1]
+        smaller = cv2.resize(ours, None, fx=0.6, fy=0.6, interpolation=cv2.INTER_AREA)
+        for what, one in {'mirrored': ours[:, ::-1], 'cropped': ours[y0:y1, x0:x1], 'on a page': alone, 'two on a page': page, 'smaller': smaller}.items():
+            with self.subTest(what):
+                self.assertEqual([selfcheck.rim(one, one[..., 3] / np.float32(255), False), selfcheck.old_ground_on(one)], [[], []])
+        self.assertTrue(cg.cutout(alone, mask=alone[..., 3] / np.float32(255)).ok)
+        # With a piece cut out of it by hand it is another.
+        holed = ours.copy()
+        holed[y0 + 40:y0 + 60, x0 + 40:x0 + 60, 3] = 0
+        self.assertEqual([is_known(ours), is_known(holed)], [True, False])
+        # Its photo lies under the clear pixels of these, or around them, and the mask is off: a little, by much, and a mere box.
+        boxed = np.zeros_like(mask)
+        boxed[y0:y1, x0:x1] = 1
+        for off in (cv2.dilate(mask, np.ones((13, 13))), cv2.dilate(mask, np.ones((31, 31))), boxed):
+            by_hand = np.dstack([photo[..., :3], np.rint(off * 255).astype(np.uint8)])
+            self.assertEqual([bool(selfcheck.rim(one, off, False)) for one in (photo, by_hand)], [True, True])
+        self.assertEqual(selfcheck.rim(photo, mask, False), [])
 
     def test_the_place_is_told_in_the_pixels_of_the_whole_picture(self):
         mask = np.zeros((900, 1400), np.float32)

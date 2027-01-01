@@ -30,8 +30,9 @@ Decided by the lane that built it, 31 December 2026, from the faults that two bl
 - `white=` takes a mask, too, such as that of a white thing. Its lit side tells the color of the lamp.
 - The light repair takes 90 hundredths of a cast, and no longer 85: a white vase had stayed cream under a strong yellow lamp. This holds for `fixLight` in the kit as well. It does not take all of it, as
   [ADR 2143](2143-ask-corrects-a-named-color-cast-in-full.md) does for a cast that a person names: what is called white is often a little warm in truth, and then the rest of the photo turns blue.
-- The check of a rim is left out where a thing lies on a clear page with its own color under the clear pixels, for no photo is there whose edges could tell. It had called a good result doubtful, which has a program
-  written again. Where the photo still lies under them, as in a cut-out made by hand, the rim is checked as before.
+- The desk remembers the cut-outs it made (`known_cuts.py`) and knows them again when a program mirrored them, cropped them, made them smaller or larger, or laid them on a clear page, alone or beside others. Their rim is not
+  checked again then, for the photo whose edges could tell is not there. Before, each such cut-out was called doubtful, good results with them, and a doubt has a program written again. What a program cut out by hand is checked as
+  before, and so is a cut-out of the desk once a piece was taken from it.
 
 **What still may not happen.** Nothing outside the shadow changes. A direction, a softness or a strength that a program names is followed and never bettered.
 
@@ -63,6 +64,9 @@ a shoe. Mean distance in color (Lab) from the good photo:
 With 90 both came nearer than with 85 in six of the ten cases, stayed the same in two and were farther off in two, the vase under the weak yellow lamp and under green tubes. With 95 the vase's own photo lost what the shoe's won. Two photos
 are few: 90 is a little nearer on average, and more than that is not shown. The photo in which the fault was found, the vase under a strong yellow lamp
 and with dust on it, comes back with its ground at 168/181/198, as in the good photo, and the lit side of the vase at 226/225/217 where that has 228/226/219.
+
+On six photos in two sizes the old check of the rim called 75 of 84 cut-outs of the desk doubtful that had only been mirrored, cropped, made smaller or larger or laid on a page; now none. Of 72 made by hand, with a good mask, with
+one too wide or with a mere box, it tells the same 69 as before.
 
 **Known and left open.**
 - The color of an old ground that shines in a clear or white part, as in the sole of a shoe, stays at the desk. The kit has `seeThrough` and `withoutRoomLight` for it, and no call of `cg` reaches them.
