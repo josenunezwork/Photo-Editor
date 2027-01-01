@@ -356,9 +356,11 @@ it.each([
 });
 
 // A question that was broken off is asked again, and one that has its answer is not.
-it.each([['while its mend is written', 'line', 3], ['in the look at its mend', 'look', 2]])('a wish that is stopped %s keeps the picture from before, says that something was found in it, and is not done', async (_, at, lines) => {
+it.each([['while its mend is written', 'line', 3], ['as its mend is shown', 'glance', 2], ['in the look at its mend', 'look', 2]])('a wish that is stopped %s keeps the picture from before, says that something was found in it, and is not done', async (_, at, lines) => {
   const asked: string[] = [], one = fresh(), { hands, here } = one, usual = hands.askerFor('key', 1, '', null), notYet = { see: 'it is as dark as before', ok: false }, fine = { see: 'x', ok: true };
-  const asking = { ...hands, askerFor: () => ({ ...usual, ask: async (question: ModelAsk, signal: AbortSignal) => {
+  let glances = 0;
+  const openBox = async (): Promise<AskBox> => { const box = await hands.openBox(); return { ...box, glance: async (...given) => { glances += 1; if (glances === 2 && at === 'glance') { one.halt.abort(new Error('Stopped.')); throw one.halt.signal.reason; } return box.glance(...given); } }; };
+  const asking = { ...hands, openBox, askerFor: () => ({ ...usual, ask: async (question: ModelAsk, signal: AbortSignal) => {
     const isLine = question.for === 'steer';
     asked.push(isLine ? 'line' : question.page === WALK_PAGE ? 'look' : 'close');
     const so = asked.filter((what) => what === (isLine ? 'line' : 'look')).length;

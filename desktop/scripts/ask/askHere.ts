@@ -39,7 +39,7 @@ export function carryOutHere(asked: Exclude<Asked, { is: 'way' | 'help' }>, key:
     here, signal, told,
     terminal: process.stdin.isTTY && process.stdout.isTTY ? { ask: async (question) => { const lines = createInterface({ input: process.stdin, output: process.stdout }).on('SIGINT', () => { process.stdout.write('\n'); process.kill(process.pid, 'SIGINT'); }); try { return await lines.question(forTerminal(question), { signal }); } finally { lines.close(); } } } : null,
     // Ctrl-C ends a box that is being opened, too, and that says nothing of this Mac.
-    openBox: async () => { signal.throwIfAborted(); return openAskBox().catch(async (error: unknown) => { await pressHeard(); signal.throwIfAborted(); throw error; }); }, macTools, deskTools: async (masks) => deskTools(masks, await finderByWordsHere()),
+    openBox: () => openAskBox().catch(async (error: unknown) => { await pressHeard(); signal.throwIfAborted(); throw error; }), macTools, deskTools: async (masks) => deskTools(masks, await finderByWordsHere()),
     savedWay: () => wayOf(readAskWay(appFolder())),
     wayTrouble: (way) => (way === 'key' && !key ? troubleText('no-key', price) : way === 'plan' && !hasCommand() ? troubleText('no-command', price) : null),
     paidBy: paidByHere,
