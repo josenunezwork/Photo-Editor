@@ -1,7 +1,7 @@
 # ADR 2316 — Ask may do one wish twice and keep the better result
 
 Decided by the lane that built it, 31 December 2026, on the owner's word: find what can tell a right result from a nearly right one, and build "try twice", as an option with its extra time shown, only if it picks the better one at least 8 times in 10.
-It adds to [a wish in one go](draft-pyonego.md).
+It adds to [a wish in one go](2310-from-the-command-line-a-model-may-do-a-wish-by-one-python.md).
 
 **Why.** Opus writes a right program for 7 of 12 hard wishes, and not for the same 7 each time. Over four rounds one of any two tries was right for 9.2 of 12 on average. That is worth something only if something can say which one it is.
 
