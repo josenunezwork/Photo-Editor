@@ -1,10 +1,10 @@
-/** `npm run desk:models [-- --yes] [-- --from FILE]`: what the Python desk can take from the app beside what ships with it. For now that is the larger fill of cg.clear. */
+/** `npm run desk:models [-- --yes] [-- --from FILE --from FILE]`: what the Python desk can take from the app beside what ships with it: the larger fill of cg.clear, and the stronger cut-out model of cg.cutout. */
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 
-import { bringLargeFill } from './deskModels';
+import { bringModels } from './deskModels';
 
-const { values: { from, yes } } = parseArgs({ args: process.argv.slice(process.argv.indexOf('--') + 1 || 2), options: { from: { type: 'string' }, yes: { type: 'boolean' } } });
+const { values: { from, yes } } = parseArgs({ args: process.argv.slice(process.argv.indexOf('--') + 1 || 2), options: { from: { type: 'string', multiple: true }, yes: { type: 'boolean' } } });
 
 async function isAgreed(question: string): Promise<boolean> {
   if (yes) return true;
@@ -14,7 +14,7 @@ async function isAgreed(question: string): Promise<boolean> {
 }
 
 try {
-  if (!await bringLargeFill({ from: from ?? null, isAgreed, say: (line) => { console.log(line); } })) process.exitCode = 1;
+  if (!await bringModels({ from: from ?? [], isAgreed, say: (line) => { console.log(line); } })) process.exitCode = 1;
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;

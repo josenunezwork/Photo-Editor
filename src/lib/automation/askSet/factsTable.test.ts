@@ -33,6 +33,14 @@ describe('the table of a set', () => {
     expect(now.map((one, n) => one!.row.facts!.ground[0] === first[n]!.row.facts!.ground[0])).toEqual([true, true, false, true]);
   });
 
+  it('measures a thing that is cut out on clear ground as it is seen on white, and not as a dark photo on black', async () => {
+    const { photos, run } = folder(), clear = block([0, 0, 0]);
+    for (let p = 0; p < SIDE * SIDE; p += 1) if (!isIn(p)) clear.data[p * 4 + 3] = 0;
+    photos.set('0.jpg', clear);
+    const table = run(), early = toldOf((await table.first('0.jpg'))!), whole = toldOf((await table.whole('0.jpg'))!.row);
+    for (const told of [early, whole]) { expect(told.ground).toBe('#ffffff'); expect(told.brightness).toBeGreaterThan(0.7); }
+  });
+
   it('gives what needs no mask as soon as the photo is read, and reads it once for both', async () => {
     let found = (_: Uint8Array): void => undefined, isCut = false;
     const { counts, run } = folder(() => new Promise((resolve) => { found = resolve; })), table = run(), whole = table.whole('0.jpg').then((one) => { isCut = true; return one; }), early = await table.first('0.jpg');

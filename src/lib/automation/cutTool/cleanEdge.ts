@@ -22,6 +22,11 @@ const DARK = 50, UNSURE = 200;
 const PLAIN = 0.8, OWN = 0.02, GAP = 0.00004;
 /** How far round the thing the ground is read, and round a gap its rim goes, in steps of the grid. */
 const BESIDE = 24, RIM = 2;
+/**
+ * What the finder saw as solid is a gap only where it has the ground's hue, so many levels off at most in the mean of each channel with its light taken out, and where along so much of its rim another color begins within that reach.
+ * A foot or a fleck that comes near the ground's color lacks the one or the other.
+ */
+const SAME_HUE = 4.2, EDGED = 0.75;
 /** From this share of the plainest color near it on a pixel is all thing. */
 const MOSTLY = 0.8;
 
@@ -107,12 +112,29 @@ function withoutGround({ data, height, width }: Pixels, cover: Uint8Array, grid:
   let same = 0;
   eachRun(ring, (from, end) => { for (let p = from; p < end; p += 1) if (off(p) <= LIKE * 2) same += 1; });
   if (same < around * PLAIN) return cover;
-  const like = thoseOf(covers, (p) => off(p) <= LIKE), parts = partsOf(like, 0), least = Math.max(6, all * GAP), isOpen = new Uint8Array(parts.parts.length + 1), covered = isColored ? null : sumsOf(cover, like, parts);
+  const like = thoseOf(covers, (p) => off(p) <= LIKE), parts = partsOf(like, 0), least = Math.max(6, all * GAP), isOpen = new Uint8Array(parts.parts.length + 1), covered = sumsOf(cover, like, parts), isSolid = (id: number, pixels: number): boolean => covered[id]! >= pixels * UNSURE;
   if (!isColored) eachRun(like, (from, end, run) => { const id = parts.ids[run]!; for (let p = from; p < end && !isOpen[id]; p += 1) if ((cover[p - 1] ?? 0) <= CLEAR || (cover[p + 1] ?? 0) <= CLEAR || (cover[p - width] ?? 0) <= CLEAR || (cover[p + width] ?? 0) <= CLEAR) isOpen[id] = 1; });
-  const seed = chosenOf(like, parts, ({ id, pixels }) => pixels >= least && (!covered || (!isOpen[id] && covered[id]! < pixels * UNSURE))), many = pixelsIn(seed);
+  const alike = chosenOf(like, parts, ({ id, pixels }) => pixels >= least && (isColored || (!isOpen[id] && !isSolid(id, pixels)))), many = pixelsIn(alike);
   if (!many || many > all * OWN) return cover;
+  const reach = Math.ceil(RIM * step), colors = new Float64Array((parts.parts.length + 1) * 3), edges = new Float64Array(parts.parts.length + 1), light = red * red + green * green + blue * blue;
+  if (isColored) eachRun(like, (from, end, run) => {
+    const id = parts.ids[run]!, { pixels } = parts.parts[id - 1]!, row = from - from % width, y = row / width;
+    if (pixels < least || !isSolid(id, pixels)) return;
+    for (let p = from; p < end; p += 1) {
+      for (let c = 0; c < 3; c += 1) colors[id * 3 + c]! += data[p * 4 + c]!;
+      for (const [by, most] of [[-1, p - row], [1, row + width - 1 - p], [-width, y], [width, height - 1 - y]] as const) {
+        if (!most || cover[p + by]! <= CLEAR || off(p + by) <= LIKE) continue;
+        let k = 1;
+        while (k <= reach && k <= most && off(p + by * k) <= LIKE * 2) k += 1;
+        edges[id]! += Number(k <= reach && k <= most) - EDGED;
+      }
+    }
+  });
+  const isGap = (id: number, pixels: number): boolean => { const [r, g, b] = [0, 1, 2].map((c) => colors[id * 3 + c]! / pixels) as [number, number, number], level = (r * red + g * green + b * blue) / light; return edges[id]! >= 0 && Math.max(Math.abs(r - red * level), Math.abs(g - green * level), Math.abs(b - blue * level)) <= SAME_HUE; };
+  const seed = isColored ? chosenOf(like, parts, ({ id, pixels }) => pixels >= least && (!isSolid(id, pixels) || isGap(id, pixels))) : alike;
+  if (!pixelsIn(seed)) return cover;
   // How far from the ground the plainest color near each pixel lies: the most along the rows first, then the most of those down the columns.
-  const reach = Math.ceil(RIM * step), rim = grownRuns(seed, reach * 2), out = cover.slice(), far = new Uint8Array(cover.length), across = new Uint8Array(cover.length), beside = grownRuns(rim, reach);
+  const rim = grownRuns(seed, reach * 2), out = cover.slice(), far = new Uint8Array(cover.length), across = new Uint8Array(cover.length), beside = grownRuns(rim, reach);
   eachRun(beside, (from, end) => { for (let p = from; p < end; p += 1) far[p] = off(p); });
   eachRun(beside, (from, end) => { const row = from - from % width; for (let p = from; p < end; p += 1) { let most = 0; for (let q = Math.max(row, p - reach), stop = Math.min(row + width - 1, p + reach); q <= stop; q += 1) if (far[q]! > most) most = far[q]!; across[p] = most; } });
   eachRun(less(rim, seed), (from, end) => {

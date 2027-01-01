@@ -64,18 +64,18 @@ function solve(rows: Float64Array[]): boolean {
   return true;
 }
 
-/** How far each cell of the thing lies from the ground, in Lab. The ground is read between `box` and `wide`; a place counts less the further off it is, so that something else standing there does not bend it. */
-export function offGround({ h, inside, lab, w }: Look, box: Box, wide: Box): Float32Array | null {
+/** The smooth ground through the cells for which `isGround` holds: for each of the three numbers of Lab what each term counts. A place counts less the further off it is, so that something else standing there does not bend it. `stiff` holds back whatever bends it, for a place far from all of that ground. Null where too little ground is left. */
+function groundThrough({ lab, w }: Look, wide: Box, isGround: (u: number, v: number) => boolean, stiff = 0): { readonly rows: readonly Float64Array[]; readonly spread: number } | null {
   const every = Math.max(2, Math.floor((wide.x1 - wide.x0) / 90)), at: number[] = [], terms: number[] = [];
   const sx = 2 / (wide.x1 - wide.x0), sy = 2 / (wide.y1 - wide.y0);
-  for (let v = wide.y0; v < wide.y1; v += every) for (let u = wide.x0; u < wide.x1; u += every) if (u < box.x0 || v < box.y0 || u >= box.x1 || v >= box.y1) {
+  for (let v = wide.y0; v < wide.y1; v += every) for (let u = wide.x0; u < wide.x1; u += every) if (isGround(u, v)) {
     const s = (u - wide.x0) * sx - 1, t = (v - wide.y0) * sy - 1;
     at.push((v * w + u) * 3); for (const [i, j] of TERMS) terms.push(s ** i * t ** j);
   }
   const many = at.length;
   if (many < 80) return null;
   const T = Float64Array.from(terms), weight = new Float64Array(many).fill(1), off = new Float64Array(many);
-  let rows: Float64Array[] = [];
+  let rows: Float64Array[] = [], spread = 0;
   for (let round = 0; round < 12; round += 1) {
     rows = Array.from({ length: SIZE }, () => new Float64Array(SIZE + 3));
     for (let k = 0; k < many; k += 1) for (let r = 0; r < SIZE; r += 1) {
@@ -83,21 +83,32 @@ export function offGround({ h, inside, lab, w }: Look, box: Box, wide: Box): Flo
       for (let c = 0; c < SIZE; c += 1) row[c]! += f * T[k * SIZE + c]!;
       for (let c = 0; c < 3; c += 1) row[SIZE + c]! += f * lab[o + c]!;
     }
+    if (stiff) TERMS.forEach(([i, j], r) => { rows[r]![r]! += stiff * (i + j) * rows[0]![0]!; });
     if (!solve(rows)) return null;
     for (let k = 0; k < many; k += 1) {
       let sum = 0;
       for (let c = 0; c < 3; c += 1) { let is = -lab[at[k]! + c]!; for (let r = 0; r < SIZE; r += 1) is += T[k * SIZE + r]! * rows[r]![SIZE + c]!; sum += is * is; }
       off[k] = Math.sqrt(sum);
     }
-    const spread = Math.max(0.4, 1.48 * middle(off.slice()));
+    spread = Math.max(0.4, 1.48 * middle(off.slice()));
     for (let k = 0; k < many; k += 1) weight[k] = 1 / (1 + (off[k]! / (2 * spread)) ** 2);
   }
-  const out = new Float32Array(w * h).fill(1e3), line = new Float64Array(12);
+  return { rows, spread };
+}
+/** What the smooth ground has along a row, as powers of x: for each of them the three numbers of Lab. */
+function alongRow(rows: readonly Float64Array[], t: number, line: Float64Array): Float64Array {
+  line.fill(0);
+  TERMS.forEach(([i, j], r) => { for (let c = 0; c < 3; c += 1) line[i * 3 + c]! += rows[r]![SIZE + c]! * t ** j; });
+  return line;
+}
+
+/** How far each cell of the thing lies from the ground, in Lab. The ground is read between `box` and `wide`. */
+export function offGround(look: Look, box: Box, wide: Box): Float32Array | null {
+  const { h, inside, lab, w } = look, ground = groundThrough(look, wide, (u, v) => u < box.x0 || v < box.y0 || u >= box.x1 || v >= box.y1);
+  if (!ground) return null;
+  const out = new Float32Array(w * h).fill(1e3), line = new Float64Array(12), sx = 2 / (wide.x1 - wide.x0), sy = 2 / (wide.y1 - wide.y0);
   for (let v = Math.max(2, box.y0); v < Math.min(h - 2, box.y1); v += 1) {
-    // Along a row only the powers of x change.
-    const t = (v - wide.y0) * sy - 1;
-    line.fill(0);
-    TERMS.forEach(([i, j], r) => { for (let c = 0; c < 3; c += 1) line[i * 3 + c]! += rows[r]![SIZE + c]! * t ** j; });
+    alongRow(ground.rows, (v - wide.y0) * sy - 1, line);
     for (let u = Math.max(2, box.x0), i = v * w + u; u < Math.min(w - 2, box.x1); u += 1, i += 1) if (inside[i]) {
       const s = (u - wide.x0) * sx - 1;
       let sum = 0;
@@ -106,6 +117,19 @@ export function offGround({ h, inside, lab, w }: Look, box: Box, wide: Box): Flo
     }
   }
   return out;
+}
+
+/** What holds back the ground that is drawn on into a thing from what bends it at its rim. */
+const STIFF = 0.002;
+/** The smooth ground itself, read only where `isGround` holds: one of the three numbers of Lab at a cell. */
+export function smoothGround(look: Look, isGround: (p: number) => boolean, wide: Box): { readonly at: (p: number, c: number) => number; /** What the ground differs from it by in the middle, in Lab. */ readonly spread: number } | null {
+  const { h, w } = look, ground = groundThrough(look, wide, (u, v) => isGround(v * w + u), STIFF);
+  if (!ground) return null;
+  const lines: (Float64Array | undefined)[] = Array.from({ length: h }), sx = 2 / (wide.x1 - wide.x0), sy = 2 / (wide.y1 - wide.y0);
+  return { spread: ground.spread, at: (p, c) => {
+    const u = p % w, v = (p - u) / w, line = lines[v] ??= alongRow(ground.rows, (v - wide.y0) * sy - 1, new Float64Array(12)), s = (u - wide.x0) * sx - 1;
+    return ((line[9 + c]! * s + line[6 + c]!) * s + line[3 + c]!) * s + line[c]!;
+  } };
 }
 
 /** Steps from each cell that is set to the nearest one that is not, near enough to a circle. */

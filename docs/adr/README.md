@@ -656,3 +656,12 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2338 | [Two networks on the Mac draw the edge of a cut-out hair by hair, and it is taken only where the photo speaks for it](2338-two-networks-on-the-mac-draw-the-edge-of-a-cut-out-hair-by.md) |
 | 2339 | [Draft ADR: Ask from the command line gives freed memory back to the Mac](2339-draft-adr-ask-from-the-command-line-gives-freed-memory-back.md) |
 | 2340 | [Draft ADR: large photos and layered files cost less time, with the same pixels](2340-draft-adr-large-photos-and-layered-files-cost-less-time-with.md) |
+| 2341 | [Draft ADR: Vibrance guards skin from light to very dark alike](2341-draft-adr-vibrance-guards-skin-from-light-to-very-dark-alike.md) |
+| 2342 | [with an API key, a wish is held to its amount whatever its words are](2342-with-an-api-key-a-wish-is-held-to-its-amount-whatever-its.md) |
+| 2343 | [what the desk's card shows while it works and at its end](2343-what-the-desk-s-card-shows-while-it-works-and-at-its-end.md) |
+| 2344 | [Draft ADR: A new shadow ends inside its picture, and a font keeps the baseline](2344-draft-adr-a-new-shadow-ends-inside-its-picture-and-a-font.md) |
+| 2345 | [Draft ADR: A wide card made here puts its product beside its words](2345-draft-adr-a-wide-card-made-here-puts-its-product-beside-its.md) |
+| 2346 | [The print of a thing outlives its new color, or is told as lost](2346-the-print-of-a-thing-outlives-its-new-color-or-is-told-as.md) |
+| 2347 | [A new color adds a gleam as light, and the photo settles the edge](2347-a-new-color-adds-a-gleam-as-light-and-the-photo-settles-the.md) |
+| 2348 | [A Gleam Is No Thing, and a Search That Broke Off Says So](2348-a-gleam-is-no-thing-and-a-search-that-broke-off-says-so.md) |
+| 2349 | [The Python desk cuts out with the app's stronger model, settles by code what only one of two models saw, and says what it was made without](2349-the-python-desk-cuts-out-with-the-app-s-stronger-model.md) |

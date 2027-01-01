@@ -1,6 +1,7 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import jpeg from 'jpeg-js';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { NoAnswer, type ModelAsk } from '@/lib/automation/askChain/types';
@@ -137,12 +138,37 @@ it.each([['a line', 3, { line: 'for (const one of photos) one.light(0.3).save()'
   for (const spoil of [() => { writeFileSync(jar, whole.subarray(0, 300)); }, () => { chmodSync(jar, 0); }]) {
     spoil();
     expect(await askLine(asked, hands)).toEqual({ good: photos - 1, check: 0, left: 1 });
-    expect(runOf(here, 'out/all').photos.find(({ state }) => state === 'left')).toMatchObject({ name: 'jar.jpg', why: expect.stringMatching(/^jar\.jpg cannot be read\. [A-Z].*\.$/u) as string });
+    expect(runOf(here, 'out/all').photos.find(({ state }) => state === 'left')).toMatchObject({ name: 'jar.jpg', why: expect.stringMatching(/^jar\.jpg cannot be read\. (?:It is damaged or not whole|This Mac does not let .*)\.$/u) as string });
     expect(told.join('\n')).toContain('Left as it was: jar.jpg.');
   }
   // Once it can be opened, the same command makes it.
   chmodSync(jar, 0o644); writeFileSync(jar, whole);
   expect(await askLine(asked, hands)).toEqual({ good: photos, check: 0, left: 0 });
+});
+
+it.each([3, 12])('a line that only answers in words tells of each of %i photos but one that cannot be opened, and that one failed', async (photos) => {
+  const { hands, here, said: told } = fresh({ photos });
+  writeFileSync(join(here, 'photos/jar.jpg'), 'no photo');
+  const counts = { good: 0, check: 0, left: 1 }, asked = { ...LINE, front: 4 as const, given: 'photos', out: 'out/facts', line: 'for (const one of await photos.facts) console.log(one.name, one.width)' };
+  for (let again = 0; again < 2; again += 1) {
+    told.length = 0;
+    expect(await askLine(asked, hands)).toEqual(counts);
+    expect(told.join('\n')).toMatch(/^mug\.jpg \d+$/mu);
+    expect(runOf(here, 'out/facts').sum.left).toBe(1);
+    expect(told.filter((line) => line.startsWith('Left as it was:'))).toEqual([expect.stringMatching(/^Left as it was: jar\.jpg\. jar\.jpg cannot be read\./u)]);
+  }
+  expect(tellFailed({ is: 'failed', out: 'out/facts', json: false }, hands)).toEqual(counts);
+});
+
+it.each([1, 2])('a line that takes a number where none is hears a way that works, over %i photos', async (photos) => {
+  const { hands, here, said: told } = fresh({ photos }), asked = { ...LINE, front: 4 as const, given: 'photos' }, mug = join(here, 'photos/mug.jpg'), whole = readFileSync(mug), { macTools } = hands, blind: StandIn['hands'] = { ...hands, macTools: (kept) => ({ ...macTools(kept), cutout: () => Promise.reject(new NoAnswer('Nothing stands out.')) }) };
+  // One photo has no number only where nothing stands out in it.
+  if (photos === 1) writeFileSync(mug, jpeg.encode({ width: 240, height: 180, data: Buffer.alloc(240 * 180 * 4, 205) }, 95).data);
+  expect(await askLine({ ...asked, line: 'found[1].light(0.3)', out: 'out/number' }, blind)).toEqual({ good: 0, check: 0, left: photos });
+  writeFileSync(mug, whole);
+  const way = /(?:\(photo\) => )?photo\.find\('[^']+', [^)]+\)/u.exec(told.join('\n'))![0].replace('[left, top, right, bottom]', '[80, 45, 160, 140]');
+  const { check, good, left } = await askLine({ ...asked, line: `${way}.light(0.3)`, out: 'out/way' }, hands);
+  expect([good + check, left]).toEqual([photos, 0]);
 });
 
 /** The real box, whose kit says this of it, too. */
@@ -345,7 +371,7 @@ it.runIf(canTestDesk())('a wish by a Python program says what goes where before 
   const atTerminal = { ...hands, terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve('n'); } } };
   expect(await said(askPython(wish, hands))).toMatch(/--yes together with --most/u);
   expect(await said(askPython(wish, atTerminal))).toMatch(/Nothing was sent/u);
-  expect(questions[0]).toMatch(/goes to Claude: your words, the names of the files, what stands in prices\.csv, small pictures.*reads in the files and reports back.*never more than/u);
+  expect(questions[0]).toMatch(/goes to Claude: your words, the names of the files, what stands in prices\.csv, small pictures.*reads in the files and reports back.*held to/u);
   expect(await said(askPython({ ...wish, way: 'plan' }, atTerminal))).toMatch(/Nothing was sent/u);
   expect(questions.map((one) => one.includes('the e-mail address and number of your account'))).toEqual([false, true]);
   for (const relay of ['https://example.com', 'http://192.168.0.2:80', 'nonsense']) expect(await said(askPython({ ...wish, relay, yes: true, mostUsd: 1 }, hands))).toMatch(/on this computer/u);
@@ -384,7 +410,7 @@ it('a wish builds nobody and sends nothing before the one yes, never asks twice,
   // At a terminal: the price is in the question, and anything but a yes ends it.
   const questions: string[] = [], atTerminal = (answer: string) => ({ ...counted, terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve(answer); } } });
   for (const answer of ['n', '', 'yes please']) expect(await said(askWish(WISH, atTerminal(answer)))).toMatch(/Nothing was sent/u);
-  expect(questions[0]).toMatch(/places in them at full size, go to Claude.*never more than .* cents.*Go on\?/u);
+  expect(questions[0]).toMatch(/places in them at full size, go to Claude.*held to .* cents.*Go on\?/u);
   // On a plan the command adds something of its own, and the question says what.
   await said(askWish({ ...WISH, way: 'plan' }, atTerminal('n')));
   expect([questions[0]!.includes('e-mail address'), questions.at(-1)!.includes('the e-mail address and number of your account')]).toEqual([false, true]);

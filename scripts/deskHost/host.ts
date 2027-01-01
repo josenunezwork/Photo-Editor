@@ -7,6 +7,7 @@ import type { DesktopDeskLack } from '@/lib/platform/host/desktopBridgeContract'
 import { lacksDesk } from '../../desktop/scripts/pydesk/lockedPython';
 import { lateTools } from '../../desktop/scripts/pydesk/deskToolsPort';
 import { deskToolsName } from '../../desktop/scripts/askHarness/pyDeskToolsName';
+import { boxesOverWire } from './boxWords';
 import { openDeskJobs, takeFolder } from './deskJobs';
 import { askOverWire, deskHostEnv, type FromHost, type ToHost } from './hostWire';
 
@@ -57,15 +58,16 @@ const post = channelToParent((heard) => {
   const message = (typeof heard === 'object' && heard !== null ? heard : {}) as ToHost;
   if (message.is === 'call') { const { call, given, n } = message; void jobs.call(call, given).then((reply) => { post({ is: 'reply', n, reply }); }); }
   else if (message.is === 'said') asker.said(message);
+  else if (message.is === 'boxed') boxes.boxed(message);
   else if (message.is === 'end') void end();
   // From an app of another version, perhaps. Whoever waits for an answer gets one, and the jobs go on.
   else post({ is: 'reply', n: Number((message as { readonly n?: unknown }).n ?? -1), reply: { ok: false, code: 'bad-request', why: 'The desk host does not know such a message.' } });
 }, () => { void end(); });
-const asker = askOverWire(post);
+const asker = askOverWire(post), boxes = boxesOverWire(post);
 const jobs = openDeskJobs({
   root, lacks, since: Number(process.argv[3] ?? 0), askFor: asker.of, onRow: (id, row, at) => { post({ is: 'row', id, at, row }); },
   // The command line's own tools, on this loop: while one of them works nothing else here does. The finder by words is not among them.
-  openTools: (masks) => lateTools(deskToolsName(), async () => (await import('../../desktop/scripts/askHarness/pyDeskTools')).deskTools(masks)),
+  openTools: (masks) => lateTools(deskToolsName(), async () => (await import('../../desktop/scripts/askHarness/pyDeskTools')).deskTools(masks, null, boxes.open)),
 });
 let ending: Promise<void> | null = null;
 function end(): Promise<void> { return ending ??= jobs.leave().finally(() => { process.exit(0); }); }

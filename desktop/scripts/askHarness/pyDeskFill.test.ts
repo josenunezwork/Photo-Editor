@@ -26,7 +26,7 @@ const mask = masked(isIn);
 const fields = painted((x, y) => { const tone = ((Math.floor(x / 37) + Math.floor(y / 41)) % 2 ? 210 : 70) + (x * 31 + y * 17) % 13 - 6; return isIn(x, y) ? [40, 70, 170] : [tone, tone * 0.8, tone * 0.6]; });
 
 /** A large fill model that answers as the test wants it, and how often it was asked. */
-const model = (draw: DeskLargeFill['draw'] | null): DeskLargeFill & { asked: number } => ({ asked: 0, isHere: () => draw !== null, draw(view) { this.asked += 1; return draw ? draw(view) : Promise.reject(new Error('Not asked.')); } });
+const model = (draw: DeskLargeFill['draw'] | null): DeskLargeFill & { asked: number } => ({ asked: 0, isHere: () => draw !== null, draw(...given) { this.asked += 1; return draw ? draw(...given) : Promise.reject(new Error('Not asked.')); } });
 type Way = 'around' | 'light' | 'exact';
 interface Said { readonly isFilled: boolean; readonly isEven: boolean; readonly against: { readonly why: string; readonly much: number; readonly at: readonly number[] | null } | null; readonly larger: string }
 const fill = async (way: Way, large: DeskLargeFill = model(null), of = photo, goes = mask): Promise<Said & { readonly made: Uint8Array | undefined; readonly isPassing: boolean | undefined; readonly args: object }> => {
@@ -99,6 +99,10 @@ it('lets the large model draw where it is here, and keeps its own filling where 
   expect(beside.args).not.toEqual(without.args);
   // Whether it is here is told of each way, for cg draws a place with it too.
   for (const way of ['around', 'light', 'exact'] as const) expect([(await fill(way)).larger, (await fill(way, pink)).larger]).toEqual(['lacking', 'here']);
+  // In the Mac app nobody can bring it. An answer that was kept beside a command line is none there, for it says how.
+  const never = await fill('exact', { ...model(null), canBring: false });
+  expect([never.larger, Buffer.compare(never.made!, without.made!)]).toEqual(['none', 0]);
+  expect(never.args).not.toEqual(without.args);
 });
 
 it('asks a model that does not run once, goes on without it and says so', async () => {

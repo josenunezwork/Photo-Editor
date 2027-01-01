@@ -25,8 +25,8 @@ it.runIf(canCut)('cuts out a sample photo for a cell, and works it out once', as
   const { stdout } = await promisify(execFile)('npx', ['vite-node', DESK[0]!], { timeout: 170_000 }), { again, cut } = JSON.parse(stdout) as Record<'cut' | 'again', { readonly why: string | null; readonly printed: string; readonly calls: readonly { readonly tool: string; readonly isKept: boolean }[] }>;
   expect([cut.why, again.why]).toEqual([null, null]);
   expect(cut.calls).toMatchObject([{ tool: 'cutout', isKept: false }]);
-  // As large as the photo, float, from 0 to 1, and the mug is about a quarter of it.
-  expect(cut.printed).toMatch(/^\[True, 'float32', 0\.0, 1\.0, 0\.2/u);
+  // As large as the photo, float, from 0 to 1, and the mug is about a quarter of it. Before it stands one sentence at most: that this Mac has only the smaller model.
+  expect(cut.printed).toMatch(/^(?:cg\.cutout: This Mac has only the smaller [^\n]*\n)?\[True, 'float32', 0\.0, 1\.0, 0\.2/u);
   expect(again.calls[0]).toMatchObject({ tool: 'cutout', isKept: true });
   expect(again.printed).toMatch(/^True\n/u);
 });

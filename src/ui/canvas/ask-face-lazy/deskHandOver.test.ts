@@ -1,3 +1,4 @@
+import { initializeCanvas, writePsdUint8Array, type Psd } from 'ag-psd';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -8,14 +9,14 @@ import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 /** The store, the pixels of the photo and the way into the graphics card stand in; the draft, the comparing and the reading of files are the app's. */
-const app = vi.hoisted(() => ({ document: null as unknown, tabs: [] as unknown[], resourceBridge: {}, hears: new Set<(now: object, was: object) => void>(), pixels: new Uint8Array(0), isUnread: false }));
+const app = vi.hoisted(() => ({ document: null as unknown, tabs: [] as unknown[], resourceBridge: {}, hears: new Set<(now: object, was: object) => void>(), pixels: new Uint8Array(0), isUnread: false, /** Of the photo with what lies on it, where that is not the photo. */ laid: null as Uint8Array | null }));
 const kept = vi.hoisted(() => ({ commit: vi.fn(), drop: vi.fn(), saved: [] as unknown[] }));
 vi.mock('@/state/editorStore', () => ({ flushPendingRasterCommit: () => undefined, useEditorStore: { getState: () => app, subscribe: (hear: (now: object, was: object) => void) => { app.hears.add(hear); return () => app.hears.delete(hear); } } }));
 vi.mock('@/state/documentTabsStore', () => ({ useDocumentTabsStore: { getState: () => ({ tabs: app.tabs, transitioning: false }), subscribe: () => () => undefined } }));
 vi.mock('@/lib/image/fullResolution', () => ({ awaitPendingFullResolutionUpgrade: () => Promise.resolve() }));
 vi.mock('@/lib/shell/shopReadyState', () => ({ shopReadyPort: () => ({ renderer: () => ({ isContextLost: () => false }) }) }));
 vi.mock('@/ui/canvas/hooks/graphicsCaughtUp', () => ({ graphicsCaughtUp: () => Promise.resolve() }));
-vi.mock('@/ui/canvas/readCompositeStrips', () => ({ readCompositeStrips: (_: unknown, { height, width }: { width: number; height: number }) => Promise.resolve(app.isUnread ? null : { width, height, data: app.pixels.slice() }) }));
+vi.mock('@/ui/canvas/readCompositeStrips', () => ({ readCompositeStrips: (_: unknown, one: Document) => Promise.resolve(app.isUnread ? null : { width: one.width, height: one.height, data: (one === app.document ? app.pixels : app.laid ?? app.pixels).slice() }) }));
 vi.mock('@/ui/canvas/program-box-lazy/programGlance', () => ({ glanceAtOpen: () => Promise.resolve({ pictures: [{ jpeg: new Uint8Array([1]) }] }) }));
 vi.mock('@/ui/canvas/program-box-lazy/programBoxResults', () => ({ readForProgram: () => Promise.resolve(null), saveResults: (all: unknown[]) => { kept.saved.push(...all); return Promise.resolve(); } }));
 vi.mock('@/ui/canvas/restore-old-photo-lazy/keptPixels', () => ({ commitWithPixels: kept.commit, dropPixels: kept.drop, installPixels: () => Promise.resolve(true), noRoomFor: () => null }));
@@ -44,7 +45,7 @@ async function handIn(document = photo()): Promise<Document> {
 }
 interface Commit { readonly before: Document; readonly after: Document; readonly pixels: readonly { readonly bytes: number; readonly lay: () => Uint8Array }[] }
 const commits = (): Commit[] => (kept.commit.mock.calls as unknown as [unknown, Document, Document, Commit['pixels']][]).map(([, before, after, pixels]) => ({ before, after, pixels }));
-beforeEach(() => { app.pixels = PHOTO.slice(); app.isUnread = false; app.tabs = []; kept.commit.mockReset(); kept.commit.mockReturnValue(true); kept.drop.mockClear(); kept.saved = []; shown.length = 0; given.length = 0; files.clear(); onChange = vi.fn<() => void>(); over = deskHandOver(actions, desk); });
+beforeEach(() => { app.pixels = PHOTO.slice(); app.isUnread = false; app.laid = null; app.tabs = []; kept.commit.mockReset(); kept.commit.mockReturnValue(true); kept.drop.mockClear(); kept.saved = []; shown.length = 0; given.length = 0; files.clear(); onChange = vi.fn<() => void>(); over = deskHandOver(actions, desk); });
 
 it('hands in the numbers of the photo under a name that its program can open', async () => {
   await handIn();
@@ -167,4 +168,54 @@ it('a photo that changed between the card and the press is not sent', async () =
   if (typeof seen === 'string') throw new Error(seen);
   open({ ...before, layers: [] });
   expect([await over.give(ID, seen.given, signal()), given]).toEqual(['The photo has changed. Ask again.', []]);
+});
+
+const pixels = (data: Uint8Array, width = WIDE, height = HIGH) => ({ width, height, data: Uint8ClampedArray.from(data) }), dot = pixels(new Uint8Array([9, 9, 9, 255]), 1, 1);
+/** Letters: smooth at their edge alone. */
+const letters = pixels(Uint8Array.from({ length: WIDE * HIGH * 4 }, (_, n) => (n === WIDE * HIGH * 4 - 1 ? 120 : n % 4 === 3 ? 255 : 9)));
+initializeCanvas(() => { throw new Error('No canvas here.'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) as ImageData);
+/** The ground, a group with a shadow in it, and words. */
+const sheet = (ground: Uint8Array, width = WIDE, height = HIGH): DeskFile => {
+  const psd: Psd = { width, height, imageData: pixels(ground, width, height), children: [
+    { name: 'Ground', left: 0, top: 0, imageData: pixels(ground, width, height) },
+    { name: 'Thing', opened: true, children: [{ name: 'Shadow', left: 1, top: 2, blendMode: 'multiply', opacity: 0.5, imageData: dot }] },
+    { name: 'Words', left: 0, top: 0, imageData: letters, text: { text: 'SALE', transform: [1, 0, 0, 1, 2, 2], style: { font: { name: 'Georgia' }, fontSize: 2, fillColor: { r: 200, g: 0, b: 0 } } } },
+  ] };
+  files.set('page.psd', writePsdUint8Array(psd));
+  return { file: 'page.psd', name: 'page.psd', width: null, height: null };
+};
+
+it('a layered file on the photo itself brings only what is new, in its groups and with words that stay text, as one step', async () => {
+  const before = await handIn(), laid = await over.lay(ID, [file(PHOTO, WIDE, HIGH, 'page.png'), sheet(PHOTO)], signal(), onChange);
+  expect([laid.lines, laid.keeps, await laid.keep([])]).toEqual([['It lies there as 2 layers, and its words are text that you can change. For the layered file, choose Export Layered File in the File menu once you keep it.'], [null], null]);
+  const [one, ...more] = commits(), [photoLayer, ...fresh] = one!.after.layers, group = fresh.find(({ type }) => type === 'group');
+  expect([more.length, photoLayer === before.layers[0], fresh.map(({ name }) => name).sort(), kept.saved]).toEqual([0, true, ['Shadow', 'Thing', 'Words'], []]);
+  expect(fresh.find(({ name }) => name === 'Shadow')).toMatchObject({ parentId: group!.id, blendMode: 'legacy-multiply', offset: { x: 1, y: 2 } });
+  // Its edge too is mixed as the program saw it.
+  expect(fresh.find(({ name }) => name === 'Words')).toMatchObject({ blendMode: 'legacy-normal', text: { content: 'SALE' } });
+  expect(one!.pixels.map(({ lay }) => [...lay()])).toEqual([[9, 9, 9, 255], [...letters.data]]);
+});
+
+it('a page of its own in layers hides the photo', async () => {
+  await handIn();
+  app.laid = new Uint8Array(2 * 5 * 4).fill(255);
+  const page = await over.lay(ID, [sheet(app.laid, 2, 5)], signal(), onChange);
+  expect([page.lines, page.keeps]).toEqual([['It lies there as 3 layers, and its words are text that you can change. For the layered file, choose Export Layered File in the File menu once you keep it.'], [null]]);
+  expect(await page.keep([])).toBeNull();
+  const { after } = commits()[0]!;
+  expect([after.width, after.height, after.layers[0]!.visible, after.layers.filter(({ visible }) => visible).length]).toEqual([2, 5, false, 4]);
+});
+
+const asPicture = 'Its layers may look different here than they should, so the finished picture lies there. Keep also saves the layered file.', changed = 'You changed your photo meanwhile. This lies on it as a new layer and takes nothing of yours away.';
+it.each<[string, readonly string[], () => void]>([
+  ['that look otherwise here', [asPicture], () => undefined],
+  ['that cannot be held against the finished picture', [asPicture], () => { app.laid = null; app.isUnread = true; }],
+  ['for a photo that changed meanwhile', [asPicture, changed], () => { app.laid = null; open({ ...(app.document as Document) }); }],
+])('layers %s are a file, the finished picture lies there, and that is said', async (_name, lines, set) => {
+  await handIn();
+  app.laid = new Uint8Array(PHOTO.length).fill(255);
+  set();
+  const flat = await over.lay(ID, [file(painted(), WIDE, HIGH, 'page.png'), sheet(PHOTO)], signal(), onChange);
+  expect([flat.lines, flat.keeps, await flat.keep([])]).toEqual([lines, [null, 'page.psd'], null]);
+  expect([commits()[0]!.after.layers.map(({ name }) => name), kept.saved]).toMatchObject([['cup', 'Ask'], [{ name: 'page.psd' }]]);
 });

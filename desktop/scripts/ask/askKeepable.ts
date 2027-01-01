@@ -3,7 +3,7 @@
  * light is none that the step can tell apart, and it refuses it: so the step itself is asked (kit/keptParts.ts), and what it would refuse is not told.
  */
 import type { Pixels } from '@/lib/automation/askChain/types';
-import { findThings, type FoundThing } from '@/lib/automation/askDesk/found';
+import { findThings, type FoundThing, type FoundThings } from '@/lib/automation/askDesk/found';
 import { keptParts } from '@/lib/automation/programBox/kit/keptParts';
 
 export function canKeep({ data, width }: Pixels, { box: { bottom, left, right, top }, cover }: Pick<FoundThing, 'box' | 'cover'>, color: string): boolean {
@@ -12,4 +12,7 @@ export function canKeep({ data, width }: Pixels, { box: { bottom, left, right, t
   try { keptParts({ keep: color }, { width: wide, height: high, left, top, data: own }); return true; } catch { return false; }
 }
 /** As `foundFirst` finds them, without the colors that no line can keep. */
-export const findKeepable = async (...[photo, ...more]: Parameters<typeof findThings>): Promise<FoundThing[]> => (await findThings(photo, ...more)).map((one) => ({ ...one, others: (one.others ?? []).filter((color) => canKeep(photo, one, color)) }));
+export const findKeepable = async (...[photo, ...more]: Parameters<typeof findThings>): Promise<FoundThings> => {
+  const things = await findThings(photo, ...more), { lacksFinder } = things;
+  return Object.assign(things.map((one) => ({ ...one, others: (one.others ?? []).filter((color) => canKeep(photo, one, color)) })), lacksFinder && { lacksFinder });
+};

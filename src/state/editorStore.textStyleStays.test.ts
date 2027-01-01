@@ -6,12 +6,12 @@ import { createRasterLayer, type TextContent } from '@/model/Layer';
 
 import { useEditorStore } from './editorStore';
 
-/** The baseline is 0.9 of the size below the top that plain letters hang from, a little more in bold, and 1.1 by the font's own box. */
+/** The baseline is 0.9 of the size below the top that plain letters hang from, a little more in bold, another share in another font, and 1.1 by the font's own box. */
 beforeEach(() => {
   const context = {
     font: '', textAlign: 'left', textBaseline: 'alphabetic',
     measureText(value: string) {
-      const size = Number(/([0-9.]+)px/u.exec(this.font)?.[1] ?? 0), hang = this.font.includes(' 700 ') ? 0.95 : 0.9;
+      const size = Number(/([0-9.]+)px/u.exec(this.font)?.[1] ?? 0), hang = this.font.includes('Impact') ? 1 : this.font.includes('Zapfino') ? 0.7 : this.font.includes(' 700 ') ? 0.95 : 0.9;
       const top = this.textBaseline === 'top' ? size * hang : 0, width = value.length * size / 2;
       return { width, actualBoundingBoxAscent: size * 0.7 - top, actualBoundingBoxDescent: top, actualBoundingBoxLeft: 0, actualBoundingBoxRight: width,
         fontBoundingBoxAscent: size * 1.1 - top, fontBoundingBoxDescent: size * 0.2 + top };
@@ -36,6 +36,8 @@ const STYLES: Readonly<Record<string, readonly [Partial<TextContent>, Partial<Te
   strike: [{ strikethrough: true }, { strikethrough: false }],
   bold: [{ bold: true }, { bold: false }],
   italic: [{ italic: true }, { italic: false }],
+  'a font that hangs lower': [{ fontFamily: 'Impact' }, { fontFamily: 'Georgia' }],
+  'a font that hangs higher': [{ fontFamily: 'Zapfino' }, { fontFamily: 'Georgia' }],
   color: [{ color: '#c02020' }, { color: '#202020' }],
   'color on a word': [{ runs: [{ start: 0, end: 3, style: { color: '#c02020' } }] }, { runs: undefined }],
   capitals: [{ caps: 'all' }, { caps: 'none' }],
@@ -71,6 +73,18 @@ it('gives an underlined text of another size the top that a plain one has', () =
   open({}, 30);
   set({ underline: true });
   expect(baseline(set({ fontSize: 80 }))).toBe(plain);
+});
+
+it('gives another font in another size the top that the old one had', () => {
+  const text = open({}, 30);
+  expect(set({ fontFamily: 'Impact', fontSize: 80 }).y).toBe(text.y);
+});
+
+it('keeps the baseline of a font that is chosen while typing, just above a layer', () => {
+  const text = open({}, 2), document = useEditorStore.getState().document!;
+  const request = { baseContent: text.content, baseRevision: document.revision, documentId: document.id, expectedDocument: document, finalContent: text.content, layout: { ...text, fontFamily: 'Impact', y: -2 }, splices: [] };
+  expect(useEditorStore.getState().commitTextSplices('title', request)).toBe('committed');
+  expect(baseline(now())).toBe(baseline(text));
 });
 
 it('lets a box that is just high enough reach down to the feet of its moved lines', () => {
