@@ -108,6 +108,12 @@ it('calls odd what is off by more than a person sees where three in four agree, 
   await odd.facts;
   expect(asked.whole).toHaveLength(9);
 });
+it('calls none odd for the side of its shadow alone or for a handle, unless it is asked for that', async () => {
+  const lit = (one: Shot, side: number): Shot => ({ ...one, set: { ...one.set!, shadow: { strength: 0.1, side } }, row: { ...one.row, shadow: 0.1 } });
+  const { photos } = setOf([...five().map((one) => lit(one, 0.8)), lit(shot('other lamp.jpg'), -0.8), lit(shot('handle.jpg', { box: [0.43, 0.3, 0.73, 0.9] }), 0.8), lit(shot('beside.jpg', { box: [0.6, 0.3, 0.9, 0.9] }), 0.8)]);
+  expect(names(await photos.odd())).toEqual(['beside.jpg']);
+  expect(names(await photos.odd('shadow'))).toEqual(['other lamp.jpg']);
+});
 it('does not call rounding odd in a tight set', async () => {
   const tight = [0.6, 0.601, 0.602, 0.6005, 0.6015, 0.603].map((fills, n) => shot(`${n.toString()}.jpg`, { box: standing(fills, 0.9 + n / 1000), ground: [250 + n % 2, 250, 250 - n % 2], shadow: 0.05 + n / 1000 }));
   expect(await setOf(tight).photos.odd()).toHaveLength(0);
