@@ -37,11 +37,19 @@ The wishes were done with Claude. How well another account or a model on the Mac
 - So the app asks when Ask opens, without a press, which AI commands are on this Mac and whether somebody is signed in. That is asked of the
   commands themselves, the sign-in with the network denied. Nothing of a photo or of the person's words is in it.
 - With an account there, a typed wish that this Mac does not do by itself leads to the card, and after it to the new Ask.
+  What the earlier Ask does on this Mac without sending anything it still does, first and as before: every part of the sentence is
+  asked about alone, and only when one would be left over, or only a question what was meant would come back, does all of it go to the
+  new Ask (`wholeWishHere.ts`). Where a part could have been done here, the line, the card and the bar say so. This takes the place of
+  the rule in ADR 2198 that only one simple change stays.
+- With a key one wish has one sum, the one named before its first press. Each later press that can spend (Go On, Fix This, an answer, a
+  thing left out) draws on it and says beforehand how much is left. When too little is left, a further sum begins only by a press under
+  its own price.
+- The way back to the earlier Ask stands in the bar before sending and after a result; an unkept result goes only after a question.
 - A command that says that nobody is signed in is no account. Before, being installed was enough, and with the new default such a
   person's wish would have gone to a command that can only fail (`programWriters` in `writeProgram.ts`).
 - Where nobody chose a way in Power and both Claude and Codex are there, Claude writes, as Power says. Before, it was Codex, which
   was only first in a list.
-- Without any account Ask beside the photo takes every sentence as before. Where it did nothing, one sentence says that a Claude plan or a
+- Without any account, and with only a model on this Mac, Ask beside the photo takes every sentence as before. Where it did nothing, one sentence says that a Claude plan or a
   Claude API key would let it try more; Layer ▸ Ask About Files… is there and says the same.
 
 **What still may not happen**

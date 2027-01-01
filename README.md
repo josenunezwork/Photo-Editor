@@ -194,7 +194,7 @@ API key. Without one Ask works as before, and you can switch the new one off in 
 Ask, as [New Ask](./docs/manual/preferences-and-shell.md).
 
 Claude, with your own sign-in, writes a program for your wish, and the program runs closed off
-on your Mac. Ask says who gets your words and small pictures before you send them. No paid image
+on your Mac. Ask says who gets your words and pictures before you send them. No paid image
 model was used in these clips.
 
 One sentence takes a mug off the kitchen table and puts it on a new ground:
@@ -242,8 +242,9 @@ The standard build has no account, no upload, no analytics and no telemetry. Apa
 files it can download two models, one for cut-outs and one for clicking on things. Each comes only
 after you press Download, and the request carries nothing about your photos.
 
-In the Mac app, Ask can send your words and small pictures of your photo to an AI account of your
-own. It first says who gets what, and nothing goes out before you press.
+In the Mac app, Ask can send your words, the names of your files and layers, small pictures of your
+photo and places in it at full size to an AI account of your own. It first says who gets what, and
+nothing goes out before you press. What your Mac can do by itself stays there.
 
 Two things are optional, and each is a separate build:
 

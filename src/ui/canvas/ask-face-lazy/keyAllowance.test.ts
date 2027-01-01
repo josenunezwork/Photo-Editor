@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** With the person's own key one wish has one sum, whatever they say after it, and no other begins without its own price. */
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { AskFaceEvent } from '@/lib/automation/askFace/askFace';
 
@@ -27,7 +27,8 @@ vi.mock('@/ui/canvas/program-box-lazy/programGlance', () => ({ glanceAtFiles: ()
 
 import { programRoad } from './programRoad';
 
-beforeEach(() => { fake.asked = []; });
+beforeEach(() => { fake.asked = []; vi.stubGlobal('navigator', { onLine: true, userActivation: { isActive: true } }); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 it('draws on the first sum with every sentence that follows, says how much is left, and asks at a new price once it is used', async () => {
   const all: AskFaceEvent[] = [], road = programRoad({} as never), files = [new File(['a'], 'a.jpg')], ends = (count: number) => vi.waitFor(() => { expect(all.filter(({ kind }) => kind === 'done')).toHaveLength(count); });
@@ -35,7 +36,6 @@ it('draws on the first sum with every sentence that follows, says how much is le
   fake.usd = 0.1;
   const run = road.begin({ words: 'Take the cable away', files, pictures: true }, (event) => { all.push(event); });
   await ends(1);
-  console.log(JSON.stringify(all));
   const [{ mostUsd, wish }] = fake.asked as [{ wish: string; mostUsd: number }], cents = Math.round(mostUsd * 100);
   expect((sends as { pays: string }).pays).toContain(`up to ${String(cents)} cents`);
   expect(run.nextPays).toBe(`API key · up to ${String(cents - 10)} cents more for this wish`);

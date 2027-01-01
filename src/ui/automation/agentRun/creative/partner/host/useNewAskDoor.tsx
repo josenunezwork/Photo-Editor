@@ -100,11 +100,11 @@ export function useNewAskDoor(panel: PanelNow) {
     else if (hadWords.current) { hadWords.current = false; useProgramBoxWindow.setState({ wantsEarlier: false }); }
   }, [box]);
 
-  const wishHere = (text: string): WishHere => { const open = useEditorStore.getState().document; return photo === null || !open ? 'none' : readWishHere(text, panel.servesHere, open); };
+  const wishHere = (text: string): WishHere => { const open = useEditorStore.getState().document; if (photo === null || !open) return 'none'; const resizes = (words: string): boolean => { const resize = readLocalResizeRequest(words); return Boolean(resize && localResizeDimensions(resize, open)); }; return readWishHere(text, words => panel.servesHere(words) || resizes(words), open); };
   /** Asked once the panel's own readings of the words (undo, export, a set) have passed them on. */
   const which = (text: string, isPicked = false): WhichAsk => {
     if (!isOn) return 'earlier';
-    const open = photo === null ? null : useEditorStore.getState().document, resize = open && readLocalResizeRequest(text), decision = view?.decision?.kind;
+    const open = photo === null ? null : useEditorStore.getState().document, decision = view?.decision?.kind;
     // "A bit less" right after a Keep goes to the one that made that edit: only it knows how strong it was.
     const newest = open === null ? null : useEditorStore.getState().history.undoStack.at(-1) ?? null, before = isAboutTheEditBefore(text) ? newest : null, isOwnEdit = isAskKeepCommand(before), isTheirEdit = before !== null && wishKeptIn(before) !== null || goesOnAtTheDesk(text, newest);
     return whichAsk({
@@ -112,7 +112,7 @@ export function useNewAskDoor(panel: PanelNow) {
       hasPhoto: open !== null || photo === null && photosOfProject().length > 0,
       isFollowUp: panel.hasOwnWork() || isAssignmentStageActiveV1(view?.execution ?? 'idle') || decision !== undefined && decision !== 'keep-review' && decision !== 'partial' || getAskAreaRawState().pendingRequest !== null,
       hasMark: open !== null && isAskMarkedArea(resolveActiveAskArea(open)),
-      isServedHere: open !== null && !isTheirEdit && (wishHere(text) === 'all' || askFrameGoesToCard(text) || Boolean(resize && localResizeDimensions(resize, open))),
+      isServedHere: open !== null && !isTheirEdit && (wishHere(text) === 'all' || askFrameGoesToCard(text)),
       namesItsOwnWay: isOwnEdit || open !== null && panel.byHand(text) || !isTheirEdit && (isExplicitImageEngineRequest(text) || (open === null ? isForThePanel(text) : asksForNoChange(text)) || isUndressingWish(text)
         // On a project's page a tool of the editor (Canvas Size for "a frame around each photo") has no photo to work on.
         || sureCommands(panel.commands(), text).some(({ enabled }) => open !== null || enabled)

@@ -193,15 +193,16 @@ The sliders button at the top of Ask has what you need less often:
 ## Using a model
 
 **The new Ask** is on in the Mac app unless you turned it off. It writes small programs for what the tools here cannot do, and
-runs on your Claude plan or a Claude API key; where there is neither, another AI command you are signed in to, such as Codex, or a
-model on your Mac can do it. Without any of them Ask works as described above, and
-**Layer ▸ Ask About Files…** says what is missing.
+runs on your Claude plan or a Claude API key; where there is neither, another AI command you are signed in to, such as Codex, can
+do it. Without any of them Ask works as described above, and **Layer ▸ Ask About Files…** says what is missing; a model on your
+Mac can be used there.
 
-1. Type your wish. What your Mac does at once, such as "make it brighter", stays here and sends nothing.
+1. Type your wish. What your Mac can do by itself, such as most of "What you can say" above, is done here first and sends nothing. Only
+   what it cannot do goes on; if it could do a part, the line under the box says so.
 2. The first time, a card says what is new. **Go On** or **Turn Off**; nothing was looked at or sent until then.
-3. The line under the box says who gets what, and the price with an API key. Enter sends it; **Look First** opens it without sending.
-4. Look at the result: it still makes mistakes. **Keep** makes it part of the photo, with one Undo. If it gives up, **Use
-   Earlier Ask** takes your words back.
+3. The line under the box says who gets what, and the price with an API key: one amount for the whole wish, whatever you say after it. Enter sends it; **Look First** opens it without sending.
+4. Look at the result: it still makes mistakes. **Keep** makes it part of the photo, with one Undo. **Use
+   Earlier Ask** takes your words back to Ask beside the photo, before you send, after a result, and when it gives up.
 
 To turn it off: **Preferences**, **New Ask**.
 

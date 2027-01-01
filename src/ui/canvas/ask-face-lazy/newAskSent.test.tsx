@@ -75,6 +75,20 @@ it('sends nothing until the person has read the first card and then pressed Ask'
   await waitFor(() => { expect(sent()).toEqual(['writer']); });
 });
 
+it('names on the first card, before anything else, all that can go: names, places at full size, the address of the account', async () => {
+  useProgramBoxWindow.setState({ isPartlyHere: true });
+  render(<AskFaceWindow />);
+  const card = (await screen.findByRole('button', { name: 'Go On' })).closest('[data-new-ask-card]')!.textContent;
+  for (const told of ['your words', 'names of your files and layers', 'small pictures', 'full size', 'e-mail address', 'This Mac can do only a part of this by itself']) expect(card, told).toContain(told);
+  await press('Go On');
+  // The bar says the same of this very wish, as long as these are the words.
+  await screen.findByText(/only a part of this by itself/u);
+  await press('See What Is Sent');
+  await screen.findByText(/e-mail address of your account/u);
+  beforeAsk();
+  useProgramBoxWindow.setState({ isPartlyHere: false });
+});
+
 it('says before Ask that Claude looks at the result with the photos once more, and none of that goes out before', async () => {
   useProgramBoxWindow.setState({ isNew: false });
   fake.asks = true;
