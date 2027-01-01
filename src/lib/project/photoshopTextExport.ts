@@ -6,6 +6,7 @@ import { textFontsAreThere } from '@/lib/text/fontPresence';
 import { measureTextInkBounds, paragraphRunsRightToLeft } from '@/lib/text/text';
 import { firstBaselineBelowOrigin } from '@/lib/text/textLinePlace';
 
+import { losesMaskSettings } from './photoshopMaskExport';
 import { firstFontFamily, photoshopFontFor } from './photoshopFontNames';
 import { photoshopTextBox } from './photoshopTextBox';
 
@@ -43,6 +44,8 @@ function whyNotPlaced(layer: Layer): string | null {
   const source = layerSourceSize(layer);
   if (layer.vector || layer.smartObject) return 'Text in a shape or Smart Object';
   if (layer.quad || layer.rotation !== 0 || layer.size.w !== source.w || layer.size.h !== source.h) return 'Text that is turned, scaled or in perspective';
+  // Photoshop has the mask but not these, and the words would show a hard edge where there is a soft one.
+  if (layer.hasMask && losesMaskSettings(layer)) return 'Text whose mask is feathered, inverted or moved';
   return layer.effects.some(({ enabled }) => enabled) ? 'Text with adjustments on its layer' : null;
 }
 

@@ -1809,7 +1809,7 @@ function psdCharacterStyleFields(
   const fontName = safeFontName(style.font?.name);
   const face = photoshopFontFace(fontName);
   const bold = style.fauxBold === true || (face ? face.weight >= 600 : /(?:bold|black|heavy|semibold|demibold)/i.test(fontName));
-  const italic = style.fauxItalic === true || /(?:italic|oblique)/i.test(fontName);
+  const italic = style.fauxItalic === true || (face?.italic ?? /(?:italic|oblique)/i.test(fontName));
 
   return {
     bold,
