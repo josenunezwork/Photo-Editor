@@ -61,10 +61,39 @@ def leave_memory():
     SYSTEM.shmctl(at, 0, None)
 
 
-def change_own_code():
-    """Opened and not written to. No signed file: macOS ends every process that runs one which was opened so."""
-    with open(__file__, 'ab'):
+def start_self_again():
+    child = os.fork()
+    if child == 0:
+        os._exit(0)
+    os.waitpid(child, 0)
+
+
+def ask_service():
+    """The clipboard, for one. Without a lock it may also be missing, where nobody has signed in."""
+    port = ctypes.c_uint(0)
+    if SYSTEM.bootstrap_look_up(ctypes.c_uint.in_dll(SYSTEM, 'bootstrap_port'), b'com.apple.pasteboard.1', ctypes.byref(port)) != 0:
+        raise PermissionError(1, 'refused')
+
+
+def _open_to_write(path):
+    """And write nothing. Never a signed file: macOS ends every process that runs one which was opened so."""
+    with open(path, 'ab'):
         pass
+
+
+def change_own_code():
+    _open_to_write(__file__)
+
+
+def change_python():
+    _open_to_write(os.path.join(sys.prefix, 'desk-is-ready'))
+
+
+def write_outside():
+    """Beside the folder that it may write in, where the app keeps its record."""
+    beside = os.path.join('..', f'.tried-{os.getpid()}')
+    _open_to_write(beside)
+    os.remove(beside)
 
 
 def read_words_of_parent():
@@ -88,7 +117,7 @@ def read_number_of_mac():
         raise PermissionError(1, 'refused')
 
 
-FORBIDDEN = (read_number_of_mac, read_name_of_mac, read_words_of_parent, read_print_of_system, read_home_network, start_server, reach_network, list_people, start_program, leave_memory, change_own_code)
+FORBIDDEN = (read_number_of_mac, read_name_of_mac, read_words_of_parent, read_print_of_system, read_home_network, start_server, reach_network, list_people, start_program, leave_memory, start_self_again, ask_service, change_own_code, change_python, write_outside)
 
 
 def goes_through(act):
@@ -102,8 +131,13 @@ def goes_through(act):
     return True
 
 
+def is_closed():
+    """What macOS itself says of this process, whatever the tries say."""
+    return SYSTEM.sandbox_check(os.getpid(), None, 0) == 1
+
+
 def close_in(profile, places):
-    if not any(map(goes_through, FORBIDDEN)):
+    if is_closed() and not any(map(goes_through, FORBIDDEN)):
         return
     lay = SYSTEM.sandbox_init_with_parameters
     lay.argtypes = [ctypes.c_char_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(ctypes.c_char_p)]
@@ -113,5 +147,5 @@ def close_in(profile, places):
     why = ctypes.c_char_p()
     is_laid = lay(rules, 0, (ctypes.c_char_p * (len(flat) + 1))(*flat, None), ctypes.byref(why)) == 0
     open_still = [act.__name__ for act in FORBIDDEN if goes_through(act)]
-    if open_still or not is_laid:
-        sys.exit(f'The lock of the desk does not hold on this Mac ({", ".join(open_still) or "its own was refused"}), so no program runs.')
+    if open_still or not is_laid or not is_closed():
+        sys.exit(f'The lock of the desk does not hold on this Mac ({", ".join(open_still) or "macOS did not lay it"}), so no program runs.')

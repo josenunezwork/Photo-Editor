@@ -14,11 +14,12 @@ Off: no part of the app starts a program at the desk yet. The app starts its Pyt
   its first use; so nobody waits for that.
 
 **What still may not happen.**
-- No program runs without the lock. At each start the Python tries eleven forbidden things: to read the number of this Mac, its name, the print of its system, the words another process was started with, the table of the home network, and who uses this Mac;
-  to open a server, to reach the network, to start a program, to leave memory behind, and to open its own code for writing. If one goes through, it closes itself in by rules of its own (`desktop/python/ownlock.py`, `ownlock.sb`), tries all again, and ends if one still goes through.
-- The packaging fails unless the packaged app runs a cell with every library, and refuses fifteen forbidden things with both holds, with the outer one alone and with its own alone. With neither, or with
-  a gap in the outer one, it must not open. A test runs the same fifteen without a lock, where every one goes through: so a refusal says something.
-- The app fetches nothing for its Python and writes nothing into itself. The packaging asks for its seal once more after all checks have run.
+- No program runs without the lock. At each start the Python asks macOS whether it is closed in, and tries fifteen forbidden things, which takes a few thousandths of a second: to read the number of this Mac, its name, the print of its system, the words another process was started with, the table of the home network, and who uses this Mac;
+  to open a server, to reach the network, to ask a service of the system, to start a program or itself again, to leave memory behind, and to write in its own code, in the Python, and beside its folder. If it is not closed in, or one goes through, it closes itself in by rules of its own (`desktop/python/ownlock.py`, `ownlock.sb`), tries all again, and ends if one still goes through.
+- The packaging fails unless the packaged app runs a cell with every library, and refuses sixteen forbidden things with both holds, with the outer one alone and with its own alone. With neither, or with
+  a gap in the outer one, it must not open. A test runs the same without a lock, where every one goes through: so a refusal says something.
+- The app fetches nothing for its Python and writes nothing into itself. The packaging lays the Python anew from the checked files each time, stops where any file of the app names the home folder or the account of whoever builds it, and asks
+  for the seal once more after all checks have run.
 - A library that changes its version without a changed line in `pinned.json` is refused.
 - No signing identity, no notary service and no way of publishing comes with this record.
 
@@ -26,7 +27,8 @@ Off: no part of the app starts a program at the desk yet. The app starts its Pyt
 `deny default` does not cover everything, and starting any program, this Python too, is among it. They do not lie over each other: macOS closes a process in once and refuses a second call. So its own is laid only where nothing closed the process in. Where the
 outer one holds with a gap that these tries find, the desk does not open; a gap that they do not try stays open. Both stand on the same way of macOS, which Apple does not document for others.
 
-**scikit-image is gone**, 44 MB on the disk with what only it needs. `cg` never used it. Two saved programs did, for changes between RGB, Lab and HSV, which OpenCV does too: on random colors the way back differs by less than a tenth of one step of 255.
+**scikit-image is gone**, 44 MB on the disk with what only it needs. `cg` never used it. Two saved programs did, for changes between RGB, Lab and HSV, which OpenCV does too, and not to the last digit: on sample photos
+a color comes back at most 0.5 to 0.64 of one step of 255 away, on random colors 1.3, and at most a quarter of a percent of the pixels of a sample change.
 
 **What was measured.** One Mac with 30 cores. The packaged app takes 642 MB on the disk, 421 without the Python and its code; as a ZIP 256 MB against 181, as a disk image 241. In an app whose signatures this Mac had never seen the Python was
 ready after 0.5 s and the first program done after 1.0 s; later 0.3 and 0.7 s. While the Mac was very busy the same took 11 and 13 s the first time. The quiet start took under 5 s in the background class. The app's check was whole in a folder with spaces,

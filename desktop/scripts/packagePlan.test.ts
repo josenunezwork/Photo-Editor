@@ -12,7 +12,7 @@ import { encode } from 'jpeg-js';
 import { load } from 'js-yaml';
 import { describe, expect, it, afterEach, beforeEach } from 'vitest';
 
-import { EXPECTED_FUSES, PRODUCT_NAME, VITE_CLI, asarPaths, failedChecks, isHoldoutPath, missingChecks, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
+import { EXPECTED_FUSES, PRODUCT_NAME, VITE_CLI, asarPaths, failedChecks, filesNaming, isHoldoutPath, missingChecks, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
 import {
   ENGINE_BANNER,
   engineBuildOptions,
@@ -57,6 +57,7 @@ describe('desktop package plan', () => {
       'shell-build',
       'desk-python',
       'electron-builder',
+      'check-no-builder',
       'read-fuses',
       'smoke',
       'smoke-launchservices',
@@ -103,6 +104,14 @@ describe('desktop package plan', () => {
     }
     expect(missingChecks({ ok: true, checks: {} }, smoke?.requireChecks)).toEqual(required);
     expect(steps.find(step => step.id === 'report')?.engine).toMatch(new RegExp(`/${PRODUCT_NAME}[.]app/Contents/Resources/engine$`));
+  });
+
+  it('finds every file that names who built the app', () => {
+    const files = new Map([['a.app/clean.pyc', 'python/lib/os.py'], ['a.app/home.pyc', '\0x\0/Users/somebody/lib/os.py'], ['a.app/account.map', 'by somebody'], ['a.app/somebody.txt', '']]);
+    const naming = (account: string, home: string) => filesNaming([...files.keys()], { account, home }, (file: string) => Buffer.from(files.get(file)!));
+    expect(naming('somebody', '/Users/somebody')).toEqual(['a.app/home.pyc', 'a.app/account.map', 'a.app/somebody.txt']);
+    // A short name is an ordinary word, too.
+    expect(naming('lib', '/Users/lib')).toEqual([]);
   });
 
   it('names the smoke checks that failed', () => {

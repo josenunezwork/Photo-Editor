@@ -37,11 +37,13 @@ it('starts again after an update', async () => {
 });
 
 it('waits while somebody is at the Mac, and while it saves power', async () => {
-  let quiet = 0, saves = true;
+  let quiet = 0, saves = false;
   const { deps, start } = mac({ quietFor: () => quiet, isLowPower: () => Promise.resolve(saves) });
   warmPythonWhenQuiet(deps);
   await anHour();
+  expect(start).not.toHaveBeenCalled();
   quiet = 600;
+  saves = true;
   await anHour();
   expect(start).not.toHaveBeenCalled();
   saves = false;

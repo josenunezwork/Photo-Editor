@@ -86,6 +86,8 @@ export function packagePlan(options) {
       cwd: desktopDir,
       env: {},
     },
+    // Before anything is run or measured: the app goes to other people, and no file of it may tell who built it.
+    { id: 'check-no-builder', kind: 'no-builder', app },
     { id: 'read-fuses', kind: 'fuses', app, expected: EXPECTED_FUSES },
     {
       id: 'smoke',
@@ -154,6 +156,12 @@ export function asarPaths(buffer) {
   };
   walk(header, '');
   return paths;
+}
+
+/** The files that name who built the app: the home folder, or the account where its name is long enough to be nobody else's word. */
+export function filesNaming(files, { home, account }, read) {
+  const words = [home, ...(account.length > 5 ? [account] : [])];
+  return files.filter((file) => { const bytes = read(file); return words.some((word) => bytes.includes(word) || file.slice(file.indexOf('.app/')).includes(word)); });
 }
 
 /** What makes the output an auto-updating app: an `app-update.yml` anywhere, or `electron-updater` in the asar. */

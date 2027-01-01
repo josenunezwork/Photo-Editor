@@ -1,7 +1,7 @@
 /** The desk against the real Python in its lock, with tools that only count. It needs macOS and desktop/python/setup.sh; elsewhere it is skipped and says so, or fails with PYDESK_REQUIRED=1. */
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { homedir, release, tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DeskTools } from './deskToolsPort';
+import { startKernel } from './kernelProcess';
 import { canTestDesk, deskEnv } from './lockedPython';
 import { openPyDesk, type PyDesk, type PyDeskAsk } from './pyDesk';
 
@@ -154,6 +155,14 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
       await over;
       expect([isThere(pid), readdirSync(join(at, 'request/cells')).filter((name) => name.endsWith('.json'))]).toEqual([false, []]);
       await expect(one.run('a = 1')).rejects.toThrow('Stop was pressed.');
+    });
+
+    it('hears a stop that comes before the Python is there', async () => {
+      const folder = join(at, 'alone'), halt = new AbortController();
+      mkdirSync(join(folder, 'work/.tmp'), { recursive: true });
+      const started = startKernel(folder, undefined, halt.signal);
+      halt.abort(new Error('Stop was pressed.'));
+      await expect(started).rejects.toThrow('Stop was pressed.');
     });
 
     it('ends a Python that only starts', async () => {

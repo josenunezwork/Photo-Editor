@@ -1,18 +1,18 @@
-// Lays the desk's Python where electron-builder takes it from (`.tmp/desktop-python`, `.tmp/desktop-pydesk`): the same that deskPython.mjs makes for
-// development, the code of the desk beside it, and one file with the licences of all of it. Then it signs every program and library, from the inside
+// Lays the desk's Python where electron-builder takes it from (`.tmp/desktop-python`, `.tmp/desktop-pydesk`): of the same files that deskPython.mjs takes for
+// development, and laid anew each time, so that nothing which lies about on this Mac gets into the app. The code of the desk beside it, and one file with the licences of all of it. Then it signs every program and library, from the inside
 // out, with the identity that electron-builder.yml names; electron-builder signs the app around it (`mac.signIgnore`).
 //
 // Only the ad hoc identity (`-`) was ever tried here. A Developer ID is written for and unproven: name it as `mac.identity`, set `hardenedRuntime`,
 // and let packageEnv in packagePlan.mjs pass what the keychain needs. Apple's notary service has never seen this app.
 
 import { execFileSync } from 'node:child_process';
-import { closeSync, constants, cpSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, cpSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { load } from 'js-yaml';
 
-import { compileAll, DESK, makeDeskPython, PACKAGES, pinned, run } from './deskPython.mjs';
+import { compileAll, DESK, layPython, PACKAGES, pinned, run } from './deskPython.mjs';
 
 const desktopDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MACHO = new Set(['cffaedfe', 'cafebabe', 'cafebabf']);
@@ -41,10 +41,16 @@ export function signingIdentity({ hardenedRuntime, identity }) {
   return identity;
 }
 
-/** Every licence that goes along, whole: of Python and what is built into it, and of each package and what lies inside that. */
+/** The Python as the app carries it. */
+export async function layForApp(tree, list = pinned(), say = () => undefined) {
+  await layPython(tree, list, say);
+  writeFileSync(join(tree, 'desk-is-ready'), '');
+}
+
+/** Every licence that goes along, whole: of Python and what is built into it, and of each package and what lies inside that, wherever it lies. */
 export function writtenLicences(tree) {
   const packages = join(tree, PACKAGES), { files } = pinned();
-  const own = filesIn(packages).map((path) => relative(packages, path)).filter((path) => /^[^/]+\.dist-info\/(licenses\/.+|LICEN[CS]E[^/]*|COPYING[^/]*|NOTICE[^/]*)$/u.test(path));
+  const own = filesIn(packages).map((path) => relative(packages, path)).filter((path) => /(^|\/)(LICEN[CS]E|COPYING|NOTICE)[^/]*$|\.dist-info\/licenses\//u.test(path));
   const without = files.slice(1).map(({ name }) => name).filter((name) => { const [what, version] = name.split(' '); return !own.some((path) => path.startsWith(`${what.replaceAll('-', '_')}-${version}.dist-info/`)); });
   if (without.length > 0) throw new Error(`No licence was found for ${without.join(', ')}.`);
   const whole = (title, path) => `\n===== ${title} =====\n\n${readFileSync(path, 'utf8').trimEnd()}\n`;
@@ -52,21 +58,21 @@ export function writtenLicences(tree) {
     `Creative Gates carries a Python of its own, made of ${files.map(({ name }) => name).join(', ')}.\nEach part is under its own licence. They follow whole.\n\n${readFileSync(join(DESK, 'licences-first.txt'), 'utf8')}`,
     whole('Python', join(tree, 'lib/python3.12/LICENSE.txt')),
     whole('What is built into Python', join(DESK, 'licences-inside-python.txt')),
-    ...own.map((path) => whole(path, join(packages, path))),
+    // Some lie there twice.
+    ...own.filter((path, at) => own.findIndex((one) => readFileSync(join(packages, one)).equals(readFileSync(join(packages, path)))) === at).map((path) => whole(path, join(packages, path))),
   ].join('');
 }
 
 async function pack() {
   const identity = signingIdentity(load(readFileSync(join(desktopDir, 'electron-builder.yml'), 'utf8')).mac);
   const out = join(desktopDir, '../.tmp'), tree = join(out, 'desktop-python'), code = join(out, 'desktop-pydesk');
-  const made = await makeDeskPython((line) => { process.stdout.write(`${line}\n`); });
-  for (const old of [tree, code]) rmSync(old, { recursive: true, force: true });
-  cpSync(made, tree, { recursive: true, mode: constants.COPYFILE_FICLONE });
+  await layForApp(tree, pinned(), (line) => { process.stdout.write(`${line}\n`); });
+  rmSync(code, { recursive: true, force: true });
   for (const path of execFileSync('git', ['ls-files', '-z'], { cwd: DESK, encoding: 'utf8' }).split('\0').filter(isDeskCode)) {
     mkdirSync(dirname(join(code, path)), { recursive: true });
     cpSync(join(DESK, path), join(code, path));
   }
-  compileAll(join(made, 'bin/python'), code);
+  compileAll(join(tree, 'bin/python'), code);
   writeFileSync(join(tree, 'LICENCES.txt'), writtenLicences(tree));
   const program = join(tree, 'bin/python'), libraries = filesIn(tree).filter((file) => file !== program && isMachO(file)), args = signArgs(identity, join(DESK, 'adhoc.entitlements'));
   for (let from = 0; from < libraries.length; from += 40) run('/usr/bin/codesign', [...args.library, ...libraries.slice(from, from + 40)]);

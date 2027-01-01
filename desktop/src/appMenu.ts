@@ -64,6 +64,8 @@ export interface AppMenuActions {
   readonly showInDock?: (rows: MenuItemConstructorOptions[]) => void;
   readonly isPackaged: boolean;
   readonly runBatch?: () => void;
+  /** The licences of what the app carries, where it carries any. */
+  readonly showLicenses?: () => void;
 }
 
 /** Electron reads one `&` as an underline mark and drops it. */
@@ -190,6 +192,7 @@ function appMenuTemplate(menus: ReadonlyMap<DesktopMenu, Rows>, editing: () => D
       label: APP_MENU_NAME,
       submenu: [
         { label: `About ${APP_MENU_NAME}`, role: 'about' },
+        ...(actions.showLicenses ? [{ label: 'Open-Source Licenses', click: () => { actions.showLicenses?.(); } }] : []),
         { type: 'separator' },
         { label: 'Settings…', accelerator: 'Command+,', click: () => actions.openSettings() },
         { type: 'separator' },

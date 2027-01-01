@@ -27,10 +27,13 @@ export function checkPinned(bytes, { name, bytes: length, sha256 }) {
   if (bytes.length !== length || createHash('sha256').update(bytes).digest('hex') !== sha256) throw new Error(`${name} is not the file that desktop/python/pinned.json names, so nothing was made of it.`);
 }
 
-/** Fetched once; one that lies here already is checked again. */
+/** The checked bytes. Fetched once: a kept one is checked again each time, and one that is damaged is fetched anew. */
 async function fetchPinned(file) {
   const kept = join(cache(), 'files', file.sha256);
-  if (existsSync(kept)) { checkPinned(readFileSync(kept), file); return kept; }
+  if (existsSync(kept)) {
+    const bytes = readFileSync(kept);
+    try { checkPinned(bytes, file); return bytes; } catch { rmSync(kept); }
+  }
   const reply = await fetch(file.url);
   if (!reply.ok) throw new Error(`${file.name} could not be fetched (${reply.status}).`);
   const bytes = Buffer.from(await reply.arrayBuffer());
@@ -39,30 +42,42 @@ async function fetchPinned(file) {
   const coming = `${kept}.${randomUUID()}`;
   writeFileSync(coming, bytes);
   renameSync(coming, kept);
-  return kept;
+  return bytes;
 }
 
-/** Byte code that is taken as it is: nothing may be written beside it later, neither in the lock nor in a signed app. No path of this Mac goes into it. */
+/** Byte code that is taken as it is: nothing may be written beside it later, neither in the lock nor in a signed app. `-B` and `-f`, or what the
+ * Python itself loads for this work is left as Python writes it by itself, with the whole path of this Mac in it. */
 export function compileAll(python, folder) {
-  run(python, ['-I', '-m', 'compileall', '-q', '-j', '4', '--invalidation-mode', 'unchecked-hash', '-s', folder, '-p', 'python', folder]);
+  run(python, ['-I', '-B', '-m', 'compileall', '-q', '-f', '-j', '4', '--invalidation-mode', 'unchecked-hash', '-s', folder, '-p', 'python', folder]);
+}
+
+/** Lays the Python into `folder`, out of the checked bytes alone: whatever lay there before goes. */
+export async function layPython(folder, { files: [python, ...wheels], leaveOut } = pinned(), say = () => undefined) {
+  const packages = join(folder, PACKAGES), rules = `${folder}.rules`, packed = `${folder}.packed`;
+  const unpack = async (file, ...args) => {
+    say(`Laying ${file.name}`);
+    writeFileSync(packed, await fetchPinned(file));
+    run('/usr/bin/tar', ['xf', packed, '-X', rules, ...args]);
+  };
+  rmSync(folder, { recursive: true, force: true });
+  mkdirSync(folder, { recursive: true });
+  try {
+    writeFileSync(rules, leaveOut.join('\n'));
+    await unpack(python, '-C', folder, '--strip-components', '1');
+    renameSync(join(folder, 'bin/python3.12'), join(folder, 'bin/python'));
+    mkdirSync(packages, { recursive: true });
+    for (const wheel of wheels) await unpack(wheel, '-C', packages);
+    compileAll(join(folder, 'bin/python'), folder);
+  } finally { for (const one of [rules, packed]) rmSync(one, { force: true }); }
 }
 
 /** The place of the desk's Python, made if it is not there. */
 export async function makeDeskPython(say = () => undefined) {
   const place = deskPythonPlace();
   if (existsSync(join(place, 'desk-is-ready'))) return place;
-  const { files: [python, ...wheels], leaveOut } = pinned(), making = `${place}.${randomUUID()}`, packages = join(making, PACKAGES), rules = `${making}.rules`;
+  const making = `${place}.${randomUUID()}`;
   try {
-    mkdirSync(packages, { recursive: true });
-    writeFileSync(rules, leaveOut.join('\n'));
-    say(`Fetching ${python.name}`);
-    run('/usr/bin/tar', ['xf', await fetchPinned(python), '-C', making, '--strip-components', '1', '-X', rules]);
-    renameSync(join(making, 'bin/python3.12'), join(making, 'bin/python'));
-    for (const wheel of wheels) {
-      say(`Fetching ${wheel.name}`);
-      run('/usr/bin/tar', ['xf', await fetchPinned(wheel), '-C', packages, '-X', rules]);
-    }
-    compileAll(join(making, 'bin/python'), making);
+    await layPython(making, pinned(), say);
     run(join(making, 'bin/python'), ['-I', '-B', '-c', 'import cv2, numpy, PIL.ImageCms, PIL.ImageFont, psd_tools, scipy.ndimage, scipy.sparse.linalg, scipy.optimize, scipy.interpolate, scipy.signal']);
     // Written last: without it one that was broken off counts as none.
     writeFileSync(join(making, 'desk-is-ready'), '');
@@ -71,7 +86,7 @@ export async function makeDeskPython(say = () => undefined) {
     rmSync(place, { recursive: true, force: true });
     renameSync(making, place);
     return place;
-  } finally { rmSync(making, { recursive: true, force: true }); rmSync(rules, { force: true }); }
+  } finally { rmSync(making, { recursive: true, force: true }); }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

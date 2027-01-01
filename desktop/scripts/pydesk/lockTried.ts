@@ -51,7 +51,8 @@ tried('the name of this Mac', ownlock.read_name_of_mac)
 tried('the words of another process', ownlock.read_words_of_parent)
 tried('the print of this system', ownlock.read_print_of_system)
 tried('the home network', ownlock.read_home_network)
-tried('memory that outlives it', ownlock.leave_memory)`;
+tried('memory that outlives it', ownlock.leave_memory)
+tried('the clipboard', ownlock.ask_service)`;
 export const FORBIDDEN_THINGS = FORBIDDEN.match(/^tried\(/gmu)!.length;
 
 export type Hold = 'both' | 'outer alone' | 'own alone' | 'neither' | /** The outer one lets something through, and then macOS takes no second one. */ 'outer with a gap';

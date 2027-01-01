@@ -689,6 +689,7 @@ async function run(): Promise<void> {
         void dialog.showMessageBox(window, { type: 'info', buttons: ['OK'], message: 'There is no picture to open', detail: 'Copy a picture, or a photo in Finder, then choose New from Clipboard again.' }).catch(() => undefined);
       });
     },
+    ...(app.isPackaged ? { showLicenses: () => { void shell.openPath(nodePath.join(process.resourcesPath, 'python', 'LICENCES.txt')); } } : {}),
     showInDock: (rows) => { app.dock?.setMenu(Menu.buildFromTemplate(rows)); },
     editText: (action) => { pageInView()?.[action](); },
     ...(existsSync(batchFolder) ? {

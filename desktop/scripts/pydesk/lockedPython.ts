@@ -26,7 +26,8 @@ export function deskEnv(): string {
 /** Why the desk cannot open here, or null. */
 export function lacksDesk(): string | null {
   if (process.platform !== 'darwin') return 'The desk has a lock only on macOS, and without the lock it does not open.';
-  return existsSync(join(deskEnv(), 'desk-is-ready')) ? null : `Programs need a Python of their own on this Mac, so run this once: sh "${join(deskCode(), 'setup.sh')}" (it fetches Python, numpy, OpenCV, SciPy, Pillow and psd-tools from their makers, about 80 MB and 210 MB once unpacked, into ${dirname(deskEnv())}).`;
+  if (existsSync(join(deskEnv(), 'desk-is-ready'))) return null;
+  return appFiles() ? 'A part of Creative Gates is missing, so no program can run here. Install the app again.' : `Programs need a Python of their own on this Mac, so run this once: sh "${join(deskCode(), 'setup.sh')}" (it fetches Python, numpy, OpenCV, SciPy, Pillow and psd-tools from their makers, about 80 MB and 210 MB once unpacked, into ${dirname(deskEnv())}).`;
 }
 /** For tests: false where they may be skipped, which is said aloud. With PYDESK_REQUIRED=1 a skip would pass for a proof, so it throws. */
 export function canTestDesk(lacks = lacksDesk()): boolean {
