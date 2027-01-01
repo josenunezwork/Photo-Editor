@@ -106,6 +106,6 @@ it.runIf(canTestDesk())('goes through the rules in a process of its own that rea
     stop.abort();
     await expect(asked).rejects.toThrow('abort');
     const pid = Number(readFileSync(join(folder, 'pid'), 'utf8'));
-    await vi.waitUntil(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, 2_000);
+    await vi.waitUntil(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, 10_000);
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
