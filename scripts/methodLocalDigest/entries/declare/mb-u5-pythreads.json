@@ -1,0 +1,6 @@
+{
+  "lane": "mb-u5-pythreads",
+  "files": ["scripts/marketplaceBatch/liteRtNode.ts"],
+  "kind": "equivalent",
+  "reason": "Only the number of threads that one process takes unasked changed: at most 8 and half the cores, before at most 4 and a quarter of them. The raw answer of the cut-out model on the seven sample photos is the same to the byte with the single-thread build and with every count from 1 to 8 (one SHA-256 over all seven, 4940c562fca6be5e). Counts up to 8 were already given to parallel method workers."
+}
