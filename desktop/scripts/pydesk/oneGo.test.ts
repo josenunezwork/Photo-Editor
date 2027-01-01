@@ -371,12 +371,12 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   });
 
   it('settles that a cut-out may lack a part only where both looks were asked and find the part in the result, and no other doubt', async () => {
-    const step = (grade: string): string => `{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "step1", "see": "the whole cup", "grade": "${grade}"}]}`;
+    const step = (grade: string, see = 'the whole cup'): string => `{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "step1", "see": "${see}", "grade": "${grade}"}]}`;
     const ends = async (check: string, looks: readonly [string, string]): Promise<readonly [string, number, boolean]> => {
       const { end, words } = await go({ program: () => block(`${CLEARS.replace("'rest'", `'${check}'`)}\ncg.finish(made[:70], 'Cleared.')`), look: (nth) => looks[nth % 2]! });
       return [end.end, end.doubts.length, words('look')[0]!.includes('step1: On the way, in the step "selfcheck.tell(')];
     };
-    expect(await Promise.all([ends('parts', [step('fine'), step('fine')]), ends('parts', [step('fine'), fine]), ends('parts', [step('fine'), step('small')]), ends('rim', [step('fine'), step('fine')])])).toEqual([['done', 0, true], ['in doubt', 1, true], ['in doubt', 1, true], ['in doubt', 1, false]]);
+    expect(await Promise.all([ends('parts', [step('fine'), step('fine')]), ends('parts', [step('fine'), fine]), ends('parts', [step('fine'), step('small')]), ends('parts', [step('fine'), step('fine', '')]), ends('rim', [step('fine'), step('fine')])])).toEqual([['done', 0, true], ['in doubt', 1, true], ['in doubt', 1, true], ['in doubt', 1, true], ['in doubt', 1, false]]);
   });
 
   const NICK = 'At a normal look the flyer is clean. Only a close search finds a small nick at the foot of the lamp.';
@@ -401,6 +401,13 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   it('counts no look that says nothing of the words, and tells what it found', async () => {
     const { end } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: () => '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "light", "see": "The red is pale.", "grade": "back"}]}' }, { isRaw: true, redoFor: 'code' });
     expect([end.end, end.doubts]).toEqual(['in doubt', ['The red is pale.', 'Nobody could look at the result.']]);
+  });
+
+  it('takes a short look, in which only the wish and the words say what is there where all is fine', async () => {
+    const look = (wish: string, words: string): string => JSON.stringify({ answers: [{ q: 'wish', see: wish, grade: 'fine' }, { q: 'words', see: words, grade: 'fine' }, { q: 'edge', see: '', grade: 'fine' }, { q: 'first', see: '', grade: 'fine' }] });
+    const ends = async (text: string): Promise<readonly unknown[]> => { const { end } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: () => text }, { isRaw: true, redoFor: 'code' }); return [end.end, end.doubts]; };
+    const nobody = ['in doubt', ['Nobody could look at the result.']];
+    expect(await Promise.all([ends(look('all there', 'no words')), ends(look('', 'no words')), ends(look('all there', ' '))])).toEqual([['done', []], nobody, nobody]);
   });
 
   it('tries each stage once, and after a round in vain only what code is sure of or an eye can point at from afar', async () => {
