@@ -66,7 +66,8 @@ export const inset = (picture: Picture, place: PlaceIn, how?: Inset): Picture =>
 const LIGHT_SAYS: Readonly<Record<Exclude<LightWord, 'enough'>, string>> = {
   meant: 'this photo is dark and looks as if it was meant so, so it stayed as it was. {by: 0.5} makes it lighter all the same.',
   'still dark': 'this photo is lighter now, but still dark. More light would only bring out the grain. A new photo in better light is the way.',
-  'gray ground': 'nobody can see whether the ground of this photo is gray or white. If it is white, name a place of it as white: {white: [left, top, right, bottom]}.',
+  'gray ground': 'nobody can see whether the ground of this photo is gray or white. If it is gray, the photo may have been right as it was. If it is white, name a place of it as white: {white: [left, top, right, bottom]}.',
+  'pale ground': 'the ground of this photo was gray and is pale now. If it is gray in truth, take the photo as it was.',
   'made white': 'the white place was the lightest in a dark photo, so the whole photo got lighter with it. {by: 0, white: place} takes only the tint out.',
   gray: 'the place that was to be white has lost its tint, but it is still gray. {by: 0.5} makes the whole photo lighter. A plain ground gets white with newGround(photo, things, \'#ffffff\').',
 };

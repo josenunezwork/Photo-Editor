@@ -86,13 +86,22 @@ it('mends by itself what lacks light, leaves as it is what is light enough or da
   const dimmed = (of: Picture, by: number): Picture => change(of, (r, g, b) => [r, g, b].map((one) => linearToSrgbChannel(srgbToLinearChannel(one / 255) * by) * 255) as unknown as Rgb);
   const on = (ground: Rgb, thing: Rgb, gleam: Rgb = thing): Picture => drawn((x, y) => (x > 70 && x < 170 && y > 50 && y < 110 ? x < 90 && y < 80 ? gleam : thing : ground), 4);
   const mug = on([205, 200, 192], [120, 60, 40], [236, 232, 224]), dark = mendedLight(dimmed(mug, 0.25));
-  expect(dark.word).toBeNull();
+  expect(dark.word).toBe('pale ground');
   for (const [x, y] of [[5, 5], [120, 80], [75, 60]] as const) at(mug, x, y).forEach((value, c) => { expect(Math.abs(at(dark.made, x, y)[c]! - value), `${x} ${y}`).toBeLessThan(14); });
-  const black = on([12, 12, 13], [30, 30, 32], [110, 110, 112]);
+  const black = on([3, 3, 3], [30, 30, 32], [130, 130, 132]);
   for (const [of, word] of [[mug, 'enough'], [black, 'meant'], [on([128, 128, 128], [40, 40, 44], [180, 180, 180]), 'enough'], [on([128, 128, 128], [40, 40, 44]), 'gray ground'], [on([250, 250, 250], [9, 9, 9]), 'enough']] as const) {
     const { made, word: said } = mendedLight(of);
     expect([said, made === of]).toEqual([word, true]);
   }
+  // A colored ground is no gray one, in the dark either.
+  for (const ground of [[130, 92, 80], [80, 125, 90], [80, 95, 128]] as const) { const { made, word } = mendedLight(on(ground, [118, 108, 95])); expect([word, Math.max(...at(made, 5, 5)) > 200], ground.join()).toEqual([null, true]); }
+  // Without a real light in it nobody means a photo to be dark; before black, or with lamps in it, it is meant.
+  for (const top of [88, 75, 58]) expect(at(mendedLight(on([3, 3, 3], [top, top - 2, top - 5])).made, 120, 80)[0]!).toBeGreaterThan(top + 25);
+  const lamps = drawn((x, y) => (x % 60 < 3 && y % 40 < 3 ? [255, 240, 200] : y > 80 ? [40, 38, 36] : [18, 18, 20]), 4);
+  for (const night of [on([3, 3, 3], [120, 118, 115]), lamps]) expect(mendedLight(night)).toEqual({ made: night, word: 'meant' });
+  // A dark gray ground gets the smaller step, and that is said.
+  const gray = mendedLight(on([90, 90, 92], [137, 85, 60]));
+  expect([gray.word, at(gray.made, 5, 5)[0]! < 140]).toEqual(['gray ground', true]);
   // The ground alone cannot tell it, a person can.
   const dim = on([128, 128, 128], [40, 40, 44]);
   expect(at(mendedLight(dim, { white: { left: 2, top: 2, right: 40, bottom: 40 } }).made, 5, 5)[0]!).toBeGreaterThan(230);

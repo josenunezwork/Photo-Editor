@@ -57,7 +57,8 @@ const LIGHT_SAYS: Readonly<Record<LightWord, string>> = {
   enough: 'This photo is as light as photos usually are, so it stays as it is. by=0.3 makes it a little lighter all the same.',
   meant: 'This photo is dark and looks as if it was meant so, as a black thing on black or a night, so it stays as it is. by=0.5 makes it lighter all the same.',
   'still dark': 'It is lighter now, but still dark: more light would only bring out the grain. A new photo in better light is the way; say so in the note.',
-  'gray ground': 'Next to nothing in this photo is lighter than its ground, so it cannot be seen whether that is gray or white. If it is white in truth, name a place of it, white=(x0, y0, x1, y1), and the photo gets the light that it lacks.',
+  'gray ground': 'It cannot be seen whether the ground of this photo is gray or white, so it got little more light or none. If that ground is gray in truth, the photo may have been right as it was. If it is white, name a place of it, white=(x0, y0, x1, y1), and the photo gets the light that it lacks.',
+  'pale ground': 'The ground was gray and is pale now, for the photo lacked light. If that ground is gray in truth, take the photo as it was.',
   'made white': 'What was named as white was the lightest in a dark photo, so the whole photo got lighter until it was white. by=0 with the same white takes only the tint out.',
   gray: 'The tint is gone, but what was named as white is still gray: more light would burn out the rest. by=0.6 makes all of it lighter all the same.',
 };

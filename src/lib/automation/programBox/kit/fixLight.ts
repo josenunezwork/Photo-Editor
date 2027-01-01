@@ -1,7 +1,7 @@
 /** A whole photo lighter or darker, and without the color of the lamp: nothing burns out, black stays black, colors keep their hue. */
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
-import { changedColors } from './byColor';
+import { changedColors, middleOf } from './byColor';
 import { checkedPicture, cut, inRange, type Box, type Picture } from './pictures';
 import { warmer } from './warmth';
 
@@ -19,16 +19,20 @@ const MOST = 8;
 /** Below this, in linear light, is noise in the black, which is not lifted as much. */
 const BLACK = 0.0012;
 /**
- * What a camera got of the light is told by the brightest half hundredth of a photo, by its strongest channel in linear light: in photos in good light that is 0.7 or more, whatever stands there. Below DARK a photo may be too dark, and then it is brought to GOOD.
- * Where next to nothing is lighter than its plain ground, as with a black bag, that ground may be gray in truth. It is taken for gray where a buckle or a button shines out of it (SHINES), and where it is as gray as studio paper is (GRAY). From there on it stays as it is, darker it is made pale (PALE) and not white. A person who names it as white settles it.
+ * What a camera got of the light is told by the brightest half hundredth of a photo, by its strongest channel in linear light: in photos in good light that is 0.7 or more, whatever stands there. Below DARK a photo may be too dark.
+ * Where its pixels settle it, it is brought to GOOD as by a longer exposure. Where they do not, only its middle is brought to USUAL, by no more than BY_ITSELF, which is the smaller step.
  */
-const DARK = 0.53, GOOD = 0.83, PALE = 0.55, GRAY = [0.15, 0.27] as const, BESIDE = 1.25, SHINES = 1.3, /** Beside pale paper nothing can be so many times lighter: then such a ground is gray, and the light is right. Boards are less even than paper. */ PALER = 1.8, PAPER = 1.4;
+const DARK = 0.53, GOOD = 0.83, /** So much at least in a scene, where no ground tells the light. */ FAIR = 0.7, USUAL = 0.5, BY_ITSELF = 0.8;
+/** Dark on purpose: there is a real light in it, which a photo that only lacks light has not, more than half of it is DARK_HALF and so many times darker than that light (BESIDE_IT), even a tenth of it is not a third as light (FEW), and the light rises to a point (TIP). In a photo that lacks light the brightest parts are often alike, for they were near to white. */
+const DARK_HALF = 0.05, REAL_LIGHT = 0.18, BESIDE_IT = 7, FEW = 0.33, TIP = 1.1;
+/** Of the ground that the border shows. Paper is so EVEN and so GRAY in color at most; of a stronger color than DEEP it may be dark in truth. Beside pale paper nothing can be PALER times lighter. Where next to nothing is lighter than it (ALONE), it may be white in bad light or gray in good light: it is taken for gray where a buckle shines out of it (SHINES) and where it is as gray as studio paper (STUDIO). */
+const EVEN = 2.5, PAPER = 1.4, GRAY = 0.3, DEEP = 0.75, PALER = 1.65, ALONE = 1.25, SHINES = 1.3, STUDIO = [0.15, 0.27] as const, DARK_GROUND = 0.03;
+/** Light of so strong a color, its most over its least, hides how strong it is; blue light may be the night. */
+const TINTED = 2.2;
 /** So many times the light a clean photo bears, and a grainy one: grain is how much two neighbors in the calmest parts differ, as a share of their light. What then is still below LOOKS_DARK is told. */
-const MOST_TIMES = 24, MOST_IN_GRAIN = 6, CLEAN = 0.075, GRAINY = 0.11, CALM = 0.3, LOOKS_DARK = 0.6;
-/** A plain ground that is so dark, and so many times darker than what shines before it, was chosen so; a scene has to be darker yet. */
-const BLACK_GROUND = 0.03, PLAINLY = 6, IN_SCENE = 20, EVEN = 2.5;
-/** A lamp in the night, and the blue of it. */
-const LAMP = 0.6, NIGHT_BLUE = 2.2;
+const MOST_TIMES = 24, MOST_IN_GRAIN = 6, CLEAN = 0.075, GRAINY = 0.11, CALM = 0.3, LOOKS_DARK = 0.35;
+/** A ground that got so many times its light and is so light now looks like another one. */
+const OTHER_GROUND = 1.5, IS_PALE = 0.3;
 /** From here on what comes near to white runs out softly. */
 const KNEE = 0.8;
 /** Paper that is white in truth is not further off than this under any lamp, and not darker than this. */
@@ -54,44 +58,76 @@ function exposed(light: number, times: number): number {
 
 /** A white thing is the lightest in a photo, or nearly: where something shines so many times more, what was named is gray. */
 const LIGHTEST = 1.6;
-/** 'enough': as light as photos usually are. 'meant': dark, and it looks chosen. 'still dark': it got all the light that it bears. 'gray ground': nothing is lighter than its ground, so nobody can see whether that is white. 'gray': what was named as white lost its tint and is gray. 'made white': it was the lightest in a dark photo, so all of it got lighter. */
-export type LightWord = 'enough' | 'meant' | 'still dark' | 'gray ground' | 'gray' | 'made white';
+/**
+ * 'enough': as light as photos usually are. 'meant': dark, and it looks chosen. 'still dark': it got all the light that it bears. 'gray ground': nobody can see whether its ground is gray or white, so it got no more than the smaller step. 'pale ground': a ground that was gray is pale now.
+ * 'gray': what was named as white lost its tint and is gray. 'made white': it was the lightest in a dark photo, so all of it got lighter.
+ */
+export type LightWord = 'enough' | 'meant' | 'still dark' | 'gray ground' | 'pale ground' | 'gray' | 'made white';
+/** So many times the light as by a longer exposure, or a step of `by`. */
+interface Lack { readonly times: number; readonly by: number; readonly word: LightWord | null; /** What was named as white tells how many. */ readonly isByWhite?: boolean }
+const STAYS = (word: LightWord): Lack => ({ times: 1, by: 0, word });
+type Light = readonly [r: number, g: number, b: number];
+
+/** The step that brings the middle of the photo where it usually lies. */
+function toUsual(some: readonly Light[]): number {
+  const aim = srgbToLinearChannel(USUAL), middle = (by: number): number => { const times = MOST ** by, all = Float64Array.from(some, ([r, g, b]) => lumaOf(r, g, b) * timesFor(r, g, b, by, times)); return all.length ? middleOf(all) : 1; };
+  if (middle(0) >= aim * 0.92) return 0;
+  let low = 0, high = BY_ITSELF;
+  for (let turn = 0; turn < 7; turn += 1) { const half = (low + high) / 2; if (middle(half) < aim) low = half; else high = half; }
+  return high;
+}
 const SAMPLES = 160, BORDER = 0.04;
-/** How many times the light a photo lacks. Its border tells of its ground. A thing that was cut out has none: a black one is known by its gleam alone. */
-function lacking({ data, height, width }: Picture, white: number | null): { readonly times: number; readonly word: LightWord | null; /** What was named as white tells how many. */ readonly isByWhite?: boolean } {
-  const step = Math.max(1, Math.floor(Math.min(width, height) / SAMPLES)), rim = Math.min(width, height) * BORDER, all: number[] = [], ground: number[] = [], grain: number[] = [], colors: (readonly [light: number, red: number, blue: number])[] = [];
+/** What light a photo lacks. Its border tells of its ground; a thing that was cut out has none. */
+function lacking({ data, height, width }: Picture, white: number | null): Lack {
+  const step = Math.max(1, Math.floor(Math.min(width, height) / SAMPLES)), rim = Math.min(width, height) * BORDER, all: number[] = [], ground: number[] = [], grain: number[] = [], colors: Light[] = [], paper: Light[] = [];
   let edge = 0;
   for (let y = step >> 1; y < height; y += step) for (let x = step >> 1; x < width; x += step) {
     const at = (y * width + x) * 4, isRim = x < rim || y < rim || x >= width - rim || y >= height - rim;
     if (isRim) edge += 1;
     if (data[at + 3]! <= 250) continue;
-    const red = LINEAR[data[at]!]!, blue = LINEAR[data[at + 2]!]!, light = Math.max(red, LINEAR[data[at + 1]!]!, blue);
-    all.push(light); colors.push([light, red, blue]);
-    if (isRim) ground.push(light);
+    const color = [LINEAR[data[at]!]!, LINEAR[data[at + 1]!]!, LINEAR[data[at + 2]!]!] as const, light = Math.max(...color);
+    all.push(light); colors.push(color);
+    if (isRim) { ground.push(light); paper.push(color); }
     if (x + 1 < width && data[at + 7]! > 250 && light > BLACK) grain.push(Math.abs(light - Math.max(LINEAR[data[at + 4]!]!, LINEAR[data[at + 5]!]!, LINEAR[data[at + 6]!]!)) / light);
   }
   const upTo = (one: number, other: number): number => one - other, part = (list: readonly number[], share: number): number => list[Math.min(list.length - 1, Math.floor(list.length * share))] ?? 1;
   all.sort(upTo); ground.sort(upTo);
-  const top = part(all, 0.995);
-  if (top >= DARK) return { times: 1, word: 'enough' };
-  grain.sort(upTo);
-  const rough = Math.min(1, Math.max(0, (part(grain, CALM) - CLEAN) / (GRAINY - CLEAN))), bears = MOST_TIMES + (MOST_IN_GRAIN - MOST_TIMES) * rough;
-  const told = (to: number, word: LightWord | null): { readonly times: number; readonly word: LightWord | null } => { const times = Math.max(1, Math.min(bears, to / Math.max(1e-4, top))); return { times, word: top * times < Math.min(LOOKS_DARK, to * 0.9) ? 'still dark' : word }; };
-  if (white !== null && top < white * LIGHTEST) return { ...told(WHITE * top / white, 'made white'), isByWhite: true };
-  if (ground.length * 2 <= edge) return part(all, 0.5) * PLAINLY < top ? { times: 1, word: 'meant' } : told(PALE, null);
-  const middle = part(ground, 0.5), isPlain = part(ground, 0.9) < EVEN * part(ground, 0.1);
-  if (middle < BLACK_GROUND && middle * (isPlain ? PLAINLY : IN_SCENE) < top) return { times: 1, word: 'meant' };
-  const isMiddle = middle >= GRAY[0] && middle < GRAY[1];
-  if (isMiddle && top > middle * PALER && part(ground, 0.9) < PAPER * part(ground, 0.1)) return { times: 1, word: 'enough' };
-  if (isPlain && top < middle * BESIDE) {
-    const isGray = part(all, 0.999) > middle * SHINES || isMiddle;
-    if (isGray) return middle >= GRAY[0] ? { times: 1, word: 'gray ground' } : told(PALE, 'gray ground');
+  const top = part(all, 0.995), half = part(all, 0.5);
+  if (top >= DARK) return STAYS('enough');
+  const exposure = (to: number, word: LightWord | null): Lack => {
+    grain.sort(upTo);
+    const rough = Math.min(1, Math.max(0, (part(grain, CALM) - CLEAN) / (GRAINY - CLEAN))), times = Math.max(1, Math.min(MOST_TIMES + (MOST_IN_GRAIN - MOST_TIMES) * rough, to / Math.max(1e-4, top)));
+    return { times, by: 0, word: top * times < LOOKS_DARK ? 'still dark' : word };
+  };
+  const smaller = (word: LightWord | null): Lack => { const by = toUsual(colors); return { times: 1, by, word: by && lifted(top, MOST ** by) < LOOKS_DARK ? 'still dark' : word ?? (by ? null : 'enough') }; };
+  if (white !== null && top < white * LIGHTEST) return { ...exposure(WHITE * top / white, 'made white'), isByWhite: true };
+  const hasLight = top >= REAL_LIGHT, tip = part(all, 0.999);
+  // A lamp is that light even where it is too small for `top`.
+  const real = tip >= DARK && tip > top * 2 ? tip : top;
+  if (real >= REAL_LIGHT && half < DARK_HALF && half * BESIDE_IT < real && part(all, 0.9) < real * FEW && tip > top * TIP) return STAYS('meant');
+  // A lit thing on a ground that is black all over was photographed so.
+  if (hasLight && ground.length * 2 > edge && part(ground, 0.9) < BLACK) return STAYS('meant');
+  if (ground.length * 2 <= edge) return hasLight ? smaller(null) : exposure(GOOD, null);
+  /** The color of some of it: its least over its most. */
+  const strongIn = (some: readonly Light[]): number => { const sums = [0, 1, 2].map((c) => some.reduce((sum, one) => sum + one[c]!, 0)); return Math.max(...sums) / Math.max(1e-6, Math.min(...sums)); };
+  const middle = part(ground, 0.5), spread = part(ground, 0.9) / Math.max(BLACK, part(ground, 0.1));
+  const color = 1 - 1 / strongIn(paper), isGray = color < GRAY && spread < PAPER;
+  // A ground so much darker than what stands on it is black in truth.
+  if (spread < EVEN && middle < DARK_GROUND && middle * 6 < top) return smaller(null);
+  // With something so much lighter on it and no real light anywhere, an even ground tells no more than a scene.
+  if (spread < EVEN && (hasLight || !isGray || top <= middle * PALER)) {
+    if (color > DEEP) return smaller(null);
+    if (isGray && top > middle * PALER) { const less = smaller('gray ground'); return less.by ? less : STAYS('enough'); }
+    if (isGray && top < middle * ALONE && (part(all, 0.999) > middle * SHINES || middle >= STUDIO[0] && middle < STUDIO[1])) return smaller('gray ground');
+    const made = exposure(GOOD, null);
+    return isGray && made.times > OTHER_GROUND && exposed(middle, made.times) > IS_PALE && !made.word ? { ...made, word: 'pale ground' } : made;
   }
-  if (!isPlain) {
-    const from = part(all, 0.97), lit = colors.filter(([light]) => light >= from), sum = (c: 1 | 2): number => lit.reduce((so, one) => so + one[c], 0);
-    if (part(all, 0.999) >= LAMP || sum(2) > NIGHT_BLUE * sum(1)) return { times: 1, word: 'meant' };
-  }
-  return told(GOOD, null);
+  // A scene has no ground that tells its light: its middle goes where the smaller step brings it, if that lies between FAIR and GOOD, and no further than USUAL for FAIR.
+  const from = part(all, 0.97), less = smaller(null), fair = exposure(FAIR, null), good = exposure(GOOD, null);
+  const bright = colors.filter((one) => Math.max(...one) >= from), isBlue = bright.reduce((sum, [r, g, b]) => sum + b - Math.max(r, g), 0) > 0;
+  if (strongIn(bright) > TINTED && (isBlue || less.by < BY_ITSELF)) return less;
+  const now = Math.max(BLACK, middleOf(Float64Array.from(colors, ([r, g, b]) => lumaOf(r, g, b)))), usual = srgbToLinearChannel(USUAL) / now, mild = lifted(now, MOST ** less.by) / now;
+  return { ...good, times: Math.max(1, Math.min(good.times, Math.max(mild, Math.min(fair.times, usual)))) };
 }
 /** The lit part of a thing; the rest gets clear. What is burnt out in one channel tells a wrong color and counts only where there is nothing else. */
 function litOf(thing: Picture): Uint8ClampedArray {
@@ -120,15 +156,15 @@ export function mendedLight<T extends Picture>(photo: T, { warmer: warm, ...how 
   const wrong = Object.keys(how).find((name) => name !== 'by' && name !== 'white');
   if (wrong) throw new Error(`fixLight takes {by, white, warmer}, not ${wrong}.`);
   if (warm !== undefined) { const { made, word } = how.by === undefined && !how.white ? { made: photo, word: null } : mendedLight(photo, how); return { made: warmer(made, warm), word }; }
-  const of = checkedPicture(photo), cast = how.white ? castOf(of, how.white) : [1, 1, 1, 1] as const, by = how.by === undefined ? 0 : inRange(how.by, -1, 1, 'by', '0.3 is a little lighter, 0.6 clearly, -0.3 a little darker.');
+  const of = checkedPicture(photo), cast = how.white ? castOf(of, how.white) : [1, 1, 1, 1] as const, said = how.by === undefined ? 0 : inRange(how.by, -1, 1, 'by', '0.3 is a little lighter, 0.6 clearly, -0.3 a little darker.');
   // Said how light, that counts; else the white thing is to be white.
-  let open = 1, lacks: ReturnType<typeof lacking> = how.by === undefined ? lacking(of, how.white ? cast[3] : null) : { times: 1, word: null };
+  let open = 1, lacks: Lack = how.by === undefined ? lacking(of, how.white ? cast[3] : null) : { times: 1, by: 0, word: null };
   if (how.by === undefined && how.white && cast[3] > NO_WHITE && !lacks.isByWhite) {
-    lacks = { times: 1, word: null };
+    lacks = { times: 1, by: 0, word: null };
     while (open < MOST_OPENED && opened(cast[3], open) < WHITE) open += 0.02;
   }
-  if (!how.white && lacks.times === 1 && lacks.word) return { made: photo, word: lacks.word };
-  const times = MOST ** Math.abs(by), out = changedColors(of.data, (red, green, blue, into) => {
+  if (!how.white && lacks.times === 1 && !lacks.by && lacks.word) return { made: photo, word: lacks.word };
+  const by = lacks.by || said, times = MOST ** Math.abs(by), out = changedColors(of.data, (red, green, blue, into) => {
     let r = LINEAR[red]!, g = LINEAR[green]!, b = LINEAR[blue]!;
     // What is pure white has no color of the lamp in it: without one taken out it stays white.
     const tinted = 1 - Math.min(1, Math.max(0, (Math.min(r, g, b) - NEARLY) / (1 - NEARLY) * 1.5));
