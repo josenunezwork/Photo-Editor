@@ -97,4 +97,4 @@ def print_on(img, mark, face, on=None, size='medium', at=None, in_front=None, gr
         one.box = tuple(rounded(side) for side in one.box)
         doubts.append(one)
     selfcheck.tell('print_on', doubts, img, out)
-    return made(out, not doubts, selfcheck.said(doubts, ' '.join([TURNED] * is_turned + value['notes'])), 'print_on')
+    return made(out, not doubts, selfcheck.said(doubts, ' '.join([TURNED] * is_turned + value['notes'])), 'print_on', img)

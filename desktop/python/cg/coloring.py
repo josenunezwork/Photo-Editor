@@ -22,7 +22,7 @@ def recolor(img, mask, color, around=False):
     out = picture_of(block, width, height)
     doubts = selfcheck.color(img, out, mask, color)
     selfcheck.tell('recolor', doubts, img, out)
-    return made(out, not doubts, selfcheck.said(doubts), 'recolor')
+    return made(out, not doubts, selfcheck.said(doubts), 'recolor', img)
 
 
 @told
@@ -44,7 +44,7 @@ def match(img, like, thing=None, light=1, color=1):
         doubts = selfcheck.doubts_of('thing', check.thing(img, out, thing), False) + ([] if is_checked else selfcheck.rim(img, thing, False))
     selfcheck.tell('match', doubts, img, out)
     own = ''.join(f'{one}. ' for one in value['misfits']).strip()
-    return made(out, not own and not doubts, selfcheck.said(doubts, own), 'match')
+    return made(out, not own and not doubts, selfcheck.said(doubts, own), 'match', img)
 
 
 @told
@@ -62,4 +62,4 @@ def relight(img, by=None, white=None, warmer=None):
     # A lamp that had no color of its own leaves the photo rightly as it was.
     doubts = selfcheck.doubts_of('changed', check.changed(img, out), False) if by or warmer else []
     selfcheck.tell('relight', doubts, img, out)
-    return made(out, value['ok'] and not doubts, selfcheck.said(doubts, value['why']), 'relight')
+    return made(out, value['ok'] and not doubts, selfcheck.said(doubts, value['why']), 'relight', img)
