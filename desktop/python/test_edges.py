@@ -62,6 +62,13 @@ class Edges(unittest.TestCase):
     def setUp(self):
         edges._kept.clear()
 
+    def test_an_answer_of_several_pictures_counts_with_all_of_them(self):
+        pair = edges.kept(lambda one: (one.copy(), 3, one.copy()))
+        with mock.patch.object(edges, 'MOST_KEPT', 600):
+            for tone in range(9):
+                pair(np.full(100, tone, np.uint8))
+        self.assertEqual(len(edges._kept), 3)
+
     def test_on_any_ground_the_rim_has_the_things_own_color(self):
         mask = disc()
         cut = cg.cutout(mixed(mask), mask=mask)

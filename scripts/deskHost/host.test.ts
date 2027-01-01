@@ -194,6 +194,15 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     expect([files.map(({ name }) => name), all.filter(({ why }) => String(why).startsWith('Not handed over')), jpeg.includes(Buffer.from([0xff, 0xc2]))]).toEqual([['a.jpg', 'a.webp', 'a.png', 'a.tif'], [], true]);
   });
 
+  it('fills a place without the larger fill, which never runs in there, and names no command that could not bring it', async () => {
+    const host = start('fill', { bundle: shipped }), job = program("boards = np.full((160, 220, 4), 255, np.uint8)\nboards[..., :3] = 120 + 60 * (np.arange(160)[:, None, None] // 10 % 2)\nmask = np.zeros((160, 220))\nmask[60:100, 90:130] = 1\ncg.clear(boards, mask)\ncg.finish(cg.open('cup.jpg'), 'Looked at.')");
+    await begin(host, job);
+    await read(host, job);
+    const { printed } = JSON.parse(readFileSync(join(home, 'fill', job.id, 'cells/001.json'), 'utf8')) as { readonly printed: string };
+    expect(printed).toContain('cg.clear: The ground there is not even');
+    expect(printed).not.toContain('npm run');
+  });
+
   it.runIf(canTestBox())('sets words in a box of whoever started it, and they stay text in a layered file', async () => {
     const made = new Map<number, Awaited<ReturnType<typeof openBox>>>(), boxes: BoxKeeper = {
       run: async (box, does, frame) => { const one = made.get(box) ?? await openBox(); made.set(box, one); return one.port[does](frame); },

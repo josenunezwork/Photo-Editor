@@ -41,7 +41,7 @@ class Forms(unittest.TestCase):
     def call(self, tool, args, given):
         """A tool that gives the picture back; what went up is kept."""
         self.sent = given
-        return {'ok': True, 'value': {'ok': True, 'why': '', 'isFilled': True, 'against': None, 'larger': 'here'}}, [given[0].tobytes()]
+        return {'ok': True, 'value': {'ok': True, 'why': '', 'isFilled': True, 'isEven': True, 'against': None, 'larger': 'here'}}, [given[0].tobytes()]
 
     def shown(self, *given, **named):
         self.desk.views = 0
