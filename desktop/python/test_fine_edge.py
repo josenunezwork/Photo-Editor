@@ -96,9 +96,9 @@ class LastStep(unittest.TestCase):
             cut = cg.cutout(self.photo)
         self.assertEqual((self.asked, cut.sure, OLD_RIM in cut.why), ([], True, False))
 
-    def of_a_set(self, doubt):
+    def of_a_set(self, doubt, is_settled=False):
         one = sets.Photo('disc.png', 'disc.png')
-        one._cover, one._row = zlib.compress(eight_bit(self.found)), {'width': self.photo.shape[1], 'height': self.photo.shape[0], 'why': '', 'doubt': doubt, 'rim': [OLD_RIM], 'box': None}
+        one._cover, one._row = zlib.compress(eight_bit(self.found)), {'width': self.photo.shape[1], 'height': self.photo.shape[0], 'why': '', 'doubt': doubt, 'rim': [OLD_RIM], 'isSettled': is_settled, 'box': None}
         return one
 
     def test_in_a_set_each_photo_waits_for_room_and_one_that_found_none_is_to_be_looked_at(self):
@@ -112,6 +112,8 @@ class LastStep(unittest.TestCase):
             one = self.of_a_set('')
             np.testing.assert_array_equal(one.cut[..., 3], eight_bit(self.found))
             self.assertEqual((one.cut.ok, 'No room now.' in one.cut.why, len(self.asked)), (False, True, 2))
+            # A pale face of it that only its light told from the ground: the networks would open it again.
+            self.assertEqual((self.of_a_set('', True).cut.ok, self.asked[2]['settled']), (False, True))
 
 
 if __name__ == '__main__':

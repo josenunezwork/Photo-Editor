@@ -5,19 +5,20 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
+import { tellsOfLight } from '@/lib/automation/cutTool/cutReport';
 import type { WordFinds } from '@/lib/segmentation/findNamedThing';
 
 import { deskCutter, type CutAsked, type DeskCut } from './pyDeskCutter';
 
 const WIDE = 240, HIGH = 200, GB = 2 ** 30, signal = new AbortController().signal;
 type Place = readonly [number, number, number, number];
-/** A boot, a strip of the ground beside it, a pale label on it and a pale pane in it, a mark that hangs over its rim, and a haze around it, which is half seen. */
-const BODY: Place = [60, 30, 180, 140], FOOT: Place = [70, 139, 110, 170], STRIP: Place = [180, 30, 215, 140], LABEL: Place = [105, 70, 135, 95], /** So large that the ground lies right behind its rim. */ PANE: Place = [84, 54, 156, 116], MARK: Place = [165, 60, 205, 90], HAZE: Place = [56, 26, 184, 144], ALL = [BODY, FOOT];
+/** A boot, a strip of the ground beside it, a pale label on it, a pale pane and a dial in it, a mark that hangs over its rim, and a haze around it, which is half seen. */
+const BODY: Place = [60, 30, 180, 140], FOOT: Place = [70, 139, 110, 170], STRIP: Place = [180, 30, 215, 140], LABEL: Place = [105, 70, 135, 95], /** So large that the ground lies right behind its rim. */ PANE: Place = [84, 54, 156, 116], DIAL: Place = [84, 54, 156, 116], MARK: Place = [165, 60, 205, 90], HAZE: Place = [56, 26, 184, 144], ALL = [BODY, FOOT];
 /** What a model sees. */
 type Sees = readonly Place[] | 'not here' | 'breaks';
 const now = { strong: [BODY] as Sees, usual: ALL as Sees, isStrongHere: true, free: 64 * GB, isSilent: false }, asked = { strong: 0, usual: 0, sam: 0, rested: 0, first: '' };
 /** Each place has a shade of its own, the strip, the label and the pane one that nobody else can tell from the ground: so a stand-in knows it again in any part of the photo. */
-const COLORS = new Map<Place, readonly number[]>([[BODY, [50, 70, 130]], [FOOT, [50, 70, 138]], [STRIP, [214, 208, 199]], [LABEL, [214, 208, 197]], [PANE, [214, 207, 198]], [MARK, [190, 50, 40]], [HAZE, [180, 180, 190]]]), GROUND = [214, 208, 198];
+const COLORS = new Map<Place, readonly number[]>([[BODY, [50, 70, 130]], [FOOT, [50, 70, 138]], [STRIP, [214, 208, 199]], [LABEL, [214, 208, 197]], [PANE, [214, 207, 198]], [DIAL, [228, 222, 212]], [MARK, [190, 50, 40]], [HAZE, [180, 180, 190]]]), GROUND = [214, 208, 198];
 const drawn = (has: readonly Place[], ground: (x: number, y: number) => readonly number[] = () => GROUND): Pixels => ({ width: WIDE, height: HIGH, data: Uint8ClampedArray.from({ length: WIDE * HIGH * 4 }, (_, n) => {
   const p = n >> 2, x = p % WIDE, y = Math.floor(p / WIDE), place = has.findLast(([x0, y0, x1, y1]) => x >= x0 && x < x1 && y >= y0 && y < y1);
   return n % 4 === 3 ? 255 : (place ? COLORS.get(place)! : ground(x, y))[n % 4]!;
@@ -69,6 +70,14 @@ it('opens a pane that the stronger one filled, where the ground’s light goes o
   const made = await deskCutter(masks, null).cut(drawn([BODY, PANE]), ANYTHING, signal);
   expect([hasBody(made), made.cover[40 * WIDE + 120], made.isSure]).toEqual([false, 255, false]);
   expect(made.doubt).toContain('saw the ground through the thing at (8');
+});
+
+it('counts a cut of one model as settled where the light told a pale face from the ground, for a network would open that again', async () => {
+  Object.assign(now, { isStrongHere: false, usual: [BODY] });
+  const cut = (face: Place) => deskCutter(mkdtempSync(join(masks, 'of-')), null).cut(drawn([BODY, face]), ANYTHING, signal), middle = (made: DeskCut) => made.cover[85 * WIDE + 120];
+  const face = await cut(DIAL), open = await cut(PANE);
+  expect([middle(face), tellsOfLight(face.anew.redrawn.doubt), face.anew.isSettled, face.anew.seenAlike.doubt]).toEqual([255, true, true, '']);
+  expect([middle(open), tellsOfLight(open.doubt), open.anew.isSettled]).toEqual([0, false, false]);
 });
 
 it('tells of a ground of many colors and is sure all the same, as long as both models drew the same thing', async () => {

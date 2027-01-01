@@ -46,8 +46,8 @@ def without():
 
 
 def finer(img, mask, is_own=False, is_settled=False, waits=False):
-    """`mask`: as large as `img`, and not empty. `is_own`: a program drew it, and where its line runs along no edge it was meant so. `is_settled`: two cut-out models had their say on where the
-    thing is open. `waits`: in a set all edges are to be of one hand, so each photo waits some time for room."""
+    """`mask`: as large as `img`, and not empty. `is_own`: a program drew it, and where its line runs along no edge it was meant so. `is_settled`: two cut-out models, or one
+    and the light in its openings, had their say on where the thing is open. `waits`: in a set all edges are to be of one hand, so each photo waits some time for room."""
     if _left_out:
         return Edge(mask, is_unseen=True)
     its = _print(mask)

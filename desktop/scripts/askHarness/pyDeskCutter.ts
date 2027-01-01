@@ -56,7 +56,7 @@ export interface DeskCut extends Said {
     readonly redrawn: Said;
     /** Where the network that looks at the whole thing sees the same one, too. */
     readonly seenAlike: Said;
-    /** Both cut-out models had their say on where it is open. */
+    /** Somebody else had his say on where it is open: the other cut-out model, or the light in what one of them opened. */
     readonly isSettled: boolean;
   };
   readonly isRefused: boolean;
@@ -113,7 +113,7 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
     const isSmaller = isBroken && isUsual, own = cut?.ok ? cut : null;
     const said = (its: Judged | null, words: string, { isGood, more }: Beside): Said => ({ doubt: [isSmaller ? SMALLER : '', isAlone ? ALONE : '', words, ...more].filter(Boolean).join(' '), isSure: isGood(its) && !isSmaller && !isAlone });
     const again = (judge: typeof redrawn, its: Beside): Said => { const anew = own && judge(own); return said(anew, anew ? anew.say.filter((one) => !SAM_HINTS.has(one)).join(' ') : doubt, its); };
-    return { cover, made: cut, ...said(own, doubt, beside), anew: { redrawn: again(redrawn, beside), seenAlike: again(seenAlike, alike), isSettled }, isRefused, isPassing: isBroken || isAlone };
+    return { cover, made: cut, ...said(own, doubt, beside), anew: { redrawn: again(redrawn, beside), seenAlike: again(seenAlike, alike), isSettled: isSettled || (own?.report.refilled.length ?? 0) > 0 }, isRefused, isPassing: isBroken || isAlone };
   };
   const only = (one: One | null): One => { if (!one) throw new ToldFailure('The cut-out model is not on this Mac.'); return one; };
   /** What our own page holds counts as free: it goes before SAM comes. */

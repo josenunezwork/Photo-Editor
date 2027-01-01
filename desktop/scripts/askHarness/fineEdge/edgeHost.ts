@@ -25,7 +25,7 @@ export interface Undrawn {
   readonly mask: Uint8Array;
   /** A program drew the mask, and where its line runs along no edge it was meant so. */
   readonly isOwn: boolean;
-  /** Two cut-out models had their say on where the thing is open: the networks open nothing else in the midst of it. */
+  /** Two cut-out models, or one and the light in its openings, had their say on where the thing is open: the networks open nothing else in the midst of it. */
   readonly isSettled: boolean;
 }
 /** A test has its own. */

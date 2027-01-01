@@ -44,9 +44,9 @@ describe.runIf(canTestDesk())('a set of photos', () => {
   // By color alone the pale parts of the lamp and the shoe are lost; a second finder would have seen them.
   const byColor = knowBy(seenIn), know = vi.fn<SetHands['know']>(async (...given) => ({ ...await byColor(...given), isSeenTwice: true }));
   /** The networks draw nothing but where a test lets them, and then a little less of all. */
-  const drawn = vi.fn(() => false), edge: NamedTool = (args, [photo]) => ({
+  const drawn = vi.fn((_isSettled: unknown) => false), edge: NamedTool = (args, [photo]) => ({
     args,
-    make: ([of, cover]) => { const draws = drawn(); return Promise.resolve({ value: { by: draws ? 'networks' : 'mask', why: '', isPassing: false, isSame: false }, blocks: draws ? [maskIn(asPicture(of!), cover!).data.map((value) => Math.min(value, 250))] : [] }); },
+    make: ([of, cover]) => { const draws = drawn(args.settled); return Promise.resolve({ value: { by: draws ? 'networks' : 'mask', why: '', isPassing: false, isSame: false }, blocks: draws ? [maskIn(asPicture(of!), cover!).data.map((value) => Math.min(value, 250))] : [] }); },
     sizes: ({ by }) => (by === 'networks' ? [photo!.width * photo!.height] : []),
   });
   let at = '', desk: PyDesk;
@@ -170,15 +170,15 @@ say(made=[one.doubt for one in look], left=[one.why for one in look.left], trust
     expect(said).toEqual([{ made: [isSaid(part)], left: [], trusted: 1 }, { made: [], left: [isSaid(part, 'It may be ragged')], trusted: 1 }, { made: [], left: [isSaid(part, 'too busy for a second look')], trusted: 1 }]);
   });
 
-  it('has the edge that the networks draw for a photo, says nothing more of the old one, and asks for it once', async () => {
-    const ragged = 'Its outline misses the edge in the photo at many short stretches: it may be ragged.';
-    know.mockImplementationOnce(async (...given) => { const kept = await byColor(...given); return { ...kept, facts: { ...kept.facts, doubt: `${ragged} Two looks at it agree on only 80 %.` }, isSeenTwice: true }; });
+  it('has the edge that the networks draw for a photo, says nothing more of the old one, and asks for it once; a face that its light told from the ground is not for them to open', async () => {
+    const ragged = 'Its outline misses the edge in the photo at many short stretches: it may be ragged.', lit = 'It was open at the middle and is filled there, for the light in the opening is not that of the ground round it: see whether it is solid.';
+    know.mockImplementationOnce(async (...given) => { const kept = await byColor(...given); return { ...kept, facts: { ...kept.facts, doubt: `${ragged} ${lit}` }, isSeenTwice: true }; });
     drawn.mockClear().mockReturnValueOnce(true);
     const { cut, same } = await facts<{ cut: unknown; same: unknown }>(`
 one = cg.photos({'mug': np.ascontiguousarray(seven['product-mug'][:, 3:])})
 first = one[0].cut
 say(cut=[first.is_drawn, first.why, int(first[..., 3].max())], same=[int(one[0].cut[..., 3].max()), len(cg.same(one, **how).left)])`);
-    expect([cut, same, drawn.mock.calls.length]).toEqual([[true, 'Two looks at it agree on only 80 %.', 250], [250, 0], 1]);
+    expect([cut, same, drawn.mock.calls]).toEqual([[true, lit, 250], [250, 0], [[true]]]);
   });
 
   it('reckons what is usual without a cut-out that lost a part', async () => {

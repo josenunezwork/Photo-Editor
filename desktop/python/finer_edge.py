@@ -365,9 +365,9 @@ def _worked_out(part, first, outline, strands, own, is_settled):
 
 
 def finer(photo, mask, outline, strands, own=False, is_settled=False):
-    """`photo` (high, wide, 3) and `mask` (high, wide), both uint8; `own`: a program drew the mask itself; `is_settled`: two cut-out models had their say on where the thing is open.
-    `outline` and `strands` ask the two networks. Back come the mask with its finer edge; the band in which it may differ, and outside of it it is the mask that came, to the bit; and
-    whether the first network sees the same thing as the finished mask. None where the networks see something else than the mask does."""
+    """`photo` (high, wide, 3) and `mask` (high, wide), both uint8; `own`: a program drew the mask itself; `is_settled`: two cut-out models, or one and the light in its
+    openings, had their say on where the thing is open. `outline` and `strands` ask the two networks. Back come the mask with its finer edge; the band in which it may differ, and outside of it it
+    is the mask that came, to the bit; and whether the first network sees the same thing as the finished mask. None where the networks see something else than the mask does."""
     x, y, wide, high = cv2.boundingRect((mask >= 128).astype(np.uint8))
     room = max(32, int(round(ROOM * max(wide, high))))
     spot = np.s_[max(0, y - room):y + high + room, max(0, x - room):x + wide + room]

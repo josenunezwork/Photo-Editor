@@ -150,7 +150,8 @@ class Photo:
         if self._path in _covers:
             return Edge(self.mask())
         if self._fine is None:
-            edge, row = finer(self.img, self.mask(), waits=True), self._row
+            mask, row = self.mask(), self._row
+            edge = finer(self.img, mask, is_settled=row['isSettled'], waits=True)
             self._fine = zlib.compress(np.rint(edge.mask * 255).astype(np.uint8), 1), edge.is_drawn
             if edge.is_drawn:
                 for one in row['rim']:

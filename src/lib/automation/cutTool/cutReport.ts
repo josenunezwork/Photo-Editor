@@ -232,6 +232,9 @@ const OF_RIM = {
 } as const;
 /** The sentences in `words` that speak of the rim alone. Once somebody drew that anew none of them counts. */
 export const saidOfRim = (words: string): readonly string[] => Object.values(OF_RIM).filter((one) => words.includes(one));
+const BY_LIGHT = 'for the light in the opening is not that of the ground round it';
+/** Whether `words` tell of a pale face that nothing but its light told from the ground. */
+export const tellsOfLight = (words: string): boolean => words.includes(BY_LIGHT);
 const share = (value: number): string => `${Math.round(value * 100).toString()} %`;
 
 function judged(report: Omit<CutReport, 'doubt'>, thing: string): { readonly doubt: number; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
@@ -255,7 +258,7 @@ function judged(report: Omit<CutReport, 'doubt'>, thing: string): { readonly dou
   if (touches.length) tell(0.3, false, `It runs into something beside it at the ${touches.join(' and the ')}.`);
   if (beside > LOOK.beside) tell(0.1, false, `Other things lie against ${share(beside)} of its outline: one of them may hide a part of it.`);
   if (unclear) tell(0.1, false, `${unclear === 1 ? 'One place in it has' : `${unclear.toString()} places in it have`} the color of the ground${unclearAt.length ? `, ${unclearAt.join(' and ')}` : ''}: see whether ${unclear === 1 ? 'it is a hole or its' : 'they are holes or its'} own print.`);
-  if (refilled.length) tell(0.1, false, `It was open ${refilled.join(' and ')} and is filled there, for the light in the opening is not that of the ground round it: see whether it is solid.`);
+  if (refilled.length) tell(0.1, false, `It was open ${refilled.join(' and ')} and is filled there, ${BY_LIGHT}: see whether it is solid.`);
   if (either.length) tell(0.1, false, `It is open ${either.join(' and ')}, and the photo does not show whether that is the ground or a pale face of it, as the floor of a tray: see whether it is solid there.`);
   if (by === 'colors' && !say.length) say.push('It was found by its colors alone.');
   if (cutOff.length) say.push(`The photo ends in the middle of “${thing}” at the ${cutOff.join(' and the ')}: that side may only lie on the edge of a picture.`);
