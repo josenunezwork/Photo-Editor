@@ -47,7 +47,7 @@ import { resetCutoutFinderPromptForTests } from '@/lib/segmentation/objectModelC
 import { setLacksHands } from '@/lib/shell/askLacks';
 
 import { ASK_FACE_COPY, priceLine } from './askFaceCopy';
-import { photoPage, photoWay } from './photoRoad';
+import { photoPage, photoWay, saysOf } from './photoRoad';
 import { programRoad, wishSoFar } from './programRoad';
 
 const CLOSED = 'The photo this was for is closed, so nothing was laid on it.';
@@ -759,4 +759,9 @@ it('says nothing of numbers without the small pictures, beside a list, and with 
   for (const [files, pictures] of [[[file('a.jpg')], false], [[file('a.jpg'), file('prices.csv')], true]] as const) expect(await begun(files, pictures)).not.toMatch(/a number on each thing|once you have sent it/u);
   fake.inLines = false;
   expect(await begun([file('a.jpg')])).not.toMatch(/a number on each thing|once you have sent it|# Lines, and your own code where no line does it/u);
+});
+
+it('a doubt in words alone is about the one photo that they name, and about none where they name several or none', () => {
+  const says = saysOf(['1.jpg', '11.jpg', 'prices.csv']);
+  expect(['There is no picture of 11.jpg by itself.', '1.jpg and 11.jpg are not of one size.', 'prices.csv has an empty row.'].map(why => says(why).name)).toEqual(['11.jpg', undefined, undefined]);
 });

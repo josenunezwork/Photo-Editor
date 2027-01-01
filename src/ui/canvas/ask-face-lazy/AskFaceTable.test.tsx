@@ -62,6 +62,14 @@ it('brings one doubt after the other forward, each with its three answers, and g
   expect(onAnswer).toHaveBeenCalledWith(second, false);
 });
 
+it('a doubt that names no photo stands in sight, also while another photo is open, until it is answered', () => {
+  const open = { name: 'a.jpg', why: 'Rough.' }, general = { why: 'The prices could not be read.' }, onAnswer = vi.fn();
+  render(<AskFaceTable {...NOTHING} doubts={[open, general]} names={['a.jpg', 'b.jpg']} onAnswer={onAnswer} phase="done" tiles={['a.jpg', 'b.jpg'].map(name => ({ name, is: 'made' as const }))} />);
+  expect([screen.getByText('Rough.'), screen.getByText('The prices could not be read.')]).toHaveLength(2);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Looks Fine' })[0]!);
+  expect(onAnswer).toHaveBeenCalledWith(general, true);
+});
+
 it('keeps what is sure and what was accepted, and names what nobody has decided about', () => {
   const keeps = ['a.jpg', 'b.jpg', 'c.jpg', null], open = [{ name: 'b.jpg', why: 'Rough.' }];
   expect(surelyKept({ keeps, open, left: new Set(['c.jpg']) })).toEqual({ count: 2, undecided: ['b.jpg'], waits: 1 });

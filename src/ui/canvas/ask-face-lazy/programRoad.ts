@@ -59,7 +59,7 @@ const COPY = {
   noEngine: 'With an added image this needs the image engine on this Mac, and that is off. Leave the image out to go on.', noCutter: 'With an added image this needs the cut-out model, and you said Not Now to it. Leave the image out to go on, or open the app again and get the model.', noImage: 'This image cannot be used here right now. Leave it out to go on.',
   aside: (name: string) => `It goes on as soon as you turn back to “${name}”.`, ready: (name: string) => `It is ready. Turn back to “${name}” to see and keep it.`, laying: 'It is just being laid on your photo. Press Keep again in a moment.', closed: 'The photo this was for is closed, so nothing was laid on it.', notInFront: (name: string) => `This was for “${name}”, and another photo is in front, so nothing was laid on it.`,
   mendSaid: (name: string, why: string, place: string, made: readonly string[]) => `Only “${name}”: ${why}${place} All the others are right and stay as they are. Make this one again so that it still belongs to them: the same ground, size and place as your program gave it, saved as ${made.join(', ')}. Change nothing but what is wrong.`, mendPlace: (box: readonly number[]) => ` It lies at [${box.join(', ')}] of the result's own pixels.`,
-  mendGoes: (who: string, name: string, beside: readonly string[], hasPictures: boolean) => `sends your words again${hasPictures ? `, with small pictures and close views of “${name}” alone${beside.length > 0 ? ` and with ${namesOf(beside, 3)}` : ''},` : `, about “${name}” alone,`} to ${who}.`, mended: (name: string) => `“${name}” is done again. All the others are as they were.`, notMended: (name: string) => `What came back was not “${name}” alone, so nothing was put in its place.`,
+  mendGoes: (who: string, name: string, beside: readonly string[], hasPictures: boolean) => `sends your words again${hasPictures ? `, with small pictures and close views of “${name}” alone${beside.length > 0 ? ` and with ${namesOf(beside, 3)}` : ''},` : `, about “${name}” alone,`} to ${who}.`, mended: (name: string) => `“${name}” is done again. All the others are as they were.`, mendUnseen: 'Nobody has looked at this one since it was made again. Please look yourself.', notMended: (name: string) => `What came back was not “${name}” alone, so nothing was put in its place.`,
   keptSome: (kept: number, left: number) => `${String(kept)} ${kept === 1 ? 'is' : 'are'} kept. ${left === 1 ? 'One is' : `${String(left)} are`} still to look at.`,
   unchecked: 'You stopped the check. Please look yourself.', lastAgain: 'That did not work. This is the result from before.', soFar: 'It ended early. This is what it had made so far.', noChange: 'Nothing has changed: what came out is the same as your photo. Say it in other words, then try again.', filesStay: 'What was made is still here, as a file.', notDone: (names: string) => `Not done yet: ${names}.`, byHand: 'Edges were traced by hand, without the cut-out model.', notThis: 'Ask does not do this to a picture of a person.', wrong: 'Your program ran, and the person looked at its result. What is still wrong with it? Your program was:',
 } as const;
@@ -327,7 +327,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   const standing = async (was: Turn, end: () => Promise<Ended>): Promise<void> => {
     const mine = stop;
     send({ kind: 'started', who: null });
-    const one = await end().then(made => (made.outcome.answer?.did === 'refuse' ? plainSay(made.outcome.answer.say) : resultOf(was, made, 'isSame' in made ? made : null, mine.signal))).catch(() => null);
+    const one = await end().then(made => (made.outcome.answer?.did === 'refuse' ? plainSay(made.outcome.answer.say) : resultOf(was, made, 'isSame' in made ? { ...made, isUnseen: true } : null, mine.signal))).catch(() => null);
     if (mine !== stop) { if (one && typeof one !== 'string') one.draft?.drop(); return; }
     was.stands = null;
     if (one && typeof one !== 'string') { was.before?.draft?.drop(); was.early?.one.draft?.drop(); was.early = undefined; show(one, COPY.soFar, true); } else endEarly(was, one);
@@ -340,16 +340,19 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   };
 
   /** The set with the one that was made again. In words: why it stays as it was. */
-  const mendedIn = ({ base, name }: Mend, { answer, results: made }: ProgramBoxOutcome, doubts: Ended['doubts'], end: PhotoEnd | null): Result | string => {
+  const mendedIn = ({ base, name }: Mend, { doubts: found, notes = [], outcome: { answer, results: made }, ...ended }: Ended, end: PhotoEnd | null): Result | string => {
     if (end?.isSame) return refusal() ?? COPY.noChange;
     if (made.length === 0) return (answer && plainSay(answer.say)) || NOTHING_CAME;
     const results = inItsPlace({ results: base.results, from: fromWhich(base) }, name, made);
     if (!results) return COPY.notMended(name);
-    return { ...base, results, outcome: { ...base.outcome, results }, lines: [COPY.mended(name), ...(refusal() ? [refusal()!] : [])], doubts: [...base.doubts.filter(one => one.name !== name), ...doubts.map(one => (typeof one === 'string' ? { why: one, name } : { ...one, name }))] };
+    // Its old doubt is gone, so without a look it would pass for sure.
+    const isSeen = end ? end.isUnseen !== true : 'seen' in ended && ended.seen === 'all', doubts = isSeen || found.length > 0 ? found : [COPY.mendUnseen];
+    return { ...base, results, outcome: { ...base.outcome, results }, lines: [COPY.mended(name), ...(refusal() ? [refusal()!] : []), ...notes], doubts: [...base.doubts.filter(one => one.name !== name), ...doubts.map(one => (typeof one === 'string' ? { why: one, name } : { ...one, name }))] };
   };
   /** A finished run as the person sees it, its layers lying on the photo as a draft. In words: why it cannot be shown. */
-  const resultOf = async (turnNow: Turn, { doubts, notes = [], outcome, program }: Ended, made: PhotoEnd | null, signal: AbortSignal, /** Of a wish; else its program ran once more, and nobody looked. */ isWish = true, /** Lies there already. */ lies: ProgramBoxDraft | null = null): Promise<Result | string> => {
-    if (turnNow.mends) return mendedIn(turnNow.mends, outcome, doubts, made);
+  const resultOf = async (turnNow: Turn, ended: Ended, made: PhotoEnd | null, signal: AbortSignal, /** Of a wish; else its program ran once more, and nobody looked. */ isWish = true, /** Lies there already. */ lies: ProgramBoxDraft | null = null): Promise<Result | string> => {
+    if (turnNow.mends) return mendedIn(turnNow.mends, ended, made);
+    const { doubts, notes = [], outcome, program } = ended;
     const { before, goesOn, halves, isFirstThree, over, record: { looked } } = turnNow, front = made ? ASK_FRONT : program === before?.program ? before.front : undefined, leftOut = leftOutOf(turnNow), whole = (goesOn ?? halves)?.over ?? over, own = seen?.document;
     const { answer, printed } = outcome, { isOneRun, results } = besideEachOther(goesOn?.results ?? [], outcome.results, goesOn ? whole!.map(({ name }) => name) : []), layers = outcome.results.filter((one): one is LayerResult => one.kind === 'layer');
     if (made?.isSame) return refusal() ?? COPY.noChange;

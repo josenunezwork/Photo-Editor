@@ -208,6 +208,13 @@ const bitmap = ({ data, height, width }: Pixels) => (): Promise<ImageBitmap> => 
 /** Whether anybody looked at a finished picture: a remark on a given photo that has none is no look. */
 const isLooked = (looks: readonly Looked[], given: readonly string[]): boolean => looks.some(({ name }) => name !== '' && !given.includes(name));
 const placeOn = (name: string, { bottom, left, right, top }: Box, results: readonly ProgramBoxResult[]): Pick<AskFaceDoubt, 'on'> => { const one = results.find((made): made is Picture => made.kind === 'picture' && made.name === name); return one ? { on: { box: { left, top, width: right - left, height: bottom - top }, width: one.width, height: one.height } } : {}; };
+/** In words alone. Where they name one photo of several and no other, it is a doubt about that one, and holds it back. */
+export const saysOf = (names: readonly string[]) => (why: string): AskFaceDoubt => {
+  let rest = why;
+  // The longest first: “11.jpg” is not “1.jpg”.
+  const about = names.filter(isPicture).sort((one, other) => other.length - one.length).filter((name) => { const is = rest.includes(name); rest = rest.replaceAll(name, '\n'); return is; });
+  return about.length === 1 ? { name: about[0]!, why } : { why };
+};
 /** Each under the name of the photo it was made of. `lies`: the picture that lies on the open photo as it is, so a place in it is a place there. */
 function doubtsOf(looks: readonly Looked[], results: readonly ProgramBoxResult[], given: readonly string[], made: readonly string[], lies: string | null): AskFaceDoubt[] {
   const from = sourcesOf(results, given), all = looks.flatMap(({ doubts, name }): AskFaceDoubt[] => (doubts === null ? [{ name: from(name) ?? name, why: COPY.nobody }] : doubts.map(({ place, why }) => ({
@@ -269,7 +276,7 @@ export async function lookOverFiles({ ask, asks, desk, looks: eyes = engineAsk, 
       return made;
     },
   });
-  return { program, outcome, notes, seen: unseen.length === 0 ? 'all' : unseen.length < Math.max(outcome.results.length, 1) ? 'some' : 'none', doubts: [...doubtsOf([...looks, ...loneIn(wish, names, outcome, looks, doubts)], outcome.results, names, [], null), ...doubts.map((why) => ({ why }))] };
+  return { program, outcome, notes, seen: unseen.length === 0 ? 'all' : unseen.length < Math.max(outcome.results.length, 1) ? 'some' : 'none', doubts: [...doubtsOf([...looks, ...loneIn(wish, names, outcome, looks, doubts)], outcome.results, names, [], null), ...doubts.map(saysOf(names))] };
 }
 
 export interface PhotoJob {
@@ -319,7 +326,7 @@ export interface PhotoJob {
   readonly agree: (plan: AskPlan) => Promise<boolean>;
   readonly signal: AbortSignal;
 }
-export interface PhotoEnd { readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts: readonly AskFaceDoubt[]; /** For the person, beside what the program says. */ readonly notes: readonly string[]; /** Another size for the canvas. */ readonly frame: { readonly width: number; readonly height: number } | null; /** The new layer holds all there is to be seen. */ readonly hidesPhoto: boolean; /** Nothing at all is changed on the open photo, whatever the program says. */ readonly isSame: boolean; /** The whole picture that the new layer was made of: a file, for when the layer cannot lie there. */ readonly picture: ProgramBoxResult | null; /** The desk broke off, and nobody has looked at this state. */ readonly isUnfinished?: true; /** What the program gave back, before it was laid: two ends with the same one are the same picture. */ readonly ran: ProgramBoxOutcome; /** What stands on the desk with it, for the next wish about it. */ readonly stay?: Stay }
+export interface PhotoEnd { readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts: readonly AskFaceDoubt[]; /** For the person, beside what the program says. */ readonly notes: readonly string[]; /** Another size for the canvas. */ readonly frame: { readonly width: number; readonly height: number } | null; /** The new layer holds all there is to be seen. */ readonly hidesPhoto: boolean; /** Nothing at all is changed on the open photo, whatever the program says. */ readonly isSame: boolean; /** The whole picture that the new layer was made of: a file, for when the layer cannot lie there. */ readonly picture: ProgramBoxResult | null; /** The desk broke off, and nobody has looked at this state. */ readonly isUnfinished?: true; /** Nobody looked at the picture as it is now, or not at all of it. */ readonly isUnseen?: boolean; /** What the program gave back, before it was laid: two ends with the same one are the same picture. */ readonly ran: ProgramBoxOutcome; /** What stands on the desk with it, for the next wish about it. */ readonly stay?: Stay }
 
 export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: eyes, leftUsd, checkStillOpen, desk, document, files, front: guideFront, hasNext = false, isOneOfSet = false, isPlan: isClaudePlan = false, live, look, onDesk, onStands, page, port, project = null, read, ready: isReady, run: runsIt, send, signal, task: told, way, wish }: PhotoJob): Promise<PhotoEnd> {
   const { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } } = way, task = isOneOfSet ? told : withPlaceLeft(told, way, files), { leftOpen } = task;
@@ -343,8 +350,8 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
     }
     const anewSaid = setAnewSaid(results), edges = edgeOnce(results.length > 0 ? tracedByHand(wish, program, steps, { steps: new Map(stepsIn([...memory.steps.values()], names, gone).map((step) => [step.key, step])) }, before) : null, steps, looks, (picture, file) => names.length === 1 || from(picture) === file, laid.lies);
     return {
-      ...stayWith(outcome, program), program, ran: outcome, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own, isPlan) : null), notes: [...wentOn, ...(steps.some(({ state, tool }) => tool === 'imagine' && state === 'done') ? [COPY.drew] : []), ...(anewSaid ? [anewSaid] : []), ...(laid.note ? [laid.note] : []), ...(notes ?? [])],
-      doubts: [...same, ...(edges.byHand ? [{ why: edges.byHand }] : []), ...doubtsOf(looks, results, names, notes ? [] : made, laid.lies), ...(!notes && steps.length > 0 && !isLooked(looks, names) && results.length > 0 ? [{ why: COPY.nobody }] : []), ...edges.steps.map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
+      ...stayWith(outcome, program), program, ran: outcome, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own, isPlan) : null), notes: [...wentOn, ...(steps.some(({ state, tool }) => tool === 'imagine' && state === 'done') ? [COPY.drew] : []), ...(anewSaid ? [anewSaid] : []), ...(laid.note ? [laid.note] : []), ...(notes ?? [])], isUnseen: notes ? notes.length > 0 : !looks.some(({ doubts: of, name }) => of !== null && results.some(one => one.name === name)),
+      doubts: [...same, ...(edges.byHand ? [{ why: edges.byHand }] : []), ...doubtsOf(looks, results, names, notes ? [] : made, laid.lies), ...(!notes && steps.length > 0 && !isLooked(looks, names) && results.length > 0 ? [{ why: COPY.nobody }] : []), ...[...edges.steps, ...doubts].map(flat === null ? saysOf(names) : (why) => ({ why }))],
     };
   };
   /** Of one finished picture that a desk made of the open photo. */
@@ -466,5 +473,5 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
   signal.throwIfAborted();
   // Said here alone: the results are chosen and joined, and it weighs in no choice.
   const lone = loneIn(wish, names, end.outcome, end.looks, end.doubts);
-  return { ...await endOf(lone.length ? { ...end, looks: [...end.looks, ...lone] } : end), ...('isUnseen' in end && end.isUnseen ? { isUnfinished: true as const } : {}) };
+  return { ...await endOf(lone.length ? { ...end, looks: [...end.looks, ...lone] } : end), ...('isUnseen' in end && end.isUnseen ? { isUnfinished: true as const, isUnseen: true } : {}) };
 }

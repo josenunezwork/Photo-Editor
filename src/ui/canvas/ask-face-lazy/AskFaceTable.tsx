@@ -100,7 +100,9 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
   const tabStop = chosen !== null && titles.has(chosen) ? chosen : all[0]?.name, current = all.find(({ name }) => name === opened), named = doubts.filter(({ name }) => name !== undefined), doubt = named.find(({ name }) => name === opened), general = doubts.filter(({ name }) => name === undefined || !titles.has(name));
   const showsGiven = (name: string): boolean => showsBefore && sources.has(name);
   return (
-    <div className="absolute inset-0 z-[8] bg-canvas" data-ask-face-table={all.length} style={{ paddingTop: Math.max(top, HEAD), paddingBottom: FOOT }}>
+    <div className="absolute inset-0 z-[8] flex flex-col bg-canvas" data-ask-face-table={all.length} style={{ paddingTop: Math.max(top, HEAD), paddingBottom: FOOT }}>
+      {general.length > 0 ? <div className="shrink-0 px-16 max-[1100px]:px-6" data-ask-sheet-general="true">{general.map(one => <p className="mb-4 flex items-center gap-3 text-[15px] leading-[22px] text-on-canvas-strong" key={one.why}><span className="min-w-0 [overflow-wrap:anywhere]">{one.why}</span><button className={BUTTON_SECONDARY} onClick={() => onAnswer(one, true)} type="button">{COPY.fine}</button></p>)}</div> : null}
+      <div className="min-h-0 flex-1">
       {current && isOver ? (
         <SheetOpened doubt={doubt} doubtAt={doubt && named.length > 1 ? SHEET_COPY.of(named.indexOf(doubt) + 1, named.length) : ''} given={sources.get(current.name)} goes={doubt ? mendGoes(doubt) : null} made={current.picture} name={current.name} onAnswer={answer} onBack={back} onMend={onMend} onMove={move} showsGiven={showsBefore || left.has(current.name)} title={titles.get(current.name)!}>
           <ul aria-label={SHEET_COPY.others} className="grid max-h-[184px] grid-cols-[repeat(auto-fill,88px)] gap-2 overflow-y-auto p-0.5">{all.filter(one => one !== current).map(one => <SmallTile given={sources.get(one.name)} isLit={stateOf(one) === 'doubt'} key={one.name} made={one.picture} name={one.name} onOpen={open} showsGiven={showsGiven(one.name) || left.has(one.name)} title={titles.get(one.name)!} />)}</ul>
@@ -109,7 +111,6 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
         <SheetOpened doubt={undefined} doubtAt="" given={sources.get(current.name)} goes={null} made={current.picture} name={current.name} onAnswer={answer} onBack={back} onMend={onMend} onMove={move} showsGiven={showsBefore} title={titles.get(current.name)!}>{null}</SheetOpened>
       ) : (
         <div className="h-full overflow-y-auto px-16 pt-0.5" onKeyDown={keys} ref={scroll}>
-          {general.map(one => <p className="mb-4 flex items-center gap-3 text-[15px] leading-[22px] text-on-canvas" key={one.why}><span className="min-w-0 [overflow-wrap:anywhere]">{one.why}</span><button className={BUTTON_SECONDARY} onClick={() => answer(one, true)} type="button">{COPY.fine}</button></p>)}
           {lots.map(lot => (
             <section aria-label={lot.name || SHEET_COPY.tiles} key={lot.name}>
               {lot.name === '' ? null : <p className="mb-3 text-[15px] leading-[22px] text-on-canvas">{lot.name}</p>}
@@ -120,6 +121,7 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
           ))}
         </div>
       )}
+      </div>
     </div>
   );
 }
