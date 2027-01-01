@@ -2,8 +2,9 @@
 import { appendFileSync, readFileSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { DESKTOP_MOST_DESK_ROWS, type DesktopDeskRows } from '@/lib/platform/host/desktopBridgeContract';
+
 import { isDeskJobOver, isDeskRow, lineOfRow, rowsOfLines, type AnyDeskRow } from '../../desktop/scripts/pydesk/deskRows';
-import { DESKTOP_MOST_DESK_ROWS, type DesktopDeskRows } from '../../src/lib/platform/host/desktopBridgeContract';
 
 export interface JobRows {
   readonly all: () => readonly AnyDeskRow[];

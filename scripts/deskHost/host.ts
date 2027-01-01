@@ -2,10 +2,11 @@
  * The desk host: a process of its own that runs the jobs of the Python desk for the Mac app. desktop/scripts/buildDeskHost.mjs makes one file of it, and the
  * app starts that with the folder of its jobs as the one argument. It has no key and no way to the network; what it needs of either it asks for (hostWire.ts).
  */
+import type { DesktopDeskLack } from '@/lib/platform/host/desktopBridgeContract';
+
 import { lacksDesk } from '../../desktop/scripts/pydesk/lockedPython';
 import { lateTools } from '../../desktop/scripts/pydesk/deskToolsPort';
 import { deskToolsName } from '../../desktop/scripts/askHarness/pyDeskToolsName';
-import type { DesktopDeskLack } from '../../src/lib/platform/host/desktopBridgeContract';
 import { endLeftPythons, openDeskJobs } from './deskJobs';
 import { askOverWire, deskHostEnv, type FromHost, type ToHost } from './hostWire';
 

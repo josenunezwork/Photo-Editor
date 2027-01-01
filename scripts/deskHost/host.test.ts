@@ -126,11 +126,13 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
 
   it('ends the Python at once on a stop: while it starts, while it works, while a tool hangs, and while the result is measured', async () => {
     const host = start('stopped');
-    for (const [code, when] of [[ENDLESS, 'starts'], [ENDLESS, 'works'], ["img = cg.open('cup.jpg')\ncg.find(img)", 'asks'], [GOOD, 'measures']] as const) {
+    for (const [code, when] of [[ENDLESS, 'is about to start'], [ENDLESS, 'starts'], [ENDLESS, 'works'], ["img = cg.open('cup.jpg')\ncg.find(img)", 'asks'], [GOOD, 'measures']] as const) {
       const job = program(code), waits = program(GOOD);
       await begin(host, job);
       await begin(host, waits);
       await read(host, job, when === 'asks' ? ({ is }) => is === 'tool' : when === 'measures' ? ({ does }) => does === 'measure' : runs);
+      // Its process is there and has not said yet that it is ready: whoever started it cannot end it before that, and then runs the cell.
+      if (when === 'starts') await until(() => pythons(host).length > 0);
       if (when === 'works') await inLoop(host, 'stopped', job);
       expect(await host.door.call('stop', { id: waits.id })).toMatchObject({ ok: true });
       expect(await host.door.call('stop', { id: job.id })).toMatchObject({ ok: true });

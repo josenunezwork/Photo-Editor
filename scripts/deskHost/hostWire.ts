@@ -4,8 +4,9 @@
  */
 import { readFile } from 'node:fs/promises';
 
+import type { AnyDeskRow, DeskJob, DesktopChannel, DesktopDeskLack, DesktopErrorCode, DesktopRequest, DesktopResponse } from '@/lib/platform/host/desktopBridgeContract';
+
 import type { AskModel, Question } from '../../desktop/scripts/pydesk/resultEye';
-import type { AnyDeskRow, DeskJob, DesktopChannel, DesktopDeskLack, DesktopErrorCode, DesktopRequest, DesktopResponse } from '../../src/lib/platform/host/desktopBridgeContract';
 
 type NameOf<C> = C extends `desk.${infer Name}` ? Name : never;
 export type DeskCall = NameOf<DesktopChannel>;

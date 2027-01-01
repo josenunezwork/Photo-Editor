@@ -10,10 +10,11 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { crc32, deflate } from 'node:zlib';
 
+import { DESKTOP_MOST_DESK_JOBS, DESKTOP_MOST_DESK_OVER, parseRequest, type DesktopDeskGive, type DesktopDeskJob, type DesktopDeskLack, type DesktopDeskOver } from '@/lib/platform/host/desktopBridgeContract';
+
 import { DESK_ROWS_VERSION, isDeskJob, type AnyDeskRow, type DeskJob } from '../../desktop/scripts/pydesk/deskRows';
 import type { DeskTools } from '../../desktop/scripts/pydesk/deskToolsPort';
 import type { AskModel } from '../../desktop/scripts/pydesk/resultEye';
-import { DESKTOP_MOST_DESK_JOBS, DESKTOP_MOST_DESK_OVER, parseRequest, type DesktopDeskGive, type DesktopDeskJob, type DesktopDeskLack, type DesktopDeskOver } from '../../src/lib/platform/host/desktopBridgeContract';
 import type { DeskCall, DeskRefusal, DeskReply, HostReady } from './hostWire';
 import { jobRows, type JobRows } from './jobRows';
 import { runProgramJob, type LastRow, type Told } from './programJob';
