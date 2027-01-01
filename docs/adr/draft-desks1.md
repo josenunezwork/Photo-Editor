@@ -7,7 +7,7 @@ Decided by the lane that built it, 31 December 2026.
 **What may now happen.**
 - Over 2 GB the answers whose last use is longest ago are deleted, without a question, down to 1.6 GB. The numbers stand in one place (`STORE_SIZE` in `desktop/scripts/pydesk/deskStore.ts`).
   All that lies there can be worked out again from the photo.
-- A store looks how large it is at its first save and then after each 100 MB it kept. No save waits for that, and a desk that closes does. Between two looks a store may be over its size, by 100 MB for each process that saves.
+- A desk that saved anything looks how large the store is when it closes, and before that after each 100 MB it kept; no save waits for that. Between two looks a store may be over its size, by 100 MB for each desk that saves.
 - An answer is one file now, `<print>.answer`. What was kept before is read as it is, and goes by the same rule. A damaged answer is deleted when it is read, and worked out again.
 
 **What still may not happen.**

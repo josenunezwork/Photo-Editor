@@ -22,7 +22,7 @@ export interface DeskStore {
   /** Nothing read or kept here is in use any more. */
   readonly close: () => Promise<void>;
 }
-/** In bytes on disk. A cut-out of 12 megapixels is some 0.1 to 1 MB, so this is a few thousand of them. `least`: down to there, so that not every save has to clear; `each`: after so much was kept, a store looks how large it all is. */
+/** In bytes on disk. A cut-out of 12 megapixels is some 0.1 to 1 MB, so this is a few thousand of them. `least`: down to there, so that not every save has to clear; `each`: an open store that kept so much does not wait for its close to look how large it all is. */
 export const STORE_SIZE = { most: 2_000_000_000, least: 1_600_000_000, each: 100_000_000 } as const;
 export type StoreSize = Readonly<Record<keyof typeof STORE_SIZE, number>>;
 
@@ -119,7 +119,7 @@ async function clear(folder: string, { least, most }: StoreSize): Promise<boolea
 
 export function deskStore(folder: string, size: StoreSize = STORE_SIZE): DeskStore {
   const at = (name: string): string => join(folder, name), mine = at(`${ownName()}.using`), using = new Map<string, Promise<boolean>>();
-  let isClosed = false, isOver = false, since = Infinity, clearing: Promise<void> | null = null, closing: Promise<void> | null = null;
+  let isClosed = false, isOver = false, since = 0, clearing: Promise<void> | null = null, closing: Promise<void> | null = null;
   const use = async (print: string): Promise<void> => {
     if (isClosed) return;
     let noted = using.get(print);
@@ -169,7 +169,7 @@ export function deskStore(folder: string, size: StoreSize = STORE_SIZE): DeskSto
       since += packed.reduce((sum, { length }) => sum + length, head.length);
       if (since < size.each || isClosed) return;
       since = 0;
-      // Nobody waits for it: a save takes no longer because the store is full.
+      // Nobody waits for it: a save takes no longer because the store is full. All other looks are at the close, where they slow no save beside them.
       void look();
     },
     close: () => closing ??= (async () => {
@@ -177,7 +177,7 @@ export function deskStore(folder: string, size: StoreSize = STORE_SIZE): DeskSto
       await Promise.all(using.values());
       await clearing;
       await isDone(unlink(mine));
-      if (isOver) await look();
+      if (isOver || since > 0) await look();
     })(),
   };
 }

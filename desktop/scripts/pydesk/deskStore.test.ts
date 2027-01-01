@@ -128,6 +128,13 @@ it('does not clear at every save, and under its size never', async () => {
 it('keeps what another process uses for as long as it does, and lets it go when that one is closed or dead', async () => {
   const folder = await filled(9), user = startOther({ folder, job: 'use', n: 0 }), here = deskStore(folder), clearOnce = async (n: number): Promise<void> => { const one = deskStore(folder, { most: 1, least: 0, each: 0 }); await one.keep(printOf(n), answerOf(n)); await one.close(); };
   expect([await user.next(), isWhole(1, await here.read(printOf(1)))]).toEqual(['read', true]);
+  old(join(folder, `${printOf(0)}.answer`), 200);
+  old(join(folder, `${printOf(1)}.json`), 200);
+  // 23 blocks, and ten may stay: the two that are used longest ago are in use, so others go in their place.
+  const some = deskStore(folder, { most: 8 * ONE, least: 5 * ONE, each: 0 });
+  await some.keep(printOf(9), answerOf(9));
+  await some.close();
+  expect(there(folder, 10)).toEqual([0, 1, 8, 9]);
   await clearOnce(9);
   expect(there(folder, 10)).toEqual([0, 1]);
   await user.end();
@@ -185,13 +192,16 @@ it.each([['as it is kept now', 0], ['as it was kept before', 1]] as const)('has 
   expect(steps).toBeGreaterThan(1);
 });
 
-it('never shows half of an answer that is being saved, and a save that dies costs only that answer', async () => {
+it.each([['for the first time', false], ['again', true]] as const)('never shows half of an answer that is being saved %s, and a save that dies costs no other', async (_, isThere) => {
   const steps = await atEachStep(async (holdAt) => {
-    const folder = newFolder(), one = startOther({ folder, job: 'keep', n: 1, size: STORE_SIZE, holdAt }), isHeld = await one.next() === 'held';
-    if (!isHeld) { await one.over; return false; }
-    const here = deskStore(folder, SMALL), during = await here.read(printOf(1));
-    expect(during === null || isWhole(1, during)).toBe(true);
+    const folder = newFolder(), here = deskStore(folder, SMALL);
+    if (isThere) await here.keep(printOf(1), answerOf(1));
+    const one = startOther({ folder, job: 'keep', n: 1, size: STORE_SIZE, holdAt }), isHeld = await one.next() === 'held';
+    if (!isHeld) { await one.over; await here.close(); return false; }
+    const during = await here.read(printOf(1));
+    expect(isWhole(1, during) || (!isThere && during === null)).toBe(true);
     await one.end();
+    if (isThere) expect(isWhole(1, await here.read(printOf(1)))).toBe(true);
     if (!await here.read(printOf(1))) await here.keep(printOf(1), answerOf(1));
     expect(isWhole(1, await here.read(printOf(1)))).toBe(true);
     await here.keep(printOf(2), answerOf(2));
