@@ -48,8 +48,8 @@ Twelve grounds whose bare picture is known, each with a thing and a soft shadow 
 
 On marble the light is farther from the truth than that of the soft filling: its veins cannot be foreseen. Seen by eye it looks like stone, which the soft one did not.
 
-Photos of a mug on boards, a wall, sand, a shore and a rug, with the mask on the mug alone: each dark shadow stays and is told with its place, in 11 of 11; five soft ones are taken along or too faint to see, and called fine. Sixteen with a second thing beside the mug, as a phone, a box, a tin or a ball:
-in 15 not a pixel of it changed, and in one, a gray ball on sand that touches the mug, 1,659 pixels by 9 steps of 255 at most. On 32 places with a flat mark not a pixel changed beyond the mask and its four pixels.
+Photos of a mug on boards, a wall, sand, a shore and a rug, with the mask on the mug alone: each dark shadow stays and is told with its place, in 11 of 11; five soft ones are taken along or too faint to see, and called fine. Fourteen with a second thing beside the mug, as a phone, a box, a tin or a ball:
+in 13 not a pixel of it changed, and in one, a gray ball on sand that touches the mug, 1,659 pixels by 9 steps of 255 at most. On 32 places with a flat mark not a pixel changed beyond the mask and its four pixels.
 On 168 bare places the look for a shadow was wrong 11 times, 8 of them on one shore with a person marked roughly.
 
 What the checks tell of 32 bare places, as they are and ruined on purpose, counted before the look for the shadow was made anew:
