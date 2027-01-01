@@ -893,7 +893,9 @@ export class Doc {
     if (!this.atStart) throw new Error(`saveCopy needs a name for the copy, like 'name-new.psd'.`);
     const fresh = [...this.all()].reverse().filter(({ inside, record, shown }) => !inside && shown && !this.original.records.includes(record) && record.rect.right > record.rect.left && record.rect.bottom > record.rect.top);
     const all = fresh.map((layer) => ({ name: layer.name, opacity: layer.opacity, blendMode: layer.blendMode, picture: layer.alone(), mayBeEmpty: this.mayBeEmpty.has(idOf(layer.record)) })), given = all.filter(({ mayBeEmpty, picture }) => mayBeEmpty || this.isSeen(picture));
-    for (const one of all) if (!given.includes(one)) this.tells(one.name, given.some(({ name }) => name === one.name), true);
+    // A layer of the person's own file that was empty before is nothing that is missing now.
+    const own = new Set(this.original.records.map(idOf));
+    for (const [at, one] of all.entries()) if (!given.includes(one) && !own.has(idOf(fresh[at]!.record))) this.tells(one.name, given.some(({ name }) => name === one.name), true);
     if (all.length && !given.length) throw new Error(`${emptyLayer(all[0]!.name)} Did the person ask for an empty layer: doc.add(picture, { name, empty: true }).`);
     const ofOpen = this.state();
     this.checkLaidOn(this.atStart, given.map(({ blendMode, name, opacity, picture }): Drawable => ({ name, opacity, blendMode, hidden: false, fillOpacity: 1, clipping: false, inside: null, facts: {}, isStale: false, pixels: () => picture, coverage: () => null })));

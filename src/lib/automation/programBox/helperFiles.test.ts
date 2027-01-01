@@ -130,5 +130,8 @@ it('changes the painted pixels alone, and all of a clear picture that was made t
   const empty = { ...fill(1, 1, '#000000'), data: new Uint8ClampedArray(4) };
   expect([...change(empty, () => [20, 20, 20, 255]).data]).toEqual([0, 0, 0, 0]);
   // An empty layer among those of the open file.
-  for (const to of ['[r + 10, g, b - 10]', '[r + 10, g, b - 10, a]']) expect(layers(await ran(`const doc = await openFile(); for (const one of doc.all()) one.setPicture(change(one.picture(), (r, g, b, a) => ${to})); doc.saveCopy(); answer({say: 'Warmer.', did: 'done'});`, true))).toContain('Mug');
+  for (const to of ['[r + 10, g, b - 10]', '[r + 10, g, b - 10, a]']) {
+    const warmer = await ran(`const doc = await openFile(); for (const one of doc.all()) one.setPicture(change(one.picture(), (r, g, b, a) => ${to})); doc.saveCopy(); answer({say: 'Warmer.', did: 'done'});`, true);
+    expect([layers(warmer), warmer.answer!.missing]).toEqual([['Mug'], undefined]);
+  }
 });
