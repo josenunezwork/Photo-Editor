@@ -817,8 +817,11 @@ describe('accounts list', () => {
     const f = everyCli(), plan = { loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: 'pro', email: 'person@example.com' };
     const paidBy = async (status: object) => { f.sandboxAnswers.set('/opt/homebrew/bin/claude auth status', { code: 0, stdout: JSON.stringify(status) }); return createCliAccounts(f.deps).one('claude'); };
     expect(await paidBy(plan)).toEqual({ id: 'claude', installed: true, version: '2.1.340', signedIn: 'yes', paidBy: 'plan' });
-    expect((await paidBy({ loggedIn: true, authMethod: 'api_key', apiProvider: 'firstParty', apiKeySource: '/login managed key' })).paidBy).toBe('billed');
-    expect(await paidBy({ loggedIn: true })).not.toHaveProperty('paidBy');
+    for (const billed of [
+      { loggedIn: true, authMethod: 'api_key', apiProvider: 'firstParty', apiKeySource: '/login managed key' }, { ...plan, apiKeySource: 'apiKeyHelper' }, { loggedIn: true, authMethod: 'third_party', apiProvider: 'bedrock' },
+    ]) expect((await paidBy(billed)).paidBy, JSON.stringify(billed)).toBe('billed');
+    for (const unknown of [{ loggedIn: true }, { ...plan, subscriptionType: null }, { ...plan, authMethod: 'oauth_token' }, { ...plan, apiProvider: undefined }]) expect(await paidBy(unknown), JSON.stringify(unknown)).not.toHaveProperty('paidBy');
+    expect((await paidBy({ ...plan, apiKeySource: 'none' })).paidBy).toBe('plan');
   });
 
   it('a status probe that prints "token" never puts it in the reply', async () => {

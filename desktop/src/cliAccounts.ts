@@ -8,7 +8,7 @@
 //   environment and a 5 s timeout. Only the enum survives: stdout and stderr are dropped once read.
 //   - claude: `auth status` (JSON `loggedIn`), and only on a claude whose offline `auth --help` lists `status` and
 //     `login`. On an older claude (2.1.37) `auth status` is not a command but a prompt sent to the model.
-//     The same answer says whether a Claude plan or an account billed by use pays (`signIn.ts`); no name or address of it is kept.
+//     The same answer says whether a Claude plan or an account billed by use pays; no name or address of it is kept.
 //   - codex: `login status` (exit 0 signed in, exit 1 not).
 //   - gemini and agy have no offline status command: `unknown`.
 //   Evidence (each answer identical with the network denied): docs/adr/0274-draft-adr-the-desktop-shell-s-accounts-section-key-hint-and.md.
@@ -30,7 +30,6 @@ import {
   type DesktopAccountCliId,
   type DesktopAccountList,
 } from '../../src/lib/platform/host/desktopBridgeContract';
-import { signInOf, type SignIn } from '../../src/lib/automation/askWay/signIn';
 import { candidatePaths, canRunCli, cliSearchPath, fixedCliFolders, isNativeProgram, isSafeExecutable, newestExecutable, parseVersion, refusedAt, SCRUBBED_PATH, scrubbedEnvironment, statCli, versionManagerPaths } from './aiCliCatalog';
 import { DesktopSectionError } from './ipcRouter';
 
@@ -177,9 +176,18 @@ export function signedInFrom(id: DesktopAccountCliId, outcome: ProbeOutcome): De
   return 'unknown';
 }
 
-/** What pays for the sign-in of claude, in its own words; null where they do not say. */
-export function paidByFrom(outcome: ProbeOutcome): SignIn | null {
-  try { return outcome.code === 0 ? signInOf(JSON.parse(outcome.stdout)) : null; } catch { return null; }
+type PaidBy = NonNullable<DesktopAccountCli['paidBy']>;
+/**
+ * What the sign-in of claude is paid by, from its own `auth status`; null where it does not say. `apiKeySource` is there when a key answers: one
+ * that the sign-in with a Console account made, or one of the person's settings. A plan is only what names itself one.
+ */
+export function paidByFrom(outcome: ProbeOutcome): PaidBy | null {
+  let status: Record<string, unknown> | null;
+  try { status = JSON.parse(outcome.stdout) as Record<string, unknown> | null; } catch { return null; }
+  if (outcome.code !== 0 || typeof status !== 'object' || status?.loggedIn !== true) return null;
+  const { apiKeySource: key, apiProvider: provider, authMethod: method, subscriptionType: plan } = status;
+  if ((typeof key === 'string' && key !== 'none') || (typeof provider === 'string' && provider !== 'firstParty')) return 'billed';
+  return method === 'claude.ai' && provider === 'firstParty' && typeof plan === 'string' && plan !== '' ? 'plan' : null;
 }
 
 export interface CliAccounts {
@@ -228,7 +236,7 @@ export function createCliAccounts(deps: CliAccountsDeps): CliAccounts {
       return { id, installed: false, signedIn: 'unknown', ...(entry === null ? {} : { refusedAt: entry }) };
     }
     const status = STATUS_ARGV[id];
-    let signedIn: DesktopAccountCli['signedIn'] = 'unknown', paidBy: SignIn | null = null;
+    let signedIn: DesktopAccountCli['signedIn'] = 'unknown', paidBy: PaidBy | null = null;
     if (status !== null && found.authCommands) {
       const outcome = await deps.sandboxed(found.path, status).catch(() => ({ code: null, stdout: '' }));
       signedIn = signedInFrom(id, outcome);

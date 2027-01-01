@@ -23,7 +23,7 @@ Sonnet." It works only in the new Ask, which is off unless a person turns it on,
 - The card names Opus and says that it uses more of the plan. The command line says it in its one question.
 
 **What a plan is.** The `claude` command can be signed in with a Claude plan or with a Console account, which is billed by use. The app read only that somebody is signed in, and took both for a plan.
-Now it reads what `claude auth status` says of it, anew each time the card is made (`askWay/signIn.ts`): a plan only where the command names a claude.ai sign-in with a subscription and no key; billed where a key or another provider answers; otherwise nobody knows.
+Now it reads what `claude auth status` says of it, anew each time the card is made (`desktop/src/cliAccounts.ts`): a plan only where the command names a claude.ai sign-in with a subscription and no key; billed where a key or another provider answers; otherwise nobody knows.
 Opus is asked only on a plan, also as the next model and when the desk is stuck. In the other two cases the card says that it costs money, or may, and that the app cannot hold it to an amount: the command takes no limit from us.
 The names of the kinds come from the command itself; its answer was read on a Mac with a plan, and nobody had a Console account to try.
 

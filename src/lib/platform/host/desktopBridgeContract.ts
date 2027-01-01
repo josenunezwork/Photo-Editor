@@ -257,7 +257,7 @@ export interface DesktopAiRunRequest {
 export const DESKTOP_ACCOUNT_CLIS = Object.freeze(['claude', 'codex', 'gemini', 'agy'] as const);
 export type DesktopAccountCliId = (typeof DESKTOP_ACCOUNT_CLIS)[number];
 export const DESKTOP_ACCOUNT_SIGNED_IN = Object.freeze(['yes', 'no', 'unknown'] as const);
-/** What a sign-in is paid by: a plan, or an account that is billed by use (`askWay/signIn.ts` reads it). */
+/** What a sign-in is paid by: a plan, or an account that is billed by use. */
 export const DESKTOP_ACCOUNT_PAID_BY = Object.freeze(['plan', 'billed'] as const);
 export interface DesktopAccountCli {
   readonly id: DesktopAccountCliId;
