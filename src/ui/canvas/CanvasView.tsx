@@ -6476,6 +6476,7 @@ export function CanvasView() {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
     const fitViewportOnSizeChange = operation.kind === 'scale-image' || operation.kind === 'crop';
     return countAsWork((async (): Promise<DocumentCommitWitness | undefined> => {
+      flushPendingRasterCommit(); // A stroke let go just before the press is part of what is turned.
       const initial = useEditorStore.getState();
       const beforeDocument = initial.document;
       const runtime = compositorRef.current;

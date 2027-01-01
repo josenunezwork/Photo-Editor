@@ -17,6 +17,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Saved Looks
 - A Look that takes logos away holds far fewer photos for a logo that is not there: a soft shadow, fur, knit and the gaps between doors no longer count as one. It now sees labels and names over a product's edge that it used to miss. Where it is not sure, it finishes the photo and says which ones to look at.
 
+### The window keeps answering (2026-12-31)
+
+- Filters, cuts and many other commands on a large photo hold the window still far shorter than before, most of them under a quarter of a second. The pictures are the same, and the work takes about as long.
+- A brush stroke let go just before turning, mirroring or resizing no longer leaves the photo locked until a reload.
+
 ### A year of projects
 - Saving, importing and starting no longer slow down as projects pile up, and what you said to Ask and which photos are Delivered are no longer dropped when there are many. An earlier version of the editor cannot open the Library afterwards.
 

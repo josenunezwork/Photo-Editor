@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageLocalCriticReport } from '@/lib/automation/generalImage/localCriticProtocol';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { cpuBudgetMs, measureCpuMs } from '@/test/cpuBudget';
 import { generalImageFrameIntentOf, generalImageFramingRequested, runGeneralImageLocalCritic } from './localCritic';
 
 const W = 120, H = 80;
@@ -193,14 +194,12 @@ describe('local critic at draft size', () => {
   it('measures a 3.8 MP result on a sampled copy, crops at full resolution and stays fast', () => {
     const width = 2400, height = 1600, source = photo(width, height);
     const result = padded(source, 96, 64, 2208, 1472, [255, 255, 255, 255], width, height);
-    const started = performance.now();
-    const outcome = runGeneralImageLocalCritic({ source: pixels(source, width, height), result: pixels(result, width, height), mask: null, frameIntent: 'not-intended' })!;
-    const elapsed = performance.now() - started;
+    const { result: outcome, cpuMs } = measureCpuMs(() => runGeneralImageLocalCritic({ source: pixels(source, width, height), result: pixels(result, width, height), mask: null, frameIntent: 'not-intended' })!);
     expect(outcome.report.measurements).toMatchObject({ analysisScale: 2, frameTop: 64, frameBottom: 64, frameLeft: 96, frameRight: 96 });
     expect(meanDifference(decodeGeneralImagePixels(outcome.pixels)!, source)).toBeLessThan(meanDifference(result, source) / 4);
     const checkered = paint(source.slice(), width, 600, 400, 1800, 1200, [255, 255, 255], [204, 204, 204], 16);
     expect(runGeneralImageLocalCritic({ source: pixels(source, width, height), result: pixels(checkered, width, height), mask: null })!.report.verdict).toBe('broken');
-    expect(elapsed).toBeLessThan(3000);
+    expect(cpuMs).toBeLessThan(cpuBudgetMs(3000));
   });
 });
 
