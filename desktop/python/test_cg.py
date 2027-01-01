@@ -11,6 +11,20 @@ from PIL import Image
 from psd_tools import PSDImage
 
 import cg
+from cg.coloring import _burnt
+
+
+class Burnt(unittest.TestCase):
+    def test_white_that_had_run_out_over_a_side_is_told_when_it_gets_dark_and_a_gleam_a_logo_or_a_white_print_is_not(self):
+        light = np.tile(np.linspace(150, 330, 100).clip(0, 255), (100, 1))
+        ball, navy, whole = (np.dstack([plane] * 3 + [np.full((100, 100), 255)]).astype(np.uint8) for plane in (light, light / 4, np.full((100, 100), 255)))
+        mask = np.ones((100, 100), np.float32)
+        self.assertIn('burnt out to white', _burnt(ball, navy, mask))
+        self.assertEqual(_burnt(ball, ball, mask), '')
+        self.assertEqual(_burnt(whole, navy, mask), '')
+        gleam = np.minimum(ball, 220)
+        gleam[40:60, 40:60] = 255
+        self.assertEqual(_burnt(gleam, navy, mask), '')
 
 
 class Files(unittest.TestCase):

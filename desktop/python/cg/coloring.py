@@ -1,11 +1,29 @@
 """Color and light: a part in a new color, and one picture in the light of another."""
 import cv2
+import numpy as np
 
 from . import check, selfcheck
 from .asked import asked, color_of, made, number, number_or_none, packed, picture_of
+from .check._result import percent
 from .pictures import mask as held
 from .pictures import picture, place
 from .told import WrongCall, told
+
+
+BURNT, DARKER, LOST = 249, 40, (0.08, 0.9)
+"""From this light on, of 255, a pixel is burnt out; where the new color is not darker by so much, nobody sees it. A gleam alone is a smaller share than the first; past the second the thing is a flat white one, a sign or a logo, and had no light to lose."""
+
+
+def _burnt(img, out, mask):
+    """How much of the thing had run out to pure white in the photo and is dark now: no light is left there to show its shape by."""
+    on = mask > 0.5
+    light = img[on][:, :3] @ np.float32((0.2126, 0.7152, 0.0722))
+    if not light.size:
+        return ''
+    is_white = light >= BURNT
+    is_white[is_white] = out[on][is_white][:, :3].max(axis=1) < BURNT - DARKER
+    share = float(is_white.mean())
+    return f'About {percent(share)} of it was burnt out to white in the photo, so its light and its gleams are missing there, and it looks flat in the new color. A photo with less light is the way; say so in the note.' if LOST[0] < share < LOST[1] else ''
 
 
 @told
@@ -24,7 +42,8 @@ def recolor(img, mask, color, around=False):
     out = picture_of(block, width, height)
     doubts = selfcheck.color(img, out, mask, color)
     selfcheck.tell('recolor', doubts, img, out)
-    return made(out, not doubts, selfcheck.said(doubts), 'recolor', img)
+    burnt = _burnt(img, out, mask)
+    return made(out, not doubts and not burnt, selfcheck.said(doubts, burnt), 'recolor', img)
 
 
 @told

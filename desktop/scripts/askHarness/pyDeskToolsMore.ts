@@ -18,7 +18,7 @@ import { areaOf, asPicture, bytesOf, isMaskOf, maskIn, type Size } from './pyDes
 import { shadowTool } from './pyDeskShadow';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 6;
+const MADE = 7;
 type Values = Parameters<NamedTool>[0];
 
 const isIn = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && value >= least && value <= most;
