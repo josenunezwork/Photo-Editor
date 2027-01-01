@@ -59,7 +59,7 @@ function callsIn(page: string): readonly string[] {
 }
 
 /** Those of sets and layered files need such files and tools of their own, and are held by pyDeskSets.test.ts and pyDeskLayered.test.ts. */
-const OF_SETS = /cg\.(?:photos|usual|same|sheet|grid|fit|layered|variants)\(|one\.img/u;
+const OF_SETS = /cg\.(?:photos|each|usual|same|sheet|grid|fit|layered|variants)\(|one\.img/u;
 
 describe.runIf(canTestDesk())('the page for a program', () => {
   let at = '', page = '', calls: readonly string[] = [], desk: PyDesk;

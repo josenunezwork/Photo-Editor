@@ -164,7 +164,7 @@ def _results(one, made):
 def each(photos, work):
     """cg.each(photos, work) -> what work(one) gives for each photo, a list like that of cg.photos, for cg.finish or for the next cg.each. One at which it stops (an error, an assert, its time) is left out and named with the reason, and the others go on.
 
-    photos: as for cg.photos or cg.same; a list of names will do. work: a function of one photo, with its .name and its .img, that gives the finished picture, or the
+    photos: as for cg.photos or cg.same; a list of names will do. work: a function of one photo (a lambda, or the name of a def), with its .name and its .img, that gives the finished picture, or the
     name of a file that it saved, or a list of them. .left has those that stopped, with .name and .why, and the note of cg.finish names them by itself.
     What a stopped photo had saved already goes to nobody. Where the same line stops at the first three, it is a fault of the program and ends at once."""
     if not callable(work):
@@ -191,7 +191,7 @@ def each(photos, work):
                 del desk.steps[steps:]
             turns.stop(one.name, error)
             line = _place_in(error)[1]
-            print(f'cg.each: {one.name} is left out{f", line {line}" if line else ""}: {type(error).__name__}: {" ".join(str(error).split())[:300] or turns.left[-1].why}{f" Not handed over, for it wrote them last: {', '.join(held)}." if held else ""}')
+            print(f'cg.each: {one.name} is left out{f", line {line}" if line else ""}: {type(error).__name__}: {" ".join(str(error).split())[:300] or turns.left[-1].why}{f". Not handed over, for it wrote them last: {', '.join(held)}." if held else ""}')
         else:
             turns.finish()
             made += results
