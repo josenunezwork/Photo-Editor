@@ -120,6 +120,14 @@ it('says so of a cut that SAM was asked about and did not answer, is not sure of
   }
 });
 
+it('has a second word on each cut, in which nothing is said of an edge that is drawn anew, and all else stays', async () => {
+  const cut = (strong: readonly Place[], usual: Sees) => { Object.assign(now, { strong, usual }); return deskCutter(mkdtempSync(join(masks, 'of-')), null).cut(photo, ANYTHING, signal); };
+  // The stronger one takes a strip of the ground along, where no edge is.
+  const strip = await cut([BODY, STRIP], 'not here'), foot = await cut([BODY], ALL);
+  expect([strip.isSure, strip.doubt, strip.redrawn]).toEqual([false, expect.stringContaining('does not follow an edge in the photo'), { doubt: '', isSure: true }]);
+  expect([foot.isSure, foot.redrawn]).toEqual([false, { doubt: expect.stringContaining('Only one of the two cut-out models saw the parts') as string, isSure: false }]);
+});
+
 it('takes the cut of the usual one where the stronger one sees nothing', async () => {
   Object.assign(now, { strong: [], usual: ALL });
   const made = await deskCutter(masks, null).cut(photo, ANYTHING, signal);

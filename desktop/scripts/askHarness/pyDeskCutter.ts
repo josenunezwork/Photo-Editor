@@ -6,7 +6,7 @@
 import { NoAnswer, type Box, type Pixels } from '@/lib/automation/askChain/types';
 import { printOf } from '@/lib/automation/askRoad/passes';
 import { cutProduct, type ProductCut } from '@/lib/automation/askSet/productCut';
-import { cutOut, type Cut, type Second } from '@/lib/automation/cutTool/cutOut';
+import { cutOut, SAM_HINTS, type Cut, type CutThing, type Second } from '@/lib/automation/cutTool/cutOut';
 import { isOnlyBeside } from '@/lib/automation/cutTool/cutReport';
 import type { SamFinder } from '@/lib/automation/cutTool/samLooks';
 import { isOfWire } from '@/lib/automation/cutTool/wire';
@@ -15,6 +15,7 @@ import type { WordFinds } from '@/lib/segmentation/findNamedThing';
 import { macTools } from '../ask/askBox';
 import { ToldFailure } from '../pydesk/deskToolsPort';
 import { strongMask, usualMask } from './deskCutters';
+import { redrawn } from './fineEdge/finerEdge';
 import { freeMemory } from './freeMemory';
 import { keptMasks } from './keptMasks';
 import { restModels } from './largeModels';
@@ -40,15 +41,19 @@ export interface CutAsked {
   /** Somebody said what it is. */
   readonly isNamed: boolean;
 }
-export interface DeskCut {
+interface Said {
+  /** Whole sentences: what was done to it, and what speaks against it. */
+  readonly doubt: string;
+  /** Nobody has to look at it. */
+  readonly isSure: boolean;
+}
+export interface DeskCut extends Said {
   readonly cover: Uint8Array;
   /** The cut that it goes back to, with its report. */
   readonly made: Cut | null;
-  /** Whole sentences: what was done to it, and what speaks against it. */
-  readonly doubt: string;
+  /** The same once the networks of this Mac drew its edge (pyDeskEdge.ts): then nothing counts that was said of the old one. */
+  readonly redrawn: Said;
   readonly isRefused: boolean;
-  /** Nobody has to look at it. */
-  readonly isSure: boolean;
   /** Made without something that this Mac has or may have another time. */
   readonly isPassing: boolean;
 }
@@ -62,6 +67,7 @@ export interface DeskCutter {
   readonly isBroken: () => boolean;
   readonly close: () => void;
 }
+type Judged = Pick<CutThing & { readonly use: 'yes' | 'look' | 'no' }, 'report' | 'use'>;
 interface One extends ProductCut { readonly cut: Cut | null; readonly isSure: boolean; readonly isUsual: boolean; /** SAM was asked and gave no answer. */ readonly isAlone: boolean }
 
 /** The largest first. */
@@ -93,9 +99,11 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
   const byUsual = async (photo: Pixels, asked: CutAsked, finder: SamFinder | null, signal: AbortSignal): Promise<One | null> => {
     try { return await by(mac.cutout, photo, asked, finder, signal); } catch (error) { if (error instanceof NoAnswer) return null; throw error; }
   };
-  const done = ({ cover, cut, doubt, isAlone, isRefused, isSure, isUsual }: One, more: readonly string[] = []): DeskCut => {
-    const isSmaller = isBroken && isUsual;
-    return { cover, made: cut, doubt: [isSmaller ? SMALLER : '', isAlone ? ALONE : '', doubt, ...more, !isSure && !isBroken && !isStrongCutterHere() ? BETTER : ''].filter(Boolean).join(' '), isRefused, isSure: isSure && !isSmaller && !isAlone, isPassing: isBroken || isAlone };
+  /** `isGood`: whether nobody has to look at a cut of which its own tool says that; null where it cannot be used. */
+  const done = ({ cover, cut, doubt, isAlone, isRefused, isUsual }: One, more: readonly string[] = [], isGood = (its: Judged | null): boolean => its?.use === 'yes'): DeskCut => {
+    const isSmaller = isBroken && isUsual, own = cut?.ok ? cut : null, anew = own && redrawn(own);
+    const said = (its: Judged | null, words: string): Said => { const isSure = isGood(its); return { doubt: [isSmaller ? SMALLER : '', isAlone ? ALONE : '', words, ...more, !isSure && !isBroken && !isStrongCutterHere() ? BETTER : ''].filter(Boolean).join(' '), isSure: isSure && !isSmaller && !isAlone }; };
+    return { cover, made: cut, ...said(own, doubt), redrawn: said(anew, anew ? anew.say.filter((one) => !SAM_HINTS.has(one)).join(' ') : doubt), isRefused, isPassing: isBroken || isAlone };
   };
   const only = (one: One | null): One => { if (!one) throw new ToldFailure('The cut-out model is not on this Mac.'); return one; };
   /** What our own page holds counts as free: it goes before SAM comes. */
@@ -114,7 +122,7 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
     if (!first) {
       // The usual model alone loses a white sole on a pale ground without a sign.
       const isLooked = sam !== null && await hasRoom(), one = done(only(await byUsual(photo, asked, isLooked ? sam : null, signal)), sam && !isLooked ? [NOBODY_LOOKED] : []);
-      return sam && !isLooked ? { ...one, isSure: false, isPassing: true } : one;
+      return sam && !isLooked ? { ...one, isSure: false, redrawn: { ...one.redrawn, isSure: false }, isPassing: true } : one;
     }
     const settle = (one: One, other: One | null): Settled => (other ? settledPieces(photo, one.cover, other.cover) : { cover: one.cover, taken: [], open: [], print: null, beside: [] });
     // The cut of the usual one takes over where the stronger one's is refused, and where that holds only a mark on the mug: it goes by what stands out most.
@@ -124,13 +132,13 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
     const seen = !isLooked ? null : isSwapped ? await byUsual(photo, asked, sam, signal) : await byStrong(photo, asked, sam, signal, second);
     if (seen && !seen.isAlone && (!seen.isRefused || own.isRefused)) return done(seen);
     const isUnasked = sam !== null && isInDoubt && !isLooked;
-    const made = done({ ...own, cover, isAlone: isLooked && seen?.isAlone !== false, isSure: (own.isSure || (isAlike && own.cut?.ok === true && isOnlyBeside(own.cut.report))) && !print && !beside.length && !open.length && shared(own.cover, cover).same > 1 - LARGE }, [
+    const made = done({ ...own, cover, isAlone: isLooked && seen?.isAlone !== false }, [
       print ? `At first only something smaller was seen, at ${places([print])}, as a print or a mark on it: the cut is of the whole thing that is there. If only the smaller one is meant, give a box round it.` : '',
       taken.length ? `Only one of the two cut-out models saw the parts at ${places(taken)}: by their edges and colors they belong to it, and they are in the cut.` : '',
       open.length ? `Only one of the two cut-out models saw the ground through the thing at ${places(open)}: its color is the ground's, and it is open in the cut. If a pale or a clear part of the thing is there, fill the place in its mask and cut with that mask.` : '',
       beside.length && !print ? `At ${places(beside)} something with an outline of its own was left out. If it belongs to the thing, give a box round both.` : '',
       isUnasked ? NOBODY_LOOKED : '',
-    ]);
+    ], (its) => its !== null && (its.use === 'yes' || (isAlike && isOnlyBeside(its.report))) && !print && !beside.length && !open.length && shared(own.cover, cover).same > 1 - LARGE);
     return { ...made, isPassing: made.isPassing || isUnasked };
   }
   return {

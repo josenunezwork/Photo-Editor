@@ -217,6 +217,15 @@ export function withRimShared(report: CutReport, thing: string): { readonly repo
 }
 /** Whether nothing speaks against a cut but that other things lie against it: a landscape or a pattern behind it does that, too. */
 export const isOnlyBeside = (report: CutReport): boolean => report.beside > LOOK.beside && judged({ ...report, beside: 0 }, '').use === 'yes';
+const OF_RIM = {
+  soft: 'A part of its rim fades out: fur or haze on it, or no clear edge there.',
+  ragged: 'A long stretch of its outline wavers where the photo shows no clear edge: something may hide it there, as fur hides a foot.',
+  bitten: 'At one stretch the photo shows its edge a little outside of the cut: a piece may be bitten off there.',
+  short: 'Its outline misses the edge in the photo at many short stretches: it may be ragged.',
+  strip: 'At one stretch the cut does not follow an edge in the photo: a strip of the ground or a shadow may have come along there.',
+} as const;
+/** The sentences in `words` that speak of the rim alone. Once somebody drew that anew none of them counts. */
+export const saidOfRim = (words: string): readonly string[] => Object.values(OF_RIM).filter((one) => words.includes(one));
 const share = (value: number): string => `${Math.round(value * 100).toString()} %`;
 
 function judged(report: Omit<CutReport, 'doubt'>, thing: string): { readonly doubt: number; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
@@ -226,11 +235,11 @@ function judged(report: Omit<CutReport, 'doubt'>, thing: string): { readonly dou
   if (empty.share > LOOK.empty) tell(empty.share * 2, false, `${share(empty.share)} of the box stays empty at the ${empty.side}: the box has much room there, or only a part of “${thing}” was found. Give a box close around all of it.`);
   if (unsureInside > LOOK.unsure) tell(unsureInside * 3, unsureInside > REFUSE.unsure, `It is half see-through in ${share(unsureInside)} of its inside: glass, or a part that was not told from the ground.`);
   if (filled > LOOK.filled) tell(filled / 2, false, `${share(filled)} of its inside is as pale as the ground and was filled in: see whether there is an opening.`);
-  if (soft > LOOK.soft) tell(soft * 5, false, 'A part of its rim fades out: fur or haze on it, or no clear edge there.');
-  if (ragged >= 1) tell(0.1, false, 'A long stretch of its outline wavers where the photo shows no clear edge: something may hide it there, as fur hides a foot.');
-  if (!isRimShared && rim.bitten > RIM_DOUBT.bitten) tell(0.1, false, 'At one stretch the photo shows its edge a little outside of the cut: a piece may be bitten off there.');
-  if (rim.short > RIM_DOUBT.short) tell(0.1, false, 'Its outline misses the edge in the photo at many short stretches: it may be ragged.');
-  if (!isRimShared && (rim.beyond > RIM_DOUBT.beyond || rim.open > RIM_DOUBT.open)) tell(0.1, false, 'At one stretch the cut does not follow an edge in the photo: a strip of the ground or a shadow may have come along there.');
+  if (soft > LOOK.soft) tell(soft * 5, false, OF_RIM.soft);
+  if (ragged >= 1) tell(0.1, false, OF_RIM.ragged);
+  if (!isRimShared && rim.bitten > RIM_DOUBT.bitten) tell(0.1, false, OF_RIM.bitten);
+  if (rim.short > RIM_DOUBT.short) tell(0.1, false, OF_RIM.short);
+  if (!isRimShared && (rim.beyond > RIM_DOUBT.beyond || rim.open > RIM_DOUBT.open)) tell(0.1, false, OF_RIM.strip);
   if (faint > LOOK.faint) tell(0.1, false, 'Its thin parts have nearly the color of the ground: a little of the ground may be left between them, or a part of them may be gone.');
   if (adrift.length) tell(0.1, false, `A piece of it hangs free in an opening, ${adrift.join(' and ')}: the opening may be a pale part of it that was taken for the ground, as a dial or a print, or what holds the piece is missing.`);
   if (isLeftOut) tell(0.1, false, `Something that lies against “${thing}” was left out. If it belongs to it, name it with it.`);

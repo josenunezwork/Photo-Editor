@@ -5,6 +5,7 @@ import numpy as np
 
 from . import check, edges, link, selfcheck
 from .changes import remember_cut
+from .fine_edge import finer
 from .known_cuts import is_own_mask, remember, remember_mask
 from .pictures import mask as held
 from .pictures import picture, place
@@ -35,6 +36,7 @@ class Cut(np.ndarray):
     sure = None
     why = ''
     is_soft = None
+    is_drawn = False
     _of = None
     _photo = None
     _has_good_rim = False
@@ -65,6 +67,9 @@ class Cut(np.ndarray):
         """The same thing with its rim worked out hair by hair, or None: at a hard edge there is nothing to gain, and it may find no answer."""
         if not self.is_soft:
             return None
+        if self.is_drawn:
+            # The networks worked it out hair by hair already, and better.
+            return self
         photo, mask, spot, size = self._of
         fine = edges.fine_mask(photo, mask)
         if fine is None:
@@ -143,13 +148,14 @@ def cutout(img, words=None, box=None, mask=None):
 
     It is a picture (height, width, 4), RGBA, uint8, the old ground's color taken out of its rim. cg.cutout(img) takes what stands out, cg.cutout(img, box=(x0, y0, x1, y1)) the thing in that place.
     cg.lay(cut, ground) lays it on a new ground. cut.mask is float 0 to 1, and whatever asks for a mask takes the cut-out, too.
+    Where two networks of this Mac drew its edge hair by hair, .is_drawn is True: no finer one is to be had, and .soft is the same cut-out.
     It has .ok and .why. Where .ok or .sure is False, look before you act: cg.show(img, over=cut, at=cut.box)."""
     img = picture(img)
     size = img.shape[:2]
     if mask is not None:
         if words is not None:
             raise WrongCall('a mask says already what the thing is, so it goes without words: cg.cutout(img, mask=mask).')
-        whole, sure, why = held(mask, size), True, ''
+        whole, sure, why, redrawn = held(mask, size), True, '', None
         if box is not None:
             # A box round all of the mask says the same once more. One that leaves a part of it out could mean two things.
             x0, y0, x1, y1 = place(box, size)
@@ -162,19 +168,29 @@ def cutout(img, words=None, box=None, mask=None):
         value, masks = _asked('cutout', img, {'words': _words(words), 'box': None if box is None else place(box, size)})
         if not masks:
             raise NothingFound(value['why'])
-        whole, sure, why = masks[0], value['sure'], value['why']
-    spot = edges.around(whole)
-    if not spot or not edges.box_of(whole):
+        whole, sure, why, redrawn = masks[0], value['sure'], value['why'], value.get('redrawn')
+    if not edges.box_of(whole):
         raise NothingFound('The mask is empty: no pixel of it is half covered or more.')
+    is_ours = mask is None or is_own_mask(whole)
+    edge = finer(img, whole, not is_ours)
+    if redrawn and (edge.is_drawn or edge.is_unseen):
+        sure, why = redrawn['sure'], redrawn['why']
+    return cut_along(img, edge, sure, why, mask is None, is_ours)
+
+
+def cut_along(img, edge, sure, why, is_found, is_ours):
+    """The cut-out of `img` with a mask that is through the last step, looked over by its own checks. `is_found`: this call found the thing. `is_ours`: no program drew the mask."""
+    size, whole = img.shape[:2], edge.mask
+    spot = edges.around(whole)
     photo, part = img[spot].copy(), np.array(whole[spot])
     soft = edges.soft_share(part)
     made = _cut(photo, part, spot, size, sure, why, soft >= edges.SOFT_SHARE)
-    made._photo = img
+    made._photo, made.is_drawn = img, edge.is_drawn
     remember_cut(made, made._of, img)
     # A mask of one's own may end where the photo shows no edge, and a thing may be cut off by the photo and still be laid rightly.
     stands = check.whole(img, whole)
-    doubts = selfcheck.rim(img, whole, mask is None or is_own_mask(whole)) + selfcheck.doubts_of('whole', stands, False, lambda one: one.kind != 'aside')
-    if mask is None:
+    doubts = selfcheck.rim(img, whole, is_ours) + selfcheck.doubts_of('whole', stands, False, lambda one: one.kind != 'aside')
+    if is_found:
         remember_mask(whole)
         # One warning in fifteen is false, so it is something to look at and never a fault that is certain.
         doubts = selfcheck.doubts_of('parts', check.parts(img, whole), False) + doubts
@@ -193,6 +209,9 @@ def cutout(img, words=None, box=None, mask=None):
         if one.kind == 'aside':
             made.why = f'{made.why} {one.why}'.strip()
             print(f'cg.cutout: {one.why}')
-    if made.is_soft:
+    if made.is_soft and not edge.is_drawn:
         print(f'cg.cutout: {soft:.0%} of the edge is soft, like fur or hair. .soft has a finer rim: look at both.')
+    if edge.why and (edge.is_passing or made.is_soft):
+        made.why = f'{made.why} {edge.why}'.strip()
+        print(f'cg.cutout: {edge.why}')
     return made

@@ -5,13 +5,13 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
-import type { CutReport } from '@/lib/automation/cutTool/cutReport';
+import { saidOfRim, withRimShared, type CutReport } from '@/lib/automation/cutTool/cutReport';
 
 import { canTestDesk, deskEnv } from '../../pydesk/lockedPython';
 import { inTurn, type LargeModel } from '../largeModels';
 import { drawIn, edgeName, suits, type Drawn, type EdgeHost } from './edgeHost';
 import { helperIn } from './edgeNetworks';
-import { doubtsLeft, finerEdge } from './finerEdge';
+import { finerEdge, redrawn } from './finerEdge';
 
 const SIDE = 300, signal = new AbortController().signal;
 /** A red ball on green, and a mask that is a little too large for it. */
@@ -46,10 +46,13 @@ it.each([
 });
 
 it('takes back what was said of the old rim once there is a new one, and keeps what speaks against the thing itself', () => {
-  const report: CutReport = { by: 'finder', box: { left: 0, top: 0, right: 9, bottom: 9 }, cutOff: [], touches: [], pieces: 1, loose: 0, holes: 0, unsureInside: 0, filled: 0, soft: 0.05, ragged: 1.2, rim: { bitten: 0.02, beyond: 0.02, open: 0.05, short: 0.05 }, isRimShared: false, isLeftOut: false, beside: 0, empty: { side: 'top', share: 0 }, past: { side: 'top', share: 0 }, agrees: 1, unclear: 0, unclearAt: [], foot: null, doubt: 0.5 };
-  expect(doubtsLeft({ report, thing: 'shoe' })).toMatchObject({ use: 'yes', say: [] });
-  const still = doubtsLeft({ report: { ...report, filled: 0.06, agrees: 0.9 }, thing: 'shoe' });
+  const report: CutReport = { by: 'finder', box: { left: 0, top: 0, right: 9, bottom: 9 }, cutOff: [], touches: [], pieces: 1, loose: 0, holes: 0, unsureInside: 0, filled: 0, soft: 0.05, ragged: 1.2, rim: { bitten: 0.02, beyond: 0.02, open: 0.05, short: 0.05 }, isRimShared: false, isLeftOut: false, beside: 0, empty: { side: 'top', share: 0 }, past: { side: 'top', share: 0 }, agrees: 1, unclear: 0, unclearAt: [], foot: null, faint: 0, adrift: [], doubt: 0.5 };
+  expect(redrawn({ report, thing: 'shoe' })).toMatchObject({ use: 'yes', say: [] });
+  const still = redrawn({ report: { ...report, filled: 0.06, agrees: 0.9 }, thing: 'shoe' });
   expect([still.use, still.say.length, still.say.join(' ')]).toEqual(['look', 2, expect.stringMatching(/opening.* 90 %/u)]);
+  // A set has only the words of the report.
+  const { say } = withRimShared(report, 'shoe');
+  expect([say.length, saidOfRim(`The photo is small. ${say.join(' ')} ${still.say.join(' ')}`)]).toEqual([3, say]);
 });
 
 it('asks nobody about a mask without a thing', async () => {
@@ -75,6 +78,30 @@ it('draws one photo after the other', async () => {
   const host = mac({ draw: async () => { now += 1; most = Math.max(most, now); await new Promise((done) => { setTimeout(done, 5); }); now -= 1; return drawn(); } });
   await Promise.all([1, 2, 3].map(() => finerEdge(photo, MASK, signal, { host })));
   expect(most).toBe(1);
+});
+
+it('waits for room as long as a desk has patience for all its photos together, and lets others have their turn meanwhile', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  try {
+    const patience = { left: 10_000 }, leaves = { in: 7000 }, from = performance.now(), host = mac({ others: () => Promise.resolve(Number(performance.now() - from < leaves.in)) });
+    const waits = finerEdge(photo, MASK, signal, { host, patience }), beside = inTurn({ rest: () => Promise.resolve(), end: () => undefined }, () => Promise.resolve('cut out'), signal);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await beside).toBe('cut out');
+    await vi.advanceTimersByTimeAsync(9000);
+    expect([(await waits).by, patience.left]).toEqual(['networks', 1000]);
+    leaves.in = Infinity;
+    const again = finerEdge(photo, MASK, signal, { host, patience });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([await again, patience.left]).toMatchObject([{ by: 'mask', isPassing: true }, 0]);
+    // Nobody waits any more, and one that has none never did.
+    expect([(await finerEdge(photo, MASK, signal, { host, patience })).by, (await finerEdge(photo, MASK, signal, { host })).by]).toEqual(['mask', 'mask']);
+  } finally { vi.useRealTimers(); }
+});
+
+it('ends its waiting where the person ends it', async () => {
+  const stop = new AbortController(), waits = finerEdge(photo, MASK, stop.signal, { host: mac({ others: () => Promise.resolve(1) }), patience: { left: 60_000 } });
+  setTimeout(() => { stop.abort(); }, 20);
+  await expect(waits).rejects.toThrow('abort');
 });
 
 it('ends where the person ends it, and the next photo still gets its edge', async () => {

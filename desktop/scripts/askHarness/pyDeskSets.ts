@@ -19,6 +19,7 @@ import { bringsItsCut } from '@/lib/automation/askSet/photoFacts';
 import type { SetFacts } from '@/lib/automation/askSet/types';
 import { rimMiddle } from '@/lib/automation/askSet/unlike';
 import { whyNot } from '@/lib/automation/askSet/words';
+import { saidOfRim } from '@/lib/automation/cutTool/cutReport';
 import type { SamFinder } from '@/lib/automation/cutTool/samLooks';
 import { carryOn, endsAt, isPlain, rimAt, SIDES, type Side } from '@/lib/automation/programBox/kit/carry';
 import { groupDoubles } from '@/lib/automation/programBox/kit/doubles';
@@ -35,7 +36,7 @@ import { knowAside, type KnowAside } from './knowAside';
 import type { Rounds } from './pyDeskRounds';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 4;
+const MADE = 5;
 const MOST_PHOTOS = 1000;
 
 /** `isSeenTwice`: SAM has looked at it as well. `isPassing`: it is there and did not answer, so the same photo may be cut better later. */
@@ -100,6 +101,7 @@ interface Row {
   readonly width: number; readonly height: number; readonly box: Place | null; readonly fills: number | null; readonly foot: number | null; readonly ground: string | null; readonly shadow: number | null;
   readonly light: number; readonly sharp: number; readonly kind: PhotoFacts['kind']; readonly colors: PhotoFacts['colors']; readonly why: string; readonly isCutOff: boolean; readonly doubt: string;
   /** The cut-out was looked at by a second finder; and what to say of a doubt where that one had no time. */ readonly isSeenTwice: boolean; readonly later: string;
+  /** The sentences of `doubt` that count no more once the networks drew its edge (pyDeskEdge.ts). */ readonly rim: readonly string[];
   /** What each channel is multiplied by for a neutral light, as bright as that of the others. */ readonly even: readonly number[];
   readonly facts: SetFacts | null; /** 32 by 32, to know the same photo again. */ readonly copy: string;
 }
@@ -123,7 +125,7 @@ function rowOf(photo: Pixels, { cover, doubt, facts, isCutOff, isSeenTwice, late
   const { height, width } = photo, shown = bringsItsCut(photo) ? onWhite(photo) : photo, gist = gistOf('', shown, (small) => coverAt({ width, height, alpha: cover }, small)), { brightness, colors, ground, kind, sharpness } = factsOfGist(gist, rimMiddle(shown), 'own'), box = facts?.box, isShadowRead = kind !== 'scene';
   return {
     width, height, box: box ? [Math.round(box.left * width), Math.round(box.top * height), Math.round(box.right * width), Math.round(box.bottom * height)] : null, fills: facts?.size ?? null, foot: facts?.foot ?? null,
-    ground: facts ? colorText(facts.ground) : ground, shadow: isShadowRead ? facts?.shadow.strength ?? null : null, light: brightness, sharp: sharpness, kind, colors, why, isCutOff, doubt, isSeenTwice, later, even: light, facts: facts && { ...facts, isShadowRead }, copy: Buffer.from(gist.copy.data).toString('base64'),
+    ground: facts ? colorText(facts.ground) : ground, shadow: isShadowRead ? facts?.shadow.strength ?? null : null, light: brightness, sharp: sharpness, kind, colors, why, isCutOff, doubt, isSeenTwice, later, rim: saidOfRim(doubt), even: light, facts: facts && { ...facts, isShadowRead }, copy: Buffer.from(gist.copy.data).toString('base64'),
   };
 }
 const photosTool = ({ know }: SetHands): NamedTool => (args, photos) => (Object.keys(args).length || !photos.length ? null : {

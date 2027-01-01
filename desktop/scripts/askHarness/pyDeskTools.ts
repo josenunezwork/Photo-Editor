@@ -9,7 +9,7 @@ import { findNamedThing, MOST_PLACES, readThingName, type NamedThing, type WordO
 import { findKeepable } from '../ask/askKeepable';
 import { ToldFailure, type DeskAnswer, type DeskTools, type Place } from '../pydesk/deskToolsPort';
 import { deskBoxes } from './pyDeskBoxes';
-import { deskCutter } from './pyDeskCutter';
+import { deskCutter, type DeskCut } from './pyDeskCutter';
 import { DRAWING_TOOLS } from './pyDeskDrawings';
 import { edgeTool } from './pyDeskEdge';
 import { layeredTools } from './pyDeskLayered';
@@ -53,7 +53,7 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null): 
   };
   return {
     name: [deskToolsName(), ...(sam ? ['SAM 3.1'] : [])].join(', '),
-    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds), ...DRAWING_TOOLS, edge: edgeTool() },
+    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds), ...DRAWING_TOOLS, edge: rounds.of(edgeTool()) },
     close: () => { cutter.close(); letters.close(); rounds.close(); boxes.close(); sets.close(); byWords?.close(); },
     find: async (photo, { words }, signal) => {
       if (words !== null) {
@@ -92,8 +92,9 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null): 
       const cut = await cutter.cut(photo, { box: asked, thing: place && words, isNamed: words !== null }, signal);
       const isOther = place !== null && shared(cut.cover, place).same < SAME, mask = isOther ? place! : cut.cover, at = boxOf(mask, photo.width, HALF);
       if (!at) return { value: { box: null, sure: false, why: 'Nothing that stands out was found there.' }, masks: [] };
-      const why = [doubted, isOther ? 'Its edge is only as fine as the finder by words draws it.' : cut.doubt, cut.isRefused && !cut.doubt && !isOther ? 'No clean cut was found.' : ''].filter(Boolean).join(' ');
-      return { value: { box: placeOf(at), sure: cut.isSure && !isOther && !doubted, why }, masks: [mask], isPassing: cut.isPassing };
+      // Once the networks drew its edge (pyDeskEdge.ts), nothing counts that was said of the old one.
+      const said = ({ doubt, isSure }: DeskCut['redrawn'], edge: string): { readonly sure: boolean; readonly why: string } => ({ sure: isOther ? !edge && !doubted : isSure && !doubted, why: [doubted, isOther ? edge : doubt, cut.isRefused && !doubt && !isOther ? 'No clean cut was found.' : ''].filter(Boolean).join(' ') });
+      return { value: { box: placeOf(at), ...said(cut, 'Its edge is only as fine as the finder by words draws it.'), redrawn: said(cut.redrawn, '') }, masks: [mask], isPassing: cut.isPassing };
     },
   };
 }

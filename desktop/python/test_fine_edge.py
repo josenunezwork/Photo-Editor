@@ -1,0 +1,104 @@
+"""The last step of each cut-out: when the networks of this Mac are asked for its edge, and what becomes of their answer. Run: desktop/python/test.sh"""
+import contextlib
+import io
+import types
+import unittest
+import zlib
+from unittest import mock
+
+import cv2
+import numpy as np
+
+import cg
+from cg import fine_edge, known_cuts, link, sets
+from test_edges import disc, mixed, tufted
+
+OLD_RIM = 'Its outline misses the edge in the photo at many short stretches: it may be ragged.'
+
+
+def eight_bit(mask):
+    return np.rint(mask * 255).astype(np.uint8)
+
+
+class LastStep(unittest.TestCase):
+    """The app finds a disc with a line that is a little too wide, and its networks draw the right one."""
+
+    def setUp(self):
+        self.right = disc()
+        self.photo, self.found = mixed(self.right), cv2.dilate(self.right, np.ones((5, 5)))
+        self.edge, self.asked = {'by': 'networks', 'why': 'Two networks drew it.', 'isPassing': False}, []
+        self.desk = types.SimpleNamespace(steps=[], cell=1, said={}, call=self.call)
+        self.said = io.StringIO()
+        for one in (mock.patch.object(link, 'desk', self.desk), mock.patch.object(known_cuts, '_known', []), mock.patch.object(known_cuts, '_masks', []), contextlib.redirect_stdout(self.said)):
+            one.__enter__()
+            self.addCleanup(one.__exit__, None, None, None)
+        fine_edge._drawn.clear()
+
+    def call(self, tool, args, pictures):
+        if tool == 'cutout':
+            return {'ok': True, 'value': {'sure': False, 'why': OLD_RIM, 'redrawn': {'sure': True, 'why': ''}}}, [eight_bit(self.found).tobytes()]
+        self.asked.append(args)
+        return {'ok': True, 'value': self.edge}, [eight_bit(self.right).tobytes()] if self.edge['by'] == 'networks' else []
+
+    def test_a_cut_out_has_the_edge_that_the_networks_drew_and_nothing_counts_that_was_said_of_the_old_one(self):
+        cut = cg.cutout(self.photo)
+        np.testing.assert_array_equal(cut[..., 3], eight_bit(self.right))
+        self.assertEqual((cut.sure, cut.ok, cut.why, self.said.getvalue()), (True, True, '', ''))
+        self.assertEqual(self.asked, [{'own': False, 'waits': False}])
+
+    def test_its_mask_given_back_for_another_light_is_not_drawn_twice_and_one_of_ones_own_is_known_as_such(self):
+        mask = cg.cutout(self.photo).mask
+        darker = self.photo.copy()
+        darker[..., :3] //= 2
+        np.testing.assert_array_equal(cg.cutout(darker, mask=mask)[..., 3], eight_bit(self.right))
+        self.assertEqual(len(self.asked), 1)
+        cg.cutout(self.photo, mask=self.found)
+        self.assertEqual(self.asked[1:], [{'own': True, 'waits': False}])
+
+    def test_without_them_the_edge_is_that_of_the_mask_and_the_program_hears_of_it_where_it_matters(self):
+        sharp, (fur, _) = self.found, tufted(0)
+        for why, is_passing, found, is_told in (('No room now.', True, sharp, True), ('They are not here.', False, sharp, False), ('They are not here.', False, fur, True)):
+            self.edge, self.found = {'by': 'mask', 'why': why, 'isPassing': is_passing}, found
+            self.photo = mixed(found)
+            self.said.truncate(0)
+            cut = cg.cutout(self.photo)
+            np.testing.assert_array_equal(cut[..., 3], eight_bit(found))
+            self.assertEqual((why in cut.why, why in self.said.getvalue(), cut.sure, OLD_RIM in cut.why), (is_told, is_told, False, True))
+        # Who found no room is asked again.
+        before = len(self.asked)
+        cg.cutout(self.photo)
+        self.assertEqual(len(self.asked), before + 1)
+
+    def test_fur_that_they_drew_needs_no_second_look_at_a_finer_rim(self):
+        self.right, _ = tufted(0)
+        self.photo = mixed(self.right)
+        cut = cg.cutout(self.photo)
+        self.assertTrue(cut.is_soft)
+        self.assertIs(cut.soft, cut)
+        self.assertNotIn('.soft', self.said.getvalue())
+
+    def test_who_looks_only_for_what_stands_where_asks_for_no_edge_and_hears_nothing_of_it(self):
+        with fine_edge.without():
+            cut = cg.cutout(self.photo)
+        self.assertEqual((self.asked, cut.sure, OLD_RIM in cut.why), ([], True, False))
+
+    def of_a_set(self, doubt):
+        one = sets.Photo('disc.png', 'disc.png')
+        one._cover, one._row = zlib.compress(eight_bit(self.found)), {'width': self.photo.shape[1], 'height': self.photo.shape[0], 'why': '', 'doubt': doubt, 'rim': [OLD_RIM], 'box': None}
+        return one
+
+    def test_in_a_set_each_photo_waits_for_room_and_one_that_found_none_is_to_be_looked_at(self):
+        with mock.patch.object(sets, '_opened', lambda path: self.photo):
+            one = self.of_a_set(f'Two looks at it agree on only 90 %. {OLD_RIM}')
+            np.testing.assert_array_equal(one.thing()[0][..., 3].max(), 255)
+            np.testing.assert_array_equal(one.cut[..., 3], eight_bit(self.right))
+            self.assertEqual((self.asked, one._row['doubt']), ([{'own': False, 'waits': True}], 'Two looks at it agree on only 90 %.'))
+            self.edge = {'by': 'mask', 'why': 'No room now.', 'isPassing': True}
+            fine_edge._drawn.clear()
+            one = self.of_a_set('')
+            np.testing.assert_array_equal(one.cut[..., 3], eight_bit(self.found))
+            self.assertEqual((one.cut.ok, 'No room now.' in one.cut.why, len(self.asked)), (False, True, 2))
+
+
+if __name__ == '__main__':
+    unittest.main()
