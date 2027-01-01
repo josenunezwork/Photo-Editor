@@ -314,6 +314,15 @@ say(written=[far(small_of(bowl), small_of(word), small_of(word))[0], True], inPl
     for (const [name, [away, ok]] of Object.entries(said)) expect([name, away <= 4, ok]).toEqual([name, true, true]);
   });
 
+  it('lays a cut-out as it is, also a plain copy, that was cut after a tool changed the photo, where the photo from before is given', async () => {
+    expect(await facts<Record<string, boolean[]>>(`
+yy, xx = np.mgrid[0:200, 0:200]; on = (xx - 100) ** 2 + (yy - 100) ** 2 < 2500; rng = np.random.default_rng(1)
+photo = np.dstack([rng.integers(225, 240, (200, 200, 3)), np.full((200, 200), 255)]).astype(np.uint8); photo[on, :3] = (np.dstack([190 - yy // 2, 40 + xx // 4, 40 + yy // 4]) + (xx // 12 % 2 * 40)[..., None])[on]
+from cg import changes as files
+files.remember_file(photo); dyed = photo.copy(); dyed[on, :3] = photo[on][:, [2, 1, 0]]; cut = np.array(cg.cutout(asked_made(dyed, True, '', 'recolor', photo), mask=on.astype(np.float32)))
+out = cg.shadow(photo, cut, ground=np.full((240, 240, 4), (190, 200, 180, 255), np.uint8), at=(50, 50)); say(laid=[bool((out[100, 100, :3] == cut[100, 100, :3]).all()), out.ok])`)).toEqual({ laid: [true, true] });
+  });
+
   // Last, for it makes so many notes that later cells get no steps. A row is an img, a column a mask: a cut-out, a plain copy of it, one that was recolored, and a bare mask.
   // In each cell: what is laid, and why it is not ok, with img itself as the ground, the same with the thing moved, and with another ground.
   it('decides once whose pixels are laid, and is not ok where nothing tells it', async () => {

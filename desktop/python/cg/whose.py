@@ -38,7 +38,7 @@ def whose(img, cut, photo, is_page):
     if alike < OTHER_THING and not is_there:
         return 'cut', True, False
     if its:
-        if photo is not None and any(np.array_equal(was, img) for was, _ in changes.before(photo)) or changes.is_from_file(img) and not changes.is_cut_from_file(cut):
+        if changes.is_from_before_cut(img, cut) or changes.is_from_file(img) and not changes.is_cut_from_file(cut):
             # Cut out after the change, and given with the photo from before it.
             return 'cut', True, True
         is_its_photo = photo is not None and photo.shape == img.shape and photo.ctypes.data == img.ctypes.data

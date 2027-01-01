@@ -16,6 +16,7 @@ class _Note:
     of: object
     gone: object = None
     from_file: bool = False
+    earlier: frozenset = frozenset()
 
     @property
     def held(self):
@@ -42,7 +43,8 @@ def is_from_file(picture):
 
 def remember_cut(cut, its, photo):
     """`its`: the pixels of its photo and how much of them it holds, in its own place, nobody else's to paint on."""
-    _add(_cuts, _Note(_key(cut), its, from_file=any(_is_file_turned(one) for one in (photo, *(was for was, _ in before(photo))))))
+    earlier = [was for was, _ in before(photo)]
+    _add(_cuts, _Note(_key(cut), its, from_file=any(_is_file_turned(one) for one in (photo, *earlier)), earlier=frozenset(_key(was) for was in earlier)))
 
 
 def forget_last_cut():
@@ -69,6 +71,12 @@ def is_cut_from_file(cut):
     """Also where the photo was mirrored or turned before, or changed by the tools."""
     note = _found(_cuts, cut)
     return bool(note and note.from_file)
+
+
+def is_from_before_cut(picture, cut):
+    """Whether the photo looked so before the tools changed it and this was cut out of it."""
+    note = _found(_cuts, cut)
+    return bool(note and _key(picture) in note.earlier)
 
 
 def cuts():
