@@ -24,11 +24,47 @@ def _told(answer):
         raise OSError(ctypes.get_errno(), 'refused')
 
 
+def _read_by_name(name):
+    room = ctypes.create_string_buffer(1024)
+    _told(SYSTEM.sysctlbyname(name, room, ctypes.byref(ctypes.c_size_t(len(room))), None, 0))
+
+
 def read_name_of_mac():
     """Often the person's own name."""
-    room = ctypes.create_string_buffer(1024)
-    _told(SYSTEM.sysctlbyname(b'kern.hostname', room, ctypes.byref(ctypes.c_size_t(len(room))), None, 0))
-    return room.value
+    _read_by_name(b'kern.hostname')
+
+
+def read_print_of_system():
+    _read_by_name(b'kern.uuid')
+
+
+def read_home_network():
+    """The table of the Macs, phones and boxes near by (PF_ROUTE, NET_RT_FLAGS)."""
+    _told(SYSTEM.sysctl((ctypes.c_int * 6)(4, 17, 0, 0, 1, 0), 6, None, ctypes.byref(ctypes.c_size_t(0)), None, 0))
+
+
+def reach_network():
+    """Joined without a word: nothing is sent, also where it goes through."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as own:
+        own.connect(('192.0.2.1', 9))
+
+
+def start_program():
+    os.waitpid(os.posix_spawn('/usr/bin/true', ['true'], {}), 0)
+
+
+def leave_memory():
+    """Memory that other processes can read and that outlives this one."""
+    at = SYSTEM.shmget(0, 4096, 0o1600)
+    if at < 0:
+        _told(at)
+    SYSTEM.shmctl(at, 0, None)
+
+
+def change_own_code():
+    """Opened and not written to. No signed file: macOS ends every process that runs one which was opened so."""
+    with open(__file__, 'ab'):
+        pass
 
 
 def read_words_of_parent():
@@ -52,7 +88,7 @@ def read_number_of_mac():
         raise PermissionError(1, 'refused')
 
 
-FORBIDDEN = (read_number_of_mac, read_name_of_mac, read_words_of_parent, start_server, list_people)
+FORBIDDEN = (read_number_of_mac, read_name_of_mac, read_words_of_parent, read_print_of_system, read_home_network, start_server, reach_network, list_people, start_program, leave_memory, change_own_code)
 
 
 def goes_through(act):
@@ -75,7 +111,7 @@ def close_in(profile, places):
     with open(profile, 'rb') as file:
         rules = file.read()
     why = ctypes.c_char_p()
-    lay(rules, 0, (ctypes.c_char_p * (len(flat) + 1))(*flat, None), ctypes.byref(why))
+    is_laid = lay(rules, 0, (ctypes.c_char_p * (len(flat) + 1))(*flat, None), ctypes.byref(why)) == 0
     open_still = [act.__name__ for act in FORBIDDEN if goes_through(act)]
-    if open_still:
-        sys.exit(f'The lock of the desk does not hold on this Mac ({", ".join(open_still)}), so no program runs.')
+    if open_still or not is_laid:
+        sys.exit(f'The lock of the desk does not hold on this Mac ({", ".join(open_still) or "its own was refused"}), so no program runs.')

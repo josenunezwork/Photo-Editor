@@ -14,8 +14,8 @@ Off: no part of the app starts a program at the desk yet. The app starts its Pyt
   its first use; so nobody waits for that.
 
 **What still may not happen.**
-- No program runs without the lock. At each start the Python tries five forbidden things: to read the number of this Mac in the registry of devices, its name, and the words another process was started with; to open a server; and to list who uses
-  this Mac. If one goes through, it closes itself in by rules of its own (`desktop/python/ownlock.py`, `ownlock.sb`), tries all five again, and ends if one still goes through.
+- No program runs without the lock. At each start the Python tries eleven forbidden things: to read the number of this Mac, its name, the print of its system, the words another process was started with, the table of the home network, and who uses this Mac;
+  to open a server, to reach the network, to start a program, to leave memory behind, and to open its own code for writing. If one goes through, it closes itself in by rules of its own (`desktop/python/ownlock.py`, `ownlock.sb`), tries all again, and ends if one still goes through.
 - The packaging fails unless the packaged app runs a cell with every library, and refuses fifteen forbidden things with both holds, with the outer one alone and with its own alone. With neither, or with
   a gap in the outer one, it must not open. A test runs the same fifteen without a lock, where every one goes through: so a refusal says something.
 - The app fetches nothing for its Python and writes nothing into itself. The packaging asks for its seal once more after all checks have run.
@@ -24,7 +24,7 @@ Off: no part of the app starts a program at the desk yet. The app starts its Pyt
 
 **How the two holds differ.** `sandbox-exec` lays the outer one before Python starts, by `lock.sb`; it has to let Python itself start. The Python lays its own by `ownlock.sb`, which is a text of its own: it refuses by name what must not go through, for
 `deny default` does not cover everything, and starting any program, this Python too, is among it. They do not lie over each other: macOS closes a process in once and refuses a second call. So its own is laid only where nothing closed the process in. Where the
-outer one holds with a gap that the five tries find, the desk does not open; a gap that they do not try stays open. Both stand on the same way of macOS, which Apple does not document for others.
+outer one holds with a gap that these tries find, the desk does not open; a gap that they do not try stays open. Both stand on the same way of macOS, which Apple does not document for others.
 
 **scikit-image is gone**, 44 MB on the disk with what only it needs. `cg` never used it. Two saved programs did, for changes between RGB, Lab and HSV, which OpenCV does too: on random colors the way back differs by less than a tenth of one step of 255.
 

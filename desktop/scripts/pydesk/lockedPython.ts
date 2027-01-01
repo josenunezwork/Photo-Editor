@@ -49,7 +49,8 @@ export function lockedPython(folder: string, given?: string): LockedPython {
   const [command, ...args] = existsSync(OUTER) ? [OUTER, ...Object.entries(places).flatMap(([name, path]) => ['-D', `${name}=${path}`]), '-f', rules, ...run] : run;
   return {
     command: command!, args,
-    env: { PATH: '/usr/bin:/bin', HOME: work, TMPDIR: join(work, '.tmp'), LANG: 'en_US.UTF-8', PYTHONUTF8: '1', PYTHONHASHSEED: '0' },
+    // By their way from the working folder: the whole way has the name of the person's account in it.
+    env: { PATH: '/usr/bin:/bin', HOME: '.tmp', TMPDIR: '.tmp', LANG: 'en_US.UTF-8', PYTHONUTF8: '1', PYTHONHASHSEED: '0' },
     cwd: work,
   };
 }

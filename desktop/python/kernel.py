@@ -174,10 +174,14 @@ def main():
     sys.path.insert(0, here)
     import ownlock
     ownlock.close_in(*sys.argv[1:3])
+    # They name the folders of this Mac, and a cell needs none of them.
+    del sys.argv[1:]
     pipe = Pipe()
     import cv2
     import numpy
 
+    # OpenCV leaves the way to its own folder there, with the name of the person's account in it; nothing reads it after this.
+    os.environ.pop('LD_LIBRARY_PATH', None)
     import cg
     from cg import link
     from stages import Marks, what_is_left

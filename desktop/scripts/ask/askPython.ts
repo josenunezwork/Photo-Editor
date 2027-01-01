@@ -11,8 +11,8 @@ import { apiAddress } from '../../../scripts/claudeKey/claudeByKey';
 import { loadHandImage } from '../../../scripts/hand/io';
 import { lacksDesk } from '../pydesk/lockedPython';
 import { goInOneGo } from '../pydesk/oneGo';
+import { saidChanged, saidStayed } from '../pydesk/forPerson';
 import { handedBy, programText } from '../pydesk/ownProgram';
-import { saidStayed } from '../pydesk/plainFiles';
 import type { AskModel } from '../pydesk/resultEye';
 import { troubleText, type Asker } from './askAskers';
 import { openOut, photosIn } from './askFiles';
@@ -60,11 +60,12 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { asker
       throw stop.aborted ? new Sentence('Stopped.') : late.aborted ? new Sentence('It took longer than 20 minutes, so it was stopped. Ask for less at once.') : failed ? new Sentence(troubleText(failed, PRICE)) : error;
     }
     const { question = null } = ran.end as { readonly question?: string | null }, { end: { doubts, end, files, note }, record: { answers, program, ran: stages, redos } } = ran, tools = await deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;
-    const handed = isMade ? await handedBy({ folder, given: [...given.names, ...texts].map(at), tools, signal: stop }, { program, files, note, isStraight: stages.length === program.length }).finally(() => { tools.close(); }) : { files: [], beside: [], stayed: [], work: folder };
+    const handed = isMade ? await handedBy({ folder, given: [...given.names, ...texts].map(at), tools, signal: stop }, { program, files, note, isStraight: stages.length === program.length }).finally(() => { tools.close(); }) : { files: [], beside: [], stayed: [], changed: [], work: folder };
     for (const { name, path } of [...handed.files, ...handed.beside]) { mkdirSync(dirname(join(out, name)), { recursive: true }); copyFileSync(path, join(out, name)); }
     bind([...handed.files, ...handed.beside].map(({ name }) => name));
     for (const { name } of handed.files) told.say(`Saved: ${join(out, name)}`);
     for (const { name } of handed.beside) told.say(`Saved with it, and looked at by nobody: ${join(out, name)}`);
+    if (handed.changed.length) told.say(saidChanged(handed.changed));
     if (handed.stayed.length) told.say(saidStayed(handed.stayed, handed.work));
     if (note && question === null) told.say(note);
     told.say(end === 'done' ? 'Done: nothing was found against it.' : question !== null ? `It asks: ${question} Put your answer into --say with your wish, then run it again.` : end === 'refused' ? 'Nothing was made.' : `In doubt. What was found against it:\n${doubts.map((one) => `- ${one}`).join('\n')}`);

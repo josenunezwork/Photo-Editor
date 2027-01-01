@@ -12,7 +12,7 @@ import { batchLock, whoHolds } from '../../../scripts/catalogue/batchJournal';
 import { deskGuide } from '../pydesk/deskGuide';
 import { lacksDesk } from '../pydesk/lockedPython';
 import { fileInRequest, lookAtOwn, runOwnProgram, type OwnEnd, type OwnFinding, type OwnLook, type OwnStage, type OwnTry, type OwnView } from '../pydesk/ownProgram';
-import { saidStayed } from '../pydesk/plainFiles';
+import { saidChanged, saidStayed } from '../pydesk/forPerson';
 import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
 import type { Counts, Hands, Told } from './askHands';
 import { PROGRAM_HEAD } from './askProgramGuide';
@@ -57,9 +57,10 @@ function layOut(out: string, { beside, files, folder }: OwnTry, laid: Bound['lai
 }
 
 const found = (all: readonly OwnFinding[]): string => all.map(({ at, file, id, why }) => `- ${file}, ${id}: ${why}${at && !why.includes(at.join(', ')) ? ` It is at (${at.join(', ')}).` : ''}`).join('\n');
-function tellMade(out: string, { beside, check, files, folder, goals, note, stayed = [] }: OwnTry, laid: Bound['laid'], { say }: Told): Counts {
+function tellMade(out: string, { beside, changed = [], check, files, folder, goals, note, stayed = [] }: OwnTry, laid: Bound['laid'], { say }: Told): Counts {
   for (const { name } of laid.slice(0, files.length)) say(`Saved: ${join(out, name)}`);
   for (const { name } of laid.slice(files.length)) say(`Saved with it, as the program left it: ${join(out, name)}`);
+  if (changed.length) say(saidChanged(changed));
   if (stayed.length) say(saidStayed(stayed, join(dirname(dirname(folder)), 'work')));
   if (note) say(`Its note: ${note}`);
   if (check?.facts.length) say(`What code measured:\n${check.facts.map((one) => `- ${one}`).join('\n')}`);

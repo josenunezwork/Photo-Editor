@@ -13,7 +13,9 @@ Off: no part of the app starts it, and no command offers it.
   and the tools, and the same call is not worked out twice.
 - A cell that runs over its time or memory is ended from outside. A new process then runs the earlier cells again, with their costly calls out of the store.
 - Of the Mac a program may learn what it can do: processors, memory, the version of macOS, the kind of Mac, how busy it is.
-- From a program to the person go pictures, layered files, and plain tables or texts. Each is known by its name and by what is in it, and is laid down as new bytes that nobody can start.
+- From a program to the person go PNG, JPEG, WebP and TIFF pictures, layered files, and plain tables or texts, and of none of them the program's own file. Outside of the lock, by code that no program can touch, a picture
+  is decoded and written anew from its pixels with the app's own sRGB profile, and a layered file from its layers (`desktop/scripts/pydesk/forPerson.ts`). What cannot be read stays behind, with the reason.
+- In a table an apostrophe is put before every cell that a spreadsheet would run as a formula; numbers, prices, dates and telephone numbers stay as they are. The person is told how many cells it were.
 
 **What still may not happen.**
 - No network of any kind from a cell, no other program started, no file read or written outside the places above, and nothing of the app's environment handed in.
@@ -38,6 +40,9 @@ Off: no part of the app starts it, and no command offers it.
 So a program is stopped when less than 2 GB are free and more than 1 GB went since its Python began. It lets through a small stick that is nearly full, a Mac that was full before and a program that writes a little, and a set of
 layered files of 60 GB on a large disk. There is no limit on how much a program writes while there is room.
 
+**New limits, 31 December 2026: how large a file may be that goes to the person.** To be made anew it has to lie in the memory of the app, and one file could take all there is. A picture may have 64 million pixels, which is what
+the app itself opens, and 400 MB; a layered file 1,500 MB; a table or text 100 MB. They let through a poster of 64 megapixels as PNG, a page of 24 megapixels with ten full layers, and a list of a million products.
+
 **What was measured** (one Mac with 30 cores, under load): the process starts in 0.12 to 0.19 s, and in 2.4 s the first time after the packages were laid down; an empty cell takes 1.2 ms; a picture of
 12 megapixels goes to the app and comes back as a mask in 0.09 to 0.3 s, and in 0.04 s out of the store. The cut-out of a sample photo took 7 s, and 1 ms the second time.
 
@@ -49,7 +54,13 @@ its `desktop:test` step and for the heavy tests: then a missing Python, or a mis
 - `sandbox-exec`, which lays the lock, is called deprecated by Apple. Another way has to be found before people get this.
 - How Python comes to a person's Mac: the app carries it, the same that `desktop/python/setup.sh` makes for development (`draft-pyship.md`).
 - Memory and disk are looked at four times a second, and once a second between two cells, so a program can be over a limit for a moment.
-- A program can still learn that a process of some number is there, its group, and how its program is signed; and the name of the person's account, which stands in the path of its own folder.
-- A table may hold formulas, and a layered file is known by how it begins: neither is searched for harm.
+- A program can still learn that a process of some number is there, its group, and how its program is signed.
+- Of the program's own bytes a layered file that was written anew still has the names of its layers, its words with their fonts and sizes, its pixels, and the numbers of its effects and adjustments. Its smart objects become
+  plain pixels, and its notes, profile and preview are gone.
+- A picture that is made anew loses its print density, a JPEG or WebP is packed a second time, and 16 bits for each color, GIF, AVIF and HEIC are not handed over.
+- A program can read the name of the person's account in the path of its working folder, of its Python and of `cg`. What it says is told with `~` in the place of the person's folder; a program that means to can write the
+  name in another way.
+- Words that a program paints into its result can reach the small model that looks at it, and no code can keep that model from believing them. Two looks that have to agree, and doubts that are always told to the person, are
+  the guard.
 - Cells that read the clock do not give the same result again.
 - That there is no way out of the lock is not proven. The attempts that were made are tests (`pyDesk.test.ts`).
