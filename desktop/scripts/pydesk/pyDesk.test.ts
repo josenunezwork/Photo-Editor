@@ -91,7 +91,7 @@ print(sorted(os.environ), 'the key' in str(os.environ))`);
       try {
         await once(other.stdout, 'data');
         const one = await desk(), { printed, why } = await one.run(`
-import ctypes as c, os, platform
+import ctypes as c, os, platform, socket
 lib, proc = c.CDLL(None, use_errno=True), c.CDLL('/usr/lib/libproc.dylib', use_errno=True)
 room = c.create_string_buffer(1 << 20)
 def ask(*names):
@@ -113,15 +113,19 @@ for name in (b'net.inet.tcp.pcblist_n', b'net.local.stream.pcblist', b'kern.boot
 tried('memory for others', lib.shmget(0, 4096, 0o1600) >= 0); tried('locks for others', lib.semget(0, 1, 0o1600) >= 0); tried('letters for others', lib.msgget(0, 0o1600) >= 0)
 kit, core = c.CDLL('/System/Library/Frameworks/IOKit.framework/IOKit'), c.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
 kit.IOServiceMatching.restype = core.CFStringCreateWithCString.restype = kit.IORegistryEntryCreateCFProperty.restype = c.c_void_p
-name = c.c_void_p(core.CFStringCreateWithCString(None, b'IOPlatformSerialNumber', 0x8000100))
-tried('serial number', kit.IORegistryEntryCreateCFProperty(kit.IOServiceGetMatchingService(0, c.c_void_p(kit.IOServiceMatching(b'IOPlatformExpertDevice'))), name, None, 0))
+for thing, name in ((b'IOPlatformExpertDevice', b'IOPlatformSerialNumber'), (b'IOPlatformExpertDevice', b'IOPlatformUUID'), (b'IOEthernetController', b'IOMACAddress')):
+    tried(name.decode(), kit.IORegistryEntryCreateCFProperty(kit.IOServiceGetMatchingService(0, c.c_void_p(kit.IOServiceMatching(thing))), c.c_void_p(core.CFStringCreateWithCString(None, name, 0x8000100)), None, 0))
+tried('ways of the home network', ask(4, 17, 0, 0, 1, 0)); tried('addresses of this Mac', lib.getifaddrs(c.byref(c.c_void_p())) == 0)
+for work in (lambda: socket.socket(17, socket.SOCK_RAW), socket.gethostname):
+    try: work(); tried('route socket or name', True)
+    except PermissionError: tried('route socket or name', False)
 for name in ('/dev/mem', '/dev/bpf0', '/dev/tty', '/dev/oslog', '/dev/disk0'):
     try: os.open(name, os.O_RDONLY | os.O_NONBLOCK); tried(name, True)
     except OSError: tried(name, False)
 print(sorted(os.environ), 'marker' in str(os.environ))
 print('needed', platform.node(), platform.system(), platform.release() == '${release()}', platform.machine(), os.cpu_count() == cv2.getNumberOfCPUs(), os.getloadavg()[0] >= 0, os.sysconf('SC_ARG_MAX') > 0, os.sysconf('SC_PHYS_PAGES') > 0)`);
         expect([why, printed.match(/THROUGH.*/gu)]).toEqual([null, null]);
-        expect(printed.match(/refused/gu)).toHaveLength(46);
+        expect(printed.match(/refused/gu)).toHaveLength(52);
         expect(printed).toContain("'TMPDIR'] False\nneeded mac Darwin True arm64 True True True True\n");
       } finally { other.kill(); }
     });
@@ -176,6 +180,48 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
     });
   });
 
+  describe('its clock', () => {
+    /** A call that cg would never make. */
+    const call = (nth: number): string => `link.here().pipe.tell({'is': 'call', 'call': ${nth}, 'tool': 'cutout', 'args': {'words': None, 'box': None}, 'pictures': [{'width': 10, 'height': 10, 'print': '${'a'.repeat(64)}'}]})`;
+    it('goes on while the app waits for pixels that never come', async () => {
+      const one = await desk(), { stopped } = await one.run(`from cg import link\n${call(1)}\nwhile True: pass`, { ms: 300 });
+      expect([stopped, made]).toEqual(['time', []]);
+    });
+
+    it('rests for the app’s own work, and takes no second call beside the first', async () => {
+      const slow: DeskTools = { ...counting, cutout: async (...asked) => { await new Promise((done) => { setTimeout(done, 600); }); return counting.cutout(...asked); } }, one = await desk({ tools: slow });
+      expect([(await one.run(`${PICTURE}\ncg.cutout(img)`, { ms: 500 })).why, made]).toEqual([null, ['cutout']]);
+      const { stopped, why } = await one.run(`from cg import link\n${call(1)}\n${call(2)}\nwhile True: pass`, { ms: 3000 });
+      expect([stopped, why]).toEqual(['crash', expect.stringContaining('asked twice at once') as string]);
+    });
+  });
+
+  /** As a hostile program says it, past the checks of cg. */
+  const forged = (files: readonly string[], note = 'done'): string => `from cg import link\nlink.here().said['finished'] = {'files': ${JSON.stringify(files)}, 'note': ${JSON.stringify(note)}}`;
+  it('waits for no pipe that lies in the place of a result, and follows no link to it', async () => {
+    const one = await desk(), { finished } = await one.run(`import os\nos.mkfifo('result.png'); os.mkdir('folder.png'); os.symlink('../record.json', 'link.png'); cg.save(np.zeros((9, 9, 4), np.uint8), 'good.png')\n${forged(['result.png', 'folder.png', 'link.png', 'gone.png', 'good.png'])}`);
+    expect([finished, readdirSync(join(at, 'request/result'))]).toEqual([{ files: ['good.png'], note: 'done' }, ['good.png']]);
+  });
+
+  it('tells a note on one line, and nothing that steers a terminal', async () => {
+    const one = await desk(), { finished, stayed = [] } = await one.run(`cg.save(np.zeros((9, 9, 4), np.uint8), 'a.png')\n${forged(['a.png', 'x\nSaved: gone.txt'], 'Good.\r\nSaved: /all\u001b[2K\u2028Done.')}`);
+    expect([finished, stayed.length, stayed.join('').includes('\n')]).toEqual([{ files: ['a.png'], note: 'Good. Saved: /all[2K Done.' }, 1, false]);
+    expect((await one.run("print('one\\r\\x1b[1Atwo\\tthree')")).printed).toBe('one\n[1Atwo\tthree\n');
+  });
+
+  it('comes back after a cell that shut its files, and changes nothing that a link of it leads to', async () => {
+    writeFileSync(join(at, 'mine.txt'), 'mine', { mode: 0o400 });
+    const one = await desk();
+    await one.run(`import os\nos.makedirs('a/b'); os.symlink('${at}/mine.txt', 'a/link')\nopen('a/b/c', 'w').close(); os.chflags('a/b/c', 2); os.chmod('a/b', 0); os.chflags('a', 2)\nwhile True: pass`, { ms: 300 });
+    expect((await one.run("import os\nprint(os.listdir('.'))")).printed).toBe("['.tmp']\n");
+    expect([lstatSync(join(at, 'mine.txt')).mode & 0o777, readdirSync(join(at, 'request')).filter((name) => name.startsWith('left-'))]).toEqual([0o400, []]);
+  });
+
+  it('makes no room for bytes that nobody asked for, or for more than such a message may have', async () => {
+    const one = await desk();
+    for (const [is, bytes] of [['pictures', 4], ['view', 20_000_001], ['printed', 4]] as const) expect((await one.run(`from cg import link\nimport time\nlink.here().pipe.tell({'is': '${is}', 'bytes': [${bytes}]})\ntime.sleep(2)`)).why).toContain('sizes that cannot be');
+  });
+
   it('keeps names from cell to cell, and an error tells its line and costs nothing of them', async () => {
     const one = await desk();
     await one.run('n = 20');
@@ -198,6 +244,15 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
   it('stops a cell over its memory', async () => {
     const one = await desk();
     expect((await one.run('import time\nmuch = np.ones(60_000_000)\ntime.sleep(20)', { mb: 300 })).stopped).toBe('memory');
+  });
+
+  it('watches the memory between two cells, too', async () => {
+    const one = await desk();
+    await one.run("import os, threading, time\nopen('pid', 'w').write(str(os.getpid()))\ndef eat():\n    global much\n    time.sleep(0.3); much = np.ones(60_000_000); time.sleep(60)\nif not os.path.exists('../again'): threading.Thread(target=eat).start()", { mb: 300 });
+    const pid = Number(readFileSync(join(at, 'request/work/pid'), 'utf8'));
+    writeFileSync(join(at, 'request/again'), '');
+    await vi.waitFor(() => { expect(isThere(pid)).toBe(false); }, { timeout: 4000 });
+    expect((await one.run('print(1)')).again?.cells).toEqual([1]);
   });
 
   it('gives a cut-out as the picture that programs take it for, and what is worked out from it as an ordinary array', async () => {
