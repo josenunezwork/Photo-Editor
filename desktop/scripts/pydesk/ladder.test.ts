@@ -27,18 +27,20 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
   });
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
-  type Answer = string | Error;
+  type Answer = string | Error | ((signal: AbortSignal) => Promise<string>);
   interface Told { readonly by: Rung; readonly question: Question }
+  /** The look had to search for it. */
+  const LIGHTLY = seen({ q: 'first', see: 'A thin rim.', grade: 'small' }), EMPTY = block("img = cg.open('cup.png').copy()\nimg[:, :, :3] = 200\ncg.finish(img, 'Red.')");
   const PROGRAMS: Readonly<Record<Rung, Answer>> = { haiku: block(paints(90)), sonnet: block(paints(60)), opus: block(paints(30)) };
-  const climb = async ({ looks = () => FINE, lost = {}, programs = {}, crash, ...more }: { readonly programs?: Partial<Record<Rung, Answer>>; readonly crash?: string; readonly looks?: (picturesOf: Rung) => Answer; readonly lost?: Partial<Record<Rung | 'eye', string>> } & Partial<Pick<LadderAsk, 'looker' | 'start'>>) => {
+  const climb = async ({ looks = () => FINE, lost = {}, programs = {}, crash, ...more }: { readonly programs?: Partial<Record<Rung, Answer>>; readonly crash?: string; readonly looks?: (picturesOf: Rung) => Answer; readonly lost?: Partial<Record<Rung | 'eye', string>> } & Partial<Pick<LadderAsk, 'looker' | 'signal' | 'start'>>) => {
     const asked: Told[] = [], folder = mkdtempSync(join(home, 'request-')), counts = { cuts: 0, closed: 0 };
     let writing: Rung = 'haiku';
     const tools: DeskTools = { name: 'counting', close: () => { counts.closed += 1; }, find: () => Promise.resolve({ value: { things: [] }, masks: [] }), cutout: ({ height, width }) => { counts.cuts += 1; return Promise.resolve({ value: { box: [0, 0, width / 2, height], sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width < width / 2 && p < width * (height - 2) ? 255 : 0))] }); } };
-    const say = (by: Rung, question: Question, answer: Answer): Promise<{ text: string; usd: number }> => { asked.push({ by, question }); return typeof answer === 'string' ? Promise.resolve({ text: answer, usd: by === 'haiku' ? 0.01 : 0 }) : Promise.reject(answer); };
+    const say = async (by: Rung, question: Question, given: Answer, signal: AbortSignal): Promise<{ text: string; usd: number }> => { asked.push({ by, question }); const answer = typeof given === 'function' ? await given(signal) : given; return typeof answer === 'string' ? Promise.resolve({ text: answer, usd: by === 'haiku' ? 0.01 : 0 }) : Promise.reject(answer); };
     const { end, folder: at, ladder } = await climbLadder({
       wish: 'A warmer left half', photos: [join(home, 'cup.png')], folder, tools, signal: new AbortController().signal, looker: 'sonnet', start: easy('easy'), ...more,
-      writerOf: (model) => { writing = model; return { lost: () => lost[model] ?? null, ask: (question) => say(model, question, question.about === 'crash' ? crash ?? '' : { ...PROGRAMS, ...programs }[model]) }; },
-      lookerOf: (model) => ({ lost: () => lost.eye ?? null, ask: (question) => say(model, question, looks(writing)) }),
+      writerOf: (model) => { writing = model; return { lost: () => lost[model] ?? null, ask: (question, signal) => say(model, question, question.about === 'crash' ? crash ?? '' : { ...PROGRAMS, ...programs }[model], signal) }; },
+      lookerOf: (model) => ({ lost: () => lost.eye ?? null, ask: (question, signal) => say(model, question, looks(writing), signal) }),
     });
     expect(JSON.parse(readFileSync(join(folder, 'ladder.json'), 'utf8')) as LadderRecord).toEqual(ladder);
     expect(counts.closed).toBe(1);
@@ -53,7 +55,7 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
     expect([end.end, ups, ladder.from]).toEqual(['done', [['haiku', 'in doubt', ['look']], ['sonnet', 'done', null]], 'sonnet']);
     const told = first('sonnet');
     expect(told).toContain('img[mask > 0.5, 1:3] = 90');
-    expect(told).toMatch(/What it made:\nResult 1, all of it:\n\[\/1-haiku\/eye\/views\/[^\]]+\.jpg\]/u);
+    expect(told).toMatch(/What Haiku made:\nResult 1, all of it:\n\[\/1-haiku\/eye\/views\/[^\]]+\.jpg\]/u);
     expect(told).toContain('The red is pale. (at (10, 20, 40, 60) of the result)');
     expect(told).toContain('The wish:\nA warmer left half');
     // One for the facts of the photo and one for the first program: the second one has them out of the store.
@@ -67,12 +69,12 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
     const mended = await climb({ programs: { haiku: block('missing') }, crash: block(paints(90)) });
     expect(mended.ups).toEqual([['haiku', 'done', null]]);
     const why = async (given: Parameters<typeof climb>[0]): Promise<unknown> => (await climb(given)).ups;
-    const [code, unasked, refusal, nothing, cut] = await Promise.all([
+    const [code, unasked, small, nothing, cut] = await Promise.all([
       why({ programs: { haiku: block("cg.finish(cg.open('cup.png'))") } }), why({ looks: (of) => (of === 'haiku' ? seen({ unasked: true }) : FINE) }),
-      why({ programs: { haiku: block("cg.ask('Which red?')") } }), why({ programs: { haiku: 'I cannot.' } }), why({ programs: { haiku: new NoAnswer('cut off') } }),
+      why({ looks: (of) => (of === 'haiku' ? LIGHTLY : FINE) }), why({ programs: { haiku: 'I cannot.' } }), why({ programs: { haiku: new NoAnswer('cut off') } }),
     ]);
     const then = (...first: unknown[]): unknown => [['haiku', ...first], ['sonnet', 'done', null]];
-    expect([code, unasked, refusal, nothing, cut]).toEqual([then('in doubt', ['code']), then('in doubt', ['unasked']), then('refused', ['refusal']), then('refused', ['nothing']), then('refused', ['nothing'])]);
+    expect([code, unasked, small, nothing, cut]).toEqual([then('in doubt', ['code']), then('in doubt', ['unasked']), then('in doubt', ['small']), then('refused', ['nothing']), then('refused', ['nothing'])]);
   });
 
   it('has the top redo its own work, and hands over what there is where the top makes nothing', async () => {
@@ -80,6 +82,55 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
     expect([all.ups, all.end.end, all.ladder.from, all.ladder.steps.map(({ redos }) => redos > 0)]).toEqual([[['haiku', 'in doubt', ['look']], ['sonnet', 'in doubt', ['look']], ['opus', 'in doubt', null]], 'in doubt', 'opus', [false, false, false]]);
     const none = await climb({ looks: () => seen({}), programs: { opus: 'I cannot.' } });
     expect([none.end.end, none.ladder.from, none.at.endsWith('2-sonnet'), none.end.doubts.at(-1)]).toEqual(['in doubt', 'sonnet', true, expect.stringMatching(/^Opus was asked after that and made nothing\./u)]);
+  });
+
+  it('hands over the best result of all steps with its doubt, and not the last one', async () => {
+    const { at, end, first, ladder, ups } = await climb({ looks: (of) => (of === 'haiku' ? LIGHTLY : FINE), programs: { sonnet: EMPTY, opus: 'I cannot.' } });
+    expect([ups.map(([model, , why]) => [model, why]), ladder.from, at.endsWith('1-haiku'), end.end]).toEqual([[['haiku', ['small']], ['sonnet', ['code']], ['opus', null]], 'haiku', true, 'in doubt']);
+    expect(end.doubts).toEqual(['A thin rim.', expect.stringMatching(/^Sonnet was asked after that, and its result was worse: .*empty/u), expect.stringMatching(/^Opus was asked after that and made nothing\./u)]);
+    // The top was given both: the best there was, and the last that was tried.
+    expect(first('opus')).toMatch(/1:3\] = 90[^]*What Haiku made:[^]*A thin rim\.[^]*:3\] = 200[^]*What Sonnet made:/u);
+    const top = await climb({ looks: (of) => (of === 'opus' ? FINE : seen({})), programs: { opus: EMPTY } });
+    expect([top.ladder.from, top.end.end]).toEqual(['sonnet', 'in doubt']);
+  });
+
+  it('does not go to the top for a light doubt, and tells it', async () => {
+    for (const [look, why] of [[LIGHTLY, 'A thin rim.'], [seen({ unasked: true }), 'The red is pale.']] as const) {
+      const { end, ladder } = await climb({ looks: () => look });
+      expect([ladder.steps.map(({ model }) => model), ladder.from, end.end, end.doubts]).toEqual([['haiku', 'sonnet'], 'sonnet', 'in doubt', [why]]);
+    }
+  });
+
+  it('gives the top all there is from below where the step between made nothing', async () => {
+    const [none, cut, crash] = await Promise.all([{ programs: { sonnet: 'I cannot.' } }, { programs: { sonnet: new NoAnswer('cut off') } }, { programs: { sonnet: block('missing') }, crash: block('missing_too') }].map((more) => climb({ ...more, looks: (of) => (of === 'haiku' ? seen({}) : FINE) })));
+    for (const { first, ladder } of [none!, cut!, crash!]) {
+      expect(first('opus')).toMatch(/1:3\] = 90[^]*What Haiku made:\nResult 1, all of it:\n\[\/1-haiku\/eye\/views\/[^\]]+\.jpg\][^]*The red is pale\. \(at \(10, 20, 40, 60\) of the result\)[^]*Sonnet/u);
+      expect([ladder.steps.length, ladder.from]).toEqual([3, 'opus']);
+    }
+    expect(crash!.first('opus')).toMatch(/missing_too[^]*name 'missing_too' is not defined/u);
+  });
+
+  it('takes a question to the person, once, and to no other model', async () => {
+    const ASKS = block("cg.ask('Which red?')"), first = await climb({ programs: { haiku: ASKS, sonnet: ASKS, opus: ASKS } });
+    expect([first.ups, first.end.question, first.ladder.steps[0]!.question, first.asked.length]).toEqual([[['haiku', 'refused', null]], 'Which red?', 'Which red?', 1]);
+    const later = await climb({ looks: () => seen({}), programs: { sonnet: ASKS } });
+    expect([later.ups.length, later.ladder.from, later.end.end, later.end.question, later.end.doubts.at(-1)]).toEqual([2, 'haiku', 'in doubt', null, 'Sonnet was asked after that, and it asks: Which red?']);
+  });
+
+  it('hands over what there is when the time is over, and writes down the step that was cut off', async () => {
+    const time = new AbortController(), stop = new AbortController(), hangs = (end: () => void) => (signal: AbortSignal): Promise<string> => new Promise((_, no) => { signal.addEventListener('abort', () => { no(signal.reason as Error); }); setTimeout(end, 50); });
+    const late = await climb({ looks: () => seen({}), signal: AbortSignal.any([stop.signal, time.signal]), programs: { sonnet: hangs(() => { time.abort(new DOMException('over', 'TimeoutError')); }) } });
+    expect([late.ups, late.ladder.from, late.ladder.end, late.end.files.length, late.end.doubts]).toEqual([[['haiku', 'in doubt', ['look']], ['sonnet', 'broke off', null]], 'haiku', 'in doubt', 1, ['The red is pale.', 'Sonnet was asked after that. The time was over before it had ended.']]);
+    expect(late.ladder.steps[1]!.seconds).toBeGreaterThan(0);
+    // The person's own Stop ends all.
+    await expect(climb({ looks: () => seen({}), signal: stop.signal, programs: { sonnet: hangs(() => { stop.abort(new Error('Stopped.')); }) } })).rejects.toThrow('Stopped.');
+  });
+
+  it('closes its tools where it is stopped while it still asks whether the wish is hard', async () => {
+    let closed = 0;
+    const gone = (): never => { throw new Error('A model was asked.'); };
+    await expect(climbLadder({ wish: 'A warmer left half', photos: [join(home, 'cup.png')], folder: mkdtempSync(join(home, 'request-')), tools: { name: 'none', close: () => { closed += 1; }, find: gone, cutout: gone }, signal: new AbortController().signal, looker: 'sonnet', start: Promise.reject(new Error('Stopped.')), writerOf: gone, lookerOf: gone })).rejects.toThrow('Stopped.');
+    expect(closed).toBe(1);
   });
 
   it('begins a hard wish at the top, and any wish where it was told to', async () => {
