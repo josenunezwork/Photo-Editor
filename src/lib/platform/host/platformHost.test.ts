@@ -10,6 +10,7 @@ import {
   DESKTOP_MAX_FILES,
   DESKTOP_MAX_PATH_LENGTH,
   DESKTOP_MAX_TRANSFER_BYTES,
+  isDeskRow,
   isGrantId,
   isSafeFileName,
   isSafeRelativePath,
@@ -719,8 +720,8 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
   },
   'programBox.end': { good: { box: 1 }, badRequests: [{ frame: BYTES }, { box: 4 }, { box: null }], goodReply: null, badReplies: [{}] },
   'desk.status': {
-    good: {}, badRequests: [{ id: GRANT }], goodReply: { lacks: null, jobs: [{ id: GRANT, is: 'wish', state: 'working', rows: 4 }] },
-    badReplies: [null, { lacks: 'money', jobs: [] }, { lacks: null, jobs: [{ id: GRANT, is: 'wish', state: 'working', rows: 4, folder: '/Users/dev/run' }] }, { lacks: null, jobs: [{ id: 'run', is: 'wish', state: 'working', rows: 4 }] }],
+    good: {}, badRequests: [{ id: GRANT }], goodReply: { lacks: null, jobs: [{ id: GRANT, is: 'wish', state: 'working', rows: 4 }], over: [{ id: GRANT, is: 'folder', rows: 9, at: 1 }] },
+    badReplies: [null, { lacks: null, jobs: [], over: [{ id: GRANT, is: 'wish' }] }, { lacks: null, jobs: [], over: new Array(21).fill({ id: GRANT, is: 'wish', rows: 1, at: 1 }) }, { lacks: 'money', jobs: [] }, { lacks: null, jobs: [{ id: GRANT, is: 'wish', state: 'working', rows: 4, folder: '/Users/dev/run' }] }, { lacks: null, jobs: [{ id: 'run', is: 'wish', state: 'working', rows: 4 }] }],
   },
   'desk.start': {
     good: { job: { is: 'wish', id: GRANT, wish: 'A white ground', photos: ['cup.jpg'], texts: ['prices.csv'], way: 'key', mostUsd: 0.6 } },
@@ -742,7 +743,7 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
   'desk.rows': {
     good: { id: GRANT, from: 0, waitMs: 30_000 }, badRequests: [{ id: GRANT }, { id: GRANT, from: -1 }, { id: GRANT, from: 0, waitMs: 30_001 }, { id: GRANT, from: 0, waitMs: 0 }, { id: GRANT, from: 0, waitMs: undefined }],
     goodReply: { rows: [{ is: 'spent', at: 1, way: 'plan', usd: 0, answers: 2 }, { is: 'of-a-later-version', more: [1] }], next: 2, isOver: false },
-    badReplies: [{ rows: [], next: 0 }, { rows: [{ is: 'spent', at: 1 }], next: 1, isOver: false }, { rows: [{ is: 'of-a-later-version', when: new Date(0) }], next: 1, isOver: false }, { rows: [7], next: 1, isOver: false }],
+    badReplies: [{ rows: [], next: 0 }, { rows: 'none', next: 0, isOver: false }, { rows: new Array(1001).fill({ is: 'spent' }), next: 1001, isOver: false }],
   },
   'desk.give': {
     good: { id: GRANT, name: 'cup.jpg', width: 2, height: 1, pixels: new Uint8Array(8) },
@@ -753,18 +754,33 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
     goodReply: null, badReplies: [{ path: '/tmp/cup.jpg' }],
   },
   'desk.take': {
-    good: { id: GRANT, file: 'tries/try-1/cup.png' }, badRequests: [{ id: GRANT }, { id: GRANT, file: '../record.json' }, { id: GRANT, file: '/etc/passwd' }, { id: GRANT, file: 'views\\1.jpg' }],
+    good: { id: GRANT, file: 'tries/try-1/cup.png' }, badRequests: [{ id: GRANT }, { id: GRANT, file: '../record.json' }, { id: GRANT, file: '/etc/passwd' }, { id: GRANT, file: 'views/../../1.jpg' }, { id: GRANT, file: 'views//1.jpg' }, { id: GRANT, file: 'a\0.png' }],
     goodReply: { width: 1, height: 2, pixels: new Uint8Array(8) }, badReplies: [null, { bytes: new Uint8Array(0) }, { width: 1, height: 2, pixels: new Uint8Array(4) }, { bytes: BYTES, path: '/tmp/a.png' }],
   },
 };
 
 describe('channel parsers', () => {
+  it('a name that a program can save under is taken by a row, by give, by start and by take alike', () => {
+    for (const name of ['Sale: red.png', 'a\\b.png', 'cup .png', 'CON.png', 'été 1:2', `${'x'.repeat(147)}.png`]) {
+      const row = { is: 'view', at: 1, of: 'view', file: `views/${name}`, width: 1, height: 1, stage: null, name: null, place: null, scale: null };
+      expect([isDeskRow(row), parseRequest('desk.take', { id: GRANT, file: row.file }).ok, parseRequest('desk.give', { id: GRANT, name, words: BYTES }).ok, parseRequest('desk.start', { job: { is: 'program', id: GRANT, program: 'x', photos: [name] } }).ok], name).toEqual([true, true, true, true]);
+    }
+  });
+
+  it('a row that is odd, or none at all, does not cost the others of the reply', () => {
+    const odd = { is: 'ended', end: 'halved', engine: 'a later one' }, spent = { is: 'spent', at: 1, way: 'plan', usd: 0, answers: 2 };
+    expect(parseResponse('desk.rows', { ok: true, value: { rows: [odd, 7, { is: 'later', when: new Date(0) }, spent], next: 4, isOver: true } })).toEqual({ ok: true, value: { rows: [odd, { is: 'unread' }, { is: 'unread' }, spent], next: 4, isOver: true } });
+  });
+
   it('the desk takes a program, a folder by its grant, one fed from the page, and a file of words', () => {
     for (const job of [
       { is: 'program', id: GRANT, program: 'cg.finish(1)', photos: ['cup.jpg'] }, { is: 'folder', id: GRANT, program: 'cg.finish(1)', grantId: GRANT },
       { is: 'folder', id: GRANT, program: 'cg.finish(1)', grantId: GRANT, photos: ['sub/cup.jpg'] }, { is: 'folder', id: GRANT, program: 'cg.finish(1)', photos: ['cup.jpg'] },
     ] as const) expect(parseRequest('desk.start', { job })).toEqual({ ok: true, value: { job } });
     expect(parseRequest('desk.give', { id: GRANT, name: 'prices.csv', words: BYTES }).ok).toBe(true);
+    // A plan costs nothing; a key does.
+    const wish = { is: 'wish', id: GRANT, wish: 'A white ground', photos: ['Sale: red.png'] } as const;
+    expect([parseRequest('desk.start', { job: { ...wish, way: 'plan', mostUsd: 0 } }).ok, parseRequest('desk.start', { job: { ...wish, way: 'key', mostUsd: 0 } }).ok]).toEqual([true, false]);
     expect(parseResponse('desk.take', { ok: true, value: { bytes: BYTES } }).ok).toBe(true);
   });
 

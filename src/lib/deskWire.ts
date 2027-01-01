@@ -3,14 +3,14 @@
  * job tells: plain values only, one line of JSON each. Files are named as they lie in the job's own folder, never by a path of the Mac.
  * `desktop/` reaches this through the bridge contract (`desktop/scripts/pydesk/deskRows.ts`).
  */
-import { isAskWay, type AskWay } from '@/lib/automation/askWay/askWay';
+import type { AskWay } from '@/lib/automation/askWay/askWay';
 
 /** Goes up when a kind that is there changes its meaning. A new kind, or one more field, does not raise it. */
 export const DESK_ROWS_VERSION = 1;
 
 interface DeskJobBase { /** 32 hex characters, made by whoever asks: pictures are handed in under it before the job starts. */ readonly id: string }
 interface DeskJobFiles { /** By the names they were handed in under. */ readonly photos: readonly string[]; /** Files of words, such as a price list. */ readonly texts?: readonly string[] }
-/** A model writes the program. `way` and `mostUsd` are what the person agreed to: another way, or more, is not taken. */
+/** A model writes the program. `way` and `mostUsd` are what the person agreed to: another way, or more, is not taken. On a plan `mostUsd` may be 0. */
 export interface DeskWishJob extends DeskJobBase, DeskJobFiles { readonly is: 'wish'; readonly wish: string; readonly way: AskWay; readonly mostUsd: number }
 /** A program that is there already; no model is asked. */
 export interface DeskProgramJob extends DeskJobBase, DeskJobFiles { readonly is: 'program'; readonly program: string }
@@ -21,85 +21,105 @@ export type DeskFolderJob = DeskJobBase & { readonly is: 'folder'; readonly prog
 export type DeskJob = DeskWishJob | DeskProgramJob | DeskFolderJob;
 export const DESK_JOBS = ['wish', 'program', 'folder'] as const satisfies readonly DeskJob['is'][];
 
+/** One of these, or what a later version says there: that is kept, and whoever shows a row says what it knows of it. */
+export type OrLater<T extends string> = T | (string & Record<never, never>);
+
+/**
+ * The name of a file in a job's folder, such as `tries/try-1/cup.png`: it begins at that folder and does not climb out of it. All else that a Mac takes in a name
+ * is taken here, for a program saves under names of its own: `Sale: red.png`, and a backslash, too.
+ */
+export const isDeskFileName = (value: unknown): value is string => typeof value === 'string' && value.length <= 1024 && !value.includes('\0') && value.split('/').every(part => part.length > 0 && part.length <= 255 && part !== '.' && part !== '..');
+
 /** x0, y0, x1, y1 in the picture's own pixels. */
 export type DeskPlace = readonly [number, number, number, number];
-/** `file` is what `desk.take` takes; `name` is what the person calls it. No size where it is no picture. */
+/** `file` is what `desk.take` takes; `name` is what it is called in the person's folder, held to the same rule. No size where it is no picture. */
 export interface DeskFile { readonly file: string; readonly name: string; readonly width: number | null; readonly height: number | null; /** Nobody looked at it. */ readonly isUnseen?: true }
 
 /** `run`: a stage of the program runs. `mend`: it stopped and is written again. `goOn`: it stopped to see something and is written on. `redo`: a stage of a finished try is done again. `wait`: the Mac is short of memory. */
 export const DESK_STEPS = ['write', 'run', 'mend', 'goOn', 'measure', 'look', 'redo', 'wait'] as const;
 /** `aside`: the share of a folder's photos that may be set aside. */
 export const DESK_LIMITS = ['run-ms', 'cell-ms', 'cell-mb', 'looks', 'crashes', 'redos', 'usd', 'aside'] as const;
-export type DeskStep = (typeof DESK_STEPS)[number];
-export type DeskLimit = (typeof DESK_LIMITS)[number];
+export type DeskStep = OrLater<(typeof DESK_STEPS)[number]>;
+export type DeskLimit = OrLater<(typeof DESK_LIMITS)[number]>;
+/** What made a result. `model`: the one that wrote the program, null where none did. `tools`: every one that answered. */
+export interface DeskMadeBy { readonly engine: OrLater<'python' | 'kit'>; readonly model: string | null; readonly tools: readonly string[] }
 
+/** Whose words a field holds stands in `FIELDS`, and `othersWordsIn` tells it: only `says`, and what the desk itself asks, is the app's own. */
 interface RowBase { /** Milliseconds since 1970. */ readonly at: number; /** In a folder's job: the photo that it is about. */ readonly photo?: string }
 /** The first row. It comes once more, with `isAgain`, where a job goes on after the app or the Mac went down. */
-export interface DeskStartedRow extends RowBase { readonly is: 'started'; readonly version: number; readonly job: string; readonly does: DeskJob['is']; readonly wish: string | null; readonly photos: number; readonly isAgain?: true }
-/** `says` is ours. `title` and `why` may hold words of the program or its writer. Stages count from 0. */
+export interface DeskStartedRow extends RowBase { readonly is: 'started'; readonly version: number; readonly job: string; readonly does: OrLater<DeskJob['is']>; readonly wish: string | null; readonly photos: number; readonly isAgain?: true }
+/** Stages count from 0. */
 export interface DeskStepRow extends RowBase { readonly is: 'step'; readonly does: DeskStep; readonly says: string; readonly stage: number | null; readonly of: number | null; readonly title: string | null; readonly why: string | null }
 /** Told when a call begins and, under the same `call`, when it is over. `kept`: an earlier answer served. `by`: what answered, where the tool has several. */
-export interface DeskToolRow extends RowBase { readonly is: 'tool'; readonly call: number; readonly tool: string; readonly says: string; readonly went: 'begun' | 'done' | 'kept' | 'failed'; readonly ms: number | null; readonly by: string | null }
+export interface DeskToolRow extends RowBase { readonly is: 'tool'; readonly call: number; readonly tool: string; readonly says: string; readonly went: OrLater<'begun' | 'done' | 'kept' | 'failed'>; readonly ms: number | null; readonly by: string | null }
 /** `view`: the program put it up. `stage`: the last picture that a stage left. */
-export interface DeskViewRow extends RowBase { readonly is: 'view'; readonly of: 'view' | 'stage'; readonly file: string; readonly width: number; readonly height: number; readonly stage: number | null; readonly name: string | null; readonly place: DeskPlace | null; readonly scale: number | null }
-/** Told when it is `made`, and a redone one again when it is known whether it is better. `note` is the program's. Tries count from 1. */
-export interface DeskTryRow extends RowBase { readonly is: 'try'; readonly try: number; readonly went: 'made' | 'kept' | 'dropped'; readonly files: readonly DeskFile[]; readonly note: string; readonly why: string | null }
+export interface DeskViewRow extends RowBase { readonly is: 'view'; readonly of: OrLater<'view' | 'stage'>; readonly file: string; readonly width: number; readonly height: number; readonly stage: number | null; readonly name: string | null; readonly place: DeskPlace | null; readonly scale: number | null }
+/** Told when it is `made`, and a redone one again when it is known whether it is better. What made it stands on it, so that it is known also where no row comes after it. Tries count from 1. */
+export interface DeskTryRow extends RowBase, Partial<DeskMadeBy> { readonly is: 'try'; readonly try: number; readonly went: OrLater<'made' | 'kept' | 'dropped'>; readonly files: readonly DeskFile[]; readonly note: string; readonly why: string | null }
 /** `code` measured it, a `look` may be wrong, `nobody`: it was not looked at. */
 export interface DeskDoubtRow extends RowBase {
-  readonly is: 'doubt'; readonly by: 'code' | 'look' | 'nobody'; readonly why: string; readonly try: number | null; /** Of that try's files, from 0. */ readonly picture: number | null; readonly place: DeskPlace | null; readonly stage: number | null;
+  readonly is: 'doubt'; readonly by: OrLater<'code' | 'look' | 'nobody'>; readonly why: string; readonly try: number | null; /** Of that try's files, from 0. */ readonly picture: number | null; readonly place: DeskPlace | null; readonly stage: number | null;
   /** 2: the person would send it back. 1: small. */
-  readonly weight: 1 | 2 | null; /** A tool says it of its own work, and whether it is seen in the result is not known. */ readonly isUnsure?: true; /** Something changed that nobody asked for. */ readonly isUnasked?: true;
+  readonly weight: number | null; /** A tool says it of its own work, and whether it is seen in the result is not known. */ readonly isUnsure?: true; /** Something changed that nobody asked for. */ readonly isUnasked?: true;
 }
-/** Told when it is asked, and under the same `question` when it is answered. `first`: nobody was there, so the first choice was taken. */
-export interface DeskQuestionRow extends RowBase { readonly is: 'question'; readonly question: number; readonly by: 'program' | 'writer'; readonly asks: string; readonly choices: readonly string[]; readonly answer: string | null; readonly answeredBy: 'person' | 'first' | null }
+/** Told when it is asked, and under the same `question` when it is answered. `first`: nobody was there, so the first choice was taken. `desk`: our own code asks, such as whether a folder goes on. */
+export interface DeskQuestionRow extends RowBase { readonly is: 'question'; readonly question: number; readonly by: OrLater<'program' | 'writer' | 'desk'>; readonly asks: string; readonly choices: readonly string[]; readonly answer: string | null; readonly answeredBy: OrLater<'person' | 'first'> | null }
 /** All so far, not what was added. */
-export interface DeskSpentRow extends RowBase { readonly is: 'spent'; readonly way: AskWay; readonly usd: number; readonly answers: number }
+export interface DeskSpentRow extends RowBase { readonly is: 'spent'; readonly way: OrLater<AskWay>; readonly usd: number; readonly answers: number }
 export interface DeskLimitRow extends RowBase { readonly is: 'limit'; readonly limit: DeskLimit; readonly value: number; readonly says: string }
-export interface DeskPhotoRow extends RowBase { readonly is: 'photo'; readonly photo: string; readonly went: 'done' | 'aside'; /** Why it was set aside. */ readonly why: string | null; readonly files: readonly DeskFile[] }
+export interface DeskPhotoRow extends RowBase { readonly is: 'photo'; readonly photo: string; readonly went: OrLater<'done' | 'aside'>; /** Why it was set aside. */ readonly why: string | null; readonly files: readonly DeskFile[] }
 /** One of the two last rows: it ended early, and what was made stays. */
-export interface DeskStoppedRow extends RowBase { readonly is: 'stopped'; readonly by: 'person' | 'limit' | 'trouble'; readonly why: string | null }
-/** The other: it came to its end. `tools`: every one that answered. `note` is the program's, or says why nothing was made. */
-export interface DeskEndedRow extends RowBase {
-  readonly is: 'ended'; readonly end: 'done' | 'in doubt' | 'refused'; readonly engine: 'python' | 'kit'; readonly model: string | null; readonly tools: readonly string[];
+export interface DeskStoppedRow extends RowBase, Partial<DeskMadeBy> { readonly is: 'stopped'; readonly by: OrLater<'person' | 'limit' | 'trouble'>; readonly why: string | null }
+/** The other: it came to its end. `note` is the program's, or says why nothing was made. `files` is empty for a folder's job: each photo's own row names them. */
+export interface DeskEndedRow extends RowBase, DeskMadeBy {
+  readonly is: 'ended'; readonly end: OrLater<'done' | 'in doubt' | 'refused'>;
   readonly files: readonly DeskFile[]; readonly note: string; readonly stages: number; readonly redos: number; readonly answers: number; readonly usd: number; readonly seconds: number;
 }
 export type DeskRow = DeskStartedRow | DeskStepRow | DeskToolRow | DeskViewRow | DeskTryRow | DeskDoubtRow | DeskQuestionRow | DeskSpentRow | DeskLimitRow | DeskPhotoRow | DeskStoppedRow | DeskEndedRow;
-/** A kind that this version does not know. It is kept and passed on as it is. */
+/** A kind that this version does not know, or one it knows with other fields. It is kept and passed on as it is. */
 export interface OtherDeskRow { readonly is: string; readonly [field: string]: unknown }
 export type AnyDeskRow = DeskRow | OtherDeskRow;
 
 type Check = (value: unknown) => boolean;
-const text: Check = value => typeof value === 'string';
+/** `app`: our own sentence, shown as it is. `code`: a name to look up, and not to show. `others`: words of a program, a model or a person, shown as theirs or not at all. */
+type WordCheck = Check & { readonly words: 'app' | 'code' | 'others' };
+const wordsOf = (words: WordCheck['words'], check: Check = value => typeof value === 'string'): WordCheck => Object.assign((value: unknown) => check(value), { words });
+const says = wordsOf('app'), theirs = wordsOf('others'), code = wordsOf('code', value => typeof value === 'string' && value !== ''), fileName = wordsOf('code', isDeskFileName);
 const amount: Check = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const count: Check = value => Number.isSafeInteger(value) && (value as number) >= 0;
 const yes: Check = value => value === true;
-const oneOf = (...all: readonly unknown[]): Check => value => all.includes(value);
-const orNull = (check: Check): Check => value => value === null || check(value);
-const orNone = (check: Check): Check => value => value === undefined || check(value);
-const listOf = (check: Check): Check => value => Array.isArray(value) && value.every(check);
+/** The same words, asked otherwise. */
+const asked = <C extends Check>(check: C, otherwise: Check): C => Object.assign((value: unknown) => otherwise(value), 'words' in check ? { words: check.words } : {}) as Check as C;
+const orNull = <C extends Check>(check: C): C => asked(check, value => value === null || check(value));
+const orNone = <C extends Check>(check: C): C => asked(check, value => value === undefined || check(value));
+const listOf = <C extends Check>(check: C): C => asked(check, value => Array.isArray(value) && value.every(check));
 const place: Check = value => Array.isArray(value) && value.length === 4 && value.every(Number.isSafeInteger);
 const fits = (checks: Readonly<Record<string, Check>>, value: object): boolean => Object.entries(checks).every(([field, check]) => check((value as Readonly<Record<string, unknown>>)[field]));
-const FILE = { file: text, name: text, width: orNull(count), height: orNull(count), isUnseen: orNone(yes) } satisfies { readonly [F in keyof Required<DeskFile>]: Check };
-const files = listOf(value => typeof value === 'object' && value !== null && fits(FILE, value));
+const FILE = { file: isDeskFileName, name: isDeskFileName, width: orNull(count), height: orNull(count), isUnseen: orNone(yes) } satisfies { readonly [F in keyof Required<DeskFile>]: Check };
+const files = listOf(wordsOf('others', value => typeof value === 'object' && value !== null && fits(FILE, value)));
+const MADE_BY = { engine: code, model: orNull(code), tools: listOf(code) }, MAYBE_MADE_BY = { engine: orNone(MADE_BY.engine), model: orNone(MADE_BY.model), tools: orNone(MADE_BY.tools) };
 
-const FIELDS: { readonly [K in DeskRow['is']]: { readonly [F in Exclude<keyof Extract<DeskRow, { is: K }>, 'is' | 'at' | (K extends 'photo' ? never : 'photo')>]-?: Check } } = {
-  started: { version: count, job: text, does: oneOf(...DESK_JOBS), wish: orNull(text), photos: count, isAgain: orNone(yes) },
-  step: { does: oneOf(...DESK_STEPS), says: text, stage: orNull(count), of: orNull(count), title: orNull(text), why: orNull(text) },
-  tool: { call: count, tool: text, says: text, went: oneOf('begun', 'done', 'kept', 'failed'), ms: orNull(amount), by: orNull(text) },
-  view: { of: oneOf('view', 'stage'), file: text, width: count, height: count, stage: orNull(count), name: orNull(text), place: orNull(place), scale: orNull(amount) },
-  try: { try: count, went: oneOf('made', 'kept', 'dropped'), files, note: text, why: orNull(text) },
-  doubt: { by: oneOf('code', 'look', 'nobody'), why: text, try: orNull(count), picture: orNull(count), place: orNull(place), stage: orNull(count), weight: oneOf(1, 2, null), isUnsure: orNone(yes), isUnasked: orNone(yes) },
-  question: { question: count, by: oneOf('program', 'writer'), asks: text, choices: listOf(text), answer: orNull(text), answeredBy: oneOf('person', 'first', null) },
-  spent: { way: isAskWay, usd: amount, answers: count },
-  limit: { limit: oneOf(...DESK_LIMITS), value: amount, says: text },
-  photo: { photo: text, went: oneOf('done', 'aside'), why: orNull(text), files },
-  stopped: { by: oneOf('person', 'limit', 'trouble'), why: orNull(text) },
-  ended: { end: oneOf('done', 'in doubt', 'refused'), engine: oneOf('python', 'kit'), model: orNull(text), tools: listOf(text), files, note: text, stages: count, redos: count, answers: count, usd: amount, seconds: amount },
+/** A field that holds words has to say whose they are, or this does not compile. */
+type CheckOf<V> = [NonNullable<V>] extends [string | readonly string[]] ? WordCheck : Check;
+type FieldsOf<Row> = { readonly [F in Exclude<keyof Row, 'is' | 'at' | (Row extends DeskPhotoRow ? never : 'photo')>]-?: CheckOf<Row[F]> };
+const FIELDS: { readonly [K in DeskRow['is']]: FieldsOf<Extract<DeskRow, { is: K }>> } = {
+  started: { version: count, job: code, does: code, wish: orNull(theirs), photos: count, isAgain: orNone(yes) },
+  step: { does: code, says, stage: orNull(count), of: orNull(count), title: orNull(theirs), why: orNull(theirs) },
+  tool: { call: count, tool: code, says, went: code, ms: orNull(amount), by: orNull(code) },
+  view: { of: code, file: fileName, width: count, height: count, stage: orNull(count), name: orNull(theirs), place: orNull(place), scale: orNull(amount) },
+  try: { try: count, went: code, files, note: theirs, why: orNull(theirs), ...MAYBE_MADE_BY },
+  doubt: { by: code, why: theirs, try: orNull(count), picture: orNull(count), place: orNull(place), stage: orNull(count), weight: orNull(count), isUnsure: orNone(yes), isUnasked: orNone(yes) },
+  question: { question: count, by: code, asks: theirs, choices: listOf(theirs), answer: orNull(theirs), answeredBy: orNull(code) },
+  spent: { way: code, usd: amount, answers: count },
+  limit: { limit: code, value: amount, says },
+  photo: { photo: wordsOf('others', isDeskFileName), went: code, why: orNull(theirs), files },
+  stopped: { by: code, why: orNull(theirs), ...MAYBE_MADE_BY },
+  ended: { end: code, ...MADE_BY, files, note: theirs, stages: count, redos: count, answers: count, usd: amount, seconds: amount },
 };
 export const DESK_ROW_KINDS = Object.freeze(Object.keys(FIELDS) as DeskRow['is'][]);
 
-/** Letters and values together, and how deep they lie. */
-const MOST_IN_ROW = 200_000, MOST_DEEP = 8;
+/** Letters and values together: a row that names 5,000 files (the most a linked folder lists), each under the longest name a Mac takes, twice. Nothing that we write comes near; it keeps one row from filling the window's memory. */
+const MOST_IN_ROW = 4_000_000, MOST_DEEP = 8;
 /** Comes back the same from JSON, and is not too large. */
 function isPlain(value: unknown): boolean {
   let left = MOST_IN_ROW;
@@ -117,14 +137,18 @@ function isPlain(value: unknown): boolean {
 }
 
 const isKnownKind = (is: string): is is DeskRow['is'] => Object.hasOwn(FIELDS, is);
-/** Whether a value read from a file or from the bridge is a row: of a kind known here with all its fields, or of any other kind. Fields it does not know stay on it. */
-export function isDeskRow(value: unknown): value is AnyDeskRow {
-  if (typeof value !== 'object' || value === null || Array.isArray(value) || !isPlain(value)) return false;
-  const { at, is, photo } = value as Readonly<Record<string, unknown>>;
-  if (typeof is !== 'string' || is === '') return false;
-  return !isKnownKind(is) || (amount(at) && orNone(text)(photo) && fits(FIELDS[is], value));
+const fieldsFit = (value: AnyDeskRow): boolean => isKnownKind(value.is) && amount(value.at) && (value.photo === undefined || isDeskFileName(value.photo)) && fits(FIELDS[value.is], value);
+/** For whoever reads, from a file or over the bridge: every row, also one of another version. Only what JSON does not give back, or what does not say its kind, is none. */
+export const isAnyDeskRow = (value: unknown): value is AnyDeskRow => typeof value === 'object' && value !== null && !Array.isArray(value) && typeof (value as OtherDeskRow).is === 'string' && (value as OtherDeskRow).is !== '' && isPlain(value);
+/** For whoever writes: a row of a kind known here has all its fields, each of its sort, and names no file outside the job's folder. */
+export const isDeskRow = (value: unknown): value is AnyDeskRow => isAnyDeskRow(value) && (!isKnownKind(value.is) || fieldsFit(value));
+/** A row with all the fields of its kind, or null. Its values may be of a later version: whoever shows it needs words for one it does not know. */
+export const knownDeskRow = (row: AnyDeskRow): DeskRow | null => (fieldsFit(row) ? row as DeskRow : null);
+/** The fields of a row whose words are not the app's: of a program, a model or a person. They are shown as theirs, or not at all. `files`: the names in it. */
+export function othersWordsIn(row: DeskRow): readonly string[] {
+  if (row.is === 'question' && row.by === 'desk') return ['answer'];
+  const fields = Object.entries<Check>(FIELDS[row.is]).flatMap(([field, check]) => ('words' in check && check.words === 'others' ? [field] : []));
+  return row.photo === undefined || fields.includes('photo') ? fields : [...fields, 'photo'];
 }
-/** A checked row as one of the kinds known here, or null. */
-export const knownDeskRow = (row: AnyDeskRow): DeskRow | null => (isKnownKind(row.is) ? row as DeskRow : null);
-/** Whether the job has come to an end, by the last of its rows: one that was cut off has no such row. */
+/** Whether the job has come to an end, by the kind of its last row, whatever else stands in that row. One that was cut off has no such row. */
 export const isDeskJobOver = (rows: readonly AnyDeskRow[]): boolean => ['ended', 'stopped'].includes(rows.at(-1)?.is ?? '');
