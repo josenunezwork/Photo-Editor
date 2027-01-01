@@ -8,7 +8,7 @@ import { runInNewContext } from 'node:vm';
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DESKTOP_CHANNELS, DESKTOP_EVENTS, DESKTOP_SECTIONS } from '../../src/lib/platform/host/desktopBridgeContract';
+import { DESKTOP_CHANNELS, DESKTOP_EVENTS, DESKTOP_MOST_DESK_PROGRAM_LENGTH, DESKTOP_SECTIONS } from '../../src/lib/platform/host/desktopBridgeContract';
 import { createAppMenu } from './appMenu';
 import {
   createEmitter,
@@ -708,6 +708,15 @@ describe('IPC router', () => {
     expect(isPayloadWithinCaps(['a', 'b', { name: 'c' }])).toBe(true);
     expect(isPayloadWithinCaps(new Array(10))).toBe(true);
     expect(isPayloadWithinCaps(Object.assign(['a'], { small: 'b' }))).toBe(true);
+  });
+
+  it('lets a folder’s job through with 5,000 photos under long names and the longest program, and no other channel gets that room', async () => {
+    const photos = Array.from({ length: 5000 }, (_, n) => `${n.toString().padStart(251, 'x')}.jpg`), job = { is: 'folder', id: GRANT, program: 'x'.repeat(DESKTOP_MOST_DESK_PROGRAM_LENGTH), photos };
+    // No section stands behind the desk here: it came as far as that.
+    expect(await route('desk.start', trusted, { job })).toEqual({ ok: false, code: 'unavailable' });
+    expect(await route('desk.start', trusted, { job: { ...job, photos: ['a.jpg'], program: 'x'.repeat(DESKTOP_MOST_DESK_PROGRAM_LENGTH + 1) } })).toEqual({ ok: false, code: 'bad-request' });
+    expect(await route('desk.start', trusted, { job, more: 'x'.repeat(2_000_000) })).toEqual({ ok: false, code: 'too-large' });
+    expect(await route('desk.stop', trusted, { id: GRANT, job })).toEqual({ ok: false, code: 'too-large' });
   });
 
   it('gives every slot, key and value a minimum cost, so no element type is free', async () => {

@@ -11,14 +11,14 @@
 // channels answer a person's click only: docs/adr/0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md.
 
 import { isAskWay, isKeyModel, KEY_TROUBLES, type AskWay, type KeyModel, type KeyTrouble } from '@/lib/automation/askWay/askWay';
-import { DESK_JOBS, isDeskRow, type AnyDeskRow, type DeskJob } from '@/lib/deskWire';
+import { DESK_JOBS, isAnyDeskRow, isDeskFileName, type AnyDeskRow, type DeskJob } from '@/lib/deskWire';
 import { MOST_PROGRAM_BOXES, PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
 // The desk's own words, for `desktop/`, which reaches `src/` only through this file.
-export { DESK_LIMITS, DESK_ROW_KINDS, DESK_ROWS_VERSION, DESK_STEPS, isDeskJobOver, isDeskRow, knownDeskRow } from '@/lib/deskWire';
+export { DESK_LIMITS, DESK_ROW_KINDS, DESK_ROWS_VERSION, DESK_STEPS, isAnyDeskRow, isDeskFileName, isDeskJobOver, isDeskRow, knownDeskRow, othersWordsIn } from '@/lib/deskWire';
 export type {
-  AnyDeskRow, DeskDoubtRow, DeskEndedRow, DeskFile, DeskFolderJob, DeskJob, DeskLimit, DeskLimitRow, DeskPhotoRow, DeskPlace, DeskProgramJob, DeskQuestionRow, DeskRow,
-  DeskSpentRow, DeskStartedRow, DeskStep, DeskStepRow, DeskStoppedRow, DeskToolRow, DeskTryRow, DeskViewRow, DeskWishJob, OtherDeskRow,
+  AnyDeskRow, DeskDoubtRow, DeskEndedRow, DeskFile, DeskFolderJob, DeskJob, DeskLimit, DeskLimitRow, DeskMadeBy, DeskPhotoRow, DeskPlace, DeskProgramJob, DeskQuestionRow, DeskRow,
+  DeskSpentRow, DeskStartedRow, DeskStep, DeskStepRow, DeskStoppedRow, DeskToolRow, DeskTryRow, DeskViewRow, DeskWishJob, OrLater, OtherDeskRow,
 } from '@/lib/deskWire';
 
 export const DESKTOP_APP_ORIGIN = 'gimpshop://app' as const;
@@ -30,6 +30,11 @@ export const DESKTOP_SECTIONS = Object.freeze([
 ] as const);
 export type DesktopSection = (typeof DESKTOP_SECTIONS)[number];
 
+/**
+ * Bytes of a request beside its pictures, as the router counts them, where 64 KB are too few. A folder's job names its photos once: this holds 5,000 of them (the
+ * most a linked folder lists), each under a name of 255 letters, with the longest program.
+ */
+export const DESKTOP_REQUEST_ROOM: { readonly [C in DesktopChannel]?: number } = Object.freeze({ 'desk.start': 4 * 1024 * 1024 });
 /** Largest single read or write that crosses the bridge. */
 export const DESKTOP_MAX_TRANSFER_BYTES = 512 * 1024 * 1024;
 /** Longest relative path, in UTF-16 code units. */
@@ -353,8 +358,10 @@ export const DESKTOP_DESK_LACKS = Object.freeze(['python', 'lock', 'damaged', 'h
 export type DesktopDeskLack = (typeof DESKTOP_DESK_LACKS)[number];
 /** `rows`: how many it has told so far. */
 export interface DesktopDeskJob { readonly id: string; readonly is: DeskJob['is']; readonly state: 'waiting' | 'working'; readonly rows: number }
-/** `jobs`: those that are not over, in their order. */
-export interface DesktopDeskStatus { readonly lacks: DesktopDeskLack | null; readonly jobs: readonly DesktopDeskJob[] }
+/** `at`: when its last row was written. */
+export interface DesktopDeskOver { readonly id: string; readonly is: DeskJob['is']; readonly rows: number; readonly at: number }
+/** `jobs`: those that are not over, in their order. `over`: the last that are, the newest first, for a window that was closed when they ended and holds no id. */
+export interface DesktopDeskStatus { readonly lacks: DesktopDeskLack | null; readonly jobs: readonly DesktopDeskJob[]; readonly over?: readonly DesktopDeskOver[] }
 /** Into a job that is named by its id, before it starts or while it runs: a picture as RGBA, 8 bit, sRGB and upright, or a file of words as it is. */
 export type DesktopDeskGive = { readonly id: string; readonly name: string } & (
   | { readonly width: number; readonly height: number; readonly pixels: Uint8Array }
@@ -363,13 +370,21 @@ export type DesktopDeskGive = { readonly id: string; readonly name: string } & (
 export type DesktopDeskTaken = { readonly width: number; readonly height: number; readonly pixels: Uint8Array } | { readonly bytes: Uint8Array };
 /** `next`: where to read on from. */
 export interface DesktopDeskRows { readonly rows: readonly AnyDeskRow[]; readonly next: number; readonly isOver: boolean }
+/** Some pages of a person's words; what is longer goes in as a file of words. */
 export const DESKTOP_MOST_DESK_WISH_LENGTH = 8000;
-/** In UTF-16 code units; the router lets 64 KB of structured payload through, and the names have to fit beside it. */
+/** In UTF-16 code units: nearly four times the longest program that a model has written so far. */
 export const DESKTOP_MOST_DESK_PROGRAM_LENGTH = 24_576;
+/** A sentence or a list, typed into one field. */
 export const DESKTOP_MOST_DESK_ANSWER_LENGTH = 2000;
+/** A price list of some thousand rows, as the command line takes it. */
 export const DESKTOP_MOST_DESK_WORDS_BYTES = 256 * 1024;
+/** They wait one behind the other: more than anybody starts by hand. */
 export const DESKTOP_MOST_DESK_JOBS = 100;
+/** As many as a person could still be looking for. */
+export const DESKTOP_MOST_DESK_OVER = 20;
+/** In one reply; the rest comes with the next. */
 export const DESKTOP_MOST_DESK_ROWS = 1000;
+/** A call that waits longer could not be told from one that is lost. */
 export const DESKTOP_MOST_DESK_WAIT_MS = 30_000;
 
 // --- Primitive checks -------------------------------------------------------------------------
@@ -878,6 +893,8 @@ const boxAnswer: Parse<{ readonly frame: Uint8Array; readonly failed: null } | {
 
 const deskText = (value: unknown, most: number): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= most;
 const jobOnly: Parse<{ readonly id: string }> = input => (hasExactKeys(input, ['id']) && isGrantId(input.id) ? { id: input.id } : undefined);
+/** The name of one file that is handed in. */
+const isGivenName = (value: unknown): value is string => isDeskFileName(value) && !value.includes('/');
 /** Some names, each once. */
 const deskNames = (value: unknown, isName: (one: unknown) => one is string): value is readonly string[] => arrayOf(value, DESKTOP_MAX_FILES, isName) && value.length > 0 && new Set(value).size === value.length;
 /** A job as it crosses the bridge, and as it is read back from its folder. */
@@ -886,24 +903,29 @@ export function isDeskJob(value: unknown): value is DeskJob {
   if (value.is === 'folder') {
     const isLinked = Object.hasOwn(value, 'grantId');
     return hasExactKeys(value, isLinked ? ['is', 'id', 'program', 'grantId'] : ['is', 'id', 'program', 'photos'], isLinked ? ['photos'] : []) && deskText(value.program, DESKTOP_MOST_DESK_PROGRAM_LENGTH)
-      && (!isLinked || isGrantId(value.grantId)) && (!Object.hasOwn(value, 'photos') || deskNames(value.photos, isLinked ? isSafeRelativePath : isSafeFileName));
+      && (!isLinked || isGrantId(value.grantId)) && (!Object.hasOwn(value, 'photos') || deskNames(value.photos, isLinked ? isSafeRelativePath : isGivenName));
   }
-  if (!deskNames(value.photos, isSafeFileName) || (Object.hasOwn(value, 'texts') && !deskNames(value.texts, isSafeFileName))) return false;
+  if (!deskNames(value.photos, isGivenName) || (Object.hasOwn(value, 'texts') && !deskNames(value.texts, isGivenName))) return false;
   if (value.is === 'program') return hasExactKeys(value, ['is', 'id', 'program', 'photos'], ['texts']) && deskText(value.program, DESKTOP_MOST_DESK_PROGRAM_LENGTH);
   return value.is === 'wish' && hasExactKeys(value, ['is', 'id', 'wish', 'photos', 'way', 'mostUsd'], ['texts']) && deskText(value.wish, DESKTOP_MOST_DESK_WISH_LENGTH)
-    && isAskWay(value.way) && isUsd(value.mostUsd) && value.mostUsd > 0 && value.mostUsd <= DESKTOP_MOST_WISH_USD;
+    && isAskWay(value.way) && isUsd(value.mostUsd) && (value.mostUsd > 0 || value.way === 'plan') && value.mostUsd <= DESKTOP_MOST_WISH_USD;
 }
+const isDeskOver = (value: unknown): value is readonly DesktopDeskOver[] => arrayOf(value, DESKTOP_MOST_DESK_OVER, (job): job is DesktopDeskOver => (
+  hasExactKeys(job, ['id', 'is', 'rows', 'at']) && isGrantId(job.id) && isOneOf(DESK_JOBS, job.is) && isCount(job.rows, Number.MAX_SAFE_INTEGER) && isTime(job.at)
+));
 const deskStatus: Parse<DesktopDeskStatus> = input => (
-  hasExactKeys(input, ['lacks', 'jobs']) && (input.lacks === null || isOneOf(DESKTOP_DESK_LACKS, input.lacks)) && arrayOf(input.jobs, DESKTOP_MOST_DESK_JOBS, (job): job is DesktopDeskJob => (
+  hasExactKeys(input, ['lacks', 'jobs'], ['over']) && (input.lacks === null || isOneOf(DESKTOP_DESK_LACKS, input.lacks)) && arrayOf(input.jobs, DESKTOP_MOST_DESK_JOBS, (job): job is DesktopDeskJob => (
     hasExactKeys(job, ['id', 'is', 'state', 'rows']) && isGrantId(job.id) && isOneOf(DESK_JOBS, job.is) && isOneOf(['waiting', 'working'], job.state) && isCount(job.rows, Number.MAX_SAFE_INTEGER)
-  )) ? { lacks: input.lacks, jobs: [...input.jobs] } : undefined
+  )) && (!Object.hasOwn(input, 'over') || isDeskOver(input.over)) ? { lacks: input.lacks, jobs: [...input.jobs], ...(isDeskOver(input.over) ? { over: [...input.over] } : {}) } : undefined
 );
 const isDeskPixels = (value: Rec): value is Rec & { readonly width: number; readonly height: number; readonly pixels: Uint8Array } => (
   isPositiveCount(value.width, DESKTOP_MAX_IMAGE_EDGE) && isPositiveCount(value.height, DESKTOP_MAX_IMAGE_EDGE) && isBytes(value.pixels) && value.pixels.byteLength === value.width * value.height * 4
 );
+/** In the place of what is no row at all, so that the others arrive and keep their numbers. */
+const UNREAD_ROW: AnyDeskRow = Object.freeze({ is: 'unread' });
 const deskGive: Parse<DesktopDeskGive> = (input) => {
-  if (hasExactKeys(input, ['id', 'name', 'words'])) return isGrantId(input.id) && isSafeFileName(input.name) && isBytes(input.words) && input.words.byteLength <= DESKTOP_MOST_DESK_WORDS_BYTES ? { id: input.id, name: input.name, words: input.words } : undefined;
-  return hasExactKeys(input, ['id', 'name', 'width', 'height', 'pixels']) && isDeskPixels(input) && isGrantId(input.id) && isSafeFileName(input.name) ? { id: input.id, name: input.name, width: input.width, height: input.height, pixels: input.pixels } : undefined;
+  if (hasExactKeys(input, ['id', 'name', 'words'])) return isGrantId(input.id) && isGivenName(input.name) && isBytes(input.words) && input.words.byteLength <= DESKTOP_MOST_DESK_WORDS_BYTES ? { id: input.id, name: input.name, words: input.words } : undefined;
+  return hasExactKeys(input, ['id', 'name', 'width', 'height', 'pixels']) && isDeskPixels(input) && isGrantId(input.id) && isGivenName(input.name) ? { id: input.id, name: input.name, width: input.width, height: input.height, pixels: input.pixels } : undefined;
 };
 const deskTaken: Parse<DesktopDeskTaken> = (input) => {
   if (hasExactKeys(input, ['bytes'])) return isNonEmptyBytes(input.bytes) ? { bytes: input.bytes } : undefined;
@@ -1421,15 +1443,15 @@ export const DESKTOP_CHANNELS = Object.freeze({
         ? { id: input.id, from: input.from, ...(isPositiveCount(input.waitMs, DESKTOP_MOST_DESK_WAIT_MS) ? { waitMs: input.waitMs } : {}) } : undefined
     ),
     response: (input: unknown): DesktopDeskRows | undefined => (
-      hasExactKeys(input, ['rows', 'next', 'isOver']) && arrayOf(input.rows, DESKTOP_MOST_DESK_ROWS, isDeskRow) && isCount(input.next, Number.MAX_SAFE_INTEGER) && typeof input.isOver === 'boolean'
-        ? { rows: [...input.rows], next: input.next, isOver: input.isOver } : undefined
+      hasExactKeys(input, ['rows', 'next', 'isOver']) && arrayOf(input.rows, DESKTOP_MOST_DESK_ROWS, (_row): _row is unknown => true) && isCount(input.next, Number.MAX_SAFE_INTEGER) && typeof input.isOver === 'boolean'
+        ? { rows: input.rows.map(row => (isAnyDeskRow(row) ? row : UNREAD_ROW)), next: input.next, isOver: input.isOver } : undefined
     ),
   },
   'desk.give': { section: 'desk', request: deskGive, response: nothing },
   // Only a `file` that one of the job's rows named.
   'desk.take': {
     section: 'desk',
-    request: (input: unknown): { readonly id: string; readonly file: string } | undefined => (hasExactKeys(input, ['id', 'file']) && isGrantId(input.id) && isSafeRelativePath(input.file) ? { id: input.id, file: input.file } : undefined),
+    request: (input: unknown): { readonly id: string; readonly file: string } | undefined => (hasExactKeys(input, ['id', 'file']) && isGrantId(input.id) && isDeskFileName(input.file) ? { id: input.id, file: input.file } : undefined),
     response: deskTaken,
   },
 } as const);
