@@ -14,7 +14,7 @@ from .layout import in_it
 from .pictures import GIVEN, PHOTOS, Unreadable, finished_picture, names_here, picture, said_shape, save
 from .rounds import asked_in_rounds
 from .seeing import NothingFound
-from .sets import Named, Several, keep_account, look_at, photo_of, standing, standing_free
+from .sets import Named, Several, keep_account, look_at, marks_now, once_each, photo_of, standing, standing_free
 from .told import WrongCall, told
 
 ACROSS, MOST_FILE, IS_LAYERED = 1024, 480 * 1024 * 1024, re.compile(r'\.ps[db]$', re.I)
@@ -94,7 +94,7 @@ class Layered:
     """An existing layered file. What is done to it is done at once to a copy in memory; the file itself stays as it is."""
 
     def __init__(self, name, data):
-        self.name, self._data, self._saved = name, data, (None, None)
+        self.name, self._data, self._saved, self._unsure = name, data, (None, None), {}
         if not data:
             raise Unreadable(name, 'is empty')
         try:
@@ -109,7 +109,7 @@ class Layered:
     def __deepcopy__(self, memo):
         # Its bytes are never changed, only exchanged.
         memo[id(self)] = made = object.__new__(Layered)
-        made.name, made._data, made._saved = self.name, self._data, self._saved
+        made.name, made._data, made._saved, made._unsure = self.name, self._data, self._saved, dict(self._unsure)
         made._take({'width': self.width, 'height': self.height, 'layers': self._told, 'undrawn': self._undrawn})
         return made
 
@@ -155,12 +155,14 @@ class Layered:
         look_at([photos[name] for name in free if photos[name]._cover is None])
         made = {}
         for name, one in photos.items():
-            made[name], doubt = one.img, ''
+            made[name], doubt = one.img, once_each(one.doubt, marks_now().get(one.label))
             if name in free:
                 try:
-                    made[name], doubt = standing_free(one)
+                    made[name], unsure = standing_free(one)
+                    doubt = once_each(doubt, unsure)
                 except NothingFound as error:
                     raise WrongCall(f'the photo for “{name}” has no thing that can stand there free: {str(error).rstrip(".")}. Give what cg.cutout made of it.') from None
+            self._unsure[name] = f'{one.name}: {doubt}' if doubt else ''
             if doubt:
                 print(f'{self.name}: look at “{name}”: {_said(doubt)}')
         return made
@@ -175,6 +177,11 @@ class Layered:
         if self._undrawn and self._undrawn != was_undrawn:
             print(self._not_drawn())
         return was
+
+    @property
+    def doubt(self):
+        """What is to be looked at in the photos that were put into it and are still seen."""
+        return once_each(*(why for name, why in self._unsure.items() if not any(one.name == name and one.hidden for one in self.layers)))
 
     def _not_drawn(self):
         """For the person as well. The old picture would show the old words, so nobody gets that."""
@@ -239,8 +246,8 @@ class Layered:
             raise WrongCall(f'a plain name that ends in {ending}, such as "result{ending}", not {name!r}.')
         lay_file(name, self._data)
         self._saved = name, self._data
-        if self._undrawn or any(name in one.made for one in standing()):
-            keep_account('layered', Several([Named(name, '')]), [], [self._not_drawn()] if self._undrawn else [])
+        if self._undrawn or self.doubt or any(name in one.made for one in standing()):
+            keep_account('layered', Several([Named(name, '')]), [f'look at {name}: {self.doubt}'] if self.doubt else [], [self._not_drawn()] if self._undrawn else [])
         return name
 
     def files(self):

@@ -23,6 +23,7 @@ def thing_of(img):
     many, parts, stats, _ = cv2.connectedComponentsWithStats(off.astype(np.uint8))
     lines, _ = cv2.findContours((parts == 1 + stats[1:, 4].argmax()).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     return cv2.GaussianBlur(cv2.drawContours(np.zeros(img.shape[:2], np.uint8), lines, -1, 1, -1).astype(np.float32), (3, 3), 0)
+from cg.asked import made as asked_made
 def say(**facts): print(json.dumps(facts, default=float))
 def page(high=400, wide=640): return np.full((high, wide, 4), (240, 230, 214, 255), np.uint8)
 def off(one, other): return np.abs(np.asarray(one).astype(int) - np.asarray(other))[..., :3].max(-1)
@@ -48,6 +49,35 @@ describe.runIf(canTestDesk())('cg.shadow', () => {
     for (const share of shares) { expect(share).toBeGreaterThan(0.1); expect(share).toBeLessThan(0.4); }
   });
   afterAll(async () => { await desk.close(); rmSync(at, { recursive: true, force: true }); });
+
+  it('takes a cut-out of another size than the page it is to stand on, and where that could mean two things says the call that works', async () => {
+    const said = await facts<{ same: number; why: string[] }>(`
+ground, why = page(500, 700), []
+for call in (lambda: cg.shadow(bowl, cg.lay(thing, np.zeros((500, 700, 4), np.uint8), at=(200, 150)), ground=ground, at=(200, 150)), lambda: cg.shadow(page(300, 300), thing, ground=ground, at=(200, 150)), lambda: cg.shadow(bowl, thing, at=(200, 150))):
+    try: call()
+    except cg.WrongCall as error: why.append(str(error))
+say(same=off(cg.shadow(ground, thing, ground=ground, at=(200, 150), scale=0.8), cg.shadow(thing, ground=ground, at=(200, 150), scale=0.8)).max(), why=why)`);
+    expect(said.same).toBe(0);
+    expect(said.why).toEqual([expect.stringContaining('cg.shadow(small, ground=ground)'), expect.stringContaining('cg.shadow(cut, ground=ground, at=(x, y), scale=0.5)'), expect.stringContaining('layer = cg.shadow(img, mask=cut)')]);
+  });
+
+  it('takes the thing from its cut-out where img is the ground itself, whatever that looks like, and else from img', async () => {
+    const said = await facts<{ away: number[]; oks: boolean[]; bare: [boolean, string]; lost: boolean; byTool: boolean; cards: [number[], boolean][] }>(`
+def sloped(img): return np.dstack([240 - 80 * np.mgrid[0:img.shape[0], 0:img.shape[1]][1] / img.shape[1]] * 3 + [np.full(img.shape[:2], 255)]).astype(np.uint8)
+pairs = [(cg.shadow(ground, one, ground=ground.copy(), **how), cg.shadow(one, ground=ground, **how)) for one, ground, how in ((thing, sloped(bowl), dict(at=(60, 90))), (other, sloped(lamp), dict(at=(20, 30), scale=0.5)), (runner, page(*shoe.shape[:2]), {}), (np.array(thing), sloped(bowl), dict(at=(60, 90))))]
+bare = cg.shadow(sloped(bowl), thing.mask, ground=sloped(bowl), at=(60, 90))
+card, on = page(300, 300), np.zeros((300, 300), np.float32); on[90:200, 90:200] = 1; card[on > 0, :3] = (180, 40, 40)
+cut, blue = cg.cutout(card, mask=on), card.copy(); blue[on > 0, :3] = (30, 60, 160)
+by_tool = asked_made(blue.copy(), True, '', 'recolor'); new = cg.cutout(by_tool, mask=cut.mask)
+cards = [cg.shadow(blue, cut, ground=page(500, 500), at=(90, 90)), cg.shadow(by_tool, cut, ground=by_tool), cg.shadow(blue, cut, ground=blue), cg.shadow(new, ground=by_tool)]
+say(away=[off(*pair).max() for pair in pairs], oks=[one.ok == two.ok for one, two in pairs], bare=(bare.ok, bare.why), lost=cg.shadow(page(*bowl.shape[:2]), thing, ground=page(500, 900), at=(60, 60)).ok, byTool=cg.shadow(by_tool, np.array(cut), ground=by_tool).ok, cards=[(one[145, 145, :3].tolist(), one.ok) for one in cards])`);
+    expect([said.away.length, Math.max(...said.away), said.oks.every(Boolean)]).toEqual([4, 0, true]);
+    expect(said.bare).toEqual([false, expect.stringContaining('cg.shadow(cut, ground=ground, at=(x, y))')]);
+    expect(said.lost).toBe(false);
+    // A bare copy of the cut-out has forgotten its photo: only what the picture says of its own making tells here.
+    expect(said.byTool).toBe(false);
+    expect(said.cards).toEqual([[[30, 60, 160], true], [[30, 60, 160], false], [[30, 60, 160], false], [[30, 60, 160], true]]);
+  });
 
   it('stands a thing on a new ground where cg.lay lays it, with a shadow that falls away from the light in its photo', async () => {
     const said = await facts<{ of: number[]; mirrored: number[]; thing: number; why: string[]; ok: boolean[]; shape: number[] }>(`

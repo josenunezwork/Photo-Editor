@@ -204,8 +204,9 @@ export async function factsOfResult(name: string, picture: Pixels, find: TableHa
 }
 
 /** The set's own maths for the photos that a verb was said of, in their order: the set in the box may not reckon it itself. */
-export function stepsOf(rows: readonly (Pick<PhotoGist, 'facts' | 'height' | 'width'> | null)[]): SetSteps {
-  const known = rows.flatMap((row) => row?.facts ?? []), usual = usualOf(known), sizes = new Map<string, number>();
+export function stepsOf(all: readonly (Pick<PhotoGist, 'facts' | 'height' | 'width'> & Partial<Pick<PhotoGist, 'ground'>> | null)[]): SetSteps {
+  // Said here and not in the facts themselves: they lie in saved notes and recipes, whose readers take no field that they do not know.
+  const rows = all.map((row) => (row?.facts && row.ground?.kind === 'busy' ? { ...row, facts: { ...row.facts, isShadowRead: false } } : row)), known = rows.flatMap((row) => row?.facts ?? []), usual = usualOf(known), sizes = new Map<string, number>();
   for (const row of rows) if (row) { const size = `${row.width.toString()} ${row.height.toString()}`; sizes.set(size, (sizes.get(size) ?? 0) + 1); }
   const [width = 0, height = 0] = ([...sizes].reduce<readonly [string, number] | null>((best, now) => (best && best[1] >= now[1] ? best : now), null)?.[0] ?? '').split(' ').map(Number);
   return { usual: { ...usual, width, height }, each: rows.map((row) => (row?.facts ? { off: offIn(row.facts, usual), isOddSize: isOddSize(row.facts, known), words: standsOut(row.facts, usual) } : null)) };

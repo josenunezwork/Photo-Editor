@@ -72,8 +72,9 @@ export async function askMend(asked: Extract<Asked, { is: 'mend' }>, hands: Hand
         for (const row of wanted) {
           if (signal.aborted || asker.trouble() || asker.usd() >= mostUsd) break;
           const one: Given = { folder: from, names: [row.name], left: [] }, before = asker.usd(), { note, program } = madeByOf(out, run.asked, row.print);
-          const { results, state, why } = await mendOne({ row, asked: { ...run.asked, program }, note, before: pictureIn(out, row), of: run.photos.length, size, kept, asker: { ...asker, ask }, mostUsd: Math.min(each, mostUsd - before), box, files: { given: one, photos: readPhotos(one), signal }, tools });
-          if (signal.aborted) break;
+          const mended = await mendOne({ row, asked: { ...run.asked, program }, note, before: pictureIn(out, row), of: run.photos.length, size, kept, asker: { ...asker, ask }, mostUsd: Math.min(each, mostUsd - before), box, files: { given: one, photos: readPhotos(one), signal }, tools }).catch((error: unknown) => { if (signal.aborted) return null; throw error; });
+          if (!mended || signal.aborted) break;
+          const { results, state, why } = mended;
           sent += 1;
           const usd = asker.usd() - before + row.cents / 100;
           // Nobody could be asked any more: that says nothing of the photo, so the same command sends it again.

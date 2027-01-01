@@ -217,6 +217,6 @@ export function planPointTextPlacementV1(
  */
 export function pointTextAtDraftOriginV1(layer: Layer, text: TextContent, draft: Partial<Pick<TextContent, 'x' | 'y'>>): TextContent {
   if (!layer.text || !pointTextGrowthEligibleV1(layer)) return text;
-  const moved = (to: number | undefined, from: number, admitted: number) => (to !== undefined && to !== from && Number.isFinite(to) ? Math.round(to) : admitted);
+  const moved = (to: number | undefined, from: number, admitted: number) => (to !== undefined && to !== from && Number.isFinite(to) ? from + Math.round(to - from) : admitted);
   return { ...text, x: moved(draft.x, layer.text.x, text.x), y: moved(draft.y, layer.text.y, text.y) };
 }
