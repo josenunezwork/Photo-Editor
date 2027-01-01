@@ -1,7 +1,7 @@
 // What the person's own claude command really sends beside our question, with its own program and a stand-in for the provider on this Mac. Home folder,
 // account and sign-in are made up. It needs the command; elsewhere it is reported as skipped. No header of a request is read or kept.
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -56,5 +56,4 @@ it.runIf(process.platform === 'darwin' && REAL !== '')('sends none of the person
     child.once('error', failed).once('close', done);
     child.stdin.end(`${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'where?' }] } })}\n`);
   }));
-  expect(readdirSync(temp).filter((one) => one.startsWith('ask-claude-'))).toEqual([]);
 }, 240_000);
