@@ -1,4 +1,4 @@
-/** The form of a logo that can be seen on a thing of nearly its own color, as shops have one drawn for dark cloth: one ink all light, or all dark on a light thing; one of several colors as it is, with a light or dark edge round it. */
+/** The form of a logo that can be seen on a thing of nearly its own color, as shops have one drawn for dark cloth: one that is a single ink all light, or all dark on a light thing; any other as it is, with a light or dark edge round it. What is drawn inside a logo is never painted over. */
 import { deltaE2000Lab, median, srgb8ToLab } from '@/lib/marketplace/color';
 
 import { inkBox, type Picture } from './pictures';
@@ -6,8 +6,8 @@ import { inkBox, type Picture } from './pictures';
 const LIGHT = [244, 241, 234] as const, DARK = [28, 28, 30] as const;
 /** Below this lightness (Lab) a thing takes the light form. */
 const HALF_LIGHT = 55;
-/** Within so many steps of its middle color, and so much of it, a logo is of one ink. */
-const ONE_INK = 20, MOST = 0.85;
+/** Within so many steps of its middle color, but for so few pixels, a logo is of one ink. Lettering on a badge is a few hundredths of it, and dark on dark it is still lettering. */
+const ONE_INK = 8, MOST = 0.998;
 /** The edge, as a share of the logo's shorter side, and at least in pixels. */
 const EDGE = 0.03, LEAST_EDGE = 2;
 

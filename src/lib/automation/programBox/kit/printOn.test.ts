@@ -76,6 +76,15 @@ describe('printOn', () => {
     expect(run(fill(300, 300, '#c8c8c0'), corners, { on: 'cloth', width: 0.5 }, dark).said).toEqual([]);
   });
 
+  it('never paints over what is drawn inside a logo: the letters on a badge stay letters, in gold and dark on dark', () => {
+    const corners: Corner[] = [[20, 20], [280, 20], [280, 280], [20, 280]], lightOf = (one: number[]): number => (one[0]! + one[1]! + one[2]!) / 3, ink = [26, 32, 44, 255], isBar = (x: number): boolean => x > 80 && x < 120 && Math.floor(x / 10) % 2 === 0;
+    for (const letters of [[214, 170, 60, 255], [70, 78, 96, 255]]) {
+      const badge = painted(200, 200, (x, y) => (Math.hypot(x - 100, y - 100) > 90 ? [0, 0, 0, 0] : isBar(x) && Math.abs(y - 100) < 9 ? letters : ink)), { made, said } = run(fill(300, 300, '#1c2433'), corners, { on: 'cloth', width: 0.6 }, badge), row = Array.from({ length: 60 }, (_, n) => lightOf(at(made, 120 + n, 150)));
+      expect(said).toContainEqual(expect.stringContaining('edge round it'));
+      expect([Math.max(...row) - Math.min(...row) > 25, lightOf(at(made, 150, 105)) < 80]).toEqual([true, true]);
+    }
+  });
+
   it('counts a word of size, and keeps a print on cloth on one side of a seam', () => {
     // A seam runs down the cloth at 260; the corners were read off across it.
     const cloth = painted(640, 480, (x, y) => (x < 60 || y < 60 || x > 580 || y > 420 ? GROUND : x > 257 && x < 263 ? [60, 60, 66, 255] : [150, 160, 175, 255])), corners: Corner[] = [[230, 120], [530, 120], [530, 360], [230, 360]];
