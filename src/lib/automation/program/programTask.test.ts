@@ -24,6 +24,14 @@ it('fits into what the bridge carries, whatever was read, written and printed, a
   expect([mend.length <= DESKTOP_MAX_AI_PROMPT_LENGTH, mend.includes('thing399 '), mend.includes('thing0 '), mend.includes('k'.repeat(200)), mend.match(/^# Your task$/gmu)?.length, mend.includes('- last Your task js: a picture')]).toEqual([true, true, false, false, 1, true]);
 });
 
+it('asks beside the wish, and only where code left size and place open, whether the one unknown word names the product', () => {
+  const asked = (leftOpen?: readonly string[], front: 3 | 4 = 3): string | undefined => promptFor('PAGE', { words: 'W', about: 'a.jpg', pictures: 0, inLines: true, front, ...(leftOpen ? { leftOpen } : {}) }, [], 1).split('\n\n').find((part) => part.startsWith('They said nothing of size or place.'));
+  expect(asked()).toBeUndefined();
+  expect(asked(['the', 'red', 'shoe'])).toContain("If “shoe” names the product, write its new ground as `.ground(color, {open: 'shoe'})`");
+  expect([asked([]), asked([], 4)]).toEqual([expect.stringContaining('`.ground(color, {open: true})`'), expect.stringContaining('`.background(color, {open: true})`')]);
+  for (const one of [asked([]), asked(['the', 'dog'])]) expect(one).toContain('a person or an animal, leave `open` out.');
+});
+
 it('lets a mend look first only while another program is left after it', () => {
   const tried: EarlierTry = { program: 'answer({say: 1})', happened: 'It answered.', pictures: [] }, mend = (left: number): string => promptFor('PAGE', { words: 'Take it away', about: 'a.jpg', pictures: 0 }, [tried], left, [1]);
   expect([2, 1].map((left) => /without `answer`/u.test(mend(left)))).toEqual([true, false]);

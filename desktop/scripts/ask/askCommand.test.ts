@@ -158,6 +158,16 @@ it('a wish in front 4: the price first, then the guide, the size and the box of 
   expect([asked.starts.slice(0, 1), asked.starts.slice(-1), runOf(here, WISH.out).asked.front]).toEqual([[{ front: 3 }], [{ front: 4, desk: false }], 4]);
 });
 
+it('leaves size and place open for one photo that was named by itself alone: not where it joins a folder that is done, and not where a recipe is to come of it', async () => {
+  const wish = 'Put it on a plain white background.', told = async (more: Partial<Record<keyof typeof WISH, unknown>>, photos = 1): Promise<unknown[]> => { const { asked, hands } = fresh({ photos, joined: { keepAs: () => Promise.resolve(() => Promise.resolve()) } }); await askWish({ ...WISH, wish, yes: true, mostUsd: 1, ...more } as never, hands); return asked.starts.map(({ leftOpen }) => leftOpen ?? null); };
+  expect(await told({})).toContainEqual([]);
+  expect(await told({ wish: 'Put the mug on white' })).toContainEqual(['the', 'mug']);
+  expect(new Set(await told({ wish: 'a touch brighter' }))).toEqual(new Set([null]));
+  expect(new Set(await told({ keepAs: 'white' } as never))).toEqual(new Set([null]));
+  // A folder stays a set when there is one photo in it, or one that is new.
+  for (const photos of [1, 2]) expect(new Set(await told({ given: 'photos', out: 'out/set' }, photos))).toEqual(new Set([null]));
+});
+
 it('a hard wish on the plan is written by the strongest model, which the question says before; an easy one and any by key as ever; and without it the usual one writes, which is told', async () => {
   const hard = 'Take the sticker off the mug', other = 'A bit brighter';
   for (const [way, wish, isGone, who] of [['plan', hard, false, ['lead']], ['plan', hard, true, ['lead', 'large']], ['plan', other, false, ['large']], ['key', hard, false, ['large']]] as const) {

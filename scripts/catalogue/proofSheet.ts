@@ -27,8 +27,9 @@ import {
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { decodeSourceSrgbOrRaw } from './rawSource';
 import type { MethodRunRow } from './methodRun';
-import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_MARGIN_REVIEW_TITLE, type MethodExceptionGroup, type MethodRunException } from './report';
+import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_MARGIN_REVIEW_TITLE, METHOD_SMALL_TITLES, type MethodExceptionGroup, type MethodRunException } from './report';
 import { LIFESTYLE_SOURCE_TITLE } from './lifestyleSource';
+import { othersFill } from './standSmaller';
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const htmlPath = (path: string) => path.split(sep).map(encodeURIComponent).join('/');
@@ -45,6 +46,8 @@ export function methodContactSheet(
   const exceptions = new Map(report.exceptions.map(exception => [exception.photo, exception]));
   const sections = report.groups.map(group => {
     const advice = group.recommendedNextStep ? METHOD_EXCEPTION_ACTION_TEXT[group.recommendedNextStep] : 'Review the reported failure.';
+    const others = group.recommendedNextStep === 'take-smaller' ? othersFill(rows) : null;
+    const beside = others === null ? '' : ` In the finished photos the product fills ${Math.round(others * 100)}% of the frame.`;
     const cards = group.photos.map(photo => byPhoto.get(photo)!).sort(byThresholdDistance).map(row => {
       const exception = exceptions.get(row.source)!;
       const draft = row.outputs.find(output => output.path.endsWith('.png'));
@@ -61,13 +64,13 @@ export function methodContactSheet(
         ? `<p>${Math.round(exception.value * 100)}% of the logo has very low contrast.</p>`
         : `<p>${escapeHtml(exception.check)}: ${exception.value}</p>`;
       const originalLink = draft && originalHref ? `<a href="${originalHref}" aria-label="Open original for ${name}">Open original</a>` : '';
-      const reason = exception.advisory ? '' : `<p>${escapeHtml(exception.failures.join('; ') || exception.reason)}</p>`;
+      const reason = exception.advisory ? '' : `<p>${escapeHtml(row.standsSmaller && row.reason || exception.failures.join('; ') || exception.reason)}</p>`;
       return `<figure>${image}<figcaption><strong>${name}</strong>${reason}${measurement}${originalLink}</figcaption></figure>`;
     });
     const title = group.recommendedNextStep === 'review-margin-marks' ? METHOD_MARGIN_REVIEW_TITLE
       : group.recommendedNextStep === 'keep-lifestyle-source' ? LIFESTYLE_SOURCE_TITLE
-      : group.recommendedNextStep === 'review-logo-contrast' ? 'Logo contrast' : group.reason;
-    return `<section><h2>${escapeHtml(title)} (${group.count})</h2><p>${escapeHtml(advice)}</p><div class="photos">${cards.join('')}</div></section>`;
+      : group.recommendedNextStep === 'review-logo-contrast' ? 'Logo contrast' : group.recommendedNextStep && METHOD_SMALL_TITLES[group.recommendedNextStep] || group.reason;
+    return `<section><h2>${escapeHtml(title)} (${group.count})</h2><p>${escapeHtml(advice + beside)}</p><div class="photos">${cards.join('')}</div></section>`;
   });
   const openingNote = report.exceptions.some(exception => exception.advisory)
     ? 'Open a photo to inspect its output or original.'
@@ -233,7 +236,7 @@ export async function writeMethodProofSheet(options: WriteMethodProofSheetOption
       title: row.source,
       thumbnail: null,
       bucket: 'needs-check',
-      reason: projectMethodReasonText(row.failures, route),
+      reason: row.standsSmaller && row.reason || projectMethodReasonText(row.failures, route),
     };
   });
 

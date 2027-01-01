@@ -37,6 +37,7 @@ import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import type { Imagine } from '@/lib/automation/askRoad/contract';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import { imagine } from '@/lib/automation/askRoad/imagine';
+import { leavesPlaceOpen } from '@/lib/automation/askRoad/leftOpen';
 import { cardOf, newMemory, printOf, type Memory } from '@/lib/automation/askRoad/passes';
 import { takeRoad, type RoadJob } from '@/lib/automation/askRoad/road';
 import { Desk, type DeskFiles, type DeskLeft } from '@/lib/automation/askDesk/desk';
@@ -151,6 +152,7 @@ const inTurn = <T,>(work: () => Promise<T>): Promise<T> => { const mine = isFree
 const NO_WRITER = 'Nobody was asked for a program.', isPhoto = (name: string): boolean => /\.(?:jpe?g|png|webp)$/iu.test(name);
 await Promise.all(list.map(async (id) => {
   const home = join(jobs, id), { files, first: made, then: next, words: wish } = JSON.parse(readFileSync(join(home, 'job.json'), 'utf8')) as { files: string[]; words: string; /** The program that makes the first picture. */ first?: string; /** What the person says when they have it. */ then?: string }, desk = join(out, id), from = Date.now(), memory = newMemory(), seen = new Map<string, Pixels>(), halt = new AbortController(), signal = AbortSignal.any([halt.signal, AbortSignal.timeout(Number(args.minutes) * 60_000)]);
+  const leftOpen = files.length === 1 ? leavesPlaceOpen(wish) : null;
   mkdirSync(desk, { recursive: true });
   const photo = (name: string): Promise<Pixels | null> => { if (!isPhoto(name)) return Promise.resolve(null); const known = seen.get(name) ?? pixelsOf(join(home, 'in', name)); seen.set(name, known); return Promise.resolve(known); };
   const drawn = drawingsOf(id, (line) => { note(line); }, halt), real = openMadeTruth(home), played: PlayedReply[] = [], saved: string[] = [], used: LineUse[] = [];
@@ -179,7 +181,7 @@ await Promise.all(list.map(async (id) => {
         halt.abort(new Error('It needs a picture that is paid.'));
         return Promise.reject(halt.signal.reason as Error);
       },
-      wish, files, lists, page: front === 4 && !(drawn ?? playing ?? painter) ? `${page}\n\n${NO_MODEL}` : page, photo, memory, cutOut, clear: clearAway, imagine: told, standsOut: cutout, signal, look: isApp ? gear.look : 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length, ...(args.chain ? { inLines: true } : {}), ...atFront }, ...atFront, ...(front === 4 ? { shelf: new KeptShelf(new LinesLeft()) } : {}),
+      wish, files, lists, page: front === 4 && !(drawn ?? playing ?? painter) ? `${page}\n\n${NO_MODEL}` : page, photo, memory, cutOut, clear: clearAway, imagine: told, standsOut: cutout, signal, look: isApp ? gear.look : 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length, ...(args.chain ? { inLines: true } : {}), ...atFront, ...(leftOpen ? { leftOpen } : {}) }, ...atFront, ...(front === 4 ? { shelf: new KeptShelf(new LinesLeft()) } : {}),
       onStage: (stage) => { note(stage); },
       onStep: ({ ms, nearly, of, said, state, tool, words }) => { if (state === 'refused' && nearly) { const { is, thing: { box: at, pixels }, why } = nearly, name = `nearly-${(refused += 1).toString()}`; void saveHandImage(join(desk, `${name}.png`), pixels.width, pixels.height, pixels.data); writeFileSync(join(desk, `${name}.json`), JSON.stringify({ is, why, words, of, at })); } note(`${state} ${tool} “${words.slice(0, 60)}” of ${of}${state === 'doing' || state === 'noted' ? '' : ` in ${(ms / 1000).toFixed(1)} s: ${said}`}`); },
       ports: { ...(front === 4 ? { counted: front } : {}), cutout, sam, asks: asksAtOnce(totalmem()), fill: fillHere, cut: async (how, stop) => {
@@ -199,7 +201,7 @@ await Promise.all(list.map(async (id) => {
         return text;
       },
       run: (text, still, names, kept, front) => { passes += 1; if (!existsSync(join(desk, `program-${written.toString()}.js`)) || readFileSync(join(desk, `program-${written.toString()}.js`), 'utf8') !== text) { written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), text); if (args.chain) used.push(lineUseOf(text)); } return inTurn(async () => {
-        const once = (): Promise<ProgramBoxOutcome> => timed(() => runProgramInBox(box.port, { folder: { files: [...names, ...kept?.names ?? []], open: null }, program: text, front, ...(kept?.isShelf ? { desk: false } : {}), tools: still, readFile: (name) => { const own = kept?.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name) }, signal));
+        const once = (): Promise<ProgramBoxOutcome> => timed(() => runProgramInBox(box.port, { folder: { files: [...names, ...kept?.names ?? []], open: null }, program: text, front, ...(leftOpen ? { leftOpen } : {}), ...(kept?.isShelf ? { desk: false } : {}), tools: still, readFile: (name) => { const own = kept?.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name) }, signal));
         // As in the app (programOver.ts): a full Mac ends the box or does not open it, and that says nothing of the program.
         const outcome = await once().catch((error: unknown) => { if (!(error instanceof ProgramBoxError) || !['crashed', 'unavailable'].includes(error.code) || signal.aborted) throw error; note('the box ended or did not open; the program runs once more'); return once(); }).catch((error: unknown) => { if (error instanceof ProgramBoxError) note(`program ${written.toString()} was sent back: ${error.code}${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}`); throw error; });
         // What each program made, so that who chose between them can be judged, too.
