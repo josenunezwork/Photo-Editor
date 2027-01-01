@@ -891,6 +891,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/cutTool/labelled.ts',
     'src/lib/automation/cutTool/mendCut.ts',
     'src/lib/automation/cutTool/ownRim.ts',
+    'src/lib/automation/cutTool/paleFaces.ts',
     'src/lib/automation/cutTool/rimCheck.ts',
     'src/lib/automation/cutTool/roughLine.ts',
     'src/lib/automation/cutTool/runs.ts',

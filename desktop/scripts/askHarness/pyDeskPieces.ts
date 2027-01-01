@@ -6,6 +6,7 @@
 import { scaledPart, within } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 import { grown } from '@/lib/automation/cutTool/grown';
+import type { Lit } from '@/lib/automation/cutTool/cutOut';
 import { atLeast, labelComponents } from '@/lib/automation/cutTool/labelled';
 import { grownTo, shrunk } from '@/lib/automation/cutTool/small';
 import { srgb8ToLabInto } from '@/lib/marketplace/color';
@@ -45,7 +46,7 @@ const STEP = 1.2, TIMES = 3, OUTLINED = 0.7;
 const NEAR = 5, ITS_OWN = 0.8, NO_GROUND = 0.5, SOME = 0.1;
 /** Shut in by the thing on so much of its rim, a piece is a gap in the first cut or a hole that the second one filled: this much of it in the thing's colors makes it a gap. Where it has as much of the ground's, it is a hole if an edge parts it from the thing and its color is nearer to the ground's. */
 const SHUT_IN = 0.85, GAP = 0.7;
-/** What the first cut alone has is a hole that it filled where the thing lies round this much of it with a clear edge, in Lab, and where it has the ground's colors, this near in the middle: a white label on a white ground is a little grayer. */
+/** What the first cut alone has is a hole that it filled where the ground's light goes on in it, the thing lies round this much of it with a clear edge, in Lab, and where it has the ground's colors, this near in the middle: a white label on a white ground is a little grayer, and a white page takes no shadow of its frame. */
 const ROUND = 0.5, ALL_GROUND = 0.9, CLEAR_EDGE = 20, ALIKE = 2.5;
 /** From this share of the thing on, a piece behind an edge stronger than its own outline is a thing of its own; and this large one is told. Well away from the thing, and of other colors, it has to be larger: a small figure in a landscape is its ground. */
 const LARGE = 0.03, TOLD = 0.02, TOLD_APART = 0.1;
@@ -54,22 +55,25 @@ const LIES_ON = 0.9;
 /** What was taken fades out into the first cut over twice so many pixels of the copy. */
 const FADES = 2;
 const SAMPLES = 1200, ASKED = 300;
+/** So much of a piece lies in an opening that the light was asked about: it is a part of it. */
+const LIES_IN = 0.8, areaOf = ({ bottom, left, right, top }: Box): number => Math.max(0, right - left) * Math.max(0, bottom - top);
 
-export function settledPieces(photo: Pixels, own: Uint8Array, other: Uint8Array): Settled {
+/** `lit`: what the light says of the larger openings in either of the two. */
+export function settledPieces(photo: Pixels, own: Uint8Array, other: Uint8Array, lit: readonly Lit[] = []): Settled {
   const none: Settled = { cover: own, taken: [], open: [], print: null, beside: [] }, area = roomRound(photo, own, other);
   if (!area) return none;
   const small = scaledPart(photo, area, SEES), { height, width } = small, size: Size = { width: area.right - area.left, height: area.bottom - area.top }, by = size.width / width;
   const theirs = shrunk(partOf(other, photo.width, area), size, SEES), a = atLeast(shrunk(partOf(own, photo.width, area), size, SEES), HALF), b = atLeast(theirs, HALF), all = a.reduce((sum, value, p) => sum + (value | b[p]!), 0);
   const added = onlyIn(b, a, small, all * LEAST), filled = onlyIn(a, b, small, all * LEAST);
   if (!added.length && !filled.length) return none;
-  const inPhoto = ({ height: high, width: wide, x, y }: InCopy): Box => within({ left: area.left + x * by, top: area.top + y * by, right: area.left + (x + wide) * by, bottom: area.top + (y + high) * by }, photo);
+  const inPhoto = ({ height: high, width: wide, x, y }: InCopy): Box => within({ left: area.left + x * by, top: area.top + y * by, right: area.left + (x + wide) * by, bottom: area.top + (y + high) * by }, photo), shows = (face: boolean, box: InCopy): boolean => { const its = inPhoto(box); return lit.some(({ box: one, isFace }) => isFace === face && areaOf({ left: Math.max(its.left, one.left), top: Math.max(its.top, one.top), right: Math.min(its.right, one.right), bottom: Math.min(its.bottom, one.bottom) }) >= areaOf(its) * LIES_IN); };
   const seen = looked(small, a, b), ownPixels = a.reduce((sum, value) => sum + value, 0), taken: Box[] = [], beside: Box[] = [], open: Box[] = [], parts = new Uint8Array(a.length), holes = new Uint8Array(a.length), mark = (on: Uint8Array, { piece }: Piece): void => { grown(piece, width, height, SAME + 2 + FADES).forEach((value, p) => { if (value) on[p] = 1; }); };
   const pieces = added.map((one) => { const its = seen.of(one.piece); return { one, ...its, share: one.pixels / all, isOutlined: its.outlined >= OUTLINED }; });
-  // A mark stands out more than the mug it lies on. What has an outline of its own and is larger than all of the first cut is the thing.
-  const isPrint = pieces.some(({ isOutlined, one }) => isOutlined && one.pixels > ownPixels) || (pieces.some(({ isOutlined }) => isOutlined) && liesOn(a, b, width, height));
+  // A mark stands out more than the mug it lies on. What has an outline of its own and is larger than all of the first cut is the thing, but for what that shuts in, as a belt its own middle.
+  const isPrint = pieces.some(({ isOutlined, one, shut: its }) => isOutlined && its < SHUT_IN && one.pixels > ownPixels) || (pieces.some(({ isOutlined }) => isOutlined) && liesOn(a, b, width, height));
   for (const { edgeBetween, edgeOut, fromGround, fromThing, ground, inner, isOutlined, one, share, shut, thing } of pieces) {
     const { box, core, pixels } = one, isSure = theirs.reduce((sum, value, p) => sum + value * core[p]!, 0) >= pixels * SURE;
-    const isShut = shut >= SHUT_IN && thing >= GAP, isHole = isShut && ground >= GAP && edgeBetween >= STEP && fromGround < fromThing, isPart = shut < SHUT_IN && shut > 0.05 && ((isOutlined && edgeOut >= edgeBetween && thing >= SOME && (isSure || thing > ground)) || (thing >= ITS_OWN && ground <= NO_GROUND)), isOwnThing = (isPrint && isOutlined) || (share >= LARGE && inner >= OUTLINED && edgeBetween > edgeOut);
+    const isFace = shows(true, box), isShut = shut >= SHUT_IN && (thing >= GAP || isFace), isHole = !isFace && isShut && ground >= GAP && edgeBetween >= STEP && fromGround < fromThing, isPart = shut < SHUT_IN && shut > 0.05 && ((isOutlined && edgeOut >= edgeBetween && thing >= SOME && (isSure || thing > ground)) || (thing >= ITS_OWN && ground <= NO_GROUND)), isOwnThing = (isPrint && isOutlined) || (share >= LARGE && inner >= OUTLINED && edgeBetween > edgeOut);
     if (isHole) { if (share >= TOLD) open.push(inPhoto(box)); } else if (isShut || (isPart && !isOwnThing)) {
       mark(parts, one);
       taken.push(inPhoto(box));
@@ -77,7 +81,7 @@ export function settledPieces(photo: Pixels, own: Uint8Array, other: Uint8Array)
   }
   for (const one of filled) {
     const { edgeBetween, fromGround, fromThing, ground, inner, outlined, shut } = seen.of(one.piece);
-    if (shut < ROUND || ground < ALL_GROUND || inner < OUTLINED || outlined >= OUTLINED || edgeBetween < CLEAR_EDGE || fromGround > ALIKE || fromGround >= fromThing) continue;
+    if (shows(true, one.box) || !shows(false, one.box) || shut < ROUND || ground < ALL_GROUND || inner < OUTLINED || outlined >= OUTLINED || edgeBetween < CLEAR_EDGE || fromGround > ALIKE || fromGround >= fromThing) continue;
     mark(holes, one);
     if (one.pixels >= all * TOLD) open.push(inPhoto(one.box));
   }

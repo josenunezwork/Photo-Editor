@@ -47,7 +47,7 @@ it.each([
 });
 
 it('takes back what was said of the old rim once there is a new one, and keeps what speaks against the thing itself', () => {
-  const report: CutReport = { by: 'finder', box: { left: 0, top: 0, right: 9, bottom: 9 }, cutOff: [], touches: [], pieces: 1, loose: 0, holes: 0, unsureInside: 0, filled: 0, soft: 0.05, ragged: 1.2, rim: { bitten: 0.02, beyond: 0.02, open: 0.05, short: 0.05 }, faint: 0, adrift: [], isRimShared: false, isLeftOut: false, beside: 0, empty: { side: 'top', share: 0 }, past: { side: 'top', share: 0 }, agrees: 1, unclear: 0, unclearAt: [], foot: null, doubt: 0.5 };
+  const report: CutReport = { by: 'finder', box: { left: 0, top: 0, right: 9, bottom: 9 }, cutOff: [], touches: [], pieces: 1, loose: 0, holes: 0, unsureInside: 0, filled: 0, soft: 0.05, ragged: 1.2, rim: { bitten: 0.02, beyond: 0.02, open: 0.05, short: 0.05 }, faint: 0, adrift: [], isRimShared: false, isLeftOut: false, beside: 0, empty: { side: 'top', share: 0 }, past: { side: 'top', share: 0 }, agrees: 1, unclear: 0, unclearAt: [], refilled: [], either: [], foot: null, doubt: 0.5 };
   expect(doubtsLeft({ report, thing: 'shoe' })).toMatchObject({ use: 'yes', say: [] });
   const still = doubtsLeft({ report: { ...report, filled: 0.06, agrees: 0.9 }, thing: 'shoe' });
   expect([still.use, still.say.length, still.say.join(' ')]).toEqual(['look', 2, expect.stringMatching(/opening.* 90 %/u)]);

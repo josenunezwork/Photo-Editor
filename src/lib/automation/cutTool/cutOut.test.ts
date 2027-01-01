@@ -120,7 +120,7 @@ it('asks for a look, and refuses nothing, where a whole thing stands in a roomy 
 });
 
 it('asks for a look, and refuses nothing, where two looks of the finder part; what is half see-through inside is still refused', () => {
-  const clean: CutReport = { by: 'finder', box: THING, cutOff: [], touches: [], pieces: 1, loose: 0, holes: 0, unsureInside: 0, filled: 0, soft: 0, ragged: 0, rim: { bitten: 0, beyond: 0, open: 0, short: 0 }, faint: 0, adrift: [], isRimShared: true, isLeftOut: false, beside: 0, empty: { side: 'top', share: 0 }, past: { side: 'top', share: 0 }, agrees: 1, unclear: 0, unclearAt: [], foot: null, doubt: 0 };
+  const clean: CutReport = { by: 'finder', box: THING, cutOff: [], touches: [], pieces: 1, loose: 0, holes: 0, unsureInside: 0, filled: 0, soft: 0, ragged: 0, rim: { bitten: 0, beyond: 0, open: 0, short: 0 }, faint: 0, adrift: [], isRimShared: true, isLeftOut: false, beside: 0, empty: { side: 'top', share: 0 }, past: { side: 'top', share: 0 }, agrees: 1, unclear: 0, unclearAt: [], refilled: [], either: [], foot: null, doubt: 0 };
   const judged = (more: Partial<CutReport>): unknown[] => { const { report, use } = withRimShared({ ...clean, ...more }, 'box'); return [use, needsEyes(report)]; };
   expect([judged({}), judged({ agrees: 0.4 }), judged({ agrees: 0.4, by: 'sam' }), judged({ unsureInside: 0.3 }), judged({ agrees: 0.4, unsureInside: 0.3 })]).toEqual([['yes', false], ['look', true], ['look', false], ['no', false], ['no', true]]);
 });
