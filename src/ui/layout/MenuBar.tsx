@@ -66,6 +66,7 @@ import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/li
 import { layerUngroupLosses } from '@/lib/layer/layerUngroupLoss';
 import { layersDeletedText } from '@/lib/shell/layersDeletedText';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
+import { groupLayers } from '@/ui/canvas/groupLayers';
 import type { LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
@@ -160,6 +161,7 @@ import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
 import { layerStyleTargetRefusal } from '@/state/slices/layerStyleSlice';
 import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSelection, useEditorStore } from '@/state/editorStore';
+import { afterReleasedStroke } from '@/state/releasedStroke';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { closePasteAdjustments, requestPasteAdjustments, useAdjustmentClipboardStore } from '@/state/adjustmentClipboardStore';
@@ -355,7 +357,6 @@ export function MenuBar() {
   const toggleLayerMaskEnabled = useEditorStore((state) => state.toggleLayerMaskEnabled);
   const selectFromActiveLayerMask = useEditorStore((state) => state.selectFromActiveLayerMask);
   const selectLuminosity = useEditorStore((state) => state.selectLuminosity);
-  const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
   const setAllGroupsCollapsed = useEditorStore((state) => state.setAllGroupsCollapsed);
   const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
   const customPresets = useEditorStore((state) => state.customPresets);
@@ -876,7 +877,7 @@ export function MenuBar() {
   const { openPrintDialog, printDialog } = usePrintDialog(applyTypedWords, getProjectDocumentLink);
   const { openPassportPhotoDialog, passportPhotoDialog } = usePassportPhotoDialog(applyTypedWords);
   const { openMovingPictureDialog, movingPictureDialog } = useMovingPictureDialog(applyTypedWords);
-  const openExportDialog = useCallback(() => {
+  const showExportDialog = useCallback(() => {
     if (!applyTypedWords()) return;
     const currentDocument = useEditorStore.getState().document;
     if (currentDocument) {
@@ -893,6 +894,7 @@ export function MenuBar() {
       setExportDialogOpen(true);
     }
   }, [applyTypedWords]);
+  const openExportDialog = useCallback(() => { afterReleasedStroke(showExportDialog, 'Export', actions?.showToast); }, [actions, showExportDialog]);
 
   const quickExportLast = useCallback(async () => {
     if (!actions || !applyTypedWords()) return;
@@ -1028,6 +1030,7 @@ export function MenuBar() {
   }, []);
 
   const flattenImage = useCallback(() => { actions?.flattenImage(); }, [actions]);
+  const groupActiveLayer = useCallback((includeSelection?: boolean) => { groupLayers(actions?.showToast, includeSelection); }, [actions]);
 
   const mergeDownOrSelection = useCallback(() => {
     const { document: currentDocument, selectedLayerIds: selectedIds } = useEditorStore.getState();
@@ -1595,6 +1598,7 @@ export function MenuBar() {
       },
       fillKeepingTransparency: (color: 'background' | 'foreground') => { void fillKeepingTransparency(color, actions?.showToast); },
       openMergeDown: mergeDownOrSelection,
+      groupLayers: () => groupActiveLayer(),
       openFill: () => openFillDialog(actions?.showToast),
       cutToNewLayer: () => cutSelectionToLayer(actions?.showToast),
       copyEditorHandoffPack,
@@ -1604,7 +1608,7 @@ export function MenuBar() {
         else actions?.showToast(ADJUSTMENT_CLIPBOARD_COPY.nothingCopied, 'refused');
       },
     }),
-    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, commandRegistry, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
+    [actions, copyEditorHandoffPack, desktopAccountsHost, openAgentRunWorkspace, openExportDialog, commandRegistry, groupActiveLayer, mergeDownOrSelection, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);

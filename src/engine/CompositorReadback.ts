@@ -3,10 +3,11 @@ import type { AsyncReadbackPorts } from './asyncTextureReadback';
 import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import { Framebuffer } from './gl/framebuffer';
-import { glBatchClean, glCallClean } from './gl/glErrorPolicy';
+import { discardStaleGlErrors, glBatchClean, glCallClean, glErrorsSeen } from './gl/glErrorPolicy';
 import { keepGlState } from './gl/keptGlState';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
+import { readPixelsThroughBuffer } from './gl/readPixelsThroughBuffer';
 import { Texture } from './gl/texture';
 import { colorManagementGLSL, fullscreenVertexShader } from './shaders/common';
 import { rememberedParameter } from './gl/rememberedGlState';
@@ -248,6 +249,7 @@ export interface PendingPboRead {
   pbo: WebGLBuffer;
   sync: WebGLSync;
   byteLength: number;
+  errorsBefore: number;
 }
 
 /**
@@ -342,7 +344,7 @@ export class CompositorReadback {
       try {
         target.bind();
         this.renderThumbnail(texture, maskOnly, width === texture.width && height === texture.height);
-        this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
+        readPixelsThroughBuffer(this.gl, 0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
         this.assertNoGlError('during texture readback');
       } finally {
         target.destroy();
@@ -446,7 +448,7 @@ export class CompositorReadback {
         target.bind();
         this.gl.viewport(0, 0, outputWidth, outputHeight);
         this.renderRegionSample(texture, x, y, width, height, sourceWidth, sourceHeight, maskOnly, 0, 0, false, resample);
-        this.gl.readPixels(0, 0, outputWidth, outputHeight, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
+        readPixelsThroughBuffer(this.gl, 0, 0, outputWidth, outputHeight, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
         this.assertNoGlError('during regional texture readback');
       } finally {
         if (!reusable) target.destroy();
@@ -856,7 +858,7 @@ export class CompositorReadback {
             this.renderRegionSample(
               texture, 0, originY, regionW, regionH, texture.width, texture.height, false, 0, 0, false, !exactSize,
             );
-            this.gl.readPixels(0, 0, width, bandHeight, this.gl.RGBA, this.gl.FLOAT, scratch);
+            readPixelsThroughBuffer(this.gl, 0, 0, width, bandHeight, this.gl.RGBA, this.gl.FLOAT, scratch);
             quantizeFloatRgbaToU16(scratch, bandHeight * width * 4, data, y * width * 4);
           }
         } else {
@@ -864,7 +866,7 @@ export class CompositorReadback {
           this.renderThumbnail(texture, false, exactSize);
           for (let y = 0; y < height; y += bandRows) {
             const bandHeight = Math.min(bandRows, height - y);
-            this.gl.readPixels(0, y, width, bandHeight, this.gl.RGBA, this.gl.FLOAT, scratch);
+            readPixelsThroughBuffer(this.gl, 0, y, width, bandHeight, this.gl.RGBA, this.gl.FLOAT, scratch);
             quantizeFloatRgbaToU16(scratch, bandHeight * width * 4, data, y * width * 4);
           }
         }
@@ -893,7 +895,7 @@ export class CompositorReadback {
         type: gl.FLOAT, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
       });
     } catch {
-      for (let drained = 0; drained < 8 && gl.getError() !== gl.NO_ERROR; drained += 1) { /* clear the refusal */ }
+      discardStaleGlErrors(gl); // The refusal, counted: it may have been a waiting read's.
       return Framebuffer.create(gl, {
         width, height, internalFormat: gl.RGBA16F, format: gl.RGBA,
         type: gl.HALF_FLOAT, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
@@ -941,7 +943,7 @@ export class CompositorReadback {
       try {
         target.bind();
         this.renderThumbnail(texture, maskOnly);
-        this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
+        readPixelsThroughBuffer(this.gl, 0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
       } finally {
         target.destroy();
       }
@@ -980,6 +982,7 @@ export class CompositorReadback {
     const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
     let pbo: WebGLBuffer | null = null;
     let sync: WebGLSync | null = null;
+    const errorsBefore = glErrorsSeen(gl);
     try {
       pbo = gl.createBuffer();
       if (!pbo) return null;
@@ -993,7 +996,7 @@ export class CompositorReadback {
         return null;
       }
       gl.flush();
-      return { pbo, sync, byteLength };
+      return { pbo, sync, byteLength, errorsBefore };
     } catch {
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
       if (sync) try { gl.deleteSync(sync); } catch { /* Ignore cleanup on lost context. */ }
@@ -1018,7 +1021,7 @@ export class CompositorReadback {
       } finally {
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
       }
-      if (gl.isContextLost() || !glBatchClean(gl)) {
+      if (gl.isContextLost() || !glBatchClean(gl) || glErrorsSeen(gl) !== pending.errorsBefore) {
         return null;
       }
       return data;

@@ -4,7 +4,8 @@ import { isList, isPicture, MOST_SEEN, namesOf, photoAlone } from '@/lib/automat
 import { turnsFor } from '@/lib/automation/program/programTask';
 import { isByKey } from '@/lib/automation/askWay/askByKey';
 import { KEY_GOES_ON, usedUpWords } from '@/lib/automation/askWay/usedUp';
-import type { ProgramWriter, WriterTrouble } from '@/lib/automation/program/writeProgram';
+import { nextOf, type ProgramWriter, type WriterTrouble } from '@/lib/automation/program/writeProgram';
+import { SIGN_IN_COPY, unlessPlan } from '@/lib/automation/askWay/signIn';
 import { gearOf } from '@/lib/automation/program/writerGears';
 
 /** “a, b and c”; of many the first five. */
@@ -18,7 +19,7 @@ export const PROGRAM_BOX_COPY = {
   title: 'Ask', cancel: 'Cancel', keep: 'Keep', run: 'Run', stop: 'Stop', save: 'Save', saveAll: 'Save All',
   about: 'Ask works in a closed box on this Mac. It sees only what you hand it, and nothing changes until you keep it.',
   program: 'Program', photo: 'This Photo', running: 'Working', files: 'Files…', results: 'Results', shown: 'New layers shown',
-  wish: 'What should happen?', on: 'Use on', someFiles: (count: number) => (count === 1 ? '1 File' : `${String(count)} Files`), writer: 'Written by', write: 'Send and Try', picture: (count: number) => (count === 1 ? 'Send this small picture, too' : 'Send these small pictures, too'), showSent: 'Show All That Is Sent', adds: 'Claude’s own program on this Mac adds the e-mail address of your account and which system this Mac runs, as it does with everything you ask it.',
+  wish: 'What should happen?', on: 'Use on', someFiles: (count: number) => (count === 1 ? '1 File' : `${String(count)} Files`), writer: 'Written by', write: 'Send and Try', picture: (count: number) => (count === 1 ? 'Send this small picture, too' : 'Send these small pictures, too'), showSent: 'Show All That Is Sent',
   looking: 'Looking at the result', writing: 'Writing the program', mending: 'Mending the program', showProgram: 'Show the Program', ownProgram: 'Write a Program Yourself',
   tooMany: (most: number) => `Ask takes ${countNoun(most, 'file')} at most. Choose fewer, then do the others after them.`,
   sameNames: (names: readonly string[]) => `Some of these files have the same name. Here ${names.length === 1 ? 'one of them is' : 'they are'} called ${listed(names.map(name => `“${name}”`))}.`,
@@ -37,16 +38,21 @@ export const PROGRAM_BOX_COPY = {
 const SHORT_NAMES: Readonly<Record<string, string>> = { codex: 'Codex', agy: 'Antigravity' };
 export const writerName = ({ id, label }: ProgramWriter): string => gearOf(id).name ?? SHORT_NAMES[id] ?? label;
 
+/** For the one line over the button: what goes along besides the words, the lists and the pictures. */
+export const namesSent = (files: readonly { readonly name: string }[] | null, hasAdded = false): readonly string[] => (files
+  ? [...(files.some(({ name }) => /\.ps[db]$/iu.test(name)) ? ['the names and words of your layers'] : []), files.length === 1 ? 'the file’s name' : 'the files’ names']
+  : [hasAdded ? 'the names of both images and of the layers' : 'the names of the photo and its layers']);
+
 /** The sentence over the button that sends. `isWhole`: the photo, or one of them, is no larger than its small picture. `asksFirst`: more of it may leave, after a price. */
 export function sentWords(writer: ProgramWriter, files: readonly { readonly name: string }[] | null, pictures: number, isWhole = false, look = gearOf(writer.id).look, asksFirst: boolean | 'agy' = false, /** An image lies beside the open photo. */ hasAdded = false): string {
   const names = files?.map(({ name }) => name) ?? [], seen = names.filter(isPicture).length, photoshop = names.filter(name => /\.ps[db]$/iu.test(name)).length;
-  const parts = ['your words', files ? (files.length === 1 ? 'the name and size of the file' : 'the names and sizes of the files') : `the name and size of the photo, the names of its layers${hasAdded ? ', the name and size of the image you added' : ''}`, ...(photoAlone(names) ? ['the places and colors of the things on the photo'] : []), ...(photoshop > 0 ? [`the names, places, colors, effects and words of the layers in your Photoshop ${photoshop === 1 ? 'file' : 'files'}`] : []), ...(names.some(isList) ? ['the first 60 lines of your lists', 'cells further down in them that are unlike the others'] : []), ...(pictures === 0 ? [] : [hasAdded ? 'the small pictures below' : seen === 0 || files?.length === 1 ? 'the small picture below' : seen > MOST_SEEN ? `the first ${String(MOST_SEEN)} of your ${countNoun(seen, 'photo')}, small, as below` : seen > 1 ? `all ${countNoun(seen, 'photo')}, small, as below` : 'the small picture below'])];
+  const parts = ['your words', files ? (files.length === 1 ? 'the name and size of the file' : 'the names and sizes of the files') : `the name and size of the photo, the names of its layers${hasAdded ? ', the name and size of the image you added' : ''}`, ...(photoAlone(names) ? ['the places and colors of the things on the photo'] : []), ...(photoshop > 0 ? [`the names, places, colors, effects and words of the layers in your Photoshop ${photoshop === 1 ? 'file' : 'files'}, hidden ones too`] : []), ...(names.some(isList) ? ['the first 60 lines of your lists', 'cells further down in them that are unlike the others'] : []), ...(pictures === 0 ? [] : [hasAdded ? 'the small pictures below' : seen === 0 || files?.length === 1 ? 'the small picture below' : seen > MOST_SEEN ? `the first ${String(MOST_SEEN)} of your ${countNoun(seen, 'photo')}, small, as below` : seen > 1 ? `all ${countNoun(seen, 'photo')}, small, as below` : 'the small picture below'])];
   const what = `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`;
   if (writer.kind === 'local') return `${writerName(writer)} reads ${what}, here on this Mac, and sends none of it on.`;
-  const name = writerName(writer), { next } = gearOf(writer.id);
+  const name = writerName(writer), next = nextOf(writer), /** What it may cost, whoever pays. */ pays = writer.id === 'claude' ? `\n${writer.paidBy === 'plan' ? SIGN_IN_COPY.pastPlan : SIGN_IN_COPY.pays[unlessPlan(writer.paidBy)]}` : '', /** Only with the photo tools (askDesk/whoLeads.ts). */ leads = next && look === 'always' ? next.name : null;
   const why = look === 'never' ? 'If the program has to look closer, has a mistake, or its result looks wrong to the app' : `So that ${name} can check the result`;
-  const back = ['what it printed (this can hold words, sizes and dates from your files)', 'the layers and words of what it made', ...(pictures > 0 ? ['small pictures of it, with the changed part close up'] : [])];
-  return `${name} gets ${what}, ${isByKey(writer) ? 'with your API key' : 'with your own sign-in'}. ${isWhole ? (files && files.length > 1 ? 'Some of these photos are so small that their pictures are the whole photos.' : hasAdded ? 'One of the two is so small that its picture is all of it.' : 'This photo is so small that the picture is the whole photo.') : `The ${files ? 'files themselves stay' : hasAdded ? 'photo and the image themselves stay' : 'photo itself stays'} on this Mac${asksFirst === 'agy' ? ', unless you say yes to a picture' : asksFirst ? ', unless you say yes to a price' : ''}.`}\n${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.${next ? ` When two programs did not get there, ${next.name} writes the last one. That uses more of your plan.` : ''}`;
+  const back = ['what it printed (this can hold words and sizes from your files)', 'the layers and words of what it made', ...(pictures > 0 ? ['small pictures of it, with the changed part close up'] : [])];
+  return `${name}${leads ? `, or ${leads} for what is hard,` : ''} gets ${what}, ${isByKey(writer) ? 'with your API key' : 'with your own sign-in'}. ${isWhole ? (files && files.length > 1 ? 'Some of these photos are so small that their pictures are the whole photos.' : hasAdded ? 'One of the two is so small that its picture is all of it.' : 'This photo is so small that the picture is the whole photo.') : `The ${files ? 'files themselves stay' : hasAdded ? 'photo and the image themselves stay' : 'photo itself stays'} on this Mac${asksFirst === 'agy' ? ', unless you say yes to a picture' : asksFirst ? ', unless you say yes to a price' : ''}.`}\n${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.${leads ? ` What is hard or unclear by your words, such as a new color for one part, something taken away, a repair or a poster, ${leads} writes from the start, and of all else the last program, when two did not get there. That uses more of your plan.` : next ? ` When two programs did not get there, ${next.name} writes the last one. That uses more of your plan.` : ''}${pays}`;
 }
 
 /** What a program says at its end, without a “done” in front: the window says that itself. */

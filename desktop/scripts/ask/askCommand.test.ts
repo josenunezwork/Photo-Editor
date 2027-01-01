@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, expect, it } from 'vitest';
 
-import type { ModelAsk } from '@/lib/automation/askChain/types';
+import { NoAnswer, type ModelAsk } from '@/lib/automation/askChain/types';
 import { setPrice } from '@/lib/automation/askSet/setPrice';
 import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import { lineRecipeText } from '@/lib/automation/lineRecipe/lineRecipe';
@@ -158,6 +158,43 @@ it('a wish in front 4: the price first, then the guide, the size and the box of 
   expect([asked.starts.slice(0, 1), asked.starts.slice(-1), runOf(here, WISH.out).asked.front]).toEqual([[{ front: 3 }], [{ front: 4, desk: false }], 4]);
 });
 
+it('a hard wish on the plan is written by the strongest model, which the question says before; an easy one and any by key as ever; and without it the usual one writes, which is told', async () => {
+  const hard = 'Take the sticker off the mug', other = 'A bit brighter';
+  for (const [way, wish, isGone, who] of [['plan', hard, false, ['lead']], ['plan', hard, true, ['lead', 'large']], ['plan', other, false, ['large']], ['key', hard, false, ['large']]] as const) {
+    const wrote: string[] = [], questions: string[] = [], { hands, said: told } = fresh(), asker = hands.askerFor(way, 1, '');
+    await askWish({ ...WISH, wish, way }, { ...hands, terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve('y'); } }, askerFor: () => ({ ...asker, ask: (one: ModelAsk, signal: AbortSignal) => {
+      if (one.for === 'steer') wrote.push(one.model);
+      return one.model === 'lead' && isGone ? Promise.reject(Object.assign(new NoAnswer('no'), { why: 'plan-used-up' })) : asker.ask(one, signal);
+    } }) });
+    expect([way, wish, wrote.slice(0, who.length), new Set(wrote.slice(who.length - 1)).size, questions[0]!.includes('Claude Opus'), told.some((one) => /no Claude Opus left.*Claude Sonnet went on/u.test(one))]).toEqual([way, wish, who, 1, who[0] === 'lead', isGone]);
+  }
+});
+
+it('an account that is billed by use is no plan: the usual model writes a hard wish, and the question says that it costs money', async () => {
+  for (const [paidBy, told] of [['billed', /billed by use, not with a Claude plan\. So this costs money/u], [null, /cannot tell whether.*costs money/u]] as const) {
+    const wrote: string[] = [], questions: string[] = [], { hands } = fresh(), asker = hands.askerFor('plan', 1, '');
+    await askWish({ ...WISH, wish: 'Take the sticker off the mug', way: 'plan' }, { ...hands, paidBy: () => Promise.resolve(paidBy), terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve('y'); } }, askerFor: () => ({ ...asker, ask: (one: ModelAsk, signal: AbortSignal) => { if (one.for === 'steer') wrote.push(one.model); return asker.ask(one, signal); } }) });
+    expect([...new Set(wrote)]).toEqual(['large']);
+    expect(questions[0]).toMatch(told);
+    expect(questions[0]).not.toMatch(/Claude Opus|no money/u);
+  }
+});
+
+it('takes no amount that it cannot keep: with an account that is billed by use, or one it cannot tell, nothing is sent after --most, whoever sits there', async () => {
+  const atTerminal = { ask: () => Promise.resolve('y') };
+  for (const paidBy of ['billed', null] as const) for (const terminal of [null, atTerminal]) {
+    const { asked, hands } = fresh(), run = (more: object) => askWish({ ...WISH, way: 'plan', yes: true, ...more }, { ...hands, paidBy: () => Promise.resolve(paidBy), terminal });
+    await expect(run({ mostUsd: 0.1 })).rejects.toThrow(/costs money.*amount after --most could not be kept, and nothing was sent\. Run it with your API key/u);
+    if (!terminal) await expect(run({ mostUsd: null })).rejects.toThrow(/Nobody sits at a terminal.*nothing was sent/u);
+    expect([asked.askers, asked.boxes, asked.questions]).toEqual([0, 0, 0]);
+    if (terminal) expect(await run({ mostUsd: null })).toMatchObject({ good: 1 });
+  }
+  const { hands, said } = fresh();
+  expect(await askWish({ ...WISH, way: 'plan', yes: true, mostUsd: 0.1 }, { ...hands, terminal: null })).toMatchObject({ good: 1 });
+  expect(said.join(' ')).toMatch(/Uses your Claude plan\. If usage credits are switched on for your account, it may cost money past your plan’s limit/u);
+  expect(said.join(' ')).not.toMatch(/It costs no money/u);
+});
+
 it('a shape in a kept recipe of front 4 is counted on the usual photo of the folder, also for one that is made later', async () => {
   const { asked, hands, here } = fresh();
   keepIn(here, recipeOn({ name: 'tall', front: 4, program: "(photo, knobs) => photo.fit('4:5')" }));
@@ -175,14 +212,40 @@ it('a wish in front 4 over several photos may ask what code measured of them tog
 it.runIf(canTestDesk())('a wish by a Python program says what goes where before the one yes, and to no relay but one on this computer', async () => {
   const { asked, hands, here } = fresh(), wish = { is: 'python', given: 'photos', out: 'out', wish: 'a price in a corner', relay: null, redo: null, json: false, way: null, mostUsd: null, yes: false } as const, questions: string[] = [];
   writeFileSync(join(here, 'photos/prices.csv'), 'mug,12');
+  writeFileSync(join(here, 'photos/old.xls'), new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]));
   const atTerminal = { ...hands, terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve('n'); } } };
   expect(await said(askPython(wish, hands))).toMatch(/--yes together with --most/u);
   expect(await said(askPython(wish, atTerminal))).toMatch(/Nothing was sent/u);
-  expect(questions[0]).toMatch(/what stands in prices\.csv, and small pictures.*go to Claude.*never more than/u);
+  expect(questions[0]).toMatch(/goes to Claude: your words, the names of the files, what stands in prices\.csv, small pictures.*reads in the files and reports back.*never more than/u);
+  expect(await said(askPython({ ...wish, way: 'plan' }, atTerminal))).toMatch(/Nothing was sent/u);
+  expect(questions.map((one) => one.includes('the e-mail address and number of your account'))).toEqual([false, true]);
   for (const relay of ['https://example.com', 'http://192.168.0.2:80', 'nonsense']) expect(await said(askPython({ ...wish, relay, yes: true, mostUsd: 1 }, hands))).toMatch(/on this computer/u);
   writeFileSync(join(here, 'out/mine.txt'), 'x');
   expect(await said(askPython({ ...wish, yes: true, mostUsd: 1 }, hands))).toMatch(/Name a new folder/u);
+  // A logo beside eight photos is no ninth one.
+  mkdirSync(join(here, 'eight'));
+  for (let n = 1; n <= 8; n += 1) copyFileSync(join(here, 'photos/mug.jpg'), join(here, `eight/${n}.jpg`));
+  writeFileSync(join(here, 'eight/logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1"><rect width="1" height="1"/></svg>');
+  expect(await said(askPython({ ...wish, given: 'eight', out: 'out-of-eight' }, atTerminal))).toMatch(/Nothing was sent/u);
+  expect(questions.at(-1)).toMatch(/^8 photos and 1 SVG drawing\./u);
   expect(asked.askers).toBe(0);
+});
+
+it.runIf(canTestDesk())('a wish by a Python program keeps to the rules about money: only a plan is called one and gets the strongest model, and no amount is taken that cannot be kept', async () => {
+  const wish = { is: 'python', given: 'photos', out: 'out', wish: 'a price in a corner', relay: null, redo: null, json: false, way: 'plan', mostUsd: null, yes: true } as const;
+  for (const [paidBy, models, told] of [['plan', ['lead', 'large'], /Uses your Claude plan, and more of it than usual: Claude Opus writes the program\. If usage credits are switched on/u], ['billed', ['large'], /billed by use.*costs money/u], [null, ['large'], /cannot tell whether.*costs money/u]] as const) {
+    const { hands, said: lines } = fresh(), wrote: string[] = [], given: unknown[] = [], asker = hands.askerFor('plan', 1, ''), own = { ...hands, paidBy: () => Promise.resolve(paidBy), terminal: { ask: () => Promise.resolve('y') }, askerFor: (...more: Parameters<typeof hands.askerFor>) => { given.push(more[3]); return { ...asker, ask: (one: ModelAsk) => { wrote.push(one.model); return Promise.reject(Object.assign(new NoAnswer('no'), { why: 'plan-used-up' })); } }; } };
+    if (paidBy !== 'plan') {
+      expect(await said(askPython({ ...wish, mostUsd: 0.1 }, own))).toMatch(/amount after --most could not be kept, and nothing was sent/u);
+      expect(await said(askPython(wish, { ...own, terminal: null }))).toMatch(/Nobody sits at a terminal.*nothing was sent/u);
+      expect([given, wrote]).toEqual([[], []]);
+    }
+    // The person hears why nothing came, whichever model was asked.
+    expect(await said(askPython(wish, own))).toMatch(/plan is used up for now/u);
+    expect([given, wrote]).toEqual([[paidBy], models]);
+    expect(lines.join(' ')).toMatch(told);
+    expect(lines.join(' ')).not.toMatch(/It costs no money/u);
+  }
 });
 
 it('a wish builds nobody and sends nothing before the one yes, never asks twice, and is held to what was typed', async () => {
@@ -192,7 +255,10 @@ it('a wish builds nobody and sends nothing before the one yes, never asks twice,
   // At a terminal: the price is in the question, and anything but a yes ends it.
   const questions: string[] = [], atTerminal = (answer: string) => ({ ...counted, terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve(answer); } } });
   for (const answer of ['n', '', 'yes please']) expect(await said(askWish(WISH, atTerminal(answer)))).toMatch(/Nothing was sent/u);
-  expect(questions[0]).toMatch(/go to Claude.*never more than .* cents.*Go on\?/u);
+  expect(questions[0]).toMatch(/places in them at full size, go to Claude.*never more than .* cents.*Go on\?/u);
+  // On a plan the command adds something of its own, and the question says what.
+  await said(askWish({ ...WISH, way: 'plan' }, atTerminal('n')));
+  expect([questions[0]!.includes('e-mail address'), questions.at(-1)!.includes('the e-mail address and number of your account')]).toEqual([false, true]);
   expect([asked.askers, asked.boxes, asked.questions, existsSync(join(here, 'out/wish/run.json')) ? runOf(here, 'out/wish').photos : []]).toEqual([0, 0, 0, []]);
   expect(await askWish({ ...WISH, yes: true, mostUsd: 0.2 }, counted)).toEqual({ good: 1, check: 0, left: 0 });
   const sent = asked.questions;

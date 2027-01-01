@@ -1,8 +1,8 @@
 /** Owns one pinned Codex CLI process group and removes its private workspace before returning. */
 import { execFileSync, spawn } from 'node:child_process';
-import { lstatSync, readlinkSync } from 'node:fs';
+import { existsSync, lstatSync, readlinkSync } from 'node:fs';
 import { mkdir, open, rm, symlink, writeFile } from 'node:fs/promises';
-import { userInfo } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
@@ -110,6 +110,16 @@ export function codexCliEnvironment(source: NodeJS.ProcessEnv = process.env, exe
   for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS', 'CODEX_HOME']) if (source[key] !== undefined) value[key] = source[key];
   if (executable !== undefined && value.PATH !== undefined) value.PATH = ownFolderFirst(value.PATH, executable);
   return { ...value, NO_COLOR: '1' };
+}
+/**
+ * The file of the person's sign-in, so that a run can have a home of its own with nothing else in it: codex reads their notes for it (AGENTS.md) out of its
+ * home, and no switch keeps them out. Null where the sign-in is no file and no notes lie there; with notes there it throws, and nothing is sent.
+ */
+export function codexSignInAlone(env: NodeJS.ProcessEnv): string | null {
+  const own = env.CODEX_HOME || join(env.HOME ?? homedir(), '.codex'), isThere = (name: string): boolean => existsSync(join(own, name));
+  if (isThere('auth.json')) return join(own, 'auth.json');
+  if (isThere('AGENTS.md') || isThere('AGENTS.override.md')) throw new Error('Codex would add the person’s own notes to the request.');
+  return null;
 }
 export async function createCodexSubscriptionHome(workspace: string, authFile: string): Promise<string> {
   const home = join(workspace, 'home');
@@ -268,7 +278,8 @@ export async function runCodexCliProcess(input: CodexProcessInput, signal: Abort
       imagePaths.push(imagePath);
     }
     const env = codexCliEnvironment(process.env, input.executable.requestedPath);
-    if (input.authFile !== undefined) env.CODEX_HOME = await createCodexSubscriptionHome(workspace, input.authFile);
+    const signIn = input.authFile ?? codexSignInAlone(env);
+    if (signIn !== null) env.CODEX_HOME = await createCodexSubscriptionHome(workspace, signIn);
     const args = codexCliArguments({
       model: input.model, effort: input.effort, serviceTier: input.serviceTier, workspace, schemaPath, lastMessagePath, imagePaths,
       subscriptionOnly: input.subscriptionOnly, nativeFileAuth: input.authFile !== undefined, engineInstructions: input.baseInstructions !== undefined,

@@ -11,6 +11,7 @@ import { findNamedThing, MOST_PLACES, readThingName, type NamedThing, type WordO
 import { macTools } from '../ask/askBox';
 import { findKeepable } from '../ask/askKeepable';
 import { ToldFailure, type DeskAnswer, type DeskTools, type Place } from '../pydesk/deskToolsPort';
+import { DRAWING_TOOLS } from './pyDeskDrawings';
 import { lettersInBox } from './pyDeskLetters';
 import { PRINTING_TOOLS } from './pyDeskPrinting';
 import { moreTools } from './pyDeskToolsMore';
@@ -56,7 +57,7 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null): 
   };
   return {
     name: [deskToolsName(), ...(sam ? ['SAM 3.1'] : [])].join(', '),
-    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run) },
+    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...DRAWING_TOOLS },
     close: () => { mac.close(); letters.close(); byWords?.close(); },
     find: async (photo, { words }, signal) => {
       if (words !== null) {

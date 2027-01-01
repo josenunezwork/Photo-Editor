@@ -12,6 +12,8 @@ export interface Tried {
   readonly told: readonly string[];
   /** What whoever made it says is not right. It weighs nothing: who says it honestly would lose against who says nothing. */
   readonly open: string;
+  /** What code measured of pictures that no look spoke of, for the person. It weighs nothing, either. */
+  readonly measures?: readonly string[];
   /** Held against the one that stood before it, and not called better: it takes nobody's place. */
   readonly isWorse?: true;
 }

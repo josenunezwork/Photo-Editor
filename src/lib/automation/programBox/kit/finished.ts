@@ -28,7 +28,7 @@ const isMarkedOld = ({ resources }: PsdParts): boolean => resources.some(({ data
 export function storedPicture(file: PsdParts): Picture | null {
   if (file.depth !== 8 || file.mode !== 3 || file.channels < 3 || isCutShort(file) || isMarkedOld(file)) return null;
   try {
-    const { imageData } = readPhotoshopFile(joinPsd({ ...file, records: [], resources: [] }), { useImageData: true, skipThumbnail: true });
+    const { imageData } = readPhotoshopFile(joinPsd({ ...file, records: [], resources: [], blocks: [] }), { useImageData: true, skipThumbnail: true });
     if (imageData?.width !== file.width || imageData.height !== file.height) return null;
     const data = new Uint8ClampedArray(imageData.data), hasLayers = file.records.length > 0;
     // Photoshop mixes white into what is half clear. Beside layers that say the picture has no clear places, a fourth channel is a saved selection.

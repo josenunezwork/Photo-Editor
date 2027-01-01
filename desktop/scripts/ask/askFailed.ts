@@ -6,11 +6,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { addedBy } from '@/lib/automation/provider/whatCommandsAdd';
 import { remembered } from '@/lib/automation/askChain/memory';
 import type { Pixels, Size } from '@/lib/automation/askChain/types';
 import { ONCE_LIMITS } from '@/lib/automation/askSet/onceForAll';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
+import { SIGN_IN_COPY, unlessPlan } from '@/lib/automation/askWay/signIn';
 import { parseImageDisplayDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -58,12 +60,13 @@ export async function askMend(asked: Extract<Asked, { is: 'mend' }>, hands: Hand
   if (!mendOne) throw new Sentence('Mending what failed is not joined to this command yet, so nothing was sent. Until then mend the line or the knob and run it again into the same folder.');
   const way = asked.way ?? hands.savedWay(), trouble = hands.wayTrouble(way), each = ONCE_LIMITS.inGroup.usd, mostUsd = ceilingOf(wanted.length * each, asked);
   if (trouble) throw new Sentence(trouble);
-  await agreed(`${countNoun(wanted.length, 'photo')} ${wanted.length === 1 ? 'goes' : 'go'} to Claude one by one, each as a small picture with what it was made by and why it failed. ${way === 'key' ? `Never more than ${moneyText(mostUsd)} on your API key.` : `${ASK_WAY_COPY.usesPlan} It costs no money.`}`, asked, hands.terminal, told);
+  const paidBy = way === 'plan' ? await hands.paidBy() : null;
+  await agreed(`${countNoun(wanted.length, 'photo')} ${wanted.length === 1 ? 'goes' : 'go'} to Claude one by one, each as a small picture and places in it at full size, with its file’s name, what it was made by and why it failed. ${way === 'key' ? `Never more than ${moneyText(mostUsd)} on your API key.` : paidBy !== 'plan' ? SIGN_IN_COPY.pays[unlessPlan(paidBy)] : `${ASK_WAY_COPY.usesPlan} ${SIGN_IN_COPY.pastPlan}`}${way === 'key' ? '' : ` ${addedBy('claude')!}`}`, asked, hands.terminal, told, way === 'key' || paidBy === 'plan');
   const given = photosIn(from, Infinity), record = await openRecord(out, from, given.names, run.asked, run.looked);
   try {
     const desk = mkdtempSync(join(tmpdir(), 'ask-mend-')), tools = hands.macTools(join(out, HIDDEN, 'cuts'));
     try {
-      const asker = hands.askerFor(way, mostUsd, desk), ask = remembered(asker.ask, answersIn(join(out, HIDDEN, 'answers'))), box = await hands.openBox(), size = sizeOfAll(out, run.photos), kept = keptBy(out, from, run);
+      const asker = hands.askerFor(way, mostUsd, desk, paidBy), ask = remembered(asker.ask, answersIn(join(out, HIDDEN, 'answers'))), box = await hands.openBox(), size = sizeOfAll(out, run.photos), kept = keptBy(out, from, run);
       let sent = 0;
       try {
         for (const row of wanted) {

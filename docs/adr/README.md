@@ -612,3 +612,8 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2294 | [Front 4 is attacked in the real box, and each attack must be refused for its own reason](2294-front-4-is-attacked-in-the-real-box-and-each-attack-must-be.md) |
 | 2295 | [A press costs what the thing pressed costs, and no limit drops a person’s work](2295-a-press-costs-what-the-thing-pressed-costs-and-no-limit-drops.md) |
 | 2296 | [On the command line a model mends one photo at a time, and what a wish worked out is proposed as a recipe](2296-on-the-command-line-a-model-mends-one-photo-at-a-time-and.md) |
+| 2297 | [Large reads from the graphics card go through a buffer, so the window goes on](2297-draft-adr-large-reads-go-through-a-buffer-so-the-window-goes.md) |
+| 2298 | [On a Claude plan the strongest model leads a hard wish from its first program on](2298-on-a-claude-plan-the-strongest-model-leads-a-hard-wish-from.md) |
+| 2299 | [Merge says what it cuts off, and a group takes the clip of its layers](2299-merge-says-what-it-cuts-off-and-a-group-takes-the-clip-of.md) |
+| 2300 | [A limit or a doubt in Ask ends no wish, and fourteen rules that stopped good work are mended by that](2300-a-limit-or-a-doubt-in-ask-ends-no-wish-and-fourteen-rules.md) |
+| 2301 | [What lies in a file beside its picture stays on the Mac when Ask works on it, and so do the person's own notes for Claude](2301-what-lies-in-a-file-beside-its-picture-stays-on-the-mac-when.md) |

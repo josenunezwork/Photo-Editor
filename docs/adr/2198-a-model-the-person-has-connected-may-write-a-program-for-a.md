@@ -25,7 +25,7 @@ on the owner's order that Ask should reach for code where it has no command.
 - A program may ask the person one question instead. The answer is sent only with the next press.
 - Also without the look, our own code compares each result with what was given (`kit/signs.ts`, lane askskills). Only when it finds a
   sign, such as words nobody can see or an emptied file, the result goes back once, with small pictures, and the card says so.
-- What a program prints can hold the size, the day of taking and the kind of a file (`fileFacts`); never place, owner or camera.
+- What a program prints can hold the size and the kind of a file (`fileFacts`); never place, day of taking, owner or camera (2301-what-lies-in-a-file-beside-its-picture-stays-on-the-mac-when.md).
 - With more than forty photos (ten, before the lanes were joined: a writer that sees three cannot sort by what is seen), the first three are done and shown; the rest wait for Do All. The rest needs no model.
 - A program that worked can be kept as a button. It stays in this app's own storage on this Mac (`gimpshop:program-buttons-v1`,
   at most 40), runs again without a model, and goes with everything else when stored data is erased.
@@ -50,8 +50,8 @@ Decided by lane askdoor on 29 December 2026, on the owner's word "on by default 
 
 **The rule** (`src/lib/automation/askFace/whichAsk.ts`; what is there is read in `host/useNewAskDoor.ts`, no model is asked):
 - First the panel reads what only it understands: undo, keep, export, a question about its own work, a set this Mac makes itself.
-- It also keeps what this Mac does at once, where nothing is sent or paid (light, color, crop, cutout, a shadow), but only when the
-  whole sentence is one such change with nothing left over (`creativePartner/oneSimpleChange.ts`, lane doorrule, 30 December): no part
+- (Since 31 December 2026 it keeps everything that this Mac does whole: ADR 2213. Until then:) It also keeps what this Mac does at once, where nothing is sent or paid (light, color, crop, cutout, a shadow), but only when the
+  whole sentence is one such change with nothing left over (lane doorrule, 30 December): no part
   named, no condition, no second wish, no measure it cannot keep. A word that reader does not know counts as left over. It keeps words
   about an edit it made before, too, a layer by its name, and a selection; a mark painted or
   an image added in the panel; an answer to its own question, draft, set or running work; its own buttons; and words that name the

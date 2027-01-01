@@ -7,6 +7,7 @@ import {
   type RecordedRasterV1,
   type RecordedTraceV1,
 } from '@/lib/automation/recorded/recordedAnnotatedImage';
+import { addedBy } from '@/lib/automation/provider/whatCommandsAdd';
 import type { RecordedAutomationV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { packRecordedCompileRequestV1, recordedCompilePromptV1, type RecordedCompilePacketV1 } from '@/lib/automation/recorded/recordedContextPacket';
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
@@ -282,6 +283,7 @@ export function RecordedAskModelCard({ automation: draft, contexts, documentId, 
             </button>
           </div>
           <AskWhatIsSentV1 parts={askSentPartsV1(sentPicture ? 'compile-picture' : withPicture && picture === null ? 'compile-picture-waiting' : 'compile')} sentence={whatIsSent} />
+          {source && addedBy(source.id) ? <p className="text-[11px] text-secondary">{addedBy(source.id)}</p> : null}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {raster ? (
               <Checkbox

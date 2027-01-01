@@ -14,8 +14,10 @@ import {
 } from '@/lib/automation/provider/desktopCliProviderTurn';
 import { isByKey, KEY_WRITER, KEY_WRITER_ONCE, keyInsteadOfCommand, type KeyPurse } from '@/lib/automation/askWay/askByKey';
 import { KEY_TROUBLE_COPY, wayOf, wishPrice, type KeyTrouble } from '@/lib/automation/askWay/askWay';
+import type { SignIn } from '@/lib/automation/askWay/signIn';
 import { KEY_GOES_ON, usedUpWords } from '@/lib/automation/askWay/usedUp';
-import { getPlatformHost, type PlatformAiSection, type PlatformAskWaySection } from '@/lib/platform/host/platformHost';
+import { OWN_NOTES_WOULD_GO } from '@/lib/automation/provider/whatCommandsAdd';
+import { getPlatformHost, type PlatformAccountsSection, type PlatformAiSection, type PlatformAskWaySection } from '@/lib/platform/host/platformHost';
 
 import { isLookWorth } from './lookWorth';
 import type { Look } from './programLook';
@@ -23,13 +25,32 @@ import { doneIn, happenedIn, keptIn, largeIn, pageAndTask, picturesFor, programI
 import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 import { gearOf, type WriterGear } from './writerGears';
 
-export type { DesktopCliSourceV1 as ProgramWriter };
+/** `paidBy`: for the person's own claude command, what its sign-in is paid by; absent where nobody knows. */
+export interface ProgramWriter extends DesktopCliSourceV1 { readonly paidBy?: SignIn }
+/** The stronger model behind a writer. Only where the app knows that a Claude plan pays: with an account that is billed by use, or one it cannot tell, no dearer model is asked than with a key. */
+export const nextOf = ({ id, paidBy }: Pick<ProgramWriter, 'id' | 'paidBy'>): WriterGear['next'] => (paidBy === 'plan' ? gearOf(id).next : undefined);
+/** Asked anew each time: the person may have signed in with another account since. An older shell, or an older command, does not say. */
+export async function paidByNow(accounts: PlatformAccountsSection | null): Promise<SignIn | undefined> {
+  const reply = await accounts?.list({ signIns: true }).catch(() => null);
+  return reply?.ok ? reply.value.clis.find(({ id }) => id === 'claude')?.paidBy : undefined;
+}
 /** Who can write: with a way chosen, that one and nobody else; before that, any command of the person's own. Nobody: what was chosen is not there. */
-export async function programWriters(ai: PlatformAiSection | null, askWay: PlatformAskWaySection | null = getPlatformHost().askWay): Promise<readonly DesktopCliSourceV1[]> {
+export async function programWriters(ai: PlatformAiSection | null, askWay: PlatformAskWaySection | null = getPlatformHost().askWay, accounts: PlatformAccountsSection | null = getPlatformHost().accounts): Promise<readonly ProgramWriter[]> {
   const state = await askWay?.state({}).catch(() => null);
   if (state?.ok && wayOf(state.value.chosen) === 'key') return state.value.hasKey ? [KEY_WRITER] : [];
-  const own = await desktopCliProviderSourcesV1(ai);
-  return state?.ok && state.value.chosen === 'plan' ? own.filter(({ id }) => id === 'claude') : own;
+  const own = await notSignedOut(await desktopCliProviderSourcesV1(ai), accounts), isHere = own.some(({ id }) => id === 'claude'), paidBy = isHere ? await paidByNow(accounts) : undefined;
+  const claude = own.filter(({ id }) => id === 'claude').map((one): ProgramWriter => (paidBy ? { ...one, paidBy } : one));
+  // The first one writes. Power says "Claude plan" to whoever has not chosen, so where Claude is there it is that one.
+  return state?.ok && state.value.chosen === 'plan' ? claude : [...claude, ...own.filter(({ id }) => id !== 'claude')];
+}
+/** Without the commands that say themselves that nobody is signed in: a wish given to one of those only fails. One that cannot say stays. */
+async function notSignedOut(own: readonly DesktopCliSourceV1[], accounts: PlatformAccountsSection | null): Promise<readonly DesktopCliSourceV1[]> {
+  if (!accounts || own.every(({ kind }) => kind !== 'cli')) return own;
+  const outIn = async (ask: 'list' | 'refresh'): Promise<ReadonlySet<string>> => { const reply = await accounts[ask]({ signIns: true }).catch(() => null); return new Set(reply?.ok ? reply.value.clis.flatMap(({ id, signedIn }) => (signedIn === 'no' ? [id] : [])) : []); };
+  const hasOut = (out: ReadonlySet<string>): boolean => own.some(({ id }) => out.has(id));
+  // The list may be from before they signed in.
+  const known = await outIn('list'), out = hasOut(known) ? await outIn('refresh') : known;
+  return hasOut(out) ? own.filter(({ id }) => !out.has(id)) : own;
 }
 /** What a press with this writer costs with the key; null on a plan or a model of this Mac. */
 export const priceOfPress = (writer: DesktopCliSourceV1, look: WriterGear['look'], hasEyes: boolean): ReturnType<typeof wishPrice> | null => (isByKey(writer) ? wishPrice(turnsFor(look), hasEyes) : null);
@@ -48,14 +69,16 @@ export type AskWriter = (prompt: string, pictures: readonly SeenPicture[], signa
 /** Programs the first model writes before the next one is asked. */
 export const BY_THE_SMALL = 2;
 
-export interface WriterConsent { readonly grant: object | null; readonly runId: string; readonly documentId: string; readonly writer: DesktopCliSourceV1; /** With the key: what this press may cost. */ readonly mostUsd: number }
+export interface WriterConsent { readonly grant: object | null; readonly runId: string; readonly documentId: string; readonly writer: ProgramWriter; /** With the key: whose money it is, and how much of it there is. All presses of one wish share it. */ readonly allowance: WishAllowance }
+/** The most one wish may cost with a key, and what of it is gone. The shell holds the same sum by the name of the wish. */
+export interface WishAllowance { readonly wish: string; readonly mostUsd: number; spentUsd: number }
 /** Call it in the click itself: without one the grant is null and nothing is sent. */
-export function consentToWrite(writer: DesktopCliSourceV1, documentId: string, look: WriterGear['look'] = gearOf(writer.id).look, hasEyes = false): WriterConsent {
+export function consentToWrite(writer: ProgramWriter, documentId: string, look: WriterGear['look'] = gearOf(writer.id).look, hasEyes = false, /** Of an earlier press of the same wish. */ allowance: WishAllowance | null = null): WriterConsent {
   const runId = newId();
-  return { runId, documentId, writer, mostUsd: priceOfPress(writer, look, hasEyes)?.mostUsd ?? 0, grant: mintDesktopCliProviderGrantV1({ descriptor: { version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId, documentId, sourceId: writer.id, billing: writer.billing, maxTurns: turnsFor(look) } }) };
+  return { runId, documentId, writer, allowance: allowance ?? { wish: runId, mostUsd: priceOfPress(writer, look, hasEyes)?.mostUsd ?? 0, spentUsd: 0 }, grant: mintDesktopCliProviderGrantV1({ descriptor: { version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId, documentId, sourceId: writer.id, billing: writer.billing, maxTurns: turnsFor(look) } }) };
 }
 
-export const purseOf = ({ mostUsd, runId, writer }: WriterConsent, onSpent: KeyPurse['onSpent']): KeyPurse => ({ wish: runId, mostUsd, once: writer === KEY_WRITER_ONCE, onSpent });
+export const purseOf = ({ allowance: { mostUsd, wish }, writer }: WriterConsent, onSpent: KeyPurse['onSpent']): KeyPurse => ({ wish, mostUsd, once: writer === KEY_WRITER_ONCE, onSpent });
 
 /** What the bridge to the person's own model is given, besides the text and the pictures. */
 export function howToAsk(writerId: string, prompt: string, who: Who = 'small'): { readonly model?: string; readonly effort?: 'low' | 'medium' | 'high'; readonly system?: string; readonly prompt: string } {
@@ -83,12 +106,12 @@ export const askConnected = (own: PlatformAiSection | null, consent: WriterConse
   signal.addEventListener('abort', cancel, { once: true });
   const deafen = onPiece && ai.onWrote?.((piece) => { if (piece.runId === turn && !signal.aborted) onPiece(piece.text); });
   try {
-    const reply = await settling.run({ runId: turn, id: writer.id, timeoutMs: DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1, ...howToAsk(writer.id, prompt, who), ...(onPiece ? { pieces: true as const } : {}), ...(pictures.length > 0 ? { images: pictures.map(({ jpeg }) => jpeg) } : {}) });
+    const reply = await settling.run({ runId: turn, id: writer.id, timeoutMs: DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1, ...howToAsk(writer.id, prompt, nextOf(writer) ? who : 'small'), ...(onPiece ? { pieces: true as const } : {}), ...(pictures.length > 0 ? { images: pictures.map(({ jpeg }) => jpeg) } : {}) });
     if (signal.aborted) throw new WriterError('cancelled');
     if (isAway && !reply.ok) throw new WriterError('offline');
     if (!reply.ok) {
       const trouble = why as KeyTrouble | null, code = trouble ?? reply.code;
-      throw new WriterError(code === 'timeout' || code === 'cancelled' || code === 'offline' || code === 'plan-used-up' ? code : 'failed', trouble ? KEY_TROUBLE_COPY[trouble] : reply.until ? `${usedUpWords(reply.until)} ${KEY_GOES_ON}` : undefined, reply.until);
+      throw new WriterError(code === 'timeout' || code === 'cancelled' || code === 'offline' || code === 'plan-used-up' ? code : 'failed', trouble ? KEY_TROUBLE_COPY[trouble] : reply.code === 'own-notes' ? OWN_NOTES_WOULD_GO : reply.until ? `${usedUpWords(reply.until)} ${KEY_GOES_ON}` : undefined, reply.until);
     }
     return reply.value.text;
   } finally { clearTimeout(away); signal.removeEventListener('abort', cancel); deafen?.(); }

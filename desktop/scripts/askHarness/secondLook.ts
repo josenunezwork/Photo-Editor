@@ -8,6 +8,7 @@ import type { Finished } from '@/lib/automation/askLook/look';
 import { NoAnswer, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { isList, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import { wholeList } from '@/lib/automation/programBox/seenWords';
+import { textOf } from '@/lib/automation/programBox/wordFiles';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import type { Who } from '@/lib/automation/program/writeProgram';
 
@@ -30,7 +31,7 @@ type Rests = Omit<DoneNote, 'doubts'> & { readonly doubts: readonly { readonly n
 
 export async function secondLook({ about, anew, asker, cameOut, desk, env, first, given, kept, opened, purse, wish }: Asked): Promise<{ outcome: ProgramBoxOutcome; rests: Rests; look: 'fine' | 'mended' | 'doubt' | 'unseen'; usd: number }> {
   let usd = 0;
-  const ask = askClaude({ asker, env, desk, effort: 'low', purse }), givenNames = filesIn(given), lists = givenNames.filter(isList).map((name) => `${name}:\n${wholeList(readFileSync(join(given, name), 'utf8'))}`).join('\n\n');
+  const ask = askClaude({ asker, env, desk, effort: 'low', purse }), givenNames = filesIn(given), lists = givenNames.filter(isList).map((name) => `${name}:\n${wholeList(textOf(name, readFileSync(join(given, name))) ?? '')}`).join('\n\n');
   /** Null when no answer came: then nobody has looked, and that is said. */
   const asked = (model: ModelAsk['model']) => async (question: Omit<ModelAsk, 'model'>): Promise<string | null> => { try { const said = await ask({ ...question, model }, new AbortController().signal); usd += said.usd; return said.text; } catch (error) { if (error instanceof NoAnswer) return null; throw error; } };
   const photoOf = (name: string): Pixels | null => { const photo = readGiven(given, name); return photo && 'data' in photo ? { width: photo.width, height: photo.height, data: new Uint8ClampedArray(photo.data) } : null; };
