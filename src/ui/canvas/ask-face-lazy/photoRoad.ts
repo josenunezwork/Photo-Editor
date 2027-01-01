@@ -34,6 +34,7 @@ import { hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeD
 import { isPicture, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import { ProgramBoxError, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { wholeList } from '@/lib/automation/programBox/seenWords';
+import { textOf } from '@/lib/automation/programBox/wordFiles';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import type { ProgramBoxPort, ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { photoGuide } from '@/lib/automation/program/photoGuide';
@@ -233,7 +234,7 @@ export const photoDesk = (files: readonly File[] | null, document: Document | nu
   };
 };
 
-const listsIn = async (files: readonly File[]): Promise<string> => (await Promise.all(files.filter(isList).map(async (file) => `${file.name}:\n${wholeList(await file.text())}`))).join('\n');
+const listsIn = async (files: readonly File[]): Promise<string> => (await Promise.all(files.filter(isList).map(async (file) => `${file.name}:\n${wholeList(textOf(file.name, new Uint8Array(await file.arrayBuffer())) ?? '(It holds no plain words, so nothing of it is told here.)')}`))).join('\n');
 /** Whoever looks cannot be shown a layered file, so its own flaws would be taken for faults of the work. */
 const layeredIn = (names: readonly string[]): string => { const layered = names.filter((name) => /\.ps[db]$/iu.test(name)); return layered.length ? `${namesOf(layered)}: a layered file they gave, which is not shown to you. The finished picture is made of its layers. Specks, creases and rough edges on a thing in it were there before: they are no fault of this work, unless they asked to have them mended.` : ''; };
 const jpegFrom = ({ data, height, width }: Pixels): Promise<Uint8Array<ArrayBuffer>> => jpegOf({ width, height, bytes: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });

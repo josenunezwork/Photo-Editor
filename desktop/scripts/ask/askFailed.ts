@@ -58,7 +58,7 @@ export async function askMend(asked: Extract<Asked, { is: 'mend' }>, hands: Hand
   if (!mendOne) throw new Sentence('Mending what failed is not joined to this command yet, so nothing was sent. Until then mend the line or the knob and run it again into the same folder.');
   const way = asked.way ?? hands.savedWay(), trouble = hands.wayTrouble(way), each = ONCE_LIMITS.inGroup.usd, mostUsd = ceilingOf(wanted.length * each, asked);
   if (trouble) throw new Sentence(trouble);
-  await agreed(`${countNoun(wanted.length, 'photo')} ${wanted.length === 1 ? 'goes' : 'go'} to Claude one by one, each as a small picture with what it was made by and why it failed. ${way === 'key' ? `Never more than ${moneyText(mostUsd)} on your API key.` : `${ASK_WAY_COPY.usesPlan} It costs no money.`}`, asked, hands.terminal, told);
+  await agreed(`${countNoun(wanted.length, 'photo')} ${wanted.length === 1 ? 'goes' : 'go'} to Claude one by one, each as a small picture with its file’s name, what it was made by and why it failed. ${way === 'key' ? `Never more than ${moneyText(mostUsd)} on your API key.` : `${ASK_WAY_COPY.usesPlan} It costs no money.`}`, asked, hands.terminal, told);
   const given = photosIn(from, Infinity), record = await openRecord(out, from, given.names, run.asked, run.looked);
   try {
     const desk = mkdtempSync(join(tmpdir(), 'ask-mend-')), tools = hands.macTools(join(out, HIDDEN, 'cuts'));

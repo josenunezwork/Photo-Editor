@@ -453,14 +453,16 @@ it('of very many files says before and after Do All that only the first three we
   } finally { for (const name of many) delete photos[name]; }
 });
 
-it('checks what was made of lists alone, too, and says before that they go out: a doubt that holds after two more programs is told', async () => {
-  const ADDS = (sum: number): string => `answer({say: 'It is ${sum.toString()}.', value: ${sum.toString()}});`, pages: string[] = [];
-  const list = Object.assign(new File(['item,price\nJar,2\nLid,3'], 'list.csv'), { text: () => Promise.resolve('item,price\nJar,2\nLid,3') });
-  fake.eyes = ({ page }: ModelAsk) => { pages.push(page); return Promise.resolve({ usd: 0, ms: 1, text: page === CHECK_PAGE ? '{"faults":[{"name":"the sum","why":"2 and 3 are 5.","only":"result"}]}' : '{"faults":[{"shows":"2 and 3 are 5.","real":true}]}' }); };
+it('checks what was made of lists alone, too, and says before that they go out, but not a photo that is only called like one: a doubt that holds after two more programs is told', async () => {
+  const ADDS = (sum: number): string => `answer({say: 'It is ${sum.toString()}.', value: ${sum.toString()}});`, pages: string[] = [], told: string[] = [];
+  const fileOf = (name: string, words: string): File => Object.assign(new File([words], name), { text: () => Promise.resolve(words), arrayBuffer: () => Promise.resolve(Uint8Array.from(words, (letter) => letter.charCodeAt(0)).buffer) });
+  const list = fileOf('list.csv', 'item,price\nJar,2\nLid,3'), renamed = fileOf('trip.txt', '\u00ff\u00d8\u00ff\u00e1\0\u0020Exif at Hollow Lane');
+  fake.eyes = ({ page, words }: ModelAsk) => { pages.push(page); told.push(words); return Promise.resolve({ usd: 0, ms: 1, text: page === CHECK_PAGE ? '{"faults":[{"name":"the sum","why":"2 and 3 are 5.","only":"result"}]}' : '{"faults":[{"shows":"2 and 3 are 5.","real":true}]}' }); };
   fake.says = [ADDS(6), ADDS(7), ADDS(8)];
-  expect(await begun([list])).toContain('Claude checks it, through the engine on this Mac and with your own sign-in: it gets your words, the names of your files, what was made or said, and your lists, up to 16,000 letters.');
+  expect(await begun([list, renamed])).toContain('Claude checks it, through the engine on this Mac and with your own sign-in: it gets your words, the names of your files, what was made or said, and your lists, up to 16,000 letters.');
   await until('done');
   expect([new Set(pages), fake.sent.length, fake.sent[1]!.includes('2 and 3 are 5.'), of('did')[0]!.doubts!.map(({ why }) => why)]).toEqual([new Set([CHECK_PAGE, SURE_PAGE]), 3, true, ['2 and 3 are 5.']]);
+  expect([told.every((words) => words.includes('Jar,2')), told.join('').includes('Hollow Lane')]).toEqual([true, false]);
 });
 
 const CUT = "const photo = await readPicture('a.jpg'); const jug = await cutOut(photo, 'the jug', [10, 10, 60, 50]); savePicture(jug, 'a-new.png'); answer({say: 'The jug is cut out.'});", PLAIN = "answer({say: 'Traced.'});";
@@ -527,7 +529,7 @@ it('takes an image they added beside the open photo: the card names both, a prog
   const print = "const photo = await readPicture('a.jpg'), logo = await readPicture('b.jpg'), doc = newFile({width: 80, height: 60}); doc.add(photo, {name: 'Photo'}); doc.add(resize(logo, {width: 20}), {name: 'Logo', left: 30, top: 20}); savePicture(doc.draw(), 'a-new.png'); answer({say: 'The logo is on the cup.'});", added = file('b.jpg');
   Object.assign(fake, { says: [print, 'KEEP', 'KEEP'] });
   const road = programRoad({} as never), wish = { words: 'Put this logo on the cup', files: null, pictures: true, added }, sends = await road.sends(null, new AbortController().signal, added) as AskSends, card = `${sends.short(true)}\n${sends.full(true)}`;
-  expect([sends.pictures.length, sends.needsPictures, /gets your words and small pictures/u.test(card), card.includes('the name and size of the image you added'), card.includes('One of the two is so small that its picture is all of it.')]).toEqual([2, true, true, true, true]);
+  expect([sends.pictures.length, sends.needsPictures, /gets your words, small pictures and the names of both images/u.test(card), card.includes('the name and size of the image you added'), card.includes('One of the two is so small that its picture is all of it.')]).toEqual([2, true, true, true, true]);
   expect(sends.text(wish)).toMatch(/They added an image to it[\s\S]*b\.jpg: photo, picture 2 beside this text/u);
   work = road.begin(wish, send);
   await until('done');

@@ -72,7 +72,7 @@ function withThings(photo: Picture): { readonly words: string; readonly picture:
 const listOf = (text: string): string => { const words = beginningOf(text), odd = words === text.trimEnd() ? null : oddInTable(text); return odd ? `${words}\n${odd}` : words; };
 const LAYERS = { show: ['place', 'text', 'color', 'look', 'effects'] } as const;
 /** All that is told of a file whose kind the card over the button does not name (`sentWords`). */
-const NO_LIST = 'no picture and no list, so nothing of it is shown here; if it holds words, readText gives them';
+const NO_LIST = 'no picture and no list, so nothing of it can be read here';
 
 /** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. Of more than twelve: `showMany`. `each`: a picture of its own for each of a few, as large as a writer of `front` is shown a photo, so that places can be read off it. */
 export async function showGiven(tools: LookTools, { each = false, front = 3 }: { readonly each?: boolean; readonly front?: Front } = {}): Promise<void> {
