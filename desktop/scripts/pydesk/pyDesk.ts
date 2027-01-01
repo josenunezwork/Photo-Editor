@@ -200,6 +200,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
     await writeFile(at('cells', `${numbered(cell)}.py`), code);
     const { asked, finished, goals, left, look, ms, printed, steps, stepsEnd, stopped, views, why } = await ready.run(cell, code, most, serveInto(calls), isStaged), shown: CellResult['views'][number][] = [], files: string[] = [], stayed: string[] = [];
     until.throwIfAborted();
+    if (stopped === 'disk') await removeLeft(at('work'));
     for (const [n, { jpeg, ...view }] of views.entries()) { const file = `${numbered(cell)}-${n + 1}.jpg`; await writeFile(at('views', file), jpeg); shown.push({ file, ...view }); }
     for (const name of finished?.files ?? []) {
       const why = PLAIN_NAME.test(name) ? await takePlain(at('work', name), at('result', name), { forPerson: true, signal: until }) : 'it is no plain name';

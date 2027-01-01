@@ -1,5 +1,6 @@
 /** The desk's Python as a process of its own: started in the lock, given cells, and ended from outside when a cell runs over its time or memory. */
 import { execFile, spawn } from 'node:child_process';
+import { statfs } from 'node:fs/promises';
 
 import { isRecord, messageReader, oneLine, plainText, writtenMessage, type Block, type Message } from './frames';
 import { lockedPython } from './lockedPython';
@@ -16,7 +17,7 @@ export interface StageLeft { readonly names: readonly (readonly [name: string, w
 export interface OwnFault { readonly tool: string; readonly line: number | null; readonly check: string; readonly why: string; readonly at: readonly [number, number, number, number] | null; readonly numbers: Readonly<Record<string, number>>; readonly certain: boolean }
 /** Held against the finished pictures: whether the step's work went `on` into one of them, and which. */
 export interface EndFault extends OwnFault { readonly cell: number; readonly went: 'on' | 'gone' | 'unknown'; readonly picture: number }
-export type Stopped = 'time' | 'memory' | 'crash';
+export type Stopped = 'time' | 'memory' | 'disk' | 'crash';
 export interface CellEnd {
   /** Null where the cell ran to its end, in an error or not. After any other end the process is gone. */
   readonly stopped: Stopped | null;
@@ -83,6 +84,12 @@ function faultsOf(value: unknown): readonly EndFault[] {
 }
 const ownFault = ({ at, certain, check, line, numbers, tool, why }: EndFault): OwnFault => ({ tool, line, check, why, at, numbers, certain });
 
+/** In MB. Below this macOS itself has no room left to work, and what the person has open may be lost. */
+const LEAST_ROOM = 2000, MOST_TAKEN = 1000;
+/** Only a program that takes much of the last room is stopped: a Mac that was full before, and a large set on a large disk, go on. */
+export const takesLastRoom = (before: number, now: number): boolean => now < LEAST_ROOM && before - now > MOST_TAKEN;
+const roomAt = (folder: string): Promise<number | null> => statfs(folder).then(({ bavail, bsize }) => bavail * bsize / 1024 ** 2, () => null);
+
 const said = (command: string, ...args: readonly string[]): Promise<string> => new Promise((done) => { execFile(command, args, (error, text) => { done(error ? '' : text); }); });
 /** In MB, or null where the process is gone. `footprint` also counts what a full Mac has pressed together or written to its disk, and `ps`, where that gives no answer, only what lies in memory right now. */
 async function memoryOf(pid: number): Promise<number | null> {
@@ -102,7 +109,7 @@ function workClock(most: number, onOver: () => void): { readonly goOn: () => voi
 /** `folder`: the request's, with `work/.tmp` in it. `until`: with it the process ends, whatever it is at, and what waits for it ends too. */
 export async function startKernel(folder: string, env?: string, until?: AbortSignal): Promise<Kernel> {
   until?.throwIfAborted();
-  const how = lockedPython(folder, env), child = spawn(how.command, how.args, { cwd: how.cwd, env: how.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const room = await roomAt(folder), how = lockedPython(folder, env), child = spawn(how.command, how.args, { cwd: how.cwd, env: how.env, stdio: ['pipe', 'pipe', 'pipe'] });
   let isOver = false, beside = '', broken = '', hear: ((message: Message, blocks: readonly Block[]) => void) | null = null, leave: (() => void) | null = null;
   const gone = new Promise<void>((done) => {
     const end = (): void => { isOver = true; done(); leave?.(); };
@@ -127,7 +134,10 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
     ticks += 1;
     if (isLooking || (!stopCell && ticks % 4)) return;
     isLooking = true;
-    void memoryOf(child.pid!).then((mb) => { isLooking = false; if (mb !== null && mb > most) (stopCell ?? halt)('memory'); });
+    void Promise.all([memoryOf(child.pid!), roomAt(folder)]).then(([mb, now]) => {
+      isLooking = false;
+      if (mb !== null && mb > most) (stopCell ?? halt)('memory'); else if (room !== null && now !== null && takesLastRoom(room, now)) (stopCell ?? halt)('disk');
+    });
   }, LOOK_MS);
   void gone.then(() => { clearInterval(looks); });
   const reason = (): string => [broken, beside.trim()].filter(Boolean).join('\n') || 'The Python ended by itself.';
@@ -159,7 +169,7 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
         done({ printed, views, ms, goals: null, asked: null, look: null, finished: null, steps: [], stepsEnd: [], left, ...of });
       };
       leave = () => {
-        const over = { time: `The cell ran over its ${limits.ms / 1000} seconds and was stopped.`, memory: `The cell took more than its ${limits.mb} MB of memory and was stopped.`, crash: reason() };
+        const over = { time: `The cell ran over its ${limits.ms / 1000} seconds and was stopped.`, memory: `The cell took more than its ${limits.mb} MB of memory and was stopped.`, disk: 'The program filled the disk until this Mac had almost no room left, so it was stopped, and what it had written is gone. Let it save less, or make room.', crash: reason() };
         end({ stopped, why: over[stopped] });
       };
       const answer = async (call: unknown, asked: Omit<KernelCall, 'pixels'>): Promise<void> => {
