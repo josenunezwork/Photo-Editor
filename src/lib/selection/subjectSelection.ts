@@ -102,6 +102,12 @@ async function selectionFromCoverageAsync(
   };
 }
 
+/** The same as `subjectAlphaSelection`, in slices with a painted frame between them for a large photo; null once stopped or where nothing is covered. */
+export async function subjectAlphaSelectionAsync(width: number, height: number, alpha: Uint8Array, signal: AbortSignal): Promise<Selection | null> {
+  const selection = signal.aborted ? null : await selectionFromCoverageAsync(width, height, alpha, 1 / 255, false, signal);
+  return selection?.bounds && !signal.aborted ? selection : null;
+}
+
 export interface SubjectSelectionPorts extends SubjectBackgroundPreparationPorts {
   publish(source: NonNullable<ReturnType<SubjectBackgroundPreparationPorts['read']>>, selection: Selection, mode: SelectionCombineMode, label: string): boolean | 'review';
   notify(message: string): void;
