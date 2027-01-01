@@ -60,7 +60,7 @@ export async function runWish({ ask, asks, beside, box, files, front, isAlone, o
     ports: { ...macPorts(tools, front), asks, ask: (...asked) => whole(ask(...asked)) },
     glance: (outcome) => whole(box.glance(files, jpeg, outcome)),
     write: strongest ? strongestFirst(write, strongest) : write,
-    run: async (program, still, kept) => whole(box.run(program, files, still, besides(await beside?.(program), kept), { front, ...(kept?.isShelf ? { desk: false } : {}), ...(leftOpen ? { leftOpen } : {}) })),
+    run: async (program, still, kept) => box.run(program, files, still, besides(await beside?.(program), kept), { front, ...(kept?.isShelf ? { desk: false } : {}), ...(leftOpen ? { leftOpen } : {}) }),
   }).then((one) => (isCutOff ? cutOff(one) : one), (error: unknown) => {
     // Who stops now keeps what stands.
     if (!signal.aborted || !stands) throw error;
