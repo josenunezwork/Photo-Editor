@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, MessageChannelMain, session } from 'electron';
 
 import { frameReader, packed } from './boxFrames';
-import { GRAPHICS_OPS, type FileAt, type ModelAt } from './graphicsModels';
+import { GRAPHICS_OPS, type FileAt, type ModelAt } from './graphicsAsked';
 import type { FromPage, ToPage } from './graphicsPage';
 
 const folder = process.argv.at(-1)!;

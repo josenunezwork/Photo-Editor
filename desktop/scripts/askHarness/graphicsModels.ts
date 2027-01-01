@@ -6,12 +6,10 @@ import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 
 import { frameReader, packed } from './boxFrames';
+import { lacksBox } from './boxPort';
+import { GRAPHICS_OPS, type ModelAt } from './graphicsAsked';
+import { inTurn } from './largeModels';
 
-/** `open`: the model as JSON, then each `view` as bytes; one answer for each. */
-export const GRAPHICS_OPS = { open: 1, view: 2, made: 3, failed: 4, ready: 5 } as const;
-export interface FileAt { readonly path: string; readonly byteLength: number; readonly sha256: string }
-/** The runtime of a cut-out model comes before the model itself. `script`: what that runtime has to have run in the page before. */
-export interface ModelAt { readonly is: 'fill' | 'strongCutter' | 'usualCutter'; readonly files: readonly FileAt[]; readonly script?: string }
 export interface GraphicsModel { readonly run: (view: Uint8Array) => Promise<Uint8Array<ArrayBuffer>>; readonly close: () => void }
 
 /** It holds a part of the memory of the graphics chip. A view takes less than half a second; one that takes that long is not coming. */
@@ -24,6 +22,9 @@ const PRELOAD = `require('electron').ipcRenderer.once('graphics', ({ ports }) =>
 interface Opened { readonly ask: (op: number, bytes: Uint8Array) => Promise<Uint8Array<ArrayBuffer>>; readonly child: ChildProcess }
 
 async function openGraphics(model: ModelAt, onGone: () => void): Promise<Opened> {
+  const lacks = lacksBox();
+  // Electron's own index would fetch what is missing.
+  if (lacks) throw new Error(lacks);
   const need = createRequire(nodePath.join(import.meta.dirname, '../../package.json')), electron = need('electron') as unknown as string, { build } = need('esbuild') as typeof import('esbuild');
   const folder = mkdtempSync(nodePath.join(tmpdir(), 'graphics-')), of = (name: string): string => nodePath.join(import.meta.dirname, name), to = (name: string): string => nodePath.join(folder, name);
   await Promise.all([
@@ -56,12 +57,9 @@ async function openGraphics(model: ModelAt, onGone: () => void): Promise<Opened>
 /** At rest it holds up nobody who wants to end. */
 function hold({ child }: Opened, isHeld: boolean): void { const turn = isHeld ? 'ref' : 'unref'; child[turn](); for (const pipe of [child.stdin, child.stdout, child.stderr]) (pipe as unknown as { ref(): void; unref(): void })[turn](); }
 
-/** Each model takes up to 3 GB while it works: one view is worked on at a time, and a model waits until the page of another one is gone. */
-let isFree: Promise<unknown> = Promise.resolve(), front: { readonly end: () => Promise<void> } | null = null;
-
 export function graphicsModel(model: ModelAt): GraphicsModel {
   let opened: Promise<Opened> | null = null, rest: ReturnType<typeof setTimeout> | undefined;
-  const own = { end: async (): Promise<void> => {
+  const own = { rest: async (): Promise<void> => {
     clearTimeout(rest);
     const one = await opened?.catch(() => null), child = one?.child;
     opened = null;
@@ -71,14 +69,13 @@ export function graphicsModel(model: ModelAt): GraphicsModel {
   } };
   const ask = async (view: Uint8Array): Promise<Uint8Array<ArrayBuffer>> => {
     clearTimeout(rest);
-    if (front !== own) { const other = front; front = own; await other?.end(); }
     const mine = opened ??= openGraphics(model, () => { if (opened === mine) opened = null; }), one = await mine;
     hold(one, true);
-    try { return await one.ask(GRAPHICS_OPS.view, view); } finally { hold(one, false); rest = setTimeout(() => { void own.end(); }, REST_MS); rest.unref(); }
+    try { return await one.ask(GRAPHICS_OPS.view, view); } finally { hold(one, false); rest = setTimeout(() => { void own.rest(); }, REST_MS); rest.unref(); }
   };
   return {
-    run: (view) => { const made = isFree.then(() => ask(view)); isFree = made.catch(() => undefined); return made; },
-    close: () => { void own.end(); },
+    run: (view) => inTurn(own, () => ask(view)),
+    close: () => { void own.rest(); },
   };
 }
 

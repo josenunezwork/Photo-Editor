@@ -6,7 +6,7 @@ import { discInput, isDisc } from '@/lib/segmentation/knownDisc';
 import { SALIENT_OBJECT_SIZE as SIZE, salientObjectProbability, type SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
 import { openStrongCutter } from '@/ui/canvas/segmentation-lazy/strongCutterNet';
 
-import type { ModelAt } from './graphicsModels';
+import type { ModelAt } from './graphicsAsked';
 
 type Bytes = Uint8Array<ArrayBuffer>;
 type Made = Bytes | Uint8ClampedArray<ArrayBuffer>;

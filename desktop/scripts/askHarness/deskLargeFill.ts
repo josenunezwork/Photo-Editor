@@ -1,14 +1,14 @@
 /** The app's large fill model for a process without a page. It is kept as the app keeps it, half its size, in the folder of the models that the command line fetches; `npm run desk:models` brings it there. */
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
 
-import { lamaLayout, packLamaWeights } from '@/lib/fill/bigLamaWeights';
-import { LARGE_FILL_FILE, LARGE_FILL_KEPT_SHA256 } from '@/lib/segmentation/largeFillModel';
+import { lamaLayout } from '@/lib/fill/bigLamaWeights';
+import { LARGE_FILL_KEPT_SHA256 } from '@/lib/segmentation/largeFillModel';
 
 import { localModelCacheDirectory } from '../../../scripts/marketplaceBatch/liteRtNode';
 import type { DrawView } from './fillHere';
-import { graphicsRun, type FileAt } from './graphicsModels';
+import type { FileAt } from './graphicsAsked';
+import { graphicsRun } from './graphicsModels';
 
 export const largeFillAt = (): FileAt => ({ path: join(localModelCacheDirectory(), `big-lama-${LARGE_FILL_KEPT_SHA256.slice(0, 12)}.bin`), byteLength: lamaLayout().byteLength, sha256: LARGE_FILL_KEPT_SHA256 });
 
@@ -21,15 +21,3 @@ export const largeFillHere: DeskLargeFill = {
     return new Uint8ClampedArray(buffer, byteOffset, byteLength);
   },
 };
-
-const isWhole = (bytes: Uint8Array, { byteLength, sha256 }: Pick<FileAt, 'byteLength' | 'sha256'>): boolean => bytes.byteLength === byteLength && createHash('sha256').update(bytes).digest('hex') === sha256;
-/** Whole and unharmed. */
-export function isLargeFillSound(): boolean { try { return isWhole(readFileSync(largeFillAt().path), largeFillAt()); } catch { return false; } }
-/** Bytes that are not the model's are not kept. */
-export function keepLargeFill(file: Uint8Array<ArrayBuffer>): void {
-  const at = largeFillAt(), part = `${at.path}.${process.pid.toString()}.part`, packed = isWhole(file, LARGE_FILL_FILE) ? packLamaWeights(file) : null;
-  if (!packed || !isWhole(packed, at)) throw new Error('This is not the large fill model, or it is damaged.');
-  mkdirSync(dirname(at.path), { recursive: true });
-  writeFileSync(part, packed);
-  renameSync(part, at.path);
-}

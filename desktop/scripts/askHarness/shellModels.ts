@@ -14,6 +14,7 @@ import { appFolder } from '../../../scripts/claudeKey/askWayChoice';
 import { engineSettingsPath, readEngineSettings } from '../../../scripts/generalImageWorker/engineSettings';
 import type { DesktopSection } from '../../src/ipcRouter';
 import { createModelsSection, nodeDeps } from '../../src/sections/models';
+import { inTurn } from './largeModels';
 
 export interface ShellModels {
   /** Null where that `desktop.json` sets up no SAM, as in the app. */
@@ -33,7 +34,7 @@ export async function openShellModels(folder: string): Promise<ShellModels> {
 }
 
 /** SAM 3.1, which finds a thing by its name. */
-export interface FinderByWords { readonly sam: SamFinder; readonly close: () => void; /** Its memory is free when this is done; the next question starts it again. */ readonly rest?: () => Promise<void> }
+export interface FinderByWords { readonly sam: SamFinder; readonly close: () => void }
 /** The engine's own settings name the same three places as a `desktop.json` does. */
 async function asEngineHasIt(): Promise<string | null> {
   const { 'sam31-checkpoint': sam31Checkpoint, 'sam31-code-root': sam31CodeRoot, 'sam31-python': modelsPython } = await readEngineSettings(engineSettingsPath(process.env)).catch(() => ({}) as Awaited<ReturnType<typeof readEngineSettings>>);
@@ -41,7 +42,7 @@ async function asEngineHasIt(): Promise<string | null> {
 }
 /**
  * The finder by words as this Mac has it: where the Mac app has it, else where the engine has it (docs/SAM_LOCAL_SETUP.md). Null where neither
- * has it. It fetches nothing and is quick to say so: the model starts with the first question.
+ * has it. It fetches nothing and is quick to say so: the model starts with the first question, and again with the next one after another large model was asked (largeModels.ts).
  */
 export async function finderByWordsHere(app = appFolder(), engine = asEngineHasIt): Promise<FinderByWords | null> {
   const own = nodeDeps({ userDataPath: app });
@@ -50,7 +51,9 @@ export async function finderByWordsHere(app = appFolder(), engine = asEngineHasI
   for (const text of [deps.readText(join(app, 'desktop.json')), await engine()]) {
     if (text === null) continue;
     const { close, sam } = await modelsOf(createModelsSection({ ...deps, readText: (path) => (basename(path) === 'desktop.json' ? text : null) }));
-    if (sam) return { sam, close: () => { void close(); }, rest: close };
+    if (!sam) continue;
+    const own = { rest: close };
+    return { sam: { byName: (...given) => inTurn(own, () => sam.byName(...given)), inBox: (...given) => inTurn(own, () => sam.inBox(...given)) }, close: () => { void close(); } };
   }
   return null;
 }
