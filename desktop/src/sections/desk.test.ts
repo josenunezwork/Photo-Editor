@@ -130,6 +130,12 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
     }
   };
 
+  it('has the host do a job in the smoke check; without the host that fails a packaged app, and no other', async () => {
+    const no = (): never => { throw new Error('Nothing is started.'); }, { children, section } = app(null), packaged = createSection({ userDataPath: home, isSmoke: true, isPackaged: true, getWindow: () => null, emit: () => undefined }, { bundle: () => null, now: Date.now, fork: no, models: no });
+    expect([await section.smoke?.(), await packaged.smoke?.(), children]).toEqual([{}, { 'host-does-a-job': false }, []]);
+    if (canTestDesk()) expect(await app(shipped).section.smoke?.()).toEqual({ 'host-does-a-job': true });
+  });
+
   it('says that the host is not there, and starts nothing', async () => {
     const { call, children, section } = app(null), job: DeskJob = { is: 'program', id: id(), program: 'x', photos: ['a.jpg'] };
     expect([await call('desk.status'), await call('desk.start', { job }), section.keepsAppAlive?.(), children]).toEqual([{ ok: true, value: { lacks: 'host', jobs: [] } }, { ok: false, code: 'unavailable' }, null, []]);

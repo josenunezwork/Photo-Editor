@@ -23,6 +23,7 @@ import { APP_SHORT_NAME } from '../brand';
 import { appBoxes } from '../codeBox/appBox';
 import { createCliAccounts, nodeCliAccountsDeps } from '../cliAccounts';
 import { claudeInputInPlaces, DESK_GRACE_MS, openDeskModels, type DeskModels, type DeskModelsDeps } from '../deskModels';
+import { deskHostChecks } from '../deskSmoke';
 import { deskBoxKeeper } from '../deskWords';
 import { openQuestionCheck } from '../deskQuestionCheck';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
@@ -128,52 +129,54 @@ export function createSection(context: SectionContext, deps: DeskSectionDeps = e
   };
   const goesOn = ({ id, is }: DeskJob): boolean => is !== 'wish' || own.has(id);
 
-  return {
-    handlers: {
-      'desk.status': async (given): Promise<DesktopDeskStatus> => {
-        try {
-          const now = await call('status', given), some = [...brokeOff.values()].sort((a, b) => b.at - a.at).slice(0, DESKTOP_MOST_DESK_OVER);
-          return some.length === 0 ? now : { ...now, brokeOff: some.map(({ at, job }) => ({ id: job.id, is: job.is, at, goesOn: goesOn(job) })) };
-        } catch { return { lacks: 'host', jobs: [] }; }
-      },
-      'desk.start': ({ job }) => startOnce(job.id, async (check) => {
-        check();
-        if (live.has(job.id) || brokeOff.has(job.id)) throw new DesktopSectionError('exists');
-        return begin(job);
-      }),
-      'desk.goOn': ({ id }) => startOnce(id, async (check) => {
-        check();
-        const one = brokeOff.get(id);
-        if (!one) throw new DesktopSectionError('not-found');
-        if (!goesOn(one.job)) throw new DesktopSectionError('gone');
-        brokeOff.delete(id);
-        try { return await begin(one.job); } catch (error) { if (up) brokeOff.set(id, one); throw error; }
-      }),
-      'desk.stop': async (given) => {
-        models?.halt(given.id);
-        const begins = starting.get(given.id);
-        if (begins) { begins.isUnwanted = true; await begins.done.catch(() => undefined); models?.halt(given.id); }
-        const said = await call('stop', given);
-        isOver(given.id);
-        return said;
-      },
-      'desk.letGo': async (given) => {
-        if (live.has(given.id) || starting.has(given.id)) throw new DesktopSectionError('exists');
-        const said = await call('letGo', given);
-        isOver(given.id);
-        return said;
-      },
-      'desk.answer': (given) => call('answer', given),
-      'desk.rows': async (given) => {
-        await host().catch(() => undefined);
-        if (!brokeOff.has(given.id)) return call('rows', given);
-        // No more will come, and nobody is to wait for it.
-        const said = await call('rows', { id: given.id, from: given.from });
-        return said.rows.length === 0 ? { ...said, isOver: true } : said;
-      },
-      'desk.give': (given) => call('give', given),
-      'desk.take': (given) => call('take', given),
+  const handlers: DesktopSection['handlers'] = {
+    'desk.status': async (given): Promise<DesktopDeskStatus> => {
+      try {
+        const now = await call('status', given), some = [...brokeOff.values()].sort((a, b) => b.at - a.at).slice(0, DESKTOP_MOST_DESK_OVER);
+        return some.length === 0 ? now : { ...now, brokeOff: some.map(({ at, job }) => ({ id: job.id, is: job.is, at, goesOn: goesOn(job) })) };
+      } catch { return { lacks: 'host', jobs: [] }; }
     },
+    'desk.start': ({ job }) => startOnce(job.id, async (check) => {
+      check();
+      if (live.has(job.id) || brokeOff.has(job.id)) throw new DesktopSectionError('exists');
+      return begin(job);
+    }),
+    'desk.goOn': ({ id }) => startOnce(id, async (check) => {
+      check();
+      const one = brokeOff.get(id);
+      if (!one) throw new DesktopSectionError('not-found');
+      if (!goesOn(one.job)) throw new DesktopSectionError('gone');
+      brokeOff.delete(id);
+      try { return await begin(one.job); } catch (error) { if (up) brokeOff.set(id, one); throw error; }
+    }),
+    'desk.stop': async (given) => {
+      models?.halt(given.id);
+      const begins = starting.get(given.id);
+      if (begins) { begins.isUnwanted = true; await begins.done.catch(() => undefined); models?.halt(given.id); }
+      const said = await call('stop', given);
+      isOver(given.id);
+      return said;
+    },
+    'desk.letGo': async (given) => {
+      if (live.has(given.id) || starting.has(given.id)) throw new DesktopSectionError('exists');
+      const said = await call('letGo', given);
+      isOver(given.id);
+      return said;
+    },
+    'desk.answer': (given) => call('answer', given),
+    'desk.rows': async (given) => {
+      await host().catch(() => undefined);
+      if (!brokeOff.has(given.id)) return call('rows', given);
+      // No more will come, and nobody is to wait for it.
+      const said = await call('rows', { id: given.id, from: given.from });
+      return said.rows.length === 0 ? { ...said, isOver: true } : said;
+    },
+    'desk.give': (given) => call('give', given),
+    'desk.take': (given) => call('take', given),
+  };
+  return {
+    handlers,
+    smoke: () => deskHostChecks((name, given) => Promise.resolve((handlers as Readonly<Record<string, (given: unknown) => unknown>>)[name]!(given)), context.isPackaged, (line) => { process.stderr.write(`${line}\n`); }),
     keepsAppAlive: () => (live.size > 0 ? 'work' : null),
     stop: async () => {
       isStopping = true;
