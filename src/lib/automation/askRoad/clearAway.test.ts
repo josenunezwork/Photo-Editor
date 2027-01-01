@@ -52,7 +52,8 @@ it('gives a filling that shows to who asks to see it, with what speaks against i
   if (quiet.ok || shown.ok || !shown.almost) throw new Error('It passed for sound.');
   expect([quiet.almost, shown.say === quiet.say]).toEqual([undefined, true]);
   const { at: { bottom, left, right, top }, made, why } = shown.almost;
-  expect([exact(made, 120, 80)[1]! > 170, exact(made, 20, 20), why, left >= 90 && right <= 150 && top >= 50 && bottom <= 110]).toEqual([true, exact(photo(), 20, 20), 'a patch shows that fits nothing beside it', true]);
+  const unlike = [110, 120, 130].reduce((sum, x) => sum + exact(made, x, 80).reduce((most, one, c) => Math.max(most, Math.abs(one - GROUND[c]!)), 0), 0) / 3;
+  expect([unlike > 20, exact(made, 20, 20), why, left >= 90 && right <= 150 && top >= 50 && bottom <= 110]).toEqual([true, exact(photo(), 20, 20), 'a patch shows that fits nothing beside it', true]);
 });
 
 it('says that a picture is needed where the ground cannot go on', async () => {
