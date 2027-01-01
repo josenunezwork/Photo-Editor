@@ -1,14 +1,15 @@
 /** The desk against the real Python in its lock, with tools that only count. It needs macOS and desktop/python/setup.sh; elsewhere it is skipped and says so, or fails with PYDESK_REQUIRED=1. */
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { homedir, release, tmpdir, userInfo } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DeskTools } from './deskToolsPort';
+import { startKernel } from './kernelProcess';
 import { canTestDesk, deskEnv } from './lockedPython';
 import { openPyDesk, type PyDesk, type PyDeskAsk } from './pyDesk';
 
@@ -122,7 +123,7 @@ for work in (lambda: socket.socket(17, socket.SOCK_RAW), socket.gethostname):
 for name in ('/dev/mem', '/dev/bpf0', '/dev/tty', '/dev/oslog', '/dev/disk0'):
     try: os.open(name, os.O_RDONLY | os.O_NONBLOCK); tried(name, True)
     except OSError: tried(name, False)
-print(sorted(os.environ), 'marker' in str(os.environ), '${userInfo().username}' in str(os.environ))
+print(sorted(os.environ), 'marker' in str(os.environ), any(name in str(os.environ) for name in ('${userInfo().username}', '${basename(at)}')))
 print('needed', platform.node(), platform.system(), platform.release() == '${release()}', platform.machine(), os.cpu_count() == cv2.getNumberOfCPUs(), os.getloadavg()[0] >= 0, os.sysconf('SC_ARG_MAX') > 0, os.sysconf('SC_PHYS_PAGES') > 0)`);
         expect([why, printed.match(/THROUGH.*/gu)]).toEqual([null, null]);
         expect(printed.match(/refused/gu)).toHaveLength(52);
@@ -154,6 +155,14 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
       await over;
       expect([isThere(pid), readdirSync(join(at, 'request/cells')).filter((name) => name.endsWith('.json'))]).toEqual([false, []]);
       await expect(one.run('a = 1')).rejects.toThrow('Stop was pressed.');
+    });
+
+    it('hears a stop that comes before the Python is there', async () => {
+      const folder = join(at, 'alone'), halt = new AbortController();
+      mkdirSync(join(folder, 'work/.tmp'), { recursive: true });
+      const started = startKernel(folder, undefined, halt.signal);
+      halt.abort(new Error('Stop was pressed.'));
+      await expect(started).rejects.toThrow('Stop was pressed.');
     });
 
     it('ends a Python that only starts', async () => {

@@ -27,4 +27,4 @@ __all__ = ['open', 'save', 'show', 'find', 'cutout', 'lay', 'goals', 'look', 'fi
 def __getattr__(name):
     if name.startswith('__'):
         raise AttributeError(name)
-    raise AttributeError(f'cg has no {name}. It has {", ".join(one for one in __all__ if one.islower())}. All else is numpy, cv2, PIL, skimage and scipy as they are.')
+    raise AttributeError(f'cg has no {name}. It has {", ".join(one for one in __all__ if one.islower())}. All else is numpy, cv2, PIL and scipy as they are.')

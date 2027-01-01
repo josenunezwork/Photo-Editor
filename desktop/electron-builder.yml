@@ -29,7 +29,17 @@ extraResources:
   # started by the engine section as an Electron utility process.
   - from: ../.tmp/desktop-engine
     to: engine
+  # The desk's own Python and the code of the desk (scripts/packDeskPython.mjs), signed before the app is.
+  - from: ../.tmp/desktop-python
+    to: python
+  - from: ../.tmp/desktop-pydesk
+    to: pydesk
 mac:
+  # What the Python's libraries need (python/pinned.json).
+  minimumSystemVersion: "15.0"
+  # Signed one by one already; signing them again here would take the Python's own exception from it.
+  signIgnore:
+    - /Contents/Resources/(python|pydesk)/
   target:
     - target: dir
       arch:

@@ -14,7 +14,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 import { apiAddress } from '../../../scripts/claudeKey/claudeByKey';
 import { loadHandImage } from '../../../scripts/hand/io';
-import { deskEnv, lacksDesk } from '../pydesk/lockedPython';
+import { deskCode, deskEnv, lacksDesk } from '../pydesk/lockedPython';
 import type { LadderRan } from '../pydesk/ladder';
 import { goInOneGo } from '../pydesk/oneGo';
 import { saidChanged, saidStayed } from '../pydesk/forPerson';
@@ -58,7 +58,7 @@ const orUsual = (ask: Asker['ask'], { isGone, onGone }: Strongest): Asker['ask']
 /** Nothing of this Mac goes along but what was named in the question before. */
 const withoutMac = (asker: Asker, own: Own & { readonly answers: string[] }): Asker => ({ ...asker, ask: async (one, signal) => { const answer = await asker.ask({ ...one, words: forModel(one.words, own) }, signal); own.answers.push(answer.text); return answer; } });
 /** Where the Python itself lies: a program can print that, too. */
-const deskPlaces = (): readonly string[] => [deskEnv(), dirname(dirname(realpathSync(join(deskEnv(), 'bin/python')))), resolve(import.meta.dirname, '../../python')];
+const deskPlaces = (): readonly string[] => [deskEnv(), dirname(dirname(realpathSync(join(deskEnv(), 'bin/python')))), deskCode()];
 const listed = (names: readonly string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}` : names.join(''));
 
 export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskTools, here, paidBy, savedWay, signal: stop, terminal, told, wayTrouble, ...hands }: Hands): Promise<Counts> {

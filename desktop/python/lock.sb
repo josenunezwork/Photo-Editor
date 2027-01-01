@@ -10,13 +10,12 @@
 (deny process-info* iokit-get-properties iokit-set-properties iokit-open nvram*)
 (allow process-info* (target self))
 (deny syscall-unix (syscall-number SYS_shmsys SYS_shmget SYS_shmat SYS_shmdt SYS_shmctl SYS_semsys SYS_semget SYS_semop SYS_semctl SYS_msgsys SYS_msgget SYS_msgsnd SYS_msgrcv SYS_msgctl))
-(allow file-read-metadata (literal "/etc") (literal "/tmp") (literal "/var") (path-ancestors "/opt/homebrew/opt")
+(allow file-read-metadata (literal "/etc") (literal "/tmp") (literal "/var")
   (path-ancestors (param "ENV")) (path-ancestors (param "PYTHON")) (path-ancestors (param "DESK")) (path-ancestors (param "FOLDER")))
 (allow file-read* (literal "/") (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom")
   (subpath "/usr/lib") (subpath "/usr/share") (subpath "/System/Library") (subpath "/System/Volumes/Preboot/Cryptexes") (subpath "/Library/Fonts") (subpath "/private/var/db/timezone")
-  (subpath "/opt/homebrew/Cellar") (subpath "/opt/homebrew/opt") (subpath "/opt/homebrew/lib")
   (subpath (param "ENV")) (subpath (param "PYTHON")) (subpath (param "DESK")) (subpath (param "FOLDER")))
-(allow file-map-executable (subpath "/usr/lib") (subpath "/System/Library") (subpath "/opt/homebrew/Cellar") (subpath "/opt/homebrew/opt") (subpath "/opt/homebrew/lib") (subpath (param "ENV")) (subpath (param "PYTHON")))
+(allow file-map-executable (subpath "/usr/lib") (subpath "/System/Library") (subpath (param "ENV")) (subpath (param "PYTHON")))
 ; What the app writes into the request's folder (cells, record, store) this Python may read and not change.
 (allow file-write* (subpath (param "WORK")))
 ; Its own folder stays where it is: a link in its place would lead the app elsewhere.

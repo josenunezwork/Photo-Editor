@@ -48,12 +48,12 @@ photos in five sizes; of more the person is told.
 12 megapixels goes to the app and comes back as a mask in 0.09 to 0.3 s, and in 0.04 s out of the store. The cut-out of a sample photo took 7 s, and 1 ms the second time.
 
 **How the gate would hold it.** The gate's desktop step runs `pyDesk.test.ts` already, and that runs the tests of `cg`. Where the Python is missing they are skipped and say so, which is no proof. So the
-gate would run `desktop/python/setup.sh` once on its Mac (one environment for all working copies, in the person's cache folder, named after a print of `requirements.txt`) and set `PYDESK_REQUIRED=1` for
+gate would run `desktop/python/setup.sh` once on its Mac (one environment for all working copies, in the person's cache folder, named after a print of `pinned.json`) and set `PYDESK_REQUIRED=1` for
 its `desktop:test` step and for the heavy tests: then a missing Python, or a missing cut-out model in the heavy one, is red. This change does not touch the gate.
 
 **Known and left open.**
 - `sandbox-exec`, which lays the lock, is called deprecated by Apple. Another way has to be found before people get this.
-- How Python comes to a person's Mac is not decided. For development `desktop/python/setup.sh` makes it, from pinned versions, in the person's cache folder.
+- How Python comes to a person's Mac: the app carries it, the same that `desktop/python/setup.sh` makes for development (`draft-pyship.md`).
 - Memory and disk are looked at four times a second, and once a second between two cells, so a program can be over a limit for a moment.
 - A program can still learn that a process of some number is there, its group, and how its program is signed.
 - Of the program's own bytes a layered file that was written anew still has the names of its layers, its words with their fonts and sizes, its pixels, and the numbers of its effects and adjustments. Its notes,

@@ -85,7 +85,7 @@ const texts = (value: unknown): readonly string[] => (Array.isArray(value) ? val
 
 /** All that a stage hangs on beside its code and the stages before it: what was given, the tools, and our own Python. */
 async function groundOf(given: readonly string[], { name }: DeskTools, signal?: AbortSignal): Promise<string> {
-  const made = createHash('sha256').update(name), own = (await filesIn(PYTHON)).filter((one) => /(?:^requirements\.txt|\.py)$/u.test(one) && !/^test/u.test(one));
+  const made = createHash('sha256').update(name), own = (await filesIn(PYTHON)).filter((one) => /(?:^pinned\.json|\.py)$/u.test(one) && !/^test/u.test(one));
   for (const path of [...given, ...own.map((one) => join(PYTHON, one))]) made.update(`${basename(path)}\n`).update(await markOf(path, signal));
   return made.digest('hex');
 }

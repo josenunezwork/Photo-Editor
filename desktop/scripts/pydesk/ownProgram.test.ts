@@ -128,11 +128,10 @@ print(0)`);
 
   it('hands over what it can where one file cannot be written anew, and tells what became plainer', async () => {
     const { run } = request(), { changed = [], beside, files, folder, stayed = [] } = (await run(whole(ONE, `# stage: save all
-import tifffile
 from PIL import Image
 from psd_tools import PSDImage
 deep = np.full((20, 30, 3), 40000, np.uint16); small = Image.fromarray(img[:20, :30, :3])
-cg.save(img, 'one.png'); tifffile.imwrite('deep.tif', deep, photometric='rgb'); small.convert('CMYK').save('inks.tif')
+cg.save(img, 'one.png'); cv2.imwrite('deep.tif', deep); small.convert('CMYK').save('inks.tif')
 small.save('film.png', save_all=True, append_images=[small.rotate(180)]); small.save('pages.tif', save_all=True, append_images=[small])
 PSDImage.new('RGB', (30, 20), depth=32).save('light.psd'); PSDImage.new('RGB', (30, 20), depth=16).save('deep.psd')
 cg.finish(['one.png', 'light.psd'], 'All.')`))).end.made!;

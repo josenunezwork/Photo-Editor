@@ -1,7 +1,7 @@
 /** What stands before the guide of the Python desk for somebody who runs a program of their own from the command line. Every command in it runs in askGuide.test.ts, in this order, in one folder. */
 export const PROGRAM_HEAD = `# A Python program for photos, run by Creative Gates
 
-You write a Python file, and the command runs it on this Mac: with numpy, OpenCV, Pillow, scikit-image and SciPy, and with our package \`cg\`, which reaches the app's own tools for cutting out, light, color, shadows, clearing, words and layered files. No model is asked, nothing leaves the Mac, and it costs nothing. The program is locked in: it has no network, and it sees only the photos it was given and its own folder. The photos never change.
+You write a Python file, and the command runs it on this Mac: with numpy, OpenCV, Pillow, psd-tools and SciPy, and with our package \`cg\`, which reaches the app's own tools for cutting out, light, color, shadows, clearing, words and layered files. No model is asked, nothing leaves the Mac, and it costs nothing. The program is locked in: it has no network, and it sees only the photos it was given and its own folder. The photos never change.
 
 1. Look first: \`npm --silent run ask -- python --in photos/mug.jpg --out out/mug\`
    It writes each photo with a ruler in its own pixels, and says how large it is, where its thing stands and what color its edge has. Open that picture: a place in your program is a place on that ruler. A folder after \`--in\` gives every photo in it, iPhone photos (HEIC) too, and the files beside them, such as a price list (CSV or Excel), a logo (SVG too) or a font. From then on \`out/mug\` knows them, and \`--in\` may be left out.

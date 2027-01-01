@@ -1,8 +1,12 @@
 /** A picture that a program made, written anew by the app. Of the file only the size, the pixels and the print density count; whatever else stands in it stays behind. */
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { crc32, deflate, inflate } from 'node:zlib';
+
+import { deskCode } from './lockedPython';
 
 /** Its words are told to the person and to whoever wrote the program. */
 export class NotForPerson extends Error {}
@@ -93,9 +97,11 @@ function webpQuality(bytes: Buffer): number {
   // A little finer than it was: a picture that is packed for the second time has less left to keep.
   return Math.round(Math.min(95, Math.max(25, (fine < 0.5 ? fine * 1.5 : (fine + 1) / 2) * 100 + 5)));
 }
+/** Beside the code of the desk in the packaged app, else in this folder of the working copy. */
+const packerFile = (): string => [join(deskCode(), 'lossyPacker.mjs'), join(deskCode(), '../scripts/pydesk/lossyPacker.mjs')].find(existsSync) ?? join(deskCode(), 'lossyPacker.mjs');
 /** In a thread of its own. Null where that gave nothing. */
 async function packedBeside(kind: 'jpeg' | 'webp', data: Uint8ClampedArray | Uint8Array, width: number, height: number, how: Packing, signal?: AbortSignal): Promise<Buffer | null> {
-  const thread = new Worker(new URL('./lossyPacker.mjs', import.meta.url), { workerData: { kind, data, width, height, ...how } }), halt = (): void => { void thread.terminate(); };
+  const thread = new Worker(packerFile(), { workerData: { kind, data, width, height, ...how } }), halt = (): void => { void thread.terminate(); };
   signal?.addEventListener('abort', halt, { once: true });
   const made = await new Promise<Uint8Array | null>((done) => { thread.once('message', done); thread.once('error', () => { done(null); }); thread.once('exit', () => { done(null); }); });
   signal?.removeEventListener('abort', halt);
