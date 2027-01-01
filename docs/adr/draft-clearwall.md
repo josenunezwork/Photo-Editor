@@ -10,7 +10,8 @@ both were called fine, too. The looks at a filling asked whether the light steps
 - `cg.check.fill`, and with it `cg.clear`, tells three faults more, each with its place (`desktop/python/cg/check/_unlike.py`): an edge along the rim of the filled place, a straight edge right through it, and a place that is an even field. Each is held against
   the ground near by: the same line, or the same shape, is laid there at a thousand places at random and read in the same way. What the ground has itself is no fault.
 - The edge along the rim is read in windows. One shows where it stands out from the lines beside and parallel to it, a few pixels farther in and farther out, and from every line like it on the same ground. The same ground is the one with the color that lies
-  outside the rim there: an arc in the sky is held against the sky and not against the mountain. An edge that goes on beyond the place is a joint, a shore or a crease, and no fault.
+  outside the rim there: an arc in the sky is held against the sky and not against the mountain. An edge that goes on beyond the place, however little ground is to be seen
+  there, is a joint, a shore or a crease, and no fault.
 - A rim that was laid softly spreads its step over as many as 16 pixels, and then no pixel shows one: a pale box in the sky was called fine. So the same look is taken once more on a copy a quarter as large, where such a step is an edge. What is not sharp is
   often the ground's own, so there it has to be more than twice as plain.
 - A straight edge through the place counts from seven times the most that the ground has, and not where it goes on outside or where neither of its ends can be seen: a shelf or a far shore may well have lain there.
