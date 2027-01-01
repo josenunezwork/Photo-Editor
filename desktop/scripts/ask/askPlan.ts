@@ -89,7 +89,7 @@ export async function runLinePlan({ box, front, given, line, noPlan, prints, rea
     lent?.takeIn(true);
     if (words) {
       told.say(words); told.row({ is: 'answer', words });
-      return await keepRows(record, given, todo, prints, { by: 'line', results: [], doubt: () => '', none: () => ASIDE.words, lasts: () => false }, desk);
+      return await keepRows(record, given, todo, prints, { by: 'line', results: [], doubt: () => '', none: (name) => gone.get(name) ?? ASIDE.words, lasts: () => false }, desk);
     }
     if (!plan && !others.length) throw new Sentence(answer?.did === 'refuse' && answer.say ? answer.say : neverSaved(line, outcome) ? UNSAVED : noPlan);
     mkdirSync(agreed, { recursive: true });

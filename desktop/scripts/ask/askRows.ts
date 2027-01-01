@@ -74,17 +74,17 @@ export function tellUnnamed(rows: readonly PhotoRow[], { say }: Told): void {
 }
 /** The rows and their sum, told; what it comes to decides how the command ends. */
 export function tellRows(rows: readonly PhotoRow[], { row, say }: Told, word: string, out: string, more: { readonly looked?: 'code' | 'model' } & Readonly<Record<string, unknown>> = {}): Counts {
-  const isAllAside = rows.length > 0 && rows.every(isAside), counts = isAllAside ? { good: 0, check: 0, left: 0 } : countsOf(rows), cents = rows.reduce((sum, one) => sum + one.cents, 0);
+  const aside = rows.filter(isAside), isAllAside = rows.length > 0 && aside.length === rows.length, all = countsOf(rows), counts = { ...all, left: all.left - aside.length }, cents = rows.reduce((sum, one) => sum + one.cents, 0);
   const said = new Set<string>();
   for (const one of rows) {
     row(one);
     if (one.state === 'good' && one.why) say(`${one.name}: ${one.why}`);
     // A picture of several photos is in the row of each of them, and told once.
     if (one.state === 'check') { const own = ownWhy(one), line = `Look at ${one.files.join(', ')}: ${own}`; if (own && !said.has(line)) say(line); said.add(line); }
-    if (one.state === 'left' && !isAllAside) say(one.is === 'card' || one.files.length ? `${one.name}: ${leftAs(one)}. ${one.why}` : `Left as it was: ${one.name}. ${one.why}`);
+    if (one.state === 'left' && !isAside(one)) say(one.is === 'card' || one.files.length ? `${one.name}: ${leftAs(one)}. ${one.why}` : `Left as it was: ${one.name}. ${one.why}`);
   }
   tellUnnamed(rows, { row, say });
-  say(isAllAside ? `${rows[0]!.why} The photos are as they were, as they were to be.` : `${countsText(counts)}.${more.looked === 'code' && counts.good ? ' Good is what code found nothing against: nobody has looked at it.' : ''}${counts.check + counts.left ? ` What these are, and why: npm run ask -- failed --out ${out}` : ''}`);
+  say(isAllAside ? `${rows[0]!.why} The photos are as they were, as they were to be.` : `${aside[0] ? `${aside[0].why} ` : ''}${countsText(counts)}.${more.looked === 'code' && counts.good ? ' Good is what code found nothing against: nobody has looked at it.' : ''}${counts.check + counts.left ? ` What these are, and why: npm run ask -- failed --out ${out}` : ''}`);
   row({ is: 'sum', word, ...counts, cents, out, ...more });
   return counts;
 }

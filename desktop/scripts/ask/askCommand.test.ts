@@ -137,12 +137,25 @@ it.each([['a line', 3, { line: 'for (const one of photos) one.light(0.3).save()'
   for (const spoil of [() => { writeFileSync(jar, whole.subarray(0, 300)); }, () => { chmodSync(jar, 0); }]) {
     spoil();
     expect(await askLine(asked, hands)).toEqual({ good: photos - 1, check: 0, left: 1 });
-    expect(runOf(here, 'out/all').photos.find(({ state }) => state === 'left')).toMatchObject({ name: 'jar.jpg', why: expect.stringMatching(/^jar\.jpg cannot be read\. [A-Z].*\.$/u) as string });
+    expect(runOf(here, 'out/all').photos.find(({ state }) => state === 'left')).toMatchObject({ name: 'jar.jpg', why: expect.stringMatching(/^jar\.jpg cannot be read\. (?:It is damaged or not whole|This Mac does not let .*)\.$/u) as string });
     expect(told.join('\n')).toContain('Left as it was: jar.jpg.');
   }
   // Once it can be opened, the same command makes it.
   chmodSync(jar, 0o644); writeFileSync(jar, whole);
   expect(await askLine(asked, hands)).toEqual({ good: photos, check: 0, left: 0 });
+});
+
+it.each([3, 12])('a line that only answers in words tells of each of %i photos but one that cannot be opened, and that one failed', async (photos) => {
+  const { hands, here, said: told } = fresh({ photos });
+  writeFileSync(join(here, 'photos/jar.jpg'), 'no photo');
+  const counts = { good: 0, check: 0, left: 1 }, asked = { ...LINE, front: 4 as const, given: 'photos', out: 'out/facts', line: 'for (const one of await photos.facts) console.log(one.name, one.width)' };
+  for (let again = 0; again < 2; again += 1) {
+    told.length = 0;
+    expect(await askLine(asked, hands)).toEqual(counts);
+    expect(told.join('\n')).toMatch(/^mug\.jpg \d+$/mu);
+    expect(told.filter((line) => line.startsWith('Left as it was:'))).toEqual([expect.stringMatching(/^Left as it was: jar\.jpg\. jar\.jpg cannot be read\./u)]);
+  }
+  expect(tellFailed({ is: 'failed', out: 'out/facts', json: false }, hands)).toEqual(counts);
 });
 
 /** The real box, whose kit says this of it, too. */

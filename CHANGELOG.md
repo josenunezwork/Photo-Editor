@@ -50,6 +50,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - `line`, `look`, `run` and `cards` no longer stop at a file that is damaged or that your Mac does not let them open. The others are made, that one is named with the reason, and the command ends with 2, for not all is done. `python` ends with 2 then, too, and with `--say` a damaged photo no longer costs you the result.
 - A line goes on past such a file only where it does the same to each photo by itself, as in `photos.each((one) => one.light(0.3))` or `for (const one of photos) one.light(0.3).save()`. Any other line over several photos makes nothing and says so, for it could change another photo than you mean.
 - `mend` names a photo that cannot be opened before it asks you, and sends the others.
+- A line that only prints what was measured, `for (const one of await photos.facts) console.log(one.name, one.width)`, goes on past such a file too, names it and ends with 2. Of a damaged file all of them now say “It is damaged or not whole”, where some gave a code.
 - `review` names a picture that it could not show, with the reason, and no longer counts it as good.
 - A folder or a link that is named like a photo is named as left out.
 
