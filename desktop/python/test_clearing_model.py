@@ -5,6 +5,7 @@ from unittest import mock
 import numpy as np
 
 from cg import check, clearing, left_over
+from cg.check import _cleared
 from test_clearing import Clears, BOARDS, DISC, HIGH, THING, WIDE, XS, YS, colored, dimmed, grain, near, standing
 
 
@@ -102,7 +103,7 @@ class Model(Clears):
         self.assertFalse(made.ok)
         self.assertIn(said[0].why, made.why)
         # No color gives it away here, but the model was asked twice: it stands there whichever filling is taken.
-        with mock.patch.object(left_over, 'find', lambda img, place: None):
+        with mock.patch.object(_cleared, '_left_in', lambda img, place: None):
             self.assertNotIn('left out', [one.kind for one in check.rest(photo, bare, mask).faults])
             for first in (BOARDS, dimmed(BOARDS, np.ones((HIGH, WIDE)), 0.3)):
                 twice, _, given = self.drawn(photo, mask, BOARDS, BOARDS, (158, 170, 242, 190), around=lambda photo, mask: (np.where(near(mask, 4)[..., None], first, photo), {'why': 'what lay behind is only guessed', 'much': 0.5, 'at': None}))
