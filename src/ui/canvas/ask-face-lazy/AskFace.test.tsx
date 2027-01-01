@@ -85,7 +85,7 @@ it('hands out nothing unfinished as if it were done: the first button goes on', 
   expect(screen.getByRole('button', { name: 'Keep' })).toBeTruthy();
 });
 
-it('names what a press costs at most by key before it can be made: under Go On, and over Fix This', async () => {
+it('names what a press costs at most by key before it can be made: under Go On, and under Fix It', async () => {
   const costs = 'API key · up to 41 cents more for this wish', document = createBlankDocument(20, 20);
   useEditorStore.getState().setDocument(document);
   Object.assign(run, { nextPays: costs });
@@ -99,7 +99,7 @@ it('names what a press costs at most by key before it can be made: under Go On, 
     act(() => { send({ kind: 'started', who: null }); send({ kind: 'did', lines: ['Done.'], keeps: [null], doubts: [{ why: 'An edge is rough.', box: { left: 1, top: 1, width: 4, height: 4 } }] }); send({ kind: 'done', how: 'finished' }); });
     expect(screen.getByRole('region', { name: 'An edge is rough.' }).textContent).toContain(costs);
     expect(run.still).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Fix This' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fix It' }));
     expect(run.still).toHaveBeenCalledTimes(1);
   } finally { Reflect.deleteProperty(run, 'nextPays'); }
 });
@@ -108,10 +108,12 @@ it('has the way back to the earlier Ask before sending and after a result, and d
   const onEarlier = vi.fn(() => null), onClose = vi.fn();
   render(<AskFace firstWish="Take the cable away" onClose={onClose} onEarlier={onEarlier} road={road} />);
   await act(async () => { await Promise.resolve(); });
+  fireEvent.click(screen.getByRole('button', { name: 'See What Is Sent' }));
   expect(screen.getByRole('button', { name: 'Use Earlier Ask' })).toBeTruthy();
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
   act(() => { send({ kind: 'started', who: null }); send({ kind: 'did', lines: ['Done.'], keeps: [null] }); send({ kind: 'done', how: 'finished' }); });
   run.holds.mockReturnValue(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Details' }));
   fireEvent.click(screen.getByRole('button', { name: 'Use Earlier Ask' }));
   expect(onEarlier).not.toHaveBeenCalled();
   expect(run.drop).not.toHaveBeenCalled();
@@ -169,11 +171,13 @@ it('Back at a price goes to what is in hand, and to the words only when nothing 
   let isSaved = (_: string | null): void => undefined;
   run.keep.mockReturnValueOnce(new Promise((done) => { isSaved = done; }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save 1 File' })); await Promise.resolve(); });
+  fireEvent.click(screen.getByRole('button', { name: 'Say More' }));
   const still = screen.getByRole('textbox', { name: 'Still wrong? Say what' });
   fireEvent.change(still, { target: { value: 'By name' } }); fireEvent.keyDown(still, { key: 'Enter' });
   expect(run.still).not.toHaveBeenCalled();
   // Thrown away meanwhile: the end of that save closes no other bar.
   fireEvent.keyDown(still, { key: 'Escape' });
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
   fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
   expect([run.drop.mock.calls.length, onClose.mock.calls]).toEqual([2, [[false]]]);
   await act(async () => { isSaved(null); await Promise.resolve(); });
