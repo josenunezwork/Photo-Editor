@@ -26,11 +26,11 @@ import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 
 import { shellQuote } from '../../../scripts/catalogue/storage';
 import { MOST_PHOTOS, openOut, photosIn, tellPassed, type Given } from './askFiles';
-import { besides, macPorts, type AskBox, type BoxJob, type Counts, type Hands, type KeptIn, type MacTools } from './askHands';
+import { ASIDE, besides, macPorts, type AskBox, type BoxJob, type Counts, type Hands, type KeptIn, type MacTools } from './askHands';
 import { isOfSet, refuseByPlace, runLinePlan, SAME_FINDS, tableFor } from './askPlan';
 import { orSentence } from './askRecipes';
 import { HIDDEN, openRecord, printsOf } from './askRecord';
-import { ASIDE, inWords, keepRows, NOTHING, tellRows, UNSAVED, type Came } from './askRows';
+import { inWords, keepRows, NOTHING, tellRows, UNSAVED, type Came } from './askRows';
 import { readPhotos, readWhatCan } from './askRun';
 import { likeText, runOverPhotos } from './askRunRecipe';
 import { lend, shelfAfter, shelfIn, usesShelf } from './askShelf';
@@ -53,7 +53,7 @@ export async function madeAlone(program: string, files: BoxJob, box: AskBox, too
   const read = new Set<string>(), heard: BoxJob = { ...files, photos: new Heard(photos, read) };
   // A step that goes on from what was kept asks for that picture by its name.
   const photo = (name: string): Promise<Pixels | null> => Promise.resolve((isKeptName(name) ? shelf?.under(name)?.pixels : photos.get(name)) ?? null);
-  const first = await foundFirst({ files: names, photo, standsOut: tools.cutout, signal });
+  const { first, trouble } = await foundFirst({ files: names, photo, standsOut: tools.cutout, signal });
   let outcome: ProgramBoxOutcome, kept: readonly string[] = [];
   try {
     outcome = await runInPasses(program, {
@@ -67,7 +67,7 @@ export async function madeAlone(program: string, files: BoxJob, box: AskBox, too
     if (signal.aborted || !(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
     kept = lent?.takeIn(false) ?? [];
     if (MAC_FULL.includes(error.code)) throw new Sentence('This Mac had no room to do the work. Close other apps, then run it again.');
-    const why = happenedIn(error, error.printed);
+    const why = [happenedIn(error, error.printed, names.length), trouble].filter(Boolean).join(' ');
     return { results: [], doubt: () => '', none: () => why, kept };
   }
   const { answer, printed } = outcome, results = withoutKeptNames(outcome.results), given = [...photos.values()], from = sourcesOf(results, names, { anyKind: true }), held = new Set<ProgramBoxResult>(), never = new Map<string | null, string>();

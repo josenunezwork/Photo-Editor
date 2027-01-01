@@ -108,3 +108,20 @@ it.each([12, 24])('leaves a brown bag brown under its handles, %s pixels below t
   for (let y = 122 + gap; y < 288; y += 1) for (let x = 72; x < 248; x += 1) for (let c = 0; c < 3; c += 1) most = Math.max(most, Math.abs(at(made, x, y)[c]! - leather[c]!));
   expect(most).toBeLessThan(5);
 });
+
+/** A white ball in soft light from the left, with a gleam on it that is added as light and cut off at white. */
+const whiteBall = (by = 1): Named => pictureOf(300, 300, (x, y) => {
+  const light = by * (0.62 + 0.2 * (150 - x) / 130) * 0.88 + by * 0.55 * Math.exp(-(((x - 110) / 20) ** 2) - ((y - 120) / 36) ** 2), value = Math.round(255 * (1.055 * Math.min(1, light) ** (1 / 2.4) - 0.055));
+  return [value, value, value, Math.hypot(x - 150, y - 150) < 130 ? 255 : 0];
+});
+
+it.each(['#1b2a4f', '#1a1a1c', '#b5532f'])('lets the gleam on a white ball run out softly in %s, and not as a white spot with a hard rim', (color) => {
+  const ball = whiteBall(), made = recolor(ball, color), row = Array.from({ length: 120 }, (_, n) => at(made, 50 + n, 120)[1]!);
+  expect(row[60]! - row[110]!).toBeGreaterThan(60);
+  expect(Math.max(...row.slice(1).map((value, n) => Math.abs(value - row[n]!)))).toBeLessThan(20);
+});
+
+it('takes the burnt side of a white ball for its lit side, and lays no gray patch on it', () => {
+  const made = recolor(whiteBall(1.6), '#1b2a4f');
+  for (let y = 60; y < 240; y += 6) for (let x = 60; x < 240; x += 6) expect(at(made, x, y)[0]).toBeLessThan(75);
+});

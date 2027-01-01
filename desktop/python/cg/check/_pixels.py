@@ -83,12 +83,14 @@ def _edges(size, to):
     return first, end
 
 
-def _sums(channels, rows, cols):
-    """The sum of each cell, from tables of sums; whole numbers stay exact."""
+def _sums(channels, rows, cols, by=None):
+    """The sum of each cell, from tables of sums; whole numbers stay exact. `by`: how much each pixel counts."""
     (y0, y1), (x0, x1), out = rows, cols, []
     for first, end in strips(len(y0), len(channels) / len(y0)):
         home = y0[first]
-        part, top, low = channels[home:y1[end - 1]], y0[first:end] - home, y1[first:end] - home
+        part, top, low = np.ascontiguousarray(channels[home:y1[end - 1]]), y0[first:end] - home, y1[first:end] - home
+        if by is not None:
+            part = part * by[home:y1[end - 1]].astype(np.uint16)
         # A table of bytes may run over 32 bits; its differences are right all the same, for no cell is that large.
         table = cv2.integral(part).view(np.uint32) if part.dtype == np.uint8 else cv2.integral(part, sdepth=cv2.CV_64F)
         cell = table[np.ix_(low, x1)] - table[np.ix_(top, x1)] - table[np.ix_(low, x0)] + table[np.ix_(top, x0)]
@@ -118,12 +120,11 @@ def mean_to(img, width, height):
     count = ((rows[1] - rows[0])[:, None] * (cols[1] - cols[0])[None, :]).astype(np.float64)
     out = np.zeros((height, width, 4), np.uint8)
     if is_opaque(img):
-        out[..., :3] = np.rint(_sums(img[..., :3].copy(), rows, cols) / count[..., None])
+        out[..., :3] = np.rint(_sums(img[..., :3], rows, cols) / count[..., None])
         out[..., 3] = 255
         return out
-    alpha = img[..., 3:4].astype(np.uint16)
-    color = _sums(img[..., :3] * alpha, rows, cols)
-    there = _sums(img[..., 3].copy(), rows, cols)
+    color = _sums(img[..., :3], rows, cols, img[..., 3:4])
+    there = _sums(img[..., 3], rows, cols)
     out[..., :3] = np.rint(color / np.maximum(there, 1)[..., None])
     out[..., 3] = np.rint(there / count)
     return out
@@ -144,7 +145,7 @@ def shrunk(cover, edge):
         return cover
     rows, cols = _edges(height, h), _edges(width, w)
     count = (rows[1] - rows[0])[:, None] * (cols[1] - cols[0])[None, :]
-    return np.rint(_sums(np.ascontiguousarray(cover), rows, cols) / count).astype(np.uint8)
+    return np.rint(_sums(cover, rows, cols) / count).astype(np.uint8)
 
 
 def _enlarged(img, width, height):

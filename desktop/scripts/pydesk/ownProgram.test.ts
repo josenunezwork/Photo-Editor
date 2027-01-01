@@ -69,6 +69,12 @@ print(0)`);
     expect(made).toEqual(['cutout']);
   });
 
+  it('runs a stage again whose tool had to do without a model, though nothing changed, until that one answers', async () => {
+    const { made, run, tools } = request(), isPassing = [true, false], by: DeskTools = { ...tools, cutout: async (...asked) => ({ ...await tools.cutout(...asked), isPassing: isPassing.shift()! }) };
+    const ran = [await run(whole(ONE, TWO), {}, by), await run(whole(ONE, TWO), {}, by), await run(whole(ONE, TWO), {}, by)];
+    expect([ran.map((one) => one.ran), made.length]).toEqual([[[1, 2], [1, 2], []], 2]);
+  });
+
   it('loads the app’s tools only for a call that nothing kept answers', async () => {
     const { run, tools } = request();
     let loads = 0;

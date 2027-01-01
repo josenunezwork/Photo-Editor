@@ -8,14 +8,14 @@ import { hasFinderByName } from '@/lib/segmentation/finderByName';
 const LONGEST_MS = 90_000;
 type Asked = Pick<DesktopSegmentRequest, 'box' | 'text'>;
 
-/** Null where SAM is not set up: then the free finder works alone, and a cut that is not clean says so. It starts and fetches nothing. */
-export async function samCutFinder(host: PlatformHost = getPlatformHost()): Promise<SamFinder | null> {
+/** Null where SAM is not set up: then the free finder works alone, and a cut that is not clean says so. It starts and fetches nothing. `longestMs`: null where whoever runs the model ends by himself what takes too long. */
+export async function samCutFinder(host: PlatformHost = getPlatformHost(), longestMs: number | null = LONGEST_MS): Promise<SamFinder | null> {
   const { models } = host;
   if (!models || !await hasFinderByName(host)) return null;
   const segment = async ({ data, height, width }: Parameters<SamFinder['byName']>[0], asked: Asked, signal: AbortSignal): Promise<DesktopSegmentReply | null> => {
     signal.throwIfAborted();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<null>((resolve) => { timer = setTimeout(() => { resolve(null); }, LONGEST_MS); });
+    const late = new Promise<null>((resolve) => { if (longestMs !== null) timer = setTimeout(() => { resolve(null); }, longestMs); });
     try {
       const reply = await Promise.race([models.segment({ model: 'sam31', width, height, rgba: new Uint8Array(data), ...asked }).catch(() => null), late]);
       signal.throwIfAborted();

@@ -45,7 +45,7 @@ import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHig
 import { areaLuminancePasses, areaWindow } from './areaLightnessPasses';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
 import { comicSpacing } from './opSpatialClass';
-import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, OIL_PAINT_MAX_RADIUS, stableParamHash, usesBrightnessSteps, usesCalmFlats, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesEvenGrain, usesMirroredFrame, usesSmoothBlurTaps, usesSmoothHueRanges, usesSmoothRgbShift } from './registry';
+import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, OIL_PAINT_MAX_RADIUS, stableParamHash, usesBrightnessSteps, usesCalmFlats, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesEvenGrain, usesEvenSkin, usesMirroredFrame, usesSmoothBlurTaps, usesSmoothHueRanges, usesSmoothRgbShift } from './registry';
 import {
   BOX_STRIDED_MIN_RADIUS,
   boxBlurFragmentShader,
@@ -1815,6 +1815,7 @@ export class OpExecutor {
       source.bind(0);
       program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       program.setUniform('uVibrance', numberParam(node, 'vibrance', 0));
+      program.setUniform('uEvenSkin', { kind: 'int', value: usesEvenSkin(node.params) ? 1 : 0 });
       program.setUniform('uSaturation', numberParam(node, 'saturation', 0));
       this.quad.drawFullscreen(program);
     });

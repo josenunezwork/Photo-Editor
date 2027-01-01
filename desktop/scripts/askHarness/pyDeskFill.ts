@@ -130,7 +130,7 @@ export const clearTool = (large: DeskLargeFill): NamedTool => ({ way }, [photo, 
       const of = asPicture(own!), what = maskIn(of, cover!);
       let isStuck = false;
       // One that did not run is not waited for again.
-      const fill = fillWith(isHere ? async (view) => { if (isStuck) return null; try { return await large.draw(view); } catch { isStuck = true; return null; } } : null);
+      const fill = fillWith(isHere ? async (view) => { if (isStuck) return null; try { return await large.draw(view, signal); } catch { signal.throwIfAborted(); isStuck = true; return null; } } : null);
       /** `larger`: whether the large model is here, is not on this Mac, or is here and did not run. */
       const told = (one: Filled | null, isEven = false) => ({ value: { isFilled: one !== null, isEven, against: one?.against ?? null, larger: isStuck ? 'stuck' : isHere ? 'here' : 'lacking' }, blocks: one ? [bytesOf(one.made)] : [], isPassing: isStuck });
       if (way === 'around') {

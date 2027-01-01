@@ -6,7 +6,7 @@ import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/progr
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { saveResults, type Given } from './askFiles';
-import { countsOf, countsText, type Counts, type PhotoRow, type Told } from './askHands';
+import { countsOf, countsText, isAside, type Counts, type PhotoRow, type Told } from './askHands';
 import type { AskRecord } from './askRecord';
 
 export interface Came {
@@ -31,11 +31,8 @@ export interface Came {
   readonly isCutOff?: boolean;
 }
 
-/** Why nothing was made of a photo where nothing was to be made of it: the line did what it says, so this is no failure. */
-export const ASIDE = { words: 'The line answered in words and made no picture.', kept: 'The line only kept something for the next one, and that made no picture.' } as const;
 /** Why nothing was made of a photo where nobody knows more. */
 export const NOTHING = 'Nothing was made of it.';
-const NO_FAILURE: ReadonlySet<string> = new Set(Object.values(ASIDE));
 /** It says that it is done, and nobody has anything of it. */
 export const UNSAVED = 'It drew a picture and did not save it: let the line end with .save(), or call savePicture.';
 /** What a line that saved nothing says to the person, or prints because it was asked to; '' where it does neither. What the kit doubts is no answer. */
@@ -45,7 +42,6 @@ export function inWords(program: string, outcome: ProgramBoxOutcome): string {
   const lines = /\bconsole\s*\.\s*log\b/u.test(program) ? printed.split('\n').filter((line) => line.trim() && !line.startsWith(CAREFUL)) : [];
   return withoutKeptNames(results).length ? '' : [answer?.say ?? '', ...lines].filter(Boolean).join('\n');
 }
-export const isAside = ({ state, why }: Pick<PhotoRow, 'state' | 'why'>): boolean => state === 'left' && NO_FAILURE.has(why);
 
 /** `todo`: the photos without a row; `prints`: of each photo's bytes. Gives the files that no row names. */
 export async function keepRows(record: AskRecord, given: Given, todo: readonly string[], prints: ReadonlyMap<string, string>, { by, doubt, isCutOff = false, lasts = () => true, marks, none, read, results, unnamed = '', usd = 0 }: Came, desk: string): Promise<string[]> {
@@ -74,17 +70,17 @@ export function tellUnnamed(rows: readonly PhotoRow[], { say }: Told): void {
 }
 /** The rows and their sum, told; what it comes to decides how the command ends. */
 export function tellRows(rows: readonly PhotoRow[], { row, say }: Told, word: string, out: string, more: { readonly looked?: 'code' | 'model' } & Readonly<Record<string, unknown>> = {}): Counts {
-  const isAllAside = rows.length > 0 && rows.every(isAside), counts = isAllAside ? { good: 0, check: 0, left: 0 } : countsOf(rows), cents = rows.reduce((sum, one) => sum + one.cents, 0);
+  const aside = rows.filter(isAside), isAllAside = rows.length > 0 && aside.length === rows.length, counts = countsOf(rows), cents = rows.reduce((sum, one) => sum + one.cents, 0);
   const said = new Set<string>();
   for (const one of rows) {
     row(one);
     if (one.state === 'good' && one.why) say(`${one.name}: ${one.why}`);
     // A picture of several photos is in the row of each of them, and told once.
     if (one.state === 'check') { const own = ownWhy(one), line = `Look at ${one.files.join(', ')}: ${own}`; if (own && !said.has(line)) say(line); said.add(line); }
-    if (one.state === 'left' && !isAllAside) say(one.is === 'card' || one.files.length ? `${one.name}: ${leftAs(one)}. ${one.why}` : `Left as it was: ${one.name}. ${one.why}`);
+    if (one.state === 'left' && !isAside(one)) say(one.is === 'card' || one.files.length ? `${one.name}: ${leftAs(one)}. ${one.why}` : `Left as it was: ${one.name}. ${one.why}`);
   }
   tellUnnamed(rows, { row, say });
-  say(isAllAside ? `${rows[0]!.why} The photos are as they were, as they were to be.` : `${countsText(counts)}.${more.looked === 'code' && counts.good ? ' Good is what code found nothing against: nobody has looked at it.' : ''}${counts.check + counts.left ? ` What these are, and why: npm run ask -- failed --out ${out}` : ''}`);
+  say(isAllAside ? `${rows[0]!.why} The photos are as they were, as they were to be.` : `${aside[0] ? `${aside[0].why} ` : ''}${countsText(counts)}.${more.looked === 'code' && counts.good ? ' Good is what code found nothing against: nobody has looked at it.' : ''}${counts.check + counts.left ? ` What these are, and why: npm run ask -- failed --out ${out}` : ''}`);
   row({ is: 'sum', word, ...counts, cents, out, ...more });
   return counts;
 }
