@@ -28,6 +28,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Underline, strikethrough, bold, italic, capitals and justified lines no longer move a text: its first line keeps its place, in a text box too. Before, underlining a whole text moved it down by about an eighth of its size. Underlined text that gets another size or font keeps its top in place, as plain text does. Saved projects look as they did.
 
 ### Wishes in Python from the command line (`npm run ask -- python`)
+- A white or pale gray thing that gets a dark color keeps its gleam as a soft one, and no longer as a white spot with a hard rim. Where its light side was burnt out to white in the photo, the program says so. A broad faint shine can still be lost, and then nothing is said.
+- The edge of a thing with a new color has no flecks of the old color and no thin rim of the new one. In fur single hairs can keep the old color.
+- A new color takes as long as the thing is large, and no longer as the photo is: about one second in a photo of 48 megapixels, where it took eleven.
+- A photo takes all of the light of another one of the same scene also on boards, on tiles and out of doors. Where the two are not the same scene, or one is burnt out or lit from another side, it still comes only near and says so.
 - On a Mac, the app's part takes about 3.7 GB of memory at its peak, where it took about 5, when a program makes a layered file of 43 megapixels
   and changes its words. The Python program itself takes nearly 5 GB more, as before.
 - Several like things in one large photo are found in about a quarter less time.
