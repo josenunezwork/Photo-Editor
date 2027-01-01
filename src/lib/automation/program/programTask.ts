@@ -185,10 +185,15 @@ export function largeIn(text: string): readonly number[] | null {
 }
 
 const STOPPED = 'It stopped';
-/** What a failure says to the writer: the kit's own sentence and what the program printed. Who may read it: docs/adr/2202-what-a-model-may-read-when-it-writes-a-program-for-the.md. */
-export function happenedIn(error: ProgramBoxError, printed: string): string {
+/** Why there is no `found`, and what works without it. `photos`: how many were given, where that is known. */
+function unnumbered(photos?: number): string {
+  const one = "name the thing and where it lies, in pixels of the picture as it is seen: photo.find('the shoe', [left, top, right, bottom]).", each = "a function of the photo runs for each: (photo) => photo.find('the thing', own.box).";
+  return photos === 1 ? ` Nothing in this photo has a number, so ${one}` : ` Things have numbers only where one photo is given. For several, ${each}${photos === undefined ? ` In a single one, ${one}` : ''}`;
+}
+/** What a failure says to the writer, `photos` as in `unnumbered`: the kit's own sentence and what the program printed. Who may read it: docs/adr/2202-what-a-model-may-read-when-it-writes-a-program-for-the.md. */
+export function happenedIn(error: ProgramBoxError, printed: string, photos?: number): string {
   const seen = printed ? ` It printed:\n${asData(printed)}` : ' It printed nothing.';
   const why = { time: `It took too long and was stopped: a program has ${countNoun(PROGRAM_BOX_LIMITS.seconds, 'second')}, and as long again after each new file it reads. Work on smaller pictures, or look at some of the files first.`, memory: 'It took more memory than this Mac can give it and was stopped. Keep fewer pictures at once, or smaller ones.', result: `Its result was refused: ${error.detail}.`, input: `This is too much for one program: ${countNoun(PROGRAM_BOX_LIMITS.files, 'file')} at most, and 480 MB for each.` }[error.code as 'time'] ?? asData(error.detail);
-  const hint = /SyntaxError: (?:Unexpected (?:identifier|string)|Invalid or unexpected|missing \))/u.test(why) ? ' Often an apostrophe ends a text too early: write such sentences in “…” quotes or backticks.' : /Cannot access '\w+' before|TypeError: \w+ is not a function/u.test(why) ? ' A name of the page that you give to something of your own is no command any more: choose another name for yours.' : /\bfound is not defined/u.test(why) ? " Nothing in these photos has a number, so name the thing and where it lies, in pixels of the picture as it is seen: photo.find('the shoe', [left, top, right, bottom])." : /\bown is not defined/u.test(why) ? " `own` is there only for one function of the photo: (photo, knobs) => photo.find('the thing', own.box)." : /ReferenceError/u.test(why) ? ' There are only the names of the page and plain JavaScript.' : '';
+  const hint = /SyntaxError: (?:Unexpected (?:identifier|string)|Invalid or unexpected|missing \))/u.test(why) ? ' Often an apostrophe ends a text too early: write such sentences in “…” quotes or backticks.' : /Cannot access '\w+' before|TypeError: \w+ is not a function/u.test(why) ? ' A name of the page that you give to something of your own is no command any more: choose another name for yours.' : /\bfound is not defined/u.test(why) ? unnumbered(photos) : /\bown is not defined/u.test(why) ? " `own` is there only for one function of the photo: (photo, knobs) => photo.find('the thing', own.box)." : /ReferenceError/u.test(why) ? ' There are only the names of the page and plain JavaScript.' : '';
   return `${STOPPED}${error.line ? ` in line ${error.line.toString()}` : ''}: ${why}${hint && !/[.!?]$/u.test(why) ? '.' : ''}${hint}${seen}`;
 }

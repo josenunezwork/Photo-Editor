@@ -74,8 +74,9 @@ it('explains to a wish the commands its files and words call for, names the othe
 });
 
 it('tells a line that takes a number where none was found the way that works', () => {
-  const said = (detail: string): string => happenedIn(new ProgramBoxError('program', detail, 1), '');
-  expect(said('ReferenceError: found is not defined')).toContain("photo.find('the shoe', [left, top, right, bottom])");
+  const said = (detail: string, photos?: number): string => happenedIn(new ProgramBoxError('program', detail, 1), '', photos);
+  const inOne = "photo.find('the shoe', [left, top, right, bottom])", inEach = "(photo) => photo.find('the thing', own.box)", none = 'ReferenceError: found is not defined';
+  expect([1, 2, undefined].map((photos) => [inOne, inEach].map((way) => said(none, photos).includes(way)))).toEqual([[true, false], [false, true], [true, true]]);
   expect(said('ReferenceError: own is not defined')).toContain('(photo, knobs) =>');
   expect(said('ReferenceError: foundation is not defined')).not.toContain('photo.find');
 });

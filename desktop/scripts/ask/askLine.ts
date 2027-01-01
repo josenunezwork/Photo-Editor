@@ -67,7 +67,7 @@ export async function madeAlone(program: string, files: BoxJob, box: AskBox, too
     if (signal.aborted || !(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
     kept = lent?.takeIn(false) ?? [];
     if (MAC_FULL.includes(error.code)) throw new Sentence('This Mac had no room to do the work. Close other apps, then run it again.');
-    const why = happenedIn(error, error.printed);
+    const why = happenedIn(error, error.printed, names.length);
     return { results: [], doubt: () => '', none: () => why, kept };
   }
   const { answer, printed } = outcome, results = withoutKeptNames(outcome.results), given = [...photos.values()], from = sourcesOf(results, names, { anyKind: true }), held = new Set<ProgramBoxResult>(), never = new Map<string | null, string>();
