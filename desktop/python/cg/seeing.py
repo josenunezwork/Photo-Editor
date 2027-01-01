@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import check, edges, link, selfcheck
-from .known_cuts import remember
+from .known_cuts import is_own_mask, remember, remember_mask
 from .pictures import mask as held
 from .pictures import picture, place
 from .told import WrongCall, told
@@ -161,8 +161,10 @@ def cutout(img, words=None, box=None, mask=None):
     made = _cut(photo, part, spot, size, sure, why, soft >= edges.SOFT_SHARE)
     made._photo = img
     # A mask of one's own may end where the photo shows no edge, and a thing may be cut off by the photo and still be laid rightly.
-    doubts = selfcheck.rim(img, whole, mask is None) + selfcheck.doubts_of('whole', check.whole(img, whole), False)
+    stands = check.whole(img, whole)
+    doubts = selfcheck.rim(img, whole, mask is None or is_own_mask(whole)) + selfcheck.doubts_of('whole', stands, False, lambda one: one.kind != 'aside')
     if mask is None:
+        remember_mask(whole)
         # One warning in fifteen is false, so it is something to look at and never a fault that is certain.
         doubts = selfcheck.doubts_of('parts', check.parts(img, whole), False) + doubts
     made._has_good_rim = not any(one.check == 'rim' for one in doubts)
@@ -175,6 +177,11 @@ def cutout(img, words=None, box=None, mask=None):
         print(f'cg.cutout: {selfcheck.said(doubts)}')
     if not made.sure:
         print(f'cg.cutout is not sure: {why}')
+    for one in stands.faults:
+        # No fault of the cut-out, but whoever gives it a shadow has to know.
+        if one.kind == 'aside':
+            made.why = f'{made.why} {one.why}'.strip()
+            print(f'cg.cutout: {one.why}')
     if made.is_soft:
         print(f'cg.cutout: {soft:.0%} of the edge is soft, like fur or hair. .soft has a finer rim: look at both.')
     return made

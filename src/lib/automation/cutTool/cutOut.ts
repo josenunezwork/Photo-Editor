@@ -20,9 +20,10 @@ import { FINDER_GRID as GRID, meant, openIn, roomy, sameAs, type Found } from '.
 import { keepOwnRim } from './ownRim';
 import { both, boxIn, chosenOf, eachRun, filledIn, grownRuns, less, moved, outsideOf, partsOf, pixelsIn, runsAt, runsOf, type Runs } from './runs';
 import { placesNamed, samLooks, type SamFinder } from './samLooks';
-import { settled } from './settleCut';
+import { coverOf, settled } from './settleCut';
 import { covered, grownTo, viewOf } from './small';
 import type { HasSmallFind } from './smallFind';
+import { withoutGroundInWire } from './wire';
 
 export type FindThing = ((part: Pixels, signal: AbortSignal) => Promise<Uint8Array>) & HasSmallFind;
 export interface CutAsk {
@@ -38,6 +39,10 @@ export interface CutAsk {
   readonly sam?: SamFinder | null;
   /** A small model that sees pictures, asked only about a cut that nothing else speaks against: whether places that have the ground's color are holes, and whether it is whole and alone. It sees a small copy of the part of the photo. Without it a cut with such places says `look`. */
   readonly eye?: CutEye | null;
+  /** The same thing as another finder cut it out, for where no eye looks: what both saw as solid is the thing itself, whatever its color, and a line that both drew is its outline. */
+  readonly other?: Second | null;
+  /** Another finder cuts it out after this one: the cut tells what this one saw, for its `other`. */
+  readonly isFirst?: boolean;
   /** A mask as large as the part it gets, or null when it cannot be had. Paid, and asked at most once: never pass it as `find`, which is asked several times. */
   readonly exact?: (part: Pixels, thing: string, signal: AbortSignal) => Promise<Uint8Array | null>;
   /** When `exact` is asked: only where each free cut is a `no`, or for each cut that is not a `yes`. */
@@ -52,6 +57,8 @@ export type Cut = (CutThing & {
   /** `yes`: no eyes are needed. `look`: somebody should look once. `no`: it cannot be used as it is. `say` tells why. */
   readonly use: 'yes' | 'look' | 'no';
   readonly say: readonly string[];
+  /** What the finder saw, before the colors of the ground opened anything in it: only where another one comes after it. */
+  readonly saw?: Drawn;
 }) | { readonly ok: false; readonly say: string };
 
 /** Around the box, as a share of its size: the finder needs some ground, and a box is rarely exact. */
@@ -75,13 +82,13 @@ const BETTER = 'With SAM 3.1 set up on this Mac a better cut is possible.', SILE
 export const SAM_HINTS: ReadonlySet<string> = new Set([BETTER, SILENT]);
 const SIDES: readonly Side[] = ['left', 'top', 'right', 'bottom'];
 
-export async function cutOut({ box, exact, exactFor = 'refused', eye, find, isClose, measured, photo, sam, thing }: CutAsk, signal: AbortSignal): Promise<Cut> {
-  if (isClose && box) return cutClose({ box, eye: eye ?? null, find, measured, photo, thing }, signal);
+export async function cutOut({ box, exact, exactFor = 'refused', eye, find, isClose, isFirst = false, measured, other: second, photo, sam, thing }: CutAsk, signal: AbortSignal): Promise<Cut> {
+  if (isClose && box) return cutClose({ box, eye: eye ?? null, find, isFirst, measured, photo, thing }, signal);
   const places = sam && !box ? await placesNamed(photo, thing, sam, signal) : [];
   if (places.length > 1) return { ok: false, say: `${places.length} things in the photo can be “${thing}”: ${places.map(({ bottom, left, right, top }) => `[${[left, top, right, bottom].join(', ')}]`).join(', ')} (left, top, right, bottom). Give the box of the one that is meant.` };
   const asked = within(box ?? places[0] ?? whole(photo), photo);
   if (isEmpty(asked) || Math.min(asked.right - asked.left, asked.bottom - asked.top) < 8) return { ok: false, say: `The box for “${thing}” lies outside the photo, which is ${dimensionText(photo.width, photo.height)}.` };
-  const tried: Kept[] = [], from = new Map<Kept, Finish>(), isClean = (one: Found, agrees: number | null, by: CutReport['by'] = one.grid === GRID ? 'finder' : 'colors'): boolean => { const how: Finish = { photo, thing, asked, measured, one, agrees, by }, made = finished(how); if (made) { tried.push(made); from.set(made, how); } return made?.use === 'yes'; };
+  const tried: Kept[] = [], from = new Map<Kept, Finish>(), isClean = (one: Found, agrees: number | null, by: CutReport['by'] = one.grid === GRID ? 'finder' : 'colors'): boolean => { const how: Finish = { photo, thing, asked, measured, one, agrees, by, other: second }, made = finished(how); if (made) { tried.push(made); from.set(made, how); } return made?.use === 'yes'; };
   /** The chosen one, once more: its bites filled, its holes opened, and what stays unclear said. */
   const last = (made: Kept): Promise<Kept> => settled(made, from.get(made)!, made.report.by === 'sam' ? tried.filter(({ report }) => report.by === 'finder') : [], eye ?? null, finished, signal);
   const bySam = sam ? await samLooks(photo, asked, thing, sam, find, signal) : null;
@@ -120,9 +127,9 @@ export async function cutOut({ box, exact, exactFor = 'refused', eye, find, isCl
   }
   const hint = !sam ? BETTER : bySam ? null : SILENT;
   if (!made) return { ok: false, say: `Nothing that stands out was found in the box for “${thing}”. Give a box around all of it.${hint ? ` ${hint}` : ''}` };
-  return chosen(!hint || made.use === 'yes' || made.report.by === 'exact' ? made : { ...made, say: [...made.say, hint] }, photo, thing);
+  return chosen(!hint || made.use === 'yes' || made.report.by === 'exact' ? made : { ...made, say: [...made.say, hint] }, photo, thing, isFirst);
 }
-async function cutClose({ box, eye, find, measured, photo, thing }: Required<Pick<CutAsk, 'eye' | 'find' | 'photo' | 'thing'>> & Pick<Finish, 'measured'> & { readonly box: Box }, signal: AbortSignal): Promise<Cut> {
+async function cutClose({ box, eye, find, isFirst, measured, photo, thing }: Required<Pick<CutAsk, 'eye' | 'find' | 'isFirst' | 'photo' | 'thing'>> & Pick<Finish, 'measured'> & { readonly box: Box }, signal: AbortSignal): Promise<Cut> {
   const asked = within(box, photo);
   let best: { readonly made: Kept; readonly how: Finish } | null = null;
   for (const room of CLOSE) {
@@ -131,7 +138,7 @@ async function cutClose({ box, eye, find, measured, photo, thing }: Required<Pic
     if (made && !runsOut(made, area, photo) && (!best || made.report.doubt < best.made.report.doubt)) best = { made, how };
     if (best && best.made.report.doubt <= CLEAN) break;
   }
-  return best ? chosen(await settled(best.made, best.how, [], eye, finished, signal), photo, thing) : { ok: false, say: `Nothing that stands out was found close round the box for “${thing}”.` };
+  return best ? chosen(await settled(best.made, best.how, [], eye, finished, signal), photo, thing, isFirst) : { ok: false, say: `Nothing that stands out was found close round the box for “${thing}”.` };
 }
 /** A close look ends near the box: a thing that runs into that end, and not into the end of the photo, is cut off there. */
 const runsOut = ({ box }: Kept, area: Box, photo: Pixels): boolean => (box.left <= area.left + 1 && area.left > 0) || (box.top <= area.top + 1 && area.top > 0) || (box.right >= area.right - 1 && area.right < photo.width) || (box.bottom >= area.bottom - 1 && area.bottom < photo.height);
@@ -139,16 +146,22 @@ const runsOut = ({ box }: Kept, area: Box, photo: Pixels): boolean => (box.left 
 export interface Kept {
   readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[]; readonly report: CutReport;
   readonly area: Box; readonly cover: Uint8Array; /** In the photo. */ readonly box: Box;
+  /** What the finder saw. */
+  readonly saw: Drawn;
 }
-function chosen({ area, box, cover: read, report, say, use }: Kept, photo: Pixels, thing: string): Cut {
+function chosen({ area, box, cover: read, report, saw, say, use }: Kept, photo: Pixels, thing: string, isFirst = false): Cut {
   // Made firm only now: the report has to hear the finder's doubt.
   const { part } = viewOf(photo, area), { height, width } = part, cover = firmed(part, read, GRID), clean = cut(photo, area), seen = partOf({ width, height, data: new Uint8Array(part.data.buffer) }, { x: 0, y: 0, w: width, h: height }, Math.min(1, SEEN / Math.max(width, height)), cover);
   for (const { pixels, rect } of cutoutEdgeTiles({ width, height, rgba: new Uint8Array(clean.data), kept: cover })) for (let y = 0; y < rect.h; y += 1) clean.data.set(pixels.subarray(y * rect.w * 4, (y + 1) * rect.w * 4), ((rect.y + y) * width + rect.x) * 4);
   keepOwnRim(part, clean, cover, GRID);
-  return { ok: true, seen, thing, left: box.left, top: box.top, pixels: covered(clean, { left: 0, top: 0 }, cover, width, { left: box.left - area.left, top: box.top - area.top, right: box.right - area.left, bottom: box.bottom - area.top }), report, use, say };
+  return { ok: true, seen, thing, left: box.left, top: box.top, pixels: covered(clean, { left: 0, top: 0 }, cover, width, { left: box.left - area.left, top: box.top - area.top, right: box.right - area.left, bottom: box.bottom - area.top }), report, use, say, ...(isFirst ? { saw } : {}) };
 }
+/** What a cut covers of a part of the photo. */
+export type Drawn = Pick<Kept, 'area' | 'cover'>;
+/** The finished cut of another finder, and what that one saw before the colors of the ground opened anything in it. */
+export type Second = Drawn & { readonly saw?: Drawn | undefined };
 /** All that a cut is finished from; with `cover` the outline is known already, in the part `one` was found in. */
-export interface Finish { readonly photo: Pixels; readonly thing: string; readonly asked: Box; readonly measured?: Box | undefined; readonly one: Found; readonly agrees: number | null; readonly by: CutReport['by']; readonly cover?: Uint8Array; readonly unclear?: number; readonly unclearAt?: readonly string[] }
+export interface Finish { readonly photo: Pixels; readonly thing: string; readonly asked: Box; readonly measured?: Box | undefined; readonly one: Found; readonly agrees: number | null; readonly by: CutReport['by']; readonly other?: Second | null | undefined; readonly cover?: Uint8Array; readonly unclear?: number; readonly unclearAt?: readonly string[] }
 export type Finisher = (how: Finish) => Kept | null;
 /** Whether a cut has all of what another one has. */
 function holds(one: Kept, other: Kept): boolean {
@@ -245,14 +258,14 @@ const DRAWN = new WeakMap<Uint8Array, Uint8Array>();
 function drawn(part: Pixels, rough: Uint8Array, grid: number): Uint8Array {
   const had = DRAWN.get(rough);
   if (had) return had;
-  const made = withoutFlecks(evenRim(part, cleaned(part, outlineAtFullSize({ width: part.width, height: part.height, rgba: part.data }, rough, grid) ?? lineOnWhite(part, rough, grid) ?? rough, grid), grid), part.width, part.height);
+  const made = withoutFlecks(withoutGroundInWire(part, evenRim(part, cleaned(part, outlineAtFullSize({ width: part.width, height: part.height, rgba: part.data }, rough, grid) ?? lineOnWhite(part, rough, grid) ?? rough, grid), grid)), part.width, part.height);
   DRAWN.set(rough, made);
   return made;
 }
 /** The outline on the photo's own edge, and the report. */
-export function finished({ agrees, asked, by, cover: known, one: { area, cover: rough, filled = 0, grid, isLeftOut = false, loose }, measured, photo, thing, unclear, unclearAt }: Finish): Kept | null {
+export function finished({ agrees, asked, by, cover: known, one: { area, cover: rough, filled = 0, grid, isLeftOut = false, loose }, measured, other, photo, thing, unclear, unclearAt }: Finish): Kept | null {
   const view = viewOf(photo, area), width = area.right - area.left, height = area.bottom - area.top, cover = known ? withoutFlecks(known, width, height) : drawn(view.part, rough, grid), box = boxIn(runsOf(cover, width, height, 1));
   if (!box) return null;
-  const read = readCut({ by, view, cover, area, asked, measured, thing, agrees, filled, isLeftOut, loose, unclear, unclearAt, ends: cutOff(cover, photo, area), touches: SIDES.filter((side) => (side === 'left' ? area.left > 0 && box.left <= 1 : side === 'top' ? area.top > 0 && box.top <= 1 : side === 'right' ? area.right < photo.width && box.right >= width - 1 : area.bottom < photo.height && box.bottom >= height - 1)) });
-  return { ...read, area, cover, box: { left: area.left + box.left, top: area.top + box.top, right: area.left + box.right, bottom: area.top + box.bottom } };
+  const read = readCut({ by, view, cover, other: other && (() => coverOf(other, area)), area, asked, measured, thing, agrees, filled, isLeftOut, loose, unclear, unclearAt, ends: cutOff(cover, photo, area), touches: SIDES.filter((side) => (side === 'left' ? area.left > 0 && box.left <= 1 : side === 'top' ? area.top > 0 && box.top <= 1 : side === 'right' ? area.right < photo.width && box.right >= width - 1 : area.bottom < photo.height && box.bottom >= height - 1)) });
+  return { ...read, area, cover, saw: { area, cover: rough }, box: { left: area.left + box.left, top: area.top + box.top, right: area.left + box.right, bottom: area.top + box.bottom } };
 }

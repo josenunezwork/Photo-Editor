@@ -9,15 +9,15 @@ import cv2
 import numpy as np
 
 import cg
-from cg import known_cuts, link, selfcheck
+from cg import known_cuts, link, seeing, selfcheck
 from cg.known_cuts import is_known
-from test_edges import disc, flat, mixed
+from test_edges import disc, flat, mixed, tufted
 
 
 class OwnWork(unittest.TestCase):
     def setUp(self):
         self.desk = types.SimpleNamespace(steps=[], cell=3)
-        for one in (mock.patch.object(link, 'desk', self.desk), mock.patch.object(known_cuts, '_known', []), contextlib.redirect_stdout(io.StringIO())):
+        for one in (mock.patch.object(link, 'desk', self.desk), mock.patch.object(known_cuts, '_known', []), mock.patch.object(known_cuts, '_masks', []), contextlib.redirect_stdout(io.StringIO())):
             one.__enter__()
             self.addCleanup(one.__exit__, None, None, None)
 
@@ -49,6 +49,37 @@ class OwnWork(unittest.TestCase):
         good = cg.cutout(photo, mask=mask)
         self.assertEqual([good.ok, good.why, len(self.desk.steps)], [True, '', many])
         self.assertEqual([self.ways(one)[0][1] for one in (cg.lay(cut, flat((0, 0, 0))), photo, cg.lay(good, flat((0, 0, 0))))], ['on', 'gone', 'unknown'])
+
+    def test_fur_has_no_line_that_could_be_ragged_but_at_its_foot_something_may_hide_it(self):
+        gnawed = np.zeros((700, 900), np.uint8)
+        turn = np.linspace(0, 2 * np.pi, 4000)
+        far = 200 + np.where(np.cos(turn) > 0.88, 8 * np.sin(turn * 40), 0)
+        cv2.fillPoly(gnawed, [np.rint(np.stack([450 + far * np.cos(turn), 350 + far * np.sin(turn)], axis=1)).astype(np.int32)], 255, lineType=cv2.LINE_AA)
+        (clean, fur), (_, foot) = tufted(0), tufted(90)
+        told = [[one.why.split(' at ')[0] for one in selfcheck.rim(mixed(clean), mask, is_own)] for mask, is_own in ((fur, True), (fur, False), (gnawed / np.float32(255), True), (foot, True))]
+        self.assertEqual(told, [[], *[['The edge of the thing is ragged']] * 3])
+
+    def test_the_fur_that_a_model_drew_is_fur_too_where_its_mask_is_given_back_for_the_photo_in_another_light(self):
+        clean, fur = tufted(0)
+        photo = mixed(clean)
+        with mock.patch.object(seeing, '_asked', return_value=({'sure': True, 'why': ''}, [np.rint(fur * 255).astype(np.float32) / 255])):
+            cut = cg.cutout(photo)
+        lit = photo.copy()
+        lit[..., :3] = photo[..., :3] // 2
+        self.assertEqual([cut.ok, cg.cutout(lit, mask=cut.mask).ok, cg.cutout(lit, mask=np.roll(cut.mask, 1, 0)).ok], [True, True, False])
+
+    def test_an_edge_in_a_dark_photo_is_an_edge(self):
+        mask = disc()
+        dark = mixed(mask, (30, 30, 30), (22, 22, 22))
+        self.assertTrue(cg.cutout(dark, mask=mask).ok)
+        self.assertIn('lies on an edge of the photo', cg.cutout(dark, mask=cv2.dilate(mask, np.ones((13, 13)))).why)
+
+    def test_feet_at_two_heights_are_said_and_are_no_fault_of_the_cut_out(self):
+        mask = np.zeros((160, 200), np.float32)
+        mask[30:90, 40:160] = mask[90:130, 40:60] = 1
+        cut = cg.cutout(mixed(mask), mask=mask)
+        self.assertEqual([cut.ok, self.desk.steps], [True, []])
+        self.assertIn('stands on feet at two heights', cut.why)
 
     def test_a_cut_out_made_by_hand_is_told_when_it_is_laid(self):
         mask = disc()

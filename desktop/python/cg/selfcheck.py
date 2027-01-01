@@ -9,10 +9,11 @@ import cv2
 import numpy as np
 
 from . import check, link
-from .edges import box_of, kept
+from .edges import box_of, is_hair, kept
 from .known_cuts import is_known
 
 SPOTS, NEAR, MOST_STEPS, CLEAR = 20_000, 8, 40, 0.02
+DARK, BRIGHTENED = 0.6, 10
 PLACE = re.compile(r'\((\d+), (\d+), (\d+), (\d+)\)')
 CERTAIN_COLOR = 0.9
 """Surer than this must a check of color be that a piece was missed. On a ground of the thing's own color it is about 0.85 sure of what is not there. Set on seven photos."""
@@ -33,9 +34,20 @@ def doubts_of(name, result, is_certain=True, counts=lambda fault: True):
     return [Doubt(name, one.why, one.box, result.numbers, is_certain(one) if callable(is_certain) else is_certain) for one in faults]
 
 
+def _well_lit(photo):
+    """A dark photo as bright as it could be, for there the step at each edge is as small as its light."""
+    hop = max(1, max(photo.shape[:2]) // 800)
+    most = float(np.percentile(photo[::hop, ::hop, :3].max(axis=2), 99)) / 255
+    if not 0 < most < DARK:
+        return photo
+    lit = photo.copy()
+    lit[..., :3] = np.rint(photo[..., :3] * min(1 / most, BRIGHTENED)).clip(0, 255)
+    return lit
+
+
 @kept
 def _rim(photo, mask):
-    return check.rim(photo, mask)
+    return check.rim(_well_lit(photo), mask)
 
 
 def _is_alone(picture, mask):
@@ -46,7 +58,7 @@ def _is_alone(picture, mask):
 
 
 def rim(photo, mask, is_certain):
-    """Of the thing's place alone, for all else of a large photo costs time and tells nothing."""
+    """Of the thing's place alone, for all else of a large photo costs time and tells nothing. `is_certain`: the desk cut it out itself."""
     box = box_of(mask)
     if box is None:
         return []
@@ -58,7 +70,8 @@ def rim(photo, mask, is_certain):
     result = _rim(np.ascontiguousarray(photo[part]), np.ascontiguousarray(mask[part]))
     out = []
     for one in result.faults:
-        if one.sure >= 0.5:
+        # Fur and hair have no single line, and a cut-out model draws each tuft of them. In a mask made by hand the same look comes from a bad line that was blurred.
+        if one.sure >= 0.5 and not (is_certain and one.kind == 'ragged' and is_hair(mask[part], one.box)):
             # The place is in the sentence, too; both are to be in the pixels of the whole picture.
             place = PLACE.search(one.why)
             home = place and tuple(int(v) + by for v, by in zip(place.groups(), (left, top, left, top)))

@@ -14,6 +14,8 @@ LOOKED = 768
 SOFT_FROM, SOFT_SHARE = 1.9, 0.12
 """From so many undecided pixels for each pixel of the evened outline on an edge is soft: a clean line has up to 1.8. And so much of the outline must be soft for the thing to count as soft.
 Set on the masks of both models for 34 photos, 15 of them of fur or hair, as they are and down to an eighth."""
+SOFT_HERE, FOOT = 0.2, 0.05
+"""So much of a stretch of such an outline must be soft for the stretch to be fur or hair, and so much of its height a thing stands on."""
 AROUND = 40
 """Pixels of the old ground that are looked at around the thing."""
 MOST_KEPT = 400_000_000
@@ -68,9 +70,8 @@ def _scale(mask):
     return max(mask.shape) / 1600
 
 
-@kept
-def soft_share(mask):
-    """How much of the outline is soft, 0 to 1. `mask` is cut to the thing's place."""
+def _softness(mask):
+    """On a small copy: where the evened outline runs, how many undecided pixels lie near each place of it for each pixel of its length, and the scale of the copy."""
     by = min(1, LOOKED / max(mask.shape))
     small = cv2.resize(mask, None, fx=by, fy=by, interpolation=cv2.INTER_AREA) if by < 1 else mask
     evened = cv2.GaussianBlur(small, (0, 0), LOOKED * 0.012)
@@ -79,8 +80,30 @@ def soft_share(mask):
     # A half covered pixel counts whole, and one that is nearly all thing or all ground next to nothing.
     lines, parts = (cv2.GaussianBlur(one, (0, 0), LOOKED * 0.015) for one in (slope, 1 - np.abs(2 * small - 1)))
     inside = (evened > 0.5).astype(np.uint8)
-    at = inside != cv2.erode(inside, _round(1))
-    return float((parts[at] / lines[at] > SOFT_FROM).mean()) if at.any() else 0.0
+    at = np.nonzero(inside != cv2.erode(inside, _round(1)))
+    return at, parts[at] / lines[at], by
+
+
+@kept
+def soft_share(mask):
+    """How much of the outline is soft, 0 to 1. `mask` is cut to the thing's place."""
+    _, soft, _ = _softness(mask)
+    return float((soft > SOFT_FROM).mean()) if soft.size else 0.0
+
+
+def is_hair(mask, box):
+    """Whether the outline in that place is fur or hair. There it is no single line that could waver; only what a thing stands in can hide its foot, so at the foot it never is."""
+    spot, whole = around(mask), box_of(mask)
+    if not spot or not whole or box[3] >= whole[3] - (whole[3] - whole[1]) * FOOT:
+        return False
+    part = np.ascontiguousarray(mask[spot])
+    if soft_share(part) < SOFT_SHARE:
+        return False
+    (ys, xs), soft, by = _softness(part)
+    left, top, right, bottom = ((value - home) * by for value, home in zip(box, (spot[1].start, spot[0].start) * 2))
+    wide, high = (right - left) / 2, (bottom - top) / 2
+    near = soft[(xs >= left - wide) & (xs <= right + wide) & (ys >= top - high) & (ys <= bottom + high)]
+    return near.size > 0 and float((near > SOFT_FROM).mean()) >= SOFT_HERE
 
 
 def _swept(image, alpha, both, at, turns, top):
