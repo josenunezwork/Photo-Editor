@@ -119,7 +119,7 @@ describe('Codex process owner', () => {
     const executable = await fixture(`const fs=require('node:fs');const a=process.argv.slice(2);fs.writeFileSync(a[a.indexOf('-o')+1],'{}');console.log(JSON.stringify(['auth.json','AGENTS.md'].filter(name=>fs.existsSync(process.env.CODEX_HOME+'/'+name))));`), own = join(dirname(executable.path), 'own');
     await mkdir(own); await writeFile(join(own, 'AGENTS.md'), 'a note');
     vi.stubEnv('CODEX_HOME', own);
-    await expect(invoke(executable)).rejects.toThrow('notes');
+    expect((await invoke(executable)).receipt).toMatchObject({ pid: null, failure: 'spawn-error', workspaceRemoved: true });
     await writeFile(join(own, 'auth.json'), '{}', { mode: 0o600 });
     expect(JSON.parse(Buffer.from((await invoke(executable)).stdout).toString())).toEqual(['auth.json']);
   });
