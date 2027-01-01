@@ -12,7 +12,7 @@ be, in the same words in the window, a folder run and a release.
 
 **A flat shape of any form.** The app's own cutter takes most marks at the edge into its outline: 183 of 225 drawn ones in one run and
 156 of 192 in another. The finder looked for labels and letters there. It now also holds a photo for a patch of one color, with the grain of
-a photo, that stands partly on the ground and partly on the product and has a hard edge all around
+a photo, that stands partly on the ground and partly on the product and has a hard edge nearly all around
 ([methodLocalLogoSigns.ts](../../src/lib/automation/generalImage/methodLocalLogoSigns.ts)).
 
 ## Measured
