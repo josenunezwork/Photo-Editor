@@ -11,17 +11,17 @@ import { deskCutter, type CutAsked, type DeskCut } from './pyDeskCutter';
 
 const WIDE = 240, HIGH = 200, GB = 2 ** 30, signal = new AbortController().signal;
 type Place = readonly [number, number, number, number];
-/** A boot, and a strip of the ground beside it. */
-const BODY: Place = [60, 30, 180, 140], FOOT: Place = [70, 139, 110, 170], STRIP: Place = [180, 30, 215, 140], ALL = [BODY, FOOT];
+/** A boot, a strip of the ground beside it, a pale label on it, and a mark that hangs over its rim. */
+const BODY: Place = [60, 30, 180, 140], FOOT: Place = [70, 139, 110, 170], STRIP: Place = [180, 30, 215, 140], LABEL: Place = [105, 70, 135, 95], MARK: Place = [165, 60, 205, 90], ALL = [BODY, FOOT];
 /** What a model sees. */
 type Sees = readonly Place[] | 'not here' | 'breaks';
 const now = { strong: [BODY] as Sees, usual: ALL as Sees, isStrongHere: true, free: 64 * GB, isSilent: false }, asked = { strong: 0, usual: 0, sam: 0, rested: 0, first: '' };
-/** Each place has a shade of its own, the strip one that nobody else can tell from the ground: so a stand-in knows it again in any part of the photo. */
-const COLORS = new Map<Place, readonly number[]>([[BODY, [50, 70, 130]], [FOOT, [50, 70, 138]], [STRIP, [214, 208, 199]]]);
-const photo: Pixels = { width: WIDE, height: HIGH, data: Uint8ClampedArray.from({ length: WIDE * HIGH * 4 }, (_, n) => {
-  const p = n >> 2, x = p % WIDE, y = Math.floor(p / WIDE), place = [...COLORS.keys()].findLast(([x0, y0, x1, y1]) => x >= x0 && x < x1 && y >= y0 && y < y1);
-  return n % 4 === 3 ? 255 : (place ? COLORS.get(place)! : [214, 208, 198])[n % 4]!;
-}) };
+/** Each place has a shade of its own, the strip and the label one that nobody else can tell from the ground: so a stand-in knows it again in any part of the photo. */
+const COLORS = new Map<Place, readonly number[]>([[BODY, [50, 70, 130]], [FOOT, [50, 70, 138]], [STRIP, [214, 208, 199]], [LABEL, [214, 208, 197]], [MARK, [190, 50, 40]]]), GROUND = [214, 208, 198];
+const drawn = (has: readonly Place[], ground: (x: number, y: number) => readonly number[] = () => GROUND): Pixels => ({ width: WIDE, height: HIGH, data: Uint8ClampedArray.from({ length: WIDE * HIGH * 4 }, (_, n) => {
+  const p = n >> 2, x = p % WIDE, y = Math.floor(p / WIDE), place = has.findLast(([x0, y0, x1, y1]) => x >= x0 && x < x1 && y >= y0 && y < y1);
+  return n % 4 === 3 ? 255 : (place ? COLORS.get(place)! : ground(x, y))[n % 4]!;
+}) }), photo = drawn([BODY, FOOT, STRIP]);
 function look(sees: Sees, part: Pixels): Uint8Array {
   if (sees === 'breaks') throw new Error('The graphics chip of this Mac does not run it.');
   if (sees === 'not here') throw new NoAnswer('The cut-out model is not on this Mac.');
@@ -49,6 +49,27 @@ it('cuts with the stronger one and adds the part that only the usual one saw, wi
   expect(made.doubt).toMatch(/Only one of the two cut-out models saw the parts at \(\d+, 1[34]\d, 1[01]\d, 1[67]\d\)/u);
   // So large a part is worth a look.
   expect(made.isSure).toBe(false);
+});
+
+it('cuts out the boot of which the stronger one saw only a mark, says so, and is not sure; nobody else is asked', async () => {
+  Object.assign(now, { strong: [MARK], usual: [BODY, MARK] });
+  const made = await deskCutter(masks, sam).cut(drawn([BODY, MARK]), ANYTHING, signal);
+  expect([hasBody(made), made.isSure, made.isRefused, asked.sam]).toEqual([true, false, false, 0]);
+  expect(made.doubt).toMatch(/^At first only something smaller was seen, at \(16\d, \d\d, 20\d, \d\d\)/u);
+});
+
+it('leaves no pale label in doubt that both models saw as solid, and one that the usual one saw as open', async () => {
+  const labelled = drawn([BODY, LABEL]), cut = (usual: readonly Place[]) => { Object.assign(now, { strong: [BODY, LABEL], usual }); return deskCutter(mkdtempSync(join(masks, 'of-')), null).cut(labelled, ANYTHING, signal); };
+  expect(await cut([BODY, LABEL])).toMatchObject({ isSure: true, doubt: '' });
+  expect(await cut([BODY])).toMatchObject({ isSure: false, doubt: expect.stringContaining('hole or its own print') as string });
+});
+
+it('tells of a ground of many colors and is sure all the same, as long as both models drew the same thing', async () => {
+  const many = [[200, 60, 50], [60, 160, 70], [230, 200, 60], [60, 190, 200], [170, 80, 190], [240, 150, 70]], landscape = drawn([BODY, STRIP], (x, y) => many[(Math.floor(x / 20) + 2 * Math.floor(y / 20)) % many.length]!);
+  const cut = (usual: readonly Place[]) => { Object.assign(now, { strong: [BODY], usual }); return deskCutter(mkdtempSync(join(masks, 'of-')), null).cut(landscape, ANYTHING, signal); };
+  const alike = await cut([BODY]), unlike = await cut([BODY, STRIP]);
+  expect([alike.isSure, unlike.isSure]).toEqual([true, false]);
+  for (const { doubt } of [alike, unlike]) expect(doubt).toContain('Other things lie against');
 });
 
 it('goes on with the usual one where the stronger one does not run, asks it once, says so of each cut, is sure of none and keeps none', async () => {

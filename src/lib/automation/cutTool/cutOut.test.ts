@@ -47,6 +47,15 @@ it('counts a little past the bottom, where what stands in front has its foot, an
   expect(await use({ ...ROUND, right: THING.right - 4 })).toBe('yes');
 });
 
+it('tells of a piece that hangs free in an opening, as the hands of a clock whose dial has the color of the wall, and says nothing of an empty one', async () => {
+  const ring: Is = (x, y) => { const far = Math.hypot(x - 160, y - 120); return far > 52 && far < 80; }, hand = inside({ left: 157, top: 84, right: 163, bottom: 124 });
+  const cutOf = (is: Is): ReturnType<typeof cutOut> => cutOut({ photo: photoOf(is), thing: 'clock', box: { left: 70, top: 30, right: 250, bottom: 210 }, find: seesRed }, signal);
+  expect(await cutOf(ring)).toMatchObject({ use: 'yes', say: [] });
+  const made = await cutOf((x, y) => ring(x, y) || hand(x, y));
+  expect(made).toMatchObject({ use: 'look', report: { adrift: ['at the middle'] } });
+  expect(made.say[0]).toMatch(/hangs free in an opening, at the middle/u);
+});
+
 it('goes by the colors where the finder sees only the print, and asks for a look', async () => {
   const made = await cutOut({ photo: photoOf(inside(THING), inside({ left: 140, top: 100, right: 170, bottom: 130 })), thing: 'book', box: ROUND, find: seesYellow }, signal);
   if (!made.ok) throw new Error(made.say);
@@ -111,7 +120,7 @@ it('asks for a look, and refuses nothing, where a whole thing stands in a roomy 
 });
 
 it('asks for a look, and refuses nothing, where two looks of the finder part; what is half see-through inside is still refused', () => {
-  const clean: CutReport = { by: 'finder', box: THING, cutOff: [], touches: [], pieces: 1, loose: 0, holes: 0, unsureInside: 0, filled: 0, soft: 0, ragged: 0, rim: { bitten: 0, beyond: 0, open: 0, short: 0 }, isRimShared: true, isLeftOut: false, beside: 0, empty: { side: 'top', share: 0 }, past: { side: 'top', share: 0 }, agrees: 1, unclear: 0, unclearAt: [], foot: null, doubt: 0 };
+  const clean: CutReport = { by: 'finder', box: THING, cutOff: [], touches: [], pieces: 1, loose: 0, holes: 0, unsureInside: 0, filled: 0, soft: 0, ragged: 0, rim: { bitten: 0, beyond: 0, open: 0, short: 0 }, faint: 0, adrift: [], isRimShared: true, isLeftOut: false, beside: 0, empty: { side: 'top', share: 0 }, past: { side: 'top', share: 0 }, agrees: 1, unclear: 0, unclearAt: [], foot: null, doubt: 0 };
   const judged = (more: Partial<CutReport>): unknown[] => { const { report, use } = withRimShared({ ...clean, ...more }, 'box'); return [use, needsEyes(report)]; };
   expect([judged({}), judged({ agrees: 0.4 }), judged({ agrees: 0.4, by: 'sam' }), judged({ unsureInside: 0.3 }), judged({ agrees: 0.4, unsureInside: 0.3 })]).toEqual([['yes', false], ['look', true], ['look', false], ['no', false], ['no', true]]);
 });

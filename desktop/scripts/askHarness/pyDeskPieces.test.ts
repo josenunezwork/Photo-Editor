@@ -46,6 +46,20 @@ it('fills a gap that is of the color of the thing around it', () => {
   expect(has(made, 230, 170)).toBe(1);
 });
 
+const LENS = box(130, 130, 220, 210), OTHER_LENS = box(260, 130, 350, 210), FRAME = less(box(116, 116, 364, 224), any(LENS, OTHER_LENS));
+it('leaves glasses open whose frame is nearly as pale as the ground, and opens the lenses that the first cut alone had filled', () => {
+  const PALE: Color = [226, 220, 210], filled = any(FRAME, LENS, OTHER_LENS), pale = settledPieces(photo([FRAME, PALE]), cover(FRAME), cover(filled)), dark = settledPieces(photo([FRAME, BLUE]), cover(filled), cover(FRAME));
+  for (const made of [pale, dark]) {
+    expect([has(made, 175, 170), has(made, 305, 170), has(made, 240, 170)]).toEqual([0, 0, 1]);
+    expect([made.taken.length, made.open.length]).toEqual([0, 2]);
+  }
+});
+
+it('leaves a label that is only a little grayer than the ground, and that the first cut alone saw', () => {
+  const label = box(150, 120, 340, 220), made = settledPieces(photo([BODY, BLUE], [label, [202, 197, 188]]), cover(BODY), cover(less(BODY, label)));
+  expect([has(made, 250, 170), made.open]).toEqual([1, []]);
+});
+
 it('leaves a second thing beside the first one out, and tells where it stands', () => {
   const made = settledPieces(photo([BODY, BLUE], [BESIDE, RED]), cover(BODY), cover(any(BODY, BESIDE)));
   expect(has(made, 400, 250)).toBe(0);
@@ -53,10 +67,30 @@ it('leaves a second thing beside the first one out, and tells where it stands', 
   expect(made.beside).toHaveLength(1);
 });
 
-it('goes on to the outline of a box of which only the print was seen', () => {
-  const print = box(190, 130, 290, 200), made = settledPieces(photo([BODY, WHITE], [print, RED]), cover(print), cover(BODY));
-  expect([has(made, 150, 250), has(made, 100, 250)]).toEqual([1, 0]);
-  expect(made.print).toMatchObject({ left: 190, top: 130 });
+it('takes nothing of what stands behind the thing: with an outline of its own, and with none of its colors', () => {
+  const sign = box(330, 110, 356, 150), made = settledPieces(photo([sign, [20, 90, 40]], [BODY, BLUE]), cover(BODY), cover(any(BODY, sign)));
+  expect([has(made, 350, 130), made.taken]).toEqual([0, []]);
+});
+
+it('tells what stands well away from it only where that is large, or of its colors', () => {
+  const small = box(30, 60, 70, 96), large = box(20, 40, 100, 130), besides = (other: Inside, color: Color): number => settledPieces(photo([BODY, BLUE], [other, color]), cover(BODY), cover(any(BODY, other))).beside.length;
+  expect([besides(small, RED), besides(large, RED), besides(small, BLUE)]).toEqual([0, 1, 1]);
+});
+
+it('tells that the first cut saw only a print on the box, a mark that hangs over the rim of a mug, or one that stands apart from it', () => {
+  const print = box(190, 130, 290, 200), over = box(310, 180, 380, 230), apart = box(20, 20, 80, 60), cutOf = (mark: Inside, color: Color): Settled => settledPieces(photo([BODY, color], [mark, RED]), cover(mark), cover(any(BODY, mark)));
+  const all = [cutOf(print, WHITE), cutOf(over, BLUE), cutOf(apart, BLUE)];
+  expect(all.map((made) => made.print)).toMatchObject([{ left: 190, top: 130 }, { left: 310, top: 180 }, { left: 20, top: 20 }]);
+  expect(all.map((made) => [made.taken.length, made.beside.length])).toEqual([[0, 1], [0, 1], [0, 1]]);
+});
+
+it('takes a large part behind an edge as strong as its outline where it has the colors of the thing, and no thing beside it that lies behind a stronger edge', () => {
+  // A bag of two dark colors, and a pale box against a dark one.
+  const upper = box(140, 80, 340, 190), lower = box(140, 188, 340, 260), band = box(140, 230, 340, 260), PALE: Color = [196, 188, 176], DARK: Color = [40, 44, 60], WINE: Color = [120, 30, 44], NAVY: Color = [34, 42, 74];
+  const bag = settledPieces(photo([upper, WINE], [lower, NAVY], [band, WINE]), cover(upper), cover(any(upper, lower)));
+  expect([has(bag, 240, 210), bag.beside]).toEqual([1, []]);
+  const two = settledPieces(photo([upper, DARK], [box(150, 100, 200, 140), PALE], [lower, PALE]), cover(upper), cover(any(upper, lower)));
+  expect([has(two, 240, 220), two.beside.length]).toEqual([0, 1]);
 });
 
 it('believes no haze: a piece that the other cut itself is not sure of needs an outline and the colors', () => {

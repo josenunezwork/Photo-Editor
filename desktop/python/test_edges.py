@@ -40,6 +40,18 @@ def furry():
     return cv2.resize(big, (200, 160), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
 
 
+def tufted(way, tuft=0.9, width=2, many=35):
+    """A smooth ball, and the same one with short tufts on one side: to the right of it at 0 degrees, and at its foot at 90."""
+    ball, home = np.zeros((700, 900), np.uint8), np.array([450, 350])
+    cv2.circle(ball, (450, 350), 200, 255, -1)
+    hairs, dice = ball.copy(), np.random.default_rng(4)
+    for turn in np.radians(way) + dice.uniform(-0.35, 0.35, many):
+        on = np.array([np.cos(turn), np.sin(turn)])
+        cv2.line(hairs, *(tuple(int(v) for v in home + on * far) for far in (195, 200 + dice.uniform(8, 14))), 255, width)
+    clean, drawn = (cv2.GaussianBlur(one, (0, 0), 0.8).astype(np.float32) / 255 for one in (ball, hairs))
+    return clean, np.maximum(clean, drawn * tuft)
+
+
 def quietly(work):
     said = io.StringIO()
     with contextlib.redirect_stdout(said):
