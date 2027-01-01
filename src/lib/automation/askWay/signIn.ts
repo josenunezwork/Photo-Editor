@@ -1,0 +1,23 @@
+/**
+ * What the sign-in of the person's own `claude` command is paid by. The command takes a Claude plan and a Console account alike, and only the
+ * second costs money for each question. Its own `claude auth status` tells them apart (desktop/src/cliAccounts.ts, paidByFrom); what it does not say is not known, and never taken for a plan.
+ */
+import type { DesktopAccountCli } from '@/lib/platform/host/desktopBridgeContract';
+
+export type SignIn = NonNullable<DesktopAccountCli['paidBy']>;
+/** What pays for what Claude does, as a card says it. */
+export type Pays = SignIn | 'key' | 'unknown';
+
+/** Said instead of the plan where there is none, or where nobody knows. */
+export const SIGN_IN_COPY = {
+  first: { billed: 'Claude account billed by use · costs money', unknown: 'Your Claude sign-in · may cost money' },
+  /** Of the work in steps. */
+  steps: { billed: 'This is billed to your account and costs much more than one program.', unknown: 'If your account is billed by use, this costs much more than one program.' },
+  /** A person can switch usage credits on, and then the command goes on past the limit and is paid for it. Its `auth status` says nothing of that, so it is never ruled out. */
+  pastPlan: 'If usage credits are switched on for your account, it may cost money past your plan’s limit.',
+  pays: {
+    billed: 'Your claude command is signed in with an account that is billed by use, not with a Claude plan. So this costs money, and this app cannot hold it to an amount.',
+    unknown: 'This app cannot tell whether your claude command is signed in with a Claude plan. If it is billed by use, this costs money, and this app cannot hold it to an amount.',
+  },
+} as const;
+export const unlessPlan = (signIn: SignIn | null | undefined): 'billed' | 'unknown' => (signIn === 'billed' ? signIn : 'unknown');
