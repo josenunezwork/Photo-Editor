@@ -18,6 +18,18 @@ import types
 MOST_PRINTED = 200_000
 
 
+def keep_name_back():
+    """The lock does not give out what the person calls this Mac, and os.uname fails with it: numpy and many a program ask that for the system alone."""
+    said = ['Darwin', 'mac', '20.0.0', '', 'arm64']
+    os.uname = lambda: os.uname_result(said)
+    # It asks os.uname itself while it loads.
+    import ctypes
+    room, ask = ctypes.create_string_buffer(1024), ctypes.CDLL(None).sysctlbyname
+    for at, name in ((2, b'kern.osrelease'), (3, b'kern.version'), (4, b'hw.machine')):
+        if ask(name, room, ctypes.byref(ctypes.c_size_t(len(room))), None, 0) == 0:
+            said[at] = room.value.decode()
+
+
 class Pipe:
     """Taken off file descriptors 0 and 1 before a cell runs, so that nothing a library prints lands between two messages."""
 
@@ -157,15 +169,26 @@ def end_with(parent):
 
 
 def main():
-    pipe = Pipe()
+    keep_name_back()
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, here)
-    import cv2
-    import numpy
+    import ownlock
+    ownlock.close_in(*sys.argv[1:3])
+    # They name the folders of this Mac, and a cell needs none of them.
+    del sys.argv[1:]
+    pipe = Pipe()
+    try:
+        # numpy first: OpenCV says in its own words when that is missing, and they are advice for developers.
+        import numpy
+        import cv2
 
-    import cg
-    from cg import link
-    from stages import Marks, what_is_left
+        # OpenCV leaves the way to its own folder there, with the name of the person's account in it; nothing reads it after this.
+        os.environ.pop('LD_LIBRARY_PATH', None)
+        import cg
+        from cg import link
+        from stages import Marks, what_is_left
+    except ImportError as gone:
+        sys.exit(f'A part of the Python of Creative Gates is missing or damaged ({gone.name or "a library"}).')
 
     desk, seeds = Desk(pipe), Seeds(numpy, cv2)
     link.desk = desk

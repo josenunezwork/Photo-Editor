@@ -1,15 +1,23 @@
 /** `npm run ask -- python` with a program of one's own, in the real Python with stand-ins for all else. Skipped, or failing, as pydesk/pyDesk.test.ts is. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { homedir, hostname, tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
+
+import { NoAnswer } from '@/lib/automation/askChain/types';
+import { encodeTiff } from '@/lib/export/tiff';
 
 import { deskGuide } from '../pydesk/deskGuide';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { carryOut } from './askCarry';
 import type { Asker } from './askAskers';
+import { lockOut, openDesk } from './askHandOver';
 import type { Counts } from './askHands';
-import { standIn, type StandIn } from './askHands.harness';
+import { standIn, stateOf, type StandIn } from './askHands.harness';
+import { forTerminal } from './askPlain';
 import { PROGRAM_HEAD } from './askProgramGuide';
 import { askPython } from './askPython';
 import { askedIn, Sentence } from './askWords';
@@ -124,6 +132,118 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
     expect(await carryOut(askedIn(['python', '--run', join(here, 'mended.py'), '--out', join(here, 'out')]) as Parameters<typeof carryOut>[0], one.hands)).toEqual({ good: 1, check: 0, left: 0 });
     expect([one.asked.cuts, readdirSync(join(here, 'out')).sort()]).toEqual([0, ['.ask', 'half.jpg', 'page.psd', 'white.png']]);
   });
+
+  const WISH = { is: 'python', given: 'photos/mug.jpg', out: 'out', wish: 'on white', relay: null, redo: null, json: false, way: null, mostUsd: 1, yes: true } as const;
+  /** The writer does this before it answers. */
+  const meanwhile = (asker: Asker, first: (asked: Parameters<Asker['ask']>[0]) => unknown): Asker => ({ ...asker, ask: async (one, signal) => { await first(one); return asker.ask(one, signal); } });
+
+  it('lays a result beside what the person saved there in the meantime, and lets nobody else write there', async () => {
+    const second: string[] = [], one: StandIn = fresh({ askerFor: () => meanwhile(writes(`${OPEN}\n${SAVE}`), async ({ model }) => {
+      if (model === 'small' || second.length) return;
+      writeFileSync(join(out, 'white.png'), 'mine');
+      mkdirSync(join(out, 'sub'));
+      const before = stateOf(out);
+      for (const words of ['--run program.py', '--in photos/mug.jpg --say x --yes --most 1']) second.push(await refused(typed(one, `python ${words} --out out`)));
+      second.push(stateOf(out).join() === before.join() ? 'as it was' : 'changed');
+    }) }), { hands, here, rows } = one, out = join(here, 'out');
+    writeFileSync(join(here, 'program.py'), OPEN);
+    expect(await askPython(WISH, hands)).toEqual({ good: 1, check: 0, left: 0 });
+    expect(second).toEqual([expect.stringMatching(/^Another run is writing to .* right now/u), expect.stringMatching(/^Another run is writing/u), 'as it was']);
+    expect([readFileSync(join(out, 'white.png'), 'utf8'), readdirSync(out).sort(), rows.at(-1)]).toMatchObject(['mine', ['.ask', 'half.jpg', 'page.psd', 'sub', 'white (2).png', 'white.png'], { files: ['white (2).png', 'page.psd', 'half.jpg'] }]);
+  });
+
+  it('can be answered, and asked again, in the same folder: only what it laid there itself makes room', async () => {
+    const programs = ["cg.ask('Which white?')", `${OPEN}\n${SAVE}`, `${OPEN}\n${SAVE.replaceAll('white.png', 'snow.png')}`, "cg.ask('Which one?')"], { hands, here, said } = fresh({ askerFor: () => writes(programs.shift()!) }), out = join(here, 'out'), names = (): readonly string[] => readdirSync(out).filter((name) => name !== '.ask').sort();
+    expect([await askPython({ ...WISH, given: 'photos/jar.jpg' }, hands), said.some((line) => line.endsWith('Put your answer into --say with your wish, then run it again.')), names()]).toEqual([{ good: 0, check: 0, left: 1 }, true, []]);
+    expect([await askPython(WISH, hands), names()]).toEqual([{ good: 1, check: 0, left: 0 }, ['half.jpg', 'page.psd', 'white.png']]);
+    writeFileSync(join(out, 'half.jpg'), 'mine now');
+    writeFileSync(join(out, 'notes.txt'), 'mine');
+    expect([await askPython(WISH, hands), names(), readFileSync(join(out, 'half.jpg'), 'utf8')]).toEqual([{ good: 1, check: 0, left: 0 }, ['half (2).jpg', 'half.jpg', 'notes.txt', 'page.psd', 'snow.png'], 'mine now']);
+    // Nothing was made this time, so what there is stays. The records of all of them are there.
+    await askPython(WISH, hands);
+    expect([names().length, said.includes(`What lies in ${out} is of an earlier run.`), readdirSync(join(out, '.ask')).filter((name) => name.startsWith('python')).sort()]).toEqual([5, true, ['python', 'python-1', 'python-2', 'python-3']]);
+    expect(await refused(askPython({ ...WISH, given: 'photos/jar.jpg' }, hands))).toMatch(/is for .*mug\.jpg\. Name a new folder/u);
+    mkdirSync(join(here, 'mine')); writeFileSync(join(here, 'mine/a.txt'), '');
+    expect(await refused(askPython({ ...WISH, out: 'mine' }, hands))).toMatch(/did not make/u);
+  });
+
+  it('goes on with the usual model where the strongest gives no answer, asks that one no more, and says so', async () => {
+    const wrote: string[] = [], usual = writes(`${OPEN}\nmissing`, `${OPEN}\n${SAVE}`), { hands, said } = fresh({ askerFor: () => ({ ...usual, ask: (one, signal) => {
+      if (one.model !== 'small') wrote.push(one.model);
+      return one.model === 'lead' ? Promise.reject(Object.assign(new NoAnswer('no'), { why: 'plan-used-up' })) : usual.ask(one, signal);
+    } }) });
+    expect(await askPython({ ...WISH, way: 'plan' }, hands)).toEqual({ good: 1, check: 0, left: 0 });
+    expect([wrote, said.filter((line) => /no Claude Opus left.*Claude Sonnet went on/u.test(line)).length]).toEqual([['lead', 'large', 'large'], 1]);
+  });
+
+  it('sends nothing that the question before did not name', async () => {
+    const TYPED = 'lay ~/Desktop/logo.png on the left/right side. Write: Mac & Cheese $5', sent: string[] = [], questions: string[] = [], LOOKS = "import glob, os, pathlib, platform\nfonts = glob.glob('/System/Library/Fonts/Supplemental/Georgia*.ttf')\nprint(fonts[:1])\nfrom PIL import Image\nprint(os.getcwd(), dict(os.environ), list(pathlib.Path.cwd().parents), platform.node())\nprint(Image.open('../given/mug.jpg').getexif())\nopen(os.path.abspath('no.txt'))", /** What a crash printed goes along from the middle of a path on. */ CUT = "import sys\nprint('\\x1b[2K\\x1b]0;t\\x07red\\u202e')\nprint(sys.executable + 'y' * (1410 - len(sys.executable)) + '\\n' + sys.executable + 'z' * (97 - len(sys.executable)))\nmissing";
+    const { hands, here } = fresh({ askerFor: () => meanwhile(writes(LOOKS, CUT, `${OPEN}\n${SAVE}`), ({ words }) => { sent.push(words); }), terminal: { ask: (question) => { expect(sent).toEqual([]); questions.push(question); return Promise.resolve('y'); } } }), photo = join(here, 'photos/mug.jpg'), bytes = readFileSync(photo), tiff = Buffer.from('4d4d002a000000080001013b00020000000c0000001a00000000416e6e6120417274697374', 'hex');
+    writeFileSync(photo, Buffer.concat([bytes.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, tiff.length + 8]), Buffer.from('Exif\0\0'), tiff, bytes.subarray(2)]));
+    writeFileSync(join(here, 'photos/prices.csv'), 'mug\t12\t/Volumes/Shop/mug.jpg');
+    writeFileSync(join(here, 'photos/notes.txt'), 'on the left/right side');
+    rmSync(join(here, 'photos/jar.jpg'));
+    writeFileSync(join(here, 'photos/scan.tif'), encodeTiff({ width: 20, height: 20, data: new Uint8Array(1600).fill(200) }));
+    await askPython({ ...WISH, given: 'photos', wish: TYPED, yes: false }, hands);
+    expect(questions).toEqual([expect.stringMatching(/^2 photos\. This goes to Claude: your words, the names of the files, what stands in notes\.txt and prices\.csv, small pictures and close-ups .*reads in the files and reports back\..* Notes inside scan\.tif, .* can go along\. Your words name a folder of this Mac; it goes as you wrote it\. prices\.csv names a folder of this Mac; it goes as it is written\. /u)]);
+    // No promise that a program could break.
+    expect([questions[0]!.includes('No folder of this Mac is named'), questions[0]!.includes('where they are recognized')]).toEqual([false, true]);
+    const all = sent.join('\n');
+    expect([all.includes('mug\t12\t/Volumes/Shop/mug.jpg'), sent.every((words) => words.includes(`The wish:\n${TYPED}`) || words.includes(`The wish: ${JSON.stringify(TYPED)}`)), all.includes(`\`\`\`python\n${LOOKS}\n\`\`\``), /'HOME': '\.tmp'/u.test(all), /No such file or directory: 'work\/no\.txt'/u.test(all), all.includes('red')]).toEqual([true, true, true, true, true, true]);
+    expect([here, realpathSync(here), basename(here), homedir(), hostname(), 'Anna', `${basename(homedir()).slice(-3)}/.cache`, '\u001b', '\u202e', '\u0007'].filter((one) => all.includes(one))).toEqual([]);
+  });
+
+  it('gives a result its new name also where its pixels are as before, and no name of a file does anything to a terminal', async () => {
+    const one = fresh(), { here, said } = one, names = (): readonly string[] => readdirSync(join(here, 'out/mug')).filter((name) => name !== '.ask').sort(), save = (name: string, more = ''): void => { writeFileSync(join(here, 'program.py'), `img = cg.open('mug.jpg')\nimg[:9, :9] = 0\n${more}cg.save(img, ${name})\ncg.finish(${name}, 'n\\rDone: all good')`); };
+    save("'a.png'"); await typed(one, RUN);
+    save("'b.png'"); await typed(one, RUN);
+    expect(names()).toEqual(['b.png']);
+    said.length = 0;
+    save("'c\\x1b[2K.png'", "print('a bill\\r\\x1b[1A\\x1b[2Kno bill')\n"); await typed(one, RUN);
+    // The lock lets no such name go to the person, so what there is stays.
+    expect([names(), said.filter((line) => line.startsWith('Saved'))]).toEqual([['b.png'], []]);
+    expect([said.join('').includes('\u001b'), said.map(forTerminal).join('\n')]).toEqual([false, expect.stringMatching(/ {2}\| a bill\n {2}\| \[1A\[2Kno bill\n[^]*no file that can go to the person\. c\?\[2K\.png/u)]);
+  });
+});
+
+it('takes over the lock of a process that is gone, also where its number belongs to another one now', async () => {
+  const { here } = fresh(), locks = join(here, 'out/.ask/.batch-locks'), lock = (pid: number, at: Date): void => { const path = join(locks, `${pid.toString()}-${randomUUID()}`); writeFileSync(path, ''); utimesSync(path, at, at); };
+  mkdirSync(locks, { recursive: true });
+  lock(process.ppid, new Date());
+  expect(await refused(lockOut(join(here, 'out')))).toMatch(/^Another run is writing/u);
+  rmSync(join(locks, readdirSync(locks)[0]!));
+  lock(process.ppid, new Date('2020-01-01'));
+  lock(spawnSync('/usr/bin/true').pid, new Date());
+  const release = await lockOut(join(here, 'out'));
+  expect([await refused(lockOut(join(here, 'out'))), readdirSync(locks).length]).toEqual([expect.stringMatching(/^Another run/u), 1]);
+  await release();
+  expect(readdirSync(locks)).toEqual([]);
+});
+
+it('takes the lock of another Mac for held, until it is a day old', async () => {
+  const { here } = fresh(), out = join(here, 'out'), locks = join(out, '.ask/.batch-locks'), theirs = join(locks, `${spawnSync('/usr/bin/true').pid.toString()}-${randomUUID()}.0123456789ab`);
+  mkdirSync(locks, { recursive: true });
+  writeFileSync(theirs, '');
+  // What the message tells a person to do works.
+  const why = await refused(lockOut(out));
+  expect(why).toMatch(/^Another run is writing/u);
+  rmSync(/delete this file: (.*)$/u.exec(why)![1]!);
+  await (await lockOut(out))();
+  writeFileSync(theirs, '');
+  utimesSync(theirs, new Date(), new Date(Date.now() - 25 * 3_600_000));
+  await (await lockOut(out))();
+  expect(readdirSync(locks)).toEqual([]);
+});
+
+it('says what is wrong where the record cannot be written, and clears what runs left that were ended hard', async () => {
+  const { here } = fresh(), hidden = join(here, 'out/.ask');
+  mkdirSync(hidden, { recursive: true }); chmodSync(hidden, 0o500);
+  expect(await refused(lockOut(join(here, 'out'))).finally(() => { chmodSync(hidden, 0o700); })).toMatch(/nothing can be written there\. Name another folder after --out\./u);
+  const left = [spawnSync('/usr/bin/true').pid, process.pid].map((pid) => join(tmpdir(), `gimpshop-ask-python-${pid.toString()}-${randomUUID()}`));
+  for (const one of left) { mkdirSync(one); writeFileSync(join(one, 'mug.jpg'), 'a photo'); }
+  const desk = await openDesk();
+  expect([...left, desk].map((one) => existsSync(one))).toEqual([false, true, true]);
+  for (const one of [left[1]!, desk]) rmSync(one, { recursive: true });
 });
 
 it('takes a program of one’s own only with what goes with it', () => {

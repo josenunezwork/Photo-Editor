@@ -12,7 +12,7 @@ import { encode } from 'jpeg-js';
 import { load } from 'js-yaml';
 import { describe, expect, it, afterEach, beforeEach } from 'vitest';
 
-import { EXPECTED_FUSES, PRODUCT_NAME, VITE_CLI, asarPaths, failedChecks, isHoldoutPath, missingChecks, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
+import { EXPECTED_FUSES, PRODUCT_NAME, VITE_CLI, asarPaths, failedChecks, filesNaming, isHoldoutPath, missingChecks, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
 import {
   ENGINE_BANNER,
   engineBuildOptions,
@@ -55,12 +55,16 @@ describe('desktop package plan', () => {
       'web-chunk-cycles',
       'check-headers',
       'shell-build',
+      'desk-python',
       'electron-builder',
+      'check-lossyPacker.mjs', 'check-codecs/package.json', 'check-codecs/mozjpeg_enc.js', 'check-codecs/mozjpeg_enc.wasm', 'check-codecs/webp_enc_simd.js', 'check-codecs/webp_enc_simd.wasm',
+      'check-no-builder',
       'read-fuses',
       'smoke',
       'smoke-launchservices',
       'check-no-updater',
       'single-instance',
+      'check-seal',
       'report',
     ]);
     const web = steps.find(step => step.id === 'web-build');
@@ -91,6 +95,7 @@ describe('desktop package plan', () => {
       'section:engine:bundled-engine-smoke',
       'dropped-file-readable', 'second-page-stops-file-access', 'desktop-folder-usable', 'refused-folder-says-so',
       'linked-folder-look', 'apply-goes-on-after-question', 'engine-panel-opens',
+      'python-desk-runs', 'python-desk-lock-holds', 'python-desk-shut-without-lock',
     ];
     expect(smoke?.requireChecks).toEqual(required);
     const passing = Object.fromEntries(required.map(name => [name, true]));
@@ -100,6 +105,15 @@ describe('desktop package plan', () => {
     }
     expect(missingChecks({ ok: true, checks: {} }, smoke?.requireChecks)).toEqual(required);
     expect(steps.find(step => step.id === 'report')?.engine).toMatch(new RegExp(`/${PRODUCT_NAME}[.]app/Contents/Resources/engine$`));
+  });
+
+  it('finds every file that names who built the app', () => {
+    const files = new Map([['a.app/clean.pyc', 'python/lib/os.py'], ['a.app/home.pyc', '\0x\0/Volumes/Homes/somebody/lib/os.py'], ['a.app/account.map', 'by somebody'], ['a.app/somebody.txt', '']]);
+    const naming = (account: string, home: string) => filesNaming([...files.keys()], { account, home }, (file: string) => Buffer.from(files.get(file)!));
+    expect(naming('somebody', '/Volumes/Homes/somebody')).toEqual(['a.app/home.pyc', 'a.app/account.map', 'a.app/somebody.txt']);
+    // A short name is an ordinary word, too: then only the home folder tells.
+    files.set('a.app/short.pyc', '\0/Volumes/Homes/lib/x.py');
+    expect(naming('lib', '/Volumes/Homes/lib')).toEqual(['a.app/short.pyc']);
   });
 
   it('names the smoke checks that failed', () => {
@@ -217,7 +231,11 @@ describe('electron-builder config', () => {
       { from: '../.tmp/desktop-web', to: 'web' },
       { from: '../.tmp/desktop-native', to: 'native' },
       { from: '../.tmp/desktop-engine', to: 'engine' },
+      { from: '../.tmp/desktop-python', to: 'python' },
+      { from: '../.tmp/desktop-pydesk', to: 'pydesk' },
     ]);
+    // The list of files says which macOS its libraries need; an older one could not load them.
+    expect(mac.minimumSystemVersion).toBe((JSON.parse(readFileSync(nodePath.join(desktopDir, 'python/pinned.json'), 'utf8')) as { macOS: string }).macOS);
   });
 
   it('carries every fuse value, and no other', () => {

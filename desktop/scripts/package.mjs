@@ -3,13 +3,13 @@
 // It never publishes, never notarises and never uses a signing identity from the keychain.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, statfsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, statfsSync } from 'node:fs';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { createRequire } from 'node:module';
 import * as nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { EXPECTED_FUSES, asarPaths, failedChecks, isHoldoutPath, missingChecks, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
+import { EXPECTED_FUSES, asarPaths, failedChecks, filesNaming, isHoldoutPath, missingChecks, openArgs, packageEnv, packagePlan, updaterFindings } from './packagePlan.mjs';
 
 const desktopDir = nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '..');
 const root = nodePath.dirname(desktopDir);
@@ -101,6 +101,12 @@ async function launchServicesSmoke(step) {
   }
 }
 
+function checkNoBuilder(step) {
+  const files = listFiles(step.app), found = filesNaming(files, { home: homedir(), account: userInfo().username }, file => (lstatSync(file).isSymbolicLink() ? Buffer.from(readlinkSync(file)) : readFileSync(file)));
+  if (found.length > 0) fail(step.id, `${String(found.length)} files name this Mac's account: ${found.slice(0, 8).map(file => nodePath.relative(step.app, file)).join(', ')}`);
+  process.stdout.write(`no-builder: ${String(files.length)} files, none names this Mac's account\n`);
+}
+
 function checkNoUpdater(step) {
   const files = listFiles(step.app);
   const asar = nodePath.join(step.app, 'Contents', 'Resources', 'app.asar');
@@ -144,6 +150,8 @@ for (const step of packagePlan({ root, desktopDir })) {
     }
   } else if (step.kind === 'exists') {
     if (!existsSync(step.path)) fail(step.id, `${step.path} is missing`);
+  } else if (step.kind === 'no-builder') {
+    checkNoBuilder(step);
   } else if (step.kind === 'fuses') {
     await readFuses(step.app);
   } else if (step.kind === 'launchservices') {

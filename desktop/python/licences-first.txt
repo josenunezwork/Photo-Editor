@@ -1,0 +1,3 @@
+FFmpeg (in lib/python3.12/site-packages/cv2/.dylibs, the files named libav* and libsw*) and libquadmath (in lib/python3.12/site-packages/scipy/.dylibs)
+are under the GNU Lesser General Public License. They are files of their own and were not changed: whoever wants another version of one can put it in its
+place and sign that file, then bin/python beside it, then the app again on their Mac (codesign --force --sign - "the file"). Their source: https://ffmpeg.org/download.html and https://gcc.gnu.org/

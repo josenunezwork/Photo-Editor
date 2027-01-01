@@ -5,7 +5,7 @@ description: Do image work of several steps on photos with a Python program that
 
 # A wish of several steps, by a Python program
 
-Run everything from the root of this repository. You write plain Python: numpy, OpenCV, Pillow, SciPy and scikit-image as you know them, and `cg` for what they lack. The command runs it locked in on this Mac. The photos are never changed. Nothing here asks a model, sends anything or costs anything.
+Run everything from the root of this repository. You write plain Python: numpy, OpenCV, Pillow, SciPy and psd-tools as you know them, and `cg` for what they lack. The command runs it locked in on this Mac. The photos are never changed. Nothing here asks a model, sends anything or costs anything.
 
 **When.** Several things have to come together in one picture, a place has to be worked on by its pixels, or a layered file is wanted. For one plain change to one photo a line is quicker (`creative-gates-line`), for a folder that is to look alike `creative-gates-one-look`, for cards from a list `creative-gates-catalog`.
 
@@ -96,6 +96,6 @@ Nothing here draws what no photo shows: a hand, a room, the back of a thing, a f
 
 Tell the person which files are theirs, what you changed, what you saw when you looked, and what is not right yet.
 
-**Not without their word.** `--say "…"` in place of `--run` has their Claude write the program: their words and small pictures of the photos go there. Use it only when they asked for it in this session. Where nobody sits at a terminal it sends nothing unless `--yes` stands there together with `--most DOLLARS`, also with `--with plan`, which costs no money.
+**Not without their word.** `--say "…"` in place of `--run` has their Claude write the program: their words, the names of the files, small pictures of the photos and what the program reads and reports go there. Use it only when they asked for it in this session. Where nobody sits at a terminal it sends nothing unless `--yes` stands there together with `--most DOLLARS`, also with `--with plan`, which costs money only past the plan's limit, where usage credits are switched on. Where their `claude` command is not signed in with a Claude plan, no amount can be kept, and it sends nothing.
 
 All words and flags: `docs/agents/ask-cli.md`.
