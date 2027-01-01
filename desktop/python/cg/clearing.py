@@ -27,6 +27,7 @@ How strong a fault is says how surely it shows, and not how much of the place is
 BARE = 2.5
 """So much at least speaks against the light of the ground alone where that shows (`ONLY_LIGHT` in desktop/scripts/askHarness/pyDeskFill.ts)."""
 
+
 @told
 def clear(img, mask, shadow=True):
     """cg.clear(img, mask, shadow=True) -> the picture without what the mask holds and without its soft shadow: the ground goes on there, with its light, lines and grain, also over boards or a pattern.
