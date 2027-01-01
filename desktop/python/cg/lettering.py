@@ -57,9 +57,9 @@ def _lines(tool, words, size, color, font, bold, align, gap=0, width=None, heigh
 
 @told
 def paragraph(words, width, size=None, color='#000000', font='Helvetica', bold=False, align='left', line_gap=0, height=None):
-    """cg.paragraph("Fired twice, then glazed by hand.", 600, 32, "#333333") -> the words in lines no wider than 600 pixels, as a picture just as large as their ink, clear around it.
-    height=200 in the place of size: letters as large as they fit into 600 by 200.
-    align: "left", "center" or "right"; line_gap: pixels more, or below 0 fewer, between two lines. A line break in words begins a new line.
+    """cg.paragraph(words, width, size, color="#000000", font="Helvetica", bold=False, align="left", line_gap=0) -> the words in lines no wider than width; height=200 in the place of size fits them into width by height.
+
+    It is a picture just as large as their ink, clear around it. align: "left", "center" or "right"; line_gap: pixels more, or below 0 fewer, between two lines. A line break in words begins a new line.
     Lay it on a picture by its alpha, or into a file with doc.add: there it stays one text, with its lines, their alignment and their gap."""
     if align not in ALIGNS:
         raise WrongCall(f'align must be one of {", ".join(ALIGNS)}, not {align!r}.')
@@ -74,17 +74,19 @@ def paragraph(words, width, size=None, color='#000000', font='Helvetica', bold=F
 
 @told
 def text_size(words, size, width=None, font='Helvetica', bold=False, line_gap=0):
-    """cg.text_size("Fresh today", 96, font="Georgia") -> (width, height) in pixels: how large cg.text makes these words, or with width=600 how large cg.paragraph does.
-    Ask before you choose a place: cg.free_room(img, keep=mug, size=cg.text_size("Fresh today", 96))."""
+    """cg.text_size(words, size, width=None, font="Helvetica", bold=False, line_gap=0) -> (width, height) of what cg.text, or with width cg.paragraph, will give.
+
+    Ask before you choose a place: cg.free_room(img, keep=mug, size=cg.text_size("Fresh today", 48))."""
     made = text(words, size, '#000000', font, bold) if width is None else paragraph(words, width, size, '#000000', font, bold, line_gap=line_gap)
     return made.shape[1], made.shape[0]
 
 
 @told
 def text_on_arc(words, radius, size, color='#000000', font='Helvetica', bold=False, upward=True):
-    """cg.text_on_arc("Baked every morning", 240, 40) -> one line of words round a circle, over its top, or with upward=False along its bottom, as a picture clear around it.
-    radius: pixels from the middle of the circle to the middle of the letters. The middle of the picture is the middle of the circle: lay it with that on a badge or a plate.
-    In a layered file it is a picture and no text."""
+    """cg.text_on_arc(words, radius, size, color="#000000", font="Helvetica", bold=False, upward=True) -> one line round a circle. A picture, no text.
+
+    It runs over the top of the circle, or with upward=False along its bottom. radius: pixels from the middle of the circle to the middle of the letters.
+    The middle of the picture is the middle of the circle: lay it with that on a badge or a plate."""
     size = number(size, 4, 4000, 'size')
     args = {'text': text_of(words, 'words', 2000), 'radius': number(radius, size, 5000, 'radius'), 'size': size, 'color': color_of(color), 'font': text_of(font, 'font'), 'bold': bool(bold), 'upward': bool(upward)}
     value, (block,) = _set('text_on_arc', args)
@@ -111,8 +113,9 @@ def _plate(wide, high, radius, color):
 
 @told
 def plate(words, size=None, color='#000000', shape='plate', ink=None, font='Helvetica', bold=True):
-    """cg.plate("New", 64, "#e2604a", shape="round") -> words on a plate of that color, as large as they need, as a picture clear around it.
-    shape: "plate", with corners a little round, "pill", or "round" as a badge, where the words break into the lines that need the smallest circle.
+    """cg.plate(words, size, color="#000000", shape="plate", ink=None, font="Helvetica", bold=True) -> words on a plate: "plate", "pill" or "round".
+
+    color is that of the plate, which is as large as the words need; "plate" has corners a little round, and on "round", a badge, the words break into the lines that need the smallest circle.
     ink: the color of the letters, else black or white, whichever stands out more. In the place of words and size what cg.text or cg.paragraph gave may stand, in its own ink.
     Lay it with cg.lay(it, img, at=(x, y)), or into a file with doc.add: there it is a group of the plate and the words, which stay text."""
     color = color_of(color)

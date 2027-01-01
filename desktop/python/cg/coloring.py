@@ -8,9 +8,9 @@ from .told import WrongCall, told
 
 @told
 def recolor(img, mask, color, around=False):
-    """cg.recolor(img, mask, "#1f3a8a") -> the picture with what the mask holds in that color.
-    Light, folds and shine stay, and a print of another color on it. color: "#rrggbb", a name, or (red, green, blue).
-    Leave out of the mask what is to keep its color. Outside the mask nothing changes;
+    """cg.recolor(img, mask, color, around=False) -> what the mask holds in that color; light, folds, shine and a print on it stay. Leave out of the mask what keeps its color.
+
+    color: "#rrggbb", a name, or (red, green, blue). Outside the mask nothing changes;
     around=True lets the colored light follow, too, that the thing throws on the ground beside it.
     The result has .ok and .why: whether all of it took the color."""
     img, color = picture(img), color_of(color)
@@ -27,9 +27,9 @@ def recolor(img, mask, color, around=False):
 
 @told
 def match(img, like, thing=None, light=1, color=1):
-    """cg.match(img, like) -> img in the light and the tint of the picture like. light and color: how much of it, 0 none, 1 as it is.
-    With thing=mask of what stands in img, that keeps its own colors, and the plain ground of like comes behind it, with its shadow.
-    The result has .ok and .why: what could only be brought near."""
+    """cg.match(img, like, thing=None, light=1, color=1) -> img in the light and tint of like. With thing=mask the thing keeps its colors, and like's plain ground comes behind it with its shadow.
+
+    light and color: how much of it, 0 none, 1 as it is. The result has .ok and .why: what could only be brought near."""
     img, like = picture(img), picture(like, 'like')
     if img.shape == like.shape and (img == like).all():
         raise WrongCall('img and like are the same picture.')
@@ -49,16 +49,17 @@ def match(img, like, thing=None, light=1, color=1):
 
 @told
 def relight(img, by=None, white=None, warmer=None):
-    """cg.relight(img) -> a dark photo as light as photos usually are; nothing burns out and colors keep their hue.
-    by: -1 to 1, 0.3 is a little lighter. warmer: -1 to 1, below 0 is cooler.
-    white=(x0, y0, x1, y1): a place that is white in truth, such as paper or a wall; the color of the lamp goes with it.
-    The result has .ok and .why."""
+    """cg.relight(img, by=None, white=None, warmer=None) -> a dark photo as light as photos usually are; one that is light enough comes back as it is. by: -1 to 1, 0.3 is a little lighter.
+    white: what is white in truth, such as the thing itself, paper or a wall, as a mask or a box (x0, y0, x1, y1); a photo that came out yellow, blue or green gets its true colors by it.
+
+    Nothing burns out, and colors keep their hue. warmer: -1 to 1, below 0 is cooler. The result has .ok and .why."""
     img = picture(img)
     height, width = img.shape[:2]
-    args = {'by': number_or_none(by, -1, 1, 'by'), 'warmer': number_or_none(warmer, -1, 1, 'warmer'), 'white': None if white is None else place(white, (height, width), 'white')}
-    _, (block,) = asked('relight', args, [img])
+    is_mask = getattr(white, 'ndim', 0) >= 2
+    args = {'by': number_or_none(by, -1, 1, 'by'), 'warmer': number_or_none(warmer, -1, 1, 'warmer'), 'white': None if white is None or is_mask else place(white, (height, width), 'white')}
+    value, (block,) = asked('relight', args, [img, *([packed(white, (height, width), 'white')] if is_mask else [])])
     out = picture_of(block, width, height)
     # A lamp that had no color of its own leaves the photo rightly as it was.
     doubts = selfcheck.doubts_of('changed', check.changed(img, out), False) if by or warmer else []
     selfcheck.tell('relight', doubts, img, out)
-    return made(out, not doubts, selfcheck.said(doubts), 'relight')
+    return made(out, value['ok'] and not doubts, selfcheck.said(doubts, value['why']), 'relight')

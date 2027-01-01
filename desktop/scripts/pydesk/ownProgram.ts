@@ -181,7 +181,7 @@ async function measured(ask: OwnFolder, home: string, name: string, program: str
       const laid = `${name}-${n + 1}-${basename(file)}`;
       await eye.lay(join(folder, file), laid);
       const { said, views: shown, why } = await eye.run(`import glance\nglance.result(${JSON.stringify(laid)}, ${JSON.stringify(photosFor(file, photos.map((path) => basename(path))))}, ${JSON.stringify(goals)}, ${files.length}, '', ${TURNS.test(program) ? 'True' : 'False'})`);
-      if (why !== null || !isRecord(said)) { broken.push(`${file}: ${why ?? 'nothing was said of it'}`); continue; }
+      if (why !== null || !isRecord(said)) { broken.push(`${file}: ${why === null ? 'nothing was said of it' : lastOf(why)}`); continue; }
       if (said.isPicture !== true) { facts.push(`${file} is no picture that code can measure`); continue; }
       // A sign is no verdict: it says where to look.
       const signs = texts(said.signs);
@@ -332,7 +332,7 @@ export async function lookAtOwn(ask: OwnFolder, looks: readonly OwnLook[], fileO
       const isWhole = isAll && !at && !zoom && !over && !beside && paths[0] === join(home, 'given', basename(paths[0]!));
       const said = (name: string, n: number): string => (laid[n] ? `cg.open(${JSON.stringify(isAll ? laid[n] : `../eye/given/${laid[n]}`)})` : name);
       const code = isWhole ? `import glance\nglance.given(${JSON.stringify(laid[0])})` : `cg.show(${[said(what, 0), ...(at ? [`at=(${at.join(', ')})`] : []), ...(zoom ? [`zoom=${zoom}`] : []), ...(over ? [`over=${said(over, 1)}`] : []), ...(beside ? [`beside=${said(beside, 2)}`] : [])].join(', ')})`;
-      if (isAll) { const { said: facts, views, why } = await eye.run(code); onSeen({ views, said: isRecord(facts) && typeof facts.says === 'string' ? facts.says : null, trouble: why && lastOf(why) }, nth); continue; }
+      if (isAll) { const { said: facts, views, why } = await eye.run(code); onSeen({ views, said: isRecord(facts) && typeof facts.says === 'string' ? facts.says : null, trouble: why && (isWhole ? ofPhoto(what, lastOf(why)) : lastOf(why)) }, nth); continue; }
       if (!desk) {
         desk = await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, isLate: true, ...(signal ? { signal } : {}), ...(store ? { store } : {}), ...(env ? { env } : {}) });
         // Looks from before go. Those of this time stand one after the other, on the same memory.
@@ -348,6 +348,9 @@ export async function lookAtOwn(ask: OwnFolder, looks: readonly OwnLook[], fileO
 }
 /** Without the line of our own that called it. */
 const lastOf = (why: string): string => why.replace(/^(?:in \w+, )?line \d+ of cell \d+: .*\n/gmu, '').replace(/^cg\.told\.WrongCall: /mu, '');
+
+/** Why a photo cannot be shown, by its own name and not by the one that it was laid under, and without the help for whoever calls a function. */
+const ofPhoto = (name: string, why: string): string => why.split('\n')[0]!.replace(/^cg\.open: (?:'.*'|".*")(?= is )/u, () => name);
 
 /** Where a program finds or left a file of that name: handed over last, saved, or given. */
 export async function fileInRequest(name: string, home: string): Promise<string | null> {

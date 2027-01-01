@@ -154,7 +154,7 @@ say(on=max(off[body > 0].max(), np.abs(price.astype(int) - badge).max(-1)[(body 
 
   it('says what is wrong with a call, with the few lines of help of that function', async () => {
     const calls: readonly (readonly [string, string, string])[] = [
-      ["cg.paragraph('incomprehensibilities', 90, 40)", '“incomprehensibilities” alone is', 'as large as they fit'], ["cg.paragraph('Hello', 90)", 'say either size', 'as large as they fit'], ['cg.paragraph(said, 60, height=30)', 'do not fit there even in letters of 10', 'as large as they fit'],
+      ["cg.paragraph('incomprehensibilities', 90, 40)", '“incomprehensibilities” alone is', 'fits them into width by height'], ["cg.paragraph('Hello', 90)", 'say either size', 'fits them into width by height'], ['cg.paragraph(said, 60, height=30)', 'do not fit there even in letters of 10', 'fits them into width by height'],
       ["cg.plate('Sale 🎉', 40)", 'a picture in colors of its own', 'which stay text'], ["cg.plate('New', 40, shape='star')", 'shape must be one of', 'which stay text'],
       ["cg.text_on_arc('a much too long line of words for so small a circle', 60, 40)", 'Take a larger radius', 'the middle of the circle'], ["cg.write_on(mug, 'Hello')", 'keep is needed', 'the calmest free place'],
       ["cg.write_on(mug, 'Hello', keep=[], at='somewhere')", 'at is a word such as', 'the calmest free place'], ["cg.write_on(mug, '$5', keep=[], kind='badge', was='$6')", 'was goes with price or tag, not with badge', 'the calmest free place'],

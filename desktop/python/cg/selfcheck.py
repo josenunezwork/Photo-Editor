@@ -10,8 +10,9 @@ import numpy as np
 
 from . import check, link
 from .edges import box_of, kept
+from .known_cuts import is_known
 
-SPOTS, NEAR, MOST_STEPS = 20_000, 8, 40
+SPOTS, NEAR, MOST_STEPS, CLEAR = 20_000, 8, 40, 0.02
 PLACE = re.compile(r'\((\d+), (\d+), (\d+), (\d+)\)')
 CERTAIN_COLOR = 0.9
 """Surer than this must a check of color be that a piece was missed. On a ground of the thing's own color it is about 0.85 sure of what is not there. Set on seven photos."""
@@ -37,6 +38,13 @@ def _rim(photo, mask):
     return check.rim(photo, mask)
 
 
+def _is_alone(picture, mask):
+    """Whether no photo is around the thing whose edges could tell where it ends: it lies on an empty page, or is a cut-out that the desk made."""
+    on = (mask > CLEAR).astype(np.uint8)
+    around = picture[cv2.dilate(on, np.ones((5, 5), np.uint8)) > on]
+    return len(around) > 0 and float((around[:, 3] <= CLEAR * 255).mean()) > 0.5 and (float(around[:, :3].any(axis=1).mean()) < 0.5 or is_known(picture))
+
+
 def rim(photo, mask, is_certain):
     """Of the thing's place alone, for all else of a large photo costs time and tells nothing."""
     box = box_of(mask)
@@ -45,6 +53,8 @@ def rim(photo, mask, is_certain):
     room = max(box[2] - box[0], box[3] - box[1]) // 5 + 48
     left, top = max(0, box[0] - room), max(0, box[1] - room)
     part = np.s_[top:box[3] + room, left:box[2] + room]
+    if _is_alone(photo[part], mask[part]):
+        return []
     result = _rim(np.ascontiguousarray(photo[part]), np.ascontiguousarray(mask[part]))
     out = []
     for one in result.faults:
@@ -75,7 +85,7 @@ def cleared(before, after, mask):
 def old_ground_on(cut):
     """Of a cut-out that was made by hand: there the photo still lies under what is clear, and tells what its ground was."""
     line = np.concatenate([cut[0], cut[-1], cut[:, 0], cut[:, -1]])
-    if line[:, 3].max() or not line[:, :3].any():
+    if line[:, 3].max() or not line[:, :3].any() or is_known(cut):
         return []
     photo = cut.copy()
     photo[..., 3] = 255
