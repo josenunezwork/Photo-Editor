@@ -27,10 +27,10 @@ Product photos come back on one background, at one size, on one line.
 <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="./docs/readme/still-set-dark.webp">
 <source media="(prefers-reduced-motion: reduce)" srcset="./docs/readme/still-set-light.webp">
 <source media="(prefers-color-scheme: dark)" srcset="./docs/readme/film-set-dark.webp">
-<img src="./docs/readme/film-set-light.webp" alt="Six product photos of different shapes and colors: a mug, a backpack, a bowl, a lamp, a vase and a shoe. One after the other they change to the same pale background and the same size. At the end a coral frame marks the shoe: 5 good, 1 to look at, the shoe leans.">
+<img src="./docs/readme/film-set-light.webp" alt="Six product photos of different shapes and colors: a mug, a backpack, a bowl, a lamp, a vase and a shoe. One after the other they change to the same pale background and the same size. At the end coral frames mark two to look at: the bowl for its light, the shoe for its edge.">
 </picture></p>
 
-One command did this in 50 seconds, with no model. What looks wrong is named, with the reason, and waits for you. “Good” only means that code found no fault. Here the code saw that the shoe leans, but not that its sole lost a corner at the heel.
+Claude Code wrote a program of three lines for this. It ran for 2 minutes and 25 seconds, and nothing left the computer. It used the stronger of two cut-out models, which [you fetch once](./desktop/README.md#the-python-desk). What the code doubts is named, with the reason, and waits for you: here the bowl, lit from the other side, and the edge of the shoe.
 
 In the app, [Make Shop-Ready](./docs/manual/project-hub.md#make-a-whole-project-shop-ready) puts a project on white with one click. It is strict, and leaves a photo as it was when it is not sure of it.
 
@@ -65,7 +65,7 @@ More: [the Mac app](./desktop/README.md) · [offline use](./docs/manual/performa
 
 Open this folder in Claude Code or Codex and say what you need. [Five guides](./.claude/skills) tell it how; point Codex to them. Or type the commands yourself, after `npm --prefix desktop ci`, once.
 
-This makes the folder above from the app's sample photos. It asks no model and costs nothing:
+This does much the same in one command, with the smaller cut-out model: look at the heel of the shoe. It costs nothing:
 
 ```bash
 mkdir photos

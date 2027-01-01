@@ -99,11 +99,11 @@ export async function showSet(page: Page, name: string): Promise<void> {
   await addPairs(page, '#set', run.before.map((before, index) => [run.pictures[before]!, run.pictures[run.after[index]!]!]));
 }
 
-export async function playSet(s: Stage, name: string, doubt: { readonly photo: string; readonly why: string }): Promise<void> {
+export async function playSet(s: Stage, name: string, doubt: { readonly photos: readonly string[]; readonly why: string }): Promise<void> {
   const { page } = s;
   const run = await readRun(name);
-  const at = run.before.indexOf(doubt.photo);
-  if (at < 0) throw new Error(`The saved run "${name}" has no ${doubt.photo}.`);
+  const places = doubt.photos.map((photo) => run.before.indexOf(photo));
+  if (places.includes(-1)) throw new Error(`The saved run "${name}" lacks one of ${doubt.photos.join(', ')}.`);
   await s.pause(1500);
   await tell(page, 'One background, one size');
   for (const index of run.before.keys()) {
@@ -113,7 +113,7 @@ export async function playSet(s: Stage, name: string, doubt: { readonly photo: s
   await s.pause(500);
   await tell(page, `Done after ${inWords(run.seconds)}. The wait is cut.`);
   await s.pause(2200);
-  const mark = (isOn: boolean) => page.evaluate((o) => { document.querySelectorAll('.pair')[o.at]!.classList.toggle('doubt', o.isOn); }, { at, isOn });
+  const mark = (isOn: boolean) => page.evaluate((o) => { document.querySelectorAll('.pair').forEach((pair, index) => { pair.classList.toggle('doubt', o.isOn && o.places.includes(index)); }); }, { places, isOn });
   await mark(true);
   await tell(page, doubt.why);
   await s.pause(3000);

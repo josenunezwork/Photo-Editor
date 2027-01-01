@@ -3,7 +3,7 @@ import type { Clip, Still, Take } from './types';
 
 /** The width of a README on GitHub; the films have two pixels for each of it. */
 const WIDTH = 830;
-const DOUBT = { photo: 'shoe.jpg', why: '5 good, 1 to look at: the shoe leans' };
+const DOUBT = { photos: ['bowl.jpg', 'shoe.jpg'], why: '2 to look at: the bowl’s light, the shoe’s edge' };
 
 const films = (theme: 'light' | 'dark'): Record<string, Take> => ({
   [`wish-${theme}`]: {
