@@ -79,12 +79,12 @@ it('names on the first card, before anything else, all that can go: names, place
   useProgramBoxWindow.setState({ isPartlyHere: true });
   render(<AskFaceWindow />);
   const card = (await screen.findByRole('button', { name: 'Go On' })).closest('[data-new-ask-card]')!.textContent;
-  for (const told of ['your words', 'names of your files and layers', 'small pictures', 'full size', 'e-mail address', 'This Mac can do only a part of this by itself']) expect(card, told).toContain(told);
+  for (const told of ['your words', 'names of your files and layers', 'small pictures', 'full size', 'e-mail address and number of your account', 'a number for this Mac', 'This Mac can do only a part of this by itself']) expect(card, told).toContain(told);
   await press('Go On');
   // The bar says the same of this very wish, as long as these are the words.
   await screen.findByText(/only a part of this by itself/u);
   await press('See What Is Sent');
-  await screen.findByText(/e-mail address of your account/u);
+  await screen.findByText(/e-mail address and number of your account/u);
   beforeAsk();
   useProgramBoxWindow.setState({ isPartlyHere: false });
 });
