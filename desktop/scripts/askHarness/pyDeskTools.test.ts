@@ -18,7 +18,7 @@ const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
 const no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
 /** A bar for each word: the real letters are set in Electron (pyDeskLetters.test.ts). */
 const letters = { set: ({ text, ...how }: { readonly text: string; readonly size: number; readonly color: string; readonly font: string; readonly bold: boolean }): Promise<{ readonly picture: Picture; readonly text: string }> => Promise.resolve({ picture: cut(bars(text, how)!), text }), close: () => undefined };
-const tools: DeskTools = { name: 'the kit', find: no, cutout: no, more: moreTools(letters), close: () => undefined };
+const tools: DeskTools = { name: 'the kit', find: no, cutout: no, more: moreTools(letters, { isHere: () => false, draw: no }), close: () => undefined };
 
 /** `thing`: what stands out from the color of the photo's rim. `inner`: well inside of it. */
 const BEGIN = `
@@ -54,7 +54,7 @@ describe.runIf(canTestDesk())('the tools behind cg', () => {
   const facts = async <T extends Record<string, unknown>>(code: string): Promise<T> => { const { printed, why } = await run(code); expect(why).toBeNull(); return JSON.parse(printed.trim().split('\n').at(-1)!) as T; };
   beforeAll(async () => {
     at = realpathSync(mkdtempSync(join(tmpdir(), 'py-tools-')));
-    desk = await openPyDesk({ folder: at, tools, photos: ['bowl', 'lamp'].map((name) => join(SAMPLES, `sample-product-${name}.jpg`)) });
+    desk = await openPyDesk({ folder: at, tools, photos: ['product-bowl', 'product-lamp', 'photo-dog'].map((name) => join(SAMPLES, `sample-${name}.jpg`)) });
     const { share } = await facts<{ share: number }>(`${BEGIN}\nsay(share=thing.mean())`);
     expect(share).toBeGreaterThan(0.1);
     expect(share).toBeLessThan(0.3);
@@ -145,15 +145,61 @@ say(ok=made.ok, left=np.abs(rows).max(), seam=steps[rim[:, 1:]].max(), far=off(m
     expect(said.seam).toBeLessThan(6);
   });
 
-  it('says of an uneven ground that it was only filled softly', async () => {
-    const said = await facts<{ ok: boolean; why: string }>(`
+  it('changes nothing farther than four pixels from the mask where the shadow is to stay, also on a wall that is filled with its light alone', async () => {
+    const said = await facts<{ beside: number; ok: boolean; why: string }>(`
+whole = cv2.resize(cg.open('sample-product-lamp.jpg'), None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+# An outline that lies a little inside of the thing.
+its = cv2.erode((cv2.resize(thing_of(lamp), whole.shape[1::-1]) > 0.5).astype(np.float32), np.ones((13, 13)))
+only = cg.clear(whole, its, shadow=False)
+say(beside=int((only.changed & ~grown(its, 4)).sum()), ok=only.ok, why=only.why)`);
+    expect(said).toMatchObject({ beside: 0, ok: false, why: expect.stringContaining('The shadow of the thing lies beside the mask and stays') as string });
+  });
+
+  it('goes on with an uneven ground, says how, and what to do where it cannot', async () => {
+    const said = await facts<{ ok: boolean; why: string; near: number; plain: number; none: string }>(`
 ys, xs = np.mgrid[0:400, 0:400]
 boards = np.dstack([np.where((xs // 23 + ys // 31) % 2, 205, 90)] * 3 + [np.full((400, 400), 255)]).astype(np.uint8)
 spot = np.zeros((400, 400)); cv2.circle(spot, (200, 200), 70, 1, -1); boards[spot > 0, :3] = (200, 20, 20)
-made = cg.clear(boards, spot)
-say(ok=made.ok, why=made.why)`);
-    expect(said.ok).toBe(false);
-    expect(said.why).toContain('cv2.inpaint');
+made, truth = cg.clear(boards, spot), np.where((xs // 23 + ys // 31) % 2, 205, 90)
+few = boards.copy(); few[20:-20, 20:-20, :3] = (200, 20, 20)
+all_but = np.zeros((400, 400)); all_but[20:-20, 20:-20] = 1
+say(ok=made.ok, why=made.why, near=np.abs(made[..., 0].astype(int) - truth)[spot > 0].mean(), plain=np.abs(148 - truth)[spot > 0].mean(), none=cg.clear(few, all_but).why)`);
+    expect(said.ok).toBe(true);
+    expect(said.near).toBeLessThan(said.plain / 4);
+    expect(said.why).toMatch(/^The ground there is not even/u);
+    expect(said.none).toMatch(/^Only the light of the ground was laid there\..* Where \.ok is False the place shows\. Fill it yourself from the ground on both sides, .* larger than a speck\.$/u);
+  });
+
+  it('leaves a dark shadow and the phone that stands in it as they are and says so, and the ground round a flat mark, too', async () => {
+    const said = await facts<{ ok: boolean[]; why: string; mark: string; told: boolean; beside: number[]; phone: number }>(`
+ys, xs = np.mgrid[0:260, 0:340].astype(np.float32)
+rough = cv2.GaussianBlur(np.random.default_rng(3).normal(0, 1, (260, 340)).astype(np.float32), (0, 0), 1.3)
+tone = np.where(ys % 36 < 2, 95, 150 + 10 * np.sin(ys // 36 * 2.1)) + 7 * rough / rough.std()
+floor = np.dstack([tone, tone * 0.85, tone * 0.7, np.full((260, 340), 255)]).clip(0, 255).astype(np.uint8)
+box = ((np.abs(xs - 155) < 36) & (np.abs(ys - 120) < 42)).astype(np.float32)
+phone = (np.abs(xs - 222) < 19) & (np.abs(ys - 166) < 10)
+cast = np.exp(-(((xs - 174) / 44) ** 2 + ((ys - 165) / 13) ** 2) ** 2)
+dark, flat = floor.copy(), floor.copy()
+dark[..., :3] = dark[..., :3] * np.exp(-0.6 * cast)[..., None]; dark[phone, :3] = (28, 28, 30)
+dark[box > 0, :3] = flat[box > 0, :3] = (40, 70, 160)
+made, mark = cg.clear(dark, box), cg.clear(flat, box)
+around, its = ~grown(box, 4), phone & ~grown(box, 4)
+say(ok=[made.ok, mark.ok], why=made.why, mark=mark.why, told=bool((made.changed == (np.asarray(made) != dark).any(-1)).all()), beside=[int((made.changed & around).sum()), int((mark.changed & around).sum())],
+    phone=int(off(np.asarray(made), dark)[its].max()))`);
+    expect(said, said.mark).toMatchObject({ ok: [false, true], told: true, beside: [0, 0], phone: 0 });
+    expect(said.why).toMatch(/shadow still stands at \(\d+, \d+, \d+, \d+\): mark it, too/u);
+  });
+
+  it('leaves no patch of light where the sea and the sand pass for the shadow of somebody far off', async () => {
+    // She is marked by an ellipse, as a program marks somebody it sees. The low sky and the sea go on from side to side.
+    const said = await facts<{ beside: number; rows: number[] }>(`
+beach = cv2.resize(cg.open('sample-photo-dog.jpg')[290:680, 340:870], None, fx=0.6, fy=0.6, interpolation=cv2.INTER_AREA)
+her = np.zeros(beach.shape[:2], np.float32); cv2.ellipse(her, (157, 116), (30, 75), 0, 0, 360, 1, -1)
+made = cg.clear(beach, her)
+light = np.asarray(made)[..., :3].mean(-1)
+say(beside=int((made.changed & ~grown(her, 4)).sum()), rows=[abs(light[y, 138:176].mean() - (light[y, 84:114].mean() + light[y, 201:231].mean()) / 2) for y in range(66, 120, 3)])`);
+    expect(said.beside).toBe(0);
+    expect(Math.max(...said.rows)).toBeLessThan(9);
   });
 
   it('saves a layered file in which words are text, with its groups, places and blends', async () => {
@@ -237,7 +283,7 @@ say(ok=[good.ok, part.ok, left.ok, cg.clear(bowl, thing).ok], why=[good.why, par
     expect(why).toBeNull();
     const said = JSON.parse(printed.trim().split('\n').at(-1)!) as { ok: boolean[]; why: string[] };
     expect(said.ok).toEqual([true, false, false, true]);
-    expect(said.why).toEqual(['', expect.stringMatching(/still has the old color/u), expect.stringMatching(/shadow of the thing/u)]);
+    expect(said.why).toEqual(['', expect.stringMatching(/still has the old color/u), expect.stringMatching(/shadow/u)]);
     expect(steps.map(({ certain, line, tool }) => [tool, line, certain])).toEqual([['recolor', 3, false], ['clear', 3, true]]);
     expect(steps[0]!.at).toHaveLength(4);
     expect(desk.record.steps.slice(-2).map(({ tool }) => tool)).toEqual(['recolor', 'clear']);
@@ -256,7 +302,7 @@ say(ok=[good.ok, part.ok, left.ok, cg.clear(bowl, thing).ok], why=[good.why, par
       ['cg.match(bowl, bowl)', 'the same picture', 'in the light and the tint'],
       ['cg.relight(bowl, by=3)', 'by must be', 'white in truth'],
       ["cg.shadow(bowl, thing, 'under')", 'kind must be one of', 'a new cast one'],
-      ['cg.clear(bowl, thing * 0)', 'mask is empty', 'the ground is uneven'],
+      ['cg.clear(bowl, thing * 0)', 'mask is empty', 'Fill it yourself from the ground on both sides'],
       ["cg.text('', 20)", 'words must be', 'the words stay text'],
       ['cg.doc(0, 10)', 'whole numbers', 'lies lowest'],
       ["cg.doc(9, 9).add(bowl, 'x', blend='burn it')", 'blend must be one of', 'becomes a text layer'],

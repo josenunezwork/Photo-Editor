@@ -9,7 +9,7 @@ import { SwitchFace } from '@/ui/primitives/Switch';
 
 const COPY = {
   label: 'New Ask',
-  description: 'Writes programs to do the work, on this Mac. You see what is sent, and any price, before it goes. Changes at once, without a restart.',
+  description: 'Writes programs to do the work, on this Mac. Works with your Claude plan or a Claude API key; with no AI account connected, Ask stays as it was. You see what is sent, and any price, before it goes. Changes at once, without a restart.',
   forced: 'On for as long as the app runs: it was started that way.',
   failed: 'This could not be saved. Nothing has changed.',
   goesOff: { bar: 'Ask still has work that is not kept. It stays open until you keep it or close it.', set: 'A set is not kept yet. It stays on its project until you keep or discard it.', files: (count: number) => `Ask made ${countNoun(count, 'file')} that ${count === 1 ? 'is' : 'are'} not saved yet. To save them, turn this on again before you close the app.` },

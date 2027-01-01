@@ -73,11 +73,13 @@ export interface ClearAsk {
   readonly things: readonly Thing[];
   /** What stands close by and stays: nothing is copied from it, and what goes does not take of it along. */
   readonly keep: readonly (Thing | readonly number[])[];
+  /** Whoever asks looks for himself: where no filling is sound, the refusal brings the one with the least against it (`almost`). */
+  readonly isShown?: true;
 }
 /** `said`: one line for the writer. A refusal says which step would mend it. */
 export type Tooled<T> =
   | { readonly ok: true; readonly made: T; readonly said: string; readonly usd: number; /** For the person, whoever looked: what our own code knows to be uncertain. */ readonly doubt?: string; /** It was measured, and is still being looked at: this is what it comes to in the end. */ readonly sure?: Promise<Tooled<T>>; /** Nothing that was measured speaks against it: what is made with it may be looked at already. */ readonly isClean?: true; /** The place that it filled. */ readonly at?: Box; /** And where these are several, each by itself. */ readonly places?: readonly Box[] }
-  | { readonly ok: false; readonly say: string; readonly usd: number; /** It came to nothing because nothing was left to do, as far as can be told. */ readonly isSame?: true; /** The finders were asked, and none of what they found was it. */ readonly isRefused?: true; /** What a cutter found all the same, and why it was not given. */ readonly nearly?: Nearly };
+  | { readonly ok: false; readonly say: string; readonly usd: number; /** It came to nothing because nothing was left to do, as far as can be told. */ readonly isSame?: true; /** The finders were asked, and none of what they found was it. */ readonly isRefused?: true; /** What a cutter found all the same, and why it was not given. */ readonly nearly?: Nearly; /** What was made all the same, and what speaks against it. */ readonly almost?: { readonly made: T; readonly why: string; readonly at: Box } };
 /** A cut that was refused: `is` says whether it holds the thing that was asked for (`it`, with a flaw; `more` or `part` of it) or another one. Null when nobody could say. */
 export interface Nearly { readonly thing: Thing; readonly is: 'it' | 'more' | 'part' | 'other' | null; readonly why: string; /** Where, as far as it could be measured. */ readonly wrong?: readonly WrongPlace[]; /** The share of its rim that lies on an edge of the photo, 0 to 1; 0 where nobody could say that it is the thing. */ readonly sure?: number }
 export type CutOut = (ask: CutOutAsk, ports: ToolPorts, signal: AbortSignal) => Promise<Tooled<Thing>>;

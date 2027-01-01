@@ -1,29 +1,25 @@
-/** What cg.recolor, match, relight, shadow, clear, text and doc reach in the app: the functions that Ask's kit has for them. All of it is code on this Mac; no model runs and nothing is sent. */
-import { clearCover } from '@/lib/automation/programBox/kit/clearMask';
-import { mayBeEven } from '@/lib/automation/programBox/kit/clearBeside';
+/** What cg.recolor, match, relight, shadow, text and doc reach in the app: the functions that Ask's kit has for them. All of it is code on this Mac; no model runs and nothing is sent. cg.clear: pyDeskFill.ts. */
 import { makeCommands } from '@/lib/automation/programBox/kit/commands';
 import { fixLight } from '@/lib/automation/programBox/kit/fixLight';
 import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
 import { Layer, type Doc } from '@/lib/automation/programBox/kit/kit';
 import { like } from '@/lib/automation/programBox/kit/like';
-import { outlinesOf } from '@/lib/automation/programBox/kit/maskLines';
-import { Mask } from '@/lib/automation/programBox/kit/maskOf';
 import { ownShadow } from '@/lib/automation/programBox/kit/ownShadow';
-import { photoTools } from '@/lib/automation/programBox/kit/photoTools';
 import { blankPicture, fill, readColor, type Picture } from '@/lib/automation/programBox/kit/pictures';
 import { recolor } from '@/lib/automation/programBox/kit/recolor';
 import { shadow } from '@/lib/automation/programBox/kit/setting';
-import { standingSignsOf } from '@/lib/automation/programBox/kit/standing';
 import { nameInFile, rememberWords, textRecord } from '@/lib/automation/programBox/kit/textLayer';
 import { LOOKS } from '@/lib/automation/programBox/pixelKit/pixelLooks';
 
 import { ToldFailure, type DeskPicture, type NamedCall, type NamedTool } from '../pydesk/deskToolsPort';
 import { isRecord } from '../pydesk/frames';
+import { largeFillHere, type DeskLargeFill } from './deskLargeFill';
+import { clearTool } from './pyDeskFill';
 import type { DeskLetters } from './pyDeskLetters';
+import { areaOf, asPicture, bytesOf, isMaskOf, maskIn, type Size } from './pyDeskPictures';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
 const MADE = 1;
-type Size = Parameters<NamedTool>[1][number];
 type Values = Parameters<NamedTool>[0];
 
 const isIn = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && value >= least && value <= most;
@@ -33,22 +29,11 @@ const isName = (value: unknown): value is string => typeof value === 'string' &&
 /** A number in its range, or null for the tool's own. */
 const orNone = (value: unknown, least: number, most: number): value is number | null => value === null || isIn(value, least, most);
 
-const asPicture = ({ data, height, width }: DeskPicture): Picture => ({ width, height, left: 0, top: 0, data });
-const bytesOf = ({ data }: Picture): Uint8Array => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-const area = ({ height, width }: Size): number => width * height * 4;
-
-/** A mask comes as a picture a quarter as wide: four of its pixels in each one of that. */
-const isMaskOf = (mask: Size | undefined, { height, width }: Size): boolean => mask?.width === Math.ceil(width / 4) && mask.height === height;
-function maskIn(photo: Picture, { data, width: quarter }: DeskPicture): Mask {
-  const { height, width } = photo, cover = new Uint8Array(width * height);
-  for (let y = 0; y < height; y += 1) cover.set(data.subarray(y * quarter * 4, y * quarter * 4 + width), y * width);
-  return new Mask(photo, cover);
-}
 /** A picture as large as the photo is the whole answer. */
 const onePicture = (photo: Size, args: object, make: (pictures: readonly DeskPicture[]) => { readonly made: Picture; readonly value: Readonly<Record<string, unknown>> } | Promise<{ readonly made: Picture; readonly value: Readonly<Record<string, unknown>> }>): NamedCall => ({
   args: { made: MADE, ...args },
   make: async (pictures) => { const { made, value } = await make(pictures); return { value, blocks: [bytesOf(made)] }; },
-  sizes: () => [area(photo)],
+  sizes: () => [areaOf(photo)],
 });
 
 /** `around`: a red mug throws a reddish light on its table, and the kit lets that follow. Without it nothing outside of the mask changes. */
@@ -110,25 +95,9 @@ const shadowTool: NamedTool = ({ at, ground, kind, softer, strength, toRight }, 
       if (ground !== null) doc.add(moved(thing), { name: 'Thing' });
       return Promise.resolve({ value: { why: null }, blocks: [bytesOf(doc.draw())] });
     },
-    sizes: ({ why }) => (why === null ? [area(size)] : []),
+    sizes: ({ why }) => (why === null ? [areaOf(size)] : []),
   };
 };
-
-const UNEVEN = 'The ground there is not even, and the kit has no way of its own for that: the place is filled softly, which shows. cv2.inpaint, or a patch of the ground beside it, may do better.';
-const SHADOW_STAYS = 'The shadow of the thing lies outside of the mask and stays, so its place is filled out of that shadow and shows. shadow=True takes both away.';
-const clearTool: NamedTool = ({ shadow: isShadowToo }, [photo, mask, ...more]) => (!photo || !isMaskOf(mask, photo) || more.length || typeof isShadowToo !== 'boolean' ? null
-  : onePicture(photo, { shadow: isShadowToo }, async ([own, cover]) => {
-    const of = asPicture(own!), what = maskIn(of, cover!);
-    // The kit asks the app only where the ground's own light does not go on.
-    let isRefused = false;
-    const kit = photoTools(() => { isRefused = true; return Promise.reject(new Error(UNEVEN)); }, (work) => work) as { readonly clear: (photo: Picture, what: Mask) => Picture | Promise<Picture> };
-    const made = isShadowToo ? await kit.clear(of, what) : clearCover(of, what.data, what.box, null, false);
-    const isThing = outlinesOf(what) !== null;
-    if (!isShadowToo && isThing && 'shadow' in ownShadow(of, [what.cut('it', true)])) return { made, value: { ok: false, why: SHADOW_STAYS } };
-    if (!isShadowToo) isRefused = isThing && !mayBeEven(of, what.data, null);
-    const isSoft = standingSignsOf(made).length > 0;
-    return { made, value: { ok: !isRefused && !isSoft, why: isRefused || isSoft ? UNEVEN : '' } };
-  }));
 
 const MOST_LETTERS = 2000;
 interface Said { readonly text: string; readonly size: number; readonly color: string; readonly font: string; readonly bold: boolean }
@@ -202,4 +171,4 @@ const docTool: NamedTool = ({ groups, height, layers, width }, [packed, ...more]
   };
 };
 
-export const moreTools = (letters: DeskLetters): Readonly<Record<string, NamedTool>> => ({ recolor: recolorTool, match: matchTool, relight: relightTool, shadow: shadowTool, clear: clearTool, text: textTool(letters), doc: docTool });
+export const moreTools = (letters: DeskLetters, large: DeskLargeFill = largeFillHere): Readonly<Record<string, NamedTool>> => ({ recolor: recolorTool, match: matchTool, relight: relightTool, shadow: shadowTool, clear: clearTool(large), text: textTool(letters), doc: docTool });

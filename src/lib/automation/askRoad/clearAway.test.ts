@@ -7,6 +7,9 @@ import { fillSmooth } from '@/lib/fill/smoothFill';
 
 import { clearAway, isOnePiece } from './clearAway';
 import type { ClearAsk, ToolPorts } from './contract';
+import { wipedLine } from './fillFaults';
+
+vi.mock('./fillFaults', { spy: true });
 
 const WIDE = 240, HIGH = 160, GROUND = [150, 120, 90], THING = [30, 60, 170];
 /** A blue block from 100, 60 to 140, 100 on a brown ground with a little grain, and a red one that touches it on the right. */
@@ -44,6 +47,26 @@ it('keeps the filling that is most like the ground around it', async () => {
   const done = await clear({ places: [SHORT], keep: [[140, 58, 182, 102]] }, { fill: bad, cutout: sees((r, b) => b > r) });
   if (!done.ok) throw new Error(done.say);
   expect([times > 1, at(done.made, 120, 80)]).toEqual([true, GROUND]);
+});
+
+it('takes the next filling where a line of the photo went beside the place, and none where one goes each time', async () => {
+  const ask = { places: [SHORT], keep: [[140, 58, 182, 102]] }, wiped = { what: 'edge', at: [90, 50, 150, 110] } as const, looks = vi.mocked(wipedLine);
+  looks.mockReturnValueOnce(wiped);
+  const next = await clear(ask);
+  looks.mockReturnValue(wiped);
+  const none = await clear(ask);
+  looks.mockReset();
+  expect([next.ok, none.ok, !none.ok && none.say.includes('a straight edge breaks')]).toEqual([true, false, true]);
+});
+
+it('gives a filling that shows to who asks to see it, with what speaks against it and where', async () => {
+  const green: typeof fill = async (part, roles, signal) => { const out = (await fill(part, roles, signal))!; roles.forEach((role, p) => { if (role === FILL_HOLE) out.set([(p * 37) % 200, 200, (p * 91) % 200, 255], p * 4); }); return out; };
+  const [quiet, shown] = [await clear({ places: [SHORT] }, { fill: green }), await clear({ places: [SHORT], isShown: true }, { fill: green })];
+  if (quiet.ok || shown.ok || !shown.almost) throw new Error('It passed for sound.');
+  expect([quiet.almost, shown.say === quiet.say]).toEqual([undefined, true]);
+  const { at: { bottom, left, right, top }, made, why } = shown.almost;
+  const unlike = [110, 120, 130].reduce((sum, x) => sum + exact(made, x, 80).reduce((most, one, c) => Math.max(most, Math.abs(one - GROUND[c]!)), 0), 0) / 3;
+  expect([unlike > 20, exact(made, 20, 20), why, left >= 90 && right <= 150 && top >= 50 && bottom <= 110]).toEqual([true, exact(photo(), 20, 20), 'a patch shows that fits nothing beside it', true]);
 });
 
 it('says that a picture is needed where the ground cannot go on', async () => {
