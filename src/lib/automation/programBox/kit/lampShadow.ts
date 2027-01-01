@@ -71,7 +71,9 @@ function softened(of: Float32Array, width: number, height: number, by: number): 
   const reach = Math.max(1, Math.ceil(by * 2.5)), kernel = Array.from({ length: reach + 1 }, (_, n) => Math.exp(-(n * n) / (2 * by * by))), all = kernel.reduce((sum, one, n) => sum + (n ? 2 : 1) * one, 0), start = of.findIndex((value) => value > 0), to = new Float32Array(of.length);
   if (start < 0) return to;
   // Most rows are empty.
-  const top = Math.floor(start / width), bottom = Math.floor(of.findLastIndex((value) => value > 0) / width), across = new Float32Array(of.length);
+  let end = of.length - 1;
+  while (!of[end]) end -= 1;
+  const top = Math.floor(start / width), bottom = Math.floor(end / width), across = new Float32Array(of.length);
   for (let y = top; y <= bottom; y += 1) for (let x = 0, p = y * width; x < width; x += 1, p += 1) {
     let sum = of[p]! * kernel[0]!;
     for (let n = 1; n <= reach; n += 1) sum += ((x >= n ? of[p - n]! : 0) + (x + n < width ? of[p + n]! : 0)) * kernel[n]!;
