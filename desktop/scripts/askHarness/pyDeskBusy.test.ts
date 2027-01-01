@@ -3,14 +3,14 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk } from '../pydesk/pyDesk';
-import type { openBox } from './boxPort';
+import { canTestBox, lacksBox, type openBox } from './boxPort';
 import { deskBoxes } from './pyDeskBoxes';
 import { inRounds } from './pyDeskRounds';
 import { setTools, whileItAnswers } from './pyDeskSets';
@@ -53,5 +53,25 @@ describe('on a Mac that is full', () => {
     expect(await ends('crashed', 'unavailable', 'crashed')).toEqual([3, expect.stringContaining('This Mac is so busy')]);
     expect(await ends('crashed', 'time')).toEqual([2, expect.stringContaining('It took longer')]);
     expect(await ends('input')).toEqual([1, 'program-box:input']);
+  });
+
+  it('says what to run where the packages of the box are missing, before anything is opened', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'no-box-'));
+    try { expect(lacksBox(folder)).toContain('npm --prefix desktop ci'); } finally { rmSync(folder, { recursive: true, force: true }); }
+  });
+
+  it('lets a test of the box be skipped only outside the gate, and off a Mac', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(close), lacks = 'No packages here.';
+    try {
+      for (const name of ['GATE_BASE', 'CI', 'PYDESK_REQUIRED']) vi.stubEnv(name, '');
+      expect([canTestBox(null, 'darwin'), canTestBox(lacks, 'darwin')]).toEqual([true, false]);
+      expect(warn).toHaveBeenLastCalledWith(`SKIPPED: ${lacks}`);
+      for (const [name, value] of [['GATE_BASE', 'HEAD~1'], ['CI', 'true']] as const) {
+        vi.stubEnv(name, value);
+        expect(() => canTestBox(lacks, 'darwin')).toThrow(lacks);
+        expect(canTestBox(lacks, 'linux')).toBe(false);
+        vi.stubEnv(name, '');
+      }
+    } finally { vi.unstubAllEnvs(); warn.mockRestore(); }
   });
 });

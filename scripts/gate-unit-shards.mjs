@@ -1,10 +1,18 @@
 // @ts-check
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve, relative } from 'node:path';
+import { readDurations, SLOW_FILE_MS, SLOW_UNIT_FILES } from './gate/slowUnitFiles.mjs';
 
 /** Default process-boundary controllers. Each runs its files one at a time and used 0.95-1.7 cores over 25
  * landings, so eight of them still leave headroom on the qualified 18-core host. */
 export const DEFAULT_PROCESS_SHARDS = 8;
+
+/** Two more where cores and memory allow. Each holds 1.4-2.7 GB, and with ten only the longest single file sets the end of
+ * the process files, so still more controllers would only take cores from the source pools. */
+const LARGE_HOST_PROCESS_SHARDS = 10;
+
+/** Starting one file's process costs about this much on a busy host; the recorded durations leave it out. */
+const PROCESS_START_MS = 2000;
 
 /** A lander on a loaded host runs fewer process controllers: three cores per controller of what the load leaves,
  * never below three nor above the configured count. 2026-12-06: 8 controllers at load 40-100 timed out tests that
@@ -24,18 +32,18 @@ export function shardCapacity(cores, memory, sourceWorkers, processOverride = un
   if (override !== undefined && (!Number.isSafeInteger(override) || override < 1 || override > 32)) throw new Error('GATE_PROCESS_SHARDS must be an integer from 1 to 32.');
   if (cores < sourceWorkers + 4 || memory < 24 * 1024 ** 3) return { source: 1, process: 1, parallel: false };
   const source = Math.max(1, Math.min(2, Math.floor((cores - 4) / sourceWorkers), Math.floor(memory / (24 * 1024 ** 3))));
-  return { source, process: override ?? Math.max(1, Math.min(DEFAULT_PROCESS_SHARDS, cores - 2)), parallel: true, sourceWorkers };
+  return { source, process: override ?? Math.max(1, Math.min(cores >= 24 && memory >= 64 * 1024 ** 3 ? LARGE_HOST_PROCESS_SHARDS : DEFAULT_PROCESS_SHARDS, cores - 2)), parallel: true, sourceWorkers };
 }
 
-/** A file's weight: its recorded positive duration in ms; a file without one weighs the median recorded duration, or
- * one when nothing is recorded. A flat 1 ms beside recorded files would pile every unrecorded file onto the lightest
- * controller, whose Vitest process then runs out of heap (2026-12-22: two controllers of about 400 files each).
- * @param {Record<string, number>} durations @returns {(file: string) => number} */
-function fileWeights(durations) {
+/** A file's weight: its recorded duration in ms plus `startMs`. A file nobody has timed weighs as much as a file can
+ * without being listed as slow, or one when nothing is recorded. A flat 1 ms beside recorded files would pile every
+ * unrecorded file onto the lightest controller, whose Vitest process then runs out of heap (2026-12-22: two controllers of
+ * about 400 files each).
+ * @param {Record<string, number>} durations @param {number} [startMs] @returns {(file: string) => number} */
+function fileWeights(durations, startMs = 0) {
   const usable = (/** @type {number} */ value) => Number.isFinite(value) && value > 0;
-  const known = Object.values(durations).filter(usable).sort((a, b) => a - b);
-  const typical = known.length ? known[(known.length - 1) >> 1] : 1;
-  return file => usable(durations[file]) ? durations[file] : typical;
+  const guess = Object.values(durations).some(usable) ? SLOW_FILE_MS + startMs : 1;
+  return file => usable(durations[file]) ? durations[file] + startMs : guess;
 }
 
 /** Longest file first onto the bin that will be free soonest.
@@ -43,10 +51,11 @@ function fileWeights(durations) {
  * @param {number[]} [starts] when each bin can begin (ms, same scale as durations); absent means at once. A bin that
  * starts late takes only what still lets it end with the others, so it may stay empty: empty bins are returned empty,
  * in place, when starts are given.
+ * @param {number} [startMs] what starting one file costs beside its recorded duration
  */
-export function balanceFiles(files, count, durations = {}, starts = undefined) {
+export function balanceFiles(files, count, durations = {}, starts = undefined, startMs = 0) {
   if (!Number.isSafeInteger(count) || count < 1) throw new Error('Invalid unit shard count.');
-  const weight = fileWeights(durations);
+  const weight = fileWeights(durations, startMs);
   const bins = Array.from({ length: starts ? count : Math.min(count, files.length) }, (_, index) => ({ files: /** @type {string[]} */ ([]), weight: starts?.[index] ?? 0 }));
   for (const file of [...files].sort((a, b) => weight(b) - weight(a) || a.localeCompare(b))) {
     const bin = bins.reduce((a, b) => a.weight <= b.weight ? a : b);
@@ -56,29 +65,27 @@ export function balanceFiles(files, count, durations = {}, starts = undefined) {
   return bins.map(bin => bin.files.sort());
 }
 
-/** Timing hints affect placement only; stale or absent data never affect selection. Vitest's own results cache is not a
- * stand-in for a missing file: it holds whichever few files last ran there.
+const LOCAL_DURATIONS = '.artifacts/gate/unit-durations.json';
+
+/** Timing hints affect placement only; stale or absent data never affect selection. This checkout's own record wins over
+ * the committed list of slow files, which a fresh checkout starts from. Vitest's own results cache is not a stand-in for a
+ * missing file: it holds whichever few files last ran there.
  * @param {string} root
  * @returns {Record<string, number>}
  */
 export function loadUnitDurations(root) {
-  try {
-    const value = JSON.parse(readFileSync(resolve(root, '.artifacts/gate/unit-durations.json'), 'utf8'));
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-    return Object.fromEntries(Object.entries(value).filter(([, duration]) => typeof duration === 'number' && Number.isFinite(duration) && duration > 0));
-  }
-  catch { return {}; }
+  return { ...readDurations(resolve(root, SLOW_UNIT_FILES)), ...readDurations(resolve(root, LOCAL_DURATIONS)) };
 }
 
 /** The one line the gate prints when it plans without recorded durations. @param {Record<string, number>} durations */
 export const durationLines = durations => Object.keys(durations).length ? []
-  : ['UNIT_DURATIONS none recorded in .artifacts/gate/unit-durations.json; splitting files evenly by count'];
+  : [`UNIT_DURATIONS none recorded in ${LOCAL_DURATIONS} or ${SLOW_UNIT_FILES}; splitting files evenly by count`];
 
 /** @param {string} root @param {string[]} reports */
 export function retainUnitDurations(root, reports) {
-  const durations = loadUnitDurations(root);
+  const durations = readDurations(resolve(root, LOCAL_DURATIONS));
   for (const report of reports) for (const row of JSON.parse(readFileSync(report, 'utf8')).testResults) durations[relative(root, row.name)] = Math.max(1, row.endTime - row.startTime);
-  writeFileSync(resolve(root, '.artifacts/gate/unit-durations.json'), `${JSON.stringify(durations)}\n`);
+  writeFileSync(resolve(root, LOCAL_DURATIONS), `${JSON.stringify(durations)}\n`);
 }
 
 /** Estimated wall of one source shard: its pool runs `workers` files at once, and no shorter than its longest file.
@@ -100,14 +107,14 @@ export function estimateSourceShard(files, durations, workers) {
  */
 export function planProcessShards(files, capacity, sources, durations = {}) {
   const deferred = sources.length ? Math.max(0, (capacity.configuredProcess ?? capacity.process) - capacity.process) : 0;
-  if (!deferred) return balanceFiles(files, capacity.process, durations).map((group, index) => ({ id: `process-${index + 1}`, files: group, browser: false }));
+  if (!deferred) return balanceFiles(files, capacity.process, durations, undefined, PROCESS_START_MS).map((group, index) => ({ id: `process-${index + 1}`, files: group, browser: false }));
   const ends = sources
     .map(shard => ({ id: shard.id, end: estimateSourceShard(shard.files, durations, capacity.sourceWorkers ?? 1) }))
     .sort((a, b) => a.end - b.end || a.id.localeCompare(b.id));
   const waits = Array.from({ length: deferred }, (_, index) => ends[index % ends.length]);
   const timed = Object.keys(durations).length > 0;
   const starts = [...Array.from({ length: capacity.process }, () => 0), ...waits.map(wait => timed ? wait.end : 0)];
-  return balanceFiles(files, capacity.process + deferred, durations, starts)
+  return balanceFiles(files, capacity.process + deferred, durations, starts, PROCESS_START_MS)
     .map((group, index) => ({ id: `process-${index + 1}`, files: group, browser: /** @type {false} */ (false), ...(index >= capacity.process ? { after: [waits[index - capacity.process].id] } : {}) }))
     .filter(shard => shard.files.length);
 }

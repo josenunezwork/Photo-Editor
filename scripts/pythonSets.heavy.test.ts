@@ -1,5 +1,5 @@
 // Sets and variants of the Python desk with the real cut-out model in its own processes: seven sample photos in one look, and 50 cards from a list.
-// It needs a Mac with desktop/python/setup.sh run and the cut-out model in its cache; elsewhere it is skipped and says so, or fails with PYDESK_REQUIRED=1.
+// It needs a Mac with desktop/python/setup.sh run, the Mac app's packages (`npm --prefix desktop ci`) and the cut-out model in its cache; elsewhere it is skipped and says so, or fails with PYDESK_REQUIRED=1. In the gate missing packages are a failure.
 
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 
 import { expect, it } from 'vitest';
 
+import { canTestBox } from '../desktop/scripts/askHarness/boxPort';
 import { canTestDesk, lacksDesk } from '../desktop/scripts/pydesk/lockedPython';
 
 /** A change of any of these chooses this test (`scripts/test-heavy.mjs`). */
@@ -22,7 +23,7 @@ interface Said {
   readonly cards: { readonly made: number; readonly files: number; readonly left: readonly (readonly [string, string])[] };
 }
 
-it.runIf(canTestDesk(lacksDesk() ?? (hasModel ? null : 'The cut-out model is not on this Mac.')))('brings the seven samples to one look, and makes a card for each row that can be made', async () => {
+it.runIf(canTestDesk(lacksDesk() ?? (hasModel ? null : 'The cut-out model is not on this Mac.')) && canTestBox())('brings the seven samples to one look, and makes a card for each row that can be made', async () => {
   expect(SETS.filter((file) => !existsSync(file))).toEqual([]);
   const { stdout } = await promisify(execFile)('npx', ['vite-node', SETS[0]!], { timeout: 170_000 }), { cards, look } = JSON.parse(stdout) as Said;
   expect([look.photos.length, look.left]).toEqual([7, []]);
