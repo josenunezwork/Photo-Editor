@@ -29,6 +29,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Wishes in Python from the command line (`npm run ask -- python`)
 - A white or pale gray thing that gets a dark color keeps its gleam as a soft one, and no longer as a white spot with a hard rim. Where its light side was burnt out to white in the photo, the program says so. A broad faint shine can still be lost, and then nothing is said.
+- White words, a logo or a label on a pale gray or cream thing stay white when a program gives it a dark color; they used to sink into it. A print that can hardly be read in the new color, like black words on navy, is named with its place. A label that a strong gleam runs into can still be lost without a word.
 - The edge of a thing with a new color has no flecks of the old color and no thin rim of the new one. That also holds where the mask is a little too narrow. In fur single hairs can keep the old color.
 - A new color takes as long as the thing is large, and no longer as the photo is: about one second in a photo of 48 megapixels, where it took eleven.
 - A photo takes all of the light of another one of the same scene also on boards, on tiles and out of doors. Where only the boards or tiles have another color, the thing before them keeps its own. Where the two are not the same scene, or one is burnt out or lit from another side, it still comes only near and says so.

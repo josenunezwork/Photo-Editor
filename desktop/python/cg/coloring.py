@@ -2,7 +2,7 @@
 import cv2
 import numpy as np
 
-from . import check, selfcheck
+from . import check, print_kept, selfcheck
 from .asked import asked, color_of, made, number, number_or_none, packed, picture_of
 from .check._result import percent
 from .pictures import mask as held
@@ -45,7 +45,7 @@ def _room(mask, around):
 
 @told
 def recolor(img, mask, color, around=False):
-    """cg.recolor(img, mask, color, around=False) -> what the mask holds in that color; light, folds, shine and a print on it stay. Leave out of the mask what keeps its color.
+    """cg.recolor(img, mask, color, around=False) -> what the mask holds in that color; light, folds and shine stay, and a light print keeps its own color on a dark thing. .why names a print that can hardly be read any more; a broad faint shine on a pale thing gets dim in a dark color, and that is not named. Leave out of the mask what keeps its color.
 
     color: "#rrggbb", a name, or (red, green, blue). Outside the mask nothing changes;
     around=True lets the colored light follow, too, that the thing throws on the ground beside it.
@@ -56,14 +56,20 @@ def recolor(img, mask, color, around=False):
     height, width = img.shape[:2]
     mask = held(mask, (height, width))
     top, bottom, left, right = _room(mask, around)
-    part = np.ascontiguousarray(img[top:bottom, left:right])
-    _, (block,) = asked('recolor', {'color': color, 'around': around}, [part, packed(mask[top:bottom, left:right], part.shape[:2])])
-    out = img.copy()
-    out[top:bottom, left:right] = picture_of(block, right - left, bottom - top)
-    doubts = selfcheck.color(img, out, mask, color)
-    selfcheck.tell('recolor', doubts, img, out)
-    burnt = _burnt(img, out, mask)
-    return made(out, not doubts and not burnt, selfcheck.said(doubts, burnt), 'recolor', img)
+    held_part = mask[top:bottom, left:right]
+
+    def colored(photo):
+        part = np.ascontiguousarray(photo[top:bottom, left:right])
+        _, (block,) = asked('recolor', {'color': color, 'around': around}, [part, packed(held_part, part.shape[:2])])
+        out = photo.copy()
+        out[top:bottom, left:right] = picture_of(block, right - left, bottom - top)
+        return out
+    kept = print_kept.keep(img, mask, colored(img), colored)
+    # A print that is laid back has not taken the color, and rightly so: what is checked is the thing under it.
+    doubts = selfcheck.color(kept.img, kept.plain, mask, color)
+    selfcheck.tell('recolor', doubts, img, kept.out)
+    own = ' '.join(one for one in (_burnt(kept.img, kept.plain, mask), print_kept.said(kept.lost)) if one)
+    return made(kept.out, not doubts and not own, selfcheck.said(doubts, own), 'recolor', img)
 
 
 @told
