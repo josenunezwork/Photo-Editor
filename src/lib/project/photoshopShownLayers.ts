@@ -26,7 +26,7 @@ function mustBeDrawn(layer: Layer): boolean {
   const changed = Boolean(layer.quad) || Math.abs(layer.rotation) > 1e-6 || Math.abs(layer.size.w - source.w) > 1e-6 || Math.abs(layer.size.h - source.h) > 1e-6
     || isAdjusted(layer) || (layer.hasMask && hasNonDefaultMaskProperties(layer.maskProperties));
   // Words that stay words in Photoshop are worth more than their exact look.
-  return changed && !(layer.text && exportPhotoshopPointText(layer));
+  return changed && !(layer.text && 'text' in exportPhotoshopPointText(layer));
 }
 
 /** The part of the plane a layer is drawn in, or null when its stored pixels already are what is shown. */

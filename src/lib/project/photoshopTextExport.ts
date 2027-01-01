@@ -1,112 +1,126 @@
-import type { LayerTextData } from 'ag-psd';
+import type { LayerTextData, TextStyle } from 'ag-psd';
 
-import { isTextBendActive, layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
+import { isTextBendActive, layerSourceSize, resolveRunStyle, type Layer, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
+import type { ReadbackPixels } from '@/engine/CompositorReadback';
+import { textFontsAreThere } from '@/lib/text/fontPresence';
+import { measureTextInkBounds } from '@/lib/text/text';
+import { firstBaselineBelowOrigin } from '@/lib/text/textLinePlace';
+
+import { firstFontFamily, photoshopFontFor } from './photoshopFontNames';
 
 /**
- * The editable PSD subset keeps the raster preview and translates only plain
- * point text with known PostScript font faces. Unsupported text remains raster
- * rather than acquiring metadata that promises a different editable appearance.
- * Another application may substitute the font and lay the line out differently.
+ * Words stay words in a PSD, with their picture beside them, wherever the reader in `photoshopTextImportFidelity`
+ * gives the same text back. What it would not give back goes as its picture alone, and `why` says for what reason:
+ * text data must never promise another look than the pixels have.
  */
-const FONT_FACES = [
-  { family: 'Arial', faces: ['ArialMT', 'Arial-BoldMT', 'Arial-ItalicMT', 'Arial-BoldItalicMT'] },
-  { family: 'Helvetica', faces: ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'] },
-  { family: 'Times New Roman', faces: ['TimesNewRomanPSMT', 'TimesNewRomanPS-BoldMT', 'TimesNewRomanPS-ItalicMT', 'TimesNewRomanPS-BoldItalicMT'] },
-  { family: 'Courier New', faces: ['CourierNewPSMT', 'CourierNewPS-BoldMT', 'CourierNewPS-ItalicMT', 'CourierNewPS-BoldItalicMT'] },
-] as const;
+export type PhotoshopPointText = { readonly text: LayerTextData } | { readonly why: string };
 
-export function photoshopPointTextFontFamily(name: string): string {
-  return FONT_FACES.find((font) => font.faces.some((face) => face === name))?.family ?? name;
+const asPicture = (what: string): { readonly why: string } => ({ why: `${what} becomes a picture and can no longer be edited.` });
+
+/** A letter of ink this far past the edge of its layer was cut off there, and would show again when redrawn. */
+const CUT_OFF = 1.5;
+
+function whyNotStyled({ baselineShift, caps, color, fontSize, fontStretch, strikethrough, underline }: ResolvedRunStyle): string | null {
+  if (underline || strikethrough) return 'Underlined or struck out text';
+  if (caps !== 'none') return 'Text set to capitals';
+  if (baselineShift) return 'Raised or lowered text';
+  if (fontStretch !== 100) return 'Text in a wider or narrower cut';
+  if (!/^#[0-9a-f]{6}$/iu.test(color)) return 'Text in a see-through color';
+  return fontSize >= 1 ? null : 'Text smaller than one pixel';
 }
 
-type PointTextStyle = Pick<TextContent, 'content' | 'fontFamily' | 'fontSize' | 'italic' | 'align'>;
-
-function pointTextFont(family: string) {
-  const match = /^\s*(?:"([^"]+)"|'([^']+)'|([^,"']+?))\s*(?:,|$)/u.exec(family);
-  const name = match?.[1] ?? match?.[2] ?? match?.[3];
-  return FONT_FACES.find((candidate) => candidate.family.toLowerCase() === name?.toLowerCase());
+function whyNotSet(text: TextContent): string | null {
+  if (isTextBendActive(text.bend)) return 'Text on a curve';
+  if (text.boxWidth !== undefined || text.boxHeight !== undefined || (text.overflow !== undefined && text.overflow !== 'visible')) return 'Text in a box';
+  if (text.align === 'justify' || text.paragraphs?.length || text.spaceBefore || text.spaceAfter || text.firstLineIndent) return 'Text with paragraph settings';
+  if (!text.content.trim()) return 'Text without words';
+  if (/[\u0000-\u0009\u000b-\u001f\u007f\u2028\u2029]/u.test(text.content)) return 'Text with tabs or control characters';
+  return text.lineHeight >= 0.5 && text.lineHeight <= 4 ? null : 'Text with very close or very wide lines';
 }
 
-function pointTextMetrics(text: PointTextStyle, weight: number) {
-  if (typeof document === 'undefined' || text.align === 'justify') return null;
-  const context = document.createElement('canvas').getContext('2d');
-  if (!context) return null;
-  context.font = `${text.italic ? 'italic' : 'normal'} ${weight.toString()} ${text.fontSize.toString()}px ${text.fontFamily}`;
-  context.textAlign = text.align;
-  context.textBaseline = 'top';
-  const topAscent = context.measureText(text.content).actualBoundingBoxAscent;
-  context.textBaseline = 'alphabetic';
-  const metrics = context.measureText(text.content);
-  const baselineOffset = metrics.actualBoundingBoxAscent - topAscent;
-  return [baselineOffset, metrics.actualBoundingBoxLeft, metrics.actualBoundingBoxRight,
-    metrics.actualBoundingBoxAscent, metrics.actualBoundingBoxDescent].every(Number.isFinite)
-    ? { metrics, baselineOffset } : null;
-}
-
-export function exportPhotoshopPointText(layer: Layer): LayerTextData | null {
-  const text = layer.text;
+function whyNotPlaced(layer: Layer): string | null {
   const source = layerSourceSize(layer);
-  if (!text || layer.type !== 'raster' || layer.vector || layer.smartObject || layer.quad || layer.rotation !== 0
-    || !Number.isInteger(layer.offset.x) || !Number.isInteger(layer.offset.y)
-    || Math.abs(layer.offset.x) > 1_000_000 || Math.abs(layer.offset.y) > 1_000_000
-    || layer.size.w !== source.w || layer.size.h !== source.h
-    || layer.effects.some((effect) => effect.enabled)
-    // Bent text has no point-text form there: it goes as its pixels, which look the same.
-    || text.runs?.length || text.paragraphs?.length || isTextBendActive(text.bend)
-    || text.boxWidth !== undefined || text.boxHeight !== undefined
-    || (text.overflow !== undefined && text.overflow !== 'visible')
-    || text.align === 'justify' || text.letterSpacing !== 0 || text.baselineShift || text.underline || text.strikethrough
-    || (text.caps !== undefined && text.caps !== 'none')
-    || text.spaceBefore || text.spaceAfter || text.firstLineIndent
-    || (text.fontStretch !== undefined && text.fontStretch !== 100)
-    || !text.content || /[\u0000-\u001f\u007f\u2028\u2029]/u.test(text.content)
-    || !/^#[0-9a-f]{6}$/iu.test(text.color)
-    || ![text.fontSize, text.lineHeight, text.letterSpacing, text.x, text.y, layer.offset.x, layer.offset.y].every(Number.isFinite)
-    || text.fontSize < 1 || text.lineHeight <= 0) return null;
+  if (layer.vector || layer.smartObject) return 'Text in a shape or Smart Object';
+  if (layer.quad || layer.rotation !== 0 || layer.size.w !== source.w || layer.size.h !== source.h) return 'Text that is turned, scaled or in perspective';
+  return layer.effects.some(({ enabled }) => enabled) ? 'Text with adjustments on its layer' : null;
+}
 
-  const weight = text.fontWeight ?? (text.bold ? 700 : 400);
-  if (weight !== 400 && weight !== 700) return null;
-  const font = pointTextFont(text.fontFamily);
-  if (!font) return null;
-  const face = font.faces[(weight === 700 ? 1 : 0) + (text.italic ? 2 : 0)];
-  const measured = pointTextMetrics(text, weight);
-  if (!face || !measured) return null;
-  const { metrics, baselineOffset } = measured;
-  const anchorX = layer.offset.x + text.x;
-  const baselineY = layer.offset.y + text.y + baselineOffset;
-  const left = anchorX - metrics.actualBoundingBoxLeft;
-  const top = baselineY - metrics.actualBoundingBoxAscent;
-  const right = anchorX + metrics.actualBoundingBoxRight;
-  const bottom = baselineY + metrics.actualBoundingBoxDescent;
-  const leading = text.fontSize * text.lineHeight;
-  if (![anchorX, baselineY, left, top, right, bottom, leading].every(Number.isFinite)
-    || left > right || top > bottom) return null;
-  const sourceRight = layer.offset.x + source.w;
-  const sourceBottom = layer.offset.y + source.h;
-  // Outward rounding plus one pixel reserves an antialias fringe; uncertain
-  // edge-touching ink stays raster instead of revealing clipped glyphs on redraw.
-  if (![sourceRight, sourceBottom].every(Number.isFinite)
-    || Math.floor(left) - 1 < layer.offset.x || Math.floor(top) - 1 < layer.offset.y
-    || Math.ceil(right) + 1 > sourceRight || Math.ceil(bottom) + 1 > sourceBottom) return null;
-  const color = Number.parseInt(text.color.slice(1), 16);
+/** Every letter with the style it resolves to, side by side; neighbors of one style together. */
+function spansOf(text: TextContent): { readonly length: number; readonly style: ResolvedRunStyle }[] {
+  const spans: { length: number; readonly style: ResolvedRunStyle }[] = [];
+  const add = (length: number, style: ResolvedRunStyle) => {
+    const last = spans.at(-1);
+    if (length <= 0) return;
+    if (last && JSON.stringify(last.style) === JSON.stringify(style)) last.length += length; else spans.push({ length, style });
+  };
+  let at = 0;
+  for (const { end, start, style } of text.runs ?? []) {
+    add(start - at, resolveRunStyle(text, undefined));
+    add(end - start, resolveRunStyle(text, style));
+    at = end;
+  }
+  add(text.content.length - at, resolveRunStyle(text, undefined));
+  return spans;
+}
+
+function styleInFile({ color, fontFamily, fontSize, fontWeight, italic, letterSpacing }: ResolvedRunStyle, lineHeight: number): TextStyle | null {
+  const face = photoshopFontFor(fontFamily, fontWeight, italic);
+  if (!face) return null;
+  const value = Number.parseInt(color.slice(1), 16);
   return {
+    font: { name: face.name },
+    fontSize,
+    // A browser thickens or slants a font that has no such cut, and so does Photoshop.
+    ...(fontWeight >= 600 && face.weight < 600 ? { fauxBold: true } : {}),
+    ...(italic && !face.italic ? { fauxItalic: true } : {}),
+    autoLeading: false,
+    leading: fontSize * lineHeight,
+    // Photoshop counts in whole thousandths of the size.
+    tracking: Math.round(letterSpacing / fontSize * 1000),
+    fillColor: { r: value >>> 16, g: value >>> 8 & 255, b: value & 255 },
+  };
+}
+
+/** A layer cut to its ink, as layers of a PSD are: paint stands at all four edges. */
+function isCutToItsInk({ data, height, width }: ReadbackPixels): boolean {
+  const isPainted = (x: number, y: number) => data[(y * width + x) * 4 + 3]! > 0;
+  const row = (y: number) => Array.from({ length: width }, (_, x) => x).some((x) => isPainted(x, y));
+  const column = (x: number) => Array.from({ length: height }, (_, y) => y).some((y) => isPainted(x, y));
+  return width > 0 && height > 0 && row(0) && row(height - 1) && column(0) && column(width - 1);
+}
+
+/** `pixels`: the stored picture of the layer. Without it, ink at the edge counts as cut off when in doubt. */
+export function exportPhotoshopPointText(layer: Layer, pixels?: ReadbackPixels): PhotoshopPointText {
+  const { text } = layer;
+  if (!text || layer.type !== 'raster') return asPicture('This layer');
+  const spans = spansOf(text);
+  const why = whyNotPlaced(layer) ?? whyNotSet(text) ?? spans.map(({ style }) => whyNotStyled(style)).find((one) => one !== null);
+  if (why) return asPicture(why);
+  const runs: { length: number; style: TextStyle }[] = [];
+  for (const { length, style } of spans) {
+    const inFile = styleInFile(style, text.lineHeight);
+    if (!inFile) return { why: `Text in ${firstFontFamily(style.fontFamily) || 'this font'} becomes a picture and can no longer be edited, because the name that Photoshop has for this font is not known.` };
+    runs.push({ length, style: inFile });
+  }
+  const below = firstBaselineBelowOrigin(text), ink = measureTextInkBounds(text, 0), source = layerSourceSize(layer);
+  if (below === null || !ink || ![text.x, text.y, layer.offset.x, layer.offset.y].every((value) => Math.abs(value) <= 1_000_000)) return asPicture('Text that cannot be measured');
+  const isPastTheEdge = Math.min(ink.left, ink.top, source.w - ink.right, source.h - ink.bottom) < -CUT_OFF;
+  // In another font than the one that drew them the letters cannot be told to be cut off.
+  if (isPastTheEdge && textFontsAreThere(text) && !(pixels && isCutToItsInk(pixels))) return asPicture('Text that is cut off at the edge of its layer');
+  // The picture goes to whole pixels, and the words go with it.
+  const x = Math.round(layer.offset.x), y = Math.round(layer.offset.y);
+  return { text: {
     text: text.content,
     shapeType: 'point',
     orientation: 'horizontal',
     antiAlias: 'smooth',
-    left,
-    top,
-    right,
-    bottom,
-    transform: [1, 0, 0, 1, anchorX, baselineY],
-    paragraphStyle: { justification: text.align },
-    style: {
-      font: { name: face },
-      fontSize: text.fontSize,
-      autoLeading: false,
-      leading,
-      tracking: text.letterSpacing / text.fontSize * 1000,
-      fillColor: { r: color >>> 16, g: color >>> 8 & 255, b: color & 255 },
-    },
-  };
+    left: x + ink.left,
+    top: y + ink.top,
+    right: x + ink.right,
+    bottom: y + ink.bottom,
+    transform: [1, 0, 0, 1, x + text.x, y + text.y + below],
+    paragraphStyle: { justification: text.align === 'justify' ? 'left' : text.align },
+    style: runs[0]!.style,
+    ...(runs.length > 1 ? { styleRuns: runs } : {}),
+  } };
 }

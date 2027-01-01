@@ -11,6 +11,7 @@ import type { ReadingLoss } from './layersLeftOut';
 export const photoshopExportCopy = {
   drawnAsShown: 'Written the way it looks here. Its size, turn and adjustments can no longer be changed on their own in Photoshop.',
   mixedOtherwise: 'Photoshop mixes this layer with the ones below in its own way, so it can look different there.',
+  textDrawnAsShown: 'Text on a layer that is written the way it looks here becomes a picture and can no longer be edited.',
   smartObjectRasterized: 'The layer’s raster preview is exported. Smart Object structure is omitted from the PSD, and the embedded source is unavailable.',
 } as const;
 
