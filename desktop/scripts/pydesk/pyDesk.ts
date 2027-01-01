@@ -3,7 +3,7 @@
  * its record: `given` (the photos), `cells` (each one and what it returned), `views`, `store` (what costly calls gave), `result`, `record.json`,
  * and `work`, the only place where the Python may write. A process that is gone comes back by running the earlier cells again, out of the store.
  */
-import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { callDigest, deskStore, pictureDigest } from './deskStore';
@@ -11,7 +11,7 @@ import { ToldFailure, type DeskAnswer, type DeskPicture, type DeskTools, type Na
 import { isRecord } from './frames';
 import { handIn } from './handIn';
 import { startKernel, type CellEnd, type CellLimits, type EndFault, type Kernel, type KernelAnswer, type KernelCall, type OwnFault, type StageLeft, type Stopped } from './kernelProcess';
-import { stayedFor, takePlain } from './plainFiles';
+import { removeLeft, stayedFor, takePlain } from './plainFiles';
 
 export interface DeskRecord {
   readonly is: 'creative-gates-python-desk'; readonly version: 1;
@@ -177,7 +177,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
   /** The Python with the state of all cells so far. Its own folder begins empty, or a cell would find there what only a later one made. */
   const bringBack = async (): Promise<{ readonly kernel: Kernel; readonly again?: NonNullable<CellResult['again']> }> => {
     if (kernel && !kernel.isOver()) return { kernel };
-    await rm(at('work'), { recursive: true, force: true });
+    await removeLeft(at('work'));
     await mkdir(at('work', '.tmp'), { recursive: true });
     const start = startKernel(home, env, until), otherwise: number[] = [];
     starting = start.catch(() => undefined);

@@ -1,7 +1,8 @@
 /** What the app does with files that a program may have made. Such a file can be a link, a pipe that nobody writes to, or a thing to start under the name of a picture, and it can change while it is read. */
+import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { mkdir, open, rm } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { mkdir, mkdtemp, open, rename, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 /** Letters that end a line, turn the way it is read or steer a terminal. */
 const UNFIT = /[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu;
@@ -51,4 +52,16 @@ export async function takePlain(from: string, to: string, { forPerson = false, s
       return null;
     } catch (error) { await rm(to, { force: true }); throw error; } finally { await made.close(); }
   } finally { await file.close(); }
+}
+
+/** Takes a folder of a program away, whatever it did to keep its files: marked them as not to be changed, or shut a folder. Neither command follows a link that lies in there. */
+export async function removeLeft(folder: string): Promise<void> {
+  try { await rm(folder, { recursive: true, force: true }); return; } catch { /* Some of it is shut: it is opened below. */ }
+  const run = (command: string, ...args: readonly string[]): Promise<void> => new Promise((done) => { execFile(command, [...args, folder], () => { done(); }); });
+  await run('/usr/bin/chflags', '-R', '0');
+  await run('/bin/chmod', '-R', '-N');
+  await run('/bin/chmod', '-R', 'u+rwX');
+  await run('/usr/bin/chflags', '-R', '0');
+  // What still does not go is moved out of the way: the folder itself no program can shut.
+  await rm(folder, { recursive: true, force: true }).catch(async () => { await rename(folder, join(await mkdtemp(join(dirname(folder), 'left-')), 'work')); });
 }

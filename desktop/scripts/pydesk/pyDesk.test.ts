@@ -209,6 +209,14 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
     expect((await one.run("print('one\\r\\x1b[1Atwo\\tthree')")).printed).toBe('one\n[1Atwo\tthree\n');
   });
 
+  it('comes back after a cell that shut its files, and changes nothing that a link of it leads to', async () => {
+    writeFileSync(join(at, 'mine.txt'), 'mine', { mode: 0o400 });
+    const one = await desk();
+    await one.run(`import os\nos.makedirs('a/b'); os.symlink('${at}/mine.txt', 'a/link')\nopen('a/b/c', 'w').close(); os.chflags('a/b/c', 2); os.chmod('a/b', 0); os.chflags('a', 2)\nwhile True: pass`, { ms: 300 });
+    expect((await one.run("import os\nprint(os.listdir('.'))")).printed).toBe("['.tmp']\n");
+    expect([lstatSync(join(at, 'mine.txt')).mode & 0o777, readdirSync(join(at, 'request')).filter((name) => name.startsWith('left-'))]).toEqual([0o400, []]);
+  });
+
   it('keeps names from cell to cell, and an error tells its line and costs nothing of them', async () => {
     const one = await desk();
     await one.run('n = 20');
