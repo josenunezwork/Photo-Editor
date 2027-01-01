@@ -523,7 +523,7 @@ export function layoutLines(options, capacity, env = process.env) {
     : capacity.load1 !== undefined ? ` (load-aware at load1 ${capacity.load1.toFixed(1)})` : '';
   return [
     `PLAN_LAYOUT discovery=${overlap ? 'beside typecheck and build' : 'first'} source=${capacity.source} process=${capacity.process}${load}${env.GATE_PROCESS_SHARDS?.trim() ? ' (GATE_PROCESS_SHARDS)' : ''} packing=longest recorded duration first`,
-    'PLAN_LAYOUT browsers shard after chunk-evaluation',
+    'PLAN_LAYOUT browsers shard from the start',
     `PLAN_LAYOUT timeout=${env.GIMPSHOP_LANDER === '1' ? `${LANDER_TIMEOUT_SCALE}x (lander)` : '1x'}; an overlapped failure reruns after every shard, one file per child, and must pass`,
   ];
 }
@@ -1156,9 +1156,9 @@ export async function main(argv = process.argv.slice(2)) {
       args: ['run', 'test:parallel', '--', ...unitReportArgs(resolve(reportRoot, `${shard.id}.json`))],
       env: { ...unitEnvironment, GATE_UNIT_FILES: JSON.stringify(shard.files) },
       unitFiles: shard.files, unitReport: resolve(reportRoot, `${shard.id}.json`),
-      after: options.only ? shardStepAfter(shard) : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shard.browser && artifact ? ['chunk-evaluation'] : shardStepAfter(shard),
+      after: options.only ? shardStepAfter(shard) : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shardStepAfter(shard),
       browser: shard.browser && sharded,
-      // The browser files wait for the build and its checks, so on a full host those go first.
+      // The build with its checks and the one ordered run of browser files are the longest chains, so on a full host they go first.
       standsBack: sharded && !shard.browser,
     }));
     return sharded;

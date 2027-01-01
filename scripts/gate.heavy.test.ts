@@ -441,7 +441,7 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
     expect(plan.stdout).toMatch(/PLAN_LAYOUT (?:discovery=beside typecheck and build source=\d process=\d \(load-aware[^)]*\) \(GATE_PROCESS_SHARDS\)|serial)/);
     expect(layoutLines({}, { source: 2, process: 8, parallel: true }, {})).toEqual([
       'PLAN_LAYOUT discovery=beside typecheck and build source=2 process=8 packing=longest recorded duration first',
-      'PLAN_LAYOUT browsers shard after chunk-evaluation',
+      'PLAN_LAYOUT browsers shard from the start',
       'PLAN_LAYOUT timeout=1x; an overlapped failure reruns after every shard, one file per child, and must pass',
     ]);
     expect(layoutLines({ failFast: true }, { source: 2, process: 8, parallel: true }, {})[0]).toContain('discovery=first');
