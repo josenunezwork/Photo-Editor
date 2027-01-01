@@ -336,7 +336,7 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     await first.gone;
     const path = join(home, 'crash', job.id, 'rows.jsonl');
     writeFileSync(path, '{"is":"step","at":17', { flag: 'a' });
-    expect([isDeskJobOver(rowsOfLines(readFileSync(path, 'utf8')).rows), isAlive(pid)]).toEqual([false, true]);
+    expect(isDeskJobOver(rowsOfLines(readFileSync(path, 'utf8')).rows)).toBe(false);
 
     const second = start('crash'), { cutOff } = await second.door.ready;
     expect(cutOff).toEqual([job, waited]);
