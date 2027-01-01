@@ -37,7 +37,8 @@ it('a layer is taken out as a line, changed, and lies where it lay', async () =>
   expect([at(own, 160, 135), at(own, 141, 101)]).toEqual([[40, 160, 70], [255, 255, 255]]);
 });
 
-it('a line that is not good enough does not get into a layered file, and says why', async () => {
+it('a line that is only told of gets into a layered file, and one that is not good enough does not, and says why', async () => {
+  expect(names(await made("layers('a.psd').set({Photo: found[1].ground('#ffffff', {size: [900, 900], fills: 0.9})})"))).toEqual(['a-new.psd', 'a-new.jpg']);
   await expect(made("layers('a.psd').set({Photo: found[1].ground('#ffffff', {clear: [80, 100, 100, 120]})})")).rejects.toThrow(/Nothing was saved: “Photo”[^]*made clear/u);
   await expect(made("layers('a.psd').set({Photo: 'none.jpg'})")).rejects.toThrow('There is no picture “none.jpg”');
 });

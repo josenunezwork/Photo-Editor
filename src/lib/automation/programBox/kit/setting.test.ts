@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { makeCommands } from './commands';
 import type { KitFolder } from './folder';
 import type { Picture } from './pictures';
+import { timesThatFit } from './setting';
 
 type Rgb = readonly [number, number, number];
 interface Doc { width: number; add(picture: Picture, how?: { name?: string; left?: number; top?: number }): unknown; draw(): Picture }
@@ -277,4 +278,9 @@ it('takes a mask wherever a thing goes, also in a program that is not at the des
   expect(names.newGround(photo, [mask], '#e5d6c0').data).toEqual(names.newGround(photo, thing, '#e5d6c0').data);
   expect(names.stand(mask, { centerX: 40, foot: 70, height: 30 })).toMatchObject({ height: 30 });
   expect(names.shadow(mask).data).toEqual(names.shadow(thing).data);
+});
+
+it('knows before it makes anything how large a thing may become, so that no picture past the limit is ever begun', () => {
+  const large = { width: 6000, height: 4500 }, by = timesThatFit(large);
+  expect([by > 2 && by < 2.2, large.width * by * large.height * by <= 120_000_000, timesThatFit({ width: 12_000, height: 11_000 }), timesThatFit({ width: 800, height: 600 }) > 3]).toEqual([true, true, 1, true]);
 });
