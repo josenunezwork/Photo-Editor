@@ -156,6 +156,9 @@ it('reads its list by name where the kit hands it the reading', async () => {
     lines: { take: () => undefined, pictureOf: () => null, savedAs: () => null, lineOf: () => { throw new Error('no line here'); } }, saved: { last: () => folder.results.at(-1)!, drop: () => { folder.results.pop(); } },
   };
   expect((await new LayerSet(tools, 'menu.psd').each('rows.csv', (row) => ({ Title: row['Title']! })).save('{sku}.jpg')).names).toEqual(['C1.jpg', 'C2.jpg']);
+  // A row with a comma too many is left out and named.
+  const odd = await new LayerSet({ ...tools, readText: () => Promise.resolve('sku,Title\nC3,Rice\nC4,Bread, warm\n') }, 'menu.psd').each('rows.csv', (row) => ({ Title: row['Title']! })).save('{sku}.jpg');
+  expect([odd.names, odd.wrong]).toEqual([['C3.jpg'], [expect.stringMatching(/^C4 \(its line has 3 cells/u)]]);
 });
 
 it('puts each row into the folder that its own cell or its own name says, and leaves out a row whose name says nothing or another kind of file', async () => {

@@ -56,6 +56,16 @@ Surfaces
 {shading_of} {apply_shading}
 {sticker}
 
+Sets, layouts and cards
+{photos}
+{usual}
+{same}
+{sheet}
+{grid}
+{fit}
+{layered}
+{variants}
+
 Files
 {open}
 {save}

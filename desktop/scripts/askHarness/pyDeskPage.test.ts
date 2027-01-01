@@ -46,6 +46,7 @@ a, b, c = img, like, new
 # In the helps.
 box, thing, cloth, mug, it = cut.box, cut, new, cut, cg.sticker(cut)
 x0, y0, x1, y1 = box
+picture, corner, made, card = img, (x, y), img, img
 `;
 
 /** Each `cg.name(…)` and `page.name(…)` with all of its brackets. */
@@ -56,6 +57,9 @@ function callsIn(page: string): readonly string[] {
     return page.slice(index, at);
   }))];
 }
+
+/** Those of sets and layered files need such files and tools of their own, and are held by pyDeskSets.test.ts and pyDeskLayered.test.ts. */
+const OF_SETS = /cg\.(?:photos|usual|same|sheet|grid|fit|layered|variants)\(|one\.img/u;
 
 describe.runIf(canTestDesk())('the page for a program', () => {
   let at = '', page = '', calls: readonly string[] = [], desk: PyDesk;
@@ -72,7 +76,7 @@ describe.runIf(canTestDesk())('the page for a program', () => {
     const photos = ['mug', 'bowl'].map((name) => { const path = join(at, `${name}.jpg`); copyFileSync(join(SAMPLES, `sample-product-${name}.jpg`), path); return path; });
     desk = await openPyDesk({ folder: join(at, 'desk'), tools, photos });
     page = `${await deskGuide()}\n${await deskGuide(undefined, 'own')}`;
-    calls = callsIn(page);
+    calls = callsIn(page).filter((call) => !OF_SETS.test(call));
     expect((await run(NAMES)).why).toBeNull();
   });
   afterAll(async () => { await desk.close(); rmSync(at, { recursive: true, force: true }); });
@@ -85,7 +89,7 @@ describe.runIf(canTestDesk())('the page for a program', () => {
   it('shows in the help of a function, too, only calls that run as they stand there', async () => {
     const { printed, why } = await run("import inspect\nfrom cg.layers import Doc\nhelps = [getattr(of, name) for of in (cg, cg.check) for name in of.__all__ if inspect.isfunction(getattr(of, name))] + [Doc.add, Doc.group, Doc.save]\nprint(len(helps))\nopen('helps.txt', 'w').write('\\n\\n'.join(inspect.getdoc(one) for one in helps))\nhelp(page.add)");
     expect([why, printed.includes('doc.add(img, "Mug", at=(x, y))')]).toEqual([null, true]);
-    const shown = callsIn(readFileSync(join(at, 'desk/work/helps.txt'), 'utf8'));
+    const shown = callsIn(readFileSync(join(at, 'desk/work/helps.txt'), 'utf8')).filter((call) => !OF_SETS.test(call));
     expect([parseInt(printed, 10) > 35, shown.length > calls.length + 10]).toEqual([true, true]);
     expect(await stopped(shown)).toEqual([]);
   });

@@ -48,7 +48,8 @@ function tellMade(out: string, { beside, changed = [], check, files, folder, goa
   if (check?.doubts.length) say(`Code is not sure of these, and they may be right. Look there:\n${found(check.doubts)}`);
   if (check?.findings.length) say(`Code found against it:\n${found(check.findings)}`);
   say(`${check?.findings.length ? '' : `Code found nothing ${check?.doubts.length ? 'else ' : ''}against it${check?.checked.length ? `. It checked only ${check.checked.join(', ')}` : ''}. `}Nobody has looked: open the views before you call it right.${beside.length ? ` ${countNoun(beside.length, 'file')} saved with it ${beside.length === 1 ? 'was' : 'were'} not measured.` : ''} All that was handed over so far: ${dirname(folder)}`);
-  return check?.findings.length ? { ...none, check: 1 } : { ...none, good: 1 };
+  // What nobody could measure is no good result yet.
+  return check?.findings.length || check?.broken.length ? { ...none, check: 1 } : { ...none, good: 1 };
 }
 
 function tellEnd(end: OwnEnd, stages: readonly OwnStage[], older: string | null, { say }: Told): Counts {

@@ -2,6 +2,7 @@
 import io
 import os
 import re
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
@@ -13,6 +14,8 @@ OVER = 0.5
 MOST_LIGHT = 1000
 GIVEN = os.path.join('..', 'given')
 ENDINGS = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG', '.webp': 'WEBP', '.tif': 'TIFF', '.tiff': 'TIFF'}
+# An iPhone photo is pixels under its old name by the time it lies here; a result is never saved so.
+PHOTOS = (*ENDINGS, '.heic', '.heif')
 
 
 def said_shape(value):
@@ -51,7 +54,9 @@ def of_pil(image):
 
 
 def picture(value, name='img'):
-    """RGBA, 8 bit, in one piece of memory, from any usual form: RGB, gray, float from 0 to 1 or 0 to 255, or a PIL picture. A right one comes back as it is."""
+    """RGBA, 8 bit, in one piece of memory, from any usual form: RGB, gray, float from 0 to 1 or 0 to 255, or a PIL picture. A right one comes back as it is.
+    What has its picture as .img, such as a photo of a set, is taken by that."""
+    value = getattr(value, 'img', value)
     if isinstance(value, Image.Image) and value.width and value.height:
         return of_pil(value)
     if isinstance(value, np.ndarray) and value.ndim == 3 and value.shape[2] == 4 and value.dtype == np.uint8 and value.size:
@@ -129,6 +134,18 @@ def _in_srgb(image):
         return image
 
 
+def finished_picture(data):
+    """The finished picture that lies in a layered file, in sRGB. None: the file itself says that its layers look otherwise now."""
+    version, channels, mode = (int.from_bytes(data[at:at + 2], 'big') for at in (4, 12, 24))
+    if version == 2 or mode == 3 and channels > 3:
+        # PIL opens only the smaller kind of these files, and leaves the white in what is half clear: Photoshop mixes it in there.
+        from psd_tools import PSDImage
+        file = PSDImage.open(io.BytesIO(data))
+        return of_pil(file.topil()) if file.has_preview() else None
+    with Image.open(io.BytesIO(data)) as image:
+        return None if any(number == 1057 and own[4:5] == b'\0' for number, _, own in image.resources) else of_pil(_in_srgb(image))
+
+
 @told
 def open(name, width=None):
     """cg.open(name, width=None) -> the picture, upright and in sRGB; of a layered file its flat picture. An iPhone photo (.heic) opens, too, and an SVG, drawn as many pixels wide as width says.
@@ -145,6 +162,11 @@ def open(name, width=None):
     if width is not None:
         raise WrongCall(f'width is for SVG alone; {name!r} has pixels of its own. cv2.resize(img, (width, height), interpolation=cv2.INTER_AREA) makes it smaller.')
     try:
+        if path.lower().endswith(('.psd', '.psb')):
+            img = finished_picture(Path(path).read_bytes())
+            if img is None:
+                raise WrongCall(f'{name} holds no finished picture of its layers as they are now. cg.layered({name!r}) opens its layers.')
+            return img
         with Image.open(path) as image:
             return of_pil(image if image.mode.startswith('I;16') else _in_srgb(ImageOps.exif_transpose(image)))
     except UnidentifiedImageError:
