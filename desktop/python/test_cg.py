@@ -1,10 +1,14 @@
 """What cg does without the app. Run: desktop/python/test.sh"""
+import contextlib
+import io
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from psd_tools import PSDImage
 
 import cg
 
@@ -40,6 +44,20 @@ class Files(unittest.TestCase):
             with self.subTest(name):
                 Image.fromarray(deep).save(name, exif=exif)
                 np.testing.assert_allclose(cg.open(name)[..., 0], np.rot90(light, -1), atol=1)
+
+    def test_a_layered_file_with_damaged_layers_still_gives_its_finished_picture_and_says_so(self):
+        flat = Image.fromarray(np.random.default_rng(1).integers(0, 256, (20, 30, 3), np.uint8))
+        file = PSDImage.frompil(flat)
+        file.create_pixel_layer(flat.convert('RGBA'), name='One')
+        file.save('whole.psd')
+        whole = Path('whole.psd').read_bytes()
+        self.assertEqual(whole.count(b'8BIMnorm'), 1)
+        Path('damaged.psd').write_bytes(whole.replace(b'8BIMnorm', b'8BxMnorm'))
+        for name, said in (('whole.psd', ''), ('damaged.psd', 'the layers of damaged.psd are damaged')):
+            with contextlib.redirect_stdout(io.StringIO()) as told:
+                np.testing.assert_array_equal(cg.open(name)[..., :3], np.asarray(flat))
+            self.assertEqual(told.getvalue().count('\n'), 1 if said else 0)
+            self.assertIn(said, told.getvalue())
 
     def test_see_through_parts_are_white_in_a_jpg(self):
         cg.save(np.zeros((16, 16, 4), np.uint8), 'clear.jpg')

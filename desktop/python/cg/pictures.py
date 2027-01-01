@@ -147,7 +147,12 @@ def open(name):
         if image.format == 'PSD':
             # The finished picture in it is laid on white, and a fourth channel may be only a kept selection: psd-tools knows both.
             from psd_tools import PSDImage
-            return of_pil(PSDImage.open(path).topil() or image)
+            try:
+                whole = PSDImage.open(path).topil()
+            except Exception:
+                whole = None
+                print(f'cg.open: the layers of {name} are damaged, so only its finished picture was read. Soft edges on clear ground may have white in them.')
+            return of_pil(whole or image)
         return of_pil(_in_srgb(ImageOps.exif_transpose(image)))
 
 
