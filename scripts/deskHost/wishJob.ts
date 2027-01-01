@@ -116,9 +116,11 @@ export async function runWishJob({ pays, photos, texts = [], way, wish }: DeskWi
   await Promise.all([checking, showing]);
   if (late.aborted) tell({ is: 'limit', limit: 'run-ms', value: TRY_MS, says: TOO_LONG });
   if (!ran) return ended('refused', `${TOO_LONG}.`);
-  const { end: { doubts, files, note, question, remarks = [] }, ladder: { lost }, ownDoubts = [], record: { findings, program, redos } } = ran;
+  const { end: { doubts, files, note, question, remarks = [], unchecked }, ladder: { lost }, ownDoubts = [], record: { findings, program, redos } } = ran;
   if (question !== null) tell({ is: 'question', question: 1, by: 'program', asks: question, choices: [], answer: null, answeredBy: null });
   const made = files[0] === undefined ? null : await laid.get(dirname(files[0]))!;
+  // What the program had finished before it stopped is there for the person, as a try that nobody checked.
+  if (!made && unchecked?.files.length) await lay(tries += 1, madeBy(), { files: unchecked.files.map((name) => join(unchecked.folder, name)), note: forPerson(unchecked.note), code: '' });
   if (!made) return ended('refused', forPerson(question === null ? note.replace(NO_TOP, '').trim() : 'The program asks something, and an answer cannot reach it yet.'));
   if (!made.files.length) return ended('refused', forPerson(noFile(made.stayed)));
 

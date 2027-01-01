@@ -615,6 +615,14 @@ it('what was found before it broke off is said, also where a later try had begun
   await until(() => { expect([now.phase, now.did[0], now.doubts.map(({ why }) => why)]).toEqual(['done', 'It broke off before its end.', ['Seen in a look, which may be wrong: “The rim is gray”.']]); });
 });
 
+it('what a program had finished before it stopped is counted, said to be unchecked, and shown by a press', async () => {
+  await beginWith(laidAs([null]));
+  tell({ ...made(1, 'made'), files: ['a.png', 'b.png'].map((name) => ({ file: `tries/try-1/${name}`, name, width: 60, height: 40 })) } as Loose, { ...ENDED, end: 'refused', files: [], note: 'NameError: missing' });
+  await until(() => { expect([now.phase, now.waits, now.live.line, now.more[0]]).toEqual(['ended', true, 'It broke off before its end. 2 pictures were finished until then, and nobody has checked them.', 'The reason given: “NameError: missing”.']); });
+  run.bring!();
+  await until(() => { expect([now.phase, now.did[0]]).toEqual(['done', 'It broke off before its end, so nobody has checked this.']); });
+});
+
 it('why Claude could not go on stands there at once, and not behind what speaks against the result', async () => {
   await beginWith(laidAs([null]));
   tell(made(1, 'made'), made(1, 'kept'), { is: 'doubt', by: 'look', why: 'The rim is gray.', try: 1, picture: 0, place: null, stage: null, weight: 2 }, { is: 'doubt', by: 'way', why: 'Your Claude plan is used up. It starts again at 11:50 PM.', try: 1, picture: null, place: null, stage: null, weight: null }, { ...ENDED, end: 'in doubt' });

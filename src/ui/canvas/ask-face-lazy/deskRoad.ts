@@ -13,7 +13,7 @@ import { isOtherSignIn, OTHER_SIGN_IN, OTHER_SIGN_IN_LATER, SIGN_IN_COPY, SIGN_I
 import { addedBy } from '@/lib/automation/provider/whatCommandsAdd';
 import { programWriters } from '@/lib/automation/program/writeProgram';
 import { plainBoxText } from '@/lib/automation/programBox/programBox';
-import { deskRoom, knownDeskRow, sameDeskNames, type AnyDeskRow, type DeskDoubtRow, type DeskEndedRow, type DeskMadeBy, type DeskFile, type DeskQuestionRow, type DeskRow, type DeskStep, type DeskStoppedRow } from '@/lib/deskWire';
+import { deskRoom, knownDeskRow, sameDeskNames, type AnyDeskRow, type DeskDoubtRow, type DeskEndedRow, type DeskMadeBy, type DeskFile, type DeskQuestionRow, type DeskRow, type DeskStep, type DeskStoppedRow, type DeskTryRow } from '@/lib/deskWire';
 import type { DesktopDeskLack, DesktopDeskRows } from '@/lib/platform/host/desktopBridgeContract';
 import { getPlatformHost, type PlatformDeskSection } from '@/lib/platform/host/platformHost';
 import { formatBytes } from '@/lib/dimensions';
@@ -57,7 +57,7 @@ const unended = (words: string): string => words.replace(/(?<=[^.])\.$/u, '');
 const COPY = {
   noHandOver: 'This way of working cannot take your photos yet.', noClaude: 'This way of working needs Claude. Look at “How Ask runs” under Power in Preferences.', stillAtWork: 'Ask is still at work on what you asked before.', notThis: 'Ask does not do this to a picture of a person.',
   notBegun: 'The work could not begin. Nothing was sent. Try again in a moment.', notGiven: 'Your photo could not be handed over. Nothing was sent.', goesOn: 'It goes on where it was', stops: 'Stopping', notStopped: 'It could not be stopped. Press Stop again.', nothingSent: 'Stopped. Nothing was sent.',
-  early: 'Stopped.', best: (says: string) => `${says}, so this is the best result so far.`, limit: (says: string) => `It reached a limit and was stopped early${says === '' ? '' : `: ${says}`}.`, trouble: 'It broke off before its end.', unread: 'It is over, and this version of the app cannot read how it ended.', unchanged: (isFiles: boolean) => (isFiles ? 'Your originals have not changed.' : 'Your photo has not changed.'), stays: 'What was made until then is still there.', unchecked: 'It broke off before its end, so nobody has checked this.', couldNotGoOn: (why: string) => `Claude could not go on. ${why}`,
+  early: 'Stopped.', best: (says: string) => `${says}, so this is the best result so far.`, limit: (says: string) => `It reached a limit and was stopped early${says === '' ? '' : `: ${says}`}.`, trouble: 'It broke off before its end.', unread: 'It is over, and this version of the app cannot read how it ended.', unchanged: (isFiles: boolean) => (isFiles ? 'Your originals have not changed.' : 'Your photo has not changed.'), stays: 'What was made until then is still there.', unchecked: 'It broke off before its end, so nobody has checked this.', couldNotGoOn: (why: string) => `Claude could not go on. ${why}`, finishedBefore: (count: number) => `${countNoun(count, 'picture')} ${count === 1 ? 'was' : 'were'} finished until then, and nobody has checked ${count === 1 ? 'it' : 'them'}.`,
   silent: 'The work does not answer. It may still be running: open Ask again in a moment to see it.', gone: 'This work is no longer there. Ask again.', fromBefore: 'This was asked before the window closed. Press Try Again and say all of it once more.', nothingToKeep: 'There is nothing to keep yet.', brings: 'Bringing it to your photo', notBrought: 'The result could not be brought to your photo.', stillThere: 'It is still there, and to fetch it again costs nothing.', notThere: 'It is no longer there.', whileAway: 'What you asked before came to its end while Ask was closed.',
   noRoom: (needs: string, free: string) => `This Mac’s disk has too little room for work on this photo: that needs about ${needs}, and ${free} are free. Make room, then open Ask again.`, lastAgain: 'This is the result from before.',
   before: (count: number) => `${countNoun(count, 'answer')} came before that.`, doing: (title: string) => `Working on “${unended(title)}”`, checks: 'Claude checks', quotes: (says: string, why: string) => `${says}: “${unended(why)}”`, /** The order of the ladder, as the app keeps it (scripts/deskHost/whoAnswers.ts). */ who: { plan: 'Claude Sonnet does the work and looks at the result. Claude Opus goes on only where that is not enough.', other: 'Claude Sonnet does the work and looks at the result.' }, money: (usd: number) => `${moneyText(usd)} so far`, answers: (count: number) => `${countNoun(count, 'answer')} so far`, better: 'The second try is better and takes the place of the first', notBetter: 'The second try was no better, so the first one stays',
@@ -116,7 +116,7 @@ interface Told { /** The open photo that the job works on, where that is known. 
 const ASKS: ReadonlySet<string> = new Set<DeskStep>(['write', 'mend', 'goOn', 'look', 'redo']);
 /** Rows as the card draws them. */
 function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, picture }: Told) {
-  const tools = new Map<number, string>(), doubts: DeskDoubtRow[] = [], tries = new Map<number, readonly DeskFile[]>();
+  const tools = new Map<number, string>(), doubts: DeskDoubtRow[] = [], tries = new Map<number, Pick<DeskTryRow, 'files' | 'note'>>();
   let step = '', limit = '', /** Said behind every line from then on. */ long = '', way: string | null = pays === null ? null : pays === 'key' ? 'key' : 'plan', usd = 0, answers = 0, standing = 1, asks: DeskAsks | null = null, /** What made the last try, for a job that ends early. */ made: DeskMadeBy | null = null, /** Stop was pressed: what it came to is not to be covered by the next step. */ isQuiet = false, /** What the person should know of how it began. */ beginning = '', /** What is shown is what there was when it broke off. */ isBroken = false, /** The work itself said which try stands. */ isSaid = false, /** The last try that was checked. */ checked = 0, /** A question may have gone to Claude. */ hasAsked = false;
   const say = (words: string, kind: 'saying' | 'checking' = 'saying'): void => {
     if (words === '' || isQuiet || asks) return;
@@ -154,8 +154,8 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, p
   };
   /** What a job that did not come to its end had made until then. */
   const leftOver = (): DeskEndedRow | null => {
-    const files = tries.get(standing) ?? [...tries.values()].at(-1) ?? [];
-    return files.length === 0 ? null : { is: 'ended', at: 0, end: 'in doubt', engine: made?.engine ?? 'python', model: made?.model ?? null, tools: made?.tools ?? [], files, note: '', stages: 0, redos: 0, answers, usd, seconds: 0 };
+    const { files, note } = tries.get(standing) ?? [...tries.values()].at(-1) ?? { files: [], note: '' };
+    return files.length === 0 ? null : { is: 'ended', at: 0, end: 'in doubt', engine: made?.engine ?? 'python', model: made?.model ?? null, tools: made?.tools ?? [], files, note, stages: 0, redos: 0, answers, usd, seconds: 0 };
   };
   /** In the order in which the card needs it. `laid`: null where nothing came of it that could lie anywhere. */
   const didOf = (row: DeskEndedRow, laid: DeskLaid | null): Extract<AskFaceEvent, { readonly kind: 'did' }> => {
@@ -164,7 +164,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, p
     return {
       kind: 'did', keeps: laid?.keeps ?? [], lines: [...(laid?.lines ?? []), ...(beginning === '' ? [] : [beginning]), ...(isBroken ? [checked === standing ? COPY.trouble : COPY.unchecked] : []), ...(files.length === 0 ? [COPY.nothingMade] : limit !== '' ? [COPY.best(limit)] : closed ? [COPY.couldNotGoOn(plain(closed.why, SAID))] : []), ...(note === '' ? [] : [first === null ? COPY.noteIsLong : `${COPY.note(first)}.`]), ...(way === 'plan' && answers > 0 ? [pays === 'plan' ? COPY.byPlan(answers) : cost()] : [])],
       more: [...(note === '' || note === first ? [] : [`${COPY.note(note)}.`]), ...(files.length === 0 ? [] : [madeByWords(row)])],
-      doubts: ofStanding.map((one) => doubtFor(one, one.picture === null ? null : (tries.get(one.try ?? standing) ?? files)[one.picture] ?? null, photo, isFiles, way === 'key' ? DESK_PRICE.aboutUsd : 0)),
+      doubts: ofStanding.map((one) => doubtFor(one, one.picture === null ? null : (tries.get(one.try ?? standing)?.files ?? files)[one.picture] ?? null, photo, isFiles, way === 'key' ? DESK_PRICE.aboutUsd : 0)),
       ...(isFiles ? { fresh: files.map(({ name }) => ({ name: plain(shownName(name), 120) })) } : {}),
     };
   };
@@ -172,7 +172,13 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, p
     const note = plain(row.note, WHOLE), { end } = row;
     asks = null;
     if (end === 'refused' && isOtherSignIn(row.note)) { anew(row.note); return; }
-    if (end === 'refused') { send({ kind: 'more', more: answers > 0 && way !== 'key' ? paid() : [] }); send({ kind: 'done', how: 'gave up', words: [COPY.nothingMade, ...(limit === '' ? [] : [`${limit}.`]), ...(note === '' ? [] : [`${COPY.reason(note)}.`])].join(' ') }); return; }
+    if (end === 'refused') {
+      // A program that stopped may have finished some before. They come by a press, as all that was left.
+      const left = leftOver(), reason = note === '' ? [] : [`${COPY.reason(note)}.`];
+      send({ kind: 'more', more: [...(left ? [...reason, madeByWords(left)] : []), ...(answers > 0 && way !== 'key' ? paid() : [])] });
+      send({ kind: 'done', how: 'gave up', words: [...(left ? [COPY.trouble, checked === standing ? COPY.stays : COPY.finishedBefore(left.files.length)] : [COPY.nothingMade]), ...(limit === '' ? [] : [`${limit}.`]), ...(left ? [] : reason)].join(' ') });
+      return;
+    }
     send(didOf(row, null));
     send({ kind: 'done', how: 'finished' });
   };
@@ -189,7 +195,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, p
         return;
       }
       case 'tool': if (row.went === 'begun') tools.set(row.call, plain(row.says).replace(/\.$/u, '')); else tools.delete(row.call); line(); return;
-      case 'try': tries.set(row.try, row.files); if (row.engine) made = { engine: row.engine, model: row.model ?? null, tools: row.tools ?? [] }; if (row.went === 'checked' || row.went === 'kept') { standing = checked = row.try; isSaid = row.went === 'kept'; doubts.length = 0; } if (row.try > 1 && row.went !== 'made') say(row.went === 'kept' ? COPY.better : row.went === 'dropped' ? COPY.notBetter : ''); return;
+      case 'try': tries.set(row.try, row); if (row.engine) made = { engine: row.engine, model: row.model ?? null, tools: row.tools ?? [] }; if (row.went === 'checked' || row.went === 'kept') { standing = checked = row.try; isSaid = row.went === 'kept'; doubts.length = 0; } if (row.try > 1 && row.went !== 'made') say(row.went === 'kept' ? COPY.better : row.went === 'dropped' ? COPY.notBetter : ''); return;
       case 'doubt': doubts.push(row); return;
       case 'question':
         if (row.answer !== null) { if (asks?.question === row.question) { asks = null; line(); } return; }
@@ -283,11 +289,11 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
     const over = async (any: AnyDeskRow): Promise<void> => {
       const row = knownDeskRow(any), { handOver } = work;
       // It came to its end just as it was stopped: nothing of it comes by itself.
-      if (row?.is === 'ended' && job.isStopping) { tellStopped(job, row); return; }
+      if (row?.is === 'ended' && job.isStopping) { tellStopped(job, row.end === 'refused' ? undefined : row); return; }
       if (row?.is === 'ended' && row.end !== 'refused' && row.files.length > 0 && handOver) { await bring(job, row, handOver); return; }
       // How it ended cannot be read: a later version of the app may know.
       if (!row) { end(job, () => { send({ kind: 'done', how: 'gave up', words: COPY.unread }); }); return; }
-      tellEnd(job, row.is === 'stopped' ? job.rows.leftOver() : null, () => { job.rows.hear(row); });
+      tellEnd(job, row.is === 'stopped' || (row.is === 'ended' && row.end === 'refused') ? job.rows.leftOver() : null, () => { job.rows.hear(row); });
     };
     for (let from = 0, misses = 0; !signal.aborted;) {
       const reply: Awaited<ReturnType<PlatformDeskSection['rows']>> | null = await desk.rows({ id, from, ...(last ? {} : { waitMs: WAIT_MS }) }).catch(() => null);

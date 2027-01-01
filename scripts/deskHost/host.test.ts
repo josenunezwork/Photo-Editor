@@ -114,6 +114,15 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     expect([told(rows.slice(0, goesOn)), told(rows.slice(goesOn))]).toEqual([[['made', 1], ['checked', 1], ['nobody', 'Nobody could look at the result.'], ['checked', 1], ['look', FOUND]], [['kept', 1], ['look', FOUND], ['way', LOST]]]);
   });
 
+  it('hands over what a wish had finished before its program stopped, as a try that nobody checked', async () => {
+    const code = "img = cg.open('cup.jpg')\nmade = cg.each({'a.png': img, 'b.png': img}, lambda one: one.img)\nmissing", host = start('before', { ask: (_, { to }) => Promise.resolve({ text: to === 'writer' ? `\`\`\`python\n${code}\n\`\`\`` : 'I cannot.', usd: 0 }) });
+    const job: DeskJob = { is: 'wish', id: program('').id, wish: 'Both of them', photos: ['cup.jpg'], way: 'plan', pays: 'billed', mostUsd: 0 };
+    await begin(host, job);
+    const rows = await read(host, job), tries = rows.filter(({ is }) => is === 'try') as unknown as readonly DeskTryRow[];
+    expect([tries.map(({ files, went }) => [went, files.map(({ name }) => name)]), rows.at(-1)]).toMatchObject([[['made', ['a.png', 'b.png']]], { is: 'ended', end: 'refused', files: [] }]);
+    for (const { file } of tries[0]!.files) expect(await host.door.call('take', { id: job.id, file })).toMatchObject({ ok: true });
+  });
+
   it('tells of a wish the small picture that each stage leaves, as it comes, but for a mask, and at the end what its writer wants the person to look at', async () => {
     const stages = `# stage: open it\nimg = cg.open('cup.jpg')\n# stage: find it\nmask = img[..., 0] > 9\n# stage: color it\nred = img.copy()\nred[..., 0] = ${RED}\nred[..., 3] = 255\n# stage: hand it over\ncg.finish(red, 'It is red.', 'Red on red is hard to read.')`;
     const host = start('pictures', { ask: (_, { to }) => Promise.resolve({ text: to === 'writer' ? `\`\`\`python\n${stages}\n\`\`\`` : 'I cannot.', usd: 0 }) });
