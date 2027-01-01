@@ -93,7 +93,7 @@ export interface LadderAsk extends Omit<OneGoAsk, 'ask' | 'before' | 'mendQuesti
 export interface LadderRan {
   readonly end: OneGoEnd;
   /** Of the step whose result stands, but for `answers`: those are of all steps. */
-  readonly record: Pick<GoRecord, 'answers' | 'findings' | 'program' | 'ran' | 'redos'>;
+  readonly record: Pick<GoRecord, 'answers' | 'findings' | 'program' | 'ran' | 'redos' | 'unread'>;
   /** What its tools were not sure of in their own work, as it stands among the doubts of `end`. */
   readonly ownDoubts?: readonly string[];
   /** Where that step lies. */
@@ -249,6 +249,6 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
     const end: OneGoEnd = made.end === 'refused' ? { ...made, note: [made.note, ...doubts].filter(Boolean).join(' ') || 'No answer could be used.' } : { ...made, end: doubts.length ? 'in doubt' : made.end, doubts: [...made.doubts, ...doubts] };
     own.end = end.end;
     own.from = choice?.made.model ?? null;
-    return { end, folder: where, ladder: own, record: { program: ran?.record.program ?? [], ran: ran?.record.ran ?? [], redos: ran?.record.redos ?? [], findings: ran?.record.findings ?? [], answers }, ownDoubts: ran?.made?.ownDoubts ?? [] };
+    return { end, folder: where, ladder: own, record: { program: ran?.record.program ?? [], ran: ran?.record.ran ?? [], redos: ran?.record.redos ?? [], findings: ran?.record.findings ?? [], unread: ran?.record.unread ?? [], answers }, ownDoubts: ran?.made?.ownDoubts ?? [] };
   } finally { given.close(); if (record) await save(); }
 }

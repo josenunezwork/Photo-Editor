@@ -2,14 +2,23 @@ import type { Stage } from '../stage';
 
 /**
  * The project "Spring collection", the same wherever the README shows it: products on plain grounds, the most colorful four
- * first, because its card shows those, and like shapes apart. Make Shop-Ready finishes all of them by itself.
+ * first, because its card shows those, and like shapes apart. Make Shop-Ready finishes all but the white sneaker on white,
+ * which it leaves as it was, with the reason. Each of their files says that an image model made it; the README says so, too.
  */
 export const SPRING = [
-  ['coral-shoe', 'Coral runner'], ['cat-mug', 'Speckled mug'], ['navy-backpack', 'Navy backpack'], ['clay-mug', 'Clay mug'],
-  ['cat-sneaker', 'White sneaker'], ['blue-candle', 'Blue candle'], ['cream-headphones', 'Cream headphones'], ['ribbed-vase', 'Bottle vase'],
+  ['sample-product-shoe', 'Coral runner'], ['sample-product-bowl', 'Clay bowl'], ['sample-product-lamp', 'Linen lamp'],
+  ['cat-sneaker', 'White sneaker'], ['sample-product-vase', 'Bottle vase'],
 ] as const;
 
 export const ASIDE = { x: 300, y: 790 } as const;
+
+/** The line of advice under the tab bar comes with a change of tool. Put it away for good before the film. */
+export async function noHints(s: Stage): Promise<void> {
+  await s.key('h');
+  await s.click(s.role('button', 'Hints off'), 0);
+  await s.page.getByText('Hints are off').waitFor({ state: 'hidden' });
+  await s.key('v');
+}
 
 export async function menu(s: Stage, name: string, item: RegExp): Promise<void> {
   await s.click(s.role('menuitem', name));
@@ -22,22 +31,6 @@ export async function setField(s: Stage, label: string | RegExp, value: number):
   await s.type(value.toString(), 0);
   await s.key('Enter');
   await s.pause(250);
-}
-
-export async function command(s: Stage, name: string): Promise<void> {
-  await s.key('Meta+k');
-  await s.pause(350);
-  await s.type(name, 8);
-  await s.pause(500);
-  await s.click(s.role('option', new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)), 0);
-  await s.pause(500);
-}
-
-export const suggestedLookButton = (s: Stage) => s.role('button', /^Use This Look on All/);
-
-export async function suggestedLookReady(s: Stage): Promise<void> {
-  await suggestedLookButton(s).waitFor({ timeout: 60_000 });
-  for (let wait = 0; wait < 600 && !(await suggestedLookButton(s).isEnabled()); wait += 1) await s.pause(100);
 }
 
 export async function openTile(s: Stage, name: string): Promise<void> {

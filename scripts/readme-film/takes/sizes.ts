@@ -9,13 +9,13 @@ const COLOR = '14213d';
 const GROUND = 'ffcb57';
 
 async function pick(s: Stage, target: Locator): Promise<void> {
-  await target.waitFor({ timeout: 5000 });
+  await target.waitFor({ timeout: 90_000 });
   await s.click(target, 0);
 }
 
 async function opened(s: Stage): Promise<void> {
   await s.idle();
-  await s.page.locator('[data-photo-wait]').first().waitFor({ state: 'hidden', timeout: 30_000 });
+  await s.page.locator('[data-photo-wait]').first().waitFor({ state: 'hidden', timeout: 90_000 });
   await s.pause(200);
 }
 
@@ -36,7 +36,7 @@ async function line(s: Stage, text: string, size: number, fx: number, fy: number
 
 async function cutOutOnColor(s: Stage, hex: string): Promise<void> {
   await menu(s, 'Select', /^Subject/);
-  await s.role('button', /Mask from Selection/).waitFor({ timeout: 25_000 });
+  await s.role('button', /Mask from Selection/).waitFor({ timeout: 90_000 });
   for (const [kind, radius] of [['Smooth', '5'], ['Shrink', '2']] as const) {
     await menu(s, 'Select', /^Refine Edge/);
     await pick(s, s.page.getByText(kind, { exact: true }).locator('visible=true').first());
@@ -44,11 +44,11 @@ async function cutOutOnColor(s: Stage, hex: string): Promise<void> {
     await s.key('Meta+a');
     await s.type(radius, 10);
     await s.pause(500);
-    await pick(s, s.role('button', 'Apply to Selection'));
+    await pick(s, s.role('button', /^Apply( to Selection)?$/));
     await s.idle();
   }
   await menu(s, 'Select', /^Replace Background/);
-  await s.role('button', 'Mend Cut-Out').waitFor({ timeout: 25_000 });
+  await s.role('button', 'Mend Cut-Out').waitFor({ timeout: 90_000 });
   await pick(s, s.role('radio', /^Custom color/));
   await pick(s, s.role('button', /^Backdrop color/));
   await pick(s, s.role('textbox', 'Hex'));
@@ -57,7 +57,7 @@ async function cutOutOnColor(s: Stage, hex: string): Promise<void> {
   await s.key('Enter');
   await s.pause(400);
   await pick(s, s.role('button', 'Keep'));
-  await s.role('button', 'Keep').waitFor({ state: 'hidden', timeout: 10_000 });
+  await s.role('button', 'Keep').waitFor({ state: 'hidden', timeout: 90_000 });
   await s.key('Meta+d');
   await s.idle();
 }
@@ -104,7 +104,7 @@ export const takes: Record<string, Take> = {
       await s.pause(500);
       await s.mark('design');
       await menu(s, 'Image', /^Same in Another Size/);
-      await s.page.locator('[data-size-preview="Your Size"]').waitFor({ timeout: 10_000 });
+      await s.page.locator('[data-size-preview="Your Size"]').waitFor({ timeout: 90_000 });
       await s.pause(300);
       await s.mark('dialog');
       await s.pause(900);
@@ -115,7 +115,7 @@ export const takes: Record<string, Take> = {
       await s.mark('chosen');
       await s.click(s.role('button', 'Make 3 Sizes'), 650);
       await s.mark('make');
-      await s.role('tab', /Banner/).waitFor({ timeout: 30_000 });
+      await s.role('tab', /Banner/).waitFor({ timeout: 90_000 });
       await opened(s);
       await s.mark('banner');
       await s.pause(1100);
@@ -137,7 +137,7 @@ export const stills: Record<string, Still> = {};
 export const clips: Record<string, Clip> = {
   sizes: { file: 'clip-sizes.webp', width: 1280, fps: 15, segments: [
     { take: 'sizes', from: 'start+0.2', to: 'dialog+0.4' },
-    { take: 'sizes', from: 'dialog+0.8', to: 'make+0.1' },
+    { take: 'sizes', from: 'dialog+0.8', to: 'make-0.05' },
     { take: 'sizes', from: 'banner', to: 'banner+1.1' },
     { take: 'sizes', from: 'square', to: 'square+1.1' },
     { take: 'sizes', from: 'last-0.7', to: 'last+2' },

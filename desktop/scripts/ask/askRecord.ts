@@ -34,6 +34,9 @@ export interface AskRecord {
 }
 
 export const printOf = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex');
+/** '' where the file cannot be opened: what is said of it then counts for that run alone. */
+export const printOrNone = (path: string): string => { try { return printOf(path); } catch { return ''; } };
+export const printsOf = (folder: string, names: readonly string[]): ReadonlyMap<string, string> => new Map(names.map((name) => [name, printOrNone(join(folder, name))]));
 const read = <T,>(path: string): T | null => { try { return JSON.parse(readFileSync(path, 'utf8')) as T; } catch { return null; } };
 const NOUN = { wish: 'a wish', line: 'a line', run: 'a recipe', cards: 'cards' } as const;
 const boundIn = (out: string): Bound | null => { const one = read<Bound>(join(out, HIDDEN, 'asked.json')); return one?.is === 'creative-gates-ask' && one.version === 1 ? one : null; };
@@ -63,7 +66,7 @@ export async function openRecord(out: string, given: string, names: readonly str
         return kept && kept.row.files.every((file, n) => existsSync(join(out, file)) && printOf(join(out, file)) === kept.prints[n]) ? kept.row : null;
       },
       async add(row, isLasting = true) {
-        await journal.append({ key: row.name, inputSha256: row.print, configSha256: config, stage: row.by, status: isLasting ? 'completed' : 'failed', durationMs: 0, reason: row.why || null, outputs: [], result: { row, prints: row.files.map((file) => printOf(join(out, file))) } });
+        await journal.append({ key: row.name, inputSha256: row.print, configSha256: config, stage: row.by, status: isLasting && row.print ? 'completed' : 'failed', durationMs: 0, reason: row.why || null, outputs: [], result: { row, prints: row.files.map((file) => printOf(join(out, file))) } });
         write();
       },
       async close() { try { write(); } finally { await release(); } },
