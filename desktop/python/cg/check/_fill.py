@@ -1,7 +1,7 @@
 import cv2
 import numpy as np
 
-from ._pixels import HALF, box_of, cover_of, picture, rounded, same_size, scaled, shrunk
+from ._pixels import HALF, box_of, cover_of, on_gray, picture, rounded, same_size, scaled, shrunk
 from ._result import Fault, at, result
 from ._strange import strange_beside_ground
 
@@ -197,7 +197,7 @@ def fill(before, after, mask, stays=None):
     """Whether a filled place goes on as the ground around it: no long edge that breaks in it, no patch, no thing beside it touched.
     `mask`: the filled place; `stays`: a mask of what was held out of it. It is measured on a copy with a long side of 1400 at most.
     Numbers: `rough`, its hard edges that go on from nothing, in lengths of the place; `strange`, how many times stranger than bare ground, None where there is none to compare."""
-    before, after = picture(before, "before"), picture(after, "after")
+    before, after = on_gray(picture(before, "before")), on_gray(picture(after, "after"))
     same_size(before, after)
     height, width = before.shape[:2]
     place = (shrunk(cover_of(mask, before), COPY) > 0).astype(np.uint8)

@@ -3,7 +3,7 @@ import re
 
 import numpy as np
 
-from ._pixels import LINEAR, Parts, box_of, cover_of, is_opaque, nearest_set, oklab, picture, rounded, same_size, up_to_1
+from ._pixels import LINEAR, Parts, box_of, cover_of, nearest_set, oklab, on_gray, picture, rounded, same_size, up_to_1
 from ._result import Fault, at, percent, result, side_of
 from ._surface import ANOTHER, EDGE, EVEN, LEAST, PIECE, TIMES, apart, look_at, middle, mostly_in, step_on, told
 from ._tone import main_tone
@@ -258,15 +258,6 @@ def _off_color(seen, came, asked, color):
     return [Fault("wrong color", f"It was to be {color}, but the middle of the thing{at(seen.box)} came out {is_so}: if things of very different light are in one mask, recolor each by itself.", seen.box, up_to_1(much), min(0.9, 0.5 + 0.4 * up_to_1(much)))]
 
 
-def _on_gray(img):
-    if is_opaque(img):
-        return img
-    out, there = img.copy(), img[..., 3:4] / 255
-    out[..., :3] = np.rint(128 + (img[..., :3].astype(np.float64) - 128) * there)
-    out[..., 3] = 255
-    return out
-
-
 def _read_color(color):
     if isinstance(color, str):
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
@@ -280,7 +271,7 @@ def color(before, after, mask, asked, kept=None, kept_is_rough=False):
     """Whether a recolor took all of the thing, nothing beside it, and came out in the color asked for.
     `mask`: what was to change; `asked`: '#rrggbb'; `kept`: a mask of what was to stay, `kept_is_rough` where it was only drawn by eye.
     A real fold, a gleam or a shadow is no fault. Numbers: `way`, how far the new color is from the old one, and `off`, how far what came is from the one asked for."""
-    before, after = _on_gray(picture(before, "before")), _on_gray(picture(after, "after"))
+    before, after = on_gray(picture(before, "before")), on_gray(picture(after, "after"))
     same_size(before, after)
     cover, keeps = cover_of(mask, before), None if kept is None else cover_of(kept, before, "kept")
     good, box = "The thing has its new color, and nothing beside it does.", box_of(cover)

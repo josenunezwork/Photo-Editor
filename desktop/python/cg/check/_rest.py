@@ -84,7 +84,7 @@ def rest(before, after, mask, kept=None):
     """Whether a thing that was taken away is gone: none of it still there, no patch that shows, no smear in its place.
     `mask`: what was to go; `kept`: a mask of what was to stay. A soft shade of the ground itself is no fault.
     Numbers: `step`, how much darker (below 0) or lighter the filled place is all around its rim; `pattern`, how much of the ground's own pattern it has, 1 as much as beside it."""
-    before, after = picture(before, "before"), picture(after, "after")
+    before, after = on_gray(picture(before, "before")), on_gray(picture(after, "after"))
     same_size(before, after)
     cover, keeps = cover_of(mask, before), None if kept is None else cover_of(kept, before, "kept")
     good, numbers, box = "What was to go is gone, and the ground goes on in its place.", {"step": 0.0, "pattern": None}, box_of(cover)

@@ -91,6 +91,16 @@ def is_opaque(img):
     return cv2.minMaxLoc(img[..., 3])[0] == 255
 
 
+def on_gray(img):
+    """As it is seen: a picture with clear ground keeps colors under it that nobody sees."""
+    if is_opaque(img):
+        return img
+    out, there = img.copy(), img[..., 3:4] / 255
+    out[..., :3] = np.rint(128 + (img[..., :3].astype(np.float64) - 128) * there)
+    out[..., 3] = 255
+    return out
+
+
 def mean_to(img, width, height):
     """In that size: each pixel the mean of what it covers, a color counting as much as it is there."""
     rows, cols = _edges(img.shape[0], height), _edges(img.shape[1], width)

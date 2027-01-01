@@ -390,6 +390,13 @@ def all_cases():
     away("box gone, its place darker", False, d.paint(np.broadcast_to(np.array(GRAY), (240, 320, 3)), np.where(thing, d.light * 88 // 100, d.light)), thing)
     away("box not taken away", False, d.photo, thing)
     away("box still there and paler", False, rgba((d.photo[..., :3].astype(np.int64) * 3 + d.ground[..., :3]) // 4), thing)
+    # Under what is clear a file may keep any color, and the app clears a place down to black.
+    for hidden in (255, 0):
+        layer = rgba(np.where(thing[..., None], d.photo[..., :3], hidden), on(thing))
+        for name, good, after in (("taken off clear ground", True, rgba(np.where(thing[..., None], 0, hidden) + np.zeros((1, 1, 3), np.int64), 0)), ("left on clear ground", False, layer)):
+            add("rest", f"box {name} over a hidden {hidden}", good, {"before": layer, "after": after, "mask": on(thing)})
+            if good:
+                add("fill", f"box {name} over a hidden {hidden}", good, {"before": layer, "after": after, "mask": on(thing)})
     corners = [[60, 50], [260, 50], [260, 190], [60, 190]]
     for name, good, px, py, ink, at in (("in its place", True, 160, 120, (20, 60, 40), [0.5, 0.5]), ("off its place", False, 110, 160, (20, 60, 40), [0.5, 0.5]), ("anywhere", True, 110, 160, (20, 60, 40), None), ("not there", False, 160, 120, (75, 115, 195), [0.5, 0.5])):
         add("print_place", f"box with a print {name}", good, {"before": d.photo, "after": d.scene(ink, (abs(x - px) < 40) & (abs(y - py) < 16))}, corners=corners, at=at)

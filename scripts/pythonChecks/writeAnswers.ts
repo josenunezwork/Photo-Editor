@@ -56,6 +56,8 @@ function answerOf({ args, check, files }: Case): Answer {
     return sure >= PLAIN && !(kept && many > all / 2);
   });
   const before = picture('before'), copyOf = (cover: Uint8Array) => (size: Size): Uint8Array => shrunk(cover, before, Math.max(size.width, size.height));
+  // A layer that was cut out is looked at as if it lay on gray.
+  const seen = (one: Picture): Picture => { const data = one.data.slice(); for (let at = 0; at < data.length; at += 4) { const a = data[at + 3]! / 255; for (let c = 0; c < 3; c += 1) data[at + c] = 128 + (data[at + c]! - 128) * a; data[at + 3] = 255; } return { ...one, data }; };
   switch (check) {
     case 'changed': return { ok: !isUntouched(picture('after'), [before]) };
     case 'not_empty': return { ok: !isEmptied('', picture('after'), [before]) };
@@ -64,18 +66,16 @@ function answerOf({ args, check, files }: Case): Answer {
       return { ok: !faults.length, faults: faults.map(({ box, why }) => ({ why, at: box && listOf(box) })) };
     }
     case 'color': {
-      // A layer that was cut out is looked at as if it lay on gray.
-      const seen = (one: Picture): Picture => { const data = one.data.slice(); for (let at = 0; at < data.length; at += 4) { const a = data[at + 3]! / 255; for (let c = 0; c < 3; c += 1) data[at + c] = 128 + (data[at + c]! - 128) * a; data[at + 3] = 255; } return { ...one, data }; };
       const kept = maybe('kept'), faults = afterColor(seen(before), seen(picture('after')), { color: args.asked!, cover: mask('mask'), kept });
       return { ok: !plain(faults, args.kept_is_rough ? null : kept, before.width).length, faults: told(faults) };
     }
     case 'rest': {
-      const cover = mask('mask'), kept = maybe('kept'), after = picture('after'), { box } = new Mask(before, cover), faults = afterAway(before, after, { cover, box, kept });
-      return { ok: !plain(faults, kept, before.width).length, faults: told(faults), pattern: placeLook(before, after, cover, box, kept)?.has ?? null };
+      const cover = mask('mask'), kept = maybe('kept'), was = seen(before), after = seen(picture('after')), { box } = new Mask(before, cover), faults = afterAway(was, after, { cover, box, kept });
+      return { ok: !plain(faults, kept, before.width).length, faults: told(faults), pattern: placeLook(was, after, cover, box, kept)?.has ?? null };
     }
     case 'print_place': { const faults = afterPrint(before, picture('after'), { corners: args.corners!, at: args.at ?? null }); return { ok: !plain(faults, null, 0).length, faults: told(faults) }; }
     case 'fill': {
-      const photo = scaled(before, PLAN), small = (cover: Uint8Array, least: number): Uint8Array => Uint8Array.from(shrunk(cover, before, PLAN), (one) => Number(one >= least)), held = maybe('stays'), stays = held ? small(held, HALF) : new Uint8Array(photo.width * photo.height), view = scaled(picture('after'), PLAN), place = small(mask('mask'), 1);
+      const photo = scaled(seen(before), PLAN), small = (cover: Uint8Array, least: number): Uint8Array => Uint8Array.from(shrunk(cover, before, PLAN), (one) => Number(one >= least)), held = maybe('stays'), stays = held ? small(held, HALF) : new Uint8Array(photo.width * photo.height), view = scaled(seen(picture('after')), PLAN), place = small(mask('mask'), 1);
       const [{ faults, rough }] = judged(photo, [{ view, place }], stays) as [ReturnType<typeof judged>[number]];
       return { ok: !faults.length, faults, rough, strange: strangeBesideGround(view, place, stays)?.times ?? null };
     }
