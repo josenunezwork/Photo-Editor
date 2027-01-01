@@ -43,12 +43,14 @@ export function trialSums(runs: readonly TrialRun[], verdicts: Readonly<Record<s
     done: runs.filter(({ record }) => record.end === 'done').length, silent: silent.length,
     seconds: { median: median(runs.map(({ record }) => record.seconds)), most: Math.max(0, ...runs.map(({ record }) => record.seconds)) },
     cents: runs.reduce((sum, { record }) => sum + record.cents, 0), planCents: runs.reduce((sum, { record }) => sum + record.planCents, 0),
+    chosen: runs.flatMap(({ record }) => (record.chosen ? [record.chosen.by] : [])).reduce<Record<string, number>>((sum, by) => ({ ...sum, [by]: (sum[by] ?? 0) + 1 }), {}),
     lost: runs.filter(({ record }) => record.lost).length, brokeOff: runs.filter(({ record }) => record.end === null || record.steps.some(({ end }) => end === 'broke off')).length, asked: steps.filter(({ step }) => step.question).length,
     unknown: steps.filter(({ verdict }) => verdict === 'unknown').map(({ run, step }) => { const key = verdictKey(run, step.folder); return { key, said: JSON.stringify(verdicts[key]) }; }),
     unjudged: steps.filter(({ verdict }) => verdict === null).map(({ run, step }) => ({ key: verdictKey(run, step.folder), files: step.files })),
   };
 }
 
+const counted = (sums: Readonly<Record<string, number>>): string => Object.entries(sums).map(([one, many]) => `${one} ${many}`).join(', ') || '-';
 export function trialTable(runs: readonly TrialRun[], verdicts: Readonly<Record<string, unknown>>): string {
   const arms = [...new Set(runs.map(({ arm }) => arm))].map((arm) => ({ arm, sum: trialSums(runs.filter((run) => run.arm === arm), verdicts) })), row = (...cells: readonly string[]): string => `| ${cells.join(' | ')} |`;
   const missing = arms.reduce((all, { sum }) => all + sum.unjudged.length, 0), unknown = arms.flatMap(({ sum }) => sum.unknown), held = new Set(runs.flatMap((run) => run.record.steps.map(({ folder }) => verdictKey(run, folder)))), astray = Object.keys(verdicts).filter((key) => !held.has(key));
@@ -56,8 +58,8 @@ export function trialTable(runs: readonly TrialRun[], verdicts: Readonly<Record<
     ...(missing ? [`NOT JUDGED YET: ${missing} results. They count as neither usable nor wrong, so the numbers below are too low.`, ''] : []),
     ...(unknown.length ? [`NOT UNDERSTOOD: ${unknown.length} verdicts, which count as neither usable nor wrong: ${unknown.map(({ key, said }) => `${key} is ${said}`).join(', ')}. It takes right, nearly or wrong.`, ''] : []),
     ...(astray.length ? [`OF NO RESULT HERE: ${astray.length} verdicts: ${astray.join(', ')}.`, ''] : []),
-    row('way', 'wishes', 'usable at the end', 'went up', 'rightly', 'wrongly', 'why', 'out as done', 'of these wrong', 'seconds (median / most)', 'cents', 'plan, as if by key (cents)', 'a way was gone', 'broke off', 'asked the person'), row(...Array<string>(15).fill('---')),
-    ...arms.map(({ arm, sum }) => row(arm, `${sum.runs}`, share(sum.usable, sum.runs), `${sum.up.all}`, `${sum.up.rightly}`, `${sum.up.wrongly}`, Object.entries(sum.up.why).map(([why, many]) => `${why} ${many}`).join(', ') || '-', `${sum.done}`, `${sum.silent}`, `${round(sum.seconds.median)} / ${round(sum.seconds.most)}`, round(sum.cents), round(sum.planCents), `${sum.lost}`, `${sum.brokeOff}`, `${sum.asked}`)),
+    row('way', 'wishes', 'usable at the end', 'went up', 'rightly', 'wrongly', 'why', 'out as done', 'of these wrong', 'seconds (median / most)', 'cents', 'plan, as if by key (cents)', 'a way was gone', 'broke off', 'asked the person', 'the result was chosen by'), row(...Array<string>(16).fill('---')),
+    ...arms.map(({ arm, sum }) => row(arm, `${sum.runs}`, share(sum.usable, sum.runs), `${sum.up.all}`, `${sum.up.rightly}`, `${sum.up.wrongly}`, counted(sum.up.why), `${sum.done}`, `${sum.silent}`, `${round(sum.seconds.median)} / ${round(sum.seconds.most)}`, round(sum.cents), round(sum.planCents), `${sum.lost}`, `${sum.brokeOff}`, `${sum.asked}`, counted(sum.chosen))),
     '', row('way', 'step', 'came to it', 'usable there', 'ended there', 'wrong and out as done', 'seconds (median)', 'cents', 'plan, as if by key (cents)'), row(...Array<string>(9).fill('---')),
     ...arms.flatMap(({ arm, sum }) => RUNGS.filter((model) => sum.at[model].steps).map((model) => { const at = sum.at[model]; return row(arm, model, `${at.steps}`, share(at.usable, at.steps), `${at.ended}`, `${at.silent}`, round(at.seconds), round(at.cents), round(at.planCents)); })),
   ].join('\n');

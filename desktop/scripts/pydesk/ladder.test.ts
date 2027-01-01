@@ -8,10 +8,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { NoAnswer } from '@/lib/automation/askChain/types';
 import type { HardOrEasy } from '@/lib/automation/askDesk/hardOrEasy';
 
+import { loadHandImage } from '../../../scripts/hand/io';
 import type { DeskTools } from './deskToolsPort';
 import { climbLadder, type LadderAsk, type LadderRecord, type Rung } from './ladder';
 import { canTestDesk, deskEnv } from './lockedPython';
-import type { Question } from './resultEye';
+import type { Question, Said } from './resultEye';
 
 const easy = (is: HardOrEasy['is'], by: HardOrEasy['by'] = 'model'): Promise<HardOrEasy> => Promise.resolve({ is, by, usd: 0.0001, ms: 400 });
 const block = (code: string): string => `\`\`\`python\n${code}\n\`\`\``;
@@ -33,8 +34,11 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
   const LIGHTLY = seen({ q: 'first', see: 'A thin rim.', grade: 'small' }), empty = (photo: string): string => block(`img = cg.open('${photo}').copy()\nimg[:, :, :3] = 200\ncg.finish(img, 'Red.')`), EMPTY = empty('cup.png');
   /** The cup on a new ground, which shows through where a piece of it is gone. */
   const onGreen = (gone: string): string => `cg.goals(['the cup is unchanged, on a plain ground'])\nimg = cg.open('inside.png').copy()\nmask = cg.cutout(img).mask\nimg[mask < 0.5, :3] = (40, 90, 60)\nimg[${gone}, :3] = (40, 90, 60)\ncg.finish(img, 'On green.')`;
+  /** Sees what it is shown: how much of the white cup is left in the first picture of each result. */
+  const cupIn = (said: readonly Said[], nth: number): number => { const at = said.indexOf(`RESULT ${nth}:`), first = said.slice(at).find((one) => typeof one !== 'string')!, { data } = loadHandImage((first as { jpeg: string }).jpeg).photo; let white = 0; for (let p = 0; p < data.length; p += 4) if (data[p]! > 240 && data[p + 1]! > 240 && data[p + 2]! > 240) white += 1; return white; };
+  const seesMore = ({ said }: Question): string => { const [one, two] = [cupIn(said, 1), cupIn(said, 2)]; return JSON.stringify({ why: 'More of the cup is there.', better: Math.abs(one - two) < 20 ? 0 : one > two ? 1 : 2 }); };
   const PROGRAMS: Readonly<Record<Rung, Answer>> = { haiku: block(paints(90)), sonnet: block(paints(60)), opus: block(paints(30)) };
-  const climb = async ({ looks = () => FINE, lost = {}, programs = {}, crash, photo = 'cup.png', ...more }: { readonly photo?: string; readonly programs?: Partial<Record<Rung, Answer>>; readonly crash?: string; readonly looks?: (picturesOf: Rung) => Answer; readonly lost?: Partial<Record<Rung | 'eye', string>> } & Partial<Pick<LadderAsk, 'looker' | 'signal' | 'start'>>) => {
+  const climb = async ({ looks = () => FINE, lost = {}, programs = {}, crash, photo = 'cup.png', picks = seesMore, ...more }: { readonly picks?: (question: Question) => Answer; readonly photo?: string; readonly programs?: Partial<Record<Rung, Answer>>; readonly crash?: string; readonly looks?: (picturesOf: Rung) => Answer; readonly lost?: Partial<Record<Rung | 'eye', string>> } & Partial<Pick<LadderAsk, 'looker' | 'signal' | 'start'>>) => {
     const asked: Told[] = [], folder = mkdtempSync(join(home, 'request-')), counts = { cuts: 0, closed: 0 };
     let writing: Rung = 'haiku';
     const cup = photo === 'cup.png' ? [0, 0, 60, 78] : [30, 15, 90, 65];
@@ -42,7 +46,7 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
     const say = async (by: Rung, question: Question, given: Answer, signal: AbortSignal): Promise<{ text: string; usd: number }> => { asked.push({ by, question }); const answer = typeof given === 'function' ? await given(signal) : given; return typeof answer === 'string' ? Promise.resolve({ text: answer, usd: by === 'haiku' ? 0.01 : 0 }) : Promise.reject(answer); };
     const { end, folder: at, ladder } = await climbLadder({
       wish: photo === 'cup.png' ? 'A warmer left half' : 'The cup on a plain green ground', photos: [join(home, photo)], folder, tools, signal: new AbortController().signal, looker: 'sonnet', start: easy('easy'), ...more,
-      writerOf: (model) => { writing = model; return { lost: () => lost[model] ?? null, ask: (question, signal) => say(model, question, question.about === 'crash' ? crash ?? '' : { ...PROGRAMS, ...programs }[model], signal) }; },
+      writerOf: (model) => { writing = model; return { lost: () => lost[model] ?? null, ask: (question, signal) => say(model, question, question.about === 'compare' ? picks(question) : question.about === 'crash' ? crash ?? '' : { ...PROGRAMS, ...programs }[model], signal) }; },
       lookerOf: (model) => ({ lost: () => lost.eye ?? null, ask: (question, signal) => say(model, question, looks(writing), signal) }),
     });
     expect(JSON.parse(readFileSync(join(folder, 'ladder.json'), 'utf8')) as LadderRecord).toEqual(ladder);
@@ -90,22 +94,48 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
   it('hands over the best result of all steps with its doubt, and not the last one', async () => {
     const { at, end, first, ladder, ups } = await climb({ looks: (of) => (of === 'haiku' ? LIGHTLY : FINE), programs: { sonnet: EMPTY, opus: 'I cannot.' } });
     expect([ups.map(([model, , why]) => [model, why]), ladder.from, at.endsWith('1-haiku'), end.end]).toEqual([[['haiku', ['small']], ['sonnet', ['code']], ['opus', null]], 'haiku', true, 'in doubt']);
-    expect(end.doubts).toEqual(['A thin rim.', expect.stringMatching(/^Sonnet was asked after that, and its result was worse: .*empty/u), expect.stringMatching(/^Opus was asked after that and made nothing\./u)]);
+    expect(end.doubts).toEqual(['A thin rim.', 'What Sonnet made was empty, or the photo as it was.', expect.stringMatching(/^Opus was asked after that and made nothing\./u)]);
     // The top was given both: the best there was, and the last that was tried.
     expect(first('opus')).toMatch(/1:3\] = 90[^]*What Haiku made:[^]*A thin rim\.[^]*:3\] = 200[^]*What Sonnet made:/u);
     const top = await climb({ looks: (of) => (of === 'opus' ? FINE : seen({})), programs: { opus: EMPTY } });
     expect([top.ladder.from, top.end.end]).toEqual(['sonnet', 'in doubt']);
   });
 
-  it('never hands over an empty picture where a smaller model left a small hole, nor five doubts where a larger one left that hole', async () => {
-    const HOLE = block(onGreen('30:40, 50:60')), THIRD = block(onGreen('15:33, 30:90')), WHOLE = block(onGreen('0:1, 0:1'));
-    const blank = await climb({ photo: 'inside.png', looks: () => seen({}), programs: { haiku: HOLE, sonnet: empty('inside.png'), opus: 'I cannot.' } });
-    expect([blank.ups.map(([, , why]) => why), blank.ladder.from]).toEqual([[['code', 'look'], ['code', 'look'], null], 'haiku']);
-    const FIVE = JSON.stringify({ answers: ['wish', 'edge', 'light', 'stands', 'whole'].map((q) => ({ q, see: `Bad ${q}.`, grade: 'back' })) }), hole = await climb({ photo: 'inside.png', looks: (of) => (of === 'haiku' ? FIVE : FINE), programs: { haiku: WHOLE, sonnet: HOLE, opus: 'I cannot.' } });
-    expect([hole.ups.map(([, , why]) => why), hole.ladder.from]).toEqual([[['look'], ['code'], null], 'sonnet']);
-    // How much is gone is counted, and comes from the check to here.
-    const third = await climb({ photo: 'inside.png', looks: (of) => (of === 'haiku' ? FIVE : FINE), programs: { haiku: WHOLE, sonnet: THIRD, opus: 'I cannot.' } });
-    expect([third.ups.map(([, , why]) => why), third.ladder.from]).toEqual([[['look'], ['code'], null], 'haiku']);
+  const compared = ({ asked }: { readonly asked: readonly Told[] }): readonly Rung[] => asked.filter(({ question }) => question.about === 'compare').map(({ by }) => by);
+  const gone = (rows: string): string => block(onGreen(`${rows}, 30:90`)), SPOT = block(onGreen('30:38, 50:58')), heavy = seen({});
+  // The better one first.
+  it.each([
+      ['a fifth gone and 70 % gone', gone('15:25'), gone('15:50'), heavy, heavy, 'look'], ['a small hole and 70 % gone', SPOT, gone('15:50'), heavy, heavy, 'look'],
+      ['a small hole and an empty picture', SPOT, empty('inside.png'), heavy, heavy, 'code'], ['all there with a light doubt and nine tenths gone', gone('0:1'), gone('15:60'), LIGHTLY, heavy, 'look'],
+  ] as const)('has a look take the better of two doubted results, whichever step made it, and code only refuse an empty one: %s', async (name, better, worse, ofBetter, ofWorse, by) => {
+    for (const isFirst of [true, false]) {
+      const ran = await climb({ photo: 'inside.png', looks: (of) => ((of === 'haiku') === isFirst ? ofBetter : ofWorse), programs: { haiku: isFirst ? better : worse, sonnet: isFirst ? worse : better, opus: 'I cannot.' } }), { chosen, from, steps } = ran.ladder, top = steps.length > 2 ? 'opus' : 'sonnet';
+      expect([name, from, ran.at.endsWith(isFirst ? '1-haiku' : '2-sonnet'), chosen!.by, chosen!.model, chosen!.looks, compared(ran)]).toEqual([name, isFirst ? 'haiku' : 'sonnet', true, by, ...(by === 'look' ? [top, 2, [top, top]] : [null, 0, []])]);
+    }
+  });
+
+  it('shows the look both results in both orders, with the wish and what code counted', async () => {
+    const { asked, end, ladder } = await climb({ photo: 'inside.png', looks: () => seen({}), programs: { haiku: block(onGreen('15:25, 30:90')), sonnet: block(onGreen('15:50, 30:90')), opus: 'I cannot.' } });
+    const [one, two] = asked.filter(({ question }) => question.about === 'compare').map(({ question: { said } }) => said);
+    expect([cupIn(one!, 1) > cupIn(one!, 2), cupIn(two!, 1) < cupIn(two!, 2)]).toEqual([true, true]);
+    expect(one!.at(-1)).toMatch(/Facts of result 1:[^]*code measured: A part of the thing is gone[^]*That is about (?:1\d|2\d) % of the thing\.[^]*Facts of result 2:[^]*The wish: "The cup on a plain green ground"/u);
+    expect(end.doubts).toContain('Sonnet was asked after Haiku, and a look at both took the older result: More of the cup is there.');
+    expect(ladder.chosen).toMatchObject({ by: 'look', why: 'More of the cup is there.' });
+  });
+
+  it('keeps the larger model’s result where the looks say the same, do not agree or do not come, and tells it', async () => {
+    const two = (picks: (question: Question) => Answer) => climb({ looks: () => seen({}), programs: { opus: 'I cannot.' }, picks });
+    const [same, split, mute, none] = await Promise.all([two(() => '{"better": 0}'), two(() => '{"better": 1, "why": "x"}'), two(() => 'I cannot say.'), two(() => new NoAnswer('off'))]);
+    for (const { ladder } of [same, split, mute, none]) expect([ladder.from, ladder.chosen!.by]).toEqual(['sonnet', 'later']);
+    expect([same, split, none].map(({ end }) => end.doubts.filter((one) => one.startsWith('Of the results')))).toEqual([[], ['Of the results of Haiku and Sonnet nobody knows which is better, and that of Sonnet was taken. Two looks at both did not agree.'], ['Of the results of Haiku and Sonnet nobody knows which is better, and that of Sonnet was taken. Nobody could compare them.']]);
+  });
+
+  it('compares nothing where the last step ended well, and at most two pairs where none did', async () => {
+    const well = await climb({ looks: (of) => (of === 'opus' ? FINE : seen({})) }), ill = await climb({ looks: () => seen({}) });
+    expect([well.ladder.from, well.ladder.chosen!.by, compared(well)]).toEqual(['opus', 'passed', []]);
+    expect([ill.ladder.from, compared(ill), ill.ladder.chosen!.looks]).toEqual(['opus', ['opus', 'opus', 'opus', 'opus'], 4]);
+    const alone = await climb({});
+    expect(alone.ladder.chosen).toMatchObject({ by: 'only', model: null, looks: 0, cents: 0 });
   });
 
   it('does not go to the top for a light doubt, and tells it', async () => {
@@ -136,6 +166,9 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
     const late = await climb({ looks: () => seen({}), signal: AbortSignal.any([stop.signal, time.signal]), programs: { sonnet: hangs(() => { time.abort(new DOMException('over', 'TimeoutError')); }) } });
     expect([late.ups, late.ladder.from, late.ladder.end, late.end.files.length, late.end.doubts]).toEqual([[['haiku', 'in doubt', ['look']], ['sonnet', 'broke off', null]], 'haiku', 'in doubt', 1, ['The red is pale.', 'Sonnet was asked after that. The time was over before it had ended.']]);
     expect(late.ladder.steps[1]!.seconds).toBeGreaterThan(0);
+    // No time is left to compare two that are there.
+    const over = new AbortController(), both = await climb({ looks: () => seen({}), signal: over.signal, programs: { opus: hangs(() => { over.abort(new DOMException('over', 'TimeoutError')); }) } });
+    expect([both.ladder.from, both.ladder.chosen!.by, compared(both), both.end.doubts.slice(1)]).toEqual(['sonnet', 'later', [], ['Of the results of Haiku and Sonnet nobody knows which is better, and that of Sonnet was taken. The time was over before anybody could compare them.', 'Opus was asked after that. The time was over before it had ended.']]);
     // The person's own Stop ends all.
     await expect(climb({ looks: () => seen({}), signal: stop.signal, programs: { sonnet: hangs(() => { stop.abort(new Error('Stopped.')); }) } })).rejects.toThrow('Stopped.');
   });
