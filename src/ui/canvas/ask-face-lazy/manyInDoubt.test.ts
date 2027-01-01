@@ -6,7 +6,7 @@ import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/progr
 import type { ProgramBoxJob } from '@/lib/automation/programBox/programBoxRun';
 
 /** Many photos, a program that makes one new picture of each, and somebody who looks close. */
-const fake = vi.hoisted(() => ({ ran: [] as (readonly string[])[], looked: [] as (readonly string[])[], doubts: [] as AskFaceDoubt[], glanced: [] as (readonly string[])[], prompts: [] as string[], consents: 0, made: (name: string): string[] => [name.replace('.jpg', '-new.png')], answer: (): Promise<string> => Promise.resolve('```js\nground();\n```') }));
+const fake = vi.hoisted(() => ({ ran: [] as (readonly string[])[], looked: [] as (readonly string[])[], doubts: [] as AskFaceDoubt[], seen: 'all', notes: [] as string[], glanced: [] as (readonly string[])[], prompts: [] as string[], consents: 0, made: (name: string): string[] => [name.replace('.jpg', '-new.png')], answer: (): Promise<string> => Promise.resolve('```js\nground();\n```') }));
 vi.mock('@/lib/automation/program/programBoxPort', () => ({ programBoxPort: () => ({}) }));
 vi.mock('@/lib/automation/programBox/programBoxRun', () => ({
   runProgramInBox: async (_port: unknown, { folder, pack, readFile }: ProgramBoxJob): Promise<ProgramBoxOutcome> => {
@@ -19,7 +19,7 @@ vi.mock('@/lib/automation/programBox/programBoxRun', () => ({
 vi.mock('./photoPorts', () => ({ photoToolsCan: () => Promise.resolve({ ask: true, paint: false }) }));
 vi.mock('./photoRoad', () => ({
   LOOKER: 'Claude', MOST_EDGE: 1, deskTextOf: () => Promise.resolve(() => null), photoSends: () => '', photoWay: () => Promise.resolve(null), photoDesk: () => ({ memory: null, photo: () => Promise.resolve(null) }),
-  lookOverFiles: ({ files, first }: { files: readonly File[]; first: object }) => { fake.looked.push(files.map(({ name }) => name)); return Promise.resolve({ ...first, notes: [], seen: 'all', doubts: fake.doubts }); },
+  lookOverFiles: ({ files, first }: { files: readonly File[]; first: object }) => { fake.looked.push(files.map(({ name }) => name)); return Promise.resolve({ ...first, notes: fake.notes, seen: fake.seen, doubts: fake.doubts }); },
 }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => { const own = await original<{ getPlatformHost: () => object }>(); return { ...own, getPlatformHost: () => ({ ...own.getPlatformHost(), ai: {} }) }; });
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
@@ -33,6 +33,7 @@ const saved = vi.hoisted((): string[] => []);
 vi.mock('@/lib/export/saveToDownloads', () => ({ saveToDownloads: (blob: Blob, name: string) => new Promise<void>((done) => { const reader = new FileReader(); reader.onload = () => { saved.push(`${name}:${String(new Uint8Array(reader.result as ArrayBuffer)[0])}`); done(); }; reader.readAsArrayBuffer(blob); }) }));
 
 import { programRoad } from './programRoad';
+import { surelyKept } from './surelyKept';
 
 const events: AskFaceEvent[] = [], of = <K extends AskFaceEvent['kind']>(kind: K): Extract<AskFaceEvent, { kind: K }>[] => events.filter((one): one is Extract<AskFaceEvent, { kind: K }> => one.kind === kind);
 const until = (kind: AskFaceEvent['kind'], count = 1): Promise<void> => vi.waitFor(() => { expect(of(kind).length).toBeGreaterThanOrEqual(count); }, { timeout: 1500 });
@@ -45,7 +46,7 @@ async function begin(files: readonly File[]): Promise<void> {
 }
 
 const usual = { made: fake.made, answer: fake.answer };
-beforeEach(() => { saved.length = 0; Object.assign(fake, { ran: [], looked: [], doubts: [], glanced: [], prompts: [], consents: 0, ...usual }); events.length = 0; });
+beforeEach(() => { saved.length = 0; Object.assign(fake, { ran: [], looked: [], doubts: [], seen: 'all', notes: [], glanced: [], prompts: [], consents: 0, ...usual }); events.length = 0; });
 afterEach(() => { work.drop(); });
 
 it('still doubts a photo of the first three when all the others are done with it', async () => {
@@ -88,6 +89,18 @@ it.each(['it fails', 'it is stopped', 'two files come back'])('the set stands as
   expect(of('did')[1]!.doubts).toEqual([rough, other]);
   await work.keep([], () => undefined);
   expect(saved).toEqual(all);
+});
+
+it('a photo that was made again and that nobody could look at waits for the person, and Keep does not take it', async () => {
+  await inDoubt();
+  Object.assign(fake, { seen: 'none', notes: ['Not looked at a second time: 1-new.png.'] });
+  work.mend!(rough);
+  await until('done', 2);
+  const { doubts = [], keeps = [] } = of('did')[1]!, unseen = doubts.find(({ name }) => name === '1.jpg');
+  expect(unseen?.why).toMatch(/^Nobody has looked at this one/u);
+  expect(surelyKept({ keeps, open: [unseen!], left: new Set() })).toEqual({ count: 3, undecided: ['1.jpg'], waits: 1 });
+  await work.keep([], () => undefined, ['1.jpg']);
+  expect(saved).toEqual(all.filter((_, at) => at !== 1));
 });
 
 it('Keep leaves what nobody has decided about where it is, and the next Keep takes that alone', async () => {
