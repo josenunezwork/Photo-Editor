@@ -17,6 +17,9 @@
   --text-secondary: #c4c4c8;
   --text-muted: #bfbfc3;
   --text-on-canvas: #adadb1;
+  /* Lines straight on the ground round the photo: the chosen side, and a quiet one. */
+  --mark-on-canvas: #ffffff;
+  --mark-on-canvas-soft: rgba(255, 255, 255, 0.5);
   /* Graphite ink, not a hue: coral (--ask) is the only colour accent. Content on an accent fill uses --on-accent. */
   --accent: #d1d1d6;
   --accent-hover: #e5e5ea;
@@ -236,6 +239,8 @@
   --text-secondary: #4a4a4a;
   --text-muted: #555555;
   --text-on-canvas: #2c2c2c;
+  --mark-on-canvas: #2c2c2c;
+  --mark-on-canvas-soft: rgba(0, 0, 0, 0.5);
   --brush-ground-light: #ececf0;
   --brush-ground-dark: #121212;
   --reference-ground: #a4a8af;

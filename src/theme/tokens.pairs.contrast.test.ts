@@ -139,7 +139,7 @@ for (const [name, theme] of Object.entries(THEMES)) {
 
     it('messages over the canvas, and ruler numbers', () => {
       text(['text-on-canvas', 'text-primary', 'text-secondary'], ['bg-canvas']);
-      expect(shortfalls(theme, ['ask'], ['bg-canvas'], NON_TEXT_CONTRAST_FLOOR)).toEqual([]);
+      expect(shortfalls(theme, ['ask', 'mark-on-canvas'], ['bg-canvas'], NON_TEXT_CONTRAST_FLOOR)).toEqual([]);
       text(['ruler-ink'], ['bg-app']);
     });
 

@@ -104,6 +104,11 @@
 
 /* Inside a photo a halo would haze the pixels beside the area, so there is none. The frame at rest is a
    two-tone hairline (white inside, dark outside): quiet, and one of the two shows on any picture. */
+/* On the photo itself, so its empty part stays light in both appearances. */
+.energy-edge[data-energy-on='area'] {
+  --energy-track: rgba(255, 255, 255, 0.24);
+}
+
 .energy-edge[data-energy-on='area'] .energy-edge-halo {
   box-shadow:
     0 0 0 1px rgb(255 255 255 / 0.6),

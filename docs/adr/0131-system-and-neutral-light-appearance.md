@@ -62,6 +62,8 @@ What was made for dark ground changes with it, in Light only:
   Dark keeps those. The shader takes the two greys from the page.
 - Crop's shade fades what is dropped toward the surround instead of toward black.
 - Ask's light round a whole photo has a dark line and a deep coral head. A white head vanished.
+  Ask's box and a project's tiles use the same light, so in Light they get it too. A marked area on the photo keeps
+  its light track.
 - Coral marks on the surround use `--ask` (3:1 and more), not the small door's lighter coral.
 - Brush pictures, words tiles and layer style wells that borrowed the surround as "something dark" have
   `--brush-ground-dark`.
