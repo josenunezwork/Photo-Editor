@@ -105,12 +105,13 @@ say(made=[one.doubt for one in look], left=[one.why for one in look.left], trust
   });
 
   it('reckons what is usual without a cut-out that lost a part', async () => {
-    const mug = `{f'mug {n}': np.ascontiguousarray(np.roll(seven['product-mug'], n, 1)) for n in range(4)}`;
-    for (const seen of [false, false]) know.mockImplementationOnce(async (...given) => ({ ...await byColor(...given), isSeenTwice: seen }));
-    const { foot, whole } = await facts<{ foot: number; whole: number }>(`
-lost = {f'shoe {n}': np.ascontiguousarray(soled[n:]) for n in (30, 31)}
-say(foot=cg.usual({**lost, **${mug}}).foot, whole=cg.usual(${mug}).foot)`);
-    expect(foot).toBe(whole);
+    const mug = `{f'mug {n}': np.ascontiguousarray(np.roll(seven['product-mug'], n, 1)) for n in range(3)}`;
+    // More of them than of the whole ones: counted, they would be what is usual.
+    for (let n = 0; n < 4; n += 1) know.mockImplementationOnce(byColor);
+    const { foot, left, whole } = await facts<{ foot: number; left: number; whole: number }>(`
+lost = {f'shoe {n}': np.ascontiguousarray(soled[:, n:]) for n in range(23, 27)}
+say(left=len(cg.same(lost, **how).left), foot=cg.usual({**lost, **${mug}}).foot, whole=cg.usual(${mug}).foot)`);
+    expect([left, foot]).toEqual([4, whole]);
   });
 
   it('names given photos of a kind that it cannot open, also to the person', async () => {
