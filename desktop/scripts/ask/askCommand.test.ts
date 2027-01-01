@@ -179,6 +179,8 @@ it.runIf(canTestDesk())('a wish by a Python program says what goes where before 
   expect(await said(askPython(wish, hands))).toMatch(/--yes together with --most/u);
   expect(await said(askPython(wish, atTerminal))).toMatch(/Nothing was sent/u);
   expect(questions[0]).toMatch(/goes to Claude: your words, the names of the files, what stands in prices\.csv, small pictures.*reads in the files and reports back.*never more than/u);
+  expect(await said(askPython({ ...wish, way: 'plan' }, atTerminal))).toMatch(/Nothing was sent/u);
+  expect(questions.map((one) => one.includes('adds the e-mail address of your account and the kind of system'))).toEqual([false, true]);
   for (const relay of ['https://example.com', 'http://192.168.0.2:80', 'nonsense']) expect(await said(askPython({ ...wish, relay, yes: true, mostUsd: 1 }, hands))).toMatch(/on this computer/u);
   writeFileSync(join(here, 'out/mine.txt'), 'x');
   expect(await said(askPython({ ...wish, yes: true, mostUsd: 1 }, hands))).toMatch(/Name a new folder/u);

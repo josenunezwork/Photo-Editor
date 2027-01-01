@@ -1,6 +1,5 @@
 /** `npm run ask -- python`: a wish done by one Python program that Claude writes and that runs in stages in the desk's lock on this Mac (pydesk/oneGo.ts). */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 import { moneyText } from '@/lib/automation/askFace/moneyText';
@@ -16,10 +15,10 @@ import { copyWithoutNotes } from '../pydesk/photoWithoutNotes';
 import type { AskModel } from '../pydesk/resultEye';
 import { troubleText, type Asker } from './askAskers';
 import { openOut, photosIn } from './askFiles';
-import { beginRecord, bindFolder, boundTo, layOut, lockOut, recordIn, refuseBusy, typedAs } from './askHandOver';
+import { beginRecord, bindFolder, boundTo, layOut, lockOut, openDesk, recordIn, refuseBusy, typedAs } from './askHandOver';
 import type { Counts, Hands } from './askHands';
-import { agreed, ceilingOf } from './askMoney';
-import { forModel } from './askPlain';
+import { agreed, ceilingOf, COMMAND_ADDS } from './askMoney';
+import { forModel, namesPlace, type Own } from './askPlain';
 import { HIDDEN } from './askRecord';
 import { Sentence, type Asked } from './askWords';
 
@@ -37,13 +36,13 @@ export function askedOver({ ask }: Pick<Asker, 'ask'>, writer: 'large' | 'lead')
 }
 
 /** Nothing of this Mac goes along but what was named in the question before. */
-const withoutMac = (asker: Asker, folders: readonly string[]): Asker => ({ ...asker, ask: (one, signal) => asker.ask({ ...one, words: forModel(one.words, folders) }, signal) });
+const withoutMac = (asker: Asker, own: Own & { readonly answers: string[] }): Asker => ({ ...asker, ask: async (one, signal) => { const answer = await asker.ask({ ...one, words: forModel(one.words, own) }, signal); own.answers.push(answer.text); return answer; } });
 /** Where the Python itself lies: a program can print that, too. */
 const deskPlaces = (): readonly string[] => [deskEnv(), dirname(dirname(realpathSync(join(deskEnv(), 'bin/python')))), resolve(import.meta.dirname, '../../python')];
 const listed = (names: readonly string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}` : names.join(''));
 
 export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskTools, here, savedWay, signal: stop, terminal, told, wayTrouble, ...hands }: Hands): Promise<Counts> {
-  const folders: string[] = [], askerFor: Hands['askerFor'] = (...how) => withoutMac(hands.askerFor(...how), folders), relayAsker: Hands['relayAsker'] = (...how) => withoutMac(hands.relayAsker(...how), folders);
+  const folders: string[] = [], words: { name: string; text: string }[] = [], own = { answers: [], folders, texts: words, wish: asked.wish }, askerFor: Hands['askerFor'] = (...how) => withoutMac(hands.askerFor(...how), own), relayAsker: Hands['relayAsker'] = (...how) => withoutMac(hands.relayAsker(...how), own);
   const { redo, relay } = asked, way = asked.way ?? savedWay(), trouble = lacksDesk() ?? (relay ? null : wayTrouble(way));
   if (trouble) throw new Sentence(trouble);
   try { if (relay) apiAddress({ GIMPSHOP_CLAUDE_API: relay }); } catch { throw new Sentence('After --relay comes an address on this computer, like http://127.0.0.1:8080.'); }
@@ -52,15 +51,16 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
   await refuseBusy(out);
   boundTo(out, from, { isNew: true });
   const texts = given.left.filter((name) => WORDS.test(name) && statSync(join(given.folder, name)).size <= MOST_WORDS_FILE), others = given.left.filter((name) => !texts.includes(name));
+  words.push(...texts.map((name) => ({ name, text: readFileSync(join(given.folder, name), 'utf8') })));
   if (others.length) told.say(`Left out: ${others.join(', ')}. This takes photos and files of words.`);
   const mostUsd = ceilingOf(PRICE.mostUsd, asked), to = relay ? `the relay at ${relay}` : 'Claude', cost = relay ? `The relay is asked for at most ${moneyText(mostUsd)}.` : way === 'key' ? ASK_WAY_COPY.usesKey({ aboutUsd: Math.min(PRICE.aboutUsd, mostUsd), mostUsd }) : `${ASK_WAY_COPY.usesPlan} It costs no money.`;
-  const desk = mkdtempSync(join(tmpdir(), 'gimpshop-ask-')), leave = (error: unknown): never => { rmSync(desk, { recursive: true, force: true }); throw error; }, own = (name: string): string => join(desk, 'given', name), withNotes: string[] = [];
+  const desk = await openDesk(), leave = (error: unknown): never => { rmSync(desk, { recursive: true, force: true }); throw error; }, copyOf = (name: string): string => join(desk, 'given', name), withNotes: string[] = [];
   mkdirSync(join(desk, 'given'));
-  for (const name of given.names) if (!await copyWithoutNotes(join(given.folder, name), own(name)).catch(leave)) withNotes.push(name);
+  for (const name of given.names) if (!await copyWithoutNotes(join(given.folder, name), copyOf(name)).catch(leave)) withNotes.push(name);
   const photos = given.names.length === 1 ? 'the photo' : 'the photos', notes = withNotes.length ? ` Notes inside ${listed(withNotes)}, such as the place, the date or a name, cannot be taken out and can go along.` : '';
-  await agreed(`${countNoun(given.names.length, 'photo')}. This goes to ${to}: your words, the names of the files${texts.length ? `, what stands in ${listed(texts)}` : ''}, small pictures and close-ups of ${photos} and of what is made, and what the program reads in the files and reports back. The place, date, names and camera that a photo file notes are taken out before, and no folder of this Mac is named.${notes} ${cost}`, asked, terminal, told).catch(leave);
+  await agreed(`${countNoun(given.names.length, 'photo')}. This goes to ${to}: your words, the names of the files${texts.length ? `, what stands in ${listed(texts)}` : ''}, small pictures and close-ups of ${photos} and of what is made, and what the program reads in the files and reports back. What a photo file notes of the place, the date, names and the camera is taken out before.${notes} ${namesPlace(asked.wish) ? 'Your words name a folder of this Mac; it goes as you wrote it.' : 'No folder of this Mac is named.'}${!relay && way === 'plan' ? ` ${COMMAND_ADDS}` : ''} ${cost}`, asked, terminal, told).catch(leave);
 
-  const release = await lockOut(out).catch(leave), late = AbortSignal.timeout(RUN_MS), at = (name: string): string => (given.names.includes(name) ? own(name) : join(given.folder, name)), began = Date.now();
+  const release = await lockOut(out).catch(leave), late = AbortSignal.timeout(RUN_MS), at = (name: string): string => (given.names.includes(name) ? copyOf(name) : join(given.folder, name)), began = Date.now();
   try {
     // A run that has just ended may have laid something there.
     const was = boundTo(out, from, { isNew: true })?.laid ?? [], folder = beginRecord(out, from, was);

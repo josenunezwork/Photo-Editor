@@ -13,11 +13,14 @@ Mac went along in errors. Results could write over a file that the person had sa
 **What still may not happen.**
 - The program of a wish gets a copy of each JPEG, PNG and WebP without what its file tells of a person: place, dates, names, camera and numbers, words, and the small preview. Only what is known to be of the picture is kept,
   so a kind of note that nobody thought of goes as well. Pixels are not touched. A file that cannot be cleaned, such as a TIFF or one that is badly broken, is named in the question.
-- No place of this Mac goes to a model. Every word passes one function on its way; of a path it leaves the name of the file, and the name of the Mac goes, too.
+- What the person typed, their files of words, and code that the model wrote go exactly as they are. Where the typed words name a folder of this Mac, the question says so.
+- All else passes one function on its way: what a program printed, and what this side says of it. It takes out the folders that a program can know and the whole name of the Mac, each only by its real path or name; what else
+  lies in the person's home begins with `~`. Folders of the system stay, for code has to name them.
 - On a plan the `claude` command adds words of its own. It sent along what the person's Claude had noted for the project it ran in, and the path of that folder. Now it runs in an empty folder of the system and without
-  those notes. What it still says by itself is the kind and version of the system.
+  those notes. What it still says by itself is the e-mail address of the account and the kind of system; no switch stops that, so the
+  question names both.
 - Nothing of the person's is written over or taken away, whichever way a result came about: both ways lay it out by the same code, each file only under a name that is free.
-- One run at a time writes to a folder. The second one ends before it changes or sends anything. The lock of a process that is gone counts for nothing.
+- One run at a time writes to a folder. The second one ends before it changes or sends anything. The lock of a process that is gone counts for nothing; that of another Mac on a shared folder holds for a day.
 - What a program writes cannot move the cursor, color or clear a terminal, or turn letters about.
 
 **What was weighed.** To take out only the kinds of notes that are known was left: cameras add new ones each year. To clean the photos for `--run`, too, was left: nothing is sent there, and a person's own program may want

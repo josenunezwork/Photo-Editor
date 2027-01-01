@@ -1,8 +1,8 @@
 /** `npm run ask -- python` with a program of one's own, in the real Python with stand-ins for all else. Skipped, or failing, as pydesk/pyDesk.test.ts is. */
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { homedir, hostname } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { homedir, hostname, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
 import { afterAll, describe, expect, it } from 'vitest';
@@ -13,10 +13,10 @@ import { deskGuide } from '../pydesk/deskGuide';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { carryOut } from './askCarry';
 import type { Asker } from './askAskers';
-import { lockOut } from './askHandOver';
+import { lockOut, openDesk } from './askHandOver';
 import type { Counts } from './askHands';
 import { standIn, stateOf, type StandIn } from './askHands.harness';
-import { forTerminal, rowText, withoutPlaces } from './askPlain';
+import { forTerminal } from './askPlain';
 import { PROGRAM_HEAD } from './askProgramGuide';
 import { askPython } from './askPython';
 import { askedIn, Sentence } from './askWords';
@@ -167,16 +167,16 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
   });
 
   it('sends nothing that the question before did not name', async () => {
-    const sent: string[] = [], questions: string[] = [], LOOKS = "import os, pathlib, platform\nfrom PIL import Image\nprint(os.getcwd(), dict(os.environ), list(pathlib.Path.cwd().parents), platform.node())\nprint(Image.open('../given/mug.jpg').getexif())\nopen(os.path.abspath('no.txt'))", /** What a crash printed goes along from the middle of a path on. */ CUT = "import sys\nprint('\\x1b[2K\\x1b]0;t\\x07red\\u202e')\nprint(sys.executable + 'y' * (1410 - len(sys.executable)) + '\\n' + sys.executable + 'z' * (97 - len(sys.executable)))\nmissing";
+    const TYPED = 'lay ~/Desktop/logo.png on the left/right side. Write: Mac & Cheese $5', sent: string[] = [], questions: string[] = [], LOOKS = "import glob, os, pathlib, platform\nfonts = glob.glob('/System/Library/Fonts/Supplemental/Georgia*.ttf')\nprint(fonts[:1])\nfrom PIL import Image\nprint(os.getcwd(), dict(os.environ), list(pathlib.Path.cwd().parents), platform.node())\nprint(Image.open('../given/mug.jpg').getexif())\nopen(os.path.abspath('no.txt'))", /** What a crash printed goes along from the middle of a path on. */ CUT = "import sys\nprint('\\x1b[2K\\x1b]0;t\\x07red\\u202e')\nprint(sys.executable + 'y' * (1410 - len(sys.executable)) + '\\n' + sys.executable + 'z' * (97 - len(sys.executable)))\nmissing";
     const { hands, here } = fresh({ askerFor: () => meanwhile(writes(LOOKS, CUT, `${OPEN}\n${SAVE}`), ({ words }) => { sent.push(words); }), terminal: { ask: (question) => { expect(sent).toEqual([]); questions.push(question); return Promise.resolve('y'); } } }), photo = join(here, 'photos/mug.jpg'), bytes = readFileSync(photo), tiff = Buffer.from('4d4d002a000000080001013b00020000000c0000001a00000000416e6e6120417274697374', 'hex');
     writeFileSync(photo, Buffer.concat([bytes.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, tiff.length + 8]), Buffer.from('Exif\0\0'), tiff, bytes.subarray(2)]));
     writeFileSync(join(here, 'photos/prices.csv'), 'mug\t12');
     rmSync(join(here, 'photos/jar.jpg'));
     writeFileSync(join(here, 'photos/scan.tif'), encodeTiff({ width: 20, height: 20, data: new Uint8ClampedArray(1600).fill(200) }));
-    await askPython({ ...WISH, given: 'photos', wish: `like ${join(here, 'photos/mug.jpg')}`, yes: false }, hands);
-    expect(questions).toEqual([expect.stringMatching(/^2 photos\. This goes to Claude: your words, the names of the files, what stands in prices\.csv, small pictures and close-ups .*reads in the files and reports back\..* Notes inside scan\.tif, .* can go along\./u)]);
+    await askPython({ ...WISH, given: 'photos', wish: TYPED, yes: false }, hands);
+    expect(questions).toEqual([expect.stringMatching(/^2 photos\. This goes to Claude: your words, the names of the files, what stands in prices\.csv, small pictures and close-ups .*reads in the files and reports back\..* Notes inside scan\.tif, .* can go along\. Your words name a folder of this Mac; it goes as you wrote it\./u)]);
     const all = sent.join('\n');
-    expect([all.includes('mug\t12'), all.includes('like mug.jpg'), /'HOME': 'work'/u.test(all), /No such file or directory: 'work\/no\.txt'/u.test(all), all.includes('red')]).toEqual([true, true, true, true, true]);
+    expect([all.includes('mug\t12'), sent.every((words) => words.includes(`The wish:\n${TYPED}`) || words.includes(`The wish: ${JSON.stringify(TYPED)}`)), all.includes(`\`\`\`python\n${LOOKS}\n\`\`\``), /'HOME': 'work'/u.test(all), /No such file or directory: 'work\/no\.txt'/u.test(all), all.includes('red')]).toEqual([true, true, true, true, true, true]);
     expect([here, realpathSync(here), basename(here), homedir(), hostname(), 'Anna', `${basename(homedir()).slice(-3)}/.cache`, '\u001b', '\u202e', '\u0007'].filter((one) => all.includes(one))).toEqual([]);
   });
 
@@ -206,17 +206,25 @@ it('takes over the lock of a process that is gone, also where its number belongs
   expect(readdirSync(locks)).toEqual([]);
 });
 
-it('shows nothing that moves in a terminal, and names no folder of this Mac', () => {
-  expect(forTerminal('\u001b[31mred\u001b[0m\u009b2J\tone\rtwo\r\nthree\u0007\u202e \u{1f469}\u200d\u{1f4bb}')).toBe('red one\ntwo\nthree \u{1f469}\u200d\u{1f4bb}');
-  expect(forTerminal('a'.repeat(9000)).length).toBeLessThan(4100);
-  const row = { name: 'a\u001b\u009b\u202e\n.png' };
-  expect([/[\p{Cc}\p{Cf}]/u.test(rowText(row)), JSON.parse(rowText(row))]).toEqual([false, row]);
-  const shop = '/Volumes/Anna B/My Shop/out.v2', hidden = (text: string): string => withoutPlaces(text, [shop, `${homedir()}/Shop`]);
-  for (const [text, left] of [
-    [`${shop}/.ask/python/work/a b.png`, '.ask/python/work/a b.png'], [`in ${shop}.`, 'in a folder.'], ["[PosixPath('/Volumes/Anna B/My Shop'), PosixPath('/Volumes/Anna B')]", "[PosixPath('a folder'), PosixPath('a folder')]"],
-    ['na B/My Shop/out.v2/x.png and more', 'x.png and more'], [`'${homedir()}/Other Shop/list of "all".csv'`, `'Other Shop/list of "all".csv'`.replace('Other Shop/', '')], ['/Volumes/some.body and /Volumes/some/My Files/b.png, ~/Old/c.png', 'a folder and b.png, c.png'],
-    ['file:///Volumes/some/My%20Mug.png', 'My Mug.png'], ['https://a.shop/home/x.png, 3/4 and 12/31/2026', 'https://a.shop/home/x.png, 3/4 and 12/31/2026'],
-  ] as const) expect([text, hidden(text)]).toEqual([text, left]);
+it('takes the lock of another Mac for held, until it is a day old', async () => {
+  const { here } = fresh(), out = join(here, 'out'), locks = join(out, '.ask/.batch-locks'), theirs = join(locks, `${spawnSync('/usr/bin/true').pid.toString()}-${randomUUID()}.0123456789ab`);
+  mkdirSync(locks, { recursive: true });
+  writeFileSync(theirs, '');
+  expect(await refused(lockOut(out))).toMatch(/^Another run is writing/u);
+  utimesSync(theirs, new Date(), new Date(Date.now() - 25 * 3_600_000));
+  await (await lockOut(out))();
+  expect(readdirSync(locks)).toEqual([]);
+});
+
+it('says what is wrong where the record cannot be written, and clears what runs left that were ended hard', async () => {
+  const { here } = fresh(), hidden = join(here, 'out/.ask');
+  mkdirSync(hidden, { recursive: true }); chmodSync(hidden, 0o500);
+  expect(await refused(lockOut(join(here, 'out'))).finally(() => { chmodSync(hidden, 0o700); })).toMatch(/nothing can be written there\. Name another folder after --out\./u);
+  const left = [spawnSync('/usr/bin/true').pid, process.pid].map((pid) => join(tmpdir(), `gimpshop-ask-python-${pid.toString()}-${randomUUID()}`));
+  for (const one of left) { mkdirSync(one); writeFileSync(join(one, 'mug.jpg'), 'a photo'); }
+  const desk = await openDesk();
+  expect([...left, desk].map((one) => existsSync(one))).toEqual([false, true, true]);
+  for (const one of [left[1]!, desk]) rmSync(one, { recursive: true });
 });
 
 it('takes a program of one’s own only with what goes with it', () => {

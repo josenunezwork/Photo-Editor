@@ -8,6 +8,9 @@ import { Sentence, type Paying } from './askWords';
 /** The most a run may cost: what it would take by itself, lowered by what the person typed. */
 export const ceilingOf = (mostUsd: number, { mostUsd: typed }: Pick<Paying, 'mostUsd'>): number => (typed === null ? mostUsd : Math.min(mostUsd, typed));
 
+/** On a plan: no switch of that command stops it. */
+export const COMMAND_ADDS = 'Claude’s own command adds the e-mail address of your account and the kind of system.';
+
 /** `said`: what goes to whom, and what it costs at most. Throws where nobody said yes: nothing may be built or sent before this returns. */
 export async function agreed(said: string, { mostUsd, yes }: Pick<Paying, 'mostUsd' | 'yes'>, terminal: Terminal | null, { say }: Told): Promise<void> {
   if (terminal === null) {
