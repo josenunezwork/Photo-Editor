@@ -22,7 +22,7 @@ function tellOfTakenPort(args) {
   const at = args.indexOf('--port'), port = at < 0 ? 48732 : Number(args[at + 1]);
   const look = connect(port, '127.0.0.1', () => {
     look.destroy();
-    process.stderr.write(`Port ${port} is in use. An engine that was just stopped may keep it for up to 2 minutes, while it waits for the price of a picture. Start this one again then.\n`);
+    process.stderr.write(`Port ${port} is in use, probably by another engine. If you have just stopped one, it may still wait up to 2 minutes for the price of a picture. Start again after that.\n`);
   }).on('error', () => {});
 }
 
