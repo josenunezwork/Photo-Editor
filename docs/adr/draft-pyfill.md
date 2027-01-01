@@ -1,0 +1,42 @@
+# ADR draft — A place on any ground is filled at the Python desk by the app's large fill model, with the photo's own grain
+
+Decided by the lane that built it, 31 December 2026, by rules that were written down before anything ran. It adds to [the desk's tools](draft-pytools.md).
+Off: nothing calls it yet, for `cg.clear` is being changed in another lane. That lane joins it at one place.
+
+**Why.** On boards, grass, cloth, brick or a pattern `cg.clear` fills a place softly, which shows at once. The question was whether a small way without a language model and without a paid call does better on a Mac.
+
+**What may now happen.**
+- `groundfill.filled(img, mask)` (`desktop/python/cg/groundfill.py`) gives the picture with the place of the mask, and four pixels around it, filled. The app's large fill model (Big LaMa, [ADR 2151](2151-draft-adr-u5-lamaapp-a-larger-fill-model-runs-on-the.md))
+  draws the place in views of 512 pixels; where a view had to be made smaller, the photo's own grain from beside the place is laid over it. A long thin place is walked along.
+- The model runs outside of the desk's lock. Python asks for each view by the tool `draw` (`desktop/scripts/askHarness/pyDeskDraw.ts`), which takes any `PlaceDrawer`. The locked Python gets no new right.
+- It gives None, and whoever called keeps today's filling, where this Mac has no such model, where it does not answer within 20 seconds, where what it drew does not even have the colors of its rim, where over 40 % of the photo is to
+  be filled, and on see-through ground.
+
+**What still may not happen.** No pixel farther than four from the mask changes. Nothing is fetched, sent or paid.
+
+**What was measured.** Fifteen photos with a place to fill: boards, grass, cloth, brick, tiles and plain walls, small and large places, ten of them with the true ground. Each way had one setting, chosen on 23 other pictures.
+Two judges who did not know the ways ranked them blind; the true ground lay among them unannounced and was first in 16 of 20 and never in the lower half. Error: light, grain, seam and lines against the truth, 0 is like the truth and 2 the most.
+
+| | better than today's filling, judge 1 and 2 | better than the app's own patch fill | first places of 30 | error |
+|---|---|---|---|---|
+| `cg.clear` today | | 1, 2 of 15 | 0 | 0.90 |
+| the app's own patch fill | 14, 13 of 15 | | 2 | 0.55 |
+| patches by PyPatchMatch 2.3.0rc5, no model | 15, 15 | 9, 9 | 3 | 0.47 |
+| **the large model with the photo's grain** | **15, 15** | **13, 15** | **15** | **0.27** |
+| the large model with detail from like places | 15, 15 | 13, 15 | 15 | 0.24 |
+
+Of two ways with as many first places the rule takes the cheaper one, and that is the grain. On four places that the model saw at full size the last two rows are one and the same picture, and count for both.
+The detail from like places got a second measure after its one named fault, a fine grid, was mended: on the eleven photos where the two differ 16 of 22 votes went to it, and with a third judge it had 7 of the 11 where the rule asked for 8.
+It did better on rough ground (boards, lawn, knit, rough brick) and worse on smooth ground (glazed brick, a pale wall, marbled tiles). That is a lead and no proof.
+
+With the model in the app's own hidden page a call took 0.1 s on a photo of 3 megapixels with a small place and 0.7 to 1.0 s at 12 megapixels with a large one, the first call 0.6 s more; the locked Python held at most 1.0 GB.
+
+**What was decided on the way.**
+- PyPatchMatch is not taken into the desk: without a model it loses joints and the light in large places.
+- The published Core ML build of the model (half precision) is right on the graphics chip, within 0.9 of 255 on average. On the Neural Engine it drew nonsense on two of three pictures, and its larger form, 1024 pixels, was off by 3 to 10 and once gave no numbers.
+  So it is not used, and a picture that does not fit its rim counts as no answer.
+
+**Known and left open.**
+- The shadow or the mirror image that lies outside of the mask stays, and the model carries it on into the place.
+- A long place over moss and weeds stays visible as a dark, grainy band. In a large place the finest pattern (stitches, single boards far enlarged) is soft when looked at in full size.
+- Fifteen photos, one to three of each kind. Sand, water, print, shelves, people behind the thing, and places over 13 % of the photo were not tried.

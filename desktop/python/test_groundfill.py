@@ -1,0 +1,130 @@
+"""The place of a thing on drawn boards, filled as they go on. The network is played: what it draws has the boards, the joints and the light, and little grain, as with the real one. Run: desktop/python/test.sh"""
+import unittest
+from unittest import mock
+
+import cv2
+import numpy as np
+
+from cg import groundfill
+from cg.groundfill import SEES, filled, grown
+
+JOINTS = range(50, 720, 130)
+
+
+def boards(high=720, wide=1100):
+    """Lying boards with dark joints, each of its own tone, with grain along them and light that changes across."""
+    dice = np.random.default_rng(2)
+    grain = cv2.GaussianBlur(dice.normal(0, 1, (high, wide)).astype(np.float32), (0, 0), sigmaX=7, sigmaY=0.8)
+    tone = np.repeat(dice.uniform(110, 170, high // 130 + 2), 130)[130 - JOINTS[0]:][:high]
+    photo = (tone[:, None] + grain / grain.std() * 9) * np.linspace(0.85, 1.1, wide)[None]
+    for y in JOINTS:
+        photo[y:y + 5] *= 0.35
+    return np.dstack([np.clip(photo * by, 0, 255) for by in (1.1, 0.95, 0.75)] + [np.full((high, wide), 255)]).astype(np.uint8)
+
+
+def spot(shape, middle=(360, 550), radii=(190, 300)):
+    place = np.zeros(shape[:2], np.uint8)
+    cv2.ellipse(place, middle[::-1], radii[::-1], 0, 0, 360, 1, -1)
+    return place.astype(np.float32)
+
+
+def boards_go_on(view, hole):
+    """What such a network draws: every board and joint in its tone, and the light across them, as the ground around the place tells them; and some grain, a third as strong as the boards have it."""
+    known = (~hole).astype(np.float32)[..., None]
+    light = np.ones((1, SEES, 3), np.float32)
+    for _ in range(4):
+        tone = (view * known).sum(1, keepdims=True) / np.maximum((light * known).sum(1, keepdims=True), 1e-3)
+        light = (view * known).sum(0, keepdims=True) / np.maximum((tone * known).sum(0, keepdims=True), 1e-3)
+    calm = np.median(np.stack([np.roll(tone, by, 0) for by in range(-6, 7)]), 0)
+    tone = np.where(np.abs(tone - calm) < 0.2 * calm, calm, tone)
+    grain = cv2.GaussianBlur(np.random.default_rng(5).normal(0, 1, (SEES, SEES, 1)).astype(np.float32), (0, 0), sigmaX=3, sigmaY=0.6)
+    made = tone * cv2.GaussianBlur(light, (0, 0), sigmaX=30, sigmaY=0.01) + 3 * (grain / grain.std())[..., None]
+    return np.where(hole[..., None], made, view).astype(np.float32)
+
+
+def grain_in(photo, where):
+    light = photo[..., :3].astype(np.float32).mean(2)
+    return float(np.abs(light - cv2.GaussianBlur(light, (0, 0), 2))[where].mean())
+
+
+class GroundFill(unittest.TestCase):
+    def setUp(self):
+        self.photo = boards()
+        self.place = spot(self.photo.shape) > 0
+        self.hidden = self.photo.copy()
+        self.hidden[self.place, :3] = (250, 0, 250)
+
+    def test_boards_go_on_with_their_joints_and_their_own_grain(self):
+        made = grown(self.hidden[..., :3], self.place, boards_go_on)
+        self.assertTrue((made[~self.place] == self.hidden[..., :3][~self.place]).all())
+        inner = cv2.erode(self.place.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0
+        boards_, joints = np.zeros_like(inner), np.zeros_like(inner)
+        for y in JOINTS:
+            joints[y + 1:y + 4] = inner[y + 1:y + 4]
+            boards_[y + 20:y + 110] = inner[y + 20:y + 110]
+        off = np.abs(made.astype(int) - self.photo[..., :3]).mean(2)
+        self.assertLess(off[joints].mean(), 25)
+        self.assertLess(off[boards_].mean(), 20)
+        slow = [cv2.GaussianBlur(one[..., :3].astype(np.float32), (0, 0), 12) for one in (made, self.photo)]
+        self.assertLess(np.abs(slow[0] - slow[1])[inner].mean(), 5)
+        # Grain as strong as in the boards beside, where the network's own picture has hardly any.
+        bare, _ = groundfill.drawn(self.hidden[..., :3], self.place, boards_go_on)
+        its, own, drawn = grain_in(made, boards_), grain_in(self.photo, boards_), grain_in(bare, boards_)
+        self.assertLess(drawn, 0.5 * own)
+        self.assertGreater(its, 0.75 * own)
+        self.assertLess(its, 1.3 * own)
+
+    def test_a_small_place_is_what_the_network_draws_and_a_long_one_is_walked_along(self):
+        small = spot(self.photo.shape, (300, 500), (60, 80)) > 0
+        made = grown(self.hidden[..., :3], small, boards_go_on)
+        self.assertTrue((made[~small] == self.hidden[..., :3][~small]).all())
+        cable, views = np.zeros(self.photo.shape[:2], np.uint8), []
+        cv2.line(cable, (0, 350), (1099, 420), 1, 14)
+        cable = cable > 0
+
+        def counted(view, hole):
+            self.assertEqual((view.shape, hole.shape), ((SEES, SEES, 3), (SEES, SEES)))
+            self.assertTrue(hole.any())
+            views.append(1)
+            return boards_go_on(view, hole)
+        loud = self.photo[..., :3].copy()
+        loud[cable] = (250, 0, 250)
+        made = grown(loud, cable, counted)
+        self.assertGreater(len(views), 2)
+        self.assertFalse((made == (250, 0, 250)).all(2).any())
+        self.assertTrue((made[~cable] == loud[~cable]).all())
+
+    def test_it_says_when_nothing_came_of_it(self):
+        img, mask = self.hidden, self.place.astype(np.float32)
+
+        def app(answer):
+            return mock.patch.object(groundfill, 'asked', answer)
+
+        def draws(tool, args, pictures):
+            self.assertEqual((tool, args), ('draw', {}))
+            view, = pictures
+            self.assertEqual(view.shape, (SEES, SEES, 4))
+            made = np.clip(boards_go_on(view[..., :3], view[..., 3] == 0), 0, 255).astype(np.uint8)
+            return {'why': None}, [np.dstack([made, np.full((SEES, SEES), 255, np.uint8)]).tobytes()]
+        with app(draws):
+            made = filled(img, mask)
+            self.assertEqual(made.shape, img.shape)
+            # Nothing changes farther than four pixels from the mask.
+            near = cv2.dilate(mask.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+            self.assertTrue((made[~near] == img[~near]).all())
+            self.assertFalse((made[..., :3] == (250, 0, 250)).all(2).any())
+            self.assertIsNone(filled(img, np.zeros_like(mask)))
+            self.assertIsNone(filled(img, np.ones_like(mask)))
+            clear = img.copy()
+            clear[:200, :, 3] = 0
+            self.assertIsNone(filled(clear, mask))
+        with app(lambda *_: ({'why': 'This Mac has no such network.'}, [])):
+            self.assertIsNone(filled(img, mask))
+        with app(lambda *_: ({'why': None}, [np.full((SEES, SEES, 4), (255, 0, 255, 255), np.uint8).tobytes()])):
+            self.assertIsNone(filled(img, mask))
+        with app(mock.Mock(side_effect=RuntimeError('cg.draw did not work: There is no such tool.'))):
+            self.assertIsNone(filled(img, mask))
+
+
+if __name__ == '__main__':
+    unittest.main()
