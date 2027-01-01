@@ -115,6 +115,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect(asked.filter(({ about }) => about === 'crash')).toHaveLength(1);
     const [told] = words('crash');
     expect(told).toContain("name 'missing' is not defined");
+    expect(told).not.toContain('gone from memory');
     expect(told).toContain("print('ran three')");
     expect(told).not.toMatch(/print\('ran (?:one|two)'\)/u);
     // What the crashed stage had changed in place is as it was before it.
@@ -192,6 +193,11 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     const { asked, end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth, _, signal) => (nth <= 2 ? found(2) : never(signal)), redo: (nth) => block(TWO.replace('= 90', `= ${nth}`)), compare: () => '{"place": 1, "whole": 1}' }, { redoFor: 'look' });
     expect([end.end, end.doubts, record.redos.map(({ isKept }) => isKept), asked.filter(({ about }) => about === 'look').length]).toEqual(['in doubt', ['The red is pale.'], [false], 4]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
+  });
+
+  it('says after a crash which names are gone, and none that an earlier stage left', async () => {
+    const { words } = await go({ program: () => block(`${ONE}\n${TWO}\nedge, rim = 4, 5\nfor row in red: inner = row\nmissing`), crash: () => block([TWO, THREE].join('\n')), look: () => fine });
+    expect(words('crash')[0]).toContain('set again what you use of it: red, edge, rim.');
   });
 
   it('runs a program without stage lines as a whole, and has all of it written again after a crash', async () => {

@@ -1,5 +1,6 @@
 """Ready-made lettering: words that find their size, place, color and contrast on a photo by themselves."""
 import re
+from numbers import Real
 
 import numpy as np
 
@@ -19,6 +20,7 @@ WHERE = re.compile(r'(top|bottom|middle)( (left|right))?|left|right')
 ONLY = {'shape': ('badge',), 'was': ('price', 'tag'), 'big': ('title', 'price'), 'size': ('strip',)}
 """What goes with some kinds alone."""
 MOST_KEPT = 12
+OWN_SIZE = 'For letters of a height of your own set them and lay them: words = cg.text("Fresh today", 64, color="#3a2a22", bold=True), then cg.lay(words, img, at=(x, y)).'
 
 
 class Written(Made):
@@ -46,6 +48,8 @@ def _near(at, size):
     side, by = next(iter(at.items())) if isinstance(at, dict) and len(at) == 1 else ('on', at)
     if isinstance(at, str) or side not in SIDES:
         raise WrongCall(f'at is a word such as "top right", "bottom" or "middle", a place (x0, y0, x1, y1), or {{"under": thing}}, also "above" and "beside"; not {at!r}.')
+    if side == 'on' and isinstance(by, (list, tuple)) and len(by) == 2 and all(isinstance(one, Real) for one in by):
+        raise WrongCall(f'at={tuple(by)} is one corner, and the words need a place to stand in: at=(x0, y0, x1, y1). {OWN_SIZE}')
     box = place(by, size, 'at') if is_place(by) else box_of(held(by, size, 'at'))
     if box is None:
         raise WrongCall('at names a thing whose mask is empty.')
@@ -72,7 +76,7 @@ def write_on(img, words, keep=None, kind='title', at=None, color=None, was=None,
         raise WrongCall(f'kind is one of {", ".join(KINDS)}, shape "round" or "label", look "modern" or "classic".')
     for name, given in (('shape', shape), ('was', was), ('big', big or None), ('size', size)):
         if given is not None and kind not in ONLY[name]:
-            raise WrongCall(f'{name} goes with {" or ".join(ONLY[name])}, not with {kind}.')
+            raise WrongCall(f'{name} goes with {" or ".join(ONLY[name])}, not with {kind}.{f" A {kind} finds its own size: leave size out. {OWN_SIZE}" if name == "size" else ""}')
     at, thing = _near(at, (height, width))
     if keep is None and before is None and not isinstance(at, dict):
         raise WrongCall('keep is needed: the mask of what the words may not lie on, as cg.cutout gives it, or [] where img is only ground.')

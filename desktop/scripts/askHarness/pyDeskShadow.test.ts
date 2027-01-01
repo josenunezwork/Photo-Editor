@@ -49,6 +49,17 @@ describe.runIf(canTestDesk())('cg.shadow', () => {
   });
   afterAll(async () => { await desk.close(); rmSync(at, { recursive: true, force: true }); });
 
+  it('takes a cut-out of another size than the page it is to stand on, and where that could mean two things says the call that works', async () => {
+    const said = await facts<{ same: number; why: string[] }>(`
+ground, why = page(500, 700), []
+for call in (lambda: cg.shadow(bowl, cg.lay(thing, np.zeros((500, 700, 4), np.uint8), at=(200, 150)), ground=ground, at=(200, 150)), lambda: cg.shadow(page(300, 300), thing, ground=ground, at=(200, 150)), lambda: cg.shadow(bowl, thing, at=(200, 150))):
+    try: call()
+    except cg.WrongCall as error: why.append(str(error))
+say(same=off(cg.shadow(ground, thing, ground=ground, at=(200, 150), scale=0.8), cg.shadow(thing, ground=ground, at=(200, 150), scale=0.8)).max(), why=why)`);
+    expect(said.same).toBe(0);
+    expect(said.why).toEqual([expect.stringContaining('cg.shadow(small, ground=ground)'), expect.stringContaining('cg.shadow(cut, ground=ground, at=(x, y), scale=0.5)'), expect.stringContaining('layer = cg.shadow(img, mask=cut)')]);
+  });
+
   it('stands a thing on a new ground where cg.lay lays it, with a shadow that falls away from the light in its photo', async () => {
     const said = await facts<{ of: number[]; mirrored: number[]; thing: number; why: string[]; ok: boolean[]; shape: number[] }>(`
 wide, high = thing.box[2] - thing.box[0], thing.box[3] - thing.box[1]

@@ -61,6 +61,16 @@ describe.runIf(canTestDesk())('the tools behind cg', () => {
   });
   afterAll(async () => { await desk.close(); rmSync(at, { recursive: true, force: true }); });
 
+  it('takes a mask with a box that goes round all of it, and asks which is meant where the box cuts it', async () => {
+    const said = await facts<{ same: boolean; why: string; within: number[] }>(`
+cut = cg.cutout(bowl, mask=thing); x0, y0, x1, y1 = cut.box; half = (x0, y0, (x0 + x1) // 2, y1)
+try: cg.cutout(bowl, mask=thing, box=half)
+except cg.WrongCall as error: why = str(error).split('\\n')[0]
+mask = thing; exec(why.split('alone: ')[1].replace('cg.cutout(img', 'made = cg.cutout(bowl').rstrip('.'))
+say(same=np.array_equal(cg.cutout(bowl, mask=thing, box=cut.box), cut), why=why, within=[int(half[2]) - made.box[2], made.box[0] - int(x0)])`);
+    expect(said).toEqual({ same: true, why: expect.stringContaining('leave the box out: cg.cutout(img, mask=mask)') as string, within: [0, 0] });
+  });
+
   it('recolors a part: near the color, with its light, and nothing outside the mask', async () => {
     const said = await facts<{ was: number; now: number; light: number; outside: number; glow: number }>(`
 made, goal = cg.recolor(bowl, thing, '#2f6fb0'), lab(np.full((1, 1, 3), (0x2f, 0x6f, 0xb0), np.uint8))[0, 0, 1:]

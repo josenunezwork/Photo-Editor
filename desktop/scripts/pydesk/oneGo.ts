@@ -12,7 +12,7 @@ import { deskGuide } from './deskGuide';
 import { MOST_LOOKS, MOST_MEND_QUESTIONS, PROGRAM_MS, type MendQuestions } from './deskLimits';
 import type { DeskTools } from './deskToolsPort';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
-import { changedBy, isNamedStage, namesUsedLater, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
+import { changedBy, isNamedStage, namesSetIn, namesUsedLater, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
 import { noFile } from './forPerson';
 import { openPyDesk, type CellResult } from './pyDesk';
 import { openResultEye, type AskModel, type Finding, type Judged, type MadeResult, type Measured, type Question, type Said } from './resultEye';
@@ -128,6 +128,11 @@ const endOf = ({ files, note, ownDoubts }: Made, { findings, notSeen, unseen }: 
   return { end: doubts.length ? 'in doubt' : 'done', files, note, doubts, question: null };
 };
 export const placeSaid = ({ at, picture }: Finding, many: number): string => `${at ? `at (${at.join(', ')}) of the result` : 'in all of the result'}${many > 1 ? `, picture ${picture + 1}` : ''}`;
+/** What a crash took with it: a writer who mends only the line that stopped otherwise goes on with names that are not there. */
+function goneSaid(code: string, before: StageLeft['names']): string {
+  const there = new Set(before.map(([name]) => name)), gone = namesSetIn(code).filter((name) => !there.has(name));
+  return gone.length ? `\nIt is as if this code had never run. What it had set is gone from memory, so set again what you use of it: ${gone.join(', ')}.\n` : '';
+}
 /** All that a writer needs for one stage, and the code of no other. */
 function oneStageSaid(wish: string, program: readonly ProgramStage[], at: number, before: StageLeft['names']): string {
   const later = namesUsedLater(program, at);
@@ -227,7 +232,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
         while (!mended) {
           if (used.crash >= mendQuestions.crash) { record.program = program; throw new Refused(`The program did not run to its end. ${errorLine(trouble)}`); }
           onStep(`Stage ${at + 1} stopped and is written again`);
-          mended = await writeAgain('crash', [...(isNamedStage(stage) ? [] : first), `${oneStageSaid(wish, program, at, names)}\n\n${printed}It stopped:\n${trouble}\n`], program, stage, names);
+          mended = await writeAgain('crash', [...(isNamedStage(stage) ? [] : first), `${oneStageSaid(wish, program, at, names)}\n\n${printed}It stopped:\n${trouble}\n${goneSaid(stage.code, names)}`], program, stage, names);
         }
         program = program.with(at, mended);
         continue;
