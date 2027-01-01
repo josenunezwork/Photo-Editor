@@ -297,8 +297,8 @@ it('begins the last look while a cut that is measured as good is still being loo
 });
 
 it('a program that only lays a cut on a plain ground sets it anew, and no look takes that for a change nobody asked for; one that goes on with the ground finds it where it was', async () => {
-  const end = async (program: string): Promise<RoadEnd & { readonly asked: readonly ModelAsk[] }> => { const { asked, mine } = job({ writes: [js(program), js(program)] }); return { ...await takeRoad({ ...mine, wish: 'The jar on a plain ground', files: ['a.jpg'], run: (text, tools) => run(text, tools, undefined, undefined, undefined, undefined, undefined, undefined, { light: true }) }), asked }; };
-  const set = await end(LAID), on = await end(LAID.replace('savePicture(newGround(photo, jar,', 'const doc = newFile({width: 80, height: 60}); doc.add(newGround(photo, jar,').replace("), 'white.png')", "), {name: 'Ground'}); savePicture(doc.draw(), 'white.png')"));
+  const end = async (program: string): Promise<RoadEnd & { readonly asked: readonly ModelAsk[] }> => { const { asked, mine } = job({ writes: [js(program), js(program)] }); return { ...await takeRoad({ ...mine, wish: 'The jar on a plain ground', files: ['a.jpg'], run: (text, tools) => run(text, tools, undefined, undefined, undefined, undefined, undefined, undefined, true) }), asked }; }, OPEN = LAID.replace("'#ffffff')", "'#ffffff', {open: true})");
+  const set = await end(OPEN), on = await end(OPEN.replace('savePicture(newGround(photo, jar,', 'const doc = newFile({width: 80, height: 60}); doc.add(newGround(photo, jar,').replace("), 'white.png')", "), {name: 'Ground'}); savePicture(doc.draw(), 'white.png')"));
   const anewIn = ({ outcome: { results: [one] } }: RoadEnd): number | undefined => (one as { laid?: readonly { anew?: { larger: number } }[] }).laid?.[0]?.anew?.larger;
   expect([anewIn(set), set.looks.flatMap(({ doubts }) => doubts ?? []), set.asked.some(({ words }) => words.includes('the app itself set the thing anew')), anewIn(on)]).toEqual([1.6, [], true, undefined]);
 });

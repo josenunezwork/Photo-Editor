@@ -606,11 +606,11 @@ it('writes a wish as a line: the card names the second picture with the numbers,
   expect(fake.folders[0]).toEqual(['a.jpg', `${KEPT}found1.json`, `${KEPT}found1.png`]);
 });
 it('sets a thing anew on a plain ground where the wish leaves that open, tells it in one line, and the next words have the old size back', async () => {
-  const line = "found[1].ground('#ffffff')", lines = (): string => of('did').at(-1)!.lines.join(' ');
+  const line = "found[1].ground('#ffffff', {open: true})", lines = (): string => of('did').at(-1)!.lines.join(' ');
   Object.assign(fake, { inLines: true, cut: oneThing, says: [line, line, line] });
   await begun([file('a.jpg')], true, 'Our mug on a plain white ground');
   await until('done');
-  expect([fake.left, lines()]).toEqual([[{ light: true }], expect.stringContaining('larger and in the middle')]);
+  expect([fake.left, lines()]).toEqual([[true], expect.stringContaining('larger and in the middle')]);
   work!.still('keep its size and place', 0);
   await until('done', 2);
   expect([fake.left.at(-1), lines().includes('in the middle')]).toEqual([null, false]);
@@ -619,6 +619,20 @@ it('sets a thing anew on a plain ground where the wish leaves that open, tells i
   await begun([file('a.jpg'), file('b.jpg')], true, 'Our mug on a plain white ground');
   await until('done', 3);
   expect(fake.left.filter(Boolean)).toEqual([]);
+});
+it('at the desk, too: asked for its old size it is made from the photo once more, and any other word goes on from what stands', async () => {
+  const again = async (next: string): Promise<readonly unknown[]> => {
+    const run = (step: string): string => `{"tool": "run", "look": [{"of": "result"}]}\n\`\`\`js\nreturn ${step};\n\`\`\``, done = '{"tool": "finish", "pictures": [{"kept": "result", "as": "a.jpg"}], "say": "Done."}', says = [run("found[1].ground('#ffffff', {open: true})"), done, run('photo.light(-0.2)'), done], asked: ModelAsk[] = [];
+    Object.assign(fake, { inLines: true, left: [], cut: oneThing, can: { ask: true, paint: false, say: '', asks: 3 }, desk: (one: ModelAsk) => { asked.push(one); return Promise.resolve({ usd: 0, ms: 1, text: one.words.startsWith('## What is asked') ? says.shift() ?? done : '{"asked": [{"see": "x", "ok": true}], "faults": []}' }); } });
+    events.length = 0;
+    await begun(null, true, 'The plant on a plain white ground');
+    await until('done');
+    const first = of('did').at(-1)!.lines.join(' ').includes('larger and in the middle'), before = asked.length;
+    work!.still(next, 0);
+    await until('done', 2);
+    return [first, asked.slice(before).find(({ words }) => words.startsWith('## What is asked'))!.words.includes('The plant on a plain white ground\n')];
+  };
+  expect([await again('keep its size and place'), await again('a bit darker')]).toEqual([[true, true], [true, false]]);
 });
 it('speaks one front from the first look to the last: guide, looks, box and what stands ready change together, and today it is 3', async () => {
   const { ASK_FRONT } = await vi.importActual<typeof import('@/lib/automation/program/askFront')>('@/lib/automation/program/askFront');

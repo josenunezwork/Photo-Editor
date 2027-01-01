@@ -924,7 +924,6 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/kit/maskPixels.ts',
     'src/lib/automation/programBox/kit/newGround.ts',
     'src/lib/automation/programBox/kit/setAnew.ts',
-    'src/lib/automation/programBox/kit/cleanLight.ts',
     'src/lib/automation/programBox/kit/fiberRim.ts',
     'src/lib/automation/programBox/kit/looseRim.ts',
     'src/lib/automation/programBox/kit/ownShadow.ts',

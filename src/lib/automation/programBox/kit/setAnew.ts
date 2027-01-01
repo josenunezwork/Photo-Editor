@@ -1,21 +1,17 @@
-/** Things on a plain new ground, set as a product photographer would: large, in the middle, in clean light. Only where the wish left that open (askRoad/leftOpen.ts). */
-import type { BoxStart } from '@/lib/automation/programBox/programBox';
-
-import { lightOn, relit } from './cleanLight';
+/** Things on a plain new ground, set as a product photographer would: large and in the middle. Only where the wish and its program both leave that open. */
 import type { Box, Picture } from './pictures';
 import { MOST_ENLARGED, seenBox, stand, type Named } from './setting';
 import { markAnew } from './whole';
 
 /** A thing fills so much of the side that it needs more of, a tall one a little less, for its shadow. It never grows past what stays sharp, and the picture keeps its size. */
 const WIDE = 0.8, HIGH = 0.76;
-/** One that filled more than that, and no more than this, keeps its size: it only comes to the middle. */
+/** One that fills more than that is large enough and only comes to the middle; past this it has no room to move, and none is made smaller for it. */
 const MOST = 0.87;
 /** So much of its width, at the most, the body moves toward the middle, away from a handle to one side that weighs little. */
 const ASIDE = 0.06, /** Of the height of the picture: below them lies their shadow. */ MIDDLE = 0.505;
-/** Of 255: a rim of the photo that is so even is a plain ground already. A thing that fills so much of it, and lies so near its middle, is set well. */
-const EVEN = 18, FILLS = [0.55, 0.88] as const, NEAR = 0.05;
+/** Of 255: a rim of the photo that is so even is a plain ground already. There a thing that is so near the middle both ways was set before, by a hand or by this; across alone it is enough where it fills so much. */
+const EVEN = 18, NEAR = 0.05, FILLS = 0.55;
 
-/** Whether the ground was plain before, so that only its color changes. */
 function isPlain({ data, height, width }: Picture): boolean {
   const deep = Math.max(2, Math.round(Math.min(width, height) * 0.03)), step = Math.max(1, Math.round((width + height) / 700)), ring: number[][] = [];
   for (let y = 0; y < height; y += step) for (let x = 0; x < width; x += step) if (x < deep || y < deep || x >= width - deep || y >= height - deep) { const at = (y * width + x) * 4; ring.push([data[at]!, data[at + 1]!, data[at + 2]!]); }
@@ -30,15 +26,14 @@ function middleOf(things: readonly Named[]): number {
 }
 
 /** `things` lie in `photo`, whose corner is 0, 0. All of them grow by one number, so they stay as large to each other as they were. Null: they stay just where and as large as they are. */
-export function setAnew(photo: Picture, things: readonly Named[], { light }: NonNullable<BoxStart['leftOpen']>): readonly Named[] | null {
+export function setAnew(photo: Picture, things: readonly Named[]): readonly Named[] | null {
   // Where the photo cuts one off it can only stay at that edge.
   if (!things.length || things.some((one) => one.cutOff?.length)) return null;
   const { height, width } = photo, seen = things.map((one): Box => { const box = seenBox(one); return { left: one.left + box.left, top: one.top + box.top, right: one.left + box.right, bottom: one.top + box.bottom }; });
-  const left = Math.min(...seen.map((one) => one.left)), top = Math.min(...seen.map((one) => one.top)), right = Math.max(...seen.map((one) => one.right)), bottom = Math.max(...seen.map((one) => one.bottom)), wide = right - left, high = bottom - top, middle = (left + right) / 2, filled = Math.max(wide / width, high / height);
-  if (filled >= FILLS[0] && filled <= FILLS[1] && Math.abs(middle / width - 0.5) < NEAR && isPlain(photo)) return null;
-  const fits = Math.min(WIDE * width / wide, HIGH * height / high), wants = fits < 1 ? Math.min(1, MOST / filled) : fits, by = Math.min(MOST_ENLARGED, wants);
-  const aside = Math.max(-ASIDE, Math.min(ASIDE, (middleOf(things) - middle) / wide * 0.6)) * wide, x = width / 2 - (middle + aside) * by, y = height * MIDDLE - (top + bottom) / 2 * by;
-  const its = light ? lightOn(photo, things.reduce((most, one) => (one.width * one.height > most.width * most.height ? one : most))) : null;
-  const anew = { larger: by, brighter: its?.lift ?? 1, moved: Math.hypot((middle * by + x - middle) / width, MIDDLE - (top + bottom) / 2 / height) };
-  return things.map((one, n) => { const own = seen[n]!; return markAnew(stand(its ? relit(one, its) : one, { centerX: (own.left + own.right) / 2 * by + x, foot: own.bottom * by + y, height: (own.bottom - own.top) * by }), anew); });
+  const left = Math.min(...seen.map((one) => one.left)), top = Math.min(...seen.map((one) => one.top)), right = Math.max(...seen.map((one) => one.right)), bottom = Math.max(...seen.map((one) => one.bottom)), wide = right - left, high = bottom - top, across = (left + right) / 2, down = (top + bottom) / 2, filled = Math.max(wide / width, high / height);
+  if (filled > MOST || (Math.abs(across / width - 0.5) < NEAR && (filled >= FILLS || Math.abs(down / height - MIDDLE) < NEAR) && isPlain(photo))) return null;
+  const by = Math.min(MOST_ENLARGED, Math.max(1, Math.min(WIDE * width / wide, HIGH * height / high)));
+  const aside = Math.max(-ASIDE, Math.min(ASIDE, (middleOf(things) - across) / wide * 0.6)) * wide, x = width / 2 - (across + aside) * by, y = height * MIDDLE - down * by;
+  const anew = { larger: by, moved: Math.hypot((across * by + x - across) / width, MIDDLE - down / height) };
+  return things.map((one, n) => { const own = seen[n]!; return markAnew(stand(one, { centerX: (own.left + own.right) / 2 * by + x, foot: own.bottom * by + y, height: (own.bottom - own.top) * by }), anew); });
 }

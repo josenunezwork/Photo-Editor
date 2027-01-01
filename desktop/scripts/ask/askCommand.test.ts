@@ -153,7 +153,16 @@ it('a wish in front 4: the price first, then the guide, the size and the box of 
   for (const front of [3, 4] as const) expect(await askWish({ ...WISH, front }, answering('y'))).toEqual({ good: 1, check: 0, left: 0 });
   const written = asks.filter((one) => one.for === 'steer');
   expect(written.map(({ page, pictures }) => [page, pictures[0]!.width])).toEqual(([3, 4] as const).map((front) => [chainPage(kitPage(), front), seenEdge(front)]));
-  expect([asked.starts.slice(0, 1), asked.starts.slice(-1), runOf(here, WISH.out).asked.front]).toEqual([[{ front: 3, leftOpen: { light: false } }], [{ front: 4, desk: false, leftOpen: { light: false } }], 4]);
+  expect([asked.starts.slice(0, 1), asked.starts.slice(-1), runOf(here, WISH.out).asked.front]).toEqual([[{ front: 3 }], [{ front: 4, desk: false }], 4]);
+});
+
+it('leaves size and place open for one photo that was named by itself alone: not where it joins a folder that is done, and not where a recipe is to come of it', async () => {
+  const wish = 'Put it on a plain white background.', told = async (more: Partial<typeof WISH>, photos = 1): Promise<unknown[]> => { const { asked, hands } = fresh({ photos, joined: { keepAs: () => Promise.resolve(() => Promise.resolve()) } }); await askWish({ ...WISH, wish, yes: true, mostUsd: 1, ...more } as never, hands); return asked.starts.map(({ leftOpen }) => leftOpen ?? null); };
+  expect(new Set(await told({}))).toEqual(new Set([true]));
+  expect(new Set(await told({ wish: 'a touch brighter' }))).toEqual(new Set([null]));
+  expect(new Set(await told({ keepAs: 'white' } as never))).toEqual(new Set([null]));
+  // A folder stays a set when there is one photo in it, or one that is new.
+  for (const photos of [1, 2]) expect(new Set(await told({ given: 'photos', out: 'out/set' }, photos))).toEqual(new Set([null]));
 });
 
 it('a shape in a kept recipe of front 4 is counted on the usual photo of the folder, also for one that is made later', async () => {

@@ -27,7 +27,7 @@ import { edgeOnce } from '@/lib/automation/askRoad/edgeOnce';
 import { goingOn, newMemory, printOf, type Memory, type PassPlan, type Paying, type Step } from '@/lib/automation/askRoad/passes';
 import { finishedIn, MOST_LOOKED_AT } from '@/lib/automation/askRoad/finishedIn';
 import { askInLanes, eyesOf, seenAgain, takeRoad, type RoadEnd, type RoadJob } from '@/lib/automation/askRoad/road';
-import { asksToKeep, leftOpen, setAnewSaid } from '@/lib/automation/askRoad/leftOpen';
+import { asksForItsOldPlace, leavesPlaceOpen, setAnewSaid } from '@/lib/automation/askRoad/leftOpen';
 import { withoutLettering } from '@/lib/automation/askRoad/lettering';
 import { tracedByHand } from '@/lib/automation/askRoad/tracedByHand';
 import { stepsIn } from '@/lib/automation/askRoad/whatStands';
@@ -306,7 +306,7 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
   const names = flat === null ? files!.map(({ name }) => name) : [flat, ...(beside ? [beside.name] : [])], own = flat === null ? null : await desk.photo(flat), isPlan = by !== undefined, ports = await photoPorts(canPaint, by, asks, eyes), memory = desk.memory ? goingOn(desk.memory) : newMemory();
   warmCutter(signal);
   /** The person's own words alone: what is told around them for the eyes speaks of light and size, too. */
-  const isOne = names.length === 1 && isPicture(names[0]!) && !isMarked, ground = isOne ? leftOpen([task.words, ...(task.answers ?? []).map(({ said }) => said)].join('\n')) : null, runs: typeof runsIt = (text, tools, kept, front) => runsIt(text, tools, kept, front, ground ?? undefined);
+  const isOpen = names.length === 1 && isPicture(names[0]!) && !isMarked && leavesPlaceOpen([task.words, ...(task.answers ?? []).map(({ said }) => said)].join('\n')), runs: typeof runsIt = (text, tools, kept, front) => runsIt(text, tools, kept, front, isOpen || undefined);
   const lists = await listsIn(files ?? []), before = new Set(memory.steps.values());
   if (flat !== null && !own) throw new ProgramBoxError('input');
   /** The steps of the photo tools that a result was made with. */
@@ -430,8 +430,8 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
   const short = (agree: RoadJob['agree'] = job.agree, watched: (one: RoadJob['cutOut']) => RoadJob['cutOut'] = (one) => one): Promise<RoadEnd> => takeRoad({ ...job, agree, cutOut: watched(job.cutOut) });
   // Beside a mark nothing may change, and at the desk nobody is told where it lies. And an engine that is off is first offered for what the short way needs it for.
   /** Whatever ends it there, the wish still has its usual way, from the photo as it is. */
-  // A thing that was set anew and is to be as it was: the draft holds it large and bright, so it is made from the photo once more.
-  const was = goesOn && !goesOn.isKept ? leftOpen(goesOn.stay.done.map(({ words }) => words).join('\n')) : null, wantsItBack = was !== null && isOne && (!ground || (was.light && !ground.light)) && asksToKeep(goesOn!.words);
+  // A thing that was set anew and is to be as it was: the draft holds it large, so it is made from the photo once more.
+  const wantsItBack = goesOn !== null && !goesOn.isKept && !isOpen && leavesPlaceOpen(goesOn.stay.done.map(({ words }) => words).join('\n')) && asksForItsOldPlace(goesOn.words);
   const goingOnThere = goesOn && !wantsItBack && own && flat !== null && !beside && hasDesk({ asks, look: { isMarked } }) && !goesTheShortWay(goesOn.words) && (!goesOn.isKept || isAsLeft(goesOn.stay, own)) ? await atDesk('', null, goesOn).catch((error: unknown) => { if (signal.aborted || isOver(error) || (error instanceof WriterError && error.code === 'changed')) throw error; return null; }) : null;
   const end = await (goingOnThere ? Promise.resolve(goingOnThere) : !hasDesk({ asks, look: { isMarked } }) ? short() : roadOrDesk({ wish: withoutLettering(wish), files: names, signal, road: short, desk: atDesk, ...(guideFront ? { front: guideFront } : {}) })).catch((error: unknown) => {
     // The photo is gone before the program could go on with what was drawn: what is paid goes to the person as it came.

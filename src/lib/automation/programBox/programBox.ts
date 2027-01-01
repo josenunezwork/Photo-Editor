@@ -90,8 +90,8 @@ export interface BoxStart {
   readonly isRecipe?: boolean;
   /** Of a recipe that runs over a folder, under front 4: the size of photo that a shape like '4:5' is counted on, for all of its photos come out in one size. Without a word it is 1000 by 1000. */
   readonly usual?: { readonly width: number; readonly height: number };
-  /** The wish says nothing of size or place (askRoad/leftOpen.ts): a thing that comes onto a plain new ground is set large and in the middle there; `light`: and in clean light. Without a word it stays just where and as large as it was. */
-  readonly leftOpen?: { readonly light: boolean };
+  /** One photo, and a wish that asks for a plain new ground and nothing more (askRoad/leftOpen.ts): where the program says `open: true` as well, the thing is set large and in the middle there. Without both it stays just where and as large as it was. */
+  readonly leftOpen?: true;
 }
 
 /** All a program is told at its start: the names of the files it may ask for, `folder/name`, and the open picture. */
@@ -120,8 +120,8 @@ export interface ProgramBoxFacts {
 
 /** In pixels of a picture. */
 export interface ProgramBoxPlace { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
-/** A thing that was set anew on a plain ground, for the wish left that open: so many times as large in its picture and as bright, and so far from its old place, in shares of the picture. */
-export interface ProgramBoxAnew { readonly larger: number; readonly brighter: number; readonly moved: number }
+/** A thing that was set anew on a plain ground, for the wish left that open: so many times as large, and so far from its old place, in shares of the picture. */
+export interface ProgramBoxAnew { readonly larger: number; readonly moved: number }
 /** Where something was laid on a finished picture. */
 export interface ProgramBoxLaid extends ProgramBoxPlace { readonly anew?: ProgramBoxAnew }
 
@@ -221,7 +221,7 @@ const placesIn = (given: unknown, width: number, height: number): ProgramBoxPlac
 const isShare = (value: unknown, most: number): value is number => typeof value === 'number' && value >= 0 && value <= most;
 const laidIn = (given: unknown, width: number, height: number): ProgramBoxLaid[] => (Array.isArray(given) ? given as unknown[] : []).slice(0, MOST_PLACES).flatMap((one) => placesIn([one], width, height).map((place): ProgramBoxLaid => {
   const anew = isRecord(one) && isRecord(one.anew) ? one.anew : null;
-  return anew && isShare(anew.larger, 100) && isShare(anew.brighter, 100) && isShare(anew.moved, 2) ? { ...place, anew: { larger: anew.larger, brighter: anew.brighter, moved: anew.moved } } : place;
+  return anew && isShare(anew.larger, 100) && isShare(anew.moved, 2) ? { ...place, anew: { larger: anew.larger, moved: anew.moved } } : place;
 }));
 const variantIn = ({ variant }: Record<string, unknown>, width: number, height: number): { readonly variant?: ProgramBoxVariant } => (isRecord(variant) && typeof variant.of === 'string' && /\.ps[db]$/iu.test(variant.of) && resultName(variant.of) !== null ? { variant: { of: variant.of, places: variant.places === null ? null : placesIn(variant.places, width, height) } } : {});
 export function checkResultHead(input: unknown, bytes: number): ProgramBoxResultHead {

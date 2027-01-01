@@ -76,7 +76,7 @@ function carriedIn(now: Pixels, given: readonly Pixels[], own: Pixels | null): {
   return found && !(isHere(found.lies.way) && found.was.width === now.width && found.was.height === now.height) ? found : null;
 }
 /** Whoever looks would take it for a change that nobody asked for. */
-const SET_ANEW = 'They named no size and no place, so the app itself set the thing anew on its plain ground, as large and as near to the middle as a product photo wants it, and may have cleaned its light. They are told so. Its new size, place and light are no fault.';
+const SET_ANEW = 'They asked for a plain new ground and nothing more, so the app itself set the thing anew on it, as large and as near to the middle as a product photo wants it, and tells them so. Its new size and place are no fault.';
 const CARRIED = 'A program measured where the photo lies in the finished picture: what is in it was set elsewhere in the frame, or made larger or smaller. That is no fault in itself, unless they asked that it stays as it lies. Close-ups in pairs show the same part of the thing both times; an even gray in the left half is outside of the photo.';
 /** What a finished picture is held against, for the eyes. `before`: which of the given photos it comes from. */
 export interface Compared { readonly before: number | null; readonly given: Pixels | null; readonly known: string; readonly turned?: string; /** The photo as it lies in it (look.ts). */ readonly carried?: Pixels; /** Cropped from the only photo. */ readonly part?: PartOf; /** What of its photo a crop does not show. */ readonly lost?: Lost }
