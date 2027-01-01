@@ -6,6 +6,8 @@ import zlib
 import cv2
 import numpy as np
 
+from cg.pictures import names_here
+
 
 def write_down(value):
     with open('bench-said.json', 'w') as file:
@@ -224,12 +226,17 @@ def scene(kind, on='plain', h=900, w=1200, color='#b5452f', light='left', shadow
     return Scene(img=rgba(made), cover=cover, thing=thing, ground=back, dark=dark, albedo=albedo, shade=shade, mark=mark, glint=glint, light=light, on=on, name=f'{kind} on {on}', fine=None if albedo is None else fine)
 
 
+def cut_of(kind):
+    return np.array(cg.cutout(photo(f'sample-{"photo" if kind == "dog" else "product"}-{kind}.jpg')))
+
+
 def photo_thing(kind, h, w, move, by):
     """The thing of a sample photo, a pixel narrower than the tool cut it, so that its own rim is clean: laid on a new ground that cover is the truth, whoever found it."""
-    name = f'sample-{"photo" if kind == "dog" else "product"}-{kind}.jpg'
     key = f'cut {kind}'
     if key not in PHOTOS:
-        cut = np.array(cg.cutout(photo(name)))
+        # One that the bench was given is the same for each version of the tools.
+        given = f'bench-thing-{kind}.png'
+        cut = photo(given) if given in names_here() else cut_of(kind)
         # Small holes and islands of the mask are no matter of the thing.
         on = (cut[..., 3] > 127).astype(np.uint8)
         many, parts, stats, _ = cv2.connectedComponentsWithStats(on)
