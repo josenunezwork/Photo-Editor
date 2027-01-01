@@ -75,7 +75,7 @@ function layeredFile(): Uint8Array<ArrayBuffer> {
     children: [{ name: 'Mug', left: 0, top: 0, imageData: image, placedLayer: { id: ID, placed: ID.replace('2', '3'), type: 'raster', transform: [0, 0, 16, 0, 16, 12, 0, 12], width: 16, height: 12 } }],
     linkedFiles: [
       { id: ID, name: 'mug.png', type: 'png ', data: png }, { id: ID.replace('2', '4'), name: 'a.jpg', type: 'JPEG', data: photo, childDocumentID: 'x', assetModTime: 1, assetLockedState: 0 }, { id: ID.replace('2', '5'), name: 'a.heic', data: heic },
-      { id: ID.replace('2', '6'), name: 'far.jpg', linkedFile: { fileSize: 5, name: 'far.jpg', fullPath: 'file:///Users/mquill/far.jpg', originalPath: '/Users/mquill/far.jpg', relativePath: '../mquill/far.jpg' } },
+      { id: ID.replace('2', '6'), name: 'far.jpg', linkedFile: { fileSize: 5, name: 'far.jpg', fullPath: 'file:///Volumes/mquill/far.jpg', originalPath: '/Volumes/mquill/far.jpg', relativePath: '../mquill/far.jpg' } },
     ],
     annotations: [{ type: 'text', open: false, iconLocation: rect, popupLocation: rect, color: { r: 0, g: 0, b: 0 }, author: 'Mara Quill', name: '', date: '', data: 'ask Mara Quill' }],
   }, { noBackground: true })), parts = splitPsd(plain), named = (id: number, text: string): Resource => ({ sig: '8BIM', id, name: new Uint8Array(2), data: bytesOf(text) });
