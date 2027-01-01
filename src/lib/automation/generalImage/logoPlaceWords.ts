@@ -11,8 +11,15 @@ export function isLogoPlace(value: unknown): value is LogoPlace {
   return typeof at === 'string' && Object.hasOwn(AT, at) && (near === 'background' || near === 'beside' || near === 'over' || near === 'outline');
 }
 
-/** What holds a photo as `logo-uncertain`, and where to look. Nobody can tell a faint logo from a scrap by its strokes, so the words name both. */
-export function logoPlaceWords({ near, at }: LogoPlace): string {
+/**
+ * What holds a photo as `logo-uncertain`, and where. Nobody can tell a faint logo from a scrap by its strokes, so the words name both.
+ * The finder stops at the first sign, which may be a mere shadow with a logo on the other side, so the words ask for a look at the rest.
+ */
+export function logoPlaceWords(place: LogoPlace): string {
+  return `${firstPlaceWords(place)} Look over the rest of the photo too: only the first place found is named here.`;
+}
+
+function firstPlaceWords({ near, at }: LogoPlace): string {
   const where = AT[at];
   if (near === 'over') return `Something like a logo or a label lies over the edge of the product, ${where}. It may also be a part of the product itself.`;
   if (near === 'beside') return `Something lies right beside the product, ${where}: a logo, a scrap, a shadow, or a part of the product that the outline left out.`;

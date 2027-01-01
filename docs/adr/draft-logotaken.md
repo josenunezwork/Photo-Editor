@@ -6,9 +6,10 @@ Amends the draft [logohold](draft-logohold.md) and [ADR 2162](2162-a-photo-is-as
 ## Decision
 
 **True words.** Of 83 clean photos that are held, 13 are rightly held and wrongly named: a scrap beside the product, or a wrong
-outline. No rule can tell a scrap from a faint logo by its strokes. So the finder now says where the thing lies and how near
+outline. No rule can tell a scrap from a faint logo by its strokes. So the finder now says where the first thing lies and how near
 (`logoPlace` on the receipt), and [logoPlaceWords.ts](../../src/lib/automation/generalImage/logoPlaceWords.ts) says what it may
-be, in the same words in the window, a folder run and a release.
+be, in the same words in the window, a folder run and a release. The finder stops at the first sign, which is what keeps it quick.
+That can be a shadow with a logo on the other side, as in 12 of 104 drawn photos, so every sentence also asks for a look at the rest.
 
 **A flat shape of any form.** The app's own cutter takes most marks at the edge into its outline: 183 of 225 drawn ones in one run and
 156 of 192 in another. The finder looked for labels and letters there. It now also holds a photo for a patch of one color, with the grain of

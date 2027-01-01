@@ -32,7 +32,7 @@ const LABEL_SAME = 9, LABEL_OUT_BY = 8, LABEL_BESIDE = 6, LABEL_AT_END = 0.08;
 const PATCH_LEAST = 0.0006, PATCH_STEP = 24, PATCH_UNLIKE = 30, PATCH_PALE = 235, PATCH_DEEP = 40;
 
 export type LogoSign = 'on-the-ground' | 'at-the-frame' | 'across-the-product';
-/** Where the sign lies, seen from the product, and how near: a person who looks there need not search the photo. `outline`: a part of the cut-out itself is in doubt. */
+/** Where the first sign lies, seen from the product, and how near. Others may lie elsewhere, as the finder stops at the first. `outline`: a part of the cut-out itself is in doubt. */
 export interface LogoPlace { readonly near: 'background' | 'beside' | 'over' | 'outline'; readonly at: 'top-left' | 'top' | 'top-right' | 'left' | 'middle' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right' }
 interface FoundSign { readonly sign: LogoSign; readonly place: LogoPlace }
 export type LogoSeen = LogoSign | 'none' | 'unsure' | 'filled-corner';

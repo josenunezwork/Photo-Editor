@@ -4,6 +4,7 @@ import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/methodInvocation';
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import type { LogoPlace } from '@/lib/automation/generalImage/methodLocalLogoSigns';
+import { isLogoPlace } from '@/lib/automation/generalImage/logoPlaceWords';
 import { GENERAL_IMAGE_METHOD_MARK_LIMITS } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocalFraming';
 import { QUALITY_CHOICE_ON } from '@/lib/run/quality/choice';
@@ -398,7 +399,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const methodReasons = fallback?.status === 'needs-check'
       ? [...new Set([...(fallback.holdReason ? [fallback.holdReason] : []), ...fallback.failures.map(failure => enlargementReason(failure, fallback.execution)),
         ...(sent ? ['paid-outline-' + sent.status + (sent.reason ? ': ' + sent.reason : '')] : [])].map(reason => named(reasonText(reason))))] : [];
-    const logoPlace = fallback?.failures.includes('logo-uncertain') ? (fallback.execution as { logoPlace?: LogoPlace } | undefined)?.logoPlace : undefined;
+    const place = (fallback?.execution as { logoPlace?: unknown } | undefined)?.logoPlace, logoPlace = fallback?.failures.includes('logo-uncertain') && isLogoPlace(place) ? place : undefined;
     const finished = approved ?? (written ? undefined : enlargedOnly);
     const reading = finished || written ? person && (person.get(source) ?? { verdict: 'unavailable', error: 'not checked' }) : undefined;
     const personHold = releasePersonHoldReason(reading);

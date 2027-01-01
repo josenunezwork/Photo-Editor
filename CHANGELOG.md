@@ -16,7 +16,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Saved Looks
 - A Look that takes logos away finds more logos that reach over a product's edge: a label, a name or a flat shape in one color that the cut-out would have kept, and a name that lies on its own soft shadow. It holds those photos for you to look at.
-- When a photo is held because something in it may be a logo, the app and the commands now say where it lies, and what else it may be: a scrap, a shadow, or a part of the product that the outline left out.
+- When a photo is held because something in it may be a logo, the app and the commands now say where the first such thing lies, and what else it may be: a scrap, a shadow, or a part of the product that the outline left out.
 
 ### Text in Photoshop files
 - Words in a PSD keep their place when you retype them. Before, the title of a card made by `npm run ask -- cards` dropped onto the price, and words in other files could jump to the upper left corner. Text that you open with **Edit on Canvas** and close unchanged stays exactly as it was, and leaves no step in History. Lines with automatic leading keep their distance.

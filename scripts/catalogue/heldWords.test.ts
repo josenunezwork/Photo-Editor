@@ -36,7 +36,7 @@ it('says what the last stage found, and calls only a person a scene', () => {
 
 it('says where the thing lies that may be a logo, and names what else it may be', () => {
   const held = { source: 'a.jpg', status: 'held', reasons: ['logo-uncertain'], methodReasons: ['logo-uncertain'] };
-  expect(heldWords({ ...held, logoPlace: { near: 'beside', at: 'bottom-left' } })).toBe('Something lies right beside the product, at the lower left: a logo, a scrap, a shadow, or a part of the product that the outline left out.');
+  expect(heldWords({ ...held, logoPlace: { near: 'beside', at: 'bottom-left' } })).toBe('Something lies right beside the product, at the lower left: a logo, a scrap, a shadow, or a part of the product that the outline left out. Look over the rest of the photo too: only the first place found is named here.');
   expect(heldWords({ ...held, logoPlace: { near: 'outline', at: 'right' } })).toContain('A piece of the outline at the right floats');
   expect(heldWords({ ...held, reasons: ['no-subject'], methodReasons: ['no-subject'], logoPlace: { near: 'over', at: 'top' } })).toContain('could not be told from what is behind it');
 });
