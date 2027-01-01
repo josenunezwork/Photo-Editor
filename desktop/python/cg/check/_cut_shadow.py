@@ -7,10 +7,12 @@ from ._result import Fault, at, result
 
 LONG = 1600
 """The longer side at which it is looked for."""
-SEEN, SHORTEST, MOST = 3.0, 16, 3
-"""So many levels of 255 a cut is at least deep, more than the blocks of a JPEG part by, and so many pixels long; so many places are told."""
+SEEN, SHORTEST, MOST, TRIED = 3.0, 16, 3, 8
+"""So many levels of 255 a cut is at least deep, more than the blocks of a JPEG part by, and so many pixels long; so many places are told, and so many on each side are looked at for a thing."""
 BARE, NEAR, DEEP, WALK = (18, 25), 6, 24, 160
 """So much of the ground beside the line is even, across and down. So near to it a shadow is smooth, whatever stands behind it, and for so far it does not get lighter; farther than the last nobody looks."""
+OFF, HUE, DARKEST = 12, 9, 0.3
+"""So many levels a thing is at least off its ground. A shade keeps the ground's hue to so many, and is no darker than that share of it."""
 LUMA = np.array([0.3, 0.6, 0.1], np.float32)
 SIDES = ("right of", "below", "left of", "above")
 """Where the ground is bare, seen from the line, after so many quarter turns."""
@@ -20,10 +22,12 @@ def _mean(values, across, down):
     return cv2.blur(values, (across, down), borderType=cv2.BORDER_REPLICATE)
 
 
+def _square(by):
+    return np.ones((by, by), np.uint8)
+
+
 def _lines(gray):
     """Upright lines (x, from, to) at which an even ground on the right is at once lighter than what lies on the left."""
-    if min(gray.shape) < 3 * DEEP:
-        return []
     across, down = BARE
     three, block = _mean(gray, 3, 9), np.ones((down, across), np.uint8)
     varies = cv2.dilate(three, block, anchor=(0, down // 2)) - cv2.erode(three, block, anchor=(0, down // 2))
@@ -64,6 +68,16 @@ def _is_straight(rgb, x, rows):
     return max(places) - min(places) < 2
 
 
+def _is_bar(lost):
+    """Whether the line is a side of a bar, which has two: its shade stays the same from here to the other side, and is gone there at once."""
+    shade = _mean(lost, 3, 7)
+    first, wide = shade[:, 1:4].mean(1), lost.shape[1]
+    is_same = np.abs(shade - first[:, None]) <= 1 + 0.1 * first[:, None]
+    after = np.where(is_same.all(1), wide, is_same.argmin(1)) + 5
+    is_gone = np.abs(shade[np.arange(len(after)), np.minimum(after, wide - 1)]) < 0.5 + 0.2 * first
+    return bool(np.convolve(np.bincount(after[is_gone], minlength=1), np.ones(5)).max() > 0.15 * len(after))
+
+
 def _cut(rgb, x, start, stop):
     """How deep a shadow is where such a line cuts it, and the line from where to where; None where it is the edge of something else."""
     page = _mean(rgb[:, x + 1:x + 1 + NEAR].mean(1), 1, 3)
@@ -86,8 +100,11 @@ def _cut(rgb, x, start, stop):
     field = _mean(lost[max(0, y0 - 6):y1 + 6], 3, 5)
     if max(np.abs(field[:, 4:] - field[:, :-4]).max(), np.abs(field[6:] - field[:-6]).max()) > 0.6 + 0.75 * deep:
         return None
+    inward = (page[y0:y1] @ LUMA)[:, None] - rgb[y0:y1, :x - 1][:, ::-1] @ LUMA
+    if _is_bar(inward[soft[y0:y1] >= max(2.5, 0.25 * deep)]):
+        return None
     # Toward its thing a shadow gets darker. That of a card, which lies above its ground, only gets lighter.
-    inward = ((light @ LUMA)[:, None] - rgb[strong, max(0, x - 1 - WALK):x - 1] @ LUMA).mean(0)[::-1]
+    inward = inward[strong - y0, :WALK].mean(0)
     there = inward[:3].mean()
     inward = _mean(inward[None], 5, 1)[0]
     fades = int(np.flatnonzero(inward < 0.9 * there).min(initial=len(inward)))
@@ -96,21 +113,50 @@ def _cut(rgb, x, start, stop):
     return deep, x, y0, y1
 
 
+def _lies_at_a_thing(rgb, deep, x, y0, y1):
+    """Whether the dark place beside the line reaches a thing: something that is no soft shade of the ground, is large beside the line, and stands out of the dark place into the light or fills it.
+    Letters are many of one size, and a mark lies in the middle of its panel."""
+    long, part = y1 - y0, cv2.blur(rgb[:, :x - 1], (3, 3))
+    page = _mean(rgb[y0:y1, x + 1:x + 1 + NEAR].mean(1), 1, 3)
+    ground = page[np.clip(np.arange(len(part)) - y0, 0, long - 1)][:, None]
+    light, gray = ground @ LUMA, part @ LUMA
+    share = gray / np.maximum(1, light)
+    is_shade = (np.abs(part - ground * share[..., None]).max(2) <= HUE) & (share >= DARKEST) | (np.abs(part - ground).max(2) <= OFF)
+    is_edge = cv2.morphologyEx(gray, cv2.MORPH_GRADIENT, _square(3)) > max(3.5, 0.2 * deep)
+    other = (~is_shade | is_edge).astype(np.uint8)
+    cv2.drawContours(other, cv2.findContours(other, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], -1, 1, -1)
+    is_near = cv2.dilate(other, _square(3)) > 0
+    lost = np.where(is_near, deep, light - gray)
+    _, places = cv2.connectedComponents((lost >= 0.6 * deep).astype(np.uint8), connectivity=4)
+    own = np.unique(places[y0:y1, -5:-2])
+    is_dark, is_bare = (cv2.dilate(one.astype(np.uint8), _square(17)) > 0 for one in (np.isin(places, own[own > 0]) & ~is_near, lost < 0.5 * deep))
+    _, names, sizes, _ = cv2.connectedComponentsWithStats(other, connectivity=8)
+    is_rim = other > cv2.erode(other, _square(3))
+    rim, at_dark, at_bare = (np.bincount(names[is_rim & one], minlength=len(sizes)) for one in (True, is_dark, is_bare))
+    wide, high, area = sizes[:, cv2.CC_STAT_WIDTH], sizes[:, cv2.CC_STAT_HEIGHT], sizes[:, cv2.CC_STAT_AREA]
+    touches = at_dark > 0
+    fourth = np.sort(np.append(area[touches], (0, 0, 0, 0)))[-4]
+    stands_out = (wide >= 8) & (high >= max(SHORTEST, 0.25 * long)) & (at_bare > 0.25 * rim)
+    fills = (high >= 1.2 * long) & (area >= 0.5 * long ** 2)
+    return bool((touches & (area > 4 * fourth) & (stands_out | fills)).any())
+
+
 def cut_shadow(img):
     """Whether a shadow in a finished picture ends in a straight upright or level line, with bare ground beside it. Needs the result alone.
     Returns a fault of the kind 'cut shadow' for each, the deepest first."""
-    img = on_gray(picture(img, "img"))
-    scale = min(1.0, LONG / max(img.shape[:2]))
-    small = img[..., :3] if scale == 1 else cv2.resize(img[..., :3], None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-    found = []
-    for turns, side in enumerate(SIDES):
-        rgb = np.ascontiguousarray(np.rot90(small, turns)).astype(np.float32)
-        high, wide = rgb.shape[:2]
-        for cut in (_cut(rgb, *one) for one in _lines(rgb @ LUMA)):
-            if cut:
-                deep, x, y0, y1 = cut
-                box = ((x - 16, y0, x + 16, y1), (high - y1, x - 16, high - y0, x + 16), (wide - x - 16, high - y1, wide - x + 16, high - y0), (y0, wide - x - 16, y1, wide - x + 16))[turns]
-                found.append((deep, side, tuple(int(min(max(0, round(v / scale)), img.shape[1 - n % 2])) for n, v in enumerate(box))))
+    img = picture(img, "img")
+    size = img.shape[1::-1]
+    scale, found = min(1.0, LONG / max(1, *size)), []
+    if scale * min(size) >= 3 * DEEP:
+        small = on_gray(img if scale == 1 else cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA))[..., :3]
+        for turns, side in enumerate(SIDES):
+            rgb = np.ascontiguousarray(np.rot90(small, turns)).astype(np.float32)
+            high, wide = rgb.shape[:2]
+            cuts = [cut for cut in (_cut(rgb, *one) for one in _lines(rgb @ LUMA)) if cut]
+            for deep, x, y0, y1 in sorted(cuts, reverse=True)[:TRIED]:
+                if _lies_at_a_thing(rgb, deep, x, y0, y1):
+                    box = ((x - 16, y0, x + 16, y1), (high - y1, x - 16, high - y0, x + 16), (wide - x - 16, high - y1, wide - x + 16, high - y0), (y0, wide - x - 16, y1, wide - x + 16))[turns]
+                    found.append((deep, side, tuple(int(min(max(0, round(v / scale)), size[n % 2])) for n, v in enumerate(box))))
     found.sort(key=lambda one: -one[0])
     faults = [Fault("cut shadow", f"A shadow is cut off in a straight line{at(box)}, {side} which the ground is bare: lay the thing and its shadow on the page itself, "
                                   "as cg.shadow(cut, ground=page, at=(x, y)) does, and do not crop the finished picture.", box, min(1.0, deep / 20)) for deep, side, box in found[:MOST]]
