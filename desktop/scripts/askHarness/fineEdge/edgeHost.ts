@@ -17,7 +17,7 @@ export interface Drawn {
   readonly made: Uint8Array;
   /** 1 where it may differ from the mask that was given. */
   readonly band: Uint8Array;
-  /** The network that looks at the whole thing sees the same one: nowhere do the two part by more than a thin strip. */
+  /** The network that looks at the whole thing sees the same one: nowhere do the two part by more than a thin strip, and it opened nothing in the midst of the thing by itself. */
   readonly isSame: boolean;
 }
 export interface Undrawn {

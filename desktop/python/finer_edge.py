@@ -340,6 +340,12 @@ def _are_alike(cover, other):
     return _far_from((cover >= 0.5) == (other >= 0.5)).max() <= max(1, ALIKE * max(cover.shape))
 
 
+def _has_opened(mask, made):
+    """Whether a thick piece went out of the midst of the thing. For that the network is no second voice: a pale part of the thing looks like the ground to it."""
+    side = max(mask.shape)
+    return _solid((mask >= 0.5) & (made < 0.5) & (_at_the_rim(mask, made, side) < 1), max(2.0, SHARP * side)).any()
+
+
 def _may_change(mask, made, side):
     """The band at the edge: the mask's own soft pixels, so much on either side of its line, and what was found beyond it, strands outside and openings inside, with its rim."""
     inside = mask >= 0.5
@@ -363,7 +369,8 @@ def _worked_out(part, first, outline, strands, own, is_settled):
     by = max(1, side / CHOICE)
     *copies, seen = [one if by == 1 else cv2.resize(one, (round(wide / by), round(high / by)), interpolation=cv2.INTER_AREA) for one in (part, first, made, matte)]
     take = chosen(*copies, is_settled, own) * (_follows(*copies[1:]) if own else 1)
-    is_same = _are_alike(copies[2] * take + copies[1] * (1 - take), seen)
+    taken = copies[2] * take + copies[1] * (1 - take)
+    is_same = _are_alike(taken, seen) and not _has_opened(copies[1], taken)
     take = cv2.resize(take, (wide, high), interpolation=cv2.INTER_LINEAR)
     made = made * take + first * (1 - take)
     return made, _may_change(first, made, side), is_same
@@ -371,8 +378,9 @@ def _worked_out(part, first, outline, strands, own, is_settled):
 
 def finer(photo, mask, outline, strands, own=False, is_settled=False):
     """`photo` (high, wide, 3) and `mask` (high, wide), both uint8; `own`: a program drew the mask itself; `is_settled`: two cut-out models, or one and the light in its
-    openings, had their say on where the thing is open. `outline` and `strands` ask the two networks. Back come the mask with its finer edge; the band in which it may differ, and outside of it it
-    is the mask that came, to the bit; and whether the first network sees the same thing as the finished mask. None where the networks see something else than the mask does."""
+    openings, had their say on where the thing is open. `outline` and `strands` ask the two networks. Back come the mask with its finer edge; the band in which it may differ, and
+    outside of it it is the mask that came, to the bit; and whether the first network sees the same thing as the finished mask, and opened nothing in its midst by itself. None where the
+    networks see something else than the mask does."""
     x, y, wide, high = cv2.boundingRect((mask >= 128).astype(np.uint8))
     room = max(32, int(round(ROOM * max(wide, high))))
     spot = np.s_[max(0, y - room):y + high + room, max(0, x - room):x + wide + room]

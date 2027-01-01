@@ -369,6 +369,15 @@ class FinerEdge(unittest.TestCase):
                 body = drawn(ball(400, 300, size))
                 self.assertIs(bool(looked(photo_of(body), whole(body), drawn(ball(400, 300, size + by)))[2]), is_same)
 
+    def test_it_does_not_vouch_for_what_it_opened_by_itself(self):
+        # A hole or a pale part of the thing: both have the color of the ground.
+        true, hole = drawn(ball(400, 300, 150)), drawn(ball(400, 300, 50))
+        for name, mask, is_same in (('solid in the mask', true, False), ('open in the mask, too', true * (1 - hole), True)):
+            with self.subTest(name):
+                made, _, says = looked(with_spot(photo_of(true), hole, GREEN), whole(mask), true * (1 - hole))
+                self.assertLess(made[hole > 0.99].max(), 5)
+                self.assertIs(bool(says), is_same)
+
     def test_a_small_part_that_the_mask_lost_is_found_and_another_thing_beside_it_is_not_taken_along(self):
         body = drawn(ball(300, 300, 110))
         for name, more, color, is_own in (('a foot', ball(300, 420, 16), RED, True), ('something blue', ball(300, 420, 16), (30, 60, 190), False), ('something large', ball(300, 470, 70), RED, False)):
