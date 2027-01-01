@@ -68,6 +68,18 @@ def _laid(thing, mask, ground):
     return out, whole
 
 
+def _standing(name, ground, high, x, y, turn):
+    """That thing on that ground, so high, with its middle there, turned by so many degrees."""
+    whole = opened(name)
+    mask = _outline(name, whole.shape)
+    left, top, wide, tall = cv2.boundingRect(mask)
+    way = cv2.getRotationMatrix2D((left + wide / 2, top + tall / 2), turn, high / tall)
+    way[:, 2] += x - left - wide / 2, y - top - tall / 2
+    thing, cover = (cv2.warpAffine(cv2.GaussianBlur(one, (0, 0), 0.5 * tall / high), way, ground.shape[1::-1], borderMode=edge)
+                    for one, edge in ((whole, cv2.BORDER_REPLICATE), (mask.astype(np.float32), cv2.BORDER_CONSTANT)))
+    return np.rint(ground * (1 - cover[..., None]) + thing * cover[..., None]).astype(np.uint8), (cover > 0.05).astype(np.uint8)
+
+
 def _careful(mask):
     return cv2.dilate(mask, np.ones((5, 5), np.uint8)).astype(np.float32)
 
@@ -117,6 +129,27 @@ class Careless(unittest.TestCase):
         self.assertEqual(many, 40)
         # The fill model, asked twice, sees what has no color of its own (carried_on.py).
         self.assertLessEqual(len(missed), 4, missed)
+
+    def test_a_narrow_side_of_a_thing_is_seen_where_the_ground_has_its_color_strewn(self):
+        # A gray vase and a pale lamp on wet sand and water, which have such a color in many a spot.
+        beach = np.ascontiguousarray(cv2.resize(opened('dog')[:, ::-1], None, fx=0.62, fy=0.62, interpolation=cv2.INTER_AREA))
+        for name, side, part, *where in (('vase', 'right', 4, 117, 1149, 698, 2), ('lamp', 'right', 6, 228, 576, 583, -6), ('lamp', 'left', 6, 150, 634, 699, -20)):
+            img, mask = _standing(name, beach, *where)
+            self.assertIsNone(left_over.find(img, place_of(_careful(mask))), name)
+            x, _, wide, _ = cv2.boundingRect(mask)
+            cut, careless = x + wide // part if side == 'left' else x + wide - wide // part, _careful(mask)
+            careless[:, slice(0, cut) if side == 'left' else slice(cut, None)] = 0
+            left, top, right, bottom = left_over.find(img, place_of(careless)).box
+            self.assertTrue(x - 9 < left < right < cut if side == 'left' else cut < left < right < x + wide + 9, (name, left, top, right, bottom))
+
+    def test_a_tile_of_the_color_of_what_stands_on_it_is_no_piece_of_that(self):
+        ys, xs = np.mgrid[:900, :1300]
+        away, tones = np.hypot(ys - 430, xs - 640), np.random.default_rng(5).normal(222, 2, (15, 22))
+        floor = np.where((ys % 60 < 4) | (xs % 60 < 4), 150, tones[ys // 60, xs // 60])
+        light = np.where(away < 105, 236 - 0.03 * (xs - 640), floor) + np.random.default_rng(6).normal(0, 1.5, ys.shape)
+        img = np.dstack([np.repeat(np.clip(light, 0, 255)[..., None], 3, 2), np.full(ys.shape, 255)]).astype(np.uint8)
+        for more in (4, 30, 45, 60):
+            self.assertIsNone(left_over.find(img, away < 105 + more), more)
 
 
 if __name__ == '__main__':
