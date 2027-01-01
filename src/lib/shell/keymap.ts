@@ -114,6 +114,7 @@ interface KeymapDialogs {
   /** Fills with the foreground or background color and keeps the layer's transparency. */
   fillKeepingTransparency?: (color: 'background' | 'foreground') => void;
   openMergeDown: () => void;
+  groupLayers?: () => void;
   openFill?: () => void;
   cutToNewLayer?: () => void;
   copyEditorHandoffPack: () => void;
@@ -522,7 +523,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'g') {
-          if (admitEdit()) store.groupActiveLayer();
+          if (admitEdit()) (dialogs.groupLayers ?? store.groupActiveLayer)();
           event.preventDefault();
           return;
         }

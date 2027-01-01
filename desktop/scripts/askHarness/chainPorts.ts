@@ -78,7 +78,7 @@ export function talkClaude({ asker, desk, effort, env, purse }: Omit<AskOptions,
 }
 
 /** Without a key and without another sign-in. */
-const plainEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|KEY|TOKEN|SECRET/u.test(name)));
+export const plainEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|KEY|TOKEN|SECRET/u.test(name)));
 /** One question over the signed-in `claude` command, words and pictures in the order they are said. No key and no other sign-in goes along. */
 export function eyeByCommand(desk: string, signal: AbortSignal, model: keyof typeof MODELS = 'large', effort = 'low') {
   let count = 0;

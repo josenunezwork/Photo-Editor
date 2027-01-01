@@ -142,3 +142,11 @@ it('hears over the link that Google refused, and that a price is only a guess', 
   expect(guess).toMatchObject({ usd: 0.04, isGuess: true });
   expect(guess).not.toHaveProperty('isRefusal');
 });
+
+it('hears over the link that the same question may be answered the next time, and that an answer was too long, so that the desk goes on after either', async () => {
+  engine({ 'POST /v1/chain/ask': [[409, { say: 'Claude gave no whole answer.', usd: 0.01, passing: true }], [409, { say: 'Claude gave no whole answer.', usd: 0.02, cut: true }], [409, { say: 'The claude command is not signed in.' }]] });
+  const ends = async (): Promise<unknown> => engineAsk({ ...asked, for: 'desk' }, on).then(() => null, ({ isCut, isPassing, usd }: { isCut?: true; isPassing?: true; usd?: number }) => ({ isCut, isPassing, usd }));
+  expect(await ends()).toMatchObject({ isPassing: true, usd: 0.01, isCut: undefined });
+  expect(await ends()).toMatchObject({ isCut: true, usd: 0.02, isPassing: undefined });
+  expect(await ends()).toMatchObject({ isCut: undefined, isPassing: undefined });
+});

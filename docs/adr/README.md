@@ -613,4 +613,6 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2295 | [A press costs what the thing pressed costs, and no limit drops a person’s work](2295-a-press-costs-what-the-thing-pressed-costs-and-no-limit-drops.md) |
 | 2296 | [On the command line a model mends one photo at a time, and what a wish worked out is proposed as a recipe](2296-on-the-command-line-a-model-mends-one-photo-at-a-time-and.md) |
 | 2297 | [Large reads from the graphics card go through a buffer, so the window goes on](2297-draft-adr-large-reads-go-through-a-buffer-so-the-window-goes.md) |
-| 2298 | [A click with Quick Selection looks a second time](2298-a-click-with-quick-selection-looks-a-second-time.md) |
+| 2298 | [On a Claude plan the strongest model leads a hard wish from its first program on](2298-on-a-claude-plan-the-strongest-model-leads-a-hard-wish-from.md) |
+| 2299 | [Merge says what it cuts off, and a group takes the clip of its layers](2299-merge-says-what-it-cuts-off-and-a-group-takes-the-clip-of.md) |
+| 2300 | [A click with Quick Selection looks a second time](2300-a-click-with-quick-selection-looks-a-second-time.md) |
