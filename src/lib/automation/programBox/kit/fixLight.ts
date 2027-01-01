@@ -175,7 +175,7 @@ function turned(before: Uint8ClampedArray, after: Uint8ClampedArray): boolean {
 export const inFull = (words: string, { isGrainy, more = 0.6 }: LightMore): string => `${words.replaceAll('#BY', more.toString())}${isGrainy && words.includes('#BY') ? ' There is grain in it, and more light brings that out, too.' : ''}`;
 
 /** The photo in its new light, and what is to be said of it. One that is light enough, or dark as it was meant, comes back as it is. */
-export function mendedLight<T extends Picture>(photo: T, { warmer: warm, ...how }: LightOptions = {}): { readonly made: T; readonly word: LightWord | null; /** What was to get lighter is still dark. */ readonly isDark?: boolean } & LightMore {
+export function mendedLight<T extends Picture>(photo: T, { warmer: warm, ...how }: LightOptions = {}): { readonly made: T; readonly word: LightWord | null; /** Said beside 'other white', which does not take its place. */ readonly also?: LightWord | null; /** What was to get lighter is still dark. */ readonly isDark?: boolean } & LightMore {
   const wrong = Object.keys(how).find((name) => name !== 'by' && name !== 'white');
   if (wrong) throw new Error(`fixLight takes {by, white, warmer}, not ${wrong}.`);
   if (warm !== undefined) { const { made, ...said } = how.by === undefined && !how.white ? { made: photo, word: null } : mendedLight(photo, how); return { ...said, made: warmer(made, warm) }; }
@@ -197,7 +197,8 @@ export function mendedLight<T extends Picture>(photo: T, { warmer: warm, ...how 
     into[0] = shownOf(r); into[1] = shownOf(g); into[2] = shownOf(b);
   });
   const isOther = !!how.white && turned(of.data, out), isGray = how.by === undefined && !!how.white && lacks.word !== 'still dark' && (lacks.times > 1 ? exposed(cast[3], lacks.times) : opened(cast[3], open)) < LOOKS_WHITE;
-  return { made: { ...photo, data: out }, isDark: lacks.word === 'still dark' || !how.white && lacks.isDark === true, more: Math.min(1, Math.max(0.6, Math.ceil(lacks.by * 10 + 2) / 10)), isGrainy: lacks.isGrainy === true, word: isOther && lacks.word !== 'still dark' ? 'other white' : isGray ? 'gray' : how.white && lacks.word !== 'still dark' && lacks.word !== 'made white' ? null : lacks.word };
+  const word = isGray ? 'gray' : how.white && lacks.word !== 'still dark' && lacks.word !== 'made white' ? null : lacks.word;
+  return { made: { ...photo, data: out }, isDark: lacks.word === 'still dark' || !how.white && lacks.isDark === true, more: Math.min(1, Math.max(0.6, Math.ceil(lacks.by * 10 + 2) / 10)), isGrainy: lacks.isGrainy === true, ...isOther && word !== 'still dark' ? { word: 'other white', also: word } : { word } };
 }
 /** From so much more red than blue on, or blue than red, the lightest parts of a photo look warm or cold. More than `THING` of it is the color of a thing. */
 const WARM = 1.5, COLD = 1.65, THING = 4;

@@ -151,6 +151,11 @@ it('takes all of the cast off what is named as white, and tells of a warm photo 
   // A beige wall is no lamp: the gray cup before it turned blue, and that is told. Under a lamp nothing was gray.
   const beside = (wall: Rgb, cup: Rgb): unknown => mendedLight(drawn((x) => (x < 30 ? wall : cup)), { white: { left: 2, top: 2, right: 28, bottom: 38 } }).word;
   expect([beside([222, 203, 172], [205, 200, 190]), beside([236, 214, 173], [205, 181, 139])]).toEqual(['other white', null]);
+  // What else is to be said is not lost behind it, and the doubt asks for a look: it can be wrong.
+  const heard: string[] = [], dim = drawn((x) => (x < 30 ? [111, 101, 86] : [102, 100, 95]));
+  fixLight(dim, { white: [2, 2, 28, 38] }, (words) => void heard.push(words));
+  expect(heard.map((words) => words.slice(0, 34))).toEqual(['something that was nearly gray has', 'the white place was the lightest i']);
+  expect(heard[0]).toMatch(/Look at it: .* all is well/);
   const plain = (color: Rgb): Picture => drawn(() => color);
   expect([[250, 215, 170], [240, 238, 232], [170, 205, 250], [250, 220, 0]].map((color) => tintOf(plain(color as unknown as Rgb)))).toEqual(['warm', null, 'cold', null]);
 });
