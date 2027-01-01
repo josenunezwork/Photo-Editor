@@ -20,7 +20,7 @@ And on a Mac without the fill model a good filling of a horizon, with a small br
 
 **What was measured.** With the app's fill model on 205 places. Of forty careless masks 39 are named, as before; of 27 careful ones none, as before. Of four real requests one was named wrongly, now none. Of 120 places laid at random on bare ground or across a thing 36 were named, now 33.
 Of 1,080 pieces of untouched ground 54 were told to have one piece several times, now 13; of the true ground of 196 places 16, now 2, both on the mesh of a shoe. The repeats that an eye sees in the kept fillings, a ridge, a row of trees and shells on sand, are told as before.
-Without the fill model 15 of 157 places get another filling by the rule of half a fault. Looked at enlarged, five are better, three horizons among them, three are worse (a rug, sand at a dog's feet, a wall) and seven are alike; the mean distance from the true ground stays as it was. No margin from a tenth of a fault to two whole ones brought it nearer.
+Without the fill model 13 of 158 places get another filling by the rule of half a fault. Looked at enlarged, four are better, three horizons among them, two are worse (a rug and a wall) and seven are alike; the mean distance from the true ground stays as it was (9.15 and 9.19 of 255). No margin from a tenth of a fault to two whole ones brought it nearer. Of the 158 places 71 were called fine, now 74, and none that was fine is doubtful now.
 
 **What stays.** A ground that is regular itself, as the ribs of a vase or the mesh of a shoe, is still told at times to lie there several times. A line of trees that runs in on one side of the place and out on the other is still taken for a piece. The app's own guard (`src/lib/fill/leftOver.ts`) has not this rule.
 
