@@ -270,6 +270,14 @@ it('goes on with even ground past the edges, and refuses an edge that a thing re
   expect(() => widen(change(photo, (r, g, b, a, x, y) => (y > 90 && x > 90 && x < 130 ? [20, 20, 20, a] : [r, g, b, a])), { bottom: 40 })).toThrow('Something reaches the bottom edge');
 });
 
+it('goes on with one flat color as it is, also beside a shadow that has died out at the edge', () => {
+  const photo = change(fill(300, 200, '#efe9df'), (r, g, b, a, x, y) => { const far = Math.min(1, x / 90), dark = 1 - 0.2 * far * far * (3 - 2 * far) * Math.max(0, 1 - Math.abs(y - 140) / 40); return [r * dark, g * dark, b * dark, a]; });
+  const beside = cut(widen(photo, { left: 120 }), { left: -120, top: 0, right: -1, bottom: 200 });
+  let off = 0;
+  for (let p = 0; p < beside.data.length; p += 4) off = Math.max(off, Math.abs(beside.data[p]! - 0xef), Math.abs(beside.data[p + 2]! - 0xdf));
+  expect(off).toBeLessThanOrEqual(3);
+});
+
 it('turns clockwise, and finds separate patches with their places', () => {
   const picture = change(fill(6, 4, '#ffffff'), (r, g, b, a, x, y) => ((x === 0 && y === 0) || (x > 3 && y > 1) ? [0, 0, 0, a] : [r, g, b, a]));
   const dark = (one: Picture) => areas(one, (r) => r < 128, { min: 1 }).map(({ left, pixels: count, top }) => [left, top, count]);
