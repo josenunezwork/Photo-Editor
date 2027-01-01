@@ -449,13 +449,19 @@ case('match with a thing', 'the vase before green', lambda: scene('vase', 'plain
 case('match with a thing', 'the dog before green', lambda: scene('dog', 'plain'), lambda s: cg.match(s.img, rgba(ground('green', 900, 1200)), thing=s.cover), other_ground)
 
 
+def seen_light(s, shade=None):
+    """The light as `shading_of` tells it: how many times higher or lower the values of the picture are, for that is what is laid on a new cloth. Half the light is not half the value."""
+    own = np.median(s.albedo[s.cover > 0.99], 0) @ np.float32([0.2126, 0.7152, 0.0722])
+    return shown(own * (s.shade if shade is None else shade)) / shown(own)
+
+
 def judge_shading(s, out):
     solid = cv2.erode(s.cover, np.ones((9, 9), np.uint8)) > 0.99
-    want, got = s.shade[solid], np.asarray(out)[solid]
+    want, got = seen_light(s)[solid], np.asarray(out)[solid]
     same = float(np.corrcoef(want, got)[0, 1])
     ratio = got / want
     off = float(np.abs(ratio / np.median(ratio) - 1).mean())
-    return {'score': max(0, 100 - 300 * off), 'note': f'goes along {same:.3f}, off by {off:.1%}'}
+    return {'score': max(0, 100 - 600 * off), 'note': f'goes along {same:.3f}, off by {off:.1%}'}
 
 
 for name, how in (('folds of a red box', dict(kind='box')), ('a white ball', dict(kind='ball', color='#f0f0ee')), ('a black box', dict(kind='box', color='#1d1d20')), ('a box with a print', dict(kind='box', print_on=True))):
