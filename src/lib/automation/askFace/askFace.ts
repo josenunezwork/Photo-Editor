@@ -45,7 +45,7 @@ export interface AskPlan {
 }
 
 /** `box`: where it is on the open photo. `before`: the same place as it was; `picture` is then the place now, alone. `mendUsd`: what fixing it is about to cost; 0 or none: nothing. */
-export interface AskFaceDoubt extends AskLiveDoubt { readonly box?: AskLiveBox; readonly before?: AskLivePicture; readonly mendUsd?: number }
+export interface AskFaceDoubt extends AskLiveDoubt { readonly box?: AskLiveBox; readonly before?: AskLivePicture; readonly mendUsd?: number; /** Of one of many files: where it is on the new picture, and how large that picture is. */ readonly on?: { readonly box: AskLiveBox; readonly width: number; readonly height: number } }
 
 export type AskFaceEvent =
   | AskLiveEvent
@@ -93,14 +93,18 @@ export interface AskRoadRun {
   holds(): boolean;
   /** “Still wrong?”, the answer to a question, a thing to be left out: goes on from here and begins with `started`. `agreedUsd`: the price that stood on the pressed button, 0 under plain words. What costs more comes back as a plan first. */
   still(words: string, agreedUsd: number): void;
+  /** In the click on “Fix It” at one of many files: that one alone is made again, and the others stay as they are. Begins with `started`. */
+  mend?(doubt: AskFaceDoubt): void;
+  /** What that click sends, to whom, and the most it can cost, said before it. Null: this one cannot be made again alone. */
+  mendGoes?(doubt: AskFaceDoubt): string | null;
   /** What a press that says something more can cost at most with the person's key, in words; missing where it is not paid so. */
   readonly nextPays?: string;
   /** In the click: brings what `waits`, beginning with `started`. Until then nobody throws it away but the person. */
   bring?(): void;
   /** While it is held down the photo shows how it was. */
   before(shows: boolean): void;
-  /** Null: kept, as one step of Undo, or saved. `went`: the same, and where each went. Otherwise a sentence why not. `leaveOut`: files the person does not want. */
-  keep(leaveOut: readonly string[], onStep: (words: string) => void): Promise<string | null | { readonly went: string }>;
+  /** Null: kept, as one step of Undo, or saved. `went`: the same, and where each went. Otherwise a sentence why not. `leaveOut`: files the person does not want. `undecided`: files they have not decided about: those are neither kept nor thrown away, and `waits` says how many are still there; a `did anew` tells what is left to keep. */
+  keep(leaveOut: readonly string[], onStep: (words: string) => void, undecided?: readonly string[]): Promise<string | null | { readonly went: string; readonly waits?: number }>;
   /** What was made goes back into the project its photos are from. */
   readonly intoProject?: boolean;
   /** Thrown away on purpose: nothing of it stays. */
