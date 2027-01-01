@@ -133,6 +133,16 @@ say(on=max(off[body > 0].max(), np.abs(price.astype(int) - badge).max(-1)[(body 
     expect(said.layer).toBeLessThanOrEqual(2);
   });
 
+  it('tells that a color which does not stand out cost a darker or lighter ground', async () => {
+    const said = await facts<{ ok: boolean[]; why: string[]; far: number[] }>(`
+pale = 'rgb(%d,%d,%d)' % tuple(int(one) for one in np.median(mug[:80, :, :3].reshape(-1, 3), 0))
+def far(one): moved = np.abs(one.astype(int) - mug).max(-1) > 8; moved[one.box[1]:one.box[3], one.box[0]:one.box[2]] = False; return float(moved.mean())
+own, asked = cg.write_on(mug, 'New in', keep=body, at='top'), cg.write_on(mug, 'New in', keep=body, at='top', color=pale)
+say(ok=[own.ok, asked.ok], why=[own.why, asked.why], far=[far(own), far(asked)])`);
+    expect(said.far[1]).toBeGreaterThan(0.02);
+    expect([said.ok, said.why]).toEqual([[true, false], ['', expect.stringMatching(/made (?:darker|lighter) around them, on \d+ % of it/u)]]);
+  });
+
   it('says as a doubt where words could not stand where they were asked for', async () => {
     const { printed, steps } = await run("made = cg.write_on(mug, 'HI', keep=body, at='middle'); say(ok=made.ok, why=made.why)");
     expect(JSON.parse(printed.trim().split('\n').at(-1)!)).toEqual({ ok: false, why: expect.stringContaining('do not stand in the middle') });
@@ -154,7 +164,7 @@ say(on=max(off[body > 0].max(), np.abs(price.astype(int) - badge).max(-1)[(body 
 
   it('says what is wrong with a call, with the few lines of help of that function', async () => {
     const calls: readonly (readonly [string, string, string])[] = [
-      ["cg.paragraph('incomprehensibilities', 90, 40)", '“incomprehensibilities” alone is', 'as large as they fit'], ["cg.paragraph('Hello', 90)", 'say either size', 'as large as they fit'], ['cg.paragraph(said, 60, height=30)', 'do not fit there even in letters of 10', 'as large as they fit'],
+      ["cg.paragraph('incomprehensibilities', 90, 40)", '“incomprehensibilities” alone is', 'fits them into width by height'], ["cg.paragraph('Hello', 90)", 'say either size', 'fits them into width by height'], ['cg.paragraph(said, 60, height=30)', 'do not fit there even in letters of 10', 'fits them into width by height'],
       ["cg.plate('Sale 🎉', 40)", 'a picture in colors of its own', 'which stay text'], ["cg.plate('New', 40, shape='star')", 'shape must be one of', 'which stay text'],
       ["cg.text_on_arc('a much too long line of words for so small a circle', 60, 40)", 'Take a larger radius', 'the middle of the circle'], ["cg.write_on(mug, 'Hello')", 'keep is needed', 'the calmest free place'],
       ["cg.write_on(mug, 'Hello', keep=[], at='somewhere')", 'at is a word such as', 'the calmest free place'], ["cg.write_on(mug, '$5', keep=[], kind='badge', was='$6')", 'was goes with price or tag, not with badge', 'the calmest free place'],

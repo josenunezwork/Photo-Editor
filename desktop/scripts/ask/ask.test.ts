@@ -9,6 +9,7 @@ import { wishPrice } from '@/lib/automation/askWay/askWay';
 
 import { Lanes, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
 import { keyAsker, planAsker, troubleText } from './askAskers';
+import { oncePressed } from './askHands';
 import { askedOver } from './askPython';
 import { takeKey, withoutKeys } from './askKey';
 import { askedIn } from './askWords';
@@ -29,6 +30,19 @@ const answer = (usage: object, text = 'fine'): Response => new Response([
   { type: 'message_start', message: { usage } }, { type: 'content_block_delta', delta: { type: 'text_delta', text } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: {} }, { type: 'message_stop' },
 ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''));
 const depsWith = (fetch: KeyDeps['fetch']): KeyDeps => ({ address: 'http://127.0.0.1:1', fetch, lanes: new Lanes(), wait: () => Promise.resolve() });
+
+it('takes the two signals of one Ctrl-C under npm for one press, though it is busy for long between them, and ends at once at a second', async () => {
+  const heard: string[] = [], send = (): void => { process.kill(process.pid, 'SIGUSR2'); }, until = (many: number): Promise<unknown> => vi.waitUntil(() => heard.length >= many, { timeout: 20_000 });
+  const press = oncePressed(() => { heard.push('stop'); send(); for (const end = performance.now() + 600; performance.now() < end;); }, () => { heard.push('end'); });
+  process.on('SIGUSR2', press);
+  try {
+    send(); await until(1);
+    await new Promise((done) => { setTimeout(done, 600); });
+    expect(heard).toEqual(['stop']);
+    send(); await until(2);
+    expect(heard).toEqual(['stop', 'end']);
+  } finally { process.off('SIGUSR2', press); }
+});
 
 it('gives the plan’s command no key, and no account that pays for each request', async () => {
   for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'OPENAI_API_KEY']) vi.stubEnv(name, KEY);

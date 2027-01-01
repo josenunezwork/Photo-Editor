@@ -6,7 +6,7 @@ import { samplesOf } from './colorsIn';
 import { checkedPicture, cut, inRange, type Box, type Picture } from './pictures';
 import { warmer } from './warmth';
 
-export interface LightOptions { /** -1 to 1: 0.3 is a little lighter, 0.6 clearly. */ readonly by?: number; /** A place that is white in truth: it gets white. */ readonly white?: Box; /** -1 to 1: 0.3 a touch warmer, below 0 cooler. Alone it leaves the light as strong as it was. */ readonly warmer?: number }
+export interface LightOptions { /** -1 to 1: 0.3 is a little lighter, 0.6 clearly. */ readonly by?: number; /** What is white in truth, a place or a thing that was cut out: it gets white. */ readonly white?: Box | Picture; /** -1 to 1: 0.3 a touch warmer, below 0 cooler. Alone it leaves the light as strong as it was. */ readonly warmer?: number }
 
 const LINEAR = Float32Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
 const FINE = 4095, SHOWN = Uint8ClampedArray.from({ length: FINE + 1 }, (_, value) => Math.round(linearToSrgbChannel(value / FINE) * 255));
@@ -22,7 +22,9 @@ const BLACK = 0.0012;
 /** A photo in good light has its middle here, 0 to 1 as it is shown; by itself it is not made more than so much lighter. */
 const USUAL = 0.5, BY_ITSELF = 0.8;
 /** Paper that is white in truth is not further off than this under any lamp, and not darker than this. */
-const /** Of the cast, as it is told; a rest of it stays, or what another light falls on turns blue. */ TAKEN = 0.85, MOST_CAST = 1.8, LEAST_WHITE = 0.12, BURNT = 251;
+const /** Of the cast. White things are a little warm in truth: with all of it gone the rest of the photo turns too blue. */ TAKEN = 0.9, MOST_CAST = 1.8, LEAST_WHITE = 0.12, BURNT = 251;
+/** Of a whole thing that part tells the color of the lamp on which the lamp falls: the rest of it has the color of the room. */
+const LIT = 0.5;
 
 /** So light, in linear light, is a white thing in a good photo; from this on a place is meant to be white and not gray; and no photo gets more than so many times its light for it. */
 const WHITE = 0.85, NO_WHITE = 0.17, MOST_OPENED = 2, /** Nearer to pure white than this a place begins to burn out. */ NEARLY = 0.86;
@@ -43,8 +45,18 @@ function usualFor(picture: Picture): number {
   for (let turn = 0; turn < 7; turn += 1) { const half = (low + high) / 2; if (middle(half) < aim) low = half; else high = half; }
   return high;
 }
-function castOf(photo: Picture, white: Box): readonly [r: number, g: number, b: number, light: number] {
-  const { data } = cut(photo, white), sum = [0, 0, 0];
+/** The lit part of a thing; the rest gets clear. What is burnt out in one channel tells a wrong color and counts only where there is nothing else. */
+function litOf(thing: Picture): Uint8ClampedArray {
+  const data = new Uint8ClampedArray(thing.data), lights: number[] = [], lightAt = (at: number): number => lumaOf(LINEAR[data[at]!]!, LINEAR[data[at + 1]!]!, LINEAR[data[at + 2]!]!), isBurnt = (at: number): boolean => Math.max(data[at]!, data[at + 1]!, data[at + 2]!) > BURNT;
+  for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > 250) lights.push(isBurnt(at) ? -1 : lightAt(at));
+  const some = lights.filter((light) => light >= 0).sort((one, other) => one - other);
+  if (some.length * 4 < lights.length) return data;
+  const from = some[Math.floor(some.length * LIT)]!;
+  for (let at = 0; at < data.length; at += 4) if (isBurnt(at) || lightAt(at) < from) data[at + 3] = 0;
+  return data;
+}
+function castOf(photo: Picture, white: Box | Picture): readonly [r: number, g: number, b: number, light: number] {
+  const data = 'data' in white ? litOf(white) : cut(photo, white).data, sum = [0, 0, 0];
   let count = 0, burnt = 0;
   for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > 250) { count += 1; if (Math.min(data[at]!, data[at + 1]!, data[at + 2]!) > BURNT) burnt += 1; for (let c = 0; c < 3; c += 1) sum[c]! += LINEAR[data[at + c]!]!; }
   const place = 'fixLight(photo, {white: seen(photo, [left, top, right, bottom])}): ';

@@ -3,7 +3,7 @@ import re
 
 import numpy as np
 
-from ._pixels import LINEAR, Parts, box_of, cover_of, is_opaque, nearest_set, oklab, picture, rounded, same_size, up_to_1
+from ._pixels import LINEAR, Parts, box_of, cover_of, nearest_set, oklab, on_gray, picture, rounded, same_size, up_to_1
 from ._result import Fault, at, percent, result, side_of
 from ._surface import ANOTHER, EDGE, EVEN, LEAST, PIECE, TIMES, apart, look_at, middle, mostly_in, step_on, told
 from ._tone import main_tone
@@ -12,6 +12,7 @@ LEAST_TINT, MOST_TINT, ASIDE, GRAY, DARKER, LIGHTER = 0.5, 1.9, 0.3, 0.035, 0.45
 TINTED, GRAY_LIGHT, NIGHT = 0.07, (0.62, 1.3), 0.2
 STAYED, CHANGED, NEAR = 0.3, 0.5, 0.05
 CUT_OUTSIDE, CUT_INSIDE, BESIDE, OTHER_TINT = 0.5, 0.15, 0.2, 0.1
+LARGE, AS_IT_WAS = 0.08, 0.02
 THROWN, TOWARD, IN_OTHER = 0.09, 0.5, 0.35
 BETWEEN, ONE_PIECE, KIN, COLORED, AROUND = 0.2, 0.6, math.cos(80 / 180 * math.pi), 0.05, 0.03
 OFF_LIGHT, OFF_HUE = (0.12, 0.2), (22, 45)
@@ -96,12 +97,25 @@ def _strength(one):
     return up_to_1(one["step"] / 0.25) * up_to_1(math.sqrt(one["share"] / 0.05))
 
 
-def _old_pieces(seen, has_changed, has_stayed, dyed):
+def _still_old(one, whole):
+    return f"A piece {side_of(one['box'], whole)}{at(one['box'])}, {percent(min(1, one['share']))} of the thing, still has its old color, though it was to change: recolor it by itself."
+
+
+def _is_as_it_was(cells, was, moved, way, want):
+    return middle(moved[cells]) < AS_IT_WAS and apart(np.array([middle(was[cells, c]) for c in range(3)]), want) > way * CHANGED
+
+
+def _old_pieces(seen, moved, way, want, has_changed, has_stayed, dyed):
     was, faults = seen.look.was, []
 
     def tint_of(cells):
         return [middle(was[cells, c] / np.maximum(0.05, was[cells, 0])) for c in (1, 2)]
     own = tint_of(dyed)
+    # A ground of the same color runs on from a piece, so a large one is cut off at the mask: it is as it was, and far from the color that it was to have, however little of it lies beside the new one.
+    inner, labels = _pieces(seen, has_stayed & seen.like & (seen.look.cover > 0.5), has_changed)
+    for one in inner:
+        if one["share"] >= LARGE and one["in_kept"] <= 0.5 and _is_as_it_was(np.flatnonzero(labels == one["id"]), was, moved, way, want):
+            faults.append(Fault("old color", _still_old(one, seen.box), one["box"], up_to_1(math.sqrt(one["share"] / 0.05)), 0.95))
     pieces, labels = _pieces(seen, has_stayed & seen.like, has_changed)
     for one in pieces:
         is_kept, box = one["in_kept"] > 0.5, one["box"]
@@ -120,7 +134,7 @@ def _old_pieces(seen, has_changed, has_stayed, dyed):
         if is_kept:
             why = f"What was to stay {side_of(box, seen.box)} holds some of the thing itself{at(box)}, {percent(one['share'])} of it, and that kept its old color: draw the mask of what stays closer."
         elif is_inside:
-            why = f"A piece {side_of(box, seen.box)}{at(box)}, {percent(one['share'])} of the thing, still has its old color, though it was to change: recolor it by itself."
+            why = _still_old(one, seen.box)
         else:
             why = _missed(box, seen.box, one["share"])
         faults.append(Fault("old color", why, box, _strength(one), sure))
@@ -251,15 +265,6 @@ def _off_color(seen, came, asked, color):
     return [Fault("wrong color", f"It was to be {color}, but the middle of the thing{at(seen.box)} came out {is_so}: if things of very different light are in one mask, recolor each by itself.", seen.box, up_to_1(much), min(0.9, 0.5 + 0.4 * up_to_1(much)))]
 
 
-def _on_gray(img):
-    if is_opaque(img):
-        return img
-    out, there = img.copy(), img[..., 3:4] / 255
-    out[..., :3] = np.rint(128 + (img[..., :3].astype(np.float64) - 128) * there)
-    out[..., 3] = 255
-    return out
-
-
 def _read_color(color):
     if isinstance(color, str):
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
@@ -273,7 +278,7 @@ def color(before, after, mask, asked, kept=None, kept_is_rough=False):
     """Whether a recolor took all of the thing, nothing beside it, and came out in the color asked for.
     `mask`: what was to change; `asked`: '#rrggbb'; `kept`: a mask of what was to stay, `kept_is_rough` where it was only drawn by eye.
     A real fold, a gleam or a shadow is no fault. Numbers: `way`, how far the new color is from the old one, and `off`, how far what came is from the one asked for."""
-    before, after = _on_gray(picture(before, "before")), _on_gray(picture(after, "after"))
+    before, after = on_gray(picture(before, "before")), on_gray(picture(after, "after"))
     same_size(before, after)
     cover, keeps = cover_of(mask, before), None if kept is None else cover_of(kept, before, "kept")
     good, box = "The thing has its new color, and nothing beside it does.", box_of(cover)
@@ -290,7 +295,7 @@ def color(before, after, mask, asked, kept=None, kept_is_rough=False):
     has_changed, has_stayed = moved > way * CHANGED, moved < way * STAYED
     dyed = np.flatnonzero((look.cover > 0.5) & has_changed & seen.like)
     came = np.array([middle(look.now[dyed, c]) for c in range(3)])
-    faults = _old_pieces(seen, has_changed, has_stayed, dyed) + _cut_through(seen, has_changed, has_stayed)
+    faults = _old_pieces(seen, moved, way, want, has_changed, has_stayed, dyed) + _cut_through(seen, has_changed, has_stayed)
     faults += _spilled(seen, moved, way, came, has_stayed) + _in_islands(seen, has_changed, has_stayed) + _off_color(seen, came, want, name)
     faults = [one for one in told(faults) if kept_is_rough or not mostly_in(one.box, keeps)]
     return result(faults, good, {"way": way, "off": float(apart(came, want))})

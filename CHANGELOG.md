@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Wishes in Python from the command line (`npm run ask -- python`)
+- When a program takes a thing out of a photo, what stands beside it stays exactly as it was. Where the filling shows, or a shadow or a part of the thing is left, it says so and where.
+- **Ctrl-C** no longer throws a finished picture away: you get it, with the word that the check was not finished. The same holds when the time runs out. Press **Ctrl-C** once more to end at once.
+- A new shadow fades out softly before the edge of its picture, so it no longer ends in a straight line on a larger page.
+
 ### A plain new background from Ask
 - When you ask for nothing but a plain new background, Ask may set your product larger and in the middle, where there is room, and it says so and how to get the old place back. Say anything of size or place, and it stays as it was. People and animals always stay as they are.
 
@@ -48,7 +53,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - `line` runs a line that you or your coding agent wrote, on one photo or a folder. The next line can go on from what it kept.
 - `run` puts a kept recipe over a whole folder with no model, in about 4 to 8 seconds a photo. Every photo comes out as good, to look at, or left, with the reason. "Good" means that code found nothing: nobody has looked.
 - `review` opens a page on your Mac to look through a run: photo and result side by side, doubts marked, a key for yes and one for no.
-- `python` does a wish of several steps on a Mac. With `--say` your Claude writes one Python program for it, after a question that says what is sent and what it costs; the program runs locked in on your Mac, and its result is looked at before you get it, with what is in doubt. With `--run` it runs a program that you or your coding agent wrote, asks no model and sends nothing. It takes iPhone photos, SVG logos and Excel lists, too, and hands over pictures, layered files, tables and texts. It needs a Python of its own, which `desktop/python/setup.sh` fetches once (about 80 MB).
+- `python` does a wish of several steps on a Mac. With `--say` your Claude writes one Python program for it, after a question that says what is sent and what it costs; the program runs locked in on your Mac, and its result is looked at before you get it, with what is in doubt. With `--run` it runs a program that you or your coding agent wrote, asks no model and sends nothing. It takes iPhone photos, SVG logos and Excel lists, too, and hands over pictures, layered files, tables and texts. A program can also bring a whole folder to one look, make a card or a layered file for each row of a list, and name the photos that do not fit in; a damaged photo or an unclear row is named and left out, and the rest are made. Shadows start at the foot of a thing and fall to one side. It needs a Python of its own, which `desktop/python/setup.sh` fetches once (about 80 MB).
 - `cards` fills a layered file from a list, a card for each row in every size you ask for. The words stay text that you can change.
 - A wish takes up to 300 photos, not 8.
 - The same command typed again makes only what is missing, and `failed` names what did not come out, and why.

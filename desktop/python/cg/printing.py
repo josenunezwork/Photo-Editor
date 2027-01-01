@@ -19,7 +19,7 @@ def _corners(face):
     """Points as they were given; of a place (x0, y0, x1, y1) its four corners."""
     try:
         if is_place(face):
-            x0, y0, x1, y1 = (float(one) for one in face)
+            (x0, x1), (y0, y1) = (sorted(float(one) for one in face[n::2]) for n in (0, 1))
             corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
         else:
             corners = [[float(x), float(y)] for x, y in face]
@@ -28,6 +28,26 @@ def _corners(face):
     if len(corners) not in (4, 6) or not (np.abs(corners) <= FAR).all():
         raise WrongCall('face must be four points (x, y) or a place (x0, y0, x1, y1), or six points for a round body, all in pixels of img.')
     return corners
+
+
+TURNED = 'The corners of face run counter-clockwise, and in that order the print would be a mirror picture: they were taken clockwise, from the one at the top left of the photo on.'
+
+
+def _clockwise(corners):
+    """The same corners in the order that prints nothing mirrored, and whether they came in the other one."""
+    x, y = np.array(corners).T
+    if (x * np.roll(y, -1) - np.roll(x, -1) * y).sum() >= 0:
+        return corners, False
+    points, starts = corners[::-1], range(4)
+    if len(points) == 6:
+        def bow(n):
+            # The middle of a rim lies between the two ends of it.
+            before, middle, after = (np.array(points[(n + one) % 6]) for one in (0, 1, 2))
+            return np.hypot(*(middle - (before + after) / 2)) / max(1e-6, np.hypot(*(after - before)))
+        start = min(range(3), key=lambda n: bow(n) + bow(n + 3))
+        starts = (start, start + 3)
+    first = min(starts, key=lambda n: sum(points[n]))
+    return points[first:] + points[:first], True
 
 
 def _share(corners, at):
@@ -39,13 +59,17 @@ def _share(corners, at):
 
 @told
 def print_on(img, mark, face, on=None, size='medium', at=None, in_front=None, ground=None, anyway=False):
-    """cg.print_on(img, mark, face) -> img with a logo, or the words that cg.text gave, printed on a thing: along its slant, curve and folds, in its light and grain.
-    face: the four corners of a flat face, clockwise from its top left, or a place; on="cloth" for a free piece of a shirt or a bag. Six points make it round, as a mug or a bottle: top left, top middle,
-    top right, bottom right, bottom middle, bottom left of the body without its handle; the middle ones lie on the front edge, where it bows towards you.
+    """cg.print_on(img, mark, face, on=None, size="medium", at=None, in_front=None, ground=None, anyway=False) -> a logo, or words from cg.text, printed on a thing along its slant, curve and folds.
+    face: four corners clockwise from the top left, or six for a round body; on="cloth" for a free piece of cloth.
+    ground="stays" keeps the white ground of a logo; anyway=True: it is meant to lie over an edge, a zip or lettering.
+
+    face may also be a place. The six are top left, top middle, top right, bottom right, bottom middle, bottom left of the body without its handle; the middle ones lie on the front edge, where it bows towards you.
+    Corners in the other direction are turned, and .why says so: nothing comes out mirrored by that. A mirror picture is asked for with mark[:, ::-1].
     size: "small", "medium", "large", or its width in pixels; at=(x, y): where its middle goes, else the middle of the face; in_front: the mask of what lies over that place.
     The plain white ground of a logo goes by itself; ground="stays" keeps it, as on a label. The result has .ok and .why: whether the print is to be seen and sits in its place.
-    A print over an edge, a zip or lettering, or in the color of the thing, is made, too, but then .ok is False; anyway=True says that it is meant so."""
-    img, mark, corners = picture(img), picture(mark, 'mark'), _corners(face)
+    A print over an edge, a zip or lettering, or in the color of the thing, is made, too, but then .ok is False; anyway=True says that it is meant so.
+    With anyway=True face may also be a place inside a flat face, or on a bare wall: the print goes just there, and no edges are looked for."""
+    img, mark, (corners, is_turned) = picture(img), picture(mark, 'mark'), _clockwise(_corners(face))
     on = on or ('round' if len(corners) == 6 else 'flat')
     if on not in ('flat', 'cloth', 'round') or (on == 'round') != (len(corners) == 6):
         raise WrongCall(f'on is "flat" or "cloth" with four corners, or "round" with six points, not {on!r} with {len(corners)}.')
@@ -73,4 +97,4 @@ def print_on(img, mark, face, on=None, size='medium', at=None, in_front=None, gr
         one.box = tuple(rounded(side) for side in one.box)
         doubts.append(one)
     selfcheck.tell('print_on', doubts, img, out)
-    return made(out, not doubts, selfcheck.said(doubts, ' '.join(value['notes'])), 'print_on')
+    return made(out, not doubts, selfcheck.said(doubts, ' '.join([TURNED] * is_turned + value['notes'])), 'print_on')
