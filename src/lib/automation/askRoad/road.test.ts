@@ -13,6 +13,9 @@ import type { ClearAway, CutOut, Imagine } from './contract';
 import { files, photos, run, thing } from './kitRun.harness';
 import { lookHere } from './overLook';
 import { newMemory } from './passes';
+import { againstOf } from '@/lib/automation/askDesk/tries';
+import { roadOrDesk } from '@/lib/automation/askDesk/whoGoes';
+
 import { takeRoad, type RoadJob } from './road';
 
 const HAND = "const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'Take the hand away'); savePicture(done, 'new.png'); answer({say: 'The hand is gone.'});";
@@ -98,12 +101,15 @@ it('keeps a good result whose doubt was wrong: a mend takes its place only with 
   expect([await mended(['B', 'A'], [true]), await mended(['same', 'same'], [true]), await mended(['A', 'B'], [true]), await mended(['B', 'A'], [true, true])]).toEqual([true, true, false, false]);
 });
 
-it('names a given picture that has no finished one also where nobody looks', async () => {
-  for (const look of ['never', 'worth', 'always'] as const) {
-    const { mine } = job({ writes: [js("const a = await readPicture('a.jpg'); savePicture(a, 'a-new.png'); answer({say: 'Done.'});")] }), names = ['a.jpg', 'b.jpg', 'c.png'], one = { width: 8, height: 6, data: new Uint8ClampedArray(192).fill(120) };
-    mine.run = vi.fn(() => Promise.resolve({ answer: { did: 'done', say: 'Done.', value: null }, printed: '', results: ['a-new.png', 'b-new.png'].map((name) => ({ kind: 'picture', name, width: 8, height: 6, quality: null, bytes: new Uint8Array(192).fill(90) })) })) as never;
-    const end = await takeRoad({ ...mine, files: names, look, wish: 'fond bleu', photo: () => Promise.resolve(one) });
-    expect([look, end.looks.filter(({ name }) => name === 'c.png').map(({ doubts }) => doubts?.[0]?.why)]).toEqual([look, ['There is no picture of c.png by itself.']]);
+it('weighs nothing against a result that a logo has no finished picture of its own: the better one of two ways goes out', async () => {
+  const names = ['mug.jpg', 'bowl.jpg', 'logo.png'], one = { width: 40, height: 30, data: new Uint8ClampedArray(4800).fill(120) }, logo = { ...one, data: one.data.map((value, at) => (at % 16 === 3 ? 255 : at % 4 === 3 ? 0 : value)) }, opaque = { ...one, data: one.data.map((value, at) => (at % 4 === 3 ? 255 : value)) }, done = { answer: { did: 'done', say: 'Done.', value: null }, printed: '', results: ['mug-new.jpg', 'bowl-new.jpg'].map((name) => ({ kind: 'picture', name, width: 40, height: 30, quality: null, bytes: new Uint8Array(4800).fill(90) })) } as const;
+  for (const wish of ['Our logo on both mugs', 'Unser Logo auf die Tassen']) {
+    const { mine } = job({ writes: [js("photos.each((one) => one.place('logo.png')); answer({say: 'Done.'});")] }); mine.run = vi.fn(() => Promise.resolve(done)) as never;
+    const own = await takeRoad({ ...mine, files: names, look: 'never', wish, photo: (name) => Promise.resolve(name === 'logo.png' ? logo : opaque) });
+    expect([wish, againstOf(own), own.looks]).toEqual([wish, 0, []]);
+    // One faint rim here; at the desk the logo is missing, and that weighs more.
+    const rim = { place: { box: { left: 1, top: 1, right: 3, bottom: 3 } }, why: 'A faint rim.' } as never, close = { places: [], isPair: false, ground: null }, seen = { ...own, looks: [{ name: 'mug-new.jpg', doubts: [rim], close }, ...own.looks] }, desk = { ...own, looks: [{ name: 'mug-new.jpg', doubts: [{ place: null, why: 'The logo is missing.', isMissed: true }], close }] } as const;
+    expect(await roadOrDesk({ wish, files: names, signal: new AbortController().signal, road: () => Promise.resolve(seen), desk: () => Promise.resolve(desk) })).toBe(seen);
   }
 });
 

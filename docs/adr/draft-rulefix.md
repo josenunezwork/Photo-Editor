@@ -67,11 +67,12 @@ look, the person hears the measure. A thing that lost its fine texture is still 
 **12. Size, format and ground read off single words.** *Was:* "off white background" was held to #ffffff, "open 9:30" to a format, "the square box" to
 a square. *Cost:* 6 of 7 hand-ins held to white were wrong. *Tried here and taken back:* a better rule for "square" and "plain white". It took "change the mug to white" for a wish
 about the ground and sent a right picture back until the desk gave up. *Now:* no ground and no shape is read out of words at the desk, and neither is a color number beside them: "a ribbon, red,
-#C81E28" had been held to a red ground, and "make the transparent bottle blue" to none. Whoever looks gets the sides and the colors of the edges as measures. Only a size or a format in numbers is still held by code.
+#C81E28" had been held to a red ground, and "make the transparent bottle blue" to none. Whoever looks gets the sides, the colors of the edges and the see-through part as measures; where no look spoke at the desk, the person gets them. Only a size or a format in numbers is still held by code.
 
 **13. A logo counted as a photo.** *Was:* "They gave 7 photos and only 6 are finished", 4 of 4 times about a logo. *Now:* a picture with a clear ground is not sent back for
 where a program lays it onto something by its name, or works with it in code and it is drawn in few inks; a line that is commented out counts for nothing. By this the four are free. A program's text decides
-no more than that. That a given picture has no finished one is said to the person in every case, by the files and results alone: at the desk, and on the short way also where nobody looks.
+no more than that. That a given picture has no finished one is said to the person by the files and results alone, whoever looked. It is said once, in the app, when the results of the short way and
+of the desk are chosen and joined: said by each way for itself it weighed like a fault and let a worse result go out. On the command line every photo has a row of its own anyway.
 A logo gets that line, too. Where results have names of their own, it is said that there are fewer.
 
 **14. The page at the desk under front 3.** *Was:* it explained only the commands that English words of the wish called for, to save tokens. *Now:* all of

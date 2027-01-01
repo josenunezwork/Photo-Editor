@@ -450,5 +450,7 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
     return { doubts: [], looks: [], outcome, program: '' };
   });
   signal.throwIfAborted();
-  return { ...await endOf(end), ...('isUnseen' in end && end.isUnseen ? { isUnfinished: true as const } : {}) };
+  // Said here alone: the results are chosen and joined, and it weighs in no choice.
+  const lone = loneIn(wish, names, end.outcome, end.looks, end.doubts);
+  return { ...await endOf(lone.length ? { ...end, looks: [...end.looks, ...lone] } : end), ...('isUnseen' in end && end.isUnseen ? { isUnfinished: true as const } : {}) };
 }

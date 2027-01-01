@@ -62,7 +62,7 @@ it('gives whoever looks the measures of the sides and the edges, and never a wor
   const of = async (wish: string, now: Pixels): Promise<string> => (await faultsIn({ answer: { did: 'done', say: '', value: null }, printed: '', results: [{ kind: 'picture', name: 'mug-new.jpg', width: now.width, height: now.height, bytes: new Uint8Array(now.data) }] } as unknown as ProgramBoxOutcome, { wish, files: ['mug.jpg'], photo: () => Promise.resolve(picture(40, 30, () => table)), lists: '', memory: newMemory() })).finished[0]!.besides ?? '';
   const gray = await of('Make it square, on a cream background', picture(40, 40, () => [128, 128, 128])), half = await of('The mug on plain white', picture(40, 30, (x) => (x < 10 ? table : [255, 255, 255])));
   expect(gray).toMatch(/40 × 40 px, exactly square\. Along its four edges: 100 % exactly #808080\./u);
-  expect(half).toMatch(/1\.33 times as wide as high\. Along its four edges: 6\d % exactly #ffffff, 3\d % exactly #786e64\. 3\d % of these edges are as they were in the photo\./u);
+  expect(half).toMatch(/1\.33 times as wide as high\. Along its four edges: 6\d % exactly #ffffff, 3\d % exactly #786e64\. No part of it is see-through\. 3\d % of its edges are as they were in the photo\./u);
   // One speck of another white first: the color is the one that the edges have.
   expect(await of('The mug on white', picture(90, 90, (x, y) => (x + y ? [255, 255, 255] : [250, 250, 250])))).toContain('100 % about #ffffff');
   for (const said of [gray, half]) expect(said).not.toMatch(/\bno fault\b|say nothing|do not|never|\bright\b|asked for in so many words/iu);

@@ -12,6 +12,7 @@ import type { DeskFiles } from './desk';
 import { takeDesk, type DeskTask } from './takeDesk';
 import { LEFT_PICTURES, MOST_PICTURES, withoutOld, type Block, type Turn } from './talk';
 import { besideFirst } from './tries';
+import { loneIn } from '@/lib/automation/askRoad/photosOf';
 
 const flat = (level: number, spot = 0): Pixels => { const data = new Uint8ClampedArray(40 * 30 * 4).fill(255); for (let at = 0; at < data.length; at += 4) { const is = at / 4 % 40 < 10 ? spot || level : level; data[at] = is; data[at + 1] = is; data[at + 2] = is; } return { width: 40, height: 30, data }; };
 const picture = (name: string, n: number, one: Pixels): ProgramBoxResult[] => [
@@ -254,7 +255,7 @@ describe('the desk', () => {
   it('says of a remark of its own that it may be no fault, and takes the same picture again as it is', async () => {
     const advice = 'List it in black only if you stock it.', { heard, task: one } = task([show, call('finish', { ...done, open: advice }), call('finish', { ...done, say: `It is darker. ${advice}` })], kept('result', 120)), end = await takeDesk({ ...one, freshEye: () => Promise.resolve({ text: '', usd: 0 }) });
     expect(wordsOf(heard[2]!.at(-1))).toMatch(/nothing was found against it but what you say yourself: List it[^]*with the same picture/iu);
-    expect([end.turns, end.outcome.answer?.say, end.doubts, end.outcome.results.length]).toEqual([3, `It is darker. ${advice}`, [], 1]);
+    expect([end.turns, end.outcome.answer?.say, end.doubts.filter((why) => why.includes(advice)), end.outcome.results.length]).toEqual([3, `It is darker. ${advice}`, [], 1]);
   });
   it('hands over at once what others looked at and found right, with the remark of whoever made it', async () => {
     const { task: one } = task([show, call('finish', { ...done, open: 'The rim is a little soft.' })], kept('result', 120)), end = await takeDesk({ ...one, freshEye: eye() });
@@ -321,9 +322,17 @@ it('holds a finished picture against the size that was given in numbers', () => 
   expect(notAsNamed(named, one(20))).toContain('“lamp.jpg” is 20 × 24 px and not 24 × 24 px');
 });
 it('tells kept names from the names of files', () => { expect(nameOfOut('~kept/the jar~2.png')).toBe('the jar'); expect(nameOfOut('kept/a.png')).toBeNull(); });
-it('names a given picture that has no finished one at the end of the desk, also where a program laid it onto the others', async () => {
-  const clear = { ...flat(120), data: flat(120).data.map((value, at) => (at % 4 === 3 && at % 16 !== 3 ? 0 : value)) }, end_ = call('finish', { pictures: [{ kept: 'mug', as: 'mug-new.jpg' }, { kept: 'bowl', as: 'bowl-new.jpg' }], say: 'All are on blue.' });
-  const { heard, task: one } = task([call('run', { program: "photos.each((one) => one.place('vase.png'))", look: [{ of: 'mug' }, { of: 'bowl' }] }), end_, end_, end_], (_text, desk) => { for (const [n, name] of ['mug', 'bowl'].entries()) for (const result of picture(name, n + 1, flat(90 + n * 20, 30))) desk.onResult(result); });
-  const end = await takeDesk({ ...one, wish: 'Toutes les trois sur fond bleu', files: ['mug.jpg', 'bowl.jpg', 'vase.png'], photo: (name) => Promise.resolve(name === 'vase.png' ? clear : flat(200, 90)), freshEye: () => Promise.resolve({ text: '{"faults":[]}', usd: 0 }) });
-  expect([heard.length, end.outcome.results.length, end.looks.filter(({ name }) => name === 'vase.png').map(({ doubts }) => doubts?.[0]?.why)]).toEqual([2, 2, ['There is no picture of vase.png by itself.']]);
+it('says of no photo that it has no picture where the short way made it and the desk only remade the others', async () => {
+  const files = ['mug.jpg', 'bowl.jpg', 'vase.jpg'], close = { places: [], isPair: false, ground: null }, doubts = [{ place: null, why: 'A finger.' }], shown = (name: string): ProgramBoxResult => ({ ...picture(name, 1, flat(120, 40))[1]!, name });
+  const first = { looks: [{ name: 'mug-new.jpg', doubts, close }, { name: 'bowl-new.jpg', doubts, close }, { name: 'vase-new.jpg', doubts: [], close }], outcome: { results: files.map((name) => shown(name.replace('.', '-new.'))), printed: '', answer: { did: 'done', say: 'Done.', value: null } } } as const;
+  const finish = call('finish', { pictures: [{ kept: 'one', as: 'mug-new.jpg' }, { kept: 'two', as: 'bowl-new.jpg' }], say: 'Both are clean now.' }), { task: one } = task([call('run', { program: 'x', look: [{ of: 'one' }, { of: 'two' }] }), finish, finish], (_text, desk) => { for (const result of [...picture('one', 1, flat(120, 40)), ...picture('two', 2, flat(110, 40))]) desk.onResult(result); });
+  const all = besideFirst(await takeDesk({ ...one, wish: 'Fond bleu', files, freshEye: () => Promise.resolve({ text: '{"faults":[]}', usd: 0 }) }), first, files);
+  expect([all.outcome.results.length, JSON.stringify([all.looks, all.doubts, loneIn('Fond bleu', files, all.outcome, all.looks, all.doubts)]).includes('no picture of')]).toEqual([3, false]);
+});
+it('tells the person what was measured where no look spoke, whatever they asked, and lets it weigh nothing', async () => {
+  for (const eye of ['no answer', 'nothing found'] as const) {
+    const { task: one } = task([call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done), call('finish', done)], (_text, desk) => { for (const result of picture('result', 1, flat(120, 60))) desk.onResult(result); });
+    const end = await takeDesk({ ...one, wish: 'sans fond', freshEye: () => (eye === 'no answer' ? Promise.reject(new NoAnswer('nobody')) : Promise.resolve({ text: '{"faults":[]}', usd: 0 })) });
+    expect([eye, end.doubts, end.against, end.looks.map(({ doubts }) => doubts)]).toEqual(eye === 'no answer' ? [eye, [expect.stringContaining('No part of it is see-through.')], 2, [null]] : [eye, [], 0, [[]]]);
+  }
 });

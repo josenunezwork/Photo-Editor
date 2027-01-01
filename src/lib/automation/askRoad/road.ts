@@ -39,7 +39,7 @@ import { endInWords, isUntouched, withoutHeld } from './neverOut';
 import { neverSaved } from './neverSaved';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob, type Step } from './passes';
 import { leftOutSaid } from './wishWritten';
-import { loneIn, photosOf } from './photosOf';
+import { photosOf } from './photosOf';
 import { plainlyNot, plainlySaid } from './plainlyNot';
 import { namesAPlace, thingsOf } from './unasked';
 import { besideNo, goneIn, isIn, looksOf, losesGood, olderOf, stepsIn, withOthers, withPlaces, type Judgement, type SeenOne } from './whatStands';
@@ -218,12 +218,7 @@ async function withNumbers(job: RoadJob): Promise<RoadJob> {
   if (job.shelf) first.lay(job.shelf);
   return { ...job, pictures: [...pictures, { jpeg: await jpeg(first.sheet), width, height, shows: 'what is found, with numbers' }], task: { ...task, pictures: pictures.length + 1, found: first.words }, run: (program, tools, kept, front) => run(program, tools, kept ?? first.kept, front) };
 }
-/** Whoever looked, and where nobody did: a given picture that has no finished one is named. */
-export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
-  const end = await roadOf(job), lone = loneIn(job.wish, job.files, end.outcome, end.looks, end.doubts);
-  return lone.length ? { ...end, looks: [...end.looks, ...lone] } : end;
-}
-async function roadOf(given: RoadJob): Promise<RoadEnd> {
+export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
   const job = await withNumbers(given);
   const { eyes = lookHere, files, front, glance, jpeg, lists, look: gear, memory = newMemory(), onMended, onStage, onStands, page, photo, pictures, recipes, shelf, signal, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
   // These two are of the wish before, and a mend would go on from them.

@@ -5,7 +5,6 @@ import { pairOf, placeNow } from '@/lib/automation/askLook/pairs';
 import { lookHere, type LookPort } from '@/lib/automation/askRoad/overLook';
 import { askInLanes, eyesOf } from '@/lib/automation/askRoad/road';
 import { notMadeYet } from '@/lib/automation/askRoad/fewerThanAsked';
-import { loneIn } from '@/lib/automation/askRoad/photosOf';
 import { NOBODY_SAID } from '@/lib/automation/askRoad/unasked';
 import { leftOutSaid } from '@/lib/automation/askRoad/wishWritten';
 import { besideOthers, losesGood, olderOf } from '@/lib/automation/askRoad/whatStands';
@@ -20,6 +19,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 import { adviceAsk, adviceSaid, ADVICE_PAGE, ADVISE_TOOL, MOST_ADVICE, readAdvice, type Advisor } from './advice';
 import { withoutTwice } from './declaredTwice';
+import { isMeasured, measuredIn } from './asNamed';
 import { Desk, type DeskJob, type DeskLeft, type DeskReply, type Shown } from './desk';
 import { EYE_PAGE, eyeAsk } from './freshEye';
 import { faultsIn } from './handOver';
@@ -168,8 +168,8 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     });
   };
   const outcomeOf = (results: readonly ProgramBoxResult[], did: ProgramBoxAnswer['did'], say: string): ProgramBoxOutcome => ({ results, printed: '', answer: { did, say, value: null } });
-  const endOf = ({ looks, open, outcome, told }: Tried, isCutOff = false, isUnseen = false): DeskEnd => ({
-    program: desk.programs.join('\n\n// ---\n\n'), outcome, doubts: [...told, ...(open ? [open] : [])], looks: [...looks, ...loneIn(wish, files, outcome, looks, told)], memory, usd, turns: count, isCutOff, against: weightOf({ looks, told }), ...(isUnseen ? { isUnseen: true as const } : {}),
+  const endOf = ({ looks, measures = [], open, outcome, told }: Tried, isCutOff = false, isUnseen = false): DeskEnd => ({
+    program: desk.programs.join('\n\n// ---\n\n'), outcome, doubts: [...told, ...(open ? [open] : []), ...measures], looks, memory, usd, turns: count, isCutOff, against: weightOf({ looks, told }), ...(isUnseen ? { isUnseen: true as const } : {}),
   });
   const wordsOnly = (did: 'ask' | 'refuse', say: string, isCutOff = false): DeskEnd => endOf({ outcome: outcomeOf([], did, say), looks: [], told: [], open: '' }, isCutOff);
   /** A result without a name of its own, also the fourth try of it, is called as its photo, and is a PNG when one sees through it. */
@@ -202,10 +202,10 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   const brokenOff = (): DeskEnd | null => {
     const end = bestThere();
     if (!end) return null;
-    const missing = notMadeYet(wish, files, end.outcome), seen = [...end.looks.flatMap(({ doubts }) => (doubts ?? []).filter(({ isFaint, isSlight }) => !isFaint && !isSlight).map(({ why }) => why)), ...(end.isUnseen && !end.isHandedIn ? [] : end.doubts)];
+    const missing = notMadeYet(wish, files, end.outcome), seen = [...end.looks.flatMap(({ doubts }) => (doubts ?? []).filter(({ isFaint, isSlight }) => !isFaint && !isSlight).map(({ why }) => why)), ...(end.isUnseen && !end.isHandedIn ? [] : end.doubts.filter((one) => !isMeasured(one)))];
     if (!missing.length && !seen.length && !end.isUnseen) return end;
     const say = ['This is not finished yet: the work broke off in the middle.', missing.length ? `There is no picture yet of ${missing.join(', ')}.` : '', seen.length ? `Not right yet: ${seen.slice(0, MOST_TOLD).map((why) => why.trim().replace(/[.!]$/u, '')).join('; ')}.` : '', end.isUnseen ? 'Nobody has checked it.' : '', 'Go on?'].filter(Boolean).join(' ');
-    return { ...end, looks: end.looks.filter(({ name }) => !missing.includes(name)), outcome: { ...end.outcome, answer: { did: 'done', value: null, ...end.outcome.answer, say } } };
+    return { ...end, outcome: { ...end.outcome, answer: { did: 'done', value: null, ...end.outcome.answer, say } } };
   };
   const lookFresh = async (one: Finished, eye: NonNullable<DeskTask['freshEye']>, size: 'small' | 'large'): Promise<{ readonly looked: Looked }> => {
     const { read, said, takenBack } = eyeAsk(wish, one, checkedSaid);
@@ -321,7 +321,8 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const looks = [...(checked ? [] : results.map(({ name }): Looked => ({ name, doubts: null, close: NO_CLOSE }))), ...looksBefore, ...looked.map(({ looked: one }): Looked => ({ ...one, doubts: ((more: Doubt[]) => (one.doubts === null && !more.length ? null : [...more, ...(one.doubts ?? [])]))([...faults.filter(({ name }) => name === one.name).map(({ why }) => ({ place: null, why })), ...(one.doubts === null ? checked?.measured ?? [] : []).filter(({ name }) => name === one.name).map(({ why }) => ({ place: null, why: `${why} ${NOBODY_SAID}`, isSlight: true as const }))]) }))], ofNone = faults.filter(({ name }) => !looks.some((one) => one.name === name)).map(({ why }) => why);
     const placeText = (one: Doubt): string => toldDoubt(one, desk.counted), seen = looked.flatMap(({ looked: { doubts, name } }) => (doubts ?? []).map((one) => ({ name, one }))), told: Doubt[] = [...faults.map(({ why }) => ({ place: null, why })), ...seen.map(({ one }) => one), ...(left ? [{ place: null, why: left }] : [])];
     onTurn?.(`  handed in: ${told.map((one) => `${placeText(one)} ${one.why}`.trim()).join(' | ').slice(0, 900) || 'nothing found'}`);
-    const one: Tried = { outcome, looks, told: ofNone, open: left }, worse = never || (finished.length > 0 && finished.every(({ name }) => mendedOnly.has(name))) ? null : await worseThan(one, finished);
+    // Where no look spoke the person is told what code knows, whatever they asked.
+    const measures = looked.flatMap(({ looked: { doubts } }, n) => (doubts === null ? [measuredIn(finished[n]!.now, finished[n]!.before)] : [])), one: Tried = { outcome, looks, told: ofNone, open: left, ...(measures.length ? { measures } : {}) }, worse = never || (finished.length > 0 && finished.every(({ name }) => mendedOnly.has(name))) ? null : await worseThan(one, finished);
     if (worse) { told.push({ place: null, why: worse }); seen.push({ name: finished[0]?.name ?? '', one: { place: null, why: worse } }); }
     const isOwnWord = !faults.length && !seen.length;
     const mine: Tried = worse ? { ...one, isWorse: true } : one;

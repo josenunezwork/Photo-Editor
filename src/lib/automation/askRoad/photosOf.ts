@@ -45,6 +45,7 @@ const remark = (name: string, why: string): Looked => ({ name, doubts: [{ place:
 /**
  * The given pictures that have no finished one, each as a faint remark beside the result, whatever the answer says of them: where several came, or where
  * the wish is about all. Which ones is told by the names; where the results have names of their own, only that there are fewer. `told`: what is said already.
+ * Only for the end, behind all choosing and joining (ask-face-lazy/photoRoad.ts): every doubt weighs in a choice between results, and a photo may still come from the other way.
  */
 export function loneIn(wish: string, files: readonly string[], { answer, results }: Pick<ProgramBoxOutcome, 'answer' | 'results'>, looks: readonly Looked[], told: readonly string[] = []): Looked[] {
   const pictures = files.filter(isPicture), made = results.filter(({ kind }) => kind === 'picture');
