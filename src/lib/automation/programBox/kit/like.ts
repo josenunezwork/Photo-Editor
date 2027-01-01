@@ -70,38 +70,49 @@ export function groundOf(photo: Picture, thing: Picture | null): Ground {
 /** The lamps of a room and the day differ along one line, from amber to blue, and little across it. */
 const /** So much more or less blue than red may be the lamp; and of that a thing takes a part, for a cream paper looks just like it. */ LAMP = 0.5, ACROSS = 0.09, OF_IT = 0.5, MOST_LIGHT = 1.1, /** Lighter than this, in linear light, a photo begins to burn out. */ NEARLY = 0.82;
 /** Cell by cell, of 255 and where nothing gets lighter, how near both photos come to one lamp over all; so much of the photo has to; and so many cells have to tell a lamp from a new ground behind a thing that stayed as it was. */
-const ONE_LAMP = 9, NEARLY_ALL = 0.9, TELLING = 0.02, /** So much of the photo has to tell the lamp at all. */ LAMP_CELLS = 0.5, /** So much of a side one of them may have lost. */ CROPPED = 0.05;
+const ONE_LAMP = 9, NEARLY_ALL = 0.9, TELLING = 0.02, /** So much of the photo has to tell the lamp at all. */ LAMP_CELLS = 0.5, /** So much of a side one of them may have lost. */ CROPPED = 0.05,
+  /** A lamp leaves nothing as it was: so much of the photo that went less than STAYED of the way, where the lamp would have changed it clearly, is a thing that stands before the same pattern in another color. */ STAYS = 0.002, STAYED = 0.25;
 /** Pure white and pure black tell nothing of the light. */
 const BURNT = Math.log(0.95), BLACK = Math.log(0.02);
 /** Whether both are one photo, of which the other is in another light. Then all of the difference is the lamp's, however strong it is: nothing else turns every color in one way, the thing's with the ground's. */
-function isSamePhoto({ h, logs, w }: Cells, other: Cells, from: readonly number[], to: readonly number[]): boolean {
-  if (w !== other.w || h !== other.h) return false;
+function isSamePhoto(own: Cells, other: Cells, from: readonly number[], to: readonly number[]): boolean { return lampOver(own, other, from, to).isAll; }
+/** How many cells one lamp explains, and whether it is all of the photo: a thing that stayed as it was stands before the ground and not in that light. */
+function lampOver({ h, logs, w }: Cells, other: Cells, from: readonly number[], to: readonly number[]): { readonly alike: number; readonly isAll: boolean } {
+  if (w !== other.w || h !== other.h) return { alike: 0, isAll: false };
   const shown = (log: number): number => shownOf(Math.exp(log)), by = [0, 1, 2].map((c) => shown(to[c]!) / Math.max(1, shown(from[c]!)));
-  let alike = 0, telling = 0, told = 0;
+  let alike = 0, stays = 0, telling = 0, told = 0;
   for (let p = 0; p < w * h; p += 1) {
-    let isAlike = true, tells = false;
+    let isAlike = true, isAsItWas = true, tells = false, wouldChange = false;
     for (let c = 0; c < 3; c += 1) {
       const log = logs[p * 3 + c]!, was = shown(log), now = shown(other.logs[p * 3 + c]!), lamp = Math.min(255, shown(log + to[c]! - from[c]!)), filter = Math.min(255, was * by[c]!), near = ONE_LAMP * Math.max(1, by[c]!);
       // A lamp works on light and a filter on the values of the file; in dark places these are two.
       if (now < Math.min(lamp, filter) - near || now > Math.max(lamp, filter) + near) isAlike = false;
-      if (Math.min(Math.abs(lamp - was), Math.abs(filter - was)) > near * 2 && Math.abs(log - from[c]!) > 0.3) tells = true;
+      const way = Math.min(Math.abs(lamp - was), Math.abs(filter - was));
+      if (Math.abs(now - was) > Math.max(near / 2, way * STAYED)) isAsItWas = false;
+      if (way <= near * 2) continue;
+      wouldChange = true;
+      if (Math.abs(log - from[c]!) > 0.3) tells = true;
     }
     if (isAlike) alike += 1;
+    else if (isAsItWas && wouldChange) stays += 1;
     if (tells) { told += 1; if (isAlike) telling += 1; }
   }
-  return alike >= w * h * NEARLY_ALL && told >= w * h * TELLING && telling >= told * NEARLY_ALL;
+  return { alike, isAll: stays < w * h * STAYS && alike >= w * h * NEARLY_ALL && told >= w * h * TELLING && telling >= told * NEARLY_ALL };
 }
 /** On boards or stones no plain ground tells the lamp, and a cropped photo hides that it is the same one. But where both are the same scene, cell by cell, the middle of all that changed is the lamp, and `isSamePhoto` says whether it was one lamp over all. What is burnt out or black in one of them does not count. */
 function oneLamp(own: Picture, lead: Picture): { readonly from: number[]; readonly to: number[] } | null {
+  let best = 0, lamp: { readonly from: number[]; readonly to: number[] } | null = null;
   for (const [one, two] of framedAlike(own, lead)) {
     const here = cellsIn(one, EDGE), { h, logs, w } = here, there = cellsIn(two, EDGE), { logs: other } = there, tells = (log: number): boolean => log < BURNT && log > BLACK;
     if (w !== there.w || h !== there.h) continue;
     const cells = Array.from({ length: w * h }, (_, p) => p * 3).filter((at) => [0, 1, 2].every((c) => tells(logs[at + c]!) && tells(other[at + c]!)));
     if (cells.length < w * h * LAMP_CELLS) continue;
     const middle = (of: (at: number) => number): number => Float64Array.from(cells, of).sort()[cells.length >> 1]!, from = [0, 1, 2].map((c) => middle((at) => logs[at + c]!)), to = from.map((log, c) => log + middle((at) => other[at + c]! - logs[at + c]!));
-    if (isSamePhoto(here, there, from, to)) return { from, to };
+    const over = lampOver(here, there, from, to);
+    // On a soft ground the two seem to fit a little beside their place, too, and there nobody sees that the thing stayed: only where they fit best counts.
+    if (over.alike > best) { best = over.alike; lamp = over.isAll ? { from, to } : null; }
   }
-  return null;
+  return lamp;
 }
 /** Of two photos of one scene one may have lost a few rows or columns: then both are held against each other where they overlap, with the smaller one at each end and in the middle of the larger. */
 function* framedAlike(own: Picture, lead: Picture): Generator<readonly [Picture, Picture]> {
