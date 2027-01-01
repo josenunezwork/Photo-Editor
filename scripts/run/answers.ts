@@ -65,6 +65,8 @@ export function methodAnswer(row: MethodRunRow, look: string | undefined): Photo
   const reasons = row.failures.flatMap(text => text.startsWith('capability-') || text.startsWith('worker-lost') ? [text] : text.split('; '));
   const judged = row.status === 'written' || isRecord(row.execution) && JSON.stringify(row.execution.failures) === JSON.stringify(row.failures);
   const { size, enlargement } = methodFacts(row.execution);
-  const measured = reasons.map(reason => enlargement && reason.startsWith('source-enlargement-required') ? { reason, ...enlargement } : reason);
+  const smaller = row.standsSmaller;
+  const given = smaller?.pastLook && smaller.why === 'stands-smaller' ? [...reasons, 'enlarged'] : reasons;
+  const measured = given.map(reason => smaller && reason === 'stands-smaller' ? { reason, value: smaller.fills, limit: smaller.asked } : enlargement && reason.startsWith('source-enlargement-required') ? { reason, ...enlargement } : reason);
   return { ...judged ? answered('answer', row.verdict ?? 'held', [...measured, row.holdReason, look], row.reason) : failedAnswer(reasons, row.reason ?? null), ...sized(size) };
 }

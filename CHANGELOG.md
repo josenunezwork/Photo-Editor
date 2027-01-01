@@ -17,6 +17,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Saved Looks
 - A Look that takes logos away no longer holds a photo only for a soft shadow or for the gaps between a cabinet's doors. Anything else that may be a logo still holds it, and it now also sees labels and names over a product's edge that it used to miss.
 
+### Saved looks from the command line
+- `method run` no longer holds a photo only because the product in it is small. It enlarges the product up to 1.5 times and finishes the photo. Where that is not enough, the product stands smaller in the frame, and the run says how much of the frame it fills. These photos are listed apart and go into no package until you accept them. A product that would still fill less than about a tenth of the frame is held. `--small-photos ask` holds them all as before. Nothing changes with `--baseline`, `--allow-smaller` or `--catalogue-release`, nor in a folder that you have already begun.
+
 ### What Ask sends
 - Ask no longer reads from your files when or where a photo was taken, nor the camera data, remarks and file paths kept inside a Photoshop file, and your own notes for Claude and Codex (CLAUDE.md, AGENTS.md) no longer go along with its questions. So it can no longer sort photos by the day they were taken, and Antigravity, when it draws for you, still follows your own rules for it.
 
