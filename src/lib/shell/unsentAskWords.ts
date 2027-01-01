@@ -37,4 +37,8 @@ export function unsentWordsOfLastTime(): readonly string[] {
   isTaken = true;
   return words;
 }
+/** Where the words of last time stand now. They lie there alone, so that clearing that place forgets them. */
+export function keepTakenWords(taken: Partial<Record<Place, string>>): void {
+  for (const place of ['box', 'bar'] as const) if (taken[place] !== undefined || !isOfNow.has(place)) keepUnsentWords(place, taken[place] ?? '');
+}
 export function forgetUnsentWords(): void { isTaken = true; storeText(KEY, null, true); }

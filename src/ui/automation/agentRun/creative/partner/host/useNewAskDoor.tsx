@@ -16,7 +16,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { publishAskWorkspaceDraft } from '@/lib/shell/askWorkspaceDraft';
 import { openProgramForWish, useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
-import { keepUnsentWords, unsentWordsOfLastTime } from '@/lib/shell/unsentAskWords';
+import { keepTakenWords, keepUnsentWords, unsentWordsOfLastTime } from '@/lib/shell/unsentAskWords';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -89,7 +89,8 @@ export function useNewAskDoor(panel: PanelNow) {
     const [first, ...others] = unsentWordsOfLastTime();
     if (first === undefined) return;
     // Other words may stand in the box by now: then the menu's bar opens with these.
-    const left = publishAskWorkspaceDraft(first) === 'published' ? others[0] : first;
+    const isInBox = publishAskWorkspaceDraft(first) === 'published', left = isInBox ? others[0] : first;
+    keepTakenWords({ ...(isInBox ? { box: first } : {}), ...(left === undefined ? {} : { bar: left }) });
     if (left !== undefined) useProgramBoxWindow.setState({ unsaid: left });
   }, [isSwitchedOn]);
   const wasKept = useRef(false);
