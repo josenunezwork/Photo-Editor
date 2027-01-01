@@ -41,7 +41,8 @@ So a program is stopped when less than 2 GB are free and more than 1 GB went sin
 layered files of 60 GB on a large disk. There is no limit on how much a program writes while there is room.
 
 **New limits, 31 December 2026: how large a file may be that goes to the person.** To be made anew it has to lie in the memory of the app, and one file could take all there is. A picture may have 64 million pixels, which is what
-the app itself opens, and 400 MB; a layered file 1,500 MB; a table or text 100 MB. They let through a poster of 64 megapixels as PNG, a page of 24 megapixels with ten full layers, and a list of a million products.
+the app itself opens, and 400 MB; a layered file 1,500 MB; a table or text 100 MB. They let through a poster of 64 megapixels as PNG, a page of 24 megapixels with ten full layers, and a list of a million products. A program may hand over 2,000 files, such as 300
+photos in five sizes; of more the person is told.
 
 **What was measured** (one Mac with 30 cores, under load): the process starts in 0.12 to 0.19 s, and in 2.4 s the first time after the packages were laid down; an empty cell takes 1.2 ms; a picture of
 12 megapixels goes to the app and comes back as a mask in 0.09 to 0.3 s, and in 0.04 s out of the store. The cut-out of a sample photo took 7 s, and 1 ms the second time.
@@ -55,9 +56,13 @@ its `desktop:test` step and for the heavy tests: then a missing Python, or a mis
 - How Python comes to a person's Mac is not decided. For development `desktop/python/setup.sh` makes it, from pinned versions, in the person's cache folder.
 - Memory and disk are looked at four times a second, and once a second between two cells, so a program can be over a limit for a moment.
 - A program can still learn that a process of some number is there, its group, and how its program is signed.
-- Of the program's own bytes a layered file that was written anew still has the names of its layers, its words with their fonts and sizes, its pixels, and the numbers of its effects and adjustments. Its smart objects become
-  plain pixels, and its notes, profile and preview are gone.
-- A picture that is made anew loses its print density, a JPEG or WebP is packed a second time, and 16 bits for each color, GIF, AVIF and HEIC are not handed over.
+- Of the program's own bytes a layered file that was written anew still has the names of its layers, its words with their fonts and sizes, its pixels, and the numbers of its effects and adjustments. Its notes,
+  profile and preview are gone.
+- A picture that is made anew keeps its size in pixels and its print density, and a PNG its 16 bits and greys. A JPEG or WebP is packed a second time, about as finely as it was. What becomes plainer is told in one line: 16 bits
+  of a TIFF or a layered file become 8, CMYK becomes RGB, of an animation or of several pages the first picture stays, smart objects become plain pixels and artboards plain groups.
+- PDF, SVG, HTML, GIF, AVIF and HEIC are not handed over. The guide says so before a program is written, and whoever wrote one that hands over such a file is told at once why and what goes instead; where nobody writes it again,
+  the person is told. The reasons, the date and the wishes that lead there stand beside the limit in `forPerson.ts`. A PDF or GIF would take a writer of our own around pictures that were made anew, an AVIF a reader that
+  needs no browser.
 - A program can read the name of the person's account in the path of its working folder, of its Python and of `cg`. What it says is told with `~` in the place of the person's folder; a program that means to can write the
   name in another way.
 - Words that a program paints into its result can reach the small model that looks at it, and no code can keep that model from believing them. Two looks that have to agree, and doubts that are always told to the person, are
