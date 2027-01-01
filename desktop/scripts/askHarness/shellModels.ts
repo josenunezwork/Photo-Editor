@@ -27,6 +27,8 @@ export interface ShellModels {
   close(): Promise<void>;
 }
 
+/** So long a question may take, in work that this Mac could do for it. Before the first one the model starts, too: about 8 seconds on a quiet Mac. */
+const ANSWER_MS = 90_000;
 /** So long nobody waits again for a model that did not answer in time: each cut would take minutes to learn the same. */
 const RESTS_MS = 5 * 60_000;
 
@@ -56,8 +58,8 @@ export async function finderByWordsHere(app = appFolder(), engine = asEngineHasI
     if (text === null) continue;
     const { close, sam } = await modelsOf(createModelsSection({ ...deps, readText: (path) => (basename(path) === 'desktop.json' ? text : null) }));
     if (!sam) continue;
-    const own = { rest: close };
-    return { sam: { byName: (...given) => inTurn(own, () => sam.byName(...given)), inBox: (...given) => inTurn(own, () => sam.inBox(...given)) }, close: () => { void close(); } };
+    const own = { rest: close, end: () => { void close(); } };
+    return { sam: { byName: (part, text, signal) => inTurn(own, () => sam.byName(part, text, signal), signal), inBox: (part, box, signal) => inTurn(own, () => sam.inBox(part, box, signal), signal) }, close: own.end };
   }
   return null;
 }
@@ -69,12 +71,18 @@ async function modelsOf(section: DesktopSection): Promise<ShellModels> {
   type Segment = NonNullable<PlatformHost['models']>['segment'];
   const once: Segment = async (request) => { try { return { ok: true, value: await handlers['models.segment']!(request) as never }; } catch (error) { return { ok: false, code: (error as { desktopCode?: DesktopErrorCode }).desktopCode ?? 'failed' }; } };
   /** Until when nobody waits again for a model that did not answer in time. */
-  const restsTo = new Map<string, number>();
+  const restsTo = new Map<string, number>(), late = { ok: false, code: 'timeout' } as const;
+  let closings = 0;
   const models: NonNullable<PlatformHost['models']> = {
     status: async (request) => ({ ok: true, value: await handlers['models.status']!(request) as never }),
     segment: async (request) => {
-      if (performance.now() < (restsTo.get(request.model) ?? 0)) return { ok: false, code: 'timeout' };
-      const first = await once(request), said = first.ok || first.code !== 'failed' ? first : await once(request); // One that broke off starts anew, and gives the same answer.
+      if (performance.now() < (restsTo.get(request.model) ?? 0)) return late;
+      const before = closings;
+      // One that broke off starts anew, and gives the same answer; not one that we ended.
+      const answer = async (): ReturnType<Segment> => { const first = await once(request); return first.ok || first.code !== 'failed' || closings !== before ? first : once(request); };
+      let stop = (): void => undefined;
+      const said = await Promise.race([answer(), new Promise<typeof late>((done) => { stop = afterWork(ANSWER_MS, () => { done(late); }); })]);
+      stop();
       if (!said.ok && said.code === 'timeout') restsTo.set(request.model, performance.now() + RESTS_MS);
       return said;
     },
@@ -89,6 +97,6 @@ async function modelsOf(section: DesktopSection): Promise<ShellModels> {
       if (!found) throw new NoAnswer('The cut-out model on this Mac did not answer.');
       return coverAt(found, { width, height });
     }),
-    close: async () => { await section.stop?.(); },
+    close: async () => { closings += 1; await section.stop?.(); },
   };
 }

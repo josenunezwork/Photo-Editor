@@ -3,8 +3,8 @@ import { availableParallelism, loadavg } from 'node:os';
 
 /** So often it is asked how crowded the Mac is. */
 const LOOK_MS = 1000;
-/** What is stuck on a crowded Mac ends all the same, at most four times as late. */
-const LEAST = 0.25;
+/** Whatever hangs ends by the clock, too: however crowded the Mac is, a limit is over after twice its time. */
+const LEAST = 0.5;
 
 const shareNow = (): number => Math.min(1, Math.max(LEAST, availableParallelism() / Math.max(1, loadavg()[0]!)));
 
@@ -14,7 +14,7 @@ export function afterWork(ms: number, onOver: () => void, share = shareNow): () 
   const look = (): void => {
     const wait = Math.max(1, Math.min(LOOK_MS, left)), from = performance.now();
     timer = setTimeout(() => {
-      // After a pause of the whole process, as when the Mac slept, no more than twice the wait counts.
+      // What this process did itself in the meantime, or slept through with the Mac, is not the time of whoever it waits for.
       left -= Math.min(performance.now() - from, 2 * wait) * share();
       if (left >= 1) look(); else onOver();
     }, wait);

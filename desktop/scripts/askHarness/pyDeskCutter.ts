@@ -71,7 +71,7 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
   const strongly: Find = async (photo, signal) => {
     signal.throwIfAborted();
     // One that does not run here is not asked again.
-    try { return await (kept ??= keptMasks(masks, strongMask))(photo, `strong-${await printOf(photo)}`); } catch (error) { isBroken = true; throw error; }
+    try { return await (kept ??= keptMasks(masks, strongMask))(photo, `strong-${await printOf(photo)}`, signal); } catch (error) { isBroken ||= !signal.aborted; throw error; }
   };
   /** One whole cut by one of the two. */
   const by = async (find: Find, photo: Pixels, { box, thing }: CutAsked, finder: SamFinder | null, signal: AbortSignal): Promise<One> => {

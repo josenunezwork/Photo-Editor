@@ -9,7 +9,7 @@ export const PROGRAM_MS = 180_000;
 export const CELL_MS = 60_000, CELL_MB = 6000;
 /** What our own code measures, shows or lays side by side takes seconds; on a busy Mac and a large set, a minute. */
 export const MEASURE_MS = 120_000;
-/** A tool of the app that does not come back would hold its cell for good. It counts as work (workTime.ts): one that waits behind other programs is not late. */
+/** A tool of the app that does not come back would hold its cell for good. It counts as work (workTime.ts), for one that waits behind other programs is not late: by the clock it is never more than twice as long. */
 export const TOOL_MS = 300_000;
 /** On a busy Mac a cell that runs again to bring back the memory may need so many times as long as it may have had. */
 export const AGAIN = 3;

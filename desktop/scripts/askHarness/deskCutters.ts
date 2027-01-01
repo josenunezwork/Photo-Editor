@@ -15,8 +15,8 @@ import { strongCutterAt } from './strongCutterFiles';
 /** It ships with this code: its own length and sum are right. */
 function shipped(path: string): FileAt { const bytes = readFileSync(path); return { path, byteLength: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex') }; }
 
-const maskBy = (run: GraphicsModel['run']) => async ({ data, height, width }: Pixels): Promise<ModelMask> => {
-  const input = preprocessForSalientObject(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), width, height), alpha = await run(new Uint8Array(input.buffer, input.byteOffset, input.byteLength));
+const maskBy = (run: GraphicsModel['run']) => async ({ data, height, width }: Pixels, signal?: AbortSignal): Promise<ModelMask> => {
+  const input = preprocessForSalientObject(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), width, height), alpha = await run(new Uint8Array(input.buffer, input.byteOffset, input.byteLength), signal);
   if (alpha.byteLength !== SIZE * SIZE) throw new Error('The cut-out model gave no mask.');
   return { width: SIZE, height: SIZE, alpha };
 };

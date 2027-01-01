@@ -15,12 +15,12 @@ function isWhole(path: string): boolean {
 }
 
 /** What is given is as large as the photo. */
-export function keptMasks(folder: string, make: (photo: Pixels) => Promise<ModelMask>): (photo: Pixels, key: string) => Promise<Uint8Array> {
+export function keptMasks(folder: string, make: (photo: Pixels, signal?: AbortSignal) => Promise<ModelMask>): (photo: Pixels, key: string, signal?: AbortSignal) => Promise<Uint8Array> {
   mkdirSync(folder, { recursive: true });
-  return async (photo, key) => {
+  return async (photo, key, signal) => {
     const path = join(folder, `${key}.mask`);
     if (!isWhole(path)) {
-      const found = await make(photo), out = Buffer.alloc(8 + found.alpha.length);
+      const found = await make(photo, signal), out = Buffer.alloc(8 + found.alpha.length);
       out.writeUInt32LE(found.width, 0); out.writeUInt32LE(found.height, 4); out.set(found.alpha, 8);
       const part = `${path}.${process.pid.toString()}.tmp`;
       writeFileSync(part, out); renameSync(part, path);

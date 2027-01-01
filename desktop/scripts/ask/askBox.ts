@@ -49,7 +49,7 @@ export function macTools(masks: string, onChip?: OnChip): MacTools {
   const inTurn = <T,>(work: () => Promise<T>): Promise<T> => { const mine = isFree.then(work); isFree = mine.catch(() => undefined); return mine; };
   return {
     cutOut, imagine, clear: clearAway, cut: cutFree, fill: fillHere, lacksCutter: () => lacks,
-    cutout: (photo: Pixels, signal) => inTurn(async () => { signal.throwIfAborted(); try { return await cutter.cover(photo, await printOf(photo)); } catch (error) { if (signal.aborted) throw error; lacks = true; throw new NoAnswer('The cut-out model is not on this Mac.'); } }),
+    cutout: (photo: Pixels, signal) => inTurn(async () => { signal.throwIfAborted(); try { return await cutter.cover(photo, await printOf(photo), signal); } catch (error) { if (signal.aborted) throw error; lacks = true; throw new NoAnswer('The cut-out model is not on this Mac.'); } }),
     close: () => { cutter.close(); },
   };
 }

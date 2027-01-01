@@ -9,16 +9,17 @@ import { afterWork } from '../pydesk/workTime';
 import { frameReader, packed } from './boxFrames';
 import { lacksBox } from './boxPort';
 import { GRAPHICS_OPS, type ModelAt } from './graphicsAsked';
-import { inTurn } from './largeModels';
+import { inTurn, type LargeModel } from './largeModels';
 
-export interface GraphicsModel { readonly run: (view: Uint8Array) => Promise<Uint8Array<ArrayBuffer>>; readonly close: () => void }
+export interface GraphicsModel { readonly run: (view: Uint8Array, signal?: AbortSignal) => Promise<Uint8Array<ArrayBuffer>>; readonly close: () => void }
 
 /** At rest it holds a part of the memory of the graphics chip. */
 const REST_MS = 60_000, END_MS = 3000;
 /** In work that this Mac could do for it. It starts in two seconds and a view takes less than half of one: what takes that long is not coming. */
 const START_MS = 60_000, VIEW_MS = 20_000;
-/** This Mac does not run the model, and asking again is no use. */
+/** This Mac does not run the model, or not now, and asking again is no use. */
 class NotHere extends Error {}
+const NEVER = new AbortController().signal;
 
 const PAGE = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'"><script src="runtime.js"></script><script src="page.js"></script>`;
 /** The page's own world has no Electron in it: it only gets the port. */
@@ -26,7 +27,8 @@ const PRELOAD = `require('electron').ipcRenderer.once('graphics', ({ ports }) =>
 
 interface Opened { readonly ask: (op: number, bytes: Uint8Array) => Promise<Uint8Array<ArrayBuffer>>; readonly child: ChildProcess }
 
-async function openGraphics(model: ModelAt, onGone: () => void): Promise<Opened> {
+/** It ends with `life`, whatever it does at that time. */
+async function openGraphics(model: ModelAt, life: AbortSignal, onGone: () => void): Promise<Opened> {
   const lacks = lacksBox();
   // Electron's own index would fetch what is missing.
   if (lacks) throw new NotHere(lacks);
@@ -42,23 +44,29 @@ async function openGraphics(model: ModelAt, onGone: () => void): Promise<Opened>
   // Chromium's own remarks start with a bracket; what is left is a fault of ours.
   child.stderr.setEncoding('utf8').on('data', (text: string) => { for (const line of text.split('\n')) if (line.trim() && !line.startsWith('[')) console.error(line); });
   const waiting: { readonly done: (bytes: Uint8Array<ArrayBuffer>) => void; readonly fail: (error: Error) => void }[] = [];
-  const next = (): Promise<Uint8Array<ArrayBuffer>> => new Promise((done, fail) => { waiting.push({ done, fail }); });
-  child.once('exit', () => {
+  let isGone = false, isLate = false;
+  const ended = (): Error => new (isLate ? NotHere : Error)('The page of the graphics chip ended.'), end = (): void => { child.kill('SIGKILL'); };
+  const next = (): Promise<Uint8Array<ArrayBuffer>> => new Promise((done, fail) => { if (isGone) fail(ended()); else waiting.push({ done, fail }); });
+  const gone = (): void => {
+    isGone = true;
     onGone();
     // A helper of it that stands still keeps the pipes open.
     hold(child, false);
-    for (const { fail } of waiting.splice(0)) fail(new Error('The page of the graphics chip ended.'));
+    for (const { fail } of waiting.splice(0)) fail(ended());
     // A helper of Electron may still write there. What stays behind in the temporary folder is no reason to end whoever asked.
     try { rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* The system clears it. */ }
-  });
+  };
+  // On a full Mac it does not even start.
+  child.once('exit', gone).once('error', gone);
+  if (life.aborted) end(); else life.addEventListener('abort', end, { once: true });
   child.stdin.on('error', () => undefined);
   child.stdout.on('data', frameReader((op, bytes) => { const one = waiting.shift(); if (op === GRAPHICS_OPS.failed) one?.fail(new Error(new TextDecoder().decode(bytes))); else one?.done(bytes as Uint8Array<ArrayBuffer>); }));
   /** What does not come in time does not come at all, and nobody waits for it. */
-  const inTime = async <T,>(answer: Promise<T>, most: number): Promise<T> => { const stop = afterWork(most, () => { child.kill('SIGKILL'); }); try { return await answer; } finally { stop(); } };
+  const inTime = async <T,>(answer: Promise<T>, most: number): Promise<T> => { const stop = afterWork(most, () => { isLate = true; end(); }); try { return await answer; } finally { stop(); } };
   await inTime(next(), START_MS);
   const ask: Opened['ask'] = (op, bytes) => { const answer = next(); child.stdin.write(packed(op, bytes)); return inTime(answer, op === GRAPHICS_OPS.open ? START_MS : VIEW_MS); };
   // A page that is still there has looked at the files and the chip, and says no.
-  try { await ask(GRAPHICS_OPS.open, new TextEncoder().encode(JSON.stringify(model))); } catch (error) { const isEnded = child.exitCode !== null || child.signalCode !== null; child.kill('SIGKILL'); throw isEnded ? error : new NotHere((error as Error).message, { cause: error }); }
+  try { await ask(GRAPHICS_OPS.open, new TextEncoder().encode(JSON.stringify(model))); } catch (error) { const wasGone = isGone; end(); throw wasGone ? error : new NotHere((error as Error).message, { cause: error }); }
   return { ask, child };
 }
 
@@ -66,30 +74,35 @@ async function openGraphics(model: ModelAt, onGone: () => void): Promise<Opened>
 function hold(child: ChildProcess, isHeld: boolean): void { const turn = isHeld ? 'ref' : 'unref'; child[turn](); for (const pipe of [child.stdin, child.stdout, child.stderr]) (pipe as unknown as { ref(): void; unref(): void })[turn](); }
 
 export function graphicsModel(model: ModelAt): GraphicsModel {
-  let opened: Promise<Opened> | null = null, rest: ReturnType<typeof setTimeout> | undefined;
-  const own = { rest: async (): Promise<void> => {
-    clearTimeout(rest);
-    const one = await opened?.catch(() => null), child = one?.child;
-    opened = null;
-    if (!one || child?.exitCode !== null || child.signalCode !== null) return;
-    hold(child, true);
-    await new Promise((gone) => { child.once('exit', gone); setTimeout(() => { child.kill('SIGKILL'); }, END_MS).unref(); child.stdin!.end(); });
-  } };
+  interface Here { readonly life: AbortController; readonly page: Promise<Opened> }
+  let here: Here | null = null, rest: ReturnType<typeof setTimeout> | undefined;
+  const own: LargeModel = {
+    rest: async () => {
+      clearTimeout(rest);
+      const one = await here?.page.catch(() => null), child = one?.child;
+      here = null;
+      if (!one || child?.exitCode !== null || child.signalCode !== null) return;
+      hold(child, true);
+      await new Promise((gone) => { child.once('exit', gone); setTimeout(() => { child.kill('SIGKILL'); }, END_MS).unref(); child.stdin!.end(); });
+    },
+    end: () => { here?.life.abort(); here = null; },
+  };
+  const open = (): Here => { const life = new AbortController(), mine: Here = { life, page: openGraphics(model, life.signal, () => { if (here === mine) here = null; }) }; return mine; };
   const ask = async (view: Uint8Array): Promise<Uint8Array<ArrayBuffer>> => {
     clearTimeout(rest);
-    const mine = opened ??= openGraphics(model, () => { if (opened === mine) opened = null; }), one = await mine;
+    const one = await (here ??= open()).page;
     hold(one.child, true);
     try { return await one.ask(GRAPHICS_OPS.view, view); } finally { hold(one.child, false); rest = setTimeout(() => { void own.rest(); }, REST_MS); rest.unref(); }
   };
   return {
-    run: (view) => inTurn(own, async () => {
+    run: (view, signal = NEVER) => inTurn(own, async () => {
       try { return await ask(view); } catch (error) {
-        if (error instanceof NotHere) throw error;
+        if (error instanceof NotHere || signal.aborted) throw error;
         // It broke off, or lost the chip. A new page gives the same answer.
         await own.rest();
         return ask(view);
       }
-    }),
+    }, signal),
     close: () => { void own.rest(); },
   };
 }
@@ -97,9 +110,9 @@ export function graphicsModel(model: ModelAt): GraphicsModel {
 /** One page for all who ask in a process, also where the folder of the models is another one later. */
 export function graphicsRun(at: () => ModelAt): GraphicsModel['run'] {
   let running: { readonly path: string; readonly model: GraphicsModel } | null = null;
-  return (view) => {
+  return (view, signal) => {
     const model = at(), { path } = model.files.at(-1)!;
     if (running?.path !== path) { running?.model.close(); running = { path, model: graphicsModel(model) }; }
-    return running.model.run(view);
+    return running.model.run(view, signal);
   };
 }

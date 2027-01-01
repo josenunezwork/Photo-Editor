@@ -2,7 +2,7 @@
 // standard input and output. The first frame names the model's files; each one after it is a view.
 
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, rmSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -53,7 +53,7 @@ void app.whenReady().then(async () => {
   process.stdin.on('data', frameReader((op, bytes) => {
     (op === GRAPHICS_OPS.open ? open(JSON.parse(new TextDecoder().decode(bytes)) as ModelAt) : ask({ view: bytes as Uint8Array<ArrayBuffer> })).then(tell, (error: unknown) => { tell({ id: 0, wrong: String(error) }); });
   }));
-  // Whoever asked is gone, or done.
-  process.stdin.on('end', () => app.exit(0));
+  // Whoever asked is gone, or done, and nobody else may be there to clear the folder.
+  process.stdin.on('end', () => { try { rmSync(folder, { recursive: true, force: true }); } finally { app.exit(0); } });
   process.stdout.write(packed(GRAPHICS_OPS.ready));
 });

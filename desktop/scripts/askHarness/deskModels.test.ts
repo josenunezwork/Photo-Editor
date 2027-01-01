@@ -41,5 +41,5 @@ it('are not run where a file is harmed', async () => {
   writeFileSync(path, '');
   truncateSync(path, byteLength);
   expect(largeFillHere.isHere()).toBe(true);
-  await expect(largeFillHere.draw(new Uint8ClampedArray(512 * 512 * 4))).rejects.toThrow('is damaged');
+  await expect(largeFillHere.draw(new Uint8ClampedArray(512 * 512 * 4), new AbortController().signal)).rejects.toThrow('is damaged');
 }, 60_000);
