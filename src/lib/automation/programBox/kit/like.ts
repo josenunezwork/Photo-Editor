@@ -70,7 +70,9 @@ export function groundOf(photo: Picture, thing: Picture | null): Ground {
 /** The lamps of a room and the day differ along one line, from amber to blue, and little across it. */
 const /** So much more or less blue than red may be the lamp; and of that a thing takes a part, for a cream paper looks just like it. */ LAMP = 0.5, ACROSS = 0.09, OF_IT = 0.5, MOST_LIGHT = 1.1, /** Lighter than this, in linear light, a photo begins to burn out. */ NEARLY = 0.82;
 /** Cell by cell, of 255 and where nothing gets lighter, how near both photos come to one lamp over all; so much of the photo has to; and so many cells have to tell a lamp from a new ground behind a thing that stayed as it was. */
-const ONE_LAMP = 9, NEARLY_ALL = 0.9, TELLING = 0.02;
+const ONE_LAMP = 9, NEARLY_ALL = 0.9, TELLING = 0.02, /** So much of the photo has to tell the lamp at all. */ LAMP_CELLS = 0.5;
+/** Pure white and pure black tell nothing of the light. */
+const BURNT = Math.log(0.95), BLACK = Math.log(0.02);
 /** Whether both are one photo, of which the other is in another light. Then all of the difference is the lamp's, however strong it is: nothing else turns every color in one way, the thing's with the ground's. */
 function isSamePhoto({ cells: { h, logs, w } }: Ground, { cells: other }: Ground, from: readonly number[], to: readonly number[]): boolean {
   if (w !== other.w || h !== other.h) return false;
@@ -88,6 +90,15 @@ function isSamePhoto({ cells: { h, logs, w } }: Ground, { cells: other }: Ground
     if (tells) { told += 1; if (isAlike) telling += 1; }
   }
   return alike >= w * h * NEARLY_ALL && told >= w * h * TELLING && telling >= told * NEARLY_ALL;
+}
+/** On boards or stones no plain ground tells the lamp. But where both are the same scene, cell by cell, the middle of all that changed is the lamp, and `isSamePhoto` says whether it was one lamp over all. What is burnt out or black in one of them does not count. */
+function oneLamp(here: Ground, there: Ground): { readonly from: number[]; readonly to: number[] } | null {
+  const { h, logs, w } = here.cells, { h: high, logs: other, w: wide } = there.cells, tells = (one: number): boolean => one < BURNT && one > BLACK;
+  if (w !== wide || h !== high) return null;
+  const cells = Array.from({ length: w * h }, (_, p) => p * 3).filter((at) => [0, 1, 2].every((c) => tells(logs[at + c]!) && tells(other[at + c]!)));
+  if (cells.length < w * h * LAMP_CELLS) return null;
+  const middle = (of: (at: number) => number): number => Float64Array.from(cells, of).sort()[cells.length >> 1]!, from = [0, 1, 2].map((c) => middle((at) => logs[at + c]!)), to = from.map((one, c) => one + middle((at) => other[at + c]! - logs[at + c]!));
+  return isSamePhoto(here, there, from, to) ? { from, to } : null;
 }
 interface Change { readonly gain: readonly [number, number, number]; readonly isLamp: boolean; readonly isLight: boolean }
 /** What the lamp did, by the two grounds: from one to the other. */
@@ -137,8 +148,7 @@ export function withoutRoomLight<T extends Picture>(photo: Picture, thing: T): T
   return { ...thing, data: out };
 }
 
-/** Pure white and pure black tell nothing of the light. */
-const BURNT = Math.log(0.95), BLACK = Math.log(0.02), /** As a logarithm, so much of a difference is seen. */ SEEN = 0.035;
+const /** As a logarithm, so much of a difference is seen. */ SEEN = 0.035;
 /** A shadow is made at most so many times deeper or fainter: more would show the steps of the file. */
 const DEEPER = [0.35, 2.2] as const, POWERS = 1024, /** So far, in pixels, a rim looks for its ground. */ REACH = 9;
 const isPicture = (value: unknown): value is Picture => typeof value === 'object' && value !== null && 'data' in value && (value as Picture).data instanceof Uint8ClampedArray;
@@ -159,16 +169,16 @@ export function like<T extends Picture>(photo: T, second: unknown, third?: Pictu
 
   // What the light did: by the two grounds where both are even, else by the middle of all that is nearly gray, and then only part of it.
   const plainly = (one: Ground): number[] => (areEven ? [0, 1, 2].map((c) => one.field.log(0.5, 0.5, c)) : middleLogs(one, (p) => { const [red, blue] = tintOf(one.cells.logs, p * 3); return Math.hypot(red, blue) < 0.7; }));
-  const from = plainly(here), to = plainly(there), isSame = areEven && isSamePhoto(here, there, from, to), change = changeBetween(from, to, !isSame && (!areEven || thing) ? OF_IT : 1, isSame), isTold = areEven && [from, to].every((one) => lightOf(one, 0) < BURNT && lightOf(one, 0) > BLACK), diff = to.map((one, c) => one - from[c]!), tint = Math.hypot(...tintOf(diff, 0));
+  const scene = areEven ? null : oneLamp(here, there), from = scene?.from ?? plainly(here), to = scene?.to ?? plainly(there), isSame = scene !== null || (areEven && isSamePhoto(here, there, from, to)), change = changeBetween(from, to, !isSame && (!areEven || thing) ? OF_IT : 1, isSame), isTold = areEven && [from, to].every((one) => lightOf(one, 0) < BURNT && lightOf(one, 0) > BLACK), diff = to.map((one, c) => one - from[c]!), tint = Math.hypot(...tintOf(diff, 0));
   const gain = change.gain.slice() as [number, number, number], level = Math.log(lightOf(gain, 0)), sameLight = !wants('light') || !change.isLight || (areEven && !isTold), part = isSame || (areEven && !thing) ? 1 : OF_IT;
   for (let c = 0; c < 3; c += 1) gain[c]! = (gain[c]! / Math.exp(level)) ** much('color') * (sameLight ? 1 : Math.exp(level * part * much('light')));
   if (!sameLight && Math.abs(level * part) > SEEN) took.push('light');
   if (wants('color') && change.isLamp && tint > SEEN) took.push('color');
-  if (!areEven) misfits.push(`${isEvenThere ? 'This photo' : 'The photo that leads'} has no even ground, so its light and tint could only be brought near`);
+  if (!areEven && !scene) misfits.push(`${isEvenThere ? 'This photo' : 'The photo that leads'} has no even ground, so its light and tint could only be brought near`);
   else if (wants('color') && !change.isLamp) misfits.push('The two grounds are of different colors and not one ground in another light, so the colors of the thing stay as they are');
 
   let data: Uint8ClampedArray<ArrayBuffer>;
-  if (thing && wants('ground') && isEvenThere) {
+  if (thing && wants('ground') && isEvenThere && !scene) {
     const power = wants('shadow') && !isSame && here.depth && there.depth ? Math.min(DEEPER[1], Math.max(DEEPER[0], there.depth / here.depth)) : 1;
     took.push('ground');
     if (wants('shadow') && isEvenHere && here.depth && there.depth && Math.abs(power - 1) > 0.1) took.push('shadow');
@@ -177,14 +187,14 @@ export function like<T extends Picture>(photo: T, second: unknown, third?: Pictu
     if (!isEvenHere) misfits.push('Its own ground was not even, so the shadow is a new one');
   } else {
     data = relit(own.data, gain);
-    if (wants('ground') && !isEvenThere && thing) misfits.push('The ground of the other photo is not even, so it cannot be laid behind another thing: the ground stays');
+    if (scene) { if (thing && wants('ground')) took.push('ground'); } else if (wants('ground') && !isEvenThere && thing) misfits.push('The ground of the other photo is not even, so it cannot be laid behind another thing: the ground stays');
     else if (wants('ground') && areEven && !thing && Math.hypot(...diff.map((one, c) => one - Math.log(gain[c]!))) > SEEN * 2) misfits.push('The ground is still another one: only with the thing named, by `find` in a line, can it follow');
   }
   const parts = Object.defineProperties({}, {
     ...(isEvenThere ? { ground: { enumerable: true, get: () => bareGround(own, there.field) } } : {}),
     ...(thing ? { thing: { enumerable: true, get: () => ({ ...thing, data: relit(thing.data, gain) }) } } : {}),
   }) as Likeness['parts'];
-  return { ...photo, data, parts, near: Math.round(100 * Math.min(1, there.even, areEven ? 1 : 0.5) * (misfits.length > 1 ? 0.8 : 1)) / 100, misfits, took, isSamePhoto: isSame };
+  return { ...photo, data, parts, near: scene ? 1 : Math.round(100 * Math.min(1, there.even, areEven ? 1 : 0.5) * (misfits.length > 1 ? 0.8 : 1)) / 100, misfits, took, isSamePhoto: isSame };
 }
 
 /** The thing in its own light over a ground, `under` in linear light, along its soft rim. */

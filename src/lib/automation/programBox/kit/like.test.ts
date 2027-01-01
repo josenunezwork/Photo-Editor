@@ -44,3 +44,20 @@ it('a ground of another color is not taken for another lamp, and what does not f
   expect([busy.took.includes('ground'), busy.near < 0.6, /not even/u.test(busy.misfits.join(' '))]).toEqual([false, true, true]);
   expect(() => like(photo, photoOf(CREAM), { ground: true })).toThrow(/needs the thing/u);
 });
+
+it('takes off a yellow lamp on boards, where the other photo is the same scene, and says it cannot where other boards lead', () => {
+  const warm = [0.6, 0.51, 0.36], bytes = (one: number): number => Math.round(255 * (one <= 0.0031308 ? one * 12.92 : 1.055 * one ** (1 / 2.4) - 0.055));
+  const scene = (turn: number, lamp: readonly number[]): Parameters<typeof like>[1] & { left: number; top: number; width: number; height: number; data: Uint8ClampedArray<ArrayBuffer> } => {
+    const data = new Uint8ClampedArray(240 * 160 * 4);
+    for (let y = 0; y < 160; y += 1) for (let x = 0; x < 240; x += 1) {
+      const isThing = x > 90 && x < 150 && y > 50 && y < 120, board = Math.floor((y + turn * 9) / 20), light = 0.16 + 0.14 * Math.abs(Math.sin(board * 12.9 + turn)) + 0.05 * Math.sin(x / 9 + board * 2), color = isThing ? [0.5, 0.06, 0.05] : [light * 1.5, light, light * 0.6];
+      data.set([...color.map((one, c) => bytes(one * lamp[c]!)), 255], (y * 240 + x) * 4);
+    }
+    return { left: 0, top: 0, width: 240, height: 160, data };
+  };
+  const good = scene(0, [1, 1, 1]), made = like(scene(0, warm), good);
+  expect([made.isSamePhoto, made.misfits]).toEqual([true, []]);
+  expect(made.data.every((one, at) => Math.abs(one - good.data[at]!) <= 6)).toBe(true);
+  const other = like(scene(0, warm), scene(1, [1, 1, 1]));
+  expect([other.isSamePhoto, other.misfits.length]).toEqual([false, 1]);
+});
