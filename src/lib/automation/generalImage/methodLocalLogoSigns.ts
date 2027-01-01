@@ -28,6 +28,8 @@ const INK_CONTRAST = 30, INK_FLAT = 10, INK_SAME = 8;
 const PLATE_EVEN = 4, PLATE_LEAST = 0.0012, PLATE_MOST = 0.25, PLATE_STEP = 14, PLATE_EDGED = 0.9, PLATE_OUT = 0.2;
 /** A label the outline took in, read with its grain smoothed: this even, out beyond the outline beside it by this much, this near the ground, and at an end of the product at most this share of it. */
 const LABEL_SAME = 9, LABEL_OUT_BY = 8, LABEL_BESIDE = 6, LABEL_AT_END = 0.08;
+/** A flat shape of any form: its least share of the photo, its step to the product, and how unlike the product it is. */
+const PATCH_LEAST = 0.0006, PATCH_STEP = 24, PATCH_UNLIKE = 30, PATCH_PALE = 235, PATCH_DEEP = 40;
 
 export type LogoSign = 'on-the-ground' | 'at-the-frame' | 'across-the-product';
 /** Where the sign lies, seen from the product, and how near: a person who looks there need not search the photo. `outline`: a part of the cut-out itself is in doubt. */
@@ -232,6 +234,14 @@ function plateAt({ width: w, height: h, data }: LogoRaster, inside: Uint8Array):
   return null;
 }
 
+/** How far a patch is in color from the product close around it. */
+function unlikeProduct(data: LogoRaster['data'], inside: Uint8Array, patch: Uint8Array, color: readonly number[], w: number, h: number): number {
+  const touched = dilate(patch, w, h, 4), around = dilate(patch, w, h, 12), sum = [0, 0, 0];
+  let n = 0;
+  for (let i = 0; i < around.length; i++) if (around[i] && !touched[i] && inside[i]) { n++; for (let c = 0; c < 3; c++) sum[c]! += data[i * 4 + c]!; }
+  return n ? Math.max(...sum.map((v, c) => Math.abs(v / n - color[c]!))) : 0;
+}
+
 /** Labels are laid straight: a box, perhaps with round corners, or a disc. A seat or a shelf is seen at a slant. */
 const isLabelShaped = (area: number, wide: number, high: number): boolean => area >= wide * high * 0.9
   || Math.max(wide, high) <= Math.min(wide, high) * 1.12 && area >= wide * high * 0.74;
@@ -262,8 +272,7 @@ function standsOut(inside: Uint8Array, w: number, h: number, left: number, right
  * A label or badge over the product's edge that the outline took in: a flat plate, whatever is written on it, hard-edged all
  * round and partly against the ground. A real surface shades off somewhere.
  */
-function labelAt(raster: LogoRaster, inside: Uint8Array): number | null {
-  const { width: w, height: h } = raster, { data } = smoothed(raster);
+function labelAt({ width: w, height: h, data }: LogoRaster, inside: Uint8Array): number | null {
   const owner = new Int32Array(w * h), product = inside.reduce((sum, v) => sum + v, 0), beside = dilate(inside.map(v => 1 - v), w, h, LABEL_BESIDE);
   const apart = (i: number, j: number) => Math.max(Math.abs(data[i * 4]! - data[j * 4]!), Math.abs(data[i * 4 + 1]! - data[j * 4 + 1]!), Math.abs(data[i * 4 + 2]! - data[j * 4 + 2]!));
   for (let seed = 0; seed < owner.length; seed++) {
@@ -285,7 +294,8 @@ function labelAt(raster: LogoRaster, inside: Uint8Array): number | null {
     }
     // Burned-out white and drowned black are even by themselves.
     const color = [data[seed * 4]!, data[seed * 4 + 1]!, data[seed * 4 + 2]!];
-    if (plate.length < w * h * PLATE_LEAST || plate.length > product * PLATE_MOST || Math.min(...color) >= 240 || Math.max(...color) <= 16) continue;
+    const isLabel = plate.length >= w * h * PLATE_LEAST, pale = Math.min(...color), deep = Math.max(...color);
+    if (plate.length < w * h * PATCH_LEAST || plate.length > product * PLATE_MOST || pale >= 240 || deep <= 16) continue;
     // Its outer edge only: what is written on a label is no edge of it.
     const bw = right - left + 3, bh = bottom - top + 3, open = new Uint8Array(bw * bh), stack = [0];
     for (const i of plate) open[(((i - i % w) / w) - top + 1) * bw + i % w - left + 1] = 2;
@@ -299,7 +309,7 @@ function labelAt(raster: LogoRaster, inside: Uint8Array): number | null {
         if (open[j] === 2) { rim.push((ny + top - 1) * w + nx + left - 1); open[j] = 3; } else if (!open[j]) { open[j] = 1; stack.push(j); }
       }
     }
-    let edged = 0, out = 0;
+    let edged = 0, out = 0, onGround = 0, hard = 0, harder = 0;
     for (const i of rim) {
       const x = i % w, y = (i - x) / w;
       let step = 0;
@@ -308,13 +318,22 @@ function labelAt(raster: LogoRaster, inside: Uint8Array): number | null {
       const ends = x < 3 || y < 3 || x >= w - 3 || y >= h - 3;
       if (ends || step >= PLATE_STEP) edged++;
       if (ends || beside[i]) out++;
+      if (beside[i]) onGround++; else { if (step >= PLATE_STEP) hard++; if (step >= PATCH_STEP) harder++; }
     }
     let solid = 0;
     for (const v of open) if (v !== 1) solid++;
     // An outline that took a margin of ground in has a ring of it. A label is filled, but for what is written on it.
     const wide = right - left + 1, high = bottom - top + 1;
-    if (plate.length * 2 >= solid && edged >= rim.length * PLATE_EDGED && out >= rim.length * PLATE_OUT && isLabelShaped(solid, wide, high)
-      && standsOut(inside, w, h, left, right, top, bottom, solid <= product * LABEL_AT_END)) return ((top + bottom) >> 1) * w + ((left + right) >> 1);
+    const center = ((top + bottom) >> 1) * w + ((left + right) >> 1);
+    if (isLabel && plate.length * 2 >= solid && edged >= rim.length * PLATE_EDGED && out >= rim.length * PLATE_OUT && isLabelShaped(solid, wide, high)
+      && standsOut(inside, w, h, left, right, top, bottom, solid <= product * LABEL_AT_END)) return center;
+    const onProduct = rim.length - onGround;
+    if (edged >= rim.length * PLATE_EDGED && pale < PATCH_PALE && deep > PATCH_DEEP && plate.length >= solid * 0.6 && solid <= product * 0.12 && solid >= wide * high * 0.4 && Math.max(wide, high) <= Math.min(wide, high) * 3
+      && onGround >= rim.length * 0.4 && onProduct >= rim.length * 0.2 && hard >= onProduct * 0.95 && harder >= onProduct * 0.9) {
+      const laid = new Uint8Array(w * h);
+      open.forEach((v, i) => { if (v !== 1) laid[(top - 1 + Math.floor(i / bw)) * w + left - 1 + i % bw] = 1; });
+      if (unlikeProduct(data, inside, laid, color, w, h) >= PATCH_UNLIKE) return center;
+    }
   }
   return null;
 }
@@ -377,7 +396,7 @@ export function findLogoSign(raster: LogoRaster, alpha: Uint8Array): FoundSign |
       }
     }
   }
-  const laid = drawnInkAt(raster, inside) ?? plateAt(raster, inside) ?? labelAt(raster, inside) ?? letteringOverEdgeAt(raster, inside);
+  const laid = drawnInkAt(raster, inside) ?? plateAt(raster, inside) ?? labelAt(smooth, inside) ?? letteringOverEdgeAt(raster, inside);
   return laid === null ? seen : found('across-the-product', 'over', laid % w, Math.floor(laid / w));
 }
 

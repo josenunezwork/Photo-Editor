@@ -15,7 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Saved Looks
-- A Look that takes logos away finds more logos that reach over a product's edge: a label or a name that the cut-out would have kept, and a name that lies on its own soft shadow. It holds those photos for you to look at.
+- A Look that takes logos away finds more logos that reach over a product's edge: a label, a name or a flat shape in one color that the cut-out would have kept, and a name that lies on its own soft shadow. It holds those photos for you to look at.
 - When a photo is held because something in it may be a logo, the app and the commands now say where it lies, and what else it may be: a scrap, a shadow, or a part of the product that the outline left out.
 
 ### Text in Photoshop files

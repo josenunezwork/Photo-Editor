@@ -90,6 +90,16 @@ it('sees a label and a name over the edge that the outline took in, and a badge 
   expect(see(drawn((x, y) => badge(x, y) ? [146, 72, 182] : product(x, y) ? WOOD : [225, 225, 225], (x, y) => product(x, y) || badge(x, y))).holds).toBe(true);
 });
 
+it('sees a flat shape with the grain of a photo that runs over the edge, and takes ground, a black foot and a foot like the product for none', () => {
+  const GRAY: Color = [225, 225, 225], diamond = (x: number, y: number) => Math.abs(x - 300) + Math.abs(y - 478) < 44;
+  const see = ([r, g, b]: Color) => {
+    const { raster, alpha } = drawn((x, y) => { const by = (x * 7 + y * 13) % 11 - 5; return diamond(x, y) ? [r + by, g + by, b + by] : product(x, y) ? WOOD : GRAY; }, (x, y) => product(x, y) || diamond(x, y));
+    return findLogoSign(raster, alpha)?.place ?? null;
+  };
+  expect(see([200, 50, 40])).toEqual({ near: 'over', at: 'bottom' });
+  expect([see([222, 223, 224]), see([30, 30, 32]), see([138, 110, 82])]).toEqual([null, null, null]);
+});
+
 it('leaves a product its own print', () => {
   const name = letters(230, 300), { raster, alpha } = drawn((x, y) => name(x, y) ? INK : product(x, y) ? WOOD : [225, 225, 225], product);
   expect(findLogoSign(raster, alpha)).toBeNull();
