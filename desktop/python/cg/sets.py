@@ -1,0 +1,369 @@
+"""Many photos as one set: each with what is known of the thing in it, what is usual among them, and which stand apart.
+
+The app cuts each photo out and measures it as its own sets do, several side by side, and keeps what it found by the content of the photo."""
+import hashlib
+import os
+import re
+import zlib
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+
+import numpy as np
+from PIL import Image, ImageOps
+
+from . import check, edges, link, selfcheck
+from .asked import asked, packed
+from .layout import in_it, seen_of
+from .pictures import GIVEN, LAYERED, PHOTOS, names_here, picture, read_picture, why_unreadable
+from .rounds import asked_in_rounds
+from .seeing import NothingFound, cutout
+from .told import WrongCall, told
+
+MOST_AT_ONCE, MOST_PHOTOS, MOST_OPEN, MADE_IN = 4, 1000, 400_000_000, '.set'
+"""Photos that go up in one call; of a set; bytes of opened pictures that are held; and the folder for what is made."""
+CLOSED = ('.avif', '.gif', '.bmp', '.jp2', '.jxl', '.dng', '.cr2', '.cr3', '.nef', '.arw', '.raf', '.orf', '.rw2')
+"""Pictures that a person may give and that are not opened here."""
+MOST_NAMED = 12
+"""So many are named in one sentence for the person."""
+
+_open = OrderedDict()
+_covers, _lost, _unread = {}, {}, {}
+"""Where the thing lies in a picture that was made here, by its file: so who hands it on as an array need not have it cut out again. What seems to be left out of a cut-out. And why a given file cannot be read."""
+
+
+def _print_of(path):
+    stat = os.stat(path)
+    return path, stat.st_mtime_ns, stat.st_size
+
+
+def _opened(path):
+    """Read only: what is painted on a picture that is opened anew each time would be lost without a word."""
+    key = _print_of(path)
+    if key not in _open:
+        img = np.load(path) if path.endswith('.npy') else read_picture(path)
+        img.flags.writeable = False
+        _open[key] = img
+        while len(_open) > 1 and sum(one.nbytes for one in _open.values()) > MOST_OPEN:
+            _open.popitem(last=False)
+    _open.move_to_end(key)
+    return _open[key]
+
+
+def laid_down(img, cover=None):
+    """In a file under the print of its pixels: the pictures of a large set have no room in memory, and whoever goes back to an earlier stage finds them.
+    `cover`: how much the thing in it covers, 8 bit, where that is known."""
+    img = picture(img)
+    os.makedirs(MADE_IN, exist_ok=True)
+    path = os.path.join(MADE_IN, f'{hashlib.sha256(img).hexdigest()[:32]}-{img.shape[1]}.npy')
+    if not os.path.exists(path):
+        np.save(f'{path}.part.npy', img)
+        os.replace(f'{path}.part.npy', path)
+    if cover is not None:
+        _covers[path] = zlib.compress(np.ascontiguousarray(cover), 1)
+    return path
+
+
+def _of_row(name):
+    return property(lambda self: self._known()[name])
+
+
+class Photo:
+    """One photo of a set. Its picture is opened when it is asked for; what is known of its thing is found for the whole set at once, at the first question."""
+
+    def __init__(self, name, path, doubt=''):
+        self.name, self.doubt, self._among = name, doubt, [self]
+        self._lies(path)
+
+    def _lies(self, path):
+        self._path, self._cover, self._row = path, _covers.get(path), None
+
+    def __repr__(self):
+        return f'<photo {self.name}>'
+
+    def __array__(self, dtype=None, copy=None):
+        return np.array(self.img, dtype) if copy or dtype else self.img
+
+    @property
+    def img(self):
+        return _opened(self._path)
+
+    @img.setter
+    def img(self, new):
+        self._among = [self]
+        self._lies(laid_down(new))
+
+    @property
+    def size(self):
+        if self._row:
+            return self._row['width'], self._row['height']
+        if self._path.endswith('.npy'):
+            return self.img.shape[1], self.img.shape[0]
+        if self._path.lower().endswith(LAYERED):
+            return self.img.shape[1], self.img.shape[0]
+        with Image.open(self._path) as image:
+            return ImageOps.exif_transpose(image).size if image.getexif().get(0x0112, 1) > 4 else image.size
+
+    box, fills, foot, ground, light, shadow, sharp, kind, colors, why = (_of_row(name) for name in ('box', 'fills', 'foot', 'ground', 'light', 'shadow', 'sharp', 'kind', 'colors', 'why'))
+
+    def _known(self):
+        if self._row is None:
+            look_at(self._among)
+        return self._row
+
+    def mask(self):
+        if self._cover is None:
+            self._known()
+        width, height = self.size
+        mask = np.frombuffer(zlib.decompress(self._cover), np.uint8).reshape(height, width).astype(np.float32) / 255
+        if not (mask >= 0.5).any():
+            raise NothingFound(f'{self.name}: {self._row and self._row["why"] or "no thing was found in it"}.')
+        return mask
+
+    def thing(self, img=None):
+        """What stands in it on clear ground, with its own colors at the rim, cut to its place; and that place, as two slices. `img`: the photo in another light."""
+        mask = self.mask()
+        spot = edges.around(mask)
+        return edges.own_colors((self.img if img is None else img)[spot].copy(), mask[spot].copy()), spot
+
+    @property
+    def cut(self):
+        """What stands in it, as cg.cutout gives it."""
+        made = cutout(self.img, mask=self.mask())
+        doubt = self._row and (self._row['why'] or self._row['doubt'])
+        if doubt:
+            made.ok, made.sure, made.why = False, False, ' '.join(filter(None, [f'{doubt.rstrip(".")}.', made.why]))
+            print(f'{self.name}: look at its cut-out: {doubt.rstrip(".")}.')
+            selfcheck.tell('cutout', [selfcheck.Doubt('parts', doubt, self.box, {}, False)], self.img, made)
+        return made
+
+
+@dataclass(frozen=True)
+class Named:
+    name: str
+    why: str
+
+
+class Several(list):
+    """A list like any other. .left are those of which nothing was made, each with .name and .why."""
+
+    def __init__(self, some=()):
+        super().__init__(some)
+        self.left = list(getattr(some, 'left', ()))
+
+
+def listed(some):
+    return '; '.join(some[:MOST_NAMED]) + (f'; and {len(some) - MOST_NAMED} more' if len(some) > MOST_NAMED else '')
+
+
+class Account:
+    """What one call made, what it left out, what is to be looked at in the rest or is surely wrong there, and what the person hears of it. It lies among the steps
+    of the desk (selfcheck.py), so that it is forgotten together with its cell. A program that is written in one go sees no line that is printed here."""
+
+    def __init__(self, tool, made, looks, says=(), faults=()):
+        self.tool, self.line, self.made, self.left, self.looks, self.says, self.faults = tool, selfcheck._line(), [one.name for one in made], list(made.left), looks, says, faults
+
+    def went(self, results):
+        # What was left out is in the note of cg.finish.
+        return 'gone' if not (self.faults or self.looks) or self not in standing() else 'on' if self.faults else 'unknown', 0
+
+    def told(self):
+        # Without a sentence the desk takes it for no fault.
+        said = [one.rstrip('.') for one in (*self.faults, *self.looks)]
+        return {'tool': self.tool, 'line': self.line, 'check': 'look', 'why': f'{listed(said)}.', 'at': None, 'numbers': {}, 'certain': bool(self.faults)} if said else {}
+
+
+def keep_account(tool, made, looks, says=(), faults=()):
+    if link.desk is not None:
+        link.desk.steps.append((link.desk.cell, Account(tool, made, looks, says, faults)))
+
+
+def standing():
+    """Of all calls the last for each name: what an earlier one said of it counts no more."""
+    if link.desk is None:
+        return []
+    last = {name: step for _, step in link.desk.steps if isinstance(step, Account) for name in (*step.made, *(one.name for one in step.left))}
+    return list(dict.fromkeys(last.values()))
+
+
+def left_out(names):
+    """{name: why} of all that no call has made so far, without those `names`, which are handed over. Of several calls the last word on a name counts."""
+    left = {}
+    for _, step in link.desk.steps:
+        if isinstance(step, Account):
+            for name in step.made:
+                left.pop(name, None)
+            left.update({one.name: one.why for one in step.left})
+    return {name: why for name, why in left.items() if name not in names}
+
+
+def stem_of(name):
+    """Without the ending of a picture; a dot in a name of another kind is a part of it."""
+    stem, ending = os.path.splitext(name)
+    return stem if ending.lower() in PHOTOS else name
+
+
+@dataclass(frozen=True)
+class Usual:
+    """None: they do not agree on one."""
+    size: tuple
+    fills: float | None
+    foot: float | None
+    ground: str | None
+    light: float
+    shadow: float | None
+    odd: list
+    twice: list
+
+
+def _looked_over(one):
+    """Nobody looks at each cut-out of a large set. A photo of whose thing a part seems to be left out is not taken, unless a second finder saw the cut and the app
+    has no doubt about it either: then it is only told. One that came on clear ground is as somebody wanted it."""
+    row = one._row
+    lost, name = '', 'why' if row['why'] else 'doubt'
+    if row['box'] and not row['why']:
+        key = _print_of(one._path), hash(one._cover)
+        if key not in _lost:
+            _lost[key] = '' if one.img[..., 3].min() < 255 else ' '.join(part.why for part in selfcheck.doubts_of('parts', check.parts(one.img, one.mask())))
+        lost = _lost[key]
+        if lost and (row['doubt'] or not row['isSeenTwice']):
+            name = 'why'
+            # Where its thing stands and how large it is was measured on a part of it, and must not shape what is usual among the others.
+            row['isPart'] = True
+    said = [lost, row[name] or row['doubt']]
+    if any(said):
+        row[name] = ' '.join(f'{one.rstrip(".")}.' for one in [*said, row['later']] if one)
+
+
+def look_at(photos):
+    """Several go up at once, for the app cuts them out side by side. Where the thing lies in a picture that was made here is known, and it is only measured."""
+    for one in photos:
+        if one._row is None and one._cover is not None:
+            value, _ = asked('measured', {}, [one.img, packed(one.mask(), one.img.shape[:2])])
+            one._row, = value['rows']
+    todo = [one for one in photos if one._row is None]
+    for start in range(0, len(todo), MOST_AT_ONCE):
+        some = todo[start:start + MOST_AT_ONCE]
+        value, covers = asked_in_rounds('photos', {}, [one.img for one in some])
+        for one, row, cover in zip(some, value['rows'], covers):
+            one._row, one._cover = row, zlib.compress(cover, 1)
+            _looked_over(one)
+
+
+def standing_free(photo):
+    """The thing of a photo without its ground, for a place on a card where a thing stands free, and what is to be looked at in it. What is cut out already stays."""
+    if photo.img[..., 3].min() < 255:
+        return seen_of(photo), ''
+    if photo._cover is None:
+        look_at([photo])
+    if photo._row and photo._row['why']:
+        raise NothingFound(photo._row['why'])
+    return seen_of(photo.thing()[0]), photo._row['doubt'].rstrip('.') if photo._row else photo.doubt
+
+
+def _in_order(name):
+    return [int(part) if part.isdigit() else part.casefold() for part in re.split(r'(\d+)', name)]
+
+
+def photos_in(folder):
+    names = os.listdir(folder) if os.path.isdir(folder) else []
+    return sorted((name for name in names if os.path.splitext(name)[1].lower() in PHOTOS and not name.startswith('.')), key=_in_order)
+
+
+def path_of(name):
+    """The given one before one of the same name that was saved here: a set is of the photos as they came."""
+    path = next((path for path in (os.path.join(GIVEN, name), name) if os.path.isfile(path)), None)
+    if not path or os.path.basename(name) != name:
+        raise WrongCall(f'there is no photo {name!r}. Files here: {", ".join(names_here()) or "none"}.')
+    return path
+
+
+def photo_of(one, name=None, n=1):
+    if isinstance(one, Photo) and name in (None, one.name):
+        return one
+    if isinstance(one, str):
+        return Photo(name or one, path_of(one))
+    # A variant lies in a file, too, and need not be opened for its name.
+    if hasattr(one, '_path'):
+        return Photo(name or one.name, one._path)
+    img = in_it(one)
+    if img is None:
+        raise WrongCall(f'a set is made of photos, names or pictures, and this is a {type(one).__name__}.')
+    return Photo(name or getattr(one, 'name', None) or f'picture {n}', laid_down(img))
+
+
+def unread(photos):
+    """{number: why} of those whose given file cannot be read, looked through side by side. What was made here can."""
+    asked = {n: _print_of(one._path) for n, one in enumerate(photos) if os.path.dirname(one._path) == GIVEN}
+    new = [key for key in dict.fromkeys(asked.values()) if key not in _unread]
+    if new:
+        with ThreadPoolExecutor(MOST_AT_ONCE) as side_by_side:
+            _unread.update(zip(new, side_by_side.map(lambda key: why_unreadable(key[0]), new)))
+    return {n: _unread[key] for n, key in asked.items() if _unread[key]}
+
+
+def set_of(some):
+    """Whatever was given for a set, as a list of photos: photos, names, pictures, or names with their pictures. Files that cannot be read stand in .left, and .at has the place of each of the others in what was given."""
+    if isinstance(some, dict):
+        made = [photo_of(one, str(name)) for name, one in some.items()]
+    else:
+        made = [photo_of(one, n=n) for n, one in enumerate(some if isinstance(some, (list, tuple)) else [some], 1)]
+    if not made or len(made) > MOST_PHOTOS:
+        raise WrongCall(f'a set has 1 to {MOST_PHOTOS} photos, and this has {len(made)}.')
+    closed = unread(made)
+    left = [Named(made[n].name, f'it {why}') for n, why in closed.items()]
+    if len(left) == len(made):
+        raise WrongCall(f'none of these can be read: {listed([f"{one.name}: {one.why}" for one in left])}.')
+    at, made = [n for n in range(len(made)) if n not in closed], Several(one for n, one in enumerate(made) if n not in closed)
+    made.at, made.left = at, left
+    if left:
+        print(f'Left out of the set: {listed([f"{one.name}: {one.why}" for one in left])}.')
+        # It says nothing of the others, or what another call left of them would be forgotten.
+        none = Several()
+        none.left = left
+        keep_account('photos', none, [])
+    for one in made:
+        if len(one._among) == 1:
+            one._among = made
+    return made
+
+
+@told
+def photos(names=None):
+    """cg.photos(names=None) -> the given photos as a set: a list, each with .name and .img, its picture; of its thing .box, .fills, .foot and .cut, of itself .size, .ground, .light, and .why, which says why it has no place in a set.
+
+    cg.photos(["a.jpg", "b.jpg"]) takes only these. Each knows of its thing .box, .fills (the share of its picture that it takes, 0 to 1), .foot (the share of the height at which it stands) and .cut
+    (as cg.cutout gives it); of itself .size, .ground, .light and .why, which says why it has no place in a set. All are looked at together, once.
+    .img is read only: paint on one.img.copy(). one.img = cg.cutout(one.img, mask=mask) puts a better cut-out there, and one.img = one.cut says that it is right."""
+    if names is not None:
+        return Several(set_of(names))
+    here, closed = photos_in(GIVEN), [name for name in names_here() if name.lower().endswith(CLOSED)]
+    if not here:
+        raise WrongCall(f'no photo was given{f" that can be opened here: {listed(closed)} must be saved as jpg or png first" if closed else ""}.')
+    made = Several(set_of(here))
+    if closed:
+        made.left += [Named(name, 'a file of this kind cannot be opened here: save it as jpg or png') for name in closed]
+        print(f'cg.photos: not in the set, for files of this kind cannot be opened here: {listed(closed)}. As jpg or png they can.')
+        keep_account('photos', made, [])
+    return made
+
+
+def reckoned(photos, how):
+    look_at(photos)
+    unknown = {'facts': None, 'box': None, 'fills': None, 'foot': None}
+    value, _ = asked('usual', {'how': how, 'rows': [{**one._row, **(unknown if one._row.get('isPart') else {}), 'name': one.name} for one in photos]}, [])
+    return value
+
+
+@told
+def usual(photos):
+    """cg.usual(photos) -> what most of them have in common: .size, .fills, .foot, .ground, .light and .shadow; .odd names those that stand apart, .twice those that are the same photo.
+
+    .size is (width, height), .fills (how much of its picture the thing takes, None where they do
+    not agree), .foot (at which share of the height it stands), .ground ("#rrggbb"), .light and .shadow (0 to 1).
+    .odd names those that stand apart, each with .name and .why. .twice has lists of names that are the same photo at another size or saved again."""
+    some = set_of(photos)
+    value = reckoned(some, None)
+    own = value['usual']
+    return Usual((own['width'], own['height']), own['fills'], own['foot'], own['ground'], round(own['brightness'], 3), own['shadow'],
+                 [Named(some[one['n']].name, one['why']) for one in value['odd']], [[some[n].name for n in all_one] for all_one in value['twice']])

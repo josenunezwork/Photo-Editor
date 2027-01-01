@@ -1,9 +1,11 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it, vi } from 'vitest';
+import { promoteAdrDrafts } from './adr-drafts.mjs';
 
 import {
   MAINTAINED_ROOT_GUIDES,
@@ -80,4 +82,22 @@ describe('retired source references', () => {
     await expect(checkMarkdownReferences(repoRoot, 'docs/current.md', '[source](./~/missing.md)'))
       .rejects.toThrow('Missing documentation target');
   });
+});
+
+it('numbers drafts of one landing that link each other without leaving a link to a draft', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'adr-drafts-')), page = (name: string) => join(root, 'docs', name);
+  try {
+    await mkdir(page('adr'), { recursive: true });
+    await writeFile(page('adr/README.md'), '| Nr | Title |\n| --- | --- |\n| 0001 | [First](0001-first.md) |\n');
+    await writeFile(page('adr/0001-first.md'), '# ADR 0001 — First\n');
+    await writeFile(page('adr/draft-a.md'), '# ADR draft — Apples\n\n[pears](draft-b.md), [self](draft-a.md)\n');
+    await writeFile(page('adr/draft-b.md'), '# ADR draft — Pears\n\n[apples](draft-a.md#why)\n');
+    await writeFile(page('page.md'), '[a](adr/draft-a.md) [b](adr/draft-b.md)\n');
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['add', '--', 'docs/adr/README.md', 'docs/adr/0001-first.md', 'docs/adr/draft-a.md', 'docs/adr/draft-b.md', 'docs/page.md'], { cwd: root });
+    expect(promoteAdrDrafts(root).promoted.map(({ file }) => file)).toEqual(['0002-apples.md', '0003-pears.md']);
+    expect(await readFile(page('adr/0002-apples.md'), 'utf8')).toBe('# ADR 0002 — Apples\n\n[pears](0003-pears.md), [self](0002-apples.md)\n');
+    expect(await readFile(page('adr/0003-pears.md'), 'utf8')).toBe('# ADR 0003 — Pears\n\n[apples](0002-apples.md#why)\n');
+    expect(await readFile(page('page.md'), 'utf8')).toBe('[a](adr/0002-apples.md) [b](adr/0003-pears.md)\n');
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

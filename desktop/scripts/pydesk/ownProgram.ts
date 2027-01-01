@@ -130,7 +130,7 @@ function troubleOf({ calls, finished, stayed = [], why }: CellResult): string | 
 
 interface Saved extends Required<Pick<OwnTry, 'changed' | 'stayed'>> { readonly taken: readonly string[] }
 /** Writes what a program saved anew where the person gets it from: each file by where it lies and the name that it is to have. What may not go to a person, or cannot be written anew, stays where it is and takes no other with it. */
-export async function takeSaved(files: readonly (readonly [from: string, name: string])[], to: string, signal: AbortSignal): Promise<Saved> {
+export async function takeSaved(files: readonly (readonly [from: string, name: string])[], to: string, signal?: AbortSignal): Promise<Saved> {
   const taken: string[] = [], stayed: string[] = [], changed: string[] = [], waiting = files.entries(), all: Awaited<ReturnType<typeof takeForPerson>>[] = [];
   // Three side by side: the packing of each works beside the others, and more of them would fill the memory. Layered files wait for each other (anewLayered.ts).
   await Promise.all([1, 2, 3].map(async () => { for (const [n, [from, name]] of waiting) all[n] = await takeForPerson(from, join(to, name), signal); }));
@@ -170,35 +170,39 @@ async function openEye({ env, home, signal, store, tools }: { readonly home: str
   };
 }
 
-/** The photos that a result is held against. Of a whole set only those that it is named after: all of them at once would fill the memory. */
-function photosFor(file: string, photos: readonly string[]): readonly string[] {
+/** The photos that a result is held against: all, or of a set those that the program read, for more at once would fill the memory. Where it read more, those that the result is named after; none where its name says none. */
+function photosFor(file: string, photos: readonly string[], opened: ReadonlySet<string>): readonly string[] {
+  const read = photos.filter((name) => opened.has(name));
   if (photos.length <= MOST_BESIDE) return photos;
-  return photos.filter((name) => basename(file).toLowerCase().includes(basename(name, extname(name)).toLowerCase())).slice(0, MOST_BESIDE);
+  if (read.length && read.length <= MOST_BESIDE) return read;
+  return (read.length ? read : photos).filter((name) => basename(file).toLowerCase().includes(basename(name, extname(name)).toLowerCase())).slice(0, MOST_BESIDE);
 }
 /** What code alone can say of the results: the checks that the goals call for, what the tools say of their own work, and of the first ones facts, and views of the whole and of the places that count. */
-async function measured(ask: OwnFolder & Pick<OwnProgram, 'signal'>, home: string, name: string, program: string, { files, folder, goals }: Omit<OwnTry, 'check'>, own: Pick<OwnCheck, 'doubts' | 'findings'>): Promise<OwnCheck> {
-  const arePhotos = await Promise.all(ask.given.map(isPhotoFile)), photos = ask.given.filter((_, n) => arePhotos[n]), eye = await openEye({ ...ask, home }, photos);
-  const findings = [...own.findings], doubts = [...own.doubts], facts: string[] = [], views: OwnCheck['views'][number][] = [], broken: string[] = [], checked = new Set<string>();
+async function measured(ask: OwnFolder & Pick<OwnProgram, 'signal'>, home: string, name: string, program: string, { files, folder, goals }: Omit<OwnTry, 'check'>, own: Pick<OwnCheck, 'doubts' | 'findings'>, opened: ReadonlySet<string>): Promise<OwnCheck> {
+  const arePhotos = await Promise.all(ask.given.map(isPhotoFile)), photos = ask.given.filter((_, n) => arePhotos[n]), photoNames = photos.map((path) => basename(path)), eye = await openEye({ ...ask, home }, photos);
+  const findings = [...own.findings], doubts = [...own.doubts], facts: string[] = [], views: OwnCheck['views'][number][] = [], broken: string[] = [], alone: string[] = [], checked = new Set<string>();
   /** One that cannot be measured is named, and the others are measured all the same. */
   const unmeasured = (file: string, why: string): void => { broken.push(`${file} was not measured: ${why}`); };
   try {
     for (const [n, file] of files.entries()) {
-      const laid = `${name}-${n + 1}-${basename(file)}`;
-      const { said, views: shown, why } = await eye.lay(join(folder, file), laid).then(() => eye.run(`import glance\nglance.result(${JSON.stringify(laid)}, ${JSON.stringify(photosFor(file, photos.map((path) => basename(path))))}, ${JSON.stringify(goals)}, ${files.length}, '', ${TURNS.test(program) ? 'True' : 'False'})`)).catch((error: unknown) => { if (ask.signal.aborted) throw error; return { said: null, views: [], why: error instanceof Error ? error.message : String(error) }; });
-      if (why !== null || !isRecord(said)) { unmeasured(file, why ?? 'nothing was said of it.'); continue; }
+      const laid = `${name}-${n + 1}-${basename(file)}`, beside = photosFor(file, photoNames, opened);
+      const { said, views: shown, why } = await eye.lay(join(folder, file), laid).then(() => eye.run(`import glance\nglance.result(${JSON.stringify(laid)}, ${JSON.stringify(beside)}, ${JSON.stringify(goals)}, ${files.length}, '', ${TURNS.test(program) ? 'True' : 'False'})`)).catch((error: unknown) => { if (ask.signal.aborted) throw error; return { said: null, views: [], why: error instanceof Error ? error.message : String(error) }; });
+      if (why !== null || !isRecord(said)) { unmeasured(file, why === null ? 'nothing was said of it.' : lastOf(why)); continue; }
       if (said.isPicture !== true) { if (PICTURE.test(file)) unmeasured(file, 'it cannot be opened as a picture.'); else facts.push(`${file} is no picture that code can measure`); continue; }
+      if (photos.length && !beside.length) alone.push(file);
       // A sign is no verdict: it says where to look.
       const signs = texts(said.signs);
       if (n < MOST_SHOWN) {
         doubts.push(...signs.map((why) => ({ id: 'signs of work', file, why, at: null })));
         facts.push(...texts(said.facts).filter((fact) => !signs.some((why) => fact.endsWith(why))).map((fact) => `${file}: ${fact}`));
       }
-      broken.push(...texts(said.broken).filter((one) => !broken.includes(one)));
+      broken.push(...[...texts(said.unread), ...texts(said.broken)].filter((one) => !broken.includes(one)));
       for (const one of texts(said.checked)) checked.add(one);
       // The places of a layered file are those of the flat picture beside it.
       if (n < MOST_SHOWN) views.push(...texts(said.views).slice(0, LAYERED.test(file) && files.length > 1 ? 1 : undefined).flatMap((title, k) => (shown[k] ? [{ title: `${file}, ${title.replace(/^enlarged, /u, '').replace(/(?=: |$)/u, ` at ${shown[k].scale.toFixed(2)} times`)}`, path: shown[k].path }] : [])));
       for (const one of Array.isArray(said.findings) ? said.findings : []) if (isRecord(one)) findings.push({ id: String(one.id), file, why: String(one.why), at: Array.isArray(one.at) ? one.at as unknown as Place : null });
     }
+    if (alone.length) doubts.push({ id: 'not compared', file: `${alone[0]!}${alone.length > 1 ? ` and ${alone.length - 1} more` : ''}`, at: null, why: `held against none of the ${photos.length} photos, for nothing says which of them are in it: whether a thing is still as it was photographed was not checked. A result that is named after its photo, such as ${basename(photoNames[0]!, extname(photoNames[0]!))}-white.png, is held against that one.` });
     if (files.length > MOST_SHOWN) facts.push(`all ${files.length} results were measured, and the first ${MOST_SHOWN} are shown here`);
   } finally { await eye.close(); }
   return { findings, doubts, facts, views, broken, checked: [...checked] };
@@ -283,8 +287,8 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
     // A look that has more stages after it was gone on from already.
     if (!last?.finished || !handed) return { end: 'open', question: last?.look ?? null, made: null, isAgain: false };
     const { finished: { files: finished, note }, stepsEnd } = last as CellResult & { readonly finished: NonNullable<CellResult['finished']> }, goals = desk.live().findLast(({ result }) => result.goals)?.result.goals ?? [], { beside, called, changed, files, folder, missing, number, stayed } = handed;
-    const own = ownFaults(stepsEnd, (picture) => called.get(finished[picture] ?? '') ?? files[0]!, lineOf), made: Omit<OwnTry, 'check'> = { folder, files, beside, ...(stayed.length ? { stayed } : {}), ...(missing.length ? { missing } : {}), ...(changed.length ? { changed } : {}), note, goals };
-    const whole: OwnTry = { ...made, check: ask.isUnmeasured ? null : await measured(ask, home, `try-${number}`, program, made, own) };
+    const opened = new Set(desk.live().flatMap(({ result }) => result.opened ?? [])), own = ownFaults(stepsEnd, (picture) => called.get(finished[picture] ?? '') ?? files[0]!, lineOf), made: Omit<OwnTry, 'check'> = { folder, files, beside, ...(stayed.length ? { stayed } : {}), ...(missing.length ? { missing } : {}), ...(changed.length ? { changed } : {}), note, goals };
+    const whole: OwnTry = { ...made, check: ask.isUnmeasured ? null : await measured(ask, home, `try-${number}`, program, made, own, opened) };
     await lay(`${folder}.json`, whole);
     await save({ tries: number });
     return { end: 'finished', question: null, made: whole, isAgain: false };
@@ -295,24 +299,25 @@ export interface HandedFile { readonly name: string; readonly path: string }
 /**
  * All that the program behind the result of a wish (oneGo.ts) saved. `isStraight`: each of its stages ran once and nothing else did, so its folder is as it left it. Else other tries may have
  * written over its files, and it runs once more in a folder of its own, with its costly calls out of the store. `files`: the result, as it was looked at; `beside`: all else, which nobody looked at.
+ * At the person's Stop nothing runs any more, and what is there is written out for them all the same.
  */
-export async function handedBy(ask: OwnFolder & Pick<OwnProgram, 'signal'>, { files, isStraight, note, program }: { readonly program: readonly ProgramStage[]; readonly files: readonly string[]; readonly note: string; readonly isStraight: boolean }): Promise<{ readonly files: readonly HandedFile[]; readonly beside: readonly HandedFile[]; readonly stayed: readonly string[]; readonly changed: readonly string[]; /** Where what stayed lies. */ readonly work: string }> {
+export async function handedBy(ask: OwnFolder & Pick<OwnProgram, 'signal'>, { files, isStraight, note, program }: { readonly program: readonly ProgramStage[]; readonly files: readonly string[]; readonly note: string; readonly isStraight: boolean }): Promise<{ readonly files: readonly HandedFile[]; readonly beside: readonly HandedFile[]; readonly stayed: readonly string[]; readonly changed: readonly string[]; /** Where what stayed lies. */ readonly work: string; /** What it saved beside the result could not be made again. */ readonly isPart: boolean }> {
   const seen = new Map(files.map((path) => [basename(path), path])), work = join(ask.folder, 'work');
   const straight = async (): Promise<Pick<OwnTry, 'beside' | 'changed' | 'files' | 'folder' | 'stayed'>> => {
-    const folder = join(ask.folder, 'handed'), { beside, files, more } = await savedFor(work, [...seen.keys()], note, ask.signal), home = await realpath(work), isTaken = (name: string): boolean => all.taken.includes(name);
-    const all = await takeSaved([...files, ...beside].map((name) => [seen.get(name) ?? join(home, name), name]), folder, ask.signal);
+    const folder = join(ask.folder, 'handed'), { beside, files, more } = await savedFor(work, [...seen.keys()], note), home = await realpath(work), isTaken = (name: string): boolean => all.taken.includes(name);
+    const all = await takeSaved([...files, ...beside].map((name) => [seen.get(name) ?? join(home, name), name]), folder);
     return { folder, files: files.filter(isTaken), beside: beside.filter(isTaken), changed: all.changed, stayed: [...all.stayed, ...more] };
   };
   /** Other tries ran after it: what it saved beside its result is made again, and the result is the one that was looked at. */
-  const again = async (): Promise<Pick<OwnTry, 'beside' | 'changed' | 'files' | 'folder' | 'stayed'>> => {
-    const folder = join(ask.folder, 'handed/looked-at'), one = (await runOwnProgram({ ...ask, folder: join(ask.folder, 'handed'), store: join(ask.folder, 'store'), program, name: 'program.py', isUnmeasured: true }).catch((error: unknown) => { if (ask.signal.aborted) throw error; return null; }))?.made;
-    const wanted = one?.files ?? [...seen.keys()], own = await takeSaved(wanted.flatMap((name) => { const path = seen.get(name); return path ? [[path, name] as const] : []; }), folder, ask.signal), beside = (one?.beside ?? []).filter((name) => !seen.has(name));
+  const again = async (): Promise<Pick<OwnTry, 'beside' | 'changed' | 'files' | 'folder' | 'stayed'> & { readonly isPart: boolean }> => {
+    const folder = join(ask.folder, 'handed/looked-at'), one = ask.signal.aborted ? null : (await runOwnProgram({ ...ask, folder: join(ask.folder, 'handed'), store: join(ask.folder, 'store'), program, name: 'program.py', isUnmeasured: true }).catch(() => null))?.made;
+    const wanted = one?.files ?? [...seen.keys()], own = await takeSaved(wanted.flatMap((name) => { const path = seen.get(name); return path ? [[path, name] as const] : []; }), folder), beside = (one?.beside ?? []).filter((name) => !seen.has(name));
     const others = [...wanted.filter((name) => !seen.has(name)), ...beside], isOther = (told: string): boolean => ![...seen.keys()].some((name) => told.startsWith(`${name} (`));
     for (const name of others) await layOver(join(one!.folder, name), join(folder, name));
-    return { folder, files: wanted.filter((name) => own.taken.includes(name) || others.includes(name)), beside, changed: [...own.changed, ...(one?.changed ?? []).filter(isOther)], stayed: [...own.stayed, ...(one?.stayed ?? []).filter(isOther)] };
+    return { folder, files: wanted.filter((name) => own.taken.includes(name) || others.includes(name)), beside, isPart: !one, changed: [...own.changed, ...(one?.changed ?? []).filter(isOther)], stayed: [...own.stayed, ...(one?.stayed ?? []).filter(isOther)] };
   };
-  const { beside, changed = [], files: names, folder, stayed = [] } = isStraight ? await straight() : await again(), at = (name: string): HandedFile => ({ name, path: join(folder, name) });
-  return { files: names.map(at), beside: beside.map(at), stayed, changed, work: isStraight ? work : join(ask.folder, 'handed/work') };
+  const { beside, changed = [], files: names, folder, isPart, stayed = [] } = isStraight ? { ...await straight(), isPart: false } : await again(), at = (name: string): HandedFile => ({ name, path: join(folder, name) });
+  return { files: names.map(at), beside: beside.map(at), stayed, changed, isPart, work: isStraight || isPart ? work : join(ask.folder, 'handed/work') };
 }
 
 /** What to look at: a file, or what a program left in memory, by its name or as Python says it: `cut.rgba`. */
@@ -338,7 +343,7 @@ export async function lookAtOwn(ask: OwnFolder, looks: readonly OwnLook[], fileO
       const isWhole = isAll && !at && !zoom && !over && !beside && paths[0] === join(home, 'given', basename(paths[0]!));
       const said = (name: string, n: number): string => (laid[n] ? `cg.open(${JSON.stringify(isAll ? laid[n] : `../eye/given/${laid[n]}`)})` : name);
       const code = isWhole ? `import glance\nglance.given(${JSON.stringify(laid[0])})` : `cg.show(${[said(what, 0), ...(at ? [`at=(${at.join(', ')})`] : []), ...(zoom ? [`zoom=${zoom}`] : []), ...(over ? [`over=${said(over, 1)}`] : []), ...(beside ? [`beside=${said(beside, 2)}`] : [])].join(', ')})`;
-      if (isAll) { const { said: facts, views, why } = await eye.run(code); onSeen({ views, said: isRecord(facts) && typeof facts.says === 'string' ? facts.says : null, trouble: why && lastOf(why) }, nth); continue; }
+      if (isAll) { const { said: facts, views, why } = await eye.run(code); onSeen({ views, said: isRecord(facts) && typeof facts.says === 'string' ? facts.says : null, trouble: why && (isWhole ? ofPhoto(what, lastOf(why)) : lastOf(why)) }, nth); continue; }
       if (!desk) {
         desk = await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, isLate: true, ...(signal ? { signal } : {}), ...(store ? { store } : {}), ...(env ? { env } : {}) });
         // Looks from before go. Those of this time stand one after the other, on the same memory.
@@ -354,6 +359,9 @@ export async function lookAtOwn(ask: OwnFolder, looks: readonly OwnLook[], fileO
 }
 /** Without the line of our own that called it. */
 const lastOf = (why: string): string => why.replace(/^(?:in \w+, )?line \d+ of cell \d+: .*\n/gmu, '').replace(/^cg\.told\.WrongCall: /mu, '');
+
+/** Why a photo cannot be shown, by its own name and not by the one that it was laid under, and without the help for whoever calls a function. */
+const ofPhoto = (name: string, why: string): string => why.split('\n')[0]!.replace(/^cg\.open: (?:'.*'|".*")(?= is )/u, () => name);
 
 /** Where a program finds or left a file of that name: handed over last, saved, or given. */
 export async function fileInRequest(name: string, home: string): Promise<string | null> {

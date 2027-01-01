@@ -53,7 +53,7 @@ its `desktop:test` step and for the heavy tests: then a missing Python, or a mis
 
 **Known and left open.**
 - `sandbox-exec`, which lays the lock, is called deprecated by Apple. Another way has to be found before people get this.
-- How Python comes to a person's Mac: the app carries it, the same that `desktop/python/setup.sh` makes for development (`draft-pyship.md`).
+- How Python comes to a person's Mac: the app carries it, the same that `desktop/python/setup.sh` makes for development (`2313-the-mac-app-carries-the-python-of-the-desk.md`).
 - Memory and disk are looked at four times a second, and once a second between two cells, so a program can be over a limit for a moment.
 - A program can still learn that a process of some number is there, its group, and how its program is signed.
 - Of the program's own bytes a layered file that was written anew still has the names of its layers, its words with their fonts and sizes, its pixels, and the numbers of its effects and adjustments. Its notes,

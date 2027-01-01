@@ -3,6 +3,7 @@
  * in it, a thing beside it that was touched, hard edges that go on from nothing outside of it, and a patch that is far stranger than any on the bare ground of the same photo.
  * The numbers were set on 47 fillings of 25 practice wishes, seen by eye (docs/adr/2234-ask-takes-a-thing-off-its-ground-with-the-app-s-own-fill.md).
  */
+import { scaled } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { strangeBesideGround } from './strange';
@@ -197,6 +198,41 @@ export function judged(photo: Pixels, fillings: readonly { readonly view: Pixels
     if (strange && strange.times > STRANGER) faults.push({ what: 'patch', at: strange.at });
     return { faults, rough: born.mass };
   });
+}
+
+/** Lines are looked for on a copy of so many pixels: there a soft one is an edge, too. Each runs on for so many outside of what changed, is met at half of its step, and is gone where less than half of that is left, for so many and for such a share of the place. */
+const LINES = 300, RUNS_ON = 8, HALF = 0.5, LEAST_GONE = 24, GONE_SHARE = 0.4;
+/**
+ * Ground that got its light back must keep its lines: where a wall meets a floor, the shade of the wall may be taken for the shadow of the thing, and then the
+ * line goes with it. `place`: what was filled; `changed`: that, and all that got other light.
+ */
+export function wipedLine(photo: Pixels, view: Pixels, place: Uint8Array, changed: Uint8Array): FillFault | null {
+  const was = scaled(photo, LINES), now = scaled(view, LINES), { height, width } = was, share = width / photo.width, filled = new Uint8Array(width * height), lit = new Uint8Array(width * height);
+  for (let p = 0; p < place.length; p += 1) if (place[p] || changed[p]) { const q = Math.min(height - 1, Math.floor(Math.floor(p / photo.width) * share)) * width + Math.min(width - 1, Math.floor((p % photo.width) * share)); lit[q] = 1; if (place[p]) filled[q] = 1; }
+  const box = boxOf(lit, now);
+  if (box[2] <= box[0]) return null;
+  const before = new Looked(was, lit, box), after = new Looked(now, lit, box), { high, hole, left, top, wide } = before, beside = before.sums(before.part((p) => filled[p]!, width), 3);
+  let worst = Math.max(LEAST_GONE, GONE_SHARE * Math.sqrt(filled.reduce((sum, is) => sum + is, 0))), at: FillFault['at'] | null = null;
+  for (const { along, by, over, x, y } of before.arrivals.all) {
+    const met = (seen: Looked, k: number, aside: number): number => metAt(seen, x + along[0] * k, y + along[1] * k, over, by, aside), runsOn = (from: number, way: number): boolean => Array.from({ length: RUNS_ON }, (_, n) => met(before, from + n * way, 1 - way)).every((is) => is >= HALF);
+    if (!runsOn(-1, -1)) continue;
+    let gone = 0, longest = 0, end = 0;
+    for (let k = 4; ; k += 1) {
+      const u = Math.round(x + along[0] * k), v = Math.round(y + along[1] * k), q = v * wide + u;
+      // It runs out of the photo, or into the place.
+      if (u < 3 || v < 3 || u >= wide - 3 || v >= high - 3 || beside[q]! > 0) break;
+      if (!hole[q]) { if (k < 10) continue; if (!runsOn(k, 1)) longest = 0; break; }
+      const aside = 1 + Math.round(k * 0.05), had = met(before, k, aside);
+      // One that ends in there is the edge of the shadow itself.
+      if (had < HALF) { longest = 0; break; }
+      gone = met(after, k, aside) < HALF * had ? gone + 1 : 0;
+      if (gone > longest) { longest = gone; end = k; }
+    }
+    if (longest <= worst) continue;
+    const xs = [end - longest, end].map((k) => (x + left + along[0] * k) / share), ys = [end - longest, end].map((k) => (y + top + along[1] * k) / share);
+    worst = longest; at = [Math.min(...xs) - 6, Math.min(...ys) - 6, Math.max(...xs) + 6, Math.max(...ys) + 6];
+  }
+  return at && { what: 'edge', at };
 }
 
 /** Edges that end at the rim of a place, by their steps and in lengths of the place, and grounds around it that are so far apart, of 255 in three colors: together they say that nobody could see how it goes on in there. */

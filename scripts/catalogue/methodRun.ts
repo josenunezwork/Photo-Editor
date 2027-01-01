@@ -11,7 +11,7 @@ import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import { isCatalogueSourceFileName } from './catalogueFolderInput';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
-import { givenMethodRunAnswers, smallPhotosAnswerFits, type MethodRunAnswers } from '@/lib/automation/generalImage/methodRunAnswers';
+import { givenMethodRunAnswers, smallPhotosAnswerFits, type MethodRunAnswers, type StandsSmaller } from '@/lib/automation/generalImage/methodRunAnswers';
 import type { SmallPhotoFraming } from '@/lib/automation/generalImage/methodSmallPhoto';
 import type { Size } from '@/lib/marketplace/types';
 import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -40,6 +40,7 @@ import { LIFESTYLE_SOURCE_HOLD, lifestyleSourceGroup, type CatalogueHoldReason }
 import { refuseHeldOutPath } from './batchJournal';
 import { BatchStoppedError, WorkerLostError } from './batchSupervisor';
 import { methodRowVerdict, smallPhotosNote } from './methodVerdict';
+import { isPhotoSet, standsSmallerReport, standsSmallerVerdict } from './standSmaller';
 import { createRecoveringMethodWorker, METHOD_WORKER_LOST, MethodWorkerRecovery } from './methodWorkerRecovery';
 
 type RoleMethodOptions = Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal' | 'mattes'>;
@@ -77,6 +78,8 @@ export interface MethodRunOptions {
   readonly resume?: boolean; readonly jobs?: number; readonly allowSmaller?: boolean;
   /** What a person answered once for the whole run. */
   readonly answers?: Pick<MethodRunAnswers, 'smallPhotos'>;
+  /** Nobody answers for this run: a photo held for its size alone is finished at the size it can have, and waits for a look. */
+  readonly standSmaller?: boolean;
   readonly keepCaptions?: boolean;
   readonly catalogueRelease?: boolean;
   /** Holds the photos that pass too, for this reason: their pictures are drafts to look at, which nothing packages. */
@@ -131,6 +134,8 @@ export interface MethodRunRow {
   readonly keptOwnSize?: true;
   /** What the run's answer about small photos did here: the product's scale, and its distance from the frame as a fraction of it. */
   readonly smallPhoto?: { readonly scale: number; readonly margin: number };
+  /** Set on a small photo that a run without a person finished (`standSmaller`). Its picture is under `needs-check/`, and no pass. */
+  readonly standsSmaller?: StandsSmaller;
   readonly processingMs?: number;
   /** The matte `--mattes` held for this photo; absent when it held none. */
   readonly matteSha256?: string;
@@ -621,6 +626,9 @@ async function resolveMethodInputs(options: MethodRunOptions, input: string, des
   if (!smallPhotosAnswerFits(options.answers?.smallPhotos, options.baseline)) {
     throw new Error("--small-photos finish cannot be combined with --baseline, which places the product inside the Look's own margin. Use larger or keep-size.");
   }
+  if (options.standSmaller && (givenMethodRunAnswers(options.answers) || options.allowSmaller || options.catalogueRelease || options.baseline !== undefined || options.draftsOnly !== undefined)) {
+    throw new Error('A run that finishes small photos unasked takes no other rule for them.');
+  }
   const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
     if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
     throw error;
@@ -973,7 +981,7 @@ async function runMethodFilesWithWorkers(
     if (!sameJson(savedBindingValue.parameters, sortedParameters)) mismatches.push('--parameters changed');
     if (!sameJson(savedBindingValue.sources, options.sources ? entries : undefined)) mismatches.push('--sources changed');
     if (!sameJson(savedBindingValue.witnessSources, options.witnessSources ? witnesses : undefined)) mismatches.push('--witness-sources changed');
-    if (!sameJson(savedBindingValue.answers, answers)) mismatches.push('--small-photos changed');
+    if (!sameJson(savedBindingValue.answers, answers) || (savedBindingValue.standSmaller === true) !== (options.standSmaller === true)) mismatches.push('--small-photos changed');
     if (savedBindingValue.photoReadingCode !== photoReadingCode) mismatches.push('The code that reads these photo formats changed');
     if (savedBindingValue.draftsOnly !== options.draftsOnly) mismatches.push('Only one of the two runs makes drafts only');
     if (savedBindingValue.baseline !== options.baseline) mismatches.push('--baseline changed');
@@ -1014,6 +1022,7 @@ async function runMethodFilesWithWorkers(
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
     ...(options.draftsOnly !== undefined ? { draftsOnly: options.draftsOnly } : {}),
     ...(answers ? { answers } : {}),
+    ...(options.standSmaller ? { standSmaller: true } : {}),
     ...(photoReadingCode ? { photoReadingCode } : {}),
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
     ...(subjectMapDigest ? { subjectMapDigest } : {}),
@@ -1043,6 +1052,7 @@ async function runMethodFilesWithWorkers(
     needsCheck: rows.filter(row => row.status === 'needs-check').length, keptOwnSize: countOwnSizeWrites(rows), rows,
     ...methodLifestyleHoldGroups(rows),
     ...answersReport(rows, answers, options.baseline),
+    ...standsSmallerReport(rows, options.standSmaller),
   });
 
   /**
@@ -1223,7 +1233,7 @@ async function runMethodFilesWithWorkers(
     try { await file.truncate(truncateTo); await file.sync(); } finally { await file.close(); }
   }
   const journal = await open(journalPath, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW);
-  const rows: MethodRunRow[] = new Array(entries.length);
+  const rows: MethodRunRow[] = new Array(entries.length), hasOthers = isPhotoSet(entries);
   const run = {
     method: invocation.method,
     ...(options.catalogueRelease ? { catalogueRelease: true } : {}),
@@ -1234,6 +1244,7 @@ async function runMethodFilesWithWorkers(
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
     ...(answers ? { answers } : {}),
+    ...(options.standSmaller ? { standSmaller: true } : {}),
     ...(matteDirectory ? { matteDirectory } : {}),
     ...(markSet ? { markSet } : {}),
     ...(capabilitySetSummaries ? { capabilitySetSummaries } : {}),
@@ -1321,6 +1332,7 @@ async function runMethodFilesWithWorkers(
         ...(published && result.outputFill !== undefined ? { outputFill: result.outputFill } : {}),
         ...(published && result.keptOwnSize ? { keptOwnSize: result.keptOwnSize } : {}),
         ...(published && result.smallPhoto ? { smallPhoto: result.smallPhoto } : {}),
+        ...(result.standsSmaller && outputs.length === 2 ? { standsSmaller: result.standsSmaller } : {}),
       };
     } catch (error) {
       if (sourceSha256) {
@@ -1333,7 +1345,7 @@ async function runMethodFilesWithWorkers(
         ...(execution === undefined ? {} : { execution }) };
     }
     const matteSha256 = photo.matteSha256;
-    row = { ...row, ...(matteSha256 ? { matteSha256 } : {}), ...methodRowVerdict(row, target) };
+    row = { ...row, ...(matteSha256 ? { matteSha256 } : {}), ...(standsSmallerVerdict(row, hasOthers) ?? methodRowVerdict(row, target)) };
     rows[index] = row;
     const line = JSON.stringify(row);
     const skipped = line === JSON.stringify(previous.get(source));

@@ -15,7 +15,7 @@ import * as nodePath from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 import { deskHostDoor, deskHostEnv, type DeskCall, type DeskGiven, type DeskHostDoor, type DeskReply } from '../../../scripts/deskHost/hostWire';
-import { DESK_LETTERS, heldToMost } from '../../../scripts/deskHost/whoAnswers';
+import { heldToMost } from '../../../scripts/deskHost/whoAnswers';
 import { DESKTOP_MOST_DESK_OVER, isDeskJobOver, type AnyDeskRow, type DeskJob, type DesktopDeskStatus, type DesktopResponse } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { askWayHandlers } from '../askWayByKey';
 import { APP_SHORT_NAME } from '../brand';
@@ -209,7 +209,7 @@ function electronDeps(context: SectionContext): DeskSectionDeps {
 export function deskModelsFor(context: SectionContext, { host, question }: DeskBundle, root: string, safeStorage: SafeStorageLike, more: Partial<Pick<DeskModelsDeps, 'signIn'>> & { readonly ai?: Partial<AiDeps> } = {}): DeskModels {
   const silent: SectionContext = { ...context, getWindow: () => null, emit: () => undefined }, accounts = createCliAccounts(nodeCliAccountsDeps(context.userDataPath));
   return openDeskModels({
-    ai: (mayStart) => createAiSection(silent, { claudeInput: claudeInputInPlaces, graceMs: DESK_GRACE_MS, ...more.ai, mayStart }), askWay: askWayHandlers(silent, createKeyStore(context.userDataPath, safeStorage), process.env, DESK_LETTERS),
+    ai: (mayStart) => createAiSection(silent, { claudeInput: claudeInputInPlaces, graceMs: DESK_GRACE_MS, ...more.ai, mayStart }), askWay: askWayHandlers(silent, createKeyStore(context.userDataPath, safeStorage)),
     signIn: more.signIn ?? (() => accounts.one('claude')), check: openQuestionCheck(() => new Worker(question, { env: deskHostEnv(process.env), stdout: true, stderr: true })),
     places: [homedir(), root, nodePath.dirname(nodePath.dirname(host))], handedOf: (id) => nodePath.join(root, id, 'handed'),
   });

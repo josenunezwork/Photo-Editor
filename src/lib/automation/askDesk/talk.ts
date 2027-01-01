@@ -3,7 +3,7 @@
  * the page and what was said are read again from the provider's memory, and old pictures leave the conversation several at a time.
  */
 import type { Pixels } from '@/lib/automation/askChain/types';
-import { KEY_PRICES, mostTokensIn, pictureTokens } from '@/lib/automation/askWay/askWay';
+import { KEY_PRICES, pictureTokens } from '@/lib/automation/askWay/askWay';
 
 export type DeskModel = 'small' | 'large' | 'lead';
 export interface Tool { readonly name: string; readonly description: string; readonly input_schema: Readonly<Record<string, unknown>> }
@@ -42,10 +42,15 @@ const shortBlock = (block: Block): Block => {
   return typeof input === 'object' && input !== null && 'program' in input && typeof input.program === 'string' ? { ...block, input: { ...input, program: shortened(input.program, '\n// … # more letters') } } : block;
 };
 
-/** Rather too many than too few. */
-const tokensIn = (turn: Turn): number => (turn.by === 'model' ? mostTokensIn(JSON.stringify(turn.blocks), []) : mostTokensIn(partsOf(turn).map((one) => (one.is === 'words' ? one.text : '')).join('\n'), partsOf(turn).flatMap((one) => (one.is === 'picture' ? [pictureTokens(one.pixels)] : []))));
+/** How long a talk is, for how long it may get: the count by which that was measured and chosen. No money is set aside by it; `mostTokensIn` does that, and counts more. */
+export function talkTokens(text: string, pictures: readonly number[] = []): number {
+  let others = 0;
+  for (let at = 0; at < text.length; at += 1) if (text.charCodeAt(at) > 126) others += 1;
+  return Math.ceil((text.length - others) / 3) + others * 2 + pictures.reduce((sum, tokens) => sum + tokens, 0);
+}
+const tokensIn = (turn: Turn): number => (turn.by === 'model' ? talkTokens(JSON.stringify(turn.blocks)) : talkTokens(partsOf(turn).map((one) => (one.is === 'words' ? one.text : '')).join('\n'), partsOf(turn).flatMap((one) => (one.is === 'picture' ? [pictureTokens(one.pixels)] : []))));
 /** The tokens a talk may take beside its page and tools: a question to the small model that is longer than its table says costs five times as much, all of it. */
-export const roomFor = (model: DeskModel, page: string, tools: readonly Tool[]): number => (model === 'small' ? KEY_PRICES['claude-haiku-5-5'].long.past - mostTokensIn(page + JSON.stringify(tools), []) : Infinity);
+export const roomFor = (model: DeskModel, page: string, tools: readonly Tool[]): number => (model === 'small' ? KEY_PRICES['claude-haiku-5-5'].long.past - talkTokens(page + JSON.stringify(tools)) : Infinity);
 
 /** `isNew`: whoever is asked next has read nothing of it. `room`: more tokens than this it must not be. */
 export function withoutOld(turns: readonly Turn[], isNew = false, room = Infinity): readonly Turn[] {

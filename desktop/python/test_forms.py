@@ -23,7 +23,7 @@ ALIKE = {
 }
 HARD = {'bool': SOLID, 'uint8 of 0 and 1': SOLID.astype(np.uint8), 'over and under': np.where(SOLID, 1.27, -0.08)}
 RGB = IMG[..., :3]
-PICTURES = {'RGB': RGB, 'float to 1': IMG / 255, 'RGB to 1': RGB / 255, 'float to 255': IMG.astype(np.float32) + 0.2, 'int64': IMG.astype(int), 'alpha to 1': np.dstack([RGB.astype(float), np.ones(MASK.shape)]), 'PIL': Image.fromarray(IMG), 'PIL RGB': Image.fromarray(RGB)}
+PICTURES = {'RGB': RGB, 'float to 1': IMG / 255, 'RGB to 1': RGB / 255, 'float to 255': IMG.astype(np.float32) + 0.2, 'int64': IMG.astype(int), 'alpha to 1': np.dstack([RGB.astype(float), np.ones(MASK.shape)]), 'PIL': Image.fromarray(IMG), 'PIL RGB': Image.fromarray(RGB), 'what has one': types.SimpleNamespace(img=IMG)}
 
 
 class Forms(unittest.TestCase):
@@ -41,7 +41,7 @@ class Forms(unittest.TestCase):
     def call(self, tool, args, given):
         """A tool that gives the picture back; what went up is kept."""
         self.sent = given
-        return {'ok': True, 'value': {'ok': True, 'why': ''}}, [given[0].tobytes()]
+        return {'ok': True, 'value': {'ok': True, 'why': '', 'isFilled': True, 'against': None, 'larger': 'here'}}, [given[0].tobytes()]
 
     def shown(self, *given, **named):
         self.desk.views = 0

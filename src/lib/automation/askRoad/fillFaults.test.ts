@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
 
-import { isGuess, judged } from './fillFaults';
+import { isGuess, judged, wipedLine } from './fillFaults';
 
 const WIDE = 300, HIGH = 220, WALL = [205, 200, 190], TABLE = [120, 80, 50];
 /** A wall and a table under it, with a little grain; the edge between them lies at 110. */
@@ -28,6 +28,14 @@ it('sees a smear in which the edge is lost', () => { expect(says(room((x, y) => 
 it('sees that a thing which stays was touched', () => {
   const pole = (x: number): boolean => x >= 210 && x < 222, stays = mask(pole);
   expect(says(room((x, y) => (pole(x) && y > 60 && y < 120 ? [20, 20, 20] : null)), stays)).toContain('thing');
+});
+
+it('sees that a line of the photo went where only its light was to come back', () => {
+  // Beside the filled place the wall and the table got one tone, as if the edge between them were the rim of a shadow.
+  const lit = (x: number, y: number): boolean => x >= 100 && x < 262 && y >= 60 && y < 160, pale = room((x, y) => (lit(x, y) && x >= 200 ? [165, 142, 122] : null)), wiped = wipedLine(room(), pale, mask(inHole), mask(lit));
+  expect(wiped).toMatchObject({ what: 'edge' });
+  expect([wiped!.at[0] > 180, wiped!.at[2] < 280, wiped!.at[1] < 110, wiped!.at[3] > 110]).toEqual([true, true, true, true]);
+  expect(wipedLine(room(), room(), mask(inHole), mask(lit))).toBeNull();
 });
 
 it('tells a filling for a guess where several unlike things end at its rim, and not where they go on', () => {

@@ -33,6 +33,21 @@ export const smallPhotosAnswerFits = (answer: SmallPhotosAnswer | undefined, bas
 export const isSmallPhotosAnswer = (value: unknown): value is SmallPhotosAnswer =>
   (SMALL_PHOTOS_ANSWERS as readonly unknown[]).includes(value);
 
+/**
+ * How a small photo came out in a run that nobody answers: only what is known from this one picture. Shares of the frame are
+ * along the side that the product fills most.
+ */
+export interface StandsSmaller {
+  /** `enlarged`: as large as the Look asks for, by enlarging it more than the Look allows. */
+  readonly why: 'stands-smaller' | 'enlarged';
+  readonly scale: number;
+  readonly fills: number;
+  /** What the Look asks for with this product in this frame, beside a logo too. It is no measure of the other photos. */
+  readonly asked: number;
+  /** Enlarged more than the Look allows, so it may look soft. */
+  readonly pastLook?: true;
+}
+
 /** The answers as run settings, without `ask`: a run that nobody answered keeps the settings it had before there were answers. */
 export function givenMethodRunAnswers({ smallPhotos, beside, pieces }: MethodRunAnswers = {}): MethodRunAnswers | undefined {
   const given: MethodRunAnswers = {

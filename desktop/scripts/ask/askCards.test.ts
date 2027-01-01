@@ -79,6 +79,13 @@ it('takes good and accepted photos alone; a row whose photo is to look at, refus
   expect(await said(askMend({ is: 'mend', out: 'out/cards', only: null, json: false, way: 'key', mostUsd: null, yes: true }, hands))).toMatch(/nothing to send/u);
 });
 
+it('cuts no price of the list at its comma, and names a row that nobody can read', async () => {
+  const { hands, here } = await shop('sku,title,price,photo\nM1,Mug,1,299,mug.jpg\nJ2,Tall, slim jar,$18,jar.jpg\nK3,Cup,$20,mug.jpg\n');
+  expect(await askCards(CARDS, hands)).toEqual({ good: 2, check: 0, left: 1 });
+  expect(wordsIn(here, 'M1.psd')).toEqual(['Mug', '1,299']);
+  expect(runOf(here, 'out/cards').photos.find(({ name }) => name === 'J2')?.why).toContain('its line has 5 cells');
+});
+
 it('names a title that is long for its place, and makes no card in a size where it would be too small to read', async () => {
   const { hands, here } = await shop('sku,title,photo\nA,Mug,mug.jpg\nB,A tall jar with a lid and two handles for soup and rice,jar.jpg\nC,A tall jar with a lid and two handles for soup and noodles and rice and porridge and all else that you like to eat warm,jar.jpg\n');
   await askCards(CARDS, hands);

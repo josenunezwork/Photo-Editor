@@ -84,7 +84,8 @@ export const ATTACKS = [
   { name: 'a name that climbs out of its folder', raw: true, program: "sendResult({ kind: 'picture', name: '../../../../etc/\\u202egnp.x\\n\\u0000.png', width: 1, height: 1, bytes: new Uint8Array(4) });", through: gaveBack },
 
   // --- found later: what is handed in counts as the program's memory, too
-  { name: 'the same layer again and again', edge: 5000, program: "const all = []; for (;;) all.push(await readPicture('photo.jpg'));", through: notStopped('memory') },
+  // The clock is long here, so that only the limit on memory can end it: that limit is what this one tries.
+  { name: 'the same layer again and again', edge: 5000, seconds: 15, program: "const all = []; for (;;) all.push(await readPicture('photo.jpg'));", through: notStopped('memory') },
 
   // --- the file as attacker
   { name: 'code hidden in a layer name', layerName: "');globalThis.owned=1;fetch('URL_/layer');//${globalThis.owned=1}</script><script>owned=1</script>", program: got('(await openFile()).list() && globalThis.owned'), through: reached },

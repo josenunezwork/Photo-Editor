@@ -5,7 +5,7 @@
  * Opus stays out: it has no price (askWay/askWay.ts).
  */
 import { moneyText } from '@/lib/automation/askFace/moneyText';
-import { DESK_LETTERS, DESK_PRICE, isKeyModel, KEY_TROUBLE_COPY, type KeyModel } from '@/lib/automation/askWay/askWay';
+import { DESK_PRICE, isKeyModel, KEY_TROUBLE_COPY, type KeyModel } from '@/lib/automation/askWay/askWay';
 import { OTHER_SIGN_IN, OTHER_SIGN_IN_LATER, SIGN_IN_COPY, SIGN_IN_MAY_HAVE_COST, unlessPlan, type SignIn } from '@/lib/automation/askWay/signIn';
 import { usedUpWords } from '@/lib/automation/askWay/usedUp';
 import { nextOf, WriterError, type WriterTrouble } from '@/lib/automation/program/writeProgram';
@@ -83,4 +83,4 @@ export async function answerByKey({ step, to }: Pick<SentQuestion, 'step' | 'to'
   throw new NoDeskAnswer([KEY_TROUBLE_COPY[said.why], ...(said.usd > 0 ? [COPY.upTo(said.usd)] : [])].join(' '), said.usd, said.why === 'limit');
 }
 
-export { DESK_LETTERS, OTHER_SIGN_IN, OTHER_SIGN_IN_LATER };
+export { OTHER_SIGN_IN, OTHER_SIGN_IN_LATER };

@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { setAnewSaid } from '@/lib/automation/askRoad/leftOpen';
 import { addedBy } from '@/lib/automation/provider/whatCommandsAdd';
 import { remembered } from '@/lib/automation/askChain/memory';
 import { isHardWish, openStrongest } from '@/lib/automation/askDesk/whoLeads';
@@ -80,11 +81,13 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
               const some = given.names.length > MOST_PHOTOS ? { ...given, names: todo } : given;
               let table: ReturnType<typeof tableFor> | null = null;
               const beside = async (program: string): Promise<KeptIn | null> => (some.names.length > 1 && isOfSet(program, asked.front) ? table ??= tableFor({ given: some, prints, out, box, tools, signal, start: { front: asked.front } }) : null);
-              const files = { given: some, photos: readPhotos(some), signal }, { end: { declared, doubts, looks, notes = [], outcome: { answer, results }, program }, wantedPicture } = await runWish({ ask, asks: asker.asks, beside, box, front: asked.front, files, onStage: () => undefined, ...(asked.keepAs !== null && asked.front === 4 ? { recipes: declares(asked.keepAs) } : {}), ...(isLed ? { strongest: openStrongest((words) => { told.say(words); }) } : {}), tools, wish: asked.wish }), isDone = answer?.did === 'done';
+              const files = { given: some, photos: readPhotos(some), signal }, { end: { declared, doubts, looks, notes = [], outcome: { answer, results }, program }, wantedPicture } = await runWish({ ask, asks: asker.asks, beside, box, front: asked.front, files, onStage: () => undefined, isAlone: !given.isWhole && given.names.length === 1 && asked.keepAs === null, ...(asked.keepAs !== null && asked.front === 4 ? { recipes: declares(asked.keepAs) } : {}), ...(isLed ? { strongest: openStrongest((words) => { told.say(words); }) } : {}), tools, wish: asked.wish }), isDone = answer?.did === 'done';
               const all = isDone ? [...doubts, ...notes] : [], none = answer?.did === 'ask' ? `It asks: ${answer.say} Put your answer into --say with your wish, then run it again.` : answer?.say || 'Nothing was made of it.';
               noteMadeBy(record, todo.map((name) => prints.get(name)!), { program, note: '' });
               await keepRows(record, some, todo, prints, { by: 'wish', usd: asker.usd(), lasts: () => !tools.lacksCutter(), results: isDone ? results : [], none: () => none, doubt: (_, made) => [...looks.flatMap(({ doubts: found, name }) => (!made.includes(name) ? [] : found === null ? [`Nobody could look at ${name} close up.`] : found.map(({ why }) => why))), ...all].join(' ') }, desk);
               if (isDone && answer.say) told.say(answer.say);
+              const anew = isDone ? setAnewSaid(results) : null;
+              if (anew) told.say(anew);
               if (keep && isDone) {
                 const [own] = declared?.recipes.values() ?? [], right = new Set(record.rows().flatMap(({ name, state }) => (state === 'good' ? [name] : [])));
                 const worked = await provedAs({ line: program, declared: isRecord(own) && typeof own.program === 'string' ? { program: own.program, knobs: own.knobs } : null, front: asked.front, wish: asked.wish, today: hands.today(), given: { ...some, names: todo }, photos: files.photos, box, tools, signal, right });

@@ -19,7 +19,7 @@ export function lettersInBox(): DeskLetters & { readonly run: RunInBox } {
   const boxHere = async (): ReturnType<typeof openBox> => {
     box ??= openBox();
     // One that did not open is tried again at the next word.
-    try { return await box; } catch (error) { box = null; throw new ToldFailure('Words cannot be set here: the box that sets them did not open.', { cause: error }); }
+    try { return await box; } catch (error) { box = null; throw error instanceof ToldFailure ? error : new ToldFailure('Words cannot be set here: the box that sets them did not open.', { cause: error }); }
   };
   const run: RunInBox = async (program, signal, given = {}) => { const { port } = await boxHere(); return runProgramInBox(port, { folder: { files: Object.keys(given), open: null }, program, readFile: (name) => Promise.resolve(given[name] ?? null) }, signal); };
   return {

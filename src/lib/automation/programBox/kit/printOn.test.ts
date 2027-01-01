@@ -58,6 +58,8 @@ describe('printOn', () => {
   it('says when a face is not there, and when something lies in the place', () => {
     const plain = fill(300, 300, '#808080'), corners: Corner[] = [[20, 20], [280, 20], [280, 280], [20, 280]];
     expect(() => run(plain, corners, { on: 'flat' })).toThrow('are not where you say');
+    const { made } = run(plain, corners, { on: 'flat', width: 0.5, anyway: true });
+    expect([isRed(at(made, Math.round((corners[0]![0] + corners[2]![0]) / 2), Math.round((corners[0]![1] + corners[2]![1]) / 2))), isRed(at(made, corners[0]![0] + 2, corners[0]![1] + 2))]).toEqual([true, false]);
     expect(run(fill(300, 300, '#c81e28'), corners, { on: 'cloth', anyway: true }).said).toEqual([]);
     expect(() => run(painted(300, 300, (x) => (x < 140 ? [128, 128, 128, 255] : [40, 80, 200, 255])), corners, { on: 'cloth', width: 0.5 })).toThrow('something else');
   });
@@ -104,6 +106,11 @@ describe('freeLogo', () => {
     expect(at(freeLogo(sign), 2, 2)[3]).toBe(0);
     expect(at(freeLogo(ring), 50, 50)[3]).toBe(0);
     expect(at(freeLogo(ring, 'stays'), 50, 50)[3]).toBe(255);
+    // Fat letters that stand on one line are letters, and no signs; a sign beside lower words stays one.
+    const fat = (x: number, y: number): boolean => Math.hypot((x - 25) / 25, (y - 50) / 30) < 1 && Math.hypot((x - 25) / 10, (y - 50) / 14) >= 1;
+    const word = painted(200, 100, (x, y) => (fat(x - 20, y) || fat(x - 75, y) || fat(x - 130, y) ? RED : [255, 255, 255, 255])), beside = painted(200, 100, (x, y) => (fat(x - 20, y) || (x > 90 && x < 190 && y > 55 && y < 80 && x % 12 < 6) ? RED : [255, 255, 255, 255]));
+    expect([45, 100, 155].map((x) => at(freeLogo(word), x, 50)[3])).toEqual([0, 0, 0]);
+    expect(at(freeLogo(beside), 45, 50)[3]).toBe(255);
     // Made smaller as a layer, it has a soft rim.
     const small = painted(100, 100, (x, y) => (Math.max(Math.abs(x - 49.5), Math.abs(y - 49.5)) > 49 ? [255, 255, 255, 90] : at(sign, x, y)));
     expect(at(freeLogo(small), 3, 3)[3]).toBe(0);

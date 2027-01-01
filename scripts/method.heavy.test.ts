@@ -157,20 +157,25 @@ it.concurrent('Ctrl+C while the last photo is being made still ends the run with
   await expect(access(join(out, 'needs-check.html'))).resolves.toBeUndefined();
 }, CLI_PROCESS_TIMEOUT_MS);
 
-it.concurrent.each([
-  '--allow-smaller',
-  '--baseline 0.9',
-  '--baseline 0.9 --small-photos larger',
-  '--small-photos ask --resume',
-  '--fresh',
-])('the last line of a run with %s names a change that the same command takes, and it finishes the small photo', async flags => {
-  const { input, method, run } = await setup();
+async function smallPhoto() {
+  const made = await setup(), { input, method } = made;
   await rm(join(input, 'broken.png'));
   const small = { width: 200, height: 160, data: new Uint8Array(200 * 160 * 4) };
   for (let y = 50; y < 100; y++) for (let x = 70; x < 120; x++) small.data.set([80, 100, 120, 255], (y * 200 + x) * 4);
   await writeFile(join(input, 'product', 'good.png'), encodeRgba8Png(small));
   const look = await localMethodFixture();
   await writeFile(method, JSON.stringify({ ...look, artifact: { ...look.artifact, targetProfile: { ...look.artifact.targetProfile, width: 160, height: 160 } } }));
+  return made;
+}
+
+it.concurrent.each([
+  '--allow-smaller',
+  '--baseline 0.9',
+  '--baseline 0.9 --small-photos larger',
+  '--small-photos ask --resume',
+  '--small-photos ask --fresh',
+])('the last line of a run with %s names a change that the same command takes, and it finishes the small photo', async flags => {
+  const { run } = await smallPhoto();
   const held = await run('--jobs', '1', ...flags.split(' '));
   expect(held.code, held.stderr).toBe(2);
   const [, replaced = '', added] = /(?:Add|Replace (--.+?) with) (--small-photos .+?) to finish/.exec(held.stderr.trimEnd().split('\n').at(-1)!)!;
@@ -178,6 +183,22 @@ it.concurrent.each([
   const finished = await run('--json', '--jobs', '1', ...`${flags.replace(replaced, '')} ${added}`.trim().split(/ +/));
   expect(finished.code, finished.stderr).toBe(0);
   expect(JSON.parse(finished.stdout)).toMatchObject({ written: 1, photos: [{ outputWidth: 160, outputHeight: 160 }] });
+}, CLI_PROCESS_TIMEOUT_MS);
+
+it.concurrent('finishes a small photo that nobody answers for and says how large it stands, but not in a folder that was begun the old way', async () => {
+  const { out, run } = await smallPhoto();
+  const made = await run('--json', '--jobs', '1');
+  expect(made.code, made.stderr).toBe(2);
+  expect(JSON.parse(made.stdout)).toMatchObject({ written: 0, needsCheck: 1, verdicts: { pass: 0, look: 1, held: 0 }, standsSmaller: { count: 1 },
+    photos: [{ verdict: 'look', outputPath: expect.stringMatching(/^needs-check\//), standsSmaller: { scale: expect.closeTo(1.5, 1), asked: expect.closeTo(0.8, 2) } }] });
+  expect(made.stderr.trimEnd().split('\n').at(-1)).toMatch(/^1 small photo finished, but it stands smaller: the product fills 4\d% of the frame\. It was enlarged more than the Look allows/);
+  const line = JSON.parse((await readFile(join(out, 'run-v1', 'photos.ndjson'), 'utf8')).trim().split('\n').at(-1)!);
+  expect(line).toMatchObject({ verdict: 'look', code: 'stands-smaller', outputs: [{ role: 'picture' }, { role: 'project' }] });
+
+  const old = await run('--json', '--jobs', '1', '--small-photos', 'ask', '--resume');
+  expect(JSON.parse(old.stdout)).toMatchObject({ verdicts: { look: 0, held: 1 } });
+  const again = await run('--json', '--jobs', '1');
+  expect(JSON.parse(again.stdout)).toMatchObject({ verdicts: { look: 0, held: 1 }, resumed: 1 });
 }, CLI_PROCESS_TIMEOUT_MS);
 
 it.concurrent('audit-set is a method subcommand: --help exits 0 and the audit runs', async () => {

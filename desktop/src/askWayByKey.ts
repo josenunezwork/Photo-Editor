@@ -17,7 +17,7 @@ const MOST_WISHES = 64;
 const addressEnv = ({ isPackaged }: Pick<SectionContext, 'isPackaged'>, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => (isPackaged ? {} : env);
 const MEDIA = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as const;
 
-export function askWayHandlers(context: Pick<SectionContext, 'emit' | 'isPackaged' | 'userDataPath'>, store: KeyStore, given: NodeJS.ProcessEnv = process.env, /** Plain letters for each token when money is set aside (claudeByKey.ts). */ letters?: number): { readonly handlers: DesktopSection['handlers']; readonly stop: () => void } {
+export function askWayHandlers(context: Pick<SectionContext, 'emit' | 'isPackaged' | 'userDataPath'>, store: KeyStore, given: NodeJS.ProcessEnv = process.env): { readonly handlers: DesktopSection['handlers']; readonly stop: () => void } {
   const running = new Map<string, AbortController>(), purses = new Map<string, WishPurse>(), /** Their money is not given a second time. */ over = new Set<string>(), env = addressEnv(context, given), folder = context.userDataPath;
   let deps: ReturnType<typeof keyDeps> | null = null;
 
@@ -44,7 +44,7 @@ export function askWayHandlers(context: Pick<SectionContext, 'emit' | 'isPackage
       if (key === null) return { why: 'no-key', usd: 0 };
       const content = inPlaces(askWayText(prompt) ?? '', images.map((bytes, at): KeyContent => ({ type: 'image', source: { type: 'base64', media_type: MEDIA[kinds[at]!], data: Buffer.from(bytes).toString('base64') } })));
       const answer = await askByKey(deps ??= keyDeps(env), key, {
-        model, system: askWayText(system) ?? '', content, ...(effort ? { effort } : {}), ...(letters === undefined ? {} : { letters }), ...(pieces ? { onPiece: (text: string) => { if (text !== '') context.emit('askWay.wrote', { runId, text }); } } : {}),
+        model, system: askWayText(system) ?? '', content, ...(effort ? { effort } : {}), ...(pieces ? { onPiece: (text: string) => { if (text !== '') context.emit('askWay.wrote', { runId, text }); } } : {}),
       }, purseOf(wish, mostUsd), stop.signal, timeoutMs);
       return answer.is === 'answer' ? { text: answer.text, usd: answer.usd } : { why: answer.why, usd: answer.usd };
     } finally { running.delete(runId); }

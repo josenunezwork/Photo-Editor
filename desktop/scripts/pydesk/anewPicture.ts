@@ -12,6 +12,13 @@ import { deskCode } from './lockedPython';
 /** Its words are told to the person and to whoever wrote the program. */
 export class NotForPerson extends Error {}
 export const writeBytes = (path: string, bytes: Uint8Array): Promise<void> => writeFile(path, bytes, { mode: 0o644 });
+/** What it takes to write a file anew, loaded when it is first needed. */
+export const WRITERS = {
+  density: () => import('@/lib/image/density'), hand: () => import('../../../scripts/hand/io'), layered: () => import('ag-psd'), metadata: () => import('@/lib/export/metadata'), png: () => import('@/lib/export/pngWriter'), srgb: () => import('@/lib/export/srgbProfile'),
+  tags: () => import('@/lib/export/fileTags'), tiff: () => import('@/lib/export/tiff'), tiffDecoder: () => import('@/lib/image/tiffDecoder'), webp: () => import('@/lib/export/webpLossless'),
+};
+/** All of it at once. In a terminal Ctrl-C ends the compiler of this command, too, and what is not there by then can no longer come: so it is called while a run still works. */
+export const loadWriters = (): Promise<unknown> => Promise.all(Object.values(WRITERS).map((load) => load()));
 
 const unpack = promisify<Uint8Array, object, Buffer>(inflate), pack = promisify<Uint8Array, object, Buffer>(deflate), DAMAGED = 'it is a damaged picture';
 /** In pieces this large; zlib's own are 16 KB, and a large picture would come as ten thousand of them. */
@@ -41,7 +48,7 @@ async function anewPng(bytes: Buffer): Promise<{ readonly bytes: Uint8Array; rea
   if (all?.length !== row * height) throw new NotForPerson(DAMAGED);
   for (let at = 0; at < all.length; at += row) if (all[at]! > 4) throw new NotForPerson(DAMAGED);
   const hasColors = type === 3 && colors && colors.length % 3 === 0 && colors.length <= 768, hasClear = clear && clear.length === { 0: 2, 2: 6, 3: Math.min(clear.length, (colors?.length ?? 0) / 3) }[type];
-  const { extractImageDensityFromBytes } = await import('@/lib/image/density'), { pngChunk, pngDensityChunk } = await import('@/lib/export/fileTags'), density = extractImageDensityFromBytes(bytes);
+  const { extractImageDensityFromBytes } = await WRITERS.density(), { pngChunk, pngDensityChunk } = await WRITERS.tags(), density = extractImageDensityFromBytes(bytes);
   head[10] = 0; head[11] = 0;
   const packed = await pack(all, { level: 1, chunkSize: Math.min(PIECE, Math.max(1024, all.length)) }), name = Buffer.from('....IDAT', 'latin1'), sum = Buffer.alloc(4);
   name.writeUInt32BE(packed.length); sum.writeUInt32BE(crc32(packed, crc32(name.subarray(4))));
@@ -116,7 +123,7 @@ async function plainerIn(bytes: Buffer, kind: 'jpeg' | 'png' | 'tiff' | 'webp'):
   else if (kind === 'jpeg') { for (let at = 2; at + 9 < bytes.length && bytes[at] === 0xff && bytes[at + 1] !== 0xda; at += 2 + bytes.readUInt16BE(at + 2)) if (bytes[at + 1]! >= 0xc0 && bytes[at + 1]! <= 0xc2 && bytes[at + 9] === 4) gone.push(INKS); }
   else if (kind === 'png') { if (bytes[24] === 16) gone.push(DEEP); if (bytes.subarray(0, 4096).includes('acTL')) gone.push('only the first picture of an animation'); }
   else {
-    const { isDeepTiff } = await import('@/lib/image/tiffDecoder'), isLittle = bytes[0] === 0x49, short = (at: number): number => (isLittle ? bytes.readUInt16LE(at) : bytes.readUInt16BE(at)), long = (at: number): number => (isLittle ? bytes.readUInt32LE(at) : bytes.readUInt32BE(at));
+    const { isDeepTiff } = await WRITERS.tiffDecoder(), isLittle = bytes[0] === 0x49, short = (at: number): number => (isLittle ? bytes.readUInt16LE(at) : bytes.readUInt16BE(at)), long = (at: number): number => (isLittle ? bytes.readUInt32LE(at) : bytes.readUInt32BE(at));
     if (isDeepTiff(bytes)) gone.push(DEEP);
     const first = long(4), entries = short(first);
     for (let n = 0; n < entries; n += 1) if (short(first + 2 + n * 12) === 262 && short(first + 10 + n * 12) === 5) gone.push(INKS);
@@ -129,24 +136,24 @@ async function plainerIn(bytes: Buffer, kind: 'jpeg' | 'png' | 'tiff' | 'webp'):
 export async function writePictureAnew(path: string, ending: string, signal?: AbortSignal): Promise<readonly string[]> {
   const bytes = await readFile(path), kind = bytes.toString('latin1', 1, 4) === 'PNG' ? 'png' : bytes.toString('latin1', 8, 12) === 'WEBP' ? 'webp' : bytes[0] === 0xff ? 'jpeg' : 'tiff';
   if (kind === 'png' && ending === '.png') { const made = await anewPng(bytes); signal?.throwIfAborted(); if (made) { await writeBytes(path, made.bytes); return made.changed; } }
-  const [{ loadHandImage, saveHandImage }, { srgbIccProfile }, { extractImageDensityFromBytes }] = await Promise.all([import('../../../scripts/hand/io'), import('@/lib/export/srgbProfile'), import('@/lib/image/density')]);
+  const [{ loadHandImage, saveHandImage }, { srgbIccProfile }, { extractImageDensityFromBytes }] = await Promise.all([WRITERS.hand(), WRITERS.srgb(), WRITERS.density()]);
   let photo: ReturnType<typeof loadHandImage>['photo'];
   try { ({ photo } = loadHandImage(path)); } catch (error) { throw new NotForPerson(`it cannot be read as a picture: ${error instanceof Error ? error.message : String(error)}`); }
   signal?.throwIfAborted();
   const { data, height, width } = photo, meta = { colorProfile: srgbIccProfile(), cameraData: null }, density = extractImageDensityFromBytes(bytes), changed = await plainerIn(bytes, kind), pixels = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
   if (ending === '.tif' || ending === '.tiff') {
-    const { encodeTiff } = await import('@/lib/export/tiff');
+    const { encodeTiff } = await WRITERS.tiff();
     await writeBytes(path, encodeTiff({ width, height, data: pixels }, { compression: 'packbits', colorProfile: meta.colorProfile, ...(density === null ? {} : { resolution: density }) }));
   } else if (ending === '.png') {
-    const { pngExportBlobParts } = await import('@/lib/export/metadata'), { encodeRgba8PngFastBytes } = await import('@/lib/export/pngWriter'), made = encodeRgba8PngFastBytes({ width, height, data: pixels });
+    const { pngExportBlobParts } = await WRITERS.metadata(), { encodeRgba8PngFastBytes } = await WRITERS.png(), made = encodeRgba8PngFastBytes({ width, height, data: pixels });
     await writeBytes(path, Buffer.concat(await pngExportBlobParts(made, { resolution: density ?? undefined, metadata: null, profile: true }) ?? [made]));
   } else if (ending === '.webp') {
     const isExact = bytes.subarray(0, 64).includes('VP8L');
-    if (isExact) { const { encodeWebpLossless } = await import('@/lib/export/webpLossless'); await writeBytes(path, encodeWebpLossless({ width, height, data: pixels })); return changed; }
+    if (isExact) { const { encodeWebpLossless } = await WRITERS.webp(); await writeBytes(path, encodeWebpLossless({ width, height, data: pixels })); return changed; }
     const made = await packedBeside('webp', data, width, height, { quality: kind === 'webp' ? webpQuality(bytes) : 90, chroma: 2 }, signal);
-    if (made) { const { webpSrgbProfileParts } = await import('@/lib/export/metadata'); await writeBytes(path, Buffer.concat(webpSrgbProfileParts(made, meta.colorProfile))); } else await saveHandImage(path, width, height, data, { quality: 90, meta });
+    if (made) { const { webpSrgbProfileParts } = await WRITERS.metadata(); await writeBytes(path, Buffer.concat(webpSrgbProfileParts(made, meta.colorProfile))); } else await saveHandImage(path, width, height, data, { quality: 90, meta });
   } else {
-    const { embedJpegIccProfile, embedJpegPixelDensity } = await import('@/lib/export/fileTags'), how: Packing = kind === 'jpeg' ? jpegPacking(bytes) : { quality: 92, chroma: 1 }, packed = await packedBeside('jpeg', data, width, height, how, signal);
+    const { embedJpegIccProfile, embedJpegPixelDensity } = await WRITERS.tags(), how: Packing = kind === 'jpeg' ? jpegPacking(bytes) : { quality: 92, chroma: 1 }, packed = await packedBeside('jpeg', data, width, height, how, signal);
     if (!packed) await saveHandImage(path, width, height, data, { quality: how.quality, meta });
     const made = packed ? embedJpegIccProfile(packed, meta.colorProfile) : await readFile(path);
     await writeBytes(path, density === null ? made : embedJpegPixelDensity(made, density));

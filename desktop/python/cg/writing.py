@@ -19,6 +19,8 @@ WHERE = re.compile(r'(top|bottom|middle)( (left|right))?|left|right')
 ONLY = {'shape': ('badge',), 'was': ('price', 'tag'), 'big': ('title', 'price'), 'size': ('strip',)}
 """What goes with some kinds alone."""
 MOST_KEPT = 12
+SEEN, BAND = 8, 0.02
+"""A change of the ground is seen from so many of 255 on, and told from that share of the picture on."""
 
 
 class Written(Made):
@@ -52,13 +54,31 @@ def _near(at, size):
     return {'side': side, 'box': [int(one) for one in box]}, box if side != 'on' else None
 
 
+def _band(img, out, made):
+    """What a color of one's own cost: a ground that got darker or lighter far around the words."""
+    x, y, wide, high = made
+    part = np.s_[y:y + high, x:x + wide, :3]
+    off = out[part].astype(np.int16) - img[part]
+    is_seen = np.abs(off).max(axis=2) > SEEN
+    left, top, right, bottom = out.box
+    is_seen[max(0, top - y):max(0, bottom - y), max(0, left - x):max(0, right - x)] = False
+    share = np.count_nonzero(is_seen) / (img.shape[0] * img.shape[1])
+    if share < BAND:
+        return []
+    way = 'lighter' if off[is_seen].mean() > 0 else 'darker'
+    return [f'Words in this color do not stand out there, so the photo was made {way} around them, on {max(1, round(share * 100))} % of it. Leave color out, or give another color or place.']
+
+
 @told
 def write_on(img, words, keep=None, kind='title', at=None, color=None, was=None, shape=None, look='modern', big=False, size=None):
-    """cg.write_on(img, ["Fresh today", "from seven on"], keep=mug) -> img with words that look set by hand: size, place, color and contrast come from the photo. A list of pairs ["Coffee", "$4"] is a price list.
-    keep: what they may not lie on, a mask, a place or a list of them; [] where img is only ground. What is written next on the result keeps off all that, too.
-    kind: "title", "caption" (one small line), "badge" (shape="round" or "label"), "price" (was="$30" is struck through), "tag" (on a paper tag), "strip" (below the photo; size=(width, height) of all of it).
-    at: "top right" and the like, a place to set them in, or {"under": thing}, also "above" and "beside"; else the calmest free place. look="classic" has serifs; big=True is for a poster.
-    The result has .ok, .why, .box, where the words lie, and .layer, the words alone. In a layered file they are a picture: words that stay text come from cg.text, cg.paragraph and cg.plate.
+    """cg.write_on(img, words, keep=cut, kind="title", at=None, color=None, was=None, shape=None, look="modern", big=False, size=None) -> img with words set as by hand: size, place, color and contrast come from the photo. keep is needed: what the words may not lie on; [] where img is only ground.
+    kind: "title", "caption", "badge", "price" (was="$30" is struck through), "tag", "strip". at: "top right", a place, or {"under": thing}. It has .box and .layer. In a layered file these are a picture.
+
+    words: a text, a list of lines, or a list of pairs ["Coffee", "$4"], which is a price list.
+    keep: a mask, a place or a list of them. What is written next on the result keeps off all that, too.
+    "caption" is one small line, "badge" takes shape="round" or "label", "tag" is a paper tag, "strip" comes below the photo, with size=(width, height) of all of it. at takes "above" and "beside", too; without it the calmest free place is taken.
+    look="classic" has serifs; big=True is for a poster. The result has .ok, .why, .box, where the words lie, and .layer, the words alone.
+    color: of the letters, else the one that reads best there. Where your own does not stand out, the photo gets darker or lighter around the words, and .why says so.
     Words on a thing, along its curve and in its light, are printed: cg.print_on."""
     before, img = getattr(img, 'kept', None), picture(img)
     height, width = img.shape[:2]
@@ -99,7 +119,8 @@ def write_on(img, words, keep=None, kind='title', at=None, color=None, was=None,
         x, y, wide, high = value['over']
         out._over, out.box = (picture_of(blocks[1], wide, high), (x, y)), (x, y, x + wide, y + high)
         out.kept = [*kept, out.box]
-    misfits = [f'{one}.'.replace("{as: 'strip'}", 'kind="strip"') for one in value['misfits']]
+    misfits = [] if color is None or value['made'] is None else _band(img, out, value['made'])
+    misfits += [f'{one}.'.replace("{as: 'strip'}", 'kind="strip"') for one in value['misfits']]
     # Each says what may not be good, and whoever asked for it may have meant it so.
     selfcheck.tell('write_on', [selfcheck.Doubt('way', one, out.box, {}, False) for one in misfits], img if out.shape == img.shape else out, out)
     out.ok, out.why = not misfits, ' '.join(misfits)
