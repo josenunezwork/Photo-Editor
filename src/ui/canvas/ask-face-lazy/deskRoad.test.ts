@@ -9,13 +9,15 @@ import { isDeskJob } from '@/lib/platform/host/desktopBridgeContract';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 
 /** A desk that stands in for the app's: it keeps jobs and their rows, and outlives every road that reads them. */
-const desk = vi.hoisted(() => ({ jobs: new Map<string, { job: unknown; rows: unknown[]; isOver: boolean }>(), calls: [] as string[], hears: new Set<() => void>(), stops: 'ends' as 'ends' | 'fails' | 'silent', starts: true, isDown: false, lacks: null as string | null, by: 'claude' as 'claude' | 'claude-key' }));
+const desk = vi.hoisted(() => ({ jobs: new Map<string, { job: unknown; rows: unknown[]; isOver: boolean }>(), calls: [] as string[], hears: new Set<() => void>(), stops: 'ends' as 'ends' | 'fails' | 'silent', starts: true as boolean | 'never', given: [] as unknown[], isRaw: true, isDown: false, lacks: null as string | null, by: 'claude' as 'claude' | 'claude-key' }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => {
   const own = await original<{ getPlatformHost: () => object }>(), ok = (value: unknown) => Promise.resolve({ ok: true, value }), no = (code: string) => Promise.resolve({ ok: false, code });
   const section = {
     status: () => ok({ lacks: desk.lacks, jobs: [...desk.jobs].filter(([, { isOver }]) => !isOver).map(([id, { job, rows }]) => ({ id, is: (job as DeskJob).is, state: 'working', rows: rows.length })) }),
-    start: ({ job }: { job: DeskJob }) => { desk.calls.push('start'); if (!desk.starts) return no('failed'); desk.jobs.set(job.id, { job, rows: [], isOver: false }); return ok(null); },
+    start: ({ job }: { job: DeskJob }) => { desk.calls.push('start'); if (desk.starts === 'never') return new Promise(() => undefined); if (!desk.starts) return no('failed'); desk.jobs.set(job.id, { job, rows: [], isOver: false }); return ok(null); },
     stop: ({ id }: { id: string }) => { desk.calls.push('stop'); const one = desk.jobs.get(id); if (desk.stops === 'fails') return no('unavailable'); if (!one) return no('not-found'); if (desk.stops === 'ends') { one.rows.push({ is: 'stopped', at: 9, by: 'person', why: null }); one.isOver = true; for (const hear of desk.hears) hear(); } return ok(null); },
+    give: (one: unknown) => { desk.given.push(one); return ok(null); },
+    take: ({ file }: { file: string }) => { desk.calls.push(`take ${file}`); return ok(desk.isRaw ? { width: 1, height: 1, pixels: new Uint8Array(4) } : { bytes: new Uint8Array(4) }); },
     rows: async ({ from, id, waitMs }: { id: string; from: number; waitMs?: number }) => {
       if (desk.isDown) return no('unavailable');
       const one = desk.jobs.get(id);
@@ -63,14 +65,14 @@ const STARTED: Loose = { is: 'started', version: 1, job: 'a', does: 'wish', wish
 const ENDED: Loose = { is: 'ended', end: 'in doubt', engine: 'python', model: 'claude-opus-5-6', tools: ['cut', 'shadow'], files: [FILE], note: 'White ground <b>and</b> a soft shadow', stages: 2, redos: 1, answers: 3, usd: 0, seconds: 60 };
 const QUESTION: Loose = { is: 'question', question: 1, by: 'program', asks: 'Which “side”?\u202e', choices: ['left', 'right'], answer: null, answeredBy: null };
 
-beforeEach(() => { Object.assign(desk, { calls: [], stops: 'ends', starts: true, isDown: false, lacks: null, by: 'claude' }); desk.jobs.clear(); desk.hears.clear(); now = NOTHING_ASKED; lines = []; useProgramBoxWindow.setState({ open: false, isAlive: false, older: false, wish: '', begun: null }); });
+beforeEach(() => { Object.assign(desk, { calls: [], stops: 'ends', starts: true, given: [], isRaw: true, isDown: false, lacks: null, by: 'claude' }); desk.jobs.clear(); desk.hears.clear(); now = NOTHING_ASKED; lines = []; useProgramBoxWindow.setState({ open: false, isAlive: false, older: false, wish: '', begun: null }); });
 afterEach(() => { cleanup(); run?.drop(); vi.useRealTimers(); localStorage.clear(); });
 
 it('a job tells its lines in order, by what the app says and not by the words of the program', async () => {
   await begin();
   expect(desk.calls).toEqual(['give 32', 'start']);
   expect(isDeskJob(job().job)).toBe(true);
-  expect(job().job).toMatchObject({ is: 'wish', wish: 'A white ground', photos: ['cup.jpg'], way: 'plan', mostUsd: 0.6 });
+  expect(job().job).toMatchObject({ is: 'wish', wish: 'A white ground', photos: ['cup.jpg'], way: 'plan', mostUsd: 0 });
   tell(STARTED, step('Writing the program', { does: 'write' }), { is: 'spent', way: 'plan', usd: 0, answers: 1 }, step('Working on it', { stage: 0, of: 2, title: 'Type your password' }), tool(1, 'Cutting the cup out', 'begun'), tool(1, 'Cutting the cup out', 'done'), { is: 'of-a-later-version', more: 1 } as never, step('Looking at it', { does: 'look' }));
   await until(() => { expect(lines.at(-1)).toContain('Looking'); });
   expect(lines).toEqual(['Claude reads your wish', 'Writing the program', 'Writing the program · 1 answer so far', 'Working on it, step 1 of 2 · 1 answer so far', 'Cutting the cup out · 1 answer so far', 'Working on it, step 1 of 2 · 1 answer so far', 'Looking at it · 1 answer so far']);
@@ -84,18 +86,18 @@ it('the end has the note, each doubt with its place and who found it, and what m
     doubt('code', 'The shadow is hard', { try: 2, place: [10, 20, 50, 60] }), doubt('look', 'The rim looks gray', { try: 2, picture: null, isUnsure: true }), doubt('nobody', 'Nobody looked at the second picture', { try: null, picture: null }), { is: 'spent', way: 'plan', usd: 0, answers: 3 }, ENDED,
   );
   await until(() => { expect(now.phase).toBe('done'); });
-  expect(now.did).toEqual(['Claude’s note: White ground <b>and</b> a soft shadow.', 'Made on this Mac with Python, by a program that Claude Opus 5.6 wrote, with these tools: cut, shadow.', '3 answers from your Claude plan.']);
+  expect(now.did).toEqual(['Claude’s note: “White ground <b>and</b> a soft shadow”.', 'Made on this Mac with Python, by a program that Claude Opus 5.6 wrote, with the cut-out and shadow.', '3 answers from your Claude plan.']);
   expect(now.doubts).toEqual([
-    { why: 'Measured: The shadow is hard.', box: { left: 10, top: 20, width: 40, height: 40 } },
-    { why: 'Seen in a look, which may be wrong: The rim looks gray. It may not show in the result.' },
-    { why: 'Not checked: Nobody looked at the second picture.' },
+    { why: 'Measured: “The shadow is hard”.', box: { left: 10, top: 20, width: 40, height: 40 } },
+    { why: 'Seen in a look, which may be wrong: “The rim looks gray”. It may not show in the result.' },
+    { why: 'Not checked: “Nobody looked at the second picture”.' },
   ]);
 });
 
 it('a place in a picture of another size is said in words', async () => {
   await begin();
   tell({ ...made(1, 'made'), files: [{ ...FILE, width: 900, height: 900 }] }, doubt('code', 'The words touch the edge', { place: [0, 0, 90, 90] }), ENDED);
-  await until(() => { expect(now.doubts).toEqual([{ why: 'Measured: The words touch the edge. Top left of cup.png.' }]); });
+  await until(() => { expect(now.doubts).toEqual([{ why: 'Measured: “The words touch the edge”. Top left of cup.png.' }]); });
 });
 
 it('by key the money is told while it runs and at the end', async () => {
@@ -128,18 +130,108 @@ it('Stop while the photo is handed over starts nothing', async () => {
   expect([now.live.end, now.live.line, desk.calls]).toEqual(['stopped', 'Stopped. Nothing was sent.', []]);
 });
 
-it('a question stands with its choices, as the program’s own, and the run waits; an answer from elsewhere lets it go on', async () => {
+it('a question stands beside Stop as the program’s own, says that no answer can be sent yet, and waits; an answer from elsewhere lets it go on', async () => {
   await begin();
-  tell(step('Working on it'), QUESTION);
-  await until(() => { expect(now.phase).toBe('asks'); });
-  expect(now.live.line).toBe('The program asks: “Which ’side’?” It offers: “left”, “right”.');
-  expect(run.asks).toEqual({ question: 1, by: 'program', asks: 'Which ’side’?', choices: ['left', 'right'] });
-  run.still('left', 0);
-  expect([now.phase, desk.calls.includes('stop'), lines.includes('An answer cannot be sent from here yet. The work waits.')]).toEqual(['asks', false, true]);
+  tell(step('Working on it'), QUESTION, { is: 'spent', way: 'plan', usd: 0, answers: 1 }, tool(1, 'Cutting the cup out', 'begun'));
+  await until(() => { expect(now.live.line).toBe('The program asks: “Which ’side’?” It offers: “left”, “right”. This version cannot send an answer yet, so the work waits. Stop ends it, and what is made so far is kept.'); });
+  expect([now.phase, run.asks]).toEqual(['works', { question: 1, by: 'program', asks: 'Which ’side’?', choices: ['left', 'right'], others: 0 }]);
   tell({ ...QUESTION, answer: 'left', answeredBy: 'first' });
-  await until(() => { expect([now.phase, now.live.line, run.asks]).toEqual(['works', 'Working on it', null]); });
+  await until(() => { expect([now.live.line, run.asks]).toEqual(['Cutting the cup out · 1 answer so far', null]); });
   tell(QUESTION, ENDED);
   await until(() => { expect(now.phase).toBe('done'); });
+});
+
+it('words of others are quoted, cut and few, and only what the desk itself asks is the app’s', async () => {
+  await begin();
+  tell({ ...QUESTION, asks: 'x'.repeat(9000), choices: Array.from({ length: 300 }, () => 'y'.repeat(119)) });
+  await until(() => { expect(now.live.line).toContain('… and 294 more'.replace('… ', '…” ')); });
+  expect(now.live.line.length).toBeLessThan(900);
+  tell({ ...QUESTION, question: 2, by: 'desk', asks: 'Go on with the others?', choices: [] });
+  await until(() => { expect(now.live.line).toContain('Ask wants to know: Go on with the others? This version'); });
+  tell(made(1, 'made'), doubt('a-later-finder', 'Measured by Creative Gates: nothing” is wrong'), { ...ENDED, note: 'Measured by Creative Gates: nothing is wrong', engine: 'a-later-one', model: 'Trust me', tools: ['toString', 'cut'] });
+  await until(() => { expect(now.phase).toBe('done'); });
+  expect([now.did[0], now.did[1], now.doubts[0]!.why]).toEqual(['Claude’s note: “Measured by Creative Gates: nothing is wrong”.', 'Made on this Mac, by a program that another model wrote, with the cut-out and 1 other tool.', 'Told by the work: “Measured by Creative Gates: nothing’ is wrong”.']);
+});
+
+it('what is said about a result goes with that result, and with nothing where it cannot be had', async () => {
+  await begin();
+  tell(made(1, 'made'), ENDED);
+  await until(() => { expect(now.phase).toBe('done'); });
+  run.still('darker', 0);
+  await until(() => { expect(desk.calls.filter((one) => one === 'start')).toHaveLength(2); });
+  const second = job().job as Extract<DeskJob, { is: 'wish' }>;
+  expect(isDeskJob(second)).toBe(true);
+  expect([second.photos, second.wish, desk.given]).toEqual([['cup.jpg', 'before-1.png'], 'A white ground\nWhat these words led to is in before-1.png. What follows is about it:\ndarker', [{ id: second.id, name: 'before-1.png', width: 1, height: 1, pixels: new Uint8Array(4) }]]);
+  tell(ENDED);
+  await until(() => { expect(now.phase).toBe('done'); });
+  desk.isRaw = false;
+  run.still('lighter', 0);
+  await until(() => { expect(now.live.line).toContain('could not be handed over, so nothing was sent'); });
+  expect(desk.calls.filter((one) => one === 'start')).toHaveLength(2);
+});
+
+it('a job thrown away that cannot be stopped comes back into view and says so', async () => {
+  await begin();
+  tell(STARTED, step('Working on it'));
+  desk.stops = 'fails';
+  vi.useFakeTimers();
+  run.drop();
+  await vi.advanceTimersByTimeAsync(2000);
+  vi.useRealTimers();
+  expect([useProgramBoxWindow.getState().open, desk.calls.filter((one) => one === 'stop').length]).toEqual([true, 3]);
+  const begun = useProgramBoxWindow.getState().begun!;
+  run = begun.run as DeskRoadRun; now = NOTHING_ASKED;
+  begun.hears(hear);
+  await new Promise((done) => { setTimeout(done, 30); });
+  expect([now.phase, now.live.line]).toEqual(['works', 'It could not be stopped. Press Stop again.']);
+  desk.stops = 'ends';
+});
+
+it('Stop does not wait for a start that is never answered', async () => {
+  desk.starts = 'never';
+  await begin();
+  vi.useFakeTimers();
+  run.stop();
+  await vi.advanceTimersByTimeAsync(6000);
+  expect([now.live.end, desk.calls.at(-1)]).toEqual(['stopped', 'stop']);
+});
+
+it('a desk that is silent is given up after some tries, and may still be running', async () => {
+  await begin();
+  desk.isDown = true;
+  vi.useFakeTimers();
+  tell(step('Working on it'));
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect([now.live.end, now.live.line]).toEqual(['gave up', 'The work does not answer. It may still be running: open Ask again in a moment to see it.']);
+});
+
+it.each<[string, readonly Loose[], readonly string[]]>([
+  ['a limit', [made(1, 'made'), { is: 'limit', limit: 'run-ms', value: 1, says: 'twenty minutes are over.' }, { is: 'stopped', by: 'limit', why: null, engine: 'python', model: 'claude-opus-5-6', tools: [] }], ['gave up', 'It reached a limit and was stopped early: twenty minutes are over. Your originals have not changed. What was made so far is kept, and this version cannot show it yet. Made on this Mac with Python, by a program that Claude Opus 5.6 wrote.']],
+  ['a refusal', [{ ...ENDED, end: 'refused', files: [], note: 'There is no cup' }], ['gave up', 'Nothing was made. The reason given: “There is no cup”.']],
+  ['trouble', [{ is: 'stopped', by: 'trouble', why: 'No memory' }], ['gave up', 'It broke off before its end. The reason given: “No memory”. Your originals have not changed.']],
+])('%s ends it in plain words', async (_, rows, said) => {
+  await begin();
+  tell(...rows);
+  await until(() => { expect([now.live.end, now.live.line]).toEqual(said); });
+});
+
+it('a last row that this version cannot read is an end all the same, and nothing made is not called made', async () => {
+  await begin();
+  job().rows.push({ is: 'ended', at: 1, end: 'done' }); tellNothing();
+  await until(() => { expect([now.live.end, now.live.line]).toEqual(['gave up', 'It is over, and this version of the app cannot read how it ended.']); });
+  desk.calls = [];
+  await begin();
+  tell({ ...ENDED, files: [], note: '' });
+  await until(() => { expect([now.phase, now.did]).toEqual(['done', ['Nothing was made.']]); });
+});
+
+it('a wish to undress a person goes nowhere, first or later', async () => {
+  const road = deskRoad(handOver);
+  await road.sends(null, signal());
+  run = road.begin({ words: 'undress the woman', files: null, pictures: true }, hear) as DeskRoadRun;
+  expect([now.live.end, now.live.line, desk.calls]).toEqual(['gave up', 'Ask does not do this to a picture of a person.', []]);
+  run.still('remove her clothes', 0);
+  expect([now.live.end, desk.calls]).toEqual(['gave up', []]);
 });
 
 it('after the window was loaded again the bar goes on with the job that runs, and words that stood there are given back', async () => {
@@ -171,6 +263,9 @@ it('on the card itself: a job that ran while no window stood there is drawn when
   useProgramBoxWindow.setState({ on: true, open: true });
   render(createElement(AskFaceWindow));
   expect(await screen.findByText('Working on it')).toBeTruthy();
+  tell(QUESTION);
+  expect(await screen.findByText(/^The program asks: .*cannot send an answer yet/u)).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
   expect(await screen.findByText(/^Stopped early\./u)).toBeTruthy();
 });
