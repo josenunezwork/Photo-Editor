@@ -46,7 +46,7 @@ export function lensPlace(box: AskLiveBox, photo: { readonly width: number }, { 
 }
 
 /** One thing the person should look at, close, beside its place. Beside the photo it lies on the canvas itself; over the photo it has ground of its own. */
-export function AskFaceLens({ bottom, documentId, doubt, goes, onFine, onMend }: { /** What Fix It sends and costs. */ readonly goes: string | null; readonly documentId: string | null; readonly doubt: AskFaceDoubt; /** What the bar takes below. */ readonly bottom: number; readonly onFine: () => void; readonly onMend: () => void }) {
+export function AskFaceLens({ bottom, documentId, doubt, goes, isPointing, onFine, onMend }: { /** Its place is lit. */ readonly isPointing: boolean; /** What Fix It sends and costs. */ readonly goes: string | null; readonly documentId: string | null; readonly doubt: AskFaceDoubt; /** What the bar takes below. */ readonly bottom: number; readonly onFine: () => void; readonly onMend: () => void }) {
   const viewport = useEditorStore(state => state.viewport), size = useEditorStore(state => state.canvasSize), photo = useEditorStore(state => (state.document?.id === documentId ? state.document : null)), ref = useRef<HTMLElement>(null), [height, setHeight] = useState(300);
   useEffect(() => {
     if (!ref.current || typeof ResizeObserver === 'undefined') return undefined;
@@ -58,12 +58,12 @@ export function AskFaceLens({ bottom, documentId, doubt, goes, onFine, onMend }:
   const canvas = { width: size.width, height: size.height - bottom }, place = (width: number) => lensPlace(doubt.box ?? { left: 0, top: 0, width: photo.width, height: photo.height }, photo, viewport, canvas, height, width);
   const width = [300, 256, LENS].find(one => place(one).line !== null) ?? 256, { left, line, top } = place(width), isBeside = line !== null;
   return <>
-    {line && doubt.box ? <div aria-hidden="true" className="pointer-events-none absolute z-[8] h-0.5" style={{ background: 'var(--door)', left: line.left, width: line.width, top: line.top }} /> : null}
+    {line && doubt.box && isPointing ? <div aria-hidden="true" className="pointer-events-none absolute z-[8] h-0.5" style={{ background: 'var(--door)', left: line.left, width: line.width, top: line.top }} /> : null}
     <section aria-label={doubt.why} className={`mo-reveal absolute z-[9] flex flex-col gap-2.5 ${isBeside ? 'text-on-canvas' : 'rounded-panel bg-panel p-3 text-primary shadow-xl'}`} data-ask-face-doubt="true" ref={ref} style={{ left, top, width }}>
       <AskDoubt from={doubt.from} goes={goes} isFirst onFine={onFine} onMend={onMend} why={doubt.why}>
         {doubt.before && doubt.picture ? <div className="flex flex-col gap-2">{[doubt.before, doubt.picture].map((load, at) => (
-          <figure className="relative" key={`${doubt.why} ${String(at)}`}><AskLivePictureView className="max-h-[150px] w-full rounded-inner bg-inset object-cover" label={at === 0 ? COPY.before : COPY.now} load={load} /><AskFaceCaption>{at === 0 ? COPY.before : COPY.now}</AskFaceCaption></figure>
-        ))}</div> : doubt.picture ? <AskLivePictureView className="max-h-[260px] w-full rounded-inner bg-inset object-contain" key={doubt.why} label={doubt.why} load={doubt.picture} /> : null}
+          <figure className="relative" key={`${doubt.why} ${String(at)}`}><AskLivePictureView className="max-h-[150px] w-full rounded-inner bg-inset object-cover" edge={640} label={at === 0 ? COPY.before : COPY.now} load={load} /><AskFaceCaption>{at === 0 ? COPY.before : COPY.now}</AskFaceCaption></figure>
+        ))}</div> : doubt.picture ? <AskLivePictureView className="max-h-[220px] w-full rounded-inner bg-inset object-cover" edge={640} key={doubt.why} label={doubt.why} load={doubt.picture} /> : null}
       </AskDoubt>
     </section>
   </>;

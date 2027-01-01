@@ -69,7 +69,7 @@ export interface DeskStepRow extends RowBase { readonly is: 'step'; readonly doe
 /** Told when a call begins and, under the same `call`, when it is over. `kept`: an earlier answer served. `by`: what answered, where the tool has several. */
 export interface DeskToolRow extends RowBase { readonly is: 'tool'; readonly call: number; readonly tool: string; readonly says: string; readonly went: OrLater<'begun' | 'done' | 'kept' | 'failed'>; readonly ms: number | null; readonly by: string | null }
 /** `view`: the program put it up. `stage`: the last picture that a stage left. */
-export interface DeskViewRow extends RowBase { readonly is: 'view'; readonly of: OrLater<'view' | 'stage'>; readonly file: string; readonly width: number; readonly height: number; readonly stage: number | null; readonly name: string | null; readonly place: DeskPlace | null; readonly scale: number | null }
+export interface DeskViewRow extends RowBase { readonly is: 'view'; readonly of: OrLater<'view' | 'stage'>; readonly file: string; readonly width: number; readonly height: number; readonly stage: number | null; readonly name: string | null; readonly place: DeskPlace | null; readonly scale: number | null; /** What the stage left is as large as the photo of the job: the whole picture, and no piece of it. */ readonly isWhole?: true }
 /** Told when it is `made`, and a redone one again when it is known whether it is better. What made it stands on it, so that it is known also where no row comes after it. Tries count from 1. */
 /** Behind `checked` and `kept` come the doubts of that try, all of them anew. `checked`: it was held against the wish, and the work goes on. `kept`: it is the one that is handed over. */
 export interface DeskTryRow extends RowBase, Partial<DeskMadeBy> { readonly is: 'try'; readonly try: number; readonly went: OrLater<'made' | 'checked' | 'kept' | 'dropped'>; readonly files: readonly DeskFile[]; readonly note: string; readonly why: string | null }
@@ -123,7 +123,7 @@ const FIELDS: { readonly [K in DeskRow['is']]: FieldsOf<Extract<DeskRow, { is: K
   started: { version: count, job: code, does: code, wish: orNull(theirs), photos: count, isAgain: orNone(yes) },
   step: { does: code, says, stage: orNull(count), of: orNull(count), title: orNull(theirs), why: orNull(theirs) },
   tool: { call: count, tool: code, says, went: code, ms: orNull(amount), by: orNull(code) },
-  view: { of: code, file: fileName, width: count, height: count, stage: orNull(count), name: orNull(theirs), place: orNull(place), scale: orNull(amount) },
+  view: { of: code, file: fileName, width: count, height: count, stage: orNull(count), name: orNull(theirs), place: orNull(place), scale: orNull(amount), isWhole: orNone(yes) },
   try: { try: count, went: code, files, note: theirs, why: orNull(theirs), ...MAYBE_MADE_BY },
   doubt: { by: code, why: theirs, try: orNull(count), picture: orNull(count), place: orNull(place), stage: orNull(count), weight: orNull(count), isUnsure: orNone(yes), isUnasked: orNone(yes) },
   question: { question: count, by: code, asks: theirs, choices: listOf(theirs), answer: orNull(theirs), answeredBy: orNull(code) },

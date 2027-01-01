@@ -1,4 +1,31 @@
-/* While Ask's bar stands under the photo, the strip with next steps gives way: both have the same seat. */
-.app-chrome:has([data-ask-face]) [data-contextual-action-seat] {
+/* Zoom gives its corner to the bell and Jobs, so that the card can stand in the middle under the photo. */
+.app-chrome:has([data-ask-stage-bar]) [data-canvas-bottom-controls] {
   display: none;
+}
+
+/* While Ask's bar stands under the photo, the strip with next steps gives way: both have the same seat. */
+.app-chrome:has([data-ask-face], [data-ask-stage-bar]) [data-contextual-action-seat] {
+  display: none;
+}
+
+/* One picture passes softly into the next, in the same place. */
+@keyframes ask-stage-comes {
+  from { opacity: 0; }
+}
+@keyframes ask-stage-leaves {
+  to { opacity: 0; }
+}
+.ask-stage-comes {
+  animation: ask-stage-comes 320ms var(--ease-out) both;
+}
+.ask-stage-leaves {
+  animation: ask-stage-leaves 620ms var(--ease-out) 90ms forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ask-stage-comes {
+    animation: none;
+  }
+  .ask-stage-leaves {
+    display: none;
+  }
 }

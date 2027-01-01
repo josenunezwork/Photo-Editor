@@ -12,6 +12,7 @@ import { ASK_FACE_COPY } from './askFaceCopy';
 import { giveBackUnsaid, giveToEarlierAsk } from './askPanelBox';
 import { askRoads } from './askRoads';
 import { NewAskCard } from './NewAskCard';
+import { useOneAsk } from './oneAsk';
 
 const ProgramBoxWindow = lazy(async () => ({ default: (await import('@/ui/canvas/program-box-lazy/ProgramBoxWindow')).ProgramBoxWindow }));
 
@@ -19,11 +20,12 @@ const ProgramBoxWindow = lazy(async () => ({ default: (await import('@/ui/canvas
 export function AskFaceWindow() {
   const open = useProgramBoxWindow(state => state.open), wish = useProgramBoxWindow(state => state.wish), isPartlyHere = useProgramBoxWindow(state => state.isPartlyHere), files = useProgramBoxWindow(state => state.files), added = useProgramBoxWindow(state => state.added?.file ?? null), page = useProjectPage(files !== null && open), [layer, setLayer] = useState<HTMLElement | null>(null);
   const older = useProgramBoxWindow(state => state.older), /** Never in the place of work that is there. */ isNew = useProgramBoxWindow(state => state.isNew && !state.isAlive);
+  useOneAsk(open && !older && page === null);
   if (older) return <Suspense fallback={null}><ProgramBoxWindow /></Suspense>;
   const at = page ? layer : document.getElementById('canvas-workspace');
   // Above the page's own head, which stays in sight while the page is scrolled.
   const place = page ? createPortal(<div className="pointer-events-none absolute inset-0 z-30 [&>*]:pointer-events-auto" ref={setLayer} />, page) : null;
-  if (open && isNew) return <>{place}<FirstTime at={at} isPartlyHere={isPartlyHere} wish={wish} /></>;
+  if (open && isNew) return <>{place}<FirstTime at={at} isOnPhoto={files === null} isPartlyHere={isPartlyHere} wish={wish} /></>;
   return open ? <>{place}<Opened added={added} at={at} files={files} isPartlyHere={isPartlyHere} key={[wish, ...files?.map(({ name }) => name) ?? [], ...(added ? [`${added.name} ${String(added.size)} ${String(added.lastModified)}`] : [])].join('\n')} wish={wish} /></> : null;
 }
 
@@ -34,10 +36,10 @@ function useProjectPage(isAsked: boolean): HTMLElement | null {
   return page;
 }
 
-function FirstTime({ at, isPartlyHere, wish }: { readonly isPartlyHere: boolean; readonly at: HTMLElement | null; readonly wish: string }) {
+function FirstTime({ at, isOnPhoto, isPartlyHere, wish }: { readonly isOnPhoto: boolean; readonly isPartlyHere: boolean; readonly at: HTMLElement | null; readonly wish: string }) {
   useEffect(() => { keepUnsentWords('bar', wish); return () => keepUnsentWords('bar', ''); }, [wish]);
   useEffect(() => () => queueMicrotask(() => { if (wish.trim() !== '' && !useProgramBoxWindow.getState().on) giveBackUnsaid(wish); }), [wish]);
-  return at ? createPortal(<section aria-label="Ask" className="absolute z-[9] max-w-[560px] -translate-x-1/2 rounded-dialog bg-panel p-4 text-primary shadow-xl" data-ask-draft-bar="true" data-automation-workspace-host="true"
+  return at ? createPortal(<section aria-label="Ask" className="absolute z-[9] max-w-[560px] -translate-x-1/2 rounded-dialog bg-panel p-4 text-primary shadow-xl" data-ask-draft-bar="true" data-ask-stage-bar={isOnPhoto ? 'true' : undefined} data-automation-workspace-host="true"
     style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))' }}><NewAskCard note={isPartlyHere ? ASK_FACE_COPY.partlyHere : undefined} /></section>, at) : null;
 }
 
