@@ -13,11 +13,12 @@ itself ([methodLocalLogoSigns.ts](../../src/lib/automation/generalImage/methodLo
   go, the outline is read for a mark it took in: writing in its narrow parts, a little flat ink, or a color at the product's
   rim that the rest of the rim has not. Any of them keeps the photo held. So does a row of strong letters of one
   color with two of them off the product's body: a white name that the outline took in together with its own soft shadow.
-  It is looked for only where a shadow is let go, since the dots of a pierced seat or a dial pass for such a row.
 - **Gaps and doors.** A flat ink in straight lines over half the product, or a plate in line with the outline, with no foreign
   color at the rim.
 
-It also sees two marks it used to miss: a label that stands out over one edge of the product, and a row of letters that comes
+It also sees marks it used to miss. A name on its own soft shadow is looked for on every photo; where no other shadow was let
+go, the ground must lie under two of its letters, dimmed by no more than half. Under the holes of a pierced seat or the dots of a
+dial lies the product, so they pass for no name. The other two are a label that stands out over one edge of the product, and a row of letters that comes
 to the product and stands on the ground with at least one letter
 ([methodLocalLettering.ts](../../src/lib/automation/generalImage/methodLocalLettering.ts)).
 

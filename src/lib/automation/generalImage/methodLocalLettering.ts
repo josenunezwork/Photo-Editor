@@ -12,6 +12,8 @@ const LETTERS = 4, LETTER_LEAST = 10, LETTER_MOST = 150, LETTER_WIDEST = 70;
 const LETTER_FAINT = 12, LETTER_INK = 30, SAME_COLOR = 24, GROUND_BY = 60;
 /** Lettering with a shadow of its own stands out this much at least, each letter of this same color, with so many letters off the product's body. */
 const SHADOWED_INK = 50, SHADOWED_SAME = 10, OFF_THE_BODY = 2;
+/** A letter's own soft shadow leaves at least half of the ground's light. */
+const DIMMEST = 0.5;
 /** The share of a row that stands on one line, is of one ink where it runs from the ground onto the product, and is evenly apart. */
 const ON_ONE_LINE = 0.7, IN_ONE_INK = 0.5, SPACED = 0.8;
 
@@ -127,24 +129,32 @@ function groundBy({ width: w, height: h, data }: LogoRaster, inside: Uint8Array,
   return n < 50 ? null : sum.map(v => v / n);
 }
 
+/** Whether the ground lies under a letter, bare or in the letter's own shadow, which dims all its colors alike. Under the dots of a pierced seat or a dial lies the product. */
+const isOnDimmedGround = (p: Letter, ground: readonly number[] | null): boolean => {
+  if (!ground) return false;
+  const under = p.color.map((v, c) => v - p.ink[c]!), dim = Math.min(1, Math.max(DIMMEST, under.reduce((sum, v, c) => sum + v * ground[c]!, 0) / ground.reduce((sum, v) => sum + v * v, 1)));
+  return under.every((v, c) => Math.abs(v - ground[c]! * dim) <= SAME_COLOR);
+};
+
 /**
  * Lettering that comes to the product and stands on the ground with at least one letter, also where the outline took that ground
  * in: a part of it hardly wider than the writing, of the color of the ground beside it. A name printed on the product has the product under it.
- * Where a shadow was let go, a name that lies on its own shadow is looked for too. Elsewhere the dots of a pierced seat or a dial would pass for one.
+ * A name on its own shadow is looked for too, by two letters with the ground under that shadow. Where another shadow was let go, its ground is not asked.
  */
 export function hasLetteringOverEdge(raster: LogoRaster, inside: Uint8Array, shadeLetGo: boolean): boolean {
   const { width: w, height: h } = raster, touched = dilate(inside, w, h, AT_OUTLINE);
   let read = raster;
   for (const scale of [1, 2, 4]) {
     if (scale > 1) read = halved(read);
-    for (const pieces of letterPieces(read, LETTER_FAINT)) for (const [row, shadowed] of [...letterRows(pieces).map(row => [row, false] as const), ...(shadeLetGo ? shadowedRows(pieces) : []).map(row => [row, true] as const)]) {
+    for (const pieces of letterPieces(read, LETTER_FAINT)) for (const [row, shadowed] of [...letterRows(pieces).map(row => [row, false] as const), ...shadowedRows(pieces).map(row => [row, true] as const)]) {
       const size = middle(row.map(p => p.size));
       if (size < LETTER_LEAST || size * scale > LETTER_MOST || !isLettering(row, read.width)) continue;
       const onPhoto = (i: number) => { const x = i % read.width; return (i - x) / read.width * scale * w + x * scale; };
       if (!row.some(p => p.at.some(i => touched[onPhoto(i)]))) continue;
       const wide = Math.max(AT_OUTLINE, 2 * size * scale), body = dilate(erode(inside, w, h, wide), w, h, wide);
       const off = row.filter(p => p.at.filter(i => { const at = onPhoto(i); return !inside[at] || !body[at]; }).length * 2 >= p.at.length);
-      if (shadowed ? off.length >= OFF_THE_BODY : off.some(p => {
+      if (shadowed && off.length >= OFF_THE_BODY && (shadeLetGo || off.filter(p => isOnDimmedGround(p, groundBy(raster, inside, p, scale))).length >= OFF_THE_BODY)) return true;
+      if (!shadowed && off.some(p => {
         const ground = groundBy(raster, inside, p, scale);
         return ground !== null && p.color.every((v, c) => Math.abs(v - p.ink[c]! - ground[c]!) <= SAME_COLOR);
       })) return true;

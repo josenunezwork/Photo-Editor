@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 
+import { hasLetteringOverEdge } from './methodLocalLettering';
 import { findLogoSign, seeLogo } from './methodLocalLogoSigns';
 
 /** A product on a ground with a fall of light, and bars like lettering with their left end at `at`. */
@@ -101,6 +102,19 @@ it.each([['beside', 90, 300], ['below', 240, 484]] as const)('sees a white name 
   const see = (marked: boolean) => { const { raster, alpha } = drawn((x, y) => marked && name(x, y) ? [255, 255, 255] : dim(product(x, y) ? CREAM : shade(x, y), marked ? 10 * (9 - near(x, y)) : 0), (x, y) => product(x, y) || marked && near(x, y) < 9); return findLogoSign(raster, alpha); };
   expect(see(true)).toBe('across-the-product');
   expect(see(false)).toBeNull();
+});
+
+it('sees a name on its own shadow where no other shadow is, and takes the holes of a thin seat for none', () => {
+  const name = letters(240, 484), CREAM: Color = [214, 206, 194], GROUND: Color = [226, 226, 226];
+  const away = (x: number, y: number) => { for (let r = 0; r < 9; r += 1) for (let k = 0; k < 16; k += 1) if (name(Math.round(x + r * Math.cos(k * Math.PI / 8)), Math.round(y - 2 + r * Math.sin(k * Math.PI / 8)))) return r; return 9; };
+  const near = (x: number, y: number) => x > 231 && x < 384 && y > 475 && y < 517 ? away(x, y) : 9;
+  const named = drawn((x, y) => { if (name(x, y)) return [255, 255, 255]; const [r, g, b] = product(x, y) ? CREAM : GROUND, by = 10 * (9 - near(x, y)); return [r - by, g - by, b - by]; }, (x, y) => product(x, y) || near(x, y) < 9);
+  expect(findLogoSign(named.raster, named.alpha)).toBe('across-the-product');
+  // The same strokes as holes in a dark seat on legs: the seat lies under them, not the ground.
+  const chair = (x: number, y: number) => x >= 200 && x < 420 && y >= 480 && y < 512 || y >= 512 && y < 590 && (x - 200) % 210 < 10;
+  const seat = drawn((x, y) => name(x, y) || !chair(x, y) ? GROUND : [40, 44, 60], chair);
+  const lettering = ({ raster, alpha }: ReturnType<typeof drawn>) => hasLetteringOverEdge(raster, alpha.map(v => v ? 1 : 0), false);
+  expect([lettering(named), lettering(seat)]).toEqual([true, false]);
 });
 
 it('sees a label and a name over the edge that the outline took in, and a badge on a corner of the product', () => {
