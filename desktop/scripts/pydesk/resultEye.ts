@@ -148,6 +148,8 @@ export async function openResultEye({ env, folder, photos: files, signal: until,
   const photos: GivenPhoto[] = [], lost: string[] = [], wholes = new Map<string, (string | null)[]>();
   try {
     for (const name of photoNames) { const { said, views } = await glance(`given(${JSON.stringify(name)}, has_ruler=False)`); if (isRecord(said) && texts(said.unread).length) { lost.push(name); continue; } photos.push({ name, says: isRecord(said) ? String(said.says) : '', view: views[0]! }); }
+    // A wish about nothing is never sent.
+    if (lost.length && !photos.length) throw new Error('None of the photos can be read.');
   } catch (error) { await desk.close(); throw error; }
   const given = (): Said[] => photos.flatMap(({ name, says, view }): Said[] => [`Given: ${name} (${says}):`, { jpeg: view }]);
 

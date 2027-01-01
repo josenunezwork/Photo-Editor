@@ -139,6 +139,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     if (beside) told.say(`The other result, to look at: ${join(out, beside)}`);
     if (other?.changed.length) told.say(`Of the other result. ${saidChanged(other.changed)}`);
     if (other?.stayed.length) told.say(`Of the other result. ${saidStayed(other.stayed, two!.other!.folder)}`);
+    for (const name of unread) told.say(`${oneLine(name)} cannot be read, so nothing was held against it.`);
     if (note && question === null) told.say(note);
     told.say(end === 'done' ? (small ? 'Done: nothing was found against it at a normal look.' : 'Done: nothing was found against it.') : question !== null ? `It asks: ${question} Put your answer into --say with your wish, then run it again.` : end === 'refused' ? 'Nothing was made.' : `In doubt. What was found against it:\n${doubts.map((one) => `- ${one}`).join('\n')}`);
     if (isMade) { writeFileSync(join(folder, 'program.py'), programText(program)); told.say(`To go on by hand with its program: npm --silent run ask -- python --run ${typedAs(join(folder, 'program.py'))} --out ${typedAs(out)}`); }
