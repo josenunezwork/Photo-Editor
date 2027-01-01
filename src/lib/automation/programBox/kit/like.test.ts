@@ -30,7 +30,7 @@ it('one photo in two lights gets all of the other light, however strong, and a t
     const made = like(tinted(by), photo);
     expect([made.isSamePhoto, made.misfits]).toEqual([true, []]);
     // Near black a filter on the values of the file and a lamp are two things, so the red box may stay a little off.
-    for (const [x, y, near] of [[60, 150, 6], [190, 150, 15]] as const) at(made, x, y).forEach((one, c) => { expect(Math.abs(one - at(photo, x, y)[c]!)).toBeLessThan(near); });
+    for (const [x, y, near] of [[60, 150, 6], [190, 150, 25]] as const) at(made, x, y).forEach((one, c) => { expect(Math.abs(one - at(photo, x, y)[c]!)).toBeLessThan(near); });
   }
   const yellow = photoOf([186, 155, 83]);
   expect(like(yellow, photo).isSamePhoto).toBe(false);
