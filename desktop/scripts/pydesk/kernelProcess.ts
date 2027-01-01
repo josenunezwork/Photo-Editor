@@ -163,7 +163,8 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
   });
 
   return {
-    isOver: () => isOver,
+    // From the moment it is ended, not only once the end is heard of: a cell given in between would be lost with it.
+    isOver: () => isOver || counting.signal.aborted,
     close: async () => { if (!isOver) await kill(); },
     goBack: (cell) => new Promise((done) => {
       if (isOver) { done(false); return; }

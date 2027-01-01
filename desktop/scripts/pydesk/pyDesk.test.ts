@@ -252,10 +252,10 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
 
   it('watches the memory between two cells, too', async () => {
     const one = await desk();
-    await one.run("import os, threading, time\nopen('pid', 'w').write(str(os.getpid()))\ndef eat():\n    global much\n    time.sleep(0.3); much = np.ones(60_000_000); time.sleep(60)\nif not os.path.exists('../again'): threading.Thread(target=eat).start()", { mb: 300 });
+    await one.run("import os, threading, time\nopen('pid', 'w').write(str(os.getpid()))\ndef eat():\n    global much\n    while not os.path.exists('../again'): time.sleep(0.05)\n    much = np.ones(60_000_000); time.sleep(60)\nif not os.path.exists('../again'): threading.Thread(target=eat).start()", { mb: 300 });
     const pid = Number(readFileSync(join(at, 'request/work/pid'), 'utf8'));
     writeFileSync(join(at, 'request/again'), '');
-    await vi.waitFor(() => { expect(isThere(pid)).toBe(false); }, { timeout: 4000 });
+    while (isThere(pid)) await new Promise((done) => { setTimeout(done, 25); });
     expect((await one.run('print(1)')).again?.cells).toEqual([1]);
   });
 

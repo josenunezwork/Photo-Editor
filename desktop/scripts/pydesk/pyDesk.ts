@@ -182,6 +182,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
   /** The Python with the state of all cells so far. Its own folder begins empty, or a cell would find there what only a later one made. */
   const bringBack = async (): Promise<{ readonly kernel: Kernel; readonly again?: NonNullable<CellResult['again']> }> => {
     if (kernel && !kernel.isOver()) return { kernel };
+    await kernel?.close();
     await removeLeft(at('work'));
     await mkdir(at('work', '.tmp'), { recursive: true });
     const start = startKernel(home, env, until), otherwise: number[] = [];
