@@ -14,6 +14,7 @@ import { isRecord } from './frames';
 import { handIn, layOver, markOf } from './handIn';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
 import { isNamedStage, stagesOf, type ProgramStage } from './programStages';
+import { isPhotoFile } from './photoFile';
 import { takePlain } from './plainFiles';
 import { NotBack, openPyDesk, type CellResult, type PyDesk } from './pyDesk';
 import { filesIn, savedFor } from './savedFiles';
@@ -173,23 +174,24 @@ function photosFor(file: string, photos: readonly string[]): readonly string[] {
   return photos.filter((name) => basename(file).toLowerCase().includes(basename(name, extname(name)).toLowerCase())).slice(0, MOST_BESIDE);
 }
 /** What code alone can say of the results: the checks that the goals call for, what the tools say of their own work, and of the first ones facts, and views of the whole and of the places that count. */
-async function measured(ask: OwnFolder, home: string, name: string, program: string, { files, folder, goals }: Omit<OwnTry, 'check'>, own: Pick<OwnCheck, 'doubts' | 'findings'>): Promise<OwnCheck> {
-  const photos = ask.given.filter((path) => PICTURE.test(path)), eye = await openEye({ ...ask, home }, photos);
+async function measured(ask: OwnFolder & Pick<OwnProgram, 'signal'>, home: string, name: string, program: string, { files, folder, goals }: Omit<OwnTry, 'check'>, own: Pick<OwnCheck, 'doubts' | 'findings'>): Promise<OwnCheck> {
+  const arePhotos = await Promise.all(ask.given.map(isPhotoFile)), photos = ask.given.filter((_, n) => arePhotos[n]), eye = await openEye({ ...ask, home }, photos);
   const findings = [...own.findings], doubts = [...own.doubts], facts: string[] = [], views: OwnCheck['views'][number][] = [], broken: string[] = [], checked = new Set<string>();
+  /** One that cannot be measured is named, and the others are measured all the same. */
+  const unmeasured = (file: string, why: string): void => { broken.push(`${file} was not measured: ${why}`); };
   try {
     for (const [n, file] of files.entries()) {
       const laid = `${name}-${n + 1}-${basename(file)}`;
-      await eye.lay(join(folder, file), laid);
-      const { said, views: shown, why } = await eye.run(`import glance\nglance.result(${JSON.stringify(laid)}, ${JSON.stringify(photosFor(file, photos.map((path) => basename(path))))}, ${JSON.stringify(goals)}, ${files.length}, '', ${TURNS.test(program) ? 'True' : 'False'})`);
-      if (why !== null || !isRecord(said)) { broken.push(`${file}: ${why ?? 'nothing was said of it'}`); continue; }
-      if (said.isPicture !== true) { facts.push(`${file} is no picture that code can measure`); continue; }
+      const { said, views: shown, why } = await eye.lay(join(folder, file), laid).then(() => eye.run(`import glance\nglance.result(${JSON.stringify(laid)}, ${JSON.stringify(photosFor(file, photos.map((path) => basename(path))))}, ${JSON.stringify(goals)}, ${files.length}, '', ${TURNS.test(program) ? 'True' : 'False'})`)).catch((error: unknown) => { if (ask.signal.aborted) throw error; return { said: null, views: [], why: error instanceof Error ? error.message : String(error) }; });
+      if (why !== null || !isRecord(said)) { unmeasured(file, why ?? 'nothing was said of it.'); continue; }
+      if (said.isPicture !== true) { if (PICTURE.test(file)) unmeasured(file, 'it cannot be opened as a picture.'); else facts.push(`${file} is no picture that code can measure`); continue; }
       // A sign is no verdict: it says where to look.
       const signs = texts(said.signs);
       if (n < MOST_SHOWN) {
         doubts.push(...signs.map((why) => ({ id: 'signs of work', file, why, at: null })));
         facts.push(...texts(said.facts).filter((fact) => !signs.some((why) => fact.endsWith(why))).map((fact) => `${file}: ${fact}`));
       }
-      broken.push(...texts(said.broken));
+      broken.push(...texts(said.broken).filter((one) => !broken.includes(one)));
       for (const one of texts(said.checked)) checked.add(one);
       // The places of a layered file are those of the flat picture beside it.
       if (n < MOST_SHOWN) views.push(...texts(said.views).slice(0, LAYERED.test(file) && files.length > 1 ? 1 : undefined).flatMap((title, k) => (shown[k] ? [{ title: `${file}, ${title.replace(/^enlarged, /u, '').replace(/(?=: |$)/u, ` at ${shown[k].scale.toFixed(2)} times`)}`, path: shown[k].path }] : [])));

@@ -1,0 +1,272 @@
+/**
+ * The jobs of the desk host: one works, the others wait in their order. Each has a folder under its id: `job.json` (the job as it was started), `handed`
+ * (its pictures and files of words), `rows.jsonl` (all that it told), and what the desk itself leaves there.
+ */
+import { closeSync, constants, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { mkdir, open, rename, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { setImmediate as nextRound, setTimeout as pause } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import { crc32, deflate } from 'node:zlib';
+
+import { DESKTOP_MAX_TRANSFER_BYTES, DESKTOP_MOST_DESK_JOBS, DESKTOP_MOST_DESK_OVER, parseRequest, type DesktopDeskGive, type DesktopDeskJob, type DesktopDeskLack, type DesktopDeskOver } from '@/lib/platform/host/desktopBridgeContract';
+
+import { DESK_ROWS_VERSION, isDeskJob, type AnyDeskRow, type DeskJob } from '../../desktop/scripts/pydesk/deskRows';
+import type { DeskTools } from '../../desktop/scripts/pydesk/deskToolsPort';
+import type { AskModel } from '../../desktop/scripts/pydesk/resultEye';
+import type { DeskCall, DeskRefusal, DeskReply, HostReady } from './hostWire';
+import { endProcesses, isJobProcess, seeEveryStart, watchProcesses, type JobProcess } from './jobProcesses';
+import { JOB_FILE, JOB_OVER_FILE, jobRows, TooMuchTold, type JobRows } from './jobRows';
+import { handedOver, runProgramJob, type LastRow, type Told } from './programJob';
+
+export interface DeskJobsAsk {
+  /** Where the folders of all jobs lie. */
+  readonly root: string;
+  readonly lacks: () => DesktopDeskLack | null;
+  /** `masks`: a folder of the job's own. */
+  readonly openTools: (masks: string) => DeskTools;
+  readonly askFor: (id: string) => AskModel;
+  readonly onRow: (id: string, row: AnyDeskRow, at: number) => void;
+}
+export interface DeskJobs {
+  /** Broken off when this began, in the order they were started in. Nothing starts them but another call: a wish that starts again spends what the person has. */
+  readonly cutOff: HostReady['cutOff'];
+  /** What came over the wire, held to the form of the bridge. */
+  readonly call: (call: DeskCall, given: unknown) => Promise<DeskReply<DeskCall>>;
+  /** Ends the processes that a host before this one left in this folder. */
+  readonly endLeft: () => Promise<void>;
+  /** Ends all work without an end in its rows: it is broken off. */
+  readonly leave: () => Promise<void>;
+}
+interface Held { readonly job: DeskJob; readonly rows: JobRows; readonly stop: AbortController; readonly over: Promise<void>; readonly end: () => void; isWorking: boolean; /** Its last row, or the mark that it is over, lies on the disk. */ isWritten: boolean }
+
+const NOT_YET = { wish: 'Not yet: this desk runs programs that are there already, and asks no model for one.', folder: 'Not yet: this desk runs one program for all the photos of a job, and no folder photo by photo.' } as const;
+const refuse = (code: DeskRefusal['code'], why: string): DeskRefusal => ({ ok: false, code, why });
+const done: DeskReply<DeskCall> = { ok: true, value: null };
+const said = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Two hosts in one folder would both run its jobs, so it belongs to the one that holds this file, which says which process that is. macOS gives a file that is opened
+ * so to one process alone and takes it back when that one is gone, however it went: no claim is ever left over. One that is just ending has a moment to do so.
+ */
+const ALONE = 0x20, MOST_WAIT = 30;
+export async function takeFolder(root: string): Promise<boolean> {
+  mkdirSync(root, { recursive: true });
+  for (let times = 0; times < MOST_WAIT; times += 1) {
+    try {
+      const file = openSync(join(root, 'host.lock'), constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK | ALONE);
+      // Only for whoever looks: it is held without that, too, and a full disk takes no note.
+      try { ftruncateSync(file); writeSync(file, JSON.stringify({ pid: process.pid, since: Date.now() })); } catch { /* It is held. */ }
+      return true;
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EAGAIN') throw error; }
+    await pause(100);
+  }
+  return false;
+}
+
+const pack = promisify<Uint8Array, { level: number }, Buffer>(deflate);
+/** Packed hardly at all: it is read once, a moment later, on this Mac. */
+async function pngOf({ height, pixels, width }: Extract<DesktopDeskGive, { readonly pixels: Uint8Array }>): Promise<Buffer> {
+  const line = width * 4, lines = Buffer.alloc(height * (line + 1)), head = Buffer.alloc(13);
+  for (let y = 0; y < height; y += 1) lines.set(pixels.subarray(y * line, (y + 1) * line), y * (line + 1) + 1);
+  head.writeUInt32BE(width, 0); head.writeUInt32BE(height, 4); head.set([8, 6, 0, 0, 0], 8);
+  const part = (name: string, body: Uint8Array): Buffer => { const out = Buffer.alloc(body.length + 12); out.writeUInt32BE(body.length, 0); out.write(name, 4, 'latin1'); out.set(body, 8); out.writeUInt32BE(crc32(out.subarray(4, body.length + 8)), body.length + 8); return out; };
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), part('IHDR', head), part('IDAT', await pack(lines, { level: 0 })), part('IEND', new Uint8Array())]);
+}
+
+/** Only files that a row named go out. */
+function namedIn(rows: readonly AnyDeskRow[]): ReadonlySet<unknown> {
+  return new Set(rows.flatMap((row) => { const { file, files } = row as { readonly file?: unknown; readonly files?: unknown }; return [file, ...(Array.isArray(files) ? files.map((one: { readonly file?: unknown }) => one.file) : [])]; }));
+}
+
+export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: DeskJobsAsk): DeskJobs {
+  mkdirSync(given, { recursive: true });
+  // With the letters as the disk has them: the desk names its files so.
+  const root = realpathSync.native(given);
+  seeEveryStart();
+  /** All that are not over, in their order. */
+  const live = new Map<string, Held>();
+  /** What is being laid into a job's folder just now: a job that was started in the same breath waits for it. */
+  const handing = new Map<string, Promise<unknown>>();
+  let isLeaving = false, isBusy = false, parts = 0;
+  const folderOf = (id: string): string => join(root, id);
+  /** For a row: no path of this Mac goes into one. */
+  const whyOf = (error: unknown): string => said(error).replaceAll(root, 'the folder of the jobs').slice(0, 4000);
+  /** Every file of a job is reached through here: where a link stands for a folder on the way, it lies elsewhere and is not touched. */
+  const ownPath = (id: string, name: string): string => {
+    const path = join(folderOf(id), name), folder = dirname(path);
+    if (realpathSync(folder) !== folder) throw new Error('A link stands in the place of a folder of that job.');
+    return path;
+  };
+  const jobIn = (id: string): DeskJob | null => {
+    for (const name of [JOB_FILE, JOB_OVER_FILE]) try { const job: unknown = JSON.parse(readFileSync(ownPath(id, name), 'utf8')); if (isDeskJob(job) && job.id === id) return job; } catch { /* Not under that name. */ }
+    return null;
+  };
+  const overOf = (job: DeskJob, rows: JobRows): DesktopDeskOver => ({ id: job.id, is: job.is, rows: rows.all().length, at: Number(rows.all().at(-1)?.at) || 0 });
+  const newest = (all: readonly DesktopDeskOver[]): readonly DesktopDeskOver[] => [...all].sort((a, b) => b.at - a.at).slice(0, DESKTOP_MOST_DESK_OVER);
+  const there = readdirSync(root).flatMap((id) => {
+    const job = jobIn(id);
+    // Rows that cannot be read say neither that it ended nor that it did not: nobody runs it again for that.
+    try { if (!job) return []; const rows = jobRows(folderOf(id)); return [rows.isOver() ? { job, over: overOf(job, rows), since: 0n } : { job, over: null, since: statSync(join(folderOf(id), JOB_FILE), { bigint: true }).mtimeNs }]; } catch { return []; }
+  }).sort((a, b) => Number(a.since - b.since));
+  let over = newest(there.flatMap((one) => one.over ?? []));
+  const cutOff = there.filter((one) => one.over === null).map(({ job }) => job);
+
+  /** The rows of a job that is over stay in memory until another is asked for: a window reads many of them in many calls. */
+  let lastRead: { readonly id: string; readonly rows: JobRows } | null = null;
+  const rowsOf = (id: string): JobRows | null => {
+    if (live.has(id)) return live.get(id)!.rows;
+    if (lastRead?.id === id) return lastRead.rows;
+    if (!jobIn(id)) return null;
+    const rows = jobRows(folderOf(id));
+    if (rows.isOver()) lastRead = { id, rows };
+    return rows;
+  };
+  const tellLast = (rows: JobRows, last: LastRow): void => {
+    try { rows.tell({ at: Date.now(), ...last }); } catch (error) { if (!(error instanceof TooMuchTold)) throw error; rows.tell({ is: 'stopped', at: Date.now(), by: 'limit', why: error.message }); }
+  };
+
+  const begin = ({ job, rows }: Pick<Held, 'job' | 'rows'>): void => {
+    rows.tell({ is: 'started', at: Date.now(), version: DESK_ROWS_VERSION, job: job.id, does: job.is, wish: job.is === 'wish' ? job.wish : null, photos: job.photos?.length ?? 0, ...(rows.all().length ? { isAgain: true as const } : {}) });
+  };
+  /** Every end of a job goes through here, whatever brought it. Without a last row it is none: the host itself goes, and the job is broken off. False: nothing of it could be written. */
+  const endJob = ({ job, rows }: Pick<Held, 'job' | 'rows'>, last: LastRow | null): boolean => {
+    if (!last || rows.isOver()) return true;
+    let isWritten = true;
+    try {
+      if (!rows.all().length) begin({ job, rows });
+      const isTold = rows.all().some(({ is }) => is === 'try'), made = job.is === 'program' && last.is === 'stopped' && !isTold ? handedOver(folderOf(job.id)) : null;
+      if (made) rows.tell({ at: Date.now(), ...made } as AnyDeskRow);
+      tellLast(rows, last);
+    } catch { try { rows.tellUnwritten({ at: Date.now(), ...last }); } catch { isWritten = false; } }
+    over = newest([overOf(job, rows), ...over]);
+    return isWritten;
+  };
+
+  const close = (held: Held, last: LastRow | null): void => {
+    if (!held.rows.isOver()) held.isWritten = endJob(held, last);
+    // All of them are ended, so nobody has to look for them.
+    try { rmSync(join(folderOf(held.job.id), PROCESSES), { force: true }); } catch { /* The next host finds none of them alive. */ }
+    live.delete(held.job.id);
+    held.end();
+  };
+  /** Its end is written first, and then its work is ended: whatever happens in between, nobody takes it for broken off. */
+  const endEarly = (held: Held, by: 'person' | 'limit' | 'trouble', why: string | null): void => {
+    if (!held.rows.isOver()) held.isWritten = endJob(held, { is: 'stopped', by, why });
+    held.stop.abort(new Error(why ?? 'The job was stopped.'));
+  };
+  const PROCESSES = 'processes.jsonl';
+  const noteProcess = (held: Held, one: JobProcess, went: 'begun' | 'over'): void => {
+    try {
+      if (went === 'begun') {
+        const file = openSync(ownPath(held.job.id, PROCESSES), constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW);
+        try { writeSync(file, `${JSON.stringify(one)}\n`); } finally { closeSync(file); }
+      }
+      held.rows.tell({ is: 'process', at: Date.now(), ...one, went });
+    } catch (error) { endEarly(held, 'trouble', whyOf(error)); }
+  };
+  const doJob = async (held: Held): Promise<LastRow> => {
+    const { job, rows, stop: { signal } } = held, folder = folderOf(job.id);
+    begin(held);
+    await handing.get(job.id);
+    if (job.is !== 'program') return { is: 'ended', end: 'refused', engine: 'python', model: null, tools: [], files: [], note: NOT_YET[job.is], stages: 0, redos: 0, answers: 0, usd: 0, seconds: 0 };
+    const tools = openTools(join(folder, 'cuts'));
+    try { return await runProgramJob(job, { folder, tools, signal, ask: askFor(job.id), tell: (row: Told) => {
+      if (signal.aborted) return;
+      // A tool may be telling it, and what a tool throws only goes back to the program.
+      try { rows.tell({ at: Date.now(), ...row } as AnyDeskRow); } catch (error) { endEarly(held, error instanceof TooMuchTold ? 'limit' : 'trouble', whyOf(error)); }
+    } }); } finally { tools.close(); }
+  };
+  const work = async (): Promise<void> => {
+    if (isBusy) return;
+    isBusy = true;
+    for (let held = live.values().next().value; held && !isLeaving; held = live.values().next().value) {
+      held.isWorking = true;
+      const { signal } = held.stop, mine = held, watch = watchProcesses((one, went) => { noteProcess(mine, one, went); });
+      signal.addEventListener('abort', watch.end, { once: true });
+      const last = await watch.run(() => doJob(mine)).catch((error: unknown): LastRow => ({ is: 'stopped', by: 'trouble', why: whyOf(error) }));
+      watch.end();
+      // Whoever stops it ends its Python from outside, too, and that is seen here sooner than the word that came before it: one round reads what has come.
+      if (last.is === 'stopped') { await nextRound(); await nextRound(); }
+      close(held, signal.aborted ? null : last);
+    }
+    isBusy = false;
+  };
+
+  const calls: { readonly [C in DeskCall]: (given: never) => Promise<DeskReply<DeskCall>> | DeskReply<DeskCall> } = {
+    status: () => ({ ok: true, value: { lacks: lacks(), jobs: [...live.values()].map(({ isWorking, job, rows }): DesktopDeskJob => ({ id: job.id, is: job.is, state: isWorking ? 'working' : 'waiting', rows: rows.all().length })), over } }),
+    start: ({ job }: { readonly job: DeskJob }) => {
+      const folder = folderOf(job.id), before = jobIn(job.id), lack = lacks();
+      if (lack) return refuse('unavailable', `Nothing can run here: ${lack}.`);
+      if (live.size >= DESKTOP_MOST_DESK_JOBS) return refuse('too-large', 'Too many jobs wait already.');
+      const rows = jobRows(folder, (row, at) => { onRow(job.id, row, at); });
+      if (live.has(job.id) || (before && (rows.isOver() || JSON.stringify(before) !== JSON.stringify(job)))) return refuse('exists', 'There is a job of that name already.');
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(ownPath(job.id, `${JOB_FILE}.part`), JSON.stringify(job));
+      renameSync(join(folder, `${JOB_FILE}.part`), join(folder, JOB_FILE));
+      let end = (): void => undefined;
+      const over = new Promise<void>((come) => { end = come; });
+      live.set(job.id, { job, rows, over, end, stop: new AbortController(), isWorking: false, isWritten: false });
+      // The answer goes out before the first row.
+      setImmediate(() => { void work(); });
+      return done;
+    },
+    stop: async ({ id }: { readonly id: string }) => {
+      const held = live.get(id);
+      const rows = rowsOf(id);
+      if (!rows || (!held && rows.isOver())) return done;
+      const unwritten = refuse('failed', 'The job was stopped, and that could not be written down.');
+      // It was cut off, and is not to go on.
+      if (!held) return endJob({ job: jobIn(id)!, rows }, { is: 'stopped', by: 'person', why: null }) ? done : unwritten;
+      endEarly(held, 'person', null);
+      if (!held.isWorking) close(held, null);
+      await held.over;
+      return held.isWritten ? done : unwritten;
+    },
+    answer: () => refuse('unavailable', 'Not yet: a program that asks something ends there.'),
+    rows: async ({ from, id, waitMs = 0 }: { readonly id: string; readonly from: number; readonly waitMs?: number }) => {
+      const rows = rowsOf(id);
+      return rows ? { ok: true, value: await rows.from(from, waitMs) } : refuse('not-found', 'There is no such job.');
+    },
+    give: async (given: DesktopDeskGive) => {
+      if (rowsOf(given.id)?.isOver()) return refuse('gone', 'That job is over.');
+      const folder = join(folderOf(given.id), 'handed'), part = join(folderOf(given.id), `handing-${(parts += 1).toString()}.part`);
+      const laid = (async () => { await mkdir(folder, { recursive: true }); ownPath(given.id, `handed/${given.name}`); await writeFile(part, 'words' in given ? given.words : await pngOf(given)); await rename(part, join(folder, given.name)); })();
+      const all = Promise.allSettled([handing.get(given.id), laid]);
+      handing.set(given.id, all);
+      void all.then(() => { if (handing.get(given.id) === all) handing.delete(given.id); });
+      await laid;
+      return done;
+    },
+    take: async ({ file, id }: { readonly id: string; readonly file: string }) => {
+      const rows = rowsOf(id), none = refuse('not-found', 'No row of that job named such a file.');
+      if (!rows || !namedIn(rows.all()).has(file)) return none;
+      const found = await open(ownPath(id, file), constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+      if (!found) return none;
+      try { const facts = await found.stat(); if (facts.size > DESKTOP_MAX_TRANSFER_BYTES) return refuse('too-large', 'That file is larger than what the app takes at once.'); return facts.isFile() && facts.size > 0 ? { ok: true, value: { bytes: new Uint8Array(await found.readFile()) } } : none; } finally { await found.close(); }
+    },
+  };
+
+  return {
+    cutOff,
+    endLeft: async () => {
+      for (const id of readdirSync(root)) try {
+        const path = ownPath(id, PROCESSES), all = readFileSync(path, 'utf8').split('\n').flatMap((line) => { try { const one: unknown = JSON.parse(line); return isJobProcess(one) ? [one] : []; } catch { return []; } });
+        await endProcesses(all);
+        rmSync(path);
+      } catch { /* It left none. */ }
+    },
+    call: async (call, given) => {
+      if (!Object.hasOwn(calls, call)) return refuse('bad-request', 'The desk has no such call.');
+      const asked = parseRequest(`desk.${call}`, given);
+      if (!asked.ok) return refuse(asked.code, `The values of “${call}” are not as they have to be.`);
+      try { return await calls[call](asked.value as never); } catch (error) { return refuse('failed', said(error)); }
+    },
+    leave: async () => {
+      isLeaving = true;
+      const working = [...live.values()].filter((held) => held.isWorking);
+      for (const { stop } of working) stop.abort(new Error('The desk host ends.'));
+      await Promise.all(working.map(({ over }) => over));
+    },
+  };
+}
