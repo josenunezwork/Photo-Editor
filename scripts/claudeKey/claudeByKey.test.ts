@@ -7,7 +7,6 @@ import { usdFor, type KeyTrouble } from '@/lib/automation/askWay/askWay';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { WriterError, writeProgram, type Who } from '@/lib/automation/program/writeProgram';
 
-import { heldUsd } from '../deskHost/whoAnswers';
 import { apiAddress, askByKey, KEYS_AT_ONCE, Lanes, WishPurse, type KeyAnswer, type KeyDeps, type KeyQuestion } from './claudeByKey';
 
 const KEY = 'sk-ant-test-0000', SONNET = 'claude-sonnet-5-6', HAIKU = 'claude-haiku-5-5';
@@ -243,16 +242,19 @@ it.each<[string, string, number, number]>([
   expect([whys.length > least, purse.spentUsd > 0.8, purse.spentUsd <= 1]).toEqual([true, true, true]);
 });
 
-it('a wish of the desk stays under its amount, though after any number of plain questions comes the longest and densest print that may go', async () => {
-  const page = 'words of a guide '.repeat(300), print = 'qXvZkJw '.repeat(7500), DENSE = 0.875, sums: number[] = [];
-  for (let plain = 0; plain <= 24; plain += 1) for (const out of [300, 1100, 2000, 2600, 4100, 5000, 7300, 8600, 12_000]) {
-    const purse = new WishPurse(heldUsd(1));
+it('a wish of the desk never comes to more than its amount, whatever it asks and however Claude counts: one token for each byte, after any number of plain questions, with the longest answers and with pictures', async () => {
+  const page = 'words of a guide '.repeat(1000), print = 'qXvZkJw '.repeat(7500), rare = 'ཀཁགང'.repeat(5000), sums: number[] = [], picture = { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AA==' } } as const;
+  for (const [dense, pictures] of [[print, 0], [print, 6], [rare, 2]] as const) for (let plain = 0; plain <= 24; plain += 2) for (const out of [300, 2000, 4100, 7300, 12_000]) {
+    const purse = new WishPurse(1, true);
     let isPlain = true;
-    const deps = over((init) => stream({ type: 'message_start', message: { usage: { input_tokens: 0, cache_creation_input_tokens: Math.ceil(page.length / 4 + (isPlain ? 0 : print.length * DENSE)), output_tokens: 1 } } }, says('Yes.'), ends({ output_tokens: isPlain ? Math.min(out, asked(init).max_tokens) : asked(init).max_tokens }), STOP));
-    for (let n = 0, is = 'answer'; is === 'answer'; n += 1) { isPlain = n < plain; ({ is } = await ask(deps, { purse, given: { model: SONNET, system: '', content: [{ type: 'text', text: isPlain ? page : page + print }] } })); }
+    // Around the words and pictures stand some tokens of the message itself.
+    const real = (): number => 40 + pictures * 3000 + (isPlain ? Math.ceil(page.length / 4) : Buffer.byteLength(page + dense));
+    const deps = over((init) => stream({ type: 'message_start', message: { usage: { input_tokens: 0, cache_creation_input_tokens: real(), output_tokens: 1 } } }, says('Yes.'), ends({ output_tokens: isPlain ? Math.min(out, asked(init).max_tokens) : asked(init).max_tokens }), STOP));
+    for (let n = 0, is = 'answer'; is === 'answer'; n += 1) { isPlain = n < plain; ({ is } = await ask(deps, { purse, given: { model: SONNET, system: page, content: [...Array.from({ length: pictures }, () => picture), { type: 'text', text: isPlain ? 'Go on.' : dense }] } })); }
     sums.push(purse.spentUsd);
   }
-  expect([Math.max(...sums) > 0.95, Math.max(...sums) <= 1]).toEqual([true, true]);
+  // Not by asking next to nothing.
+  expect([Math.max(...sums) <= 1, Math.min(...sums) > 0.6]).toEqual([true, true]);
 });
 
 it('a picture and a short question say nothing about how dense words are', async () => {

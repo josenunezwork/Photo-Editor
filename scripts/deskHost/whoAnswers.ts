@@ -76,12 +76,6 @@ function signInTrouble(error: unknown, paidBy: SignIn | undefined): string {
 /** Whatever amount a window asks for, a wish by key has no more than the card names. */
 export const heldToMost = (job: DeskJob): DeskJob => (job.is === 'wish' && job.way === 'key' ? { ...job, mostUsd: Math.min(job.mostUsd, DESK_PRICE.mostUsd) } : job);
 
-/**
- * So much of its amount a wish by key may set aside. What a question costs is known only when it is answered, and what a program prints can be denser than
- * reckoned: the densest that may go costs up to six cents more, and the sum still is no more than the card said.
- */
-const HELD_OF_MOST = 0.94;
-export const heldUsd = (mostUsd: number): number => mostUsd * HELD_OF_MOST;
 /** `ask` holds the wish to its amount (desktop/src/askWayByKey.ts). */
 export async function answerByKey({ step, to }: Pick<SentQuestion, 'step' | 'to'>, ask: (asked: AskedOf<KeyModel>) => Promise<DesktopAskWayAnswer>): Promise<ModelAnswer> {
   const { model } = gearOf('claude-key');

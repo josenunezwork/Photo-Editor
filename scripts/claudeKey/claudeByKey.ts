@@ -21,6 +21,8 @@ export type KeyAnswer = { readonly is: 'answer'; readonly text: string; readonly
 
 export const KEYS_AT_ONCE = 12;
 const API = 'https://api.anthropic.com', MOST_OUT = 12_000, LEAST_OUT = 1000, TRIES = 4, WAIT_MS = 2000, MOST_WAIT_MS = 30_000, MOST_LETTERS = 4 * 1024 * 1024, ENOUGH_WORDS = 1000;
+/** Rather more than the few tokens that stand around the words and pictures of a message. */
+const AROUND_A_QUESTION = 500;
 
 /** Another address only for tests, and only on this computer: a key is sent to nobody else. */
 export function apiAddress(env: Readonly<Record<string, string | undefined>>): string {
@@ -38,10 +40,12 @@ export class WishPurse {
   private open = 0;
   private denser = 1;
   private readonly waiting = new Set<() => void>();
-  constructor(readonly mostUsd: number) { if (!(mostUsd > 0)) throw new Error('A limit is needed.'); }
+  /** `isToTheByte`: words are reckoned at a token for each of their bytes. No token is smaller, so nothing that is sent can come to more. */
+  constructor(readonly mostUsd: number, private readonly isToTheByte = false) { if (!(mostUsd > 0)) throw new Error('A limit is needed.'); }
   get spentUsd(): number { return this.gone; }
   get leftUsd(): number { return this.mostUsd - this.gone - this.held; }
   get isHeld(): boolean { return this.open > 0; }
+  reckoned(words: string): number { return this.isToTheByte ? Buffer.byteLength(words) + AROUND_A_QUESTION : mostTokensIn(words, []); }
   /** What words that were reckoned at so many tokens may have at most: as many more as in the densest answer of this wish so far. */
   most(words: number): number { return Math.ceil(words * this.denser); }
   /** Claude counted `real` tokens for them. In a short question the few that every message has beside its words would weigh too much. */
@@ -112,7 +116,7 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
   if (!isKeyModel(model)) return none('failed');
   if (!isSendableKey(key)) return none('key-refused');
   const late = AbortSignal.timeout(timeoutMs), stop = AbortSignal.any([signal, late]), ended = (usd = 0): KeyAnswer => none(signal.aborted ? 'cancelled' : 'timeout', usd);
-  const words = mostTokensIn(system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), []), pictures = mostTokensIn('', content.flatMap((one) => (one.type === 'image' ? [tokensOf(one.source.data)] : [])));
+  const words = purse.reckoned(system + content.map((one) => (one.type === 'text' ? one.text : '')).join('')), pictures = mostTokensIn('', content.flatMap((one) => (one.type === 'image' ? [tokensOf(one.source.data)] : [])));
   const sent = (out: number): KeyTokens => ({ fresh: 0, read: 0, written: purse.most(words) + pictures, out });
   const room = (): number => Math.min(MOST_OUT, Math.floor((purse.leftUsd - usdFor(model, sent(0))) * 1e6 / pricesFor(model, sent(0).written).out));
   /** One question, once. With `waitMs` it was sent back for nothing, and may go again after that. */
