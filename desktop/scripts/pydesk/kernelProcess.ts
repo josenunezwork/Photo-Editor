@@ -1,7 +1,7 @@
 /** The desk's Python as a process of its own: started in the lock, given cells, and ended from outside when a cell runs over its time or memory. */
 import { execFile, spawn } from 'node:child_process';
 
-import { isRecord, messageReader, writtenMessage, type Block, type Message } from './frames';
+import { isRecord, messageReader, oneLine, plainText, writtenMessage, type Block, type Message } from './frames';
 import { lockedPython } from './lockedPython';
 
 export interface CellLimits { /** Of the cell's own work: while the app works for it the clock stands still. */ readonly ms: number; readonly mb: number }
@@ -62,12 +62,12 @@ function viewOf({ at, height, scale, width }: Message, [jpeg]: readonly Block[])
   return { width, height, at, scale, jpeg };
 }
 function leftOf({ height, isMask, name, names, width }: Message, [jpeg]: readonly Block[]): StageLeft {
-  const all = Array.isArray(names) ? names.filter((one): one is [string, string] => Array.isArray(one) && one.length === 2 && one.every(isText)).slice(0, MOST_NAMES) : [];
-  return { names: all, seen: jpeg && jpeg.length <= MOST_JPEG && isCount(width) && isCount(height) && isText(name) ? { name, isMask: isMask === true, width, height, jpeg } : null };
+  const all = Array.isArray(names) ? names.filter((one): one is [string, string] => Array.isArray(one) && one.length === 2 && one.every(isText)).slice(0, MOST_NAMES).map(([called, what]) => [oneLine(called, 80), oneLine(what, 200)] as const) : [];
+  return { names: all, seen: jpeg && jpeg.length <= MOST_JPEG && isCount(width) && isCount(height) && isText(name) ? { name: oneLine(name, 80), isMask: isMask === true, width, height, jpeg } : null };
 }
 function finishedOf(value: unknown): CellEnd['finished'] {
   if (!isRecord(value) || !Array.isArray(value.files)) return null;
-  return { files: value.files.filter(isText), note: isText(value.note) ? value.note : '' };
+  return { files: value.files.filter(isText), note: isText(value.note) ? oneLine(value.note, 2000) : '' };
 }
 
 function faultsOf(value: unknown): readonly EndFault[] {
@@ -75,7 +75,7 @@ function faultsOf(value: unknown): readonly EndFault[] {
     if (!isRecord(one) || !isText(one.tool) || !isText(one.check) || !isText(one.why)) return [];
     const { at, cell, certain, check, line, numbers, picture, tool, went, why } = one;
     return [{
-      tool: tool.slice(0, 40), check: check.slice(0, 40), why: why.slice(0, 800), line: isCount(line) ? line : null, certain: certain === true, cell: isCount(cell) ? cell : 0, picture: isCount(picture) ? picture : 0, went: went === 'on' || went === 'gone' ? went : 'unknown',
+      tool: oneLine(tool, 40), check: oneLine(check, 40), why: oneLine(why, 800), line: isCount(line) ? line : null, certain: certain === true, cell: isCount(cell) ? cell : 0, picture: isCount(picture) ? picture : 0, went: went === 'on' || went === 'gone' ? went : 'unknown',
       at: Array.isArray(at) && at.length === 4 && at.every((side) => Number.isSafeInteger(side)) ? at as unknown as EndFault['at'] : null,
       numbers: isRecord(numbers) ? Object.fromEntries(Object.entries(numbers).filter((pair): pair is [string, number] => typeof pair[1] === 'number').slice(0, 20)) : {},
     }];
@@ -174,7 +174,7 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
       };
       hear = (message, blocks) => {
         const { args, asked, call, goals, is, look, text, tool, why } = message;
-        if (is === 'printed') { if (isText(text) && printed.length < MOST_PRINTED) printed += text; }
+        if (is === 'printed') { if (isText(text) && printed.length < MOST_PRINTED) printed += plainText(text); }
         else if (is === 'view') { if (views.length < MOST_VIEWS) views.push(viewOf(message, blocks)); }
         else if (is === 'left') left = leftOf(message, blocks);
         else if (is === 'call' && isText(tool)) {
@@ -183,7 +183,7 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
           void answer(call, { tool, args, pictures: picturesOf(message.pictures) });
         }
         else if (is === 'pictures') { sent?.(blocks); sent = null; }
-        else if (is === 'done') end({ stopped: null, why: isText(why) ? why : null, goals: Array.isArray(goals) ? goals.filter(isText) : null, asked: isText(asked) ? asked : null, look: isText(look) ? look : null, finished: finishedOf(message.finished), steps: faultsOf(message.steps).map(ownFault), stepsEnd: faultsOf(message.steps_end) });
+        else if (is === 'done') end({ stopped: null, why: isText(why) ? plainText(why).slice(0, 8000) : null, goals: Array.isArray(goals) ? goals.filter(isText).slice(0, 20).map((goal) => oneLine(goal, 300)) : null, asked: isText(asked) ? oneLine(asked, 2000) : null, look: isText(look) ? oneLine(look, 500) : null, finished: finishedOf(message.finished), steps: faultsOf(message.steps).map(ownFault), stepsEnd: faultsOf(message.steps_end) });
         else throw new Error('The Python said something unknown.');
       };
       if (isOver) { leave(); return; }

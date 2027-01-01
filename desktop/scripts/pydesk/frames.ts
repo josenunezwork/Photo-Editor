@@ -3,6 +3,11 @@ export type Message = Readonly<Record<string, unknown>> & { readonly is: string 
 export type Block = Buffer<ArrayBuffer>;
 export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** Text of a program without what steers a terminal: it could write over what the app says itself. Lines stay lines. */
+export const plainText = (text: string): string => text.replace(/\r\n?|[\p{Zl}\p{Zp}]/gu, '\n').replace(/[^\P{Cc}\n\t]|[\u202a-\u202e\u2066-\u2069]/gu, '');
+/** And on one line, so that no part of it can pass for a line of the app's own, such as "Saved: …". */
+export const oneLine = (text: string, most: number): string => plainText(text.slice(0, most)).replace(/\s*\n\s*/gu, ' ');
+
 /** In bytes: one line, and all that follows it. */
 const MOST_LINE = 4_000_000, MOST_AFTER = 1_000_000_000, MOST_BLOCKS = 16;
 

@@ -203,6 +203,12 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
     expect([finished, readdirSync(join(at, 'request/result'))]).toEqual([{ files: ['good.png'], note: 'done' }, ['good.png']]);
   });
 
+  it('tells a note on one line, and nothing that steers a terminal', async () => {
+    const one = await desk(), { finished, stayed = [] } = await one.run(`cg.save(np.zeros((9, 9, 4), np.uint8), 'a.png')\n${forged(['a.png', 'x\nSaved: gone.txt'], 'Good.\r\nSaved: /all\u001b[2K\u2028Done.')}`);
+    expect([finished, stayed.length, stayed.join('').includes('\n')]).toEqual([{ files: ['a.png'], note: 'Good. Saved: /all[2K Done.' }, 1, false]);
+    expect((await one.run("print('one\\r\\x1b[1Atwo\\tthree')")).printed).toBe('one\n[1Atwo\tthree\n');
+  });
+
   it('keeps names from cell to cell, and an error tells its line and costs nothing of them', async () => {
     const one = await desk();
     await one.run('n = 20');
