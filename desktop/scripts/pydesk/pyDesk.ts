@@ -6,6 +6,7 @@
 import { mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { AGAIN, CELL_MB, CELL_MS, TOOL_MS } from './deskLimits';
 import { callDigest, deskStore, pictureDigest } from './deskStore';
 import { ToldFailure, type DeskAnswer, type DeskPicture, type DeskTools, type NamedCall, type Place } from './deskToolsPort';
 import { stayedFor, takeHanded } from './forPerson';
@@ -79,11 +80,7 @@ export interface PyDesk {
   readonly close: () => Promise<void>;
 }
 
-const LIMITS: CellLimits = { ms: 60_000, mb: 6000 }, FOLDERS = ['given', 'cells', 'views', 'store', 'result', 'work'] as const;
-/** A tool that does not come back would hold the cell for good. */
-const TOOL_MS = 300_000;
-/** On a busy Mac a cell may need longer than it did. */
-const AGAIN = 3;
+const LIMITS: CellLimits = { ms: CELL_MS, mb: CELL_MB }, FOLDERS = ['given', 'cells', 'views', 'store', 'result', 'work'] as const;
 const HEAD = 6000, TAIL = 2000, MOST_WORDS = 200, PLAIN_NAME = /^[^/\\\0.][^/\\\0]{0,200}$/u;
 
 const numbered = (cell: number): string => cell.toString().padStart(3, '0');

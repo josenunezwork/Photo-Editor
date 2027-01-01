@@ -6,13 +6,14 @@ import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { crc32, deflate, inflate } from 'node:zlib';
 
+import { MOST_PIXELS } from './deskLimits';
 import { deskCode } from './lockedPython';
 
 /** Its words are told to the person and to whoever wrote the program. */
 export class NotForPerson extends Error {}
 export const writeBytes = (path: string, bytes: Uint8Array): Promise<void> => writeFile(path, bytes, { mode: 0o644 });
 
-const MOST_PIXELS = 64_000_000, unpack = promisify<Uint8Array, object, Buffer>(inflate), pack = promisify<Uint8Array, object, Buffer>(deflate), DAMAGED = 'it is a damaged picture';
+const unpack = promisify<Uint8Array, object, Buffer>(inflate), pack = promisify<Uint8Array, object, Buffer>(deflate), DAMAGED = 'it is a damaged picture';
 /** In pieces this large; zlib's own are 16 KB, and a large picture would come as ten thousand of them. */
 const PIECE = 8 * 1024 ** 2;
 /** Numbers for one pixel, by the color type of a PNG, and the bits that each of them may have. */

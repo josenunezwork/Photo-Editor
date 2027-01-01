@@ -2,6 +2,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { statfs } from 'node:fs/promises';
 
+import { BACK_MS, LEAST_ROOM, LOOK_MS, MOST_TAKEN, START_MS } from './deskLimits';
 import { isRecord, messageReader, oneLine, plainText, writtenMessage, type Block, type Message } from './frames';
 import { damagedDesk, lockedPython } from './lockedPython';
 
@@ -47,7 +48,7 @@ export interface Kernel {
   readonly close: () => Promise<void>;
 }
 
-const START_MS = 60_000, LOOK_MS = 250, MOST_PRINTED = 250_000, MOST_VIEWS = 6, MOST_JPEG = 20_000_000, MOST_PIXELS = 200_000_000, MOST_PICTURES = 4, MOST_NAMES = 60, MOST_FAULTS = 40, BACK_MS = 30_000;
+const MOST_PRINTED = 250_000, MOST_VIEWS = 6, MOST_JPEG = 20_000_000, MOST_PIXELS = 200_000_000, MOST_PICTURES = 4, MOST_NAMES = 60, MOST_FAULTS = 40;
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
 const isText = (value: unknown): value is string => typeof value === 'string';
 
@@ -84,8 +85,6 @@ function faultsOf(value: unknown): readonly EndFault[] {
 }
 const ownFault = ({ at, certain, check, line, numbers, tool, why }: EndFault): OwnFault => ({ tool, line, check, why, at, numbers, certain });
 
-/** In MB. Below this macOS itself has no room left to work, and what the person has open may be lost. */
-const LEAST_ROOM = 2000, MOST_TAKEN = 1000;
 /** Only a program that takes much of the last room is stopped: a Mac that was full before, and a large set on a large disk, go on. */
 export const takesLastRoom = (before: number, now: number): boolean => now < LEAST_ROOM && before - now > MOST_TAKEN;
 const roomAt = (folder: string): Promise<number | null> => statfs(folder).then(({ bavail, bsize }) => bavail * bsize / 1024 ** 2, () => null);

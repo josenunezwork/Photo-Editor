@@ -5,6 +5,7 @@
 import { copyFile, readFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 
+import { MEASURE_MS } from './deskLimits';
 import { isRecord } from './frames';
 import type { OneGoAsk } from './oneGo';
 import { openPyDesk } from './pyDesk';
@@ -64,7 +65,7 @@ export const lookAtBoth: PickResult = async ({ ask, earlier, env, folder, later,
   const desk = await openPyDesk({ folder, photos, tools: { ...tools, close: () => undefined }, signal, ...(store ? { store } : {}), ...(env ? { env } : {}) }), names = JSON.stringify(photos.map((path) => basename(path)));
   const show = async (call: string): Promise<Shown> => {
     signal.throwIfAborted();
-    const { printed, views, why } = await desk.run(`import two_results\ntwo_results.${call}`, { ms: 120_000 });
+    const { printed, views, why } = await desk.run(`import two_results\ntwo_results.${call}`, { ms: MEASURE_MS });
     if (why !== null) throw new Error(`The two results could not be laid side by side. ${why}`);
     const said: unknown = JSON.parse(printed.trim().split('\n').at(-1)!), of = (key: 'facts' | 'views'): readonly string[] => (isRecord(said) && Array.isArray(said[key]) ? said[key].map(String) : []);
     return { facts: of('facts'), views: of('views').flatMap((title, n) => (views[n] ? [{ title, jpeg: join(folder, 'views', views[n].file) }] : [])) };

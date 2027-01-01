@@ -2,6 +2,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
+import { MOST_FILES } from './deskLimits';
 import { isNamedForPerson } from './forPerson';
 import { printOf } from './handIn';
 
@@ -9,8 +10,6 @@ import { printOf } from './handIn';
 const SCRATCH = /^[._~]|(?:^|[^a-z])(?:tmp|temp|scratch|debug)(?:[^a-z]|$)|^views?[^a-z]*\.[a-z]+$/iu;
 /** What cg.finish calls a picture that came to it without a name. */
 const UNNAMED = /^result(?:-\d+)?\.png$/u, MOST_DEEP = 3;
-/** 31 December 2026. A program in a loop could save without end, and each file is written anew for the person. It lets through 300 photos in five sizes, a film of a minute as single pictures, and a catalog of 1,800 cards. */
-export const MOST_FILES = 2000;
 
 /** Every plain file in there, also in folders of it, by its name from there. */
 export async function filesIn(folder: string, deep = MOST_DEEP): Promise<readonly string[]> {
