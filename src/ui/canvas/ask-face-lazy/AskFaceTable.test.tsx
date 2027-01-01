@@ -16,9 +16,12 @@ it('reads one photo at a time, the one in doubt before the rest of three hundred
   const next = () => act(async () => { waits.shift()!(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
   const { rerender } = render(<AskFaceTable {...NOTHING} names={names} sources={sources} />);
   expect(read).toEqual(['0.jpg']);
+  rerender(<AskFaceTable {...NOTHING} names={names.slice(200)} sources={sources} />);
+  await next();
+  expect(read[1]).toBe('200.jpg');
   rerender(<AskFaceTable {...NOTHING} doubts={[{ name: '290.jpg', why: 'Cut off at the edge.' }]} names={names} phase="done" sources={sources} />);
   await next();
-  expect(read[1]).toBe('290.jpg');
+  expect(read[2]).toBe('290.jpg');
 });
 
 it('says of every photo what has become of it, and does not call a list untouched that pictures were made by', () => {
