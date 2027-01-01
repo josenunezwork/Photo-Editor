@@ -1,4 +1,4 @@
-# ADR draft — The cut-out model takes up to eight threads in a command, at most half the cores
+# ADR 2325 — The cut-out model takes up to eight threads in a command, at most half the cores
 
 Decided by the lead, 31 December 2026, on the numbers below.
 

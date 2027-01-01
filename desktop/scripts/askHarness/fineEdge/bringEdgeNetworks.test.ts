@@ -1,13 +1,15 @@
 /** The networks of the fine edge come to this Mac only after a yes, from their makers' own pages, whole or not at all. */
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { bringEdgeNetworks } from './bringEdgeNetworks';
-import { areEdgeNetworksHere, areEdgeNetworksSound, EDGE_NETWORK_NAMES, EDGE_NETWORKS, edgeFolder, helperIn, readyIn } from './edgeNetworks';
+import { areEdgeNetworksHere, areEdgeNetworksSound, EDGE_NETWORK_NAMES, EDGE_NETWORKS, edgeFolder, helperIn, readyIn, weightsIn } from './edgeNetworks';
 
+// Nothing is asked of the networks at the end: there are none here.
+vi.mock('./edgeHost', async (real) => ({ ...await real<object>(), lacksRoom: () => Promise.resolve('full') }));
 vi.mock('./buildNetwork', () => ({ writeWeights: (_file: Uint8Array, _recipe: string, write: (piece: Uint8Array) => void) => { write(new Uint8Array(8)); } }));
 let folder = '', said: string[] = [];
 const fetched = vi.fn((_url: string | URL | Request, _how?: RequestInit) => Promise.resolve(new Response(new Uint8Array(1024))));
@@ -17,7 +19,7 @@ const bring = (isAgreed: boolean, more: { readonly from?: string; readonly lacks
 
 it('asks first, with the page and the size, and fetches nothing without a yes', async () => {
   expect([await bring(false), fetched.mock.calls.length, readdirSync(folder)]).toEqual([false, 0, []]);
-  expect(said).toEqual([expect.stringMatching(/from huggingface\.co \(548 MB\) and take 562 MB on this Mac/u), 'Nothing was fetched.']);
+  expect(said).toEqual([expect.stringMatching(/two networks .* from huggingface\.co \(548 MB\), and both take 562 MB on this Mac/u), 'Nothing was fetched.']);
 });
 
 it('fetches from the makers’ own page, and keeps neither bytes that are others nor what a broken run left', async () => {
@@ -38,17 +40,38 @@ it('takes files that are here already only where they are the makers’ to the l
   expect([said, readdirSync(folder), fetched.mock.calls.length]).toEqual([[], ['own'], 0]);
 });
 
-it('keeps nothing where something else came out of the makers’ files than should', async () => {
-  const own = join(folder, 'own'), file = 'the makers’ own', pinned = EDGE_NETWORK_NAMES.map((name) => ({ ...EDGE_NETWORKS[name].file }));
+/** Small files in the place of the makers' own, and a helper that makes ready by copying. `isRight`: what comes out of the files is what should. */
+async function withSmallFiles(isRight: boolean, then: (more: { readonly from: string; readonly build: (output: string) => null }) => Promise<void>): Promise<void> {
+  const own = join(folder, 'own'), file = 'the makers’ own', kept = (bytes: Uint8Array): object => ({ byteLength: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }), pinned = EDGE_NETWORK_NAMES.map((name) => structuredClone(EDGE_NETWORKS[name]));
   mkdirSync(own);
   writeFileSync(join(own, 'model.safetensors'), file);
-  // A helper that makes ready by copying.
-  const build = (output: string): null => { mkdirSync(dirname(output)); writeFileSync(output, '#!/bin/sh\nmkdir "$3" && cp -R "$2/Data/com.apple.CoreML/weights" "$3"\n', { mode: 0o755 }); return null; };
+  const build = (output: string): null => { mkdirSync(dirname(output)); writeFileSync(output, '#!/bin/sh\ncp -R "$2/Data/com.apple.CoreML" "$3"\n', { mode: 0o755 }); return null; };
   try {
-    for (const name of EDGE_NETWORK_NAMES) Object.assign(EDGE_NETWORKS[name].file, { byteLength: Buffer.byteLength(file), sha256: createHash('sha256').update(file).digest('hex') });
-    await expect(bring(false, { from: own, build })).rejects.toThrow('nothing was kept');
-  } finally { EDGE_NETWORK_NAMES.forEach((name, at) => { Object.assign(EDGE_NETWORKS[name].file, pinned[at]); }); }
+    for (const name of EDGE_NETWORK_NAMES) { Object.assign(EDGE_NETWORKS[name].file, kept(Buffer.from(file))); if (isRight) Object.assign(EDGE_NETWORKS[name].weights, kept(new Uint8Array(8))); }
+    await then({ from: own, build });
+  } finally { EDGE_NETWORK_NAMES.forEach((name, at) => { Object.assign(EDGE_NETWORKS[name].file, pinned[at]!.file); Object.assign(EDGE_NETWORKS[name].weights, pinned[at]!.weights); }); }
+}
+
+it('keeps nothing where something else came out of the makers’ files than should', async () => {
+  await withSmallFiles(false, async (more) => { await expect(bring(false, more)).rejects.toThrow('nothing was kept'); });
   expect([readdirSync(folder), areEdgeNetworksHere()]).toEqual([['own'], false]);
+});
+
+it.runIf(process.platform === 'darwin')('makes a harmed helper or program anew from what is here, and fetches only the network that is lost', async () => {
+  await withSmallFiles(true, async ({ build, from }) => {
+    expect([await bring(false, { from, build }), areEdgeNetworksSound()]).toEqual([true, true]);
+    const at = edgeFolder(), program = join(readyIn(at, 'outline'), 'model.mlmodel');
+    for (const harm of [() => { truncateSync(helperIn(at), 9); }, () => { rmSync(program); }, () => { truncateSync(program, 9); appendFileSync(program, new Uint8Array(EDGE_NETWORKS.outline.program.byteLength - 9)); }]) {
+      harm();
+      said = [];
+      expect([areEdgeNetworksSound(), await bring(false, { build }), areEdgeNetworksSound(), said[0], said.some((line) => line.endsWith('?'))]).toEqual([false, true, true, expect.stringContaining('nothing is fetched'), false]);
+    }
+    truncateSync(weightsIn(at, 'strands'), 3);
+    said = [];
+    expect([await bring(false, { build }), said[0]]).toEqual([false, expect.stringMatching(/^One of the two networks/u)]);
+    await expect(bring(true, { build })).rejects.toThrow();
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([EDGE_NETWORKS.strands.file.url]);
+  });
 });
 
 it('fetches nothing where they could not run', async () => {
@@ -62,5 +85,7 @@ it('does not take harmed files for the networks', () => {
   mkdirSync(at);
   writeFileSync(helperIn(at), '');
   for (const name of EDGE_NETWORK_NAMES) { const path = join(readyIn(at, name), 'weights/weight.bin'); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, ''); truncateSync(path, EDGE_NETWORKS[name].weights.byteLength); }
+  const kept = (name: 'outline' | 'strands'): [string, object] => [weightsIn(at, name).slice(at.length + 1), EDGE_NETWORKS[name].weights];
+  writeFileSync(join(at, 'files.json'), JSON.stringify(Object.fromEntries([['edgeNetworks', { byteLength: 0, sha256: '' }], ...EDGE_NETWORK_NAMES.map(kept)])));
   expect([areEdgeNetworksHere(), areEdgeNetworksSound()]).toEqual([process.platform === 'darwin', false]);
 }, 60_000);

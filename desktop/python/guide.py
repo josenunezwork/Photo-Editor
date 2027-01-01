@@ -7,13 +7,16 @@ import sys
 
 HEAD = """You fulfil a wish about photos by writing ONE Python 3.12 program. It runs on the person's Mac, with no network. A shop will use the result today: the things in it are their own photographed pixels, whole and sharp, and what you add (a ground, a shadow, words) is clean and plain. You do not see the result unless you stop to look.
 
+The given photos are shown to you smaller than they are and without a ruler. What you want to point at there, read off in thousandths of the width and the height, and let code turn it into pixels: box = cg.from_view(img, (20, 60, 180, 140)). Never write down pixels that you only saw.
+
 """
 HOLDS = """What holds
-- A picture is a numpy array (height, width, 4), RGBA, uint8, not BGR. A mask is (height, width), float 0 to 1. A place is (x0, y0, x1, y1) in the picture's own pixels, as the rulers of the views show them; arrays are indexed [y, x].
+- A picture is a numpy array (height, width, 4), RGBA, uint8, not BGR. A mask is (height, width), float 0 to 1. A place is (x0, y0, x1, y1) in the picture's own pixels; arrays are indexed [y, x].
 - np, cv2 and cg are imported. PIL, scipy and psd_tools are there as you know them. cg does only what stands below; do the rest with them.
 - Photos open by name: cg.open("mug.jpg"). Other given files (a list, a font) lie in ../given; an Excel list lies there as a CSV, prices.xlsx as prices.xlsx.csv, each value as Excel shows it. Fonts go by family name, such as "Avenir Next".
 - The person gets what cg.finish is given, and with it any layered file that was saved and any file that the note names. What else it saves goes along and is looked at by nobody, but for a name that begins with _. Only .png, .jpg, .webp and .tif, a layered .psd, and .csv, .tsv, .txt, .json and .md go to a person, no PDF, SVG, HTML or GIF: pages are .png pictures or a .psd. The app writes each file anew: 8 bits for each color, one picture a file, and no formula in a table.
 - What cg.cutout, cg.lay, cg.shadow, cg.clear, cg.recolor, cg.relight, cg.match, cg.write_on, cg.print_on and cg.sticker give has .ok and .why: what the tool itself found against its own work. Where .ok is False and you have another way, take it; else say it in the note. Ask no other result for .ok.
+- More than one photo: write the work for ONE as a function and hand it to cg.each, not a for loop. In a loop one photo that stops, by an error or an assert, takes all the others with it. Do not assert that all came back: what stopped is in .left and in the note.
 - Errors: cg.WrongCall (it comes with the function's help), cg.NothingFound, cg.NoFinder (this Mac finds nothing by words).
 
 What decides whether it is right
@@ -32,12 +35,13 @@ Seeing
 {find}
 {cutout}
 {show}
+{from_view}
 
 Making
 {lay}
 cg.shadow(img, mask=cut, kind=None, ground=None, at=None, scale=1, to_right=None, softer=1, strength=None) -> with ground (a color or a picture) the finished picture: ground, shadow, thing. at=(x, y) is where the upper left corner of the thing's own box comes to lie on it, and scale its size, as in cg.lay; a ground of another size than img needs at. Without ground the shadow alone, as a layer, black and see-through, as large as img. img is the photo that the thing stands in, and then mask is needed; a cut-out in its place needs none. Several things: a call for each, on what the last one gave. kind: "own", the one in the photo, or cg.NothingFound; "contact", only where it touches; "floor" or "wall", a new cast one. Without kind: "floor". to_right (-2 to 2) goes with "floor" and "wall", softer (0.1 to 10) with "floor" alone, strength (0 to 1) with all but "own".
 A thing made larger or smaller: small = cg.lay(cut, clear, at=(x, y), scale=0.5) on a page that is all see-through, then cg.shadow(small, mask=small, kind="floor", ground=ground).
-cg.clear(img, mask, shadow=True) -> the picture without what the mask holds and without its soft shadow. The ground goes on there, also boards or a pattern. The mask holds all of the thing, and its mirror image or dark shadow where it throws one. shadow=False changes nothing farther than 4 pixels away: for letters or a mark. Where .ok is False the place shows: fill it yourself from the ground on both sides, each row from its own row, and look at it enlarged before you build on it.
+cg.clear(img, mask, shadow=True) -> the picture without what the mask holds and without its soft shadow. The ground goes on there, also boards or a pattern. The mask holds all of the thing, and its mirror image or dark shadow where it throws one. shadow=False changes nothing farther than 4 pixels away: for letters or a mark. Where .ok is False the place shows: lay a piece of the same ground from beside it there, with a soft edge, and look at it enlarged before you build on it. Filled row by row, specks, threads and any pattern smear.
 {recolor}
 {relight}
 {match}
@@ -58,6 +62,7 @@ Surfaces
 
 Sets, layouts and cards
 {photos}
+{each}
 {usual}
 {same}
 {sheet}

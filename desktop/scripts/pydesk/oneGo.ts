@@ -12,10 +12,10 @@ import { deskGuide } from './deskGuide';
 import { MOST_LOOKS, MOST_MEND_QUESTIONS, PROGRAM_MS, type MendQuestions } from './deskLimits';
 import type { DeskTools } from './deskToolsPort';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
-import { changedBy, isNamedStage, namesUsedLater, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
+import { changedBy, isNamedStage, namesSetIn, namesUsedLater, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
 import { noFile } from './forPerson';
 import { openPyDesk, type CellResult } from './pyDesk';
-import { openResultEye, type AskModel, type Finding, type Judged, type MadeResult, type Measured, type Question, type Said } from './resultEye';
+import { openResultEye, type AskModel, type Doubted, type Finding, type Judged, type MadeResult, type Measured, type Question, type Said } from './resultEye';
 
 export interface OneGoAsk {
   readonly wish: string;
@@ -40,11 +40,13 @@ export interface OneGoAsk {
 /** Of the result that stands, for whoever goes on from it. `ownDoubts`: what its tools were not sure of. */
 export interface OneGoMade { readonly shown: readonly Said[]; readonly ownDoubts: readonly string[] }
 export interface OneGoEnd {
-  /** `done`: nothing speaks against it. `in doubt`: there is a result, and `doubts` says what is not true of it. `refused`: there is none, and `note` says why. */
+  /** `done`: nothing speaks against it at a normal look. `in doubt`: there is a result, and `doubts` says what is not true of it. `refused`: there is none, and `note` says why. */
   readonly end: 'done' | 'in doubt' | 'refused';
   readonly files: readonly string[];
   readonly note: string;
   readonly doubts: readonly string[];
+  /** Where it is `done`: what shows only on a close search, as the looks said it. It stands in `note`, too. */
+  readonly small?: string;
   /** What the program wants to know of the person; then nothing was made. */
   readonly question: string | null;
   /** There is a result, and the person's Stop or the end of the time came before anybody was done with it: a doubt says so. */
@@ -90,7 +92,7 @@ const wordsOf = (name: string, text: string): string => `Given: ${name}, in ../g
 /** Ends the run without a result, in words for the person. */
 class Refused extends Error { constructor(message: string, readonly question: string | null = null) { super(message); } }
 interface Live { readonly stage: ProgramStage; readonly isGood: boolean; readonly result: CellResult }
-interface Made extends MadeResult { /** What the tools found wrong in their own work and what went on into the result, or may have. */ readonly own: readonly Finding[]; readonly ownDoubts: readonly string[]; readonly note: string; readonly program: readonly ProgramStage[]; /** In memory after each stage. */ readonly names: readonly StageLeft['names'][] }
+interface Made extends MadeResult { /** What the tools found wrong in their own work and what went on into the result, or may have. */ readonly own: readonly Finding[]; readonly doubted: readonly (Doubted & { readonly said: string })[]; readonly note: string; readonly program: readonly ProgramStage[]; /** In memory after each stage. */ readonly names: readonly StageLeft['names'][] }
 
 const byCode = ({ by }: Finding): boolean => by === 'code';
 /** Where a finding of code names no stage: a layered file belongs to where it is made, all else to the end. */
@@ -101,16 +103,16 @@ const placed = (program: readonly ProgramStage[]) => (one: Finding): Finding => 
   return { ...one, stage: at >= 0 ? at : program.length - 1 };
 };
 /** What a tool says of its own work counts as found by code only where that work is seen in the result and nobody can have meant it so. Each thing once. */
-function ownFaults(all: readonly EndFault[], live: readonly Live[]): Pick<Made, 'own' | 'ownDoubts'> {
-  const own: Finding[] = [], ownDoubts: string[] = [], told = new Set<string>();
+function ownFaults(all: readonly EndFault[], live: readonly Live[]): Pick<Made, 'own' | 'doubted'> {
+  const own: Finding[] = [], doubted: Made['doubted'][number][] = [], told = new Set<string>();
   for (const { at, cell, certain, check, line, picture, tool, went, why } of [...all].sort((a, b) => Number(b.certain && b.went === 'on') - Number(a.certain && a.went === 'on'))) {
     if (went === 'gone' || told.has(why)) continue;
     told.add(why);
     const stage = live.findIndex(({ result }) => result.cell === cell), by = `cg.${tool}${line === null ? '' : ` in line ${line}`}`;
     if (certain && went === 'on') own.push({ id: `${tool}: ${check}`, by: 'code', why, mend: `${by} says it of its own work, in .ok and .why.`, weight: 2, picture, at, stage: stage < 0 ? null : stage });
-    else if (ownDoubts.length < MOST_OWN_DOUBTS) ownDoubts.push(`${by}: ${why} Whether that is seen in the result is not known.`);
+    else if (doubted.length < MOST_OWN_DOUBTS) doubted.push({ check, why, line: (line !== null && live[stage]?.stage.code.split('\n')[line - 1]?.trim().slice(0, 200)) || `cg.${tool}`, said: `${by}: ${why} Whether that is seen in the result is not known.` });
   }
-  return { own, ownDoubts };
+  return { own, doubted };
 }
 /** What can have something written again. */
 const moves = ({ isUnasked, isVague }: Finding): boolean => !isUnasked && !isVague;
@@ -121,11 +123,26 @@ function worstStage(findings: readonly Finding[], inVain: ReadonlySet<number>): 
   for (const { stage, weight } of findings.filter(moves)) if (stage !== null) by.set(stage, (by.get(stage) ?? 0) + weight);
   return [...by].sort(([a, one], [b, other]) => Number(inVain.has(a)) - Number(inVain.has(b)) || other - one || a - b)[0]?.[0] ?? null;
 }
-const endOf = ({ files, note, ownDoubts }: Made, { findings, notSeen, unseen }: Judged, brokeOff = ''): OneGoEnd => {
-  const doubts = [...findings.map(({ why }) => why), ...ownDoubts, unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
+/** What two results are held against each other for: what code is certain of, else the first thing of that result of which the most is said. A comparison shows one of several results, and where the fault is not in it, it says nothing. */
+export function mainOf(findings: readonly [Finding, ...Finding[]]): Finding {
+  const [first] = findings, heavy = new Map<number, number>();
+  for (const { picture, weight } of findings) heavy.set(picture, (heavy.get(picture) ?? 0) + weight);
+  return byCode(first) ? first : findings.reduce((main, one) => (heavy.get(one.picture)! > heavy.get(main.picture)! ? one : main));
+}
+/** What no look has settled. */
+const ownDoubtsOf = ({ doubted }: Made, { settled = [] }: Pick<Judged, 'settled'>): readonly string[] => doubted.filter((_, n) => !settled.includes(n)).map(({ said }) => said);
+const endOf = (made: Made, judged: Judged, brokeOff = ''): OneGoEnd => {
+  const { files, note } = made, { findings, isCloseOnly, notSeen, unseen } = judged, found = findings.map(({ why }) => why), others = [...ownDoubtsOf(made, judged), unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
+  if (isCloseOnly && !others.length) { const small = found.join(' '); return { end: 'done', files, note: [note, `One thing to know. ${small}`].filter(Boolean).join('\n\n'), doubts: [], small, question: null }; }
+  const doubts = [...found, ...others];
   return { end: doubts.length ? 'in doubt' : 'done', files, note, doubts, question: null };
 };
 export const placeSaid = ({ at, picture }: Finding, many: number): string => `${at ? `at (${at.join(', ')}) of the result` : 'in all of the result'}${many > 1 ? `, picture ${picture + 1}` : ''}`;
+/** What a crash took with it: a writer who mends only the line that stopped otherwise goes on with names that are not there. */
+function goneSaid(code: string, before: StageLeft['names']): string {
+  const there = new Set(before.map(([name]) => name)), gone = namesSetIn(code).filter((name) => !there.has(name));
+  return gone.length ? `\nIt is as if this code had never run. What it had set is gone from memory, so set again what you use of it: ${gone.join(', ')}.\n` : '';
+}
 /** All that a writer needs for one stage, and the code of no other. */
 function oneStageSaid(wish: string, program: readonly ProgramStage[], at: number, before: StageLeft['names']): string {
   const later = namesUsedLater(program, at);
@@ -225,7 +242,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
         while (!mended) {
           if (used.crash >= mendQuestions.crash) { record.program = program; throw new Refused(`The program did not run to its end. ${errorLine(trouble)}`); }
           onStep(`Stage ${at + 1} stopped and is written again`);
-          mended = await writeAgain('crash', [...(isNamedStage(stage) ? [] : first), `${oneStageSaid(wish, program, at, names)}\n\n${printed}It stopped:\n${trouble}\n`], program, stage, names);
+          mended = await writeAgain('crash', [...(isNamedStage(stage) ? [] : first), `${oneStageSaid(wish, program, at, names)}\n\n${printed}It stopped:\n${trouble}\n${goneSaid(stage.code, names)}`], program, stage, names);
         }
         program = program.with(at, mended);
         continue;
@@ -283,7 +300,8 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     judged = standing.judged;
     const inVain = new Set<number>(), seenCodes = new Set<string>();
     while (used.redo < mendQuestions.redo) {
-      const at = worstStage(judged.findings, inVain);
+      // Every stage gets one try. After one in vain it gets another for what code is certain of, or an eye sees at a normal look and can point at: of the small things none was ever mended so.
+      const at = worstStage(judged.findings.filter((one) => byCode(one) || one.stage === null || !inVain.has(one.stage) || (one.weight === 2 && one.at !== null)), inVain);
       if (at === null) break;
       const older: Made = best, before: Judged = judged, findings = before.findings.filter((one) => one.stage === at && moves(one)).sort((a, b) => Number(byCode(b)) - Number(byCode(a)) || b.weight - a.weight), left = older.stages[at]!.picture, { length } = older.program;
       const told = (isKept: boolean, why: string): void => { record.redos.push({ stage: at, findings: findings.map((one) => one.why), isKept, why }); if (!isKept) inVain.add(at); };
@@ -298,7 +316,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
       seenCodes.add(code);
       let newer: Made;
       try { newer = await runProgram(next); } catch (error) { if (!(error instanceof Refused)) throw error; told(false, error.message); continue; }
-      const finding = findings[0]!, isCertain = byCode(finding), fresh = isByLook && !isCertain ? await heldBeside(older, newer, finding) : await held(newer), now = fresh.judged;
+      const finding = mainOf(findings as [Finding, ...Finding[]]), isCertain = byCode(finding), fresh = isByLook && !isCertain ? await heldBeside(older, newer, finding) : await held(newer), now = fresh.judged;
       const of = (all: Judged): number => weightOf(isCertain ? all.findings.filter(byCode) : all.findings), isLess = now !== null && now.unseen === null && of(now) < of(before);
       // What code is certain of needs no eye to be better; it is only not to be paid for with a picture that is worse.
       const isKept = isLess && (!isCertain || await eye.compare(wish, older, newer, finding, signal) !== 'worse');
@@ -329,6 +347,6 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     if (made) { record.program = made.program; record.goals = made.goals; }
     if (seen) { record.findings = seen.findings; record.facts = seen.facts; record.broken = seen.broken; }
     record.end = end;
-    return { end, record, made: made && { shown: eye.wholeOf(made, []), ownDoubts: made.ownDoubts } };
+    return { end, record, made: made && { shown: eye.wholeOf(made, []), ownDoubts: ownDoubtsOf(made, seen ?? {}) } };
   } finally { await save(); await desk.close(); }
 }

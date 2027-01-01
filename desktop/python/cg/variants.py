@@ -13,7 +13,7 @@ from .layout import in_it, sized
 from .pictures import ENDINGS, GIVEN, finished_picture, names_here
 from .rows import left_over, naming, put_in, rows_in
 from .seeing import NothingFound
-from .sets import Named, Photo, Several, keep_account, look_at, photo_of, photos_in, standing_free, unread
+from .sets import Named, Photo, Several, keep_account, look_at, marks_now, once_each, photo_of, photos_in, standing_free, unread
 from .told import WrongCall, told
 
 MOST_ROWS, MOST_IN_A_CALL, MOST_PIXELS, MOST_BYTES, MOST_TOLD, MOST_LETTERS = 1000, 60, 120_000_000, 400_000_000, 20, 4000
@@ -112,10 +112,11 @@ def _photos_of(rows, pairs, pictures, edge):
     look_at([one for name, one in wanted.items() if name in free and one._cover is None and one.img[..., 3].min() == 255])
     made, looks = {}, {}
     for name, one in wanted.items():
-        img, doubt = one.img, ''
+        img, doubt = one.img, once_each(one.doubt, marks_now().get(one.label))
         if name in free:
             try:
-                img, doubt = standing_free(one)
+                img, unsure = standing_free(one)
+                doubt = once_each(doubt, unsure)
             except NothingFound as error:
                 why[name] = f'the photo {one.name} cannot be used: {str(error).rstrip(".")}'
                 continue
@@ -229,6 +230,8 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
             for one in value['made']:
                 row, own = rows[one['row']], said.setdefault((one['row'], one['size']), [])
                 own.extend(looks[cell] for cell in map(row.get, takes) if cell in looks)
+                if isinstance(card, Layered):
+                    own.extend(f'Look at {why}' for layer, why in card._unsure.items() if why and layer not in plan)
                 for pair in pairs:
                     if pair['column'] not in row and pair['kind'] != 'color':
                         own.append(_without_cell(layers.find(pair['layer']), pair['kind'], template))
@@ -259,5 +262,6 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
     for one in _listed(sentences):
         print(f'cg.variants: {one}.')
     doubts = [*over.looks, *_listed({sentence: names for sentence, names in sentences.items() if IS_NO_DOUBT not in sentence})]
-    keep_account('variants', out, doubts, [*table.says, *over.says, *(f'{one}.' for one in _listed(stayed)), *(notes[-1:] if undrawn else [])], over.faults)
+    keep_account('variants', out, doubts, [*table.says, *over.says, *(f'{one}.' for one in _listed(stayed)), *(notes[-1:] if undrawn else [])], over.faults,
+                 {one.name: once_each(*(why for why in one.told if IS_NO_DOUBT not in why and why not in stayed)) for one in out}, {file: one.name for one in out for file in one.files})
     return out

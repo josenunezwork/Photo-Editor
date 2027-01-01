@@ -94,6 +94,14 @@ say(clear=now[:6, :6, 3].max(), color=now[now[..., 3] == 255].mean(0).tolist(), 
     expect(said.same.every(Boolean)).toBe(true);
   });
 
+  it('says what is to be looked at in a photo also where it went into a card or into the rows of a list', async () => {
+    const start = "bowl, mug = cg.photos(['bowl.png', 'mug.png'])\nbowl.doubt = 'its rim may be cut off'\n", noteOf = async (code: string): Promise<string> => (await run(start + code)).finished?.note ?? 'nothing';
+    const put = "card = cg.layered('card.psd').set({'Photo': bowl})\n";
+    expect(await noteOf(`${put}cg.finish(card, 'A card.')`)).toMatch(/Look at: .*bowl\.png: its rim may be cut off/u);
+    expect(await noteOf(`${put}cg.finish(card.set({'Photo': mug}), 'A card.')`)).not.toContain('rim');
+    expect(await noteOf("cg.finish(cg.variants('card.psd', [{'Title': 'Bowl', 'Photo': bowl}, {'Title': 'Mug', 'Photo': mug}], name='{Title}', files='psd'), 'Two cards.')")).toMatch(/Look at: Bowl[^;]*its rim may be cut off/u);
+  });
+
   it('makes one result for each of 50 rows, each with its own words, and names the two that cannot be made with why', async () => {
     const said = await facts<{ many: number; wrong: string[]; left: [string, string][]; sizes: number[][]; hidden: boolean[]; photos: number }>(`
 rows = [{'sku': f'A-{n + 1}', 'title': f'{("Clay bowl", "Speckled mug")[n % 2]} no. {n + 1}', 'price': f'\${n + 12}', 'photo': ('bowl', 'mug.png')[n % 2], 'badge': 'New' if n % 3 else ''} for n in range(50)]

@@ -1,8 +1,7 @@
 /** Brings the two networks of the fine edge to this Mac, after a yes: their makers' own files are fetched once, from the makers' pages, and put together for Core ML here (buildNetwork.ts). */
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
-import { release } from 'node:os';
+import { closeSync, constants, copyFileSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
@@ -11,13 +10,11 @@ import { loadModelFiles } from '@/ui/canvas/segmentation-lazy/promptSegmentation
 import { lacksDesk } from '../../pydesk/lockedPython';
 import { buildHelper } from './buildHelper';
 import { writeWeights } from './buildNetwork';
-import { drawIn, hasMemory, lacksRoom, thisMac } from './edgeHost';
-import { areEdgeNetworksSound, EDGE_NETWORK_NAMES, EDGE_NETWORKS, EDGE_SOURCES, edgeFolder, helperIn, readyIn, sumOf, type EdgeNetworkName } from './edgeNetworks';
+import { drawIn, lacksRoom, NEEDS, suits, thisMac } from './edgeHost';
+import { areEdgeNetworksSound, areWeightsSound, EDGE_NETWORK_NAMES, EDGE_NETWORKS, EDGE_SOURCES, edgeFolder, helperIn, readyIn, sumOf, weightsIn, writeRecord, type EdgeNetworkName } from './edgeNetworks';
 
 const MB = (bytes: number): string => `${Math.round(bytes / 1_000_000).toString()} MB`;
-const inAll = (each: (name: EdgeNetworkName) => number): string => MB(EDGE_NETWORK_NAMES.reduce((sum, name) => sum + each(name), 0));
-/** macOS 15, by the number of its kernel. */
-const LEAST_KERNEL = 24;
+const inAll = (names: readonly EdgeNetworkName[], each: (name: EdgeNetworkName) => number): string => MB(names.reduce((sum, name) => sum + each(name), 0));
 
 export interface Bringing {
   /** A folder that holds the makers' files already, under any names. Null: they are fetched. */
@@ -31,10 +28,7 @@ export interface Bringing {
   readonly build?: (output: string) => string | null;
 }
 
-function lacksHere(): string | null {
-  if (process.platform !== 'darwin' || process.arch !== 'arm64' || Number(release().split('.')[0]) < LEAST_KERNEL || !hasMemory()) return 'The networks of the fine edge need a Mac with Apple’s own chip, 16 GB of memory and macOS 15.';
-  return lacksDesk();
-}
+const lacksHere = (): string | null => suits() ? lacksDesk() : `The networks of the fine edge need ${NEEDS}.`;
 
 async function makersFile(name: EdgeNetworkName, { from, say }: Bringing): Promise<Uint8Array> {
   const { file } = EDGE_NETWORKS[name];
@@ -48,26 +42,29 @@ async function makersFile(name: EdgeNetworkName, { from, say }: Bringing): Promi
   return readFileSync(path);
 }
 
-/** A package as Core ML takes it. Not a byte more is written than there should be. */
-function writePackage(at: string, name: EdgeNetworkName, file: Uint8Array): void {
+/** A package as Core ML takes it. `file`: the makers' own, or the path of numbers that were made of it before. Not a byte more is written than there should be. */
+function writePackage(at: string, name: EdgeNetworkName, file: Uint8Array | string): void {
   const data = join(at, 'Data/com.apple.CoreML'), path = join(data, 'weights/weight.bin'), { program, weights } = EDGE_NETWORKS[name], ours = (one: string): Buffer => readFileSync(join(EDGE_SOURCES, one));
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(join(data, 'model.mlmodel'), gunzipSync(ours(`${name}.mlmodel.gz`), { maxOutputLength: program.byteLength }));
-  const to = openSync(path, 'wx');
-  let written = 0;
-  try {
-    writeWeights(file, ours(`${name}.weights.txt`).toString('utf8'), (piece) => {
-      written += piece.length;
-      if (written > weights.byteLength) throw new Error(`The network for the ${name} came out too large.`);
-      writeSync(to, piece);
-    });
-  } finally { closeSync(to); }
+  if (typeof file === 'string') copyFileSync(file, path, constants.COPYFILE_FICLONE);
+  else {
+    const to = openSync(path, 'wx');
+    let written = 0;
+    try {
+      writeWeights(file, ours(`${name}.weights.txt`).toString('utf8'), (piece) => {
+        written += piece.length;
+        if (written > weights.byteLength) throw new Error(`The network for the ${name} came out too large.`);
+        writeSync(to, piece);
+      });
+    } finally { closeSync(to); }
+  }
   const [model, numbers] = [randomUUID().toUpperCase(), randomUUID().toUpperCase()], told = (one: string, description: string) => ({ author: 'com.apple.CoreML', description, name: one, path: `com.apple.CoreML/${one}` });
   writeFileSync(join(at, 'Manifest.json'), JSON.stringify({ fileFormatVersion: '1.0.0', itemInfoEntries: { [model]: told('model.mlmodel', 'CoreML Model Specification'), [numbers]: told('weights', 'CoreML Model Weights') }, rootModelIdentifier: model }));
 }
 
 /** Made ready for this Mac, the package is not needed any more. */
-function makeReady(folder: string, name: EdgeNetworkName, file: Uint8Array): void {
+function makeReady(folder: string, name: EdgeNetworkName, file: Uint8Array | string): void {
   const made = join(folder, `${name}.mlpackage`);
   writePackage(made, name, file);
   const { status, stderr } = spawnSync(helperIn(folder), ['compile', made, readyIn(folder, name)], { encoding: 'utf8', timeout: 300_000 });
@@ -102,16 +99,20 @@ export async function bringEdgeNetworks(bringing: Bringing): Promise<boolean> {
   const { build = buildHelper, from, isAgreed, lacks = lacksHere, say } = bringing, folder = edgeFolder(), part = `${folder}.${process.pid.toString()}.part`, why = lacks();
   if (why !== null) { say(why); return false; }
   if (areEdgeNetworksSound(folder)) { say(`The networks of the fine edge are on this Mac: ${folder}`); await tryOut(folder, say); return true; }
-  const fetched = inAll((name) => EDGE_NETWORKS[name].file.byteLength), kept = inAll((name) => EDGE_NETWORKS[name].weights.byteLength), host = new URL(EDGE_NETWORKS.outline.file.url).hostname;
-  if (from === null && !await isAgreed(`The two networks of the fine edge are fetched once from ${host} (${fetched}) and take ${kept} on this Mac. Nothing about a photo is sent. Whose they are, and what they may be used for, stands in desktop/native/edgeNetworks/NOTICE.txt. Fetch them?`)) { say('Nothing was fetched.'); return false; }
+  // Numbers that are whole are kept: then only the helper or a program was harmed, and that is made anew here.
+  const lost = EDGE_NETWORK_NAMES.filter((name) => !areWeightsSound(folder, name));
+  const fetched = inAll(lost, (name) => EDGE_NETWORKS[name].file.byteLength), kept = inAll(EDGE_NETWORK_NAMES, (name) => EDGE_NETWORKS[name].weights.byteLength), host = new URL(EDGE_NETWORKS.outline.file.url).hostname, what = lost.length === 1 ? 'One of the two networks of the fine edge is' : 'The two networks of the fine edge are';
+  if (!lost.length) say('A part of the networks was harmed. It is made anew from what is here, and nothing is fetched.');
+  else if (from === null && !await isAgreed(`${what} fetched once from ${host} (${fetched}), and both take ${kept} on this Mac. Nothing about a photo is sent. Whose they are, and what they may be used for, stands in desktop/native/edgeNetworks/NOTICE.txt. Shall it go on?`)) { say('Nothing was fetched.'); return false; }
   clearBroken(folder);
   rmSync(part, { recursive: true, force: true });
   try {
     // The helper first: where it cannot be built, nothing has to be fetched.
     const unbuilt = build(helperIn(part));
     if (unbuilt !== null) { say(unbuilt); return false; }
-    for (const name of EDGE_NETWORK_NAMES) makeReady(part, name, await makersFile(name, bringing));
-    if (!areEdgeNetworksSound(part)) throw new Error('What was made of the files is not what it should be, so nothing was kept.');
+    for (const name of EDGE_NETWORK_NAMES) makeReady(part, name, lost.includes(name) ? await makersFile(name, bringing) : weightsIn(folder, name));
+    if (!EDGE_NETWORK_NAMES.every((name) => areWeightsSound(part, name))) throw new Error('What was made of the files is not what it should be, so nothing was kept.');
+    writeRecord(part);
     await tryOut(part, say);
     rmSync(folder, { recursive: true, force: true });
     renameSync(part, folder);

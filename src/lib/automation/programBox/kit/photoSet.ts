@@ -19,6 +19,10 @@ import { apart } from './tones';
 
 /** So many of those in which a thing was found have to lie within what a person sees side by side: only then does one that lies further stand out, and only then have they a size in common. */
 const AGREE = 0.75;
+/** Steps of what a person just sees, from which one is called odd: at one step itself a mere hair would part the good from the odd. */
+const CLEARLY = 2;
+/** Of the width of its picture. A handle at one side moves the middle of a mug by up to a tenth, and the mug stands where the others stand. */
+const BESIDE = 0.12;
 /** Fewer have no odd one. */
 const FEWEST = 4;
 /** Nearer than this, as the kit tells colors apart (tones.ts), two grounds are one. */
@@ -84,7 +88,7 @@ export function factsOfGist(gist: GistOfPhoto, rim: readonly number[], counted: 
 /** What askSet/measure.ts says of some photos, in their order. */
 export interface SetSteps {
   /** `usualOf` of those in which a thing was found; null where there is none. */
-  readonly usual: { readonly size: number; readonly foot: number; readonly center: number; readonly middle: number; readonly ground: readonly number[]; readonly shadow: number } | null;
+  readonly usual: { readonly size: number; readonly foot: number; readonly center: number; readonly middle: number; readonly ground: readonly number[]; readonly shadow: number; readonly line?: 'foot' | 'center' } | null;
   /** Null where nothing was found. `off`: of `offIn`, in steps that a person sees, over 1 it stands out. `words`: of `standsOut`, by its trait. */
   readonly each: readonly ({ readonly off: Readonly<Record<string, number>>; readonly isOddSize: boolean; readonly words: Readonly<Record<string, string>> } | null)[];
 }
@@ -216,21 +220,25 @@ const factsSeen = (what: unknown): readonly SeenFact[] => {
   return [what as SeenFact];
 };
 /**
- * Those that stand out: off by more than a person sees side by side, where three in four of the others are not. So a set that is tight has no odd
+ * Those that stand out: off by twice what a person just sees side by side, where three in four are not off at all: one that is a hair further than they are is no odd one. So a set that is tight has no odd
  * one by rounding, and a loose one, pens and jugs, has no odd size. The size itself is judged by the app (`isOddSize`).
  */
 export function oddOf(rows: readonly PhotoFacts[], steps: SetSteps, what?: SeenFact, counted: CountedAs = 3): (NamedWhy & { readonly n: number })[] {
   const facts = factsSeen(what), { usual } = stepsFor(rows, steps), found = steps.each.flatMap((one, n) => (one ? [{ ...one, n }] : []));
   if (!usual || found.length < FEWEST) return [];
-  const isAgreed = (trait: string): boolean => found.filter(({ off }) => off[trait]! <= 1).length >= found.length * AGREE;
+  // Where other things are around it no shadow was read, and such a photo agrees with none.
+  const tells = (trait: string, n: number): boolean => !((trait === 'shadow' || trait === 'side') && rows[n]!.kind === 'scene');
+  const isAgreed = (trait: string): boolean => { const telling = found.filter(({ n }) => tells(trait, n)); return telling.length >= FEWEST && telling.filter(({ off }) => off[trait]! <= 1).length >= telling.length * AGREE; };
   const numbers = (fact: SeenFact, trait: string, row: PhotoFacts): string => {
-    const at = sharesOf(row, counted), [own, of] = fact === 'fills' ? [`it fills ${told(row.fills!)} of its picture`, told(usual.size)] : fact === 'foot' ? [`its foot at ${told(row.foot!)} of the height`, told(usual.foot)]
+    const at = sharesOf(row, counted), [own, of] = fact === 'fills' ? [`it fills ${told(row.fills!)} of its picture`, told(usual.size)] : fact === 'foot' ? (usual.line === 'center' && at ? [`at ${told((at.top + at.bottom) / 2)} of the height`, told(usual.center)] : [`its foot at ${told(row.foot!)} of the height`, told(usual.foot)])
       : fact === 'box' && at ? [`its middle at ${told((at.left + at.right) / 2)} of the width`, told(usual.middle)] : fact === 'ground' && row.ground !== null ? [row.ground, colorText(usual.ground)] : trait === 'shadow' && row.shadow !== null ? [told(row.shadow), told(usual.shadow)] : ['', ''];
     return own ? ` (${own}, and ${of} is usual)` : '';
   };
+  const isHardlyBeside = (row: PhotoFacts): boolean => { const at = sharesOf(row, counted); return at !== null && Math.abs((at.left + at.right) / 2 - usual.middle) < BESIDE; };
   return found.flatMap(({ isOddSize, n, off, words }) => {
-    const row = rows[n]!, parts = facts.flatMap((fact) => traitsOf(fact).flatMap((trait) => ((trait === 'size' ? isOddSize : isAgreed(trait) && off[trait]! > 1) ? [`${words[trait] ?? `another ${fact} than the others`}${numbers(fact, trait, row)}`] : [])));
-    return parts.length ? [{ n, name: row.name, why: `“${row.name}” stands out: ${parts.join('; ')}.` }] : [];
+    const row = rows[n]!, parts = facts.flatMap((fact) => traitsOf(fact).flatMap((trait) => ((trait === 'size' ? isOddSize : isAgreed(trait) && tells(trait, n) && off[trait]! >= CLEARLY && !(trait === 'middle' && isHardlyBeside(row))) ? [`${words[trait] ?? `another ${fact} than the others`}${numbers(fact, trait, row)}`] : [])));
+    // By itself the side of the shadow is only where the lamp stood: no fault, unless somebody asks for the shadows.
+    return parts.length && (what !== undefined || parts.some((part) => part !== words.side)) ? [{ n, name: row.name, why: `“${row.name}” stands out: ${parts.join('; ')}.` }] : [];
   });
 }
 
