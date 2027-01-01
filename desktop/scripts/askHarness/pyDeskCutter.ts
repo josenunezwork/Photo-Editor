@@ -19,7 +19,7 @@ import { freeMemory } from './freeMemory';
 import { keptMasks } from './keptMasks';
 import { restModels } from './largeModels';
 import { settledPieces, shared, type Settled } from './pyDeskPieces';
-import { isStrongCutterHere } from './strongCutterFiles';
+import { canBringStrongCutter, isStrongCutterHere } from './strongCutterFiles';
 
 /** So many bytes have to be free for SAM where nobody named a thing. */
 const ROOM_FOR_SAM = 12 * 2 ** 30;
@@ -95,7 +95,7 @@ export function deskCutter(masks: string, sam: SamFinder | null): DeskCutter {
   };
   const done = ({ cover, cut, doubt, isAlone, isRefused, isSure, isUsual }: One, more: readonly string[] = []): DeskCut => {
     const isSmaller = isBroken && isUsual;
-    return { cover, made: cut, doubt: [isSmaller ? SMALLER : '', isAlone ? ALONE : '', doubt, ...more, !isSure && !isBroken && !isStrongCutterHere() ? BETTER : ''].filter(Boolean).join(' '), isRefused, isSure: isSure && !isSmaller && !isAlone, isPassing: isBroken || isAlone };
+    return { cover, made: cut, doubt: [isSmaller ? SMALLER : '', isAlone ? ALONE : '', doubt, ...more, !isSure && !isBroken && canBringStrongCutter && !isStrongCutterHere() ? BETTER : ''].filter(Boolean).join(' '), isRefused, isSure: isSure && !isSmaller && !isAlone, isPassing: isBroken || isAlone };
   };
   const only = (one: One | null): One => { if (!one) throw new ToldFailure('The cut-out model is not on this Mac.'); return one; };
   /** What our own page holds counts as free: it goes before SAM comes. */
