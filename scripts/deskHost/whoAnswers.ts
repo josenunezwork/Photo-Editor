@@ -16,8 +16,8 @@ import { QUESTIONS_A_WISH } from '../../desktop/scripts/pydesk/deskLimits';
 import type { ModelAnswer, SentQuestion } from './hostWire';
 import { TOO_MANY_QUESTIONS } from './questionCount';
 
-/** No answer, in words for the person. `usd`: what it may have cost all the same, where that is known. */
-export class NoDeskAnswer extends Error { constructor(says: string, readonly usd = 0) { super(says); this.name = 'NoDeskAnswer'; } }
+/** No answer, in words for the person. `usd`: what it may have cost all the same, where that is known. `isAtCap`: it did not go, for with it the wish could have cost more than its most. */
+export class NoDeskAnswer extends Error { constructor(says: string, readonly usd = 0, readonly isAtCap = false) { super(says); this.name = 'NoDeskAnswer'; } }
 
 export interface AskedOf<Model extends string = string> { readonly model: Model; readonly effort: 'low' | 'medium' }
 const LOOK_EFFORT = 'low', /** It writes whole programs. */ WRITER_EFFORT = 'medium';
@@ -77,7 +77,7 @@ export async function answerByKey({ step, to }: Pick<SentQuestion, 'step' | 'to'
   if (!isKeyModel(model)) throw new NoDeskAnswer(KEY_TROUBLE_COPY.failed);
   const said = await ask({ model, effort: effortFor(to) });
   if ('text' in said) return { text: said.text, usd: said.usd, by: 'large' };
-  throw new NoDeskAnswer([KEY_TROUBLE_COPY[said.why], ...(said.usd > 0 ? [COPY.upTo(said.usd)] : [])].join(' '), said.usd);
+  throw new NoDeskAnswer([KEY_TROUBLE_COPY[said.why], ...(said.usd > 0 ? [COPY.upTo(said.usd)] : [])].join(' '), said.usd, said.why === 'limit');
 }
 
 export { OTHER_SIGN_IN, OTHER_SIGN_IN_LATER };

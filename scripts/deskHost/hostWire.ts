@@ -34,7 +34,7 @@ export type FromHost =
   | { readonly is: 'hush'; readonly n: number };
 export type ToHost =
   | { readonly is: 'call'; readonly n: number; readonly call: DeskCall; readonly given: unknown }
-  | { readonly is: 'said'; readonly n: number; readonly answer: ModelAnswer | null; readonly why: string | null; /** Without an answer: what it may have cost all the same. */ readonly usd?: number }
+  | { readonly is: 'said'; readonly n: number; readonly answer: ModelAnswer | null; readonly why: string | null; /** Without an answer: what it may have cost all the same. */ readonly usd?: number; /** It did not go: the wish has come to its most. */ readonly isAtCap?: boolean }
   /** Everything is ended and the host goes. What was running is not over, unless it was stopped: it stands in `cutOff` the next time. */
   | { readonly is: 'end' };
 
@@ -53,7 +53,7 @@ export function askOverWire(post: (message: FromHost) => void): { readonly of: (
       return new Promise((done, fail) => {
         const leave = (): void => { waiting.delete(n); post({ is: 'hush', n }); fail(signal.reason as Error); };
         signal.addEventListener('abort', leave, { once: true });
-        waiting.set(n, ({ answer, usd = 0, why }) => { waiting.delete(n); signal.removeEventListener('abort', leave); if (answer) done(answer); else fail(Object.assign(new Error(why ?? 'No answer came.'), { usd })); });
+        waiting.set(n, ({ answer, isAtCap = false, usd = 0, why }) => { waiting.delete(n); signal.removeEventListener('abort', leave); if (answer) done(answer); else fail(Object.assign(new Error(why ?? 'No answer came.'), { usd, isAtCap })); });
         post({ is: 'ask', n, id, question: { ...question, said: sent } });
       });
     },
@@ -83,7 +83,7 @@ export function deskHostDoor(post: (message: ToHost) => void, { ask, onRow }: { 
   const answer = async (n: number, id: string, question: SentQuestion): Promise<void> => {
     const stop = new AbortController();
     asked.set(n, stop);
-    const said = await ask(id, question, stop.signal).then((one) => ({ answer: one, why: null }), (error: unknown) => ({ answer: null, why: error instanceof Error ? error.message : String(error), usd: (error as { readonly usd?: number } | null)?.usd ?? 0 }));
+    const said = await ask(id, question, stop.signal).then((one) => ({ answer: one, why: null }), (error: unknown) => ({ answer: null, why: error instanceof Error ? error.message : String(error), usd: (error as { readonly usd?: number } | null)?.usd ?? 0, ...((error as { readonly isAtCap?: boolean } | null)?.isAtCap ? { isAtCap: true } : {}) }));
     if (asked.delete(n) && !isLost) post({ is: 'said', n, ...said });
   };
   return {

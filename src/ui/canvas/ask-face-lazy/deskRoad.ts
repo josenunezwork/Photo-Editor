@@ -124,7 +124,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo }:
     const { end, files } = row, note = plain(row.note, SAID);
     asks = null;
     if (end === 'refused' && isOtherSignIn(row.note)) { anew(row.note); return; }
-    if (end === 'refused') { send({ kind: 'done', how: 'gave up', words: [COPY.nothingMade, ...(note === '' ? [] : [`${COPY.reason(note)}.`]), ...(answers > 0 && way !== 'key' ? paid() : [])].join(' ') }); return; }
+    if (end === 'refused') { send({ kind: 'done', how: 'gave up', words: [COPY.nothingMade, ...(limit === '' ? [] : [`${limit}.`]), ...(note === '' ? [] : [`${COPY.reason(note)}.`]), ...(answers > 0 && way !== 'key' ? paid() : [])].join(' ') }); return; }
     const ofStanding = doubts.filter((one, at) => (one.try === null || one.try === standing) && doubts.findIndex(({ by, why }) => by === one.by && why === one.why) === at);
     send({
       kind: 'did', keeps: [], lines: [...(beginning === '' ? [] : [beginning]), ...(files.length === 0 ? [COPY.nothingMade] : limit === '' ? [] : [COPY.best(limit)]), ...(note === '' ? [] : [`${COPY.note(note)}.`]), ...(files.length === 0 ? [] : [madeByWords(row)]), ...(way === 'plan' && answers > 0 ? [pays === 'plan' ? COPY.byPlan(answers) : cost()] : [])],

@@ -16,7 +16,14 @@ it('says at the thirtieth question that it takes long, and asks nobody past the 
   expect([asked, told]).toMatchObject([40, [{ is: 'step', does: 'long' }, { is: 'limit', limit: 'questions', value: 40 }]]);
 });
 
-it('counts a wish over the sign-in, whoever pays for that, and not one with an amount', () => {
-  const ask = (): Promise<never> => Promise.reject(new Error('Never.')), isCounted = (job: DeskJob): boolean => askOf(job, ask, () => undefined) !== ask;
-  expect([isCounted({ ...WISH, pays: 'billed' }), isCounted({ ...WISH, way: 'key', pays: 'key', mostUsd: 0.5 }), isCounted({ is: 'program', id: 'a', program: 'x', photos: ['a.jpg'] })]).toEqual([true, false, false]);
+it('counts a wish over the sign-in, whoever pays for that; one with an amount ends by that, and it is told once', async () => {
+  const ends = async (job: DeskJob, isAtCap: boolean): Promise<Told[]> => {
+    const told: Told[] = [], ask = askOf(job, () => Promise.reject(Object.assign(new Error('No.'), { isAtCap })), (row) => { told.push(row); });
+    for (let n = 0; n < 42; n += 1) await expect(ask(question, never)).rejects.toThrow();
+    return told;
+  };
+  const KEYED = { ...WISH, way: 'key', pays: 'key', mostUsd: 1 } as const, program: DeskJob = { is: 'program', id: 'a', program: 'x', photos: ['a.jpg'] };
+  expect((await ends({ ...WISH, pays: 'billed' }, false)).map((row) => 'limit' in row && row.limit)).toEqual([false, 'questions']);
+  expect(await ends(KEYED, true)).toEqual([{ is: 'limit', limit: 'usd', value: 1, says: 'This wish has come to the most that it may cost on your API key, which is $1' }]);
+  expect([await ends(KEYED, false), await ends(program, false)]).toEqual([[], []]);
 });

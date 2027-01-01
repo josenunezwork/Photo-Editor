@@ -131,6 +131,19 @@ it('after thirty questions every line says that it takes long; past forty the be
   await until(() => { expect(now.did).toContain('Claude was asked 40 times for this, which is the most for one wish, so this is the best result so far.'); });
 });
 
+it('a wish that came to its most money hands over the best result so far, or says why there is none', async () => {
+  desk.by = 'claude-key';
+  const limit: Loose = { is: 'limit', limit: 'usd', value: 1, says: 'This wish has come to the most that it may cost on your API key, which is $1' };
+  await begin();
+  tell(made(1, 'made'), limit, ENDED);
+  await until(() => { expect(now.did).toContain('This wish has come to the most that it may cost on your API key, which is $1, so this is the best result so far.'); });
+  run.drop();
+  desk.calls = [];
+  await begin();
+  tell(limit, { ...ENDED, end: 'refused', files: [], note: 'No program came' });
+  await until(() => { expect(now.live.line).toContain('Nothing was made. This wish has come to the most that it may cost on your API key, which is $1.'); });
+});
+
 it.each([{ is: 'stopped', by: 'trouble', why: `${OTHER_SIGN_IN}.` }, { ...ENDED, end: 'refused', files: [], note: `${OTHER_SIGN_IN}.` }] as const)('where another sign-in pays than the card said, the card stands there anew: %#', async (row) => {
   const anew: string[] = [], road = deskRoad(handOver);
   await road.sends(null, signal());
