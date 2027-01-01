@@ -74,7 +74,7 @@ const tool = (call: number, says: string, went: string): Loose => ({ is: 'tool',
 const doubt = (by: string, why: string, more: object = {}): Loose => ({ is: 'doubt', by, why, try: 1, picture: 0, place: null, stage: null, weight: 1, ...more });
 const made = (go: number, went: string): Loose => ({ is: 'try', try: go, went, files: [FILE], note: '', why: null });
 const STARTED: Loose = { is: 'started', version: 1, job: 'a', does: 'wish', wish: 'A white ground', photos: 1 };
-const ENDED: Loose = { is: 'ended', end: 'in doubt', engine: 'python', model: 'claude-opus-5-6', tools: ['cut', 'shadow'], files: [FILE], note: 'White ground <b>and</b> a soft shadow', stages: 2, redos: 1, answers: 3, usd: 0, seconds: 60 };
+const ENDED: Loose = { is: 'ended', end: 'in doubt', engine: 'python', model: 'claude-opus-5-6', tools: ['cut', 'edge', 'shadow'], files: [FILE], note: 'White ground <b>and</b> a soft shadow', stages: 2, redos: 1, answers: 3, usd: 0, seconds: 60 };
 const QUESTION: Loose = { is: 'question', question: 1, by: 'program', asks: 'Which “side”?\u202e', choices: ['left', 'right'], answer: null, answeredBy: null };
 
 beforeEach(() => { Object.assign(desk, { calls: [], letGo: [], free: 1e12, stops: 'ends', starts: true, given: [], isRaw: true, isDown: false, lacks: null, by: 'claude', paidBy: 'plan' }); desk.jobs.clear(); desk.hears.clear(); now = NOTHING_ASKED; lines = []; useProgramBoxWindow.setState({ open: false, isAlive: false, older: false, wish: '', begun: null }); });

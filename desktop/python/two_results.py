@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 import cg
-from cg import link
+from cg import fine_edge, link
 from found_again import Photo, found_in
 
 LAYERED, FLAT = ('.psd', '.psb'), ('.png', '.jpg', '.jpeg', '.webp', '.tif', '.tiff')
@@ -52,7 +52,8 @@ def _photo(name):
     if (there < 128).mean() > 0.02:
         return Photo(name, rgb, None, there.astype(np.float32) / 255)
     try:
-        cut = cg.cutout(img)
+        with fine_edge.without():
+            cut = cg.cutout(img)
     except (cg.NothingFound, RuntimeError):
         return Photo(name, rgb)
     return Photo(name, rgb, cut.mask, cut.mask) if cut.sure else Photo(name, rgb)

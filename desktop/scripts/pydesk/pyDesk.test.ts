@@ -308,7 +308,8 @@ print([type(cut).__name__, cut[0, 0].tolist(), cut.box, cut.mask.dtype.name, flo
   });
 
   it('answers a call out of the store only for the same pixels, tool and values', async () => {
-    const one = await desk(), kept = async (code: string): Promise<boolean[]> => (await one.run(code)).calls.map(({ isKept }) => isKept);
+    // Each cut-out is asked about its edge besides.
+    const one = await desk(), kept = async (code: string): Promise<boolean[]> => (await one.run(code)).calls.filter(({ tool }) => tool !== 'edge').map(({ isKept }) => isKept);
     expect(await kept(`${PICTURE}\ncg.cutout(img); cg.cutout(img.copy()); cg.cutout(img, box=(0, 0, 9, 9)); cg.find(img)`)).toEqual([false, true, false, false]);
     expect(await kept('img[0, 0, 0] = 1\ncg.cutout(img)')).toEqual([false]);
   });

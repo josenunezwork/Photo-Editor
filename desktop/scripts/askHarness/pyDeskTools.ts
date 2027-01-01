@@ -10,8 +10,9 @@ import { findKeepable } from '../ask/askKeepable';
 import { ToldFailure, type DeskAnswer, type DeskTools, type Place } from '../pydesk/deskToolsPort';
 import { openBox } from './boxPort';
 import { deskBoxes } from './pyDeskBoxes';
-import { deskCutter } from './pyDeskCutter';
+import { deskCutter, type DeskCut } from './pyDeskCutter';
 import { DRAWING_TOOLS } from './pyDeskDrawings';
+import { edgeTool } from './pyDeskEdge';
 import { layeredTools } from './pyDeskLayered';
 import { lettersInBox } from './pyDeskLetters';
 import { shared } from './pyDeskPieces';
@@ -54,7 +55,7 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null, o
   };
   return {
     name: [deskToolsName(), ...(sam ? ['SAM 3.1'] : [])].join(', '),
-    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds), ...DRAWING_TOOLS },
+    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds), ...DRAWING_TOOLS, edge: rounds.of(edgeTool()) },
     close: () => { cutter.close(); letters.close(); rounds.close(); boxes.close(); sets.close(); byWords?.close(); },
     find: async (photo, { words }, signal) => {
       if (words !== null) {
@@ -93,8 +94,8 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null, o
       const cut = await cutter.cut(photo, { box: asked, thing: place && words, isNamed: words !== null }, signal);
       const isOther = place !== null && shared(cut.cover, place).same < SAME, mask = isOther ? place! : cut.cover, at = boxOf(mask, photo.width, HALF), lacks = onlySmallerCutter();
       if (!at) return { value: { box: null, sure: false, why: 'Nothing that stands out was found there.', lacks }, masks: [] };
-      const why = [doubted, isOther ? 'Its edge is only as fine as the finder by words draws it.' : cut.doubt, cut.isRefused && !cut.doubt && !isOther ? 'No clean cut was found.' : ''].filter(Boolean).join(' ');
-      return { value: { box: placeOf(at), sure: cut.isSure && !isOther && !doubted, why, lacks }, masks: [mask], isPassing: cut.isPassing };
+      const said = ({ doubt, isSure }: Pick<DeskCut, 'doubt' | 'isSure'>, edge: string): { readonly sure: boolean; readonly why: string } => ({ sure: isOther ? !edge && !doubted : isSure && !doubted, why: [doubted, isOther ? edge : doubt, cut.isRefused && !doubt && !isOther ? 'No clean cut was found.' : ''].filter(Boolean).join(' ') });
+      return { value: { box: placeOf(at), ...said(cut, 'Its edge is only as fine as the finder by words draws it.'), anew: { redrawn: said(cut.anew.redrawn, ''), seenAlike: said(cut.anew.seenAlike, ''), isSettled: cut.anew.isSettled && !isOther }, lacks }, masks: [mask], isPassing: cut.isPassing };
     },
   };
 }

@@ -77,9 +77,21 @@ class Seeing:
         return cv2.copyMakeBorder(self.fine, 0, 1024 - high, 0, 1024 - wide, cv2.BORDER_REFLECT_101)
 
 
-def asked(photo, mask, outline, strands=None):
+def looked(photo, mask, outline, strands=None, own=False, is_settled=False):
     seeing = Seeing(mask, outline, strands)
-    return finer_edge.finer(photo, mask, seeing.outline, seeing.strands)
+    return finer_edge.finer(photo, mask, seeing.outline, seeing.strands, own, is_settled)
+
+
+def asked(*given, **named):
+    """The mask that comes back, and the band."""
+    made = looked(*given, **named)
+    return None if made is None else made[:2]
+
+
+def furry():
+    """A ball with hair all around it."""
+    dice = np.random.default_rng(7)
+    return drawn(ball(400, 300, 150), *[bar(int(400 + 148 * np.cos(turn)), int(300 + 148 * np.sin(turn)), int(400 + far * np.cos(turn + 0.1)), int(300 + far * np.sin(turn + 0.1)), 1) for turn, far in zip(dice.uniform(0, 6.28, 240), dice.uniform(155, 172, 240))])
 
 
 class FinerEdge(unittest.TestCase):
@@ -104,11 +116,48 @@ class FinerEdge(unittest.TestCase):
         np.testing.assert_array_equal(made[~band], mask[~band])
 
     def test_hairs_that_the_mask_lacks_are_found_and_the_edge_comes_nearer_to_the_truth(self):
-        dice = np.random.default_rng(7)
-        hairs = [bar(int(400 + 148 * np.cos(turn)), int(300 + 148 * np.sin(turn)), int(400 + far * np.cos(turn + 0.1)), int(300 + far * np.sin(turn + 0.1)), 1) for turn, far in zip(dice.uniform(0, 6.28, 240), dice.uniform(155, 172, 240))]
-        true, mask = drawn(ball(400, 300, 150), *hairs), whole(blurred(drawn(ball(400, 300, 153)), 3))
+        true, mask = furry(), whole(blurred(drawn(ball(400, 300, 153)), 3))
         made, _ = asked(photo_of(true), mask, blurred(true, 1.5), true)
         self.assertLess(off(made, true), 0.35 * off(mask, true))
+
+    def test_a_mask_that_a_program_drew_stays_as_it_was_meant_and_a_rough_line_gets_its_edge(self):
+        true, down = drawn(ball(400, 300, 150)), np.arange(HIGH)[:, None]
+        for name, meant, most in (
+                ('a card with its ground', drawn(lambda big: cv2.rectangle(big, (996, 596), (2204, 1804), 255, -1)), 0), ('half of it', true * (down < 300), 0), ('a window in it', drawn(ball(400, 340, 105)), 0),
+                ('a rim around it', drawn(ball(400, 300, 156)), 0), ('a feather', blurred(true, 6), 0), ('a fade', true * np.clip((450 - down) / 30, 0, 1), 60)):
+            with self.subTest(name):
+                mask = whole(meant)
+                made = asked(photo_of(true), mask, true, own=True)
+                self.assertLessEqual(off(mask if made is None else made[0], mask / 255), most)
+        for name, true, beyond in (('hair', furry(), 2), ('a plain edge', true, 1)):
+            with self.subTest(name):
+                mask = whole(drawn(ball(400, 300, 150 + beyond)))
+                self.assertLess(off(asked(photo_of(true), mask, blurred(true, 0.8), true, own=True)[0], true), 0.35 * off(mask, true))
+
+    def test_a_fringe_that_came_with_the_mask_of_a_program_is_not_drawn_anew(self):
+        big, hairs = drawn(ball(400, 300, 230)), drawn(*[bar(int(400 + 148 * np.cos(turn)), int(300 + 148 * np.sin(turn)), int(400 + 172 * np.cos(turn)), int(300 + 172 * np.sin(turn)), 1) for turn in np.arange(0, 6.28, 0.12)])
+        for name, true, meant in (('a soft edge', big, blurred(big, 1.5)), ('a few hairs, where the photo has many', furry(), np.maximum(drawn(ball(400, 300, 150)), 0.5 * hairs))):
+            with self.subTest(name):
+                mask = whole(meant)
+                self.assertLess(off(asked(photo_of(true), mask, true, own=True)[0], mask / 255), 40)
+                # Of a mask that the app found, the networks' edge is taken.
+                self.assertGreater(off(asked(photo_of(true), mask, true)[0], mask / 255), 250)
+
+    def test_the_photo_has_to_speak_more_plainly_against_the_mask_of_a_program(self):
+        true, noise = drawn(ball(400, 300, 230)), np.random.default_rng(11).normal(0, 1, (HIGH, WIDE, 3))
+        beside, soft = whole(drawn(ball(400, 300, 231))), whole(blurred(true, 0.9))
+        for name, mask, much, own, changes in (('beside', beside, 8, True, True), ('beside', beside, 20, True, False), ('beside', beside, 20, False, True), ('soft', soft, 20, True, False), ('soft', soft, 20, False, True)):
+            with self.subTest(name, noise=much, own=own):
+                made, _ = asked(np.clip(photo_of(true) + much * noise, 0, 255).astype(np.uint8), mask, true, own=own)
+                self.assertLess(off(made, true if changes else mask / 255), 0.1 * off(mask, true))
+
+    def test_nothing_thick_goes_out_of_the_mask_of_a_program_for_its_colors(self):
+        true, white = drawn(ball(400, 300, 150)), drawn(ball(400, 300, 30))
+        for name, seen, meant, photo, at in (('a corner', true, drawn(ball(400, 300, 150), bar(400, 300, 562, 300, 40)), photo_of(true), np.s_[295:306, 553:560]),
+                                             ('a white field', true * (1 - white), true, with_spot(photo_of(true, (30, 30, 34), WHITE), white, WHITE), np.s_[290:311, 390:411])):
+            with self.subTest(name):
+                self.assertGreater(asked(photo, whole(meant), seen, own=True)[0][at].min(), 250)
+                self.assertLess(asked(photo, whole(meant), seen)[0][at].max(), 30)
 
     def test_a_part_that_the_networks_miss_stays(self):
         # An arm, and a thread of a fringe: on a ground unlike them, white on white and dark on dark. And a button that lies apart.
@@ -241,6 +290,85 @@ class FinerEdge(unittest.TestCase):
         made, _ = asked(photo_of(filled), whole(filled), true)
         np.testing.assert_array_equal(made[270:330, 370:430], 255)
 
+    def test_nothing_is_opened_in_the_midst_of_a_thing_whose_openings_are_settled(self):
+        # White fields of a black thing on white paper: a key beside the rim, a dial, the same dial beside an opening that is one, and dots too small to be a piece.
+        body, black = ball(400, 300, 180), (30, 30, 34)
+        dots = [ball(x, y, 2) for x in range(330, 480, 20) for y in range(230, 380, 20)]
+        for name, fields, more in (('a key', [ball(400, 450, 22)], []), ('a dial', [ball(400, 300, 60)], []), ('beside an opening', [ball(360, 300, 40)], [ball(460, 300, 30, 0)]), ('small dots', dots, [])):
+            with self.subTest(name):
+                true, white = drawn(body, *more), drawn(*fields)
+                photo, seen = with_spot(photo_of(true, black, WHITE), white, WHITE), true * (1 - white)
+                made, _ = asked(photo, whole(true), seen, is_settled=True)
+                self.assertGreater(made[white > 0.99].min(), 250)
+                self.assertLess(off(made, true), 60)
+                # Where nobody asked about its openings the networks have their way.
+                self.assertLess(asked(photo, whole(true), seen)[0][white > 0.99].max(), 60)
+        # Ground that the mask took along at the rim goes all the same.
+        body, wedge = ball(300, 300, 130), bar(300, 300, 470, 300, 90)
+        made, _ = asked(photo_of(drawn(body)), whole(drawn(body, wedge)), drawn(body), is_settled=True)
+        self.assertLess(made[275:325, 440:500].max(), 5)
+        # So does a faint rest of cover in an opening that the mask has itself.
+        true, rest = drawn(ball(400, 300, 180), ball(400, 300, 90, 0)), drawn(ball(400, 300, 90)) * (np.arange(WIDE) < 360)
+        made, _ = asked(photo_of(true), whole(np.maximum(true, 0.4 * rest)), true, is_settled=True)
+        self.assertLess(made[(rest > 0.99) & (true < 0.01)].max(), 5)
+
+    def test_a_rim_in_the_things_own_colors_stays_where_the_networks_tear_it_away_with_the_pale_inside(self):
+        # On white paper: a black plate with a white middle, a red tin with a white inside, a blue frame round a white sheet. The network sees the lower part of each as ground, with the white.
+        for name, body, white, color in (('a plate', ball(400, 300, 180), ball(400, 300, 90), (30, 30, 34)), ('a tin', ball(400, 320, 170), ball(400, 290, 100), (180, 30, 40)),
+                                         ('a frame', bar(300, 300, 500, 300, 260), bar(340, 300, 460, 300, 120), (40, 60, 150))):
+            true, inside = drawn(body), drawn(white)
+            photo, seen = with_spot(photo_of(true, color, WHITE), inside, WHITE), true * (1 - inside) * (1 - drawn(bar(400, 300, 400, 500, 110)))
+            for is_settled in (True, False):
+                with self.subTest(name, is_settled=is_settled):
+                    made, _ = asked(photo, whole(true), seen, is_settled=is_settled)
+                    self.assertGreater(made[(true > 0.99) & (cv2.dilate(inside, np.ones((9, 9), np.uint8)) < 0.01)].min(), 250)
+                    # Whether the white is open is for whoever settled it.
+                    self.assertEqual(made[inside > 0.99].min() > 250, is_settled)
+
+    def test_between_hairs_it_is_the_rim_still_however_far_in(self):
+        # Hairs with others across them close in gaps beside the body, and the mask has them all as one piece.
+        rings = [lambda big, r=r: cv2.circle(big, (1600, 1200), r * 4, 255, 8) for r in (150, 170)]
+        for name, many in (('wide gaps', 48), ('gaps too narrow to be a piece', 192)):
+            with self.subTest(name):
+                hairs = [bar(400, 300, 400 + round(170 * np.cos(a)), 300 + round(170 * np.sin(a)), 2) for a in np.arange(many) * 2 * np.pi / many]
+                true = drawn(ball(400, 300, 130), *hairs, *rings)
+                made, _ = asked(photo_of(true), whole(drawn(ball(400, 300, 171))), true, is_settled=True)
+                self.assertLess(made[(true < 0.01) & (drawn(ball(400, 300, 149)) > 0.99)].max(), 5)
+
+    def test_a_shadow_on_the_ground_is_no_part_of_the_thing_and_hair_as_faint_as_that_is(self):
+        foot = lambda big: cv2.ellipse(big, (1600, 1830), (560, 60), 0, 0, 360, 255, -1)
+        for name, true, shade in (('at its foot', drawn(ball(400, 300, 150)), drawn(foot)), ('in an opening', drawn(ball(400, 300, 180), ball(400, 300, 70, 0)), drawn(ball(385, 290, 70))),
+                                  ('along a frame', drawn(bar(150, 150, 650, 150, 50), bar(150, 450, 650, 450, 50), bar(170, 150, 170, 450, 50), bar(630, 150, 630, 450, 50)), drawn(bar(190, 190, 610, 190, 40)))):
+            with self.subTest(name):
+                faint = 0.12 * blurred(shade, 6) * (1 - true)
+                photo = np.rint(photo_of(true) * (1 - 2 * faint[..., None])).clip(0, 255).astype(np.uint8)
+                # The mask is a little too wide, so that the networks' edge is taken all along.
+                made, _ = asked(photo, whole(cv2.dilate(true, np.ones((7, 7), np.uint8))), np.maximum(true, faint))
+                there = (faint > 0.05) & (cv2.dilate(true, np.ones((9, 9), np.uint8)) < 0.01)
+                self.assertGreater(there.sum(), 400)
+                self.assertLess(made[there].mean(), 1)
+        body = drawn(ball(400, 300, 150))
+        true = np.maximum(body, 0.24 * furry())
+        made, _ = asked(photo_of(true, (250, 30, 20), (20, 60, 200)), whole(drawn(ball(400, 300, 153))), np.maximum(body, 0.24 * blurred(furry(), 1)), true)
+        hairs = (true > 0.2) & (cv2.dilate(body, np.ones((7, 7), np.uint8)) < 0.01)
+        self.assertGreater(made[hairs].mean(), 0.7 * 255 * true[hairs].mean())
+
+    def test_it_says_whether_the_network_that_looks_at_the_whole_thing_sees_the_same_one(self):
+        true, one_more, one_less = drawn(ball(400, 300, 150)), ball(400, 470, 9), ball(400, 200, 9, 0)
+        for name, mask, outline, is_same in (
+                ('the same', true, true, True), ('a line that is a little off', drawn(ball(400, 300, 152)), true, True), ('a hair more', true, drawn(ball(400, 300, 150), bar(400, 300, 400, 470, 1)), True),
+                ('a part that the mask has not', true, drawn(ball(400, 300, 150), one_more), False), ('a mark of the thing that it takes for a hole', true, drawn(ball(400, 300, 150), one_less), False),
+                # What counts is the finished mask.
+                ('ground in the mask that goes', drawn(ball(400, 300, 150), bar(400, 300, 590, 300, 60)), true, True)):
+            with self.subTest(name):
+                photo = photo_of(true)
+                self.assertIs(bool(looked(photo, whole(mask), outline)[2]), is_same)
+        # How far off it may be is a share of the thing, and a pixel at least.
+        for size, by, is_same in ((50, 1, True), (50, 2, False), (250, 2, True), (250, 4, False)):
+            with self.subTest(size=size, by=by):
+                body = drawn(ball(400, 300, size))
+                self.assertIs(bool(looked(photo_of(body), whole(body), drawn(ball(400, 300, size + by)))[2]), is_same)
+
     def test_a_small_part_that_the_mask_lost_is_found_and_another_thing_beside_it_is_not_taken_along(self):
         body = drawn(ball(300, 300, 110))
         for name, more, color, is_own in (('a foot', ball(300, 420, 16), RED, True), ('something blue', ball(300, 420, 16), (30, 60, 190), False), ('something large', ball(300, 470, 70), RED, False)):
@@ -267,7 +395,7 @@ class FinerEdge(unittest.TestCase):
             sizes.append((high, wide))
             return cv2.copyMakeBorder(cv2.resize(seeing.fine, (wide, high), interpolation=cv2.INTER_AREA), 0, 1024 - high, 0, 1024 - wide, cv2.BORDER_REFLECT_101)
         with mock.patch.object(finer_edge, 'MOST_PIXELS', 60_000):
-            made, band = finer_edge.finer(photo_of(true), mask, seeing.outline, strands)
+            made, band, _ = finer_edge.finer(photo_of(true), mask, seeing.outline, strands)
         self.assertEqual(len(sizes), 1)
         np.testing.assert_array_equal(made[~band], mask[~band])
         self.assertLess(off(made, true), 0.4 * off(mask, true))
