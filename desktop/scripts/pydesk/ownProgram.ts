@@ -196,7 +196,7 @@ async function measured(ask: OwnFolder & Pick<OwnProgram, 'signal'>, home: strin
         doubts.push(...signs.map((why) => ({ id: 'signs of work', file, why, at: null })));
         facts.push(...texts(said.facts).filter((fact) => !signs.some((why) => fact.endsWith(why))).map((fact) => `${file}: ${fact}`));
       }
-      broken.push(...[...texts(said.unread), ...texts(said.broken)].filter((one) => !broken.includes(one)));
+      broken.push(...texts(said.broken).filter((one) => !broken.includes(one)));
       for (const one of texts(said.checked)) checked.add(one);
       // The places of a layered file are those of the flat picture beside it.
       if (n < MOST_SHOWN) views.push(...texts(said.views).slice(0, LAYERED.test(file) && files.length > 1 ? 1 : undefined).flatMap((title, k) => (shown[k] ? [{ title: `${file}, ${title.replace(/^enlarged, /u, '').replace(/(?=: |$)/u, ` at ${shown[k].scale.toFixed(2)} times`)}`, path: shown[k].path }] : [])));

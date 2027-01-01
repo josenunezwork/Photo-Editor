@@ -285,13 +285,12 @@ def result(name, given_names, goals=(), results=1, wish='', is_turned=False):
     except Exception:
         _say({'isPicture': False, 'facts': [], 'views': [], 'findings': [], 'broken': []})
         return
-    photos, lost_photos, unread = {}, [], []
+    photos, lost_photos = {}, []
     for one in given_names:
         try:
             photos[one] = cg.open(one)
-        except Exception as error:
+        except Exception:
             lost_photos.append(one)
-            unread.append(f'{one} could not be opened, so nothing was held against it: {type(error).__name__}'[:300])
     height, width = img.shape[:2]
     source, is_new = _changed(img, photos)
     seen = Seen(img, photos, source, is_new, list(goals), results, wish, is_turned)
@@ -319,7 +318,7 @@ def result(name, given_names, goals=(), results=1, wish='', is_turned=False):
         views.append(f'enlarged, the place ({", ".join(map(str, at))})' + (f': {source} on the left, the finished one on the right' if source else ''))
     global _last
     _last = seen
-    _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken + lost, 'unread': unread, 'checked': asked, 'signs': [one['why'] for one in signs if one['id'] in DOUBTED]})
+    _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken + lost, 'checked': asked, 'signs': [one['why'] for one in signs if one['id'] in DOUBTED]})
 
 
 _last = None
