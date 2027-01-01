@@ -37,12 +37,12 @@ export function SheetOpened({ children, doubt, doubtAt, given, goes, made, name,
       {way}
       {doubt ? <div className="flex min-h-0 flex-1 gap-12 max-[1100px]:gap-6">
         <div className="flex min-w-0 flex-1">{large}</div>
-        <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-0.5 text-on-canvas-strong">
-          {closeUp ? <div className="grid w-full grid-cols-2 gap-4">{closeUp.map((load, at) => { const when = at === 0 ? COPY.before : COPY.now; return <figure className="flex min-w-0 flex-col gap-1.5" key={when}><div className="aspect-[7/5] max-h-[28vh] w-full overflow-hidden rounded-[4px] bg-inset"><SheetPicture className="!object-cover" edge={CLOSE} key={`${doubt.why} ${when}`} label={SHEET_COPY.close(when)} load={load} name={name} turn="asked" /></div><figcaption aria-hidden="true" className="text-[12px] leading-4 opacity-75">{SHEET_COPY.close(when)}</figcaption></figure>; })}</div> : null}
-          <div className="flex flex-col items-start gap-3 [&>[data-ask-sends]]:sticky [&>[data-ask-sends]]:bottom-0 [&>[data-ask-sends]]:w-full [&>[data-ask-sends]]:bg-canvas [&>[data-ask-sends]]:py-1">
-            <AskDoubt from={doubt.from} goes={goes} isFirst key={doubt.why} onFine={() => onAnswer(doubt, true)} onLeave={() => onAnswer(doubt, false)} onMend={() => onMend(doubt)} why={doubt.why} />
-          </div>
-          <div className="mt-auto">{children}</div>
+        {/* Only the words and the close views scroll, and the small ones give way first: the answers stay in sight with their line over them, however short the window is. */}
+        <div className="flex min-w-0 flex-1 flex-col gap-3 overflow-hidden p-0.5 text-on-canvas-strong">
+          <AskDoubt from={doubt.from} goes={goes} isFirst key={doubt.why} onFine={() => onAnswer(doubt, true)} onLeave={() => onAnswer(doubt, false)} onMend={() => onMend(doubt)} why={doubt.why}>
+            {closeUp ? <div className="order-first grid w-full shrink-0 grid-cols-2 gap-4">{closeUp.map((load, at) => { const when = at === 0 ? COPY.before : COPY.now; return <figure className="flex min-w-0 flex-col gap-1.5" key={when}><div className="aspect-[7/5] max-h-[28vh] w-full overflow-hidden rounded-[4px] bg-inset"><SheetPicture className="!object-cover" edge={CLOSE} key={`${doubt.why} ${when}`} label={SHEET_COPY.close(when)} load={load} name={name} turn="asked" /></div><figcaption aria-hidden="true" className="text-[12px] leading-4 opacity-75">{SHEET_COPY.close(when)}</figcaption></figure>; })}</div> : null}
+          </AskDoubt>
+          <div className="mt-auto flex min-h-0 shrink-[100] flex-col overflow-hidden">{children}</div>
         </div>
       </div> : large}
     </section>
