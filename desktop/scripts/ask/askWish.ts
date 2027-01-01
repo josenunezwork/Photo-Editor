@@ -102,7 +102,7 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
         // What was made is told and paid for, whatever ended the run.
         for (const { files, name, why } of record.rows()) if (todo.includes(name)) { for (const file of files) told.say(`Saved: ${join(out, file)}`); if (signal.aborted && files.length && why) told.say(`Look at ${files.join(', ')}: ${why}`); }
         told.say(asker.cost());
-        if (stop.aborted) throw new Sentence('Stopped. What Claude has answered is kept: the same command goes on, and asks only what has no answer yet.');
+        if (stop.aborted) throw new Sentence(`Stopped. ${isSet ? `${record.rows().filter(({ files }) => files.length).length.toString()} of ${given.names.length.toString()} are made. ` : ''}What Claude has answered is kept: the same command goes on, and asks only what has no answer yet.`);
         if (late.aborted) throw new Sentence(isSet ? 'It took longer than 12 hours, so it was stopped. The same command goes on, and nothing is asked twice.' : 'It took longer than 20 minutes, so it was stopped. Ask for less at once.');
         if (failed) throw new Sentence(troubleText(failed, price));
         if (ended) throw ended instanceof Sentence ? ended : new Sentence(endText(ended));

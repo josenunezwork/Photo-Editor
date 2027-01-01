@@ -12,7 +12,7 @@ import { scaled } from '@/lib/automation/askChain/picture';
 import { NoAnswer } from '@/lib/automation/askChain/types';
 import type { ForAll } from '@/lib/automation/askDesk/forAll';
 import { byGroups, type GroupsEnd } from '@/lib/automation/askSet/byGroups';
-import { eachPhoto } from '@/lib/automation/askSet/eachPhoto';
+import { eachPhoto, type Stands } from '@/lib/automation/askSet/eachPhoto';
 import type { TableRow } from '@/lib/automation/askSet/factsTable';
 import { ONCE_LIMITS } from '@/lib/automation/askSet/onceForAll';
 import { SetError } from '@/lib/automation/askSet/runSet';
@@ -26,6 +26,7 @@ import { RECIPE_ENDING } from '@/lib/automation/programBox/lineRecipeRules';
 import type { Front } from '@/lib/automation/programBox/programBox';
 import { seenEdge } from '@/lib/automation/programBox/seenUnit';
 import type { PhotoGist } from '@/lib/automation/projectGist/facts';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 import type { Asker } from './askAskers';
 import { MOST_PHOTOS, type Given } from './askFiles';
@@ -111,19 +112,20 @@ export async function runSet({ asker, box, front, given: { folder }, keep, mendO
   const edge = seenEdge(front), ports = { ...macPorts(tools, front), asks: asker.asks, ask: asker.ask }, { find, gone, judged: rowsOf, keptAs, load, loadOrNone, one, table: rows, hands } = photosOfSet({ folder, hidden, prints, box, tools, signal, wish, ports, start: { front }, cutOut: tools.cutOut });
   const photosOf = names.map((name) => [name, prints.get(name)!] as const), begun = (plan: string | null): void => { write(join(hidden, 'begun.json'), JSON.stringify({ wish, front, photos: photosOf, plan } satisfies Begun)); };
   const { left, make, stands } = eachPhoto(hands);
-  const verdicts = new Map<string, string>(), back = new Map<string, string>(), mended = new Set<string>(), judgedKey = (name: string): Promise<string> => hashOf(`judged${front === 4 ? ' front 4' : ''}`, prints.get(name)!, stands.get(name)!.set.program);
+  /** What was said of a picture, for as long as that very one stands: a line that is told its faults makes another. */
+  const verdicts = new Map<Stands | undefined, string>(), verdict = (name: string): string | undefined => verdicts.get(stands.get(name));
+  const back = new Map<string, string>(), mended = new Set<string>(), judgedKey = (name: string): Promise<string> => hashOf(`judged${front === 4 ? ' front 4' : ''}`, prints.get(name)!, stands.get(name)!.set.program);
   let usdKept = 0;
   /** The share of what the run has cost so far that no row carries yet, over so many photos. */
   const share = (photos: number): number => (asker.usd() - usdKept) / Math.max(1, photos);
-  const keepOne = async (name: string, usd: number): Promise<void> => {
-    const stood = stands.get(name), why = verdicts.has(name) ? verdicts.get(name)! : back.get(name) ?? NOBODY_LOOKED;
+  const keepOne = async (name: string, usd: number, isCutOff = false): Promise<void> => {
+    const stood = stands.get(name), why = verdict(name) ?? back.get(name) ?? NOBODY_LOOKED;
     if (stood) noteMadeBy(record, [prints.get(name)!], { program: stood.set.program, note: stood.set.note });
     await keepRows(record, one(name), [name], prints, {
-      by: 'wish', usd, results: stood ? [pictureOf(name, keptAs(stood.one.made.kept))] : [], doubt: () => sayable(why), none: () => sayable(gone.get(name) ?? left.get(name) ?? back.get(name) ?? whyNot('look')),
+      by: 'wish', usd, isCutOff: isCutOff || (stood !== undefined && verdict(name) === undefined), results: stood ? [pictureOf(name, keptAs(stood.one.made.kept))] : [], doubt: () => sayable(why), none: () => sayable(gone.get(name) ?? left.get(name) ?? back.get(name) ?? whyNot('look')),
       // What nobody could look at, or this Mac did not get done, is tried again by the same command.
       lasts: () => !stood && back.has(name),
     }, desk);
-    if (stood && !verdicts.has(name)) await record.add(record.rows().find((row) => row.name === name)!, false);
   };
   /** One that was sent back, to a model alone; without a yes to that it is only named. */
   const mend = async (name: string, why: string, set: ForAll): Promise<void> => {
@@ -150,22 +152,28 @@ export async function runSet({ asker, box, front, given: { folder }, keep, mendO
       result: (name) => { const stood = stands.get(name); return Promise.resolve(stood ? { small: scaled(keptAs(stood.one.made.kept), edge), doubt: stood.doubt } : null); },
       pair: async (name) => { const stood = stands.get(name), photo = stood && await loadOrNone(name); return photo ? [scaled(photo, LARGE), scaled(keptAs(stood.one.made.kept), LARGE)] : null; },
       judged: {
-        get: async (name) => { const said = await rowsOf.get(await judgedKey(name)); if (!said?.made) { verdicts.delete(name); return null; } verdicts.set(name, said.say); return said.say; },
-        put: async (name, why) => { verdicts.set(name, why); await rowsOf.put(await judgedKey(name), { ...stands.get(name)!.one, say: why }); },
+        get: async (name) => { const said = await rowsOf.get(await judgedKey(name)); if (!said?.made) return null; verdicts.set(stands.get(name), said.say); return said.say; },
+        put: async (name, why) => { verdicts.set(stands.get(name), why); await rowsOf.put(await judgedKey(name), { ...stands.get(name)!.one, say: why }); },
       },
       mend, leave: (name) => { left.set(name, whyNot('unasked')); back.set(name, whyNot('unasked')); },
     });
     if (!end) { if (asker.trouble()) return; throw new Sentence(smallOf.size ? 'No line came back that does these photos, so nothing was made. Say it in other words, then run it again.' : 'None of these photos could be read.'); }
     // A fault that only all of them together show was found after the last look.
-    for (const [name, why] of end.lines.flatMap(({ back: all }) => Object.entries(all))) if (!verdicts.get(name)) { if (verdicts.has(name)) verdicts.set(name, why); back.set(name, why); }
+    for (const [name, why] of end.lines.flatMap(({ back: all }) => Object.entries(all))) if (!verdict(name)) { if (verdict(name) === '') verdicts.set(stands.get(name), why); back.set(name, why); }
     const last = todo.filter((name) => !mended.has(name)), usd = share(last.length);
     usdKept = asker.usd();
     for (const name of last) await keepOne(name, usd);
     await proposeLines(end, (name) => { const state = record.rows().find((row) => row.name === name)?.state ?? 'left'; return state === 'accepted' ? 'check' : state; }, record.out, today, { front, keep, wish }, told);
   } catch (error) {
-    // What was looked at and is right has its row, whatever ended the run.
-    const right = todo.filter((name) => !mended.has(name) && stands.has(name) && verdicts.get(name) === ''), usd = share(right.length);
-    for (const name of right) await keepOne(name, usd);
+    // What was made is the person's, whatever ended the run. Only what was looked at and is right is done: the same command goes on with the others.
+    const made = todo.filter((name) => !mended.has(name) && stands.has(name)), right = made.filter((name) => verdict(name) === '');
+    if (made.length) told.say(`Laying ${countNoun(made.length, 'picture')} into the folder.`);
+    for (const some of [right, made.filter((name) => !right.includes(name))]) {
+      const usd = share(some.length);
+      for (const name of some) await keepOne(name, usd, some !== right);
+      // The rows that last carry all of it.
+      if (some.length) usdKept = asker.usd();
+    }
     throw error instanceof SetError && error.code !== 'cancelled' ? new Sentence(error.message) : error;
   } finally { rmSync(desk, { recursive: true, force: true }); }
 }
