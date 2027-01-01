@@ -12,7 +12,7 @@ import type { HardOrEasy } from '@/lib/automation/askDesk/hardOrEasy';
 
 import { MEND_QUESTIONS_BELOW_TOP } from './deskLimits';
 import type { DeskTools } from './deskToolsPort';
-import { goInOneGo, placeSaid, type GoRecord, type OneGoAsk, type OneGoEnd } from './oneGo';
+import { endedBy, goInOneGo, placeSaid, type GoRecord, type OneGoAsk, type OneGoEnd } from './oneGo';
 import { lookAtBoth, type Contender, type Picked, type PickResult } from './betterResult';
 import type { AskModel, Finding, Said } from './resultEye';
 
@@ -99,8 +99,6 @@ export interface LadderRan {
   readonly ladder: LadderRecord;
 }
 
-/** The time of the whole run is over, which is not the person's Stop. */
-const isLate = ({ reason }: AbortSignal): boolean => reason instanceof DOMException && reason.name === 'TimeoutError';
 type Ran = Awaited<ReturnType<typeof goInOneGo>>;
 const cents = (usd: number): number => Math.round(usd * 1e6) / 1e4, inSeconds = (ms: number): number => Math.round(ms / 100) / 10;
 
@@ -202,13 +200,13 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
         against = againstRun(ran);
       } catch (error) {
         lost = signal.aborted ? null : writer.lost();
-        if (signal.aborted) broken = { why: isLate(signal) ? 'The time was over before it had ended.' : 'Stopped.', error };
+        if (signal.aborted) broken = { why: `${endedBy(signal)} before it had ended.`, error };
         else if (!lost && !(error instanceof NoAnswer)) broken = { why: 'Its run broke off.', error };
         else against = { why: ['nothing'], said: ['No answer of it could be used.'] };
       }
       const mine = answers.slice(first), sum = (to: 'writer' | 'eye'): number => cents(mine.reduce((all, one) => all + (one.to === to ? one.usd : 0), 0));
       // A light doubt may be none: the next larger model may see to it, the top is not asked for it.
-      const goesUp = !isTop && !lost && !broken && against !== null && (model === 'haiku' || against.why.some((why) => !LIGHT.has(why)));
+      const goesUp = !isTop && !lost && !broken && !signal.aborted && against !== null && (model === 'haiku' || against.why.some((why) => !LIGHT.has(why)));
       own.steps.push({
         model, folder: name, seconds: inSeconds(performance.now() - stepFrom), answers: { ...heard, none: mine.length - heard.writer - heard.looks }, cents: { writer: sum('writer'), looks: sum('eye') }, planCents: cents(planUsd() - stepPlan),
         crashes: mine.filter(({ about }) => about === 'crash').length, redos: ran?.record.redos.length ?? 0, end: ran?.end.end ?? (broken ? 'broke off' : lost ? 'lost' : 'refused'), files: ran?.end.files.map((one) => relative(folder, one)) ?? [], note: ran?.end.note ?? broken?.why ?? '', doubts: ran?.end.doubts ?? [], question: ran?.end.question ?? null, up: goesUp ? against : null,
@@ -216,8 +214,8 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
       own.lost = lost;
       if (heard.writer) top = model;
       await save();
-      // What a smaller one made is not lost with the time or with a desk that broke; the person's own Stop ends all.
-      if (broken && (!all.length || (signal.aborted && !isLate(signal)))) throw broken.error;
+      // What a smaller one made is not lost with the time, at the person's Stop or with a desk that broke.
+      if (broken && !all.length) throw broken.error;
 
       const now: Below = { model, ran, at, said: against?.said ?? [] };
       last = now;
@@ -230,13 +228,10 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
     const choosing = performance.now(), planBefore = planUsd(), answered = answers.length, heard = { writer: 0, looks: 0 };
     let pairs = 0;
     const choice = await choose(all, async (earlier, later) => {
-      if (signal.aborted || !top) return { better: 'split', why: 'The time was over before anybody could compare them.' };
+      if (signal.aborted || !top) return { better: 'split', why: `${endedBy(signal)} before anybody could compare them.` };
       onStep(`${NAMES[top]} looks at the results of ${NAMES[earlier.model]} and ${NAMES[later.model]} beside each other`);
       const picker = writerOf(top);
-      try { return await pick({ wish: asked.wish, photos: asked.photos, signal, tools, store, folder: join(folder, `choice-${pairs += 1}`), earlier: contender(earlier), later: contender(later), ask: askOf(picker, picker, heard), ...(asked.texts ? { texts: asked.texts } : {}), ...(asked.env ? { env: asked.env } : {}) }); } catch (error) {
-        if (signal.aborted && !isLate(signal)) throw error;
-        return { better: 'split', why: signal.aborted ? 'The time was over before they were compared.' : 'Nobody could compare them.' };
-      }
+      try { return await pick({ wish: asked.wish, photos: asked.photos, signal, tools, store, folder: join(folder, `choice-${pairs += 1}`), earlier: contender(earlier), later: contender(later), ask: askOf(picker, picker, heard), ...(asked.texts ? { texts: asked.texts } : {}), ...(asked.env ? { env: asked.env } : {}) }); } catch { return { better: 'split', why: signal.aborted ? `${endedBy(signal)} before they were compared.` : 'Nobody could compare them.' }; }
     });
     if (choice) own.chosen = { by: choice.by, why: choice.why, compared: choice.compared, model: pairs ? top : null, looks: heard.writer, seconds: inSeconds(pairs ? performance.now() - choosing : 0), cents: cents(answers.slice(answered).reduce((sum, { usd }) => sum + usd, 0)), planCents: cents(planUsd() - planBefore) };
 

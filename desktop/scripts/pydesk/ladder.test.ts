@@ -191,8 +191,17 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
     // No time is left to compare two that are there.
     const over = new AbortController(), both = await climb({ looks: () => seen({}), signal: over.signal, programs: { opus: hangs(() => { over.abort(new DOMException('over', 'TimeoutError')); }) } });
     expect([both.ladder.from, both.ladder.chosen!.by, compared(both), both.end.doubts.slice(1)]).toEqual(['sonnet', 'later', [], ['Of the results of Haiku and Sonnet nobody knows which is better, and that of Sonnet was taken. The time was over before anybody could compare them.', 'Opus was asked after that. The time was over before it had ended.']]);
-    // The person's own Stop ends all.
-    await expect(climb({ looks: () => seen({}), signal: stop.signal, programs: { sonnet: hangs(() => { stop.abort(new Error('Stopped.')); }) } })).rejects.toThrow('Stopped.');
+  });
+
+  it('hands over what there is at the person’s Stop, too, and asks no larger model after it', async () => {
+    const at = (stop: AbortController) => (signal: AbortSignal): Promise<string> => new Promise((_, no) => { signal.addEventListener('abort', () => { no(signal.reason as Error); }); setTimeout(() => { stop.abort(new Error('Stopped.')); }, 50); });
+    const [one, two, three] = [new AbortController(), new AbortController(), new AbortController()], later = await climb({ looks: () => seen({}), signal: one.signal, programs: { sonnet: at(one) } });
+    expect([later.ups, later.ladder.from, later.end.files.length, later.end.doubts]).toEqual([[['haiku', 'in doubt', ['look']], ['sonnet', 'broke off', null]], 'haiku', 1, ['The red is pale.', 'Sonnet was asked after that. It was stopped before it had ended.']]);
+    // Code has found something against it, which would go to the next model.
+    const first = await climb({ looks: () => at(two), signal: two.signal, programs: { haiku: block("cg.finish(cg.open('cup.png'))") } });
+    expect([first.ups, first.end.isCutOff, first.end.doubts.at(-1), first.asked.map(({ by }) => by)]).toEqual([[['haiku', 'in doubt', null]], true, 'It was stopped before anybody had finished checking it.', ['haiku', 'sonnet', 'sonnet']]);
+    const both = await climb({ looks: () => seen({}), signal: three.signal, programs: { opus: 'I cannot.' }, picks: () => at(three) });
+    expect([both.ladder.from, both.end.doubts[1]]).toEqual(['sonnet', 'Of the results of Haiku and Sonnet nobody knows which is better, and that of Sonnet was taken. It was stopped before they were compared.']);
   });
 
   it('closes its tools where it is stopped while it still asks whether the wish is hard', async () => {

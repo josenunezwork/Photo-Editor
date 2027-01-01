@@ -86,16 +86,16 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   const THREE = "# stage: hand it over\nprint('ran three')\nred[:4] = 0\ncg.finish(red, 'It is red.')";
   const fine = '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', found = (stage: number): string => `{"answers": [{"q": "light", "see": "The red is pale.", "grade": "back", "at": [10, 20, 40, 60], "stage": ${stage}}]}`;
   type Answers = Partial<Record<Question['about'], (nth: number, question: Question, signal: AbortSignal) => string | Promise<string>>>;
-  const go = async (answers: Answers, { by, mendQuestions, redoFor, texts = [] }: { readonly by?: 'large' | 'lead'; readonly mendQuestions?: MendQuestions; readonly redoFor?: 'code' | 'look'; readonly texts?: readonly string[] } = {}) => {
+  const go = async (answers: Answers, { by, mendQuestions, redoFor, signal: over = new AbortController().signal, texts = [] }: { readonly by?: 'large' | 'lead'; readonly mendQuestions?: MendQuestions; readonly redoFor?: 'code' | 'look'; readonly signal?: AbortSignal; readonly texts?: readonly string[] } = {}) => {
     const asked: Question[] = [], folder = mkdtempSync(join(home, 'request-'));
     let cuts = 0;
     const { end, record } = await goInOneGo({
-      wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, texts, ...(redoFor ? { redoFor } : {}), ...(mendQuestions ? { mendQuestions } : {}), tools: countingTools(() => { cuts += 1; }), signal: new AbortController().signal,
+      wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, texts, ...(redoFor ? { redoFor } : {}), ...(mendQuestions ? { mendQuestions } : {}), tools: countingTools(() => { cuts += 1; }), signal: over,
       ask: async (question, signal) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); return { text: await answer(nth, question, signal), usd: 0.01, ...(by && question.to === 'writer' ? { by } : {}) }; },
     });
     /** Cells before which the process had to come back and run earlier stages again. */
     const replays = readdirSync(join(folder, 'cells')).filter((name) => name.endsWith('.json') && 'again' in (JSON.parse(readFileSync(join(folder, 'cells', name), 'utf8')) as object));
-    expect(record.brokeOff ?? '').toMatch(/^(?:Nobody answers look\.)?$/u);
+    expect(record.brokeOff ?? '').toMatch(/^(?:Nobody answers look\.|Stopped\.|Over\.)?$/u);
     return { asked, cuts, end, folder, record, replays, printed: record.ran.map(({ printed }) => printed.trim()), words: (about: Question['about']) => asked.filter((one) => one.about === about).map(({ said }) => said.filter((one) => typeof one === 'string').join('\n')) };
   };
 
@@ -365,6 +365,20 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     const over = goInOneGo({ wish: 'w', photos: [join(home, 'cup.png')], folder, tools: countingTools(), signal: halt.signal, onStep: (step) => { if (step.startsWith('Stage 1')) setTimeout(() => { halt.abort(new Error('Stop was pressed.')); }, 50); }, ask: ({ about }) => { asked.push(about); return Promise.resolve({ text: block('import time\ntime.sleep(60)'), usd: 0 }); } });
     await expect(over).rejects.toThrow('Stop was pressed.');
     expect(asked).toEqual(['program']);
+  });
+
+  const CHECK = 'before anybody had finished checking it.', SAME = "cg.finish(cg.open('cup.png'))", STAGES = [ONE, TWO, THREE].join('\n'), OURS = expect.stringMatching(/^The picture is the photo as it was/u) as string;
+  it.each<readonly [when: string, by: 'large' | 'lead', program: string, at: 'look' | 'redo', reason: Error, doubts: readonly string[], asked: string]>([
+    ['Stop, while the strongest model’s is looked at', 'lead', STAGES, 'look', new Error('Stopped.'), [`It was stopped ${CHECK}`], 'program look look'],
+    ['the end of the time, while it is looked at', 'lead', STAGES, 'look', new DOMException('Over.', 'TimeoutError'), [`The time was over ${CHECK}`], 'program look look'],
+    ['Stop, with what code had found', 'lead', SAME, 'look', new Error('Stopped.'), [OURS, `It was stopped ${CHECK}`], 'program look look'],
+    ['Stop, while a doubt of the look is mended', 'lead', STAGES, 'redo', new Error('Stopped.'), ['The red is pale.', 'It was stopped before it was mended to the end.'], 'program look look redo'],
+    ['Stop, while what code found is mended and nobody has looked', 'large', SAME, 'redo', new Error('Stopped.'), [OURS, `It was stopped ${CHECK}`], 'program redo'],
+    ['Stop, at the look at the end', 'large', STAGES, 'look', new Error('Stopped.'), [`It was stopped ${CHECK}`], 'program look look'],
+  ])('hands over the result that is there at %s, and asks nobody anything more', async (_, by, program, at, reason, doubts, asked) => {
+    const halt = new AbortController(), waits = (__: number, ___: Question, signal: AbortSignal): Promise<string> => new Promise((____, fail) => { signal.addEventListener('abort', () => { fail(reason); }, { once: true }); setTimeout(() => { halt.abort(reason); }, 20); });
+    const ran = await go({ program: () => block(program), look: () => found(2), [at]: waits }, { by, signal: halt.signal });
+    expect([ran.end.end, ran.end.isCutOff, ran.end.files.length, ran.end.doubts, ran.asked.map(({ about }) => about).join(' ')]).toEqual(['in doubt', true, 1, doubts, asked]);
   });
 
   it('hands what the program says to whoever looks as quoted words, on one line', async () => {

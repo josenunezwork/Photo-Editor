@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { homedir, hostname, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { NoAnswer } from '@/lib/automation/askChain/types';
 import { encodeTiff } from '@/lib/export/tiff';
@@ -31,6 +31,18 @@ const refused = async (work: Promise<unknown>): Promise<string> => work.then(() 
 
 const OPEN = "# stage: open it\nimg = cg.open('mug.jpg')\ncut = cg.cutout(img)\nprint(cut.box)", SAVE = "# stage: hand it over\nfrom PIL import Image\nfrom psd_tools import PSDImage\nlaid = img.copy(); laid[cut.mask < 0.5, :3] = 240\ncg.save(laid, 'white.png'); cg.save(laid[:90], 'half.jpg')\nPSDImage.frompil(Image.fromarray(laid[..., :3])).save('page.psd')\ncg.finish('white.png', 'On white.')";
 const RUN = 'python --run program.py --in photos/mug.jpg --out out/mug';
+
+/** A writer that gives these programs, and eyes that find nothing. */
+const writes = (...programs: readonly string[]): Asker => { let nth = 0; return { asks: 2, trouble: () => null, cost: () => 'It cost nothing.', usd: () => 0, ask: ({ model }) => Promise.resolve({ usd: 0, ms: 1, text: model === 'small' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}' : `\`\`\`python\n${programs[Math.min(nth++, programs.length - 1)]!}\n\`\`\`` }) }; };
+const WISH = { is: 'python', given: 'photos/mug.jpg', out: 'out', wish: 'on white', relay: null, redo: null, json: false, way: null, mostUsd: 1, yes: true } as const;
+it.runIf(canTestDesk())('hands over the result that is there when the 20 minutes are over, says so, and ends as a stopped run', async () => {
+  const over = new AbortController(), real = AbortSignal.timeout.bind(AbortSignal), clock = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => (ms === 20 * 60_000 ? over.signal : real(ms))), wrote = writes(`${OPEN}\n${SAVE}`);
+  try {
+    const { hands, here, said } = fresh({ askerFor: () => ({ ...wrote, ask: (asked, signal) => { if (asked.model === 'small') { over.abort(new DOMException('Over.', 'TimeoutError')); signal.throwIfAborted(); } return wrote.ask(asked, signal); } }) });
+    expect(await refused(askPython(WISH, hands))).toMatch(/^It took longer than 20 minutes, so it was stopped\./u);
+    expect([readdirSync(join(here, 'out')).sort(), said.some((line) => line.endsWith('- The time was over before anybody had finished checking it.'))]).toEqual([['.ask', 'half.jpg', 'page.psd', 'white.png'], true]);
+  } finally { clock.mockRestore(); }
+}, 90_000);
 
 // Side by side: nearly all their time is the start of a Python, which on a full Mac takes many times as long.
 describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 90_000 }, () => {
@@ -119,8 +131,6 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
     expect([cg.length > 5000, said[0]!.includes(cg), said[0]!.startsWith(PROGRAM_HEAD)]).toEqual([true, true, true]);
   });
 
-  /** A writer that gives this program, and eyes that find nothing. */
-  const writes = (...programs: readonly string[]): Asker => { let nth = 0; return { asks: 2, trouble: () => null, cost: () => 'It cost nothing.', usd: () => 0, ask: ({ model }) => Promise.resolve({ usd: 0, ms: 1, text: model === 'small' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}' : `\`\`\`python\n${programs[Math.min(nth++, programs.length - 1)]!}\n\`\`\`` }) }; };
   it.each([['as it ran', [`${OPEN}\n${SAVE}`]], ['after a stage of it was written again', [`${OPEN}\n${SAVE.replace("cg.finish('white.png'", "cg.save(img, 'wrong.png')\nmissing\ncg.finish('white.png'")}`, SAVE]]])('hands over all that the program of a wish saved, %s', async (_, programs) => {
     const { hands, here, rows, said } = fresh({ askerFor: () => writes(...programs) });
     expect(await askPython({ is: 'python', given: 'photos/mug.jpg', out: 'out', wish: 'on white, as a file with layers, too', relay: null, redo: null, json: false, way: null, mostUsd: 1, yes: true }, hands)).toEqual({ good: 1, check: 0, left: 0 });
@@ -133,9 +143,20 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
     expect([one.asked.cuts, readdirSync(join(here, 'out')).sort()]).toEqual([0, ['.ask', 'half.jpg', 'page.psd', 'white.png']]);
   });
 
-  const WISH = { is: 'python', given: 'photos/mug.jpg', out: 'out', wish: 'on white', relay: null, redo: null, json: false, way: null, mostUsd: 1, yes: true } as const;
   /** The writer does this before it answers. */
   const meanwhile = (asker: Asker, first: (asked: Parameters<Asker['ask']>[0]) => unknown): Asker => ({ ...asker, ask: async (one, signal) => { await first(one); return asker.ask(one, signal); } });
+
+  it.each<readonly [when: string, programs: readonly string[], at: 'look' | 'work/begun' | 'handed/work/begun', files: readonly string[], says: RegExp]>([
+    ['while it is looked at', [`${OPEN}\n${SAVE}`], 'look', ['half.jpg', 'page.psd', 'white.png'], /^In doubt\.[^]*- It was stopped before anybody had finished checking it\.$/u],
+    // What the mend had written by then would go out as the program's own.
+    ['while a mend writes over what lies beside it', [`${OPEN}\n# stage: hand it over\ncg.save(img[:90], 'half.jpg')\ncg.finish(img, 'As it was.')`, "# stage: hand it over\ncg.save(img[:9], 'half.jpg'); open('begun', 'w').write('x')\nimport time; time.sleep(60)"], 'work/begun', ['result.png'], /^In doubt\.[^]*- It was stopped before anybody had finished checking it\.$/u],
+    ['while its program runs once more to be handed over', [`${OPEN}\nmissing`, `${OPEN}\nopen('begun', 'w').write('x')\nimport time; time.sleep(3)\n${SAVE}`], 'handed/work/begun', ['page.psd', 'white.png'], /^Done: nothing was found against it\.$/u],
+  ])('hands over the result that is there at Stop, %s, and ends as a stopped run', async (_, programs, at, files, says) => {
+    const wrote = writes(...programs), one: StandIn = fresh({ askerFor: () => ({ ...wrote, ask: async (asked, signal) => { if (at === 'look' && asked.model === 'small') { one.halt.abort(new Error('Stopped.')); signal.throwIfAborted(); } return wrote.ask(asked, signal); } }) }), { hands, here, rows, said } = one;
+    if (at !== 'look') void vi.waitUntil(() => existsSync(join(here, 'out/.ask/python', at)), { timeout: 60_000, interval: 20 }).then(() => { one.halt.abort(new Error('Stopped.')); });
+    expect(await refused(askPython(WISH, hands))).toBe('Stopped.');
+    expect([readdirSync(join(here, 'out')).filter((name) => name !== '.ask').sort(), said.some((line) => says.test(line)), rows.at(-1)]).toMatchObject([files, true, { is: 'python', files: expect.arrayContaining([...files]) as unknown }]);
+  });
 
   it('lays a result beside what the person saved there in the meantime, and lets nobody else write there', async () => {
     const second: string[] = [], one: StandIn = fresh({ askerFor: () => meanwhile(writes(`${OPEN}\n${SAVE}`), async ({ model }) => {

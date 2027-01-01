@@ -13,7 +13,7 @@ import { COMPARE_MS, MEASURER, PROGRAM_BYTES, READ_MEMORY_MS, TRY_MS } from './d
 import { callDigest, pictureDigest } from './deskStore';
 import type { DeskAnswer, DeskPicture, DeskTools } from './deskToolsPort';
 import { watchDesks } from './endPythons';
-import { goInOneGo, type GoRecord, type OneGoAsk, type OneGoEnd } from './oneGo';
+import { endedBy, goInOneGo, type GoRecord, type OneGoAsk, type OneGoEnd } from './oneGo';
 import type { AskModel, Question } from './resultEye';
 import { mayTrySideBySide, readMacMemory, type MacMemory } from './tryMemory';
 
@@ -41,7 +41,7 @@ export interface TwoTries extends OneTry {
 /** Neither try was done in its time. */
 export class TriesLate extends Error {}
 /** `lost`: why nothing came back from a try. */
-interface Tried { readonly ran: OneTry | null; readonly lost: 'broke off' | 'late' | 'halted' | 'left out' | null; readonly error: unknown }
+interface Tried { readonly ran: OneTry | null; readonly lost: 'broke off' | 'late' | 'stopped' | 'halted' | 'left out' | null; readonly error: unknown }
 
 const NAMES = ['first', 'second'] as const;
 /** Whether both tries have room at once on this Mac as it is now. */
@@ -88,13 +88,14 @@ export async function goTwice({ late = () => AbortSignal.timeout(TRY_MS), now = 
     try {
       await mkdir(mine, { recursive: true });
       const ran = await goInOneGo({ ...asked, ask, tools, folder: mine, signal: until, onStep: (step) => { if (!halt?.aborted) onStep(`Try ${n + 1}: ${step}`); } });
+      // One that had to make room for the other begins again, whatever it had.
+      if (halt?.aborted && ran.end.isCutOff) return { ran: null, lost: 'halted', error: null };
       return { ran: { folder: mine, ...ran }, lost: null, error: null };
-    } catch (error) { return { ran: null, lost: halt?.aborted ? 'halted' : time.aborted ? 'late' : 'broke off', error }; } finally { took[n] = now() - start; }
+    } catch (error) { return { ran: null, lost: halt?.aborted ? 'halted' : signal.aborted ? 'stopped' : time.aborted ? 'late' : 'broke off', error }; } finally { took[n] = now() - start; }
   };
   const goSecond = async (first: Tried, ask: AskModel): Promise<Tried> => {
-    signal.throwIfAborted();
-    // What the first made is safe. A second one is worth less than a Mac that holds.
-    if (first.ran?.end.files.length && (await readMemory()).level === 'critical') return { ran: null, lost: 'left out', error: null };
+    // What the first made is safe. A second one is worth less than a Mac that holds, and none begins after a Stop.
+    if (signal.aborted || (first.ran?.end.files.length && (await readMemory()).level === 'critical')) return { ran: null, lost: 'left out', error: signal.reason };
     return goOnce(1, ask);
   };
   const goBoth = async (): Promise<readonly [Tried, Tried]> => {
@@ -128,18 +129,17 @@ export async function goTwice({ late = () => AbortSignal.timeout(TRY_MS), now = 
   };
   try {
     const tried = await goBoth(), tries = tried.map(({ ran }) => ran), [one, two] = tries.map((ran) => (ran?.end.files.length ? ran : null)), done = now();
-    signal.throwIfAborted();
     if (!tries[0] && !tries[1]) { const broke = tried.find(({ lost }) => lost !== 'late'); throw broke ? broke.error : new TriesLate('Neither try was done in its time.'); }
     let choice: Picked = { better: 'split', why: 'Nobody could compare them.' }, trouble: string | null = null;
-    if (one && two) {
+    if (one && two && !signal.aborted) {
       onStep('Both tries have a result. The two are laid side by side, and the better one is kept.');
-      try { choice = await pick({ ...asked, tools, folder: at('beside'), signal: AbortSignal.any([signal, AbortSignal.timeout(COMPARE_MS)]), earlier: { name: NAMES[0], files: one.end.files }, later: { name: NAMES[1], files: two.end.files } }); } catch (error) { signal.throwIfAborted(); trouble = error instanceof Error ? error.message : String(error); }
+      try { choice = await pick({ ...asked, tools, folder: at('beside'), signal: AbortSignal.any([signal, AbortSignal.timeout(COMPARE_MS)]), earlier: { name: NAMES[0], files: one.end.files }, later: { name: NAMES[1], files: two.end.files } }); } catch (error) { trouble = error instanceof Error ? error.message : String(error); }
     }
     // Where nothing tells two apart, the one that nothing was found against. Where neither made anything, the one that asks: it says more to the person.
     const kept: Which = one && two ? choice.better === 'earlier' ? 0 : choice.better === 'later' ? 1 : (one.end.end !== 'done' && two.end.end === 'done' ? 1 : 0) : one ? 0 : two || !tries[0] || (tries[0].end.question === null && tries[1]?.end.question) ? 1 : 0;
     const left: Which = kept === 0 ? 1 : 0, mine = tries[kept]!, other = [one, two][left], lost = tried[left].lost, question = tries[left]?.end.question, nth = `The ${NAMES[left]}`;
-    const why = one && two ? choice.why : !one && !two ? 'Neither made anything.'
-      : lost === 'left out' ? 'The second was left out, because this Mac is short of memory.' : lost === 'late' ? `${nth} did not finish in the ${durationText(TRY_MS)} that each has.` : question ? `${nth} asked: ${question}` : `${nth} came to nothing.`;
+    const why = one && two ? signal.aborted && choice.better === 'split' ? `${endedBy(signal)} before they were compared.` : choice.why : !one && !two ? 'Neither made anything.'
+      : lost === 'left out' ? `The second was left out, because ${signal.aborted ? 'it was stopped' : 'this Mac is short of memory'}.` : lost === 'stopped' ? `${endedBy(signal)} before the ${NAMES[left]} had a result.` : lost === 'late' ? `${nth} did not finish in the ${durationText(TRY_MS)} that each has.` : question ? `${nth} asked: ${question}` : `${nth} came to nothing.`;
     const all = now() - from, ended = took.filter((_, n) => tries[n]), ms = { all, more: all - ended.reduce((sum, each) => sum + each, 0) / ended.length, choice: now() - done };
     const said = lost === 'left out' ? [`One try was made. ${why}`, `It took ${durationText(all)}.`] : [`Two tries were made${one ?? two ? `, and the ${NAMES[kept]} is kept` : ''}. ${why}`.trim(), `Together they took ${durationText(all)}, ${durationText(ms.more)} more than one alone.`];
     // Both are done by now: nothing that is only kept for later may cost a result.

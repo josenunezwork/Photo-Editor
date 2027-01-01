@@ -9,6 +9,7 @@ import { wishPrice } from '@/lib/automation/askWay/askWay';
 
 import { Lanes, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
 import { keyAsker, planAsker, troubleText } from './askAskers';
+import { oncePressed } from './askHands';
 import { askedOver } from './askPython';
 import { takeKey, withoutKeys } from './askKey';
 import { askedIn } from './askWords';
@@ -29,6 +30,13 @@ const answer = (usage: object, text = 'fine'): Response => new Response([
   { type: 'message_start', message: { usage } }, { type: 'content_block_delta', delta: { type: 'text_delta', text } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: {} }, { type: 'message_stop' },
 ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''));
 const depsWith = (fetch: KeyDeps['fetch']): KeyDeps => ({ address: 'http://127.0.0.1:1', fetch, lanes: new Lanes(), wait: () => Promise.resolve() });
+
+it('takes the two signals of one Ctrl-C under npm for one press, and ends at once at a second', () => {
+  let at = 0;
+  const heard: string[] = [], press = oncePressed(() => { heard.push('stop'); }, () => { heard.push('end'); }, () => at);
+  for (at of [0, 3, 900]) press();
+  expect(heard).toEqual(['stop', 'end']);
+});
 
 it('gives the plan’s command no key, and no account that pays for each request', async () => {
   for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'OPENAI_API_KEY']) vi.stubEnv(name, KEY);
