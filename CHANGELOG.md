@@ -21,7 +21,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - A flaw that shows only on a close search no longer leaves a finished picture **In doubt**. It says **Done** and names the flaw in its note. A wrong word or number, or a missing thing or file, still leaves it in doubt.
 
 ### Ctrl-C in `npm run ask`
-- One **Ctrl-C** while a wish is made or looked at keeps the picture that is there, and says that its check was not finished and what it cost. Run the same command again to go on: an answer that came before the stop is not asked or paid for again. Press **Ctrl-C** once more to end at once.
+- One **Ctrl-C** while a wish is made or looked at keeps the picture that is there, and says that its check was not finished and what it cost. Run the same command again to go on: an answer that came before the stop is not asked or paid for again. Only `python` begins anew. Press **Ctrl-C** once more to end at once.
 
 ### A plain new background from Ask
 - When you ask for nothing but a plain new background, Ask may set your product larger and in the middle, where there is room, and it says so and how to get the old place back. Say anything of size or place, and it stays as it was. People and animals always stay as they are.
