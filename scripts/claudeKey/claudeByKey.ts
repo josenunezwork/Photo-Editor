@@ -21,6 +21,10 @@ export type KeyAnswer = { readonly is: 'answer'; readonly text: string; readonly
 
 export const KEYS_AT_ONCE = 12;
 const API = 'https://api.anthropic.com', MOST_OUT = 12_000, LEAST_OUT = 1000, TRIES = 4, WAIT_MS = 2000, MOST_WAIT_MS = 30_000, MOST_LETTERS = 4 * 1024 * 1024, ENOUGH_WORDS = 1000;
+/** Tokens that stand around the words and pictures of a message, rather too many; and the most that one picture has with today's models, whatever its size. */
+const AROUND_A_QUESTION = 500, MOST_A_PICTURE = 4784;
+/** Claude calls its own count an estimate from which the bill may differ "by a small amount", and names no number. This much more is taken, and more as soon as one answer of the wish differed further. */
+const COUNT_MARGIN = 1.05, COUNT_MS = 10_000;
 
 /** Another address only for tests, and only on this computer: a key is sent to nobody else. */
 export function apiAddress(env: Readonly<Record<string, string | undefined>>): string {
@@ -37,6 +41,7 @@ export class WishPurse {
   private held = 0;
   private open = 0;
   private denser = 1;
+  private further = 1;
   private readonly waiting = new Set<() => void>();
   constructor(readonly mostUsd: number) { if (!(mostUsd > 0)) throw new Error('A limit is needed.'); }
   get spentUsd(): number { return this.gone; }
@@ -46,6 +51,9 @@ export class WishPurse {
   most(words: number): number { return Math.ceil(words * this.denser); }
   /** Claude counted `real` tokens for them. In a short question the few that every message has beside its words would weigh too much. */
   heard(words: number, real: number): void { if (words >= ENOUGH_WORDS) this.denser = Math.max(this.denser, real / words); }
+  /** What a question may have at most that Claude itself counted beforehand. */
+  mostOf(counted: number): number { return Math.ceil(counted * COUNT_MARGIN * this.further); }
+  billed(counted: number, real: number): void { if (counted >= ENOUGH_WORDS) this.further = Math.max(this.further, real / counted); }
   /** Until a question under way has said what it really cost. */
   changed(signal: AbortSignal): Promise<void> {
     return new Promise((done, fail) => {
@@ -112,23 +120,53 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
   if (!isKeyModel(model)) return none('failed');
   if (!isSendableKey(key)) return none('key-refused');
   const late = AbortSignal.timeout(timeoutMs), stop = AbortSignal.any([signal, late]), ended = (usd = 0): KeyAnswer => none(signal.aborted ? 'cancelled' : 'timeout', usd);
-  const words = mostTokensIn(system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), []), pictures = mostTokensIn('', content.flatMap((one) => (one.type === 'image' ? [tokensOf(one.source.data)] : [])));
-  const sent = (out: number): KeyTokens => ({ fresh: 0, read: 0, written: purse.most(words) + pictures, out });
-  const room = (): number => Math.min(MOST_OUT, Math.floor((purse.leftUsd - usdFor(model, sent(0))) * 1e6 / pricesFor(model, sent(0).written).out));
+  const said = system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), images = content.flatMap((one) => (one.type === 'image' ? [one.source.data] : []));
+  const words = mostTokensIn(said, []), pictures = mostTokensIn('', images.map((data) => tokensOf(data, PICTURE_TOKENS)));
+  /** No token is smaller than a byte, so no question can have more. */
+  const utmost = Buffer.byteLength(said) + AROUND_A_QUESTION + images.reduce((sum, data) => sum + tokensOf(data, MOST_A_PICTURE), 0);
+  const sent = (written: number, out: number): KeyTokens => ({ fresh: 0, read: 0, written, out }), costs = (written: number, out: number): number => usdFor(model, sent(written, out));
+  const room = (written: number): number => Math.min(MOST_OUT, Math.floor((purse.leftUsd - costs(written, 0)) * 1e6 / pricesFor(model, written).out));
+  const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' };
+  const question = { model, ...(system ? { system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] } : {}), ...(effort ? { output_config: { effort } } : {}), messages: [{ role: 'user', content: keptPictures(content) }] };
+  /** Claude's own count, which costs nothing. Undefined: not asked yet. Null: there is none. */
+  let counted: number | null | undefined;
+  const count = async (): Promise<number | null> => {
+    try {
+      const response = await send(`${address}/v1/messages/count_tokens`, { method: 'POST', redirect: 'error', credentials: 'omit', headers, body: JSON.stringify(question), signal: AbortSignal.any([stop, AbortSignal.timeout(COUNT_MS)]) });
+      const { input_tokens: tokens } = (response.ok ? await response.json() : {}) as { readonly input_tokens?: unknown };
+      return typeof tokens === 'number' && Number.isSafeInteger(tokens) && tokens > 0 ? tokens : null;
+    } catch { return null; }
+  };
+  /**
+   * So many tokens of the question and of its answer are set aside. Usual words decide whether it may go at all. Where the utmost fits too, that is held. Only where it does not is Claude asked for its count, so nothing is counted
+   * that would not be sent; and without a count the utmost decides. It is set aside in the same moment in which it fits: another question would take the same money a moment later.
+   */
+  const setAside = async (): Promise<{ readonly most: number; readonly out: number; readonly settle: (real: number) => void } | null> => {
+    const held = (written: number, out: number) => { const most = costs(written, out); return { most, out, settle: purse.hold(most) }; };
+    for (;;) {
+      const usual = purse.most(words) + pictures, exact = counted === undefined ? null : counted === null ? utmost : Math.min(utmost, purse.mostOf(counted)), written = exact ?? usual, out = room(written);
+      // What others have set aside mostly comes back: it is waited for before this one is cut short or refused.
+      if (out < MOST_OUT && purse.isHeld) { await purse.changed(stop); continue; }
+      if (out < LEAST_OUT) return null;
+      if (exact !== null) return held(written, out);
+      if (costs(utmost, out) <= purse.leftUsd) return held(utmost, out);
+      counted = await count();
+      stop.throwIfAborted();
+    }
+  };
   /** One question, once. With `waitMs` it was sent back for nothing, and may go again after that. */
   const once = async (tries: number): Promise<KeyAnswer & { readonly waitMs?: number }> => {
-    let out = room();
-    // What others have set aside mostly comes back: it is waited for before this one is cut short or refused.
-    while (out < MOST_OUT && purse.isHeld) { try { await purse.changed(stop); } catch { return ended(); } out = room(); }
-    if (out < LEAST_OUT) return none('limit');
-    const most = usdFor(model, sent(out)), settle = purse.hold(most), sentAt = lanes.pace, waitMs = WAIT_MS * 2 ** (tries - 1);
+    let aside: Awaited<ReturnType<typeof setAside>>;
+    try { aside = await setAside(); } catch { return ended(); }
+    if (aside === null) return none('limit');
+    const { most, out, settle } = aside, sentAt = lanes.pace, waitMs = WAIT_MS * 2 ** (tries - 1);
     /** Until the other side has said what it counted, anything that left may have cost all of it. */
     let real = most;
     try {
-      const body = JSON.stringify({ model, max_tokens: out, stream: true, ...(system ? { system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] } : {}), ...(effort ? { output_config: { effort } } : {}), messages: [{ role: 'user', content: keptPictures(content) }] });
+      const body = JSON.stringify({ ...question, max_tokens: out, stream: true });
       let response: Response;
       try {
-        response = await send(`${address}/v1/messages`, { method: 'POST', redirect: 'error', credentials: 'omit', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body, signal: stop });
+        response = await send(`${address}/v1/messages`, { method: 'POST', redirect: 'error', credentials: 'omit', headers, body, signal: stop });
       } catch (error) {
         if (stop.aborted) return ended(most);
         if (!NEVER_LEFT.has(codeOf(error))) return none('offline', most);
@@ -136,12 +174,12 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
         return { ...none('offline'), waitMs };
       }
       if (response.ok) {
-        const said = await heard(response, model, stop, key, onPiece);
-        if (said.usd !== null) real = said.usd;
-        if (said.read !== null) purse.heard(words, said.read - pictures);
-        if (said.text === null) return stop.aborted ? ended(real) : none(said.isCut ? (out < MOST_OUT ? 'limit' : 'too-long') : said.isBusy ? 'busy' : 'failed', real);
+        const heardOf = await heard(response, model, stop, key, onPiece);
+        if (heardOf.usd !== null) real = heardOf.usd;
+        if (heardOf.read !== null) { purse.heard(words, heardOf.read - pictures); if (counted) purse.billed(counted, heardOf.read); }
+        if (heardOf.text === null) return stop.aborted ? ended(real) : none(heardOf.isCut ? (out < MOST_OUT ? 'limit' : 'too-long') : heardOf.isBusy ? 'busy' : 'failed', real);
         lanes.answered();
-        return { is: 'answer', text: said.text, usd: real };
+        return { is: 'answer', text: heardOf.text, usd: real };
       }
       const why = await whyNot(response), after = Number(response.headers.get('retry-after'));
       if (response.status === 429) lanes.slower(sentAt);
@@ -160,10 +198,10 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
   }
 }
 
-/** What a picture counts at most, by the size in its head; one that cannot be read counts as the largest that is sent. */
-function tokensOf(base64: string): number {
+/** What a picture counts at most, by the size in its head. `unknown`: one that cannot be read. */
+function tokensOf(base64: string, unknown: number): number {
   const size = readGeminiJpegGeometry(Buffer.from(base64, 'base64'));
-  return size ? pictureTokens(size) : PICTURE_TOKENS;
+  return size ? pictureTokens(size) : unknown;
 }
 /** Pictures where the words name them, as the engine lays a question of the desk; without such a place they stand in front (askChain/inOrder.ts). */
 export const inPlaces = (words: string, pictures: readonly KeyContent[]): readonly KeyContent[] => inOrder(words, pictures.length).map((one) => (typeof one === 'number' ? pictures[one]! : { type: 'text', text: one }));

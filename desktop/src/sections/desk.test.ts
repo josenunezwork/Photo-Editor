@@ -506,7 +506,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
 
       it('keeps to the amount over all questions of the wish, and tells what one without an answer may have cost', async () => {
         const one = await keyed();
-        expect(await heard([WRITE, WRITE], { way: 'key', mostUsd: 0.016 }, one)).toMatchObject([{ text: 'By key.' }, { why: 'This would have cost more than was said, so it was stopped.', usd: 0 }]);
+        expect(await heard([WRITE, WRITE], { way: 'key', mostUsd: 0.022 }, one)).toMatchObject([{ text: 'By key.' }, { why: 'This would have cost more than was said, so it was stopped.', usd: 0 }]);
         answer = (response) => { response.write('data: {"type":"message_start"}\n\n'); setTimeout(() => { response.destroy(); }, 20); };
         const [none] = await heard([WRITE], { way: 'key', mostUsd: 0.1 }, one);
         expect(none!.why).toMatch(/It may still have cost up to \d+ cents on your API key\.$/u);
