@@ -22,6 +22,7 @@ PLAIN_FROM, CUT_FROM = 0.6, 0.9
 MOST_THINGS, LEAST_THING, NEAR_EDGE, LEAST_OVERLAP, LARGEST_MARK = 3, 0.005, 0.03, 0.03, 0.25
 CLOSE_WIDE, RIM_WIDE = 700, 160
 """How wide a foot or a piece of rim is shown, and how much of the rim that is, in pixels."""
+ROWS = 512
 PLAIN = re.compile(r'\b(plain|even|solid|uniform|pure|single|one)\b[^.]*\b(back)?(ground|drop)\b|\b(back)?(ground|drop)\b[^.]*\b(plain|even|solid|uniform|pure)\b', re.I)
 KEPT = re.compile(r'\b(unchanged|untouched|as (it|they) (was|were|is|are)|as in the photo|keeps?|kept)\b', re.I)
 LAID = re.compile(r'\b(text|words?|letters?|names?|prices?|logos?|labels?|bars?|tags?|badges?|banners?|stickers?|prints?|frames?|arrows?)\b', re.I)
@@ -273,16 +274,25 @@ def _boxes(is_on):
     return places[:MOST_PLACES]
 
 
+def _apart(img, other, by):
+    """Where a picture lies further than that from another one, or from one color. In strips: of 50 megapixels at once the numbers between take 4 GB."""
+    out = np.empty(img.shape[:2], bool)
+    for first in range(0, len(img), ROWS):
+        part = img[first:first + ROWS]
+        out[first:first + ROWS] = (np.abs(part.astype(np.float32) - other) if other.ndim == 1 else cv2.absdiff(part, other[first:first + ROWS])).max(axis=2) > by
+    return out
+
+
 def _changed(img, photos):
     """The given photo that lies in the result just as it was, and the map of what is new; without one, all that is not ground."""
     alike = [(name, one) for name, one in photos.items() if one.shape == img.shape]
     if alike:
-        maps = [(name, np.abs(one.astype(np.int16) - img).max(axis=2) > CHANGED) for name, one in alike]
+        maps = [(name, _apart(img, one, CHANGED)) for name, one in alike]
         name, is_new = min(maps, key=lambda one: one[1].mean())
         if is_new.mean() < 0.97:
             return name, is_new
     color, _ = _ground(img)
-    return None, np.abs(img - color).max(axis=2) > FAR
+    return None, _apart(img, color.astype(np.float32), FAR)
 
 
 def _share(check, fault, said, seen):

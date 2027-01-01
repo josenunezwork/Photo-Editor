@@ -33,7 +33,7 @@ const tools: DeskTools = {
 const NAMES = `
 half = lambda name: cv2.resize(cg.open(f'{name}.jpg'), None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
 img, like = half('mug'), half('bowl')
-name, note, words, title, color = 'mug.jpg', 'It is done.', 'Fresh today', cg.text('Fresh', 40), '#2f6fb0'
+name, note, doubt, words, title, color = 'mug.jpg', 'It is done.', 'Look at the handle.', 'Fresh today', cg.text('Fresh', 40), '#2f6fb0'
 face, mark = [(161, 281), (315, 300), (467, 281), (452, 582), (320, 631), (172, 582)], np.full((60, 90, 4), (200, 40, 40, 255), np.uint8)
 mask = cv2.fillPoly(np.zeros(img.shape[:2], np.uint8), [np.int32(face)], 1).astype(np.float32)
 cut = cg.cutout(img, mask=mask)

@@ -15,7 +15,7 @@ HOLDS = """What holds
 - np, cv2 and cg are imported. PIL, scipy and psd_tools are there as you know them. cg does only what stands below; do the rest with them.
 - Photos open by name: cg.open("mug.jpg"). Other given files (a list, a font) lie in ../given; an Excel list lies there as a CSV, prices.xlsx as prices.xlsx.csv, each value as Excel shows it. Fonts go by family name, such as "Avenir Next".
 - The person gets what cg.finish is given, and with it any layered file that was saved and any file that the note names. What else it saves goes along and is looked at by nobody, but for a name that begins with _. Only .png, .jpg, .webp and .tif, a layered .psd, and .csv, .tsv, .txt, .json and .md go to a person, no PDF, SVG, HTML or GIF: pages are .png pictures or a .psd. The app writes each file anew: 8 bits for each color, one picture a file, and no formula in a table.
-- What cg.cutout, cg.lay, cg.shadow, cg.clear, cg.recolor, cg.relight, cg.match, cg.write_on, cg.print_on and cg.sticker give has .ok and .why: what the tool itself found against its own work. Where .ok is False and you have another way, take it; else say it in the note. Ask no other result for .ok.
+- What cg.cutout, cg.lay, cg.shadow, cg.clear, cg.recolor, cg.relight, cg.match, cg.write_on, cg.print_on and cg.sticker give has .ok and .why: what the tool itself found against its own work. Where .ok is False and you have another way, take it; else say it in the doubt of cg.finish. Ask no other result for .ok.
 - More than one photo: write the work for ONE as a function and hand it to cg.each, not a for loop. In a loop one photo that stops, by an error or an assert, takes all the others with it. Do not assert that all came back: what stopped is in .left and in the note.
 - Errors: cg.WrongCall (it comes with the function's help), cg.NothingFound, cg.NoFinder (this Mac finds nothing by words).
 
@@ -79,7 +79,7 @@ Files
 """
 FOOT = """
 How to write
-- One program, 180 seconds. First cg.goals(["the mug stands whole", "the ground is plain white"]): what a person must be able to see in the finished picture, in plain sentences. Last cg.finish(result, note): a picture, the name of a saved file, or a list of them; the note tells the person what was done and what is not as they wished. Print what you measured.
+- One program, 180 seconds. First cg.goals(["the mug stands whole", "the ground is plain white"]): what a person must be able to see in the finished picture, in plain sentences. Last cg.finish(result, note, doubt): a picture, the name of a saved file, or a list of them; the note tells the person in one short sentence what was done. What is not as they wished, or what they should look at themselves, never goes into the note but into doubt, one plain sentence each: it stands before them by itself. Leave doubt out where there is none. Print what you measured.
 - cg.look("what I want to see") stops the program: you get the views and the prints of that part, every name stays, and you write how it goes on. Each look costs the person about 20 seconds, and there are six. It pays where only eyes can tell and the rest hangs on it: a filled place on ground that is not plain, fur or thin parts of a cut-out, a recolored part, a choice between two ways. Show the place enlarged, zoom 3 or 4, not the whole. Sizes, places and words you measure instead.
 - Answer with one ```python block and nothing after it.
 """

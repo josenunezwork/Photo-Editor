@@ -62,20 +62,27 @@ export interface ProgramBoxDraftOptions {
   readonly words?: DraftWords;
 }
 
-export async function openProgramBoxDraft(actions: CanvasActions, document: Document, layers: readonly LayerResult[], signal: AbortSignal, onTrouble: (words: string) => void,
+/** New layers in their order, the lowest first, each after the group it lies in or before it as the document has them, and the pixels of those that have any. */
+export interface DraftLayers { readonly layers: readonly Layer[]; readonly kept: readonly KeptPixels[]; /** Those that are chosen once it is kept. */ readonly selected: readonly string[] }
+
+export function openProgramBoxDraft(actions: CanvasActions, document: Document, layers: readonly LayerResult[], signal: AbortSignal, onTrouble: (words: string) => void, options: ProgramBoxDraftOptions = {}): Promise<ProgramBoxDraft | string> {
+  const kept: KeptPixels[] = layers.map(({ blendMode, name, left, opacity, top, width, height, bytes }) => ({
+    bytes: bytes.byteLength, columns: width, rows: height, lay: () => bytes,
+    layer: createRasterLayer({ name: plainBoxText(name) || 'Layer', opacity, blendMode: modeOf(blendMode, opacity, { width, height, data: bytes }), width, height, sourceSize: { w: width, h: height }, offset: { x: left, y: top } }),
+  })), own = kept.map(({ layer }) => layer);
+  return openLayersDraft(actions, document, { layers: own, kept, selected: own.map(({ id }) => id) }, signal, onTrouble, options);
+}
+
+export async function openLayersDraft(actions: CanvasActions, document: Document, { kept, layers, selected }: DraftLayers, signal: AbortSignal, onTrouble: (words: string) => void,
   { frame = null, hidesPhoto = false, words = WORDS }: ProgramBoxDraftOptions = {}): Promise<ProgramBoxDraft | string> {
   const bridge = useEditorStore.getState().resourceBridge;
   if (!bridge || useEditorStore.getState().document !== document) return words.changed;
   const resized = frame !== null && (frame.width !== document.width || frame.height !== document.height) ? frame : null;
   // Such a mask is as large as the canvas: on another one it would lie wrong as soon as its layer is shown again.
   if (resized && hasCanvasSizedMaskV1(document)) return words.masked;
-  const kept: KeptPixels[] = layers.map(({ blendMode, name, left, opacity, top, width, height, bytes }) => ({
-    bytes: bytes.byteLength, columns: width, rows: height, lay: () => bytes,
-    layer: createRasterLayer({ name: plainBoxText(name) || 'Layer', opacity, blendMode: modeOf(blendMode, opacity, { width, height, data: bytes }), width, height, sourceSize: { w: width, h: height }, offset: { x: left, y: top } }),
-  }));
   const ground = resized ? buildResizedCanvasDocumentV1(document, resized.width, resized.height, 'top-left') : document;
   const below = hidesPhoto ? ground.layers.map(layer => (layer.visible ? { ...layer, visible: false } : layer)) : ground.layers;
-  const after = replaceLayers(ground, [...below, ...kept.map(({ layer }) => layer)], kept.at(-1)!.layer.id);
+  const after = replaceLayers(ground, [...below, ...layers], selected.at(-1)!);
   const refusal = noRoomFor(document, after, kept);
   if (refusal) return refusal;
   for (const [index, one] of kept.entries()) {
@@ -103,7 +110,7 @@ export async function openProgramBoxDraft(actions: CanvasActions, document: Docu
     keep() {
       if (over || useEditorStore.getState().document !== document) return words.changed;
       clear();
-      if (!commitWithPixels(words.title, document, after, kept, { selectedLayerIdsAfter: kept.map(({ layer }) => layer.id), ...(resized ? { fitViewportOnSizeChange: true } : {}) })) return words.changed;
+      if (!commitWithPixels(words.title, document, after, kept, { selectedLayerIdsAfter: [...selected], ...(resized ? { fitViewportOnSizeChange: true } : {}) })) return words.changed;
       over = true;
       return null;
     },

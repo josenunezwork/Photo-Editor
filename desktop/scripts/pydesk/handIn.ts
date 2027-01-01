@@ -2,9 +2,11 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
-import { copyFile, mkdir, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, open, readdir, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+
+import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 
 import { MOST_READ } from './deskLimits';
 
@@ -23,6 +25,20 @@ export async function layOver(from: string, to: string): Promise<void> {
 
 /** `folder`: the one that programs know as `../given`. */
 export async function handIn(path: string, folder: string): Promise<void> { await layOver(path, join(folder, basename(path))); }
+
+const HEAD = 256 * 1024;
+/** Pixels of the largest picture in the folder, by what stands at the head of each. */
+export async function largestIn(folder: string): Promise<number> {
+  let most = 0;
+  for (const name of await readdir(folder)) {
+    const file = await open(join(folder, name), 'r');
+    try {
+      const head = new Uint8Array(HEAD), { bytesRead } = await file.read(head, 0, HEAD, 0), size = parseImageMetadataDimensionsFromPrefix(head.subarray(0, bytesRead), (await file.stat()).size);
+      if (size) most = Math.max(most, size.width * size.height);
+    } catch { /* No picture, or a folder: it says nothing. */ } finally { await file.close(); }
+  }
+  return most;
+}
 
 const COUNTS = /\.(?:png|jpe?g|webp|tiff?|gif|bmp|avif|hei[cf]|ps[db]|csv|tsv|txt|json|md|py)$/iu;
 /** A piece at a time: a file may be larger than the memory has room for. */
