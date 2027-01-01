@@ -14,8 +14,9 @@ and is one of the ways of [`cg.clear`](2323-the-python-desk-clears-a-thing-off-u
   model, the other ways follow as before.
 - It is given the photo itself, never a picture that was filled before.
 - A careless mask leaves a piece of its thing standing, and the model draws that on into the place: the foot of a vase becomes a bowl. So what stands at the rim is looked for in two ways, and is not shown to the model. `cg/left_over.py` goes by
-  color and needs no model: a color that the ground does not have, or the thing itself running on over the rim without an edge. `cg/carried_on.py` is the app's own guard (`src/lib/fill/leftOver.ts`) with the same numbers, and asks the model
-  twice. Where such a piece is found, `.ok` is False with its place, whichever filling stands. The first of the two is part of `cg.check.rest`, so a program that fills by itself is told, too.
+  color and needs no model: a color that the ground does not have, or the thing itself running on over the rim without an edge. `cg/carried_on.py` is the app's own guard (`src/lib/fill/leftOver.ts`), and asks the model twice; to its numbers one
+  is added: a blot of 30 cells counts in a place of any width, where the app asks for a hundredth of the place. Where such a piece is found, `.ok` is False with its place, whichever filling stands. The first of the two is part of
+  `cg.check.rest`, so a program that fills by itself is told, too.
 - A photo is worked on in strips of rows, and so are the looks at any filling (`cg/check`) and the look for a shadow (`cg/shades.py`), to the same numbers as before. What a place will take is reckoned from its size before anything begins: past 4
   GB for the whole program, or where the Mac has no memory to spare, there is no such filling.
 - A joint or another long edge of the ground that breaks off in the place is told also where the soft rim around the mask was filled with it; the looks at a filling had read such edges right at the mask, where they were gone already. And a joint
@@ -60,6 +61,8 @@ same blot again and again. 34 places were called fine, and 33 without it. A call
   color: it is called fine, as it was before this step.
 - The look for such pieces alone, without the model, was set on 99 pictures. On fresh ones it told 137 of 156 careless masks, and wrongly one of 156 careful ones. Of masks that are drawn wide on purpose, a box or an ellipse around the thing, it
   took the ground for a piece of the thing in 11 of 312, and of masks over ground where no thing stood in 6 of 156: on a lake, a ridge, rocks and the sea.
+- The app's guard asks for a hundredth of the place, and so passed over a brown blot where an ear of the dog stayed at the rim of a place that filled most of the view. On 620 fresh places of such width, 481 of them with a mask that holds the
+  whole thing, the added number found one more piece, and rightly; of those 481 two were called wrongly, with it and without it.
 - Six things on plain ground, with a careful mask: no model was asked, and all are fine, as before.
 - Clean ground with one long edge behind the thing, 24 drawn ones (a table before a wall, a joint, the corner of a room, large tiles; without a shadow, with a soft one and with a dark one): it was asked on 13 and was nearer to the truth on 11,
   with an error of 0.35 instead of 0.53. On the two others a dark shadow lies beside the thing; there both show, and both are told.
@@ -88,7 +91,7 @@ same blot again and again. 34 places were called fine, and 33 without it. A call
 - Of a clean wall with joints the looks at a filling tell too much: on 23 of 100 such walls, tiles and tables where nothing had been done at all they named a fault, mostly hard edges or a piece that lies there several times. So a right filling
   is now and then called doubtful there.
 - The line of a room's corner that ends at the table may end in a blur, and that is not told: it has no other side from which it could go on.
-- Where a wide mask cuts through two things at once, as a dog's ear and a person, the model may still go on with one of them: of the ear it made a brown blot on the largest photo. The place is not fine then, and that is told, but with the place
-  of the person.
+- Where a wide mask cuts through a thing and the model does not draw on with the piece that stays, that piece is not always named, as an ear of the dog and half a person beside an ellipse at 12 megapixels. The place was not fine there, for
+  another reason.
 - A long place over moss and weeds stays visible as a dark, grainy band. In a large place the finest pattern (stitches, single boards far enlarged) is soft when looked at in full size.
 - The blind trial had fifteen photos, one to three of each kind. On sand and water only the error was measured, and looked at by the lane. Print, shelves, and people behind the thing were not tried.
