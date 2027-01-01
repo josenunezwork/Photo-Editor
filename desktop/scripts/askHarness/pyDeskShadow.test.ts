@@ -83,6 +83,13 @@ say(left=middle(alpha(to_right=-1.5)), right=middle(alpha(to_right=1.5)), usual=
     expect(said.weaker).toBeLessThan(0.7);
   });
 
+  it('lays a thing in the colors that it has now, whether its photo or its cut-out was recolored since', async () => {
+    const said = await facts<Record<'photo' | 'cut' | 'plain', number>>(`
+blue = bowl[..., [2, 1, 0, 3]].copy(); inner = cv2.erode(thing.mask, np.ones((9, 9))) == 1; own = np.asarray(thing)[..., [2, 1, 0, 3]].copy(); white = page(*bowl.shape[:2])
+say(photo=off(cg.shadow(blue, thing, ground=white), blue)[inner].max(), cut=off(cg.shadow(bowl, own, ground=white), blue)[inner].max(), plain=off(cg.shadow(bowl, thing, ground=white), bowl)[inner].max())`);
+    expect(said).toEqual({ photo: 0, cut: 0, plain: 0 });
+  });
+
   it('takes a cut-out alone: as cut, cropped to its box, or already laid on a clear page', async () => {
     const said = await facts<{ dark: number[][]; layer: number[]; ok: boolean[] }>(`
 x0, y0, x1, y1 = thing.box; place = (200, 0, 200 + x1 - x0, 0)

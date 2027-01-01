@@ -90,9 +90,16 @@ def _is_whole(value):
 def _cut_of(img, mask, size):
     """The thing with its own colors at its rim, and how much it covers."""
     cover = held(mask, size)
-    if isinstance(mask, np.ndarray) and mask.ndim == 3 and mask.shape[2] == 4 or isinstance(mask, Image.Image) and mask.mode == 'RGBA':
-        return mask, cover
-    return cutout(img, mask=cover), cover
+    is_picture = isinstance(mask, np.ndarray) and mask.ndim == 3 and mask.shape[2] == 4 or isinstance(mask, Image.Image) and mask.mode == 'RGBA'
+    return (mask if is_picture and not _is_older(mask, img) else cutout(img, mask=cover)), cover
+
+
+def _is_older(cut, img):
+    """Whether the photo was changed, as by a new color, since this was cut out of it. Then the cut-out has the old colors."""
+    if getattr(cut, '_of', None) is None:
+        return False
+    photo, _, spot, _ = cut._of
+    return not np.array_equal(photo[..., :3], img[spot][..., :3])
 
 
 def _ground_of(ground, size):
