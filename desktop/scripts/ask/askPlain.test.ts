@@ -26,12 +26,12 @@ it('takes out the places that a program can know, each by its whole real path, a
 });
 
 it('never changes the words of the person, their files of words, or code that the model wrote', () => {
-  const wish = 'lay ~/Desktop/logo.png on the left/right side. Write: Mac & Cheese $5 from Mac.local\tas in /Users/me/b.png', code = `# stage: a\nfonts = ${FONTS}\nlogo = '${SHOP}/logo.png'`, text = `mug,${SHOP}/mug.jpg,Mac.local\n`;
+  const wish = 'lay ~/Desktop/logo.png on the left/right side. Write: Mac & Cheese $5 from Mac.local\tas in /Volumes/me/b.png', code = `# stage: a\nfonts = ${FONTS}\nlogo = '${SHOP}/logo.png'`, text = `mug,${SHOP}/mug.jpg,Mac.local\n`;
   const own: Own = { wish, folders: [SHOP], texts: [{ name: 'prices.csv', text }], answers: [`Here it is:\n\`\`\`python\n${code}\n\`\`\``] }, sent = (words: string): string => forModel(words, own);
   for (const words of [`The wish:\n${wish}`, `The wish: ${JSON.stringify(wish)}`, `Given: prices.csv, in ../given:\n${text}\n\nThe wish:\n${wish}`, `The code of this stage:\n\`\`\`python\n${code}\n\`\`\`\n\nIt stopped:`, `\`\`\`python\n# stage: put before by this side\n${code}\n\`\`\``]) expect(sent(words)).toBe(words);
   // What a program prints is none of these, whatever it looks like.
   expect(sent(`The wish:\n${SHOP}/a.png`)).toBe('The wish:\na.png');
   expect(sent(`It printed:\n\`\`\`python\nx = '${SHOP}/a.png'\n\`\`\`\n${wish}`)).toBe(`It printed:\n\`\`\`python\nx = 'a.png'\n\`\`\`\n${wish.replace('from Mac.local', 'from this-mac.local')}`);
-  expect(['lay ~/Desktop/logo.png', 'as “/Volumes/Card/a.png”', 'file:///Users/me/a.png'].map(namesPlace)).toEqual([true, true, true]);
-  expect(['on the left/right side', 'Mac & Cheese $5, 3/4', 'see https://a.shop/Users/x', '~ 5 cm'].map(namesPlace)).toEqual([false, false, false, false]);
+  expect(['lay ~/Desktop/logo.png', 'as “/Volumes/Card/a.png”', 'file:///Volumes/me/a.png'].map(namesPlace)).toEqual([true, true, true]);
+  expect(['on the left/right side', 'Mac & Cheese $5, 3/4', 'see https://a.shop/Volumes/x', '~ 5 cm'].map(namesPlace)).toEqual([false, false, false, false]);
 });
