@@ -10,13 +10,19 @@ function isAtDesk(): boolean {
   try { return localStorage.getItem(DESK_KEY) === 'true' && getPlatformHost().desk !== null; } catch { return false; }
 }
 /** Loaded with the first look at what would be sent, which comes before every press. */
-function roadAtDesk(): AskRoad {
+function roadAtDesk(actions: CanvasActions): AskRoad {
   let road: AskRoad | null = null;
   return {
-    async sends(...asked) { road ??= (await import('./deskRoad')).deskRoad(null); return road.sends(...asked); },
+    async sends(...asked) {
+      if (!road) {
+        const { desk } = getPlatformHost(), [{ deskRoad }, { deskHandOver }] = await Promise.all([import('./deskRoad'), import('./deskHandOver')]);
+        road ??= deskRoad(desk && deskHandOver(actions, desk));
+      }
+      return road.sends(...asked);
+    },
     begin(wish, send) { if (!road) throw new Error('Nothing was looked at before this press.'); return road.begin(wish, send); },
   };
 }
 
 /** The one place where a road is plugged into the face: `make` gives the road for this window. */
-export const askRoads: { make: (actions: CanvasActions) => AskRoad } = { make: (actions) => (isAtDesk() ? roadAtDesk() : programRoad(actions)) };
+export const askRoads: { make: (actions: CanvasActions) => AskRoad } = { make: (actions) => (isAtDesk() ? roadAtDesk(actions) : programRoad(actions)) };

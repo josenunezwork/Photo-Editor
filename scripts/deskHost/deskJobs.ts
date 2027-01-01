@@ -18,7 +18,7 @@ import type { AskModel } from '../../desktop/scripts/pydesk/resultEye';
 import type { DeskCall, DeskRefusal, DeskReply, HostReady } from './hostWire';
 import { endProcesses, isJobProcess, seeEveryStart, watchProcesses, type JobProcess } from './jobProcesses';
 import { JOB_FILE, JOB_OVER_FILE, jobRows, TooMuchTold, type JobRows } from './jobRows';
-import { handedOver, runProgramJob, type LastRow, type Told } from './programJob';
+import { handedOver, runProgramJob, type JobPorts, type LastRow, type Told } from './programJob';
 import { askOf } from './questionCount';
 
 export interface DeskJobsAsk {
@@ -29,6 +29,8 @@ export interface DeskJobsAsk {
   readonly openTools: (masks: string) => DeskTools;
   readonly askFor: (id: string) => AskModel;
   readonly onRow: (id: string, row: AnyDeskRow, at: number) => void;
+  /** Does a wish with what a program gets, and with `ask`, which is counted here. Without it every wish is refused. */
+  readonly runWish?: (job: Extract<DeskJob, { readonly is: 'wish' }>, ports: JobPorts) => Promise<LastRow>;
 }
 export interface DeskJobs {
   /** Broken off when this began, in the order they were started in. Nothing starts them but another call: a wish that starts again spends what the person has. */
@@ -81,7 +83,7 @@ function namedIn(rows: readonly AnyDeskRow[]): ReadonlySet<unknown> {
   return new Set(rows.flatMap((row) => { const { file, files } = row as { readonly file?: unknown; readonly files?: unknown }; return [file, ...(Array.isArray(files) ? files.map((one: { readonly file?: unknown }) => one.file) : [])]; }));
 }
 
-export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: DeskJobsAsk): DeskJobs {
+export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given, runWish }: DeskJobsAsk): DeskJobs {
   mkdirSync(given, { recursive: true });
   // With the letters as the disk has them: the desk names its files so.
   const root = realpathSync.native(given);
@@ -172,14 +174,15 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: D
     const { job, rows, stop: { signal } } = held, folder = folderOf(job.id);
     begin(held);
     await handing.get(job.id);
-    if (job.is !== 'program') return { is: 'ended', end: 'refused', engine: 'python', model: null, tools: [], files: [], note: NOT_YET[job.is], stages: 0, redos: 0, answers: 0, usd: 0, seconds: 0 };
+    if (job.is === 'folder' || (job.is === 'wish' && !runWish)) return { is: 'ended', end: 'refused', engine: 'python', model: null, tools: [], files: [], note: NOT_YET[job.is], stages: 0, redos: 0, answers: 0, usd: 0, seconds: 0 };
     const tools = openTools(join(folder, 'cuts'));
     const tell = (row: Told): void => {
       if (signal.aborted) return;
       // A tool may be telling it, and what a tool throws only goes back to the program.
       try { rows.tell({ at: Date.now(), ...row } as AnyDeskRow); } catch (error) { endEarly(held, error instanceof TooMuchTold ? 'limit' : 'trouble', whyOf(error)); }
     };
-    try { return await runProgramJob(job, { folder, tools, signal, ask: askOf(job, askFor(job.id), tell), tell }); } finally { tools.close(); }
+    const ports: JobPorts = { folder, tools, signal, ask: askOf(job, askFor(job.id), tell), tell };
+    try { return await (job.is === 'wish' ? runWish!(job, ports) : runProgramJob(job, ports)); } finally { tools.close(); }
   };
   const work = async (): Promise<void> => {
     if (isBusy) return;

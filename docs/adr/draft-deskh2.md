@@ -10,8 +10,8 @@ Decided by the lane that built it, 31 December 2026. Nobody meets it yet: the se
 - A question goes only as the door gives it back (`deskQuestion.ts`, `deskDoor.ts`). Whose words a piece holds is told on main's side, from the job as the
   person started it. The app's own page is made there anew and has to be the same letter by letter. Of a picture's file only its size, its tables and its one
   scan go on: notes, profiles and what stands behind its end are left out. What is no plain JPEG of one scan is refused. No picture is decoded for that. The check has a thread of its own and 20 seconds.
-- Ask's strongest model writes what is hard, and only where the app knows that a Claude plan pays. That is the rule of `whoLeads.ts` and `writeProgram.ts`, called
-  and not copied. With a key only models that have a price are asked.
+- Claude Sonnet writes and looks, however the person pays. Claude Opus is asked only by a step of its own, and only where the app knows that a Claude plan pays. With
+  a key a wish never costs more than one dollar: main holds it to that, whatever amount the window asks for.
 
 **What still may not happen.**
 - The key is in no message to the host and not in its environment. An answer, or a sentence, is all that crosses.

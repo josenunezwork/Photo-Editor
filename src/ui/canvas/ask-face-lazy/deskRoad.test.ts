@@ -38,10 +38,15 @@ vi.mock('./programRoad', () => ({ programRoad: (actions: object) => ({ today: ac
 
 import { AskFaceWindow } from './AskFaceWindow';
 import { askRoads } from './askRoads';
-import { deskRoad, deskRun, type DeskHandOver, type DeskRoadRun } from './deskRoad';
+import { deskRoad, deskRun, type DeskHandOver, type DeskLaid, type DeskRoadRun } from './deskRoad';
 
 const PHOTO = { name: 'cup.jpg', width: 400, height: 300 }, FILE = { file: 'tries/1/cup.png', name: 'cup.png', width: 400, height: 300 };
-const handOver: DeskHandOver = { look: () => Promise.resolve({ given: { photos: [PHOTO] }, pictures: [new Uint8Array([1])] }), give: (id) => { desk.calls.push(`give ${String(id.length)}`); return Promise.resolve(null); } };
+const handOver: DeskHandOver = { look: () => Promise.resolve({ given: { photos: [PHOTO] }, pictures: [new Uint8Array([1])] }), give: (id) => { desk.calls.push(`give ${String(id.length)}`); return Promise.resolve(null); },
+  lay: () => Promise.resolve(laidAs([null])), read: () => (desk.isRaw ? Promise.resolve({ width: 1, height: 1, pixels: new Uint8Array(4) }) : Promise.reject(new Error('Gone.'))) };
+/** A result on the photo, which writes down what is done with it. */
+function laidAs(keeps: readonly (string | null)[], name = '', lines: readonly string[] = []): DeskLaid {
+  return { keeps, lines, show: (is) => { desk.calls.push(`show${name} ${String(is)}`); }, keep: () => { desk.calls.push(`keep${name}`); return Promise.resolve(null); }, drop: () => { desk.calls.push(`drop${name}`); } };
+}
 const signal = (): AbortSignal => new AbortController().signal;
 let now: AskFaceNow, lines: string[], run: DeskRoadRun;
 const hear = (event: AskFaceEvent): void => { now = nextAskFace(now, event); if (now.live.line !== '' && now.live.line !== lines.at(-1)) lines.push(now.live.line); };
@@ -241,8 +246,8 @@ it('what is said about a result goes with that result, and with nothing where it
   await until(() => { expect(now.phase).toBe('done'); });
   desk.isRaw = false;
   run.still('lighter', 0);
-  await until(() => { expect(now.live.line).toContain('could not be handed over, so nothing was sent'); });
-  expect(desk.calls.filter((one) => one === 'start')).toHaveLength(2);
+  await until(() => { expect(now.did[0]).toContain('could not be handed over, so nothing was sent'); });
+  expect([desk.calls.filter((one) => one === 'start').length, now.phase, now.keeps]).toEqual([2, 'done', [null]]);
 });
 
 it('of many results the person and Claude hear how many went along', async () => {
@@ -436,6 +441,87 @@ it.each([['claude', 'plan', 'Claude Sonnet does the work and looks at the result
   expect([sends.short(true).endsWith(`. ${who}`), sends.full(true).split('\n').includes(who)]).toEqual([true, true]);
 });
 
+it('the result lies on the photo and waits for Keep; held down, the photo shows how it was', async () => {
+  await begin();
+  expect(run.holds()).toBe(false);
+  tell(made(1, 'made'), ENDED);
+  await until(() => { expect([now.phase, now.keeps, run.holds()]).toEqual(['done', [null], true]); });
+  run.before(true); run.before(false);
+  expect(await run.keep([], () => undefined)).toBeNull();
+  expect([desk.calls.slice(-4), run.holds(), await run.keep([], () => undefined)]).toEqual([['show true', 'show false', 'show true', 'keep'], false, 'There is nothing to keep yet.']);
+});
+
+it('a result that is the photo itself is said and leaves nothing to keep', async () => {
+  const road = deskRoad({ ...handOver, lay: () => Promise.resolve(laidAs([], '', ['Nothing is changed.'])) });
+  await road.sends(null, signal());
+  run = road.begin({ words: 'x', files: null, pictures: true }, hear) as DeskRoadRun;
+  await until(() => { expect(desk.calls).toContain('start'); });
+  tell(made(1, 'made'), ENDED);
+  await until(() => { expect([now.phase, now.keeps, now.did[0], run.holds()]).toEqual(['done', [], 'Nothing is changed.', false]); });
+});
+
+it('what the card says and keeps follows the result after it is done: its photo is in front again, or was closed', async () => {
+  let changes: () => void = () => undefined, line = 'Turn back to your photo.', keeps: readonly (string | null)[] = [null];
+  const road = deskRoad({ ...handOver, lay: (_, __, ___, onChange) => { changes = onChange; return Promise.resolve({ ...laidAs([]), get lines() { return [line]; }, get keeps() { return keeps; } }); } });
+  await road.sends(null, signal());
+  run = road.begin({ words: 'x', files: null, pictures: true }, hear) as DeskRoadRun;
+  await until(() => { expect(desk.calls).toContain('start'); });
+  tell(made(1, 'made'), ENDED);
+  await until(() => { expect([now.phase, now.did[0], now.keeps]).toEqual(['done', 'Turn back to your photo.', [null]]); });
+  line = 'It is a file now.'; keeps = ['cup.png'];
+  changes();
+  expect([now.phase, now.did[0], now.keeps]).toEqual(['done', 'It is a file now.', ['cup.png']]);
+});
+
+it.each(['Stop', 'drop', 'leave'] as const)('%s while the result is on its way lays nothing, however late it comes', async (how) => {
+  let come: (laid: DeskLaid) => void = () => undefined, halted: AbortSignal | null = null;
+  const road = deskRoad({ ...handOver, lay: (_, __, stop) => { halted = stop; desk.calls.push('lay'); return new Promise((done) => { come = done; }); } });
+  await road.sends(null, signal());
+  run = road.begin({ words: 'x', files: null, pictures: true }, hear) as DeskRoadRun;
+  await until(() => { expect(desk.calls).toContain('start'); });
+  tell(made(1, 'made'), ENDED);
+  await until(() => { expect(desk.calls).toContain('lay'); });
+  if (how === 'Stop') { run.stop(); expect([now.live.end, now.live.line.startsWith('Stopped early.')]).toEqual(['stopped', true]); } else run[how]();
+  expect(halted!.aborted).toBe(true);
+  come(laidAs([null]));
+  await until(() => { expect(desk.calls.at(-1)).toBe('drop'); });
+  expect([desk.calls.filter((one) => one.startsWith('show')), run.holds()]).toEqual([[], false]);
+});
+
+it('a wish that came to its end just as it was stopped brings nothing', async () => {
+  const lay = vi.fn(handOver.lay), road = deskRoad({ ...handOver, lay });
+  await road.sends(null, signal());
+  run = road.begin({ words: 'x', files: null, pictures: true }, hear) as DeskRoadRun;
+  await until(() => { expect(desk.calls).toContain('start'); });
+  tell(STARTED, step('Working on it'));
+  await until(() => { expect(now.live.line).toBe('Working on it'); });
+  desk.stops = 'silent';
+  run.stop();
+  tell(made(1, 'made'), ENDED);
+  await until(() => { expect([now.phase, now.live.end]).toEqual(['ended', 'stopped']); });
+  expect([lay.mock.calls.length, run.holds()]).toEqual([0, false]);
+});
+
+it('the next words hide the result; it comes back where they bring none, and goes where they do', async () => {
+  let count = 0;
+  const road = deskRoad({ ...handOver, lay: () => { count += 1; return count === 2 ? Promise.reject(new Error('Gone.')) : Promise.resolve(laidAs([null], count.toString())); } });
+  await road.sends(null, signal());
+  run = road.begin({ words: 'x', files: null, pictures: true }, hear) as DeskRoadRun;
+  await until(() => { expect(desk.calls).toContain('start'); });
+  tell(made(1, 'made'), ENDED);
+  await until(() => { expect(now.phase).toBe('done'); });
+  for (const brings of [false, true]) {
+    const starts = desk.calls.filter((one) => one === 'start').length;
+    run.still('darker', 0);
+    expect([desk.calls.at(-1)!.startsWith('give') ? desk.calls.at(-2) : desk.calls.at(-1), now.phase]).toEqual(['show1 false', 'works']);
+    await until(() => { expect(desk.calls.filter((one) => one === 'start')).toHaveLength(starts + 1); });
+    tell(made(1, 'made'), ENDED);
+    await until(() => { expect(now.phase).toBe('done'); });
+    if (!brings) expect([now.keeps, now.did.slice(0, 2), desk.calls.at(-1)]).toEqual([[null], [expect.stringContaining('could not be brought to your photo'), 'This is the result from before.'], 'show1 true']);
+  }
+  expect(desk.calls.slice(-2)).toEqual(['drop1', 'show3 true']);
+});
+
 it('what stands before Send is made of the list, and the small pictures cannot be kept back', async () => {
   const sends = await deskRoad(handOver).sends(null, signal()) as AskSends;
   expect([sends.pays, sends.short(true), sends.needsPictures]).toEqual(['Claude plan', expect.stringContaining('small pictures of your photo') as string, true]);
@@ -448,5 +534,5 @@ it('the setting is off: the road is today’s, and the desk is not asked', async
   localStorage.setItem('gimpshop:askAtPythonDesk', 'true');
   const road = askRoads.make(actions);
   expect(road).not.toHaveProperty('today');
-  expect(await road.sends(null, signal())).toEqual({ cannot: 'This way of working cannot take your photos yet.' });
+  expect(await road.sends(null, signal())).toEqual({ cannot: 'Open a photo first.' });
 });

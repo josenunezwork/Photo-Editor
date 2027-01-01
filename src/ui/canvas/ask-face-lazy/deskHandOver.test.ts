@@ -1,0 +1,149 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import type { DeskFile } from '@/lib/deskWire';
+import type { PlatformDeskSection } from '@/lib/platform/host/platformHost';
+import { createDocument, type Document } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+
+/** The store, the pixels of the photo and the way into the graphics card stand in; the draft, the comparing and the reading of files are the app's. */
+const app = vi.hoisted(() => ({ document: null as unknown, tabs: [] as unknown[], resourceBridge: {}, hears: new Set<(now: object, was: object) => void>(), pixels: new Uint8Array(0), isUnread: false }));
+const kept = vi.hoisted(() => ({ commit: vi.fn(), drop: vi.fn(), saved: [] as unknown[] }));
+vi.mock('@/state/editorStore', () => ({ flushPendingRasterCommit: () => undefined, useEditorStore: { getState: () => app, subscribe: (hear: (now: object, was: object) => void) => { app.hears.add(hear); return () => app.hears.delete(hear); } } }));
+vi.mock('@/state/documentTabsStore', () => ({ useDocumentTabsStore: { getState: () => ({ tabs: app.tabs, transitioning: false }), subscribe: () => () => undefined } }));
+vi.mock('@/lib/image/fullResolution', () => ({ awaitPendingFullResolutionUpgrade: () => Promise.resolve() }));
+vi.mock('@/lib/shell/shopReadyState', () => ({ shopReadyPort: () => ({ renderer: () => ({ isContextLost: () => false }) }) }));
+vi.mock('@/ui/canvas/hooks/graphicsCaughtUp', () => ({ graphicsCaughtUp: () => Promise.resolve() }));
+vi.mock('@/ui/canvas/readCompositeStrips', () => ({ readCompositeStrips: (_: unknown, { height, width }: { width: number; height: number }) => Promise.resolve(app.isUnread ? null : { width, height, data: app.pixels.slice() }) }));
+vi.mock('@/ui/canvas/program-box-lazy/programGlance', () => ({ glanceAtOpen: () => Promise.resolve({ pictures: [{ jpeg: new Uint8Array([1]) }] }) }));
+vi.mock('@/ui/canvas/program-box-lazy/programBoxResults', () => ({ readForProgram: () => Promise.resolve(null), saveResults: (all: unknown[]) => { kept.saved.push(...all); return Promise.resolve(); } }));
+vi.mock('@/ui/canvas/restore-old-photo-lazy/keptPixels', () => ({ commitWithPixels: kept.commit, dropPixels: kept.drop, installPixels: () => Promise.resolve(true), noRoomFor: () => null }));
+vi.mock('./deskPictureAside', async () => { const { onPhoto, readTaken } = await import('./deskPicture'); return { pictureAside: async (taken: never, was: never) => onPhoto(await readTaken(taken), was) }; });
+
+import { deskHandOver } from './deskHandOver';
+import type { DeskHandOver } from './deskRoad';
+
+const ID = 'a'.repeat(32), WIDE = 4, HIGH = 3, signal = (): AbortSignal => new AbortController().signal;
+const shown: unknown[] = [], actions = { previewTransientDocument: (one: { kind: string; previewDocument?: Document }) => { if (one.kind === 'show') shown.push(one.previewDocument); return { code: 'shown', leaseToken: 'a' }; } } as unknown as CanvasActions;
+const files = new Map<string, Uint8Array>(), given: { name: string; width: number; height: number; pixels: Uint8Array }[] = [];
+const desk = { give: (one: never) => { given.push(one); return Promise.resolve({ ok: true, value: null }); }, take: ({ file }: { file: string }) => Promise.resolve(files.has(file) ? { ok: true, value: { bytes: files.get(file)! } } : { ok: false, code: 'not-found' }) } as unknown as PlatformDeskSection;
+const PHOTO = Uint8Array.from({ length: WIDE * HIGH * 4 }, (_, n) => (n % 4 === 3 ? 255 : n * 3));
+const photo = (more: Partial<Document> = {}): Document => ({ ...createDocument({ name: 'Cup/one', width: WIDE, height: HIGH }), layers: [createRasterLayer({ name: 'cup', width: WIDE, height: HIGH })], ...more });
+/** As every change in the app: another document of the same number. */
+const open = (document: Document | null): void => { const was = { ...app }; app.document = document; for (const hear of [...app.hears]) hear(app, was); };
+const file = (data: Uint8Array, width = WIDE, height = HIGH, name = 'cup.png'): DeskFile => { files.set(name, encodeRgba8Png({ width, height, data })); return { file: name, name, width, height }; };
+const painted = (): Uint8Array => { const data = PHOTO.slice(); data.set([1, 2, 3, 255], 20); return data; };
+let over: DeskHandOver, onChange: ReturnType<typeof vi.fn<() => void>>;
+async function handIn(document = photo()): Promise<Document> {
+  open(document);
+  const seen = await over.look(null, signal(), null);
+  if (typeof seen === 'string') throw new Error(seen);
+  expect(await over.give(ID, seen.given, signal())).toBeNull();
+  return document;
+}
+interface Commit { readonly before: Document; readonly after: Document; readonly pixels: readonly { readonly bytes: number; readonly lay: () => Uint8Array }[] }
+const commits = (): Commit[] => (kept.commit.mock.calls as unknown as [unknown, Document, Document, Commit['pixels']][]).map(([, before, after, pixels]) => ({ before, after, pixels }));
+beforeEach(() => { app.pixels = PHOTO.slice(); app.isUnread = false; app.tabs = []; kept.commit.mockReset(); kept.commit.mockReturnValue(true); kept.drop.mockClear(); kept.saved = []; shown.length = 0; given.length = 0; files.clear(); onChange = vi.fn<() => void>(); over = deskHandOver(actions, desk); });
+
+it('hands in the numbers of the photo under a name that its program can open', async () => {
+  await handIn();
+  expect(given).toEqual([{ id: ID, name: 'Cup one.png', width: WIDE, height: HIGH, pixels: PHOTO }]);
+});
+
+it('a picture that is the photo itself is said, and there is nothing to keep', async () => {
+  await handIn();
+  const laid = await over.lay(ID, [file(PHOTO)], signal(), onChange);
+  expect([laid.lines, laid.keeps]).toEqual([['Nothing is changed in this picture: it is the same as the one you gave.'], []]);
+  expect(shown).toEqual([]);
+});
+
+it('only the changed pixel lies on the photo as a new layer, and Keep is one step that leaves every layer below as it is', async () => {
+  const before = await handIn(), laid = await over.lay(ID, [file(painted())], signal(), onChange);
+  expect([laid.lines, laid.keeps, kept.commit.mock.calls.length]).toEqual([[], [null], 0]);
+  laid.show(true);
+  expect(await laid.keep([])).toBeNull();
+  const [one, ...more] = commits();
+  expect([more.length, one!.before === before, one!.after.layers.slice(0, -1)]).toEqual([0, true, before.layers]);
+  expect([one!.after.layers.at(-1), [...one!.pixels[0]!.lay()]]).toMatchObject([{ name: 'Ask', offset: { x: 1, y: 1 } }, [1, 2, 3, 255]]);
+  laid.drop();
+  expect(kept.drop).not.toHaveBeenCalled();
+});
+
+it('a picture of another size hides the photo’s own layers and changes none of them', async () => {
+  const before = await handIn(), data = new Uint8Array(2 * 5 * 4).fill(130), laid = await over.lay(ID, [file(data, 2, 5)], signal(), onChange);
+  expect(await laid.keep([])).toBeNull();
+  const { after } = commits()[0]!;
+  expect([after.width, after.height, after.layers.map(({ visible }) => visible), { ...after.layers[0]!, visible: true }]).toEqual([2, 5, [false, true], before.layers[0]]);
+});
+
+it('a photo with 16 bits keeps its layer, and the card says that what is new has 8', async () => {
+  const before = await handIn(photo({ bitDepth: 16 })), laid = await over.lay(ID, [file(painted())], signal(), onChange);
+  expect([laid.lines, await laid.keep([])]).toEqual([['Your photo has 16 bits for each color, and what is new has 8.'], null]);
+  expect([commits()[0]!.after.bitDepth, commits()[0]!.after.layers[0]]).toEqual([16, before.layers[0]]);
+});
+
+it('a stroke made while it ran stays: the result lies on the photo as it is now, and that is said', async () => {
+  const before = await handIn(), stroke = createRasterLayer({ name: 'my stroke', width: WIDE, height: HIGH }), now = { ...before, layers: [...before.layers, stroke] };
+  open(now);
+  const laid = await over.lay(ID, [file(painted())], signal(), onChange);
+  expect(laid.lines).toEqual(['You changed your photo meanwhile. This lies on it as a new layer and takes nothing of yours away.']);
+  expect(await laid.keep([])).toBeNull();
+  expect([commits()[0]!.before === now, commits()[0]!.after.layers.map(({ name }) => name)]).toEqual([true, ['cup', 'my stroke', 'Ask']]);
+});
+
+it('with another photo in front it waits, and lies there once the person comes back', async () => {
+  const before = await handIn(), other = photo({ name: 'Other' });
+  app.tabs = [{ session: { document: before } }, { session: { document: other } }];
+  open(other);
+  const laid = await over.lay(ID, [file(painted())], signal(), onChange);
+  expect([laid.lines, laid.keeps, await laid.keep([])]).toEqual([['It is ready. Turn back to “Cup/one” to see and keep it.'], [null], 'This is for “Cup/one”. Turn back to it first.']);
+  laid.show(true);
+  open(before);
+  await vi.waitFor(() => { expect(shown).toHaveLength(1); });
+  // The card hears that it says something else now.
+  await vi.waitFor(() => { expect(onChange.mock.calls.length).toBeGreaterThan(0); });
+  expect([laid.lines, await laid.keep([])]).toEqual([[], null]);
+  expect(commits()[0]!.before).toBe(before);
+});
+
+it('thrown away with another photo in front, it does not come once the person turns back', async () => {
+  const before = await handIn(), other = photo({ name: 'Other' });
+  app.tabs = [{ session: { document: before } }, { session: { document: other } }];
+  open(other);
+  const laid = await over.lay(ID, [file(painted())], signal(), onChange);
+  laid.show(true);
+  laid.drop();
+  open(before);
+  await new Promise((done) => { setTimeout(done, 400); });
+  expect([shown.length, app.hears.size]).toEqual([0, 0]);
+});
+
+it('a photo that was closed gets nothing: the result is a file', async () => {
+  await handIn();
+  open(null);
+  const laid = await over.lay(ID, [file(painted())], signal(), onChange);
+  expect([laid.lines, laid.keeps]).toEqual([['The photo this was for is closed, so the result is a file now.'], ['cup.png']]);
+  expect(await laid.keep([])).toBeNull();
+  expect([kept.commit.mock.calls.length, kept.saved]).toMatchObject([0, [{ kind: 'file', name: 'cup.png', bytes: files.get('cup.png') }]]);
+});
+
+it('what is stopped while it is laid, or thrown away, lets its pixels go and keeps nothing', async () => {
+  const before = await handIn(), stop = new AbortController(), laying = over.lay(ID, [file(painted())], stop.signal, onChange);
+  stop.abort(new Error('Stopped.'));
+  await expect(laying).rejects.toThrow();
+  expect(app.hears.size).toBe(0);
+  await handIn(before);
+  const laid = await over.lay(ID, [file(painted())], signal(), onChange);
+  laid.drop();
+  expect([kept.commit.mock.calls.length, kept.drop.mock.calls.length, shown.length]).toEqual([0, 1, 0]);
+});
+
+it('a photo that changed between the card and the press is not sent', async () => {
+  const before = photo();
+  open(before);
+  const seen = await over.look(null, signal(), null);
+  if (typeof seen === 'string') throw new Error(seen);
+  open({ ...before, layers: [] });
+  expect([await over.give(ID, seen.given, signal()), given]).toEqual(['The photo has changed. Ask again.', []]);
+});
