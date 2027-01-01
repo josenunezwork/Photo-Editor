@@ -100,15 +100,15 @@ function seenAlong(photo: Picture, isWide: boolean, seen: Seen): readonly [numbe
   seen.along.set(isWide, found);
   return found;
 }
-/** Room that a thing keeps from the edge of a place in whose middle it stands. */
-const CLEAR = 0.03;
-/** So much of the place its photo takes: the same for all, so that things stay as large to each other as they were. */
-const CALM = 0.92;
-/** The thing in the middle of the place, as large as the photo makes it there; its even ground goes on where the photo ends. Photos of one shape keep their things as large to each other as they were. Null where there is no one whole thing on an even ground. */
+/** Room that the shadow of a thing keeps from the edge of a place in whose middle it stands, and the thing itself. */
+const CLEAR = 0.03, CALM = 0.08;
+/** So much of the width and height of its place a thing may take: each is as large as that lets it, so that a tray is no smaller beside a mug. */
+const MOST = { wide: 0.8, high: 0.82 };
+/** The thing in the middle of the place, as large as its margin lets it; its even ground goes on where the photo ends. Null where there is no one whole thing on an even ground. */
 function inMiddle(photo: Picture, width: number, height: number, seen: Seen): Picture | null {
   const all = (thingsOf(seen, photo) ?? []).filter((one) => (one.right - one.left) * (one.bottom - one.top) > photo.width * photo.height * 0.01), [only] = all;
   if (!only || all.length > 1 || only.left < 2 || only.top < 2 || only.right > photo.width - 2 || only.bottom > photo.height - 2) return null;
-  const [left, right] = withShade(photo, true, [only.left, only.right]), [top, bottom] = withShade(photo, false, [only.top, only.bottom]), by = Math.min(Math.max(width / photo.width, height / photo.height) * CALM, width * (1 - CLEAR * 2) / (right - left), height * (1 - CLEAR * 2) / (bottom - top));
+  const [left, right] = withShade(photo, true, [only.left, only.right]), [top, bottom] = withShade(photo, false, [only.top, only.bottom]), across = only.right - only.left, tall = only.bottom - only.top, most = 1 - CLEAR - CALM, by = Math.min(width * MOST.wide / across, height * MOST.high / tall, width * (1 - CLEAR * 2) / (right - left), height * (1 - CLEAR * 2) / (bottom - top), width * most / Math.max(only.right - left, right - only.left), height * most / Math.max(only.bottom - top, bottom - only.top));
   /** From where the place begins in the photo: the thing in its middle, and all of its shadow inside. */
   const from = (size: number, middle: number, first: number, last: number): number => Math.round(Math.max(last - size * (1 - CLEAR), Math.min(first - size * CLEAR, middle - size / 2)));
   const w = width / by, h = height / by, x = from(w, (only.left + only.right) / 2, left, right), y = from(h, (only.top + only.bottom) / 2, top, bottom), over = { left: Math.max(0, -x), top: Math.max(0, -y), right: Math.max(0, Math.ceil(x + w) - photo.width), bottom: Math.max(0, Math.ceil(y + h) - photo.height) };

@@ -18,7 +18,7 @@ import { shapeOf } from './fit';
 import type { Layers, LayersMade, LayerValue, Size } from './lineFront';
 import type { ForLayers, Made } from './photoChain';
 import { readColor, type Picture } from './pictures';
-import { laidAnew } from './relay';
+import { laidAnew, widestOf, type Widest } from './relay';
 import { placedIn, roomOf } from './room';
 import { checkApart, checkCount, rowFault, rowNames, type RowName } from './rowNames';
 import { contentsOf } from './smartObject';
@@ -294,11 +294,11 @@ export class LayerSet implements Layers {
         asked.push({ entries, silent: Object.entries(own).filter(([, value]) => (value as unknown) === undefined).map(([name]) => name), blank: entries.filter(([, value]) => typeof value === 'string' && !value.trim()).map(([name]) => name) });
       } catch (error) { asked.push({ why: reasonOf(error) }); }
     }
-    const isOldFine = formats.length === 1 && naming.endings.every((ending) => ending === 'psd'), patternPairs = found?.pairs ?? [...changing].map((key): Pair => ({ layer: all.get(key)!, key, take: () => null, kind: 'show' })), more = new Map<string, number>(), widest = new Map<string, number>(), placed = placedIn(open.all());
+    const isOldFine = formats.length === 1 && naming.endings.every((ending) => ending === 'psd'), patternPairs = found?.pairs ?? [...changing].map((key): Pair => ({ layer: all.get(key)!, key, take: () => null, kind: 'show' })), more = new Map<string, number>(), widest = new Map<string, Widest>(), placed = placedIn(open.all());
     // A second line needs its room when the design is laid out: how long each text gets is seen before.
     if (formats.length > 1) for (const [key, texts] of longest) {
       const layer = all.get(key)!, own = placed.find((one) => one.layer === layer), trial = pathed(open.again()).get(key)!, long = [...new Set(texts)].filter((text) => !text.includes('\n')).sort((a, b) => b.length - a.length).slice(0, 3);
-      try { if (own && layer.kind === 'text' && !layer.isBoxOfWords) widest.set(layer.path, Math.max(0, ...long.map((text) => trial.setText(text).width))); if (own && (widest.get(layer.path) ?? 0) > layer.width * 1.16 && !roomOf(own, placed, open.width, open.height).plate) more.set(layer.path, layer.fontSize! * 1.2); } catch { /* Words that cannot be set are named with their row. */ }
+      try { if (own && layer.kind === 'text' && !layer.isBoxOfWords && Math.max(0, ...long.map((text) => trial.setText(text).width)) > layer.width * 1.16 && !roomOf(own, placed, open.width, open.height).plate) more.set(layer.path, layer.fontSize! * 1.2); if (own && layer.kind === 'text' && !layer.isBoxOfWords) widest.set(layer.path, widestOf(texts, (text) => trial.setText(text).width)); } catch { /* Words that cannot be set are named with their row. */ }
     }
     const patterns = formats.map((format): { readonly size: string; readonly isSame: boolean; readonly why: string | null; readonly made: Pattern | null; readonly notes: readonly string[] } => {
       const size = sized(format);

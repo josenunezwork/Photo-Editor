@@ -165,8 +165,8 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
     try {
       if (pair.kind === 'words') {
         if ((layer.text ?? '').trim() === value) continue;
-        const { gives, inside, plate } = pattern.rooms.get(key)!, end = layer.bottom, middle = { x: (layer.left + layer.right) / 2, y: (layer.top + layer.bottom) / 2 }, high = layer.height, breaks = breaksIn(layer.text), isCentered = plate && Math.abs(middle.x - (plate.box.left + plate.box.right) / 2) < (plate.box.right - plate.box.left) * 0.03;
-        layer.setText(value, { inside });
+        const isBeside = beside?.words.includes([...layers.keys()].indexOf(key)) === true && !pattern.rooms.get(key)!.plate, { gives, inside, plate } = isBeside ? { gives: Infinity, inside: beside.column, plate: null } : pattern.rooms.get(key)!, end = layer.bottom, middle = { x: (layer.left + layer.right) / 2, y: (layer.top + layer.bottom) / 2 }, high = layer.height, breaks = breaksIn(layer.text), isCentered = plate && Math.abs(middle.x - (plate.box.left + plate.box.right) / 2) < (plate.box.right - plate.box.left) * 0.03;
+        layer.setText(value, { inside, ...(isBeside ? { lines: 3 } : {}) });
         if (layer.whyOld && isOldFine && !layer.hasNoRoom) { isOld = true; touched.add(key); continue; }
         if (layer.whyOld) throw new Error(layer.whyOld);
         if (isCentered) layer.move({ centerX: (plate.box.left + plate.box.right) / 2 });
@@ -175,7 +175,7 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
         else {
           // By its lines, not by its ink: “the winter edition” ends higher than “Speckled mug”, and what follows keeps its distance.
           const grown = layer.height > high * 1.5 ? Math.min(gives, Math.max(layer.bottom - end, (breaksIn(layer.text) - breaks) * layer.lineStep)) : 0;
-          if (layer.bottom > inside.bottom - gives + grown + 1) layer.move({ bottom: Math.max(inside.bottom - gives + grown, inside.top + layer.height) });
+          if (!isBeside && layer.bottom > inside.bottom - gives + grown + 1) layer.move({ bottom: Math.max(inside.bottom - gives + grown, inside.top + layer.height) });
           if (grown > 0) pushes.push({ from: end - 2, by: grown, own: layer });
         }
       } else if (pair.kind === 'photo') {

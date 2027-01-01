@@ -19,7 +19,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - When a photo is held because something in it may be a logo, the app and the commands now say where the first such thing lies, and what else it may be: a scrap, a shadow, or a part of the product that the outline left out.
 
 ### Text in Photoshop files
-- `npm run ask -- cards` fills wide cards. Where the card file was made from nothing by a line, sizes as `wide`, `4:3` or `1200x628` show the product large at one side, with its name and price beside it in the middle of the height. Before, a small product stood above its words, and half of the card was empty. Your own layered file keeps its layout.
+- `npm run ask -- cards` fills wide cards. Where the card file was made from nothing by a line, sizes as `wide`, `4:3` or `1200x628` show the product large at one side, with its name and price beside it in the middle of the height. A long name takes up to three lines there before its letters get smaller. Before, a small product stood above its words, and half of the card was empty. Your own layered file keeps its layout.
 - `photos.facts` and `npm run ask -- look` measure a cut-out on clear ground as it is seen on white. Before, they called its ground black and the photo dark.
 - The new shadow of a very flat, wide thing, as a plate or a tray, lies under it. Before, a dark patch showed above it.
 - Words in a PSD keep their place when you retype them. Before, the title of a card made by `npm run ask -- cards` dropped onto the price, and words in other files could jump to the upper left corner. Text that you open with **Edit on Canvas** and close unchanged stays exactly as it was, and leaves no step in History. Lines with automatic leading keep their distance.

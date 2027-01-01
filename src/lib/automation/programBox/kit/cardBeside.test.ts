@@ -51,9 +51,9 @@ async function byHand(): Promise<Uint8Array> {
 }
 type Places = Readonly<Record<string, Layer>>;
 const ROWS = [{ Title: 'Mug', Price: '$24', Photo: 'mug.jpg' }, { Title: 'Tall vase for long flowers', Price: '149,00 €', Photo: 'vase.jpg' }, { Title: 'Tray', Price: '', Photo: 'tray.jpg' }];
-async function laid(file: Uint8Array, size: string): Promise<Places[]> {
+async function laid(file: Uint8Array, size: string, rows = ROWS): Promise<Places[]> {
   const { folder, names } = box({ 'card.psd': file }), [width, height] = size.split('x').map(Number);
-  await names.layers('card.psd').each(ROWS).sizes(size).save('a{number}.psd');
+  await names.layers('card.psd').each(rows).sizes(size).save('a{number}.psd');
   return folder.results.flatMap((one) => ('name' in one ? [saved(folder, one.name!)] : [])).filter((doc) => doc.width === width && doc.height === height).map((doc) => Object.fromEntries(doc.all().map((layer) => [layer.name, layer])));
 }
 /** Of the pixels in a layer that are no ground of the card, in the pixels of the card. */
@@ -74,11 +74,49 @@ it.each(['384x216', '324x216', '288x216', '412x216'])('in %s the product stands 
     expect([left > wide * 0.02, top > high * 0.04]).toEqual([true, true]);
     expect(price!.hidden).toBe(n === 2);
   }
-  // As wide as each other in their photos, and as large on their cards; the vase is 210 high there, where the mug is 168 wide.
+  // Each as large as its margin lets it: a flat tray as wide as the mug, and the vase as high as its place.
   const [mug, vase, tray] = things.map(({ bottom, left, right, top }) => [right - left, bottom - top]) as [number[], number[], number[]];
   expect(Math.abs(mug[0]! - tray[0]!)).toBeLessThanOrEqual(2);
-  expect(vase[1]! / mug[0]!).toBeCloseTo(210 / 168, 1);
+  expect(mug[0]! / Math.min(high, wide * 0.48)).toBeGreaterThan(0.74);
+  expect(vase[1]! / high).toBeGreaterThan(0.6);
   expect(all[1]!.Title!.text).toContain('\n');
+});
+
+it('takes up to three lines before a long name makes all names small, and a price that can be read', async () => {
+  const names = ['Mug', 'Navy canvas backpack with leather pulls', 'Weekend bag'], sized = async (rows: typeof ROWS): Promise<Places[]> => laid(card(), '384x216', rows), row = (Title: string): typeof ROWS[number] => ({ Title, Price: '$24', Photo: 'mug.jpg' });
+  const [alone] = await sized([row('Mug')]), all = await sized(names.map(row));
+  expect(all.map(({ Title: title }) => title!.text!.split('\n').length)).toEqual([1, 3, 1]);
+  for (const { Price: price, Title: title } of all) {
+    expect(title!.fontSize).toBeCloseTo(all[0]!.Title!.fontSize!, 1);
+    expect(title!.fontSize! / alone!.Title!.fontSize!).toBeGreaterThan(0.85);
+    expect(price!.fontSize! / title!.fontSize!).toBeGreaterThan(0.85);
+    expect(price!.fontSize! * 0.7).toBeGreaterThan(216 * 0.035);
+  }
+});
+
+/** Made wide already: its words at the left, its product at the right. */
+function wideCard(title: string): Uint8Array {
+  const { folder, names: { fill: plain, newFile, resize, words } } = box(), doc = newFile({ width: 320, height: 200 }), thing = resize(PHOTOS['mug.jpg']!, { width: 180, height: 180, fit: 'inside' });
+  doc.add(plain(320, 200, GROUND), { name: 'Ground' });
+  doc.add(thing, { name: 'Photo', left: 312 - thing.width, top: 10 });
+  doc.add(words(title, { size: 17, color: '#222222' }), { name: 'Title', left: 18, top: 80 });
+  doc.add(words('$24', { size: 12, color: '#222222' }), { name: 'Price', left: 18, top: 108 });
+  doc.saveCopy('card.psd');
+  return new Uint8Array(folder.results[0]!.bytes as Uint8Array);
+}
+it('makes a card that was wide already in every wide size, its sides kept and its own words off the product', async () => {
+  for (const size of ['288x216', '412x216', '384x216']) {
+    const all = await laid(wideCard('Speckled mug 12'), size, [{ Title: 'Mug', Price: '$24', Photo: 'mug.jpg' }]);
+    expect(all, size).toHaveLength(1);
+    expect(all[0]!.Title!.right, size).toBeLessThanOrEqual(thingIn(all[0]!.Photo!).left);
+  }
+});
+it('sets one endless word smaller alone, and still makes its card', async () => {
+  const mug = { Title: 'Mug', Price: '$24', Photo: 'mug.jpg' }, long = { ...mug, Title: 'Donaudampfschifffahrtsgesellschaftskapitänsvase' };
+  const [alone] = await laid(card(), '384x216', [mug]), both = await laid(card(), '384x216', [mug, long]);
+  expect(both).toHaveLength(2);
+  expect(both[0]!.Title!.height / alone!.Title!.height).toBeGreaterThan(0.7);
+  expect(both[1]!.Title!.right).toBeLessThanOrEqual(384);
 });
 
 it('lays a file out as before once a person moved something in it, and in an upright size always', async () => {
