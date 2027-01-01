@@ -29,7 +29,7 @@ const SheetTile = memo(function SheetTile({ edge, given, isChosen, made, name, o
   return (
     <li className="relative min-w-0" data-ask-live-tile={state} title={name}>
       <button aria-label={SHEET_COPY.open(name, state === 'own' ? '' : SHEET_COPY.is[state])} className="focus-ring block w-full rounded-[4px]" data-ask-sheet-tile={name} onClick={() => onOpen(name)} tabIndex={isChosen ? 0 : -1} type="button">
-        <span className="relative block aspect-square overflow-hidden rounded-[4px]" ref={box} style={isLit ? { boxShadow: '0 0 0 2px var(--door)' } : undefined}>
+        <span className="relative block aspect-square overflow-hidden rounded-[4px]" ref={box} style={isLit ? { boxShadow: '0 0 0 2px var(--ask)' } : undefined}>
           <span className={`absolute inset-0 transition-opacity duration-300 motion-reduce:transition-none ${DIM.has(state) ? 'opacity-40' : ''}`}>{isNear ? <SheetPair edge={edge} given={given} made={made} name={name} showsGiven={showsGiven || state === 'left'} /> : null}</span>
         </span>
         <span className="flex items-center justify-center gap-1.5 overflow-hidden text-[13px] leading-5 text-on-canvas" style={{ height: SHEET_NAME, paddingBottom: 8 }}>
@@ -127,5 +127,5 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
 
 const SmallTile = memo(function SmallTile({ given, isLit, made, name, onOpen, showsGiven, title }: { readonly given: AskLivePicture | undefined; readonly isLit: boolean; readonly made: AskLivePicture | undefined; readonly name: string; readonly onOpen: (name: string) => void; readonly showsGiven: boolean; readonly title: string }) {
   const [box, isNear] = useIsNear<HTMLLIElement>();
-  return <li ref={box}><button aria-label={isLit ? SHEET_COPY.open(name, SHEET_COPY.is.doubt) : name} className="focus-ring relative block h-[88px] w-[88px] overflow-hidden rounded-[4px] bg-inset" onClick={() => onOpen(name)} style={isLit ? { boxShadow: '0 0 0 2px var(--door)' } : undefined} title={title} type="button">{isNear ? <SheetPair edge={176} given={given} made={made} name={title} showsGiven={showsGiven} /> : null}</button></li>;
+  return <li ref={box}><button aria-label={isLit ? SHEET_COPY.open(name, SHEET_COPY.is.doubt) : name} className="focus-ring relative block h-[88px] w-[88px] overflow-hidden rounded-[4px] bg-inset" onClick={() => onOpen(name)} style={isLit ? { boxShadow: '0 0 0 2px var(--ask)' } : undefined} title={title} type="button">{isNear ? <SheetPair edge={176} given={given} made={made} name={title} showsGiven={showsGiven} /> : null}</button></li>;
 });
