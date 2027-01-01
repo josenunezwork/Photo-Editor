@@ -14,6 +14,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Text in Photoshop files
+- Words in a PSD keep their place when you retype them. Before, the title of a card made by `npm run ask -- cards` dropped onto the price, and words in other files could jump to the upper left corner. Text that you open with **Edit on Canvas** and close unchanged stays exactly as it was, and leaves no step in History. Lines with automatic leading keep their distance.
+
 ### Wishes in Python from the command line (`npm run ask -- python`)
 - When a program takes a thing out of a photo, what stands beside it stays exactly as it was. Where the filling shows, or a shadow or a part of the thing is left, it says so and where.
 - **Ctrl-C** no longer throws a finished picture away: you get it, with the word that the check was not finished. The same holds when the time runs out. Press **Ctrl-C** once more to end at once.
