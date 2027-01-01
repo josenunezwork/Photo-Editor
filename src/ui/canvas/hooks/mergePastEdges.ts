@@ -56,7 +56,7 @@ function onFrame(target: Document, { h: height, w: width, x, y }: { readonly h: 
   return { ...target, height, layers, revision: target.revision + 1, width };
 }
 
-/** What a step of 8-bit rounding on the way moves a channel at most (`MERGE_ROUNDING` in `useLayerMergeActions`). */
+/** What a step of 8-bit rounding on the way moves a channel at most. */
 const SAME = 3;
 /** The rim of a turned layer rounds a stray pixel further, so a few may, for this many pixels of the photo's sides. */
 const SIDE_PER_STRAY = 10;

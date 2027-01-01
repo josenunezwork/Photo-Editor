@@ -66,6 +66,14 @@ export function mergeDownDone(activeLayer: Layer, lowerLayer: Layer, looksDiffer
   return notes.length === 0 ? 'Merged layer down' : ['Merged layer down.', ...notes].join(' ');
 }
 
+/**
+ * For a merge that changed the photo though nothing foresaw it, as an effect may that goes by the place on the canvas.
+ * It gives no reason, because none is known.
+ */
+export function withLooksDifferentNote(done: string, looksDifferent: boolean): string {
+  return looksDifferent ? done + (done.endsWith('.') ? '' : '.') + ' The photo looks different.' : done;
+}
+
 /** For a merge that could not keep what reaches past the photo: too large, or an adjustment goes by the photo's edge. */
 export function withCutOffNote(done: string, cutOff: boolean): string {
   return cutOff ? done + (done.endsWith('.') ? '' : '.') + ' What lay outside the photo is cut off.' : done;

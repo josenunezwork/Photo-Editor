@@ -39,8 +39,9 @@ it('says so, with Undo, when grouping a clipped layer with a plain one changes t
   expect([tone, action.label]).toEqual(['success', 'Undo']);
 });
 
-it('says nothing when the photo stays the same, and does not look at it when nothing can change', () => {
-  expect(grouped(['clipped', 'plain'], 1).notify).not.toHaveBeenCalled();
+it('says nothing when nobody can see the change, and does not look at it when nothing can change', () => {
+  expect(grouped(['clipped', 'plain'], 14).notify).not.toHaveBeenCalled();
+  expect(grouped(['clipped', 'plain'], 17).notify).toHaveBeenCalledTimes(1);
   const { looked, notify } = grouped(['plain', 'top'], 40);
   expect([looked, notify.mock.calls.length]).toEqual([0, 0]);
 });

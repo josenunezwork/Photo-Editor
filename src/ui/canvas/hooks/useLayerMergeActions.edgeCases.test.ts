@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
 import { drawnFrame } from '@/engine/drawnFrame';
+import { createAdjustmentNode } from '@/engine/ops/registry';
 import { stampVisibleActionMeta, stampVisibleInsertIndex, stampVisibleSummary } from '@/lib/stampVisible';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createLayerStyle, createRasterLayer, type Layer } from '@/model/Layer';
@@ -322,6 +323,22 @@ describe('Merge Layers and Merge Visible', () => {
     expect(said(run('selected', ['b', 'c']).showToast)).toBe('Merged 2 layers');
     const byLayers: Compositor['readCompositePixelsSrgb'] = (target) => ({ data: new Uint8Array(256).fill(target.layers.length * 20), height: 8, width: 8 });
     expect(said(run('selected', ['b', 'c'], byLayers).showToast)).toContain('The photo looks different');
+  });
+
+  it('says so too when an effect merged into the layer changes the photo and nothing foresaw it', () => {
+    const merged = (step: number, more: Partial<Layer>) => {
+      const { compositor } = makeCompositor(), showToast = vi.fn(), size = { height: 8, width: 8 };
+      Object.assign(compositor, { readCompositePixelsSrgb: vi.fn((target: { layers: readonly unknown[] }) => ({ data: new Uint8Array(256).fill(100 + target.layers.length * step), ...size })) });
+      const layer = (id: string) => createRasterLayer({ ...size, id, name: id });
+      useEditorStore.getState().setDocument(createDocument({ ...size, activeLayerId: 'b', layers: [layer('a'), { ...layer('b'), ...more }], name: 'Effect' }));
+      renderHook(() => useLayerMergeActions(makePorts({ compositorRef: { current: compositor }, showToast }))).result.current.mergeDown();
+      const [message, , action] = showToast.mock.calls[0]!;
+      return { message, undo: action?.label };
+    };
+    const pixelize = { effects: [createAdjustmentNode('pixelize')] };
+    expect(merged(40, pixelize)).toEqual({ message: 'Merged layer down. The photo looks different.', undo: 'Undo' });
+    expect(merged(14, pixelize).message).toBe('Merged layer down');
+    expect(merged(40, {}).message).toBe('Merged layer down');
   });
 
   it('compares a photo too large to read at once too, instead of saying it looks different', async () => {

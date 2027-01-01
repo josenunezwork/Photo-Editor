@@ -18,6 +18,10 @@ the lowest lost its clip and the others clipped to that one. In 60 made-up stack
     as cut off.
 - A blur that lies over a photo which fills the canvas repeats the photo's edge. Nothing lay outside there, so nothing is said.
 - Flatten and the two Stamps stay as they were: they show what is on the photo.
+- Where effects or styles are merged into pixels, the photo is compared before and after, also when nothing foresaw a change. If it changed and nothing else was said, the
+  notice says "The photo looks different.", with Undo. Words with Bevel & Emboss are such a case, by 20 of 255 levels.
+- Merge and Group speak of a changed photo from 16 of 255 levels, one number in `looksDifferent.ts`. Of 15 notices on clipped layers 12 were about changes of 14 levels or
+  less, which nobody sees.
 
 **Group.**
 - When all chosen layers are clipped to one layer that stays outside, the group is clipped to it and they are not. The picture stays, and the grouping window lists no change.
@@ -28,3 +32,9 @@ the lowest lost its clip and the others clipped to that one. In 60 made-up stack
 
 **What a person may meet.** A filter that goes by the middle of a layer, such as a vignette, goes by the middle of the larger layer, as on any layer larger than the photo. Over a
 see-through or soft-edged base two grouped layers that overlap can look a little different, because two clipped layers cover such a base a little more than one group does.
+
+**Known limits.**
+- Pixelize lays its blocks by the place on the canvas, and a merge keeps the blocks as they lie. The photo is the same before and after, so nothing is said. But the merged
+  layer, moved later or on a larger canvas, does not lay its blocks anew as the layer with the effect did: with blocks of 40 that was up to 2,400 pixels and 115 of 255
+  levels. This holds for every effect that goes by the place on the canvas.
+- Words with an Outer Glow that hang over the edge are cut off, and the notice says so, though they would fit.

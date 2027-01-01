@@ -4,9 +4,10 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
 
 import { showDocumentEditSuccess } from './documentEditNotifications';
+import { looksDifferent } from './looksDifferent';
 
-/** The longest edge the photo is compared at, and what rounding moves a channel at most, as after a merge. */
-const COMPARE_EDGE = 2000, ROUNDING = 3;
+/** The longest edge the photo is compared at, as after a merge. */
+const COMPARE_EDGE = 2000;
 
 function pixelsOnScreen(): Uint8Array | Uint8ClampedArray | null {
   try {
@@ -25,6 +26,6 @@ export function groupLayers(notify: ShowNotification | undefined, includeSelecti
   const was = plan && groupingMayLookDifferent(document, plan) ? pixelsOnScreen() : null;
   before.groupActiveLayer(includeSelection);
   const is = was && useEditorStore.getState().document !== document ? pixelsOnScreen() : null;
-  if (!plan || !was || !is || !was.some((value, index) => Math.abs(value - is[index]!) > ROUNDING)) return;
+  if (!plan || !was || !is || !looksDifferent(was, is)) return;
   showDocumentEditSuccess(notify, 'Grouped ' + countNoun(plan.rootIds.length, 'layer') + '. The photo looks different, because their place or what they are clipped to changed.', before);
 }
