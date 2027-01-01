@@ -31,6 +31,12 @@ class ByWords(unittest.TestCase):
             self.assertEqual(cg.find(IMG, 'the mug'), [])
         self.assertIn('nothing in the picture was found as "the mug"', said.getvalue())
 
+    def test_a_look_without_the_cutter_that_found_nothing_says_what_it_does_not_know(self):
+        for why in ('The cut-out model is not on this Mac.', ''):
+            with self.answering({'why': why, 'things': []}), contextlib.redirect_stdout(io.StringIO()) as said:
+                self.assertEqual(cg.find(IMG), [])
+            self.assertEqual(why in said.getvalue() and bool(said.getvalue()), bool(why))
+
     def test_a_cut_that_lost_a_part_says_so_and_a_mask_of_ones_own_is_left_alone(self):
         img, short = photo(ground(), mug()), without(mug(), HANDLE)
         for cut, words in ((lambda: cg.cutout(img), 'left out'), (lambda: cg.cutout(img, mask=short), None)):
