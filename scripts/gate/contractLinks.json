@@ -347,6 +347,14 @@
   ],
   "nonScanners": [
     {
+      "test": "scripts/deskHost/deskFolders.test.ts",
+      "reason": "Lists only temporary folders its own cases make."
+    },
+    {
+      "test": "scripts/deskHost/host.test.ts",
+      "reason": "Lists only temporary folders its own cases make."
+    },
+    {
       "test": "scripts/catalogue/webPhotos.test.ts",
       "reason": "Lists only temporary folders its own cases make."
     },
@@ -377,6 +385,10 @@
     {
       "test": "scripts/marketplaceBatch/batch.test.ts",
       "reason": "Lists the temporary output folders its own runs write."
+    },
+    {
+      "test": "scripts/askEnds.heavy.test.ts",
+      "reason": "Lists only the temporary folder its own case makes."
     },
     {
       "test": "scripts/batchBuild/batchBuild.heavy.test.ts",

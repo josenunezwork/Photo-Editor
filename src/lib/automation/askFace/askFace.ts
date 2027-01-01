@@ -49,6 +49,8 @@ export interface AskFaceDoubt extends AskLiveDoubt { readonly box?: AskLiveBox; 
 
 export type AskFaceEvent =
   | AskLiveEvent
+  /** Nothing was done, for what the card said before Send is no longer so: it is looked at again and stands there with the person's words, and with why. */
+  | { readonly kind: 'card anew'; readonly why: string }
   /** The road waits for `agree`. Also again, when it would cost more than was agreed. */
   | { readonly kind: 'plans'; readonly plan: AskPlan }
   /** All that was paid for this wish so far. `guessUsd`: what may have been paid besides, where no answer said it. */
@@ -57,6 +59,10 @@ export type AskFaceEvent =
    * Right before `done`: what was done, one short sentence each, and what the person should look at. `keeps`: what Keep would keep, one entry for each
    * new file or layer: the chosen file it was made from, null when it comes from none or from several. Empty: there was only something to say.
    */
+  /** What lies there is not kept yet, and is another thing now: its photo is in front again, was changed or is closed. Heard only once the work is done. */
+  | { readonly kind: 'did anew'; readonly lines: readonly string[]; readonly keeps: readonly (string | null)[] }
+  /** After `done`: something was made that the card does not show, such as a result that could not be brought. `bring` of the run brings it, and costs nothing. */
+  | { readonly kind: 'waits' }
   | { readonly kind: 'did'; readonly lines: readonly string[]; readonly doubts?: readonly AskFaceDoubt[]; readonly keeps?: readonly (string | null)[]; /** It broke off before it was finished, and nobody has looked at it: the first thing to do is to go on. */ readonly isUnfinished?: true; /** It lies there already while the work goes on, and somebody still looks at it: no `done` follows. Without lines it is taken away again. */ readonly isEarly?: true; /** It ended early: so many files it had not come to. `agree` does them, too. */ readonly others?: number; /** New files that stand in the place of no chosen one: made from several, from none, or one more from the same. */ readonly fresh?: readonly AskFaceNew[] };
 export interface AskFaceNew { readonly name: string; readonly picture?: AskLivePicture }
 
@@ -83,6 +89,8 @@ export interface AskRoadRun {
   still(words: string, agreedUsd: number): void;
   /** What a press that says something more can cost at most with the person's key, in words; missing where it is not paid so. */
   readonly nextPays?: string;
+  /** In the click: brings what `waits`, beginning with `started`. Until then nobody throws it away but the person. */
+  bring?(): void;
   /** While it is held down the photo shows how it was. */
   before(shows: boolean): void;
   /** Null: kept, as one step of Undo, or saved. `went`: the same, and where each went. Otherwise a sentence why not. `leaveOut`: files the person does not want. */
@@ -111,17 +119,22 @@ export interface AskFaceNow {
   /** The result can be seen and kept, and is still being checked. */
   readonly isEarly: boolean;
   readonly fresh: readonly AskFaceNew[];
+  /** Something was made that is not shown, and can be fetched at no cost. */
+  readonly waits: boolean;
 }
 
-export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, guessUsd: 0, did: [], doubts: [], keeps: null, others: 0, isUnfinished: false, isEarly: false, fresh: [] };
+export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, guessUsd: 0, did: [], doubts: [], keeps: null, others: 0, isUnfinished: false, isEarly: false, fresh: [], waits: false };
 
 /** One event more. `agreed` is the person's own press. After an end only a new start moves anything. */
 export function nextAskFace(now: AskFaceNow, event: AskFaceEvent | { readonly kind: 'agreed' }): AskFaceNow {
   // Money that is gone is gone, also when its answer comes after Stop.
   if (event.kind === 'spent') return { ...now, spentUsd: Math.max(now.spentUsd, event.usd), guessUsd: event.guessUsd ?? 0 };
+  if (event.kind === 'did anew') return now.phase === 'done' ? { ...now, did: event.lines, keeps: event.keeps } : now;
+  if (event.kind === 'waits') return { ...now, waits: true };
   if (event.kind !== 'started' && now.live.end !== null) return now;
   switch (event.kind) {
     case 'agreed': return now.phase === 'plans' ? { ...now, phase: 'works' } : now;
+    case 'card anew': return { ...NOTHING_ASKED, spentUsd: now.spentUsd, guessUsd: now.guessUsd };
     case 'plans': return { ...now, phase: 'plans', plan: event.plan };
     // What was said last was about the work before this result.
     case 'did': return { ...now, ...(event.isEarly ? { live: { ...now.live, line: '' } } : {}), did: event.lines, doubts: event.doubts ?? [], keeps: event.keeps ?? null, others: event.others ?? 0, isUnfinished: event.isUnfinished === true, isEarly: event.isEarly === true, fresh: event.fresh ?? [] };

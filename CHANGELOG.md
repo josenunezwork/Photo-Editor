@@ -15,7 +15,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Saved Looks
-- A Look that takes logos away finds more logos that reach over a product's edge: a label or a name that the cut-out would have kept, and a name that lies on its own soft shadow. It holds those photos for you to look at.
+- A Look that takes logos away finds more logos that reach over a product's edge: a label, a name or a flat shape in one color that the cut-out would have kept, and a name that lies on its own soft shadow. It holds those photos for you to look at.
+- When a photo is held because something in it may be a logo, the app and the commands now say where the first such thing lies, and what else it may be: a scrap, a shadow, or a part of the product that the outline left out.
 
 ### Text in Photoshop files
 - Words in a PSD keep their place when you retype them. Before, the title of a card made by `npm run ask -- cards` dropped onto the price, and words in other files could jump to the upper left corner. Text that you open with **Edit on Canvas** and close unchanged stays exactly as it was, and leaves no step in History. Lines with automatic leading keep their distance.
@@ -31,7 +32,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - On boards, brick, cloth and other ground with a pattern, the place of a removed thing can now be filled with that pattern, and no longer only softly. This needs the larger fill on your Mac: `npm run desk:models` brings it, after a yes.
 - **Ctrl-C** no longer throws a finished picture away: you get it, with the word that the check was not finished. The same holds when the time runs out. Press **Ctrl-C** once more to end at once.
 - A new shadow fades out softly before the edge of its picture, so it no longer ends in a straight line on a larger page.
-- A finished picture in which a shadow still ends in a straight line is named, with the place. Rows of four and more things that stand close can be missed.
+- A finished picture in which a shadow still ends in a straight line is named, with the place. It can be missed beside a row of things that have one flat color each.
 - Words or other work that you put on a cut-out stay when it gets a shadow. Where it cannot be told which of two pictures of a thing is the right one, the program says so, and you should look.
 - A flaw that shows only on a close search no longer leaves a finished picture **In doubt**. It says **Done** and names the flaw in its note. A wrong word or number, or a missing thing or file, still leaves it in doubt.
 - When one photo of a folder cannot be finished, the others are still handed over, and that one is named with the reason. Every photo that you should look at is named, too.
@@ -40,7 +41,15 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - A small foreign patch on a product that was to stay as it is, is pointed out with its place. It may be there on purpose, so look at it yourself. A wide smear is not reported.
 - A photo with a strong tint can be matched to the same photo without it.
 
+### Files that cannot be opened, in `npm run ask`
+- `line`, `look`, `run` and `cards` no longer stop at a file that is damaged or that your Mac does not let them open. The others are made, that one is named with the reason, and the command ends with 2, for not all is done. `python` ends with 2 then, too, and with `--say` a damaged photo no longer costs you the result.
+- A line goes on past such a file only where it does the same to each photo by itself, as in `photos.each((one) => one.light(0.3))` or `for (const one of photos) one.light(0.3).save()`. Any other line over several photos makes nothing and says so, for it could change another photo than you mean.
+- `mend` names a photo that cannot be opened before it asks you, and sends the others.
+- `review` names a picture that it could not show, with the reason, and no longer counts it as good.
+- A folder or a link that is named like a photo is named as left out.
+
 ### Ctrl-C in `npm run ask`
+- However `npm run ask` ends, nothing that it started goes on by itself or costs anything more: also when its window is closed or the command is ended hard from outside.
 - One **Ctrl-C** while a wish is made or looked at keeps the picture that is there, and says that its check was not finished and what it cost. Run the same command again to go on: an answer that came before the stop is not asked or paid for again. Only `python` begins anew. Press **Ctrl-C** once more to end at once.
 
 ### Light in a dark photo, in Ask and in Python

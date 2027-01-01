@@ -54,6 +54,22 @@ it('pays only by a press on Send, says the price before it, and lets a file in d
   expect(container).toBeTruthy();
 });
 
+it('puts the card up anew where it no longer holds: with why, the words, and what it costs now', async () => {
+  const pays = ['Claude plan', 'Claude account billed by use · costs money'], changing: AskRoad = { begin, sends: () => Promise.resolve({ short: () => 'Claude gets your words.', full: () => 'All of it.', pays: pays.shift()!, pictures: [], text: () => 'the text' }) };
+  render(<AskFace firstWish="A white ground" onClose={() => undefined} road={changing} />);
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getByText('Claude plan')).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  act(() => { send({ kind: 'started', who: 'Claude' }); });
+  await act(async () => { send({ kind: 'card anew', why: 'Another sign-in pays.' }); await Promise.resolve(); });
+  expect([screen.getByRole('alert').textContent, (screen.getByRole('textbox', { name: 'What should happen?' }) as HTMLTextAreaElement).value, screen.queryByText('Claude plan')]).toEqual(['Another sign-in pays.', 'A white ground', null]);
+  expect(screen.getByText('Claude account billed by use · costs money')).toBeTruthy();
+  // Nothing goes without another press.
+  expect(begin).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  expect(begin).toHaveBeenCalledTimes(2);
+});
+
 it('hands out nothing unfinished as if it were done: the first button goes on', async () => {
   render(<AskFace firstWish="Take the cable away" onClose={() => undefined} road={road} />);
   await act(async () => { await Promise.resolve(); });

@@ -228,6 +228,24 @@ cg.finish(['one.png', 'page.html'], 'All.')`, { beside, files, folder: lies, sta
     expect((await run(whole(ONE, "# stage: hand over\nopen('page.html', 'w').write('<b>')\ncg.finish('page.html', 'All.')"))).stages.at(-1)!.trouble).toMatch(/^cg\.finish handed over no file that can go to the person\. page\.html \(/u);
   });
 
+  it('measures against every photo that can be opened, and names what could not, whatever lies beside it', async () => {
+    const { given, run } = request(), beside = (name: string, bytes: Uint8Array): void => { const path = join(given[0]!, '..', name); writeFileSync(path, bytes); given.push(path); };
+    const unchanged = async (): Promise<readonly [readonly string[], readonly string[]]> => { const { check } = (await run("cg.finish(cg.open('cup.png'), 'As it was.')")).end.made!; return [check!.findings.map(({ id }) => id), [...check!.broken, ...check!.facts.filter((one) => one.includes('held against'))]]; };
+    // A camera's raw files begin as a TIFF does, or come in the box of a HEIC.
+    beside('raw.cr2', Buffer.from('II*\0\x10\0\0\0CR\x02\0 and more', 'latin1'));
+    beside('raw.cr3', Buffer.from('\0\0\0\x18ftypcrx \0\0\0\x01crx isom', 'latin1'));
+    beside('prices.csv', Buffer.from('cup;9'));
+    expect(await unchanged()).toEqual([['changed'], []]);
+    beside('phone.heic', Buffer.from('\0\0\0\x18ftypheic\0\0\0\0mif1heic', 'latin1'));
+    beside('half.png', readFileSync(given[0]!).subarray(0, 60));
+    expect(await unchanged()).toEqual([['changed'], [expect.stringMatching(/it was not held against phone\.heic and half\.png, which cannot be read$/u)]]);
+  });
+
+  it('hands over and measures the other results where one cannot be opened, and says which is missing', async () => {
+    const { run } = request(), { check, files, missing } = (await run("open('bad.png', 'w').write('none')\ncg.save(cg.open('cup.png')[:50], 'good.png')\ncg.finish(['bad.png', 'good.png'])")).end.made!;
+    expect([files, missing, check!.broken, check!.facts.some((fact) => fact.startsWith('good.png: 120 wide, 50 high'))]).toEqual([['good.png'], [expect.stringMatching(/^bad\.png \(/u)], [], true]);
+  });
+
   it('runs all anew once a photo changed', async () => {
     const { given, run } = request();
     await run(whole(ONE, TWO));

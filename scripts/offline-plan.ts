@@ -253,6 +253,8 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'performance-lazy/*': onlineOnce('the performance diagnostics panel'),
   // The desktop shell loads from its own package and registers no service worker.
   'desktop-host-lazy/*': onlineOnce('nothing: only the desktop app uses it'),
+  'menu-rare-lazy/menu-rare-ask-desk.js': onlineOnce('nothing: only the desktop app has the Python desk'),
+  'worker-lazy/deskPicture.worker.js': onlineOnce('nothing: only the desktop app has the Python desk'),
 
   // The browser reads these itself when it installs the app, not through the worker.
   'manifest.webmanifest': unused('nothing: the browser’s own install prompt'),

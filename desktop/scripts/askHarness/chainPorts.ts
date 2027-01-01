@@ -1,5 +1,4 @@
 /** What a chain may call, outside the app: the cut-out model of this tree, Claude through a command, and the image model. */
-import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +15,7 @@ import { saveHandImage } from '../../../scripts/hand/io';
 import { chainPainter, type SendPicture } from '../../../scripts/generalImageWorker/chainPaint';
 import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObjectModel';
 import { CLAUDE_ALONE } from '../../src/claudeAlone';
+import { spawnTied } from '../../src/spawnTied';
 import type { Purse } from './purse';
 
 export { takeSecrets } from './takeSecrets';
@@ -88,7 +88,7 @@ export function eyeByCommand(desk: string, signal: AbortSignal, model: keyof typ
 
 function commandSays(command: string, args: readonly string[], given: string, signal: AbortSignal, env = process.env, cwd?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], signal, env, ...(cwd === undefined ? {} : { cwd }) });
+    const child = spawnTied(command, args, { stdio: ['pipe', 'pipe', 'inherit'], signal, env, ...(cwd === undefined ? {} : { cwd }) });
     let out = '';
     child.stdout.setEncoding('utf8').on('data', (piece: string) => { out += piece; });
     child.once('error', reject);

@@ -19,7 +19,7 @@ import type { Front } from '@/lib/automation/programBox/programBox';
 import { loadHandImage } from '../../../scripts/hand/io';
 import { endedBy } from '../pydesk/oneGo';
 import type { Asker } from './askAskers';
-import type { Given } from './askFiles';
+import { whyShut, type Given } from './askFiles';
 import { besides, macPorts, type AskBox, type BoxJob, type KeptIn, type MacTools } from './askHands';
 import { Sentence } from './askWords';
 
@@ -27,11 +27,24 @@ const KIT = join(import.meta.dirname, '../../../src/lib/automation/programBox/ki
 /** The commands with the photo tools, as every writer of this command line reads them. No image model is ever there. */
 export const kitPage = (): string => photoGuide(readFileSync(join(KIT, 'PAGE.md'), 'utf8'), readFileSync(join(KIT, 'PHOTO.md'), 'utf8'), false);
 
-/** Read before anything is sent: one that cannot be read ends the run while it is still free. */
+/** Of a file that cannot be opened, in whole sentences. */
+export function unreadable(name: string, error: unknown): string {
+  const why = whyShut(error) ?? (error instanceof Error ? error.message.trim() : '');
+  return `${name} cannot be read.${why ? ` ${why[0]!.toUpperCase()}${why.slice(1).replace(/\.$/u, '')}.` : ''}`;
+}
+/** Throws a sentence that names the first one that cannot be read. */
 export function readPhotos({ folder, names }: Given): ReadonlyMap<string, Pixels> {
   return new Map(names.map((name) => {
-    try { const { data, height, width } = loadHandImage(join(folder, name)).photo; return [name, { width, height, data: data as Uint8ClampedArray<ArrayBuffer> }] as const; } catch (error) { throw new Sentence(`${name} cannot be read. ${error instanceof Error ? error.message : ''}`.trim()); }
+    try { const { data, height, width } = loadHandImage(join(folder, name)).photo; return [name, { width, height, data: data as Uint8ClampedArray<ArrayBuffer> }] as const; } catch (error) { throw new Sentence(unreadable(name, error)); }
   }));
+}
+
+/** What can be read of them, and of each of the others why not. Throws where nothing can. */
+export function readWhatCan(given: Given): { readonly photos: ReadonlyMap<string, Pixels>; readonly unread: ReadonlyMap<string, string> } {
+  const photos = new Map<string, Pixels>(), unread = new Map<string, string>();
+  for (const name of given.names) try { photos.set(name, readPhotos({ ...given, names: [name] }).get(name)!); } catch (error) { if (!(error instanceof Sentence)) throw error; unread.set(name, error.message); }
+  if (!photos.size) throw new Sentence(given.names.length === 1 ? [...unread.values()][0]! : `None of the photos in ${given.folder} can be read. ${[...unread.values()][0] ?? ''}`.trim());
+  return { photos, unread };
 }
 
 export interface Ran { readonly end: RoadEnd; /** It was stopped, or its time was over, before anybody had finished checking it. */ readonly isCutOff: boolean; /** The wish needed a picture that only an image model can draw. */ readonly wantedPicture: boolean }
