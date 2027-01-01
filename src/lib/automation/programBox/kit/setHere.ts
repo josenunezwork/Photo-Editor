@@ -33,7 +33,7 @@ export interface SetHere {
 }
 
 /** The kit's own shadow at its full strength, as a set measures it beside most things (askSet/measure.ts): a wide one and one that is lit from a side throw more. Less than `NONE` is no shadow. */
-const OWN_SHADOW = 0.13, NONE = 0.02;
+const OWN_SHADOW = 0.2, NONE = 0.02;
 /** What reckoning adds to a whole number: a box that has to hold a thing is rounded outward, and by no more than that. */
 const HAIR = 1e-6;
 /** So much of its own width and height more on every side of a thing, when it is cut out: a pale sole on a pale ground lies at the edge of what was measured, and a tight box cuts it off. What is told of a photo stays the tight box. */

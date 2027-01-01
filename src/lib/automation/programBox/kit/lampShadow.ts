@@ -27,6 +27,8 @@ const CELLS = 200;
 /** Of the light of the floor so much comes from the lamp and so much from the room; the rest reaches it always. The last is what the line where the thing touches loses besides. */
 const LAMP = 0.45, ROOM = 0.35, TOUCH = 0.6;
 const LAMP_POINTS = 96, ROOM_POINTS = 80, CARDS = 4;
+/** From its front to its back a thing measures about so much of its width at each height, and not only what its foot does: a bowl on a narrow foot throws a round shadow, and no streak. It is so deep from this share of its height on. */
+const BODY = 0.6, SOON = 0.12;
 /** Lower than this over the floor no light of the room is reckoned with: its shadow would be long, and too faint to be seen. */
 const LOWEST = 0.92;
 /** The floor beside the thing, in lengths of its long side: past that nothing is dark enough. */
@@ -85,11 +87,15 @@ export function lampShadow(thing: Picture, { above, back, low, right, strength, 
   const beside = Math.ceil(long * BESIDE) + 2, behind = Math.ceil(long * BEHIND * Math.max(flat, 0.3) / 0.3) + 2, w = width + beside * 2, h = height + behind + Math.ceil(long * BEFORE + high) + 2;
   // Each solid cell by its height above the floor that lies under it.
   const many = data.reduce((sum, one, at) => sum + (at % 4 === 3 && one ? 1 : 0), 0), xs = new Float32Array(many), heights = new Float32Array(many), feet = new Float32Array(many), deep = new Float32Array(many);
+  const ends = Array.from({ length: height }, (_, y) => { let from = 0, to = width - 1; while (from < width && !data[(y * width + from) * 4 + 3]) from += 1; while (to > from && !data[(y * width + to) * 4 + 3]) to -= 1; return [from, to + 1 - from] as const; });
+  const footWide = stands.length ? stands.at(-1)! - stands[0]! + 1 : width;
   let points = 0;
   for (let x = 0; x < width; x += 1) for (let y = 0; y < height; y += 1) {
     const up = floor[x]! + high - y - 0.5;
     if (up < 0 || !data[(y * width + x) * 4 + 3] || (low !== undefined && up > low * height)) continue;
-    xs[points] = x + beside + 0.5; heights[points] = up; feet[points] = floor[x]! + high - 1 + behind; deep[points] = depth[x]! / (CARDS - 1); points += 1;
+    const [from, across] = ends[y]!, foot = depth[x]!, round = high < 1 ? BODY * flat * Math.sqrt(1 - ((x + 0.5 - from) / across * 2 - 1) ** 2) * Math.min(1, up / (SOON * height)) : 0;
+    // Only what is wider than the foot stands out before it, as a bowl does and a box does not.
+    xs[points] = x + beside + 0.5; heights[points] = up; feet[points] = floor[x]! + high - 1 + behind + round * Math.max(0, across - footWide) / 2; deep[points] = Math.max(foot, round * across) / (CARDS - 1); points += 1;
   }
   const light = new Float32Array(w * h), seen = new Int32Array(w * h);
   let turn = 0;

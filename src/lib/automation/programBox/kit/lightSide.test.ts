@@ -39,6 +39,7 @@ describe('from where the light comes', () => {
 
   it('is not told by a side of another stuff, however much lighter that is', () => {
     expect(lightSide(painted(WIDE, HIGH, (x) => (x < 100 ? [190, 50, 40] : [245, 244, 240])))).toBe(0);
+    expect(lightSide(painted(WIDE, HIGH, (x) => (x < 100 ? [240, 240, 238] : [30, 30, 32])))).toBe(0);
   });
 
   it('is told by the shadow of the photo: to which side it lies, or how far below a thing in the air', () => {
@@ -69,6 +70,13 @@ describe('a shadow on the floor', () => {
       for (let y = shade.top; y < shade.top + shade.height; y += 1) for (let x = shade.left - 1; x < shade.left + shade.width; x += 1) if (x + 1 < -NEAR || x > WIDE + NEAR || y > HIGH + 6) steepest = Math.max(steepest, Math.abs(alpha(x + 1, y) - alpha(x, y)), Math.abs(alpha(x, y + 1) - alpha(x, y)));
       expect(steepest).toBeLessThan(9);
     }
+  });
+
+  it('is a pool and no streak where a thing is wider than its foot, and does not stand out before the front of a box', () => {
+    const bowl = painted(300, 150, (x, y) => (y < 140 ? Math.abs(x - 150) < 150 * Math.sqrt(1 - (y / 165) ** 2) : Math.abs(x - 150) < 60) ? CLAY : null), box = painted(300, 150, () => CLAY);
+    const [round, flat] = [bowl, box].map((one) => alphaIn(shadow(one, { toRight: 0.8 }))) as [ReturnType<typeof alphaIn>, ReturnType<typeof alphaIn>], beside = Array.from({ length: 200 }, (_, n) => round(320, 40 + n));
+    expect(beside.filter((one) => one > Math.max(...beside) / 2).length).toBeGreaterThan(24);
+    expect(flat(150, 158)).toBeLessThan(20);
   });
 
   it('lies level and even below a thing in the air, whatever way its outline goes, for it has no foot there', () => {

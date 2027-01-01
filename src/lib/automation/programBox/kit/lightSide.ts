@@ -15,8 +15,8 @@ const RIM = 0.02, BAND = 0.1, LEAST_WIDE = 0.12, LEAST_ROWS = 8;
 const ALIKE = 1, DARK = 0.004;
 /** A bowl that one looks into shows its far side above, which is lit from the other side: the lower part counts so many times as much. */
 const LOWER = 0.45, COUNTS = 3;
-/** So many of the rows have to agree, and by so much light: a tenth more on one side is nothing. */
-const AGREE = 0.68, LEAST = 0.07;
+/** So many of the rows have to agree, and by so much light: a tenth more on one side is nothing. And by no more than this: no lamp makes such a difference, one side is black or white by itself. */
+const AGREE = 0.68, LEAST = 0.07, PAINT = 0.75;
 /** From this difference on, as a share of both, the light comes from that side altogether. */
 const ALTOGETHER = 0.45;
 
@@ -48,7 +48,7 @@ export function lightSide({ data, height, width }: Picture): number {
   let seen = 0;
   const middle = [...rows].sort((a, b) => a.by - b.by).find(({ counts }) => (seen += counts) >= all / 2)!.by;
   const agree = rows.reduce((sum, { by, counts }) => sum + (Math.sign(by) === Math.sign(middle) ? counts : 0), 0);
-  return Math.abs(middle) < LEAST || agree < all * AGREE ? 0 : Math.min(1, Math.max(-1, middle / ALTOGETHER));
+  return Math.abs(middle) < LEAST || Math.abs(middle) > PAINT || agree < all * AGREE ? 0 : Math.min(1, Math.max(-1, middle / ALTOGETHER));
 }
 
 /** How the shadow of a thing falls: to the right for each half of its height, below 0 to the left, and how far above its floor the thing hangs. */

@@ -202,7 +202,7 @@ it('levels a whole photo by its faint table edge, not by the leaning side of a l
 it('gives a thing that bulges out above its foot no dark wing beside it', () => {
   // A ball of yarn, 300 wide in the middle and 200 at its foot.
   const yarn = painted(300, 300, (x, y) => [40, 110, 130, Number(Math.abs(x - 150) < 150 - Math.max(0, y - 200) / 2)]), shade = kit().shadow(yarn), alpha = (x: number, y: number): number => pixel(shade, x - shade.left, y - shade.top)[3]!;
-  expect([alpha(150, 300) > 40, Math.max(...[265, 275, 285].flatMap((y) => [alpha(12, y), alpha(306, y)])) < 40]).toEqual([true, true]);
+  expect([alpha(150, 300) > 40, Math.max(...[240, 250, 260].flatMap((y) => [alpha(2, y), alpha(306, y)])) < 30]).toEqual([true, true]);
 });
 
 it('says how tall a thing may be and stay sharp, sets it just so tall, and names that when more is asked', () => {
