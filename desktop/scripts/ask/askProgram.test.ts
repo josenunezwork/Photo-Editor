@@ -15,7 +15,7 @@ import { deskGuide } from '../pydesk/deskGuide';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { carryOut } from './askCarry';
 import type { Asker } from './askAskers';
-import { lockOut, openDesk } from './askHandOver';
+import { clearUnchecked, layUnchecked, lockOut, openDesk } from './askHandOver';
 import type { Counts } from './askHands';
 import { standIn, stateOf, type StandIn } from './askHands.harness';
 import { forTerminal } from './askPlain';
@@ -37,6 +37,18 @@ const RUN = 'python --run program.py --in photos/mug.jpg --out out/mug';
 /** A writer that gives these programs, and eyes that find nothing. */
 const writes = (...programs: readonly string[]): Asker => { let nth = 0; return { asks: 2, trouble: () => null, cost: () => 'It cost nothing.', usd: () => 0, ask: ({ model }) => Promise.resolve({ usd: 0, ms: 1, text: model === 'small' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "words", "see": "none", "grade": "fine"}]}' : `\`\`\`python\n${programs[Math.min(nth++, programs.length - 1)]!}\n\`\`\`` }) }; };
 const WISH = { is: 'python', given: 'photos/mug.jpg', out: 'out', wish: 'on white', relay: null, redo: null, json: false, way: null, mostUsd: 1, yes: true } as const;
+it('lays out all that a stopped program had finished or nothing of it, and leaves what a person put there', () => {
+  const { here } = fresh(), out = join(here, 'out'), folder = join(here, 'photos'), laid = (...files: readonly string[]): ReturnType<typeof layUnchecked> => layUnchecked(out, { files, folder }), inside = (): readonly string[] => readdirSync(out, { recursive: true, encoding: 'utf8' }).filter((name) => !name.endsWith('.creative-gates-not-checked')).sort();
+  mkdirSync(out);
+  expect(laid('mug.jpg', 'gone.jpg')).toMatchObject({ files: [], lost: 'they could not be written' });
+  expect(inside()).toEqual([]);
+  expect(laid('mug.jpg', 'jar.jpg')).toEqual({ folder: 'not-checked', files: ['mug.jpg', 'jar.jpg'], lost: null });
+  writeFileSync(join(out, 'not-checked/mug.jpg'), 'mine now');
+  expect(laid('mug.jpg').folder).toBe('not-checked (2)');
+  clearUnchecked(out);
+  expect(inside()).toEqual(['not-checked', 'not-checked/mug.jpg']);
+});
+
 it.runIf(canTestDesk())('hands over the result that is there when the 20 minutes are over, says so, and ends as a stopped run', async () => {
   const over = new AbortController(), real = AbortSignal.timeout.bind(AbortSignal), loads = vi.spyOn(WRITERS, 'webp'), clock = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => (ms === 20 * 60_000 ? over.signal : real(ms))), wrote = writes(`${OPEN}\n${SAVE}`);
   try {
@@ -110,7 +122,16 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
     expect(said.at(-1)).toMatch(/^Stopped in the program:\n[\s\S]*NameError[\s\S]*not-checked/u);
     expect(rows.at(-1)).toMatchObject({ end: 'stopped', files: [], unchecked: ['not-checked/a.png', 'not-checked/b.png'] });
     await run(`${EACH}\ncg.finish(made, 'Both.')`);
-    expect(names()).toEqual(['a.png', 'b.png']);
+    expect([names(), existsSync(join(out, 'not-checked'))]).toEqual([['a.png', 'b.png'], false]);
+    // The name is no mark: what a person or a program calls so is theirs.
+    await run(`import os\n${EACH}\nos.makedirs('not-checked', exist_ok=True)\ncv2.imwrite('not-checked/c.png', img)\ncg.finish(made, 'Three.')`);
+    for (let n = 0; n < 2; n += 1) await run(`${EACH}\n${'#'.repeat(n)}\nmissing`);
+    expect([names(), said.at(-1)]).toEqual([['a.png', 'b.png', 'not-checked (2)/a.png', 'not-checked (2)/b.png', 'not-checked/c.png'], expect.stringContaining('not-checked (2): a.png, b.png')]);
+    // Where nothing can be written, why it stopped is still said first.
+    rmSync(join(out, 'not-checked (2)'), { recursive: true });
+    const shut = { hands: { ...one.hands, told: { ...one.hands.told, row: (row: object): void => { if ('stage' in row) chmodSync(out, 0o500); one.hands.told.row(row); } } } };
+    expect(await typed(shut, RUN).finally(() => { chmodSync(out, 0o700); })).toEqual({ good: 0, check: 0, left: 1 });
+    expect(said.at(-1)).toMatch(/^Stopped in the program:\n[\s\S]*NameError[\s\S]*could not be handed over, for nothing may be written there\./u);
   });
 
   it('shows the photos first, with a ruler and what code measured, and later a place of a result', async () => {
@@ -237,7 +258,7 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
   it('lays what was finished before its program stopped for good into a folder of its own, and calls it no result', async () => {
     const { hands, here, rows, said } = fresh({ askerFor: () => writes("made = cg.each({'a.png': cg.open('mug.jpg')}, lambda one: one.img)\nmissing") });
     expect(await askPython(WISH, hands)).toEqual({ good: 0, check: 0, left: 1 });
-    expect([readdirSync(join(here, 'out')).sort(), readdirSync(join(here, 'out/not-checked')), rows.at(-1)]).toMatchObject([['.ask', 'not-checked'], ['a.png'], { end: 'refused', files: [], unchecked: ['not-checked/a.png'] }]);
+    expect([readdirSync(join(here, 'out')).sort(), readdirSync(join(here, 'out/not-checked')).filter((name) => !name.startsWith('.')), rows.at(-1)]).toMatchObject([['.ask', 'not-checked'], ['a.png'], { end: 'refused', files: [], unchecked: ['not-checked/a.png'] }]);
     expect(said.some((line) => /nobody has checked/u.test(line))).toBe(true);
   });
 

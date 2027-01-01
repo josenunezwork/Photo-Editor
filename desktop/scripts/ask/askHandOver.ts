@@ -2,14 +2,14 @@
  * The output folder of `npm run ask -- python`: what it is for, who writes to it now, and how results are laid into it. A wish (askPython.ts) and a
  * program of one's own (askProgram.ts) both go through here. Nothing of the person's is ever written over or taken away.
  */
-import { accessSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
 import { freeName, oneLine } from '@/lib/automation/programBox/fileNames';
 
 import { batchLock, heldClaims, stillHeld } from '../../../scripts/catalogue/batchJournal';
-import { saidChanged } from '../pydesk/forPerson';
+import { saidChanged, whyUnwritten } from '../pydesk/forPerson';
 import type { Unchecked } from '../pydesk/pyDesk';
 import { HIDDEN, printOf } from './askRecord';
 import { Sentence } from './askWords';
@@ -103,14 +103,48 @@ export function layOut(out: string, wanted: readonly ToLay[], laid: readonly Lai
   });
 }
 
-/** What a program had finished before it stopped lies here, so that nobody takes it for a result. */
-const NOT_CHECKED = 'not-checked';
-export const isChecked = ({ name }: Laid): boolean => !name.startsWith(`${NOT_CHECKED}/`);
-/** Beside the last whole result, in the place of what an earlier stop left. The next result takes the place of both. */
-export function layUnchecked(out: string, { files, folder }: Pick<Unchecked, 'files' | 'folder'>, laid: readonly Laid[]): readonly Laid[] {
-  return [...laid.filter(isChecked), ...layOut(out, files.map((name) => ({ name: join(NOT_CHECKED, name), path: join(folder, name) })), laid.filter((one) => !isChecked(one)))];
+/** What a program had finished before it stopped lies in a folder of this name, so that nobody takes it for a result. Whether a folder is ours says only the mark in it, for a person or a program may use the name, too. */
+const NOT_CHECKED = 'not-checked', MARK = '.creative-gates-not-checked';
+interface Marked { readonly is: 'creative-gates-not-checked'; /** A copy or one that the person renamed is theirs. */ readonly folder: string; readonly files: readonly { readonly name: string; readonly print: string }[] }
+function markedIn(out: string, folder: string): Marked | null {
+  const at = join(out, folder);
+  if (!lstatSync(at, { throwIfNoEntry: false })?.isDirectory() || !lstatSync(join(at, MARK), { throwIfNoEntry: false })?.isFile()) return null;
+  try { const mark = JSON.parse(readFileSync(join(at, MARK), 'utf8')) as Marked; return mark.is === 'creative-gates-not-checked' && mark.folder === folder && mark.files.every(({ name }) => name === basename(name)) ? mark : null; } catch { return null; }
 }
-export const saidUnchecked = (out: string, laid: readonly Laid[], { changed, files, note, stayed }: Unchecked): string => [
-  `Not a result: ${files.length} ${files.length === 1 ? 'file' : 'files'} in ${join(out, NOT_CHECKED)}: ${laid.filter((one) => !isChecked(one)).map(({ name }) => basename(name)).join(', ')}`,
+/** What an earlier stop left goes. What the person changed or put there stays, and the folder is then theirs. */
+export function clearUnchecked(out: string): void {
+  for (const folder of readdirSync(out)) {
+    const at = join(out, folder);
+    for (const { name, print } of markedIn(out, folder)?.files ?? []) if (isWhole(at, name, print)) rmSync(join(at, name));
+    if (!markedIn(out, folder)) continue;
+    rmSync(join(at, MARK));
+    if (!readdirSync(at).length) rmdirSync(at);
+  }
+}
+/** All of them or none. `lost`: why none. It throws nothing, for why the program stopped is still to be said. */
+export function layUnchecked(out: string, { files: wanted, folder: from, lost }: Pick<Unchecked, 'files' | 'folder' | 'lost'>): { readonly folder: string; readonly files: readonly string[]; readonly lost: string | null } {
+  if (lost !== undefined) return { folder: NOT_CHECKED, files: [], lost };
+  const made: string[] = [];
+  let at: string | null = null;
+  try {
+    clearUnchecked(out);
+    const folder = freeName(NOT_CHECKED, (name) => isTaken(join(out, name))), files: { name: string; path: string; print: string }[] = [];
+    for (const one of wanted) { const path = join(from, one); files.push({ name: freeName(oneLine(one).trim() || 'file', (name) => name === MARK || files.some((other) => other.name.toLowerCase() === name.toLowerCase())), path, print: printOf(path) }); }
+    mkdirSync(join(out, folder));
+    at = join(out, folder);
+    // First, so that a run that is ended hard leaves nothing that nobody knows.
+    writeFileSync(join(at, MARK), JSON.stringify({ is: 'creative-gates-not-checked', folder, files: files.map(({ name, print }) => ({ name, print })) } satisfies Marked), { flag: 'wx' });
+    for (const { name, path } of files) {
+      try { copyFileSync(path, join(at, name), constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') made.push(name); throw error; }
+      made.push(name);
+    }
+    return { folder, files: files.map(({ name }) => name), lost: null };
+  } catch (error) {
+    if (at !== null) try { for (const name of [...made, MARK]) rmSync(join(at, name), { force: true }); rmdirSync(at); } catch { /* Somebody else laid something there, or nothing can be taken away either. */ }
+    return { folder: NOT_CHECKED, files: [], lost: whyUnwritten((error as NodeJS.ErrnoException).code) };
+  }
+}
+export const saidUnchecked = (out: string, { files, folder, lost }: ReturnType<typeof layUnchecked>, { changed, note, stayed }: Unchecked): string => (lost !== null ? `What it had finished before could not be handed over, for ${lost}.` : [
+  `Not a result: ${files.length} ${files.length === 1 ? 'file' : 'files'} in ${join(out, folder)}: ${files.join(', ')}`,
   note, ...(changed.length ? [saidChanged(changed)] : []), ...(stayed.length ? [`Not among them: ${stayed.join('; ')}`] : []),
-].join('\n');
+].join('\n'));

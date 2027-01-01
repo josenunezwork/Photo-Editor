@@ -140,10 +140,11 @@ class Each(unittest.TestCase):
         def work(one):
             rows.append(f'{one.name},{len(one.name) + len(rows)}')
             write('last.csv', f'name,price\n{rows[-1]}\n')
-            write('price.txt', f'{len(rows) * 7}')
+            write('steps.txt', f'{len(rows)} photos, {len(PLAIN) - len(rows)} to do')
+            write('mended.csv', rows[-1])
             write('added.csv', f'{rows[-1]}\n', 'a')
-            write('whole.csv', '\n'.join([*rows, f'{len(rows)} photos']))
-            write('whole.json', json.dumps({'photos': rows}))
+            write('whole.csv', '\n'.join([f'{len(rows)} photos', *rows, f'mean {len(rows) / 7}']))
+            write('whole.json', json.dumps({'last': rows[-1], 'photos': rows}))
             write('how.json', '{"ground": "#ffffff"}')
             write('tmp.txt', one.name)
             assert one.name != 'd.png', 'the sole is cut'
@@ -151,8 +152,12 @@ class Each(unittest.TestCase):
         made = cg.each(PLAIN, work)
         self.assertEqual([one.name for one in made.left], ['d.png'])
         self.assertEqual([step for _, step in self.desk.steps if step.faults], [])
+        self.assertEqual([step for _, step in self.desk.steps if step.told()], [])
+        # What the program puts right behind it is right.
+        write('mended.csv', '\n'.join(rows))
         note = self.handed_over(made)['note']
-        for name, is_told in (('last.csv', True), ('price.txt', True), ('added.csv', False), ('whole.csv', False), ('whole.json', False), ('how.json', False), ('tmp.txt', False)):
+        self.assertIn('last.csv no longer has what was written there for a.png; b.png; c.png: a later photo', note)
+        for name, is_told in (('mended.csv', False), ('steps.txt', False), ('added.csv', False), ('whole.csv', False), ('whole.json', False), ('how.json', False), ('tmp.txt', False)):
             self.assertEqual(name in note, is_told, name)
 
     def test_what_was_finished_before_a_stop_is_there_and_says_that_nobody_checked_it(self):
@@ -168,15 +173,20 @@ class Each(unittest.TestCase):
         cards = cg.each(small, card)
         cg.save(PLAIN['a.png'], 'half-done.png')
         rest = talk.so_far()
-        self.assertEqual(rest['files'], ['card-a.png', 'card-b.png', 'card-d.png', 'list.csv'])
-        self.assertRegex(rest['note'], 'nobody has checked.*Left out: c.png: what was made of it')
+        self.assertEqual(rest['files'], ['card-a.png', 'card-b.png', 'card-d.png'])
+        self.assertRegex(rest['note'], 'nobody has checked.*Not among them.*: list.csv.*Left out: c.png: what was made of it')
         # A later step that stops at all of them takes nothing of it away.
         with self.assertRaises(NameError):
             cg.each(cards, lambda one: nothing)
         self.assertEqual(talk.so_far()['files'], rest['files'])
+        # What a later step wrote over is not what was finished.
+        cg.save(PLAIN['b.png'], 'card-b.png')
+        rest = talk.so_far()
+        self.assertEqual(rest['files'], ['card-a.png', 'card-d.png'])
+        self.assertRegex(rest['note'], 'Not among them.*: card-b.png; list.csv')
         # Pictures that were never saved are there under the names of their photos.
         cg.each(cards, lambda one: one.img[:5])
-        self.assertEqual(talk.so_far()['files'], rest['files'])
+        self.assertEqual(talk.so_far()['files'], ['card-a.png', 'card-b.png', 'card-d.png'])
         self.assertEqual(cg.open('card-a.png').shape[0], 5)
 
     def test_a_file_of_an_earlier_step_goes_out_only_as_that(self):

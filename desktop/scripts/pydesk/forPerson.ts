@@ -29,6 +29,8 @@ export const isNamedForPerson = (name: string): boolean => toldName(name) === na
 export const takeHanded = async (from: string, to: string, signal?: AbortSignal): Promise<string | null> => whyNot(from.slice(from.lastIndexOf('/') + 1)) ?? takePlain(from, to, { most: mostOf(from), signal });
 /** As it is told to the person, on one line each. */
 export const stayedFor = (name: string, why: string): string => `${toldName(name)} (${why})`;
+/** By the code of the error, for the person. */
+export const whyUnwritten = (code: unknown): string => (code === 'ENOSPC' || code === 'EDQUOT' ? 'this Mac has no room left on its disk' : code === 'EACCES' || code === 'EPERM' || code === 'EROFS' ? 'nothing may be written there' : 'they could not be written');
 /** That there are still others, for the person. */
 export const tooMany = (many: number): readonly string[] => (many > MOST_FILES ? [`${many - MOST_FILES} of the ${many} files that it made, for ${MOST_FILES} is the most at once`] : []);
 const listed = (all: readonly string[]): string => `${all.slice(0, 20).join('; ')}${all.length > 20 ? `; and ${all.length - 20} more` : ''}`;

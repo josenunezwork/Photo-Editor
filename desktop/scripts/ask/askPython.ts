@@ -27,7 +27,7 @@ import type { AskModel } from '../pydesk/resultEye';
 import { goTwice, TriesLate, twiceNotice, type TwoTries } from '../pydesk/twoTries';
 import { troubleText, type Asker, type Trouble } from './askAskers';
 import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
-import { beginRecord, bindFolder, boundTo, isChecked, layOut, layUnchecked, lockOut, openDesk, recordIn, refuseBusy, saidUnchecked, typedAs, wholeIn } from './askHandOver';
+import { beginRecord, bindFolder, boundTo, clearUnchecked, layOut, layUnchecked, lockOut, openDesk, recordIn, refuseBusy, saidUnchecked, typedAs, wholeIn } from './askHandOver';
 import type { Counts, Hands } from './askHands';
 import { ladderOf } from './askLadder';
 import { agreed, ceilingOf } from './askMoney';
@@ -125,8 +125,9 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     const otherFrom = two?.other && isLaid ? join(two.other.folder, 'handed') : null, other = otherFrom ? await takeSaved(two!.other!.files.map((path) => [path, basename(path)] as const), otherFrom) : null, others = (other?.taken ?? []).map((name) => ({ name: join(OTHER, name), path: join(otherFrom!, name) }));
     // Nobody has finished checking these, and an earlier run may have laid out checked ones.
     const replaced = isLaid && (stop.aborted || ran.end.isCutOff) ? wholeIn(out, was) : [];
-    const laid = isLaid ? layOut(out, [...handed.files, ...handed.beside, ...others], was) : unchecked ? layUnchecked(out, unchecked, was) : was, names = isLaid ? laid.slice(0, laid.length - others.length).map(({ name }) => name) : [], beside = others.length ? dirname(laid.at(-1)!.name) : null, unseen = names.slice(handed.files.length);
-    bindFolder(out, from, laid);
+    if (isLaid) clearUnchecked(out);
+    const lies = !isLaid && unchecked ? layUnchecked(out, unchecked) : null, laid = isLaid ? layOut(out, [...handed.files, ...handed.beside, ...others], was) : was, names = isLaid ? laid.slice(0, laid.length - others.length).map(({ name }) => name) : [], beside = others.length ? dirname(laid.at(-1)!.name) : null, unseen = names.slice(handed.files.length);
+    if (isLaid) bindFolder(out, from, laid);
     for (const name of names.slice(0, handed.files.length)) told.say(`Saved: ${join(out, name)}`);
     for (const name of unseen) told.say(`Saved with it, and looked at by nobody: ${join(out, name)}`);
     if (laid !== was && replaced.length) told.say(`These replaced the files of an earlier run, and those lie whole in ${listed(replaced)}`);
@@ -140,10 +141,10 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     if (note && question === null) told.say(note);
     told.say(end === 'done' ? (small ? 'Done: nothing was found against it at a normal look.' : 'Done: nothing was found against it.') : question !== null ? `It asks: ${question} Put your answer into --say with your wish, then run it again.` : end === 'refused' ? 'Nothing was made.' : `In doubt. What was found against it:\n${doubts.map((one) => `- ${one}`).join('\n')}`);
     if (isMade) { writeFileSync(join(folder, 'program.py'), programText(program)); told.say(`To go on by hand with its program: npm --silent run ask -- python --run ${typedAs(join(folder, 'program.py'))} --out ${typedAs(out)}`); }
-    if (!isLaid && unchecked) told.say(saidUnchecked(out, laid, unchecked));
-    if (!isLaid && laid.some(isChecked)) told.say(`What ${unchecked ? 'else ' : ''}lies in ${out} is of an earlier run.`);
+    if (lies) told.say(saidUnchecked(out, lies, unchecked!));
+    if (!isLaid && was.length) told.say(`What ${lies ? 'else ' : ''}lies in ${out} is of an earlier run.`);
     told.say(spent());
-    told.row({ is: 'python', end, files: names, unseen, ...(!isLaid && unchecked ? { unchecked: laid.filter((one) => !isChecked(one)).map(({ name }) => name) } : {}), note, question, doubts, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round(asker.usd() * 10_000) / 100, seconds: Math.round((Date.now() - began) / 100) / 10, record: ran.folder, ...(two ? { twice: { moreSeconds: Math.round(two.ms.more / 100) / 10, other: beside } } : {}), ...(climb ? { ladder: join(folder, 'ladder.json') } : {}) });
+    told.row({ is: 'python', end, files: names, unseen, ...(lies ? { unchecked: lies.files.map((name) => join(lies.folder, name)) } : {}), note, question, doubts, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round(asker.usd() * 10_000) / 100, seconds: Math.round((Date.now() - began) / 100) / 10, record: ran.folder, ...(two ? { twice: { moreSeconds: Math.round(two.ms.more / 100) / 10, other: beside } } : {}), ...(climb ? { ladder: join(folder, 'ladder.json') } : {}) });
     if (stop.aborted || ran.end.isCutOff) throw new Sentence(stop.aborted ? STOPPED : TOO_LONG);
     return { good: Number(end === 'done'), check: Number(end === 'in doubt'), left: Number(end === 'refused') };
   } finally { rmSync(desk, { recursive: true, force: true }); await release(); }

@@ -38,6 +38,12 @@ _covers, _lost, _unread = {}, {}, {}
 """Where the thing lies in a picture that was made here, by its file: so who hands it on as an array need not have it cut out again. What seems to be left out of a cut-out. And why a given file cannot be read."""
 
 
+def mark_of(path):
+    """Another one after each time that the file is written."""
+    stat = os.stat(path)
+    return stat.st_mtime_ns, stat.st_size, stat.st_ino
+
+
 def _print_of(path):
     stat = os.stat(path)
     return path, stat.st_mtime_ns, stat.st_size
@@ -179,13 +185,13 @@ def listed(some):
 class Account:
     """What one call made, what it left out, what is to be looked at in the rest or is surely wrong there, and what the person hears of it. It lies among the steps
     of the desk (selfcheck.py), so that it is forgotten together with its cell. A program that is written in one go sees no line that is printed here.
-    `marks`: {name: why} of what is to be looked at; `of`: {file: the photo it was made of}; `gave`: the results themselves, each a photo or the name of a file, where they are finished as they are; `beside`: what else was saved for them."""
+    `marks`: {name: why} of what is to be looked at; `of`: {file: the photo it was made of}; `gave`: the results themselves, each a photo or the name of a file, where they are finished as they are; `files`: {file: its mark} of all that was saved for them, None where several photos wrote it."""
 
-    def __init__(self, tool, made, looks, says=(), faults=(), marks=None, of=None, gave=(), beside=()):
+    def __init__(self, tool, made, looks, says=(), faults=(), marks=None, of=None, gave=(), files=None):
         self.tool, self.line, self.made, self.left, self.looks, self.says, self.faults = tool, selfcheck._line(), [_called(one) for one in made], list(getattr(made, 'left', ())), looks, says, faults
         begins = [(name, f'look at {name}: ') for name in self.made] if marks is None else []
         self.marks, self.of = {name: look[len(begin):] for look in looks for name, begin in begins if look.startswith(begin)} if marks is None else marks, of or {}
-        self.gave, self.beside = {_called(one): one for one in gave}, beside
+        self.gave, self.files = {_called(one): one for one in gave}, files or {}
 
     def went(self, results):
         # What was left out is in the note of cg.finish.
@@ -212,9 +218,9 @@ def _called(one):
     return one if isinstance(one, str) else getattr(one, 'label', None) or one.name
 
 
-def keep_account(tool, made, looks, says=(), faults=(), marks=None, of=None, gave=(), beside=()):
+def keep_account(tool, made, looks, says=(), faults=(), marks=None, of=None, gave=(), files=None):
     if link.desk is not None:
-        link.desk.steps.append((link.desk.cell, Account(tool, made, looks, says, faults, marks, of, gave, beside)))
+        link.desk.steps.append((link.desk.cell, Account(tool, made, looks, says, faults, marks, of, gave, files)))
 
 
 def keep_marks(marks):
@@ -247,15 +253,15 @@ def standing():
 
 
 def given_so_far():
-    """What the sets of this program have given and no later one has gone on from, and the files that were saved for them beside it."""
-    gave, beside = {}, set()
+    """What the sets of this program have given and no later one has gone on from, and {file: its mark} of what was saved for them."""
+    gave, files = {}, {}
     for _, step in link.desk.steps if link.desk else ():
         if isinstance(step, Account) and (step.gave or step.left):
             for name in (*step.made, *(one.name for one in step.left)):
                 gave.pop(name, None)
             gave.update(step.gave)
-            beside.update(step.beside)
-    return list(gave.values()), beside
+            files.update(step.files)
+    return list(gave.values()), files
 
 
 def left_now():

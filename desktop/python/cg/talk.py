@@ -10,7 +10,7 @@ from PIL import Image
 from . import link, selfcheck
 from .layered import Layered
 from .pictures import ENDINGS, PHOTOS, names_here, open, picture, save
-from .sets import Photo, files_of, given_so_far, hidden, left_now, marks_now, once_each, standing
+from .sets import Photo, files_of, given_so_far, hidden, left_now, listed, mark_of, marks_now, once_each, standing
 from .told import WrongCall, told
 
 MOST_COMPARED, AT_ONCE, ROOM, LETTERS = 60, 8, 2400, (180, 90, 45, 0)
@@ -184,16 +184,24 @@ def finish(result, note=''):
 
 
 def so_far():
-    """For a program that stopped before cg.finish: {files, note} of what its sets had finished until then, or None. What else it saved may be half done, so nobody hears of it."""
-    desk, (gave, beside) = link.here(), given_so_far()
-    some = [one for one in gave if not isinstance(one, str) or os.path.isfile(one) or hidden.get(one, (None, None))[1]]
+    """For a program that stopped before cg.finish: {files, note} of what its sets had finished until then, or None. A file that several photos or a later step wrote may be half done: it stays, and the note names it."""
+    desk, (gave, files) = link.here(), given_so_far()
+
+    def is_whole(path):
+        at = path if os.path.isfile(path) else hidden.get(path, (None, None))[1]
+        return bool(at) and os.path.isfile(at) and files.get(path) == mark_of(at)
+    some = [one for one in gave if not isinstance(one, str) or is_whole(one)]
     if not some:
         return None
+    # A picture of theirs is saved anew here, whatever lay there.
+    names = {one if isinstance(one, str) else one.name for one in some}
+    stays = sorted(one for one in files if one not in names and os.path.isfile(one) and not is_whole(one))
     try:
-        finish(some, UNCHECKED)
+        finish(some, ' '.join(filter(None, [UNCHECKED, stays and f'Not among them, for several photos or a later step wrote it: {listed(stays)}.'])))
     except link.Ended:
         said = desk.said.pop('finished')
     desk.said.pop('steps_end', None)
-    # cg.finish takes every layered file along, and one of a later step may be half done.
-    files = [one for one in said['files'] if one in some or one in beside or not one.lower().endswith(('.psd', '.psb'))]
-    return {**said, 'files': files + sorted(one for one in beside if one not in files and os.path.isfile(one))}
+    beside = sorted(one for one in files if is_whole(one) and os.path.isfile(one))
+    # cg.finish takes along what its note names, and every layered file: one of a later step may be half done.
+    own = [one for one in said['files'] if one in names or one in beside or not (one in stays or one.lower().endswith(('.psd', '.psb')))]
+    return {**said, 'files': own + [one for one in beside if one not in own]}

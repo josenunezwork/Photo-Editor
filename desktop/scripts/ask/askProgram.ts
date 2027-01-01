@@ -12,7 +12,7 @@ import { lacksDesk } from '../pydesk/lockedPython';
 import { fileInRequest, lookAtOwn, runOwnProgram, type OwnEnd, type OwnFinding, type OwnLook, type OwnStage, type OwnTry, type OwnView } from '../pydesk/ownProgram';
 import { saidChanged, saidStayed } from '../pydesk/forPerson';
 import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
-import { bindFolder, boundIn, boundTo, isChecked, layOut, layUnchecked, lockOut, recordIn, saidUnchecked, typedAs, type Laid } from './askHandOver';
+import { bindFolder, boundIn, boundTo, clearUnchecked, layOut, layUnchecked, lockOut, recordIn, saidUnchecked, typedAs, type Laid } from './askHandOver';
 import type { Counts, Hands, Told } from './askHands';
 import { PROGRAM_HEAD } from './askProgramGuide';
 import { DESK_TAKES, readableFiles } from './askReadable';
@@ -56,7 +56,7 @@ function tellEnd(end: OwnEnd, stages: readonly OwnStage[], older: string | null,
   const last = stages.at(-1), before = stages.at(-2)?.names ?? [], still = older ? ` What ${unchecked ? 'else ' : ''}lies in ${older} is of the last run that ended with cg.finish.` : '', isWhole = last?.of === 1, again = isWhole ? 'A program with lines “# stage: …” goes on from the first stage that changed; without them all of it runs again.' : 'Mend it there and run it again: only that stage and what comes after it runs.';
   if (end.end === 'stopped') {
     const more = last!.stopped === 'time' ? '\nDo less in one stage, or make two of it.' : last!.stopped === 'memory' ? '\nLet go of large pictures that are not needed any more: del name.' : '';
-    say(`Stopped in ${last!.of === 1 ? 'the program' : `stage ${last!.stage} of ${last!.of}, ${last!.title}`}:\n${last!.trouble!}${more}${before.length ? `\nIn memory before it: ${namesOf(before)}` : ''}\n${unchecked ? `${unchecked}\n` : 'Nothing was handed over.'}${still} ${again}`);
+    say(`Stopped in ${last!.of === 1 ? 'the program' : `stage ${last!.stage} of ${last!.of}, ${last!.title}`}:\n${last!.trouble!}${more}${before.length ? `\nIn memory before it: ${namesOf(before)}` : ''}\n${unchecked ? `${unchecked}\n` : 'Nothing was handed over. '}${still ? `${still.trimStart()} ` : ''}${again}`);
     return { ...none, left: 1 };
   }
   if (end.end === 'asks') { say(`The program asks: ${end.question!}\nAsk the person yourself, write what they answer into the program and run it again. Nothing was handed over.${still}`); return { ...none, left: 1 }; }
@@ -122,13 +122,16 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
     });
     const row = (more: object): void => { told.row({ is: 'program', end: end.end, isAgain: end.isAgain, ...more, seconds: Math.round((Date.now() - began) / 100) / 10, record: folder }); };
     if (!end.made) {
-      const { unchecked } = end, laid = unchecked ? layUnchecked(out, unchecked, was?.laid ?? []) : was?.laid ?? [];
-      if (unchecked) bindFolder(out, from, laid);
-      row({ question: end.question, files: [], ...(unchecked ? { unchecked: laid.filter((one) => !isChecked(one)).map(({ name }) => name), note: unchecked.note } : {}) });
-      return tellEnd(end, stages, laid.some(isChecked) ? out : null, unchecked && saidUnchecked(out, laid, unchecked), told);
+      const { unchecked } = end, lies = unchecked && layUnchecked(out, unchecked);
+      row({ question: end.question, files: [], ...(unchecked && lies ? { unchecked: lies.files.map((name) => join(lies.folder, name)), note: unchecked.note } : {}) });
+      const counts = tellEnd(end, stages, was?.laid.length ? out : null, unchecked && lies && saidUnchecked(out, lies, unchecked), told);
+      signal.throwIfAborted();
+      return counts;
     }
     if (end.isAgain) told.say('Nothing changed since the last run, so nothing ran.');
-    const { beside, check, files, note } = end.made, laid = layOut(out, [...files, ...beside].map((name) => ({ name, path: join(end.made!.folder, name) })), was?.laid ?? []);
+    const { beside, check, files, note } = end.made;
+    clearUnchecked(out);
+    const laid = layOut(out, [...files, ...beside].map((name) => ({ name, path: join(end.made!.folder, name) })), was?.laid ?? []);
     bindFolder(out, from, laid);
     row({ files: laid.map(({ name }) => name), unmeasured: laid.slice(files.length).map(({ name }) => name), note, check });
     return tellMade(out, end.made, laid, told);

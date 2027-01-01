@@ -47,8 +47,8 @@ export interface Kernel {
   readonly run: (cell: number, code: string, limits: CellLimits, serve: (call: KernelCall, signal: AbortSignal) => Promise<KernelAnswer>, isStage?: boolean | 'once') => Promise<CellEnd>;
   /** To the memory as it was before that stage. False where it cannot be said for sure: then the cells before it have to run in a new process. */
   readonly goBack: (cell: number) => Promise<boolean>;
-  /** After a cell that stopped: what the sets of the program had finished before. Null where there is nothing, or the process is gone. */
-  readonly rest: () => Promise<CellEnd['finished']>;
+  /** After a cell that stopped: what the sets of the program had finished before. Null where there is nothing, or the process is gone; `lost` is the code of the error where it could not be saved. */
+  readonly rest: () => Promise<CellEnd['finished'] | { readonly lost: string }>;
   readonly close: () => Promise<void>;
 }
 
@@ -173,9 +173,9 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
     }),
     rest: () => new Promise((done) => {
       if (isOver) { done(null); return; }
-      const end = (made: CellEnd['finished']): void => { clearTimeout(timer); hear = null; leave = null; done(made); }, timer = setTimeout(() => { void kill(); }, MEASURE_MS);
-      leave = () => { end(null); };
-      hear = (message) => { if (message.is === 'rest') end(finishedOf(message)); };
+      const end = (made: CellEnd['finished'] | { readonly lost: string }): void => { clearTimeout(timer); hear = null; leave = null; done(made); }, timer = setTimeout(() => { void kill(); }, MEASURE_MS);
+      leave = () => { end({ lost: 'unknown' }); };
+      hear = (message) => { if (message.is === 'rest') end(isText(message.lost) ? { lost: message.lost } : finishedOf(message)); };
       tell({ is: 'rest' });
     }),
     run: (cell, code, limits, serve, isStage = false) => new Promise((done) => {

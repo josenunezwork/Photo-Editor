@@ -3,6 +3,7 @@
 A message is one line of JSON; where that line says `bytes: [n, ...]`, so many raw bytes follow it. Time and memory are held by the app from
 outside (desktop/scripts/pydesk/kernelProcess.ts), since a cell could switch off whatever is held in here.
 """
+import errno
 import hashlib
 import io
 import json
@@ -192,13 +193,13 @@ def told_error(error, name):
 
 
 def rest_of(desk):
-    """What a program that stopped had finished. It must never take the place of why it stopped, so nothing that goes wrong here is told."""
+    """What a program that stopped had finished, or `lost` where it could not be saved. It must never take the place of why the program stopped."""
     from cg import talk
     desk.said, sys.stdout = {}, io.StringIO()
     try:
         return talk.so_far() or {}
-    except BaseException:
-        return {}
+    except BaseException as error:
+        return {'lost': errno.errorcode.get(getattr(error, 'errno', None), 'unknown')}
 
 
 def end_with(parent):

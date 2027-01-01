@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { AGAIN, CELL_MB, CELL_MS, MOST_FILES, TOOL_MS } from './deskLimits';
 import { callDigest, deskStore, pictureDigest } from './deskStore';
 import { ToldFailure, type DeskAnswer, type DeskPicture, type DeskTools, type NamedCall, type Place } from './deskToolsPort';
-import { stayedFor, takeHanded, takeSaved, tooMany } from './forPerson';
+import { stayedFor, takeHanded, takeSaved, tooMany, whyUnwritten } from './forPerson';
 import { isRecord } from './frames';
 import { handIn } from './handIn';
 import { startKernel, type CellEnd, type CellLimits, type EndFault, type Kernel, type KernelAnswer, type KernelCall, type OwnFault, type StageLeft, type Stopped } from './kernelProcess';
@@ -71,7 +71,7 @@ export interface PyDeskAsk {
   readonly signal?: AbortSignal;
 }
 /** What a program had finished when it stopped. Nobody measured it or looked at it, so it is never a result. `files`: with their folder. */
-export interface Unchecked { readonly folder: string; readonly files: readonly string[]; readonly note: string; readonly stayed: readonly string[]; readonly changed: readonly string[] }
+export interface Unchecked { readonly folder: string; readonly files: readonly string[]; readonly note: string; readonly stayed: readonly string[]; readonly changed: readonly string[]; /** Why there are none, though the program had finished some. */ readonly lost?: string }
 /** One of the cells that what lies in memory is made of. */
 export interface LiveCell { readonly cell: number; readonly code: string; readonly ok: boolean; readonly limits: CellLimits; readonly result: CellResult }
 export interface PyDesk {
@@ -234,17 +234,18 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
     rest: async (folder) => {
       if (isClosed || isBusy || !kernel || kernel.isOver()) return null;
       isBusy = true;
+      const none = (code: unknown): Unchecked => ({ folder, files: [], note: '', stayed: [], changed: [], lost: until.aborted ? 'it was stopped' : whyUnwritten(code) });
+      // Why the program stopped is worth more than this, so nothing that goes wrong here is thrown.
       try {
         const made = await kernel.rest();
-        until.throwIfAborted();
-        if (!made?.files.length) return null;
+        if (!made || until.aborted) return made && none(null);
+        if ('lost' in made) return none(made.lost);
         await rm(folder, { recursive: true, force: true });
         const all = made.files.filter((name) => PLAIN_NAME.test(name)), { changed, stayed, taken } = await takeSaved(all.slice(0, MOST_FILES).map((name) => [at('work', name), name]), folder, until);
         return taken.length ? { folder, files: taken, note: made.note, stayed: [...stayed, ...tooMany(all.length)], changed } : null;
-      } catch {
-        // Why the program stopped is worth more than this, and a full disk must not take its place.
-        until.throwIfAborted();
-        return null;
+      } catch (error) {
+        await rm(folder, { recursive: true, force: true }).catch(() => undefined);
+        return none((error as NodeJS.ErrnoException).code);
       } finally { isBusy = false; }
     },
     addFinding: async (cell, text) => { record.findings = [...record.findings, { cell, text }]; await save(); },

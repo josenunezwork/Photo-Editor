@@ -5,7 +5,7 @@ import signal
 import threading
 import time
 import traceback
-from collections import deque
+from collections import Counter, deque
 from contextlib import contextmanager
 
 import numpy as np
@@ -14,7 +14,7 @@ from PIL import Image
 from . import link, selfcheck
 from .pictures import picture
 from .seeing import NothingFound
-from .sets import Named, Photo, Several, hidden, keep_account, laid_down, marks_now, once_each, set_of
+from .sets import Named, Photo, Several, hidden, keep_account, laid_down, listed, mark_of, marks_now, once_each, set_of
 from .told import WrongCall, told
 
 ALIKE, ALIKE_BY_CHECK = 3, 8
@@ -154,8 +154,7 @@ def _files():
         for name in names:
             path = os.path.normpath(os.path.join(folder, name))
             if not name.startswith('.'):
-                stat = os.stat(path)
-                found[path] = stat.st_mtime_ns, stat.st_size, stat.st_ino
+                found[path] = mark_of(path)
     return found
 
 
@@ -184,33 +183,27 @@ def _written_over(since, gave):
 
 
 class Texts:
-    """The texts that the photos share. One that each photo writes anew holds only the last of them, and no error says so."""
+    """What the photos wrote into texts that they share, by the name of the photo. Where a later photo wrote the file anew that is gone, and no error says so."""
 
     def __init__(self):
-        self._held, self.last = {}, {}
-
-    def seen(self, since, label):
-        """After the work on a photo, with the files that it wrote."""
-        for path in since:
-            if not path.lower().endswith(TEXTS) or _is_scratch(path) or not os.path.isfile(path) or os.path.getsize(path) > MOST_TEXT:
-                continue
-            with open(path, 'rb') as file:
-                now = file.read()
-            was, self._held[path] = self._held.get(path), now
-            if path in self.last or was is not None and self._is_lost(was, now):
-                self.last[path] = label
+        self._rows = {}
 
     @staticmethod
-    def _is_lost(was, now):
-        """Whether what other photos wrote is gone. A list that is written whole each time may count its rows anew, so where it grew a number that is gone says nothing."""
-        if now.startswith(was):
-            return False
-        was, now = (re.findall(r'\w+', one.decode('utf-8', 'replace')) for one in (was, now))
-        gone = set(was) - set(now)
-        return any(not one.isdigit() for one in gone) or bool(gone) and len(now) <= len(was)
+    def _has(path, name):
+        with open(path, encoding='utf-8', errors='replace') as file:
+            return re.search(rf'(?<!\w){re.escape(os.path.splitext(name)[0])}(?!\w)', file.read()) is not None
 
-    def said(self):
-        return [f'{path} holds only what was written for {label}, the last photo: each photo wrote it anew' for path, label in self.last.items() if os.path.isfile(path)]
+    def seen(self, since, name):
+        for path in since:
+            if path.lower().endswith(TEXTS) and not _is_scratch(path) and os.path.getsize(path) <= MOST_TEXT and self._has(path, name):
+                self._rows.setdefault(path, []).append(name)
+
+    def __iter__(self):
+        """Asked at the end: the program may have put it right since."""
+        for path, names in self._rows.items():
+            gone = [name for name in names if not self._has(path, name)] if os.path.isfile(path) else []
+            if gone:
+                yield f'{path} no longer has what was written there for {listed(gone)}: a later photo wrote the file anew.'
 
 
 def _results(one, made, since):
@@ -246,7 +239,7 @@ def each(photos, work):
     if not callable(work):
         raise WrongCall(f'work must be a function of one photo, as def work(one): return one.cut, not {work!r}.')
     some, desk = set_of(photos), link.desk
-    turns, texts, done, gave, clashes = Turns(len(some)), Texts(), {}, {}, {}
+    turns, texts, done, gave, clashes, wrote, writers = Turns(len(some)), Texts(), {}, {}, {}, {}, Counter()
     for n in turns:
         one, left = some[n], _seconds_left()
         if left is not None and left <= 0:
@@ -279,7 +272,9 @@ def each(photos, work):
             done[n] = results, once_each(one.doubt, marks_now().get(one.label), *(why for tool, why in selfcheck.heard if tool == 'cutout'))
             gave.update({result.casefold(): n for result in results if isinstance(result, str)})
             _saved[one.label] = _saved.get(one.label, set()) | since
-        texts.seen(since, one.label)
+            wrote[n] = since
+            texts.seen(since, one.name)
+        writers.update(since)
         for lost, path in over.items():
             if done.pop(lost, None):
                 turns.left.append(Named(some[lost].label, f'{one.label} was saved under the same name, {path}, and took its place', some[lost]._path))
@@ -312,9 +307,12 @@ def each(photos, work):
     faults = [f'{path} was saved for {", ".join(dict.fromkeys(names))}, one after the other, so only the last is there. Put the name of the photo into the name of its file, as f"card-{{one.name}}"' for path, names in clashes.items()]
     for one in faults:
         print(f'cg.each: {one}.')
-    account, rewritten = Several(names), texts.said()
+    account = Several(names)
     account.left = made.left
-    for said in rewritten:
-        print(f'cg.each: {said}. For all of them open it with "a", or write it once behind cg.each.')
-    keep_account('each', account, [*(f'look at {name}: {why}' for name, why in looks.items()), *rewritten], [f'{said}.' for said in rewritten], faults=faults, marks=looks, of=of, gave=made, beside={path for name in names for path in _saved.get(name, ()) if not _is_scratch(path)})
+    for said in texts:
+        print(f'cg.each: {said} For all of them open it with "a", or write it once behind cg.each.')
+    there, given = _files(), {one for one in made if isinstance(one, str)}
+    own = {path for n in done for path in wrote[n] if path in there and (path in given or not _is_scratch(path))}
+    keep_account('each', account, [f'look at {name}: {why}' for name, why in looks.items()], texts, faults=faults, marks=looks, of=of, gave=made,
+                 files={path: there[path] if _is_of_one(path) or writers[path] == 1 else None for path in own})
     return made
