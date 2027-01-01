@@ -4,12 +4,12 @@
  * run handed over, and what code measured of it) and `eye` (the desk that measures results and shows files; no program runs in there).
  */
 import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
-import { copyFile, lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { basename, extname, join, resolve } from 'node:path';
 
 import type { DeskTools, Place } from './deskToolsPort';
 import { isRecord } from './frames';
+import { handIn, layOver, markOf } from './handIn';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
 import { isNamedStage, stagesOf, type ProgramStage } from './programStages';
 import { takePlain } from './plainFiles';
@@ -79,14 +79,13 @@ interface OwnRecord { readonly is: 'creative-gates-own-program'; readonly versio
 const PYTHON = resolve(import.meta.dirname, '../../python'), STAGE_MS = 180_000, MEASURE_MS = 120_000, MOST_SHOWN = 4, MOST_BESIDE = 8, MOST_DOUBTS = 3, PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, LAYERED = /\.ps[db]$/iu, /** With these a thing is not to be as it was in its photo. */ TURNS = /\bcg\.(?:recolor|match|relight)\(/u;
 const readJson = async (path: string): Promise<unknown> => readFile(path, 'utf8').then((text) => JSON.parse(text) as unknown, () => null);
 const lay = (path: string, value: object): Promise<void> => writeFile(path, `${JSON.stringify(value, null, 1)}\n`);
-const copyTo = async (from: string, to: string): Promise<void> => { await mkdir(dirname(to), { recursive: true }); await copyFile(from, to, constants.COPYFILE_FICLONE); };
 const isFile = (path: string): Promise<boolean> => lstat(path).then((one) => one.isFile(), () => false);
 const texts = (value: unknown): readonly string[] => (Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : []);
 
 /** All that a stage hangs on beside its code and the stages before it: what was given, the tools, and our own Python. */
 async function groundOf(given: readonly string[], { name }: DeskTools): Promise<string> {
   const made = createHash('sha256').update(name), own = (await filesIn(PYTHON)).filter((one) => /(?:^requirements\.txt|\.py)$/u.test(one) && !/^test/u.test(one));
-  for (const path of [...given, ...own.map((one) => join(PYTHON, one))]) made.update(`${basename(path)}\n`).update(createHash('sha256').update(await readFile(path)).digest());
+  for (const path of [...given, ...own.map((one) => join(PYTHON, one))]) made.update(`${basename(path)}\n`).update(await markOf(path));
   return made.digest('hex');
 }
 
@@ -97,7 +96,7 @@ async function openFolder({ folder, given, tools }: OwnFolder): Promise<{ readon
   let record: OwnRecord = { is: 'creative-gates-own-program', version: 1, stages: 0, tries: 0, ...was, ground };
   const names = new Set(given.map((one) => basename(one)));
   for (const name of await readdir(join(home, 'given'))) if (!names.has(name)) await rm(join(home, 'given', name), { recursive: true });
-  for (const one of given) await copyTo(one, join(home, 'given', basename(one)));
+  for (const one of given) await handIn(one, join(home, 'given'));
   return { home, record, isSame: was?.ground === ground, save: async (next) => { record = { ...record, ...next }; await lay(path, record); } };
 }
 
@@ -137,13 +136,13 @@ async function openEye({ env, home, signal, store, tools }: { readonly home: str
       try { said = JSON.parse(printed.trim().split('\n').at(-1)!); } catch { /* It said nothing for us. */ }
       // Beside the views of the program, so that one folder holds all there is to look at.
       const seen: OwnView[] = [];
-      for (const { at, file, scale } of views) { const path = join(home, 'views', `look-${file}`); await copyTo(join(folder, 'views', file), path); seen.push({ path, at, scale }); }
+      for (const { at, file, scale } of views) { const path = join(home, 'views', `look-${file}`); await layOver(join(folder, 'views', file), path); seen.push({ path, at, scale }); }
       return { said, why, views: seen };
     },
     // A program that still runs may put something else in the place of its own file.
     lay: async (path, name) => {
       const to = join(folder, 'given', name);
-      if (!path.startsWith(join(home, 'work/'))) { await copyTo(path, to); return; }
+      if (!path.startsWith(join(home, 'work/'))) { await layOver(path, to); return; }
       const why = await takePlain(path, to, signal);
       if (why) throw new Error(`${basename(path)} cannot be shown: ${why}.`);
     },
@@ -250,7 +249,7 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
     // A wish that Claude did in this folder has tries of its own.
     const number = 1 + Math.max(0, ...(await readdir(join(home, 'tries')).catch(() => [])).map((one) => Number(/^try-(\d+)$/u.exec(one)?.[1] ?? 0))), folder = join(home, 'tries', `try-${number}`), work = join(home, 'work');
     const { beside, called, files } = await savedFor(work, finished, note), own = ownFaults(stepsEnd, (picture) => called.get(finished[picture] ?? '') ?? files[0]!, lineOf);
-    for (const file of [...files, ...beside]) if (finished.includes(file)) await copyTo(join(home, 'result', file), join(folder, file)); else await takePlain(join(work, file), join(folder, file), signal);
+    for (const file of [...files, ...beside]) if (finished.includes(file)) await layOver(join(home, 'result', file), join(folder, file)); else await takePlain(join(work, file), join(folder, file), signal);
     const made: Omit<OwnTry, 'check'> = { folder, files, beside, note, goals }, whole: OwnTry = { ...made, check: ask.isUnmeasured ? null : await measured(ask, home, `try-${number}`, program, made, own) };
     await lay(`${folder}.json`, whole);
     await save({ tries: number });

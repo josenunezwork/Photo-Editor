@@ -1,6 +1,6 @@
 /** Programs that somebody else wrote, run by the real Python in its lock with tools that only count. Skipped, or failing, as pyDesk.test.ts is. */
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -124,6 +124,18 @@ print(0)`);
     const over = runOwnProgram({ folder: join(folder, 'desk'), given, tools, program: "cg.finish(cg.open('cup.png'))", name: 'program.py', signal: halt.signal, onStage: () => { setTimeout(() => { halt.abort(new Error('Stop was pressed.')); }, 1); } });
     await expect(over).rejects.toThrow('Stop was pressed.');
     expect(existsSync(join(folder, 'desk/tries/try-1.json'))).toBe(false);
+  });
+
+  it('runs again with a photo that nobody may write to, and with a locked film beside it that no memory holds', async () => {
+    const { folder, given, look, run } = request(), film = join(folder, 'film.mov');
+    writeFileSync(film, ''); truncateSync(film, 3 * 1024 ** 3);
+    given.push(film);
+    chmodSync(given[0]!, 0o444); execFileSync('/usr/bin/chflags', ['uchg', film]);
+    try {
+      expect((await run(whole(ONE, TWO))).end.end).toBe('open');
+      expect((await run(whole(ONE, TWO, "# stage: count\nimport os\nprint(os.path.getsize('../given/film.mov'))"))).stages.map(({ isKept, printed }) => [isKept, printed])).toEqual([[true, 'ran one\n'], [true, 'ran two\n'], [false, '3221225472\n']]);
+      for (let turn = 0; turn < 2; turn += 1) expect((await look({ what: 'cup.png' }))[0]!.trouble).toBeNull();
+    } finally { execFileSync('/usr/bin/chflags', ['nouchg', film]); }
   });
 
   it('runs all anew once a photo changed', async () => {

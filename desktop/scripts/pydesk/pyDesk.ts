@@ -3,13 +3,13 @@
  * its record: `given` (the photos), `cells` (each one and what it returned), `views`, `store` (what costly calls gave), `result`, `record.json`,
  * and `work`, the only place where the Python may write. A process that is gone comes back by running the earlier cells again, out of the store.
  */
-import { constants } from 'node:fs';
-import { copyFile, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { callDigest, deskStore, pictureDigest } from './deskStore';
 import { ToldFailure, type DeskAnswer, type DeskPicture, type DeskTools, type NamedCall, type Place } from './deskToolsPort';
 import { isRecord } from './frames';
+import { handIn } from './handIn';
 import { startKernel, type CellEnd, type CellLimits, type EndFault, type Kernel, type KernelAnswer, type KernelCall, type OwnFault, type StageLeft, type Stopped } from './kernelProcess';
 import { takePlain } from './plainFiles';
 
@@ -119,7 +119,7 @@ async function layWhole(path: string, value: object): Promise<void> { await writ
 export async function openPyDesk({ env, folder, isLate = false, isStaged = false, limits: own, photos = [], signal, store: storeFolder, tools }: PyDeskAsk): Promise<PyDesk> {
   for (const one of FOLDERS) await mkdir(join(folder, one), { recursive: true });
   const home = await realpath(folder), at = (...parts: readonly string[]): string => join(home, ...parts), store = deskStore(storeFolder ?? at('store')), limits = { ...LIMITS, ...own };
-  for (const photo of photos) await copyFile(photo, at('given', basename(photo)), constants.COPYFILE_FICLONE);
+  for (const photo of photos) await handIn(photo, at('given'));
   const record: DeskRecord = await readFile(at('record.json'), 'utf8').then((text) => JSON.parse(text) as DeskRecord, () => ({ is: 'creative-gates-python-desk', version: 1, goals: [], findings: [], steps: [], spent: { cellMs: 0, toolMs: 0, usd: 0 }, finished: null }));
   let saving: Promise<void> = Promise.resolve();
   /** One after the other: two at once would take each other's half-written file away. */
