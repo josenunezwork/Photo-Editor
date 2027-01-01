@@ -32,7 +32,7 @@ import { useArrival } from './useArrival';
 
 /** The stage's card with the line under it, and its distance from the edge: what opens above it lies over the photo for a moment and moves nothing. */
 const LEAST_BELOW = 96;
-const BESIDE = 'flex max-h-80 flex-col gap-2 overflow-y-auto rounded-dialog bg-panel p-4 shadow-xl';
+const BESIDE = 'flex max-h-[min(20rem,34vh)] flex-col gap-2 overflow-y-auto rounded-dialog bg-panel p-4 shadow-xl';
 const SMALL = 'text-[12px] leading-4', LINE = 'text-[15px] leading-[22px] text-primary [overflow-wrap:anywhere]', FIELD = 'min-w-0 flex-1 bg-transparent text-[13px] leading-5 text-primary outline-none placeholder:text-secondary';
 /** The advice to say which thing is meant stands on the card until the first wish is sent; after that it is behind the press. */
 let hasToldWhich = false;
