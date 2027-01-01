@@ -90,7 +90,7 @@ export function openDeskModels({ ai: openAi, askWay, check, handedOf, places, si
       ({ paidBy } = account);
     }
     const { page, pictures, words } = await check.ready({ question, asked: { wish, photos, places }, texts, handed: handedOf(id) }, signal), shown = pictures.length ? { images: pictures } : {};
-    if (way === 'key') return answerByKey(question.to, (asked) => byKey({ ...asked, wish: id, mostUsd, system: page, prompt: words, ...shown }, signal));
+    if (way === 'key') return answerByKey(question, (asked) => byKey({ ...asked, wish: id, mostUsd, system: page, prompt: words, ...shown }, signal));
     return answerBySignIn({ to: question.to, ...(question.step ? { step: question.step } : {}), paidBy }, async (asked, stop) => (await byCommand(job, so, { ...asked, system: page, prompt: words, ...shown }, stop)).text, signal);
   };
   return {

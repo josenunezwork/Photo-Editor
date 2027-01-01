@@ -106,6 +106,9 @@ it('a place in a picture of another size is said in words', async () => {
 it('by key the money is told while it runs and at the end', async () => {
   desk.by = 'claude-key';
   await begin();
+  // With Sonnet's looks in it, and never more than what the card said before Send.
+  const sends = await deskRoad(handOver).sends(null, signal()) as AskSends;
+  expect([sends.pays, (job().job as { mostUsd: number }).mostUsd]).toEqual(['API key · about 30 cents, up to $1 for hard work', 1]);
   tell(step('Writing the program'), { is: 'spent', way: 'key', usd: 0.041, answers: 1 });
   await until(() => { expect([now.live.line, now.spentUsd]).toEqual(['Writing the program · 5 cents so far', 0.041]); });
 });
@@ -414,7 +417,7 @@ it('a start that fails says that nothing was sent, and a Mac without the desk sa
   expect(await deskRoad(handOver).sends(null, signal())).toEqual({ cannot: expect.stringContaining('lock') as string });
 });
 
-it.each([['claude', 'plan', 'Claude Sonnet does the work and looks at the result. Claude Opus goes on only where that is not enough.'], ['claude', 'billed', 'Claude Sonnet does the work and looks at the result.'], ['claude-key', undefined, 'Claude Sonnet does the work, and Claude Haiku looks at the result.']] as const)('the card names who does the work: %s, %s', async (by, paidBy, who) => {
+it.each([['claude', 'plan', 'Claude Sonnet does the work and looks at the result. Claude Opus goes on only where that is not enough.'], ['claude', 'billed', 'Claude Sonnet does the work and looks at the result.'], ['claude-key', undefined, 'Claude Sonnet does the work and looks at the result.']] as const)('the card names who does the work: %s, %s', async (by, paidBy, who) => {
   Object.assign(desk, { by, paidBy });
   const sends = await deskRoad(handOver).sends(null, signal()) as AskSends;
   expect([sends.short(true).endsWith(`. ${who}`), sends.full(true).split('\n').includes(who)]).toEqual([true, true]);

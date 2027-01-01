@@ -1,7 +1,8 @@
 /**
  * Who answers a question of the Python desk, and what the person reads where nobody does. The order is the one of the ladder (desktop/scripts/pydesk/ladder.ts) as it
  * goes with `--start sonnet --looker sonnet`: Sonnet writes and looks, and Opus answers only a question that the step of Opus asks, and only where the app knows
- * that a Claude plan pays. None takes the place of another. With a key only a model that has a price is asked (askWay/askWay.ts).
+ * that a Claude plan pays. None takes the place of another. With a key Sonnet writes and looks as well, so that nobody gets less for how they pay, and
+ * Opus stays out: it has no price (askWay/askWay.ts).
  */
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { isKeyModel, KEY_TROUBLE_COPY, type KeyModel } from '@/lib/automation/askWay/askWay';
@@ -19,7 +20,7 @@ import { TOO_MANY_QUESTIONS } from './questionCount';
 export class NoDeskAnswer extends Error { constructor(says: string, readonly usd = 0) { super(says); this.name = 'NoDeskAnswer'; } }
 
 export interface AskedOf<Model extends string = string> { readonly model: Model; readonly effort: 'low' | 'medium' }
-const LOOK_EFFORT = 'low', /** It writes whole programs. */ WRITER_EFFORT = 'medium', /** With a key. */ EYE = { model: 'claude-haiku-5-5', effort: LOOK_EFFORT } as const satisfies AskedOf<KeyModel>;
+const LOOK_EFFORT = 'low', /** It writes whole programs. */ WRITER_EFFORT = 'medium';
 
 const COPY = {
   none: (nothing: string) => `The claude command is not on this Mac, so ${nothing} was sent. Install Claude Code and sign in, or add an API key under Power in Preferences.`,
@@ -49,12 +50,13 @@ export function countQuestion(so: WishSoFar): void {
   so.asked += 1;
 }
 
+const effortFor = (to: SentQuestion['to']): AskedOf['effort'] => (to === 'eye' ? LOOK_EFFORT : WRITER_EFFORT);
 /** `send` throws an error with a code of the bridge. */
 export async function answerBySignIn({ paidBy, step = 'sonnet', to }: Pick<SentQuestion, 'step' | 'to'> & { readonly paidBy: SignIn | undefined }, send: (asked: AskedOf, signal: AbortSignal) => Promise<string>, signal: AbortSignal): Promise<ModelAnswer> {
   const isTop = step === 'opus', model = isTop ? nextOf({ id: 'claude', ...(paidBy ? { paidBy } : {}) })?.model : gearOf('claude').model;
   if (!model) throw new NoDeskAnswer(COPY.topOnPlan);
   try {
-    return { text: await send({ model, effort: to === 'eye' ? LOOK_EFFORT : WRITER_EFFORT }, signal), usd: 0, by: isTop ? 'lead' : 'large' };
+    return { text: await send({ model, effort: effortFor(to) }, signal), usd: 0, by: isTop ? 'lead' : 'large' };
   } catch (error) {
     signal.throwIfAborted();
     throw error instanceof NoDeskAnswer ? error : new NoDeskAnswer(signInTrouble(asWriterError(error), paidBy));
@@ -69,11 +71,12 @@ function signInTrouble(error: unknown, paidBy: SignIn | undefined): string {
 }
 
 /** `ask` holds the wish to its amount (desktop/src/askWayByKey.ts). */
-export async function answerByKey(to: 'writer' | 'eye', ask: (asked: AskedOf<KeyModel>) => Promise<DesktopAskWayAnswer>): Promise<ModelAnswer> {
+export async function answerByKey({ step, to }: Pick<SentQuestion, 'step' | 'to'>, ask: (asked: AskedOf<KeyModel>) => Promise<DesktopAskWayAnswer>): Promise<ModelAnswer> {
   const { model } = gearOf('claude-key');
+  if (step === 'opus') throw new NoDeskAnswer(COPY.topOnPlan);
   if (!isKeyModel(model)) throw new NoDeskAnswer(KEY_TROUBLE_COPY.failed);
-  const said = await ask(to === 'eye' ? EYE : { model, effort: WRITER_EFFORT });
-  if ('text' in said) return { text: said.text, usd: said.usd, by: to === 'eye' ? 'small' : 'large' };
+  const said = await ask({ model, effort: effortFor(to) });
+  if ('text' in said) return { text: said.text, usd: said.usd, by: 'large' };
   throw new NoDeskAnswer([KEY_TROUBLE_COPY[said.why], ...(said.usd > 0 ? [COPY.upTo(said.usd)] : [])].join(' '), said.usd);
 }
 

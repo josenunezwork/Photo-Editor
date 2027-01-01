@@ -57,11 +57,11 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
   afterEach(async () => { for (const { child, gone } of open) { child.kill('SIGKILL'); await gone; } open = []; });
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
-  const start = (jobs: string, { bundle = stubbed, env = {}, execArgv = [] }: { readonly bundle?: string; readonly env?: Record<string, string>; readonly execArgv?: string[] } = {}): Started => {
+  const start = (jobs: string, { ask = () => Promise.reject(new Error('No model here.')), bundle = stubbed, env = {}, execArgv = [] }: { readonly ask?: Parameters<typeof deskHostDoor>[1]['ask']; readonly bundle?: string; readonly env?: Record<string, string>; readonly execArgv?: string[] } = {}): Started => {
     const child = fork(bundle, [join(home, jobs)], { serialization: 'advanced', env: { ...deskHostEnv(process.env), ...env }, execArgv, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] }), rows = new Map<string, AnyDeskRow[]>();
     let beside = '';
     child.stderr!.setEncoding('utf8').on('data', (piece: string) => { beside += piece; });
-    const door = deskHostDoor((message) => { child.send(message); }, { ask: () => Promise.reject(new Error('No model here.')), onRow: (id, row, at) => { const all = rows.get(id) ?? []; all[at] = row; rows.set(id, all); } });
+    const door = deskHostDoor((message) => { child.send(message); }, { ask, onRow: (id, row, at) => { const all = rows.get(id) ?? []; all[at] = row; rows.set(id, all); } });
     child.on('message', door.hear);
     const gone = new Promise<number | null>((done) => { child.once('exit', (code) => { door.lost(); done(code); }); }), one = { child, door, rows, beside: () => beside, gone };
     open.push(one);
@@ -92,6 +92,20 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
   /** The process of a program that says with a file that it is in its loop. */
   const inLoop = async (host: Started, jobs: string, { id }: DeskJob): Promise<number> => { await until(() => existsSync(join(home, jobs, id, 'work/begun'))); return pythons(host)[0]!; };
   const runs = (row: Row): boolean => row.is === 'step' && row.does === 'run';
+
+  /** For whoever teaches this host to do a wish: by the ladder (desktop/scripts/pydesk/ladder.ts), or this is red. */
+  it('does a wish by the ladder or not at all: Sonnet begins and looks, and Opus is asked only by its own step', async () => {
+    const steps: (string | undefined)[] = [], host = start('ladder', { ask: (_, { step }) => { steps.push(step); return Promise.resolve({ text: 'I cannot.', usd: 0 }); } });
+    const job: DeskJob = { is: 'wish', id: program('').id, wish: 'White ground', photos: ['cup.jpg'], way: 'plan', pays: 'plan', mostUsd: 0 };
+    await begin(host, job);
+    const last = (await read(host, job)).at(-1)!, folder = join(home, 'ladder', job.id);
+    if (String(last.note).startsWith('Not yet: ')) { expect([last.end, steps]).toEqual(['refused', []]); return; }
+    const ladder = readdirSync(folder, { recursive: true, encoding: 'utf8' }).find((name) => name.split('/').at(-1) === 'ladder.json');
+    expect(ladder, 'This wish went without the ladder.').toBeDefined();
+    const { looker, start: first } = JSON.parse(readFileSync(join(folder, ladder!), 'utf8')) as { readonly looker: string; readonly start: { readonly model: string } };
+    // No program came from Sonnet, so Opus goes on, and says so in each of its questions.
+    expect([first.model, looker, steps[0] ?? 'sonnet', steps.at(-1)]).toEqual(['sonnet', 'sonnet', 'sonnet', 'opus']);
+  });
 
   it('runs a program, tells it in order, keeps the same rows in the folder, and hands out only the files that a row named', async () => {
     const host = start('whole'), job = program(GOOD);

@@ -450,8 +450,9 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
 
       it('main asks with it: it is in no message to or from the host, and not in the host’s environment', async () => {
         vi.stubEnv('ANTHROPIC_API_KEY', KEY);
-        const one = await keyed(), said = await heard([question('writer', `The wish:\n${HARD}`), question('eye', 'Look.')], { way: 'key', mostUsd: 0.5 }, one);
-        expect([said.map(({ by, text }) => [by, text]), sent]).toEqual([[['large', 'By key.'], ['small', 'By key.']], [{ hasKey: true, model: 'claude-sonnet-5-6' }, { hasKey: true, model: 'claude-haiku-5-5' }]]);
+        const one = await keyed(), said = await heard([question('writer', `The wish:\n${HARD}`), question('eye', 'Look.'), ON_TOP], { way: 'key', mostUsd: 0.5 }, one);
+        expect([said.map(({ by, text }) => [by, text]), sent]).toEqual([[['large', 'By key.'], ['large', 'By key.'], [undefined, undefined]], [{ hasKey: true, model: 'claude-sonnet-5-6' }, { hasKey: true, model: 'claude-sonnet-5-6' }]]);
+        expect(said[2]!.why).toContain('Claude Opus is asked only where a Claude plan pays');
         expect(said[0]!.usd).toBeCloseTo(0.0102, 4);
         const all = JSON.stringify(one.wire), env = JSON.parse(readFileSync(join(one.folder, 'desk/env.json'), 'utf8')) as Record<string, string>;
         expect([all.includes('By key.'), all.includes('"said"'), one.wire.length > 6]).toEqual([true, true, true]);
