@@ -123,6 +123,7 @@ import {
   type RawTextureTileSnapshot,
 } from './gl/rawTextureTileSnapshot';
 import { CutoutMendMask, cutoutMendViewMode, type CutoutMendView } from './gl/cutoutMendMask';
+import { readPixelsThroughBuffer } from './gl/readPixelsThroughBuffer';
 import { getTexImageSourceSize, Texture } from './gl/texture';
 import {
   askDraftPreviewScale,
@@ -3726,7 +3727,8 @@ export class Compositor {
     }
     this.resources.dispose(layerId, false, forRedo);
     this.releaseStagingOwnedBy(new Set([layerId]));
-    this.sourceRevisions.delete(layerId);
+    // Never back to 0: the texture may return by Undo, and a box noted for an old number would count again.
+    this.sourceRevisions.set(layerId, this.getSourceRevision(layerId) + 1);
     this.residentCheckpoint?.forget(layerId);
     this.recoveryRegionRuns?.delete(layerId);
     this.ops.invalidateLayer(layerId);
@@ -6420,10 +6422,10 @@ export class Compositor {
   /** Puts a mask read back from storage on its layer again. Rows run top down. */
   reinstallMask(layer: Layer, width: number, height: number, data: Float32Array): void {
     if (layer.type !== 'raster') this.resources.ensureLayerSourceTexture(layer);
-    while (this.gl.getError() !== this.gl.NO_ERROR) { if (this.gl.isContextLost()) break; }
+    discardStaleGlErrors(this.gl);
     this.uploadMaskDataTopDown(layer.id, width, height, data);
     // A failed upload leaves a blank texture, which the next save would take for the mask.
-    if (this.gl.getError() !== this.gl.NO_ERROR) {
+    if (!glBatchClean(this.gl)) {
       this.deleteMaskResource(layer.id);
       throw new Error('The mask could not be put back on the graphics card.');
     }
@@ -7125,7 +7127,7 @@ export class Compositor {
     const { width, height } = this.layerSampleSize(source, maxSampleEdge);
     const pixels = new Uint8Array(width * height * 4);
     return this.withLayerEffectSample(layer, source, maxSampleEdge, () => {
-      this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
+      readPixelsThroughBuffer(this.gl, 0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
       return { width, height, data: this.flipRgbaRows(pixels, width, height) };
     });
   }

@@ -532,7 +532,7 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
     } finally {
       workerEnv.cleanup();
     }
-  }, 30_000);
+  });
 
   it('worker-side mergeInsideSelection matches main-thread merge bit-for-bit across solid and feathered selections (single, banded, and resampled)', async () => {
     const workerEnv = await loadRealWorkerHandler();
@@ -634,7 +634,7 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
     } finally {
       workerEnv.cleanup();
     }
-  }, 30_000);
+  });
 
   it('matches the direct main-thread kernel path pixel-identically over several filters and odd sizes (whole and feathered selection)', async () => {
     const workerEnv = await loadRealWorkerHandler();
@@ -735,7 +735,7 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
     } finally {
       workerEnv.cleanup();
     }
-  }, 30_000);
+  });
 
   it('matches 1-worker vs K-worker bit-for-bit on a JPEG-blocked raster (with blocked top + quiet bottom, ringing, and chroma bleed)', async () => {
     const workerEnv = await loadRealWorkerHandler();
@@ -816,7 +816,7 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
     } finally {
       workerEnv.cleanup();
     }
-  }, 30_000);
+  });
 
   it('matches 1-worker, K-worker, and odd-origin loupe bit-for-bit on heavy grain for Denoise window and mendPhoto (odd heights)', async () => {
     const workerEnv = await loadRealWorkerHandler();
@@ -932,5 +932,5 @@ describe('bit-identical 1-worker vs K-worker parity through real worker entry', 
     } finally {
       workerEnv.cleanup();
     }
-  }, 30_000);
+  });
 });

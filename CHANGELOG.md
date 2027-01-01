@@ -18,6 +18,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Merging layers keeps what they have past the edge of the photo, so you can still move it back in. Where the photo itself ends at its edge, the part that hangs over is cut off as before, and now it says so.
 - Grouping layers that are clipped to the same layer keeps them clipped to it. Before, the picture changed without a word.
 
+### The window keeps answering (2026-12-31)
+
+- Filters, cuts and many other commands on a large photo hold the window still far shorter than before, most of them under a quarter of a second. The pictures are the same, and the work takes about as long.
+- A brush stroke let go just before turning, mirroring or resizing no longer leaves the photo locked until a reload.
+
 ### A year of projects
 - Saving, importing and starting no longer slow down as projects pile up, and what you said to Ask and which photos are Delivered are no longer dropped when there are many. An earlier version of the editor cannot open the Library afterwards.
 
