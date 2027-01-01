@@ -14,6 +14,7 @@ from psd_tools import PSDImage
 
 import cg
 import glance
+import standing
 from stages import Marks, what_is_left
 
 
@@ -60,7 +61,7 @@ class Back(unittest.TestCase):
             self.assertEqual([left['name'], left['isMask'], left['width'], jpeg[:2]], [name, is_mask, 60, b'\xff\xd8'])
 
 
-class Glance(unittest.TestCase):
+class InAFolder(unittest.TestCase):
     def setUp(self):
         self.was, self.at = os.getcwd(), tempfile.TemporaryDirectory()
         os.chdir(self.at.name)
@@ -77,6 +78,8 @@ class Glance(unittest.TestCase):
             function(*given)
         return json.loads(out.getvalue()), shown
 
+
+class Glance(InAFolder):
     def test_a_changed_place_is_shown_beside_the_photo(self):
         made = self.photo.copy()
         made[60:80, 100:120, :3] = 0
@@ -148,3 +151,91 @@ class Glance(unittest.TestCase):
         cg.save(made, 'made.png')
         by, _ = self.said(glance.stages_at, [160, 120], [[1, 'photo.png', 160, 120], [2, 'photo.png', 80, 60], [3, 'made.png', 160, 120]], [[100, 60, 120, 80], [0, 0, 20, 20]])
         self.assertEqual(by, [[1, 3], [1]])
+
+    def test_a_place_that_the_first_stage_left_as_in_the_photo_is_not_its_work(self):
+        made = self.photo.copy()
+        made[60:80, 100:120, :3] = 0
+        cg.save(made, 'made.png')
+        by, _ = self.said(glance.stages_at, [160, 120], [[0, 'photo.png', 80, 60], [1, 'photo.png', 160, 120], [2, 'made.png', 160, 120]], [[100, 60, 120, 80], [0, 0, 20, 20]], ['photo.png'])
+        self.assertEqual(by, [[2], []])
+
+
+class Standing(InAFolder):
+    """A thing with a grain of its own, out of a photo, on a plain page."""
+    PAGE = (240, 232, 215, 255)
+
+    def setUp(self):
+        super().setUp()
+        ys, xs = np.mgrid[0:300, 0:400]
+        self.mask = (((xs - 190) / 90) ** 2 + ((ys - 150) / 110) ** 2 < 1) | ((xs > 200) & (xs < 330) & (ys > 90) & (ys < 130))
+        grain = np.random.default_rng(3).integers(0, 140, (300, 400, 3), np.uint8)
+        self.thing = np.full((300, 400, 4), 255, np.uint8)
+        self.thing[..., :3] = np.where(self.mask[..., None], grain, 205)
+        cg.save(self.thing, 'thing.png')
+
+        def cutout(img):
+            cut = np.dstack([self.thing[..., :3], self.mask.astype(np.uint8) * 255]).view(cg.seeing.Cut)
+            cut.sure = True
+            return cut
+        for one in (mock.patch.object(cg, 'cutout', cutout), mock.patch.object(glance, '_last', None)):
+            one.start()
+            self.addCleanup(one.stop)
+
+    def page(self, name, x, y, size=(640, 800), draw=None):
+        """The thing with the corner of its photo at (x, y) of a page."""
+        made = np.zeros((*size, 4), np.uint8)
+        made[:] = self.PAGE
+        if draw:
+            draw(made)
+        rows, columns = np.nonzero(self.mask)
+        is_in = (rows + y < size[0]) & (columns + x < size[1])
+        rows, columns = rows[is_in], columns[is_in]
+        made[rows + y, columns + x] = self.thing[rows, columns]
+        cg.save(made, name)
+        return self.said(glance.result, name, ['thing.png'])[0]
+
+    def test_a_thing_is_measured_and_its_foot_and_rim_are_shown_beside_its_photo(self):
+        said = self.page('whole.png', 120, 200)
+        self.assertIn('thing 1 in (221, 241, 450, 460), 229 wide, 219 high', said['facts'])
+        self.assertEqual([said['findings'], said['signs'], said['broken']], [[], [], []])
+        close, (foot, rim) = self.said(glance.feet_and_rims)
+        self.assertEqual(len(close['views']), 2)
+        (x0, y0, x1, y1), (left, top, right, bottom) = foot['at'], rim['at']
+        self.assertTrue(221 <= x0 < 310 < x1 <= 450 and 425 < y0 < 440 and 470 < y1 < 500, foot['at'])
+        self.assertEqual([right - left, bottom - top, round(foot['zoom'] * (x1 - x0)), rim['zoom']], [160, 160, 700, 700 / 160])
+        # The photo is laid to where the thing stands now.
+        np.testing.assert_array_equal(foot['beside'][300:400, 300:350], self.thing[100:200, 180:230])
+
+    def test_a_thing_that_the_edge_cuts_off_though_its_photo_shows_it_whole_is_found_by_code(self):
+        found = {x: self.page('cut.png', x, 200)['findings'] for x in (480, 440)}
+        self.assertEqual([[one['id'] for one in found[x]] for x in found], [['cut_off'], []])
+        self.assertEqual(found[480][0]['at'][2], 800)
+        self.assertIn('right edge', found[480][0]['why'])
+        # A photo that cuts it off itself shows no more of it, and a picture that fills all of the page may run over its edge.
+        self.mask[130:160, :120] = True
+        self.assertEqual(self.page('cut.png', 480, 200)['findings'], [])
+
+    def test_words_near_an_edge_and_a_thing_just_in_a_band_are_places_to_look_at(self):
+        def words(made, bottom):
+            for x in range(100, 300, 20):
+                made[bottom - 30:bottom, x:x + 10] = (20, 30, 60, 255)
+        near, free = (self.page('words.png', 120, 50, draw=lambda made: words(made, 640 - air)) for air in (12, 40))
+        self.assertEqual([len(near['signs']), near['findings'], free['signs']], [1, [], []])
+        self.assertRegex(near['facts'][-1], r'for the question whole, .* stand only 1[12] pixels from the bottom edge')
+
+        def band(made):
+            made[520:] = (30, 34, 50, 255)
+        by = {y: self.page('band.png', 120, y, draw=band) for y in (200, 265, 330)}
+        self.assertEqual([len(one['signs']) for one in by.values()], [0, 1, 0])
+        self.assertRegex(by[265]['facts'][-1], r'for the question stands, .* band .* thing .* run into each other by only \d pixels')
+
+    def test_things_that_overlap_are_told_apart_by_their_photos(self):
+        made = np.zeros((640, 800, 4), np.uint8)
+        made[:] = self.PAGE
+        other = np.random.default_rng(8).integers(90, 250, (200, 200, 3), np.uint8)
+        made[250:450, 300:500, :3] = other
+        rows, columns = np.nonzero(self.mask)
+        made[rows + 200, columns + 120] = self.thing[rows, columns]
+        color, _ = glance._ground(made)
+        (one,) = [one for one in standing.parts_of(made, color, {'thing.png': self.thing}, {'thing.png': self.mask.astype(np.float32)}) if one.photo]
+        self.assertTrue(np.abs(np.subtract(one.box, (221, 241, 450, 460))).max() <= 2, one.box)
