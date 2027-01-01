@@ -9,6 +9,8 @@ The app has had better ones for long.
 **What may now happen.**
 - On ground that is not even `cg.clear` asks the app's own chain (`clearAway`): the soft shadow gets its light back, lines go on, the ground is copied from beside the place, and of all ways the best is kept (`desktop/scripts/askHarness/pyDeskFill.ts`).
   With `shadow=False`, or for a mark of many pieces, the same filling works inside the mask and four pixels around it, and nothing farther changes.
+- Uneven ground is filled in that second way, too, and the less strange of the two fillings is kept, told as the app tells it. Somebody far off throws no shadow, but the sea and the sand in a rough mark are darker than the sky and passed
+  for one; then the ground around got light that it never lacked, and a pale patch stayed. Where a shadow did get its light back, the second way would leave it standing, and has to be clearly less strange.
 - Where the app's larger fill (Big LaMa) is on this Mac, each place is drawn by it, too, and the app's own rule keeps the better of the two (`fillHere.ts`). Where its picture has less than 0.85 of the fine texture of the photo there, it gets the photo's grain.
 - The model runs in a hidden page of Electron beside the desk's lock (`graphicsModels.ts`), in the app's own code for the graphics chip. The page reaches no address and no file but its own. It opens at the first place, ends after a minute without work, and a place that it
   does not fill within 20 seconds is filled without it. Its file is read by length and SHA-256 at each start. The locked Python gets no new right.
@@ -39,7 +41,9 @@ The chain of Ask itself was held against the one of before on the same 83 places
 
 Chosen blind from 48 pairs, the larger fill with the missing grain was clearly better in 18 and clearly worse in 5, two of which the app's rule takes back.
 
-On the sample photo of a beach a person far off and its mirror image, outlined closely, are gone without a trace, and so is the dog with its shadow, with the larger fill.
+On the sample photo of a beach somebody far off and the mirror image, outlined closely, are gone without a trace, and so is the dog with its shadow, with the larger fill.
+The same person was set at five other places of that shore, where the photo itself is the truth, and marked in six ways, from a close outline to a wide box: 30 marks. With the first way alone four of them left a pale patch (light off by 12 to 23); with the choice
+none does, and the mean went from 5.0 to 3.0. On the grounds above the choice changes one place of 80, for the better.
 
 With `shadow=False` on 23 of the grounds, the 21 masks that held the shadow and were filled anew came from 10.4 to 5.9 in light and from 0.09 to 0.74 in lines, 19 letterings with a ring from 5.6 to 3.3 and from 0.27 to 0.70. Ground without a pattern keeps the soft filling.
 

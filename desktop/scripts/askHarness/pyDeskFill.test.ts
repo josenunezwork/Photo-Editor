@@ -1,6 +1,8 @@
 /** cg.clear on a ground that is not even, called as the desk calls it, without its Python: boards with dark joints, and a blue block with a soft shadow on them. */
+import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 
+import { loadHandImage } from '../../../scripts/hand/io';
 import type { DeskPicture } from '../pydesk/deskToolsPort';
 import type { DeskLargeFill } from './deskLargeFill';
 import { clearTool } from './pyDeskFill';
@@ -54,3 +56,13 @@ it('says of a place with no ground around it that it is only filled softly', asy
   expect(ok).toBe(false);
   expect(why).toMatch(/only filled softly/u);
 });
+
+it('leaves no patch of light where the sea and the sand pass for the shadow of somebody far off', async () => {
+  const { data, height, width } = loadHandImage(resolve(import.meta.dirname, '../../../src/ui/hub/samples/sample-photo-dog.jpg')).photo, beach: DeskPicture = { width, height, data: data as DeskPicture['data'] };
+  // She is marked by an ellipse, as a program marks somebody it sees.
+  const wide = Math.ceil(width / 4), cover = new Uint8ClampedArray(wide * 4 * height);
+  for (let y = 359; y < 610; y += 1) for (let x = 552; x < 653; x += 1) if (((x - 602) / 50) ** 2 + ((y - 484) / 125) ** 2 <= 1) cover[y * wide * 4 + x] = 255;
+  const { made } = await call(absent, true, beach, { width: wide, height, data: cover }), light = (from: number, to: number, y: number): number => { let sum = 0; for (let x = from; x < to; x += 1) sum += made[(y * width + x) * 4]! + made[(y * width + x) * 4 + 1]! + made[(y * width + x) * 4 + 2]!; return sum / (to - from) / 3; };
+  // The low sky and the sea go on from side to side.
+  for (let y = 400; y < 490; y += 5) expect(Math.abs(light(570, 634, y) - (light(480, 530, y) + light(675, 725, y)) / 2), `in row ${y.toString()}`).toBeLessThan(9);
+}, 30_000);

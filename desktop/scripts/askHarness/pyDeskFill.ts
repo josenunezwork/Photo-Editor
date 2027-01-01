@@ -7,6 +7,7 @@ import { scaled } from '@/lib/automation/askChain/picture';
 import { NoAnswer, type Box, type Pixels } from '@/lib/automation/askChain/types';
 import { clearAway, filledIn, SAYS } from '@/lib/automation/askRoad/clearAway';
 import { isGuess, judged } from '@/lib/automation/askRoad/fillFaults';
+import { strangenessOf } from '@/lib/automation/askRoad/strange';
 import { clearCover, placeLook } from '@/lib/automation/programBox/kit/clearMask';
 import { outlinesOf } from '@/lib/automation/programBox/kit/maskLines';
 import type { Mask } from '@/lib/automation/programBox/kit/maskOf';
@@ -14,6 +15,7 @@ import { ownShadow } from '@/lib/automation/programBox/kit/ownShadow';
 import { photoTools } from '@/lib/automation/programBox/kit/photoTools';
 import type { Picture } from '@/lib/automation/programBox/kit/pictures';
 import { standingSignsOf } from '@/lib/automation/programBox/kit/standing';
+import { stepsToValue } from '@/lib/pixelOps/stepsToValue';
 
 import type { NamedTool } from '../pydesk/deskToolsPort';
 import type { DeskLargeFill } from './deskLargeFill';
@@ -47,10 +49,14 @@ const MORE = 4, GOES = 40;
 const PLAN = 1400, MOST = 0.4;
 /** On a ground with less pattern than that its light is enough, as the kit has it in its own look at a filled place. */
 const CALM = 0.002;
-async function asMarked(photo: Pixels, { data: cover }: Mask, fill: Fill, signal: AbortSignal): Promise<Filled | null> {
-  const { height, width } = photo, goes = new Uint8Array(cover.length), none = new Uint8Array(cover.length), small = scaled(photo, PLAN), stays = new Uint8Array(small.width * small.height), place = new Uint8Array(stays.length);
-  for (let p = 0; p < cover.length; p += 1) if (cover[p]! >= GOES) { const x = p % width, y = (p - x) / width; for (let v = Math.max(0, y - MORE), last = Math.min(height - 1, y + MORE); v <= last; v += 1) goes.fill(1, v * width + Math.max(0, x - MORE), v * width + Math.min(width, x + MORE + 1)); }
-  for (let y = 0, p = 0; y < small.height; y += 1) for (let x = 0; x < small.width; x += 1, p += 1) place[p] = goes[Math.floor((y + 0.5) * height / small.height) * width + Math.floor((x + 0.5) * width / small.width)]!;
+/** What goes, in the size of a copy of the photo. */
+function markOn({ height, width }: Pixels, { data: cover, height: high, width: wide }: Mask): Uint8Array {
+  const own = new Uint8Array(width * height), more = Math.max(1, Math.round(MORE * width / wide));
+  for (let p = 0; p < cover.length; p += 1) if (cover[p]! >= GOES) own[Math.min(height - 1, Math.floor((Math.floor(p / wide) + 0.5) * height / high)) * width + Math.min(width - 1, Math.floor((p % wide + 0.5) * width / wide))] = 1;
+  return Uint8Array.from(stepsToValue(own, 1, width, height, more + 1), (steps) => Number(steps <= more));
+}
+async function asMarked(photo: Pixels, what: Mask, fill: Fill, signal: AbortSignal): Promise<Filled | null> {
+  const goes = markOn(photo, what), none = new Uint8Array(goes.length), small = scaled(photo, PLAN), place = small.width === photo.width ? goes : markOn(small, what), stays = new Uint8Array(place.length);
   if (goes.reduce((sum, is) => sum + is, 0) > MOST * goes.length) return null;
   let least: (Filled & { readonly rough: number }) | null = null;
   for (const isApart of [true, false]) {
@@ -58,10 +64,31 @@ async function asMarked(photo: Pixels, { data: cover }: Mask, fill: Fill, signal
     if (!done || done === 'same') continue;
     const view = scaled(done.picture, PLAN), { faults: [fault], rough } = judged(small, [{ view, place }], stays)[0]!;
     if (!fault) return { made: done.picture, against: isGuess(view, place, stays) ? GUESSED : '' };
-    if (!least || rough < least.rough) { const by = width / small.width, [left, top, right, bottom] = fault.at; least = { made: done.picture, rough, against: placed(SAYS[fault.what], { left: left * by, top: top * by, right: right * by, bottom: bottom * by }) }; }
+    if (!least || rough < least.rough) { const by = photo.width / small.width, [left, top, right, bottom] = fault.at; least = { made: done.picture, rough, against: placed(SAYS[fault.what], { left: left * by, top: top * by, right: right * by, bottom: bottom * by }) }; }
     if (!done.isParted) break;
   }
   return least;
+}
+
+/** Ground past the rim of the mark that only got lighter lay in the shadow of the thing: from such a share of it on there was one. */
+const RIM = 5, LIT = 0.15;
+/** So much less strange the filling has to be that leaves the ground around it alone; so much where that leaves a shadow standing, or shows itself; and by anything where only the other one shows. */
+const LESS = 0.92, CLEARLY = 0.75, AT_ALL = 1;
+/**
+ * A thing far off throws no shadow, but the sea and the sand that a rough mark holds are darker than the sky, and pass for one: then the chain lights the ground
+ * around it, and what it fills does not fit. So the place is filled once more as marked, and whichever of the two is the less strange is kept. Null where that is the first.
+ */
+async function withoutLight(photo: Pixels, what: Mask, first: Filled, fill: Fill, signal: AbortSignal): Promise<Filled | null> {
+  const small = scaled(photo, PLAN), second = await asMarked(small, what, fill, signal);
+  if (!second) return null;
+  const place = markOn(small, what), lit = scaled(first.made, PLAN), changed = place.slice(), { data: was, height, width } = small;
+  for (const { data } of [lit, second.made]) for (let p = 0, at = 0; p < changed.length; p += 1, at += 4) if (Math.abs(data[at]! - was[at]!) > 1 || Math.abs(data[at + 1]! - was[at + 1]!) > 1 || Math.abs(data[at + 2]! - was[at + 2]!) > 1) changed[p] = 1;
+  const [own, other] = strangenessOf([lit, second.made], changed) as [number | null, number | null], wide = RIM + Math.sqrt(place.reduce((sum, is) => sum + is, 0)) / 4, far = stepsToValue(place, 1, width, height, Math.ceil(wide) + 1);
+  let ring = 0, lighter = 0;
+  for (let p = 0; p < far.length; p += 1) if (far[p]! > RIM && far[p]! <= wide) { const up = [0, 1, 2].map((c) => lit.data[p * 4 + c]! - was[p * 4 + c]!); ring += 1; lighter += Number(Math.min(...up) >= 0 && Math.max(...up) >= 2); }
+  const most = lighter >= LIT * ring || (second.against && !first.against) ? CLEARLY : first.against && !second.against ? AT_ALL : LESS;
+  if (own === null || other === null || other >= own * most) return null;
+  return width === photo.width ? second : asMarked(photo, what, fill, signal);
 }
 
 export const clearTool = (large: DeskLargeFill): NamedTool => ({ shadow: isShadowToo }, [photo, mask, ...more]) => {
@@ -89,6 +116,8 @@ export const clearTool = (large: DeskLargeFill): NamedTool => ({ shadow: isShado
         signal.throwIfAborted();
         // Letters and marks of many pieces get only the light of the ground there, and nobody was asked.
         if (!filled && !isUneven && standingSignsOf(made).length) { isUneven = true; filled = await asMarked(of as Pixels, what, fill, signal); if (filled) return tellAround({ ...of, data: (filled as Filled).made.data }, filled); }
+        const other = filled && await withoutLight(of as Pixels, what, filled, fill, signal);
+        if (other) return tellAround({ ...of, data: other.made.data }, other);
         return filled ? tellAround(made, filled) : told(made, !isUneven, isUneven ? SOFT : '');
       }
       const soft = clearCover(of, what.data, what.box, null, false), isSoft = standingSignsOf(soft).length > 0, look = placeLook(of, soft, what.data, what.box);
