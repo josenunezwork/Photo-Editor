@@ -107,7 +107,7 @@ async function main() {
   const folder = mkdtempSync(join(tmpdir(), 'heavy-tests-')), report = join(folder, 'report.json');
   const stallMs = Number(process.env.HEAVY_TESTS_STALL_SECONDS ?? 1800) * 1000;
   const run = spawn('npx', ['vitest', 'run', ...files, `--maxWorkers=${heavyWorkers(availableParallelism(), totalmem())}`, '--reporter=default', '--reporter=json', `--outputFile.json=${report}`],
-    { stdio: ['inherit', 'pipe', 'pipe'], env: { ...process.env, HEAVY_TESTS: '1', NO_COLOR: '1' } });
+    { stdio: ['inherit', 'pipe', 'pipe'], env: { OPENBLAS_NUM_THREADS: '1', ...process.env, HEAVY_TESTS: '1', NO_COLOR: '1' } });
   let output = '', stalled = false;
   // Synchronous infinite loops block Vitest's internal timeout, so detect stalls externally; allow 6x silence while waiting for a machine test slot.
   let waits = 0;

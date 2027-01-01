@@ -758,7 +758,8 @@ function executeStep(step, signal) {
     const wanted = [...(step.standsBack && existsSync('/usr/bin/nice') ? ['/usr/bin/nice', '-n', '5'] : []), step.command, ...step.args];
     const [command, ...args] = timed ? ['/usr/bin/time', process.platform === 'darwin' ? '-lp' : '-p', ...wanted] : wanted;
     if (step.unitReport) rmSync(step.unitReport, { force: true });
-    const child = spawn(command, args, { cwd: ROOT, env: { ...process.env, GATE_UNIT_GROUPS: '', GATE_UNIT_FILES: '', ...step.env } });
+    // numpy's OpenBLAS opens a thread per core at every start; beside other work these spin in the system for seconds of processor time.
+    const child = spawn(command, args, { cwd: ROOT, env: { OPENBLAS_NUM_THREADS: '1', ...process.env, GATE_UNIT_GROUPS: '', GATE_UNIT_FILES: '', ...step.env } });
     const record = (/** @type {Buffer} */ chunk, /** @type {NodeJS.WriteStream} */ stream) => {
       stream.write(chunk);
       output += chunk.toString();
