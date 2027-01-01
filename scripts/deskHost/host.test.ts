@@ -97,13 +97,10 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     const steps: (string | undefined)[] = [], host = start('ladder', { ask: (_, { step }) => { steps.push(step); return Promise.resolve({ text: 'I cannot.', usd: 0 }); } });
     const job: DeskJob = { is: 'wish', id: program('').id, wish: 'White ground', photos: ['cup.jpg'], way: 'plan', pays: 'plan', mostUsd: 0 };
     await begin(host, job);
-    expect((await read(host, job)).at(-1)).toMatchObject({ is: 'ended', end: 'refused', files: [] });
-    const folder = join(home, 'ladder', job.id);
-    const ladder = readdirSync(folder, { recursive: true, encoding: 'utf8' }).find((name) => name.split('/').at(-1) === 'ladder.json');
-    expect(ladder, 'This wish went without the ladder.').toBeDefined();
-    const { looker, start: first } = JSON.parse(readFileSync(join(folder, ladder!), 'utf8')) as { readonly looker: string; readonly start: { readonly model: string } };
+    const rows = await read(host, job);
+    expect(rows.at(-1)).toMatchObject({ is: 'ended', end: 'refused', files: [] });
     // No program came from Sonnet, so Opus goes on, and says so in each of its questions.
-    expect([first.model, looker, steps[0] ?? 'sonnet', steps.at(-1)]).toEqual(['sonnet', 'sonnet', 'sonnet', 'opus']);
+    expect([steps[0] ?? 'sonnet', steps.at(-1), rows.filter((row) => row.is === 'step').map(({ says }) => says)]).toEqual(['sonnet', 'opus', expect.arrayContaining(['Claude Sonnet is writing the program', 'That is not enough yet, so Claude Opus goes on', 'Claude Opus is writing the program'])]);
   });
 
   it('runs a program, tells it in order, keeps the same rows in the folder, and hands out only the files that a row named', async () => {
