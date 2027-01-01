@@ -56,7 +56,6 @@ import { glanceAtFiles, glanceAtOpen, glanceWithAdded, glanceAtOutcome, jpegOf, 
 import { unpacked } from '@/ui/canvas/program-box-lazy/packedPictures';
 import type { ProgramLive } from '@/ui/canvas/program-box-lazy/programLive';
 
-import { WITH_WORDS } from './askFaceCopy';
 import { lacksModel } from './cutterHere';
 import { DESK_MINUTES, DESK_STEPS } from './hardLimits';
 import { photoAhead, thingsIn } from './foundAhead';
@@ -64,6 +63,9 @@ import { photoPorts, readOpenPhoto, restCutter, warmCutter, type PhotoToolsCan }
 
 const { name: USUAL = '', next: { name: STRONGEST } = { name: '' } } = gearOf('claude');
 const LISTED = new Intl.ListFormat('en', { type: 'conjunction', style: 'long' });
+const inOneLine = (words: string): string => words.replace(/\s+/gu, ' ').trim();
+/** Names a thing beside the price; the words stand in full in `withWords`. */
+const shortWords = (words: string): string => { const line = inOneLine(words); return line.length > 60 ? `${line.slice(0, 59).trimEnd()}…` : line; };
 const COPY = {
   bySignIn: 'through the engine on this Mac and with your own sign-in', byKey: 'with your API key',
   looks: (who: string, more: readonly string[], how: string) => `Before you see the result, ${who} looks at it close up, ${how}: it gets your words, what was made or said, the photos you gave once more, small, close views of the things that are cut out and of the places that changed${more.map((one) => `, and ${one}`).join('')}.`,
@@ -78,7 +80,7 @@ const COPY = {
   drawsByPlan: 'If a picture has to be drawn, or an edge cannot be found on this Mac, you are asked first. Only after your yes Google gets the photo that changes, or the part of it, other photos it has to look at, and the words for the change, through your Antigravity sign-in and with your Antigravity plan.',
   softer: (sharp: number) => (sharp >= 0.95 ? '' : ` What is new comes back ${sharp < 0.5 ? 'much ' : ''}softer than your photo.`),
   plan: (count: number) => (count === 1 ? 'The image model draws one picture for this.' : `The image model draws ${countNoun(count, 'picture')} for this.`), planEdge: (count: number) => (count === 1 ? 'The image model has to find an edge that this Mac cannot find.' : `The image model has to find ${String(count)} edges that this Mac cannot find.`), planBoth: (count: number) => `The image model draws ${countNoun(count, 'picture')} for this, some only to find an edge that this Mac cannot find.`,
-  gets: ({ at, isAgain, of, others, sharp = 1, tool, words }: Paying, isPlan: boolean) => `Google gets ${tool === 'cutOut' ? `the part of ${of} around ${words}` : `${at ? `a part of ${of}` : of}${others.length > 0 ? `, together with ${LISTED.format(others)}` : ''}`}${isPlan ? ', through your Antigravity sign-in' : ''}${WITH_WORDS}${words}”${isAgain ? (isPlan ? ' It was sent before, and no picture came back.' : ' It was paid before, and its picture was lost on the way.') : ''}${COPY.softer(sharp)}`,
+  gets: ({ at, isAgain, of, others, sharp = 1, tool, words }: Paying, isPlan: boolean) => `Google gets ${tool === 'cutOut' ? `the part of ${of} around ${shortWords(words)}` : `${at ? `a part of ${of}` : of}${others.length > 0 ? `, together with ${LISTED.format(others)}` : ''}`}${isPlan ? ', through your Antigravity sign-in' : ''}, with the words below.${isAgain ? (isPlan ? ' It was sent before, and no picture came back.' : ' It was paid before, and its picture was lost on the way.') : ''}${COPY.softer(sharp)}`,
   cuts: (words: string) => `Cutting out ${words}`, draws1: 'Drawing the change', clears: 'Filling the place from what is around it', checks: 'Looking at it close up', drew: 'An image model drew what is new in it.',
   hidden: 'Your own layers are still there, hidden under the new one.', asFile: 'It has another size than your photo, and a mask in your photo is made for the old one. So it is a new file, and your photo stays as it is.', same: 'Nothing is changed in this picture: it is the same as the one you gave.', sameKind: 'Only the kind of file is new. The picture itself is the same as the one you gave.',
   nobody: 'Nobody could look at this one close up. Please look yourself.', rest: (names: readonly string[]) => `Nobody has looked at ${namesOf(names, 5)} close up. Please look yourself.`, layer: 'Ask',
@@ -229,7 +231,7 @@ function doubtsOf(looks: readonly Looked[], results: readonly ProgramBoxResult[]
 function planWords({ aboutUsd, mostUsd, pictures }: PassPlan, isPlan: boolean): AskPlan {
   const edges = pictures.filter(({ tool }) => tool === 'cutOut').length;
   const words = edges === 0 ? COPY.plan(pictures.length) : edges === pictures.length ? COPY.planEdge(edges) : COPY.planBoth(pictures.length);
-  return { aboutUsd, mostUsd, words: isPlan ? words.replace(/\.$/u, ', with your Antigravity plan.') : words, gets: [...pictures.map((one) => COPY.gets(one, isPlan)), ...(isPlan ? [AGY_PLAN_CARD] : [])].join('\n') };
+  return { aboutUsd, mostUsd, words: isPlan ? words.replace(/\.$/u, ', with your Antigravity plan.') : words, gets: [...pictures.map((one) => COPY.gets(one, isPlan)), ...(isPlan ? [AGY_PLAN_CARD] : [])].join('\n'), withWords: pictures.map(({ of, words: said }) => `${pictures.length > 1 ? `${of}: ` : ''}“${inOneLine(said)}”`) };
 }
 
 /** A wish that begins where the one before it ended: only the new words, and what they were asked about them. */

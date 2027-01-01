@@ -198,7 +198,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   const keyPrice = () => (seen && isByKey(seen.writer) ? priceOfPress(seen.writer, waysOf(seen, wish) ? 'always' : gearOf(seen.writer.id).look, seen.hasEyes) : null), keyLeftUsd = (): number => (allowance ? Math.max(0, allowance.mostUsd - allowance.spentUsd) : 0);
   /** Too little is left for even an everyday answer. */
   const isSpent = (): boolean => { const price = keyPrice(); return price !== null && allowance !== null && keyLeftUsd() < price.aboutUsd; };
-  let stop = new AbortController(), /** What is shown. */ last: Result | null = null, /** The last one that waited for Keep: the first three of many take its place only on the screen. */ stood: Result | null = null, now: Turn | null = null, question: { readonly asked: string; readonly program: string; readonly mends: Mend | null } | null = null, answers: NonNullable<ProgramTask['answers']> = [], /** Those that a try came to its end with, good or not: Stop takes back only what was said since. */ settled = answers, /** What was said of single photos: for the next wish about all of them, never for another single one. */ ofOnes: typeof answers = [], live: ProgramLive | null = null, /** Why the photo does not show the result. */ hindered: string | null = null, /** A result lies there and waits for Keep. */ stands = false, /** The person looks at the price, or at an offer. */ priced: ((yes: LacksClick | null) => void) | null = null, /** What the offer is about. */ offered: Lacks | null = null, /** Not Now to the cut-out model: the way without the photo tools. */ isByHand = false, /** Not Now to it, and the photo tools go on. */ isCutDeclined = false, desk: PhotoDesk | null = null, /** On its way to Downloads right now. */ onTheWay: UnsavedFile | null = null;
+  let stop = new AbortController(), /** What is shown. */ last: Result | null = null, /** The last one that waited for Keep: the first three of many take its place only on the screen. */ stood: Result | null = null, now: Turn | null = null, question: { readonly asked: string; readonly program: string; readonly mends: Mend | null } | null = null, answers: NonNullable<ProgramTask['answers']> = [], /** Those that a try came to its end with, good or not: Stop takes back only what was said since. */ settled = answers, /** What was said of single photos: for the next wish about all of them, never for another single one. */ ofOnes: typeof answers = [], live: ProgramLive | null = null, /** Why the photo does not show the result. */ hindered: string | null = null, /** A result lies there and waits for Keep. */ stands = false, /** The plan that stands. */ asked: AskPlan | null = null, /** The person looks at the price, or at an offer. */ priced: ((yes: LacksClick | null) => void) | null = null, /** What the offer is about. */ offered: Lacks | null = null, /** Not Now to the cut-out model: the way without the photo tools. */ isByHand = false, /** Not Now to it, and the photo tools go on. */ isCutDeclined = false, desk: PhotoDesk | null = null, /** On its way to Downloads right now. */ onTheWay: UnsavedFile | null = null;
   /** Until the bar is closed. */
   const closed = new AbortController(), went = new WentWhere();
   const three = wish.files ? firstThree(wish.files) : null;
@@ -506,16 +506,18 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     return isHere;
   };
   const pressed = (plan: AskPlan, signal: AbortSignal): Promise<LacksClick | null> => new Promise((done) => {
-    const end = (yes: LacksClick | null): void => { priced = null; signal.removeEventListener('abort', no); done(yes); }, no = (): void => end(null);
+    const end = (yes: LacksClick | null): void => { priced = asked = null; signal.removeEventListener('abort', no); done(yes); }, no = (): void => end(null);
     if (signal.aborted) { done(null); return; }
     signal.addEventListener('abort', no, { once: true });
-    priced = end; send({ kind: 'plans', plan });
+    priced = end; asked = plan; send({ kind: 'plans', plan });
   });
   const refuses = (words: string): boolean => { if (!isUndressingWish(words)) return false; send({ kind: 'started', who: null }); fail(COPY.notThis, stop); return true; };
   /** Why the image model draws nothing now. The app says it by itself, once: a writer may leave it out, or say that other words would help. */
   const refusal = (): string | null => desk?.memory?.paid.refusal ?? null;
   /** Pictures on the person's own plan cost no money, and are lost as badly. */
   const paidSoFar = (): number => { const paid = desk?.memory?.paid; return paid === undefined ? 0 : paid.usd + (seen?.photos?.by === undefined ? 0 : paid.pictures); }, hasPaid = (): boolean => paidSoFar() > 0;
+  /** No to a price when something is paid already and nothing stands yet: the work goes on without more pictures. With a result from before, only for what this sentence itself has paid. */
+  const goesOnAtNo = (): boolean => now !== null && !now.stands && (stood ? paidSoFar() > now.paidBefore : hasPaid());
   /** Nobody waits any more for what still runs. */
   const halt = (): Turn | null => { const was = now; stop.abort(); stop = new AbortController(); live = null; now = null; question = null; return was; };
 
@@ -523,6 +525,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   return {
     get intoProject() { return projectOf(wish.files) !== null; },
     get nextPays() { return keyPrice() ? isSpent() ? ASK_WAY_COPY.keyAsks : ASK_WAY_COPY.keyLeft(keyLeftUsd()) : undefined; },
+    get sendsAtNo() { return offered ? offered.draws === true || (offered.model && !offered.hasSpare) : asked?.withWords !== undefined && goesOnAtNo(); },
     get stillGoes() { return { to: [...new Set([...(seen ? [plainName(seen.writer)] : []), ...(seen && eyesOnFiles() ? [seen.looker] : [])])].join(' and '), hasPictures: wish.pictures || eyesOnFiles() }; },
     agree(_mostUsd, click = { type: 'agreed' }) {
       if (priced) {
@@ -544,8 +547,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       void turn(over, isFirstThree, true, null, null, mends);
     },
     stop() {
-      // No to a price when something is paid already and nothing stands yet: the work goes on without more pictures. With a result from before, only for what this sentence itself has paid.
-      if (priced && now && !now.stands && (stood ? paidSoFar() > now.paidBefore : hasPaid())) { priced(null); return; }
+      if (priced && goesOnAtNo()) { priced(null); return; }
       endEarly(halt(), null);
     },
     holds: () => stood !== null || (now?.stands != null && !now.isFirstThree) || (now !== null && !now.isFirstThree && now.finished.forPerson(now.over?.map(({ name }) => name) ?? []).length > 0) || hasPaid(),

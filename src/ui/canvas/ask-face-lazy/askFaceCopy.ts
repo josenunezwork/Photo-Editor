@@ -14,7 +14,7 @@ export const ASK_FACE_COPY = {
   /** Beside Keep: what it does not take. */ waitForYou: (count: number) => (count === 1 ? '1 waits for you' : `${String(count)} wait for you`), toLookAt: (count: number) => (count === 1 ? 'One place to look at.' : `${String(count)} places to look at.`), sayMore: 'Say More', details: 'Details', leaveOut: 'Leave Out', takeBack: 'Take It Back In', leave: (name: string) => `Leave “${name}” as it is`, stays: (name: string) => `${name}: this stays as it is.`,
   /** Empty when nothing was paid. */
   paid: ({ guessUsd, spentUsd }: { readonly spentUsd: number; readonly guessUsd: number }) => [spentUsd > 0 ? `Paid so far: ${moneyText(spentUsd)}.` : '', guessUsd > 0 ? `Perhaps ${moneyText(guessUsd)}${spentUsd > 0 ? ' more' : ''}: no answer said what a picture cost.` : ''].filter(Boolean).join(' '),
-  goesAlong: 'These words are sent like the first ones, with small pictures and close views of the result.', goOnGoes: 'Go On sends your words again, with what was made so far and with small pictures and close views of it.', leaveGoes: (to: string) => `When you leave something out, it is sent to ${to} again.`, answerGoes: 'Your answer is sent like the first words, with the same pictures.',
+  goesAlong: 'These words are sent like the first ones, with small pictures and close views of the result.', goOnGoes: 'Go On sends your words again, with what was made so far and with small pictures and close views of it.', leaveGoes: (to: string) => `When you leave something out, it is sent to ${to} again.`, noGoes: (no: string, { hasPictures, to }: AskRoadRun['stillGoes']) => `${no} goes on without it: your words${hasPictures ? ', with small pictures and close views,' : ''} are sent to ${to} again.`, withWords: 'With these words:', answerGoes: 'Your answer is sent like the first words, with the same pictures.',
   keepIn: (count: number) => (count === 1 ? 'Keep' : `Keep All ${String(count)}`),
   save: (count: number) => (count === 1 ? 'Save 1 File' : `Save ${String(count)} Files`), saved: (count: number) => `${countNoun(count, 'file')} saved in Downloads.`, look: (count: number) => (count === 1 ? 'Please look at this one before you save' : `Please look at these ${String(count)} before you save`),
   more: 'More', notFinished: 'Not finished yet', onTheWay: 'How it looks so far, not finished yet',
@@ -24,18 +24,6 @@ export const ASK_FACE_COPY = {
   didNothing: 'Nothing had to be changed.',
 } as const;
 
-/** Stands in what an image service gets, between what and the words for it. */
-export const WITH_WORDS = ', with these words: “';
-/** The same as `priceLine`, in two parts: `told`, who gets what and for how much, which never leaves the sight of the button that sends; and the words for the pictures, which may be long. */
-export function priceParts(plan: AskPlan): { readonly told: string; readonly words: string } {
-  const words: string[] = [], told = plan.gets.split('\n').map((line) => {
-    const from = line.indexOf(WITH_WORDS), to = line.lastIndexOf('”');
-    if (from < 0 || to < from) return line;
-    words.push(line.slice(from + WITH_WORDS.length - 1, to + 1));
-    return `${line.slice(0, from)}.${line.slice(to + 1)}`;
-  });
-  return { told: priceLine({ ...plan, gets: told.join('\n') }), words: words.length === 0 ? '' : `With these words: ${words.join('\n')}` };
-}
 /** “About 12 cents. Ask begins no picture that takes this past 50 cents. Google gets the photo.” No image model takes a limit for a single picture, so none is promised. */
 export function priceLine({ aboutUsd, gets, mostUsd, price: said }: AskPlan): string {
   const price = said ?? (mostUsd <= 0 ? '' : `About ${moneyText(aboutUsd)}. Ask begins no picture that takes this past ${moneyText(mostUsd)}.`);

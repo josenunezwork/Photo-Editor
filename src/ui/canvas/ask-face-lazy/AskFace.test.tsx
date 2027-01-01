@@ -11,7 +11,7 @@ import { AskFace } from './AskFace';
 import { lensPlace } from './AskFaceOnPhoto';
 
 let send: (event: AskFaceEvent) => void = () => undefined;
-const run = { goWithout: vi.fn(), agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn((): ReturnType<AskRoadRun['keep']> => Promise.resolve(null)), drop: vi.fn(), leave: vi.fn(), holds: vi.fn(() => false), stillGoes: { to: 'Codex and Claude', hasPictures: true } };
+const run = { sendsAtNo: false, goWithout: vi.fn(), agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn((): ReturnType<AskRoadRun['keep']> => Promise.resolve(null)), drop: vi.fn(), leave: vi.fn(), holds: vi.fn(() => false), stillGoes: { to: 'Codex and Claude', hasPictures: true } };
 const begin = vi.fn((_wish: unknown, to: typeof send) => { send = to; return run; });
 const road: AskRoad = { sends: () => Promise.resolve({ short: () => 'Claude gets your words.', full: () => 'All of it.', pictures: [], text: () => 'the text' }), begin };
 const file = (name: string) => new File([new Uint8Array(4)], name, { type: 'text/csv' });
@@ -262,10 +262,25 @@ it('at a price, who gets what and for how much never scrolls away; only the word
   render(<AskFace firstWish="Take the cable away" onClose={vi.fn()} road={road} />);
   await act(async () => { await Promise.resolve(); });
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
-  act(() => { send({ kind: 'started', who: null }); send({ kind: 'plans', plan: { words: 'One picture.', aboutUsd: 0.12, mostUsd: 0.5, gets: `Google gets a.jpg, together with b.jpg, with these words: “${'Say “hello” in red. '.repeat(60)}” It was paid before, and its picture was lost on the way.` } }); });
+  act(() => { send({ kind: 'started', who: null }); send({ kind: 'plans', plan: { words: 'One picture.', aboutUsd: 0.12, mostUsd: 0.5, gets: `Google gets a.jpg, together with b.jpg, with the words below. It was paid before, and its picture was lost on the way.`, withWords: ['a.jpg', 'c.jpg'].map(name => `${name}: “${'Say “hello” in red. '.repeat(60)}”`) } }); });
   const told = screen.getByText(/About 12 cents/u), words = screen.getByText(/hello/u);
   for (const one of ['50 cents', 'Google gets a.jpg, together with b.jpg', 'paid before']) expect(told.textContent).toContain(one);
-  expect([told.closest('[class*="overflow-y"]'), told.textContent!.includes('hello'), words.textContent!.split('hello').length]).toEqual([null, false, 61]);
+  expect([told.closest('[class*="overflow-y"]'), told.textContent!.includes('hello'), words.textContent!.split('hello').length]).toEqual([null, false, 121]);
+});
+
+it('says beside the no of a plan what it sends, to whom and what it can cost', async () => {
+  useEditorStore.getState().setDocument(createBlankDocument(20, 20));
+  render(<AskFace firstWish="Cut out the jug" onClose={vi.fn()} road={road} />);
+  await act(async () => { await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  const offer = { words: 'A finder is needed.', aboutUsd: 0, mostUsd: 0, gets: 'Without it, edges are traced by hand.', offer: { yes: 'Download', no: 'Not Now' } }, says = /your words.* sent to .*Claude again/u;
+  act(() => { send({ kind: 'started', who: null }); send({ kind: 'plans', plan: offer }); });
+  expect(screen.queryByText(says)).toBeNull();
+  Object.assign(run, { sendsAtNo: true, nextPays: 'API key · up to 40 cents more for this wish' });
+  try {
+    act(() => { send({ kind: 'plans', plan: { ...offer } }); });
+    expect(screen.getByText(says).textContent).toMatch(/^API key · up to 40 cents.*Not Now/u);
+  } finally { Object.assign(run, { sendsAtNo: false, nextPays: undefined }); }
 });
 
 it('says at Discard how many are kept already and how many are not', async () => {

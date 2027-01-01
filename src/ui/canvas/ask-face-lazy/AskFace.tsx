@@ -21,7 +21,7 @@ import { EnergyMark } from '@/ui/primitives/energyMark';
 
 import './askFace.css';
 
-import { ASK_FACE_COPY as COPY, priceParts } from './askFaceCopy';
+import { ASK_FACE_COPY as COPY, priceLine } from './askFaceCopy';
 import { AskFaceLens, AskFaceLights } from './AskFaceOnPhoto';
 import { AskFaceOnTheWay, AskFaceSoFar } from './AskFaceOnTheWay';
 import { AskFaceTable } from './AskFaceTable';
@@ -193,7 +193,8 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
   );
   const toggle = (what: 'sent' | 'details' | 'say') => () => setOpens(was => (was === what ? null : what)), detailsLink = hasDetails ? <AskLink isOpen={opens === 'details'} onPress={toggle('details')}>{COPY.details}</AskLink> : null;
   const keepButton = <button className={now.isUnfinished || now.isEarly ? BUTTON_SECONDARY_LARGE : BUTTON_PRIMARY_LARGE} aria-disabled={saving !== null || undefined} disabled={isFiles && isDone && count === 0} data-ask-face-first={(isDone && open.length === 0 && !now.isUnfinished) || undefined} onClick={() => void keep()} type="button">{saving ? saving : isFiles ? (run.current?.intoProject ? COPY.keepIn(count) : COPY.save(count)) : now.isUnfinished && isDone ? COPY.keepAnyway : COPY.keep}</button>;
-  const price = phase === 'plans' && plan ? priceParts(plan) : null;
+  const price = phase === 'plans' && plan ? priceLine(plan) : '', no = plan?.offer?.no ?? COPY.back;
+  const alsoGoes = phase === 'plans' && run.current ? [...(canLeave ? [COPY.leaveGoes(run.current.stillGoes.to)] : []), ...(run.current.sendsAtNo ? [COPY.noGoes(no, run.current.stillGoes)] : [])] : [];
   const beforeButton = hasBefore ? <AskBefore onChange={seeBefore} shows={showsBefore} /> : null, alert = trouble ? <p className="text-[13px] leading-[18px]" role="alert">{trouble}</p> : null, paid = [COPY.paid(now), now.paid].filter(Boolean).join(' ');
   // Escape goes one step back wherever the keyboard stands in it: on the bar, in the close look, on the files.
   const escape = (event: KeyboardEvent) => { if (event.key !== 'Escape') return; event.stopPropagation(); event.preventDefault(); if (closes) setCloses(null); else if (opens) { setOpens(null); setReply(''); root.current?.focus({ preventScroll: true }); } else close(); };
@@ -257,8 +258,8 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
         ) : null}
         {phase === 'plans' && plan ? <>
           <div className="flex items-center gap-2">
-            <div className="min-w-0 flex-1" role="status"><p className={LINE}>{plan.words}</p>{price && price.told !== '' ? <p className="numeric whitespace-pre-line text-[13px] leading-[18px]">{price.told}</p> : null}{price && price.words !== '' ? <p className={`${SMALL} max-h-24 overflow-y-auto whitespace-pre-line text-secondary`}>{price.words}</p> : null}{canLeave && run.current ? <p className="numeric text-[13px] leading-[18px]">{withCosts(COPY.leaveGoes(run.current.stillGoes.to))}</p> : null}</div>
-            <button className={BUTTON_GHOST} onClick={plan.offer ? () => { send({ kind: 'agreed' }); run.current?.goWithout(); } : aside} type="button">{plan.offer?.no ?? COPY.back}</button>
+            <div className="min-w-0 flex-1" role="status"><p className={LINE}>{plan.words}</p>{price !== '' ? <p className="numeric whitespace-pre-line text-[13px] leading-[18px]">{price}</p> : null}{plan.withWords?.length ? <p className={`${SMALL} max-h-24 overflow-y-auto whitespace-pre-line text-secondary`}>{`${COPY.withWords} ${plan.withWords.join('\n')}`}</p> : null}{alsoGoes.length > 0 ? <p className="numeric text-[13px] leading-[18px]">{withCosts(alsoGoes.join(' '))}</p> : null}</div>
+            <button className={BUTTON_GHOST} onClick={plan.offer ? () => { send({ kind: 'agreed' }); run.current?.goWithout(); } : aside} type="button">{no}</button>
             <button className={BUTTON_ASK_LARGE} onClick={agree} type="button">{plan.offer ? plan.offer.yes : plan.files !== undefined && plan.mostUsd <= 0 ? COPY.doAll(plan.files + live.tiles.length) : COPY.send}</button>
           </div>
           {plan.files === undefined ? null : field(COPY.still, COPY.send, () => still(reply))}
