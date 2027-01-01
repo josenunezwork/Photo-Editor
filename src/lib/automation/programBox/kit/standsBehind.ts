@@ -77,6 +77,8 @@ const PIECE = 0.004, LEAST = 12, ANOTHER = 0.6;
 /** So much of the border of a piece has a new edge in the middle of an even surface: outside of the cover, and inside, where the thing was to change anyway. */
 const CUT_OUTSIDE = 0.5, CUT_INSIDE = 0.15, /** So much of its border lies beside the new color, inside. */ BESIDE = 0.2;
 const MOST = 4, OTHER_TINT = 0.1;
+/** However little of a large piece in the cover lies beside the new color: with less of a change than the second it is as it was. */
+const LARGE = 0.08, AS_IT_WAS = 0.02;
 
 /** The largest step of the photo on the way: between two doors of one color a thin line counts. */
 function stepOn(was: Float32Array, near: number, far: number, step: number): number { let most = 0; for (let q = near + step; q !== far + step; q += step) most = Math.max(most, apart(was, near, was, q)); return most; }
@@ -144,14 +146,17 @@ export function afterColor(before: Picture, after: Picture, { color, cover, kept
   const dyed: number[] = [];
   for (let q = 0; q < size; q += 1) if (look.cover[q]! > 0.5 && hasChanged(q) && isLike(was, q)) dyed.push(q);
   const tintOf = (cells: readonly number[]): readonly number[] => [1, 2].map((c) => middle(cells.map((q) => was[q * 3 + c]! / Math.max(0.05, was[q * 3]!)))), own = tintOf(dyed), { labels, pieces } = piecesOf(seen, old, hasChanged);
+  // And what is near the new color already needs no change.
+  const isAsItWas = (cells: readonly number[]): boolean => middle(cells.map((q) => moved[q]!)) < AS_IT_WAS && apart([0, 1, 2].map((c) => middle(cells.map((q) => was[q * 3 + c]!))), 0, asked, 0) > way * CHANGED;
   for (const one of pieces) {
     const isKept = one.inKept > 0.5, isInside = one.inCover > 0.5 && !isKept, where = sideOf(one.box, box);
     if (one.share > ANOTHER && !isInside) continue;
-    if (isInside ? one.cut < CUT_INSIDE || one.beside < BESIDE : one.cut < CUT_OUTSIDE || one.long * one.cut < LEAST / 2) continue;
+    const isLeft = isInside && one.share >= LARGE && isAsItWas([...labels.keys()].filter((q) => labels[q] === one.id));
+    if (isLeft) { /* It counts, however it lies. */ } else if (isInside ? one.cut < CUT_INSIDE || one.beside < BESIDE : one.cut < CUT_OUTSIDE || one.long * one.cut < LEAST / 2) continue;
     // A leg under a red hem is nearly red, too: what only touches the thing, or has a tint of its own, is no piece of it.
     if (!isInside && !isKept) { const tint = tintOf([...labels.keys()].filter((q) => labels[q] === one.id)); if (one.long < Math.sqrt(one.cells) * CLOSE || Math.hypot(tint[0]! - own[0]!, tint[1]! - own[1]!) > OTHER_TINT) continue; }
     faults.push({
-      kind: 'old color', box: one.box, strong: upTo(one.step / 0.25) * upTo(Math.sqrt(one.share / 0.05)), sure: Math.min(0.95, 0.4 + 0.35 * upTo(one.cut / (isInside ? 0.4 : 0.9)) + 0.2 * upTo(one.share / 0.02)),
+      kind: 'old color', box: one.box, strong: isLeft ? upTo(Math.sqrt(one.share / 0.05)) : upTo(one.step / 0.25) * upTo(Math.sqrt(one.share / 0.05)), sure: isLeft ? 0.95 : Math.min(0.95, 0.4 + 0.35 * upTo(one.cut / (isInside ? 0.4 : 0.9)) + 0.2 * upTo(one.share / 0.02)),
       say: isKept ? `What was to stay ${where} holds some of the thing itself, ${percent(one.share)} of it, and that kept its old color: name what stays, {keep: find('the label', box)}, or draw its outline close round it.`
         : isInside ? `A piece ${where}, ${percent(one.share)} of the thing, still has its old color, though it was to change: give the whole thing with find('…', box), or this piece a step of its own.`
           : missed(where, one.share),

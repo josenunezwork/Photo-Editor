@@ -36,6 +36,12 @@ describe('after color', () => {
     expect(off).toBeLessThan(200 * 140 * 0.02);
   });
 
+  it.each<[string, Rule]>([['half of the thing', (x) => x >= 160], ['all of it', () => false]])('finds that %s kept its old color, though little of that lies beside the new one', (_, isNew) => {
+    const [first] = sure(afterColor(photo, dyedWhere((x, y) => isThing(x, y) && isNew(x, y)), { cover: coverOf(isThing), kept: null, color: NEW }));
+    expect([first?.kind, first && isIn(first.box, 100, 120)]).toEqual(['old color', true]);
+    expect(first!.sure).toBeGreaterThanOrEqual(0.9);
+  });
+
   it('knows a box of what was to stay that holds some of the thing itself', () => {
     const isKept: Rule = (x, y) => x >= 130 && x < 200 && y >= 90 && y < 140, is: Rule = (x, y) => isThing(x, y) && !isKept(x, y), [first] = sure(afterColor(photo, dyedWhere(is), { cover: coverOf(isThing), kept: coverOf(isKept), color: NEW }));
     expect(first?.kind).toBe('old color');

@@ -216,6 +216,9 @@ def all_cases():
         lack = solid.copy()
         lack[:, x0 + tw * 2 // 3:] = 0
         add("color", f"{name} dyed in part", None, {"before": photo, "after": laid(new, photo, lack), "mask": lack}, asked=asked)
+        lower = mask.copy()
+        lower[:cy] = 0
+        add("color", f"{name} with its upper half left", False, {"before": photo, "after": laid(new, photo, lower), "mask": mask}, asked=asked)
         hole = solid.copy()
         hole[cy - th // 8:cy + th // 8, cx - tw // 8:cx + tw // 8] = 0
         add("color", f"{name} with a piece left", None, {"before": photo, "after": laid(new, photo, hole), "mask": solid}, asked=asked)
@@ -339,6 +342,8 @@ def all_cases():
         add("color", name, good, given, asked=asked, **args)
     thing = d.thing
     dye("box dyed", True, thing, thing)
+    dye("box with its left half left", False, thing & (x >= 160), thing)
+    dye("box that was not dyed", False, thing & (x < 0), thing)
     hole, end = (x >= 120) & (x < 160) & (y >= 90) & (y < 130), x >= 215
     dye("box with its middle missed", False, thing & ~hole, thing & ~hole)
     dye("box with its end missed", False, thing & ~end, thing & ~end)
