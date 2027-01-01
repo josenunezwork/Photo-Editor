@@ -7,9 +7,9 @@ import numpy as np
 
 from . import edges, groundfill, left_over, selfcheck, shades
 from .asked import asked, made, packed, picture_of
-from .check._cleared import is_plain
+from .check._cleared import Place, is_plain
 from .check._patches import shows_bare
-from .check._pixels import strips
+from .check._pixels import alike, strips
 from .pictures import mask as held
 from .pictures import picture
 from .told import WrongCall, told
@@ -45,7 +45,7 @@ def clear(img, mask, shadow=True):
     selfcheck.tell('clear', best.doubts, img, best.out)
     why = ' '.join(one for one in (best.how, *(doubt.why for doubt in best.doubts[:2]), best.hint) if one)
     out = made(best.out, not best.doubts, f'{why} {SHOWS}' if best.doubts else why, 'clear', img, mask >= 0.5)
-    out.changed = (best.out != img).any(axis=-1)
+    out.changed = ~alike(best.out, img)
     return out
 
 
@@ -75,7 +75,7 @@ class _Place:
     Right after the first that shows, the fill model of the app draws the place by itself. Where that shows, too, the others are tried after it. On plain ground it is not asked: there it draws the shadow beside a thing on into its place."""
 
     def __init__(self, img, mask):
-        self.img, self.mask, self.tries, self.began = img, mask, [], time.monotonic()
+        self.img, self.mask, self.place, self.tries, self.began = img, mask, Place(img, mask), [], time.monotonic()
         self.rim = cv2.dilate((mask > SOME).astype(np.uint8), np.ones((2 * RIM + 1, 2 * RIM + 1), np.uint8)) > 0
         self.ground, self.left, self.larger = img, None, 'here'
         """The photo, with its light where a soft shadow beside the thing was believed; the box of a piece of the thing that its mask left out; and whether the app has its fill model here, as it said last."""
@@ -162,7 +162,7 @@ class _Place:
 
     def _seen(self, out, value, how):
         """That filling with all that speaks against it."""
-        own, (doubts, weight) = value['against'], selfcheck.cleared(self.img, out, self.mask)
+        own, (doubts, weight) = value['against'], selfcheck.cleared(self.place, out)
         if own:
             why = f'The filling shows: {own["why"]} at ({", ".join(map(str, own["at"]))}).' if own['at'] else f'{own["why"][0].upper()}{own["why"][1:]}.'
             weight += own['much']

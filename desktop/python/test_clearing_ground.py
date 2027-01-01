@@ -105,7 +105,7 @@ class Ground(unittest.TestCase):
         faults = [*check.rest(photo, smear, THING).faults, *check.fill(photo, smear, THING).faults]
         seen = [one.strong for one in faults if one.why.startswith('It is not cleared') or one.kind == 'cloud']
         self.assertEqual(len(seen), 2, [one.why for one in faults])
-        self.assertAlmostEqual(selfcheck.cleared(photo, smear, THING)[1], sum(one.strong for one in faults if one.sure >= 0.5) - min(seen))
+        self.assertAlmostEqual(selfcheck.cleared(Place(photo, THING), smear)[1], sum(one.strong for one in faults if one.sure >= 0.5) - min(seen))
 
     def test_an_edge_that_the_ground_has_itself_is_none_of_the_filling(self):
         # A far shore goes straight through the place, one joint runs along the rim of two places and close above the letters, and the joints of tiles along pieces of it.
