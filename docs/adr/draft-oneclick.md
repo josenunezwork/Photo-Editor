@@ -12,7 +12,8 @@ shoe on white.
 
 **What must hold: a click on bare ground gives what it gave before.** Nobody looks at these outlines before they count, so:
 - Four fifths of an outline must step three times as much as nine tenths of the ground outside it does over the same way. Outlines that had taken
-  a piece of the wall, the sea or a road along reached 0.4 to 1.4 times, sound ones 3.9 and more.
+  a piece of the ground along reached 0.4 to 1.4 times, sound ones 3.9 and more. The limit is of 31 December 2026, from three unlike cases: a
+  backpack before a plain wall, a seaside, and an old print of a street.
 - An outline that runs on to three sides of the photo does not count.
 - The outline across a table and a wall is not asked for the thing, since it takes the shadow along. It is asked for openings: the ground seen
   through a handle is ground.
