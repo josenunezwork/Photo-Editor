@@ -206,6 +206,8 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
   });
 
   it('holds a result against its photo whatever the photo is called', async () => {
+    // The folder is called otherwise on the disk, which takes both for one.
+    mkdirSync(join(home, 'Names'));
     const host = start('names'), ends: unknown[] = [];
     for (const name of ['cup.JPG', 'IMG_1.HEIC', 'cup']) {
       const job = program(`cg.finish(cg.open('${name}'), 'As it was.')`, name);
@@ -232,6 +234,14 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     const killed = program(ENDLESS), stopped = program(ENDLESS), measured = program(GOOD), full = program(ENDLESS);
     await ended('its Python killed', killed, trouble, async () => { process.kill(await inLoop(one, 'ways', killed), 'SIGKILL'); });
     await ended('Stop', stopped, person, async () => { await inLoop(one, 'ways', stopped); expect(await one.door.call('stop', { id: stopped.id })).toMatchObject({ ok: true }); });
+    const unmeasured = program(GOOD), shut = program(ENDLESS);
+    await ended('its measurer killed', unmeasured, { is: 'ended', end: 'in doubt' }, async () => {
+      const begun = (): readonly Row[] => ((one.rows.get(unmeasured.id) ?? []) as unknown as readonly Row[]).filter(({ is, went }) => is === 'process' && went === 'begun');
+      await until(() => begun().length === 2);
+      process.kill(begun()[1]!.pid as number, 'SIGKILL');
+      expect((await read(one, unmeasured)).filter(({ is }) => is === 'doubt').map(({ why }) => why)).toContainEqual(expect.stringMatching(/^result\.png was not measured: /u));
+    }, true);
+    await ended('in a folder that takes no change', shut, person, async () => { await inLoop(one, 'ways', shut); chmodSync(join(home, 'ways', shut.id), 0o555); await one.door.call('stop', { id: shut.id }); chmodSync(join(home, 'ways', shut.id), 0o755); });
     // What it had made is there and is told, though nobody measured it.
     await ended('Stop while it is measured', measured, person, async () => { await read(one, measured, ({ does }) => does === 'measure'); await one.door.call('stop', { id: measured.id }); }, true);
     // No row can be written any more, as on a full disk.

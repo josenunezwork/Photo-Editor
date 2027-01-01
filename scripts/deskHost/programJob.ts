@@ -107,7 +107,10 @@ export async function runProgramJob({ photos, program: text, texts = [] }: DeskP
     const doubt = ({ at, file, why }: OwnFinding, more: { readonly weight: 2 | null; readonly isUnsure?: true }): void => { tell({ is: 'doubt', by: 'code', why, try: 1, picture: made.files.indexOf(file), place: at, stage: null, ...more }); };
     for (const one of findings) doubt(one, { weight: 2 });
     for (const one of doubts) doubt(one, { weight: null, isUnsure: true });
-    return ended(findings.length ? 'in doubt' : 'done', made.note, files);
+    // What was not measured is not known to be right.
+    const broken = made.check?.broken ?? ['No result was measured.'];
+    for (const why of broken) tell({ is: 'doubt', by: 'code', why: why.replaceAll(home, 'the folder of the job').slice(0, MOST_WHY), try: 1, picture: null, place: null, stage: null, weight: null });
+    return ended(findings.length || broken.length ? 'in doubt' : 'done', made.note, files);
   }
   if (end === 'stopped') {
     const { stopped: by = null, trouble = '' } = stopped as OwnStage | null ?? {};
