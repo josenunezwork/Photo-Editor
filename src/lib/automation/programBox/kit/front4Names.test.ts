@@ -42,7 +42,7 @@ describe('the names of front 4', () => {
   it('no sentence of the kit names an older command, once it is said in the words of that front', () => {
     const all = texts(), left = all.map(({ file, text }) => ({ file, now: inWordsOf(4, text).replace(/^…(?=find|cutOut)/u, '') })).filter(({ now }) => OLDER.test(now) && !ALONE.some((begins) => now.includes(begins)));
     expect(all.length).toBeGreaterThan(900);
-    expect(left.map(({ file, now }) => `${file}: ${now}`)).toEqual(['unsure.ts: cutOut “…” is not sure: … % of its rim lies on an edge of the photo…. …']);
+    expect(left.map(({ file, now }) => `${file}: ${now}`)).toEqual(['unsure.ts: cutOut “…” is not sure: ……. …']);
     // That one begins with `Careful: ` when it is printed.
     for (const [text, now] of [['Careful: Careful: cutOut “the mug” is not sure', 'Careful: find “the mug” is not sure'], ['Careful: clear: 1 place filled', 'Careful: erase: 1 place filled'], ['Careful: moved: It leaves the picture.', 'Careful: It leaves the picture.'], ['Careful: like: both are the same', 'Careful: match: both are the same']]) expect(inWordsOf(4, text!)).toBe(now);
   });

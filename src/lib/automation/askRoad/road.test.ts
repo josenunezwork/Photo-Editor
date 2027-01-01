@@ -13,6 +13,9 @@ import type { ClearAway, CutOut, Imagine } from './contract';
 import { files, photos, run, thing } from './kitRun.harness';
 import { lookHere } from './overLook';
 import { newMemory } from './passes';
+import { againstOf } from '@/lib/automation/askDesk/tries';
+import { roadOrDesk } from '@/lib/automation/askDesk/whoGoes';
+
 import { takeRoad, type RoadJob, type RoadEnd } from './road';
 
 const HAND = "const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'Take the hand away'); savePicture(done, 'new.png'); answer({say: 'The hand is gone.'});";
@@ -86,14 +89,28 @@ it('mends the best result again and not the newest, when a mend made it worse or
   expect(promptOf(better, 2)).not.toContain('start from program');
 });
 
-it('keeps a good result whose doubt was wrong: a mend takes its place only with fewer faults, and when its judge does not like the older one better', async () => {
+it('keeps a good result whose doubt was wrong: a mend takes its place only with no more faults, and when its judge does not like the older one better', async () => {
   const mended = async (better: readonly string[], left: readonly boolean[] = []): Promise<boolean> => {
     const { mine } = job({ finds: [[true], left, left], writes: [js(HAND), other('all of it'), 'KEEP'] }), { ask } = mine.ports as unknown as { ask: (question: ModelAsk) => Promise<unknown> }, answers = [...better];
     mine.ports = { ...(mine.ports as object), ask: (question: ModelAsk) => (question.page === BETTER_PAGE ? Promise.resolve({ usd: 0.001, ms: 1, text: JSON.stringify({ better: answers.shift() }) }) : ask(question)) } as never;
     return (await takeRoad(mine)).program.includes('all of it');
   };
   // Asked twice, the second time with the two in the other order: whoever only likes what comes first says nothing.
-  expect([await mended(['A', 'B']), await mended(['B', 'A']), await mended(['A', 'A']), await mended(['A', 'same']), await mended(['B', 'A'], [true])]).toEqual([false, true, true, false, false]);
+  expect([await mended(['A', 'B']), await mended(['B', 'A']), await mended(['A', 'A']), await mended(['A', 'same'])]).toEqual([false, true, true, false]);
+  // With as much against each the judge decides, and the later one goes out where it has no word for either.
+  expect([await mended(['B', 'A'], [true]), await mended(['same', 'same'], [true]), await mended(['A', 'B'], [true]), await mended(['B', 'A'], [true, true])]).toEqual([true, true, false, false]);
+});
+
+it('weighs nothing against a result that a logo has no finished picture of its own: the better one of two ways goes out', async () => {
+  const names = ['mug.jpg', 'bowl.jpg', 'logo.png'], one = { width: 40, height: 30, data: new Uint8ClampedArray(4800).fill(120) }, logo = { ...one, data: one.data.map((value, at) => (at % 16 === 3 ? 255 : at % 4 === 3 ? 0 : value)) }, opaque = { ...one, data: one.data.map((value, at) => (at % 4 === 3 ? 255 : value)) }, done = { answer: { did: 'done', say: 'Done.', value: null }, printed: '', results: ['mug-new.jpg', 'bowl-new.jpg'].map((name) => ({ kind: 'picture', name, width: 40, height: 30, quality: null, bytes: new Uint8Array(4800).fill(90) })) } as const;
+  for (const wish of ['Our logo on both mugs', 'Unser Logo auf die Tassen']) {
+    const { mine } = job({ writes: [js("photos.each((one) => one.place('logo.png')); answer({say: 'Done.'});")] }); mine.run = vi.fn(() => Promise.resolve(done)) as never;
+    const own = await takeRoad({ ...mine, files: names, look: 'never', wish, photo: (name) => Promise.resolve(name === 'logo.png' ? logo : opaque) });
+    expect([wish, againstOf(own), own.looks]).toEqual([wish, 0, []]);
+    // One faint rim here; at the desk the logo is missing, and that weighs more.
+    const rim = { place: { box: { left: 1, top: 1, right: 3, bottom: 3 } }, why: 'A faint rim.' } as never, close = { places: [], isPair: false, ground: null }, seen = { ...own, looks: [{ name: 'mug-new.jpg', doubts: [rim], close }, ...own.looks] }, desk = { ...own, looks: [{ name: 'mug-new.jpg', doubts: [{ place: null, why: 'The logo is missing.', isMissed: true }], close }] } as const;
+    expect(await roadOrDesk({ wish, files: names, signal: new AbortController().signal, road: () => Promise.resolve(seen), desk: () => Promise.resolve(desk) })).toBe(seen);
+  }
 });
 
 it('hands the result over when nobody can look at it, and says so', async () => {
@@ -272,7 +289,7 @@ it('names the free way after a refused cut before a picture is offered, but not 
   const cut = (words: string): string => js(`${start}savePicture(await cutOut(photo, '${words}', [10, 10, 60, 50]), 'new.png'); answer({say: 'Done.'});`), drawn = js(`${start}savePicture(await imagine(photo, 'the mug on white'), 'new.png'); answer({say: 'Done.'});`);
   const { mine } = job({ writes: [cut('the mug'), drawn, drawn] }), { mine: away } = job({ writes: [cut('the mug'), drawn] }), { mine: late } = job({ writes: [cut('the mug'), cut('the blue mug'), drawn] });
   await takeRoad({ ...mine, wish: white, cutOut: no }); await takeRoad({ ...away, wish: 'Take the mug off the white ground', cutOut: no }); await takeRoad({ ...late, wish: white, cutOut: no });
-  expect([promptOf(mine, 1).includes('could not get the mug'), promptOf(mine, 2).includes('traced(photo')]).toEqual([true, true]);
+  expect([promptOf(mine, 1).includes('could not get the mug'), promptOf(mine, 2).includes('{rough: true}'), promptOf(mine, 2).includes('traced(photo, name')]).toEqual([true, true, false]);
   expect([mine, away, late].map(({ imagine, write }) => [write.mock.calls.length, imagine.mock.calls.length])).toEqual([[3, 1], [2, 1], [3, 1]]);
 });
 

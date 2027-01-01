@@ -8,7 +8,7 @@
  */
 import { nameOfShape, type Fitted, type Shape } from './fit';
 import { enlargeWithDetail } from './enlarge';
-import { MOST_ENLARGED, PLAIN_ENLARGED } from './setting';
+import { MOST_ENLARGED, PLAIN_ENLARGED, tallestAsked } from './setting';
 import { asCover, asPicture, isCoverGrid, isPictureGrid } from './grids';
 import { besideOne, Found, foundIn, type ToldAs } from './found';
 import { arrived, atOnce, COLOR_FIRST, isOnItsWay, isThere, ownOf, soon, type Slot } from './lineLater';
@@ -61,7 +61,7 @@ import { markStood } from './standing';
 import { carryAnew } from './whole';
 import { oneTone } from './standsBehind';
 import { liesInPhoto } from './withoutHaze';
-import { isBuiltOn, SURE } from './unsure';
+import { isBuiltOn, rimSaid, SURE } from './unsure';
 
 export type { Circle, Place } from './linePieces';
 type Call<T> = (...given: never[]) => T;
@@ -146,10 +146,10 @@ const SPOTS_WAYS = /(?:Give a box|Begin at a smoother spot)/u, LINES_SPOT = "In 
 function doubtIn(thing: Thing, called: string | null, told: ToldAs): string | null {
   if (thing.sure === undefined || isBuiltOn(thing)) return null;
   const places = (thing.wrong ?? []).slice(0, 3).map(({ say, ...place }) => ` At ${told(place)} ${say}.`).join('');
-  return `“${called ?? 'the thing'}” did not come out right: only ${Math.round(thing.sure * 100).toString()} % of its rim lies on an edge of the photo, ${(SURE * 100).toString()} are needed.${places} Mend it in the line: .find(…).join(place) for what is missing, .without(place) for what does not belong to it, .rim() for a rim that is a little off; or give an outline of your own in place of the box, 8 to 60 points close round it.`;
+  return `“${called ?? 'the thing'}” ${thing.unmeasured ? `cannot be built on: ${rimSaid(thing)}.` : `did not come out right: only ${rimSaid(thing)}, ${(SURE * 100).toString()} are needed.`}${places} ${thing.unmeasured === 'unseen' ? 'Find it once more with a box close around all of it, or mend' : 'Mend'} it in the line: .find(…).join(place) for what is missing, .without(place) for what does not belong to it, .rim() for a rim that is a little off; or give an outline of your own in place of the box, 8 to 60 points close round it.`;
 }
 /** For the kit's commands, which stop at an unsure cut by themselves: the line has written it down already. */
-const taken = (thing: Thing): Thing => { if (thing.sure === undefined || isBuiltOn(thing)) return thing; const { sure, wrong, ...rest } = thing; void sure; void wrong; return rest; };
+const taken = (thing: Thing): Thing => { if (thing.sure === undefined || isBuiltOn(thing)) return thing; const { sure, unmeasured, wrong, ...rest } = thing; void sure; void unmeasured; void wrong; return rest; };
 /** Pixels of the photo as it was seen, in pixels of the picture as it is now. */
 const inPixels = ({ given, way: [a, b, , d, e] }: From, px: number, counted: CountedAs): number => px * unitOf(given, counted) * Math.sqrt(Math.abs(a * e - b * d));
 /** A thing that was set down in the picture as it was given, as it lies there now. */
@@ -207,10 +207,10 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
   static isInLibrary(one: unknown, name: string): boolean { return one instanceof Work && #shop in one && one.front === 4 && name in one.#shop.kit.px; }
   get front(): Front { return this.#shop.front; }
   /** The one door of all changes: what they cannot stand behind goes into `wrong`, and so does an unsure cut that they were built on. */
-  private checked(says: string | ((called: string) => string), work: (state: State) => Promise<Made> | Made, { note = {}, takesThing = false }: { readonly note?: Note; readonly takesThing?: boolean } = {}): Work {
+  private checked(says: string | ((called: string, state: State) => string), work: (state: State) => Promise<Made> | Made, { note = {}, takesThing = false }: { readonly note?: Note; readonly takesThing?: boolean } = {}): Work {
     return this.next(async (state) => {
       const { parts, photo, wrong = [] } = await work(state);
-      return { ...this.told(state, takesThing, wrong), photo, parts, isOld: true, said: [...state.said, sentence(typeof says === 'string' ? says : says(state.called ?? 'it'))] };
+      return { ...this.told(state, takesThing, wrong), photo, parts, isOld: true, said: [...state.said, sentence(typeof says === 'string' ? says : says(state.called ?? 'it', state))] };
     }, { ...note, isChange: true });
   }
   private told(state: State, takesThing: boolean, wrong: readonly string[] = []): State { const doubt = takesThing ? state.doubt ?? null : null; return { ...state, doubt: doubt ? null : state.doubt ?? null, wrong: [...state.wrong, ...(doubt ? [doubt] : []), ...wrong] }; }
@@ -475,8 +475,8 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
       const doc = call(kit.newFile, size);
       for (const [name, layer] of Object.entries(layers)) { if (name === 'thing' && reflection) { const mirror = mirrorBelow(kit.px, at, reflection); (layers as Record<string, Picture>)['reflection'] = mirror; doc.add(mirror, { name: 'reflection' }); } doc.add(layer, { name }); }
       // Asked for in so many words: smaller is not what they said. In a recipe the other photos of the folder say how large, so it is made as large as it can be, and told.
-      const wanted = fills ?? (isRecipe && isSet ? (hasWords ? FILLS_BELOW_WORDS : FILLS) : 0), small = much < wanted * NEARLY ? `${called ?? 'The thing'} fills only ${Math.round(much * 100).toString()} % of the picture and not ${Math.round(wanted * 100).toString()} %: the photo has no more pixels of it, larger it would get soft.` : null, wrong = small && !isRecipe ? [`${small} Take {fills: ${(Math.floor(much * 100) / 100).toString()}}, or a smaller size.`] : [];
-      if (small && isRecipe) kit.doubt?.(small);
+      const wanted = fills ?? (isRecipe && isSet ? (hasWords ? FILLS_BELOW_WORDS : FILLS) : 0), small = much < wanted * NEARLY ? `${called ?? 'The thing'} fills only ${Math.round(much * 100).toString()} % of the picture and not ${Math.round(wanted * 100).toString()} %: the photo has no more pixels of it, larger it would get soft.` : null, wrong: string[] = [];
+      if (small) kit.doubt?.(small);
       // One pixel is only the rounding of its size and its place, where it goes from edge to edge.
       const past = (by: number): number => (by > 1 ? by : 0), out = this.#shop.front === 4 && stands ? leavesAt({ left: past(-now.left), top: past(-now.top), right: past(now.right - size.width), bottom: past(now.bottom - size.height) }, { ...at, width: now.right - now.left, height: now.bottom - now.top }, thing.cutOff ?? []) : null;
       if (out) wrong.push(`${out}, and is cut off there: another place in {at}, or a smaller {fills}.`);
@@ -489,7 +489,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
   /** Large in the middle. A side where the photo ended it lies on that edge of the picture, or one would see the cut. */
   private stood(thing: Thing, { height, width }: { readonly width: number; readonly height: number }, hasWords: boolean, { at: where, fills: most }: { readonly fills?: number | undefined; readonly at?: Corner | readonly [number, number] | undefined }): Thing {
     const { kit } = this.#shop, ends = (side: string): boolean => thing.cutOff?.includes(side) === true, shape = thing.width / thing.height, fills = most ?? (hasWords ? FILLS_BELOW_WORDS : FILLS), isFour = this.#shop.front === 4;
-    const tall = Math.round(ends('top') && ends('bottom') ? height : ends('left') && ends('right') ? width / shape : Math.min(fills * height, call(kit.tallest, thing), (most ?? FILLS) * width / shape)), wide = tall * shape, room = Math.min(width, height) * CORNER;
+    const tall = Math.round(ends('top') && ends('bottom') ? height : ends('left') && ends('right') ? width / shape : Math.min(fills * height, most !== undefined && this.#shop.unit !== 'recipe 4' ? tallestAsked(thing) : call(kit.tallest, thing), (most ?? FILLS) * width / shape)), wide = tall * shape, room = Math.min(width, height) * CORNER;
     // In a corner it stands a little off the edges.
     const at = typeof where !== 'string' ? where : [where.includes('left') ? (room + wide / 2) / width : where.includes('right') ? 1 - (room + wide / 2) / width : undefined, where.includes('top') ? (room + tall) / height : where.includes('bottom') ? 1 - room / height : undefined] as const;
     // Under front 4 the edge where the photo cut it counts before `at`: a person who ends at the hips stands on the lower edge, never above it.
@@ -506,12 +506,11 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     const { found = [] } = this.#shop.kit;
     return found.length && isHere(way) && !this.source.isMade ? besideOne(photo, mask, (await Promise.all(Array.from({ length: found.length }, (_, n) => found[n + 1]!.mask))).filter(({ height, width }) => width === photo.width && height === photo.height)) : [];
   }
-  /** Out of focus: all but `keep`, or only the place that the line is for. */
+  /** Out of focus: all but `keep`, or only the place or the thing that the line is for. */
   blur(much: number, { keep, ...how }: { readonly keep?: Many<Stays>; readonly depth?: boolean | number } = {}): Work {
     used(keep);
-    return this.checked(keep === undefined ? 'it is out of focus now' : 'what is around it is out of focus now', async (state) => {
-      const { isOnly = false, off, on, photo } = state;
-      if (isCut(on) && !isOnly && !off) throw new Error('Is the thing to be sharp, or soft? What stays sharp is named: photo.blur(0.4, {keep: found[1]}). To make the thing itself soft: photo.only(found[1]).blur(0.6).');
+    return this.checked((called, { isOnly = false, off, on }) => (keep !== undefined ? 'what is around it is out of focus now' : isCut(on) && !isOnly && !off ? `${called} itself is out of focus now, and all around it is as it was` : 'it is out of focus now'), async (state) => {
+      const { off, on, photo } = state;
       const all = [...(await this.stays(state, keep, 'print')).keep ?? [], ...(off ? [off.cut('what stays')] : [])], cover = on === null ? null : this.cover(state);
       // All but the thing, as `without` has it, is no place of its own: the rim is the one of the thing.
       const isRest = cover !== null && !state.soft && off?.data.length === cover.length && cover.every((one, p) => one + off.data[p]! > 250);

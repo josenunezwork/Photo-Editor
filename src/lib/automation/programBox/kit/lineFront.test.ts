@@ -18,10 +18,10 @@ const photo = (): Picture => { const data = new Uint8ClampedArray(W * H * 4).fil
 const makeFunction = (async () => undefined).constructor as new (...text: string[]) => (...values: unknown[]) => Promise<unknown>;
 type Made = readonly { readonly name: string; readonly width: number; readonly height: number; readonly bytes: Uint8Array }[];
 /** Runs a program as the box does, with both things found. */
-async function made(program: string): Promise<Made> {
+async function made(program: string, print: (line: string) => void = () => undefined): Promise<Made> {
   const results: Made[number][] = [], files = [LEFT, RIGHT].map((place) => { const data = new Uint8ClampedArray(W * H * 4).fill(255); for (let p = 0; p < W * H; p += 1) data.fill(isIn(place, p) ? 255 : 0, p * 4, p * 4 + 3); return { width: W, height: H, left: 0, top: 0, data }; });
   const read = (name: string): Promise<Picture | Uint8Array> => Promise.resolve(!name.startsWith(KEPT) ? photo() : name.endsWith('.json') ? new TextEncoder().encode(JSON.stringify({ is: 'picture', facts: { left: 0, top: 0, isMask: true, of: 'a.jpg' } })) : files[Number(/\d+/u.exec(name)![0]) - 1]!);
-  const { names, namesFor, runLines } = makeCommands({ names: ['a.jpg', ...[1, 2].flatMap((n) => [`${KEPT}found${n.toString()}.json`, `${KEPT}found${n.toString()}.png`])], read, results, print: () => undefined, advance: null, letters: () => null, ask: () => Promise.reject(new Error('nobody is asked')) } as unknown as KitFolder), all = { ...names, ...await namesFor(program) };
+  const { names, namesFor, runLines } = makeCommands({ names: ['a.jpg', ...[1, 2].flatMap((n) => [`${KEPT}found${n.toString()}.json`, `${KEPT}found${n.toString()}.png`])], read, results, print, advance: null, letters: () => null, ask: () => Promise.reject(new Error('nobody is asked')) } as unknown as KitFolder), all = { ...names, ...await namesFor(program) };
   await new makeFunction(...Object.keys(all), `"use strict";{${program}\n}`)(...Object.values(all));
   await runLines();
   return results;
@@ -160,10 +160,11 @@ it('a size is spelled one way, as a shape or in pixels, and the thing stays whol
   expect(blue).toBeLessThan(200);
 });
 
-it('a thing that cannot be as large as was asked for is not handed out as if it were', async () => {
-  await expect(made("found[1].ground('#ffffff', {size: [3000, 3000], fills: 0.9})")).rejects.toThrow(/fills only \d+ % of the picture and not 90 %[^]*fills: 0\.\d+/u);
-  const [own] = await made("const it = await found[1].ground('#ffffff', {size: [3000, 3000], fills: 0.9}); savePicture(fill(it.wrong.length, 2, '#ffffff'), 'b.png')");
-  expect(own!.width).toBe(1);
+it('a thing that cannot be as large as was asked for is made as large as it stays clean, and that is told, never passed over', async () => {
+  const told: string[] = [], [one] = await made("found[1].ground('#ffffff', {size: [1500, 1500], fills: 0.9})", (line) => { told.push(line); });
+  expect([one!.width, one!.height]).toEqual([1500, 1500]);
+  expect(told.join('\n')).toMatch(/^Careful: .*fills only \d+ % of the picture and not 90 %/mu);
+  expect(told.join('\n')).toMatch(/is enlarged 3(?:\.0)? times/u);
 });
 
 it('what goes leaves nothing standing, and what stands beside it stays', async () => {

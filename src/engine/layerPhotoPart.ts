@@ -65,9 +65,14 @@ function rimReach(layer: Layer): number {
   }));
 }
 
+/** How far these styles of `layer`, and the smooth rim of a warped one, draw past it. */
+export function stylesReach(layer: Layer, styles: Layer['styles'], photo: PhotoSize): number {
+  return rimReach(layer) + Math.max(0, ...styles.map((style) => styleReach(style, photo)));
+}
+
 /** The part of the photo that `layer` with these styles can change, or null for the whole photo. */
 export function styledPhotoPart(layer: Layer, styles: Layer['styles'], photo: PhotoSize): PhotoPart | null {
-  return layerPhotoPart(layer, rimReach(layer) + Math.max(0, ...styles.map((style) => styleReach(style, photo))), photo);
+  return layerPhotoPart(layer, stylesReach(layer, styles, photo), photo);
 }
 
 /**

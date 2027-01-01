@@ -30,12 +30,14 @@ it('a shape is the same size on every photo of a folder, and one said in pixels 
   expect([one.width, one.height]).toEqual([800, 1000]);
 });
 
-it('a thing that is too small for its share is made as large as stays sharp and is one to look at, where a line alone stops', async () => {
+it('a thing that is too small for its share is made as large as stays sharp and is one to look at, and in a line for one photo as large as asked, and told', async () => {
   const small = shot(300, 400, whole), step = ".background('#ffffff', {size: '1:1', fills: 0.8})", { one, signs } = await run(step, small), [, top, , bottom] = boxOf(one);
   expect([one.width, one.height, signs.length]).toEqual([1000, 1000, 1]);
   expect(signs[0]).toMatch(/^The block fills only 39 % of the picture and not 80 %: the photo has no more pixels of it, larger it would get soft\.$/u);
   expect(Math.abs(bottom! - top! - 240 * 1.6)).toBeLessThan(6);
-  await expect(run(step.replace("'1:1'", '[1000, 1000]'), small, {})).rejects.toThrow('Take {fills: 0.3');
+  const alone = await run(step.replace("'1:1'", '[1000, 1000]'), shot(120, 160, whole), {}), [, high, , low] = boxOf(alone.one);
+  expect(alone.signs).toEqual([expect.stringMatching(/is enlarged 3(?:\.0)? times/u), expect.stringContaining('of the picture and not 80 %')]);
+  expect(Math.abs(low! - high! - 96 * 3)).toBeLessThan(8);
   expect((await run(step, shot(1200, 1600, whole))).signs).toEqual([]);
   // Nobody said how large: it is told all the same, for beside the others it is small.
   expect((await run(".background('#ffffff', {size: '1:1'})", small)).signs).toHaveLength(1);

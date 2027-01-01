@@ -1,6 +1,6 @@
 /** Things on a plain new ground, set as a product photographer would: large and in the middle. Only where the wish and its program both leave that open. */
 import type { Box, Picture } from './pictures';
-import { MOST_ENLARGED, seenBox, stand, type Named } from './setting';
+import { MOST_ENLARGED, seenBox, stand, timesThatFit, type Named } from './setting';
 import { markAnew } from './whole';
 
 /** A thing fills so much of the side that it needs more of, a tall one a little less, for its shadow. It never grows past what stays sharp, and the picture keeps its size. */
@@ -32,7 +32,7 @@ export function setAnew(photo: Picture, things: readonly Named[]): readonly Name
   const { height, width } = photo, seen = things.map((one): Box => { const box = seenBox(one); return { left: one.left + box.left, top: one.top + box.top, right: one.left + box.right, bottom: one.top + box.bottom }; });
   const left = Math.min(...seen.map((one) => one.left)), top = Math.min(...seen.map((one) => one.top)), right = Math.max(...seen.map((one) => one.right)), bottom = Math.max(...seen.map((one) => one.bottom)), wide = right - left, high = bottom - top, across = (left + right) / 2, down = (top + bottom) / 2, filled = Math.max(wide / width, high / height);
   if (filled > MOST || (Math.abs(across / width - 0.5) < NEAR && (filled >= FILLS || Math.abs(down / height - MIDDLE) < NEAR) && isPlain(photo))) return null;
-  const by = Math.min(MOST_ENLARGED, Math.max(1, Math.min(WIDE * width / wide, HIGH * height / high)));
+  const by = Math.min(MOST_ENLARGED, ...things.map(timesThatFit), Math.max(1, Math.min(WIDE * width / wide, HIGH * height / high)));
   const aside = Math.max(-ASIDE, Math.min(ASIDE, (middleOf(things) - across) / wide * 0.6)) * wide, x = width / 2 - (across + aside) * by, y = height * MIDDLE - down * by;
   const anew = { larger: by, moved: Math.hypot((across * by + x - across) / width, MIDDLE - down / height) };
   return things.map((one, n) => { const own = seen[n]!; return markAnew(stand(one, { centerX: (own.left + own.right) / 2 * by + x, foot: own.bottom * by + y, height: (own.bottom - own.top) * by }), anew); });

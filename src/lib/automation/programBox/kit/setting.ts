@@ -1,4 +1,6 @@
 /** Setting things that were cut out: on a line, as large as they are to be, with the shadow of a thing that stands or hangs. */
+import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
+
 import { lowest } from './castShadow';
 import { enlargeWithDetail } from './enlarge';
 import { checkedPicture, cut, inkBox, inRange, resize, type Box, type Picture } from './pictures';
@@ -21,6 +23,12 @@ export interface ArrangeOptions {
 
 /** Past the first a thing gets soft the plain way, and past the second also the way that keeps its edges. */
 export const PLAIN_ENLARGED = 1.3, MOST_ENLARGED = 1.6;
+/** Where a size was asked for in so many words it is made so many times as large at most, and that is told: seen as a whole it is still clean, close up a little soft. */
+const ASKED_ENLARGED = 3;
+/** No picture that a program makes may have more pixels; told before one is made, for making it is what takes the memory. */
+const MOST_PIXELS = PROGRAM_BOX_LIMITS.pixels;
+/** Past MOST_ENLARGED a result of more pixels is made the plain way: the other one takes a third of a second and some forty megabytes for each million. */
+const MOST_WITH_DETAIL = 16_000_000;
 /** Just under what the plain way allows: things in a row are all enlarged by one way. */
 const ARRANGE_MOST_ENLARGED = 1.29;
 
@@ -36,20 +44,26 @@ export function seenBox({ data, height, width }: Picture): Box {
 }
 
 export interface Place { readonly centerX?: number; readonly foot?: number; readonly width?: number; readonly height?: number }
+const tallestBy = (thing: Named, by: number): number => { const { bottom, top } = seenBox(cut(checkedPicture(thing), inkBox(thing))); return Math.max(1, Math.floor((bottom - top) * by)); };
 /** How tall it may stand and be sharp still. */
-export function tallest(thing: Named): number {
-  const all = cut(checkedPicture(thing), inkBox(thing)), { bottom, top } = seenBox(all);
-  return Math.max(1, Math.floor((bottom - top) * MOST_ENLARGED));
-}
+export const tallest = (thing: Named): number => tallestBy(thing, MOST_ENLARGED);
+/** How tall `stand` sets it at most. */
+export const tallestAsked = (thing: Named): number => tallestBy(thing, ASKED_ENLARGED);
 
-/** As tall (or as wide) as you say, its lowest point on y = foot. What is not said stays as it is. */
-export function stand(thing: Named, how: Place = {}): Named {
+/** How many times as large it may become at most, by its size alone. */
+export const timesThatFit = ({ height, width }: Pick<Picture, 'height' | 'width'>): number => Math.max(1, Math.sqrt(MOST_PIXELS / (width * height)) * 0.999);
+
+/** As tall (or as wide) as you say, its lowest point on y = foot. What is not said stays as it is. `tell` hears how much it was enlarged where one may see it. */
+export function stand(thing: Named, how: Place = {}, tell: (words: string) => void = () => undefined): Named {
   const place = '`stand(thing, {centerX, foot, height})`: ', all = cut(checkedPicture(thing), inkBox(thing)), seen = seenBox(all), wide = seen.right - seen.left, called = `“${thing.name ?? 'It'}”`, { centerX = all.left + (seen.left + seen.right) / 2, foot = all.top + lowest(all), height, width } = how;
   inRange(centerX, -30_000, 30_000, `${place}centerX`); inRange(foot, -30_000, 30_000, `${place}foot`);
   if (height !== undefined) inRange(height, 1, 30_000, `${place}height`); else if (width !== undefined) inRange(width, 1, 30_000, `${place}width`);
-  const by = height !== undefined ? height / (seen.bottom - seen.top) : width !== undefined ? width / wide : 1;
-  if (by > MOST_ENLARGED + 1e-9) throw new Error(`${called} is ${all.width.toString()} × ${all.height.toString()} in the photo and would be enlarged ${by.toFixed(1)} times: it gets soft. The largest that stays sharp is height: ${Math.floor((seen.bottom - seen.top) * MOST_ENLARGED).toString()} (width: ${Math.floor(wide * MOST_ENLARGED).toString()}). Take just that, not less, with \`foot\` to match; what stands beside it gets smaller by as much. Let \`answer\` say that it is no larger so that it stays sharp.`);
-  const size = { width: Math.max(1, Math.round(all.width * by)), height: Math.max(1, Math.round(all.height * by)) }, now = by === 1 ? all : by > PLAIN_ENLARGED ? enlargeWithDetail(all, size) : resize(all, { ...size, fit: 'stretch' });
+  const asked = height !== undefined ? height / (seen.bottom - seen.top) : width !== undefined ? width / wide : 1, fits = timesThatFit(all), by = Math.min(ASKED_ENLARGED, fits, asked);
+  // A height out of tallestAsked is a pixel's part below its bound.
+  if (fits < Math.min(ASKED_ENLARGED, asked)) tell(`${called} is enlarged ${by.toFixed(1)} times and not ${asked.toFixed(1)}: larger it would have more than ${Math.round(MOST_PIXELS / 1e6).toString()} million pixels. It is ${Math.floor((seen.bottom - seen.top) * by).toString()} high now, so what stands beside it has to go with that.`);
+  else if (asked > ASKED_ENLARGED + 0.01) tell(`${called} is enlarged ${ASKED_ENLARGED.toString()} times and not ${asked.toFixed(1)}, for the photo has no more pixels of it: close up it is a little soft, and larger it would be a blur. It is ${Math.floor((seen.bottom - seen.top) * by).toString()} high now, so what stands beside it has to go with that.`);
+  else if (by > MOST_ENLARGED + 1e-9) tell(`${called} is enlarged ${by.toFixed(1)} times, for the photo has no more pixels of it: close up it is a little soft. Up to height: ${Math.floor((seen.bottom - seen.top) * MOST_ENLARGED).toString()} it stays quite sharp.`);
+  const size = { width: Math.max(1, Math.round(all.width * by)), height: Math.max(1, Math.round(all.height * by)) }, now = by === 1 ? all : by > PLAIN_ENLARGED && (by <= MOST_ENLARGED + 1e-9 || size.width * size.height <= MOST_WITH_DETAIL) ? enlargeWithDetail(all, size) : resize(all, { ...size, fit: 'stretch' });
   return markStood({ ...now, left: Math.round(centerX - (seen.left + wide / 2) * now.width / all.width), top: Math.round(foot - lowest(now)), ...(thing.name === undefined ? {} : { name: thing.name }), ...(thing.cutOff === undefined ? {} : { cutOff: thing.cutOff }) });
 }
 
