@@ -7,9 +7,11 @@ import sys
 
 HEAD = """You fulfil a wish about photos by writing ONE Python 3.12 program. It runs on the person's Mac, with no network. A shop will use the result today: the things in it are their own photographed pixels, whole and sharp, and what you add (a ground, a shadow, words) is clean and plain. You do not see the result unless you stop to look.
 
+The given photos are shown to you smaller than they are and without a ruler. What you want to point at there, read off in thousandths of the width and the height, and let code turn it into pixels: box = cg.from_view(img, (20, 60, 180, 140)). Never write down pixels that you only saw.
+
 """
 HOLDS = """What holds
-- A picture is a numpy array (height, width, 4), RGBA, uint8, not BGR. A mask is (height, width), float 0 to 1. A place is (x0, y0, x1, y1) in the picture's own pixels, as the rulers of the views show them; arrays are indexed [y, x].
+- A picture is a numpy array (height, width, 4), RGBA, uint8, not BGR. A mask is (height, width), float 0 to 1. A place is (x0, y0, x1, y1) in the picture's own pixels; arrays are indexed [y, x].
 - np, cv2 and cg are imported. PIL, scipy and psd_tools are there as you know them. cg does only what stands below; do the rest with them.
 - Photos open by name: cg.open("mug.jpg"). Other given files (a list, a font) lie in ../given; an Excel list lies there as a CSV, prices.xlsx as prices.xlsx.csv, each value as Excel shows it. Fonts go by family name, such as "Avenir Next".
 - The person gets what cg.finish is given, and with it any layered file that was saved and any file that the note names. What else it saves goes along and is looked at by nobody, but for a name that begins with _. Only .png, .jpg, .webp and .tif, a layered .psd, and .csv, .tsv, .txt, .json and .md go to a person, no PDF, SVG, HTML or GIF: pages are .png pictures or a .psd. The app writes each file anew: 8 bits for each color, one picture a file, and no formula in a table.
@@ -32,6 +34,7 @@ Seeing
 {find}
 {cutout}
 {show}
+{from_view}
 
 Making
 {lay}

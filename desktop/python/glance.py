@@ -14,6 +14,7 @@ import cg
 import standing
 from cg import check
 from cg.rooms import margin_of
+from cg.view import show_bare
 
 MOST_PLACES, CHANGED, FAR, STAGE_CHANGED = 4, 14, 22, 5
 PLAIN_FROM, CUT_FROM = 0.6, 0.9
@@ -192,8 +193,8 @@ def _ground(img):
     return color, float((np.abs(edge - color).max(axis=1) < FAR).mean())
 
 
-def given(name):
-    """One given photo: its facts, and a view with its ruler."""
+def given(name, has_ruler=True):
+    """One given photo: its facts, and a view, with its ruler or without."""
     img = cg.open(name)
     height, width = img.shape[:2]
     says = [f'{width} wide, {height} high']
@@ -212,7 +213,10 @@ def given(name):
             says.append('cg.cutout(img) finds nothing that stands out')
         color, share = _ground(img)
         says.append(f'its edge is {_hex(color[:3])} along {share:.0%}')
-    cg.show(img)
+    if has_ruler:
+        cg.show(img)
+    else:
+        show_bare(img)
     _say({'box': box, 'says': '; '.join(says)})
 
 
@@ -406,12 +410,12 @@ def two(first, second, at=None):
     one, other = cg.open(first), cg.open(second)
     cg.show(one)
     cg.show(other)
-    views = ['picture 1, all of it', 'picture 2, all of it']
+    views = ['version 1, all of it', 'version 2, all of it']
     if at:
         by = other.shape[1] / one.shape[1], other.shape[0] / one.shape[0]
         cg.show(one, at=_whole(at, one.shape[:2], 0.15))
         cg.show(other, at=_whole([at[0] * by[0], at[1] * by[1], at[2] * by[0], at[3] * by[1]], other.shape[:2], 0.15))
-        views += ['picture 1, the place, enlarged', 'picture 2, the place, enlarged']
+        views += ['version 1, the place, enlarged', 'version 2, the place, enlarged']
     _say({'views': views})
 
 
