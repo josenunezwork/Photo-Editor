@@ -16,7 +16,9 @@ of them, and had to cut, measure and lay each photo by itself.
 - `cg.variants` makes a layered file and a flat picture for each row of a list, in several sizes if asked, many side by side.
 - What of the list went nowhere, and which words are the same on all results, the cell is told and the person reads in the note, for a wrong price looks right. Where a column seems to belong to a layer that waits for one, by its name or
   because both hold money ("Retail" and “$24”), both are named, the cell gets the line that puts it right, and it counts as a fault until that is done or the program says that the layer stays. So is a row told that says nothing of a layer.
-- No cell of a list is lost. A price such as 1,299 without quotes around it is read as one where nothing else can be meant, and said; another row with more cells than the first line names is left out and named.
+- No cell of a list is lost. A price such as 1,299 without quotes around it is read as one where nothing else can be meant, and said; another row with more cells than the first line names is left out and named. This stands in the app's own
+  reader of lists (`listTable.ts`), so Ask's cards and the command for cards have it as well.
+- Given photos of a kind that cannot be opened here, such as HEIC, are named. A photo whose cut-out lost a part does not shape what is usual in its set.
 - `cg.finish` takes what these give as it is. Photos go out under their own names, a second one of the same name gets a number, and the person is told both that and what was left out and why, also where only a sheet of the set
   is handed over. Whatever has a picture as `.img` is taken wherever `cg` asks for a picture.
 - Nobody looks at each cut-out of a large set, so each goes through [the check for left out parts](draft-pyparts.md), and what it finds is told beside the photo's name. A photo of whose thing it misses a

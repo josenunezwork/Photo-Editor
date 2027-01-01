@@ -2,7 +2,7 @@
  * What cg.photos, usual, same and sheet make of the app's seven samples, made small, in the locked Python. What the trained finder would see is
  * replaced (seenByColor.harness.ts), for the dog on its beach by an outline.
  */
-import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -111,6 +111,14 @@ say(made=[one.doubt for one in look], left=[one.why for one in look.left], trust
 lost = {f'shoe {n}': np.ascontiguousarray(soled[n:]) for n in (30, 31)}
 say(foot=cg.usual({**lost, **${mug}}).foot, whole=cg.usual(${mug}).foot)`);
     expect(foot).toBe(whole);
+  });
+
+  it('names given photos of a kind that it cannot open, also to the person', async () => {
+    writeFileSync(join(at, 'given', 'IMG 1.HEIC'), 'x');
+    const { finished, printed } = await desk.run("some = cg.photos()\nprint(len(some), [one.name for one in some.left])\ncg.finish(some[0].img[:20, :20], 'Done.')");
+    rmSync(join(at, 'given', 'IMG 1.HEIC'));
+    expect(printed).toContain("7 ['IMG 1.HEIC']");
+    expect(finished?.note).toMatch(/Left out: .*IMG 1\.HEIC: a file of this kind cannot be opened here/u);
   });
 
   it('changes only what is named: on their own grounds the things come to one size and foot line, and the ground goes on where there is none', async () => {
