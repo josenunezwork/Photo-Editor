@@ -30,6 +30,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Wishes in Python from the command line (`npm run ask -- python`)
 - A result of 50 megapixels that is new all over is checked and looked at like any other. Before, such a run could stop because checking it took too much memory. Programs for large photos need less memory, too.
 - What you should look at yourself is told on a line of its own, and no longer only in a later sentence of the note.
+- On a Mac, the app's part takes about 3.7 GB of memory at its peak, where it took about 5, when a program makes a layered file of 43 megapixels
+  and changes its words. What the Python program itself takes comes on top of that.
+- Several like things in one large photo are found in about a quarter less time.
 - When a program takes a thing out of a photo, what stands beside it stays exactly as it was. Where the filling shows, or a shadow or a part of the thing is left, it says so and where.
 - On boards, brick, cloth and other ground with a pattern, the place of a removed thing can now be filled with that pattern, and no longer only softly. This needs the larger fill on your Mac: `npm run desk:models` brings it, after a yes.
 - **Ctrl-C** no longer throws a finished picture away: you get it, with the word that the check was not finished. The same holds when the time runs out. Press **Ctrl-C** once more to end at once.
@@ -50,6 +53,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - `review` names a picture that it could not show, with the reason, and no longer counts it as good.
 - A folder or a link that is named like a photo is named as left out.
 
+### One photo of a set that needs a look, in `npm run ask`
+- When `line` finds something in one photo of a folder, such as a product that its photo cuts off, only that photo is one to look at, and the others stay good. Before, all of them were to look at, each with the line about the one. `failed`, `review`, `cards` and `--json` go by it, too.
+- Where nobody can tell which photo is meant, each of them stays one to look at, as before, and that is now said once.
+- A photo that is too small for what a line asks is named where a program makes several.
+- A wish over a few photos keeps what the tools doubt: a photo that was made larger than it is sharp is one to look at. Before, all of them were called good. It can still be missed where one photo lies in the picture of another and only one of them is made again, so look at such a picture yourself.
+
 ### Ctrl-C in `npm run ask`
 - However `npm run ask` ends, nothing that it started goes on by itself or costs anything more: also when its window is closed or the command is ended hard from outside.
 - One **Ctrl-C** while a wish is made or looked at keeps the picture that is there, and says that its check was not finished and what it cost. Run the same command again to go on: an answer that came before the stop is not asked or paid for again. Only `python` begins anew. Press **Ctrl-C** once more to end at once.
@@ -57,6 +66,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Light in a dark photo, in Ask and in Python
 - Most dark photos of a product on pale ground now get the light they lack. Before, they often stayed dark and were called fine. A photo that is light enough stays exactly as it is, and so does a lit thing before black or a night with lamps.
 - Where the photo cannot show how much light is missing, it gets the smaller step. What is still dark says so. Name a place that is white in truth, or say how light it should be, and it goes by that.
+- A place that you name as white comes out white. Before, a little of the lamp's color stayed in it. A photo in warm light is also seen as too dark more often, and gets the light that it lacks.
 
 ### A plain new background from Ask
 - When you ask for nothing but a plain new background, Ask may set your product larger and in the middle, where there is room, and it says so and how to get the old place back. Say anything of size or place, and it stays as it was. People and animals always stay as they are.

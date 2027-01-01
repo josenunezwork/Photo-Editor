@@ -6,8 +6,9 @@
 import type { Box, Size } from '@/lib/automation/askChain/types';
 import type { Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
 import { inPhoto } from '@/lib/automation/askLook/partOf';
-import { isPicture, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
+import { isPicture, namesIn, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { signsOf } from '@/lib/automation/programBox/seenWords';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { isBetterThanNo } from './bestLeft';
@@ -60,11 +61,14 @@ export function withOthers<S extends { readonly finished: Pick<Finished, 'name'>
   const kept = new Set(missing.filter((name) => !isBad(name))), left = missing.filter(isBad), sources = [...new Set([...kept].map((name) => was(name)!))];
   if (!missing.length) return same;
   const words = [answer.say, ...(kept.size ? [`${kept.size === 1 ? 'The picture' : 'The pictures'} of ${namesOf(sources, 5)} ${kept.size === 1 ? 'is' : 'are'} from the try before.`] : []), ...(left.length ? [`Left out, because it was not right: ${namesOf(left, 5)}.`] : [])];
+  // What the kit doubted of a picture that stays is still so. What it says only of photos that were made again, or whose picture was left out, is over.
+  const over = new Set([...names, ...before.filter((name) => !kept.has(name)).flatMap((name) => [name, was(name)!]), ...[...made].map((name) => name!)].filter((name) => !kept.has(name) && !sources.includes(name)));
+  const stays = signsOf(old.one.outcome.printed).filter((sign) => { const of = namesIn(sign, [...photos, ...before, ...names]); return !of.length || of.some((name) => !over.has(name)); }), printed = [...new Set([one.outcome.printed, ...(kept.size ? stays : [])])].filter(Boolean).join('\n');
   const others = old.seen.filter(({ finished }) => kept.has(finished.name)), more = (steps: readonly Step[], own: readonly Step[]): Step[] => [...new Set([...own, ...steps.filter((step) => sources.some((source) => isStepOf(step, source)))])], join = (own: ReadonlySet<string>, all: ReadonlySet<string>): ReadonlySet<string> => new Set([...own, ...[...all].filter((name) => kept.has(name))]);
   return {
     seen: [...seen, ...others],
     one: {
-      ...one, outcome: { ...one.outcome, answer: { ...answer, say: words.join(' ') }, results: [...results, ...old.one.outcome.results.filter(({ name }) => kept.has(name))] }, looks: [...one.looks, ...others.map(({ looked }) => looked)],
+      ...one, outcome: { ...one.outcome, answer: { ...answer, say: words.join(' ') }, printed, results: [...results, ...old.one.outcome.results.filter(({ name }) => kept.has(name))] }, looks: [...one.looks, ...others.map(({ looked }) => looked)],
       filled: more(old.one.filled, one.filled), used: more(old.one.used, one.used), emptied: join(one.emptied, old.one.emptied), untouched: join(one.untouched, old.one.untouched),
       programOf: new Map([...one.programOf, ...[...kept].map((name) => [name, old.one.programOf.get(name) ?? old.one.program] as const)]),
     },

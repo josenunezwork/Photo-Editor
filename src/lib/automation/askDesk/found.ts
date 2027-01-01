@@ -25,6 +25,8 @@ const LARGEST = 0.6, LEAST_WHOLE = 0.004;
 const LEAST_PART = 0.03, LARGEST_PART = 0.85, SOLID = 0.5, SLIVER = 0.012;
 /** So much is the same of two that are one, and so much of a part lies inside of its whole. */
 const SAME = 0.72, INSIDE = 0.8;
+/** Its rim, laid along the photo's edge in full size, mostly stays within so many pixels of the copy on which a part is looked at before. This is no bound: 68 of 4,236 parts went farther, mostly at a soft seam, and no verdict changed by it. */
+const STRAY = 4;
 /** So many are handed over, so many of them parts of one, and on so much of its rim the photo must have an edge. */
 const MOST = 5, PARTS = 2, ON_EDGE = 0.55, HARD = HALF;
 
@@ -129,6 +131,17 @@ function keptWhere(values: Uint8Array | null, cover: Uint8Array, from: Size, to:
   }
   return out;
 }
+/** Whether a part, seen without its rim on a `copy` of the place `near`, will be one of these again wherever its rim comes to lie: then nobody needs to draw it in full size. */
+function isSureAgain(part: Uint8Array, copy: Size, near: Box, photo: Size, small: Size, others: readonly Uint8Array[]): boolean {
+  if (!others.length) return false;
+  const least = shrunk(part, copy, STRAY), most = grown(part, copy, STRAY), both = others.map(() => 0), any = others.map(() => 0);
+  for (let y = 0; y < small.height; y += 1) for (let x = 0; x < small.width; x += 1) {
+    const u = Math.floor(((x + 0.5) * photo.width / small.width - near.left) * copy.width / (near.right - near.left)), v = Math.floor(((y + 0.5) * photo.height / small.height - near.top) * copy.height / (near.bottom - near.top));
+    const q = u >= 0 && v >= 0 && u < copy.width && v < copy.height ? v * copy.width + u : -1, isIn = q >= 0 && least[q]! >= HARD, mayBe = q >= 0 && most[q]! >= HARD;
+    others.forEach((other, n) => { const is = other[y * small.width + x]! >= HARD; if (is && isIn) both[n]! += 1; if (is || mayBe) any[n]! += 1; });
+  }
+  return both.some((many, n) => many >= any[n]! * SAME);
+}
 /** Each piece that hangs together, the largest first. */
 function apartFrom(cover: Uint8Array, { height, width }: Size, least: number): Uint8Array[] {
   const { components, labels } = labelComponents(cover.map((one) => (one >= HARD ? 1 : 0)), width, height, 8);
@@ -184,10 +197,10 @@ export async function findThings(photo: Pixels, standsOut: Finder | undefined, s
       }
     }
     // The largest stands for a part best; what the whole has besides it is a part, too, and its rim is there already.
-    const found: One[] = [], isNew = (one: Uint8Array): boolean => [...wholes, ...parts, ...found].every((other) => { const { any, both } = shared(one, other.small); return both < any * SAME; });
+    const found: One[] = [], known = (): Uint8Array[] => [...wholes, ...parts, ...found].map((one) => one.small), isNew = (one: Uint8Array): boolean => known().every((other) => { const { any, both } = shared(one, other); return both < any * SAME; });
     for (const piece of rough.sort((a, b) => count(b) - count(a)).slice(0, whole ? PARTS : MOST)) {
       await breath(signal);
-      const at = scaledBox(boxOf(piece, size), step, part, 2), drawn = await coverInBox(from, { left: at.left + box.left, top: at.top + box.top, right: at.right + box.left, bottom: at.bottom + box.top });
+      const at = scaledBox(boxOf(piece, size), step, part, 2), drawn = await coverInBox(from, { left: at.left + box.left, top: at.top + box.top, right: at.right + box.left, bottom: at.bottom + box.top }, (...unrimmed) => !isSureAgain(...unrimmed, photo, small, known()));
       if (!drawn) continue;
       const { cover, within } = whole ? endedWith(drawn, whole, small, photo) : { cover: drawn, within: boundsOf(drawn, photo) }, one = laidOn(cover, photo, small), amount = count(one);
       if (!amount || amount > all * LARGEST || onEdge(copy.data, one, small) < ON_EDGE || !isNew(one)) continue;

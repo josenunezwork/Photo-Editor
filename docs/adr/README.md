@@ -654,3 +654,5 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2336 | [The result of the Python desk lies on the photo as a draft](2336-the-result-of-the-python-desk-lies-on-the-photo-as-a-draft.md) |
 | 2337 | [ADR draft (logotaken) — A held photo says where the doubt lies, and a flat shape over the edge holds it](2337-adr-draft-logotaken-a-held-photo-says-where-the-doubt-lies.md) |
 | 2338 | [Two networks on the Mac draw the edge of a cut-out hair by hair, and it is taken only where the photo speaks for it](2338-two-networks-on-the-mac-draw-the-edge-of-a-cut-out-hair-by.md) |
+| 2339 | [Draft ADR: Ask from the command line gives freed memory back to the Mac](2339-draft-adr-ask-from-the-command-line-gives-freed-memory-back.md) |
+| 2340 | [Draft ADR: large photos and layered files cost less time, with the same pixels](2340-draft-adr-large-photos-and-layered-files-cost-less-time-with.md) |
