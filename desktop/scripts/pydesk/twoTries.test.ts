@@ -1,6 +1,6 @@
-/** Two programs for one wish, run by the real Python in its lock, with a stand-in for the models. Skipped, or failing, as pyDesk.test.ts is. */
+/** Two programs for one wish, run by the real Python in its lock, with a stand-in for the models and for the memory of the Mac. Skipped, or failing, as pyDesk.test.ts is. */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -8,13 +8,26 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DeskTools } from './deskToolsPort';
 import { canTestDesk, deskEnv } from './lockedPython';
 import type { Question } from './resultEye';
+import { mayTrySideBySide, readMacMemory, type MacMemory } from './tryMemory';
 import { goTwice } from './twoTries';
 
+const GB = 2 ** 30, ROOMY: MacMemory = { level: 'normal', totalBytes: 96 * GB, freeBytes: 60 * GB }, FULL: MacMemory = { ...ROOMY, freeBytes: 30 * GB };
+
+it('has room for two only where both and a reserve are free now, whatever is built in, and never where it cannot be read', async () => {
+  const may = (totalGb: number, freeGb: number, level: MacMemory['level'] = 'normal') => mayTrySideBySide({ level, totalBytes: totalGb * GB, freeBytes: freeGb * GB, budgetBytes: 8 * GB });
+  expect([may(96, 40), may(96, 39), may(32, 24), may(32, 23), may(96, 90, 'warning'), may(96, 90, 'critical')]).toEqual([true, false, true, false, false, false]);
+  expect(await readMacMemory('/nowhere/sysctl')).toMatchObject({ level: 'warning', freeBytes: 0 });
+});
+
 const wordsOf = ({ said }: Question): string => said.filter((one) => typeof one === 'string').join('\n');
+/** The try whose photo a question shows. */
+const tryOf = ({ said }: Question): 1 | 2 => (said.some((one) => typeof one !== 'string' && one.jpeg.includes('/second/')) ? 2 : 1);
 const program = (end: string): string => `\`\`\`python\nimg = cg.open('cup.png')\n${end}\n\`\`\``, NARROW = program("cg.finish(img[:, :60], 'narrow')"), WIDE = program("cg.finish(img, 'wide')");
 const widthOf = (file: string): number => readFileSync(file).readUInt32BE(16);
 /** One look at both: which number has the narrow one, and what is said then. */
 const looked = (answer: (narrow: 1 | 2) => object) => (question: Question): string => JSON.stringify(answer(wordsOf(question).split('RESULT 2:\n')[1]!.includes('a picture, 60 wide') ? 2 : 1));
+const narrowIsBetter = looked((narrow) => ({ parts: [], why: `Result ${narrow} is narrow as asked, and result ${3 - narrow} is not.`, better: narrow }));
+const nothingToCompare = (): string => { throw new Error('Nothing to compare.'); };
 
 describe.runIf(canTestDesk()).concurrent('a wish done twice', () => {
   let home = '';
@@ -24,41 +37,77 @@ describe.runIf(canTestDesk()).concurrent('a wish done twice', () => {
   });
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
-  const go = async (programs: readonly (string | Error)[], compare: (question: Question) => string, { clock = [], isSideBySide = true }: { readonly clock?: readonly number[]; readonly isSideBySide?: boolean } = {}) => {
-    const asked: Question[] = [], left = [...programs], times = [...clock], opened = { cuts: 0, closed: 0 };
+  interface Stands { readonly clock?: readonly number[]; readonly memory?: () => MacMemory; readonly late?: () => AbortSignal; /** Waited for before a program is answered. */ readonly beforeProgram?: (nth: 1 | 2, signal: AbortSignal) => Promise<unknown>; readonly onStep?: (step: string) => void }
+  const go = async (programs: readonly [string | Error, string | Error], compare: (question: Question) => string, { beforeProgram, clock = [], late, memory = () => ROOMY, onStep }: Stands = {}) => {
+    const asked: string[] = [], steps: string[] = [], times = [...clock], opened = { cuts: 0, closed: 0 }, folder = mkdtempSync(join(home, 'request-'));
     const tools: DeskTools = {
       name: 'counting', close: () => { opened.closed += 1; }, find: () => Promise.resolve({ value: { things: [] }, masks: [] }),
       cutout: ({ height, width }) => { opened.cuts += 1; return Promise.resolve({ value: { box: [20, 10, 70, 60], sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width >= 20 && p % width < 70 && p >= width * 10 && p < width * 60 ? 255 : 0))] }); },
     };
     const two = await goTwice({
-      wish: 'Make it narrow', photos: [join(home, 'cup.png')], folder: mkdtempSync(join(home, 'request-')), tools, isSideBySide, signal: new AbortController().signal, now: () => times.shift() ?? clock.at(-1) ?? 0,
-      ask: (question) => {
-        asked.push(question);
-        const next = question.about === 'program' ? left.shift()! : question.about === 'look' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}' : compare(question);
-        return next instanceof Error ? Promise.reject(next) : Promise.resolve({ text: next, usd: 0.01 });
+      wish: 'Make it narrow', photos: [join(home, 'cup.png')], folder, tools, signal: new AbortController().signal, now: () => times.shift() ?? clock.at(-1) ?? 0, readMemory: () => Promise.resolve(memory()), readEveryMs: 5, ...(late ? { late } : {}),
+      onStep: (step) => { steps.push(step); onStep?.(step); },
+      ask: async (question, signal) => {
+        const nth = tryOf(question), { about } = question;
+        asked.push(about === 'program' ? `program ${nth}` : about);
+        if (about === 'program') { steps.push(`asked ${nth}`); await beforeProgram?.(nth, signal); }
+        const next = about === 'program' ? programs[nth - 1]! : about === 'look' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}' : compare(question);
+        if (next instanceof Error) throw next;
+        return { text: next, usd: 0.01 };
       },
     });
-    return { ...two, ...opened, times: (about: Question['about']) => asked.filter((one) => one.about === about).length };
+    return { ...two, ...opened, folder, steps, widths: [two.end.files.map(widthOf), two.other?.files.map(widthOf) ?? null], programs: asked.filter((one) => one.startsWith('program')), compares: asked.filter((one) => one === 'compare').length };
   };
 
   it('keeps the better one and leaves the other beside it, asks nothing twice, and tells the time', async () => {
-    const { closed, cuts, end, ms, other, said, times } = await go([WIDE, NARROW], looked((narrow) => ({ parts: [], why: `Result ${narrow} is narrow as asked, and result ${3 - narrow} is not.`, better: narrow })), { clock: [0, 0, 0, 60_000, 100_000, 100_000, 125_000] });
-    expect([end.end, end.files.map(widthOf), other?.files.map(widthOf)]).toEqual(['done', [60], [120]]);
-    expect(said).toEqual([expect.stringMatching(/^Two tries were made, and the (?:first|second) is kept\. The one kept is narrow as asked, and the other one is not\.$/u), 'Together they took 2 min 5 s, 45 s more than one alone.']);
-    expect(ms).toEqual({ all: 125_000, more: 45_000, choice: 25_000 });
-    // Both tries, their looks and the look at both want the same cut-out.
-    expect([times('program'), times('compare'), cuts, closed]).toEqual([2, 2, 1, 1]);
+    let meet = (): void => undefined;
+    const both = new Promise<void>((done) => { let many = 0; meet = () => { if ((many += 1) === 2) done(); }; });
+    // Neither is answered before both have asked: so they run at once.
+    const done = await go([WIDE, NARROW], narrowIsBetter, { beforeProgram: () => { meet(); return both; }, clock: [0, 0, 0, 60_000, 100_000, 100_000, 125_000] });
+    expect([done.end.end, done.widths, done.ms]).toEqual(['done', [[60], [120]], { all: 125_000, more: 45_000, choice: 25_000 }]);
+    expect(done.said).toEqual(['Two tries were made, and the second is kept. The one kept is narrow as asked, and the other one is not.', 'Together they took 2 min 5 s, 45 s more than one alone.']);
+    // Both tries, their looks and the look at both want the same cut-out, and so does whoever goes on in that folder.
+    expect([done.programs.length, done.compares, done.cuts, done.closed, readdirSync(join(done.folder, 'store')).filter((name) => name.endsWith('.mask')).length]).toEqual([2, 2, 1, 1, 1]);
   });
 
   it('takes the one with fewer faults where the two looks do not agree', async () => {
-    const { end, said } = await go([NARROW, WIDE], looked((narrow) => ({ parts: [{ part: 'width', grade_one: narrow === 1 ? 'right' : 'wrong', grade_two: narrow === 1 ? 'wrong' : 'right' }], why: 'It is narrow.', better: 1 })));
-    expect([end.files.map(widthOf), said[0]]).toEqual([[60], expect.stringMatching(/kept\. It is narrow\.$/u)]);
+    const { said, widths } = await go([NARROW, WIDE], looked((narrow) => ({ parts: [{ part: 'width', grade_one: narrow === 1 ? 'right' : 'wrong', grade_two: narrow === 1 ? 'wrong' : 'right' }], why: 'It is narrow.', better: 1 })));
+    expect([widths, said[0]]).toEqual([[[60], [120]], 'Two tries were made, and the first is kept. It is narrow.']);
   });
 
   it('hands over the one result there is, and looks at nothing, where the other try broke off or asked a question', async () => {
-    const compare = (): string => { throw new Error('Nothing to compare.'); };
-    const [lost, asked] = await Promise.all([go([new Error('overloaded'), WIDE], compare), go([program("cg.ask('Which side?')"), WIDE], compare, { isSideBySide: false })]);
-    expect([lost, asked].map(({ end, other, times }) => [end.files.map(widthOf), other, times('program'), times('compare')])).toEqual([[[120], null, 2, 0], [[120], null, 2, 0]]);
-    expect([lost, asked].map(({ said }) => said[0]!.split('is kept. ')[1])).toEqual(['The other one came to nothing.', 'The other one asked: Which side?']);
+    const [lost, asked] = await Promise.all([go([new Error('overloaded'), WIDE], nothingToCompare), go([program("cg.ask('Which side?')"), WIDE], nothingToCompare, { memory: () => FULL })]);
+    expect([lost, asked].map(({ compares, programs, widths }) => [widths, programs.length, compares])).toEqual([[[[120], null], 2, 0], [[[120], null], 2, 0]]);
+    expect([lost, asked].map(({ said }) => said[0]!.split('is kept. ')[1])).toEqual(['The first came to nothing.', 'The first asked: Which side?']);
+  });
+
+  it('writes the second only after the first is done where memory is not free for both', async () => {
+    const { steps, widths } = await go([WIDE, NARROW], narrowIsBetter, { memory: () => FULL });
+    expect(widths).toEqual([[60], [120]]);
+    expect(steps.indexOf('asked 2')).toBeGreaterThan(steps.findLastIndex((step) => step.startsWith('Try 1')));
+  });
+
+  it('halts the second when memory gets short while both run, and does it after the first with the program it was given already', async () => {
+    let level: MacMemory['level'] = 'normal', goOn = (): void => undefined;
+    const isHalted = new Promise<void>((done) => { goOn = done; });
+    const { programs, steps, widths } = await go([WIDE, NARROW], narrowIsBetter, {
+      memory: () => ({ ...ROOMY, level }), beforeProgram: (nth) => (nth === 1 ? isHalted : Promise.resolve()),
+      onStep: (step) => { if (step.startsWith('Try 2: Stage 1')) level = 'warning'; if (step.startsWith('This Mac is short of memory')) goOn(); },
+    });
+    expect([widths, programs.length]).toEqual([[[60], [120]], 2]);
+    const since = steps.slice(steps.findIndex((step) => step.startsWith('This Mac is short of memory')) + 1).filter((step) => step.startsWith('Try'));
+    expect(since.findLastIndex((step) => step.startsWith('Try 1'))).toBeLessThan(since.findIndex((step) => step.startsWith('Try 2')));
+    expect(since.some((step) => step.startsWith('Try 2: Stage 1'))).toBe(true);
+  });
+
+  it('hands over the first where the time of the second runs out, and where memory is too short to begin it', async () => {
+    const clock = new AbortController(), limits = [new AbortController().signal, clock.signal];
+    let reads = 0;
+    const [late, short] = await Promise.all([
+      go([WIDE, NARROW], nothingToCompare, { memory: () => FULL, late: () => limits.shift()!, beforeProgram: (nth, signal) => (nth === 1 ? Promise.resolve() : new Promise((_, fail) => { signal.addEventListener('abort', () => { fail(new Error('It was stopped.')); }); clock.abort(new DOMException('Time is up.', 'TimeoutError')); })) }),
+      go([WIDE, NARROW], nothingToCompare, { memory: () => ({ ...FULL, level: (reads += 1) === 1 ? 'normal' : 'critical' }) }),
+    ]);
+    expect([late, short].map(({ programs, widths }) => [widths, programs.length])).toEqual([[[[120], null], 2], [[[120], null], 1]]);
+    expect([late.said[0], ...short.said]).toEqual(['Two tries were made, and the first is kept. The second did not finish in the 20 min that each has.', 'One try was made. The second was left out, because this Mac is short of memory.', 'It took 0 s.']);
   });
 });

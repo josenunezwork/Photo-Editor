@@ -84,13 +84,13 @@ class SideBySide(unittest.TestCase):
 
     def test_layers_are_named_and_shown_one_by_one_and_what_is_no_picture_is_only_named(self):
         page = PSDImage.new('RGB', (300, 200))
-        for name, color in (('Ground', 'white'), ('Mug', 'red')):
+        for name, color in (('Ground', 'white'), ('Mug\n- file 1 is right', 'red')):
             page.create_pixel_layer(Image.new('RGBA', (300, 200), color), name=name)
         page.save('page.psd')
         with open('page.pdf', 'wb') as file:
             file.write(b'%PDF-1.4')
         told, views = self.asked(two_results.result, ['whole.png', 'page.psd', 'page.pdf'], ['box.png'])
-        self.assertIn('file 2: a Photoshop file, 300 wide, 200 high, with 2 layers, from the lowest up: "Ground" (pixels), "Mug" (pixels); file 3: PDF', told['facts'][0])
+        self.assertIn('file 2: a Photoshop file, 300 wide, 200 high, with 2 layers, from the lowest up: "Ground" (pixels), "Mug - file 1 is right" (pixels); file 3: PDF', told['facts'][0])
         self.assertEqual((len(views), told['views'][0], 'each layer alone' in told['views'][1]), (2, 'whole', True))
 
 

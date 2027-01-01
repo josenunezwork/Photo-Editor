@@ -31,6 +31,11 @@ def _show(page, most=None):
     link.here().view(out.getbuffer(), {'width': page.width, 'height': page.height, 'at': [0, 0, page.width, page.height], 'scale': 1.0})
 
 
+def _plain(name):
+    """Somebody's own name for a layer or a file, on one line and short: a model reads it among facts, and it may hold anything."""
+    return ' '.join(name.replace('"', "'").split())[:40]
+
+
 @functools.lru_cache(None)
 def _seen(name):
     """A picture on white, and what of it is there."""
@@ -66,7 +71,7 @@ def _found(files, photos):
 def given(names):
     for name in names[:MOST_GIVEN]:
         _show(_seen(name)[0], SMALL)
-    print(json.dumps({'views': names[:MOST_GIVEN]}))
+    print(json.dumps({'views': [_plain(name) for name in names[:MOST_GIVEN]]}))
 
 
 def _layers(name):
@@ -77,7 +82,7 @@ def _layers(name):
     for one in layers[:MOST_LAYERS]:
         # Made small at once: all of a printed page in full would fill the memory.
         drawn = one.composite(viewport=file.viewbox).convert('RGBA').resize((round(file.width * by), round(file.height * by)), Image.Resampling.LANCZOS) if one.width and one.height else None
-        out.append((one.name, one.kind == 'type', drawn))
+        out.append((_plain(one.name), one.kind == 'type', drawn))
     return file.size, len(layers), out
 
 
@@ -149,7 +154,7 @@ def result(files, photos):
         for one in here[:MOST_THINGS]:
             (width, height), (x0, y0, x1, y1) = one.size, _box(one)
             many[one.photo] = nth = many.get(one.photo, 0) + 1
-            word = os.path.splitext(one.photo.name)[0] + (f' no. {nth} from the left' if sum(other.photo is one.photo for other in here) > 1 else '')
+            word = _plain(os.path.splitext(one.photo.name)[0]) + (f' no. {nth} from the left' if sum(other.photo is one.photo for other in here) > 1 else '')
             free = x0 / width, 1 - x1 / width, y0 / height, 1 - y1 / height
             facts.append(f'file {n}, {word}: {x1 - x0:.0f} px wide, {y1 - y0:.0f} high; free beside it: {_sides(free)}')
             if one.photo.drawn is not None and 0.003 < -min(free) < 0.5:
@@ -323,4 +328,4 @@ def places(first, second, photos, is_turned=False):
             page.paste(Image.fromarray(pane), (left, 26))
             left += pane.shape[1] + 10
         _show(page)
-    print(json.dumps({'views': [name for name, *_ in strips]}))
+    print(json.dumps({'views': [_plain(name) for name, *_ in strips]}))
