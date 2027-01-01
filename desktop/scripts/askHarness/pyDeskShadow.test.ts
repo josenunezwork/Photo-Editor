@@ -116,6 +116,15 @@ say(ok=[good.ok, bad.ok], why=[good.why, bad.why], moved=off(good, square)[squar
     expect(said.moved).toBeLessThan(2);
   });
 
+  it('throws a shadow on a wall that goes by the thing, however large its photo is, and away from the light', async () => {
+    const said = await facts<{ sum: number[]; dark: number[] }>(`
+x0, y0, x1, y1 = thing.box; tight, far = np.s_[y0 - 9:y1 + 9, x0 - 9:x1 + 9], cv2.copyMakeBorder(bowl, 300, 300, 300, 300, cv2.BORDER_REPLICATE)
+inside, outside = cg.shadow(np.asarray(thing)[tight], kind='wall', ground=page(600, 900), at=(300, 200)), cg.shadow(far, cv2.copyMakeBorder(thing.mask, 300, 300, 300, 300, cv2.BORDER_CONSTANT), 'wall', page(600, 900), at=(300, 200))
+say(sum=[float(off(one, page(600, 900)).sum()) for one in (inside, outside)], dark=sides(page(600, 900), outside, (300, 200, 300 + x1 - x0, 0)))`);
+    expect(Math.abs(said.sum[0]! / said.sum[1]! - 1)).toBeLessThan(0.03);
+    expect(said.dark[0]).toBeGreaterThan(said.dark[1]! * 1.3);
+  });
+
   it('needs no more than the cut-out, which remembers its photo', async () => {
     const said = await facts<{ why: string[]; same: number; contact: number }>(`
 alone, turned = cg.shadow(thing, ground=page(), at=(200, 100)), cg.shadow(flipped(thing), ground=page(), at=(200, 100))

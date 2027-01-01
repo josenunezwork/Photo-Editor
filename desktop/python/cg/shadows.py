@@ -28,15 +28,14 @@ SEEN_AS = {'floor': 'one of kind="floor"', 'contact': 'one of kind="contact"', '
 
 @told
 def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=None, softer=1, strength=None):
-    """cg.shadow(photo, cut, ground=page, at=(x, y), scale=0.5) -> the finished picture: the cut-out thing stands on that ground with a soft shadow, thrown as the light of its photo falls.
-    img is the photo that the thing stands in. What cg.cutout gave remembers it, so that cg.shadow(cut, ground=page) is enough; a cut-out that was turned, mirrored or laid on a clear page goes in alone, too.
-    This is the usual way to set a thing on a new ground; a shadow drawn by hand looks pasted. at and scale are those of cg.lay; ground is a picture or a color, and what comes back is the ground for the next thing.
-    Several things: one call for each, the same kind for all, or one call with the clear page on which they all lie. Each throws its shadow from its own foot, and all fall to one side.
+    """cg.shadow(photo, cut, ground=page, at=(x, y), scale=0.5) -> the finished picture: the cut-out thing stands on that ground, and its soft shadow falls as the light of its photo has it.
+    The usual way to set a thing on a new ground: a shadow drawn by hand looks pasted. at and scale are those of cg.lay; ground is a picture or a color, and what comes back is the ground for the next thing.
+    img is the photo that the thing stands in. What cg.cutout gave remembers it: cg.shadow(cut, ground=page) is enough. A cut-out that was turned, mirrored or laid on a clear page goes in alone, too.
+    Several things: a call for each, the same kind for all, or one call with the clear page on which they all lie. Each shadow begins at the foot of its own thing, and all fall to one side.
+    Two things that are lit from two sides never look like one photo: mirror one first, photo[:, ::-1] and cut[:, ::-1], unless words are on it. .ok and .why say it, and .why from where the light comes.
     Without ground -> the shadow alone, as a layer: black, see-through, as large as img.
-    Things that are lit from two sides never look like one photo: mirror one of them first, photo[:, ::-1] and cut[:, ::-1], unless words are on it. .why says from where the light comes; .ok and .why say what is wrong.
-    kind: "floor" begins at the foot; "wall" is for what hangs on one; "contact", only where it touches the ground; "own", the very one in the photo, often faint, or cg.NothingFound is raised.
-    Without a kind it is "floor", but a thing that floats in its photo floats here, too, as long as it is alone.
-    to_right -2 to 2, below 0 it falls to the left; softer 0.1 to 10; strength 0 to 1, 0.72 is usual. Leave them out, and the light of the photo says it."""
+    kind: "floor"; "wall" for what hangs on one; "contact", only where it touches the ground; "own", the one in the photo, often faint, or cg.NothingFound is raised. Without a kind it is "floor", but what floats in its photo floats here, too, while it is alone.
+    to_right -2 to 2, below 0 to the left; softer 0.1 to 10; strength 0 to 1, usually 0.72. Left out, they follow the photo."""
     if kind is not None and kind not in KINDS:
         raise WrongCall(f'kind must be one of {", ".join(KINDS)}, not {kind!r}.')
     if (to_right is not None and kind in ('own', 'contact')) or (strength is not None and kind == 'own') or (softer != 1 and kind in ('own', 'contact', 'wall')):

@@ -6,17 +6,19 @@ import { footShadow, OFF, shadow } from '@/lib/automation/programBox/kit/castSha
 import { fallsAs, LEANS, lightSide, type Falls } from '@/lib/automation/programBox/kit/lightSide';
 import { lightOver } from '@/lib/automation/programBox/kit/oneLight';
 import { ownShadow } from '@/lib/automation/programBox/kit/ownShadow';
-import type { Picture } from '@/lib/automation/programBox/kit/pictures';
+import { cut, type Picture } from '@/lib/automation/programBox/kit/pictures';
 
 import type { DeskPicture, NamedTool } from '../pydesk/deskToolsPort';
 import { thingsApart } from './thingsApart';
 
 /** Goes into the print of each call: raise it when the same call gives another shadow. */
-const MADE = 5;
+const MADE = 6;
 const KINDS = ['own', 'contact', 'floor', 'wall'] as const;
 const OUTSIDE = 'The photo ends at the foot of the thing, so no shadow on a floor can be seen.';
 /** A photo has a ground of its own, that could tell of its shadow, where so much around the thing is not see-through. */
 const GROUND = 0.98, HALF = 128;
+/** As strong is the shadow below a thing that floats, where nobody says it: light comes in under it from all sides. */
+const FLOATING = 0.4;
 const isIn = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && value >= least && value <= most;
 const orNone = (value: unknown, least: number, most: number): value is number | null => value === null || isIn(value, least, most);
 
@@ -51,14 +53,16 @@ export const shadowTool: NamedTool = ({ kind, softer, stands, strength, toRight 
   return {
     args: { made: MADE, kind, softer, stands, strength, toRight },
     make: ([own, cover]) => {
-      const { hasGround, of, thing } = thingIn(own!, cover!), none = (why: string) => Promise.resolve({ value: { why }, blocks: [] }), all = kind === 'floor' || kind === 'contact' ? thingsApart(thing) : [thing], things = kind === 'wall' ? all : all.filter((one) => !endsBelow(one, thing.height));
+      const { hasGround, of, thing } = thingIn(own!, cover!), none = (why: string) => Promise.resolve({ value: { why }, blocks: [] });
+      // Each cut to what is in it: on a wall a shadow goes by the size of its picture.
+      const all = (kind === 'floor' || kind === 'contact' ? thingsApart(thing) : [thing]).map((one) => cut(one)), things = kind === 'wall' ? all : all.filter((one) => !endsBelow(one, thing.height));
       if (!things.length) return none(OUTSIDE);
       const its = kind !== 'contact' && hasGround ? ownShadow(of, [thing]) : { why: 'the picture has no ground of its own, so no shadow is to be seen in it' };
       if (kind === 'own' && 'why' in its) return none(`${its.why[0]!.toUpperCase()}${its.why.slice(1)}.`);
       const { says, side } = things.length > 1 ? lightOver(things) : { says: null, side: lightSide(things[0]!) }, falls: Falls = 'shadow' in its && kind !== 'own' ? fallsAs(its.shadow, thing) : { toRight: -side * LEANS, above: 0 }, way = falls.toRight;
-      const how = { softer, ...(strength === null ? {} : { strength }) }, above = things.length > 1 ? 0 : falls.above;
-      const { dark, ...place } = joined(kind === 'own' && 'shadow' in its ? [its.shadow] : things.map((one) => (kind === 'contact' ? footShadow(one, strength ?? undefined)
-        : kind === 'wall' ? shadow(one, { ...how, on: 'wall', toRight: toRight ?? (way < 0 ? -OFF : OFF) }) : shadow(one, { ...how, above: stands ? 0 : above, toRight: toRight ?? way }))));
+      const above = things.length > 1 ? 0 : falls.above, floats = above > 0 && !stands, much = strength ?? (floats && kind === 'floor' ? FLOATING : undefined), how = { softer, ...(much === undefined ? {} : { strength: much }) };
+      const cast = (one: Picture): Picture => (kind === 'contact' ? footShadow(one, much) : kind === 'wall' ? shadow(one, { ...how, on: 'wall', toRight: toRight ?? (way < 0 ? -OFF : OFF) }) : shadow(one, { ...how, above: floats ? above : 0, toRight: toRight ?? way }));
+      const { dark, ...place } = joined(kind === 'own' && 'shadow' in its ? [its.shadow] : things.map(cast));
       // `toRight` and `above`: as the photo has it, whatever was asked. `told`: by what that is known. `isSplit`: some of the things are lit from the other side.
       return Promise.resolve({ value: { why: null, ...place, toRight: falls.toRight, above: Math.round(above), told: 'shadow' in its ? 'shadow' : side ? 'thing' : null, isSplit: says !== null && !('shadow' in its) }, blocks: [dark] });
     },
