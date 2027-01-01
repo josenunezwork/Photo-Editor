@@ -8,7 +8,7 @@ import { csvText, excelTable, UnreadTable } from './excelTable';
 const OFFICE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
 interface Book { readonly sheets?: readonly (readonly [name: string, xml: string, state?: string])[]; readonly words?: string; readonly formats?: readonly string[]; readonly is1904?: boolean; readonly more?: Readonly<Record<string, Uint8Array>> }
 /** `formats`: style 1 is the first of them, and so on. */
-export function excelFile({ formats = [], is1904 = false, more = {}, sheets = [], words = '' }: Book): Uint8Array {
+function excelFile({ formats = [], is1904 = false, more = {}, sheets = [], words = '' }: Book): Uint8Array {
   const link = (id: string, type: string, to: string): string => `<Relationship Id="${id}" Type="${OFFICE}/${type}" Target="${to}"/>`;
   return zipSync({
     '_rels/.rels': strToU8(`<Relationships>${link('rId1', 'officeDocument', 'xl/workbook.xml')}</Relationships>`),
