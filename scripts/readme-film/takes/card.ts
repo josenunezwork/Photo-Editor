@@ -25,18 +25,21 @@ export const takes: Record<string, Take> = {
     play: async (s) => {
       await s.pause(700);
       await s.mark('layers');
-      await s.doubleClick(await s.photo(0.2, 0.79), 900);
+      await s.click(s.page.getByText('Title', { exact: true }).locator('visible=true').first(), 900);
+      await s.pause(300);
+      await s.click(s.role('button', 'Edit on Canvas'), 700);
       await s.pause(500);
       await s.mark('edit');
       await s.key('Meta+a');
       await s.type('Evening lamp', 75);
       await s.key('Meta+Enter');
       await s.mark('typed');
-      await s.pause(900);
+      await s.pause(500);
       await s.key('v');
+      await s.pause(400);
       await s.drag([await s.photo(0.5, 0.45), await s.photo(0.5, 0.42), await s.photo(0.5, 0.4)], 900);
       await s.mark('moved');
-      await s.hover({ x: 760, y: 790 }, 600);
+      await s.click(s.role('button', /^Hand/), 600);
       await s.pause(2000);
     },
   },
