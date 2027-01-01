@@ -33,6 +33,14 @@ class Files(unittest.TestCase):
         Image.fromarray(np.full((5, 5), 32896, np.uint16)).save('deep.png')
         self.assertEqual(cg.open('deep.png')[0, 0].tolist(), [128, 128, 128, 255])
 
+    def test_gray_in_any_depth_is_upright_and_as_light_as_it_was(self):
+        exif, light = Image.Exif(), np.linspace(0, 255, 600).reshape(20, 30).round()
+        exif[0x0112] = 6
+        for name, deep in (('deep.png', (light * 257).astype(np.uint16)), ('deep.tif', (light * 257).astype(np.uint16)), ('plain.tif', light.astype(np.uint8)), ('whole.tif', (light * 257).astype(np.int32)), ('share.tif', (light / 255).astype(np.float32)), ('float.tif', light.astype(np.float32))):
+            with self.subTest(name):
+                Image.fromarray(deep).save(name, exif=exif)
+                np.testing.assert_allclose(cg.open(name)[..., 0], np.rot90(light, -1), atol=1)
+
     def test_see_through_parts_are_white_in_a_jpg(self):
         cg.save(np.zeros((16, 16, 4), np.uint8), 'clear.jpg')
         self.assertGreater(cg.open('clear.jpg')[..., :3].min(), 250)

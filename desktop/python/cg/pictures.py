@@ -44,8 +44,12 @@ def _to_255(part, name, needed):
 
 
 def of_pil(image):
-    if image.mode.startswith('I;16'):
-        grey = np.rint(np.asarray(image, np.float32) / 257).astype(np.uint8)
+    if image.mode[0] in 'IF':
+        # Gray in 16 bits, in 32, or in floats from 0 to 1 or to 255.
+        grey = np.nan_to_num(np.asarray(image, np.float64))
+        most = grey.max()
+        by = 1 / 257 if image.mode.startswith('I;16') or 255 < most <= 65_535 else 1 / 16_843_009 if most > 65_535 else 255 if image.mode == 'F' and most <= 1 + OVER else 1
+        grey = np.clip(np.rint(grey * by), 0, 255).astype(np.uint8)
         return np.dstack([grey, grey, grey, np.full_like(grey, 255)])
     return np.array(image.convert('RGBA'))
 
