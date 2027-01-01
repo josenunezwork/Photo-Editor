@@ -31,7 +31,7 @@ import { surelyKept } from './surelyKept';
 import { useArrival } from './useArrival';
 
 /** The stage's card with the line under it, and its distance from the edge: what opens above it lies over the photo for a moment and moves nothing. */
-const LENS_BOTTOM = 96;
+const LEAST_BELOW = 96;
 const BESIDE = 'flex max-h-80 flex-col gap-2 overflow-y-auto rounded-dialog bg-panel p-4 shadow-xl';
 const SMALL = 'text-[12px] leading-4', LINE = 'text-[15px] leading-[22px] text-primary [overflow-wrap:anywhere]', FIELD = 'min-w-0 flex-1 bg-transparent text-[13px] leading-5 text-primary outline-none placeholder:text-secondary';
 /** The advice to say which thing is meant stands on the card until the first wish is sent; after that it is behind the press. */
@@ -63,7 +63,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
   /** Undefined while it is still looking. */
   const [sends, setSends] = useState<AskSends | null | undefined>(undefined), [cannot, setCannot] = useState<string | null>(null), [about, setAbout] = useState<string | null>(null);
   const [begunPays, setBegunPays] = useState<string>(), pays = sends?.pays ?? begunPays;
-  const [reply, setReply] = useState(''), [answered, setAnswered] = useState<ReadonlySet<AskFaceDoubt>>(new Set()), [left, setLeft] = useState(NONE), [trouble, setTrouble] = useState<string | null>(null), [saving, setSaving] = useState<string | null>(null), [closes, setCloses] = useState<'bar' | 'for earlier' | null>(null), /** Kept, and where it all went. */ [went, setWent] = useState<string | null>(null), [height, setHeight] = useState(0), [earlier, setEarlier] = useState(filesLeftBehind);
+  const [reply, setReply] = useState(''), [answered, setAnswered] = useState<ReadonlySet<AskFaceDoubt>>(new Set()), [left, setLeft] = useState(NONE), [trouble, setTrouble] = useState<string | null>(null), [saving, setSaving] = useState<string | null>(null), [closes, setCloses] = useState<'bar' | 'for earlier' | null>(null), /** Kept, and where it all went. */ [went, setWent] = useState<string | null>(null), [height, setHeight] = useState(0), /** From the bar's top to the end of the canvas. */ [below, setBelow] = useState(0), [earlier, setEarlier] = useState(filesLeftBehind);
   const { phase, live, plan } = now, /** The open photo as it is right now, while nothing is asked yet. */ looksAt = useEditorStore(state => (phase === 'say' && !files ? state.document : null)), line = useSteadyLine(live), sources = useMemo(() => new Map((files ?? []).filter(isPhotoFile).map(file => [file.name, () => smallPhoto(file)])), [files]);
   const open = now.doubts.filter(doubt => !answered.has(doubt)), places = phase === 'plans' ? plan?.places ?? live.places : live.places, isDone = phase === 'done', hasTable = went === null && (files !== null || live.tiles.length > 0 || (isDone && now.fresh.length > 0)), names = useMemo(() => (files ?? []).map(({ name }) => name), [files]);
 
@@ -104,7 +104,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
   }, [added, begun, files, looksAt, phase, road]);
   useEffect(() => {
     if (!root.current || typeof ResizeObserver === 'undefined') return undefined;
-    const bar = root.current, watch = new ResizeObserver(() => setHeight(bar.offsetHeight));
+    const bar = root.current, watch = new ResizeObserver(() => { setHeight(bar.offsetHeight); setBelow((host?.clientHeight ?? 0) - bar.offsetTop); });
     watch.observe(bar);
     return () => watch.disconnect();
   }, [host]);
@@ -183,7 +183,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
   const beforeButton = hasBefore ? <AskBefore onChange={seeBefore} shows={showsBefore} /> : null, alert = trouble ? <p className="text-[13px] leading-[18px]" role="alert">{trouble}</p> : null, paid = [COPY.paid(now), now.paid].filter(Boolean).join(' ');
   // Escape goes one step back wherever the keyboard stands in it: on the bar, in the close look, on the files.
   const escape = (event: KeyboardEvent) => { if (event.key !== 'Escape') return; event.stopPropagation(); event.preventDefault(); if (closes) setCloses(null); else if (opens) { setOpens(null); setReply(''); root.current?.focus({ preventScroll: true }); } else close(); };
-  const mendGoes = (doubt: AskFaceDoubt): string => COPY.mendGoes({ costs, usd: doubt.mendUsd }), mend = (doubt: AskFaceDoubt) => still(`${COPY.mend}: ${doubt.why}${doubt.box ? ` ${COPY.at(doubt.box)}` : ''}`, doubt.mendUsd);
+  const mendGoes = (doubt: AskFaceDoubt): string => run.current ? COPY.mendGoes({ costs, goes: run.current.stillGoes, isPlaced: doubt.box !== undefined, usd: doubt.mendUsd }) : '', mend = (doubt: AskFaceDoubt) => still(`${COPY.mend}: ${doubt.why}${doubt.box ? ` ${COPY.at(doubt.box)}` : ''}`, doubt.mendUsd);
   return <div className="contents" onKeyDown={escape}>{createPortal(<>
     {hasTable ? <AskFaceTable doubts={isShown ? open : phase === 'plans' ? (plan?.doubts ?? NO_DOUBTS).filter(doubt => !answered.has(doubt)) : NO_DOUBTS} fresh={isDone ? now.fresh : NO_NEW} left={left} mendGoes={doubt => run.current?.mendGoes?.(doubt) ?? null} names={names} onAnswer={(doubt, isFine) => { setAnswered(all => new Set([...all, doubt])); if (!isFine && doubt.name !== undefined) setLeft(all => new Set([...all, doubt.name!])); }} onMend={(doubt) => { if (saving !== null) return; setTrouble(null); setReply(''); setOpens(null); setShowsBefore(false); run.current?.mend?.(doubt); }} onTakeBack={name => setLeft(all => new Set([...all].filter(one => one !== name)))} phase={phase} showsBefore={showsBefore} sources={sources} tiles={live.tiles} top={height} />
       : phase === 'say' || isDone || phase === 'ended' || stands || (now.isEarly && phase === 'works') ? null : <AskFaceLights documentId={about} named={phase === 'plans'} onLeave={canLeave ? name => still(COPY.stays(name)) : undefined} places={places} />}
@@ -193,7 +193,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     {isShown && !isSheet && !open[0] ? <AskLivePlaces documentId={about} isOver places={glow ? [{ box: glow, name: '' }] : live.places} /> : null}
     {isShown && !hasTable && open[0] ? <>
       {open[0].box && !showsBefore ? <AskFaceLights documentId={about} named={false} places={[{ box: open[0].box, name: '' }]} /> : null}
-      <AskFaceLens bottom={LENS_BOTTOM} documentId={about} doubt={shown ?? open[0]} goes={mendGoes(open[0])} isPointing={!showsBefore} key={`${open[0].why} ${String(shown?.picture !== undefined)}`} onFine={() => setAnswered(all => new Set([...all, open[0]!]))} onMend={() => mend(open[0]!)} />
+      <AskFaceLens bottom={Math.max(LEAST_BELOW, below)} documentId={about} doubt={shown ?? open[0]} goes={mendGoes(open[0])} isPointing={!showsBefore} key={`${open[0].why} ${String(shown?.picture !== undefined)}`} onFine={() => setAnswered(all => new Set([...all, open[0]!]))} onMend={() => mend(open[0]!)} />
     </> : null}
     <section aria-label={COPY.name} className={`z-[9] flex flex-col gap-1.5 text-primary outline-none ${isSheet ? 'absolute inset-x-0 top-0 bg-canvas px-16 pb-4 pt-5' : 'absolute -translate-x-1/2'}`} data-ask-draft-bar="true" data-ask-face={phase} data-ask-stage-bar={isSheet ? undefined : 'true'} data-automation-workspace-host="true" ref={root} tabIndex={-1}
       style={isSheet ? undefined : { bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))' } as CSSProperties}>
@@ -243,7 +243,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
         ) : null}
         {phase === 'plans' && plan ? <>
           <div className="flex items-center gap-2">
-            <div className="min-w-0 flex-1" role="status"><p className={LINE}>{plan.words}</p><p className={`numeric ${SMALL} max-h-32 overflow-y-auto whitespace-pre-line text-secondary`}>{priceLine(plan)}</p>{canLeave && run.current?.nextPays ? <p className={`numeric ${SMALL} text-secondary`}>{withCosts(COPY.leaveGoes)}</p> : null}</div>
+            <div className="min-w-0 flex-1" role="status"><p className={LINE}>{plan.words}</p><p className={`numeric ${SMALL} max-h-32 overflow-y-auto whitespace-pre-line text-secondary`}>{priceLine(plan)}</p>{canLeave && run.current?.nextPays ? <p className={`numeric ${SMALL} text-secondary`}>{withCosts(COPY.leaveGoes(run.current.stillGoes.to))}</p> : null}</div>
             <button className={BUTTON_GHOST} onClick={plan.offer ? () => { send({ kind: 'agreed' }); run.current?.goWithout(); } : aside} type="button">{plan.offer?.no ?? COPY.back}</button>
             <button className={BUTTON_ASK_LARGE} onClick={agree} type="button">{plan.offer ? plan.offer.yes : plan.files !== undefined && plan.mostUsd <= 0 ? COPY.doAll(plan.files + live.tiles.length) : COPY.send}</button>
           </div>
@@ -269,7 +269,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
       </div>
       <AskUnder>{phase === 'say' ? sends === undefined ? <p role="status">{COPY.looking}</p> : sends === null ? detailsLink : <AskSendLine isOpen={opens === 'sent'} line={sends.line ?? sends.short(pictures || sends.needsPictures === true)} onOpen={toggle('sent')} pays={sends.line === undefined ? sends.pays : undefined} />
         : phase === 'works' && now.isEarly ? <p className="flex items-center gap-2" role="status"><EnergyMark view={energyView('working')} />{COPY.stillChecked} {live.line}</p>
-          : phase === 'ended' ? detailsLink : isShown ? <>{[paid, goes].some(Boolean) ? <p className={ASK_SENDS}>{[paid, goes].filter(Boolean).join(' ')}</p> : null}{detailsLink}{isOnlySaid ? null : <AskLink onPress={close}>{COPY.throwAway}</AskLink>}</>
+          : phase === 'ended' ? detailsLink : isShown ? <>{[paid, goes].some(Boolean) ? <p className={ASK_SENDS}>{[paid, goes].filter(Boolean).join(' ')}</p> : null}<span className="flex gap-x-3">{detailsLink}{isOnlySaid ? null : <AskLink onPress={close}>{COPY.throwAway}</AskLink>}</span></>
             : goes !== '' ? <p className={ASK_SENDS}>{goes}</p> : null}</AskUnder>
     </section>
   </>, host)}</div>;

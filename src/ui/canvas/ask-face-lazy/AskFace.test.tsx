@@ -11,7 +11,7 @@ import { AskFace } from './AskFace';
 import { lensPlace } from './AskFaceOnPhoto';
 
 let send: (event: AskFaceEvent) => void = () => undefined;
-const run = { goWithout: vi.fn(), agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn((): Promise<string | null> => Promise.resolve(null)), drop: vi.fn(), leave: vi.fn(), holds: vi.fn(() => false) };
+const run = { goWithout: vi.fn(), agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn((): Promise<string | null> => Promise.resolve(null)), drop: vi.fn(), leave: vi.fn(), holds: vi.fn(() => false), stillGoes: { to: 'Codex and Claude', hasPictures: true } };
 const begin = vi.fn((_wish: unknown, to: typeof send) => { send = to; return run; });
 const road: AskRoad = { sends: () => Promise.resolve({ short: () => 'Claude gets your words.', full: () => 'All of it.', pictures: [], text: () => 'the text' }), begin };
 const file = (name: string) => new File([new Uint8Array(4)], name, { type: 'text/csv' });
@@ -97,7 +97,8 @@ it('names what a press costs at most by key before it can be made: under Go On, 
     expect(screen.getByRole('button', { name: 'Go On' })).toBeTruthy();
     expect(screen.getByText(new RegExp(costs, 'u')).textContent).toContain('Go On sends your words again');
     act(() => { send({ kind: 'started', who: null }); send({ kind: 'did', lines: ['Done.'], keeps: [null], doubts: [{ why: 'An edge is rough.', box: { left: 1, top: 1, width: 4, height: 4 } }] }); send({ kind: 'done', how: 'finished' }); });
-    expect(screen.getByRole('region', { name: 'An edge is rough.' }).textContent).toContain(costs);
+    const told = screen.getByRole('region', { name: 'An edge is rough.' }).textContent;
+    for (const one of [costs, 'Codex and Claude', 'whole photo', 'the result', 'this place']) expect(told).toContain(one);
     expect(run.still).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Fix It' }));
     expect(run.still).toHaveBeenCalledTimes(1);
