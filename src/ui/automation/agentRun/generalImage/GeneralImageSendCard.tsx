@@ -348,7 +348,7 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
   const cropFirst = Boolean(regionalCropScope ?? (hasMarkedArea || Boolean(regionData)));
   const wholePhoto = service ? wholePhotoRoute(service, engineArea) : 'asks-first';
   const extra = [...(extraData?.withPreview ?? []), ...(extraData?.wordsOnly ?? [])];
-  const plannerAdds = (worker.modelRouting?.plannerProvider ?? worker.provider) === 'claude-cli' ? addedBy('claude') : null;
+  const plannerAdds = (worker?.modelRouting?.plannerProvider ?? worker?.provider) === 'claude-cli' ? addedBy('claude') : null;
   const recipients = describeGeneralImageSendRecipients({
     plannerLabel,
     plannerPaidLimit,
