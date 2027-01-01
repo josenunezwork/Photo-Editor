@@ -1,6 +1,7 @@
 /** What the stage (one photo) and the sheet (many) say in the same way. Plain props: none of them knows a road. */
 import { useEffect, useRef, type ReactNode } from 'react';
 
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { useBeforeKeyPeek, useBeforePress } from '@/ui/hooks/useBeforePress';
 import { BEFORE_COPY } from '@/ui/primitives/beforeCompare';
 import { BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -27,21 +28,20 @@ const isTyping = (at: EventTarget | null): boolean => at instanceof HTMLElement 
 
 /** The photo as it was, in the same place: as long as the button or B is held, or from one click to the next. */
 export function AskBefore({ onChange, shows }: { readonly shows: boolean; readonly onChange: (shows: boolean) => void }) {
-  const press = useBeforePress({ showing: shows, onChange }), peek = useBeforeKeyPeek(), now = useRef({ onChange, shows });
+  const press = useBeforePress({ showing: shows, onChange }), peek = useBeforeKeyPeek(), button = useRef<HTMLButtonElement>(null), now = useRef({ onChange, shows });
   useEffect(() => { now.current = { onChange, shows }; });
   useEffect(() => {
     const hear = (event: KeyboardEvent): void => {
-      if (event.key.toLowerCase() !== 'b' || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
+      if (event.key.toLowerCase() !== 'b' || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target) || button.current?.closest('[inert]')) return;
       event.preventDefault(); event.stopImmediatePropagation();
       if (event.repeat) return;
       const { onChange: change, shows: was } = now.current;
       change(!was);
       peek(was ? null : () => { now.current.onChange(false); });
     };
-    window.addEventListener('keydown', hear, true);
-    return () => { window.removeEventListener('keydown', hear, true); };
+    return addCanvasKeyListener(window, 'keydown', hear, { capture: true, runsBehindHub: 'over the photos of a project the bar lies on the Hub itself' });
   }, [peek]);
-  return <button aria-keyshortcuts="B" aria-pressed={shows} className={`${BUTTON_GHOST} ${shows ? 'bg-control-fill-hover text-primary' : ''}`} title={`${shows ? BEFORE_COPY.backTip : BEFORE_COPY.tip} (B)`} type="button" {...press}>{COPY.before}</button>;
+  return <button ref={button} aria-keyshortcuts="B" aria-pressed={shows} className={`${BUTTON_GHOST} ${shows ? 'bg-control-fill-hover text-primary' : ''}`} title={`${shows ? BEFORE_COPY.backTip : BEFORE_COPY.tip} (B)`} type="button" {...press}>{COPY.before}</button>;
 }
 
 /** What changed, and how many places want a look. */

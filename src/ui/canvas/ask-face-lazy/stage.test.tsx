@@ -70,11 +70,15 @@ it('the options stay while something is under way that only they can end', () =>
   expect(isQuiet()).toBe(false);
 });
 
-it('B shows the photo as it was, and is a letter in a field', () => {
+it('B shows the photo as it was, and is a letter in a field, and nothing behind the Hub', () => {
   const onChange = vi.fn();
   render(<><AskBefore onChange={onChange} shows={false} /><input aria-label="Words" /></>);
   fireEvent.keyDown(screen.getByRole('textbox'), { key: 'b' });
   expect(onChange).not.toHaveBeenCalled();
   fireEvent.keyDown(document.body, { key: 'b' });
   expect(onChange).toHaveBeenLastCalledWith(true);
+  cleanup(); onChange.mockClear();
+  render(<div ref={behind => behind?.setAttribute('inert', '')}><AskBefore onChange={onChange} shows={false} /></div>);
+  fireEvent.keyDown(document.body, { key: 'b' });
+  expect(onChange).not.toHaveBeenCalled();
 });
