@@ -596,6 +596,17 @@ it('what stood when it was stopped comes with what the work itself said of it', 
   await until(() => { expect([now.phase, now.did.join(' ').includes('nobody has checked'), now.doubts.map(({ why }) => why)]).toEqual(['done', false, ['Seen in a look, which may be wrong: “The rim is gray”.']]); });
 });
 
+it('a long note ends with a whole word and the sign that it goes on, wherever the cut falls', async () => {
+  const said = new Set<string>();
+  for (const first of ['x', 'xx', 'xxx', 'xxxx', 'xxxxx', 'xxxxxx']) {
+    await beginWith(laidAs([null]));
+    tell({ ...ENDED, note: `${first} ${'green '.repeat(80)}` });
+    await until(() => { expect(now.phase).toBe('done'); });
+    said.add(/“(.*)”/u.exec(now.did.join(' '))![1]!.slice(-7));
+  }
+  expect([...said]).toEqual([' green…']);
+});
+
 it('a wish that never began leaves nothing with the desk', async () => {
   const road = deskRoad({ ...handOver, give: () => Promise.resolve('No.') });
   await road.sends(null, signal());

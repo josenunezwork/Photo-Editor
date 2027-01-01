@@ -46,7 +46,7 @@ export interface DeskLaid {
 export interface DeskAsks { readonly question: number; readonly by: DeskQuestionRow['by']; readonly asks: string; readonly choices: readonly string[]; /** Choices that are not shown, for there are too many. */ readonly others: number }
 export interface DeskRoadRun extends AskRoadRun { readonly asks: DeskAsks | null }
 
-const WAIT_MS = 20_000, PAUSE_MS = 250, MOST_MISSES = 6, LAST_ROW_MS = 5000, START_MS = 5000, MOST_STOPS = 3, LINE = 200, SAID = 300, CHOICE = 60, MOST_CHOICES = 6, MOST_HANDED_ON = 8;
+const WAIT_MS = 20_000, PAUSE_MS = 250, MOST_MISSES = 6, LAST_ROW_MS = 5000, START_MS = 5000, MOST_STOPS = 3, LINE = 200, SAID = 300, LONG_WORD = 30, CHOICE = 60, MOST_CHOICES = 6, MOST_HANDED_ON = 8;
 const LACKS: Readonly<Record<DesktopDeskLack, string>> = {
   python: 'Ask needs Python for this, and there is none for this Mac.', lock: 'Ask runs programs only behind a lock, and that lock does not hold on this Mac.',
   damaged: 'A part of this app is damaged. Install the app again.', host: 'The part of this app that does the work did not start. Open the app again.',
@@ -69,10 +69,13 @@ const COPY = {
   found: { code: 'Measured', look: 'Seen in a look, which may be wrong', nobody: 'Not checked' } as Readonly<Record<string, string>>, foundBy: 'Told by the work', unsure: 'It may not show in the result.', unasked: 'Nobody asked for this change.', at: (where: string, name: string) => `${where}${name === '' ? '' : ` of ${name}`}.`,
 } as const;
 
-/** Words of a program or its writer, or near them: one line of plain text, no quotation mark that would end ours, and a sign where it is cut. */
+/** Words of a program or its writer, or near them: one line of plain text, no quotation mark that would end ours, and a sign where it is cut, which is between two words where there are some. */
 function plain(words: string | null, most = LINE): string {
-  const all = plainBoxText(words, most + 1).replaceAll(/["“”„«»]/gu, '’');
-  return all.length > most ? `${all.slice(0, most - 1).replace(/\p{Cs}$/u, '').trimEnd()}…` : all;
+  // That takes half a letter and a space off the end of what it cut: with three to spare it is still longer.
+  const all = plainBoxText(words, most + 3).replaceAll(/["“”„«»]/gu, '’');
+  if (all.length <= most) return all;
+  const at = all.lastIndexOf(' ', most - 1);
+  return `${all.slice(0, at > most - LONG_WORD ? at : most - 1).replace(/\p{Cs}$/u, '').trimEnd()}…`;
 }
 const listed = (all: readonly string[]): string => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)!}`);
 /** The value of a name that came with a row, never what every object has. */
