@@ -76,10 +76,10 @@ class FinerEdge(unittest.TestCase):
                 np.testing.assert_array_equal(made[~band], mask[~band])
                 np.testing.assert_array_equal(made[far_out | deep], mask[far_out | deep])
                 self.assertLess(band.mean(), 0.35)
-        # A hair so faint that it does not count as found.
-        faint = np.maximum(thing, 0.1 * drawn(bar(400, 300, 575, 300, 2)))
-        made, band = asked(photo, mask, faint)
-        self.assertFalse(band[300, 570])
+        # A hair that the second network sees so faintly that it does not count as found.
+        hair = drawn(bar(400, 300, 580, 300, 3))
+        made, band = asked(photo, mask, np.maximum(thing, 0.6 * hair), np.maximum(thing, 0.1 * hair))
+        self.assertFalse(band[300, 565])
         np.testing.assert_array_equal(made[~band], mask[~band])
 
     def test_hairs_that_the_mask_lacks_are_found_and_the_edge_comes_nearer_to_the_truth(self):
