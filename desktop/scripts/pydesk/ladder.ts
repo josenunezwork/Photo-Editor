@@ -206,10 +206,10 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
       }
       const mine = answers.slice(first), sum = (to: 'writer' | 'eye'): number => cents(mine.reduce((all, one) => all + (one.to === to ? one.usd : 0), 0));
       // A light doubt may be none: the next larger model may see to it, the top is not asked for it.
-      const goesUp = !isTop && !lost && !broken && !signal.aborted && against !== null && (model === 'haiku' || against.why.some((why) => !LIGHT.has(why)));
+      const goesUp = !isTop && !lost && !broken && against !== null && (model === 'haiku' || against.why.some((why) => !LIGHT.has(why)));
       own.steps.push({
         model, folder: name, seconds: inSeconds(performance.now() - stepFrom), answers: { ...heard, none: mine.length - heard.writer - heard.looks }, cents: { writer: sum('writer'), looks: sum('eye') }, planCents: cents(planUsd() - stepPlan),
-        crashes: mine.filter(({ about }) => about === 'crash').length, redos: ran?.record.redos.length ?? 0, end: ran?.end.end ?? (broken ? 'broke off' : lost ? 'lost' : 'refused'), files: ran?.end.files.map((one) => relative(folder, one)) ?? [], note: ran?.end.note ?? broken?.why ?? '', doubts: ran?.end.doubts ?? [], question: ran?.end.question ?? null, up: goesUp ? against : null,
+        crashes: mine.filter(({ about }) => about === 'crash').length, redos: ran?.record.redos.length ?? 0, end: ran?.end.end ?? (broken ? 'broke off' : lost ? 'lost' : 'refused'), files: ran?.end.files.map((one) => relative(folder, one)) ?? [], note: ran?.end.note ?? broken?.why ?? '', doubts: ran?.end.doubts ?? [], question: ran?.end.question ?? null, up: goesUp && !signal.aborted ? against : null,
       });
       own.lost = lost;
       if (heard.writer) top = model;
@@ -222,6 +222,11 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
       if (ran?.end.files.length) all.push(last = { ...now, ran });
       else if (all.length) more.push(broken ? `${NAMES[model]} was asked after that. ${broken.why}` : ran?.end.question ? `${NAMES[model]} was asked after that, and it asks: ${ran.end.question}` : lost ? '' : `${NAMES[model]} was asked after that and made nothing. ${ran?.end.note ?? ''}`.trim());
       if (!goesUp || !against) break;
+      if (signal.aborted) {
+        if (!all.length) throw signal.reason;
+        if (!ran?.end.isCutOff) more.push(`${endedBy(signal)} before a larger model was asked.`);
+        break;
+      }
       onStep(`${NAMES[model]} is not enough: ${against.said[0]!.split('\n')[0]!}`);
     }
 

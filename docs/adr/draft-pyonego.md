@@ -26,7 +26,7 @@ Sonnet and 6 of 9 with Opus, so it stays for Opus alone. A model that was free t
 - A layered file that a program saved, and a file that its note names, count as results even if the program forgot them. All else that it saved is handed over beside them ([record](draft-pydoor.md)).
 - The run ends as done, in doubt with what is not true, or refused with why. Every result, stage, answer and price of it lies in `.ask/python` of the output folder.
 - A result that is there is handed over also when the person presses Stop or the 20 minutes are over, with what code had found, and a doubt says that it was stopped and that nobody finished checking it. After a Stop no program runs and nobody is asked.
-  What the program saved beside the result goes along, unless a mend had begun that may have written over it. The command ends with 1, as every run that was stopped.
+  What the program saved beside the result goes along, unless a mend had begun that may have written over it; then the run says so. The command ends with 1, as every run that was stopped.
 - `--relay` sends to an address on this computer in the place of Claude, for trials.
 
 **What still may not happen.**

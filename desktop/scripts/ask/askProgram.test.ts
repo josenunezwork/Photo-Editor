@@ -155,7 +155,7 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
     const wrote = writes(...programs), one: StandIn = fresh({ askerFor: () => ({ ...wrote, ask: async (asked, signal) => { if (at === 'look' && asked.model === 'small') { one.halt.abort(new Error('Stopped.')); signal.throwIfAborted(); } return wrote.ask(asked, signal); } }) }), { hands, here, rows, said } = one;
     if (at !== 'look') void vi.waitUntil(() => existsSync(join(here, 'out/.ask/python', at)), { timeout: 60_000, interval: 20 }).then(() => { one.halt.abort(new Error('Stopped.')); });
     expect(await refused(askPython(WISH, hands))).toBe('Stopped.');
-    expect([readdirSync(join(here, 'out')).filter((name) => name !== '.ask').sort(), said.some((line) => says.test(line)), rows.at(-1)]).toMatchObject([files, true, { is: 'python', files: expect.arrayContaining([...files]) as unknown }]);
+    expect([readdirSync(join(here, 'out')).filter((name) => name !== '.ask').sort(), said.some((line) => says.test(line)), said.some((line) => line.startsWith('What else its program saved')), rows.at(-1)]).toMatchObject([files, true, at !== 'look', { is: 'python', files: expect.arrayContaining([...files]) as unknown }]);
   });
 
   it('lays a result beside what the person saved there in the meantime, and lets nobody else write there', async () => {

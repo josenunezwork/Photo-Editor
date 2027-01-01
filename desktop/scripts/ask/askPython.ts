@@ -114,7 +114,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     const { question = null } = ran.end as { readonly question?: string | null }, { end: { doubts, end: found, files, note }, record: { answers, program, ran: stages, redos } } = ran, tools = await deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;
     // A mend that was cut off may have written over what the program saved beside its result.
     const isStraight = stages.length === program.length && !(ran.end.isCutOff && answers.some(({ about }) => about === 'redo'));
-    const handed = isMade ? await handedBy({ folder: ran.folder, given: [...laidIn.photos, ...laidIn.texts], tools, signal: stop }, { program, files, note, isStraight }).finally(() => { tools.close(); }) : { files: [], beside: [], stayed: [], changed: [], work: ran.folder };
+    const handed = isMade ? await handedBy({ folder: ran.folder, given: [...laidIn.photos, ...laidIn.texts], tools, signal: stop }, { program, files, note, isStraight }).finally(() => { tools.close(); }) : { files: [], beside: [], stayed: [], changed: [], work: ran.folder, isPart: false };
     // Whatever was found of it: where no file of it can go to the person, nothing was made for them.
     const end = isMade && !handed.files.length ? 'refused' : found, isLaid = handed.files.length + handed.beside.length > 0;
     const otherFrom = two?.other && isLaid ? join(two.other.folder, 'handed') : null, other = otherFrom ? await takeSaved(two!.other!.files.map((path) => [path, basename(path)] as const), otherFrom) : null, others = (other?.taken ?? []).map((name) => ({ name: join(OTHER, name), path: join(otherFrom!, name) }));
@@ -124,6 +124,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     for (const name of unseen) told.say(`Saved with it, and looked at by nobody: ${join(out, name)}`);
     if (handed.changed.length) told.say(saidChanged(handed.changed));
     if (handed.stayed.length) told.say(saidStayed(handed.stayed, handed.work));
+    if (handed.isPart) told.say('What else its program saved could not be made once more, so that is not handed over.');
     for (const one of two?.said ?? []) told.say(one);
     if (beside) told.say(`The other result, to look at: ${join(out, beside)}`);
     if (other?.changed.length) told.say(`Of the other result. ${saidChanged(other.changed)}`);
