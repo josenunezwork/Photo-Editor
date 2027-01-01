@@ -48,6 +48,7 @@ interface Host { readonly door: DeskHostDoor; readonly child: HostChild }
 export function createSection(context: SectionContext, deps: DeskSectionDeps = electronDeps(context)): DesktopSection {
   /** Jobs that this run of the app started and that are not over. */
   const live = new Map<string, DeskJob>(), /** Each with the time of its first row. */ brokeOff = new Map<string, { readonly job: DeskJob; readonly at: number }>(), /** Begun in this run, so that their amounts are known. */ own = new Set<string>(), /** Starts that the host has not answered yet. */ starting = new Map<string, { isUnwanted: boolean; done: Promise<unknown> }>();
+  const since = deps.now();
   let up: Promise<Host> | null = null, models: DeskModels | null = null, deaths: readonly number[] = [], isStopping = false, /** A host that is not ready yet. */ unready: HostChild | null = null;
 
   const isOver = (id: string): void => { live.delete(id); brokeOff.delete(id); own.delete(id); models?.forget(id); };
@@ -57,7 +58,7 @@ export function createSection(context: SectionContext, deps: DeskSectionDeps = e
   const countDeath = (): void => { if (!isStopping) deaths = [...deaths, deps.now()].slice(-MOST_DEATHS); };
   /** Null where it went by itself before it was ready. */
   const startHost = async (bundle: DeskBundle, root: string, answers: DeskModels): Promise<Host | null> => {
-    const child = deps.fork(bundle.host, [root], deskHostEnv(process.env), (message) => { door.hear(message); });
+    const child = deps.fork(bundle.host, [root, since.toString()], deskHostEnv(process.env), (message) => { door.hear(message); });
     const door = deskHostDoor(child.post, { ask: (id, question, signal) => answers.ask(live.get(id), question, signal), onRow });
     let isReady = false, isGone = false;
     unready = child;

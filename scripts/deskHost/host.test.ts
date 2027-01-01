@@ -363,8 +363,7 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     const host = start('not-yet'), base = program(GOOD), { program: code } = base as Extract<DeskJob, { is: 'program' }>;
     const wish: DeskJob = { is: 'wish', id: program('').id, wish: 'White ground', photos: ['cup.jpg'], way: 'plan', pays: 'plan', mostUsd: 0.5 }, folder: DeskJob = { is: 'folder', id: program('').id, program: code, photos: ['cup.jpg'] };
     for (const job of [wish, folder]) { await begin(host, job); const rows = await read(host, job); expect([rows.length, rows[0]!.does, rows[1]!.end, rows[1]!.note]).toEqual([2, job.is, 'refused', expect.stringMatching(/^Not yet: /u)]); }
-    expect(await host.door.call('start', { job: base })).toMatchObject({ ok: true });
-    expect((await read(host, base)).at(-1)).toMatchObject({ is: 'stopped', by: 'trouble', why: 'Never handed in: cup.jpg.' });
+    expect(await host.door.call('start', { job: base })).toEqual({ ok: false, code: 'not-found', why: 'Never handed in: cup.jpg.' });
     expect(await host.door.call('give', { id: base.id, name: '../out', words: new Uint8Array(3) })).toMatchObject({ ok: false, code: 'bad-request' });
     expect(await host.door.call('rows', { id: 'f'.repeat(32), from: 0 })).toMatchObject({ ok: false, code: 'not-found' });
   });

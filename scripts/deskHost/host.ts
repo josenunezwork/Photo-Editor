@@ -1,6 +1,6 @@
 /**
  * The desk host: a process of its own that runs the jobs of the Python desk for the Mac app. desktop/scripts/buildDeskHost.mjs makes one file of it, and the
- * app starts that with the folder of its jobs as the one argument. It has no key and no way to the network; what it needs of either it asks for (hostWire.ts).
+ * app starts that with the folder of its jobs and the time at which the app itself began. It has no key and no way to the network; what it needs of either it asks for (hostWire.ts).
  */
 import type { DesktopDeskLack } from '@/lib/platform/host/desktopBridgeContract';
 
@@ -63,7 +63,7 @@ const post = channelToParent((heard) => {
 }, () => { void end(); });
 const asker = askOverWire(post);
 const jobs = openDeskJobs({
-  root, lacks, askFor: asker.of, onRow: (id, row, at) => { post({ is: 'row', id, at, row }); },
+  root, lacks, since: Number(process.argv[3] ?? 0), askFor: asker.of, onRow: (id, row, at) => { post({ is: 'row', id, at, row }); },
   // The command line's own tools, on this loop: while one of them works nothing else here does. The finder by words is not among them.
   openTools: (masks) => lateTools(deskToolsName(), async () => (await import('../../desktop/scripts/askHarness/pyDeskTools')).deskTools(masks)),
 });

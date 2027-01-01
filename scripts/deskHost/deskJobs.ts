@@ -33,6 +33,8 @@ export interface DeskJobsAsk {
   readonly onRow: (id: string, row: AnyDeskRow, at: number) => void;
   /** Does a wish with what a program gets, and with `ask`, which is counted here. Without it every wish is refused. */
   readonly runWish?: (job: Extract<DeskJob, { readonly is: 'wish' }>, ports: JobPorts) => Promise<LastRow>;
+  /** When this run of the app began, as `Date.now()` says it. What was handed in since then, and has no job yet, is not cleared: its start may still come, also to the host after one that died. */
+  readonly since?: number;
   /** In bytes: how much room the disk of that folder has. */
   readonly free?: (folder: string) => number;
 }
@@ -93,7 +95,7 @@ const namedIn = (rows: readonly AnyDeskRow[]): ReadonlySet<unknown> => new Set(r
 /** What came of a job that is over: what its last row hands over, or else all that it had made until then. */
 const madeIn = (rows: readonly AnyDeskRow[]): readonly unknown[] => { const last = filesOf(rows.at(-1)); return last.length > 0 ? last : rows.filter(({ is }) => is === 'try').flatMap(filesOf); };
 
-export function openDeskJobs({ askFor, free = freeAt, lacks, onRow, openTools, root: given, runWish }: DeskJobsAsk): DeskJobs {
+export function openDeskJobs({ askFor, free = freeAt, lacks, onRow, openTools, root: given, runWish, since = 0 }: DeskJobsAsk): DeskJobs {
   mkdirSync(given, { recursive: true });
   // With the letters as the disk has them: the desk names its files so.
   const root = realpathSync.native(given);
@@ -126,9 +128,12 @@ export function openDeskJobs({ askFor, free = freeAt, lacks, onRow, openTools, r
   const cutOff = there.filter((one) => one.over === null).map(({ job }) => job);
 
   /** The rows of a job that is over stay in memory until another is asked for: a window reads many of them in many calls. */
+  /** Of jobs whose end a full disk did not take: what it was is known only here, and the window fetches the files that it names. */
+  const untold = new Map<string, JobRows>();
   let lastRead: { readonly id: string; readonly rows: JobRows } | null = null;
   const rowsOf = (id: string): JobRows | null => {
     if (live.has(id)) return live.get(id)!.rows;
+    if (untold.has(id)) return untold.get(id)!;
     if (lastRead?.id === id) return lastRead.rows;
     if (!jobIn(id)) return null;
     const rows = jobRows(folderOf(id));
@@ -139,6 +144,7 @@ export function openDeskJobs({ askFor, free = freeAt, lacks, onRow, openTools, r
   /** The folder itself, where this host or one before it made it. */
   const ownFolder = (id: string): string | null => { const folder = folderOf(id); return isGrantId(id) && lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() ? folder : null; };
   const isNeverStarted = (folder: string): boolean => readdirSync(folder).every((name) => HANDING.test(name));
+  const isOfThisRun = (folder: string): boolean => statSync(folder).mtimeMs >= since;
   /** In one step under another name, so that no half of a job is ever found, and then from the disk. */
   const clearJob = async (id: string): Promise<void> => {
     const folder = ownFolder(id);
@@ -151,12 +157,13 @@ export function openDeskJobs({ askFor, free = freeAt, lacks, onRow, openTools, r
   const keepMade = async (id: string, rows: JobRows): Promise<void> => {
     const folder = ownFolder(id);
     if (!folder) return;
-    const made = new Set(madeIn(rows.all())), stays = new Set(['views', 'cells', ...[...made].map((file) => String(file).split('/')[0])]);
+    // What a full disk or a stop kept from being told may be the only good result: without a last row that names files, all tries stay until the window lets go of the job.
+    const isNamed = filesOf(rows.all().at(-1)).length > 0, made = new Set(madeIn(rows.all()).map((file) => String(file).normalize())), stays = new Set(['views', 'cells', 'tries', ...[...made].map((file) => file.split('/')[0])]);
     for (const one of await readdir(folder, { withFileTypes: true })) if (one.isDirectory() ? !stays.has(one.name) : HANDING.test(one.name)) await removeLeft(join(folder, one.name));
-    if (!existsSync(join(folder, 'tries'))) return;
+    if (!isNamed || !existsSync(join(folder, 'tries'))) return;
     for (const one of await readdir(dirname(ownPath(id, 'tries/any')), { recursive: true, withFileTypes: true })) {
       const path = join(one.parentPath, one.name);
-      if (!one.isDirectory() && !made.has(path.slice(folder.length + 1))) await rm(path, { force: true });
+      if (!one.isDirectory() && !made.has(path.slice(folder.length + 1).normalize())) await rm(path, { force: true });
     }
   };
   /** Clearing that is under way, each after what came before it for that job. Where it fails, the next start takes it up. */
@@ -184,7 +191,7 @@ export function openDeskJobs({ askFor, free = freeAt, lacks, onRow, openTools, r
       // What is too long to be told takes the reason of the end with it no more than anything else.
       if (made) try { rows.tell({ at: Date.now(), ...made } as AnyDeskRow); } catch (error) { if (!(error instanceof TooMuchTold)) throw error; }
       tellLast(rows, last);
-    } catch { try { rows.tellUnwritten({ at: Date.now(), ...last }); } catch { isWritten = false; } }
+    } catch { untold.set(job.id, rows); try { rows.tellUnwritten({ at: Date.now(), ...last }); } catch { isWritten = false; } }
     over = [...over, overOf(job, rows)];
     return isWritten;
   };
@@ -242,24 +249,29 @@ export function openDeskJobs({ askFor, free = freeAt, lacks, onRow, openTools, r
     isBusy = false;
   };
 
+  const startJob = (job: DeskJob): DeskReply<DeskCall> => {
+    const folder = folderOf(job.id), before = jobIn(job.id), lack = lacks();
+    if (lack) return refuse('unavailable', `Nothing can run here: ${lack}.`);
+    if (live.size >= DESKTOP_MOST_DESK_JOBS) return refuse('too-large', 'Too many jobs wait already.');
+    const rows = jobRows(folder, (row, at) => { onRow(job.id, row, at); });
+    if (live.has(job.id) || (before && (rows.isOver() || JSON.stringify(before) !== JSON.stringify(job)))) return refuse('exists', 'There is a job of that name already.');
+    // What is still on its way in is waited for, and looked for then.
+    const missing = handing.has(job.id) ? [] : [...(job.photos ?? []), ...('texts' in job ? job.texts ?? [] : [])].filter((name) => !existsSync(join(folder, 'handed', name)));
+    if (missing.length) return refuse('not-found', `Never handed in: ${missing.join(', ')}.`);
+    mkdirSync(folder, { recursive: true });
+    const part = ownPath(job.id, `${JOB_FILE}.part`);
+    try { writeFileSync(part, JSON.stringify(job)); renameSync(part, join(folder, JOB_FILE)); } catch (error) { rmSync(part, { force: true }); throw error; }
+    let end = (): void => undefined;
+    const over = new Promise<void>((come) => { end = come; });
+    live.set(job.id, { job, rows, over, end, stop: new AbortController(), isWorking: false, isWritten: false });
+    // The answer goes out before the first row.
+    setImmediate(() => { void work(); });
+    return done;
+  };
+
   const calls: { readonly [C in DeskCall]: (given: never) => Promise<DeskReply<DeskCall>> | DeskReply<DeskCall> } = {
     status: () => ({ ok: true, value: { lacks: lacks(), jobs: [...live.values()].map(({ isWorking, job, rows }): DesktopDeskJob => ({ id: job.id, is: job.is, state: isWorking ? 'working' : 'waiting', rows: rows.all().length })), over: [...over].sort((a, b) => b.at - a.at).slice(0, DESKTOP_MOST_DESK_OVER), free: Math.max(0, Math.floor(free(root))) } }),
-    start: ({ job }: { readonly job: DeskJob }) => {
-      const folder = folderOf(job.id), before = jobIn(job.id), lack = lacks();
-      if (lack) return refuse('unavailable', `Nothing can run here: ${lack}.`);
-      if (live.size >= DESKTOP_MOST_DESK_JOBS) return refuse('too-large', 'Too many jobs wait already.');
-      const rows = jobRows(folder, (row, at) => { onRow(job.id, row, at); });
-      if (live.has(job.id) || (before && (rows.isOver() || JSON.stringify(before) !== JSON.stringify(job)))) return refuse('exists', 'There is a job of that name already.');
-      mkdirSync(folder, { recursive: true });
-      const part = ownPath(job.id, `${JOB_FILE}.part`);
-      try { writeFileSync(part, JSON.stringify(job)); renameSync(part, join(folder, JOB_FILE)); } catch (error) { rmSync(part, { force: true }); throw error; }
-      let end = (): void => undefined;
-      const over = new Promise<void>((come) => { end = come; });
-      live.set(job.id, { job, rows, over, end, stop: new AbortController(), isWorking: false, isWritten: false });
-      // The answer goes out before the first row.
-      setImmediate(() => { void work(); });
-      return done;
-    },
+    start: ({ job }: { readonly job: DeskJob }) => { const first = clearing.get(job.id); return first ? first.then(() => startJob(job)) : startJob(job); },
     stop: async ({ id }: { readonly id: string }) => {
       const held = live.get(id);
       const rows = rowsOf(id);
@@ -284,6 +296,7 @@ export function openDeskJobs({ askFor, free = freeAt, lacks, onRow, openTools, r
       const own = folderOf(given.id), folder = join(own, 'handed'), part = join(own, `handing-${(parts += 1).toString()}.part`);
       const laid = (async () => {
         try {
+          await clearing.get(given.id);
           await mkdir(folder, { recursive: true });
           ownPath(given.id, `handed/${given.name}`);
           await writeFile(part, 'words' in given ? given.words : await pngOf(given));
@@ -322,6 +335,7 @@ export function openDeskJobs({ askFor, free = freeAt, lacks, onRow, openTools, r
       if (!await clears(id, () => clearJob(id))) return refuse('failed', 'That folder could not be cleared.');
       over = over.filter((one) => one.id !== id);
       if (lastRead?.id === id) lastRead = null;
+      untold.delete(id);
       return done;
     },
   };
@@ -339,7 +353,7 @@ export function openDeskJobs({ askFor, free = freeAt, lacks, onRow, openTools, r
         if (GONE.test(id)) { void clears(id, () => removeLeft(join(root, id))); continue; }
         const folder = ownFolder(id);
         if (!folder) continue;
-        if (isNeverStarted(folder)) { void clears(id, () => clearJob(id)); continue; }
+        if (isNeverStarted(folder)) { if (!isOfThisRun(folder)) void clears(id, () => clearJob(id)); continue; }
         if (over.some((one) => one.id === id)) void clears(id, () => keepMade(id, jobRows(folder)));
         else if (jobIn(id)) for (const name of readdirSync(folder)) if (name.startsWith('handing-') && HANDING.test(name)) rmSync(join(folder, name), { force: true });
       }
