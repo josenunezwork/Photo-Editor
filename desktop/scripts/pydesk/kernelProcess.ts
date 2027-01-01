@@ -119,7 +119,9 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
   const kill = (): Promise<void> => { child.kill('SIGKILL'); return gone; }, halt = (): void => { void kill(); };
   until?.addEventListener('abort', halt, { once: true });
   void gone.then(() => { until?.removeEventListener('abort', halt); });
-  const read = messageReader((message, blocks) => { hear?.(message, blocks); });
+  /** What the app asked for, and nothing while it asked for none. */
+  let awaited = 0;
+  const read = messageReader((message, blocks) => { hear?.(message, blocks); }, (is) => (is === 'view' || is === 'left' ? MOST_JPEG : is === 'pictures' ? awaited : 0));
   child.stdout.on('data', (piece: Buffer) => {
     if (broken) return;
     try { read(piece); } catch (error) { broken = error instanceof Error ? error.message : String(error); void kill(); }
@@ -165,7 +167,7 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
       most = limits.mb; stopCell = stop;
       const end = (of: Pick<CellEnd, 'stopped' | 'why'> & Partial<CellEnd>): void => {
         const ms = clock.rest();
-        stopCell = null; hear = null; leave = null; serving.abort();
+        awaited = 0; stopCell = null; hear = null; leave = null; serving.abort();
         done({ printed, views, ms, goals: null, asked: null, look: null, finished: null, steps: [], stepsEnd: [], left, ...of });
       };
       leave = () => {
@@ -179,7 +181,8 @@ export async function startKernel(folder: string, env?: string, until?: AbortSig
           if (serving.signal.aborted) { fail(new Error('The cell has ended.')); return; }
           serving.signal.addEventListener('abort', () => { fail(new Error('The cell has ended.')); }, { once: true });
           // Until they are here it is the cell's turn, and it may never send them.
-          sent = (blocks) => { clock.rest(); come(blocks); };
+          sent = (blocks) => { awaited = 0; clock.rest(); come(blocks); };
+          awaited = asked.pictures.reduce((sum, { height, width }) => sum + width * height * 4, 0);
           tell({ is: 'send', call });
           clock.goOn();
         });

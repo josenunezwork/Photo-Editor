@@ -217,6 +217,11 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
     expect([lstatSync(join(at, 'mine.txt')).mode & 0o777, readdirSync(join(at, 'request')).filter((name) => name.startsWith('left-'))]).toEqual([0o400, []]);
   });
 
+  it('makes no room for bytes that nobody asked for, or for more than such a message may have', async () => {
+    const one = await desk();
+    for (const [is, bytes] of [['pictures', 4], ['view', 20_000_001], ['printed', 4]] as const) expect((await one.run(`from cg import link\nimport time\nlink.here().pipe.tell({'is': '${is}', 'bytes': [${bytes}]})\ntime.sleep(2)`)).why).toContain('sizes that cannot be');
+  });
+
   it('keeps names from cell to cell, and an error tells its line and costs nothing of them', async () => {
     const one = await desk();
     await one.run('n = 20');
