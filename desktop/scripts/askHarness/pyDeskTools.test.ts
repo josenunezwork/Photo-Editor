@@ -164,6 +164,16 @@ say(layers=[told(one) for one in file.descendants()][::-1], same=off(flat, cut)[
     expect((await run("cg.finish('page.psd', 'Done.')")).finished).toEqual({ files: ['page.psd'], note: 'Done.' });
   });
 
+  it('opens a layered file again that is only a few pixels wide', async () => {
+    const said = await facts<{ same: boolean[] }>(`
+def same(width, height):
+    img = np.random.default_rng(5).integers(0, 255, (height, width, 4), np.uint8); img[..., 3] = 255
+    page = cg.doc(width, height); page.add(img, 'All')
+    return bool((cg.open(page.save('thin.psd')) == img).all())
+say(same=[same(width, height) for width in (1, 2, 3, 5) for height in (1, 40)])`);
+    expect(said.same).toEqual(Array.from({ length: 8 }, () => true));
+  });
+
   it('keeps several lines of words aligned as they were drawn, wherever they lie', async () => {
     const said = await facts<Record<'lines' | 'one', number[][]>>(`
 from psd_tools import PSDImage
