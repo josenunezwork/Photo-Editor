@@ -75,7 +75,7 @@ it('makes a photo lighter without burning out, and white by a white place', () =
   for (let x = 1; x < 60; x += 1) expect(at(more, x, 5)[0]!).toBeGreaterThanOrEqual(at(more, x - 1, 5)[0]!);
   expect(at(more, 59, 5)[0]!).toBeLessThan(255);
   const warm = drawn((x) => (x < 30 ? [220, 200, 160] : [120, 60, 30])), clean = at(fixLight(warm, { white: [2, 2, 28, 38] }), 10, 10);
-  expect(Math.max(...clean) - Math.min(...clean)).toBeLessThan(12);
+  expect(Math.max(...clean) - Math.min(...clean)).toBeLessThan(6);
   expect(() => fixLight(warm, { white: [32, 2, 58, 38] })).toThrow(/cannot be white in truth/u);
   expect(() => fixLight(bright)).toThrow(/as light as photos usually are/u);
 });
@@ -89,6 +89,11 @@ it('gets a white thing white and not only gray, and leaves what is pure white al
   expect(clay[0]! - clay[2]!).toBeGreaterThan(60);
   // Said how light, that counts: only the tint goes then.
   expect(Math.max(...at(fixLight(wall, { by: 0, white: [2, 12, 30, 38] }), 10, 25))).toBeLessThan(205);
+});
+
+it('takes the color of the lamp off a white thing by its lit side: neither its side in the shade nor what is burnt out tells it', () => {
+  const vase = drawn((x) => (x < 4 ? [255, 240, 172] : x < 34 ? [240, 224, 158] : [150, 146, 132])), lit = at(fixLight(vase, { by: 0, white: vase }), 15, 20);
+  expect(Math.max(...lit) - Math.min(...lit)).toBeLessThan(6);
 });
 
 it('gives a black thing a new color without the blocks of its JPEG', () => {
