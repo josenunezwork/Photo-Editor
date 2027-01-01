@@ -20,6 +20,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Struck-out prices, underlined words, capitals and text boxes stay text too, both when you save a PSD and when you open one. A box from another program opens as text only if its lines break at the same words here; otherwise it opens as a picture, as before.
 - `npm run ask -- cards` and the other commands that change words in a PSD now break the lines of a text box at its width. Before, they took its height for its width, and often refused the file.
 
+### Text that stays where it is
+- Underline, strikethrough, bold, italic, capitals and justified lines no longer move a text: its first line keeps its place, in a text box too. Before, underlining a whole text moved it down by about an eighth of its size. Underlined text that gets another size or font keeps its top in place, as plain text does. Saved projects look as they did.
+
 ### Wishes in Python from the command line (`npm run ask -- python`)
 - When a program takes a thing out of a photo, what stands beside it stays exactly as it was. Where the filling shows, or a shadow or a part of the thing is left, it says so and where.
 - **Ctrl-C** no longer throws a finished picture away: you get it, with the word that the check was not finished. The same holds when the time runs out. Press **Ctrl-C** once more to end at once.

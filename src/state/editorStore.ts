@@ -7624,10 +7624,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               ...(request.runs !== undefined ? { runs: request.runs ?? undefined } : {}),
               ...(request.layout ? changedTextLayout(layer.text, request.layout) : {}),
             }, size.w, size.h, get().resourceBridge ? textBoxRoomV1(layer, document) : undefined) : keepTextLinesInPlace(layer.text, replayed.text);
-            // Admission keeps an origin inside the layer; one that keeps recolored lines in place may sit just above it.
+            // Admission keeps an origin inside the layer; one that keeps the lines in place may sit just above it.
             const keptY = request.layout?.y;
             if (request.layout && get().resourceBridge) finalText = pointTextAtDraftOriginV1(layer, finalText, request.layout);
-            if ((finalText.runs?.length || layer.text.y < 0) && keptY !== undefined && keptY < 0 && keptY >= Math.min(0, layer.text.y) - finalText.fontSize / 2) finalText = { ...finalText, y: keptY };
+            if (keptY !== undefined && (finalText.runs?.length || layer.text.y < 0 || keepTextLinesInPlace(layer.text, { ...finalText, y: layer.text.y }).y === keptY) && keptY < 0 && keptY >= Math.min(0, layer.text.y) - finalText.fontSize / 2) finalText = { ...finalText, y: keptY };
             if (textContentEquivalent(finalText, layer.text) && request.readable === undefined) {
               result.status = 'unchanged';
               return document;

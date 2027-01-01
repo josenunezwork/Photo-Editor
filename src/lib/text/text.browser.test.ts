@@ -268,7 +268,8 @@ describe('browser text raster layout parity', () => {
         // Stored text paints as it always has: an eighth of the type size lower, at its own origin.
         expect(entry.saved - entry.plain).toBe(entry.fontSize / 8);
         expect(entry.savedAgainY).toBe(30);
-        expect(entry.boxedY).toBe(30);
+        // A box that clips goes along with its lines, which would otherwise drop inside it.
+        expect(entry.boxedY).toBe(30 - entry.fontSize / 8);
       }
     });
   });
