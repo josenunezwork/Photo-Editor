@@ -7,7 +7,7 @@ import { BOX_EDGE, cutOutInBox, OUTLINE_EDGE, sharpenCut } from '@/lib/selection
 import { onPlain } from './clearGround';
 import { flooded } from './maskColors';
 import { evened } from './maskEven';
-import { biggest, HALF, holesFilled, shrunk, grown } from './maskPixels';
+import { biggest, HALF, holesFilled, shrunk, grown, type Size } from './maskPixels';
 import { cut, type Box, type Picture } from './pictures';
 import { alongEdge } from './rimPath';
 
@@ -36,17 +36,27 @@ export function meanCopy({ data, height, width }: Plain, edge: number): { readon
   return { width: w, height: h, data: out };
 }
 
-/** Its cover in the whole photo, 0 to 255, or null when nothing in the box differs from what is around it. */
-export async function coverInBox(photo: Picture, box: Box): Promise<Uint8Array | null> {
+/** Crumbs and spurs of the ground that hang on by a thread go; what is thin and long, a wick or a strap, comes back whole. */
+function withoutCrumbs(rough: Uint8Array, size: Size, slim: number): Uint8Array {
+  const main = biggest(rough, size, 1), body = grown(biggest(shrunk(main, size, slim), size, 1), size, slim + 1);
+  return holesFilled(main.map((one, p) => (body[p]! >= HALF ? one : 0)), size, size.width * size.height * CRUMB);
+}
+/**
+ * Its cover in the whole photo, 0 to 255, or null when nothing in the box differs from what is around it. `isWanted` is asked before its
+ * rim is laid, which takes longest, with the thing as a copy of the place `near` shows it; where it says no, null comes back.
+ */
+export async function coverInBox(photo: Picture, box: Box, isWanted?: (thing: Uint8Array, copy: Size, near: Box) => boolean): Promise<Uint8Array | null> {
   const { picture } = onPlain(photo), long = Math.max(box.right - box.left, box.bottom - box.top), room = Math.max(12, Math.round(long * ROOM));
   const near = { left: Math.max(0, Math.floor(box.left) - room), top: Math.max(0, Math.floor(box.top) - room), right: Math.min(photo.width, Math.ceil(box.right) + room), bottom: Math.min(photo.height, Math.ceil(box.bottom) + room) }, part = cut(picture, near), size = { width: part.width, height: part.height };
   const small = meanCopy(part, BOX_EDGE), middle = meanCopy(part, OUTLINE_EDGE), by = small.width / part.width;
   const first = await cutOutInBox(small, { x: Math.floor((box.left - near.left) * by), y: Math.floor((box.top - near.top) * by), width: Math.ceil((box.right - box.left) * by), height: Math.ceil((box.bottom - box.top) * by) });
   if (!first) return null;
-  const sharp = sharpenCut(middle, first, small.width, small.height), rough = new Uint8Array(size.width * size.height), step = part.width / middle.width;
+  const sharp = sharpenCut(middle, first, small.width, small.height);
+  const rough = new Uint8Array(size.width * size.height), step = part.width / middle.width;
   for (let y = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1) rough[y * size.width + x] = sharp[Math.min(middle.height - 1, Math.floor(y / step)) * middle.width + Math.min(middle.width - 1, Math.floor(x / step))] ? 255 : 0;
-  // Crumbs and spurs of the ground that hang on by a thread go; what is thin and long, a wick or a strap, comes back whole.
-  const main = biggest(rough, size, 1), slim = Math.max(1, step), body = grown(biggest(shrunk(main, size, slim), size, 1), size, slim + 1), clean = holesFilled(main.map((one, p) => (body[p]! >= HALF ? one : 0)), size, size.width * size.height * CRUMB);
+  const clean = withoutCrumbs(rough, size, Math.max(1, step));
+  // A piece on a thin neck is there or gone only now: on the copy the neck may hold that breaks here.
+  if (isWanted && !isWanted(Uint8Array.from({ length: middle.width * middle.height }, (_, p) => clean[Math.min(size.height - 1, Math.floor((Math.floor(p / middle.width) + 0.5) * step)) * size.width + Math.min(size.width - 1, Math.floor((p % middle.width + 0.5) * step))]!), middle, near)) return null;
   const line = grown(evened(alongEdge(picture, clean, size, Math.max(2, Math.ceil(step * REACH)), near, step), size, Math.min(MOST_EVEN, Math.max(2, long * EVEN))), size, OUT), out = new Uint8Array(photo.width * photo.height);
   for (let y = 0; y < size.height; y += 1) out.set(line.subarray(y * size.width, (y + 1) * size.width), (y + near.top) * photo.width + near.left);
   return out;
