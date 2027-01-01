@@ -5,6 +5,7 @@
 import { oklabOf } from '@/lib/color/oklab';
 import { applyHomography, homographyFromUnitSquare, type QuadCorners } from '@/lib/homography';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+import { squaresAlike } from '@/lib/pixelOps/squaresAlike';
 import { placeLook, softSays } from './clearMask';
 import { patchesIn } from './clearTold';
 import { Mask } from './maskOf';
@@ -40,7 +41,7 @@ function lookAt(before: Picture, after: Picture, cover: Uint8Array, kept: Uint8A
     look.was.set(oklabOf(sum[0]! / many, sum[1]! / many, sum[2]! / many), q * 3);
     if (!isSame) look.now.set(oklabOf(sum[3]! / many, sum[4]! / many, sum[5]! / many), q * 3);
   }
-  return look;
+  return isSame ? { ...look, now: look.was } : look;
 }
 /** A hue counts for more than light, for a thing has its shade. */
 const HUE = 1.6;
@@ -77,6 +78,8 @@ const PIECE = 0.004, LEAST = 12, ANOTHER = 0.6;
 /** So much of the border of a piece has a new edge in the middle of an even surface: outside of the cover, and inside, where the thing was to change anyway. */
 const CUT_OUTSIDE = 0.5, CUT_INSIDE = 0.15, /** So much of its border lies beside the new color, inside. */ BESIDE = 0.2;
 const MOST = 4, OTHER_TINT = 0.1;
+/** However little of a large piece in the cover lies beside the new color: with less of a change than the second it is as it was. It is cut off at the cover, for a ground of the same color runs on from it. */
+const LARGE = 0.08, AS_IT_WAS = 0.02;
 
 /** The largest step of the photo on the way: between two doors of one color a thin line counts. */
 function stepOn(was: Float32Array, near: number, far: number, step: number): number { let most = 0; for (let q = near + step; q !== far + step; q += step) most = Math.max(most, apart(was, near, was, q)); return most; }
@@ -144,6 +147,11 @@ export function afterColor(before: Picture, after: Picture, { color, cover, kept
   const dyed: number[] = [];
   for (let q = 0; q < size; q += 1) if (look.cover[q]! > 0.5 && hasChanged(q) && isLike(was, q)) dyed.push(q);
   const tintOf = (cells: readonly number[]): readonly number[] => [1, 2].map((c) => middle(cells.map((q) => was[q * 3 + c]! / Math.max(0.05, was[q * 3]!)))), own = tintOf(dyed), { labels, pieces } = piecesOf(seen, old, hasChanged);
+  // And what is near the new color already needs no change.
+  const isAsItWas = (cells: readonly number[]): boolean => middle(cells.map((q) => moved[q]!)) < AS_IT_WAS && apart([0, 1, 2].map((c) => middle(cells.map((q) => was[q * 3 + c]!))), 0, asked, 0) > way * CHANGED;
+  const stillOld = ({ box: at, share }: Piece): string => `A piece ${sideOf(at, box)}, ${percent(Math.min(1, share))} of the thing, still has its old color, though it was to change: give the whole thing with find('…', box), or this piece a step of its own.`;
+  const inner = piecesOf(seen, old.map((is, q) => Number(is && look.cover[q]! > 0.5)), hasChanged);
+  for (const one of inner.pieces) if (one.share >= LARGE && one.inKept <= 0.5 && isAsItWas([...inner.labels.keys()].filter((q) => inner.labels[q] === one.id))) faults.push({ kind: 'old color', box: one.box, strong: upTo(Math.sqrt(one.share / 0.05)), sure: 0.95, say: stillOld(one) });
   for (const one of pieces) {
     const isKept = one.inKept > 0.5, isInside = one.inCover > 0.5 && !isKept, where = sideOf(one.box, box);
     if (one.share > ANOTHER && !isInside) continue;
@@ -153,7 +161,7 @@ export function afterColor(before: Picture, after: Picture, { color, cover, kept
     faults.push({
       kind: 'old color', box: one.box, strong: upTo(one.step / 0.25) * upTo(Math.sqrt(one.share / 0.05)), sure: Math.min(0.95, 0.4 + 0.35 * upTo(one.cut / (isInside ? 0.4 : 0.9)) + 0.2 * upTo(one.share / 0.02)),
       say: isKept ? `What was to stay ${where} holds some of the thing itself, ${percent(one.share)} of it, and that kept its old color: name what stays, {keep: find('the label', box)}, or draw its outline close round it.`
-        : isInside ? `A piece ${where}, ${percent(one.share)} of the thing, still has its old color, though it was to change: give the whole thing with find('…', box), or this piece a step of its own.`
+        : isInside ? stillOld(one)
           : missed(where, one.share),
     });
   }
@@ -174,12 +182,67 @@ function stepRound({ now, width }: Look, pairs: readonly (readonly [near: number
 }
 /** Of what went: where it ran on evenly over the edge of the cover and now breaks off there. So many cells along the edge at least; a filled place shows from so many times on what `patchesIn` begins with. */
 const BREAK = 8, RESEMBLES = 0.06, /** A softer patch no eye sees. */ SEEN = 0.04;
+/** The steps in which shades are told apart, for one of light; the ground is read from so many cells beside the cover on, a shade in less than this share of it is a stray, and fewer cells tell nothing. */
+const TONES = 20, AROUND_COVER = 3, COMMON = 0.001, GROUND = 40, /** Nearer to what stood there than to the ground, by this, and at least so much of the cover: then it is still there. */ AS_BEFORE = 0.6, STANDS = 0.01;
+/** With less light and dark than this a thing is plain; one in the ground's own color still stands there when its light and dark is the same as before, and so many times what the ground has. */
+const PLAIN = 4e-6, UNCHANGED = 0.8, MORE = 2, /** Of the squares of the ground those with the most count, as where a wall meets a table. */ MOST_OF = 0.98;
+/** One number for each shade of color, with room for the next one on each side. */
+const shadeIn = (of: Float32Array, q: number): number => Math.floor(of[q * 3]! * TONES + 0.5) * 10_000 + Math.floor(of[q * 3 + 1]! * HUE * TONES + 0.5) * 100 + Math.floor(of[q * 3 + 2]! * HUE * TONES + 0.5);
+/** The shades of these cells of which there are more than strays, by this share, and the next ones to them. */
+function shadesNear(of: Float32Array, cells: readonly number[], common: number): Set<number> {
+  const many = new Map<number, number>(), near = new Set<number>(), least = Math.max(2, cells.length * common);
+  for (const q of cells) { const shade = shadeIn(of, q); many.set(shade, (many.get(shade) ?? 0) + 1); }
+  for (const [shade, count] of many) if (count >= least) for (const l of [-1, 0, 1]) for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) near.add(shade + l * 10_000 + a * 100 + b);
+  return near;
+}
+/** Less than this changed a cell is as it was; with less than this share of the cover cleared nothing was taken away; and a piece as large as this, in a color of its own, is another thing, wherever it stands. */
+const UNTOUCHED = 0.01, CLEARED = 0.01, ANOTHER_THING = 0.1, /** More than this changed it was plainly another color, and of those the main ones. */ MOVED = 0.05, MAIN = 0.05;
+/** For each piece whether it is a rest of what was cleared: the photo ran on evenly from the one into the other, or both had one color. Where an edge stood between two colors, all of a thing went, and the piece is ground that a wide cover holds as well. */
+function restsOfCleared({ now, was, width }: Look, inCover: Uint8Array, labels: Int32Array, pieces: number, own: number): (id: number) => boolean {
+  const isCleared = inCover.map((is, q) => Number(is === 1 && apart(was, q, now, q) > UNTOUCHED));
+  if (isCleared.reduce((sum, is) => sum + is, 0) < own * CLEARED) return () => true;
+  const [even, all, changed, cells, alike] = [0, 1, 2, 3, 4].map(() => new Uint32Array(pieces + 1)) as [Uint32Array, Uint32Array, Uint32Array, Uint32Array, Uint32Array], ofCleared = shadesNear(was, [...inCover.keys()].filter((q) => inCover[q] && apart(was, q, now, q) > MOVED), MAIN);
+  for (let q = 0; q < labels.length; q += 1) {
+    const id = labels[q]!;
+    if (!id) continue;
+    cells[id]! += 1; changed[id]! += isCleared[q]!; alike[id]! += Number(ofCleared.has(shadeIn(was, q)));
+    if (!isCleared[q]) for (const step of [-1, 1, -width, width]) if (q + step * 3 >= 0 && q + step * 3 < labels.length && isCleared[q + step]) { all[id]! += 1; if (stepOn(was, q, q + step * 3, step) < EVEN) even[id]! += 1; }
+  }
+  return (id) => even[id]! * 2 > all[id]! || changed[id]! * 2 > cells[id]! || alike[id]! * 2 > cells[id]!;
+}
+/** Whether the ground beside the cover is another one than before: it changed by more than the first in most of it, and in less than the second of it its own light and dark is still to be seen. Then nothing can be told of what was done in it. */
+const CHANGED_GROUND = 0.04, STILL_SEEN = 0.2;
+function isOtherGround({ cover, height, now, was, width }: Look): boolean {
+  const on = Uint8Array.from(cover, (much) => Number(much < 0.02)), cells = [...on.keys()].filter((q) => on[q]);
+  if (cells.length < GROUND || middle(cells.map((q) => apart(was, q, now, q))) <= CHANGED_GROUND) return false;
+  const lightOf = (of: Float32Array): Float32Array => cover.map((_, q) => of[q * 3]!), { alike } = squaresAlike(lightOf(was), lightOf(now), on, width, height, SHOWN);
+  return cells.reduce((sum, q) => sum + alike[q]!, 0) < cells.length * STILL_SEEN;
+}
+/** So much in common a square has with itself in another light. */
+const SHOWN = 0.35;
+/** Pieces in the cover in which the light and dark of the photo is still to be seen, and that are no ground: they have a color that the ground around has nowhere, or far more light and dark than it has. */
+function stillThere(look: Look, own: number): readonly { readonly pixels: number; readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } }[] {
+  const { cover, height, kept, now, was, width } = look, size = cover.length, near = new Uint8Array(size), ground: number[] = [];
+  for (let q = 0; q < size; q += 1) if (cover[q]! > 0.02) { const x = q % width, y = (q - x) / width; for (let v = Math.max(0, y - AROUND_COVER); v <= Math.min(height - 1, y + AROUND_COVER); v += 1) near.fill(1, v * width + Math.max(0, x - AROUND_COVER), v * width + Math.min(width, x + AROUND_COVER + 1)); }
+  for (let q = 0; q < size; q += 1) if (!near[q]) ground.push(q);
+  const hasGround = ground.length >= GROUND, known = shadesNear(now, ground, COMMON);
+  const usual = [0, 1, 2].map((c) => middle(ground.map((q) => now[q * 3 + c]!))), inCover = Uint8Array.from(cover, (much, q) => Number(much > 0.5 && kept[q]! < 0.5)), isBare = new Uint8Array(size);
+  for (const q of ground) isBare[q] = 1;
+  const lightOf = (of: Float32Array): Float32Array => cover.map((_, q) => of[q * 3]!), one = lightOf(was), other = lightOf(now), { alike, much } = squaresAlike(one, other, inCover, width, height), { alike: same } = squaresAlike(one, other, inCover, width, height, UNCHANGED);
+  const ofGround = squaresAlike(one, other, isBare, width, height).much, usually = hasGround ? Float64Array.from(ground, (q) => ofGround[q]!).sort()[Math.floor(ground.length * MOST_OF)]! : 0;
+  const isStrange = (q: number): boolean => hasGround && !known.has(shadeIn(now, q)) && (alike[q] === 1 || much[q]! < PLAIN) && apart(was, q, now, q) < apart(was, q, usual, 0) * AS_BEFORE, stands = inCover.map((is, q) => Number(is === 1 && (isStrange(q) || (same[q] === 1 && much[q]! > Math.max(PLAIN, usually * MORE)))));
+  const { components, labels } = labelComponents(stands, width, height, 4), isRest = restsOfCleared(look, inCover, labels, components.length, own), strange = new Uint32Array(components.length + 1);
+  for (let q = 0; q < size; q += 1) if (labels[q] && !known.has(shadeIn(now, q)) && hasGround) strange[labels[q]!]! += 1;
+  return components.filter(({ id, pixels }) => pixels >= Math.max(LEAST, own * STANDS) && (isRest(id) || (pixels >= own * ANOTHER_THING && strange[id]! > pixels * 0.5))).sort((one, other) => other.pixels - one.pixels);
+}
 /** After `away`. `cover`: what was to go; `box`: where it was told to be. */
 export function afterAway(before: Picture, after: Picture, { box, cover, kept = null }: { readonly cover: Uint8Array; readonly box: Box; /** What was named to stay. */ readonly kept?: Uint8Array | null }): LineFault[] {
   const mask = new Mask(before, cover).box;
   if (!mask.right) return [];
-  const look = lookAt(before, after, cover, null, mask), { by, height, now, was, width } = look, size = look.cover.length, faults: LineFault[] = [], isIn = (q: number): boolean => look.cover[q]! > 0.5, isOut = (q: number): boolean => look.cover[q]! < 0.05 && apart(was, q, now, q) < 0.02;
+  const look = lookAt(before, after, cover, kept, mask), { by, height, now, was, width } = look, size = look.cover.length, faults: LineFault[] = [], isIn = (q: number): boolean => look.cover[q]! > 0.5, isOut = (q: number): boolean => look.cover[q]! < 0.05 && apart(was, q, now, q) < 0.02;
   const own = look.cover.reduce((sum, much) => sum + Number(much > 0.5), 0), seenAt = new Uint8Array(size), starts: (readonly [near: number, far: number])[] = [], round: (readonly [number, number, number])[] = [];
+  if (isOtherGround(look)) return [{ kind: 'left over', box: mask, strong: 1, sure: 0.95, say: 'The ground around the place is not that of the photo any more, so nothing can be told of what was taken away.' }];
+  for (const { box: where, pixels } of stillThere(look, own)) { const at = boxOf(look, where); faults.push({ kind: 'left over', box: at, strong: upTo(Math.sqrt(pixels / own / 0.03)), sure: 0.95, say: `What was to go still stands ${sideOf(at, mask)}, ${percent(pixels / own)} of all that the cover holds: it was not taken away there. Take it away by a step of its own.` }); }
   for (let y = 4; y < height - 4; y += 1) for (let x = 4; x < width - 4; x += 1) {
     const q = y * width + x;
     if (!isIn(q)) continue;
@@ -229,6 +292,10 @@ const LAID = 0.001, OFF = 0.1, FAR = 0.2;
 export function afterPrint(before: Picture, after: Picture, { at, corners }: { readonly corners: readonly (readonly number[])[]; readonly at: readonly [number, number] | null }): LineFault[] {
   const xs = corners.map(([x]) => x!), ys = corners.map(([, y]) => y!), place: Box = { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) }, long = Math.max(place.right - place.left, place.bottom - place.top), high = Math.min(place.right - place.left, place.bottom - place.top);
   if (!corners.length || !(long > 0)) return [];
+  const faceCover = new Uint8Array(before.width * before.height);
+  for (let y = Math.max(0, Math.floor(place.top)); y < Math.min(before.height, place.bottom); y += 1) faceCover.fill(255, y * before.width + Math.max(0, Math.floor(place.left)), y * before.width + Math.max(0, Math.min(before.width, Math.ceil(place.right))));
+  const onPhoto = new Mask(before, faceCover).box;
+  if (onPhoto.right && isOtherGround(lookAt(before, after, faceCover, null, onPhoto))) return [{ kind: 'not there', box: place, strong: 1, sure: 0.95, say: 'All around the face is not as in the photo any more, so no print can be told from the rest.' }];
   const room = Math.ceil(long * 0.5), box: Box = { left: Math.max(0, Math.floor(place.left - room)), top: Math.max(0, Math.floor(place.top - room)), right: Math.min(before.width, Math.ceil(place.right + room)), bottom: Math.min(before.height, Math.ceil(place.bottom + room)) }, hop = Math.max(1, Math.floor((box.right - box.left) / 800)), cols = new Map<number, number>(), rows = new Map<number, number>();
   let count = 0, all = 0;
   for (let y = box.top; y < box.bottom; y += hop) for (let x = box.left; x < box.right; x += hop) {

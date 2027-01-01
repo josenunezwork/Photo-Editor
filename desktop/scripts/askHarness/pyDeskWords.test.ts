@@ -133,6 +133,16 @@ say(on=max(off[body > 0].max(), np.abs(price.astype(int) - badge).max(-1)[(body 
     expect(said.layer).toBeLessThanOrEqual(2);
   });
 
+  it('tells that a color which does not stand out cost a darker or lighter ground', async () => {
+    const said = await facts<{ ok: boolean[]; why: string[]; far: number[] }>(`
+pale = 'rgb(%d,%d,%d)' % tuple(int(one) for one in np.median(mug[:80, :, :3].reshape(-1, 3), 0))
+def far(one): moved = np.abs(one.astype(int) - mug).max(-1) > 8; moved[one.box[1]:one.box[3], one.box[0]:one.box[2]] = False; return float(moved.mean())
+own, asked = cg.write_on(mug, 'New in', keep=body, at='top'), cg.write_on(mug, 'New in', keep=body, at='top', color=pale)
+say(ok=[own.ok, asked.ok], why=[own.why, asked.why], far=[far(own), far(asked)])`);
+    expect(said.far[1]).toBeGreaterThan(0.02);
+    expect([said.ok, said.why]).toEqual([[true, false], ['', expect.stringMatching(/made (?:darker|lighter) around them, on \d+ % of it/u)]]);
+  });
+
   it('says as a doubt where words could not stand where they were asked for', async () => {
     const { printed, steps } = await run("made = cg.write_on(mug, 'HI', keep=body, at='middle'); say(ok=made.ok, why=made.why)");
     expect(JSON.parse(printed.trim().split('\n').at(-1)!)).toEqual({ ok: false, why: expect.stringContaining('do not stand in the middle') });

@@ -48,8 +48,12 @@ def _to_255(part, name, needed):
 
 
 def of_pil(image):
-    if image.mode.startswith('I;16'):
-        grey = np.rint(np.asarray(image, np.float32) / 257).astype(np.uint8)
+    if image.mode[0] in 'IF':
+        # Gray in 16 bits, in 32, or in floats from 0 to 1 or to 255.
+        grey = np.nan_to_num(np.asarray(image, np.float64))
+        most = grey.max()
+        by = 1 / 257 if image.mode.startswith('I;16') or 255 < most <= 65_535 else 1 / 16_843_009 if most > 65_535 else 255 if image.mode == 'F' and most <= 1 + OVER else 1
+        grey = np.clip(np.rint(grey * by), 0, 255).astype(np.uint8)
         return np.dstack([grey, grey, grey, np.full_like(grey, 255)])
     return np.array(image.convert('RGBA'))
 
@@ -135,16 +139,27 @@ def _in_srgb(image):
         return image
 
 
-def finished_picture(data):
-    """The finished picture that lies in a layered file, in sRGB. None: the file itself says that its layers look otherwise now."""
+def finished_picture(data, name=None):
+    """The finished picture that lies in a layered file, in sRGB. None: the file itself says that its layers look otherwise now. With a name it is told when its layers are damaged."""
     version, channels, mode = (int.from_bytes(data[at:at + 2], 'big') for at in (4, 12, 24))
-    if version == 2 or mode == 3 and channels > 3:
-        # PIL opens only the smaller kind of these files, and leaves the white in what is half clear: Photoshop mixes it in there.
-        from psd_tools import PSDImage
+    if version != 2:
+        with Image.open(io.BytesIO(data)) as image:
+            # Of a file that ends too early psd-tools says nothing and leaves the rest of the picture out; this raises.
+            image.load()
+            plain = None if any(number == 1057 and own[4:5] == b'\0' for number, _, own in image.resources) else _in_srgb(image)
+        if mode != 3 or channels <= 3:
+            return None if plain is None else of_pil(plain)
+    # PIL opens only the smaller kind of these files, and leaves the white in what is half clear: Photoshop mixes it in there.
+    from psd_tools import PSDImage
+    try:
         file = PSDImage.open(io.BytesIO(data))
         return of_pil(file.topil()) if file.has_preview() else None
-    with Image.open(io.BytesIO(data)) as image:
-        return None if any(number == 1057 and own[4:5] == b'\0' for number, _, own in image.resources) else of_pil(_in_srgb(image))
+    except Exception:
+        if version == 2 or plain is None:
+            raise
+    if name:
+        print(f'Note: the layers of {name} are damaged, so only its finished picture was read. Soft edges on clear ground may have white in them.')
+    return of_pil(plain)
 
 
 class Unreadable(WrongCall):
@@ -168,16 +183,17 @@ def _closed(path, error):
     return Unreadable(path, 'is no picture that can be read here' if isinstance(error, UnidentifiedImageError) else 'is damaged or not whole')
 
 
-def read_picture(path):
+def read_picture(path, is_told=True):
     """A file of pixels or of layers, as cg.open gives it."""
     try:
         if path.lower().endswith(LAYERED):
-            img = finished_picture(Path(path).read_bytes())
+            img = finished_picture(Path(path).read_bytes(), is_told and os.path.basename(path))
             if img is None:
                 raise Unreadable(path, f'holds no finished picture of its layers as they are now; cg.layered({os.path.basename(path)!r}) opens its layers')
             return img
-        with Image.open(path) as image:
-            return of_pil(image if image.mode.startswith('I;16') else _in_srgb(ImageOps.exif_transpose(image)))
+        # By its name PIL maps a plain gray TIFF into memory and turns it upright twice.
+        with io.open(path, 'rb') as file, Image.open(file) as image:
+            return of_pil(_in_srgb(ImageOps.exif_transpose(image)))
     except Exception as error:
         raise _closed(path, error) from None
 
@@ -186,7 +202,7 @@ def why_unreadable(path):
     """Why read_picture would not open this file, in words that go on from its name, or an empty text. It is quick with a JPEG, which is unpacked small: what is missing or wrong shows there, too."""
     try:
         if path.lower().endswith(LAYERED):
-            read_picture(path)
+            read_picture(path, is_told=False)
             return ''
         with Image.open(path) as image:
             image.draft(None, (max(1, image.width // 8), max(1, image.height // 8)))

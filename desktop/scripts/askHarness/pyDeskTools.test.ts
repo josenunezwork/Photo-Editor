@@ -112,6 +112,16 @@ say(enough=told(cg.relight(bowl)), black=dict(ok=black.ok, why=black.why, off=of
     expect(said.lighter).toBeGreaterThan(5);
   });
 
+  it('opens its own layered file with clear ground in the colors that it has: no white in a soft edge', async () => {
+    const said = await facts<{ colors: number; alpha: number }>(`
+soft = np.dstack([bowl[..., :3], np.rint(cv2.GaussianBlur(thing, (0, 0), 4) * 255).astype(np.uint8)])
+page = cg.doc(soft.shape[1], soft.shape[0]); page.add(soft, 'Bowl'); page.save('soft.psd'); back = cg.open('soft.psd')
+import os; os.remove('soft.psd')
+say(colors=off(back, soft)[soft[..., 3] >= 64].max(), alpha=np.abs(back[..., 3].astype(int) - soft[..., 3]).max())`);
+    expect(said.colors).toBeLessThanOrEqual(4);
+    expect(said.alpha).toBe(0);
+  });
+
   it('clears a thing: its place is ground, with no seam, and all else stays', async () => {
     const said = await facts<{ ok: boolean; left: number; seam: number; far: number; stays: boolean; near: number }>(`
 made, only = cg.clear(bowl, thing), cg.clear(bowl, thing, shadow=False)

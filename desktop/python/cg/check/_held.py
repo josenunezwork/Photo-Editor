@@ -1,10 +1,16 @@
 """A result held against its photo with the mask of its thing, on copies with a long side of 640."""
+import math
+
 import numpy as np
 
-from ._pixels import Parts, cover_of, luma, picture, rounded, scaled, shrunk, sized, steps_to
+from ._pixels import Parts, cover_of, luma, on_gray, picture, rounded, scaled, shrunk, sized, squares_alike, steps_to
 from ._result import Fault, at, result
 
 EDGE, SOLID, TURNED, LOST, SOFTER, BESIDE, LEFT = 640, 230, 14, 0.0009, 0.62, 26, 0.1
+WIPED, LEFT_OF, TRACED, TELLS, SHOWS = 0.3, 0.5, 0.05, 100, 0.2
+VISIBLE, WORTH, WIPED_PART = 8, 150, 0.03
+LIKE_GROUND, RUNS_ON = 24, 0.6
+BORDER, FREE = 24, 200
 NEAR, KEPT, FLAT, LEAST = 16, 3, 6, 0.0004
 FOOT_EDGE, FOOT, ASIDE = 400, 0.05, 0.15
 
@@ -28,7 +34,7 @@ def _place_of(marked):
 
 class _Held:
     def __init__(self, photo, after, mask):
-        self.photo, self.result = picture(photo, "before"), picture(after, "after")
+        self.photo, self.result = on_gray(picture(photo, "before")), on_gray(picture(after, "after"))
         cover = cover_of(mask, self.photo)
         h, w = self.photo.shape[:2]
         rh, rw = self.result.shape[:2]
@@ -49,6 +55,16 @@ class _Held:
         h, w = self.result.shape[:2]
         return rounded(shares[0] * w), rounded(shares[1] * h), rounded(shares[2] * w), rounded(shares[3] * h)
 
+    def ground_beside(self):
+        """The color around the edge of the picture where the thing does not reach it, and whether it is the same nearly everywhere."""
+        free = self.cover == 0
+        free[BORDER:-BORDER, BORDER:-BORDER] = False
+        colors = self.b[free]
+        if len(colors) < FREE:
+            return self.color, False
+        middle = np.sort(colors, axis=0)[len(colors) >> 1]
+        return middle, np.count_nonzero((np.abs(colors - middle) <= 12).all(axis=1)) >= len(colors) * 0.85
+
     def fault(self, kind, marked, why):
         box = self.box(_place_of(marked))
         return Fault(kind, why.format(at=at(box)), box)
@@ -56,7 +72,7 @@ class _Held:
 
 def thing(before, after, mask, keeps_color=True):
     """Whether the thing itself is as in the photo: whole, in its color and light, and as sharp.
-    `mask`: the thing in the photo; the result has it at the same place. `keeps_color=False` where its color was to change.
+    `mask`: the thing in the photo; the result has it at the same place. `keeps_color=False` where its color was to change: dark colors have fainter detail, so only how fine it is counts then.
     Numbers: `gone`, the share of the picture that shows the new ground in it; `turned`, of 255; `sharp`, its fine detail against the photo's."""
     held = _Held(before, after, mask)
     a, b, cover = held.a, held.b, held.cover
@@ -69,8 +85,45 @@ def thing(before, after, mask, keeps_color=True):
         green = of[..., 1]
         ys, xs = np.nonzero(deep)
         return int((np.abs(green[ys, xs] - green[ys, xs + 1]) + np.abs(green[ys, xs] - green[ys + 1, xs])).sum())
-    was, now = fine(a), fine(b)
-    lost = deep & (np.abs(b - held.color).max(axis=2) < 10) & (held.off > 24) & held.is_even
+
+    def detail(of):
+        """From one pixel to the next, how the light bends there, and from three pixels before to three after."""
+        light = of.sum(axis=2).astype(np.int64)
+        ys, xs = np.nonzero(deep)
+        mid, right, left, below, above = light[ys, xs], light[ys, xs + 1], light[ys, xs - 1], light[ys + 1, xs], light[ys - 1, xs]
+        return (np.concatenate([mid - right, mid - below]), np.concatenate([2 * mid - left - right, 2 * mid - above - below]),
+                np.concatenate([light[ys, xs + 3] - light[ys, xs - 3], light[ys + 3, xs] - light[ys - 3, xs]]))
+
+    def fineness(steps, bends, wide):
+        steps, bends, wide = (int(np.abs(one).sum()) for one in (steps, bends, wide))
+        return bends * bends / (steps * wide) if steps and wide else 0.0
+
+    def kept(one, other):
+        """How much of the photo's own detail of a size is left in the new color."""
+        both, was, now = (int((x * y).sum()) for x, y in ((one, other), (one, one), (other, other)))
+        return both / was if both > TRACED * math.sqrt(was) * math.sqrt(now) else 0.0
+    if keeps_color:
+        was, now = fine(a), fine(b)
+        is_soft = count and now < was * SOFTER
+    else:
+        one, other = detail(a), detail(b)
+        was, now, large = fineness(*one), fineness(*other), kept(one[2], other[2])
+        is_soft = count >= TELLS and now < was * WIPED and (not large or kept(one[1], other[1]) < large * LEFT_OF)
+    color, is_even = (held.color, True) if held.is_even else held.ground_beside()
+    from_ground = np.abs(b - color).max(axis=2)
+    lost = deep & (from_ground < 10) & is_even & (held.off > (24 if keeps_color else VISIBLE))
+    bare = np.zeros_like(lost)
+    # Where the folds and the grain of the photo are still to be seen, the new color itself came near to that of the ground. In a bite there is nothing of them.
+    if not keeps_color and count:
+        shows, much = squares_alike(a.sum(axis=2), b.sum(axis=2), deep, SHOWS)
+        # Of a new color that is far from the ground's what has that color is a bite, for it ends at an edge. A narrow one at the rim lies in the same squares as the rest of the thing.
+        beside = np.zeros_like(lost)
+        beside[3:-3, 3:-3] = lost[3:-3, :-6] | lost[3:-3, 6:] | lost[:-6, 3:-3] | lost[6:, 3:-3]
+        off = from_ground[beside & deep & (from_ground >= 10)]
+        is_far = np.sort(from_ground[deep])[count >> 1] >= LIKE_GROUND and np.count_nonzero(off < LIKE_GROUND) <= np.count_nonzero(off >= LIKE_GROUND) * RUNS_ON
+        bare = deep & ~shows & ~lost & (much > WORTH)
+        if not is_far:
+            lost &= ~shows
     gone = np.count_nonzero(lost)
     some = np.sort(held.off[deep][4::5])
     turned = int(some[some.size >> 1]) if some.size else 0
@@ -79,8 +132,11 @@ def thing(before, after, mask, keeps_color=True):
         faults.append(held.fault("part gone", lost, "A part of the thing is gone and the new ground shows there{at}: put it back into the mask."))
     if keeps_color and turned > TURNED:
         faults.append(Fault("other color", "All of the thing has another color or light than in its photo: take its pixels from the photo unchanged."))
-    if count and now < was * SOFTER:
+    if is_soft:
         faults.append(Fault("softer", "All of the thing is softer than in its photo: take its pixels from the photo, and size it once only."))
+    elif bare.any() and (pieces := Parts(bare, 4)).pixels.max() > count * WIPED_PART:
+        bare = pieces.labels == 1 + int(np.argmax(pieces.pixels))
+        faults.append(held.fault("wiped", bare, "A part of the thing has lost its folds and its grain{at}: it was painted over there. Lay the new color on with the light of the photo."))
     return result(faults, "The thing is as in its photo.", {"gone": gone / cover.size, "turned": turned, "sharp": now / was if was else 1.0})
 
 
