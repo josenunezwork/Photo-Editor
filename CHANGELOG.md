@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Quick Selection (2026-12-31)
+
+- One click finds more things whole: a white shoe on white, a cup on a wooden table, a lamp on a desk. Before, such a click gave a small patch or a piece of the wall. Parts can still be missing.
+- When an object sits on or inside another, a second click at the same place selects the larger one. **Undo** goes back to the first.
+
 ### The window keeps answering (2026-12-31)
 
 - Filters, cuts and many other commands on a large photo hold the window still far shorter than before, most of them under a quarter of a second. The pictures are the same, and the work takes about as long.
