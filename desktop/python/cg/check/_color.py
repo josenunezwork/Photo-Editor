@@ -97,6 +97,10 @@ def _strength(one):
     return up_to_1(one["step"] / 0.25) * up_to_1(math.sqrt(one["share"] / 0.05))
 
 
+def _still_old(one, whole):
+    return f"A piece {side_of(one['box'], whole)}{at(one['box'])}, {percent(min(1, one['share']))} of the thing, still has its old color, though it was to change: recolor it by itself."
+
+
 def _is_as_it_was(cells, was, moved, way, want):
     return middle(moved[cells]) < AS_IT_WAS and apart(np.array([middle(was[cells, c]) for c in range(3)]), want) > way * CHANGED
 
@@ -107,15 +111,18 @@ def _old_pieces(seen, moved, way, want, has_changed, has_stayed, dyed):
     def tint_of(cells):
         return [middle(was[cells, c] / np.maximum(0.05, was[cells, 0])) for c in (1, 2)]
     own = tint_of(dyed)
+    # A ground of the same color runs on from a piece, so a large one is cut off at the mask: it is as it was, and far from the color that it was to have, however little of it lies beside the new one.
+    inner, labels = _pieces(seen, has_stayed & seen.like & (seen.look.cover > 0.5), has_changed)
+    for one in inner:
+        if one["share"] >= LARGE and one["in_kept"] <= 0.5 and _is_as_it_was(np.flatnonzero(labels == one["id"]), was, moved, way, want):
+            faults.append(Fault("old color", _still_old(one, seen.box), one["box"], up_to_1(math.sqrt(one["share"] / 0.05)), 0.95))
     pieces, labels = _pieces(seen, has_stayed & seen.like, has_changed)
     for one in pieces:
         is_kept, box = one["in_kept"] > 0.5, one["box"]
         is_inside = one["in_cover"] > 0.5 and not is_kept
         if one["share"] > ANOTHER and not is_inside:
             continue
-        # However little of a large piece lies beside the new color: it is as it was, and far from the color that it was to have.
-        is_left = is_inside and one["share"] >= LARGE and _is_as_it_was(np.flatnonzero(labels == one["id"]), was, moved, way, want)
-        if is_inside and not is_left and (one["cut"] < CUT_INSIDE or one["beside"] < BESIDE):
+        if is_inside and (one["cut"] < CUT_INSIDE or one["beside"] < BESIDE):
             continue
         if not is_inside and (one["cut"] < CUT_OUTSIDE or one["long"] * one["cut"] < LEAST / 2):
             continue
@@ -123,14 +130,14 @@ def _old_pieces(seen, moved, way, want, has_changed, has_stayed, dyed):
             tint = tint_of(np.flatnonzero(labels == one["id"]))
             if one["long"] < math.sqrt(one["cells"]) * CLOSE or math.hypot(tint[0] - own[0], tint[1] - own[1]) > OTHER_TINT:
                 continue
-        sure = 0.95 if is_left else min(0.95, 0.4 + 0.35 * up_to_1(one["cut"] / (0.4 if is_inside else 0.9)) + 0.2 * up_to_1(one["share"] / 0.02))
+        sure = min(0.95, 0.4 + 0.35 * up_to_1(one["cut"] / (0.4 if is_inside else 0.9)) + 0.2 * up_to_1(one["share"] / 0.02))
         if is_kept:
             why = f"What was to stay {side_of(box, seen.box)} holds some of the thing itself{at(box)}, {percent(one['share'])} of it, and that kept its old color: draw the mask of what stays closer."
         elif is_inside:
-            why = f"A piece {side_of(box, seen.box)}{at(box)}, {percent(min(1, one['share']))} of the thing, still has its old color, though it was to change: recolor it by itself."
+            why = _still_old(one, seen.box)
         else:
             why = _missed(box, seen.box, one["share"])
-        faults.append(Fault("old color", why, box, up_to_1(math.sqrt(one["share"] / 0.05)) if is_left else _strength(one), sure))
+        faults.append(Fault("old color", why, box, _strength(one), sure))
     return faults
 
 

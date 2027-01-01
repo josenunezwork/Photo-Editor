@@ -3,13 +3,14 @@ import math
 import numpy as np
 
 from ._patches import CALM, HOLLOW, LOOK_SOFT, patches_in, place_look
-from ._pixels import Parts, box_of, cover_of, on_gray, picture, rounded, same_size, up_to_1
+from ._pixels import Parts, box_of, cover_of, on_gray, picture, rounded, same_size, squares_alike, up_to_1
 from ._result import Fault, at, percent, result, side_of
 from ._surface import ANOTHER, EDGE, EVEN, HUE, LEAST, TIMES, apart, inside, look_at, middle, mostly_in, step_on, told
 
 PARTS, ALIKE, STEP, OVER = 16, 0.8, 0.014, 1.6
 BREAK, RESEMBLES, SEEN = 8, 0.06, 0.04
 SHADES, BESIDE, COMMON, GROUND, AS_BEFORE, STANDS = 20, 3, 0.001, 40, 0.6, 0.01
+PLAIN, UNCHANGED, MORE, MOST = 4e-6, 0.8, 2, 0.98
 
 
 def _step_round(look, near, far, step):
@@ -58,7 +59,7 @@ def _runs_on(look, starts, is_out):
 
 
 def _still_there(look, own):
-    """Pieces in the mask with a color that the ground around it has nowhere, and nearer to what stood there than to the ground."""
+    """Pieces in the mask in which the light and dark of the photo is still to be seen, and that are no ground: they have a color that the ground around has nowhere, or far more light and dark than it has."""
     w, h, was, now = look.width, look.height, look.was, look.now
     near = np.zeros((h + 2 * BESIDE, w + 2 * BESIDE), bool)
     on = look.cover.reshape(h, w) > 0.02
@@ -75,7 +76,13 @@ def _still_there(look, own):
     steps = np.array([l * 10_000 + a * 100 + b for l in (-1, 0, 1) for a in (-1, 0, 1) for b in (-1, 0, 1)])
     is_strange = ~np.isin(shades, (names[:, None] + steps).ravel())
     usual = np.array([middle(now[ground, c]) for c in range(3)])
-    stands = (look.cover > 0.5) & (look.kept < 0.5) & is_strange & (apart(was, now) < apart(was, usual) * AS_BEFORE)
+    inside, light = (look.cover > 0.5) & (look.kept < 0.5), (was[:, 0].reshape(h, w), now[:, 0].reshape(h, w))
+    shows, much = (of.ravel() for of in squares_alike(*light, inside.reshape(h, w)))
+    is_bare = np.zeros(w * h, bool)
+    is_bare[ground] = True
+    usually = np.sort(squares_alike(*light, is_bare.reshape(h, w))[1].ravel()[ground])[int(ground.size * MOST)]
+    is_same = squares_alike(*light, inside.reshape(h, w), UNCHANGED)[0].ravel() & (much > max(PLAIN, usually * MORE))
+    stands = inside & ((is_strange & (shows | (much < PLAIN)) & (apart(was, now) < apart(was, usual) * AS_BEFORE)) | is_same)
     parts = Parts(stands.reshape(h, w), 4)
     return [(int(parts.pixels[n]), look.box(*parts.boxes[n])) for n in np.argsort(-parts.pixels, kind="stable") if parts.pixels[n] >= max(LEAST, own * STANDS)]
 

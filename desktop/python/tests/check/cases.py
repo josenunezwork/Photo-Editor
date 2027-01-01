@@ -219,6 +219,11 @@ def all_cases():
         lower = mask.copy()
         lower[:cy] = 0
         add("color", f"{name} with its upper half left", False, {"before": photo, "after": laid(new, photo, lower), "mask": mask}, asked=asked)
+        # A pale thing on a ground of its own color.
+        pale = laid(tone_of(photo, mask, "#e0d8c6"), rgba(empty[..., :3].astype(np.int64).sum(axis=2, keepdims=True) * np.array((224, 216, 200)) // int(empty[:40, :40, :3].astype(np.int64).sum(axis=2).mean())), mask)
+        after = tone_of(pale, mask, asked)
+        add("color", f"{name} pale on a like ground, dyed", None, {"before": pale, "after": laid(after, pale, mask), "mask": mask}, asked=asked)
+        add("color", f"{name} pale on a like ground, its upper half left", False, {"before": pale, "after": laid(after, pale, lower), "mask": mask}, asked=asked)
         hole = solid.copy()
         hole[cy - th // 8:cy + th // 8, cx - tw // 8:cx + tw // 8] = 0
         add("color", f"{name} with a piece left", None, {"before": photo, "after": laid(new, photo, hole), "mask": solid}, asked=asked)
@@ -289,6 +294,11 @@ def all_cases():
                                # The glaze of the vase is so smooth that a slight blur cannot be told there.
                                ("in a new color and blurred", None if name == "vase" else False, laid(blurred(new, 3), photo, mask)), ("in black with a bite", False, laid(tone_of(photo, mask, "#111111"), white, np.where(bite[..., :3].min(axis=2) == 255, 0, mask)))):
             add("thing", f"{name} {way}, as asked", good, {"before": photo, "after": now, "mask": mask}, keeps_color=False)
+        light_gray, low = plain(photo, (216, 216, 214)), mask.copy()
+        low[:y0 + th // 4] = 0
+        pale = tone_of(photo, mask, "#ececea")
+        add("thing", f"{name} in white on light gray", True, {"before": photo, "after": laid(pale, light_gray, mask), "mask": mask}, keeps_color=False)
+        add("thing", f"{name} in white on light gray, its top quarter gone", False, {"before": photo, "after": laid(pale, light_gray, low), "mask": mask}, keeps_color=False)
         for way, now in (("dyed", dyed), ("dyed, and a spot beside it", None), ("on white", on_white)):
             if now is None:
                 now = dyed.copy()

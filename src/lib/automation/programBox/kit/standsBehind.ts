@@ -5,6 +5,7 @@
 import { oklabOf } from '@/lib/color/oklab';
 import { applyHomography, homographyFromUnitSquare, type QuadCorners } from '@/lib/homography';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+import { squaresAlike } from '@/lib/pixelOps/squaresAlike';
 import { placeLook, softSays } from './clearMask';
 import { patchesIn } from './clearTold';
 import { Mask } from './maskOf';
@@ -77,7 +78,7 @@ const PIECE = 0.004, LEAST = 12, ANOTHER = 0.6;
 /** So much of the border of a piece has a new edge in the middle of an even surface: outside of the cover, and inside, where the thing was to change anyway. */
 const CUT_OUTSIDE = 0.5, CUT_INSIDE = 0.15, /** So much of its border lies beside the new color, inside. */ BESIDE = 0.2;
 const MOST = 4, OTHER_TINT = 0.1;
-/** However little of a large piece in the cover lies beside the new color: with less of a change than the second it is as it was. */
+/** However little of a large piece in the cover lies beside the new color: with less of a change than the second it is as it was. It is cut off at the cover, for a ground of the same color runs on from it. */
 const LARGE = 0.08, AS_IT_WAS = 0.02;
 
 /** The largest step of the photo on the way: between two doors of one color a thin line counts. */
@@ -148,17 +149,19 @@ export function afterColor(before: Picture, after: Picture, { color, cover, kept
   const tintOf = (cells: readonly number[]): readonly number[] => [1, 2].map((c) => middle(cells.map((q) => was[q * 3 + c]! / Math.max(0.05, was[q * 3]!)))), own = tintOf(dyed), { labels, pieces } = piecesOf(seen, old, hasChanged);
   // And what is near the new color already needs no change.
   const isAsItWas = (cells: readonly number[]): boolean => middle(cells.map((q) => moved[q]!)) < AS_IT_WAS && apart([0, 1, 2].map((c) => middle(cells.map((q) => was[q * 3 + c]!))), 0, asked, 0) > way * CHANGED;
+  const stillOld = ({ box: at, share }: Piece): string => `A piece ${sideOf(at, box)}, ${percent(Math.min(1, share))} of the thing, still has its old color, though it was to change: give the whole thing with find('…', box), or this piece a step of its own.`;
+  const inner = piecesOf(seen, old.map((is, q) => Number(is && look.cover[q]! > 0.5)), hasChanged);
+  for (const one of inner.pieces) if (one.share >= LARGE && one.inKept <= 0.5 && isAsItWas([...inner.labels.keys()].filter((q) => inner.labels[q] === one.id))) faults.push({ kind: 'old color', box: one.box, strong: upTo(Math.sqrt(one.share / 0.05)), sure: 0.95, say: stillOld(one) });
   for (const one of pieces) {
     const isKept = one.inKept > 0.5, isInside = one.inCover > 0.5 && !isKept, where = sideOf(one.box, box);
     if (one.share > ANOTHER && !isInside) continue;
-    const isLeft = isInside && one.share >= LARGE && isAsItWas([...labels.keys()].filter((q) => labels[q] === one.id));
-    if (isLeft) { /* It counts, however it lies. */ } else if (isInside ? one.cut < CUT_INSIDE || one.beside < BESIDE : one.cut < CUT_OUTSIDE || one.long * one.cut < LEAST / 2) continue;
+    if (isInside ? one.cut < CUT_INSIDE || one.beside < BESIDE : one.cut < CUT_OUTSIDE || one.long * one.cut < LEAST / 2) continue;
     // A leg under a red hem is nearly red, too: what only touches the thing, or has a tint of its own, is no piece of it.
     if (!isInside && !isKept) { const tint = tintOf([...labels.keys()].filter((q) => labels[q] === one.id)); if (one.long < Math.sqrt(one.cells) * CLOSE || Math.hypot(tint[0]! - own[0]!, tint[1]! - own[1]!) > OTHER_TINT) continue; }
     faults.push({
-      kind: 'old color', box: one.box, strong: isLeft ? upTo(Math.sqrt(one.share / 0.05)) : upTo(one.step / 0.25) * upTo(Math.sqrt(one.share / 0.05)), sure: isLeft ? 0.95 : Math.min(0.95, 0.4 + 0.35 * upTo(one.cut / (isInside ? 0.4 : 0.9)) + 0.2 * upTo(one.share / 0.02)),
+      kind: 'old color', box: one.box, strong: upTo(one.step / 0.25) * upTo(Math.sqrt(one.share / 0.05)), sure: Math.min(0.95, 0.4 + 0.35 * upTo(one.cut / (isInside ? 0.4 : 0.9)) + 0.2 * upTo(one.share / 0.02)),
       say: isKept ? `What was to stay ${where} holds some of the thing itself, ${percent(one.share)} of it, and that kept its old color: name what stays, {keep: find('the label', box)}, or draw its outline close round it.`
-        : isInside ? `A piece ${where}, ${percent(Math.min(1, one.share))} of the thing, still has its old color, though it was to change: give the whole thing with find('…', box), or this piece a step of its own.`
+        : isInside ? stillOld(one)
           : missed(where, one.share),
     });
   }
@@ -181,7 +184,9 @@ function stepRound({ now, width }: Look, pairs: readonly (readonly [near: number
 const BREAK = 8, RESEMBLES = 0.06, /** A softer patch no eye sees. */ SEEN = 0.04;
 /** The steps in which shades are told apart, for one of light; the ground is read from so many cells beside the cover on, a shade in less than this share of it is a stray, and fewer cells tell nothing. */
 const TONES = 20, AROUND_COVER = 3, COMMON = 0.001, GROUND = 40, /** Nearer to what stood there than to the ground, by this, and at least so much of the cover: then it is still there. */ AS_BEFORE = 0.6, STANDS = 0.01;
-/** Pieces in the cover with a color that the ground around it has nowhere, and nearer to what stood there than to the ground. */
+/** With less light and dark than this a thing is plain; one in the ground's own color still stands there when its light and dark is the same as before, and so many times what the ground has. */
+const PLAIN = 4e-6, UNCHANGED = 0.8, MORE = 2, /** Of the squares of the ground those with the most count, as where a wall meets a table. */ MOST_OF = 0.98;
+/** Pieces in the cover in which the light and dark of the photo is still to be seen, and that are no ground: they have a color that the ground around has nowhere, or far more light and dark than it has. */
 function stillThere({ cover, height, kept, now, was, width }: Look, own: number): readonly { readonly pixels: number; readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } }[] {
   const size = cover.length, near = new Uint8Array(size), ground: number[] = [], many = new Map<number, number>();
   for (let q = 0; q < size; q += 1) if (cover[q]! > 0.02) { const x = q % width, y = (q - x) / width; for (let v = Math.max(0, y - AROUND_COVER); v <= Math.min(height - 1, y + AROUND_COVER); v += 1) near.fill(1, v * width + Math.max(0, x - AROUND_COVER), v * width + Math.min(width, x + AROUND_COVER + 1)); }
@@ -191,7 +196,11 @@ function stillThere({ cover, height, kept, now, was, width }: Look, own: number)
   if (ground.length < GROUND) return [];
   const known = new Set<number>(), least = Math.max(2, ground.length * COMMON);
   for (const [shade, count] of many) if (count >= least) for (const l of [-1, 0, 1]) for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) known.add(shade + l * 10_000 + a * 100 + b);
-  const usual = [0, 1, 2].map((c) => middle(ground.map((q) => now[q * 3 + c]!))), stands = Uint8Array.from(cover, (much, q) => Number(much > 0.5 && kept[q]! < 0.5 && !known.has(shadeOf(q)) && apart(was, q, now, q) < apart(was, q, usual, 0) * AS_BEFORE));
+  const usual = [0, 1, 2].map((c) => middle(ground.map((q) => now[q * 3 + c]!))), inCover = Uint8Array.from(cover, (much, q) => Number(much > 0.5 && kept[q]! < 0.5)), isBare = new Uint8Array(size);
+  for (const q of ground) isBare[q] = 1;
+  const lightOf = (of: Float32Array): Float32Array => cover.map((_, q) => of[q * 3]!), one = lightOf(was), other = lightOf(now), { alike, much } = squaresAlike(one, other, inCover, width, height), { alike: same } = squaresAlike(one, other, inCover, width, height, UNCHANGED);
+  const ofGround = squaresAlike(one, other, isBare, width, height).much, usually = Float64Array.from(ground, (q) => ofGround[q]!).sort()[Math.floor(ground.length * MOST_OF)]!;
+  const isStrange = (q: number): boolean => !known.has(shadeOf(q)) && (alike[q] === 1 || much[q]! < PLAIN) && apart(was, q, now, q) < apart(was, q, usual, 0) * AS_BEFORE, stands = inCover.map((is, q) => Number(is === 1 && (isStrange(q) || (same[q] === 1 && much[q]! > Math.max(PLAIN, usually * MORE)))));
   return labelComponents(stands, width, height, 4).components.filter(({ pixels }) => pixels >= Math.max(LEAST, own * STANDS)).sort((one, other) => other.pixels - one.pixels);
 }
 /** After `away`. `cover`: what was to go; `box`: where it was told to be. */

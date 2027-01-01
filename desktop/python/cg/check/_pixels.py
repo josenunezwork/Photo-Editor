@@ -223,6 +223,32 @@ def places(is_on, most):
     return [(int(x0 * cell), int(y0 * cell), int(min(width, x1 * cell)), int(min(height, y1 * cell))) for x0, y0, x1, y1 in own_boxes(parts, on)[order]]
 
 
+TRACE, FEW, SQUARE = 0.35, 40, 16
+
+
+def squares_alike(one, other, on, least=TRACE):
+    """Of the cells in `on`, square by square: where the light and dark of one picture is to be seen in the other, whatever its color; and how much of it there is in the first, for each cell.
+    The even light across a square does not count, for bare ground has that as well."""
+    height, width = on.shape
+    squares = np.arange(height)[:, None] // SQUARE * (width // SQUARE + 1) + np.arange(width) // SQUARE + 1
+    cells = np.bincount(squares[on], minlength=squares.max() + 1)
+    # What is too little to tell by itself is told together.
+    which = np.where(on, np.where(cells < FEW, squares.max() + 1, np.arange(cells.size))[squares], 0)
+    many = squares.max() + 2
+    sums, pairs = np.zeros((3, many)), np.zeros(many)
+    for step in (1, 3):
+        for near, far in ((np.s_[:, :-step], np.s_[:, step:]), (np.s_[:-step], np.s_[step:])):
+            both = on[near] & (which[near] == which[far])
+            at, was, now = which[near][both], (one[far] - one[near])[both], (other[far] - other[near])[both]
+            count, all_was, all_now = (np.bincount(at, weights=of, minlength=many) for of in (np.ones(at.size), was, now))
+            pairs += count
+            for n, (of, less) in enumerate(((was * now, all_was * all_now), (was * was, all_was * all_was), (now * now, all_now * all_now))):
+                sums[n] += np.bincount(at, weights=of, minlength=many) - less / np.maximum(1, count)
+    alike = sums[0] > least * np.sqrt(np.maximum(0, sums[1] * sums[2]))
+    alike[0] = False
+    return alike[which], (sums[1] / np.maximum(1, pairs))[which]
+
+
 def near_parts(is_on):
     """Parts of pixels that lie no more than two apart. Each is laid out two by two, and then touches just those."""
     padded = np.zeros((is_on.shape[0] + 1, is_on.shape[1] + 1), np.uint8)

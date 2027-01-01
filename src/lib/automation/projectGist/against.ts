@@ -5,6 +5,7 @@ import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { oldGroundIn } from '@/lib/automation/askSet/oldGround';
 import { rimColor } from '@/lib/automation/askSet/unlike';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
+import { squaresAlike } from '@/lib/pixelOps/squaresAlike';
 
 const EDGE = 640, SOLID = 230;
 /** So far off, of 255, the middle of a thing has another color or light than in its photo. */
@@ -13,10 +14,8 @@ const TURNED = 14;
 const LOST = 0.0009;
 /** Less than this of the fine detail that its photo has inside the thing: it was made soft. */
 const SOFTER = 0.62;
-/** Where the color was to change, a darker one has fainter detail and is as sharp: only how fine the detail is counts then, and less than this of it is soft. */
-const WIPED = 0.38;
-/** No more than this from the ground, of 255, is near it; and so much of what lies beside a bite may be: a bite ends at an edge, and the shades of a new color run on into the ground's. */
-const LIKE_GROUND = 24, RUNS_ON = 0.6;
+/** Where the color was to change, a darker one has fainter detail and is as sharp. It is soft when its detail is less fine than this share of the photo's, and when of the photo's own finest less is left than half of what is left of the larger; of fewer cells nothing is said. */
+const WIPED = 0.6, HALF = 0.5, TELLS = 100, /** With less in common than this nothing is left at all. */ TRACED = 0.05, /** And with more, square by square, the photo still shows there. */ SHOWS = 0.2;
 /** Darker than the ground by this, right under and beside the thing: a shadow that is seen. */
 const SHADE = 0.035;
 /** So far off, of 255, a place that the wish does not name was changed. */
@@ -55,17 +54,14 @@ export function heldAgainst(name: string, photo: Pixels, result: Pixels, coverOf
   const before = scaled(photo, EDGE), after = sized(result, before), cover = coverOf(before), { height, width } = before, { data: a } = before, { data: b } = after, off = (p: number): number => Math.max(...[0, 1, 2].map((c) => Math.abs(a[p * 4 + c]! - b[p * 4 + c]!)));
   const deep = (p: number): boolean => { const x = p % width, y = (p - x) / width; return x > 2 && y > 2 && x < width - 3 && y < height - 3 && cover[p]! >= SOLID && cover[p - 3]! >= SOLID && cover[p + 3]! >= SOLID && cover[p - 3 * width]! >= SOLID && cover[p + 3 * width]! >= SOLID; };
   const inside: number[] = [], lost = new Uint8Array(cover.length);
-  /** So much of the detail lies between one pixel and the next, whatever the color makes of its strength. */
-  const finenessOf = (of: Pixels['data']): number => {
-    const light = (p: number): number => of[p * 4]! + of[p * 4 + 1]! + of[p * 4 + 2]!;
-    let steps = 0, bends = 0, wide = 0;
-    for (let p = 0; p < cover.length; p += 1) {
-      if (!deep(p)) continue;
-      const mid = light(p), right = light(p + 1), left = light(p - 1), below = light(p + width), above = light(p - width);
-      steps += Math.abs(mid - right) + Math.abs(mid - below); bends += Math.abs(2 * mid - left - right) + Math.abs(2 * mid - above - below);
-      wide += Math.abs(light(p + 3) - light(p - 3)) + Math.abs(light(p + 3 * width) - light(p - 3 * width));
-    }
-    return steps && wide ? bends * bends / (steps * wide) : 0;
+  const isSoftInNewColor = (): boolean => {
+    /** Of steps from one pixel to the next, of bends, and of steps over six: what the photo has, what the result has, and both together. */
+    const size = [0, 1, 2].map(() => ({ was: 0, now: 0, ofWas: 0, ofNow: 0, both: 0 })), light = (of: Pixels['data'], p: number): number => of[p * 4]! + of[p * 4 + 1]! + of[p * 4 + 2]!;
+    const at = (of: Pixels['data'], p: number, by: number): readonly number[] => [light(of, p) - light(of, p + by), 2 * light(of, p) - light(of, p - by) - light(of, p + by), light(of, p + 3 * by) - light(of, p - 3 * by)];
+    for (let p = 0; p < cover.length; p += 1) if (deep(p)) for (const by of [1, width]) { const one = at(a, p, by), other = at(b, p, by); size.forEach((sum, n) => { const x = one[n]!, y = other[n]!; sum.was += Math.abs(x); sum.now += Math.abs(y); sum.ofWas += x * x; sum.ofNow += y * y; sum.both += x * y; }); }
+    const [steps, bends, wide] = size as [typeof size[number], typeof size[number], typeof size[number]], fineness = (of: 'was' | 'now'): number => (steps[of] && wide[of] ? bends[of] * bends[of] / (steps[of] * wide[of]) : 0);
+    const left = ({ both, ofNow, ofWas }: typeof steps): number => (both > TRACED * Math.sqrt(ofWas) * Math.sqrt(ofNow) ? both / ofWas : 0), large = left(wide);
+    return fineness('now') < fineness('was') * WIPED && (!large || left(bends) < large * HALF);
   };
   const fromGround = (p: number): number => (ground ? Math.max(...[0, 1, 2].map((c) => Math.abs(b[p * 4 + c]! - ground[c]!))) : Infinity);
   let count = 0, gone = 0, fineBefore = 0, fineAfter = 0;
@@ -74,23 +70,17 @@ export function heldAgainst(name: string, photo: Pixels, result: Pixels, coverOf
     count += 1; const by = off(p);
     fineBefore += Math.abs(a[p * 4 + 1]! - a[p * 4 + 5]!) + Math.abs(a[p * 4 + 1]! - a[(p + width) * 4 + 1]!); fineAfter += Math.abs(b[p * 4 + 1]! - b[p * 4 + 5]!) + Math.abs(b[p * 4 + 1]! - b[(p + width) * 4 + 1]!);
     if (count % 5 === 0) inside.push(by);
-    if (fromGround(p) < 10 && by > 24) { lost[p] = 1; gone += 1; }
+    if (fromGround(p) < 10 && (!keepsColor || by > 24)) { lost[p] = 1; gone += 1; }
   }
   if (!keepsColor && gone) {
-    const offs: number[] = [];
-    let runsOn = 0, ends = 0;
-    for (let p = 0; p < cover.length; p += 1) {
-      if (!deep(p)) continue;
-      const from = fromGround(p);
-      offs.push(from);
-      if (from >= 10 && (lost[p - 3] || lost[p + 3] || lost[p - 3 * width] || lost[p + 3 * width])) { if (from < LIKE_GROUND) runsOn += 1; else ends += 1; }
-    }
-    if (offs.sort((x, y) => x - y)[count >> 1]! < LIKE_GROUND || runsOn > ends * RUNS_ON) gone = 0;
+    // Where the folds and the grain of the photo are still to be seen, the new color itself came near to that of the ground. In a bite there is nothing of them.
+    const lightOf = (of: Pixels['data']): number[] => Array.from(lost, (_, p) => of[p * 4]! + of[p * 4 + 1]! + of[p * 4 + 2]!), { alike } = squaresAlike(lightOf(a), lightOf(b), Uint8Array.from(lost, (_, p) => Number(deep(p))), width, height, SHOWS);
+    for (let p = 0; p < lost.length; p += 1) if (lost[p] && alike[p]) { lost[p] = 0; gone -= 1; }
   }
   if (gone > cover.length * LOST) faults.push({ why: 'a part of the thing is gone, the new ground shows there', at: placeOf(lost, before) });
   const middle = inside.sort((x, y) => x - y)[inside.length >> 1] ?? 0;
   if (keepsColor && middle > TURNED) faults.push({ why: 'the thing has another color or light than in its photo', at: null });
-  if (count && (keepsColor ? fineAfter < fineBefore * SOFTER : finenessOf(b) < finenessOf(a) * WIPED)) faults.push({ why: 'the thing is softer than in its photo', at: null });
+  if (keepsColor ? count && fineAfter < fineBefore * SOFTER : count >= TELLS && isSoftInNewColor()) faults.push({ why: 'the thing is softer than in its photo', at: null });
   if (keepsRest) {
     const beside = new Uint8Array(cover.length), far = stepsTo((p) => cover[p]! > 25, width, height, 9);
     let all = 0;

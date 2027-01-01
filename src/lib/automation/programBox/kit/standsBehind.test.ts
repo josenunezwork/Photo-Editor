@@ -38,8 +38,8 @@ describe('after color', () => {
     expect(off).toBeLessThan(200 * 140 * 0.02);
   });
 
-  it.each<[string, Rule]>([['half of the thing', (x) => x >= 160], ['all of it', () => false]])('finds that %s kept its old color, though little of that lies beside the new one', (_, isNew) => {
-    const [first] = sure(afterColor(photo, dyedWhere((x, y) => isThing(x, y) && isNew(x, y)), { cover: coverOf(isThing), kept: null, color: NEW }));
+  it.each<[string, readonly number[], Rule]>([['half of a pale thing on a like ground', [212, 207, 198], (x) => x >= 160], ['all of it', BLUE, () => false]])('finds that %s kept its old color, though little of that lies beside the new one', (_, old, isNew) => {
+    const [first] = sure(afterColor(scene(() => old), scene((x, y) => (isNew(x, y) ? CORAL : old)), { cover: coverOf(isThing), kept: null, color: NEW }));
     expect([first?.kind, first && isIn(first.box, 100, 120)]).toEqual(['old color', true]);
     expect(first!.sure).toBeGreaterThanOrEqual(0.9);
   });
