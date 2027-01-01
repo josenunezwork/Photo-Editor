@@ -4,6 +4,7 @@
  */
 import { readFile } from 'node:fs/promises';
 
+import type { Answer } from '@/lib/automation/programBox/programBoxRun';
 import type { AnyDeskRow, DeskJob, DesktopChannel, DesktopDeskLack, DesktopErrorCode, DesktopRequest, DesktopResponse } from '@/lib/platform/host/desktopBridgeContract';
 
 import { isDeskJobOver } from '../../desktop/scripts/pydesk/deskRows';
@@ -31,10 +32,15 @@ export type FromHost =
   | { readonly is: 'row'; readonly id: string; readonly at: number; readonly row: AnyDeskRow }
   | { readonly is: 'ask'; readonly n: number; readonly id: string; readonly question: SentQuestion }
   /** Nobody waits for that answer any more. */
-  | { readonly is: 'hush'; readonly n: number };
+  | { readonly is: 'hush'; readonly n: number }
+  /** A frame for one of the program boxes that main holds (boxWords.ts). */
+  | { readonly is: 'box'; readonly n: number; readonly box: number; readonly does: 'start' | 'step'; readonly frame: Uint8Array }
+  /** Its program is done or not wanted any more; with `isOver` the box is not, either. */
+  | { readonly is: 'box over'; readonly box: number; readonly isOver: boolean };
 export type ToHost =
   | { readonly is: 'call'; readonly n: number; readonly call: DeskCall; readonly given: unknown }
   | { readonly is: 'said'; readonly n: number; readonly answer: ModelAnswer | null; readonly why: string | null; /** Without an answer: what it may have cost all the same. */ readonly usd?: number; /** It did not go: the wish has come to its most. */ readonly isAtCap?: boolean }
+  | { readonly is: 'boxed'; readonly n: number; readonly answer: Answer }
   /** Everything is ended and the host goes. What was running is not over, unless it was stopped: it stands in `cutOff` the next time. */
   | { readonly is: 'end' };
 
@@ -73,8 +79,11 @@ export interface DeskHostDoor {
   /** The host is gone: whoever waits is told. */
   readonly lost: () => void;
 }
+/** Who holds the program boxes for the host. */
+export interface BoxKeeper { readonly run: (box: number, does: 'start' | 'step', frame: Uint8Array) => Promise<Answer>; readonly over: (box: number, isOver: boolean) => void; readonly allOver: () => void }
+const NO_BOXES: BoxKeeper = { run: () => Promise.resolve({ frame: null, failed: 'unavailable' }), over: () => undefined, allOver: () => undefined };
 /** The side of whoever started the host. */
-export function deskHostDoor(post: (message: ToHost) => void, { ask, onRow }: { readonly ask: (id: string, question: SentQuestion, signal: AbortSignal) => Promise<ModelAnswer>; readonly onRow: (id: string, row: AnyDeskRow, at: number) => void }): DeskHostDoor {
+export function deskHostDoor(post: (message: ToHost) => void, { ask, boxes = NO_BOXES, onRow }: { readonly ask: (id: string, question: SentQuestion, signal: AbortSignal) => Promise<ModelAnswer>; readonly boxes?: BoxKeeper; readonly onRow: (id: string, row: AnyDeskRow, at: number) => void }): DeskHostDoor {
   const waiting = new Map<number, (reply: DeskReply<DeskCall>) => void>(), asked = new Map<number, AbortController>(), gone: DeskRefusal = { ok: false, code: 'unavailable', why: 'The desk host is gone.' };
   const processes = new Map<string, JobProcess[]>();
   let last = 0, isLost = false, come: (ready: HostReady) => void = () => undefined, fail: (error: Error) => void = () => undefined;
@@ -107,11 +116,14 @@ export function deskHostDoor(post: (message: ToHost) => void, { ask, onRow }: { 
         if (isDeskJobOver([row])) processes.delete(id);
         onRow(id, row, message.at);
       }
+      else if (message.is === 'box') { const { box, does, frame, n } = message; void boxes.run(box, does, frame).catch((): Answer => ({ frame: null, failed: 'crashed' })).then((made) => { if (!isLost) post({ is: 'boxed', n, answer: made }); }); }
+      else if (message.is === 'box over') boxes.over(message.box, message.isOver);
       else if (message.is === 'ask') void answer(message.n, message.id, message.question);
       else { asked.get(message.n)?.abort(new Error('The job that asked was stopped.')); asked.delete(message.n); }
     },
     lost: () => {
       isLost = true;
+      boxes.allOver();
       fail(new Error(gone.why));
       for (const done of waiting.values()) done(gone);
       for (const stop of asked.values()) stop.abort(new Error(gone.why));

@@ -11,6 +11,7 @@ import { findNamedThing, MOST_PLACES, readThingName, type NamedThing, type WordO
 import { macTools } from '../ask/askBox';
 import { findKeepable } from '../ask/askKeepable';
 import { ToldFailure, type DeskAnswer, type DeskTools, type Place } from '../pydesk/deskToolsPort';
+import { openBox } from './boxPort';
 import { deskBoxes } from './pyDeskBoxes';
 import { DRAWING_TOOLS } from './pyDeskDrawings';
 import { layeredTools } from './pyDeskLayered';
@@ -45,9 +46,9 @@ function eachOf(all: Uint8Array, seen: readonly WordOutline[]): WordOutline[] {
   return each.slice(0, MOST_PLACES);
 }
 
-/** `masks`: where the finder's own masks stay, by print. `byWords`: the finder by words, where this Mac has it (shellModels.ts). */
-export function deskTools(masks: string, byWords: FinderByWords | null = null): DeskTools {
-  const sam = byWords?.sam ?? null, mac = macTools(masks), letters = lettersInBox(), boxes = deskBoxes(), sets = setHands(masks, sam), rounds = inRounds(), cover = async (photo: Pixels, signal: AbortSignal): Promise<Uint8Array> => {
+/** `masks`: where the finder's own masks stay, by print. `byWords`: the finder by words, where this Mac has it (shellModels.ts). `open`: opens the closed box that words and layered files need. */
+export function deskTools(masks: string, byWords: FinderByWords | null = null, open = openBox): DeskTools {
+  const sam = byWords?.sam ?? null, mac = macTools(masks), letters = lettersInBox(open), boxes = deskBoxes(undefined, open), sets = setHands(masks, sam), rounds = inRounds(), cover = async (photo: Pixels, signal: AbortSignal): Promise<Uint8Array> => {
     try { return await mac.cutout(photo, signal); } catch (error) { throw error instanceof NoAnswer ? new ToldFailure(error.message) : error; }
   };
   /** Never something else in the place of what was named: cg raises an error of its own kind for it. */
