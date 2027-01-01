@@ -14,11 +14,12 @@ from .pictures import mask as held
 from .pictures import picture
 from .seeing import NothingFound, cutout
 from .told import WrongCall, told
+from .whose import whose
 
 KINDS = ('own', 'contact', 'floor', 'wall')
 NO_COLORS = 'This mask says where the thing is and not what it looks like, and img is the ground itself, so the ground’s own colors were laid. Give the cut-out, which has its colors: cg.shadow(cut, ground=ground, at=(x, y)).'
 UNCLEAR = ('The thing does not look in img as it does in the cut-out, and nothing tells which of the two is meant: it was laid as {} shows it. As its cut-out shows it: cg.shadow(cut, ground=ground, at=(x, y)). '
-           'As img shows it, where that is its photo in other colors: cg.shadow(cg.cutout(img, mask=cut[..., 3]), ground=ground, at=(x, y)).')
+           'As img shows it, where that is its photo in other colors: cg.shadow(cg.cutout(img, mask=cut), ground=ground, at=(x, y)).')
 ALL_ROUND = 8
 """Pixels of free room that a cut-out gets which was cropped at its foot. Only a photo that ends there hides the foot."""
 SEEN = 1.5 / 255
@@ -118,7 +119,7 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
         doubts += [] if is_checked else selfcheck.rim(img, cover, False)
         if unclear:
             doubts.insert(0, selfcheck.Doubt('thing', unclear, None, {}))
-        elif mask is not None and is_from_img and _vanished(out, ground, cover, box, corner, scale):
+        elif mask is not None and not _has_pixels(mask) and _vanished(out, ground, cover, box, corner, scale):
             doubts.insert(0, selfcheck.Doubt('thing', 'The thing is not to be seen on this ground: what was laid there has the ground’s own even color. img is the photo that the thing was cut out of; what cg.cutout gave goes in alone: cg.shadow(cut, ground=ground, at=(x, y)).', None, {}))
         now = lit_grounds.Ground(lit_before, was_seen, before or laid) if lit_before else lit_grounds.Ground(lit, is_seen, before or laid)
         if place:
@@ -138,31 +139,12 @@ def _is_the_ground(given, img, ground):
 
 
 def _whose_pixels(given, img, mask, ground):
-    """Whether the thing is laid as `img` shows it, or else with the pixels of its cut-out; whether the cut-out goes alone, for `img` tells nothing of its light; and what to say where that is a guess.
-    Only what is certain counts: the same pixels, and what the tools of cg wrote down of what they changed."""
+    """Whether the thing is laid as `img` shows it, or else with the pixels of its cut-out; whether the cut-out goes alone, for `img` tells nothing of its light; and what to say where that is a guess."""
     is_page = _is_the_ground(given, img, ground)
     if not _has_pixels(mask):
         return True, False, NO_COLORS if is_page else None
-    cut, photo = picture(mask), getattr(mask, '_photo', None)
-    solid, clear = cut[..., 3] == 255, cut[..., 3] == 0
-    def shows(one, thing=cut): return one.shape == cut.shape and solid.any() and np.array_equal(one[solid][:, :3], thing[solid][:, :3])
-    if photo is not None and np.array_equal(photo, img) or shows(img):
-        return False, False, None
-    taken = np.zeros(solid.shape, bool)
-    for was, gone in changes.before(img):
-        taken = taken if gone is None else taken | gone
-        if (taken & solid).any():
-            break
-        if photo is not None and np.array_equal(photo, was) or shows(was):
-            return True, False, None
-    if solid.any() and taken[solid].all() or (img == img[0, 0]).all():
-        return False, True, None
-    if any(shows(img, was) for was, _ in changes.before(cut)):
-        return False, False, None
-    is_around = photo is not None and photo.shape == img.shape and clear.any() and np.array_equal(photo[clear], img[clear])
-    # So it is where only the thing was given a new color by hand, and also where it was painted away by hand.
-    is_from_img = is_around if is_page else photo is not None
-    return is_from_img, is_page and not is_from_img, UNCLEAR.format('img' if is_from_img else 'the cut-out')
+    which, is_sure, tells = whose(img, picture(mask), getattr(mask, '_photo', None), is_page)
+    return which == 'img', not tells, None if is_sure else UNCLEAR.format('img' if which == 'img' else 'the cut-out')
 
 
 def _has_pixels(mask):
@@ -203,7 +185,12 @@ def _is_whole(value):
 def _cut_of(img, mask, size, is_from_img):
     """The thing with its own colors at its rim, and how much it covers."""
     cover = held(mask, size)
-    return (cutout(img, mask=cover) if is_from_img else mask), cover
+    if not is_from_img:
+        return mask, cover
+    cut = cutout(img, mask=cover)
+    # The program never saw this one, so nothing that it gives later came from it.
+    changes.forget_last_cut()
+    return cut, cover
 
 
 def _photo_of(given, img, mask):

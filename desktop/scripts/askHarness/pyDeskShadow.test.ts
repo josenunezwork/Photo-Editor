@@ -302,20 +302,32 @@ say(near=under_rear(240), free=under_rear(900))`);
     expect(near).toBeGreaterThan(free * 0.9);
   });
 
+  it('takes the thing as its photo shows it now, also painted in place, half clear or made smaller', async () => {
+    const said = await facts<Record<string, [number, boolean]>>(`
+def small_of(img): return cv2.resize(np.array(img), None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+def far(img, cut, want): made = cg.shadow(img, cut, ground=page(600, 900), at=(200, 150)); return [int(off(made, cg.lay(want, page(600, 900), at=(200, 150)))[np.asarray(cg.lay(want, page(600, 900) * 0, at=(200, 150)))[..., 3] == 255].max()), made.ok]
+own = bowl.copy(); cut = cg.cutout(own, mask=thing.mask); cv2.circle(own, tuple(int(one) for one in np.add(thing.box[:2], thing.box[2:]) // 2), 30, (10, 200, 10, 255), -1)
+cap = thing.mask * np.where(np.arange(bowl.shape[0])[:, None] < thing.box[1] + 20, 1, 0.7).astype(np.float32); glass = cg.cutout(bowl, mask=cap); tinted = bowl.copy(); tinted[(cap > 0) & (cap < 1), :3] = (30, 60, 160)
+tinted = asked_made(tinted, True, '', 'recolor', bowl); spotted = bowl.copy(); spotted[thing.box[3] - 30:thing.box[3] - 24, 100:106, :3] = 200; spotted = asked_made(spotted, True, '', 'clear', bowl, np.abs(spotted.astype(int) - bowl).max(-1) > 0)
+say(inPlace=far(own, cut, cg.cutout(own, mask=thing.mask)), halfClear=far(tinted, glass, cg.cutout(tinted, mask=cap)), halfClearOk=[off(cg.shadow(tinted, glass, ground=page(600, 900), at=(200, 150)), cg.shadow(cg.cutout(tinted, mask=cap), ground=page(600, 900), at=(200, 150))).max(), True], spotCleared=far(spotted, thing, cg.cutout(spotted, mask=thing.mask)), smaller=far(small_of(bowl), small_of(thing), small_of(thing)))`);
+    for (const [name, [away, ok]] of Object.entries(said)) expect([name, away <= 4, ok]).toEqual([name, true, true]);
+  });
+
   // Last, for it makes so many notes that later cells get no steps. A row is an img, a column a mask: a cut-out, a plain copy of it, one that was recolored, and a bare mask.
   // In each cell: what is laid, and why it is not ok, with img itself as the ground, the same with the thing moved, and with another ground.
   it('decides once whose pixels are laid, and is not ok where nothing tells it', async () => {
     const said = await facts<Record<string, string[]>>(`
 import contextlib, io
+from cg import changes as files
 yy, xx = np.mgrid[0:160, 0:160]; on = (xx - 80) ** 2 + (yy - 80) ** 2 < 1600; full = np.full((160, 160), 255); rng = np.random.default_rng(1)
-photo = np.dstack([rng.integers(225, 240, (160, 160, 3)), full]).astype(np.uint8); photo[on, :3] = np.dstack([180 - yy // 2, 40 + xx // 4, 40 + yy // 4])[on]
+photo = np.dstack([rng.integers(225, 240, (160, 160, 3)), full]).astype(np.uint8); photo[on, :3] = np.dstack([180 - yy // 2, 40 + xx // 4, 40 + yy // 4])[on] + (xx // 9 % 2 * 40)[on][:, None]; files.remember_file(photo)
 cut, core = cg.cutout(photo, mask=on.astype(np.float32)), cv2.erode(on.astype(np.uint8), np.ones((7, 7))) > 0
 def dyed(img, order): img = np.array(img); img[on, :3] = img[on][:, order]; return img
 def dotted(img, tone): img = np.array(img); img[3:9, 3:9, :3] = tone; return img
 blue, spot, plate = asked_made(dyed(photo, [2, 1, 0]), True, '', 'recolor', photo), (xx < 9) & (yy < 9), np.where(on[..., None], photo[1:2], photo)
 imgs = {'its photo': photo, 'recolored': blue, 'recolored, plain array': np.array(blue), 'recolored, then a spot cleared': asked_made(dotted(blue, 230), True, '', 'clear', blue, spot), 'the thing cleared away': asked_made(plate.copy(), True, '', 'clear', photo, on),
-        'recolored, then painted beside it': dotted(blue, 90), 'dyed by hand': dyed(photo, [1, 2, 0]), 'lighter by hand': np.dstack([np.minimum(255, photo[..., :3] * 1.07), full]).astype(np.uint8), 'painted away by hand': np.where(on[..., None], photo[:1], photo),
-        'an even page': np.full((160, 160, 4), (200, 215, 225, 255), np.uint8), 'a sloped page': np.dstack([240 - 80 * xx / 160] * 3 + [full]).astype(np.uint8), 'another photo': photo[::-1, :, [1, 2, 0, 3]].copy()}
+        'recolored, then painted beside it': dotted(blue, 90), 'dyed by hand': dyed(photo, [1, 2, 0]), 'lighter by hand': np.dstack([np.minimum(255, photo[..., :3] * 1.07), full]).astype(np.uint8), 'painted over by hand': np.where(on[..., None], np.array([30, 60, 160, 255], np.uint8), photo), 'painted away by hand': np.where(on[..., None], photo[:1], photo),
+        'an even page': np.full((160, 160, 4), (200, 215, 225, 255), np.uint8), 'a sloped page': np.dstack([240 - 80 * xx / 160] * 3 + [full]).astype(np.uint8), 'another photo': np.roll(photo, (70, 90), (0, 1))}
 masks = [cut, np.array(cut), asked_made(dyed(cut, [0, 2, 1]), True, '', 'recolor', np.asarray(cut)), cut.mask]
 def told(img, mask, ground, at):
     with contextlib.redirect_stdout(io.StringIO()): out = cg.shadow(img, mask, ground=ground, at=at)
@@ -330,13 +342,14 @@ say(**{name: [', '.join(told(img, mask, *to) for to in ((img, None), (img, (45, 
       'recolored, plain array': [img, img, cutGuessed, bare],
       'recolored, then a spot cleared': [img, img, cutGuessed, bare],
       'the thing cleared away': [cut, cut, cut, bareLost],
-      'recolored, then painted beside it': ['cut guessed, cut guessed, img guessed', cutGuessed, cutGuessed, bare],
-      'dyed by hand': ['img guessed, img guessed, img guessed', cutGuessed, cutGuessed, bare],
-      'lighter by hand': ['cut guessed, cut guessed, img guessed', cutGuessed, cutGuessed, bare],
-      'painted away by hand': ['img guessed, img guessed, img guessed', cutGuessed, cutGuessed, bareLost],
+      'recolored, then painted beside it': [img, img, cutGuessed, bare],
+      'dyed by hand': [img, img, cutGuessed, bare],
+      'lighter by hand': [img, img, cutGuessed, bare],
+      'painted over by hand': ['cut guessed, cut guessed, img guessed', 'cut guessed, cut guessed, img guessed', cutGuessed, bare],
+      'painted away by hand': [cut, cut, cut, bareLost],
       'an even page': [cut, cut, cut, bareLost],
-      'a sloped page': ['cut guessed, cut guessed, img guessed', cutGuessed, cutGuessed, bareLost],
-      'another photo': ['cut guessed, cut guessed, img guessed', cutGuessed, cutGuessed, bare],
+      'a sloped page': [cut, cut, cut, bareLost],
+      'another photo': [cut, cut, cut, bareLost],
     });
   });
 });
