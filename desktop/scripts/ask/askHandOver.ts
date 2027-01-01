@@ -1,0 +1,70 @@
+/**
+ * The output folder of `npm run ask -- python`: what it is for, who writes to it now, and how results are laid into it. A wish (askPython.ts) and a
+ * program of one's own (askProgram.ts) both go through here. Nothing of the person's is ever written over or taken away.
+ */
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { freeName, oneLine } from '@/lib/automation/programBox/fileNames';
+
+import { batchLock, whoHolds } from '../../../scripts/catalogue/batchJournal';
+import { HIDDEN, printOf } from './askRecord';
+import { Sentence } from './askWords';
+
+/** `name`: as it lies in the output folder. `as`: as the program called it. */
+export interface Laid { readonly name: string; readonly as?: string; readonly print: string }
+/** What an output folder is for, and what this command laid into it: a file of ours that nobody changed since makes room for the next one. */
+export interface Bound { readonly is: 'creative-gates-program'; readonly version: 1; readonly from: string; readonly laid: readonly Laid[] }
+export interface ToLay { readonly name: string; readonly path: string }
+
+export const recordIn = (out: string): string => join(out, HIDDEN, 'python');
+const boundFile = (out: string): string => join(recordIn(out), 'bound.json'), real = (path: string): string => { try { return realpathSync.native(path); } catch { return path; } };
+export function boundIn(out: string): Bound | null { try { return JSON.parse(readFileSync(boundFile(out), 'utf8')) as Bound; } catch { return null; } }
+export function bindFolder(out: string, from: string, laid: readonly Laid[]): void {
+  mkdirSync(recordIn(out), { recursive: true });
+  writeFileSync(boundFile(out), `${JSON.stringify({ is: 'creative-gates-program', version: 1, from, laid } satisfies Bound, null, 1)}\n`);
+}
+/** Of a folder that is there. Throws where it is not this command's, or is for other photos. `mine`: a file of the person's that may lie there. `isNew`: a new wish, for which other photos do where nothing was made yet. */
+export function boundTo(out: string, from: string, { isNew = false, mine = null }: { readonly isNew?: boolean; readonly mine?: string | null } = {}): Bound | null {
+  const was = boundIn(out);
+  if (was && real(was.from) !== real(from) && !(isNew && !was.laid.length)) throw new Sentence(`${out} is for ${was.from}. ${isNew ? 'Name' : 'Leave --in out to go on with that, or name'} a new folder after --out.`);
+  const isOther = (name: string): boolean => name !== '.DS_Store' && join(out, name) !== mine && (name !== HIDDEN || existsSync(join(out, HIDDEN, 'asked.json')));
+  if (!was && readdirSync(out).some(isOther)) throw new Sentence(`There are files in ${out} already that this command did not make, and none of them was changed. Name a new folder after --out.`);
+  return was;
+}
+
+const busy = (out: string): Sentence => new Sentence(`Another run is writing to ${out} right now. Wait for it, or name another folder after --out.`);
+export async function refuseBusy(out: string): Promise<void> { if ((await whoHolds(join(out, HIDDEN))).length) throw busy(out); }
+/** One run at a time. The lock of a process that is gone counts for nothing, also where its number has gone to another one since. */
+export async function lockOut(out: string): Promise<() => Promise<void>> {
+  await refuseBusy(out);
+  mkdirSync(join(out, HIDDEN), { recursive: true });
+  return batchLock(join(out, HIDDEN)).catch(async (error: unknown) => { await refuseBusy(out); throw error; });
+}
+
+/** A new wish begins with a record of its own; that of the last one moves beside it. What was laid out stays and is still known. */
+export function beginRecord(out: string, from: string, laid: readonly Laid[]): string {
+  const folder = recordIn(out);
+  if (existsSync(folder)) { let n = 1; while (existsSync(`${folder}-${n.toString()}`)) n += 1; renameSync(folder, `${folder}-${n.toString()}`); }
+  bindFolder(out, from, laid);
+  return folder;
+}
+
+const isTaken = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined, isFolder = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+/** Where the last run that made something counts: what an earlier one laid there goes, and is still in the record. All else stays as it is, and a name that is taken gets a number. */
+export function layOut(out: string, wanted: readonly ToLay[], laid: readonly Laid[]): readonly Laid[] {
+  const isThere = ({ name, print }: Laid): boolean => existsSync(join(out, name)) && printOf(join(out, name)) === print;
+  if (laid.length === wanted.length && laid.every((one, n) => one.as === wanted[n]!.name && isThere(one) && printOf(wanted[n]!.path) === one.print)) return laid;
+  for (const one of laid) if (isThere(one)) rmSync(join(out, one.name));
+  return wanted.map(({ name: as, path }) => {
+    const parts = as.split('/').map((part) => oneLine(part).trim() || 'file'), file = parts.pop()!;
+    // A file of the person's can have the name of a folder that the program made.
+    const folder = parts.reduce((under, part) => join(under, freeName(part, (name) => isTaken(join(out, under, name)) && !isFolder(join(out, under, name)))), '');
+    mkdirSync(join(out, folder), { recursive: true });
+    for (;;) {
+      const name = join(folder, freeName(file, (one) => isTaken(join(out, folder, one))));
+      // Somebody may take the name in between.
+      try { copyFileSync(path, join(out, name), constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE); return { name, as, print: printOf(join(out, name)) }; } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+    }
+  });
+}
