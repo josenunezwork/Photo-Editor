@@ -233,6 +233,14 @@ describe('what other commands report', () => {
     expect(started).toEqual(expect.arrayContaining(['run -s docs:check', 'run -s comments:check', 'run -s edges:check', 'scripts/test-heavy.mjs --list --changed main']));
   });
 
+  it('stops on a pattern for git grep that a Mac reads as nothing, and not on the same escape in JavaScript', async () => {
+    const root = repository();
+    const search = (pattern: string) => `execFileSync('git', ['grep', '-l', '-E', ${pattern}, '--', 'src']).split('\\n').filter(line => /\u005cbmodels/.test(line));\n`;
+    put(root, { 'src/blind.test.ts': search('String.raw`models[.]segment\u005cb`'), 'scripts/blind.mjs': search("'\u005c\u005cw+[.]segment'"), 'src/sees.test.ts': search("'models[.]segment([^[:alnum:]_]|$)'") });
+    expect((await changedText(root, ['src/blind.test.ts', 'scripts/blind.mjs', 'src/sees.test.ts'])).stops)
+      .toEqual([expect.stringMatching(/^src\/blind\.test\.ts: hands git grep/), expect.stringMatching(/^scripts\/blind\.mjs: hands git grep/)]);
+  });
+
   it('hints at a file a test opens and never closes', async () => {
     const root = repository();
     const opens = "import { open } from 'node:fs/promises';\nconst file = await open('x');\n";

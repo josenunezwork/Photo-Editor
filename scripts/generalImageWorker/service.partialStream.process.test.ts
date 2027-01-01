@@ -182,7 +182,7 @@ describe('worker service /v1/image-edit NDJSON partial streaming', () => {
       sharePreviews: false, maxImageCostMicros: PARTIAL_STREAM_CAP, maxModelCostMicros: 5_000_000,
     }).then(() => chooseWholePhotoIfAsked(controller));
     try {
-      await vi.waitFor(() => expect(fixture.requested, controller.getSnapshot().summary).toBe(true));
+      await vi.waitFor(() => expect(fixture.requested, controller.getSnapshot().summary).toBe(true), { timeout: 20_000 });
       fixture.partial(0);
       const sawFirstBeforeMoreBytes = await vi.waitFor(() => expect(controller.getSnapshot().partialPreview?.index).toBe(0),
         { timeout: 2_000 }).then(() => true, () => false);

@@ -1055,7 +1055,7 @@ describe('section sources', () => {
 
   it('the accounts section handles exactly the accounts channels and owns accounts.changed', () => {
     const section = createAccountsSection({ emit: () => undefined, userDataPath: '/data', isSmoke: false } as never, {
-      accounts: { list: () => Promise.resolve({ clis: [] }), signIn: () => Promise.resolve(), stop: () => Promise.resolve() },
+      accounts: { list: () => Promise.resolve({ clis: [] }), one: id => Promise.resolve({ id, installed: false, signedIn: 'unknown' }), signIn: () => Promise.resolve(), stop: () => Promise.resolve() },
       onAppFocus: () => () => undefined,
       now: () => 0,
     });
