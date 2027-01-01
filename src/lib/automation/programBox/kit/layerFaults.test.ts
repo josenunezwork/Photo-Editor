@@ -61,6 +61,11 @@ const word = (text: string, color: string): PsdLayer => {
   for (let y = 0; y < 8; y += 1) own.set(picture.data.subarray(((7 + y) * picture.width + 12) * 4, ((7 + y) * picture.width + 12 + text.length * 6) * 4), y * text.length * 24);
   return { name: 'Word', id: 5, left: 2, top: 4, imageData: { width: text.length * 6, height: 8, data: own }, text: { text, transform: [1, 0, 0, 1, 2, 12], style: { font: { name: 'Block' }, fontSize: 12, fillColor: { r: 0, g: 0, b: 0 } } } };
 };
+it('breaks the words of a text box at its width, which a PSD gives as left, top, right, bottom', async () => {
+  const sale = word('SALE', '#000000'), boxed = { ...sale, text: { ...sale.text!, transform: [1, 0, 0, 1, 2, 2], shapeType: 'box' as const, boxBounds: [0, 0, 60, 16] } };
+  const one = (await opened([boxed], { letters: blocks })).doc.one('Word').setText('ONE TWO');
+  expect([one.whyOld, one.height]).toEqual([null, 8]);
+});
 it('goes on after words that could not be drawn, and is right again when the old ones come back', async () => {
   const { doc } = await opened([word('SALE', '#000000')], { letters: blocks }), one = doc.one('Word');
   expect(one.setText('NOW?').whyOld).not.toBeNull();

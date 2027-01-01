@@ -1,8 +1,10 @@
 /** What a set and a layered file do on a Mac that is so full that work takes minutes, a finder does not answer, and the closed box is ended. */
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
@@ -60,6 +62,22 @@ describe('on a Mac that is full', () => {
   it('says what to run where the packages of the box are missing, before anything is opened', () => {
     const folder = mkdtempSync(join(tmpdir(), 'no-box-'));
     try { expect(lacksBox(folder)).toContain('npm --prefix desktop ci'); } finally { rmSync(folder, { recursive: true, force: true }); }
+  });
+
+  it('gets the program of Electron with the command that it names, for Electron fetches nothing by itself', () => {
+    const { scripts } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { scripts: Record<string, string> };
+    expect(scripts.postinstall).toBe('node scripts/fetchElectron.mjs');
+    const folder = mkdtempSync(join(tmpdir(), 'fetch-')), electron = join(folder, 'node_modules', 'electron'), install = join(electron, 'install.js');
+    const step = (skip: string): number | null => spawnSync(process.execPath, [fileURLToPath(new URL('../fetchElectron.mjs', import.meta.url)), install], { env: { ...process.env, ELECTRON_SKIP_BINARY_DOWNLOAD: skip } }).status;
+    try {
+      mkdirSync(join(electron, 'dist'), { recursive: true });
+      writeFileSync(join(electron, 'package.json'), '{"name":"electron"}');
+      writeFileSync(install, "require('fs').writeFileSync(__dirname + '/path.txt', 'here')");
+      expect([step('1'), lacksBox(folder)]).toEqual([0, expect.any(String)]);
+      expect([step(''), lacksBox(folder)]).toEqual([0, null]);
+      writeFileSync(install, 'process.exit(1)');
+      expect(step('')).toBe(1);
+    } finally { rmSync(folder, { recursive: true, force: true }); }
   });
 
   it('lets a test of the box be skipped only outside the gate, and off a Mac', () => {

@@ -2,7 +2,7 @@
 import numpy as np
 from PIL import ImageColor
 
-from . import link
+from . import changes, link
 from .pictures import mask, said_shape
 from .told import WrongCall
 
@@ -76,10 +76,12 @@ class Made(np.ndarray):
     by = None
 
 
-def made(img, ok, why, name):
-    """What `why` says is printed, too, for the program may not ask."""
+def made(img, ok, why, name, of=None, gone=None):
+    """What `why` says is printed, too, for the program may not ask. `of`: the picture that this is with its things where they were; `gone`: a mask of what was taken out of it."""
     out = img.view(Made)
     out.ok, out.why, out.by = ok, why, name
+    if of is not None:
+        changes.remember(img, of, gone)
     if why:
         print(f'cg.{name}: {why}')
     return out

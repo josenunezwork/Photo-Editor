@@ -20,7 +20,7 @@ export interface KeyQuestion {
 export type KeyAnswer = { readonly is: 'answer'; readonly text: string; readonly usd: number } | { readonly is: 'none'; readonly why: KeyTrouble; readonly usd: number };
 
 export const KEYS_AT_ONCE = 12;
-const API = 'https://api.anthropic.com', MOST_OUT = 12_000, LEAST_OUT = 1000, TRIES = 4, WAIT_MS = 2000, MOST_WAIT_MS = 30_000, MOST_LETTERS = 4 * 1024 * 1024;
+const API = 'https://api.anthropic.com', MOST_OUT = 12_000, LEAST_OUT = 1000, TRIES = 4, WAIT_MS = 2000, MOST_WAIT_MS = 30_000, MOST_LETTERS = 4 * 1024 * 1024, ENOUGH_WORDS = 1000;
 
 /** Another address only for tests, and only on this computer: a key is sent to nobody else. */
 export function apiAddress(env: Readonly<Record<string, string | undefined>>): string {
@@ -36,11 +36,16 @@ export class WishPurse {
   private gone = 0;
   private held = 0;
   private open = 0;
+  private denser = 1;
   private readonly waiting = new Set<() => void>();
   constructor(readonly mostUsd: number) { if (!(mostUsd > 0)) throw new Error('A limit is needed.'); }
   get spentUsd(): number { return this.gone; }
   get leftUsd(): number { return this.mostUsd - this.gone - this.held; }
   get isHeld(): boolean { return this.open > 0; }
+  /** What words that were reckoned at so many tokens may have at most: as many more as in the densest answer of this wish so far. */
+  most(words: number): number { return Math.ceil(words * this.denser); }
+  /** Claude counted `real` tokens for them. In a short question the few that every message has beside its words would weigh too much. */
+  heard(words: number, real: number): void { if (words >= ENOUGH_WORDS) this.denser = Math.max(this.denser, real / words); }
   /** Until a question under way has said what it really cost. */
   changed(signal: AbortSignal): Promise<void> {
     return new Promise((done, fail) => {
@@ -107,15 +112,16 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
   if (!isKeyModel(model)) return none('failed');
   if (!isSendableKey(key)) return none('key-refused');
   const late = AbortSignal.timeout(timeoutMs), stop = AbortSignal.any([signal, late]), ended = (usd = 0): KeyAnswer => none(signal.aborted ? 'cancelled' : 'timeout', usd);
-  const inTokens = mostTokensIn(system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), content.flatMap((one) => (one.type === 'image' ? [tokensOf(one.source.data)] : []))), sent = { fresh: 0, read: 0, written: inTokens }, inUsd = usdFor(model, { ...sent, out: 0 });
-  const room = (): number => Math.min(MOST_OUT, Math.floor((purse.leftUsd - inUsd) * 1e6 / pricesFor(model, inTokens).out));
+  const words = mostTokensIn(system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), []), pictures = mostTokensIn('', content.flatMap((one) => (one.type === 'image' ? [tokensOf(one.source.data)] : [])));
+  const sent = (out: number): KeyTokens => ({ fresh: 0, read: 0, written: purse.most(words) + pictures, out });
+  const room = (): number => Math.min(MOST_OUT, Math.floor((purse.leftUsd - usdFor(model, sent(0))) * 1e6 / pricesFor(model, sent(0).written).out));
   /** One question, once. With `waitMs` it was sent back for nothing, and may go again after that. */
   const once = async (tries: number): Promise<KeyAnswer & { readonly waitMs?: number }> => {
     let out = room();
     // What others have set aside mostly comes back: it is waited for before this one is cut short or refused.
     while (out < MOST_OUT && purse.isHeld) { try { await purse.changed(stop); } catch { return ended(); } out = room(); }
     if (out < LEAST_OUT) return none('limit');
-    const most = usdFor(model, { ...sent, out }), settle = purse.hold(most), sentAt = lanes.pace, waitMs = WAIT_MS * 2 ** (tries - 1);
+    const most = usdFor(model, sent(out)), settle = purse.hold(most), sentAt = lanes.pace, waitMs = WAIT_MS * 2 ** (tries - 1);
     /** Until the other side has said what it counted, anything that left may have cost all of it. */
     let real = most;
     try {
@@ -132,7 +138,8 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
       if (response.ok) {
         const said = await heard(response, model, stop, key, onPiece);
         if (said.usd !== null) real = said.usd;
-        if (said.text === null) return stop.aborted ? ended(real) : none(said.isCut ? 'too-long' : said.isBusy ? 'busy' : 'failed', real);
+        if (said.read !== null) purse.heard(words, said.read - pictures);
+        if (said.text === null) return stop.aborted ? ended(real) : none(said.isCut ? (out < MOST_OUT ? 'limit' : 'too-long') : said.isBusy ? 'busy' : 'failed', real);
         lanes.answered();
         return { is: 'answer', text: said.text, usd: real };
       }
@@ -176,8 +183,9 @@ async function whyNot(response: Response): Promise<KeyTrouble> {
   return status === 429 || status >= 500 ? 'busy' : 'failed';
 }
 
+const inOf = ({ fresh, read, written }: KeyTokens): number => fresh + read + written;
 interface Usage { readonly input_tokens?: unknown; readonly output_tokens?: unknown; readonly cache_read_input_tokens?: unknown; readonly cache_creation_input_tokens?: unknown }
-async function heard(response: Response, model: KeyModel, signal: AbortSignal, key: string, onPiece?: (text: string) => void): Promise<{ readonly text: string | null; readonly usd: number | null; readonly isCut: boolean; readonly isBusy: boolean }> {
+async function heard(response: Response, model: KeyModel, signal: AbortSignal, key: string, onPiece?: (text: string) => void): Promise<{ readonly text: string | null; readonly usd: number | null; /** Tokens of the question. */ readonly read: number | null; readonly isCut: boolean; readonly isBusy: boolean }> {
   const count = (value: unknown, before: number): number => (typeof value === 'number' && value >= 0 ? value : before), decoder = new TextDecoder();
   let tokens: KeyTokens | null = null, text = '', rest = '', stopped: string | null = null, isWhole = false, isCounted = false, isBusy = false, told = 0;
   /** The other side has the key; should it write it back, no letter of it goes on. */
@@ -210,5 +218,5 @@ async function heard(response: Response, model: KeyModel, signal: AbortSignal, k
   } catch { /* It broke off: what was counted so far is not all of it. */ }
   const isGood = isWhole && (stopped === 'end_turn' || stopped === 'stop_sequence') && text.trim() !== '' && !text.includes(key);
   if (isGood) tell(text.length);
-  return { text: isGood ? text : null, usd: isWhole && isCounted && tokens ? usdFor(model, tokens) : null, isCut: stopped === 'max_tokens', isBusy };
+  return { text: isGood ? text : null, usd: isWhole && isCounted && tokens ? usdFor(model, tokens) : null, read: isCounted && tokens ? inOf(tokens) : null, isCut: stopped === 'max_tokens', isBusy };
 }

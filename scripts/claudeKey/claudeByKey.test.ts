@@ -75,6 +75,11 @@ it('never passes the limit of a wish with questions side by side, even when each
   expect(purse.leftUsd).toBeCloseTo(0.5 - purse.spentUsd, 9);
 });
 
+it('an answer that is cut because little was left of the amount says so', async () => {
+  const cut = (): Response => stream(START, says('Hel'), ends(undefined, 'max_tokens'), STOP);
+  expect([await ask(over(cut), { purse: new WishPurse(0.1) }), await ask(over(cut))]).toMatchObject([{ why: 'limit', usd: GOOD_USD }, { why: 'too-long' }]);
+});
+
 it('sets the higher price aside for a question to Haiku that is long', async () => {
   // Every letter one token: past 100,000 of them the whole question costs five times as much.
   const text = '红'.repeat(120_000), purse = new WishPurse(0.2);
@@ -223,4 +228,23 @@ it('a wish stays under its amount though Claude counts 1.27 times the tokens tha
   const deps = over((init) => stream({ type: 'message_start', message: { usage: { input_tokens: 0, cache_creation_input_tokens: Math.ceil(1.27 * said.length / 3), output_tokens: 1 } } }, says('Yes.'), ends({ output_tokens: asked(init).max_tokens }), STOP));
   while (!whys.includes('limit')) { const one = await ask(deps, { purse, given: { model: SONNET, system: '', content: [{ type: 'text', text: said }] } }); whys.push(one.is === 'answer' ? 'answer' : one.why); }
   expect([whys.length > 3, purse.spentUsd > 0.8, purse.spentUsd <= 1]).toEqual([true, true, true]);
+});
+
+it.each<[string, string, number, number]>([
+  ['numbers and signs with a token each', '[12,7,255,3],[0,', 1, 2],
+  ['a rare script with three tokens a letter', 'ཀཁགང', 3, 2],
+  // Nothing in the text says it beforehand: the answers of the wish do.
+  ['letters without words, as in a long key, with a token each', 'qXvZkJwQ', 1, 2],
+])('a wish stays under its amount with %s', async (_name, said, each, least) => {
+  const purse = new WishPurse(1), text = said.repeat(Math.ceil(16_000 / said.length / each)), whys: string[] = [];
+  const deps = over((init) => stream({ type: 'message_start', message: { usage: { input_tokens: 0, cache_creation_input_tokens: text.length * each, output_tokens: 1 } } }, says('Yes.'), ends({ output_tokens: asked(init).max_tokens }), STOP));
+  while (!whys.includes('limit')) { const one = await ask(deps, { purse, given: { model: SONNET, system: '', content: [{ type: 'text', text }] } }); whys.push(one.is === 'answer' ? 'answer' : one.why); }
+  expect([whys.length > least, purse.spentUsd > 0.8, purse.spentUsd <= 1]).toEqual([true, true, true]);
+});
+
+it('a picture and a short question say nothing about how dense words are', async () => {
+  const purse = new WishPurse(1), counts = [3050, 24_000], content = (text: string) => [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AA==' } }, { type: 'text', text }] as const;
+  const deps = over(() => stream({ type: 'message_start', message: { usage: { input_tokens: counts.shift(), output_tokens: 1 } } }, says('Yes.'), ends(), STOP));
+  for (const text of ['A wish.', 'x'.repeat(45_000)]) await ask(deps, { purse, given: { model: SONNET, system: '', content: content(text) } });
+  expect(purse.most(1000)).toBe(1000);
 });

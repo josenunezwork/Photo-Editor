@@ -3,7 +3,6 @@
  * key and the money. A question to Claude ends with the page's connection. A picture question goes on without the page:
  * `chainPaint.ts` keeps its reply on disk, and the page comes back for it under its key.
  */
-import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { lstat, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir, totalmem } from 'node:os';
@@ -40,6 +39,7 @@ import { DEFAULT_IMAGE_FAILURE_MESSAGE, ImageServiceFailure, imageFailureForStat
 import type { GeneralImageLauncherBackendConfiguration } from './launcherBackend';
 import { attachAdapterSettlementEvidence, type AdapterSettlementEvidence, type PaidImageCallOutcome, type PaidImageCallRunner } from './paidImageCall';
 import { CLAUDE_ALONE } from '../../desktop/src/claudeAlone';
+import { spawnTied } from '../../desktop/src/spawnTied';
 
 /** What this engine was started with. `google`: the one door to Google, or why there is none. */
 export interface ChainMeans {
@@ -147,7 +147,7 @@ async function commandSays(command: VerifiedClaudeExecutable, args: readonly str
       // Only listed variables: no key of the engine reaches the command.
       const env = { ...codexCliEnvironment(process.env, command.requestedPath), CLAUDE_CODE_MAX_RETRIES: '2', CLAUDE_CODE_MAX_OUTPUT_TOKENS: '16000', DISABLE_AUTOUPDATER: '1', ...CLAUDE_ALONE, ...(isKept ? KEPT_WHOLE : { DISABLE_PROMPT_CACHING: '1' }) };
       if (process.env.CLAUDE_CONFIG_DIR) Object.assign(env, { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR });
-      const child = spawn(command.path, args, { cwd: desk, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'] }), pieces: Buffer[] = [];
+      const child = spawnTied(command.path, args, { cwd: desk, env, stdio: ['pipe', 'pipe', 'ignore'] }), pieces: Buffer[] = [];
       let size = 0, late: ReturnType<typeof setTimeout> | undefined;
       const stop = (): void => { endGroup(child.pid, 'SIGTERM'); late ??= setTimeout(() => { endGroup(child.pid, 'SIGKILL'); }, 2000); };
       const over = (): void => { clearTimeout(late); signal.removeEventListener('abort', stop); };

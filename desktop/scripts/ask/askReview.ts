@@ -19,10 +19,12 @@ import { photosIn } from './askFiles';
 import { countsOf, countsText, type Counts, type Hands, type PhotoRow } from './askHands';
 import { HIDDEN, openRecord, readRun, type AskRecord } from './askRecord';
 import { serveReview, type Item, type PictureFile, type Review } from './askReviewServer';
+import { unreadable } from './askRun';
 import { Sentence, type Asked } from './askWords';
 
 const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, KINDS: Readonly<Record<string, string>> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
-const load = (path: string): Pixels | null => { try { const { data, height, width } = loadHandImage(path).photo; return { width, height, data: data as Uint8ClampedArray<ArrayBuffer> }; } catch { return null; } };
+/** `onWhy` hears why it cannot be read. */
+const load = (path: string, onWhy?: (error: unknown) => void): Pixels | null => { try { const { data, height, width } = loadHandImage(path).photo; return { width, height, data: data as Uint8ClampedArray<ArrayBuffer> }; } catch (error) { onWhy?.(error); return null; } };
 /** Kept by the cutter in the hidden folder of the run, under the print of the photo (askHarness/setCuts.ts). */
 async function coverIn(out: string, photo: Pixels): Promise<Uint8Array | null> {
   const path = join(out, HIDDEN, 'cuts', `${await printOf(photo)}.mask`);
@@ -55,7 +57,7 @@ function rimOf(cover: Uint8Array, { height, width }: Size): { readonly x: number
 
 /** The photos that have a picture to look at: first those to look at, then the good ones, then what a person has answered already. */
 export function reviewOf(record: AskRecord): Review {
-  const turn = ({ state, was }: PhotoRow): number => (was ? 2 : state === 'check' ? 0 : 1), rows = record.rows().filter(({ files }) => files.some((file) => PICTURE.test(file))).sort((a, b) => turn(a) - turn(b)), items = new Map<number, Promise<Item | null>>();
+  const turn = ({ state, was }: PhotoRow): number => (was ? 2 : state === 'check' ? 0 : 1), rows = record.rows().filter(({ files }) => files.some((file) => PICTURE.test(file))).sort((a, b) => turn(a) - turn(b)), items = new Map<number, Promise<Item | null>>(), unread = new Map<string, string>();
   const picturesOf = ({ files }: PhotoRow): string[] => files.filter((file) => PICTURE.test(file)), realOut = realpathSync.native(record.out), realFrom = realpathSync.native(record.from);
   /** Only what the record names, and only while it lies in its folder: a link that leads out of it is not followed. */
   const within = (folder: string, name: string | undefined): string | null => { if (name === undefined) return null; try { const path = realpathSync.native(join(folder, name)); return inside(folder, path) && PICTURE.test(path) ? path : null; } catch { return null; } };
@@ -63,14 +65,15 @@ export function reviewOf(record: AskRecord): Review {
   const fileAt = (path: string | null): PictureFile | null => {
     if (path === null) return null;
     const type = KINDS[path.slice(path.lastIndexOf('.') + 1).toLowerCase()];
-    if (type) return { bytes: new Uint8Array(readFileSync(path)), type };
+    if (type) try { return { bytes: new Uint8Array(readFileSync(path)), type }; } catch { return null; }
     // No page shows a TIFF.
     const pixels = load(path);
     return pixels && { type: 'image/png', bytes: encodeRgba8PngFastBytes({ width: pixels.width, height: pixels.height, data: new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength) }) };
   };
   const looked = async (n: number): Promise<Item | null> => {
-    const row = rows[n]!, path = photoPath(n), photo = path === null ? null : load(path), results = picturesOf(row).map((name, k) => ({ name, made: load(resultPath(n, k) ?? '') }));
-    if (!photo) return null;
+    const row = rows[n]!, opened = (path: string | null, name: string): Pixels | null => { const heard = (error: unknown): void => { unread.set(row.name, unreadable(name, error)); }; if (path === null) heard(new Error('It is not there any more.')); return path === null ? null : load(path, heard); };
+    const results = picturesOf(row).map((name, k) => ({ name, made: opened(resultPath(n, k), `What was made of it, ${name},`) })), photo = opened(photoPath(n), `The photo ${row.of ?? row.name}`);
+    if (!photo || !results[0]?.made) return null;
     const [first] = results, isSame = first?.made?.width === photo.width && first.made.height === photo.height, isCard = row.is === 'card';
     const kept = isCard ? null : await coverIn(realOut, photo), clear = !isCard && isSame ? alphaOf(first!.made!) : null, cover = clear?.some((one) => one < 200) ? clear : kept;
     return {
@@ -82,6 +85,7 @@ export function reviewOf(record: AskRecord): Review {
   /** One is written after the other, however fast the keys come. */
   let isWritten: Promise<unknown> = Promise.resolve();
   return {
+    unread,
     title: record.asked.what,
     list: () => rows.map((row) => ({ name: row.name, state: row.state, why: row.why, isAnswered: row.was !== undefined, results: picturesOf(row).length })),
     item: (n) => { if (!rows[n]) return Promise.resolve(null); const had = items.get(n) ?? looked(n); items.set(n, had); return had; },
@@ -112,7 +116,8 @@ export async function askReview({ out: to }: Extract<Asked, { is: 'review' }>, {
       told.row({ is: 'page', address, pictures: all.length });
       openPage(address);
     });
-    const rows = record.rows(), counts = countsOf(rows), said = rows.filter(({ was }) => was), yes = said.filter(({ state }) => state === 'accepted').length, open = review.list().filter(({ isAnswered }) => !isAnswered).length;
+    const { unread } = review, rows = record.rows(), counts = countsOf(rows.map((row) => (unread.has(row.name) && row.state === 'good' ? { ...row, state: 'check' } : row))), said = rows.filter(({ was }) => was), yes = said.filter(({ state }) => state === 'accepted').length, open = review.list().filter(({ isAnswered }) => !isAnswered).length;
+    for (const [name, why] of unread) { told.say(`${name} could not be looked at. ${why}`); told.row({ is: 'unread', name, why }); }
     told.say(`A person said yes to ${yes.toString()} and no to ${(said.length - yes).toString()}; ${open ? `${open.toString()} ${open === 1 ? 'has' : 'have'} no answer yet` : 'all have an answer'}. ${countsText(counts)}.`);
     told.row({ is: 'sum', word: 'review', ...counts, yes, no: said.length - yes, open, out: shellQuote(to) });
     return counts;

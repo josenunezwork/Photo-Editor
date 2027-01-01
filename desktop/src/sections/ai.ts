@@ -7,13 +7,13 @@
 // - `ai.list` answers the catalogue (aiCliCatalog.ts) with each CLI's status (`needs-check` for codex); paths never
 //   cross IPC. Listing never runs codex in the person's own codex home (that probe uses their sign-in); each codex
 //   `ai.run` does, immediately before the run.
-// - `ai.run` starts only a runner the catalogue found, with `spawn(path, args, { shell: false })` and a fixed
-//   argument array per runner. The prompt goes on stdin, never argv. The environment is an allowlist: no provider
+// - `ai.run` starts only a runner the catalogue found, by its path and a fixed argument array per runner that no
+//   shell takes apart (spawnTied.ts). The prompt goes on stdin, never argv. The environment is an allowlist: no provider
 //   key variable is inherited, so a CLI uses its own login rather than an API key the app happens to have.
 // - Images are written as 0600 files inside a private `mkdtemp` folder (the run's working directory) and the folder
 //   is removed on every outcome.
 // - The child runs in its own process group. The timeout (`timeoutMs`) and `ai.cancel` send SIGTERM to that group,
-//   then SIGKILL after a grace. Nothing else is ever signalled.
+//   then SIGKILL after a grace, and so does the end of this app, however it comes. Nothing else is ever signalled.
 // - stdout is capped; stderr is drained and dropped. Every failure is a coded `DesktopSectionError`: no stderr, path,
 //   prompt or reply text crosses IPC or reaches a log.
 // - A run that asks for `pieces` also sends the answer's text as it arrives (`ai.wrote`), to the app's own page only.
@@ -21,7 +21,7 @@
 // - Which renderer code may call `ai.run` (a person's Ask turn only, under its own consent grant) is pinned in
 //   src/lib/automation/provider/desktopCliProviderTurn.ts.
 
-import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -34,6 +34,7 @@ import { CLAUDE_ALONE } from '../claudeAlone';
 import { canRunCli, codexRunOverrides, codexToolsCleared, detectAiCatalog, nodeCatalogDeps, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 import { imageExtension } from '../pictureKind';
+import { spawnTied } from '../spawnTied';
 import { sweepStaleTempFolders } from '../staleTempFolders';
 
 export const MAX_IN_FLIGHT = 2;
@@ -63,6 +64,12 @@ export interface AiDeps {
   /** Signals a whole process group; never throws. */
   readonly killGroup: (pid: number, signal: NodeJS.Signals) => void;
   readonly now: () => number;
+  /** What claude reads: the words and the pictures of a question. */
+  readonly claudeInput: (prompt: string, images: readonly Uint8Array[]) => string;
+  /** Between SIGTERM and SIGKILL. */
+  readonly graceMs: number;
+  /** The very last step before a command starts, when its list, files and words are ready. Where it throws, nothing starts. */
+  readonly mayStart?: (runId: string) => Promise<void>;
 }
 
 export function nodeDeps(): AiDeps {
@@ -72,7 +79,7 @@ export function nodeDeps(): AiDeps {
     codexCleared: (entry, model) => codexToolsCleared(nodeCatalogDeps(), entry.path, entry.version ?? '', model),
     spawn: (file, args, options) => {
       if (!canRunCli(file)) throw new DesktopSectionError('failed');
-      return spawn(file, [...args], options);
+      return spawnTied(file, args, { ...options, stdio: ['pipe', 'pipe', 'pipe'] });
     },
     env: file => scrubbedEnvironment(process.env, file),
     codexHome: () => nodePath.join(homedir(), '.codex'),
@@ -80,6 +87,8 @@ export function nodeDeps(): AiDeps {
     removeDir: path => nodeFs.rm(path, { recursive: true, force: true }),
     killGroup: (pid, signal) => { try { process.kill(-pid, signal); } catch { /* The group is already gone. */ } },
     now: () => Date.now(),
+    claudeInput,
+    graceMs: KILL_GRACE_MS,
   };
 }
 
@@ -234,15 +243,15 @@ export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 
   }
 }
 
-/** claude's stream-json user message: the prompt and the images as base64 content blocks. */
-export function claudeInput(prompt: string, images: readonly Uint8Array[]): string {
-  const media = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as const;
-  const content: unknown[] = images.map(bytes => ({
-    type: 'image', source: { type: 'base64', media_type: media[imageExtension(bytes)!], data: Buffer.from(bytes).toString('base64') },
-  }));
-  content.push({ type: 'text', text: prompt });
-  return `${JSON.stringify({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content } })}\n`;
-}
+const CLAUDE_MEDIA = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as const;
+/** A picture as a base64 content block. */
+export const claudePicture = (bytes: Uint8Array) => ({
+  type: 'image', source: { type: 'base64', media_type: CLAUDE_MEDIA[imageExtension(bytes)!], data: Buffer.from(bytes).toString('base64') },
+} as const);
+/** claude's stream-json user message. */
+export const claudeMessage = (content: readonly unknown[]): string => `${JSON.stringify({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content } })}\n`;
+/** The images, and then the prompt. */
+export const claudeInput = (prompt: string, images: readonly Uint8Array[]): string => claudeMessage([...images.map(claudePicture), { type: 'text', text: prompt }]);
 
 // --- The section ------------------------------------------------------------------------------------
 
@@ -292,7 +301,8 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
         names.push(name);
       }
       const plan = planRun(entry, request, names), alone = entry.kind === 'claude' ? CLAUDE_ALONE : entry.kind === 'codex' ? await codexAlone(folder, deps.codexHome()).catch((error: unknown) => { throw error instanceof DesktopSectionError ? error : new DesktopSectionError('failed'); }) : {};
-      const stdin = entry.kind === 'claude' ? claudeInput(request.prompt, images) : plan.stdin;
+      const stdin = entry.kind === 'claude' ? deps.claudeInput(request.prompt, images) : plan.stdin;
+      await deps.mayStart?.(request.runId);
       if (stopReason !== null) throw new DesktopSectionError('cancelled');
 
       const outcome = await new Promise<{ stdout: string; code: number | null }>((resolve, reject) => {
@@ -312,7 +322,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
         const terminate = () => {
           if (exited || child.pid === undefined) return;
           deps.killGroup(child.pid, 'SIGTERM');
-          killTimer ??= setTimeout(() => { if (child.pid !== undefined) deps.killGroup(child.pid, 'SIGKILL'); }, KILL_GRACE_MS);
+          killTimer ??= setTimeout(() => { if (child.pid !== undefined) deps.killGroup(child.pid, 'SIGKILL'); }, deps.graceMs);
         };
         stopChild = terminate;
         const deadline = setTimeout(() => { stopReason ??= 'timeout'; terminate(); }, request.timeoutMs);

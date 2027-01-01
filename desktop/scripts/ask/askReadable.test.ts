@@ -1,6 +1,6 @@
 /** iPhone photos, Excel lists and SVG drawings on their way into the desk: made here, read by the app, and opened by the real Python in its lock. */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { strToU8, zipSync } from 'fflate';
@@ -40,6 +40,14 @@ one.save('${at('lying.jpg')}', quality=100, subsampling=0, exif=notes, icc_profi
     writeFileSync(at('words.txt'), 'as it is');
   });
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
+
+  it('leaves out a file that this Mac does not let it open, with why, and takes the others', async () => {
+    const shut = ['shut.jpg', 'shut.csv'].map(at);
+    for (const path of shut) { writeFileSync(path, 'x'); chmodSync(path, 0); }
+    const { files, said } = await readableFiles([...shut, at('words.txt')], at('kept'), signal);
+    expect(files.map(({ path }) => path)).toEqual([null, null, at('words.txt')]);
+    expect(said).toEqual(['shut.jpg', 'shut.csv'].map((name) => expect.stringContaining(`${name} was left out: this Mac does not let`) as string));
+  });
 
   it('open in the lock: the photo upright and in sRGB without its notes, the list as a table, the drawing at the asked size', async () => {
     const names = ['IMG_1.HEIC', 'IMG_2.jpg', 'logo.svg', 'prices.xlsx', 'words.txt', 'lying.jpg'], { files, said } = await readableFiles(names.map(at), at('kept'), signal), paths = files.map(({ path }) => path!);

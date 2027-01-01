@@ -176,7 +176,7 @@ def rest(before, after, mask, kept=None):
         height, width = before.shape[:2]
         room = math.ceil(max(box[2] - box[0], box[3] - box[1]) * 0.55) + 12 + look.by
         l, t, r, b = max(0, box[0] - room), max(0, box[1] - room), min(width, box[2] + room), min(height, box[3] + room)
-        for one in patches_in(before[t:b, l:r].copy(), after[t:b, l:r].copy()):
+        for one in patches_in(before[t:b, l:r], after[t:b, l:r]):
             if one.share is not None:
                 is_sure = is_alike and one.share * much > 0 and abs(one.share) > SEEN
                 faults.append(patch(tuple(v + (l, t, l, t)[n] for n, v in enumerate(one.place)), one.share, min(0.75, 0.5 + abs(one.share)) if is_sure else 0.45))

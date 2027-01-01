@@ -70,7 +70,7 @@ describe.runIf(canTestDesk()).concurrent('a wish done twice', () => {
     expect([done.end.end, done.widths, done.ms]).toEqual(['done', [[60], [120]], { all: 125_000, more: 45_000, choice: 25_000 }]);
     expect(done.said).toEqual(['Two tries were made, and the second is kept. The one kept is narrow as asked, and the other one is not.', 'Together they took 2 min 5 s, 45 s more than one alone.']);
     // Both tries, their looks and the look at both want the same cut-out, and so does whoever goes on in that folder.
-    expect([done.programs.length, done.compares, done.cuts, done.closed, readdirSync(join(done.folder, 'store')).filter((name) => name.endsWith('.mask')).length]).toEqual([2, 2, 1, 1, 1]);
+    expect([done.programs.length, done.compares, done.cuts, done.closed, readdirSync(join(done.folder, 'store')).filter((name) => name.endsWith('.answer')).length]).toEqual([2, 2, 1, 1, 1]);
   });
 
   it('takes the one with fewer faults where the two looks do not agree', async () => {

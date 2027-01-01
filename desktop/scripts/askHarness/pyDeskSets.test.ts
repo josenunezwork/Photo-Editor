@@ -93,6 +93,36 @@ for one in made: one.doubt = f'a part of the thing in {one.name} seems to be lef
     for (const stop of ['assert len(made) == len(seven)', 'assert made[0].size == (1, 1)', "{one.name: one for one in made}['product-shoe']"]) expect((await desk.run(`${some}${stop}`)).why).toMatch(/had left out .*product-shoe: what came back is without/u);
   });
 
+  it('lets the shadows of a set fall to one side, that of most photos, and names the thing that is lit from the other', async () => {
+    const { doubts, right, voted } = await facts<{ right: boolean[][]; doubts: string[]; voted: string }>(`
+def to_right(one):
+    light, thing = one.img[..., :3].astype(float).sum(2), one.mask() > 0.02
+    dark, on = np.clip(light[2, 2] - light, 0, None) * ~thing, np.flatnonzero(thing.any(0))
+    return bool(dark[:, on[-1]:].sum() >= dark[:, :on[0]].sum())
+four = {name: seven[name] for name in ('product-lamp', 'product-bowl', 'product-vase', 'product-mug')}
+framed, kept = cg.same(four, ground='#f4f1ec', size=(240, 240), fills=0.6, foot=0.8, shadow=0.6), cg.same(four, ground='#f4f1ec')
+import cg.one_look as by
+def stops(img, mask, read=by.lit_in_photo): return read(img, mask) if img.shape != four['product-bowl'].shape else 1 / 0
+by.lit_in_photo, kept_by = stops, by.lit_in_photo
+voted = by._one_light(cg.photos(four)); by.lit_in_photo = kept_by
+say(voted=voted[None], right=[[to_right(one) for one in look] for look in (framed, kept)], doubts=[one.name for one in framed if 'lit from the right' in (one.doubt or '')])`);
+    expect(right).toEqual([[true, true, true, true], [true, true, true, true]]);
+    expect(doubts).toEqual(['product-bowl']);
+    // A photo on which the tool stops has no vote, and the others have theirs.
+    expect(voted).toBe('left');
+  });
+
+  it('leaves a thing that its photo cuts off on the edge where it was, among others whose shadows fall to one side, also of two photos of one name', async () => {
+    const { cut, twins } = await facts<{ cut: unknown[]; twins: number }>(`
+half = np.ascontiguousarray(seven['product-mug'][:, 78:]); look = cg.same({**seven, 'half a mug': half}, ground='#f4f1ec')
+of = {one.name: one for one in look}['half a mug']
+import cg.one_look as by
+twice = cg.photos(seven); twice[1].name = twice[0].name
+say(cut=[len(look), len(look.left), list(of.size), bool((of.mask()[:, :2] > 0.5).any())], twins=len(by._one_light(twice)))`);
+    expect(cut).toEqual([8, 0, [114, 240], true]);
+    expect(twins).toBe(8);
+  });
+
   it('stands a thing on its body and not on a loose thread', async () => {
     const { body, thread } = await facts<{ body: number; thread: number }>(`
 drawn = np.full((200, 200, 4), (214, 214, 214, 255), np.uint8); drawn[50:150, 40:160, :3] = (190, 40, 40); drawn[150:162, 99:101, :3] = (190, 40, 40)

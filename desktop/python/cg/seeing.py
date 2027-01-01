@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import check, edges, link, selfcheck
+from .changes import remember_cut
 from .known_cuts import is_own_mask, remember, remember_mask
 from .pictures import mask as held
 from .pictures import picture, place
@@ -71,6 +72,7 @@ class Cut(np.ndarray):
             return None
         finer = _cut(photo, fine, spot, size, self.sure, self.why, True)
         finer.ok, finer._photo, finer._has_good_rim = self.ok, self._photo, self._has_good_rim
+        remember_cut(finer, finer._of, self._photo)
         if finer._has_good_rim:
             remember(finer)
         return finer
@@ -168,6 +170,7 @@ def cutout(img, words=None, box=None, mask=None):
     soft = edges.soft_share(part)
     made = _cut(photo, part, spot, size, sure, why, soft >= edges.SOFT_SHARE)
     made._photo = img
+    remember_cut(made, made._of, img)
     # A mask of one's own may end where the photo shows no edge, and a thing may be cut off by the photo and still be laid rightly.
     stands = check.whole(img, whole)
     doubts = selfcheck.rim(img, whole, mask is None or is_own_mask(whole)) + selfcheck.doubts_of('whole', stands, False, lambda one: one.kind != 'aside')

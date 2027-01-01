@@ -8,12 +8,20 @@ HALF, STRIP = 128, 256
 _S = np.arange(256) / 255
 LINEAR = np.where(_S <= 0.04045, _S / 12.92, ((_S + 0.055) / 1.055) ** 2.4)
 LOG = np.log(np.arange(256) + 2.0)
+ROWS = 512
+"""So many rows of a photo are reckoned at a time. In long numbers a whole one of 48 megapixels takes more than a gigabyte."""
 
 
 def picture(img, name="the picture"):
     if not isinstance(img, np.ndarray) or img.dtype != np.uint8 or img.ndim != 3 or img.shape[2] != 4:
         raise ValueError(f"{name} must be a numpy array, height by width by 4, RGBA, uint8.")
     return np.ascontiguousarray(img)
+
+
+def strips(many, by=1):
+    """That many rows of cells, each so many pixels high, some at a time: from, to."""
+    step = max(1, int(ROWS // by))
+    return [(first, min(many, first + step)) for first in range(0, many, step)]
 
 
 def same_size(one, other):
@@ -102,8 +110,10 @@ def on_gray(img):
     """As it is seen: a picture with clear ground keeps colors under it that nobody sees."""
     if is_opaque(img):
         return img
-    out, there = img.copy(), img[..., 3:4] / 255
-    out[..., :3] = np.rint(128 + (img[..., :3].astype(np.float64) - 128) * there)
+    out = img.copy()
+    for first, end in strips(len(img)):
+        part = img[first:end]
+        out[first:end, :, :3] = np.rint(128 + (part[..., :3].astype(np.float64) - 128) * (part[..., 3:4] / 255))
     out[..., 3] = 255
     return out
 
@@ -292,7 +302,7 @@ def means_of(plane, by):
 def block_means(img, by, table):
     """The mean of `table` over whole squares of `by` pixels, for each of the three colors."""
     h, w = img.shape[0] // by, img.shape[1] // by
-    return means_of(cv2.LUT(img[:h * by, :w * by, :3].copy(), table), by)
+    return np.concatenate([means_of(cv2.LUT(img[first * by:end * by, :w * by, :3].copy(), table), by) for first, end in strips(h, by)])
 
 
 def block_sums(plane, by):

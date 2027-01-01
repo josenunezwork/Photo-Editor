@@ -3,7 +3,7 @@
  * out of another. What it remembers of the canvas (`left`, `top`) only says where doc.add puts it. Inside the kit they are places on the canvas.
  */
 import { colorsIn } from './colorsIn';
-import { fixLight as fixLightOf } from './fixLight';
+import { inFull, mendedLight, LIGHT_ENOUGH, type LightWord } from './fixLight';
 import { inset as insetOnCanvas, type Inset } from './layout';
 import { areas as areasOnCanvas, change as changeOnCanvas, checkedPicture, cut as cutOnCanvas, measure as measureOnCanvas, type Area, type Box, type Measured, type Picture } from './pictures';
 import { partOf as partIn, type Part } from './partOf';
@@ -63,13 +63,20 @@ export function things(picture: Picture): Thing[] {
 }
 export const arrange = (picture: Picture, order: readonly Thing[]): Picture => ({ ...arrangeOnCanvas(atZero(picture), order), left: picture.left, top: picture.top });
 export const inset = (picture: Picture, place: PlaceIn, how?: Inset): Picture => ({ ...insetOnCanvas(atZero(picture), cut, boxOf(place), how), left: picture.left, top: picture.top });
-/** 0 black to 1 white: a place that was to be white and is darker than this still looks gray. */
-const LOOKS_WHITE = 0.88;
+const LIGHT_SAYS: Readonly<Record<Exclude<LightWord, 'enough'>, string>> = {
+  meant: 'this photo is dark and looks as if it was meant so, so it stayed as it was. {by: 0.5} makes it lighter all the same.',
+  'still dark': 'this photo is lighter now, but still dark. More light would only bring out the grain. A new photo in better light is the way.',
+  'held back': 'this photo is a little lighter now, but still dark, for it may have been meant so. {by: #BY} makes it lighter.',
+  'gray ground': 'nobody can see whether the ground of this photo is gray or white. If it is gray, the photo may have been right as it was. If it is pale, {by: #BY} makes all of it lighter. If it is white, name a place of it as white: {white: [left, top, right, bottom]}.',
+  'pale ground': 'the ground of this photo was gray and is pale now. If it is gray in truth, take the photo as it was.',
+  'other white': 'something that was nearly gray has a color now. Look at it: if that thing has this color in truth, all is well. If not, what was named as white may have a color of its own, like cream, wood or a painted wall: then name something that is white in truth, like paper or a label.',
+  'made white': 'the white place was the lightest in a dark photo, so the whole photo got lighter with it. {by: 0, white: place} takes only the tint out.',
+  gray: 'the place that was to be white has lost its tint, but it is still gray. {by: 0.5} makes the whole photo lighter. A plain ground gets white with newGround(photo, things, \'#ffffff\').',
+};
 /** `white`: a box or `seen`, in the count of this picture, or a thing that was cut out of it. `warn` says what its writer has to look at. */
 export function fixLight(photo: Picture, how: { readonly by?: number; readonly white?: PlaceIn | Picture; readonly warmer?: number } = {}, warn: (words: string) => void = () => undefined): Picture {
-  const { white, ...rest } = how, isThing = !!white && 'data' in white, box = !white || isThing ? null : boxOf(white), made = fixLightOf(atZero(photo), isThing || box ? { ...rest, white: isThing ? white : box! } : rest);
-  // Opened only so far, or the rest of the photo would burn out: a middle gray ground gets clean, not white.
-  const light = box && how.by === undefined ? measureOnCanvas(cutOnCanvas(made, box)).brightness ?? 1 : 1;
-  if (light < LOOKS_WHITE) warn(`the place that was to be white has lost its tint, but it is still gray, ${Math.round(light * 100).toString()} % light. More would burn out the rest of the photo. A plain ground gets white with newGround(photo, things, '#ffffff'), and {by: 0.6} makes the whole photo lighter.`);
+  const { white, ...rest } = how, isThing = !!white && 'data' in white, box = !white || isThing ? null : boxOf(white), { made, word, also, ...more } = mendedLight(atZero(photo), isThing || box ? { ...rest, white: isThing ? white : box! } : rest);
+  if (word === 'enough') throw new Error(LIGHT_ENOUGH);
+  for (const one of [word, also]) if (one && one !== 'enough') warn(inFull(LIGHT_SAYS[one], more));
   return { ...made, left: photo.left, top: photo.top };
 }

@@ -19,6 +19,12 @@ Decided by the lane that built it, 31 December 2026, from the faults that two bl
 - At the desk it has died out when its picture ends (`_inside` in `shadows.py`). Where it would still be dark at the border it gets fainter from farther in, the farther the darker it is there, but from no farther in than the foot that
   stands nearest to that border, or the foot would float. Programs lay a shadow, or a finished picture on a plain color, on a larger page, in a mat or beside others, and there a shadow that had run over the border ended in a straight
   line. One that ends in its picture stays as it was, to the pixel. So near the border of a page a shadow is a little shorter than a camera shows it.
+- A program can still crop its finished picture beside the thing and lay it on a larger page. So each result is looked through for a shadow that ends in a straight line (`cut_shadow` in `cg.check`), and the writer hears the place and the
+  remedy: lay the thing and its shadow on the page itself. A line counts where the ground beside it is even, where it is as straight as a ruler and comes to nothing little by little at both its ends, and where the dark side has the hue
+  of the ground and gets darker toward the thing. The edge of a thing, a table, a panel, a card or a mat is none. Where a given photo shows such a line, too, nothing is said.
+- A shadow belongs to a thing. So the line counts only where the dark place reaches one that is large beside it and stands out of the dark place, or fills it. A bar that fades out at both sides, a soft panel, a vignette or a soft place
+  behind words is drawn so. A thing may stand on such a bar: the bar is known by its other side, which lies equally far away all along. Letters are no such thing: they are many of one size and have one color each, and things in a row have
+  light and dark on them.
 - It falls away from the light. A shadow in the photo that lies to one side tells from where. Where that lies evenly, or there is none, the two sides of the thing tell it, right at its outline and only where they are of one stuff.
   Where neither tells, it lies evenly around the foot.
 - On one ground all shadows fall to one side, that of the first thing that shows its light. Another thing that is lit from the other side is told, with the remedy: mirror it, unless words are on it.
@@ -31,6 +37,8 @@ Decided by the lane that built it, 31 December 2026, from the faults that two bl
 - `cg.shadow(photo, cut, ground=page, at=(x, y), scale=0.5)` sets a thing down and gives it its shadow, and the first line of its help says so. `at` is now the corner of the thing's box, as in `cg.lay`; before it
   was that of the photo. `at=(0, 0)` on a page as large as the picture still means "not moved".
 - A cut-out remembers its photo, so `cg.shadow(cut, ground=page)` is enough. One that was turned, mirrored or laid on a clear page goes in alone, too. A photo that was recolored since it was cut out counts with its new color.
+  Where both were made smaller after that, the desk makes the photo and the cut-out it knows smaller, too, in each of the usual ways. If just one of the two is still what it knows, the other one was changed, and that one's
+  colors are laid. Where both were changed, or neither is known again, the cut-out's own pixels are laid, and `.ok` is False. So it is mostly after `cv2.resize` with `fx=` where the new size does not come out even.
 - Several things get one kind of shadow and one side, by a call for each on the same ground, or by one call with a clear page on which they lie apart (`thingsApart.ts`). Each shadow begins at the foot of its own thing. Two kinds on one
   ground are told.
 - Without a kind a thing that floats in its photo floats on the new ground, too, but only while it is alone there. With `kind="floor"`, or beside others, it stands.
@@ -82,8 +90,16 @@ the vase under the weak yellow lamp: so said the other vendor's model and the bu
 On six photos in two sizes the old check of the rim called 75 of 90 pictures doubtful in which cut-outs of the desk had only been mirrored, cropped, made smaller or larger or laid on a page; now none. Of 72 made by hand, with a
 good mask, with one too wide or with a mere box, it tells the same 69 as before.
 
+The look for a cut shadow: of cuts made on purpose, in pictures of up to 1600 pixels, it found all 140 that were 5 or more levels of 255 deep and lay 25 or more pixels from the thing, 24 of 26 fainter ones, and 40 of 44 that lay 8 pixels
+beside the thing. Among about a thousand saved results it named eight, and each of these was cut. Of 1040 drawn bars, soft panels, vignettes, stripes and soft places behind words, many with words, a badge or a thing on them, it names 28,
+and in half of these a thing stands right in the shade. It takes 0.01 to 0.37 seconds, and at 50 megapixels 0.13 GB more memory than the other checks need.
+
 **Known and left open.**
+- A shadow that is cut off right below the foot, within about 8 pixels, is not told, for there the under edge of a pale thing looks the same. Nor is one that fades out within 10 to 30 pixels: the tool draws none such any more.
+- A shadow whose thing cannot be told from its page is taken for a drawn one: that of a white box on a page of the same white, of which only the edges are seen, and that of four or more things in a row that have one flat color each.
 - The color of an old ground that shines in a clear or white part, as in the sole of a shoe, stays at the desk. The kit has `seeThrough` and `withoutRoomLight` for it, and no call of `cg` reaches them.
 - A set measures how deep the shadows of its cards are. That number was taken anew on things cut out of photos. Things that are lit quite evenly and are flat in front, as boxes are, throw less than it says.
+- A program that makes the whole photo half as dark by its own arithmetic and then gives it to `cg.shadow` with the older cut-out can get the wrong pixels for the thing with `.ok` True. It was seen on two drawn pictures, a flat
+  white thing on nearly white and a soft shade on strong stripes, and not on a real photo.
 - The light is read as left or right, not as high or low. A thing that stands close before a wall throws no shadow on it.
 - Two things that touch on one clear page count as one thing in one call, and the one behind then seems to float: an outline alone does not tell a second foot from the handle of a mug. A call for each is the way there, and the help says so.

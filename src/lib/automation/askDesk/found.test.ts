@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
+import * as rimPath from '@/lib/automation/programBox/kit/rimPath';
 
 import { findThings, sheetOf } from './found';
 
@@ -47,6 +48,17 @@ describe('what is found before anybody is asked', () => {
     expect(thin[0]!.box.bottom).toBeGreaterThan(178);
   });
 
+  it('keeps the numbers of the finder to the last row and column of a photo whose small copy does not divide it evenly, and the box of each cover', async () => {
+    const width = 1337, height = 911, inThing = (x: number, y: number): boolean => x >= 700 && y >= 400, data = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) data.set(inThing(x, y) ? [40, 90, 160] : [200, 200, 196], (y * width + x) * 4);
+    const seen = Uint8Array.from({ length: width * height }, (_, p) => (inThing(p % width, Math.floor(p / width)) ? 200 + p % 56 : 0)), things = await findThings({ width, height, data }, () => Promise.resolve(seen), signal);
+    expect(things[0]!.cover).toEqual(seen);
+    for (const { box, cover } of things) {
+      const set = [...cover.keys()].filter((p) => cover[p]! > 127), across = set.map((p) => p % width), down = set.map((p) => Math.floor(p / width)), end = (all: number[], is: (a: number, b: number) => number): number => all.reduce((a, b) => is(a, b));
+      expect(box).toEqual({ left: end(across, Math.min), top: end(down, Math.min), right: end(across, Math.max) + 1, bottom: end(down, Math.max) + 1 });
+    }
+  });
+
   it('looks through the photo by itself where there is no finder, and finds nothing on an even ground', async () => {
     expect(Math.max(...(await findThings(photo(), undefined, signal)).map(({ cover }) => share(cover, (x, y) => inMug(x, y) || inStick(x, y))))).toBeGreaterThan(0.9);
     expect(await findThings({ width: 60, height: 40, data: new Uint8ClampedArray(9600).fill(200) }, () => Promise.reject(new Error('not here')), signal)).toEqual([]);
@@ -55,5 +67,22 @@ describe('what is found before anybody is asked', () => {
   it('shows each thing on a tile of its own', async () => {
     const one = photo();
     expect(sheetOf(one, await findThings(one, finder, signal)).width).toBeGreaterThan(900);
+  });
+
+  it('draws no part in full size that is the whole once more, and still draws the others', async () => {
+    const drawn = vi.spyOn(rimPath, 'alongEdge'), width = 900, height = 700, inBox = (x: number, y: number): boolean => x >= 190 && x < 710 && y >= 110 && y < 590, data = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) data.set(!inBox(x, y) ? [128, 128, 126] : y < 190 ? [60, 90, 150] : [236, 232, 220], (y * width + x) * 4);
+    const things = await findThings({ width, height, data }, () => Promise.resolve(Uint8Array.from({ length: width * height }, (_, p) => (inBox(p % width, Math.floor(p / width)) ? 255 : 0))), signal), calls = drawn.mock.calls.length;
+    drawn.mockRestore();
+    // The box without its lid is four fifths of the box; the lid is new.
+    expect([things.map(({ box }) => Math.round(box.bottom / 10)), calls]).toEqual([[59, 19], 1]);
+  });
+
+  it('keeps a piece that hangs on by a neck so thin that it breaks only in full size', async () => {
+    const width = 1284, height = 1156, inArms = (x: number, y: number): boolean => x >= 304 && x < 980 && y >= 240 && y < 916 && (x < 546 || y >= 674), inNotch = (x: number, y: number): boolean => x >= 563 && x < 980 && y >= 240 && y < 657, inNeck = (x: number, y: number): boolean => x >= 545 && x < 564 && y >= 386 && y < 391;
+    const data = new Uint8ClampedArray(width * height * 4).fill(255), seen = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const is = inArms(x, y) || inNotch(x, y) || inNeck(x, y), p = y * width + x; if (is) seen[p] = 255; data.set((is ? [49, 18, 58] : [181, 163, 213]).map((one) => one + (x * 7 + y * 13) % 3), p * 4); }
+    const things = await findThings({ width, height, data }, () => Promise.resolve(seen), signal);
+    expect(things.map(({ box, partOf }) => [partOf, Math.round(box.left / 10), Math.round(box.bottom / 10)])).toEqual([[null, 30, 92], [1, 30, 92], [1, 56, 66]]);
   });
 });

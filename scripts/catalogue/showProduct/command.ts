@@ -62,7 +62,7 @@ export async function runShowCommand(args: readonly string[]): Promise<void> {
   if (!flags.has('--photo')) {
     if (flags.size > 1) throw new Error(`Missing --photo.\n${SHOW_USAGE}`);
     const { photos, left } = await photosToShow(out);
-    say({ waiting: photos.map(({ source, why, methodReasons }) => ({ photo: source, why: heldWords({ source, status: 'held', reasons: methodReasons ?? why }), ...(left[source]?.kept.length ? { kept: left[source]!.kept.at(-1)!.by } : {}), ...(left[source]?.left ? { leftToYou: left[source]!.left!.why } : {}) })) });
+    say({ waiting: photos.map(({ source, why, methodReasons, logoPlace }) => ({ photo: source, why: heldWords({ source, status: 'held', reasons: methodReasons ?? why, ...(logoPlace ? { logoPlace } : {}) }), ...(left[source]?.kept.length ? { kept: left[source]!.kept.at(-1)!.by } : {}), ...(left[source]?.left ? { leftToYou: left[source]!.left!.why } : {}) })) });
     return;
   }
   const photo = need('--photo');

@@ -127,6 +127,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askChain/picturePrice.ts',
     'src/lib/automation/askFace/moneyText.ts',
     'src/lib/automation/askWay/askWay.ts',
+    'src/lib/automation/askWay/signIn.ts',
     'src/lib/automation/program/askFront.ts',
     'src/lib/automation/program/chainPage.ts',
     'src/lib/automation/program/chainPage4.ts',
@@ -968,6 +969,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/ask-face-lazy/photoPorts.ts',
     'src/lib/automation/program/photoGuide.ts',
     'src/ui/canvas/ask-face-lazy/photoRoad.ts',
+  ],
+  // Ask at the Python desk: only in the Mac app, behind a setting that is off.
+  'menu-rare-ask-desk': [
+    'src/ui/canvas/ask-face-lazy/deskHandOver.ts',
+    'src/ui/canvas/ask-face-lazy/deskPicture.ts',
+    'src/ui/canvas/ask-face-lazy/deskPictureAside.ts',
+    'src/ui/canvas/ask-face-lazy/deskRoad.ts',
+    'src/lib/automation/askDesk/deskSends.ts',
   ],
   // What Ask's photo tools and a set both use: pictures, masks and the way to the engine.
   'menu-rare-ask-pictures': [

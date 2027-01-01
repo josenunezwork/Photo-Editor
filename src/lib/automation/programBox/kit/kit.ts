@@ -534,7 +534,7 @@ export class Layer {
     };
     const before = styledAs(shows, was), after = styledAs(record, now);
     if (!before || !after) return { why: 'its letters are small capitals, stretched, or of a kind this kit does not read' };
-    return wordsDrawnAnew(this.doc.lettering, stored, { styles, old: before, now: after, align, ...(shapeType === 'box' && boxBounds ? { boxWidth: (boxBounds[3]! - boxBounds[1]!) * by, boxBottom: transform[5]! + boxBounds[2]! * by } : { boxWidth: null }), ...(fit ? { room: fit.inside, mostLines: fit.lines } : {}) });
+    return wordsDrawnAnew(this.doc.lettering, stored, { styles, old: before, now: after, align, ...(shapeType === 'box' && boxBounds ? { boxWidth: (boxBounds[2]! - boxBounds[0]!) * by, boxBottom: transform[5]! + boxBounds[3]! * by } : { boxWidth: null }), ...(fit ? { room: fit.inside, mostLines: fit.lines } : {}) });
   }
   /** Of words, a fill or a shape. Words in several colors need `from`: which of them, or 'all'. */
   setColor(color: string, { from, on }: { from?: string; /** Only these words of a text. */ on?: string | readonly string[] } = {}): this {

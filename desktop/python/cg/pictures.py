@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 
+from . import changes
 from .told import WrongCall, told
 
 # Resizing with a sharp filter runs this far over 0 to 1 and less.
@@ -230,7 +231,10 @@ def open(name, width=None):
         return drawn(path, width)
     if width is not None:
         raise WrongCall(f'width is for SVG alone; {name!r} has pixels of its own. cv2.resize(img, (width, height), interpolation=cv2.INTER_AREA) makes it smaller.')
-    return read_picture(path)
+    out = read_picture(path)
+    if path.startswith(GIVEN):
+        changes.remember_file(out)
+    return out
 
 
 @told
