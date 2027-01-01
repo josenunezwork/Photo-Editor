@@ -1,4 +1,4 @@
-/** The things that stand apart from each other on one clear page, each by itself in its place, so that each can throw its shadow from its own foot. */
+/** The things that stand apart from each other on one clear page, each by itself in its place, so that each can throw its shadow from its own foot. Two that touch stay one: an outline alone does not tell a second foot from the handle of a mug. */
 import { labelComponents, type MaskComponent } from '@/lib/pixelOps/connectedComponents';
 import type { Picture } from '@/lib/automation/programBox/kit/pictures';
 

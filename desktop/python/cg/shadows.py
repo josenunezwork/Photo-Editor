@@ -31,7 +31,8 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     """cg.shadow(photo, cut, ground=page, at=(x, y), scale=0.5) -> the finished picture: the cut-out thing stands on that ground, and its soft shadow falls as the light of its photo has it.
     The usual way to set a thing on a new ground: a shadow drawn by hand looks pasted. at and scale are those of cg.lay; ground is a picture or a color, and what comes back is the ground for the next thing.
     img is the photo that the thing stands in. What cg.cutout gave remembers it: cg.shadow(cut, ground=page) is enough. A cut-out that was turned, mirrored or laid on a clear page goes in alone, too.
-    Several things: a call for each, the same kind for all, or one call with the clear page on which they all lie. Each shadow begins at the foot of its own thing, and all fall to one side.
+    Several things: a call for each, on what the last one gave, and the same kind for all. One call with a clear page on which they all lie does as well, unless one touches another: two that touch count as one thing.
+    Each shadow begins at the foot of its own thing, and all fall to one side.
     Two things that are lit from two sides never look like one photo: mirror one first, photo[:, ::-1] and cut[:, ::-1], unless words are on it. .ok and .why say it, and .why from where the light comes.
     Without ground -> the shadow alone, as a layer: black, see-through, as large as img.
     kind: "floor"; "wall" for what hangs on one; "contact", only where it touches the ground; "own", the one in the photo, often faint, or cg.NothingFound is raised. Without a kind it is "floor", but what floats in its photo floats here, too, while it is alone.
@@ -56,7 +57,7 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     box = box_of(cover)
     if not box:
         raise WrongCall('mask is empty: no pixel of it is half covered or more.')
-    lit_before, before, ground = getattr(ground, 'lit_from', None), getattr(ground, 'holds', None), _ground_of(ground, size)
+    (lit_before, was_seen), before, ground = getattr(ground, 'lit_from', None) or (None, False), getattr(ground, 'holds', None), _ground_of(ground, size)
     if ground is not None and at is None and (scale != 1 or ground.shape[:2] != size):
         raise WrongCall('say at=(x, y), too: where on the ground the upper left corner of the thing comes to lie. Without it the thing stays where it stood in its photo, as large as it is there.')
     if at is not None and scale == 1 and ground.shape[:2] == size and not any(spot(at)):
@@ -68,17 +69,18 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     dark, told_so = _dark(photo, cover, kind, how)
     if dark is None and kind == 'own':
         raise NothingFound(told_so['why'])
-    said, doubts, lit = [told_so['why']], [], _lit_from(told_so, how['toRight'])
+    # Two-colored things can look lit from a side. Only what the photos show by their shadows is certain.
+    said, doubts, lit, is_seen = [told_so['why']], [], _lit_from(told_so, how['toRight']), told_so['told'] == 'shadow'
     if dark is not None and lit_before and lit != lit_before and to_right is None:
         if kind in FALLS:
             # On one ground all shadows fall to one side, whatever the photos had.
             dark, _ = _dark(photo, cover, kind, {**how, 'toRight': FALLS[kind] * (1 if lit_before == 'left' else -1)})
         if lit:
             doubts.append(selfcheck.Doubt('light', f'The light on this thing comes from the {lit}, that on what stands on this ground already from the {lit_before}: they will not look like one photo. '
-                                                   'Mirror one of the two before it is laid, photo[:, ::-1] and cut[:, ::-1], unless words are on it.', None, {}))
+                                                   'Mirror one of the two before it is laid, photo[:, ::-1] and cut[:, ::-1], unless words are on it.', None, {}, was_seen and is_seen))
     if told_so.get('isSplit') and to_right is None:
         doubts.append(selfcheck.Doubt('light', f'Most of what one sees of these things is lit from the {lit}, and one of them from the other side: they will not look like one photo. '
-                                               'Mirror that one before they are laid together, photo[:, ::-1] and cut[:, ::-1], unless words are on it.', None, {}))
+                                               'Mirror that one before they are laid together, photo[:, ::-1] and cut[:, ::-1], unless words are on it.', None, {}, False))
     laid = None if dark is None or kind in ('own', 'wall') else 'floating' if told_so['floats'] else kind or 'floor'
     if before and laid and laid != before:
         doubts.append(selfcheck.Doubt('light', f'Two kinds of shadow lie on this ground, {SEEN_AS[before]} and {SEEN_AS[laid]}: give all its things the same kind.', None, {}, False))
@@ -94,7 +96,7 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
         doubts += [] if is_checked else selfcheck.rim(img, cover, False)
     selfcheck.tell('shadow', doubts, img if ground is None or out.shape != ground.shape else ground, out)
     out = made(np.asarray(out), is_fine and not doubts, selfcheck.said(doubts, ' '.join(filter(None, said))), 'shadow')
-    out.lit_from, out.holds = lit_before or lit, before or laid
+    out.lit_from, out.holds = (lit_before, was_seen) if lit_before else (lit, is_seen), before or laid
     return out
 
 

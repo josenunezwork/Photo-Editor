@@ -12,13 +12,15 @@ import type { DeskPicture, NamedTool } from '../pydesk/deskToolsPort';
 import { thingsApart } from './thingsApart';
 
 /** Goes into the print of each call: raise it when the same call gives another shadow. */
-const MADE = 6;
+const MADE = 8;
 const KINDS = ['own', 'contact', 'floor', 'wall'] as const;
 const OUTSIDE = 'The photo ends at the foot of the thing, so no shadow on a floor can be seen.';
 /** A photo has a ground of its own, that could tell of its shadow, where so much around the thing is not see-through. */
 const GROUND = 0.98, HALF = 128;
+/** A shadow that lies less to one side than this is that of a room with light from all sides. Where the thing itself is lit from one, by at least so much, it goes by that, or it would fall toward the light that one sees. */
+const EVEN = 0.28, ONE_SIDE = 0.35;
 /** As strong is the shadow below a thing that floats, where nobody says it: light comes in under it from all sides. */
-const FLOATING = 0.4;
+const FLOATING = 0.28;
 const isIn = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && value >= least && value <= most;
 const orNone = (value: unknown, least: number, most: number): value is number | null => value === null || isIn(value, least, most);
 
@@ -59,12 +61,13 @@ export const shadowTool: NamedTool = ({ kind, softer, stands, strength, toRight 
       if (!things.length) return none(OUTSIDE);
       const its = kind !== 'contact' && hasGround ? ownShadow(of, [thing]) : { why: 'the picture has no ground of its own, so no shadow is to be seen in it' };
       if (kind === 'own' && 'why' in its) return none(`${its.why[0]!.toUpperCase()}${its.why.slice(1)}.`);
-      const { says, side } = things.length > 1 ? lightOver(things) : { says: null, side: lightSide(things[0]!) }, falls: Falls = 'shadow' in its && kind !== 'own' ? fallsAs(its.shadow, thing) : { toRight: -side * LEANS, above: 0 }, way = falls.toRight;
+      const { says, side } = things.length > 1 ? lightOver(things) : { says: null, side: lightSide(things[0]!) }, seen = 'shadow' in its && kind !== 'own' ? fallsAs(its.shadow, thing) : null;
+      const isSeen = seen !== null && (seen.above > 0 || Math.abs(seen.toRight) >= EVEN || Math.abs(side) < ONE_SIDE), falls: Falls = isSeen ? seen : { toRight: -side * LEANS, above: 0 }, way = toRight ?? falls.toRight;
       const above = things.length > 1 ? 0 : falls.above, floats = above > 0 && !stands, much = strength ?? (floats && kind === 'floor' ? FLOATING : undefined), how = { softer, ...(much === undefined ? {} : { strength: much }) };
-      const cast = (one: Picture): Picture => (kind === 'contact' ? footShadow(one, much) : kind === 'wall' ? shadow(one, { ...how, on: 'wall', toRight: toRight ?? (way < 0 ? -OFF : OFF) }) : shadow(one, { ...how, above: floats ? above : 0, toRight: toRight ?? way }));
+      const cast = (one: Picture): Picture => (kind === 'contact' ? footShadow(one, much) : kind === 'wall' ? shadow(one, { ...how, on: 'wall', toRight: toRight ?? (way <= -EVEN ? -OFF : OFF) }) : shadow(one, { ...how, above: floats ? above : 0, toRight: way }));
       const { dark, ...place } = joined(kind === 'own' && 'shadow' in its ? [its.shadow] : things.map(cast));
       // `toRight` and `above`: as the photo has it, whatever was asked. `told`: by what that is known. `isSplit`: some of the things are lit from the other side.
-      return Promise.resolve({ value: { why: null, ...place, toRight: falls.toRight, above: Math.round(above), told: 'shadow' in its ? 'shadow' : side ? 'thing' : null, isSplit: says !== null && !('shadow' in its) }, blocks: [dark] });
+      return Promise.resolve({ value: { why: null, ...place, toRight: falls.toRight, above: Math.round(above), told: isSeen ? 'shadow' : side ? 'thing' : null, isSplit: says !== null && !isSeen }, blocks: [dark] });
     },
     sizes: ({ height, why, width }) => (why === null ? [Number(width) * Number(height)] : []),
   };

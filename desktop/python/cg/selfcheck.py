@@ -13,6 +13,8 @@ from .edges import box_of, kept
 
 SPOTS, NEAR, MOST_STEPS = 20_000, 8, 40
 PLACE = re.compile(r'\((\d+), (\d+), (\d+), (\d+)\)')
+AT_RIM, OWN_COLOR = 25, 18
+"""Over so many pixels across the rim of a cut-out the colors on both sides of it are compared. Nearer to each other than this it is the thing's own on both. Set on six photos: ours are at 5 to 13, photos at 24 and more."""
 CERTAIN_COLOR = 0.9
 """Surer than this must a check of color be that a piece was missed. On a ground of the thing's own color it is about 0.85 sure of what is not there. Set on seven photos."""
 
@@ -37,11 +39,21 @@ def _rim(photo, mask):
     return check.rim(photo, mask)
 
 
+def _has_its_photo(cut):
+    """Whether its photo still lies under what is clear, as in a cut-out that was made by hand. Under the clear pixels of ours lies the thing's own color, so that it can be made smaller without a rim."""
+    colors, alpha = cut[..., :3].astype(np.float32), cut[..., 3]
+    sides = [(alpha == value).astype(np.float32) for value in (255, 0)]
+    shares = [cv2.blur(side, (AT_RIM, AT_RIM)) for side in sides]
+    both = (np.minimum(*shares) > 0.02) & (alpha > 0)
+    means = [cv2.blur(colors * side[..., None], (AT_RIM, AT_RIM))[both] / share[both][:, None] for side, share in zip(sides, shares)]
+    return bool(both.any()) and float(np.median(np.abs(means[0] - means[1]).max(-1))) > OWN_COLOR
+
+
 def _is_alone(picture, mask):
-    """Whether the thing lies on a clear page, with no photo around it whose edges could tell where it ends. What an old ground left on its rim, `old_ground_on` finds."""
+    """Whether the thing lies on a clear page, with no photo around it, whose edges could tell where it ends."""
     on = (mask > 0.02).astype(np.uint8)
     beside = cv2.dilate(on, np.ones((5, 5), np.uint8)) > on
-    return bool(beside.any()) and float((picture[..., 3][beside] == 0).mean()) > 0.5
+    return bool(beside.any()) and float((picture[..., 3][beside] == 0).mean()) > 0.5 and not _has_its_photo(picture)
 
 
 def rim(photo, mask, is_certain):
@@ -84,7 +96,7 @@ def cleared(before, after, mask):
 def old_ground_on(cut):
     """Of a cut-out that was made by hand: there the photo still lies under what is clear, and tells what its ground was."""
     line = np.concatenate([cut[0], cut[-1], cut[:, 0], cut[:, -1]])
-    if line[:, 3].max() or not line[:, :3].any():
+    if line[:, 3].max() or not line[:, :3].any() or not _has_its_photo(cut):
         return []
     photo = cut.copy()
     photo[..., 3] = 255

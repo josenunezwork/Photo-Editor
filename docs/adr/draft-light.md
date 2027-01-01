@@ -3,23 +3,28 @@
 Decided by the lane that built it, 31 December 2026, from the faults that two blind judges had named that day. It changes what
 [the record of the desk's tools](draft-pytools.md) says of `shadow` and `relight`.
 
-**Why.** Of the results that were not right, 31 had a fault of light, color or shadow. Seen close, most shadows had one of four causes:
+**Why.** Of the results that were not right, 32 had a fault of light, color or shadow. Seen close, most faulty shadows had one of four causes:
 - The kit drew an even gray halo on both sides of a thing, whatever its light.
 - At the Python desk the help of `cg.shadow` spoke of a photo and a mask, and not of a thing that is set down somewhere at some size. So programs drew their own: bars, ellipses, glows.
 - Plain Python had no tool at all and drew the same.
 - Two things that were lit from two sides stood side by side, and nothing said so.
 
 **How a shadow on a floor is drawn now** (`lampShadow.ts`, in the kit, for Ask, for sets and for the desk).
-- The thing stands as a few cards on the round of its foot. Many points of a wide lamp, and of the light of the room, throw them on the floor. A place is as dark as the share of those points that it does not see.
-- So it begins at the foot, is deepest there, gets softer with the height that throws it, and has no edge. A thing in the air has a level, even shadow below it.
-- It falls away from the light. Where the photo shows a shadow of the thing, that tells from where; else the two sides of the thing do, right at its outline and only where they are of one stuff. Where neither tells,
-  it lies evenly around the foot.
+- The thing stands as a few cards on the round of its foot, and above it as deep as it is wide there, so that a bowl on a narrow foot throws a pool and no streak. Many points of a wide lamp, and of the light of the room, throw it on the
+  floor. A place is as dark as the share of those points that it does not see.
+- So it begins at the foot, is deepest there, gets softer with the height that throws it, and has no edge. Below a thing that floats it lies level, even and lighter, for such a thing has no foot.
+- It falls away from the light. A shadow in the photo that lies to one side tells from where. Where that lies evenly, or there is none, the two sides of the thing tell it, right at its outline and only where they are of one stuff.
+  Where neither tells, it lies evenly around the foot.
 - On one ground all shadows fall to one side, that of the first thing that shows its light. Another thing that is lit from the other side is told, with the remedy: mirror it, unless words are on it.
+  At the desk this is certain only where both photos show it by their shadows. Where the look of a thing tells it, that may have two colors, and it is a doubt.
 
 **What changed in the calls at the desk.**
 - `cg.shadow(photo, cut, ground=page, at=(x, y), scale=0.5)` sets a thing down and gives it its shadow, and the first line of its help says so. `at` is now the corner of the thing's box, as in `cg.lay`; before it
   was that of the photo. `at=(0, 0)` on a page as large as the picture still means "not moved".
-- A cut-out goes in alone when it was turned, mirrored or laid on a clear page. A photo that was recolored since it was cut out counts with its new color.
+- A cut-out remembers its photo, so `cg.shadow(cut, ground=page)` is enough. One that was turned, mirrored or laid on a clear page goes in alone, too. A photo that was recolored since it was cut out counts with its new color.
+- Several things get one kind of shadow and one side, by a call for each on the same ground, or by one call with a clear page on which they lie apart (`thingsApart.ts`). Each shadow begins at the foot of its own thing. Two kinds on one
+  ground are told.
+- Without a kind a thing that floats in its photo floats on the new ground, too, but only while it is alone there. With `kind="floor"`, or beside others, it stands.
 - Only `kind="own"` raises `cg.NothingFound`. Where the photo ends at the foot of the thing, it is laid without a shadow, `.ok` is False, and `.why` says what to do.
 - `cg.relight` gives a photo back that is light enough, and says so. A white place that is none no longer ends the program: the rest of what was asked is done, and `.why` says what was wrong.
 - `white=` takes a mask, too, such as that of a white thing. Its lit side tells the color of the lamp.
@@ -31,9 +36,20 @@ Decided by the lane that built it, 31 December 2026, from the faults that two bl
 
 **What is given up.** The app knows the kit's shadow in a layered file again by drawing it once more. Files that were saved with the old drawing, which is a day old, are not known that way any more: their shadow stays a layer like any other.
 
-**What was measured.** TO BE FILLED IN.
+**What was measured.** Old and new side by side under random codes, sides by lot: 21 faulty results made again with their own grounds, sizes and places, the seven sample photos on five grounds and on a wall, and nine results that had
+been right. Programs that had drawn a shadow by hand got the tool's call in its place. NEON AND OWN COUNT.
+
+| Seconds, 2 megapixels, one Mac | Old | New |
+|---|---|---|
+| `shadow` on a floor; on a further ground | 0.40 to 0.97 each time | 0.25 to 0.46, then 0.04 to 0.09 |
+| `kind="contact"` | 0.29 to 0.51 | 0.07 to 0.15 |
+| `kind="wall"` | 0.26 to 0.59 | 0.21 to 0.48 |
+| `relight`, by a place; by a mask | 0.06; not there | 0.06; 0.45 to 0.53 |
+
+Of a photo of a white vase with a yellow cast, the lit side of the vase is now 1 to 5 steps of 255 from gray, and was 11 to 15. Its blue-gray ground came back as well.
 
 **Known and left open.**
 - The color of an old ground that shines in a clear or white part, as in the sole of a shoe, stays at the desk. The kit has `seeThrough` and `withoutRoomLight` for it, and no call of `cg` reaches them.
 - A set measures how deep the shadows of its cards are. That number was taken anew on things cut out of photos. Things that are lit quite evenly and are flat in front, as boxes are, throw less than it says.
-- The light is read as left or right, not as high or low. A shadow in the photo of a thing that stands before a near wall was not tried.
+- The light is read as left or right, not as high or low. A thing that stands close before a wall throws no shadow on it.
+- Two things that touch on one clear page count as one thing in one call, and the one behind then seems to float: an outline alone does not tell a second foot from the handle of a mug. A call for each is the way there, and the help says so.

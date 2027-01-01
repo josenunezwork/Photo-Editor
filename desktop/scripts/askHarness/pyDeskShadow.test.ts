@@ -80,7 +80,8 @@ say(contact=below('contact'), floor=below('floor'))`);
     const said = await facts<Record<'left' | 'right' | 'usual' | 'softer' | 'weaker', number>>(`
 def alpha(**how): return np.asarray(cg.shadow(bowl, thing, 'floor', **how))[..., 3].astype(float)
 def middle(dark): return (dark.sum(0) * np.arange(dark.shape[1])).sum() / dark.sum()
-def steepest(dark): return np.abs(np.diff(dark, axis=1))[thing.mask[:, 1:] == 0].max()
+far = cv2.dilate(thing.mask, np.ones((25, 25))) == 0
+def steepest(dark): return np.abs(np.diff(dark, axis=1))[far[:, 1:]].max()
 say(left=middle(alpha(to_right=-1.5)), right=middle(alpha(to_right=1.5)), usual=steepest(alpha(to_right=-1)), softer=steepest(alpha(to_right=-1, softer=3)), weaker=alpha(strength=0.3).sum() / alpha().sum())`);
     expect(said.right - said.left).toBeGreaterThan(20);
     expect(said.softer).toBeLessThan(said.usual);
@@ -126,9 +127,11 @@ say(sum=[float(off(one, page(600, 900)).sum()) for one in (inside, outside)], da
   });
 
   it('needs no more than the cut-out, which remembers its photo', async () => {
-    const said = await facts<{ why: string[]; same: number; contact: number }>(`
+    const said = await facts<{ ok: boolean[]; why: string[]; same: number; contact: number }>(`
 alone, turned = cg.shadow(thing, ground=page(), at=(200, 100)), cg.shadow(flipped(thing), ground=page(), at=(200, 100))
-say(why=[alone.why, turned.why], same=off(alone, cg.shadow(bowl, thing, ground=page(), at=(200, 100))).max(), contact=cg.shadow(thing, kind='contact')[..., 3].max())`);
+say(ok=[alone.ok, turned.ok], why=[alone.why, turned.why], same=off(alone, cg.shadow(bowl, thing, ground=page(), at=(200, 100))).max(), contact=cg.shadow(thing, kind='contact')[..., 3].max())`);
+    // Under the clear pixels of a cut-out lies the thing's own color, and that is no old ground on its rim.
+    expect(said.ok).toEqual([true, true]);
     expect(said.why).toEqual([expect.stringMatching(/from the right, as the shadow in the photo/u), expect.stringMatching(/from the left, as the thing itself/u)]);
     expect(said.same).toBe(0);
     expect(said.contact).toBeGreaterThan(40);
@@ -173,7 +176,13 @@ say(ok=[first.ok, second.ok, mirrored.ok], why=second.why, dark=[sides(first, on
     expect(said.ok).toEqual([true, false, true]);
     expect(said.why).toMatch(/from the right.*from the left.*Mirror one/u);
     for (const [left, right] of said.dark) expect(right).toBeGreaterThan(left! * 1.3);
-    expect(steps.map(({ check, tool }) => [tool, check])).toEqual([['shadow', 'light']]);
+    expect(steps.map(({ certain, check, tool }) => [tool, check, certain])).toEqual([['shadow', 'light', true]]);
+  });
+
+  it('is not certain of two lights where only the look of a thing tells its own, for that may have two colors', async () => {
+    const { steps, why } = await run("cg.shadow(thing, ground=cg.shadow(flipped(thing), ground=page(500, 900), at=(80, 120)), at=(480, 200)); cg.shadow(np.asarray(thing).copy(), ground=cg.shadow(other, ground=page(500, 900), at=(80, 120)), at=(460, 300))");
+    expect(why).toBeNull();
+    expect(steps.map(({ certain, check }) => [check, certain])).toEqual([['light', false], ['light', false]]);
   });
 
   it('gives the very shadow of the photo when asked, and says it where there is none', async () => {
