@@ -15,6 +15,8 @@ export interface KeyQuestion {
   readonly system: string;
   readonly content: readonly KeyContent[];
   readonly onPiece?: (text: string) => void;
+  /** Plain letters for each token when its most is set aside; `mostTokensIn` has its own where this says none. */
+  readonly letters?: number;
 }
 /** `usd` of a failure: what it may have cost all the same. */
 export type KeyAnswer = { readonly is: 'answer'; readonly text: string; readonly usd: number } | { readonly is: 'none'; readonly why: KeyTrouble; readonly usd: number };
@@ -103,11 +105,11 @@ const none = (why: KeyTrouble, usd = 0): KeyAnswer => ({ is: 'none', why, usd })
 /** Connection errors after which surely nothing had left. */
 const NEVER_LEFT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
 
-export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, key: string, { content, effort, model, onPiece, system }: KeyQuestion, purse: WishPurse, signal: AbortSignal, timeoutMs: number): Promise<KeyAnswer> {
+export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, key: string, { content, effort, letters, model, onPiece, system }: KeyQuestion, purse: WishPurse, signal: AbortSignal, timeoutMs: number): Promise<KeyAnswer> {
   if (!isKeyModel(model)) return none('failed');
   if (!isSendableKey(key)) return none('key-refused');
   const late = AbortSignal.timeout(timeoutMs), stop = AbortSignal.any([signal, late]), ended = (usd = 0): KeyAnswer => none(signal.aborted ? 'cancelled' : 'timeout', usd);
-  const inTokens = mostTokensIn(system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), content.flatMap((one) => (one.type === 'image' ? [tokensOf(one.source.data)] : []))), sent = { fresh: 0, read: 0, written: inTokens }, inUsd = usdFor(model, { ...sent, out: 0 });
+  const inTokens = mostTokensIn(system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), content.flatMap((one) => (one.type === 'image' ? [tokensOf(one.source.data)] : [])), letters), sent = { fresh: 0, read: 0, written: inTokens }, inUsd = usdFor(model, { ...sent, out: 0 });
   const room = (): number => Math.min(MOST_OUT, Math.floor((purse.leftUsd - inUsd) * 1e6 / pricesFor(model, inTokens).out));
   /** One question, once. With `waitMs` it was sent back for nothing, and may go again after that. */
   const once = async (tries: number): Promise<KeyAnswer & { readonly waitMs?: number }> => {
@@ -132,7 +134,7 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
       if (response.ok) {
         const said = await heard(response, model, stop, key, onPiece);
         if (said.usd !== null) real = said.usd;
-        if (said.text === null) return stop.aborted ? ended(real) : none(said.isCut ? 'too-long' : said.isBusy ? 'busy' : 'failed', real);
+        if (said.text === null) return stop.aborted ? ended(real) : none(said.isCut ? (out < MOST_OUT ? 'limit' : 'too-long') : said.isBusy ? 'busy' : 'failed', real);
         lanes.answered();
         return { is: 'answer', text: said.text, usd: real };
       }

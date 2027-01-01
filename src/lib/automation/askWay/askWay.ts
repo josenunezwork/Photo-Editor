@@ -34,10 +34,10 @@ export const usdFor = (model: KeyModel, { fresh, out, read, written }: KeyTokens
 const LETTERS = 3, OTHER_LETTER_TOKENS = 2;
 export const PICTURE_TOKENS = 3000;
 export const pictureTokens = ({ height, width }: { readonly width: number; readonly height: number }): number => Math.ceil(((width + 28) * (height + 28)) / 700);
-export function mostTokensIn(text: string, pictures: readonly number[]): number {
+export function mostTokensIn(text: string, pictures: readonly number[], letters = LETTERS): number {
   let others = 0;
   for (let at = 0; at < text.length; at += 1) if (text.charCodeAt(at) > 126) others += 1;
-  return Math.ceil((text.length - others) / LETTERS) + others * OTHER_LETTER_TOKENS + pictures.reduce((sum, tokens) => sum + tokens, 0);
+  return Math.ceil((text.length - others) / letters) + others * OTHER_LETTER_TOKENS + pictures.reduce((sum, tokens) => sum + tokens, 0);
 }
 
 /** Measured in the Mac app: simple work 1 to 4 cents, hard work 7 to 44; since the large model looks over the whole picture, a look costs 2 cents and not 1. */
@@ -52,6 +52,8 @@ export const wishPrice = (programs: number, hasEyes: boolean): { readonly aboutU
  * is about 6 cents and a look 2.4. With a key no larger model goes on, so Sonnet mends its own work twice at most, which is some 25 cents more; and no question leaves for which its most is not there any more.
  */
 export const DESK_PRICE = { aboutUsd: 0.3, mostUsd: 1 };
+/** Plain letters for each token when the most of its questions is set aside. Of 991 recorded ones Claude counted up to 1.27 times as many tokens as three letters for each give; two give 1.5 times. */
+export const DESK_LETTERS = 2;
 
 export const ASK_WAY_COPY = {
   /** First on the card before Send: the way and its price, nothing else. */

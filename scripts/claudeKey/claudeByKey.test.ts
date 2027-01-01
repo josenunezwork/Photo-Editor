@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { usdFor, type KeyTrouble } from '@/lib/automation/askWay/askWay';
+import { DESK_LETTERS, mostTokensIn, usdFor, type KeyTrouble } from '@/lib/automation/askWay/askWay';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { WriterError, writeProgram, type Who } from '@/lib/automation/program/writeProgram';
 
@@ -73,6 +73,19 @@ it('never passes the limit of a wish with questions side by side, even when each
   expect(purse.spentUsd).toBeCloseTo(answers.reduce((sum, { usd }) => sum + usd, 0), 9);
   expect(purse.spentUsd).toBeLessThanOrEqual(0.5);
   expect(purse.leftUsd).toBeCloseTo(0.5 - purse.spentUsd, 9);
+});
+
+it('a wish at the desk stays under its dollar though Claude counts 1.27 times the tokens that three letters for each give, the worst of 991 recorded questions', async () => {
+  const purse = new WishPurse(1), said = 'x'.repeat(45_000);
+  const deps = over((init) => stream({ type: 'message_start', message: { usage: { input_tokens: 0, cache_creation_input_tokens: Math.ceil(1.27 * mostTokensIn(said, [])), output_tokens: 1 } } }, says('Yes.'), ends({ output_tokens: asked(init).max_tokens }), STOP));
+  const whys: string[] = [];
+  while (!whys.includes('limit')) { const one = await ask(deps, { purse, given: { model: SONNET, system: '', content: [{ type: 'text', text: said }], letters: DESK_LETTERS } }); whys.push(one.is === 'answer' ? 'answer' : one.why); }
+  expect([whys.length > 3, purse.spentUsd > 0.8, purse.spentUsd <= 1]).toEqual([true, true, true]);
+});
+
+it('an answer that is cut because little was left of the amount says so', async () => {
+  const cut = (): Response => stream(START, says('Hel'), ends(undefined, 'max_tokens'), STOP);
+  expect([await ask(over(cut), { purse: new WishPurse(0.1) }), await ask(over(cut))]).toMatchObject([{ why: 'limit', usd: GOOD_USD }, { why: 'too-long' }]);
 });
 
 it('sets the higher price aside for a question to Haiku that is long', async () => {

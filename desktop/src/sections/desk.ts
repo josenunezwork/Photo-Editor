@@ -15,6 +15,7 @@ import * as nodePath from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 import { deskHostDoor, deskHostEnv, type DeskCall, type DeskGiven, type DeskHostDoor, type DeskReply } from '../../../scripts/deskHost/hostWire';
+import { DESK_LETTERS, heldToMost } from '../../../scripts/deskHost/whoAnswers';
 import { DESKTOP_MOST_DESK_OVER, isDeskJobOver, type AnyDeskRow, type DeskJob, type DesktopDeskStatus, type DesktopResponse } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { askWayHandlers } from '../askWayByKey';
 import { APP_SHORT_NAME } from '../brand';
@@ -105,7 +106,9 @@ export function createSection(context: SectionContext, deps: DeskSectionDeps = e
     if (!reply.ok) throw new DesktopSectionError(reply.code);
     return reply.value;
   };
-  const begin = async (job: DeskJob): Promise<null> => {
+  /** The one way in: what is asked for it later goes by `live`. */
+  const begin = async (asked: DeskJob): Promise<null> => {
+    const job = heldToMost(asked);
     live.set(job.id, job); own.add(job.id);
     try { return await call('start', { job }); } catch (error) { live.delete(job.id); throw error; }
   };
@@ -200,7 +203,7 @@ function electronDeps(context: SectionContext): DeskSectionDeps {
 export function deskModelsFor(context: SectionContext, { host, question }: DeskBundle, root: string, safeStorage: SafeStorageLike, more: Partial<Pick<DeskModelsDeps, 'signIn'>> & { readonly ai?: Partial<AiDeps> } = {}): DeskModels {
   const silent: SectionContext = { ...context, getWindow: () => null, emit: () => undefined }, accounts = createCliAccounts(nodeCliAccountsDeps(context.userDataPath));
   return openDeskModels({
-    ai: (mayStart) => createAiSection(silent, { claudeInput: claudeInputInPlaces, graceMs: DESK_GRACE_MS, ...more.ai, mayStart }), askWay: askWayHandlers(silent, createKeyStore(context.userDataPath, safeStorage)),
+    ai: (mayStart) => createAiSection(silent, { claudeInput: claudeInputInPlaces, graceMs: DESK_GRACE_MS, ...more.ai, mayStart }), askWay: askWayHandlers(silent, createKeyStore(context.userDataPath, safeStorage), process.env, DESK_LETTERS),
     signIn: more.signIn ?? (() => accounts.one('claude')), check: openQuestionCheck(() => new Worker(question, { env: deskHostEnv(process.env), stdout: true, stderr: true })),
     places: [homedir(), root, nodePath.dirname(nodePath.dirname(host))], handedOf: (id) => nodePath.join(root, id, 'handed'),
   });

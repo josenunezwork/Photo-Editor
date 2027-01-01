@@ -5,12 +5,12 @@
  * Opus stays out: it has no price (askWay/askWay.ts).
  */
 import { moneyText } from '@/lib/automation/askFace/moneyText';
-import { isKeyModel, KEY_TROUBLE_COPY, type KeyModel } from '@/lib/automation/askWay/askWay';
+import { DESK_LETTERS, DESK_PRICE, isKeyModel, KEY_TROUBLE_COPY, type KeyModel } from '@/lib/automation/askWay/askWay';
 import { OTHER_SIGN_IN, OTHER_SIGN_IN_LATER, SIGN_IN_COPY, SIGN_IN_MAY_HAVE_COST, unlessPlan, type SignIn } from '@/lib/automation/askWay/signIn';
 import { usedUpWords } from '@/lib/automation/askWay/usedUp';
 import { nextOf, WriterError, type WriterTrouble } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
-import type { DeskWishJob, DesktopAccountCli, DesktopAskWayAnswer, DesktopErrorCode } from '@/lib/platform/host/desktopBridgeContract';
+import type { DeskJob, DeskWishJob, DesktopAccountCli, DesktopAskWayAnswer, DesktopErrorCode } from '@/lib/platform/host/desktopBridgeContract';
 
 import { QUESTIONS_A_WISH } from '../../desktop/scripts/pydesk/deskLimits';
 import type { ModelAnswer, SentQuestion } from './hostWire';
@@ -70,6 +70,9 @@ function signInTrouble(error: unknown, paidBy: SignIn | undefined): string {
   return code === 'plan-used-up' ? usedUpWords(until) : code === 'offline' || code === 'too-long' ? `${KEY_TROUBLE_COPY[code]} ${mayHaveCost}` : mayHaveCost;
 }
 
+/** Whatever amount a window asks for, a wish by key has no more than the card names. */
+export const heldToMost = (job: DeskJob): DeskJob => (job.is === 'wish' && job.way === 'key' ? { ...job, mostUsd: Math.min(job.mostUsd, DESK_PRICE.mostUsd) } : job);
+
 /** `ask` holds the wish to its amount (desktop/src/askWayByKey.ts). */
 export async function answerByKey({ step, to }: Pick<SentQuestion, 'step' | 'to'>, ask: (asked: AskedOf<KeyModel>) => Promise<DesktopAskWayAnswer>): Promise<ModelAnswer> {
   const { model } = gearOf('claude-key');
@@ -80,4 +83,4 @@ export async function answerByKey({ step, to }: Pick<SentQuestion, 'step' | 'to'
   throw new NoDeskAnswer([KEY_TROUBLE_COPY[said.why], ...(said.usd > 0 ? [COPY.upTo(said.usd)] : [])].join(' '), said.usd, said.why === 'limit');
 }
 
-export { OTHER_SIGN_IN, OTHER_SIGN_IN_LATER };
+export { DESK_LETTERS, OTHER_SIGN_IN, OTHER_SIGN_IN_LATER };

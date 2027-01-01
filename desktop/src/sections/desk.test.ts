@@ -295,19 +295,19 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
     it('a wish by key that has come to its most sends nothing more, hands over the result it has and tells the limit', async () => {
       const one = app(wishing), most: number[] = [];
       await createKeyStore(one.folder, safeStorage).set('claude', KEY); writeAskWay(one.folder, 'key');
-      // Its program took nearly all of the 50 cents: a look would not fit in.
+      // The window asks for 2 dollars. The program took nearly all of the one that a wish may cost: a look does not fit in any more.
       const server = createServer((request, response) => {
         let body = '';
         request.setEncoding('utf8').on('data', (piece: string) => { body += piece; }).on('end', () => {
           most.push((JSON.parse(body) as { readonly max_tokens: number }).max_tokens);
-          response.end([{ type: 'message_start', message: { usage: { input_tokens: 100, output_tokens: 1 } } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: readFileSync(join(claude, 'program'), 'utf8') } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 49_500 } }, { type: 'message_stop' }].map((each) => `data: ${JSON.stringify(each)}\n\n`).join(''));
+          response.end([{ type: 'message_start', message: { usage: { input_tokens: 100, output_tokens: 1 } } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: readFileSync(join(claude, 'program'), 'utf8') } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 99_000 } }, { type: 'message_stop' }].map((each) => `data: ${JSON.stringify(each)}\n\n`).join(''));
         });
       });
       await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
       shut = () => { server.closeAllConnections(); server.close(); };
       vi.stubEnv('GIMPSHOP_CLAUDE_API', `http://127.0.0.1:${(server.address() as AddressInfo).port.toString()}`);
-      const job = await begin(one, `${OPEN}cg.finish(red, 'It is red.')`, { way: 'key', pays: 'key', mostUsd: 0.5 }), rows = await read(one, job), end = rows.at(-1)!, [file] = end.files as readonly { readonly file: string }[];
-      expect([most.length, rows.filter(({ is }) => is === 'limit')]).toMatchObject([1, [{ limit: 'usd', value: 0.5, says: 'This wish has come to the most that it may cost on your API key, which is 50 cents' }]]);
+      const job = await begin(one, `${OPEN}cg.finish(red, 'It is red.')`, { way: 'key', pays: 'key', mostUsd: 2 }), rows = await read(one, job), end = rows.at(-1)!, [file] = end.files as readonly { readonly file: string }[];
+      expect([most.length, rows.filter(({ is }) => is === 'limit')]).toMatchObject([1, [{ limit: 'usd', value: 1, says: 'This wish has come to the most that it may cost on your API key, which is $1' }]]);
       expect([end.is, end.end, readFileSync(join(one.folder, 'desk', job.id, file!.file)).subarray(1, 4).toString('latin1')]).toEqual(['ended', 'in doubt', 'PNG']);
     });
 
