@@ -9,15 +9,14 @@ import { isByKey } from '@/lib/automation/askWay/askByKey';
 import { ASK_WAY_COPY, type AskWay } from '@/lib/automation/askWay/askWay';
 import { programWriters } from '@/lib/automation/program/writeProgram';
 import { plainBoxText } from '@/lib/automation/programBox/programBox';
-import { knownDeskRow, type DeskDoubtRow, type DeskEndedRow, type DeskMadeBy, type DeskFile, type DeskQuestionRow, type DeskRow, type DeskStoppedRow } from '@/lib/deskWire';
-import type { DesktopDeskLack } from '@/lib/platform/host/desktopBridgeContract';
+import { knownDeskRow, sameDeskNames, type AnyDeskRow, type DeskDoubtRow, type DeskEndedRow, type DeskMadeBy, type DeskFile, type DeskQuestionRow, type DeskRow, type DeskStoppedRow } from '@/lib/deskWire';
+import type { DesktopDeskLack, DesktopDeskRows } from '@/lib/platform/host/desktopBridgeContract';
 import { getPlatformHost, type PlatformDeskSection } from '@/lib/platform/host/platformHost';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { openProgramForWish, useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { PROGRAM_BOX_COPY } from '@/ui/canvas/program-box-lazy/programBoxCopy';
 
-import { giveBackUnsaid } from './askPanelBox';
-import { deskSendsFull, deskSendsShort, type DeskGiven } from './deskSends';
+import { deskSendsFull, deskSendsShort, shownName, type DeskGiven } from './deskSends';
 
 /** Pictures into a job. */
 export interface DeskHandOver {
@@ -42,7 +41,8 @@ const COPY = {
   silent: 'The work does not answer. It may still be running: open Ask again in a moment to see it.', gone: 'This work is no longer there. Ask again.', fromBefore: 'This was asked before the window closed. Press Try Again and say all of it once more.', nothingToKeep: 'There is nothing to keep yet.',
   step: (stage: number, of: number) => `step ${String(stage + 1)} of ${String(of)}`, money: (usd: number) => `${moneyText(usd)} so far`, answers: (count: number) => `${countNoun(count, 'answer')} so far`, better: 'The second try is better and takes the place of the first', notBetter: 'The second try was no better, so the first one stays',
   asks: (by: string, words: string) => (by === 'desk' ? `Ask wants to know: ${words}` : `${by === 'program' ? 'The program asks' : by === 'writer' ? 'Claude asks' : 'The work asks'}: “${words}”`), offers: (choices: string, others: number) => `It offers: ${choices}${others > 0 ? ` and ${String(others)} more` : ''}.`, noAnswerYet: 'This version cannot send an answer yet, so the work waits. Stop ends it, and what is made so far is kept.',
-  notHandedOn: 'The result from before could not be handed over, so nothing was sent. Press Try Again and say all of it once more.', about: (names: string) => `What these words led to is in ${names}. What follows is about it:`,
+  notHandedOn: 'The result from before could not be handed over, so nothing was sent. Press Try Again and say all of it once more.', about: (names: string, went: number, of: number) => `What these words led to is in ${names}${went < of ? `, ${String(went)} of its ${String(of)} files` : ''}. What follows is about it:`, someWent: (went: number, of: number) => `Claude gets ${String(went)} of the ${String(of)} results from before.`,
+  sameNames: (one: string, other: string) => `“${one}” and “${other}” are one name to this Mac, so one would take the place of the other. Rename one of them.`,
   note: (words: string) => `Claude’s note: “${words}”`, nothingMade: 'Nothing was made.', reason: (words: string) => `The reason given: “${words}”`,
   madeBy: ({ engine, model, tools }: { readonly engine: string; readonly model: string; readonly tools: string }) => `Made on this Mac${engine}${model}${tools}.`, engine: { python: ' with Python', kit: ' with Ask’s older tools' } as Readonly<Record<string, string>>, model: (name: string) => `, by a program that ${name} wrote`, anotherModel: 'another model', tools: (names: string) => `, with ${names}`, otherTools: (count: number) => countNoun(count, 'other tool'), byPlan: (count: number) => `${countNoun(count, 'answer')} from your Claude plan.`,
   tool: { cut: 'the cut-out', cutout: 'the cut-out', find: 'the finder', clear: 'the fill', recolor: 'recolor', match: 'color match', relight: 'relight', shadow: 'shadow', text: 'text', write: 'text', lines: 'text', arc: 'text', doc: 'layers', print: 'print', shading: 'shading', sticker: 'sticker' } as Readonly<Record<string, string>>,
@@ -73,7 +73,7 @@ const THIRDS = [['Top left', 'Top', 'Top right'], ['Left', 'Middle', 'Right'], [
 const thirdOf = (from: number, to: number, length: number): 0 | 1 | 2 => Math.max(0, Math.min(2, Math.floor(((from + to) / 2 / length) * 3))) as 0 | 1 | 2;
 /** A place on the open photo is lit there. Of any other picture it is said in words. */
 function doubtFor({ by, isUnasked, isUnsure, place, why }: DeskDoubtRow, file: DeskFile | null, photo: DeskGiven['photos'][number] | null, isFiles: boolean, mendUsd: number): AskFaceDoubt {
-  const width = file?.width ?? 0, height = file?.height ?? 0, name = plain(file?.name ?? null, 80), isLit = place !== null && photo !== null && photo.width === width && photo.height === height;
+  const width = file?.width ?? 0, height = file?.height ?? 0, name = file ? plain(shownName(file.name), 80) : '', isLit = place !== null && photo !== null && photo.width === width && photo.height === height;
   const where = place && !isLit && width > 0 && height > 0 ? COPY.at(THIRDS[thirdOf(place[1], place[3], height)][thirdOf(place[0], place[2], width)], isFiles ? '' : name) : '';
   return {
     why: [`${wordFor(COPY.found, by) ?? COPY.foundBy}: “${plain(why, SAID)}”.`, isUnsure ? COPY.unsure : '', isUnasked ? COPY.unasked : '', where].filter(Boolean).join(' '),
@@ -85,7 +85,7 @@ interface Told { /** The open photo that the job works on, where that is known. 
 /** Rows as the card draws them. */
 function tellRows(send: (event: AskFaceEvent) => void, { isFiles, photo, way: agreed }: Told) {
   const tools = new Map<number, string>(), doubts: DeskDoubtRow[] = [], tries = new Map<number, readonly DeskFile[]>();
-  let step = '', limit = '', way: string | null = agreed, usd = 0, answers = 0, standing = 1, asks: DeskAsks | null = null, /** What made the last try, for a job that ends early. */ made: DeskMadeBy | null = null, /** Stop was pressed: what it came to is not to be covered by the next step. */ isQuiet = false;
+  let step = '', limit = '', way: string | null = agreed, usd = 0, answers = 0, standing = 1, asks: DeskAsks | null = null, /** What made the last try, for a job that ends early. */ made: DeskMadeBy | null = null, /** Stop was pressed: what it came to is not to be covered by the next step. */ isQuiet = false, /** What the person should know of how it began. */ beginning = '';
   const say = (words: string, kind: 'saying' | 'checking' = 'saying'): void => {
     if (words === '' || isQuiet || asks) return;
     const soFar = usd > 0 && way !== 'plan' ? COPY.money(usd) : way !== 'key' && answers > 0 ? COPY.answers(answers) : '';
@@ -113,15 +113,15 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, photo, way: ag
     if (end === 'refused') { send({ kind: 'done', how: 'gave up', words: [COPY.nothingMade, ...(note === '' ? [] : [`${COPY.reason(note)}.`])].join(' ') }); return; }
     const ofStanding = doubts.filter((one, at) => (one.try === null || one.try === standing) && doubts.findIndex(({ by, why }) => by === one.by && why === one.why) === at);
     send({
-      kind: 'did', keeps: [], lines: [...(files.length === 0 ? [COPY.nothingMade] : []), ...(note === '' ? [] : [`${COPY.note(note)}.`]), ...(files.length === 0 ? [] : [madeByWords(row)]), ...(way === 'plan' && answers > 0 ? [COPY.byPlan(answers)] : [])],
+      kind: 'did', keeps: [], lines: [...(beginning === '' ? [] : [beginning]), ...(files.length === 0 ? [COPY.nothingMade] : []), ...(note === '' ? [] : [`${COPY.note(note)}.`]), ...(files.length === 0 ? [] : [madeByWords(row)]), ...(way === 'plan' && answers > 0 ? [COPY.byPlan(answers)] : [])],
       doubts: ofStanding.map((one) => doubtFor(one, one.picture === null ? null : (tries.get(one.try ?? standing) ?? files)[one.picture] ?? null, photo, isFiles, way === 'key' ? PRICE.aboutUsd : 0)),
-      ...(isFiles ? { fresh: files.map(({ name }) => ({ name: plain(name, 120) })) } : {}),
+      ...(isFiles ? { fresh: files.map(({ name }) => ({ name: plain(shownName(name), 120) })) } : {}),
     });
     send({ kind: 'done', how: 'finished' });
   };
   const hear = (row: DeskRow): void => {
     switch (row.is) {
-      case 'started': if (row.isAgain) { tools.clear(); say(COPY.goesOn); } return;
+      case 'started': if (row.isAgain) { tools.clear(); asks = null; say(COPY.goesOn); } return;
       case 'step': {
         tools.clear(); step = plain(row.says).replace(/\.$/u, '');
         if (step !== '' && row.stage !== null && row.of !== null && row.of > 1) step = `${step}, ${COPY.step(row.stage, row.of)}`;
@@ -143,7 +143,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, photo, way: ag
       case 'view': case 'photo': return;
     }
   };
-  return { hear, stopped, get asks() { return asks; }, stops: (is: boolean) => { isQuiet = true; send({ kind: 'saying', words: is ? COPY.stops : COPY.notStopped }); } };
+  return { hear, stopped, begins: (words: string) => { beginning = words; say(words); }, get asks() { return asks; }, stops: (is: boolean) => { isQuiet = true; send({ kind: 'saying', words: is ? COPY.stops : COPY.notStopped }); } };
 }
 function choicesOf(all: readonly string[]): Pick<DeskAsks, 'choices' | 'others'> {
   const some = all.slice(0, MOST_CHOICES).map((one) => plain(one, CHOICE)).filter(Boolean);
@@ -168,23 +168,30 @@ export function deskRun(desk: PlatformDeskSection, work: Work, send: (event: Ask
 
   const follow = async (job: Job): Promise<void> => {
     const { halt: { signal }, id } = job;
+    // The end of the whole job. A start behind it takes it back, so it counts only when no row is left to read.
+    let last: AnyDeskRow | null = null;
+    const over = (any: AnyDeskRow): void => {
+      const row = knownDeskRow(any);
+      end(job, () => { if (row?.is === 'ended') job.made = row.files; if (row) job.rows.hear(row); else send({ kind: 'done', how: 'gave up', words: COPY.unread }); });
+    };
     for (let from = 0, misses = 0; !signal.aborted;) {
-      const reply = await desk.rows({ id, from, waitMs: WAIT_MS }).catch(() => null);
+      const reply: Awaited<ReturnType<PlatformDeskSection['rows']>> | null = await desk.rows({ id, from, ...(last ? {} : { waitMs: WAIT_MS }) }).catch(() => null);
       if (signal.aborted) return;
+      if (last && (!reply?.ok || reply.value.rows.length === 0)) { over(last); return; }
       if (!reply?.ok) {
         misses += 1;
         if (reply?.code === 'not-found' || misses >= MOST_MISSES) { giveUp(job, reply?.code === 'not-found' ? COPY.gone : COPY.silent); return; }
         await pause(PAUSE_MS * 2 ** misses, signal);
         continue;
       }
-      const { isOver, next, rows } = reply.value;
+      const { isOver, next, rows }: DesktopDeskRows = reply.value;
       misses = 0; from = Math.max(next, from + rows.length);
       for (const any of rows) {
+        if (any.is === 'started') last = null;
+        // By its kind alone, whatever else stands in it. One with a photo ends the work on that photo.
+        if (any.is === 'ended' || any.is === 'stopped') { if (any.photo === undefined || any.photo === null) last = any; continue; }
         const row = knownDeskRow(any);
-        // By its kind alone, as the desk counts it: nothing comes after such a row, whatever else stands in it.
-        if (any.is === 'ended' || any.is === 'stopped') { end(job, () => { if (row?.is === 'ended') job.made = row.files; if (row) job.rows.hear(row); else send({ kind: 'done', how: 'gave up', words: COPY.unread }); }); return; }
-        if (!row) continue;
-        job.rows.hear(row);
+        if (row) job.rows.hear(row);
       }
       if (rows.length > 0) continue;
       // It is over and has no last row: it was cut off.
@@ -196,13 +203,16 @@ export function deskRun(desk: PlatformDeskSection, work: Work, send: (event: Ask
     if ('there' in work) return;
     const { given, handOver, isFiles, way } = work, job = open(newJobId(), { photo: isFiles ? null : given.photos[0] ?? null, isFiles, way }), { signal } = job.halt;
     send({ kind: 'started', who: 'Claude' });
+    const same = sameNamesIn(given);
+    if (same !== null) { giveUp(job, same); return; }
     const refusal = await handOver.give(job.id, given, signal).catch(() => COPY.notGiven);
     if (signal.aborted) return;
     if (refusal !== null) { giveUp(job, refusal); return; }
-    const before = from && from.made.length > 0 ? await handOn(desk, from, job.id, given.photos.map(({ name }) => name), signal).catch(() => null) : [];
+    const before = from && from.made.length > 0 ? await handOn(desk, from, job.id, namesIn(given), signal).catch(() => null) : [], of = from?.made.length ?? 0;
     if (signal.aborted) return;
     if (before === null) { giveUp(job, COPY.notHandedOn); return; }
-    const wish = before.length > 0 ? [...said.slice(0, -1), COPY.about(listed(before)), said.at(-1)!] : said;
+    if (before.length > 0 && before.length < of) job.rows.begins(COPY.someWent(before.length, of));
+    const wish = before.length > 0 ? [...said.slice(0, -1), COPY.about(listed(before), before.length, of), said.at(-1)!] : said;
     const starting = desk.start({ job: { is: 'wish', id: job.id, wish: wish.join('\n'), photos: [...given.photos.map(({ name }) => name), ...before], ...(given.lists?.length ? { texts: given.lists.map(({ name }) => name) } : {}), way, mostUsd: way === 'key' ? PRICE.mostUsd : 0 } }).catch(() => null);
     job.starting = starting;
     const reply = await starting;
@@ -265,16 +275,21 @@ export function deskRun(desk: PlatformDeskSection, work: Work, send: (event: Ask
   };
 }
 
+const namesIn = ({ lists = [], photos }: DeskGiven): readonly string[] => [...photos, ...lists].map(({ name }) => name);
+/** In words, where the disk would hold two of them for one file; the names as they are, or nobody could tell which. */
+function sameNamesIn(given: DeskGiven): string | null {
+  const two = sameDeskNames(namesIn(given));
+  return two && COPY.sameNames(plain(shownName(two[0]), 120), plain(shownName(two[1]), 120));
+}
 /** What came of one job goes into the next, so that Claude sees what the new words are about. Its names there, or null where a picture of it cannot be had. */
 async function handOn(desk: PlatformDeskSection, { id, made }: Job, to: string, taken: readonly string[], signal: AbortSignal): Promise<readonly string[] | null> {
   const names: string[] = [];
-  for (const { file, width } of made.slice(0, MOST_HANDED_ON)) {
-    if (width === null) continue;
+  for (const { file } of made.filter(({ width }) => width !== null).slice(0, MOST_HANDED_ON)) {
     const picture = await desk.take({ id, file });
     signal.throwIfAborted();
     if (!picture.ok || !('pixels' in picture.value)) return null;
     let name = '';
-    for (let at = names.length + 1; name === '' || taken.includes(name) || names.includes(name); at += 1) name = `before-${String(at)}.png`;
+    for (let at = names.length + 1; name === '' || sameDeskNames([...taken, ...names, name]); at += 1) name = `before-${String(at)}.png`;
     const reply = await desk.give({ id: to, name, ...picture.value });
     signal.throwIfAborted();
     if (!reply.ok) return null;
@@ -296,19 +311,20 @@ async function stopForSure(desk: PlatformDeskSection, id: string): Promise<void>
   inHand.delete(id);
   await pickUp(desk, id, true);
 }
-/** Gives a wish that still runs, and that no card follows, to the bar that stands there empty; `isUnstopped` also to one that is closed. Words in it go back to where they can be sent. */
+/** Gives a wish that still runs, and that no card follows, to the bar that stands there empty; `isUnstopped` also to one that is closed. */
 async function pickUp(desk: PlatformDeskSection, id: string, isUnstopped = false): Promise<boolean> {
-  const isFree = (): boolean => { const { begun, isAlive, older, open } = useProgramBoxWindow.getState(); return (open ? !isAlive && !older : isUnstopped) && begun === null; };
+  const isFree = (): boolean => { const { begun, isAlive, isNew, older, open } = useProgramBoxWindow.getState(); return (open ? !isAlive && !older && !isNew : isUnstopped) && begun === null; };
   if (!isFree() || inHand.has(id)) return false;
   inHand.add(id);
   const first = await desk.rows({ id, from: 0 }).catch(() => null);
   if (!first?.ok || !isFree()) { inHand.delete(id); return false; }
-  const started = first.value.rows.map(knownDeskRow).find((row) => row?.is === 'started'), said: AskFaceEvent[] = [], { open, wish } = useProgramBoxWindow.getState(), unsaid = open ? wish.trim() : '';
+  const started = first.value.rows.map(knownDeskRow).find((row) => row?.is === 'started'), said: AskFaceEvent[] = [];
   let hear: ((event: AskFaceEvent) => void) | null = null;
   const run = deskRun(desk, { there: id, isUnstopped }, (event) => { if (hear) hear(event); else said.push(event); });
   const words = started?.is === 'started' ? started.wish ?? '' : '', begun: AskBegun = { words, files: null, run, hears: (to) => { hear = to; for (const event of said.splice(0)) to(event); } };
-  if (unsaid !== '') giveBackUnsaid(unsaid);
-  if (open) useProgramBoxWindow.setState({ begun }); else openProgramForWish('', null, begun);
+  // With another wish the window puts up a new bar, and the one that goes gives back what was typed in it. Not through `openProgramForWish` alone: the same wish would leave the old bar there.
+  const { open, wish } = useProgramBoxWindow.getState();
+  if (open) useProgramBoxWindow.setState({ begun, wish: words === wish ? `${words} ` : words }); else openProgramForWish('', null, begun);
   return true;
 }
 
@@ -330,6 +346,8 @@ export function deskRoad(handOver: DeskHandOver | null): AskRoad {
       const found = await handOver.look(files, signal, added);
       if (signal.aborted) return null;
       if (typeof found === 'string') return { cannot: found };
+      const same = sameNamesIn(found.given);
+      if (same !== null) return { cannot: same };
       const { given, pictures } = found, way: AskWay = isByKey(writer) ? 'key' : 'plan';
       seen = { given, handOver, isFiles: files !== null, way };
       return {

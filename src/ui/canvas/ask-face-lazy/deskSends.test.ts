@@ -64,6 +64,8 @@ it.each<[string, DeskAskedPart]>([
   ['the short form with the name', { is: 'made', text: 'opened ~dev/Pictures' }],
   ['another folder of the job', { is: 'made', text: 'read /Volumes/Shop\\ photos/cup.jpg' }],
   ['a picture written as letters', { is: 'made', text: `/9j/${'4AAQSkZJRgABAQ'.repeat(60)}` }],
+  ['the same as hex', { is: 'made', text: '0123456789abcdef'.repeat(40) }],
+  ['the same in lines under a printed mask', { is: 'made', text: `${'01'.repeat(32)}\n`.repeat(7) + `${'4AAQSkZJRgABAQ'.repeat(5)}\n`.repeat(3) }],
   ['the same in lines', { is: 'made', text: `${'4AAQSkZJRgABAQ'.repeat(5)}\n`.repeat(12) }],
 ])('%s is found in the middle of a run', (_, part) => {
   expect(refused([...run.slice(0, 9), part, ...run.slice(9)])).toEqual([part.is]);
@@ -74,7 +76,7 @@ it('prints without an end are refused by their sum', () => {
   expect([refused([print, print]), refused([print, print, print])]).toEqual([[], ['made']]);
 });
 
-it.each(['Kitchen/Home/Garden,12', 'https://shop.example/home/cups?size=12', '/Volumes/Shop photosets is another disk, and about ~3/4 of it', 'https://shop.example/~/cup', `${'0.1234, '.repeat(900)}`, 'a'.repeat(64)])('a print that names no place on this Mac goes: %#', (text) => {
+it.each(['Kitchen/Home/Garden,12', 'https://shop.example/home/cups?size=12', '/Volumes/Shop photosets is another disk, and about ~3/4 of it', 'https://shop.example/~/cup', `${'0.1234, '.repeat(900)}`, 'a'.repeat(64), `${'0011011101'.repeat(6)}0110\n`.repeat(30), `${'0123456789'.repeat(6)}0110\n`.repeat(30), '-'.repeat(900)])('a print that names no place on this Mac goes: %#', (text) => {
   expect(refused([{ is: 'made', text }])).toEqual([]);
 });
 
@@ -85,4 +87,9 @@ it.each<[string, Uint8Array]>([
   const sent = questionThatMayGo([{ is: 'photo', name: 'cup.jpg', jpeg: file }], sending), [one] = 'goes' in sent ? sent.goes : [];
   const jpegOut = one && 'jpeg' in one ? one.jpeg : new Uint8Array(), seen = decode(jpegOut, { useTArray: true });
   expect([new TextDecoder('latin1').decode(jpegOut).includes('Users'), jpegOut.length < PHOTO.length * 1.2, seen.width, seen.height, seen.data[0]! < 60, seen.data.at(-2)! > 150]).toEqual([false, true, 104, 78, true, true]);
+});
+
+it('a name that nobody can read is told so that it can be', () => {
+  const full = deskSendsFull({ photos: ['cup\n\u202egpj.jpg', ' \u200b '].map((name) => ({ name, width: 1, height: 1 })) });
+  expect(full).toContain('The names of your photos: cup gpj.jpg, a file without a name.');
 });

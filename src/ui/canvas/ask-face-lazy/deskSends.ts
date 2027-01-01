@@ -40,6 +40,8 @@ const MOST_PHOTO = { long: 1100, short: 1100 }, MOST_VIEW = { long: 3200, short:
 /** Letters of all findings in one question: the longest program with its prints, twice. */
 const MOST_MADE = 60_000;
 
+/** A name as a person can read it: a disk takes line breaks, signs that turn the text around, and nothing but spaces. */
+export const shownName = (name: string): string => name.replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\s]+/gu, ' ').trim() || 'a file without a name';
 const ofPhotos = ({ photos }: DeskGiven, one: string, more: string): string => (photos.length === 1 ? one : more);
 const listed = (all: readonly string[], comma = ''): string => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')}${comma} and ${all.at(-1)!}`);
 /** A place on this Mac names the person. */
@@ -51,8 +53,12 @@ function namesPlace(text: string, places: DeskSending['places']): boolean {
   const all = places.map((place) => plain(place).replace(/^\/private(?=\/)/u, '').replace(/\/+$/u, '')).filter((place) => place !== '');
   return ways.some((words) => all.some((place) => isIn(words, place)) || [...words.matchAll(/(?<![\p{L}\p{N}_./~])~([\p{L}\p{N}_.-]*)\//gu)].some(([, name]) => name === '' || name === user));
 }
-/** Bytes written as letters: a picture, or anything else, that no check of pictures sees. No sentence, number or name has so many letters without a space. */
-const BYTES_AS_LETTERS = /[\w+/=-]{400}|(?:[\w+/=-]{40,}\s+){6}/u;
+/**
+ * Bytes written as letters: a picture, or anything else, that no check of pictures sees. No sentence, number or name has so many letters without a space. A mask, a
+ * row of numbers or a rule that a program prints has: it is all digits, or of a few signs.
+ */
+const LONG_RUNS = /[\w+/=-]{400,}|(?:[\w+/=-]{40,}\s+){6,}/gu, FEW_SIGNS = 4;
+const holdsBytes = (text: string): boolean => (text.match(LONG_RUNS) ?? []).some((run) => !/^[\d\s-]+$/u.test(run) && new Set(run.replaceAll(/\s/gu, '')).size > FEW_SIGNS);
 
 const isSmall = ({ data, height, width }: DeskPixels, { long, short }: typeof MOST_PHOTO): boolean => Math.min(width, height) > 0 && Math.max(width, height) <= long && Math.min(width, height) <= short && data.length === width * height * 4;
 
@@ -60,20 +66,20 @@ const isSmall = ({ data, height, width }: DeskPixels, { long, short }: typeof MO
 const LIST: { readonly [K in DeskPart['is']]: Item<K> } = {
   words: { says: () => ({ short: 'your words', full: 'Your words.' }), fits: ({ text }, { words }) => words.includes(text) || text === words.join('\n') },
   name: {
-    says: (to) => ({ short: ofPhotos(to, 'the name of your photo', 'the names of your photos'), full: `${ofPhotos(to, 'The name of your photo', 'The names of your photos')}: ${to.photos.map(({ name }) => name).join(', ')}.` }),
+    says: (to) => ({ short: ofPhotos(to, 'the name of your photo', 'the names of your photos'), full: `${ofPhotos(to, 'The name of your photo', 'The names of your photos')}: ${to.photos.map(({ name }) => shownName(name)).join(', ')}.` }),
     fits: ({ text }, { photos }) => photos.some(({ name }) => name === text),
   },
   layer: {
-    says: ({ layers = [], ...to }) => (layers.length === 0 ? null : { short: `the names and words of the layers in ${ofPhotos(to, 'it', 'them')}`, full: `The names of the layers and the words in them: ${layers.map(({ name }) => name).join(', ')}.` }),
+    says: ({ layers = [], ...to }) => (layers.length === 0 ? null : { short: `the names and words of the layers in ${ofPhotos(to, 'it', 'them')}`, full: `The names of the layers and the words in them: ${layers.map(({ name }) => shownName(name)).join(', ')}.` }),
     fits: ({ text }, { layers = [] }) => layers.some(({ name, words }) => text === name || text === words),
   },
   list: {
-    says: ({ lists = [] }) => (lists.length === 0 ? null : { short: lists.length === 1 ? 'your list' : 'your lists', full: `The words of ${lists.length === 1 ? 'your list' : 'your lists'}: ${lists.map(({ name }) => name).join(', ')}.` }),
+    says: ({ lists = [] }) => (lists.length === 0 ? null : { short: lists.length === 1 ? 'your list' : 'your lists', full: `The words of ${lists.length === 1 ? 'your list' : 'your lists'}: ${lists.map(({ name }) => shownName(name)).join(', ')}.` }),
     fits: ({ name, text }, { lists = [] }) => lists.some((one) => one.name === name && one.words.includes(text)),
   },
   made: {
     says: (to) => ({ short: `what the work finds in ${ofPhotos(to, 'your photo', 'your photos')}`, full: `What the work finds out on this Mac: the program that Claude wrote, what it printed, and what was measured. It can hold sizes, colors and words from your ${ofPhotos(to, 'photo', 'photos')}${to.lists?.length ? ' and lists' : ''}.` }),
-    fits: ({ text }, { places }) => !BYTES_AS_LETTERS.test(text) && !namesPlace(text, places),
+    fits: ({ text }, { places }) => !holdsBytes(text) && !namesPlace(text, places),
   },
   photo: {
     isPicture: true,

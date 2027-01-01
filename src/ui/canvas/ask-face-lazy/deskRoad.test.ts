@@ -4,8 +4,9 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { nextAskFace, NOTHING_ASKED, type AskFaceEvent, type AskFaceNow, type AskSends } from '@/lib/automation/askFace/askFace';
-import { isDeskRow, type AnyDeskRow, type DeskJob, type DeskRow } from '@/lib/deskWire';
+import { isDeskJobOver, isDeskRow, type AnyDeskRow, type DeskJob, type DeskRow } from '@/lib/deskWire';
 import { isDeskJob } from '@/lib/platform/host/desktopBridgeContract';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 
 /** A desk that stands in for the app's: it keeps jobs and their rows, and outlives every road that reads them. */
@@ -36,7 +37,7 @@ vi.mock('./programRoad', () => ({ programRoad: (actions: object) => ({ today: ac
 
 import { AskFaceWindow } from './AskFaceWindow';
 import { askRoads } from './askRoads';
-import { deskRoad, type DeskHandOver, type DeskRoadRun } from './deskRoad';
+import { deskRoad, deskRun, type DeskHandOver, type DeskRoadRun } from './deskRoad';
 
 const PHOTO = { name: 'cup.jpg', width: 400, height: 300 }, FILE = { file: 'tries/1/cup.png', name: 'cup.png', width: 400, height: 300 };
 const handOver: DeskHandOver = { look: () => Promise.resolve({ given: { photos: [PHOTO] }, pictures: [new Uint8Array([1])] }), give: (id) => { desk.calls.push(`give ${String(id.length)}`); return Promise.resolve(null); } };
@@ -47,7 +48,8 @@ const job = (): { job: unknown; rows: unknown[]; isOver: boolean } => [...desk.j
 type Loose = { readonly is: DeskRow['is'] } & Readonly<Record<string, unknown>>;
 function tell(...rows: readonly Loose[]): void {
   const one = job();
-  for (const row of rows.map((each) => ({ at: 1, ...each }) as AnyDeskRow)) { expect(isDeskRow(row)).toBe(true); one.rows.push(row); if (row.is === 'ended' || row.is === 'stopped') one.isOver = true; }
+  for (const row of rows.map((each) => ({ at: 1, ...each }) as AnyDeskRow)) { expect(isDeskRow(row)).toBe(true); one.rows.push(row); }
+  one.isOver = isDeskJobOver(one.rows as AnyDeskRow[]);
   for (const wake of desk.hears) wake();
 }
 const until = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: 2000, interval: 5 });
@@ -170,6 +172,42 @@ it('what is said about a result goes with that result, and with nothing where it
   expect(desk.calls.filter((one) => one === 'start')).toHaveLength(2);
 });
 
+it('of many results the person and Claude hear how many went along', async () => {
+  const files = [...Array.from({ length: 12 }, (_, at) => ({ ...FILE, file: `${String(at)}.png`, name: `${String(at)}.png` })), { ...FILE, file: 'all.psd', name: 'all.psd', width: null, height: null }];
+  await begin();
+  tell({ ...ENDED, files });
+  await until(() => { expect(now.phase).toBe('done'); });
+  run.still('darker', 0);
+  await until(() => { expect(now.live.line).toBe('Claude gets 8 of the 13 results from before.'); });
+  await until(() => { expect(desk.calls.filter((one) => one === 'start')).toHaveLength(2); });
+  const second = job().job as Extract<DeskJob, { is: 'wish' }>;
+  expect([second.photos.length, second.wish.includes('before-8.png, 8 of its 13 files.')]).toEqual([9, true]);
+  tell(ENDED);
+  await until(() => { expect(now.did[0]).toBe('Claude gets 8 of the 13 results from before.'); });
+});
+
+it('two names that are one to the disk are named before Send and never handed over', async () => {
+  const given = { photos: [PHOTO], lists: [{ name: 'CUP.jpg', words: 'a' }] }, said = '“cup.jpg” and “CUP.jpg” are one name to this Mac, so one would take the place of the other. Rename one of them.';
+  expect(await deskRoad({ ...handOver, look: () => Promise.resolve({ given, pictures: [] }) }).sends(null, signal())).toEqual({ cannot: said });
+  run = deskRun(getPlatformHost().desk!, { words: 'x', given, isFiles: false, way: 'plan', handOver }, hear);
+  expect([now.live.line, desk.calls]).toEqual([said, []]);
+});
+
+it('only the end of the whole job ends it, and a start behind that takes it back', async () => {
+  await begin();
+  const aside = { is: 'stopped', by: 'trouble', why: null } as const;
+  tell(STARTED, { ...aside, photo: 'cup.jpg' }, step('Working on it'));
+  await until(() => { expect(now.live.line).toBe('Working on it'); });
+  // In one reply, and with the start in the next.
+  tell(aside, { ...STARTED, isAgain: true }, step('Setting the words'));
+  await until(() => { expect(now.live.line).toBe('Setting the words'); });
+  tell(step('One'), step('Two'), aside, { ...STARTED, isAgain: true }, step('Three'));
+  await until(() => { expect(now.live.line).toBe('Three'); });
+  // What comes late behind the end still counts.
+  tell(made(1, 'made'), ENDED, doubt('code', 'The shadow is hard'), { is: 'unread' } as never);
+  await until(() => { expect([now.phase, now.doubts.length]).toEqual(['done', 1]); });
+});
+
 it('a job thrown away that cannot be stopped comes back into view and says so', async () => {
   await begin();
   tell(STARTED, step('Working on it'));
@@ -234,17 +272,17 @@ it('a wish to undress a person goes nowhere, first or later', async () => {
   expect([now.live.end, desk.calls]).toEqual(['gave up', []]);
 });
 
-it('after the window was loaded again the bar goes on with the job that runs, and words that stood there are given back', async () => {
+it('after the window was loaded again the bar goes on with the job that runs', async () => {
   await begin();
   tell(STARTED, step('Working on it'));
   await until(() => { expect(now.live.line).toBe('Working on it'); });
   run.leave();
   expect(desk.calls).not.toContain('stop');
   now = NOTHING_ASKED; lines = [];
-  useProgramBoxWindow.setState({ open: true, wish: 'Something new' });
+  useProgramBoxWindow.setState({ open: true });
   expect(await deskRoad(handOver).sends(null, signal())).toEqual({ cannot: 'Ask is still at work on what you asked before.' });
   const begun = useProgramBoxWindow.getState().begun!;
-  expect([begun.words, desk.calls.at(-1)]).toEqual(['A white ground', 'back: Something new']);
+  expect(begun.words).toBe('A white ground');
   begun.hears(hear);
   run = begun.run as DeskRoadRun;
   await until(() => { expect(now.live.line).toBe('Working on it'); });
@@ -262,10 +300,13 @@ it('on the card itself: a job that ran while no window stood there is drawn when
   localStorage.setItem('gimpshop:askAtPythonDesk', 'true');
   useProgramBoxWindow.setState({ on: true, open: true });
   render(createElement(AskFaceWindow));
+  // Typed while the bar still looks for what runs.
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Something new' } });
   expect(await screen.findByText('Working on it')).toBeTruthy();
   tell(QUESTION);
   expect(await screen.findByText(/^The program asks: .*cannot send an answer yet/u)).toBeTruthy();
   expect(screen.queryByRole('textbox')).toBeNull();
+  expect(desk.calls).toContain('back: Something new');
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
   expect(await screen.findByText(/^Stopped early\./u)).toBeTruthy();
 });
