@@ -18,7 +18,7 @@ export const PROGRAM_BOX_COPY = {
   title: 'Ask', cancel: 'Cancel', keep: 'Keep', run: 'Run', stop: 'Stop', save: 'Save', saveAll: 'Save All',
   about: 'Ask works in a closed box on this Mac. It sees only what you hand it, and nothing changes until you keep it.',
   program: 'Program', photo: 'This Photo', running: 'Working', files: 'Files…', results: 'Results', shown: 'New layers shown',
-  wish: 'What should happen?', on: 'Use on', someFiles: (count: number) => (count === 1 ? '1 File' : `${String(count)} Files`), writer: 'Written by', write: 'Send and Try', picture: (count: number) => (count === 1 ? 'Send this small picture, too' : 'Send these small pictures, too'), showSent: 'Show All That Is Sent', adds: 'Claude’s own program on this Mac adds the e-mail address of your account and which system this Mac runs, as it does with everything you ask it.',
+  wish: 'What should happen?', on: 'Use on', someFiles: (count: number) => (count === 1 ? '1 File' : `${String(count)} Files`), writer: 'Written by', write: 'Send and Try', picture: (count: number) => (count === 1 ? 'Send this small picture, too' : 'Send these small pictures, too'), showSent: 'Show All That Is Sent',
   looking: 'Looking at the result', writing: 'Writing the program', mending: 'Mending the program', showProgram: 'Show the Program', ownProgram: 'Write a Program Yourself',
   tooMany: (most: number) => `Ask takes ${countNoun(most, 'file')} at most. Choose fewer, then do the others after them.`,
   sameNames: (names: readonly string[]) => `Some of these files have the same name. Here ${names.length === 1 ? 'one of them is' : 'they are'} called ${listed(names.map(name => `“${name}”`))}.`,
@@ -39,7 +39,7 @@ export const writerName = ({ id, label }: ProgramWriter): string => gearOf(id).n
 
 /** For the one line over the button: what goes along besides the words, the lists and the pictures. */
 export const namesSent = (files: readonly { readonly name: string }[] | null, hasAdded = false): readonly string[] => (files
-  ? [...(files.some(({ name }) => /\.ps[db]$/iu.test(name)) ? ['the words in your layers'] : []), files.length === 1 ? 'the file’s name' : 'the files’ names']
+  ? [...(files.some(({ name }) => /\.ps[db]$/iu.test(name)) ? ['the names and words of your layers'] : []), files.length === 1 ? 'the file’s name' : 'the files’ names']
   : [hasAdded ? 'the names of both images and of the layers' : 'the names of the photo and its layers']);
 
 /** The sentence over the button that sends. `isWhole`: the photo, or one of them, is no larger than its small picture. `asksFirst`: more of it may leave, after a price. */

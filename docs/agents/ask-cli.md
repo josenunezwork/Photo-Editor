@@ -108,7 +108,7 @@ A wish over more than 8 photos goes as a set. Code measures every photo, one loo
 
 `look`, `line`, `guide`, `recipes`, `show`, `run`, `review`, `cards`, `failed` and `keep` ask no model, send nothing and cost nothing.
 
-A wish and `mend` send your words, the names of the files (never the folder they lie in) and small pictures of the photos to your Claude. When and where a photo was taken is never sent. They say first what goes and what it costs at most, and ask once: `Go on? (y/n)`. Nothing is sent before the yes.
+A wish and `mend` send your words, the names of the files (never the folder they lie in) and small pictures of the photos to your Claude. When and where a photo was taken is never read from it. On a Claude plan the `claude` command adds the e-mail address and number of your account, a number for this Mac and its system; none of your notes files, settings or folders go along. They say first what goes and what it costs at most, and ask once: `Go on? (y/n)`. Nothing is sent before the yes.
 
 - `--with plan` or `--with key` chooses the way for one run; without it the way saved by `npm run ask:way` counts. By plan it costs no money. A key is read from `ANTHROPIC_API_KEY` alone, never from the command.
 - `--most DOLLARS` lowers the most it may cost. It never costs more than was said.

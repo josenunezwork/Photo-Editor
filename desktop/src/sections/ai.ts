@@ -29,6 +29,7 @@ import { StringDecoder } from 'node:string_decoder';
 
 import { isPlanUsedUp, planBackAt } from '../../../scripts/generalImageWorker/claudePlanLimit';
 import { DESKTOP_MAX_AI_REPLY_LENGTH, type DesktopAiRunRequest } from '../../../src/lib/platform/host/desktopBridgeContract';
+import { CLAUDE_ALONE } from '../claudeAlone';
 import { canRunCli, codexRunOverrides, codexToolsCleared, detectAiCatalog, nodeCatalogDeps, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 import { imageExtension } from '../pictureKind';
@@ -162,6 +163,9 @@ export function claudeIsOffline(): (chunk: string) => boolean {
 /** codex runs with these features off; defined beside the tools probe that proves them (aiCliCatalog.ts). */
 export { CODEX_TOOLS_OFF } from '../aiCliCatalog';
 
+/** For a question that says all of it itself. */
+const ONLY_ANSWER = 'You answer one question of a photo editor, in just the form it asks for.';
+
 /** Image files are referenced by their name inside the run folder (the working directory), never by full path. */
 export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 'effort' | 'model' | 'pieces' | 'prompt' | 'system'>, imageNames: readonly string[]): RunPlan {
   const model = request.model;
@@ -189,8 +193,8 @@ export function planRun(entry: CatalogEntry, request: Pick<DesktopAiRunRequest, 
           '--no-session-persistence', '--permission-mode', 'dontAsk', '--max-turns', '1',
           ...(model ? ['--model', model] : []),
           ...(request.effort ? ['--effort', request.effort] : []),
-          // Without the person's settings no notes of theirs (CLAUDE.md) and no hooks join in: what is sent is what was shown.
-          ...(request.system ? ['--system-prompt', request.system, '--setting-sources', ''] : []),
+          // Without the person's settings no hooks, language or style of theirs join in, and with a sentence of ours none of the command's own.
+          '--system-prompt', request.system || ONLY_ANSWER, '--setting-sources', '',
           '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...(request.pieces ? ['--include-partial-messages'] : []),
         ],
         stdin: '', // Filled in by `run`, which has the image bytes.
@@ -278,7 +282,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
         let child: ChildProcess;
         try {
           child = deps.spawn(entry.path, plan.args, {
-            cwd: folder!, env: deps.env(entry.path), shell: false, detached: true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+            cwd: folder!, env: { ...deps.env(entry.path), ...(entry.kind === 'claude' ? CLAUDE_ALONE : {}) }, shell: false, detached: true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
           });
         } catch {
           reject(new DesktopSectionError('failed'));

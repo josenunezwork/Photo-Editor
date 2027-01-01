@@ -1,3 +1,4 @@
+import { addedBy } from '@/lib/automation/provider/whatCommandsAdd';
 import { setPrice } from '@/lib/automation/askSet/setPrice';
 import type { SideBySide } from '@/lib/automation/askSet/sideBySide';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
@@ -17,12 +18,12 @@ const minutes = (photos: number, { asks, cuts }: Pick<SideBySide, 'asks' | 'cuts
 export const SET_RUN_COPY = {
   region: 'One look for the set',
   title: (photos: number, project: string) => `One look for ${countNoun(photos, 'photo')} of ${project}`,
-  goes: (byKey: boolean) => `Your words and small pictures of these photos and of the results go to Claude, with ${byKey ? 'your API key' : 'your own sign-in'}. The photos themselves stay on this Mac, and so do their names.`,
+  goes: (byKey: boolean) => `Your words and small pictures of these photos and of the results go to Claude, with ${byKey ? 'your API key' : 'your own sign-in'}. The photos themselves stay on this Mac, and so do their names.${byKey ? '' : ` ${addedBy('claude')!}`}`,
   price: (photos: number, atOnce: Pick<SideBySide, 'asks' | 'cuts'>, byKey = false) => `About ${moneyText(centsFor(photos) / 100)} ${byKey ? 'on your API key' : 'of your Claude plan'}, never more than ${moneyText(mostCentsFor(photos) / 100)}. It takes ${minutes(photos, atOnce)}.`,
   once: {
     label: 'Same work',
     title: (photos: number, project: string) => `The same work on ${countNoun(photos, 'photo')} of ${project}`,
-    goes: (byKey: boolean) => `Your words, small pictures of these photos and of the results, and enlarged parts of them go to Claude, with ${byKey ? 'your API key' : 'your own sign-in'}. The files themselves stay on this Mac, and so do their names.`,
+    goes: (byKey: boolean) => `Your words, small pictures of these photos and of the results, and enlarged parts of them go to Claude, with ${byKey ? 'your API key' : 'your own sign-in'}. The files themselves stay on this Mac, and so do their names.${byKey ? '' : ` ${addedBy('claude')!}`}`,
     price: (photos: number, byKey = false) => `About ${moneyText(onceCents(photos)[0] / 100)} ${byKey ? 'on your API key' : 'of your Claude plan'}, never more than ${moneyText(onceCents(photos)[1] / 100)}. Claude works out what each kind of photo needs, then this Mac makes them: about ${Math.round(2 + photos * 0.2).toString()} minutes.`,
     start: 'Looking at the photos', reads: (done: number, of: number) => `Looking at the photos: ${done.toString()} of ${of.toString()}`, writes: 'Claude is working out what these photos need',
   },

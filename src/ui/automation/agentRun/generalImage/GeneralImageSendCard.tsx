@@ -19,6 +19,7 @@ import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageRoutingSummary, generalImageServiceName, generalImageWorkerSummary } from './generalImageSetupCopy';
 import { generalImageMoney } from './generalImageMoney';
 import { generalImageScrollport, scrollTaskToStart } from './generalImageScrollport';
+import { addedBy } from '@/lib/automation/provider/whatCommandsAdd';
 import { generalImageEngineProblemBlocksSend } from '@/lib/automation/generalImage/engineProblem';
 import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { engineProblemSentence } from './engineProblemCopy';
@@ -347,6 +348,7 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
   const cropFirst = Boolean(regionalCropScope ?? (hasMarkedArea || Boolean(regionData)));
   const wholePhoto = service ? wholePhotoRoute(service, engineArea) : 'asks-first';
   const extra = [...(extraData?.withPreview ?? []), ...(extraData?.wordsOnly ?? [])];
+  const plannerAdds = (worker.modelRouting?.plannerProvider ?? worker.provider) === 'claude-cli' ? addedBy('claude') : null;
   const recipients = describeGeneralImageSendRecipients({
     plannerLabel,
     plannerPaidLimit,
@@ -726,6 +728,7 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
             {/* The other button's sentence is laid out unseen in the same cell, so the row and the Send buttons never move. */}
             <p data-general-image-send-planner-recipient={wordsOnlyChoice ? 'words-only' : 'with-preview'} data-other-choice={wordsOnlyChoice ? recipients.plannerSentence : recipients.plannerWordsOnlySentence}
               className="grid min-w-0 break-words text-secondary after:invisible after:min-w-0 after:[grid-area:1/1] after:content-[attr(data-other-choice)]"><span className="min-w-0 [grid-area:1/1]">{wordsOnlyChoice ? recipients.plannerWordsOnlySentence : recipients.plannerSentence}</span></p>
+            {plannerAdds ? <p className="min-w-0 break-words text-[11px] text-secondary">{plannerAdds}</p> : null}
           </div>
           {recipients.imageServiceSentence ? <div data-general-image-send-recipient-row="image-service" className="grid min-w-0 gap-0.5">
             <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5"><span className="font-semibold text-primary">{COPY.imageServiceRecipientLabel}</span>{recipients.imageServiceName ? <span data-general-image-send-recipient-name="true" className="min-w-0 break-words text-[11px] text-secondary">{recipients.imageServiceName}</span> : null}</p>

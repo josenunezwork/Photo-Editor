@@ -270,6 +270,10 @@ describe('fix round 1: a planner turn gets no agent tools', () => {
     const args = planRun({ kind: 'claude', id: 'claude', path: '/x/claude' }, { prompt: 'p', effort: 'low', system: 'Ours.' }, []).args, after = (name: string) => args[args.indexOf(name) + 1];
     expect([after('--system-prompt'), after('--setting-sources'), after('--effort')]).toEqual(['Ours.', '', 'low']);
   });
+  it('claude without one gets none of them, either, and not its own long page with the folder and the day', () => {
+    const args = planRun({ kind: 'claude', id: 'claude', path: '/x/claude' }, { prompt: 'p' }, []).args;
+    expect([args[args.indexOf('--setting-sources') + 1], (args[args.indexOf('--system-prompt') + 1] ?? '').length > 20]).toEqual(['', true]);
+  });
 });
 
 describe('fix round 3: a codex run is refused unless its own model was probed clean', () => {
