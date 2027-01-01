@@ -18,6 +18,7 @@ unchanged and stay the measure.
 | `pasted` | a new hard edge, a rest, the old ground on a rim, a strip |
 | `thing`, `ground` | a bite, another color or softness, which in a new color is told by how fine the detail is; an uneven ground, or some of the old one |
 | `print_place` | the print is not to be seen, or off its place |
+| `cut_shadow` | a shadow ends in a straight line beside bare ground. The app has no such check; [the record of the shadow](2320-a-new-shadow-is-thrown-by-the-light-of-its-photo-and-a-light.md) tells how it is held |
 
 **How it is held.** `tests/check/cases.py` makes the cases from the sample photos and from drawn pictures, good ones and spoiled ones.
 `scripts/pythonChecks/writeAnswers.ts` has the app's own code answer them into `answers.json`. The test makes the cases again, knows by a print of their
