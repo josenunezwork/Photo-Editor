@@ -42,7 +42,7 @@ def _is_alone(picture, mask):
     """Whether no photo is around the thing whose edges could tell where it ends: it lies on an empty page, or is a cut-out that the desk made."""
     on = (mask > CLEAR).astype(np.uint8)
     around = picture[cv2.dilate(on, np.ones((5, 5), np.uint8)) > on]
-    return len(around) > 0 and float((around[:, 3] <= CLEAR * 255).mean()) > 0.5 and (not around[:, :3].any() or is_known(picture))
+    return len(around) > 0 and float((around[:, 3] <= CLEAR * 255).mean()) > 0.5 and (float(around[:, :3].any(axis=1).mean()) < 0.5 or is_known(picture))
 
 
 def rim(photo, mask, is_certain):

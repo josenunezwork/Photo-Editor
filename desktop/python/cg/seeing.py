@@ -36,6 +36,7 @@ class Cut(np.ndarray):
     is_soft = None
     _of = None
     _photo = None
+    _has_good_rim = False
 
     def __array_ufunc__(self, work, way, *given, **named):
         return getattr(work, way)(*_plain(given), **_plain(named))
@@ -69,7 +70,9 @@ class Cut(np.ndarray):
             print('cg.cutout: no finer rim was found, so .soft is None. Go on with the cut-out as it is.')
             return None
         finer = _cut(photo, fine, spot, size, self.sure, self.why, True)
-        finer._photo = self._photo
+        finer.ok, finer._photo, finer._has_good_rim = self.ok, self._photo, self._has_good_rim
+        if finer._has_good_rim:
+            remember(finer)
         return finer
 
 
@@ -89,7 +92,6 @@ def _cut(photo, mask, spot, size, sure, why, is_soft):
     whole[spot] = edges.own_colors(photo, mask)
     made = whole.view(Cut)
     made.ok, made.sure, made.why, made.is_soft, made._of = True, sure, why, is_soft, (photo, mask, spot, size)
-    remember(made)
     return made
 
 
@@ -161,6 +163,10 @@ def cutout(img, words=None, box=None, mask=None):
     if mask is None:
         # One warning in fifteen is false, so it is something to look at and never a fault that is certain.
         doubts = selfcheck.doubts_of('parts', check.parts(img, whole), False) + doubts
+    made._has_good_rim = not any(one.check == 'rim' for one in doubts)
+    if made._has_good_rim:
+        # Not before its rim was checked, or it would vouch for itself there.
+        remember(made)
     if doubts:
         made.ok, made.why = False, selfcheck.said(doubts, why)
         selfcheck.tell('cutout', doubts, img, made)
