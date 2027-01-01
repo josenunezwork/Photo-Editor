@@ -19,12 +19,13 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { isRecord } from '@/lib/guards';
 
 import { ALL_FACTS, isFrom, outsideFacts, placeFacts, rimFacts, signFacts, Told, Ways, type Facts } from './facts';
-import { findThings, sheetOf, toldThings, type FoundThing } from './found';
+import { sheetOf, toldThings, type FoundThing, type FoundThings } from './found';
 import { piecesOf } from './freshEye';
 import { LinesLeft } from './linesLeft';
 import { countedAt } from './placeTold';
 import { BESIDE_EDGE, difference, LINE_TIMES, placeOf, RESULT_TIMES, ruled, shownTimes, timesOf, VIEW_EDGE } from './ruled';
 import { saidAtDesk } from './page';
+import { searched } from './searched';
 
 /** All that stood on a desk when a wish was done, for the next words about the same photo. */
 export interface DeskLeft { readonly pictures: ReadonlyMap<string, KeptPicture>; readonly values: ReadonlyMap<string, unknown>; readonly lines: LinesLeft; readonly found: { readonly shown: Shown; readonly words: string; readonly raw: readonly FoundThing[]; /** Where each stands in the photo. */ readonly things: readonly { readonly name: string; readonly box: ProgramBoxPlace }[] } | null }
@@ -49,7 +50,7 @@ export interface DeskJob extends Omit<PassJob, 'isLast' | 'run' | 'standsBy' | '
   /** The finder, where it is on this Mac already; null when it is not, and nothing is fetched for it. */
   readonly standsOut?: (photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>;
   /** What stands in the photo, where somebody has looked already or looks elsewhere (foundAside.ts); without it the desk looks itself. */
-  readonly things?: (photo: Pixels, signal: AbortSignal) => Promise<readonly FoundThing[]>;
+  readonly things?: (photo: Pixels, signal: AbortSignal) => Promise<FoundThings>;
   /** Which free facts are told; all, when it says nothing. */
   readonly facts?: Partial<Facts>;
 }
@@ -85,6 +86,8 @@ export class Desk {
   /** The programs that a kept picture came of: the one that kept it, and those of what that one read. */ private readonly madeBy = new Map<string, readonly string[]>();
   /** What the lines of earlier programs left. */ private readonly lines: LinesLeft;
   private found: DeskLeft['found'] = null;
+  /** What `find` does not know, where the search or its finder broke off. */
+  searchTrouble = '';
   /** Names of what the last program kept. */
   private lastMade: readonly string[] = [];
   /** Pictures that were shown since the last answer of whoever leads. */
@@ -121,7 +124,8 @@ export class Desk {
     // Found for the words before these: the same things, told in the unit of this desk.
     if (this.found) return photo ? this.found = { ...this.found, words: toldThings(this.found.raw, by, front) } : this.found;
     if (!photo) return null;
-    const things = await (this.job.things ? this.job.things(photo, this.job.signal) : findThings(photo, this.job.standsOut, this.job.signal)).catch((error: unknown) => { if (this.job.signal.aborted) throw error; return []; });
+    const { things, trouble } = await searched(photo, this.job);
+    this.searchTrouble = trouble;
     if (!things.length) return null;
     for (const [n, { cover }] of things.entries()) this.shelf.layMask(`found${(n + 1).toString()}`, cover, photo, name!);
     this.found = {

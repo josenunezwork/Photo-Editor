@@ -6,8 +6,9 @@ import { inLine, HEX, hexOf, keyOf, lookOver, makeOne, pathed, patternOf, shareO
 import { quoted } from './folder';
 import { filling, isFrame, photosFor, PICTURE, type Caution } from './intoPlace';
 import type { Doc, Layer } from './kit';
+import { isMadeHere } from './madeHere';
 import { resize, type Box, type Picture } from './pictures';
-import { laidAnew } from './relay';
+import { laidAnew, widestOf, type Widest } from './relay';
 import { isGround, placedIn, roomOf, type Placed } from './room';
 import { checkCount } from './rowNames';
 import { rememberVariant } from './whole';
@@ -164,16 +165,18 @@ export async function variants(tools: VariantTools, pattern: string, list: strin
   // Beside them one overview is saved. A part of a list has been counted by the host.
   if (!part) checkCount(rows.length, formats.length, kinds.length, 1);
   // A second line needs its room when the design is laid out: how long each text gets is seen before.
-  const more = new Map<string, number>();
+  const more = new Map<string, number>(), widest = new Map<string, Widest>();
   if (sizes.length) for (const { key, kind, layer, take } of pairs) if (kind === 'words') {
     const longest = [...new Set(all.map((row) => shareOf(row, take) ?? ''))].filter((value) => value && !value.includes('\n')).sort((a, b) => b.length - a.length).slice(0, 3), trial = pathed(first.again());
-    if (Math.max(0, ...longest.map((value) => trial.get(key)!.setText(value).width)) > layer.width * 1.16 && !layer.isBoxOfWords && !roomOf(placedIn(first.all()).find((one) => one.layer === layer)!, placedIn(first.all()), first.width, first.height).plate) more.set(layer.path, layer.fontSize! * 1.2);
+    const width = Math.max(0, ...longest.map((value) => trial.get(key)!.setText(value).width));
+    if (!layer.isBoxOfWords) widest.set(layer.path, widestOf(all.map((row) => shareOf(row, take) ?? ''), (value) => { try { return trial.get(key)!.setText(value).width; } catch { return 0; } }));
+    if (width > layer.width * 1.16 && !layer.isBoxOfWords && !roomOf(placedIn(first.all()).find((one) => one.layer === layer)!, placedIn(first.all()), first.width, first.height).plate) more.set(layer.path, layer.fontSize! * 1.2);
   }
   /** `why`: the design does not go into this size at all. */
   const patterns = formats.map(({ height, width }): { readonly size: string; readonly why: string | null; readonly made: Pattern | null; readonly notes: readonly string[] } => {
     const size = `${width.toString()}x${height.toString()}`, isSame = width === first.width && height === first.height;
     if (isSame) return { size, why: null, made: patternOf(first, size, false, pairs), notes: [] };
-    try { const doc = laidAnew(first.again(), width, height, { filling, isFrame, more }), { notes, why } = lookOver(first, doc); return { size, why, made: why ? null : patternOf(doc, size, true, pairs), notes }; }
+    try { const doc = laidAnew(first.again(), width, height, { filling, isFrame, isOurs: isMadeHere(first.file), more, widest }), { notes, why } = lookOver(first, doc); return { size, why, made: why ? null : patternOf(doc, size, true, pairs), notes }; }
     catch (error) { return { size, why: (error instanceof Error ? error.message : String(error)).replace(/\.$/u, ''), made: null, notes: [] }; }
   });
   const unique = nameColumn(tools.names, columns, all), cell = (row: ListRow, column: string): string => row[columns.find((one) => plain(one) === plain(column)) ?? ''] ?? '';

@@ -235,6 +235,26 @@ describe('browser text raster layout parity', () => {
     });
   });
 
+  it('leaves the letters on their baseline in another font of the same size', async () => {
+    await withPage(async (page) => {
+      const result = await page.evaluate(async () => {
+        const module = await (0, eval)('import("/src/lib/text/text.ts")') as typeof import('./text');
+        const place = await (0, eval)('import("/src/lib/text/textLinePlace.ts")') as typeof import('./textLinePlace');
+        const foot = (text: TextContent) => {
+          const pixels = module.renderTextToPixels(text, 500, 240);
+          for (let at = pixels.length - 1; at > 0; at -= 4) if (pixels[at]! > 127) return Math.floor(at / 4 / 500);
+          return -1;
+        };
+        const georgia: TextContent = { content: 'HIH', fontFamily: 'Georgia', fontSize: 60, color: '#ffffff', align: 'left', bold: false, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 60, y: 80 };
+        return ['Arial', 'Helvetica Neue', 'Impact', 'Avenir Next', 'Courier New', 'Times New Roman'].map((fontFamily) => {
+          const other = place.keepTextLinesInPlace(georgia, { ...georgia, fontFamily }), back = place.keepTextLinesInPlace(other, { ...other, fontFamily: 'Georgia' });
+          return { fontFamily, before: foot({ ...georgia, fontFamily }) - foot(georgia), now: foot(other) - foot(georgia), back: back.y };
+        });
+      });
+      for (const { back, fontFamily, now } of result) expect([fontFamily, Math.abs(now) <= 1, back]).toEqual([fontFamily, true, 80]);
+    });
+  });
+
   it('keeps a line in place when an edit recolors part of it, and paints saved mixed text as before', async () => {
     await withPage(async (page) => {
       const result = await page.evaluate(async () => {

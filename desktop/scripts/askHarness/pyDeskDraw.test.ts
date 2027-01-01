@@ -74,7 +74,7 @@ print((made[~near] == hidden[~near]).all(), made[joints][:, 1].mean() < 70, 110 
 it.runIf(canTestDesk())('is asked by cg.clear where the first way shows on uneven ground, and never on plain ground, whatever the mask is like', async () => {
   const at = realpathSync(mkdtempSync(join(tmpdir(), 'py-draw-'))), bowl = resolve(import.meta.dirname, '../../../src/ui/hub/samples/sample-product-bowl.jpg');
   let asked = 0;
-  const more = { clear: clearTool({ isHere: () => false, draw: no }), draw: drawTool({ isHere: () => true, draw: (of) => { asked += 1; return rows(of); } }, room), judge: judgeTool };
+  const more = { clear: clearTool({ isHere: () => false, draw: no }), draw: drawTool({ isHere: () => true, draw: (of, signal) => { asked += 1; return rows(of, signal); } }, room), judge: judgeTool };
   const desk = await openPyDesk({ folder: at, photos: [bowl], tools: { name: 'played', find: no, cutout: no, more, close: () => undefined } });
   const print = async (code: string): Promise<unknown> => { const { printed, why } = await desk.run(code); expect(why).toBeNull(); return JSON.parse(printed.trim().split('\n').at(-1)!); };
   try {

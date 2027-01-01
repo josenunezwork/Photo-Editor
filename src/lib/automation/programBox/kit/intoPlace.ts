@@ -100,10 +100,31 @@ function seenAlong(photo: Picture, isWide: boolean, seen: Seen): readonly [numbe
   seen.along.set(isWide, found);
   return found;
 }
+/** Room that the shadow of a thing keeps from the edge of a place in whose middle it stands, and the thing itself. */
+const CLEAR = 0.03, CALM = 0.08;
+/** So much of the width and height of its place a thing may take: each is as large as that lets it, so that a tray is no smaller beside a mug. */
+const MOST = { wide: 0.8, high: 0.82 };
+/** The thing in the middle of the place, as large as its margin lets it; its even ground goes on where the photo ends. Null where there is no one whole thing on an even ground. */
+function inMiddle(photo: Picture, width: number, height: number, seen: Seen): Picture | null {
+  const all = (thingsOf(seen, photo) ?? []).filter((one) => (one.right - one.left) * (one.bottom - one.top) > photo.width * photo.height * 0.01), [only] = all;
+  if (!only || all.length > 1 || only.left < 2 || only.top < 2 || only.right > photo.width - 2 || only.bottom > photo.height - 2) return null;
+  const [left, right] = withShade(photo, true, [only.left, only.right]), [top, bottom] = withShade(photo, false, [only.top, only.bottom]), across = only.right - only.left, tall = only.bottom - only.top, most = 1 - CLEAR - CALM, by = Math.min(width * MOST.wide / across, height * MOST.high / tall, width * (1 - CLEAR * 2) / (right - left), height * (1 - CLEAR * 2) / (bottom - top), width * most / Math.max(only.right - left, right - only.left), height * most / Math.max(only.bottom - top, bottom - only.top));
+  /** From where the place begins in the photo: the thing in its middle, and all of its shadow inside. */
+  const from = (size: number, middle: number, first: number, last: number): number => Math.round(Math.max(last - size * (1 - CLEAR), Math.min(first - size * CLEAR, middle - size / 2)));
+  const w = width / by, h = height / by, x = from(w, (only.left + only.right) / 2, left, right), y = from(h, (only.top + only.bottom) / 2, top, bottom), over = { left: Math.max(0, -x), top: Math.max(0, -y), right: Math.max(0, Math.ceil(x + w) - photo.width), bottom: Math.max(0, Math.ceil(y + h) - photo.height) };
+  try {
+    const whole = Object.values(over).some((more) => more > 0) ? { ...widen(photo, over), left: 0, top: 0 } : photo, at = { left: x + over.left, top: y + over.top };
+    return resize(cut(whole, { ...at, right: at.left + Math.round(w), bottom: at.top + Math.round(h) }), { width, height, fit: 'stretch' });
+  } catch { return null; }
+}
 /** The photo in the shape of its frame, with all of the thing in it: where the thing is too long for that, its even ground goes on beside it. The same photo in the same shape is the same picture again: nobody writes into it. */
-export function filling(given: Picture, width: number, height: number): Picture {
+export function filling(given: Picture, width: number, height: number, isMiddle = false): Picture {
   // Wherever it lay: `cut` counts from the canvas.
   const photo = { ...given, left: 0, top: 0 }, seen = seenOfPhoto(photo), shape = `${width.toString()}x${height.toString()}`, kept = seen.fitted.get(shape);
+  if (isMiddle) {
+    const made = seen.fitted.get(`middle ${shape}`) ?? inMiddle(photo, width, height, seen);
+    if (made) { seen.fitted.set(`middle ${shape}`, made); return made; }
+  }
   if (kept) return kept;
   const isWide = photo.width / photo.height > width / height, long = isWide ? photo.width : photo.height, side = Math.min(long, isWide ? photo.height * width / height : photo.width * height / width), [from, to, isKnown] = seenAlong(photo, isWide, seen), air = (to - from) * 0.07;
   /** `over`: how far `one` goes on past the photo before its first row or column. */
@@ -162,12 +183,12 @@ function goesPast(made: Picture, frame: Picture): boolean | null {
   return past > own * 0.005;
 }
 /** Air round a thing without ground in a frame, as a share of the frame; and from this share on a side of its photo is one that cut it off. */
-const AIR = 0.07, ON_END = 0.02;
+const AIR = 0.07, AIR_MIDDLE = 0.14, ON_END = 0.02;
 /** A thing without ground in a frame: all of it with its shadow, and what the frame is laid on shows round it. A side at which its photo ended lies on that side of the frame. */
-function standingIn(photo: Picture, width: number, height: number): Picture {
+function standingIn(photo: Picture, width: number, height: number, air: number): Picture {
   const ink = cut({ ...photo, left: 0, top: 0 }), solid = (x: number, y: number): boolean => photo.data[(y * photo.width + x) * 4 + 3]! > 200, ends = (across: number, at: (n: number) => boolean): boolean => { let count = 0; for (let n = 0; n < across; n += 1) if (at(n)) count += 1; return count > across * ON_END; };
   const isLeft = ends(photo.height, (n) => solid(0, n)), isRight = ends(photo.height, (n) => solid(photo.width - 1, n)), isTop = ends(photo.width, (n) => solid(n, 0)), isBottom = ends(photo.width, (n) => solid(n, photo.height - 1));
-  const small = resize(ink, { width: Math.round(width * (1 - AIR * (Number(!isLeft) + Number(!isRight)))), height: Math.round(height * (1 - AIR * (Number(!isTop) + Number(!isBottom)))), fit: 'inside' }), made = blankPicture(width, height);
+  const small = resize(ink, { width: Math.round(width * (1 - air * (Number(!isLeft) + Number(!isRight)))), height: Math.round(height * (1 - air * (Number(!isTop) + Number(!isBottom)))), fit: 'inside' }), made = blankPicture(width, height);
   const left = isLeft ? 0 : isRight ? width - small.width : Math.round((width - small.width) / 2), top = isTop && !isBottom ? 0 : isBottom ? height - small.height : Math.round((height - small.height) / 2);
   for (let y = 0; y < small.height; y += 1) made.data.set(small.data.subarray(y * small.width * 4, (y + 1) * small.width * 4), ((y + top) * width + left) * 4);
   return made;
@@ -184,19 +205,19 @@ const laidBack = new WeakSet<Picture>();
 export const layBack = (photo: Picture): Picture => { const own = { ...photo }; laidBack.add(own); return own; };
 export const isLaidBack = (photo: Picture, width: number, height: number): boolean => laidBack.has(photo) && photo.width === width && photo.height === height;
 /** The new photo as it goes into the place of the old one. */
-export const photoFor = (layer: Layer, photo: Picture, tell: (caution: Caution) => void, free?: Free): Picture => (isLaidBack(photo, layer.width, layer.height) ? { ...photo, left: layer.left, top: layer.top } : laidInPlace(seenOf(layer), photo, tell, free));
-/** `isHeld`: a mask or the layer it is clipped to gives the old picture its shape. */
-export function laidInPlace({ isHeld, picture: old }: { readonly picture: Picture; readonly isHeld: boolean }, photo: Named, tell: (caution: Caution) => void, free?: Free): Named {
+export const photoFor = (layer: Layer, photo: Picture, tell: (caution: Caution) => void, free?: Free, isMiddle = false): Picture => (isLaidBack(photo, layer.width, layer.height) ? { ...photo, left: layer.left, top: layer.top } : laidInPlace(seenOf(layer), photo, tell, free, isMiddle));
+/** `isHeld`: a mask or the layer it is clipped to gives the old picture its shape. `isMiddle`: the thing stands in the middle of its place, and not on the foot of the old one. */
+export function laidInPlace({ isHeld, picture: old }: { readonly picture: Picture; readonly isHeld: boolean }, photo: Named, tell: (caution: Caution) => void, free?: Free, isMiddle = false): Named {
   const { height, left, top, width } = old;
   if (Math.min(width / photo.width, height / photo.height) > MOST_ENLARGED) tell('small');
   if (isFrame(old) || isHeld) {
     if (hasClear(photo)) {
-      const made = standingIn(photo, width, height);
+      const made = standingIn(photo, width, height, isMiddle ? AIR_MIDDLE : AIR);
       if (isOutside(made, old)) tell('cut');
       if (!isHeld) for (let at = 3; at < made.data.length; at += 4) made.data[at] = made.data[at]! * old.data[at]! / 255;
       return { ...made, left, top };
     }
-    const filled = filling(photo, width, height), isKnown = cutInto.get(filled), isPast = goesPast(filled, old);
+    const filled = filling(photo, width, height, isMiddle), isKnown = cutInto.get(filled), isPast = goesPast(filled, old);
     if (isKnown || isPast) tell('cut'); else if (isKnown === false || isPast === null) tell('busy');
     if (filled.data.some((value, at) => at % 4 === 3 && value < 255 && old.data[at]! === 255)) throw new Error('its photo does not fill the frame');
     // A round frame, or one with round corners, stays round. Under a mask it does so by itself. What fills the frame is kept for the next row, so the round one is a picture of its own.
@@ -213,5 +234,5 @@ export function laidInPlace({ isHeld, picture: old }: { readonly picture: Pictur
   const wide = Math.round(Math.max(width, Math.min(room, even, width * MOST_WIDER))), size = `thing ${wide.toString()}x${height.toString()}`, small = seen.fitted.get(size) ?? resize(loose, { width: wide, height, fit: 'inside' });
   seen.fitted.set(size, small);
   // Things stand where the old one stood.
-  return { ...small, ...(cutOff && { cutOff }), left: Math.round(left + (width - small.width) / 2), top: top + height - small.height };
+  return { ...small, ...(cutOff && { cutOff }), left: Math.round(left + (width - small.width) / 2), top: top + (isMiddle ? Math.round((height - small.height) / 2) : height - small.height) };
 }

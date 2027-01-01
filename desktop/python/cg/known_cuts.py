@@ -1,5 +1,7 @@
 """The cut-outs that the desk made and whose rim it found good, known again after a program mirrored or turned them, cropped them, made them smaller or laid them on a clear page.
 They come back as plain arrays then, and the photo whose edges could tell of their rim is not there any more. One whose rim is in doubt is not among them, or it would vouch for itself."""
+import hashlib
+
 import cv2
 import numpy as np
 
@@ -16,7 +18,7 @@ BESIDE, OWN_COLOR = 0.06, 30
 """Over this share of the long side of a cut-out the colors on both sides of its rim are compared. Nearer to each other than this it is the thing's own on both. Set on the same photos in four sizes: ours are at 20 at most, photos at 42 and more."""
 PIECE, MOST_THINGS = 0.01, 12
 """What is smaller than this share of a page is no thing of its own; and with more things than this it takes too long to look for each."""
-_known = []
+_known, _masks = [], []
 
 
 def remember(cut):
@@ -26,6 +28,21 @@ def remember(cut):
         raise WrongCall('what the mask holds is clear in the photo, so there is nothing to cut out. Take a mask that lies on what is painted there, or a photo with a ground.')
     _known.append((_shown(cut, box), (box[2] - box[0], box[3] - box[1]), box[3] == cut.shape[0]))
     del _known[:-MOST]
+
+
+def remember_mask(mask):
+    """One that the cut-out models drew."""
+    _masks.append(_print(mask))
+    del _masks[:-MOST]
+
+
+def is_own_mask(mask):
+    """Whether a program gives back a mask that the cut-out models drew, as it does for the same photo in another light."""
+    return _print(mask) in _masks
+
+
+def _print(mask):
+    return mask.shape, hashlib.blake2b(np.rint(mask * 255).astype(np.uint8)).digest()
 
 
 def is_known(picture):

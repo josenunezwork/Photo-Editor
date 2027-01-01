@@ -5,11 +5,15 @@ import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import type { Side } from '@/lib/automation/askChain/wholeness';
 import { measureOutline } from '@/lib/marketplace/outlineFault';
 
+import { openingsWithLoosePieces } from './adrift';
 import { grown } from './grown';
+import { sharedHair } from './hairRim';
 import { below } from './labelled';
-import { checkRim, RIM_DOUBT, type RimCheck } from './rimCheck';
+import { checkRim, RIM_DOUBT, rimStretches, type RimCheck } from './rimCheck';
 import { partsOf, runsOf } from './runs';
 import { shrunk, type PartView } from './small';
+import { sideOf } from './sideOf';
+import { faintShare } from './wire';
 
 export interface CutReport {
   /** Who told it from its ground: SAM, the free finder, the colors alone, or the exact cut that was asked for. */
@@ -30,10 +34,14 @@ export interface CutReport {
   readonly filled: number;
   /** How wide the rim fades out in its softest tenth, as a share of the thing's long side: fur, a halo, or no edge to see. */
   readonly soft: number;
-  /** How far its outline wavers where the photo shows no clear edge, as where fur hides a foot; from 1 on one sees it. */
+  /** How far its outline wavers where the photo shows no clear edge, as where fur hides a foot; from 1 on one sees it. Fur that another finder drew as well counts only at the foot. */
   readonly ragged: number;
   /** Where its outline does not lie on the edge that the photo shows. */
   readonly rim: RimCheck;
+  /** The share of its outline at which a thing of wire has nearly the color of its ground; 0 for anything else. */
+  readonly faint: number;
+  /** Where the openings lie, in words, in which a piece of it hangs free. */
+  readonly adrift: readonly string[];
   /** At those stretches another finder drew the same line. */
   readonly isRimShared: boolean;
   /** Something that lies against it, seen by one finder and not counted to it by the other, was left out. */
@@ -50,6 +58,10 @@ export interface CutReport {
   readonly unclear: number;
   /** Where the largest of them lie, in words: “at the bottom left”. */
   readonly unclearAt: readonly string[];
+  /** Where, in words, a pale face of it was taken for the ground and filled again by nothing but its light. */
+  readonly refilled: readonly string[];
+  /** Where it is open, in words, and the photo does not tell the ground from a pale face of it. */
+  readonly either: readonly string[];
   /** Where it touched the ground, in pixels of the photo; `tilt` in degrees, clockwise. */
   readonly foot: { readonly y: number; readonly left: number; readonly right: number; readonly tilt: number } | null;
   /** All that speaks against it in one number; 0 for a clean one. */
@@ -71,13 +83,15 @@ export interface CutToRead {
   readonly by: CutReport['by'];
   /** The part of the photo, and what is covered of it at full size. */
   readonly view: PartView; readonly cover: Uint8Array;
+  /** What another finder covered of the same part. */
+  readonly other?: (() => Uint8Array) | null | undefined;
   /** Where that part lies in the whole photo. */
-  readonly area: Box; readonly asked: Box; readonly thing: string; readonly agrees: number | null; readonly filled: number; readonly isLeftOut: boolean; readonly loose: number; readonly ends: readonly Side[]; readonly touches: readonly Side[]; readonly unclear?: number | undefined; readonly unclearAt?: readonly string[] | undefined;
+  readonly area: Box; readonly asked: Box; readonly thing: string; readonly agrees: number | null; readonly filled: number; readonly isLeftOut: boolean; readonly loose: number; readonly ends: readonly Side[]; readonly touches: readonly Side[]; readonly unclear?: number | undefined; readonly unclearAt?: readonly string[] | undefined; readonly refilled?: readonly string[] | undefined; readonly either?: readonly string[] | undefined;
 }
-export function readCut({ agrees, area, asked, by: way, cover: full, ends, filled, isLeftOut, loose, measured: known, thing, touches, unclear = 0, unclearAt = [], view }: CutToRead): { readonly report: CutReport; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
-  const { box: found, by, stands, ...measured } = measuredOf(view, full, area), box: Box = found ? { left: Math.round(area.left + found.left * by), top: Math.round(area.top + found.top * by), right: Math.round(area.left + found.right * by), bottom: Math.round(area.top + found.bottom * by) } : area;
+export function readCut({ agrees, area, asked, by: way, cover: full, either = [], ends, filled, isLeftOut, loose, measured: known, other, refilled = [], thing, touches, unclear = 0, unclearAt = [], view }: CutToRead): { readonly report: CutReport; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
+  const { box: found, by, stands, ...measured } = measuredOf(view, full, area), { ragged, short } = other && (measured.ragged >= 1 || measured.rim.short > RIM_DOUBT.short) ? besidesHair(view, full, other(), area) : { ragged: measured.ragged, short: measured.rim.short }, box: Box = found ? { left: Math.round(area.left + found.left * by), top: Math.round(area.top + found.top * by), right: Math.round(area.left + found.right * by), bottom: Math.round(area.top + found.bottom * by) } : area;
   const report: Omit<CutReport, 'doubt'> = {
-    by: way, box, cutOff: ends, touches, pieces: measured.pieces, loose, holes: measured.holes, unsureInside: measured.unsureInside, filled, soft: measured.soft, ragged: measured.ragged, rim: measured.rim, isRimShared: false, isLeftOut, beside: measured.beside, empty: mostOf(known ?? asked, box, 1), past: pastOf(asked, box), agrees, unclear, unclearAt,
+    by: way, box, cutOff: ends, touches, pieces: measured.pieces, loose, holes: measured.holes, unsureInside: measured.unsureInside, filled, soft: measured.soft, ragged, rim: { ...measured.rim, short }, faint: measured.faint, adrift: measured.adrift, isRimShared: false, isLeftOut, beside: measured.beside, empty: mostOf(known ?? asked, box, 1), past: pastOf(asked, box), agrees, unclear, unclearAt, refilled, either,
     foot: stands && { y: Math.round(area.top + stands.y * by), left: Math.round(area.left + stands.left * by), right: Math.round(area.left + stands.right * by), tilt: stands.tilt },
   };
   const { doubt, say, use } = judged(report, thing);
@@ -85,17 +99,25 @@ export function readCut({ agrees, area, asked, by: way, cover: full, ends, fille
 }
 
 /** What is measured on the copy says the same of the same cover, however it is judged. */
-type Measured = Pick<CutReport, 'pieces' | 'holes' | 'unsureInside' | 'soft' | 'ragged' | 'rim' | 'beside'> & { readonly by: number; readonly box: Box | null; readonly stands: ReturnType<typeof footOf> };
+type Measured = Pick<CutReport, 'pieces' | 'holes' | 'unsureInside' | 'soft' | 'ragged' | 'rim' | 'faint' | 'adrift' | 'beside'> & { readonly by: number; readonly box: Box | null; readonly stands: ReturnType<typeof footOf> };
 const MEASURED = new WeakMap<Uint8Array, Measured>();
 function measuredOf(view: PartView, full: Uint8Array, area: Box): Measured {
   const had = MEASURED.get(full);
   if (had) return had;
   const width = area.right - area.left, photo = view.small(READ_EDGE), cover = shrunk(full, { width, height: area.bottom - area.top }, READ_EDGE), first = outlineOn(photo, cover, whole(photo)), under = runsOf(cover, photo.width, photo.height, 128, true), made: Measured = {
     by: width / photo.width, box: first?.box ?? null, pieces: first?.pieces ?? 0, holes: partsOf(under, 0).parts.filter(({ touchesFrame }) => !touchesFrame).length, unsureInside: insideOf(cover, photo.width, photo.height), soft: softOf(cover, photo.width, photo.height),
-    ragged: measureOutline({ width: photo.width, height: photo.height, rgba: photo.data }, cover).find(({ reason }) => reason === 'outline-ragged')?.amount ?? 0, rim: checkRim(photo, cover), beside: strangers(aroundOf(photo, cover)), stands: footOf(cover, photo.width),
+    ragged: measureOutline({ width: photo.width, height: photo.height, rgba: photo.data }, cover).find(({ reason }) => reason === 'outline-ragged')?.amount ?? 0, rim: checkRim(photo, cover), faint: faintShare(photo, cover), adrift: [...new Set(openingsWithLoosePieces(cover, photo).map(({ bottom, left, right, top }) => sideOf((left + right) / 2, (top + bottom) / 2, first?.box ?? null)))], beside: strangers(aroundOf(photo, cover)), stands: footOf(cover, photo.width),
   };
   MEASURED.set(full, made);
   return made;
+}
+/** How far the outline wavers and misses the photo's edge at short stretches, apart from hair that another finder drew as well. */
+function besidesHair(view: PartView, full: Uint8Array, other: Uint8Array, area: Box): { readonly ragged: number; readonly short: number } {
+  const size = { width: area.right - area.left, height: area.bottom - area.top }, photo = view.small(READ_EDGE), cover = shrunk(full, size, READ_EDGE), isHair = sharedHair(cover, shrunk(other, size, READ_EDGE), photo);
+  return {
+    ragged: measureOutline({ width: photo.width, height: photo.height, rgba: photo.data }, cover).find(({ place, reason }) => reason === 'outline-ragged' && !isHair(rimIn(cover, photo, place)))?.amount ?? 0,
+    short: rimStretches(photo, cover).reduce((sum, { cells, kind, share: its }) => sum + (kind !== 'open' && its <= RIM_DOUBT[kind] && !isHair(cells) ? its : 0), 0),
+  };
 }
 
 /** The side at which most of the box is empty (1), or past which it reaches farthest (-1). */
@@ -119,6 +141,12 @@ function insideOf(cover: Uint8Array, width: number, height: number): number {
 }
 
 const isRim = (cover: Uint8Array, width: number, p: number): boolean => cover[p]! >= 128 && !(cover[p - 1]! >= 128 && cover[p + 1]! >= 128 && cover[p - width]! >= 128 && cover[p + width]! >= 128);
+/** The outline in a place that is given in shares of the copy. */
+function rimIn(cover: Uint8Array, { height, width }: Pixels, { bottom, left, right, top }: Box): number[] {
+  const out: number[] = [];
+  for (let y = Math.floor(top * height), end = Math.min(height, Math.ceil(bottom * height)); y < end; y += 1) for (let x = Math.floor(left * width); x < Math.min(width, Math.ceil(right * width)); x += 1) if (isRim(cover, width, y * width + x)) out.push(y * width + x);
+  return out;
+}
 
 /** Square by square, how many half see-through pixels there are to one of the rim; the tenth of the rim with the most counts, for one bad side is enough. */
 function softOf(cover: Uint8Array, width: number, height: number): number {
@@ -181,7 +209,9 @@ export const SURE = 0.975;
 export const BY_COLORS = 0.2;
 /** What stands in front of a thing has its foot lower in the picture: past the bottom of the box counts much sooner than past a side. */
 const LOWER = 0.025;
-const LOOK = { agrees: SURE, past: 0.07, pieces: 3, unsure: 0.02, filled: 0.02, soft: 0.012, empty: 0.13, beside: 0.35 }, REFUSE = { unsure: 0.12 };
+const LOOK = { agrees: SURE, past: 0.07, pieces: 3, unsure: 0.02, filled: 0.02, soft: 0.012, empty: 0.13, beside: 0.35, faint: 0.45 }, REFUSE = { unsure: 0.12 };
+/** Something between them was not found, as the label of which only the print is there. */
+export const isInPieces = ({ pieces }: Pick<CutReport, 'pieces'>): boolean => pieces >= LOOK.pieces;
 /** From the first on a box is so empty at one side that only a part of the thing may have been found, or that the box was drawn with much room. Below the second two looks of the free finder part so far that one of them is wrong, and often it is not the one that was taken. */
 const MOSTLY_EMPTY = 0.25, PARTED = 0.72;
 /** Only eyes can tell whether such a cut is whole: it is looked at, and where nobody looks it is not used. SAM's cut is not doubted for what the free finder saw. */
@@ -191,10 +221,12 @@ export function withRimShared(report: CutReport, thing: string): { readonly repo
   const shared = { ...report, isRimShared: true }, { doubt, say, use } = judged(shared, thing);
   return { report: { ...shared, doubt }, use, say };
 }
+/** Whether nothing speaks against a cut but that other things lie against it: a landscape or a pattern behind it does that, too. */
+export const isOnlyBeside = (report: CutReport): boolean => report.beside > LOOK.beside && judged({ ...report, beside: 0 }, '').use === 'yes';
 const share = (value: number): string => `${Math.round(value * 100).toString()} %`;
 
 function judged(report: Omit<CutReport, 'doubt'>, thing: string): { readonly doubt: number; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
-  const { agrees, beside, by, cutOff, empty, filled, isLeftOut, isRimShared, past, pieces, ragged, rim, soft, touches, unclear, unclearAt, unsureInside } = report, say: string[] = [];
+  const { adrift, agrees, beside, by, cutOff, either, empty, faint, filled, isLeftOut, isRimShared, past, pieces, ragged, refilled, rim, soft, touches, unclear, unclearAt, unsureInside } = report, say: string[] = [];
   let doubt = by === 'colors' ? BY_COLORS : 0, isBad = false;
   const tell = (by: number, tooMuch: boolean, words: string): void => { doubt += by; isBad ||= tooMuch; say.push(words); };
   if (empty.share > LOOK.empty) tell(empty.share * 2, false, `${share(empty.share)} of the box stays empty at the ${empty.side}: the box has much room there, or only a part of “${thing}” was found. Give a box close around all of it.`);
@@ -205,13 +237,17 @@ function judged(report: Omit<CutReport, 'doubt'>, thing: string): { readonly dou
   if (!isRimShared && rim.bitten > RIM_DOUBT.bitten) tell(0.1, false, 'At one stretch the photo shows its edge a little outside of the cut: a piece may be bitten off there.');
   if (rim.short > RIM_DOUBT.short) tell(0.1, false, 'Its outline misses the edge in the photo at many short stretches: it may be ragged.');
   if (!isRimShared && (rim.beyond > RIM_DOUBT.beyond || rim.open > RIM_DOUBT.open)) tell(0.1, false, 'At one stretch the cut does not follow an edge in the photo: a strip of the ground or a shadow may have come along there.');
+  if (faint > LOOK.faint) tell(0.1, false, 'Its thin parts have nearly the color of the ground: a little of the ground may be left between them, or a part of them may be gone.');
+  if (adrift.length) tell(0.1, false, `A piece of it hangs free in an opening, ${adrift.join(' and ')}: the opening may be a pale part of it that was taken for the ground, as a dial or a print, or what holds the piece is missing.`);
   if (isLeftOut) tell(0.1, false, `Something that lies against “${thing}” was left out. If it belongs to it, name it with it.`);
   if (agrees !== null && agrees < LOOK.agrees) tell((1 - agrees) * 1.5, false, `Two looks at it agree on only ${share(agrees)}: something beside it was taken for a part of it, or a part is missing.`);
   if (past.share > (past.side === 'bottom' ? LOWER : LOOK.past)) tell(past.share, false, `It reaches ${share(past.share)} past the ${past.side} of the box: something in front of it or beside it may have come along.`);
-  if (pieces >= LOOK.pieces) tell(0.1, false, `It lies there in ${pieces.toString()} pieces: something between them was not found.`);
+  if (isInPieces(report)) tell(0.1, false, `It lies there in ${pieces.toString()} pieces: something between them was not found.`);
   if (touches.length) tell(0.3, false, `It runs into something beside it at the ${touches.join(' and the ')}.`);
   if (beside > LOOK.beside) tell(0.1, false, `Other things lie against ${share(beside)} of its outline: one of them may hide a part of it.`);
   if (unclear) tell(0.1, false, `${unclear === 1 ? 'One place in it has' : `${unclear.toString()} places in it have`} the color of the ground${unclearAt.length ? `, ${unclearAt.join(' and ')}` : ''}: see whether ${unclear === 1 ? 'it is a hole or its' : 'they are holes or its'} own print.`);
+  if (refilled.length) tell(0.1, false, `It was open ${refilled.join(' and ')} and is filled there, for the light in the opening is not that of the ground round it: see whether it is solid.`);
+  if (either.length) tell(0.1, false, `It is open ${either.join(' and ')}, and the photo does not show whether that is the ground or a pale face of it, as the floor of a tray: see whether it is solid there.`);
   if (by === 'colors' && !say.length) say.push('It was found by its colors alone.');
   if (cutOff.length) say.push(`The photo ends in the middle of “${thing}” at the ${cutOff.join(' and the ')}: that side may only lie on the edge of a picture.`);
   return { doubt, use: isBad ? 'no' : doubt > 0 ? 'look' : 'yes', say };

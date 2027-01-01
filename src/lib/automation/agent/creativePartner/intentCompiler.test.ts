@@ -578,4 +578,17 @@ describe('everyday wording', () => {
     expect(describeNearestOnDeviceV1('put it on a marble table')).toMatch(/^A new scene/u);
     for (const wording of ['put it in a frame', 'put it on a plain white background', 'put it in the middle']) expect(describeNearestOnDeviceV1(wording)).toBeNull();
   });
+
+  it('takes a folder, a project or the desktop for no scene, and asks what was meant', () => {
+    const filed = ['put it in a folder', 'put this in the summer folder', 'put it in my project', 'place it in an album', 'put it in the catalogue', 'put it on my desktop', 'put both photos in a folder',
+      'put it back in the folder', 'save both in a folder', 'put ths in the summer folder', 'put it in the folder on my desktop', 'make it creamy', 'give it a creamy look'];
+    for (const wording of filed) {
+      const interpreted = interpretCreativeAssignmentLocallyV1(request(wording));
+      expect(describeNearestOnDeviceV1(wording), wording).toBeNull();
+      expect(interpreted.code === 'interpreted' && interpreted.brief.clauses.map(clause => clause.support), wording).toEqual(['needs-clarification']);
+    }
+    for (const wording of ['put it in a forest', 'put it on a desk', 'place it in a kitchen', 'put it in a library', 'put it on a project table', 'put it in the clouds', 'put it on a file cabinet',
+      'put it on the couch', 'put it on the computer desk', 'put it on a page of an old book', 'put it in a group of people', 'put the mug on the computer', 'put it on an album cover'
+      ]) expect(describeNearestOnDeviceV1(wording), wording).toMatch(/^A new scene/u);
+  });
 });

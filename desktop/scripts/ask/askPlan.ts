@@ -20,9 +20,9 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 import { batchDigest } from '../../../scripts/catalogue/batchJournal';
 import type { Given } from './askFiles';
-import { besides, macPorts, type AskBox, type KeptIn, type MacTools, type Terminal, type Told } from './askHands';
+import { ASIDE, besides, macPorts, type AskBox, type KeptIn, type MacTools, type Terminal, type Told } from './askHands';
 import { HIDDEN, type AskRecord } from './askRecord';
-import { ASIDE, inWords, keepRows, NOTHING, UNSAVED } from './askRows';
+import { inWords, keepRows, NOTHING, UNSAVED } from './askRows';
 import { pictureOf } from './askRunRecipe';
 import { photosOfSet, write, type SetPhotosHere } from './askSetFiles';
 import { lend } from './askShelf';
@@ -89,7 +89,7 @@ export async function runLinePlan({ box, front, given, line, noPlan, prints, rea
     lent?.takeIn(true);
     if (words) {
       told.say(words); told.row({ is: 'answer', words });
-      return await keepRows(record, given, todo, prints, { by: 'line', results: [], doubt: () => '', none: () => ASIDE.words, lasts: () => false }, desk);
+      return await keepRows(record, given, todo, prints, { by: 'line', results: [], doubt: () => '', none: (name) => gone.get(name) ?? ASIDE.words, lasts: () => false }, desk);
     }
     if (!plan && !others.length) throw new Sentence(answer?.did === 'refuse' && answer.say ? answer.say : neverSaved(line, outcome) ? UNSAVED : noPlan);
     mkdirSync(agreed, { recursive: true });
