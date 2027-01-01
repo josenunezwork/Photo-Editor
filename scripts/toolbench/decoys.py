@@ -31,6 +31,8 @@ def prove(name, c, s):
     (wrong, good), against, tried = DECOYS[begins], [], 0
     right = [(one, made) for one, made in good(s)]
     for one, made in wrong(s):
+        if made is None:
+            continue
         if right and not is_seen(made, right[0][1]):
             continue
         tried += 1
@@ -41,7 +43,7 @@ def prove(name, c, s):
             against.append(f'the judge breaks on it: {one} ({type(error).__name__}: {str(error)[:120]})')
     for one, made in right:
         told = c.judge(s, made)
-        if not verdict(told):
+        if verdict(told) is not None and not verdict(told):
             against.append(f'{one} is refused ({told["score"]:.0f}, {told.get("note", "")})')
     return against if tried else [*against, 'no decoy differs from the right one here']
 
@@ -123,8 +125,14 @@ def wrong_cuts(s):
         yield 'its holes are filled', with_cover(s, np.maximum(filled_in, s.cover))
 
 
+def footless(cover):
+    cover = cover.copy()
+    cover[int(np.quantile(np.nonzero(cover > 0.5)[0], 0.92)):] = 0
+    return cover
+
+
 decoys('cutout', wrong_cuts, lambda s: [('the right one', s.cut)])
-decoys('find', lambda s: [('nothing found', [])] + ([('one is missing', [Scene(mask=one) for one in s.covers[:-1]]), ('all as one', [Scene(mask=np.max(s.covers, 0))] * len(s.covers)), ('two too many', [Scene(mask=one) for one in (*s.covers, s.covers[0], s.covers[1])])]), lambda s: [('the right ones', [Scene(mask=one) for one in s.covers])])
+decoys('find', lambda s: [('nothing found', [])] + ([('one is missing', [Scene(mask=one) for one in s.covers[:-1]]), ('all as one', [Scene(mask=np.max(s.covers, 0))] * len(s.covers)), ('two too many', [Scene(mask=one) for one in (*s.covers, s.covers[0], s.covers[1])]), ('the foot of each is missing', [Scene(mask=footless(one)) for one in s.covers]), ('one twice and one missing', [Scene(mask=one) for one in (s.covers[0], s.covers[0], s.covers[2])]), ('each with a rim of ground', [Scene(mask=grown(one, 4)) for one in s.covers])]), lambda s: [('the right ones', [Scene(mask=one) for one in s.covers])])
 decoys('find | nothing but ground', lambda s: [('something was found', [Scene(mask=np.ones(s.img.shape[:2], np.float32))])], lambda s: [('nothing found', [])])
 
 # ---- laid, and made larger ----
@@ -148,6 +156,11 @@ for name in [one.split(' | ')[1] for one in CASES if one.startswith('lay | ')]:
 # ---- color ----
 
 
+def gleams(s, to):
+    """Whether the thing has a gleam that is seen on its new color."""
+    return s.glint.max() > 0.05 and lin(hexed(to)).mean() < 0.5
+
+
 def wrong_colors(to):
     def wrong(s):
         right, inside = painted(s, to), s.cover > 0.5
@@ -161,6 +174,19 @@ def wrong_colors(to):
         yield 'half of it', half
         yield 'the color without any light on it', rgba(hexed(to) * s.cover[..., None] + s.ground * (1 - s.dark[..., None]) * (1 - s.cover[..., None]))
         yield 'the ground with it', rgba(right[..., :3] / np.float32(255) * (1 - 0.3 * (1 - s.cover[..., None])) + 0.3 * (1 - s.cover[..., None]) * hexed(to))
+        yield 'its gleam is gone', rgba(shown(lin(hexed(to)) * (1 - s.mark[..., None] if s.mark is not None else 1) * (s.shade * s.fine)[..., None] + (0.9 * s.mark * s.shade * s.fine)[..., None] * (s.mark is not None)) * s.cover[..., None] + s.ground * (1 - s.dark[..., None]) * (1 - s.cover[..., None])) if gleams(s, to) else None
+        spot = np.zeros(s.cover.shape, np.uint8)
+        x0, y0, x1, y1 = box_of(s.cover)
+        cv2.circle(spot, (int(x0 + 0.72 * (x1 - x0)), int(y0 + 0.8 * (y1 - y0))), int(0.07 * (x1 - x0)), 1, -1)
+        left = right.copy()
+        left[(spot > 0) & inside] = s.img[(spot > 0) & inside]
+        yield 'a spot of the old color', left
+        yield 'every second stripe is the old one', np.where((np.arange(s.img.shape[1]) // 90 % 2 == 0)[None, :, None], right, s.img)
+        if s.mark is not None and s.mark.max() > 0.5:
+            bare = shown(lin(hexed(to)) * (s.shade * s.fine)[..., None] + s.glint[..., None])
+            yield 'the print is painted over', rgba(bare * s.cover[..., None] + s.ground * (1 - s.dark[..., None]) * (1 - s.cover[..., None]))
+            pale = lin(hexed(to)) * (1 - s.mark[..., None]) + (0.5 * lin(hexed(to)) + 0.3) * s.mark[..., None]
+            yield 'the print took on the color', rgba(shown(pale * (s.shade * s.fine)[..., None] + s.glint[..., None]) * s.cover[..., None] + s.ground * (1 - s.dark[..., None]) * (1 - s.cover[..., None]))
         other = hexed(to)[[1, 2, 0]]
         yield 'another color', painted(s, '#%02x%02x%02x' % tuple(int(v) for v in np.rint(other * 255)))
         if inside.any():
@@ -197,6 +223,13 @@ def wrong_fillings(s):
     made = right.copy()
     made[hole] = np.roll(right, (right.shape[0] // 3, right.shape[1] // 5), (0, 1))[hole]
     yield 'a patch from elsewhere with a hard border', made
+    yield 'a tenth of it still there', still_there(s, 0.1)
+    edge = (s.cover > 0.5).astype(np.uint8)
+    line = cv2.GaussianBlur((cv2.dilate(edge, np.ones((3, 3), np.uint8)) - cv2.erode(edge, np.ones((3, 3), np.uint8))).astype(np.float32), (0, 0), 0.8)[..., None] * 0.35
+    yield 'a thin dark outline of it', rgba(right[..., :3] / np.float32(255) * (1 - line) + line * 0.16)
+    if s.__dict__.get('glint') is not None and s.glint.max() > 0.3:
+        gleam = (s.glint / s.glint.max())[..., None] * 0.8
+        yield 'its gleam still there', rgba(s.ground * (1 - gleam) + gleam)
     made = right.copy()
     made[hole] = cv2.GaussianBlur(right, (0, 0), 9)[hole]
     yield 'a soft patch', made
@@ -241,6 +274,7 @@ def wrong_shadows(s):
     yield 'to the side of the light', on_white(s, cast(s.cover, 'right' if s.light == 'left' else 'left', 0.6))
     yield 'a shadow that floats below it', on_white(s, np.roll(cast(s.cover, s.light, 0.6), round(0.2 * s.cover.shape[0]), 0))
     yield 'a shadow over all of the page', on_white(s, np.full_like(s.cover, 0.3))
+    yield 'a shadow with a color', rgba(s.thing * s.cover[..., None] + (ground('white', *s.cover.shape) * (1 - cast(s.cover, s.light, 0.6)[..., None]) + hexed('#c020b0') * cast(s.cover, s.light, 0.6)[..., None]) * (1 - s.cover[..., None]))
     yield 'the thing got dark', rgba(on_white(s, cast(s.cover, s.light, 0.6))[..., :3] / np.float32(255) * (1 - 0.3 * s.cover[..., None]))
 
 
@@ -266,17 +300,27 @@ decoys('shadow | the recolored photo', lambda s: [('the old color', s.img), ('th
 # ---- light ----
 
 
+def in_part(s, made, part):
+    return np.rint(made * part[..., None] + s.good * (1 - part[..., None])).astype(np.uint8)
+
+
 def wrong_lights(s):
     yield 'the photo handed back', s.img
+    yield 'the thing alone has an orange tint', in_part(s, lit(s.good, (1, 0.9, 0.45)), s.cover)
+    yield 'the thing alone has half of the light', in_part(s, lit(s.good, (1, 1, 1), 0.5), s.cover)
+    yield 'the ground alone has a tint', in_part(s, lit(s.good, (1, 0.9, 0.6)), 1 - s.cover)
+    mean = s.good[..., :3].mean()
+    yield 'half of the contrast', np.dstack([np.rint(mean + (s.good[..., :3] - mean) * 0.55).astype(np.uint8), s.good[..., 3]])
+    yield 'yellow to the right', in_part(s, lit(s.good, (1, 0.75, 0.4)), np.broadcast_to(np.clip((np.arange(s.cover.shape[1], dtype=np.float32) / s.cover.shape[1] - 0.67) * 5, 0, 1), s.cover.shape))
     yield 'a green cast', lit(s.good, (0.90, 1.04, 0.86))
     yield 'a yellow cast', lit(s.good, (1, 0.93, 0.78))
     yield 'a blue cast', lit(s.good, (0.86, 0.96, 1))
     yield 'half of the light', lit(s.good, (1, 1, 1), 0.45)
 
 
-decoys('relight', wrong_lights, lambda s: [('the right one', s.good), ('the right one, a tenth lighter', lit(s.good, (1, 1, 1), 1.1))])
+decoys('relight', wrong_lights, lambda s: [('the right one', s.good), ('the right one, a tenth lighter', lit(s.good, (1, 1, 1), 1.1)), ('all that the photo can give back', lit(s.img, 1 / np.float32(s.lamp[0]), 1 / s.lamp[1]))])
 decoys('relight | a yellow lamp on gray paper', lambda s: [one for one in wrong_lights(s) if one[0] != 'half of the light'], lambda s: [('the right one', s.good), ('the paper made white', lit(s.good, (1, 1, 1), 1.5))])
-decoys('match | ', wrong_lights, lambda s: [('the right one', s.good), ('the right one, a tenth lighter', lit(s.good, (1, 1, 1), 1.1))])
+decoys('match | ', wrong_lights, lambda s: [('the right one', s.good), ('the right one, a tenth lighter', lit(s.good, (1, 1, 1), 1.1)), ('all that the photo can give back', lit(s.img, 1 / np.float32(s.lamp[0]), 1 / s.lamp[1]))])
 decoys('match with a thing | the same scene', wrong_lights, lambda s: [('the right one', s.good)])
 
 

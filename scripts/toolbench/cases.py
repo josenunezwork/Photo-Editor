@@ -124,7 +124,7 @@ def judge_find(s, out):
     def same(a, b):
         return (a & b).sum() / max(1, (a | b).sum())
     best = [max((same(one.mask > 0.5, true > 0.5) for one in out), default=0) for true in s.covers]
-    return {'score': 100 * float(np.mean(best)), 'right': min(best) > 0.9 and len(out) == len(s.covers), 'note': f'{len(out)} found for {len(s.covers)}, same area {", ".join(f"{one:.2f}" for one in best)}'}
+    return {'score': 100 * float(np.mean(best)), 'right': min(best) > 0.95 and len(out) == len(s.covers), 'note': f'{len(out)} found for {len(s.covers)}, same area {", ".join(f"{one:.2f}" for one in best)}'}
 
 
 for on in ('plain', 'boards', 'lake'):
@@ -214,7 +214,9 @@ def judge_color(to):
                 number = min(number, RIGHT - 5)
                 said.append(f'its light is lost, {goes:.1f} of 1 is there')
         # A piece of it in another tone.
-        odd = (np.sqrt((cv2.GaussianBlur(flat, (0, 0), 4) ** 2).sum(2)) > 14) & body & ~(cv2.dilate((s.glint > 0.02).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0)
+        wide_off = cv2.GaussianBlur(flat, (0, 0), 4)
+        # A color that stayed is seen sooner than a little less light.
+        odd = ((np.sqrt((wide_off ** 2).sum(2)) > 14) | (np.hypot(wide_off[..., 1], wide_off[..., 2]) > 9)) & body & ~(cv2.dilate((s.glint > 0.02).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0)
         piece = cv2.connectedComponentsWithStats(odd.astype(np.uint8))[2][1:, 4].max(initial=0) / inside.sum()
         if piece > 0.01:
             number = min(number, RIGHT - 5)
@@ -227,6 +229,11 @@ def judge_color(to):
             if steep[0] > 2.5 * steep[1] + 2:
                 number = min(number, RIGHT - 5)
                 said.append(f'the gleam ends at a hard line, {steep[0]:.0f} a pixel for {steep[1]:.0f}')
+            # And it is there: as much lighter than what lies round it as it should be, or near to that.
+            high = [float(np.percentile(one[..., 0][gleam], 95) - np.median(one[..., 0][body & ~gleam])) for one in (made, want)]
+            if high[1] > 10 and high[0] < 0.4 * high[1]:
+                number = min(number, RIGHT - 5)
+                said.append(f'the gleam is gone, {high[0]:.0f} lighter for {high[1]:.0f}')
         beside = int(np.abs(out.astype(int) - s.img)[s.cover == 0].max())
         return {'score': max(0, number), 'note': '; '.join([f'off by L {off[0]:.0f} a {off[1]:.0f} b {off[2]:.0f}, uneven by {rough:.1f}, beside it {beside}', *said]), 'right': number >= RIGHT and beside <= 1}
     return judge
@@ -323,7 +330,7 @@ STEEP = 600
 
 
 def judge_shadow(s, out):
-    """No picture is the only right one, so what every right one has: it falls to the side of the photo's light, is dark at the foot, ends softly and leaves the thing alone."""
+    """No picture is the only right one, and whether a shadow is good an eye has to say. What is surely wrong is said here: one to the side of the light, none at the foot, one with a hard line or a color, and a thing that was changed."""
     out = np.asarray(out)
     page = ground('white', *s.cover.shape)
     dark = 1 - out[..., :3].astype(np.float32).mean(2) / 255 / np.maximum(0.01, page.mean(2))
@@ -345,7 +352,11 @@ def judge_shadow(s, out):
     away = cv2.distanceTransform((s.cover <= 0.01).astype(np.uint8), cv2.DIST_L2, 3) > 10 * dark.shape[1] / 1200
     slope = np.hypot(cv2.Sobel(soft, cv2.CV_32F, 1, 0), cv2.Sobel(soft, cv2.CV_32F, 0, 1))[away] / 8
     steep = int((slope > max(0.015, 0.12 * float(soft[away].max(initial=0)))).sum() * (1200 / dark.shape[1]) ** 2)
-    return checks(('falls away from the light', lambda *_: falls), ('dark at the foot', lambda *_: foot > 0.15), ('gone before the border', lambda *_: rim < 0.03), ('ends softly', lambda *_: steep < STEEP), ('the thing is as it was', lambda *_: thing <= 2))(s, out) | {
+    # The page is white and the light without color, so its shadow is gray.
+    tint = (out[..., :3].max(2).astype(int) - out[..., :3].min(2))[(s.cover == 0) & (dark > 0.05)]
+    colored = float((tint > 12).mean()) if tint.size else 0
+    told = checks(('falls away from the light', lambda *_: falls), ('dark at the foot', lambda *_: foot > 0.15), ('gone before the border', lambda *_: rim < 0.03), ('ends softly', lambda *_: steep < STEEP), ('gray', lambda *_: colored < 0.02), ('the thing is as it was', lambda *_: thing <= 2))(s, out)
+    return told | {'right': None if told['right'] else False,
         'note_more': f'left {left:.0f} right {right:.0f} foot {foot:.2f} rim {rim:.2f} steep {steep} thing {thing}'}
 
 
@@ -371,18 +382,31 @@ case('shadow, the own one', 'none in the photo', lambda: scene('ball', 'plain', 
 
 def lamp(s, tint, by):
     """The photo as another lamp, or a shorter exposure, would have it."""
-    s.good = s.img
+    s.good, s.lamp = s.img, (tint, by)
     s.img = rgba(shown(lin(s.img[..., :3] / np.float32(255)) * np.float32(tint) * by))
     return s
 
 
+def parts_of(s):
+    """The thing and its ground. A tool may do right by the one and not by the other, and the larger one must not hide it."""
+    return {'the thing': (s.cover > 0.9).astype(np.float32), 'the ground': (s.cover < 0.01).astype(np.float32)}
+
+
 def by_tone(s, out, light=True):
-    s.truth = s.good
-    number, note = tone(s.good, np.asarray(out), light), f'before {tone(s.good, s.img, light):.0f}'
-    # In a dark picture half of the light is but a few steps, and yet half.
-    by = np.log2(lin(np.asarray(out)[..., :3] / np.float32(255)).mean() / lin(s.good[..., :3] / np.float32(255)).mean())
-    if light and abs(by) > 0.6:
-        number, note = min(number, RIGHT - 5), note + f', {2 ** by:.1f} times the light'
+    """Held against the photo in good light, and against all that can be had back from the taken one, whose lights may be burnt: the nearer of the two counts."""
+    (tint, by), out, told = s.lamp, np.asarray(out), []
+    for like in (s.good, rgba(shown(lin(s.img[..., :3] / np.float32(255)) / np.float32(tint) / by))):
+        number, note = tone(like, out, light), []
+        for name, part in parts_of(s).items():
+            its = tone(like, out, light, part)
+            # In a dark picture half of the light is but a few steps, and yet half.
+            more = float(np.log2((lin(out[..., :3] / np.float32(255)).mean(2) * part).sum() / (lin(like[..., :3] / np.float32(255)).mean(2) * part).sum()))
+            if light and abs(more) > 0.6:
+                its = min(its, RIGHT - 5)
+            number = min(number, its)
+            note.append(f'{name} {its:.0f}' + (f' at {2 ** more:.1f} times its light' if light and abs(more) > 0.3 else ''))
+        told.append((number, ', '.join([*note, f'before {tone(like, s.img, light):.0f}']), like))
+    number, note, s.truth = max(told, key=lambda one: one[0])
     return {'score': number, 'note': note}
 
 

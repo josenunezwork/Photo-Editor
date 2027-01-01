@@ -178,11 +178,14 @@ def filled(photo, right, others, made, hole, cover, asked, known):
 CAST, LIGHT = 12, 3
 
 
-def tone(right, made, light=True):
-    """For light and tint alone, in fields of 24 by 24. An eye sees a cast much sooner than a little more light: a cast of two and a half steps of Lab, or ten of light, is no longer right."""
-    one, two = (cv2.cvtColor(cv2.resize(p[..., :3], (24, 24), interpolation=cv2.INTER_AREA).astype(np.float32) / 255, cv2.COLOR_RGB2Lab) for p in (right, made))
-    apart = two - one
-    return float(np.clip(100 - CAST * np.hypot(apart[..., 1], apart[..., 2]).mean() - (LIGHT * np.abs(apart[..., 0]).mean() if light else 0), 0, 100))
+def tone(right, made, light=True, part=None):
+    """For light and tint alone, in fields of 24 by 24, those of one part of the picture where `part` is given. An eye sees a cast much sooner than a little more light: a cast of two and a half steps of Lab, or ten of light, is no longer right."""
+    part = np.ones(right.shape[:2], np.float32) if part is None else part
+    share = cv2.resize(part, (24, 24), interpolation=cv2.INTER_AREA)
+    one, two = (cv2.cvtColor(np.clip(cv2.resize(p[..., :3] * part[..., None], (24, 24), interpolation=cv2.INTER_AREA) / np.maximum(1e-3, share)[..., None] / 255, 0, 1).astype(np.float32), cv2.COLOR_RGB2Lab) for p in (right, made))
+    apart, much = two - one, share * (share > 0.2)
+    mean = lambda v: float((v * much).sum() / max(1e-3, much.sum()))
+    return float(np.clip(100 - CAST * mean(np.hypot(apart[..., 1], apart[..., 2])) - (LIGHT * mean(np.abs(apart[..., 0])) if light else 0), 0, 100))
 
 
 def lay_beside(s, made, name):

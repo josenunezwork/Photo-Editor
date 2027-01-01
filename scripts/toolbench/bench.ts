@@ -93,11 +93,17 @@ else:
     row['score'] = round(float(told['score']), 1)
     word = verdict(told)
     row['right'] = None if word is None else bool(word) and not c.expects
+    if word is None:
+        # What only an eye can judge has no number.
+        row['score'] = None
     row['note'] = '; '.join(one for one in (told.get('note', ''), told.get('note_more', '')) if one)
     row['why'] = str(getattr(made, 'why', '') or '')[:400]
     if ${isKept ? 'True' : 'False'} and isinstance(made, np.ndarray) and made.ndim == 3 and made.shape[2] == 4:
         lay_beside(s, np.asarray(made), 'seen.jpg')
+row['unproven'] = 'its trial was not finished'
+write_down({**row, 'right': None})
 against = prove(name, c, s)
+del row['unproven']
 if against:
     # Its judge lets a wrong picture through or refuses the right one, so its word is worth nothing.
     row['right'], row['unproven'] = None, '; '.join(against)
@@ -115,7 +121,7 @@ async function quality(): Promise<Row[]> {
   if (asked.keep) mkdirSync(join(out, 'seen'), { recursive: true });
   for (const [n, name] of some.entries()) {
     const ran = await desk.run(ONE(name, asked.keep === true)), said = saidBy(ran, 'quality'), [tool, title] = name.split(' | ');
-    rows.push('tool' in said ? said as Row : { tool: tool!, case: title!, score: 0, right: false, ok: null, note: `the bench itself failed here: ${String(said.why).split('\n').at(-1) ?? ''}` });
+    rows.push('tool' in said ? said as Row : { tool: tool!, case: title!, score: null, right: null, ok: null, unproven: `the bench itself failed here: ${String(said.why).split('\n').at(-1) ?? ''}`, note: '' });
     const seen = join(at, 'quality/work/seen.jpg');
     if (asked.keep && existsSync(seen)) { cpSync(seen, join(out, 'seen', `${name.replaceAll(/[^\p{L}\p{N}]+/gu, '-').slice(0, 80)}.jpg`)); rmSync(seen); }
     // What one case ended, the next ones begin anew.
@@ -185,6 +191,8 @@ function against(before: Said, now: Said): string {
     '## Tells the truth now', shown(pairs.filter(({ one, was }) => honest(one) === 'true' && ['FALSE FINE', 'false alarm'].includes(honest(was)))),
     '## Odd calls that changed', odd.length ? table(['tool', 'given', 'now', 'note'], odd.map((one) => [String(one.tool), String(one.case), String(one.way), String(one.note)])) : 'None.'].join('\n\n')}\n`;
 }
+/** Of the rows alone whose judge could tell right from wrong. */
+const mean = (rows: readonly Row[]): string => { const some = rows.filter(counts); return some.length ? number(some.reduce((all, { score }) => all + Number(score), 0) / some.length) : '-'; };
 const number = (value: Row[string] | undefined, digits = 1): string => (typeof value === 'number' ? value.toFixed(digits) : '-');
 mkdirSync(out, { recursive: true });
 const began = performance.now();
@@ -193,7 +201,7 @@ try {
   if (asked.things) await cutThings();
   if (!asked['no-quality']) {
     const rows = await quality(), strange = await odd(), count = (some: readonly Row[], test: (one: Row) => boolean): number => some.filter(test).length, tools = [...new Set(rows.map(({ tool }) => String(tool)))];
-    const sum = tools.map((tool) => { const own = rows.filter((one) => one.tool === tool); return [tool, own.length, count(own, ({ right }) => right === true), count(own, ({ right }) => right === false) || '', count(own, ({ right, unproven }) => right === null && !unproven) || '', count(own, ({ unproven }) => !!unproven) || '', number(own.reduce((all, { score }) => all + Number(score), 0) / own.length), count(own, (one) => honest(one) === 'FALSE FINE') || '', count(own, (one) => honest(one) === 'false alarm') || '']; });
+    const sum = tools.map((tool) => { const own = rows.filter((one) => one.tool === tool); return [tool, own.length, count(own, ({ right }) => right === true), count(own, ({ right }) => right === false) || '', count(own, ({ right, unproven }) => right === null && !unproven) || '', count(own, ({ unproven }) => !!unproven) || '', mean(own), count(own, (one) => honest(one) === 'FALSE FINE') || '', count(own, (one) => honest(one) === 'false alarm') || '']; });
     const shaken = rows.filter(({ unproven }) => unproven);
     for (const one of shaken) console.error(`NOT PROVEN ${String(one.tool)} | ${String(one.case)}: ${String(one.unproven)}`);
     isShaken = shaken.length > 0;
