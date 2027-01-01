@@ -24,8 +24,7 @@ import { areaOf, asPicture, bytesOf, isMaskOf, maskIn } from './pyDeskPictures';
 const MADE = 1;
 
 const AROUND = 'The ground there is not even: it goes on out of what lies around the place.', GUESSED = 'What lay behind is only guessed.';
-const LOOK = 'Look there: a mask closer to the thing, or a patch of the ground laid over it by hand, may do better.';
-const SOFT = `The ground there is not even, and nothing of it could go on: the place is only filled softly, which shows. ${LOOK}`;
+const SOFT = 'The ground there is not even, and nothing of it could go on: the place is only filled softly.';
 const SHADOW_STAYS = 'The shadow of the thing lies outside of the mask and stays, so its place is filled out of that shadow and shows. shadow=True takes both away.';
 /** For the person: nothing is fetched from here. */
 const LACKS = 'With the larger fill of the app such ground often comes out better: `npm run desk:models` brings it to this Mac.', STUCK = 'The larger fill of the app is on this Mac but did not run: `npm run desk:models` looks after it.';
@@ -75,8 +74,9 @@ export const clearTool = (large: DeskLargeFill): NamedTool => ({ shadow: isShado
       let isStuck = false, filled: Filled | null = null, isUneven = false;
       // One that did not run is not waited for again.
       const fill = fillWith(isLarge ? async (view) => { if (isStuck) return null; try { return await large.draw(view); } catch { isStuck = true; return null; } } : null);
-      const told = (made: Picture, ok: boolean, why: string) => ({ value: { ok, why }, blocks: [bytesOf(made)], isPassing: isStuck });
-      const tellAround = (made: Picture, { against }: Filled) => told(made, !against, [AROUND, ...(against ? [against, LOOK] : []), ...(isStuck ? [STUCK] : isLarge ? [] : [LACKS])].join(' '));
+      // `shows`: the place itself is not right, and cg says what to do then.
+      const told = (made: Picture, ok: boolean, why: string, shows = !ok) => ({ value: { ok, why, shows }, blocks: [bytesOf(made)], isPassing: isStuck });
+      const tellAround = (made: Picture, { against }: Filled) => told(made, !against, [AROUND, against, isStuck ? STUCK : isLarge ? '' : LACKS].filter(Boolean).join(' '));
       if (isShadowToo) {
         const kit = photoTools(async ({ keepPlaces, places }, data) => {
           isUneven = true;
@@ -92,7 +92,7 @@ export const clearTool = (large: DeskLargeFill): NamedTool => ({ shadow: isShado
         return filled ? tellAround(made, filled) : told(made, !isUneven, isUneven ? SOFT : '');
       }
       const soft = clearCover(of, what.data, what.box, null, false), isSoft = standingSignsOf(soft).length > 0, look = placeLook(of, soft, what.data, what.box);
-      if (outlinesOf(what) && 'shadow' in ownShadow(of, [what.cut('it', true)])) return told(soft, false, SHADOW_STAYS);
+      if (outlinesOf(what) && 'shadow' in ownShadow(of, [what.cut('it', true)])) return told(soft, false, SHADOW_STAYS, false);
       if (!isSoft && look && look.ground <= CALM) return told(soft, true, '');
       filled = await asMarked(of as Pixels, what, fill, signal);
       if (!filled || (filled.against && !isSoft)) return told(soft, !isSoft, isSoft ? SOFT : '');

@@ -157,7 +157,7 @@ say(ok=made.ok, why=made.why, near=np.abs(made[..., 0].astype(int) - truth)[spot
     expect(said.ok).toBe(true);
     expect(said.near).toBeLessThan(said.plain / 4);
     expect(said.why).toMatch(/^The ground there is not even/u);
-    expect(said.none).toMatch(/only filled softly.*lay|a patch of the ground/u);
+    expect(said.none).toMatch(/only filled softly\..* Where \.ok is False the place shows\. Fill it yourself from the ground on both sides, .* larger than a speck\.$/u);
   });
 
   it('saves a layered file in which words are text, with its groups, places and blends', async () => {
@@ -260,7 +260,7 @@ say(ok=[good.ok, part.ok, left.ok, cg.clear(bowl, thing).ok], why=[good.why, par
       ['cg.match(bowl, bowl)', 'the same picture', 'in the light and the tint'],
       ['cg.relight(bowl, by=3)', 'by must be', 'white in truth'],
       ["cg.shadow(bowl, thing, 'under')", 'kind must be one of', 'a new cast one'],
-      ['cg.clear(bowl, thing * 0)', 'mask is empty', 'lay a patch of the ground there by hand'],
+      ['cg.clear(bowl, thing * 0)', 'mask is empty', 'Fill it yourself from the ground on both sides'],
       ["cg.text('', 20)", 'words must be', 'the words stay text'],
       ['cg.doc(0, 10)', 'whole numbers', 'lies lowest'],
       ["cg.doc(9, 9).add(bowl, 'x', blend='burn it')", 'blend must be one of', 'becomes a text layer'],

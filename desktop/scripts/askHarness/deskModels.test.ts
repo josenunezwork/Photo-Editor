@@ -11,10 +11,11 @@ import { bringLargeFill } from './deskModels';
 
 let folder = '';
 beforeEach(() => { folder = mkdtempSync(join(tmpdir(), 'desk-models-')); vi.stubEnv('GIMPSHOP_MODEL_CACHE', folder); });
-afterEach(() => { vi.unstubAllEnvs(); rmSync(folder, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); rmSync(folder, { recursive: true, force: true }); });
 
 it('is fetched only after a yes, from the one address, and not kept where the bytes are others', async () => {
-  const fetched = vi.fn((_url: string | URL | Request, _how?: RequestInit) => Promise.resolve(new Response(new Uint8Array(1024)))), said: string[] = [], bring = (isAgreed: boolean): Promise<boolean> => bringLargeFill({ from: null, fetch: fetched, isAgreed: (question) => { said.push(question); return Promise.resolve(isAgreed); }, say: (line) => { said.push(line); } });
+  const fetched = vi.fn((_url: string | URL | Request, _how?: RequestInit) => Promise.resolve(new Response(new Uint8Array(1024)))), said: string[] = [], bring = (isAgreed: boolean): Promise<boolean> => bringLargeFill({ from: null, isAgreed: (question) => { said.push(question); return Promise.resolve(isAgreed); }, say: (line) => { said.push(line); } });
+  vi.stubGlobal('fetch', fetched);
   expect([await bring(false), fetched.mock.calls.length]).toEqual([false, 0]);
   expect(said).toEqual([expect.stringContaining('huggingface.co (204 MB)'), 'Nothing was fetched.']);
   await expect(bring(true)).rejects.toThrow();

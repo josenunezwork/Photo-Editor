@@ -21,21 +21,35 @@ The app has had better ones for long.
 - Where a wall meets a floor, the shade of the wall could be taken for the shadow of the thing, and the line between them went with it, unseen by the checks. A line of the photo that goes where only its light should come back is a fault now (`wipedLine`), and the next way is taken.
 - Whoever asks for it (`isShown`) gets the least faulty filling beside a refusal. Ask does not.
 
-**What was measured.** A thing with a soft shadow was laid on bare ground whose picture is known: 12 grounds, then the nine uneven ones and eleven with a line, an edge or a pattern through the place, at four places each.
-74 places came out of it, of which 71 were filled softly before. Light: how far off it is on average, in steps of 255. Texture: the share of the fine texture; lines: of the larger pattern that is kept, 1 as in the photo.
+**What was measured.** A thing with a soft shadow was laid on bare ground whose picture is known: 12 grounds, nine of them uneven and tried at three more places, and eleven with a line, an edge or a pattern through the place, at four places each.
+Of these 83 places 77 were filled softly before. Light: how far off it is on average, in steps of 255; texture: how far the share of the fine texture is from 1; lines: the share of the larger pattern that is kept.
 
-| the 71 uneven places | before | the chain | with the larger fill |
+| the 77 uneven places | before | the chain | with the larger fill |
 |---|---|---|---|
-| light | 10.6 | 6.7 | 6.3 |
-| worst light | 32 | 21 | 18 |
-| texture off by | 0.26 | 0.12 | 0.14 |
-| seam | 22.8 | 16.2 | 13.6 |
-| lines | 0.05 | 0.65 | 0.65 |
+| light | 11.0 | 7.2 | 6.5 |
+| worst light | 33 | 22 | 19 |
+| texture off by | 0.27 | 0.12 | 0.14 |
+| seam | 23.3 | 17.3 | 14.1 |
+| lines | 0.05 | 0.65 | 0.66 |
 
-Even grounds come out to the byte as before. Seven places are farther from the truth in their light than the soft filling was: veins of marble, folds of a cloth and sand, which nobody can foresee; seen by eye they look like ground, and the soft ones did not.
+The other six come out to the byte as before. In nine places the light is farther from the truth than that of the soft filling, in one of the two ways or both: veins of marble, folds of a cloth, a rug in a shadow, old boards, sand and a shore, which nobody can foresee.
+Seen by eye they look like ground, which the soft ones did not, or `.ok` is false.
+
+The chain of Ask itself was held against the one of before on the same 83 places: 82 come out to the byte as before, in the same time, and the one that differs is the line that went (light 6.2 before, 1.3 now).
 
 Chosen blind from 48 pairs, the larger fill with the missing grain was clearly better in 18 and clearly worse in 5, two of which the app's rule takes back.
 
-GAPS
+On the sample photo of a beach a person far off and its mirror image, outlined closely, are gone without a trace, and so is the dog with its shadow, with the larger fill.
+
+With `shadow=False` on 23 of the grounds, the 21 masks that held the shadow and were filled anew came from 10.4 to 5.9 in light and from 0.09 to 0.74 in lines, 19 letterings with a ring from 5.6 to 3.3 and from 0.27 to 0.70. Ground without a pattern keeps the soft filling.
+
+Seconds of a call as a program sees it, with the look of the tool at its own work in it: the first, later ones, and the same call again.
+
+| | 2 megapixels | 12 megapixels |
+|---|---|---|
+| with the larger fill | 5.4, then 4.4; 0.5 | 8.6, then 8.5; 1.0 |
+| without it | 3.8, then 3.3; 0.5 | 6.9, then 6.4; 1.0 |
+
+The page takes 0.27 GB of memory of its own beside 0.2 to 0.3 GB that Electron shares among its processes, and gives all of it back after a minute.
 
 **What stays open.** The app's page lays grain over the larger fill only where it was enlarged. The same missing grain would help there, but the worker that fills a selection has no room left for it.

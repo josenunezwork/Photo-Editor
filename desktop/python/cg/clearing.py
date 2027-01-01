@@ -8,11 +8,12 @@ from .told import WrongCall, told
 
 @told
 def clear(img, mask, shadow=True):
-    """cg.clear(img, mask) -> the picture without the thing in the mask and without its soft shadow: the ground beside it goes on there,
-    with its light, lines and grain, also over boards or a pattern. The mask holds all of the thing. With shadow=False nothing changes
-    farther than 4 pixels from the mask, for letters, a logo or a mark, or where the mask holds the shadow, too.
-    The result has .ok and .why, which says how it was filled. .ok is False where a piece, a patch or a smear shows, or what lay behind
-    is only guessed. Then look at the place, take a mask closer to the thing, or lay a patch of the ground there by hand; cv2.inpaint does worse."""
+    """The mask holds all of the thing, and its mirror image or cast shadow where it throws one.
+    cg.clear(img, mask) -> the picture without the thing in the mask and without its soft shadow: the ground beside it goes on there,
+    with its light, lines and grain, also over boards or a pattern. With shadow=False nothing changes farther than 4 pixels from the mask,
+    for letters, a logo or a mark, or where the mask holds the shadow, too. The result has .ok and .why, which says how it was filled.
+    Where .ok is False the place shows. Fill it yourself from the ground on both sides, each row from its own row, and look at it enlarged
+    before you build on it: cg.show(out, at=place, zoom=3), cg.look(...). cv2.inpaint smears all that is larger than a speck."""
     img = picture(img)
     if not isinstance(shadow, bool):
         raise WrongCall(f'shadow must be True or False, not {shadow!r}.')
@@ -23,4 +24,10 @@ def clear(img, mask, shadow=True):
     doubts = selfcheck.cleared(img, out, mask)
     own = [] if value['ok'] else [selfcheck.Doubt('way', value['why'], edges.box_of(mask), {})]
     selfcheck.tell('clear', doubts or own, img, out)
-    return made(out, value['ok'] and not doubts, selfcheck.said(doubts, value['why']), 'clear')
+    why = selfcheck.said(doubts, value['why'])
+    return made(out, value['ok'] and not doubts, f'{why} {SHOWS}' if doubts or value['shows'] else why, 'clear')
+
+
+_FROM = 'Where .ok is False the place shows.'
+SHOWS = _FROM + ' '.join(clear.__doc__.split()).partition(_FROM)[2]
+"""What is printed is said in the very words of the help."""
