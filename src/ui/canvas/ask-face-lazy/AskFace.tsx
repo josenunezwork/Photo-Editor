@@ -57,13 +57,15 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
 
   // Gone without a question, because its photo was closed or the app went elsewhere: files that lie nowhere else are offered by the next one.
   useEffect(() => { isGone.current = false; return () => { isGone.current = true; run.current?.leave(); run.current = null; }; }, []);
+  /** The card stands there again, with why. */
+  const anew = useRef<(why: string) => void>(() => undefined);
   const unsaid = useRef({ wish: '', onUnsaid }), wasGiven = useRef(false);
   unsaid.current = { wish: phase === 'say' && !begun ? wish.trim() : '', onUnsaid };
   useLayoutEffect(() => {
     if (!begun) return undefined;
     let isHere = true;
     // A moment later, for the same reason.
-    queueMicrotask(() => { if (!isHere || run.current) return; run.current = begun.run; setBegunPays(begun.pays); setWish(begun.words); setFiles(begun.files); setShowsSent(false); setAbout(begun.files ? null : useEditorStore.getState().document?.id ?? null); begun.hears(send); onBegun?.(); });
+    queueMicrotask(() => { if (!isHere || run.current) return; run.current = begun.run; setBegunPays(begun.pays); setWish(begun.words); setFiles(begun.files); setShowsSent(false); setAbout(begun.files ? null : useEditorStore.getState().document?.id ?? null); begun.hears(event => { if (event.kind === 'card anew') anew.current(event.why); else send(event); }); onBegun?.(); });
     return () => { isHere = false; };
   }, [begun, onBegun, send]);
   const standsUnsaid = unsaid.current.wish;
@@ -101,6 +103,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
 
   const again = () => { setReply(''); setAnswered(new Set()); setLeft(NONE); setTrouble(null); setCloses(null); };
   const back = () => { run.current?.drop(); run.current = null; setBegunPays(undefined); again(); send(null); };
+  anew.current = (why) => { back(); setTrouble(why); };
   /** One step back, from a price or a question: to what is in hand, or else to the words. */
   const aside = () => { if (!run.current?.holds()) { back(); return; } setReply(''); send({ kind: 'agreed' }); run.current.stop(); };
   const toEarlier = () => { const refusal = onEarlier?.(wish.trim()) ?? null; if (refusal !== null) { setTrouble(refusal); return; } wasGiven.current = true; run.current?.drop(); run.current = null; onClose(false); };
@@ -114,7 +117,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     const said: AskWish = { words, files, pictures: (pictures || sends.needsPictures === true) && sends.pictures.length > 0, ...(added && !files ? { added } : {}) };
     again(); setShowsSent(false); setAbout(files ? null : openId);
     // What Keep could not do is no longer so once the result is laid anew.
-    run.current = road.begin(said, (event) => { if (event.kind === 'started') setTrouble(null); send(event); });
+    run.current = road.begin(said, (event) => { if (event.kind === 'started') setTrouble(null); if (event.kind === 'card anew') anew.current(event.why); else send(event); });
   };
   const still = (words: string, agreedUsd = 0) => { if (words.trim() === '' || !run.current || saving !== null) return; const said = words.trim(); again(); run.current.still(said, agreedUsd); };
   const agree = (click: { readonly type: string }) => { if (!plan) return; send({ kind: 'agreed' }); if (plan.offer) run.current?.agree(0, click); else run.current?.agree(plan.mostUsd); };

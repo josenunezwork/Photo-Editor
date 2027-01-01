@@ -36,7 +36,7 @@ function tablesIn(marker: number, body: Uint8Array): readonly string[] | null {
   return all;
 }
 /** A plain JPEG of one scan, as the desk writes them, without anything in it that is not the picture; null for any other file. */
-function onlyPicture(file: Uint8Array): Picture | null {
+export function onlyPicture(file: Uint8Array): Picture | null {
   if (file.byteLength > MOST_FILE_BYTES || file[0] !== 0xff || file[1] !== 0xd8) return null;
   const kept: Uint8Array[] = [], tables = new Set<string>();
   let size: (DeskPictureSize & { readonly channels: number }) | null = null;

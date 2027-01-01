@@ -9,6 +9,7 @@ import { setImmediate as nextRound, setTimeout as pause } from 'node:timers/prom
 import { promisify } from 'node:util';
 import { crc32, deflate } from 'node:zlib';
 
+import { onlyPicture } from '@/lib/automation/askDesk/deskDoor';
 import { DESKTOP_MAX_TRANSFER_BYTES, DESKTOP_MOST_DESK_JOBS, DESKTOP_MOST_DESK_OVER, parseRequest, type DesktopDeskGive, type DesktopDeskJob, type DesktopDeskLack, type DesktopDeskOver } from '@/lib/platform/host/desktopBridgeContract';
 
 import { DESK_ROWS_VERSION, isDeskJob, type AnyDeskRow, type DeskJob } from '../../desktop/scripts/pydesk/deskRows';
@@ -18,6 +19,7 @@ import type { DeskCall, DeskRefusal, DeskReply, HostReady } from './hostWire';
 import { endProcesses, isJobProcess, seeEveryStart, watchProcesses, type JobProcess } from './jobProcesses';
 import { JOB_FILE, JOB_OVER_FILE, jobRows, TooMuchTold, type JobRows } from './jobRows';
 import { handedOver, runProgramJob, type LastRow, type Told } from './programJob';
+import { countedAsk, isCounted } from './questionCount';
 
 export interface DeskJobsAsk {
   /** Where the folders of all jobs lie. */
@@ -166,17 +168,19 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: D
       held.rows.tell({ is: 'process', at: Date.now(), ...one, went });
     } catch (error) { endEarly(held, 'trouble', whyOf(error)); }
   };
+  const askOf = (job: DeskJob, tell: (row: Told) => void): AskModel => (isCounted(job) ? countedAsk(askFor(job.id), tell) : askFor(job.id));
   const doJob = async (held: Held): Promise<LastRow> => {
     const { job, rows, stop: { signal } } = held, folder = folderOf(job.id);
     begin(held);
     await handing.get(job.id);
     if (job.is !== 'program') return { is: 'ended', end: 'refused', engine: 'python', model: null, tools: [], files: [], note: NOT_YET[job.is], stages: 0, redos: 0, answers: 0, usd: 0, seconds: 0 };
     const tools = openTools(join(folder, 'cuts'));
-    try { return await runProgramJob(job, { folder, tools, signal, ask: askFor(job.id), tell: (row: Told) => {
+    const tell = (row: Told): void => {
       if (signal.aborted) return;
       // A tool may be telling it, and what a tool throws only goes back to the program.
       try { rows.tell({ at: Date.now(), ...row } as AnyDeskRow); } catch (error) { endEarly(held, error instanceof TooMuchTold ? 'limit' : 'trouble', whyOf(error)); }
-    } }); } finally { tools.close(); }
+    };
+    try { return await runProgramJob(job, { folder, tools, signal, ask: askOf(held.job, tell), tell }); } finally { tools.close(); }
   };
   const work = async (): Promise<void> => {
     if (isBusy) return;
@@ -244,7 +248,14 @@ export function openDeskJobs({ askFor, lacks, onRow, openTools, root: given }: D
       if (!rows || !namedIn(rows.all()).has(file)) return none;
       const found = await open(ownPath(id, file), constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
       if (!found) return none;
-      try { const facts = await found.stat(); if (facts.size > DESKTOP_MAX_TRANSFER_BYTES) return refuse('too-large', 'That file is larger than what the app takes at once.'); return facts.isFile() && facts.size > 0 ? { ok: true, value: { bytes: new Uint8Array(await found.readFile()) } } : none; } finally { await found.close(); }
+      // A program can send a view of its own making: of that only the picture goes out. Results were written anew already.
+      try {
+        const facts = await found.stat();
+        if (facts.size > DESKTOP_MAX_TRANSFER_BYTES) return refuse('too-large', 'That file is larger than what the app takes at once.');
+        if (!facts.isFile() || facts.size === 0) return none;
+        const bytes = new Uint8Array(await found.readFile()), seen = file.startsWith('views/') ? onlyPicture(bytes)?.jpeg : bytes;
+        return seen ? { ok: true, value: { bytes: seen } } : none;
+      } finally { await found.close(); }
     },
   };
 

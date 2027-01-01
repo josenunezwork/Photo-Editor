@@ -34,6 +34,13 @@ const ENDLESS = "# stage: wait\nopen('begun', 'w').close()\nwhile True: pass";
 
 /** A row as it lies in the file: what its kind is, is asked field by field. */
 type Row = Readonly<Record<string, unknown>>;
+/** It speaks for the desk over the desk's own channel: a view with more behind its picture. */
+const FORGED_VIEW = `import io, json, os
+from PIL import Image
+b = io.BytesIO(); Image.new('RGB', (40, 20)).save(b, 'JPEG'); b = b.getvalue() + b'SECRET' * 50
+rest = memoryview(json.dumps({'is': 'view', 'at': [0, 0, 40, 20], 'width': 40, 'height': 20, 'scale': 1, 'bytes': [len(b)]}).encode() + b'\\n' + b)
+while rest: rest = rest[os.write(4, rest):]
+cg.finish(cg.open('cup.jpg'), 'Done.')`;
 /** Its note takes more bytes than a row may have in the host with small limits. */
 const WORDY = "cg.finish(cg.open('cup.jpg'), '\u754c' * 1900)";
 interface Started { readonly child: ChildProcess; readonly door: DeskHostDoor; readonly rows: Map<string, AnyDeskRow[]>; readonly beside: () => string; readonly gone: Promise<number | null> }
@@ -108,6 +115,11 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     for (const { file } of rows.filter(({ is }) => is === 'view')) { const taken = await host.door.call('take', { id: job.id, file: file as string }); expect(taken).toMatchObject({ ok: true }); }
     const taken = await host.door.call('take', { id: job.id, file: result.file });
     expect(taken.ok && 'bytes' in taken.value && Buffer.from(taken.value.bytes).equals(readFileSync(join(folder, result.file)))).toBe(true);
+    // A view of the program's own making goes out as its picture alone.
+    const own = program(FORGED_VIEW);
+    await begin(host, own);
+    const view = (await read(host, own)).find(({ is }) => is === 'view')!, kept = readFileSync(join(home, 'whole', own.id, view.file as string)), out = await host.door.call('take', { id: own.id, file: view.file as string });
+    expect([kept.includes('SECRET'), out.ok && 'bytes' in out.value && !Buffer.from(out.value.bytes).includes('SECRET') && out.value.bytes.length > 300]).toEqual([true, true]);
     for (const file of ['job.json', 'rows.jsonl', 'handed/cup.jpg']) expect(await host.door.call('take', { id: job.id, file })).toMatchObject({ ok: false, code: 'not-found' });
     // Nor is a folder that somebody else linked there: nothing is laid into it, and nothing taken out.
     const away = join(home, 'away'), linked = program(GOOD);
@@ -245,6 +257,9 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     await ended('Stop while it is measured', measured, person, async () => { await read(one, measured, ({ does }) => does === 'measure'); await one.door.call('stop', { id: measured.id }); }, true);
     // Written anew, and never the program's own bytes.
     expect((await read(one, measured)).find(({ is }) => is === 'try')!.files).toMatchObject([{ file: 'tries/try-1/result.png' }]);
+    const halved = program("open('bad.png', 'w').write('none')\ncg.finish([cg.open('cup.jpg'), 'bad.png'])");
+    await ended('Stop while it is measured, with one that stayed behind', halved, person, async () => { await read(one, halved, ({ does }) => does === 'measure'); await one.door.call('stop', { id: halved.id }); }, true);
+    expect((await read(one, halved)).find(({ is }) => is === 'try')!.why).toMatch(/Not handed over: bad\.png \(/u);
     const lost = program("open('bad.png', 'w').write('none')\ncg.save(cg.open('cup.jpg'), 'good.png')\ncg.finish(['bad.png', 'good.png'])");
     await ended('a result that cannot be opened', lost, { is: 'ended', end: 'in doubt' }, undefined, true);
     expect((await read(one, lost)).filter(({ is }) => is === 'doubt').map(({ why }) => why)).toContainEqual(expect.stringMatching(/^Not handed over: bad\.png \(/u));
@@ -332,7 +347,7 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
 
   it('answers a wish and a folder with “not yet”, and a program whose photo was never handed in with what is missing', async () => {
     const host = start('not-yet'), base = program(GOOD), { program: code } = base as Extract<DeskJob, { is: 'program' }>;
-    const wish: DeskJob = { is: 'wish', id: program('').id, wish: 'White ground', photos: ['cup.jpg'], way: 'plan', mostUsd: 0.5 }, folder: DeskJob = { is: 'folder', id: program('').id, program: code, photos: ['cup.jpg'] };
+    const wish: DeskJob = { is: 'wish', id: program('').id, wish: 'White ground', photos: ['cup.jpg'], way: 'plan', pays: 'plan', mostUsd: 0.5 }, folder: DeskJob = { is: 'folder', id: program('').id, program: code, photos: ['cup.jpg'] };
     for (const job of [wish, folder]) { await begin(host, job); const rows = await read(host, job); expect([rows.length, rows[0]!.does, rows[1]!.end, rows[1]!.note]).toEqual([2, job.is, 'refused', expect.stringMatching(/^Not yet: /u)]); }
     expect(await host.door.call('start', { job: base })).toMatchObject({ ok: true });
     expect((await read(host, base)).at(-1)).toMatchObject({ is: 'stopped', by: 'trouble', why: 'Never handed in: cup.jpg.' });

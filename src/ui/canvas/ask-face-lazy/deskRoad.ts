@@ -8,7 +8,7 @@ import type { AskBegun, AskCannot, AskFaceDoubt, AskFaceEvent, AskRoad, AskRoadR
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { isByKey } from '@/lib/automation/askWay/askByKey';
 import { ASK_WAY_COPY, type AskWay } from '@/lib/automation/askWay/askWay';
-import { SIGN_IN_COPY, SIGN_IN_COST, SIGN_IN_MAY_HAVE_COST, unlessPlan, type Pays } from '@/lib/automation/askWay/signIn';
+import { OTHER_SIGN_IN, SIGN_IN_COPY, SIGN_IN_COST, SIGN_IN_MAY_HAVE_COST, unlessPlan, type Pays } from '@/lib/automation/askWay/signIn';
 import { addedBy } from '@/lib/automation/provider/whatCommandsAdd';
 import { programWriters } from '@/lib/automation/program/writeProgram';
 import { plainBoxText } from '@/lib/automation/programBox/programBox';
@@ -37,7 +37,7 @@ const LACKS: Readonly<Record<DesktopDeskLack, string>> = {
 const COPY = {
   noHandOver: 'This way of working cannot take your photos yet.', noClaude: 'This way of working needs Claude. Look at “How Ask runs” under Power in Preferences.', stillAtWork: 'Ask is still at work on what you asked before.', notThis: 'Ask does not do this to a picture of a person.',
   notBegun: 'The work could not begin. Nothing was sent. Try again in a moment.', notGiven: 'Your photo could not be handed over. Nothing was sent.', goesOn: 'It goes on where it was', stops: 'Stopping', notStopped: 'It could not be stopped. Press Stop again.', nothingSent: 'Stopped. Nothing was sent.',
-  early: 'Stopped early.', limit: (says: string) => `It reached a limit and was stopped early${says === '' ? '' : `: ${says}`}.`, trouble: 'It broke off before its end.', unread: 'It is over, and this version of the app cannot read how it ended.', unchanged: 'Your originals have not changed.', stays: 'What was made so far is kept, and this version cannot show it yet.',
+  early: 'Stopped early.', best: (says: string) => `${says}, so this is the best result so far.`, limit: (says: string) => `It reached a limit and was stopped early${says === '' ? '' : `: ${says}`}.`, trouble: 'It broke off before its end.', unread: 'It is over, and this version of the app cannot read how it ended.', unchanged: 'Your originals have not changed.', stays: 'What was made so far is kept, and this version cannot show it yet.',
   silent: 'The work does not answer. It may still be running: open Ask again in a moment to see it.', gone: 'This work is no longer there. Ask again.', fromBefore: 'This was asked before the window closed. Press Try Again and say all of it once more.', nothingToKeep: 'There is nothing to keep yet.',
   step: (stage: number, of: number) => `step ${String(stage + 1)} of ${String(of)}`, money: (usd: number) => `${moneyText(usd)} so far`, answers: (count: number) => `${countNoun(count, 'answer')} so far`, better: 'The second try is better and takes the place of the first', notBetter: 'The second try was no better, so the first one stays',
   asks: (by: string, words: string) => (by === 'desk' ? `Ask wants to know: ${words}` : `${by === 'program' ? 'The program asks' : by === 'writer' ? 'Claude asks' : 'The work asks'}: “${words}”`), offers: (choices: string, others: number) => `It offers: ${choices}${others > 0 ? ` and ${String(others)} more` : ''}.`, noAnswerYet: 'This version cannot send an answer yet, so the work waits. Stop ends it, and what is made so far is kept.',
@@ -82,16 +82,18 @@ function doubtFor({ by, isUnasked, isUnsure, place, why }: DeskDoubtRow, file: D
 }
 
 interface Told { /** The open photo that the job works on, where that is known. */ readonly photo: DeskGiven['photos'][number] | null; readonly isFiles: boolean; /** What the card said before Send; null for a job from before. */ readonly pays: Pays | null }
+/** Nothing stands yet, and the card said something that is no longer so. */
+const isOtherSignIn = (why: string | null): boolean => why?.includes(OTHER_SIGN_IN) === true;
 /** Steps in which Claude is asked. */
 const ASKS: ReadonlySet<string> = new Set<DeskStep>(['write', 'mend', 'goOn', 'look', 'redo']);
 /** Rows as the card draws them. */
 function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo }: Told) {
   const tools = new Map<number, string>(), doubts: DeskDoubtRow[] = [], tries = new Map<number, readonly DeskFile[]>();
-  let step = '', limit = '', way: string | null = pays === null ? null : pays === 'key' ? 'key' : 'plan', usd = 0, answers = 0, standing = 1, asks: DeskAsks | null = null, /** What made the last try, for a job that ends early. */ made: DeskMadeBy | null = null, /** Stop was pressed: what it came to is not to be covered by the next step. */ isQuiet = false, /** What the person should know of how it began. */ beginning = '', /** A question may have gone to Claude. */ hasAsked = false;
+  let step = '', limit = '', /** Said beside every line from then on. */ long = '', way: string | null = pays === null ? null : pays === 'key' ? 'key' : 'plan', usd = 0, answers = 0, standing = 1, asks: DeskAsks | null = null, /** What made the last try, for a job that ends early. */ made: DeskMadeBy | null = null, /** Stop was pressed: what it came to is not to be covered by the next step. */ isQuiet = false, /** What the person should know of how it began. */ beginning = '', /** A question may have gone to Claude. */ hasAsked = false;
   const say = (words: string, kind: 'saying' | 'checking' = 'saying'): void => {
     if (words === '' || isQuiet || asks) return;
     const soFar = usd > 0 && way !== 'plan' ? COPY.money(usd) : way !== 'key' && answers > 0 ? COPY.answers(answers) : '';
-    const all = soFar === '' ? words : `${words} · ${soFar}`;
+    const all = [words, soFar, long].filter(Boolean).join(' · ');
     send(kind === 'checking' ? { kind, words: all } : { kind, words: all });
   };
   /** What a sign-in cost, which nobody can say in dollars. With a key the rows tell the amount, but for a question that was under way at the stop. */
@@ -110,6 +112,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo }:
   const stopped = ({ by, engine, model = null, tools: used = [], why }: Pick<DeskStoppedRow, 'by' | 'why' | 'engine' | 'model' | 'tools'>): void => {
     const reason = plain(why, SAID), maker = engine ? { engine, model, tools: used } : made;
     asks = null;
+    if (isOtherSignIn(why)) { send({ kind: 'card anew', why: `${OTHER_SIGN_IN}.` }); return; }
     send({
       kind: 'done', how: by === 'person' ? 'stopped' : 'gave up',
       words: [by === 'person' ? COPY.early : by === 'limit' ? COPY.limit(limit) : COPY.trouble, ...(by === 'person' || reason === '' ? [] : [`${COPY.reason(reason)}.`]), COPY.unchanged, ...(tries.size > 0 ? [COPY.stays, ...(maker ? [madeByWords(maker)] : [])] : []), ...(by === 'person' || answers > 0 ? [cost()].filter(Boolean) : [])].join(' '),
@@ -118,10 +121,11 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo }:
   const finished = (row: DeskEndedRow): void => {
     const { end, files } = row, note = plain(row.note, SAID);
     asks = null;
+    if (end === 'refused' && isOtherSignIn(row.note)) { send({ kind: 'card anew', why: `${OTHER_SIGN_IN}.` }); return; }
     if (end === 'refused') { send({ kind: 'done', how: 'gave up', words: [COPY.nothingMade, ...(note === '' ? [] : [`${COPY.reason(note)}.`])].join(' ') }); return; }
     const ofStanding = doubts.filter((one, at) => (one.try === null || one.try === standing) && doubts.findIndex(({ by, why }) => by === one.by && why === one.why) === at);
     send({
-      kind: 'did', keeps: [], lines: [...(beginning === '' ? [] : [beginning]), ...(files.length === 0 ? [COPY.nothingMade] : []), ...(note === '' ? [] : [`${COPY.note(note)}.`]), ...(files.length === 0 ? [] : [madeByWords(row)]), ...(way === 'plan' && answers > 0 ? [pays === 'plan' ? COPY.byPlan(answers) : cost()] : [])],
+      kind: 'did', keeps: [], lines: [...(beginning === '' ? [] : [beginning]), ...(files.length === 0 ? [COPY.nothingMade] : limit === '' ? [] : [COPY.best(limit)]), ...(note === '' ? [] : [`${COPY.note(note)}.`]), ...(files.length === 0 ? [] : [madeByWords(row)]), ...(way === 'plan' && answers > 0 ? [pays === 'plan' ? COPY.byPlan(answers) : cost()] : [])],
       doubts: ofStanding.map((one) => doubtFor(one, one.picture === null ? null : (tries.get(one.try ?? standing) ?? files)[one.picture] ?? null, photo, isFiles, way === 'key' ? PRICE.aboutUsd : 0)),
       ...(isFiles ? { fresh: files.map(({ name }) => ({ name: plain(shownName(name), 120) })) } : {}),
     });
@@ -131,6 +135,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo }:
     switch (row.is) {
       case 'started': if (row.isAgain) { tools.clear(); asks = null; say(COPY.goesOn); } return;
       case 'step': {
+        if (row.does === 'long') { long = plain(row.says).replace(/\.$/u, ''); line(); return; }
         hasAsked ||= ASKS.has(row.does); tools.clear(); step = plain(row.says).replace(/\.$/u, '');
         if (step !== '' && row.stage !== null && row.of !== null && row.of > 1) step = `${step}, ${COPY.step(row.stage, row.of)}`;
         say(step, row.does === 'measure' || row.does === 'look' ? 'checking' : 'saying');
@@ -221,11 +226,12 @@ export function deskRun(desk: PlatformDeskSection, work: Work, send: (event: Ask
     if (before === null) { giveUp(job, COPY.notHandedOn); return; }
     if (before.length > 0 && before.length < of) job.rows.begins(COPY.someWent(before.length, of));
     const wish = before.length > 0 ? [...said.slice(0, -1), COPY.about(listed(before), before.length, of), said.at(-1)!] : said;
-    const starting = desk.start({ job: { is: 'wish', id: job.id, wish: wish.join('\n'), photos: [...given.photos.map(({ name }) => name), ...before], ...(given.lists?.length ? { texts: given.lists.map(({ name }) => name) } : {}), way, mostUsd: way === 'key' ? PRICE.mostUsd : 0 } }).catch(() => null);
+    const starting = desk.start({ job: { is: 'wish', id: job.id, wish: wish.join('\n'), photos: [...given.photos.map(({ name }) => name), ...before], ...(given.lists?.length ? { texts: given.lists.map(({ name }) => name) } : {}), way, pays, mostUsd: way === 'key' ? PRICE.mostUsd : 0 } }).catch(() => null);
     job.starting = starting;
     const reply = await starting;
     if (signal.aborted) { if (job.isUnwanted && (!reply || reply.ok)) void stopForSure(desk, job.id); return; }
     if (reply?.ok) { await follow(job); return; }
+    if (reply && job.isStopping) { end(job, () => { send({ kind: 'done', how: 'stopped', words: COPY.nothingSent }); }); return; }
     // Without an answer nobody knows whether it has begun.
     giveUp(job, reply ? COPY.notBegun : COPY.silent);
     if (!reply) void stopForSure(desk, job.id);

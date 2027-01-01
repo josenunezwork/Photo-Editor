@@ -5,14 +5,14 @@
 
 import { randomBytes } from 'node:crypto';
 
-import { inPlaces, type KeyContent } from '../../scripts/claudeKey/claudeByKey';
+import { inPlaces, Lanes, type KeyContent } from '../../scripts/claudeKey/claudeByKey';
 import type { AskedFor } from '../../scripts/deskHost/deskQuestion';
 import type { ModelAnswer, SentQuestion } from '../../scripts/deskHost/hostWire';
-import { answerByKey, answerBySignIn, checkSignIn, NoDeskAnswer, openWish, type WishSoFar } from '../../scripts/deskHost/whoAnswers';
+import { answerByKey, answerBySignIn, checkSignIn, isAsSaid, NoDeskAnswer, openWish, type WishSoFar } from '../../scripts/deskHost/whoAnswers';
 import type { DeskJob, DeskWishJob, DesktopAccountCli, DesktopAiRunRequest, DesktopAskWayAnswer, DesktopAskWayRequest } from '../../src/lib/platform/host/desktopBridgeContract';
 import type { QuestionCheck } from './deskQuestionCheck';
 import type { DesktopSection } from './ipcRouter';
-import { claudeMessage, claudePicture } from './sections/ai';
+import { claudeMessage, claudePicture, MAX_IN_FLIGHT } from './sections/ai';
 
 const ANSWER_MS = 240_000;
 /** The `claude` command of a job is gone well within a second after Stop, whether it heeds the first signal or not. */
@@ -53,20 +53,24 @@ export function openDeskModels({ ai, askWay, check, handedOf, places, signIn }: 
     signal.addEventListener('abort', stop, { once: true });
     try { return await run(runId) as T; } finally { signal.removeEventListener('abort', stop); }
   };
-  const byCommand = (request: Omit<DesktopAiRunRequest, 'runId' | 'id' | 'timeoutMs'>, signal: AbortSignal): Promise<{ readonly text: string }> => (
-    ending((runId) => ai.handlers['ai.cancel']!({ runId }), signal, (runId) => ai.handlers['ai.run']!({ ...request, runId, id: 'claude', timeoutMs: ANSWER_MS })));
+  /** That section refuses a third at once, and this one is the desk's alone. Two tries side by side ask four: the others wait, and their time begins when they go. */
+  const lanes = new Lanes(MAX_IN_FLIGHT);
+  const byCommand = async (request: Omit<DesktopAiRunRequest, 'runId' | 'id' | 'timeoutMs'>, signal: AbortSignal): Promise<{ readonly text: string }> => {
+    await lanes.enter(signal);
+    try { return await ending((runId) => ai.handlers['ai.cancel']!({ runId }), signal, (runId) => ai.handlers['ai.run']!({ ...request, runId, id: 'claude', timeoutMs: ANSWER_MS })); } finally { lanes.leave(); }
+  };
   const byKey = (request: Omit<DesktopAskWayRequest, 'runId' | 'timeoutMs'>, signal: AbortSignal): Promise<DesktopAskWayAnswer> => (
     ending((runId) => askWay.handlers['askWay.cancel']!({ runId }), signal, (runId) => askWay.handlers['askWay.ask']!({ ...request, runId, timeoutMs: ANSWER_MS })));
 
-  const askFor = async ({ id, mostUsd, photos, texts = [], way, wish }: DeskWishJob, question: SentQuestion, signal: AbortSignal): Promise<ModelAnswer> => {
-    const so = wishes.get(id) ?? openWish();
+  const askFor = async (job: DeskWishJob, question: SentQuestion, signal: AbortSignal): Promise<ModelAnswer> => {
+    const { id, mostUsd, photos, texts = [], way, wish } = job, so = wishes.get(id) ?? openWish();
     wishes.set(id, so);
     let paidBy: DesktopAccountCli['paidBy'];
     if (way === 'plan') {
       let account = await signInNow();
       // A Mac at its limit may take too long to say it once.
-      if (so.beganOn === 'plan' && account.paidBy !== 'plan') account = await signInNow();
-      checkSignIn({ mostUsd }, so, account);
+      if (!isAsSaid(job, account)) account = await signInNow();
+      checkSignIn(job, so, account);
       ({ paidBy } = account);
     }
     const { page, pictures, words } = await check.ready({ question, asked: { wish, photos, places }, texts, handed: handedOf(id) }, signal), shown = pictures.length ? { images: pictures } : {};

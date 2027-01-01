@@ -6,13 +6,15 @@
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { isHardWish, openStrongest, strongestFirst, type Strongest } from '@/lib/automation/askDesk/whoLeads';
 import { isKeyModel, KEY_TROUBLE_COPY, type KeyModel } from '@/lib/automation/askWay/askWay';
-import { SIGN_IN_COPY, SIGN_IN_MAY_HAVE_COST, unlessPlan, type SignIn } from '@/lib/automation/askWay/signIn';
+import { OTHER_SIGN_IN, SIGN_IN_COPY, SIGN_IN_MAY_HAVE_COST, unlessPlan, type SignIn } from '@/lib/automation/askWay/signIn';
 import { usedUpWords } from '@/lib/automation/askWay/usedUp';
 import { nextOf, WriterError, type WriterTrouble } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
 import type { DeskWishJob, DesktopAccountCli, DesktopAskWayAnswer, DesktopErrorCode } from '@/lib/platform/host/desktopBridgeContract';
 
+import { QUESTIONS_A_WISH } from '../../desktop/scripts/pydesk/deskLimits';
 import type { ModelAnswer } from './hostWire';
+import { TOO_MANY_QUESTIONS } from './questionCount';
 
 /** No answer, in words for the person. `usd`: what it may have cost all the same, where that is known. */
 export class NoDeskAnswer extends Error { constructor(says: string, readonly usd = 0) { super(says); this.name = 'NoDeskAnswer'; } }
@@ -24,21 +26,24 @@ const COPY = {
   none: 'The claude command is not on this Mac, so nothing was sent. Install Claude Code and sign in, or add an API key under Power in Preferences.',
   out: 'The claude command is not signed in, so nothing was sent. Run claude and sign in, or add an API key under Power in Preferences.',
   notHeld: (pays: string) => `${pays} So the amount that was agreed to could not be kept, and nothing was sent.`,
-  other: (pays: string) => `A Claude plan paid for this when it began. ${pays} So nothing more was sent. Ask again if you want that.`,
   upTo: (usd: number) => `It may still have cost up to ${moneyText(usd)} on your API key.`,
 } as const;
 
 /** What one wish knows from question to question. */
-export interface WishSoFar { readonly strongest: Strongest; /** What paid when its first question went. */ beganOn?: 'plan' | 'other' }
-export const openWish = (): WishSoFar => ({ strongest: openStrongest(() => undefined) });
+export interface WishSoFar { readonly strongest: Strongest; asked: number }
+export const openWish = (): WishSoFar => ({ strongest: openStrongest(() => undefined), asked: 0 });
 
-/** Throws where nothing may go over the signed-in command: the app keeps to no amount there but on a plan, and a wish that began on a plan is not billed in its middle. */
-export function checkSignIn({ mostUsd }: Pick<DeskWishJob, 'mostUsd'>, so: WishSoFar, { installed, paidBy, signedIn }: Pick<DesktopAccountCli, 'installed' | 'paidBy' | 'signedIn'>): void {
+type Account = Pick<DesktopAccountCli, 'installed' | 'paidBy' | 'signedIn'>;
+export const isAsSaid = ({ pays }: Pick<DeskWishJob, 'pays'>, { paidBy }: Account): boolean => pays === (paidBy === 'plan' ? paidBy : unlessPlan(paidBy));
+/** Throws where nothing may go over the signed-in command: what pays is not what the card named, an amount could not be kept, or Claude was asked too often. The host counts as well and says it sooner; here a host that counts wrong ends. */
+export function checkSignIn(job: Pick<DeskWishJob, 'mostUsd' | 'pays'>, so: WishSoFar, account: Account): void {
+  const { installed, paidBy, signedIn } = account;
   if (!installed) throw new NoDeskAnswer(COPY.none);
   if (signedIn === 'no') throw new NoDeskAnswer(COPY.out);
-  if (paidBy !== 'plan' && so.beganOn === 'plan') throw new NoDeskAnswer(COPY.other(SIGN_IN_COPY.pays[unlessPlan(paidBy)]));
-  if (paidBy !== 'plan' && mostUsd > 0) throw new NoDeskAnswer(COPY.notHeld(SIGN_IN_COPY.pays[unlessPlan(paidBy)]));
-  so.beganOn ??= paidBy === 'plan' ? 'plan' : 'other';
+  if (!isAsSaid(job, account)) throw new NoDeskAnswer(`${OTHER_SIGN_IN}.`);
+  if (paidBy !== 'plan' && job.mostUsd > 0) throw new NoDeskAnswer(COPY.notHeld(SIGN_IN_COPY.pays[unlessPlan(paidBy)]));
+  if (so.asked >= QUESTIONS_A_WISH.most) throw new NoDeskAnswer(`${TOO_MANY_QUESTIONS}.`);
+  so.asked += 1;
 }
 
 /** `send` throws an error with a code of the bridge. */
@@ -72,3 +77,5 @@ export async function answerByKey(to: 'writer' | 'eye', ask: (asked: AskedOf<Key
   if ('text' in said) return { text: said.text, usd: said.usd, by: to === 'eye' ? 'small' : 'large' };
   throw new NoDeskAnswer([KEY_TROUBLE_COPY[said.why], ...(said.usd > 0 ? [COPY.upTo(said.usd)] : [])].join(' '), said.usd);
 }
+
+export { OTHER_SIGN_IN };

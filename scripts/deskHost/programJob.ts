@@ -108,7 +108,7 @@ export async function runProgramJob({ photos, program: text, texts = [] }: DeskP
     for (const one of findings) doubt(one, { weight: 2 });
     for (const one of doubts) doubt(one, { weight: null, isUnsure: true });
     // What was not measured is not known to be right, and a result that stayed behind is not left out in silence.
-    const broken = [...(made.missing ?? []).map((one) => `Not handed over: ${one}`), ...(made.check?.broken ?? ['No result was measured.'])];
+    const broken = [...(made.missing ?? []).map(notHanded), ...(made.check?.broken ?? ['No result was measured.'])];
     for (const why of broken) tell({ is: 'doubt', by: 'code', why: why.replaceAll(home, 'the folder of the job').slice(0, MOST_WHY), try: 1, picture: null, place: null, stage: null, weight: null });
     return ended(findings.length || broken.length ? 'in doubt' : 'done', made.note, files);
   }
@@ -120,13 +120,14 @@ export async function runProgramJob({ photos, program: text, texts = [] }: DeskP
   return ended('refused', 'The program ran to its end and handed nothing over.');
 }
 
+const notHanded = (one: string): string => `Not handed over: ${one}.`;
 /** What a program had handed over where its job ended before that was told, such as by a stop while it was measured: of the last try, and only once all its files were written anew (pydesk/forPerson.ts). */
 export function handedOver(folder: string): Told | null {
   try {
     const home = realpathSync(folder), tries = join(home, 'tries'), last = Math.max(...readdirSync(tries).map((name) => Number(/^try-(\d+)$/u.exec(name)?.[1] ?? 0))), made = join(tries, `try-${last.toString()}`);
-    const { beside, files, note } = JSON.parse(readFileSync(`${made}${HANDED}`, 'utf8')) as Pick<OwnTry, 'beside' | 'files' | 'note'>;
+    const { beside, files, missing = [], note } = JSON.parse(readFileSync(`${made}${HANDED}`, 'utf8')) as Pick<OwnTry, 'beside' | 'files' | 'missing' | 'note'>;
     if (!files.length) return null;
-    return { is: 'try', try: 1, went: 'made', files: filesOf({ folder: made, files, beside }, (path) => relative(home, path)), note, why: 'The job ended before code had measured it.', engine: 'python', model: null };
+    return { is: 'try', try: 1, went: 'made', files: filesOf({ folder: made, files, beside }, (path) => relative(home, path)), note, why: ['The job ended before code had measured it.', ...missing.map(notHanded)].join(' ').slice(0, MOST_WHY), engine: 'python', model: null };
   } catch { return null; }
 }
 

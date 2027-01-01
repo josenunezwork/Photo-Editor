@@ -11,7 +11,10 @@ export const DESK_ROWS_VERSION = 1;
 interface DeskJobBase { /** 32 hex characters, made by whoever asks: pictures are handed in under it before the job starts. */ readonly id: string }
 interface DeskJobFiles { /** By the names they were handed in under. */ readonly photos: readonly string[]; /** Files of words, such as a price list. */ readonly texts?: readonly string[] }
 /** A model writes the program. `way` and `mostUsd` are what the person agreed to: another way, or more, is not taken. On a plan `mostUsd` may be 0. */
-export interface DeskWishJob extends DeskJobBase, DeskJobFiles { readonly is: 'wish'; readonly wish: string; readonly way: AskWay; readonly mostUsd: number }
+export interface DeskWishJob extends DeskJobBase, DeskJobFiles { readonly is: 'wish'; readonly wish: string; readonly way: AskWay; /** What the card named as paying, before Send. Where something else would pay, nothing is asked. */ readonly pays: DeskPays; readonly mostUsd: number }
+/** `billed`: an account that is billed by use. `unknown`: the app could not tell. */
+export const DESK_PAYS = ['plan', 'billed', 'unknown', 'key'] as const;
+export type DeskPays = (typeof DESK_PAYS)[number];
 /** A program that is there already; no model is asked. */
 export interface DeskProgramJob extends DeskJobBase, DeskJobFiles { readonly is: 'program'; readonly program: string }
 /** One program for each photo by itself. With `grantId` the photos lie in that linked folder, and without `photos` all of its photos are meant. */
@@ -46,10 +49,10 @@ export type DeskPlace = readonly [number, number, number, number];
 /** `file` is what `desk.take` takes; `name` is what it is called in the person's folder, held to the same rule. No size where it is no picture. */
 export interface DeskFile { readonly file: string; readonly name: string; readonly width: number | null; readonly height: number | null; /** Nobody looked at it. */ readonly isUnseen?: true }
 
-/** `run`: a stage of the program runs. `mend`: it stopped and is written again. `goOn`: it stopped to see something and is written on. `redo`: a stage of a finished try is done again. `wait`: the Mac is short of memory. */
-export const DESK_STEPS = ['write', 'run', 'mend', 'goOn', 'measure', 'look', 'redo', 'wait'] as const;
-/** `aside`: the share of a folder's photos that may be set aside. */
-export const DESK_LIMITS = ['run-ms', 'cell-ms', 'cell-mb', 'looks', 'crashes', 'redos', 'usd', 'aside'] as const;
+/** `run`: a stage of the program runs. `mend`: it stopped and is written again. `goOn`: it stopped to see something and is written on. `redo`: a stage of a finished try is done again. `wait`: the Mac is short of memory. `long`: nothing new, but it takes long, and the person may want to stop it. */
+export const DESK_STEPS = ['write', 'run', 'mend', 'goOn', 'measure', 'look', 'redo', 'wait', 'long'] as const;
+/** `aside`: the share of a folder's photos that may be set aside. `questions`: to Claude, for one wish. */
+export const DESK_LIMITS = ['run-ms', 'cell-ms', 'cell-mb', 'looks', 'crashes', 'redos', 'usd', 'aside', 'questions'] as const;
 export type DeskStep = OrLater<(typeof DESK_STEPS)[number]>;
 export type DeskLimit = OrLater<(typeof DESK_LIMITS)[number]>;
 /** What made a result. `model`: the one that wrote the program, null where none did. `tools`: every one that answered. */

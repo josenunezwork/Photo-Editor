@@ -49,6 +49,8 @@ export interface AskFaceDoubt extends AskLiveDoubt { readonly box?: AskLiveBox; 
 
 export type AskFaceEvent =
   | AskLiveEvent
+  /** Nothing was done, for what the card said before Send is no longer so: it is looked at again and stands there with the person's words, and with why. */
+  | { readonly kind: 'card anew'; readonly why: string }
   /** The road waits for `agree`. Also again, when it would cost more than was agreed. */
   | { readonly kind: 'plans'; readonly plan: AskPlan }
   /** All that was paid for this wish so far. `guessUsd`: what may have been paid besides, where no answer said it. */
@@ -122,6 +124,7 @@ export function nextAskFace(now: AskFaceNow, event: AskFaceEvent | { readonly ki
   if (event.kind !== 'started' && now.live.end !== null) return now;
   switch (event.kind) {
     case 'agreed': return now.phase === 'plans' ? { ...now, phase: 'works' } : now;
+    case 'card anew': return { ...NOTHING_ASKED, spentUsd: now.spentUsd, guessUsd: now.guessUsd };
     case 'plans': return { ...now, phase: 'plans', plan: event.plan };
     // What was said last was about the work before this result.
     case 'did': return { ...now, ...(event.isEarly ? { live: { ...now.live, line: '' } } : {}), did: event.lines, doubts: event.doubts ?? [], keeps: event.keeps ?? null, others: event.others ?? 0, isUnfinished: event.isUnfinished === true, isEarly: event.isEarly === true, fresh: event.fresh ?? [] };

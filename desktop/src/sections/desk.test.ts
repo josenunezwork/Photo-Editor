@@ -17,6 +17,7 @@ vi.mock('electron', () => ({ safeStorage: {} }));
 import { writeAskWay } from '../../../scripts/claudeKey/askWayChoice';
 import { LOOK_PAGES } from '../../../scripts/deskHost/deskQuestion';
 import { saveHandImage } from '../../../scripts/hand/io';
+import { OTHER_SIGN_IN } from '../../../scripts/deskHost/whoAnswers';
 import type { AnyDeskRow, DeskJob, DesktopAccountCli } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { buildDeskHost } from '../../scripts/buildDeskHost.mjs';
 import { canTestDesk } from '../../scripts/pydesk/lockedPython';
@@ -28,7 +29,7 @@ const ROOT = resolve(import.meta.dirname, '../../..'), KEY = 'sk-ant-test-made-u
 const safeStorage: SafeStorageLike = { isEncryptionAvailable: () => true, encryptString: (plain) => Buffer.from(plain, 'utf8').map((byte) => byte ^ 0x5a) as Buffer, decryptString: (hidden) => Buffer.from(hidden.map((byte) => byte ^ 0x5a)).toString('utf8') };
 /** `cutout` holds up the whole host, as a tool that works on a large picture does. */
 const STUBS = `export const deskTools = () => ({ name: 'stubs', close: () => undefined, find: () => new Promise(() => undefined), cutout: () => { for (const end = Date.now() + 2500; Date.now() < end;); return Promise.reject(new Error('Too late.')); } });`;
-/** It asks what stands in `ask.json`, one after the other, and tells in its last row what came back. */
+/** It asks what stands in `ask.json`, one after the other or a list of them at once, and tells in its last row what came back. */
 const ASKING_HOST = `import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { askOverWire } from './scripts/deskHost/hostWire';
@@ -38,7 +39,8 @@ const tell = (id, row) => { const all = rows.get(id) ?? []; all.push({ at: Date.
 async function work({ id }) {
   const stop = new AbortController(), heard = [];
   stops.set(id, stop);
-  for (const one of JSON.parse(readFileSync(join(root, 'ask.json'), 'utf8'))) heard.push(await asker.of(id)(one, stop.signal).catch(({ message, usd }) => ({ why: message, usd })));
+  const ask = (one) => asker.of(id)(one, stop.signal).catch(({ message, usd }) => ({ why: message, usd }));
+  for (const one of JSON.parse(readFileSync(join(root, 'ask.json'), 'utf8'))) heard.push(...Array.isArray(one) ? await Promise.all(one.map(ask)) : [await ask(one)]);
   tell(id, { is: 'ended', end: 'done', engine: 'python', model: null, tools: [], files: [], note: JSON.stringify(heard), stages: 0, redos: 0, answers: heard.length, usd: 0, seconds: 0 });
 }
 const calls = { start: ({ job }) => { void work(job); return null; }, stop: ({ id }) => { stops.get(id)?.abort(new Error('Stopped.')); return null; }, rows: ({ from, id }) => { const all = rows.get(id) ?? []; return { rows: all.slice(from), next: all.length, isOver: all.length > 0 }; }, give: () => null };
@@ -48,18 +50,18 @@ post({ is: 'ready', lacks: null, cutOff: [] });`;
 const CLAUDE = `#!${process.execPath}
 const { appendFileSync, readFileSync, writeFileSync } = require('node:fs'), { join } = require('node:path');
 const mode = readFileSync(join(__dirname, 'mode'), 'utf8'), args = process.argv.slice(2), after = (name) => args[args.indexOf(name) + 1], model = after('--model');
-appendFileSync(join(__dirname, 'asked.jsonl'), JSON.stringify({ model, effort: after('--effort'), page: after('--system-prompt'), env: Object.keys(process.env), content: JSON.parse(readFileSync(0, 'utf8')).message.content }) + '\\n');
+appendFileSync(join(__dirname, 'asked.jsonl'), JSON.stringify({ at: Date.now(), model, effort: after('--effort'), page: after('--system-prompt'), env: Object.keys(process.env), content: JSON.parse(readFileSync(0, 'utf8')).message.content }) + '\\n');
 if (mode === 'hang') { process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1000); writeFileSync(join(__dirname, 'pid'), String(process.pid)); }
 else if (mode === 'writes') console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: model.includes('haiku') ? '{"answers": [{"q": "wish", "see": "All there.", "grade": "fine"}]}' : readFileSync(join(__dirname, 'program'), 'utf8') }));
 else if (mode === 'fail' || (mode === 'no opus' && model.includes('opus'))) process.exit(1);
-else console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'From ' + model }));`;
+else setTimeout(() => console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'From ' + model })), mode === 'slow' ? 300 : 0);`;
 
 interface App { readonly call: (channel: string, payload?: unknown) => Promise<Reply>; readonly section: DesktopSection; readonly wire: unknown[]; readonly children: ChildProcess[]; readonly folder: string }
 type Reply = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly code: string };
 type Row = Readonly<Record<string, unknown>>;
 type WishJob = Extract<DeskJob, { is: 'wish' }>;
 interface Heard { readonly text?: string; readonly by?: string; readonly usd: number; readonly why?: string }
-interface Asked { readonly model: string; readonly effort: string; readonly page: string; readonly env: readonly string[]; readonly content: readonly { readonly type: string; readonly text?: string }[] }
+interface Asked { readonly at: number; readonly model: string; readonly effort: string; readonly page: string; readonly env: readonly string[]; readonly content: readonly { readonly type: string; readonly text?: string }[] }
 const OK = { ok: true, value: null };
 /** One that has ended counts as gone, also while a busy parent has not taken note of it. */
 const isAlive = (pid: number): boolean => { try { return !/^\s*(?:Z|$)/u.test(execFileSync('/bin/ps', ['-o', 'stat=', '-p', pid.toString()], { encoding: 'utf8' })); } catch { return false; } };
@@ -88,7 +90,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
   afterEach(async () => { shut(); shut = () => undefined; vi.unstubAllEnvs(); for (const { children, section } of apps) { await section.stop?.(); for (const one of children) one.kill('SIGKILL'); } apps = []; });
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
-  const does = (mode: 'answer' | 'fail' | 'hang' | 'no opus' | 'writes'): void => { writeFileSync(join(claude, 'mode'), mode); };
+  const does = (mode: 'answer' | 'fail' | 'hang' | 'no opus' | 'slow' | 'writes'): void => { writeFileSync(join(claude, 'mode'), mode); };
   const asked = (): readonly Asked[] => (existsSync(join(claude, 'asked.jsonl')) ? readFileSync(join(claude, 'asked.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Asked) : []);
   const app = (bundle: DeskBundle | null, folder = mkdtempSync(join(home, 'app-'))): App => {
     const frame = { url: 'gimpshop://app/index.html', parent: null }, wire: unknown[] = [], children: ChildProcess[] = [], window = { webContents: { mainFrame: frame, send: () => undefined, isDestroyed: () => false }, isDestroyed: () => false } as unknown as AppWindowLike;
@@ -199,6 +201,32 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       expect([await one.call('desk.status'), one.children.length]).toEqual([{ ok: true, value: { lacks: 'host', jobs: [] } }, 3]);
     });
 
+    it.each(['starts', 'goes on'])('Stop while a job %s and the host is not there yet: the program never begins', async (how) => {
+      let one = app(shipped), job: DeskJob = { is: 'program', id: id(), program: ENDLESS, photos: ['cup.png'] };
+      if (how === 'goes on') { job = await begin(one, ENDLESS); await until(() => existsSync(workOf(one, job, 'begun'))); await one.section.stop?.(); rmSync(workOf(one, job, 'begun')); one = app(shipped, one.folder); } else void one.call('desk.give', { id: job.id, ...CUP });
+      const begins = how === 'goes on' ? one.call('desk.goOn', { id: job.id }) : one.call('desk.start', { job }), stops = one.call('desk.stop', { id: job.id });
+      expect([await begins, await stops]).toEqual([{ ok: false, code: 'cancelled' }, OK]);
+      await new Promise((done) => { setTimeout(done, 300); });
+      expect([existsSync(workOf(one, job, 'begun')), pythonsOf(one), one.section.keepsAppAlive?.(), brokeOff(await one.call('desk.status'))]).toEqual([false, [], null, undefined]);
+    });
+
+    it('a stop right behind a start, with the host there, ends it as well; a quit ends a host that is not ready', async () => {
+      const one = app(shipped);
+      await one.call('desk.status');
+      const job: DeskJob = { is: 'program', id: id(), program: ENDLESS, photos: ['cup.png'] };
+      await one.call('desk.give', { id: job.id, ...CUP });
+      await Promise.all([one.call('desk.start', { job }), one.call('desk.stop', { id: job.id })]);
+      await new Promise((done) => { setTimeout(done, 300); });
+      expect([pythonsOf(one), existsSync(workOf(one, job, 'begun'))]).toEqual([[], false]);
+      const mute = join(home, 'mute.mjs');
+      writeFileSync(mute, 'setInterval(() => undefined, 1000);');
+      const two = app({ ...shipped, host: mute }), from = Date.now();
+      void two.call('desk.status');
+      await until(() => two.children.length === 1);
+      await two.section.stop?.();
+      expect([Date.now() - from < 1500, two.children.length]).toEqual([true, 1]);
+    });
+
     it('waits for the host of an app that was killed in the middle of a tool, which still has the folder, and starts no crowd', async () => {
       const one = app(slow), job = await begin(one, BUSY);
       await until(() => existsSync(workOf(one, job, 'begun')));
@@ -231,7 +259,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
   });
 
   describe.runIf(canTestDesk())('a wish, from the window to Claude and back', () => {
-    const WISH: Omit<WishJob, 'id'> = { is: 'wish', wish: 'Make the blue box red', photos: ['box.png'], way: 'plan', mostUsd: 0 };
+    const WISH: Omit<WishJob, 'id'> = { is: 'wish', wish: 'Make the blue box red', photos: ['box.png'], way: 'plan', pays: 'plan', mostUsd: 0 };
     const begin = async (one: App, program: string): Promise<DeskJob> => {
       const job: DeskJob = { ...WISH, id: id() }, path = join(claude, 'box.png');
       await saveHandImage(path, 60, 40, Uint8ClampedArray.from({ length: 60 * 40 * 4 }, (_, n) => (n % 4 === 3 ? 255 : n % 4 === 2 ? 220 : 40)));
@@ -283,7 +311,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
   describe('questions to Claude', () => {
     const HARD = 'Take the sticker off the blue box', EASY = 'Make it 800 px wide', question = (to: 'writer' | 'eye', ...said: readonly string[]): object => ({ to, about: 'program', page: PAGE, said }), WRITE = question('writer', 'Write.');
     const wish = async (one: App, questions: readonly object[], more: Partial<WishJob> = {}): Promise<DeskJob> => {
-      const job: DeskJob = { is: 'wish', id: id(), wish: HARD, photos: ['box.jpg'], way: 'plan', mostUsd: 0, ...more };
+      const job: DeskJob = { is: 'wish', id: id(), wish: HARD, photos: ['box.jpg'], way: 'plan', pays: more.way === 'key' ? 'key' : 'plan', mostUsd: 0, ...more };
       mkdirSync(join(one.folder, 'desk'), { recursive: true });
       writeFileSync(join(one.folder, 'desk/ask.json'), JSON.stringify(questions));
       expect(await one.call('desk.start', { job })).toEqual(OK);
@@ -291,7 +319,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
     };
     /** What the host heard to each question. */
     const heardBy = async (one: App, job: DeskJob): Promise<readonly Heard[]> => JSON.parse((await read(one, job)).at(-1)!.note as string) as readonly Heard[];
-    const heard = async (questions: readonly object[], more: Partial<WishJob> = {}, one = app(asking)): Promise<readonly Heard[]> => heardBy(one, await wish(one, questions, more));
+    const heard = async (questions: readonly object[], more: Partial<WishJob> = {}, one = app(asking), areTogether = false): Promise<readonly Heard[]> => heardBy(one, await wish(one, areTogether ? [questions] as never : questions, more));
 
     it('on a known plan what is hard goes to the strongest model, all else and every look to the others, with the page, the words and no key', async () => {
       vi.stubEnv('ANTHROPIC_API_KEY', KEY);
@@ -309,21 +337,42 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
 
     it.each(['billed', undefined] as const)('where the sign-in is %s it never asks the strongest, takes no amount, and says that a question without an answer may have cost something', async (paidBy) => {
       signIn = { installed: true, signedIn: 'yes', ...(paidBy ? { paidBy } : {}) };
-      expect(await heard([WRITE])).toMatchObject([{ text: 'From claude-sonnet-5-6', by: 'large' }]);
+      const pays = paidBy ?? 'unknown';
+      expect(await heard([WRITE], { pays })).toMatchObject([{ text: 'From claude-sonnet-5-6', by: 'large' }]);
       does('fail');
-      expect(await heard([WRITE])).toEqual([{ why: expect.stringMatching(/No answer came.*may still have cost something/u) as string, usd: 0 }]);
+      expect(await heard([WRITE], { pays })).toEqual([{ why: expect.stringMatching(/No answer came.*may still have cost something/u) as string, usd: 0 }]);
       const before = asked().length;
-      expect(await heard([WRITE], { mostUsd: 0.5 })).toEqual([{ why: expect.stringMatching(/cannot hold it to an amount\. So the amount .* nothing was sent\.$/u) as string, usd: 0 }]);
+      expect(await heard([WRITE], { pays, mostUsd: 0.5 })).toEqual([{ why: expect.stringMatching(/cannot hold it to an amount\. So the amount .* nothing was sent\.$/u) as string, usd: 0 }]);
       expect(asked()).toHaveLength(before);
     });
 
-    it('a wish that began on a plan is not billed in its middle, and a claude that is signed out is not asked', async () => {
-      let times = 0;
-      onSignIn = () => { times += 1; if (times === 1) signIn = { ...signIn, paidBy: 'billed' }; };
-      expect(await heard([WRITE, WRITE])).toMatchObject([{ by: 'lead' }, { why: expect.stringMatching(/^A Claude plan paid for this when it began\. .* So nothing more was sent\./u) as string }]);
+    it.each([['plan', 'billed'], ['plan', undefined], ['unknown', 'billed'], ['billed', 'plan']] as const)('a card that said %s holds: with a sign-in that is %s by then nothing is sent, at the first question or later', async (pays, later) => {
+      const other = { installed: true, signedIn: 'yes', ...(later ? { paidBy: later } : {}) } as const;
+      signIn = other;
+      expect(await heard([WRITE, WRITE], { pays })).toMatchObject([{ why: `${OTHER_SIGN_IN}.` }, { why: `${OTHER_SIGN_IN}.` }]);
+      expect(asked()).toEqual([]);
+      signIn = { installed: true, signedIn: 'yes', ...(pays === 'unknown' ? {} : { paidBy: pays }) };
+      onSignIn = () => { signIn = other; };
+      const all = await heard([WRITE, WRITE], { pays });
+      expect([typeof all[0]!.text, all[1]!.why, asked().length]).toEqual(['string', `${OTHER_SIGN_IN}.`, 1]);
+    });
+
+    it('a claude that is signed out is not asked', async () => {
       signIn = { installed: true, signedIn: 'no' };
       expect(await heard([WRITE])).toMatchObject([{ why: expect.stringContaining('not signed in, so nothing was sent') as string }]);
-      expect(asked()).toHaveLength(1);
+      expect(asked()).toEqual([]);
+    });
+
+    it('four questions at once are all answered, two at a time', async () => {
+      does('slow');
+      expect((await heard(Array.from({ length: 4 }, () => WRITE), { wish: EASY }, app(asking), true)).map(({ text }) => text)).toEqual(Array.from({ length: 4 }, () => 'From claude-sonnet-5-6'));
+      const times = asked().map(({ at }) => at).sort((a, b) => a - b);
+      expect([times.length, times[2]! - times[0]! > 250]).toEqual([4, true]);
+    });
+
+    it('a host that asks without end gets 40 answers and no more', { timeout: 120_000 }, async () => {
+      const all = await heard(Array.from({ length: 45 }, () => question('eye', 'Look.')));
+      expect([all.filter(({ text }) => text).length, asked().length, new Set(all.slice(40).map(({ why }) => why))]).toEqual([40, 40, new Set(['Claude was asked 40 times for this, which is the most for one wish.'])]);
     });
 
     it('a question with something that was not on the list does not go', async () => {

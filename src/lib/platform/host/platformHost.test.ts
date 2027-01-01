@@ -725,11 +725,11 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
     badReplies: [null, { lacks: null, jobs: [], brokeOff: [{ id: GRANT, is: 'wish', at: 0 }] }, { lacks: null, jobs: [], over: [{ id: GRANT, is: 'wish' }] }, { lacks: null, jobs: [], over: new Array(21).fill({ id: GRANT, is: 'wish', rows: 1, at: 1 }) }, { lacks: 'money', jobs: [] }, { lacks: null, jobs: [{ id: GRANT, is: 'wish', state: 'working', rows: 4, folder: '/Users/dev/run' }] }, { lacks: null, jobs: [{ id: 'run', is: 'wish', state: 'working', rows: 4 }] }],
   },
   'desk.start': {
-    good: { job: { is: 'wish', id: GRANT, wish: 'A white ground', photos: ['cup.jpg'], texts: ['prices.csv'], way: 'key', mostUsd: 0.6 } },
+    good: { job: { is: 'wish', id: GRANT, wish: 'A white ground', photos: ['cup.jpg'], texts: ['prices.csv'], way: 'key', pays: 'key', mostUsd: 0.6 } },
     badRequests: [
       {}, { job: { is: 'shell', id: GRANT, photos: ['cup.jpg'] } },
-      ...[{ mostUsd: 0 }, { mostUsd: 2.01 }, { way: 'free' }, { wish: ' ' }, { photos: [] }, { photos: ['../cup.jpg'] }, { photos: ['/Users/dev/cup.jpg'] }, { photos: ['cup.jpg', 'cup.jpg'] }, { texts: ['a/b.csv'] }, { id: '../run' }, { folder: '/tmp' }]
-        .map(wrong => ({ job: { is: 'wish', id: GRANT, wish: 'A white ground', photos: ['cup.jpg'], way: 'key', mostUsd: 0.6, ...wrong } })),
+      ...[{ mostUsd: 0 }, { mostUsd: 2.01 }, { way: 'free' }, { pays: 'plan' }, { way: 'plan' }, { pays: undefined }, { wish: ' ' }, { photos: [] }, { photos: ['../cup.jpg'] }, { photos: ['/Users/dev/cup.jpg'] }, { photos: ['cup.jpg', 'cup.jpg'] }, { texts: ['a/b.csv'] }, { id: '../run' }, { folder: '/tmp' }]
+        .map(wrong => ({ job: { is: 'wish', id: GRANT, wish: 'A white ground', photos: ['cup.jpg'], way: 'key', pays: 'key', mostUsd: 0.6, ...wrong } })),
       { job: { is: 'program', id: GRANT, program: 'cg.finish(1)', photos: ['cup.jpg'], mostUsd: 1 } }, { job: { is: 'program', id: GRANT, program: 'x'.repeat(24_577), photos: ['cup.jpg'] } },
       { job: { is: 'folder', id: GRANT, program: 'cg.finish(1)' } }, { job: { is: 'folder', id: GRANT, program: 'cg.finish(1)', photos: ['sub/cup.jpg'] } }, { job: { is: 'folder', id: GRANT, program: 'cg.finish(1)', grantId: '/tmp' } },
       { job: { is: 'folder', id: GRANT, program: 'cg.finish(1)', grantId: GRANT, photos: ['../cup.jpg'] } },
@@ -792,7 +792,7 @@ describe('channel parsers', () => {
     expect(parseRequest('desk.give', { id: GRANT, name: 'prices.csv', words: BYTES }).ok).toBe(true);
     // A plan costs nothing; a key does.
     const wish = { is: 'wish', id: GRANT, wish: 'A white ground', photos: ['Sale: red.png'] } as const;
-    expect([parseRequest('desk.start', { job: { ...wish, way: 'plan', mostUsd: 0 } }).ok, parseRequest('desk.start', { job: { ...wish, way: 'key', mostUsd: 0 } }).ok]).toEqual([true, false]);
+    expect([parseRequest('desk.start', { job: { ...wish, way: 'plan', pays: 'unknown', mostUsd: 0 } }).ok, parseRequest('desk.start', { job: { ...wish, way: 'key', pays: 'key', mostUsd: 0 } }).ok]).toEqual([true, false]);
     expect(parseResponse('desk.take', { ok: true, value: { bytes: BYTES } }).ok).toBe(true);
   });
 

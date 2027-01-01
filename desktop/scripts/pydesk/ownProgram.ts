@@ -257,7 +257,7 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
       const number = 1 + Math.max(0, ...(await readdir(join(home, 'tries')).catch(() => [])).map((one) => Number(/^try-(\d+)$/u.exec(one)?.[1] ?? 0))), folder = join(home, 'tries', `try-${number}`), work = join(home, 'work');
       const { beside, called, files, more } = await savedFor(work, names, note, signal), all = await takeSaved([...files.map((file) => [join(home, 'result', names.find((name) => called.get(name) === file)!), file] as const), ...beside.map((file) => [join(work, file), file] as const)], folder, signal);
       const taken = { files: files.filter((file) => all.taken.includes(file)), beside: beside.filter((file) => all.taken.includes(file)) }, missing = [...before, ...all.stayed.slice(0, files.length - taken.files.length)];
-      await layWhole(`${folder}${HANDED}`, { ...taken, note });
+      await layWhole(`${folder}${HANDED}`, { ...taken, missing, note });
       return { number, folder, called, ...taken, missing, stayed: [...new Set([...before, ...all.stayed, ...more])], changed: all.changed, ms: performance.now() - from };
     };
     let isAnew = false, handed: Awaited<ReturnType<typeof handOver>> | null = null;

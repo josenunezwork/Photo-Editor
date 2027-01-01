@@ -20,6 +20,8 @@ export const SIGN_IN_COPY = {
     unknown: 'This app cannot tell whether your claude command is signed in with a Claude plan. If it is billed by use, this costs money, and this app cannot hold it to an amount.',
   },
 } as const;
+/** The sign-in changed between the card and a question. Whoever hears it shows the card anew (deskRoad.ts): the desk hands on only a sentence, and it is this one. */
+export const OTHER_SIGN_IN = 'Your Claude sign-in is paid for in another way than this card said, so nothing was sent';
 export const unlessPlan = (signIn: SignIn | null | undefined): 'billed' | 'unknown' => (signIn === 'billed' ? signIn : 'unknown');
 /** What work over the signed-in command cost, as far as anybody knows it. */
 export const SIGN_IN_COST = { plan: 'It used your Claude plan. Past its limit that costs money, where usage credits are switched on.', billed: 'It was billed to the account that your claude command is signed in with.', unknown: 'It went through the sign-in of your claude command. If that is billed by use, it cost money.' } as const;

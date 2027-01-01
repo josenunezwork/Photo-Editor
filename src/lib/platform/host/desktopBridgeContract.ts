@@ -11,7 +11,7 @@
 // channels answer a person's click only: docs/adr/0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md.
 
 import { isAskWay, isKeyModel, KEY_TROUBLES, type AskWay, type KeyModel, type KeyTrouble } from '@/lib/automation/askWay/askWay';
-import { DESK_JOBS, isAnyDeskRow, isDeskFileName, sameDeskNames, type AnyDeskRow, type DeskJob } from '@/lib/deskWire';
+import { DESK_JOBS, DESK_PAYS, isAnyDeskRow, isDeskFileName, sameDeskNames, type AnyDeskRow, type DeskJob } from '@/lib/deskWire';
 import { MOST_PROGRAM_BOXES, PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
 // The desk's own words, for `desktop/`, which reaches `src/` only through this file.
@@ -918,8 +918,8 @@ export function isDeskJob(value: unknown): value is DeskJob {
   }
   if (!deskNames(value.photos, isGivenName) || (Object.hasOwn(value, 'texts') && !(deskNames(value.texts, isGivenName) && sameDeskNames([...value.photos, ...value.texts]) === null))) return false;
   if (value.is === 'program') return hasExactKeys(value, ['is', 'id', 'program', 'photos'], ['texts']) && deskText(value.program, DESKTOP_MOST_DESK_PROGRAM_LENGTH);
-  return value.is === 'wish' && hasExactKeys(value, ['is', 'id', 'wish', 'photos', 'way', 'mostUsd'], ['texts']) && deskText(value.wish, DESKTOP_MOST_DESK_WISH_LENGTH)
-    && isAskWay(value.way) && isUsd(value.mostUsd) && (value.mostUsd > 0 || value.way === 'plan') && value.mostUsd <= DESKTOP_MOST_WISH_USD;
+  return value.is === 'wish' && hasExactKeys(value, ['is', 'id', 'wish', 'photos', 'way', 'pays', 'mostUsd'], ['texts']) && deskText(value.wish, DESKTOP_MOST_DESK_WISH_LENGTH)
+    && isAskWay(value.way) && isOneOf(DESK_PAYS, value.pays) && (value.way === 'key') === (value.pays === 'key') && isUsd(value.mostUsd) && (value.mostUsd > 0 || value.way === 'plan') && value.mostUsd <= DESKTOP_MOST_WISH_USD;
 }
 const isDeskOver = (value: unknown): value is readonly DesktopDeskOver[] => arrayOf(value, DESKTOP_MOST_DESK_OVER, (job): job is DesktopDeskOver => (
   hasExactKeys(job, ['id', 'is', 'rows', 'at']) && isGrantId(job.id) && isOneOf(DESK_JOBS, job.is) && isCount(job.rows, Number.MAX_SAFE_INTEGER) && isTime(job.at)

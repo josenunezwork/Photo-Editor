@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { nextAskFace, NOTHING_ASKED, type AskFaceEvent, type AskFaceNow, type AskSends } from '@/lib/automation/askFace/askFace';
+import { OTHER_SIGN_IN } from '@/lib/automation/askWay/signIn';
 import { isDeskJobOver, isDeskRow, type AnyDeskRow, type DeskJob, type DeskRow } from '@/lib/deskWire';
 import { isDeskJob } from '@/lib/platform/host/desktopBridgeContract';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -116,6 +117,24 @@ it.each([['billed', /billed by use · costs money/u, /billed by use, not with a 
   await begin();
   tell(STARTED, step('Writing the program', { does: 'write' }), { is: 'spent', way: 'plan', usd: 0, answers: 1 }, made(1, 'made'), ENDED);
   await until(() => { expect(now.did?.at(-1)).toBe(end); });
+});
+
+it('after thirty questions every line says that it takes long; past forty the best result so far is handed over, and that is said', async () => {
+  await begin();
+  expect(job().job).toMatchObject({ way: 'plan', pays: 'plan' });
+  tell(STARTED, step('Looking at it', { does: 'look' }), step('This is taking long. You can stop it at any time', { does: 'long' }), step('Setting the words'));
+  await until(() => { expect(now.live.line).toBe('Setting the words · This is taking long. You can stop it at any time'); });
+  tell(made(1, 'made'), { is: 'limit', limit: 'questions', value: 40, says: 'Claude was asked 40 times for this, which is the most for one wish' }, ENDED);
+  await until(() => { expect(now.did).toContain('Claude was asked 40 times for this, which is the most for one wish, so this is the best result so far.'); });
+});
+
+it.each([{ is: 'stopped', by: 'trouble', why: `${OTHER_SIGN_IN}.` }, { ...ENDED, end: 'refused', files: [], note: `${OTHER_SIGN_IN}.` }] as const)('where another sign-in pays than the card said, the card stands there anew: %#', async (row) => {
+  const anew: string[] = [], road = deskRoad(handOver);
+  await road.sends(null, signal());
+  run = road.begin({ words: 'A white ground', files: null, pictures: true }, (event) => { if (event.kind === 'card anew') anew.push(event.why); hear(event); }) as DeskRoadRun;
+  await until(() => { expect(desk.calls).toContain('start'); });
+  tell(STARTED, row);
+  await until(() => { expect([anew, now.phase]).toEqual([[`${OTHER_SIGN_IN}.`], 'say']); });
 });
 
 it.each([['plan', 'It may still have used your Claude plan'], ['billed', 'it may still have cost something'], [undefined, 'it may still have cost something']] as const)('Stop while Claude is asked says that it may have cost something: %s', async (paidBy, words) => {
