@@ -44,7 +44,7 @@ import { lookAtDraft } from './draftLook';
 import { declineLacks, isEngineOff, lacksModel, provide } from './cutterHere';
 import { keepStay, stayUnder } from './deskStays';
 import { picturesFor, projectOf, WentWhere } from './keepInProject';
-import { QUIET } from './quietLines';
+import { QUIET, saysOriginalsStand } from './quietLines';
 import { filesForOne, inItsPlace, namesMadeOf } from './mendOne';
 import type { GoesOn, PhotoDesk, PhotoEnd, PhotoJob, PhotoWay } from './photoRoad';
 
@@ -367,7 +367,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       const files = [...results.filter(({ kind }) => kind !== 'layer'), ...(made?.picture ? [made.picture] : [])];
       return files.length === 0 ? draftWords(draft) : { program, front, over: whole, results: files, outcome: { ...outcome, results: files }, lines: [draftWords(draft), COPY.filesStay], doubts: made?.doubts ?? [], draft: null, picture: null, isFirstThree, saved: goesOn?.saved ?? new Set() };
     }
-    const lines = [answer ? plainSay(answer.say) : printed, ...(layers.length > 0 && seen?.look.isMarked ? [made?.frame ? COPY.newSize : PROGRAM_BOX_COPY.onlyMarked] : []), refusal() ?? '', ...(isByHand && results.length > 0 ? [COPY.byHand] : []), ...(!isOneRun ? [PROGRAM_BOX_COPY.twoHalves] : []), ...(halves?.saved.size ? [COPY.anew] : []), ...notes, ...notesOf(results), ...(over ? recordOf(over, new Set([...looked, ...results.flatMap(one => (one.kind === 'move' ? [one.from] : []))]), leftOut.unread, [], answer?.say, leftOut.stoppedAt) : []), ...(isWish ? [] : unseenWords(results, whole)), ...(over && results.length > 0 ? [COPY.originals] : [])].filter(Boolean);
+    const lines = [answer ? plainSay(answer.say) : printed, ...(layers.length > 0 && seen?.look.isMarked ? [made?.frame ? COPY.newSize : PROGRAM_BOX_COPY.onlyMarked] : []), refusal() ?? '', ...(isByHand && results.length > 0 ? [COPY.byHand] : []), ...(!isOneRun ? [PROGRAM_BOX_COPY.twoHalves] : []), ...(halves?.saved.size ? [COPY.anew] : []), ...notes, ...notesOf(results), ...(over ? recordOf(over, new Set([...looked, ...results.flatMap(one => (one.kind === 'move' ? [one.from] : []))]), leftOut.unread, [], answer?.say, leftOut.stoppedAt) : []), ...(isWish ? [] : unseenWords(results, whole)), ...(over && results.length > 0 && !saysOriginalsStand(answer?.say ?? '') ? [COPY.originals] : [])].filter(Boolean);
     return { program, front, over: whole, results, leftOut, outcome: { ...outcome, results }, lines: results.length === 0 && lines.length === 0 ? [NOTHING_CAME] : lines, doubts: isWish ? doubts.map(why => (typeof why === 'string' ? { why } : why)) : doubtsOfThree({ over: whole, results }), draft, lay, picture: made?.picture ?? null, heard: answers.length, ...(made?.stay ? { stay: made.stay } : {}), ...(made?.isUnfinished ? { isUnfinished: true } : {}), isFirstThree, saved: goesOn?.saved ?? new Set() };
   };
 
@@ -478,7 +478,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     const base = last;
     if (!seen || !base || base !== stood || now || base.isFirstThree || base.others?.length || !wish.files || !base.over || name === undefined) return null;
     const set = { results: base.results, from: fromWhich(base) }, over = filesForOne(base.over, base.program, set, name);
-    return over && { base, name, over, answers: [...answers, { asked: `${COPY.wrong}\n${base.program}`, said: COPY.mendSaid(name, why, on ? COPY.mendPlace([on.box.left, on.box.top, on.box.left + on.box.width, on.box.top + on.box.height].map(Math.round)) : '', namesMadeOf(set, name)) }] };
+    return over && { base, name, over, answers: [...answers, { asked: `${COPY.wrong}\n${base.program}`, said: COPY.mendSaid(name, /[.!?…]$/u.test(why) ? why : `${why}.`, on ? COPY.mendPlace([on.box.left, on.box.top, on.box.left + on.box.width, on.box.top + on.box.height].map(Math.round)) : '', namesMadeOf(set, name)) }] };
   };
   /** At the plan's limit, and only with a saved key: its price stands there, and nothing is paid without the press on it. */
   const takesTheKey = async (hasTools: boolean, until: number | undefined, signal: AbortSignal): Promise<boolean> => {
@@ -567,6 +567,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       return [COPY.mendGoes(to, mends.name, mends.over.flatMap(({ name }) => (name === mends.name ? [] : [name])), hasPictures), ...(pays ? [`${pays}.`] : [])].join(' ');
     },
     mend(doubt) {
+      // The person's own words, where they saw the fault.
+      if (refuses(doubt.why)) return;
       const mends = mendOf(doubt);
       if (!mends) return;
       if (isSpent()) { void newAllowance().then((yes) => { if (yes) void turn(mends.over, false, true, null, null, mends); }); return; }
@@ -588,6 +590,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       }
       // What lies in Downloads or on the photo already is not kept a second time.
       const wanted = one.results.filter((result, at) => result.kind !== 'layer' && !leaveOut.includes(names[at] ?? result.name) && !undecided.includes(names[at] ?? result.name)), project = projectOf(one.over), pictures = project ? picturesFor(one.results, names, one.over!) : null, inProject = wanted.filter(result => pictures?.has(result) && !one.saved.has(result)), open = wanted.filter(result => !pictures?.has(result) && !one.saved.has(result));
+      went.press();
       try {
         if (project && pictures && inProject.length > 0) await project.keep(project.projectId, inProject.map((result) => { const made = pictures.get(result)!; return { ...made, picture: () => { onTheWay = unsavedFile(one, result); return made.picture(); } }; }), wish.words, closed.signal,
           (at) => { onStep(PROGRAM_BOX_COPY.saving(at, inProject.length)); }, (at, how) => { const result = inProject[at]!; onTheWay = null; one.saved.add(result); went.picture(pictures.get(result)!, how); });

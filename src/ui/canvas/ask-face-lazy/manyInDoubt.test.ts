@@ -33,6 +33,7 @@ const saved = vi.hoisted((): string[] => []);
 vi.mock('@/lib/export/saveToDownloads', () => ({ saveToDownloads: (blob: Blob, name: string) => new Promise<void>((done) => { const reader = new FileReader(); reader.onload = () => { saved.push(`${name}:${String(new Uint8Array(reader.result as ArrayBuffer)[0])}`); done(); }; reader.readAsArrayBuffer(blob); }) }));
 
 import { programRoad } from './programRoad';
+import { saysOriginalsStand } from './quietLines';
 import { stillKept, surelyKept } from './surelyKept';
 
 const events: AskFaceEvent[] = [], of = <K extends AskFaceEvent['kind']>(kind: K): Extract<AskFaceEvent, { kind: K }>[] => events.filter((one): one is Extract<AskFaceEvent, { kind: K }> => one.kind === kind);
@@ -141,6 +142,18 @@ it('of five, three kept: one kept and one unkept made again count once each, amo
   saved.length = 0;
   expect(await work.keep([], () => undefined)).toBeNull();
   expect(saved).toEqual(['1-new.png:3', '2-new.png:2', '4-new.png:1']);
+});
+
+it('makes one again by the words of a person where nobody doubted it, and says once that the originals stand', async () => {
+  await begin(filesOf(4));
+  await until('done');
+  expect(of('did')[0]!.lines).toContain('Your originals have not changed.');
+  work.mend!({ name: '3.jpg', why: 'The strap is cut off' });
+  await until('done', 2);
+  expect(fake.ran.at(-1)).toEqual(['3.jpg']);
+  expect(fake.prompts.at(-1)).toContain('The strap is cut off. All the others');
+  for (const said of ['Your original photos are unchanged.', 'The originals have not been changed.', 'All are cream; your originals were not touched.']) expect(saysOriginalsStand(said)).toBe(true);
+  for (const said of ['All have one ground.', 'The original color is gone. The shadow is unchanged.']) expect(saysOriginalsStand(said)).toBe(false);
 });
 
 it('offers no Fix It for one of the first three while the others are still to come', async () => {

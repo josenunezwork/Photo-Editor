@@ -14,7 +14,7 @@ const COPY = {
   photos: (names: readonly string[]) => (names.length === 1 ? `${quoted(names)} is a new photo in this project.` : `${countNoun(names.length, 'new photo')} in this project: ${quoted(names)}.`),
   why: { unsaved: 'has changes that are not saved', changed: 'was changed meanwhile', open: 'is open in another window' },
   beside: (name: string, why: string, made: string) => `“${name}” ${why}, so it stays as it is. The result, made from the photo as it was saved, is a new photo beside it: “${made}”.`,
-  downloads: (names: readonly string[]) => `In Downloads: ${namesOf(names, 5)}.`, undo: 'One Undo takes back what is in the project.',
+  downloads: (names: readonly string[]) => `In Downloads: ${namesOf(names, 5)}.`, undo: (steps: number) => (steps > 1 ? 'Undo takes back what is in the project, one Keep at a time.' : 'One Undo takes back what is in the project.'),
 } as const;
 
 /** The project all these files are photos of, while it is there. */
@@ -41,12 +41,15 @@ async function pixelsOf({ bytes, height, packed, width }: PictureResult): Promis
 export class WentWhere {
   private readonly pictures: { readonly made: string; readonly photo: LibraryDocumentRef | null; readonly how: KeptPicture }[] = [];
   private readonly files: string[] = [];
-  picture({ of, title }: MadePicture, how: KeptPicture): void { this.pictures.push({ made: title, photo: of?.ref ?? null, how }); }
+  /** Presses of Keep that put pictures into the project: each is a step of its Undo. */
+  private steps = 0; private isNew = false;
+  press(): void { this.isNew = true; }
+  picture({ of, title }: MadePicture, how: KeptPicture): void { if (this.isNew || this.steps === 0) { this.isNew = false; this.steps += 1; } this.pictures.push({ made: title, photo: of?.ref ?? null, how }); }
   file({ name }: ProgramBoxResult): void { this.files.push(last(name)); }
   /** Empty while nothing is kept. */
   get words(): string {
     const { files, pictures } = this, versions = pictures.filter(({ how }) => how.is === 'version').map(({ photo }) => photo!.title), own = pictures.filter(({ how }) => how.is === 'photo' && !how.why).map(({ made }) => made);
     const beside = pictures.flatMap(({ how, made, photo }) => (how.is === 'photo' && how.why && photo ? [COPY.beside(photo.title, COPY.why[how.why], made)] : []));
-    return [...(versions.length ? [COPY.versions(versions)] : []), ...(own.length ? [COPY.photos(own)] : []), ...beside, ...(files.length ? [COPY.downloads(files)] : []), ...(pictures.length ? [COPY.undo] : [])].join(' ');
+    return [...(versions.length ? [COPY.versions(versions)] : []), ...(own.length ? [COPY.photos(own)] : []), ...beside, ...(files.length ? [COPY.downloads(files)] : []), ...(pictures.length ? [COPY.undo(this.steps)] : [])].join(' ');
   }
 }
