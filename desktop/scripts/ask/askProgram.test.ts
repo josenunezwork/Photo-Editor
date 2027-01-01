@@ -102,13 +102,13 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
     writeFileSync(join(here, 'program.py'), `${OPEN}\n${SAVE}`);
     expect(await typed(one, 'python --in photos --out out/both')).toEqual({ good: 0, check: 0, left: 0 });
     expect(said.filter((line) => /finds one thing/u.test(line))).toHaveLength(2);
-    expect(said.filter((line) => line.startsWith('broken.jpg'))).toEqual(['broken.jpg is damaged or not whole, so it cannot be read.']);
+    expect(said.filter((line) => line.startsWith('broken.jpg'))).toEqual(['broken.jpg is damaged or not whole.']);
     said.length = 0;
     expect(await typed(one, 'python --run program.py --out out/both')).toEqual({ good: 1, check: 0, left: 0 });
     const text = said.join('\n');
     expect([text.includes('- white.png: it was not held against broken.jpg, which cannot be read'), /OSError|did not work/u.test(text)]).toEqual([true, false]);
     expect(text).toMatch(/- white\.png: .* differ from mug\.jpg/u);
-    expect(await refused(typed(one, 'python --show broken.jpg --out out/both'))).toBe('broken.jpg is damaged or not whole, so it cannot be read.');
+    expect(await refused(typed(one, 'python --show broken.jpg --out out/both'))).toBe('broken.jpg is damaged or not whole.');
   });
 
   it('takes no folder that is not its own, and says what is missing', async () => {

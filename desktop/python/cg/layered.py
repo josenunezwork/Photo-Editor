@@ -11,7 +11,7 @@ from PIL import Image
 from .asked import color_of, spot
 from .layers import Doc
 from .layout import in_it
-from .pictures import GIVEN, PHOTOS, finished_picture, names_here, picture, said_shape, save
+from .pictures import GIVEN, PHOTOS, Unreadable, finished_picture, names_here, picture, said_shape, save
 from .rounds import asked_in_rounds
 from .seeing import NothingFound
 from .sets import Named, Several, keep_account, look_at, photo_of, standing, standing_free
@@ -95,7 +95,12 @@ class Layered:
 
     def __init__(self, name, data):
         self.name, self._data, self._saved = name, data, (None, None)
-        value, _ = asked_or_refused('layered', {'bytes': len(data)}, [as_strip(data)])
+        if not data:
+            raise Unreadable(name, 'is empty')
+        try:
+            value, _ = asked_or_refused('layered', {'bytes': len(data)}, [as_strip(data)])
+        except WrongCall as error:
+            raise WrongCall(f'{name!r}: {error}') from None
         self._take(value)
 
     def __repr__(self):

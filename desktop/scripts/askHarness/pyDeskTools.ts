@@ -98,7 +98,7 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null): 
       }
       const asked: Box | undefined = box ? { left: box[0], top: box[1], right: box[2], bottom: box[3] } : (place && boxOf(place, photo.width, HALF)) ?? undefined;
       let last: Cut | null = null;
-      const { cover: found, doubt, isRefused } = await cutProduct(photo, '', asked, { cover: (part, _print, stop) => cover(part, stop), cut: async (how, stop) => { last = await cutOut(place ? { ...how, thing: words! } : how, stop); return last; }, sam }, signal), made = last as Cut | null;
+      const { cover: found, doubt, isRefused } = await cutProduct(photo, '', asked, { cover: (part, _print, stop) => cover(part, stop), cut: async (how, stop) => { last = await cutOut(place ? { ...how, thing: words! } : how, stop); return last; }, /* It takes 5 GB, and nobody named a thing. */ sam: words === null ? null : sam }, signal), made = last as Cut | null;
       const isOther = place !== null && shared(found, place).same < SAME, mask = isOther ? place! : found, at = boxOf(mask, photo.width, HALF);
       if (!at) return { value: { box: null, sure: false, why: 'Nothing that stands out was found there.' }, masks: [] };
       const why = [doubted, isOther ? 'Its edge is only as fine as the finder by words draws it.' : doubt, isRefused && !doubt && !isOther ? 'No clean cut was found.' : ''].filter(Boolean).join(' ');

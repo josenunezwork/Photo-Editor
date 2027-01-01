@@ -1,14 +1,17 @@
 {
-  "base": "0bb15d596c27631aba567b5ab47a61554dd913ed05f1b5c63bec23a05369ef82",
-  "result": "7a6e317cf659281d261a700f7fb6aac0086da453ff563cd0fc32c63c663814ec",
+  "base": "7a6e317cf659281d261a700f7fb6aac0086da453ff563cd0fc32c63c663814ec",
+  "result": "1e2f923941f71ece87726d2f2511d9eb2c5c47b0770109c804c51bf93f06ec15",
   "declarations": [
     {
-      "lane": "mb-u5-yearone",
+      "lane": "smallfinish",
       "files": [
-        "src/lib/library/projectDocuments.ts"
+        "scripts/catalogue/localMethod.ts",
+        "scripts/catalogue/methodRun.ts",
+        "scripts/catalogue/methodWorker.ts",
+        "src/lib/automation/generalImage/methodSmallPhoto.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only when and how the Library is asked changes in this file: which pictures a project uses is asked by key and not by reading every project, how much room the browser has left is asked between saves, deleted pictures go in groups, and the photos Undo took out are found by their own rows. What is decoded, drawn, measured, encoded and stored for a photo is untouched, so no saved Look can come out differently. The tests of the file (projectDocuments, gridDerivative, addedPhotosUndo) pass unchanged in what they expect of the pictures."
+      "reason": "The new step runs only when a run carries the setting standSmaller, which is part of run.json and which no Look, project or release sets. Without it every path and every result is the one before. methodRun.test.ts and methodSmallPhoto.test.ts are unchanged and pass, and standSmaller.test.ts shows that with the setting a photo the Look finishes is the same row and the same file."
     }
   ]
 }

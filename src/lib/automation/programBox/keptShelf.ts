@@ -8,9 +8,9 @@ import { isRecord } from '@/lib/guards';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
 import { heldName, isKeptName, KEPT, KEPT_LIST, lineFile, lineKeyIn, nameOfOut, outName, weighs, type KeptFacts, type KeptSaid } from './keptNames';
-import type { ProgramBoxGiven, ProgramBoxPlace, ProgramBoxResult } from './programBox';
+import type { ProgramBoxGiven, ProgramBoxLaid, ProgramBoxPlace, ProgramBoxResult } from './programBox';
 
-export interface KeptPicture { readonly pixels: Pixels; readonly facts: KeptFacts; readonly laid?: readonly ProgramBoxPlace[]; /** Shown since it is as it is. */ isSeen: boolean; /** What it holds in memory, where that is not all its pixels. */ readonly held?: () => number }
+export interface KeptPicture { readonly pixels: Pixels; readonly facts: KeptFacts; readonly laid?: readonly ProgramBoxLaid[]; /** Shown since it is as it is. */ isSeen: boolean; /** What it holds in memory, where that is not all its pixels. */ readonly held?: () => number }
 /** What the lines of one program left for the next, as whoever holds them lends them to a shelf (askDesk/linesLeft.ts). */
 export interface LineStates { readonly names: readonly string[]; take(result: ProgramBoxResult): boolean; read(name: string): Uint8Array | null; clear(): void }
 /** What the box may read of a shelf besides the given files, and who hears of each result as it leaves the box. `onResult` says true of what the shelf takes: that is no result a person gets. */
@@ -180,7 +180,7 @@ const LIST = 'shelf.json', SHELF = 'creative-gates-kept-shelf';
 /** What lies in the folder, and under which name on the shelf: no name of a program is ever the name of a file. */
 interface Lying {
   readonly is: typeof SHELF; readonly version: 1; readonly next: number; readonly kit: string;
-  readonly pictures: readonly (Size & { readonly name: string; readonly file: string; readonly facts: KeptFacts; readonly laid?: readonly ProgramBoxPlace[] })[];
+  readonly pictures: readonly (Size & { readonly name: string; readonly file: string; readonly facts: KeptFacts; readonly laid?: readonly ProgramBoxLaid[] })[];
   readonly values: readonly { readonly name: string; readonly value: unknown }[];
   readonly lines: readonly { readonly key: string; readonly file: string }[];
 }
@@ -245,7 +245,7 @@ export class KeptShelfInFolder extends KeptShelf {
       if (state && lines.take({ kind: 'file', name: outName(lineFile(key), 0, 'json'), bytes: state })) this.states.set(key, { file, length: state.length });
     }
   }
-  private lyingAs(file: string, { height, width }: Size, facts: KeptFacts, laid?: readonly ProgramBoxPlace[]): KeptPicture {
+  private lyingAs(file: string, { height, width }: Size, facts: KeptFacts, laid?: readonly ProgramBoxLaid[]): KeptPicture {
     const { folder } = this;
     let made: Uint8ClampedArray<ArrayBuffer> | null = null;
     const read = (): Uint8ClampedArray<ArrayBuffer> => {

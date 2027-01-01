@@ -16,6 +16,7 @@ GIVEN = os.path.join('..', 'given')
 ENDINGS = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG', '.webp': 'WEBP', '.tif': 'TIFF', '.tiff': 'TIFF'}
 # An iPhone photo is pixels under its old name by the time it lies here; a result is never saved so.
 PHOTOS = (*ENDINGS, '.heic', '.heif')
+LAYERED = ('.psd', '.psb')
 
 
 def said_shape(value):
@@ -146,6 +147,58 @@ def finished_picture(data):
         return None if any(number == 1057 and own[4:5] == b'\0' for number, _, own in image.resources) else of_pil(_in_srgb(image))
 
 
+class Unreadable(WrongCall):
+    """A file that nobody can open. .why goes on from its name."""
+
+    def __init__(self, path, why):
+        super().__init__(f'{os.path.basename(path)!r} {why}.')
+        self.why = why
+
+
+def _closed(path, error):
+    """What of the file it was that it did not open. An error of the disk or a full memory is none of the file's."""
+    if isinstance(error, (MemoryError, WrongCall)) or getattr(error, 'errno', None):
+        return error
+    if not os.path.getsize(path):
+        return Unreadable(path, 'is empty')
+    if isinstance(error, Image.DecompressionBombError):
+        return Unreadable(path, 'has too many pixels to be opened')
+    if path.lower().endswith(LAYERED):
+        return Unreadable(path, 'is damaged, or no layered file')
+    return Unreadable(path, 'is no picture that can be read here' if isinstance(error, UnidentifiedImageError) else 'is damaged or not whole')
+
+
+def read_picture(path):
+    """A file of pixels or of layers, as cg.open gives it."""
+    try:
+        if path.lower().endswith(LAYERED):
+            img = finished_picture(Path(path).read_bytes())
+            if img is None:
+                raise Unreadable(path, f'holds no finished picture of its layers as they are now; cg.layered({os.path.basename(path)!r}) opens its layers')
+            return img
+        with Image.open(path) as image:
+            return of_pil(image if image.mode.startswith('I;16') else _in_srgb(ImageOps.exif_transpose(image)))
+    except Exception as error:
+        raise _closed(path, error) from None
+
+
+def why_unreadable(path):
+    """Why read_picture would not open this file, in words that go on from its name, or an empty text. It is quick with a JPEG, which is unpacked small: what is missing or wrong shows there, too."""
+    try:
+        if path.lower().endswith(LAYERED):
+            read_picture(path)
+            return ''
+        with Image.open(path) as image:
+            image.draft(None, (max(1, image.width // 8), max(1, image.height // 8)))
+            ImageOps.exif_transpose(image).load()
+        return ''
+    except Exception as error:
+        closed = _closed(path, error)
+        if isinstance(closed, Unreadable):
+            return closed.why
+        raise
+
+
 @told
 def open(name, width=None):
     """cg.open(name, width=None) -> the picture, upright and in sRGB; of a layered file its flat picture. An iPhone photo (.heic) opens, too, and an SVG, drawn as many pixels wide as width says.
@@ -161,21 +214,7 @@ def open(name, width=None):
         return drawn(path, width)
     if width is not None:
         raise WrongCall(f'width is for SVG alone; {name!r} has pixels of its own. cv2.resize(img, (width, height), interpolation=cv2.INTER_AREA) makes it smaller.')
-    try:
-        if path.lower().endswith(('.psd', '.psb')):
-            img = finished_picture(Path(path).read_bytes())
-            if img is None:
-                raise WrongCall(f'{name} holds no finished picture of its layers as they are now. cg.layered({name!r}) opens its layers.')
-            return img
-        with Image.open(path) as image:
-            return of_pil(image if image.mode.startswith('I;16') else _in_srgb(ImageOps.exif_transpose(image)))
-    except UnidentifiedImageError:
-        raise WrongCall(f'{name!r} is no picture that can be read here.') from None
-    except (OSError, SyntaxError) as error:
-        # PIL says so of bytes that are missing or wrong; an error of the disk has a number.
-        if getattr(error, 'errno', None):
-            raise
-        raise WrongCall(f'{name!r} is damaged or not whole, so it cannot be read.') from None
+    return read_picture(path)
 
 
 @told

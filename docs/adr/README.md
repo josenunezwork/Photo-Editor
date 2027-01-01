@@ -632,3 +632,9 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2314 | [A program that is mended is not written whole again, and two results are compared while the new one is looked at](2314-a-program-that-is-mended-is-not-written-whole-again-and-two.md) |
 | 2315 | [A program at the Python desk may call the app's tools for color, shadow, clearing, words and layered files](2315-a-program-at-the-python-desk-may-call-the-app-s-tools-for.md) |
 | 2316 | [Ask may do one wish twice and keep the better result](2316-ask-may-do-one-wish-twice-and-keep-the-better-result.md) |
+| 2317 | [Draft ADR smallfinish: a run that nobody answers finishes its small photos, and lists them apart](2317-draft-adr-smallfinish-a-run-that-nobody-answers-finishes-its.md) |
+| 2318 | [Draft ADR: a click with Quick Selection looks a second time](2318-draft-adr-a-click-with-quick-selection-looks-a-second-time.md) |
+| 2319 | [A thing on a plain new ground is set large and in the middle](2319-a-thing-on-a-plain-new-ground-is-set-large-and-in-the-middle.md) |
+| 2320 | [A new shadow is thrown by the light of its photo, and a light that cannot be mended ends no program](2320-a-new-shadow-is-thrown-by-the-light-of-its-photo-and-a-light.md) |
+| 2321 | [The desk's guide says what decides a right result, and the look at the end is shown places and asked for places](2321-the-desk-s-guide-says-what-decides-a-right-result-and-the.md) |
+| 2322 | [A program at the Python desk works on whole sets of photos, on layered files that are there, and makes a result for each row of a list](2322-a-program-at-the-python-desk-works-on-whole-sets-of-photos.md) |

@@ -131,7 +131,7 @@ A run keeps `<out>/run-v1/now.json` while it works. It is for `run:read` only an
 | `replaced` | Earlier files made for this photo that a newer result took the place of (optional). They are kept, most of them in `<out>/.replaced-outputs/`, and are not the answer |
 | `ms` | Working time, or null |
 | `notes` | More codes and reasons (optional). They do not change the verdict, and a `pass` can have them |
-| `at` | What was found for `code` and for the notes (optional), the deciding one first: `code`, and a `box` on the original, a `value`, or both. `limit` is what the value was held against. For `photo-too-small` and `enlarged` they count times larger |
+| `at` | What was found for `code` and for the notes (optional), the deciding one first: `code`, and a `box` on the original, a `value`, or both. `limit` is what the value was held against. For `photo-too-small` and `enlarged` they count times larger; for `stands-smaller` they are shares of the frame, the product's and the one asked for |
 | `cleared` | What the tool moved, joined or took away on purpose (optional): `box`, `what` (`logo`, `words`, `piece`) and `how` (`erased`, `left-out`, `moved`, `kept-together`). It is not damage |
 | `question` | What a person has to answer before the photo can go on (optional): `about` names the run answer that settles it, or is `engine` for a question of the image engine, with the question in `text` |
 | `from` | Set when the photo was made from another run's result (optional): that `runId`, and the `sha256` of the file it took. `source` stays the original |
@@ -239,6 +239,7 @@ In this repository `nextStep` in [`remedies.ts`](../src/lib/run/contract/remedie
 | `photo-too-small` | held, look | The photo is too small for the size asked for. | `free`: Ask for a smaller size, allow a smaller product in the frame, or use a larger original. |
 | `enlarged` | held, look | The photo was enlarged a lot, so it may look soft. | `person`: Look at the picture at full size. If it is soft, use a larger original. |
 | `made-smaller` | held, look | The picture is smaller than asked, because the photo is small. | `person`: Check that the smaller size is enough, or use a larger original. |
+| `stands-smaller` | held, look | The product stands smaller in the frame than asked for, because the photo is small. | `person`: Accept the picture as it is, or use a larger original. |
 | `does-not-fit` | held, look | The product does not fit in the shape or size asked for. | `free`: Choose a shape or size that the product fits in. |
 | `wrong-size` | held, look | The picture does not have the size or shape asked for. | `free`: Make the picture in the size and shape you want. If the photo cannot reach that, ask for another size. |
 | `wrong-position` | held, look | The product is off center or not the usual size in the frame. | `person`: Look at how the product sits in the frame. |

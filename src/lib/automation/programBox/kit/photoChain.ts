@@ -41,7 +41,7 @@ import type { StandSetOptions } from './standSet';
 import type { Group, TogetherOptions } from './together';
 import type { Told } from './told';
 import type { PixelKit } from '@/lib/automation/programBox/pixelKit/pixelKit';
-import type { Front } from '@/lib/automation/programBox/programBox';
+import type { BoxStart, Front } from '@/lib/automation/programBox/programBox';
 import { THE_THING } from '@/lib/automation/programBox/seenWords';
 import { toldPlace, unitOf, type CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { isBoxAt, isPixels, sharesOf, spotIn, wordIn } from './lineAt';
@@ -56,7 +56,9 @@ import { setHere, type SetTools } from './setHere';
 import { MOST_AT_ONCE, type SetPlan } from './setPlan';
 import { ownShadow } from './ownShadow';
 import { seeThrough } from './seeThrough';
+import { isSetAnew, setAnew } from './setAnew';
 import { markStood } from './standing';
+import { carryAnew } from './whole';
 import { oneTone } from './standsBehind';
 import { liesInPhoto } from './withoutHaze';
 import { isBuiltOn, rimSaid, SURE } from './unsure';
@@ -76,6 +78,7 @@ export interface ChainCommands {
   readonly note?: (words: string) => void;
   /** In a recipe: the photo that a shape like '4:5' is counted on, whatever photo it runs on, so that a folder comes out in one size. */
   readonly usual?: { readonly width: number; readonly height: number };
+  /** What the wish left open for a plain new ground. */ readonly leftOpen?: BoxStart['leftOpen'];
   readonly readPicture: Call<Promise<Picture>>; readonly savePicture: Call<void>;
   readonly seen: Call<Place>; readonly cutOut: Call<Promise<Thing>>; readonly traced: Call<Thing>; readonly partOf: Call<Thing>;
   readonly recolor: Call<Picture>; readonly fixLight: Call<Picture>; readonly newGround: Call<Picture>; readonly clear: Call<Picture | Promise<Picture>>;
@@ -187,6 +190,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     try {
       if (state.lost === 'thing' && !isAnew) throw new Error(LOST);
       const now = await (step ? spoken(this.#shop.front, () => step(isAnew && state.lost ? { ...state, lost: 'places' } : state, line)) : state);
+      carryAnew(state.photo, now.photo);
       // What was laid is known as long as nothing else changes the photo or what the line is for.
       const { laid, ...rest } = now, kept = laid && (laid !== state.laid || (now.photo === state.photo && now.on === state.on)) ? now : rest;
       const own: State = { ...kept, worn: now.worn === state.worn ? wornOn(state, now) : now.worn, hasLaid: this.note.isLaid ? state.hasLaid === true || liesAround(state, now.photo) : now.hasLaid === true };
@@ -444,11 +448,12 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
   ground(what: GroundOf, how: Omit<GroundHow, 'at' | 'shadow'> & More4<Work>['ground'] & { readonly clear?: Many<Place | Ready> } = {}): Work {
     this.takes(what); used(how.clear);
     const isPlain = typeof what === 'string' && !IS_NAME.test(what);
-    const { at: stands, clear, fills, on, reflection = 0, shadow: shade, size: asked } = how, isFour = this.#shop.front === 4;
+    const { at: stands, clear, fills, on, reflection = 0, shadow: shade, size: asked, open: isOpen } = how, isFour = this.#shop.front === 4;
     // Said as `shadow` takes it: how dark, how soft, from where.
     const cast = isFour && isHow(shade) ? shadowIn(shade, 'background: shadow') : null;
     if (isFour && typeof shade === 'string') throw new Error("background: shadow takes true, false, how strong it is from 0 to 1, or {strength: 0.6, soft: 0.5, from: 'left'}.");
     if (cast && (cast.right !== undefined || cast.down !== undefined)) throw new Error("background: its shadow lies on the ground, so it takes {strength, soft, from}, and no right or down: {shadow: {strength: 0.6, from: 'left'}}. A drop shadow is a step of its own behind it: .shadow({right: 10, down: 10}).");
+    if (isOpen && !isSetAnew(this.#shop.kit.leftOpen, isOpen)) this.#shop.kit.note?.('{open} changes nothing here, and that is right: the thing stays where and as large as it was. It counts only for a wish over one photo that asks for a plain new ground and nothing else, with the thing named as in the wish.');
     effectIn('background: reflection', reflection, 'It is how strong the mirror image below the thing is: 0.35 is a polished table, 1 a mirror.');
     return this.next(async (was, { hasWords }) => {
       const main = await this.withThing(was, 'ground'), state: State = main.onGround ? { ...main, wrong: main.wrong.filter((one) => !main.onGround!.includes(one)) } : main;
@@ -457,7 +462,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
         if (typeof shade === 'number') inRange(shade, 0, 1, 'background: shadow', 'It is how strong the shadow is: 0.5 is half of it, false none.');
       }
       const { called, photo, way } = state, { kit } = this.#shop, thing = this.cutThing(state, 'ground'), isClear = what === 'transparent', said = [...state.said, sentence(isClear ? `${called ?? 'it'} has no ground any more` : isPlain ? `${called ?? 'it'} is on a plain ground now, ${what}` : `${called ?? 'it'} is on a new ground now`)];
-      const isSet = asked !== undefined || fills !== undefined || stands !== undefined, size = asked === undefined ? { width: photo.width, height: photo.height } : pixelsOf('ground', asked, this.sizedBy(photo)), where = isFour ? spotIn('background', stands, size, this.#shop.unit, { is: 'at is where the middle of its foot stands', isExact: Array.isArray(asked) }) : stands as readonly [number, number] | undefined, at = isSet ? this.stood(thing, size, hasWords, { fills, at: where }) : thing, isRecipe = this.#shop.unit === 'recipe 4';
+      const isSet = asked !== undefined || fills !== undefined || stands !== undefined, anew = isSetAnew(kit.leftOpen, isOpen) && isPlain && !isClear && !isSet && !hasWords && clear === undefined ? setAnew({ ...photo, left: 0, top: 0 }, [{ ...thing, left: thing.left - (photo.left || 0), top: thing.top - (photo.top || 0) }]) : null, size = asked === undefined ? { width: photo.width, height: photo.height } : pixelsOf('ground', asked, this.sizedBy(photo)), where = isFour ? spotIn('background', stands, size, this.#shop.unit, { is: 'at is where the middle of its foot stands', isExact: Array.isArray(asked) }) : stands as readonly [number, number] | undefined, at = anew ? anew[0] as Thing : isSet ? this.stood(thing, size, hasWords, { fills, at: where }) : thing, isRecipe = this.#shop.unit === 'recipe 4';
       // What the photo ends at the bottom has its foot outside: it lies there, with a soft edge of shade all around.
       const hasNoFoot = thing.cutOff?.includes('bottom') === true && on !== 'wall', under = shade === false || on === false ? false : hasNoFoot ? this.#shop.front === 3 && isSet && on === undefined && 'wall' : on ?? 'floor', layers: { ground?: Picture; shadow?: Picture; thing?: Picture } = {};
       const below = isPlain || typeof what === 'function' ? null : await this.#shop.pictured(what), dark = typeof shade === 'object' && !cast ? await this.#shop.pictured(shade) : null;
@@ -894,7 +899,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
   /** By what it is known again: its photo, and each step with all that it was given. Null when a rule of the program's own is among them. */
   madeOf(): Promise<string | null> {
     const { before, note: { made }, source, step } = this;
-    this.known ??= before ? before.madeOf().then((key) => (step ? keyAfter(key, made) : key)) : source.key?.() ?? (source.isMade ? source.open().then(picturePrint) : Promise.resolve(keyOf(`photo ${source.name()}`)));
+    this.known ??= before ? before.madeOf().then((key) => (step ? keyAfter(key, this.#shop.kit.leftOpen && made ? [...made, 'open'] : made) : key)) : source.key?.() ?? (source.isMade ? source.open().then(picturePrint) : Promise.resolve(keyOf(`photo ${source.name()}`)));
     return this.known;
   }
   private get isSlow(): boolean { const [name, own] = this.note.made ?? []; return SLOW.has(stepNamed((name === 'found' ? own : name) as string)); }
@@ -1294,7 +1299,7 @@ export function photoChains(given: ChainCommands, say: (sentence: string, isOwn:
   };
   /** The first step of a find is its own; behind another change, or with more than it knows, it is the line's. */
   const goesOn: Chains['desk']['goesOn'] = (found, [name, ...given], says, work) => {
-    const own = isOwn(name as string, given[0], given[1]), line = lineFrom(found) as Work, usual = name === 'color' ? line.color(given[0] as string, given[1] as object) : name === 'away' ? line.away(given[0] as object) : line.ground(given[0] as string, given[1] as GroundHow);
+    const own = isOwn(name as string, given[0], given[1]) && !(name === 'ground' && kit.leftOpen), line = lineFrom(found) as Work, usual = name === 'color' ? line.color(given[0] as string, given[1] as object) : name === 'away' ? line.away(given[0] as object) : line.ground(given[0] as string, given[1] as GroundHow);
     shop.all.splice(shop.all.indexOf(usual), 1); line.hasMore = false;
     const made = new Work(shop, line.source, line, async (state, all) => { if (!own || state.said.length || state.photo !== state.given) return usual.step!(state, all); const mask = maskOf(state.photo, state.on), photo = await work(); return { ...state, photo, isOld: true, parts: { mask }, said: [sentence(says)] }; }, { made: ['found', name, ...given], isChange: true });
     // Under front 4 nobody asks for the last step of a find: a line that nobody took is kept by the end of the lines.

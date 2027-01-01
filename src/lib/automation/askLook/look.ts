@@ -6,6 +6,7 @@
 import { blank } from '@/lib/automation/askChain/picture';
 import { boxAt, MOST_EDGE, view } from '@/lib/automation/askChain/shown';
 import type { Box, ModelAsk, Pixels } from '@/lib/automation/askChain/types';
+import type { ProgramBoxLaid } from '@/lib/automation/programBox/programBox';
 import { quoted } from '@/lib/automation/programBox/seenWords';
 import { isRecord } from '@/lib/guards';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -68,7 +69,7 @@ export interface Finished {
   /** It is a crop: the shares of its photo that are gone at each side. */
   readonly lost?: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
   /** Where things and words were laid on it. */
-  readonly laid?: readonly Box[];
+  readonly laid?: readonly ProgramBoxLaid[];
 }
 /** What is wrong at an edge, by the tool that can mend it. */
 export type FaultKind = 'rim' | 'torn' | 'rest' | 'color' | 'shadow';

@@ -1,4 +1,4 @@
-# ADR draft — A program at the Python desk works on whole sets of photos, on layered files that are there, and makes a result for each row of a list
+# ADR 2322 — A program at the Python desk works on whole sets of photos, on layered files that are there, and makes a result for each row of a list
 
 Decided by the lead, 31 December 2026; what stands behind each call, and its form, was decided by the lane that built them. It adds to [the tools of the Python desk](2315-a-program-at-the-python-desk-may-call-the-app-s-tools-for.md)
 and has the same reach: no part of the app starts it.
@@ -18,7 +18,7 @@ of them, and had to cut, measure and lay each photo by itself.
   because both hold money ("Retail" and “$24”), both are named, the cell gets the line that puts it right, and it counts as a fault until that is done or the program says that the layer stays. So is a row told that says nothing of a layer.
 - No cell of a list is lost. A price such as 1,299 without quotes around it is read as one where nothing else can be meant, and said; another row with more cells than the first line names is left out and named. This stands in the app's own
   reader of lists (`listTable.ts`), so Ask's cards and the command for cards have it as well.
-- Given photos of a kind that cannot be opened here, such as AVIF, are named. A photo whose cut-out lost a part does not shape what is usual in its set.
+- Given photos of a kind that cannot be opened here, such as AVIF, are named, and so is a file that is damaged, empty or no picture: the good ones are made all the same. A photo whose cut-out lost a part does not shape what is usual in its set.
 - `cg.finish` takes what these give as it is. Photos go out under their own names, a second one of the same name gets a number, and the person is told both that and what was left out and why, also where only a sheet of the set
   is handed over. Whatever has a picture as `.img` is taken wherever `cg` asks for a picture.
 - Nobody looks at each cut-out of a large set, so each goes through [the check for left out parts](2311-a-check-at-the-python-desk-speaks-up-when-a-part-of-a-thing.md), and what it finds is told beside the photo's name. A photo of whose thing it misses a

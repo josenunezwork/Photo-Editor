@@ -17,9 +17,10 @@ def _names_of(some, names):
     if names is True:
         stems = [stem_of(one.name) for one in some]
         return stems if len(set(stems)) == len(stems) else [one.name for one in some]
-    if not isinstance(names, (list, tuple)) or len(names) != len(some):
-        raise WrongCall(f'names must be True, False, or a list with one text for each of the {len(some)} pictures.')
-    return [str(one) for one in names]
+    many = len(some) + len(some.left)
+    if not isinstance(names, (list, tuple)) or len(names) != many:
+        raise WrongCall(f'names must be True, False, or a list with one text for each of the {many} pictures.')
+    return [str(names[n]) for n in some.at]
 
 
 def _labels(names, width, size, color):
