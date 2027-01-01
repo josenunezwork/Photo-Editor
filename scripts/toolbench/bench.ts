@@ -2,12 +2,12 @@
  * The bench of the tools behind cg, and of the app's image library under them: cases whose right answer is known, through the real locked Python and the app's own services. It asks no model and sends nothing.
  *   npx vite-node scripts/toolbench/bench.ts -- [--short] [--times 2,12,48] [--only "recolor,clear | ball"] [--out <folder>] [--keep]
  * `quality.md` has one row a case: right or wrong, the number from 0 to 100, and whether the tool told the truth of itself (.ok, and .sure where it has one); the same bytes each time. `times.md` has seconds and memory and is another each time.
- * A call during which a landing ran does not count: it is left out, and the same command with the same folder measures only what is still missing.
+ * With TOOLBENCH_BUSY=<file>, a call during which that file says "on" does not count: it is left out, and the same command with the same folder measures only what is still missing.
  * --short takes one or two easy cases of each tool, and the seconds at 2 megapixels of some. --keep lays photo, truth and result of each case beside each other in `seen`, and below them truth and result at the worst place, enlarged.
  */
 import { execFile } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, loadavg, tmpdir } from 'node:os';
+import { loadavg, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 
@@ -112,17 +112,18 @@ async function odd(): Promise<Row[]> {
   return rows;
 }
 
-const landing = (): string => { const path = join(homedir(), '.gimpshop-mb/lead/landing/behind.now'); return existsSync(path) ? readFileSync(path, 'utf8').trim() : 'off'; };
+/** A file that says "on" while heavy work runs on this Mac: TOOLBENCH_BUSY names it. */
+const busy = (): boolean => { const path = process.env.TOOLBENCH_BUSY; return !!path && existsSync(path) && readFileSync(path, 'utf8').trim() === 'on'; };
 async function times(sizes: readonly string[]): Promise<Row[]> {
   const path = join(out, 'times.json'), rows: Row[] = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as Row[] : [], isThere = (name: string, size: string): boolean => rows.some((one) => one.tool === name && one.size === size);
   for (const size of sizes) {
-    if (landing() === 'on') { console.error('A landing runs: run the same command again when it is over.'); break; }
+    if (busy()) { console.error('Other heavy work runs: run the same command again when it is over.'); break; }
     let desk = await open(`times-${size}`), isNew = true;
     const { names } = saidBy(await desk.run(`write_down({'names': list(TIMED)})`), `times-${size}`) as { names: string[] };
     for (const name of names.filter((one) => (asked.short ? SOME_TIMED.includes(one) : wanted(one)) && !isThere(one, size))) {
-      if (landing() === 'on') break;
+      if (busy()) break;
       if (isNew) { const made = await desk.run(`s = large_scene(${quoted(size)})\ncg.save(s.img, 'bench-time.jpg')\nif ${quoted(name)}.startswith('layered'): own_page(s)`); if (!made.ok) throw new Error(made.why ?? 'no scene'); isNew = false; }
-      const load = loadavg()[0]!, wasLanding = landing(), call = async (): Promise<{ readonly said: Record<string, unknown>; readonly toolMs: number; readonly before: number; readonly python: number; readonly app: number; readonly stopped: boolean }> => {
+      const load = loadavg()[0]!, wasBusy = busy(), call = async (): Promise<{ readonly said: Record<string, unknown>; readonly toolMs: number; readonly before: number; readonly python: number; readonly app: number; readonly stopped: boolean }> => {
         const { before, made, most } = await watched(() => desk.run(`timed(${quoted(name)}, s)`));
         return { said: saidBy(made, `times-${size}`), toolMs: made.calls.reduce((all, { ms }) => all + ms, 0), before: before.python, python: most.python, app: most.app, stopped: made.stopped !== null };
       };
@@ -135,7 +136,7 @@ async function times(sizes: readonly string[]): Promise<Row[]> {
         row = { ...row, other: Number(other.said.seconds ?? 0), other_app: other.toolMs / 1000, same: Number(same?.said.seconds ?? 0), python: Math.max(first.python, other.python), app_mb: Math.max(first.app, other.app), inside: JSON.stringify(inside) };
         if (other.stopped) { await desk.close(); rmSync(join(at, `times-${size}`), { recursive: true, force: true }); desk = await open(`times-${size}`); isNew = true; }
       }
-      if (wasLanding === 'on' || landing() === 'on') { console.error(`${size} MP ${name}: a landing ran, so this does not count`); continue; }
+      if (wasBusy || busy()) { console.error(`${size} MP ${name}: other heavy work ran, so this does not count`); continue; }
       rows.push(row);
       writeFileSync(path, `${JSON.stringify(rows, null, 1)}\n`);
       console.error(`${size} MP ${name}: first ${String(row.first)} s, other ${String(row.other)} s, same ${String(row.same)} s, python ${String(row.python)} MB, app ${String(row.app_mb)} MB`);
