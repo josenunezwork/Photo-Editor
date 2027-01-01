@@ -40,10 +40,18 @@ it('asks no model where the Mac has no memory to spare for it', async () => {
 
 /** Each row of the place goes on with what is seen of that row, from its left end on: boards, joints and grain. */
 const rows: PlaceDrawer['draw'] = (of) => {
-  const out = of.slice(), pixel = (at: number): Uint8ClampedArray => of.subarray(at, at + 4);
+  const out = of.slice();
   for (let y = 0; y < VIEW_SIZE; y += 1) {
-    const all = Array.from({ length: VIEW_SIZE }, (_, x) => (y * VIEW_SIZE + x) * 4), seen = all.filter((at) => of[at + 3]);
-    all.filter((at) => !of[at + 3]).forEach((at, n) => { if (seen.length) out.set(pixel(seen[n % seen.length]!), at); });
+    const isSeen = (x: number): boolean => x >= 0 && x < VIEW_SIZE && of[(y * VIEW_SIZE + x) * 4 + 3]! > 0, pixel = (x: number): Uint8ClampedArray => of.subarray((y * VIEW_SIZE + x) * 4, (y * VIEW_SIZE + x) * 4 + 4);
+    for (let x = 0; x < VIEW_SIZE; x += 1) {
+      if (isSeen(x)) continue;
+      let left = x, right = x;
+      while (left >= 0 && !isSeen(left)) left -= 1;
+      while (right < VIEW_SIZE && !isSeen(right)) right += 1;
+      const before = 2 * left - x + 1, behind = 2 * right - x - 1, sides = [[left, before, right - x], [right, behind, x - left]].filter(([rim]) => isSeen(rim!)).map(([rim, far, part]) => ({ of: pixel(isSeen(far!) ? far! : rim!), part: part! }));
+      const all = sides.reduce((sum, { part }) => sum + part, 0);
+      if (all) out.set([0, 1, 2, 3].map((c) => sides.reduce((sum, side) => sum + side.of[c]! * side.part, 0) / all), (y * VIEW_SIZE + x) * 4);
+    }
   }
   return Promise.resolve(out);
 };

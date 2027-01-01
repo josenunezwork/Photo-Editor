@@ -24,7 +24,7 @@ import { fillWith } from './fillHere';
 import { areaOf, asPicture, bytesOf, isMaskOf, maskIn } from './pyDeskPictures';
 
 /** Goes into the print of each call: raise it when the chain or the fill behind it gives something else, or old answers are given out for new ones. */
-const MADE = 2;
+const MADE = 3;
 
 type Fill = ReturnType<typeof fillWith>;
 /** What speaks against a filling, how much, and where in the photo. Under 1 it is a word about it and no fault (python/cg/clearing.py); a guess has no place. */
@@ -74,7 +74,7 @@ async function asMarked(photo: Pixels, what: Mask, fill: Fill, signal: AbortSign
 }
 
 /** On a ground with less pattern than that its light is enough, as the kit has it in its own look at a filled place. */
-const CALM = 0.002, ONLY_LIGHT: Against = { why: 'the pattern of the ground is missing in it', much: 1.5, at: null }, STAYS: Against = { why: 'the shadow of the thing lies beside the mask and stays: take it into the mask, too', much: 1, at: null };
+const CALM = 0.002, ONLY_LIGHT: Against = { why: 'the pattern of the ground is missing in it', much: 2.5, at: null }, STAYS: Against = { why: 'the shadow of the thing lies beside the mask and stays: take it into the mask, too', much: 1, at: null };
 /** On so calm a ground anybody sees a soft shadow that was left; on any other cg looks for it itself (python/cg/shades.py). */
 const isShadowLeft = (of: Picture, what: Mask, made: Picture): boolean => (placeLook(of, made, what.data, what.box)?.ground ?? Infinity) <= CALM && outlinesOf(what) !== null && 'shadow' in ownShadow(of, [what.cut('it', true)]);
 function inItsLight(of: Picture, what: Mask): Filled {

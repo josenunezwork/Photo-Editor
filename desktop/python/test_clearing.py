@@ -36,6 +36,20 @@ SAND = colored(150 + grain(9, 1.2) + grain(5, 9))
 GLAZE = colored(190 + 0.05 * XS + grain(5, 0.8) - 45 * (grain(1, 1.4) > 2.3))
 LETTERS = cv2.putText(np.zeros((HIGH, WIDE), np.uint8), 'GOOD', (70, 170), cv2.FONT_HERSHEY_DUPLEX, 3.6, 1, 13).astype(np.float32)
 SKY = colored(120 + 110 * np.exp(-((XS - 290) ** 2 + (YS - 210) ** 2) / 2 / 110 ** 2), (1.0, 0.95, 0.85))
+SHORE = colored(np.where(YS > 138, 105 + grain(5, 2.5), 215 - 0.15 * YS + grain(2, 1.2)))
+ROCKS = np.where(YS[..., None] > 176 - 0.25 * XS[..., None], colored(110 + grain(30, 1.6) + grain(12, 5), (1, 0.97, 0.94)), colored(205 - 0.1 * YS + grain(1.5, 1.3), (0.9, 0.95, 1)))
+TILES = colored(np.where((XS % 64 < 3) | (YS % 64 < 3), 62, 118 + 14 * np.sin(XS // 64 * 2.1 + YS // 64 * 3.7)) + grain(2, 1.3))
+WATER, STONES = colored(190 + grain(1.5, 1.2) + grain(9, 16)), colored(150 + grain(4, 1.2) + grain(18, 5))
+
+
+def trees(seed):
+    """Dark trees of every height before an evening sky."""
+    tops = cv2.GaussianBlur(np.random.default_rng(seed).normal(0, 1, (1, WIDE)).astype(np.float32), (0, 0), 5)
+    return colored(np.where(YS > 150 + 25 * tops / tops.std(), 70 + grain(16, 2.5), 215 - 0.15 * YS + grain(2, 1.2)))
+
+
+def lighter(ground, by):
+    return np.dstack([np.clip(ground[..., :3].astype(int) + by, 0, 255).astype(np.uint8), ground[..., 3]])
 
 
 def dimmed(ground, shade=SHADOW, much=0.6):
@@ -81,7 +95,7 @@ class App:
 
 
 def only_light(photo, mask):
-    return np.where(near(mask, 4)[..., None], colored(np.full((HIGH, WIDE), 150.0)), photo), {'why': 'the pattern of the ground is missing in it', 'much': 1.5, 'at': None}
+    return np.where(near(mask, 4)[..., None], colored(np.full((HIGH, WIDE), 150.0)), photo), {'why': 'the pattern of the ground is missing in it', 'much': 2.5, 'at': None}
 
 
 class Clearing(unittest.TestCase):
@@ -194,6 +208,40 @@ class Clearing(unittest.TestCase):
                 self.assertFalse(made.ok)
                 good, _ = self.cleared(photo, DISC, ground)
                 self.assertTrue(good.ok, good.why)
+
+    def test_an_edge_or_an_even_field_that_the_ground_has_nowhere_shows(self):
+        for name, ground, made, kind, (top, bottom) in (('a wall among trees', trees(5), SHORE, 'straight', (134, 142)), ('a faint box in water', WATER, lighter(WATER, 6), 'step', (80, 200)), ('mortar among stones', STONES, colored(150 + grain(4, 1.2)), 'even', (80, 200)), ('a bubble in the sky beside rocks', ROCKS, lighter(ROCKS, -5), 'step', (80, 140))):
+            with self.subTest(filled=name):
+                told = [one for one in check.fill(standing(ground, THING), np.where(near(THING, 4)[..., None], made, ground), THING).faults if one.kind == kind]
+                self.assertEqual(len(told), 1)
+                x0, y0, x1, y1 = told[0].box
+                self.assertTrue(150 <= x0 < x1 <= 250 and top <= y0 < y1 <= bottom, told[0].box)
+                self.assertRegex(told[0].why, r'at \(\d+, \d+, \d+, \d+\): (nothing on )?the ground around it .* Lay a piece of the same ground from beside it there, with a soft edge\.$')
+
+    def test_an_edge_that_the_ground_has_itself_is_none_of_the_filling(self):
+        # A far shore goes straight through the place, one joint runs along the rim of two places and close above the letters, and the joints of tiles along pieces of it.
+        pole, joints = (np.abs(XS - 200) < 7).astype(np.float32), colored(np.where(np.abs(YS - 86) < 1.5, 60, 150) + grain(4, 1.3))
+        for name, ground in (('shore', SHORE), ('joints', joints), ('water', WATER), ('stones', STONES), ('wall', WALL), ('boards', BOARDS), ('sand', SAND), ('glaze', GLAZE), ('sky', SKY), ('white', colored(np.full((HIGH, WIDE), 255.0), (1, 1, 1))), ('rocks', ROCKS), ('tiles', TILES)):
+            for what, place in (('disc', DISC), ('letters', LETTERS), ('pole', pole), ('box', np.roll(THING, 9, axis=0))):
+                if (name, what) in (('rocks', 'letters'), ('tiles', 'disc')):
+                    continue
+                with self.subTest(ground=name, place=what):
+                    said = check.fill(standing(ground, place), ground, place)
+                    self.assertEqual([one.why for one in said.faults if one.kind in ('straight', 'step', 'even')], [])
+        # Other trees in the place of these are as good, where they go over into them softly.
+        soft = np.clip(cv2.distanceTransform(near(THING, 4).astype(np.uint8), cv2.DIST_L2, 5) / 12, 0, 1)[..., None]
+        said = check.fill(standing(trees(5), THING), np.rint(trees(6) * soft + trees(5) * (1 - soft)).astype(np.uint8), THING)
+        self.assertEqual([one.why for one in said.faults if one.kind in ('straight', 'step', 'even')], [])
+
+    def test_a_way_whose_place_shows_as_a_faint_box_is_passed_over_for_one_that_does_not(self):
+        around = lambda photo, mask: (np.where(near(mask, 4)[..., None], lighter(WATER, 6), photo), None)
+        made, asked = self.cleared(standing(WATER, THING), THING, WATER, around=around)
+        self.assertEqual((made.ok, asked), (True, ['even', 'around', 'light', 'exact']), made.why)
+        np.testing.assert_array_equal(made, WATER)
+        # Where no way is better it is given, and told with its place.
+        made, _ = self.cleared(standing(WATER, THING), THING, WATER, around=around, exact=lambda photo, mask: (np.where(near(mask, 4)[..., None], lighter(WATER, 9), photo), None))
+        self.assertEqual((made.ok, int(made[140, 200, 0])), (False, int(WATER[140, 200, 0]) + 6))
+        self.assertRegex(made.why, r'The edge of the filled place shows at \(\d+')
 
     def test_a_guess_is_a_word_about_a_fine_place_and_no_fault(self):
         guess = {'why': 'what lay behind is only guessed', 'much': 0.5, 'at': None}

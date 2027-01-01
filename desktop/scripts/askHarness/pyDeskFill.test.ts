@@ -67,6 +67,8 @@ it('judges a place that somebody else filled as the chain judges its own', async
 it('says where the light alone is laid that the pattern is missing', async () => {
   const { against, made } = await fill('light');
   expect(against?.why).toBe('the pattern of the ground is missing in it');
+  // It shows over all of the place: more than two faults of a filling that has a pattern.
+  expect(against!.much).toBeGreaterThan(2);
   expect(off(made!)).toBeGreaterThan(0.5);
 });
 
