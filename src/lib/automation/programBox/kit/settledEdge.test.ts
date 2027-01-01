@@ -34,3 +34,8 @@ it('colors the last row of a red lace that the mask hardly holds', () => {
   const { out } = made([221, 74, 76], [166, 213, 195], (_, y) => (y < TOP ? 0 : y === TOP ? 6 : 255), '#1b2a4f');
   for (let x = 10; x < 70; x += 1) expect(at(out, x, TOP)[0]).toBeLessThan(90);
 });
+
+it('leaves no rim of the old red where a soft mask is two pixels too narrow', () => {
+  const { out } = made([181, 69, 47], [220, 218, 214], (_, y) => (y < TOP - 1 ? 0 : [1, 2, 20, 130, 240][y - TOP + 1] ?? 255), '#1b2a4f');
+  for (let y = TOP; y < TOP + 3; y += 1) for (let x = 12; x < 68; x += 1) expect(at(out, x, y)[0]).toBeLessThan(90);
+});

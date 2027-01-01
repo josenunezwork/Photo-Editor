@@ -6,14 +6,12 @@
 import type { Picture } from './pictures';
 import type { Named } from './setting';
 
-/** The whole thing and the bare ground are looked for so far around a pixel; a cover from WHOLE on is the thing, and up to BARE the ground. */
-const AROUND = 6, CELL = 8, WHOLE = 250, BARE = 2;
+/** The whole thing and the bare ground are looked for so far around a pixel; a cover from WHOLE on is the thing, and none at all the ground. What the mask hardly holds may be either: of a mask that is a little too narrow it is the thing's own edge. */
+const AROUND = 9, CELL = 8, WHOLE = 250;
 /** From this distance of the two colors on, of 255, the photo begins to tell, and wholly so from the second number on. Of their colors without their light less is enough, and a shadow does not disturb it. */
 const TELLS = [30, 60] as const, TINT_TELLS = [18, 40] as const;
 /** How much the ground itself changes there, as a share of that distance: from the second number on it tells nothing. */
 const LIVELY = [0.2, 0.4] as const;
-/** No pixel gets more than so many times its cover: one that the mask hardly holds was left out on purpose. Right beside whole cloth that is no wish, but a mask one pixel too narrow. */
-const MORE = 4;
 /** The color of the thing at its edge lies between those right beside it, or so much outside of them. */
 const BEYOND = 12;
 
@@ -37,14 +35,14 @@ export function settledEdge(photo: Picture, thing: Named): { readonly thing: Nam
     if (cover === 0 || cover >= WHOLE || u < 0 || v < 0 || u >= photo.width || v >= photo.height || !isNear[Math.floor(y / CELL) * across + Math.floor(x / CELL)]) continue;
     const to = (v * photo.width + u) * 4;
     if (seen[to + 3] !== 255) continue;
-    let many = 0, bare = 0, squares = 0, isBeside = false;
+    let many = 0, bare = 0, squares = 0;
     for (let c = 0; c < 3; c += 1) { its[c] = 0; ground[c] = 0; low[c] = 255; high[c] = 0; }
     for (let b = -AROUND; b <= AROUND; b += 1) for (let a = -AROUND; a <= AROUND; a += 1) {
       const px = u + a, py = v + b;
       if (px < 0 || py < 0 || px >= photo.width || py >= photo.height) continue;
       const inX = x + a, inY = y + b, much = inX < 0 || inY < 0 || inX >= width || inY >= height ? 0 : old[(inY * width + inX) * 4 + 3]!, at = (py * photo.width + px) * 4;
-      if (much >= WHOLE) { if (a * a + b * b < 3) isBeside = true; const near = 1 / (a * a + b * b); many += near; for (let c = 0; c < 3; c += 1) { const value = seen[at + c]!; its[c]! += value * near; if (value < low[c]!) low[c] = value; if (value > high[c]!) high[c] = value; } }
-      else if (much <= BARE && (a || b)) { const near = 1 / (a * a + b * b); bare += near; for (let c = 0; c < 3; c += 1) { const value = seen[at + c]!; ground[c]! += value * near; squares += value * value * near; } }
+      if (much >= WHOLE) { const near = 1 / (a * a + b * b); many += near; for (let c = 0; c < 3; c += 1) { const value = seen[at + c]!; its[c]! += value * near; if (value < low[c]!) low[c] = value; if (value > high[c]!) high[c] = value; } }
+      else if (much === 0) { const near = 1 / (a * a + b * b); bare += near; for (let c = 0; c < 3; c += 1) { const value = seen[at + c]!; ground[c]! += value * near; squares += value * value * near; } }
     }
     if (!many || !bare) continue;
     for (let c = 0; c < 3; c += 1) { its[c]! /= many; ground[c]! /= bare; }
@@ -57,7 +55,7 @@ export function settledEdge(photo: Picture, thing: Named): { readonly thing: Nam
     // Brown fur on brown wood: there light and dark places tell nothing.
     const isEven = 1 - between(Math.sqrt(Math.max(0, squares / bare - ground[0]! ** 2 - ground[1]! ** 2 - ground[2]! ** 2) / Math.max(1, all)), LIVELY), tells = between(Math.sqrt(all), TELLS) * isEven, byTint = between(Math.sqrt(tintAll), TINT_TELLS) * isEven;
     if (tells === 0 && byTint === 0) continue;
-    const was = cover / 255, whole = all > 0 ? along / all : was, tinted = tintAll > 0 ? tintAlong / tintAll : whole, told = Math.min(1, isBeside ? 1 : was * MORE, Math.max(0, whole * (1 - byTint) + tinted * byTint)), share = was + (told - was) * Math.max(tells, byTint);
+    const was = cover / 255, whole = all > 0 ? along / all : was, tinted = tintAll > 0 ? tintAlong / tintAll : whole, told = Math.min(1, Math.max(0, whole * (1 - byTint) + tinted * byTint)), share = was + (told - was) * Math.max(tells, byTint);
     isSettled[y * width + x] = 1;
     data[from + 3] = Math.round(share * 255);
     for (let c = 0; c < 3; c += 1) data[from + c] = share > 0.98 ? seen[to + c]! : Math.min(high[c]! + BEYOND, Math.max(low[c]! - BEYOND, share > 0.05 ? (seen[to + c]! - ground[c]! * (1 - share)) / share : its[c]!));
