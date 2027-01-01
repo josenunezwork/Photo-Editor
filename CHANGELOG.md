@@ -57,6 +57,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Light in a dark photo, in Ask and in Python
 - Most dark photos of a product on pale ground now get the light they lack. Before, they often stayed dark and were called fine. A photo that is light enough stays exactly as it is, and so does a lit thing before black or a night with lamps.
 - Where the photo cannot show how much light is missing, it gets the smaller step. What is still dark says so. Name a place that is white in truth, or say how light it should be, and it goes by that.
+- A place that you name as white comes out white. Before, a little of the lamp's color stayed in it. A photo in warm light is also seen as too dark more often, and gets the light that it lacks.
 
 ### A plain new background from Ask
 - When you ask for nothing but a plain new background, Ask may set your product larger and in the middle, where there is room, and it says so and how to get the old place back. Say anything of size or place, and it stays as it was. People and animals always stay as they are.
