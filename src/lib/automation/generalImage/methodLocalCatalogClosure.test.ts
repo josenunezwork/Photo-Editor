@@ -113,6 +113,7 @@ const CATALOGUE_OFF_ROUTE: Readonly<Record<string, string>> = {
   'scripts/batchBuild/built.ts': 'which program starts a worker: the source, or vite-node\'s own output for exactly the checked-out commit; the photo is still computed by the listed methodWorker.ts',
   'scripts/catalogue/batchSupervisor.ts': 'worker death handling: retry, stop and process cleanup; a photo is only ever computed by the listed methodWorker.ts',
   'scripts/catalogue/methodVerdict.ts': 'words for people, from a row whose hold is already decided',
+  'scripts/catalogue/standSmaller.ts': 'words and lists for people, from a row whose state is already decided',
   'scripts/catalogue/catalogueFolderInput.ts': 'which folder entries are inputs',
   'scripts/catalogue/report.ts': 'exception report grouping and text after holds are decided',
   'scripts/catalogue/proofSheet.ts': 'contact sheet for people, not a product output',
