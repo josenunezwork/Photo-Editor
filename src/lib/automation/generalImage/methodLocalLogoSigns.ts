@@ -163,6 +163,12 @@ function goesRound(sign: Sign, hits: Uint8Array, labels: Int32Array, near: Uint8
   return met.size / 24;
 }
 
+function boxOf(inside: Uint8Array, w: number): { width: number; height: number } {
+  let x0 = w, x1 = -1, y0 = -1, y1 = -1;
+  for (let i = 0; i < inside.length; i++) if (inside[i]) { const x = i % w, y = (i - x) / w; x0 = Math.min(x0, x); x1 = Math.max(x1, x); if (y0 < 0) y0 = y; y1 = y; }
+  return { width: x1 - x0 + 1, height: y1 - y0 + 1 };
+}
+
 /** One flat ink in thin strokes on the matte: lettering or a ring that the outline took in with the product. */
 function hasDrawnInk(raster: LogoRaster, inside: Uint8Array): boolean {
   const { width: w, height: h, data } = raster, heights = strokeHeights(raster, null, inside), ink: number[] = [], bins = new Map<number, number[]>();
@@ -184,12 +190,17 @@ function hasDrawnInk(raster: LogoRaster, inside: Uint8Array): boolean {
   for (const bin of bins.values()) if (bin.length > lead.length) lead = bin;
   if (lead.length < 100) return false;
   const tone = [0, 1, 2].map(c => lead.map(i => data[i * 4 + c]!).sort((a, b) => a - b)[lead.length >> 1]!);
-  const same = ink.reduce((sum, i) => sum + (tone.every((v, c) => Math.abs(data[i * 4 + c]! - v) <= INK_SAME) ? 1 : 0), 0);
+  const alike = new Uint8Array(w * h), product = boxOf(inside, w);
+  for (const i of ink) if (tone.every((v, c) => Math.abs(data[i * 4 + c]! - v) <= INK_SAME)) alike[i] = 1;
+  // The gaps between doors, slats and tiles are one flat ink too, and go on over half the product. A letter does not.
+  const { labels, components } = labelComponents(dilate(alike, w, h, 1), w, h, 8);
+  const spans = new Set(components.filter(c => c.box.width * 2 >= product.width || c.box.height * 2 >= product.height).map(c => c.id));
+  const mark = ink.filter(i => alike[i] && !spans.has(labels[i]!)), same = mark.length;
   // Burned-out white is flat by itself, as on a sole or a glaze.
   if (same < (Math.min(...tone) >= 235 ? 1500 : 900) || same < ink.length / 2) return false;
   // A number on a door or a name on a mug lies well inside: that is the product's own. A mark drawn over the outline is also at it.
   const deep = erode(inside, w, h, AT_OUTLINE);
-  return ink.filter(i => !deep[i] && tone.every((v, c) => Math.abs(data[i * 4 + c]! - v) <= INK_SAME)).length >= same * 0.15;
+  return mark.filter(i => !deep[i]).length >= same * 0.15;
 }
 
 /**
