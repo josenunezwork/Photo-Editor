@@ -1,4 +1,4 @@
-# ADR draft — A place on any ground is filled at the Python desk by the app's large fill model, with the photo's own grain
+# ADR 2327 — A place on any ground is filled at the Python desk by the app's large fill model, with the photo's own grain
 
 Decided by the lane that built it, 31 December 2026, by rules that were written down before anything ran; where it is asked was decided by the lead. It adds to [the desk's tools](2315-a-program-at-the-python-desk-may-call-the-app-s-tools-for.md)
 and is one of the ways of [`cg.clear`](2323-the-python-desk-clears-a-thing-off-uneven-ground-as-the-app.md). Off: as with the desk itself, no part of the app starts it.

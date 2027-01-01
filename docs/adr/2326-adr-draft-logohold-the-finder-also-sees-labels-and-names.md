@@ -1,4 +1,4 @@
-# ADR draft (logohold) — The finder also sees labels and names that the outline took in
+# ADR 2326 — ADR draft (logohold) — The finder also sees labels and names that the outline took in
 
 Status — draft, decided 2027-01-01 by the lead under the owner's order “Fix the false ‘looks like a logo’ hold on saved looks. Real logos must still be caught.”
 Amends [ADR 2162](2162-a-photo-is-asked-for-a-logo-when-its-folder-shares-none.md).

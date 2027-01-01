@@ -17,7 +17,7 @@
   }
  },
  "parts": {
-  "look": "748d5ceb656abed8f41d227632c547171a4264f83f55c0d338fe75b86dba67bf",
+  "look": "fa634b795b0a335cf3ed17f06777c7adebc97bffbc5b744e5568fa6ac3420347",
   "tone": "425020c8bfd5bdd1ff3bc6681188b2d973971f82cb9e9d6063a6dd7fc3e5b15e",
   "program": "0ce06449e96858b31017cdcd0b39fc44bbc394f04f33294b6ce221c8a3e011df",
   "role": "10629d430e47c81cbc5a283ba06fafe206a18efcb75f0bc69a994d04142153c3",
@@ -817,11 +817,20 @@
    }
   },
   {
+   "file": "src/lib/automation/generalImage/methodLocalLettering.ts",
+   "part": "look",
+   "row": "f65ede8eca62b0dda2de5deea5545eeab9a3a8355ca21067e882f6b7c998b396",
+   "known": {
+    "f65ede8eca62b0dda2de5deea5545eeab9a3a8355ca21067e882f6b7c998b396": "f65ede8eca62b0dda2de5deea5545eeab9a3a8355ca21067e882f6b7c998b396"
+   }
+  },
+  {
    "file": "src/lib/automation/generalImage/methodLocalLogoSigns.ts",
    "part": "look",
-   "row": "17f47e9d6d3ce65950440b03e23e3edd1a7eef65cf7b191f7427cfd7a27439ed",
+   "row": "11e180546a86b9292328a2f0dfb05ce06cc7e38531688d11b734b4222e08d1a0",
    "known": {
-    "17f47e9d6d3ce65950440b03e23e3edd1a7eef65cf7b191f7427cfd7a27439ed": "17f47e9d6d3ce65950440b03e23e3edd1a7eef65cf7b191f7427cfd7a27439ed"
+    "17f47e9d6d3ce65950440b03e23e3edd1a7eef65cf7b191f7427cfd7a27439ed": "17f47e9d6d3ce65950440b03e23e3edd1a7eef65cf7b191f7427cfd7a27439ed",
+    "11e180546a86b9292328a2f0dfb05ce06cc7e38531688d11b734b4222e08d1a0": "11e180546a86b9292328a2f0dfb05ce06cc7e38531688d11b734b4222e08d1a0"
    }
   },
   {
