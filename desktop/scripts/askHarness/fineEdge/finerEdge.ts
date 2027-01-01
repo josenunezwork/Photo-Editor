@@ -6,6 +6,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
+import type { CutThing } from '@/lib/automation/cutTool/cutOut';
+import { withRimShared } from '@/lib/automation/cutTool/cutReport';
 
 import { edgeRules, lacksRoom, thisMac, type Drawn, type EdgeHost } from './edgeHost';
 import { edgeFolder } from './edgeNetworks';
@@ -40,6 +42,10 @@ function isKept(mask: Uint8Array, { band, made }: Drawn): boolean {
 export function edgeName(host: Pick<EdgeHost, 'isHere'> = thisMac): string | null {
   return host.isHere() ? `fine edge ${createHash('sha256').update(edgeFolder()).update(readFileSync(edgeRules())).digest('hex').slice(0, 12)}` : null;
 }
+
+/** What may still speak against a cut after the networks drew its edge: what it is, and no longer how its old rim lay. `cg.cutout` looks at the new rim by itself. */
+export const doubtsLeft = ({ report, thing }: Pick<CutThing, 'report' | 'thing'>): Pick<ReturnType<typeof withRimShared>, 'say' | 'use'> =>
+  withRimShared({ ...report, rim: { bitten: 0, beyond: 0, open: 0, short: 0 }, soft: 0, ragged: 0 }, thing);
 
 /** One photo after the other. */
 let last: Promise<unknown> = Promise.resolve();
