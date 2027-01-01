@@ -10,6 +10,7 @@ import { SIGN_IN_COPY, unlessPlan } from '@/lib/automation/askWay/signIn';
 import { WriterError } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
+import { addedBy } from '@/lib/automation/provider/whatCommandsAdd';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { apiAddress } from '../../../scripts/claudeKey/claudeByKey';
@@ -27,7 +28,7 @@ import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
 import { beginRecord, bindFolder, boundTo, layOut, lockOut, openDesk, recordIn, refuseBusy, typedAs } from './askHandOver';
 import type { Counts, Hands } from './askHands';
 import { ladderOf } from './askLadder';
-import { agreed, ceilingOf, COMMAND_ADDS } from './askMoney';
+import { agreed, ceilingOf } from './askMoney';
 import { forModel, namesPlace, type Own } from './askPlain';
 import { DESK_TAKES, EXCEL, readableFiles } from './askReadable';
 import { HIDDEN } from './askRecord';
@@ -92,7 +93,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
   if (others.length) told.say(`Left out: ${others.join(', ')}. This takes photos, SVG drawings, and lists and other files of words up to ${MOST_WORDS_FILE / 1024} KB.`);
   const logos = photos.filter((path) => DESK_TAKES.beside.test(path)).length, kinds = ([[photos.length - logos, 'photo'], [logos, 'SVG drawing']] as const).filter(([many]) => many > 0), counted = kinds.map(([many, what]) => countNoun(many, what)).join(' and '), shown = kinds.map(([many, what]) => `the ${what}${many === 1 ? '' : 's'}`).join(' and ');
   const placed = texts.filter((_, n) => namesPlace(words[n]!.text)).map(({ name }) => name), notes = withNotes.length ? ` Notes inside ${listed(withNotes)}, such as the place, the date or a name, cannot be taken out and can go along.` : '';
-  await agreed(`${counted}. This goes to ${to}: your words, the names of the files${texts.length ? `, what stands in ${listed(texts.map(({ name }) => name))}` : ''}, small pictures and close-ups of ${shown} and of what is made, and what the program reads in the files and reports back. What a photo file notes of the place, the date, names and the camera is taken out before.${notes} Paths of your folders are cut out of what the program reports where they are recognized; one that is written in an unusual way can go along.${namesPlace(asked.wish) ? ' Your words name a folder of this Mac; it goes as you wrote it.' : ''}${placed.length ? ` ${listed(placed)} ${placed.length === 1 ? 'names a folder of this Mac; it goes as it is' : 'name folders of this Mac; they go as they are'} written.` : ''}${isOverCommand ? ` ${COMMAND_ADDS}` : ''} ${cost}${twice ? ` ${await twiceNotice()}` : ''}`, asked, terminal, told, !isOverCommand || signIn === 'plan').catch(leave);
+  await agreed(`${counted}. This goes to ${to}: your words, the names of the files${texts.length ? `, what stands in ${listed(texts.map(({ name }) => name))}` : ''}, small pictures and close-ups of ${shown} and of what is made, and what the program reads in the files and reports back. What a photo file notes of the place, the date, names and the camera is taken out before.${notes} Paths of your folders are cut out of what the program reports where they are recognized; one that is written in an unusual way can go along.${namesPlace(asked.wish) ? ' Your words name a folder of this Mac; it goes as you wrote it.' : ''}${placed.length ? ` ${listed(placed)} ${placed.length === 1 ? 'names a folder of this Mac; it goes as it is' : 'name folders of this Mac; they go as they are'} written.` : ''}${isOverCommand ? ` ${addedBy('claude')!}` : ''} ${cost}${twice ? ` ${await twiceNotice()}` : ''}`, asked, terminal, told, !isOverCommand || signIn === 'plan').catch(leave);
 
   const release = await lockOut(out).catch(leave), late = AbortSignal.timeout(RUN_MS), laidIn = { photos, texts: texts.map(({ path }) => path) }, began = Date.now();
   try {
