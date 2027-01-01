@@ -17,4 +17,4 @@ Another font of the same size kept the top of a text. Fonts carry their ascent d
 
 ## Consequences
 
-Photos that an older version made keep the cut shadow in their pixels until the line is run again. A thing that leaves almost no room at the side gets a short fade there.
+Photos that an older version made keep the cut shadow in their pixels until the line is run again into a new folder: into the same one, nothing is made twice. A thing that leaves almost no room at the side gets a short fade there.
