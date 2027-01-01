@@ -2,6 +2,7 @@
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import { bareGround } from './bareGround';
+import { gleamsOn } from './burntGleam';
 import { keptParts, partsBack, type RecolorOptions } from './keptParts';
 import { ofMainColor, pictureIn } from './mainColor';
 import { HALF, nearestSet, softened } from './maskPixels';
@@ -12,6 +13,7 @@ import { byteOf, colorTable, middleOf } from './byColor';
 import { checkedPicture, readColor } from './pictures';
 import type { Named } from './setting';
 import { finished, finishFor, notPrint } from './finish';
+import { settledEdge } from './settledEdge';
 import { eachWithLight, noiseOf, type ReadPixel } from './surface';
 
 type Lab = readonly [number, number, number];
@@ -65,6 +67,8 @@ const TOE = 0.12, evenly = (light: number, much: number): number => (light < TOE
 
 /** White letters are all as bright as a gleam. Lighter than the thing by less than this, in its lightness, nothing on it gleams. */
 const NO_GLEAM = 0.05;
+/** In linear light: a place hardly brighter than what lies around it is a fold or a thread, and no gleam. */
+const FAINTLY = 0.03, /** So light a thing of no clear color begins to have its gleams added as light, and wholly so from the second number on. */ ADDS = [0.6, 0.7] as const;
 /** On a white thing the side in the light is nearly as bright as a gleam, but it is wide: from PALE on, wholly from so much more, a gleam is only what is brighter than that side, or the lit side of a white candle would be milky in dark red. */
 const PALE = 0.7, WHOLLY = 0.15, /** White holds its light and shade in few steps: that side gets up to so much lighter in a dark color, or the ribs of a vase are gone; wholly so where it is LIT_BY so much lighter than the middle. */ SHOWS = 0.09, LIT_BY = 0.06;
 /** Glaze, wax and metal change by less than 0.015 from pixel to pixel, knitted and woven stuff by more than 0.025. On cloth the way from PALE on is shorter by this part. */
@@ -114,20 +118,30 @@ function recolorAlone(thing: Named, color: string, finish?: RecolorOptions['fini
     noises[n] = 2 * (noise * stepAt(x)) ** 2; grains[n] = Math.min(1, stepAt(now) / Math.max(1e-6, strengths[n]! * stepAt(x)));
   }
   const data = new Uint8ClampedArray(source.data.length), made = new Float64Array(3), { data: old } = source, weaker = Math.min(1, strong / Math.max(1e-6, Math.hypot(targetA, targetB))), label = isColored ? paleStuff(source, (r, g, b) => { const from = colorAt(r, g, b); return [values[from]!, values[from + 1]!, values[from + 2]!]; }, [mean, meanA, meanB]) : null;
-  eachWithLight(source, read, Math.max(lit, end), (pixel, numbers, from, around, spread) => {
+  // On a pale thing a gleam is added as light, for the way from its lit side to white is too short to tell how strong it is.
+  const isPale = isColored ? 0 : between(mean, ADDS), gleams = isPale > 0 ? gleamsOn(source, (r, g, b) => values[colorAt(r, g, b)]!, end) : null, adds = isPale * (gleams?.isTold ?? 0);
+  let added = 0;
+  const withGleam = (value: number): number => shownFinely(value + added);
+  eachWithLight(source, read, Math.max(lit, end), (pixel, numbers, from, seen, spread) => {
     const at = pixel * 4, own = way ? notPrint(numbers[from + 1]!) : numbers[from + 1]!, r = old[at]!, g = old[at + 1]!, b = old[at + 2]!;
     data[at + 3] = old[at + 3]!;
     const stays = label?.[pixel] ?? 0;
+    let around = seen;
+    added = 0;
+    if (gleams && seen > gleams.lit) {
+      const under = gleams.under(pixel % source.width, Math.floor(pixel / source.width));
+      if (seen > under) { const more = Math.min(1, seen) ** 3 - under ** 3; added = (more * more / (more + FAINTLY) + (gleams.cutOff?.[pixel] ?? 0)) * adds * pales; around = seen - (seen - under) * adds; }
+    }
     if (own === 0 && stays === 0) { data[at] = r; data[at + 1] = g; data[at + 2] = b; return; }
     const x = numbers[from]!, y = numbers[from + 2]!, z = numbers[from + 3]!, place = Math.min(1, Math.max(0, around)) * LIGHTS, n = Math.floor(place), base = lights[n]! + (lights[n + 1]! - lights[n]!) * (place - n);
     // Texture goes along at its strength; noise only as far as this photo has it at that light. Next to white, both give way.
-    const rough = (x - around) * strengths[n]! * (spread > 0 ? 1 - (1 - grains[n]!) * Math.min(1, noises[n]! / spread) : 1), room = Math.max(1e-6, 1 - base), light = Math.max(0, base + (rough > 0 ? rough * room / (room + rough) : rough));
+    const rough = (x - seen) * strengths[n]! * (spread > 0 ? 1 - (1 - grains[n]!) * Math.min(1, noises[n]! / spread) : 1), room = Math.max(1e-6, 1 - base), light = Math.max(0, base + (rough > 0 ? rough * room / (room + rough) : rough));
     // Its lit side is as strong in the new color as it was in the old one: clay stays clay there, and only a real gleam is white. A gray thing cannot tell, so its light pales the color.
     const gleam = gleamOf(around) * pales, chroma = around > meanL && meanL < 1 ? (isColored ? 1 - Math.max(0, 1 - (y * meanA + z * meanB) / strong / strong) * Math.min(1, Math.max(0, x - meanL) / LIT) * pales : 1 - gleam ** 2 * 0.8) * Math.min(1, light / Math.max(1e-6, base)) : targetL > 0 ? light / targetL : 0;
     const full = Math.min(1.25, Math.max(0.25, chroma));
     // A little of a light of another color stays. The thing's own color is taken out along its hue, for in shade there is less of it, and the rest would be the opposite one.
     const along = isColored ? (y * meanA + z * meanB) / strong ** 2 : 1;
-    oklabToRgb(light, targetA * full + (y - meanA * along) * 0.25, targetB * full + (z - meanB * along) * 0.25, shownFinely, made);
+    oklabToRgb(light, targetA * full + (y - meanA * along) * 0.25, targetB * full + (z - meanB * along) * 0.25, added > 0 ? withGleam : shownFinely, made);
     // Between two steps of 256 a photo has both, mixed: rounded all one way, a soft light would show its steps.
     const mixed = noise > DRAWN ? ((Math.imul(pixel ^ (pixel >>> 13), 0x9e3779b1) ^ (pixel * 0x85ebca6b)) >>> 8) / 16_777_216 - 0.5 : 0;
     data[at] = r + (made[0]! - r) * own + mixed; data[at + 1] = g + (made[1]! - g) * own + mixed; data[at + 2] = b + (made[2]! - b) * own + mixed;
@@ -198,7 +212,7 @@ function underOf({ data, height, width }: Named): (x: number, y: number) => numb
   return (x, y) => (stands[x + pad] ?? 0) * Math.min(1, Math.max(0, (y / height - UNDER[0]) / (UNDER[1] - UNDER[0])));
 }
 /** A clay mug throws a reddish light on the table around it. Once the mug is green, that light, and its mirror image on a table, are as much green as they were red; their brightness, and so the shadow, stays. */
-function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fresh: Named, left: number, top: number): void {
+function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fresh: Named, left: number, top: number, bareAt: (x: number, y: number) => number): void {
   // A mirror image on a table is as tall as its thing: so far down the way counts less.
   const reach = Math.max(4, Math.round(Math.min(own.width, own.height) * SHINES)), down = Math.min(1, reach / (own.height * MIRRORED)), room = Math.ceil(reach * 1.5), x0 = Math.max(0, left - room), y0 = Math.max(0, top - room), wide = Math.min(width, left + own.width + room) - x0, high = Math.min(height, top + own.height + Math.ceil(room / down)) - y0;
   if (wide <= 0 || high <= 0) return;
@@ -228,7 +242,7 @@ function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fr
     if (far[p]! === 0 || far[p]! >= reach || isIts(p) === 0 || isOther[p]) continue;
     const lab = slotOf(data[i]!, data[i + 1]!, data[i + 2]!), l = labs[lab]!, a = labs[lab + 1]!, b = labs[lab + 2]!, byRed = a - groundA * l, byYellow = b - groundB * l, much = (byRed * toA + byYellow * toB) / long, aside = Math.max(0, Math.abs(byRed * toB - byYellow * toA) / long - rough * 2);
     if (much <= 0 || aside >= much * ASIDE * 2) continue;
-    const below = under(x + x0 - left, y + y0 - top) * Math.min(1, Math.max(0, (MIRROR_MOST - much / long) / 0.15)), rim = Math.max(0, 1 - far[p]! / rimOf), most = FAINT * (1 + rim * 4), takes = isIts(p) * much * Math.min(1, 2 - aside / (much * ASIDE)) * Math.min(1, Math.max(0, 2 - much / most)) * (below + (1 - below) * (TAKEN + (1 - TAKEN) * rim)) * Math.min(1, (1 - far[p]! / reach) / 0.6) * (below + (1 - below) * isThrown(p) * Math.max(isGround(p), rim > 0 ? Math.min(1, (much / long - LEFT_OVER) / 0.15) : 0));
+    const below = under(x + x0 - left, y + y0 - top) * Math.min(1, Math.max(0, (MIRROR_MOST - much / long) / 0.15)), rim = Math.max(0, 1 - far[p]! / rimOf), most = FAINT * (1 + rim * 4), takes = bareAt(x + x0 - left, y + y0 - top) * isIts(p) * much * Math.min(1, 2 - aside / (much * ASIDE)) * Math.min(1, Math.max(0, 2 - much / most)) * (below + (1 - below) * (TAKEN + (1 - TAKEN) * rim)) * Math.min(1, (1 - far[p]! / reach) / 0.6) * (below + (1 - below) * isThrown(p) * Math.max(isGround(p), rim > 0 ? Math.min(1, (much / long - LEFT_OVER) / 0.15) : 0));
     if (takes > 0.001) { const [red, green, blue] = oklabToRgb(l, a + byA / long * takes, b + byB / long * takes, byteShown); data[i] = red; data[i + 1] = green; data[i + 2] = blue; }
   }
 }
@@ -255,8 +269,9 @@ function coverBy(base: Named, own: Named, x: number, y: number, left: number, to
 }
 
 /** `thing` can be what is left of the `whole` one without its print. */
-function recolorOnPhoto(photo: Named, thing: Named, color: string, whole?: Named, finish?: RecolorOptions['finish']): Named {
-  const base = checkedPicture(photo), own = checkedPicture(thing);
+function recolorOnPhoto(photo: Named, given: Named, color: string, whole?: Named, finish?: RecolorOptions['finish'], isAround = true): Named {
+  // What partOf gave is soft by its color already.
+  const base = checkedPicture(photo), { isSettled, thing } = whole ? settledEdge(base, checkedPicture(given) as Named) : { isSettled: null, thing: given }, own = checkedPicture(thing);
   const fresh = recolorAlone(thing, color, finish);
   const out = base.data.slice(), back = new Float64Array(3);
   const offsetX = own.left - base.left, offsetY = own.top - base.top;
@@ -270,12 +285,16 @@ function recolorOnPhoto(photo: Named, thing: Named, color: string, whole?: Named
       const from = (y * own.width + x) * 4, to = (py * base.width + px) * 4, seen = base.data[to + 3]!;
       if (own.data[from + 3] === 0 || seen === 0) continue;
       // Of a pixel that is itself half clear, the color is all the thing's: only the share of what is there counts.
-      const wide = Math.min(1, own.data[from + 3]! / seen), isInside = own.data[from] === base.data[to] && own.data[from + 1] === base.data[to + 1] && own.data[from + 2] === base.data[to + 2], cover = isInside ? wide : coverBy(base, own, x, y, offsetX, offsetY, wide, back);
-      for (let c = 0; c < 3; c += 1) out[to + c] = base.data[to + c]! + cover * (fresh.data[from + c]! - own.data[from + c]!) + (isInside ? 0 : back[c]!);
+      const wide = Math.min(1, own.data[from + 3]! / seen), isInside = own.data[from] === base.data[to] && own.data[from + 1] === base.data[to + 1] && own.data[from + 2] === base.data[to + 2], isKnown = isInside || isSettled?.[y * own.width + x] === 1, cover = isKnown ? wide : coverBy(base, own, x, y, offsetX, offsetY, wide, back);
+      for (let c = 0; c < 3; c += 1) out[to + c] = base.data[to + c]! + cover * (fresh.data[from + c]! - own.data[from + c]!) + (isKnown ? 0 : back[c]!);
     }
   }
   const made = { width: base.width, height: base.height, left: base.left, top: base.top, data: out };
-  if (whole) shineAgain(made, own, whole, fresh, offsetX, offsetY);
+  if (whole && isAround) shineAgain(made, checkedPicture(given) as Named, whole, fresh, offsetX, offsetY, (x, y) => {
+    // A settled pixel has its share of the new color already: the white sole of a red shoe is no ground that the red shines on.
+    const p = y * own.width + x;
+    return x >= 0 && y >= 0 && x < own.width && y < own.height && isSettled?.[p] ? 1 - own.data[p * 4 + 3]! / 255 : 1;
+  });
   return { ...made, ...carried(photo) };
 }
 
@@ -293,3 +312,6 @@ export function recolor(first: Named, given: Named | { readonly cut: () => Named
   if (typeof third === 'string') { const thing = checkedPicture(second as Named), isColor = isPart(second as Named), { parts, rest } = keptParts(fourth ?? {}, thing, isColor); return partsBack(recolorOnPhoto(first, rest === thing ? second as Named : rest, third, isColor ? undefined : thing, fourth?.finish), first, parts); }
   throw new Error("recolor takes (thing, '#rrggbb') or (photo, thing, '#rrggbb'), and then {keep: [what stays]}.");
 }
+
+/** The thing in that color and the photo around it as it was: the colored light on the ground is not even looked for, which takes longer than all the rest. */
+export const recolorInside = (photo: Named, thing: Named, color: string): Named => recolorOnPhoto(photo, thing, color, checkedPicture(thing) as Named, undefined, false);

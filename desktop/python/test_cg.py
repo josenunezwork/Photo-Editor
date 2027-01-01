@@ -5,12 +5,47 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 from PIL import Image
 from psd_tools import PSDImage
 
 import cg
+from cg import coloring
+from cg.coloring import _burnt
+
+
+class Burnt(unittest.TestCase):
+    def test_white_that_had_run_out_over_a_side_is_told_when_it_gets_dark_and_a_gleam_a_logo_or_a_white_print_is_not(self):
+        light = np.tile(np.linspace(150, 330, 100).clip(0, 255), (100, 1))
+        ball, navy, whole = (np.dstack([plane] * 3 + [np.full((100, 100), 255)]).astype(np.uint8) for plane in (light, light / 4, np.full((100, 100), 255)))
+        mask = np.ones((100, 100), np.float32)
+        self.assertIn('burnt out to white', _burnt(ball, navy, mask))
+        self.assertEqual(_burnt(ball, ball, mask), '')
+        self.assertEqual(_burnt(whole, navy, mask), '')
+        gleam = np.minimum(ball, 220)
+        gleam[40:60, 40:60] = 255
+        self.assertEqual(_burnt(gleam, navy, mask), '')
+
+
+class OnlyTheThing(unittest.TestCase):
+    def test_the_app_gets_the_thing_with_some_ground_and_not_the_whole_photo(self):
+        img, mask = np.full((900, 1200, 4), 255, np.uint8), np.zeros((900, 1200), np.float32)
+        img[..., :3], mask[400:460, 500:600] = np.random.default_rng(2).integers(60, 200, (900, 1200, 1)), 1
+        sent = []
+
+        def app(name, how, pictures):
+            sent.append(pictures[0].shape)
+            part = pictures[0].copy()
+            part[..., :3] //= 2
+            return {}, (part.tobytes(),)
+        with mock.patch.object(coloring, 'asked', app):
+            out = cg.recolor(img, mask, '#1b2a4f')
+        self.assertLess(sent[0][0] * sent[0][1], 200 * 200 + 1)
+        np.testing.assert_array_equal(out[420, 520, :3], img[420, 520, :3] // 2)
+        np.testing.assert_array_equal(out[:300], img[:300])
+        np.testing.assert_array_equal(out[:, 700:], img[:, 700:])
 
 
 class Files(unittest.TestCase):
