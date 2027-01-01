@@ -98,6 +98,21 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
     expect(said.at(-1)).toMatch(/cg\.finish\(result, note\) is still to come[\s\S]*In memory: img: array \(180, 240, 4\) uint8/u);
   });
 
+  it('lays what was finished before a stop into a folder of its own, beside the last whole result, until there is a new one', async () => {
+    const one = fresh(), { here, rows, said } = one, out = join(here, 'out/mug'), EACH = "img = cg.open('mug.jpg')\nmade = cg.each({'a.png': img[:99], 'b.png': img}, lambda one: one.img)", names = (): readonly string[] => readdirSync(out, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.png') && !name.startsWith('.ask')).sort();
+    const run = async (program: string): Promise<Counts> => { writeFileSync(join(here, 'program.py'), program); return typed(one, RUN); };
+    await run(`${EACH}\ncg.finish(made[:1], 'One.')`);
+    const good = printOf(join(out, 'a.png'));
+    for (let n = 0; n < 2; n += 1) {
+      expect(await run(`${EACH}\n${'#'.repeat(n)}\nmissing`)).toEqual({ good: 0, check: 0, left: 1 });
+      expect([names(), printOf(join(out, 'a.png')) === good]).toEqual([['a.png', 'not-checked/a.png', 'not-checked/b.png'], true]);
+    }
+    expect(said.at(-1)).toMatch(/^Stopped in the program:\n[\s\S]*NameError[\s\S]*not-checked/u);
+    expect(rows.at(-1)).toMatchObject({ end: 'stopped', files: [], unchecked: ['not-checked/a.png', 'not-checked/b.png'] });
+    await run(`${EACH}\ncg.finish(made, 'Both.')`);
+    expect(names()).toEqual(['a.png', 'b.png']);
+  });
+
   it('shows the photos first, with a ruler and what code measured, and later a place of a result', async () => {
     const one = fresh(), { here, said } = one;
     writeFileSync(join(here, 'photos/prices.csv'), 'mug,12');
@@ -217,6 +232,13 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 
     expect(await refused(askPython({ ...WISH, given: 'photos/jar.jpg' }, hands))).toMatch(/is for .*mug\.jpg\. Name a new folder/u);
     mkdirSync(join(here, 'mine')); writeFileSync(join(here, 'mine/a.txt'), '');
     expect(await refused(askPython({ ...WISH, out: 'mine' }, hands))).toMatch(/did not make/u);
+  });
+
+  it('lays what was finished before its program stopped for good into a folder of its own, and calls it no result', async () => {
+    const { hands, here, rows, said } = fresh({ askerFor: () => writes("made = cg.each({'a.png': cg.open('mug.jpg')}, lambda one: one.img)\nmissing") });
+    expect(await askPython(WISH, hands)).toEqual({ good: 0, check: 0, left: 1 });
+    expect([readdirSync(join(here, 'out')).sort(), readdirSync(join(here, 'out/not-checked')), rows.at(-1)]).toMatchObject([['.ask', 'not-checked'], ['a.png'], { end: 'refused', files: [], unchecked: ['not-checked/a.png'] }]);
+    expect(said.some((line) => /nobody has checked/u.test(line))).toBe(true);
   });
 
   it('goes on with the usual model where the strongest gives no answer, asks that one no more, and says so', async () => {

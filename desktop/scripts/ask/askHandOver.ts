@@ -9,6 +9,8 @@ import { basename, join } from 'node:path';
 import { freeName, oneLine } from '@/lib/automation/programBox/fileNames';
 
 import { batchLock, heldClaims, stillHeld } from '../../../scripts/catalogue/batchJournal';
+import { saidChanged } from '../pydesk/forPerson';
+import type { Unchecked } from '../pydesk/pyDesk';
 import { HIDDEN, printOf } from './askRecord';
 import { Sentence } from './askWords';
 
@@ -100,3 +102,15 @@ export function layOut(out: string, wanted: readonly ToLay[], laid: readonly Lai
     }
   });
 }
+
+/** What a program had finished before it stopped lies here, so that nobody takes it for a result. */
+const NOT_CHECKED = 'not-checked';
+export const isChecked = ({ name }: Laid): boolean => !name.startsWith(`${NOT_CHECKED}/`);
+/** Beside the last whole result, in the place of what an earlier stop left. The next result takes the place of both. */
+export function layUnchecked(out: string, { files, folder }: Pick<Unchecked, 'files' | 'folder'>, laid: readonly Laid[]): readonly Laid[] {
+  return [...laid.filter(isChecked), ...layOut(out, files.map((name) => ({ name: join(NOT_CHECKED, name), path: join(folder, name) })), laid.filter((one) => !isChecked(one)))];
+}
+export const saidUnchecked = (out: string, laid: readonly Laid[], { changed, files, note, stayed }: Unchecked): string => [
+  `Not a result: ${files.length} ${files.length === 1 ? 'file' : 'files'} in ${join(out, NOT_CHECKED)}: ${laid.filter((one) => !isChecked(one)).map(({ name }) => basename(name)).join(', ')}`,
+  note, ...(changed.length ? [saidChanged(changed)] : []), ...(stayed.length ? [`Not among them: ${stayed.join('; ')}`] : []),
+].join('\n');

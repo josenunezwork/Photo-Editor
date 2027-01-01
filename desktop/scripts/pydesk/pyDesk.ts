@@ -3,13 +3,13 @@
  * its record: `given` (the photos), `cells` (each one and what it returned), `views`, `store` (what costly calls gave), `result`, `record.json`,
  * and `work`, the only place where the Python may write. A process that is gone comes back by running the earlier cells again, out of the store.
  */
-import { mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { AGAIN, CELL_MB, CELL_MS, TOOL_MS } from './deskLimits';
 import { callDigest, deskStore, pictureDigest } from './deskStore';
 import { ToldFailure, type DeskAnswer, type DeskPicture, type DeskTools, type NamedCall, type Place } from './deskToolsPort';
-import { stayedFor, takeHanded } from './forPerson';
+import { stayedFor, takeHanded, takeSaved } from './forPerson';
 import { isRecord } from './frames';
 import { handIn } from './handIn';
 import { startKernel, type CellEnd, type CellLimits, type EndFault, type Kernel, type KernelAnswer, type KernelCall, type OwnFault, type StageLeft, type Stopped } from './kernelProcess';
@@ -70,6 +70,8 @@ export interface PyDeskAsk {
   /** Ends whatever the desk is at, and its process with it. `close` does the same. */
   readonly signal?: AbortSignal;
 }
+/** What a program had finished when it stopped. Nobody measured it or looked at it, so it is never a result. `files`: with their folder. */
+export interface Unchecked { readonly folder: string; readonly files: readonly string[]; readonly note: string; readonly stayed: readonly string[]; readonly changed: readonly string[] }
 /** One of the cells that what lies in memory is made of. */
 export interface LiveCell { readonly cell: number; readonly code: string; readonly ok: boolean; readonly limits: CellLimits; readonly result: CellResult }
 export interface PyDesk {
@@ -77,6 +79,8 @@ export interface PyDesk {
   /** In order. A stopped cell left nothing and is none of them. */
   readonly live: () => readonly LiveCell[];
   readonly run: (code: string, limits?: Partial<CellLimits>, backTo?: number) => Promise<CellResult>;
+  /** After a cell that stopped: what cg.each and cg.same had finished until then, taken into `folder` like a result. Null where there is nothing, or it went with the process. */
+  readonly rest: (folder: string) => Promise<Unchecked | null>;
   readonly addFinding: (cell: number, text: string) => Promise<void>;
   readonly addSpent: (usd: number) => Promise<void>;
   readonly close: () => Promise<void>;
@@ -226,6 +230,22 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
       if (isBusy) throw new Error('The desk runs one cell at a time.');
       isBusy = true;
       try { return await runCell(code, { ...limits, ...given }, backTo); } catch (error) { throw inWords(error); } finally { isBusy = false; }
+    },
+    rest: async (folder) => {
+      if (isClosed || isBusy || !kernel || kernel.isOver()) return null;
+      isBusy = true;
+      try {
+        const made = await kernel.rest();
+        until.throwIfAborted();
+        if (!made?.files.length) return null;
+        await rm(folder, { recursive: true, force: true });
+        const { changed, stayed, taken } = await takeSaved(made.files.filter((name) => PLAIN_NAME.test(name)).map((name) => [at('work', name), name]), folder, until);
+        return taken.length ? { folder, files: taken, note: made.note, stayed, changed } : null;
+      } catch {
+        // Why the program stopped is worth more than this, and a full disk must not take its place.
+        until.throwIfAborted();
+        return null;
+      } finally { isBusy = false; }
     },
     addFinding: async (cell, text) => { record.findings = [...record.findings, { cell, text }]; await save(); },
     addSpent: async (usd) => { record.spent.usd += usd; await save(); },

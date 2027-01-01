@@ -10,11 +10,13 @@ from PIL import Image
 from . import link, selfcheck
 from .layered import Layered
 from .pictures import ENDINGS, PHOTOS, names_here, open, picture, save
-from .sets import Photo, files_of, hidden, left_now, marks_now, once_each, standing
+from .sets import Photo, files_of, given_so_far, hidden, left_now, marks_now, once_each, standing
 from .told import WrongCall, told
 
 MOST_COMPARED, AT_ONCE, ROOM, LETTERS = 60, 8, 2400, (180, 90, 45, 0)
 """So many results are held in memory against the steps of the program, and so many are saved side by side: a large set has no room in memory. And the letters that one list of the note has room for, and those that a reason has, the most first."""
+
+UNCHECKED = 'The program stopped before its end. This is what it had finished until then, and nobody has checked it: what was still to be done to it is missing.'
 
 
 def _text(value, name, most=2000):
@@ -179,3 +181,19 @@ def finish(result, note=''):
     is_held = any(isinstance(step, selfcheck.Step) for _, step in desk.steps)
     desk.said['finished'], desk.said['steps_end'] = {'files': files, 'note': note}, selfcheck.end(results[:MOST_COMPARED] if is_held else [], open)
     raise link.Ended
+
+
+def so_far():
+    """For a program that stopped before cg.finish: {files, note} of what its sets had finished until then, or None. What else it saved may be half done, so nobody hears of it."""
+    desk, (gave, beside) = link.here(), given_so_far()
+    some = [one for one in gave if not isinstance(one, str) or os.path.isfile(one) or hidden.get(one, (None, None))[1]]
+    if not some:
+        return None
+    try:
+        finish(some, UNCHECKED)
+    except link.Ended:
+        said = desk.said.pop('finished')
+    desk.said.pop('steps_end', None)
+    # cg.finish takes every layered file along, and one of a later step may be half done.
+    files = [one for one in said['files'] if one in some or one in beside or not one.lower().endswith(('.psd', '.psb'))]
+    return {**said, 'files': files + sorted(one for one in beside if one not in files and os.path.isfile(one))}

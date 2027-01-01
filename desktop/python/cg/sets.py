@@ -179,12 +179,13 @@ def listed(some):
 class Account:
     """What one call made, what it left out, what is to be looked at in the rest or is surely wrong there, and what the person hears of it. It lies among the steps
     of the desk (selfcheck.py), so that it is forgotten together with its cell. A program that is written in one go sees no line that is printed here.
-    `marks`: {name: why} of what is to be looked at; `of`: {file: the photo it was made of}."""
+    `marks`: {name: why} of what is to be looked at; `of`: {file: the photo it was made of}; `gave`: the results themselves, each a photo or the name of a file, where they are finished as they are; `beside`: what else was saved for them."""
 
-    def __init__(self, tool, made, looks, says=(), faults=(), marks=None, of=None):
+    def __init__(self, tool, made, looks, says=(), faults=(), marks=None, of=None, gave=(), beside=()):
         self.tool, self.line, self.made, self.left, self.looks, self.says, self.faults = tool, selfcheck._line(), [_called(one) for one in made], list(getattr(made, 'left', ())), looks, says, faults
         begins = [(name, f'look at {name}: ') for name in self.made] if marks is None else []
         self.marks, self.of = {name: look[len(begin):] for look in looks for name, begin in begins if look.startswith(begin)} if marks is None else marks, of or {}
+        self.gave, self.beside = {_called(one): one for one in gave}, beside
 
     def went(self, results):
         # What was left out is in the note of cg.finish.
@@ -211,9 +212,9 @@ def _called(one):
     return one if isinstance(one, str) else getattr(one, 'label', None) or one.name
 
 
-def keep_account(tool, made, looks, says=(), faults=(), marks=None, of=None):
+def keep_account(tool, made, looks, says=(), faults=(), marks=None, of=None, gave=(), beside=()):
     if link.desk is not None:
-        link.desk.steps.append((link.desk.cell, Account(tool, made, looks, says, faults, marks, of)))
+        link.desk.steps.append((link.desk.cell, Account(tool, made, looks, says, faults, marks, of, gave, beside)))
 
 
 def keep_marks(marks):
@@ -243,6 +244,18 @@ def standing():
         return []
     last = {name: step for _, step in link.desk.steps if isinstance(step, Account) for name in (*step.made, *(one.name for one in step.left))}
     return list(dict.fromkeys(last.values()))
+
+
+def given_so_far():
+    """What the sets of this program have given and no later one has gone on from, and the files that were saved for them beside it."""
+    gave, beside = {}, set()
+    for _, step in link.desk.steps if link.desk else ():
+        if isinstance(step, Account) and (step.gave or step.left):
+            for name in (*step.made, *(one.name for one in step.left)):
+                gave.pop(name, None)
+            gave.update(step.gave)
+            beside.update(step.beside)
+    return list(gave.values()), beside
 
 
 def left_now():

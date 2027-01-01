@@ -3,7 +3,7 @@
  * its layers; a table or a text from its letters. So no second file behind a picture, no profile or note made to harm the program that opens it, and no cell that a spreadsheet would run.
  */
 import { readFile, rm, stat } from 'node:fs/promises';
-import { extname } from 'node:path';
+import { extname, join } from 'node:path';
 
 import { writeLayeredAnew } from './anewLayered';
 import { NotForPerson, writeBytes, writePictureAnew } from './anewPicture';
@@ -76,4 +76,19 @@ export async function takeForPerson(from: string, to: string, signal?: AbortSign
     const { size: is } = await stat(to);
     return { changed: is > was * GREW && is - was > 50_000 ? [...changed, `it grew from ${inKb(was)} to ${inKb(is)} KB`] : changed };
   } catch (error) { await rm(to, { force: true }); if (error instanceof NotForPerson) return { why: error.message }; throw error; }
+}
+
+interface Saved { readonly taken: readonly string[]; readonly stayed: readonly string[]; readonly changed: readonly string[] }
+/** Writes what a program saved anew where the person gets it from: each file by where it lies and the name that it is to have. What may not go to a person, or cannot be written anew, stays where it is and takes no other with it. */
+export async function takeSaved(files: readonly (readonly [from: string, name: string])[], to: string, signal?: AbortSignal): Promise<Saved> {
+  const taken: string[] = [], stayed: string[] = [], changed: string[] = [], waiting = files.entries(), all: Awaited<ReturnType<typeof takeForPerson>>[] = [];
+  // Three side by side: the packing of each works beside the others, and more of them would fill the memory. Layered files wait for each other (anewLayered.ts).
+  await Promise.all([1, 2, 3].map(async () => { for (const [n, [from, name]] of waiting) all[n] = await takeForPerson(from, join(to, name), signal); }));
+  for (const [n, [, name]] of files.entries()) {
+    const one = all[n]!;
+    if ('why' in one) { stayed.push(stayedFor(name, one.why)); continue; }
+    taken.push(name);
+    if (one.changed.length) changed.push(stayedFor(name, one.changed.join(', ')));
+  }
+  return { taken, stayed, changed };
 }

@@ -225,7 +225,7 @@ def same(photos, ground=None, size=None, fills=None, foot=None, light=None, shad
     """cg.same(photos, ground="#f4f1ec", size=(1200, 1200), fills=0.7, foot=0.86, light=None, shadow=None) -> the photos in one look, a list like that of cg.photos. Only what you name gets the same; True takes what is usual among them; with nothing named they get one ground, one size and one foot line. What cannot be done rightly is not made and stands in .left, with .name and .why.
 
     fills: how much of the picture each thing takes, along the side that it fills most. foot: the share of the height at which all stand.
-    Their shadows all fall to one side, the one that most photos show; a doubt names a thing that is lit from the other.
+    On a new ground their shadows all fall to one side, the one that most photos show; a doubt names a thing that is lit from the other. Without ground each keeps its own ground and its own shadow.
     light=True makes dark photos as light as the others and takes the tint of a lamp off. shadow: 0 none to 1 dark; left out, as it is usual among them.
     What cannot be done rightly is not made: made.left has it with .name and .why, and one.doubt says what to look at in one that was made.
     cg.finish(made, note) hands them over under their own names and tells the person what was left out."""
@@ -275,5 +275,5 @@ def same(photos, ground=None, size=None, fills=None, foot=None, light=None, shad
     for one in (*(f'{one.name} is left as it was: {one.why}' for one in made.left), *looks):
         print(f'cg.same: {one}.')
     made.left = [*getattr(photos, 'left', ()), *some.left, *made.left]
-    keep_account('same', made, looks)
+    keep_account('same', made, looks, gave=made)
     return made

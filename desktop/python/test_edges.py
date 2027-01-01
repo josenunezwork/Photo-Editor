@@ -106,6 +106,13 @@ class Edges(unittest.TestCase):
             wide = (cut.box[2] - cut.box[0]) * scale
             np.testing.assert_allclose((xs.min(), ys.min(), xs.max() + 1 - xs.min()), (100, 90, wide), atol=1.5)
 
+    def test_a_place_beside_the_ground_is_told_by_the_numbers_that_were_given(self):
+        for how in ({'circle': (900, 40)}, {'at': (900, 40)}):
+            (name, _), = how.items()
+            with self.assertRaisesRegex(cg.WrongCall, rf'{name}=\(900, 40\)') as told:
+                cg.lay(cg.cutout(mixed(disc()), mask=disc()), flat(GREEN), **how)
+            self.assertNotIn(' at=(' if name == 'circle' else 'circle=(', str(told.exception).split('\n')[0])
+
     def test_it_may_reach_over_the_ground_and_the_ground_may_be_clear(self):
         mask = disc()
         cut = cg.cutout(mixed(mask), mask=mask)

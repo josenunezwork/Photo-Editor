@@ -1,5 +1,6 @@
 """The same work for every photo of a folder, each by itself: one that stops is left out with the reason, and costs the others nothing."""
 import os
+import re
 import signal
 import threading
 import time
@@ -28,6 +29,14 @@ KEPT_BACK, SHARE = 0.15, 0.5
 
 OF_ONE_PHOTO = ('.png', '.jpg', '.jpeg', '.webp', '.avif', '.heic', '.tif', '.tiff', '.gif', '.bmp', '.svg', '.psd', '.psb')
 """A picture or a layered file is of one photo. A list, a text or settings may be written by all of them."""
+TEXTS, MOST_TEXT = ('.csv', '.tsv', '.txt', '.json', '.md'), 4_000_000
+"""Texts that go to the person. And so many bytes of one are read after each photo."""
+SCRATCH = re.compile(r'^[._~]|(?:^|[^a-z])(?:tmp|temp|scratch|debug)(?:[^a-z]|$)|^views?[^a-z]*\.[a-z]+$', re.I)
+"""Its name says that it is not for the person, as savedFiles.ts has it."""
+
+
+def _is_scratch(path):
+    return any(SCRATCH.search(part) for part in path.split(os.sep))
 
 
 class OutOfTime(BaseException):
@@ -174,6 +183,36 @@ def _written_over(since, gave):
     return {gave[path.casefold()]: path for path in sorted(since) if _is_of_one(path) and path.casefold() in gave}
 
 
+class Texts:
+    """The texts that the photos share. One that each photo writes anew holds only the last of them, and no error says so."""
+
+    def __init__(self):
+        self._held, self.last = {}, {}
+
+    def seen(self, since, label):
+        """After the work on a photo, with the files that it wrote."""
+        for path in since:
+            if not path.lower().endswith(TEXTS) or _is_scratch(path) or not os.path.isfile(path) or os.path.getsize(path) > MOST_TEXT:
+                continue
+            with open(path, 'rb') as file:
+                now = file.read()
+            was, self._held[path] = self._held.get(path), now
+            if path in self.last or was is not None and self._is_lost(was, now):
+                self.last[path] = label
+
+    @staticmethod
+    def _is_lost(was, now):
+        """Whether what other photos wrote is gone. A list that is written whole each time may count its rows anew, so where it grew a number that is gone says nothing."""
+        if now.startswith(was):
+            return False
+        was, now = (re.findall(r'\w+', one.decode('utf-8', 'replace')) for one in (was, now))
+        gone = set(was) - set(now)
+        return any(not one.isdigit() for one in gone) or bool(gone) and len(now) <= len(was)
+
+    def said(self):
+        return [f'{path} holds only what was written for {label}, the last photo: each photo wrote it anew' for path, label in self.last.items() if os.path.isfile(path)]
+
+
 def _results(one, made, since):
     """What the work gave, as it is handed over: pictures under the name of their photo, and files by their own, if this photo wrote them in this step."""
     some = list(made) if isinstance(made, (list, tuple)) else [made]
@@ -207,7 +246,7 @@ def each(photos, work):
     if not callable(work):
         raise WrongCall(f'work must be a function of one photo, as def work(one): return one.cut, not {work!r}.')
     some, desk = set_of(photos), link.desk
-    turns, done, gave, clashes = Turns(len(some)), {}, {}, {}
+    turns, texts, done, gave, clashes = Turns(len(some)), Texts(), {}, {}, {}
     for n in turns:
         one, left = some[n], _seconds_left()
         if left is not None and left <= 0:
@@ -240,6 +279,7 @@ def each(photos, work):
             done[n] = results, once_each(one.doubt, marks_now().get(one.label), *(why for tool, why in selfcheck.heard if tool == 'cutout'))
             gave.update({result.casefold(): n for result in results if isinstance(result, str)})
             _saved[one.label] = _saved.get(one.label, set()) | since
+        texts.seen(since, one.label)
         for lost, path in over.items():
             if done.pop(lost, None):
                 turns.left.append(Named(some[lost].label, f'{one.label} was saved under the same name, {path}, and took its place', some[lost]._path))
@@ -272,7 +312,9 @@ def each(photos, work):
     faults = [f'{path} was saved for {", ".join(dict.fromkeys(names))}, one after the other, so only the last is there. Put the name of the photo into the name of its file, as f"card-{{one.name}}"' for path, names in clashes.items()]
     for one in faults:
         print(f'cg.each: {one}.')
-    account = Several(names)
+    account, rewritten = Several(names), texts.said()
     account.left = made.left
-    keep_account('each', account, [f'look at {name}: {why}' for name, why in looks.items()], faults=faults, marks=looks, of=of)
+    for said in rewritten:
+        print(f'cg.each: {said}. For all of them open it with "a", or write it once behind cg.each.')
+    keep_account('each', account, [*(f'look at {name}: {why}' for name, why in looks.items()), *rewritten], [f'{said}.' for said in rewritten], faults=faults, marks=looks, of=of, gave=made, beside={path for name in names for path in _saved.get(name, ()) if not _is_scratch(path)})
     return made

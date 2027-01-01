@@ -191,6 +191,16 @@ def told_error(error, name):
     return '\n'.join([*where, ''.join(traceback.format_exception_only(error)).strip()]) or name
 
 
+def rest_of(desk):
+    """What a program that stopped had finished. It must never take the place of why it stopped, so nothing that goes wrong here is told."""
+    from cg import talk
+    desk.said, sys.stdout = {}, io.StringIO()
+    try:
+        return talk.so_far() or {}
+    except BaseException:
+        return {}
+
+
 def end_with(parent):
     """A cell that never ends does not outlive the app."""
     while os.getppid() == parent:
@@ -235,6 +245,9 @@ def main():
         if message['is'] == 'back':
             desk.forget(message['cell'])
             pipe.tell({'is': 'back', 'ok': marks.go_back(message['cell'])})
+            continue
+        if message['is'] == 'rest':
+            pipe.tell({'is': 'rest', **rest_of(desk)})
             continue
         is_stage = message.get('stage') is True
         if is_stage and message.get('once') is not True:

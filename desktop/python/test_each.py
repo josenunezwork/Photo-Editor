@@ -1,6 +1,7 @@
 """The same work for each photo of a folder: what one that stops costs the others. Run: desktop/python/test.sh"""
 import contextlib
 import io
+import json
 import os
 import tempfile
 import time
@@ -11,7 +12,7 @@ from unittest import mock
 import numpy as np
 
 import cg
-from cg import link, sets
+from cg import link, sets, talk
 
 PLAIN = {f'{name}.png': np.full((20, 30, 4), (value, value, value, 255), np.uint8) for name, value in (('a', 40), ('b', 90), ('c', 140), ('d', 200))}
 
@@ -130,6 +131,53 @@ class Each(unittest.TestCase):
         made = cg.each(PLAIN, work)
         self.assertEqual([[one.name for one in made.left], [step for _, step in self.desk.steps if step.faults]], [['d.png'], []])
         self.assertEqual(sorted(self.handed_over(made)['files']), ['card-a.png', 'card-b.png', 'card-c.png', 'list.csv'])
+
+    def test_a_text_that_each_photo_writes_anew_is_told_and_one_that_grows_is_not(self):
+        rows = []
+        def write(name, text, how='w'):
+            with open(name, how) as file:
+                file.write(text)
+        def work(one):
+            rows.append(f'{one.name},{len(one.name) + len(rows)}')
+            write('last.csv', f'name,price\n{rows[-1]}\n')
+            write('price.txt', f'{len(rows) * 7}')
+            write('added.csv', f'{rows[-1]}\n', 'a')
+            write('whole.csv', '\n'.join([*rows, f'{len(rows)} photos']))
+            write('whole.json', json.dumps({'photos': rows}))
+            write('how.json', '{"ground": "#ffffff"}')
+            write('tmp.txt', one.name)
+            assert one.name != 'd.png', 'the sole is cut'
+            return one.img
+        made = cg.each(PLAIN, work)
+        self.assertEqual([one.name for one in made.left], ['d.png'])
+        self.assertEqual([step for _, step in self.desk.steps if step.faults], [])
+        note = self.handed_over(made)['note']
+        for name, is_told in (('last.csv', True), ('price.txt', True), ('added.csv', False), ('whole.csv', False), ('whole.json', False), ('how.json', False), ('tmp.txt', False)):
+            self.assertEqual(name in note, is_told, name)
+
+    def test_what_was_finished_before_a_stop_is_there_and_says_that_nobody_checked_it(self):
+        self.assertIsNone(talk.so_far())
+        small = cg.each(PLAIN, lambda one: one.img[:10])
+        def card(one):
+            cg.save(one.img, f'card-{one.name}')
+            cg.save(one.img, f'tmp-{one.name}')
+            with open('list.csv', 'a') as file:
+                file.write(one.name)
+            assert one.name != 'c.png', 'the sole is cut'
+            return f'card-{one.name}'
+        cards = cg.each(small, card)
+        cg.save(PLAIN['a.png'], 'half-done.png')
+        rest = talk.so_far()
+        self.assertEqual(rest['files'], ['card-a.png', 'card-b.png', 'card-d.png', 'list.csv'])
+        self.assertRegex(rest['note'], 'nobody has checked.*Left out: c.png: what was made of it')
+        # A later step that stops at all of them takes nothing of it away.
+        with self.assertRaises(NameError):
+            cg.each(cards, lambda one: nothing)
+        self.assertEqual(talk.so_far()['files'], rest['files'])
+        # Pictures that were never saved are there under the names of their photos.
+        cg.each(cards, lambda one: one.img[:5])
+        self.assertEqual(talk.so_far()['files'], rest['files'])
+        self.assertEqual(cg.open('card-a.png').shape[0], 5)
 
     def test_a_file_of_an_earlier_step_goes_out_only_as_that(self):
         first = cg.each(PLAIN, lambda one: cg.save(one.img, f'card-{one.name}') or f'card-{one.name}')

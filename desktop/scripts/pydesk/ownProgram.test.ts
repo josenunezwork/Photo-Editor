@@ -86,6 +86,17 @@ print(0)`);
     expect([ran, python(`print(json.dumps(Image.open('${join(end.made!.folder, 'result.png')}').getpixel((5, 40))))`), made]).toEqual([[2, 3], [250, 250, 250, 255], ['cutout', 'cutout']]);
   });
 
+  it('hands over what cg.each had finished where the program stops after it, apart from what was finished whole', async () => {
+    const { run } = request(), EACH = "# stage: cards\nmade = cg.each({'a.png': img, 'b.png': img}, lambda one: cg.save(one.img, 'card-' + one.name) or 'card-' + one.name)", good = await run(whole(ONE, EACH, "# stage: hand over\ncg.finish(made, 'All.')"));
+    const { end, stages } = await run(whole(ONE, EACH, "# stage: hand over\ncg.save(img[:9], 'sheet.png')\nmissing"));
+    expect([end.end, end.made, stages.at(-1)!.trouble]).toEqual(['stopped', null, expect.stringMatching(/NameError: name 'missing'/u)]);
+    expect([end.unchecked!.files, readdirSync(end.unchecked!.folder).sort()]).toEqual([['card-a.png', 'card-b.png'], ['card-a.png', 'card-b.png']]);
+    expect(end.unchecked!.note).toMatch(/nobody has checked/u);
+    expect(readdirSync(good.end.made!.folder).sort()).toEqual(['card-a.png', 'card-b.png']);
+    // A question of the program, and a stop before anything was finished, leave nothing.
+    expect([(await run(whole(ONE, EACH, "cg.ask('Which?')"))).end.unchecked, (await run('missing')).end.unchecked]).toEqual([null, null]);
+  });
+
   it('names the line of the file and the reason, with the help of the function that was called wrongly', async () => {
     const { run } = request(), wrong = async (...stages: readonly string[]): Promise<string> => (await run(whole(...stages))).stages.at(-1)!.trouble!;
     expect(await wrong(ONE, `${TWO}\ncg.lay(cut)`)).toMatch(/^line 14 of program\.py: cg\.lay\(cut\)\ncg\.lay: missing a required argument: 'ground'\ncg\.lay\(cut, ground, at=None, scale=1(?:.*\n){4}/u);
