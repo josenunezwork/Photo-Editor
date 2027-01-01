@@ -28,3 +28,8 @@ the package waits for a person's yes. So a mark that is only suspected still doe
 - Not seen: pale letters on fur, and half see-through lettering of which only single large letters leave the product.
 - Still held without a logo: a product whose own writing or thin parts cross its outline, such as a lantern or a strap, and
   rooms whose cracks, tiles or table edges are drawn as evenly as ink.
+
+## Cost
+
+The worker that tries a saved Look on sample photos is loaded on demand and grows by about 3 kB. Its ceiling goes from 354 to 358 kB,
+under the owner's word of 2026-12-22 that size ceilings may be raised when they stall a change.

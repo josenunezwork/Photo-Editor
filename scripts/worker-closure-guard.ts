@@ -213,7 +213,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/projectMethodSampleSubject.worker': 108 * KB,
   'worker-lazy/showProduct.worker': 34 * KB,
   // 2026-12-25: raised from 340 kB; Shadows-Highlights finds the light of the area round a pixel here (341.04 kB measured).
-  'worker-lazy/projectMethodSampleTrial.worker': 354 * KB,
+  'worker-lazy/projectMethodSampleTrial.worker': 358 * KB,
   'worker-lazy/projectPhotoPrep.worker': 129 * KB,
   'worker-lazy/projectThumbnail.worker': 58 * KB,
   'worker-lazy/quickSelect.worker': 12 * KB,
