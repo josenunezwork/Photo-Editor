@@ -12,7 +12,7 @@ import { spawnTied } from './spawnTied';
 
 let folder = '', groups: number[] = [];
 beforeEach(() => { folder = mkdtempSync(join(tmpdir(), 'tied-')); groups = []; });
-afterEach(() => { for (const group of groups) if (isThere(group)) process.kill(-group, 'SIGKILL'); rmSync(folder, { recursive: true, force: true }); });
+afterEach(() => { vi.restoreAllMocks(); for (const group of groups) if (isThere(group)) process.kill(-group, 'SIGKILL'); rmSync(folder, { recursive: true, force: true }); });
 /** Whether anything of the group is left. */
 const isThere = (group: number): boolean => { try { process.kill(-group, 0); return true; } catch { return false; } };
 const areGone = (): Promise<unknown> => vi.waitUntil(() => !groups.some(isThere), { timeout: 20_000 });
@@ -32,6 +32,16 @@ it('goes with whoever started it, also where that one is ended hard, and at a st
   groups = [stopped.pid!, ...JSON.parse(await text(spawn(process.execPath, [join(folder, 'starter.mjs')], { stdio: ['ignore', 'pipe', 'inherit'] }).stdout)) as number[]];
   await Promise.all([isClosed, areGone()]);
   expect([groups.length, existsSync(told)]).toEqual([3, true]);
+});
+
+it('has ended for whoever waits for it, also where the shell beside it was born too late for the kill of the group', async () => {
+  const child = spawnTied('/bin/sh', ['-c', 'echo; exec sleep 1000'], { stdio: ['pipe', 'pipe', 'ignore'] }), isClosed = closed(child);
+  groups = [child.pid!];
+  await once(child.stdout, 'data');
+  // The kill of the group goes out and finds nobody.
+  vi.spyOn(process, 'kill').mockReturnValueOnce(true);
+  child.kill('SIGKILL');
+  expect(await isClosed).toBeNull();
 });
 
 it('is the command itself to whoever started it, and takes its helpers along when it ends', async () => {
