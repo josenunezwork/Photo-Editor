@@ -208,6 +208,8 @@ LOOK_SOFT, CALM, HOLLOW, FEW, SHARES = 0.5, 0.002, 0.03, 80, (0.5, 0.8)
 RIM_DARKER, OVER, THING, STRAYS, HUE = 0.012, 3, 0.12, 3, 0.02
 COARSE = 4
 """In cells of so many pixels the grain of a photo is gone."""
+LIVELY = 0.01
+"""With so much pattern at four fifths of it a ground is not plain. A shadow beside a thing or the weave of a cloth comes to 0.004, trees under a sky to 0.02 and more."""
 
 
 def _cross(of):
@@ -240,7 +242,7 @@ def _cells(img, cover, box, least=1):
 
 
 def is_calm(img, mask):
-    """Whether the ground around the place has so little pattern that its light alone is enough there."""
+    """Whether the ground around the place has so little pattern that its light alone is enough there. Half of it may be calm and the rest not: a sky over trees is no plain ground."""
     cover = cover_of(mask, img)
     box = box_of(cover)
     cells = box and _cells(img, cover, box, COARSE)
@@ -248,7 +250,7 @@ def is_calm(img, mask):
         return False
     _, _, much, rough, _ = cells
     around = np.sort(rough[_all_of_cross(much < 0.02)])
-    return around.size > 0 and float(around[math.floor(around.size * SHARES[0])]) < CALM
+    return around.size > 0 and all(float(around[math.floor(around.size * share)]) < most for share, most in zip(SHARES, (CALM, LIVELY)))
 
 
 def place_look(before, after, cover, box, kept):

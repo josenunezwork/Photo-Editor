@@ -6,7 +6,7 @@ import numpy as np
 
 from cg import check, clearing, left_over
 from cg.check import _cleared
-from test_clearing import Clears, BOARDS, DISC, HIGH, THING, WIDE, XS, YS, colored, dimmed, grain, near, standing
+from test_clearing import Clears, BOARDS, DISC, HIGH, SKY, THING, WIDE, XS, YS, colored, dimmed, grain, near, standing
 
 
 class Model(Clears):
@@ -59,6 +59,18 @@ class Model(Clears):
             light = {way: lambda photo, mask: (np.where(near(mask, 4)[..., None], blank, photo), None) for way in ('even', 'light')}
             made, asked, given = self.drawn(standing(joints, pole), pole, joints, joints, shadow=shadow, **light)
             self.assertEqual((made.ok, asked, len(given)), (True, ['even' if shadow else 'light'], 1), made.why)
+
+    def test_a_sky_over_trees_is_no_plain_ground_though_most_of_it_is_calm(self):
+        tops = np.max([height - 5 * np.abs(XS[0] - x) for x, height in zip(range(0, WIDE, 9), np.random.default_rng(1).uniform(20, 75, WIDE))], axis=0)
+        ground = np.where((YS > 220 - tops)[..., None], colored(70 + grain(16, 2.5)), SKY)
+        tall = ((np.abs(XS - 200) < 30) & (YS > 20) & (YS < 180)).astype(np.float32)
+        ghost = lambda photo, mask: (np.where(near(mask, 4)[..., None], dimmed(ground, np.ones((HIGH, WIDE)), 0.12), photo), None)
+        made, _, given = self.drawn(standing(ground, tall), tall, ground, ground, around=ghost, exact=ghost)
+        self.assertEqual((made.ok, len(given)), (True, 1), made.why)
+        np.testing.assert_array_equal(made, ground)
+        # A sky alone is plain, and there the model is not asked.
+        made, _, given = self.drawn(standing(SKY, tall), tall, SKY, SKY, around=ghost, exact=ghost)
+        self.assertEqual(given, [])
 
     def test_a_joint_of_a_clean_wall_that_breaks_off_is_told_and_the_model_carries_it_on(self):
         clean = 190 + 0.05 * XS + grain(1, 1.2)
