@@ -44,7 +44,9 @@ The wishes were done with Claude. How well another account or a model on the Mac
 - With a key one wish has one sum, the one named before its first press. Each later press that can spend (Go On, Fix This, an answer, a
   thing left out) draws on it and says beforehand how much is left. When too little is left, a further sum begins only by a press under
   its own price.
-- The way back to the earlier Ask stands in the bar before sending and after a result; an unkept result goes only after a question.
+- The same holds for the photos of a project: what the set on this Mac does whole is not offered to Claude, whichever door hears it first.
+- The way back to the earlier Ask stands in the bar and on the card of a set, before sending and after a result; an unkept result goes
+  only after a question, and that of a set stays on the grid.
 - A command that says that nobody is signed in is no account. Before, being installed was enough, and with the new default such a
   person's wish would have gone to a command that can only fail (`programWriters` in `writeProgram.ts`).
 - Where nobody chose a way in Power and both Claude and Codex are there, Claude writes, as Power says. Before, it was Codex, which

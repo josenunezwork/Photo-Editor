@@ -55,6 +55,8 @@ interface PanelNow {
   readonly commands: () => Parameters<typeof sureCommands>[0];
   /** What the panel does or begins on this Mac, without sending anything. */
   readonly servesHere: (text: string) => boolean;
+  /** Of a project's photos: the set on this Mac could do a part of it. */
+  readonly isSetInPart: (text: string) => boolean;
   /** The panel's strokes by hand hear these words before this door does. */
   readonly byHand: (text: string) => boolean;
   /** Something of the panel's own runs or waits for an answer. */
@@ -100,7 +102,7 @@ export function useNewAskDoor(panel: PanelNow) {
     else if (hadWords.current) { hadWords.current = false; useProgramBoxWindow.setState({ wantsEarlier: false }); }
   }, [box]);
 
-  const wishHere = (text: string): WishHere => { const open = useEditorStore.getState().document; if (photo === null || !open) return 'none'; if (!open.selection && isTakenOutByClick(panel.commands(), text)) return 'all'; const resizes = (words: string): boolean => { const resize = readLocalResizeRequest(words); return Boolean(resize && localResizeDimensions(resize, open)); }; return readWishHere(text, words => panel.servesHere(words) || resizes(words), open); };
+  const wishHere = (text: string): WishHere => { const open = useEditorStore.getState().document; if (photo === null) return panel.isSetInPart(text) ? 'part' : 'none'; if (!open) return 'none'; if (!open.selection && isTakenOutByClick(panel.commands(), text)) return 'all'; const resizes = (words: string): boolean => { const resize = readLocalResizeRequest(words); return Boolean(resize && localResizeDimensions(resize, open)); }; return readWishHere(text, words => panel.servesHere(words) || resizes(words), open); };
   /** Asked once the panel's own readings of the words (undo, export, a set) have passed them on. */
   const which = (text: string, isPicked = false): WhichAsk => {
     if (!isOn) return 'earlier';
@@ -158,7 +160,7 @@ export function useNewAskDoor(panel: PanelNow) {
   const sent = (documentId: string, text: string): AskReferenceAttachment | null => { const image = takeAskReference(documentId, text); if (image || !added) return image; carryAskReference(documentId, text, box, false); return takeAskReference(documentId, text); };
   const open = (text: string, given: readonly File[] | null, begun: AskBegun | null = null): void => {
     const image = given === null && photo !== null ? sent(photo, text) : null;
-    named.current = null; openProgramForWish(text, given, begun, image && { file: image.file, back: () => stageAskReference(photo!, image) }, given === null && wishHere(text) === 'part'); panel.emptyBox(text); };
+    named.current = null; openProgramForWish(text, given, begun, image && { file: image.file, back: () => stageAskReference(photo!, image) }, wishHere(text) === 'part'); panel.emptyBox(text); };
 
   return {
     isOn, which, takesWork,

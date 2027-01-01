@@ -2,6 +2,7 @@ import { addedBy } from '@/lib/automation/provider/whatCommandsAdd';
 import { setPrice } from '@/lib/automation/askSet/setPrice';
 import type { SideBySide } from '@/lib/automation/askSet/sideBySide';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
+import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
 import { SIGN_IN_COPY, type Pays } from '@/lib/automation/askWay/signIn';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -22,7 +23,7 @@ const priced = (about: number, most: number, pays: Pays): string => (pays === 'b
 export const SET_RUN_COPY = {
   region: 'One look for the set',
   title: (photos: number, project: string) => `One look for ${countNoun(photos, 'photo')} of ${project}`,
-  goes: (byKey: boolean) => `Your words and small pictures of these photos and of the results go to Claude, with ${byKey ? 'your API key' : 'your own sign-in'}. The photos themselves stay on this Mac, and so do their names.${byKey ? '' : ` ${addedBy('claude')!}`}`,
+  goes: (byKey: boolean) => `Your words, small pictures of these photos and of the results, and enlarged parts of them go to Claude, with ${byKey ? 'your API key' : 'your own sign-in'}. The photos themselves stay on this Mac, and so do their names.${byKey ? '' : ` ${addedBy('claude')!}`}`,
   price: (photos: number, atOnce: Pick<SideBySide, 'asks' | 'cuts'>, pays: Pays) => `${priced(centsFor(photos), mostCentsFor(photos), pays)} It takes ${minutes(photos, atOnce)}.`,
   once: {
     label: 'Same work',
@@ -34,7 +35,7 @@ export const SET_RUN_COPY = {
   again: 'This set was begun before. It goes on where it was: what Claude has answered is not asked again.',
   replaces: (words: string) => `An earlier set of this project is not kept yet${words ? `: “${words}”` : ''}. Send discards it. To go on with it, say its words again.`,
   leftOut: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} changes that are not saved yet, and ${count === 1 ? 'is' : 'are'} left out.`,
-  send: 'Send', back: 'Back', stop: 'Stop', goOn: 'Go On', drop: 'Discard',
+  earlier: 'Use Earlier Ask', /** By key, over the button that goes on. */ left: ASK_WAY_COPY.keyLeft, send: 'Send', back: 'Back', stop: 'Stop', goOn: 'Go On', drop: 'Discard',
   tooMany: (most: number) => `One look works for up to ${countNoun(most, 'photo')} at a time. Select fewer on the grid, then say it again.`,
   tooFew: 'One look needs at least two photos.',
   engineComes: 'Image Engine is starting. This set opens as soon as it is ready. Nothing is sent yet.',

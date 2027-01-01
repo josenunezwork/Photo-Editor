@@ -192,7 +192,7 @@ it('knows a next model only for a claude whose sign-in is a plan, asked anew eac
   const ai = { list: () => Promise.resolve({ ok: true, value: { clis: [{ id: 'codex', version: '1' }, { id: 'claude', version: '1' }], local: [] } }) } as never, list = vi.fn();
   const next = async (reply: () => Promise<unknown>) => { list.mockImplementation(reply); return (await programWriters(ai, null, { list } as never)).map((one) => nextOf(one)?.name ?? null); };
   const paid = (paidBy?: string) => () => Promise.resolve({ ok: true, value: { clis: [{ id: 'claude', installed: true, signedIn: 'yes', ...(paidBy ? { paidBy } : {}) }] } });
-  expect([await next(paid('plan')), await next(paid('billed')), await next(paid()), await next(() => Promise.resolve({ ok: false, code: 'bad-request' })), await next(() => Promise.reject(new Error('gone')))]).toEqual([[null, 'Claude Opus'], [null, null], [null, null], [null, null], [null, null]]);
+  expect([await next(paid('plan')), await next(paid('billed')), await next(paid()), await next(() => Promise.resolve({ ok: false, code: 'bad-request' })), await next(() => Promise.reject(new Error('gone')))]).toEqual([['Claude Opus', null], [null, null], [null, null], [null, null], [null, null]]);
   expect(list.mock.calls.every(([asked]) => (asked as { signIns?: true }).signIns === true)).toBe(true);
   expect(nextOf(KEY_WRITER)).toBeUndefined();
 });

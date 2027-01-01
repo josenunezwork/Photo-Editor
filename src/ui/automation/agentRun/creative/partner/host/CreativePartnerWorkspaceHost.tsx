@@ -69,7 +69,7 @@ import { isMatchPhotoToOthersRequest, readAskSetRequest, type AskSetCompiledInte
 import { ASK_COMPOSER_COPY } from '@/ui/automation/agentRun/creative/partner/askComposerCopy';
 import { AskAimLine, useAskAimWords } from '@/ui/automation/agentRun/creative/partner/AskAimLine';
 import { startsNewAskSet } from '@/ui/automation/agentRun/creative/partner/askSetProjectScope';
-import { askReuseTabsScope, askSetAsksOverDrafts, askSetHandlesWords, routeWordsOverOpenSet, usableSetRequest } from './askSetWordRouting';
+import { isSetDoneHere, isSetDoneInPart, askReuseTabsScope, askSetAsksOverDrafts, askSetHandlesWords, routeWordsOverOpenSet, usableSetRequest } from './askSetWordRouting';
 import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import { useAskDiscardedDraft } from '@/ui/automation/agentRun/creative/partner/useAskDiscardedDraft';
@@ -143,7 +143,6 @@ import { projectAssignmentActivity, projectPausedEngineActivity, projectSavedSer
 import { isAssignmentStageActiveV1 } from '@/automationRuntime/creativePartner/assignmentScheduling';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_MENU_ROW_NOTE_CLASS, ASK_COPY, ASK_IMAGE_ROUTE_BLOCKED_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY, askSourceRefusalCopy } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { keepsSomethingApart } from '@/lib/automation/generalImage/workOnTheFiles';
 import { ASK_UNREADABLE_REPLY, askCompoundHandoffs, askNoChangeReply, hardlyANewPicture, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest, replyWithoutAnEdit } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskInputMeta, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
@@ -2320,7 +2319,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     canReturn: () => discardedDraft.held() !== null, bringBack: () => bringBackDraft() !== null, isReturning: () => restoringRef.current,
   });
   const setRun = useSetRun(() => photosMeant(false));
-  const newAskDoor = useNewAskDoor({ box: draft.text, photo: currentDocumentId, photosMeant: () => photosMeant(false), commands: () => commandCatalog.getCommands(), servesHere: text => { const open = photoNow(); return onDeviceServes(text) && !(open !== null && !looksForThing(text) && askOnlyAsksBackV1(text, open, sessionRef.current?.peekPhotoStatistics?.() ?? null)); }, byHand: text => hand.takes(text),
+  const newAskDoor = useNewAskDoor({ box: draft.text, photo: currentDocumentId, photosMeant: () => photosMeant(false), commands: () => commandCatalog.getCommands(), servesHere: text => { const open = photoNow(); return onDeviceServes(text) && !(open !== null && !looksForThing(text) && askOnlyAsksBackV1(text, open, sessionRef.current?.peekPhotoStatistics?.() ?? null)); }, byHand: text => hand.takes(text), isSetInPart: text => isSetDoneInPart(setRequestFor(text)),
     hasOwnWork: () => draftWaits || liveEngineKeep || generalImageOpen || hand.running !== null || acknowledgedRef.current !== null || askSet.view.open && !askSet.view.settled, view, say: line => { if (mounted.current) setFailure(line); }, emptyBox: (sent) => { if (mounted.current && draftRef.current.text === sent) changeDraft({ text: '', context: null }); } });
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     localFrameAttempt.current?.abort();
@@ -2331,7 +2330,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (input.type === 'submit' || input.type === 'steer') {
       if (tapHears(input.text)) { changeDraft({ text: '', context: null }); return { code: 'accepted' as const }; }
       if (hand.hears(input.text)) return { code: 'accepted' as const };
-      if (setRun.hears(input.text, askSet.view.open && !askSet.view.settled && askSet.draftCounts().drafts > 0, () => recordSetSubmission(input.text))) return { code: 'accepted' as const };
+      if (setRun.hears(input.text, askSet.view.open && !askSet.view.settled && askSet.draftCounts().drafts > 0, () => recordSetSubmission(input.text), isSetDoneHere(setRequestFor(input.text)))) return { code: 'accepted' as const };
       if (currentDocumentId && !projectScopeId && !generalImageOpen && dropsTheDraft(input.text)) {
         if (view?.currentDraft == null || view.publication === 'committed') { recordSetSubmission(input.text)(NOTHING_TO_DROP, false); return { code: 'accepted' as const }; }
         changeDraft({ text: '', context: null }); return askInput({ type: 'dismiss-preview' });
@@ -2440,7 +2439,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       })) return { code: 'accepted' as const };
       if (!ownEarlierKeep && effectiveSetCount > 0) {
         const rawCompiled = readAskSetRequest(input.text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: effectiveSetCount });
-        const compiled = usableSetRequest(rawCompiled, input.text), which = compiled?.engineStepWords === null && !keepsSomethingApart(compiled.directAdjustmentWords) || currentDocumentId !== null ? 'earlier' : newAskDoor.which(input.text, pickedInput.current !== null);
+        const compiled = usableSetRequest(rawCompiled, input.text), which = isSetDoneHere(compiled) || currentDocumentId !== null ? 'earlier' : newAskDoor.which(input.text, pickedInput.current !== null);
         if (compiled && which === 'earlier') { void askSet.startSetDraft(compiled, recordSetSubmission(input.text, compiled.engineStepWords === null)); return { code: 'accepted' as const }; }
         if (rawCompiled && which === 'earlier') return replyWithoutEdit(input, ASK_UNREADABLE_REPLY);
       }
@@ -2889,7 +2888,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!ownEarlierKeep) {
       if (reuse === 'previous' || setHandlesWords(text)) return null;
       const effectiveSetCount = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
-      const raw = effectiveSetCount > 0 ? readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: effectiveSetCount }) : null, own = raw && usableSetRequest(raw, text); if (raw !== null && (currentDocumentId !== null || own?.engineStepWords === null && !keepsSomethingApart(own.directAdjustmentWords) || newAskDoor.which(text) === 'earlier')) return null;
+      const raw = effectiveSetCount > 0 ? readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: effectiveSetCount }) : null, own = raw && usableSetRequest(raw, text); if (raw !== null && (currentDocumentId !== null || isSetDoneHere(own) || newAskDoor.which(text) === 'earlier')) return null;
     }
     if (newAskDoor.which(text) !== 'earlier') return 'new-ask'; if (!generalImageTasksAvailable) return null;
     if (currentDocumentId && (isExplicitImageEngineRequest(text) || isGlassRealismEdit(text))) return 'explicit';

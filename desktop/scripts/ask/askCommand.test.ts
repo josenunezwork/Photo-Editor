@@ -214,7 +214,7 @@ it('a wish builds nobody and sends nothing before the one yes, never asks twice,
   // At a terminal: the price is in the question, and anything but a yes ends it.
   const questions: string[] = [], atTerminal = (answer: string) => ({ ...counted, terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve(answer); } } });
   for (const answer of ['n', '', 'yes please']) expect(await said(askWish(WISH, atTerminal(answer)))).toMatch(/Nothing was sent/u);
-  expect(questions[0]).toMatch(/go to Claude.*never more than .* cents.*Go on\?/u);
+  expect(questions[0]).toMatch(/places in them at full size, go to Claude.*never more than .* cents.*Go on\?/u);
   // On a plan the command adds something of its own, and the question says what.
   await said(askWish({ ...WISH, way: 'plan' }, atTerminal('n')));
   expect([questions[0]!.includes('e-mail address'), questions.at(-1)!.includes('the e-mail address and number of your account')]).toEqual([false, true]);

@@ -45,7 +45,7 @@ export async function programWriters(ai: PlatformAiSection | null, askWay: Platf
 /** Without the commands that say themselves that nobody is signed in: a wish given to one of those only fails. One that cannot say stays. */
 async function notSignedOut(own: readonly DesktopCliSourceV1[], accounts: PlatformAccountsSection | null): Promise<readonly DesktopCliSourceV1[]> {
   if (!accounts || own.every(({ kind }) => kind !== 'cli')) return own;
-  const outIn = async (ask: 'list' | 'refresh'): Promise<ReadonlySet<string>> => { const reply = await accounts[ask]({}).catch(() => null); return new Set(reply?.ok ? reply.value.clis.flatMap(({ id, signedIn }) => (signedIn === 'no' ? [id] : [])) : []); };
+  const outIn = async (ask: 'list' | 'refresh'): Promise<ReadonlySet<string>> => { const reply = await accounts[ask]({ signIns: true }).catch(() => null); return new Set(reply?.ok ? reply.value.clis.flatMap(({ id, signedIn }) => (signedIn === 'no' ? [id] : [])) : []); };
   const hasOut = (out: ReadonlySet<string>): boolean => own.some(({ id }) => out.has(id));
   // The list may be from before they signed in.
   const known = await outIn('list'), out = hasOut(known) ? await outIn('refresh') : known;
