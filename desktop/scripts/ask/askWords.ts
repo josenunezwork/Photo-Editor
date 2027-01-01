@@ -130,7 +130,9 @@ function ownIn(values: { readonly [name in Flag]?: unknown }, text: (flag: Flag)
 }
 const unknownWord = (): never => { throw new Sentence(`The first word after “ask” says what to do: ${WORDS.join(', ')} or way. A wish has no such word and begins with --in: ${TAKES.wish.like}`); };
 /** How each word is written, a line each. */
-export const helpText = (): string => [...Object.entries(TAKES).flatMap(([word, { like }]) => (word === 'python' ? [like, ...Object.values(OWN_LIKE)] : [like])), 'npm run ask:way -- plan', 'All of it: docs/agents/ask-cli.md'].join('\n');
+/** A way of `python --say`, so it stands beside it. */
+const LADDER_LIKE = 'npm run ask -- python --in <photo or folder> --out <new folder> --say "<the wish>" --ladder [--start haiku|sonnet|opus] [--looker haiku|sonnet]';
+export const helpText = (): string => [...Object.entries(TAKES).flatMap(([word, { like }]) => (word === 'python' ? [like, LADDER_LIKE, ...Object.values(OWN_LIKE)] : [like])), 'npm run ask:way -- plan', 'All of it: docs/agents/ask-cli.md'].join('\n');
 const missing = (like: string): never => { throw new Sentence(`Something is missing in this command. It goes like this: ${like}`); };
 /** `--start` alone means the ladder, too, from that model on. */
 function ladderIn({ ladder, looker, start, with: way }: { readonly [name in Flag]?: unknown }): { readonly start: Rung | null; readonly looker: Looker } | null {

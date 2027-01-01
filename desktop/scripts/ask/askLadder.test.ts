@@ -14,7 +14,7 @@ import { standIn } from './askHands.harness';
 import { RELAY_KEY } from './askKey';
 import { ladderOf } from './askLadder';
 import { askPython } from './askPython';
-import { askedIn, type Asked } from './askWords';
+import { askedIn, helpText, type Asked } from './askWords';
 
 let desk = '';
 beforeEach(() => { desk = mkdtempSync(join(tmpdir(), 'ask-ladder-')); vi.stubEnv('PATH', `${desk}${delimiter}${process.env.PATH ?? ''}`); });
@@ -52,7 +52,7 @@ it.runIf(canTestDesk())('holds all steps together to the one price that was said
   const { hands, here, rows, said } = standIn({ photos: 1, askerFor: (way, _most, at, effort) => { if (way === 'key') throw new Error('The key was asked for.'); return planAsker(at, effort); }, relayAsker: (_to, most, at, effort) => { built.push(most); return keyAsker(RELAY_KEY, most, deps, at, effort); } });
   mkdirSync(join(here, 'out'), { recursive: true });
   try {
-    await askPython(asPython('--ladder', '--looker', 'haiku'), hands);
+    await askPython(asPython('--start', 'haiku', '--looker', 'haiku'), hands);
     expect(built).toEqual([0.02]);
     expect(sent.reduce((sum, usd) => sum + usd, 0)).toBeLessThanOrEqual(0.02);
     expect([...new Set(asked)]).toEqual(['claude-haiku-5-5']);
@@ -63,4 +63,18 @@ it.runIf(canTestDesk())('holds all steps together to the one price that was said
     expect([steps.slice(0, 2).map(({ model }) => model), planCents >= 4 * (steps.length - 1), cents <= 2]).toEqual([['haiku', 'sonnet'], true, true]);
     expect(said.join('\n')).toMatch(/never more than 2 cents for all steps together/u);
   } finally { rmSync(here, { recursive: true, force: true }); }
+});
+
+it('asks Haiku about every wish where it can be asked, and has words decide only without a key', async () => {
+  const asked: string[] = [], asker = { ask: (one: { readonly words: string }) => { asked.push(one.words); return Promise.reject(new Error('off')); }, trouble: () => null, usd: () => 0, cost: () => '', asks: 1 }, LONG = 'word '.repeat(20);
+  const open = (wish: string, hasKey: boolean) => ladderOf({ start: null, looker: 'sonnet', wish }, null, { askerFor: () => asker, relayAsker: () => asker, wayTrouble: (way) => (way === 'key' && !hasKey ? 'no' : null) });
+  const opened = open(LONG, true);
+  expect([opened.trouble, opened.cost(0.02)]).toEqual([null, expect.stringMatching(/^Haiku says whether the wish is easy or hard/u)]);
+  opened.open(0.02, desk, () => () => Promise.reject(new Error('off')), { photos: 1, signal: new AbortController().signal });
+  await Promise.resolve();
+  expect(asked).toEqual([expect.stringContaining('1 photo. The wish: ')]);
+  // No key: the long one begins at the top, which needs none, and the plain one would need Haiku.
+  expect([open(LONG, false).trouble, open(LONG, false).cost(0.02), open('A bit brighter', false).trouble]).toEqual([null, expect.stringMatching(/^Opus begins/u), expect.stringMatching(/Haiku with your API key/u)]);
+  expect(helpText()).toMatch(/--ladder \[--start haiku\|sonnet\|opus\] \[--looker haiku\|sonnet\]/u);
+  for (const flag of ['--ladder', '--start', '--looker']) expect(readFileSync(join(import.meta.dirname, '../../../docs/agents/ask-cli.md'), 'utf8')).toContain(flag);
 });
