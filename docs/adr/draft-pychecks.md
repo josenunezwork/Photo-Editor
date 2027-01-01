@@ -33,14 +33,21 @@ another order and held in 32 bits. When one of the app's checks changes on purpo
 either. A check costs 9 to 500 milliseconds at 12 megapixels. OpenCV's own way of making a picture smaller had to go from two checks: it reckons its share in
 32 bits, which moved the strength of a faint pattern by 0.00005.
 
-**Mended after a second reader, on both sides alike.** Four verdicts were wrong, and the app's own checks had the same faults:
-- Nothing taken away was called gone, for only new edges and new steps of light were looked for. Now a color in the mask that the ground around has nowhere, and that is nearer to what stood there than to the ground, is a rest of it.
-- Half a thing in its old color passed, for a piece counted only by how much of its rim lies beside the new color. Now a large piece of the thing's main color that is as it was counts however it lies.
-- Good dark colors were called softer, for a dark color has fainter detail; and a thing in nearly the color of its ground was called bitten. `keeps_color=False` now reads how much of the detail lies between one pixel and the next, and a bite
-  has to end at an edge. With `keeps_color=True` nothing changed.
-- A layer on clear ground was judged by the colors that lie hidden under what is clear. Now it is looked at on gray, as `color` did.
+**Mended after a second reader, on both sides alike.** These verdicts were wrong, and the app's own checks had the same faults:
+- Nothing taken away was called gone, for only new edges and new steps of light were looked for. Now a place counts as still standing when the light and dark of the photo is still to be seen in it, square by square
+  (`squares_alike`, `src/lib/pixelOps/squaresAlike.ts`), and it is no ground: it has a color that the ground around has nowhere, or far more light and dark than the ground has. What a wide mask holds beside the cleared thing is ground when
+  an edge stood between the two and they had other colors.
+- Half a thing in its old color passed, for a piece counted only by how much of its rim lies beside the new color. Now a large piece of the thing's main color that is as it was counts however it lies. It is cut off at the mask: a ground of
+  the same color runs on from it.
+- Good dark colors were called softer, for a dark color has fainter detail. `keeps_color=False` now reads whether the detail is as fine as in the photo, and whether the photo's own finest detail is left as much as its larger one.
+- A thing in nearly the color of its ground was called bitten. With `keeps_color=False` a bite is now what has the color of the ground and nothing of the photo's light and dark; a larger piece that lost that light and dark in any color was
+  painted over, and is told as well. With `keeps_color=True` nothing changed.
+- A layer on clear ground was judged by the colors that lie hidden under what is clear. Now every check looks at it on gray, as `color` did.
+- Where the ground around is not that of the photo any more (a blank picture, noise, the wrong picture), `rest`, `fill` and `print_place` say that nothing can be told, and no longer that all is well. `fill` does so in Python alone: in the
+  app an emptied picture is stopped before.
 
-Not seen still: a thing that has nowhere another color than its ground, as white on white without a shade.
+Not seen still: a smooth thing that has nowhere another color than its ground; a piece left on a ground as restless as itself; a slight blur on a thing with one coarse pattern or next to no detail; a JPEG of low quality of a smooth thing
+may be called softer.
 
 **Left out.**
 - Whether a filling without a fault is only a guess (`isGuess`): the app tells it as a doubt and no fault.

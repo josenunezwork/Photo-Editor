@@ -7,8 +7,8 @@ from ._pixels import Parts, cover_of, luma, on_gray, picture, rounded, scaled, s
 from ._result import Fault, at, result
 
 EDGE, SOLID, TURNED, LOST, SOFTER, BESIDE, LEFT = 640, 230, 14, 0.0009, 0.62, 26, 0.1
-WIPED, HALF, TRACED, TELLS, SHOWS = 0.6, 0.5, 0.05, 100, 0.2
-VISIBLE, WORTH, WIPED_PART = 8, 60, 0.15
+WIPED, LEFT_OF, TRACED, TELLS, SHOWS = 0.3, 0.5, 0.05, 100, 0.2
+VISIBLE, WORTH, WIPED_PART = 8, 150, 0.03
 BORDER, FREE = 24, 200
 NEAR, KEPT, FLAT, LEAST = 16, 3, 6, 0.0004
 FOOT_EDGE, FOOT, ASIDE = 400, 0.05, 0.15
@@ -107,7 +107,7 @@ def thing(before, after, mask, keeps_color=True):
     else:
         one, other = detail(a), detail(b)
         was, now, large = fineness(*one), fineness(*other), kept(one[2], other[2])
-        is_soft = count >= TELLS and now < was * WIPED and (not large or kept(one[1], other[1]) < large * HALF)
+        is_soft = count >= TELLS and now < was * WIPED and (not large or kept(one[1], other[1]) < large * LEFT_OF)
     color, is_even = (held.color, True) if held.is_even else held.ground_beside()
     from_ground = np.abs(b - color).max(axis=2)
     lost = deep & (from_ground < 10) & is_even & (held.off > (24 if keeps_color else VISIBLE))
@@ -127,7 +127,8 @@ def thing(before, after, mask, keeps_color=True):
         faults.append(Fault("other color", "All of the thing has another color or light than in its photo: take its pixels from the photo unchanged."))
     if is_soft:
         faults.append(Fault("softer", "All of the thing is softer than in its photo: take its pixels from the photo, and size it once only."))
-    elif np.count_nonzero(bare) > count * WIPED_PART:
+    elif bare.any() and (pieces := Parts(bare, 4)).pixels.max() > count * WIPED_PART:
+        bare = pieces.labels == 1 + int(np.argmax(pieces.pixels))
         faults.append(held.fault("wiped", bare, "A part of the thing has lost its folds and its grain{at}: it was painted over there. Lay the new color on with the light of the photo."))
     return result(faults, "The thing is as in its photo.", {"gone": gone / cover.size, "turned": turned, "sharp": now / was if was else 1.0})
 

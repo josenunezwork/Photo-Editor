@@ -11,6 +11,7 @@ PARTS, ALIKE, STEP, OVER = 16, 0.8, 0.014, 1.6
 BREAK, RESEMBLES, SEEN = 8, 0.06, 0.04
 SHADES, BESIDE, COMMON, AS_BEFORE, STANDS = 20, 3, 0.001, 0.6, 0.01
 PLAIN, UNCHANGED, MORE, MOST = 4e-6, 0.8, 2, 0.98
+AS_IT_WAS, CLEARED, ANOTHER_THING, PLAINLY, MAIN = 0.01, 0.01, 0.1, 0.05, 0.05
 
 
 def _step_round(look, near, far, step):
@@ -58,6 +59,36 @@ def _runs_on(look, starts, is_out):
         yield count, (left, top, right, bottom), goes_on
 
 
+def _shades(of):
+    """One number for each shade of color, with room for the next one on each side."""
+    return np.floor(of * np.array([1, HUE, HUE]) * SHADES + 0.5).astype(np.int64) @ np.array([10_000, 100, 1])
+
+
+def _near(names, many, common):
+    """The shades that are no strays, and the next ones to them."""
+    steps = np.array([l * 10_000 + a * 100 + b for l in (-1, 0, 1) for a in (-1, 0, 1) for b in (-1, 0, 1)])
+    return (names[many >= max(2, many.sum() * common)][:, None] + steps).ravel()
+
+
+def _is_rest_of_the_cleared(was, now, inside, parts, own, w):
+    """For each piece whether it is a rest of what was cleared: the photo ran on evenly from the one into the other, or both had one color. Where an edge stood between two colors, all of a thing went, and the piece is ground that a wide mask holds as well."""
+    is_cleared = inside & (apart(was, now) > AS_IT_WAS)
+    if np.count_nonzero(is_cleared) < own * CLEARED:
+        return np.ones(parts.count, bool)
+    labels, even, all_of = parts.labels.ravel(), np.zeros(parts.count + 1), np.zeros(parts.count + 1)
+    for step in (-1, 1, -w, w):
+        p = np.flatnonzero(labels)
+        p = p[(p + step * 3 >= 0) & (p + step * 3 < labels.size)]
+        p = p[is_cleared[p + step] & ~is_cleared[p]]
+        stood = step_on(was, p, p + step * 3, step)
+        all_of += np.bincount(labels[p], minlength=all_of.size)
+        even += np.bincount(labels[p], weights=stood < EVEN, minlength=all_of.size)
+    changed = np.bincount(labels[is_cleared & (labels > 0)], minlength=all_of.size) > np.bincount(labels, minlength=all_of.size) / 2
+    of_cleared = _near(*np.unique(_shades(was[inside & (apart(was, now) > PLAINLY)]), return_counts=True), MAIN)
+    alike = np.bincount(labels, weights=np.isin(_shades(was), of_cleared), minlength=all_of.size) > np.bincount(labels, minlength=all_of.size) / 2
+    return ((even * 2 > all_of) | changed | alike)[1:]
+
+
 def _still_there(look, own):
     """Pieces in the mask in which the light and dark of the photo is still to be seen, and that are no ground: they have a color that the ground around has nowhere, or far more light and dark than it has."""
     w, h, was, now = look.width, look.height, look.was, look.now
@@ -68,12 +99,7 @@ def _still_there(look, own):
             near[v:v + h, u:u + w] |= on
     ground = np.flatnonzero(~near[BESIDE:-BESIDE, BESIDE:-BESIDE].ravel())
     has_ground = ground.size >= GROUND
-    # One number for each shade of color, with room for the next one on each side.
-    shades = np.floor(now * np.array([1, HUE, HUE]) * SHADES + 0.5).astype(np.int64) @ np.array([10_000, 100, 1])
-    names, many = np.unique(shades[ground], return_counts=True)
-    names = names[many >= max(2, ground.size * COMMON)]
-    steps = np.array([l * 10_000 + a * 100 + b for l in (-1, 0, 1) for a in (-1, 0, 1) for b in (-1, 0, 1)])
-    is_strange = has_ground & ~np.isin(shades, (names[:, None] + steps).ravel())
+    is_strange = has_ground & ~np.isin(_shades(now), _near(*np.unique(_shades(now[ground]), return_counts=True), COMMON))
     usual = np.array([middle(now[ground, c]) for c in range(3)])
     inside, light = (look.cover > 0.5) & (look.kept < 0.5), (was[:, 0].reshape(h, w), now[:, 0].reshape(h, w))
     shows, much = (of.ravel() for of in squares_alike(*light, inside.reshape(h, w)))
@@ -83,7 +109,9 @@ def _still_there(look, own):
     is_same = squares_alike(*light, inside.reshape(h, w), UNCHANGED)[0].ravel() & (much > max(PLAIN, usually * MORE))
     stands = inside & ((is_strange & (shows | (much < PLAIN)) & (apart(was, now) < apart(was, usual) * AS_BEFORE)) | is_same)
     parts = Parts(stands.reshape(h, w), 4)
-    return [(int(parts.pixels[n]), look.box(*parts.boxes[n])) for n in np.argsort(-parts.pixels, kind="stable") if parts.pixels[n] >= max(LEAST, own * STANDS)]
+    is_left = _is_rest_of_the_cleared(was, now, inside, parts, own, w)
+    return [(int(parts.pixels[n]), look.box(*parts.boxes[n])) for n in np.argsort(-parts.pixels, kind="stable")
+            if parts.pixels[n] >= max(LEAST, own * STANDS) and (is_left[n] or (parts.pixels[n] >= own * ANOTHER_THING and is_strange[parts.labels.ravel() == n + 1].mean() > 0.5))]
 
 
 def rest(before, after, mask, kept=None):

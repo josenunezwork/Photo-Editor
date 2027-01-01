@@ -258,6 +258,14 @@ def all_cases():
         under = wide.copy()
         under[:cy] = 0
         add("rest", f"{name} with its upper half still there", False, {"before": photo, "after": laid(empty, photo, under), "mask": wide})
+        # Marks taken off the thing itself, with a mask that holds much of it as well: what is left there is its surface, and no rest.
+        marks = np.zeros((h, w), np.uint8)
+        for n in range(4):
+            marks[cy - th // 20:cy + th // 20, cx - tw // 6 + n * (tw // 12):cx - tw // 6 + n * (tw // 12) + tw // 30] = 255
+        marked = laid(plain(photo, (30, 90, 200)), photo, marks)
+        for by in (5, 30):
+            add("rest", f"{name} with its marks gone, a mask {by} wider", None, {"before": marked, "after": photo, "mask": grown(marks, by)})
+            add("rest", f"{name} with its marks still there, a mask {by} wider", False, {"before": marked, "after": marked, "mask": grown(marks, by)})
         # a cut-out's rim
         teeth = mask.copy()
         rows = (np.arange(h) // 9 % 2 == 0)[:, None] & (np.arange(w) < cx)[None, :]
