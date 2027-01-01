@@ -77,9 +77,15 @@ class Seeing:
         return cv2.copyMakeBorder(self.fine, 0, 1024 - high, 0, 1024 - wide, cv2.BORDER_REFLECT_101)
 
 
-def asked(photo, mask, outline, strands=None):
+def asked(photo, mask, outline, strands=None, own=False):
     seeing = Seeing(mask, outline, strands)
-    return finer_edge.finer(photo, mask, seeing.outline, seeing.strands)
+    return finer_edge.finer(photo, mask, seeing.outline, seeing.strands, own)
+
+
+def furry():
+    """A ball with hair all around it."""
+    dice = np.random.default_rng(7)
+    return drawn(ball(400, 300, 150), *[bar(int(400 + 148 * np.cos(turn)), int(300 + 148 * np.sin(turn)), int(400 + far * np.cos(turn + 0.1)), int(300 + far * np.sin(turn + 0.1)), 1) for turn, far in zip(dice.uniform(0, 6.28, 240), dice.uniform(155, 172, 240))])
 
 
 class FinerEdge(unittest.TestCase):
@@ -104,11 +110,23 @@ class FinerEdge(unittest.TestCase):
         np.testing.assert_array_equal(made[~band], mask[~band])
 
     def test_hairs_that_the_mask_lacks_are_found_and_the_edge_comes_nearer_to_the_truth(self):
-        dice = np.random.default_rng(7)
-        hairs = [bar(int(400 + 148 * np.cos(turn)), int(300 + 148 * np.sin(turn)), int(400 + far * np.cos(turn + 0.1)), int(300 + far * np.sin(turn + 0.1)), 1) for turn, far in zip(dice.uniform(0, 6.28, 240), dice.uniform(155, 172, 240))]
-        true, mask = drawn(ball(400, 300, 150), *hairs), whole(blurred(drawn(ball(400, 300, 153)), 3))
+        true, mask = furry(), whole(blurred(drawn(ball(400, 300, 153)), 3))
         made, _ = asked(photo_of(true), mask, blurred(true, 1.5), true)
         self.assertLess(off(made, true), 0.35 * off(mask, true))
+
+    def test_a_mask_that_a_program_drew_stays_as_it_was_meant_and_a_rough_line_gets_its_edge(self):
+        true, down = drawn(ball(400, 300, 150)), np.arange(HIGH)[:, None]
+        for name, meant, most in (
+                ('a card with its ground', drawn(lambda big: cv2.rectangle(big, (996, 596), (2204, 1804), 255, -1)), 0), ('half of it', true * (down < 300), 0), ('a window in it', drawn(ball(400, 340, 105)), 0),
+                ('a rim around it', drawn(ball(400, 300, 156)), 0), ('a feather', blurred(true, 6), 0), ('a fade', true * np.clip((450 - down) / 30, 0, 1), 60)):
+            with self.subTest(name):
+                mask = whole(meant)
+                made = asked(photo_of(true), mask, true, own=True)
+                self.assertLessEqual(off(mask if made is None else made[0], mask / 255), most)
+        for name, true, beyond in (('hair', furry(), 2), ('a plain edge', true, 1)):
+            with self.subTest(name):
+                mask = whole(drawn(ball(400, 300, 150 + beyond)))
+                self.assertLess(off(asked(photo_of(true), mask, blurred(true, 0.8), true, own=True)[0], true), 0.35 * off(mask, true))
 
     def test_a_part_that_the_networks_miss_stays(self):
         # An arm, and a thread of a fringe: on a ground unlike them, white on white and dark on dark. And a button that lies apart.

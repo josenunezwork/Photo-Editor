@@ -2,26 +2,25 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { CutReport } from '@/lib/automation/cutTool/cutReport';
 
 import { canTestDesk, deskEnv } from '../../pydesk/lockedPython';
-import { drawIn, suits, type Drawn, type EdgeHost } from './edgeHost';
+import { inTurn, type LargeModel } from '../largeModels';
+import { drawIn, edgeName, suits, type Drawn, type EdgeHost } from './edgeHost';
 import { helperIn } from './edgeNetworks';
-import { doubtsLeft, edgeName, finerEdge } from './finerEdge';
+import { doubtsLeft, finerEdge } from './finerEdge';
 
 const SIDE = 300, signal = new AbortController().signal;
 /** A red ball on green, and a mask that is a little too large for it. */
 const far = (p: number): number => Math.hypot(p % SIDE - 150, Math.floor(p / SIDE) - 150), photo: Pixels = { width: SIDE, height: SIDE, data: Uint8ClampedArray.from({ length: SIDE * SIDE * 4 }, (_, n) => (n % 4 === 3 ? 255 : (far(n >> 2) < 77 ? [200, 40, 30] : [40, 160, 60])[n % 4]!)) };
 const MASK = Uint8Array.from({ length: SIDE * SIDE }, (_, p) => Math.round(255 * Math.min(1, Math.max(0, 80.5 - far(p))))), BAND = MASK.map((_, p) => Number(Math.abs(far(p) - 80) < 9));
 const drawn = (change: (made: Uint8Array) => void = () => undefined): Drawn => { const made = MASK.map((value, p) => (BAND[p] ? 77 : value)); change(made); return { made, band: BAND }; };
-const mac = (own: Partial<EdgeHost> = {}): EdgeHost => ({ lacks: () => null, isSound: () => true, freeBytes: () => Promise.resolve(16e9), others: () => Promise.resolve(0), draw: () => Promise.resolve(drawn()), ...own });
+const mac = (own: Partial<EdgeHost> = {}): EdgeHost => ({ lacks: () => null, isSound: () => true, freeBytes: () => 16e9, others: () => Promise.resolve(0), draw: () => Promise.resolve(drawn()), ...own });
 const lacking = (what: ReturnType<EdgeHost['lacks']>) => (): typeof what => what;
 const never = (): Promise<never> => Promise.reject(new Error('Nobody is asked.'));
-
-afterEach(() => { vi.useRealTimers(); });
 
 it('takes the edge that the networks drew, and says so', async () => {
   expect(await finerEdge(photo, MASK, signal, { host: mac() })).toEqual({ mask: drawn().made, by: 'networks', why: expect.stringContaining('networks') as string, isPassing: false });
@@ -33,10 +32,10 @@ it.each([
   ['are not on this Mac', { lacks: lacking('networks'), draw: never }, false],
   ['are damaged', { isSound: () => false, draw: never }, true],
   ['another large model', { others: () => Promise.resolve(1), draw: never }, true],
-  ['too little free memory', { freeBytes: () => Promise.resolve(5e9), draw: never }, true],
+  ['too little free memory', { freeBytes: () => 5e9, draw: never }, true],
   ['saw something else', { draw: () => Promise.resolve(null) }, false],
   ['gave no answer', { draw: () => Promise.reject(new Error('It ended by itself.')) }, true],
-  ['gave no answer', { freeBytes: () => Promise.reject(new Error('The system does not say.')), draw: never }, true],
+  ['gave no answer', { others: () => Promise.reject(new Error('The system does not say.')), draw: never }, true],
   ['gave no answer', { draw: () => Promise.resolve(drawn((made) => { made[150 * SIDE + 150] = 254; })) }, true],
   ['gave no answer', { draw: () => Promise.resolve({ made: new Uint8Array(MASK.length), band: BAND.map(() => 1) }) }, true],
 ] as const)('gives the mask back as it was where they %s', async (why, own, isPassing) => {
@@ -58,17 +57,17 @@ it('asks nobody about a mask without a thing', async () => {
 });
 
 it('asks for more memory for a larger photo', async () => {
-  const free = mac({ freeBytes: () => Promise.resolve(6.5e9) }), large = { width: 8000, height: 6000, data: new Uint8ClampedArray(4) };
+  const free = mac({ freeBytes: () => 6.5e9 }), large = { width: 8000, height: 6000, data: new Uint8ClampedArray(4) };
   expect((await finerEdge(photo, MASK, signal, { host: free })).by).toBe('networks');
   expect((await finerEdge(large, new Uint8Array(48_000_000).fill(255), signal, { host: free })).why).toContain('too little free memory');
 });
 
-it('waits until the caller’s own model has left the memory, and not for long', async () => {
-  vi.useFakeTimers();
-  let loaded = 1;
-  const host = mac({ others: () => Promise.resolve(loaded) }), asked = async (makeRoom: () => void): Promise<string> => { const made = finerEdge(photo, MASK, signal, { host, makeRoom }); await vi.advanceTimersByTimeAsync(20_000); return (await made).by; };
-  expect(await asked(() => undefined)).toBe('mask');
-  expect(await asked(() => { setTimeout(() => { loaded = 0; }, 800); })).toBe('networks');
+it('comes in once the cutter of this process has left the memory, and looks for room only then', async () => {
+  let isThere = false;
+  const cutter: LargeModel = { rest: async () => { await new Promise((done) => { setTimeout(done, 5); }); isThere = false; }, end: () => undefined }, host = mac({ others: () => Promise.resolve(Number(isThere)) });
+  const cut = inTurn(cutter, () => { isThere = true; return Promise.resolve(); }, signal), edge = finerEdge(photo, MASK, signal, { host });
+  await cut;
+  expect((await edge).by).toBe('networks');
 });
 
 it('draws one photo after the other', async () => {
@@ -84,15 +83,18 @@ it('ends where the person ends it, and the next photo still gets its edge', asyn
   expect((await finerEdge(photo, MASK, signal, { host: mac() })).by).toBe('networks');
 });
 
-it('does not let a photo that waits for others hold up the Stop', async () => {
-  const stop = new AbortController(), ended = AbortSignal.abort();
-  let go = (): void => undefined;
-  const first = finerEdge(photo, MASK, signal, { host: mac({ draw: () => new Promise((done) => { go = () => { done(drawn()); }; }) }) }), waits = finerEdge(photo, MASK, stop.signal, { host: mac({ draw: never }) });
-  stop.abort();
+it('asks nothing for a photo that was ended while it waited for the one before', async () => {
+  const stop = new AbortController(), draw = vi.fn(mac().draw), first = finerEdge(photo, MASK, signal, { host: mac({ draw: () => { stop.abort(); return Promise.resolve(drawn()); } }) }), waits = finerEdge(photo, MASK, stop.signal, { host: mac({ draw }) });
   await expect(waits).rejects.toThrow('abort');
-  await expect(finerEdge(photo, MASK, ended, { host: mac({ draw: never }) })).rejects.toThrow('abort');
-  go();
-  expect((await first).by).toBe('networks');
+  await expect(finerEdge(photo, MASK, AbortSignal.abort(), { host: mac({ draw }) })).rejects.toThrow('abort');
+  expect([(await first).by, draw.mock.calls.length]).toEqual(['networks', 0]);
+});
+
+it('hands on whose mask it is', async () => {
+  const draw = vi.fn(mac().draw);
+  await finerEdge(photo, MASK, signal, { host: mac({ draw }) });
+  await finerEdge(photo, MASK, signal, { host: mac({ draw }), isOwn: true });
+  expect(draw.mock.calls.map(([{ isOwn }]) => isOwn)).toEqual([false, true]);
 });
 
 it('has a name only where the networks are here', () => {
@@ -126,8 +128,11 @@ it.runIf(canTestDesk())('goes through the rules in a process of its own that rea
     const host = mac({ draw: (...given) => drawIn(folder, ...given) }), { by, mask } = await finerEdge(photo, MASK, signal, { host }), at = (x: number): number | undefined => mask[150 * SIDE + x];
     expect([by, at(150), at(224), at(229), at(290)]).toEqual(['networks', 255, 255, 0, 0]);
     expect(readFileSync(join(folder, 'asked'), 'utf8').trim().split('\n')).toEqual(['PermissionError', `outline ${3 * 4 * 1024 ** 2}`, 'rest', `strands ${4 * 4 * 1024 ** 2}`]);
+    // A card with the ball on it, which a program drew: the networks see the ball alone.
+    const card = MASK.map((_, p) => (Math.abs(p % SIDE - 150) < 85 && Math.abs(Math.floor(p / SIDE) - 150) < 85 ? 255 : 0));
+    expect([await drawIn(folder, { photo, mask: card, isOwn: true }, signal), (await drawIn(folder, { photo, mask: card, isOwn: false }, signal))?.made.length]).toEqual([null, card.length]);
     helper('#!/bin/sh\nexit 1\n');
-    await expect(drawIn(folder, photo, MASK, signal)).rejects.toThrow();
+    await expect(drawIn(folder, { photo, mask: MASK, isOwn: false }, signal)).rejects.toThrow();
     // One that hangs and does not listen ends with the Stop, too.
     helper('#!/bin/sh\necho $$ > "$1/pid.part" && mv "$1/pid.part" "$1/pid"\nexec /bin/sleep 600\n');
     const stop = new AbortController(), asked = finerEdge(photo, MASK, stop.signal, { host });

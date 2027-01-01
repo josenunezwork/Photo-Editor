@@ -76,9 +76,9 @@ function makeReady(folder: string, name: EdgeNetworkName, file: Uint8Array | str
 async function tryOut(folder: string, say: (line: string) => void): Promise<void> {
   const signal = new AbortController().signal, side = 256, photo = { width: side, height: side, data: new Uint8ClampedArray(side * side * 4) }, mask = new Uint8Array(side * side);
   for (let p = 0; p < mask.length; p += 1) { const isIn = Math.hypot(p % side - side / 2, Math.floor(p / side) - side / 2) < side / 4; photo.data.set(isIn ? [200, 40, 30, 255] : [40, 160, 60, 255], p * 4); mask[p] = isIn ? 255 : 0; }
-  const lacks = await lacksRoom(mask.length, thisMac, signal);
+  const lacks = await lacksRoom(mask.length, thisMac);
   if (lacks) { say(`They were not tried now, for ${lacks === 'busy' ? 'another large model is in memory' : 'there is too little free memory'}.`); return; }
-  const drawn = await drawIn(folder, photo, mask, signal).catch((error: unknown) => { throw new Error(`The networks do not run on this Mac: ${error instanceof Error ? error.message : String(error)}`); });
+  const drawn = await drawIn(folder, { photo, mask, isOwn: false }, signal).catch((error: unknown) => { throw new Error(`The networks do not run on this Mac: ${error instanceof Error ? error.message : String(error)}`); });
   if (!drawn) throw new Error('The networks run on this Mac, but what they see is wrong.');
   say('Both networks were asked once, and they answered.');
 }

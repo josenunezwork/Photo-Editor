@@ -11,6 +11,7 @@ import { ToldFailure, type DeskAnswer, type DeskTools, type Place } from '../pyd
 import { deskBoxes } from './pyDeskBoxes';
 import { deskCutter } from './pyDeskCutter';
 import { DRAWING_TOOLS } from './pyDeskDrawings';
+import { edgeTool } from './pyDeskEdge';
 import { layeredTools } from './pyDeskLayered';
 import { lettersInBox } from './pyDeskLetters';
 import { shared } from './pyDeskPieces';
@@ -52,7 +53,7 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null): 
   };
   return {
     name: [deskToolsName(), ...(sam ? ['SAM 3.1'] : [])].join(', '),
-    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds), ...DRAWING_TOOLS },
+    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds), ...DRAWING_TOOLS, edge: edgeTool() },
     close: () => { cutter.close(); letters.close(); rounds.close(); boxes.close(); sets.close(); byWords?.close(); },
     find: async (photo, { words }, signal) => {
       if (words !== null) {
