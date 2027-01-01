@@ -26,11 +26,13 @@ const LINE = 8, SMOOTH_LINE = 11;
  * Shade that bands, a contact shadow between two feet, fur and knit have edges as sharp as these, but no two steps alike.
  */
 const INK_STEP = 9, INK_ALIKE = 0.3, ONE_INK = 0.68, INK_AND_GROUND = 1.3, INK_ROOM = 8;
+/** So many strokes side by side are writing; a strap, a wire or a crack has one or two. */
+const WRITTEN = 5;
 /** The product's own flat strokes: contrast, spread within one stroke, and spread around the one ink color. */
 const INK_CONTRAST = 30, INK_FLAT = 10, INK_SAME = 8;
 
 /** A plate: this even in color, of this share of the photo and at most this share of the product, hard-edged nearly all round, and this much of it within so many pixels of the ground. */
-const PLATE_EVEN = 4, PLATE_SAME = 9, PLATE_LEAST = 0.0012, PLATE_MOST = 0.35, PLATE_STEP = 14, PLATE_EDGED = 0.9, PLATE_OUT = 0.2, PLATE_BESIDE = 6, PLATE_SOLID = 0.7, PLATE_OUT_BY = 8, PLATE_WRITTEN = 1.05;
+const PLATE_EVEN = 4, PLATE_SAME = 9, PLATE_LEAST = 0.0012, PLATE_MOST = 0.25, PLATE_STEP = 14, PLATE_EDGED = 0.9, PLATE_OUT = 0.2, PLATE_BESIDE = 6, PLATE_SOLID = 0.7, PLATE_WRITTEN = 1.05, PLATE_OUT_BY = 8;
 
 export type LogoSign = 'on-the-ground' | 'at-the-frame' | 'across-the-product';
 export type LogoSeen = LogoSign | 'none' | 'unsure' | 'filled-corner';
@@ -219,12 +221,17 @@ function hasDrawnInk(raster: LogoRaster, inside: Uint8Array): boolean {
   return mark.filter(i => !deep[i]).length >= same * 0.15;
 }
 
+/** Labels are laid straight: a box, perhaps with round corners, or a disc. A seat or a shelf is seen at a slant. */
+const isLabelShaped = (area: number, wide: number, high: number): boolean => area >= wide * high * 0.9
+  || Math.max(wide, high) <= Math.min(wide, high) * 1.12 && area >= wide * high * 0.74;
+
 /**
  * Whether a plate stands out beyond the product's own outline. A label laid over the edge does on one side, with the product
- * beside it on the other; a door, panel, stripe or patch ends where the outline goes on, and a cap or lid has ground on both
- * sides. One that is written on may also hang from the product or be wider than it.
+ * beside it on the other and going on past both its ends. A door, panel, stripe or patch ends where the outline goes on, and a
+ * cap, lid or seat has ground on both sides. At an end of the product, or hanging from it with writing, it may be either.
  */
-function standsOut(inside: Uint8Array, w: number, h: number, left: number, right: number, top: number, bottom: number, written: boolean): boolean {
+function standsOut(inside: Uint8Array, w: number, h: number, left: number, right: number, top: number, bottom: number, written: boolean): 'label' | 'plate' | null {
+  let place: 'plate' | null = null;
   for (const [along, from, to, first, last, length, lines] of [[1, left, right, top, bottom, w, h], [w, top, bottom, left, right, h, w]] as const) for (const back of [false, true]) {
     const held = (line: number, at: number) => line >= 0 && line < lines && at >= 0 && at < length && !!inside[at * along + line * (along === 1 ? w : 1)];
     // How far in from the plate's outer end the product begins on the line beside it. Null where there is none.
@@ -232,20 +239,23 @@ function standsOut(inside: Uint8Array, w: number, h: number, left: number, right
       for (let k = -PLATE_OUT_BY; k <= to - from; k++) if (held(line, back ? to - k : from + k)) return k;
       return null;
     };
-    const both = [begins(first - AT_OUTLINE), begins(last + AT_OUTLINE)], beside = both.filter(k => k !== null);
+    const beside = [begins(first - AT_OUTLINE), begins(last + AT_OUTLINE)].filter(k => k !== null);
     if (!beside.every(k => k >= PLATE_OUT_BY)) continue;
     let joined = 0;
     for (let line = first; line <= last; line++) if (held(line, back ? from - AT_OUTLINE : to + AT_OUTLINE)) joined++;
-    if (beside.length ? joined * 4 >= last - first + 1 || written && beside.length === 2 : written) return true;
+    const joins = joined * 4 >= last - first + 1;
+    if (beside.length === 2 && joins) return 'label';
+    if (beside.length ? joins || written && beside.length === 2 : written) place = 'plate';
   }
-  return false;
+  return place;
 }
 
 /**
  * A label or badge over the product's edge that the outline took in: a flat plate, whatever is written on it, hard-edged all
  * round and partly against the ground. A real surface shades off somewhere.
  */
-function hasPlate(raster: LogoRaster, inside: Uint8Array): boolean {
+function plateSeen(raster: LogoRaster, inside: Uint8Array): 'label' | 'plate' | null {
+  let found: 'plate' | null = null;
   const { width: w, height: h } = raster, { data } = smoothed(raster);
   const owner = new Int32Array(w * h), product = inside.reduce((sum, v) => sum + v, 0), beside = dilate(inside.map(v => 1 - v), w, h, PLATE_BESIDE);
   const apart = (i: number, j: number) => Math.max(Math.abs(data[i * 4]! - data[j * 4]!), Math.abs(data[i * 4 + 1]! - data[j * 4 + 1]!), Math.abs(data[i * 4 + 2]! - data[j * 4 + 2]!));
@@ -295,26 +305,31 @@ function hasPlate(raster: LogoRaster, inside: Uint8Array): boolean {
     let solid = 0;
     for (const v of open) if (v !== 1) solid++;
     // An outline that took a margin of ground in has a ring of it. A plate is filled, but for what is written on it.
-    if (plate.length * 2 >= solid && edged >= rim.length * PLATE_EDGED && out >= rim.length * PLATE_OUT && solid >= (right - left + 1) * (bottom - top + 1) * PLATE_SOLID && standsOut(inside, w, h, left, right, top, bottom, solid >= plate.length * PLATE_WRITTEN)) return true;
+    if (plate.length * 2 >= solid && edged >= rim.length * PLATE_EDGED && out >= rim.length * PLATE_OUT && solid >= (right - left + 1) * (bottom - top + 1) * PLATE_SOLID) {
+      const place = standsOut(inside, w, h, left, right, top, bottom, solid >= plate.length * PLATE_WRITTEN);
+      if (place === 'label' && isLabelShaped(solid, right - left + 1, bottom - top + 1)) return 'label';
+      if (place) found = 'plate';
+    }
   }
-  return false;
+  return found;
 }
 
 /**
  * Looks in one photo for a logo, caption or badge nobody taught the run: on the ground, cut by the frame, or drawn across
- * the product's edge. Of several, the one that reaches the product is named, as only that one can stay in a cut-out. Null
- * says none was seen there. Print lying wholly on the product is taken for the product's own: a
- * photo alone cannot tell the two apart. A pale plain disc on rough plaster can also stay unseen.
+ * the product's edge. Of several, the one that reaches the product is named, as only that one can stay in a cut-out.
+ * A flat ink or plate at the outline that has not the shape and place of a label is as often a chair's leg, a seat or a
+ * guard: that is `unsure`. Null says nothing was seen. Print lying wholly on the
+ * product is taken for the product's own: a photo alone cannot tell the two apart.
  */
-export function findLogoSign(raster: LogoRaster, alpha: Uint8Array, onlyWriting = false): LogoSign | null {
+export function findLogoSign(raster: LogoRaster, alpha: Uint8Array, onlyWriting = false): LogoSign | 'unsure' | null {
   const { width: w, height: h } = raster, inside = new Uint8Array(w * h);
   for (let i = 0; i < inside.length; i++) if (alpha[i]! >= 16) inside[i] = 1;
   const halo = dilate(inside, w, h, HALO), near = dilate(inside, w, h, NEAR);
   const share = (s: Sign) => s.count / ((s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1)), smooth = smoothed(raster);
   const strokes = strokeHeights(raster, halo, null), grain = groundMedian(strokes, halo);
   const smoothStrokes = strokeHeights(smooth, halo, null);
-  const isMark = (read: ReturnType<typeof readSigns>, s: Sign) => isOneInk(raster, read, s) && (!onlyWriting || isWritten(read, s, w));
   let seen: LogoSign | null = null;
+  const isMark = (read: ReturnType<typeof readSigns>, s: Sign) => isOneInk(raster, read, s) && (!onlyWriting || isWritten(read, s, w));
   const reach = dilate(inside, w, h, REACHES);
   const reaches = (s: Sign, { hits, labels }: { hits: Uint8Array; labels: Int32Array }) => {
     for (let y = s.y0; y <= s.y1; y++) for (let x = s.x0; x <= s.x1; x++) if (reach[y * w + x] && hits[y * w + x] && labels[y * w + x] === s.id) return true;
@@ -344,32 +359,33 @@ export function findLogoSign(raster: LogoRaster, alpha: Uint8Array, onlyWriting 
       }
     }
   }
-  return hasDrawnInk(raster, inside) || hasPlate(raster, inside) || hasLetteringOverEdge(raster, inside) ? 'across-the-product' : seen;
+  const plate = plateSeen(raster, inside);
+  if (plate === 'label' || hasLetteringOverEdge(raster, inside)) return 'across-the-product';
+  return seen ?? (plate || hasDrawnInk(raster, inside) ? 'unsure' : null);
 }
 
 /** A part of the outline narrower than twice this may be a badge or letters it took in, or a strap, handle or cable. */
 const NARROW = 16;
 /** A piece of the outline this much smaller than the largest is looked at for itself. */
 const LOOSE = 0.08;
-/** So many strokes side by side are writing; a strap, a wire or a frame has two. */
-const WRITTEN = 5;
 
-/** The outline without its loose small pieces, and without its narrow parts as well. Null for a comb or a wire chair, which is all narrow parts. */
-function readAgain(alpha: Uint8Array, w: number, h: number): { loose: Uint8Array; narrow: Uint8Array | null } {
+/** The outline without its loose small pieces, without its narrow parts as well, and the share of it that is left then. */
+function readAgain(alpha: Uint8Array, w: number, h: number): { loose: Uint8Array; narrow: Uint8Array; body: number } {
   const inside = alpha.map(v => v >= 16 ? 1 : 0), { labels, components } = labelComponents(inside, w, h, 8), most = components.reduce((m, c) => Math.max(m, c.pixels), 0);
   const large = new Set(components.filter(c => c.pixels >= most * LOOSE).map(c => c.id)), body = dilate(erode(inside, w, h, NARROW), w, h, NARROW + 2);
   const loose = alpha.map((v, i) => inside[i] && !large.has(labels[i]!) ? 0 : v), narrow = loose.map((v, i) => body[i] ? v : 0), filled = (a: Uint8Array) => a.reduce((n, v) => n + (v >= 16 ? 1 : 0), 0);
-  return { loose, narrow: filled(narrow) * 2 >= filled(loose) ? narrow : null };
+  return { loose, narrow, body: filled(narrow) / Math.max(1, filled(loose)) };
 }
 
 /** What a photo without a learned logo shows on the raster the finder reads, also where the outline took a part of it in. */
 export function readLogo(grid: LogoRaster, alpha: Uint8Array, corners: Pick<ReturnType<typeof checkSourceCornerZonesEmpty>, 'reason'>): LogoSign | 'unsure' | null {
-  const { loose, narrow } = readAgain(alpha, grid.width, grid.height), sign = findLogoSign(grid, loose);
-  if (sign) return loose.some((v, i) => v !== alpha[i]) ? 'across-the-product' : sign;
+  const { loose, narrow, body } = readAgain(alpha, grid.width, grid.height), sign = findLogoSign(grid, loose);
+  if (sign && sign !== 'unsure') return loose.some((v, i) => v !== alpha[i]) ? 'across-the-product' : sign;
   const odd = corners.reason === 'detached-matte' || corners.reason === 'thinly-attached-matte';
-  // What the outline took in stays in the cut-out, wherever it stands. A strap is drawn as evenly as a badge, so away from an odd corner only writing counts.
-  if (narrow && findLogoSign(grid, narrow, !odd)) return 'across-the-product';
-  return odd ? 'unsure' : null;
+  // What the outline took in stays in the cut-out, wherever it stands. A strap is drawn as evenly as a badge, so away from an
+  // odd corner only writing counts, and a wire chair, which is narrow all over, is not read again.
+  const again = body >= (odd ? 0.5 : 0.85) ? findLogoSign(grid, narrow, !odd) : null;
+  return again && again !== 'unsure' ? 'across-the-product' : sign ?? (odd ? 'unsure' : null);
 }
 
 /** What a photo that no learned logo matched shows, and whether that holds it. `shared`: its folder did share a logo. */
@@ -380,6 +396,6 @@ export function seeLogo(photo: { width: number; height: number; rgba: Uint8Array
   const corners = checkSourceCornerZonesEmpty(photo, matte);
   const seen = readLogo(grid, resampleAlphaArea(matte, photo.width, photo.height, grid.width, grid.height), corners);
   // A folder that shares a logo explains its photos by it: there a filled corner holds as ever, and `logoSeen` says what else was seen.
-  // An odd corner of the outline in which nothing drawn is seen is told to the person and stops nothing.
+  // What is unsure is told to the person and stops nothing.
   return { logoSeen: seen ?? (shared && !corners.empty ? 'filled-corner' : 'none'), holds: shared ? !corners.empty : seen !== null && seen !== 'unsure' };
 }
