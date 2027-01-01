@@ -31,5 +31,5 @@ that a tool starts after the stop is ended at once.
 
 Past the first two the job ends and says so. What a stage prints is cut to 8,000 letters by the desk, which says how many it left out.
 
-**Left out, and answered “not yet”.** A wish, a folder photo by photo, an answer to a program's question, and words set by the app. The tools of the command line work
+**Left out, and answered “not yet”.** A folder photo by photo, an answer to a program's question, and words set by the app. The tools of the command line work
 on the process's own loop, so while one of them works nothing else is heard: a second job side by side needs them off it.

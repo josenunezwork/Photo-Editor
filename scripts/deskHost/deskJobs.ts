@@ -22,6 +22,7 @@ import { endProcesses, isJobProcess, seeEveryStart, watchProcesses, type JobProc
 import { JOB_FILE, JOB_OVER_FILE, jobRows, TooMuchTold, type JobRows } from './jobRows';
 import { handedOver, runProgramJob, type JobPorts, type LastRow, type Told } from './programJob';
 import { askOf } from './questionCount';
+import { runWishJob } from './wishJob';
 
 export interface DeskJobsAsk {
   /** Where the folders of all jobs lie. */
@@ -31,7 +32,7 @@ export interface DeskJobsAsk {
   readonly openTools: (masks: string) => DeskTools;
   readonly askFor: (id: string) => AskModel;
   readonly onRow: (id: string, row: AnyDeskRow, at: number) => void;
-  /** Does a wish with what a program gets, and with `ask`, which is counted here. Without it every wish is refused. */
+  /** Does a wish with what a program gets, and with `ask`, which is counted here. Without a word by the ladder (wishJob.ts). */
   readonly runWish?: (job: Extract<DeskJob, { readonly is: 'wish' }>, ports: JobPorts) => Promise<LastRow>;
   /** When this run of the app began, as `Date.now()` says it. What was handed in since then, and has no job yet, is not cleared: its start may still come, also to the host after one that died. */
   readonly since?: number;
@@ -48,9 +49,11 @@ export interface DeskJobs {
   /** Ends all work without an end in its rows: it is broken off. */
   readonly leave: () => Promise<void>;
 }
-interface Held { readonly job: DeskJob; readonly rows: JobRows; readonly stop: AbortController; readonly over: Promise<void>; readonly end: () => void; isWorking: boolean; /** Its last row, or the mark that it is over, lies on the disk. */ isWritten: boolean }
+interface Held { readonly job: DeskJob; readonly rows: JobRows; readonly stop: AbortController; readonly over: Promise<void>; readonly end: () => void; isWorking: boolean; /** Of a wish that is ended early: its last row, once it has said what of it stands. */ ending?: LastRow; /** Its last row, or the mark that it is over, lies on the disk. */ isWritten: boolean }
 
-const NOT_YET = { wish: 'Not yet: this desk runs programs that are there already, and asks no model for one.', folder: 'Not yet: this desk runs one program for all the photos of a job, and no folder photo by photo.' } as const;
+const NOT_YET = 'Not yet: this desk runs one program for all the photos of a job, and no folder photo by photo.';
+/** A wish that is ended early says itself what of it stands. Where a tool holds it up for so long, its end is written without that. */
+const LAST_WORD_MS = 4000;
 const refuse = (code: DeskRefusal['code'], why: string): DeskRefusal => ({ ok: false, code, why });
 const done: DeskReply<DeskCall> = { ok: true, value: null };
 const said = (error: unknown): string => (error instanceof Error ? error.message : String(error)), codeOf = (error: unknown): string => (error as NodeJS.ErrnoException | null)?.code ?? '';
@@ -95,7 +98,7 @@ const namedIn = (rows: readonly AnyDeskRow[]): ReadonlySet<unknown> => new Set(r
 /** What came of a job that is over: what its last row hands over, or else all that it had made until then. */
 const madeIn = (rows: readonly AnyDeskRow[]): readonly unknown[] => { const last = filesOf(rows.at(-1)); return last.length > 0 ? last : rows.filter(({ is }) => is === 'try').flatMap(filesOf); };
 
-export function openDeskJobs({ askFor, free = freeAt, lacks, onRow, openTools, root: given, runWish, since = 0 }: DeskJobsAsk): DeskJobs {
+export function openDeskJobs({ askFor, free = freeAt, lacks, onRow, openTools, root: given, runWish = runWishJob, since = 0 }: DeskJobsAsk): DeskJobs {
   mkdirSync(given, { recursive: true });
   // With the letters as the disk has them: the desk names its files so.
   const root = realpathSync.native(given);
@@ -206,7 +209,12 @@ export function openDeskJobs({ askFor, free = freeAt, lacks, onRow, openTools, r
   };
   /** Its end is written first, and then its work is ended: whatever happens in between, nobody takes it for broken off. */
   const endEarly = (held: Held, by: 'person' | 'limit' | 'trouble', why: string | null): void => {
-    if (!held.rows.isOver()) held.isWritten = endJob(held, { is: 'stopped', by, why });
+    if (held.ending) return;
+    if (held.job.is === 'wish' && held.isWorking && !held.rows.isOver()) {
+      const ending: LastRow = held.ending = { is: 'stopped', by, why }, late = setTimeout(() => { if (!held.rows.isOver()) held.isWritten = endJob(held, ending); }, LAST_WORD_MS);
+      void held.over.then(() => { clearTimeout(late); });
+    }
+    else if (!held.rows.isOver()) held.isWritten = endJob(held, { is: 'stopped', by, why });
     held.stop.abort(new Error(why ?? 'The job was stopped.'));
   };
   const PROCESSES = 'processes.jsonl';
@@ -223,15 +231,15 @@ export function openDeskJobs({ askFor, free = freeAt, lacks, onRow, openTools, r
     const { job, rows, stop: { signal } } = held, folder = folderOf(job.id);
     begin(held);
     await handing.get(job.id);
-    if (job.is === 'folder' || (job.is === 'wish' && !runWish)) return { is: 'ended', end: 'refused', engine: 'python', model: null, tools: [], files: [], note: NOT_YET[job.is], stages: 0, redos: 0, answers: 0, usd: 0, seconds: 0 };
+    if (job.is === 'folder') return { is: 'ended', end: 'refused', engine: 'python', model: null, tools: [], files: [], note: NOT_YET, stages: 0, redos: 0, answers: 0, usd: 0, seconds: 0 };
     const tools = openTools(join(folder, 'cuts'));
     const tell = (row: Told): void => {
-      if (signal.aborted) return;
+      if (signal.aborted && !held.ending) return;
       // A tool may be telling it, and what a tool throws only goes back to the program.
       try { rows.tell({ at: Date.now(), ...row } as AnyDeskRow); } catch (error) { endEarly(held, error instanceof TooMuchTold ? 'limit' : 'trouble', whyOf(error)); }
     };
     const ports: JobPorts = { folder, tools, signal, ask: askOf(job, askFor(job.id), tell), tell };
-    try { return await (job.is === 'wish' ? runWish!(job, ports) : runProgramJob(job, ports)); } finally { tools.close(); }
+    try { return await (job.is === 'wish' ? runWish(job, ports) : runProgramJob(job, ports)); } finally { tools.close(); }
   };
   const work = async (): Promise<void> => {
     if (isBusy) return;
@@ -244,7 +252,7 @@ export function openDeskJobs({ askFor, free = freeAt, lacks, onRow, openTools, r
       watch.end();
       // Whoever stops it ends its Python from outside, too, and that is seen here sooner than the word that came before it: one round reads what has come.
       if (last.is === 'stopped') { await nextRound(); await nextRound(); }
-      close(held, signal.aborted ? null : last);
+      close(held, signal.aborted ? held.ending ?? null : last);
     }
     isBusy = false;
   };

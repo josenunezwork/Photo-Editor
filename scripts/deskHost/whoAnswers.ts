@@ -50,6 +50,9 @@ export function countQuestion(so: WishSoFar): void {
   so.asked += 1;
 }
 
+/** Who writes on that step, as a result names it. */
+export const modelOf = ({ step, way }: { readonly step: NonNullable<SentQuestion['step']>; readonly way: DeskWishJob['way'] }): string | null => (step === 'opus' ? nextOf({ id: 'claude', paidBy: 'plan' }) : gearOf(way === 'key' ? 'claude-key' : 'claude'))?.model ?? null;
+
 const effortFor = (to: SentQuestion['to']): AskedOf['effort'] => (to === 'eye' ? LOOK_EFFORT : WRITER_EFFORT);
 /** `send` throws an error with a code of the bridge. */
 export async function answerBySignIn({ paidBy, step = 'sonnet', to }: Pick<SentQuestion, 'step' | 'to'> & { readonly paidBy: SignIn | undefined }, send: (asked: AskedOf, signal: AbortSignal) => Promise<string>, signal: AbortSignal): Promise<ModelAnswer> {

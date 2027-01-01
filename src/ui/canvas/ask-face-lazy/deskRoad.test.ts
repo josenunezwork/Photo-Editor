@@ -588,6 +588,14 @@ it('what a wish had made when it broke off is shown by a press, as what nobody h
   await until(() => { expect([now.phase, now.did[0]]).toEqual(['done', 'It broke off before its end, so nobody has checked this.']); });
 });
 
+it('what stood when it was stopped comes with what the work itself said of it', async () => {
+  await beginWith(laidAs([null]));
+  tell(made(1, 'made'), made(1, 'kept'), { is: 'doubt', by: 'look', why: 'The rim is gray.', try: 1, picture: 0, place: null, stage: null, weight: 2 }, { is: 'stopped', by: 'person', why: null });
+  await until(() => { expect([now.phase, now.waits]).toEqual(['ended', true]); });
+  run.bring!();
+  await until(() => { expect([now.phase, now.did.join(' ').includes('nobody has checked'), now.doubts.map(({ why }) => why)]).toEqual(['done', false, ['Seen in a look, which may be wrong: “The rim is gray”.']]); });
+});
+
 it('a wish that never began leaves nothing with the desk', async () => {
   const road = deskRoad({ ...handOver, give: () => Promise.resolve('No.') });
   await road.sends(null, signal());
@@ -597,7 +605,7 @@ it('a wish that never began leaves nothing with the desk', async () => {
 
 it('a full disk is told before Send', async () => {
   desk.free = 300 * 1024 ** 2;
-  expect(await deskRoad(handOver).sends(null, signal())).toEqual({ cannot: 'This Mac’s disk has too little room for work on this photo: that needs about 479 MB, and 300 MB are free. Make room, then open Ask again.' });
+  expect(await deskRoad(handOver).sends(null, signal())).toEqual({ cannot: 'This Mac’s disk has too little room for work on this photo: that needs about 480 MB, and 300 MB are free. Make room, then open Ask again.' });
 });
 
 it('on the card itself: Show the Result brings what could not be brought, and Discard throws it away', async () => {

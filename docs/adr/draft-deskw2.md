@@ -16,9 +16,9 @@ The Python desk of the Mac app gets a photo and hands back a picture. The person
 - **The photo went on meanwhile:** the result lies on it as it is now, and the card says so. With another photo in front it waits. Where its photo is closed, or a mask in it is made for the old size, it is a file.
 - **A result stays with the desk** until the window lets go of it, at Keep and when it is thrown away. A read that fails is tried three times more. After that the card has a button that brings what was made, without a new wish.
 - **A wish that ended while no window followed it,** and what one had made before it broke off, is offered by the card at the next opening of Ask. The desk clears no finished result by itself.
-- **Only folders that the desk made** are ever cleared, by their names and by what lies in them. Of a job that is over only the result itself stays. What a failed hand-in, a crash or a full disk left goes at the next start.
-- **Room is asked for before Send,** not midway: half a gigabyte and 16 bytes for each pixel of the photo.
-- **Stop brings nothing,** also where the work came to its end in the same moment.
+- **Only folders that the desk made** are ever cleared, by their names and by what lies in them. Of a job that is over only the result itself stays. What a failed hand-in, a crash or a full disk left goes at the next start of the app. Where no last row names the result, all tries stay until the window lets go of the job.
+- **Room is asked for before Send,** not midway: half a gigabyte and 28 bytes for each pixel of the photo.
+- **Stop brings nothing by itself,** also where the work came to its end in the same moment. What was finished is offered by a button.
 - The card takes one event after its end, `did anew`, because what it says about such a result can change until Keep.
 
 ## Consequences

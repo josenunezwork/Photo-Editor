@@ -47,7 +47,8 @@ it('the app’s own host counts for every wish, whatever does it: a runner that 
           return { is: 'ended', end: 'done', engine: 'python', model: null, tools: [], files: [], note: '', stages: 1, redos: 0, answers: answered, usd: 0, seconds: 1 };
         },
       });
-      void jobs.call('start', { job: { ...WISH, id: 'a'.repeat(32) } }).then((reply) => { expect(reply.ok).toBe(true); });
+      const id = 'a'.repeat(32);
+      void Promise.all(WISH.photos.map((name) => jobs.call('give', { id, name, words: new Uint8Array(3) }))).then(() => jobs.call('start', { job: { ...WISH, id } })).then((reply) => { expect(reply.ok).toBe(true); });
     });
     await over;
     expect([asked, answered, told.filter((row) => 'limit' in row).length]).toEqual([40, 40, 1]);

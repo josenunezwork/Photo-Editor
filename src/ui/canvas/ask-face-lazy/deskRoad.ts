@@ -107,7 +107,7 @@ const ASKS: ReadonlySet<string> = new Set<DeskStep>(['write', 'mend', 'goOn', 'l
 /** Rows as the card draws them. */
 function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo }: Told) {
   const tools = new Map<number, string>(), doubts: DeskDoubtRow[] = [], tries = new Map<number, readonly DeskFile[]>();
-  let step = '', limit = '', /** Said beside every line from then on. */ long = '', way: string | null = pays === null ? null : pays === 'key' ? 'key' : 'plan', usd = 0, answers = 0, standing = 1, asks: DeskAsks | null = null, /** What made the last try, for a job that ends early. */ made: DeskMadeBy | null = null, /** Stop was pressed: what it came to is not to be covered by the next step. */ isQuiet = false, /** What the person should know of how it began. */ beginning = '', /** What is shown is what there was when it broke off. */ isBroken = false, /** A question may have gone to Claude. */ hasAsked = false;
+  let step = '', limit = '', /** Said beside every line from then on. */ long = '', way: string | null = pays === null ? null : pays === 'key' ? 'key' : 'plan', usd = 0, answers = 0, standing = 1, asks: DeskAsks | null = null, /** What made the last try, for a job that ends early. */ made: DeskMadeBy | null = null, /** Stop was pressed: what it came to is not to be covered by the next step. */ isQuiet = false, /** What the person should know of how it began. */ beginning = '', /** What is shown is what there was when it broke off. */ isBroken = false, /** The work itself said which try stands, and what speaks against it. */ isSaid = false, /** A question may have gone to Claude. */ hasAsked = false;
   const say = (words: string, kind: 'saying' | 'checking' = 'saying'): void => {
     if (words === '' || isQuiet || asks) return;
     const soFar = usd > 0 && way !== 'plan' ? COPY.money(usd) : way !== 'key' && answers > 0 ? COPY.answers(answers) : '';
@@ -174,7 +174,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo }:
         return;
       }
       case 'tool': if (row.went === 'begun') tools.set(row.call, plain(row.says).replace(/\.$/u, '')); else tools.delete(row.call); line(); return;
-      case 'try': tries.set(row.try, row.files); if (row.engine) made = { engine: row.engine, model: row.model ?? null, tools: row.tools ?? [] }; if (row.went === 'kept') standing = row.try; if (row.try > 1 && row.went !== 'made') say(row.went === 'kept' ? COPY.better : row.went === 'dropped' ? COPY.notBetter : ''); return;
+      case 'try': tries.set(row.try, row.files); if (row.engine) made = { engine: row.engine, model: row.model ?? null, tools: row.tools ?? [] }; if (row.went === 'kept') { standing = row.try; isSaid = true; } if (row.try > 1 && row.went !== 'made') say(row.went === 'kept' ? COPY.better : row.went === 'dropped' ? COPY.notBetter : ''); return;
       case 'doubt': doubts.push(row); return;
       case 'question':
         if (row.answer !== null) { if (asks?.question === row.question) { asks = null; line(); } return; }
@@ -188,7 +188,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo }:
       case 'view': case 'photo': return;
     }
   };
-  return { hear, stopped, didOf, leftOver, brings: (isLeftOver: boolean) => { isQuiet = false; isBroken = isLeftOver; asks = null; tools.clear(); step = COPY.brings; line(); }, lost: (isGone: boolean) => { send({ kind: 'done', how: 'gave up', words: [COPY.notBrought, isGone ? COPY.notThere : COPY.stillThere, COPY.unchanged, cost()].filter(Boolean).join(' ') }); }, begins: (words: string) => { beginning = words; say(words); }, get asks() { return asks; }, stops: (is: boolean) => { isQuiet = true; send({ kind: 'saying', words: is ? COPY.stops : COPY.notStopped }); } };
+  return { hear, stopped, didOf, leftOver, brings: (isLeftOver: boolean) => { isQuiet = false; isBroken = isLeftOver && !isSaid; asks = null; tools.clear(); step = COPY.brings; line(); }, lost: (isGone: boolean) => { send({ kind: 'done', how: 'gave up', words: [COPY.notBrought, isGone ? COPY.notThere : COPY.stillThere, COPY.unchanged, cost()].filter(Boolean).join(' ') }); }, begins: (words: string) => { beginning = words; say(words); }, get asks() { return asks; }, stops: (is: boolean) => { isQuiet = true; send({ kind: 'saying', words: is ? COPY.stops : COPY.notStopped }); } };
 }
 function choicesOf(all: readonly string[]): Pick<DeskAsks, 'choices' | 'others'> {
   const some = all.slice(0, MOST_CHOICES).map((one) => plain(one, CHOICE)).filter(Boolean);

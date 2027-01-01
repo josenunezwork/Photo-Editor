@@ -93,13 +93,12 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
   const inLoop = async (host: Started, jobs: string, { id }: DeskJob): Promise<number> => { await until(() => existsSync(join(home, jobs, id, 'work/begun'))); return pythons(host)[0]!; };
   const runs = (row: Row): boolean => row.is === 'step' && row.does === 'run';
 
-  /** For whoever teaches this host to do a wish: by the ladder (desktop/scripts/pydesk/ladder.ts), or this is red. */
-  it('does a wish by the ladder or not at all: Sonnet begins and looks, and Opus is asked only by its own step', async () => {
+  it('does a wish by the ladder: Sonnet begins and looks, and Opus is asked only by its own step', async () => {
     const steps: (string | undefined)[] = [], host = start('ladder', { ask: (_, { step }) => { steps.push(step); return Promise.resolve({ text: 'I cannot.', usd: 0 }); } });
     const job: DeskJob = { is: 'wish', id: program('').id, wish: 'White ground', photos: ['cup.jpg'], way: 'plan', pays: 'plan', mostUsd: 0 };
     await begin(host, job);
-    const last = (await read(host, job)).at(-1)!, folder = join(home, 'ladder', job.id);
-    if (String(last.note).startsWith('Not yet: ')) { expect([last.end, steps]).toEqual(['refused', []]); return; }
+    expect((await read(host, job)).at(-1)).toMatchObject({ is: 'ended', end: 'refused', files: [] });
+    const folder = join(home, 'ladder', job.id);
     const ladder = readdirSync(folder, { recursive: true, encoding: 'utf8' }).find((name) => name.split('/').at(-1) === 'ladder.json');
     expect(ladder, 'This wish went without the ladder.').toBeDefined();
     const { looker, start: first } = JSON.parse(readFileSync(join(folder, ladder!), 'utf8')) as { readonly looker: string; readonly start: { readonly model: string } };
@@ -359,10 +358,12 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     expect([unread, isDeskJobOver(rows), (rows as unknown as readonly Row[]).filter(runs).map(({ stage }) => stage)]).toEqual([0, false, [0, 1, 2, 2]]);
   });
 
-  it('answers a wish and a folder with “not yet”, and a program whose photo was never handed in with what is missing', async () => {
+  it('answers a folder with “not yet”, and a program whose photo was never handed in with what is missing', async () => {
     const host = start('not-yet'), base = program(GOOD), { program: code } = base as Extract<DeskJob, { is: 'program' }>;
-    const wish: DeskJob = { is: 'wish', id: program('').id, wish: 'White ground', photos: ['cup.jpg'], way: 'plan', pays: 'plan', mostUsd: 0.5 }, folder: DeskJob = { is: 'folder', id: program('').id, program: code, photos: ['cup.jpg'] };
-    for (const job of [wish, folder]) { await begin(host, job); const rows = await read(host, job); expect([rows.length, rows[0]!.does, rows[1]!.end, rows[1]!.note]).toEqual([2, job.is, 'refused', expect.stringMatching(/^Not yet: /u)]); }
+    const folder: DeskJob = { is: 'folder', id: program('').id, program: code, photos: ['cup.jpg'] };
+    await begin(host, folder);
+    const rows = await read(host, folder);
+    expect([rows.length, rows[0]!.does, rows[1]!.end, rows[1]!.note]).toEqual([2, 'folder', 'refused', expect.stringMatching(/^Not yet: /u)]);
     expect(await host.door.call('start', { job: base })).toEqual({ ok: false, code: 'not-found', why: 'Never handed in: cup.jpg.' });
     expect(await host.door.call('give', { id: base.id, name: '../out', words: new Uint8Array(3) })).toMatchObject({ ok: false, code: 'bad-request' });
     expect(await host.door.call('rows', { id: 'f'.repeat(32), from: 0 })).toMatchObject({ ok: false, code: 'not-found' });

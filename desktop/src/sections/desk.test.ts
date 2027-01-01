@@ -1,6 +1,5 @@
 // The window's door to the Python desk, through the real router. Behind it stand two hosts: the built one, whose programs run in the real Python in its lock (skipped,
-// or failing, as desktop/scripts/pydesk/pyDesk.test.ts is), and, since that one asks nothing yet, two over the same wire: one that only asks questions, and one that
-// does a wish from its words to its file (scripts/deskHost/wishHostForTest.ts).
+// or failing, as desktop/scripts/pydesk/pyDesk.test.ts is), and one over the same wire that only asks questions.
 // Claude is a script of this test, or a server of its own on this Mac. The key is made up; nothing that the host gets or is started with may hold it.
 
 import { execFileSync, fork, spawn, type ChildProcess } from 'node:child_process';
@@ -51,8 +50,9 @@ const CLAUDE = `#!${process.execPath}
 const { appendFileSync, readFileSync, writeFileSync } = require('node:fs'), { join } = require('node:path');
 const mode = readFileSync(join(__dirname, 'mode'), 'utf8'), args = process.argv.slice(2), after = (name) => args[args.indexOf(name) + 1], model = after('--model');
 appendFileSync(join(__dirname, 'asked.jsonl'), JSON.stringify({ at: Date.now(), model, effort: after('--effort'), page: after('--system-prompt'), env: Object.keys(process.env), content: JSON.parse(readFileSync(0, 'utf8')).message.content }) + '\\n');
-if (mode === 'hang') { process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1000); writeFileSync(join(__dirname, 'pid'), String(process.pid)); }
-else if (mode === 'writes') console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: after('--effort') === 'low' ? '{"answers": [{"q": "wish", "see": "All there.", "grade": "fine"}]}' : readFileSync(join(__dirname, 'program'), 'utf8') }));
+const looks = () => { const all = JSON.parse(readFileSync(join(__dirname, 'looks'), 'utf8')), nth = readFileSync(join(__dirname, 'asked.jsonl'), 'utf8').split('\\n').filter((line) => line.includes('"effort":"low"')).length; return JSON.stringify(all[Math.min(nth, all.length) - 1]); };
+if (mode === 'hang' || (mode === 'top hangs' && model.includes('opus'))) { process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1000); writeFileSync(join(__dirname, 'pid'), String(process.pid)); }
+else if (mode === 'writes' || mode === 'top hangs') console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: after('--effort') === 'low' ? looks() : after('--system-prompt').startsWith('Two programs') ? '{"parts": [], "why": "They are the same.", "better": 1}' : readFileSync(join(__dirname, 'program'), 'utf8') }));
 else if (mode === 'fail' || (mode === 'no opus' && model.includes('opus'))) process.exit(1);
 else setTimeout(() => console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'From ' + model })), mode === 'slow' ? 300 : 0);`;
 
@@ -69,13 +69,12 @@ const until = async (isSo: () => boolean): Promise<void> => { while (!isSo()) aw
 const pythonsOf = ({ children }: App): number[] => children.flatMap(({ pid }) => { try { return execFileSync('/usr/bin/pgrep', ['-P', pid!.toString(), '-f', 'kernel.py'], { encoding: 'utf8' }).trim().split('\n').map(Number); } catch { return []; } });
 
 describe('the door to the Python desk', { timeout: 120_000 }, () => {
-  let home = '', shipped: DeskBundle, slow: DeskBundle, asking: DeskBundle, wishing: DeskBundle, claude = '', lastId = 0, apps: App[] = [], signIn: Pick<DesktopAccountCli, 'paidBy' | 'signedIn' | 'installed'>, onSignIn: () => void, steps: string[] = [], shut: () => void = () => undefined;
+  let home = '', shipped: DeskBundle, slow: DeskBundle, asking: DeskBundle, claude = '', lastId = 0, apps: App[] = [], signIn: Pick<DesktopAccountCli, 'paidBy' | 'signedIn' | 'installed'>, onSignIn: () => void, steps: string[] = [], shut: () => void = () => undefined;
   beforeAll(async () => {
     home = realpathSync(mkdtempSync(join(tmpdir(), 'desk-door-')));
     const { bundle: host, question } = await buildDeskHost({ root: ROOT, out: join(home, 'shipped'), tools: STUBS });
     shipped = { host, question };
     slow = { host: (await buildDeskHost({ root: ROOT, out: join(home, 'slow'), tools: STUBS.replace('2500', '5000') })).bundle, question };
-    wishing = { host: (await buildDeskHost({ root: ROOT, out: join(home, 'wishing'), tools: STUBS, entry: 'scripts/deskHost/wishHostForTest.ts' })).bundle, question };
     asking = { host: join(home, 'asking/bundle/host.mjs'), question };
     await build({ stdin: { contents: ASKING_HOST, resolveDir: ROOT, loader: 'js' }, outfile: asking.host, bundle: true, platform: 'node', format: 'esm', alias: { '@': join(ROOT, 'src') }, logLevel: 'silent' });
   }, 120_000);
@@ -86,12 +85,14 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
     signIn = { installed: true, signedIn: 'yes', paidBy: 'plan' };
     onSignIn = () => undefined;
     steps = [];
-    does('answer');
+    does('answer'); sees('fine');
   });
   afterEach(async () => { shut(); shut = () => undefined; vi.unstubAllEnvs(); for (const { children, section } of apps) { await section.stop?.(); for (const one of children) one.kill('SIGKILL'); } apps = []; });
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
-  const does = (mode: 'answer' | 'fail' | 'hang' | 'no opus' | 'slow' | 'writes'): void => { writeFileSync(join(claude, 'mode'), mode); };
+  const does = (mode: 'answer' | 'fail' | 'hang' | 'no opus' | 'slow' | 'top hangs' | 'writes'): void => { writeFileSync(join(claude, 'mode'), mode); };
+  /** Every look in its turn, and the last one for all that come after it. */
+  const sees = (...grades: readonly ('fine' | 'back')[]): void => { writeFileSync(join(claude, 'looks'), JSON.stringify(grades.map((grade) => ({ answers: [{ q: 'wish', see: grade === 'fine' ? 'All there.' : 'The box is still blue.', grade, kind: grade === 'fine' ? null : 'other', picture: 1, at: grade === 'fine' ? null : [10, 10, 40, 30], stage: null }, { q: 'words', see: 'There are none.', grade: 'fine' }] })))); };
   const asked = (): readonly Asked[] => (existsSync(join(claude, 'asked.jsonl')) ? readFileSync(join(claude, 'asked.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Asked) : []);
   const app = (bundle: DeskBundle | null, folder = mkdtempSync(join(home, 'app-'))): App => {
     const frame = { url: 'gimpshop://app/index.html', parent: null }, wire: unknown[] = [], children: ChildProcess[] = [], window = { webContents: { mainFrame: frame, send: () => undefined, isDestroyed: () => false }, isDestroyed: () => false } as unknown as AppWindowLike;
@@ -273,7 +274,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
 
     it('Claude writes the program from the app’s own page, the Python makes the file, and the look sees it', async () => {
       does('writes');
-      const one = app(wishing), job = await begin(one, `${OPEN}cg.finish(red, 'It is red.')`), rows = await read(one, job), end = rows.at(-1)!, [file] = end.files as readonly { readonly file: string }[];
+      const one = app(shipped), job = await begin(one, `${OPEN}cg.finish(red, 'It is red.')`), rows = await read(one, job), end = rows.at(-1)!, [file] = end.files as readonly { readonly file: string }[];
       expect([end.is, end.end, end.note, rows.filter(({ is }) => is === 'started').length]).toEqual(['ended', 'done', 'It is red.', 1]);
       expect(readFileSync(join(one.folder, 'desk', job.id, file!.file)).subarray(1, 4).toString('latin1')).toBe('PNG');
       const [write, ...looks] = asked();
@@ -281,19 +282,43 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       expect(pythonsOf(one)).toEqual([]);
     });
 
-    it('a wish that has used its forty questions hands over the result it has, unlooked at, and tells the limit', async () => {
-      does('writes');
-      const one = app(wishing);
-      mkdirSync(join(one.folder, 'desk'), { recursive: true });
-      writeFileSync(join(one.folder, 'desk/asked-before'), '39');
-      const job = await begin(one, `${OPEN}cg.finish(red, 'It is red.')`), rows = await read(one, job), end = rows.at(-1)!, [file] = end.files as readonly { readonly file: string }[];
-      expect([asked().length, rows.filter(({ does: what }) => what === 'long').length, rows.filter(({ is }) => is === 'limit')]).toMatchObject([40, 1, [{ limit: 'questions', value: 40, says: 'Claude was asked 40 times for this, which is the most for one wish' }]]);
-      expect([end.is, end.end]).toEqual(['ended', 'in doubt']);
-      expect(readFileSync(join(one.folder, 'desk', job.id, file!.file)).subarray(1, 4).toString('latin1')).toBe('PNG');
+    it('where Sonnet does not get there Opus goes on, on a plan, and the one result that stands comes with what speaks against it', async () => {
+      does('writes'); sees('back');
+      const one = app(shipped), job = await begin(one, `${OPEN}cg.finish(red, 'It is red.')`), rows = await read(one, job), end = rows.at(-1)!, all = asked();
+      expect([end.is, end.end, end.model, end.answers, end.files]).toEqual(['ended', 'in doubt', 'claude-opus-5-6', all.length, [{ file: 'tries/try-2/result.png', name: 'result.png', width: 60, height: 40 }]]);
+      // Sonnet writes and looks, and every look at what Opus made is Sonnet's, too. The two results are laid beside each other.
+      expect([all[0]!.model, all.filter(({ effort }) => effort === 'low').every(({ model }) => model === 'claude-sonnet-5-6'), all.some(({ model, page }) => model === 'claude-opus-5-6' && page.startsWith('Two programs'))]).toEqual(['claude-sonnet-5-6', true, true]);
+      expect(rows.filter(({ is }) => is === 'try').map(({ model, try: nth, went }) => [nth, went, model])).toEqual([[1, 'made', 'claude-sonnet-5-6'], [2, 'made', 'claude-opus-5-6'], [1, 'dropped', 'claude-sonnet-5-6'], [2, 'kept', 'claude-opus-5-6']]);
+      expect(rows.find(({ by, is }) => is === 'doubt' && by === 'look')).toMatchObject({ why: expect.stringContaining('The box is still blue.') as string, try: 2, picture: 0, place: [10, 10, 40, 30], weight: 2 });
+      expect(rows.filter(({ is }) => is === 'step').map(({ says }) => says)).toContain('That is not enough yet, so Claude Opus goes on');
+      expect(rows.findLast(({ is }) => is === 'spent')).toMatchObject({ way: 'plan', usd: 0, answers: all.length });
+      // What the steps needed is gone, and the result is there.
+      await until(() => !existsSync(join(one.folder, 'desk', job.id, '2-opus')) && !existsSync(join(one.folder, 'desk', job.id, 'tries/try-1/result.png')));
+      expect(await one.call('desk.take', { id: job.id, file: 'tries/try-2/result.png' })).toMatchObject({ ok: true });
+    });
+
+    it('at Stop what is finished is handed over with what is known of it, and its file is still there', async () => {
+      does('top hangs'); sees('back');
+      const one = app(shipped), job = await begin(one, `${OPEN}cg.finish(red, 'It is red.')`);
+      await until(() => existsSync(join(claude, 'pid')));
+      expect(await one.call('desk.stop', { id: job.id })).toEqual(OK);
+      const rows = await read(one, job);
+      expect([rows.at(-1), rows.findLast(({ is }) => is === 'try')]).toMatchObject([{ is: 'stopped', by: 'person' }, { try: 1, went: 'kept', model: 'claude-sonnet-5-6', files: [{ file: 'tries/try-1/result.png' }] }]);
+      expect(rows.filter(({ is }) => is === 'doubt').map(({ why }) => why)).toContainEqual(expect.stringContaining('The box is still blue.'));
+      await until(() => !existsSync(join(one.folder, 'desk', job.id, '1-sonnet')));
+      expect(await one.call('desk.take', { id: job.id, file: 'tries/try-1/result.png' })).toMatchObject({ ok: true });
+    });
+
+    it.each(['billed', 'unknown'] as const)('over a sign-in that is %s Sonnet alone does it: no question goes to Opus, and nobody is told of one', async (pays) => {
+      does('writes'); sees('back');
+      signIn = pays === 'billed' ? { ...signIn, paidBy: 'billed' } : { installed: true, signedIn: 'yes' };
+      const one = app(shipped), rows = await read(one, await begin(one, `${OPEN}cg.finish(red, 'It is red.')`, { pays }));
+      expect([rows.at(-1), new Set(asked().map(({ model }) => model))]).toMatchObject([{ is: 'ended', end: 'in doubt', model: 'claude-sonnet-5-6' }, new Set(['claude-sonnet-5-6'])]);
+      expect(JSON.stringify(rows)).not.toMatch(/Opus/u);
     });
 
     it('a wish by key that has come to its most sends nothing more, hands over the result it has and tells the limit', async () => {
-      const one = app(wishing), most: number[] = [];
+      const one = app(shipped), most: number[] = [];
       await createKeyStore(one.folder, safeStorage).set('claude', KEY); writeAskWay(one.folder, 'key');
       // The window asks for 2 dollars. The program took nearly all of the one that a wish may cost: a look does not fit in any more.
       const server = createServer((request, response) => {
@@ -313,8 +338,8 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
 
     it.each(['while Claude writes', 'while the Python works'])('Stop %s: within a second neither is left, and nothing starts a second time, in this run or the next', async (when) => {
       does(when === 'while Claude writes' ? 'hang' : 'writes');
-      const one = app(wishing), job = await begin(one, ENDLESS), pid = join(claude, 'pid');
-      await until(() => existsSync(pid) || existsSync(join(one.folder, 'desk', job.id, 'work/begun')));
+      const one = app(shipped), job = await begin(one, ENDLESS), pid = join(claude, 'pid');
+      await until(() => existsSync(pid) || existsSync(join(one.folder, 'desk', job.id, '1-sonnet/work/begun')));
       const some = [...pythonsOf(one), ...(existsSync(pid) ? [Number(readFileSync(pid, 'utf8'))] : [])], questions = asked().length, from = Date.now();
       expect([some.length > 0, some.every(isAlive), questions]).toEqual([true, true, 1]);
       const stopped = one.call('desk.stop', { id: job.id });
@@ -331,8 +356,8 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
 
     it('a wish that broke off with an earlier run of the app is listed, is not started, and cannot be taken up: nobody knows what it has cost', async () => {
       does('writes');
-      const one = app(wishing), job = await begin(one, ENDLESS);
-      await until(() => existsSync(join(one.folder, 'desk', job.id, 'work/begun')));
+      const one = app(shipped), job = await begin(one, ENDLESS);
+      await until(() => existsSync(join(one.folder, 'desk', job.id, '1-sonnet/work/begun')));
       await one.section.stop?.();
       const two = app(shipped, one.folder);
       expect(await two.call('desk.status')).toMatchObject({ ok: true, value: { jobs: [], brokeOff: [{ id: job.id, is: 'wish', goesOn: false }] } });
@@ -456,12 +481,12 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
     describe('with the person’s key', () => {
       const answered = [{ type: 'message_start', message: { usage: { input_tokens: 100, output_tokens: 1 } } }, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'By key.' } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1000 } }, { type: 'message_stop' }].map((each) => `data: ${JSON.stringify(each)}\n\n`).join('');
       /** Only whether the key came is kept, and never a header. */
-      let sent: { readonly hasKey: boolean; readonly model: string }[] = [], answer: (response: ServerResponse) => void;
+      let sent: { readonly hasKey: boolean; readonly model: string }[] = [], answer: (response: ServerResponse, most: number) => void;
       const keyed = async (): Promise<App> => { const one = app(asking); await createKeyStore(one.folder, safeStorage).set('claude', KEY); writeAskWay(one.folder, 'key'); return one; };
       beforeEach(async () => {
         sent = [];
         answer = (response) => { response.end(answered); };
-        const server = createServer((request, response) => { let body = ''; request.setEncoding('utf8').on('data', (piece: string) => { body += piece; }).on('end', () => { sent.push({ hasKey: request.headers['x-api-key'] === KEY, model: (JSON.parse(body) as { readonly model: string }).model }); answer(response); }); });
+        const server = createServer((request, response) => { let body = ''; request.setEncoding('utf8').on('data', (piece: string) => { body += piece; }).on('end', () => { const { max_tokens: most, model } = JSON.parse(body) as { readonly max_tokens: number; readonly model: string }; sent.push({ hasKey: request.headers['x-api-key'] === KEY, model }); answer(response, most); }); });
         await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
         shut = () => { server.closeAllConnections(); server.close(); };
         vi.stubEnv('GIMPSHOP_CLAUDE_API', `http://127.0.0.1:${(server.address() as AddressInfo).port.toString()}`);
@@ -486,6 +511,17 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
         const [none] = await heard([WRITE], { way: 'key', mostUsd: 0.1 }, one);
         expect(none!.why).toMatch(/It may still have cost up to \d+ cents on your API key\.$/u);
         expect(none!.usd).toBeGreaterThan(0.05);
+      });
+
+      it('questions that come at once go one after the other, so that a wish of letters without words stays within its most', async () => {
+        const one = await keyed(), dense = 'qXvZkJwQ'.repeat(45_000 / 8), handed = join(one.folder, 'desk', (lastId + 1).toString(16).padStart(32, '0'), 'handed');
+        // The person's own list: a program could not print that.
+        mkdirSync(handed, { recursive: true }); writeFileSync(join(handed, 'list.txt'), dense);
+        let now = 0, atOnce = 0;
+        // Each letter is one token, and every answer is as long as it may be.
+        answer = (response, most) => { atOnce = Math.max(atOnce, now += 1); setTimeout(() => { now -= 1; response.end(answered.replace('"input_tokens":100', '"input_tokens":0,"cache_creation_input_tokens":45000').replace('"output_tokens":1000', `"output_tokens":${most.toString()}`)); }, 20); };
+        const said = await heard(Array.from({ length: 12 }, () => question('writer', `The wish:\n${HARD}\n${dense}`)), { way: 'key', mostUsd: 1, texts: ['list.txt'] }, one, true), usd = said.reduce((sum, each) => sum + each.usd, 0);
+        expect([atOnce, sent.length > 1, usd <= 1], usd.toString()).toEqual([1, true, true]);
       });
 
       it('a saved choice of the plan keeps the key unused', async () => {

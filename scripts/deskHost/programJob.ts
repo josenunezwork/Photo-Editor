@@ -26,7 +26,8 @@ export interface JobPorts {
   readonly tell: (row: Told) => void;
 }
 
-const HEAD = 256 * 1024, MOST_WHY = 4000;
+const HEAD = 256 * 1024;
+export const MOST_WHY = 4000;
 /** `# stage 2: lay it` says the same as `# stage: lay it`. */
 const NUMBERED = /^(# ?stage)[ \t]+\d+[ \t]*[:.)–-]/gimu;
 const SAYS: Readonly<Record<string, string>> = {
@@ -36,18 +37,18 @@ const SAYS: Readonly<Record<string, string>> = {
 const saysOf = (tool: string): string => SAYS[tool] ?? 'Working on the picture';
 const isFile = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
 
-function sizeOf(path: string): { readonly width: number; readonly height: number } | null {
+export function sizeOf(path: string): { readonly width: number; readonly height: number } | null {
   const file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try { const head = new Uint8Array(HEAD), read = readSync(file, head, 0, HEAD, 0); return parseImageMetadataDimensionsFromPrefix(head.subarray(0, read), fstatSync(file).size); } finally { closeSync(file); }
 }
 
-/** The same tools; each call is told when it begins and when it is over. */
-function toldTools(tools: DeskTools, tell: JobPorts['tell'], next: () => number): DeskTools {
+/** The same tools; each call is told when it begins and when it is over. `onAnswer`: that tool has answered. */
+export function toldTools(tools: DeskTools, tell: JobPorts['tell'], next: () => number, onAnswer: (tool: string) => void = () => undefined): DeskTools {
   const told = async <T,>(tool: string, work: () => Promise<T>): Promise<T> => {
     const call = next(), from = performance.now(), row = (went: 'begun' | 'done' | 'failed'): void => { tell({ is: 'tool', call, tool, says: saysOf(tool), went, ms: went === 'begun' ? null : Math.round(performance.now() - from), by: null }); };
     row('begun');
     let went: 'done' | 'failed' = 'failed';
-    try { const made = await work(); went = 'done'; return made; } finally { row(went); }
+    try { const made = await work(); went = 'done'; onAnswer(tool); return made; } finally { row(went); }
   };
   const allTold = (more: MoreTools): MoreTools => Object.fromEntries(Object.entries(more).map(([tool, read]): [string, MoreTools[string]] => [tool, (args, pictures) => {
     const call = read(args, pictures);
