@@ -25,9 +25,22 @@ const STAYS = [
   'Witte achtergrond', '白い背景にしてください', '',
 ];
 
+/** What the first state of this took for an open wish, when a reader tried it: it went by a list of words that hold a wish back. */
+const MISREAD = [
+  'White background, 20% breathing space all round', 'White background, I need some empty space for a headline', 'White background with lots of air around the bottle', 'White background, 80 px of padding', 'Amazon main image, pure white',
+  'Make it ready for Amazon: pure white background', 'White background, product should take up 85% of the image', 'White background, product at 85 %', 'White background, pushed over to the east', 'White background, everything exactly how I shot it',
+  'White background, respect the composition', 'White background, I like the composition', 'White background, no other changes', 'White background, no other edits please', 'White background and that is all',
+  'White background, a third of the picture', 'White background, compact', 'Replace the background with white. Nothing more.', 'White background, airy, lots of negative space', 'White background, minimal look with the product far away',
+  'White background for an Instagram post', 'Weißer Hintergrund, nicht verschieben', 'Weißer Hintergrund, mit viel Luft drumherum', 'Nur den Hintergrund weiß machen', 'Weißer Hintergrund, Produkt nicht verändern',
+  'Weißer Hintergrund, Abstand 10 %', 'Solo cambia el fondo a blanco', 'Fondo blanco, no lo muevas', 'Fondo blanco, sin cambiar el producto', 'Fondo blanco con espacio para texto',
+  'Change uniquement le fond en blanc', 'Fond blanc, ne bouge pas le produit', 'Fond blanc, ne change rien au produit', 'Fond blanc avec de la marge', 'Weißer Hintergrund, Farben nicht verändern',
+  'Weißer Hintergrund, die Farben müssen stimmen', 'White background, the red must be true to life', 'White background, exact color please', 'White background, colours must match the fabric', 'White background, color accurate',
+  'White background, do not retouch the product', 'White background, no color correction', 'White background, the cream must look cream',
+];
+
 it('leaves size and place to the app only where a wish asks for a plain new ground and nothing more, in four languages', () => {
   expect(OPEN.length + STAYS.length).toBeGreaterThanOrEqual(80);
-  expect(STAYS.filter(leavesPlaceOpen)).toEqual([]);
+  expect([...STAYS, ...MISREAD].filter(leavesPlaceOpen)).toEqual([]);
   expect(OPEN.filter((wish) => !leavesPlaceOpen(wish))).toEqual([]);
 });
 
