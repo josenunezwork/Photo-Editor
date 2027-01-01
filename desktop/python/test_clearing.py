@@ -1,0 +1,163 @@
+"""What cg.clear believes of a filling, what it says of it and what it leaves alone. The app is played by a stand-in that fills just what it is told to; its own fillings: pyDeskFill.test.ts. Run: desktop/python/test.sh"""
+import contextlib
+import io
+import types
+import unittest
+from unittest import mock
+
+import cv2
+import numpy as np
+
+import cg
+from cg import check, link
+
+HIGH, WIDE = 300, 420
+YS, XS = np.mgrid[0:HIGH, 0:WIDE].astype(np.float32)
+THING = ((np.abs(XS - 200) < 42) & (np.abs(YS - 140) < 50)).astype(np.float32)
+SHADOW = np.exp(-(((XS - 222) / 52) ** 2 + ((YS - 194) / 15) ** 2) ** 2)
+DISC = (np.hypot((XS - 200) / 1.3, YS - 150) < 52).astype(np.float32)
+
+
+def grain(by, size=0.0):
+    rough = np.random.default_rng(3).normal(0, 1, (HIGH, WIDE)).astype(np.float32)
+    rough = cv2.GaussianBlur(rough, (0, 0), size) if size else rough
+    return by * rough / rough.std()
+
+
+def colored(light, tint=(1.0, 0.86, 0.72)):
+    return np.dstack([*(np.clip(np.rint(light * one), 0, 255).astype(np.uint8) for one in tint), np.full((HIGH, WIDE), 255, np.uint8)])
+
+
+WALL = colored(170 + 0.1 * XS - 0.08 * YS + grain(5, 1.2))
+BOARDS = colored(np.where(YS % 40 < 2, 90, 150 + 12 * np.sin(YS // 40 * 2.1)) + grain(7, 1.4))
+SAND = colored(150 + grain(9, 1.2) + grain(5, 9))
+SKY = colored(120 + 110 * np.exp(-((XS - 290) ** 2 + (YS - 210) ** 2) / 2 / 110 ** 2), (1.0, 0.95, 0.85))
+
+
+def dimmed(ground, shade=SHADOW, much=0.6):
+    return np.dstack([np.rint(ground[..., :3] * np.exp(-much * shade)[..., None]).astype(np.uint8), ground[..., 3]])
+
+
+def standing(ground, place, color=(40, 70, 160)):
+    return np.where(place[..., None] > 0.5, np.array([*color, 255], np.uint8), ground)
+
+
+def near(place, by):
+    return cv2.dilate((place > 0.15).astype(np.uint8), np.ones((2 * by + 1, 2 * by + 1), np.uint8)) > 0
+
+
+class App:
+    """Fills what is marked and 4 pixels around it with `ground`, and leaves the rest of the picture that it gets as it is. `ways`: what it does otherwise, as picture, mask -> (picture, what speaks against it)."""
+
+    def __init__(self, ground, **ways):
+        self.steps, self.cell, self.views, self.said = [], 1, 0, {}
+        self.ground, self.ways, self.asked = ground, ways, []
+
+    def call(self, tool, args, given):
+        way, (photo, cover) = args['way'], given
+        self.asked.append(way)
+        mask = np.ascontiguousarray(cover).reshape(HIGH, -1)[:, :WIDE] / 255
+        made = self.ways[way](photo, mask) if way in self.ways else (np.where(near(mask, 4)[..., None], self.ground, photo), None) if way == 'exact' else None
+        if made is None:
+            return {'ok': True, 'value': {'isFilled': False, 'against': None, 'larger': 'here'}}, []
+        picture, against = made
+        return {'ok': True, 'value': {'isFilled': True, 'against': against, 'larger': 'here'}}, [np.ascontiguousarray(picture).tobytes()]
+
+
+def only_light(photo, mask):
+    return np.where(near(mask, 4)[..., None], colored(np.full((HIGH, WIDE), 150.0)), photo), {'why': 'only the light of the ground was laid there, and none of its pattern', 'at': None}
+
+
+class Clearing(unittest.TestCase):
+    def cleared(self, photo, mask, ground, shadow=True, **ways):
+        app = App(ground, **{'light': only_light, **ways})
+        with mock.patch.object(link, 'desk', app), contextlib.redirect_stdout(io.StringIO()):
+            return cg.clear(photo, mask, shadow=shadow), app.asked
+
+    def unlike(self, made, truth, where):
+        return np.abs(made[..., :3].astype(int) - truth[..., :3])[where].mean()
+
+    def test_the_shadow_goes_with_its_thing_and_the_answer_says_how_far_that_reached(self):
+        dark = SHADOW > 0.1
+        for name, ground in (('wall', WALL), ('boards', BOARDS), ('sand', SAND)):
+            with self.subTest(ground=name):
+                lit = dimmed(ground)
+                photo = standing(lit, THING)
+                made, _ = self.cleared(photo, THING, ground)
+                beside = dark & ~near(THING, 4)
+                self.assertTrue(made.ok, made.why)
+                self.assertLess(self.unlike(made, ground, beside), 0.3 * self.unlike(photo, ground, beside))
+                np.testing.assert_array_equal(made.changed, (np.asarray(made) != photo).any(axis=-1))
+                self.assertGreater(made.changed[SHADOW > 0.5].mean(), 0.9)
+                self.assertFalse(made.changed[~near(THING, 4) & ~near(SHADOW > 0.05, 20)].any())
+                self.assertRegex(made.why, 'shadow beside it')
+
+    def test_a_shadow_that_stays_is_a_filling_that_shows(self):
+        for name, ground in (('wall', WALL), ('boards', BOARDS)):
+            with self.subTest(ground=name):
+                photo = standing(dimmed(ground), THING)
+                kept, asked = self.cleared(photo, THING, ground, shadow=False)
+                self.assertFalse(kept.ok)
+                self.assertRegex(kept.why, r'shadow .*stands at \(\d+')
+                self.assertFalse(kept.changed[~near(THING, 4)].any())
+                self.assertEqual(asked, ['light', 'exact'])
+                # It fills the photo as it was, whatever it is given.
+                stubborn, _ = self.cleared(photo, THING, ground, exact=lambda _, mask, own=photo, clean=ground: (np.where(near(THING, 4)[..., None], clean, own), None))
+                self.assertFalse(stubborn.ok)
+                self.assertRegex(stubborn.why, 'shadow still stands')
+
+    def test_where_there_is_no_shadow_nothing_beside_the_mask_changes(self):
+        for name, ground in (('sand', SAND), ('boards', BOARDS), ('sky', SKY)):
+            with self.subTest(ground=name):
+                # The chain took the ground around for a shadow and lit it.
+                ring = near(DISC, 60) & ~near(DISC, 4)
+                made, asked = self.cleared(standing(ground, DISC), DISC, ground, around=lambda photo, mask, on=ring, clean=ground: (np.where(on[..., None], dimmed(clean, much=-0.12), np.where(near(mask, 4)[..., None], clean, photo)).astype(np.uint8), None))
+                self.assertIn('around', asked)
+                self.assertTrue(made.ok, made.why)
+                self.assertFalse(made.changed[~near(DISC, 4)].any())
+
+    def test_light_that_the_chain_gives_back_is_kept_where_it_was_missing(self):
+        # A soft shadow all round has no place of its own.
+        soft = np.exp(-np.hypot((XS - 200) / 95, (YS - 150) / 75) ** 2)
+        plain = colored(170 + 0.1 * XS - 0.08 * YS + grain(1, 1.2))
+        photo = standing(dimmed(plain, soft, 0.35), DISC)
+        made, asked = self.cleared(photo, DISC, plain, around=lambda photo, mask: (plain, None))
+        beside = (soft > 0.3) & ~near(DISC, 4)
+        self.assertEqual((made.ok, asked), (True, ['even', 'around']), made.why)
+        self.assertLess(self.unlike(made, plain, beside), 0.3 * self.unlike(photo, plain, beside))
+
+    def test_a_patch_of_another_light_or_color_shows_and_true_ground_does_not(self):
+        flat = colored(np.full((HIGH, WIDE), 165.0), (1.0, 0.95, 0.85))
+        for name, ground, patch in (('sky', SKY, flat), ('boards', BOARDS, dimmed(BOARDS, np.ones((HIGH, WIDE)), 0.12)), ('sand', SAND, colored(SAND[..., 0] * 1.0, (1.0, 0.9, 0.9))), ('wall', WALL, dimmed(WALL, XS / 200 - 1, 0.4))):
+            photo = standing(ground, DISC)
+            with self.subTest(ground=name):
+                self.assertTrue(check.fill(photo, ground, DISC).ok)
+                said = check.fill(photo, np.where(near(DISC, 4)[..., None], patch, ground), DISC)
+                self.assertIn('step', [one.kind for one in said.faults])
+                self.assertRegex(said.why, r'edge of the filled place shows at \(\d+.*(darker|lighter|another color) than')
+                made, _ = self.cleared(photo, DISC, ground, exact=lambda photo, mask, by=patch: (np.where(near(mask, 4)[..., None], by, photo), None))
+                self.assertFalse(made.ok)
+                good, _ = self.cleared(photo, DISC, ground)
+                self.assertTrue(good.ok, good.why)
+
+    def test_a_piece_that_lies_there_again_and_again_shows(self):
+        own = 150 + grain(20, 3)
+        ground, again = colored(own), colored(np.tile(own[100:144, 20:70], (8, 9))[:HIGH, :WIDE])
+        photo = standing(ground, DISC)
+        self.assertNotIn('again', [one.kind for one in check.fill(photo, ground, DISC).faults])
+        self.assertIn('again', [one.kind for one in check.fill(photo, np.where(near(DISC, 4)[..., None], again, ground), DISC).faults])
+        made, _ = self.cleared(photo, DISC, ground, exact=lambda photo, mask: (np.where(near(mask, 4)[..., None], again, photo), None))
+        self.assertFalse(made.ok)
+
+    def test_it_says_which_filling_it_is_and_takes_none_in_silence(self):
+        broken = {'why': 'a line of the ground breaks off in it', 'at': [150, 118, 250, 122]}
+        both, _ = self.cleared(standing(BOARDS, DISC), DISC, BOARDS, shadow=False, exact=lambda photo, mask: (np.where(near(mask, 4)[..., None], BOARDS, photo), broken))
+        self.assertFalse(both.ok)
+        self.assertRegex(both.why, r'goes on out of what lies around.*a line of the ground breaks off in it at \(150, 118, 250, 122\).*Where \.ok is False the place shows')
+        # On a wall that has no pattern the light is enough, and that is said, too.
+        plain, asked = self.cleared(standing(SKY, DISC), DISC, SKY, shadow=False, light=lambda photo, mask: (np.where(near(mask, 4)[..., None], SKY, photo), None))
+        self.assertEqual((plain.ok, asked, plain.why), (True, ['light'], 'Only the light of the ground was laid there.'))
+
+
+if __name__ == '__main__':
+    unittest.main()
