@@ -127,7 +127,7 @@ def _old_pieces(seen, moved, way, want, has_changed, has_stayed, dyed):
         if is_kept:
             why = f"What was to stay {side_of(box, seen.box)} holds some of the thing itself{at(box)}, {percent(one['share'])} of it, and that kept its old color: draw the mask of what stays closer."
         elif is_inside:
-            why = f"A piece {side_of(box, seen.box)}{at(box)}, {percent(one['share'])} of the thing, still has its old color, though it was to change: recolor it by itself."
+            why = f"A piece {side_of(box, seen.box)}{at(box)}, {percent(min(1, one['share']))} of the thing, still has its old color, though it was to change: recolor it by itself."
         else:
             why = _missed(box, seen.box, one["share"])
         faults.append(Fault("old color", why, box, up_to_1(math.sqrt(one["share"] / 0.05)) if is_left else _strength(one), sure))

@@ -158,7 +158,7 @@ export function afterColor(before: Picture, after: Picture, { color, cover, kept
     faults.push({
       kind: 'old color', box: one.box, strong: isLeft ? upTo(Math.sqrt(one.share / 0.05)) : upTo(one.step / 0.25) * upTo(Math.sqrt(one.share / 0.05)), sure: isLeft ? 0.95 : Math.min(0.95, 0.4 + 0.35 * upTo(one.cut / (isInside ? 0.4 : 0.9)) + 0.2 * upTo(one.share / 0.02)),
       say: isKept ? `What was to stay ${where} holds some of the thing itself, ${percent(one.share)} of it, and that kept its old color: name what stays, {keep: find('the label', box)}, or draw its outline close round it.`
-        : isInside ? `A piece ${where}, ${percent(one.share)} of the thing, still has its old color, though it was to change: give the whole thing with find('…', box), or this piece a step of its own.`
+        : isInside ? `A piece ${where}, ${percent(Math.min(1, one.share))} of the thing, still has its old color, though it was to change: give the whole thing with find('…', box), or this piece a step of its own.`
           : missed(where, one.share),
     });
   }
