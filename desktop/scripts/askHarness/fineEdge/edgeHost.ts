@@ -60,17 +60,18 @@ export function drawIn(folder: string, { data, height, width }: Pixels, mask: Ui
     signal.throwIfAborted();
     const { HOME = '', TMPDIR = '/tmp' } = process.env, env = { PATH: '/usr/bin:/bin', HOME, TMPDIR, LANG: 'en_US.UTF-8', PYTHONUTF8: '1' };
     const child = spawn('/usr/bin/sandbox-exec', ['-p', OFFLINE, join(deskEnv(), 'bin/python'), '-s', '-P', '-B', edgeRules(), helperIn(folder), folder], { env, stdio: 'pipe', detached: true });
-    // All of its group, or a helper that hangs would stay in memory.
-    const end = (): void => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* It is gone. */ } }, clock = setTimeout(end, MOST_MS), isOver = (): void => { clearTimeout(clock); signal.removeEventListener('abort', end); };
-    signal.addEventListener('abort', end, { once: true });
     let beside = '', answer: Drawn | null | undefined;
+    const failed = (): void => { fail(new Error(beside.trim().split('\n').at(-1) || 'The networks did not come to an end.')); };
+    // All of its group, or a helper that hangs would stay in memory. Nobody waits for it: on a busy graphics chip it took two seconds to be gone.
+    const end = (): void => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* It is gone. */ } failed(); }, clock = setTimeout(end, MOST_MS), isOver = (): void => { clearTimeout(clock); signal.removeEventListener('abort', end); };
+    signal.addEventListener('abort', end, { once: true });
     const read = messageReader(({ is }, [made, band]) => { if (is === 'made' && made && band) answer = { made, band }; else if (is === 'other') answer = null; }, () => mask.length * 2);
     child.stdout.on('data', (piece: Buffer) => { try { read(piece); } catch (error) { beside = String(error); end(); } });
     child.stderr.setEncoding('utf8').on('data', (piece: string) => { beside = (beside + piece).slice(-2000); });
     // It may end while the photo is still being written to it; `close` says so.
     child.stdin.on('error', () => undefined);
     child.once('error', (error) => { isOver(); fail(error); });
-    child.once('close', () => { isOver(); if (answer !== undefined) done(answer); else fail(new Error(beside.trim().split('\n').at(-1) || 'The networks did not come to an end.')); });
+    child.once('close', () => { isOver(); if (answer !== undefined) done(answer); else failed(); });
     for (const part of writtenMessage({ is: 'edge', width, height }, [colors, mask])) child.stdin.write(part);
     child.stdin.end();
   });
