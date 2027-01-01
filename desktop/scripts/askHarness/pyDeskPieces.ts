@@ -11,6 +11,15 @@ import { grownTo, shrunk } from '@/lib/automation/cutTool/small';
 import { srgb8ToLabInto } from '@/lib/marketplace/color';
 import { evenOut } from '@/lib/selection/subjectEdge';
 
+/** What covers so much of a pixel has it. */
+const HALF = 128, isOn = (value: number | undefined): boolean => value !== undefined && value >= HALF;
+/** Of two masks: the share of what either has that both have, and the share of the first that lies in the other one. */
+export function shared(one: Uint8Array, other: Uint8Array): { readonly same: number; readonly inside: number } {
+  let both = 0, either = 0, own = 0;
+  for (let p = 0; p < one.length; p += 1) { const a = isOn(one[p]), b = isOn(other[p]); both += Number(a && b); either += Number(a || b); own += Number(a); }
+  return { same: either ? both / either : 0, inside: own ? both / own : 0 };
+}
+
 export interface Settled {
   /** The first cut, with the pieces of the other one that belong to the thing. */
   readonly cover: Uint8Array;
@@ -46,7 +55,7 @@ export function settledPieces(photo: Pixels, own: Uint8Array, other: Uint8Array)
   const none: Settled = { cover: own, taken: [], print: null, beside: [] }, area = roomRound(photo, own, other);
   if (!area) return none;
   const small = scaledPart(photo, area, SEES), { height, width } = small, size: Size = { width: area.right - area.left, height: area.bottom - area.top }, by = size.width / width;
-  const theirs = shrunk(partOf(other, photo.width, area), size, SEES), a = atLeast(shrunk(partOf(own, photo.width, area), size, SEES), 128), b = atLeast(theirs, 128), nearOwn = grown(a, width, height, SAME), all = a.reduce((sum, value, p) => sum + (value | b[p]!), 0);
+  const theirs = shrunk(partOf(other, photo.width, area), size, SEES), a = atLeast(shrunk(partOf(own, photo.width, area), size, SEES), HALF), b = atLeast(theirs, HALF), nearOwn = grown(a, width, height, SAME), all = a.reduce((sum, value, p) => sum + (value | b[p]!), 0);
   const parts = labelComponents(b.map((value, p) => Number(value && !nearOwn[p])), width, height), large = parts.components.filter(({ pixels }) => pixels >= all * LEAST);
   if (!large.length) return none;
   const inPhoto = ({ height: high, width: wide, x, y }: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }): Box => within({ left: area.left + x * by, top: area.top + y * by, right: area.left + (x + wide) * by, bottom: area.top + (y + high) * by }, photo);
@@ -67,7 +76,7 @@ export function settledPieces(photo: Pixels, own: Uint8Array, other: Uint8Array)
 
 function roomRound(photo: Size, own: Uint8Array, other: Uint8Array): Box | null {
   let left = photo.width, top = -1, right = 0, bottom = 0;
-  for (let y = 0, p = 0; y < photo.height; y += 1) for (let x = 0; x < photo.width; x += 1, p += 1) if (own[p]! >= 128 || other[p]! >= 128) { if (top < 0) top = y; bottom = y + 1; if (x < left) left = x; if (x >= right) right = x + 1; }
+  for (let y = 0, p = 0; y < photo.height; y += 1) for (let x = 0; x < photo.width; x += 1, p += 1) if (isOn(own[p]) || isOn(other[p])) { if (top < 0) top = y; bottom = y + 1; if (x < left) left = x; if (x >= right) right = x + 1; }
   if (top < 0) return null;
   const room = Math.max(right - left, bottom - top) * ROOM + 8;
   return within({ left: left - room, top: top - room, right: right + room, bottom: bottom + room }, photo);
