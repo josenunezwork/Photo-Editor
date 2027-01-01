@@ -141,7 +141,7 @@ desktop/python/test.sh    # the tests of cg alone, four files at a time, or only
 npx vite-node desktop/scripts/askHarness/pyDeskOnSample.ts # the real cut-out on a sample photo, and the times
 npx vite-node desktop/scripts/askHarness/pyDeskRims.ts # the edges of three sample photos on new grounds: old ground left before and after, and the times
 npx vite-node desktop/scripts/askHarness/pyDeskOneLook.ts # the seven sample photos in one look and 50 cards from a list: where the things stand, and the times
-npm run desk:models       # the app's larger fill for cg.clear: says what it would fetch, and fetches it only after a yes
+npm run desk:models       # the app's larger fill for cg.clear and its stronger cut-out model for cg.cutout: says what it would fetch, and fetches it only after a yes
 ```
 
 Without that Python the tests are skipped and say so; with `PYDESK_REQUIRED=1` they fail. The long tests that need the real program box are skipped without `npm --prefix desktop ci`, but in the gate (`GATE_BASE` set) or CI on a Mac they fail and name it.

@@ -53,9 +53,15 @@ function isChainOfAll(node: ts.Expression): boolean {
   return node.arguments.every((one) => isByItself(one, new Set())) && ((ts.isIdentifier(from) && from.text === 'photos') || isChainOfAll(from));
 }
 
+/** `photos`, or what code measured of each of them, a row a photo: `await photos.facts`. */
+function isAllOfThem(node: ts.Expression): boolean {
+  if (ts.isParenthesizedExpression(node)) return isAllOfThem(node.expression);
+  if (ts.isAwaitExpression(node)) return ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'facts' && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === 'photos';
+  return ts.isIdentifier(node) && node.text === 'photos';
+}
 /** `for (const one of photos) …` with steps and names of its own alone. */
 function isLoopOverAll(node: ts.Statement): boolean {
-  if (!ts.isForOfStatement(node) || !ts.isIdentifier(node.expression) || node.expression.text !== 'photos' || !ts.isVariableDeclarationList(node.initializer)) return false;
+  if (!ts.isForOfStatement(node) || !isAllOfThem(node.expression) || !ts.isVariableDeclarationList(node.initializer)) return false;
   const name = node.initializer.declarations[0]?.name, all = ts.isBlock(node.statement) ? node.statement.statements : [node.statement];
   return name !== undefined && ts.isIdentifier(name) && all.every((one) => (ts.isExpressionStatement(one) || ts.isVariableStatement(one)) && isByItself(one, new Set([name.text])));
 }

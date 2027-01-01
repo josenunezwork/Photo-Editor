@@ -14,26 +14,51 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Small mends in the editor (2027-01-01)
+- Ask takes a thing in the photo for a typing error far less often. "Darken the couch" was read as "darken the touch", and "stroller", "boots", "folder" and "marker" were changed in the same way. Real typing errors are still put right, also where the slip makes another word, as in "turn up the contract".
+- "Put it in an album" is no longer taken for a new scene, and "put it in my project" is no longer just refused. Ask asks what you meant.
+- "Make it bolder" gives more contrast and color. Before, it made the photo colder.
+- **Restore Old Photo** keeps the repairs you switched on when you go on to the Healing Brush. The button then says **Keep and Use the Healing Brush**. Before, they were lost. One **Undo** takes them back.
+- A new **Vibrance** treats dark skin as gently as light skin. Before, it raised the color of dark skin more. Other colors are as before, and so is every Vibrance in saved photos and Looks.
+- Ask still knows the looks it kept in a photo after an effect gets a newer rule, and changes them instead of laying a second one on top. A look it changes
+  keeps the rule it was made with.
+
+### Account (2027-01-01)
+- Account deletion is more thorough.
+
 ### Saved Looks
 - A Look that takes logos away finds more logos that reach over a product's edge: a label, a name or a flat shape in one color that the cut-out would have kept, and a name that lies on its own soft shadow. It holds those photos for you to look at.
 - When a photo is held because something in it may be a logo, the app and the commands now say where the first such thing lies, and what else it may be: a scrap, a shadow, or a part of the product that the outline left out.
 
 ### Text in Photoshop files
+- `npm run ask -- cards` fills wide cards. Where the card file was made from nothing by a line, sizes as `wide`, `4:3` or `1200x628` show the product large at one side, with its name and price beside it in the middle of the height. A long name takes up to three lines there before its letters get smaller. Before, a small product stood above its words, and half of the card was empty. Your own layered file keeps its layout.
+- `photos.facts` and `npm run ask -- look` measure a cut-out on clear ground as it is seen on white. Before, they called its ground black and the photo dark.
+- The new shadow of a very flat, wide thing, as a plate or a tray, lies under it. Before, a dark patch showed above it.
 - Words in a PSD keep their place when you retype them. Before, the title of a card made by `npm run ask -- cards` dropped onto the price, and words in other files could jump to the upper left corner. Text that you open with **Edit on Canvas** and close unchanged stays exactly as it was, and leaves no step in History. Lines with automatic leading keep their distance.
 - Text stays text when you save a PSD, in every font whose Photoshop name is known, not only Arial, Helvetica, Times New Roman and Courier New. Several lines, letter spacing, and words in several fonts, sizes and colors stay text too. The file keeps a picture of the text beside it, so it looks the same until somebody edits it. Text that still becomes a picture, such as text on a curve, turned text, or text behind a mask with a soft edge, is named with its reason before you save.
 - Struck-out prices, underlined words, capitals and text boxes stay text too, both when you save a PSD and when you open one. A box from another program opens as text only if its lines break at the same words here; otherwise it opens as a picture, as before.
 - `npm run ask -- cards` and the other commands that change words in a PSD now break the lines of a text box at its width. Before, they took its height for its width, and often refused the file.
+- On a card that `npm run ask -- cards` makes, the shadow of a thing fades out softly. Before, a photo from a line with a new ground, as `.ground('#efe9df', {size: [1200, 1500]})`, could show on its card where it ended: its shadow was cut off in a straight line at the side. To mend photos that you made before, run the line once more with a new folder after `--out`.
 
 ### Text that stays where it is
-- Underline, strikethrough, bold, italic, capitals and justified lines no longer move a text: its first line keeps its place, in a text box too. Before, underlining a whole text moved it down by about an eighth of its size. Underlined text that gets another size or font keeps its top in place, as plain text does. Saved projects look as they did.
+- Underline, strikethrough, bold, italic, capitals and justified lines no longer move a text: its first line keeps its place, in a text box too. Before, underlining a whole text moved it down by about an eighth of its size. Underlined text that gets another size keeps its top in place, as plain text does. Saved projects look as they did.
+- Another font in the same size no longer moves a text up or down: its first line stays on its baseline, so that a title and the price beside it still share a line. Before, its top stayed, and some fonts moved a title of 60 pixels by 6 to 12.
 
 ### Wishes in Python from the command line (`npm run ask -- python`)
+- A result of 50 megapixels that is new all over is checked and looked at like any other. Before, such a run could stop because checking it took too much memory. Programs for large photos need less memory, too.
+- What you should look at yourself is told on a line of its own, and no longer only in a later sentence of the note.
 - On a Mac, the app's part takes about 3.7 GB of memory at its peak, where it took about 5, when a program makes a layered file of 43 megapixels
-  and changes its words. The Python program itself takes nearly 5 GB more, as before.
+  and changes its words. What the Python program itself takes comes on top of that.
 - Several like things in one large photo are found in about a quarter less time.
 - When a program takes a thing out of a photo, what stands beside it stays exactly as it was. Where the filling shows, or a shadow or a part of the thing is left, it says so and where.
-- On boards, brick, cloth and other ground with a pattern, the place of a removed thing can now be filled with that pattern, and no longer only softly. This needs the larger fill on your Mac: `npm run desk:models` brings it, after a yes.
+- More of the fillings that show are now told, with the place: a hard edge around it, a straight line through it, an even patch where the ground has a pattern, one piece of the ground that lies there several times, marks across wood or cloth, or a narrow piece of the thing beside the mask. Of several fillings that show, you mostly get the one that shows least. Some can still be missed, so look at the place.
+- Without the larger fill, taking a thing off boards takes about a fifth less time.
+- On boards, brick, cloth and other ground with a pattern, the place of a removed thing can now be filled with that pattern, and no longer only softly. This needs the larger fill on your Mac: `npm run desk:models` brings it, after a yes. Programs that run inside the Mac app fill without it, as before, and no longer name that command.
 - **Ctrl-C** no longer throws a finished picture away: you get it, with the word that the check was not finished. The same holds when the time runs out. Press **Ctrl-C** once more to end at once.
+- A white or pale gray thing that gets a dark color keeps its gleam as a soft one, and no longer as a white spot with a hard rim. Where its light side was burnt out to white in the photo, the program says so. A broad faint shine can still be lost, and then nothing is said.
+- White words, a logo or a label on a pale gray, sand or linen thing stay white when a program gives it a dark color; they used to sink into it. A print that can hardly be read in the new color, like black words on navy, is named with its place. So is a label that a strong gleam runs into. A label hardly lighter than its box can still be lost without a word.
+- The edge of a thing with a new color has no flecks of the old color and no thin rim of the new one. That also holds where the mask is a little too narrow. In fur single hairs can keep the old color.
+- A new color takes as long as the thing is large, and no longer as the photo is: a few seconds in a photo of 48 megapixels, where it took eleven.
 - A new shadow fades out softly before the edge of its picture, so it no longer ends in a straight line on a larger page.
 - A finished picture in which a shadow still ends in a straight line is named, with the place. It can be missed beside a row of things that have one flat color each.
 - Words or other work that you put on a cut-out stay when it gets a shadow. Where it cannot be told which of two pictures of a thing is the right one, the program says so, and you should look.
@@ -48,6 +73,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - `line`, `look`, `run` and `cards` no longer stop at a file that is damaged or that your Mac does not let them open. The others are made, that one is named with the reason, and the command ends with 2, for not all is done. `python` ends with 2 then, too, and with `--say` a damaged photo no longer costs you the result.
 - A line goes on past such a file only where it does the same to each photo by itself, as in `photos.each((one) => one.light(0.3))` or `for (const one of photos) one.light(0.3).save()`. Any other line over several photos makes nothing and says so, for it could change another photo than you mean.
 - `mend` names a photo that cannot be opened before it asks you, and sends the others.
+- A line that only prints what was measured, `for (const one of await photos.facts) console.log(one.name, one.width)`, goes on past such a file too, names it and ends with 2. Of a damaged file all of them now say “It is damaged or not whole”, where some gave a code.
+- A line that says `found[1]` of a photo in which nothing was found, a cut-out on clear ground for instance, now hears how to name the thing by its place.
 - `review` names a picture that it could not show, with the reason, and no longer counts it as good.
 - A folder or a link that is named like a photo is named as left out.
 
@@ -60,6 +87,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ### Ctrl-C in `npm run ask`
 - However `npm run ask` ends, nothing that it started goes on by itself or costs anything more: also when its window is closed or the command is ended hard from outside.
 - One **Ctrl-C** while a wish is made or looked at keeps the picture that is there, and says that its check was not finished and what it cost. Run the same command again to go on: an answer that came before the stop is not asked or paid for again. Only `python` begins anew. Press **Ctrl-C** once more to end at once.
+
+### Cut-outs in Python and in Ask
+- A program at the Python desk gets its cut-outs from the app's stronger model where it is on your Mac, and the smaller one looks a second time, for each of them loses parts that the other one keeps. Without the stronger one all works as before, and a program says once how you get it: `npm run desk:models` brings it (162 MB) and asks first. Programs that run inside the Mac app cut with the smaller one, as before.
+- A right cut-out is seldom called doubtful any more. What does speak against one is said in words: a part that may be missing, a piece that hangs free in an opening, wire in nearly the color of its ground.
+- The pale middle of a plate, a tray, a dial or a mirror with a dark rim is no longer taken for the ground behind a ring, in Python and in Ask. Rings, frames and handles stay open. Where the photo does not show which of the two it is, the place is named.
+- On a busy Mac the same photo gives the same cut-out. Where a model did not answer in time it is said, and that cut-out is made anew the next time.
+- A cut-out from a photo of 48 megapixels takes about 4.5 GB of memory at its peak, where it took about 10.
+- In Ask, too, a part of a product in nearly the color of its ground stays, as the brown foot of a mug on boards, and the ground between the wires of a basket or a chair goes.
 
 ### Light in a dark photo, in Ask and in Python
 - Most dark photos of a product on pale ground now get the light they lack. Before, they often stayed dark and were called fine. A photo that is light enough stays exactly as it is, and so does a lit thing before black or a night with lamps.
@@ -115,6 +150,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The new Ask is now on in the Mac app for everybody who never chose. If you turned it off, it stays off. It runs on your Claude plan or a Claude API key. Before its first use a card says what is new, and nothing is sent before you press. It still makes mistakes: look before you Keep. With no AI account connected, or only a model on your Mac, Ask stays as it was. Turn it off in **Preferences**, under Ask.
 - Only what your Mac cannot do by itself goes to the new Ask. The rest is done there first, as before, and sends nothing. Where it could do only a part, Ask says so and takes the whole wish.
 - With an API key one wish has one amount, whatever you say after it. Each button that spends says how much is left, and a further amount begins only when you say yes to its price.
+- With an API key, a wish is held to its amount with very dense text too, such as long codes or a rare script. Where it could be close, Claude counts the question before it is sent, which is free. That count is an estimate, so a little more is set aside. For that count your words and pictures go to Claude, after your yes; the wish can then still be refused, if it would cost more than is left.
 - **Use Earlier Ask** is there before you send and after a result, not only when Ask gives up.
 - Where both Claude and Codex are on your Mac and you chose nothing under **Power**, Claude does the work. An account that is signed out is passed over.
 - A thing on a new background keeps the shadow it has in the photo where that can be told. Else it gets a new one, and the answer says which.

@@ -288,8 +288,8 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       expect([end.is, end.end, end.model, end.answers, end.files]).toEqual(['ended', 'in doubt', 'claude-opus-5-6', all.length, [{ file: 'tries/try-2/result.png', name: 'result.png', width: 60, height: 40 }]]);
       // Sonnet writes and looks, and every look at what Opus made is Sonnet's, too. The two results are laid beside each other.
       expect([all[0]!.model, all.filter(({ effort }) => effort === 'low').every(({ model }) => model === 'claude-sonnet-5-6'), all.some(({ model, page }) => model === 'claude-opus-5-6' && page.startsWith('Two programs'))]).toEqual(['claude-sonnet-5-6', true, true]);
-      expect(rows.filter(({ is }) => is === 'try').map(({ model, try: nth, went }) => [nth, went, model])).toEqual([[1, 'made', 'claude-sonnet-5-6'], [2, 'made', 'claude-opus-5-6'], [1, 'dropped', 'claude-sonnet-5-6'], [2, 'kept', 'claude-opus-5-6']]);
-      expect(rows.find(({ by, is }) => is === 'doubt' && by === 'look')).toMatchObject({ why: expect.stringContaining('The box is still blue.') as string, try: 2, picture: 0, place: [10, 10, 40, 30], weight: 2 });
+      expect(rows.filter(({ is, went }) => is === 'try' && went !== 'checked').map(({ model, try: nth, went }) => [nth, went, model])).toEqual([[1, 'made', 'claude-sonnet-5-6'], [2, 'made', 'claude-opus-5-6'], [1, 'dropped', 'claude-sonnet-5-6'], [2, 'kept', 'claude-opus-5-6']]);
+      expect(rows.findLast(({ by, is }) => is === 'doubt' && by === 'look')).toMatchObject({ why: expect.stringContaining('The box is still blue.') as string, try: 2, picture: 0, place: [10, 10, 40, 30], weight: 2 });
       expect(rows.filter(({ is }) => is === 'step').map(({ says }) => says)).toContain('That is not enough yet, so Claude Opus goes on');
       expect(rows.findLast(({ is }) => is === 'spent')).toMatchObject({ way: 'plan', usd: 0, answers: all.length });
       // What the steps needed is gone, and the result is there.
@@ -506,7 +506,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
 
       it('keeps to the amount over all questions of the wish, and tells what one without an answer may have cost', async () => {
         const one = await keyed();
-        expect(await heard([WRITE, WRITE], { way: 'key', mostUsd: 0.016 }, one)).toMatchObject([{ text: 'By key.' }, { why: 'This would have cost more than was said, so it was stopped.', usd: 0 }]);
+        expect(await heard([WRITE, WRITE], { way: 'key', mostUsd: 0.022 }, one)).toMatchObject([{ text: 'By key.' }, { why: 'This would have cost more than was said, so it was stopped.', usd: 0 }]);
         answer = (response) => { response.write('data: {"type":"message_start"}\n\n'); setTimeout(() => { response.destroy(); }, 20); };
         const [none] = await heard([WRITE], { way: 'key', mostUsd: 0.1 }, one);
         expect(none!.why).toMatch(/It may still have cost up to \d+ cents on your API key\.$/u);

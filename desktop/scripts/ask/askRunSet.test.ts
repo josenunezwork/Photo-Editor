@@ -19,7 +19,7 @@ it('a folder of more than 8 photos goes as a set: the price first, one look, one
   await expect(askWish(unasked, hands)).rejects.toThrow(/Nothing was sent/u);
   expect([asked.boxes, kinds.length, mostOf.length]).toEqual([0, 0, 0]);
   expect(await askWish(unasked, hands)).toEqual({ good: COUNT, check: 0, left: 0 });
-  expect(questions[0]).toMatch(/^9 photos\. .*the files’ names.*go to Claude.*About 47 cents.*never more than \$1\.67/u);
+  expect(questions[0]).toMatch(/^9 photos\. .*the files’ names.*go to Claude.*About 47 cents.*held to \$1\.67/u);
   expect([mostOf, kinds.filter((one) => one !== 'look'), kinds.filter((one) => one === 'look').length, asked.programs]).toEqual([[setPrice(COUNT).most / 100], ['eye', 'line'], Math.ceil(COUNT / 2), COUNT]);
   expect([pictures(here).length, stateOf(join(here, 'photos'))]).toEqual([COUNT, photos]);
   const { photos: rows, sum } = runOf(here), [proposed] = readdirSync(join(here, 'out/set/recipes'));

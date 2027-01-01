@@ -20,11 +20,11 @@ import { shellQuote } from '../../../scripts/catalogue/storage';
 import { answersIn } from '../askHarness/chainPorts';
 import { troubleText } from './askAskers';
 import { photosIn, type Given } from './askFiles';
-import { countsOf, isDone, type Counts, type Hands, type PhotoRow } from './askHands';
+import { countsOf, isAside, isDone, type Counts, type Hands, type PhotoRow } from './askHands';
 import { madeByOf } from './askMadeBy';
 import { agreed, ceilingOf } from './askMoney';
 import { HIDDEN, openRecord, printsOf, readRun, type RunFile } from './askRecord';
-import { isAside, keepRows, leftAs, ownWhy, tellRows, tellUnnamed } from './askRows';
+import { keepRows, leftAs, ownWhy, tellRows, tellUnnamed } from './askRows';
 import { readPhotos } from './askRun';
 import { shelfIn, usesShelf } from './askShelf';
 import { Sentence, type Asked } from './askWords';
@@ -35,7 +35,7 @@ export function tellFailed({ out: to }: Extract<Asked, { is: 'failed' }>, { here
   tellUnnamed(failed, told);
   told.say(!failed.length && aside.length ? `Nothing failed. ${aside[0]!.why}` : failed.length ? `${countNoun(failed.length, asked.word === 'cards' ? 'card' : 'photo')} of ${photos.length.toString()} failed. ${looked === 'code' ? 'Nobody but code looked at the others.' : ''}`.trim() : `Nothing failed: all ${photos.length.toString()} are good${sum.accepted ? ` or accepted by a person` : ''}.${sum.missing ? ` ${asked.word === 'cards' ? countNoun(sum.missing, 'row') : countNoun(sum.missing, 'photo')} of the ${asked.word === 'cards' ? 'list' : 'folder'} ${sum.missing === 1 ? 'is' : 'are'} not made yet.` : ''}`);
   told.row({ is: 'sum', word: 'failed', ...countsOf(photos), missing: sum.missing, looked });
-  return aside.length ? { ...countsOf(photos), left: countsOf(photos).left - aside.length } : countsOf(photos);
+  return countsOf(photos);
 }
 
 /** What was made of a photo before, as it lies in the folder of the run. */
@@ -67,7 +67,7 @@ export async function askMend(asked: Extract<Asked, { is: 'mend' }>, hands: Hand
   const way = asked.way ?? hands.savedWay(), trouble = hands.wayTrouble(way), each = ONCE_LIMITS.inGroup.usd, mostUsd = ceilingOf(wanted.length * each, asked);
   if (trouble) throw new Sentence(trouble);
   const paidBy = way === 'plan' ? await hands.paidBy() : null;
-  await agreed(`${countNoun(wanted.length, 'photo')} ${wanted.length === 1 ? 'goes' : 'go'} to Claude one by one, each as a small picture and places in it at full size, with its file’s name, what it was made by and why it failed. ${way === 'key' ? `Never more than ${moneyText(mostUsd)} on your API key.` : paidBy !== 'plan' ? SIGN_IN_COPY.pays[unlessPlan(paidBy)] : `${ASK_WAY_COPY.usesPlan} ${SIGN_IN_COPY.pastPlan}`}${way === 'key' ? '' : ` ${addedBy('claude')!}`}`, asked, hands.terminal, told, way === 'key' || paidBy === 'plan');
+  await agreed(`${countNoun(wanted.length, 'photo')} ${wanted.length === 1 ? 'goes' : 'go'} to Claude one by one, each as a small picture and places in it at full size, with its file’s name, what it was made by and why it failed. ${way === 'key' ? `Held to ${moneyText(mostUsd)} on your API key.` : paidBy !== 'plan' ? SIGN_IN_COPY.pays[unlessPlan(paidBy)] : `${ASK_WAY_COPY.usesPlan} ${SIGN_IN_COPY.pastPlan}`}${way === 'key' ? '' : ` ${addedBy('claude')!}`}`, asked, hands.terminal, told, way === 'key' || paidBy === 'plan');
   const given = photosIn(from, Infinity), record = await openRecord(out, from, given.names, run.asked, run.looked);
   try {
     const desk = mkdtempSync(join(tmpdir(), 'ask-mend-')), tools = hands.macTools(join(out, HIDDEN, 'cuts'));

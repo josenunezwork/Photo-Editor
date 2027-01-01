@@ -135,6 +135,12 @@ export const BRIGHTNESS_STEPS_PARAM = 'brightnessSteps';
  */
 export const STOPS_AT_EDGES_PARAM = 'stopsAtEdges';
 
+/**
+ * Hidden versioned setting of Vibrance: `1` guards skin from light to very dark alike (`vibranceColorfulness` in `curveMath.ts`); absent is the older
+ * rule, which raises the color of dark skin more than that of light skin, kept so stored edits do not change.
+ */
+export const EVEN_SKIN_PARAM = 'evenSkin';
+
 /** Above 8, Oil Paint reads every other pixel, so the largest radius costs what 8 does. */
 export const OIL_PAINT_MAX_RADIUS = 16;
 
@@ -457,6 +463,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'vibrance', label: 'Vibrance', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
       { name: 'saturation', label: 'Saturation', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
     ],
+    versionedParams: { [EVEN_SKIN_PARAM]: 1 },
   },
   'color-temperature': {
     label: 'Color Temperature',
@@ -1039,6 +1046,11 @@ export function usesSmoothRgbShift(type: string, params: Readonly<Record<string,
 /** True when a Film Grain node draws grain with no repeat (`EVEN_GRAIN_PARAM`). */
 export function usesEvenGrain(params: Readonly<Record<string, unknown>>): boolean {
   return opSelectsVersionedRule('film-grain', params, EVEN_GRAIN_PARAM);
+}
+
+/** True when a Vibrance node guards skin from light to very dark alike (`EVEN_SKIN_PARAM`). */
+export function usesEvenSkin(params: Readonly<Record<string, unknown>>): boolean {
+  return opSelectsVersionedRule('vibrance', params, EVEN_SKIN_PARAM);
 }
 
 /** True when a Ripple or Waves node mirrors the picture at its frame (`MIRRORED_FRAME_PARAM`). */

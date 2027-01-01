@@ -59,6 +59,7 @@ import { seeThrough } from './seeThrough';
 import { isSetAnew, setAnew } from './setAnew';
 import { markStood } from './standing';
 import { carryAnew } from './whole';
+import { diesOut } from './shadowDiesOut';
 import { oneTone } from './standsBehind';
 import { liesInPhoto } from './withoutHaze';
 import { isBuiltOn, rimSaid, SURE } from './unsure';
@@ -471,7 +472,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
       const hasNoFoot = thing.cutOff?.includes('bottom') === true && on !== 'wall', under = shade === false || on === false ? false : hasNoFoot ? this.#shop.front === 3 && isSet && on === undefined && 'wall' : on ?? 'floor', layers: { ground?: Picture; shadow?: Picture; thing?: Picture } = {};
       const below = isPlain || typeof what === 'function' ? null : await this.#shop.pictured(what), dark = typeof shade === 'object' && !cast ? await this.#shop.pictured(shade) : null;
       if (!isClear) layers.ground = below ? call(kit.resize, below.photo, { ...size, fit: 'cover' }) : typeof what === 'function' ? drawnBy(size.width, size.height, what) : call(kit.fill, size.width, size.height, what as string);
-      if (dark) layers.shadow = dark.photo; else if (!isClear && under) { const own = !cast && on === undefined && at === thing && !hasNoFoot && liesInPhoto(photo, thing, 2) ? ownShadow({ ...photo, left: 0, top: 0 }, [{ ...thing, left: thing.left - (photo.left || 0), top: thing.top - (photo.top || 0) }]) : null, drawn = own && 'shadow' in own ? own.shadow : call(kit.shadow, at, { on: under, ...(cast ? castBy(cast, at, unitOf(size, this.#shop.unit)) : {}) }); if (own) said.push(sentence('shadow' in own ? 'its shadow is the photo’s own' : `its shadow is a new one: ${own.why}`)); layers.shadow = typeof shade === 'number' ? thinner(drawn, Math.min(1, Math.max(0, shade))) : cast?.strength !== undefined ? thinner(drawn, cast.strength) : drawn; }
+      if (dark) layers.shadow = dark.photo; else if (!isClear && under) { const own = !cast && on === undefined && at === thing && !hasNoFoot && liesInPhoto(photo, thing, 2) ? ownShadow({ ...photo, left: 0, top: 0 }, [{ ...thing, left: thing.left - (photo.left || 0), top: thing.top - (photo.top || 0) }]) : null, drawn = own && 'shadow' in own ? own.shadow : call(kit.shadow, at, { on: under, ...(cast ? castBy(cast, at, unitOf(size, this.#shop.unit)) : {}) }); if (own) said.push(sentence('shadow' in own ? 'its shadow is the photo’s own' : `its shadow is a new one: ${own.why}`)); layers.shadow = diesOut(typeof shade === 'number' ? thinner(drawn, Math.min(1, Math.max(0, shade))) : cast?.strength !== undefined ? thinner(drawn, cast.strength) : drawn, at, size, under); }
       const ink = inkBox(thing)!, scale = at === thing ? 1 : at.width / (ink.right - ink.left), now = inkBox(at)!, much = Math.max((now.right - now.left) / size.width, (now.bottom - now.top) / size.height);
       const open = clear === undefined ? null : seeThrough(photo, thing, await this.masked(state, clear));
       // Its size and its shadow are those of the whole thing, or a clear rim would set it down elsewhere.

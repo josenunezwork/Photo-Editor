@@ -44,7 +44,7 @@ alternatives below cannot express natively:
   'object'` on payload columns and `char_length(...) between ...` bounds on provider,
   action, and target fields
   (`supabase/migrations/20260713000100_hosted_control_plane.sql:65, :97, :102, :123-125`).
-- **A CI-gated correctness net that only runs on Postgres.** The 106-assertion hosted
+- **A CI-gated correctness net that only runs on Postgres.** The 108-assertion hosted
   control-plane suite (`supabase/tests/hosted_control_plane.test.sql:6`) and the
   41-assertion project-sync suite (`supabase/tests/project_sync.test.sql:6`) run with a
   20-way concurrency race harness (`supabase/tests/concurrent_capacity.mjs`) in the

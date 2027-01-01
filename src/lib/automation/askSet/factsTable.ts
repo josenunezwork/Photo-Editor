@@ -21,7 +21,7 @@ import { places } from './sideBySide';
 import { rimColor } from './unlike';
 
 /** Goes up when a row would come out otherwise for the same photo: then nothing that was kept counts. */
-const ROWS_BY = 1;
+const ROWS_BY = 2;
 /** Photos in hand at once: each is held whole while its thing is found. */
 const READ_AT_ONCE = 3;
 const RIM_EDGE = 480, COPY_BYTES = 32 * 32 * 4;
@@ -113,8 +113,8 @@ function tabledIn(kept: Uint8Array | null, name: string, print: string): Tabled 
 }
 
 function firstOf(name: string, print: string, photo: Pixels): FirstRow {
-  const { copy, height, isWritten, light, sharp, width } = gistOf(name, photo, null);
-  return { name, print, width, height, isWritten, light, sharp, copy, rim: rimColor(scaled(photo, RIM_EDGE)) };
+  const shown = asSeen(photo), { copy, height, isWritten, light, sharp, width } = gistOf(name, shown, null);
+  return { name, print, width, height, isWritten, light, sharp, copy, rim: rimColor(scaled(shown, RIM_EDGE)) };
 }
 
 export function factsTable(hands: TableHands): FactsTable {
@@ -154,7 +154,7 @@ export function factsTable(hands: TableHands): FactsTable {
         const found = await hands.find(photo, name);
         if (found?.length !== photo.width * photo.height) return { row: { ...row, facts: null, ground: null, thing: null, isCut: false }, cover: null };
         const mask = { width: photo.width, height: photo.height, alpha: found }, by = Math.min(1, COVER_EDGE / Math.max(photo.width, photo.height)), size = { width: Math.round(photo.width * by), height: Math.round(photo.height * by) };
-        const { facts, ground, thing } = gistOf(name, photo, (small) => coverAt(mask, small)), made = { row: { ...row, facts, ground, thing, isCut: true }, cover: { ...size, alpha: coverAt(mask, size) } };
+        const { facts, ground, thing } = gistOf(name, asSeen(photo), (small) => coverAt(mask, small)), made = { row: { ...row, facts, ground, thing, isCut: true }, cover: { ...size, alpha: coverAt(mask, size) } };
         keep(key, tabledOut(made.row, made.cover));
         return made;
       })();
@@ -194,6 +194,8 @@ function isBare({ data, height, width }: Pixels): boolean {
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += y === 0 || y === height - 1 ? 1 : Math.max(1, width - 1)) { all += 1; if (data[(y * width + x) * 4 + 3]! < 128) clear += 1; }
   return clear > all * CLEAR;
 }
+/** A photo without a ground is measured as it is seen, on white: else it would be a dark one on black. */
+export const asSeen = (photo: Pixels): Pixels => (isBare(photo) ? onWhite(photo) : photo);
 /** A finished picture as `check` reads one (photoSet.ts), measured anew: nothing of the photo it was made from holds for it. Without `find` its thing is not looked for, and `box` and `fills` are left out; one without a ground shows by itself what its thing is. */
 export async function factsOfResult(name: string, picture: Pixels, find: TableHands['find'] | null): Promise<CheckedRow> {
   const isClear = isBare(picture), photo = isClear ? onWhite(picture) : picture, { height, width } = picture;

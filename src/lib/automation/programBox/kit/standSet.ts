@@ -4,6 +4,7 @@ import { enlargeWithDetail } from './enlarge';
 import { evenScale, fadesOn, heavyOf, type Heavy } from './heavy';
 import { checkedPicture, colorName, cut, fill, inkBox, inRange, readColor, type Rgb } from './pictures';
 import { shadow, stand, tallest, type Named } from './setting';
+import { diesOut } from './shadowDiesOut';
 import { leanOf } from './standing';
 import type { Size } from './lineFront';
 import { pixelsOf } from './lineGiven';
@@ -87,7 +88,7 @@ export function standSet(newFile: NewFile, given: readonly Named[], { ground = '
     if (isCut) wrong.push(`${name} is cut off below in its photo, so it rises from the lower edge and does not stand on the line of the others.`);
     const set = setDown(thing, own, { height: tall, centerX: width / 2, foot: isCut ? height + 1 : way === 'wall' ? at + tall / 2 : at }), doc = newFile({ width, height });
     if (color) doc.add(fill(width, height, ground), { name: 'Ground' });
-    if (!isCut) { const under = shadow(set, { on: way }); doc.add(under, { name: under.name }); }
+    if (!isCut) { const under = diesOut(shadow(set, { on: way }), set, { width, height }, way); doc.add(under, { name: under.name }); }
     doc.add(set, { name: thing.name ?? 'Thing' });
     return { ...told(doc.draw(), { said: `${name} is alone ${groundSaid}, ${isCut ? 'rising from the lower edge' : way === 'wall' ? 'in the middle' : 'standing'}, ${isEven ? 'and looks as large as the other things made by this rule' : 'as large as its photo allows'}.`, sure: 0.92 - wrong.length * 0.2, wrong }), ...(thing.name === undefined ? {} : { name: thing.name }) };
   });

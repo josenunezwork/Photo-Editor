@@ -2,13 +2,12 @@
 // Preferences (newAskChoice.ts) or, for tests, by starting the app with `--program-box`. When it is off, nothing of it is
 // opened or read. What may and may not happen: docs/adr/2215-a-program-that-ask-wrote-may-run-in-a-closed-box-in-the-mac.md and docs/adr/2213-the-new-ask-has-a-setting-in-the-mac-app.md.
 
-import { readFileSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { boxesAtOnce, PROGRAM_BOX_LIMITS } from '../../../src/lib/automation/programBox/programBox';
-import { openBoxPage } from '../codeBox/electron';
-import { ProgramBox } from '../codeBox/host';
+import { boxesAtOnce } from '../../../src/lib/automation/programBox/programBox';
+import { appBoxes } from '../codeBox/appBox';
+import type { ProgramBox } from '../codeBox/host';
 import { NEW_ASK_BY_DEFAULT, readNewAskChoice, writeNewAskChoice, type NewAskChoice } from '../newAskChoice';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 
@@ -22,22 +21,13 @@ export interface ProgramBoxSectionDeps {
   readonly most: () => number;
 }
 
-/** A quarter of the Mac's memory at most, so that a program at its limit never pushes the app itself out. */
-export const boxMemoryBytes = (total: number): number => Math.min(PROGRAM_BOX_LIMITS.memoryBytes, Math.floor(total / 4));
-
 function electronDeps(): ProgramBoxSectionDeps {
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- electron is external to the section bundle.
   const { app } = require('electron') as typeof import('electron');
-  const folder = nodePath.join(__dirname, '..', 'codeBox');
-  let source: string | null = null;
   return {
     isForced: () => app.commandLine.hasSwitch(PROGRAM_BOX_SWITCH),
     most: () => boxesAtOnce(totalmem()),
-    box: () => new ProgramBox({
-      openPage: (hear, gone) => openBoxPage(folder, hear, gone),
-      workerSource: () => (source ??= readFileSync(nodePath.join(folder, 'worker.js'), 'utf8')),
-      limits: { memoryBytes: boxMemoryBytes(totalmem()) },
-    }),
+    box: appBoxes(__dirname),
   };
 }
 

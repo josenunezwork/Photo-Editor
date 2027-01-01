@@ -27,9 +27,11 @@ const KIT = join(import.meta.dirname, '../../../src/lib/automation/programBox/ki
 /** The commands with the photo tools, as every writer of this command line reads them. No image model is ever there. */
 export const kitPage = (): string => photoGuide(readFileSync(join(KIT, 'PAGE.md'), 'utf8'), readFileSync(join(KIT, 'PHOTO.md'), 'utf8'), false);
 
+/** What a decoder says of a file that has no whole picture in it: a code, or `invalid PNG data`. */
+const DAMAGED = /^(?:[a-z\d]+(?:-[a-z\d]+)+|invalid .+ data)$/iu;
 /** Of a file that cannot be opened, in whole sentences. */
 export function unreadable(name: string, error: unknown): string {
-  const why = whyShut(error) ?? (error instanceof Error ? error.message.trim() : '');
+  const said = error instanceof Error ? error.message.trim() : '', why = whyShut(error) ?? (DAMAGED.test(said) ? 'It is damaged or not whole' : said);
   return `${name} cannot be read.${why ? ` ${why[0]!.toUpperCase()}${why.slice(1).replace(/\.$/u, '')}.` : ''}`;
 }
 /** Throws a sentence that names the first one that cannot be read. */

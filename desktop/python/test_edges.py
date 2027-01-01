@@ -1,6 +1,7 @@
 """The edge of a cut-out, on drawn things whose own colors are known. Real photos: scripts/pythonDesk.heavy.test.ts. Run: desktop/python/test.sh"""
 import contextlib
 import io
+import tracemalloc
 import unittest
 from unittest import mock
 
@@ -8,7 +9,7 @@ import cv2
 import numpy as np
 
 import cg
-from cg import edges
+from cg import edges, shadows
 
 RED, GREEN = (200, 40, 30), (40, 160, 60)
 
@@ -37,6 +38,18 @@ def furry():
         way = np.array([np.cos(turn), np.sin(turn)])
         cv2.line(big, *(tuple(int(v) for v in (800, 640) + way * far) for far in (290, dice.uniform(380, 480))), 255, 3)
     return cv2.resize(big, (200, 160), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+
+
+def tufted(way, tuft=0.9, width=2, many=35):
+    """A smooth ball, and the same one with short tufts on one side: to the right of it at 0 degrees, and at its foot at 90."""
+    ball, home = np.zeros((700, 900), np.uint8), np.array([450, 350])
+    cv2.circle(ball, (450, 350), 200, 255, -1)
+    hairs, dice = ball.copy(), np.random.default_rng(4)
+    for turn in np.radians(way) + dice.uniform(-0.35, 0.35, many):
+        on = np.array([np.cos(turn), np.sin(turn)])
+        cv2.line(hairs, *(tuple(int(v) for v in home + on * far) for far in (195, 200 + dice.uniform(8, 14))), 255, width)
+    clean, drawn = (cv2.GaussianBlur(one, (0, 0), 0.8).astype(np.float32) / 255 for one in (ball, hairs))
+    return clean, np.maximum(clean, drawn * tuft)
 
 
 def quietly(work):
@@ -86,6 +99,41 @@ class Edges(unittest.TestCase):
         np.testing.assert_allclose(cut.mask, given, atol=0.002)
         # The finer rim comes nearer to the hairs as they were drawn.
         self.assertLess(np.abs(cut.soft.mask - hairs).mean(), 0.5 * np.abs(given - hairs).mean())
+        # The cut that cg.shadow makes for itself is in nobody's hands.
+        self.assertNotIn('.soft', quietly(lambda: shadows._cut_of(mixed(hairs), given, given.shape, True))[1])
+
+    def test_single_hairs_drawn_crisp_are_fur_too_and_a_clean_line_is_none_at_any_size(self):
+        # One cut-out model draws a haze over fur and another one its hairs, with hardly a pixel between all and nothing.
+        mask, dice = np.zeros((900, 1100), np.uint8), np.random.default_rng(4)
+        cv2.circle(mask, (550, 450), 240, 255, -1)
+        ball = mask.copy()
+        for turn in dice.uniform(0, 2 * np.pi, 420):
+            way = np.array([np.cos(turn), np.sin(turn)])
+            cv2.line(mask, *(tuple(int(v) for v in (550, 450) + way * far) for far in (235, dice.uniform(260, 300))), 255, 2)
+        self.assertGreater(edges.soft_share(mask.astype(np.float32) / 255), edges.SOFT_SHARE)
+        for by in (0.2, 1, 3):
+            clean = cv2.GaussianBlur(cv2.resize(ball, None, fx=by, fy=by, interpolation=cv2.INTER_AREA if by < 1 else cv2.INTER_LINEAR), (0, 0), 0.8).astype(np.float32) / 255
+            self.assertLess(edges.soft_share(clean), edges.SOFT_SHARE / 4)
+
+    def test_a_photo_worked_out_in_parts_is_the_same_as_in_one_and_takes_little_memory(self):
+        hairs, dice = furry(), np.random.default_rng(2)
+        img = mixed(hairs)
+        img[..., :3] ^= dice.integers(0, 16, img[..., :3].shape, np.uint8)
+        with mock.patch.object(edges, 'STRIP', 7), mock.patch.object(edges, 'WINDOWS', 900):
+            parts = edges.own_colors(img, hairs), edges.fine_mask(img, hairs)
+        edges._kept.clear()
+        with mock.patch.object(edges, 'STRIP', 10_000), mock.patch.object(edges, 'WINDOWS', 10 ** 7):
+            whole = edges.own_colors(img, hairs), edges.fine_mask(img, hairs)
+        np.testing.assert_array_equal(parts[0], whole[0])
+        np.testing.assert_allclose(parts[1], whole[1], atol=1e-5)
+        large, mask = (cv2.resize(one, (1600, 1280)) for one in (img, disc()))
+        tracemalloc.start()
+        try:
+            edges.own_colors(large, mask)
+            most = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertLess(most, 10 * large.nbytes)
 
     def test_a_finer_rim_that_is_not_found_is_told(self):
         hairs = furry()

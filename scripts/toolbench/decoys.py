@@ -347,7 +347,7 @@ def old_rim(s):
 
 
 decoys('match with a thing', lambda s: [('the photo handed back', s.img), ('the thing is not there', rgba(ground('green', *s.cover.shape))), ('the thing got the tint of the ground', lit(before_green(s), (0.7, 1, 0.75))), ('the old ground round it', old_rim(s))], lambda s: [('the right one', before_green(s))])
-decoys('shading_of', lambda s: [('no light at all', np.ones_like(s.shade)), ('light from the other side', shade_of(s.cover[:, ::-1], 'box')[:, ::-1] if 'box' in s.name else shade_of(s.cover, 'ball', 'right')), *([('the print in it', s.shade * (1 + 2 * s.mark))] if s.mark.max() > 0.5 else [])], lambda s: [('the right one', s.shade), ('the right one, all of it lighter', s.shade * 1.3)])
+decoys('shading_of', lambda s: [('no light at all', np.ones_like(s.shade)), ('light from the other side', seen_light(s, shade_of(s.cover[:, ::-1], 'box')[:, ::-1] if 'box' in s.name else shade_of(s.cover, 'ball', 'right'))), *([('the print in it', seen_light(s) * (1 + 2 * s.mark))] if s.mark.max() > 0.5 else [])], lambda s: [('the right one', seen_light(s)), ('the right one, all of it lighter', seen_light(s) * 1.3)])
 
 # ---- words ----
 

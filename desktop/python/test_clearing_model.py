@@ -47,10 +47,12 @@ class Model(Clears):
 
     def test_where_there_is_no_model_the_photo_is_not_searched_for_what_that_must_not_see(self):
         shows = lambda photo, mask: (np.where(near(mask, 4)[..., None], dimmed(BOARDS, np.ones((HIGH, WIDE)), 0.12), photo), None)
-        for larger, times in (('lacking', 0), ('stuck', 1), ('here', 1)):
+        for larger, times, is_told in (('lacking', 0, True), ('stuck', 1, True), ('here', 1, False), ('none', 0, False)):
             with mock.patch.object(groundfill, 'filled', return_value=None) as filled:
                 made, asked = self.cleared(standing(BOARDS, DISC), DISC, BOARDS, larger=larger, around=shows)
             self.assertEqual((made.ok, asked, filled.call_count), (True, ['around', 'exact'], times), larger)
+            # Inside the Mac app there is none, and a command that could not help there is not named.
+            self.assertEqual('npm run desk:models' in made.why, is_told, larger)
 
     def test_on_plain_ground_no_model_is_asked_and_under_a_line_on_any_other_it_is(self):
         # There a model draws the shadow beside the thing on into its place.

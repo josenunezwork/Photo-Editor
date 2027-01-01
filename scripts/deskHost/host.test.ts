@@ -9,10 +9,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
+import { canTestBox, openBox } from '../../desktop/scripts/askHarness/boxPort';
 import { buildDeskHost } from '../../desktop/scripts/buildDeskHost.mjs';
 import { isDeskJobOver, rowsOfLines, type AnyDeskRow, type DeskEndedRow, type DeskFile, type DeskJob, type DeskTryRow } from '../../desktop/scripts/pydesk/deskRows';
 import { canTestDesk } from '../../desktop/scripts/pydesk/lockedPython';
-import { deskHostDoor, deskHostEnv, type DeskHostDoor } from './hostWire';
+import { deskHostDoor, deskHostEnv, type BoxKeeper, type DeskHostDoor } from './hostWire';
 
 /** `cutout` answers at once. `find` never comes back and does not hear of a stop, as a tool that hangs; with words it starts a process long after that, or keeps the whole host busy. */
 const STUBS = `export const deskTools = () => ({
@@ -57,11 +58,11 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
   afterEach(async () => { for (const { child, gone } of open) { child.kill('SIGKILL'); await gone; } open = []; });
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
-  const start = (jobs: string, { ask = () => Promise.reject(new Error('No model here.')), bundle = stubbed, env = {}, execArgv = [] }: { readonly ask?: Parameters<typeof deskHostDoor>[1]['ask']; readonly bundle?: string; readonly env?: Record<string, string>; readonly execArgv?: string[] } = {}): Started => {
+  const start = (jobs: string, { ask = () => Promise.reject(new Error('No model here.')), boxes, bundle = stubbed, env = {}, execArgv = [] }: { readonly ask?: Parameters<typeof deskHostDoor>[1]['ask']; readonly bundle?: string; readonly env?: Record<string, string>; readonly boxes?: BoxKeeper; readonly execArgv?: string[] } = {}): Started => {
     const child = fork(bundle, [join(home, jobs)], { serialization: 'advanced', env: { ...deskHostEnv(process.env), ...env }, execArgv, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] }), rows = new Map<string, AnyDeskRow[]>();
     let beside = '';
     child.stderr!.setEncoding('utf8').on('data', (piece: string) => { beside += piece; });
-    const door = deskHostDoor((message) => { child.send(message); }, { ask, onRow: (id, row, at) => { const all = rows.get(id) ?? []; all[at] = row; rows.set(id, all); } });
+    const door = deskHostDoor((message) => { child.send(message); }, { ask, ...(boxes ? { boxes } : {}), onRow: (id, row, at) => { const all = rows.get(id) ?? []; all[at] = row; rows.set(id, all); } });
     child.on('message', door.hear);
     const gone = new Promise<number | null>((done) => { child.once('exit', (code) => { door.lost(); done(code); }); }), one = { child, door, rows, beside: () => beside, gone };
     open.push(one);
@@ -101,6 +102,37 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     expect(rows.at(-1)).toMatchObject({ is: 'ended', end: 'refused', files: [] });
     // No program came from Sonnet, so Opus goes on, and says so in each of its questions.
     expect([steps[0] ?? 'sonnet', steps.at(-1), rows.filter((row) => row.is === 'step').map(({ says }) => says)]).toEqual(['sonnet', 'opus', expect.arrayContaining(['Claude Sonnet is writing the program', 'That is not enough yet, so Claude Opus goes on', 'Claude Opus is writing the program'])]);
+  });
+
+  it('tells what the look found before anybody else is asked, and at the end why Opus could not go on', async () => {
+    const LOST = 'The plan is used up.', FOUND = 'The rim shows blue.', code = `red = cg.open('cup.jpg').copy()\nred[..., 0] = ${RED}\ncg.finish(red, 'It is red.')`;
+    const look = JSON.stringify({ answers: [{ q: 'wish', see: FOUND, grade: 'back', kind: 'other', picture: 1, at: null, stage: null }, { q: 'words', see: 'There are none.', grade: 'fine' }] });
+    const host = start('found', { ask: (_, { step, to }) => (step === 'opus' ? Promise.reject(new Error(LOST)) : Promise.resolve({ text: to === 'writer' ? `\`\`\`python\n${code}\n\`\`\`` : look, usd: 0 })) });
+    const job: DeskJob = { is: 'wish', id: program('').id, wish: 'Make it red', photos: ['cup.jpg'], way: 'plan', pays: 'plan', mostUsd: 0 };
+    await begin(host, job);
+    const rows = await read(host, job), goesOn = rows.findIndex(({ says }) => says === 'That is not enough yet, so Claude Opus goes on');
+    const told = (some: readonly Row[]): unknown[] => some.flatMap(({ by, is, try: nth, went, why }) => (is === 'try' ? [[went, nth]] : is === 'doubt' ? [[by, why]] : []));
+    expect([told(rows.slice(0, goesOn)), told(rows.slice(goesOn))]).toEqual([[['made', 1], ['checked', 1], ['nobody', 'Nobody could look at the result.'], ['checked', 1], ['look', FOUND]], [['kept', 1], ['look', FOUND], ['way', LOST]]]);
+  });
+
+  it('hands over what a wish had finished before its program stopped, as a try that nobody checked', async () => {
+    const code = "img = cg.open('cup.jpg')\nmade = cg.each({'a.png': img, 'b.png': img}, lambda one: one.img)\nmissing", host = start('before', { ask: (_, { to }) => Promise.resolve({ text: to === 'writer' ? `\`\`\`python\n${code}\n\`\`\`` : 'I cannot.', usd: 0 }) });
+    const job: DeskJob = { is: 'wish', id: program('').id, wish: 'Both of them', photos: ['cup.jpg'], way: 'plan', pays: 'billed', mostUsd: 0 };
+    await begin(host, job);
+    const rows = await read(host, job), tries = rows.filter(({ is }) => is === 'try') as unknown as readonly DeskTryRow[];
+    expect([tries.map(({ files, went }) => [went, files.map(({ name }) => name)]), rows.at(-1)]).toMatchObject([[['made', ['a.png', 'b.png']]], { is: 'ended', end: 'refused', files: [] }]);
+    for (const { file } of tries[0]!.files) expect(await host.door.call('take', { id: job.id, file })).toMatchObject({ ok: true });
+  });
+
+  it('tells of a wish the small picture that each stage leaves, as it comes, but for a mask, and at the end what its writer wants the person to look at', async () => {
+    const stages = `# stage: open it\nimg = cg.open('cup.jpg')\n# stage: find it\nmask = img[..., 0] > 9\n# stage: color it\nred = img.copy()\nred[..., 0] = ${RED}\nred[..., 3] = 255\n# stage: hand it over\ncg.finish(red, 'It is red.', 'Red on red is hard to read.')`;
+    const host = start('pictures', { ask: (_, { to }) => Promise.resolve({ text: to === 'writer' ? `\`\`\`python\n${stages}\n\`\`\`` : 'I cannot.', usd: 0 }) });
+    const job: DeskJob = { is: 'wish', id: program('').id, wish: 'Make it red', photos: ['cup.jpg'], way: 'plan', pays: 'billed', mostUsd: 0 };
+    await begin(host, job);
+    const rows = await read(host, job), at = rows.findIndex(({ is }) => is === 'try'), told = rows.slice(0, at).filter(({ is }) => is === 'view');
+    expect(told.map(({ name, of }) => [of, name])).toEqual([['stage', 'img'], ['stage', 'red'], ['stage', 'red']]);
+    for (const { file } of told) expect(await host.door.call('take', { id: job.id, file: file as string })).toMatchObject({ ok: true });
+    expect([rows.filter(({ by, is }) => is === 'doubt' && by === 'writer').map(({ why }) => why), (rows.at(-1) as unknown as DeskEndedRow).note]).toEqual([['Red on red is hard to read.'], 'It is red.']);
   });
 
   it('runs a program, tells it in order, keeps the same rows in the folder, and hands out only the files that a row named', async () => {
@@ -160,6 +192,30 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     await begin(host, kinds);
     const all = await read(host, kinds), files = all.at(-1)!.files as readonly { readonly file: string; readonly name: string }[], jpeg = readFileSync(join(home, 'real', kinds.id, files[0]!.file));
     expect([files.map(({ name }) => name), all.filter(({ why }) => String(why).startsWith('Not handed over')), jpeg.includes(Buffer.from([0xff, 0xc2]))]).toEqual([['a.jpg', 'a.webp', 'a.png', 'a.tif'], [], true]);
+  });
+
+  it('fills a place without the larger fill, which never runs in there, and names no command that could not bring it', async () => {
+    const host = start('fill', { bundle: shipped }), job = program("img = cg.open('cup.jpg')\nimg[..., 3] = 255\nmask = np.zeros(img.shape[:2])\nmask[14:26, 22:38] = 1\nmade = cg.clear(img, mask)\ncg.finish(made, 'It is gone.')");
+    await begin(host, job);
+    expect((await read(host, job)).at(-1)).toMatchObject({ is: 'ended', end: 'done' });
+    const { printed } = JSON.parse(readFileSync(join(home, 'fill', job.id, 'cells/001.json'), 'utf8')) as { readonly printed: string };
+    expect(printed).toContain('cg.clear: The ground there is not even');
+    expect(printed).not.toContain('npm run');
+  });
+
+  it.runIf(canTestBox())('sets words in a box of whoever started it, and they stay text in a layered file', async () => {
+    const made = new Map<number, Awaited<ReturnType<typeof openBox>>>(), boxes: BoxKeeper = {
+      run: async (box, does, frame) => { const one = made.get(box) ?? await openBox(); made.set(box, one); return one.port[does](frame); },
+      over: (box, isOver) => { const one = made.get(box); one?.port.end(); if (isOver) { one?.close(); made.delete(box); } }, allOver: () => { for (const one of made.values()) one.close(); made.clear(); },
+    };
+    const host = start('words', { bundle: shipped, boxes });
+    const job = program("words = cg.text('SALE 20%', 60, '#c02020', font='Georgia', bold=True)\npage = cg.doc(600, 200)\npage.add(words, 'Title', at=(40, 50))\npage.save('page.psd')\nfrom psd_tools import PSDImage\none = PSDImage.open('page.psd')[0]\nprint(one.kind, one.text, one.left, one.top)\ncg.finish('page.psd', 'A page.')");
+    await begin(host, job);
+    const rows = await read(host, job);
+    expect([rows.at(-1), rows.filter(({ is }) => is === 'try').flatMap(({ files }) => (files as readonly { readonly name: string }[]).map(({ name }) => name))]).toMatchObject([{ is: 'ended', end: expect.stringMatching(/^(?:done|in doubt)$/u) as string, tools: expect.arrayContaining(['text']) as unknown }, expect.arrayContaining(['page.psd'])]);
+    expect((JSON.parse(readFileSync(join(home, 'words', job.id, 'cells/001.json'), 'utf8')) as { readonly printed: string }).printed).toContain('type SALE 20% 40 50');
+    // The job closes its box, for the next one may be days away.
+    expect(made.size).toBe(0);
   });
 
   it('says so when its Python is killed in the middle, ends that job, and does the next', async () => {

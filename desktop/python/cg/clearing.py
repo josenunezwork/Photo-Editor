@@ -56,8 +56,8 @@ AROUND, LIGHT = 'The ground there is not even: it goes on out of what lies aroun
 DREW = 'The ground there is not even: the fill model of the app drew how it goes on.'
 WITH_SHADOW = 'The soft shadow around it got its light back.'
 HINTS = {'lacking': 'With the larger fill of the app such ground often comes out better: `npm run desk:models` brings it to this Mac.',
-         'stuck': 'The larger fill of the app is on this Mac but did not run: `npm run desk:models` looks after it.', 'here': ''}
-"""For the person: nothing is fetched from here."""
+         'stuck': 'The larger fill of the app is on this Mac but did not run: `npm run desk:models` looks after it.', 'here': '', 'none': ''}
+"""For the person: nothing is fetched from here. Inside the Mac app there is none, and no command could bring it."""
 
 
 @dataclass
@@ -135,7 +135,7 @@ class _Place:
     def _is_drawn(self):
         """Whether the fill model of the app drew the place by itself (groundfill.py). That is a try like the first one, and goes through the same looks."""
         # Before it is asked the whole photo is searched for what it must not see.
-        made = None if self.larger == 'lacking' or is_plain(self.img, self.mask) else groundfill.filled(self.ground, self.mask)
+        made = None if self.larger in ('lacking', 'none') or is_plain(self.img, self.mask) else groundfill.filled(self.ground, self.mask)
         if not made:
             return False
         value, _ = asked('judge', {}, [self.ground, packed(self.mask, self.mask.shape), made.out])
