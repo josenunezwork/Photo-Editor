@@ -31,5 +31,5 @@ the package waits for a person's yes. So a mark that is only suspected still doe
 
 ## Cost
 
-The worker that tries a saved Look on sample photos is loaded on demand and grows by about 3 kB. Its ceiling goes from 354 to 358 kB,
+The worker that tries a saved Look on sample photos is loaded on demand and measures 355.8 kB now. Its ceiling goes from 354 to 358 kB,
 under the owner's word of 2026-12-22 that size ceilings may be raised when they stall a change.
