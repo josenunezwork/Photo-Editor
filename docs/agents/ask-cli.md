@@ -45,7 +45,9 @@ A photo is in one of four states. **good**: made, and code found nothing against
 
 The command ends with 0 when all are good or accepted, with 2 when some are to look at or left, and with 1 when it could not run or was stopped.
 
-**The same command goes on.** Typed again, it makes only what is missing: a photo that has its row, and whose pictures still lie there unchanged, is not made twice, and nothing is asked twice. A changed line, wish, recipe or knob makes its photos anew. A fresh start is a new folder.
+**The same command goes on.** Typed again, it makes only what is missing: a photo that has its row, and whose pictures still lie there unchanged, is not made twice, and no question that has its answer is asked twice. A changed line, wish, recipe or knob makes its photos anew. A fresh start is a new folder.
+
+**Ctrl-C stops it.** Press it once and wait for the last words. A picture that was finished by then is laid into the folder and named as one that nobody finished checking; the command says what it cost, and that the same command goes on from there. A question that was broken off is asked again and may so be paid twice. A second press ends all at once, with 130, and then only what was saved before is there. `review` works until it is stopped: there one press is its good end.
 
 ## The two fronts of the lines
 
