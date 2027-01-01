@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 
+import { KEPT_LIST } from '@/lib/automation/programBox/keptNames';
 import type { BoxStart, ProgramBoxLaid } from '@/lib/automation/programBox/programBox';
 
 import { at, ran } from './lines.harness';
@@ -83,4 +84,10 @@ it('a line does the same, and tells with the picture what it did; words above it
     expect([line, isBlue(62, 62), isBlue(138, 178), isBlue(145, 120)]).toEqual([line, true, true, false]);
   }
   expect((await laidBy("found[1].ground('#ffffff', {size: [400, 400]})")).some(({ anew }) => anew)).toBe(false);
+});
+
+it('a find at the desk does the same with what it was found by, and the picture that is kept there tells it', async () => {
+  const kept = async (step: string): Promise<(number | undefined)[]> => { const { results } = await ran(`await handedBack(await (async () => {${step}\n})());`, [], { front: 3, leftOpen: open, files: { [KEPT_LIST]: {} } }); return results.flatMap((one) => (one.kind === 'picture' ? [(one.laid as readonly ProgramBoxLaid[] | undefined)?.[0]?.anew?.larger] : [])); };
+  expect((await kept("return found[1].ground('#ffffff')")).map((one) => Math.round(one! * 100))).toEqual([152]);
+  expect(await kept("return found[1].ground('#ffffff', {stay: true})")).toEqual([undefined]);
 });
