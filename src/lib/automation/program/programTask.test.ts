@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs';
 
 import { expect, it } from 'vitest';
 
+import { ProgramBoxError } from '@/lib/automation/programBox/programBox';
 import { DESKTOP_MAX_AI_PROMPT_LENGTH } from '@/lib/platform/host/desktopBridgeContract';
 
-import { promptFor, type EarlierTry } from './programTask';
+import { happenedIn, promptFor, type EarlierTry } from './programTask';
 import { isGroup, writerPage } from './writerPage';
 
 it('fits into what the bridge carries, whatever was read, written and printed, and keeps the task, the newest program and the signs', () => {
@@ -70,4 +71,11 @@ it('explains to a wish the commands its files and words call for, names the othe
     expect(text).toContain('This is no picture.');
   }
   expect(told('mug.jpg: photo', 'The mug in teal (#2F7F83)', stopped, road).startsWith(told('mug.jpg: photo', 'The mug in teal (#2F7F83)', [], road).split('# Your task')[0]!)).toBe(true);
+});
+
+it('tells a line that takes a number where none was found the way that works', () => {
+  const said = (detail: string): string => happenedIn(new ProgramBoxError('program', detail, 1), '');
+  expect(said('ReferenceError: found is not defined')).toContain("photo.find('the shoe', [left, top, right, bottom])");
+  expect(said('ReferenceError: own is not defined')).toContain('(photo, knobs) =>');
+  expect(said('ReferenceError: foundation is not defined')).not.toContain('photo.find');
 });
