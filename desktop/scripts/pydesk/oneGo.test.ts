@@ -361,6 +361,15 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect([other.end.end, other.record.redos, other.end.doubts]).toEqual(['in doubt', [], [expect.stringMatching(/^cg\.clear in line 4: A smear .* is not known\.$/u)]]);
   });
 
+  it('settles that a cut-out may lack a part only where both looks were asked and find the part in the result, and no other doubt', async () => {
+    const step = (grade: string): string => `{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "step1", "see": "the whole cup", "grade": "${grade}"}]}`;
+    const ends = async (check: string, looks: readonly [string, string]): Promise<readonly [string, number, boolean]> => {
+      const { end, words } = await go({ program: () => block(`${CLEARS.replace("'rest'", `'${check}'`)}\ncg.finish(made[:70], 'Cleared.')`), look: (nth) => looks[nth % 2]! });
+      return [end.end, end.doubts.length, words('look')[0]!.includes('step1: On the way, in the step "selfcheck.tell(')];
+    };
+    expect(await Promise.all([ends('parts', [step('fine'), step('fine')]), ends('parts', [step('fine'), fine]), ends('parts', [step('fine'), step('small')]), ends('rim', [step('fine'), step('fine')])])).toEqual([['done', 0, true], ['in doubt', 1, true], ['in doubt', 1, true], ['in doubt', 1, false]]);
+  });
+
   it('does not take what code asked for where the picture came out worse', async () => {
     const { end, record } = await go({ program: () => block("cg.finish(cg.open('cup.png'))"), redo: () => block(`${ONE}\n${TWO}\n${THREE}`), look: () => fine, compare: (nth) => JSON.stringify({ place: 0, whole: nth % 2 ? 1 : 2 }) });
     expect([end.end, end.doubts.length, record.redos[0]!.isKept]).toEqual(['in doubt', 1, false]);

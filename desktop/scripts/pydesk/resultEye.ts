@@ -32,11 +32,12 @@ export interface Finding {
   /** Of the program, from 0: the one to do again. Null where nothing tells. */
   readonly stage: number | null;
 }
-export interface Judged { readonly findings: readonly Finding[]; /** Why nobody looked, or null. */ readonly unseen: string | null; /** Results that the look did not see, by name. */ readonly notSeen: readonly string[]; /** Checks that failed themselves. */ readonly broken: readonly string[]; readonly facts: readonly string[] }
+export interface Judged { readonly findings: readonly Finding[]; /** Why nobody looked, or null. */ readonly unseen: string | null; /** Results that the look did not see, by name. */ readonly notSeen: readonly string[]; /** Checks that failed themselves. */ readonly broken: readonly string[]; readonly facts: readonly string[]; /** Of `doubted`, by number: what every look found right in the finished picture. */ readonly settled?: readonly number[] }
 /** What code found, and what a look at it shows. */
 export interface Measured extends Omit<Judged, 'unseen'> { readonly shown: readonly Said[]; readonly sizes: readonly (readonly [number, number] | null)[] }
 export interface SeenStage { readonly title: string; readonly picture: { readonly path: string; readonly width: number; readonly height: number } | null }
-export interface MadeResult { /** Numbers the try. */ readonly name: string; readonly files: readonly string[]; readonly stages: readonly SeenStage[]; readonly goals: readonly string[]; readonly code: string }
+export interface MadeResult { /** Numbers the try. */ readonly name: string; readonly files: readonly string[]; readonly stages: readonly SeenStage[]; readonly goals: readonly string[]; readonly code: string; /** What a tool was not sure of in its own work, where nothing tells whether that went into the result. `line`: of the program. */ readonly doubted?: readonly Doubted[] }
+export interface Doubted { readonly check: string; readonly why: string; readonly line: string }
 export interface GivenPhoto { readonly name: string; readonly says: string; readonly view: string }
 export interface ResultEye {
   readonly photos: readonly GivenPhoto[];
@@ -92,11 +93,18 @@ function isSmallPlace(at: unknown, size: readonly [number, number] | null | unde
   return place !== null && (place[2] - place[0]) * (place[3] - place[1]) < MOST_OF_IT * size![0] * size![1];
 }
 
+/** That a part is missing shows in the finished picture, whatever became of the cut-out on the way. A rough rim does not show for sure: two looks called one fine that a judge saw at a glance. So it stays told, as all else does. */
+const SHOWS_IN_RESULT: ReadonlySet<string> = new Set(['parts']);
+const stepsAsked = (doubted: readonly Doubted[]): readonly string[] => doubted.flatMap(({ check, line, why }, n) => (SHOWS_IN_RESULT.has(check)
+  ? [`step${n + 1}: On the way, in the step ${JSON.stringify(line)}, a tool doubted its own cut-out: ${JSON.stringify(why)} Places in there are pixels of that step and not of the finished picture. A later step may have put the part back, or not. Find that thing in its given photo and say what it has at that side; then find it in the finished picture. Is that part there, whole, from end to end? This asks for nothing else: a rough edge belongs to the other questions. Grade fine only if you see the part there, and back if any of it is missing.`] : []));
+const settledIn = (text: string, doubted: readonly Doubted[]): readonly number[] => { const said = jsonIn(text), answers: readonly unknown[] = isRecord(said) && Array.isArray(said.answers) ? said.answers : []; return doubted.flatMap(({ check }, n) => { const own = answers.filter((one) => isRecord(one) && one.q === `step${n + 1}`); return SHOWS_IN_RESULT.has(check) && own.length && own.every((one) => isRecord(one) && one.grade === 'fine') ? [n] : []; }); };
+
 function answersIn(text: string, results: number, stages: number, sizes: readonly (readonly [number, number] | null)[]): readonly Finding[] | null {
   const said = jsonIn(text);
   if (!isRecord(said) || !Array.isArray(said.answers) || !said.answers.length) return null;
   return said.answers.flatMap((one: unknown): Finding[] => {
-    if (!isRecord(one) || typeof one.q !== 'string' || typeof one.see !== 'string') return [];
+    // A doubted step that is not fine stays told as its tool said it.
+    if (!isRecord(one) || typeof one.q !== 'string' || typeof one.see !== 'string' || /^step\d+$/u.test(one.q)) return [];
     const { at, grade, picture, q, see, stage, unasked } = one, isBack = grade === 'back';
     // What a small model sees at the first glance and calls small is a true fault where it names a small place; any other small thing is not worth a new stage.
     if (!isBack && !(grade === 'small' && q === 'first')) return [];
@@ -183,14 +191,19 @@ export async function openResultEye({ env, folder, photos: files, signal: until,
       return { findings: await withStages(made, byCode, sizes), broken, facts, notSeen, shown: looked, sizes };
     },
     look: async (wish, made, { broken, facts, findings: byCode, notSeen, shown: looked, sizes }, signal) => {
-      const goals = made.goals.map((goal, n) => `g${n + 1}: Is this true: ${JSON.stringify(goal)}`), questions = [...goals, ...Object.entries(QUESTIONS).map(([id, text]) => `${id}: ${text}`)].join('\n');
+      const doubted = made.doubted ?? [], goals = made.goals.map((goal, n) => `g${n + 1}: Is this true: ${JSON.stringify(goal)}`), questions = [...goals, ...Object.entries(QUESTIONS).map(([id, text]) => `${id}: ${text}`), ...stepsAsked(doubted)].join('\n');
       const words = `The wish: ${JSON.stringify(wish)}\n\nFacts:\n${[`${made.files.length} result${made.files.length === 1 ? '' : 's'}, ${photoNames.length} photo${photoNames.length === 1 ? '' : 's'} given`, ...facts].map((fact) => `- ${fact}`).join('\n')}\n\nThe stages of the program:\n${made.stages.map(({ title }, n) => `${n + 1}. ${JSON.stringify(title)}`).join('\n')}\n\nThe questions, by name:\n${questions}`;
       if (!looked.length) return { findings: byCode, unseen: 'The result is no picture that can be looked at.', notSeen: [], broken, facts };
-      const look = async (): Promise<readonly Finding[] | null> => answersIn((await ask({ to: 'eye', about: 'look', page: EYE_PAGE, said: [...given(), ...looked, words] }, signal)).text, Math.min(made.files.length, MOST_LOOKED_AT), made.stages.length, sizes);
+      const look = async (): Promise<{ readonly found: readonly Finding[]; readonly settled: readonly number[] } | null> => {
+        const { text } = await ask({ to: 'eye', about: 'look', page: EYE_PAGE, said: [...given(), ...looked, words] }, signal), found = answersIn(text, Math.min(made.files.length, MOST_LOOKED_AT), made.stages.length, sizes);
+        return found && { found, settled: settledIn(text, doubted) };
+      };
       const [first, second] = await Promise.allSettled([look(), look()]);
       signal.throwIfAborted();
-      const heard = [first, second].flatMap((one) => (one.status === 'fulfilled' && one.value ? [one.value] : [])), doubts = await withStages(made, joined(heard.flat()), sizes);
-      return { findings: [...byCode, ...doubts], unseen: heard.length ? null : 'Nobody could look at the result.', notSeen: heard.length ? notSeen : [], broken, facts };
+      const heard = [first, second].flatMap((one) => (one.status === 'fulfilled' && one.value ? [one.value] : [])), doubts = await withStages(made, joined(heard.flatMap(({ found }) => found)), sizes);
+      // One look alone settles nothing, nor do two that did not see every result.
+      const settled = heard.length === 2 && !notSeen.length ? heard[0]!.settled.filter((n) => heard[1]!.settled.includes(n)) : [];
+      return { findings: [...byCode, ...doubts], unseen: heard.length ? null : 'Nobody could look at the result.', notSeen: heard.length ? notSeen : [], broken, facts, settled };
     },
     compare: async (wish, older, newer, { at, picture, why }, signal) => {
       const before = nameOf(older, picture), after = newer.files[picture] ? nameOf(newer, picture) : null;

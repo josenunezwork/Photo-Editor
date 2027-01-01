@@ -15,7 +15,7 @@ import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
 import { changedBy, isNamedStage, namesSetIn, namesUsedLater, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
 import { noFile } from './forPerson';
 import { openPyDesk, type CellResult } from './pyDesk';
-import { openResultEye, type AskModel, type Finding, type Judged, type MadeResult, type Measured, type Question, type Said } from './resultEye';
+import { openResultEye, type AskModel, type Doubted, type Finding, type Judged, type MadeResult, type Measured, type Question, type Said } from './resultEye';
 
 export interface OneGoAsk {
   readonly wish: string;
@@ -86,7 +86,7 @@ const wordsOf = (name: string, text: string): string => `Given: ${name}, in ../g
 /** Ends the run without a result, in words for the person. */
 class Refused extends Error { constructor(message: string, readonly question: string | null = null) { super(message); } }
 interface Live { readonly stage: ProgramStage; readonly isGood: boolean; readonly result: CellResult }
-interface Made extends MadeResult { /** What the tools found wrong in their own work and what went on into the result, or may have. */ readonly own: readonly Finding[]; readonly ownDoubts: readonly string[]; readonly note: string; readonly program: readonly ProgramStage[]; /** In memory after each stage. */ readonly names: readonly StageLeft['names'][] }
+interface Made extends MadeResult { /** What the tools found wrong in their own work and what went on into the result, or may have. */ readonly own: readonly Finding[]; readonly doubted: readonly (Doubted & { readonly said: string })[]; readonly note: string; readonly program: readonly ProgramStage[]; /** In memory after each stage. */ readonly names: readonly StageLeft['names'][] }
 
 const byCode = ({ by }: Finding): boolean => by === 'code';
 /** Where a finding of code names no stage: a layered file belongs to where it is made, all else to the end. */
@@ -97,16 +97,16 @@ const placed = (program: readonly ProgramStage[]) => (one: Finding): Finding => 
   return { ...one, stage: at >= 0 ? at : program.length - 1 };
 };
 /** What a tool says of its own work counts as found by code only where that work is seen in the result and nobody can have meant it so. Each thing once. */
-function ownFaults(all: readonly EndFault[], live: readonly Live[]): Pick<Made, 'own' | 'ownDoubts'> {
-  const own: Finding[] = [], ownDoubts: string[] = [], told = new Set<string>();
+function ownFaults(all: readonly EndFault[], live: readonly Live[]): Pick<Made, 'own' | 'doubted'> {
+  const own: Finding[] = [], doubted: Made['doubted'][number][] = [], told = new Set<string>();
   for (const { at, cell, certain, check, line, picture, tool, went, why } of [...all].sort((a, b) => Number(b.certain && b.went === 'on') - Number(a.certain && a.went === 'on'))) {
     if (went === 'gone' || told.has(why)) continue;
     told.add(why);
     const stage = live.findIndex(({ result }) => result.cell === cell), by = `cg.${tool}${line === null ? '' : ` in line ${line}`}`;
     if (certain && went === 'on') own.push({ id: `${tool}: ${check}`, by: 'code', why, mend: `${by} says it of its own work, in .ok and .why.`, weight: 2, picture, at, stage: stage < 0 ? null : stage });
-    else if (ownDoubts.length < MOST_OWN_DOUBTS) ownDoubts.push(`${by}: ${why} Whether that is seen in the result is not known.`);
+    else if (doubted.length < MOST_OWN_DOUBTS) doubted.push({ check, why, line: (line !== null && live[stage]?.stage.code.split('\n')[line - 1]?.trim().slice(0, 200)) || `cg.${tool}`, said: `${by}: ${why} Whether that is seen in the result is not known.` });
   }
-  return { own, ownDoubts };
+  return { own, doubted };
 }
 /** What can have something written again. */
 const moves = ({ isUnasked, isVague }: Finding): boolean => !isUnasked && !isVague;
@@ -123,8 +123,10 @@ export function mainOf(findings: readonly [Finding, ...Finding[]]): Finding {
   for (const { picture, weight } of findings) heavy.set(picture, (heavy.get(picture) ?? 0) + weight);
   return byCode(first) ? first : findings.reduce((main, one) => (heavy.get(one.picture)! > heavy.get(main.picture)! ? one : main));
 }
-const endOf = ({ files, note, ownDoubts }: Made, { findings, notSeen, unseen }: Judged, brokeOff = ''): OneGoEnd => {
-  const doubts = [...findings.map(({ why }) => why), ...ownDoubts, unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
+/** What no look has settled. */
+const ownDoubtsOf = ({ doubted }: Made, { settled = [] }: Pick<Judged, 'settled'>): readonly string[] => doubted.filter((_, n) => !settled.includes(n)).map(({ said }) => said);
+const endOf = (made: Made, judged: Judged, brokeOff = ''): OneGoEnd => {
+  const { files, note } = made, { findings, notSeen, unseen } = judged, doubts = [...findings.map(({ why }) => why), ...ownDoubtsOf(made, judged), unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
   return { end: doubts.length ? 'in doubt' : 'done', files, note, doubts, question: null };
 };
 export const placeSaid = ({ at, picture }: Finding, many: number): string => `${at ? `at (${at.join(', ')}) of the result` : 'in all of the result'}${many > 1 ? `, picture ${picture + 1}` : ''}`;
@@ -335,6 +337,6 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     if (made) { record.program = made.program; record.goals = made.goals; }
     if (seen) { record.findings = seen.findings; record.facts = seen.facts; record.broken = seen.broken; }
     record.end = end;
-    return { end, record, made: made && { shown: eye.wholeOf(made, []), ownDoubts: made.ownDoubts } };
+    return { end, record, made: made && { shown: eye.wholeOf(made, []), ownDoubts: ownDoubtsOf(made, seen ?? {}) } };
   } finally { await save(); await desk.close(); }
 }
