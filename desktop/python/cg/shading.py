@@ -23,8 +23,9 @@ BESIDE = 2
 
 @told
 def shading_of(img, mask=None):
-    """cg.shading_of(img, mask) -> the light alone on what the mask holds, as (height, width) float: 1 in its usual light, 0.5 where half as much falls, up to 2 on its lit side.
-    Folds, shade and gleams are in it; the color of the surface, a print on it and its fine grain are not. Outside the mask it is 1.
+    """cg.shading_of(img, mask=None) -> the light alone on what the mask holds.
+
+    It is (height, width) float: 1 in its usual light, 0.5 where half as much falls, up to 2 on its lit side. Folds, shade and gleams are in it; the color of the surface, a print on it and its fine grain are not. Outside the mask it is 1.
     For a new cloth, pattern or color: cg.apply_shading(cloth, cg.shading_of(img, mask), img, mask)."""
     img = picture(img)
     height, width = img.shape[:2]
@@ -75,8 +76,10 @@ def _laid_back(new, img, cover):
 
 @told
 def apply_shading(new, shading, img=None, mask=None):
-    """cg.apply_shading(new, shading) -> the picture new in that light: each pixel as many times lighter or darker as cg.shading_of says, so that a new cloth has the old folds.
-    new: a picture as large as the shading, or a color for a plain cloth. A light one is held under white on its lit side, where its folds would else be lost.
+    """cg.apply_shading(new, shading, img=None, mask=None) -> a new cloth or color in that light.
+
+    Each pixel of new comes as many times lighter or darker as cg.shading_of says, so that a new cloth has the old folds. new: a picture as large as the shading, or a color for a plain cloth.
+    A light one is held under white on its lit side, where its folds would else be lost.
     With img and mask, as cg.shading_of got them -> img with the new surface in the place of the old one, without a rim of the old color; outside the mask nothing changes. That result has .ok and .why.
     A pattern is not bent along the thing: where that would show, warp it first."""
     if not isinstance(shading, np.ndarray) or shading.ndim != 2 or not np.issubdtype(shading.dtype, np.floating) or not np.isfinite(shading).all() or shading.min() < 0:

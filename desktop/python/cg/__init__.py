@@ -3,24 +3,31 @@ a place is (x0, y0, x1, y1) in the picture's own pixels, and arrays are indexed 
 from . import check
 from .clearing import clear
 from .coloring import match, recolor, relight
-from .laying import lay
+from .layered import layered
 from .layers import doc, text
+from .laying import lay
+from .layout import fit, grid
 from .lettering import paragraph, plate, text_on_arc, text_size
+from .one_look import same
 from .pictures import open, save
 from .printing import print_on
 from .rooms import free_room
 from .seeing import NoFinder, NothingFound, cutout, find
+from .sets import photos, usual
 from .shading import apply_shading, shading_of
 from .shadows import shadow
+from .sheet import sheet
 from .stickers import sticker
 from .talk import ask, finish, goals, look
 from .told import WrongCall
+from .variants import variants
 from .view import show
 from .writing import write_on
 
 # What the guide tells and `from cg import *` gives. cg.ask works and is not in it: nobody can answer in the middle of a run yet.
 __all__ = ['open', 'save', 'show', 'find', 'cutout', 'lay', 'goals', 'look', 'finish',
            'recolor', 'match', 'relight', 'shadow', 'clear', 'text', 'doc',
+           'photos', 'usual', 'same', 'sheet', 'grid', 'fit', 'layered', 'variants',
            'print_on', 'free_room', 'paragraph', 'text_size', 'text_on_arc', 'plate', 'write_on', 'sticker', 'shading_of', 'apply_shading', 'check', 'NoFinder', 'NothingFound', 'WrongCall']
 
 

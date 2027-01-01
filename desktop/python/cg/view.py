@@ -58,10 +58,9 @@ def _drawn(img, at, zoom, over):
 
 @told
 def show(img, at=None, zoom=None, over=None, beside=None):
-    """cg.show(img) lets you see a picture after this cell, with a ruler in the picture's own pixels.
-    at=(x0, y0, x1, y1) shows that place, enlarged; zoom=4 draws each of its pixels 4 wide;
-    over=mask lays the mask over it in pink, its rim in light blue; beside=other shows the same place of a second picture next to it.
-    A mask alone may be shown, too. At most 6 views a cell."""
+    """cg.show(img, at=None, zoom=None, over=None, beside=None): a view for your next look, with a ruler. at: a place; zoom=3: its pixels 3 wide; over: a mask in pink; beside: the same place of a second picture. Six a look.
+
+    The ruler counts in the picture's own pixels. at=(x0, y0, x1, y1) is shown enlarged. The rim of the mask is drawn in light blue. A mask alone may be shown, too."""
     desk = link.here()
     if desk.views >= MOST_VIEWS:
         raise WrongCall(f'a cell has at most {MOST_VIEWS} views. Show the others in the next cell.')
