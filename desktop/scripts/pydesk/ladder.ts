@@ -184,8 +184,8 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
     const all: Made[] = [], /** What came of the steps that made nothing after another had made something, for the person. */ more: string[] = [];
     let last: Below | null = null, /** The largest that gave an answer. */ top: Rung | null = null;
     const askOf = (writer: RungAsker, looks: RungAsker, heard: { writer: number; looks: number }): AskModel => async (question, stop) => {
-      const isWriter = question.to === 'writer', asking = performance.now(), tell = (usd: number): void => { answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - asking) }); };
-      try { const answer = await (isWriter ? writer : looks).ask(question, stop); heard[isWriter ? 'writer' : 'looks'] += 1; tell(answer.usd); return answer; } catch (error) { tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
+      const isWriter = question.to === 'writer', asking = performance.now(), tell = (usd: number, letters = 0): void => { answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - asking), letters }); };
+      try { const answer = await (isWriter ? writer : looks).ask(question, stop); heard[isWriter ? 'writer' : 'looks'] += 1; tell(answer.usd, answer.text.length); return answer; } catch (error) { tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
     };
     for (const model of RUNGS.slice(RUNGS.indexOf(start))) {
       const isTop = model === 'opus', name = `${own.steps.length + 1}-${model}`, stepFrom = performance.now(), stepPlan = planUsd(), first = answers.length, heard = { writer: 0, looks: 0 }, writer = writerOf(model), at = join(folder, name);
@@ -196,7 +196,7 @@ export async function climbLadder({ folder, looker, lookerOf, onStep = () => und
       const ask = askOf(writer, eye, heard);
       let ran: Ran | null = null, lost: string | null = null, against: LadderStep['up'] = null, broken: { readonly why: string; readonly error: unknown } | null = null;
       try {
-        ran = await goInOneGo({ ...asked, folder: at, tools, ask, onStep, before, ...(isTop ? (redoFor ? { redoFor } : {}) : { most: { crashes: 1, redos: 0 } }) });
+        ran = await goInOneGo({ ...asked, folder: at, tools, ask, onStep, before, ...(isTop ? (redoFor ? { redoFor } : {}) : { most: { crash: 1, redo: 0 } }) });
         lost = answers.slice(first).some(({ to }) => to === 'eye') && !heard.looks ? eye.lost() : null;
         against = againstRun(ran);
       } catch (error) {

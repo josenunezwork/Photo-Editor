@@ -106,7 +106,8 @@ export function keyAsker(key: string, mostUsd: number, deps: KeyDeps, desk: stri
     const got = await askByKey(deps, key, { model: modelOf(model), effort: model === 'large' ? effort : 'low', system: page, content }, purse, signal, ASK_MS);
     if (got.is === 'answer') return { text: got.text, usd: got.usd, ms: Date.now() - from, by: model };
     if (got.usd > 0) isGuess = true;
-    signal.throwIfAborted();
+    // Broken off on the way, it may have been paid all the same: whoever keeps the record hears how much.
+    if (signal.aborted) throw Object.assign(new DOMException('The question was broken off.', 'AbortError'), { usd: got.usd });
     fail(got.why);
     throw Object.assign(got.why === 'busy' ? new NotSent(KEY_TROUBLE_COPY.busy) : new NoAnswer(KEY_TROUBLE_COPY[got.why]), { usd: got.usd, ...(got.why === 'too-long' ? { isCut: true } : ['failed', 'timeout'].includes(got.why) ? { isPassing: true } : {}) });
   });

@@ -51,6 +51,10 @@ it('never changes the words of the person, their files of words, or code that th
   const wish = 'lay ~/Desktop/logo.png on the left/right side. Write: Mac & Cheese $5 from Mac.local\tas in /Volumes/me/b.png', code = `# stage: a\nfonts = ${FONTS}\nlogo = '${SHOP}/logo.png'`, text = `mug,${SHOP}/mug.jpg,Mac.local\n`;
   const own: Own = { wish, folders: [SHOP], texts: [{ name: 'prices.csv', text }], answers: [`Here it is:\n\`\`\`python\n${code}\n\`\`\``] }, sent = (words: string): string => forModel(words, own);
   for (const words of [`The wish:\n${wish}`, `The wish: ${JSON.stringify(wish)}`, `Given: prices.csv, in ../given:\n${text}\n\nThe wish:\n${wish}`, `The code of this stage:\n\`\`\`python\n${code}\n\`\`\`\n\nIt stopped:`, `\`\`\`python\n# stage: put before by this side\n${code}\n\`\`\``]) expect(sent(words)).toBe(words);
+  // Put together of two answers: a stage of its own, and changes that were laid in.
+  const both: Own = { ...own, answers: [...own.answers, `\`\`\`python\n<<<<<<< OLD\nlogo = 1\n=======\nlogo = '${SHOP}/new.png'\n>>>>>>> NEW\n\`\`\``] }, mended = `\`\`\`python\n${code}\n\n# stage: b\nlogo = '${SHOP}/new.png'\n\`\`\``;
+  expect(forModel(mended, both)).toBe(mended);
+  expect(forModel(mended.replace('# stage: b', `print('${SHOP}/c.png')`), both)).not.toContain('Anna');
   // What a program prints is none of these, whatever it looks like.
   expect(sent(`The wish:\n${SHOP}/a.png`)).toBe('The wish:\na.png');
   expect(sent(`It printed:\n\`\`\`python\nx = '${SHOP}/a.png'\n\`\`\`\n${wish}`)).toBe(`It printed:\n\`\`\`python\nx = 'a.png'\n\`\`\`\n${wish.replace('from Mac.local', 'from this-mac.local')}`);
