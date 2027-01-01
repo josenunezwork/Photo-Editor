@@ -113,3 +113,11 @@ it('takes the front of the lines behind each word that writes or runs one, and n
     for (const wrong of ['5', '4.0', '']) expect(() => askedIn([...typed, '--front', wrong])).toThrow(/3 or 4/u);
   }
 });
+
+it('says what a question may have cost that was broken off on its way, so that the record of a run can count it', async () => {
+  const stop = new AbortController(), send = vi.fn<KeyDeps['fetch']>((_, given) => new Promise((_done, fail) => { given!.signal!.addEventListener('abort', () => { fail(new Error('Ended.')); }, { once: true }); stop.abort(); })), byKey = keyAsker(KEY, 1, depsWith(send), desk);
+  const error = await byKey.ask(question('small'), stop.signal).then(() => null, (one: unknown) => one as Error & { readonly usd?: number });
+  expect([error!.name, send.mock.calls.length]).toEqual(['AbortError', 1]);
+  expect(error!.usd).toBeGreaterThan(0);
+  expect(error!.usd).toBe(byKey.usd());
+});
