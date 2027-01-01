@@ -66,7 +66,7 @@ const all = ['0-new.png:1', '1-new.png:1', '2-new.png:1', '3-new.png:1'];
 
 it('Fix It sends one photo alone, under a consent of its own, and puts it in its place; the others are not touched', async () => {
   await inDoubt();
-  expect(work.mendGoes!(rough)).toContain('“1.jpg” alone');
+  expect(work.mendGoes!(rough)).toContain('small pictures and close views, some at full size, of “1.jpg” alone and of its result');
   expect([fake.consents, fake.prompts]).toEqual([0, []]);
   work.mend!(rough);
   await until('done', 2);
