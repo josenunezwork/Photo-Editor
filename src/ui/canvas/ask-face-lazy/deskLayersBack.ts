@@ -1,5 +1,6 @@
 /** A layered file that the desk made, as layers of the open photo: names, places, groups, mixing, and words that stay text. */
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
+import { photoshopMixing } from '@/lib/project/photoshopMixing';
 import { renderTextToPixels } from '@/lib/text/text';
 import { remapImportedDocumentIds } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
@@ -15,7 +16,7 @@ export interface LayersBack extends DraftLayers {
   /** They are all there is to be seen. Otherwise the lowest of them was the photo itself, and only what is new lies on it. */
   readonly hidesPhoto: boolean;
   readonly hasWords: boolean;
-  /** The finished picture that the file brings along. */
+  /** The finished picture that the file brings along; null where it says that it has none. */
   readonly looks: () => DeskPixels | null;
 }
 
@@ -44,6 +45,10 @@ function wordsInPlace(layer: Layer, data: Uint8Array): Layer {
   return Math.abs(drawn.sum / shown.sum - 1) < 0.02 && Math.abs(x) < room && Math.abs(y) < room ? { ...layer, text: { ...text, x: text.x + x, y: text.y + y } } : layer;
 }
 
+function isSeeThrough(data: Uint8Array): boolean { for (let at = 3; at < data.length; at += 4) if (data[at]! > 0 && data[at]! < 255) return true; return false; }
+/** Mixed as the program saw it, its thinnest edge too. A file that is opened keeps the app's own mixing where hardly more than the edges are see-through; around large letters that is up to 40 levels lighter. */
+const mixedAsSeen = (layer: Layer, pixels: Uint8Array | null): Layer => (pixels && !isSeeThrough(pixels) ? layer : { ...layer, blendMode: photoshopMixing(layer.blendMode, 0, null, null).mode });
+
 /** `was`: the photo as it went to the desk; it is empty afterwards. Null where the file holds more than layers of pixels, words and groups, or nothing that is new. */
 export async function layersBack(bytes: Uint8Array, was: DeskPixels | null, signal: AbortSignal): Promise<LayersBack | null> {
   const { parsePhotoshopBuffer } = await loadPhotoshop();
@@ -51,7 +56,7 @@ export async function layersBack(bytes: Uint8Array, was: DeskPixels | null, sign
   const file = parsePhotoshopBuffer(bytes, { documentName: 'Ask' }), { document, sourceLayerIdByRuntimeId } = remapImportedDocumentIds(file.document), { height, width } = document;
   if (!document.layers.every(({ effects, hasMask, smartObject, type }) => (type === 'raster' || type === 'group') && !hasMask && !smartObject && effects.length === 0)) return null;
   const pixelsOf = (layer: Layer): Uint8Array => file.layerAssets[sourceLayerIdByRuntimeId.get(layer.id)!]!.data;
-  let layers: readonly Layer[] = document.layers.map((layer) => (layer.text ? wordsInPlace(layer, pixelsOf(layer)) : layer)), ground: KeptPixels | null = null, hidesPhoto = true;
+  let layers: readonly Layer[] = document.layers.map((layer) => { if (layer.type === 'group') return mixedAsSeen(layer, null); const pixels = pixelsOf(layer); return mixedAsSeen(wordsInPlace(layer, pixels), pixels); }), ground: KeptPixels | null = null, hidesPhoto = true;
   const [lowest, above] = layers;
   if (was?.width === width && was.height === height && isGround(lowest, above, width, height)) {
     // A copy, for it goes to a worker.
@@ -69,6 +74,6 @@ export async function layersBack(bytes: Uint8Array, was: DeskPixels | null, sign
   return {
     width, height, layers, hidesPhoto, selected: [top.id], hasWords: layers.some(({ text }) => Boolean(text)),
     kept: layers.flatMap((layer) => (layer.type !== 'raster' ? [] : layer === ground?.layer ? [ground] : [kept(layer, (layer.sourceSize ?? layer.size).w, (layer.sourceSize ?? layer.size).h, () => pixelsOf(layer))])),
-    looks: () => { const one = file.compositeAsset; return one && { width: one.width, height: one.height, data: one.data as Uint8Array<ArrayBuffer> }; },
+    looks: () => { const one = file.canCompareLayers ? file.compositeAsset : null; return one && { width: one.width, height: one.height, data: one.data as Uint8Array<ArrayBuffer> }; },
   };
 }

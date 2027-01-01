@@ -975,6 +975,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-ask-desk': [
     'src/ui/canvas/ask-face-lazy/deskHandOver.ts',
     'src/ui/canvas/ask-face-lazy/deskLayersBack.ts',
+    'src/ui/canvas/ask-face-lazy/deskLooksAlike.ts',
     'src/ui/canvas/ask-face-lazy/deskPicture.ts',
     'src/ui/canvas/ask-face-lazy/deskPictureAside.ts',
     'src/ui/canvas/ask-face-lazy/deskRoad.ts',
