@@ -65,6 +65,7 @@ export interface DeskHostDoor {
   readonly ready: Promise<HostReady>;
   /** With `stop` the processes of that job are ended from here as well: the host may be busy with a tool and hear of it only seconds later. */
   readonly call: <C extends DeskCall>(call: C, given: DeskGiven<C>) => Promise<DeskReply<C>>;
+  /** The processes of every job are ended from here as well, as with `stop`. */
   readonly end: () => void;
   /** For every message of the host's. */
   readonly hear: (message: unknown) => void;
@@ -94,7 +95,7 @@ export function deskHostDoor(post: (message: ToHost) => void, { ask, onRow }: { 
       // The word first, and then its processes: so it is stopped, and not ended by trouble.
       if (call === 'stop') void endProcesses(processes.get((given as DeskGiven<'stop'>).id) ?? []);
     }),
-    end: () => { if (!isLost) post({ is: 'end' }); },
+    end: () => { if (isLost) return; post({ is: 'end' }); for (const all of processes.values()) void endProcesses(all); },
     hear: (said) => {
       const message = said as FromHost;
       if (message.is === 'ready') come(message);
