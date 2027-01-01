@@ -16,10 +16,10 @@ A photo editor with layers. In the browser you get the whole editor. The Mac app
 
 Both are real requests, made with `npm run ask` on a Mac and replayed here without the wait: 77 seconds for the shoes,
 2 min 11 s for the dog. Claude wrote a program for each, and it ran on the Mac. These are good results; some wishes still
-go wrong.
+go wrong. In the Mac app, this way of Ask is not switched on yet.
 
-All photos on this page were made for it: no real people, products or shops. In the clips below, waits are cut and some
-parts play faster.
+Most photos here are [the samples that come with the app](./src/ui/hub/samples). They were made with an image model, and
+their files say so. In the clips below, waits are cut and some parts play faster.
 
 ## One sentence, one picture
 
@@ -65,6 +65,10 @@ projects.
 
 <p><img src="./docs/readme/clip-layers.webp" alt="A card made as a Photoshop file is open in the editor: a photo of a lamp, the title Linen lamp and the price $95, each on a layer of its own. The title is chosen, Evening lamp is typed in its place, in the same type and at the same spot, and the card is saved to Projects." width="800" loading="lazy" /></p>
 
+Save a layered picture as a Photoshop file, and your words stay text there, too, in most fonts: also struck-out prices,
+underlined words and text in a box. Words on a curve, turned or scaled become a picture, and you are told before you
+save. [What a Photoshop file keeps](./docs/manual/saving-and-export.md#files-with-layers)
+
 In the editor, [Same in Another Size](./docs/manual/transform-and-crop.md#the-same-picture-in-other-sizes) turns one
 design into a square, a story and a banner.
 
@@ -80,7 +84,7 @@ Layers, masks, curves, text, brushes, selections and filters, in the browser or 
 [Select Subject](./docs/manual/selections.md#subject-background-and-sky) and the Hair Brush cut out a portrait with
 curly hair.
 
-<p><img src="./docs/readme/clip-cutout.webp" alt="A portrait of a woman with long curly hair in front of a terracotta wall. Select Subject finds her, the Hair Brush is painted along the outer curls, the sleeve is mended with a brush, and the backdrop turns white, dark red and then deep teal. Close up, single curls stand out against the teal." width="800" loading="lazy" /></p>
+<p><img src="./docs/readme/clip-cutout.webp" alt="A portrait of a woman with long curly hair in front of a terracotta wall. Select Subject finds her, the Hair Brush is painted along the outer curls, a brush mends the sleeve and takes the last shadow of the wall away, and the backdrop turns white, pink and then sand. Close up, single curls stand out against the sand." width="800" loading="lazy" /></p>
 
 The [Healing Brush](./docs/manual/painting.md#take-something-away) takes scratches out of an old print. (We scratched it
 ourselves.)
@@ -118,8 +122,9 @@ the shoe leans.
 Each photo comes out as good, to look at, or left alone, with the reason. "Good" means that code found no fault; nobody
 has looked yet.
 
-In a Python program, one photo that cannot be finished does not cost you the folder: the others are made, and that one is
-named. `line` still stops at a file that it cannot open. Take that file out and run it again.
+A product that its photo cuts off does not stop a folder: `line` leaves it at that edge and tells you to look at the set.
+A file that cannot be opened still stops `line`; take it out and run it again. In a Python program, `cg.each` makes the
+other photos and names the one that failed.
 
 **Ctrl-C** stops a wish and keeps the picture that is finished by then. The command says that nobody finished checking it.
 
@@ -145,8 +150,8 @@ your computer only when you start it:
   number, a number for your Mac and its system.
 - **The image engine**, only once you have set it up, sends your words and the photo or a part of it to the services
   named on its card, after you press **Send**. It has a spending limit.
-- **Downloads**, such as the part that finds objects, come once and after you agree. They carry nothing about your
-  photos.
+- **Downloads**, such as the part that finds objects, come once, when you first use what needs them. The app asks before
+  some of the large ones. They carry nothing about your photos.
 
 [The full list](./docs/manual/performance-and-privacy.md#what-leaves-your-device). Whoever hosts the app can build it with
 a sign-in and an optional cloud backup; [this is what that version sends](./docs/manual/hosted-access.md).
@@ -166,7 +171,7 @@ Open the address that it prints. **Start** has sample photos to try.
 
 | If you want | Do this |
 |---|---|
-| The Mac app, for this Mac | `npm --prefix desktop ci`, then `npm --prefix desktop run package` ([more](./desktop/README.md)) |
+| The Mac app, for this Mac (Apple chip, macOS 15 or later) | `npm --prefix desktop ci`, then `npm --prefix desktop run package` ([more](./desktop/README.md)) |
 | `npm run ask` | `npm --prefix desktop ci`; for `ask -- python` also `sh desktop/python/setup.sh`, once, about 80 MB |
 | To use it offline | `npm run build`, `npm run preview`, open it and leave it open for a minute; **Install** in your browser gives it its own window ([more](./docs/manual/performance-and-privacy.md#offline-and-installing-as-an-app)) |
 | To host it | Serve `dist/` with the headers in `public/_headers` ([more](./docs/DEPLOYMENT.md)) |

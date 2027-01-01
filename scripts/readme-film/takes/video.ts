@@ -45,7 +45,7 @@ export const clips: Record<string, Clip> = {
 
     ...under('Cut out curly hair', 'glyphs/RefineEdge', [{ take: 'cutout', from: 'brush', to: 'right', seconds: 2.7, view: { x: 412, y: 184, width: 718 } }]),
     ...under('Any color behind them', 'glyphs/SelectBackground', [
-      { take: 'cutout', from: 'picker+0.7', to: 'teal+0.45', seconds: 2.4 },
+      { take: 'cutout', from: 'picker+0.7', to: 'sand+0.45', seconds: 2.4 },
       { take: 'cutout', from: 'kept-0.1', to: 'kept+2.2', view: HAIR },
     ]),
 

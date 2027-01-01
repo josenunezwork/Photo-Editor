@@ -64,11 +64,8 @@ export const takes: Record<string, Take> = {
       await s.pause(250);
       await s.mark('sleeve');
       await s.click(s.role('radio', 'Take Away'), 500);
-      await smallerBrush(s, 6);
-      await stroke(s, [[0.392, 0.645], [0.408, 0.622]], 350);
-      await stroke(s, [[0.822, 0.4], [0.822, 0.47]], 350);
-      await stroke(s, [[0.856, 0.49], [0.863, 0.55]], 350);
-      await stroke(s, [[0.846, 0.66], [0.828, 0.655]], 350);
+      await smallerBrush(s, 7);
+      await stroke(s, [[0.802, 0.385], [0.8115, 0.42], [0.82, 0.455], [0.8255, 0.49], [0.839, 0.516], [0.85, 0.54], [0.864, 0.572]], 1000);
       await s.pause(250);
       await s.mark('mended');
       await s.click(s.role('button', 'Choose Backdrop'), 500);
@@ -78,12 +75,12 @@ export const takes: Record<string, Take> = {
       await s.mark('picker');
       const picker = s.page.getByLabel('Backdrop color picker').getByRole('slider');
       const [square, hue] = [picker.nth(0), picker.nth(1)];
-      await s.drag([await s.point(square, { fx: 0.05, fy: 0.05 }), await s.point(square, { fx: 0.3, fy: 0.35 }), await s.point(square, { fx: 0.5, fy: 0.64 })], 1100);
+      await s.drag([await s.point(square, { fx: 0.05, fy: 0.05 }), await s.point(square, { fx: 0.16, fy: 0.04 }), await s.point(square, { fx: 0.28, fy: 0.09 })], 900);
       await s.pause(200);
-      await s.mark('blue');
-      await s.drag([await s.point(hue, { fx: 0.6 }), await s.point(hue, { fx: 0.51 })], 600);
+      await s.mark('pale');
+      await s.drag([await s.point(hue, { fx: 0.01 }), await s.point(hue, { fx: 0.088 })], 600);
       await s.pause(350);
-      await s.mark('teal');
+      await s.mark('sand');
       await s.click(s.role('button', 'Keep'), 500);
       await s.role('button', 'Keep').waitFor({ state: 'hidden' });
       await s.key('Meta+d');
@@ -107,8 +104,8 @@ export const clips: Record<string, Clip> = {
       { take: 'cutout', from: 'brush-0.7', to: 'brush+0.25' },
       { take: 'cutout', from: 'brush+0.4', to: 'right', seconds: 2.2, view: HAIR },
       { take: 'cutout', from: 'white-0.3', to: 'mended', seconds: 2.6 },
-      { take: 'cutout', from: 'picker+0.7', to: 'blue', seconds: 0.9 },
-      { take: 'cutout', from: 'teal-0.3', to: 'teal+0.45' },
+      { take: 'cutout', from: 'picker+0.7', to: 'pale', seconds: 0.9 },
+      { take: 'cutout', from: 'sand-0.5', to: 'sand+0.45' },
       { take: 'cutout', from: 'kept-0.1', to: 'kept+1.4' },
       { take: 'cutout', from: 'kept+1.4', to: 'kept+3.3', view: HAIR },
     ],
