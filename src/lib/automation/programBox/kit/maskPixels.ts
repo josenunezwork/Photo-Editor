@@ -41,13 +41,21 @@ export function nearestSet(is: ArrayLike<number>, { height, width }: Size, most 
   sweep(0, height, 1); sweep(height - 1, -1, -1);
   return { dx, dy, far: (p) => (dx[p] === NONE ? Infinity : dx[p]! * dx[p]! + dy[p]! * dy[p]!) };
 }
+/** The same within `most`, and NONE or farther elsewhere: what lies so far from all that is set is not walked through. The walk itself goes three pixels beyond `most`, and a step is at most one and a half long. */
+export function nearestWithin(is: Uint8Array, size: Size, most: number): Nearest & { readonly isFar: Uint8Array } {
+  const isFar = apartFrom(is, size, Math.ceil(most) + 5);
+  return { ...nearestSet(is, size, most, isFar), isFar };
+}
 const bodyOf = (cover: Cover): Uint8Array => { const out = new Uint8Array(cover.length); for (let p = 0; p < out.length; p += 1) out[p] = cover[p]! >= HALF ? 1 : 0; return out; };
 const inverse = (cover: Cover): Cover => { const out = new Uint8Array(cover.length); for (let p = 0; p < out.length; p += 1) out[p] = 255 - cover[p]!; return out; };
 
 /** Fur ends in strands: so many pixels further into the thing there is less of it again, by this much, on more than this share of its soft rim. A rim that is even gets only fuller there, however soft it is. */
 const STRAND = 5, LESS = 40, STRANDS = 0.005, /** Fewer soft pixels tell nothing. */ TELLING = 400;
 function isLoose(cover: Cover, size: Size): boolean {
-  const { height, width } = size, body = bodyOf(cover), out = nearestSet(body.map((is) => 1 - is), size, SOFTEST), into = nearestSet(body, size, SOFTEST), reach = SOFTEST ** 2;
+  let soft = 0;
+  for (let p = 0; p < cover.length; p += 1) if (cover[p]! >= 8 && cover[p]! <= 247) soft += 1;
+  if (soft <= TELLING) return false;
+  const { height, width } = size, body = bodyOf(cover), out = nearestWithin(body.map((is) => 1 - is), size, SOFTEST), into = nearestWithin(body, size, SOFTEST), reach = SOFTEST ** 2;
   let all = 0, many = 0;
   for (let p = 0; p < cover.length; p += 1) {
     if (cover[p]! < 8 || cover[p]! > 247) continue;
@@ -70,14 +78,14 @@ function closedAround(cover: Cover, size: Size, by: number): Cover {
 /** The rim moves outward as it is, soft or hard; only a loose one becomes one line. */
 export const grown = (cover: Cover, size: Size, by: number): Cover => (by >= 1 && isLoose(cover, size) ? closedAround(cover, size, by) : movedOut(cover, size, by));
 function movedOut(cover: Cover, size: Size, by: number): Cover {
-  const { height, width } = size, near = nearestSet(bodyOf(cover), size, by + SOFTEST), out = cover.slice(), reach = (by + SOFTEST) ** 2;
+  const { height, width } = size, near = nearestWithin(bodyOf(cover), size, by + SOFTEST), { isFar } = near, out = cover.slice(), reach = (by + SOFTEST) ** 2;
   const at = (x: number, y: number): number => {
     const u = Math.min(width - 1, Math.max(0, x)), v = Math.min(height - 1, Math.max(0, y)), l = Math.floor(u), t = Math.floor(v), a = u - l, b = v - t, p = t * width + l, r = l + 1 < width ? 1 : 0, d = t + 1 < height ? width : 0;
     return (cover[p]! * (1 - a) + cover[p + r]! * a) * (1 - b) + (cover[p + d]! * (1 - a) + cover[p + d + r]! * a) * b;
   };
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
     const p = y * width + x;
-    if (cover[p] === 255) continue;
+    if (isFar[p] || cover[p] === 255) continue;
     const far = near.far(p);
     if (far > reach) continue;
     const u = near.dx[p]!, v = near.dy[p]!, long = Math.sqrt(far);
