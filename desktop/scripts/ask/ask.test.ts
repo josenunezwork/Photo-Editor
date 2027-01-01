@@ -33,12 +33,15 @@ const depsWith = (fetch: KeyDeps['fetch']): KeyDeps => ({ address: 'http://127.0
 it('gives the plan’s command no key, and no account that pays for each request', async () => {
   for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'OPENAI_API_KEY']) vi.stubEnv(name, KEY);
   vi.stubEnv('CLAUDE_CODE_USE_BEDROCK', '1');
+  vi.stubEnv('CLAUDE_CODE_USER_EMAIL', 'somebody@example.com');
   fakeClaude({ is_error: false, result: 'fine' });
   expect(takeKey()).toBe(KEY);
   expect(await planAsker(desk).ask(question('small'), never)).toMatchObject({ text: 'fine', usd: 0 });
   const seen = readFileSync(join(desk, 'env.txt'), 'utf8');
   expect(seen).toContain('PATH=');
-  expect(seen).not.toMatch(/sk-ant|API_KEY|ANTHROPIC|CLAUDE_CODE_USE_/u);
+  expect(seen).not.toMatch(/sk-ant|API_KEY|ANTHROPIC|CLAUDE_CODE_USE_|@example/u);
+  // It would tell the model of the folder it runs in, and of what the person's Claude noted there.
+  expect([seen.includes('CLAUDE_CODE_DISABLE_AUTO_MEMORY=1'), /^PWD=.*$/mu.exec(seen)?.[0].includes(process.cwd())]).toEqual([true, false]);
 });
 
 it('has a Python program written by Opus on the plan, by Sonnet with a key, and looked at by Haiku', async () => {

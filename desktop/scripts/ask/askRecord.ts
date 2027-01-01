@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { batchDigest, BatchJournal, batchLock, whoHolds } from '../../../scripts/catalogue/batchJournal';
+import { batchDigest, BatchJournal, batchLock, heldClaims } from '../../../scripts/catalogue/batchJournal';
 import { countsOf, type Counts, type PhotoRow } from './askHands';
 import { Sentence } from './askWords';
 
@@ -44,7 +44,8 @@ export async function openRecord(out: string, given: string, names: readonly str
   if (!was && readdirSync(out).some((name) => name !== HIDDEN && name !== '.DS_Store')) throw new Sentence(`${out} holds files that this command did not make, and none of them was changed. Name a new folder after --out.`);
   if (was && (was.word !== asked.word || was.from !== from)) throw new Sentence(`${out} holds another run: ${NOUN[was.word]} over the photos in ${was.from}. Type that again to go on with it, or name a new folder after --out.`);
   mkdirSync(hidden, { recursive: true });
-  if ((await whoHolds(hidden)).length) throw new Sentence(`Another run is writing to ${out} right now. Wait for it, or name another folder after --out.`);
+  const [claim] = await heldClaims(hidden);
+  if (claim) throw new Sentence(`Another run is writing to ${out} right now. Wait for it, or name another folder after --out. If you are sure that none is, here or on another Mac, delete this file: ${claim.path}`);
   const release = await batchLock(hidden).catch((error: unknown) => { throw new Sentence(`The record in ${out} could not be opened. ${error instanceof Error ? error.message : ''} Name another folder after --out.`); });
   try {
     if (!was) writeFileSync(join(hidden, 'asked.json'), JSON.stringify({ is: 'creative-gates-ask', version: 1, word: asked.word, from } satisfies Bound, null, 1), { flag: 'wx' });
