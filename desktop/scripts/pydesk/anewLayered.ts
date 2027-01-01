@@ -21,8 +21,14 @@ const keptOf = (layer: Layer): Layer => ({
 });
 const some = (layers: readonly Layer[], is: (layer: Layer) => boolean): boolean => layers.some((one) => is(one) || some(one.children ?? [], is));
 
-/** Writes the file at `path` anew and says what of it became plainer. */
-export async function writeLayeredAnew(path: string, isLarge: boolean): Promise<readonly string[]> {
+let before: Promise<unknown> = Promise.resolve();
+/** Writes the file at `path` anew and says what of it became plainer. One after the other, whoever asks: all layers of a file lie in the memory at once, unpacked, and that is many times its size. */
+export function writeLayeredAnew(path: string, isLarge: boolean, signal?: AbortSignal): Promise<readonly string[]> {
+  const mine = before.then(() => { signal?.throwIfAborted(); return writeOne(path, isLarge); });
+  before = mine.catch(() => undefined);
+  return mine;
+}
+async function writeOne(path: string, isLarge: boolean): Promise<readonly string[]> {
   const { initializeCanvas, readPsd, writePsdUint8Array } = await import('ag-psd');
   initializeCanvas(() => { throw new Error('There is no canvas here.'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4), colorSpace: 'srgb' }) as ImageData);
   let file: Psd;

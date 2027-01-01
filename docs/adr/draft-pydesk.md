@@ -58,7 +58,8 @@ its `desktop:test` step and for the heavy tests: then a missing Python, or a mis
 - A program can still learn that a process of some number is there, its group, and how its program is signed.
 - Of the program's own bytes a layered file that was written anew still has the names of its layers, its words with their fonts and sizes, its pixels, and the numbers of its effects and adjustments. Its notes,
   profile and preview are gone.
-- A picture that is made anew keeps its size in pixels and its print density, and a PNG its 16 bits and greys. A JPEG or WebP is packed a second time, about as finely as it was. What becomes plainer is told in one line: 16 bits
+- A picture that is made anew keeps its size in pixels and its print density, and a PNG its 16 bits and greys. A JPEG or WebP is packed a second time, as finely as it was and with its colors at half the size where they were. A
+  file that still grows by more than a fourth is named to the person with both sizes. What becomes plainer is told in one line: 16 bits
   of a TIFF or a layered file become 8, CMYK becomes RGB, of an animation or of several pages the first picture stays, smart objects become plain pixels and artboards plain groups.
 - PDF, SVG, HTML, GIF, AVIF and HEIC are not handed over. The guide says so before a program is written, and whoever wrote one that hands over such a file is told at once why and what goes instead; where nobody writes it again,
   the person is told. The reasons, the date and the wishes that lead there stand beside the limit in `forPerson.ts`. A PDF or GIF would take a writer of our own around pictures that were made anew, an AVIF a reader that

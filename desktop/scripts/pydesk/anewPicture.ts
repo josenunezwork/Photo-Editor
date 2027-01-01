@@ -1,6 +1,7 @@
 /** A picture that a program made, written anew by the app. Of the file only the size, the pixels and the print density count; whatever else stands in it stays behind. */
 import { readFile, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
+import { Worker } from 'node:worker_threads';
 import { crc32, deflate, inflate } from 'node:zlib';
 
 /** Its words are told to the person and to whoever wrote the program. */
@@ -48,15 +49,58 @@ async function anewPng(bytes: Buffer): Promise<{ readonly bytes: Uint8Array; rea
   };
 }
 
-/** The quality that a JPEG was packed with, by how coarse its first table is: the usual tables are one table, scaled. */
-function qualityOf(bytes: Buffer): number {
+interface Packing { readonly quality: number; /** 2: colors at half the width and height, as most files for the web have them. */ readonly chroma: 1 | 2 }
+/** How a JPEG was packed. The usual tables are one table, scaled, so how coarse its first one is says the quality. */
+function jpegPacking(bytes: Buffer): Packing {
+  let quality = 90, chroma: Packing['chroma'] = 1;
   for (let at = 2; at + 4 < bytes.length && bytes[at] === 0xff && bytes[at + 1] !== 0xda; at += 2 + bytes.readUInt16BE(at + 2)) {
-    if (bytes[at + 1] !== 0xdb || bytes[at + 4]! >> 4) continue;
-    // 3690 is the sum of the table for quality 50.
-    const scale = bytes.subarray(at + 5, at + 69).reduce((sum, one) => sum + one, 0) / 3690;
-    return Math.round(Math.min(95, Math.max(50, scale <= 1 ? 100 - scale * 50 : 50 / scale)));
+    const marker = bytes[at + 1]!;
+    if (marker === 0xdb && bytes[at + 4] === 0) {
+      // 3690 is the sum of the table for quality 50.
+      const scale = bytes.subarray(at + 5, at + 69).reduce((sum, one) => sum + one, 0) / 3690;
+      quality = Math.round(Math.min(95, Math.max(25, scale <= 1 ? 100 - scale * 50 : 50 / scale)));
+    }
+    if (marker >= 0xc0 && marker <= 0xc2 && bytes[at + 9] === 3 && bytes[at + 11] === 0x22) chroma = 2;
   }
-  return 90;
+  return { quality, chroma };
+}
+/** The quality that a WebP was packed with, out of the head of its picture, which is written bit by bit for an arithmetic decoder (RFC 6386, 9.2 to 9.6). */
+function webpQuality(bytes: Buffer): number {
+  let at = 12;
+  while (at + 8 < bytes.length && bytes.toString('latin1', at, at + 4) !== 'VP8 ') at += 8 + bytes.readUInt32LE(at + 4) + bytes.readUInt32LE(at + 4) % 2;
+  at += 18;
+  if (at + 64 > bytes.length) return 90;
+  let value = bytes.readUInt16BE(at), range = 255, shifts = 0;
+  at += 2;
+  const bit = (): number => {
+    const split = 1 + (range - 1 >> 1), is = value >= split << 8;
+    if (is) { range -= split; value -= split << 8; } else range = split;
+    while (range < 128) { value <<= 1; range <<= 1; shifts += 1; if (shifts === 8) { shifts = 0; value |= bytes[at]!; at += 1; } }
+    return Number(is);
+  }, number = (bits: number): number => { let all = 0; for (let n = 0; n < bits; n += 1) all = all * 2 + bit(); return all; }, skip = (many: number, bits: number): void => { for (let n = 0; n < many; n += 1) if (bit()) number(bits); };
+  let parts: number[] = [];
+  number(2);
+  if (bit()) {
+    const hasMap = bit();
+    if (bit()) { const isWhole = bit(), steps = [1, 2, 3, 4].map(() => { const value = bit() ? number(7) : 0; return value && bit() ? -value : value; }); if (isWhole) parts = steps; skip(4, 7); }
+    if (hasMap) skip(3, 8);
+  }
+  number(10);
+  if (bit() && bit()) skip(8, 7);
+  number(2);
+  // Of a picture in four parts each has a step of its own, and the quality lies in their middle.
+  const first = number(7), step = parts.length ? parts.reduce((sum, one) => sum + one, 0) / parts.length : first, fine = (1 - step / 127) ** 3;
+  // A little finer than it was: a picture that is packed for the second time has less left to keep.
+  return Math.round(Math.min(95, Math.max(25, (fine < 0.5 ? fine * 1.5 : (fine + 1) / 2) * 100 + 5)));
+}
+/** In a thread of its own. Null where that gave nothing. */
+async function packedBeside(kind: 'jpeg' | 'webp', data: Uint8ClampedArray | Uint8Array, width: number, height: number, how: Packing, signal?: AbortSignal): Promise<Buffer | null> {
+  const thread = new Worker(new URL('./lossyPacker.mjs', import.meta.url), { workerData: { kind, data, width, height, ...how } }), halt = (): void => { void thread.terminate(); };
+  signal?.addEventListener('abort', halt, { once: true });
+  const made = await new Promise<Uint8Array | null>((done) => { thread.once('message', done); thread.once('error', () => { done(null); }); thread.once('exit', () => { done(null); }); });
+  signal?.removeEventListener('abort', halt);
+  signal?.throwIfAborted();
+  return made && Buffer.from(made.buffer, made.byteOffset, made.byteLength);
 }
 /** What of a file the app's decoder leaves out, for the person. */
 async function plainerIn(bytes: Buffer, kind: 'jpeg' | 'png' | 'tiff' | 'webp'): Promise<string[]> {
@@ -92,16 +136,12 @@ export async function writePictureAnew(path: string, ending: string, signal?: Ab
   } else if (ending === '.webp') {
     const isExact = bytes.subarray(0, 64).includes('VP8L');
     if (isExact) { const { encodeWebpLossless } = await import('@/lib/export/webpLossless'); await writeBytes(path, encodeWebpLossless({ width, height, data: pixels })); return changed; }
-    // How finely it was packed cannot be read from it, so its size says it.
-    await saveHandImage(path, width, height, data, { quality: 90, meta });
-    if (kind === 'webp' && (await readFile(path)).length > bytes.length * 1.3) { signal?.throwIfAborted(); await saveHandImage(path, width, height, data, { quality: 75, meta }); }
+    const made = await packedBeside('webp', data, width, height, { quality: kind === 'webp' ? webpQuality(bytes) : 90, chroma: 2 }, signal);
+    if (made) { const { webpSrgbProfileParts } = await import('@/lib/export/metadata'); await writeBytes(path, Buffer.concat(webpSrgbProfileParts(made, meta.colorProfile))); } else await saveHandImage(path, width, height, data, { quality: 90, meta });
   } else {
-    const [{ jpegWasmMode, loadJpegWasmEncoder }, { embedJpegIccProfile, embedJpegPixelDensity }] = await Promise.all([import('../../../scripts/marketplaceBatch/jpegWasmEncoder'), import('@/lib/export/fileTags')]), quality = kind === 'jpeg' ? qualityOf(bytes) : 92;
-    const packed = (fine: number): Uint8Array | null => loadJpegWasmEncoder()?.encodeRgba8(pixels, width, height, jpegWasmMode(fine, { optimizeHuffman: true, progressive: true })) ?? null;
-    let made = packed(quality);
-    // A file for the web has its colors at half the size, which our encoder does not do: a little less fine comes near the same size, and is taken only where that saves much.
-    if (made && kind === 'jpeg' && made.length > bytes.length * 1.25) { signal?.throwIfAborted(); const coarser = packed(Math.max(50, quality - 12)); if (coarser && coarser.length < made.length * 0.85) made = coarser; }
-    if (made) made = embedJpegIccProfile(made, meta.colorProfile); else { await saveHandImage(path, width, height, data, { quality, meta }); made = await readFile(path); }
+    const { embedJpegIccProfile, embedJpegPixelDensity } = await import('@/lib/export/fileTags'), how: Packing = kind === 'jpeg' ? jpegPacking(bytes) : { quality: 92, chroma: 1 }, packed = await packedBeside('jpeg', data, width, height, how, signal);
+    if (!packed) await saveHandImage(path, width, height, data, { quality: how.quality, meta });
+    const made = packed ? embedJpegIccProfile(packed, meta.colorProfile) : await readFile(path);
     await writeBytes(path, density === null ? made : embedJpegPixelDensity(made, density));
   }
   return changed;

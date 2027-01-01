@@ -140,6 +140,18 @@ cg.finish(['one.png', 'light.psd'], 'All.')`))).end.made!;
     expect([changed.map((one) => one.split(' (')[0]).sort(), [...files, ...beside].every((name) => existsSync(join(folder, name)))]).toEqual([['deep.psd', 'deep.tif', 'film.png', 'inks.tif', 'pages.tif'], true]);
   });
 
+  it('packs a file for the web about as small as the program did, and names one that grew', async () => {
+    const { folder, run } = request(), made = (await run(whole(ONE, `# stage: save
+from PIL import Image
+near = cv2.GaussianBlur(np.random.default_rng(1).integers(0, 255, (600, 900, 3)).astype(np.float32), (0, 0), 1.2)
+web = Image.fromarray(np.clip((near - 127) * 4 + 127, 0, 255).astype(np.uint8))
+for quality in (40, 75): web.save(f'web{quality}.jpg', quality=quality); web.save(f'web{quality}.webp', quality=quality)
+web.save('exact.jpg', quality=75, subsampling=0); cg.save(np.full((700, 900, 4), (10, 90, 200, 255), np.uint8), 'flat.tif')
+cg.finish(img, 'All.')`))).end.made!, by = (name: string): number => statSync(join(made.folder, name)).size / statSync(join(folder, 'desk/work', name)).size;
+    expect(['web40.jpg', 'web75.jpg', 'web40.webp', 'web75.webp', 'exact.jpg'].filter((name) => by(name) > 1.2 || by(name) < 0.7)).toEqual([]);
+    expect(made.changed).toEqual([expect.stringMatching(/^flat\.tif \(it grew from \d+ to \d+ KB\)$/u)]);
+  });
+
   it('runs again with a photo that nobody may write to, and with a locked film beside it that no memory holds', async () => {
     const { folder, given, look, run } = request(), film = join(folder, 'film.mov');
     writeFileSync(film, ''); truncateSync(film, 3 * 1024 ** 3);

@@ -128,7 +128,7 @@ interface Saved extends Required<Pick<OwnTry, 'changed' | 'stayed'>> { readonly 
 /** Writes what a program saved anew where the person gets it from: each file by where it lies and the name that it is to have. What may not go to a person, or cannot be written anew, stays where it is and takes no other with it. */
 async function takeSaved(files: readonly (readonly [from: string, name: string])[], to: string, signal: AbortSignal): Promise<Saved> {
   const taken: string[] = [], stayed: string[] = [], changed: string[] = [], waiting = files.entries(), all: Awaited<ReturnType<typeof takeForPerson>>[] = [];
-  // Three side by side: the packing of each works beside the others, and more of them would fill the memory.
+  // Three side by side: the packing of each works beside the others, and more of them would fill the memory. Layered files wait for each other (anewLayered.ts).
   await Promise.all([1, 2, 3].map(async () => { for (const [n, [from, name]] of waiting) all[n] = await takeForPerson(from, join(to, name), signal); }));
   for (const [n, [, name]] of files.entries()) {
     const one = all[n]!;

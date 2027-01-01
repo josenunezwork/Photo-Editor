@@ -2,7 +2,7 @@
  * What a program made, on its way to the person. Nothing of its bytes goes along: a picture is decoded here, outside of the program's process and by none of its code, and written anew from its pixels; a layered file from
  * its layers; a table or a text from its letters. So no second file behind a picture, no profile or note made to harm the program that opens it, and no cell that a spreadsheet would run.
  */
-import { readFile, rm } from 'node:fs/promises';
+import { readFile, rm, stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 
 import { writeLayeredAnew } from './anewLayered';
@@ -66,14 +66,18 @@ async function writeWords(path: string): Promise<readonly string[]> {
   return [`an apostrophe stands before ${cells} cell${cells === 1 ? '' : 's'}, or a spreadsheet would run ${cells === 1 ? 'it' : 'them'} as a formula`];
 }
 
+/** From here a file is much larger than it was made: a page that may have so many KB no longer holds it. */
+const GREW = 1.25, inKb = (bytes: number): number => Math.round(bytes / 1000);
 /** Takes a file of a program for the person: why not, or what of it is other than the program made it. */
 export async function takeForPerson(from: string, to: string, signal?: AbortSignal): Promise<{ readonly why: string } | { readonly changed: readonly string[] }> {
   const why = whyNot(from.slice(from.lastIndexOf('/') + 1)) ?? await takePlain(from, to, { most: mostOf(from), signal });
   if (why !== null) return { why };
   try {
     signal?.throwIfAborted();
-    const changed = PICTURE.test(from) ? await writePictureAnew(to, extname(from).toLowerCase(), signal) : LAYERED.test(from) ? await writeLayeredAnew(to, /b$/iu.test(from)) : await writeWords(to);
+    const { size: was } = await stat(to);
+    const changed = PICTURE.test(from) ? await writePictureAnew(to, extname(from).toLowerCase(), signal) : LAYERED.test(from) ? await writeLayeredAnew(to, /b$/iu.test(from), signal) : await writeWords(to);
     signal?.throwIfAborted();
-    return { changed };
+    const { size: is } = await stat(to);
+    return { changed: is > was * GREW && is - was > 50_000 ? [...changed, `it grew from ${inKb(was)} to ${inKb(is)} KB`] : changed };
   } catch (error) { await rm(to, { force: true }); if (error instanceof NotForPerson) return { why: error.message }; throw error; }
 }
