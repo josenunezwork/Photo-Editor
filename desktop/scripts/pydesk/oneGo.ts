@@ -14,7 +14,7 @@ import type { DeskTools } from './deskToolsPort';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
 import { changedBy, isNamedStage, namesSetIn, namesUsedLater, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
 import { noFile } from './forPerson';
-import { openPyDesk, type CellResult } from './pyDesk';
+import { openPyDesk, type CellResult, type Unchecked } from './pyDesk';
 import { openResultEye, type AskModel, type Doubted, type Finding, type Judged, type MadeResult, type Measured, type Question, type Said } from './resultEye';
 
 /** A step as plain values, for whoever shows it in words of their own. Stages count from 0. `why` and `title` are a program's or a model's words. */
@@ -70,6 +70,8 @@ export interface OneGoEnd {
   readonly question: string | null;
   /** There is a result, and the person's Stop or the end of the time came before anybody was done with it: a doubt says so. */
   readonly isCutOff?: true;
+  /** Where it is `refused`: what the last program had finished before it stopped. `files` with their whole path. */
+  readonly unchecked?: Unchecked;
 }
 /** What ended a run from outside, for the person. */
 export const endedBy = ({ reason }: AbortSignal): string => (reason instanceof DOMException && reason.name === 'TimeoutError' ? 'The time was over' : 'It was stopped');
@@ -358,6 +360,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     return endOf(best, judged);
   };
 
+  const restOf = async ({ question }: Refused): Promise<Pick<OneGoEnd, 'unchecked'>> => { const unchecked = question === null ? await desk.rest(join(folder, 'unchecked')) : null; return unchecked ? { unchecked } : {}; };
   try {
     const eye = await openResultEye({ folder: join(folder, 'eye'), photos, signal, store: join(folder, 'store'), tools, ...own }, ask, photoNames);
     let end: OneGoEnd;
@@ -367,7 +370,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
       // What was made is handed over, whatever broke off the rest.
       if (made) record.brokeOff = error instanceof Error ? error.message : String(error);
       if (made && signal.aborted) end = { ...endOf(made, { ...known, unseen: null }, `${endedBy(signal)} before ${isByLook && known.unseen === null ? 'it was mended to the end' : 'anybody had finished checking it'}.`), isCutOff: true };
-      else end = made ? endOf(made, known, seen ? 'The mending broke off before its end.' : '') : { end: 'refused', files: [], note: (error as Refused).message, doubts: [], question: (error as Refused).question };
+      else end = made ? endOf(made, known, seen ? 'The mending broke off before its end.' : '') : { end: 'refused', files: [], note: (error as Refused).message, doubts: [], question: (error as Refused).question, ...await restOf(error as Refused) };
     } finally { await eye.close(); }
     const made = best as Made | null, seen = judged as Judged | null;
     if (made) { record.program = made.program; record.goals = made.goals; }

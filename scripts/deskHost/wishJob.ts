@@ -9,10 +9,9 @@ import { basename, dirname, join } from 'node:path';
 
 import { TRY_MS } from '../../desktop/scripts/pydesk/deskLimits';
 import type { DeskDoubtRow, DeskFile, DeskMadeBy, DeskStep, DeskTryRow, DeskWishJob } from '../../desktop/scripts/pydesk/deskRows';
-import { noFile } from '../../desktop/scripts/pydesk/forPerson';
+import { noFile, takeSaved } from '../../desktop/scripts/pydesk/forPerson';
 import { climbLadder, type RungAsker } from '../../desktop/scripts/pydesk/ladder';
 import type { StagePicture, StepAt, TryChecked, TryMade } from '../../desktop/scripts/pydesk/oneGo';
-import { takeSaved } from '../../desktop/scripts/pydesk/ownProgram';
 import { removeLeft, takePlain } from '../../desktop/scripts/pydesk/plainFiles';
 import type { AskModel } from '../../desktop/scripts/pydesk/resultEye';
 import { MOST_WHY, sizeOf, toldTools, type JobPorts, type LastRow } from './programJob';

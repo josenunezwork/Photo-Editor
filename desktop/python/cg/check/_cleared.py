@@ -4,12 +4,13 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from .. import shades
-from . import _fill, _rest
+from .. import left_over, shades
+from . import _fill, _patches, _rest
 from ._grain import smeared
 from ._pixels import box_of, cover_of, on_gray, up_to_1
 from ._result import Fault, at, result
 from ._seams import Rim, line_along, repeated, step_along
+from ._surface import inside
 
 ROOM, LONG = 1.15, 1000
 """The ground is looked at so far around the place, in lengths of it, on a copy whose long side is so many pixels."""
@@ -54,9 +55,16 @@ def _near(before, after, cover):
     high, wide = cover[part].shape
     by = max(1.0, max(high, wide) / LONG)
     size = max(1, round(wide / by)), max(1, round(high / by))
-    before, after, mask = (cv2.resize(one[part], size, interpolation=cv2.INTER_AREA) for one in (before, after, cover.astype(np.float32) / 255))
+    before, after, mask = (cv2.resize(one, size, interpolation=cv2.INTER_AREA) for one in (before[part], after[part], np.divide(cover[part], np.float32(255), dtype=np.float32)))
     more = max(1, round(RIM / by))
     return _Near(before, after, mask, cv2.dilate((mask > SOME).astype(np.uint8), np.ones((2 * more + 1, 2 * more + 1), np.uint8)), left, top, left + wide == cover.shape[1], top + high == cover.shape[0], by)
+
+
+def is_plain(img, mask):
+    """Whether the ground around a place has hardly any pattern, as a wall or paper, and no long edge that runs on behind it, as a joint or the corner of a room. The grain of the photo is no pattern.
+    False where no ground is to be seen."""
+    near = _near(img, img, cover_of(mask, img))
+    return bool(near and _patches.is_calm(near.before, near.mask) and not len(_edges(near).through()))
 
 
 def _left_standing(before, after, cover):
@@ -74,11 +82,28 @@ def _left_standing(before, after, cover):
     return left + x0, top + y0, left + x1, top + y1
 
 
-def _ending_edges(near):
+def _left_out(near, stays):
+    """The box of a piece of the thing that its mask left out and that stands there still, or None. `stays`: how far what was to stay covers each pixel of the picture, or None; that is no such piece."""
+    found = left_over.find(near.before, near.rim > 0)
+    if not found or not found.box:
+        return None
+    x0, y0, x1, y1 = found.box
+    part = np.s_[y0:y1, x0:x1]
+    is_gone = cv2.absdiff(near.after[part], near.before[part])[..., :3].max(axis=-1) > 2
+    if stays is not None:
+        left, top, right, bottom = near.own(found.box)
+        is_gone |= cv2.resize(stays[top:bottom, left:right], (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA) > 127
+    return None if is_gone[found.aside[part]].mean() > 0.5 else found.box
+
+
+def _edges(near):
+    """The edges around the place with its rim. The app reads them right at the mask, and where the rim was filled, too, they end before that."""
+    return _fill._Looked(near.after, near.rim, box_of(near.rim))
+
+
+def _ending_edges(near, seen):
     """The box of the places where strong edges of the ground come up to the rim and do not go on behind it; None where too few do."""
-    box = box_of(near.rim)
-    seen = _fill._Looked(near.after, near.rim, box)
-    strong = seen.arrive['step'] >= seen.long
+    box, strong = box_of(near.rim), seen.arrive['step'] >= seen.long
     if not strong.any():
         return None
     x, y, along, over, by = (seen.arrive[name][strong] for name in ('x', 'y', 'along', 'over', 'by'))
@@ -126,7 +151,10 @@ def rest(before, after, mask, kept=None):
     left = _left_standing(before, after, cover if kept is None else np.where(cover_of(kept, before, 'kept') > 127, 0, cover).astype(np.uint8))
     if left:
         faults.append(Fault('left over', f'A piece of it still stands{at(left)}, as a line or some specks: fill that place again, a little wider.', left))
-    still = shades.beside(near.after, near.mask, near.before)
+    still, out = shades.beside(near.after, near.mask, near.before), _left_out(near, None if kept is None else cover_of(kept, before, 'kept'))
+    # What is told of a shadow is not told once more as a piece of the thing.
+    if out and not (still and inside(out, still[1]) > 0.5):
+        faults.append(Fault('left out', left_over.said(near.own(out)), near.own(out)))
     if still:
         what, place = still[0], near.own(still[1])
         faults.append(Fault(what, f'{LEFT[what]}{at(place)}: mark it, too, and nothing else that stands there.', place))
@@ -143,7 +171,7 @@ def fill(before, after, mask, stays=None):
     if not near:
         return own
     faults, places = [], _places(near)
-    smear = smeared(after, np.where(cover > 255 * SOME, 255, 0).astype(np.uint8))
+    smear = smeared(after, (cover > 255 * SOME) * np.uint8(255))
     if smear:
         faults.append(Fault('grain', f'The filling is smeared{at(smear)}: it has not the grain of the ground around it. Lay a piece of the same ground from beside it there, with a soft edge.', smear, SMEARED))
     rims = [Rim(near.after, place, near.rim | place) for place in places]
@@ -153,7 +181,11 @@ def fill(before, after, mask, stays=None):
         faults.append(Fault('step', f'The edge of the filled place shows{at(near.own(box))}: it is {than} the ground right beside it.', near.own(box), up_to_1(times / 6)))
     if thin:
         faults.append(Fault('line', f'A thin line is left along the rim of the filled place{at(near.own(thin))}: take a little more around it into the mask.', near.own(thin), 0.8))
-    ends = _ending_edges(near)
+    edges = _edges(near)
+    broken = None if any(one.kind == 'edge' for one in own.faults) else _fill._broken_edge(edges)
+    if broken:
+        faults.append(Fault('edge', f'A long edge of the ground breaks off in the filled place{at(near.own(broken))}: carry it on through there.', near.own(broken)))
+    ends = None if broken else _ending_edges(near, edges)
     if ends:
         faults.append(Fault('ends', f'Lines of the ground end at the rim of the filled place{at(near.own(ends))}: carry them on through there.', near.own(ends), 0.8))
     again = next((box for box in (repeated(near.after, place) for place in places[:1]) if box), None)

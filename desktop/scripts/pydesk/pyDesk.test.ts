@@ -42,8 +42,8 @@ describe.runIf(canTestDesk())('the Python desk', () => {
   it('has one place for its Python, and the tests of cg and of its checks pass in it', async () => {
     expect(execFileSync(join(PYTHON, 'setup.sh'), ['--where'], { encoding: 'utf8' }).trim()).toBe(deskEnv());
     const { stderr } = await promisify(execFile)(join(PYTHON, 'test.sh'), { encoding: 'utf8' });
-    // cg itself, and six parts of the checks.
-    expect(stderr.match(/Ran [1-9]\d* tests/gu)).toHaveLength(7);
+    // Three groups of cg itself, and six parts of the checks.
+    expect(stderr.match(/Ran [1-9]\d* tests/gu)).toHaveLength(9);
   }, 120_000);
 
   beforeEach(() => { at = realpathSync(mkdtempSync(join(tmpdir(), 'py-desk-'))); made = []; open = []; });
@@ -321,7 +321,7 @@ for _ in range(2): tried('join', {'by': 1}, [one, two])
 for tool, args, pictures in (('unknown', {'by': 1}, [one, two]), ('toString', {'by': 1}, [one, two]), ('join', {'by': 1}, [one]), ('join', {'by': 'x'}, [one, two]), ('join', {'by': 9}, [one, two])):
     tried(tool, args, pictures)`);
     const no = 'The app has no such tool, or not with these values.';
-    expect([ok, printed.trim().split('\n')]).toEqual([true, ['[5, 6, 7]', '[5, 6, 7]', no, no, no, no, 'The tool failed.']]);
+    expect([ok, printed.trim().split('\n')]).toEqual([true, ['[5, 6, 7]', '[5, 6, 7]', no, no, no, no, expect.stringContaining('broke off inside its own tool')]]);
     expect(calls.map(({ isKept }) => isKept)).toEqual([false, true, false, false, false, false, false]);
     expect([made, readdirSync(join(at, 'request/store')).filter((name) => name.endsWith('.answer'))]).toEqual([['join', 'join'], [expect.any(String)]]);
   });

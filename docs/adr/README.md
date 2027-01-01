@@ -641,3 +641,5 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2323 | [The Python desk clears a thing off uneven ground as the app does, and calls a place fine only where nothing of it shows](2323-the-python-desk-clears-a-thing-off-uneven-ground-as-the-app.md) |
 | 2324 | [A program at the Python desk works on whole sets of photos, on layered files that are there, and makes a result for each row of a list](2324-a-program-at-the-python-desk-works-on-whole-sets-of-photos.md) |
 | 2325 | [The cut-out model takes up to eight threads in a command, at most half the cores](2325-the-cut-out-model-takes-up-to-eight-threads-in-a-command-at.md) |
+| 2326 | [ADR draft (logohold) — The finder also sees labels and names that the outline took in](2326-adr-draft-logohold-the-finder-also-sees-labels-and-names.md) |
+| 2327 | [A place on any ground is filled at the Python desk by the app's large fill model, with the photo's own grain](2327-a-place-on-any-ground-is-filled-at-the-python-desk-by-the.md) |

@@ -449,6 +449,9 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect((await go({ program: () => block("# stage: ask\ncg.ask('Which cup?')") })).end).toEqual({ end: 'refused', files: [], note: 'Which cup?', doubts: [], question: 'Which cup?' });
     const { asked, end } = await go({ program: () => block('missing'), crash: () => block('missing') });
     expect([end.end, asked.length, end.question]).toEqual(['refused', 4, null]);
+    // What cg.each had finished is no result, for nobody looked at it, and is not lost.
+    const late = await go({ program: () => block("img = cg.open('cup.png')\nmade = cg.each({'a.png': img}, lambda one: one.img)\nmissing"), crash: () => block('missing') }, { mendQuestions: { crash: 0, redo: 0 } });
+    expect([late.end.end, late.end.files, late.end.unchecked?.files.map((path) => path.split('/').at(-1))]).toEqual(['refused', [], ['a.png']]);
     // The line that names the error, and not the end of the help that follows it.
     const wrong = await go({ program: () => block('cg.cutout(5)'), crash: () => block('cg.cutout(5)') });
     expect(wrong.end.note).toMatch(/^The program did not run to its end\. cg\.cutout: img must be a picture/u);
