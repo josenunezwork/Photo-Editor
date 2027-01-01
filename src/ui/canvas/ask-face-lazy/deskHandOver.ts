@@ -256,7 +256,7 @@ async function resultOf(actions: CanvasActions, lone: Lone | null, others: reado
     try { await Promise.race([first, away]); signal.throwIfAborted(); } catch (error) { closed.abort(error); (draft as ProgramBoxDraft | null)?.drop(); throw error; }
     if (isAway) again();
   }
-  const keeps = (): readonly (string | null)[] => [...(isMade() && !isFile ? [null] : []), ...files().map((file) => file.name)];
+  const keeps = (): readonly (string | null)[] => [...(isMade() && !isFile && !isKept ? [null] : []), ...files().filter((file) => !saved.has(file)).map((file) => file.name)];
   return {
     get lines() { return [...(picture?.is === 'same' ? [COPY.same] : []), ...says]; },
     // That it lies in layers, or has fewer bits, changes nothing that the person sees.
@@ -272,7 +272,8 @@ async function resultOf(actions: CanvasActions, lone: Lone | null, others: reado
           if (isAway) return COPY.notInFront(name);
           const refusal = draft ? (draft as ProgramBoxDraft).keep() : COPY.changed;
           if (refusal !== null) { again(); return COPY.notSaved; }
-          isKept = true;
+          // From here on it is in the photo, and throwing away the rest does not touch it.
+          isKept = true; draft = null;
         }
       }
       for (const file of files()) {

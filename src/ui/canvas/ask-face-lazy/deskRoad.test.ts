@@ -37,7 +37,7 @@ vi.mock('@/lib/platform/host/platformHost', async (original) => {
 vi.mock('@/lib/automation/program/writeProgram', async original => ({ ...await original<object>(), programWriters: () => Promise.resolve([{ id: desk.by, label: 'Claude', kind: 'cli', billing: 'own-account', availability: 'offered', ...(desk.paidBy ? { paidBy: desk.paidBy } : {}) }]) }));
 vi.mock('./askPanelBox', () => ({ giveBackUnsaid: (words: string) => { desk.calls.push(`back: ${words}`); }, giveToEarlierAsk: () => null }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => ({}) }));
-vi.mock('./programRoad', () => ({ programRoad: (actions: object) => ({ today: actions }) }));
+vi.mock('./programRoad', () => ({ programRoad: (actions: object) => ({ today: actions, sends: () => Promise.resolve({ cannot: 'Said by today’s road.' }) }) }));
 
 import { AskFace } from './AskFace';
 import { AskFaceWindow } from './AskFaceWindow';
@@ -537,6 +537,24 @@ async function beginWith(...brings: (DeskLaid | null)[]): Promise<void> {
   await until(() => { expect(desk.calls).toContain('start'); });
 }
 
+it('Keep takes what was decided: the rest waits, the desk clears nothing before that, and a later card does not offer again what was kept', async () => {
+  const laid = { ...laidAs(['a.png', 'b.png', 'c.png']), keep: (leaveOut: readonly string[]) => { desk.calls.push(`keep but ${leaveOut.join()}`); laid.keeps = laid.keeps.filter((name) => leaveOut.includes(name!)); return Promise.resolve(null); } };
+  const files = ['a.png', 'b.png', 'c.png'].map((name) => ({ ...FILE, name })), offered: string[][] = [], road = deskRoad({ ...handOver, lay: (_, those) => { offered.push(those.map(({ name }) => name)); return Promise.resolve(laid); } });
+  await road.sends(null, signal());
+  run = road.begin({ words: 'x', files: null, pictures: true }, hear) as DeskRoadRun;
+  await until(() => { expect(desk.calls).toContain('start'); });
+  tell({ ...made(1, 'made'), files }, { ...ENDED, files });
+  await until(() => { expect(now.phase).toBe('done'); });
+  expect(await run.keep(['c.png'], () => undefined, ['b.png'])).toEqual({ went: '', waits: 1 });
+  expect([desk.calls.at(-1), now.keeps, now.did, desk.letGo, run.holds()]).toEqual(['keep but c.png,b.png', ['b.png', 'c.png'], ['1 is kept. One is still to look at.'], [], true]);
+  run.leave();
+  expect(desk.letGo).toEqual([]);
+  useProgramBoxWindow.setState({ open: true, isAlive: false, older: false, isNew: false, begun: null });
+  expect(await road.sends(null, signal())).toHaveProperty('cannot');
+  (run = useProgramBoxWindow.getState().begun!.run as DeskRoadRun);
+  await until(() => { expect(offered).toEqual([['a.png', 'b.png', 'c.png'], ['b.png', 'c.png']]); });
+});
+
 it('a finished result that cannot be brought stays with the desk, and a press fetches it without a new wish', async () => {
   await beginWith(null, null, laidAs([null]));
   tell(made(1, 'made'), ENDED);
@@ -733,9 +751,10 @@ it('what stands before Send is made of the list, and the small pictures cannot b
 
 it('the setting is off: the road is today’s, and the desk is not asked', async () => {
   const actions = {} as never;
-  expect(askRoads.make(actions)).toEqual({ today: actions });
+  expect(askRoads.make(actions)).toHaveProperty('today', actions);
   localStorage.setItem('gimpshop:askAtPythonDesk', 'true');
   const road = askRoads.make(actions);
   expect(road).not.toHaveProperty('today');
-  expect(await road.sends(null, signal())).toEqual({ cannot: 'Open a photo first.' });
+  // With the setting on, what the desk cannot do is still done today's way.
+  expect(await road.sends(null, signal())).toEqual({ cannot: 'Said by today’s road.' });
 });
