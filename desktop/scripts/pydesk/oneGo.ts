@@ -62,7 +62,7 @@ export interface OneGoEnd {
   readonly files: readonly string[];
   readonly note: string;
   readonly doubts: readonly string[];
-  /** What its writer wants the person to look at, beside whatever `end` is. It is the word of the one who made it: nothing is written again for it, and no larger model asked. */
+  /** What its writer wants the person to look at, beside whatever `end` is, and what a look says that is no doubt. It is a word of the model: nothing is written again for it, and no larger model asked. */
   readonly remarks?: readonly string[];
   /** Where it is `done`: what shows only on a close search, as the looks said it. It stands in `note`, too. */
   readonly small?: string;
@@ -155,7 +155,7 @@ export function mainOf(findings: readonly [Finding, ...Finding[]]): Finding {
 /** What no look has settled. */
 const ownDoubtsOf = ({ doubted }: Made, { settled = [] }: Pick<Judged, 'settled'>): readonly string[] => doubted.filter((_, n) => !settled.includes(n)).map(({ said }) => said);
 const endOf = (made: Made, judged: Judged, brokeOff = ''): OneGoEnd => {
-  const { files, note, remarks: all } = made, remarks = all.length ? { remarks: all } : {}, { findings, isCloseOnly, notSeen, unseen } = judged, found = findings.map(({ why }) => why), others = [...ownDoubtsOf(made, judged), unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
+  const { files, note } = made, all = [...made.remarks, ...judged.remarks ?? []], remarks = all.length ? { remarks: all } : {}, { findings, isCloseOnly, notSeen, unseen } = judged, found = findings.map(({ why }) => why), others = [...ownDoubtsOf(made, judged), unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
   if (isCloseOnly && !others.length) { const small = found.join(' '); return { end: 'done', files, note: [note, `One thing to know. ${small}`].filter(Boolean).join('\n\n'), doubts: [], small, question: null, ...remarks }; }
   const doubts = [...found, ...others];
   return { end: doubts.length ? 'in doubt' : 'done', files, note, doubts, question: null, ...remarks };

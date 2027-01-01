@@ -45,6 +45,8 @@ export interface DeskModels {
 export function openDeskModels({ ai: openAi, askWay, check, handedOf, places, signIn }: DeskModelsDeps): DeskModels {
   const wishes = new Map<string, WishSoFar>(), halts = new Map<string, AbortController>(), haltOf = (id: string): AbortController => { const one = halts.get(id) ?? new AbortController(); halts.set(id, one); return one; };
   const running = new Set<Promise<unknown>>();
+  /** The app quits: no question goes out any more, also none that waits for its turn or is between two starts. */
+  const leaving = new AbortController();
   let reading: Promise<DesktopAccountCli> | null = null;
   const signInNow = (): Promise<DesktopAccountCli> => (reading ??= signIn().finally(() => { reading = null; }));
   /** A Mac at its limit may take too long to say it once. */
@@ -129,12 +131,12 @@ export function openDeskModels({ ai: openAi, askWay, check, handedOf, places, si
   return {
     ask: async (job, question, signal) => {
       if (job?.is !== 'wish') throw new NoDeskAnswer('Only a wish asks Claude, so nothing was sent.');
-      const stop = AbortSignal.any([signal, haltOf(job.id).signal]), asking = askFor(job, question, stop);
+      const stop = AbortSignal.any([signal, haltOf(job.id).signal, leaving.signal]), asking = askFor(job, question, stop);
       running.add(asking);
       try { const answer = await asking; stop.throwIfAborted(); return answer; } finally { running.delete(asking); }
     },
     halt: (id) => { haltOf(id).abort(new Error('The job was stopped.')); for (const runId of started.get(id) ?? []) void ai.handlers['ai.cancel']!({ runId }); },
     forget: (id) => { wishes.delete(id); halts.delete(id); inTurn.delete(id); begun.delete(id); started.delete(id); lastAccount.delete(id); },
-    stop: async () => { check.close(); const left = ai.stop?.(); void askWay.stop?.(); await Promise.allSettled([left, ...running]); },
+    stop: async () => { leaving.abort(new Error('The app quits.')); check.close(); const left = ai.stop?.(); void askWay.stop?.(); await Promise.allSettled([left, ...running]); },
   };
 }
