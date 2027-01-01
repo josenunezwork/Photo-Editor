@@ -558,8 +558,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     mendGoes(doubt) {
       const mends = mendOf(doubt);
       if (!mends || !seen) return null;
-      const who = plainName(seen.writer), hasPictures = wish.pictures, looker = eyesOnFiles() && hasPictures && seen.looker !== who ? ` and ${seen.looker}` : '', pays = keyPrice() ? this.nextPays : paysFor(seen.writer, seen.photos !== null, seen.hasEyes).pays;
-      return [COPY.mendGoes(`${who}${looker}`, mends.name, mends.over.flatMap(({ name }) => (name === mends.name ? [] : [name])), hasPictures), ...(pays ? [`${pays}.`] : [])].join(' ');
+      const { hasPictures, to } = this.stillGoes, pays = keyPrice() ? this.nextPays : paysFor(seen.writer, seen.photos !== null, seen.hasEyes).pays;
+      return [COPY.mendGoes(to, mends.name, mends.over.flatMap(({ name }) => (name === mends.name ? [] : [name])), hasPictures), ...(pays ? [`${pays}.`] : [])].join(' ');
     },
     mend(doubt) {
       const mends = mendOf(doubt);
