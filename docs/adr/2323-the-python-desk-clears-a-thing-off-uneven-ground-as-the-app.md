@@ -1,4 +1,4 @@
-# ADR draft — The Python desk clears a thing off uneven ground as the app does, and calls a place fine only where nothing of it shows
+# ADR 2323 — The Python desk clears a thing off uneven ground as the app does, and calls a place fine only where nothing of it shows
 
 Decided by the lead, 31 December 2026; how the model is run, when a shadow is believed and what counts as showing was decided by the lane that built it.
 It adds to [the desk's tools](2315-a-program-at-the-python-desk-may-call-the-app-s-tools-for.md) and uses the chain of [ADR 2234](2234-ask-takes-a-thing-off-its-ground-with-the-app-s-own-fill.md) and [ADR 2289](2289-clearing-a-thing-away-tells-whose-shadow-is-whose-and-says.md).
