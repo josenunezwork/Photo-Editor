@@ -68,7 +68,7 @@ const RISE = 0.25;
 const HIGHEST = 0.38, LOWEST = 0.1, CORNER = 0.35, BESIDE = 0.03;
 /** Its outline is read over so many columns, as a share of the thing's width, and where it goes up steeper than this it is the side of the thing. */
 const STEP = 0.015, STEEP = 1.3;
-/** How flat a round place on the floor looks: at least and at most, and under legs, which do not tell it. */
+/** How flat a round place on the floor looks: at least and at most, and under legs and below a thing in the air, which do not tell it. */
 const FLATTEST = 0.2, ROUNDEST = 0.4, UNDER_LEGS = 0.25;
 /** A foot whose near side is straight has a far side, too: so deep, as a share of its width as that is seen on the floor. */
 const DEEP = 0.15;
@@ -134,4 +134,12 @@ export function floorUnder(data: Uint8ClampedArray, width: number, height: numbe
   // Rows are whole, so its outline lies on that line in steps.
   const touching = Array.from({ length: wide + 1 }, (_, n) => first + n).filter((x) => x < width && floor[x]! - under[x]! <= 1);
   return { floor, depth: depth.map((_, x) => Math.max(2 * sag[x]!, DEEP * flat * wide)), flat, stands: touching };
+}
+
+/** From its front to its back a thing measures about so much of its width. */
+const BODY = 0.3;
+/** For a thing in the air, whose outline tells of no foot: on the level of its lowest row, `foot`, a round that is as wide as the thing. */
+export function floorBelow(width: number, foot: number): Floor {
+  const depth = Float32Array.from({ length: width }, (_, x) => BODY * UNDER_LEGS * width * Math.sqrt(1 - ((x + 0.5) / width * 2 - 1) ** 2));
+  return { floor: depth.map((deep) => foot + deep / 2), depth, flat: UNDER_LEGS, stands: [] };
 }

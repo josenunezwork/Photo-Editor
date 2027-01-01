@@ -3,7 +3,7 @@
  * round of its foot. Each of many points of the lamp and of the room throws them on the floor; the darker a place, the more of those points it does not see.
  * So the shadow is deep where the foot stands, gets softer with every hand's breadth that throws it from higher up, and falls away from the lamp.
  */
-import { floorUnder } from './feet';
+import { floorBelow, floorUnder } from './feet';
 import type { Picture } from './pictures';
 
 export interface Lamp {
@@ -81,7 +81,7 @@ function softened(of: Float32Array, width: number, height: number, by: number): 
 export function lampShadow(thing: Picture, { above, back, low, right, strength, wide }: Lamp): Thrown | null {
   const made = inCells(thing);
   if (!made) return null;
-  const { cells: { data, height, width }, each } = made, { depth, floor, flat, stands } = floorUnder(data, width, height), long = Math.max(width, height), high = above / each;
+  const { cells: { data, height, width }, each } = made, high = above / each, { depth, floor, flat, stands } = high < 1 ? floorUnder(data, width, height) : floorBelow(width, height), long = Math.max(width, height);
   const beside = Math.ceil(long * BESIDE) + 2, behind = Math.ceil(long * BEHIND * Math.max(flat, 0.3) / 0.3) + 2, w = width + beside * 2, h = height + behind + Math.ceil(long * BEFORE + high) + 2;
   // Each solid cell by its height above the floor that lies under it.
   const many = data.reduce((sum, one, at) => sum + (at % 4 === 3 && one ? 1 : 0), 0), xs = new Float32Array(many), heights = new Float32Array(many), feet = new Float32Array(many), deep = new Float32Array(many);

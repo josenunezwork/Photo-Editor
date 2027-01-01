@@ -71,6 +71,15 @@ describe('a shadow on the floor', () => {
     }
   });
 
+  it('lies level and even below a thing in the air, whatever way its outline goes, for it has no foot there', () => {
+    // A sole that comes down on the left, where its toe is round.
+    const sole = painted(WIDE, HIGH, (x, y) => { const low = x < 70 ? 290 - (70 - x) ** 2 / 60 : 290 - (x - 70) * 0.9; return y < low && y > low - 90 ? CLAY : null; }), alpha = alphaIn(shadow(sole, { above: 70, toRight: 0 }));
+    const at = (x: number): { readonly middle: number; readonly all: number } => { let sum = 0, all = 0; for (let y = 290; y < 450; y += 1) { sum += alpha(x, y) * y; all += alpha(x, y); } return { middle: sum / all, all }; }, toe = at(60), heel = at(140);
+    expect(Math.abs(toe.middle - 360)).toBeLessThan(12);
+    expect(Math.abs(toe.middle - heel.middle)).toBeLessThan(12);
+    expect(heel.all).toBeGreaterThan(toe.all * 0.6);
+  });
+
   it('lies apart below a thing in the air, and is softer there', () => {
     const above = alphaIn(shadow(pot(0), { above: 80 })), on = alphaIn(shadow(pot(0)));
     expect(above(100, HIGH + 60)).toBeGreaterThan(above(100, HIGH + 2));
