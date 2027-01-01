@@ -16,7 +16,7 @@ const onceCents = (photos: number): readonly [number, number] => { const { about
 const minutes = (photos: number, { asks, cuts }: Pick<SideBySide, 'asks' | 'cuts'>): string => (photos <= 20 ? 'one to three minutes' : `about ${Math.max(3, Math.round(2 + Math.max(photos / (6 * cuts), photos * 0.2 / asks))).toString()} minutes`);
 
 /** About, and at the most, where the app can hold it to that. An account that is billed by use, or one the app cannot tell, is called no plan, in the words of the card for one photo. */
-const priced = (about: number, most: number, pays: Pays): string => (pays === 'billed' || pays === 'unknown' ? `${SIGN_IN_COPY.pays[pays]} These photos take about ${moneyText(about / 100)}.` : `About ${moneyText(about / 100)} ${pays === 'key' ? 'on your API key' : 'of your Claude plan'}, never more than ${moneyText(most / 100)}.`);
+const priced = (about: number, most: number, pays: Pays): string => (pays === 'billed' || pays === 'unknown' ? `${SIGN_IN_COPY.pays[pays]} These photos take about ${moneyText(about / 100)}.` : `About ${moneyText(about / 100)} ${pays === 'key' ? 'on your API key' : 'of your Claude plan'}, never more than ${moneyText(most / 100)}.${pays === 'plan' ? ` ${SIGN_IN_COPY.pastPlan}` : ''}`);
 
 export const SET_RUN_COPY = {
   region: 'One look for the set',

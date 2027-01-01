@@ -114,7 +114,7 @@ it('takes the front of the lines behind each word that writes or runs one, and n
 
 it('asks the strongest model over the command only where a plan pays, and says what a run cost', async () => {
   fakeClaude({ is_error: false, result: 'fine' });
-  for (const [paidBy, cost] of [['plan', /used your Claude plan and cost no money/u], ['billed', /billed to the account/u], [null, /If that is billed by use, it cost money/u]] as const) {
+  for (const [paidBy, cost] of [['plan', /used your Claude plan\. Past its limit that costs money/u], ['billed', /billed to the account/u], [null, /If that is billed by use, it cost money/u]] as const) {
     const asker = planAsker(desk, paidBy);
     await (paidBy === 'plan' ? expect(asker.ask(question('lead'), never)).resolves.toMatchObject({ text: 'fine' }) : expect(asker.ask(question('lead'), never)).rejects.toThrow(/only asked on a Claude plan/u));
     await asker.ask(question('large'), never);

@@ -110,8 +110,8 @@ A wish over more than 8 photos goes as a set. Code measures every photo, one loo
 
 A wish and `mend` send your words and small pictures of the photos to your Claude. They say first what goes and what it costs at most, and ask once: `Go on? (y/n)`. Nothing is sent before the yes.
 
-- `--with plan` or `--with key` chooses the way for one run; without it the way saved by `npm run ask:way` counts. On a Claude plan it costs no money, and a wish that is hard or unclear by its words, such as a new color for one part, something taken away, a repair or a poster, is written by Claude Opus, which uses more of the plan. Where the `claude` command is signed in with an account that is billed by use, or does not say, the question says that it costs money, or may, and Claude Sonnet writes all. A key is read from `ANTHROPIC_API_KEY` alone, never from the command.
-- `--most DOLLARS` lowers the most it may cost. It never costs more than was said.
+- `--with plan` or `--with key` chooses the way for one run; without it the way saved by `npm run ask:way` counts. On a Claude plan it costs money only past the plan's limit, where usage credits are switched on, and a wish that is hard or unclear by its words, such as a new color for one part, something taken away, a repair or a poster, is written by Claude Opus, which uses more of the plan. Where the `claude` command is signed in with an account that is billed by use, or does not say, the question says that it costs money, or may, and Claude Sonnet writes all. A key is read from `ANTHROPIC_API_KEY` alone, never from the command.
+- `--most DOLLARS` lowers the most it may cost. It never costs more than was said. Where the `claude` command is billed by use, or does not say, the amount could not be kept: then nothing is sent, and the run asks for `--with key`.
 - A set costs about 20 cents and 3 cents a photo, and never more than $1.40 and 3 cents a photo, as in the app.
 - `--yes` answers the question ahead. Where nobody sits at a terminal, a run that sends goes on only with `--yes` together with `--most DOLLARS`.
 

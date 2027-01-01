@@ -645,7 +645,10 @@ it('leads at the desk by the same rule, and says before what of the plan that ta
       return isGone && one.model === 'lead' ? Promise.reject(new NoAnswer('Your Claude plan is used up. It starts again at 14:00.')) : Promise.resolve({ usd: 0, ms: 1, text: says.shift()! });
     } });
     events.length = 0;
-    expect(await begun([file('a.jpg')], true, HARD)).toMatch(/Claude Opus leads[\s\S]*uses more of your plan/u);
+    const card = await begun([file('a.jpg')], true, HARD);
+    expect(card).toMatch(/Claude Opus leads[\s\S]*uses more of your plan/u);
+    expect(card).toMatch(/may cost money past your plan’s limit/u);
+    expect(card).not.toMatch(/no (?:other )?money/u);
     await until('done');
     expect([of('done')[0]!.how, led, fake.sent.length, of('did')[0]!.lines.join(' ').includes('no Claude Opus left for now. It starts again at 14:00. Claude Sonnet went on')]).toEqual(['finished', who, 0, isGone]);
   }

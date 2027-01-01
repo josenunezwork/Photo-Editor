@@ -178,6 +178,21 @@ it('an account that is billed by use is no plan: the usual model writes a hard w
   }
 });
 
+it('takes no amount that it cannot keep: with an account that is billed by use, or one it cannot tell, nothing is sent after --most, whoever sits there', async () => {
+  const atTerminal = { ask: () => Promise.resolve('y') };
+  for (const paidBy of ['billed', null] as const) for (const terminal of [null, atTerminal]) {
+    const { asked, hands } = fresh(), run = (more: object) => askWish({ ...WISH, way: 'plan', yes: true, ...more }, { ...hands, paidBy: () => Promise.resolve(paidBy), terminal });
+    await expect(run({ mostUsd: 0.1 })).rejects.toThrow(/costs money.*amount after --most could not be kept, and nothing was sent\. Run it with your API key/u);
+    if (!terminal) await expect(run({ mostUsd: null })).rejects.toThrow(/Nobody sits at a terminal.*nothing was sent/u);
+    expect([asked.askers, asked.boxes, asked.questions]).toEqual([0, 0, 0]);
+    if (terminal) expect(await run({ mostUsd: null })).toMatchObject({ good: 1 });
+  }
+  const { hands, said } = fresh();
+  expect(await askWish({ ...WISH, way: 'plan', yes: true, mostUsd: 0.1 }, { ...hands, terminal: null })).toMatchObject({ good: 1 });
+  expect(said.join(' ')).toMatch(/Uses your Claude plan\. If usage credits are switched on for your account, it may cost money past your plan’s limit/u);
+  expect(said.join(' ')).not.toMatch(/It costs no money/u);
+});
+
 it('a shape in a kept recipe of front 4 is counted on the usual photo of the folder, also for one that is made later', async () => {
   const { asked, hands, here } = fresh();
   keepIn(here, recipeOn({ name: 'tall', front: 4, program: "(photo, knobs) => photo.fit('4:5')" }));

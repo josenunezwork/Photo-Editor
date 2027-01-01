@@ -52,7 +52,7 @@ function kept(send: ChainPorts['ask']): { readonly ask: ChainPorts['ask']; reado
 }
 
 /** What a run over the signed-in command cost, as far as anybody knows it. */
-const COST = { plan: 'It used your Claude plan and cost no money.', billed: 'It was billed to the account that your claude command is signed in with.', unknown: 'It went through the sign-in of your claude command. If that is billed by use, it cost money.' } as const;
+const COST = { plan: 'It used your Claude plan. Past its limit that costs money, where usage credits are switched on.', billed: 'It was billed to the account that your claude command is signed in with.', unknown: 'It went through the sign-in of your claude command. If that is billed by use, it cost money.' } as const;
 /** The signed-in `claude` command. `desk`: a folder of this run alone. */
 export function planAsker(desk: string, paidBy: SignIn | null = null): Asker {
   const send = askClaude({ asker: null, env: {}, desk, effort: 'low', purse: new Purse(join(desk, 'none.jsonl'), { claude: 0, pictures: 0 }) });

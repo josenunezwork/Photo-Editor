@@ -13,6 +13,8 @@ export const SIGN_IN_COPY = {
   first: { billed: 'Claude account billed by use · costs money', unknown: 'Your Claude sign-in · may cost money' },
   /** Of the work in steps. */
   steps: { billed: 'This is billed to your account and costs much more than one program.', unknown: 'If your account is billed by use, this costs much more than one program.' },
+  /** A person can switch usage credits on, and then the command goes on past the limit and is paid for it. Its `auth status` says nothing of that, so it is never ruled out. */
+  pastPlan: 'If usage credits are switched on for your account, it may cost money past your plan’s limit.',
   pays: {
     billed: 'Your claude command is signed in with an account that is billed by use, not with a Claude plan. So this costs money, and this app cannot hold it to an amount.',
     unknown: 'This app cannot tell whether your claude command is signed in with a Claude plan. If it is billed by use, this costs money, and this app cannot hold it to an amount.',

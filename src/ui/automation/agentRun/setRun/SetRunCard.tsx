@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { SIGN_IN_COPY } from '@/lib/automation/askWay/signIn';
 import { useLibraryStore } from '@/state/libraryStore';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyMark';
@@ -42,7 +43,7 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
     {show === 'card' ? <>
       <p data-set-run-title="true" className={`${LINE} font-medium`}>{titleOf(job.work)(job.photos.length, project)}</p>
       <p className={LINE}>{(job.work === 'once' ? COPY.once.goes : COPY.goes)(byKey)}</p>
-      <p data-set-run-price="true" className={LINE}>{isUnderWay ? `${COPY.again} ` : ''}{pays === null || (isUnderWay && pays === 'plan') ? '' : job.work === 'once' ? COPY.once.price(job.photos.length, pays) : COPY.price(job.photos.length, atOnceHere(), pays)}</p>
+      <p data-set-run-price="true" className={LINE}>{isUnderWay ? `${COPY.again} ` : ''}{pays === null ? '' : isUnderWay && pays === 'plan' ? SIGN_IN_COPY.pastPlan : job.work === 'once' ? COPY.once.price(job.photos.length, pays) : COPY.price(job.photos.length, atOnceHere(), pays)}</p>
       {replaces === null ? null : <p data-set-run-replaces="true" className={LINE}>{COPY.replaces(replaces)}</p>}
       {job.leftOut > 0 ? <p className={NOTE}>{COPY.leftOut(job.leftOut)}</p> : null}
       {needs ? <p data-set-run-needs="true" className={LINE}>{needs.words}</p> : null}

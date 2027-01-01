@@ -80,7 +80,7 @@ it('says before Ask that Claude looks at the result with the photos once more, a
   fake.asks = true;
   render(<AskFaceWindow />);
   // The line that one press in Ask's box sends by says it, too.
-  expect((await lookAhead({} as never, null, new AbortController().signal))?.says).toMatch(/^Claude plan\. Claude gets your words and a small picture, then close views of your photo and of the result\.$/u);
+  expect((await lookAhead({} as never, null, new AbortController().signal))?.says).toMatch(/^Claude plan · may cost money past its limit\. Claude gets your words and a small picture, then close views of your photo and of the result\.$/u);
   await press('See What Is Sent');
   await screen.findByText(/Before you see the result, Claude looks at it close up.*the photos you gave once more, small/su);
   beforeAsk();
@@ -137,7 +137,7 @@ it('gives unsent words back to the panel, whether it is closed or turned off, an
 it('goes on with what a press in the box has begun: it is sent once, and never again by a bar put up anew', async () => {
   useProgramBoxWindow.setState({ isNew: false, open: false });
   const ahead = await lookAhead({} as never, null, new AbortController().signal);
-  expect(ahead?.says).toMatch(/^Claude plan\. Claude gets your words/u);
+  expect(ahead?.says).toMatch(/^Claude plan · may cost money past its limit\. Claude gets your words/u);
   beforeAsk();
   act(() => { openProgramForWish('Paint the wall', null, ahead!.begin('Paint the wall')); });
   expect(useProgramBoxWindow.getState().isAlive).toBe(true);

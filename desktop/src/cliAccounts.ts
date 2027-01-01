@@ -178,8 +178,15 @@ export function signedInFrom(id: DesktopAccountCliId, outcome: ProbeOutcome): De
 
 type PaidBy = NonNullable<DesktopAccountCli['paidBy']>;
 /**
+ * The plans whose price includes their use, by the names in `subscriptionType`. Read on 31 December 2026 in Anthropic's help: Pro, Max and Ultra
+ * (support.claude.com/en/articles/11145838) and every seat of Team (support.claude.com/en/articles/11845131). Seen in the command's own answer: `team`
+ * (2.1.358), and by others `pro` and `max`, which it also says of Ultra; `ultra` stands here for the day it says so. Not Enterprise: there the seat may
+ * hold no use, and all of it is billed (support.claude.com/en/articles/9797531). A name that is not here is no plan that the app knows.
+ */
+const INCLUDES_USE: ReadonlySet<unknown> = new Set(['pro', 'max', 'ultra', 'team']);
+/**
  * What the sign-in of claude is paid by, from its own `auth status`; null where it does not say. `apiKeySource` is there when a key answers: one
- * that the sign-in with a Console account made, or one of the person's settings. A plan is only what names itself one.
+ * that the sign-in with a Console account made, or one of the person's settings. A plan is only one of those above, with no word of a key beside it.
  */
 export function paidByFrom(outcome: ProbeOutcome): PaidBy | null {
   let status: Record<string, unknown> | null;
@@ -187,7 +194,8 @@ export function paidByFrom(outcome: ProbeOutcome): PaidBy | null {
   if (outcome.code !== 0 || typeof status !== 'object' || status?.loggedIn !== true) return null;
   const { apiKeySource: key, apiProvider: provider, authMethod: method, subscriptionType: plan } = status;
   if ((typeof key === 'string' && key !== 'none') || (typeof provider === 'string' && provider !== 'firstParty')) return 'billed';
-  return method === 'claude.ai' && provider === 'firstParty' && typeof plan === 'string' && plan !== '' ? 'plan' : null;
+  const hasNoKey = key === undefined || key === null || key === 'none';
+  return hasNoKey && method === 'claude.ai' && provider === 'firstParty' && INCLUDES_USE.has(plan) ? 'plan' : null;
 }
 
 export interface CliAccounts {

@@ -820,8 +820,9 @@ describe('accounts list', () => {
     for (const billed of [
       { loggedIn: true, authMethod: 'api_key', apiProvider: 'firstParty', apiKeySource: '/login managed key' }, { ...plan, apiKeySource: 'apiKeyHelper' }, { loggedIn: true, authMethod: 'third_party', apiProvider: 'bedrock' },
     ]) expect((await paidBy(billed)).paidBy, JSON.stringify(billed)).toBe('billed');
-    for (const unknown of [{ loggedIn: true }, { ...plan, subscriptionType: null }, { ...plan, authMethod: 'oauth_token' }, { ...plan, apiProvider: undefined }]) expect(await paidBy(unknown), JSON.stringify(unknown)).not.toHaveProperty('paidBy');
-    expect((await paidBy({ ...plan, apiKeySource: 'none' })).paidBy).toBe('plan');
+    for (const unknown of [{ loggedIn: true }, ...[null, '', 'enterprise', 'free', 'none', 'unknown', 'console', 'PRO', ['pro']].map(subscriptionType => ({ ...plan, subscriptionType })), ...[{}, true, 1, ['none']].map(apiKeySource => ({ ...plan, apiKeySource })), { ...plan, authMethod: 'oauth_token' }, { ...plan, apiProvider: undefined }]) expect(await paidBy(unknown), JSON.stringify(unknown)).not.toHaveProperty('paidBy');
+    for (const subscriptionType of ['pro', 'max', 'ultra', 'team']) expect((await paidBy({ ...plan, subscriptionType, apiKeySource: 'none' })).paidBy, subscriptionType).toBe('plan');
+    expect((await paidBy({ ...plan, apiKeySource: null })).paidBy).toBe('plan');
   });
 
   it('a status probe that prints "token" never puts it in the reply', async () => {

@@ -35,7 +35,8 @@ async function priceOn(work: SetRunJob['work'], isUnderWay = false): Promise<str
 it('calls it a plan only where the command says so; any other sign-in costs, or may cost, money, also for a set that goes on', async () => {
   for (const work of ['look', 'once'] as const) {
     Object.assign(host, { isKey: false, paidBy: 'plan' });
-    expect(await priceOn(work)).toMatch(/^About .* of your Claude plan, never more than/u);
+    expect(await priceOn(work)).toMatch(/^About .* of your Claude plan, never more than .*may cost money past your plan’s limit/u);
+    expect(await priceOn(work, true)).toMatch(/may cost money past your plan’s limit/u);
     for (const [paidBy, told] of [['billed', /billed by use, not with a Claude plan\. So this costs money.*These photos take about/u], [undefined, /cannot tell whether.*this costs money.*These photos take about/u]] as const) for (const isUnderWay of [false, true]) {
       Object.assign(host, { paidBy });
       const said = await priceOn(work, isUnderWay);
