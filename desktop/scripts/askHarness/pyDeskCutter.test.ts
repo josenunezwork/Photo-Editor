@@ -15,7 +15,7 @@ type Place = readonly [number, number, number, number];
 const BODY: Place = [60, 30, 180, 140], FOOT: Place = [70, 139, 110, 170], STRIP: Place = [180, 30, 215, 140], ALL = [BODY, FOOT];
 /** What a model sees. */
 type Sees = readonly Place[] | 'not here' | 'breaks';
-const now = { strong: [BODY] as Sees, usual: ALL as Sees, isStrongHere: true, free: 64 * GB }, asked = { strong: 0, usual: 0, sam: 0, rested: 0, first: '' };
+const now = { strong: [BODY] as Sees, usual: ALL as Sees, isStrongHere: true, free: 64 * GB, isSilent: false }, asked = { strong: 0, usual: 0, sam: 0, rested: 0, first: '' };
 /** Each place has a shade of its own, the strip one that nobody else can tell from the ground: so a stand-in knows it again in any part of the photo. */
 const COLORS = new Map<Place, readonly number[]>([[BODY, [50, 70, 130]], [FOOT, [50, 70, 138]], [STRIP, [214, 208, 199]]]);
 const photo: Pixels = { width: WIDE, height: HIGH, data: Uint8ClampedArray.from({ length: WIDE * HIGH * 4 }, (_, n) => {
@@ -33,10 +33,11 @@ vi.mock('./strongCutterFiles', () => ({ isStrongCutterHere: () => now.isStrongHe
 vi.mock('./freeMemory', () => ({ freeMemory: () => now.free }));
 vi.mock('./largeModels', () => ({ restModels: () => { asked.rested += 1; return Promise.resolve(); } }));
 /** It knows the thing with its foot. */
-const sam = { byName: (part: Pixels): Promise<WordFinds> => { asked.sam += 1; return Promise.resolve({ outlines: [{ alpha: look(ALL, part), score: 0.99 }] }); }, inBox: (part: Pixels): Promise<WordFinds> => { asked.sam += 1; const one = { alpha: look(ALL, part), score: 0.99 }; return Promise.resolve({ outlines: [one, one, one] }); } };
+const answer = (finds: () => WordFinds): Promise<WordFinds | null> => { asked.sam += 1; return Promise.resolve(now.isSilent ? null : finds()); };
+const sam = { byName: (part: Pixels) => answer(() => ({ outlines: [{ alpha: look(ALL, part), score: 0.99 }] })), inBox: (part: Pixels) => answer(() => { const one = { alpha: look(ALL, part), score: 0.99 }; return { outlines: [one, one, one] }; }) };
 
 let masks = '';
-beforeEach(() => { masks = mkdtempSync(join(tmpdir(), 'py-cutter-')); Object.assign(now, { strong: [BODY], usual: ALL, isStrongHere: true, free: 64 * GB }); Object.assign(asked, { strong: 0, usual: 0, sam: 0, rested: 0, first: '' }); });
+beforeEach(() => { masks = mkdtempSync(join(tmpdir(), 'py-cutter-')); Object.assign(now, { strong: [BODY], usual: ALL, isStrongHere: true, free: 64 * GB, isSilent: false }); Object.assign(asked, { strong: 0, usual: 0, sam: 0, rested: 0, first: '' }); });
 afterEach(() => { rmSync(masks, { recursive: true, force: true }); });
 const ANYTHING: CutAsked = { box: undefined, thing: null, isNamed: false }, NAMED: CutAsked = { box: { left: 60, top: 30, right: 180, bottom: 170 }, thing: 'the boot', isNamed: true };
 const hasFoot = ({ cover }: DeskCut): boolean => cover[155 * WIDE + 90]! > 200, hasBody = ({ cover }: DeskCut): boolean => cover[80 * WIDE + 120]! > 200;
@@ -50,11 +51,11 @@ it('cuts with the stronger one and adds the part that only the usual one saw, wi
   expect(made.isSure).toBe(false);
 });
 
-it('goes on with the usual one where the stronger one does not run, asks it once, and keeps no such answer', async () => {
+it('goes on with the usual one where the stronger one does not run, asks it once, says so of each cut, is sure of none and keeps none', async () => {
   now.strong = 'breaks';
   const cutter = deskCutter(masks, null);
   expect(cutter.isBroken()).toBe(false);
-  for (const how of [ANYTHING, NAMED, ANYTHING]) expect(await cutter.cut(photo, how, signal)).toMatchObject({ isRefused: false, isPassing: true });
+  for (const how of [ANYTHING, NAMED, ANYTHING]) expect(await cutter.cut(photo, how, signal)).toMatchObject({ isRefused: false, isPassing: true, isSure: false, doubt: expect.stringContaining('made with the smaller cut-out model') as string });
   expect(hasFoot({ cover: await cutter.cover(photo, signal) } as DeskCut)).toBe(true);
   expect([asked.strong, cutter.isBroken()]).toEqual([1, true]);
 });
@@ -77,7 +78,7 @@ it('asks SAM about each cut where the stronger one is not here, for the usual on
   Object.assign(asked, { sam: 0 });
   now.free = 11 * GB;
   const made = await deskCutter(masks, sam).cut(photo, ANYTHING, signal);
-  expect([asked.sam, hasFoot(made), made.isPassing]).toEqual([0, false, true]);
+  expect([asked.sam, hasFoot(made), made.isPassing, made.isSure]).toEqual([0, false, true, false]);
   expect(made.doubt).toContain('Nobody looked for a part that may be missing: that takes 12 GB of free memory.');
 });
 
@@ -86,6 +87,16 @@ it('always asks SAM about a thing that was named, also with little room', async 
   const made = await deskCutter(masks, sam).cut(photo, NAMED, signal);
   expect([asked.sam > 0, hasFoot(made), made.isPassing, asked.usual]).toEqual([true, true, false, 0]);
   expect(made.doubt).not.toContain('Nobody looked');
+});
+
+it('says so of a cut that SAM was asked about and did not answer, is not sure of it and does not keep it', async () => {
+  now.isSilent = true;
+  for (const [how, own] of [[NAMED, {}], [ANYTHING, { strong: [BODY, STRIP] }], [ANYTHING, { isStrongHere: false }]] as const) {
+    Object.assign(now, { strong: [BODY], isStrongHere: true, ...own });
+    const made = await deskCutter(masks, sam).cut(photo, how, signal);
+    expect([hasBody(made), made.isSure, made.isPassing]).toEqual([true, false, true]);
+    expect(made.doubt).toContain('It was made without the finder that goes by words, for that one did not answer this time');
+  }
 });
 
 it('takes the cut of the usual one where the stronger one sees nothing', async () => {

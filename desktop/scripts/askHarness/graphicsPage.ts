@@ -47,7 +47,7 @@ async function answer(asked: Asked): Promise<Made | undefined> {
   if ('is' in asked) {
     run = await OPEN[asked.is](files);
     // The model has its own copy by now, and up to 200 MB would wait here for a clean-up that may not come.
-    for (const { buffer } of files) buffer.transfer(0);
+    for (const { buffer } of files) (buffer as ArrayBuffer & { transfer: (size: number) => unknown }).transfer(0);
     files = [];
     return undefined;
   }

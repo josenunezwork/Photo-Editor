@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 
+import { afterWork } from '../pydesk/workTime';
 import { frameReader, packed } from './boxFrames';
 import { lacksBox } from './boxPort';
 import { GRAPHICS_OPS, type ModelAt } from './graphicsAsked';
@@ -12,8 +13,12 @@ import { inTurn } from './largeModels';
 
 export interface GraphicsModel { readonly run: (view: Uint8Array) => Promise<Uint8Array<ArrayBuffer>>; readonly close: () => void }
 
-/** It holds a part of the memory of the graphics chip. A view takes less than half a second; one that takes that long is not coming. */
-const REST_MS = 60_000, START_MS = 60_000, VIEW_MS = 20_000, END_MS = 3000;
+/** At rest it holds a part of the memory of the graphics chip. */
+const REST_MS = 60_000, END_MS = 3000;
+/** In work that this Mac could do for it. It starts in two seconds and a view takes less than half of one: what takes that long is not coming. */
+const START_MS = 60_000, VIEW_MS = 20_000;
+/** This Mac does not run the model, and asking again is no use. */
+class NotHere extends Error {}
 
 const PAGE = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'"><script src="runtime.js"></script><script src="page.js"></script>`;
 /** The page's own world has no Electron in it: it only gets the port. */
@@ -24,7 +29,7 @@ interface Opened { readonly ask: (op: number, bytes: Uint8Array) => Promise<Uint
 async function openGraphics(model: ModelAt, onGone: () => void): Promise<Opened> {
   const lacks = lacksBox();
   // Electron's own index would fetch what is missing.
-  if (lacks) throw new Error(lacks);
+  if (lacks) throw new NotHere(lacks);
   const need = createRequire(nodePath.join(import.meta.dirname, '../../package.json')), electron = need('electron') as unknown as string, { build } = need('esbuild') as typeof import('esbuild');
   const folder = mkdtempSync(nodePath.join(tmpdir(), 'graphics-')), of = (name: string): string => nodePath.join(import.meta.dirname, name), to = (name: string): string => nodePath.join(folder, name);
   await Promise.all([
@@ -40,6 +45,8 @@ async function openGraphics(model: ModelAt, onGone: () => void): Promise<Opened>
   const next = (): Promise<Uint8Array<ArrayBuffer>> => new Promise((done, fail) => { waiting.push({ done, fail }); });
   child.once('exit', () => {
     onGone();
+    // A helper of it that stands still keeps the pipes open.
+    hold(child, false);
     for (const { fail } of waiting.splice(0)) fail(new Error('The page of the graphics chip ended.'));
     // A helper of Electron may still write there. What stays behind in the temporary folder is no reason to end whoever asked.
     try { rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* The system clears it. */ }
@@ -47,15 +54,16 @@ async function openGraphics(model: ModelAt, onGone: () => void): Promise<Opened>
   child.stdin.on('error', () => undefined);
   child.stdout.on('data', frameReader((op, bytes) => { const one = waiting.shift(); if (op === GRAPHICS_OPS.failed) one?.fail(new Error(new TextDecoder().decode(bytes))); else one?.done(bytes as Uint8Array<ArrayBuffer>); }));
   /** What does not come in time does not come at all, and nobody waits for it. */
-  const inTime = async <T,>(answer: Promise<T>, most: number): Promise<T> => { const late = setTimeout(() => { child.kill('SIGKILL'); }, most); try { return await answer; } finally { clearTimeout(late); } };
+  const inTime = async <T,>(answer: Promise<T>, most: number): Promise<T> => { const stop = afterWork(most, () => { child.kill('SIGKILL'); }); try { return await answer; } finally { stop(); } };
   await inTime(next(), START_MS);
   const ask: Opened['ask'] = (op, bytes) => { const answer = next(); child.stdin.write(packed(op, bytes)); return inTime(answer, op === GRAPHICS_OPS.open ? START_MS : VIEW_MS); };
-  try { await ask(GRAPHICS_OPS.open, new TextEncoder().encode(JSON.stringify(model))); } catch (error) { child.kill('SIGKILL'); throw error; }
+  // A page that is still there has looked at the files and the chip, and says no.
+  try { await ask(GRAPHICS_OPS.open, new TextEncoder().encode(JSON.stringify(model))); } catch (error) { const isEnded = child.exitCode !== null || child.signalCode !== null; child.kill('SIGKILL'); throw isEnded ? error : new NotHere((error as Error).message, { cause: error }); }
   return { ask, child };
 }
 
-/** At rest it holds up nobody who wants to end. */
-function hold({ child }: Opened, isHeld: boolean): void { const turn = isHeld ? 'ref' : 'unref'; child[turn](); for (const pipe of [child.stdin, child.stdout, child.stderr]) (pipe as unknown as { ref(): void; unref(): void })[turn](); }
+/** At rest, and once it is gone, it holds up nobody who wants to end. */
+function hold(child: ChildProcess, isHeld: boolean): void { const turn = isHeld ? 'ref' : 'unref'; child[turn](); for (const pipe of [child.stdin, child.stdout, child.stderr]) (pipe as unknown as { ref(): void; unref(): void })[turn](); }
 
 export function graphicsModel(model: ModelAt): GraphicsModel {
   let opened: Promise<Opened> | null = null, rest: ReturnType<typeof setTimeout> | undefined;
@@ -64,17 +72,24 @@ export function graphicsModel(model: ModelAt): GraphicsModel {
     const one = await opened?.catch(() => null), child = one?.child;
     opened = null;
     if (!one || child?.exitCode !== null || child.signalCode !== null) return;
-    hold(one, true);
+    hold(child, true);
     await new Promise((gone) => { child.once('exit', gone); setTimeout(() => { child.kill('SIGKILL'); }, END_MS).unref(); child.stdin!.end(); });
   } };
   const ask = async (view: Uint8Array): Promise<Uint8Array<ArrayBuffer>> => {
     clearTimeout(rest);
     const mine = opened ??= openGraphics(model, () => { if (opened === mine) opened = null; }), one = await mine;
-    hold(one, true);
-    try { return await one.ask(GRAPHICS_OPS.view, view); } finally { hold(one, false); rest = setTimeout(() => { void own.rest(); }, REST_MS); rest.unref(); }
+    hold(one.child, true);
+    try { return await one.ask(GRAPHICS_OPS.view, view); } finally { hold(one.child, false); rest = setTimeout(() => { void own.rest(); }, REST_MS); rest.unref(); }
   };
   return {
-    run: (view) => inTurn(own, () => ask(view)),
+    run: (view) => inTurn(own, async () => {
+      try { return await ask(view); } catch (error) {
+        if (error instanceof NotHere) throw error;
+        // It broke off, or lost the chip. A new page gives the same answer.
+        await own.rest();
+        return ask(view);
+      }
+    }),
     close: () => { void own.rest(); },
   };
 }

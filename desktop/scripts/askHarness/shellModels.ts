@@ -13,7 +13,8 @@ import { nativeSegment } from '@/ui/canvas/segmentation-lazy/desktopNativeSegmen
 import { appFolder } from '../../../scripts/claudeKey/askWayChoice';
 import { engineSettingsPath, readEngineSettings } from '../../../scripts/generalImageWorker/engineSettings';
 import type { DesktopSection } from '../../src/ipcRouter';
-import { createModelsSection, nodeDeps } from '../../src/sections/models';
+import { createModelsSection, MODEL_TIMEOUTS, nodeDeps } from '../../src/sections/models';
+import { afterWork } from '../pydesk/workTime';
 import { inTurn } from './largeModels';
 
 export interface ShellModels {
@@ -25,6 +26,9 @@ export interface ShellModels {
   readonly asked: { times: number; ms: number };
   close(): Promise<void>;
 }
+
+/** So long nobody waits again for a model that did not answer in time: each cut would take minutes to learn the same. */
+const RESTS_MS = 5 * 60_000;
 
 /** `folder`: where a `desktop.json` lies. Only that file is read, and nothing is written. */
 export async function openShellModels(folder: string): Promise<ShellModels> {
@@ -45,9 +49,9 @@ async function asEngineHasIt(): Promise<string | null> {
  * has it. It fetches nothing and is quick to say so: the model starts with the first question, and again with the next one after another large model was asked (largeModels.ts).
  */
 export async function finderByWordsHere(app = appFolder(), engine = asEngineHasIt): Promise<FinderByWords | null> {
-  const own = nodeDeps({ userDataPath: app });
-  // A command that is done waits for the child to end, and not for the time in which it would have to.
-  const deps: typeof own = { ...own, setTimer: (callback, ms) => setTimeout(callback, ms).unref() };
+  const own = nodeDeps({ userDataPath: app }), { requestMs, startMs } = MODEL_TIMEOUTS.sam31;
+  // To start and to answer is work, to rest and to end is none. A command that is done waits for the child to end, and not for the time in which it would have to.
+  const deps: typeof own = { ...own, setTimer: (callback, ms) => (ms === startMs || ms === requestMs ? afterWork(ms, callback) : setTimeout(callback, ms).unref()), clearTimer: (timer) => { if (typeof timer === 'function') (timer as () => void)(); else own.clearTimer(timer); } };
   for (const text of [deps.readText(join(app, 'desktop.json')), await engine()]) {
     if (text === null) continue;
     const { close, sam } = await modelsOf(createModelsSection({ ...deps, readText: (path) => (basename(path) === 'desktop.json' ? text : null) }));
@@ -62,13 +66,20 @@ async function modelsOf(section: DesktopSection): Promise<ShellModels> {
   const { handlers } = section, asked = { times: 0, ms: 0 };
   /** For each model the section lets two wait and refuses the next; cuts side by side wait here instead. */
   const line = (): (<T>(work: () => Promise<T>) => Promise<T>) => { let isFree: Promise<unknown> = Promise.resolve(); return (work) => { const mine = isFree.then(work); isFree = mine.catch(() => undefined); return mine; }; }, forSam = line(), forFinder = line();
+  type Segment = NonNullable<PlatformHost['models']>['segment'];
+  const once: Segment = async (request) => { try { return { ok: true, value: await handlers['models.segment']!(request) as never }; } catch (error) { return { ok: false, code: (error as { desktopCode?: DesktopErrorCode }).desktopCode ?? 'failed' }; } };
+  /** Until when nobody waits again for a model that did not answer in time. */
+  const restsTo = new Map<string, number>();
   const models: NonNullable<PlatformHost['models']> = {
     status: async (request) => ({ ok: true, value: await handlers['models.status']!(request) as never }),
     segment: async (request) => {
-      try { return { ok: true, value: await handlers['models.segment']!(request) as never }; } catch (error) { return { ok: false, code: (error as { desktopCode?: DesktopErrorCode }).desktopCode ?? 'failed' }; }
+      if (performance.now() < (restsTo.get(request.model) ?? 0)) return { ok: false, code: 'timeout' };
+      const first = await once(request), said = first.ok || first.code !== 'failed' ? first : await once(request); // One that broke off starts anew, and gives the same answer.
+      if (!said.ok && said.code === 'timeout') restsTo.set(request.model, performance.now() + RESTS_MS);
+      return said;
     },
   };
-  const host: PlatformHost = { ...webPlatformHost, models }, finder = await samCutFinder(host);
+  const host: PlatformHost = { ...webPlatformHost, models }, finder = await samCutFinder(host, null);
   const timed = async <T,>(work: () => Promise<T>): Promise<T> => { const from = Date.now(); try { return await work(); } finally { asked.times += 1; asked.ms += Date.now() - from; } };
   return {
     asked,

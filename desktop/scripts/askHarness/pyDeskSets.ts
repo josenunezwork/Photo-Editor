@@ -45,7 +45,7 @@ export interface SetHands {
   readonly know: (photo: Pixels, print: string, signal: AbortSignal) => Promise<SeenCut>;
   readonly close: () => void;
 }
-/** So long the app waits for SAM; and so long nobody asks it again after it came to that. */
+/** An answer that took that long and did not come is not worth waiting for; and so long nobody asks again then. */
 const NO_ANSWER_MS = 80_000, RESTS_MS = 300_000;
 /** On a full Mac SAM answers nothing, and each photo of a set would wait a minute and a half to learn that. `missed`: questions that got no answer for it. `rests`: it is not asked just now. */
 export function whileItAnswers(sam: SamFinder, noAnswerMs = NO_ANSWER_MS): SamFinder & { readonly missed: () => number; readonly rests: () => boolean } {
@@ -53,8 +53,8 @@ export function whileItAnswers(sam: SamFinder, noAnswerMs = NO_ANSWER_MS): SamFi
   // One question after the other, as SAM takes them: so those that wait hear in time that there is no answer to be had.
   const ask = <T>(work: () => Promise<T | null>): Promise<T | null> => {
     const mine = line.then(async () => {
-      const from = performance.now(), found = from < restsTo ? null : await work(), isSilent = found === null && (from < restsTo || performance.now() - from >= noAnswerMs);
-      if (isSilent) { missed += 1; if (from >= restsTo) restsTo = performance.now() + RESTS_MS; }
+      const from = performance.now(), found = from < restsTo ? null : await work();
+      if (!found) { missed += 1; if (performance.now() - from >= noAnswerMs) restsTo = performance.now() + RESTS_MS; }
       return found;
     });
     line = mine.catch(() => undefined);
