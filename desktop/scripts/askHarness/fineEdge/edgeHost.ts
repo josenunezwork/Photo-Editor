@@ -1,6 +1,6 @@
 /** What the fine edge asks of this Mac: whether its networks are here, whether there is room for them now, and their work. Nothing is fetched here and nothing is sent. */
 import { execFile, spawn } from 'node:child_process';
-import { totalmem } from 'node:os';
+import { release, totalmem } from 'node:os';
 import { join } from 'node:path';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
@@ -12,8 +12,8 @@ import { areEdgeNetworksHere, areEdgeNetworksSound, edgeFolder, helperIn } from 
 export interface Drawn { readonly made: Uint8Array; /** 1 where it may differ from the mask that was given. */ readonly band: Uint8Array }
 /** A test has its own. */
 export interface EdgeHost {
-  /** Quick, and not yet a proof. */
-  readonly isHere: () => boolean;
+  /** What is missing: a Mac that can run them, the Python of the desk, or the networks. Quick, and null is not yet a proof. */
+  readonly lacks: () => 'mac' | 'desk' | 'networks' | null;
   readonly isSound: () => boolean;
   /** What the system can give now without laying other programs' memory on the disk. */
   readonly freeBytes: () => Promise<number>;
@@ -27,8 +27,13 @@ export interface EdgeHost {
 const NETWORK = 3.7e9, PIXEL = 40, LEFT = 2e9;
 /** A photo of 12 megapixels takes five seconds, on a Mac under full load a minute. What takes this long is not coming. */
 const MOST_MS = 120_000;
+/** macOS 15, by the number of its kernel. */
+const LEAST_KERNEL = 24;
 /** A Mac of 8 GB would never have the room. */
-export const hasMemory = (): boolean => totalmem() > 15e9;
+export const suits = ({ arch, memory, platform, system }: { readonly arch: string; readonly memory: number; readonly platform: string; readonly system: string } = { arch: process.arch, memory: totalmem(), platform: process.platform, system: release() }): boolean =>
+  platform === 'darwin' && arch === 'arm64' && Number(system.split('.')[0]) >= LEAST_KERNEL && memory > 15e9;
+/** In words, for whoever has another one. */
+export const NEEDS = 'a Mac with Apple’s own chip, 16 GB of memory and macOS 15';
 /** So long another model gets to leave the memory after it was asked to. */
 const LEAVE_MS = 5_000, LOOK_MS = 250;
 
@@ -78,7 +83,7 @@ export function drawIn(folder: string, { data, height, width }: Pixels, mask: Ui
 }
 
 export const thisMac: EdgeHost = {
-  isHere: () => hasMemory() && areEdgeNetworksHere() && lacksDesk() === null,
+  lacks: () => !suits() ? 'mac' : lacksDesk() !== null ? 'desk' : areEdgeNetworksHere() ? null : 'networks',
   isSound: () => areEdgeNetworksSound(),
   freeBytes: async () => Number(await said('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_level'])) / 100 * totalmem(),
   others: async () => (await said('/bin/ps', ['-axo', 'command='])).split('\n').filter((line) => MODELS.test(line)).length,

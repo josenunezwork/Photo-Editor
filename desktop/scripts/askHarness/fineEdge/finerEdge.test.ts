@@ -8,7 +8,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import type { CutReport } from '@/lib/automation/cutTool/cutReport';
 
 import { canTestDesk, deskEnv } from '../../pydesk/lockedPython';
-import { drawIn, type Drawn, type EdgeHost } from './edgeHost';
+import { drawIn, suits, type Drawn, type EdgeHost } from './edgeHost';
 import { helperIn } from './edgeNetworks';
 import { doubtsLeft, edgeName, finerEdge } from './finerEdge';
 
@@ -17,7 +17,8 @@ const SIDE = 300, signal = new AbortController().signal;
 const far = (p: number): number => Math.hypot(p % SIDE - 150, Math.floor(p / SIDE) - 150), photo: Pixels = { width: SIDE, height: SIDE, data: Uint8ClampedArray.from({ length: SIDE * SIDE * 4 }, (_, n) => (n % 4 === 3 ? 255 : (far(n >> 2) < 77 ? [200, 40, 30] : [40, 160, 60])[n % 4]!)) };
 const MASK = Uint8Array.from({ length: SIDE * SIDE }, (_, p) => Math.round(255 * Math.min(1, Math.max(0, 80.5 - far(p))))), BAND = MASK.map((_, p) => Number(Math.abs(far(p) - 80) < 9));
 const drawn = (change: (made: Uint8Array) => void = () => undefined): Drawn => { const made = MASK.map((value, p) => (BAND[p] ? 77 : value)); change(made); return { made, band: BAND }; };
-const mac = (own: Partial<EdgeHost> = {}): EdgeHost => ({ isHere: () => true, isSound: () => true, freeBytes: () => Promise.resolve(16e9), others: () => Promise.resolve(0), draw: () => Promise.resolve(drawn()), ...own });
+const mac = (own: Partial<EdgeHost> = {}): EdgeHost => ({ lacks: () => null, isSound: () => true, freeBytes: () => Promise.resolve(16e9), others: () => Promise.resolve(0), draw: () => Promise.resolve(drawn()), ...own });
+const lacking = (what: ReturnType<EdgeHost['lacks']>) => (): typeof what => what;
 const never = (): Promise<never> => Promise.reject(new Error('Nobody is asked.'));
 
 afterEach(() => { vi.useRealTimers(); });
@@ -27,7 +28,9 @@ it('takes the edge that the networks drew, and says so', async () => {
 });
 
 it.each([
-  ['are not on this Mac', { isHere: () => false, draw: never }, false],
+  ['need a Mac with', { lacks: lacking('mac'), draw: never }, false],
+  ['need the Python of the desk', { lacks: lacking('desk'), draw: never }, false],
+  ['are not on this Mac', { lacks: lacking('networks'), draw: never }, false],
   ['are damaged', { isSound: () => false, draw: never }, true],
   ['another large model', { others: () => Promise.resolve(1), draw: never }, true],
   ['too little free memory', { freeBytes: () => Promise.resolve(5e9), draw: never }, true],
@@ -81,8 +84,26 @@ it('ends where the person ends it, and the next photo still gets its edge', asyn
   expect((await finerEdge(photo, MASK, signal, { host: mac() })).by).toBe('networks');
 });
 
+it('does not let a photo that waits for others hold up the Stop', async () => {
+  const stop = new AbortController(), ended = AbortSignal.abort();
+  let go = (): void => undefined;
+  const first = finerEdge(photo, MASK, signal, { host: mac({ draw: () => new Promise((done) => { go = () => { done(drawn()); }; }) }) }), waits = finerEdge(photo, MASK, stop.signal, { host: mac({ draw: never }) });
+  stop.abort();
+  await expect(waits).rejects.toThrow('abort');
+  await expect(finerEdge(photo, MASK, ended, { host: mac({ draw: never }) })).rejects.toThrow('abort');
+  go();
+  expect((await first).by).toBe('networks');
+});
+
 it('has a name only where the networks are here', () => {
-  expect([edgeName({ isHere: () => false }), edgeName({ isHere: () => true })]).toEqual([null, expect.stringMatching(/^fine edge \w{12}$/u)]);
+  expect([edgeName({ lacks: () => 'networks' }), edgeName({ lacks: () => null })]).toEqual([null, expect.stringMatching(/^fine edge \w{12}$/u)]);
+});
+
+it('names a command only on a Mac where it can help', async () => {
+  const told = async (lacks: 'mac' | 'networks'): Promise<boolean> => (await finerEdge(photo, MASK, signal, { host: mac({ lacks: () => lacks }) })).why.includes('npm run');
+  expect([await told('mac'), await told('networks')]).toEqual([false, true]);
+  const own = { arch: 'arm64', memory: 16 * 1024 ** 3, platform: 'darwin', system: '24.0.0' };
+  expect([own, { ...own, memory: 8 * 1024 ** 3 }, { ...own, arch: 'x64' }, { ...own, system: '23.6.0' }, { ...own, platform: 'linux' }].map(suits)).toEqual([true, false, false, false, false]);
 });
 
 /** In the place of the networks: both see the ball as it is. It writes down what it was asked, and whether it could reach anybody. */

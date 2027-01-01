@@ -1,6 +1,6 @@
 /** The two networks of the fine edge (desktop/python/finer_edge.py): where they come from, where they lie on this Mac, and whether what lies there is them to the last byte. Whose they are: desktop/native/edgeNetworks/NOTICE.txt. */
 import { createHash } from 'node:crypto';
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { localModelCacheDirectory } from '../../../../scripts/marketplaceBatch/liteRtNode';
@@ -40,11 +40,25 @@ export const helperIn = (folder: string): string => join(folder, 'edgeNetworks')
 /** As Core ML reads it once it is made ready for this Mac. */
 export const readyIn = (folder: string, name: EdgeNetworkName): string => join(folder, `${name}.mlmodelc`);
 
+const RECORD = 'files.json', numbersOf = (name: EdgeNetworkName): string => `${name}.mlmodelc/weights/weight.bin`;
+/** Where the numbers of one lie, as it is made ready. */
+export const weightsIn = (folder: string, name: EdgeNetworkName): string => join(folder, numbersOf(name));
 const sizeOf = (path: string): number | null => { try { return statSync(path).size; } catch { return null; } };
-const weightsIn = (folder: string): readonly (readonly [path: string, kept: Kept])[] => EDGE_NETWORK_NAMES.map((name) => [join(readyIn(folder, name), 'weights/weight.bin'), EDGE_NETWORKS[name].weights]);
-/** Quick, for it is asked before each cut: a folder is only there when it is whole (bringEdgeNetworks.ts). */
+/** Every file of the set as it was when it was whole, or null. The helper and the programs are made on this Mac, so only it can say what they have to be; the numbers are the same on every Mac. */
+function recordIn(folder: string): readonly (readonly [file: string, kept: Kept])[] | null {
+  try {
+    const files = JSON.parse(readFileSync(join(folder, RECORD), 'utf8')) as Readonly<Record<string, Kept>>;
+    return files.edgeNetworks && EDGE_NETWORK_NAMES.every((name) => files[numbersOf(name)]?.sha256 === EDGE_NETWORKS[name].weights.sha256) ? Object.entries(files) : null;
+  } catch { return null; }
+}
+/** For a folder that was just made, before it goes to its place. */
+export function writeRecord(folder: string): void {
+  const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => join(one.parentPath, one.name).slice(folder.length + 1));
+  writeFileSync(join(folder, RECORD), JSON.stringify(Object.fromEntries(files.sort().map((file) => [file, { byteLength: statSync(join(folder, file)).size, sha256: sumOf(join(folder, file)) }]))));
+}
+/** Quick, for it is asked before each cut. */
 export function areEdgeNetworksHere(folder = edgeFolder()): boolean {
-  return process.platform === 'darwin' && sizeOf(helperIn(folder)) !== null && weightsIn(folder).every(([path, { byteLength }]) => sizeOf(path) === byteLength);
+  return process.platform === 'darwin' && recordIn(folder)?.every(([file, { byteLength }]) => sizeOf(join(folder, file)) === byteLength) === true;
 }
 
 /** In pieces, for the largest is half a gigabyte. */
@@ -55,13 +69,15 @@ export function sumOf(path: string): string {
 }
 /** Files that were found sound, with the time of their last change: until the next change they are not read again. */
 const sound = new Map<string, number>();
-/** Every byte of their numbers: half a second at the first use. */
-export function areEdgeNetworksSound(folder = edgeFolder()): boolean {
-  return areEdgeNetworksHere(folder) && weightsIn(folder).every(([path, { sha256 }]) => {
-    const changed = statSync(path).mtimeMs;
-    if (sound.get(path) === changed) return true;
-    if (sumOf(path) !== sha256) return false;
-    sound.set(path, changed);
-    return true;
-  });
+function isSound(path: string, { byteLength, sha256 }: Kept): boolean {
+  if (sizeOf(path) !== byteLength) return false;
+  const key = `${sha256} ${path}`, changed = statSync(path).mtimeMs;
+  if (sound.get(key) === changed) return true;
+  if (sumOf(path) !== sha256) return false;
+  sound.set(key, changed);
+  return true;
 }
+/** The numbers of one alone: whatever else is harmed is made again from them, and nothing has to be fetched. */
+export const areWeightsSound = (folder: string, name: EdgeNetworkName): boolean => isSound(weightsIn(folder, name), EDGE_NETWORKS[name].weights);
+/** Every byte of the set: half a second at the first use. */
+export const areEdgeNetworksSound = (folder = edgeFolder()): boolean => areEdgeNetworksHere(folder) && recordIn(folder)!.every(([file, kept]) => isSound(join(folder, file), kept));

@@ -140,7 +140,7 @@ npm --silent run ask -- python --guide # what whoever writes a program is told; 
 desktop/python/test.sh    # the tests of cg alone; the line above runs them too
 npx vite-node desktop/scripts/askHarness/pyDeskOnSample.ts # the real cut-out on a sample photo, and the times
 npx vite-node desktop/scripts/askHarness/pyDeskRims.ts # the edges of three sample photos on new grounds: old ground left before and after, and the times
-npm run desk:edges        # the two networks for the fine edge of a cut-out: says what it would fetch, and fetches it only after a yes
+npm run desk:edges        # the two networks for the fine edge of a cut-out: says what it would fetch, and fetches it only after a yes; run again, it mends a set that was harmed
 ```
 
 Without that Python the tests are skipped and say so; with `PYDESK_REQUIRED=1` they fail.
