@@ -16,8 +16,9 @@ IMG = np.full((4, 6, 4), 255, np.uint8)
 
 class ByWords(unittest.TestCase):
     def answering(self, value, *masks):
-        desk = mock.Mock(steps=[])
-        desk.call.return_value = ({'ok': True, 'value': value}, [(one * 255).astype(np.uint8).tobytes() for one in masks])
+        desk, said = mock.Mock(steps=[]), ({'ok': True, 'value': value}, [(one * 255).astype(np.uint8).tobytes() for one in masks])
+        # This Mac has no networks for a finer edge.
+        desk.call.side_effect = lambda tool, *_: ({'ok': True, 'value': {'by': 'mask', 'why': '', 'isPassing': False}}, []) if tool == 'edge' else said
         return mock.patch.object(link, 'desk', desk)
 
     def test_without_a_finder_nothing_is_given_in_its_place(self):

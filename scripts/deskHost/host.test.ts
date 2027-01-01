@@ -7,9 +7,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { canTestBox, openBox } from '../../desktop/scripts/askHarness/boxPort';
+import { EDGE_NETWORK_NAMES, EDGE_NETWORKS, edgeFolder } from '../../desktop/scripts/askHarness/fineEdge/edgeNetworks';
 import { buildDeskHost } from '../../desktop/scripts/buildDeskHost.mjs';
 import { isDeskJobOver, rowsOfLines, type AnyDeskRow, type DeskEndedRow, type DeskFile, type DeskJob, type DeskTryRow } from '../../desktop/scripts/pydesk/deskRows';
 import { canTestDesk } from '../../desktop/scripts/pydesk/lockedPython';
@@ -51,7 +52,12 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
   beforeAll(async () => {
     home = realpathSync(mkdtempSync(join(tmpdir(), 'desk-host-')));
     const root = resolve(import.meta.dirname, '../..');
+    // Built as on a Mac that has the networks for a fine edge, as far as a quick look goes.
+    vi.stubEnv('GIMPSHOP_MODEL_CACHE', join(home, 'models'));
+    mkdirSync(edgeFolder(), { recursive: true });
+    writeFileSync(join(edgeFolder(), 'files.json'), JSON.stringify(Object.fromEntries([['edgeNetworks', { byteLength: null }], ...EDGE_NETWORK_NAMES.map((name) => [`${name}.mlmodelc/weights/weight.bin`, { byteLength: null, sha256: EDGE_NETWORKS[name].weights.sha256 }])])));
     ({ bundle: shipped, outside } = await buildDeskHost({ root, out: join(home, 'shipped') }));
+    vi.unstubAllEnvs();
     ({ bundle: stubbed } = await buildDeskHost({ root, out: join(home, 'stubbed'), tools: STUBS }));
     ({ bundle: small } = await buildDeskHost({ root, out: join(home, 'small'), tools: STUBS, limits: readFileSync(join(root, 'scripts/deskHost/jobLimits.ts'), 'utf8').replace('180_000', '4_000').replace('6000', '700').replace('row: MB', 'row: 3_000') }));
   }, 120_000);
@@ -112,7 +118,7 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     await begin(host, job);
     const rows = await read(host, job), goesOn = rows.findIndex(({ says }) => says === 'That is not enough yet, so Claude Opus goes on');
     const told = (some: readonly Row[]): unknown[] => some.flatMap(({ by, is, try: nth, went, why }) => (is === 'try' ? [[went, nth]] : is === 'doubt' ? [[by, why]] : []));
-    expect([told(rows.slice(0, goesOn)), told(rows.slice(goesOn))]).toEqual([[['made', 1], ['checked', 1], ['nobody', 'Nobody could look at the result.'], ['checked', 1], ['look', FOUND]], [['kept', 1], ['look', FOUND], ['way', LOST]]]);
+    expect([told(rows.slice(0, goesOn)), told(rows.slice(goesOn))]).toEqual([[['made', 1], ['checked', 1], ['nobody', 'Nobody could look at the result.'], ['checked', 1], ['look', FOUND]], [['kept', 1], ['look', FOUND], ['way', LOST], ['nobody', expect.stringMatching(/^Claude was asked about .* and did not answer\.$/u)]]]);
   });
 
   it('hands over what a wish had finished before its program stopped, as a try that nobody checked', async () => {
@@ -180,18 +186,38 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     expect(await host.gone).toBe(0);
   });
 
+  it('says nothing in the name of its tools of what lies on the Mac that built it', () => { expect(readFileSync(shipped, 'utf8')).toMatch(/"desk tools [0-9a-f]{16}"/u); });
+
+  it('names no command that brings a model, for nobody runs one in the app', async () => {
+    expect(readFileSync(shipped, 'utf8')).not.toContain('npm run desk:models');
+    const host = start('bare', { bundle: shipped, env: { GIMPSHOP_MODEL_CACHE: join(home, 'none') } }), job = program("import numpy as np\nimg = cg.open('cup.jpg')\ncut = cg.cutout(img, mask=np.tile(np.clip(1.5 - 2 * np.abs(np.linspace(-1, 1, 60)), 0, 1), (40, 1)))\ncg.finish(cut, 'Cut out.')");
+    await begin(host, job);
+    await read(host, job);
+    const { printed } = JSON.parse(readFileSync(join(home, 'bare', job.id, 'cells/001.json'), 'utf8')) as { readonly printed: string };
+    expect([printed.includes('.soft has a finer rim'), printed.includes('npm run')]).toEqual([true, false]);
+  });
+
   it('asks the real tools of the command line, which are in the bundle', async () => {
     const host = start('real', { bundle: shipped }), job = program("img = cg.open('cup.jpg')\ncut = cg.cutout(img)\nprint(tuple(cut.box))\ncg.finish(cg.recolor(img, cut, '#2040c0'), 'Blue.')");
     await begin(host, job, CUT);
     const rows = await read(host, job);
-    expect(rows.filter(({ is }) => is === 'tool').map(({ tool, went }) => [tool, went])).toEqual([['cutout', 'begun'], ['cutout', 'done'], ['recolor', 'begun'], ['recolor', 'done']]);
-    expect(rows.at(-1)).toMatchObject({ is: 'ended', tools: ['cutout', 'recolor'] });
+    expect(rows.filter(({ is }) => is === 'tool').map(({ says, went }) => [says, went])).toEqual(['Cutting it out', 'Finishing its edge', 'Changing a color'].flatMap((says) => [[says, 'begun'], [says, 'done']]));
+    expect(rows.at(-1)).toMatchObject({ is: 'ended', tools: ['cutout', 'edge', 'recolor'] });
     expect((JSON.parse(readFileSync(join(home, 'real', job.id, 'cells/001.json'), 'utf8')) as { readonly printed: string }).printed).toContain('(15, 10, 45, 30)\n');
     // Each kind is written anew by what lies beside the bundle, and as small as a file for the web is: packed step by step, which nothing else here does.
     const kinds = program("img = cg.open('cup.jpg')[..., :3]\nfor name in ('a.jpg', 'a.webp', 'a.png', 'a.tif'): cg.save(img, name)\ncg.finish(['a.jpg', 'a.webp', 'a.png', 'a.tif'])");
     await begin(host, kinds);
     const all = await read(host, kinds), files = all.at(-1)!.files as readonly { readonly file: string; readonly name: string }[], jpeg = readFileSync(join(home, 'real', kinds.id, files[0]!.file));
     expect([files.map(({ name }) => name), all.filter(({ why }) => String(why).startsWith('Not handed over')), jpeg.includes(Buffer.from([0xff, 0xc2]))]).toEqual([['a.jpg', 'a.webp', 'a.png', 'a.tif'], [], true]);
+  });
+
+  it('fills a place without the larger fill, which never runs in there, and names no command that could not bring it', async () => {
+    const host = start('fill', { bundle: shipped }), job = program("boards = np.full((160, 220, 4), 255, np.uint8)\nboards[..., :3] = 120 + 60 * (np.arange(160)[:, None, None] // 10 % 2)\nmask = np.zeros((160, 220))\nmask[60:100, 90:130] = 1\ncg.clear(boards, mask)\ncg.finish(cg.open('cup.jpg'), 'Looked at.')");
+    await begin(host, job);
+    await read(host, job);
+    const { printed } = JSON.parse(readFileSync(join(home, 'fill', job.id, 'cells/001.json'), 'utf8')) as { readonly printed: string };
+    expect(printed).toContain('cg.clear: The ground there is not even');
+    expect(printed).not.toContain('npm run');
   });
 
   it.runIf(canTestBox())('sets words in a box of whoever started it, and they stay text in a layered file', async () => {

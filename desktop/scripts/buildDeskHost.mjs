@@ -25,21 +25,26 @@ const TOOLS = 'desktop/scripts/askHarness/pyDeskTools.ts', TOOLS_NAME = 'desktop
 /** Modules of a shell, and what stands for them: the host opens no box itself but asks the app for one (boxWords.ts), and no photo is opened by our own decoders. */
 const ANSWERED = {
   'desktop/scripts/askHarness/boxPort.ts': "export const openBox = () => Promise.reject(new Error('The desk host gets its boxes from the app.')), lacksBox = () => 'The desk host opens no page of its own.';",
+  'desktop/scripts/askHarness/fineEdge/edgeOffer.ts': 'export const isEdgeOffered = false;',
   'desktop/scripts/askHarness/wishFolder.ts': 'export const factsOf = () => null;',
   'scripts/cli/loopbackEgress.ts': "const no = () => { throw new Error('The desk host opens no browser.'); }; export const loopbackOnlyProxy = no, startEgressSink = no;",
 };
 /** The stronger cut-out model and the larger fill need a page of Electron for the graphics chip, and the host opens none: the processor cuts out, as before. The name of the tools says the same, whatever lies on the Mac that builds. */
 const STRONG_FILES = 'desktop/scripts/askHarness/strongCutterFiles.ts';
 ANSWERED[STRONG_FILES] = "export const isStrongCutterHere = () => false, onlySmallerCutter = () => '', strongCutterAt = () => { throw new Error('The desk host runs no model on the graphics chip.'); };";
+ANSWERED['desktop/scripts/askHarness/deskLargeFill.ts'] = "export const largeFillHere = { isHere: () => false, canBring: false, draw: () => Promise.reject(new Error('The desk host runs no model on the graphics chip.')) };";
 /** The batch's way to read a few rare pictures in a browser. Here such a picture is one that cannot be read. */
 const BROWSER_WAY = 'scripts/marketplaceBatch/decode.ts', NO_BROWSER = "const no = () => { throw new Error('The desk host opens no browser.'); }; export const chromium = new Proxy({}, { get: no }), createServer = no;";
 const NETWORK = /^(?:node:)?(?:net|tls|http|https|http2|dgram|dns|dns\/promises|inspector|inspector\/promises|electron)$/u;
 const BANNER = `import{createRequire as __batchRequire}from'node:module';import{dirname as __batchDirname}from'node:path';import{fileURLToPath as __batchPath}from'node:url';const require=__batchRequire(import.meta.url);const __batchUrl=file=>new URL('../'+file,import.meta.url).href,__batchDir=file=>__batchDirname(__batchPath(__batchUrl(file)));`;
 
-/** What the tools are called goes by their sources, which are not in the bundle: so the name is worked out now, by the command line's own code. */
+/** What the tools are called goes by their sources, which are not in the bundle: so the name is worked out now, by the command line's own code. Whether the networks for a fine edge lie on the Mac that builds says nothing of the Mac that runs it. */
 async function toolsName(build, root) {
   const { outputFiles: [made] } = await build({ entryPoints: [nodePath.join(root, TOOLS_NAME)], bundle: true, write: false, platform: 'node', format: 'esm', define: { 'import.meta.dirname': JSON.stringify(nodePath.join(root, nodePath.dirname(TOOLS_NAME))) },
-    plugins: [{ name: 'no-chip', setup: (builder) => { builder.onLoad({ filter: /strongCutterFiles\.ts$/ }, () => ({ contents: ANSWERED[STRONG_FILES], loader: 'js' })); } }] });
+    plugins: [{ name: 'no-chip', setup: (builder) => {
+      builder.onLoad({ filter: /strongCutterFiles\.ts$/ }, () => ({ contents: ANSWERED[STRONG_FILES], loader: 'js' }));
+      builder.onLoad({ filter: /fineEdge\/edgeHost\.ts$/ }, () => ({ contents: 'export const edgeName = () => null;', loader: 'js' }));
+    } }] });
   const { deskToolsName } = await import(`data:text/javascript;base64,${Buffer.from(made.contents).toString('base64')}`);
   return deskToolsName();
 }

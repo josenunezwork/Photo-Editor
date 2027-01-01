@@ -13,12 +13,14 @@ import {
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 import { text } from 'node:stream/consumers';
+
+import { build } from 'esbuild';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { parseRequest, parseResponse, type DesktopPhotosReply } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { CODEX_CONFIG_OVERRIDES, CODEX_TOOLS_PROBE_ARGS, codexToolsProbeArgs, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import type { SectionContext } from '../ipcRouter';
-import { claudeIsOffline, claudePieces, claudeStreamResult, CODEX_TOOLS_OFF, createSection, imageExtension, KILL_GRACE_MS, MAX_IN_FLIGHT, MAX_STDOUT_BYTES, nodeDeps, planRun, type AiDeps, type SpawnLike } from './ai';
+import { claudeHasAnswered, claudeIsOffline, claudePieces, claudeStreamResult, CODEX_TOOLS_OFF, createSection, imageExtension, KILL_GRACE_MS, MAX_IN_FLIGHT, MAX_STDOUT_BYTES, nodeDeps, planRun, type AiDeps, type SpawnLike } from './ai';
 import { parseHelperLine, PHOTOS_TEMP_PREFIX, type PhotosDeps, createSection as createSection2 } from './photos';
 
 // Every CLI here is a tiny /bin/sh stub in its own temp folder: no live CLI and no paid call is ever made.
@@ -162,6 +164,51 @@ describe('ai.run', () => {
     expect(await codeOf(pending)).toBe('cancelled');
     expect(cancel(runId(99))).toBeNull();
   }, 10_000);
+
+  describe('a claude that has said its whole answer', () => {
+    const SAID = '{"type":"result","subtype":"success","is_error":false,"result":"whole"}', /** So long that only a Stop or a quit can end it in a test. */ never = 600_000;
+    const isAlive = (pid: number): boolean => { try { process.kill(-pid, 0); return true; } catch { return false; } };
+    /** It answers, and then neither ends nor heeds the first signal, and has a helper beside it. */
+    const stays = (name: string) => { const pids = nodePath.join(root, `${name}-pids`); return { path: stub(name, `trap '' TERM\ncat > /dev/null\necho $$ >> '${pids}'\necho '${SAID}'\nsleep 60 & while :; do sleep 1; done`), pids: () => readFileSync(pids, 'utf8').trim().split('\n').map(Number) }; };
+
+    it('is heard by the whole line of a success alone', () => {
+      const hears = claudeHasAnswered();
+      expect([hears(SAID.slice(0, 40)), hears(SAID.slice(40)), hears('\n'), hears('{"type":"assistant","text":"result"}\n'), hears('{"type":"result","subtype":"error_max_turns","is_error":true}\n')]).toEqual([false, false, true, false, false]);
+    });
+
+    it.each([['by itself, after a while', 300], ['at a Stop', never], ['at a quit', never]])('is not waited for, and %s nothing of it is left, and no folder', async (how, leaveMs) => {
+      const signals: string[] = [], killGroup = (pid: number, signal: NodeJS.Signals): void => { signals.push(signal); nodeDeps().killGroup(pid, signal); };
+      const { path, pids } = stays(`stays ${how}`.replaceAll(/\W/gu, '-')), { cancel, run, section } = setup({ kind: 'claude', id: 'claude', path, version: '1' }, { graceMs: 200, killGroup, leaveMs });
+      await expect(run({ id: 'claude' })).resolves.toEqual({ text: 'whole' });
+      const [pid] = pids(), folder = made.at(-1)!;
+      // No clock: it is still there when the answer comes, and a Stop or a quit signals it at once.
+      expect([signals, isAlive(pid!), existsSync(folder)]).toEqual([[], true, true]);
+      if (how === 'at a Stop') { cancel(runId(1)); expect(signals).toEqual(['SIGTERM']); }
+      if (how === 'at a quit') { await section.stop?.(); expect([isAlive(pid!), existsSync(folder)]).toEqual([false, false]); }
+      await vi.waitUntil(() => !isAlive(pid!) && !existsSync(folder), { timeout: 25_000 });
+    }, 30_000);
+
+    it('holds no place of those that are asked next, and its number is free again when it is gone', async () => {
+      const { path } = stays('stays-many'), { run, section } = setup({ kind: 'claude', id: 'claude', path, version: '1' }, { graceMs: 200, leaveMs: never });
+      for (let n = 1; n <= MAX_IN_FLIGHT + 1; n += 1) await expect(run({ id: 'claude', runId: runId(n) })).resolves.toEqual({ text: 'whole' });
+      expect(await codeOf(run({ id: 'claude' }))).toBe('exists');
+      await section.stop?.();
+      await expect(run({ id: 'claude' })).resolves.toEqual({ text: 'whole' });
+      await section.stop?.();
+    }, 30_000);
+
+    it('goes with an app that is ended hard while it is on its way out', async () => {
+      const { path, pids } = stays('stays-hard'), file = nodePath.join(root, 'hard.mjs'), from = (name: string) => JSON.stringify(nodePath.join(import.meta.dirname, name));
+      await build({ stdin: { contents: `import { createSection } from ${from('ai.ts')}; import { spawnTied } from ${from('../spawnTied.ts')};
+        const entry = { kind: 'claude', id: 'claude', path: ${JSON.stringify(path)}, version: '1' }, section = createSection({}, { detect: async () => ({ clis: [], local: [], needsCheck: [], runnable: new Map([['claude', entry]]) }), leaveMs: ${never.toString()}, spawn: (command, args, options) => spawnTied(command, args, { ...options, stdio: ['pipe', 'pipe', 'pipe'] }) });
+        const { text } = await section.handlers['ai.run']({ runId: '1', id: 'claude', prompt: 'Hello', timeoutMs: 20000 });
+        process.stdout.write(text, () => { process.kill(process.pid, 'SIGKILL'); });`, resolveDir: import.meta.dirname, loader: 'js' }, outfile: file, bundle: true, platform: 'node', format: 'esm', alias: { '@': nodePath.resolve(import.meta.dirname, '../../../src') }, logLevel: 'silent' });
+      expect(await text(spawn(process.execPath, [file], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, TMPDIR: root } }).stdout)).toBe('whole');
+      const [pid] = pids();
+      await vi.waitUntil(() => !isAlive(pid!), { timeout: 20_000 });
+      for (const name of readdirSync(root).filter((one) => one.startsWith('gimpshop-ai-'))) rmSync(nodePath.join(root, name), { recursive: true, force: true });
+    }, 30_000);
+  });
 
   it('ends a claude that nobody answers and calls it offline, and lets one that is only told to wait go on', async () => {
     const tried = (status: number | null) => JSON.stringify({ type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 10, error_status: status, error: 'unknown' });

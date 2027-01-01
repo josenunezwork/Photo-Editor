@@ -371,12 +371,12 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   });
 
   it('settles that a cut-out may lack a part only where both looks were asked and find the part in the result, and no other doubt', async () => {
-    const step = (grade: string): string => `{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "step1", "see": "the whole cup", "grade": "${grade}"}]}`;
+    const step = (grade: string, see = 'the whole cup'): string => `{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "step1", "see": "${see}", "grade": "${grade}"}]}`;
     const ends = async (check: string, looks: readonly [string, string]): Promise<readonly [string, number, boolean]> => {
       const { end, words } = await go({ program: () => block(`${CLEARS.replace("'rest'", `'${check}'`)}\ncg.finish(made[:70], 'Cleared.')`), look: (nth) => looks[nth % 2]! });
       return [end.end, end.doubts.length, words('look')[0]!.includes('step1: On the way, in the step "selfcheck.tell(')];
     };
-    expect(await Promise.all([ends('parts', [step('fine'), step('fine')]), ends('parts', [step('fine'), fine]), ends('parts', [step('fine'), step('small')]), ends('rim', [step('fine'), step('fine')])])).toEqual([['done', 0, true], ['in doubt', 1, true], ['in doubt', 1, true], ['in doubt', 1, false]]);
+    expect(await Promise.all([ends('parts', [step('fine'), step('fine')]), ends('parts', [step('fine'), fine]), ends('parts', [step('fine'), step('small')]), ends('parts', [step('fine'), step('fine', '')]), ends('rim', [step('fine'), step('fine')])])).toEqual([['done', 0, true], ['in doubt', 1, true], ['in doubt', 1, true], ['in doubt', 1, true], ['in doubt', 1, false]]);
   });
 
   const NICK = 'At a normal look the flyer is clean. Only a close search finds a small nick at the foot of the lamp.';
@@ -401,6 +401,36 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   it('counts no look that says nothing of the words, and tells what it found', async () => {
     const { end } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: () => '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "light", "see": "The red is pale.", "grade": "back"}]}' }, { isRaw: true, redoFor: 'code' });
     expect([end.end, end.doubts]).toEqual(['in doubt', ['The red is pale.', 'Nobody could look at the result.']]);
+  });
+
+  it('takes a short look, in which only the wish and the words say what is there where all is fine', async () => {
+    const look = (wish: string, words: string): string => JSON.stringify({ answers: [{ q: 'wish', see: wish, grade: 'fine' }, { q: 'words', see: words, grade: 'fine' }, { q: 'edge', see: '', grade: 'fine' }, { q: 'first', see: '', grade: 'fine' }] });
+    const ends = async (text: string): Promise<readonly unknown[]> => { const { end } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: () => text }, { isRaw: true, redoFor: 'code' }); return [end.end, end.doubts]; };
+    const nobody = ['in doubt', ['Nobody could look at the result.']];
+    expect(await Promise.all([ends(look('all there', 'no words')), ends(look('', 'no words')), ends(look('all there', ' '))])).toEqual([['done', []], nobody, nobody]);
+  });
+
+  it('tells a goal that is missed by little, a fault without a word and a question without an answer, and writes nothing again for the first and the last', async () => {
+    const program = block([ONE.replace("'the left half is red'", "'the cup is red', 'the cup stands left'"), TWO, THREE].join('\n')), all = ['g1', 'g2', 'wish', 'edge', 'light', 'stands', 'words', 'whole', 'same', 'first'];
+    const look = (own: Readonly<Record<string, object>>, without: readonly string[] = []): string => JSON.stringify({ answers: all.filter((q) => !without.includes(q)).map((q) => ({ q, see: q === 'wish' || q === 'words' ? 'ok' : '', grade: 'fine', ...own[q] })) });
+    const ends = async (...looks: readonly [string, string]): Promise<readonly unknown[]> => { const { end, record } = await go({ program: () => program, look: (nth) => looks[(nth - 1) % 2]! }, { isRaw: true, redoFor: 'code' }); return [end.end, end.doubts, end.remarks ?? [], record.redos.length]; };
+    const fine = look({}), missed = look({ g2: { see: 'It stands in the middle.', grade: 'small' } }), back = look({ g2: { see: 'It stands right.', grade: 'back' } });
+    // A grade alone is an answer. And only Claude's own words say that nobody asked for it, not those of the goal.
+    const bare = (grade: string): string => look({ edge: { see: undefined, grade }, g2: { see: undefined, grade: 'small' } });
+    expect([await ends(bare('fine'), bare('fine')), await ends(bare('back'), bare('back'))]).toEqual([
+      ['done', [], ['Not quite as the program set out: “the cup stands left”.'], 0],
+      ['in doubt', ['Claude found a fault and did not say what it is. It was asked about the edges.'], ['Not quite as the program set out: “the cup stands left”.'], 0],
+    ]);
+    const unasked = block([ONE.replace("'the left half is red'", "'nothing that was not asked for has changed'"), TWO, THREE].join('\n')), silent = look({ g1: { see: undefined, grade: 'back' } }, ['g2']);
+    expect((await go({ program: () => unasked, look: () => silent }, { isRaw: true, redoFor: 'code' })).record.findings).toEqual([expect.not.objectContaining({ isUnasked: true })]);
+    expect(await Promise.all([ends(fine, fine), ends(missed, missed), ends(missed, back), ends(fine, look({}, ['edge', 'g1'])), ends(look({}, ['edge', 'g1']), look({}, ['edge', 'g1', 'g2'])), ends(look({ light: { grade: 'back' } }), look({ g1: { see: undefined, grade: 'back' } }))])).toEqual([
+      ['done', [], [], 0],
+      ['done', [], ['Not quite as the program set out: “the cup stands left”. It stands in the middle.'], 0],
+      ['in doubt', ['It stands right.'], [], 0],
+      ['done', [], [], 0],
+      ['done', [], ['Claude was asked about “the cup is red”, the edges and did not answer.'], 0],
+      ['in doubt', ['Claude found a fault and did not say what it is. It was asked about color and light.', 'Claude says that this is not so, and not why: “the cup is red”.'], [], 0],
+    ]);
   });
 
   it('tries each stage once, and after a round in vain only what code is sure of or an eye can point at from afar', async () => {

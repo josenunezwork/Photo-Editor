@@ -5,7 +5,8 @@ import cv2
 import numpy as np
 
 from .. import left_over, shades
-from . import _fill, _patches, _rest
+from ..edges import kept as once
+from . import _fill, _patches, _rest, _unlike
 from ._grain import smeared
 from ._pixels import box_of, cover_of, on_gray, up_to_1
 from ._result import Fault, at, result
@@ -22,9 +23,10 @@ STANDS_OUT, FEW = 20, 12
 """Pixels that were left of a thing differ so much from what lies around them, and so many are seen."""
 BEHIND, ENDS = (15, 18, 21), 0.3
 """So many cells behind the spot where an edge comes up to the rim it is looked for again; with less than such a share of its step it ends there."""
-SMEARED = 2
+SMEARED = 3
 """How strong a smear is: it lies over most of the place, so it shows more than a filling that has the grain of the ground and lacks its pattern."""
 LEFT = {'shadow': 'Its shadow still stands', 'part': 'A part was left out of the mask'}
+LAY = 'Lay a piece of the same ground from beside it there, with a soft edge.'
 
 
 @dataclass
@@ -82,9 +84,13 @@ def _left_standing(before, after, cover):
     return left + x0, top + y0, left + x1, top + y1
 
 
+_left_in = once(left_over.find)
+"""The photo and the mask are the same for every filling that is tried, and so is what was left standing."""
+
+
 def _left_out(near, stays):
     """The box of a piece of the thing that its mask left out and that stands there still, or None. `stays`: how far what was to stay covers each pixel of the picture, or None; that is no such piece."""
-    found = left_over.find(near.before, near.rim > 0)
+    found = _left_in(near.before, near.rim > 0)
     if not found or not found.box:
         return None
     x0, y0, x1, y1 = found.box
@@ -162,7 +168,7 @@ def rest(before, after, mask, kept=None):
 
 
 def fill(before, after, mask, stays=None):
-    """Whether a filled place goes on as the ground around it: no long edge that breaks in it, no patch, no smear, no step of light or color and no thin line along its rim, no piece laid again and again, no thing beside it touched.
+    """Whether a filled place goes on as the ground around it: no long edge that breaks in it, no patch, no smear and no even field, no step of light or color and no thin line along its rim, no straight edge and no marks through it that the ground has nowhere, no piece laid again and again, no thing beside it touched.
     `mask`: the filled place; `stays`: a mask of what was held out of it. It is measured on a copy with a long side of 1400 at most.
     Numbers: `rough`, its hard edges that go on from nothing, in lengths of the place; `strange`, how many times stranger than bare ground, None where there is none to compare."""
     own, cover = _fill.fill(before, after, mask, stays), cover_of(mask, before)
@@ -173,12 +179,19 @@ def fill(before, after, mask, stays=None):
     faults, places = [], _places(near)
     smear = smeared(after, (cover > 255 * SOME) * np.uint8(255))
     if smear:
-        faults.append(Fault('grain', f'The filling is smeared{at(smear)}: it has not the grain of the ground around it. Lay a piece of the same ground from beside it there, with a soft edge.', smear, SMEARED))
+        faults.append(Fault('grain', f'The filling is smeared{at(smear)}: it has not the grain of the ground around it. {LAY}', smear, SMEARED))
+    elif (even := _unlike.even_field(near.after, near.rim)):
+        faults.append(Fault('even', f'The filled place is an even field{at(near.own(even))}: the ground around it is nowhere as even. {LAY}', near.own(even)))
     rims = [Rim(near.after, place, near.rim | place) for place in places]
     steps, thin = [step for step in map(step_along, rims) if step], next((box for box in map(line_along, rims) if box), None)
+    sharp, straight = _unlike.edges(near.after, near.rim)
     if steps:
         times, box, than = max(steps)
-        faults.append(Fault('step', f'The edge of the filled place shows{at(near.own(box))}: it is {than} the ground right beside it.', near.own(box), up_to_1(times / 6)))
+        faults.append(Fault('step', f'The edge of the filled place shows{at(near.own(box))}: it is {than} the ground right beside it.', near.own(box), max(up_to_1(times / 6), sharp[0] if sharp else 0)))
+    elif sharp:
+        faults.append(Fault('step', f'The edge of the filled place shows{at(near.own(sharp[1]))}: nothing on the ground around it is as sharp. {LAY}', near.own(sharp[1]), sharp[0]))
+    if straight:
+        faults.append(Fault('straight', f'A straight edge runs through the filled place{at(near.own(straight))}: the ground around it has none like it. {LAY}', near.own(straight)))
     if thin:
         faults.append(Fault('line', f'A thin line is left along the rim of the filled place{at(near.own(thin))}: take a little more around it into the mask.', near.own(thin), 0.8))
     edges = _edges(near)
@@ -191,4 +204,8 @@ def fill(before, after, mask, stays=None):
     again = next((box for box in (repeated(near.after, place) for place in places[:1]) if box), None)
     if again:
         faults.append(Fault('again', f'One piece of the ground lies several times in the filled place{at(near.own(again))}: lay other ground there.', near.own(again), 0.6))
+    # They are the last thing that is looked for: an edge or a joint that was told has steps of its own.
+    run = None if own.faults or faults else _unlike.marks(near.after, near.rim)
+    if run:
+        faults.append(Fault('marks', f'Marks run through the filled place{at(near.own(run))} that the ground around it has nowhere, as across the grain of wood or in a weave of another kind. {LAY}', near.own(run)))
     return result([*own.faults, *faults], own.why, own.numbers)

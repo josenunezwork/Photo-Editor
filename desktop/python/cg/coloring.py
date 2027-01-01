@@ -68,7 +68,7 @@ def recolor(img, mask, color, around=False):
     # A print that is laid back has not taken the color, and rightly so: what is checked is the thing under it.
     doubts = selfcheck.color(kept.img, kept.plain, mask, color)
     selfcheck.tell('recolor', doubts, img, kept.out)
-    own = ' '.join(one for one in (_burnt(kept.img, kept.plain, mask), print_kept.said(kept.lost)) if one)
+    own = ' '.join(one for one in (_burnt(kept.img, kept.plain, mask), print_kept.said(kept.lost, kept.speckled)) if one)
     return made(kept.out, not doubts and not own, selfcheck.said(doubts, own), 'recolor', img)
 
 

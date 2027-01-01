@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import type { AnswerMemory } from '@/lib/automation/askChain/memory';
 import { inOrder } from '@/lib/automation/askChain/inOrder';
-import { NoAnswer, PAGE_WORTH_KEEPING, type ChainPorts, type ModelAsk, type ModelAnswer, type Pixels } from '@/lib/automation/askChain/types';
+import { NoAnswer, type ChainPorts, type ModelAsk, type ModelAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import type { Said, Talk, Turn } from '@/lib/automation/askDesk/talk';
 import { coverAt } from '@/lib/automation/askSet/coverAt';
 import { usdFor } from '@/lib/automation/askWay/askWay';
@@ -14,7 +14,9 @@ import { pageAndTask } from '@/lib/automation/program/programTask';
 import { saveHandImage } from '../../../scripts/hand/io';
 import { chainPainter, type SendPicture } from '../../../scripts/generalImageWorker/chainPaint';
 import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObjectModel';
-import { CLAUDE_ALONE } from '../../src/claudeAlone';
+import { parseVersion } from '../../src/aiCliCatalog';
+import { AskedBefore, hadTooManyMarks, takesMarks } from '../../src/askedBefore';
+import { CLAUDE_ALONE, claudeKeeps } from '../../src/claudeAlone';
 import { spawnTied } from '../../src/spawnTied';
 import type { Purse } from './purse';
 
@@ -33,6 +35,10 @@ async function jpeg({ data, height, width }: Pixels, path: string): Promise<stri
 export interface AskOptions { readonly asker: string | null; readonly env: NodeJS.ProcessEnv; readonly desk: string; readonly effort: string; readonly purse: Purse }
 export function askClaude({ asker, desk, effort, env, purse }: AskOptions): ChainPorts['ask'] {
   let count = 0;
+  const before = new AskedBefore();
+  /** Our own mark may stand there: this `claude` knows it, and no question came back for too many of them. */
+  let canMark: Promise<boolean> | null = null;
+  const marks = (signal: AbortSignal): Promise<boolean> => (canMark ??= commandSays('claude', ['--version'], '', signal, plainEnv()).then((said) => takesMarks(parseVersion(said) ?? ''), () => false));
   mkdirSync(desk, { recursive: true });
   // Several processes ask from one folder: without its own name one sends the picture that another has just written.
   const mine = process.pid.toString();
@@ -40,9 +46,17 @@ export function askClaude({ asker, desk, effort, env, purse }: AskOptions): Chai
     // A wish's own page goes first and alone, as the app sends it (writeProgram.ts, howToAsk).
     const own = pageAndTask(all), { page, words } = own.page ? { page: own.page, words: own.task } : { page: given, words: all };
     const from = Date.now(), n = (count += 1), { most, name } = MODELS[model];
-    const shown = await Promise.all(pictures.map(async (one, k) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), content = what === 'desk' ? inOrder(words, shown.length).map((one) => (typeof one === 'number' ? shown[one] : { type: 'text', text: one })) : [...shown, { type: 'text', text: words }];
+    const shown = await Promise.all(pictures.map(async (one, k) => ({ type: 'image' as const, source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), content = what === 'desk' ? inOrder(words, shown.length).map((one) => (typeof one === 'number' ? shown[one]! : { type: 'text' as const, text: one })) : [...shown, { type: 'text' as const, text: words }];
     writeFileSync(join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}.txt`), words);
-    if (asker === null) return byCommand(name, page, content, effort, from, signal, plainEnv());
+    if (asker === null) {
+      const plain = (): Promise<ModelAnswer> => byCommand(name, page, content, effort, from, signal, plainEnv()), laid = what === 'desk' ? before.laid(page, content) : content;
+      if (laid === content || !await marks(signal)) return plain();
+      try { return await byCommand(name, page, laid, effort, from, signal, plainEnv()); } catch (error) {
+        if (signal.aborted || !hadTooManyMarks(String((error as { readonly heard?: string }).heard ?? ''))) throw error;
+        canMark = Promise.resolve(false);
+        return plain();
+      }
+    }
     if (name === 'claude-opus-5-6') throw new NoAnswer('This model is only asked over the signed-in command.');
     // Killed or broken off, or answered without its count, the hold stays: it may have been paid.
     const hold = purse.hold('claude', most), said = JSON.parse(await commandSays('node', [asker], JSON.stringify({ model: name, effort, page, content }), signal, env)) as { text?: string; stop?: string; usage?: Usage; none?: string; maybe?: boolean };
@@ -100,7 +114,7 @@ function commandSays(command: string, args: readonly string[], given: string, si
 /** In a fresh folder each time: the command keeps notes of its own for each folder that it was ever started in. */
 async function byCommand(model: string, page: string, content: unknown, effort: string, from: number, signal: AbortSignal, env = process.env): Promise<ModelAnswer> {
   const folder = mkdtempSync(join(tmpdir(), 'ask-claude-'));
-  const out = await commandSays('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, signal, { ...env, ...CLAUDE_ALONE, ...(page.length < PAGE_WORTH_KEEPING ? { DISABLE_PROMPT_CACHING: '1' } : {}) }, folder).finally(() => { rmSync(folder, { recursive: true, force: true }); });
+  const out = await commandSays('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, signal, { ...env, ...CLAUDE_ALONE, ...claudeKeeps(page) }, folder).finally(() => { rmSync(folder, { recursive: true, force: true }); });
   const last = out.split('\n').filter((line) => line.includes('"type":"result"')).map((line) => JSON.parse(line) as { is_error?: boolean; result?: string; total_cost_usd?: number }).at(-1);
   if (!last || last.is_error || typeof last.result !== 'string') throw Object.assign(new NoAnswer(`claude gave no answer${last?.result ? `: ${last.result.slice(0, 200)}` : ''}.`), { heard: out });
   return { text: last.result, usd: last.total_cost_usd ?? 0, ms: Date.now() - from };

@@ -235,20 +235,35 @@ export function withRimShared(report: CutReport, thing: string): { readonly repo
 }
 /** Whether nothing speaks against a cut but that other things lie against it: a landscape or a pattern behind it does that, too. */
 export const isOnlyBeside = (report: CutReport): boolean => report.beside > LOOK.beside && judged({ ...report, beside: 0 }, '').use === 'yes';
+const OF_RIM = {
+  soft: 'A part of its rim fades out: fur or haze on it, or no clear edge there.',
+  ragged: 'A long stretch of its outline wavers where the photo shows no clear edge: something may hide it there, as fur hides a foot, or a part of it is missing.',
+  bitten: 'At one stretch the photo shows its edge a little outside of the cut: a piece may be bitten off there.',
+  short: 'Its outline misses the edge in the photo at many short stretches: it may be ragged.',
+  strip: 'At one stretch the cut does not follow an edge in the photo: a strip of the ground or a shadow may have come along there.',
+} as const;
+/** The sentences in `words` that speak of the rim alone. Once somebody drew that anew none of them counts. */
+export const saidOfRim = (words: string): readonly string[] => Object.values(OF_RIM).filter((one) => words.includes(one));
+const isOffLine = (rim: RimCheck): Record<'bitten' | 'short' | 'strip', boolean> => ({ bitten: rim.bitten > RIM_DOUBT.bitten, short: rim.short > RIM_DOUBT.short, strip: rim.beyond > RIM_DOUBT.beyond || rim.open > RIM_DOUBT.open });
+/** Those of them that say where its line lies; of a new `rim` only what holds for that one, too. */
+export const saidOfLine = (words: string, rim?: RimCheck): readonly string[] => { const is = rim && isOffLine(rim); return (['bitten', 'short', 'strip'] as const).filter((one) => words.includes(OF_RIM[one]) && (!is || is[one])).map((one) => OF_RIM[one]); };
+const BY_LIGHT = 'for the light in the opening is not that of the ground round it';
+/** Whether `words` tell of a pale face that nothing but its light told from the ground. */
+export const tellsOfLight = (words: string): boolean => words.includes(BY_LIGHT);
 const share = (value: number): string => `${Math.round(value * 100).toString()} %`;
 
 function judged(report: Omit<CutReport, 'doubt'>, thing: string): { readonly doubt: number; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
-  const { adrift, agrees, beside, by, cutOff, either, empty, faint, filled, isLeftOut, isRimShared, past, pieces, ragged, refilled, rim, soft, touches, unclear, unclearAt, unsureInside } = report, say: string[] = [];
+  const { adrift, agrees, beside, by, cutOff, either, empty, faint, filled, isLeftOut, isRimShared, past, pieces, ragged, refilled, rim, soft, touches, unclear, unclearAt, unsureInside } = report, isOff = isOffLine(rim), say: string[] = [];
   let doubt = by === 'colors' ? BY_COLORS : 0, isBad = false;
   const tell = (by: number, tooMuch: boolean, words: string): void => { doubt += by; isBad ||= tooMuch; say.push(words); };
   if (empty.share > LOOK.empty) tell(empty.share * 2, false, `${share(empty.share)} of the box stays empty at the ${empty.side}: the box has much room there, or only a part of “${thing}” was found. Give a box close around all of it.`);
   if (unsureInside > LOOK.unsure) tell(unsureInside * 3, unsureInside > REFUSE.unsure, `It is half see-through in ${share(unsureInside)} of its inside: glass, or a part that was not told from the ground.`);
   if (filled > LOOK.filled) tell(filled / 2, false, `${share(filled)} of its inside is as pale as the ground and was filled in: see whether there is an opening.`);
-  if (soft > LOOK.soft) tell(soft * 5, false, 'A part of its rim fades out: fur or haze on it, or no clear edge there.');
-  if (ragged >= 1) tell(0.1, false, 'A long stretch of its outline wavers where the photo shows no clear edge: something may hide it there, as fur hides a foot, or a part of it is missing.');
-  if (!isRimShared && rim.bitten > RIM_DOUBT.bitten) tell(0.1, false, 'At one stretch the photo shows its edge a little outside of the cut: a piece may be bitten off there.');
-  if (rim.short > RIM_DOUBT.short) tell(0.1, false, 'Its outline misses the edge in the photo at many short stretches: it may be ragged.');
-  if (!isRimShared && (rim.beyond > RIM_DOUBT.beyond || rim.open > RIM_DOUBT.open)) tell(0.1, false, 'At one stretch the cut does not follow an edge in the photo: a strip of the ground or a shadow may have come along there.');
+  if (soft > LOOK.soft) tell(soft * 5, false, OF_RIM.soft);
+  if (ragged >= 1) tell(0.1, false, OF_RIM.ragged);
+  if (!isRimShared && isOff.bitten) tell(0.1, false, OF_RIM.bitten);
+  if (isOff.short) tell(0.1, false, OF_RIM.short);
+  if (!isRimShared && isOff.strip) tell(0.1, false, OF_RIM.strip);
   if (faint > LOOK.faint) tell(0.1, false, 'Its thin parts have nearly the color of the ground: a little of the ground may be left between them, or a part of them may be gone.');
   if (adrift.length) tell(0.1, false, `A piece of it hangs free in an opening, ${adrift.join(' and ')}: the opening may be a pale part of it that was taken for the ground, as a dial or a print, or what holds the piece is missing.`);
   if (isLeftOut) tell(0.1, false, `Something that lies against “${thing}” was left out. If it belongs to it, name it with it.`);
@@ -258,7 +273,7 @@ function judged(report: Omit<CutReport, 'doubt'>, thing: string): { readonly dou
   if (touches.length) tell(0.3, false, `It runs into something beside it at the ${touches.join(' and the ')}.`);
   if (beside > LOOK.beside) tell(0.1, false, `Other things lie against ${share(beside)} of its outline: one of them may hide a part of it.`);
   if (unclear) tell(0.1, false, `${unclear === 1 ? 'One place in it has' : `${unclear.toString()} places in it have`} the color of the ground${unclearAt.length ? `, ${unclearAt.join(' and ')}` : ''}: see whether ${unclear === 1 ? 'it is a hole or its' : 'they are holes or its'} own print.`);
-  if (refilled.length) tell(0.1, false, `It was open ${refilled.join(' and ')} and is filled there, for the light in the opening is not that of the ground round it: see whether it is solid.`);
+  if (refilled.length) tell(0.1, false, `It was open ${refilled.join(' and ')} and is filled there, ${BY_LIGHT}: see whether it is solid.`);
   if (either.length) tell(0.1, false, `It is open ${either.join(' and ')}, and the photo does not show whether that is the ground or a pale face of it, as the floor of a tray: see whether it is solid there.`);
   if (by === 'colors' && !say.length) say.push('It was found by its colors alone.');
   if (cutOff.length) say.push(`The photo ends in the middle of “${thing}” at the ${cutOff.join(' and the ')}: that side may only lie on the edge of a picture.`);
