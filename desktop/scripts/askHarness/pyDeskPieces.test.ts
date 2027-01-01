@@ -115,3 +115,24 @@ it('believes no haze: a piece that the other cut itself is not sure of needs an 
   expect(made.taken).toEqual([]);
   expect(has(made, 120, 150)).toBe(0);
 });
+
+/** A thread leads from the body to this end; the ground has spots beside it. */
+const THREAD = box(339, 153, 382, 156), END = box(380, 150, 389, 159), SPOTS = any(box(404, 148, 412, 158), box(396, 176, 405, 184));
+const FUR: Color = [156, 112, 62], DARK: Color = [70, 62, 54], GRAY: Color = [124, 128, 134], GOLD: Color = [201, 158, 70], PEARL: Color = [224, 219, 210];
+it.each([
+  ['a dark spot of the sand, to which a hair of the dog leads', FUR, DARK, DARK],
+  ['the gold knob of an antenna, over crumbs of gold', GRAY, GOLD, GOLD],
+  ['a price tag on its thread, over dark specks', WHITE, DARK, DARK],
+  ['a bead on a thread', BLUE, RED, GROUND],
+  ['a pearl as pale as the ground, which hangs on nothing', null, PEARL, GROUND],
+] as const)('leaves %s in the cut, and says where it is', (_, thread, end, spots) => {
+  const made = settledPieces(photo([BODY, BLUE], [THREAD, thread ?? GROUND], [SPOTS, spots], [END, end]), cover(thread ? any(BODY, THREAD, END) : any(BODY, END)), cover(BODY));
+  expect([has(made, 386, 154), made.loose.length]).toEqual([1, 1]);
+  const [{ bottom, left, right, top }] = made.loose as [Settled['loose'][number]];
+  expect([left - 380, top - 150, right - 389, bottom - 159].every((off) => Math.abs(off) <= 2)).toBe(true);
+});
+
+it('says nothing of a tuft of the color of what it hangs on, unless the ground has spots of that color, and nothing of what both cuts have', () => {
+  const tuft = any(BODY, box(339, 150, 378, 159), END), cut = any(BODY, box(339, 150, 372, 159), THREAD, END), loose = (drawn: Inside): number => settledPieces(photo([drawn, BLUE]), cover(cut), cover(BODY)).loose.length;
+  expect([loose(tuft), loose(any(tuft, SPOTS)), settledPieces(photo([tuft, BLUE]), cover(cut), cover(cut)).loose.length]).toEqual([0, 1, 0]);
+});
