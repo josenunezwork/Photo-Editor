@@ -141,6 +141,7 @@ desktop/python/test.sh    # the tests of cg alone; the line above runs them too
 npx vite-node desktop/scripts/askHarness/pyDeskOnSample.ts # the real cut-out on a sample photo, and the times
 npx vite-node desktop/scripts/askHarness/pyDeskRims.ts # the edges of three sample photos on new grounds: old ground left before and after, and the times
 npx vite-node desktop/scripts/askHarness/pyDeskOneLook.ts # the seven sample photos in one look and 50 cards from a list: where the things stand, and the times
+npm run desk:models       # the app's larger fill for cg.clear: says what it would fetch, and fetches it only after a yes
 ```
 
 Without that Python the tests are skipped and say so; with `PYDESK_REQUIRED=1` they fail.

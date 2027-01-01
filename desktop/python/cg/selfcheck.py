@@ -78,8 +78,10 @@ def color(before, after, mask, asked):
 
 
 def cleared(before, after, mask):
-    # The second takes twice as long, and one reason is enough.
-    return doubts_of('rest', check.rest(before, after, mask)) or doubts_of('fill', check.fill(before, after, mask))
+    """What speaks against a cleared place, and how much in all. One reason is enough to tell; how bad it is, all of them say."""
+    both = {'rest': check.rest(before, after, mask), 'fill': check.fill(before, after, mask)}
+    doubts = [doubts_of(name, one) for name, one in both.items()]
+    return doubts[0] or doubts[1], sum(one.strong for result in both.values() for one in result.faults if one.sure >= 0.5)
 
 
 def old_ground_on(cut):
