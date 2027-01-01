@@ -40,8 +40,10 @@ And the mask that a program draws itself has the edge that it is meant to have: 
 **What it gives.**
 - The bench of 41 cut-outs whose truth is known: 37 are right and no wrong one is called right. With the cutter alone it was 32. Fur on plain paper goes from 34 to 75 of 100, on cloth from 41 to 82, and a ball that the photo cuts off from 58 to 100. No row is
   worse. Two right ones are still doubted, before four: the ball, whose place on the edge of the photo has to be kept, and the dog cut out with its true mask.
-- 232 drawn things, the cutter's masks and the edge on them: 128 come out better than the mask by a twentieth of its error, 97 the same, 7 worse; the error goes from 3,149 to 2,913 thousand pixels. With the rules as they were on main it was 3,134. The bench's eye calls 93 of the masks right and 107 of the
+- 232 drawn things, the masks of both models (before the cutter asked the light in an opening) and the edge on them: 129 come out better than the mask by a twentieth of its error, 96 the same, 7 worse; the error goes from 3,149 to 2,913 thousand pixels. With the rules as they were on main it was 3,134. The bench's eye calls 93 of the masks right and 107 of the
   finer ones; the mean is 61.2 before and 65.0 after.
+- The same with the smaller model alone, as in the Mac app: 149 better, 76 the same, 7 worse; 4,802 and 4,144 thousand pixels; 70 right, and 92. Two of the seven are much worse, for nobody else had his say on them: white fields of a chessboard and keys of a piano are opened. Both cuts are
+  doubted before and after.
 - 125 exact masks of a program: 18 come back plainly worse instead of 56, and the sum of the harm is 10 thousand pixels instead of 78. The bench's eye sees nothing in 117 of them. Rough ones still gain, up to a quarter.
 
 **What it costs.** 2.5 to 3.2 s for each new photo at 2 megapixels, 3.6 at 12 and 3.7 at 24. The models take turns, so the memory does not add up: 4.8 GB at the peak for both, 5.4 at 24 megapixels. Without the networks (`npm run desk:edges` brings them) nothing changes: the 41 cut-outs
