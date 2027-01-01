@@ -12,8 +12,9 @@ BREAK, RESEMBLES, SEEN = 8, 0.06, 0.04
 SHADES, BESIDE, COMMON, AS_BEFORE, STANDS = 20, 3, 0.001, 0.6, 0.01
 PLAIN, UNCHANGED, MORE, MOST = 4e-6, 0.8, 2, 0.98
 AS_IT_WAS, CLEARED, ANOTHER_THING, PLAINLY, MAIN = 0.01, 0.01, 0.1, 0.05, 0.05
-SMEAR = "It is not cleared"
-"""So the sentence begins that tells of a smooth smear or a dark hollow in the place."""
+GONE = "What was to go is gone, and the ground goes on in its place."
+SMEAR, SMOOTH = "It is not cleared", "only a smooth smear lies"
+"""So the sentence begins that tells of a smooth smear or a dark hollow in the place; the other words are in that of the smear alone."""
 
 
 def _step_round(look, near, far, step):
@@ -123,7 +124,7 @@ def rest(before, after, mask, kept=None):
     before, after = on_gray(picture(before, "before")), on_gray(picture(after, "after"))
     same_size(before, after)
     cover, keeps = cover_of(mask, before), None if kept is None else cover_of(kept, before, "kept")
-    good, numbers, box = "What was to go is gone, and the ground goes on in its place.", {"step": 0.0, "pattern": None}, box_of(cover)
+    good, numbers, box = GONE, {"step": 0.0, "pattern": None}, box_of(cover)
     if not box:
         return result([], "The mask is empty: nothing was to go.", numbers)
     look = look_at(before, after, cover, keeps, box)
@@ -192,7 +193,7 @@ def rest(before, after, mask, kept=None):
         numbers["pattern"] = has
         why = None
         if has < LOOK_SOFT and pattern >= CALM:
-            why = f"{SMEAR}: where it stood{at(box)} only a smooth smear lies, with {max(1, rounded(has * 100))} % of the pattern that the ground has around it. Fill that place from the ground beside it."
+            why = f"{SMEAR}: where it stood{at(box)} {SMOOTH}, with {max(1, rounded(has * 100))} % of the pattern that the ground has around it. Fill that place from the ground beside it."
         elif has < LOOK_SOFT and dark >= HOLLOW:
             why = f"{SMEAR}: a dark hollow stays where it stood{at(box)}, for the filling began in its shadow. Take the shadow at its foot into the mask too."
         if why:

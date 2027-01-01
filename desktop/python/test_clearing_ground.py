@@ -10,7 +10,7 @@ import numpy as np
 import cg
 from cg import check, clearing, edges, left_over, link, selfcheck, shades
 from cg.check import _unlike
-from test_clearing import App, BOARDS, DISC, GLAZE, HIGH, LETTERS, SAND, SKY, THING, WALL, WIDE, XS, YS, colored, grain, near, only_light, standing
+from test_clearing import App, BOARDS, DISC, GLAZE, HIGH, LETTERS, SAND, SKY, THING, WALL, WIDE, XS, YS, colored, grain, in_rows, near, only_light, standing
 
 SHORE = colored(np.where(YS > 138, 105 + grain(5, 2.5), 215 - 0.15 * YS + grain(2, 1.2)))
 ROCKS = np.where(YS[..., None] > 176 - 0.25 * XS[..., None], colored(110 + grain(30, 1.6) + grain(12, 5), (1, 0.97, 0.94)), colored(205 - 0.1 * YS + grain(1.5, 1.3), (0.9, 0.95, 1)))
@@ -26,10 +26,10 @@ def weave(wide, turned):
     return colored(120 + 22 * np.sin(along * np.pi / wide) * np.sin(across * np.pi / wide) + grain(2, 0.8))
 
 
-def trees(seed):
-    """Dark trees of every height before an evening sky."""
+def trees(seed, rough=2):
+    """Dark trees of every height before an evening sky with so much grain."""
     tops = cv2.GaussianBlur(np.random.default_rng(seed).normal(0, 1, (1, WIDE)).astype(np.float32), (0, 0), 5)
-    return colored(np.where(YS > 150 + 25 * tops / tops.std(), 70 + grain(16, 2.5), 215 - 0.15 * YS + grain(2, 1.2)))
+    return colored(np.where(YS > 150 + 25 * tops / tops.std(), 70 + grain(16, 2.5), 215 - 0.15 * YS + grain(rough, 1.2)))
 
 
 def lighter(ground, by):
@@ -87,6 +87,17 @@ class Ground(unittest.TestCase):
         made, asked = cleared(standing(ROCKS, THING), ROCKS, around=lambda photo, mask: (clouded(ROCKS, 16), None))
         self.assertEqual((made.ok, asked[0], len(asked) > 1), (True, 'around', True), made.why)
         np.testing.assert_array_equal(made, ROCKS)
+
+    def test_a_clear_sky_over_trees_is_no_smear(self):
+        ground, place = trees(5, 1), np.roll(DISC, -70, axis=0)
+        photo = standing(ground, place)
+        clear = in_rows(photo, place)
+        said = check.rest(photo, clear, place)
+        self.assertEqual((said.ok, said.why), (True, 'What was to go is gone, and the ground goes on in its place.'))
+        deep = np.clip(cv2.distanceTransform(near(place, 4).astype(np.uint8), cv2.DIST_L2, 5) / 24, 0, 1)[..., None]
+        for name, where, smeared in (('darker in its middle', place, lighter(clear, -14 * deep)), ('among the trees', DISC, np.where(near(DISC, 4)[..., None], cv2.GaussianBlur(ground, (0, 0), 14), ground))):
+            with self.subTest(smear=name):
+                self.assertRegex(check.rest(standing(ground, where), smeared, where).why, 'only a smooth smear lies')
 
     def test_a_smear_that_two_looks_see_counts_once(self):
         ground = trees(5)

@@ -32,10 +32,11 @@ FLECK, POINTS, SIZES, TOPS, MARKED, STEADY, UNSEEN = 2000, 600, (1, 2, 4), (0.9,
 """Marks are looked for in places of so many pixels and more, at so many of these: the steps on copies so many times smaller, in four directions, where a tenth and where a fiftieth of them has more.
 They show where that is `MARKED` times the most that the shape has anywhere on the ground, if the ground has much the same everywhere, as wood, cloth or ribs: its most no more than `STEADY` times its middle.
 Who has a thing and its rim beside the place cannot say what does not belong there. Nobody sees less than `UNSEEN` of 255."""
-CELLS, CALM, END, AGREE, PART, MUCH, OFF, FARTHER, FEW_LAID = 56, 2.2, 3, 16, 0.15, 0.9, 8, 1.5, 4
+CELLS, CALM, END, AGREE, PART, ALL, MUCH, OFF, FARTHER, FEW_LAID = 56, 2.2, 3, 16, 0.15, 0.9, 0.9, 8, 1.5, 4
 """A calm ground, as a sky or a wall, goes over from the one end of a row or a column of the place into the other. The place is read in so many cells at most; one is calm with less grain than `CALM` of 255, and an end is the mean of `END` cells beyond the rim.
 Ends farther apart than `AGREE` are no one ground. How far a place is from that says the cell that `MUCH` of those which can be read are nearer than, where at least `PART` of all can.
-A cloud lies in the place where that is more than `OFF`, for hardly anybody sees less, and so many times farther than the same shape is anywhere near by, laid at `FEW_LAID` places or more."""
+A cloud lies in the place where that is more than `OFF`, for hardly anybody sees less, and so many times farther than the same shape is anywhere near by, laid at `FEW_LAID` places or more.
+Where no less than `ALL` of it can be read and no cell is farther off than `OFF`, the place is as clear as its ground."""
 DIRECTIONS = np.array([[1, 0, 0], [0.5, 1, 0.5], [0, 0, 1], [0.5, -1, 0.5]], np.float32)
 """The steps across and down, each squared, and their product in the middle: what of them goes across, down, and the two ways aslant."""
 
@@ -426,3 +427,8 @@ def cloud(img, rim):
             x, y, by = place.x[shows], place.y[shows], place.by
             return float(own), (int(x.min()) * by, int(y.min()) * by, int(x.max() + 1) * by, int(y.max() + 1) * by)
     return 0, None
+
+
+def is_clear(img, rim):
+    """Whether a filled place is as smooth as the calm ground on both sides of it, and goes over from the one into the other in all of its rows, or in all of its columns. That is a clear sky or a plain wall and no smear, however much pattern the ground has elsewhere."""
+    return all(len(place.y) and any(np.isfinite(off).mean() >= ALL and np.nanmax(off) <= OFF for _, off in place.own()) for place in (_Calm(img, rim, part) for part in _parts_of(rim)))

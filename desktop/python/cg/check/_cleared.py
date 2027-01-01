@@ -148,7 +148,7 @@ def _places(near):
 
 def rest(before, after, mask, kept=None):
     """Whether a thing that was taken away is gone: no piece of it left, no patch that shows, no smear in its place, no shadow of it beside that.
-    `mask`: what was to go; `kept`: a mask of what was to stay. A soft shade of the ground itself is no fault.
+    `mask`: what was to go; `kept`: a mask of what was to stay. A soft shade of the ground itself is no fault, and a clear sky no smear.
     Numbers: `step`, how much darker (below 0) or lighter the filled place is all around its rim; `pattern`, how much of the ground's own pattern it has, 1 as much as beside it."""
     own, cover = _rest.rest(before, after, mask, kept), cover_of(mask, before)
     # Nobody sees the colors that a file keeps under what is clear.
@@ -159,6 +159,9 @@ def rest(before, after, mask, kept=None):
     left = _left_standing(before, after, cover if kept is None else np.where(cover_of(kept, before, 'kept') > 127, 0, cover).astype(np.uint8))
     if left:
         faults.append(Fault('left over', f'A piece of it still stands{at(left)}, as a line or some specks: fill that place again, a little wider.', left))
+    if any(_rest.SMOOTH in one.why for one in own.faults) and _unlike.is_clear(near.after, near.rim):
+        # The pattern of trees or rocks near by is none that a clear sky has to have.
+        own = result([one for one in own.faults if _rest.SMOOTH not in one.why], _rest.GONE, own.numbers)
     still, out = shades.beside(near.after, near.mask, near.before), _left_out(near, None if kept is None else cover_of(kept, before, 'kept'))
     # What is told of a shadow is not told once more as a piece of the thing.
     if out and not (still and inside(out, still[1]) > 0.5):
