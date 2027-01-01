@@ -1,10 +1,14 @@
 /** Messages of the desk's Python: one line of JSON, and after it as many raw bytes as its `bytes` says. What comes up is a cell's word, so each size is held to a limit before room is made for it. */
+import { homedir } from 'node:os';
+
 export type Message = Readonly<Record<string, unknown>> & { readonly is: string };
 export type Block = Buffer<ArrayBuffer>;
 export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Text of a program without what steers a terminal: it could write over what the app says itself. Lines stay lines. */
-export const plainText = (text: string): string => text.replace(/\r\n?|[\p{Zl}\p{Zp}]/gu, '\n').replace(/[^\P{Cc}\n\t]|[\u202a-\u202e\u2066-\u2069]/gu, '');
+/** The person's own folder, which is named as their account is. */
+const HOME = homedir();
+/** Text of a program without what steers a terminal, for it could write over what the app says itself, and with `~` for the person's folder, which stands in the paths of every error. Lines stay lines. */
+export const plainText = (text: string): string => text.replaceAll(HOME, '~').replace(/\r\n?|[\p{Zl}\p{Zp}]/gu, '\n').replace(/[^\P{Cc}\n\t]|[\u202a-\u202e\u2066-\u2069]/gu, '');
 /** And on one line, so that no part of it can pass for a line of the app's own, such as "Saved: …". */
 export const oneLine = (text: string, most: number): string => plainText(text.slice(0, most)).replace(/\s*\n\s*/gu, ' ');
 

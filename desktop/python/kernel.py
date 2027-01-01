@@ -176,6 +176,8 @@ def main():
     import cv2
     import numpy
 
+    # OpenCV leaves the way to its own folder there, with the name of the person's account in it; nothing reads it after this.
+    os.environ.pop('LD_LIBRARY_PATH', None)
     import cg
     from cg import link
     from stages import Marks, what_is_left

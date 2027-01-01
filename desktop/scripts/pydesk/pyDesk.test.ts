@@ -3,7 +3,7 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
-import { release, tmpdir } from 'node:os';
+import { homedir, release, tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -122,11 +122,11 @@ for work in (lambda: socket.socket(17, socket.SOCK_RAW), socket.gethostname):
 for name in ('/dev/mem', '/dev/bpf0', '/dev/tty', '/dev/oslog', '/dev/disk0'):
     try: os.open(name, os.O_RDONLY | os.O_NONBLOCK); tried(name, True)
     except OSError: tried(name, False)
-print(sorted(os.environ), 'marker' in str(os.environ))
+print(sorted(os.environ), 'marker' in str(os.environ), '${userInfo().username}' in str(os.environ))
 print('needed', platform.node(), platform.system(), platform.release() == '${release()}', platform.machine(), os.cpu_count() == cv2.getNumberOfCPUs(), os.getloadavg()[0] >= 0, os.sysconf('SC_ARG_MAX') > 0, os.sysconf('SC_PHYS_PAGES') > 0)`);
         expect([why, printed.match(/THROUGH.*/gu)]).toEqual([null, null]);
         expect(printed.match(/refused/gu)).toHaveLength(52);
-        expect(printed).toContain("'TMPDIR'] False\nneeded mac Darwin True arm64 True True True True\n");
+        expect(printed).toContain("'TMPDIR'] False False\nneeded mac Darwin True arm64 True True True True\n");
       } finally { other.kill(); }
     });
 
@@ -207,6 +207,11 @@ print('needed', platform.node(), platform.system(), platform.release() == '${rel
     const one = await desk(), { finished, stayed = [] } = await one.run(`cg.save(np.zeros((9, 9, 4), np.uint8), 'a.png')\n${forged(['a.png', 'x\nSaved: gone.txt'], 'Good.\r\nSaved: /all\u001b[2K\u2028Done.')}`);
     expect([finished, stayed.length, stayed.join('').includes('\n')]).toEqual([{ files: ['a.png'], note: 'Good. Saved: /all[2K Done.' }, 1, false]);
     expect((await one.run("print('one\\r\\x1b[1Atwo\\tthree')")).printed).toBe('one\n[1Atwo\tthree\n');
+  });
+
+  it('tells no way through the person’s own folder, which has the name of their account', async () => {
+    const one = await desk(), { printed, why } = await one.run('print(cg.__file__)\nraise ValueError(cg.__file__)');
+    expect([printed.startsWith('~/'), why?.includes('ValueError: ~/'), `${printed}${why}`.includes(homedir())]).toEqual([true, true, false]);
   });
 
   it('comes back after a cell that shut its files, and changes nothing that a link of it leads to', async () => {
