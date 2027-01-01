@@ -255,7 +255,7 @@ const billed = (tokens: number, most = (given: number) => given) => (init: Reque
 // The answers after plain questions say nothing of what comes: only here did a wish pass its amount.
 it.each<[string, string, number, number]>([
   ['dense print', 'qXvZkJw '.repeat(7500), 1, 0], ['a rare script', 'ཀཁགང'.repeat(5000), 3, 0], ['dense print and pictures of the largest kind', 'qXvZkJw '.repeat(4000), 1, 6],
-])('a wish never passes its amount with %s after any number of plain questions, whether Claude counts beforehand, a little too low, or not at all', async (_name, dense, each, pictures) => {
+])('a wish is held to its amount with %s after any number of plain questions, whether Claude counts beforehand, a little too low, or not at all', async (_name, dense, each, pictures) => {
   const page = 'words of a page '.repeat(900), past: number[] = [];
   for (const how of ['right', 'low', 'none']) for (const cap of [0.13, 0.5, 1]) for (let plain = 0; plain <= 16; plain += 2) for (const out of [300, 2000, 5000, 12_000]) {
     const purse = new WishPurse(cap);
@@ -270,7 +270,7 @@ it.each<[string, string, number, number]>([
   expect(past).toEqual([]);
 });
 
-it('a long talk, its questions side by side and growing, never passes the amount, and only the bytes decide without a count', async () => {
+it('a long talk, its questions side by side and growing, is held to the amount, and only the bytes decide without a count', async () => {
   for (const has of [true, false]) {
     const purse = new WishPurse(0.53), seen: string[] = [];
     await Promise.all(Array.from({ length: 24 }, (_, n) => { const text = 'qXvZkJwQ'.repeat(600 * (n + 1)); return ask(counting(() => (has ? text.length : null), billed(text.length), seen), { purse, given: { model: SONNET, system: '', content: [{ type: 'text', text }] } }); }));

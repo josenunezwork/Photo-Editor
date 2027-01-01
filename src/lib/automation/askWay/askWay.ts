@@ -71,7 +71,7 @@ export const ASK_WAY_COPY = {
   keyLeft: (leftUsd: number) => `API key · up to ${moneyText(Math.floor(leftUsd * 100 + 1e-6) / 100)} more for this wish`,
   keyAsks: 'API key · you see a new price before anything is sent',
   usesPlan: 'Uses your Claude plan.',
-  usesKey: ({ aboutUsd, mostUsd }: { readonly aboutUsd: number; readonly mostUsd: number }) => `About ${moneyText(aboutUsd)} on your API key. Hard work, such as a new color or taking something away, takes more, but never more than ${moneyText(mostUsd)}.`,
+  usesKey: ({ aboutUsd, mostUsd }: { readonly aboutUsd: number; readonly mostUsd: number }) => `About ${moneyText(aboutUsd)} on your API key. Hard work, such as a new color or taking something away, takes more. It is held to ${moneyText(mostUsd)}.`,
 } as const;
 
 /** Why a question by key has no answer. */

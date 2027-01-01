@@ -64,7 +64,7 @@ it.runIf(canTestDesk())('holds all steps together to the one price that was said
     const { ladder } = rows.at(-1) as { ladder: string }, { cents, planCents, steps } = JSON.parse(readFileSync(ladder, 'utf8')) as { cents: number; planCents: number; steps: { model: string }[] };
     // One answer of the plan for each step after the first.
     expect([steps.slice(0, 2).map(({ model }) => model), planCents >= 4 * (steps.length - 1), cents <= 2]).toEqual([['haiku', 'sonnet'], true, true]);
-    expect(said.join('\n')).toMatch(/never more than 2 cents for all steps together/u);
+    expect(said.join('\n')).toMatch(/held to 2 cents for all steps together/u);
   } finally { rmSync(here, { recursive: true, force: true }); }
 });
 

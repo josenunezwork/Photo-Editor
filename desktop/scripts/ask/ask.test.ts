@@ -97,7 +97,7 @@ it('stays with a plan that is used up or signed out: it asks once, sends nothing
     await expect(plan.ask(question('small'), never)).rejects.toThrow();
     expect(() => readFileSync(join(desk, 'env.txt'))).toThrow();
     expect(plan.trouble()).toBe(trouble);
-    expect(troubleText(trouble, price)).toMatch(/--with key.*never more than 45 cents/u);
+    expect(troubleText(trouble, price)).toMatch(/--with key.*held to 45 cents/u);
   }
   expect(send).not.toHaveBeenCalled();
 });
@@ -113,7 +113,7 @@ it('goes on asking the usual model when the plan has no more of the strongest, a
   expect(send).not.toHaveBeenCalled();
 });
 
-it('never costs more than was said, whoever asks: one purse for the writer and for the looks', async () => {
+it('is held to what was said, whoever asks: one purse for the writer and for the looks', async () => {
   // Each answer costs all that was set aside for it.
   const sent: number[] = [], send = vi.fn<KeyDeps['fetch']>((to, init) => { if (String(to).endsWith('/count_tokens')) return Promise.resolve(new Response('{}', { status: 404 })); const { max_tokens: out, model } = JSON.parse(init!.body as string) as { max_tokens: number; model: string }; sent.push(out * (model.includes('sonnet') ? 10 : 0.5) / 1e6); return Promise.resolve(answer({ output_tokens: out })); });
   const byKey = keyAsker(KEY, 0.2, depsWith(send), desk);

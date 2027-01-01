@@ -1,4 +1,4 @@
-# ADR draft: with an API key, a wish stays within its amount whatever its words are
+# ADR draft: with an API key, a wish is held to its amount whatever its words are
 
 Status: draft.
 
@@ -9,4 +9,4 @@ Before a question leaves, what it can cost at most is set aside. Its words were 
 - **The count is an estimate.** The page says that the bill may differ "by a small amount" and names no number. So 5 percent is our own margin. Once an answer of the wish was billed further from its count, that distance is taken on top. No more than the utmost is ever set aside. A bill more than 5 percent above its count could still pass the amount, by that difference; only the utmost rules that out.
 - **Without a count within ten seconds the utmost decides.** Then a wish near its end can be refused that would have gone before.
 - **Nothing new leaves the Mac.** The count gets the same page, words and pictures, at the same address with the same key. It is asked only for a question that would have been sent before this change; one that is too dear by usual words is refused first, as before.
-- The amounts themselves are unchanged.
+- The amounts themselves are unchanged. The card and the command now say "held to" an amount, not "never more than", because the count is an estimate.
