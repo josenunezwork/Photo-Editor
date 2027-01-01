@@ -22,7 +22,7 @@ import { askWayHandlers } from '../askWayByKey';
 import { APP_SHORT_NAME } from '../brand';
 import { appBoxes } from '../codeBox/appBox';
 import { createCliAccounts, nodeCliAccountsDeps } from '../cliAccounts';
-import { claudeInputInPlaces, DESK_GRACE_MS, openDeskModels, type DeskModels, type DeskModelsDeps } from '../deskModels';
+import { DESK_GRACE_MS, openDeskModels, type DeskModels, type DeskModelsDeps } from '../deskModels';
 import { deskBoxKeeper } from '../deskWords';
 import { openQuestionCheck } from '../deskQuestionCheck';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
@@ -217,7 +217,7 @@ function electronDeps(context: SectionContext): DeskSectionDeps {
 export function deskModelsFor(context: SectionContext, { host, question }: DeskBundle, root: string, safeStorage: SafeStorageLike, more: Partial<Pick<DeskModelsDeps, 'signIn'>> & { readonly ai?: Partial<AiDeps> } = {}): DeskModels {
   const silent: SectionContext = { ...context, getWindow: () => null, emit: () => undefined }, accounts = createCliAccounts(nodeCliAccountsDeps(context.userDataPath));
   return openDeskModels({
-    ai: (mayStart) => createAiSection(silent, { claudeInput: claudeInputInPlaces, graceMs: DESK_GRACE_MS, ...more.ai, mayStart }), askWay: askWayHandlers(silent, createKeyStore(context.userDataPath, safeStorage), undefined, true),
+    ai: (mayStart, said) => createAiSection(silent, { ...said, graceMs: DESK_GRACE_MS, ...more.ai, mayStart }), askWay: askWayHandlers(silent, createKeyStore(context.userDataPath, safeStorage), undefined, true),
     signIn: more.signIn ?? (() => accounts.one('claude')), check: openQuestionCheck(() => new Worker(question, { env: deskHostEnv(process.env), stdout: true, stderr: true })),
     places: [homedir(), root, nodePath.dirname(nodePath.dirname(host))], handedOf: (id) => nodePath.join(root, id, 'handed'),
   });
