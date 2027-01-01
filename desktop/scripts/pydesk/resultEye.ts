@@ -32,7 +32,7 @@ export interface Finding {
   /** Of the program, from 0: the one to do again. Null where nothing tells. */
   readonly stage: number | null;
 }
-export interface Judged { readonly findings: readonly Finding[]; /** Why nobody looked, or null. */ readonly unseen: string | null; /** Results that the look did not see, by name. */ readonly notSeen: readonly string[]; /** Checks that failed themselves. */ readonly broken: readonly string[]; readonly facts: readonly string[]; /** Of `doubted`, by number: what every look found right in the finished picture. */ readonly settled?: readonly number[]; /** All that speaks against it shows only on a close search, as both looks say in so many words. */ readonly isCloseOnly?: true }
+export interface Judged { readonly findings: readonly Finding[]; /** Why nobody looked, or null. */ readonly unseen: string | null; /** Results that the look did not see, by name. */ readonly notSeen: readonly string[]; /** Checks that failed themselves. */ readonly broken: readonly string[]; readonly facts: readonly string[]; /** Given photos that could not be read for the checks. */ readonly unread?: readonly string[]; /** Of `doubted`, by number: what every look found right in the finished picture. */ readonly settled?: readonly number[]; /** All that speaks against it shows only on a close search, as both looks say in so many words. */ readonly isCloseOnly?: true }
 /** What code found, and what a look at it shows. */
 export interface Measured extends Omit<Judged, 'unseen'> { readonly shown: readonly Said[]; readonly sizes: readonly (readonly [number, number] | null)[] }
 export interface SeenStage { readonly title: string; readonly picture: { readonly path: string; readonly width: number; readonly height: number } | null }
@@ -157,9 +157,9 @@ export async function openResultEye({ env, folder, photos: files, signal: until,
   const nameOf = (made: MadeResult, picture: number): string => `${made.name}-${picture + 1}-${made.files[picture]!.split('/').at(-1)!}`;
   const texts = (value: unknown): readonly string[] => (Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : []);
 
-  const photos: GivenPhoto[] = [], wholes = new Map<string, (string | null)[]>();
+  const photos: GivenPhoto[] = [], lost: string[] = [], wholes = new Map<string, (string | null)[]>();
   try {
-    for (const name of photoNames) { const { said, views } = await glance(`given(${JSON.stringify(name)}, has_ruler=False)`); photos.push({ name, says: isRecord(said) ? String(said.says) : '', view: views[0]! }); }
+    for (const name of photoNames) { const { said, views } = await glance(`given(${JSON.stringify(name)}, has_ruler=False)`); if (isRecord(said) && texts(said.unread).length) { lost.push(name); continue; } photos.push({ name, says: isRecord(said) ? String(said.says) : '', view: views[0]! }); }
   } catch (error) { await desk.close(); throw error; }
   const given = (): Said[] => photos.flatMap(({ name, says, view }): Said[] => [`Given: ${name} (${says}):`, { jpeg: view }]);
 
@@ -189,7 +189,7 @@ export async function openResultEye({ env, folder, photos: files, signal: until,
   return {
     photos,
     measure: async (wish, made) => {
-      const looked: Said[] = [], facts: string[] = [], broken: string[] = [], byCode: Finding[] = [], sizes: (readonly [number, number] | null)[] = [];
+      const looked: Said[] = [], facts: string[] = [], broken: string[] = [], byCode: Finding[] = [], sizes: (readonly [number, number] | null)[] = [], unread = new Set<string>(lost);
       const seen: (string | null)[] = [];
       wholes.set(made.name, seen);
       for (const [n, file] of made.files.entries()) {
@@ -199,6 +199,7 @@ export async function openResultEye({ env, folder, photos: files, signal: until,
         const own = texts(said.facts), size = /^(\d+) wide, (\d+) high/u.exec(own[0] ?? '');
         sizes.push(size ? [Number(size[1]), Number(size[2])] : null);
         facts.push(...own.map((fact) => `result ${n + 1}: ${fact}`)); broken.push(...texts(said.broken));
+        for (const one of texts(said.unread)) unread.add(one);
         if (n < MOST_LOOKED_AT) {
           // In a call of its own, for one puts up no more than six views.
           const close = await glance('feet_and_rims()');
@@ -210,12 +211,12 @@ export async function openResultEye({ env, folder, photos: files, signal: until,
       for (const [n, file] of made.files.entries()) if (LAYERED.test(file)) byCode.push(...await wordsLost(wish, made, n));
       const notSeen = made.files.flatMap((file, n) => (n < MOST_LOOKED_AT && seen[n] ? [] : [file.split('/').at(-1)!]));
       if (made.files.length > MOST_LOOKED_AT) facts.push(`you see the first ${MOST_LOOKED_AT} of ${made.files.length} results`);
-      return { findings: await withStages(made, byCode, sizes), broken, facts, notSeen, shown: looked, sizes };
+      return { findings: await withStages(made, byCode, sizes), broken, facts, unread: [...unread], notSeen, shown: looked, sizes };
     },
-    look: async (wish, made, { broken, facts, findings: byCode, notSeen, shown: looked, sizes }, signal) => {
+    look: async (wish, made, { broken, facts, findings: byCode, notSeen, shown: looked, sizes, unread = [] }, signal) => {
       const doubted = made.doubted ?? [], goals = made.goals.map((goal, n) => `g${n + 1}: Is this true: ${JSON.stringify(goal)}`), questions = [...goals, ...Object.entries(QUESTIONS).map(([id, text]) => `${id}: ${text}`), ...stepsAsked(doubted)].join('\n');
       const words = `The wish: ${JSON.stringify(wish)}\n\nFacts:\n${[`${made.files.length} result${made.files.length === 1 ? '' : 's'}, ${photoNames.length} photo${photoNames.length === 1 ? '' : 's'} given`, ...facts].map((fact) => `- ${fact}`).join('\n')}\n\nThe stages of the program:\n${made.stages.map(({ title }, n) => `${n + 1}. ${JSON.stringify(title)}`).join('\n')}\n\nThe questions, by name:\n${questions}`, ids = questions.split('\n').map((one) => one.slice(0, one.indexOf(':')));
-      if (!looked.length) return { findings: byCode, unseen: 'The result is no picture that can be looked at.', notSeen: [], broken, facts };
+      if (!looked.length) return { findings: byCode, unseen: 'The result is no picture that can be looked at.', notSeen: [], broken, facts, unread };
       const look = async (): Promise<{ readonly found: readonly Finding[]; readonly settled: readonly number[]; readonly isClose: boolean; readonly isLook: boolean } | null> => {
         const { text } = await ask({ to: 'eye', about: 'look', page: EYE_PAGE, said: [...given(), ...looked, words] }, signal), found = answersIn(text, Math.min(made.files.length, MOST_LOOKED_AT), made.stages.length, sizes);
         return found && { found, settled: settledIn(text, doubted), isClose: isCloseIn(text, ids), isLook: isLook(text) };
@@ -227,8 +228,8 @@ export async function openResultEye({ env, folder, photos: files, signal: until,
       const settled = heard.length === 2 && heard.every((one) => one.isLook) && !notSeen.length ? heard[0]!.settled.filter((n) => heard[1]!.settled.includes(n)) : [];
       const looks = heard.filter((one) => one.isLook).length, isCloseOnly = looks === 2 && !notSeen.length && !byCode.length && doubts.length === 1 && heard.every(({ isClose }) => isClose);
       // Two looks may have found two small things, and both are told.
-      if (isCloseOnly) return { findings: [{ ...doubts[0]!, why: [...new Set(heard.flatMap(({ found }) => found.map(({ why }) => why)))].join(' ') }], unseen: null, notSeen, broken, facts, settled, isCloseOnly };
-      return { findings: [...byCode, ...doubts], unseen: looks ? null : 'Nobody could look at the result.', notSeen: looks ? notSeen : [], broken, facts, settled };
+      if (isCloseOnly) return { findings: [{ ...doubts[0]!, why: [...new Set(heard.flatMap(({ found }) => found.map(({ why }) => why)))].join(' ') }], unseen: null, notSeen, broken, facts, unread, settled, isCloseOnly };
+      return { findings: [...byCode, ...doubts], unseen: looks ? null : 'Nobody could look at the result.', notSeen: looks ? notSeen : [], broken, facts, unread, settled };
     },
     compare: async (wish, older, newer, { at, picture, why }, signal) => {
       const before = nameOf(older, picture), after = newer.files[picture] ? nameOf(newer, picture) : null;

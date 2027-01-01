@@ -93,7 +93,7 @@ export interface LadderAsk extends Omit<OneGoAsk, 'ask' | 'before' | 'mendQuesti
 export interface LadderRan {
   readonly end: OneGoEnd;
   /** Of the step whose result stands, but for `answers`: those are of all steps. */
-  readonly record: Pick<GoRecord, 'answers' | 'program' | 'ran' | 'redos'>;
+  readonly record: Pick<GoRecord, 'answers' | 'program' | 'ran' | 'redos' | 'unread'>;
   /** Where that step lies. */
   readonly folder: string;
   readonly ladder: LadderRecord;

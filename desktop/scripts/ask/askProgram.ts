@@ -11,7 +11,7 @@ import { deskGuide } from '../pydesk/deskGuide';
 import { lacksDesk } from '../pydesk/lockedPython';
 import { fileInRequest, lookAtOwn, runOwnProgram, type OwnEnd, type OwnFinding, type OwnLook, type OwnStage, type OwnTry, type OwnView } from '../pydesk/ownProgram';
 import { saidChanged, saidStayed } from '../pydesk/forPerson';
-import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
+import { MOST_PHOTOS, openOut, photosIn, tellPassed } from './askFiles';
 import { bindFolder, boundIn, boundTo, clearUnchecked, layOut, layUnchecked, lockOut, recordIn, saidUnchecked, typedAs, type Laid } from './askHandOver';
 import type { Counts, Hands, Told } from './askHands';
 import { PROGRAM_HEAD } from './askProgramGuide';
@@ -86,16 +86,19 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
     if (!was) bindFolder(out, from, []);
     const read = await readableFiles(lying, join(out, HIDDEN, 'readable'), signal), given = read.files.flatMap(({ path }) => path ?? []), names = photos.names.filter((name) => read.files.some(({ from: own, path }) => path !== null && own === join(photos.folder, name)));
     for (const one of read.said) told.say(one);
+    tellPassed(photos, told);
+    const shut = photos.names.filter((name) => !names.includes(name)), withShut = (counts: Counts, more: readonly string[] = []): Counts => ({ ...counts, left: counts.left + new Set([...shut, ...more]).size });
     if (!names.length) throw new Sentence(`None of the photos in ${photos.folder} can be read.`);
     if (asked.does === 'show') {
       const { at, beside, over, what, zoom } = asked, all = what === null ? names.slice(0, MOST_PHOTOS) : at.map(() => what);
       const looks = (all.length ? all : [what!]).map((name, n): OwnLook => ({ what: name, over, beside, at: at[n] ?? null, zoom }));
       let seen = 0;
+      const unseen: string[] = [];
       const fileOf = async (name: string, home: string): Promise<string | null> => await fileInRequest(name, home) ?? [join(out, name), resolve(here, name)].find((one) => isPicture(one) && existsSync(one)) ?? null;
       await lookAtOwn({ folder, given, tools, signal }, looks, fileOf, ({ said, trouble: wrong, views }, n) => {
         // Of all the photos one that cannot be read is told, and the others are shown.
         if (wrong && (what !== null || n === looks.length - 1 && !seen)) throw new Sentence(wrong);
-        if (wrong) { told.say(wrong); return; }
+        if (wrong) { told.say(wrong); unseen.push(looks[n]!.what); return; }
         seen += 1;
         if (!views.length) told.say(`${looks[n]!.what}: ${said ?? 'nothing'}`);
         for (const view of views) told.say(`${looks[n]!.what}: ${inWords(view)}. Its ruler counts the picture’s own pixels.${said ? `\n  ${said}` : ''}`);
@@ -105,7 +108,7 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
         if (names.length > all.length) told.say(`The first ${all.length} of ${names.length} photos. See another with --show NAME.`);
         told.say(`Now write a program by the guide and run it: npm --silent run ask -- python --run program.py --out ${typedAs(asked.out)}`);
       }
-      return none;
+      return what === null ? withShut(none, unseen) : none;
     }
 
     const stages: OwnStage[] = [], began = Date.now();
@@ -126,7 +129,7 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
       row({ question: end.question, files: [], ...(unchecked && lies ? { unchecked: lies.files.map((name) => join(lies.folder, name)), note: unchecked.note } : {}) });
       const counts = tellEnd(end, stages, was?.laid.length ? out : null, unchecked && lies && saidUnchecked(out, lies, unchecked), told);
       signal.throwIfAborted();
-      return counts;
+      return withShut(counts);
     }
     if (end.isAgain) told.say('Nothing changed since the last run, so nothing ran.');
     const { beside, check, files, note } = end.made;
@@ -134,7 +137,7 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
     const laid = layOut(out, [...files, ...beside].map((name) => ({ name, path: join(end.made!.folder, name) })), was?.laid ?? []);
     bindFolder(out, from, laid);
     row({ files: laid.map(({ name }) => name), unmeasured: laid.slice(files.length).map(({ name }) => name), note, check });
-    return tellMade(out, end.made, laid, told);
+    return withShut(tellMade(out, end.made, laid, told), check?.unread);
   } catch (error) {
     // Whoever wrote the program can do something with the reason.
     throw signal.aborted || error instanceof Sentence ? error : new Sentence(`This could not be run. ${error instanceof Error ? error.message : String(error)}`);

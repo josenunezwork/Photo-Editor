@@ -143,19 +143,33 @@ it.each([['a line', 3, { line: 'for (const one of photos) one.light(0.3).save()'
   expect(await askLine(asked, hands)).toEqual({ good: photos, check: 0, left: 0 });
 });
 
-it('a line that takes its photos by their places makes nothing of another one in place of a file that cannot be opened', async () => {
-  const { hands, here } = fresh({ photos: 3 });
-  writeFileSync(join(here, 'photos/more-1.jpg'), 'no photo');
-  for (const line of ['photos[1].light(0.3).save()', 'const [, two] = photos; two.light(0.3).save()', 'photos.at(-1).light(0.3).save()']) expect(await said(askLine({ ...LINE, given: 'photos', line }, hands))).toMatch(/more-1\.jpg cannot be read.*by their places/u);
-  expect(pictures(here, 'out/mug')).toEqual([]);
-  expect(await askLine({ ...LINE, given: 'photos', line: 'photos[0].light(0.3).save()' }, hands)).toMatchObject({ good: 1, left: 2 });
+it('a line that could take another photo for the one that is missing makes nothing, and says how to go on', async () => {
+  const { hands, here } = fresh({ photos: 3 }), light = 'photos.forEach((one, n) => one.light([0.1, 0.5, 0.2][n]).save())';
+  writeFileSync(join(here, 'photos/jar.jpg'), 'no photo');
+  for (const [front, line, way] of [[3, light, 'for (const one of photos)'], [3, 'photos[1].light(0.3).save()', 'for (const one of photos)'], [4, 'photos.each((one, n) => one.light([0.1, 0.5, 0.2][n]))', 'photos.each((one) =>']] as const) expect(await said(askLine({ ...LINE, given: 'photos', out: `out/front${front.toString()}`, front, line }, hands))).toMatch(new RegExp(`^jar\\.jpg cannot be read.*Nothing was made.*${way.replaceAll(/[()]/gu, '\\$&')}`, 'u'));
+  expect([pictures(here, 'out/front3'), pictures(here, 'out/front4')]).toEqual([[], []]);
+});
+
+it('a mend names a photo that cannot be opened before it asks, and sends the others', async () => {
+  const { asked, hands, here, said: told } = fresh({ photos: 3 }), jar = join(here, 'photos/jar.jpg');
+  // Nothing is changed in any of them, so each is left.
+  await askLine({ ...LINE, given: 'photos', line: 'for (const one of photos) one.light(0).save()', out: 'out/white' }, hands);
+  chmodSync(jar, 0);
+  expect(await askMend({ ...MEND, yes: true, mostUsd: 1 }, hands)).toEqual({ good: 2, check: 0, left: 1 });
+  expect(asked.mends).toEqual(['more-1.jpg', 'mug.jpg']);
+  expect(told.findIndex((line) => line.startsWith('Not sent: jar.jpg cannot be read.'))).toBeLessThan(told.findIndex((line) => /^2 photos go to Claude/u.test(line)));
+  chmodSync(jar, 0o644);
 });
 
 it('a recipe and a look go on past a file that this Mac does not let them open, and name it', async () => {
   const { hands, here, said: told } = fresh({ photos: 3 }), jar = join(here, 'photos/jar.jpg');
+  const LOOK = { is: 'look', front: 3, given: 'photos', outDir: 'out/look', json: false } as const;
+  await askLook(LOOK, hands);
   chmodSync(jar, 0);
+  mkdirSync(join(here, 'photos/cup.jpg'));
   expect(await askRunRecipe(RUN, hands)).toEqual({ good: 2, check: 0, left: 1 });
-  expect(await askLook({ is: 'look', front: 3, given: 'photos', outDir: 'out/look', json: false }, hands)).toEqual({ good: 2, check: 0, left: 1 });
+  expect(await askLook(LOOK, hands)).toEqual({ good: 2, check: 0, left: 1 });
+  expect(told.filter((line) => line.startsWith('Left out, because it is a folder or a link and no photo: cup.jpg'))).toHaveLength(2);
   expect(told.filter((line) => line.includes('jar.jpg cannot be read. This Mac does not let'))).toHaveLength(2);
   chmodSync(jar, 0o644);
   expect(await askRunRecipe(RUN, hands)).toEqual({ good: 3, check: 0, left: 0 });

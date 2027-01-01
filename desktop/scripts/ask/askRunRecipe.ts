@@ -18,7 +18,7 @@ import { parseImageDisplayDimensionsFromPrefix } from '@/lib/image/fastHeaderPro
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { shellQuote } from '../../../scripts/catalogue/storage';
-import { openOut, photosIn, type Given } from './askFiles';
+import { openOut, photosIn, tellPassed, type Given } from './askFiles';
 import { macPorts, type AskBox, type Counts, type Hands, type MacTools } from './askHands';
 import { noteMadeBy } from './askMadeBy';
 import { HIDDEN, openRecord, printsOf, type AskRecord } from './askRecord';
@@ -102,6 +102,7 @@ export async function askRunRecipe(asked: Extract<Asked, { is: 'run' }>, hands: 
   if (asked.front !== null && asked.front !== recipe.front) throw new Sentence(`${recipe.name} is written in front ${recipe.front.toString()} of the lines, and a recipe runs in its own front alone. Run it without --front.`);
   const given = photosIn(resolve(here, asked.given), Infinity), { folder, names } = given;
   told.say(RECIPE_RUN_SAYS);
+  tellPassed(given, told);
   if (asked.dryRun) {
     const unlike = await unlikeIn(given, recipe, hands), runs = names.length - unlike.length;
     for (const { name, why } of unlike) { told.say(`Would be left: ${name}. ${why}`); told.row({ is: 'unlike', name, why }); }

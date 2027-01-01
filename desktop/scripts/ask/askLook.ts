@@ -17,7 +17,7 @@ import { freeName } from '@/lib/automation/programBox/fileNames';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { saveHandImage } from '../../../scripts/hand/io';
-import { MOST_PHOTOS, openOut, photosIn, type Given } from './askFiles';
+import { MOST_PHOTOS, openOut, photosIn, tellPassed, type Given } from './askFiles';
 import type { Counts, Hands } from './askHands';
 import { findKeepable } from './askKeepable';
 import { HIDDEN, printsOf } from './askRecord';
@@ -53,6 +53,7 @@ async function tellTable({ folder, names }: Given, out: string, front: Front, { 
 
 export async function askLook({ front, given: path, outDir }: Extract<Asked, { is: 'look' }>, hands: Hands): Promise<Counts> {
   const { here, signal, told } = hands, all = photosIn(resolve(here, path), Infinity), out = openOut(resolve(here, outDir), all), isFolder = all.names.length > MOST_PHOTOS, unread = new Set(isFolder ? await tellTable(all, out, front, hands) : []);
+  tellPassed(all, told);
   let given: Given = { ...all, names: all.names.filter((name) => !unread.has(name)).slice(0, MOST_PHOTOS) };
   // Its files are called after the photo without its ending, or with it where two photos differ in nothing else.
   const base = (name: string): string => (given.names.filter((other) => stem(other) === stem(name)).length > 1 ? name : stem(name));
@@ -65,8 +66,6 @@ export async function askLook({ front, given: path, outDir }: Extract<Asked, { i
     if (one.found) told.say(`Found in it, numbered in ${join(out, one.found.file)}:\n${one.found.told}`);
     told.say(`Measured: ${file}`);
   };
-  const other = given.names.find((name) => existsSync(fileOf(name)) && !before(name));
-  if (other) throw new Sentence(`${fileOf(other)} is there already, from a look at another photo of that name or for the other front of the lines, and it was not changed. Name another folder after --out-dir.`);
   let photos: ReturnType<typeof readPhotos> = new Map();
   if (!given.names.every((name) => before(name))) {
     const read = readWhatCan(given);
@@ -74,6 +73,8 @@ export async function askLook({ front, given: path, outDir }: Extract<Asked, { i
     photos = read.photos;
     given = { ...given, names: [...photos.keys()] };
   }
+  const other = given.names.find((name) => existsSync(fileOf(name)) && !before(name));
+  if (other) throw new Sentence(`${fileOf(other)} is there already, from a look at another photo of that name or for the other front of the lines, and it was not changed. Name another folder after --out-dir.`);
   if (given.names.every((name) => before(name))) told.say('All of these were looked at before, and nothing of it changed: nothing is made twice.');
   else {
     const job = { given, photos, signal }, tools = hands.macTools(join(out, HIDDEN, 'cuts')), behind = new WeakMap<Uint8Array, Pixels>();

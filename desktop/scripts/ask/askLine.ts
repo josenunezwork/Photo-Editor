@@ -25,7 +25,7 @@ import { ProgramBoxError, type BoxStart, type Front, type ProgramBoxOutcome, typ
 import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 
 import { shellQuote } from '../../../scripts/catalogue/storage';
-import { MOST_PHOTOS, openOut, photosIn, type Given } from './askFiles';
+import { MOST_PHOTOS, openOut, photosIn, tellPassed, type Given } from './askFiles';
 import { besides, macPorts, type AskBox, type BoxJob, type Counts, type Hands, type KeptIn, type MacTools } from './askHands';
 import { isOfSet, refuseByPlace, runLinePlan, SAME_FINDS, tableFor } from './askPlan';
 import { orSentence } from './askRecipes';
@@ -109,6 +109,7 @@ const functionIn = (line: string): string | null => { try { return recipeFunctio
 async function lineAsRecipe(text: string, { front, given: path, out: to, sets }: Extract<Asked, { is: 'line' }>, hands: Hands): Promise<Counts> {
   const { here, signal, told } = hands, program = orSentence(() => recipeProgram(text)), knobs = orSentence(() => knobsOf(Object.fromEntries(sets.map(([knob, value]) => [knob, typedKnob(value)])))), wrote = { by: 'a line from outside', door: 'line', on: hands.today(), wish: '' };
   const given = photosIn(resolve(here, path), Infinity), { folder, names } = given, out = openOut(resolve(here, to), given), draft: LineRecipe = { is: 'creative-gates-recipe', version: 1, name: 'proposed', front, takes: 'photo', program, knobs, needs: [], wrote, on: [], did: { ran: 0, good: 0, check: 0, left: 0, failedOn: [] } };
+  tellPassed(given, told);
   const record = await openRecord(out, folder, names, { word: 'line', what: text, knobs, front }, 'code');
   try {
     told.say(RECIPE_RUN_SAYS);
@@ -147,6 +148,7 @@ export async function askLine(asked: Extract<Asked, { is: 'line' }>, hands: Hand
   if (sets.length) throw new Sentence('--set gives the knobs of a recipe what they are when nothing else is said, and this line is none: a recipe is one function of the photo and its knobs, like (photo, knobs) => photo.light(knobs.by).');
   if (front === 3 && OF_FRONT_4.test(line)) throw new Sentence('This line uses the photos as one set, or a recipe by its name. Those are words of front 4 of the lines: write the whole line in its words and add --front 4.');
   const { here, signal, told } = hands, isSet = isOfSet(line, front), given: Given = photosIn(resolve(here, path), isSet ? Infinity : MOST_PHOTOS, TOO_MANY), out = openOut(resolve(here, to), given), asking = { word: 'line', what: line, knobs: {}, front } as const;
+  tellPassed(given, told);
   const record = await openRecord(out, given.folder, given.names, asking, 'code');
   try {
     told.say(RECIPE_RUN_SAYS);
@@ -156,7 +158,7 @@ export async function askLine(asked: Extract<Asked, { is: 'line' }>, hands: Hand
     if (!todo.length) told.say('This very line ran on these photos before, and what it made is still there: nothing is made twice.');
     else {
       const isMany = given.names.length > MOST_PHOTOS, read = isMany ? null : readWhatCan(given);
-      if (read) refuseByPlace(line, given.names, read.unread);
+      if (read) await refuseByPlace(line, front, read.unread);
       for (const name of todo) if (read?.unread.has(name)) await record.add({ is: 'photo', name, print: prints.get(name)!, state: 'left', why: read.unread.get(name)!, by: 'line', cents: 0, files: [] });
       const ready = todo.filter((name) => !read?.unread.has(name)), desk = mkdtempSync(join(tmpdir(), 'ask-line-')), tools = hands.macTools(join(out, HIDDEN, 'cuts'));
       try {

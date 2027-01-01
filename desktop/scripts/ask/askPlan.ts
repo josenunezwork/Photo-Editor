@@ -33,10 +33,12 @@ export const SAME_FINDS = 'the thing';
 /** Whether a line says something of all its photos together. */
 export const isOfSet = (line: string, front: Front): boolean => front === 4 && /\bphotos\s*\./u.test(line);
 
-/** A line that takes a photo by its place in the folder would change another one than is meant, with one left out before it. Throws where that can be. */
-export function refuseByPlace(line: string, names: readonly string[], unread: ReadonlyMap<string, string>): void {
-  const from = names.findIndex((name) => unread.has(name)), isByPlace = /\]\s*=\s*(?:photos|files)\b/u.test(line) || [...line.matchAll(/\b(?:photos|files)\s*(?:\[|\.\s*at\s*\()\s*(-?\d+)/gu)].some(([, at]) => Number(at) < 0 || Number(at) >= from);
-  if (from >= 0 && isByPlace) throw new Sentence(`${unread.get(names[from]!)!} This line takes its photos by their places in the folder, and without that one they are others: take it out of the folder, or name the photos, as in open('mug.jpg').`);
+/** Throws where photos are missing and the line could then take another one for the one that is meant. Nothing was made by then. */
+export async function refuseByPlace(line: string, front: Front, unread: ReadonlyMap<string, string>): Promise<void> {
+  const [why] = unread.values();
+  // The parser is loaded only where a file is bad.
+  if (why === undefined || (await import('./askAlike')).treatsAlike(line)) return;
+  throw new Sentence(`${why} Nothing was made: without that file, this line could change another photo than the one you mean. Take the file out of the folder, or write the line so that it does the same to each photo by itself: ${front === 4 ? 'photos.each((one) => one.light(0.3))' : 'for (const one of photos) one.light(0.3).save()'}`);
 }
 
 export interface LineSet { readonly given: Given; readonly prints: ReadonlyMap<string, string>; readonly out: string; readonly box: AskBox; readonly tools: MacTools; readonly signal: AbortSignal; readonly start: BoxStart; readonly beside?: () => KeptIn }
@@ -76,7 +78,7 @@ export async function runLinePlan({ box, front, given, line, noPlan, prints, rea
     // What cannot be read is no photo of the set: a sheet of them all would end at it.
     const open = given.names.filter((name) => !gone.has(name));
     if (!open.length) throw new Sentence(`None of the photos in ${given.folder} can be read.`);
-    refuseByPlace(line, given.names, gone);
+    await refuseByPlace(line, front, gone);
     // The program makes nothing of so many photos: it says what is to be done with each of them.
     const photos = new ReadInTurn(given, readPhotos), outcome = await box.run(line, { given: { ...given, names: open }, photos, signal }, undefined, besides(file, lent?.files()), start).catch((error: unknown) => {
       if (signal.aborted || !(error instanceof ProgramBoxError)) throw error;

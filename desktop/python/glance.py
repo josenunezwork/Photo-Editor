@@ -217,8 +217,14 @@ def _ground(img):
 
 
 def given(name, has_ruler=True):
-    """One given photo: its facts, and a view, with its ruler or without."""
-    img = cg.open(name)
+    """One given photo: its facts, and a view, with its ruler or without. For the eye, which has no ruler, one that cannot be read is named and costs the others nothing."""
+    try:
+        img = cg.open(name)
+    except Exception:
+        if has_ruler:
+            raise
+        _say({'unread': [name]})
+        return
     height, width = img.shape[:2]
     says = [f'{width} wide, {height} high']
     clear = float((img[..., 3] < 250).mean())
@@ -345,7 +351,7 @@ def result(name, given_names, goals=(), results=1, wish='', is_turned=False):
         views.append(f'enlarged, the place ({", ".join(map(str, at))})' + (f': {source} on the left, the finished one on the right' if source else ''))
     global _last
     _last = seen
-    _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken + lost, 'checked': asked, 'signs': [one['why'] for one in signs if one['id'] in DOUBTED]})
+    _say({'isPicture': True, 'unread': lost_photos, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken + lost, 'checked': asked, 'signs': [one['why'] for one in signs if one['id'] in DOUBTED]})
 
 
 _last = None

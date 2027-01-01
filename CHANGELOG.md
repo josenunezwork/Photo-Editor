@@ -41,8 +41,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - A photo with a strong tint can be matched to the same photo without it.
 
 ### Files that cannot be opened, in `npm run ask`
-- `line`, `look`, `run` and `cards` no longer stop at a file that is damaged or that your Mac does not let them open. The others are made, that one is named with the reason, and the command ends with 2, for not all is done. `python` does the same now with a file that it may not open. Only a line that takes its photos by number, such as `photos[2]`, still stops, for it would change another photo than you mean.
+- `line`, `look`, `run` and `cards` no longer stop at a file that is damaged or that your Mac does not let them open. The others are made, that one is named with the reason, and the command ends with 2, for not all is done. `python` ends with 2 then, too, and with `--say` a damaged photo no longer costs you the result.
+- A line goes on past such a file only where it does the same to each photo by itself, as in `photos.each((one) => one.light(0.3))` or `for (const one of photos) one.light(0.3).save()`. Any other line over several photos makes nothing and says so, for it could change another photo than you mean.
+- `mend` names a photo that cannot be opened before it asks you, and sends the others.
 - `review` names a picture that it could not show, with the reason, and no longer counts it as good.
+- A folder or a link that is named like a photo is named as left out.
 
 ### Ctrl-C in `npm run ask`
 - One **Ctrl-C** while a wish is made or looked at keeps the picture that is there, and says that its check was not finished and what it cost. Run the same command again to go on: an answer that came before the stop is not asked or paid for again. Only `python` begins anew. Press **Ctrl-C** once more to end at once.
