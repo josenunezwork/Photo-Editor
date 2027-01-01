@@ -22,8 +22,8 @@ describe.runIf(canTestDesk())('the Python tests of the desk', () => {
     expect(execFileSync(join(PYTHON, 'setup.sh'), ['--where'], { encoding: 'utf8' }).trim()).toBe(deskEnv());
   });
 
-  it.concurrent.for(parts)('%s', async (part, { signal }) => {
+  it.concurrent.for(parts)('%s', { timeout: 120_000 }, async (part, { signal }) => {
     const { stderr } = await promisify(execFile)(TESTS, [part], { encoding: 'utf8', signal });
     expect(stderr).toMatch(/^Ran [1-9]\d* tests? in .*\n\nOK$/mu);
-  }, 120_000);
+  });
 });
