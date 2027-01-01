@@ -24,7 +24,7 @@ Status: draft. The setting is off.
 ## A result of 50 megapixels
 
 - What is new in a wholly new picture was found with numbers of 64 bits for all of it at once: 3.3 GB. Now it is done in strips.
-- A Mac keeps large blocks that a process let go as the process's own. After ten checks they came to several GB that nobody used, and they counted against the limit of 6 GB. Where the largest photo that was handed in has more than 36 megapixels, its Python gives them back at once (`MallocLargeCache=0`); this is chosen from the heads of the files before Python starts.
+- A Mac keeps large blocks that a process let go as the process's own. After ten checks they came to several GB that nobody used, and they counted against the limit of 6 GB. Where the largest photo or layered page that was handed in has more than 36 megapixels, its Python gives them back at once (`MallocLargeCache=0`); this is chosen from the heads of the files before Python starts.
 - It costs time, so usual photos go without it. Measured by turns, reckoning and measuring together, against the Python before this change:
 
 | Photo | Processor time without giving back | With it | Most memory before | Without | With |

@@ -10,6 +10,7 @@ export const CELL_MS = 60_000, CELL_MB = 6000;
 /**
  * A photo of more pixels is large: its programs could come near the memory of a cell, so their Python gives every large block back at once. That costs time, about 1.4 times the reckoning at
  * 48 megapixels and twice at 12, so the photos that a camera usually makes, of 12 and 24 megapixels, go without it. They take up to 3.2 GB, one of 48 took 6.2 and takes 3.7.
+ * A layered page counts like a photo of its size: one of 24 megapixels took 3.3 GB, one of 48 took 6.4 and takes 4.0.
  */
 export const LARGE_PIXELS = 36e6;
 /** What our own code measures, shows or lays side by side takes seconds; on a busy Mac and a large set, a minute. */
