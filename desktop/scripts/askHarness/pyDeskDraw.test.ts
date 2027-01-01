@@ -38,7 +38,7 @@ it('asks no model where the Mac has no memory to spare for it', async () => {
   expect(await answer({ ...drawer, draw: (of) => Promise.resolve(of) }, () => Promise.resolve({ level: 'normal', freeBytes: 1.8 * GB }))).toBeNull();
 });
 
-/** Each row of the place goes on with what is seen of that row, from its left end on: boards, joints and grain. */
+/** Each row of the place goes on from both ends with what is seen of that row, mirrored, the one fading into the other: boards, joints and grain, and no cut. */
 const rows: PlaceDrawer['draw'] = (of) => {
   const out = of.slice();
   for (let y = 0; y < VIEW_SIZE; y += 1) {

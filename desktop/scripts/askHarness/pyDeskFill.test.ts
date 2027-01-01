@@ -19,7 +19,7 @@ const fields = painted((x, y) => { const tone = ((Math.floor(x / 37) + Math.floo
 /** A large fill model that answers as the test wants it, and how often it was asked. */
 const model = (draw: DeskLargeFill['draw'] | null): DeskLargeFill & { asked: number } => ({ asked: 0, isHere: () => draw !== null, draw(view) { this.asked += 1; return draw ? draw(view) : Promise.reject(new Error('Not asked.')); } });
 type Way = 'even' | 'around' | 'light' | 'exact';
-interface Said { readonly isFilled: boolean; readonly against: { readonly why: string; readonly at: readonly number[] | null } | null; readonly larger: string }
+interface Said { readonly isFilled: boolean; readonly against: { readonly why: string; readonly much: number; readonly at: readonly number[] | null } | null; readonly larger: string }
 const fill = async (way: Way, large: DeskLargeFill = model(null), of = photo, goes = mask): Promise<Said & { readonly made: Uint8Array | undefined; readonly isPassing: boolean | undefined; readonly args: object }> => {
   const asked = clearTool(large)({ way }, [of, goes])!, { blocks: [made], isPassing, value } = await asked.make([of, goes], new AbortController().signal);
   return { ...value as unknown as Said, made, isPassing, args: asked.args };
