@@ -93,10 +93,13 @@ def color(before, after, mask, asked):
 
 def cleared(before, after, mask):
     """What speaks against a cleared place, and how much in all. One reason is enough to tell; how bad it is, all of them say.
-    A smear is a cloud, too, where the ground is calm: both looks see one thing, and the stronger of them counts."""
+    A smear is a cloud, too, where the ground is calm, and where an edge ends its fine lines do: both looks see one thing, and the stronger of them counts."""
     both = {'rest': check.rest(before, after, mask), 'fill': check.fill(before, after, mask)}
     doubts, faults = [doubts_of(name, one) for name, one in both.items()], [one for result in both.values() for one in result.faults if one.sure >= 0.5]
-    twice = min(max((one.strong for one in faults if is_it(one)), default=0) for is_it in (lambda one: one.why.startswith(SMEAR), lambda one: one.kind == 'cloud'))
+
+    def most(is_it):
+        return max((one.strong for one in faults if is_it(one)), default=0)
+    twice = min(most(lambda one: one.why.startswith(SMEAR)), most(lambda one: one.kind == 'cloud')) + min(most(lambda one: one.kind in ('edge', 'ends')), most(lambda one: one.kind == 'lines'))
     return doubts[0] or doubts[1], sum(one.strong for one in faults) - twice
 
 
