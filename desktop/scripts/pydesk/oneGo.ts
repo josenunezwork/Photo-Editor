@@ -7,11 +7,12 @@
 import { copyFile, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
+import { ANEW_FROM_THERE, ANY_STAGE, programSaid, rewritten, stagesFrom } from './anyStage';
 import { deskGuide } from './deskGuide';
 import { MOST_LOOKS, MOST_MEND_QUESTIONS, PROGRAM_MS, type MendQuestions } from './deskLimits';
 import type { DeskTools } from './deskToolsPort';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
-import { isNamedStage, namesUsedLater, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
+import { changedBy, isNamedStage, namesUsedLater, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
 import { noFile } from './forPerson';
 import { openPyDesk, type CellResult } from './pyDesk';
 import { openResultEye, type AskModel, type Finding, type Judged, type MadeResult, type Measured, type Question, type Said } from './resultEye';
@@ -71,8 +72,8 @@ const MOST_TEXT = 6000, MOST_CLOSE = 2, MOST_OWN_DOUBTS = 3, NO_BLOCK = 'No whol
 const onlyThis = (program: readonly ProgramStage[]): string => (program.length === 1 ? 'Write the program anew, whole, as one ```python block.' : 'Write this ONE stage anew, whole, as one ```python block. The others stay as they are.');
 /** Longer code is mended by its changes: to write again what stays takes a model longer than to find what to change. */
 const MOST_ANEW = 2000;
-const onlyChanges = (program: readonly ProgramStage[]): string => [
-  `Do not write again what stays as it is: give the changes to this ${program.length === 1 ? 'program' : 'ONE stage'}, as many as it needs, all in one \`\`\`python block, each in this form:`,
+const onlyChanges = (what: 'program' | 'ONE stage'): string => [
+  `Do not write again what stays as it is: give the changes to this ${what}, as many as it needs, all in one \`\`\`python block, each in this form:`,
   '<<<<<<< OLD', 'the old lines, whole and letter by letter, as many as it takes for them to stand only once in the code', '=======', 'the new lines', '>>>>>>> NEW',
   'Where most of it becomes another, write all of it anew instead, as one ```python block without these marks.',
 ].join('\n');
@@ -108,7 +109,7 @@ function ownFaults(all: readonly EndFault[], live: readonly Live[]): Pick<Made, 
   return { own, ownDoubts };
 }
 /** What can have something written again. */
-const moves = ({ isUnasked }: Finding): boolean => !isUnasked;
+const moves = ({ isUnasked, isVague }: Finding): boolean => !isUnasked && !isVague;
 const weightOf = (findings: readonly Finding[]): number => findings.filter(moves).reduce((sum, { weight }) => sum + weight, 0);
 /** The stage that most speaks against, the earliest of equals; one that was redone in vain comes after all others. */
 function worstStage(findings: readonly Finding[], inVain: ReadonlySet<number>): number | null {
@@ -152,17 +153,29 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
   /** Questions for a mend so far. */
   const used = { crash: 0, redo: 0 };
   /** Stages whose changes came back unfit: from then on they are asked for whole. */
-  const onlyWhole = new WeakSet<ProgramStage>();
+  const onlyWhole = new WeakSet<object>();
   /** One stage as it is after a crash or a finding, or null where no answer can stand for it: then it stays as it is. The last of `said` ends with what is to be done. */
   const writeAgain = async (about: 'crash' | 'redo', said: readonly Said[], program: readonly ProgramStage[], stage: ProgramStage, before: StageLeft['names']): Promise<ProgramStage | null> => {
     const inMemory = before.map(([name]) => name), isLong = stage.code.length > MOST_ANEW && !onlyWhole.has(stage);
     // Of 78 saved stages and programs that were written again, one was shorter than two thirds of the old one, and it was a third. What one stage of several leaves out shows in no name.
     const least = program.length > 1 ? 0.25 : 0;
     const ask = async (how: string, isAsked: boolean): Promise<ProgramStage | null> => { used[about] += 1; return stageIn(await write(about, [...said, how]), stage, { inMemory, isAsked, least: stage.code.length * (isAsked ? least : 0.5) }); };
-    const mended = await ask(isLong ? onlyChanges(program) : onlyThis(program), !isLong);
+    const mended = await ask(isLong ? onlyChanges(program.length === 1 ? 'program' : 'ONE stage') : onlyThis(program), !isLong);
     if (mended || !isLong) return mended;
     onlyWhole.add(stage);
     return used[about] < mendQuestions[about] ? ask(`An answer came before, and it could not be laid into the code. ${onlyThis(program)}`, true) : null;
+  };
+
+  /** All of a program as it is after a finding, which may come from any of its stages; null where no answer can stand for it. */
+  const redoneFrom = async ({ program }: Made, at: number, said: readonly Said[]): Promise<readonly ProgramStage[] | null> => {
+    if (program.length === 1) { const next = await writeAgain('redo', said, program, program[0]!, []); return next && [next]; }
+    const whole = programSaid(program), isLong = whole.length > MOST_ANEW && !onlyWhole.has(program);
+    const ask = async (how: string): Promise<string> => { used.redo += 1; return write('redo', [...said, how]); };
+    const reply = await ask(isLong ? onlyChanges('program') : ANEW_FROM_THERE), changed = changedBy(reply, whole);
+    const next = changed === null ? rewritten(reply, program, at) : changed === 'unfit' ? null : stagesFrom(changed, program);
+    if (next || !isLong) return next;
+    onlyWhole.add(program);
+    return used.redo < mendQuestions.redo ? rewritten(await ask(`An answer came before, and it could not be laid into the code. ${ANEW_FROM_THERE}`), program, at) : null;
   };
 
   /** The stages that lie in the memory of the process, in order. */
@@ -267,19 +280,19 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     while (used.redo < mendQuestions.redo) {
       const at = worstStage(judged.findings, inVain);
       if (at === null) break;
-      const older: Made = best, before: Judged = judged, findings = before.findings.filter((one) => one.stage === at && moves(one)).sort((a, b) => Number(byCode(b)) - Number(byCode(a)) || b.weight - a.weight), stage = older.program[at]!, left = older.stages[at]!.picture;
+      const older: Made = best, before: Judged = judged, findings = before.findings.filter((one) => one.stage === at && moves(one)).sort((a, b) => Number(byCode(b)) - Number(byCode(a)) || b.weight - a.weight), left = older.stages[at]!.picture, { length } = older.program;
       const told = (isKept: boolean, why: string): void => { record.redos.push({ stage: at, findings: findings.map((one) => one.why), isKept, why }); if (!isKept) inVain.add(at); };
       onStep(`Stage ${at + 1} is done again: ${findings[0]!.why}`);
       const close: Said[] = [];
       for (const one of findings.slice(0, MOST_CLOSE)) close.push(...await eye.closeUp(older, one));
-      const next = await writeAgain('redo', [
-        ...given, 'The result now:', ...eye.wholeOf(older, findings.map(({ picture }) => picture)), ...close, ...(left ? ['What this stage left, small:', { jpeg: left.path }] : []),
-        [...words, oneStageSaid(wish, older.program, at, older.names[at - 1] ?? []), `The result was checked. What is wrong comes from this ${older.program.length === 1 ? 'program' : 'stage'}:\n${findings.map((one) => `- ${one.why} (${placeSaid(one, older.files.length)})${one.mend ? ` ${one.mend}` : ''}`).join('\n')}`, ...(inVain.has(at) ? ['It was written anew once and became no better: do it in another way.'] : []), 'Mend that and leave what is right.'].join('\n\n'),
-      ], older.program, stage, older.names[at - 1] ?? []);
-      if (!next || next.code === stage.code || seenCodes.has(next.code)) { told(false, next ? 'The same stage came back.' : NO_MEND); continue; }
-      seenCodes.add(next.code);
+      const next = await redoneFrom(older, at, [
+        ...given, 'The result now:', ...eye.wholeOf(older, findings.map(({ picture }) => picture)), ...close, ...(left ? [`What the stage “${older.program[at]!.title}” left, small:`, { jpeg: left.path }] : []),
+        [...words, `The wish:\n${wish}`, `The program:\n\`\`\`python\n${programSaid(older.program)}\n\`\`\``, `The result was checked. What is wrong shows ${[...new Set(findings.map((one) => placeSaid(one, older.files.length)))].join(', and ')}.${length === 1 ? '' : ` ${ANY_STAGE}`}\n${findings.map((one) => `- ${one.why} (${placeSaid(one, older.files.length)})${one.mend ? ` ${one.mend}` : ''}`).join('\n')}`, ...(inVain.has(at) ? ['It was written anew once and became no better: do it in another way.'] : []), 'Mend that and leave what is right.'].join('\n\n'),
+      ]), code = next && programSaid(next);
+      if (!next || !code || code === programSaid(older.program) || seenCodes.has(code)) { told(false, next ? 'The same program came back.' : NO_MEND); continue; }
+      seenCodes.add(code);
       let newer: Made;
-      try { newer = await runProgram(older.program.with(at, next)); } catch (error) { if (!(error instanceof Refused)) throw error; told(false, error.message); continue; }
+      try { newer = await runProgram(next); } catch (error) { if (!(error instanceof Refused)) throw error; told(false, error.message); continue; }
       const finding = findings[0]!, isCertain = byCode(finding), fresh = isByLook && !isCertain ? await heldBeside(older, newer, finding) : await held(newer), now = fresh.judged;
       const of = (all: Judged): number => weightOf(isCertain ? all.findings.filter(byCode) : all.findings), isLess = now !== null && now.unseen === null && of(now) < of(before);
       // What code is certain of needs no eye to be better; it is only not to be paid for with a picture that is worse.

@@ -7,7 +7,7 @@ import { view } from '@/lib/automation/askChain/shown';
 import { NoAnswer, NotSent, type Box, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
 import type { FoundThing } from '@/lib/automation/askDesk/found';
 import { lookAgain, type AgainJob } from '@/lib/automation/askLook/again';
-import { isCutsOnly } from '@/lib/automation/askLook/cutsOnly';
+import { isCutsOnly } from '@/lib/automation/programBox/isCutsOnly';
 import { isLightOnly } from '@/lib/automation/askLook/lightOnly';
 import type { Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
 import { pairOf } from '@/lib/automation/askLook/pairs';
@@ -201,7 +201,7 @@ async function sentBack(seen: readonly { readonly finished: Finished; readonly l
       ...bad.flatMap(({ finished: { now }, looked: { doubts, name } }) => sized(doubts!, now).map(({ hint, place, why }) => `- ${name}${place ? `, inside ${front === 4 ? toldDoubt({ place }, 4) : `${said(place.box)} of its own pixels`}` : ''}: ${why}${hint ? ` ${hint}` : ''}`)),
       ...(more ? [more] : []),
       `What the photo tools did:\n${cardOf(memory)}`,
-      `Look yourself, find what caused it and cure the cause. What imagine drew wrong: change its words, for the same words give the same picture again; or mend that one place of its picture with a second imagine and \`at\`. An edge: the words or the box of ${front === 4 ? '`find`' : 'cutOut'}. A place, a size, a shadow, lettering: your own numbers. What nobody asked for goes back to how the photo has it: ${front === 4 ? '`background` without `at` and `fills`' : '`newGround`, or `stand(thing)` without numbers'}. Leave the words and boxes of what was right as they are.`,
+      `Look yourself, find what caused it and cure the cause. What imagine drew wrong: change its words, for the same words give the same picture again; or mend that one place of its picture with a second imagine and \`at\`. An edge: the words or the box of ${front === 4 ? '`find`' : 'cutOut'}. A place, a size, a shadow, lettering: your own numbers. What nobody asked for goes back to how the photo has it: ${front === 4 ? '`background` without `open`, `at` and `fills`' : '`newGround` without `open`, or `stand(thing)` without numbers'}. Leave the words and boxes of what was right as they are.`,
     ].join('\n'),
     pictures: await Promise.all(shown.map(async ({ pixels, shows }) => ({ jpeg: await jpeg(pixels), width: pixels.width, height: pixels.height, shows }))),
   };

@@ -21,7 +21,7 @@ import { laidAnew } from './relay';
 import { placedIn, roomOf } from './room';
 import { checkApart, checkCount, rowFault, rowNames, type RowName } from './rowNames';
 import { contentsOf } from './smartObject';
-import { nameColumn, pairsFor, readRows } from './variants';
+import { nameColumn, pairsFor, readRows, saidJoined } from './variants';
 import { rememberVariant } from './whole';
 
 type One = string | number | boolean | null;
@@ -255,7 +255,7 @@ export class LayerSet implements Layers {
   private async forRows({ hasLogo, how, names, sizes, values, words }: Steps, { list, values: valuesOf }: NonNullable<Steps['rows']>): Promise<LayersMade> {
     const { file } = this, tools = this.#tools, readText = (name: string): Promise<string> => { if (!tools.readText) throw new Error(`each cannot read the list “${name}” here. Give it the rows themselves: .each([{name: 'Mug', price: '$16'}]).`); return tools.readText(name); };
     if (typeof list !== 'string' && !list.length) throw new Error(EACH_TAKES);
-    const given = await tools.openFile(file), { columns, rows } = await readRows({ readText }, list, 'each'), isFour = tools.front === 4, naming = rowNames(names, file, columns, rows, nameColumn(tools.names, columns, rows), isFour), layered = /\.psb$/iu.test(file) ? 'psb' : 'psd';
+    const given = await tools.openFile(file), { columns, joined, rows, unread } = await readRows({ readText }, list, 'each'), isFour = tools.front === 4, naming = rowNames(names, file, columns, rows, nameColumn(tools.names, columns, rows), isFour), layered = /\.psb$/iu.test(file) ? 'psb' : 'psd';
     const formats = [{ width: given.width, height: given.height }, ...sizes.map((size) => sizeFor(given, size))].filter(({ height, width }, at, every) => every.findIndex((one) => one.width === width && one.height === height) === at), sized = ({ height, width }: { readonly width: number; readonly height: number }): string => `${width.toString()}x${height.toString()}`;
     if (given.file.depth !== 8 || given.file.mode !== 3) throw deepColors(file, given.file.mode, given.file.depth);
     checkCount(rows.length, formats.length, naming.endings.length);
@@ -306,7 +306,7 @@ export class LayerSet implements Layers {
       catch (error) { return { size, isSame: false, why: reasonOf(error), made: null, notes: [] }; }
     });
     let done = 0;
-    const saved: string[] = [], wrong: string[] = [], notes = new Set(patterns.flatMap(({ made, notes: own }) => [...own, ...made?.notes ?? []])), looks: string[] = [], taken = new Set<string>(), silent = new Map<string, string[]>(), blank = new Map<string, string[]>(), checked = new Map<string, string[]>(), note = (all: Map<string, string[]>, key: string, name: string): void => { all.set(key, [...all.get(key) ?? [], name]); }, photos = new Map<string, { readonly picture: Promise<Picture>; bytes: number }>();
+    const saved: string[] = [], wrong: string[] = [], notes = new Set([...(joined.length ? [saidJoined(joined)] : []), ...patterns.flatMap(({ made, notes: own }) => [...own, ...made?.notes ?? []])]), looks: string[] = [], taken = new Set<string>(), silent = new Map<string, string[]>(), blank = new Map<string, string[]>(), checked = new Map<string, string[]>(), note = (all: Map<string, string[]>, key: string, name: string): void => { all.set(key, [...all.get(key) ?? [], name]); }, photos = new Map<string, { readonly picture: Promise<Picture>; bytes: number }>();
     const photoRead = (name: string): Promise<Picture> => {
       const known = photos.get(name), fresh = known ?? { picture: tools.readPicture(name), bytes: 0 };
       photos.delete(name); photos.set(name, fresh);
@@ -315,7 +315,7 @@ export class LayerSet implements Layers {
     };
     for (const [n, row] of rows.entries()) {
       const ask = asked[n] ?? { entries: [], silent: [], blank: [] }, own = new OwnPictures(tools.names);
-      let wishes: Wish[] | null = null, rowWhy = 'why' in ask ? ask.why : null;
+      let wishes: Wish[] | null = null, rowWhy = 'why' in ask ? ask.why : unread.get(n) ?? null;
       // What a row was given goes with it: a hundred rows may each bring a picture.
       asked[n] = null;
       for (const { isSame, made: pattern, size } of patterns) {

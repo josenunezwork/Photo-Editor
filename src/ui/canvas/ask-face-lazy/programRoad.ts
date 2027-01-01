@@ -19,7 +19,7 @@ import { askConnected, consentToWrite, nextOf, priceOfPress, programWriters, pur
 import { SIGN_IN_COPY, unlessPlan } from '@/lib/automation/askWay/signIn';
 import { gearOf } from '@/lib/automation/program/writerGears';
 import { isList, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
-import { isFull, ProgramBoxError, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { isFull, ProgramBoxError, type BoxStart, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxPort, ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import type { Lacks, LacksClick } from '@/lib/shell/askLacks';
@@ -158,7 +158,7 @@ export function programRoad(actions: CanvasActions): AskRoad {
       return {
         short: pictures => COPY.short(plainName(writer), pictures ? shown.length : 0, files?.filter(({ name }) => isList(name)).length ?? 0, hasEyes && (pictures || shown.length === 0) ? road!.LOOKER : null, !files, namesSent(files, photos?.beside !== undefined)), pictures: shown.map(({ jpeg }) => jpeg), ...paysFor(writer, photos !== null, hasEyes), ...(photos?.beside ? { needsPictures: true } : {}),
         full: pictures => [sentWords(writer, over, pictures ? shown.length : 0, pictures && isWhole, photos && pictures ? 'always' : undefined, photos?.canPaint && pictures ? photos.by ?? true : false, photos?.beside !== undefined).replace('If the program has to look closer, has a mistake, or its result looks wrong to the app', 'If it has to look closer, makes a mistake, or its result looks wrong'), ...(mine.isPlan && writer.id !== 'claude' && hasEyes ? [SIGN_IN_COPY.pastPlan] : []), ...(look.isMarked ? [COPY.marked] : []), ...(hasEyes && (pictures || shown.length === 0) ? [road!.photoSends(photos, files, shown.length > 0, look.isMarked !== true, isByKey(writer) ? 'key' : mine.isPlan ? 'plan' : unlessPlan(claude?.paidBy), mine.stay !== null && look.isMarked !== true), ...(files && firstThree(files) ? [COPY.threeSeen] : [])] : []), ...new Set([addedBy(writer.id), hasEyes && !isByKey(writer) ? addedBy('claude') : null].flatMap((one) => one ?? []))].join('\n'),
-        text: wish => (wish.pictures ? atDesk(taskFor(mine, wish, []), wish.words) : null) ?? `${writer.id === 'claude' || isByKey(writer) ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(photos && wish.pictures ? road!.photoPage(page, photos.canPaint) : page, photos && wish.pictures ? road!.withNumbersTold(taskFor(mine, wish, []), files) : taskFor(mine, wish, []), [], PROGRAMS_FOR_A_WISH)}`,
+        text: wish => (wish.pictures ? atDesk(photos ? road!.withPlaceLeft(taskFor(mine, wish, []), photos, files) : taskFor(mine, wish, []), wish.words) : null) ?? `${writer.id === 'claude' || isByKey(writer) ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(photos && wish.pictures ? road!.photoPage(page, photos.canPaint) : page, photos && wish.pictures ? road!.withNumbersTold(road!.withPlaceLeft(taskFor(mine, wish, []), photos, files), files) : taskFor(mine, wish, []), [], PROGRAMS_FOR_A_WISH)}`,
       };
     },
     begin: (wish, send) => {
@@ -355,13 +355,13 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     const paid = (usd: number): void => { if (consent) consent.allowance.spentUsd += usd; onKeySpent(usd); };
     const looks = consent && byKey && getPlatformHost().askWay ? looksByKey(getPlatformHost().askWay!, purseOf(consent, paid)) : undefined, says = programLive(send, { who: isWish ? plainName(writer) : null, files: over?.map(({ name }) => name) ?? null, allFiles: isFirstThree ? wish.files!.length : null });
     live = says; takesKey = false;
-    const run = async (text: string, tools?: ProgramBoxTools, kept?: Parameters<PhotoJob['run']>[2], front?: Front): Promise<ProgramBoxOutcome> => {
+    const run = async (text: string, tools?: ProgramBoxTools, kept?: Parameters<PhotoJob['run']>[2], front?: Front, leftOpen?: BoxStart['leftOpen']): Promise<ProgramBoxOutcome> => {
       isStillOpen();
       // Its layers are read while it runs, and only those of the photo in front can be.
       if (!over && (!photos?.flat || document!.layers.length > 1)) await inFront();
       was.program = text;
       // With the photo tools a run may have been handed stand-ins: only what the road calls finished is.
-      try { const ran = await runProgramOver({ port, program: text, front, over, document, record: was.record, ...(over ? {} : { inFront }), finished: tools ? new FinishedFiles() : was.finished, live: () => (signal.aborted ? null : says), isWish, signal, photos: tools ? { tools, flat: photos?.flat ?? null, ...(photos?.beside ? { beside: photos.beside.name } : {}), photo: desk!.photo, ...(kept ? { desk: kept } : {}) } : null }); says.ran(ran); return ran; } catch (error) { says.ran(null); throw error; }
+      try { const ran = await runProgramOver({ port, program: text, front, leftOpen, over, document, record: was.record, ...(over ? {} : { inFront }), finished: tools ? new FinishedFiles() : was.finished, live: () => (signal.aborted ? null : says), isWish, signal, photos: tools ? { tools, flat: photos?.flat ?? null, ...(photos?.beside ? { beside: photos.beside.name } : {}), photo: desk!.photo, ...(kept ? { desk: kept } : {}) } : null }); says.ran(ran); return ran; } catch (error) { says.ran(null); throw error; }
     };
     try {
       if (isWish && !ai && !byKey) throw new WriterError('failed');
