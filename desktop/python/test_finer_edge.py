@@ -62,17 +62,19 @@ def asked(photo, mask, outline, strands=None):
 
 class FinerEdge(unittest.TestCase):
     def test_outside_of_the_band_every_pixel_stays_whatever_the_networks_say(self):
-        thing = drawn(ball(400, 300, 150))
-        mask, dice = whole(thing), np.random.default_rng(5)
+        thing, dice = drawn(ball(400, 300, 150)), np.random.default_rng(5)
+        mask, photo = whole(thing), photo_of(thing)
         mask[20:40, 20:40] = 30
         inside = mask >= 128
         far_out = cv2.distanceTransform((~inside).astype(np.uint8), cv2.DIST_L2, 5) > 0.08 * WIDE + 3
         deep = cv2.distanceTransform(inside.astype(np.uint8), cv2.DIST_L2, 5) > 0.018 * WIDE + 3
-        for outline in (dice.random(mask.shape).astype(np.float32), np.zeros(mask.shape, np.float32), np.ones(mask.shape, np.float32), 1 - thing):
-            made, band = asked(photo_of(thing), mask, outline, dice.random(mask.shape).astype(np.float32))
-            np.testing.assert_array_equal(made[~band], mask[~band])
-            np.testing.assert_array_equal(made[far_out | deep], mask[far_out | deep])
-            self.assertLess(band.mean(), 0.35)
+        clouds = 0.5 + 0.5 * cv2.resize(dice.random((6, 8)).astype(np.float32), (WIDE, HIGH), interpolation=cv2.INTER_CUBIC)
+        for name, outline in {'all': np.ones_like(thing), 'clouds': clouds, 'elsewhere': np.roll(thing, 60, 1), 'blurred': cv2.GaussianBlur(thing, (0, 0), 30), 'half': np.where(np.arange(WIDE) < 410, thing, 0)}.items():
+            with self.subTest(outline=name):
+                made, band = asked(photo, mask, np.clip(outline, 0, 1).astype(np.float32), dice.random(mask.shape).astype(np.float32))
+                np.testing.assert_array_equal(made[~band], mask[~band])
+                np.testing.assert_array_equal(made[far_out | deep], mask[far_out | deep])
+                self.assertLess(band.mean(), 0.35)
 
     def test_hairs_that_the_mask_lacks_are_found_and_the_edge_comes_nearer_to_the_truth(self):
         dice = np.random.default_rng(7)
@@ -83,18 +85,27 @@ class FinerEdge(unittest.TestCase):
         self.assertLess(off[1], 0.35 * off[0])
 
     def test_a_part_that_the_networks_miss_stays(self):
-        body, arm = ball(330, 300, 130), bar(440, 300, 640, 300, 18)
-        true = drawn(body, arm)
-        for thing, ground in ((RED, GREEN), (WHITE, WHITE), ((60, 52, 48), (52, 46, 44))):
-            with self.subTest(thing=thing):
-                made, _ = asked(photo_of(true, thing, ground), whole(true), drawn(body))
-                self.assertGreater(made[300, 480:630].min(), 250)
+        # An arm, and a thread of a fringe: on a ground unlike them, white on white and dark on dark.
+        body = ball(330, 300, 130)
+        for wide in (18, 7):
+            true = drawn(body, bar(440, 300, 640, 300, wide))
+            for thing, ground in ((RED, GREEN), (WHITE, WHITE), ((60, 52, 48), (52, 46, 44))):
+                with self.subTest(wide=wide, thing=thing):
+                    made, _ = asked(photo_of(true, thing, ground), whole(true), drawn(body))
+                    self.assertGreater(made[300, 480:630].min(), 250)
 
     def test_a_body_that_the_networks_see_half_clear_on_a_ground_like_itself_stays_full(self):
         # White down on white paper: nothing in the picture speaks for either.
         true = drawn(ball(330, 300, 120), ball(520, 340, 50))
         made, _ = asked(photo_of(true, WHITE, WHITE), whole(true), drawn(ball(330, 300, 120), ball(520, 340, 50, 90)))
         self.assertGreater(made[320:360, 500:540].min(), 250)
+
+    def test_gaps_between_hairs_are_opened_where_the_networks_see_each_hair(self):
+        # The mask has the whole fringe as one piece.
+        body, hairs = bar(200, 150, 600, 150, 120), [bar(x, 200, x, 420, 3) for x in range(150, 650, 8)]
+        true, mask = drawn(body, *hairs), whole(drawn(body, lambda big: cv2.rectangle(big, (600, 800), (2580, 1680), 255, -1)))
+        made, _ = asked(photo_of(true), mask, cv2.GaussianBlur(true, (0, 0), 1), true)
+        self.assertLess(np.abs(made / 255 - true).sum(), 0.15 * np.abs(mask / 255 - true).sum())
 
     def test_an_opening_that_shows_the_ground_is_opened_and_one_that_does_not_stays(self):
         true, filled = drawn(ball(400, 300, 180), ball(400, 300, 50, 0)), drawn(ball(400, 300, 180))
@@ -112,11 +123,10 @@ class FinerEdge(unittest.TestCase):
         made, _ = asked(photo, whole(true), both)
         self.assertLess(made[240:360, 440:520].max(), 5)
 
-    def test_without_a_thing_nobody_is_asked(self):
-        mask = np.full((HIGH, WIDE), 90, np.uint8)
-        made, band = finer_edge.finer(photo_of(drawn()), mask, None, None)
-        np.testing.assert_array_equal(made, mask)
-        self.assertFalse(band.any())
+    def test_networks_that_see_something_else_change_nothing(self):
+        thing, other = drawn(ball(300, 300, 80)), drawn(ball(480, 300, 110))
+        for outline in (other, np.zeros(thing.shape, np.float32)):
+            self.assertIsNone(asked(photo_of(np.maximum(thing, other)), whole(thing), outline))
 
     def test_a_large_photo_goes_in_squares_that_run_into_one_another(self):
         cover = np.zeros((1500, 2300), np.float32)

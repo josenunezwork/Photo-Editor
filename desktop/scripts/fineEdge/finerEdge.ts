@@ -45,7 +45,7 @@ export function edgeName(host: Pick<EdgeHost, 'isHere'> = thisMac): string | nul
 /** One photo after the other. */
 let last: Promise<unknown> = Promise.resolve();
 /** `mask`: 0 to 255 for each pixel of `photo`; it says what the thing is. `makeRoom`: see `lacksRoom`. It rejects only where `signal` says so. */
-export async function finerEdge(photo: Pixels, mask: Uint8Array, signal: AbortSignal, { host = thisMac, makeRoom }: { readonly host?: EdgeHost; readonly makeRoom?: () => void | Promise<void> } = {}): Promise<FinerEdge> {
+export async function finerEdge(photo: Pixels, mask: Uint8Array, signal: AbortSignal, { host = thisMac, makeRoom }: { readonly host?: EdgeHost; readonly makeRoom?: (() => void) | undefined } = {}): Promise<FinerEdge> {
   const asItWas = (why: keyof typeof WHY): FinerEdge => ({ mask, by: 'mask', why: WHY[why], isPassing: why !== 'lacks' && why !== 'other' });
   if (!host.isHere()) return asItWas('lacks');
   // Nothing was found, so nothing has an edge.

@@ -8,10 +8,10 @@ import { gunzipSync } from 'node:zlib';
 
 import { loadModelFiles } from '@/ui/canvas/segmentation-lazy/promptSegmentationRuntime';
 
-import { buildEdgeNetworks } from '../buildEdgeNetworks.mjs';
 import { lacksDesk } from '../pydesk/lockedPython';
+import { buildHelper } from './buildHelper';
 import { writeWeights } from './buildNetwork';
-import { drawIn, lacksRoom, thisMac } from './edgeHost';
+import { drawIn, hasMemory, lacksRoom, thisMac } from './edgeHost';
 import { areEdgeNetworksSound, EDGE_NETWORK_NAMES, EDGE_NETWORKS, EDGE_SOURCES, edgeFolder, helperIn, readyIn, sumOf, type EdgeNetworkName } from './edgeNetworks';
 
 const MB = (bytes: number): string => `${Math.round(bytes / 1_000_000).toString()} MB`;
@@ -32,7 +32,7 @@ export interface Bringing {
 }
 
 function lacksHere(): string | null {
-  if (process.platform !== 'darwin' || process.arch !== 'arm64' || Number(release().split('.')[0]) < LEAST_KERNEL) return 'The networks of the fine edge need a Mac with Apple’s own chip and macOS 15.';
+  if (process.platform !== 'darwin' || process.arch !== 'arm64' || Number(release().split('.')[0]) < LEAST_KERNEL || !hasMemory()) return 'The networks of the fine edge need a Mac with Apple’s own chip, 16 GB of memory and macOS 15.';
   return lacksDesk();
 }
 
@@ -88,7 +88,7 @@ async function tryOut(folder: string, say: (line: string) => void): Promise<void
 
 /** True when they are here at the end. */
 export async function bringEdgeNetworks(bringing: Bringing): Promise<boolean> {
-  const { build = buildEdgeNetworks, from, isAgreed, lacks = lacksHere, say } = bringing, folder = edgeFolder(), part = `${folder}.${process.pid.toString()}.part`, why = lacks();
+  const { build = buildHelper, from, isAgreed, lacks = lacksHere, say } = bringing, folder = edgeFolder(), part = `${folder}.${process.pid.toString()}.part`, why = lacks();
   if (why !== null) { say(why); return false; }
   if (areEdgeNetworksSound(folder)) { say(`The networks of the fine edge are on this Mac: ${folder}`); await tryOut(folder, say); return true; }
   const fetched = inAll((name) => EDGE_NETWORKS[name].file.byteLength), kept = inAll((name) => EDGE_NETWORKS[name].weights.byteLength), host = new URL(EDGE_NETWORKS.outline.file.url).hostname;

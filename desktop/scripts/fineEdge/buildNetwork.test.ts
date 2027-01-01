@@ -59,7 +59,7 @@ it('lays the lists down as Core ML reads them, each from a multiple of 64 on', (
   const pieces: Uint8Array[] = [];
   writeWeights(makers({ plain: some(3) }), 'copy plain\nturn 4 1\n', (piece) => pieces.push(piece));
   const file = Buffer.concat(pieces), head = (at: number): unknown[] => [file.readUInt32LE(at), file.readUInt32LE(at + 4), Number(file.readBigUInt64LE(at + 8)), Number(file.readBigUInt64LE(at + 16))];
-  expect([file.readUInt32LE(0), file.readUInt32LE(4), file.length]).toEqual([2, 2, 320 + 8]);
+  expect([file.readUInt32LE(0), file.readUInt32LE(4), file.length]).toEqual([2, 2, 256 + 8]);
   expect([head(64), head(192)]).toEqual([[0xdeadbeef, 1, 6, 128], [0xdeadbeef, 7, 8, 256]]);
   expect([file.readUInt16LE(130), file.readUInt16LE(256), file.readUInt16LE(262)]).toEqual([toHalf(1.75), 1, 0]);
 });
