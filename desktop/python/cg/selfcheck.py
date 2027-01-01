@@ -11,6 +11,7 @@ import numpy as np
 from . import check, link
 from .check._cleared import both
 from .check._rest import SMEAR
+from .check._result import moved
 from .edges import box_of, is_hair, kept
 from .known_cuts import is_known
 
@@ -74,10 +75,10 @@ def rim(photo, mask, is_certain):
     for one in result.faults:
         # Fur and hair have no single line, and a cut-out model draws each tuft of them. In a mask made by hand the same look comes from a bad line that was blurred.
         if one.sure >= 0.5 and not (is_certain and one.kind == 'ragged' and is_hair(mask[part], one.box)):
-            # The place is in the sentence, too; both are to be in the pixels of the whole picture.
-            place = PLACE.search(one.why)
-            home = place and tuple(int(v) + by for v, by in zip(place.groups(), (left, top, left, top)))
-            out.append(Doubt('rim', PLACE.sub(str(home), one.why, 1) if place else one.why, home, result.numbers, is_certain))
+            # The place is in the sentence, and not always beside it; both are to be in the pixels of the whole picture.
+            why = moved(one.why, left, top)
+            place = PLACE.search(why)
+            out.append(Doubt('rim', why, place and tuple(map(int, place.groups())), result.numbers, is_certain))
     return out
 
 

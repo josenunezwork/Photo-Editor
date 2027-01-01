@@ -50,6 +50,19 @@ class OwnWork(unittest.TestCase):
         self.assertEqual([good.ok, good.why, len(self.desk.steps)], [True, '', many])
         self.assertEqual([self.ways(one)[0][1] for one in (cg.lay(cut, flat((0, 0, 0))), photo, cg.lay(good, flat((0, 0, 0))))], ['on', 'gone', 'unknown'])
 
+    def test_the_place_of_a_bad_rim_is_told_in_the_pixels_of_the_photo(self):
+        mask = disc()
+        wide = cv2.dilate(mask, np.ones((13, 13)))
+
+        def told(top, left):
+            around = ((top, 200), (left, 200))
+            return selfcheck.rim(np.pad(mixed(mask), (*around, (0, 0)), 'edge'), np.pad(wide, around), False)
+        here, there = told(200, 200), told(500, 900)
+        self.assertTrue(here)
+        for one, other in zip(here, there, strict=True):
+            self.assertEqual(other.box, tuple(side + by for side, by in zip(one.box, (700, 300) * 2)))
+            self.assertEqual([str(each.box) in each.why for each in (one, other)], [True, True], other.why)
+
     def test_fur_has_no_line_that_could_be_ragged_but_at_its_foot_something_may_hide_it(self):
         gnawed = np.zeros((700, 900), np.uint8)
         turn = np.linspace(0, 2 * np.pi, 4000)

@@ -1,4 +1,5 @@
 """What every check gives back."""
+import re
 from dataclasses import dataclass, field
 
 PLAIN = 0.5
@@ -34,6 +35,15 @@ def result(faults, good, numbers=None):
 
 def at(box):
     return "" if box is None else f" at ({', '.join(str(int(v)) for v in box)})"
+
+
+_AT = re.compile(r" at \((-?\d+), (-?\d+), (-?\d+), (-?\d+)\)")
+"""What `at` writes, and nothing else writes a place."""
+
+
+def moved(why, left, top):
+    """That sentence about a part of a picture, so many pixels from its left and its top, with every place as it is in the whole."""
+    return _AT.sub(lambda found: at(int(side) + by for side, by in zip(found.groups(), (left, top) * 2)), why)
 
 
 def side_of(box, whole):

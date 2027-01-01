@@ -1,6 +1,6 @@
 """Something taken away, and its place filled."""
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cv2
 import numpy as np
@@ -10,6 +10,7 @@ from .asked import asked, made, packed, picture_of
 from .check._cleared import Place, is_plain
 from .check._patches import shows_bare
 from .check._pixels import alike, strips
+from .check._result import moved
 from .pictures import mask as held
 from .pictures import picture
 from .told import WrongCall, told
@@ -24,6 +25,9 @@ FAULT, HALF = 1, 0.5
 """From so much on what the app says of a filling is a fault. Less is a word about it, as that it is a guess: another way is still tried, and where nothing else is seen the place is fine.
 How strong a fault is says how surely it shows, and not how much of the place is wrong. So less than half a fault between two fillings that show says nothing, and the one that came first stands. That of the fill model comes before all others, also before one that shows nothing: it was the nearer one to the ground that had lain there."""
 
+ROOM, LEAST, WORTH = 2, 700, 0.5
+"""So much of a photo has to do with a place: twice its length on every side, and so many pixels at least. Where that is less than such a share of the photo, the place is cleared in it, as if it were a photo by itself. That is quicker,
+and it is seen better: the app holds its fillings against each other on a copy of 1400 pixels, and a small place in a large photo is a few spots there."""
 BARE = 2.5
 """So much at least speaks against the light of the ground alone where that shows (`ONLY_LIGHT` in desktop/scripts/askHarness/pyDeskFill.ts)."""
 
@@ -41,12 +45,29 @@ def clear(img, mask, shadow=True):
     if not isinstance(shadow, bool):
         raise WrongCall(f'shadow must be True or False, not {shadow!r}.')
     mask = held(mask, img.shape[:2])
-    best = _Place(img, mask).cleared(shadow)
-    selfcheck.tell('clear', best.doubts, img, best.out)
-    why = ' '.join(one for one in (best.how, *(doubt.why for doubt in best.doubts[:2]), best.hint) if one)
-    out = made(best.out, not best.doubts, f'{why} {SHOWS}' if best.doubts else why, 'clear', img, mask >= 0.5)
-    out.changed = ~alike(best.out, img)
+    part = _around(mask)
+    top, left = (side.start for side in part)
+    best = _Place(*(np.ascontiguousarray(one[part]) for one in (img, mask))).cleared(shadow)
+    # All that is said of it names places in the photo.
+    doubts = [replace(doubt, why=moved(doubt.why, left, top), box=doubt.box and tuple(side + by for side, by in zip(doubt.box, (left, top) * 2))) for doubt in best.doubts]
+    if best.out.shape == img.shape:
+        filled = best.out
+    else:
+        filled = img.copy()
+        filled[part] = best.out
+    selfcheck.tell('clear', doubts, img, filled)
+    why = ' '.join(one for one in (moved(best.how, left, top), *(doubt.why for doubt in doubts[:2]), best.hint) if one)
+    out = made(filled, not doubts, f'{why} {SHOWS}' if doubts else why, 'clear', img, mask >= 0.5)
+    out.changed = ~alike(filled, img)
     return out
+
+
+def _around(mask):
+    """The part of the photo that has to do with the place, or all of it."""
+    x, y, wide, high = cv2.boundingRect((mask > SOME).view(np.uint8))
+    room = max(LEAST, ROOM * max(wide, high))
+    part = np.s_[max(0, y - room):y + high + room, max(0, x - room):x + wide + room]
+    return part if wide and mask[part].size < WORTH * mask.size else np.s_[0:, 0:]
 
 
 _FROM = 'Where .ok is False the place shows.'

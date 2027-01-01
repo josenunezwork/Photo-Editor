@@ -9,9 +9,10 @@ import cv2
 import numpy as np
 
 import cg
-from cg import check, clearing, groundfill, link
+from cg import check, clearing, groundfill, link, selfcheck
 from cg.check import _fill, _pixels
 from cg.check._cleared import Place, both
+from cg.check._result import at, moved
 
 HIGH, WIDE = 300, 420
 YS, XS = np.mgrid[0:HIGH, 0:WIDE].astype(np.float32)
@@ -72,7 +73,7 @@ class App:
             return {'ok': True, 'value': {'why': 'It is not here.'} if tool == 'draw' else {'against': self.ways.get('judge')}}, []
         way, (photo, cover) = args['way'], given
         self.asked.append(way)
-        mask = np.ascontiguousarray(cover).reshape(HIGH, -1)[:, :WIDE] / 255
+        mask = np.ascontiguousarray(cover).reshape(len(photo), -1)[:, :photo.shape[1]] / 255
         is_even = way == 'around' and 'even' in self.ways
         way = 'even' if is_even else way
         made = self.ways[way](photo, mask) if way in self.ways else (np.where(near(mask, 4)[..., None], self.ground, photo), None) if way == 'exact' else None
@@ -224,6 +225,45 @@ class Clearing(Clears):
         self.assertEqual(scaled.call_count, 1 + len(made))
         self.assertEqual(said, [{'rest': check.rest(photo, one, mask), 'fill': check.fill(photo, one, mask)} for one in made])
         self.assertEqual([one['fill'].ok for one in said], [False, True])
+
+    def test_a_small_place_in_a_large_photo_is_cleared_in_its_surroundings(self):
+        large = np.tile(SAND, (9, 8, 1))
+        mask = np.zeros(large.shape[:2], np.float32)
+        mask[2200:2200 + HIGH, 2100:2100 + WIDE] = DISC
+        photo, given = np.where(mask[..., None] > 0.5, np.array([40, 70, 160, 255], np.uint8), large), []
+        # 700 pixels to the left of the disc and above it; below it the photo ends before that.
+        x0, y0, x1, _ = _pixels.box_of(mask)
+        left, top = x0 - 700, y0 - 700
+        part = np.s_[top:, left:x1 + 700]
+
+        def fills(against=None):
+            def exact(one, cover):
+                given.append(one.shape[:2])
+                return np.where(near(cover, 4)[..., None], large[part], one), against
+            return {'exact': exact, 'light': lambda one, cover: (cv2.blur(one, (41, 41)), only_light(WALL, DISC)[1])}
+        made, _ = self.cleared(photo, mask, None, shadow=False, **fills())
+        self.assertEqual((made.ok, given), (True, [(len(photo) - top, x1 + 700 - left)]), made.why)
+        np.testing.assert_array_equal(made, large)
+        np.testing.assert_array_equal(made.changed, (photo != large).any(axis=-1))
+        # What is said of it names the place in the photo, to the person and in the record.
+        with mock.patch.object(selfcheck, 'tell') as tell:
+            made, _ = self.cleared(photo, mask, None, shadow=False, **fills({'why': 'a line of the ground breaks off in it', 'much': 1, 'at': [710, 720, 800, 730]}))
+        self.assertIn(f'breaks off in it{at((left + 710, top + 720, left + 800, top + 730))}', made.why)
+        self.assertEqual(tell.call_args.args[1][0].box, (left + 710, top + 720, left + 800, top + 730))
+        # A word about it that is no fault stands in the sentence on how it was filled.
+        made, _ = self.cleared(photo, mask, None, shadow=False, **fills({'why': 'it is only guessed', 'much': 0.5, 'at': [710, 720, 800, 730]}))
+        self.assertEqual((made.ok, f'guessed{at((left + 710, top + 720, left + 800, top + 730))}' in made.why), (True, True), made.why)
+        # A large place has to do with all of the photo, and a small one of a small photo, too.
+        given.clear()
+        for size in ((2400, 2600), (900, 800)):
+            whole, cover = large[:size[0], :size[1]], np.zeros(size, np.float32)
+            cover[size[0] // 3:size[0] * 2 // 3, size[1] // 3:size[1] * 2 // 3] = 1
+            self.cleared(whole, cover, None, shadow=False, exact=lambda one, cover: (given.append(one.shape[:2]), (one, None))[1], light=lambda one, cover: (one, only_light(WALL, DISC)[1]))
+        self.assertEqual(given, [(2400, 2600), (900, 800)])
+
+    def test_every_place_in_a_sentence_moves_along(self):
+        one, other = (3, 4, 50, 60), (0, 0, 7, 8)
+        self.assertEqual(moved(f'It stands{at(one)}, and{at(other)} (5, 6): look.', 100, 2000), f'It stands{at((103, 2004, 150, 2060))}, and{at((100, 2000, 107, 2008))} (5, 6): look.')
 
     def test_it_says_which_filling_it_is_and_takes_none_in_silence(self):
         broken = {'why': 'a line of the ground breaks off in it', 'much': 1, 'at': [150, 118, 250, 122]}
