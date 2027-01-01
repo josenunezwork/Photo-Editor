@@ -136,7 +136,7 @@ class GroundFill(unittest.TestCase):
             return answered(tool, args, pictures)
         with app(draws):
             made = filled(img, mask)
-            self.assertIsNone(made.against)
+            self.assertIsNone(made.left)
             made = made.out
             self.assertEqual(made.shape, img.shape)
             # Nothing changes farther than four pixels from the mask.
@@ -226,13 +226,13 @@ class GroundFill(unittest.TestCase):
         left, top, right, bottom = found.box
         self.assertTrue(670 < left < 700 and 800 < right < 830 and (abs(top - 250) < 12 or abs(bottom - 850) < 12), found.box)
         # However good it looks, the place is not fine: the piece stands there still.
-        self.assertEqual(made.against, {'why': 'a piece of the thing still stands beside the mask', 'much': 1, 'at': list(found.box)})
+        self.assertEqual(made.left, found.box)
         # A mask that holds all of it, or much ground around it, leaves nothing over.
         for more in (10, 60, 150):
             whole = np.zeros(mask.shape, bool)
             whole[250 - more:850 + more, 690 - more:810 + more] = True
             self.assertIsNone(left_over.find(photo, whole), more)
-            self.assertIsNone(grown(photo, whole, carries_on).against, more)
+            self.assertIsNone(grown(photo, whole, carries_on).left, more)
 
     def test_a_piece_that_no_color_gives_away_is_found_by_asking_twice(self):
         photo, mask = np.tile(self.photo, (2, 2, 1))[:1100, :1500], np.zeros((1100, 1500), bool)
@@ -243,11 +243,11 @@ class GroundFill(unittest.TestCase):
             made = grown(photo, mask, carries_on)
             self.assertLess(np.abs(made.out.astype(int) - clean)[350:690, 690:810, :3].mean(), 20)
             self.assertTrue((made.out[~mask] == photo[~mask]).all())
-            left, top, right, bottom = made.against['at']
-            self.assertTrue(660 < left < 690 and 690 < top < 710 and 810 < right < 840 and 760 < bottom < 790, made.against)
+            left, top, right, bottom = made.left
+            self.assertTrue(660 < left < 690 and 690 < top < 710 and 810 < right < 840 and 760 < bottom < 790, made.left)
             # Where the mask holds all of it, nothing is told.
             mask[340:790, 670:830] = True
-            self.assertIsNone(grown(photo, mask, carries_on).against)
+            self.assertIsNone(grown(photo, mask, carries_on).left)
 
     def test_it_reckons_what_it_needs_and_stays_below(self):
         img = np.tile(self.photo, (3, 3, 1))[:2000, :3000]

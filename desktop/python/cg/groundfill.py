@@ -53,9 +53,9 @@ MOST_BYTES = 4 * 2 ** 30
 
 @dataclass
 class Filled:
-    """`out`: the picture with the place filled. `against`: what speaks against it, though it may look fine, in the form in which the app says it of its own fillings: `why`, how `much`, and `at` which box. Or None."""
+    """`out`: the picture with the place filled. `left`: the box of a piece of the thing that its mask left standing, or None: then the place is not fine, however good it looks."""
     out: np.ndarray
-    against: dict
+    left: tuple
 
 
 def _box(place):
@@ -155,7 +155,7 @@ def _without_what_was_left(img, at, length, unseen, hole, made, draw):
     mark = mark[:high, :wide] if max(high, wide) <= SEES else cv2.resize(mark.view(np.uint8), (wide, high), interpolation=cv2.INTER_NEAREST).view(bool)
     unseen[top:top + high, left:left + wide] |= mark
     y0, y1, x0, x1 = _box(np.ascontiguousarray(mark))
-    return last, (left + x0, top + y0, left + x1, top + y1)
+    return last, tuple(map(int, (left + x0, top + y0, left + x1, top + y1)))
 
 
 def drawn(img, place, draw, aside=None):
@@ -328,8 +328,7 @@ def grown(img, place, draw):
     out, scale, piece = drawn(img, place, draw, aside)
     if scale > SOFT_FROM:
         _lay_grain(out, place, scale, aside)
-    piece = left.box if left and left.box else piece
-    return Filled(out, {'why': 'a piece of the thing still stands beside the mask', 'much': 1, 'at': list(map(int, piece))} if piece else None)
+    return Filled(out, left.box if left and left.box else piece)
 
 
 def _drawn_by_the_app(view, hole, mb):

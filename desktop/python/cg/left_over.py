@@ -25,6 +25,14 @@ GROUND, MOST = 100, 3000
 """With fewer cells of ground nothing can be said, and more than so many of it say no more."""
 
 
+STANDS = 'A piece of the thing still stands beside its mask'
+
+
+def said(box):
+    """What the person and the program are told of it."""
+    return f'{STANDS} at ({", ".join(map(str, box))}): draw the mask wider there, and clear once more.'
+
+
 @dataclass
 class LeftOver:
     """`aside`: a mark as large as the photo of all that stands there and is no ground; `box`: the largest piece of it that is the thing's own, left, top, right, bottom, or None."""
