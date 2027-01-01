@@ -48,6 +48,8 @@ export interface Kernel {
   readonly close: () => Promise<void>;
 }
 
+/** The note names every photo that was left out or is to be looked at, and a set has up to 1000 of them: cg.finish keeps the reasons short, and a name is never cut off here. */
+const MOST_NOTE = 400_000;
 const MOST_PRINTED = 250_000, MOST_VIEWS = 6, MOST_JPEG = 20_000_000, MOST_PIXELS = 200_000_000, MOST_PICTURES = 4, MOST_NAMES = 60, MOST_FAULTS = 40;
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
 const isText = (value: unknown): value is string => typeof value === 'string';
@@ -69,7 +71,7 @@ function leftOf({ height, isMask, name, names, width }: Message, [jpeg]: readonl
 }
 function finishedOf(value: unknown): CellEnd['finished'] {
   if (!isRecord(value) || !Array.isArray(value.files)) return null;
-  return { files: value.files.filter(isText), note: isText(value.note) ? oneLine(value.note, 2000) : '' };
+  return { files: value.files.filter(isText), note: isText(value.note) ? oneLine(value.note, MOST_NOTE) : '' };
 }
 
 function faultsOf(value: unknown): readonly EndFault[] {

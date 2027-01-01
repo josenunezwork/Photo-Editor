@@ -11,7 +11,7 @@ from unittest import mock
 import numpy as np
 
 import cg
-from cg import link
+from cg import link, sets
 
 PLAIN = {f'{name}.png': np.full((20, 30, 4), (value, value, value, 255), np.uint8) for name, value in (('a', 40), ('b', 90), ('c', 140), ('d', 200))}
 
@@ -51,7 +51,7 @@ class Each(unittest.TestCase):
         self.assertEqual([os.path.exists(f'card-{name}') for name in PLAIN], [True, True, False, True])
 
     def test_a_wrong_program_ends_at_once(self):
-        for work, kind, most in ((lambda one: nothing, NameError, 1), (lambda one: one.img + 'x', Exception, 3), (lambda one: None, cg.WrongCall, 3)):
+        for work, kind, most in ((lambda one: nothing, NameError, 1), (lambda one: one.img + 'x', Exception, 5), (lambda one: None, cg.WrongCall, 5)):
             seen = []
             with self.assertRaises(kind):
                 cg.each({f'{n}.png': PLAIN['a.png'] for n in range(9)}, lambda one: seen.append(one.name) or work(one))
@@ -84,6 +84,76 @@ class Each(unittest.TestCase):
         self.desk.is_speaking = lambda: time.perf_counter() < until
         made = cg.each({'a.png': PLAIN['a.png'], 'b.png': PLAIN['b.png']}, lambda one: one.name == 'a.png' and time.sleep(0.45) or one.img)
         self.assertEqual(made[0].name, 'a.png')
+
+    def handed_over(self, made):
+        with self.assertRaises(link.Ended):
+            cg.finish(made, 'Done.')
+        return self.desk.said['finished']
+
+    def test_what_is_to_be_looked_at_stays_said_to_the_end(self):
+        some = cg.photos({f'{n:03d}.png': PLAIN['a.png'] for n in range(150)})
+        for one in some:
+            one.doubt = f'a part of the thing in it seems to be left out of the mask at the right, number {one.name}'
+        made = cg.each(cg.each(some, lambda one: one.img[:10]), lambda one: one.img[:5])
+        self.assertEqual([one.name for one in made if not one.doubt], [])
+        sheet, saved = cg.sheet(made, columns=12, gutter=4, names=False, width=330), cg.each(made[:3], lambda one: cg.save(one.img, f'card-{one.name}') or f'card-{one.name}')
+        for result, names in ((made, some), (sheet, some), (sheet[:50], some), (made[7], some[7:8]), (made[7].img, some), (saved, some[:3])):
+            note = self.handed_over(result)['note']
+            self.assertEqual([one.name for one in some if one.name in note], [one.name for one in names])
+        self.assertRegex(self.handed_over(made[:2])['note'], r'^Done\. Look at: 000\.png \(a part of .*\); 001\.png \(a part')
+
+    def test_a_cut_out_that_is_right_after_all_is_not_told(self):
+        one = cg.photos(PLAIN)[0]
+        one.doubt, cut = 'a part may be missing', one.img.copy()
+        cut[:5, ..., 3] = 0
+        one.img = cut
+        self.assertNotIn('Look at', self.handed_over(one)['note'])
+
+    def test_photos_that_save_under_one_name_are_told_with_both_names(self):
+        def work(one):
+            name = 'card.png' if one.name in 'a.png c.png' else f'card-{one.name}'
+            return cg.save(one.img, name) or name
+        made = cg.each(PLAIN, work)
+        self.assertEqual([list(made), [one.name for one in made.left]], [['card-b.png', 'card.png', 'card-d.png'], ['a.png']])
+        fault, = [step for _, step in self.desk.steps if step.faults]
+        self.assertRegex(fault.told()['why'], 'card.png was saved for a.png, c.png')
+        self.assertRegex(self.handed_over(made)['note'], 'Left out: a.png: c.png was saved under the same name')
+
+    def test_a_file_of_an_earlier_step_goes_out_only_as_that(self):
+        first = cg.each(PLAIN, lambda one: cg.save(one.img, f'card-{one.name}') or f'card-{one.name}')
+        def again(one):
+            assert one.name != 'b.png', 'the sole is cut'
+            if one.name != 'c.png':
+                cg.save(one.img[:5], f'card-{one.name}')
+            return f'card-{one.name}'
+        made = cg.each(PLAIN, again)
+        self.assertEqual([list(made), [one.name for one in made.left]], [['card-a.png', 'card-d.png'], ['b.png', 'c.png']])
+        said = self.handed_over([*dict.fromkeys([*first, *made])])
+        self.assertEqual(sorted(said['files']), [f'card-{name}' for name in PLAIN])
+        self.assertRegex(said['note'], r'The last step stopped at these, and they are the ones before it: b\.png \(.*sole is cut.*; c\.png \(')
+        pictures = cg.each(PLAIN, lambda one: one.img)
+        cg.each(pictures, again)
+        self.assertRegex(self.handed_over(pictures)['note'], r'the ones before it: b\.png')
+
+    def test_photos_of_one_name_are_counted_by_their_place(self):
+        path = cg.photos(PLAIN)[0]._path
+        def work(one):
+            assert one.label != 'a.png (number 2 of that name)'
+            cg.save(one.img, f'{one.label}.png')
+            return f'{one.label}.png'
+        made = cg.each([sets.Photo('a.png', path) for _ in range(3)], work)
+        said = self.handed_over(made)
+        self.assertEqual([len(said['files']), 'Left out: a.png (number 2 of that name)' in said['note']], [2, True])
+
+    def test_three_of_one_kind_at_the_start_do_not_end_the_folder(self):
+        many, tried = {f'{n}.png': PLAIN['a.png'] for n in range(9)}, []
+        def work(one):
+            tried.append(one.name)
+            if one.name < '3':
+                raise ValueError('no handle here')
+            return one.img
+        self.assertEqual([one.name for one in cg.each(many, work)], [f'{n}.png' for n in range(3, 9)])
+        self.assertEqual([tried[:5], len(tried)], [['0.png', '1.png', '2.png', '8.png', '6.png'], 9])
 
 
 if __name__ == '__main__':

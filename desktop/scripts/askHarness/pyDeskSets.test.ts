@@ -80,6 +80,19 @@ say(made=[dict(name=one.name, size=one.size, **stands(one.img)) for one in look]
     expect(left).toEqual([['half a mug', expect.stringContaining('ends in the middle')]]);
   });
 
+  it('goes on where a program only counts what cg.each left out, and says so where it stops for another reason', async () => {
+    const some = `def work(one):
+    assert one.name != 'product-shoe', 'the sole is cut'
+    return one.img[:50]
+made = cg.each(seven, work)
+for one in made: one.doubt = f'a part of the thing in {one.name} seems to be left out of the mask, ' + 'and it was seen in a photo that is dark at this place ' * 20
+`, { finished, printed, why } = await desk.run(`${some}assert len(made) == len(seven), 'a picture is missing'\ncg.finish(made, 'Done. ' + 'word ' * 380)`);
+    expect([why, finished?.files.length]).toEqual([null, 6]);
+    expect(printed).toMatch(/counts 7, and there are 6: left out was .*product-shoe/u);
+    for (const name of ['photo-dog', 'product-backpack', 'product-bowl', 'product-lamp', 'product-mug', 'product-vase']) expect(finished?.note).toMatch(new RegExp(`Look at: .*${name}.*Left out: .*product-shoe: .*sole is cut`, 'u'));
+    for (const stop of ['assert len(made) == 9', 'assert made[0].size == (1, 1)', "{one.name: one for one in made}['product-shoe']"]) expect((await desk.run(`${some}${stop}`)).why).toMatch(/had left out .*product-shoe: what came back is without/u);
+  });
+
   it('stands a thing on its body and not on a loose thread', async () => {
     const { body, thread } = await facts<{ body: number; thread: number }>(`
 drawn = np.full((200, 200, 4), (214, 214, 214, 255), np.uint8); drawn[50:150, 40:160, :3] = (190, 40, 40); drawn[150:162, 99:101, :3] = (190, 40, 40)
@@ -192,7 +205,7 @@ cg.finish(look, 'One look.')`);
         left: { 'cut.jpg': 'it is damaged or not whole', 'empty.png': 'it is empty', 'notes.jpg': 'it is no picture that can be read here', 'page.psd': 'it is damaged, or no layered file', 'void.psd': 'it is empty' },
       });
       expect(finished?.files).toEqual(good);
-      expect(finished?.note).toMatch(/^One look\. Left out: .*cut\.jpg: it is damaged or not whole; empty\.png: it is empty; notes\.jpg: .*; page\.psd: .*; void\.psd: it is empty[.;]/u);
+      expect(finished?.note).toMatch(/^One look\. .*Left out: .*cut\.jpg: it is damaged or not whole; empty\.png: it is empty; notes\.jpg: .*; page\.psd: .*; void\.psd: it is empty[.;]/u);
       // None at all is a refusal, and one file by itself is named.
       expect((await desk.run("cg.same(['cut.jpg', 'void.psd'])")).why).toContain('cg.same: none of these can be read: cut.jpg: it is damaged or not whole; void.psd: it is empty.');
       for (const [name, said] of [['cut.jpg', 'is damaged or not whole'], ['empty.png', 'is empty'], ['page.psd', 'is damaged, or no layered file']] as const) expect((await desk.run(`cg.open('${name}')`)).why).toContain(`cg.open: '${name}' ${said}.`);

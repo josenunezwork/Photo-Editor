@@ -205,7 +205,7 @@ def main():
         os.environ.pop('LD_LIBRARY_PATH', None)
         import cg
         from cg import link
-        from stages import Marks, what_is_left
+        from stages import Marks, missing_said, read_cell, what_is_left
     except ImportError as gone:
         sys.exit(f'A part of the Python of Creative Gates is missing or damaged ({gone.name or "a library"}).')
 
@@ -238,11 +238,11 @@ def main():
         desk.is_open = True
         why, began = None, time.perf_counter()
         try:
-            exec(compile(code, name, 'exec'), room.__dict__)
+            exec(read_cell(code, name), room.__dict__)
         except (link.Ended, SystemExit):
             pass
         except BaseException as error:
-            why = told_error(error, name)
+            why = told_error(error, name) + missing_said(error)
         ms = (time.perf_counter() - began) * 1000
         printed.flush()
         with pipe.lock:
@@ -250,7 +250,7 @@ def main():
         if is_stage and why is None:
             left, jpeg = what_is_left(code, room.__dict__)
             pipe.tell({'is': 'left', **left}, *([jpeg] if jpeg else []))
-        pipe.tell({'is': 'done', 'cell': message['cell'], 'ok': why is None, 'ms': round(ms, 2), 'printed': printed.many, **({'why': why} if why else {}), 'steps': [step.told() for cell, step in desk.steps if cell == desk.cell], **desk.said})
+        pipe.tell({'is': 'done', 'cell': message['cell'], 'ok': why is None, 'ms': round(ms, 2), 'printed': printed.many, **({'why': why} if why else {}), 'steps': [said for cell, step in desk.steps if cell == desk.cell and (said := step.told())], **desk.said})
 
 
 if __name__ == '__main__':

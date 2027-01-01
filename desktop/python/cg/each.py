@@ -4,21 +4,24 @@ import signal
 import threading
 import time
 import traceback
+from collections import deque
 from contextlib import contextmanager
 
 import numpy as np
 from PIL import Image
 
-from . import link
+from . import link, selfcheck
 from .pictures import picture
 from .seeing import NothingFound
-from .sets import Named, Photo, Several, keep_account, laid_down, set_of
+from .sets import Named, Photo, Several, hidden, keep_account, laid_down, marks_now, once_each, set_of
 from .told import WrongCall, told
 
 ALIKE, ALIKE_BY_CHECK = 3, 8
-"""So many photos that all stop in the same line, with none finished: that is the program and not the photos. A check of the program, or a thing that is not found, tells of the photo first, so there it takes more of them."""
+"""So many photos that all stop in the same line, with none finished: that may be the program and not the photos. Folders are sorted by name, so photos of one kind stand together: the last one and one from the middle are tried before it ends.
+A check of the program, or a thing that is not found, tells of the photo first, so there it takes more of them."""
 OF_PROGRAM, OF_PHOTO = (NameError, ImportError, SyntaxError), (AssertionError, NothingFound)
 """Errors for which no photo is at fault, and those that tell of the photo."""
+NO_TIME = 'there was no time left for it'
 KEPT_BACK, SHARE = 0.15, 0.5
 """This much of the time of a cell stays for handing over what is finished. And so much of what is left one photo may take while others wait."""
 
@@ -50,21 +53,35 @@ def in_words(error):
 
 
 class Turns:
-    """What became of each photo so far. A photo that stops is named and left; a fault of the program itself ends at once, as if there were only one photo."""
+    """Whose turn it is, and what became of each photo so far. A photo that stops is named and left; a fault of the program itself ends at once, as if there were only one photo."""
 
-    def __init__(self):
+    def __init__(self, many):
         self.left, self._stops, self._is_any_finished = [], [], False
+        self.todo, self._to_try = deque(range(many)), None
+
+    def __iter__(self):
+        while self.todo:
+            yield self.todo.popleft()
 
     def finish(self):
         self._is_any_finished = True
 
-    def stop(self, name, error):
-        self.left.append(Named(name, in_words(error)))
+    def stop(self, name, error, path=''):
+        self.left.append(Named(name, in_words(error), path))
         self._stops.append(error)
         if self._is_any_finished:
             return
+        if isinstance(error, OF_PROGRAM):
+            self._raise()
         places = {(type(one), *_place_in(one)[:2]) for one in self._stops}
-        if isinstance(error, OF_PROGRAM) or len(places) == 1 and len(self._stops) >= (ALIKE_BY_CHECK if isinstance(error, OF_PHOTO) else ALIKE):
+        if len(places) > 1 or len(self._stops) < (ALIKE_BY_CHECK if isinstance(error, OF_PHOTO) else ALIKE):
+            return
+        if self._to_try is None:
+            others = list(dict.fromkeys([self.todo[-1], self.todo[len(self.todo) // 2]])) if self.todo else []
+            self.todo, self._to_try = deque([*others, *(n for n in self.todo if n not in others)]), len(others)
+        else:
+            self._to_try -= 1
+        if self._to_try <= 0:
             self._raise()
 
     def end(self):
@@ -113,7 +130,7 @@ def _ended_after(seconds):
 
 
 _saved = {}
-"""What the work on each photo saved so far, by the name of the photo: of one that stops at a later step all of it stays here."""
+"""What the work on each photo saved so far, by the label of the photo: of one that stops at a later step all of it stays here."""
 
 
 def _files():
@@ -133,26 +150,34 @@ def _saved_since(before):
     return {path for path, mark in _files().items() if before.get(path) != mark}
 
 
-def _hold_back(paths):
-    """What a stopped photo had saved is not finished, and a name that begins with a point goes to nobody."""
+def _hold_back(paths, label, of_before=()):
+    """What a stopped photo had saved is not finished, and a name that begins with a point goes to nobody. What a step `of_before` had finished comes back where the program still hands it over."""
     for path in paths:
         if os.path.isfile(path):
-            os.replace(path, os.path.join(os.path.dirname(path), f'.unfinished-{os.path.basename(path)}'))
+            os.replace(path, aside := os.path.join(os.path.dirname(path), f'.unfinished-{os.path.basename(path)}'))
+            hidden[path] = label, aside if path in of_before else None
 
 
-def _results(one, made):
-    """What the work gave, as it is handed over: pictures under the name of their photo, and files by their own."""
+def _written_over(since, gave):
+    """{the photo whose result was written over: the file}. For the Mac two names that differ only in capitals are one file."""
+    return {gave[path.casefold()]: path for path in sorted(since) if path.casefold() in gave}
+
+
+def _results(one, made, since):
+    """What the work gave, as it is handed over: pictures under the name of their photo, and files by their own, if this photo wrote them in this step."""
     some = list(made) if isinstance(made, (list, tuple)) else [made]
     out, stem, ending = [], *os.path.splitext(one.name)
     for n, result in enumerate(some, 1):
         name = one.name if len(some) == 1 else f'{stem}-{n}{ending}'
         seen = getattr(result, 'img', result)
         if isinstance(result, str) and os.path.basename(result) == result and os.path.isfile(result):
+            if result.casefold() not in {path.casefold() for path in since}:
+                raise WrongCall(f'the work gave {result!r}, and that file was there before: nothing was saved for this photo in this step')
             out.append(result)
         elif isinstance(result, Photo) and result.name == name:
             out.append(result)
         elif isinstance(seen, (np.ndarray, Image.Image)):
-            out.append(Photo(name, laid_down(picture(seen, 'what the work gives'))))
+            out.append(Photo(name, laid_down(picture(seen, 'what the work gives')), nth=one._nth))
         else:
             raise WrongCall(f'the work must give the finished picture of its photo, or the name of a file that it saved, or a list of them, not {result!r}. End it with: return picture.')
     if not out:
@@ -166,42 +191,77 @@ def each(photos, work):
 
     photos: as for cg.photos or cg.same; a list of names will do. work: a function of one photo (a lambda, or the name of a def), with its .name and its .img, that gives the finished picture, or the
     name of a file that it saved, or a list of them. .left has those that stopped, with .name and .why, and the note of cg.finish names them by itself.
-    What a stopped photo had saved already goes to nobody. Where the same line stops at the first three, it is a fault of the program and ends at once."""
+    Each photo saves under a name of its own, as f"card-{one.name}". What a stopped photo had saved already goes to nobody. Where the same line stops at the first three, at the last and at one from the middle,
+    it is a fault of the program and ends. What is to be looked at in a photo stays said in .doubt."""
     if not callable(work):
         raise WrongCall(f'work must be a function of one photo, as def work(one): return one.cut, not {work!r}.')
-    some, turns, made, desk = set_of(photos), Turns(), Several(), link.desk
-    for n, one in enumerate(some):
-        left = _seconds_left()
+    some, desk = set_of(photos), link.desk
+    turns, done, gave, clashes = Turns(len(some)), {}, {}, {}
+    for n in turns:
+        one, left = some[n], _seconds_left()
         if left is not None and left <= 0:
-            turns.left += [Named(late.name, 'there was no time left for it') for late in some[n:]]
+            turns.left += [Named(some[late].label, NO_TIME, some[late]._path) for late in sorted([n, *turns.todo])]
             break
         files, steps, was = _files(), len(desk.steps) if desk else 0, dict(vars(one))
+        selfcheck.heard.clear()
         try:
-            with _ended_after(left if left is None or n == len(some) - 1 else left * SHARE):
-                results = _results(one, work(one))
+            with _ended_after(left if left is None or not turns.todo else left * SHARE):
+                given = work(one)
+            since = _saved_since(files)
+            results = _results(one, given, since)
         except link.Ended:
             if desk.said.pop('finished', None) is not None:
                 raise WrongCall('cg.finish stands behind cg.each and not in its work, or only the first photo would be handed over.') from None
             raise
         except (Exception, OutOfTime, SystemExit) as error:
             vars(one).update(was)
-            held = sorted(_saved_since(files) | _saved.pop(one.name, set()))
-            _hold_back(held)
+            since, before = _saved_since(files), _saved.pop(one.label, set())
+            over = _written_over(since, gave)
+            _hold_back(sorted(since), one.label)
+            _hold_back(sorted(before - since), one.label, before)
+            held = sorted(since | before)
             if desk:
                 del desk.steps[steps:]
-            turns.stop(one.name, error)
+            turns.stop(one.label, error, one._path)
             line = _place_in(error)[1]
-            print(f'cg.each: {one.name} is left out{f", line {line}" if line else ""}: {type(error).__name__}: {" ".join(str(error).split())[:300] or turns.left[-1].why}{f". Not handed over, for it wrote them last: {', '.join(held)}." if held else ""}')
+            print(f'cg.each: {one.label} is left out{f", line {line}" if line else ""}: {type(error).__name__}: {" ".join(str(error).split())[:300] or turns.left[-1].why}{f". Not handed over, for it wrote them last: {', '.join(held)}." if held else ""}')
         else:
             turns.finish()
-            made += results
-            _saved[one.name] = _saved.get(one.name, set()) | _saved_since(files)
+            over = _written_over(since, gave)
+            done[n] = results, once_each(one.doubt, marks_now().get(one.label), *(why for tool, why in selfcheck.heard if tool == 'cutout'))
+            gave.update({result.casefold(): n for result in results if isinstance(result, str)})
+            _saved[one.label] = _saved.get(one.label, set()) | since
+        for lost, path in over.items():
+            if done.pop(lost, None):
+                turns.left.append(Named(some[lost].label, f'{one.label} was saved under the same name, {path}, and took its place', some[lost]._path))
+                _hold_back(sorted(_saved.pop(some[lost].label, set()) - since), some[lost].label)
+                clashes.setdefault(path, [some[lost].label]).append(one.label)
     turns.end()
+    made, looks, of, names = Several(), {}, {}, []
+    for n in sorted(done):
+        results, doubt = done[n]
+        names.append(some[n].label)
+        for result in results:
+            if isinstance(result, Photo):
+                result.doubt = once_each(result.doubt, doubt)
+                of[result.label] = some[n].label
+            else:
+                of[result] = some[n].label
+            made.append(result)
+        if doubt:
+            looks[some[n].label] = doubt
     for one in made:
         if isinstance(one, Photo) and len(one._among) == 1:
             one._among = [other for other in made if isinstance(other, Photo)]
-    if turns.left and turns.left[-1].why == 'there was no time left for it':
-        print(f'cg.each: no time was left for {", ".join(one.name for one in turns.left if one.why == turns.left[-1].why)}. Make two stages of the folder, or do less for each photo.')
-    made.left = [*getattr(photos, 'left', ()), *some.left, *turns.left]
-    keep_account('each', made, [])
+    late = [one.name for one in turns.left if one.why == NO_TIME]
+    if late:
+        print(f'cg.each: no time was left for {", ".join(late)}. Make two stages of the folder, or do less for each photo.')
+    place = {one.label: n for n, one in enumerate(some)}
+    made.left = [*getattr(photos, 'left', ()), *some.left, *sorted(turns.left, key=lambda one: place[one.name])]
+    faults = [f'{path} was saved for {", ".join(dict.fromkeys(names))}, one after the other, so only the last is there. Put the name of the photo into the name of its file, as f"card-{{one.name}}"' for path, names in clashes.items()]
+    for one in faults:
+        print(f'cg.each: {one}.')
+    account = Several(names)
+    account.left = made.left
+    keep_account('each', account, [f'look at {name}: {why}' for name, why in looks.items()], faults=faults, marks=looks, of=of)
     return made

@@ -7,6 +7,7 @@ import re
 import zlib
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from copy import copy
 from dataclasses import dataclass
 
 import numpy as np
@@ -21,13 +22,17 @@ from .rounds import asked_in_rounds
 from .seeing import NothingFound, cutout
 from .told import WrongCall, told
 
+MOST_LETTERS = 700
+"""Of a sentence for the report, a little less than the app lets through (faultsOf in kernelProcess.ts)."""
 MOST_AT_ONCE, MOST_PHOTOS, MOST_OPEN, MADE_IN = 4, 1000, 400_000_000, '.set'
 """Photos that go up in one call; of a set; bytes of opened pictures that are held; and the folder for what is made."""
 CLOSED = ('.avif', '.gif', '.bmp', '.jp2', '.jxl', '.dng', '.cr2', '.cr3', '.nef', '.arw', '.raf', '.orf', '.rw2')
 """Pictures that a person may give and that are not opened here."""
 MOST_NAMED = 12
-"""So many are named in one sentence for the person."""
+"""So many are named in one printed sentence. The note of cg.finish names all."""
 
+hidden = {}
+"""{file: (the photo it is of, where it lies now or None)} of what cg.each keeps from the person, for a later step stopped at that photo."""
 _open = OrderedDict()
 _covers, _lost, _unread = {}, {}, {}
 """Where the thing lies in a picture that was made here, by its file: so who hands it on as an array need not have it cut out again. What seems to be left out of a cut-out. And why a given file cannot be read."""
@@ -72,8 +77,9 @@ def _of_row(name):
 class Photo:
     """One photo of a set. Its picture is opened when it is asked for; what is known of its thing is found for the whole set at once, at the first question."""
 
-    def __init__(self, name, path, doubt=''):
-        self.name, self.doubt, self._among = name, doubt, [self]
+    def __init__(self, name, path, doubt='', nth=None):
+        """`nth`: of photos that are called alike, which of them it is."""
+        self.name, self.doubt, self._nth, self._among = name, doubt, nth, [self]
         self._lies(path)
 
     def _lies(self, path):
@@ -81,6 +87,11 @@ class Photo:
 
     def __repr__(self):
         return f'<photo {self.name}>'
+
+    @property
+    def label(self):
+        """Its name, by which no other photo of its set goes."""
+        return self.name if self._nth is None else f'{self.name} (number {self._nth} of that name)'
 
     def __array__(self, dtype=None, copy=None):
         return np.array(self.img, dtype) if copy or dtype else self.img
@@ -93,6 +104,11 @@ class Photo:
     def img(self, new):
         self._among = [self]
         self._lies(laid_down(new))
+        if self.img[..., 3].min() < 255:
+            # Somebody cut it out anew, or says that the cut-out is right.
+            self.doubt = ''
+            selfcheck.heard.clear()
+            keep_marks({self.label: ''})
 
     @property
     def size(self):
@@ -136,6 +152,7 @@ class Photo:
             made.ok, made.sure, made.why = False, False, ' '.join(filter(None, [f'{doubt.rstrip(".")}.', made.why]))
             print(f'{self.name}: look at its cut-out: {doubt.rstrip(".")}.')
             selfcheck.tell('cutout', [selfcheck.Doubt('parts', doubt, self.box, {}, False)], self.img, made)
+            keep_marks({self.label: once_each(self.doubt, doubt)})
         return made
 
 
@@ -143,6 +160,8 @@ class Photo:
 class Named:
     name: str
     why: str
+    path: str = ''
+    """Where the picture lies that it was before the step that left it out."""
 
 
 class Several(list):
@@ -159,10 +178,13 @@ def listed(some):
 
 class Account:
     """What one call made, what it left out, what is to be looked at in the rest or is surely wrong there, and what the person hears of it. It lies among the steps
-    of the desk (selfcheck.py), so that it is forgotten together with its cell. A program that is written in one go sees no line that is printed here."""
+    of the desk (selfcheck.py), so that it is forgotten together with its cell. A program that is written in one go sees no line that is printed here.
+    `marks`: {name: why} of what is to be looked at; `of`: {file: the photo it was made of}."""
 
-    def __init__(self, tool, made, looks, says=(), faults=()):
-        self.tool, self.line, self.made, self.left, self.looks, self.says, self.faults = tool, selfcheck._line(), [one if isinstance(one, str) else one.name for one in made], list(made.left), looks, says, faults
+    def __init__(self, tool, made, looks, says=(), faults=(), marks=None, of=None):
+        self.tool, self.line, self.made, self.left, self.looks, self.says, self.faults = tool, selfcheck._line(), [_called(one) for one in made], list(getattr(made, 'left', ())), looks, says, faults
+        begins = [(name, f'look at {name}: ') for name in self.made] if marks is None else []
+        self.marks, self.of = {name: look[len(begin):] for look in looks for name, begin in begins if look.startswith(begin)} if marks is None else marks, of or {}
 
     def went(self, results):
         # What was left out is in the note of cg.finish.
@@ -171,12 +193,48 @@ class Account:
     def told(self):
         # Without a sentence the desk takes it for no fault.
         said = [one.rstrip('.') for one in (*self.faults, *self.looks)]
-        return {'tool': self.tool, 'line': self.line, 'check': 'look', 'why': f'{listed(said)}.', 'at': None, 'numbers': {}, 'certain': bool(self.faults)} if said else {}
+        # The app cuts a long sentence, and no name may be behind the cut.
+        first = f'Look at {", ".join(self.marks)}. ' if len(self.marks) > 1 and len(listed(said)) > MOST_LETTERS else ''
+        return {'tool': self.tool, 'line': self.line, 'check': 'look', 'why': f'{first}{listed(said)}.', 'at': None, 'numbers': {}, 'certain': bool(self.faults)} if said else {}
 
 
-def keep_account(tool, made, looks, says=(), faults=()):
+def once_each(*whys):
+    """Several reasons as one, each of them once."""
+    said = []
+    for why in whys:
+        if why and not any(why.rstrip('.') in one for one in said):
+            said.append(why.rstrip('.'))
+    return '; '.join(said)
+
+
+def _called(one):
+    return one if isinstance(one, str) else getattr(one, 'label', None) or one.name
+
+
+def keep_account(tool, made, looks, says=(), faults=(), marks=None, of=None):
     if link.desk is not None:
-        link.desk.steps.append((link.desk.cell, Account(tool, made, looks, says, faults)))
+        link.desk.steps.append((link.desk.cell, Account(tool, made, looks, says, faults, marks, of)))
+
+
+def keep_marks(marks):
+    """What is to be looked at in photos of which nothing new was made; an empty reason takes the mark away."""
+    keep_account('cutout', [], [], marks=marks)
+
+
+def marks_now():
+    """{name: why} of all photos that somebody has to look at. Who makes a photo anew says anew what is to be looked at in it."""
+    marks = {}
+    for _, step in link.desk.steps if link.desk else ():
+        if isinstance(step, Account):
+            for name in (*step.made, *(one.name for one in step.left)):
+                marks.pop(name, None)
+            marks.update(step.marks)
+    return {name: why for name, why in marks.items() if why}
+
+
+def files_of():
+    """{file: the photo it was made of}, of all steps so far."""
+    return {file: name for _, step in link.desk.steps if isinstance(step, Account) for file, name in step.of.items()}
 
 
 def standing():
@@ -187,15 +245,15 @@ def standing():
     return list(dict.fromkeys(last.values()))
 
 
-def left_out(names):
-    """{name: why} of all that no call has made so far, without those `names`, which are handed over. Of several calls the last word on a name counts."""
+def left_now():
+    """{name: what left it out} of all that no call has made so far. Of several calls the last word on a name counts."""
     left = {}
     for _, step in link.desk.steps:
         if isinstance(step, Account):
             for name in step.made:
                 left.pop(name, None)
-            left.update({one.name: one.why for one in step.left})
-    return {name: why for name, why in left.items() if name not in names}
+            left.update({one.name: one for one in step.left})
+    return left
 
 
 def stem_of(name):
@@ -266,7 +324,7 @@ def look_at(photos):
 def standing_free(photo):
     """The thing of a photo without its ground, for a place on a card where a thing stands free, and what is to be looked at in it. What is cut out already stays."""
     if photo.img[..., 3].min() < 255:
-        return seen_of(photo), ''
+        return seen_of(photo), photo.doubt.rstrip('.')
     if photo._cover is None:
         look_at([photo])
     if photo._row and photo._row['why']:
@@ -298,7 +356,7 @@ def photo_of(one, name=None, n=1):
         return Photo(name or one, path_of(one))
     # A variant lies in a file, too, and need not be opened for its name.
     if hasattr(one, '_path'):
-        return Photo(name or one.name, one._path)
+        return Photo(name or one.name, one._path, getattr(one, 'doubt', ''))
     img = in_it(one)
     if img is None:
         raise WrongCall(f'a set is made of photos, names or pictures, and this is a {type(one).__name__}.')
@@ -327,6 +385,12 @@ def set_of(some):
     left = [Named(made[n].name, f'it {why}') for n, why in closed.items()]
     if len(left) == len(made):
         raise WrongCall(f'none of these can be read: {listed([f"{one.name}: {one.why}" for one in left])}.')
+    names = [one.name for one in made]
+    for n, one in enumerate(made):
+        if names.count(one.name) > 1 and one._nth is None:
+            # The same photo given twice is two in the list.
+            made[n] = copy(one)
+            made[n]._nth = names[:n + 1].count(one.name)
     at, made = [n for n in range(len(made)) if n not in closed], Several(one for n, one in enumerate(made) if n not in closed)
     made.at, made.left = at, left
     if left:
