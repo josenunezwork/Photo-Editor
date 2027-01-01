@@ -36,6 +36,7 @@ export default {
         secondary: 'var(--text-secondary)',
         muted: 'var(--text-muted)',
         'on-canvas': 'var(--text-on-canvas)',
+        'on-canvas-strong': 'var(--text-on-canvas-strong)',
         'ruler-ink': 'var(--ruler-ink)',
         accent: 'var(--accent)',
         'accent-hover': 'var(--accent-hover)',

@@ -5,7 +5,7 @@ import { layerStylePresetPreviewFrame } from './stylePresetPreviewFrame';
 import { useStylePresetPreview } from './useStylePresetPreview';
 
 /** A true middle grey in both dark and light themes, so dark shadows and bright outlines/glows both read clearly. */
-const WELL = 'bg-[color-mix(in_srgb,var(--bg-canvas)_44%,var(--reference-ground))] group-hover/preset:bg-[color-mix(in_srgb,var(--bg-canvas)_36%,var(--reference-ground))]';
+const WELL = 'bg-[color-mix(in_srgb,var(--brush-ground-dark)_44%,var(--reference-ground))] group-hover/preset:bg-[color-mix(in_srgb,var(--brush-ground-dark)_36%,var(--reference-ground))]';
 
 /** Every style preset as a letter wearing it. Resting on one shows it on the photo; a saved preset also carries its delete button. */
 export function LayerStylePresetTiles({ builtIn, custom, onApply, onDelete }: {

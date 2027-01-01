@@ -154,7 +154,7 @@ import type { PreparedContextReopen } from './hooks/contextRestoreSource';
 import { PhotoDisplayRefusal } from './hooks/fileOpenRefusal';
 import { pruneSavedRevertFiles, REVERT_COPY } from './hooks/savedRevertSource';
 import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
-import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
+import { APPEARANCE_RESOLVED_EVENT } from '@/lib/platform/appearance';
 import {
   isTiledRecoverySession,
   recoveryCheckpointIdsForDeparture,
@@ -486,7 +486,7 @@ import { CircleItReviewMount, LocalSegmentationFirstUse, SamSelectionFirstUse, t
 import { canvasActionApplied, canvasActionAppliedAtRevision, canvasActionNoOp } from './canvasActionOutcomes';
 import { compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
 export { compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
-import { useCanvasBackdropTheme } from './useCanvasBackdropTheme';
+import { setCanvasGround, useCanvasBackdropTheme } from './useCanvasBackdropTheme';
 import { useEscapeCancelsPlacement } from './useEscapeCancelsPlacement';
 export { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound, placeDocumentCompositeCopyIsCurrent, retainPlacedDocumentCompositeResource } from './placeDocumentCompositeCopy';
 import { PROJECT_FILE_EXTENSION } from '@/lib/project/projectFileKinds';
@@ -2485,7 +2485,7 @@ export function CanvasView() {
       let resumedNotice: string | null = null;
       compositor.scheduleProgramWarmup(() => dirtyRef.current || renderHaltedRef.current || sourceDocumentEditIsActive() || hasPendingRasterCommit());
       setRenderPrecision(compositor.caps.colorBufferFloat ? 'float16' : 'uint8');
-      compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme));
+      setCanvasGround(compositor, useEditorStore.getState().appearance.theme);
       const restoringContext = contextRestorePendingRef.current;
       let exactContextRestore = false, restoreWaits = false;
 
@@ -2708,7 +2708,7 @@ export function CanvasView() {
           // context lost again is retried by its next restore.
           if (settleContextRestore(contextRestoreRefs, outcome.kind === 'reopened', compositor.isContextLost())) {
             pendingCompositor = null; setEngineError(null);
-            compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme)); publishBridge(); dirtyRef.current = true;
+            setCanvasGround(compositor, useEditorStore.getState().appearance.theme); publishBridge(); dirtyRef.current = true;
             transientGpuTrimControllerRef.current?.sync();
             if (outcome.kind === 'reopened' && outcome.resumedAtCheckpoint) contextRestoreNoticeRef.current?.(engineResumedAtCheckpointNotice(outcome.undoCleared));
             if (outcome.kind === 'reopened' && dropStepsWithoutCopies()) contextRestoreNoticeRef.current?.(engineStepsLostNotice(outcome.resumedAtCheckpoint));

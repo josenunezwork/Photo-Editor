@@ -98,6 +98,11 @@ export function deskSendsShort(given: DeskGiven): string {
   const of = (isPicture: boolean): string[] => ITEMS.flatMap((item) => (Boolean(item.isPicture) === isPicture ? item.says(given)?.short || [] : []));
   return `Claude gets ${listed([...of(false), `small pictures ${listed(of(true))}`], ',')}.`;
 }
+/** The same in the fewest words, for a person who opens nothing: what is theirs, and who gets it. */
+export function deskSendsLine(given: DeskGiven): string {
+  const { layers = [], lists = [], photos } = given, isOne = photos.length === 1;
+  return `Sends ${listed(['your words', isOne ? 'this photo’s name and pictures of it' : `the names and pictures of ${String(photos.length)} photos`, ...(layers.length ? ['the names and words of its layers'] : []), ...(lists.length ? [lists.length === 1 ? 'your list' : 'your lists'] : [])], layers.length || lists.length ? ',' : '')} to Claude.`;
+}
 /** The same list, a line for each. */
 export const deskSendsFull = (given: DeskGiven): string => ['Claude gets:', ...ITEMS.flatMap((item) => item.says(given)?.full ?? []), `${ofPhotos(given, 'The photo itself stays', 'The photos themselves stay')} on this Mac.`].join('\n');
 

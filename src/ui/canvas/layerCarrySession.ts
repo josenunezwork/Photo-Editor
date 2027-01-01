@@ -74,7 +74,6 @@ function drawCarry() {
       frame.hidden = !takes;
       if (!takes) return;
       placeElement(frame, target.frame);
-      // The photo area is dark in both themes, the tabs are not: each takes the ink that shows on it.
       frame.className = `absolute left-0 top-0 overflow-hidden ${target.view ? 'shadow-[inset_0_0_0_2px_var(--text-on-canvas)]' : 'rounded-t-inner shadow-[inset_0_0_0_2px_var(--accent)]'}`;
       place.hidden = target.view === null || layer === null;
       if (target.view && layer) placeElement(place, {

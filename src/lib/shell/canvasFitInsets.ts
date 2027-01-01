@@ -1,6 +1,6 @@
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
 
-export interface CanvasFitInsets { top: number; bottom: number; left?: number }
+export interface CanvasFitInsets { top: number; bottom: number; left?: number; /** These are the margins themselves, also where they are smaller than Fit's own. */ isExact?: boolean }
 export type InsetCanvasSize = CanvasSize & {
   fitInsets?: CanvasFitInsets;
   /** A short-lived overlay contributes to an explicit Fit without moving an existing fitted view. */
@@ -15,6 +15,11 @@ const CANVAS_DRAFT_MAX_WIDTH = 640;
 const CANVAS_DRAFT_MIN_ROW_WIDTH = 520;
 /** The Kept pill alone is short: a gap this wide holds it. */
 export const KEPT_PILL_ROW_WIDTH = 240;
+/**
+ * Ask's stage for one photo: its card and the line under it are this high, and the photo has this much over it. With the
+ * seat's edge and gap the two margins come to what Fit keeps anyway, so the photo is as large with Ask as without.
+ */
+export const ASK_STAGE = { top: 16, height: 76, width: 880 } as const;
 
 /**
  * The engine's result bar over a photo: its distance from the canvas edge and from the photo, the one line that hangs
@@ -66,6 +71,14 @@ export interface CanvasDraftSeat { bottom: number; centerX: number; width: numbe
  * view bar, the bell, Jobs) is wide enough; otherwise it is centred and lifted just above them. `leftInset` is the
  * vertical ruler, which the bar clears.
  */
+/** The stage's seat: centred under the photo, as wide as what stands in the corners of the bottom row allows. Null where that leaves too little. */
+export function askStageSeat(canvas: CanvasSeatRect, leftInset: number, seats: readonly CanvasSeatRect[]): CanvasDraftSeat | null {
+  const middle = (canvas.left + leftInset + canvas.right) / 2, bottom = canvas.bottom - CANVAS_DRAFT_EDGE, top = bottom - ASK_STAGE.height;
+  const inRow = seats.filter(seat => seat.bottom > seat.top && seat.top < bottom && seat.bottom > top && seat.right > canvas.left && seat.left < canvas.right);
+  const half = Math.min(ASK_STAGE.width / 2, canvas.right - CANVAS_DRAFT_EDGE - middle, ...inRow.map(seat => Math.max(seat.left - middle, middle - seat.right) - CANVAS_SEAT_GAP));
+  return half * 2 < CANVAS_DRAFT_MIN_ROW_WIDTH ? null : { bottom: CANVAS_DRAFT_EDGE, centerX: middle - canvas.left, width: half * 2 };
+}
+
 export function canvasDraftSeat(canvas: CanvasSeatRect, leftInset: number, height: number, seats: readonly CanvasSeatRect[], leastRow = CANVAS_DRAFT_MIN_ROW_WIDTH): CanvasDraftSeat {
   const lo = canvas.left + leftInset + CANVAS_DRAFT_EDGE;
   const hi = Math.max(lo, canvas.right - CANVAS_DRAFT_EDGE);
@@ -106,11 +119,13 @@ export function seatsTouch(a: CanvasSeatRect, b: CanvasSeatRect): boolean {
 export function sameCanvasInsets(left: CanvasFitInsets | undefined, right: CanvasFitInsets | undefined): boolean {
   return (left?.top ?? 0) === (right?.top ?? 0)
     && (left?.bottom ?? 0) === (right?.bottom ?? 0)
-    && (left?.left ?? 0) === (right?.left ?? 0);
+    && (left?.left ?? 0) === (right?.left ?? 0)
+    && (left?.isExact ?? false) === (right?.isExact ?? false);
 }
 
 /** Keep the normal fit margin unless measured controls need more space on that edge. */
 export function canvasFitMargins(size: InsetCanvasSize, margin: number): CanvasFitInsets {
+  if (size.fitInsets?.isExact) return { top: size.fitInsets.top, bottom: size.fitInsets.bottom };
   return { top: Math.max(margin, size.fitInsets?.top ?? 0), bottom: Math.max(margin, size.fitInsets?.bottom ?? 0) };
 }
 

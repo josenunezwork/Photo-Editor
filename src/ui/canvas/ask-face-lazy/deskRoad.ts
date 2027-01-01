@@ -2,9 +2,9 @@
  * The road on which a wish is done at the Python desk: it starts a job, reads its rows and tells the card what they say.
  * The job runs outside this window. A window that closes leaves it alone, and the next one that opens goes on with it.
  */
-import { deskSendsFull, deskSendsShort, shownName, type DeskGiven } from '@/lib/automation/askDesk/deskSends';
+import { deskSendsFull, deskSendsLine, deskSendsShort, shownName, type DeskGiven } from '@/lib/automation/askDesk/deskSends';
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
-import type { AskBegun, AskCannot, AskFaceDoubt, AskFaceEvent, AskRoad, AskRoadRun, AskSends } from '@/lib/automation/askFace/askFace';
+import type { AskBegun, AskCannot, AskFaceDoubt, AskFaceEvent, AskLook, AskRoad, AskRoadRun, AskSends } from '@/lib/automation/askFace/askFace';
 import type { AskLivePicture } from '@/lib/automation/askLive/askLiveEvents';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { isByKey } from '@/lib/automation/askWay/askByKey';
@@ -36,9 +36,13 @@ export class NoLongerThere extends Error {}
 /** A result that waits for Keep. Nothing of it is in the photo or its History before that. */
 export interface DeskLaid {
   readonly lines: readonly string[];
+  /** Those of `lines` that a person has to know before Keep. */
+  readonly short?: readonly string[];
   /** As in the event `did`: null is what lies on the photo, a name is a file. Empty: there is nothing to keep. */
   readonly keeps: readonly (string | null)[];
   show(shows: boolean): void;
+  /** As `look` of the run. */
+  look?(edge: number): AskLook | null;
   /** Null: kept, the photo by one step of Undo. In words: why not. */
   keep(leaveOut: readonly string[]): Promise<string | null>;
   drop(): void;
@@ -64,10 +68,10 @@ const COPY = {
   asks: (by: string, words: string) => (by === 'desk' ? `Ask wants to know: ${words}` : `${by === 'program' ? 'The program asks' : by === 'writer' ? 'Claude asks' : 'The work asks'}: “${words}”`), offers: (choices: string, others: number) => `It offers: ${choices}${others > 0 ? ` and ${String(others)} more` : ''}.`, noAnswerYet: 'This version cannot send an answer yet, so the work waits. Stop ends it, and what is made so far is kept.',
   notHandedOn: 'The result from before could not be handed over, so nothing was sent. Press Try Again and say all of it once more.', about: (names: string, went: number, of: number) => `What these words led to is in ${names}${went < of ? `, ${String(went)} of its ${String(of)} files` : ''}. What follows is about it:`, someWent: (went: number, of: number) => `Claude gets ${String(went)} of the ${String(of)} results from before.`,
   sameNames: (one: string, other: string) => `“${one}” and “${other}” are one name to this Mac, so one would take the place of the other. Rename one of them.`,
-  note: (words: string) => `Claude’s note: “${unended(words)}”`, noteIsLong: 'Done. What Claude says about it stands under More.', nothingMade: 'Nothing was made.', reason: (words: string) => `The reason given: “${unended(words)}”`,
+  note: (words: string) => `Claude’s note: “${unended(words)}”`, noteIsLong: 'Done. What Claude says about it stands under Details.', noteIsThere: 'What Claude says about it stands under Details.', /** What it says of its work, as a sentence. Details name who said it. */ says: (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}${/[.!?…]$/u.test(words) ? '' : '.'}`, whichOne: 'Several things in the photo? Say which one you mean, and where it is.', nothingMade: 'Nothing was made.', reason: (words: string) => `The reason given: “${unended(words)}”`,
   madeBy: ({ engine, model, tools }: { readonly engine: string; readonly model: string; readonly tools: string }) => `Made on this Mac${engine}${model}${tools}.`, engine: { python: ' with Python', kit: ' with Ask’s older tools' } as Readonly<Record<string, string>>, model: (name: string) => `, by a program that ${name} wrote`, anotherModel: 'another model', tools: (names: string) => `, with ${names}`, otherTools: (count: number) => countNoun(count, 'other tool'), mayHaveCost: 'A question that was under way may still have cost something on your API key.', byPlan: (count: number) => `${countNoun(count, 'answer')} from your Claude plan.`,
   tool: { cut: 'the cut-out', cutout: 'the cut-out', find: 'the finder', clear: 'the fill', recolor: 'recolor', match: 'color match', relight: 'relight', shadow: 'shadow', text: 'text', write: 'text', lines: 'text', arc: 'text', doc: 'layers', print: 'print', shading: 'shading', sticker: 'sticker' } as Readonly<Record<string, string>>,
-  found: { code: 'Measured', look: 'Seen in a look, which may be wrong', nobody: 'Not checked', writer: 'Claude says' } as Readonly<Record<string, string>>, foundBy: 'Told by the work', unsure: 'It may not show in the result.', unasked: 'Nobody asked for this change.', at: (where: string, name: string) => `${where}${name === '' ? '' : ` of ${name}`}.`,
+  found: { code: 'Measured.', look: 'Seen in a look, which may be wrong.', nobody: 'Not checked.', writer: 'Claude says so.' } as Readonly<Record<string, string>>, foundBy: 'Told by the work.', unsure: 'It may not show in the result.', unasked: 'Nobody asked for this change.', at: (where: string, name: string) => `${where}${name === '' ? '' : ` of ${name}`}.`,
 } as const;
 
 /** Words of a program or its writer, or near them: one line of plain text, no quotation mark that would end ours, and a sign where it is cut, which is between two words where there are some. */
@@ -84,6 +88,8 @@ function firstSentence(note: string): string | null {
   const [first] = sentences.segment(note), said = first?.segment.trim() ?? '';
   return said !== '' && said.split(' ').length <= MOST_WORDS ? said : null;
 }
+/** Talk of a check. Only the app says what was checked, so such a sentence stands with its author, under Details. */
+const SAYS_CHECKED = /\b(?:check(?:s|ed|ing)?|verif\w+|measur\w+|confirm\w*|test(?:s|ed|ing)?|inspect\w*|validat\w+|review\w*|examin\w+|prove[ns]?|proved|compared|made sure|looked (?:at|over|through|closely)|(?:was|were|is|are) found|found no)\b/iu;
 const listed = (all: readonly string[]): string => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)!}`);
 /** The value of a name that came with a row, never what every object has. */
 const wordFor = (words: Readonly<Record<string, string>>, name: string): string | undefined => (Object.hasOwn(words, name) ? words[name] : undefined);
@@ -106,7 +112,9 @@ function doubtFor({ by, isUnasked, isUnsure, place, why }: DeskDoubtRow, file: D
   const width = file?.width ?? 0, height = file?.height ?? 0, name = file ? plain(shownName(file.name), 80) : '', isLit = place !== null && photo !== null && photo.width === width && photo.height === height;
   const where = place && !isLit && width > 0 && height > 0 ? COPY.at(THIRDS[thirdOf(place[1], place[3], height)][thirdOf(place[0], place[2], width)], isFiles ? '' : name) : '';
   return {
-    why: [`${wordFor(COPY.found, by) ?? COPY.foundBy}: “${unended(plain(why, WHOLE))}”.`, isUnsure ? COPY.unsure : '', isUnasked ? COPY.unasked : '', where].filter(Boolean).join(' '),
+    why: [COPY.says(plain(why, WHOLE)), where].filter(Boolean).join(' '),
+    // One sentence of doubt is enough: what a look found has it already.
+    from: [wordFor(COPY.found, by) ?? COPY.foundBy, isUnsure && by !== 'look' ? COPY.unsure : '', isUnasked ? COPY.unasked : ''].filter(Boolean).join(' '),
     ...(isLit ? { box: { left: place[0], top: place[1], width: place[2] - place[0], height: place[3] - place[1] } } : {}), ...(isFiles && name !== '' ? { name } : {}), ...(mendUsd > 0 ? { mendUsd } : {}),
   };
 }
@@ -161,8 +169,10 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, p
   const didOf = (row: DeskEndedRow, laid: DeskLaid | null): Extract<AskFaceEvent, { readonly kind: 'did' }> => {
     const { files } = row, note = plain(row.note, WHOLE), first = note === '' ? null : firstSentence(note);
     const closed = doubts.find(({ by }) => by === 'way'), ofStanding = doubts.filter((one, at) => one.by !== 'way' && (one.try === null || one.try === standing) && doubts.findIndex(({ by, why }) => by === one.by && why === one.why) === at);
+    const known = [...(beginning === '' ? [] : [beginning]), ...(isBroken ? [checked === standing ? COPY.trouble : COPY.unchecked] : []), ...(files.length === 0 ? [COPY.nothingMade] : limit !== '' ? [COPY.best(limit)] : closed ? [COPY.couldNotGoOn(plain(closed.why, SAID))] : [])];
     return {
-      kind: 'did', keeps: laid?.keeps ?? [], lines: [...(laid?.lines ?? []), ...(beginning === '' ? [] : [beginning]), ...(isBroken ? [checked === standing ? COPY.trouble : COPY.unchecked] : []), ...(files.length === 0 ? [COPY.nothingMade] : limit !== '' ? [COPY.best(limit)] : closed ? [COPY.couldNotGoOn(plain(closed.why, SAID))] : []), ...(note === '' ? [] : [first === null ? COPY.noteIsLong : `${COPY.note(first)}.`]), ...(way === 'plan' && answers > 0 ? [pays === 'plan' ? COPY.byPlan(answers) : cost()] : [])],
+      short: [...(note === '' ? [] : [first !== null && !SAYS_CHECKED.test(first) ? COPY.says(first) : known.length === 0 ? COPY.noteIsLong : COPY.noteIsThere]), ...known, ...(laid?.short ?? laid?.lines ?? [])], ...(way === 'plan' && pays !== 'plan' && answers > 0 ? { paid: cost() } : {}),
+      kind: 'did', keeps: laid?.keeps ?? [], lines: [...(laid?.lines ?? []), ...known, ...(note === '' ? [] : [first === null ? COPY.noteIsLong : `${COPY.note(first)}.`]), ...(way === 'plan' && answers > 0 ? [pays === 'plan' ? COPY.byPlan(answers) : cost()] : [])],
       more: [...(note === '' || note === first ? [] : [`${COPY.note(note)}.`]), ...(files.length === 0 ? [] : [madeByWords(row)])],
       doubts: ofStanding.map((one) => doubtFor(one, one.picture === null ? null : (tries.get(one.try ?? standing)?.files ?? files)[one.picture] ?? null, photo, isFiles, way === 'key' ? DESK_PRICE.aboutUsd : 0)),
       ...(isFiles ? { fresh: files.map(({ name }) => ({ name: plain(shownName(name), 120) })) } : {}),
@@ -206,7 +216,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, p
       case 'stopped': stopped(row); return;
       case 'ended': finished(row); return;
       // What a stage left is shown while it works. What a program put up for itself is mostly a close piece of it.
-      case 'view': if (row.of === 'stage' && !isQuiet && Math.max(row.width, row.height) <= MOST_EDGE) send({ kind: 'on the way', picture: picture(row.file) }); return;
+      case 'view': if (row.of === 'stage' && !isQuiet && Math.max(row.width, row.height) <= MOST_EDGE) send({ kind: 'on the way', picture: picture(row.file), isWhole: row.isWhole === true }); return;
       // A folder's photos have no place on this card.
       case 'photo': return;
     }
@@ -245,7 +255,7 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
     if (!result || words === null) { toCard(event); return; }
     const did = result.did();
     result.laid.show(true);
-    toCard({ ...did, lines: [words, COPY.lastAgain, ...did.lines].filter(Boolean), more: [...(event.kind === 'did' ? event.more ?? [] : event.kind === 'done' ? more : []), ...(did.more ?? [])] });
+    toCard({ ...did, lines: [words, COPY.lastAgain, ...did.lines].filter(Boolean), short: [words, COPY.lastAgain, ...(did.short ?? [])].filter(Boolean), more: [...(event.kind === 'did' ? event.more ?? [] : event.kind === 'done' ? more : []), ...(did.more ?? [])] });
     if (event.kind !== 'did') toCard({ kind: 'done', how: 'finished' });
   };
   let now: Job | null = null, said: readonly string[] = 'there' in work ? [] : [work.words];
@@ -271,7 +281,7 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
     let laid: DeskLaid | null = null, isGone = false;
     job.brought = row; job.rows.brings(row.at === 0);
     const did = (): ReturnType<Job['rows']['didOf']> => job.rows.didOf(row, laid);
-    laid = await handOver.lay(job.id, row.files, job.halt.signal, () => { if (laid && result?.laid === laid && now?.isOver) { const { keeps, lines } = did(); toCard({ kind: 'did anew', lines, keeps: keeps ?? [] }); } }).catch((error: unknown) => { isGone = error instanceof NoLongerThere; return null; });
+    laid = await handOver.lay(job.id, row.files, job.halt.signal, () => { if (laid && result?.laid === laid && now?.isOver) { const { keeps, lines, short } = did(); toCard({ kind: 'did anew', lines, ...(short ? { short } : {}), keeps: keeps ?? [] }); } }).catch((error: unknown) => { isGone = error instanceof NoLongerThere; return null; });
     if (job.isOver) { laid?.drop(); return; }
     if (!laid) { tellEnd(job, isGone ? null : row, () => { job.rows.lost(isGone); }); return; }
     const mine = laid;
@@ -371,6 +381,7 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
   } else if (!refuses(work.words)) void begin(null);
   return {
     get asks() { return now?.rows.asks ?? null; },
+    stillGoes: { to: 'Claude', hasPictures: true }, sendsAtNo: false,
     // Neither a price nor an offer is ever put to the person on this road.
     agree: () => undefined, goWithout: () => undefined,
     stop() { if (now) void stopJob(now); },
@@ -395,6 +406,7 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
       void bring(now = { ...one.job, halt: new AbortController(), isOver: false, isStopping: false }, one.row, work.handOver);
     },
     before(shows) { result?.laid.show(!shows); },
+    look: edge => result?.laid.look?.(edge) ?? null,
     async keep(leaveOut) {
       const one = result;
       if (!one) return COPY.nothingToKeep;
@@ -519,7 +531,7 @@ export function deskRoad(handOver: DeskHandOver | null): AskRoad {
       const { given, pictures } = found, way: AskWay = isByKey(writer) ? 'key' : 'plan', pays: Pays = way === 'key' ? way : writer.paidBy === 'plan' ? writer.paidBy : unlessPlan(writer.paidBy), who = COPY.who[pays === 'plan' ? pays : 'other'];
       seen = { given, handOver, isFiles: files !== null, way, pays };
       return {
-        pays: pays === 'key' ? ASK_WAY_COPY.keyFirst(DESK_PRICE) : pays === 'plan' ? ASK_WAY_COPY.planFirst : SIGN_IN_COPY.first[pays], pictures, needsPictures: true,
+        pays: pays === 'key' ? ASK_WAY_COPY.keyFirst(DESK_PRICE) : pays === 'plan' ? ASK_WAY_COPY.planFirst : SIGN_IN_COPY.first[pays], pictures, needsPictures: true, line: [deskSendsLine(given), ASK_WAY_COPY.most[pays]].join(' '), whichOne: COPY.whichOne,
         short: () => `${deskSendsShort(given)} ${who}`, full: () => [deskSendsFull(given), who, ...(pays === 'key' ? [] : [addedBy('claude')!, pays === 'plan' ? SIGN_IN_COPY.pastPlan : SIGN_IN_COPY.pays[pays]])].join('\n'),
         text: ({ words }) => [...given.photos.map(({ name }) => name), ...(given.lists ?? []).map(({ name, words: inList }) => `${name}:\n${inList}`), ...(given.layers ?? []).map(({ name, words: inLayer }) => (inLayer ? `${name}: ${inLayer}` : name)), words].join('\n\n'),
       };

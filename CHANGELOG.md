@@ -15,6 +15,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Small mends in the editor (2027-01-01)
+- In Light appearance, the area around the photo is a light gray, not a dark one. A photo on pure white still shows its edge. The squares that mean transparent, crop's shade and Ask's light around the photo are made for it too. Dark is as before.
+- When you drag a photo over the editor, the note that says what the drop will do stays until you let go or leave. Before, it went away as soon as the drag moved.
 - Ask takes a thing in the photo for a typing error far less often. "Darken the couch" was read as "darken the touch", and "stroller", "boots", "folder" and "marker" were changed in the same way. Real typing errors are still put right, also where the slip makes another word, as in "turn up the contract".
 - "Put it in an album" is no longer taken for a new scene, and "put it in my project" is no longer just refused. Ask asks what you meant.
 - "Make it bolder" gives more contrast and color. Before, it made the photo colder.
@@ -146,6 +148,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 #### New Ask (on in the Mac app unless you turn it off), and wishes from the command line
 - The new Ask is now on in the Mac app for everybody who never chose. If you turned it off, it stays off. It runs on your Claude plan or a Claude API key. Before its first use a card says what is new, and nothing is sent before you press. It still makes mistakes: look before you Keep. With no AI account connected, or only a model on your Mac, Ask stays as it was. Turn it off in **Preferences**, under Ask.
+- With one photo open, the new Ask in the Mac app leaves your photo large in its place, and the panels step aside until you press **Edit by Hand**. The result then stands where your photo stood. Hold or click **Before**, or press **B**, to see the old one. What may be wrong is shown close up, with **Looks Fine**, **Fix It** and **Say More**. Your photo does not change before you press Keep, and one **Undo** takes that back.
+- With many photos, the new Ask in the Mac app shows them all on one sheet, and each keeps its place while Ask works. A photo that may have a fault comes forward: say that it looks fine, have that one photo made again, or leave it out. Keep saves what is sure and what you accepted. Photos you have not decided about are not saved; they stay there and wait for you.
 - Only what your Mac cannot do by itself goes to the new Ask. The rest is done there first, as before, and sends nothing. Where it could do only a part, Ask says so and takes the whole wish.
 - With an API key one wish has one amount, whatever you say after it. Each button that spends says how much is left, and a further amount begins only when you say yes to its price.
 - With an API key, a wish is held to its amount with very dense text too, such as long codes or a rare script. Where it could be close, Claude counts the question before it is sent, which is free. That count is an estimate, so a little more is set aside. For that count your words and pictures go to Claude, after your yes; the wish can then still be refused, if it would cost more than is left.
@@ -669,7 +673,7 @@ What landed after the section below.
 - When a saved look was made with an earlier editor, the project explains why it needs to be tried again. **Try Again on Samples** opens sample selection with the saved settings, and you can save a new version after reviewing the results.
 - Project look review shows the result size and compares each prepared photo with its original. Keep one photo or all the ready ones, and undo an individual Keep to restore the original. If browser storage is short, the review shows how many fit and lets you check again after freeing space.
 - Make These Consistent shows each sample result as soon as it is ready instead of all at the end. Replacing a sample keeps the results and decisions of the others and tries only the new one. A sample the method could not start on shows its reason without a list of unmeasured checks. With no image engine connected, the engine choice is one line and a way to connect, not its sharing and spending terms; the on-device choice says it uses its own settings rather than the description.
-- Appearance follows the system for new installations, with remembered System, Light and Dark choices in View → Appearance. Light chrome uses neutral greys and a dark grey canvas surround.
+- Appearance follows the system for new installations, with remembered System, Light and Dark choices in View → Appearance. Light chrome uses neutral greys.
 - Empty Recents opens the photo picker directly. Commands that need a selected area explain the M shortcut and drag gesture. Empty projects give Add Photos the primary action.
 
 - First-run photo entry and empty projects have one prominent next action. Empty layer, Inspector and History panels explain their purpose and offer a way to begin; an empty project can add photos directly. Selection help explains how to mark an area.
