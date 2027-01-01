@@ -76,7 +76,7 @@ class GroundFill(unittest.TestCase):
         self.hidden[self.place, :3] = (250, 0, 250)
 
     def test_boards_go_on_with_their_joints_and_their_own_grain(self):
-        made = grown(self.hidden, self.place, boards_go_on)
+        made = grown(self.hidden, self.place, boards_go_on).out
         self.assertTrue((made[~self.place] == self.hidden[~self.place]).all())
         inner = cv2.erode(self.place.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0
         boards_, joints = np.zeros_like(inner), np.zeros_like(inner)
@@ -97,7 +97,7 @@ class GroundFill(unittest.TestCase):
 
     def test_a_small_place_is_what_the_network_draws_and_a_long_one_is_walked_along(self):
         small = spot(self.photo.shape, (300, 500), (60, 80)) > 0
-        made = grown(self.hidden, small, boards_go_on)
+        made = grown(self.hidden, small, boards_go_on).out
         self.assertTrue((made[~small] == self.hidden[~small]).all())
         long_, views = cable(self.photo.shape) > 0, []
 
@@ -108,7 +108,7 @@ class GroundFill(unittest.TestCase):
             return boards_go_on(view, hole)
         loud = self.photo.copy()
         loud[long_, :3] = (250, 0, 250)
-        made = grown(loud, long_, counted)
+        made = grown(loud, long_, counted).out
         self.assertGreater(len(views), 2)
         self.assertFalse((made[..., :3] == (250, 0, 250)).all(2).any())
         self.assertTrue((made[~long_] == loud[~long_]).all())
@@ -125,6 +125,8 @@ class GroundFill(unittest.TestCase):
             return answered(tool, args, pictures)
         with app(draws):
             made = filled(img, mask)
+            self.assertIsNone(made.against)
+            made = made.out
             self.assertEqual(made.shape, img.shape)
             # Nothing changes farther than four pixels from the mask.
             near = cv2.dilate(mask.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
@@ -169,7 +171,7 @@ class GroundFill(unittest.TestCase):
                 def counted(view, hole, views=views):
                     views.append(1)
                     return boards_go_on(view, hole)
-                made = grown(loud, place, counted)
+                made = grown(loud, place, counted).out
                 self.assertTrue((made[~place] == photo[~place]).all())
                 self.assertFalse((made[..., :3] == (250, 0, 250)).all(2).any())
                 self.assertLessEqual(len(views), most)
@@ -188,7 +190,7 @@ class GroundFill(unittest.TestCase):
                     made.append(filled(photo, mask))
                 self.assertEqual(made[0] is None, made[1] is None, room)
                 if made[0] is not None:
-                    self.assertTrue((made[0][~away] == made[1][~away]).all(), room)
+                    self.assertTrue((made[0].out[~away] == made[1].out[~away]).all(), room)
             # A piece of the thing stands at the rim. Whether its color comes again somewhere must not be read from under see-through ground.
             photo, mask, made = np.tile(self.photo, (2, 2, 1))[:1100, :1500], np.zeros((1100, 1500), np.float32), []
             cv2.circle(mask, (750, 550), 150, 1, -1)
@@ -198,7 +200,7 @@ class GroundFill(unittest.TestCase):
                 made.append(filled(photo, mask))
             self.assertEqual(made[0] is None, made[1] is None)
             if made[0] is not None:
-                self.assertTrue((made[0][140:-140] == made[1][140:-140]).all())
+                self.assertTrue((made[0].out[140:-140] == made[1].out[140:-140]).all())
 
     def test_what_a_careless_mask_left_standing_is_not_carried_on(self):
         """The network is played: it draws the mean color of what it sees right above and below the place, as one that carries on what stands there."""
@@ -216,9 +218,11 @@ class GroundFill(unittest.TestCase):
                     made[hole[:, x], x] = (40, 60, 200)
             return np.where(hole[..., None], made, view)
         made = grown(photo, mask > 0, carries_on)
-        self.assertLess(np.abs(made.astype(int) - clean)[410:690, 700:800, :3].mean(), 20)
-        self.assertTrue((made[mask == 0] == photo[mask == 0]).all())
+        self.assertLess(np.abs(made.out.astype(int) - clean)[410:690, 700:800, :3].mean(), 20)
+        self.assertTrue((made.out[mask == 0] == photo[mask == 0]).all())
         found = left_over.find(photo, mask > 0)
+        # However good it looks, the place is not fine: the piece stands there still.
+        self.assertEqual(made.against, {'why': 'a piece of the thing still stands beside the mask', 'much': 1, 'at': list(found.box)})
         self.assertTrue(found.aside[300, 750] and found.aside[800, 750] and not found.aside[:200].any())
         left, top, right, bottom = found.box
         self.assertTrue(670 < left < 700 and 800 < right < 830 and (abs(top - 250) < 12 or abs(bottom - 850) < 12), found.box)

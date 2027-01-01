@@ -15,7 +15,8 @@ CELLS, ROOM = 96, 1.25
 FAR, LIKE, RARE = 0.25, 8, 0.015
 """From so many lengths off on all is ground. A color is foreign to it where less than such a share of it lies within so many steps (Lab)."""
 ENDS, SAME, ELSEWHERE = 0.9, 3, 0.5
-"""What reaches farther than that, in lengths, goes on. What has its like within so few steps anywhere else beside the place, for so much of it, comes again. Both belong to the photo."""
+"""What reaches farther than that, in lengths, or to the edge of the photo, goes on. What has its like within so few steps anywhere else beside the place, for so much of it, comes again. Both belong to the
+photo, and so does what is larger than the place itself."""
 FLAT, CLOSE, PART = 4, 3, 0.25
 """A large piece would vouch for its own color as ground. So what runs on without an edge, in steps smaller than that, from so many cells off the rim on, and is a smaller share of all that lies around, does not count as ground."""
 OWN, LEAST = 14, 12
@@ -49,6 +50,15 @@ def _areas_at_the_rim(color, hole, away, cell):
     some = (nearest <= CLOSE * cell) & (farthest <= ENDS) & (np.bincount(areas.ravel(), minlength=many) < PART * np.count_nonzero(~hole))
     some[0] = False
     return cv2.dilate(some[areas].astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+
+
+def _photo_ends(shape, at_top, at_bottom, at_left, at_right):
+    """The cells at those sides of the part that are sides of the photo, too."""
+    out = np.zeros(shape, bool)
+    out[0], out[-1] = at_top, at_bottom
+    out[:, 0] |= at_left
+    out[:, -1] |= at_right
+    return out
 
 
 def _is_own(color, inner, at_rim):
@@ -89,9 +99,12 @@ def find(img, place):
     if not len(names) or len(ground) < GROUND:
         return None
     ground, aside, largest, box = cKDTree(ground), np.zeros_like(hole), LEAST - 1, None
+    edge = _photo_ends(hole.shape, top == 0, top + at[2] == img.shape[0], left == 0, left + at[3] == img.shape[1])
     for name in names:
         on = pieces == name
-        if away[on].max() > ENDS or np.isfinite(ground.query(color[on], distance_upper_bound=SAME)[0]).mean() >= ELSEWHERE:
+        if away[on].max() > ENDS or (on & edge).any() or np.count_nonzero(on) > np.count_nonzero(hole):
+            continue
+        if np.isfinite(ground.query(color[on], distance_upper_bound=SAME)[0]).mean() >= ELSEWHERE:
             continue
         aside |= on
         if np.count_nonzero(on) > largest and _is_own(color, foreign & hole, on & at_rim):

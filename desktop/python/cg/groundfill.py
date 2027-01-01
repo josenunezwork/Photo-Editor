@@ -8,6 +8,7 @@ import os
 import resource
 import sys
 import time
+from dataclasses import dataclass
 
 import cv2
 import numpy as np
@@ -46,6 +47,13 @@ PLANES = 24
 """So many planes of floats, each as large as the strip that is worked on, there are at once."""
 MOST_BYTES = 4 * 2 ** 30
 """So much memory the program may hold with this. Past 6 GB the app ends it, and all that it made is lost."""
+
+
+@dataclass
+class Filled:
+    """`out`: the picture with the place filled. `against`: what speaks against it, though it may look fine, in the form in which the app says it of its own fillings: `why`, how `much`, and `at` which box. Or None."""
+    out: np.ndarray
+    against: dict
 
 
 def _box(place):
@@ -265,8 +273,8 @@ def _lay_grain(out, place, scale, aside=None):
 
 
 def grown(img, place, draw):
-    """`img` RGBA, uint8; `place` True where it has to be filled; `draw(view, hole)` what the network makes of a view of 512 pixels a side, RGB. The picture with the place filled, and every other pixel
-    as it was; None where there is too little ground to go on from."""
+    """`img` RGBA, uint8; `place` True where it has to be filled; `draw(view, hole)` what the network makes of a view of 512 pixels a side, RGB. Filled: every pixel outside of the place is as it was;
+    or None where there is too little ground to go on from."""
     if not place.any() or np.count_nonzero(place) > MOST * place.size:
         return None
     left = left_over.find(img, place)
@@ -274,7 +282,7 @@ def grown(img, place, draw):
     out, scale = drawn(img, place, draw, aside)
     if scale > SOFT_FROM:
         _lay_grain(out, place, scale, aside)
-    return out
+    return Filled(out, {'why': 'a piece of the thing still stands beside the mask', 'much': 1, 'at': list(left.box)} if left and left.box else None)
 
 
 def _drawn_by_the_app(view, hole, mb):
@@ -310,7 +318,7 @@ def held():
 
 def filled(img, mask):
     """`img` RGBA, uint8, as it was before anything was filled: what an earlier filling smeared beside the place would be gone on with, too. `mask` 0 to 1.
-    The picture with that place filled, or None where nothing came of it: this Mac has no such network or too little memory for it, it did not answer in time, there is too little ground around,
+    The picture with that place filled, as Filled, or None where nothing came of it: this Mac has no such network or too little memory for it, it did not answer in time, there is too little ground around,
     or the ground is see-through."""
     place = place_of(mask)
     if not place.any():
