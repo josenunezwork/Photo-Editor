@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
+import * as rimPath from '@/lib/automation/programBox/kit/rimPath';
 
 import { findThings, sheetOf } from './found';
 
@@ -66,5 +67,14 @@ describe('what is found before anybody is asked', () => {
   it('shows each thing on a tile of its own', async () => {
     const one = photo();
     expect(sheetOf(one, await findThings(one, finder, signal)).width).toBeGreaterThan(900);
+  });
+
+  it('draws no part in full size that is the whole once more, and still draws the others', async () => {
+    const drawn = vi.spyOn(rimPath, 'alongEdge'), width = 900, height = 700, inBox = (x: number, y: number): boolean => x >= 190 && x < 710 && y >= 110 && y < 590, data = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) data.set(!inBox(x, y) ? [128, 128, 126] : y < 190 ? [60, 90, 150] : [236, 232, 220], (y * width + x) * 4);
+    const things = await findThings({ width, height, data }, () => Promise.resolve(Uint8Array.from({ length: width * height }, (_, p) => (inBox(p % width, Math.floor(p / width)) ? 255 : 0))), signal), calls = drawn.mock.calls.length;
+    drawn.mockRestore();
+    // The box without its lid is four fifths of the box; the lid is new.
+    expect([things.map(({ box }) => Math.round(box.bottom / 10)), calls]).toEqual([[59, 19], 1]);
   });
 });
