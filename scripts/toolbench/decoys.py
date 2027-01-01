@@ -224,6 +224,16 @@ def wrong_fillings(s):
     made[hole] = np.roll(right, (right.shape[0] // 3, right.shape[1] // 5), (0, 1))[hole]
     yield 'a patch from elsewhere with a hard border', made
     yield 'a tenth of it still there', still_there(s, 0.1)
+    if s.on == 'boards':
+        soft = cv2.GaussianBlur(grown(s.cover, 6).astype(np.float32), (0, 0), 3)[..., None]
+        yield 'a piece from beside with a soft border', np.rint(right * (1 - soft) + np.roll(right, (37, 60), (0, 1)) * soft).astype(np.uint8)
+        # The boards are 110 wide where the photo is 1200: the one that runs through the middle of the thing.
+        wide, rows = 110 * max(s.cover.shape) / 1200, np.arange(s.cover.shape[0])
+        x0, y0, x1, y1 = box_of(s.cover)
+        its = (grown(s.cover, 6) > 0) & (rows // wide == (y0 + y1) / 2 // wide)[:, None]
+        made = right.copy()
+        made[its, :3] = np.rint(made[its, :3] * 0.86).astype(np.uint8)
+        yield 'one board darker', made
     edge = (s.cover > 0.5).astype(np.uint8)
     line = cv2.GaussianBlur((cv2.dilate(edge, np.ones((3, 3), np.uint8)) - cv2.erode(edge, np.ones((3, 3), np.uint8))).astype(np.float32), (0, 0), 0.8)[..., None] * 0.35
     yield 'a thin dark outline of it', rgba(right[..., :3] / np.float32(255) * (1 - line) + line * 0.16)
@@ -241,6 +251,8 @@ def right_fillings(s):
     right = rgba(s.ground)
     yield 'the right one', right
     if s.on in NOT_EVEN:
+        saved = cv2.imencode('.jpg', right[..., 2::-1], [cv2.IMWRITE_JPEG_QUALITY, 92])[1]
+        yield 'the right one, saved as jpg', np.dstack([cv2.imdecode(saved, cv2.IMREAD_COLOR)[..., ::-1], right[..., 3]])
         # Another piece of this ground, going over into the true one without a border.
         soft = cv2.GaussianBlur((cv2.dilate(asked_to_clear(s), np.ones((31, 31), np.uint8)) > 0.5).astype(np.float32), (0, 0), 6).clip(0, 1)[..., None]
         # What all pieces share, the boards and the weave, stays as it is. Of what is by chance half of each would be too little: those shares are taken by their squares.
