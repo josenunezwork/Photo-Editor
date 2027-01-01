@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { app, BrowserWindow, MessageChannelMain, powerSaveBlocker, session } from 'electron';
+import { app, BrowserWindow, MessageChannelMain, session } from 'electron';
 
 import { frameReader, packed } from './boxFrames';
 import { GRAPHICS_OPS, type ModelAt } from './graphicsModels';
@@ -24,8 +24,6 @@ function modelFrom({ byteLength, path, sha256 }: ModelAt): Uint8Array<ArrayBuffe
 
 void app.whenReady().then(async () => {
   app.dock?.hide();
-  // An app without a window to be seen is put to rest by macOS, and then one view takes half a minute.
-  powerSaveBlocker.start('prevent-app-suspension');
   app.on('window-all-closed', () => undefined);
   const page = pathToFileURL(nodePath.join(folder, 'page.html')).href, own = session.fromPartition('graphics', { cache: false });
   own.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
