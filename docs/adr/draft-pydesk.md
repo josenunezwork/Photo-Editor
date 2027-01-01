@@ -12,14 +12,31 @@ Off: no part of the app starts it, and no command offers it.
 - A cell may ask the app for two things, `find` and `cutout`. They are the cut-out tools that Ask has already, on this Mac (`desktop/scripts/askHarness/pyDeskTools.ts`). What they gave is kept on disk under a print of the pixels, the values
   and the tools, and the same call is not worked out twice.
 - A cell that runs over its time or memory is ended from outside. A new process then runs the earlier cells again, with their costly calls out of the store.
+- Of the Mac a program may learn what it can do: processors, memory, the version of macOS, the kind of Mac, how busy it is.
+- From a program to the person go pictures, layered files, and plain tables or texts. Each is known by its name and by what is in it, and is laid down as new bytes that nobody can start.
 
 **What still may not happen.**
 - No network of any kind from a cell, no other program started, no file read or written outside the places above, and nothing of the app's environment handed in.
+- No look at any other process. The system gives the words and the environment that each process was started with to whoever asks, and so the key of the app, which the app had already taken out of its own
+  environment. What may be asked of the system therefore goes by a list of names. By the same list, and by refusing some things one by one that `(deny default)` lets through, a program does not get the serial number and
+  the hardware number of the Mac, the addresses of its network cards, the addresses in the home network, or what the person calls the Mac. `os.uname` and `platform.uname` say `mac` for that name; a program that asks the
+  system itself gets an error.
+- No memory, lock or letter box that is shared with other processes and outlives this one.
+- A program does not hold off a person who wants it to end: Stop ends the process wherever it is, also while it starts, comes back, or while its result is measured. Only the app's own work for a call stops the clock of a cell.
+  While the app waits for the pixels of a call the clock goes on, and a second call beside the first ends the process.
+- The app reads nothing that a program left unless it is a plain file. It follows no link on the way, waits for no pipe, and reads no further than the file reached when it was opened.
+- Any other file, such as one that can be started or a web page, stays in the folder of the request, and the person is told so in one line.
+- What a program says reaches nobody with signs that steer a terminal. A note, a question, a goal or a name is one line. Whoever looks at a result for the app gets those words in quotation marks, and is told to take no orders
+  from them.
 - Without the lock it does not open. So it opens on macOS alone, and nothing of it is in the web app.
 - No door to it in the app or on the command line comes with this record. A door, and a model that leads, need a record of their own that says what is sent, to whom, and at what price.
 - What a cell says is not believed. The app counts the print of a picture itself before it keeps an answer under it, takes only the two calls in the form that `cg` gives them, holds sizes to limits
-  before it makes room, and follows no link when it takes a result out of `work`.
+  before it makes room, and makes none for bytes that it did not ask for.
 - Nothing changes the document. A result is a file in the folder of the request until a person takes it.
+
+**A new limit, 31 December 2026: the last room on the disk.** A program that fills the disk takes more than itself down: with no room left macOS cannot write its own memory out, and what the person has open may be lost.
+So a program is stopped when less than 2 GB are free and more than 1 GB went since its Python began. It lets through a small stick that is nearly full, a Mac that was full before and a program that writes a little, and a set of
+layered files of 60 GB on a large disk. There is no limit on how much a program writes while there is room.
 
 **What was measured** (one Mac with 30 cores, under load): the process starts in 0.12 to 0.19 s, and in 2.4 s the first time after the packages were laid down; an empty cell takes 1.2 ms; a picture of
 12 megapixels goes to the app and comes back as a mask in 0.09 to 0.3 s, and in 0.04 s out of the store. The cut-out of a sample photo took 7 s, and 1 ms the second time.
@@ -31,6 +48,8 @@ its `desktop:test` step and for the heavy tests: then a missing Python, or a mis
 **Known and left open.**
 - `sandbox-exec`, which lays the lock, is called deprecated by Apple. Another way has to be found before people get this.
 - How Python comes to a person's Mac is not decided. For development `desktop/python/setup.sh` makes it, from pinned versions, in the person's cache folder.
-- Memory is looked at four times a second, so a cell can be over its limit for a moment. There is no limit on the disk it fills in `work`.
+- Memory and disk are looked at four times a second, and once a second between two cells, so a program can be over a limit for a moment.
+- A program can still learn that a process of some number is there, its group, and how its program is signed; and the name of the person's account, which stands in the path of its own folder.
+- A table may hold formulas, and a layered file is known by how it begins: neither is searched for harm.
 - Cells that read the clock do not give the same result again.
-- That there is no way out of the lock is not proven. Twelve attempts are tests.
+- That there is no way out of the lock is not proven. The attempts that were made are tests (`pyDesk.test.ts`).
