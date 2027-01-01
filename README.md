@@ -17,7 +17,7 @@ This is a real wish, typed on the command line of a Mac. Claude wrote a small Py
 
 Ask still makes mistakes. Look at every result, large, before you use it.
 
-Smaller wishes need no Claude. In the app, click a thing, say “make it blue”, and your own computer does it. Nothing changes until you press **Keep**. [What you can say](./docs/manual/ask.md#what-you-can-say)
+Smaller wishes need no Claude. In the app, click a thing, say “make it blue”, and your own computer does it. [What you can say](./docs/manual/ask.md#what-you-can-say)
 
 ## A whole folder
 
@@ -33,6 +33,18 @@ Product photos come back on one background, at one size, on one line.
 Claude Code wrote a program of three lines for this. It ran for 2 minutes and 25 seconds, and nothing left the computer. It used the stronger of two cut-out models, which [you fetch once](./desktop/README.md#the-python-desk). What the code doubts is named, with the reason, and waits for you: here the bowl, lit from the other side, and the edge of the shoe.
 
 In the app, [Make Shop-Ready](./docs/manual/project-hub.md#make-a-whole-project-shop-ready) puts a project on white with one click. It is strict, and leaves a photo as it was when it is not sure of it.
+
+## Ask in the Mac app
+
+Your photo stays large, and the result stands in its place. Hold **Before** to see the photo as it was. Nothing changes until you press **Keep**, and one Undo takes it back. **Edit by Hand** brings the panels.
+
+<p><picture><source media="(prefers-color-scheme: dark)" srcset="./docs/readme/ask-photo-dark.webp"><img src="./docs/readme/ask-photo-light.webp" alt="The dog on the beach fills the editor, with the headline in the sky and the person gone. Under the photo a bar says what was done, with Before, Say More and Keep. The panels are away; a button says Edit by Hand."></picture></p>
+
+Several photos lie on one sheet. Those to look at are marked, and wait until you accept them, have them made again or leave them out.
+
+<p><picture><source media="(prefers-color-scheme: dark)" srcset="./docs/readme/ask-folder-dark.webp"><img src="./docs/readme/ask-folder-light.webp" alt="Six product photos on one sheet in the editor. Four have a check mark. The bowl and the shoe have a red frame and the words Please look. Above them: 2 wait for you, Save 4 Files."></picture></p>
+
+These two pictures show the app with the results of the command-line runs above laid in. The app cannot run Python programs yet, so its own results can differ.
 
 ## Files with layers
 
