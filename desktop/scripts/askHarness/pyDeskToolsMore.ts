@@ -1,6 +1,6 @@
 /** What cg.recolor, match, relight, shadow, text and doc reach in the app: the functions that Ask's kit has for them. All of it is code on this Mac; no model runs and nothing is sent. cg.clear: pyDeskFill.ts. */
 import { makeCommands } from '@/lib/automation/programBox/kit/commands';
-import { fixLight, type LightOptions } from '@/lib/automation/programBox/kit/fixLight';
+import { mendedLight, type LightOptions, type LightWord } from '@/lib/automation/programBox/kit/fixLight';
 import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
 import { Layer, type Doc } from '@/lib/automation/programBox/kit/kit';
 import { like } from '@/lib/automation/programBox/kit/like';
@@ -17,7 +17,7 @@ import { areaOf, asPicture, bytesOf, isMaskOf, maskIn, type Size } from './pyDes
 import { shadowTool } from './pyDeskShadow';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 3;
+const MADE = 4;
 type Values = Parameters<NamedTool>[0];
 
 const isIn = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && value >= least && value <= most;
@@ -52,8 +52,17 @@ const matchTool: NamedTool = ({ color, light, thing }, [photo, other, mask, ...m
   });
 };
 
-/** What the kit's refusals of a light come to, for cg.relight. The first is none: the photo is as it was to be. */
-const LIGHT_ENOUGH = ['as light as photos', 'This photo is as light as photos usually are, so it stays as it is. by=0.3 makes it a little lighter all the same.'] as const, NO_LIGHT: readonly (readonly [string, string])[] = [
+/** What the kit says of a light it mended, for cg.relight. Only a photo that is still dark is not as it was to be. */
+const LIGHT_SAYS: Readonly<Record<LightWord, string>> = {
+  enough: 'This photo is as light as photos usually are, so it stays as it is. by=0.3 makes it a little lighter all the same.',
+  meant: 'This photo is dark and looks as if it was meant so, as a black thing on black or a night, so it stays as it is. by=0.5 makes it lighter all the same.',
+  'still dark': 'It is lighter now, but still dark: more light would only bring out the grain. A new photo in better light is the way; say so in the note.',
+  'gray ground': 'Next to nothing in this photo is lighter than its ground, so it cannot be seen whether that is gray or white. If it is white in truth, name a place of it, white=(x0, y0, x1, y1), and the photo gets the light that it lacks.',
+  'made white': 'What was named as white was the lightest in a dark photo, so the whole photo got lighter until it was white. by=0 with the same white takes only the tint out.',
+  gray: 'The tint is gone. What was named as white is still gray beside the rest, so the light of the photo stayed as it was; by=0.3 makes all of it lighter.',
+};
+/** What the kit's refusals of a light come to. */
+const NO_LIGHT: readonly (readonly [string, string])[] = [
   ['pure white already', 'What was named as white is burnt out, so it does not tell the color of the lamp, and that stays. Name something pale that is a little darker.'],
   ['too dark', 'What was named as white is too dark to be white in truth, so the color of the lamp stays. Name paper, a label or a wall.'],
   ['of a color of its own', 'What was named as white has a color of its own, so the color of the lamp stays. Name paper, a label or a wall.'],
@@ -61,12 +70,12 @@ const LIGHT_ENOUGH = ['as light as photos', 'This photo is as light as photos us
 ];
 /** A program that cannot have the one still gets the rest, and hears of it: a light is seldom worth its end. */
 function lightOr(of: Picture, how: LightOptions): { readonly made: Picture; readonly value: { readonly ok: boolean; readonly why: string } } {
-  try { return { made: fixLight(of, how), value: { ok: true, why: '' } }; }
+  const done = (one: LightOptions): { readonly made: Picture; readonly why: string; readonly ok: boolean } => { const { made, word } = mendedLight(of, one); return { made, ok: word !== 'still dark', why: word ? LIGHT_SAYS[word] : '' }; };
+  try { const { made, ok, why } = done(how); return { made, value: { ok, why } }; }
   catch (error) {
-    const said = (one: readonly [string, string]): boolean => (error as Error).message.includes(one[0]), { white, ...rest } = how, no = NO_LIGHT.find(said);
-    if (said(LIGHT_ENOUGH)) return { made: of, value: { ok: true, why: LIGHT_ENOUGH[1] } };
+    const { white, ...rest } = how, no = NO_LIGHT.find(([one]) => (error as Error).message.includes(one));
     if (!white || !no) throw error;
-    return { made: rest.by === undefined && rest.warmer === undefined ? of : fixLight(of, rest), value: { ok: false, why: no[1] } };
+    return { made: rest.by === undefined && rest.warmer === undefined ? of : done(rest).made, value: { ok: false, why: no[1] } };
   }
 }
 const relightTool: NamedTool = ({ by, warmer, white }, [photo, thing, ...more]) => {

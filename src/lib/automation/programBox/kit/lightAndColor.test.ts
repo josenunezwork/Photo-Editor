@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { byteOf, middleOf } from './byColor';
+import { mendedLight } from './fixLight';
 import { fixLight, measure, partOf } from './ownPlaces';
 import { blankPicture, change, fill, type Picture, type Rgb } from './pictures';
 import { recolor } from './recolor';
@@ -79,6 +80,29 @@ it('makes a photo lighter without burning out, and white by a white place', () =
   expect(Math.max(...clean) - Math.min(...clean)).toBeLessThan(12);
   expect(() => fixLight(warm, { white: [32, 2, 58, 38] })).toThrow(/cannot be white in truth/u);
   expect(() => fixLight(bright)).toThrow(/as light as photos usually are/u);
+});
+
+it('mends by itself what lacks light, leaves as it is what is light enough or dark on purpose, and says what it cannot do', () => {
+  const dimmed = (of: Picture, by: number): Picture => change(of, (r, g, b) => [r, g, b].map((one) => linearToSrgbChannel(srgbToLinearChannel(one / 255) * by) * 255) as unknown as Rgb);
+  const on = (ground: Rgb, thing: Rgb, gleam: Rgb = thing): Picture => drawn((x, y) => (x > 70 && x < 170 && y > 50 && y < 110 ? x < 90 && y < 80 ? gleam : thing : ground), 4);
+  const mug = on([205, 200, 192], [120, 60, 40], [236, 232, 224]), dark = mendedLight(dimmed(mug, 0.25));
+  expect(dark.word).toBeNull();
+  for (const [x, y] of [[5, 5], [120, 80], [75, 60]] as const) at(mug, x, y).forEach((value, c) => { expect(Math.abs(at(dark.made, x, y)[c]! - value), `${x} ${y}`).toBeLessThan(14); });
+  const black = on([12, 12, 13], [30, 30, 32], [110, 110, 112]);
+  for (const [of, word] of [[mug, 'enough'], [black, 'meant'], [on([128, 128, 128], [40, 40, 44], [180, 180, 180]), 'enough'], [on([128, 128, 128], [40, 40, 44]), 'gray ground'], [on([250, 250, 250], [9, 9, 9]), 'enough']] as const) {
+    const { made, word: said } = mendedLight(of);
+    expect([said, made === of]).toEqual([word, true]);
+  }
+  // The ground alone cannot tell it, a person can.
+  const dim = on([128, 128, 128], [40, 40, 44]);
+  expect(at(mendedLight(dim, { white: { left: 2, top: 2, right: 40, bottom: 40 } }).made, 5, 5)[0]!).toBeGreaterThan(230);
+  expect(mendedLight(dim, { white: { left: 2, top: 2, right: 40, bottom: 40 } }).word).toBe('made white');
+  // Gray paper beside something white loses its tint and gets no lighter.
+  const paper = mendedLight(on([128, 116, 92], [240, 220, 180]), { white: { left: 2, top: 2, right: 40, bottom: 40 } });
+  expect([paper.word, Math.max(...at(paper.made, 5, 5)) < 130]).toEqual(['gray', true]);
+  let seed = 1;
+  const noise = (): number => { seed = seed * 16807 % 2147483647; return seed / 2147483647 - 0.5; }, grainy = mendedLight(change(dimmed(mug, 0.03), (r, g, b) => { const by = 1 + noise() * 0.9; return [r * by, g * by, b * by]; }));
+  expect(grainy.word).toBe('still dark');
 });
 
 it('gets a white thing white and not only gray, and leaves what is pure white already as it is', () => {
@@ -174,7 +198,7 @@ it('takes a white part with the shade in its folds, and not the gray stripe besi
 });
 
 it('says so when a place that was to be white is still gray', () => {
-  const said: string[] = [], lit = (light: number): Picture => fixLight(drawn((x) => (x < 30 ? [light, light - 4, light - 10] : [90, 60, 40])), { white: [2, 2, 28, 38] }, (words) => { said.push(words); });
+  const said: string[] = [], lit = (light: number): Picture => fixLight(drawn((x) => (x < 30 ? [light, light - 4, light - 10] : x < 45 ? [90, 60, 40] : [236, 230, 220])), { white: [2, 2, 28, 38] }, (words) => { said.push(words); });
   lit(215); expect(said).toEqual([]);
   lit(140); expect(said).toHaveLength(1); expect(said[0]).toMatch(/still gray.*newGround/u);
 });
