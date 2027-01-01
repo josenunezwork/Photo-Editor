@@ -164,6 +164,12 @@ def _of_held(seen, counts):
     return check.Result(not faults, '', seen.held.numbers, faults)
 
 
+def _cut_shadow(seen):
+    """Nobody can tell whose such a line is where a given photo shows one, too."""
+    said = check.cut_shadow(seen.img)
+    return None if not said.ok and any(not check.cut_shadow(one).ok for one in seen.photos.values()) else said
+
+
 # Each gives what cg.check gives, or None where the program's own goals do not say that it applies: a check that does not fit the wish would send a
 # right result back.
 CHECKS = {
@@ -171,6 +177,7 @@ CHECKS = {
     'not_empty': lambda seen: check.not_empty(seen.img, *seen.photos.values()) if seen.photos else None,
     'ground': lambda seen: check.ground(seen.photos[seen.source], seen.img, seen.thing) if seen.says(PLAIN) and not seen.says(LAID) and seen.thing is not None else None,
     'thing': lambda seen: _of_held(seen, lambda kind: kind != 'patch'),
+    'cut_shadow': _cut_shadow,
 }
 # These say where to look and are no verdict: the eye hears them as places, beside the wish, and they are never held against a result by themselves.
 SIGNS = {

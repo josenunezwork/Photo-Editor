@@ -4,7 +4,7 @@ import { getLayerMaskImageData, initializeCanvas, writePsdUint8Array, type Layer
 
 import { readLayerPixels, readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
-import { joinPsd, LAYER_PARTS, splitPsd, withWholePicture, type Block, type Channel, type LayerRecord, type PsdParts } from './container';
+import { isReadWhereItLies, joinPsd, LAYER_PARTS, splitPsd, withWholePicture, type Block, type Channel, type LayerRecord, type PsdParts } from './container';
 import { colorText, readColor, resize, type Picture } from './pictures';
 
 initializeCanvas(() => { throw new Error('No canvas here.'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) as ImageData);
@@ -88,6 +88,14 @@ const unpacked = new WeakMap<readonly Channel[], { readonly width: number; reado
 const MOST_UNPACKED = 256 * 1024 * 1024;
 let unpackedBytes = 0;
 
+/** The pixels of a stored layer. In a file with 8-bit RGB colors its channels are handed over where they lie, and no small file is made around a copy of them. */
+function storedPixels(file: PsdParts, record: LayerRecord): PixelData | undefined {
+  const channels = file.depth === 8 && file.mode === 3 ? record.channels.map(({ data, id }) => ({ id, compression: data.length > 2 ? data[0]! << 8 | data[1]! : -1, data: data.subarray(2) })) : [];
+  // An empty channel, and one whose packing nobody knows, is left to the reader of whole files: it knows some ways to mend them.
+  if (!channels.length || !isReadWhereItLies(record.rect.right - record.rect.left, record.rect.bottom - record.rect.top) || channels.some(({ compression }) => compression < 0 || compression > 3)) return readLayerPixels(readFacts(file, [record], true));
+  return readLayerPixels({ ...record.rect, rawData: { colorMode: 3, bitsPerChannel: 8, large: file.version === 2, channels: channels.filter(({ id }) => id >= -1) } });
+}
+
 /** `isOnlyRead`: nobody writes into it, so what is there already is not copied. */
 export function readPixels(file: PsdParts, record: LayerRecord, isOnlyRead = false): Picture | null {
   const { bottom, left, right, top } = record.rect;
@@ -96,9 +104,10 @@ export function readPixels(file: PsdParts, record: LayerRecord, isOnlyRead = fal
   if (plain) return { width: right - left, height: bottom - top, left, top, data: isOnlyRead ? plain : plain.slice() };
   let kept = unpacked.get(record.channels);
   if (!kept) {
-    const pixels = readLayerPixels(readFacts(file, [record], true));
+    const pixels = storedPixels(file, record);
     if (!pixels) return null;
-    kept = { width: pixels.width, height: pixels.height, data: to8(pixels) };
+    // Fresh from the file, and nobody else holds them: a copy of a large layer is hundreds of megabytes.
+    kept = { width: pixels.width, height: pixels.height, data: pixels.data instanceof Uint8ClampedArray ? pixels.data as Uint8ClampedArray<ArrayBuffer> : to8(pixels) };
     if (kept.data.length > MOST_UNPACKED / 2) return { ...kept, left, top };
     unpacked.set(record.channels, kept);
     waiting.push({ channels: new WeakRef(record.channels), bytes: kept.data.length });

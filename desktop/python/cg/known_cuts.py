@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 
 from .edges import box_of
+from .told import WrongCall
 
 MOST, LONG = 32, 256
 """So many are remembered, the newest, and so large on their long side."""
@@ -21,6 +22,8 @@ _known = []
 def remember(cut):
     """One that is as large as its photo."""
     box = box_of(cut[..., 3] >= 128)
+    if box is None:
+        raise WrongCall('what the mask holds is clear in the photo, so there is nothing to cut out. Take a mask that lies on what is painted there, or a photo with a ground.')
     _known.append((_shown(cut, box), (box[2] - box[0], box[3] - box[1]), box[3] == cut.shape[0]))
     del _known[:-MOST]
 

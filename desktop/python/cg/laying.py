@@ -77,7 +77,7 @@ def lay(cut, ground, at=None, scale=1, circle=None):
     x0, y0 = x + round((left - box[0]) * scale), y + round((top - box[1]) * scale)
     x1, y1 = min(ground.shape[1], x0 + part.shape[1]), min(ground.shape[0], y0 + part.shape[0])
     if x1 <= max(0, x0) or y1 <= max(0, y0):
-        raise WrongCall(f'at={tuple(at)} lays the thing outside the ground, which is {ground.shape[1]} wide and {ground.shape[0]} high.')
+        raise WrongCall(f'{"at" if circle is None else "circle"}={tuple(at if circle is None else circle)} lays the thing outside the ground, which is {ground.shape[1]} wide and {ground.shape[0]} high.')
     seen = part[max(0, -y0):y1 - y0, max(0, -x0):x1 - x0]
     made, spot = ground.copy(), (slice(max(0, y0), y1), slice(max(0, x0), x1))
     under = ground[spot]

@@ -53,7 +53,7 @@ print(0)`);
     expect([view!.at, size, tick < 90, beside > 200]).toEqual([[20, 10, 100, 60], [44 + 80 * 4, 30 + 50 * 4], true, true]);
     const { check, files, folder, note } = end.made!;
     expect([end.end, files, note, python(`print(json.dumps(Image.open('${join(folder, 'result.png')}').getpixel((5, 40))))`)]).toEqual(['finished', ['result.png'], 'It is red.', [250, 90, 90, 255]]);
-    expect([check!.findings, check!.checked, check!.views.every(({ path }) => existsSync(path)), check!.facts.some((fact) => fact.includes('differ from cup.png'))]).toEqual([[], ['changed', 'not_empty'], true, true]);
+    expect([check!.findings, check!.checked, check!.views.every(({ path }) => existsSync(path)), check!.facts.some((fact) => fact.includes('differ from cup.png'))]).toEqual([[], ['changed', 'not_empty', 'cut_shadow'], true, true]);
   });
 
   it('does again only what comes from the first changed stage on, and works no costly call out twice', async () => {
@@ -84,6 +84,17 @@ print(0)`);
     expect([over.ran, over.stages.at(-1)!.stopped, over.end.end]).toEqual([[2], 'time', 'stopped']);
     const { end, ran } = await run(whole(ONE, TWO, THREE.replace('red,', 'img,')));
     expect([ran, python(`print(json.dumps(Image.open('${join(end.made!.folder, 'result.png')}').getpixel((5, 40))))`), made]).toEqual([[2, 3], [250, 250, 250, 255], ['cutout', 'cutout']]);
+  });
+
+  it('hands over what cg.each had finished where the program stops after it, apart from what was finished whole', async () => {
+    const { run } = request(), EACH = "# stage: cards\nmade = cg.each({'a.png': img, 'b.png': img}, lambda one: cg.save(one.img, 'card-' + one.name) or 'card-' + one.name)", good = await run(whole(ONE, EACH, "# stage: hand over\ncg.finish(made, 'All.')"));
+    const { end, stages } = await run(whole(ONE, EACH, "# stage: hand over\ncg.save(img[:9], 'sheet.png')\nmissing"));
+    expect([end.end, end.made, stages.at(-1)!.trouble]).toEqual(['stopped', null, expect.stringMatching(/NameError: name 'missing'/u)]);
+    expect([end.unchecked!.files, readdirSync(end.unchecked!.folder).sort()]).toEqual([['card-a.png', 'card-b.png'], ['card-a.png', 'card-b.png']]);
+    expect(end.unchecked!.note).toMatch(/nobody has checked/u);
+    expect(readdirSync(good.end.made!.folder).sort()).toEqual(['card-a.png', 'card-b.png']);
+    // A question of the program, and a stop before anything was finished, leave nothing.
+    expect([(await run(whole(ONE, EACH, "cg.ask('Which?')"))).end.unchecked, (await run('missing')).end.unchecked]).toEqual([null, null]);
   });
 
   it('names the line of the file and the reason, with the help of the function that was called wrongly', async () => {

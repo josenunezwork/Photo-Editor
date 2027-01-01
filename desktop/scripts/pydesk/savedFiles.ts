@@ -3,7 +3,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { MOST_FILES } from './deskLimits';
-import { isNamedForPerson } from './forPerson';
+import { isNamedForPerson, tooMany } from './forPerson';
 import { printOf } from './handIn';
 
 /** Its name says that it is not for the person: `_mask.png`, `tmp-1.png`, `rim_debug.png`, `view2.png`. */
@@ -38,5 +38,5 @@ export async function savedFor(work: string, finished: readonly string[], note: 
     if (UNNAMED.test(name)) for (const other of all) if (!UNNAMED.test(other) && isNamedForPerson(other) && isMeant(other) && await isSame(name, other)) { called.set(name, other); break; }
   }
   const files = new Set(called.values());
-  return { files: [...files], beside: all.filter((name) => !files.has(name) && !finished.includes(name) && isMeant(name)), called, more: made.length > MOST_FILES ? [`${made.length - MOST_FILES} of the ${made.length} files that it made, for ${MOST_FILES} is the most at once`] : [] };
+  return { files: [...files], beside: all.filter((name) => !files.has(name) && !finished.includes(name) && isMeant(name)), called, more: tooMany(made.length) };
 }

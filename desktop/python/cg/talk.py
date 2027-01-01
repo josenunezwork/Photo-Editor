@@ -10,11 +10,13 @@ from PIL import Image
 from . import link, selfcheck
 from .layered import Layered
 from .pictures import ENDINGS, PHOTOS, names_here, open, picture, save
-from .sets import Photo, files_of, hidden, left_now, marks_now, once_each, standing
+from .sets import Photo, files_of, given_so_far, hidden, left_now, listed, mark_of, marks_now, once_each, standing
 from .told import WrongCall, told
 
 MOST_COMPARED, AT_ONCE, ROOM, LETTERS = 60, 8, 2400, (180, 90, 45, 0)
 """So many results are held in memory against the steps of the program, and so many are saved side by side: a large set has no room in memory. And the letters that one list of the note has room for, and those that a reason has, the most first."""
+
+UNCHECKED = 'The program stopped before its end. This is what it had finished until then, and nobody has checked it: what was still to be done to it is missing.'
 
 
 def _text(value, name, most=2000):
@@ -179,3 +181,27 @@ def finish(result, note=''):
     is_held = any(isinstance(step, selfcheck.Step) for _, step in desk.steps)
     desk.said['finished'], desk.said['steps_end'] = {'files': files, 'note': note}, selfcheck.end(results[:MOST_COMPARED] if is_held else [], open)
     raise link.Ended
+
+
+def so_far():
+    """For a program that stopped before cg.finish: {files, note} of what its sets had finished until then, or None. A file that several photos or a later step wrote may be half done: it stays, and the note names it."""
+    desk, (gave, files) = link.here(), given_so_far()
+
+    def is_whole(path):
+        at = path if os.path.isfile(path) else hidden.get(path, (None, None))[1]
+        return bool(at) and os.path.isfile(at) and files.get(path) == mark_of(at)
+    some = [one for one in gave if not isinstance(one, str) or is_whole(one)]
+    if not some:
+        return None
+    # A picture of theirs is saved anew here, whatever lay there.
+    names = {one if isinstance(one, str) else one.name for one in some}
+    stays = sorted(one for one in files if one not in names and os.path.isfile(one) and not is_whole(one))
+    try:
+        finish(some, ' '.join(filter(None, [UNCHECKED, stays and f'Not among them, for several photos or a later step wrote it: {listed(stays)}.'])))
+    except link.Ended:
+        said = desk.said.pop('finished')
+    desk.said.pop('steps_end', None)
+    beside = sorted(one for one in files if is_whole(one) and os.path.isfile(one))
+    # cg.finish takes along what its note names, and every layered file: one of a later step may be half done.
+    own = [one for one in said['files'] if one in names or one in beside or not (one in stays or one.lower().endswith(('.psd', '.psb')))]
+    return {**said, 'files': own + [one for one in beside if one not in own]}

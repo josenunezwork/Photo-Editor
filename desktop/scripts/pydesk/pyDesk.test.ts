@@ -321,7 +321,7 @@ for _ in range(2): tried('join', {'by': 1}, [one, two])
 for tool, args, pictures in (('unknown', {'by': 1}, [one, two]), ('toString', {'by': 1}, [one, two]), ('join', {'by': 1}, [one]), ('join', {'by': 'x'}, [one, two]), ('join', {'by': 9}, [one, two])):
     tried(tool, args, pictures)`);
     const no = 'The app has no such tool, or not with these values.';
-    expect([ok, printed.trim().split('\n')]).toEqual([true, ['[5, 6, 7]', '[5, 6, 7]', no, no, no, no, 'The tool failed.']]);
+    expect([ok, printed.trim().split('\n')]).toEqual([true, ['[5, 6, 7]', '[5, 6, 7]', no, no, no, no, expect.stringContaining('broke off inside its own tool')]]);
     expect(calls.map(({ isKept }) => isKept)).toEqual([false, true, false, false, false, false, false]);
     expect([made, readdirSync(join(at, 'request/store')).filter((name) => name.endsWith('.json'))]).toEqual([['join', 'join'], [expect.any(String)]]);
   });

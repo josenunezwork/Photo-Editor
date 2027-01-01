@@ -40,7 +40,7 @@ def clear(img, mask, shadow=True):
     best = _Place(img, mask).cleared(shadow)
     selfcheck.tell('clear', best.doubts, img, best.out)
     why = ' '.join(one for one in (best.how, *(doubt.why for doubt in best.doubts[:2]), best.hint) if one)
-    out = made(best.out, not best.doubts, f'{why} {SHOWS}' if best.doubts else why, 'clear')
+    out = made(best.out, not best.doubts, f'{why} {SHOWS}' if best.doubts else why, 'clear', img, mask >= 0.5)
     out.changed = (best.out != img).any(axis=-1)
     return out
 
