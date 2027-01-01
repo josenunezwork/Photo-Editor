@@ -2,8 +2,6 @@
 import type { AskFaceDoubt } from '@/lib/automation/askFace/askFace';
 import type { AskLiveBox } from '@/lib/automation/askLive/askLiveEvents';
 
-import { ASK_FACE_COPY as COPY } from './askFaceCopy';
-
 export interface KnownPlace { readonly name: string; readonly box: AskLiveBox }
 
 const ASKS = /(?:^|\bplease\s+|,\s*|\band\s+)(?:zoom(?:\s+right)?\s+in|look\s+(?:closely|close\s+up))\b/iu;
@@ -22,7 +20,7 @@ export function askedLooks(lines: readonly string[], places: readonly KnownPlace
     const named = thingsIn(sentence), found = named.map(thing => near.filter(({ name }) => thingsIn(name).includes(thing))).find(({ length }) => length > 0), why = asLook(sentence);
     // Two layers of one name: a mark on the wrong one would be a lie.
     if (found?.length !== 1) return [why];
-    doubts.push({ why, from: COPY.asksToLook, box: found[0]!.box });
+    doubts.push({ why, from: 'Ask wants you to look here.', box: found[0]!.box });
     return [];
   }).join(' ')).filter(line => line !== '');
   return { lines: left, doubts };
