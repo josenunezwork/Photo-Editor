@@ -1,24 +1,26 @@
-# ADR 2298 — A click with Quick Selection looks a second time
+# ADR 2300 — A click with Quick Selection looks a second time
 
-Built 29 December 2026, brought up to date and measured again on 31 December.
+Built 29 December 2026, rebuilt and measured again on 31 December.
 
-**What was wrong.** Where color and edge told nothing under a click, Quick Selection fell back on the photo's subject or kept the small painted
-patch. A white shoe on white, a cup on a table of its own color or a lamp on a desk gave a patch or a part of the wall.
+**What was wrong.** Where color and edge told nothing under a click, Quick Selection kept the small painted patch, also in the middle of a white
+shoe on white.
 
 **What changed.**
-- `src/lib/selection/clickThingCandidate.ts` looks a second time where the first look told nothing, or a region that runs on to three sides of
-  the photo. It asks the outlines that Select Subject already knows, then casts 36 rays from the click for a closed outline.
-- It also follows a thin handle or strap that hangs on a thing, and leaves no hole where the color in it is not that of the ground.
+- Where the first look tells nothing, or a region that runs on to three sides of the photo, `src/lib/selection/thingByOutline.ts` asks three of
+  the outlines that Select Subject knows.
 - A second click at the same place takes the larger thing that holds the first, as a History step of its own. It is cut out only when asked for.
 
-**What must hold.**
-- `thingUnderClick` gives the same answers as before: Select Subject, recoloring and the command line use it too.
-- A subject that Select Subject is sure of wins over the second look. With the object finder on the device the second look is not used.
-- The second click counts only while the document is the very one that the first click left.
-- The second look gives nothing where less than 0.85 of its outline lies on edges of the photo.
+**What must hold: a click on bare ground gives what it gave before.** Nobody looks at these outlines before they count, so:
+- Four fifths of an outline must step three times as much as nine tenths of the ground outside it does over the same way. Outlines that had taken
+  a piece of the wall, the sea or a road along reached 0.4 to 1.4 times, sound ones 3.9 and more.
+- An outline that runs on to three sides of the photo does not count.
+- The outline across a table and a wall is not asked for the thing, since it takes the shadow along. It is asked for openings: the ground seen
+  through a handle is ground.
+- Only the piece that was clicked is taken, and only if it still holds the click once its shade is cut away.
+- `thingUnderClick` is untouched. A subject that Select Subject is sure of wins over the second look. With the object finder on the device the
+  second look is not used.
 
-**Measured.** 29 clicks in the browser without the object finder, by overlap with the true shape: 5 better, 24 the same, none worse, mean 0.71 to
-0.82. With the finder nothing changes.
+**Left out.** Casting rays from the click for a closed outline took a cup on wood, a mug and two lamps, and as readily a patch of sand, wet road
+or sky. No measure of edge, color or closeness told the two apart on 376 clicks. It can come back once something else says that a thing is there.
 
-**What it cannot do.** It still misses parts: the foot and arm of a lamp, a strap, half of a frosted bottle. A click on bare ground can now and
-then take a patch of it. Few things have a larger one to offer on the second click.
+**Measured.** 29 clicks in the browser without the object finder, by overlap with the true shape: 1 better, 28 the same, none worse.
