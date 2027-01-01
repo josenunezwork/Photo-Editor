@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { inPlaces, Lanes, type KeyContent } from '../../scripts/claudeKey/claudeByKey';
 import type { AskedFor } from '../../scripts/deskHost/deskQuestion';
 import type { ModelAnswer, SentQuestion } from '../../scripts/deskHost/hostWire';
-import { answerByKey, answerBySignIn, checkSignIn, countQuestion, isAsSaid, NoDeskAnswer, openWish, type WishSoFar } from '../../scripts/deskHost/whoAnswers';
+import { answerByKey, answerBySignIn, checkSignIn, countQuestion, heldUsd, isAsSaid, NoDeskAnswer, openWish, type WishSoFar } from '../../scripts/deskHost/whoAnswers';
 import type { DeskJob, DeskWishJob, DesktopAccountCli, DesktopAiRunRequest, DesktopAskWayAnswer, DesktopAskWayRequest } from '../../src/lib/platform/host/desktopBridgeContract';
 import type { QuestionCheck } from './deskQuestionCheck';
 import type { DesktopSection } from './ipcRouter';
@@ -95,7 +95,7 @@ export function openDeskModels({ ai: openAi, askWay, check, handedOf, places, si
       ({ paidBy } = account);
     }
     const { page, pictures, words } = await check.ready({ question, asked: { wish, photos, places }, texts, handed: handedOf(id) }, signal), shown = pictures.length ? { images: pictures } : {};
-    if (way === 'key') return answerByKey(question, (asked) => byKey({ ...asked, wish: id, mostUsd, system: page, prompt: words, ...shown }, signal));
+    if (way === 'key') return answerByKey(question, (asked) => byKey({ ...asked, wish: id, mostUsd: heldUsd(mostUsd), system: page, prompt: words, ...shown }, signal));
     return answerBySignIn({ to: question.to, ...(question.step ? { step: question.step } : {}), paidBy }, async (asked, stop) => (await byCommand(job, so, { ...asked, system: page, prompt: words, ...shown }, stop)).text, signal);
   };
   return {

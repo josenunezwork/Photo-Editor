@@ -7,6 +7,7 @@ import { usdFor, type KeyTrouble } from '@/lib/automation/askWay/askWay';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { WriterError, writeProgram, type Who } from '@/lib/automation/program/writeProgram';
 
+import { heldUsd } from '../deskHost/whoAnswers';
 import { apiAddress, askByKey, KEYS_AT_ONCE, Lanes, WishPurse, type KeyAnswer, type KeyDeps, type KeyQuestion } from './claudeByKey';
 
 const KEY = 'sk-ant-test-0000', SONNET = 'claude-sonnet-5-6', HAIKU = 'claude-haiku-5-5';
@@ -240,6 +241,18 @@ it.each<[string, string, number, number]>([
   const deps = over((init) => stream({ type: 'message_start', message: { usage: { input_tokens: 0, cache_creation_input_tokens: text.length * each, output_tokens: 1 } } }, says('Yes.'), ends({ output_tokens: asked(init).max_tokens }), STOP));
   while (!whys.includes('limit')) { const one = await ask(deps, { purse, given: { model: SONNET, system: '', content: [{ type: 'text', text }] } }); whys.push(one.is === 'answer' ? 'answer' : one.why); }
   expect([whys.length > least, purse.spentUsd > 0.8, purse.spentUsd <= 1]).toEqual([true, true, true]);
+});
+
+it('a wish of the desk stays under its amount, though after any number of plain questions comes the longest and densest print that may go', async () => {
+  const page = 'words of a guide '.repeat(300), print = 'qXvZkJw '.repeat(7500), DENSE = 0.875, sums: number[] = [];
+  for (let plain = 0; plain <= 24; plain += 1) for (const out of [300, 1100, 2000, 2600, 4100, 5000, 7300, 8600, 12_000]) {
+    const purse = new WishPurse(heldUsd(1));
+    let isPlain = true;
+    const deps = over((init) => stream({ type: 'message_start', message: { usage: { input_tokens: 0, cache_creation_input_tokens: Math.ceil(page.length / 4 + (isPlain ? 0 : print.length * DENSE)), output_tokens: 1 } } }, says('Yes.'), ends({ output_tokens: isPlain ? Math.min(out, asked(init).max_tokens) : asked(init).max_tokens }), STOP));
+    for (let n = 0, is = 'answer'; is === 'answer'; n += 1) { isPlain = n < plain; ({ is } = await ask(deps, { purse, given: { model: SONNET, system: '', content: [{ type: 'text', text: isPlain ? page : page + print }] } })); }
+    sums.push(purse.spentUsd);
+  }
+  expect([Math.max(...sums) > 0.95, Math.max(...sums) <= 1]).toEqual([true, true]);
 });
 
 it('a picture and a short question say nothing about how dense words are', async () => {
