@@ -30,6 +30,17 @@ export type OrLater<T extends string> = T | (string & Record<never, never>);
  */
 export const isDeskFileName = (value: unknown): value is string => typeof value === 'string' && value.length <= 1024 && !value.includes('\0') && value.split('/').every(part => part.length > 0 && part.length <= 255 && part !== '.' && part !== '..');
 
+/** A Mac's disk tells neither capital letters nor the spellings of an accent apart. All three steps are needed: `ẞ`, `ß` and `SS` are one to it. */
+const onDisk = (name: string): string => name.normalize('NFD').toLowerCase().toUpperCase().toLowerCase().normalize('NFD');
+/** The first two names of which one file would take the place of the other, or null. */
+export function sameDeskNames(names: readonly string[]): readonly [string, string] | null {
+  const seen = new Map<string, string>();
+  for (const name of names) { const key = onDisk(name), other = seen.get(key); if (other !== undefined) return [other, name]; seen.set(key, name); }
+  return null;
+}
+/** For the person, where `sameDeskNames` finds two: such a job does not start. */
+export const DESK_SAME_NAMES = 'Two of these files have the same name for this Mac, which does not tell capital letters apart. Rename one of them.';
+
 /** x0, y0, x1, y1 in the picture's own pixels. */
 export type DeskPlace = readonly [number, number, number, number];
 /** `file` is what `desk.take` takes; `name` is what it is called in the person's folder, held to the same rule. No size where it is no picture. */
@@ -68,7 +79,7 @@ export interface DeskQuestionRow extends RowBase { readonly is: 'question'; read
 export interface DeskSpentRow extends RowBase { readonly is: 'spent'; readonly way: OrLater<AskWay>; readonly usd: number; readonly answers: number }
 export interface DeskLimitRow extends RowBase { readonly is: 'limit'; readonly limit: DeskLimit; readonly value: number; readonly says: string }
 export interface DeskPhotoRow extends RowBase { readonly is: 'photo'; readonly photo: string; readonly went: OrLater<'done' | 'aside'>; /** Why it was set aside. */ readonly why: string | null; readonly files: readonly DeskFile[] }
-/** One of the two last rows: it ended early, and what was made stays. */
+/** One of the two rows that end a job, or with `photo` the work on that one: it ended early, and what was made stays. */
 export interface DeskStoppedRow extends RowBase, Partial<DeskMadeBy> { readonly is: 'stopped'; readonly by: OrLater<'person' | 'limit' | 'trouble'>; readonly why: string | null }
 /** The other: it came to its end. `note` is the program's, or says why nothing was made. `files` is empty for a folder's job: each photo's own row names them. */
 export interface DeskEndedRow extends RowBase, DeskMadeBy {
@@ -146,9 +157,18 @@ export const isDeskRow = (value: unknown): value is AnyDeskRow => isAnyDeskRow(v
 export const knownDeskRow = (row: AnyDeskRow): DeskRow | null => (fieldsFit(row) ? row as DeskRow : null);
 /** The fields of a row whose words are not the app's: of a program, a model or a person. They are shown as theirs, or not at all. `files`: the names in it. */
 export function othersWordsIn(row: DeskRow): readonly string[] {
-  if (row.is === 'question' && row.by === 'desk') return ['answer'];
-  const fields = Object.entries<Check>(FIELDS[row.is]).flatMap(([field, check]) => ('words' in check && check.words === 'others' ? [field] : []));
+  const fields = row.is === 'question' && row.by === 'desk' ? ['answer'] : Object.entries<Check>(FIELDS[row.is]).flatMap(([field, check]) => ('words' in check && check.words === 'others' ? [field] : []));
   return row.photo === undefined || fields.includes('photo') ? fields : [...fields, 'photo'];
 }
-/** Whether the job has come to an end, by the kind of its last row, whatever else stands in that row. One that was cut off has no such row. */
-export const isDeskJobOver = (rows: readonly AnyDeskRow[]): boolean => ['ended', 'stopped'].includes(rows.at(-1)?.is ?? '');
+/**
+ * Whether the job has come to an end: an `ended` or `stopped` of the whole job stands after its last start, whatever else is in that row and whatever came late
+ * behind it. One with a `photo` ends the work on that photo alone. A job that was cut off has none.
+ */
+export function isDeskJobOver(rows: readonly AnyDeskRow[]): boolean {
+  for (let at = rows.length - 1; at >= 0; at -= 1) {
+    const { is, photo } = rows[at]!;
+    if (is === 'started') return false;
+    if ((is === 'ended' || is === 'stopped') && (photo === undefined || photo === null)) return true;
+  }
+  return false;
+}
