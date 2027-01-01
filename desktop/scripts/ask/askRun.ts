@@ -16,6 +16,7 @@ import { KeptShelf } from '@/lib/automation/programBox/keptShelf';
 import type { Front } from '@/lib/automation/programBox/programBox';
 
 import { loadHandImage } from '../../../scripts/hand/io';
+import { endedBy } from '../pydesk/oneGo';
 import type { Asker } from './askAskers';
 import type { Given } from './askFiles';
 import { besides, macPorts, type AskBox, type BoxJob, type KeptIn, type MacTools } from './askHands';
@@ -32,7 +33,7 @@ export function readPhotos({ folder, names }: Given): ReadonlyMap<string, Pixels
   }));
 }
 
-export interface Ran { readonly end: RoadEnd; /** The wish needed a picture that only an image model can draw. */ readonly wantedPicture: boolean }
+export interface Ran { readonly end: RoadEnd; /** It was stopped, or its time was over, before anybody had finished checking it. */ readonly isCutOff: boolean; /** The wish needed a picture that only an image model can draw. */ readonly wantedPicture: boolean }
 export async function runWish({ ask, asks, beside, box, files, front, onStage, recipes, strongest, tools, wish }: { readonly ask: Asker['ask']; readonly asks: number; readonly box: AskBox; readonly files: BoxJob; /** The front that the line is written in: its guide, its unit of places, and a shelf where it can keep things. */ readonly front: Front; /** What only the box reads for this program, such as what code measured of its photos together. */ readonly beside?: (program: string) => Promise<KeptIn | null>; readonly onStage: (stage: string) => void; /** Under front 4: what its writer is told of recipes, and who reads out what its program declares. */ readonly recipes?: Lent; /** For a hard wish on a plan: its writer. Without it the usual one writes all. */ readonly strongest?: Strongest; readonly tools: MacTools; readonly wish: string }): Promise<Ran> {
   const { given: { names }, photos, signal } = files;
   // Whoever is asked makes the JPEG; until then a token stands for the pixels.
@@ -45,16 +46,22 @@ export async function runWish({ ask, asks, beside, box, files, front, onStage, r
       throw new WriterError('why' in error && error.why === 'plan-used-up' ? 'plan-used-up' : 'failed');
     }
   };
+  let stands: RoadEnd | null = null, isCutOff = false;
   const end = await takeRoad({
     wish, files: names, lists: '', page: kitPage(),
     photo: (name) => Promise.resolve(photos.get(name) ?? null), memory, cutOut: tools.cutOut, ...(tools.clear ? { clear: tools.clear } : {}), imagine: tools.imagine, signal, look: gearOf('claude').look, jpeg, standsOut: tools.cutout,
     pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length, inLines: IN_LINES, ...inFront },
     ...inFront, ...(front === 4 ? { shelf: new KeptShelf(new LinesLeft()), ...(recipes ? { recipes } : {}) } : {}),
-    agree: () => Promise.resolve(false), onStage,
+    agree: () => Promise.resolve(false), onStage, onStands: (now) => { stands = { ...now, memory }; },
     ports: { ...macPorts(tools, front), asks, ask },
     glance: (outcome) => box.glance(files, jpeg, outcome),
     write: strongest ? strongestFirst(write, strongest) : write,
     run: async (program, still, kept) => box.run(program, files, still, besides(await beside?.(program), kept), { front, ...(kept?.isShelf ? { desk: false } : {}) }),
+  }).catch((error: unknown) => {
+    // Who stops now keeps what stands.
+    if (!signal.aborted || !stands) throw error;
+    isCutOff = true;
+    return { ...stands, doubts: [...stands.doubts, `${endedBy(signal)} before ${stands.looks.length ? 'it was mended to the end' : 'anybody had finished checking it'}.`] };
   });
-  return { end, wantedPicture: [...memory.steps.values()].some(({ tool }) => tool === 'imagine') };
+  return { end, isCutOff, wantedPicture: [...memory.steps.values()].some(({ tool }) => tool === 'imagine') };
 }

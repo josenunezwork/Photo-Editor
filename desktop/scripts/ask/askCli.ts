@@ -10,6 +10,8 @@
  * It ends with 0 when all is good, with 2 when some photos are to look at or were left, with 1 when it could not run. The way to Claude is the one
  * the app has saved; `--with` counts for one run. A key comes from ANTHROPIC_API_KEY alone.
  */
+import { rmSync } from 'node:fs';
+
 import { deskToolsName } from '../askHarness/pyDeskToolsName';
 import { lateTools } from '../pydesk/deskToolsPort';
 import { oncePressed } from './askHands';
@@ -21,6 +23,9 @@ const key = takeKey(), typed = process.argv.slice(2), isJson = typed.includes('-
 /** With `--json` the rows go out alone, and what a person reads goes beside them. */
 const say = (line: string): void => { (isJson ? console.error : console.log)(forTerminal(line)); };
 const halt = new AbortController();
+/** The last word of a run that did not come to its end. */
+const lastWord = (said: string): void => { console.error(said); if (isJson) console.log(rowText({ is: 'sum', failed: said })); };
+let stopped = 'Stopped.';
 // npm starts this in the folder of the project; the person meant the one they are in.
 const hands = { here: process.env.INIT_CWD ?? process.cwd(), signal: halt.signal, told: { say, row: (row: object): void => { if (isJson) console.log(rowText(row)); } } };
 
@@ -29,9 +34,14 @@ try {
   if (asked.is === 'help') console.log(helpText());
   else if (asked.is === 'way') (await import('./askHere')).tellWay(asked.save, key, say);
   else {
-    const stop = (): void => { halt.abort(new Error('Stopped.')); };
-    // The other words still end at the second signal of one press, before they can say what is kept.
-    if (asked.is === 'python' || asked.is === 'program') process.on('SIGINT', oncePressed(stop, () => { process.exit(130); })); else process.once('SIGINT', stop);
+    process.on('SIGINT', oncePressed(() => { halt.abort(new Error('Stopped.')); }, () => { lastWord('Ended at once. What was saved before stays.'); process.exit(130); }));
+    // The Python words clear up after themselves, and begin anew. What another one lays aside lies in one folder, which goes with the command, however that ends.
+    if (asked.is !== 'python' && asked.is !== 'program') {
+      stopped = 'Stopped. What was made so far is kept: the same command goes on, and nothing is made twice.';
+      const desk = await (await import('./askHandOver')).openDesk();
+      process.env.TMPDIR = desk;
+      process.on('exit', () => { rmSync(desk, { recursive: true, force: true }); });
+    }
     // Whoever writes a program runs this many times, so it loads only what that needs, and the app's tools at the first call that nothing kept answers.
     const { check, left } = asked.is === 'program'
       ? await (await import('./askProgram')).askProgram(asked, { ...hands, deskTools: (masks) => lateTools(deskToolsName(), async () => (await import('../askHarness/pyDeskTools')).deskTools(masks, await (await import('../askHarness/shellModels')).finderByWordsHere())) })
@@ -39,8 +49,6 @@ try {
     if (check + left > 0) process.exitCode = 2;
   }
 } catch (error) {
-  const said = forTerminal(error instanceof Sentence ? error.message : halt.signal.aborted ? 'Stopped.' : 'Something went wrong that this command did not expect. Run it again.');
-  console.error(said);
-  if (isJson) console.log(rowText({ is: 'sum', failed: said }));
+  lastWord(forTerminal(error instanceof Sentence ? error.message : halt.signal.aborted ? stopped : 'Something went wrong that this command did not expect. Run it again.'));
   process.exitCode = 1;
 }

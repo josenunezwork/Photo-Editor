@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import { NoAnswer, type ModelAsk } from '@/lib/automation/askChain/types';
 import { setPrice } from '@/lib/automation/askSet/setPrice';
@@ -318,6 +318,38 @@ it('a mend says the most it may cost, is held to what was typed, keeps what was 
   expect([sent.length, asked.askers]).toEqual([2, 1]);
   await askMend({ ...MEND, yes: true, mostUsd: 5, only: ['jar.jpg'] }, doubting);
   expect([asked.mends, mostOf.at(-1), runOf(here, 'out/white').sum]).toMatchObject([['more-1.jpg', 'jar.jpg'], 0.12, { good: 3, check: 0 }]);
+});
+
+it.each([
+  ['at the person’s Stop', 'It was stopped', /^Stopped\. What Claude has answered is kept: the same command goes on, and asks only what has no answer yet\.$/u],
+  ['when the 20 minutes are over', 'The time was over', /^It took longer than 20 minutes/u],
+])('a wish hands over the picture that somebody still looks at %s, and the same command goes on with it', async (_, why, word) => {
+  const late = new AbortController(), clock = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(late.signal), asked: string[] = [], one = fresh(), { hands, here, said: told } = one, usual = hands.askerFor('key', 1, '', null);
+  const press = (): void => { if (why === 'It was stopped') one.halt.abort(new Error('Stopped.')); else late.abort(new DOMException('', 'TimeoutError')); };
+  const asking = (isStopped: boolean): typeof hands => ({ ...hands, signal: isStopped ? hands.signal : new AbortController().signal, askerFor: () => ({ ...usual, ask: async (question, signal) => { asked.push(question.for); if (isStopped && question.for !== 'steer') { press(); signal.throwIfAborted(); } return usual.ask(question, signal); } }) });
+  try {
+    expect(await said(askWish({ ...WISH, yes: true, mostUsd: 1 }, asking(true)))).toMatch(word);
+  } finally { clock.mockRestore(); }
+  const first = pictures(here, 'out/wish'), doubt = `${why} before anybody had finished checking it.`;
+  expect([first.length, runOf(here, 'out/wish').photos]).toMatchObject([1, [{ state: 'check', files: first, why: doubt }]]);
+  expect(told).toEqual(expect.arrayContaining([`Look at ${first[0]!}: ${doubt}`, 'It cost 2 cents on your API key.']));
+  // The line has its answer and is not asked for again; the picture is the same one, and now it is checked.
+  expect(await askWish({ ...WISH, yes: true, mostUsd: 1 }, asking(false))).toEqual({ good: 1, check: 0, left: 0 });
+  expect([asked.filter((what) => what === 'steer').length, pictures(here, 'out/wish')]).toEqual([1, first]);
+});
+
+it('a mend that is stopped in the middle says what it cost and what stays, and a look leaves no half of itself behind', async () => {
+  const one = fresh({ photos: 3 }), { hands, here, said: told } = one, press = (): never => { one.halt.abort(new Error('Stopped.')); throw one.halt.signal.reason; }, going = { ...hands, signal: new AbortController().signal };
+  await askRunRecipe(RUN, boxWith(going, (box) => async (...given) => ({ ...await box.run(...given), printed: 'Careful: a rest of the old ground is at its rim.' })));
+  const before = stateOf(join(here, 'out/white')).filter((line) => /^[^.].*\.jpg /u.test(line));
+  expect(await said(askMend({ ...MEND, yes: true, mostUsd: 1 }, { ...hands, joined: { ...hands.joined, mendOne: () => Promise.resolve().then(press) } }))).toMatch(/^Stopped\. What is mended stays/u);
+  expect([told.at(-1), stateOf(join(here, 'out/white'))]).toEqual(['It cost 2 cents on your API key.', expect.arrayContaining(before)]);
+  let cuts = 0;
+  const look = { is: 'look', front: 3, given: 'photos', outDir: 'views', json: false } as const, tools = hands.macTools(''), halt = new AbortController();
+  await expect(askLook(look, { ...hands, signal: halt.signal, macTools: () => ({ ...tools, cutout: (photo, signal) => { if ((cuts += 1) === 2) halt.abort(new Error('Stopped.')); signal.throwIfAborted(); return tools.cutout(photo, signal); } }) })).rejects.toThrow('Stopped.');
+  const half = readdirSync(join(here, 'views')).filter((name) => !name.startsWith('.'));
+  await askLook(look, going);
+  expect([half.length, readdirSync(join(here, 'views')).filter((name) => !name.startsWith('.')).length]).toEqual([2, 6]);
 });
 
 it('a dry run names the photos that would be left, and writes, cuts and counts nothing', async () => {

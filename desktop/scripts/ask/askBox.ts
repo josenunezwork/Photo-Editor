@@ -13,10 +13,12 @@ import { openBox } from '../askHarness/boxPort';
 import { fillHere } from '../askHarness/fillHere';
 import { cutterIn } from '../askHarness/setCuts';
 import { factsOf } from '../askHarness/wishFolder';
+import { loadWriters } from '../pydesk/anewPicture';
 import type { AskBox, BoxJob, Jpeg, MacTools } from './askHands';
 import { Sentence } from './askWords';
 
 export async function openAskBox(): Promise<AskBox> {
+  void loadWriters().catch(() => undefined);
   const box = await openBox().catch(() => { throw new Sentence('The box that programs run in did not open. Run npm install in the folder “desktop”, then try again.'); });
   let isFree: Promise<unknown> = Promise.resolve();
   /** One box, and one program in it at a time. */

@@ -80,12 +80,12 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
               const some = given.names.length > MOST_PHOTOS ? { ...given, names: todo } : given;
               let table: ReturnType<typeof tableFor> | null = null;
               const beside = async (program: string): Promise<KeptIn | null> => (some.names.length > 1 && isOfSet(program, asked.front) ? table ??= tableFor({ given: some, prints, out, box, tools, signal, start: { front: asked.front } }) : null);
-              const files = { given: some, photos: readPhotos(some), signal }, { end: { declared, doubts, looks, notes = [], outcome: { answer, results }, program }, wantedPicture } = await runWish({ ask, asks: asker.asks, beside, box, front: asked.front, files, onStage: () => undefined, ...(asked.keepAs !== null && asked.front === 4 ? { recipes: declares(asked.keepAs) } : {}), ...(isLed ? { strongest: openStrongest((words) => { told.say(words); }) } : {}), tools, wish: asked.wish }), isDone = answer?.did === 'done';
+              const files = { given: some, photos: readPhotos(some), signal }, { end: { declared, doubts, looks, notes = [], outcome: { answer, results }, program }, isCutOff, wantedPicture } = await runWish({ ask, asks: asker.asks, beside, box, front: asked.front, files, onStage: () => undefined, ...(asked.keepAs !== null && asked.front === 4 ? { recipes: declares(asked.keepAs) } : {}), ...(isLed ? { strongest: openStrongest((words) => { told.say(words); }) } : {}), tools, wish: asked.wish }), isDone = answer?.did === 'done';
               const all = isDone ? [...doubts, ...notes] : [], none = answer?.did === 'ask' ? `It asks: ${answer.say} Put your answer into --say with your wish, then run it again.` : answer?.say || 'Nothing was made of it.';
               noteMadeBy(record, todo.map((name) => prints.get(name)!), { program, note: '' });
-              await keepRows(record, some, todo, prints, { by: 'wish', usd: asker.usd(), lasts: () => !tools.lacksCutter(), results: isDone ? results : [], none: () => none, doubt: (_, made) => [...looks.flatMap(({ doubts: found, name }) => (!made.includes(name) ? [] : found === null ? [`Nobody could look at ${name} close up.`] : found.map(({ why }) => why))), ...all].join(' ') }, desk);
+              await keepRows(record, some, todo, prints, { by: 'wish', usd: asker.usd(), isCutOff, lasts: () => !tools.lacksCutter(), results: isDone ? results : [], none: () => none, doubt: (_, made) => [...looks.flatMap(({ doubts: found, name }) => (!made.includes(name) ? [] : found === null ? [`Nobody could look at ${name} close up.`] : found.map(({ why }) => why))), ...all].join(' ') }, desk);
               if (isDone && answer.say) told.say(answer.say);
-              if (keep && isDone) {
+              if (keep && isDone && !isCutOff) {
                 const [own] = declared?.recipes.values() ?? [], right = new Set(record.rows().flatMap(({ name, state }) => (state === 'good' ? [name] : [])));
                 const worked = await provedAs({ line: program, declared: isRecord(own) && typeof own.program === 'string' ? { program: own.program, knobs: own.knobs } : null, front: asked.front, wish: asked.wish, today: hands.today(), given: { ...some, names: todo }, photos: files.photos, box, tools, signal, right });
                 if ('why' in worked) told.say(`What was worked out holds for these photos alone, so it is not proposed as a recipe. ${worked.why}`); else await keep([worked]);
@@ -97,9 +97,9 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
         } catch (error) { ended = error; }
         const failed = asker.trouble();
         // What was made is told and paid for, whatever ended the run.
-        for (const { files, name } of record.rows()) if (todo.includes(name)) for (const file of files) told.say(`Saved: ${join(out, file)}`);
+        for (const { files, name, why } of record.rows()) if (todo.includes(name)) { for (const file of files) told.say(`Saved: ${join(out, file)}`); if (signal.aborted && files.length && why) told.say(`Look at ${files.join(', ')}: ${why}`); }
         told.say(asker.cost());
-        if (stop.aborted) throw new Sentence('Stopped. What Claude has answered is kept: the same command goes on, and nothing is asked twice.');
+        if (stop.aborted) throw new Sentence('Stopped. What Claude has answered is kept: the same command goes on, and asks only what has no answer yet.');
         if (late.aborted) throw new Sentence(isSet ? 'It took longer than 12 hours, so it was stopped. The same command goes on, and nothing is asked twice.' : 'It took longer than 20 minutes, so it was stopped. Ask for less at once.');
         if (failed) throw new Sentence(troubleText(failed, price));
         if (ended) throw ended instanceof Sentence ? ended : new Sentence(endText(ended));
