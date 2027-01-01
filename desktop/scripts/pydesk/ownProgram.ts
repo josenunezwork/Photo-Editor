@@ -234,7 +234,7 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
     };
   };
   try {
-    const isGood = ({ asked, finished, ok }: CellResult): boolean => ok && asked === null && (finished === null || finished.files.length > 0), before = isSame ? desk.live().slice(0, record.stages) : [], first = stages.findIndex(({ code }, n) => before[n]?.code !== code || !isGood(before[n].result));
+    const isGood = ({ asked, calls, finished, ok }: CellResult): boolean => ok && asked === null && (finished === null || finished.files.length > 0) && !calls.some(({ isPassing }) => isPassing), before = isSame ? desk.live().slice(0, record.stages) : [], first = stages.findIndex(({ code }, n) => before[n]?.code !== code || !isGood(before[n].result));
     let from = first < 0 ? stages.length : first;
     // What stands behind cg.finish never runs.
     const over = before.slice(0, from).findIndex(({ result }) => result.finished !== null);

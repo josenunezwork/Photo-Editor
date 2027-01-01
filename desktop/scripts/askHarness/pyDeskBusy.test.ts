@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { ProgramBoxFailureCode } from '@/lib/programBoxFailures';
+import type { WordFinds } from '@/lib/segmentation/findNamedThing';
 
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk } from '../pydesk/pyDesk';
@@ -31,16 +32,17 @@ describe('on a Mac that is full', () => {
     } finally { await desk.close(); rmSync(folder, { recursive: true, force: true }); }
   });
 
-  it('leaves a finder alone that does not answer, and asks one that finds nothing each time', async () => {
+  it('leaves a finder alone that does not answer in time, asks one that broke off and one that finds nothing each time, and only the last was heard', async () => {
     const part: Pixels = { width: 1, height: 1, data: new Uint8ClampedArray(4) }, box = { left: 0, top: 0, right: 1, bottom: 1 };
-    const asks = async (ms: number): Promise<readonly number[]> => {
+    const asks = async (ms: number, said: WordFinds | null): Promise<readonly number[]> => {
       let asked = 0;
-      const nothing = async (): Promise<null> => { asked += 1; await setTimeout(ms); return null; }, sam = whileItAnswers({ byName: nothing, inBox: nothing }, 40);
+      const answer = async (): Promise<WordFinds | null> => { asked += 1; await setTimeout(ms); return said; }, sam = whileItAnswers({ byName: answer, inBox: answer }, 40);
       await Promise.all([sam.inBox(part, box, signal), sam.byName(part, 'mug', signal), sam.inBox(part, box, signal)]);
       return [asked, sam.missed()];
     };
-    expect(await asks(60)).toEqual([1, 3]);
-    expect(await asks(0)).toEqual([3, 0]);
+    expect(await asks(60, null)).toEqual([1, 3]);
+    expect(await asks(0, null)).toEqual([3, 3]);
+    expect(await asks(0, { outlines: [] })).toEqual([3, 0]);
   });
 
   it('tries again where the Mac ended the box, and says at last that it is the Mac', async () => {

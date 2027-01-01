@@ -15,7 +15,7 @@ const masked = (goes: (x: number, y: number) => boolean): DeskPicture => { const
 const mask = masked(isIn);
 
 /** A large fill model that answers as the test wants it, and how often it was asked. */
-const model = (draw: DeskLargeFill['draw'] | null): DeskLargeFill & { asked: number } => ({ asked: 0, isHere: () => draw !== null, draw(view) { this.asked += 1; return draw ? draw(view) : Promise.reject(new Error('Not asked.')); } });
+const model = (draw: DeskLargeFill['draw'] | null): DeskLargeFill & { asked: number } => ({ asked: 0, isHere: () => draw !== null, draw(...given) { this.asked += 1; return draw ? draw(...given) : Promise.reject(new Error('Not asked.')); } });
 type Way = 'even' | 'around' | 'light' | 'exact';
 interface Said { readonly isFilled: boolean; readonly against: { readonly why: string; readonly at: readonly number[] | null } | null; readonly larger: string }
 const fill = async (way: Way, large: DeskLargeFill = model(null), of = photo, goes = mask): Promise<Said & { readonly made: Uint8Array | undefined; readonly isPassing: boolean | undefined; readonly args: object }> => {
