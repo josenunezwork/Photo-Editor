@@ -91,7 +91,7 @@ print(sorted(os.environ), 'the key' in str(os.environ))`);
       try {
         await once(other.stdout, 'data');
         const one = await desk(), { printed, why } = await one.run(`
-import ctypes as c, os, platform
+import ctypes as c, os, platform, socket
 lib, proc = c.CDLL(None, use_errno=True), c.CDLL('/usr/lib/libproc.dylib', use_errno=True)
 room = c.create_string_buffer(1 << 20)
 def ask(*names):
@@ -113,15 +113,19 @@ for name in (b'net.inet.tcp.pcblist_n', b'net.local.stream.pcblist', b'kern.boot
 tried('memory for others', lib.shmget(0, 4096, 0o1600) >= 0); tried('locks for others', lib.semget(0, 1, 0o1600) >= 0); tried('letters for others', lib.msgget(0, 0o1600) >= 0)
 kit, core = c.CDLL('/System/Library/Frameworks/IOKit.framework/IOKit'), c.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
 kit.IOServiceMatching.restype = core.CFStringCreateWithCString.restype = kit.IORegistryEntryCreateCFProperty.restype = c.c_void_p
-name = c.c_void_p(core.CFStringCreateWithCString(None, b'IOPlatformSerialNumber', 0x8000100))
-tried('serial number', kit.IORegistryEntryCreateCFProperty(kit.IOServiceGetMatchingService(0, c.c_void_p(kit.IOServiceMatching(b'IOPlatformExpertDevice'))), name, None, 0))
+for thing, name in ((b'IOPlatformExpertDevice', b'IOPlatformSerialNumber'), (b'IOPlatformExpertDevice', b'IOPlatformUUID'), (b'IOEthernetController', b'IOMACAddress')):
+    tried(name.decode(), kit.IORegistryEntryCreateCFProperty(kit.IOServiceGetMatchingService(0, c.c_void_p(kit.IOServiceMatching(thing))), c.c_void_p(core.CFStringCreateWithCString(None, name, 0x8000100)), None, 0))
+tried('ways of the home network', ask(4, 17, 0, 0, 1, 0)); tried('addresses of this Mac', lib.getifaddrs(c.byref(c.c_void_p())) == 0)
+for work in (lambda: socket.socket(17, socket.SOCK_RAW), socket.gethostname):
+    try: work(); tried('route socket or name', True)
+    except PermissionError: tried('route socket or name', False)
 for name in ('/dev/mem', '/dev/bpf0', '/dev/tty', '/dev/oslog', '/dev/disk0'):
     try: os.open(name, os.O_RDONLY | os.O_NONBLOCK); tried(name, True)
     except OSError: tried(name, False)
 print(sorted(os.environ), 'marker' in str(os.environ))
 print('needed', platform.node(), platform.system(), platform.release() == '${release()}', platform.machine(), os.cpu_count() == cv2.getNumberOfCPUs(), os.getloadavg()[0] >= 0, os.sysconf('SC_ARG_MAX') > 0, os.sysconf('SC_PHYS_PAGES') > 0)`);
         expect([why, printed.match(/THROUGH.*/gu)]).toEqual([null, null]);
-        expect(printed.match(/refused/gu)).toHaveLength(46);
+        expect(printed.match(/refused/gu)).toHaveLength(52);
         expect(printed).toContain("'TMPDIR'] False\nneeded mac Darwin True arm64 True True True True\n");
       } finally { other.kill(); }
     });
