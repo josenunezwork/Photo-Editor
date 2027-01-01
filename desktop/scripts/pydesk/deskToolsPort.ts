@@ -15,14 +15,27 @@ export interface NamedCall {
 }
 /** Null where the values or the number of pictures are not those of the tool. */
 export type NamedTool = (args: Readonly<Record<string, unknown>>, pictures: readonly { readonly width: number; readonly height: number }[]) => NamedCall | null;
+export type MoreTools = Readonly<Record<string, NamedTool>>;
 export interface DeskTools {
-  /** Goes into the print of each call: tools that would answer otherwise have another name. */
+  /** Goes into the print of each call: tools that would answer otherwise have another name, or old answers are given out for new ones. */
   readonly name: string;
   readonly find: (photo: DeskPicture, asked: { readonly words: string | null }, signal: AbortSignal) => Promise<DeskAnswer>;
   readonly cutout: (photo: DeskPicture, asked: { readonly words: string | null; readonly box: Place | null }, signal: AbortSignal) => Promise<DeskAnswer>;
-  /** Tools beside those two, each called by its own key. */
-  readonly more?: Readonly<Record<string, NamedTool>>;
+  /** Tools beside those two, each called by its own key; or how they are loaded. */
+  readonly more?: MoreTools | (() => Promise<MoreTools>);
   readonly close: () => void;
+}
+/** Tools that take long to load, loaded for the first call that no kept answer is there for. */
+export function lateTools(name: string, load: () => Promise<DeskTools>): DeskTools {
+  let loading: Promise<DeskTools> | null = null;
+  const loaded = (): Promise<DeskTools> => loading ??= load();
+  return {
+    name,
+    find: async (...asked) => (await loaded()).find(...asked),
+    cutout: async (...asked) => (await loaded()).cutout(...asked),
+    more: async () => { const { more = {} } = await loaded(); return typeof more === 'function' ? more() : more; },
+    close: () => { void loading?.then((tools) => { tools.close(); }, () => undefined); },
+  };
 }
 /** Its words are meant for the cell. What any other error says stays with the app. */
 export class ToldFailure extends Error {}

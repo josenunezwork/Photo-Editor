@@ -19,10 +19,10 @@ import { standingSignsOf } from '@/lib/automation/programBox/kit/standing';
 import type { NamedTool } from '../pydesk/deskToolsPort';
 import type { DeskLargeFill } from './deskLargeFill';
 import { fillWith } from './fillHere';
-import { area, asPicture, bytesOf, isMaskOf, maskIn } from './pyDeskPictures';
+import { areaOf, asPicture, bytesOf, isMaskOf, maskIn } from './pyDeskPictures';
 
-/** Goes into the print of each call: raise it when what lies behind it gives something else, or old answers are given out for new ones. */
-const CLEARED = 2;
+/** Goes into the print of each call: raise it when the chain or the fill behind it gives something else, or old answers are given out for new ones. */
+const MADE = 1;
 
 const AROUND = 'The ground there is not even: it goes on out of what lies around the place.', GUESSED = 'What lay behind is only guessed.';
 const LOOK = 'Look there: a mask closer to the thing, or a patch of the ground laid over it by hand, may do better.';
@@ -67,7 +67,7 @@ export const clearTool = (large: DeskLargeFill): NamedTool => ({ shadow: isShado
   if (!photo || !isMaskOf(mask, photo) || more.length || typeof isShadowToo !== 'boolean') return null;
   const isLarge = large.isHere();
   return {
-    args: { made: CLEARED, shadow: isShadowToo, large: isLarge },
+    args: { made: MADE, shadow: isShadowToo, large: isLarge },
     make: async ([own, cover], signal) => {
       const of = asPicture(own!), what = maskIn(of, cover!);
       let isStuck = false, filled: Filled | null = null, isUneven = false;
@@ -96,6 +96,6 @@ export const clearTool = (large: DeskLargeFill): NamedTool => ({ shadow: isShado
       filled = await asMarked(of as Pixels, what, fill, signal);
       return filled ? tellAround({ ...of, data: filled.made.data }, filled) : told(soft, false, SOFT);
     },
-    sizes: () => [area(photo)],
+    sizes: () => [areaOf(photo)],
   };
 };

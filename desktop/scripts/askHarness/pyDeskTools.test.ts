@@ -10,7 +10,9 @@ import { letters as bars } from '../ask/askKit.harness';
 import type { DeskTools } from '../pydesk/deskToolsPort';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
+import { deskTools } from './pyDeskTools';
 import { moreTools } from './pyDeskToolsMore';
+import { deskToolsName } from './pyDeskToolsName';
 
 const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
 const no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
@@ -39,6 +41,12 @@ inner, outer = cv2.erode(thing, np.ones((9, 9))) == 1, thing == 0
 import json
 def say(**facts): print(json.dumps(facts, default=float))
 `;
+
+it('has the name that the command line knows before it loads them: under another one it would give out old answers, or none', () => {
+  const all = deskTools(join(tmpdir(), 'no-masks'));
+  expect(all.name).toBe(deskToolsName());
+  all.close();
+});
 
 describe.runIf(canTestDesk())('the tools behind cg', () => {
   let at = '', desk: PyDesk;
@@ -179,6 +187,40 @@ say(layers=[told(one) for one in file.descendants()][::-1], same=off(flat, cut)[
     ]);
     expect(said.same).toBeLessThan(2);
     expect((await run("cg.finish('page.psd', 'Done.')")).finished).toEqual({ files: ['page.psd'], note: 'Done.' });
+  });
+
+  it('keeps several lines of words aligned as they were drawn, wherever they lie', async () => {
+    const said = await facts<Record<'lines' | 'one', number[][]>>(`
+from psd_tools import PSDImage
+def aligned(words, left):
+    page = cg.doc(600, 200); page.add(words, 'Text', at=(left, 40))
+    return [int(run['ParagraphSheet']['Properties'].get('Justification', 0)) for run in PSDImage.open(page.save('lines.psd'))[0].engine_dict['ParagraphRun']['RunArray']]
+def everywhere(words): return [aligned(words, left) for left in (30, (600 - words.shape[1]) // 2, 590 - words.shape[1])]
+say(lines=everywhere(cg.text('Fired twice\\nby hand', 24)), one=everywhere(cg.text('Fired twice', 24)))`);
+    // 0 left, 1 right, 2 centered: one line grows from where it lies, as a title does.
+    expect(said).toEqual({ lines: [[0, 0], [0, 0], [0, 0]], one: [[0], [2], [1]] });
+  });
+
+  it('takes words on a plate as a group of the two, in which the words are text, and what was painted on since as a picture', async () => {
+    const { printed, why } = await run(`
+import glance
+from cg.layers import Words, _print
+plate, words = np.full((60, 200, 4), (200, 40, 40, 255), np.uint8), cg.text('New', 24, 'white')
+high, wide = words.shape[:2]
+both = plate.copy(); both[20:20 + high, 30:30 + wide] = words
+both = both.view(Words); both.print, both.parts = _print(both), [('Plate', plate, (0, 0)), ('New', words, (30, 20))]
+def kinds(img, **how):
+    page = cg.doc(300, 200); page.add(img, 'Badge', at=(50, 40), **how); page.save('badge.psd')
+    return [[one.kind, one.name, one.parent.name, one.left, one.top] for one in PSDImage.open('badge.psd').descendants()]
+print(json.dumps(kinds(both)))
+glance.file_words('badge.psd', ['a badge with the word New'], True, [])
+kinds(both, opacity=0.5); painted = both.copy(); painted[0, 0] = 9; print(json.dumps(kinds(painted)))`);
+    expect(why).toBeNull();
+    const [group, finding, shared, changed, picture] = printed.trim().split('\n');
+    expect(JSON.parse(group!)).toEqual([['group', 'Badge', 'Root', 50, 40], ['pixel', 'Plate', 'Badge', 50, 40], ['type', 'New', 'Badge', 80, 60]]);
+    expect(finding).toBe('null');
+    expect([shared, changed]).toEqual([expect.stringContaining('cannot share an opacity'), expect.stringContaining('was changed after')]);
+    expect(JSON.parse(picture!)).toEqual([['pixel', 'Badge', 'Root', 50, 40]]);
   });
 
   it('takes a cut-out wherever it takes a mask, and gives the same', async () => {

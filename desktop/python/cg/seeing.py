@@ -15,6 +15,10 @@ class NothingFound(Exception):
     pass
 
 
+class NoFinder(Exception):
+    """Nobody looked: this Mac has nothing that finds a thing by its name. That the thing is not there is NothingFound."""
+
+
 def _plain(value):
     if isinstance(value, Cut):
         return value.view(np.ndarray)
@@ -98,6 +102,8 @@ def _asked(tool, img, args):
     said, blocks = link.here().call(tool, args, [img])
     if not said['ok']:
         raise RuntimeError(f'cg.{tool} did not work: {said["why"]}')
+    if 'noFinder' in said['value']:
+        raise NoFinder(said['value']['noFinder'])
     height, width = img.shape[:2]
     return said['value'], [np.frombuffer(one, np.uint8).reshape(height, width).astype(np.float32) / 255 for one in blocks]
 
@@ -110,10 +116,13 @@ def _words(words):
 
 @told
 def find(img, words=None):
-    """cg.find(img, "the mug") -> a list of things, the likeliest first; without words, what stands out in the picture.
+    """cg.find(img) -> a list of what stands out; cg.find(img, "the mug") -> the mugs, or cg.NoFinder: few Macs find by words.
+    The likeliest comes first, and what is not there gives an empty list. cg.cutout(img, "the mug") raises cg.NothingFound then, and cg.NoFinder too.
     Each has .box (x0, y0, x1, y1), .mask (float 0 to 1, as large as the picture), .color, .part_of (the number in this list
     of the thing it is a part of), .sure and .why. Where .sure is False, look before you act: cg.show(img, over=thing.mask)."""
     value, masks = _asked('find', picture(img), {'words': _words(words)})
+    if words and not value['things']:
+        print(f'cg.find: nothing in the picture was found as "{words}". If you see it there, call it by a plainer word.')
     return [Thing(tuple(one['box']), one['color'], one['sure'], one['why'], one['partOf'], mask) for one, mask in zip(value['things'], masks)]
 
 
@@ -143,6 +152,9 @@ def cutout(img, words=None, box=None, mask=None):
     made = _cut(photo, part, spot, size, sure, why, soft >= edges.SOFT_SHARE)
     # A mask of one's own may end where the photo shows no edge, and a thing may be cut off by the photo and still be laid rightly.
     doubts = selfcheck.rim(img, whole, mask is None) + selfcheck.doubts_of('whole', check.whole(img, whole), False)
+    if mask is None:
+        # One warning in fifteen is false, so it is something to look at and never a fault that is certain.
+        doubts = selfcheck.doubts_of('parts', check.parts(img, whole), False) + doubts
     if doubts:
         made.ok, made.why = False, selfcheck.said(doubts, why)
         selfcheck.tell('cutout', doubts, img, made)
