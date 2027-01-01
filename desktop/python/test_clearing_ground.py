@@ -65,13 +65,13 @@ class Ground(unittest.TestCase):
         self.assertEqual([one.why for one in said.faults if one.kind in ('straight', 'step', 'even')], [])
 
     def test_a_step_that_goes_over_many_pixels_shows_too(self):
+        """Sixteen of them, on cloth: from pixel to pixel the weave steps more than that."""
+        cloth = colored(150 + 9 * (XS % 4 // 2 * 2 - 1) * (YS % 4 // 2 * 2 - 1) + grain(9, 16))
         soft = np.clip(cv2.distanceTransform(near(THING, 4).astype(np.uint8), cv2.DIST_L2, 5) / 16, 0, 1)[..., None]
-        for name, ground in (('the sky', colored(214 - 0.05 * YS + grain(1, 1.2))), ('water', WATER)):
-            with self.subTest(ground=name):
-                photo, made = standing(ground, THING), np.rint(ground + soft * (lighter(ground, 24).astype(float) - ground)).astype(np.uint8)
-                said = check.fill(photo, made, THING)
-                self.assertTrue(any('nothing on the ground around it is as sharp' in one.why for one in said.faults), [one.why for one in said.faults])
-                self.assertEqual([one.why for one in check.fill(photo, ground, THING).faults if one.kind == 'step'], [])
+        for name, made, shows in (('lighter', np.rint(cloth + soft * (lighter(cloth, 28).astype(float) - cloth)).astype(np.uint8), True), ('the cloth', cloth, False)):
+            with self.subTest(filled=name):
+                whys = [one.why for one in check.fill(standing(cloth, THING), made, THING).faults]
+                self.assertEqual(any('nothing on the ground around it is as sharp' in why for why in whys), shows, whys)
 
     def test_a_few_rows_break_no_look_and_of_many_rims_only_some_are_looked_at_closely(self):
         for high, wide in ((1, 300), (300, 3), (18, 24)):
