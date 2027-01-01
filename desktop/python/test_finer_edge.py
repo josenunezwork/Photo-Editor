@@ -76,6 +76,11 @@ class FinerEdge(unittest.TestCase):
                 np.testing.assert_array_equal(made[~band], mask[~band])
                 np.testing.assert_array_equal(made[far_out | deep], mask[far_out | deep])
                 self.assertLess(band.mean(), 0.35)
+        # A hair so faint that it does not count as found.
+        faint = np.maximum(thing, 0.1 * drawn(bar(400, 300, 575, 300, 2)))
+        made, band = asked(photo, mask, faint)
+        self.assertFalse(band[300, 570])
+        np.testing.assert_array_equal(made[~band], mask[~band])
 
     def test_hairs_that_the_mask_lacks_are_found_and_the_edge_comes_nearer_to_the_truth(self):
         dice = np.random.default_rng(7)
@@ -137,12 +142,16 @@ class FinerEdge(unittest.TestCase):
         made, _ = asked(photo_of(filled), whole(filled), true)
         np.testing.assert_array_equal(made[270:330, 370:430], 255)
 
-    def test_another_thing_beside_it_is_not_taken_along(self):
-        true, both = drawn(ball(300, 300, 110)), drawn(ball(300, 300, 110), ball(470, 300, 70))
-        photo = photo_of(both)
-        photo[both - true > 0.5] = (30, 60, 190)
-        made, _ = asked(photo, whole(true), both)
-        self.assertLess(made[240:360, 440:520].max(), 5)
+    def test_a_small_part_that_the_mask_lost_is_found_and_another_thing_beside_it_is_not_taken_along(self):
+        body = drawn(ball(300, 300, 110))
+        for name, more, color, is_own in (('a foot', ball(300, 420, 16), RED, True), ('something blue', ball(300, 420, 16), (30, 60, 190), False), ('something large', ball(300, 470, 70), RED, False)):
+            with self.subTest(name):
+                both = drawn(ball(300, 300, 110), more)
+                photo = photo_of(both)
+                photo[both - body > 0.5] = color
+                made, _ = asked(photo, whole(body), both)
+                there = made[422:432, 295:306]
+                self.assertTrue(there.min() > 250 if is_own else there.max() < 5, (there.min(), there.max()))
 
     def test_networks_that_see_something_else_change_nothing(self):
         thing, other = drawn(ball(300, 300, 80)), drawn(ball(480, 300, 110))
@@ -174,6 +183,10 @@ class FinerEdge(unittest.TestCase):
         self.assertEqual(len(squares), 6)
         self.assertLess(np.abs(fine - cover)[band].max(), 0.01)
         np.testing.assert_array_equal(fine[~band], cover[~band])
+        # Squares that do not agree leave no seam.
+        answers = iter((0.4, 0.6) * 3)
+        fine = finer_edge.strands_in(lambda _: np.full((1024, 1024), next(answers), np.float32), photo, cover, np.ones(cover.shape, bool))
+        self.assertLess(max(np.abs(np.diff(fine, axis=axis)).max() for axis in (0, 1)), 0.01)
 
 
 if __name__ == '__main__':

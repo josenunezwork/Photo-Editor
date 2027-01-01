@@ -243,7 +243,7 @@ def strands_in(ask, photo, cover, band):
     photo, known = (cv2.copyMakeBorder(one, *more, cv2.BORDER_REFLECT_101) for one in (photo, known))
     total, weight = np.zeros(known.shape, np.float32), np.zeros(known.shape, np.float32)
     slope = np.minimum(1, np.minimum(np.arange(SIDE) + 1, np.arange(SIDE)[::-1] + 1) / LAP)
-    square = (np.minimum(slope[None], slope[:, None]) ** 2 + 1e-4).astype(np.float32)
+    square = np.outer(slope, slope).astype(np.float32)
     for top in _places(high):
         for left in _places(wide):
             here = np.s_[top:top + SIDE, left:left + SIDE]

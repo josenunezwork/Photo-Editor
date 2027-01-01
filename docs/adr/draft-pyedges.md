@@ -36,15 +36,15 @@ there in the mask and are mostly gone:
 
 | | the mask | rules of the trial | as built |
 |---|---|---|---|
-| shawls with a fringe, partly the ground's color | 124.8 | 103.6 (24.4) | 86.8 (8.4) |
+| shawls with a fringe, partly the ground's color | 124.8 | 103.6 (24.4) | 86.6 (8.2) |
 | knit hat, wool and hair | 107.3 | 63.1 (0) | 66.1 (0) |
-| plush with a fringed scarf | 54.0 | 34.8 (1.4) | 34.4 (0.5) |
-| long hair on a lawn, green on green | 500.2 | 286.7 (0) | 312.9 (0) |
+| plush with a fringed scarf | 54.0 | 34.8 (1.4) | 34.6 (0.5) |
+| long hair on a lawn, green on green | 500.2 | 286.7 (0) | 312.0 (0) |
 | ball of rattan with holes | 111.4 | 15.3 (0) | 15.6 (0) |
-| blond hair before oak boards | 161.4 | 155.1 (2.5) | 155.2 (2.6) |
-| cream plush before a cream wall | 67.5 | 48.4 (2.8) | 52.6 (2.6) |
+| blond hair before oak boards | 161.4 | 155.1 (2.5) | 155.2 (2.5) |
+| cream plush before a cream wall | 67.5 | 48.4 (2.8) | 52.5 (2.6) |
 
-- With the mask that `cg.cutout` has today, the same seven go from 134.7 to 81.2, 59.3 to 40.8, 94.1 to 15.1, 184.6 to 125.6 and 84.1 to 57.3. Two stay bad, 4096.7 to 3749.4 and 1118.5 to 954.4: that mask had lost the shawls and the green hair,
+- With the mask that `cg.cutout` has today, the same seven go from 134.7 to 81.2, 59.3 to 40.8, 94.1 to 15.1, 184.6 to 125.7 and 84.1 to 57.2. Two stay bad, 4096.7 to 3748.3 and 1118.5 to 952.7: that mask had lost the shawls and the green hair,
   and the networks do not bring back what the mask does not know.
 - The square around the tip of a running dog's paw was covered to .57 in the mask and to .41 by the trial's rules. As built it is .57 again.
 - On a calm Mac with an M5 Ultra, both processes new: 2.3 to 2.6 s and 3.5 GB at 2 megapixels, 3.9 to 4.9 s and 3.7 GB at 12, 6.3 s and 4.1 GB at 24, 6.5 s and 5.5 GB at 48. The first call after the networks came takes up to 15 s. Once,
