@@ -56,8 +56,8 @@ function hostPlugin(root, answered) {
 /** The outside modules that the bundle names, each once. */
 export const outsideOf = (metafile) => [...new Set(Object.values(metafile.outputs).flatMap(({ imports }) => imports).filter(({ external }) => external).map(({ path }) => path))].sort();
 
-/** For a test: `tools`, the text of a module in the place of the command line's tools, and `limits`, of one in the place of a job's limits, and `entry`, another host. */
-export async function buildDeskHost({ root, out = nodePath.join(root, DESK_HOST_OUT), tools = null, limits = null, entry = DESK_HOST_ENTRY }) {
+/** For a test: `tools`, the text of a module in the place of the command line's tools, and `limits`, of one in the place of a job's limits. */
+export async function buildDeskHost({ root, out = nodePath.join(root, DESK_HOST_OUT), tools = null, limits = null }) {
   if (isHoldoutPath(root)) throw new Error('buildDeskHost: the repo path names a held-out folder');
   rmSync(out, { recursive: true, force: true });
   const { build } = await import('esbuild');
@@ -67,7 +67,7 @@ export async function buildDeskHost({ root, out = nodePath.join(root, DESK_HOST_
     absWorkingDir: root, entryPoints: [nodePath.join(root, from)], outfile, bundle: true, platform: 'node', format: 'esm', target: 'node24', metafile: true, logLevel: 'silent',
     alias: { '@': nodePath.join(root, 'src') }, banner: { js: BANNER }, plugins: [hostPlugin(root, answered)],
   });
-  const { metafile, warnings } = await bundled(entry, bundle), question = await bundled(QUESTION_ENTRY, nodePath.join(out, QUESTION_BUNDLE));
+  const { metafile, warnings } = await bundled(DESK_HOST_ENTRY, bundle), question = await bundled(QUESTION_ENTRY, nodePath.join(out, QUESTION_BUNDLE));
   const bad = importWarnings([...warnings, ...question.warnings]);
   if (bad.length > 0) throw new Error(`buildDeskHost: ${bad.map(({ text }) => text).join('; ')}`);
   const outside = [...new Set([...outsideOf(metafile), ...outsideOf(question.metafile)])].sort(), network = outside.filter(name => NETWORK.test(name));
