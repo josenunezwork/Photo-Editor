@@ -72,7 +72,8 @@ def is_cut_from_file(cut):
 
 
 def cuts():
-    return [note.of for note in reversed(_cuts)]
+    """All that `cut_from` may give, and whether `is_cut_from_file`."""
+    return [(note.of, note.from_file) for note in reversed(_cuts)]
 
 
 def _is_file_turned(picture):
