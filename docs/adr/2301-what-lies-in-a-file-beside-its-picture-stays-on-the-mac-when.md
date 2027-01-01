@@ -1,4 +1,4 @@
-# ADR draft — What lies in a file beside its picture stays on the Mac when Ask works on it, and so do the person's own notes for Claude
+# ADR 2301 — What lies in a file beside its picture stays on the Mac when Ask works on it, and so do the person's own notes for Claude
 
 Status: draft. Decided by lane kitnotes on 31 December 2026, on the owner's order, after a reading of the code and a second reading of the
 first mend. It takes the place of two sentences of ADR 2198 and ADR 2202: that a program may know the day a photo was taken, and that a
