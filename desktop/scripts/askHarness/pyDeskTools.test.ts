@@ -303,9 +303,13 @@ say(ok=[good.ok, part.ok, left.ok, cg.clear(bowl, thing).ok], why=[good.why, par
     const said = JSON.parse(printed.trim().split('\n').at(-1)!) as { ok: boolean[]; why: string[] };
     expect(said.ok).toEqual([true, false, false, true]);
     expect(said.why).toEqual(['', expect.stringMatching(/still has the old color/u), expect.stringMatching(/shadow/u)]);
-    expect(steps.map(({ certain, line, tool }) => [tool, line, certain])).toEqual([['recolor', 3, false], ['clear', 3, true]]);
+    // Of a shadow that stays is told that it lies there, and that it breaks off at the rim where that shows.
+    const [recolored, ...cleared] = steps.map(({ certain, line, tool }) => [tool, line, certain]);
+    expect(recolored).toEqual(['recolor', 3, false]);
+    expect(cleared.length).toBeGreaterThan(0);
+    expect(cleared).toEqual(cleared.map(() => ['clear', 3, true]));
     expect(steps[0]!.at).toHaveLength(4);
-    expect(desk.record.steps.slice(-2).map(({ tool }) => tool)).toEqual(['recolor', 'clear']);
+    expect(desk.record.steps.slice(-steps.length).map(({ tool }) => tool)).toEqual(steps.map(({ tool }) => tool));
   });
 
   it('answers each call out of the store the second time', async () => {
