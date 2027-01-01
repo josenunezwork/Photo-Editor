@@ -341,7 +341,10 @@ yy, xx = np.mgrid[0:200, 0:200]; on = (xx - 100) ** 2 + (yy - 100) ** 2 < 2500; 
 photo = np.dstack([rng.integers(225, 240, (200, 200, 3)), np.full((200, 200), 255)]).astype(np.uint8); photo[on, :3] = (np.dstack([190 - yy // 2, 40 + xx // 4, 40 + yy // 4]) + (xx // 12 % 2 * 40)[..., None])[on]
 from cg import changes as files
 files.remember_file(photo); dyed = photo.copy(); dyed[on, :3] = photo[on][:, [2, 1, 0]]; cut = np.array(cg.cutout(asked_made(dyed, True, '', 'recolor', photo), mask=on.astype(np.float32)))
-out = cg.shadow(photo, cut, ground=np.full((240, 240, 4), (190, 200, 180, 255), np.uint8), at=(50, 50)); say(laid=[bool((out[100, 100, :3] == cut[100, 100, :3]).all()), out.ok])`)).toEqual({ laid: [true, true] });
+def told(img):
+    out = cg.shadow(img, cut, ground=np.full((240, 240, 4), (190, 200, 180, 255), np.uint8), at=(50, 50)); return [bool((out[100, 100, :3] == cut[100, 100, :3]).all()), out.ok]
+darker = photo.copy(); darker[..., :3] = photo[..., :3] * 0.9
+say(before=told(photo), changedOtherwise=told(darker)[1:])`)).toEqual({ before: [true, true], changedOtherwise: [false] });
   });
 
   // Last, for it makes so many notes that later cells get no steps. A row is an img, a column a mask: a cut-out, a plain copy of it, one that was recolored, and a bare mask.
