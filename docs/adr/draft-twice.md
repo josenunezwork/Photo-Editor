@@ -29,7 +29,7 @@ By kind, Opus took the right one over the wrong one in 13 of 13, over the nearly
 **What it costs.** Nothing on a Claude plan. Two wishes were done live, one try after the other on a busy Mac. A printed page at 300 dpi with a layered file: the tries took 180 and 171 s, and the choice 18 s. A repaired photo in a frame: 165 and 261 s, and 8 s. Side by side that is 23 and 56 s more than one try: the choice, and the wait for the slower one.
 One try held up to 10 GB with the app's own tools, so two at once may need about 17 GB. That was reckoned, not run.
 
-**What the numbers do not say.** 35 of 43 is far from luck, but that it is above 8 in 10 for pairs of every kind is no more than even. For two tries of Opus, which is what is built, it was right in all 37 pairs, 12 of them held apart, and these come from only four wishes. The judges were models, too.
+**What the numbers do not say.** 35 of 43 is far from luck, but that it is above 8 in 10 for pairs of every kind is no more than even. For two tries of Opus, which is what is built, it was right in all 37 pairs, 12 of them held apart, but those 12 come from only four wishes. The judges were models, too. One more pair was left out, because its verdict was seen before the way was fixed.
 
 **What it does not see.** Where each result has one small fault of another kind, it weighs them otherwise than the judges did: one common ground against a cast left on it, words beside a thing against a margin that is too narrow, a jagged rim against a damaged buckle. The judges called most of these unsure themselves.
 
