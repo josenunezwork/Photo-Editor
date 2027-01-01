@@ -13,7 +13,9 @@ On a host with at least 24 cores and 64 GB there are ten process shards instead 
 run at a lower priority than the build with its checks and the browser files, which are the longest chains.
 
 The browser files still run one after another in one controller, but from the start and no longer after the chunk check
-(ADR 0130). None of them reads the build or uses a fixed port. A failure beside other work still runs again alone.
+(ADR 0130). None of them reads the build. One,
+`service.binaryTransport.process.test.ts`, listens on two fixed ports that nothing else in the same check uses; two
+checks at once on one computer could clash there, as before. A failure beside other work still runs again alone.
 
 The long tests beside a landing run four at a time on such a host instead of two.
 
