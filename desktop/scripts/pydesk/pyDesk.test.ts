@@ -3,7 +3,7 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
-import { tmpdir } from 'node:os';
+import { release, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -107,7 +107,7 @@ for pid in (${other.pid}, os.getppid()):
         port = c.c_uint(0)
         tried(name, getattr(lib, name)(c.c_uint.in_dll(lib, 'mach_task_self_'), pid, c.byref(port)) == 0)
 tried('all of them', ask(1, 14, 0, 0)); tried('list', proc.proc_listpids(1, 0, room, 1 << 16) > 0)
-for name in (b'net.inet.tcp.pcblist_n', b'net.local.stream.pcblist', b'kern.bootsessionuuid', b'kern.bootargs'):
+for name in (b'net.inet.tcp.pcblist_n', b'net.local.stream.pcblist', b'kern.bootsessionuuid', b'kern.bootargs', b'kern.uuid', b'kern.hostname', b'net.link.generic.system'):
     size = c.c_size_t(len(room)); tried(name.decode(), lib.sysctlbyname(name, room, c.byref(size), None, 0) == 0)
 tried('memory for others', lib.shmget(0, 4096, 0o1600) >= 0); tried('locks for others', lib.semget(0, 1, 0o1600) >= 0); tried('letters for others', lib.msgget(0, 0o1600) >= 0)
 kit, core = c.CDLL('/System/Library/Frameworks/IOKit.framework/IOKit'), c.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
@@ -118,10 +118,10 @@ for name in ('/dev/mem', '/dev/bpf0', '/dev/tty', '/dev/oslog', '/dev/disk0'):
     try: os.open(name, os.O_RDONLY | os.O_NONBLOCK); tried(name, True)
     except OSError: tried(name, False)
 print(sorted(os.environ), 'marker' in str(os.environ))
-print('needed', platform.system(), platform.machine(), os.cpu_count() == cv2.getNumberOfCPUs(), os.getloadavg()[0] >= 0, os.sysconf('SC_ARG_MAX') > 0, os.sysconf('SC_PHYS_PAGES') > 0)`);
+print('needed', platform.node(), platform.system(), platform.release() == '${release()}', platform.machine(), os.cpu_count() == cv2.getNumberOfCPUs(), os.getloadavg()[0] >= 0, os.sysconf('SC_ARG_MAX') > 0, os.sysconf('SC_PHYS_PAGES') > 0)`);
         expect([why, printed.match(/THROUGH.*/gu)]).toEqual([null, null]);
-        expect(printed.match(/refused/gu)).toHaveLength(43);
-        expect(printed).toContain("'TMPDIR'] False\nneeded Darwin arm64 True True True True\n");
+        expect(printed.match(/refused/gu)).toHaveLength(46);
+        expect(printed).toContain("'TMPDIR'] False\nneeded mac Darwin True arm64 True True True True\n");
       } finally { other.kill(); }
     });
 
