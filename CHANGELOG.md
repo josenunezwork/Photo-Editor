@@ -44,7 +44,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - One **Ctrl-C** while a wish is made or looked at keeps the picture that is there, and says that its check was not finished and what it cost. Run the same command again to go on: an answer that came before the stop is not asked or paid for again. Only `python` begins anew. Press **Ctrl-C** once more to end at once.
 
 ### Light in a dark photo, in Ask and in Python
-- A dark photo of a product on pale ground now gets the light it lacks. Before, it often stayed dark and was called fine. A photo that is light enough stays exactly as it is, and so does a lit thing before black or a night with lamps.
+- Most dark photos of a product on pale ground now get the light they lack. Before, they often stayed dark and were called fine. A photo that is light enough stays exactly as it is, and so does a lit thing before black or a night with lamps.
 - Where the photo cannot show how much light is missing, it gets the smaller step. What is still dark says so. Name a place that is white in truth, or say how light it should be, and it goes by that.
 
 ### A plain new background from Ask
