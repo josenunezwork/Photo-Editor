@@ -4,7 +4,7 @@ import numpy as np
 
 from ..pictures import cover_in
 
-HALF, STRIP = 128, 256
+HALF = 128
 _S = np.arange(256) / 255
 LINEAR = np.where(_S <= 0.04045, _S / 12.92, ((_S + 0.055) / 1.055) ** 2.4)
 LOG = np.log(np.arange(256) + 2.0)
@@ -84,22 +84,18 @@ def _edges(size, to):
 
 
 def _sums(channels, rows, cols, by=None):
-    """The sum of each cell, from a table of sums; whole numbers stay exact. `by`: how much each pixel counts.
-    The table is four to eight times as heavy as the picture: it is made for a strip of cells at a time."""
-    (y0, y1), (x0, x1) = rows, cols
-    out, at = np.empty((y0.size, x0.size) + channels.shape[2:]), 0
-    while at < y0.size:
-        top = int(y0[at])
-        to = max(at + 1, int(np.searchsorted(y1, top + STRIP, "right")))
-        part = np.ascontiguousarray(channels[top:y1[to - 1]])
+    """The sum of each cell, from tables of sums; whole numbers stay exact. `by`: how much each pixel counts."""
+    (y0, y1), (x0, x1), out = rows, cols, []
+    for first, end in strips(len(y0), len(channels) / len(y0)):
+        home = y0[first]
+        part, top, low = np.ascontiguousarray(channels[home:y1[end - 1]]), y0[first:end] - home, y1[first:end] - home
         if by is not None:
-            part = part * by[top:y1[to - 1]].astype(np.uint16)
-        # A table of 32 bits may run over; its differences are right all the same, for no cell is that large.
+            part = part * by[home:y1[end - 1]].astype(np.uint16)
+        # A table of bytes may run over 32 bits; its differences are right all the same, for no cell is that large.
         table = cv2.integral(part).view(np.uint32) if part.dtype == np.uint8 else cv2.integral(part, sdepth=cv2.CV_64F)
-        first, end = y0[at:to] - top, y1[at:to] - top
-        out[at:to] = table[np.ix_(end, x1)] - table[np.ix_(first, x1)] - table[np.ix_(end, x0)] + table[np.ix_(first, x0)]
-        at = to
-    return out
+        cell = table[np.ix_(low, x1)] - table[np.ix_(top, x1)] - table[np.ix_(low, x0)] + table[np.ix_(top, x0)]
+        out.append(cell.astype(np.float64))
+    return np.concatenate(out)
 
 
 def is_opaque(img):
