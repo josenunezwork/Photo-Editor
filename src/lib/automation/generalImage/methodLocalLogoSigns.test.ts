@@ -82,7 +82,7 @@ it('sees a label and a name over the edge that the outline took in', () => {
   expect(findLogoSign(named.raster, named.alpha)).toBe('across-the-product');
 });
 
-it("leaves a product its own print and its own flat doors", () => {
+it('leaves a product its own print and its own flat doors', () => {
   const name = letters(230, 300), printed = drawn((x, y) => name(x, y) ? INK : product(x, y) ? WOOD : [225, 225, 225], product);
   expect(findLogoSign(printed.raster, printed.alpha)).toBeNull();
   const gap = (x: number, y: number) => (x - 200) % 100 > 95 || (y - 180) % 100 > 95;
