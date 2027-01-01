@@ -54,6 +54,20 @@ say(mug=told(mug, cg.print_on(mug, blue, six, ground='stays'), six), bag=told(ba
     for (const { follows, inside, ok, outside } of Object.values(said)) { expect([ok, outside]).toEqual([true, 0]); expect(inside).toBeGreaterThan(1000); expect(follows).toBeGreaterThan(0.95); }
   });
 
+  it('prints no mirror picture by the order of the corners, says that it turned them, and prints one that was asked for', async () => {
+    const said = await facts<{ same: boolean[]; ok: boolean[]; why: string[]; mirrored: number[] }>(`
+half = blue.copy(); half[:, 100:, :3] = (240, 240, 240)
+right = cg.print_on(bag, half, cloth, on='cloth', ground='stays'); other = cg.print_on(bag, half, [cloth[n] for n in (0, 3, 2, 1)], on='cloth', ground='stays')
+round_, turned = cg.print_on(mug, half, six, ground='stays'), cg.print_on(mug, half, [six[n] for n in (2, 1, 0, 5, 4, 3)], ground='stays')
+mirror = cg.print_on(mug, half[:, ::-1], six, ground='stays')
+def sides(one): on = off(one, mug) > 8; xs = np.flatnonzero(on.any(0)); middle = (xs.min() + xs.max()) // 2; return float(light(one)[:, :middle][on[:, :middle]].mean() - light(one)[:, middle:][on[:, middle:]].mean())
+say(same=[bool((right == other).all()), bool((round_ == turned).all())], ok=[right.ok, other.ok, turned.ok], why=[right.why, other.why, turned.why], mirrored=[sides(round_), sides(mirror)])`);
+    expect([said.same, said.ok]).toEqual([[true, true], [true, true, true]]);
+    expect(said.why.map((one) => one.includes('mirror picture'))).toEqual([false, true, true]);
+    expect(said.mirrored[0]).toBeLessThan(-10);
+    expect(said.mirrored[1]).toBeGreaterThan(10);
+  });
+
   it('prints as wide as it was asked for, with its middle where it was asked for, and says when it had to go elsewhere', async () => {
     const { printed, steps } = await run(`
 made = cg.print_on(mug, blue, six, size=120, at=(280, 420), ground='stays')
