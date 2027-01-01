@@ -9,7 +9,7 @@ Before a question leaves, what it can cost at most is set aside. Its words were 
 - **The count is an estimate.** The page says that the bill may differ "by a small amount" and names no number. So 5 percent is our own margin. Once an answer of the wish was billed further from its count, that distance is taken on top. Never less is set aside than by usual words, whatever the count says, and never more than the utmost. A bill more than 5 percent above its count could still pass the amount, by some cents at most in our trials; only the utmost rules that out.
 - **Without a count within ten seconds the utmost decides.** Then a wish near its end can be refused that would have gone before.
 - **Where Claude refuses the key at the count**, that is the answer, not the price.
-- **At the Python desk nothing is counted.** There the utmost decides always, as its own note says.
+- **The Python desk in the app counts nothing.** There the utmost decides always, as its own note says. `npm run ask -- python --with key` is a wish like any other by key: it does ask for a count where it could be close.
 - **Nothing new leaves the Mac.** The count gets the same page, words and pictures, at the same address with the same key. It is asked only for a question that would have been sent before this change; one that is too dear by usual words is refused first, as before, and nothing of it is sent.
 - **A question can be counted and then refused**, when its count is too high for what is left. Its words and pictures did go to Claude then, for the count alone, after the person's yes and free.
 - The amounts themselves are unchanged. The card and the command now say "held to" an amount, not "never more than", because the count is an estimate.
