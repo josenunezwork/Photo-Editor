@@ -35,7 +35,7 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
     Several things: a call for each, on what the last one gave, and the same kind for all. One call with a clear page on which they all lie does as well, unless one touches another: two that touch count as one thing.
     Each shadow begins at the foot of its own thing. On what cg.shadow gave all fall to one side, also when more was laid or written on it since. Of another ground it does not know the light, and .why says so.
     Two things that are lit from two sides never look like one photo: mirror one first, photo[:, ::-1] and cut[:, ::-1], unless words are on it. .ok and .why say it, and .why from where the light comes.
-    Without ground -> the shadow alone, as a layer: black, see-through, as large as img.
+    Without ground -> the shadow alone, as a layer: black, see-through, as large as img. Layers do not know of each other: give those of one file the same to_right.
     kind: "floor"; "wall" for what hangs on one; "contact", only where it touches the ground; "own", the one in the photo, often faint, or cg.NothingFound is raised. Without a kind it is "floor", but what floats in its photo floats here, too, while it is alone.
     to_right -2 to 2, below 0 to the left; softer 0.1 to 10; strength 0 to 1, usually 0.72. Left out, they follow the photo."""
     if kind is not None and kind not in KINDS:
@@ -89,16 +89,22 @@ def shadow(img, mask=None, kind=None, ground=None, at=None, scale=1, to_right=No
         doubts.append(selfcheck.Doubt('light', f'Two kinds of shadow lie on this ground, {SEEN_AS[before]} and {SEEN_AS[laid]}: give all its things the same kind.', None, {}, False))
     if ground is None:
         out, is_fine = _alone(dark, size), dark is not None
+        falls = lit if kind != 'contact' and dark is not None else None
+        one_before = lit_grounds.side_of_layer_before(falls)
+        if falls and one_before and one_before != falls:
+            said.append(f'The layer taken before this one falls to the {_far_from(one_before)}, this one to the {_far_from(falls)}: where both go into one file, give them the same to_right.')
     else:
         corner = box[:2] if at is None else spot(at)
-        out = lay(cut, ground if dark is None else _darkened(ground, dark, corner, box, float(scale)), at=corner, scale=scale)
+        shaded, place = (ground, None) if dark is None else _darkened(ground, dark, corner, box, float(scale))
+        out = lay(cut, shaded, at=corner, scale=scale)
         # What its photo cuts off at the foot is right where the new ground ends there, too.
         is_at_edge = corner[1] + (box[3] - box[1]) * scale >= ground.shape[0] - 1
         is_fine = bool(out.ok) and (dark is not None or is_at_edge)
         said = [out.why, '' if dark is None and is_at_edge else told_so['why'] if dark is not None else f'{told_so["why"]} Let it end at the lower edge of the new ground, too, or take another photo.']
         doubts += [] if is_checked else selfcheck.rim(img, cover, False)
         now = lit_grounds.Ground(lit_before, was_seen, before or laid) if lit_before else lit_grounds.Ground(lit, is_seen, before or laid)
-        lit_grounds.remember(ground, out, now)
+        if place:
+            lit_grounds.remember(ground, shaded, np.asarray(out), place, now)
         if known is None and now.lit_from and kind != 'contact' and not lit_grounds.is_plain(ground):
             said.append(f'The light of the ground itself is not known: look whether other shadows on it fall to the {_far_from(now.lit_from)}, too, or say to_right.')
     selfcheck.tell('shadow', doubts, img if ground is None or out.shape != ground.shape else ground, out)
@@ -203,19 +209,20 @@ def _alone(dark, size):
 
 
 def _darkened(ground, dark, corner, box, scale):
+    """And in what place of it the shadow lies."""
     layer, left, top = dark
     if scale != 1:
         layer = cv2.resize(layer, (max(1, round(layer.shape[1] * scale)), max(1, round(layer.shape[0] * scale))), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
     x, y = corner[0] + round((left - box[0]) * scale), corner[1] + round((top - box[1]) * scale)
     y0, x0, y1, x1 = max(0, y), max(0, x), min(ground.shape[0], y + layer.shape[0]), min(ground.shape[1], x + layer.shape[1])
     if y1 <= y0 or x1 <= x0:
-        return ground
+        return ground, None
     out, part = ground.copy(), layer[y0 - y:y1 - y, x0 - x:x1 - x]
     under = ground[y0:y1, x0:x1]
     if under[..., 3].min() < 255:
         out[y0:y1, x0:x1] = np.where(part[..., None] > 0, _mixed(np.dstack([np.zeros((*part.shape, 3), np.float32), part]), under.astype(np.float32) / 255), under)
-        return out
+        return out, (x0, y0, x1, y1)
     # Of a soft shadow on an even ground one would see the steps from one value to the next, and each color steps at another place: so all three are rounded by one fine grain.
     grain = np.random.default_rng(1).random(part.shape, np.float32)[..., None]
     out[y0:y1, x0:x1, :3] = np.where(part[..., None] > 0, np.minimum(255, np.floor(under[..., :3] * (1 - part[..., None]) + grain)), under[..., :3]).astype(np.uint8)
-    return out
+    return out, (x0, y0, x1, y1)

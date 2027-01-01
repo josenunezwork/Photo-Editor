@@ -213,6 +213,20 @@ say(names=list(ways), right=right, ok=ok)`);
     expect(Object.fromEntries(said.names.map((name, n) => [name, [said.right[n], said.ok[n]]]))).toEqual(Object.fromEntries(said.names.map((name) => [name, [true, false]])));
   });
 
+  it('does not speak of a shadow that is not there, where only the thing lies on a ground as it lay on another', async () => {
+    const said = await facts<{ why: string[]; ok: boolean[] }>(`
+first = cg.shadow(other, kind='contact', ground=page(500, 900), at=(80, 120)); alone = cg.lay(other, page(500, 900), at=(80, 120)); dim = np.full((500, 900, 4), (90, 92, 98, 255), np.uint8); faint = cg.shadow(other, kind='contact', ground=dim, at=(80, 120))
+made = [cg.shadow(runner, kind='floor', ground=ground, at=(480, 200)) for ground in (first, np.array(first), alone, np.array(faint))]; say(why=[one.why for one in made], ok=[one.ok for one in made])`);
+    expect(said.why.map((why) => why.includes('Two kinds of shadow'))).toEqual([true, true, false, true]);
+    expect(said.ok[2]).toBe(true);
+  });
+
+  it('says it where two shadows that are taken as layers fall to two sides, for they may go into one file', async () => {
+    const said = await facts<{ why: string[] }>(`made = [cg.shadow(thing, kind='contact'), cg.shadow(thing), cg.shadow(other), cg.shadow(other), cg.shadow(thing, to_right=0.8), cg.shadow(thing, kind='contact')]; say(why=[one.why for one in made])`);
+    expect(said.why.map((why) => why.includes('The layer taken before this one'))).toEqual([false, false, true, false, false, false]);
+    expect(said.why[2]).toContain('falls to the left, this one to the right');
+  });
+
   it('says it where the light of the ground is not known, and nothing of it on an empty one', async () => {
     const said = await facts<{ why: string[]; ok: boolean[] }>(`
 strange = page(500, 1000); strange[300:440, 120:300, :3] = (60, 90, 120); cv2.ellipse(strange, (330, 436), (90, 14), 0, 0, 360, (150, 140, 130, 255), -1); lighter = np.linspace(200, 250, 1000).astype(np.uint8)[None, :, None] * np.ones((500, 1, 3), np.uint8)
