@@ -170,7 +170,7 @@ it('cuts a thing out with some room around what was measured, by `same` and by a
 it('says of a thing that its photo cuts off that it stays at that edge of the new picture, and nothing of the others', async () => {
   const cutOff: typeof SHOTS = { ...SHOTS, 'c.jpg': [400, 600, [0, 260, 140, 540], '#e4e4e0'] }, printed: string[] = [], ask: Start['ask'] = async (...given) => { const one = await (asks(cutOff) as unknown as (...all: unknown[]) => Promise<{ header: { left: number } }>)(...given); return { ...one, header: { ...one.header, cutOff: one.header.left === 0 ? ['left'] : [] } } as never; };
   const all = await made(`photos.same(${TARGET})`, [], { ...start(cutOff), ask, print: (line) => { printed.push(line); } });
-  expect([all.length, printed.filter((line) => line.includes('cuts it off'))]).toEqual([3, ['Careful: c.jpg: the photo cuts it off at the left, so it stays at that edge.']]);
+  expect([all.length, printed.filter((line) => line.includes('cuts it off'))]).toEqual([3, ['Careful: c.jpg: the photo cuts it off at the left, so it stays at that edge and breaks the one look of the set.']]);
   // Where only the ground is another one it lies where it lay in its photo.
   printed.length = 0;
   await made("photos.same({ground: '#ffffff', shadow: 0})", [], { ...start(cutOff), ask, print: (line) => { printed.push(line); } });

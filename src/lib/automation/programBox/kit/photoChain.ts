@@ -74,6 +74,8 @@ export interface ChainCommands {
   readonly files: { readonly photos: readonly string[] };
   /** What stands out in a picture that is made all the same: the photo is one to look at (seenWords.ts, `CAREFUL`). */
   readonly doubt?: (words: string) => void;
+  /** What `work` has to say of itself at once names this photo. */
+  readonly about?: <T>(name: string, work: () => T) => T;
   /** For whoever wrote the program alone, and nothing is wrong. */
   readonly note?: (words: string) => void;
   /** In a recipe: the photo that a shape like '4:5' is counted on, whatever photo it runs on, so that a folder comes out in one size. */
@@ -206,6 +208,8 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
   /** Whether the deep library has a function by this name. */
   static isInLibrary(one: unknown, name: string): boolean { return one instanceof Work && #shop in one && one.front === 4 && name in one.#shop.kit.px; }
   get front(): Front { return this.#shop.front; }
+  /** A command that can say something of what it made: of several photos it says of which one. */
+  private about<T>(work: () => T): T { const { about, files: { photos } } = this.#shop.kit, name = this.source.name(); return about && photos.length > 1 && photos.includes(name) ? about(name, work) : work(); }
   /** The one door of all changes: what they cannot stand behind goes into `wrong`, and so does an unsure cut that they were built on. */
   private checked(says: string | ((called: string, state: State) => string), work: (state: State) => Promise<Made> | Made, { note = {}, takesThing = false }: { readonly note?: Note; readonly takesThing?: boolean } = {}): Work {
     return this.next(async (state) => {
@@ -427,7 +431,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     for (const { box, data } of places) {
       let all = 0, same = 0;
       for (let p = 0; p < data.length; p += 1) if (data[p]! > 127) { all += 1; if ([0, 1, 2].every((c) => Math.abs(photo.data[p * 4 + c]! - made.data[p * 4 + c]!) <= AS_IT_WAS)) same += 1; }
-      if (all && same > all * MOST_LEFT) this.#shop.kit.doubt?.(`recolor: what was joined at ${toldPlace(box, photo, this.#shop.unit)} has a color of its own and stayed as it was. By itself: photo.only(${toldPlace(box, photo, this.#shop.unit)}).recolor('${color}').`);
+      if (all && same > all * MOST_LEFT) this.about(() => this.#shop.kit.doubt?.(`recolor: what was joined at ${toldPlace(box, photo, this.#shop.unit)} has a color of its own and stayed as it was. By itself: photo.only(${toldPlace(box, photo, this.#shop.unit)}).recolor('${color}').`));
     }
   }
   light(by: number | { readonly white: Place | Ready } | { readonly warmer: number }): Work {
@@ -437,10 +441,10 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     if (this.#shop.front === 4 && typeof by !== 'number' && !isWarmth && white === undefined) throw new Error('light takes a number from -1 to 1, photo.light(0.4), or {white: place}, a place that is white in truth.');
     return this.makes(this.#shop.front === 4 && by === 0 ? 'its light is as it was' : typeof by === 'number' ? (by > 0 ? 'it is lighter now' : 'it is darker now') : isWarmth ? (by.warmer > 0 ? 'its light is warmer now' : 'its light is cooler now') : 'the tint is gone', async (state) => {
       const { kit } = this.#shop, { on, photo } = state, how = typeof by === 'number' ? { by } : isWarmth ? by : { white: isPlace(white) || !(isReady(white) || Array.isArray(white)) ? this.inPhoto(state, white!, 'light({white: place})') : innerBox(await this.masked(state, white as Many<Ready | Place>)) };
-      if (!on) return call(kit.fixLight, photo, how);
-      if (typeof by !== 'number') return laidOver(photo, call(kit.fixLight, photo, how), this.cover(state));
+      if (!on) return this.about(() => call(kit.fixLight, photo, how));
+      if (typeof by !== 'number') return laidOver(photo, this.about(() => call(kit.fixLight, photo, how)), this.cover(state));
       // Of the place alone, or the light of all the rest would decide how much.
-      const { box } = maskOf(photo, on), part = call(kit.fixLight, call(kit.cut, photo, box), how);
+      const { box } = maskOf(photo, on), part = this.about(() => call(kit.fixLight, call(kit.cut, photo, box), how));
       return laidOver(photo, pastedIn(photo, part, box), this.cover(state));
     });
   }
@@ -476,7 +480,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
       for (const [name, layer] of Object.entries(layers)) { if (name === 'thing' && reflection) { const mirror = mirrorBelow(kit.px, at, reflection); (layers as Record<string, Picture>)['reflection'] = mirror; doc.add(mirror, { name: 'reflection' }); } doc.add(layer, { name }); }
       // Asked for in so many words: smaller is not what they said. In a recipe the other photos of the folder say how large, so it is made as large as it can be, and told.
       const wanted = fills ?? (isRecipe && isSet ? (hasWords ? FILLS_BELOW_WORDS : FILLS) : 0), small = much < wanted * NEARLY ? `${called ?? 'The thing'} fills only ${Math.round(much * 100).toString()} % of the picture and not ${Math.round(wanted * 100).toString()} %: the photo has no more pixels of it, larger it would get soft.` : null, wrong: string[] = [];
-      if (small) kit.doubt?.(small);
+      if (small) this.about(() => kit.doubt?.(small));
       // One pixel is only the rounding of its size and its place, where it goes from edge to edge.
       const past = (by: number): number => (by > 1 ? by : 0), out = this.#shop.front === 4 && stands ? leavesAt({ left: past(-now.left), top: past(-now.top), right: past(now.right - size.width), bottom: past(now.bottom - size.height) }, { ...at, width: now.right - now.left, height: now.bottom - now.top }, thing.cutOff ?? []) : null;
       if (out) wrong.push(`${out}, and is cut off there: another place in {at}, or a smaller {fills}.`);
@@ -496,8 +500,8 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     const across = isFour && (ends('left') || ends('right')) ? undefined : at?.[0], down = isFour && (ends('bottom') || ends('top')) ? undefined : at?.[1], sharpest = this.#shop.unit === 'recipe 4' ? call(kit.tallest, thing) : Infinity;
     let whole: Thing = thing;
     // From one edge to the other it can be no smaller, or one would see where the photo ended.
-    if (tall > sharpest) { kit.doubt?.(`${thing.name ?? 'The thing'} goes from one edge of the photo to the other, so it is enlarged ${(tall / sharpest * MOST_ENLARGED).toFixed(1)} times and soft.`); whole = { ...thing, ...enlargeWithDetail(thing, { width: Math.round(thing.width * tall / thing.height), height: tall }) }; }
-    return call(kit.stand, whole, { centerX: Math.round(across !== undefined ? across * width : ends('left') ? wide / 2 : ends('right') ? width - wide / 2 : width / 2), foot: down !== undefined ? Math.round(down * height) : ends('bottom') ? height : ends('top') ? tall : Math.round(hasWords ? Math.max(tall, FOOT_BELOW_WORDS * height) : (height + tall) / 2), height: tall });
+    if (tall > sharpest) { this.about(() => kit.doubt?.(`${thing.name ?? 'The thing'} goes from one edge of the photo to the other, so it is enlarged ${(tall / sharpest * MOST_ENLARGED).toFixed(1)} times and soft.`)); whole = { ...thing, ...enlargeWithDetail(thing, { width: Math.round(thing.width * tall / thing.height), height: tall }) }; }
+    return this.about(() => call(kit.stand, whole, { centerX: Math.round(across !== undefined ? across * width : ends('left') ? wide / 2 : ends('right') ? width - wide / 2 : width / 2), foot: down !== undefined ? Math.round(down * height) : ends('bottom') ? height : ends('top') ? tall : Math.round(hasWords ? Math.max(tall, FOOT_BELOW_WORDS * height) : (height + tall) / 2), height: tall }));
   }
   /** The photo that a shape is counted on: in a recipe of front 4 the same one for all. */
   private sizedBy(photo: Picture): { readonly width: number; readonly height: number } { return this.#shop.unit === 'recipe 4' ? this.#shop.kit.usual ?? USUAL : photo; }
@@ -514,14 +518,14 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
       const all = [...(await this.stays(state, keep, 'print')).keep ?? [], ...(off ? [off.cut('what stays')] : [])], cover = on === null ? null : this.cover(state);
       // All but the thing, as `without` has it, is no place of its own: the rim is the one of the thing.
       const isRest = cover !== null && !state.soft && off?.data.length === cover.length && cover.every((one, p) => one + off.data[p]! > 250);
-      const { misfits, ...made } = call(this.#shop.kit.blur, photo, much, { ...how, ...(all.length ? { keep: all } : {}), ...(cover && !isRest ? { on: new Mask(photo, cover) } : {}) });
+      const { misfits, ...made } = this.about(() => call(this.#shop.kit.blur, photo, much, { ...how, ...(all.length ? { keep: all } : {}), ...(cover && !isRest ? { on: new Mask(photo, cover) } : {}) }));
       return { photo: made, parts: {}, wrong: misfits.map(sentence) };
     });
   }
   /** The thing in its own photo, set anew with its shadow. */
   private set(step: string, says: string, how: (state: State) => MoveHow): Work {
     return this.next(async (was) => {
-      const state = await this.withThing(was, step), { called, photo, said } = state, thing = this.cutThing(state, step), beside = await this.beside(state, maskOf(photo, thing)), made = await call(this.#shop.kit.moved, photo, thing, { ...how(state), ...(beside.length ? { keep: beside } : {}) }), { data, height, misfits, parts, width } = made;
+      const state = await this.withThing(was, step), { called, photo, said } = state, thing = this.cutThing(state, step), beside = await this.beside(state, maskOf(photo, thing)), made = await this.about(() => call(this.#shop.kit.moved, photo, thing, { ...how(state), ...(beside.length ? { keep: beside } : {}) })), { data, height, misfits, parts, width } = made;
       return { ...this.told(state, true, misfits.map(sentence)), photo: { ...photo, data, height, width }, parts, on: parts.thing, off: null, isOld: false, isShare: false, isOnly: false, said: [...said, sentence(`${called ?? 'it'} ${says}`)] };
     }, { isChange: true });
   }
@@ -552,7 +556,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
   print(logo: string | Picture | Work, corners: Outline, how: PrintHow<Work> = {} as PrintHow<Work>): Work {
     this.takes(logo); used(how.keep);
     return this.checked('it is printed on now', async (state) => {
-      const face = this.inPhoto(state, corners, 'print') as Outline, { photo: print, wrong = [] } = await this.#shop.pictured(logo), made = call(this.#shop.kit.printOn, state.photo, print, face, { ...how, ...await this.stays(state, how.keep, 'print') });
+      const face = this.inPhoto(state, corners, 'print') as Outline, { photo: print, wrong = [] } = await this.#shop.pictured(logo), stays = await this.stays(state, how.keep, 'print'), made = this.about(() => call(this.#shop.kit.printOn, state.photo, print, face, { ...how, ...stays }));
       const checked = printChecked(state.photo, made, face, Array.isArray(how.at) ? how.at as readonly [number, number] : null);
       return { ...checked, wrong: [...checked.wrong, ...wrong], parts: {} };
     });
@@ -615,10 +619,10 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
       const { on, photo } = state;
       if (!on) throw new Error("reword needs to know where the old words stand: photo.only([left, top, right, bottom]).reword('Amber Vanilla', 'Honey Oat'), the box close around that one line.");
       const box = isCut(on) ? maskOf(photo, on).box : null;
-      return call(this.#shop.kit.reword, photo, box ? [box.left, box.top, box.right, box.bottom] : on, place, old);
+      return this.about(() => call(this.#shop.kit.reword, photo, box ? [box.left, box.top, box.right, box.bottom] : on, place, old));
     });
   }
-  private reworded(place: Place | Ready, old: string, now: string): Work { used(place); return this.makes(now ? `“${old}” is “${now}” now` : `“${old}” is gone`, async (state) => call(this.#shop.kit.reword, state.photo, await this.around(state, place, 'reword'), old, now)); }
+  private reworded(place: Place | Ready, old: string, now: string): Work { used(place); return this.makes(now ? `“${old}” is “${now}” now` : `“${old}” is gone`, async (state) => { const at = await this.around(state, place, 'reword'); return this.about(() => call(this.#shop.kit.reword, state.photo, at, old, now)); }); }
   /** The whole photo. Behind a thing it is refused, for there it could as well mean the thing alone. */
   turn(degrees: number, { level = false }: { readonly level?: boolean } = {}): Work {
     if (this.note.isWhere && this.#shop.front === 4) {
@@ -699,7 +703,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     return this.next(async (state) => {
       const { on, photo, said, way } = state, stays = keep === undefined ? on === null ? undefined : [isCut(on) ? maskOf(photo, on).box : on] : (await this.stays(state, keep)).keep;
       const stands = (shape: Shape): object => (this.#shop.front === 3 || more.at === undefined ? {} : { at: sharesOf(spotIn('fit', more.at, pixelsOf('fit', shape as Size, this.sizedBy(photo)), this.#shop.unit, { is: 'at is where the middle of its foot stands', isExact: Array.isArray(shape) })) });
-      const made = all.map((one) => ({ name: nameOfShape(one), photo: this.inOneSize(one, photo, (shape) => call(this.#shop.kit.fit, photo, shape, { ...more, ...stands(one), ...(stays ? { keep: stays } : {}) }), more.weight !== undefined) })), [{ photo: now }] = made as [typeof made[number]], { by, left, top } = now.came, moved = shiftedBy(-left * by, -top * by, by), stops = [...new Set(made.flatMap(({ photo: { stops } }) => stops))];
+      const made = all.map((one) => ({ name: nameOfShape(one), photo: this.inOneSize(one, photo, (shape) => this.about(() => call(this.#shop.kit.fit, photo, shape, { ...more, ...stands(one), ...(stays ? { keep: stays } : {}) })), more.weight !== undefined) })), [{ photo: now }] = made as [typeof made[number]], { by, left, top } = now.came, moved = shiftedBy(-left * by, -top * by, by), stops = [...new Set(made.flatMap(({ photo: { stops } }) => stops))];
       const look = [...new Set(made.flatMap(({ photo: { wrong } }) => wrong))].filter((one) => !stops.includes(one));
       return { ...this.told(state, on !== null, stops), photo: now, parts: {}, way: thenBy(way, moved), on: movedOn(on, moved, photo, now), off: null, isOld: true, isShare: false, isOnly: false, said: [...said, ...(isList ? [`There are ${all.length.toString()} formats of it now: ${made.map(({ name }) => name).join(', ')}.`] : [now.said]), ...look], ...(isList ? { formats: made } : {}) };
     }, { isChange: true });
@@ -710,13 +714,13 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     const { height, width } = pixelsOf('fit', shape as Size, this.sizedBy(photo)), told = `${width.toString()} by ${height.toString()}`;
     if (isLight) return fitted([width, height]);
     const made = fitted(typeof shape === 'string' && !/^\s*\d{3}/u.test(shape) ? shape : `${width.toString()}:${height.toString()}`), by = width / made.width, size = { width, height };
-    if (by > MOST_ENLARGED) this.#shop.kit.doubt?.(`The photo is too small for ${told} pixels, so it is enlarged ${by.toFixed(1)} times and soft.`);
+    if (by > MOST_ENLARGED) this.about(() => this.#shop.kit.doubt?.(`The photo is too small for ${told} pixels, so it is enlarged ${by.toFixed(1)} times and soft.`));
     return { ...made, ...(by > PLAIN_ENLARGED ? enlargeWithDetail(made, size) : call(this.#shop.kit.resize, made, { ...size, fit: 'stretch' })), said: made.said.replace(`${width.toString()}:${height.toString()}`, told), came: { ...made.came, by: made.came.by * by } };
   }
   /** Alone on a picture of a given size, as large as looks even beside the others of a set, and on the line they all stand on. */
   stand(how: StandSetOptions = {}): Work {
     return this.next(async (was) => {
-      const state = await this.withThing(was, 'stand'), { called, said } = state, made = call(this.#shop.kit.stand, this.cutThing(state, 'stand'), { size: [1600, 1600], ...how }) as unknown as Picture & Told;
+      const state = await this.withThing(was, 'stand'), { called, said } = state, made = this.about(() => call(this.#shop.kit.stand, this.cutThing(state, 'stand'), { size: [1600, 1600], ...how })) as unknown as Picture & Told;
       return { ...this.told(state, true), photo: made, parts: {}, given: made, way: HERE, on: null, off: null, worn: undefined, hasLaid: false, isOld: true, isShare: false, isOnly: false, said: [...said, `Alone on a picture of ${made.width.toString()} by ${made.height.toString()} now: ${called ?? 'the thing'}.`, ...made.wrong] };
     }, { isChange: true });
   }
@@ -727,7 +731,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     this.takes(other);
     return this.next(async (state) => {
       const { isShare = false, on, photo, said } = state, { kit } = this.#shop, name = typeof other === 'string' ? other : 'the other photo', { photo: lead } = await this.#shop.pictured(other);
-      const isNamed = isCut(on) && !isShare, made = isNamed ? call(kit.like, photo, this.cutThing(state, 'like'), lead, how) : call(kit.like, photo, lead, how), took = made.took.map((one) => TAKES[one]);
+      const isNamed = isCut(on) && !isShare, made = isNamed ? this.about(() => call(kit.like, photo, this.cutThing(state, 'like'), lead, how)) : this.about(() => call(kit.like, photo, lead, how)), took = made.took.map((one) => TAKES[one]);
       return { ...this.told(state, isNamed), photo: on && !isNamed ? laidOver(photo, made, this.cover(state)) : made, isOld: true, parts: made.parts, said: [...said, sentence(took.length ? `it has the ${took.length > 1 ? `${took.slice(0, -1).join(', ')} and ${took.at(-1)!}` : took[0]!} of ${name} now` : `it had the light of ${name} already`), ...made.misfits.map(sentence)] };
     }, { isChange: true });
   }
