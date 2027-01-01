@@ -18,7 +18,7 @@ LONG = 400
 def whose(img, cut, photo, is_page):
     """'img' or 'cut'; whether that is sure; and whether `img` tells of the light on the thing. `photo`: the array that it was cut out of, which may have been painted on since; `is_page`: img is the ground, too."""
     its = changes.cut_from(cut)
-    if _stands(img, cut, its):
+    if np.array_equal(img, cut) or _stands(img, cut, its):
         return 'cut', True, True
     held = cut[..., 3] >= 128
     gone = np.zeros(held.shape, bool)

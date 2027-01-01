@@ -309,7 +309,7 @@ def far(img, cut, want): made = cg.shadow(img, cut, ground=page(600, 900), at=(2
 own = bowl.copy(); cut = cg.cutout(own, mask=thing.mask); cv2.circle(own, tuple(int(one) for one in np.add(thing.box[:2], thing.box[2:]) // 2), 30, (10, 200, 10, 255), -1)
 cap = thing.mask * np.where(np.arange(bowl.shape[0])[:, None] < thing.box[1] + 20, 1, 0.7).astype(np.float32); glass = cg.cutout(bowl, mask=cap); tinted = bowl.copy(); tinted[(cap > 0) & (cap < 1), :3] = (30, 60, 160)
 tinted = asked_made(tinted, True, '', 'recolor', bowl); spotted = bowl.copy(); spotted[thing.box[3] - 30:thing.box[3] - 24, 100:106, :3] = 200; spotted = asked_made(spotted, True, '', 'clear', bowl, np.abs(spotted.astype(int) - bowl).max(-1) > 0)
-say(inPlace=far(own, cut, cg.cutout(own, mask=thing.mask)), halfClear=far(tinted, glass, cg.cutout(tinted, mask=cap)), halfClearOk=[off(cg.shadow(tinted, glass, ground=page(600, 900), at=(200, 150)), cg.shadow(cg.cutout(tinted, mask=cap), ground=page(600, 900), at=(200, 150))).max(), True], spotCleared=far(spotted, thing, cg.cutout(spotted, mask=thing.mask)), smaller=far(small_of(bowl), small_of(thing), small_of(thing)))`);
+say(inPlace=far(own, cut, cg.cutout(own, mask=thing.mask)), halfClear=far(tinted, glass, cg.cutout(tinted, mask=cap)), halfClearOk=[off(cg.shadow(tinted, glass, ground=page(600, 900), at=(200, 150)), cg.shadow(cg.cutout(tinted, mask=cap), ground=page(600, 900), at=(200, 150))).max(), True], spotCleared=far(spotted, thing, cg.cutout(spotted, mask=thing.mask)), twice=far(np.asarray(thing), thing, thing), smaller=far(small_of(bowl), small_of(thing), small_of(thing)))`);
     for (const [name, [away, ok]] of Object.entries(said)) expect([name, away <= 4, ok]).toEqual([name, true, true]);
   });
 

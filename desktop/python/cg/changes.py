@@ -70,7 +70,7 @@ def cut_from(cut):
 
 
 def is_cut_from_file(cut):
-    """Also where the photo was made smaller before, or changed by the tools."""
+    """Also where the photo was made smaller, mirrored or turned before, or changed by the tools."""
     note = _found(_cuts, cut)
     return bool(note and note.from_file)
 
@@ -80,9 +80,12 @@ def cuts():
 
 
 def _is_among_files(picture):
-    """Whether it is one, and whether it is one in another size."""
+    """Whether it is one, and whether it is one in another size, mirrored or turned."""
     key, small = _key(picture), _small(picture) if _files else None
-    return any(key == one for one, _ in _files), any(one[0] != key[0] and np.abs(its - small).max() <= AS_SMALL for one, its in _files)
+    if any(key == one for one, _ in _files):
+        return True, False
+    ways = [(turns, way) for turns in range(4) for way in (1, -1)]
+    return False, any(np.abs(np.rot90(its, turns)[:, ::way] - small).max() <= AS_SMALL for one, its in _files for turns, way in ways if turns or way < 0 or one[0] != key[0])
 
 
 def _add(notes, note):
