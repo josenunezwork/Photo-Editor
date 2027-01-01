@@ -39,7 +39,7 @@ describe.runIf(canTestDesk()).concurrent('a wish done twice', () => {
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
   interface Stands { readonly clock?: readonly number[]; readonly memory?: () => Room; readonly late?: () => AbortSignal; /** The person's Stop. */ readonly stop?: AbortSignal; /** Waited for before a program or a look is answered. */ readonly before?: (asked: string, signal: AbortSignal) => unknown; readonly look?: (nth: 1 | 2) => string; /** With the folder of the request, before it begins. */ readonly prepare?: (folder: string) => void; readonly onStep?: (step: string, folder: string) => void }
-  const go = async (programs: readonly [string | Error, string | Error], compare: (question: Question) => string, { before, clock = [], late, look = () => '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', memory = () => ROOMY, onStep, prepare, stop = new AbortController().signal }: Stands = {}) => {
+  const go = async (programs: readonly [string | Error, string | Error], compare: (question: Question) => string, { before, clock = [], late, look = () => '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}, {"q": "words", "see": "none", "grade": "fine"}]}', memory = () => ROOMY, onStep, prepare, stop = new AbortController().signal }: Stands = {}) => {
     const asked: string[] = [], steps: string[] = [], times = [...clock], opened = { cuts: 0, closed: 0 }, folder = mkdtempSync(join(home, 'Büro 1\\2 é-'));
     prepare?.(folder);
     const tools: DeskTools = {
@@ -134,6 +134,18 @@ describe.runIf(canTestDesk()).concurrent('a wish done twice', () => {
     desks.close();
     expect([most.many, left.length]).toEqual([4, 0]);
   }, 60_000);
+
+  it('loses no result at Stop or when the time of a try is over', async () => {
+    const ended = (signal: AbortSignal): Promise<never> => new Promise((_, fail) => { const end = (): void => { fail(signal.reason as Error); }; if (signal.aborted) end(); else signal.addEventListener('abort', end, { once: true }); });
+    const stopAt = (asked: string): Stands => { const stop = new AbortController(); return { memory: () => FULL, stop: stop.signal, before: (name, signal) => { if (name !== asked) return null; setTimeout(() => { stop.abort(new Error('Stopped.')); }, 20); return ended(signal); } }; };
+    const clocks: AbortController[] = [], late = (): AbortSignal => { const one = new AbortController(); clocks.push(one); return one.signal; }, over: Stands = { memory: () => FULL, late, before: (name, signal) => { if (!name.startsWith('look')) return null; setTimeout(() => { clocks.at(-1)!.abort(new DOMException('Over.', 'TimeoutError')); }, 20); return ended(signal); } };
+    const [working, first, beside, timed] = await Promise.all([go([WIDE, NARROW], nothingToCompare, stopAt('program 2')), go([WIDE, NARROW], nothingToCompare, stopAt('look 1')), go([WIDE, NARROW], nothingToCompare, stopAt('compare 1')), go([WIDE, NARROW], narrowIsBetter, over)]);
+    expect([working, first, beside, timed].map(({ closed, end, programs, said, widths }) => [widths, said[0], end.isCutOff ?? false, programs.length, closed])).toEqual([
+      [[[120], null], 'Two tries were made, and the first is kept. It was stopped before the second had a result.', false, 2, 1], [[[120], null], 'One try was made. The second was left out, because it was stopped.', true, 1, 1],
+      [[[60], [120]], 'Two tries were made, and the second is kept. It was stopped before they were compared.', false, 2, 1], [[[60], [120]], 'Two tries were made, and the second is kept. The one kept is narrow as asked, and the other one is not.', true, 2, 1],
+    ]);
+    expect(timed.end.doubts).toEqual(['The time was over before anybody had finished checking it.']);
+  });
 
   it('keeps the result that the second has already when memory gets short, and has nothing more of it mended', async () => {
     let level: Room['level'] = 'normal', goOn = (): void => undefined;

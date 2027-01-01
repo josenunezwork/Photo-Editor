@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Box, Picture } from './pictures';
+import { awayChecked } from './lineChecks';
+import { Mask } from './maskOf';
 import { afterAway, afterColor, afterPrint, betterCover, oneTone, type LineFault } from './standsBehind';
 
 const W = 320, H = 240, BLUE = [70, 110, 190], CORAL = [226, 116, 96], GRAY = [205, 200, 192], NEW = '#e27460';
@@ -34,6 +36,12 @@ describe('after color', () => {
     expect(kinds(faults)).toEqual(['old color']);
     const better = betterCover(photo, cover, faults)!, off = coverOf(isThing).reduce((sum, one, p) => sum + Number((one > 127) !== (better[p]! > 127)), 0);
     expect(off).toBeLessThan(200 * 140 * 0.02);
+  });
+
+  it.each<[string, readonly number[], Rule]>([['half of a pale thing on a like ground', [212, 207, 198], (x) => x >= 160], ['all of it', BLUE, () => false]])('finds that %s kept its old color, though little of that lies beside the new one', (_, old, isNew) => {
+    const [first] = sure(afterColor(scene(() => old), scene((x, y) => (isNew(x, y) ? CORAL : old)), { cover: coverOf(isThing), kept: null, color: NEW }));
+    expect([first?.kind, first && isIn(first.box, 100, 120)]).toEqual(['old color', true]);
+    expect(first!.sure).toBeGreaterThanOrEqual(0.9);
   });
 
   it('knows a box of what was to stay that holds some of the thing itself', () => {
@@ -77,6 +85,17 @@ describe('after away', () => {
     const isLeft: Rule = (x, y) => isThing(x, y) && x >= 240, faults = sure(afterAway(photo, drawn((x, y) => (isLeft(x, y) ? BLUE : GRAY).map((one) => one * lit(x, y))), { cover: coverOf((x, y) => isThing(x, y) && !isLeft(x, y)), box }));
     expect(kinds(faults)).toEqual(['left over']);
     expect(isIn(faults[0]!.box, 250, 120)).toBe(true);
+  });
+
+  it('finds that the thing still stands there: all of it, its upper half, or paler than before', () => {
+    const upper = drawn((x, y) => (isThing(x, y) && y < 120 ? BLUE : GRAY).map((one) => one * lit(x, y))), paler = { ...photo, data: photo.data.map((one, n) => (one * 3 + ground.data[n]!) / 4) };
+    expect([photo, upper, paler].map((made) => sure(afterAway(photo, made, { cover: coverOf(isThing), box }))[0]?.say.includes('still stands'))).toEqual([true, true, true]);
+  });
+
+  it('looks only at what is to be seen of a layer with clear ground, whatever color the file keeps there', async () => {
+    const cover = coverOf(isThing), layer = { ...photo, data: photo.data.map((one, n) => (cover[n >> 2] ? one : n % 4 === 3 ? 0 : 255)) }, away = (made: Picture): Promise<readonly string[]> => awayChecked(layer, new Mask(layer, cover), { kept: null, wider: 2 }, () => made).then(({ wrong }) => wrong);
+    expect(await away({ ...layer, data: layer.data.map((one, n) => (cover[n >> 2] ? 0 : one)) })).toEqual([]);
+    expect(await away(layer)).toEqual([expect.stringContaining('still stands')]);
   });
 
   it('finds a filling that is darker than its ground', () => {

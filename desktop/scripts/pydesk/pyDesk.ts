@@ -40,6 +40,8 @@ export interface CellResult {
   readonly finished: CellEnd['finished'];
   /** Files that cg.finish was given and that the app does not take, each with the reason. */
   readonly stayed?: readonly string[];
+  /** The given files that it read. Not in a record of before. */
+  readonly opened?: readonly string[];
   readonly steps: readonly OwnFault[];
   readonly stepsEnd: readonly EndFault[];
   readonly ms: number;
@@ -196,7 +198,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
     if (backTo !== undefined) { undo(backTo); if (kernel && !kernel.isOver() && !await kernel.goBack(backTo)) await kernel.close(); }
     const { again, kernel: ready } = await bringBack(), cell = last += 1, calls: CellResult['calls'][number][] = [];
     await writeFile(at('cells', `${numbered(cell)}.py`), code);
-    const { asked, finished, goals, left, look, ms, printed, steps, stepsEnd, stopped, views, why } = await ready.run(cell, code, most, serveInto(calls), isStaged), shown: CellResult['views'][number][] = [], files: string[] = [], stayed: string[] = [];
+    const { asked, finished, goals, left, look, ms, opened, printed, steps, stepsEnd, stopped, views, why } = await ready.run(cell, code, most, serveInto(calls), isStaged), shown: CellResult['views'][number][] = [], files: string[] = [], stayed: string[] = [];
     until.throwIfAborted();
     if (stopped === 'disk') await removeLeft(at('work'));
     for (const [n, { jpeg, ...view }] of views.entries()) { const file = `${numbered(cell)}-${n + 1}.jpg`; await writeFile(at('views', file), jpeg); shown.push({ file, ...view }); }
@@ -206,7 +208,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
     }
     const seen = left?.seen ? { file: `${numbered(cell)}-left.jpg`, name: left.seen.name, isMask: left.seen.isMask, width: left.seen.width, height: left.seen.height } : null;
     if (seen) await writeFile(at('views', seen.file), left!.seen!.jpeg);
-    const result: CellResult = { cell, ok: !stopped && why === null, stopped, why, printed: cutShort(printed), views: shown, calls, goals, asked, look, finished: finished && { files, note: finished.note }, ...(stayed.length ? { stayed } : {}), steps, stepsEnd, ms: Math.round(ms * 100) / 100, limits: most, ...(again ? { again } : {}), ...(backTo === undefined ? {} : { backTo }), ...(left ? { left: { names: left.names, seen } } : {}) };
+    const result: CellResult = { cell, ok: !stopped && why === null, stopped, why, printed: cutShort(printed), views: shown, calls, goals, asked, look, finished: finished && { files, note: finished.note }, ...(stayed.length ? { stayed } : {}), opened, steps, stepsEnd, ms: Math.round(ms * 100) / 100, limits: most, ...(again ? { again } : {}), ...(backTo === undefined ? {} : { backTo }), ...(left ? { left: { names: left.names, seen } } : {}) };
     record.spent.cellMs += Math.round(ms);
     if (goals) record.goals = goals;
     record.steps = [...record.steps ?? [], ...steps.map((one) => ({ cell, ...one }))];

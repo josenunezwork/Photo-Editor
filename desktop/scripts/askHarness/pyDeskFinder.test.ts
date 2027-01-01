@@ -41,6 +41,12 @@ it('cuts out the part that was named, not the thing it is a part of', async () =
   expect(cut.masks).toEqual([coverOf(HANDLE)]);
 });
 
+it('asks the other finder about a cut-out also where nothing is named', async () => {
+  const sam = { inBox: vi.fn(() => Promise.resolve(null)), byName: vi.fn(() => Promise.resolve(null)) }, tools = deskTools('', { close: () => undefined, sam });
+  expect((await tools.cutout(photo(), { words: null, box: LEFT }, signal)).masks).toHaveLength(1);
+  expect(sam.inBox).toHaveBeenCalled();
+});
+
 it('says so where no finder is there or it does not answer, also for a picture that came cut out, and keeps no such answer', async () => {
   for (const finder of [null, knows(null)]) {
     const tools = deskTools('', finder);

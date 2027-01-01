@@ -13,5 +13,5 @@
     "types": ["node"],
     "paths": { "@/*": ["../src/*"] }
   },
-  "include": ["src/**/*.ts", "scripts/askHarness/boxInElectron.ts", "scripts/askHarness/svgInElectron.ts", "scripts/codeBoxAttacks/main.ts", "../src/lib/platform/host/desktopBridgeContract.ts", "../src/vite-env.d.ts", "../src/types/*.d.ts"]
+  "include": ["src/**/*.ts", "scripts/askHarness/boxInElectron.ts", "scripts/askHarness/graphicsInElectron.ts", "scripts/askHarness/svgInElectron.ts", "scripts/codeBoxAttacks/main.ts", "../src/lib/platform/host/desktopBridgeContract.ts", "../src/vite-env.d.ts", "../src/types/*.d.ts"]
 }

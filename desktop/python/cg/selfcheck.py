@@ -10,8 +10,9 @@ import numpy as np
 
 from . import check, link
 from .edges import box_of, kept
+from .known_cuts import is_known
 
-SPOTS, NEAR, MOST_STEPS = 20_000, 8, 40
+SPOTS, NEAR, MOST_STEPS, CLEAR = 20_000, 8, 40, 0.02
 PLACE = re.compile(r'\((\d+), (\d+), (\d+), (\d+)\)')
 CERTAIN_COLOR = 0.9
 """Surer than this must a check of color be that a piece was missed. On a ground of the thing's own color it is about 0.85 sure of what is not there. Set on seven photos."""
@@ -37,6 +38,13 @@ def _rim(photo, mask):
     return check.rim(photo, mask)
 
 
+def _is_alone(picture, mask):
+    """Whether no photo is around the thing whose edges could tell where it ends: it lies on an empty page, or is a cut-out that the desk made."""
+    on = (mask > CLEAR).astype(np.uint8)
+    around = picture[cv2.dilate(on, np.ones((5, 5), np.uint8)) > on]
+    return len(around) > 0 and float((around[:, 3] <= CLEAR * 255).mean()) > 0.5 and (float(around[:, :3].any(axis=1).mean()) < 0.5 or is_known(picture))
+
+
 def rim(photo, mask, is_certain):
     """Of the thing's place alone, for all else of a large photo costs time and tells nothing."""
     box = box_of(mask)
@@ -45,6 +53,8 @@ def rim(photo, mask, is_certain):
     room = max(box[2] - box[0], box[3] - box[1]) // 5 + 48
     left, top = max(0, box[0] - room), max(0, box[1] - room)
     part = np.s_[top:box[3] + room, left:box[2] + room]
+    if _is_alone(photo[part], mask[part]):
+        return []
     result = _rim(np.ascontiguousarray(photo[part]), np.ascontiguousarray(mask[part]))
     out = []
     for one in result.faults:
@@ -68,14 +78,16 @@ def color(before, after, mask, asked):
 
 
 def cleared(before, after, mask):
-    # The second takes twice as long, and one reason is enough.
-    return doubts_of('rest', check.rest(before, after, mask)) or doubts_of('fill', check.fill(before, after, mask))
+    """What speaks against a cleared place, and how much in all. One reason is enough to tell; how bad it is, all of them say."""
+    both = {'rest': check.rest(before, after, mask), 'fill': check.fill(before, after, mask)}
+    doubts = [doubts_of(name, one) for name, one in both.items()]
+    return doubts[0] or doubts[1], sum(one.strong for result in both.values() for one in result.faults if one.sure >= 0.5)
 
 
 def old_ground_on(cut):
     """Of a cut-out that was made by hand: there the photo still lies under what is clear, and tells what its ground was."""
     line = np.concatenate([cut[0], cut[-1], cut[:, 0], cut[:, -1]])
-    if line[:, 3].max() or not line[:, :3].any():
+    if line[:, 3].max() or not line[:, :3].any() or is_known(cut):
         return []
     photo = cut.copy()
     photo[..., 3] = 255
@@ -154,8 +166,13 @@ class Step:
                 'numbers': {name: one for name, one in numbers.items() if np.isfinite(one)}, 'certain': bool(self.doubt.is_certain)}
 
 
+heard = []
+"""(tool, why) of every doubt, also of those for which the record has no room: cg.each asks which of them are of the photo that it works on."""
+
+
 def tell(tool, doubts, before, after):
     """Into the desk's record. Nothing stops the program."""
+    heard.extend((tool, doubt.why) for doubt in doubts)
     if link.desk is None or not doubts:
         return
     for doubt in doubts:
@@ -173,7 +190,9 @@ def end(results, opened):
             pictures.append(None)
     pictures = [one if one is not None and one.ndim == 3 and one.shape[2] == 4 else None for one in pictures]
     out = []
-    for cell, step in link.desk.steps:
-        way, picture = step.went(pictures)
-        out.append({**step.told(), 'cell': cell, 'went': way, 'picture': picture})
+    # The app reads only so many, and one sentence of a set may be of all its photos: those come first.
+    for cell, step in sorted(link.desk.steps, key=lambda one: isinstance(one[1], Step)):
+        if said := step.told():
+            way, picture = step.went(pictures)
+            out.append({**said, 'cell': cell, 'went': way, 'picture': picture})
     return out

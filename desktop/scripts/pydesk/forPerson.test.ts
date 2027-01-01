@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +8,9 @@ import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 import { afterAll, expect, it } from 'vitest';
 
+import { joinPsd, splitPsd, withWholePicture } from '@/lib/automation/programBox/kit/container';
+import { encodeTiff } from '@/lib/export/tiff';
+import { encodeWebpLossless } from '@/lib/export/webpLossless';
 import { extractImageDensityFromBytes } from '@/lib/image/density';
 
 import { takeForPerson, withoutFormulas } from './forPerson';
@@ -33,6 +37,26 @@ it('hands over the pixels of a picture and none of its other bytes', async () =>
   const photo = jpeg.encode({ width: WIDTH, height: HEIGHT, data }, 95).data, noted = Buffer.concat([photo.subarray(0, 2), Buffer.from([0xff, 0xfe, 0, MARK.length + 2]), Buffer.from(MARK), photo.subarray(2), SCRIPT]), again = await taken('noted.jpg', noted) as Buffer;
   expect([jpeg.decode(again).width, again.includes(MARK)]).toEqual([WIDTH, false]);
 });
+
+it('writes every kind anew also where the compiler of the command is gone, as after Ctrl-C in a terminal', () => {
+  const picture = { width: WIDTH, height: HEIGHT, data: new Uint8Array(data) }, photo = jpeg.encode({ width: WIDTH, height: HEIGHT, data }, 95).data, own = (name: string): string => JSON.stringify(join(import.meta.dirname, name)), files = {
+    'one.png': png, 'photo.png': photo, 'photo.jpg': photo, 'exact.webp': encodeWebpLossless(picture), 'page.tiff': encodeTiff(picture, { compression: 'packbits' }), 'page.psd': writePsdUint8Array({ width: WIDTH, height: HEIGHT, children: [] }),
+  };
+  // It loads only what lies in the folder of the project.
+  const root = join(import.meta.dirname, '../../..'), child = (mkdirSync(join(root, '.tmp'), { recursive: true }), mkdtempSync(join(root, '.tmp/gone-')));
+  mkdirSync(join(at, 'gone'));
+  for (const [name, bytes] of Object.entries(files)) writeFileSync(join(at, 'gone', name), bytes);
+  writeFileSync(join(child, 'gone.ts'), `import { execFileSync } from 'node:child_process';
+    import { loadWriters } from ${own('anewPicture.ts')}; import { takeForPerson } from ${own('forPerson.ts')};
+    await loadWriters();
+    for (const pid of execFileSync('/usr/bin/pgrep', ['-P', String(process.pid)], { encoding: 'utf8' }).split('\\n').filter(Boolean)) try { process.kill(Number(pid), 'SIGINT'); } catch { /* That was pgrep. */ }
+    await new Promise((done) => { setTimeout(done, 200); });
+    for (const name of ${JSON.stringify(Object.keys(files))}) console.log(name, await takeForPerson(${JSON.stringify(join(at, 'gone'))} + '/' + name, ${JSON.stringify(join(at, 'to/gone'))} + '/' + name).then((one) => ('why' in one ? one.why : 'written'), (error) => String(error).slice(0, 200)));`);
+  try {
+    const told = execFileSync(process.execPath, [join(root, 'node_modules/vite-node/vite-node.mjs'), join(child, 'gone.ts')], { cwd: root, encoding: 'utf8' });
+    expect(told.trim().split('\n')).toEqual(Object.keys(files).map((name) => `${name} written`));
+  } finally { rmSync(child, { recursive: true, force: true }); }
+}, 60_000);
 
 it('keeps the print density, 16 bits and greys, and packs a JPEG about as finely as it was', async () => {
   const dense = Buffer.concat([png.subarray(0, 33), chunk('pHYs', Buffer.from([0, 0, 0x2e, 0x23, 0, 0, 0x2e, 0x23, 1])), png.subarray(33)]), rows = Buffer.from(Array.from({ length: 4 }, (_, y) => [0, y, 200, 7, y * 9]).flat()), head = Buffer.from([0, 0, 0, 2, 0, 0, 0, 4, 16, 0, 0, 0, 0]);
@@ -68,4 +92,10 @@ it('makes words of cells that a spreadsheet would run, and leaves numbers, price
   expect(withoutFormulas('=1+1,mug;@SUM(1)\t-2+3+cmd|\' /c calc\'!A0\n"=A1,""x""",+A1\n" =B1","\t=C1",\uff1dD1,- Cup')).toEqual({ text: '\'=1+1,mug;\'@SUM(1)\t\'-2+3+cmd|\' /c calc\'!A0\n"\'=A1,""x""",\'+A1\n"\' =B1","\'\t=C1",\'\uff1dD1,\'- Cup', cells: 9 });
   expect((await taken('list.csv', '\uFEFFT\u00fcr;=WEBSERVICE("http://x/"&A1)\n')).toString()).toBe('\uFEFFT\u00fcr;\'=WEBSERVICE("http://x/"&A1)\n');
   expect((await taken('note.txt', '=1+1')).toString()).toBe('=1+1');
+});
+
+it('hands over a layered file that is one pixel wide with all of its finished picture', async () => {
+  const width = 1, height = 3, data = Uint8ClampedArray.from([200, 30, 90, 255, 10, 220, 90, 255, 10, 30, 240, 255]), made = await taken('thin.psd', joinPsd(withWholePicture(splitPsd(writePsdUint8Array({ width, height, imageData: { width, height, data } }, { noBackground: true })), data))) as Buffer;
+  initializeCanvas(() => { throw new Error('There is no canvas here.'); }, (wide, high) => ({ width: wide, height: high, data: new Uint8ClampedArray(wide * high * 4), colorSpace: 'srgb' }) as ImageData);
+  expect([...readPsd(made, { useImageData: true }).imageData!.data]).toEqual([...data]);
 });

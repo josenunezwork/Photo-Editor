@@ -1,9 +1,10 @@
 import cv2
 import numpy as np
 
-from ._pixels import HALF, box_of, cover_of, picture, rounded, same_size, scaled, shrunk
+from ._pixels import HALF, box_of, cover_of, on_gray, picture, rounded, same_size, scaled, shrunk
 from ._result import Fault, at, result
 from ._strange import strange_beside_ground
+from ._surface import is_other_ground, look_at
 
 COPY, ROOM = 1400, 60
 STEP, OVER, LONG = 14, 1.6, 2
@@ -197,7 +198,7 @@ def fill(before, after, mask, stays=None):
     """Whether a filled place goes on as the ground around it: no long edge that breaks in it, no patch, no thing beside it touched.
     `mask`: the filled place; `stays`: a mask of what was held out of it. It is measured on a copy with a long side of 1400 at most.
     Numbers: `rough`, its hard edges that go on from nothing, in lengths of the place; `strange`, how many times stranger than bare ground, None where there is none to compare."""
-    before, after = picture(before, "before"), picture(after, "after")
+    before, after = on_gray(picture(before, "before")), on_gray(picture(after, "after"))
     same_size(before, after)
     height, width = before.shape[:2]
     place = (shrunk(cover_of(mask, before), COPY) > 0).astype(np.uint8)
@@ -210,6 +211,8 @@ def fill(before, after, mask, stays=None):
         return rounded(max(0, box[0] * by_x)), rounded(max(0, box[1] * by_y)), rounded(min(width, box[2] * by_x)), rounded(min(height, box[3] * by_y))
     faults, numbers, box = [], {"rough": 0.0, "strange": None}, box_of(place)
     touched = _touched(before, after, held)
+    if box and is_other_ground(look_at(before, after, place * np.uint8(255), None, box)):
+        return result([Fault("patch", f"The ground around the filled place{at(own(box))} is not that of the photo any more, so nothing can be told of the filling: give the picture just before it and the one just after it.", own(box))], "", numbers)
     if touched:
         touched = own(touched)
         faults.append(Fault("thing", f"A thing that was to stay was touched{at(touched)}: put its pixels back from the photo.", touched))

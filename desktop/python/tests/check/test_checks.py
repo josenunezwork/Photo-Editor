@@ -13,6 +13,7 @@ sys.path[:0] = [str(HERE), str(HERE.parents[1])]
 
 import cases  # noqa: E402
 from cg import check  # noqa: E402
+from cg.check import _fill, _rest  # noqa: E402
 
 ANSWERS = json.loads((HERE / "answers.json").read_text())
 CASES = {(one[0], one[1]): one for one in cases.all_cases()}
@@ -24,7 +25,8 @@ PART, PARTS = (int(n) for n in os.environ.get("CHECK_PART", "0/1").split("/"))
 assert 0 <= PART < PARTS
 
 
-def run(name, given, args):
+def run(name, given, args, is_twin=False):
+    """`is_twin`: of `rest` and `fill` only what the app's own checks see; the desk's see more (cg/check/_cleared.py)."""
     of = {key: img if img.ndim == 3 else img / 255 for key, img in given.items()}
     if name == "changed":
         return check.changed(of["before"], of["after"])
@@ -35,9 +37,9 @@ def run(name, given, args):
     if name == "color":
         return check.color(of["before"], of["after"], of["mask"], args["asked"], of.get("kept"), args.get("kept_is_rough", False))
     if name == "rest":
-        return check.rest(of["before"], of["after"], of["mask"], of.get("kept"))
+        return (_rest if is_twin else check).rest(of["before"], of["after"], of["mask"], of.get("kept"))
     if name == "fill":
-        return check.fill(of["before"], of["after"], of["mask"], of.get("stays"))
+        return (_fill if is_twin else check).fill(of["before"], of["after"], of["mask"], of.get("stays"))
     if name == "print_place":
         return check.print_place(of["before"], of["after"], args["corners"], args["at"])
     if name in ("rim", "whole"):
@@ -46,7 +48,7 @@ def run(name, given, args):
         return check.pasted(of["before"], of["after"])
     if name == "untouched":
         return check.untouched(of["before"], of["after"], of["mask"])
-    return getattr(check, name)(of["before"], of["after"], of["mask"])
+    return getattr(check, name)(of["before"], of["after"], of["mask"], **args)
 
 
 def differs(one, other):
@@ -57,7 +59,7 @@ def boxes_differ(one, other):
     return (one is None) != (other is None) or (one is not None and any(abs(a - b) > 1e-6 for a, b in zip(one, other)))
 
 
-SAID = {"another shape": "shape", "smaller than its": "smaller", "one even color": "uneven", "part of the thing is gone": "part gone", "another color or light": "other color", "softer": "softer", "beside the thing": "beside",
+SAID = {"another shape": "shape", "smaller than its": "smaller", "one even color": "uneven", "part of the thing is gone": "part gone", "another color or light": "other color", "softer": "softer", "lost its folds": "wiped", "beside the thing": "beside",
         "left at its edge": "old edge", "flat patch": "old patch", "stands on feet": "aside", "cuts it off": "cut off", "changed its color": "color elsewhere"}
 
 
@@ -141,7 +143,7 @@ class ChecksOfAPicture(unittest.TestCase):
             with self.subTest(check=name, case=answer["name"]):
                 _, _, _, given, args = CASES[name, answer["name"]]
                 self.assertEqual(cases.print_of(given), answer["print"], "These are not the pictures that the app answered: another decoder read the samples. Write the answers anew, as cases.py says.")
-                got = run(name, given, args)
+                got = run(name, given, args, is_twin=True)
                 size = given.get("after", given["before"]).shape[1::-1]
                 expected = answer if name not in OWN else {**answer, "ok": not own_faults(name, answer)}
                 self.assertEqual(apart(name, expected, got, size), [])

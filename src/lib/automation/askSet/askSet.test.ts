@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { boxesAtOnce } from '@/lib/automation/programBox/programBox';
 
-import { howEven, isOddSize, measureSetPhoto, standsOut, usualOf } from './measure';
+import { howEven, isOddSize, measureSetPhoto, offIn, standsOut, usualOf } from './measure';
 import { evenLightOf, knowPhoto, roomAround, withoutFalseHoles } from './photoFacts';
 import { desksAtOnce, oneAfterAnother, oneOf, partsInOrder, sideBySide } from './sideBySide';
 import { runSet, SetError, withEdges } from './runSet';
@@ -35,6 +35,17 @@ describe('what makes a set', () => {
     const same = [0, 1, 2, 3].map(() => factsOf({ box: [100, 100, 300, 340] })), odd = factsOf({ box: [100, 40, 300, 280] }), dark = factsOf({ box: [100, 100, 300, 340], ground: 150 }), usual = usualOf([...same, odd, dark]);
     expect(howEven(same).all).toBe(1); expect(howEven([...same, odd, dark]).all).toBeCloseTo(4 / 6);
     expect(standsOut(odd, usual)[0]!.words).toBe('stands higher than the others'); expect(standsOut(dark, usual)[0]!.trait).toBe('ground');
+  });
+  it('does not hold the foot against a photo where neither feet nor middles are on one line', () => {
+    const rows = [[40, 340], [80, 300], [100, 340], [150, 300], [60, 260], [180, 340]].map(([top, bottom]) => factsOf({ box: [100, top!, 300, bottom!] })), usual = usualOf(rows);
+    expect(rows.filter((one) => offIn(one, usual).foot <= 1).length / rows.length).toBeLessThan(0.75);
+    const level = [[40, 340], [80, 300], [130, 250], [150, 230]].map(([top, bottom]) => factsOf({ box: [100, top!, 300, bottom!] })), high = factsOf({ box: [100, 20, 300, 160] });
+    expect(standsOut(high, usualOf([...level, high]))[0]!.words).toBe('its middle lies higher than those of the others');
+  });
+  it('reads no shadow where other things are around the product', () => {
+    const shade = { box: [100, 100, 300, 340], shade: 0.4 } as const, plain = factsOf({ box: [100, 100, 300, 340] }), busy = { ...factsOf(shade), isShadowRead: false };
+    expect(standsOut(busy, usualOf([plain, plain, plain, busy]))).toEqual([]);
+    expect(standsOut(factsOf(shade), usualOf([plain, plain, plain, busy]))[0]!.trait).toBe('shadow');
   });
   it('takes one smaller product for a mistake only where the others are of one size', () => {
     const mug = factsOf({ box: [100, 100, 300, 340] }), small = factsOf({ box: [120, 150, 280, 340] }), pen = factsOf({ box: [180, 200, 220, 300] });
