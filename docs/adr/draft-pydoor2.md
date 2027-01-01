@@ -14,6 +14,8 @@ Mac went along in errors. Results could write over a file that the person had sa
 - The program of a wish gets a copy of each JPEG, PNG and WebP without what its file tells of a person: place, dates, names, camera and numbers, words, and the small preview. Only what is known to be of the picture is kept,
   so a kind of note that nobody thought of goes as well. Pixels are not touched. A file that cannot be cleaned, such as a TIFF or one that is badly broken, is named in the question.
 - No place of this Mac goes to a model. Every word passes one function on its way; of a path it leaves the name of the file, and the name of the Mac goes, too.
+- On a plan the `claude` command adds words of its own. It sent along what the person's Claude had noted for the project it ran in, and the path of that folder. Now it runs in an empty folder of the system and without
+  those notes. What it still says by itself is the kind and version of the system.
 - Nothing of the person's is written over or taken away, whichever way a result came about: both ways lay it out by the same code, each file only under a name that is free.
 - One run at a time writes to a folder. The second one ends before it changes or sends anything. The lock of a process that is gone counts for nothing.
 - What a program writes cannot move the cursor, color or clear a terminal, or turn letters about.
