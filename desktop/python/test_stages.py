@@ -190,7 +190,7 @@ class Standing(InAFolder):
         if draw:
             draw(made)
         rows, columns = np.nonzero(self.mask)
-        is_in = (rows + y < size[0]) & (columns + x < size[1])
+        is_in = (rows + y < size[0]) & (columns + x < size[1]) & (columns + x >= 0)
         rows, columns = rows[is_in], columns[is_in]
         made[rows + y, columns + x] = self.thing[rows, columns]
         cg.save(made, name)
@@ -260,6 +260,30 @@ class Standing(InAFolder):
         self.assertEqual(one.photo, 'thing.png')
         # The left end of the arm, which is its right end in the photo.
         self.assertTrue(np.abs(one.way @ (329, 110, 1) - (200 + 70 * 0.7, 300 + 110 * 0.7)).max() < 2, one.way)
+
+    def test_what_was_wanted_so_is_told_to_the_look_and_never_held_against_it(self):
+        """Three wishes for each sign: what code sees there is right, and only whoever knows the wish can say so."""
+        def patch(x0, y0, x1, y1, color):
+            return lambda made: made.__setitem__(np.s_[y0:y1, x0:x1], (*color, 255))
+        dark, wood = (20, 30, 60), (120, 80, 50)
+        wanted = {
+            'it steps in from the left edge, cut off by it': (-180, 200, None), 'it leaves the page at the right': (520, 200, None), 'large, and cut off at the foot': (120, 480, None),
+            'a small mark right in the corner': (120, 100, patch(788, 628, 796, 636, dark)), 'a line of words close to the foot': (120, 100, patch(200, 610, 500, 630, dark)), 'a mark close to the top': (120, 200, patch(300, 6, 380, 30, dark)),
+            'it stands on a shelf': (120, 200, patch(0, 457, 800, 500, wood)), 'its foot sinks into a strip of sand': (120, 200, patch(0, 455, 800, 640, wood)), 'its arm just reaches over the mark': (120, 200, patch(440, 292, 560, 330, dark)),
+        }
+        facts = {}
+        for wish, (x, y, draw) in wanted.items():
+            said = self.page('wanted.png', x, y, draw=draw)
+            self.assertEqual([said['findings'], said['signs'], said['broken']], [[], [], []], wish)
+            facts[wish] = [one for one in said['facts'] if 'to look at' in one]
+            self.assertTrue(all('which may be right' in one for one in facts[wish]), wish)
+        # Each sign is among them, or this would show nothing.
+        for word in ('cuts off', 'stand only', 'run into each other'):
+            self.assertTrue(any(word in one for some in facts.values() for one in some), word)
+        blank = np.zeros((300, 400, 4), np.uint8)
+        blank[:] = self.PAGE
+        cg.save(blank, 'blank.png')
+        self.assertEqual(self.said(glance.result, 'blank.png', [])[0]['findings'], [])
 
     def test_words_near_an_edge_and_a_thing_just_in_a_band_are_places_to_look_at(self):
         def words(made, bottom):

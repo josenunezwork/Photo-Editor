@@ -76,7 +76,7 @@ def paragraph(words, width, size=None, color='#000000', font='Helvetica', bold=F
 def text_size(words, size, width=None, font='Helvetica', bold=False, line_gap=0):
     """cg.text_size(words, size, width=None, font="Helvetica", bold=False, line_gap=0) -> (width, height) of what cg.text, or with width cg.paragraph, will give.
 
-    Ask before you choose a place: cg.free_room(img, keep=mug, size=cg.text_size("Fresh today", 96))."""
+    Ask before you choose a place: cg.free_room(img, keep=mug, size=cg.text_size("Fresh today", 48))."""
     made = text(words, size, '#000000', font, bold) if width is None else paragraph(words, width, size, '#000000', font, bold, line_gap=line_gap)
     return made.shape[1], made.shape[0]
 

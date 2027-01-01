@@ -1,5 +1,5 @@
-/** Every call that the guide for a program shows is taken out of the guide itself and run as it stands there, in the locked Python with the app's own tools and a block for each letter. Needs the desk's Python, as pyDesk.test.ts does. */
-import { copyFileSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+/** Every call that the guide for a program or the help of a function shows is taken out of that text itself and run as it stands there, in the locked Python with the app's own tools and a block for each letter. Needs the desk's Python, as pyDesk.test.ts does. */
+import { copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -43,13 +43,16 @@ ground[..., 3] = 255
 size, radius, x, y, result, shading = 40, 160, 20, 30, img, mask + 0.5
 small = cg.lay(cut, clear, at=(x, y), scale=0.5)
 a, b, c = img, like, new
+# In the helps.
+box, thing, cloth, mug, it = cut.box, cut, new, cut, cg.sticker(cut)
+x0, y0, x1, y1 = box
 `;
 
 /** Each `cg.name(…)` and `page.name(…)` with all of its brackets. */
 function callsIn(page: string): readonly string[] {
-  return [...new Set([...page.matchAll(/(?<![\w.])(?:\w+ = )?(?:cg|page)\.\w+\(/gu)].map(({ 0: begin, index }) => {
+  return [...new Set([...page.matchAll(/(?<![\w.])(?:\w+ = )?(?:cg|page|doc)\.\w+\(/gu)].map(({ 0: begin, index }) => {
     let deep = 1, at = index + begin.length, isSaid = false;
-    for (; deep > 0; at += 1) { const sign = page[at]!; if (sign === '"') isSaid = !isSaid; else if (!isSaid) deep += Number('([{'.includes(sign)) - Number(')]}'.includes(sign)); }
+    for (; deep > 0; at += 1) { const sign = page[at]; if (sign === undefined) throw new Error(`These brackets never close: ${page.slice(index, index + 80)}`); if (sign === '"') isSaid = !isSaid; else if (!isSaid) deep += Number('([{'.includes(sign)) - Number(')]}'.includes(sign)); }
     return page.slice(index, at);
   }))];
 }
@@ -60,7 +63,7 @@ describe.runIf(canTestDesk())('the page for a program', () => {
   /** What stopped those of them that stopped. */
   const stopped = async (each: readonly string[]): Promise<readonly string[]> => {
     const out: string[] = [];
-    for (const call of each) { const { why } = await run(`page = cg.doc(width, height)\n${call.startsWith('page.') ? "a, b = page.add(img, 'a'), page.add(like, 'b')\n" : ''}${call}`); if (why !== null) out.push(`${call}: ${why}`); if (call.startsWith('page.')) await run('a, b = img, like'); }
+    for (const call of each) { const { why } = await run(`page = doc = cg.doc(width, height)\n${/^(?:page|doc)\.(?:group|save)/u.test(call) ? "a, b = mug, shadow = one, two = page.add(img, 'a'), page.add(like, 'b')\n" : ''}${call}`); if (why !== null) out.push(`${call}: ${why}`); await run('a, b, mug = img, like, cut'); }
     return out;
   };
   beforeAll(async () => {
@@ -77,6 +80,25 @@ describe.runIf(canTestDesk())('the page for a program', () => {
   it('shows only calls that run as they stand there', async () => {
     expect(calls.length).toBeGreaterThan(28);
     expect(await stopped(calls)).toEqual([]);
+  });
+
+  it('shows in the help of a function, too, only calls that run as they stand there', async () => {
+    const { printed, why } = await run("import inspect\nfrom cg.layers import Doc\nhelps = [getattr(of, name) for of in (cg, cg.check) for name in of.__all__ if inspect.isfunction(getattr(of, name))] + [Doc.add, Doc.group, Doc.save]\nprint(len(helps))\nopen('helps.txt', 'w').write('\\n\\n'.join(inspect.getdoc(one) for one in helps))\nhelp(page.add)");
+    expect([why, printed.includes('doc.add(img, "Mug", at=(x, y))')]).toEqual([null, true]);
+    const shown = callsIn(readFileSync(join(at, 'desk/work/helps.txt'), 'utf8'));
+    expect([parseInt(printed, 10) > 35, shown.length > calls.length + 10]).toEqual([true, true]);
+    expect(await stopped(shown)).toEqual([]);
+  });
+
+  it('sets words by itself with so much air that no sign speaks of an edge', async () => {
+    const { printed, why } = await run(`
+import glance, io, contextlib, json
+def told(size, **how):
+    page = np.full((*size, 4), (236, 230, 220, 255), np.uint8)
+    with contextlib.redirect_stdout(io.StringIO()): made = cg.write_on(page, words, keep=[], **how)
+    return [one.why for one in glance._near_edge(glance.Seen(np.array(made), {}, None, np.ones(size, bool), [], 1)).faults]
+print(json.dumps([[size, how, why] for size in ((1920, 1080), (1000, 1000), (630, 1200)) for how in ({}, {'at': 'top right'}, {'at': 'bottom'}, {'at': 'bottom left', 'kind': 'caption'}, {'at': 'top left', 'kind': 'badge'}, {'at': 'bottom right', 'kind': 'price'}) for why in told(size, **how)]))`);
+    expect([why, JSON.parse(printed.trim().split('\n').at(-1)!)]).toEqual([null, []]);
   });
 
   it('says of each choice what it goes with', async () => {
@@ -105,6 +127,15 @@ describe.runIf(canTestDesk())('the page for a program', () => {
     const { finished } = await run("for one in ('side.png', 'told.png', 'given.png'): cg.save(img, one)\npage = cg.doc(width, height); page.add(img, 'a'); page.save('page.psd')\ncg.finish('given.png', 'See told.png, too.')");
     expect([...finished!.files].sort()).toEqual(['given.png', 'page.psd', 'poster.psd', 'told.png']);
     expect(page).toContain('- The person gets what cg.finish is given, and with it any layered file that was saved and any file that the note names.');
+  });
+
+  it('lays a thing with its shadow where the page says', async () => {
+    const { printed, why } = await run('import inspect\nprint("scale" in inspect.signature(cg.shadow).parameters)');
+    expect(why).toBeNull();
+    // A shadow that takes no scale yet counts `at` from the corner of the photo.
+    if (!printed.includes('True')) return;
+    const laid = await run("page = np.full((900, 900, 4), 230, np.uint8); page[..., 3] = 255\nmade = cg.shadow(img, mask=cut, kind='contact', ground=page, at=(90, 70))\nalone = cg.lay(cut, page, at=(90, 70))\non = np.abs(alone.astype(int) - page).max(2) > 40\nprint(np.abs(made.astype(int) - alone).max(2)[on].mean() < 8)");
+    expect([laid.why, laid.printed.trim().split('\n').at(-1), page.includes('Without kind: its own')]).toEqual([null, 'True', false]);
   });
 
   it('gives a thing that was made smaller a shadow at its own foot', async () => {
