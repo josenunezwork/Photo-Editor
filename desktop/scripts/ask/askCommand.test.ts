@@ -188,6 +188,16 @@ it.each([['a picture as it was read', OWN(SMALL), { good: 2, check: 1, left: 0 }
   expect([odd.state, odd.why]).toEqual(['check', expect.stringContaining('larger it would get soft')]);
 });
 
+const LAID = "const jar = await readPicture('jar.jpg'), mug = fit(await readPicture('mug.jpg'), [900, 900]), doc = newFile(jar); doc.add(jar, {name: 'jar'}); doc.add(mug, {name: 'mug'}); savePicture(doc.draw(), 'jar-new.jpg');", BOTH = `${LAID} savePicture(mug, 'mug-new.jpg');`;
+it.each([['the answer names it', `${LAID} answer({did: 'done', say: 'The thing of “mug.jpg” lies in the picture of the jar.'});`], ['it has a picture of its own too', BOTH]] as const)('a soft photo laid into the picture of another leaves that one good nowhere, and on no card: %s', async (_, line) => {
+  const { hands, here } = fresh({ photos: 3 });
+  layCard(here, LIST);
+  await askLine({ ...LINE, given: 'photos', line, out: 'out/white' }, hands);
+  expect(runOf(here, 'out/white').photos.find(({ files }) => files.includes('jar-new.jpg'))).toMatchObject({ state: 'check', why: expect.stringContaining('larger it would get soft') as string });
+  await askCards({ is: 'cards', card: 'card.psd', list: 'rows.csv', photos: 'out/white', out: 'out/cards', sizes: [], json: false }, hands);
+  expect(runOf(here, 'out/cards').photos.filter(({ of, state }) => of === 'jar-new.jpg' && state !== 'left')).toEqual([]);
+});
+
 it('a photo with a doubt goes on no card, and the command ends as one with something left', async () => {
   const { hands, here } = fresh({ photos: 3 });
   layCard(here, LIST);

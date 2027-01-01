@@ -34,7 +34,7 @@ import { HIDDEN, openRecord, printsOf } from './askRecord';
 import { keepRows, tellRows } from './askRows';
 import { readPhotos, runWish } from './askRun';
 import { isForSet, runSet } from './askRunSet';
-import { whoseIs } from './askWhose';
+import { sourcesIn, whoseIs } from './askWhose';
 import { Sentence, type Asked } from './askWords';
 
 /** One wish is answered by then, or never; a set goes on for as long as it makes its photos. */
@@ -85,7 +85,7 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
               const beside = async (program: string): Promise<KeptIn | null> => (some.names.length > 1 && isOfSet(program, asked.front) ? table ??= tableFor({ given: some, prints, out, box, tools, signal, start: { front: asked.front } }) : null);
               const files = { given: some, photos: readPhotos(some), signal }, { end: { declared, doubts, looks, notes = [], outcome: { answer, results }, program }, isCutOff, wantedPicture } = await runWish({ ask, asks: asker.asks, beside, box, front: asked.front, files, onStage: () => undefined, isAlone: !given.isWhole && given.names.length === 1 && asked.keepAs === null, ...(asked.keepAs !== null && asked.front === 4 ? { recipes: declares(asked.keepAs) } : {}), ...(isLed ? { strongest: openStrongest((words) => { told.say(words); }) } : {}), tools, wish: asked.wish }), isDone = answer?.did === 'done';
               const all = isDone ? [...doubts, ...notes] : [], none = answer?.did === 'ask' ? `It asks: ${answer.say} Put your answer into --say with your wish, then run it again.` : answer?.say || 'Nothing was made of it.';
-              const from = sourcesOf(results, some.names, { anyKind: true }), whose = whoseIs(all, new Map([...results.map((one) => [one.name, from(one.name)] as const), ...some.names.map((name) => [name, results.some((one) => from(one.name) === name) ? name : null] as const)]), some.names.length);
+              const from = sourcesOf(results, some.names, { anyKind: true }), whose = whoseIs(all, sourcesIn(program, results, from, some.names, (name) => results.some((one) => from(one.name) === name)), some.names.length);
               noteMadeBy(record, todo.map((name) => prints.get(name)!), { program, note: '' });
               await keepRows(record, some, todo, prints, { by: 'wish', usd: asker.usd(), isCutOff, lasts: () => !tools.lacksCutter(), results: isDone ? results : [], none: () => none, doubt: (photo, made) => [...looks.flatMap(({ doubts: found, name }) => (!made.includes(name) ? [] : found === null ? [`Nobody could look at ${name} close up.`] : found.map(({ why }) => why))), ...whose.of(photo)].join(' '), unnamed: whose.unnamed }, desk);
               if (isDone && answer.say) told.say(answer.say);

@@ -11,3 +11,11 @@ export function whoseIs(sentences: readonly string[], sources: ReadonlyMap<strin
   const isUnnamed = (one: string): boolean => { const its = named.get(one)!; return !its.length || its.includes(null); };
   return { of: (photo) => told(all.filter((one) => !isUnnamed(one) && named.get(one)!.includes(photo))), unnamed: told(all.filter(isUnnamed)).join(' ') };
 }
+
+/** Lays one picture into another, so what is said of one photo may be about the picture of another one. */
+const JOINS = /\b(?:newFile|together|printOn)\s*\(|\.\s*add\s*\(/u;
+/** The `sources` of what a program of several photos made. `isKnown`: a photo that has a picture of its own, or of which it is said why not. */
+export function sourcesIn(program: string, results: readonly { readonly name: string }[], from: (result: string) => string | null, photos: readonly string[], isKnown: (photo: string) => boolean): Map<string, string | null> {
+  const isJoined = JOINS.test(program);
+  return new Map([...results.map(({ name }) => [name, isJoined ? null : from(name)] as const), ...photos.map((name) => [name, !isJoined && isKnown(name) ? name : null] as const)]);
+}

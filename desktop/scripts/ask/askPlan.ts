@@ -26,7 +26,7 @@ import { ASIDE, inWords, keepRows, NOTHING, UNSAVED } from './askRows';
 import { pictureOf } from './askRunRecipe';
 import { photosOfSet, write, type SetPhotosHere } from './askSetFiles';
 import { lend } from './askShelf';
-import { whoseIs } from './askWhose';
+import { sourcesIn, whoseIs } from './askWhose';
 import { Sentence } from './askWords';
 
 /** By these words `same` has the thing of each photo cut out. The passes take a word only from the line or from the person, and no line holds these (askRoad/passes.ts). */
@@ -114,7 +114,7 @@ export async function runLinePlan({ box, front, given, line, noPlan, prints, rea
       },
     });
     const asSaved = (name: string, kept: string): ProgramBoxResult => { const own = pictureOf(name, keptAs(kept)), how = savedAs(kept); return own.kind === 'picture' && how ? { ...own, name: how.name, quality: how.quality } : own; };
-    const signs = whoseIs(signsOf(outcome.printed), new Map<string, string | null>([...others.map(({ name }) => [name, null] as const), ...open.map((name) => [name, name] as const)]), open.length, signForPerson);
+    const signs = whoseIs(signsOf(outcome.printed), sourcesIn(line, others, () => null, open, () => true), open.length, signForPerson);
     const made = new Map((end?.rows ?? []).map((row) => [row.name, row]));
     for (const name of todo) {
       const row = made.get(name);

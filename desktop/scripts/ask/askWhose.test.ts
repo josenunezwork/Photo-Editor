@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { whoseIs } from './askWhose';
+import { sourcesIn, whoseIs } from './askWhose';
 
 const PHOTOS = ['mug.jpg', 'blue mug.jpg', '1.jpg', '11.jpg', 'a+b (2).jpg'], SOURCES = new Map<string, string | null>([...PHOTOS.map((name) => [name, name] as const), ['lent.jpg', null], ['mug-new.jpg', 'mug.jpg'], ['all.jpg', null]]);
 
@@ -14,4 +14,9 @@ it.each([
 
 it('of one photo alone all is said of it', () => {
   expect(whoseIs(['it is soft'], new Map(), 1).of('mug.jpg')).toEqual(['it is soft']);
+});
+
+it.each([["fit(a).save('a-new.jpg')", 'a.jpg'], ['d = newFile(b); d.add(a)', null], ["b.printOn (a, 'mug')", null], ['together([a, b])', null]])('only a program that joins no pictures is taken at its names: %s', (program, whose) => {
+  const sources = sourcesIn(program, [{ name: 'a-new.jpg' }], () => 'a.jpg', ['a.jpg', 'b.jpg'], (name) => name === 'a.jpg');
+  expect([sources.get('a-new.jpg'), sources.get('a.jpg'), sources.get('b.jpg')]).toEqual([whose, whose, null]);
 });
