@@ -1,4 +1,4 @@
-# A limit or a doubt in Ask ends no wish, and fifteen rules that stopped good work are mended by that
+# A limit or a doubt in Ask ends no wish, and fourteen rules that stopped good work are mended by that
 
 Built by one lane, 31 December 2026, after an audit held every cap, threshold and refusal of Ask against its saved runs.
 
@@ -33,37 +33,40 @@ against each other. *Now:* the later one stands, unless the looks speak for the 
 **5. Which of two results stands, at the desk.** *Was:* one look of two could throw the later one away. *Cost:* of 23 such pairs the later picture was better
 in 7 and worse in 3. *Now:* both looks must say so. Where both did, the later one was never better and in 13 of 21 worse.
 
-**6. A logo of nearly the color of what it goes on.** *Was:* refused; three of three runs of one wish ended in a question. *Now:* a logo of one ink is
-printed in a light or dark form, a label or one of several inks gets a thin edge, and that is told. `anyway: true` prints it as it is.
+**6. A logo of nearly the color of what it goes on.** *Was:* refused; three of three runs of one wish ended in a question. *Now:* a logo that is a single ink is
+printed in a light or dark form. Any other, a badge with lettering too, keeps its inside as it is and gets a thin edge. Which of the two was done is told.
+`anyway: true` prints it as it is. What is drawn inside a logo is never painted over.
 
 **7. How far a thing is enlarged.** *Was:* 1.6 times, and a wish for more was refused with "fills only 44 % of the picture". *Cost:* five refusals in
 one run. *Now:* a size that the wish names is made up to 3 times, and the answer says how much. Without a named size, and in a kept
 recipe, 1.6 stays. *The new limit:* set 31 December 2026, because past it one sees that detail is made up. Seen at 100 %, enlarged 1.6, 3 and 4.5 times:
 the linen of a lamp, the mesh of a shoe, the cloth and leather of a bag. All three are clean at 3. At 4.5 the weave turns into beads, the mesh into
-worm-like lines, and the leather gets a pale second edge.
+worm-like lines, and the leather gets a pale second edge. The size that would come out is reckoned first: none is begun past the 120 million pixels of the box,
+and past 16 million a thing enlarged more than 1.6 times is made the plain way. The way that keeps detail took 10 seconds and 1.4 GB for 27 million pixels; the plain one takes one
+second and half of that.
 
 **8. A blur on a found thing.** *Was:* refused with the question whether the thing or its surroundings were meant, 11 times in the saved runs. *Now:* the
 line is for the thing, as with every other step, so the thing gets soft and the answer says so. `keep` still names what stays sharp.
 
 **9. A missing `await`.** *Was:* the program stopped, in 49 of 1,399 runs, and in 30 of them the next program was the same but for that word. *Now:*
 under front 3 a command that is handed a picture still being made waits for it, and says so once; under front 4 it did already. Code that reads such a picture
-itself, or lays it into a file with `doc.add`, is still stopped: there the order counts.
+itself, reckons with a number that is still being made, or lays one into a file with `doc.add`, is still stopped.
 
-**10. A photo as it was.** *Was:* a result whose pixels are the photo's could never be handed in. *Why:* 6 of 235 programs changed nothing and said
-done. *Cost:* "under 500 KB but keep all the pixels" could not be done at the desk, which also lost how strongly a file was to be pressed. *Now:* it may go where the file was
-pressed to be light, or has a format or name that stands in the wish. Whoever looks is told that only the file differs. A plain copy is still held back. A kept
-recipe that only calls `fit` and `save` with a weight or a format counts as done.
+**10. A photo as it was: left as it is.** A result whose pixels are the photo's is no result, whatever its file is called, whatever its format, and however it is pressed. *Why:* 6 of 235 programs
+changed nothing and said done. An exception for lighter files was built here and taken back: a file name or a quality that a program chose let "the mug is blue now" go out over an unchanged
+photo. So "under 500 KB but keep all the pixels" still cannot be handed in. What did change: how strongly a file is to be pressed is no longer lost at the desk.
 
 **11. "Nobody asked for it".** *Was:* code called a thing larger, moved, reshaped or recolored a fault unless the wish held one of about a hundred
 English words. *Cost:* 8 of 8 such hand-ins were sent back wrongly. *Now:* the measure goes to whoever looks, with the place, as a question beside the wish.
-A thing that lost its fine texture is still a fault by code: no wish is read for that.
+Where nobody answers the look, the person hears the measure. A thing that lost its fine texture is still a fault by code: no wish is read for that.
 
 **12. Size, format and ground read off single words.** *Was:* "off white background" was held to #ffffff, "open 9:30" to a format, "the square box" to
-a square. *Cost:* 6 of 7 hand-ins held to white were wrong. *Now:* a ground is held only where the wish gives it as a number, or as none at all; a
-format as the short way reads it. The rest is for whoever looks.
+a square. *Cost:* 6 of 7 hand-ins held to white were wrong. *Now:* code measures what the wish says of the picture itself: "make it square", "on plain white", "a white background",
+a number, a pair beside "crop" or "format", no ground at all. Where that is met, whoever looks is told so. Off white, white marble, a square box and a time are for whoever looks.
 
-**13. A logo counted as a photo.** *Was:* "They gave 7 photos and only 6 are finished", 4 of 4 times about a logo. *Now:* a picture with a clear ground that
-a program names is one it used, and needs no finished picture. One that no program names still counts, and so do cut-outs where all are cut-outs.
+**13. A logo counted as a photo.** *Was:* "They gave 7 photos and only 6 are finished", 4 of 4 times about a logo. *Now:* a picture with a clear ground needs no finished one of its own only where a program
+lays it onto something by its name, and it is drawn in few inks. Where code works with such a picture, or a photographed thing was laid onto another, the person is told that it has none of its
+own, and nothing is sent back. In every other case it is missing and that is said, also where a program only names it. By this rule the four are free: two in silence, two told.
 
 **14. The page at the desk under front 3.** *Was:* it explained only the commands that English words of the wish called for, to save tokens. *Now:* all of
 them, always the same, so that it can also be read from the cache.
@@ -76,10 +79,11 @@ could not be used. *Now:* the advice names the rough mask, the thing's own color
 - Nothing here changes what leaves the device, what may be spent, what is asked first, or when a second look is taken. Rules 1, 2, 5 and 11 lead to more
   looks, not fewer.
 - An empty result never goes out, and neither does a photo that nobody changed.
+- No photo of a set is missing without a word.
 
 ## Not proven
 
-- No model was asked. That whoever looks answers the questions of rules 1, 2, 11 and 12 rightly is not measured.
+- No model was asked. That whoever looks answers the questions of rules 1, 2 and 11 rightly is not measured.
 - The page of rule 14 is longer: it was 13 to 44 % shorter before. What that costs with the cache was not measured.
 - `scale` on a found thing still refuses past 1.6 times.
 - In a line, the way out of a refused cut is still an outline of one's own.
