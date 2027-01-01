@@ -21,6 +21,7 @@ import { blankPicture, checkedPicture as checked, colorText, fill, inRange, read
 import { sameTo, stretchMiddle } from './layout';
 import { boxIn } from './places';
 import * as records from './records';
+import { inOneLight, rememberLights } from './oneLight';
 import { holds, isGround, placedIn } from './room';
 import { wordsDrawnAnew, type Styled, type WordStyle } from './redraw';
 import { noSlip } from './slips';
@@ -749,8 +750,9 @@ export class Doc {
   }
 
   /** On top of everything. It lies where the picture says it does. What `words` made is a text layer, every other picture a picture. */
-  add(picture: Picture, { name: called = 'Picture', left = picture.left, top = picture.top }: { name?: string; left?: number; top?: number } = {}): Layer {
+  add(given: Picture, { name: called = 'Picture', left: x, top: y }: { name?: string; left?: number; top?: number } = {}): Layer {
     this.assertCanWritePixels('add');
+    const picture = inOneLight(this.inside, given), left = x === undefined ? picture.left : x + picture.left - given.left, top = y === undefined ? picture.top : y + picture.top - given.top;
     const name = nameGiven(called);
     this.noteColors();
     const laid = { ...this.colors.into(checked(picture)), left: Math.round(left), top: Math.round(top) }, words = recordOfWords(this.file, () => ({ name, id: this.freshId() }), picture, laid, this.colors.intoColor);
@@ -801,7 +803,7 @@ export class Doc {
     if (this.file.depth !== 8 || this.file.mode !== 3) this.assertCanWritePixels('draw');
     checkWhole(this.width, this.height, inOrder(this.inside));
     if (!colorsOf(this.file.resources)) folders.get(this)!.print('This file has a color profile that cannot be read here: in pictures of it colors can look a little different than in Photoshop.');
-    return rememberSigns(rememberLaid(this.outside(this.drawnHere()), inOrder(this.inside)), inOrder(this.inside));
+    return rememberLights(this.inside, rememberSigns(rememberLaid(this.outside(this.drawnHere()), inOrder(this.inside)), inOrder(this.inside)));
   }
   private drawnHere(): Picture { return drawLayers(blankPicture(this.width, this.height), this.inside.map((layer) => layer.drawable())); }
   /** A finished picture of this file, for whoever gets it without the file: in sRGB, and as large on paper. */

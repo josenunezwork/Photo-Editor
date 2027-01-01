@@ -1,0 +1,119 @@
+/**
+ * How dark a floor is around a thing that stands on it under a wide lamp and in the light of a room. The thing stands as a few cards, one behind the other, on the
+ * round of its foot. Each of many points of the lamp and of the room throws them on the floor; the darker a place, the more of those points it does not see.
+ * So the shadow is deep where the foot stands, gets softer with every hand's breadth that throws it from higher up, and falls away from the lamp.
+ */
+import { floorUnder } from './feet';
+import type { Picture } from './pictures';
+
+export interface Lamp {
+  /** To where it falls: so far to the right, and so far back, for each pixel of the height of what throws it. */
+  readonly right: number;
+  readonly back: number;
+  /** How wide the lamp is, measured in the same way: the wider, the softer. */
+  readonly wide: number;
+  /** How far the thing hangs above its floor, in its pixels. */
+  readonly above: number;
+  /** 1 as it usually is. */
+  readonly strength: number;
+  /** Only the dark line where the thing touches its floor, as in a room without a lamp: nothing higher up than this share of its height throws a shadow. */
+  readonly low?: number;
+}
+/** `dark`, 0 to 1 as one sees it, in cells of `each` pixels; its first cell lies at `left`, `top` in the pixels of the thing. */
+export interface Thrown { readonly dark: Float32Array; readonly width: number; readonly height: number; readonly left: number; readonly top: number; readonly each: number }
+
+/** The thing has so many cells on its long side: a shadow is soft, and more of them change nothing that one sees. */
+const CELLS = 200;
+/** Of the light of the floor so much comes from the lamp and so much from the room; the rest reaches it always. The last is what the line where the thing touches loses besides. */
+const LAMP = 0.45, ROOM = 0.35, TOUCH = 0.6;
+const LAMP_POINTS = 96, ROOM_POINTS = 80, CARDS = 4;
+/** Lower than this over the floor no light of the room is reckoned with: its shadow would be long, and too faint to be seen. */
+const LOWEST = 0.92;
+/** The floor beside the thing, in lengths of its long side: past that nothing is dark enough. */
+const BESIDE = 1.25, BEHIND = 0.55, BEFORE = 0.3;
+/** Fainter than this it ends, or its edge would be seen on an even ground. */
+const FAINT = 0.008, MOST = 0.985;
+const GAMMA = 1 / 2.2, SOLID = 115;
+
+const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+/** Points spread evenly over a round place. */
+const roundOf = (count: number, wide: number): (readonly [number, number])[] => Array.from({ length: count }, (_, n) => { const far = wide * Math.sqrt((n + 0.5) / count), turn = n * GOLDEN; return [far * Math.cos(turn), far * Math.sin(turn)] as const; });
+/** The sky over the floor, each point for as much light as it gives: straight above the most. */
+const ROOM_FROM = roundOf(ROOM_POINTS, LOWEST).map(([x, y]) => { const up = Math.sqrt(1 - x * x - y * y); return [x / up, y / up] as const; });
+const LAMP_FROM = roundOf(LAMP_POINTS, 1);
+
+/** The thing in cells, solid or not, as a picture whose alpha tells it. */
+function inCells({ data, height, width }: Picture): { readonly cells: Picture; readonly each: number; readonly left: number; readonly top: number } | null {
+  let left = width, top = height, right = 0, bottom = 0;
+  for (let y = 0, at = 3; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) if (data[at]! >= 128) { if (x < left) left = x; if (x >= right) right = x + 1; if (y < top) top = y; bottom = y + 1; }
+  if (!right) return null;
+  const each = Math.max(1, Math.max(right - left, bottom - top) / CELLS), w = Math.max(1, Math.round((right - left) / each)), h = Math.max(1, Math.round((bottom - top) / each)), out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y += 1) {
+    const from = top + Math.floor(y * (bottom - top) / h), to = Math.max(from + 1, top + Math.floor((y + 1) * (bottom - top) / h));
+    for (let x = 0; x < w; x += 1) {
+      const start = left + Math.floor(x * (right - left) / w), end = Math.max(start + 1, left + Math.floor((x + 1) * (right - left) / w));
+      let sum = 0;
+      for (let v = from; v < to; v += 1) for (let u = start, at = (v * width + start) * 4 + 3; u < end; u += 1, at += 4) sum += data[at]!;
+      out[(y * w + x) * 4 + 3] = sum / ((to - from) * (end - start)) >= SOLID ? 255 : 0;
+    }
+  }
+  return { cells: { width: w, height: h, left: 0, top: 0, data: out }, each, left, top };
+}
+
+/** Each value with a part of those beside it. */
+function softened(of: Float32Array, width: number, height: number, by: number): Float32Array {
+  const reach = Math.max(1, Math.ceil(by * 2.5)), kernel = Array.from({ length: reach + 1 }, (_, n) => Math.exp(-(n * n) / (2 * by * by))), all = kernel.reduce((sum, one, n) => sum + (n ? 2 : 1) * one, 0);
+  let from = of;
+  for (const [step, last, isAcross] of [[1, width, true], [width, height, false]] as const) {
+    const to = new Float32Array(of.length);
+    for (let p = 0; p < of.length; p += 1) {
+      const at = isAcross ? p % width : Math.floor(p / width);
+      let sum = from[p]! * kernel[0]!;
+      for (let n = 1; n <= reach; n += 1) { if (at >= n) sum += from[p - n * step]! * kernel[n]!; if (at + n < last) sum += from[p + n * step]! * kernel[n]!; }
+      to[p] = sum / all;
+    }
+    from = to;
+  }
+  return from;
+}
+
+/** Null where the picture holds nothing that throws a shadow. */
+export function lampShadow(thing: Picture, { above, back, low, right, strength, wide }: Lamp): Thrown | null {
+  const made = inCells(thing);
+  if (!made) return null;
+  const { cells: { data, height, width }, each } = made, { depth, floor, flat, stands } = floorUnder(data, width, height), long = Math.max(width, height), high = above / each;
+  const beside = Math.ceil(long * BESIDE) + 2, behind = Math.ceil(long * BEHIND * Math.max(flat, 0.3) / 0.3) + 2, w = width + beside * 2, h = height + behind + Math.ceil(long * BEFORE + high) + 2;
+  // Each solid cell by its height above the floor that lies under it.
+  const many = data.reduce((sum, one, at) => sum + (at % 4 === 3 && one ? 1 : 0), 0), xs = new Float32Array(many), heights = new Float32Array(many), feet = new Float32Array(many), deep = new Float32Array(many);
+  let points = 0;
+  for (let x = 0; x < width; x += 1) for (let y = 0; y < height; y += 1) {
+    const up = floor[x]! + high - y - 0.5;
+    if (up < 0 || !data[(y * width + x) * 4 + 3] || (low !== undefined && up > low * height)) continue;
+    xs[points] = x + beside + 0.5; heights[points] = up; feet[points] = floor[x]! + high - 1 + behind; deep[points] = depth[x]! / (CARDS - 1); points += 1;
+  }
+  const light = new Float32Array(w * h), seen = new Int32Array(w * h);
+  let turn = 0;
+  const throwFrom = (across: number, away: number, much: number): void => {
+    turn += 1;
+    const up = away * flat;
+    for (let n = 0; n < points; n += 1) {
+      const lift = heights[n]!, x = xs[n]! + across * lift;
+      if (x < 0 || x >= w) continue;
+      for (let y = feet[n]! - up * lift, card = 0; card < CARDS; card += 1, y -= deep[n]!) {
+        if (y < 0 || y >= h) continue;
+        const p = (y | 0) * w + (x | 0);
+        // Two cards before one point of the lamp take it away once.
+        if (seen[p] !== turn) { seen[p] = turn; light[p]! += much; }
+      }
+    }
+  };
+  if (low === undefined) for (const [x, y] of LAMP_FROM) throwFrom(right + x * wide, back + y * wide, LAMP / LAMP_POINTS);
+  for (const [x, y] of ROOM_FROM) throwFrom(x, y, ROOM / ROOM_POINTS);
+  const touches = new Float32Array(w * h);
+  // Between two rows, as the outline of the foot runs.
+  if (high < 1) for (const x of stands) { const at = floor[x]! - 0.5 + behind, row = Math.floor(at), p = row * w + x + beside; if (row >= 0 && row + 1 < h) { touches[p]! += 1 - at + row; touches[p + w]! += at - row; } }
+  // From higher up the points of the lamp are seen one by one, unless they are laid over each other a little.
+  const lost = softened(light, w, h, 0.8 + 0.07 * high), line = softened(touches, w, h, 1.1), dark = new Float32Array(w * h);
+  for (let p = 0; p < dark.length; p += 1) dark[p] = Math.max(0, 1 - (1 - Math.min(MOST, strength * (lost[p]! + TOUCH * line[p]!))) ** GAMMA - FAINT) / (1 - FAINT);
+  return { dark, width: w, height: h, left: made.left - beside * each, top: made.top - behind * each, each };
+}

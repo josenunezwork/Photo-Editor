@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+
+import { footShadow, shadow } from './castShadow';
+import { fallsAs, lightSide } from './lightSide';
+import type { Picture } from './pictures';
+
+type Rgb = readonly [number, number, number];
+const painted = (width: number, height: number, at: (x: number, y: number) => Rgb | null): Picture => {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const rgb = at(x, y); if (rgb) data.set([...rgb, 255], (y * width + x) * 4); }
+  return { width, height, left: 0, top: 0, data };
+};
+const lit = ([r, g, b]: Rgb, by: number): Rgb => [r * by, g * by, b * by];
+const CLAY: Rgb = [220, 150, 110], WIDE = 200, HIGH = 300, /** Right beside the foot the line ends where the thing touches the floor. */ NEAR = 25;
+/** A round pot: lighter toward the side that the light comes from, by so much. */
+const pot = (toRight: number): Picture => painted(WIDE, HIGH, (x) => lit(CLAY, 0.7 + (x / WIDE - 0.5) * toRight));
+const alphaIn = (shade: Picture) => (x: number, y: number): number => (x >= shade.left && y >= shade.top && x < shade.left + shade.width && y < shade.top + shade.height ? shade.data[((y - shade.top) * shade.width + x - shade.left) * 4 + 3]! : 0);
+/** All that is dark on the left and on the right of the thing. */
+function beside(shade: Picture): readonly [number, number] {
+  const sums: [number, number] = [0, 0], alpha = alphaIn(shade);
+  for (let y = shade.top; y < shade.top + shade.height; y += 1) for (let x = shade.left; x < shade.left + shade.width; x += 1) if (x < 0 || x >= WIDE) sums[x < 0 ? 0 : 1] += alpha(x, y);
+  return sums;
+}
+
+describe('from where the light comes', () => {
+  it('is read off the two sides of a thing, and is unknown where they are lit alike', () => {
+    expect(lightSide(pot(-0.6))).toBeLessThan(-0.5);
+    expect(lightSide(pot(0.6))).toBeGreaterThan(0.5);
+    expect(lightSide(pot(0))).toBe(0);
+  });
+
+  it('goes by the outside of a bowl, not by the inside that one looks into, which is lit from over there', () => {
+    const bowl = painted(300, 200, (x, y) => {
+      const u = (x - 150) / 150, isIn = u * u + ((y - 60) / 60) ** 2 < 1, isOut = y >= 60 && Math.abs(x - 150) < 150 * Math.sqrt(1 - ((y - 60) / 145) ** 2);
+      return isIn ? lit(CLAY, 0.7 - u * 0.4) : isOut ? lit(CLAY, 0.6 + u * 0.4) : null;
+    });
+    expect(lightSide(bowl)).toBeGreaterThan(0.5);
+  });
+
+  it('is not told by a side of another stuff, however much lighter that is', () => {
+    expect(lightSide(painted(WIDE, HIGH, (x) => (x < 100 ? [190, 50, 40] : [245, 244, 240])))).toBe(0);
+  });
+
+  it('is told by the shadow of the photo: to which side it lies, or how far below a thing in the air', () => {
+    const spot = (from: number, to: number, y0: number, y1: number): Picture => { const all = painted(400, 400, () => [0, 0, 0]); for (let p = 0; p < 160_000; p += 1) all.data[p * 4 + 3] = p % 400 >= from && p % 400 < to && p >= y0 * 400 && p < y1 * 400 ? 60 : 0; return all; };
+    const thing = painted(400, 400, (x, y) => (x >= 150 && x < 250 && y >= 100 && y < 300 ? CLAY : null));
+    expect(fallsAs(spot(250, 340, 280, 305), thing)).toEqual({ toRight: expect.closeTo(0.8, 1), above: 0 });
+    expect(fallsAs(spot(60, 150, 280, 305), thing)).toEqual({ toRight: expect.closeTo(-0.8, 1), above: 0 });
+    expect(fallsAs(spot(140, 260, 340, 360), thing)).toEqual({ toRight: 0, above: expect.closeTo(49.5, 1) });
+  });
+});
+
+describe('a shadow on the floor', () => {
+  it('falls away from the light that is seen on the thing, unless it is told where to', () => {
+    const [left, right] = beside(shadow(pot(-0.6))), [other, one] = beside(shadow(pot(0.6)));
+    expect(right).toBeGreaterThan(left * 1.8);
+    expect(other).toBeGreaterThan(one * 1.8);
+    const even = beside(shadow(pot(0))), told = beside(shadow(pot(-0.6), { toRight: -0.8 }));
+    expect(Math.abs(even[0] - even[1])).toBeLessThan(even[0] / 5);
+    expect(told[0]).toBeGreaterThan(told[1] * 1.8);
+  });
+
+  it('is darkest at the foot and has no edge anywhere: not at its end, and no bar under the thing', () => {
+    for (const shade of [shadow(pot(-0.6)), footShadow(pot(-0.6))]) {
+      const alpha = alphaIn(shade), below = [0, 4, 10, 20, 35].map((far) => alpha(100, HIGH + far));
+      expect(below).toEqual([...below].sort((a, b) => b - a));
+      expect(below[0]).toBeGreaterThan(30);
+      let steepest = 0;
+      for (let y = shade.top; y < shade.top + shade.height; y += 1) for (let x = shade.left - 1; x < shade.left + shade.width; x += 1) if (x + 1 < -NEAR || x > WIDE + NEAR || y > HIGH + 6) steepest = Math.max(steepest, Math.abs(alpha(x + 1, y) - alpha(x, y)), Math.abs(alpha(x, y + 1) - alpha(x, y)));
+      expect(steepest).toBeLessThan(9);
+    }
+  });
+
+  it('lies apart below a thing in the air, and is softer there', () => {
+    const above = alphaIn(shadow(pot(0), { above: 80 })), on = alphaIn(shadow(pot(0)));
+    expect(above(100, HIGH + 60)).toBeGreaterThan(above(100, HIGH + 2));
+    expect(on(100, HIGH)).toBeGreaterThan(above(100, HIGH + 60));
+  });
+});

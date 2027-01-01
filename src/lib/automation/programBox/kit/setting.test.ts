@@ -164,8 +164,8 @@ it('turns until the lines of the thing itself stand level, and takes a place as 
 it('lets each foot touch its own shadow, the one farther back too, with no gray band below it', () => {
   // A hind foot that ends at 350, a belly at 200, and the front foot at 400.
   const animal = painted(300, 400, (x, y) => [200, 140, 140, Number(y < (x < 100 ? 350 : x < 200 ? 200 : 400))]), shade = kit().shadow(animal), alpha = (x: number, y: number): number => pixel(shade, x - shade.left, y - shade.top)[3]!;
-  expect([alpha(40, 351) > 60, alpha(250, 401) > 60]).toEqual([true, true]);
-  expect(alpha(40, 390)).toBeLessThan(5);
+  expect([alpha(40, 350) > 40, alpha(250, 400) > 40]).toEqual([true, true]);
+  expect(alpha(40, 390)).toBeLessThan(alpha(40, 350) / 5);
   // It fades out inside of its own picture and is cut off nowhere.
   expect(Math.max(...Array.from({ length: shade.width }, (_, x) => Math.max(pixel(shade, x, 0)[3]!, pixel(shade, x, shade.height - 1)[3]!)))).toBeLessThan(3);
 });
@@ -180,7 +180,9 @@ it('takes the side of a thing that widens upward for no foot: its shadow stays d
 
 it('leaves the shadow of a round thing on the floor, below where it curves up', () => {
   const ball = painted(300, 300, (x, y) => [200, 90, 60, Number(Math.hypot(x - 150, y - 150) < 149)]), shade = kit().shadow(ball), alpha = (x: number, y: number): number => pixel(shade, x - shade.left, y - shade.top)[3]!;
-  expect([alpha(70, 285) > 35, alpha(240, 285) > 35]).toEqual([true, true]);
+  expect([alpha(70, 285) > 20, alpha(240, 285) > 20]).toEqual([true, true]);
+  // None rises beside it.
+  expect(Math.max(...[180, 200, 220].flatMap((y) => [alpha(2, y), alpha(297, y)]))).toBeLessThan(12);
 });
 
 it('leaves the leather on a navy bag brown and its black black, and lights a dark new color no more than the old one', () => {
@@ -200,7 +202,7 @@ it('levels a whole photo by its faint table edge, not by the leaning side of a l
 it('gives a thing that bulges out above its foot no dark wing beside it', () => {
   // A ball of yarn, 300 wide in the middle and 200 at its foot.
   const yarn = painted(300, 300, (x, y) => [40, 110, 130, Number(Math.abs(x - 150) < 150 - Math.max(0, y - 200) / 2)]), shade = kit().shadow(yarn), alpha = (x: number, y: number): number => pixel(shade, x - shade.left, y - shade.top)[3]!;
-  expect([alpha(150, 301) > 60, Math.max(...[265, 275, 285].flatMap((y) => [alpha(12, y), alpha(306, y)])) < 40]).toEqual([true, true]);
+  expect([alpha(150, 300) > 40, Math.max(...[265, 275, 285].flatMap((y) => [alpha(12, y), alpha(306, y)])) < 40]).toEqual([true, true]);
 });
 
 it('says how tall a thing may be and stay sharp, sets it just so tall, and names that when more is asked', () => {
@@ -223,8 +225,8 @@ it('puts a new ground behind a thing that keeps its size, its place and its pixe
   const photo = painted(400, 300, (x) => [90 + x % 7, 80, 70, 1]), jar = painted(80, 120, (x, y) => [150 + x % 9, 40 + y % 5, 30, 1], { left: 60, top: 100 }), cutOff = { ...painted(50, 90, () => [20, 60, 90, 1], { left: 350, top: 210 }), cutOff: ['right', 'bottom'] };
   const now = kit().newGround(photo, [jar, cutOff], '#f0f0ee');
   expect([now.width, now.height, pixel(now, 60, 100), pixel(now, 139, 219), pixel(now, 399, 299), pixel(now, 5, 5)]).toEqual([400, 300, pixel(jar, 0, 0), pixel(jar, 79, 119), [20, 60, 90, 255], [240, 240, 238, 255]]);
-  expect(pixel(now, 100, 224)[0]).toBeLessThan(225);
-  expect(pixel(kit().newGround(photo, jar, '#f0f0ee', { on: false }), 100, 224)).toEqual([240, 240, 238, 255]);
+  expect(pixel(now, 100, 220)[0]).toBeLessThan(225);
+  expect(pixel(kit().newGround(photo, jar, '#f0f0ee', { on: false }), 100, 220)).toEqual([240, 240, 238, 255]);
   expect(() => kit().newGround(photo, { ...jar, left: 390 }, '#f0f0ee')).toThrow(/does not lie in that photo/u);
 });
 

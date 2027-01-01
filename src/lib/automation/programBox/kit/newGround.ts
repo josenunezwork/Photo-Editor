@@ -1,6 +1,8 @@
 /** A new even ground behind things that stay just where, and just as large as, they are in their photo. */
+import { awayFrom } from './castShadow';
 import type { Doc } from './kit';
 import { withoutRoomLight } from './like';
+import { lightOver } from './oneLight';
 import { ownShadow } from './ownShadow';
 import { checkedPicture, fill, type Picture } from './pictures';
 import { seeThrough } from './seeThrough';
@@ -25,7 +27,7 @@ export function newGround(newFile: (size: { width: number; height: number }) => 
   if (on !== false && standing.length) {
     const own = on !== undefined ? null : standing.length < all.length || !standing.every((one) => liesInPhoto(here, one, 2)) ? { why: 'it does not stand as it stood in the photo' } : ownShadow(here, all);
     if (own && 'shadow' in own) { doc.add(own.shadow, { name: own.shadow.name }); tell('newGround: the shadow is the photo’s own. {on: \'floor\'} casts a new one in its place, {on: false} leaves it out.', true); }
-    else { for (const one of standing) { const under = shadow(one, { on: on ?? 'floor' }); doc.add(under, { name: under.name }); } if (own) tell(`newGround: the shadow is a new one, not the photo’s: ${own.why}.`); }
+    else { const way = awayFrom(lightOver(standing).side, on || 'floor'); for (const one of standing) { const under = shadow(one, { on: on ?? 'floor', toRight: way }); doc.add(under, { name: under.name }); } if (own) tell(`newGround: the shadow is a new one, not the photo’s: ${own.why}.`); }
   }
   let opened = 0;
   for (const one of all) {

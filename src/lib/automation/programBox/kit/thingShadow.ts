@@ -5,11 +5,13 @@ import { blankPicture, readColor, type Picture } from './pictures';
 import { onlyColor } from './records';
 import type { Named } from './setting';
 
-export interface ShadowWay { readonly on: 'floor' | 'wall'; readonly toRight: number; /** Its darkness beside the usual one. */ readonly by: number; readonly color: string }
+export interface ShadowWay { readonly on: 'floor' | 'wall'; /** Null: away from the light on its thing, whichever that is. */ readonly toRight: number | null; /** Its darkness beside the usual one. */ readonly by: number; readonly color: string }
 export interface OwnShadow { readonly layer: Layer; readonly way: ShadowWay }
-/** As much of both, and in the same places, that nobody drew it by hand. */
-const ALIKE = 0.8, DARK = 60;
-const LEANS = { floor: [0.12, 0, -0.12, 0.4, -0.4, 0.8, -0.8], wall: [0.3, 0, -0.3, 0.8, -0.8] } as const;
+/** As much of both, and in the same places, that nobody drew it by hand; and so much that no other way is nearer. */
+const ALIKE = 0.8, SAME = 0.98, DARK = 60;
+/** The usual one first. */
+const LEANS = { floor: [null, 0, 0.4, -0.4, 0.8, -0.8], wall: [null, 0, 0.3, -0.3, 0.8, -0.8] } as const;
+const castAs = (thing: Named, { on, toRight }: Pick<ShadowWay, 'on' | 'toRight'>): Picture => shadow(thing, { on, ...(toRight === null ? {} : { toRight }) });
 
 /** 1 where both lie in the same places, however dark each is; and how much darker the first is. */
 function likeness(one: Picture, other: Picture): { readonly alike: number; readonly by: number } {
@@ -27,7 +29,8 @@ function wayOf(own: Picture, thing: Picture): ShadowWay | null {
   if (color === null || readColor(color).some((value) => value > DARK)) return null;
   let best: (ShadowWay & { alike: number }) | null = null;
   for (const on of ['floor', 'wall'] as const) for (const toRight of LEANS[on]) {
-    const { alike, by } = likeness(own, shadow(thing, { on, toRight }));
+    const { alike, by } = likeness(own, castAs(thing, { on, toRight }));
+    if (alike >= SAME) return { on, toRight, by, color };
     if (alike >= ALIKE && alike > (best?.alike ?? 0)) best = { on, toRight, by, color, alike };
   }
   return best;
@@ -55,7 +58,7 @@ export function shadowOfNew(thing: Named, { by, color, on, toRight }: ShadowWay)
   if (on === 'floor' && thing.cutOff?.includes('bottom')) return blankPicture(1, 1, thing.left, thing.top);
   const all = made.get(thing.data) ?? new Map<string, Picture>(), key = [thing.width, thing.height, on, toRight, by, color].join(), known = all.get(key);
   if (known) return { ...known, left: known.left + thing.left, top: known.top + thing.top };
-  const cast = shadow({ ...thing, left: 0, top: 0 }, { on, toRight }), [r, g, b] = readColor(color);
+  const cast = castAs({ ...thing, left: 0, top: 0 }, { on, toRight }), [r, g, b] = readColor(color);
   for (let at = 0; at < cast.data.length; at += 4) { cast.data[at] = r; cast.data[at + 1] = g; cast.data[at + 2] = b; cast.data[at + 3] = cast.data[at + 3]! * by; }
   made.set(thing.data, all.set(key, cast));
   return { ...cast, left: cast.left + thing.left, top: cast.top + thing.top };
