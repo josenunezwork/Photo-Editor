@@ -69,8 +69,8 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
     watch.observe(at);
     return () => watch.disconnect();
   }, [hasSheet]);
-  const tileOf = (name: string): HTMLElement | undefined => [...scroll.current?.querySelectorAll<HTMLElement>('[data-ask-sheet-tile]') ?? []].find(one => one.dataset.askSheetTile === name);
-  useEffect(() => { if (hand !== undefined) tileOf(hand)?.scrollIntoView?.({ block: 'nearest' }); }, [hand]);
+  const tileOf = useCallback((name: string): HTMLElement | undefined => [...scroll.current?.querySelectorAll<HTMLElement>('[data-ask-sheet-tile]') ?? []].find(one => one.dataset.askSheetTile === name), []);
+  useEffect(() => { if (hand !== undefined) tileOf(hand)?.scrollIntoView?.({ block: 'nearest' }); }, [hand, tileOf]);
   // While it works all of them are in sight again.
   useEffect(() => { if (phase === 'works') { offered.current.clear(); setOpened(null); } }, [phase]);
   // What a person has to look at comes forward once; afterwards they go where they like.
@@ -81,9 +81,10 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
     for (const one of doubts) offered.current.add(one);
     setOpened(next.name!);
   }, [doubts, isOver, opened]);
-  useEffect(() => { if (opened === null && goesBackTo.current !== null) { tileOf(goesBackTo.current)?.focus(); goesBackTo.current = null; } }, [opened]);
+  useEffect(() => { if (opened === null && goesBackTo.current !== null) { tileOf(goesBackTo.current)?.focus(); goesBackTo.current = null; } }, [opened, tileOf]);
 
   const open = useCallback((name: string) => { setChosen(name); setOpened(name); }, []), back = () => { goesBackTo.current = opened; setChosen(opened); setOpened(null); };
+  const takeBack = useCallback((name: string) => { onTakeBack(name); setChosen(name); tileOf(name)?.focus(); }, [onTakeBack, tileOf]);
   const answer = (doubt: AskFaceDoubt, isFine: boolean): void => {
     const rest = doubts.filter(one => one !== doubt && one.name !== undefined && (isFine || one.name !== doubt.name)), next = rest.find(({ name }) => name === doubt.name) ?? rest[0];
     onAnswer(doubt, isFine);
@@ -115,7 +116,7 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
             <section aria-label={lot.name || SHEET_COPY.tiles} key={lot.name}>
               {lot.name === '' ? null : <p className="mb-3 text-[15px] leading-[22px] text-on-canvas">{lot.name}</p>}
               <ul aria-label={lot.name || SHEET_COPY.tiles} className="grid justify-center" style={{ columnGap: SHEET_GAP, rowGap: 2, gridTemplateColumns: `repeat(${String(grid.columns)}, ${size.width === 0 ? 'minmax(0, 1fr)' : `${String(grid.cell)}px`})` }}>
-                {lot.of.map(one => <SheetTile edge={edge} given={sources.get(one.name)} isChosen={one.name === tabStop} key={one.name} made={one.picture} name={one.name} onOpen={open} onTakeBack={onTakeBack} showsGiven={showsGiven(one.name)} state={stateOf(one)} title={titles.get(one.name)!} />)}
+                {lot.of.map(one => <SheetTile edge={edge} given={sources.get(one.name)} isChosen={one.name === tabStop} key={one.name} made={one.picture} name={one.name} onOpen={open} onTakeBack={takeBack} showsGiven={showsGiven(one.name)} state={stateOf(one)} title={titles.get(one.name)!} />)}
               </ul>
             </section>
           ))}

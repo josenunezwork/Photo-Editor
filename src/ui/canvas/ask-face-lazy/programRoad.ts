@@ -125,6 +125,9 @@ const fromWhich = ({ over, results }: Pick<Result, 'over' | 'results'>): (string
   return results.map(one => (one.kind === 'layer' ? null : one.kind === 'move' ? one.from : from(one.name) ?? null));
 };
 
+/** What Keep would still keep, under the name of its photo: nothing that is kept already. */
+const keepsOf = (one: Result): (string | null)[] => fromWhich(one).flatMap((from, at) => (one.saved.has(one.results[at]!) ? [] : [from ?? (one.results[at]!.kind === 'layer' ? null : one.results[at]!.name)]));
+
 /** What was made of other files than these, a list or a picture of several for itself. */
 const madeBeside = (results: readonly ProgramBoxResult[], over: readonly File[] | null, seen: readonly File[] | null): number => new Set(fromWhich({ results, over }).flatMap((from, at): (string | ProgramBoxResult)[] => (from === null ? [results[at]!] : seen?.some(({ name }) => name === from) ? [] : [from]))).size;
 /** What the place of a chosen file does not show. */
@@ -266,7 +269,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     send({ ...didOf(one, []), isEarly: true });
   };
   /** What was done, and what Keep would keep. */
-  const didOf = (one: Result, first: readonly string[]): Extract<AskFaceEvent, { readonly kind: 'did' }> => ({ kind: 'did', lines: [...first, ...one.lines, ...(hindered ? [hindered] : [])], doubts: one.doubts, keeps: fromWhich(one).map((from, at) => from ?? (one.results[at]!.kind === 'layer' ? null : one.results[at]!.name)), ...(one.others?.length ? { others: one.others.length } : {}), ...(one.isUnfinished ? { isUnfinished: true } : {}), ...(one.lay ? {} : { fresh: freshOf(one) }) });
+  const didOf = (one: Result, first: readonly string[]): Extract<AskFaceEvent, { readonly kind: 'did' }> => ({ kind: 'did', lines: [...first, ...one.lines, ...(hindered ? [hindered] : [])], doubts: one.doubts, keeps: keepsOf(one), ...(one.others?.length ? { others: one.others.length } : {}), ...(one.isUnfinished ? { isUnfinished: true } : {}), ...(one.lay ? {} : { fresh: freshOf(one) }) });
   const tell = (one: Result, first: readonly string[]): void => {
     send(didOf(one, first));
     send({ kind: 'done', how: 'finished' });
@@ -593,10 +596,10 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         if (project) return [why, went.words].filter(Boolean).join(' ');
         return [why, ...(one.isLaid ? [PROGRAM_BOX_COPY.keptButFiles(missing)] : missing < wanted.length ? [PROGRAM_BOX_COPY.savedSome(wanted.length - missing, wanted.length)] : [])].join(' ');
       } finally { onTheWay = null; }
-      // Left out on purpose is not left behind, and what nobody has decided about is neither.
+      // While something waits, a photo they left out can still be taken back. After the last Keep, left out on purpose is not left behind.
       const waiting = one.results.filter((result, at) => result.kind !== 'layer' && undecided.includes(names[at] ?? result.name) && !one.saved.has(result));
-      for (const result of one.results) if (!waiting.includes(result)) one.saved.add(result);
-      if (waiting.length > 0) { send({ kind: 'did anew', lines: [...(went.words ? [went.words] : []), COPY.keptSome(wanted.length, waiting.length)], keeps: one.results.flatMap((result, at) => (waiting.includes(result) ? [names[at] ?? result.name] : [])) }); return { went: went.words, waits: waiting.length }; }
+      for (const result of one.results) if (waiting.length === 0 || result.kind === 'layer') one.saved.add(result);
+      if (waiting.length > 0) { send({ kind: 'did anew', lines: [...(went.words ? [went.words] : []), COPY.keptSome(wanted.length, waiting.length)], keeps: keepsOf(one) }); return { went: went.words, waits: waiting.length }; }
       return project && went.words !== '' ? { went: went.words } : null;
     },
     look: edge => (last?.draft ? lookAtDraft(last.draft.after, edge) : null),

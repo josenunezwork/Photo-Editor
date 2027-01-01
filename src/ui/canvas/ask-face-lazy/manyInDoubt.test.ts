@@ -33,7 +33,7 @@ const saved = vi.hoisted((): string[] => []);
 vi.mock('@/lib/export/saveToDownloads', () => ({ saveToDownloads: (blob: Blob, name: string) => new Promise<void>((done) => { const reader = new FileReader(); reader.onload = () => { saved.push(`${name}:${String(new Uint8Array(reader.result as ArrayBuffer)[0])}`); done(); }; reader.readAsArrayBuffer(blob); }) }));
 
 import { programRoad } from './programRoad';
-import { surelyKept } from './surelyKept';
+import { stillKept, surelyKept } from './surelyKept';
 
 const events: AskFaceEvent[] = [], of = <K extends AskFaceEvent['kind']>(kind: K): Extract<AskFaceEvent, { kind: K }>[] => events.filter((one): one is Extract<AskFaceEvent, { kind: K }> => one.kind === kind);
 const until = (kind: AskFaceEvent['kind'], count = 1): Promise<void> => vi.waitFor(() => { expect(of(kind).length).toBeGreaterThanOrEqual(count); }, { timeout: 1500 });
@@ -98,7 +98,7 @@ it('a photo that was made again and that nobody could look at waits for the pers
   await until('done', 2);
   const { doubts = [], keeps = [] } = of('did')[1]!, unseen = doubts.find(({ name }) => name === '1.jpg');
   expect(unseen?.why).toMatch(/^Nobody has looked at this one/u);
-  expect(surelyKept({ keeps, open: [unseen!], left: new Set() })).toEqual({ count: 3, undecided: ['1.jpg'], waits: 1 });
+  expect(surelyKept({ keeps, open: [unseen!], left: new Set() })).toEqual({ count: 3, undecided: ['1.jpg'], waits: 1, sure: ['0.jpg', '2.jpg', '3.jpg'] });
   await work.keep([], () => undefined, ['1.jpg']);
   expect(saved).toEqual(all.filter((_, at) => at !== 1));
 });
@@ -107,10 +107,40 @@ it('Keep leaves what nobody has decided about where it is, and the next Keep tak
   await inDoubt();
   expect(await work.keep(['2.jpg'], () => undefined, ['1.jpg'])).toMatchObject({ waits: 1 });
   expect(saved).toEqual([all[0], all[3]]);
-  expect(of('did anew').at(-1)!.keeps).toEqual(['1.jpg']);
+  expect(of('did anew').at(-1)!.keeps).toEqual(['1.jpg', '2.jpg']);
   expect(work.holds()).toBe(true);
   expect(await work.keep(['2.jpg'], () => undefined)).toBeNull();
   expect(saved).toEqual([all[0], all[3], all[1]]);
+});
+
+it('a photo left out at a first Keep can be taken back and kept with the next', async () => {
+  await inDoubt();
+  await work.keep(['2.jpg'], () => undefined, ['1.jpg']);
+  expect(await work.keep([], () => undefined)).toBeNull();
+  expect(saved).toEqual([all[0], all[3], all[1], all[2]]);
+});
+
+it('of five, three kept: one kept and one unkept made again count once each, among those to save', async () => {
+  const last: AskFaceDoubt = { name: '4.jpg', why: 'Its edge is cut.' };
+  fake.doubts = [rough, other, last];
+  await begin(filesOf(5));
+  await until('done');
+  // They said Looks Fine to 1.jpg; 2.jpg and 4.jpg wait.
+  const first = surelyKept({ keeps: of('did')[0]!.keeps!, open: [other, last], left: new Set() });
+  expect(first.sure).toEqual(['0.jpg', '1.jpg', '3.jpg']);
+  await work.keep([], () => undefined, first.undecided);
+  const counts = (keeps: readonly (string | null)[]): unknown => [keeps, stillKept(first.sure, keeps)];
+  expect(counts(of('did anew').at(-1)!.keeps)).toEqual([['2.jpg', '4.jpg'], 3]);
+  fake.doubts = [];
+  work.mend!(other);
+  await until('done', 2);
+  expect(counts(of('did')[1]!.keeps!)).toEqual([['2.jpg', '4.jpg'], 3]);
+  work.mend!(rough);
+  await until('done', 3);
+  expect(counts(of('did')[2]!.keeps!)).toEqual([['1.jpg', '2.jpg', '4.jpg'], 2]);
+  saved.length = 0;
+  expect(await work.keep([], () => undefined)).toBeNull();
+  expect(saved).toEqual(['1-new.png:3', '2-new.png:2', '4-new.png:1']);
 });
 
 it('offers no Fix It for one of the first three while the others are still to come', async () => {
