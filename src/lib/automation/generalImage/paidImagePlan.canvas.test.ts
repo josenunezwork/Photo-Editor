@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { cpuBudgetMs } from '@/test/cpuBudget';
 import { createGeminiFrameMapping } from './paidFocusWindow';
 import {
   canvasTable, GEMINI_IMAGE_DEFAULT_MODEL as NB3, GEMINI_IMAGE_LITE_MODEL as LITE, GEMINI_IMAGE_NANO_BANANA_2_1_MODEL as NB21,
@@ -73,7 +74,7 @@ describe('the canvas a whole photo is sent on', () => {
     // Recorded on main before this change, by this same loop.
     expect(kept.digest('hex').slice(0, 16)).toBe('cc0d2cfbac9b4412');
     expect(changed).toBe(64);
-  }, 120_000);
+  }, cpuBudgetMs(120_000));
 
   it('any shape between the canvases: at most one percent coarser than before, where two shapes fit equally well', () => {
     let least = Infinity;

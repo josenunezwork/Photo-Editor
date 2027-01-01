@@ -20,13 +20,14 @@ const signedIn: DesktopAccountList = { clis: signedOut.clis.map(cli => (cli.id =
 function setup() {
   let clock = 1_000_000;
   let state = signedOut;
-  const probes = { count: 0 };
+  const probes = { count: 0 }, asked: string[] = [];
   const emitted: [string, unknown][] = [];
   const focusListeners = new Set<() => void>();
   const accounts: CliAccounts & { signIns: string[]; stopped: number } = {
     signIns: [],
     stopped: 0,
     list: () => { probes.count += 1; return Promise.resolve(state); },
+    one: (id) => { asked.push(id); return Promise.resolve(state.clis.find(cli => cli.id === id)!); },
     signIn: (id) => { accounts.signIns.push(id); return Promise.resolve(); },
     stop: () => { accounts.stopped += 1; return Promise.resolve(); },
   };
@@ -51,13 +52,24 @@ function setup() {
     await new Promise(resolve => setTimeout(resolve, 0));
   };
   return {
-    section, call, focus, accounts, probes, emitted, focusListeners,
+    section, call, focus, accounts, asked, probes, emitted, focusListeners,
     advance: (ms: number) => { clock += ms; },
     setState: (next: DesktopAccountList) => { state = next; },
   };
 }
 
 describe('accounts section', () => {
+  it('says what pays for claude only to a page that asks, and looks it up anew each time', async () => {
+    const s = setup(), paid = (paidBy: 'plan' | 'billed'): DesktopAccountList => ({ clis: signedIn.clis.map(cli => (cli.id === 'claude' ? { ...cli, paidBy } : cli)) });
+    s.setState(paid('plan'));
+    expect(await s.call('accounts.list', {})).toEqual({ ok: true, value: signedIn });
+    expect(await s.call('accounts.list', { refusals: true })).toEqual({ ok: true, value: signedIn });
+    expect(await s.call('accounts.list', { signIns: true })).toEqual({ ok: true, value: { clis: [paid('plan').clis.find(({ id }) => id === 'claude')] } });
+    s.setState(paid('billed'));
+    expect(await s.call('accounts.list', { signIns: true })).toMatchObject({ ok: true, value: { clis: [{ id: 'claude', paidBy: 'billed' }] } });
+    expect([s.asked, s.probes.count]).toEqual([['claude', 'claude'], 1]);
+  });
+
   it('says where a tool was refused only to a page that asks, so an older page can still read the list', async () => {
     const s = setup();
     const refused: DesktopAccountList = { clis: signedOut.clis.map(cli => (cli.id === 'gemini' ? { ...cli, refusedAt: '~/shared' } : cli)) };

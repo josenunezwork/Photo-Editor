@@ -14,8 +14,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
-### Saved Looks
-- A Look that takes logos away holds far fewer photos for a logo that is not there: a soft shadow, fur, knit and the gaps between doors no longer count as one. It now sees labels and names over a product's edge that it used to miss. Where it is not sure, it finishes the photo and says which ones to look at.
+### Merging and grouping layers
+- Merging layers keeps what they have past the edge of the photo, with their shadows, glows and blurs, so you can still move it back in. Where the photo itself ends at its edge, the part that hangs over is cut off as before, and now it says so.
+- Grouping layers that are clipped to the same layer keeps them clipped to it. Where grouping does change the picture, as with a clipped and an unclipped layer together, it now says so.
 
 ### The window keeps answering (2026-12-31)
 
@@ -49,6 +50,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Taking a thing away leaves the shadow of the thing beside it alone, and a mug or a bag goes with its handle. Where the ground could only be guessed, it says so and does not call it done.
 - A layered file saved by Photoshop comes back unchanged where nothing was asked, and words that Ask lays into one stay text.
 - Before a result reaches you, it is held against your wish: its shape, the number of pictures, and words that did not belong on the picture.
+- With a Claude plan, Claude Opus now leads hard wishes from the start, such as a new color for one part, something taken away, a repair, a poster or photos that must match. That uses more of your plan. When your plan has no Opus left, Claude Sonnet goes on and Ask tells you. With an API key nothing changes. When Claude Code is signed in with a Console account, which is billed by use, Ask now says that it costs money and keeps to Claude Sonnet.
 - The large model now looks over every finished picture of a simple wish. By key such a wish is said to cost about 5 cents, not 4.
 - What was seen and not mended is told beside the result.
 - When the time for a hard wish runs out, you get what was saved, with a word that it is not finished.
