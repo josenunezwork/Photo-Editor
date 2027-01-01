@@ -160,10 +160,9 @@ a sign-in and an optional cloud backup; [this is what that version sends](./docs
 ## Run it
 
 You need [Node](https://nodejs.org) 20 or later and a browser with WebGL2. There is no ready-made download yet.
+Copy this repository to your computer (the **Code** button at the top of its page), then run this in its folder:
 
 ```bash
-git clone https://github.com/josenunezwork/Photo-Editor.git
-cd Photo-Editor
 npm install
 npm run dev
 ```
