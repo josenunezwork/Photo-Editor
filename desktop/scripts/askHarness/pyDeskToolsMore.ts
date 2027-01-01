@@ -18,7 +18,7 @@ import { areaOf, asPicture, bytesOf, isMaskOf, maskIn, type Size } from './pyDes
 import { shadowTool } from './pyDeskShadow';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 3;
+const MADE = 4;
 type Values = Parameters<NamedTool>[0];
 
 const isIn = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && value >= least && value <= most;
@@ -49,7 +49,7 @@ const matchTool: NamedTool = ({ color, light, thing }, [photo, other, mask, ...m
   if (!photo || !other || more.length || typeof thing !== 'boolean' || !isIn(light, 0, 4) || !isIn(color, 0, 4) || (thing ? !isMaskOf(mask, photo) : mask !== undefined)) return null;
   return onePicture(photo, { color, light, thing }, ([own, lead, cover]) => {
     const of = asPicture(own!), how = { light, color }, made = cover ? like(of, maskIn(of, cover).cut('it'), asPicture(lead!), how) : like(of, asPicture(lead!), how);
-    return { made, value: { near: made.near, took: made.took, misfits: made.misfits.map(inPython) } };
+    return { made, value: { near: made.near, took: made.took, isSame: made.isSamePhoto, misfits: made.misfits.map(inPython) } };
   });
 };
 

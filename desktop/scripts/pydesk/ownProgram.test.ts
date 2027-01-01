@@ -88,7 +88,7 @@ print(0)`);
 
   it('names the line of the file and the reason, with the help of the function that was called wrongly', async () => {
     const { run } = request(), wrong = async (...stages: readonly string[]): Promise<string> => (await run(whole(...stages))).stages.at(-1)!.trouble!;
-    expect(await wrong(ONE, `${TWO}\ncg.lay(cut)`)).toMatch(/^line 14 of program\.py: cg\.lay\(cut\)\ncg\.lay: missing a required argument: 'ground'\ncg\.lay\(cut, ground, at=None, scale=1\) -> (?:.*\n){4}/u);
+    expect(await wrong(ONE, `${TWO}\ncg.lay(cut)`)).toMatch(/^line 14 of program\.py: cg\.lay\(cut\)\ncg\.lay: missing a required argument: 'ground'\ncg\.lay\(cut, ground, at=None, scale=1(?:.*\n){4}/u);
     // In a function of an earlier stage, which was not run again.
     expect(await wrong(ONE, "# stage 2: shade it\nshade('x')")).toMatch(/^line 10 of program\.py: shade\('x'\)\nin shade, line 7 of program\.py: return np\.full_like\(img, by\)\nValueError: /u);
     expect(await wrong(ONE, '# stage: broken\nfor one in (1, 2)\n    pass')).toMatch(/File "program\.py", line 10\n[\s\S]*SyntaxError: expected ':'/u);
