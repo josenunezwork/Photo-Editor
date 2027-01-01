@@ -12,7 +12,7 @@ Status: proposed (1 January 2027)
 - `cg.recolor` is not `.ok` when between 8 % and 90 % of the thing (`LOST`) had run out to white and is dark now. Cases: a burnt white ball (18 %), a too light lamp (21 %), a too light vase (18 % and 34 %). Silent: every gleam (at most 7 %) and a flat white logo (97 %).
 - At the edge the share of the thing is asked of the colors of whole thing and bare ground within 6 pixels (`settledEdge.ts`). It counts only where the two colors are apart (`TELLS`, `TINT_TELLS`) and the ground is not lively itself (`LIVELY`). Cases: a cream shade on pink, a dark blue bag on gray, a white sole on mint; brown fur on brown sand is why `LIVELY` is there. A pixel gets at most four times its cover (`MORE`), unless it lies right beside whole cloth.
 - The app gets the thing with 48 pixels of ground, and more where its light on the ground is to follow. The bytes are the same as from the whole photo.
-- On uneven ground `match` takes the middle of all cells as the lamp, and only when one lamp explains nine tenths of the photo. Half of the photo has to be neither burnt nor black (`LAMP_CELLS`). Cases that pass: a shoe on boards, a mug on tiles, a vase before a lake. Cases that do not: other boards, another thing on the same boards, a lamp from one side.
+- Where the two even grounds do not prove one scene, and on every uneven one, `match` takes the middle of all cells as the lamp, and only when one lamp explains nine tenths of the photo. Half of the photo has to be neither burnt nor black (`LAMP_CELLS`). Cases that pass: a shoe on boards, a mug on tiles, a vase before a lake. Cases that do not: other boards, another thing on the same boards, a lamp from one side.
 
 ## Consequences
 

@@ -91,7 +91,7 @@ function isSamePhoto({ h, logs, w }: Cells, other: Cells, from: readonly number[
   }
   return alike >= w * h * NEARLY_ALL && told >= w * h * TELLING && telling >= told * NEARLY_ALL;
 }
-/** On boards or stones no plain ground tells the lamp. But where both are the same scene, cell by cell, the middle of all that changed is the lamp, and `isSamePhoto` says whether it was one lamp over all. What is burnt out or black in one of them does not count. */
+/** On boards or stones no plain ground tells the lamp, and a cropped photo hides that it is the same one. But where both are the same scene, cell by cell, the middle of all that changed is the lamp, and `isSamePhoto` says whether it was one lamp over all. What is burnt out or black in one of them does not count. */
 function oneLamp(own: Picture, lead: Picture): { readonly from: number[]; readonly to: number[] } | null {
   for (const [one, two] of framedAlike(own, lead)) {
     const here = cellsIn(one, EDGE), { h, logs, w } = here, there = cellsIn(two, EDGE), { logs: other } = there, tells = (log: number): boolean => log < BURNT && log > BLACK;
@@ -185,7 +185,7 @@ export function like<T extends Picture>(photo: T, second: unknown, third?: Pictu
 
   // What the light did: by the two grounds where both are even, else by the middle of all that is nearly gray, and then only part of it.
   const plainly = (one: Ground): number[] => (areEven ? [0, 1, 2].map((c) => one.field.log(0.5, 0.5, c)) : middleLogs(one, (p) => { const [red, blue] = tintOf(one.cells.logs, p * 3); return Math.hypot(red, blue) < 0.7; }));
-  const scene = areEven ? null : oneLamp(own, lead), from = scene?.from ?? plainly(here), to = scene?.to ?? plainly(there), isSame = scene !== null || (areEven && isSamePhoto(here.cells, there.cells, from, to)), change = changeBetween(from, to, !isSame && (!areEven || thing) ? OF_IT : 1, isSame), isTold = areEven && [from, to].every((one) => lightOf(one, 0) < BURNT && lightOf(one, 0) > BLACK), diff = to.map((one, c) => one - from[c]!), tint = Math.hypot(...tintOf(diff, 0));
+  const plain = [plainly(here), plainly(there)] as const, isPlainly = areEven && isSamePhoto(here.cells, there.cells, ...plain), scene = isPlainly ? null : oneLamp(own, lead), from = scene?.from ?? plain[0], to = scene?.to ?? plain[1], isSame = isPlainly || scene !== null, change = changeBetween(from, to, !isSame && (!areEven || thing) ? OF_IT : 1, isSame), isTold = areEven && [from, to].every((one) => lightOf(one, 0) < BURNT && lightOf(one, 0) > BLACK), diff = to.map((one, c) => one - from[c]!), tint = Math.hypot(...tintOf(diff, 0));
   const gain = change.gain.slice() as [number, number, number], level = Math.log(lightOf(gain, 0)), sameLight = !wants('light') || !change.isLight || (areEven && !isTold), part = isSame || (areEven && !thing) ? 1 : OF_IT;
   for (let c = 0; c < 3; c += 1) gain[c]! = (gain[c]! / Math.exp(level)) ** much('color') * (sameLight ? 1 : Math.exp(level * part * much('light')));
   if (!sameLight && Math.abs(level * part) > SEEN) took.push('light');
