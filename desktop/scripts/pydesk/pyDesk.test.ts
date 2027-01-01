@@ -176,7 +176,7 @@ for tool, args, pictures in (('unknown', {'by': 1}, [one, two]), ('toString', {'
     const no = 'The app has no such tool, or not with these values.';
     expect([ok, printed.trim().split('\n')]).toEqual([true, ['[5, 6, 7]', '[5, 6, 7]', no, no, no, no, 'The tool failed.']]);
     expect(calls.map(({ isKept }) => isKept)).toEqual([false, true, false, false, false, false, false]);
-    expect([made, readdirSync(join(at, 'request/store')).filter((name) => name.endsWith('.json'))]).toEqual([['join', 'join'], [expect.any(String)]]);
+    expect([made, readdirSync(join(at, 'request/store')).filter((name) => name.endsWith('.answer'))]).toEqual([['join', 'join'], [expect.any(String)]]);
   });
 
   it('keeps no answer that was made without a tool', async () => {

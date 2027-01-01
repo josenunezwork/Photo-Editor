@@ -185,7 +185,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
     return { kernel, ...(ran.length ? { again: { cells: ran.map(({ cell }) => cell), otherwise } } : {}) };
   };
   await save();
-  if (!isLate) await bringBack();
+  if (!isLate) await bringBack().catch(async (error: unknown) => { await store.close(); throw error; });
 
   const runCell = async (code: string, most: CellLimits, backTo?: number): Promise<CellResult> => {
     if (backTo !== undefined) { undo(backTo); if (kernel && !kernel.isOver() && !await kernel.goBack(backTo)) await kernel.close(); }
@@ -217,6 +217,6 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
     },
     addFinding: async (cell, text) => { record.findings = [...record.findings, { cell, text }]; await save(); },
     addSpent: async (usd) => { record.spent.usd += usd; await save(); },
-    close: async () => { isClosed = true; tools.close(); await kernel?.close(); },
+    close: async () => { isClosed = true; tools.close(); await kernel?.close(); await store.close(); },
   };
 }
