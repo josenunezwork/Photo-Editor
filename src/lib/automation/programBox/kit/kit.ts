@@ -643,8 +643,8 @@ export class Doc {
   private readonly notes = new Map<string, string>();
   /** Layers that `add` made of words, until they are saved. */
   private readonly written = new Set<Layer>();
-  /** Names of layers that were asked for without a picture. */
-  private readonly mayBeEmpty = new Set<string>();
+  /** Numbers of layers that were asked for without a picture. */
+  private readonly mayBeEmpty = new Set<number>();
   private linked: { id: string; name: string; data?: Uint8Array }[] | null = null;
   private nextId: number;
   /** Layers with this number or a higher one were made by the program. */
@@ -758,12 +758,15 @@ export class Doc {
     this.assertCanWritePixels('add');
     const picture = inOneLight(this.inside, given, () => this.layers), left = x === undefined ? picture.left : x + picture.left - given.left, top = y === undefined ? picture.top : y + picture.top - given.top;
     const name = nameGiven(called);
-    if (!empty && !inkBox(picture)) throw new Error(`${emptyLayer(name)} Did the person ask for an empty layer: doc.add(picture, { name, empty: true }).`);
-    if (empty) this.mayBeEmpty.add(name);
+    if (!empty && !inkBox(checked(picture))) throw new Error(`${emptyLayer(name)} Did the person ask for an empty layer: doc.add(picture, { name, empty: true }).`);
     this.noteColors();
     const laid = { ...this.colors.into(checked(picture)), left: Math.round(left), top: Math.round(top) }, words = recordOfWords(this.file, () => ({ name, id: this.freshId() }), picture, laid, this.colors.intoColor);
     if (words && 'why' in words) this.note(`“${name}” is a picture and no text layer: ${words.why}.`);
-    if (!words || 'why' in words) return rememberLayer(this.lay(laid, name), picture);
+    if (!words || 'why' in words) {
+      const plain = this.lay(laid, name);
+      if (empty) this.mayBeEmpty.add(idOf(plain.record));
+      return rememberLayer(plain, picture);
+    }
     const layer = this.onTop(words);
     this.written.add(layer);
     return rememberLayer(layer, picture);
@@ -821,7 +824,7 @@ export class Doc {
   /** A second one just like it, to be changed apart from it. */
   again(): Doc {
     const next = new Doc({ ...this.file, records: this.inside.flatMap((layer) => recordsOf(layer)) }, this.path, folders.get(this)!);
-    next.original = this.original; next.atStart = this.atStart; for (const name of this.mayBeEmpty) next.mayBeEmpty.add(name);
+    next.original = this.original; next.atStart = this.atStart; for (const id of this.mayBeEmpty) next.mayBeEmpty.add(id);
     for (const [about, sentence] of this.notes) next.note(sentence, about);
     return next;
   }
@@ -872,9 +875,9 @@ export class Doc {
     if (!this.atStart) throw new Error(`saveCopy needs a name for the copy, like 'name-new.psd'.`);
     const fresh = [...this.all()].reverse().filter(({ inside, record, shown }) => !inside && shown && !this.original.records.includes(record) && record.rect.right > record.rect.left && record.rect.bottom > record.rect.top);
     const given = fresh.map((layer) => ({ name: layer.name, opacity: layer.opacity, blendMode: layer.blendMode, picture: layer.alone() }));
-    for (const { name, picture } of given) {
+    for (const [at, { name, picture }] of given.entries()) {
       const box = inkBox(picture);
-      if (box ? box.right <= 0 || box.bottom <= 0 || box.left >= this.width || box.top >= this.height : !this.mayBeEmpty.has(name)) throw new Error(box ? `The new layer “${name}” lies wholly outside the picture, from ${box.left.toString()}, ${box.top.toString()} to ${box.right.toString()}, ${box.bottom.toString()}, so nobody would see it. Places count from the top left of the canvas: lay it inside, or remove() it.` : emptyLayer(name));
+      if (box ? box.right <= 0 || box.bottom <= 0 || box.left >= this.width || box.top >= this.height : !this.mayBeEmpty.has(idOf(fresh[at]!.record))) throw new Error(box ? `The new layer “${name}” lies wholly outside the picture, from ${box.left.toString()}, ${box.top.toString()} to ${box.right.toString()}, ${box.bottom.toString()}, so nobody would see it. Places count from the top left of the canvas: lay it inside, or remove() it.` : emptyLayer(name));
     }
     this.checkLaidOn(this.atStart, given.map(({ blendMode, name, opacity, picture }): Drawable => ({ name, opacity, blendMode, hidden: false, fillOpacity: 1, clipping: false, inside: null, facts: {}, isStale: false, pixels: () => picture, coverage: () => null })));
     if (!given.length) throw new Error('There is no new or changed layer to give back. Add one with doc.add(picture, { name }).');
@@ -919,6 +922,8 @@ export class Doc {
   }
 }
 
+/** The number of a layer in its file. */
+const idOf = ({ blocks }: LayerRecord): number => { const data = blocks.find(({ key }) => key === 'lyid')?.data; return data ? new DataView(data.buffer, data.byteOffset).getUint32(0) : -1; };
 /** The usual reasons: nothing was painted on a clear picture, or a mask hides all of it. */
 const emptyLayer = (name: string): string => `The layer “${name}” is empty: every pixel of it is clear, so nobody would see it. Paint it first, like change(fill(width, height, 'transparent'), (r, g, b, a, x, y) => [60, 45, 30, 90]), or leave it out and do not speak of it.`;
 const matches = (text: string, pattern: RegExp): boolean => new RegExp(pattern.source, pattern.flags.replace('g', '')).test(text);
@@ -930,7 +935,6 @@ const lookOf = ({ blend, blocks, channels, clipping, flags, mask, opacity, range
 
 /** Lists with one entry for each layer, and choices by number, follow the layers. */
 function keptResources(resources: readonly Resource[], before: readonly LayerRecord[], now: readonly LayerRecord[], notes: string[]): Resource[] {
-  const idOf = ({ blocks }: LayerRecord): number => { const data = blocks.find(({ key }) => key === 'lyid')?.data; return data ? new DataView(data.buffer, data.byteOffset).getUint32(0) : -1; };
   const old = now.map((record) => before.findIndex((own) => own === record || (idOf(own) > 0 && idOf(own) === idOf(record) && own.blocks.some(({ key }) => key === 'lsct') === record.blocks.some(({ key }) => key === 'lsct'))));
   const isGone = before.some((_, index) => !old.includes(index));
   if (isGone && resources.some(({ id }) => id === 1065)) notes.push('The file has layer comps, and some of them name a layer that is no longer there.');

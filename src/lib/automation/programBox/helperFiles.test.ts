@@ -86,7 +86,7 @@ it('refuses an empty layer, and one that lies outside, by its name', async () =>
   await expect(add(`doc.add(${clear}, {name: 'Soft shadow'})`)).rejects.toThrow(/“Soft shadow” is empty/u);
   await expect(add(`const one = doc.add(fill(9, 9, '#000000'), {name: 'Dot'}); one.setPicture(${clear})`)).rejects.toThrow(/“Dot” is empty/u);
   await expect(add("doc.add(fill(9, 9, '#000000'), {name: 'Dot', left: 5000})")).rejects.toThrow(/“Dot” lies wholly outside/u);
-  expect((await add(`doc.add(${clear}, {name: 'Retouch', empty: true})`)).results).toMatchObject([{ kind: 'layer', name: 'Retouch' }]);
+  expect((await add(`doc.add(${clear}, {name: 'Layer', empty: true}).name = 'Retouch'`)).results).toMatchObject([{ kind: 'layer', name: 'Retouch' }]);
 });
 
 it('changes the painted pixels alone where there are some, and says so when nothing was painted', () => {
