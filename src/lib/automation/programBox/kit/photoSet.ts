@@ -21,6 +21,8 @@ import { apart } from './tones';
 const AGREE = 0.75;
 /** Steps of what a person just sees, from which one is called odd: at one step itself a mere hair would part the good from the odd. */
 const CLEARLY = 2;
+/** Of the width of its picture. A handle at one side moves the middle of a mug by up to a tenth, and the mug stands where the others stand. */
+const BESIDE = 0.12;
 /** Fewer have no odd one. */
 const FEWEST = 4;
 /** Nearer than this, as the kit tells colors apart (tones.ts), two grounds are one. */
@@ -232,9 +234,11 @@ export function oddOf(rows: readonly PhotoFacts[], steps: SetSteps, what?: SeenF
       : fact === 'box' && at ? [`its middle at ${told((at.left + at.right) / 2)} of the width`, told(usual.middle)] : fact === 'ground' && row.ground !== null ? [row.ground, colorText(usual.ground)] : trait === 'shadow' && row.shadow !== null ? [told(row.shadow), told(usual.shadow)] : ['', ''];
     return own ? ` (${own}, and ${of} is usual)` : '';
   };
+  const isHardlyBeside = (row: PhotoFacts): boolean => { const at = sharesOf(row, counted); return at !== null && Math.abs((at.left + at.right) / 2 - usual.middle) < BESIDE; };
   return found.flatMap(({ isOddSize, n, off, words }) => {
-    const row = rows[n]!, parts = facts.flatMap((fact) => traitsOf(fact).flatMap((trait) => ((trait === 'size' ? isOddSize : isAgreed(trait) && tells(trait, n) && off[trait]! >= CLEARLY) ? [`${words[trait] ?? `another ${fact} than the others`}${numbers(fact, trait, row)}`] : [])));
-    return parts.length ? [{ n, name: row.name, why: `“${row.name}” stands out: ${parts.join('; ')}.` }] : [];
+    const row = rows[n]!, parts = facts.flatMap((fact) => traitsOf(fact).flatMap((trait) => ((trait === 'size' ? isOddSize : isAgreed(trait) && tells(trait, n) && off[trait]! >= CLEARLY && !(trait === 'middle' && isHardlyBeside(row))) ? [`${words[trait] ?? `another ${fact} than the others`}${numbers(fact, trait, row)}`] : [])));
+    // By itself the side of the shadow is only where the lamp stood: no fault, unless somebody asks for the shadows.
+    return parts.length && (what !== undefined || parts.some((part) => part !== words.side)) ? [{ n, name: row.name, why: `“${row.name}” stands out: ${parts.join('; ')}.` }] : [];
   });
 }
 

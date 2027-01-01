@@ -157,7 +157,7 @@ say(made=[(one.kind, two.doubt) for one, two in zip(one, look)], left=[one.why f
   });
 
   it('names the dark photo, the logo and two unlike things for what they are, and no good one', async () => {
-    const { left, odd } = await facts<{ left: string[]; odd: Record<string, string> }>(`
+    const { left, odd, papers } = await facts<{ left: string[]; odd: Record<string, string>; papers: Record<string, string> }>(`
 mug = seven['product-mug']
 many = {f'mug {n}': np.ascontiguousarray(np.roll(mug, 2 * n, 1)) for n in range(5)}
 dark = mug.copy(); dark[..., :3] = np.rint(mug[..., :3] * 0.35)
@@ -165,12 +165,15 @@ def two(a, b):
     page = np.full((240, 192, 4), (230, 230, 230, 255), np.uint8); page[110:180, 20:80, :3] = a; page[110:180, 110:170, :3] = b
     return page
 logo = np.full((240, 192, 4), 255, np.uint8); logo[60:150, 40:150, :3] = (200, 30, 60); logo[160:170, 40:150, :3] = 20
+red = mug.copy(); red[..., :3] = np.clip(mug[..., :3] * (np.array((90, 40, 30)) / mug[2, 2, :3]), 0, 255)
 some = {**many, 'dark': dark, 'unlike': two((190, 40, 40), (30, 60, 160)), 'a pair': two((190, 40, 40), (184, 44, 42)), 'logo': logo}
 # The drawn ones have no grain, which is how a drawing is known.
 grain = np.random.default_rng(1).normal(0, 6, (240, 192, 1))
 for name in ('unlike', 'a pair'): some[name][..., :3] = np.clip(some[name][..., :3] + grain, 0, 255)
-say(odd={one.name: one.why for one in cg.usual(some).odd}, left=[one.name for one in cg.same(some, **how).left])`);
+say(papers={one.name: one.why for one in cg.usual({**many, 'dark': dark, 'red paper': red}).odd}, odd={one.name: one.why for one in cg.usual(some).odd}, left=[one.name for one in cg.same(some, **how).left])`);
     expect(odd.dark).toMatch(/^it is much darker than the others \(its light is 0\.\d+, and 0\.\d+ is usual\)$/u);
+    expect(papers).toEqual({ dark: expect.stringMatching(/^it is much darker than the others \([^;]+$/u) as string, 'red paper': expect.stringContaining('another ground') as string });
+    expect(papers['red paper']).toMatch(/^it has another ground than the others \(#[0-9a-f]{6}, and #[0-9a-f]{6} is usual\)$/u);
     expect(odd.logo).toContain('a drawing of flat colors');
     expect(odd.unlike).toContain('look at this one: more than one thing');
     expect(odd['a pair'] ?? '').not.toContain('more than one thing');

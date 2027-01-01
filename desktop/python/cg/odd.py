@@ -81,6 +81,28 @@ def _by_ground(photos, without):
     return {n: f'it has another ground than the others ({photos[n].ground}, and {usual} is usual)' for k, n in enumerate(at) if _is_far(off, k, OTHER_GROUND)}
 
 
+def _by_color(photos, dark):
+    """Of the much darker or lighter ones those whose ground has another color also in the light of the others: the same paper in less light has not."""
+    plain = {n: np.array([int(one.ground[k:k + 2], 16) / 255 for k in (1, 3, 5)], np.float32) for n, one in enumerate(photos) if one.ground and one.kind in ('plain', 'soft')}
+    others = [rgb for n, rgb in plain.items() if n not in dark]
+    if len(others) < 4 or len(plain) < 0.75 * len(photos):
+        return {}
+    usual, light = np.median(others, axis=0), np.array([0.2126, 0.7152, 0.0722])
+
+    def color(rgb):
+        """Its a and b in Lab in the light of the usual ground."""
+        linear = rgb ** 2.2
+        here = np.clip(linear * float(usual ** 2.2 @ light) / max(1e-4, float(linear @ light)), 0, 1) ** (1 / 2.2)
+        return cv2.cvtColor(here.astype(np.float32).reshape(1, 1, 3), cv2.COLOR_RGB2LAB)[0, 0, 1:]
+
+    def is_other(rgb): return np.linalg.norm(color(rgb) - color(usual)) > OTHER_GROUND
+    if np.mean([np.linalg.norm(color(one) - color(usual)) > OTHER_GROUND / 2 for one in others]) > 0.25:
+        return {}
+    hexed = '#' + ''.join(f'{round(float(one) * 255):02x}' for one in usual)
+    # Close to black a file holds no color that could be told.
+    return {n: f'it has another ground than the others ({photos[n].ground}, and {hexed} is usual)' for n in dark if n in plain and plain[n].max() > 0.15 and is_other(plain[n])}
+
+
 def _by_light(photos):
     """{n: why}. In a set whose photos are all of unlike light none stands apart."""
     if len(photos) < 4:
@@ -107,8 +129,12 @@ def standing_apart(photos):
     """{n: why} and the numbers of those whose other measures follow from it, so that they are no reasons of their own."""
     dark, small = _by_light(photos), _by_file(photos)
     grounds = _by_ground(photos, dark)
+    # A dark blue paper makes a dark photo, and what a person sees is the blue.
+    colored = _by_color(photos, dark)
+    dark = {n: why for n, why in dark.items() if n not in colored}
+    grounds |= colored
     why = {n: [says[n] for says in (dark, small, grounds) if n in says] for n in range(len(photos))}
     for n, one in enumerate(photos):
         if _has_unlike_things(one):
             why[n].append('look at this one: more than one thing seems to stand in it, and they are not alike')
-    return {n: '; '.join(said) for n, said in why.items() if said}, set(dark)
+    return {n: '; '.join(said) for n, said in why.items() if said}, {*dark, *colored}

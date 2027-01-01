@@ -35,7 +35,7 @@ import { knowAside, type KnowAside } from './knowAside';
 import type { Rounds } from './pyDeskRounds';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
-const MADE = 3;
+const MADE = 4;
 const MOST_PHOTOS = 1000;
 
 /** `isSeenTwice`: SAM has looked at it as well. `isPassing`: it is there and did not answer, so the same photo may be cut better later. */
