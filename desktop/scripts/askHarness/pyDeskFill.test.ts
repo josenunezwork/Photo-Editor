@@ -3,7 +3,8 @@ import { expect, it } from 'vitest';
 
 import type { DeskPicture } from '../pydesk/deskToolsPort';
 import type { DeskLargeFill } from './deskLargeFill';
-import { clearTool, judgeTool } from './pyDeskFill';
+import { clearTool, judgeTool, markOn } from './pyDeskFill';
+import { asPicture, maskIn } from './pyDeskPictures';
 
 const WIDE = 400, HIGH = 300, LEFT = 150, TOP = 90, RIGHT = 230, BOTTOM = 190, BOARD = 34;
 const isIn = (x: number, y: number): boolean => x >= LEFT && x < RIGHT && y >= TOP && y < BOTTOM;
@@ -87,4 +88,16 @@ it('asks a model that does not run once, goes on without it and says so', async 
   // Each time could take as long as the desk waits.
   expect([idle.asked > 1, broken.asked]).toEqual([true, 1]);
   expect([Buffer.compare(stuck.made!, without.made!), stuck.larger, stuck.isPassing, without.isPassing]).toEqual([0, 'stuck', true, false]);
+});
+
+it('marks on a copy of any size what the mask marks in the photo, to the very edge of it', () => {
+  const places = [isIn, (x: number, y: number) => x < 3 && y > 290, (x: number, y: number) => x === WIDE - 1 && y === 0, (x: number, y: number) => (x - 200) ** 2 + (y - 150) ** 2 < 40, () => true, () => false];
+  for (const goes of places) for (const [width, height] of [[WIDE, HIGH], [137, 103], [40, 30], [801, 601]] as const) {
+    const place = masked(goes), by = Math.max(1, Math.round(4 * width / WIDE)), plain = new Uint8Array(width * height);
+    for (let y = 0; y < HIGH; y += 1) for (let x = 0; x < WIDE; x += 1) if (goes(x, y)) {
+      const u = Math.min(width - 1, Math.floor((x + 0.5) * width / WIDE)), v = Math.min(height - 1, Math.floor((y + 0.5) * height / HIGH));
+      for (let b = Math.max(0, v - by); b <= Math.min(height - 1, v + by); b += 1) plain.fill(1, b * width + Math.max(0, u - by), b * width + Math.min(width, u + by + 1));
+    }
+    expect(Buffer.compare(markOn({ width, height, data: new Uint8ClampedArray() }, maskIn(asPicture(photo), place)), plain)).toBe(0);
+  }
 });

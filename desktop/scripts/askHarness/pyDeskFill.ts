@@ -45,11 +45,14 @@ async function withShadow(photo: Pixels, places: readonly (readonly number[])[],
 const MORE = 4, GOES = 40;
 /** As the app's chain has it: fillings are judged on a copy of so many pixels at the long side, and past this share of the photo there is too little left to go on from. */
 const PLAN = 1400, MOST = 0.4;
-/** What goes, in the size of a copy of the photo. */
-function markOn({ height, width }: Pixels, { data: cover, height: high, width: wide }: Mask): Uint8Array {
+/** What goes, in the size of a copy of the photo. Outside of its place and that much room nothing is looked at: over all of 48 megapixels that took longer than the filling. */
+export function markOn({ height, width }: Pixels, { box, data: cover, height: high, width: wide }: Mask): Uint8Array {
   const own = new Uint8Array(width * height), more = Math.max(1, Math.round(MORE * width / wide));
-  for (let p = 0; p < cover.length; p += 1) if (cover[p]! >= GOES) own[Math.min(height - 1, Math.floor((Math.floor(p / wide) + 0.5) * height / high)) * width + Math.min(width - 1, Math.floor((p % wide + 0.5) * width / wide))] = 1;
-  return Uint8Array.from(stepsToValue(own, 1, width, height, more + 1), (steps) => Number(steps <= more));
+  const across = (x: number): number => Math.min(width - 1, Math.floor((x + 0.5) * width / wide)), down = (y: number): number => Math.min(height - 1, Math.floor((y + 0.5) * height / high));
+  for (let y = box.top; y < box.bottom; y += 1) for (let x = box.left, row = down(y) * width; x < box.right; x += 1) if (cover[y * wide + x]! >= GOES) own[row + across(x)] = 1;
+  const steps = stepsToValue(own, 1, width, height, more + 1), from = Math.max(0, across(box.left) - more), end = Math.min(width, across(box.right) + more + 1);
+  for (let y = Math.max(0, down(box.top) - more), last = Math.min(height, down(box.bottom) + more + 1); y < last; y += 1) for (let p = y * width + from; p < y * width + end; p += 1) own[p] = Number(steps[p]! <= more);
+  return own;
 }
 /** What speaks against a picture of that photo with the place filled, by the look that the chain has at its own fillings. */
 function speaksAgainst(photo: Pixels, small: Pixels, place: Uint8Array, made: Pixels): { readonly against: Against | null; readonly isFaulty: boolean; readonly rough: number } {
