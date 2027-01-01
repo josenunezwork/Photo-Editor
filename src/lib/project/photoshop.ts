@@ -19,7 +19,8 @@ import { effectsLoss, importedMaskProperties, isFillLikeOpacity, maskLoss, maskS
 import { hasClippingBase, isLeftOut, photoshopSpecialLayerKind } from './photoshopSpecialLayers';
 import { drawShownPhotoshopLayer, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
 import { firstBaselineBelowOrigin } from '@/lib/text/textLinePlace';
-import { exportPhotoshopPointText, photoshopPointTextFontFamily } from './photoshopTextExport';
+import { photoshopFontFace } from './photoshopFontNames';
+import { exportPhotoshopPointText } from './photoshopTextExport';
 import { warningSummaryLine } from '@/lib/project/warningSummaryLine';
 import {
   writePsdUint8Array,
@@ -226,7 +227,7 @@ const PHOTOSHOP_CAPABILITY_ENTRIES = [
   { area: 'Groups', import: 'full', export: 'full', note: 'Nested order, visibility, opacity, collapse state, and pass-through/isolation blend mode.' },
   { area: 'Clipping', import: 'full', export: 'full', note: 'Same-parent clipping runs are preserved and invalid runs are normalized by the document model.' },
   { area: 'Bitmap masks', import: 'partial', export: 'partial', note: 'Mask pixels and enabled state are preserved; feather, density, vector editability, and independent mask transforms are not.' },
-  { area: 'Text', import: 'partial', export: 'partial', note: 'Character style runs import as editable runs over one layer-level default, but only for family, size, color, weight, italic, stretch, and tracking. Original unsupported character styling, text geometry, paragraph layout, or per-run leading keeps the supplied raster preview without editable text; unsupported text without a preview is rejected. Mapped mixed character runs remain editable. Plain single-line point text in supported standard font faces exports editable metadata with its raster preview. Rich, boxed, transformed, or unsupported text stays raster-only; external font substitution and redraw can change layout.' },
+  { area: 'Text', import: 'partial', export: 'partial', note: 'Character style runs import as editable runs over one layer-level default, but only for family, size, color, weight, italic, stretch, and tracking. Original unsupported character styling, text geometry, paragraph layout, or per-run leading keeps the supplied raster preview without editable text; unsupported text without a preview is rejected. Mapped mixed character runs remain editable. Point text on one or several lines, in one or several fonts, sizes and colors, exports as text beside its raster preview wherever the PostScript name of its font is known. Boxed, bent, transformed, adjusted, decorated or justified text stays raster-only, and the export names the reason; external font substitution and redraw can change layout.' },
   { area: 'Adjustment, vector, and smart layers', import: 'partial', export: 'none', note: 'In RGB 8-bit files Levels, Curves, Invert, Posterize and Channel Mixer without a constant import as editable adjustment layers with their bitmap mask and clipping, given Normal blending, full Fill and no special features. Where a see-through one would be mixed otherwise, its opacity is worked into its values. Other adjustments are left out. A color fill layer is painted in its color. Other special layers use available raster previews; their source semantics are not reconstructed.' },
   { area: 'Layer effects', import: 'partial', export: 'partial', note: 'Drop shadow, inner shadow, outer/inner glow, bevel, stroke, color overlay, and gradient overlay import onto raster layers as editable layer styles, in Photoshop\'s paint order, with each effect\'s angle converted to this renderer\'s own convention. Effects on a GROUP are refused rather than attached, because layer styles render on raster layers only. Satin and Pattern Overlay have no counterpart. Per-effect blend modes, contours, spread/choke, noise, technique, gradients beyond two stops, and non-color stroke fills are reported, not approximated. On export the same eight styles are written back as real Photoshop effects, reproducing what this renderer drew rather than Photoshop\'s authoring conventions: styles composite src-over here, so they are written Normal where Photoshop would customarily use Multiply or Screen, and that divergence is reported. Photoshop keeps one slot each for outer glow, inner glow, and bevel, so a second instance of those is dropped with a warning; disabled styles are omitted.' },
   { area: 'Blend If', import: 'partial', export: 'partial', note: 'The four-stop This Layer / Underlying Layer bands round-trip. Photoshop keeps a composite-gray band AND an independent band per channel and multiplies all of them; this model carries one selector, so exactly one non-default band is reconstructed and any additional band is reported lossy. Gray is Rec.709 luma on encoded values, matching the in-app histogram rather than Photoshop\'s composite gray, so stops round-trip exactly while a saturated-color result can differ.' },
@@ -1811,17 +1812,18 @@ function psdCharacterStyleFields(
 ): PsdCharacterStyleFields {
   const fontSize = finitePositive(style.fontSize, fallbackFontSize);
   const fontName = safeFontName(style.font?.name);
-  const bold = style.fauxBold === true || /(?:bold|black|heavy|semibold|demibold)/i.test(fontName);
-  const italic = style.fauxItalic === true || /(?:italic|oblique)/i.test(fontName);
+  const face = photoshopFontFace(fontName);
+  const bold = style.fauxBold === true || (face ? face.weight >= 600 : /(?:bold|black|heavy|semibold|demibold)/i.test(fontName));
+  const italic = style.fauxItalic === true || (face?.italic ?? /(?:italic|oblique)/i.test(fontName));
 
   return {
     bold,
     color: psdColorToHex(style.fillColor, warnings, layer),
-    fontFamily: quoteFontFamily(photoshopPointTextFontFamily(fontName)),
+    fontFamily: quoteFontFamily(face?.family ?? fontName),
     fontSize,
     // PSD character scale is a factor; the editor stores CSS percentages.
     fontStretch: clampNumber(finiteNumber(style.horizontalScale, 1) * 100, 50, 200),
-    fontWeight: bold ? 700 : 400,
+    fontWeight: style.fauxBold === true ? 700 : face?.weight ?? (bold ? 700 : 400),
     italic,
     letterSpacing: finiteNumber(style.tracking, 0) / 1000 * fontSize,
   };
@@ -1833,7 +1835,7 @@ function psdCharacterStyleFields(
  * is what `reportUnmappedRunStyles` exists to say out loud.
  */
 const MAPPED_PSD_STYLE_KEYS: ReadonlySet<string> = new Set([
-  'font', 'fontSize', 'fauxBold', 'fauxItalic', 'fillColor', 'horizontalScale', 'tracking',
+  'font', 'fontSize', 'fauxBold', 'fauxItalic', 'fillColor', 'horizontalScale', 'tracking', 'leading',
 ]);
 
 /**
@@ -3092,12 +3094,12 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
     }
 
     if (layer.text) {
-      const editableText = shown ? null : exportPhotoshopPointText(layer);
-      if (editableText) {
-        exported.text = editableText;
+      const words = exportPhotoshopPointText(layer, pixels);
+      if ('text' in words && !shown) {
+        exported.text = words.text;
         addWarning(context.warnings, 'text-layout-approximated-on-export', 'Plain point text is editable in the PSD and retains its raster preview; font substitution or text redraw in another application may change its layout.', 'lossy', layer);
       } else {
-        addWarning(context.warnings, 'text-rasterized-on-export', 'This text uses unsupported typography, layout, or transforms, or its ink is clipped or too close to its source edge; only its raster source is exported and editable PSD text metadata is omitted.', 'lossy', layer);
+        addWarning(context.warnings, 'text-rasterized-on-export', 'why' in words ? words.why : photoshopExportCopy.textDrawnAsShown, 'lossy', layer);
       }
     }
 

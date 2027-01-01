@@ -87,7 +87,9 @@ export function photoshopTextImportLosses(text: LayerTextData): readonly Photosh
     }
   }
   const firstStyle = styles[0]!;
-  if (styles.some((style) => (style.leading ?? 0) !== (firstStyle.leading ?? 0)
+  // Lines stand a share of their largest letters apart here, so leading that grows with the size is kept.
+  const share = ({ fontSize, leading }: TextStyle) => (leading && fontSize ? leading / fontSize : 0);
+  if (styles.some((style) => ((style.leading ?? 0) !== (firstStyle.leading ?? 0) && Math.abs(share(style) - share(firstStyle)) > 1e-4)
     || (style.autoLeading ?? true) !== (firstStyle.autoLeading ?? true))) losses.add('per-run leading');
 
   const firstAlignment = paragraphs[0]!.justification ?? 'left';
