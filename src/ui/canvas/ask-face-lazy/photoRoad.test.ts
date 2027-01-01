@@ -19,7 +19,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 
-const fake = vi.hoisted(() => ({ /** Whose sign-in or key writes; which model each program was asked of; and what stops one. */ writer: 'claude', paidBy: 'plan' as 'plan' | 'billed' | undefined, who: [] as string[], stops: null as ((who: string) => Error | null) | null, can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], folders: [] as (readonly string[])[], eyes: null as unknown, desk: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], /** Wishes are written as lines. */ inLines: false, /** The one that the app speaks, and what the box was told of each program. */ front: 3 as 3 | 4, ran: [] as (readonly [program: string, front: unknown])[], /** What the wish left open, as the box was told of it. */ left: [] as unknown[], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, /** The app's engine, and what the person chose to draw with. */ engine: 'ready', chosen: 'none', fetched: 0, cut: null as unknown }));
+const fake = vi.hoisted(() => ({ /** Whose sign-in or key writes; which model each program was asked of; and what stops one. */ writer: 'claude', paidBy: 'plan' as 'plan' | 'billed' | undefined, who: [] as string[], stops: null as ((who: string) => Error | null) | null, can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], /** How many pictures went with each. */ given: [] as number[], folders: [] as (readonly string[])[], eyes: null as unknown, desk: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], /** Wishes are written as lines. */ inLines: false, /** The one that the app speaks, and what the box was told of each program. */ front: 3 as 3 | 4, ran: [] as (readonly [program: string, front: unknown])[], /** What the wish left open, as the box was told of it. */ left: [] as unknown[], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, /** The app's engine, and what the person chose to draw with. */ engine: 'ready', chosen: 'none', fetched: 0, cut: null as unknown }));
 vi.mock('@/ui/canvas/cutout-finder/subjectObjectFinder', () => ({ isSubjectObjectModelOnDevice: () => Promise.resolve(fake.isHere) }));
 vi.mock('@/lib/automation/program/programTask', async original => ({ ...await original<object>(), get IN_LINES() { return fake.inLines; } }));
 vi.mock('@/lib/automation/program/askFront', () => ({ get ASK_FRONT() { return fake.front; } }));
@@ -30,7 +30,7 @@ vi.mock('@/lib/automation/generalImage/chainClient', () => ({ chainCan: () => Pr
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
   ...await original<object>(), programWriters: () => Promise.resolve([{ id: fake.writer, label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered', ...(fake.paidBy ? { paidBy: fake.paidBy } : {}) }]),
   consentToWrite: (_writer: unknown, _document: string, look: unknown) => { fake.turns.push(look); return {}; },
-  askConnected: () => (prompt: string, _pictures: unknown, _signal: unknown, who = 'small') => { fake.sent.push(prompt); fake.who.push(who); const why = fake.stops?.(who); if (why) return Promise.reject(why); return Promise.resolve(`\`\`\`js\n${fake.says.shift() ?? ''}\n\`\`\``); },
+  askConnected: () => (prompt: string, pictures: readonly unknown[], _signal: unknown, who = 'small') => { fake.sent.push(prompt); fake.given.push(pictures.length); fake.who.push(who); const why = fake.stops?.(who); if (why) return Promise.reject(why); return Promise.resolve(`\`\`\`js\n${fake.says.shift() ?? ''}\n\`\`\``); },
 }));
 /** Draws a dark spot and leaves the rest, and pays for it as the real one does. */
 vi.mock('@/lib/automation/askRoad/imagine', () => ({ imagine: (async ({ photo, words }, ports, signal) => {
@@ -46,7 +46,7 @@ vi.mock('./photoPorts', async original => ({ ...await original<object>(), readOp
 import { resetCutoutFinderPromptForTests } from '@/lib/segmentation/objectModelChoice';
 import { setLacksHands } from '@/lib/shell/askLacks';
 
-import { priceLine } from './askFaceCopy';
+import { ASK_FACE_COPY, priceLine } from './askFaceCopy';
 import { photoPage, photoWay } from './photoRoad';
 import { programRoad, wishSoFar } from './programRoad';
 
@@ -69,7 +69,7 @@ async function begun(files: readonly File[] | null, pictures = true, words = 'Ta
 }
 
 beforeEach(() => {
-  Object.assign(fake, { writer: 'claude', paidBy: 'plan', who: [], stops: null, inLines: false, front: 3, ran: [], left: [], can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], folders: [], eyes: eyes(false), /** An engine that knows no desk. */ desk: () => Promise.reject(new NoAnswer('This is no question.')), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null, isHere: true, engine: 'ready', chosen: 'none', fetched: 0, cut: vi.fn(() => Promise.resolve(new Uint8Array(80 * 60))) });
+  Object.assign(fake, { writer: 'claude', paidBy: 'plan', who: [], stops: null, inLines: false, front: 3, ran: [], left: [], can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], given: [], folders: [], eyes: eyes(false), /** An engine that knows no desk. */ desk: () => Promise.reject(new NoAnswer('This is no question.')), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null, isHere: true, engine: 'ready', chosen: 'none', fetched: 0, cut: vi.fn(() => Promise.resolve(new Uint8Array(80 * 60))) });
   resetCutoutFinderPromptForTests();
   setLacksHands(() => Promise.resolve({ offer: () => ({ words: 'offer', aboutUsd: 0, mostUsd: 0, gets: '', offer: { yes: 'Yes', no: 'No' } }), bring: () => { fake.fetched += 1; fake.isHere = true; return Promise.resolve(null); } }));
   events.length = 0;
@@ -648,6 +648,23 @@ it('goes on with the usual model when the plan has no more of the strongest, and
   await begun([file('a.jpg')], true, HARD);
   await until('done');
   expect([of('done')[0]!.how, of('did'), fake.who]).toEqual(['gave up', [], ['large', 'small']]);
+});
+it('names under Fix It on the open photo everyone who gets something then, and the whole photo and the result with it', async () => {
+  for (const [writer, names] of [['codex', ['Codex', 'Claude']], ['claude', ['Claude']]] as const) {
+    const looks = eyes(false);
+    Object.assign(fake, { writer, says: [LIGHTER, LIGHTER], eyes: looks, sent: [], given: [] });
+    events.length = 0;
+    await begun(null, true, 'Make it lighter');
+    await until('done');
+    const says = ASK_FACE_COPY.mendGoes({ goes: work!.stillGoes, isPlaced: true });
+    Object.assign(fake, { sent: [], given: [] }); looks.mockClear();
+    work!.still('Fix It: An edge is rough.', 0);
+    await until('done', 2);
+    // The writer gets the photo; whoever looks gets all of the result and all of the photo.
+    expect([fake.given.length > 0 && fake.given[0]! > 0, looks.mock.calls.length > 0, looks.mock.calls.some(([{ pictures }]) => pictures.length > 1)], writer).toEqual([true, true, true]);
+    expect(['Codex', 'Claude'].filter(name => says.includes(name)), says).toEqual(names);
+    expect(says).toMatch(/your words and this place.*small pictures and close views of the whole photo and of the result/u);
+  }
 });
 it('leads at the desk by the same rule, and says before what of the plan that takes', async () => {
   const RUN = '{"tool": "run", "look": [{"of": "result"}]}\n```js\nconst photo = await readPicture("a.jpg"); for (let p = 0; p < 4000; p += 4) photo.data[p] = 0; keep("result", photo);\n```', END = '{"tool": "finish", "pictures": [{"kept": "result", "as": "a.jpg"}], "say": "The hand is gone."}';

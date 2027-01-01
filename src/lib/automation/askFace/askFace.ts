@@ -104,6 +104,8 @@ export interface AskRoadRun {
   mend?(doubt: AskFaceDoubt): void;
   /** What that click sends, to whom, and the most it can cost, said before it. Null: this one cannot be made again alone. */
   mendGoes?(doubt: AskFaceDoubt): string | null;
+  /** Who gets what `still` sends, by name, and whether pictures go along. */
+  readonly stillGoes: { readonly to: string; readonly hasPictures: boolean };
   /** What a press that says something more can cost at most with the person's key, in words; missing where it is not paid so. */
   readonly nextPays?: string;
   /** In the click: brings what `waits`, beginning with `started`. Until then nobody throws it away but the person. */

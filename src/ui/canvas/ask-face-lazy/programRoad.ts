@@ -517,6 +517,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   return {
     get intoProject() { return projectOf(wish.files) !== null; },
     get nextPays() { return keyPrice() ? isSpent() ? ASK_WAY_COPY.keyAsks : ASK_WAY_COPY.keyLeft(keyLeftUsd()) : undefined; },
+    get stillGoes() { return { to: [...new Set([...(seen ? [plainName(seen.writer)] : []), ...(seen && eyesOnFiles() ? [seen.looker] : [])])].join(' and '), hasPictures: wish.pictures || eyesOnFiles() }; },
     agree(_mostUsd, click = { type: 'agreed' }) {
       if (priced) {
         // The photo has changed while the price stood there: nothing of it leaves and nothing is paid.
