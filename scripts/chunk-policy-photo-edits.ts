@@ -172,6 +172,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/automation/agentRun/creative/partner/AskProgramDoor.tsx',
     'src/ui/canvas/ask-face-lazy/AskFace.tsx',
     'src/ui/canvas/ask-face-lazy/AskFaceOnPhoto.tsx',
+    'src/ui/canvas/ask-face-lazy/AskFaceOnTheWay.tsx',
     'src/ui/canvas/ask-face-lazy/AskFaceTable.tsx',
     'src/ui/canvas/ask-face-lazy/AskFaceWindow.tsx',
     'src/ui/canvas/ask-face-lazy/askAhead.ts',
