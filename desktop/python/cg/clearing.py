@@ -17,6 +17,8 @@ FAINT = 2.5
 """Nobody sees a light that differs by so many steps of 255 over a whole piece of ground."""
 ENOUGH = 40
 """Seconds. After that no other way is begun, and the best so far is given."""
+FAULT = 1
+"""From so much on what the app says of its own filling is a fault. Less is a word about it, as that it is a guess: another way is still tried, and where nothing else is seen the place is fine."""
 
 
 @told
@@ -26,8 +28,8 @@ def clear(img, mask, shadow=True):
     The mask holds all of the thing, and its mirror image or cast shadow where it throws one. Nothing changes but what the mask holds, its soft rim, 4 pixels wide, and the ground in a soft shadow
     around it. A dark shadow beside it stays where the mask does not hold it, and .ok is False then. With shadow=False each shadow stays: for letters, a logo or a mark, or where the mask holds the shadow.
     The result has .ok, .why, which says how it was filled, and .changed, a mask of all that is not as in the photo.
-    Where .ok is False the place shows. Fill it yourself from the ground on both sides, each row from its own row, and look at it enlarged
-    before you build on it, with cg.show and zoom=3 or with cg.look. cv2.inpaint smears all that is larger than a speck."""
+    Where .ok is False the place shows. Lay a piece of the same ground from beside it there, with a soft edge; only plain ground can be filled from both sides, each row from its own row,
+    for specks, threads and any pattern smear in rows. Look at it enlarged before you build on it, with cg.show and zoom=3 or with cg.look. cv2.inpaint smears all that is larger than a speck."""
     img = picture(img)
     if not isinstance(shadow, bool):
         raise WrongCall(f'shadow must be True or False, not {shadow!r}.')
@@ -52,7 +54,7 @@ HINTS = {'lacking': 'With the larger fill of the app such ground often comes out
 
 @dataclass
 class _Try:
-    """One way to fill the place, and all that speaks against it; `weight`: how much."""
+    """One way to fill the place, what is to be said of it, and the faults that it has; `weight`: how much speaks against it in all."""
     out: np.ndarray
     how: str
     hint: str
@@ -70,7 +72,7 @@ class _Place:
     def cleared(self, with_shadow):
         for way in self._ways() if with_shadow else self._as_marked():
             self.tries += [way] if way else []
-            if way and not way.doubts or self.tries and time.monotonic() - self.began > ENOUGH:
+            if way and not way.weight or self.tries and time.monotonic() - self.began > ENOUGH:
                 break
         # Of several that show the one that shows least, and the first of two that are as good.
         return min(self.tries, key=lambda one: one.weight)
@@ -112,7 +114,11 @@ class _Place:
         own, (doubts, weight) = value['against'], selfcheck.cleared(self.img, out, self.mask)
         if own:
             why = f'The filling shows: {own["why"]} at ({", ".join(map(str, own["at"]))}).' if own['at'] else f'{own["why"][0].upper()}{own["why"][1:]}.'
-            doubts, weight = [selfcheck.Doubt('way', why, tuple(own['at'] or edges.box_of(self.mask) or ()) or None, {}), *doubts], weight + own['much']
+            weight += own['much']
+            if own['much'] < FAULT:
+                how = f'{how} {why}'
+            else:
+                doubts = [selfcheck.Doubt('way', why, tuple(own['at'] or edges.box_of(self.mask) or ()) or None, {}), *doubts]
         return _Try(out, how, HINTS[value['larger']] if how and how != LIGHT else '', doubts, weight)
 
     def _is_lit_beside(self, out):

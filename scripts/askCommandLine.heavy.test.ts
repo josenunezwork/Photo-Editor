@@ -1,5 +1,5 @@
 // `npm run ask` as a person types it, through the real box in Electron: the words that ask no model, on small drawn photos.
-// It needs a Mac with the Mac app's packages (`npm --prefix desktop ci`); elsewhere it is reported as skipped.
+// It needs a Mac with the Mac app's packages (`npm --prefix desktop ci`); elsewhere it is skipped and says so, and in the gate on a Mac it fails.
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -9,6 +9,8 @@ import { join } from 'node:path';
 
 import jpeg from 'jpeg-js';
 import { expect, it } from 'vitest';
+
+import { canTestBox } from '../desktop/scripts/askHarness/boxPort';
 
 /** A change of any of these chooses this test (`scripts/test-heavy.mjs`). */
 const ASK = [
@@ -25,7 +27,7 @@ function drawn(color: readonly [number, number, number]): Buffer {
 const light = (path: string): number => { const { data } = jpeg.decode(readFileSync(path), { useTArray: true }); let sum = 0; for (let at = 1; at < data.length; at += 4) sum += data[at]!; return sum / (data.length / 4); };
 const prints = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isFile()).map(({ name }) => `${name} ${createHash('sha256').update(readFileSync(join(folder, name))).digest('hex')}`).sort();
 
-it.runIf(process.platform === 'darwin' && existsSync('desktop/node_modules/electron/dist'))('look and line run in the real box, keep their record, go on, and leave the photos as they were', async () => {
+it.runIf(canTestBox())('look and line run in the real box, keep their record, go on, and leave the photos as they were', async () => {
   expect(ASK.filter((file) => !existsSync(file))).toEqual([]);
   const here = mkdtempSync(join(tmpdir(), 'ask-heavy-'));
   // Not spawnSync: it holds this worker, and Vitest then ends red though all went well.

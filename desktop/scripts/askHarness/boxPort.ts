@@ -20,6 +20,14 @@ export function lacksBox(desktop = nodePath.join(HERE, '..', '..')): string | nu
   try { if (existsSync(nodePath.join(nodePath.dirname(createRequire(nodePath.join(desktop, 'package.json')).resolve('electron/package.json')), 'dist'))) return null; } catch { /* Not there at all. */ }
   return 'The box in which the app sets words, brings photos to one look and changes layered files needs Electron, which is not in this folder: run npm --prefix desktop ci once.';
 }
+/** For tests: false where they may be skipped, which is said aloud. In the gate (it sets GATE_BASE) and in CI a skip on a Mac would pass for a proof, so it throws. */
+export function canTestBox(lacks = lacksBox(), platform: NodeJS.Platform = process.platform): boolean {
+  if (platform !== 'darwin') { console.warn('SKIPPED: The box is tried only on macOS.'); return false; }
+  if (lacks === null) return true;
+  if (process.env.GATE_BASE || process.env.CI || process.env.PYDESK_REQUIRED === '1') throw new Error(`${lacks} The gate asks for these tests.`);
+  console.warn(`SKIPPED: ${lacks}`);
+  return false;
+}
 
 export async function openBox(): Promise<{ readonly port: ProgramBoxPort; close(): void }> {
   const lacks = lacksBox();
