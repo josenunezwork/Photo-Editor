@@ -99,8 +99,8 @@ def hidden_hole(seen, raw_mask, occluded, is_rest, min_hole_pixels=MIN_HOLE_PIXE
     # Check occluded pixels sitting directly inside seen's convex hull (catches deep cutouts even across gaps > GAP_BRIDGE or on large walls).
     occ_in_hull = (hull_mask > 0) & ~seen & occluded
     if occ_in_hull.any():
-        min_bay_area = min_hole_pixels if min_hole_pixels == 1 else max(100, int(0.003 * seen_area))
-        min_bay_reach = 1.0 if min_hole_pixels == 1 else 12.0
+        min_bay_area = max(100, int(0.003 * seen_area))
+        min_bay_reach = 12.0
         n_b, b_cc, b_stats, _ = cv2.connectedComponentsWithStats(occ_in_hull.astype(np.uint8), connectivity=8)
         for k in range(1, n_b):
             if int(b_stats[k, cv2.CC_STAT_AREA]) < min_bay_area:
@@ -276,21 +276,25 @@ def fill_flat_behind(img, built, alpha_u8, rgb_u8, guessed, entry, c_flat, occlu
     seen = (alpha_u8 >= 128) if (alpha_u8 >= 128).any() else (alpha_u8 > 0)
     flat_seen = seen & ~any_front
     true_hole, cut_hole = hidden_hole(flat_seen, entry['raw_mask'], any_front, entry['is_rest'], min_hole_pixels=1)
+    hull_only = cut_hole & ~true_hole
     if not cut_hole.any():
         return part_ok, whys
     if fill == 'none':
         return part_ok, ['hidden, not filled.']
-    to_fill = np.zeros_like(cut_hole)
+    to_fill = np.zeros_like(true_hole)
     too_large = False
     if fill == 'anyway':
-        to_fill = cut_hole
+        to_fill = true_hole
     else:
         dist = cv2.distanceTransform((~seen).astype(np.uint8), cv2.DIST_L2, 5)
         seen_area = int(seen.sum())
         hole_area = int(cut_hole.sum())
         hidden_share = hole_area / max(1, seen_area + hole_area)
         max_far = 0.0
-        n_cc, cc = cv2.connectedComponents(cut_hole.astype(np.uint8), connectivity=8)
+        if hull_only.any():
+            too_large = True
+            max_far = max(max_far, float(dist[hull_only].max()))
+        n_cc, cc = cv2.connectedComponents(true_hole.astype(np.uint8), connectivity=8)
         for k in range(1, n_cc):
             comp = cc == k
             comp_hard = comp & occluded

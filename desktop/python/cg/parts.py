@@ -292,6 +292,13 @@ def parts(img, names, each=False, fill='small'):
         if not fill_ok:
             part_ok = False
         whys.extend(fill_whys)
+        if entry['is_rest']:
+            rest_own = (alpha_u8 > 0) & ~any_front
+            near_own = cv2.dilate(rest_own.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
+            wire = int(((alpha_u8 > 0) & any_front & ~occluded & ~near_own).sum())
+            if wire >= MIN_HOLE_PIXELS:
+                part_ok = False
+                whys.append(f'keeps thin rim outlines between front parts ({wire} px).')
         rgba = np.dstack([rgb_u8, alpha_u8])
         mask = alpha_u8.astype(np.float32) / np.float32(255)
         built.append(Part(entry['name'], rgba, mask, _place_of(mask), part_ok, ' '.join(whys).strip(), guessed))

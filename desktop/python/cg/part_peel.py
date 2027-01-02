@@ -81,7 +81,7 @@ def _refind_in_crop(img, crop_box, entry):
 
 
 def separate_swallowed(img, found_parts):
-    """When one named mask holds most of another, try looking for each again inside its own box without the other.
+    """When a front named mask holds most of a back named mask, try looking for each again inside its own box without the other.
     Returns dict[idx -> list[str]] of explicit inseparable-pair warnings when separation fails."""
     size = img.shape[:2]
     inseparable = {}
@@ -103,8 +103,6 @@ def separate_swallowed(img, found_parts):
                 continue
             if ov / aj >= SWALLOW_SHARE and ov / ai < ORDER_ENCLOSED:
                 big_idx, small_idx, m_big, m_small, a_small = i, j, mi, mj, aj
-            elif ov / ai >= SWALLOW_SHARE and ov / aj < ORDER_ENCLOSED:
-                big_idx, small_idx, m_big, m_small, a_small = j, i, mj, mi, ai
             else:
                 continue
             # Strip any thin fringe of m_big hugging m_small's outer edge before checking whether their boxes separate.
@@ -258,17 +256,20 @@ def _local_rgb_on_query(img, source_mask, query_mask, radius=4):
     return out
 
 
-def _assign_pixels_by_color(img, named, target_mask, candidate_dilate, only_after=None):
-    """Assign each pixel of `target_mask` to the neighbouring named part whose local color fits best."""
+def _assign_pixels_by_color(img, named, target_mask, candidate_dilate, rest_mask=None):
+    """Assign each pixel of `target_mask` to the neighbouring named part whose local color fits best,
+    leaving pixels closer to `rest_mask`'s local color untouched."""
     if not target_mask.any() or not named:
         return
     ys, xs = np.nonzero(target_mask)
     p_rgb = img[ys, xs, :3].astype(np.float32)
     best_dist = np.full(ys.size, np.inf, np.float32)
+    if rest_mask is not None and rest_mask.any():
+        rest_loc = _local_rgb_on_query(img, rest_mask, target_mask)
+        if rest_loc is not None:
+            best_dist = np.abs(p_rgb - rest_loc).sum(axis=-1)
     best_idx = np.full(ys.size, -1, np.int32)
     for k, part in enumerate(named):
-        if only_after is not None and k <= only_after:
-            continue
         hk = part['raw_mask'] >= 0.5
         if not hk.any():
             continue
@@ -295,8 +296,8 @@ def _assign_pixels_by_color(img, named, target_mask, candidate_dilate, only_afte
 
 
 def assign_seams_and_rims(img, kept_parts):
-    """Send 1-3px seams between neighbouring masks to the neighbour that fits by color,
-    give tight-mask rim pixels to the part they belong to, and keep 'the rest' out of inter-part borders."""
+    """Send 1-3px seams between neighbouring masks to the neighbour that fits by color (leaving pixels
+    closer to 'the rest' alone), and give tight-mask rim pixels against 'the rest' to the front part."""
     named = [p for p in kept_parts if not p['is_rest']]
     has_rest = any(p['is_rest'] for p in kept_parts)
     if not named:
@@ -307,7 +308,8 @@ def assign_seams_and_rims(img, kept_parts):
     k_r3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
     k_r4 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
 
-    # 1. Thin seams (1-3px) trapped between two or more neighbouring named masks go to the colour-best neighbour.
+    # 1. Thin seams (1-3px) trapped between two or more neighbouring named masks go to the colour-best neighbour,
+    # leaving to 'the rest' every pixel whose color is nearer to the rest's own color there.
     if len(named) >= 2:
         hards = [p['raw_mask'] >= 0.5 for p in named]
         any_hard = np.logical_or.reduce(hards)
@@ -321,7 +323,12 @@ def assign_seams_and_rims(img, kept_parts):
             first_id = np.where(near & (first_id < 0), k, first_id)
         seam = gap & closed & two_plus
         if seam.any():
-            _assign_pixels_by_color(img, named, seam, k_r3)
+            rest_base = None
+            if has_rest:
+                any_soft = np.logical_or.reduce([p['raw_mask'] > 0.02 for p in named])
+                rest_clean = (~any_soft) & (~seam) & opaque_in
+                rest_base = rest_clean if rest_clean.any() else (gap & ~seam)
+            _assign_pixels_by_color(img, named, seam, k_r3, rest_mask=rest_base)
 
     if not has_rest:
         return
@@ -361,52 +368,6 @@ def assign_seams_and_rims(img, kept_parts):
             if take.any():
                 v_pos = np.flatnonzero(valid)[take]
                 rm[ys[v_pos], xs[v_pos]] = np.where(t[take] >= 0.95, 1.0, t[take]).astype(np.float32)
-
-    # 3. Thin wireframe slivers and narrow seam fingers of 'the rest' (even when connected to open background) go to named neighbours.
-    hards = [p['raw_mask'] >= 0.5 for p in named]
-    any_hard = np.logical_or.reduce(hards)
-    rest_uncov = (~any_hard) & opaque_in
-    k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
-    rest_core = cv2.erode(rest_uncov.astype(np.uint8), k_open) > 0
-    rest_open = cv2.dilate(rest_core.astype(np.uint8), k_open) > 0
-    if rest_uncov.any():
-        _, cc = cv2.connectedComponents(rest_uncov.astype(np.uint8), connectivity=8)
-        core_labels = set(int(v) for v in np.unique(cc[rest_core & (cc > 0)]))
-        slivers = (cc > 0) & ~np.isin(cc, list(core_labels)) if core_labels else rest_uncov
-        # Also catch narrow seam fingers (width <= 10px) running between two named parts while touching open background at one end.
-        thin_fingers = np.zeros(size, bool)
-        if len(named) >= 2:
-            first_id = np.full(size, -1, np.int32)
-            two_plus = np.zeros(size, bool)
-            for k, hk in enumerate(hards):
-                near = cv2.dilate(hk.astype(np.uint8), k_open) > 0
-                two_plus |= near & (first_id >= 0) & (first_id != k)
-                first_id = np.where(near & (first_id < 0), k, first_id)
-            thin_fingers = rest_uncov & ~rest_open & two_plus
-        strip_rest = slivers | thin_fingers
-        if strip_rest.any():
-            _assign_pixels_by_color(img, named, strip_rest, k_open)
-    if len(named) >= 2:
-        k_r5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
-        rest_near = cv2.dilate(rest_open.astype(np.uint8), k_r2) > 0 if rest_open.any() else np.zeros(size, bool)
-        for idx in range(len(named) - 1):
-            rm = named[idx]['raw_mask']
-            soft = (rm > 0.0) & (rm < 1.0) & (~rest_near) & opaque_in
-            if not soft.any():
-                continue
-            covered_behind = np.zeros(size, bool)
-            for j in range(idx + 1, len(named)):
-                covered_behind |= named[j]['raw_mask'] >= 0.99
-            need_back = soft & ~covered_behind
-            if need_back.any():
-                _assign_pixels_by_color(img, named, need_back, k_r5, only_after=idx)
-        # Close any remaining inter-part soft leak (e.g. on the last named part) away from 'the rest' interior.
-        t_rem = np.ones(size, np.float32)
-        for part in named:
-            t_rem *= 1.0 - np.clip(part['raw_mask'], 0.0, 1.0)
-        stray_leak = (t_rem > 0.5 / 255.0) & (~rest_near) & opaque_in
-        if stray_leak.any():
-            _assign_pixels_by_color(img, named, stray_leak, k_r5)
 
 
 def project_soft(P, F, B, f):

@@ -449,6 +449,95 @@ class PartsTest(unittest.TestCase):
         self.assertFalse(res[1].ok)
         self.assertIn('hidden, not filled', res[1].why)
 
+    def test_genuine_background_holes_and_gaps_stay_in_the_rest(self):
+        # 1. Enclosed 9px green background hole inside a solid red mug handle stays in "the rest".
+        mug = np.zeros((H, W), np.float32)
+        mug[50:130, 80:150] = 1.0
+        mug[65:115, 150:170] = 1.0
+        mug[73:107, 150:159] = 0.0
+        img_mug = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (RED, mug)])
+        with mock.patch.object(link, 'desk', FakeDesk({'mug': [mug]})):
+            res_mug, _ = _quiet(lambda: cg.parts(img_mug, ['mug', 'the rest'], fill='none'))
+        hole = np.zeros((H, W), bool)
+        hole[73:107, 150:159] = True
+        self.assertTrue(res_mug.ok, res_mug.why)
+        self.assertEqual(int((res_mug[0].img[hole, 3] > 0).sum()), 0)
+        self.assertEqual(int((res_mug[1].img[hole, 3] > 0).sum()), int(hole.sum()))
+
+        # 2. Genuine green background gaps of 3px (Step 1) and 6px (no Step 3) between named parts stay in "the rest".
+        for gap_w in (3, 6):
+            x1 = 120 - gap_w // 2
+            x2 = x1 + gap_w
+            p1 = _soft_rect(20, 30, x1, 150, blur=0.0)
+            p2 = _soft_rect(x2, 30, 220, 150, blur=0.0)
+            img_gap = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (RED, p1), (BLUE, p2)])
+            with mock.patch.object(link, 'desk', FakeDesk({'left': [p1], 'right': [p2]})):
+                res_gap, _ = _quiet(lambda: cg.parts(img_gap, ['left', 'right', 'the rest'], fill='none'))
+            gap_mask = np.zeros((H, W), bool)
+            gap_mask[40:140, x1:x2] = True
+            self.assertTrue(res_gap.ok, res_gap.why)
+            self.assertEqual(int((res_gap[0].img[gap_mask, 3] > 0).sum()), 0)
+            self.assertEqual(int((res_gap[1].img[gap_mask, 3] > 0).sum()), 0)
+            self.assertEqual(int((res_gap[2].img[gap_mask, 3] > 0).sum()), int(gap_mask.sum()))
+
+        # 3. Adjacent soft-edged masks with a slight shortfall that leave thin rim outlines in "the rest" report it in .why.
+        img_touch = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (RED, _soft_rect(40, 40, 120, 140, blur=0.0)), (BLUE, _soft_rect(120, 40, 200, 140, blur=0.0))])
+        s_left = _soft_rect(40, 40, 118, 140, blur=1.2)
+        s_right = _soft_rect(122, 40, 200, 140, blur=1.2)
+        with mock.patch.object(link, 'desk', FakeDesk({'left': [s_left], 'right': [s_right]})):
+            res_touch, _ = _quiet(lambda: cg.parts(img_touch, ['left', 'right', 'the rest'], fill='none'))
+        self.assertFalse(res_touch[2].ok)
+        self.assertIn('thin rim outlines', res_touch[2].why)
+
+    def test_back_part_behind_front_part_is_not_treated_as_swallowing(self):
+        brown = np.array([130, 90, 60], np.float32)
+        cream = np.array([236, 229, 216], np.float32)
+        sofa = _soft_rect(30, 60, 210, 140, blur=0.0)
+        cushion = _soft_rect(33, 63, 85, 137, blur=0.0)
+        img = _compose_scene([(cream, np.ones((H, W), np.float32)), (brown, sofa), (RED, cushion)])
+
+        def find_sofa_crop(given):
+            if given.shape[:2] == (H, W):
+                return [sofa]
+            m = (np.abs(given[..., :3].astype(np.int16) - brown.astype(np.int16)).max(axis=-1) < 20).astype(np.float32)
+            return [m] if m.sum() > 20 else []
+
+        def find_cushion_crop(given):
+            if given.shape[:2] == (H, W):
+                return [cushion]
+            m = (np.abs(given[..., :3].astype(np.int16) - RED.astype(np.int16)).max(axis=-1) < 20).astype(np.float32)
+            return [m] if m.sum() > 20 else []
+
+        left_border = np.zeros((H, W), bool)
+        left_border[60:140, 30:33] = True
+        with mock.patch.object(link, 'desk', FakeDesk({'cushion': find_cushion_crop, 'sofa': find_sofa_crop})):
+            res_crop, _ = _quiet(lambda: cg.parts(img, ['cushion', 'sofa', 'the rest'], fill='none'))
+        self.assertTrue(res_crop.ok, res_crop.why)
+        self.assertEqual(int((res_crop[1].img[left_border, 3] > 0).sum()), int(left_border.sum()))
+        self.assertEqual(int((res_crop[2].img[left_border, 3] > 0).sum()), 0)
+
+        # Even if crop re-find would return nothing, normal front-over-back occlusion must not raise an inseparable error.
+        desk_empty = FakeDesk({'cushion': [cushion], 'sofa': lambda g: [sofa] if g.shape[:2] == (H, W) else []})
+        with mock.patch.object(link, 'desk', desk_empty):
+            res_empty, _ = _quiet(lambda: cg.parts(img, ['cushion', 'sofa', 'the rest'], fill='none'))
+        self.assertTrue(res_empty.ok, res_empty.why)
+        self.assertNotIn('could not tell', res_empty.why)
+
+    def test_flat_concave_part_does_not_fill_empty_hull_bay(self):
+        navy = np.array([30, 52, 128], np.float32)
+        cream = np.array([236, 229, 216], np.float32)
+        banner = np.zeros((H, W), np.float32)
+        banner[40:150, 40:85] = 1.0
+        banner[105:150, 40:190] = 1.0
+        sticker = _soft_disc(97, 91, 9, blur=0.8)
+        self.assertTrue((banner[sticker >= 0.5] == 0).all())
+        img = _compose_scene([(cream, np.ones((H, W), np.float32)), (navy, banner), (RED, sticker)])
+        for fill_mode in ('small', 'anyway'):
+            with mock.patch.object(link, 'desk', FakeDesk({'sticker': [sticker], 'banner': [banner]})):
+                res, _ = _quiet(lambda: cg.parts(img, ['sticker', 'banner', 'the rest'], fill=fill_mode))
+            self.assertEqual(int((res[1].img[sticker >= 0.5, 3] > 0).sum()), 0, fill_mode)
+            self.assertNotIn('rim difference', res.why)
+
     def test_depth_order_warns_when_reversed_and_is_silent_when_right(self):
         # Partial overlap: RED disc is actually in front of BLUE square.
         square = _soft_rect(50, 40, 150, 140, blur=0.0)
