@@ -489,6 +489,24 @@ class PartsTest(unittest.TestCase):
         self.assertFalse(res_touch[2].ok)
         self.assertIn('thin rim outlines', res_touch[2].why)
 
+    def test_wide_soft_edge_on_single_or_separate_front_parts_does_not_flag_thin_rim_outlines(self):
+        for blur in (1.5, 2.5, 3.5):
+            disc = _soft_disc(120, 90, 34, blur=blur)
+            img = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (RED, disc)])
+            with mock.patch.object(link, 'desk', FakeDesk({'shadow': [disc]})):
+                res, _ = _quiet(lambda: cg.parts(img, ['shadow', 'the rest'], fill='none'))
+            self.assertTrue(res.ok, f'blur={blur}: {res.why}')
+            self.assertTrue(res[1].ok, f'blur={blur}: {res[1].why}')
+            self.assertNotIn('thin rim outlines', res[1].why)
+
+        left = _soft_disc(55, 90, 24, blur=3.0)
+        right = _soft_disc(185, 90, 24, blur=3.0)
+        img_two = _compose_scene([(GREEN, np.ones((H, W), np.float32)), (RED, left), (BLUE, right)])
+        with mock.patch.object(link, 'desk', FakeDesk({'left': [left], 'right': [right]})):
+            res_two, _ = _quiet(lambda: cg.parts(img_two, ['left', 'right', 'the rest'], fill='none'))
+        self.assertTrue(res_two.ok, res_two.why)
+        self.assertTrue(res_two[2].ok, res_two[2].why)
+
     def test_back_part_behind_front_part_is_not_treated_as_swallowing(self):
         brown = np.array([130, 90, 60], np.float32)
         cream = np.array([236, 229, 216], np.float32)
