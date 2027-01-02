@@ -122,7 +122,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect(record.goals).toEqual(['the left half is red']);
     for (const { picture } of record.ran) expect(readFileSync(join(folder, 'views', picture!)).subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
     expect((JSON.parse(readFileSync(join(folder, 'go.json'), 'utf8')) as typeof record).ran.map(({ title }) => title)).toEqual(['open it', 'color it', 'hand it over']);
-    expect((JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8')) as PyDesk['record']).madeBy).toMatchObject({ guide: expect.any(String) as string, models: ['the writer'], tools: ['cutout'] });
+    expect((JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8')) as PyDesk['record']).madeBy).toMatchObject({ guide: expect.any(String) as string, models: ['the writer'], tools: ['cutout', 'edge'] });
   });
 
   it('asks only for the stage that crashed, and runs none before it again', async () => {
