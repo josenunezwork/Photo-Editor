@@ -67,7 +67,8 @@ it('keeps the guard against another large model in trialTools, and waits for no 
   const tools = trialTools(join(tmpdir(), 'no-masks'));
   try {
     draw.mockClear();
-    const call = tools.more!.edge!({ own: false, said: '', settled: false, waits: true }, [photo, packed])!;
+    if (!tools.more || typeof tools.more === 'function') throw new Error('The tools of a trial are there at once.');
+    const call = tools.more.edge!({ own: false, said: '', settled: false, waits: true }, [photo, packed])!;
     const stayed = await call.make([photo, packed], signal);
     expect(stayed).toMatchObject({ value: { by: 'mask', why: expect.stringContaining('another large model') as string, isPassing: true }, blocks: [], isPassing: true });
     expect([realDraw.mock.calls.length, others.mock.calls.length]).toEqual([0, 1]);

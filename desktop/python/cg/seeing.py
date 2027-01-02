@@ -204,7 +204,7 @@ def cut_out(img, words=None, box=None, mask=None):
     return cut_along(img, edge, sure, why, mask is None, is_ours)
 
 
-def cut_along(img, edge, sure, why, is_found, is_ours, tell_edge=True):
+def cut_along(img, edge, sure, why, is_found, is_ours):
     """The cut-out of `img` with a mask that is through the last step, looked over by its own checks. `is_found`: this call found the thing. `is_ours`: no program drew the mask."""
     size, whole = img.shape[:2], edge.mask
     spot = edges.around(whole)
@@ -240,6 +240,5 @@ def cut_along(img, edge, sure, why, is_found, is_ours, tell_edge=True):
             print(f'cg.cutout: {one.why}')
     if edge.why and (edge.is_passing or made.is_soft):
         made.why = f'{made.why} {edge.why}'.strip()
-        if tell_edge:
-            print(f'cg.cutout: {edge.why}')
+        print(f'cg.cutout: {edge.why}')
     return made

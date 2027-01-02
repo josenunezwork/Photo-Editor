@@ -29,7 +29,7 @@ it.runIf(canTestDesk(lacksDesk() ?? (hasModel ? null : 'The cut-out model is not
   expect(SETS.filter((file) => !existsSync(file))).toEqual([]);
   const { stdout } = await promisify(execFile)('npx', ['vite-node', SETS[0]!], { timeout: 170_000 }), { cards, look } = JSON.parse(stdout) as Said;
   expect([look.photos.length, look.left]).toEqual([7, []]);
-  const EDGE = /^(?:drawn|Its edge is that of the mask and may be finer another time: the networks that draw it stayed out, for (?:another large model is in memory on this Mac|this Mac has too little free memory now)\.)$/u;
+  const EDGE = /^drawn$|(?:^| )Its edge is that of the mask and may be finer another time: the networks that draw it stayed out, for (?:another large model is in memory on this Mac|this Mac has too little free memory now)\.(?: |$)/u;
   for (const { edge, fills, foot, ground } of look.photos) {
     if (thisMac.lacks() === null) expect(edge).toMatch(EDGE);
     expect(Math.abs(fills / 0.7 - 1)).toBeLessThan(0.02);

@@ -10,7 +10,7 @@ from PIL import Image
 from . import link, selfcheck
 from .layered import Layered
 from .pictures import ENDINGS, PHOTOS, names_here, open, picture, save
-from .sets import Photo, edge_notes, files_of, given_so_far, hidden, left_now, listed, mark_of, marks_now, once_each, standing
+from .sets import Photo, files_of, given_so_far, hidden, left_now, listed, mark_of, marks_now, once_each, standing
 from .told import WrongCall, told
 
 MOST_COMPARED, AT_ONCE, ROOM, LETTERS = 60, 8, 2400, (180, 90, 45, 0)
@@ -175,7 +175,7 @@ def finish(result, note='', doubt=()):
     files += [one for one in sorted(os.listdir('.')) if one not in files and os.path.isfile(one) and not one.startswith('.') and (one in note or one.lower().endswith(('.psd', '.psb')))]
     twice = [*(f'{name} stands {many} times in the result and is one file.' for name, many in often.items()), *(f'{len(own) + 1} results are called {name}, so {"the second is" if len(own) == 1 else "the others are"} {", ".join(own)}.' for name, own in twins.items())]
     # What a wrong price on every card looks like, or a file without a picture, nobody sees by himself.
-    told = dict.fromkeys(one for one in (*(one for step in standing() for one in step.says), *edge_notes(some)) if one not in note)
+    told = dict.fromkeys(one for step in standing() for one in step.says if one not in note)
     handed = {name for one in some for name in _named_in(one)} | set(back)
     note = ' '.join(filter(None, [note, *twice, *told, _look_said(some, handed, note), _before_said(some, back), _left_said({*files, *handed}, note)]))
     is_held = any(isinstance(step, selfcheck.Step) for _, step in desk.steps)

@@ -35,10 +35,8 @@ photos = []
 for one in made:
     img = one.img
     x, y, wide, high = cv2.boundingRect((np.abs(img[..., :3].astype(int) - img[0, 0, :3]).max(-1) > 40).astype(np.uint8))
-    photo = cg.photos([one.name])[0]
-    cut = photo.cut
-    edge = photo._edge()
-    photos.append({'photo': one.name, 'edge': 'drawn' if cut.is_drawn else (edge.why if edge.why in cut.why else cut.why), 'fills': round(max(wide / img.shape[1], high / img.shape[0]), 4), 'foot': y + high, 'ground': img[0, 0].tolist()})
+    cut = cg.photos([one.name])[0].cut
+    photos.append({'photo': one.name, 'edge': 'drawn' if cut.is_drawn else cut.why, 'fills': round(max(wide / img.shape[1], high / img.shape[0]), 4), 'foot': y + high, 'ground': img[0, 0].tolist()})
 print('\\n' + json.dumps({'photos': photos, 'left': [one.name for one in made.left], 'seconds': {'first': first, 'again': again, 'with shadows': shaded, 'sheet': sheet}}))
 `;
 const CARDS = `

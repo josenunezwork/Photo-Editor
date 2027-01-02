@@ -13,7 +13,7 @@ from .layout import in_it, sized
 from .pictures import ENDINGS, GIVEN, finished_picture, names_here
 from .rows import left_over, naming, put_in, rows_in
 from .seeing import NothingFound
-from .sets import Named, Photo, Several, edge_notes, keep_account, look_at, marks_now, notes_of_file, once_each, photo_of, photos_in, remember_notes, set_hand, standing_free, tell_edge_notes, unread
+from .sets import Named, Photo, Several, keep_account, look_at, marks_now, once_each, photo_of, photos_in, standing_free, unread
 from .told import WrongCall, told
 
 MOST_ROWS, MOST_IN_A_CALL, MOST_PIXELS, MOST_BYTES, MOST_TOLD, MOST_LETTERS = 1000, 60, 120_000_000, 400_000_000, 20, 4000
@@ -30,9 +30,8 @@ _written = set()
 class Variant:
     """One row, made. .files are its names in this folder, .row is its row of the list, .told what the kit says of it, and .doubt what of that is to be looked at."""
 
-    def __init__(self, name, row, files, told, edge_notes=(), edge_told=()):
+    def __init__(self, name, row, files, told):
         self.name, self.row, self.files, self.told = name, row, files, told
-        self._edge_notes, self._edge_told = tuple(edge_notes), set(edge_told)
 
     @property
     def doubt(self):
@@ -52,16 +51,16 @@ class Variant:
 
 
 def _card_in(card):
-    """Its bytes, its ending, what it is called, and where its file lies if given by name."""
+    """Its bytes, its ending, and what it is called."""
     if isinstance(card, Doc):
-        return bytes_of(card), 'psd', 'the page', None
+        return bytes_of(card), 'psd', 'the page'
     if isinstance(card, Layered):
-        return card._data, os.path.splitext(card.name)[1][1:].lower(), card.name, None
+        return card._data, os.path.splitext(card.name)[1][1:].lower(), card.name
     path = next((path for path in (card, os.path.join(GIVEN, card)) if os.path.isfile(path)), None) if isinstance(card, str) and IS_LAYERED.search(card) else None
     if not path:
         raise WrongCall(f'card must be the name of a layered file, what cg.layered gave, or a cg.doc page, not {card!r}. Files here: {", ".join(names_here()) or "none"}.')
     with open(path, 'rb') as file:
-        return file.read(), os.path.splitext(path)[1][1:].lower(), card, path
+        return file.read(), os.path.splitext(path)[1][1:].lower(), card
 
 
 def _key(name):
@@ -110,9 +109,7 @@ def _photos_of(rows, pairs, pictures, edge):
     names = list(wanted)
     why = {names[n]: f'the photo {wanted[names[n]].name} {one}' for n, one in unread(list(wanted.values())).items()}
     wanted = {name: one for name, one in wanted.items() if name not in why}
-    free_photos = [one for name, one in wanted.items() if name in free and one.img[..., 3].min() == 255]
-    set_hand(free_photos)
-    look_at([one for one in free_photos if one._cover is None])
+    look_at([one for name, one in wanted.items() if name in free and one._cover is None and one.img[..., 3].min() == 255])
     made, looks = {}, {}
     for name, one in wanted.items():
         img, doubt = one.img, once_each(one.doubt, marks_now().get(one.label))
@@ -127,7 +124,7 @@ def _photos_of(rows, pairs, pictures, edge):
             looks[name] = f'Look at the cut-out of {one.name}: {doubt}'
         by = edge / max(img.shape[:2])
         made[name] = sized(img, max(1, round(img.shape[1] * by)), max(1, round(img.shape[0] * by))) if by < 1 else np.array(img)
-    return made, why, looks, {name: one for name, one in wanted.items() if name not in why}
+    return made, why, looks
 
 
 def _calls(rows, columns, photos, size, wrong):
@@ -189,7 +186,7 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
     as it is. What went nowhere, and words that are the same on all, are printed: read that, for a wrong price looks right. A cell names a photo for a picture layer,
     "#c0392b" is a color, an empty one hides its words. name="{sku}" names the files; sizes=[(1080, 1080)] lays it out anew. Each is checked: words that have no room,
     a photo that is not there. Rows that cannot be made are in .left, with .name and .why; one.doubt says what to look at. cg.finish(made, note) hands over all files."""
-    data, ending, template, card_path = _card_in(card)
+    data, ending, template = _card_in(card)
     kinds = [str(one).lower().lstrip('.').replace('jpeg', 'jpg') for one in ((files,) if isinstance(files, str) else files)]
     if not kinds or set(kinds) - set(KINDS):
         raise WrongCall(f'files must be some of {", ".join(KINDS)}, not {files!r}.')
@@ -212,13 +209,8 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
     for one in [*table.says, *over.notes, *(f'{one}.' for one in [*over.faults, *over.looks])]:
         print(f'cg.variants: {one}')
     edge = 2 * max([found['width'], found['height'], *(int(side) for one in formats for side in one.split('x'))])
-    photos, why, looks, used_photos = _photos_of(table.sound, pairs, table.pictures, edge)
+    photos, why, looks = _photos_of(table.sound, pairs, table.pictures, edge)
     takes, plan = [one['column'] for one in pairs if one['kind'] == 'photo'], {one['layer']: one['column'] for one in pairs}
-    if isinstance(card, Layered):
-        card_notes = list(dict.fromkeys(note for layer, own in card._edge_notes.items() if layer not in plan and not any(one.name == layer and one.hidden for one in card.layers) for note in own))
-        card_told = set(card._edge_told)
-    else:
-        card_notes, card_told = notes_of_file(card_path)
     # Without a picture of each, the layered files can be made of a card that only Photoshop can draw.
     layered = [one['layer'] for one in pairs if one['kind'] == 'photo'] if found['undrawn'] and kinds == ['psd'] and not formats else None
     made, left, notes, names, stayed, undrawn, cannot = [], [], [], [], {}, 0, '; '.join(found['undrawn'][:4])
@@ -245,8 +237,7 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
                         own.append(_without_cell(layers.find(pair['layer']), pair['kind'], template))
                         stayed.setdefault(own[-1], []).append(called(one))
             saved = list(side_by_side.map(lambda each: (each[0], called(each[0]), _save(called(each[0]), ending, each[1], kinds)), zip(value['made'], blocks)))
-            made += [((one['row'], one['size']), Variant(own, given[one['row']], files, said.get((one['row'], one['size']), []),
-                      edge_notes=list(dict.fromkeys((*card_notes, *edge_notes([used_photos[cell] for cell in map(rows[one['row']].get, takes) if cell in used_photos])))))) for one, own, files in saved]
+            made += [((one['row'], one['size']), Variant(own, given[one['row']], files, said.get((one['row'], one['size']), []))) for one, own, files in saved]
             undrawn += sum(not one['isDrawn'] for one in value['made'])
             for one in value['left']:
                 own = next((why[cell] for cell in map(rows[one['row']].get, takes) if cell in why), None)
@@ -258,12 +249,6 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
     out = Several(one for _, one in sorted(made, key=lambda each: each[0]))
     out.left = [one for _, one, _ in sorted(left, key=lambda each: each[0])]
     print(f'cg.variants: {len(out)} of {len(out) + len(out.left)} are made.')
-    edges_said, edges_told = tell_edge_notes('cg.variants', used_photos.values(), extra=card_notes, told=card_told)
-    for one in out:
-        one._edge_told.update(edges_told)
-        if one._edge_notes:
-            for file in one.files:
-                remember_notes(file, one._edge_notes, one._edge_told)
     if undrawn:
         notes.append(f'{undrawn} of the {len(out)} layered files have no finished picture in them, for the app cannot draw {template}: {cannot}. Photoshop draws it when it opens the file.')
     for note in notes:
@@ -277,6 +262,6 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
     for one in _listed(sentences):
         print(f'cg.variants: {one}.')
     doubts = [*over.looks, *_listed({sentence: names for sentence, names in sentences.items() if IS_NO_DOUBT not in sentence})]
-    keep_account('variants', out, doubts, [*table.says, *over.says, *(f'{one}.' for one in _listed(stayed)), *edges_said, *(notes[-1:] if undrawn else [])], over.faults,
+    keep_account('variants', out, doubts, [*table.says, *over.says, *(f'{one}.' for one in _listed(stayed)), *(notes[-1:] if undrawn else [])], over.faults,
                  {one.name: once_each(*(why for why in one.told if IS_NO_DOUBT not in why and why not in stayed)) for one in out}, {file: one.name for one in out for file in one.files})
     return out

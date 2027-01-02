@@ -44,12 +44,9 @@ describe.runIf(canTestDesk())('a set of photos', () => {
   // By color alone the pale parts of the lamp and the shoe are lost; a second finder would have seen them.
   const byColor = knowBy(seenIn), know = vi.fn<SetHands['know']>(async (...given) => ({ ...await byColor(...given), isSeenTwice: true }));
   /** The networks draw nothing but where a test lets them, and then a little less of all. */
-  const drawn = vi.fn((_isSettled: unknown): boolean | string => false), edge: NamedTool = (args, [photo]) => ({
+  const drawn = vi.fn((_isSettled: unknown) => false), edge: NamedTool = (args, [photo]) => ({
     args,
-    make: ([of, cover]) => {
-      const outcome = drawn(args.settled), draws = outcome === true, why = typeof outcome === 'string' ? outcome : '';
-      return Promise.resolve({ value: { by: draws ? 'networks' : 'mask', why, isPassing: Boolean(why), isSame: false, still: [] }, blocks: draws ? [maskIn(asPicture(of!), cover!).data.map((value) => Math.min(value, 250))] : [], isPassing: Boolean(why) });
-    },
+    make: ([of, cover]) => { const draws = drawn(args.settled); return Promise.resolve({ value: { by: draws ? 'networks' : 'mask', why: '', isPassing: false, isSame: false, still: [] }, blocks: draws ? [maskIn(asPicture(of!), cover!).data.map((value) => Math.min(value, 250))] : [] }); },
     sizes: ({ by }) => (by === 'networks' ? [photo!.width * photo!.height] : []),
   });
   let at = '', desk: PyDesk;
@@ -182,45 +179,6 @@ one = cg.photos({'mug': np.ascontiguousarray(seven['product-mug'][:, 3:])})
 first = one[0].cut
 say(cut=[first.is_drawn, first.why, int(first[..., 3].max())], same=[int(one[0].cut[..., 3].max()), len(cg.same(one, **how).left)])`);
     expect([cut, same, drawn.mock.calls]).toEqual([[true, lit, 250], [250, 0], [[true]]]);
-  });
-
-  it('keeps one hand for a set when room is lacking, says so once in the plural, and carries it across further steps', async () => {
-    const busyOne = 'Its edge is that of the mask and may be finer another time: the networks that draw it stayed out, for another large model is in memory on this Mac.';
-    const busySet = 'Their edges are those of the masks and may be finer another time: the networks that draw them stayed out, for another large model is in memory on this Mac.';
-    // Room opens right after photo 1 stays out: photos 2 and 3 must still keep the mask edge (one hand).
-    drawn.mockClear().mockImplementation(() => (drawn.mock.calls.length === 1 ? busyOne : true));
-    try {
-      const { finished, printed, why } = await desk.run(`
-pair = {f'{name} edge': np.ascontiguousarray(seven[name][:, 5:]) for name in ('product-mug', 'product-bowl', 'product-vase')}
-look = cg.same(pair, **how)
-step2 = cg.each(look, lambda one: one.img[:120, :120])
-lit = cg.same(step2, light=True)
-say(doubts=[one.doubt for one in look])
-cg.finish(lit, 'One look.')`);
-      expect(why).toBeNull();
-      const lines = printed.trim().split('\n'), { doubts } = JSON.parse(lines.at(-1)!) as { doubts: string[] };
-      expect(doubts).toEqual(['', '', '']);
-      expect(drawn.mock.calls).toHaveLength(1);
-      expect(lines.filter((line) => line.includes(busySet))).toHaveLength(1);
-      expect(finished?.note.split(busySet)).toHaveLength(2);
-      expect(finished?.note).not.toContain(busyOne);
-      expect(finished?.note).not.toMatch(/product-(?:mug|bowl|vase) edge/u);
-
-      // cg.each with one.thing() prints the plural note once (without the shared-text hint) and reaches cg.finish once.
-      drawn.mockClear().mockImplementation(() => (drawn.mock.calls.length === 1 ? busyOne : true));
-      const eachRun = await desk.run(`
-pair2 = {f'{name} each': np.ascontiguousarray(seven[name][:, 6:]) for name in ('product-mug', 'product-bowl', 'product-vase')}
-cut = cg.each(pair2, lambda one: one.thing()[0])
-say(max_alpha=[int(one.img[..., 3].max()) for one in cut])
-cg.finish(cut, 'Cut each.')`);
-      expect(eachRun.why).toBeNull();
-      const eachLines = eachRun.printed.trim().split('\n'), { max_alpha: maxAlpha } = JSON.parse(eachLines.at(-1)!) as { max_alpha: number[] };
-      expect(maxAlpha).toEqual([255, 255, 255]);
-      expect(drawn.mock.calls).toHaveLength(1);
-      expect(eachLines.filter((line) => line.includes(busySet))).toHaveLength(1);
-      expect(eachRun.printed).not.toContain('open it with "a"');
-      expect(eachRun.finished?.note.split(busySet)).toHaveLength(2);
-    } finally { drawn.mockImplementation(() => false); }
   });
 
   it('reckons what is usual without a cut-out that lost a part', async () => {
