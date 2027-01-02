@@ -15,7 +15,7 @@ import { openPyDesk, type CellResult, type PyDesk } from './pyDesk';
 export type Said = string | { readonly jpeg: string };
 export interface Question { readonly to: 'writer' | 'eye'; readonly about: 'program' | 'goOn' | 'crash' | 'redo' | 'look' | 'compare'; readonly page: string; readonly said: readonly Said[]; /** The step of the ladder that asks. Missing: the one that begins. */ readonly step?: 'sonnet' | 'opus' }
 /** Throws where no answer comes. */
-export type AskModel = (question: Question, signal: AbortSignal) => Promise<{ readonly text: string; readonly usd: number; /** Which model it was, where that is known. */ readonly by?: 'small' | 'large' | 'lead' }>;
+export type AskModel = (question: Question, signal: AbortSignal) => Promise<{ readonly text: string; readonly usd: number; /** Which model it was, where that is known. */ readonly by?: 'small' | 'large' | 'lead'; /** What its maker calls it. */ readonly model?: string }>;
 
 export interface Finding {
   readonly id: string; readonly by: 'code' | 'eye'; readonly why: string; /** For the writer alone: how it is mended. */ readonly mend?: string;

@@ -62,7 +62,7 @@ it('names only files in the job’s folder', () => {
   for (const name of ['cup.png', 'tries/try-1/Sale: red.png', 'work/sub/a\\b.png', '.hidden', 'x'.repeat(255)]) expect(isDeskFileName(name), name).toBe(true);
   for (const name of ['', '/etc/cup.png', '../cup.png', 'tries/../../cup.png', 'tries//cup.png', 'tries/', './cup.png', 'a\0.png', 'x'.repeat(256), 'x/'.repeat(600) + 'x', 7, null]) {
     expect(isDeskFileName(name), String(name)).toBe(false);
-    for (const row of [{ ...ROWS.view[0]!, file: name }, { ...ROWS.ended[0]!, files: [{ ...cup, file: name }] }, { ...ROWS.try[0]!, files: [cup, { ...cup, name }] }, { ...ROWS.photo[0]!, photo: name }, { ...ROWS.spent[0]!, photo: name }]) expect(isDeskRow(row)).toBe(false);
+    for (const row of [{ ...ROWS.view[0]!, file: name }, { ...ROWS.view[0]!, large: name }, { ...ROWS.ended[0]!, files: [{ ...cup, file: name }] }, { ...ROWS.try[0]!, files: [cup, { ...cup, name }] }, { ...ROWS.photo[0]!, photo: name }, { ...ROWS.spent[0]!, photo: name }]) expect(isDeskRow(row)).toBe(false);
   }
 });
 

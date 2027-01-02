@@ -23,6 +23,8 @@ export const AGAIN = 3;
 export const START_MS = 60_000, BACK_MS = 30_000;
 /** How often the memory and the disk are read while a cell runs: a program can take a GB in less than a second. */
 export const LOOK_MS = 250;
+/** As long as a stage's picture is made for the person's screen: LARGE in desktop/python/stages.py. */
+export const SCREEN_EDGE = 1600;
 /** In MB of the disk. Below the first macOS itself has no room left to work, and what the person has open may be lost; only a program that took more than the second is stopped for it. */
 export const LEAST_ROOM = 2000, MOST_TAKEN = 1000;
 
