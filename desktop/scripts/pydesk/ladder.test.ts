@@ -237,8 +237,21 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
   });
 
   it('begins a hard wish at the top, and any wish where it was told to', async () => {
-    const hard = await climb({ start: easy('hard', 'unsure') }), said = await climb({ start: 'helium' });
+    const hard = await climb({ start: easy('hard', 'model') }), said = await climb({ start: 'helium' });
     expect([hard.ups, hard.ladder.start.why, said.ups, said.ladder.start.why]).toEqual([[['opus', 'done', null]], 'hard', [['helium', 'done', null]], 'said']);
+  });
+
+  it('starts at Helium when Haiku cannot say hard or easy, asks Opus only as the ladder says, and stops when Haiku is lost', async () => {
+    const ok = await climb({ start: easy('hard', 'unsure') });
+    expect([ok.ups, ok.ladder.start.model, ok.ladder.start.by, ok.ladder.from]).toEqual([[['helium', 'done', null]], 'helium', 'unsure', 'helium']);
+    const light = await climb({ start: easy('hard', 'unsure'), looks: () => LIGHTLY });
+    expect([light.ups, light.ladder.from, light.end.end]).toEqual([[['helium', 'in doubt', null]], 'helium', 'in doubt']);
+    const climbs = await climb({ start: easy('hard', 'unsure'), looks: (of) => (of === 'helium' ? seen({}) : FINE) });
+    expect([climbs.ups, climbs.ladder.from]).toEqual([[['helium', 'in doubt', ['look']], ['opus', 'done', null]], 'opus']);
+    const noHelium = await climb({ start: easy('hard', 'unsure'), skip: ['helium'], looker: 'haiku' });
+    expect([noHelium.ups, noHelium.ladder.start.model]).toEqual([[['opus', 'done', null]], 'opus']);
+    const lost = await climb({ start: easy('hard', 'unsure'), lost: { haiku: 'Haiku could not be asked.' } });
+    expect([lost.ups, lost.ladder.lost, lost.end, lost.asked]).toEqual([[], 'Haiku could not be asked.', { end: 'refused', files: [], note: 'Haiku could not be asked.', doubts: [], question: null }, []]);
   });
 
   it('has the work of the small model looked at in questions of their own, which hold nothing of what it said of itself', async () => {
