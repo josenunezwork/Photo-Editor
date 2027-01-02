@@ -23,6 +23,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Where Ask in the Mac app uses your own `claude` command, each later step of a wish reads your photos and your words from what Claude keeps for five minutes, at a much lower rate. Before, all of it was kept for an hour, at a higher rate, and read anew with every step. Ask also goes on as soon as an answer is whole.
 - Where Ask works with Python programs, its look at a result says less where all is fine, and is a little quicker.
 - Ask tells you when a goal of your wish was not met, even if it is small.
+- On Ask's stage the picture of a step is sharp now.
 - **Restore Old Photo** keeps the repairs you switched on when you go on to the Healing Brush. The button then says **Keep and Use the Healing Brush**. Before, they were lost. One **Undo** takes them back.
 - A new **Vibrance** treats dark skin as gently as light skin. Before, it raised the color of dark skin more. Other colors are as before, and so is every Vibrance in saved photos and Looks.
 - Ask still knows the looks it kept in a photo after an effect gets a newer rule, and changes them instead of laying a second one on top. A look it changes
