@@ -393,6 +393,8 @@ one sequence step by step. Add the shortened sequence of each real fault to `ask
 | `engine-eval/realPhotoScoreboard.ts` | *(direct: `npx vite-node scripts/engine-eval/realPhotoScoreboard.ts -- --bank <private dir> --run <name>`)* | What a "Ready" is worth on a private set of real photos. Runs `catalogue:release` and a saved Look on the device (`--checkout <dir>` picks the revision), then prints how many Ready results were right, how often each hold was needed, and with `--against <earlier run>` the change, all with 90% intervals. It sends nothing itself: `--judge <command>` names a private command that answers the questions it writes, and only new pictures are asked about. |
 | `engine-eval/sheet.ts`, `engine-eval/judge.ts`, `engine-eval/budget.ts`, `engine-eval/tasks.ts`, `engine-eval/imageIo.ts`, `engine-eval/types.ts`, `engine-eval/tasks.json` | *(imported / task set; `sheet.ts` also runs directly)* | Task-set parser, fail-closed cumulative budget ledger, multimodal rubric judge, pixel-diff and PNG/JPEG/WebP I/O, and contact sheet + summary table builder. |
 
+What the measurements of 29 November to 3 December 2026 showed is in [old-measurements.md](engine-eval/old-measurements.md).
+
 ## Checking photos against main
 
 `laneCheck/photo.mjs` says what a change to product preparation or to Ask's background replacement makes worse, photo
