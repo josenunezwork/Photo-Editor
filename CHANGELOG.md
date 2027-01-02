@@ -14,6 +14,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Ask asks less often (2027-01-01)
+- Ask no longer has a program written again only because its looks are used up.
+
 ### The new Ask, after using it for real (2027-01-01)
 - The photo stands wholly above Ask's bar, however long its sentence is and however small the window.
 - After **Keep** the photo stays where it stood, with no frame around a layer. **Edit by Hand**, a tool or **Ask** brings the panels back.
@@ -768,7 +771,7 @@ What landed after the section below.
 - Applying a kept Ask look to a large set pages inactive photo sources to this device, shows the current photo and count, and keeps each completed photo independently undoable without raising the session memory limit.
 - **Opening a photo from the Project Hub feels instant, even at 12–48 MP.** Hovering or pressing a photo or sample starts preparing the editor right away, the Hub’s preview carries directly onto the canvas without an empty flash or layout jump, and large photographs appear at screen resolution first before swapping seamlessly to full detail while tools are ready to use.
 - Editing Gradient Map stops preserves the photograph beneath the color ramp, including on the first preview.
-- Adjustment drags preview at display resolution and settle at full resolution on release; opening their recovery controls no longer moves the sliders. Double-click a parameter label to reset it, scrub its numeric field, or type a value; Levels endpoints now have numeric entry. Hold `\\` to compare all effects, or `Shift+\\` to compare the selected adjustment. [Measurements and acceptance limits](docs/plan/24-adjustment-feel-measurements.md).
+- Adjustment drags preview at display resolution and settle at full resolution on release; opening their recovery controls no longer moves the sliders. Double-click a parameter label to reset it, scrub its numeric field, or type a value; Levels endpoints now have numeric entry. Hold `\\` to compare all effects, or `Shift+\\` to compare the selected adjustment.
 - Crop adds session custom ratios and orientation, a live straighten slider, a horizon-line gesture and local Auto suggestions, with empty-corner protection by default and one-step Undo. Double-click also applies the crop.
 - Export prepares large photos in a worker, measures the full encoded file up to 64 MP, offers a 100% preview, long-edge sizing, For Web and Full Quality presets, and remembers settings per format. Metadata choices explain what is kept; batch recipes accept the same resize and preset options. Resizing now preserves soft transparency in linear light.
 - **Cinematic and Moody in Ask shape high-range photos with tone curves instead of flat washes.** Cinematic pairs a filmic shoulder-and-toe tone curve with teal-and-amber split toning and selective desaturation, and Moody pairs a brooding tone curve with selective desaturation and a gentle vignette, giving sunsets, backlit portraits, bright-windowed rooms and flat scenes alike distinct character without clipping skies or crushing shadows.

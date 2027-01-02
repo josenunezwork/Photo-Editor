@@ -7,7 +7,6 @@ import { basename, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import {
-  buildCatalogueFramingRoleProgram,
   compileMethodV6ToRoleProgram,
   digestRoleProgram,
   parseRoleProgram,
@@ -758,31 +757,6 @@ export async function runRoleProgramCatalogueDirectory(input: {
     ...(input.concurrency !== undefined ? { concurrency: input.concurrency } : {}),
     ...(input.jobs !== undefined ? { jobs: input.jobs } : {}),
     signal: input.signal,
-  });
-}
-
-/**
- * Convenience builder matching the standard 1000 x 1000 white catalogue framing prompt
- * at 0 LLM tokens (no model authoring call required).
- */
-export function catalogueFramingRoleProgramFromPrompt(prompt: string): RoleProgram {
-  const size = /\b(\d+)\s*[×x]\s*(\d+)\s*px\b/i.exec(prompt);
-  const padding = /\b(\d+)\s*px (?:of padding|on each end)/i.exec(prompt);
-  if (!size || !padding) {
-    throw new Error('Catalogue framing prompt requires explicit dimensions and pixel padding.');
-  }
-  const width = Number(size[1]);
-  const height = Number(size[2]);
-  const margin = Number(padding[1]) / Math.max(width, height);
-  const removeCornerMarks = /(?:^|[.!?]\s+)remove (?:the|any|a|an) (?:[a-z-]+ ){0,3}corner (?:brand )?(?:badge|logo)\b/i.test(prompt);
-  return buildCatalogueFramingRoleProgram({
-    name: 'Catalogue framing',
-    width,
-    height,
-    margin,
-    background: [255, 255, 255],
-    removeCornerMarks,
-    shadow: 'remove',
   });
 }
 
