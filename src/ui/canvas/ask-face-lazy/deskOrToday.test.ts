@@ -15,7 +15,7 @@ const atDesk = (): Promise<DeskRoad> => Promise.resolve({ left: (): Promise<AskC
 beforeEach(() => { mac.gb = 16; left = null; desk = ofDesk; began = []; });
 
 it.each([
-  ['a desk that is ready, on a Mac with memory enough', () => undefined, ofDesk, 'desk'],
+  ['a desk that is ready, on a Mac with memory enough', (): void => undefined, ofDesk, 'desk'],
   ['a Mac with less than 16 GB', () => { mac.gb = 8; }, ofToday, 'today'],
   ['a Mac that does not say how much it has', () => { mac.gb = null; }, ofToday, 'today'],
   ['a desk that lacks something, or cannot do this wish', () => { desk = { cannot: 'No Python.' }; }, ofToday, 'today'],
@@ -37,12 +37,11 @@ it('an earlier wish that the desk still has comes first, also where the next one
 });
 
 it('a look that was given up changes nothing about where the press goes', async () => {
-  const road = deskOrToday(atDesk, today), gone = new AbortController();
+  const gone = new AbortController(), road = deskOrToday(atDesk, () => ({ ...today(), sends: () => { gone.abort(); return Promise.resolve(ofToday); } }));
   await road.sends(null, signal());
   desk = { cannot: 'No Python.' };
-  const second = road.sends(null, gone.signal);
-  gone.abort();
-  expect(await second).toBeNull();
+  await road.sends(null, gone.signal);
+  expect(gone.signal.aborted).toBe(true);
   road.begin({ words: 'x', files: null, pictures: true }, () => undefined);
   expect(began).toEqual(['desk']);
 });

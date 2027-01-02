@@ -272,8 +272,7 @@ async function resultOf(actions: CanvasActions, lone: Lone | null, others: reado
           if (isAway) return COPY.notInFront(name);
           const refusal = draft ? (draft as ProgramBoxDraft).keep() : COPY.changed;
           if (refusal !== null) { again(); return COPY.notSaved; }
-          // From here on it is in the photo, and throwing away the rest does not touch it.
-          isKept = true; draft = null;
+          isKept = true;
         }
       }
       for (const file of files()) {

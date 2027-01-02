@@ -32,7 +32,7 @@ class WhatFeedsTheResult(unittest.TestCase):
         for way in ('cg.finish(cut)', 'cut2 = cg.cutout(img, mask=cut.mask)\ncg.finish(cut2)', 'page = np.zeros_like(img)\npage[:9] = cut.img[:9]\ncg.finish(page)',
                     'page = img.copy()\npart = page[2:8]\npart[:] = cut.img[2:8]\ncg.finish(page)', 'all_of_it = []\nall_of_it.append(cut)\ncg.finish(all_of_it)',
                     'page = img.copy()\ncv2.fillPoly(page, [cut.line], 1)\ncg.finish(page)', 'page = img.copy()\nnp.copyto(page, cut.img)\ncg.finish(page)', 'page = img.copy()\nnp.add(page, cut.img, out=page)\ncg.finish(page)',
-                    'def on(page):\n    return cg.lay(cut, page)\ncg.finish(on(img))', 'page = img.copy()\ndef on():\n    page[:] = cut.img\non()\ncg.finish(page)', 'on = lambda: cut.img\ncg.finish(on())', 'page = img.copy()\ndef on(at):\n    page[at] = cut.img[at]\nlist(map(on, range(9)))\ncg.finish(page)',
+                    'def on(page):\n    return cg.lay(cut, page)\ncg.finish(on(img))', 'page = img.copy()\ndef on():\n    page[:] = cut.img\non()\ncg.finish(page)', 'on = lambda: cut.img\ncg.finish(on())', 'page = img.copy()\ndef on(one):\n    page[:] = one.img\non(cut)\ncg.finish(page)', 'page = img.copy()\ndef on(at):\n    page[at] = cut.img[at]\nlist(map(on, range(9)))\ncg.finish(page)',
                     'if img.any():\n    cut = cg.cutout(img, mask=np.ones(3))\ncg.finish(cut)', 'for one in (cut, img):\n    page = one\ncg.finish(page)', 'page = img.copy()\npage += cut.img\ncg.finish(page)',
                     'from PIL import Image, ImageDraw\npage = Image.new("RGB", (9, 9))\npen = ImageDraw.Draw(page)\npen.bitmap((0, 0), cut.small)\ncg.finish(page)', 'if (page := cut) is not None:\n    cg.finish(page)'):
             with self.subTest(way):
