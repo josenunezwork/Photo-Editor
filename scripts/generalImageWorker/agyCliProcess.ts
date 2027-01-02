@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { chmod, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, realpath } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isRecord } from '@/lib/guards';
@@ -13,18 +13,35 @@ import {
 } from './claudeCliProcess';
 import { CLI_PLANNER_INACTIVITY_TIMEOUT_MS } from './cliPlannerRetry';
 import {
+  AGY_ACP_ARGUMENTS,
   AGY_ACP_ID_INITIALIZE,
   AGY_ACP_ID_PROMPT,
   AGY_ACP_ID_SESSION_NEW,
   AGY_ACP_ID_SET_EFFORT,
   AGY_ACP_ID_SET_MODEL,
+  AGY_MAX_STDERR,
+  AGY_MAX_STDOUT,
+  NON_REPLY_SESSION_UPDATES,
+  agyCliArguments,
+  agyCliEnvironment,
   classifyAgyFailureText as classifyFailureDiagnostics,
-  type AgyAcpExpectedIds,
+  findConfigOption,
+  groupAbsent,
+  killGroup,
+  rejectPermissionResponse,
+  removeWorkspaceBounded,
+  sanitizeErrorDetail,
+  selectThoughtLevel,
+  waitForChildCollection,
+  waitUntilOrSettled,
+  type AgyCliEffort,
   type AgyPromptBlock,
-} from './agyCliProtocol';
+} from './agyAcpCore';
+import type { AgyAcpExpectedIds } from './agyCliProtocol';
 import { spawnTied } from '../../desktop/src/spawnTied';
 
 export type { VerifiedClaudeExecutable } from './claudeCliProcess';
+export { AGY_CLI_EFFORTS, agyCliArguments, agyCliEnvironment, type AgyCliEffort } from './agyAcpCore';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Profile and Process Helpers          — Pinned executable profile, process-group collection, and environment filtering.
@@ -52,70 +69,12 @@ export const AGY_CLI_PROFILE: AgyCliExecutableProfile = Object.freeze({
 });
 
 export const AGY_CLI_DEFAULT_EXECUTABLE = join(homedir(), '.local', 'bin', 'agy');
-export const AGY_CLI_EFFORTS = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max'] as const);
-export type AgyCliEffort = typeof AGY_CLI_EFFORTS[number];
 
-const MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{1,80}$/;
-const MAX_STDOUT = 4 * 1024 * 1024;
-const MAX_STDERR = 256 * 1024;
-
-function waitUntilOrSettled(promise: Promise<unknown>, deadline: number): Promise<void> {
-  const remaining = deadline - performance.now();
-  if (remaining <= 0) return Promise.resolve();
-  return new Promise<void>(resolve => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve();
-    };
-    const timer = setTimeout(finish, remaining);
-    promise.then(finish, finish);
-  });
-}
-
-async function waitForChildCollection(
-  isClosed: () => boolean,
-  closePromise: Promise<void>,
-  pid: number | null,
-  deadline: number,
-): Promise<boolean> {
-  if (!isClosed()) {
-    await waitUntilOrSettled(closePromise, deadline);
-  }
-  if (!isClosed()) return false;
-  if (pid === null) return true;
-  let stepMs = 2;
-  while (!groupAbsent(pid)) {
-    const remaining = deadline - performance.now();
-    if (remaining <= 0) return false;
-    await new Promise<void>(resolve => setTimeout(resolve, Math.min(stepMs, remaining)));
-    stepMs = Math.min(10, stepMs * 2);
-  }
-  return true;
-}
+const MAX_STDOUT = AGY_MAX_STDOUT;
+const MAX_STDERR = AGY_MAX_STDERR;
 
 function active(signal: AbortSignal, deadline: number): void {
   if (signal.aborted || performance.now() >= deadline) throw new Error('The planner operation was cancelled.');
-}
-function groupAbsent(pid: number): boolean {
-  try { process.kill(-pid, 0); return false; } catch (error) { return isRecord(error) && error.code === 'ESRCH'; }
-}
-function killGroup(pid: number, signal: NodeJS.Signals): void {
-  try { process.kill(-pid, signal); } catch (error) { if (!isRecord(error) || error.code !== 'ESRCH') throw new Error('The planner process group could not be collected.'); }
-}
-
-/**
- * Allow-listed environment: no provider API keys, no NODE_OPTIONS, no terminal colour codes,
- * and background auto-updates frozen so the pinned executable cannot mutate mid-run.
- */
-export function agyCliEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const value: NodeJS.ProcessEnv = {};
-  for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS']) {
-    if (source[key] !== undefined) value[key] = source[key];
-  }
-  return { ...value, NO_COLOR: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
 }
 
 // ── 2. Executable Verification and Types ────────────────────────────────────
@@ -200,15 +159,6 @@ export async function verifyAgyExecutable(
   return Object.freeze({ ...verified, build: `${String(profile.bytes)}:${profile.sha256}:${profile.versionLine}` });
 }
 
-const AGY_ACP_ARGUMENTS = Object.freeze(['acp', '--stdio', '--sandbox', '--include-default-customizations=false', '--disable-telemetry']);
-
-export function agyCliArguments(input: Readonly<{ model: string; effort: AgyCliEffort }>): string[] {
-  if (!MODEL_PATTERN.test(input.model) || !AGY_CLI_EFFORTS.includes(input.effort)) {
-    throw new Error('Invalid planner process configuration.');
-  }
-  return [...AGY_ACP_ARGUMENTS];
-}
-
 export interface AgyProcessReceipt {
   readonly pid: number | null;
   readonly exitCode: number | null;
@@ -242,8 +192,6 @@ export interface AgyProcessResult {
   readonly promptNeverSent?: true;
 }
 
-const NON_REPLY_SESSION_UPDATES: ReadonlySet<unknown> = new Set(['config_option_update', 'available_commands_update', 'current_mode_update']);
-
 export interface AgyAcpRunner {
   runTurn(input: AgyProcessInput, signal: AbortSignal): Promise<AgyProcessResult>;
   warmup?(executable: VerifiedClaudeExecutable, signal: AbortSignal, deadline: number): Promise<void>;
@@ -266,75 +214,6 @@ export interface AgyProcessInput {
   readonly inactivityTimeoutMs?: number;
   readonly onStart?: (pid: number) => unknown;
   readonly beforeDispatch?: () => void;
-}
-
-function findConfigOption(configOptions: unknown, id: string): { currentValue?: string; values: string[] } | null {
-  if (!Array.isArray(configOptions)) return null;
-  for (const item of configOptions) {
-    if (!isRecord(item) || item.id !== id) continue;
-    const options = Array.isArray(item.options) ? item.options : [];
-    const values = options.flatMap(opt => (isRecord(opt) && typeof opt.value === 'string' ? [opt.value] : []));
-    return {
-      currentValue: typeof item.currentValue === 'string' ? item.currentValue : undefined,
-      values,
-    };
-  }
-  return null;
-}
-
-function rejectPermissionResponse(id: unknown, params: unknown): string {
-  const options = isRecord(params) && Array.isArray(params.options) ? params.options : [];
-  let denyOptionId: string | null = null;
-  for (const opt of options) {
-    if (!isRecord(opt) || typeof opt.optionId !== 'string') continue;
-    if (opt.kind === 'reject_always' || opt.kind === 'reject_once') {
-      denyOptionId = opt.optionId;
-      if (opt.kind === 'reject_once') break;
-    }
-  }
-  const outcome = denyOptionId !== null
-    ? { outcome: 'selected', optionId: denyOptionId }
-    : { outcome: 'cancelled' };
-  return JSON.stringify({ jsonrpc: '2.0', id, result: { outcome } }) + '\n';
-}
-
-function selectThoughtLevel(values: readonly string[], requested: AgyCliEffort): string | null {
-  if (values.includes(requested)) return requested;
-  const requestedRank = AGY_CLI_EFFORTS.indexOf(requested);
-  const ranked = values
-    .filter((v): v is AgyCliEffort => (AGY_CLI_EFFORTS as readonly string[]).includes(v))
-    .sort((a, b) => AGY_CLI_EFFORTS.indexOf(a) - AGY_CLI_EFFORTS.indexOf(b));
-  if (ranked.length === 0) return null;
-  for (const candidate of ranked) {
-    if (AGY_CLI_EFFORTS.indexOf(candidate) >= requestedRank) return candidate;
-  }
-  return ranked[ranked.length - 1]!;
-}
-
-async function removeWorkspaceBounded(workspace: string, deadline: number): Promise<boolean> {
-  const remaining = Math.max(0, deadline - performance.now());
-  let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      chmod(workspace, 0o700)
-        .catch(() => undefined)
-        .then(() => rm(workspace, { recursive: true, force: false }))
-        .then(() => true, () => false),
-      new Promise<boolean>(resolve => { cleanupTimer = setTimeout(() => resolve(false), remaining); }),
-    ]);
-  } finally {
-    if (cleanupTimer !== undefined) clearTimeout(cleanupTimer);
-  }
-}
-
-function sanitizeErrorDetail(raw: string): string | undefined {
-  const cleaned = raw
-    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '••••')
-    .replace(/sk-[0-9A-Za-z_-]{16,}/g, '••••')
-    .replace(/Bearer\s+[0-9A-Za-z._-]+/gi, 'Bearer ••••')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return cleaned ? cleaned.slice(0, 240) : undefined;
 }
 
 // ── 3. Single-Turn ACP Runner ───────────────────────────────────────────────

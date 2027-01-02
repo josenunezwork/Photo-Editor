@@ -36,7 +36,9 @@ export interface LadderStep<Step extends string = Rung> {
   readonly cents: { readonly writer: number; readonly looks: number };
   /** What the plan's answers of this step would have cost by key, as the command counts it. */
   readonly planCents: number;
-  /** Sum of tokens reported by keyed answers in this step, when known. */
+  /** Recorded as `"plan"` when Helium ran over the person's Gemini plan (`--helium agy`). */
+  readonly way?: 'plan';
+  /** Sum of tokens reported by keyed or plan answers in this step, when known. */
   readonly tokens?: AnswerTokens;
   readonly crashes: number;
   readonly redos: number;
@@ -67,6 +69,8 @@ export interface LadderRecord<Step extends string = Rung, Eye extends string = L
   /** `by`: what told easy from hard (hardOrEasy.ts), or that the first model was named by hand. */
   readonly start: { readonly model: Step; readonly why: 'easy' | 'hard' | 'said'; readonly by: HardOrEasy['by'] | 'hand'; readonly seconds: number; readonly cents: number };
   readonly looker: Eye;
+  /** Recorded as `"plan"` when Helium ran over the person's Gemini plan (`--helium agy`). */
+  readonly helium?: 'plan';
   readonly steps: LadderStep<Step>[];
   /** Whose result was handed over: the best one, which need not be the last. */
   from: Step | null;
@@ -80,14 +84,16 @@ export interface LadderRecord<Step extends string = Rung, Eye extends string = L
   tokens?: AnswerTokens;
 }
 
-/** One way to one model. `lost`: why it is gone, in a sentence, or null while it is there. */
-export interface RungAsker { readonly ask: AskModel; readonly lost: () => string | null }
+/** One way to one model. `lost`: why it is gone, in a sentence, or null while it is there. `isTainted`: true once this way tried a tool and nothing it made or said in this run may stay. */
+export interface RungAsker { readonly ask: AskModel; readonly lost: () => string | null; readonly isTainted?: () => boolean }
 export interface LadderAsk extends Omit<OneGoAsk, 'ask' | 'before' | 'mendQuestions'> {
   /** The first model, or whether the wish is hard, which may still be asked: a hard one begins at the top. */
   readonly start: Rung | Promise<HardOrEasy>;
   readonly looker: Looker;
   /** Steps left out (for example Helium when there is no Google key). */
   readonly skip?: readonly Rung[];
+  /** Present as `"plan"` when Helium runs over the person's Gemini plan (`--helium agy`). */
+  readonly heliumWay?: 'plan';
   /** For the questions of a writer. Asked for only when it comes to that model. */
   readonly writerOf: (model: Rung) => RungAsker;
   readonly lookerOf: (model: Looker) => RungAsker;
@@ -118,6 +124,20 @@ function sumTokens(all: readonly (AnswerTokens | undefined)[]): AnswerTokens | u
   return any ? { in: input, out: output, ...(cached > 0 ? { cached } : {}), ...(thoughts > 0 ? { thoughts } : {}) } : undefined;
 }
 
+const isTainted = (asker: RungAsker | undefined): boolean => Boolean(asker?.isTainted?.());
+function stripEyeText(ran: Ran): Ran {
+  const codeFindings = ran.record.findings.filter(({ by }) => by === 'code');
+  const ownDoubts = ran.made?.ownDoubts ?? [];
+  const note = ran.end.small
+    ? ran.end.note.replace(`\n\nOne thing to know. ${ran.end.small}`, '').replace(`One thing to know. ${ran.end.small}`, '')
+    : ran.end.note;
+  const doubts = [...codeFindings.map(({ why }) => why), ...ownDoubts];
+  const { small: _small, ...restEnd } = ran.end;
+  const end: OneGoEnd = ran.end.end === 'refused'
+    ? { ...restEnd, note, doubts }
+    : { ...restEnd, end: doubts.length ? 'in doubt' : 'done', note, doubts };
+  return { ...ran, end, record: { ...ran.record, findings: codeFindings } };
+}
 const byWhy = ({ by, isUnasked, weight }: Finding): StepUpWhy => (by === 'code' ? 'code' : isUnasked ? 'unasked' : weight === 1 ? 'small' : 'look');
 /** What speaks against a run, or null where nothing does. That nobody could look at it says nothing against its work: a larger model would not be seen either. A question is for the person, not for the next model. */
 function againstRun({ end: { doubts, end, files, note, question }, made, record: { findings, ran } }: Ran): LadderStep['up'] {
@@ -180,6 +200,7 @@ interface ClimbOptions<Step extends string, Eye extends Step> extends Omit<OneGo
   readonly start: Step | Promise<HardOrEasy>;
   readonly looker: Eye;
   readonly skip?: readonly Step[];
+  readonly heliumWay?: 'plan';
   readonly writerOf: (model: Step) => RungAsker;
   readonly lookerOf: (model: Eye) => RungAsker;
   readonly planUsd?: () => number;
@@ -190,13 +211,13 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
   rungs: readonly Step[],
   names: Readonly<Record<Step, string>>,
   topStep: Step,
-  { folder, looker, lookerOf, onStep = () => undefined, pick = lookAtBoth, planUsd = () => 0, redoFor, skip = [], start: wanted, tools: given, writerOf, ...asked }: ClimbOptions<Step, Eye>,
+  { folder, heliumWay, looker, lookerOf, onStep = () => undefined, pick = lookAtBoth, planUsd = () => 0, redoFor, skip = [], start: wanted, tools: given, writerOf, ...asked }: ClimbOptions<Step, Eye>,
 ): Promise<LadderRan<Step, Eye>> {
   const from = performance.now(), { signal } = asked, skipped = new Set<Step>(skip);
   let record: LadderRecord<Step, Eye> | null = null, save = (): Promise<void> => Promise.resolve();
   try {
     const told = typeof wanted === 'string' ? null : await wanted, start: Step = told ? (told.is === 'hard' ? topStep : rungs[0]!) : wanted as Step, planFrom = planUsd(), answers: GoRecord['answers'][number][] = [];
-    const own: LadderRecord<Step, Eye> = { is: 'creative-gates-ladder', version: 1, wish: asked.wish, start: { model: start, why: told?.is ?? 'said', by: told?.by ?? 'hand', seconds: inSeconds(told?.ms ?? 0), cents: cents(told?.usd ?? 0) }, looker, steps: [], from: null, chosen: null, end: null, lost: null, seconds: 0, cents: 0, planCents: 0 };
+    const own: LadderRecord<Step, Eye> = { is: 'creative-gates-ladder', version: 1, wish: asked.wish, start: { model: start, why: told?.is ?? 'said', by: told?.by ?? 'hand', seconds: inSeconds(told?.ms ?? 0), cents: cents(told?.usd ?? 0) }, looker, ...(heliumWay ? { helium: heliumWay } : {}), steps: [], from: null, chosen: null, end: null, lost: null, seconds: 0, cents: 0, planCents: 0 };
     record = own;
     // Each step closes what it is handed, and the next one still needs them.
     const tools: DeskTools = { ...given, close: () => undefined }, store = join(folder, 'store'), eye = lookerOf(looker), file = join(folder, 'ladder.json');
@@ -214,14 +235,16 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
 
     if (told && told.by !== 'words') onStep(told.by === 'model' ? `Haiku takes the wish for ${told.is === 'hard' ? 'a hard' : 'an easy'} one` : 'Nobody could say whether the wish is easy, so it is taken for a hard one');
     const all: Made<Step>[] = [], /** What came of the steps that made nothing after another had made something, for the person. */ more: string[] = [];
+    const answeredAskers = new Set<RungAsker>(), modelDeps = new Map<Step, ReadonlySet<RungAsker>>();
     let last: Below<Step> | null = null, /** The largest that gave an answer. */ top: Step | null = null;
     const askOf = (writer: RungAsker, looks: RungAsker, heard: { writer: number; looks: number }): AskModel => async (question, stop) => {
-      const isWriter = question.to === 'writer', asking = performance.now(), tell = (usd: number, letters = 0, tokens?: AnswerTokens): void => { answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - asking), letters, ...(tokens ? { tokens } : {}) }); };
-      try { const answer = await (isWriter ? writer : looks).ask(question, stop); heard[isWriter ? 'writer' : 'looks'] += 1; tell(answer.usd, answer.text.length, answer.tokens); return answer; } catch (error) { tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
+      const isWriter = question.to === 'writer', asker = isWriter ? writer : looks, asking = performance.now(), tell = (usd: number, letters = 0, tokens?: AnswerTokens): void => { answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - asking), letters, ...(tokens ? { tokens } : {}) }); };
+      try { const answer = await asker.ask(question, stop); answeredAskers.add(asker); heard[isWriter ? 'writer' : 'looks'] += 1; tell(answer.usd, answer.text.length, answer.tokens); return answer; } catch (error) { tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
     };
     const active = rungs.slice(rungs.indexOf(start)).filter((model) => !skipped.has(model));
     for (let index = 0; index < active.length; index += 1) {
       const model = active[index]!, next = active[index + 1] ?? null, isTop = model === topStep, name = `${own.steps.length + 1}-${model}`, stepFrom = performance.now(), stepPlan = planUsd(), first = answers.length, heard = { writer: 0, looks: 0 }, writer = writerOf(model), at = join(folder, name);
+      modelDeps.set(model, new Set(answeredAskers));
       // A way that is known to be closed is not begun: nothing is opened for it, and what there is stands.
       if (last && (own.lost = writer.lost())) break;
       const before = toldUp(names, last && !all.some((one) => one === last) ? [...all, last] : all);
@@ -235,31 +258,40 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
         const stepAnswers = answers.slice(first);
         const writerMissed = stepAnswers.filter(({ to }) => to === 'writer').length > heard.writer;
         const eyeMissed = stepAnswers.filter(({ to }) => to === 'eye').length > heard.looks;
-        lost = (writerMissed ? writer.lost() : null) ?? (eyeMissed ? eye.lost() : null);
-        against = againstRun(ran);
+        const writerTainted = isTainted(writer), eyeTainted = isTainted(eye);
+        lost = (writerTainted ? writer.lost() : null) ?? (eyeTainted ? eye.lost() : null) ?? (writerMissed ? writer.lost() : null) ?? (eyeMissed ? eye.lost() : null);
+        if (writerTainted) {
+          ran = null;
+          against = null;
+        } else {
+          if (eyeTainted && ran) ran = stripEyeText(ran);
+          against = ran ? againstRun(ran) : null;
+        }
       } catch (error) {
-        lost = signal.aborted ? null : writer.lost();
+        lost = signal.aborted ? null : (writer.lost() ?? (isTainted(eye) ? eye.lost() : null));
         if (signal.aborted) broken = { why: `${endedBy(signal)} before it had ended.`, error };
         else if (!lost && !(error instanceof NoAnswer)) broken = { why: 'Its run broke off.', error };
         else against = { why: ['nothing'], said: ['No answer of it could be used.'] };
       }
+      const writerTaintedNow = isTainted(writer);
       const mine = answers.slice(first), sum = (to: 'writer' | 'eye'): number => cents(mine.reduce((all, one) => all + (one.to === to ? one.usd : 0), 0)), stepTokens = sumTokens(mine.map(({ tokens }) => tokens));
       // A light doubt may be none: a middle step may see to it, the top is not asked for it.
       const goesUp = next !== null && !lost && !broken && against !== null && (next !== topStep || against.why.some((why) => !LIGHT.has(why)));
       own.steps.push({
         model, folder: name, seconds: inSeconds(performance.now() - stepFrom), answers: { ...heard, none: mine.length - heard.writer - heard.looks }, cents: { writer: sum('writer'), looks: sum('eye') }, planCents: cents(planUsd() - stepPlan),
+        ...(model === 'helium' && heliumWay ? { way: heliumWay } : {}),
         ...(stepTokens ? { tokens: stepTokens } : {}),
         crashes: mine.filter(({ about }) => about === 'crash').length, redos: ran?.record.redos.length ?? 0, end: ran?.end.end ?? (broken ? 'broke off' : lost ? 'lost' : 'refused'), files: ran?.end.files.map((one) => relative(folder, one)) ?? [], note: ran?.end.note ?? broken?.why ?? lost ?? '', doubts: ran?.end.doubts ?? [], question: ran?.end.question ?? null, up: goesUp && !signal.aborted ? against : null,
       });
       own.lost = lost;
-      if (heard.writer) top = model;
+      if (heard.writer && !writerTaintedNow) top = model;
       await save();
       // What a smaller one made is not lost with the time, at the person's Stop or with a desk that broke.
       if (broken && !all.length) throw broken.error;
 
       const now: Below<Step> = { model, ran, at, said: against?.said ?? [] };
       last = now;
-      if (ran?.end.files.length) all.push(last = { ...now, ran });
+      if (ran?.end.files.length && !writerTaintedNow) all.push(last = { ...now, ran });
       else if (all.length) more.push(broken ? `${names[model]} was asked after that. ${broken.why}` : ran?.end.question ? `${names[model]} was asked after that, and it asks: ${ran.end.question}` : lost ? '' : `${names[model]} was asked after that and made nothing. ${ran?.end.note ?? ''}`.trim());
       if (!goesUp || !against) break;
       if (signal.aborted) {
@@ -274,18 +306,68 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
     let pairs = 0;
     const choice = await choose(names, all, async (earlier, later) => {
       if (signal.aborted || !top) return { better: 'split', why: `${endedBy(signal)} before anybody could compare them.` };
-      onStep(`${names[top]} looks at the results of ${names[earlier.model]} and ${names[later.model]} beside each other`, { does: 'look' });
       const picker = writerOf(top);
-      try { return await pick({ wish: asked.wish, photos: asked.photos, signal, tools, store, folder: join(folder, `choice-${pairs += 1}`), earlier: contender(earlier), later: contender(later), ask: askOf(picker, picker, heard), ...(asked.texts ? { texts: asked.texts } : {}), ...(asked.env ? { env: asked.env } : {}) }); } catch { return { better: 'split', why: signal.aborted ? `${endedBy(signal)} before they were compared.` : 'Nobody could compare them.' }; }
+      if (own.lost && picker.lost()) return { better: 'split', why: 'Nobody could compare them.' };
+      onStep(`${names[top]} looks at the results of ${names[earlier.model]} and ${names[later.model]} beside each other`, { does: 'look' });
+      try {
+        const picked = await pick({ wish: asked.wish, photos: asked.photos, signal, tools, store, folder: join(folder, `choice-${pairs += 1}`), earlier: contender(earlier), later: contender(later), ask: askOf(picker, picker, heard), ...(asked.texts ? { texts: asked.texts } : {}), ...(asked.env ? { env: asked.env } : {}) });
+        const pickerLost = picker.lost();
+        if (pickerLost) own.lost = isTainted(picker) ? pickerLost : (own.lost ?? pickerLost);
+        return isTainted(picker) ? { better: 'split', why: 'Nobody could compare them.' } : picked;
+      } catch {
+        const pickerLost = picker.lost();
+        if (pickerLost) own.lost = isTainted(picker) ? pickerLost : (own.lost ?? pickerLost);
+        return { better: 'split', why: signal.aborted ? `${endedBy(signal)} before they were compared.` : 'Nobody could compare them.' };
+      }
     });
-    const chosenTokens = sumTokens(answers.slice(answered).map(({ tokens }) => tokens));
-    if (choice) own.chosen = { by: choice.by, why: choice.why, compared: choice.compared, model: pairs ? top : null, looks: heard.writer, seconds: inSeconds(pairs ? performance.now() - choosing : 0), cents: cents(answers.slice(answered).reduce((sum, { usd }) => sum + usd, 0)), planCents: cents(planUsd() - planBefore), ...(chosenTokens ? { tokens: chosenTokens } : {}) };
 
-    const { at: where, ran = null } = choice?.made ?? last ?? { at: folder }, doubts = [...(choice?.told ?? []), ...more, own.lost ?? ''].filter(Boolean);
+    const taintedAskers = new Set<RungAsker>([
+      ...active.map((model) => writerOf(model)).filter(isTainted),
+      ...(isTainted(eye) ? [eye] : []),
+    ]);
+    const eyeTaintedNow = isTainted(eye);
+    const isStepTainted = (model: Step): boolean => {
+      if (taintedAskers.has(writerOf(model))) return true;
+      const deps = modelDeps.get(model);
+      return deps ? [...deps].some((asker) => taintedAskers.has(asker)) : false;
+    };
+    let finalChoice = choice;
+    if (taintedAskers.size > 0) {
+      const taintMessage = [...taintedAskers].map((asker) => asker.lost()).find(Boolean) ?? null;
+      if (taintMessage) own.lost = taintMessage;
+      more.length = 0;
+      for (let i = 0; i < own.steps.length; i += 1) {
+        const step = own.steps[i]!;
+        if (isStepTainted(step.model)) {
+          own.steps[i] = { ...step, end: 'lost', files: [], note: own.lost ?? '', doubts: [], question: null, up: null };
+        } else if (eyeTaintedNow) {
+          const keptMade = all.find(({ model }) => model === step.model);
+          const stripped = keptMade ? stripEyeText(keptMade.ran) : null;
+          own.steps[i] = {
+            ...step,
+            ...(stripped ? { end: stripped.end.end, note: stripped.end.note, doubts: stripped.end.doubts } : { doubts: [] }),
+            up: null,
+          };
+        }
+      }
+      const cleanAll = all
+        .filter(({ model }) => !isStepTainted(model))
+        .map((item) => (eyeTaintedNow ? { ...item, ran: stripEyeText(item.ran) } : item));
+      const keptClean = cleanAll.at(-1) ?? null;
+      finalChoice = keptClean
+        ? { made: keptClean, by: 'only', why: 'No other step made anything.', compared: [], told: [] }
+        : null;
+    }
+
+    const chosenTokens = sumTokens(answers.slice(answered).map(({ tokens }) => tokens));
+    if (finalChoice) own.chosen = { by: finalChoice.by, why: finalChoice.why, compared: finalChoice.compared, model: pairs && taintedAskers.size === 0 ? top : null, looks: heard.writer, seconds: inSeconds(pairs ? performance.now() - choosing : 0), cents: cents(answers.slice(answered).reduce((sum, { usd }) => sum + usd, 0)), planCents: cents(planUsd() - planBefore), ...(chosenTokens ? { tokens: chosenTokens } : {}) };
+
+    const fallbackLast = last && !isStepTainted(last.model) ? (eyeTaintedNow && last.ran ? { ...last, ran: stripEyeText(last.ran) } : last) : null;
+    const { at: where, ran = null } = finalChoice?.made ?? fallbackLast ?? { at: folder }, doubts = [...(finalChoice?.told ?? []), ...more, own.lost ?? ''].filter(Boolean);
     const made = ran?.end ?? { end: 'refused', files: [], note: '', doubts: [], question: null } satisfies OneGoEnd;
     const end: OneGoEnd = made.end === 'refused' ? { ...made, note: [made.note, ...doubts].filter(Boolean).join(' ') || 'No answer could be used.' } : { ...made, end: doubts.length ? 'in doubt' : made.end, doubts: [...made.doubts, ...doubts] };
     own.end = end.end;
-    own.from = choice?.made.model ?? null;
+    own.from = finalChoice?.made.model ?? null;
     return { end, folder: where, ladder: own, record: { program: ran?.record.program ?? [], ran: ran?.record.ran ?? [], redos: ran?.record.redos ?? [], findings: ran?.record.findings ?? [], unread: ran?.record.unread ?? [], answers }, ownDoubts: ran?.made?.ownDoubts ?? [] };
   } finally { given.close(); if (record) await save(); }
 }
