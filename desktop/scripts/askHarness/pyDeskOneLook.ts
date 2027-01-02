@@ -88,12 +88,12 @@ export async function runOneLook({ check = false, keep, plain = false }: { reado
         await runJson(`${BEGIN}\nprint('{}')`);
         const look = await runJson(lookCell(true));
         const cards = await runJson(cardsCell(true));
-        return { look: { 'by words': byWords !== null, ...look } as OneLookResult['look'], cards: { 'by words': byWords !== null, ...cards } as OneLookResult['cards'] };
+        return { look: { 'by words': byWords !== null, ...look } as unknown as OneLookResult['look'], cards: { 'by words': byWords !== null, ...cards } as unknown as OneLookResult['cards'] };
       } finally { await desk.close(); }
     }
-    const look = await facts('look', `${BEGIN}\nprint('{}')`, lookCell(false)) as OneLookResult['look'];
+    const look = await facts('look', `${BEGIN}\nprint('{}')`, lookCell(false)) as unknown as OneLookResult['look'];
     const anew = await facts('look anew', `${BEGIN}\nprint(json.dumps({'seconds': timed(look)[1]}))`);
-    const cards = await facts('cards', `${BEGIN}\nprint('{}')`, cardsCell(false)) as OneLookResult['cards'];
+    const cards = await facts('cards', `${BEGIN}\nprint('{}')`, cardsCell(false)) as unknown as OneLookResult['cards'];
     return { look, 'in another request': anew, cards };
   } finally { if (!keep) rmSync(at, { recursive: true, force: true }); }
 }

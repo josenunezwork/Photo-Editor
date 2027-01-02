@@ -68,7 +68,8 @@ function builtChild(): Promise<string> {
 /** `made` hears by which finder each photo was cut out. `onChip`: shared GPU cut-out model in the parent, avoiding CPU WASM per worker. */
 export function knowAside(masks: string, sam: SamFinder | null = null, made: (name: string, by: string) => void = () => undefined, onChip?: OnChip): KnowAside {
   const atOnce = sideBySide(availableParallelism(), totalmem()), free: ChildProcess[] = [], all = new Set<ChildProcess>(), workers = onChip ? Math.max(atOnce.cuts, Math.min(8, availableParallelism())) : atOnce.cuts, inTurn = places(workers);
-  let chipActive = 0, chipIdle: (() => void)[] = [];
+  let chipActive = 0;
+  const chipIdle: (() => void)[] = [];
   const waitChipIdle = (): Promise<void> => (chipActive === 0 ? Promise.resolve() : new Promise((done) => { chipIdle.push(done); }));
   const nodePath = [join(ROOT, 'node_modules'), process.env.NODE_PATH].filter(Boolean).join(':');
   const start = async (): Promise<ChildProcess> => {
