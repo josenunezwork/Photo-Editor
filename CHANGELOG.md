@@ -51,6 +51,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Another font in the same size no longer moves a text up or down: its first line stays on its baseline, so that a title and the price beside it still share a line. Before, its top stayed, and some fonts moved a title of 60 pixels by 6 to 12.
 
 ### Wishes in Python from the command line (`npm run ask -- python`)
+- A photo can be taken apart into its named layers in one step (`cg.parts`): each thing is found by the app's own finder, each layer keeps a soft edge cleaned of its neighbors, small hidden spots are filled behind front parts while large ones stay clear and say so, and with all layers on the layers match the photo.
 - A result of 50 megapixels that is new all over is checked and looked at like any other. Before, such a run could stop because checking it took too much memory. Programs for large photos need less memory, too.
 - What you should look at yourself is told on a line of its own, and no longer only in a later sentence of the note.
 - On a Mac, the app's part takes about 3.7 GB of memory at its peak, where it took about 5, when a program makes a layered file of 43 megapixels
