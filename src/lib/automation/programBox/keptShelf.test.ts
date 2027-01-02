@@ -6,7 +6,8 @@ import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { openPng } from '@/lib/image/pngPixels';
 
 import { heldIn, KEPT_LIST, lineFile, outName } from './keptNames';
-import { isStandInAnswer, KeptShelf, KeptShelfInFolder, withoutKeptNames, type KeptFolder } from './keptShelf';
+import { KeptShelf, KeptShelfInFolder, withoutKeptNames, type KeptFolder } from './keptShelf';
+import { isStandInAnswer } from './standIn';
 import type { KitFolder } from './kit/folder';
 import { keepFor } from './kit/keep';
 import type { ProgramBoxResult } from './programBox';

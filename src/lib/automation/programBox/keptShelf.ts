@@ -31,8 +31,6 @@ function saidIn(bytes: Uint8Array): KeptSaid | null {
   return isRecord(said) && (said.is === 'gone' || said.is === 'value' || (said.is === 'picture' && isPlace(said.facts))) ? said as KeptSaid : null;
 }
 
-/** An answer of a photo tool that is neither made nor refused: it stands in for what is not there yet (askRoad/passes.ts), and what a program keeps from then on may hold it. */
-export const isStandInAnswer = ({ header }: { readonly header: Readonly<Record<string, unknown>> }): boolean => typeof header.refused !== 'string' && typeof header.step !== 'string';
 /** What a person gets of what a program made: nothing that it kept, and nothing else that is called like it. */
 export const withoutKeptNames = <T extends { readonly name: string }>(results: readonly T[]): T[] => results.filter(({ name }) => !isKeptName(name));
 /** Before each program: a kept name may hold another picture by now, so whoever remembers pictures by the names of their files (askRoad/passes.ts) forgets these. */

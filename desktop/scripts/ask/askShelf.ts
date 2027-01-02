@@ -6,7 +6,8 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { basename, join } from 'node:path';
 
 import { LinesLeft } from '@/lib/automation/askDesk/linesLeft';
-import { isStandInAnswer, KeptShelfInFolder, type KeptFolder } from '@/lib/automation/programBox/keptShelf';
+import { KeptShelfInFolder, type KeptFolder } from '@/lib/automation/programBox/keptShelf';
+import { isStandInAnswer } from '@/lib/automation/programBox/standIn';
 import type { Front, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
