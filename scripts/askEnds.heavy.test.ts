@@ -4,10 +4,11 @@
 
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import jpeg from 'jpeg-js';
 import { expect, it, vi } from 'vitest';
 
 import { canTestBox } from '../desktop/scripts/askHarness/boxPort';
@@ -27,6 +28,7 @@ esac
 /** Python answers nobody while this is matched, not even the end of its input. */
 const BUSY = "import re\nopen('busy', 'w').close()\nre.match('(a+)+$', 'a' * 60 + 'b')\n";
 const WISH = ['--say', 'brighter', '--with', 'plan', '--yes', '--most', '1'];
+const TINY_JPG = jpeg.encode({ width: 160, height: 120, data: Buffer.alloc(160 * 120 * 4, 180) }, 85).data;
 
 const isThere = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
 /** Every process that was started below this one, by its words. */
@@ -43,7 +45,7 @@ it.runIf(canTestBox())('leaves nothing running, however it is ended, and hands o
   const busy = async (name: string, words: readonly string[], through: readonly string[] = [], env: NodeJS.ProcessEnv = {}): Promise<ChildProcess> => {
     const own = join(here, name), [file, ...args] = [...through, process.execPath, ASK[0]!, ...words, '--in', 'mug.jpg', '--out', 'out'];
     mkdirSync(join(own, 'bin'), { recursive: true });
-    copyFileSync('src/ui/hub/samples/sample-product-mug.jpg', join(own, 'mug.jpg'));
+    writeFileSync(join(own, 'mug.jpg'), TINY_JPG);
     writeFileSync(join(own, 'bin/claude'), CLAUDE, { mode: 0o755 });
     writeFileSync(join(own, 'busy.py'), BUSY);
     const command = spawn(file!, args, { stdio: 'ignore', env: { ...process.env, INIT_CWD: own, TMPDIR: own, PATH: `${join(own, 'bin')}:${process.env.PATH!}`, ...env } });
