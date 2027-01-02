@@ -112,6 +112,14 @@ def _at_box(at, across, down):
     return x0, y0, x1, y1
 
 
+def _plain_sized(part, width, height):
+    """Plain OpenCV resize for opaque slices that cannot use the app's detail enlarger (a side under 2 pixels)."""
+    way = cv2.INTER_AREA if width <= part.shape[1] and height <= part.shape[0] else cv2.INTER_CUBIC
+    out = cv2.resize(part, (width, height), interpolation=way)
+    out[..., 3] = 255
+    return out
+
+
 def _shown(img, fx0, fy0, scale, px0, py0, px1, py1, across, down):
     """The visible part of `img` at `scale`, of exact shape `(py1 - py0, px1 - px0, 4)`."""
     high, wide = img.shape[:2]
@@ -135,20 +143,31 @@ def _shown(img, fx0, fy0, scale, px0, py0, px1, py1, across, down):
             sy0 = max(0, sy0 - 1)
         if fy1 > down:
             sy1 = min(high, sy1 + 1)
+    if sx1 - sx0 == 1 and wide >= 2:
+        if sx0 > 0:
+            sx0 -= 1
+        else:
+            sx1 += 1
+    if sy1 - sy0 == 1 and high >= 2:
+        if sy0 > 0:
+            sy0 -= 1
+        else:
+            sy1 += 1
     part = img[sy0:sy1, sx0:sx1]
     ch, cw = part.shape[:2]
     fit_x, fit_y = fx0 >= 0 and fx1 <= across, fy0 >= 0 and fy1 <= down
     rw = vis_w if fit_x else max(vis_w, round(cw * scale))
     rh = vis_h if fit_y else max(vis_h, round(ch * scale))
+    resize = sized if min(cw, ch) >= 2 else _plain_sized
     if min(rw / cw, rh / ch) <= PLAIN_ENLARGED or (rw <= ENLARGE_CAP and rh <= ENLARGE_CAP):
-        big = sized(part, rw, rh)
+        big = resize(part, rw, rh)
         ox = 0 if fit_x else max(0, min(rw - vis_w, px0 - round(fx0 + sx0 * scale)))
         oy = 0 if fit_y else max(0, min(rh - vis_h, py0 - round(fy0 + sy0 * scale)))
         return big[oy:oy + vis_h, ox:ox + vis_w]
     if cw < ENLARGE_CAP and ch < ENLARGE_CAP:
         by = ENLARGE_CAP / max(rw, rh)
         ew, eh = min(ENLARGE_CAP, max(cw, round(rw * by))), min(ENLARGE_CAP, max(ch, round(rh * by)))
-        mid = sized(part, ew, eh)
+        mid = resize(part, ew, eh)
     else:
         mid, ew, eh = part, cw, ch
     mx0 = 0 if fit_x else max(0, min(ew - 1, round((ux0 - sx0) * ew / cw)))
@@ -220,12 +239,11 @@ def extend(img, size=None, thing=None, at=None, left=0, top=0, right=0, bottom=0
     out, uneven = _grown(np.ascontiguousarray(shown), sides)
     strips = {'left': (0, 0, sides[0], down), 'top': (0, 0, across, sides[1]), 'right': (across - sides[2], 0, across, down), 'bottom': (0, down - sides[3], across, down)}
     doubts = [selfcheck.Doubt('way', SHOWS.format(side if side in ('top', 'bottom') else f'{side} side', *(min(limit - 1, max(0, round((one + p0 - f0) / scale))) for one, p0, f0, limit in zip(near, (px0, py0), (fx0, fy0), (wide, high)))), strips[side], {}) for side, near in uneven]
-    if doubts:
+    for doubt in doubts:
         before = out.copy()
-        hole = np.ones(out.shape[:2], bool)
-        hole[py0:py1, px0:px1] = False
-        before[hole, :3] ^= 128
-        selfcheck.tell('extend', doubts, before, out)
+        x0, y0, x1, y1 = doubt.box
+        before[y0:y1, x0:x1, :3] ^= 128
+        selfcheck.tell('extend', [doubt], before, out)
     out = made(out, not doubts, selfcheck.said(doubts), 'extend')
     out.box = (ox0, oy0, ox1, oy1)
     return out

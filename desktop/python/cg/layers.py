@@ -25,11 +25,11 @@ class Words(np.ndarray):
     """Why it goes into a file as a picture although nobody painted on it."""
 
     @property
-    def base(self):
+    def baseline(self):
         """How far below its upper edge the letters of its first line stand; None where that is not known any more."""
         if self.said:
             return round(self.said['size'] * 1.25 - self.said['top'])
-        return next((y + own.base for _, own, (_, y) in self.parts if isinstance(own, Words)), None)
+        return next((y + own.baseline for _, own, (_, y) in self.parts if isinstance(own, Words) and own.baseline is not None), None)
 
     def __array_finalize__(self, of):
         self.is_round = getattr(of, 'is_round', False) and of.shape == self.shape
@@ -42,7 +42,7 @@ def _print(img):
 @told
 def text(words, size, color='#000000', font='Helvetica', bold=False):
     """cg.text(words, size, color="#000000", font="Helvetica", bold=False) -> the words as a picture as large as their ink. size: the height of the letters in pixels; "\\n" breaks a line.
-    .base: how far below its upper edge the (first) line of letters stands, so at=(x, y - words.base) sets any words on the line y.
+    .baseline: how far below its upper edge the (first) line of letters stands, so at=(x, y - words.baseline) sets any words on the line y.
     In a layered file only what cg.text, cg.paragraph and cg.plate gave stays text.
 
     size is 4 to 4000. font is a family name of this Mac, such as "Avenir Next".

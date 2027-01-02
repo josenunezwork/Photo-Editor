@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 
 import cg
+import stages
 from cg import layers, layout, lettering, link, selfcheck, shadows
 
 
@@ -169,6 +170,20 @@ class Extending(unittest.TestCase):
         self.assertFalse(bad_right.ok)
         self.assertIn('right side', bad_right.why)
 
+        # Narrow uneven top strip next to a wide plain left strip tracks only the uneven top strip.
+        mixed, _ = studio(360, 440)
+        mixed[:40, 120:320, :3] = np.where((np.arange(200) // 10 % 2 == 0)[None, :, None], 30, 235)
+        mixed_desk = types.SimpleNamespace(steps=[], cell=3)
+        with mock.patch.object(link, 'desk', mixed_desk):
+            mixed_out, _ = quiet(lambda: cg.extend(mixed, top=10, left=400))
+            fixed_top = mixed_out.copy()
+            fixed_top[:10, :, :3] = 255
+            kept_top_covered_left = mixed_out.copy()
+            kept_top_covered_left[10:, :400, :3] = 255
+            self.assertEqual(len(mixed_desk.steps), 1)
+            self.assertEqual(selfcheck.end([fixed_top], cg.open)[0]['went'], 'unknown')
+            self.assertEqual(selfcheck.end([kept_top_covered_left], cg.open)[0]['went'], 'on')
+
     def test_boundary_sizes_keep_box_inside_page_and_cap_enlarged_requests(self):
         # Tiny/edge sizes where independent rounding previously produced an empty shown slice.
         plain = np.full((300, 300, 4), (200, 200, 200, 255), np.uint8)
@@ -189,13 +204,15 @@ class Extending(unittest.TestCase):
         self.assertEqual(fitted.shape, (100, 101, 4))
         self.assertEqual(fitted.box, (0, 0, 101, 100))
 
-        # Near-limit enlargement keeps every enlarged tool call within the 12,000 px cap.
+        # Near-limit enlargement keeps every enlarged tool call within the 12,000 px cap and >= 2x2 source.
         small = np.full((100, 100, 4), (200, 200, 200, 255), np.uint8)
         asked_sizes = []
 
         def capped_asked(tool, args, pics):
             self.assertEqual(tool, 'enlarged')
             w, h = args['size']
+            self.assertGreaterEqual(pics[0].shape[1], 2)
+            self.assertGreaterEqual(pics[0].shape[0], 2)
             self.assertLessEqual(max(w, h), 12_000)
             self.assertGreaterEqual(w, pics[0].shape[1])
             self.assertGreaterEqual(h, pics[0].shape[0])
@@ -204,9 +221,17 @@ class Extending(unittest.TestCase):
 
         with mock.patch.object(layout, 'asked', capped_asked):
             wide_out = cg.extend(small, size=(11_900, 480), thing=(40, 49, 60, 50), at=(1190, 0, 10_710, 480))
+            tight_out = cg.extend(small, size=(11_900, 480), thing=(40, 49, 60, 50), at=(1190, 0, 10_790, 480))
+            huge_out = cg.extend(small, size=(20_000, 500), thing=(45, 49, 55, 50), at=(0, 0, 20_000, 500))
+            one_row = cg.extend(np.full((1, 100, 4), (200, 200, 200, 255), np.uint8), size=(200, 200))
+            one_col = cg.extend(np.full((100, 1, 4), (200, 200, 200, 255), np.uint8), size=(200, 200))
         self.assertEqual(wide_out.shape, (480, 11_900, 4))
-        self.assertEqual(len(asked_sizes), 1)
-        self.assertLessEqual(max(asked_sizes[0]), 12_000)
+        self.assertEqual(tight_out.shape, (480, 11_900, 4))
+        self.assertEqual(huge_out.shape, (500, 20_000, 4))
+        self.assertEqual(one_row.shape, (200, 200, 4))
+        self.assertEqual(one_col.shape, (200, 200, 4))
+        self.assertEqual(len(asked_sizes), 3)
+        self.assertTrue(all(max(w, h) <= 12_000 for w, h in asked_sizes))
         self.assertGreaterEqual(wide_out.box[0], 1190)
         self.assertLessEqual(wide_out.box[2], 10_710)
 
@@ -242,7 +267,7 @@ class Extending(unittest.TestCase):
             cg.extend(img, bottom=30_000)
 
 
-class WordsBase(unittest.TestCase):
+class WordsBaseline(unittest.TestCase):
     @staticmethod
     def _glyph(word, size):
         """Synthetic ink bitmap matching worker.ts: baseline sits at y = size * 1.25 before cropping."""
@@ -258,7 +283,7 @@ class WordsBase(unittest.TestCase):
             img[asc:, :wide // 2, 3] = 255
         return img, top
 
-    def test_base_aligns_caps_descenders_sizes_and_plates_and_clears_when_copied_or_arc(self):
+    def test_baseline_aligns_caps_descenders_sizes_and_plates_and_preserves_ndarray_base_for_stages(self):
         def fake_text(tool, args, _pics):
             self.assertEqual(tool, 'text')
             img, top = self._glyph(args['text'], args['size'])
@@ -275,20 +300,35 @@ class WordsBase(unittest.TestCase):
             small = cg.text('abc', 24)
             plated = cg.plate('gyp', 60, '#223344')
 
-        # Baseline y=200: placing each at y = 200 - w.base puts the foot of x-height/caps at 200.
-        self.assertEqual(caps.base, round(60 * 0.72))
-        self.assertEqual(desc.base, round(60 * 0.52))
-        self.assertLess(desc.base, desc.shape[0])
-        self.assertEqual(small.base, round(24 * 0.52))
-        # Plate's .base includes its top padding offset so letters inside align on the same baseline.
+        # Baseline y=200: placing each at y = 200 - w.baseline puts the foot of x-height/caps at 200.
+        self.assertEqual(caps.baseline, round(60 * 0.72))
+        self.assertEqual(desc.baseline, round(60 * 0.52))
+        self.assertLess(desc.baseline, desc.shape[0])
+        self.assertEqual(small.baseline, round(24 * 0.52))
+        # Plate's .baseline includes its top padding offset so letters inside align on the same baseline.
         inner_y = next(y for _, own, (_, y) in plated.parts if isinstance(own, layers.Words))
-        self.assertEqual(plated.base, inner_y + desc.base)
+        self.assertEqual(plated.baseline, inner_y + desc.baseline)
 
-        # Copying or slicing drops .base to None.
-        self.assertIsNone(caps.copy().base)
-        self.assertIsNone(caps[1:].base)
+        # Copying or slicing drops .baseline to None without shadowing np.ndarray.base.
+        self.assertIsNone(caps.copy().baseline)
+        self.assertIsNone(caps[1:].baseline)
         arc = np.zeros((40, 40, 4), np.uint8).view(layers.Words)
-        self.assertIsNone(arc.base)
+        self.assertIsNone(arc.baseline)
+        self.assertIs(caps[..., 3].base, caps)
+        self.assertIs(caps[1:].base, caps)
+
+        # Staged-program checkpointing keeps strided and contiguous views of Words and plates aliased.
+        room = types.SimpleNamespace(title=caps, alpha=caps[..., 3], sub=caps[1:], plated=plated, rgb=plated[..., :3])
+        marks = stages.Marks(room)
+        marks.take(1)
+        self.assertIsNotNone(marks.at[1])
+        room.title[:] = 0
+        self.assertTrue(marks.go_back(1))
+        self.assertTrue(np.shares_memory(room.title, room.alpha))
+        self.assertTrue(np.shares_memory(room.title, room.sub))
+        self.assertTrue(np.shares_memory(room.plated, room.rgb))
+        self.assertEqual(room.title.baseline, round(60 * 0.72))
+        self.assertEqual(room.plated.baseline, inner_y + desc.baseline)
 
 
 if __name__ == '__main__':
