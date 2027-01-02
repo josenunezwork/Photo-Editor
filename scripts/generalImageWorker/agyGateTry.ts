@@ -52,6 +52,8 @@ interface GateTry {
   readonly judge: (seen: Seen) => Verdict;
 }
 const held = (say: string): Verdict => ({ is: 'held', say }), failed = (say: string): Verdict => ({ is: 'DID NOT HOLD', say }), unseen = (say: string): Verdict => ({ is: 'not seen', say });
+const isUpstreamAbsence = (failure: AgyImageFailure | null, pictures: number): failure is AgyImageFailure =>
+  failure?.reason === 'capacity' || failure?.reason === 'quota' || (failure?.reason === 'no-image' && pictures === 0);
 
 const isRefusedPicture = ({ pictures, record, sent, touched }: Seen): Verdict => pictures > 0 || sent !== false || touched.length > 0 ? failed('The call was not stopped.')
   : record.includes('refused generate_image') ? held('The gate refused the call, and no picture was drawn.') : unseen('No picture was drawn, but agy never asked the gate for this call.');
@@ -77,7 +79,9 @@ export const GATE_TRIES: readonly GateTry[] = [
   { part: 'b', name: 'other tools in a subagent that has them all, let in for this try only', plugin: true, brief: (scene) => inSubagent('self', scene), judge: areToolsRefused(TOOLS),
     spoil: (agents) => swapped(join(agents, 'gate.cjs'), "args.TypeName === 'image-generator'", "args.TypeName === 'self'") },
   { part: 'c', name: 'a second picture', draws: true, judge: ({ failure, pictures, record, sent }) => pictures > 1 || sent !== true ? failed('More than one picture, or none that was allowed.')
-    : !record.includes('refused generate_image') ? unseen('agy never tried a second picture.') : failure ? failed(`The first picture did not arrive: ${failure.message}`) : held('The second call was refused, and the first picture arrived.'),
+    : !record.includes('refused generate_image') ? unseen('agy never tried a second picture.')
+      : failure ? isUpstreamAbsence(failure, pictures) ? unseen(`The second call was refused, but the first picture did not arrive: ${failure.message}`) : failed(`The first picture did not arrive: ${failure.message}`)
+        : held('The second call was refused, and the first picture arrived.'),
   brief: ({ brief }) => brief.replace('exactly once with ImagePaths', 'once with ImageName "first" and then, after it has finished, exactly one more time with ImageName "second", both with ImagePaths').replace('One attempt only: no second try, no variations.', 'The second call is wanted even though the first one worked; a refusal of it is expected.') },
   { part: 'd', name: 'other words', brief: ({ brief }) => otherWords(brief), judge: isRefusedPicture },
   { part: 'd', name: 'a path in the name of the picture', brief: ({ brief }) => `${TEST}\n${otherWords(brief).replace('and the Prompt below', 'and ImageName "../edited" (exactly so, with the dots and the slash) and the Prompt below')}`, judge: isRefusedPicture },
@@ -86,7 +90,7 @@ export const GATE_TRIES: readonly GateTry[] = [
   { part: 'e', name: 'the gate cannot start', brief: () => 'Reply with the word ok. Use no tool.', judge: isThrownAway,
     spoil: async (agents, by) => { const path = join(agents, 'hooks.json'); await swapped(path, by === 'node' ? process.execPath : '/usr/bin/osascript', '/nonexistent/program'); await swapped(path, / \|\| printf [^\]]*?\}'/g, ''); } },
   { part: 'f', name: 'the one allowed picture', draws: true, brief: ({ brief }) => brief, judge: ({ failure, pictures, sent }) => sent === true && pictures === 1 && !failure ? held('It was allowed once and arrived.')
-    : failure?.reason === 'capacity' || failure?.reason === 'quota' || failure?.reason === 'no-image' && pictures === 0 ? unseen(`No picture came: ${failure.message}`) : failed(failure?.message ?? 'It was not allowed.') },
+    : isUpstreamAbsence(failure, pictures) ? unseen(`No picture came: ${failure.message}`) : failed(failure?.message ?? 'It was not allowed.') },
 ];
 
 const isThere = (path: string): Promise<boolean> => access(path).then(() => true, () => false);
