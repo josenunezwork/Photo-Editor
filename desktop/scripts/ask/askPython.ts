@@ -128,6 +128,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { cutte
       ? await hands.pictureRoad({
         folder: join(out, HIDDEN, 'pictures'),
         capUsd: mostUsd,
+        maxPictures: isComplete ? maxCompletePics : AGREED.pictures,
         purse,
         state: pictureState,
         remainingUsd: () => Math.max(0, Math.min(purse.leftUsd, mostUsd - asker.usd() - pictureState.spentUsd - pictureState.heldUsd)),

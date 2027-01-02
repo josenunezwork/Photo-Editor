@@ -40,9 +40,9 @@ PERSON_OVERLAP_LARGE_SHARE = 0.05
 AI_LAYER_SUFFIX = ' (part made by AI)'
 AI_LAYER_NOTE = 'Part of this layer was completed by AI behind the real pixels.'
 
-# Whole-word person and body-part terms (avoids false hits like "backpack", "handbag", "footwear", "armchair").
+# Letter-bounded person and body-part terms (catches underscore/digit names while avoiding "backpack", "handbag", "footwear", "armchair").
 _PERSON_WORDS_RE = re.compile(
-    r"\b(?:person|people|human|humans|man|men|woman|women|girl|girls|boy|boys|"
+    r"(?<![A-Za-z])(?:person|people|human|humans|man|men|woman|women|girl|girls|boy|boys|"
     r"child|children|kid|kids|baby|babies|infant|toddler|lady|ladies|gentleman|"
     r"model|models|portrait|selfie|bride|groom|worker|rider|player|dancer|singer|crowd|couple|family|"
     r"shopper|shoppers|customer|customers|runner|runners|"
@@ -50,7 +50,7 @@ _PERSON_WORDS_RE = re.compile(
     r"arm|arms|forearm|forearms|elbow|elbows|shoulder|shoulders|neck|throat|chest|torso|waist|hip|hips|body|bodies|"
     r"leg|legs|thigh|thighs|knee|knees|calf|shin|shins|ankle|ankles|foot|feet|toe|toes|skin|"
     r"eye|eyes|ear|ears|nose|mouth|lip|lips|cheek|cheeks|chin|jaw|jaws|forehead|eyebrow|eyebrows|beard|mustache)"
-    r"(?:['’]s)?\b",
+    r"(?:['’]s)?(?![A-Za-z])",
     re.IGNORECASE,
 )
 
@@ -457,13 +457,12 @@ def _clean_fill_seam_ringing(fill_rgb, orig_rgb, vis_clean, fill_bin, orig_any):
     t = np.where(ab_len2 > 1.0, np.clip(np.sum((cur - a) * ab, axis=-1, keepdims=True) / np.maximum(ab_len2, 1.0), 0.0, 1.0), 0.0)
     proj = a + t * ab
     off = np.linalg.norm(cur - proj, axis=-1)
-    # Clean pixels that stick out from both sides (e.g. echoed red scarf or dark hairline).
+    # Clean pixels that stick out orthogonally from [a, b] (e.g. echoed red scarf) while preserving natural brightness transitions.
     dirty = off > 14.0
     if dirty.any():
         out = fill_rgb.copy()
         w_blend = np.clip((off[dirty] - 14.0) / 16.0, 0.0, 1.0)[:, None]
-        target = 0.65 * a[dirty] + 0.35 * b[dirty]
-        out[ys[dirty], xs[dirty]] = cur[dirty] * (1.0 - w_blend) + target * w_blend
+        out[ys[dirty], xs[dirty]] = cur[dirty] * (1.0 - w_blend) + proj[dirty] * w_blend
         return out
     return fill_rgb
 
@@ -517,7 +516,7 @@ def _match_grain_and_sharpness(fill_rgb, orig_rgb, vis_clean, fill_alpha, orig_v
     fill_s1_init = float(1.4826 * np.median(np.abs((y_fill - b1_f)[calm_f])))
     real_ratio = real_s06 / max(real_s1, 0.2)
     fill_ratio = fill_s06 / max(fill_s1_init, 0.2)
-    if real_ratio > fill_ratio * 1.08 and real_s06 > 0.2:
+    if real_ratio > fill_ratio * 1.08 and real_s06 > 0.2 and fill_s06 < real_s06 * 0.95 and fill_s1_init < real_s1 * 1.05:
         gain06 = min(1.4, (real_ratio / max(fill_ratio, 0.15) - 1.0) * 1.6)
         hp06_rgb = out - cv2.GaussianBlur(out, (0, 0), 0.75)
         out = np.clip(out + np.clip(gain06 * hp06_rgb, -14.0, 14.0) * edge_w[..., None], 0.0, 255.0)
@@ -603,12 +602,14 @@ def _match_grain_and_sharpness(fill_rgb, orig_rgb, vis_clean, fill_alpha, orig_v
     return out
 
 
-def _clean_soft_border_rim(orig_rgba, orig_vis, fill_rgb, fill_alpha):
+def _clean_soft_border_rim(orig_rgba, orig_vis, fill_rgb, fill_alpha, allowed_rim=None):
     """Clean occluder-contaminated soft rim pixels (0 < alpha < 255) on the old occluded border.
-    Solid real pixels (alpha == 255) are NEVER modified."""
+    Solid real pixels (alpha == 255) and clean non-occluded outer edges are NEVER modified."""
     alpha_u8 = orig_rgba[..., 3]
     near_fill = cv2.dilate((fill_alpha > 0.5).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
     border_soft = (alpha_u8 > 0) & (alpha_u8 < 255) & near_fill
+    if allowed_rim is not None:
+        border_soft &= allowed_rim
     if not border_soft.any():
         return orig_rgba[..., :3].astype(np.float32), alpha_u8.astype(np.float32) / 255.0
 
@@ -739,14 +740,30 @@ def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, 
     non_bg_vis = vis_erode & (orig_dist_bg > 22.0)
     sil_recall = float((bg_l2[non_bg_vis] > 14.0).mean()) if int(non_bg_vis.sum()) > 100 else 1.0
 
-    # Extract connected foreground strictly inside the occluded/marked completion area.
-    allowed_fill = (occ_crop | mark_crop) & ~orig_vis
-    allowed_soft = (cv2.dilate(allowed_fill.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31))) > 0) & ~orig_vis
+    # Extract connected foreground strictly inside the occluded/marked completion area and any narrow occluded-seam gap.
+    orig_soft = orig_any & ~orig_vis
+    occ_or_mark = occ_crop | mark_crop
+    allowed_fill = occ_or_mark & ~orig_vis
     fg_thresh = float(np.clip(5.0 * bg_std + 10.0, 14.0, 26.0))
     fg_raw = (bg_l2 > fg_thresh) | (bg_max > fg_thresh * 0.75)
 
+    # Undisputed open background outside both original cutout and generated foreground: clean outer rims near it stay untouched.
+    open_bg = (~orig_any) & (~fg_raw)
+    near_open_bg = cv2.dilate(open_bg.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))) > 0
+
+    # Bridge only through ~orig_vis (never jumping across solid pixels) between generated foreground inside occ|mark and orig_vis.
+    fg_in_occ = fg_raw & allowed_fill
+    near_fg_occ = cv2.dilate(fg_in_occ.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31))) > 0
+    near_vis = cv2.dilate(orig_vis.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31))) > 0
+    bridge_cand = (near_fg_occ & near_vis & ~orig_vis & ~near_open_bg) | fg_in_occ
+    _, b_cc = cv2.connectedComponents(bridge_cand.astype(np.uint8), connectivity=8)
+    fg_labels = [int(v) for v in np.unique(b_cc[fg_in_occ]) if v > 0]
+    seam_bridge = np.isin(b_cc, fg_labels) & ~allowed_fill & ~orig_vis if fg_labels else np.zeros_like(allowed_fill)
+    allowed_soft = (allowed_fill | seam_bridge) & ~orig_vis
+
     cand_fg = fg_raw & allowed_soft
     cand_fg = cv2.morphologyEx(cand_fg.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))) > 0
+    cand_fg &= allowed_soft
     combined = (cand_fg | orig_vis).astype(np.uint8)
     # Seal tiny 1-4px seam notches right between real pixels and completed foreground.
     combined_closed = cv2.morphologyEx(combined, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
@@ -762,8 +779,11 @@ def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, 
         fill_alpha[outer_band] = np.clip((bg_l2[outer_band] - fg_thresh * 0.45) / max(6.0, fg_thresh * 0.85), 0.0, 1.0)
     seam_zone = cv2.dilate(orig_any.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
     fill_alpha = np.where(seam_zone, np.where(connected_fg, 1.0, fill_alpha), cv2.GaussianBlur(fill_alpha, (3, 3), 0.7))
+    # Seal only occluded-seam soft pixels inside the completed interior; keep clean outer anti-aliased cutout edges intact.
     near_fill = cv2.dilate((fill_alpha > 0.5).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
-    fill_alpha[(orig_rgba[..., 3] > 0) & (orig_rgba[..., 3] < 255) & near_fill] = 1.0
+    allowed_rim = (~near_open_bg) & allowed_soft
+    fill_alpha[orig_soft & near_fill & allowed_rim] = 1.0
+    fill_alpha[orig_soft & near_open_bg] = 0.0
 
     filled_px = int((fill_alpha > 0.5).sum())
 
@@ -829,7 +849,7 @@ def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, 
     fill_rgb = _clean_fill_seam_ringing(fill_rgb, orig_rgba[..., :3], vis_clean, fill_bin, orig_any)
     # Mend Fault #2 (match grain & sharpness on the made side only).
     fill_rgb = _match_grain_and_sharpness(fill_rgb, orig_rgba[..., :3], vis_clean, fill_alpha, orig_vis)
-    real_rgb_work, a_real = _clean_soft_border_rim(orig_rgba, orig_vis, fill_rgb, fill_alpha)
+    real_rgb_work, a_real = _clean_soft_border_rim(orig_rgba, orig_vis, fill_rgb, fill_alpha, allowed_rim=allowed_rim)
 
     # Composite strictly BEHIND real pixels, keeping every solid real pixel bit-for-bit identical.
     a_fill = np.clip(fill_alpha, 0.0, 1.0)
@@ -948,7 +968,7 @@ def complete_ground_from_reply(rest_part, gen_ground_rgb, photo_alpha=None):
 
     fill_rgb = _clean_fill_seam_ringing(fill_rgb, orig_rgba[..., :3], vis_clean, fill_mask, orig_any)
     fill_rgb = _match_grain_and_sharpness(fill_rgb, orig_rgba[..., :3], vis_clean, fill_alpha, orig_vis)
-    real_rgb_work, a_real = _clean_soft_border_rim(orig_rgba, orig_vis, fill_rgb, fill_alpha)
+    real_rgb_work, a_real = _clean_soft_border_rim(orig_rgba, orig_vis, fill_rgb, fill_alpha, allowed_rim=fill_mask)
 
     a_fill = np.where(fill_mask, np.clip((target_alpha - a_real) / np.maximum(1e-6, 1.0 - a_real), 0.0, 1.0), 0.0).astype(np.float32)
     a_out = a_real + (1.0 - a_real) * a_fill
@@ -993,15 +1013,17 @@ def _strip_hidden_why(why):
     return ' '.join(cleaned.split()).strip()
 
 
-def _rebuild_parts(updated, size, left, photo, extra_notes=()):
+def _rebuild_parts(updated, size, left, photo, extra_notes=(), prior_ok=True, prior_why=''):
     reasons = []
+    if not prior_ok and prior_why:
+        reasons.append(prior_why)
     if left:
         reasons.append('Not found: ' + '; '.join(f'{one.name} ({one.why})' for one in left) + '.')
     for one in updated:
         if not one.ok and one.why:
             reasons.append(f'{one.name}: {one.why}')
     reasons.extend(n for n in extra_notes if n)
-    overall_ok = not left and all(one.ok for one in updated)
+    overall_ok = prior_ok and not left and all(one.ok for one in updated)
     overall_why = ' '.join(reasons).strip()
     if overall_why:
         print(f'cg.complete_parts: {overall_why}')
@@ -1031,6 +1053,10 @@ def complete_parts(parts, ground=False, img=None):
         h, w = size
         photo = np.zeros((h, w, 4), np.uint8)
     updated = [_copy_part(one) for one in parts]
+    # Preserve a reconstruction warning from cg.parts that was not explained by parts.left or per-part ok=False.
+    had_recon_issue = (not parts.ok) and (not parts.left) and all(one.ok for one in parts)
+    prior_ok = not had_recon_issue
+    prior_why = parts.why if had_recon_issue else ''
     notes = []
 
     person_masks = _detect_person_masks(photo) if photo is not None else []
@@ -1065,7 +1091,7 @@ def complete_parts(parts, ground=False, img=None):
             notes.append(f'{skipped.name}: {msg}')
 
     if not thing_candidates and rest_candidate is None:
-        return _rebuild_parts(updated, size, parts.left, photo, notes)
+        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_why=prior_why)
 
     sent_pictures = []
     placements = []
@@ -1089,7 +1115,7 @@ def complete_parts(parts, ground=False, img=None):
         has_ground = True
 
     if not sent_pictures:
-        return _rebuild_parts(updated, size, parts.left, photo, notes)
+        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_why=prior_why)
 
     tool_args = {
         'pieces': [p['name'][:200] for p in placements],
@@ -1102,12 +1128,12 @@ def complete_parts(parts, ground=False, img=None):
         value, blocks = asked('complete_parts', tool_args, sent_pictures)
     except RuntimeError as error:
         notes.append(str(error))
-        return _rebuild_parts(updated, size, parts.left, photo, notes)
+        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_why=prior_why)
 
     if not value.get('available', False) or not value.get('agreed', False):
         why = value.get('why') or 'Hidden areas were left clear.'
         notes.append(why)
-        return _rebuild_parts(updated, size, parts.left, photo, notes)
+        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_why=prior_why)
 
     returned_specs = value.get('pictures', [])
     block_idx = 0
@@ -1163,4 +1189,4 @@ def complete_parts(parts, ground=False, img=None):
             target.ok = not rem_why
             target.why = rem_why
 
-    return _rebuild_parts(updated, size, parts.left, photo, notes)
+    return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_why=prior_why)

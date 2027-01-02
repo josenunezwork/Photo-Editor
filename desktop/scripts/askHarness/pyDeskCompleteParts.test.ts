@@ -425,19 +425,26 @@ describe('completePartsTool consent, price/hold, shared purse, cap, state, perso
     }
   });
 
-  it('refuses pieces naming a person on the TS gate too before consent or send', async () => {
+  it('refuses pieces naming a person (including underscore/digit names) on the TS gate before consent or send', async () => {
     const agree = vi.fn(() => Promise.resolve(true));
     const paint = vi.fn<NonNullable<PictureRoad['paint']>>(() => Promise.resolve(painted()));
     const tool = completePartsTool({ paint, agree });
 
-    const reply = await tool(callArgs({ pieces: ["woman's hand"] }), [{ width: 64, height: 64 }])!.make([picture()], on);
-    expect(reply.value).toMatchObject({ available: true, agreed: false });
-    expect(String(reply.value.why)).toContain('person');
+    for (const bad of ["woman's hand", 'person_1', 'left_hand', 'woman_face', 'model_2', 'man_arm', 'human_body', 'person1', 'hand_left']) {
+      const reply = await tool(callArgs({ pieces: [bad] }), [{ width: 64, height: 64 }])!.make([picture()], on);
+      expect(reply.value, bad).toMatchObject({ available: true, agreed: false });
+      expect(String(reply.value.why), bad).toContain('person');
+    }
     expect(agree).not.toHaveBeenCalled();
     expect(paint).not.toHaveBeenCalled();
+
+    // Common non-person compounds containing body-part substrings remain allowed.
+    const okReply = await tool(callArgs({ pieces: ['handbag', 'footwear', 'armchair', 'backpack'] }), [{ width: 64, height: 64 }])!.make([picture()], on);
+    expect(okReply.value).toMatchObject({ available: true, agreed: true });
+    expect(paint).toHaveBeenCalledTimes(1);
   });
 
-  it('discloses --complete in askPython opening sentence and shares one WishPurse + gate state between writer and pictureRoad', async () => {
+  it('discloses --complete in askPython opening sentence, enforces the disclosed picture cap, and shares one WishPurse + gate state', async () => {
     const one = standIn();
     try {
       const seenAskerPurses: (WishPurse | undefined)[] = [];
@@ -468,15 +475,79 @@ describe('completePartsTool consent, price/hold, shared purse, cap, state, perso
       expect(one.said[0]).toContain('Google (Gemini)');
       expect(one.said[0]).toContain('2 pictures');
       expect(one.said[0]).toContain('$1.50');
-      // Same WishPurse instance shared between askerFor and pictureRoad, plus single wish state!
+      // Same WishPurse instance shared between askerFor and pictureRoad, plus single wish state and exact disclosed maxPictures!
       expect(seenAskerPurses[0]).toBeInstanceOf(WishPurse);
       expect(roadOpts!.purse).toBe(seenAskerPurses[0]);
       expect(roadOpts!.state).toBeDefined();
       expect(roadOpts!.capUsd).toBe(1.5);
+      expect(roadOpts!.maxPictures).toBe(2);
       // Headless agree callback approves ONLY because --complete + --yes + --most were all given.
       expect(await roadOpts!.agree(buildCompletePartsPlan(['box'], false, {}))).toBe(true);
+
+      // Enforcing roadOpts.maxPictures via cliPictureRoad stops at 2 pictures even when each call settles at $0.06 (never 6)!
+      const folder = await mkdtemp(join(tmpdir(), 'partsfill-cap-'));
+      try {
+        const realRoad = await cliPictureRoad({ ...roadOpts!, googleKey: FAKE_GOOGLE_KEY, folder });
+        expect(realRoad.agreed).toEqual({ pictures: 2, usd: 1.5 });
+        const cheapPaint = vi.fn<NonNullable<PictureRoad['paint']>>(() => Promise.resolve(painted(64, 64, 0.06)));
+        const tool = completePartsTool({ ...realRoad, paint: cheapPaint });
+        for (let attempt = 1; attempt <= 6; attempt += 1) {
+          const r = await tool(callArgs({ attempt }), [{ width: 64, height: 64 }])!.make([picture()], on);
+          if (attempt <= 2) {
+            expect(r.value).toMatchObject({ available: true, agreed: true });
+          } else {
+            expect(r.value).toMatchObject({ available: true, agreed: false });
+            expect(String(r.value.why)).toContain('Cap reached (2 pictures at most)');
+          }
+        }
+        expect(cheapPaint).toHaveBeenCalledTimes(2);
+        await realRoad.close?.();
+      } finally {
+        await rm(folder, { recursive: true, force: true });
+      }
     } finally {
       await rm(one.here, { recursive: true, force: true });
+    }
+
+    // At --complete --yes --most 0.60: opening sentence promises up to 1 picture, and cap stops at 1 even if picture 1 settles at $0.04!
+    const low = standIn();
+    try {
+      let lowOpts: Parameters<NonNullable<typeof low.hands.pictureRoad>>[0] | null = null;
+      await askPython(
+        { is: 'python', given: 'photos/mug.jpg', out: 'out-low', wish: 'complete parts', relay: null, redo: null, complete: true, json: false, way: 'key', mostUsd: 0.6, yes: true },
+        {
+          ...low.hands,
+          askerFor: () => ({
+            asks: 1,
+            trouble: () => null,
+            cost: () => 'It cost nothing.',
+            usd: () => 0,
+            ask: () => Promise.reject(new NoAnswer('stop-after-wiring')),
+          }),
+          pictureRoad: (options) => {
+            lowOpts = options;
+            return Promise.resolve({ unavailableWhy: 'test' });
+          },
+        },
+      ).catch(() => undefined);
+      expect(low.said[0]).toContain('1 picture');
+      expect(lowOpts!.maxPictures).toBe(1);
+      const cheapPaint = vi.fn<NonNullable<PictureRoad['paint']>>(() => Promise.resolve(painted(64, 64, 0.04)));
+      const tool = completePartsTool({
+        paint: cheapPaint,
+        agreed: { pictures: lowOpts!.maxPictures!, usd: lowOpts!.capUsd },
+        purse: lowOpts!.purse,
+        state: lowOpts!.state,
+        agree: lowOpts!.agree,
+      });
+      const first = await tool(callArgs({ attempt: 1 }), [{ width: 64, height: 64 }])!.make([picture()], on);
+      expect(first.value).toMatchObject({ available: true, agreed: true });
+      const second = await tool(callArgs({ attempt: 2 }), [{ width: 64, height: 64 }])!.make([picture()], on);
+      expect(second.value).toMatchObject({ available: true, agreed: false });
+      expect(String(second.value.why)).toContain('Cap reached (1 picture at most)');
+      expect(cheapPaint).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(low.here, { recursive: true, force: true });
     }
 
     // Without --complete: opening sentence does NOT authorize Google completion, and headless agree refuses!

@@ -32,8 +32,8 @@ export const pictureCallBoundMicros = (width: number, height: number, words: str
 
 const roundMicros = (usd: number): number => Math.round(usd * 1e6) / 1e6;
 
-/** Defense-in-depth mirror of cg/complete_parts.py's person-word check. */
-const PERSON_WORD_RE = /\b(?:person|people|human|humans|man|men|woman|women|girl|girls|boy|boys|child|children|kid|kids|baby|babies|infant|toddler|lady|ladies|gentleman|model|models|portrait|selfie|bride|groom|worker|rider|player|dancer|singer|crowd|couple|family|shopper|shoppers|customer|customers|runner|runners|face|faces|head|heads|hair|hand|hands|finger|fingers|thumb|thumbs|palm|palms|wrist|wrists|arm|arms|forearm|forearms|elbow|elbows|shoulder|shoulders|neck|throat|chest|torso|waist|hip|hips|body|bodies|leg|legs|thigh|thighs|knee|knees|calf|shin|shins|ankle|ankles|foot|feet|toe|toes|skin|eye|eyes|ear|ears|nose|mouth|lip|lips|cheek|cheeks|chin|jaw|jaws|forehead|eyebrow|eyebrows|beard|mustache)(?:['’]s)?\b/iu;
+/** Defense-in-depth mirror of cg/complete_parts.py's person-word check (letter boundaries catch underscore/digit names). */
+const PERSON_WORD_RE = /(?<![A-Za-z])(?:person|people|human|humans|man|men|woman|women|girl|girls|boy|boys|child|children|kid|kids|baby|babies|infant|toddler|lady|ladies|gentleman|model|models|portrait|selfie|bride|groom|worker|rider|player|dancer|singer|crowd|couple|family|shopper|shoppers|customer|customers|runner|runners|face|faces|head|heads|hair|hand|hands|finger|fingers|thumb|thumbs|palm|palms|wrist|wrists|arm|arms|forearm|forearms|elbow|elbows|shoulder|shoulders|neck|throat|chest|torso|waist|hip|hips|body|bodies|leg|legs|thigh|thighs|knee|knees|calf|shin|shins|ankle|ankles|foot|feet|toe|toes|skin|eye|eyes|ear|ears|nose|mouth|lip|lips|cheek|cheeks|chin|jaw|jaws|forehead|eyebrow|eyebrows|beard|mustache)(?:['’]s)?(?![A-Za-z])/iu;
 
 export const isPersonPieceName = (name: string): boolean => PERSON_WORD_RE.test(name);
 
@@ -259,7 +259,7 @@ export function completePartsTool(road?: PictureRoad, state: CompletePartsGateSt
 
         const capProblem = (): string | null => {
           if (state.pictures + plan.pictures > cap.pictures) {
-            return `Cap reached (${cap.pictures.toString()} pictures at most), so nothing more was sent.`;
+            return `Cap reached (${countNoun(cap.pictures, 'picture')} at most), so nothing more was sent.`;
           }
           if (!plan.isPlan) {
             const roomByCap = cap.usd - state.spentUsd - state.heldUsd;

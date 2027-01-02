@@ -151,13 +151,14 @@ export async function cliPictureRoad(options: {
   readonly isAgyRequested?: boolean;
   readonly folder: string;
   readonly capUsd: number;
+  readonly maxPictures?: number;
   readonly purse?: WishPurse;
   readonly state?: CompletePartsGateState;
   readonly remainingUsd?: () => number;
   readonly agree: (plan: CompletePartsPlan) => Promise<boolean>;
   readonly onSpent?: (usd: number, pictures: number) => void;
 }): Promise<PictureRoad> {
-  const { agree, capUsd, folder, googleKey, isAgyRequested = false, onSpent, purse, remainingUsd, state } = options;
+  const { agree, capUsd, folder, googleKey, isAgyRequested = false, maxPictures, onSpent, purse, remainingUsd, state } = options;
   if (isAgyRequested) {
     return {
       unavailableWhy: 'No road for made pictures is set up here: Antigravity for made pictures runs only through the desktop engine, not standalone CLI, so hidden areas were left clear.',
@@ -169,13 +170,14 @@ export async function cliPictureRoad(options: {
     };
   }
   const safeCapUsd = Math.max(0, capUsd);
+  const safePictures = maxPictures === undefined ? AGREED.pictures : Math.max(0, Math.min(AGREED.pictures, Math.floor(maxPictures)));
   const { close, paint } = await openChainPicturePainter(googleKey, folder, Math.floor(safeCapUsd * 1e6));
   const gateState = state ?? newCompletePartsGateState();
   let closed = false;
   return {
     paint,
     recipient: 'Google (Gemini)',
-    agreed: { pictures: AGREED.pictures, usd: safeCapUsd },
+    agreed: { pictures: safePictures, usd: safeCapUsd },
     state: gateState,
     ...(purse ? { purse } : {}),
     ...(remainingUsd ? { remainingUsd } : {}),

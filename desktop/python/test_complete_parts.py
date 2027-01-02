@@ -221,10 +221,22 @@ class CompletePartsTest(unittest.TestCase):
         self.assertIn('shows a part of a person', done_v[1].why)
 
         # Confirm common non-person object names are NOT falsely flagged.
-        for ok_name in ('the black backpack', 'leather handbag', 'wooden armchair', 'red flat shoe', 'silver necklace'):
+        for ok_name in ('the black backpack', 'leather handbag', 'wooden armchair', 'red flat shoe', 'silver necklace', 'footwear'):
             self.assertFalse(cp.is_person_name(ok_name), ok_name)
-        for bad_name in ('person', 'woman', 'man', 'hand', "model's face", 'left arm', 'bare foot'):
+        for bad_name in (
+            'person', 'woman', 'man', 'hand', "model's face", 'left arm', 'bare foot',
+            'person_1', 'left_hand', 'woman_face', 'model_2', 'man_arm', 'human_body', 'person1', 'hand_left',
+        ):
             self.assertTrue(cp.is_person_name(bad_name), bad_name)
+
+        # Underscore-separated person layer name is never sent to complete_parts either.
+        desk_under = FakeCompleteDesk({'red bar': [front_bar], 'person_1': [back_box]})
+        with mock.patch.object(link, 'desk', desk_under):
+            res_u, _ = _quiet(lambda: cg.parts(img, ['red bar', 'person_1', 'the rest']))
+            done_u, _ = _quiet(lambda: cg.complete_parts(res_u))
+        self.assertEqual(len(desk_under.complete_calls), 0)
+        self.assertFalse(done_u[1].ai_filled)
+        self.assertIn('shows a part of a person', done_u[1].why)
 
     def test_soft_border_rim_cleaned_solid_pixels_exact_and_grain_matched_on_made_side(self):
         # Build a crop with: textured dark fabric on the right (solid alpha=255),
@@ -387,6 +399,82 @@ class CompletePartsTest(unittest.TestCase):
         self.assertEqual(int((done[-1].img[border_mask, 3] > 0).sum()), 0)
         # Occluded opaque ground area behind red bar was filled.
         self.assertEqual(int((done[-1].img[55:125, 75:145, 3] == 255).sum()), 70 * 70)
+
+    def test_clean_non_occluded_outer_aa_edges_stay_bit_exact_including_thin_straps(self):
+        # Build a crop with:
+        # - A main solid body (y=40..140, x=100..170) occluded on the left (x=30..100).
+        # - Clean non-occluded anti-aliased outer edges (0 < alpha < 255) on top (y=38..39), bottom (y=140..141),
+        #   and right (x=170..171) — including right near the occluded T-junctions AND across a thin 8px solid strap!
+        ch, cw = 180, 220
+        orig_rgba = np.zeros((ch, cw, 4), np.uint8)
+        body_rgb = np.array([52, 74, 118], np.uint8)
+        # Main solid rectangle on the right of the occluder.
+        orig_rgba[40:140, 100:170, :3] = body_rgb
+        orig_rgba[40:140, 100:170, 3] = 255
+        # Thin 8px vertical strap (x=100..108, y=140..165) right next to occ_crop so a blind 15px dilation jumps across it!
+        orig_rgba[140:165, 100:108, :3] = body_rgb
+        orig_rgba[140:165, 100:108, 3] = 255
+        # Clean outer anti-aliased rims (alpha 90 and 180) along top, bottom, right, and the opposite side of the thin strap.
+        orig_rgba[39, 100:170, :3] = body_rgb
+        orig_rgba[39, 100:170, 3] = 180
+        orig_rgba[38, 100:170, :3] = body_rgb
+        orig_rgba[38, 100:170, 3] = 90
+        orig_rgba[140, 108:170, :3] = body_rgb
+        orig_rgba[140, 108:170, 3] = 180
+        orig_rgba[141, 108:170, :3] = body_rgb
+        orig_rgba[141, 108:170, 3] = 90
+        orig_rgba[140:165, 108, :3] = body_rgb
+        orig_rgba[140:165, 108, 3] = 160
+        orig_rgba[140:165, 109, :3] = body_rgb
+        orig_rgba[140:165, 109, 3] = 70
+        # Occluded-border soft rim on the left seam (x=98..99, y=45..135) with red contamination.
+        orig_rgba[45:135, 98:100, :3] = [205, 30, 30]
+        orig_rgba[45:135, 98:100, 3] = 128
+
+        occ_crop = np.zeros((ch, cw), bool)
+        occ_crop[40:165, 30:100] = True
+        mark_crop = occ_crop.copy()
+
+        # Generated sheet completes the hidden left half [40:140, 30:100] cleanly and leaves plain bg outside the outer edges.
+        gen_rgb = np.full((ch, cw, 3), cp.BG_RGB, np.uint8)
+        gen_rgb[40:140, 30:170] = body_rgb
+        gen_rgb[140:165, 100:108] = body_rgb
+
+        sheet = np.full((420, 420, 3), cp.BG_RGB, np.uint8)
+        sheet[100:100 + ch, 100:100 + cw] = gen_rgb
+        placement = {
+            'part_idx': 0,
+            'name': 'blue pack',
+            'crop_box': (0, 0, cw, ch),
+            'cell_box': (80, 80, 340, 340),
+            'placed_box': (100, 100, 100 + cw, 100 + ch),
+            'sheet_scale': 1.0,
+            'crop_rgba': orig_rgba,
+            'crop_occ': occ_crop,
+            'clean_mark': mark_crop,
+        }
+        res = cp.complete_piece_from_sheet(placement, sheet, sheet_size=(420, 420))
+        self.assertTrue(res['accepted'], res['reasons'])
+        out = res['out_rgba']
+
+        # 1. Clean non-occluded outer AA edges (top, bottom, and opposite side of thin 8px strap) stay 100% bit-exact!
+        self.assertTrue(np.array_equal(out[38:40, 100:170], orig_rgba[38:40, 100:170]))
+        self.assertTrue(np.array_equal(out[140:142, 108:170], orig_rgba[140:142, 108:170]))
+        self.assertTrue(np.array_equal(out[140:165, 108:110], orig_rgba[140:165, 108:110]))
+        # 2. Occluded-border soft rim inside the completed interior IS sealed and de-reddened.
+        self.assertTrue((out[50:130, 98:100, 3] == 255).all())
+        self.assertLess(float(out[50:130, 98:100, 0].mean()), 80.0)
+
+    def test_rebuild_parts_preserves_reconstruction_warning_when_no_hidden_pieces(self):
+        img = np.full((H, W, 4), (120, 130, 140, 255), np.uint8)
+        part = cp.Part('box', img.copy(), np.ones((H, W), np.float32), None, True, '', np.zeros((H, W), np.float32), _is_rest=False)
+        parts_obj = cp.Parts([part], (H, W), False, 'reconstruction differs on 4% of pixels.', [], photo=img)
+        desk = FakeCompleteDesk({})
+        with mock.patch.object(link, 'desk', desk):
+            out, _ = _quiet(lambda: cg.complete_parts(parts_obj))
+        self.assertEqual(len(desk.complete_calls), 0)
+        self.assertFalse(out.ok)
+        self.assertIn('reconstruction differs', out.why)
 
     def test_long_piece_name_is_truncated_cleanly_for_tool_call(self):
         img, _, _, back_box, front_bar = self._scene_with_occluded_box()
