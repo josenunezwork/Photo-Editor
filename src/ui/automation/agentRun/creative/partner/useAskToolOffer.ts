@@ -108,6 +108,7 @@ export function useAskToolOffer(read: AskToolOffer | null, messageId: string | u
   const otherTabs = tabs.filter(({ id, session }) => id !== activeTabId && session?.document);
   const singleOther = otherTabs.length === 1 ? { id: otherTabs[0]!.id, name: otherTabs[0]!.displayTitle ?? otherTabs[0]!.title } : null;
   useEffect(() => {
+    if (messageId === undefined || suppressOfferRef?.current) shown.current = null;
     if (read?.takesAway) forgetOfferedCommand(read.takesAway);
     // While Ask still reads a message, the buttons of an earlier one stand under it.
     const [first] = read?.answersMessage ? read.commands : [], command = first && commands.find(({ id }) => id === readLayerCommandId(first.id).commandId);

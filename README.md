@@ -107,7 +107,7 @@ Your originals are never changed. [Every command](./docs/agents/ask-cli.md)
 |---|---|---|---|
 | The full editor | Yes | Yes | |
 | Color, light, crop, size, and marked or cut-out edits | Yes | Yes | |
-| Clean cut-outs, finding things by name, and taking things away | Needs the Mac app (Ask says so first) | Yes | Yes, on a Mac |
+| Clean cut-outs, finding things by name, and taking things away | Needs the Mac app (simpler cut-out optional in browser) | Yes | Yes, on a Mac |
 | Wishes of several steps, layouts, and lists | Not yet in the browser (Ask says so) | Yes, with your own Claude (without Python programs yet) | Yes, on a Mac |
 | A folder in one look | Color, light, and crop | Yes, or as you ask Claude | Any color and size |
 

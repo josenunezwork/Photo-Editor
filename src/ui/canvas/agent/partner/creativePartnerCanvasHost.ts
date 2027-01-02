@@ -876,7 +876,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (!native || !environmentCurrent()) return refused('stale-source');
       }
       const liveDoc = bound?.document ?? read()?.document ?? null;
-      if (stepOffset === undefined) { clearAskCutoutFinder(); subjectBackground?.clearWebCutoutRefused(); }
+      if (stepOffset === undefined) clearAskCutoutFinder();
       const activeAskArea = request.attempt.origin === 'local' ? resolveActiveAskArea(liveDoc) : null;
       const hasMarkedAskArea = activeAskArea !== null && isAskMarkedArea(activeAskArea);
       const shopOperation = request.attempt.origin === 'local' ? readCreativeAssignmentShopOperationV1(request.text, request) : null;
@@ -1772,7 +1772,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       refusalCause = null;
       productSteps.blockedByLayers = false;
       productSteps.skippedReasons.clear();
-      subjectBackground?.clearFailure();
+      subjectBackground?.clearFailure(); subjectBackground?.clearWebCutoutRefused();
       if (signal.aborted) return refused('cancelled');
       if (request.attempt.origin === 'local' && isUndressingWish(request.text)) {
         refusalCause = 'person-color-only';
