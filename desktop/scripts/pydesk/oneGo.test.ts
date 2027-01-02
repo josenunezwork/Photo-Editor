@@ -44,13 +44,13 @@ it('lays changes into the code, and none of them where one does not say for sure
 });
 
 it('goes past a look only where it is a statement of its own and what stands behind it is certain', () => {
-  const past = (code: string, isLast = true) => pastLook({ title: 'all', code }, isLast, 'rest')?.map((one) => one.code) ?? null, LOOK = "cg.look('x')", END = 'cg.finish(red)';
+  const past = (code: string, isLast = true) => pastLook([{ title: 'all', code }, ...(isLast ? [] : [{ title: 'next', code: 'pass' }])], 0, 'rest')?.map((one) => one.code) ?? null, LOOK = "cg.look('x')", END = 'cg.finish(red)';
   expect(past(`a = 1\n${LOOK}  # why\n\n${END}`)).toEqual([`a = 1\n${LOOK}  # why`, END]);
   expect(past(`cg.look(')',\n  # )\n  )\n${END}`)).toEqual(["cg.look(')',\n  # )\n  )", END]);
   expect(past(`note = """\ncg.look('no')\n"""\n# cg.look('no')\n${LOOK}\n${END}`)![1]).toBe(END);
   expect(past(LOOK, false)).toEqual([LOOK]);
   expect(past(`${LOOK}\nred[:4] = 0`, false)).toEqual([LOOK, 'red[:4] = 0']);
-  for (const not of [`if a:\n    ${LOOK}\n${END}`, `for a in b:\n    ${LOOK}\n${LOOK}\n${END}`, `def peek():\n    ${LOOK}\npeek()\n${LOOK}\n${END}`, `if a: ${LOOK}\n${END}`, `x = (\n${LOOK})\n${END}`, `x = \\\n${LOOK}\n${END}`, `${LOOK}; a = 1\n${END}`, `print("${LOOK}")\n${END}`, `# ${LOOK}\n${END}`, END]) expect([not, past(not), past(not, false)]).toEqual([not, null, null]);
+  for (const not of [`if a:\n    ${LOOK}\n${END}`, `for a in b:\n    ${LOOK}\n${LOOK}\n${END}`, `def peek():\n    ${LOOK}\npeek()\n${LOOK}\n${END}`, `if a: ${LOOK}\n${END}`, `x = (\n${LOOK})\n${END}`, `x = \\\n${LOOK}\n${END}`, `${LOOK}; a = 1\n${END}`, `print("${LOOK}")\n${END}`, `# ${LOOK}\n${END}`, `peek = cg.look\n${LOOK}\n${END}`, `${LOOK}\npeek = cg.look\n${END}`, `from cg import show, look\n${LOOK}\n${END}`, END]) expect([not, past(not), past(not, false)]).toEqual([not, null, null]);
   // In the last stage something must be there to hand over with.
   for (const not of [LOOK, `${LOOK}\n# ${END}`, `${LOOK}\nred[:4] = 0`, `${LOOK}\nprint('${END}')`]) expect(past(not)).toBeNull();
 });
@@ -349,6 +349,20 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     expect([end.end, asks(asked), printed.filter((one) => one.startsWith('ran'))]).toEqual(['done', [6, 1], ['ran one', 'ran two']]);
     expect(words('crash')[0]).toContain("name 'missing' is not defined");
     expect(words('crash')[0]).not.toContain("print('ran two')");
+  });
+
+  it('asks as before where a helper or a second name may have looked, and loses nothing', async () => {
+    const between = `peek('deep')\nred[:4] = 0\ncg.look('x')\n# stage: hand it over\ncg.finish(red, 'It is red.')`;
+    const answers = { crash: () => block("red = img.copy()\nred[mask > 0.5, 1:3] = 90\nred[:4] = 0\ncg.finish(red, 'It is red.')") };
+    for (const named of ['def peek(what):\n    cg.look(what)', 'peek = cg.look']) {
+      // The name is given in a stage before the one that calls it, and in that one itself.
+      for (const joint of ['\n# stage: call\n', '\n']) {
+        if (joint === '\n' && named.startsWith('def')) continue;
+        const { asked, end } = await go(spent(`${MADE}\n${named}${joint}${between}`, answers));
+        expect([end.end, asks(asked)]).toEqual(['done', [6, 1]]);
+        expect(await firstPixel(end.files[0]!)).toEqual([0, 0, 0, 0]);
+      }
+    }
   });
 
   it('asks as before where it cannot be sure what is behind a used-up look', async () => {

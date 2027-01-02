@@ -248,7 +248,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     for (let at = Math.min(other < 0 ? live.length : other, program.length - 1); ;) {
       signal.throwIfAborted();
       // No look is left: the program goes on past this one, and nobody is asked.
-      const past = looks >= MOST_LOOKS && !answered.has(program[at]!) ? pastLook(program[at]!, at === program.length - 1, `past look ${at + 1}`) : null;
+      const past = looks >= MOST_LOOKS && !answered.has(program[at]!) ? pastLook(program, at, `past look ${at + 1}`) : null;
       if (past) program = program.toSpliced(at, 1, ...past);
       const stage = program[at]!;
       onStep(`Stage ${at + 1} of ${program.length}: ${stage.title}`, { does: 'run', stage: at, of: program.length, ...titleOf(stage) });

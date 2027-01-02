@@ -14,6 +14,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Ask asks less often (2027-01-01)
+- Ask no longer has a program written again only because its looks are used up.
+
 ### The new Ask, after using it for real (2027-01-01)
 - The photo stands wholly above Ask's bar, however long its sentence is and however small the window.
 - After **Keep** the photo stays where it stood, with no frame around a layer. **Edit by Hand**, a tool or **Ask** brings the panels back.
