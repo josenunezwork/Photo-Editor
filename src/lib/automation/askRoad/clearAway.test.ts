@@ -5,7 +5,7 @@ import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/fillRoles';
 import { groundStep, type GroundSteps } from '@/lib/fill/groundStep';
 import { fillSmooth } from '@/lib/fill/smoothFill';
 
-import { clearAway, isOnePiece } from './clearAway';
+import { clearAway, filledIn, isOnePiece } from './clearAway';
 import type { ClearAsk, ToolPorts } from './contract';
 import { wipedLine } from './fillFaults';
 
@@ -158,4 +158,93 @@ it('fills the wall from the wall and the floor from the floor, where a thing sta
 it('tells a thing that is of one piece with its neighbor from one that only meets it at the rim', () => {
   const thing = Uint8Array.from({ length: 100 }, (_, p) => Number(p < 60)), reaching = (into: number): Uint8Array => Uint8Array.from({ length: 100 }, (_, p) => Number(p >= 60 - into));
   expect([isOnePiece(thing, reaching(6)), isOnePiece(thing, reaching(20))]).toEqual([false, true]);
+});
+
+it('fills a hole split across multiple grounds deterministically on an odd photo with transparency', async () => {
+  const W = 73, H = 59, alphas = [0, 5, 128, 255] as const;
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (let p = 0; p < W * H; p += 1) {
+    const x = p % W, y = Math.floor(p / W), isHole = x >= 28 && x < 45 && y >= 20 && y < 39;
+    const isCornerClear = x < 8 && y < 8;
+    const color = isHole ? THING : y < 29 ? [200, 195, 185] : [120, 90, 60];
+    const alpha = isCornerClear ? alphas[(x + y) % 2]! : (x === W - 1 && y === H - 1 ? 128 : 255);
+    data.set([color[0]!, color[1]!, color[2]!, alpha], p * 4);
+  }
+  const source: Pixels = { width: W, height: H, data }, before = data.slice();
+  const mark = new Uint8Array(W * H), stays = new Uint8Array(W * H), held = new Uint8Array(W * H);
+  for (let y = 20; y < 39; y += 1) for (let x = 28; x < 45; x += 1) mark[y * W + x] = 1;
+  const seenGrounds: number[] = [];
+  const multiFill = Object.assign(
+    ((part: Pixels, roles: Uint8Array) => {
+      const out = part.data.slice();
+      let sum = 0;
+      for (let p = 0; p < roles.length; p += 1) if (roles[p] === FILL_KNOWN) sum += part.data[p * 4]!;
+      const mean = sum ? Math.round(sum / roles.reduce((n, r) => n + Number(r === FILL_KNOWN), 0)) : 128;
+      if (!seenGrounds.includes(mean)) seenGrounds.push(mean);
+      for (let p = 0; p < roles.length; p += 1) if (roles[p] === FILL_HOLE) out.set([mean, mean > 160 ? 195 : 90, mean > 160 ? 185 : 60, part.data[p * 4 + 3]!], p * 4);
+      return Promise.resolve(out);
+    }) as NonNullable<ToolPorts['fill']>,
+    {
+      steps: {
+        grounds: (image: Pixels, roles: Uint8Array, into: Uint8Array | null) => {
+          const own = new Uint8Array(roles.length);
+          for (let p = 0; p < roles.length; p += 1) own[p] = Math.floor(p / image.width) < Math.floor(image.height / 2) ? 1 : 2;
+          return Promise.resolve({ own, state: (into ?? roles).slice(), data: null });
+        },
+        smooth: () => Promise.resolve(null),
+      } satisfies GroundSteps,
+    },
+  );
+  const run1 = await filledIn(source, source, mark, stays, { isApart: true, isExact: false, isLit: true, way: 'foot' }, multiFill, new AbortController().signal, held, null);
+  const run2 = await filledIn(source, source, mark, stays, { isApart: true, isExact: false, isLit: true, way: 'foot' }, multiFill, new AbortController().signal, held, null);
+  if (!run1 || run1 === 'same' || !run2 || run2 === 'same') throw new Error('expected filled result');
+  expect(source.data).toEqual(before);
+  expect(run1.isParted).toBe(true);
+  expect(seenGrounds.length).toBeGreaterThanOrEqual(2);
+  expect(run1.picture.data).toEqual(run2.picture.data);
+  expect(run1.filled).toEqual(run2.filled);
+  for (let p = 0; p < W * H; p += 1) expect(run1.picture.data[p * 4 + 3]).toBe(before[p * 4 + 3]);
+});
+
+it('exercises large-photo smooth scaling, textured full-size fallback, empty and oversized places on a wide strip', async () => {
+  const W = 2900, H = 60;
+  const makeStrip = (isTextured: boolean): Pixels => {
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+      const inThing = x >= 1360 && x < 1440 && y >= 16 && y < 44;
+      const tex = isTextured ? (((x + y) & 1) ? 45 : -45) : 0;
+      const base = inThing ? THING : GROUND.map((one) => one + tex);
+      data.set([base[0]!, base[1]!, base[2]!, 255], (y * W + x) * 4);
+    }
+    return { width: W, height: H, data };
+  };
+  const widths: number[] = [];
+  const trackingFill: NonNullable<ToolPorts['fill']> = (part, roles) => {
+    widths.push(part.width);
+    const out = part.data.slice();
+    for (let p = 0; p < roles.length; p += 1) if (roles[p] === FILL_HOLE) out.set([...GROUND, 255], p * 4);
+    return Promise.resolve(out);
+  };
+  const runStrip = (strip: Pixels, places: readonly (readonly number[])[]) => clearAway({ photo: strip, places, things: [], keep: [] }, { cutout: sees(() => false), fill: trackingFill } as ToolPorts, new AbortController().signal);
+
+  const smooth = makeStrip(false);
+  const smoothDone = await runStrip(smooth, [[1200, 12, 1600, 48]]);
+  if (!smoothDone.ok) throw new Error(smoothDone.say);
+  expect(smoothDone.made.width).toBe(W);
+  expect(smoothDone.made.height).toBe(H);
+  expect(Math.max(...widths)).toBeLessThan(800);
+
+  widths.length = 0;
+  const textured = makeStrip(true);
+  const texturedDone = await runStrip(textured, [[1200, 12, 1600, 48]]);
+  if (!texturedDone.ok) throw new Error(texturedDone.say);
+  expect(texturedDone.made.width).toBe(W);
+  expect(texturedDone.made.height).toBe(H);
+  expect(Math.max(...widths)).toBeGreaterThan(900);
+
+  const empty = await runStrip(smooth, [[3000, 0, 3100, 50]]);
+  expect(!empty.ok && empty.say.includes('empty or lies outside')).toBe(true);
+
+  const oversized = await runStrip(smooth, [[0, 0, W, H]]);
+  expect(!oversized.ok && oversized.say.includes('`imagine` is the way here')).toBe(true);
 });

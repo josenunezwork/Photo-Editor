@@ -148,7 +148,10 @@ function halveBytes(image: TextureFillImage, state: Uint8Array): Level {
   const h = (height + 1) >> 1;
   const out = new Uint8Array(w * h);
   const px = new Float32Array(w * h * CHANNELS);
-  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+  const fullW = (width - 1) >> 1;
+  const fullH = (height - 1) >> 1;
+  const row4 = width * 4;
+  const edgeCell = (x: number, y: number): void => {
     let r = 0, g = 0, b = 0, n = 0, gx = 0, nx = 0, gy = 0, ny = 0, hole = false, ignored = false;
     for (let j = 0; j < 2; j += 1) for (let i = 0; i < 2; i += 1) {
       const fx = x * 2 + i;
@@ -164,17 +167,62 @@ function halveBytes(image: TextureFillImage, state: Uint8Array): Level {
         gx += Math.abs(data[k + 4]! + 2 * data[k + 5]! + data[k + 6]! - luma); nx += 1;
       }
       if (fy + 1 < height && state[p + width] === FILL_KNOWN) {
-        const d = k + width * 4;
+        const d = k + row4;
         gy += Math.abs(data[d]! + 2 * data[d + 1]! + data[d + 2]! - luma); ny += 1;
       }
     }
     const q = y * w + x;
     out[q] = hole ? FILL_HOLE : ignored ? FILL_IGNORED : FILL_KNOWN;
-    if (n === 0) continue;
+    if (n === 0) return;
     const k = q * CHANNELS;
     px[k] = r / n; px[k + 1] = g / n; px[k + 2] = b / n;
     px[k + 3] = nx > 0 ? Math.min(ENERGY_LIMIT, gx / nx / 4) * ENERGY_GAIN : 0;
     px[k + 4] = ny > 0 ? Math.min(ENERGY_LIMIT, gy / ny / 4) * ENERGY_GAIN : 0;
+  };
+  for (let y = 0; y < h; y += 1) {
+    if (y >= fullH) {
+      for (let x = 0; x < w; x += 1) edgeCell(x, y);
+      continue;
+    }
+    let p00 = (y * 2) * width;
+    let p10 = p00 + width;
+    let p20 = p10 + width;
+    let k00 = p00 * 4;
+    let k10 = p10 * 4;
+    let k20 = p20 * 4;
+    let q = y * w;
+    let qk = q * CHANNELS;
+    for (let x = 0; x < fullW; x += 1, p00 += 2, p10 += 2, p20 += 2, k00 += 8, k10 += 8, k20 += 8, q += 1, qk += CHANNELS) {
+      if (
+        state[p00] !== FILL_KNOWN || state[p00 + 1] !== FILL_KNOWN || state[p00 + 2] !== FILL_KNOWN
+        || state[p10] !== FILL_KNOWN || state[p10 + 1] !== FILL_KNOWN || state[p10 + 2] !== FILL_KNOWN
+        || state[p20] !== FILL_KNOWN || state[p20 + 1] !== FILL_KNOWN
+      ) {
+        edgeCell(x, y);
+        continue;
+      }
+      const r00 = data[k00]!, g00 = data[k00 + 1]!, b00 = data[k00 + 2]!;
+      const r01 = data[k00 + 4]!, g01 = data[k00 + 5]!, b01 = data[k00 + 6]!;
+      const r10 = data[k10]!, g10 = data[k10 + 1]!, b10 = data[k10 + 2]!;
+      const r11 = data[k10 + 4]!, g11 = data[k10 + 5]!, b11 = data[k10 + 6]!;
+      const l00 = r00 + 2 * g00 + b00;
+      const l01 = r01 + 2 * g01 + b01;
+      const l02 = data[k00 + 8]! + 2 * data[k00 + 9]! + data[k00 + 10]!;
+      const l10 = r10 + 2 * g10 + b10;
+      const l11 = r11 + 2 * g11 + b11;
+      const l12 = data[k10 + 8]! + 2 * data[k10 + 9]! + data[k10 + 10]!;
+      const l20 = data[k20]! + 2 * data[k20 + 1]! + data[k20 + 2]!;
+      const l21 = data[k20 + 4]! + 2 * data[k20 + 5]! + data[k20 + 6]!;
+      const gx = Math.abs(l01 - l00) + Math.abs(l02 - l01) + Math.abs(l11 - l10) + Math.abs(l12 - l11);
+      const gy = Math.abs(l10 - l00) + Math.abs(l11 - l01) + Math.abs(l20 - l10) + Math.abs(l21 - l11);
+      out[q] = FILL_KNOWN;
+      px[qk] = (r00 + r01 + r10 + r11) / 4;
+      px[qk + 1] = (g00 + g01 + g10 + g11) / 4;
+      px[qk + 2] = (b00 + b01 + b10 + b11) / 4;
+      px[qk + 3] = Math.min(ENERGY_LIMIT, gx / 4 / 4) * ENERGY_GAIN;
+      px[qk + 4] = Math.min(ENERGY_LIMIT, gy / 4 / 4) * ENERGY_GAIN;
+    }
+    for (let x = fullW; x < w; x += 1) edgeCell(x, y);
   }
   return { width: w, height: h, state: out, px, depth: holeDepth(out, w, h), clean: cleanCentres(out, w, h) };
 }
@@ -230,20 +278,45 @@ export function largest(list: Uint16Array): number {
 /** Marks hole pixels and every pixel whose patch reaches one. */
 function nearHole(state: Uint8Array, width: number, height: number): Uint8Array {
   const near = new Uint8Array(width * height);
+  const first = state.indexOf(FILL_HOLE);
+  if (first < 0) return near;
+  const lastIdx = state.lastIndexOf(FILL_HOLE);
+  const minY = (first / width) | 0;
+  const maxY = (lastIdx / width) | 0;
   const wide = new Uint8Array(width * height);
-  for (let y = 0; y < height; y += 1) {
+  let minX = width;
+  let maxX = -1;
+  for (let y = minY; y <= maxY; y += 1) {
+    const rowStart = y * width;
+    const rowEnd = rowStart + width;
+    const firstX = state.indexOf(FILL_HOLE, y === minY ? first : rowStart);
+    if (firstX < 0 || firstX >= rowEnd) continue;
+    const x0 = firstX - rowStart;
+    const rowLastX = state.lastIndexOf(FILL_HOLE, rowEnd - 1) - rowStart;
+    if (x0 < minX) minX = x0;
+    if (rowLastX > maxX) maxX = rowLastX;
     let last = -PATCH;
-    for (let x = 0; x < width + HALF; x += 1) {
-      if (x < width && state[y * width + x] === FILL_HOLE) last = x;
-      if (x >= HALF && last >= x - 2 * HALF) wide[y * width + x - HALF] = 1;
+    const xLimit = Math.min(width + HALF, rowLastX + 2 * HALF + 1);
+    for (let x = x0; x < xLimit; x += 1) {
+      if (x < width && state[rowStart + x] === FILL_HOLE) last = x;
+      if (x >= HALF && last >= x - 2 * HALF) wide[rowStart + x - HALF] = 1;
     }
   }
-  const last = new Int32Array(width).fill(-PATCH);
-  for (let y = 0; y < height + HALF; y += 1) for (let x = 0; x < width; x += 1) {
-    if (y < height && wide[y * width + x]) last[x] = y;
-    if (y >= HALF && last[x]! >= y - 2 * HALF) {
-      const p = (y - HALF) * width + x;
-      if (state[p] !== FILL_IGNORED) near[p] = 1;
+  const xStart = Math.max(0, minX - HALF);
+  const xEnd = Math.min(width, maxX + HALF + 1);
+  const yEnd = Math.min(height + HALF, maxY + 2 * HALF + 1);
+  const last = new Int32Array(xEnd - xStart).fill(-PATCH);
+  for (let y = minY; y < yEnd; y += 1) {
+    const rowStart = y * width;
+    const outRow = (y - HALF) * width;
+    const canRead = y < height;
+    const canWrite = y >= HALF;
+    for (let x = xStart, i = 0; x < xEnd; x += 1, i += 1) {
+      if (canRead && wide[rowStart + x]) last[i] = y;
+      if (canWrite && last[i]! >= y - 2 * HALF) {
+        const p = outRow + x;
+        if (state[p] !== FILL_IGNORED) near[p] = 1;
+      }
     }
   }
   return near;

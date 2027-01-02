@@ -97,17 +97,22 @@ function fillInto(image: TextureFillImage, state: Uint8Array, own: Uint8Array, n
   for (let y = 0, q = 0; y < h; y += 1) {
     const from = (y0 + y) * width + x0;
     part.set(data.subarray(from * 4, (from + w) * 4), y * w * 4);
-    for (let p = from; p < from + w; p += 1, q += 1) roles[q] = n === 0 || own[p] === n ? state[p]! : FILL_IGNORED;
+    if (n === 0) { roles.set(state.subarray(from, from + w), q); q += w; }
+    else for (let p = from; p < from + w; p += 1, q += 1) roles[q] = own[p] === n ? state[p]! : FILL_IGNORED;
   }
   const piece = { width: w, height: h, data: part };
   const ground = restrictSurround(piece, roles);
   const filled = fillPiece(piece, roles, ground, options);
   if (!filled) return false;
   carryLight({ width: w, height: h, data: filled }, ground ?? roles, options.native);
-  for (let q = roles.indexOf(FILL_HOLE); q >= 0; q = roles.indexOf(FILL_HOLE, q + 1)) {
-    const to = (y0 + Math.floor(q / w)) * width + x0 + (q % w);
-    state[to] = FILL_KNOWN;
-    for (let c = 0; c < 3; c += 1) data[to * 4 + c] = filled[q * 4 + c]!;
+  for (let y = 0, q = 0; y < h; y += 1) {
+    const rowTo = (y0 + y) * width + x0;
+    for (let x = 0; x < w; x += 1, q += 1) {
+      if (roles[q] !== FILL_HOLE) continue;
+      const to = rowTo + x, to4 = to * 4, q4 = q * 4;
+      state[to] = FILL_KNOWN;
+      data[to4] = filled[q4]!; data[to4 + 1] = filled[q4 + 1]!; data[to4 + 2] = filled[q4 + 2]!;
+    }
   }
   return true;
 }
@@ -115,22 +120,60 @@ function fillInto(image: TextureFillImage, state: Uint8Array, own: Uint8Array, n
 /** The hole's pixels by the part they belong to: how many there are, and the box around them. */
 export function holesOf(state: Uint8Array, own: Uint8Array | null, width: number): Map<number, { x0: number; y0: number; x1: number; y1: number; pixels: number }> {
   const holes = new Map<number, { x0: number; y0: number; x1: number; y1: number; pixels: number }>();
-  const end = state.lastIndexOf(FILL_HOLE) + 1;
-  let last = -1, hole = { x0: 0, y0: 0, x1: 0, y1: 0, pixels: 0 };
-  for (let q = Math.max(0, state.indexOf(FILL_HOLE)), y = Math.floor(q / width), x = q - y * width; q < end; q += 1, x += 1) {
-    if (x === width) { x = 0; y += 1; }
-    if (state[q] !== FILL_HOLE) continue;
-    const n = own ? own[q]! : 0;
-    if (n !== last) {
-      last = n;
-      const known = holes.get(n);
-      hole = known ?? { x0: x, y0: y, x1: x, y1: y, pixels: 0 };
-      if (!known) holes.set(n, hole);
+  const first = state.indexOf(FILL_HOLE);
+  if (first < 0) return holes;
+  const last = state.lastIndexOf(FILL_HOLE);
+  const y0 = Math.floor(first / width), y1 = Math.floor(last / width);
+  if (!own) {
+    let x0 = width, x1 = 0, pixels = 0;
+    for (let y = y0; y <= y1; y += 1) {
+      const rowStart = y * width, rowEnd = Math.min(last + 1, rowStart + width);
+      let q = state.indexOf(FILL_HOLE, y === y0 ? first : rowStart);
+      if (q < 0 || q >= rowEnd) continue;
+      const startX = q - rowStart;
+      if (startX < x0) x0 = startX;
+      let lastX = startX;
+      pixels += 1;
+      for (q += 1; q < rowEnd; q += 1) {
+        if (state[q] === FILL_HOLE) { lastX = q - rowStart; pixels += 1; }
+      }
+      if (lastX >= x1) x1 = lastX + 1;
     }
-    hole.pixels += 1;
-    if (x < hole.x0) hole.x0 = x;
-    if (x >= hole.x1) hole.x1 = x + 1;
-    hole.y1 = y + 1;
+    holes.set(0, { x0, y0, x1, y1: y1 + 1, pixels });
+    return holes;
+  }
+  type Hole = { x0: number; y0: number; x1: number; y1: number; pixels: number };
+  const byPart = new Array<Hole | undefined>(256);
+  const order: number[] = [];
+  let lastPart = -1, hole: Hole = { x0: 0, y0: 0, x1: 0, y1: 0, pixels: 0 };
+  for (let y = y0; y <= y1; y += 1) {
+    const rowStart = y * width, rowEnd = Math.min(last + 1, rowStart + width);
+    let q = state.indexOf(FILL_HOLE, y === y0 ? first : rowStart);
+    if (q < 0 || q >= rowEnd) continue;
+    for (; q < rowEnd; q += 1) {
+      if (state[q] !== FILL_HOLE) continue;
+      const n = own[q]!;
+      if (n !== lastPart) {
+        lastPart = n;
+        let known = byPart[n];
+        if (!known) {
+          const x = q - rowStart;
+          known = { x0: x, y0: y, x1: x, y1: y, pixels: 0 };
+          byPart[n] = known;
+          order.push(n);
+        }
+        hole = known;
+      }
+      const x = q - rowStart;
+      hole.pixels += 1;
+      if (x < hole.x0) hole.x0 = x;
+      if (x >= hole.x1) hole.x1 = x + 1;
+      hole.y1 = y + 1;
+    }
+  }
+  for (let i = 0; i < order.length; i += 1) {
+    const n = order[i]!;
+    holes.set(n, byPart[n]!);
   }
   return holes;
 }

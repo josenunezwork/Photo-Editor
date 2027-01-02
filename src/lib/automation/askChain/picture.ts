@@ -53,27 +53,63 @@ export function scaledAgain(now: Pixels, was: Pixels, seen: Pixels, edge: number
   }
   return box.right ? meanOf(now, seen, whole(now), { seen, box }) : { ...seen, data: seen.data.slice() };
 }
-/** `had`: all outside of the box is as it was seen before. */
-function meanOf({ data, width: row }: Pixels, to: Size, area: Box, had?: { readonly seen: Pixels; readonly box: Box }): Pixels {
-  const out: Pixels = had ? { width: to.width, height: to.height, data: had.seen.data.slice() } : blank(to.width, to.height), from: Size = { width: area.right - area.left, height: area.bottom - area.top };
-  const kx = from.width / out.width, ky = from.height / out.height, left = new Int32Array(out.width), right = new Int32Array(out.width), sums = new Float64Array(out.width * 4);
-  for (let x = 0; x < out.width; x += 1) { left[x] = Math.floor(x * kx); right[x] = Math.max(left[x]! + 1, Math.min(from.width, Math.floor((x + 1) * kx))); }
-  const cells = had ? { left: Math.max(0, Math.floor(had.box.left / kx) - 1), top: Math.max(0, Math.floor(had.box.top / ky) - 1), right: Math.min(out.width, Math.ceil(had.box.right / kx) + 1), bottom: Math.min(out.height, Math.ceil(had.box.bottom / ky) + 1) } : { left: 0, top: 0, right: out.width, bottom: out.height };
+export interface ScaledRegion {
+  readonly fullWidth: number;
+  readonly fullHeight: number;
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8ClampedArray;
+}
+
+export function scaledCells(from: Pixels, edge: number, cells: Box, most = 1): ScaledRegion {
+  const by = Math.min(most, edge / Math.max(from.width, from.height));
+  const fullWidth = Math.max(1, Math.round(from.width * by)), fullHeight = Math.max(1, Math.round(from.height * by));
+  const left = Math.max(0, Math.floor(cells.left)), top = Math.max(0, Math.floor(cells.top));
+  const right = Math.min(fullWidth, Math.ceil(cells.right)), bottom = Math.min(fullHeight, Math.ceil(cells.bottom));
+  const width = Math.max(0, right - left), height = Math.max(0, bottom - top), data = new Uint8ClampedArray(width * height * 4);
+  if (width > 0 && height > 0) fillMean(from, whole(from), { width: fullWidth, height: fullHeight }, { left, top, right, bottom }, data, width, left, top);
+  return { fullWidth, fullHeight, left, top, width, height, data };
+}
+
+function fillMean({ data, width: row }: Pixels, area: Box, to: Size, cells: Box, dst: Uint8ClampedArray, dstWidth: number, dstOffX: number, dstOffY: number): void {
+  const spanX = cells.right - cells.left, spanY = cells.bottom - cells.top;
+  if (spanX <= 0 || spanY <= 0) return;
+  const fromW = area.right - area.left, fromH = area.bottom - area.top, kx = fromW / to.width, ky = fromH / to.height;
+  const row4 = row * 4, dstRow4 = dstWidth * 4;
+  const left4 = new Int32Array(spanX), right4 = new Int32Array(spanX), span = new Int32Array(spanX), sums = new Float64Array(spanX * 4);
+  for (let i = 0; i < spanX; i += 1) {
+    const x = cells.left + i, lx = Math.floor(x * kx), rx = Math.max(lx + 1, Math.min(fromW, Math.floor((x + 1) * kx)));
+    left4[i] = (area.left + lx) * 4; right4[i] = (area.left + rx) * 4; span[i] = rx - lx;
+  }
   for (let y = cells.top; y < cells.bottom; y += 1) {
-    const y0 = Math.floor(y * ky), y1 = Math.max(y0 + 1, Math.min(from.height, Math.floor((y + 1) * ky)));
+    const y0 = Math.floor(y * ky), y1 = Math.max(y0 + 1, Math.min(fromH, Math.floor((y + 1) * ky))), dy = y1 - y0;
     sums.fill(0);
     // Whole numbers all the way: row by row the sums are the same as square by square, and the photo is read in its own order.
-    for (let v = y0; v < y1; v += 1) for (let x = cells.left, to = x * 4; x < cells.right; x += 1, to += 4) {
-      let r = 0, g = 0, b = 0, a = 0;
-      for (let at = ((v + area.top) * row + area.left + left[x]!) * 4, end = at + (right[x]! - left[x]!) * 4; at < end; at += 4) { const k = data[at + 3]!; r += data[at]! * k; g += data[at + 1]! * k; b += data[at + 2]! * k; a += k; }
-      sums[to]! += r; sums[to + 1]! += g; sums[to + 2]! += b; sums[to + 3]! += a;
+    for (let v = y0; v < y1; v += 1) {
+      const vOff = (v + area.top) * row4;
+      for (let i = 0, s = 0; i < spanX; i += 1, s += 4) {
+        let r = 0, g = 0, b = 0, a = 0;
+        for (let at = vOff + left4[i]!, end = vOff + right4[i]!; at < end; at += 4) { const k = data[at + 3]!; r += data[at]! * k; g += data[at + 1]! * k; b += data[at + 2]! * k; a += k; }
+        sums[s]! += r; sums[s + 1]! += g; sums[s + 2]! += b; sums[s + 3]! += a;
+      }
     }
-    for (let x = cells.left, to = x * 4; x < cells.right; x += 1, to += 4) {
-      const a = sums[to + 3]!, at = y * out.width * 4 + to;
-      if (a) { out.data[at] = sums[to]! / a; out.data[at + 1] = sums[to + 1]! / a; out.data[at + 2] = sums[to + 2]! / a; }
-      out.data[at + 3] = a / ((right[x]! - left[x]!) * (y1 - y0));
+    const outRow = (y - dstOffY) * dstRow4 + (cells.left - dstOffX) * 4;
+    for (let i = 0, s = 0; i < spanX; i += 1, s += 4) {
+      const a = sums[s + 3]!, at = outRow + s;
+      if (a) { dst[at] = sums[s]! / a; dst[at + 1] = sums[s + 1]! / a; dst[at + 2] = sums[s + 2]! / a; }
+      dst[at + 3] = a / (span[i]! * dy);
     }
   }
+}
+
+/** `had`: all outside of the box is as it was seen before. */
+function meanOf(from: Pixels, to: Size, area: Box, had?: { readonly seen: Pixels; readonly box: Box }): Pixels {
+  const out: Pixels = had ? { width: to.width, height: to.height, data: had.seen.data.slice() } : blank(to.width, to.height);
+  const kx = (area.right - area.left) / out.width, ky = (area.bottom - area.top) / out.height;
+  const cells = had ? { left: Math.max(0, Math.floor(had.box.left / kx) - 1), top: Math.max(0, Math.floor(had.box.top / ky) - 1), right: Math.min(out.width, Math.ceil(had.box.right / kx) + 1), bottom: Math.min(out.height, Math.ceil(had.box.bottom / ky) + 1) } : { left: 0, top: 0, right: out.width, bottom: out.height };
+  fillMean(from, area, to, cells, out.data, out.width, 0, 0);
   return out;
 }
 

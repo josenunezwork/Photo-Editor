@@ -3,6 +3,7 @@
  * thing is taken away on a smaller copy, and only what changed there goes back into the photo; what is finer than that stays the photo's
  * own, and the place gets such grain back from beside it. Sharp ground, as sand or cloth, is worked on in full.
  */
+import { scaledCells } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/fillRoles';
 import { boxOfValue } from '@/lib/pixelOps/stepsToValue';
@@ -33,23 +34,59 @@ function betweens(from: number, to: number, long: number, short: number): { read
   return { first, share };
 }
 
-/** Whether `copy` shows the ground around the place as well as `photo` does. `mark`: the place, `across` pixels to a row. */
-export function isSoft(photo: Pixels, copy: Pixels, mark: Mark, across: number): boolean {
-  const place = placeOf(photo, mark, across, AROUND), offs = new Uint32Array(256);
-  if (!place || copy.width < 2 || copy.height < 2) return false;
-  const [left, top, right, bottom] = place, us = betweens(left, right, photo.width, copy.width), vs = betweens(top, bottom, photo.height, copy.height), down = mark.length / across;
+function checkSoft(
+  photo: Pixels,
+  copyData: Uint8ClampedArray,
+  copyStride: number,
+  offX: number,
+  offY: number,
+  place: readonly [number, number, number, number],
+  us: { readonly first: Int32Array; readonly share: Float32Array },
+  vs: { readonly first: Int32Array; readonly share: Float32Array },
+  mark: Mark,
+  across: number,
+): boolean {
+  const [left, top, right, bottom] = place, offs = new Uint32Array(256), down = mark.length / across;
+  const stride4 = copyStride * 4;
   let many = 0, sum = 0;
   for (let y = top; y < bottom; y += EVERY) for (let x = left; x < right; x += EVERY) {
     if (mark[Math.min(down - 1, Math.floor((y + 0.5) * down / photo.height)) * across + Math.min(across - 1, Math.floor((x + 0.5) * across / photo.width))]) continue;
-    const p = (y * photo.width + x) * 4, a = us.share[x - left]!, b = vs.share[y - top]!, q = (vs.first[y - top]! * copy.width + us.first[x - left]!) * 4, r = q + copy.width * 4;
+    const p = (y * photo.width + x) * 4, a = us.share[x - left]!, b = vs.share[y - top]!, q = ((vs.first[y - top]! - offY) * copyStride + (us.first[x - left]! - offX)) * 4, r = q + stride4;
     let off = 0;
-    for (let c = 0; c < 3; c += 1) off += Math.abs(photo.data[p + c]! - (copy.data[q + c]! * (1 - a) + copy.data[q + 4 + c]! * a) * (1 - b) - (copy.data[r + c]! * (1 - a) + copy.data[r + 4 + c]! * a) * b) / 3;
+    for (let c = 0; c < 3; c += 1) off += Math.abs(photo.data[p + c]! - (copyData[q + c]! * (1 - a) + copyData[q + 4 + c]! * a) * (1 - b) - (copyData[r + c]! * (1 - a) + copyData[r + 4 + c]! * a) * b) / 3;
     many += 1; sum += off; offs[Math.min(255, Math.round(off))]! += 1;
   }
   if (many < LEAST || sum > MEAN * many) return false;
   let past = many * 0.01, worst = 255;
   while (worst > 0 && past >= offs[worst]!) { past -= offs[worst]!; worst -= 1; }
   return worst <= WORST;
+}
+
+/** Whether `copy` shows the ground around the place as well as `photo` does. `mark`: the place, `across` pixels to a row. */
+export function isSoft(photo: Pixels, copy: Pixels, mark: Mark, across: number): boolean {
+  const place = placeOf(photo, mark, across, AROUND);
+  if (!place || copy.width < 2 || copy.height < 2) return false;
+  const [left, top, right, bottom] = place, us = betweens(left, right, photo.width, copy.width), vs = betweens(top, bottom, photo.height, copy.height);
+  return checkSoft(photo, copy.data, copy.width, 0, 0, place, us, vs, mark, across);
+}
+
+/** Whether `scaled(photo, edge)` shows the ground around the place as well as `photo` does, computing only the cells it reads. */
+export function isSoftAt(photo: Pixels, edge: number, mark: Mark, across: number): boolean {
+  const place = placeOf(photo, mark, across, AROUND);
+  if (!place) return false;
+  const [left, top, right, bottom] = place;
+  if (right <= left || bottom <= top) return false;
+  const by = Math.min(1, edge / Math.max(photo.width, photo.height));
+  const copyW = Math.max(1, Math.round(photo.width * by)), copyH = Math.max(1, Math.round(photo.height * by));
+  if (copyW < 2 || copyH < 2) return false;
+  const us = betweens(left, right, photo.width, copyW), vs = betweens(top, bottom, photo.height, copyH);
+  const region = scaledCells(photo, edge, {
+    left: us.first[0]!,
+    top: vs.first[0]!,
+    right: Math.min(copyW, us.first[right - left - 1]! + 2),
+    bottom: Math.min(copyH, vs.first[bottom - top - 1]! + 2),
+  });
+  return checkSoft(photo, region.data, region.width, region.left, region.top, place, us, vs, mark, across);
 }
 
 /** Around all that is not 0: left, top, right, bottom. */
