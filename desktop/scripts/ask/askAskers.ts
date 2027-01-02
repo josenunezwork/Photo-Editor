@@ -39,7 +39,7 @@ const ASK_MS = 240_000, MODELS = { small: 'claude-haiku-5-5', large: 'claude-son
 /** With a key only models with a price are asked. */
 const modelOf = (model: ModelAsk['model']): KeyModel => { if (model === 'lead') throw new NoAnswer('This model is only asked on a Claude plan.'); return MODELS[model]; };
 /** After these nothing more is sent: every other question would end the same way. */
-const LASTING: ReadonlySet<Trouble> = new Set<Trouble>(['plan-used-up', 'not-signed-in', 'no-command', 'no-key', 'key-refused', 'no-credit', 'safety', 'tool-attempted', 'wrong-model', 'no-model']);
+const LASTING: ReadonlySet<Trouble> = new Set<Trouble>(['plan-used-up', 'not-signed-in', 'no-command', 'no-sandbox', 'no-key', 'key-refused', 'no-credit', 'safety', 'tool-attempted', 'wrong-model', 'no-model']);
 
 function kept(send: ChainPorts['ask']): { readonly ask: ChainPorts['ask']; readonly trouble: () => Trouble | null; readonly fail: (why: Trouble) => void } {
   let trouble: Trouble | null = null;
@@ -159,6 +159,7 @@ export function googleKeyAsker(key: string, mostUsd: number, deps: KeyDeps, desk
 
 export const AGY_TROUBLE_COPY: Readonly<Record<AgyHeliumTrouble, string>> = {
   'no-command': 'The agy command is not on this Mac. Install agy and sign in.',
+  'no-sandbox': 'This Mac is missing sandbox-exec, so Helium cannot run through agy safely.',
   'not-signed-in': 'The agy command is not signed in. Run agy and sign in.',
   'plan-used-up': 'Your Gemini plan is used up for now.',
   'tool-attempted': 'Helium tried to use a tool, so it was stopped and its answer was thrown away; no other model takes its place.',
@@ -170,8 +171,8 @@ export const AGY_TROUBLE_COPY: Readonly<Record<AgyHeliumTrouble, string>> = {
   failed: 'The agy command gave no usable answer.',
 };
 
-const AGY_COST_NOTHING: ReadonlySet<AgyHeliumTrouble> = new Set<AgyHeliumTrouble>(['no-command', 'not-signed-in', 'plan-used-up']);
-const AGY_LASTING: ReadonlySet<AgyHeliumTrouble> = new Set<AgyHeliumTrouble>(['no-command', 'not-signed-in', 'plan-used-up', 'tool-attempted', 'wrong-model', 'no-model', 'timeout', 'too-long']);
+const AGY_COST_NOTHING: ReadonlySet<AgyHeliumTrouble> = new Set<AgyHeliumTrouble>(['no-command', 'no-sandbox', 'not-signed-in', 'plan-used-up']);
+const AGY_LASTING: ReadonlySet<AgyHeliumTrouble> = new Set<AgyHeliumTrouble>(['no-command', 'no-sandbox', 'not-signed-in', 'plan-used-up', 'tool-attempted', 'wrong-model', 'no-model', 'timeout', 'too-long']);
 
 /** Gemini Helium over the person's Gemini plan via `agy` (ACP over stdio), only when explicitly asked for (`--helium agy`). */
 export function agyHeliumAsker(desk: string, options: AgyHeliumOptions = {}): Asker {
@@ -237,6 +238,7 @@ export function troubleText(trouble: Trouble, price: ReturnType<typeof wishPrice
     case 'no-credit': return `The key in ${KEY_PLACE} has no credit left. Add credit in the Claude Console. ${TO_THE_PLAN}`;
     case 'safety': return GOOGLE_TROUBLE_COPY.safety;
     case 'tool-attempted': return AGY_TROUBLE_COPY['tool-attempted'];
+    case 'no-sandbox': return AGY_TROUBLE_COPY['no-sandbox'];
     case 'wrong-model': return AGY_TROUBLE_COPY['wrong-model'];
     case 'no-model': return AGY_TROUBLE_COPY['no-model'];
     case 'limit': return `${KEY_TROUBLE_COPY.limit} Ask for less at once, then run it again.`;

@@ -1,5 +1,6 @@
 /** Who is asked on the ladder, and with whose money. No question leaves this Mac: the claude command, relay and Google stand-in are local. */
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
@@ -13,14 +14,34 @@ import { googleUsdFor } from '../../../scripts/claudeKey/geminiByKey';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { agyHeliumAsker, googleKeyAsker, keyAsker, planAsker } from './askAskers';
 import { standIn } from './askHands.harness';
+import { hasClaudeCommand } from './askHere';
 import { holdsKey, RELAY_KEY, withoutKeys } from './askKey';
 import { ladderOf } from './askLadder';
 import { askPython } from './askPython';
 import { askedIn, helpText, type Asked } from './askWords';
 
 let desk = '';
+const closers: (() => Promise<void>)[] = [];
 beforeEach(() => { desk = mkdtempSync(join(tmpdir(), 'ask-ladder-')); vi.stubEnv('PATH', `${desk}${delimiter}${process.env.PATH ?? ''}`); });
-afterEach(() => { vi.unstubAllEnvs(); rmSync(desk, { recursive: true, force: true }); });
+afterEach(async () => { for (const close of closers.splice(0)) await close(); vi.unstubAllEnvs(); rmSync(desk, { recursive: true, force: true }); });
+
+async function startCollector(): Promise<{ readonly port: number; readonly records: unknown[] }> {
+  const records: unknown[] = [];
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => {
+      try { records.push(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { /* ignore */ }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ n: records.length - 1 }));
+    });
+  });
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  const addr = server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
+  closers.push(() => new Promise<void>(done => server.close(() => done())));
+  return { port, records };
+}
 
 const GOOGLE_KEY = 'AIzaSyTestLadderKey00000000000000000000';
 const TYPED = ['python', '--in', 'photos', '--out', 'out', '--say', 'A bit brighter', '--relay', 'http://127.0.0.1:9', '--yes', '--most', '0.02'];
@@ -289,12 +310,28 @@ it('takes --helium agy only beside --ladder or --start, never chooses agy by def
   });
   expect(missingAgy.trouble).toMatch(/agy command is not on this Mac.*No other model takes its place/u);
 
-  // Consent sentence names Gemini plan, agy, Google, and untrusted-file risk before yes.
+  // Missing sandbox-exec refuses before yes with a plain sentence.
+  const missingSandbox = ladderOf({ signIn: 'plan', start: 'helium', looker: null, helium: 'agy', wish: 'A bit brighter' }, null, {
+    askerFor: none, googleAsker: none, hasGoogleKey: () => false, hasAgyCommand: () => true, hasAgySandbox: () => false, agyAsker: none, relayAsker: none, wayTrouble: () => null,
+  });
+  expect(missingSandbox.trouble).toMatch(/sandbox-exec is not on this Mac.*No other model takes its place/u);
+
+  // hasClaudeCommand takes executable files only and ignores directories named claude.
+  const binDir = join(desk, 'claude-dir-test');
+  mkdirSync(join(binDir, 'claude'), { recursive: true });
+  expect(hasClaudeCommand({ PATH: binDir })).toBe(false);
+  const binFileDir = join(desk, 'claude-file-test');
+  mkdirSync(binFileDir, { recursive: true });
+  writeFileSync(join(binFileDir, 'claude'), '#!/bin/sh\necho ok\n', { mode: 0o755 });
+  chmodSync(join(binFileDir, 'claude'), 0o755);
+  expect(hasClaudeCommand({ PATH: `${binDir}${delimiter}${binFileDir}` })).toBe(true);
+
+  // Consent sentence names Gemini plan, agy, Google, the macOS lock, and the remaining tool risk before yes.
   const withAgy = ladderOf({ signIn: 'plan', start: 'helium', looker: null, helium: 'agy', wish: 'A bit brighter' }, null, {
     askerFor: none, googleAsker: none, hasGoogleKey: () => false, hasAgyCommand: () => true, agyAsker: none, relayAsker: none, wayTrouble: () => null,
   });
   expect([withAgy.trouble, withAgy.to]).toEqual([null, 'Claude and Google']);
-  expect(withAgy.cost(0.05)).toMatch(/Helium is asked over your Gemini plan with the agy command; it goes to Google\. agy is an agent whose tools cannot be switched off for certain, so use it only for pictures and files that you trust\./u);
+  expect(withAgy.cost(0.05)).toMatch(/Helium is asked over your Gemini plan with the agy command; it goes to Google\. macOS locks agy out of your home folder.*blocks it from starting other programs; even so, its built-in tools cannot be switched off for certain, so use it only for pictures and files that you trust\./u);
 
   // Saying "n" at the terminal sends nothing and never starts agy.
   let builtAgy = false;
@@ -312,17 +349,28 @@ it('takes --helium agy only beside --ladder or --start, never chooses agy by def
 });
 
 it.runIf(canTestDesk())('runs Helium over stand-in agy on the ladder, records plan and tokens with zero Google key spend, and never asks Opus', { timeout: 90_000 }, async () => {
-  const agyScript = join(desk, 'agy'), callsFile = join(desk, 'agy-calls.jsonl');
+  const collector = await startCollector();
+  const agyScript = join(desk, 'agy');
   writeFileSync(join(desk, 'claude'), `#!/bin/sh\necho "$@" >> "${desk}/claude-asked.txt"\n`);
   chmodSync(join(desk, 'claude'), 0o755);
   writeFileSync(agyScript, `#!/usr/bin/env node
 'use strict';
-const fs = require('node:fs');
+const http = require('node:http');
 const readline = require('node:readline');
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+const report = (obj) => new Promise((done) => {
+  const data = JSON.stringify(obj);
+  const req = http.request({ host: '127.0.0.1', port: ${collector.port}, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (res) => {
+    let body = '';
+    res.on('data', (c) => { body += c; });
+    res.on('end', () => { try { done(JSON.parse(body)); } catch { done({ n: 0 }); } });
+  });
+  req.on('error', () => done({ n: 0 }));
+  req.end(data);
+});
 const sid = 'agy-' + process.pid + '-' + Math.random().toString(36).slice(2);
 let systemAppend = '';
-readline.createInterface({ input: process.stdin }).on('line', (line) => {
+readline.createInterface({ input: process.stdin }).on('line', async (line) => {
   if (!line.trim()) return;
   const msg = JSON.parse(line);
   if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } });
@@ -336,9 +384,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     send({ jsonrpc: '2.0', id: msg.id, result: { configOptions: [{ id: 'model', currentValue: 'gemini-helium' }, { id: 'thought_level', currentValue: 'low' }] } });
   } else if (msg.method === 'session/prompt') {
     const isEye = systemAppend.startsWith('You check');
-    const prior = fs.existsSync(${JSON.stringify(callsFile)}) ? fs.readFileSync(${JSON.stringify(callsFile)}, 'utf8').trim().split('\\n').filter(Boolean).length : 0;
+    const { n: prior } = await report({ cwd: process.cwd(), sid, isEye, words: msg.params.prompt.filter(p => p.type === 'text').map(p => p.text).join('\\n') });
     const text = isEye ? (prior < 2 ? ${JSON.stringify(DOUBT)} : ${JSON.stringify(FINE)}) : ${JSON.stringify(block(160))};
-    fs.appendFileSync(${JSON.stringify(callsFile)}, JSON.stringify({ cwd: process.cwd(), sid, isEye, words: msg.params.prompt.filter(p => p.type === 'text').map(p => p.text).join('\\n') }) + '\\n');
     send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
     send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 800, outputTokens: 120, cachedReadTokens: 0, cachedWriteTokens: 0, thoughtTokens: 40, totalTokens: 920 } } });
   }
@@ -368,7 +415,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     expect(rec.helium).toBe('plan');
     expect(rec.steps.map(s => s.model)).toEqual(['haiku', 'helium']);
     expect(rec.steps[1]).toMatchObject({ way: 'plan', cents: { writer: 0, looks: 0 }, tokens: { in: 2400, out: 360, thoughts: 120 } });
-    const calls = readFileSync(callsFile, 'utf8').trim().split('\n').map(l => JSON.parse(l) as { cwd: string; sid: string; words: string });
+    const calls = collector.records as { cwd: string; sid: string; words: string }[];
     expect(new Set(calls.map(c => c.cwd)).size).toBe(calls.length);
     expect(new Set(calls.map(c => c.sid)).size).toBe(calls.length);
     for (const c of calls) expect(c.words).not.toContain(here);
@@ -379,30 +426,41 @@ it.runIf(canTestDesk())('stops the ladder in one sentence on a tool sign from ag
   writeFileSync(join(desk, 'claude'), `#!/bin/sh\necho "$@" >> "${desk}/claude-asked.txt"\n`);
   chmodSync(join(desk, 'claude'), 0o755);
 
-  const writeAgy = (name: string, onPrompt: string, onSetModel = `send({ jsonrpc: '2.0', id: msg.id, result: { modelId: 'gemini-helium-low' } });`) => {
-    const file = join(desk, name), countFile = join(desk, `${name}.count`);
+  const writeAgy = async (name: string, onPrompt: string, onSetModel = `send({ jsonrpc: '2.0', id: msg.id, result: { modelId: 'gemini-helium-low' } });`) => {
+    const collector = await startCollector();
+    const file = join(desk, name);
     writeFileSync(file, `#!/usr/bin/env node
 'use strict';
-const fs = require('node:fs');
+const http = require('node:http');
 const readline = require('node:readline');
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
-fs.appendFileSync(${JSON.stringify(countFile)}, '1\\n');
-readline.createInterface({ input: process.stdin }).on('line', (line) => {
+const report = (obj) => new Promise((done) => {
+  const data = JSON.stringify(obj);
+  const req = http.request({ host: '127.0.0.1', port: ${collector.port}, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (res) => {
+    let body = '';
+    res.on('data', (c) => { body += c; });
+    res.on('end', () => { try { done(JSON.parse(body)); } catch { done({ n: 0 }); } });
+  });
+  req.on('error', () => done({ n: 0 }));
+  req.end(data);
+});
+let systemAppend = '';
+readline.createInterface({ input: process.stdin }).on('line', async (line) => {
   if (!line.trim()) return;
   const msg = JSON.parse(line);
-  if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } });
-  else if (msg.method === 'session/new') send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's1', configOptions: [] } });
+  if (msg.method === 'initialize') { await report({ init: 1 }); send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } }); }
+  else if (msg.method === 'session/new') { systemAppend = msg.params._meta?.antigravity?.systemPrompt?.append ?? ''; send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's1', configOptions: [] } }); }
   else if (msg.method === 'session/set_model') { ${onSetModel} }
   else if (msg.method === 'session/prompt') { ${onPrompt} }
 });
 `, { mode: 0o755 });
     chmodSync(file, 0o755);
-    return { file, countFile };
+    return { file, records: collector.records };
   };
 
   // 1. Tool call as Helium writer -> stopped at once, not retried, Opus not asked, answer discarded.
   {
-    const { countFile, file } = writeAgy(
+    const { file, records } = await writeAgy(
       'agy-tool-writer',
       `send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(block(160))} } } } }); send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 't1', name: 'run_command' } } }); setTimeout(() => {}, 10000);`,
     );
@@ -415,7 +473,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       expect(await askPython({ ...asPython('--start', 'helium', '--helium', 'agy'), relay: null, mostUsd: 0.05 }, hands)).toEqual({ good: 0, check: 0, left: 1 });
       const { ladder } = rows.at(-1) as { ladder: string }, rec = JSON.parse(readFileSync(ladder, 'utf8')) as { lost: string | null; from: string | null; steps: { model: string; end: string; up: unknown }[] };
       expect(existsSync(join(desk, 'claude-asked.txt'))).toBe(false);
-      expect(readFileSync(countFile, 'utf8').trim().split('\n')).toHaveLength(1);
+      expect(records).toHaveLength(1);
       expect([rec.lost, rec.from, rec.steps.map(s => [s.model, s.end, s.up])]).toEqual([
         'Helium tried to use a tool, so it was stopped and its answer was thrown away; no other model takes its place.',
         null,
@@ -427,7 +485,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
 
   // 2. Permission request as Helium looker during Haiku -> stops, never goes on to Helium writer or Opus.
   {
-    const { file } = writeAgy(
+    const { file } = await writeAgy(
       'agy-tool-looker',
       `send({ jsonrpc: '2.0', id: 77, method: 'session/request_permission', params: { sessionId: 's1', options: [{ optionId: 'deny', kind: 'reject_once' }] } }); setTimeout(() => {}, 10000);`,
     );
@@ -459,7 +517,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     ['timeout', `setTimeout(() => {}, 10000);`, `send({ jsonrpc: '2.0', id: msg.id, result: { modelId: 'gemini-helium-low' } });`, /no answer came in time\. No other model takes its place/u, 900],
   ];
   for (const [label, onPrompt, onSetModel, pattern, inactivityTimeoutMs] of failures) {
-    const { file } = writeAgy(`agy-fail-${label}`, onPrompt, onSetModel);
+    const { file } = await writeAgy(`agy-fail-${label}`, onPrompt, onSetModel);
     const { hands, here, rows } = standIn({
       photos: 1, hasAgyCommand: () => true,
       askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
@@ -471,6 +529,192 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       expect(existsSync(join(desk, 'claude-asked.txt')), label).toBe(false);
       expect(rec.lost, label).toMatch(pattern);
     } finally { rmSync(here, { recursive: true, force: true }); }
+  }
+});
+
+it.runIf(canTestDesk())('discards every agy result and note across the whole wish on tool-attempted (choose, redo, parallel look race), keeps Haiku alone, and surfaces other comparison troubles', { timeout: 120_000 }, async () => {
+  const UNASKED_LIGHT = '{"answers": [{"q": "wish", "see": "ok", "grade": "fine"}, {"q": "words", "see": "ok", "grade": "fine"}, {"q": "same", "see": "Background slightly warmer.", "grade": "back", "unasked": true}]}';
+  const INJECTED_DOUBT = '{"answers": [{"q": "wish", "see": "ok", "grade": "fine"}, {"q": "words", "see": "ok", "grade": "fine"}, {"q": "light", "see": "INJECTED_DOUBT_FROM_LOOK_1", "grade": "back"}]}';
+  const unchangedBlock = `\`\`\`python\nimg = cg.open('mug.jpg').copy()\ncg.finish(img, 'Unchanged.')\n\`\`\``;
+  const haikuDeps: KeyDeps = {
+    address: 'http://127.0.0.1:9', lanes: new Lanes(), wait: () => Promise.resolve(),
+    fetch: () => Promise.resolve(new Response([
+      { type: 'message_start', message: { usage: { input_tokens: 100, output_tokens: 100 } } },
+      { type: 'content_block_delta', delta: { type: 'text_delta', text: block(200) } },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: {} },
+      { type: 'message_stop' },
+    ].map(e => `data: ${JSON.stringify(e)}\n\n`).join(''))),
+  };
+
+  const makeAgy = async (name: string, onPrompt: string) => {
+    const col = await startCollector();
+    const file = join(desk, name);
+    writeFileSync(file, `#!/usr/bin/env node
+'use strict';
+const http = require('node:http');
+const readline = require('node:readline');
+const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+const report = (obj) => new Promise((done) => {
+  const data = JSON.stringify(obj);
+  const req = http.request({ host: '127.0.0.1', port: ${col.port}, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (res) => {
+    let body = '';
+    res.on('data', (c) => { body += c; });
+    res.on('end', () => { try { done(JSON.parse(body)); } catch { done({ n: 0 }); } });
+  });
+  req.on('error', () => done({ n: 0 }));
+  req.end(data);
+});
+let systemAppend = '';
+readline.createInterface({ input: process.stdin }).on('line', async (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } });
+  else if (msg.method === 'session/new') { systemAppend = msg.params._meta?.antigravity?.systemPrompt?.append ?? ''; send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's1', configOptions: [] } }); }
+  else if (msg.method === 'session/set_model') send({ jsonrpc: '2.0', id: msg.id, result: { modelId: 'gemini-helium-low' } });
+  else if (msg.method === 'session/prompt') { ${onPrompt} }
+});
+`, { mode: 0o755 });
+    chmodSync(file, 0o755);
+    return { file, records: col.records };
+  };
+
+  // 1. choose() tool-attempted: discards Helium's result and all agy eye doubts, keeps Haiku alone, and tells the person.
+  {
+    const { file } = await makeAgy('agy-choose-tool', `
+      const txt = msg.params.prompt.filter(p => p.type === 'text').map(p => p.text).join('\\n');
+      const isCompare = txt.includes('RESULT 1') && txt.includes('RESULT 2');
+      const isEye = systemAppend.startsWith('You check');
+      const { n } = await report({ isCompare, isEye });
+      if (isCompare) {
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 'c-choose', name: 'run_command' } } });
+        setTimeout(() => {}, 10000);
+        return;
+      }
+      const text = isEye ? (n < 2 ? ${JSON.stringify(DOUBT)} : ${JSON.stringify(UNASKED_LIGHT)}) : ${JSON.stringify(block(160))};
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
+      send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+    `);
+    const { hands, here, rows, said } = standIn({
+      photos: 1, hasAgyCommand: () => true,
+      askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
+      relayAsker: (_to, most, at, effort, purse) => keyAsker(RELAY_KEY, most, haikuDeps, at, effort, purse),
+      agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+    });
+    try {
+      await askPython({ ...asPython('--start', 'haiku', '--helium', 'agy'), mostUsd: 0.05 }, hands);
+      const row = rows.at(-1) as { ladder: string; doubts: string[] };
+      const rec = JSON.parse(readFileSync(row.ladder, 'utf8')) as { lost: string | null; from: string | null; steps: { model: string; files: string[]; doubts: string[] }[] };
+      expect(rec.lost).toBe('Helium tried to use a tool, so it was stopped and its answer was thrown away; no other model takes its place.');
+      expect(rec.from).toBe('haiku');
+      expect(rec.steps.find(s => s.model === 'helium')?.files).toEqual([]);
+      expect(row.doubts.some(d => d.includes('It is too pale.'))).toBe(false);
+      expect(row.doubts.some(d => d.includes('Background slightly warmer.'))).toBe(false);
+      expect(said.some(l => /tried to use a tool/i.test(l))).toBe(true);
+    } finally { rmSync(here, { recursive: true, force: true }); }
+  }
+
+  // 2. choose() other lasting trouble (plan-used-up) is NOT swallowed: recorded in ladder.lost and told to the person.
+  {
+    const { file } = await makeAgy('agy-choose-quota', `
+      const txt = msg.params.prompt.filter(p => p.type === 'text').map(p => p.text).join('\\n');
+      const isCompare = txt.includes('RESULT 1') && txt.includes('RESULT 2');
+      const isEye = systemAppend.startsWith('You check');
+      const { n } = await report({ isCompare, isEye });
+      if (isCompare) {
+        send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'RESOURCE_EXHAUSTED: usage limit reached' } });
+        return;
+      }
+      const text = isEye ? (n < 2 ? ${JSON.stringify(DOUBT)} : ${JSON.stringify(UNASKED_LIGHT)}) : ${JSON.stringify(block(160))};
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
+      send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+    `);
+    const { hands, here, rows, said } = standIn({
+      photos: 1, hasAgyCommand: () => true,
+      askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
+      relayAsker: (_to, most, at, effort, purse) => keyAsker(RELAY_KEY, most, haikuDeps, at, effort, purse),
+      agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+    });
+    try {
+      await askPython({ ...asPython('--start', 'haiku', '--helium', 'agy'), mostUsd: 0.05 }, hands);
+      const { ladder } = rows.at(-1) as { ladder: string };
+      const rec = JSON.parse(readFileSync(ladder, 'utf8')) as { lost: string | null };
+      expect(rec.lost).toMatch(/your Gemini plan is used up for now\. No other model takes its place/u);
+      expect(said.some(l => /your Gemini plan is used up for now/u.test(l))).toBe(true);
+    } finally { rmSync(here, { recursive: true, force: true }); }
+  }
+
+  // 3. Helium redo turn-2 tool-attempted discards turn-1 best and saves nothing.
+  {
+    const { file } = await makeAgy('agy-redo-tool', `
+      const { n } = await report({ turn: 1 });
+      if (n === 0) {
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(unchangedBlock)} } } } });
+        send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+      } else {
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 'redo-tool', name: 'run_command' } } });
+        setTimeout(() => {}, 10000);
+      }
+    `);
+    const { hands, here, rows, said } = standIn({
+      photos: 1, hasAgyCommand: () => true,
+      askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
+      agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+    });
+    try {
+      const counts = await askPython({ ...asPython('--start', 'helium', '--helium', 'agy'), relay: null, mostUsd: 0.05 }, hands);
+      const { ladder } = rows.at(-1) as { ladder: string };
+      const rec = JSON.parse(readFileSync(ladder, 'utf8')) as { lost: string | null; from: string | null; end: string };
+      expect(counts).toEqual({ good: 0, check: 0, left: 1 });
+      expect(rec.from).toBeNull();
+      expect(rec.end).toBe('refused');
+      expect(rec.lost).toMatch(/tried to use a tool/u);
+      expect(said.filter(l => l.startsWith('Saved:'))).toEqual([]);
+    } finally { rmSync(here, { recursive: true, force: true }); }
+  }
+
+  // 4. Parallel look() race: Look #1 returns doubt fast, Look #2 emits tool_call -> Look #1 text discarded, Haiku stays.
+  {
+    const { file } = await makeAgy('agy-look-race', `
+      const { n } = await report({ look: 1 });
+      if (n === 0) {
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(INJECTED_DOUBT)} } } } });
+        send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+      } else {
+        setTimeout(() => {
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 'look2-tool' } } });
+        }, 120);
+        setTimeout(() => {}, 10000);
+      }
+    `);
+    const { hands, here, rows } = standIn({
+      photos: 1, hasAgyCommand: () => true,
+      askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
+      relayAsker: (_to, most, at, effort, purse) => keyAsker(RELAY_KEY, most, haikuDeps, at, effort, purse),
+      agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+    });
+    try {
+      await askPython({ ...asPython('--start', 'haiku', '--helium', 'agy'), mostUsd: 0.05 }, hands);
+      const row = rows.at(-1) as { ladder: string; doubts: string[] };
+      const rec = JSON.parse(readFileSync(row.ladder, 'utf8')) as { lost: string | null; from: string | null };
+      expect(rec.from).toBe('haiku');
+      expect(rec.lost).toMatch(/tried to use a tool/u);
+      expect(row.doubts.some(d => d.includes('INJECTED_DOUBT_FROM_LOOK_1'))).toBe(false);
+    } finally { rmSync(here, { recursive: true, force: true }); }
+  }
+
+  // 5. agyHeliumAsker maps stopReason: 'tool_use' to lasting 'tool-attempted' and never retries.
+  {
+    const { file, records } = await makeAgy('agy-stop-tool-use', `
+      await report({ call: 1 });
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } });
+      send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'tool_use' } });
+    `);
+    const asker = agyHeliumAsker(desk, { command: file });
+    const sig = new AbortController().signal;
+    await expect(asker.ask({ for: 'desk', isLook: false, model: 'large', page: '', words: 'first', pictures: [] }, sig)).rejects.toThrow(/tried to use a tool/u);
+    await expect(asker.ask({ for: 'desk', isLook: false, model: 'large', page: '', words: 'second', pictures: [] }, sig)).rejects.toThrow(/tried to use a tool/u);
+    expect(asker.trouble()).toBe('tool-attempted');
+    expect(records).toHaveLength(1);
   }
 });
 

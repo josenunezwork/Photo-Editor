@@ -84,8 +84,8 @@ export interface LadderRecord<Step extends string = Rung, Eye extends string = L
   tokens?: AnswerTokens;
 }
 
-/** One way to one model. `lost`: why it is gone, in a sentence, or null while it is there. */
-export interface RungAsker { readonly ask: AskModel; readonly lost: () => string | null }
+/** One way to one model. `lost`: why it is gone, in a sentence, or null while it is there. `isTainted`: true once this way tried a tool and nothing it made or said in this run may stay. */
+export interface RungAsker { readonly ask: AskModel; readonly lost: () => string | null; readonly isTainted?: () => boolean }
 export interface LadderAsk extends Omit<OneGoAsk, 'ask' | 'before' | 'mendQuestions'> {
   /** The first model, or whether the wish is hard, which may still be asked: a hard one begins at the top. */
   readonly start: Rung | Promise<HardOrEasy>;
@@ -124,6 +124,20 @@ function sumTokens(all: readonly (AnswerTokens | undefined)[]): AnswerTokens | u
   return any ? { in: input, out: output, ...(cached > 0 ? { cached } : {}), ...(thoughts > 0 ? { thoughts } : {}) } : undefined;
 }
 
+const isTainted = (asker: RungAsker | undefined): boolean => Boolean(asker?.isTainted?.());
+function stripEyeText(ran: Ran): Ran {
+  const codeFindings = ran.record.findings.filter(({ by }) => by === 'code');
+  const ownDoubts = ran.made?.ownDoubts ?? [];
+  const note = ran.end.small
+    ? ran.end.note.replace(`\n\nOne thing to know. ${ran.end.small}`, '').replace(`One thing to know. ${ran.end.small}`, '')
+    : ran.end.note;
+  const doubts = [...codeFindings.map(({ why }) => why), ...ownDoubts];
+  const { small: _small, ...restEnd } = ran.end;
+  const end: OneGoEnd = ran.end.end === 'refused'
+    ? { ...restEnd, note, doubts }
+    : { ...restEnd, end: doubts.length ? 'in doubt' : 'done', note, doubts };
+  return { ...ran, end, record: { ...ran.record, findings: codeFindings } };
+}
 const byWhy = ({ by, isUnasked, weight }: Finding): StepUpWhy => (by === 'code' ? 'code' : isUnasked ? 'unasked' : weight === 1 ? 'small' : 'look');
 /** What speaks against a run, or null where nothing does. That nobody could look at it says nothing against its work: a larger model would not be seen either. A question is for the person, not for the next model. */
 function againstRun({ end: { doubts, end, files, note, question }, made, record: { findings, ran } }: Ran): LadderStep['up'] {
@@ -242,14 +256,22 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
         const stepAnswers = answers.slice(first);
         const writerMissed = stepAnswers.filter(({ to }) => to === 'writer').length > heard.writer;
         const eyeMissed = stepAnswers.filter(({ to }) => to === 'eye').length > heard.looks;
-        lost = (writerMissed ? writer.lost() : null) ?? (eyeMissed ? eye.lost() : null);
-        against = againstRun(ran);
+        const writerTainted = isTainted(writer), eyeTainted = isTainted(eye);
+        lost = (writerTainted ? writer.lost() : null) ?? (eyeTainted ? eye.lost() : null) ?? (writerMissed ? writer.lost() : null) ?? (eyeMissed ? eye.lost() : null);
+        if (writerTainted) {
+          ran = null;
+          against = null;
+        } else {
+          if (eyeTainted && ran) ran = stripEyeText(ran);
+          against = ran ? againstRun(ran) : null;
+        }
       } catch (error) {
-        lost = signal.aborted ? null : writer.lost();
+        lost = signal.aborted ? null : (writer.lost() ?? (isTainted(eye) ? eye.lost() : null));
         if (signal.aborted) broken = { why: `${endedBy(signal)} before it had ended.`, error };
         else if (!lost && !(error instanceof NoAnswer)) broken = { why: 'Its run broke off.', error };
         else against = { why: ['nothing'], said: ['No answer of it could be used.'] };
       }
+      const writerTaintedNow = isTainted(writer);
       const mine = answers.slice(first), sum = (to: 'writer' | 'eye'): number => cents(mine.reduce((all, one) => all + (one.to === to ? one.usd : 0), 0)), stepTokens = sumTokens(mine.map(({ tokens }) => tokens));
       // A light doubt may be none: a middle step may see to it, the top is not asked for it.
       const goesUp = next !== null && !lost && !broken && against !== null && (next !== topStep || against.why.some((why) => !LIGHT.has(why)));
@@ -260,14 +282,14 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
         crashes: mine.filter(({ about }) => about === 'crash').length, redos: ran?.record.redos.length ?? 0, end: ran?.end.end ?? (broken ? 'broke off' : lost ? 'lost' : 'refused'), files: ran?.end.files.map((one) => relative(folder, one)) ?? [], note: ran?.end.note ?? broken?.why ?? lost ?? '', doubts: ran?.end.doubts ?? [], question: ran?.end.question ?? null, up: goesUp && !signal.aborted ? against : null,
       });
       own.lost = lost;
-      if (heard.writer) top = model;
+      if (heard.writer && !writerTaintedNow) top = model;
       await save();
       // What a smaller one made is not lost with the time, at the person's Stop or with a desk that broke.
       if (broken && !all.length) throw broken.error;
 
       const now: Below<Step> = { model, ran, at, said: against?.said ?? [] };
       last = now;
-      if (ran?.end.files.length) all.push(last = { ...now, ran });
+      if (ran?.end.files.length && !writerTaintedNow) all.push(last = { ...now, ran });
       else if (all.length) more.push(broken ? `${names[model]} was asked after that. ${broken.why}` : ran?.end.question ? `${names[model]} was asked after that, and it asks: ${ran.end.question}` : lost ? '' : `${names[model]} was asked after that and made nothing. ${ran?.end.note ?? ''}`.trim());
       if (!goesUp || !against) break;
       if (signal.aborted) {
@@ -285,16 +307,56 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
       const picker = writerOf(top);
       if (own.lost && picker.lost()) return { better: 'split', why: 'Nobody could compare them.' };
       onStep(`${names[top]} looks at the results of ${names[earlier.model]} and ${names[later.model]} beside each other`, { does: 'look' });
-      try { return await pick({ wish: asked.wish, photos: asked.photos, signal, tools, store, folder: join(folder, `choice-${pairs += 1}`), earlier: contender(earlier), later: contender(later), ask: askOf(picker, picker, heard), ...(asked.texts ? { texts: asked.texts } : {}), ...(asked.env ? { env: asked.env } : {}) }); } catch { return { better: 'split', why: signal.aborted ? `${endedBy(signal)} before they were compared.` : 'Nobody could compare them.' }; }
+      try {
+        const picked = await pick({ wish: asked.wish, photos: asked.photos, signal, tools, store, folder: join(folder, `choice-${pairs += 1}`), earlier: contender(earlier), later: contender(later), ask: askOf(picker, picker, heard), ...(asked.texts ? { texts: asked.texts } : {}), ...(asked.env ? { env: asked.env } : {}) });
+        const pickerLost = picker.lost();
+        if (pickerLost) own.lost = isTainted(picker) ? pickerLost : (own.lost ?? pickerLost);
+        return isTainted(picker) ? { better: 'split', why: 'Nobody could compare them.' } : picked;
+      } catch {
+        const pickerLost = picker.lost();
+        if (pickerLost) own.lost = isTainted(picker) ? pickerLost : (own.lost ?? pickerLost);
+        return { better: 'split', why: signal.aborted ? `${endedBy(signal)} before they were compared.` : 'Nobody could compare them.' };
+      }
     });
-    const chosenTokens = sumTokens(answers.slice(answered).map(({ tokens }) => tokens));
-    if (choice) own.chosen = { by: choice.by, why: choice.why, compared: choice.compared, model: pairs ? top : null, looks: heard.writer, seconds: inSeconds(pairs ? performance.now() - choosing : 0), cents: cents(answers.slice(answered).reduce((sum, { usd }) => sum + usd, 0)), planCents: cents(planUsd() - planBefore), ...(chosenTokens ? { tokens: chosenTokens } : {}) };
 
-    const { at: where, ran = null } = choice?.made ?? last ?? { at: folder }, doubts = [...(choice?.told ?? []), ...more, own.lost ?? ''].filter(Boolean);
+    const taintedWriters = new Set<Step>(active.filter((model) => isTainted(writerOf(model))));
+    const eyeTaintedNow = isTainted(eye);
+    let finalChoice = choice;
+    if (taintedWriters.size > 0 || eyeTaintedNow) {
+      const taintMessage = active.map((model) => writerOf(model)).find(isTainted)?.lost() ?? (eyeTaintedNow ? eye.lost() : null);
+      if (taintMessage) own.lost = taintMessage;
+      for (let i = 0; i < own.steps.length; i += 1) {
+        const step = own.steps[i]!;
+        if (taintedWriters.has(step.model)) {
+          own.steps[i] = { ...step, end: 'lost', files: [], note: own.lost ?? '', doubts: [], question: null, up: null };
+        } else if (eyeTaintedNow) {
+          const keptMade = all.find(({ model }) => model === step.model);
+          const stripped = keptMade ? stripEyeText(keptMade.ran) : null;
+          own.steps[i] = {
+            ...step,
+            ...(stripped ? { end: stripped.end.end, note: stripped.end.note, doubts: stripped.end.doubts } : { doubts: [] }),
+            up: null,
+          };
+        }
+      }
+      const cleanAll = all
+        .filter(({ model }) => !taintedWriters.has(model))
+        .map((item) => (eyeTaintedNow ? { ...item, ran: stripEyeText(item.ran) } : item));
+      const keptClean = cleanAll.at(-1) ?? null;
+      finalChoice = keptClean
+        ? { made: keptClean, by: 'only', why: 'No other step made anything.', compared: [], told: [] }
+        : null;
+    }
+
+    const chosenTokens = sumTokens(answers.slice(answered).map(({ tokens }) => tokens));
+    if (finalChoice) own.chosen = { by: finalChoice.by, why: finalChoice.why, compared: finalChoice.compared, model: pairs ? top : null, looks: heard.writer, seconds: inSeconds(pairs ? performance.now() - choosing : 0), cents: cents(answers.slice(answered).reduce((sum, { usd }) => sum + usd, 0)), planCents: cents(planUsd() - planBefore), ...(chosenTokens ? { tokens: chosenTokens } : {}) };
+
+    const fallbackLast = last && !taintedWriters.has(last.model) ? (eyeTaintedNow && last.ran ? { ...last, ran: stripEyeText(last.ran) } : last) : null;
+    const { at: where, ran = null } = finalChoice?.made ?? fallbackLast ?? { at: folder }, doubts = [...(finalChoice?.told ?? []), ...more, own.lost ?? ''].filter(Boolean);
     const made = ran?.end ?? { end: 'refused', files: [], note: '', doubts: [], question: null } satisfies OneGoEnd;
     const end: OneGoEnd = made.end === 'refused' ? { ...made, note: [made.note, ...doubts].filter(Boolean).join(' ') || 'No answer could be used.' } : { ...made, end: doubts.length ? 'in doubt' : made.end, doubts: [...made.doubts, ...doubts] };
     own.end = end.end;
-    own.from = choice?.made.model ?? null;
+    own.from = finalChoice?.made.model ?? null;
     return { end, folder: where, ladder: own, record: { program: ran?.record.program ?? [], ran: ran?.record.ran ?? [], redos: ran?.record.redos ?? [], findings: ran?.record.findings ?? [], unread: ran?.record.unread ?? [], answers }, ownDoubts: ran?.made?.ownDoubts ?? [] };
   } finally { given.close(); if (record) await save(); }
 }

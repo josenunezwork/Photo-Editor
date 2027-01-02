@@ -1,6 +1,6 @@
 /** The real hands of this Mac, for every word of `npm run ask` but a program of one's own: that one needs few of them, and to load them all takes seconds (askCli.ts). */
 import { spawn } from 'node:child_process';
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
@@ -25,14 +25,26 @@ import { priceOf } from './askWish';
 import { Sentence, type Asked } from './askWords';
 
 const price = priceOf(1);
-const hasCommand = (): boolean => (process.env.PATH ?? '').split(delimiter).some((folder) => { try { accessSync(join(folder, 'claude'), constants.X_OK); return folder !== ''; } catch { return false; } });
+export function hasClaudeCommand(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env.PATH ?? '').split(delimiter).some((folder) => {
+    if (!folder) return false;
+    const candidate = join(folder, 'claude');
+    try {
+      if (!statSync(candidate).isFile()) return false;
+      accessSync(candidate, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
 const nameOf: Readonly<Record<AskWay, string>> = { plan: 'your Claude plan', key: 'your API key' };
 
 export function tellWay(save: AskWay | null, key: string | null, say: (line: string) => void): void {
   if (save) try { writeAskWay(appFolder(), save); } catch { throw new Sentence(`The choice could not be saved in ${appFolder()}. Look whether that folder can be written to.`); }
   const chosen = readAskWay(appFolder());
   say(`Ask runs through ${nameOf[wayOf(chosen)]}, here and in the Mac app${chosen ? '' : '. Nobody has chosen yet'}.`);
-  say(hasCommand() ? 'Claude plan: the claude command is here. A run says so if it is not signed in.' : 'Claude plan: the claude command is not here. Install Claude Code and sign in.');
+  say(hasClaudeCommand() ? 'Claude plan: the claude command is here. A run says so if it is not signed in.' : 'Claude plan: the claude command is not here. Install Claude Code and sign in.');
   say(key ? `API key: there is one in ${KEY_PLACE}. ${ASK_WAY_COPY.usesKey(price)}` : `API key: put it into ${KEY_PLACE}. The one in the Mac app never leaves the app.`);
 }
 
@@ -44,7 +56,7 @@ export function carryOutHere(asked: Exclude<Asked, { is: 'way' | 'help' }>, keys
     // Ctrl-C ends a box that is being opened, too, and that says nothing of this Mac.
     openBox: () => openAskBox().catch(async (error: unknown) => { await pressHeard(); signal.throwIfAborted(); throw error; }), macTools, deskTools: async (masks) => deskTools(masks, await finderByWordsHere()),
     savedWay: () => wayOf(readAskWay(appFolder())),
-    wayTrouble: (way) => (way === 'key' && !key ? troubleText('no-key', price) : way === 'plan' && !hasCommand() ? troubleText('no-command', price) : null),
+    wayTrouble: (way) => (way === 'key' && !key ? troubleText('no-key', price) : way === 'plan' && !hasClaudeCommand() ? troubleText('no-command', price) : null),
     paidBy: paidByHere,
     askerFor: (way, mostUsd, desk, paidBy, effort, purse) => (way === 'key' ? keyAsker(key!, mostUsd, keyDeps(process.env), desk, effort, purse) : planAsker(desk, paidBy, effort)),
     relayAsker: (address, mostUsd, desk, effort, purse) => keyAsker(RELAY_KEY, mostUsd, keyDeps({ GIMPSHOP_CLAUDE_API: address }), desk, effort, purse),

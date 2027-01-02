@@ -1,0 +1,68 @@
+; What agy may touch on this Mac when asked for Helium (--helium agy).
+; Reading and writing of the person's home folder, /Volumes, other users, and temp folders are denied,
+; except: its own empty folder, its own program file, and the few folders agy needs for sign-in and state.
+; Starting any other program is denied.
+(version 1)
+(allow default)
+
+; Deny starting any other program; only the agy executable itself (and, for #! test stand-ins only, its exact interpreter).
+(deny process-exec)
+(allow process-exec
+  (literal (param "PROGRAM"))
+  (literal (param "INTERP_A"))
+  (literal (param "INTERP_B")))
+
+; Deny all writes outside /dev/null and agy's own sign-in/state folders.
+(deny file-write*)
+(allow file-write-data (literal "/dev/null"))
+
+; Deny reading of the person's home folder, other users, /Volumes, and temp folders.
+(deny file-read*
+  (subpath "/Users")
+  (subpath (param "HOME"))
+  (subpath "/Volumes")
+  (subpath "/tmp")
+  (subpath "/private/tmp")
+  (subpath "/var/tmp")
+  (subpath "/private/var/tmp")
+  (subpath "/var/folders")
+  (subpath "/private/var/folders")
+  (subpath (param "TMPROOT")))
+
+; Allow stat/lstat on ancestor directories only (never readdir or file content) so paths resolve cleanly.
+(allow file-read-metadata
+  (literal "/tmp")
+  (literal "/var")
+  (path-ancestors (param "WORKSPACE"))
+  (path-ancestors (param "PROGRAM"))
+  (path-ancestors (param "PROGRAM_LINK"))
+  (path-ancestors (param "INTERP_A"))
+  (path-ancestors (param "INTERP_B"))
+  (path-ancestors (param "AGY_GEMINI"))
+  (path-ancestors (param "AGY_SUPPORT"))
+  (path-ancestors (param "AGY_CACHES"))
+  (path-ancestors (param "AGY_KEYCHAINS"))
+  (path-ancestors (param "AGY_SECURITY_PREFS")))
+
+; Carve-outs matching AGY_SANDBOX_ALLOWANCES in lockedAgy.ts:
+; 1. Its own empty 0o500 folder (read-only).
+(allow file-read* (subpath (param "WORKSPACE")))
+; 2. Its own program file (read + map executable; no neighboring files).
+(allow file-read*
+  (literal (param "PROGRAM"))
+  (literal (param "PROGRAM_LINK"))
+  (literal (param "INTERP_A"))
+  (literal (param "INTERP_B")))
+(allow file-map-executable
+  (literal (param "PROGRAM"))
+  (literal (param "INTERP_A"))
+  (literal (param "INTERP_B")))
+; 3. Antigravity sign-in and state folders (read + write).
+(allow file-read* file-write*
+  (subpath (param "AGY_GEMINI"))
+  (subpath (param "AGY_SUPPORT"))
+  (subpath (param "AGY_CACHES")))
+; 4. macOS Keychain files for Google OAuth sign-in (read-only).
+(allow file-read*
+  (subpath (param "AGY_KEYCHAINS"))
+  (literal (param "AGY_SECURITY_PREFS")))

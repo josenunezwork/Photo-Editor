@@ -227,27 +227,73 @@ export function agyResetWaitMs(text: string): number | null {
   return found ? Math.round((Number(found[1] ?? 0) * 3600 + Number(found[2] ?? 0) * 60 + Number(found[3])) * 1000) : null;
 }
 
-/** True for any agent-to-client JSON-RPC method other than `session/update` (permission requests, file ops, terminal/commands, tools). */
-export function isAgyToolMethod(method: string): boolean {
-  return method !== 'session/update';
+const hasOnlyKeys = (record: Record<string, unknown>, allowed: ReadonlySet<string>): boolean =>
+  Object.keys(record).every(key => allowed.has(key));
+
+const ALLOWED_SESSION_UPDATE_PARAM_KEYS: ReadonlySet<string> = new Set(['sessionId', 'update']);
+const ALLOWED_SESSION_UPDATE_KEYS: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
+  agent_message_chunk: new Set(['sessionUpdate', 'content']),
+  agent_thought_chunk: new Set(['sessionUpdate', 'content']),
+  config_option_update: new Set(['sessionUpdate', 'configOptions']),
+  available_commands_update: new Set(['sessionUpdate', 'availableCommands']),
+  current_mode_update: new Set(['sessionUpdate', 'currentModeId']),
+  session_info_update: new Set(['sessionUpdate', 'title', 'updatedAt']),
+  usage_update: new Set(['sessionUpdate', 'used', 'size', 'cost']),
+});
+const ALLOWED_TEXT_CONTENT_KEYS: ReadonlySet<string> = new Set(['type', 'text']);
+const ALLOWED_AVAILABLE_COMMAND_KEYS: ReadonlySet<string> = new Set(['name', 'description', 'input']);
+const ALLOWED_CONFIG_OPTION_KEYS: ReadonlySet<string> = new Set(['id', 'name', 'category', 'type', 'currentValue', 'options', 'description']);
+const ALLOWED_PROMPT_RESULT_KEYS: ReadonlySet<string> = new Set(['stopReason', 'usage', 'model', 'modelId', 'currentModelId', 'configOptions']);
+const ALLOWED_PROMPT_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'max_tokens']);
+
+/** Only `session/update` is allowed from the agent during a plain-text answer. */
+export function isAllowedAgyAgentMethod(method: string): boolean {
+  return method === 'session/update';
 }
 
-const TOOL_UPDATE_KIND = /tool|command|terminal|file|fs|exec|shell|mcp/i;
-
-/** True when an ACP `session/update` payload carries any sign of a tool call, file access, command, or non-text resource content. */
-export function isAgyToolSessionUpdate(update: Record<string, unknown>): boolean {
+/** Allow-list of ACP `session/update` payload kinds and fields needed for a plain-text answer. Everything else is refused. */
+export function isAllowedPlainTextSessionUpdate(update: Record<string, unknown>): boolean {
   const kind = update.sessionUpdate;
-  if (typeof kind !== 'string') return false;
-  if (kind === 'available_commands_update') return false;
-  if (kind === 'tool_call' || kind === 'tool_call_update' || kind.startsWith('tool_') || TOOL_UPDATE_KIND.test(kind)) return true;
-  for (const field of ['toolCallId', 'toolCall', 'toolName', 'command', 'filePath', 'fsPath']) {
-    if (update[field] !== undefined) return true;
+  if (typeof kind !== 'string' || !Object.hasOwn(ALLOWED_SESSION_UPDATE_KEYS, kind)) return false;
+  if (!hasOnlyKeys(update, ALLOWED_SESSION_UPDATE_KEYS[kind]!)) return false;
+  if (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk') {
+    const content = update.content;
+    return isRecord(content) && hasOnlyKeys(content, ALLOWED_TEXT_CONTENT_KEYS) && content.type === 'text' && typeof content.text === 'string';
   }
-  if (kind === 'agent_message_chunk' && isRecord(update.content)) {
-    const contentType = update.content.type;
-    if (typeof contentType === 'string' && contentType !== 'text') return true;
+  if (kind === 'config_option_update') {
+    return Array.isArray(update.configOptions) && update.configOptions.every(opt => isRecord(opt) && hasOnlyKeys(opt, ALLOWED_CONFIG_OPTION_KEYS));
+  }
+  if (kind === 'available_commands_update') {
+    return Array.isArray(update.availableCommands) && update.availableCommands.every(cmd => isRecord(cmd) && typeof cmd.name === 'string' && hasOnlyKeys(cmd, ALLOWED_AVAILABLE_COMMAND_KEYS));
+  }
+  if (kind === 'current_mode_update') {
+    return typeof update.currentModeId === 'string';
+  }
+  if (kind === 'session_info_update') {
+    return (update.title === undefined || update.title === null || typeof update.title === 'string')
+      && (update.updatedAt === undefined || update.updatedAt === null || typeof update.updatedAt === 'string');
+  }
+  if (kind === 'usage_update') {
+    return (update.used === undefined || typeof update.used === 'number')
+      && (update.size === undefined || typeof update.size === 'number');
   }
   return false;
+}
+
+/** Validates the full `session/update` params envelope, including exact session binding and the strict update allow-list. */
+export function isAllowedPlainTextSessionUpdateParams(
+  params: unknown,
+  expectedSessionId: string | null,
+): params is Readonly<{ sessionId: string; update: Record<string, unknown> }> {
+  if (!isRecord(params) || !hasOnlyKeys(params, ALLOWED_SESSION_UPDATE_PARAM_KEYS)) return false;
+  if (expectedSessionId === null || params.sessionId !== expectedSessionId) return false;
+  return isRecord(params.update) && isAllowedPlainTextSessionUpdate(params.update);
+}
+
+/** Allow-list of `session/prompt` result fields and stop reasons needed for a plain-text answer. */
+export function isAllowedPlainTextPromptResult(result: Record<string, unknown>): boolean {
+  if (!hasOnlyKeys(result, ALLOWED_PROMPT_RESULT_KEYS)) return false;
+  return typeof result.stopReason === 'string' && ALLOWED_PROMPT_STOP_REASONS.has(result.stopReason);
 }
 
 export interface AgyModelSnapshot {
@@ -280,16 +326,17 @@ export function readAgyModelSnapshot(source: unknown): AgyModelSnapshot {
 }
 
 export function mergeAgyModelSnapshot(base: AgyModelSnapshot, next: AgyModelSnapshot): AgyModelSnapshot {
+  const modelChanged = next.model !== null && next.model !== base.model;
   return {
     model: next.model ?? base.model,
-    thoughtLevel: next.thoughtLevel ?? base.thoughtLevel,
+    thoughtLevel: modelChanged ? next.thoughtLevel : (next.thoughtLevel ?? base.thoughtLevel),
     availableModels: next.availableModels ?? base.availableModels,
   };
 }
 
 /**
  * Verifies that `agy` actually confirmed the exact requested model and thinking level (not another model, and not silent).
- * Real `agy` emits `model: "gemini-helium"` + `thought_level: "low"` in `config_option_update` after `session/set_model("gemini-helium-low")`.
+ * A model named anew after `session/set_model` must itself confirm `requestedEffort` rather than inheriting a prior model's thought level.
  */
 export function verifyAgyModelAndEffort(
   requestedModel: string,
@@ -299,8 +346,9 @@ export function verifyAgyModelAndEffort(
 ): { readonly ok: true } | { readonly ok: false; readonly why: 'no-model' | 'wrong-model'; readonly reportedModel?: string } {
   const family = requestedModel.endsWith(`-${requestedEffort}`) ? requestedModel.slice(0, -(requestedEffort.length + 1)) : null;
   const model = afterSetModel.model ?? initial.model;
-  const thoughtLevel = afterSetModel.thoughtLevel ?? initial.thoughtLevel;
   if (model === null) return { ok: false, why: 'no-model' };
+  const namedAnew = afterSetModel.model !== null;
+  const thoughtLevel = namedAnew ? afterSetModel.thoughtLevel : (afterSetModel.thoughtLevel ?? initial.thoughtLevel);
   const exactMatch = model === requestedModel && (thoughtLevel === null || thoughtLevel === requestedEffort);
   const familyMatch = family !== null && model === family && thoughtLevel === requestedEffort;
   if (exactMatch || familyMatch) return { ok: true };

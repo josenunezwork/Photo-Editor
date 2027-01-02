@@ -5,6 +5,8 @@
 import { copyFile, readFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 
+import { NoAnswer } from '@/lib/automation/askChain/types';
+
 import { BETTER_PAGE } from './deskPages';
 import { MEASURE_MS } from './deskLimits';
 import { isRecord } from './frames';
@@ -23,6 +25,7 @@ export interface Picked { readonly better: 'earlier' | 'later' | 'split'; readon
 /** Whoever picks better takes the place of `lookAtBoth`. Throws where the two cannot be laid side by side. */
 export type PickResult = (asked: PickAsk) => Promise<Picked>;
 
+const isToolTaint = (error: unknown): boolean => error instanceof NoAnswer && 'why' in error && error.why === 'tool-attempted';
 const MOST_TEXT = 3000, WEIGHTS: Readonly<Record<string, number>> = { small: 1, wrong: 3 };
 
 /** The numbers say only in which order one look was shown the two. */
@@ -73,6 +76,9 @@ export const lookAtBoth: PickResult = async ({ ask, earlier, env, folder, later,
     };
     const asked = await Promise.allSettled([askFrom(0), askFrom(1)]);
     signal.throwIfAborted();
+    if (asked.some((one) => one.status === 'rejected' && isToolTaint(one.reason))) {
+      return { better: 'split', looks: [], why: 'Nobody could compare them.' };
+    }
     const looks = asked.flatMap((look) => (look.status === 'fulfilled' && look.value ? [look.value] : [])), better = betterOf(looks);
     return { better: better === null ? 'split' : better === 0 ? 'earlier' : 'later', looks, why: better === null ? looks.length ? 'Neither is plainly the better one.' : 'Nobody could compare them.' : looks.find((look) => look.better === better)?.why ?? '' };
   } finally { await desk.close(); }

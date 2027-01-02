@@ -14,6 +14,7 @@ import { SIGN_IN_COPY, unlessPlan, type SignIn } from '@/lib/automation/askWay/s
 import { WishPurse } from '../../../scripts/claudeKey/claudeByKey';
 import { AGY_HELIUM_MODEL } from '../../../scripts/claudeKey/geminiByAgy';
 import { climbLadder, type LadderAsk, type LadderRan, type Looker, type Rung, type RungAsker } from '../pydesk/ladder';
+import { hasMacSandbox } from '../pydesk/macSandbox';
 import type { AskModel } from '../pydesk/resultEye';
 import { AGY_TROUBLE_COPY, GOOGLE_TROUBLE_COPY, NO_MONEY, type Asker, type Trouble } from './askAskers';
 import type { Hands } from './askHands';
@@ -31,6 +32,7 @@ const GOOGLE_GONE: Partial<Record<Trouble, string>> = {
 };
 const AGY_GONE: Partial<Record<Trouble, string>> = {
   'no-command': 'the agy command is not on this Mac',
+  'no-sandbox': 'sandbox-exec is not on this Mac',
   'not-signed-in': 'the agy command is not signed in',
   'plan-used-up': 'your Gemini plan is used up for now',
   timeout: 'no answer came in time',
@@ -38,7 +40,7 @@ const AGY_GONE: Partial<Record<Trouble, string>> = {
   'no-model': 'agy did not say which model answered',
   failed: 'the agy command gave no usable answer',
 };
-const AGY_CONSENT = 'Helium is asked over your Gemini plan with the agy command; it goes to Google. agy is an agent whose tools cannot be switched off for certain, so use it only for pictures and files that you trust.';
+const AGY_CONSENT = 'Helium is asked over your Gemini plan with the agy command; it goes to Google. macOS locks agy out of your home folder, other users, volumes and temp folders, leaving only its own empty folder, its program file, and its sign-in folders, and blocks it from starting other programs; even so, its built-in tools cannot be switched off for certain, so use it only for pictures and files that you trust.';
 /** Opus has no other way here, so a ladder without a plan does not begin. */
 const LACKS_PLAN = { billed: 'your claude command is signed in with an account that is billed by use', unknown: 'this app cannot tell whether your claude command is signed in with one' } as const;
 const MODELS: Readonly<Record<Rung, ModelAsk['model']>> = { haiku: 'small', helium: 'large', opus: 'lead' }, NAMES: Readonly<Record<Rung, string>> = { haiku: 'Haiku', helium: 'Helium', opus: 'Opus' };
@@ -57,7 +59,7 @@ export interface OpenLadder {
 export function ladderOf(
   { helium, looker: givenLooker, signIn, start, wish }: { /** What pays for the `claude` command; null where it does not say. */ readonly signIn: SignIn | null; readonly start: Rung | null; readonly looker: Looker | null; readonly helium?: 'agy' | null; readonly wish: string },
   relay: string | null,
-  { agyAsker, askerFor, googleAsker, hasAgyCommand = () => false, hasGoogleKey = () => false, relayAsker, wayTrouble }: Pick<Hands, 'agyAsker' | 'askerFor' | 'googleAsker' | 'hasAgyCommand' | 'hasGoogleKey' | 'relayAsker' | 'wayTrouble'>,
+  { agyAsker, askerFor, googleAsker, hasAgyCommand = () => false, hasAgySandbox = hasMacSandbox, hasGoogleKey = () => false, relayAsker, wayTrouble }: Pick<Hands, 'agyAsker' | 'askerFor' | 'googleAsker' | 'hasAgyCommand' | 'hasAgySandbox' | 'hasGoogleKey' | 'relayAsker' | 'wayTrouble'>,
 ): OpenLadder {
   const isAgy = helium === 'agy', canAsk = relay !== null || wayTrouble('key') === null;
   const hasAgy = isAgy && hasAgyCommand() && Boolean(agyAsker);
@@ -69,12 +71,13 @@ export function ladderOf(
   const usesHelium = first !== 'opus' || looker === 'helium';
   const usesAgy = isAgy && usesHelium, usesGoogleKey = hasGoogle && usesHelium, usesGoogle = usesAgy || usesGoogleKey;
   const heliumLeftOut = !isAgy && !hasGoogle && first !== 'opus', place = relay ? `the relay at ${relay}` : 'your API key';
-  const lacksKey = isKeyed && !canAsk, lacksPlan = wayTrouble('plan') !== null, lacksAgy = usesAgy && !hasAgy;
+  const lacksKey = isKeyed && !canAsk, lacksPlan = wayTrouble('plan') !== null, lacksAgySandbox = usesAgy && !hasAgySandbox(), lacksAgy = usesAgy && !hasAgy;
   const lacksGoogleStart = !isAgy && start === 'helium' && !hasGoogle, lacksGoogleLooker = !isAgy && givenLooker === 'helium' && !hasGoogle;
   const to = relay && isKeyed ? (usesGoogle ? `${place}, Claude and Google` : `${place} and to Claude`) : usesGoogle ? 'Claude and Google' : 'Claude';
   return {
     trouble: lacksPlan ? 'The ladder asks Opus over your Claude plan, and the claude command is not on this Mac. Install Claude Code and sign in. No key takes its place.'
       : signIn !== 'plan' ? `The ladder asks Opus only on a Claude plan, and ${LACKS_PLAN[unlessPlan(signIn)]}. So nobody was asked. Sign it in with a Claude plan, or run this without the ladder.`
+      : lacksAgySandbox ? 'The ladder asks Helium over your Gemini plan with the agy command, and sandbox-exec is not on this Mac to lock it in. No other model takes its place.'
       : lacksAgy ? 'The ladder asks Helium over your Gemini plan with the agy command, and the agy command is not on this Mac. Install agy and sign in. No other model takes its place.'
       : lacksGoogleStart ? `The ladder asks Helium with your Google API key: put it into ${GOOGLE_KEY_PLACES}. No other model takes its place; without a Google key leave out --start helium.`
       : lacksGoogleLooker ? `The ladder asks Helium with your Google API key: put it into ${GOOGLE_KEY_PLACES}. No other model takes its place; without a Google key use --looker haiku.`
@@ -104,11 +107,14 @@ export function ladderOf(
       const key = isKeyed ? (relay ? relayAsker(relay, mostUsd, desk, 'medium', purse) : askerFor('key', mostUsd, desk, null, 'medium', purse)) : null;
       const heliumAsker = usesAgy ? agyAsker!(folderFor('agy')) : usesGoogleKey ? googleAsker!(mostUsd, folderFor('google'), purse) : null;
       const writes = askerFor('plan', mostUsd, folderFor('writers'), signIn, 'medium');
+      const rungAskers = new Map<Rung, RungAsker>();
       const askerOf = (model: Rung): RungAsker => {
+        const cached = rungAskers.get(model);
+        if (cached) return cached;
         const asker = model === 'haiku' ? key! : model === 'helium' ? heliumAsker! : writes, by = MODELS[model], gone = model === 'helium' ? (usesAgy ? AGY_GONE : GOOGLE_GONE) : GONE, ask = over(asker, by, by);
         // That the strongest model is used up ends no run by itself (askAskers.ts): only its own error says so.
         let own: Trouble | null = null, ownReported: string | null = null;
-        return {
+        const entry: RungAsker = {
           ask: async (...question) => {
             try { const answer = await ask(...question); own = null; ownReported = null; return answer; } catch (error) {
               if (error instanceof NoAnswer && 'why' in error) {
@@ -118,6 +124,7 @@ export function ladderOf(
               throw error;
             }
           },
+          isTainted: () => model === 'helium' && usesAgy && (asker.trouble() === 'tool-attempted' || own === 'tool-attempted'),
           lost: () => {
             const trouble = asker.trouble() ?? own;
             if (trouble === 'safety') return GOOGLE_TROUBLE_COPY.safety;
@@ -132,6 +139,8 @@ export function ladderOf(
             return why ? `${NAMES[model]} could not be asked: ${why}. No other model takes its place.` : null;
           },
         };
+        rungAskers.set(model, entry);
+        return entry;
       };
       const begins = start ?? hardOrEasy(wish, photos, key && first === null ? key.ask : null, signal);
       // A run that breaks off before it waits for this answer tells its own reason.

@@ -4,12 +4,13 @@
  * Every question gets its own empty read-only folder outside the repo and home, an allow-listed environment with no keys/tokens/secrets,
  * and immediate process-group termination on the first sign of any tool, timeout, size limit, Stop, or closed terminal.
  */
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 
 import type { AnswerTokens } from '@/lib/automation/askChain/types';
 import { isRecord } from '@/lib/guards';
 
+import { hasMacSandbox } from '../../desktop/scripts/pydesk/macSandbox';
 import { spawnTied } from '../../desktop/src/spawnTied';
 import {
   AGY_ACP_ID_INITIALIZE,
@@ -29,8 +30,9 @@ import {
   createIsolatedAgyWorkspace,
   findConfigOption,
   groupAbsent,
-  isAgyToolMethod,
-  isAgyToolSessionUpdate,
+  isAllowedAgyAgentMethod,
+  isAllowedPlainTextPromptResult,
+  isAllowedPlainTextSessionUpdateParams,
   killGroup,
   mergeAgyModelSnapshot,
   readAgyModelSnapshot,
@@ -45,12 +47,14 @@ import {
 } from '../generalImageWorker/agyAcpCore';
 import { CLI_PLANNER_INACTIVITY_TIMEOUT_MS } from '../generalImageWorker/cliPlannerRetry';
 import type { KeyContent } from './claudeByKey';
+import { lockedAgy } from './lockedAgy';
 
 export const AGY_HELIUM_MODEL = 'gemini-helium-low';
 export const AGY_HELIUM_EFFORT = 'low' as const;
 
 export type AgyHeliumTrouble =
   | 'no-command'
+  | 'no-sandbox'
   | 'not-signed-in'
   | 'plan-used-up'
   | 'tool-attempted'
@@ -83,6 +87,10 @@ export interface AgyHeliumOptions {
   readonly maxAnswerBytes?: number;
   /** Source environment filtered through the strict allow-list (default process.env). */
   readonly env?: NodeJS.ProcessEnv;
+  /** Override path to macOS `sandbox-exec` (for tests of missing sandbox refusal). */
+  readonly sandboxExecPath?: string;
+  /** Optional sanitized stderr line observer (never receives raw keys or tokens). */
+  readonly onStderrLine?: (line: string) => void;
 }
 
 const DEFAULT_TIMEOUT_MS = 240_000;
@@ -92,21 +100,25 @@ const MAX_REFUSAL_NOTICE_BYTES = 2048;
 
 const EMPTY_SNAPSHOT: AgyModelSnapshot = Object.freeze({ model: null, thoughtLevel: null, availableModels: null });
 
+function isExecutableFile(candidate: string): boolean {
+  try {
+    if (!statSync(candidate).isFile()) return false;
+    accessSync(candidate, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function findAgyCommand(env: NodeJS.ProcessEnv = process.env): string | null {
   for (const folder of (env.PATH ?? '').split(delimiter)) {
     if (!folder) continue;
     const candidate = join(folder, 'agy');
-    try {
-      accessSync(candidate, constants.X_OK);
-      return candidate;
-    } catch { /* Try next directory. */ }
+    if (isExecutableFile(candidate)) return candidate;
   }
   if (env.HOME) {
     const fallback = join(env.HOME, '.local', 'bin', 'agy');
-    try {
-      accessSync(fallback, constants.X_OK);
-      return fallback;
-    } catch { /* Not installed there either. */ }
+    if (isExecutableFile(fallback)) return fallback;
   }
   return null;
 }
@@ -143,6 +155,7 @@ export async function askHeliumByAgy(
   options: AgyHeliumOptions = {},
 ): Promise<AgyHeliumAnswer> {
   if (signal.aborted) return { is: 'none', why: 'cancelled', usd: 0 };
+  if (!hasMacSandbox(options.sandboxExecPath)) return { is: 'none', why: 'no-sandbox', usd: 0 };
   const sourceEnv = options.env ?? process.env;
   const executable = options.command ?? findAgyCommand(sourceEnv);
   if (!executable) return { is: 'none', why: 'no-command', usd: 0 };
@@ -169,7 +182,8 @@ export async function askHeliumByAgy(
   let promptDone = false;
   let sessionId: string | null = null;
   let setModelSent = false;
-  let latestConfigOptions: unknown = null;
+  let initialConfigOptions: unknown = null;
+  let postSetModelConfigOptions: unknown = null;
   let initialSnapshot: AgyModelSnapshot = EMPTY_SNAPSHOT;
   let postSetModelSnapshot: AgyModelSnapshot = EMPTY_SNAPSHOT;
   let stopReason: string | null = null;
@@ -181,6 +195,9 @@ export async function askHeliumByAgy(
   let errorText = '';
   const messageParts: string[] = [];
   const stderrChunks: Buffer[] = [];
+  let stderrLineBuffer = '';
+  let lineBuffer = '';
+  let flushPendingStdout = () => undefined as void;
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
   let inactivityTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -239,9 +256,22 @@ export async function askHeliumByAgy(
   const onAbort = () => stop('cancelled');
 
   try {
-    child = spawnTied(executable, args, {
+    const cleanEnv = agyCliEnvironment(sourceEnv);
+    const locked = lockedAgy({
+      executable,
+      args,
+      workspace,
+      env: cleanEnv,
+      ...(options.sandboxExecPath ? { sandboxExecPath: options.sandboxExecPath } : {}),
+    });
+    if (!locked.ok) {
+      runState.failure = locked.why;
+      return { is: 'none', why: locked.why, usd: 0 };
+    }
+
+    child = spawnTied(locked.launch.command, [...locked.launch.args], {
       cwd: workspace,
-      env: agyCliEnvironment(sourceEnv),
+      env: cleanEnv,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     pid = child.pid ?? null;
@@ -257,13 +287,22 @@ export async function askHeliumByAgy(
     };
 
     const advanceAfterModel = () => {
-      const thoughtOpt = findConfigOption(latestConfigOptions, 'thought_level');
-      if (sessionId !== null && thoughtOpt && thoughtOpt.currentValue !== AGY_HELIUM_EFFORT) {
-        if (!thoughtOpt.values.includes(AGY_HELIUM_EFFORT)) {
-          reportedModel = thoughtOpt.currentValue ? `${AGY_HELIUM_MODEL} (thinking ${thoughtOpt.currentValue})` : undefined;
+      const freshThought = findConfigOption(postSetModelConfigOptions, 'thought_level');
+      const initialThought = findConfigOption(initialConfigOptions, 'thought_level');
+      const needsEffort = postSetModelSnapshot.model !== AGY_HELIUM_MODEL && postSetModelSnapshot.thoughtLevel !== AGY_HELIUM_EFFORT;
+      if (sessionId !== null && freshThought && freshThought.currentValue !== AGY_HELIUM_EFFORT) {
+        if (!freshThought.values.includes(AGY_HELIUM_EFFORT)) {
+          reportedModel = freshThought.currentValue ? `${postSetModelSnapshot.model ?? AGY_HELIUM_MODEL} (thinking ${freshThought.currentValue})` : undefined;
           stop('wrong-model');
           return;
         }
+        sendJson({
+          jsonrpc: '2.0',
+          id: AGY_ACP_ID_SET_EFFORT,
+          method: 'session/set_config_option',
+          params: { sessionId, configId: 'thought_level', value: AGY_HELIUM_EFFORT },
+        });
+      } else if (sessionId !== null && needsEffort && !freshThought && initialThought?.values.includes(AGY_HELIUM_EFFORT)) {
         sendJson({
           jsonrpc: '2.0',
           id: AGY_ACP_ID_SET_EFFORT,
@@ -277,6 +316,10 @@ export async function askHeliumByAgy(
 
     const handleLine = (line: string) => {
       if (runState.failure !== null || !line.trim()) return;
+      if (promptDone) {
+        stop('tool-attempted');
+        return;
+      }
       let msg: unknown;
       try {
         msg = JSON.parse(line);
@@ -295,43 +338,32 @@ export async function askHeliumByAgy(
         return;
       }
 
-      if (typeof msg.method === 'string' && isAgyToolMethod(msg.method)) {
-        if (msg.id !== undefined) {
-          sendJson({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not supported' } });
-        }
-        stop('tool-attempted');
-        return;
-      }
-
-      if (msg.method === 'session/update') {
-        const params = isRecord(msg.params) ? msg.params : null;
-        const update = params && isRecord(params.update) ? params.update : null;
-        if (!params || !update || typeof update.sessionUpdate !== 'string') {
-          stop('failed');
-          return;
-        }
-        if (sessionId !== null && params.sessionId !== sessionId) {
-          stop('failed');
-          return;
-        }
-        if (isAgyToolSessionUpdate(update)) {
+      if (typeof msg.method === 'string') {
+        if (!isAllowedAgyAgentMethod(msg.method)) {
+          if (msg.id !== undefined) {
+            sendJson({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not supported' } });
+          }
           stop('tool-attempted');
           return;
         }
+        if (!isAllowedPlainTextSessionUpdateParams(msg.params, sessionId)) {
+          stop('tool-attempted');
+          return;
+        }
+        const update = msg.params.update;
         const kind = update.sessionUpdate;
         if (kind === 'config_option_update') {
-          latestConfigOptions = update.configOptions;
-          const snap = readAgyModelSnapshot({ configOptions: update.configOptions });
-          if (setModelSent) postSetModelSnapshot = mergeAgyModelSnapshot(postSetModelSnapshot, snap);
-          else initialSnapshot = mergeAgyModelSnapshot(initialSnapshot, snap);
+          if (setModelSent) {
+            postSetModelConfigOptions = update.configOptions;
+            postSetModelSnapshot = mergeAgyModelSnapshot(postSetModelSnapshot, readAgyModelSnapshot({ configOptions: update.configOptions }));
+          } else {
+            initialConfigOptions = update.configOptions;
+            initialSnapshot = mergeAgyModelSnapshot(initialSnapshot, readAgyModelSnapshot({ configOptions: update.configOptions }));
+          }
           return;
         }
         if (kind === 'agent_message_chunk') {
-          const content = isRecord(update.content) ? update.content : null;
-          if (!content || content.type !== 'text' || typeof content.text !== 'string') {
-            stop('tool-attempted');
-            return;
-          }
+          const content = update.content as { readonly type: 'text'; readonly text: string };
           answerBytes += Buffer.byteLength(content.text);
           if (answerBytes > maxAnswerBytes) {
             stop('too-long');
@@ -378,7 +410,7 @@ export async function askHeliumByAgy(
           return;
         }
         sessionId = msg.result.sessionId;
-        latestConfigOptions = msg.result.configOptions;
+        initialConfigOptions = msg.result.configOptions;
         initialSnapshot = readAgyModelSnapshot(msg.result);
         if (initialSnapshot.availableModels && !initialSnapshot.availableModels.includes(AGY_HELIUM_MODEL)) {
           stop('wrong-model');
@@ -395,32 +427,59 @@ export async function askHeliumByAgy(
       }
 
       if (msg.id === AGY_ACP_ID_SET_MODEL && isRecord(msg.result)) {
-        if (msg.result.configOptions !== undefined) latestConfigOptions = msg.result.configOptions;
+        if (msg.result.configOptions !== undefined) postSetModelConfigOptions = msg.result.configOptions;
         postSetModelSnapshot = mergeAgyModelSnapshot(postSetModelSnapshot, readAgyModelSnapshot(msg.result));
         advanceAfterModel();
         return;
       }
 
       if (msg.id === AGY_ACP_ID_SET_EFFORT && isRecord(msg.result)) {
-        if (msg.result.configOptions !== undefined) latestConfigOptions = msg.result.configOptions;
+        if (msg.result.configOptions !== undefined) postSetModelConfigOptions = msg.result.configOptions;
         postSetModelSnapshot = mergeAgyModelSnapshot(postSetModelSnapshot, readAgyModelSnapshot(msg.result));
         sendPrompt();
         return;
       }
 
       if (msg.id === AGY_ACP_ID_PROMPT && isRecord(msg.result)) {
+        if (!isAllowedPlainTextPromptResult(msg.result)) {
+          stop('tool-attempted');
+          return;
+        }
         postSetModelSnapshot = mergeAgyModelSnapshot(postSetModelSnapshot, readAgyModelSnapshot(msg.result));
-        if (typeof msg.result.stopReason === 'string') stopReason = msg.result.stopReason;
+        stopReason = msg.result.stopReason as string;
         tokens = tokensFromUsage(msg.result.usage);
         promptDone = true;
         clearInactivity();
         try { child?.stdin?.end(); } catch { /* Already ended. */ }
         resolveWork();
+        return;
       }
+
+      stop('tool-attempted');
     };
 
-    let lineBuffer = '';
+    flushPendingStdout = () => {
+      if (!lineBuffer) return;
+      const trailing = lineBuffer;
+      lineBuffer = '';
+      if (runState.failure === null) handleLine(trailing);
+    };
+
+    const emitStderrLine = (rawLine: string) => {
+      if (!options.onStderrLine) return;
+      const clean = sanitizeErrorDetail(rawLine);
+      if (clean) options.onStderrLine(clean);
+    };
+
+    child.stdout.on('end', flushPendingStdout);
+    child.stderr.on('end', () => {
+      if (stderrLineBuffer) {
+        emitStderrLine(stderrLineBuffer);
+        stderrLineBuffer = '';
+      }
+    });
     child.once('close', () => {
+      flushPendingStdout();
       closed = true;
       clearInactivity();
       resolveClose();
@@ -451,6 +510,12 @@ export async function askHeliumByAgy(
       stderrBytes += chunk.length;
       if (stderrBytes > AGY_MAX_STDERR) { stop('too-long'); return; }
       stderrChunks.push(Buffer.from(chunk));
+      if (options.onStderrLine) {
+        stderrLineBuffer += chunk.toString('utf8');
+        const lines = stderrLineBuffer.split(/\r?\n/);
+        stderrLineBuffer = lines.pop() ?? '';
+        for (const line of lines) emitStderrLine(line);
+      }
     });
 
     signal.addEventListener('abort', onAbort, { once: true });
@@ -496,6 +561,7 @@ export async function askHeliumByAgy(
       }
       await waitForChildCollection(() => closed, closePromise, pid, cleanupDeadline);
     }
+    flushPendingStdout();
     await removeWorkspaceBounded(workspace, performance.now() + 1_000, true);
   }
 
@@ -505,6 +571,7 @@ export async function askHeliumByAgy(
   if (finalFailure === 'timeout') return { is: 'none', why: 'timeout', usd: 0 };
   if (finalFailure === 'too-long') return { is: 'none', why: 'too-long', usd: 0 };
   if (finalFailure === 'no-command') return { is: 'none', why: 'no-command', usd: 0 };
+  if (finalFailure === 'no-sandbox') return { is: 'none', why: 'no-sandbox', usd: 0 };
 
   const stderrText = Buffer.concat(stderrChunks).subarray(0, 16_384).toString('utf8');
   const combinedDiag = `${errorText} ${stderrText}`;

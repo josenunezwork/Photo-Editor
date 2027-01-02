@@ -138,6 +138,8 @@ export interface Hands {
   readonly googleAsker?: (mostUsd: number, desk: string, purse?: WishPurse) => Asker;
   /** Whether the `agy` command is installed for `--helium agy` on the ladder. */
   readonly hasAgyCommand?: () => boolean;
+  /** Whether macOS `sandbox-exec` is available to lock `agy`. Defaults to `hasMacSandbox`. */
+  readonly hasAgySandbox?: () => boolean;
   /** Gemini Helium over the person's Gemini plan via `agy`. Built only after the person's yes and only with `--helium agy`. */
   readonly agyAsker?: (desk: string) => Asker;
   /** The day, as a kept recipe names it: 2026-12-31. */
