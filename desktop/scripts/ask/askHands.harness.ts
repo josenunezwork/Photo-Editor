@@ -88,6 +88,7 @@ export function standIn(over: Partial<Omit<Hands, 'joined'>> & { readonly joined
       relayAsker: () => { asked.askers += 1; return asker; },
       hasGoogleKey: () => false,
       googleAsker: () => { asked.askers += 1; return asker; },
+      hasAgyCommand: () => false,
       openPage: () => undefined,
       ...more,
       joined: {

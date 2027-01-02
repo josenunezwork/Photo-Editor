@@ -36,7 +36,9 @@ export interface LadderStep<Step extends string = Rung> {
   readonly cents: { readonly writer: number; readonly looks: number };
   /** What the plan's answers of this step would have cost by key, as the command counts it. */
   readonly planCents: number;
-  /** Sum of tokens reported by keyed answers in this step, when known. */
+  /** Recorded as `"plan"` when Helium ran over the person's Gemini plan (`--helium agy`). */
+  readonly way?: 'plan';
+  /** Sum of tokens reported by keyed or plan answers in this step, when known. */
   readonly tokens?: AnswerTokens;
   readonly crashes: number;
   readonly redos: number;
@@ -67,6 +69,8 @@ export interface LadderRecord<Step extends string = Rung, Eye extends string = L
   /** `by`: what told easy from hard (hardOrEasy.ts), or that the first model was named by hand. */
   readonly start: { readonly model: Step; readonly why: 'easy' | 'hard' | 'said'; readonly by: HardOrEasy['by'] | 'hand'; readonly seconds: number; readonly cents: number };
   readonly looker: Eye;
+  /** Recorded as `"plan"` when Helium ran over the person's Gemini plan (`--helium agy`). */
+  readonly helium?: 'plan';
   readonly steps: LadderStep<Step>[];
   /** Whose result was handed over: the best one, which need not be the last. */
   from: Step | null;
@@ -88,6 +92,8 @@ export interface LadderAsk extends Omit<OneGoAsk, 'ask' | 'before' | 'mendQuesti
   readonly looker: Looker;
   /** Steps left out (for example Helium when there is no Google key). */
   readonly skip?: readonly Rung[];
+  /** Present as `"plan"` when Helium runs over the person's Gemini plan (`--helium agy`). */
+  readonly heliumWay?: 'plan';
   /** For the questions of a writer. Asked for only when it comes to that model. */
   readonly writerOf: (model: Rung) => RungAsker;
   readonly lookerOf: (model: Looker) => RungAsker;
@@ -180,6 +186,7 @@ interface ClimbOptions<Step extends string, Eye extends Step> extends Omit<OneGo
   readonly start: Step | Promise<HardOrEasy>;
   readonly looker: Eye;
   readonly skip?: readonly Step[];
+  readonly heliumWay?: 'plan';
   readonly writerOf: (model: Step) => RungAsker;
   readonly lookerOf: (model: Eye) => RungAsker;
   readonly planUsd?: () => number;
@@ -190,13 +197,13 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
   rungs: readonly Step[],
   names: Readonly<Record<Step, string>>,
   topStep: Step,
-  { folder, looker, lookerOf, onStep = () => undefined, pick = lookAtBoth, planUsd = () => 0, redoFor, skip = [], start: wanted, tools: given, writerOf, ...asked }: ClimbOptions<Step, Eye>,
+  { folder, heliumWay, looker, lookerOf, onStep = () => undefined, pick = lookAtBoth, planUsd = () => 0, redoFor, skip = [], start: wanted, tools: given, writerOf, ...asked }: ClimbOptions<Step, Eye>,
 ): Promise<LadderRan<Step, Eye>> {
   const from = performance.now(), { signal } = asked, skipped = new Set<Step>(skip);
   let record: LadderRecord<Step, Eye> | null = null, save = (): Promise<void> => Promise.resolve();
   try {
     const told = typeof wanted === 'string' ? null : await wanted, start: Step = told ? (told.is === 'hard' ? topStep : rungs[0]!) : wanted as Step, planFrom = planUsd(), answers: GoRecord['answers'][number][] = [];
-    const own: LadderRecord<Step, Eye> = { is: 'creative-gates-ladder', version: 1, wish: asked.wish, start: { model: start, why: told?.is ?? 'said', by: told?.by ?? 'hand', seconds: inSeconds(told?.ms ?? 0), cents: cents(told?.usd ?? 0) }, looker, steps: [], from: null, chosen: null, end: null, lost: null, seconds: 0, cents: 0, planCents: 0 };
+    const own: LadderRecord<Step, Eye> = { is: 'creative-gates-ladder', version: 1, wish: asked.wish, start: { model: start, why: told?.is ?? 'said', by: told?.by ?? 'hand', seconds: inSeconds(told?.ms ?? 0), cents: cents(told?.usd ?? 0) }, looker, ...(heliumWay ? { helium: heliumWay } : {}), steps: [], from: null, chosen: null, end: null, lost: null, seconds: 0, cents: 0, planCents: 0 };
     record = own;
     // Each step closes what it is handed, and the next one still needs them.
     const tools: DeskTools = { ...given, close: () => undefined }, store = join(folder, 'store'), eye = lookerOf(looker), file = join(folder, 'ladder.json');
@@ -248,6 +255,7 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
       const goesUp = next !== null && !lost && !broken && against !== null && (next !== topStep || against.why.some((why) => !LIGHT.has(why)));
       own.steps.push({
         model, folder: name, seconds: inSeconds(performance.now() - stepFrom), answers: { ...heard, none: mine.length - heard.writer - heard.looks }, cents: { writer: sum('writer'), looks: sum('eye') }, planCents: cents(planUsd() - stepPlan),
+        ...(model === 'helium' && heliumWay ? { way: heliumWay } : {}),
         ...(stepTokens ? { tokens: stepTokens } : {}),
         crashes: mine.filter(({ about }) => about === 'crash').length, redos: ran?.record.redos.length ?? 0, end: ran?.end.end ?? (broken ? 'broke off' : lost ? 'lost' : 'refused'), files: ran?.end.files.map((one) => relative(folder, one)) ?? [], note: ran?.end.note ?? broken?.why ?? lost ?? '', doubts: ran?.end.doubts ?? [], question: ran?.end.question ?? null, up: goesUp && !signal.aborted ? against : null,
       });
@@ -274,8 +282,9 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
     let pairs = 0;
     const choice = await choose(names, all, async (earlier, later) => {
       if (signal.aborted || !top) return { better: 'split', why: `${endedBy(signal)} before anybody could compare them.` };
-      onStep(`${names[top]} looks at the results of ${names[earlier.model]} and ${names[later.model]} beside each other`, { does: 'look' });
       const picker = writerOf(top);
+      if (own.lost && picker.lost()) return { better: 'split', why: 'Nobody could compare them.' };
+      onStep(`${names[top]} looks at the results of ${names[earlier.model]} and ${names[later.model]} beside each other`, { does: 'look' });
       try { return await pick({ wish: asked.wish, photos: asked.photos, signal, tools, store, folder: join(folder, `choice-${pairs += 1}`), earlier: contender(earlier), later: contender(later), ask: askOf(picker, picker, heard), ...(asked.texts ? { texts: asked.texts } : {}), ...(asked.env ? { env: asked.env } : {}) }); } catch { return { better: 'split', why: signal.aborted ? `${endedBy(signal)} before they were compared.` : 'Nobody could compare them.' }; }
     });
     const chosenTokens = sumTokens(answers.slice(answered).map(({ tokens }) => tokens));

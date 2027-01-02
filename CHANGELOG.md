@@ -69,6 +69,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Wishes in Python from the command line (`npm run ask -- python`)
 - On the ladder (`--ladder`), Gemini Helium (thinking low, over your Google API key) takes Sonnet’s place between Haiku and Opus. Without a Google key the ladder leaves out the step between and goes from Haiku straight to Opus.
+- With `--helium agy` beside `--ladder`, Helium (`gemini-helium-low`, thinking low) runs for that one run over your Gemini plan through the `agy` command instead of a Google API key; never the default, never saved, and stopped at once on any sign of a tool.
 - A result of 50 megapixels that is new all over is checked and looked at like any other. Before, such a run could stop because checking it took too much memory. Programs for large photos need less memory, too.
 - What you should look at yourself is told on a line of its own, and no longer only in a later sentence of the note.
 - On a Mac, the app's part takes about 3.7 GB of memory at its peak, where it took about 5, when a program makes a layered file of 43 megapixels

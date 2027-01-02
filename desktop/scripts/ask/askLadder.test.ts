@@ -11,7 +11,7 @@ import { GEMINI_HELIUM_MODEL } from '@/lib/automation/provider/providerDefaults'
 import { Lanes, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
 import { googleUsdFor } from '../../../scripts/claudeKey/geminiByKey';
 import { canTestDesk } from '../pydesk/lockedPython';
-import { googleKeyAsker, keyAsker, planAsker } from './askAskers';
+import { agyHeliumAsker, googleKeyAsker, keyAsker, planAsker } from './askAskers';
 import { standIn } from './askHands.harness';
 import { holdsKey, RELAY_KEY, withoutKeys } from './askKey';
 import { ladderOf } from './askLadder';
@@ -260,8 +260,218 @@ it('asks Haiku about every wish where it can be asked, and has words decide only
   expect(asked).toEqual([expect.stringContaining('1 photo. The wish: ')]);
   // No key: the long one begins at the top, which needs none, and the plain one would need Haiku.
   expect([open(LONG, false).trouble, open(LONG, false).cost(0.02), open('A bit brighter', false).trouble]).toEqual([null, expect.stringMatching(/^Opus begins/u), expect.stringMatching(/Haiku with your API key/u)]);
-  expect(helpText()).toMatch(/--ladder \[--start haiku\|helium\|opus\] \[--looker haiku\|helium\]/u);
-  for (const flag of ['--ladder', '--start', '--looker']) expect(readFileSync(join(import.meta.dirname, '../../../docs/agents/ask-cli.md'), 'utf8')).toContain(flag);
+  expect(helpText()).toMatch(/--ladder \[--start haiku\|helium\|opus\] \[--looker haiku\|helium\] \[--helium agy\]/u);
+  for (const flag of ['--ladder', '--start', '--looker', '--helium agy']) expect(readFileSync(join(import.meta.dirname, '../../../docs/agents/ask-cli.md'), 'utf8')).toContain(flag);
+});
+
+it('takes --helium agy only beside --ladder or --start, never chooses agy by default, and warns before yes', async () => {
+  expect([asPython('--ladder', '--helium', 'agy').ladder, asPython('--start', 'helium', '--helium', 'agy').ladder]).toEqual([
+    { start: null, looker: null, helium: 'agy' },
+    { start: 'helium', looker: null, helium: 'agy' },
+  ]);
+  expect(() => asPython('--helium', 'agy')).toThrow(/--helium goes with --ladder or --start/u);
+  expect(() => asPython('--ladder', '--helium', 'key')).toThrow(/After --helium comes agy/u);
+  expect(() => askedIn(['python', '--run', 'p.py', '--out', 'out', '--helium', 'agy'])).toThrow(/asks nobody/u);
+
+  const none = (): never => { throw new Error('An asker was built.'); };
+  // Never chosen by itself when a Google key is missing, even if agy is installed.
+  const withoutFlag = ladderOf({ signIn: 'plan', start: null, looker: null, wish: 'A bit brighter' }, null, {
+    askerFor: none, googleAsker: none, hasGoogleKey: () => false, hasAgyCommand: () => true, agyAsker: none, relayAsker: none, wayTrouble: () => null,
+  });
+  expect([withoutFlag.trouble, withoutFlag.to, withoutFlag.cost(0.05)]).toEqual([
+    null, 'Claude', expect.stringMatching(/Without a Google API key.*Helium.*left out/u),
+  ]);
+  expect(withoutFlag.cost(0.05)).not.toMatch(/\bagy\b/u);
+
+  // Missing agy command with --helium agy stops before yes with a plain sentence.
+  const missingAgy = ladderOf({ signIn: 'plan', start: 'helium', looker: null, helium: 'agy', wish: 'A bit brighter' }, null, {
+    askerFor: none, googleAsker: none, hasGoogleKey: () => false, hasAgyCommand: () => false, agyAsker: none, relayAsker: none, wayTrouble: () => null,
+  });
+  expect(missingAgy.trouble).toMatch(/agy command is not on this Mac.*No other model takes its place/u);
+
+  // Consent sentence names Gemini plan, agy, Google, and untrusted-file risk before yes.
+  const withAgy = ladderOf({ signIn: 'plan', start: 'helium', looker: null, helium: 'agy', wish: 'A bit brighter' }, null, {
+    askerFor: none, googleAsker: none, hasGoogleKey: () => false, hasAgyCommand: () => true, agyAsker: none, relayAsker: none, wayTrouble: () => null,
+  });
+  expect([withAgy.trouble, withAgy.to]).toEqual([null, 'Claude and Google']);
+  expect(withAgy.cost(0.05)).toMatch(/Helium is asked over your Gemini plan with the agy command; it goes to Google\. agy is an agent whose tools cannot be switched off for certain, so use it only for pictures and files that you trust\./u);
+
+  // Saying "n" at the terminal sends nothing and never starts agy.
+  let builtAgy = false;
+  const askedPrompt: string[] = [];
+  const { hands, here } = standIn({
+    photos: 1, hasGoogleKey: () => false, hasAgyCommand: () => true,
+    terminal: { ask: (q) => { askedPrompt.push(q); return Promise.resolve('n'); } },
+    agyAsker: () => { builtAgy = true; return none(); },
+  });
+  try {
+    await expect(askPython({ ...asPython('--start', 'helium', '--helium', 'agy'), relay: null, yes: false }, hands)).rejects.toThrow(/Nothing was sent/u);
+    expect(builtAgy).toBe(false);
+    expect(askedPrompt[0]).toMatch(/Helium is asked over your Gemini plan with the agy command; it goes to Google/u);
+  } finally { rmSync(here, { recursive: true, force: true }); }
+});
+
+it.runIf(canTestDesk())('runs Helium over stand-in agy on the ladder, records plan and tokens with zero Google key spend, and never asks Opus', { timeout: 90_000 }, async () => {
+  const agyScript = join(desk, 'agy'), callsFile = join(desk, 'agy-calls.jsonl');
+  writeFileSync(join(desk, 'claude'), `#!/bin/sh\necho "$@" >> "${desk}/claude-asked.txt"\n`);
+  chmodSync(join(desk, 'claude'), 0o755);
+  writeFileSync(agyScript, `#!/usr/bin/env node
+'use strict';
+const fs = require('node:fs');
+const readline = require('node:readline');
+const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+const sid = 'agy-' + process.pid + '-' + Math.random().toString(36).slice(2);
+let systemAppend = '';
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } });
+  else if (msg.method === 'session/new') {
+    systemAppend = msg.params._meta?.antigravity?.systemPrompt?.append ?? '';
+    send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: sid, models: { currentModelId: 'gemini-4-neon-high', availableModels: [{ modelId: 'gemini-helium-low' }] }, configOptions: [{ id: 'model', currentValue: 'gemini-4-neon' }, { id: 'thought_level', currentValue: 'high', options: [{ value: 'low' }, { value: 'high' }] }] } });
+  } else if (msg.method === 'session/set_model') {
+    send({ jsonrpc: '2.0', id: msg.id, result: {} });
+    send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'config_option_update', configOptions: [{ id: 'model', currentValue: 'gemini-helium' }, { id: 'thought_level', currentValue: 'low', options: [{ value: 'low' }] }] } } });
+  } else if (msg.method === 'session/set_config_option') {
+    send({ jsonrpc: '2.0', id: msg.id, result: { configOptions: [{ id: 'model', currentValue: 'gemini-helium' }, { id: 'thought_level', currentValue: 'low' }] } });
+  } else if (msg.method === 'session/prompt') {
+    const isEye = systemAppend.startsWith('You check');
+    const prior = fs.existsSync(${JSON.stringify(callsFile)}) ? fs.readFileSync(${JSON.stringify(callsFile)}, 'utf8').trim().split('\\n').filter(Boolean).length : 0;
+    const text = isEye ? (prior < 2 ? ${JSON.stringify(DOUBT)} : ${JSON.stringify(FINE)}) : ${JSON.stringify(block(160))};
+    fs.appendFileSync(${JSON.stringify(callsFile)}, JSON.stringify({ cwd: process.cwd(), sid, isEye, words: msg.params.prompt.filter(p => p.type === 'text').map(p => p.text).join('\\n') }) + '\\n');
+    send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
+    send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', usage: { inputTokens: 800, outputTokens: 120, cachedReadTokens: 0, cachedWriteTokens: 0, thoughtTokens: 40, totalTokens: 920 } } });
+  }
+});
+`, { mode: 0o755 });
+  chmodSync(agyScript, 0o755);
+
+  const askedClaude: string[] = [], sent: number[] = [];
+  const claudeDeps: KeyDeps = { address: 'http://127.0.0.1:9', fetch: costly(askedClaude, sent, 1000), lanes: new Lanes(), wait: () => Promise.resolve() };
+  const { hands, here, rows, said } = standIn({
+    photos: 1, hasGoogleKey: () => false, hasAgyCommand: () => true,
+    askerFor: (way, _most, at, paidBy, effort) => { if (way === 'key') throw new Error('Key was asked.'); return planAsker(at, paidBy, effort); },
+    relayAsker: (_to, most, at, effort, purse) => keyAsker(RELAY_KEY, most, claudeDeps, at, effort, purse),
+    googleAsker: () => { throw new Error('Google API key asker must not be built for --helium agy.'); },
+    agyAsker: (at) => agyHeliumAsker(at, { command: agyScript }),
+  });
+  try {
+    await askPython({ ...asPython('--start', 'haiku', '--helium', 'agy'), mostUsd: 0.05 }, hands);
+    expect(existsSync(join(desk, 'claude-asked.txt'))).toBe(false);
+    expect(said[0]).toMatch(/Helium is asked over your Gemini plan with the agy command; it goes to Google/u);
+    expect(said.some(line => line.includes('Helium used your Gemini plan through the agy command.'))).toBe(true);
+    const { ladder } = rows.at(-1) as { ladder: string };
+    const rec = JSON.parse(readFileSync(ladder, 'utf8')) as {
+      helium?: string;
+      steps: { model: string; way?: string; cents: { writer: number; looks: number }; tokens?: { in: number; out: number; thoughts?: number } }[];
+    };
+    expect(rec.helium).toBe('plan');
+    expect(rec.steps.map(s => s.model)).toEqual(['haiku', 'helium']);
+    expect(rec.steps[1]).toMatchObject({ way: 'plan', cents: { writer: 0, looks: 0 }, tokens: { in: 2400, out: 360, thoughts: 120 } });
+    const calls = readFileSync(callsFile, 'utf8').trim().split('\n').map(l => JSON.parse(l) as { cwd: string; sid: string; words: string });
+    expect(new Set(calls.map(c => c.cwd)).size).toBe(calls.length);
+    expect(new Set(calls.map(c => c.sid)).size).toBe(calls.length);
+    for (const c of calls) expect(c.words).not.toContain(here);
+  } finally { rmSync(here, { recursive: true, force: true }); }
+});
+
+it.runIf(canTestDesk())('stops the ladder in one sentence on a tool sign from agy without retrying or asking Opus, and stops cleanly on wrong model, no model, quota, auth, or timeout', { timeout: 90_000 }, async () => {
+  writeFileSync(join(desk, 'claude'), `#!/bin/sh\necho "$@" >> "${desk}/claude-asked.txt"\n`);
+  chmodSync(join(desk, 'claude'), 0o755);
+
+  const writeAgy = (name: string, onPrompt: string, onSetModel = `send({ jsonrpc: '2.0', id: msg.id, result: { modelId: 'gemini-helium-low' } });`) => {
+    const file = join(desk, name), countFile = join(desk, `${name}.count`);
+    writeFileSync(file, `#!/usr/bin/env node
+'use strict';
+const fs = require('node:fs');
+const readline = require('node:readline');
+const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+fs.appendFileSync(${JSON.stringify(countFile)}, '1\\n');
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1 } });
+  else if (msg.method === 'session/new') send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's1', configOptions: [] } });
+  else if (msg.method === 'session/set_model') { ${onSetModel} }
+  else if (msg.method === 'session/prompt') { ${onPrompt} }
+});
+`, { mode: 0o755 });
+    chmodSync(file, 0o755);
+    return { file, countFile };
+  };
+
+  // 1. Tool call as Helium writer -> stopped at once, not retried, Opus not asked, answer discarded.
+  {
+    const { countFile, file } = writeAgy(
+      'agy-tool-writer',
+      `send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(block(160))} } } } }); send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 't1', name: 'run_command' } } }); setTimeout(() => {}, 10000);`,
+    );
+    const { hands, here, rows, said } = standIn({
+      photos: 1, hasAgyCommand: () => true,
+      askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
+      agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+    });
+    try {
+      expect(await askPython({ ...asPython('--start', 'helium', '--helium', 'agy'), relay: null, mostUsd: 0.05 }, hands)).toEqual({ good: 0, check: 0, left: 1 });
+      const { ladder } = rows.at(-1) as { ladder: string }, rec = JSON.parse(readFileSync(ladder, 'utf8')) as { lost: string | null; from: string | null; steps: { model: string; end: string; up: unknown }[] };
+      expect(existsSync(join(desk, 'claude-asked.txt'))).toBe(false);
+      expect(readFileSync(countFile, 'utf8').trim().split('\n')).toHaveLength(1);
+      expect([rec.lost, rec.from, rec.steps.map(s => [s.model, s.end, s.up])]).toEqual([
+        'Helium tried to use a tool, so it was stopped and its answer was thrown away; no other model takes its place.',
+        null,
+        [['helium', 'lost', null]],
+      ]);
+      expect(said).toContain('Helium tried to use a tool, so it was stopped and its answer was thrown away; no other model takes its place.');
+    } finally { rmSync(here, { recursive: true, force: true }); }
+  }
+
+  // 2. Permission request as Helium looker during Haiku -> stops, never goes on to Helium writer or Opus.
+  {
+    const { file } = writeAgy(
+      'agy-tool-looker',
+      `send({ jsonrpc: '2.0', id: 77, method: 'session/request_permission', params: { sessionId: 's1', options: [{ optionId: 'deny', kind: 'reject_once' }] } }); setTimeout(() => {}, 10000);`,
+    );
+    const askedClaude: string[] = [], sent: number[] = [];
+    const haikuDeps: KeyDeps = { address: 'http://127.0.0.1:9', fetch: costly(askedClaude, sent, 1000), lanes: new Lanes(), wait: () => Promise.resolve() };
+    const { hands, here, rows } = standIn({
+      photos: 1, hasAgyCommand: () => true,
+      askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
+      relayAsker: (_to, most, at, effort, purse) => keyAsker(RELAY_KEY, most, haikuDeps, at, effort, purse),
+      agyAsker: (at) => agyHeliumAsker(at, { command: file }),
+    });
+    try {
+      await askPython({ ...asPython('--start', 'haiku', '--helium', 'agy'), mostUsd: 0.05 }, hands);
+      const { ladder } = rows.at(-1) as { ladder: string }, rec = JSON.parse(readFileSync(ladder, 'utf8')) as { lost: string | null; steps: { model: string; up: unknown }[] };
+      expect(existsSync(join(desk, 'claude-asked.txt'))).toBe(false);
+      expect([rec.lost, rec.steps.map(s => [s.model, s.up])]).toEqual([
+        'Helium tried to use a tool, so it was stopped and its answer was thrown away; no other model takes its place.',
+        [['haiku', null]],
+      ]);
+    } finally { rmSync(here, { recursive: true, force: true }); }
+  }
+
+  // 3. Wrong model, no model, quota, auth, timeout -> plain sentences, no Opus fallback.
+  const failures: readonly [string, string, string, RegExp, number | undefined][] = [
+    ['wrong-model', `send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } }); send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn', model: 'gemini-4-carbon-low' } });`, `send({ jsonrpc: '2.0', id: msg.id, result: {} });`, /agy answered with gemini-4-carbon-low instead of gemini-helium-low.*No other model takes its place/u, undefined],
+    ['no-model', `send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } } } }); send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });`, `send({ jsonrpc: '2.0', id: msg.id, result: {} });`, /agy did not say which model answered.*No other model takes its place/u, undefined],
+    ['quota', `send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'usage limit exceeded' } });`, `send({ jsonrpc: '2.0', id: msg.id, result: { modelId: 'gemini-helium-low' } });`, /your Gemini plan is used up for now\. No other model takes its place/u, undefined],
+    ['auth', `send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'not logged in' } });`, `send({ jsonrpc: '2.0', id: msg.id, result: { modelId: 'gemini-helium-low' } });`, /the agy command is not signed in\. No other model takes its place/u, undefined],
+    ['timeout', `setTimeout(() => {}, 10000);`, `send({ jsonrpc: '2.0', id: msg.id, result: { modelId: 'gemini-helium-low' } });`, /no answer came in time\. No other model takes its place/u, 900],
+  ];
+  for (const [label, onPrompt, onSetModel, pattern, inactivityTimeoutMs] of failures) {
+    const { file } = writeAgy(`agy-fail-${label}`, onPrompt, onSetModel);
+    const { hands, here, rows } = standIn({
+      photos: 1, hasAgyCommand: () => true,
+      askerFor: (_w, _m, at, p, e) => planAsker(at, p, e),
+      agyAsker: (at) => agyHeliumAsker(at, { command: file, ...(inactivityTimeoutMs ? { inactivityTimeoutMs, timeoutMs: 8_000 } : {}) }),
+    });
+    try {
+      expect(await askPython({ ...asPython('--start', 'helium', '--helium', 'agy'), relay: null, mostUsd: 0.05 }, hands), label).toEqual({ good: 0, check: 0, left: 1 });
+      const { ladder } = rows.at(-1) as { ladder: string }, rec = JSON.parse(readFileSync(ladder, 'utf8')) as { lost: string | null };
+      expect(existsSync(join(desk, 'claude-asked.txt')), label).toBe(false);
+      expect(rec.lost, label).toMatch(pattern);
+    } finally { rmSync(here, { recursive: true, force: true }); }
+  }
 });
 
 it('knows a key of Claude and both kinds of Google’s, and takes no plain words for one', () => {

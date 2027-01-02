@@ -12,9 +12,10 @@ import { hardOrEasy, hardOrEasyByWords } from '@/lib/automation/askDesk/hardOrEa
 import { SIGN_IN_COPY, unlessPlan, type SignIn } from '@/lib/automation/askWay/signIn';
 
 import { WishPurse } from '../../../scripts/claudeKey/claudeByKey';
+import { AGY_HELIUM_MODEL } from '../../../scripts/claudeKey/geminiByAgy';
 import { climbLadder, type LadderAsk, type LadderRan, type Looker, type Rung, type RungAsker } from '../pydesk/ladder';
 import type { AskModel } from '../pydesk/resultEye';
-import { GOOGLE_TROUBLE_COPY, NO_MONEY, type Asker, type Trouble } from './askAskers';
+import { AGY_TROUBLE_COPY, GOOGLE_TROUBLE_COPY, NO_MONEY, type Asker, type Trouble } from './askAskers';
 import type { Hands } from './askHands';
 import { GOOGLE_KEY_PLACES, KEY_PLACE } from './askKey';
 
@@ -28,6 +29,16 @@ const GONE: Partial<Record<Trouble, string>> = {
 const GOOGLE_GONE: Partial<Record<Trouble, string>> = {
   'no-key': 'there is no Google API key', 'key-refused': 'the Google API key was not accepted', 'no-credit': 'the Google API key has no credit left', limit: 'it would have cost more than was said', busy: 'Google is busy', offline: 'Google cannot be reached',
 };
+const AGY_GONE: Partial<Record<Trouble, string>> = {
+  'no-command': 'the agy command is not on this Mac',
+  'not-signed-in': 'the agy command is not signed in',
+  'plan-used-up': 'your Gemini plan is used up for now',
+  timeout: 'no answer came in time',
+  'too-long': 'the answer was too large and was stopped',
+  'no-model': 'agy did not say which model answered',
+  failed: 'the agy command gave no usable answer',
+};
+const AGY_CONSENT = 'Helium is asked over your Gemini plan with the agy command; it goes to Google. agy is an agent whose tools cannot be switched off for certain, so use it only for pictures and files that you trust.';
 /** Opus has no other way here, so a ladder without a plan does not begin. */
 const LACKS_PLAN = { billed: 'your claude command is signed in with an account that is billed by use', unknown: 'this app cannot tell whether your claude command is signed in with one' } as const;
 const MODELS: Readonly<Record<Rung, ModelAsk['model']>> = { haiku: 'small', helium: 'large', opus: 'lead' }, NAMES: Readonly<Record<Rung, string>> = { haiku: 'Haiku', helium: 'Helium', opus: 'Opus' };
@@ -44,55 +55,79 @@ export interface OpenLadder {
 }
 
 export function ladderOf(
-  { looker: givenLooker, signIn, start, wish }: { /** What pays for the `claude` command; null where it does not say. */ readonly signIn: SignIn | null; readonly start: Rung | null; readonly looker: Looker | null; readonly wish: string },
+  { helium, looker: givenLooker, signIn, start, wish }: { /** What pays for the `claude` command; null where it does not say. */ readonly signIn: SignIn | null; readonly start: Rung | null; readonly looker: Looker | null; readonly helium?: 'agy' | null; readonly wish: string },
   relay: string | null,
-  { askerFor, googleAsker, hasGoogleKey = () => false, relayAsker, wayTrouble }: Pick<Hands, 'askerFor' | 'googleAsker' | 'hasGoogleKey' | 'relayAsker' | 'wayTrouble'>,
+  { agyAsker, askerFor, googleAsker, hasAgyCommand = () => false, hasGoogleKey = () => false, relayAsker, wayTrouble }: Pick<Hands, 'agyAsker' | 'askerFor' | 'googleAsker' | 'hasAgyCommand' | 'hasGoogleKey' | 'relayAsker' | 'wayTrouble'>,
 ): OpenLadder {
-  const canAsk = relay !== null || wayTrouble('key') === null, hasGoogle = hasGoogleKey() && Boolean(googleAsker);
-  const looker: Looker = givenLooker ?? (hasGoogle ? 'helium' : 'haiku');
+  const isAgy = helium === 'agy', canAsk = relay !== null || wayTrouble('key') === null;
+  const hasAgy = isAgy && hasAgyCommand() && Boolean(agyAsker);
+  const hasGoogle = !isAgy && hasGoogleKey() && Boolean(googleAsker);
+  const looker: Looker = givenLooker ?? (isAgy || hasGoogle ? 'helium' : 'haiku');
   // Without a key words decide, and only a wish that they take for hard can begin: no step of it needs Haiku.
   const first = start ?? (!canAsk && hardOrEasyByWords(wish) === 'hard' ? 'opus' : null);
-  const isKeyed = first === null || first === 'haiku' || looker === 'haiku', usesGoogle = hasGoogle && (first !== 'opus' || looker === 'helium');
-  const heliumLeftOut = !hasGoogle && first !== 'opus', place = relay ? `the relay at ${relay}` : 'your API key';
-  const lacksKey = isKeyed && !canAsk, lacksPlan = wayTrouble('plan') !== null;
-  const lacksGoogleStart = start === 'helium' && !hasGoogle, lacksGoogleLooker = givenLooker === 'helium' && !hasGoogle;
+  const isKeyed = first === null || first === 'haiku' || looker === 'haiku';
+  const usesHelium = first !== 'opus' || looker === 'helium';
+  const usesAgy = isAgy && usesHelium, usesGoogleKey = hasGoogle && usesHelium, usesGoogle = usesAgy || usesGoogleKey;
+  const heliumLeftOut = !isAgy && !hasGoogle && first !== 'opus', place = relay ? `the relay at ${relay}` : 'your API key';
+  const lacksKey = isKeyed && !canAsk, lacksPlan = wayTrouble('plan') !== null, lacksAgy = usesAgy && !hasAgy;
+  const lacksGoogleStart = !isAgy && start === 'helium' && !hasGoogle, lacksGoogleLooker = !isAgy && givenLooker === 'helium' && !hasGoogle;
   const to = relay && isKeyed ? (usesGoogle ? `${place}, Claude and Google` : `${place} and to Claude`) : usesGoogle ? 'Claude and Google' : 'Claude';
   return {
     trouble: lacksPlan ? 'The ladder asks Opus over your Claude plan, and the claude command is not on this Mac. Install Claude Code and sign in. No key takes its place.'
       : signIn !== 'plan' ? `The ladder asks Opus only on a Claude plan, and ${LACKS_PLAN[unlessPlan(signIn)]}. So nobody was asked. Sign it in with a Claude plan, or run this without the ladder.`
+      : lacksAgy ? 'The ladder asks Helium over your Gemini plan with the agy command, and the agy command is not on this Mac. Install agy and sign in. No other model takes its place.'
       : lacksGoogleStart ? `The ladder asks Helium with your Google API key: put it into ${GOOGLE_KEY_PLACES}. No other model takes its place; without a Google key leave out --start helium.`
       : lacksGoogleLooker ? `The ladder asks Helium with your Google API key: put it into ${GOOGLE_KEY_PLACES}. No other model takes its place; without a Google key use --looker haiku.`
-      : lacksKey ? `The ladder asks Haiku with your API key: put it into ${KEY_PLACE}. Your plan does not take its place${hasGoogle ? '; without an Anthropic key begin with --start helium or --start opus.' : '.'}` : null,
+      : lacksKey ? `The ladder asks Haiku with your API key: put it into ${KEY_PLACE}. Your plan does not take its place${hasGoogle || hasAgy ? '; without an Anthropic key begin with --start helium or --start opus.' : '.'}` : null,
     to,
     cost: (mostUsd) => {
       const opening = first === null
         ? 'Haiku says whether the wish is easy or hard; it begins an easy one itself, and Opus a hard one. A larger model goes on where that is not enough.'
         : first === 'opus' ? 'Opus begins.' : `${NAMES[first]} begins, and a larger model goes on where that is not enough.`;
       const leftOut = heliumLeftOut ? `Without a Google API key (${GOOGLE_KEY_PLACES}), Helium — the step between Haiku and Opus — is left out, and no other model takes its place.` : '';
-      const money = isKeyed && usesGoogle
+      const money = isKeyed && usesGoogleKey
         ? `${relay ? 'Haiku is asked at the relay' : 'Haiku is asked with your Anthropic API key'} and Helium with your Google API key, held together to ${moneyText(mostUsd)} for all steps.`
-        : isKeyed
-          ? `${relay ? 'Haiku is asked at the relay' : 'Haiku is asked with your API key'}: about ${moneyText(Math.min(ABOUT_USD, mostUsd))}, held to ${moneyText(mostUsd)} for all steps together.`
-          : usesGoogle
-            ? `Helium is asked with your Google API key, held to ${moneyText(mostUsd)} for all steps together.`
-            : '';
+        : isKeyed && usesAgy
+          ? `${relay ? 'Haiku is asked at the relay' : 'Haiku is asked with your Anthropic API key'}: about ${moneyText(Math.min(ABOUT_USD, mostUsd))}, held to ${moneyText(mostUsd)} for all steps together. ${AGY_CONSENT}`
+          : isKeyed
+            ? `${relay ? 'Haiku is asked at the relay' : 'Haiku is asked with your API key'}: about ${moneyText(Math.min(ABOUT_USD, mostUsd))}, held to ${moneyText(mostUsd)} for all steps together.`
+            : usesAgy
+              ? AGY_CONSENT
+              : usesGoogleKey
+                ? `Helium is asked with your Google API key, held to ${moneyText(mostUsd)} for all steps together.`
+                : '';
       return [opening, leftOut, money, `Opus uses your Claude plan, and more of it. ${SIGN_IN_COPY.pastPlan}`].filter(Boolean).join(' ');
     },
     open: (mostUsd, desk, over, { photos, signal }) => {
       const folderFor = (name: string): string => { const path = join(desk, name); mkdirSync(path, { recursive: true }); return path; };
       const purse = new WishPurse(mostUsd);
       const key = isKeyed ? (relay ? relayAsker(relay, mostUsd, desk, 'medium', purse) : askerFor('key', mostUsd, desk, null, 'medium', purse)) : null;
-      const google = usesGoogle ? googleAsker!(mostUsd, folderFor('google'), purse) : null;
+      const heliumAsker = usesAgy ? agyAsker!(folderFor('agy')) : usesGoogleKey ? googleAsker!(mostUsd, folderFor('google'), purse) : null;
       const writes = askerFor('plan', mostUsd, folderFor('writers'), signIn, 'medium');
       const askerOf = (model: Rung): RungAsker => {
-        const asker = model === 'haiku' ? key! : model === 'helium' ? google! : writes, by = MODELS[model], gone = model === 'helium' ? GOOGLE_GONE : GONE, ask = over(asker, by, by);
+        const asker = model === 'haiku' ? key! : model === 'helium' ? heliumAsker! : writes, by = MODELS[model], gone = model === 'helium' ? (usesAgy ? AGY_GONE : GOOGLE_GONE) : GONE, ask = over(asker, by, by);
         // That the strongest model is used up ends no run by itself (askAskers.ts): only its own error says so.
-        let own: Trouble | null = null;
+        let own: Trouble | null = null, ownReported: string | null = null;
         return {
-          ask: async (...question) => { try { const answer = await ask(...question); own = null; return answer; } catch (error) { if (error instanceof NoAnswer && 'why' in error) own = error.why as Trouble; throw error; } },
+          ask: async (...question) => {
+            try { const answer = await ask(...question); own = null; ownReported = null; return answer; } catch (error) {
+              if (error instanceof NoAnswer && 'why' in error) {
+                own = error.why as Trouble;
+                if ('reportedModel' in error && typeof error.reportedModel === 'string') ownReported = error.reportedModel;
+              }
+              throw error;
+            }
+          },
           lost: () => {
             const trouble = asker.trouble() ?? own;
             if (trouble === 'safety') return GOOGLE_TROUBLE_COPY.safety;
+            if (trouble === 'tool-attempted') return AGY_TROUBLE_COPY['tool-attempted'];
+            if (trouble === 'wrong-model') {
+              const detail = ownReported
+                ? `agy answered with ${ownReported} instead of ${AGY_HELIUM_MODEL} (thinking low)`
+                : `agy did not accept ${AGY_HELIUM_MODEL} (thinking low)`;
+              return `Helium could not be asked: ${detail}. No other model takes its place.`;
+            }
             const why = trouble && gone[trouble];
             return why ? `${NAMES[model]} could not be asked: ${why}. No other model takes its place.` : null;
           },
@@ -101,18 +136,19 @@ export function ladderOf(
       const begins = start ?? hardOrEasy(wish, photos, key && first === null ? key.ask : null, signal);
       // A run that breaks off before it waits for this answer tells its own reason.
       if (typeof begins !== 'string') begins.catch(() => undefined);
-      const usd = (): number => (key?.usd() ?? 0) + (google?.usd() ?? 0);
+      const usd = (): number => (key?.usd() ?? 0) + (usesGoogleKey ? (heliumAsker?.usd() ?? 0) : 0);
       return {
         usd, trouble: () => null,
         cost: () => {
           const onPlan = writes.cost();
           const parts: string[] = [];
-          if (key && (key.usd() > 0 || key.trouble() !== null || !google)) parts.push(relay ? `The relay's answers would have cost ${moneyText(key.usd())}.` : key.cost());
-          if (google && (google.usd() > 0 || google.trouble() !== null || !key)) parts.push(google.cost());
+          if (key && (key.usd() > 0 || key.trouble() !== null || !heliumAsker)) parts.push(relay ? `The relay's answers would have cost ${moneyText(key.usd())}.` : key.cost());
+          if (usesGoogleKey && heliumAsker && (heliumAsker.usd() > 0 || heliumAsker.trouble() !== null || !key)) parts.push(heliumAsker.cost());
+          if (usesAgy && heliumAsker && heliumAsker.cost() !== NO_MONEY) parts.push(heliumAsker.cost());
           if (onPlan !== NO_MONEY) parts.push(onPlan);
           return parts.length ? parts.join(' ') : onPlan;
         },
-        go: (run) => climbLadder({ ...run, start: begins, looker, ...(heliumLeftOut ? { skip: ['helium'] as const } : {}), writerOf: askerOf, lookerOf: askerOf, planUsd: () => writes.planUsd?.() ?? 0 }),
+        go: (run) => climbLadder({ ...run, start: begins, looker, ...(heliumLeftOut ? { skip: ['helium'] as const } : {}), ...(usesAgy ? { heliumWay: 'plan' as const } : {}), writerOf: askerOf, lookerOf: askerOf, planUsd: () => writes.planUsd?.() ?? 0 }),
       };
     },
   };

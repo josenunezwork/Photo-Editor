@@ -8,10 +8,11 @@ import { ASK_WAY_COPY, wayOf, type AskWay } from '@/lib/automation/askWay/askWay
 
 import { appFolder, readAskWay, writeAskWay } from '../../../scripts/claudeKey/askWayChoice';
 import { keyDeps } from '../../../scripts/claudeKey/claudeByKey';
+import { findAgyCommand } from '../../../scripts/claudeKey/geminiByAgy';
 import { googleKeyDeps } from '../../../scripts/claudeKey/geminiByKey';
 import { deskTools } from '../askHarness/pyDeskTools';
 import { finderByWordsHere } from '../askHarness/shellModels';
-import { googleKeyAsker, keyAsker, planAsker, troubleText } from './askAskers';
+import { agyHeliumAsker, googleKeyAsker, keyAsker, planAsker, troubleText } from './askAskers';
 import { macTools, openAskBox } from './askBox';
 import { carryOut } from './askCarry';
 import { pressHeard, type Counts, type Hands } from './askHands';
@@ -49,6 +50,8 @@ export function carryOutHere(asked: Exclude<Asked, { is: 'way' | 'help' }>, keys
     relayAsker: (address, mostUsd, desk, effort, purse) => keyAsker(RELAY_KEY, mostUsd, keyDeps({ GIMPSHOP_CLAUDE_API: address }), desk, effort, purse),
     hasGoogleKey: () => google !== null,
     googleAsker: (mostUsd, desk, purse) => googleKeyAsker(google!, mostUsd, googleKeyDeps(process.env), desk, purse),
+    hasAgyCommand: () => findAgyCommand(process.env) !== null,
+    agyAsker: (desk) => agyHeliumAsker(desk),
     today: () => new Date().toISOString().slice(0, 10),
     openPage: (address) => { spawn('open', [address], { stdio: 'ignore', detached: true }).on('error', () => undefined).unref(); },
     joined: { mendOne, keepAs },

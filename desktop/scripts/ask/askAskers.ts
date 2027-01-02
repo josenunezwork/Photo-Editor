@@ -12,6 +12,7 @@ import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { GEMINI_HELIUM_MODEL } from '@/lib/automation/provider/providerDefaults';
 
 import { askByKey, inPlaces, WishPurse, type KeyContent, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
+import { AGY_HELIUM_MODEL, askHeliumByAgy, type AgyHeliumOptions, type AgyHeliumTrouble } from '../../../scripts/claudeKey/geminiByAgy';
 import { askGoogleByKey, type GoogleTrouble } from '../../../scripts/claudeKey/geminiByKey';
 import { diagnoseClaudeFailureStream } from '../../../scripts/generalImageWorker/claudeCliProtocol';
 import { saveHandImage } from '../../../scripts/hand/io';
@@ -19,7 +20,7 @@ import { askClaude } from '../askHarness/chainPorts';
 import { Purse } from '../askHarness/purse';
 import { GOOGLE_KEY_PLACES, KEY_PLACE } from './askKey';
 
-export type Trouble = GoogleTrouble | 'plan-used-up' | 'not-signed-in' | 'no-command' | 'plan-failed';
+export type Trouble = GoogleTrouble | AgyHeliumTrouble | 'plan-used-up' | 'not-signed-in' | 'no-command' | 'plan-failed';
 export interface Asker {
   readonly ask: ChainPorts['ask'];
   /** Questions at once. */
@@ -38,7 +39,7 @@ const ASK_MS = 240_000, MODELS = { small: 'claude-haiku-5-5', large: 'claude-son
 /** With a key only models with a price are asked. */
 const modelOf = (model: ModelAsk['model']): KeyModel => { if (model === 'lead') throw new NoAnswer('This model is only asked on a Claude plan.'); return MODELS[model]; };
 /** After these nothing more is sent: every other question would end the same way. */
-const LASTING: ReadonlySet<Trouble> = new Set<Trouble>(['plan-used-up', 'not-signed-in', 'no-command', 'no-key', 'key-refused', 'no-credit', 'safety']);
+const LASTING: ReadonlySet<Trouble> = new Set<Trouble>(['plan-used-up', 'not-signed-in', 'no-command', 'no-key', 'key-refused', 'no-credit', 'safety', 'tool-attempted', 'wrong-model', 'no-model']);
 
 function kept(send: ChainPorts['ask']): { readonly ask: ChainPorts['ask']; readonly trouble: () => Trouble | null; readonly fail: (why: Trouble) => void } {
   let trouble: Trouble | null = null;
@@ -156,6 +157,73 @@ export function googleKeyAsker(key: string, mostUsd: number, deps: KeyDeps, desk
   return { ask, trouble, asks: KEY_ASKS, cost: () => `It cost ${isGuess ? 'at most ' : ''}${moneyText(ownUsd)} on your Google API key.`, usd: () => ownUsd };
 }
 
+export const AGY_TROUBLE_COPY: Readonly<Record<AgyHeliumTrouble, string>> = {
+  'no-command': 'The agy command is not on this Mac. Install agy and sign in.',
+  'not-signed-in': 'The agy command is not signed in. Run agy and sign in.',
+  'plan-used-up': 'Your Gemini plan is used up for now.',
+  'tool-attempted': 'Helium tried to use a tool, so it was stopped and its answer was thrown away; no other model takes its place.',
+  'wrong-model': `The agy command did not answer with ${AGY_HELIUM_MODEL} (thinking low).`,
+  'no-model': 'The agy command did not say which model answered.',
+  timeout: 'No answer came from agy in time.',
+  'too-long': 'The answer from agy was too large and was stopped.',
+  cancelled: 'Stopped.',
+  failed: 'The agy command gave no usable answer.',
+};
+
+const AGY_COST_NOTHING: ReadonlySet<AgyHeliumTrouble> = new Set<AgyHeliumTrouble>(['no-command', 'not-signed-in', 'plan-used-up']);
+const AGY_LASTING: ReadonlySet<AgyHeliumTrouble> = new Set<AgyHeliumTrouble>(['no-command', 'not-signed-in', 'plan-used-up', 'tool-attempted', 'wrong-model', 'no-model', 'timeout', 'too-long']);
+
+/** Gemini Helium over the person's Gemini plan via `agy` (ACP over stdio), only when explicitly asked for (`--helium agy`). */
+export function agyHeliumAsker(desk: string, options: AgyHeliumOptions = {}): Asker {
+  let count = 0, hasAnswered = false, mayHaveUsedPlan = false, trouble: AgyHeliumTrouble | null = null, lastReportedModel: string | undefined;
+  const taint = new AbortController();
+  const jpeg = async ({ data, height, width }: Pixels): Promise<KeyContent> => {
+    const path = join(desk, `a-${(count += 1).toString()}.jpg`);
+    await saveHandImage(path, width, height, data, { quality: 90 });
+    const bytes = readFileSync(path);
+    rmSync(path);
+    return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: bytes.toString('base64') } };
+  };
+  const ask: ChainPorts['ask'] = async ({ model, page, pictures, words }, signal) => {
+    signal.throwIfAborted();
+    if (trouble && AGY_LASTING.has(trouble)) {
+      throw Object.assign(new NoAnswer(AGY_TROUBLE_COPY[trouble]), { usd: 0, why: trouble, ...(lastReportedModel ? { reportedModel: lastReportedModel } : {}) });
+    }
+    const from = Date.now(), content = inPlaces(words, await Promise.all(pictures.map(jpeg)));
+    const got = await askHeliumByAgy({ system: page, content }, AbortSignal.any([signal, taint.signal]), options);
+    if (got.is === 'answer') {
+      if (taint.signal.aborted) {
+        throw Object.assign(new NoAnswer(AGY_TROUBLE_COPY['tool-attempted']), { usd: 0, why: 'tool-attempted' as const });
+      }
+      hasAnswered = true;
+      return { text: got.text, usd: 0, ms: Date.now() - from, by: model, ...(got.tokens ? { tokens: got.tokens } : {}) };
+    }
+    if (!AGY_COST_NOTHING.has(got.why)) mayHaveUsedPlan = true;
+    if (got.why === 'tool-attempted') {
+      trouble = 'tool-attempted';
+      if (!taint.signal.aborted) taint.abort(new Error(AGY_TROUBLE_COPY['tool-attempted']));
+    } else if (signal.aborted) {
+      throw Object.assign(new DOMException('The question was broken off.', 'AbortError'), { usd: 0 });
+    } else if (trouble === null || !AGY_LASTING.has(trouble)) {
+      trouble = got.why;
+      if (got.reportedModel) lastReportedModel = got.reportedModel;
+    }
+    const effective = trouble ?? got.why;
+    const reported = got.reportedModel ?? lastReportedModel;
+    const message = effective === 'wrong-model' && reported
+      ? `The agy command answered with ${reported} instead of ${AGY_HELIUM_MODEL} (thinking low).`
+      : AGY_TROUBLE_COPY[effective];
+    throw Object.assign(new NoAnswer(message), { usd: 0, why: effective, ...(reported ? { reportedModel: reported } : {}) });
+  };
+  return {
+    ask,
+    trouble: () => trouble,
+    asks: KEY_ASKS,
+    cost: () => (hasAnswered ? 'Helium used your Gemini plan through the agy command.' : mayHaveUsedPlan ? 'Helium may still have used your Gemini plan through the agy command.' : NO_MONEY),
+    usd: () => 0,
+  };
+}
+
 export const TO_THE_PLAN = 'Or use your Claude plan: add --with plan.';
 /** For the person at the command line, with the one step that helps. */
 export function troubleText(trouble: Trouble, price: ReturnType<typeof wishPrice>): string {
@@ -168,6 +236,9 @@ export function troubleText(trouble: Trouble, price: ReturnType<typeof wishPrice
     case 'key-refused': return `Claude did not accept the key in ${KEY_PLACE}. Put another one there. ${TO_THE_PLAN}`;
     case 'no-credit': return `The key in ${KEY_PLACE} has no credit left. Add credit in the Claude Console. ${TO_THE_PLAN}`;
     case 'safety': return GOOGLE_TROUBLE_COPY.safety;
+    case 'tool-attempted': return AGY_TROUBLE_COPY['tool-attempted'];
+    case 'wrong-model': return AGY_TROUBLE_COPY['wrong-model'];
+    case 'no-model': return AGY_TROUBLE_COPY['no-model'];
     case 'limit': return `${KEY_TROUBLE_COPY.limit} Ask for less at once, then run it again.`;
     case 'plan-failed': case 'failed': case 'timeout': case 'too-long': return `${KEY_TROUBLE_COPY[trouble === 'plan-failed' ? 'failed' : trouble]} Run it again.`;
     default: return KEY_TROUBLE_COPY[trouble];

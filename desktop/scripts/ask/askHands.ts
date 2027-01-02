@@ -136,6 +136,10 @@ export interface Hands {
   readonly hasGoogleKey?: () => boolean;
   /** Gemini Helium over Google's API, sharing the ladder's purse. Built only after the person's yes. */
   readonly googleAsker?: (mostUsd: number, desk: string, purse?: WishPurse) => Asker;
+  /** Whether the `agy` command is installed for `--helium agy` on the ladder. */
+  readonly hasAgyCommand?: () => boolean;
+  /** Gemini Helium over the person's Gemini plan via `agy`. Built only after the person's yes and only with `--helium agy`. */
+  readonly agyAsker?: (desk: string) => Asker;
   /** The day, as a kept recipe names it: 2026-12-31. */
   readonly today: () => string;
   /** Opens the page of `review` in the person's browser. Where that fails the address still stands in the terminal. */
