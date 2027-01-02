@@ -104,7 +104,11 @@ class Layered:
         self._take(value)
 
     def __repr__(self):
-        return f'<layered {self.name}, {self.width} x {self.height}, {len(self.layers)} layers>'
+        kinds = {}
+        for one in self.layers:
+            kinds[one.kind] = kinds.get(one.kind, 0) + 1
+        summary = ', '.join(f'{count} {kind}' for kind, count in kinds.items())
+        return f'<layered {self.name}, {self.width} x {self.height}, {len(self.layers)} layers ({summary})>' if summary else f'<layered {self.name}, {self.width} x {self.height}, 0 layers>'
 
     def __deepcopy__(self, memo):
         # Its bytes are never changed, only exchanged.
@@ -232,6 +236,21 @@ class Layered:
         return self
 
     @_of_file
+    def take(self, name):
+        """part = kit.take("Pricing") -> a layer or whole group as a layered file of its own, cropped to its bounds.
+        Its words, shapes, groups, masks, clipping, blend modes, opacity and effects stay live; anything that cannot be kept becomes pixels and is named.
+        part.set({...}) edits its words or colors, and page.add(part, at=(x, y), width=...) lays it into a cg.doc. The source file is never changed."""
+        layer = name if isinstance(name, LayerSeen) and name._of is self else self.find(name)
+        value, (data,) = asked_or_refused('layered_take', {'bytes': len(self._data), 'at': layer._n}, [as_strip(self._data)])
+        label = re.sub(r'[/\\\0]+', '-', layer.name.rsplit('/', 1)[-1]).strip(' .') or 'part'
+        made = object.__new__(Layered)
+        made.name, made._data, made._saved, made._unsure = f'{label}.psd', bytes(data), (None, None), {}
+        made._take(value)
+        if made._undrawn:
+            print(made._not_drawn())
+        return made
+
+    @_of_file
     def move(self, name, at):
         """card.move("Title", at=(x, y)) puts a layer with its upper left corner there; a group goes with all that is in it. Its size stays."""
         layer = self.find(name)
@@ -277,6 +296,7 @@ def layered(name):
     card = cg.layered("card.psd"): .layers lists them from the top, each with .name, .kind ("text", "picture",
     "shape", "fill", "smart object", "adjustment", "group"), .text, .place, .hidden, .group and .img, its own pixels.
     card.set({"Title": "Clay bowl", "Photo": img, "Badge": None}) gives a layer other words, another picture, or hides it; True shows it, "#c0392b" colors it.
+    card.take("Pricing") takes a layer or group as a layered file of its own (part.set(...) edits it); out.add(part, at=(x, y), width=...) lays its live layers into a cg.doc.
     card.move("Title", at=(x, y)). card.img is the finished picture. card.save("bowl.psd"): every layer that was not named is in it to the byte.
     cg.finish(card, note) hands over the file and its picture."""
     if isinstance(name, Doc):
