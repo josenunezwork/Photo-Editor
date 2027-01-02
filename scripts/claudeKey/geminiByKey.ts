@@ -74,7 +74,9 @@ const codeOf = (error: unknown): string => { const cause = (error as { cause?: {
 /** Read for its kind only. Its words go no further: they could hold what was sent or the key. */
 async function whyNotGoogle(response: Response): Promise<GoogleTrouble> {
   const { status } = response, text = await response.text().then((all) => all.slice(0, 4000), () => '');
-  if (status === 402 || /\b(?:billing|credit balance|insufficient credit|payment required|spending limit|budget exceeded)\b|limit:\s*0\b/iu.test(text)) return 'no-credit';
+  // A plain "slow down" (429) of Google names "plan and billing details", too: there only an allowance of zero or spent credit ends it.
+  const isSpent = status === 429 ? /limit:\s*0\b|credits? (?:is|are|has been|have been) (?:depleted|used up|exhausted)/iu : /\b(?:billing|credit balance|insufficient credit|payment required|spending limit|budget exceeded)\b|limit:\s*0\b/iu;
+  if (status === 402 || isSpent.test(text)) return 'no-credit';
   if (status === 401 || status === 403 || (status === 400 && /API_KEY_INVALID|API key not valid|API_KEY_EXPIRED|API_KEY_SERVICE_BLOCKED|API key expired/iu.test(text))) return 'key-refused';
   return status === 429 || status >= 500 ? 'busy' : 'failed';
 }

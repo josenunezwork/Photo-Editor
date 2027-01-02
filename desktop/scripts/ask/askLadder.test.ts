@@ -13,7 +13,7 @@ import { googleUsdFor } from '../../../scripts/claudeKey/geminiByKey';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { googleKeyAsker, keyAsker, planAsker } from './askAskers';
 import { standIn } from './askHands.harness';
-import { RELAY_KEY } from './askKey';
+import { holdsKey, RELAY_KEY, withoutKeys } from './askKey';
 import { ladderOf } from './askLadder';
 import { askPython } from './askPython';
 import { askedIn, helpText, type Asked } from './askWords';
@@ -262,4 +262,11 @@ it('asks Haiku about every wish where it can be asked, and has words decide only
   expect([open(LONG, false).trouble, open(LONG, false).cost(0.02), open('A bit brighter', false).trouble]).toEqual([null, expect.stringMatching(/^Opus begins/u), expect.stringMatching(/Haiku with your API key/u)]);
   expect(helpText()).toMatch(/--ladder \[--start haiku\|helium\|opus\] \[--looker haiku\|helium\]/u);
   for (const flag of ['--ladder', '--start', '--looker']) expect(readFileSync(join(import.meta.dirname, '../../../docs/agents/ask-cli.md'), 'utf8')).toContain(flag);
+});
+
+it('knows a key of Claude and both kinds of Google’s, and takes no plain words for one', () => {
+  const keys = ['sk-ant-test-0000', GOOGLE_KEY, `AQ.${'Ab0_'.repeat(8)}`];
+  expect(keys.map(holdsKey)).toEqual([true, true, true]);
+  expect(keys.map((key) => withoutKeys(`before ${key} after`))).toEqual(Array(3).fill('before [key] after'));
+  expect(holdsKey('FAQ.about-our-long-lasting-lamps make the AQ. bigger')).toBe(false);
 });

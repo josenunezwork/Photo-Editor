@@ -134,6 +134,9 @@ it('maps Google errors (refused, no credit, busy, offline, safety, cut-off, unex
   expect(await run(() => new Response('unauthorized', { status: 401 }))).toMatchObject({ is: 'none', why: 'key-refused' });
   expect(await run(() => new Response(JSON.stringify({ error: { message: 'Billing account not enabled.' } }), { status: 403 }))).toMatchObject({ is: 'none', why: 'no-credit' });
   expect(await run(() => new Response('rate limited', { status: 429 }))).toMatchObject({ is: 'none', why: 'busy' });
+  const tooFast = 'You exceeded your current quota, please check your plan and billing details. limit: 1000000. Please retry in 7s.';
+  expect(await run(() => new Response(tooFast, { status: 429 }))).toMatchObject({ is: 'none', why: 'busy' });
+  expect(await run(() => new Response('Your prepayment credits are depleted.', { status: 429 }))).toMatchObject({ is: 'none', why: 'no-credit' });
   expect(await run(() => Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } })))).toMatchObject({ is: 'none', why: 'offline', usd: 0 });
   expect(await run(() => Response.json({ promptFeedback: { blockReason: 'SAFETY' }, usageMetadata: { promptTokenCount: 500, totalTokenCount: 500 } }))).toMatchObject({ is: 'none', why: 'safety' });
   expect(await run(() => okReply('stopped', undefined, { finishReason: 'SAFETY' }))).toMatchObject({ is: 'none', why: 'safety' });

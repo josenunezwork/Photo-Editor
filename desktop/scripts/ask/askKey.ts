@@ -7,7 +7,8 @@ export const GOOGLE_KEY_PLACES = 'GEMINI_API_KEY or GOOGLE_API_KEY';
 /** Made up: what a relay on this computer is told in the place of a key. */
 export const RELAY_KEY = 'sk-ant-test-made-up-key-0000';
 
-const KEY = /(?:sk-ant-[\w-]*|AIza[0-9A-Za-z_-]{20,})/giu;
+/** Google writes its keys in two ways: AIza… and, newer, AQ.… */
+const KEY = /sk-ant-[\w-]*|AIza[\w-]{20,}|\bAQ\.[\w-]{20,}/giu;
 export const holdsKey = (text: string): boolean => text.search(KEY) >= 0;
 export const withoutKeys = (text: string): string => text.replace(KEY, '[key]');
 
