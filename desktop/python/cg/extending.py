@@ -7,8 +7,7 @@ from . import selfcheck
 from .asked import made
 from .edges import box_of
 from .groundfill import _lay_grain
-from .laying import in_place
-from .layout import _whole, area, sized
+from .layout import MOST_SIDE, _whole, area, sized
 from .masks import is_place
 from .pictures import mask as held
 from .pictures import picture, place
@@ -92,14 +91,19 @@ def _grown(img, sides):
     return out, uneven
 
 
+def _in_middle_of(spot, box):
+    """Where the upper left corner of `box` goes, and by how much it is scaled, to stand in the middle of `spot`, as large as that holds."""
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    scale = min((spot[2] - spot[0]) / bw, (spot[3] - spot[1]) / bh)
+    return (spot[0] + (spot[2] - spot[0] - bw * scale) / 2, spot[1] + (spot[3] - spot[1] - bh * scale) / 2), scale
+
+
 @told
 def extend(img, size=None, thing=None, at=None, left=0, top=0, right=0, bottom=0):
-    """cg.extend(img, size=(1080, 1920), thing=cut, at=None) -> the photo in that size: its thing stands whole in the middle, with its own shadow, and the plain ground around it goes on without a seam.
-    The best way to one photo in several formats, for nothing is cut out and laid anew. at=(x0, y0, x1, y1): the place that the thing fills, else all but a tenth at each side. Without thing all of the photo goes in.
-    cg.extend(img, bottom=200), also left, top and right -> so many pixels more there, as for words; the photo itself stays as it is.
+    """cg.extend(img, size=(1080, 1920), thing=cut, at=None) -> the photo in that size, its plain ground going on without a seam; nothing is cut out or mirrored. size is needed unless left, top, right or bottom is given: cg.extend(img, bottom=200) adds pixels there, photo untouched. at=(x0, y0, x1, y1) is where the thing (or without thing the photo) fits; result has .box, .ok and .why.
 
-    thing: a cut-out, a mask or a box. What reaches over the page is cut off. The result has .box, where the thing, or else the photo, lies on it, and .ok and .why:
-    a ground with a pattern, grass, a table edge or a thing that the edge cuts off does not go on by itself, and .ok is False there."""
+    The best way to put one photo in several formats, for its own shadow and pixels stay as they are. Without at, a tenth of each side stays free beside thing, or the whole photo fits the page.
+    thing: a cut-out, a mask or a box. What reaches over the page is cut off. .box is where the thing (or the photo) lies on the result; .ok is False where the ground at an extended edge is not plain."""
     img = picture(img)
     high, wide = img.shape[:2]
     if img[..., 3].min() < 255:
@@ -113,6 +117,8 @@ def extend(img, size=None, thing=None, at=None, left=0, top=0, right=0, bottom=0
     if size is None:
         x, y = more[:2]
         across, down = wide + x + more[2], high + y + more[3]
+        if max(across, down) > MOST_SIDE:
+            raise WrongCall(f'the result would be {across} wide and {down} high, which is over {MOST_SIDE} pixels.')
     else:
         try:
             across, down = (_whole(one, 1, 'each side of size') for one in size)
@@ -126,13 +132,24 @@ def extend(img, size=None, thing=None, at=None, left=0, top=0, right=0, bottom=0
         spot = area((across * free, down * free, across * (1 - free), down * (1 - free)) if at is None else at, 'at')
         if spot[0] < 0 or spot[1] < 0 or spot[2] > across or spot[3] > down:
             raise WrongCall(f'at {spot} reaches over the page, which is {across} wide and {down} high.')
-        (x, y), scale = in_place(spot, 1, box)
-        x, y = round(x - box[0] * scale), round(y - box[1] * scale)
-    shown = sized(img, max(1, round(wide * scale)), max(1, round(high * scale)))
-    there = shown.shape[1], shown.shape[0]
-    shown = shown[max(0, -y):down - y, max(0, -x):across - x]
-    out, uneven = _grown(np.ascontiguousarray(shown), [max(0, one) for one in (x, y, across - x - there[0], down - y - there[1])])
-    doubts = [selfcheck.Doubt('way', SHOWS.format(side if side in ('top', 'bottom') else f'{side} side', *(round((one + max(0, -by)) / scale) for one, by in zip(near, (x, y)))), None, {}) for side, near in uneven]
+        (cx, cy), scale = _in_middle_of(spot, box)
+        x, y = round(cx - box[0] * scale), round(cy - box[1] * scale)
+    if scale == 1:
+        px, py, pw, ph = x, y, wide, high
+        shown = img[max(0, -py):down - py, max(0, -px):across - px]
+    else:
+        full_w, full_h = max(1, round(wide * scale)), max(1, round(high * scale))
+        sx0 = max(0, int(np.floor((-x - 2) / scale)) - 1) if x < 0 else 0
+        sx1 = min(wide, int(np.ceil((across - x + 2) / scale)) + 1) if x + full_w > across else wide
+        sy0 = max(0, int(np.floor((-y - 2) / scale)) - 1) if y < 0 else 0
+        sy1 = min(high, int(np.ceil((down - y + 2) / scale)) + 1) if y + full_h > down else high
+        rx0, rx1 = round(sx0 * scale), round(sx1 * scale)
+        ry0, ry1 = round(sy0 * scale), round(sy1 * scale)
+        pw, ph = max(1, rx1 - rx0), max(1, ry1 - ry0)
+        px, py = x + rx0, y + ry0
+        shown = sized(img[sy0:sy1, sx0:sx1], pw, ph)[max(0, -py):down - py, max(0, -px):across - px]
+    out, uneven = _grown(np.ascontiguousarray(shown), [max(0, one) for one in (px, py, across - px - pw, down - py - ph)])
+    doubts = [selfcheck.Doubt('way', SHOWS.format(side if side in ('top', 'bottom') else f'{side} side', *(min(limit - 1, max(0, round((one + max(0, -by)) / scale))) for one, by, limit in zip(near, (x, y), (wide, high)))), None, {}) for side, near in uneven]
     selfcheck.tell('extend', doubts, out, out)
     out = made(out, not doubts, selfcheck.said(doubts), 'extend')
     out.box = tuple(round(one * scale) + by for one, by in zip(box, (x, y, x, y)))

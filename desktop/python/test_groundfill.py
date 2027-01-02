@@ -312,6 +312,22 @@ class GroundFill(unittest.TestCase):
                 with mock.patch.object(groundfill, 'held', lambda: groundfill.MOST_BYTES - groundfill.needs(place) + 1):
                     self.assertIsNone(filled(img, mask))
 
+    def test_looks_clamps_tiny_negative_boxfilter_rounding_without_nan_or_warning(self):
+        import warnings
+        flat = np.full((128, 128, 4), (200, 195, 190, 255), np.uint8)
+        ys, xs = np.array([16, 48]), np.array([16, 48])
+        real_sixteen = groundfill._sixteen
+
+        def negative_texture(channel, size, y, x):
+            got = real_sixteen(channel, size, y, x)
+            return np.full_like(got, -1e-6) if np.allclose(got, 0) else got
+
+        with warnings.catch_warnings(record=True) as caught, mock.patch.object(groundfill, '_sixteen', negative_texture):
+            warnings.simplefilter('always')
+            out = groundfill._looks(flat, ys, xs, 1, 4, 16)
+        self.assertTrue(np.isfinite(out).all())
+        self.assertEqual([w for w in caught if issubclass(w.category, RuntimeWarning)], [])
+
     def test_48_megapixels_with_a_third_to_fill_stay_under_4_gb(self):
         said = subprocess.run([sys.executable, '-B', __file__, 'large'], capture_output=True, text=True, check=True, cwd=Path(__file__).parent).stdout.split()
         self.assertEqual(said[0], 'filled')
