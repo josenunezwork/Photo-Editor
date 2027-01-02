@@ -18,15 +18,15 @@ export const FINDER_GRID = 1024;
 
 export const roomy = (box: Box, by: number, photo: Size): Box => { const x = (box.right - box.left) * by, y = (box.bottom - box.top) * by; return within({ left: box.left - x, top: box.top - y, right: box.right + x, bottom: box.bottom + y }, photo); };
 
-/** Of what was found only what lies in the box; crumbs go, and pinholes are closed. */
-export function meant(raw: Uint8Array, area: Box, asked: Box): { readonly cover: Uint8Array; readonly loose: number } | null {
+/** Of what was found only what lies in the box; crumbs go, and pinholes are closed. `least`: from which share of the largest part on another one is no crumb. */
+export function meant(raw: Uint8Array, area: Box, asked: Box, least = CRUMB): { readonly cover: Uint8Array; readonly loose: number } | null {
   const width = area.right - area.left, height = area.bottom - area.top;
   if (raw.length !== width * height) return null;
   const on = runsOf(raw, width, height, 128), all = partsOf(on, 1), inBox = new Uint32Array(all.parts.length + 1), left = Math.max(area.left, asked.left) - area.left, right = Math.min(area.right, asked.right) - area.left, top = Math.max(area.top, asked.top) - area.top, bottom = Math.min(area.bottom, asked.bottom) - area.top;
   eachRun(on, (from, end, run) => { const y = Math.floor(from / width), x = from - y * width; if (y >= top && y < bottom) inBox[all.ids[run]!]! += Math.max(0, Math.min(right, x + end - from) - Math.max(left, x)); });
   const mine = all.parts.filter(({ id, pixels }) => inBox[id]! >= pixels * MEANT), largest = mine.reduce((most, { pixels }) => Math.max(most, pixels), 0);
   if (largest < 24) return null;
-  const kept = new Set(mine.filter(({ pixels }) => pixels >= largest * CRUMB).map(({ id }) => id)), isKept = chosenOf(on, all, ({ id }) => kept.has(id)), cover = new Uint8Array(raw.length);
+  const kept = new Set(mine.filter(({ pixels }) => pixels >= largest * least).map(({ id }) => id)), isKept = chosenOf(on, all, ({ id }) => kept.has(id)), cover = new Uint8Array(raw.length);
   eachRun(less(grownRuns(isKept, farFrom(width, height)), less(on, isKept)), (from, end) => { cover.set(raw.subarray(from, end), from); });
   const open = runsOf(cover, width, height, 128, true);
   filledIn(cover, chosenOf(open, partsOf(open, 0), ({ pixels, touchesFrame }) => !touchesFrame && pixels < largest * PINHOLE), 255);

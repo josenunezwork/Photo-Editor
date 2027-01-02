@@ -21,6 +21,20 @@ Eight records left the repo on 25 December 2026, because a later one replaced th
 still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files as they were, and
 `git show b97b12a577:<path>` shows one.
 
+## Start with these
+
+| Question | Record |
+|---|---|
+| How does the app use AI, and where? | [0101](0101-ask-only-ai-surface.md) |
+| When does a change reach the photo? | [0106](0106-drafts-preview-keep-applies.md), [0107](0107-engine-result-is-keepable-on-arrival.md) |
+| Which image service makes paid pictures? | [0181](0181-paid-image-generation-default.md) |
+| How does a browser use a person's own key? | [0046](0046-byo-key-browser-provider-transport.md) |
+| How are colors kept right on the way out? | [0017](0017-color-managed-output.md) |
+| Why are some files so large? | [0068](0068-deliberate-largeness.md) |
+| When are the full checks run? | [0219](0219-draft-adr-land-first-verify-on-main.md) |
+
+A record that says "draft" in its name or status keeps that status until somebody accepts it.
+
 ## Records
 
 | # | Decision |
@@ -140,7 +154,7 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 0128 | [Perceptual Clipping Diagnostics and Mood Tonal Roll-Off](0128-perceptual-clipping-diagnostics-and-mood-rolloff.md) — amends 0103, 0113 and 0125 |
 | 0129 | [Per-Version Working Subject Cutouts and Edge-Aware Full-Size Keep](0129-working-cutout-cache-and-edge-upsampling.md) — amends 0106 and extends 0124 for cached subject/background cutouts and halo-free full-size Keep |
 | 0130 | [Retire the Unused Creative Session Gateway](0130-retire-unused-creative-session-gateway.md) — extends 0101 to the predecessor canvas gateway and its exclusive runtime |
-| 0131 | [System Appearance and Neutral Light Chrome](0131-system-and-neutral-light-appearance.md) — completes the light palette deferred by 0112 |
+| 0131 | [System Appearance and Neutral Light Chrome](0131-system-and-neutral-light-appearance.md) — completes the light palette deferred by 0112; amended: the ground round the photo is light in Light |
 | 0132 | [Source-set catalogue measurements and local correction candidates](0132-local-catalogue-consistency-candidates.md) — local reports, bounded corrections, original preservation and no new browser authority |
 | 0135 | [GPU-Reduced Mask Install Proof and Non-Blocking Local Keep](0135-gpu-checked-mask-install-for-local-keep.md) — extends 0127's GPU residency pyramid to local layer masks and amends 0129's synchronous cutout and mask readbacks |
 | 0133 | [Conservative Enclosed Background and Attached Subject Details](0133-conservative-cutout-details.md) — extends 0129 for conservative hole recognition and working-size detail seeds |
@@ -665,3 +679,7 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2347 | [A new color adds a gleam as light, and the photo settles the edge](2347-a-new-color-adds-a-gleam-as-light-and-the-photo-settles-the.md) |
 | 2348 | [A Gleam Is No Thing, and a Search That Broke Off Says So](2348-a-gleam-is-no-thing-and-a-search-that-broke-off-says-so.md) |
 | 2349 | [The Python desk cuts out with the app's stronger model, settles by code what only one of two models saw, and says what it was made without](2349-the-python-desk-cuts-out-with-the-app-s-stronger-model.md) |
+| 2350 | [Draft: Ask for many photos is one sheet](2350-draft-ask-for-many-photos-is-one-sheet.md) |
+| 2351 | [Draft: Ask for one photo is a stage](2351-draft-ask-for-one-photo-is-a-stage.md) |
+| 2352 | [Draft ADR — Layered files that a person gives go into the Python desk](2352-draft-adr-layered-files-that-a-person-gives-go-into-the.md) |
+| 2353 | [Draft ADR — Gemini Helium (low) takes Sonnet’s place on Ask’s ladder](2353-draft-adr-gemini-helium-low-takes-sonnet-s-place-on-ask-s.md) |

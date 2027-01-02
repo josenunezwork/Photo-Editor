@@ -44,13 +44,15 @@ float half_range(float c) { return clamp(c, -65504.0, 65504.0); }
 vec3 half_range(vec3 c) { return vec3(half_range(c.r), half_range(c.g), half_range(c.b)); }
 `;
 
+/** The sRGB greys of the transparency squares, 0..1: the darker one, then the lighter. */
+export type CheckerGreys = readonly [darker: number, lighter: number];
+/** Until the page says which appearance it has. */
+export const CHECKER_ON_DARK: CheckerGreys = [46 / 255, 58 / 255];
+
 export const utilityGLSL = `
-vec3 checker(vec2 fragPx, float size) {
+vec3 checker(vec2 fragPx, float size, vec2 greys) {
   vec2 cell = floor(fragPx / size);
-  float mixValue = mod(cell.x + cell.y, 2.0);
-  vec3 darkCell = vec3(46.0 / 255.0);
-  vec3 lightCell = vec3(58.0 / 255.0);
-  return mix(darkCell, lightCell, mixValue);
+  return vec3(mix(greys.x, greys.y, mod(cell.x + cell.y, 2.0)));
 }
 `;
 

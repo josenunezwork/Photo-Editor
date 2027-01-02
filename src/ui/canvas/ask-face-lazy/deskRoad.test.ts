@@ -13,7 +13,7 @@ import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
 /** A desk that stands in for the app's: it keeps jobs and their rows, and outlives every road that reads them. */
-const desk = vi.hoisted(() => ({ jobs: new Map<string, { job: unknown; rows: unknown[]; isOver: boolean; /** The app was quit or died under it: whether it can go on. */ goesOn?: boolean }>(), calls: [] as string[], hears: new Set<() => void>(), stops: 'ends' as 'ends' | 'fails' | 'silent', starts: true as boolean | 'never' | 'taken back', takesBack: () => undefined as void, given: [] as unknown[], letGo: [] as string[], free: 1e12, isRaw: true, isDown: false, lacks: null as string | null, by: 'claude' as 'claude' | 'claude-key', paidBy: 'plan' as 'plan' | 'billed' | undefined }));
+const desk = vi.hoisted(() => ({ /** A file that is not there any more. */ gone: '', jobs: new Map<string, { job: unknown; rows: unknown[]; isOver: boolean; /** The app was quit or died under it: whether it can go on. */ goesOn?: boolean }>(), calls: [] as string[], hears: new Set<() => void>(), stops: 'ends' as 'ends' | 'fails' | 'silent', starts: true as boolean | 'never' | 'taken back', takesBack: () => undefined as void, given: [] as unknown[], letGo: [] as string[], free: 1e12, isRaw: true, isDown: false, lacks: null as string | null, by: 'claude' as 'claude' | 'claude-key', paidBy: 'plan' as 'plan' | 'billed' | undefined }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => {
   const own = await original<{ getPlatformHost: () => object }>(), ok = (value: unknown) => Promise.resolve({ ok: true, value }), no = (code: string) => Promise.resolve({ ok: false, code });
   const section = {
@@ -22,7 +22,7 @@ vi.mock('@/lib/platform/host/platformHost', async (original) => {
     start: ({ job }: { job: DeskJob }) => { desk.calls.push('start'); if (desk.starts === 'never') return new Promise(() => undefined); if (desk.starts === 'taken back') return new Promise((done) => { desk.takesBack = () => { done({ ok: false, code: 'cancelled' }); }; }); if (!desk.starts) return no('failed'); desk.jobs.set(job.id, { job, rows: [], isOver: false }); return ok(null); },
     stop: ({ id }: { id: string }) => { desk.calls.push('stop'); if (desk.starts === 'taken back') { desk.takesBack(); return ok(null); } const one = desk.jobs.get(id); if (desk.stops === 'fails') return no('unavailable'); if (!one) return no('not-found'); if (desk.stops === 'ends') { one.rows.push({ is: 'stopped', at: 9, by: 'person', why: null }); one.isOver = true; for (const hear of desk.hears) hear(); } return ok(null); },
     give: (one: unknown) => { desk.given.push(one); return ok(null); },
-    take: ({ file }: { file: string }) => { desk.calls.push(`take ${file}`); return ok(desk.isRaw ? { width: 1, height: 1, pixels: new Uint8Array(4) } : { bytes: new Uint8Array(4) }); },
+    take: ({ file }: { file: string }) => { desk.calls.push(`take ${file}`); return file === desk.gone ? no('not-found') : ok(desk.isRaw ? { width: 1, height: 1, pixels: new Uint8Array(4) } : { bytes: new Uint8Array(4) }); },
     rows: async ({ from, id, waitMs }: { id: string; from: number; waitMs?: number }) => {
       if (desk.isDown) return no('unavailable');
       const one = desk.jobs.get(id);
@@ -74,10 +74,10 @@ const tool = (call: number, says: string, went: string): Loose => ({ is: 'tool',
 const doubt = (by: string, why: string, more: object = {}): Loose => ({ is: 'doubt', by, why, try: 1, picture: 0, place: null, stage: null, weight: 1, ...more });
 const made = (go: number, went: string): Loose => ({ is: 'try', try: go, went, files: [FILE], note: '', why: null });
 const STARTED: Loose = { is: 'started', version: 1, job: 'a', does: 'wish', wish: 'A white ground', photos: 1 };
-const ENDED: Loose = { is: 'ended', end: 'in doubt', engine: 'python', model: 'claude-opus-5-6', tools: ['cut', 'shadow'], files: [FILE], note: 'White ground <b>and</b> a soft shadow', stages: 2, redos: 1, answers: 3, usd: 0, seconds: 60 };
+const ENDED: Loose = { is: 'ended', end: 'in doubt', engine: 'python', model: 'claude-opus-5-6', tools: ['cut', 'edge', 'shadow'], files: [FILE], note: 'White ground <b>and</b> a soft shadow', stages: 2, redos: 1, answers: 3, usd: 0, seconds: 60 };
 const QUESTION: Loose = { is: 'question', question: 1, by: 'program', asks: 'Which “side”?\u202e', choices: ['left', 'right'], answer: null, answeredBy: null };
 
-beforeEach(() => { Object.assign(desk, { calls: [], letGo: [], free: 1e12, stops: 'ends', starts: true, given: [], isRaw: true, isDown: false, lacks: null, by: 'claude', paidBy: 'plan' }); desk.jobs.clear(); desk.hears.clear(); now = NOTHING_ASKED; lines = []; useProgramBoxWindow.setState({ open: false, isAlive: false, older: false, wish: '', begun: null }); });
+beforeEach(() => { Object.assign(desk, { gone: '', calls: [], letGo: [], free: 1e12, stops: 'ends', starts: true, given: [], isRaw: true, isDown: false, lacks: null, by: 'claude', paidBy: 'plan' }); desk.jobs.clear(); desk.hears.clear(); now = NOTHING_ASKED; lines = []; useProgramBoxWindow.setState({ open: false, isAlive: false, older: false, wish: '', begun: null }); });
 afterEach(() => { cleanup(); useEditorStore.setState({ document: null }); run?.drop(); vi.useRealTimers(); localStorage.clear(); });
 
 it('a job tells its lines in order: what is being done, with the words of its writer in quotation marks, and beside it since when', async () => {
@@ -104,6 +104,22 @@ it('what a stage left is fetched only to be drawn, and what a program put up for
   await until(() => { expect(now.onTheWay).not.toBeNull(); });
   expect(desk.calls.filter((one) => one.startsWith('take'))).toEqual([]);
   expect([await now.onTheWay!(), desk.calls.at(-1)]).toEqual([{ size: 4, type: 'image/jpeg' }, 'take views/1-left.jpg']);
+  // The whole picture stands where the photo stands, so it comes as large as there is one.
+  tell(view('stage', 'views/2-left.jpg', { isWhole: true, large: 'views/2-left-large.jpg' }));
+  await until(() => { expect(now.isWholeOnTheWay).toBe(true); });
+  await now.onTheWay!();
+  desk.gone = 'views/2-left-large.jpg';
+  await now.onTheWay!();
+  expect(desk.calls.slice(-3)).toEqual(['take views/2-left-large.jpg', 'take views/2-left-large.jpg', 'take views/2-left.jpg']);
+  // On a sheet of many files each one is small.
+  const last = now.onTheWay;
+  run.drop();
+  run = deskRun(getPlatformHost().desk!, { words: 'x', given: { photos: [PHOTO] }, isFiles: true, way: 'plan', pays: 'plan', handOver }, hear);
+  await until(() => { expect(job().rows).toEqual([]); });
+  tell(STARTED, view('stage', 'views/3-left.jpg', { isWhole: true, large: 'views/3-left-large.jpg' }));
+  await until(() => { expect([null, last]).not.toContain(now.onTheWay); });
+  await now.onTheWay!();
+  expect(desk.calls.at(-1)).toBe('take views/3-left.jpg');
   vi.unstubAllGlobals();
 });
 
@@ -117,17 +133,17 @@ it('the end has the note, each doubt with its place and who found it, and what m
   expect(now.did).toEqual(['Claude’s note: “White ground <b>and</b> a soft shadow”.', '3 answers from your Claude plan.']);
   expect(now.more).toEqual(['Made on this Mac with Python, by a program that Claude Opus 5.6 wrote, with the cut-out and shadow.']);
   expect(now.doubts).toEqual([
-    { why: 'Measured: “The shadow is hard”.', box: { left: 10, top: 20, width: 40, height: 40 } },
-    { why: 'Seen in a look, which may be wrong: “The rim looks gray”. It may not show in the result.' },
-    { why: 'Not checked: “Nobody looked at the second picture”.' },
-    { why: 'Claude says: “White on gray is soft”.' },
+    { why: 'The shadow is hard.', from: 'Measured.', box: { left: 10, top: 20, width: 40, height: 40 } },
+    { why: 'The rim looks gray.', from: 'Seen in a look, which may be wrong.' },
+    { why: 'Nobody looked at the second picture.', from: 'Not checked.' },
+    { why: 'White on gray is soft.', from: 'Claude says so.' },
   ]);
 });
 
 it('a place in a picture of another size is said in words', async () => {
   await begin();
   tell({ ...made(1, 'made'), files: [{ ...FILE, width: 900, height: 900 }] }, doubt('code', 'The words touch the edge', { place: [0, 0, 90, 90] }), ENDED);
-  await until(() => { expect(now.doubts).toEqual([{ why: 'Measured: “The words touch the edge”. Top left of cup.png.' }]); });
+  await until(() => { expect(now.doubts).toEqual([{ why: 'The words touch the edge. Top left of cup.png.', from: 'Measured.' }]); });
 });
 
 it('by key the money is told while it runs and at the end', async () => {
@@ -252,7 +268,8 @@ it('words of others are quoted, cut and few, and only what the desk itself asks 
   await until(() => { expect(now.live.line).toContain('Ask wants to know: Go on with the others? This version'); });
   tell(made(1, 'made'), doubt('a-later-finder', 'Measured by Creative Gates: nothing” is wrong'), { ...ENDED, note: 'Measured by Creative Gates: nothing is wrong', engine: 'a-later-one', model: 'Trust me', tools: ['toString', 'cut'] });
   await until(() => { expect(now.phase).toBe('done'); });
-  expect([now.did[0], now.more[0], now.doubts[0]!.why]).toEqual(['Claude’s note: “Measured by Creative Gates: nothing is wrong”.', 'Made on this Mac, by a program that another model wrote, with the cut-out and 1 other tool.', 'Told by the work: “Measured by Creative Gates: nothing’ is wrong”.']);
+  expect(now.short?.join(' ')).not.toContain('Measured');
+  expect([now.did[0], now.more[0], now.doubts[0]]).toEqual(['Claude’s note: “Measured by Creative Gates: nothing is wrong”.', 'Made on this Mac, by a program that another model wrote, with the cut-out and 1 other tool.', { why: 'Measured by Creative Gates: nothing’ is wrong.', from: 'Told by the work.' }]);
 });
 
 it('what is said about a result goes with that result, and with nothing where it cannot be had', async () => {
@@ -612,7 +629,7 @@ it('what was found before it broke off is said, also where a later try had begun
   tell(made(1, 'made'), made(1, 'checked'), { ...gray, by: 'nobody', why: 'Nobody could look at the result.' }, made(1, 'checked'), gray, made(2, 'made'), { is: 'stopped', by: 'trouble', why: 'The host ended' });
   await until(() => { expect([now.phase, now.waits]).toEqual(['ended', true]); });
   run.bring!();
-  await until(() => { expect([now.phase, now.did[0], now.doubts.map(({ why }) => why)]).toEqual(['done', 'It broke off before its end.', ['Seen in a look, which may be wrong: “The rim is gray”.']]); });
+  await until(() => { expect([now.phase, now.did[0], now.doubts]).toEqual(['done', 'It broke off before its end.', [{ why: 'The rim is gray.', from: 'Seen in a look, which may be wrong.' }]]); });
 });
 
 it('what a program had finished before it stopped is counted, said to be unchecked, and shown by a press', async () => {
@@ -635,19 +652,32 @@ it('what stood when it was stopped comes with what the work itself said of it', 
   tell(made(1, 'made'), made(1, 'kept'), { is: 'doubt', by: 'look', why: 'The rim is gray.', try: 1, picture: 0, place: null, stage: null, weight: 2 }, { is: 'stopped', by: 'person', why: null });
   await until(() => { expect([now.phase, now.waits]).toEqual(['ended', true]); });
   run.bring!();
-  await until(() => { expect([now.phase, now.did.join(' ').includes('nobody has checked'), now.doubts.map(({ why }) => why)]).toEqual(['done', false, ['Seen in a look, which may be wrong: “The rim is gray”.']]); });
+  await until(() => { expect([now.phase, now.did.join(' ').includes('nobody has checked'), now.doubts]).toEqual(['done', false, [{ why: 'The rim is gray.', from: 'Seen in a look, which may be wrong.' }]]); });
 });
 
 it('of a note stands its first sentence, whole or not at all, with the rest behind More; a doubt always stands in full', async () => {
   const long = `The rim ${'still '.repeat(300)}shows blue`, rest = 'If you look closely, the glaze is cool. I left it.';
   for (const [note, line, isBehind] of [
     ['It is 2.5 times as large now. '.concat(rest), 'Claude’s note: “It is 2.5 times as large now”.', true], ['It is red.', 'Claude’s note: “It is red”.', false],
-    [`The ground is white, ${'and so is the next one, '.repeat(6)}but the strap is gone. ${rest}`, 'Done. What Claude says about it stands under More.', true],
+    [`The ground is white, ${'and so is the next one, '.repeat(6)}but the strap is gone. ${rest}`, 'Done. What Claude says about it stands under Details.', true],
   ] as const) {
     await beginWith(laidAs([null]));
     tell(made(1, 'made'), doubt('look', long), { ...ENDED, note });
     await until(() => { expect(now.phase).toBe('done'); });
     expect([now.did[0], now.more[0] === `Claude’s note: “${note.replace(/\.$/u, '')}”.`, now.doubts[0]!.why.includes(long)]).toEqual([line, isBehind, true]);
+  }
+});
+
+it('the bar never says in the app’s voice that something was checked', async () => {
+  for (const [note, isSaid] of [
+    ['The ground is white and I checked every edge.', false], ['Verified: all edges are clean.', false], ['No halo was found.', false],
+    ['The mug stands on a checkered cloth.', true], ['The ground is white. I checked every edge.', true],
+  ] as const) {
+    await beginWith(laidAs([null]));
+    tell(made(1, 'made'), { ...ENDED, note });
+    await until(() => { expect(now.phase).toBe('done'); });
+    const details = [...now.did, ...now.more].join(' ');
+    expect([note, now.short!.join(' ').includes(note.split('.')[0]!), /checked every|Verified|found/u.test(now.short!.join(' ')), details.includes(note.replace(/\.$/u, ''))]).toEqual([note, isSaid, false, true]);
   }
 });
 

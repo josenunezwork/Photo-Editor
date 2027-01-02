@@ -1,11 +1,18 @@
 // @ts-expect-error The package has types for this file and forgets to export them.
 import FDBKeyRange from 'fake-indexeddb/lib/FDBKeyRange';
-import { beforeEach, expect, vi } from 'vitest';
+import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { setResourceScope } from '@/lib/platform/resourceScope';
 import { typedArrayBytesEqual } from './typedArrayEquality';
 
 // Equal integer typed arrays (rasters) compare by bytes instead of element by element; see typedArrayEquality.ts.
 expect.addEqualityTesters([typedArrayBytesEqual]);
+
+// Where coverage is measured, many short tests in a row hold their worker for longer than the 60 s that Vitest waits for
+// an answer, and the run fails with every test passed. One turn of the event loop between two tests lets the answer in.
+if (process.env.TEST_CPU_BUDGET_SCALE !== undefined) {
+  const atNextTurn = globalThis.setImmediate;
+  afterEach(() => new Promise<void>((done) => { atNextTurn(done); }));
+}
 
 // Every browser that has IndexedDB has key ranges; a test that brings its own factory needs them as much.
 if (typeof globalThis.IDBKeyRange === 'undefined') {

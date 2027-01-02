@@ -94,7 +94,9 @@ it('says before Ask that Claude looks at the result with the photos once more, a
   fake.asks = true;
   render(<AskFaceWindow />);
   // The line that one press in Ask's box sends by says it, too.
-  expect((await lookAhead({} as never, null, new AbortController().signal))?.says).toMatch(/^Claude plan\. Claude gets your words, a small picture and the names of the photo and its layers, then close views, up to full size, of your photo and of the result\.$/u);
+  const says = (await lookAhead({} as never, null, new AbortController().signal))!.says;
+  expect(says).toMatch(/^Sends your words, the names of the photo and its layers and pictures of this photo and of the result, some close up at full size, to Claude\. It uses your Claude plan; past its limit it may cost money\.$/u);
+  await screen.findByText(says);
   await press('See What Is Sent');
   await screen.findByText(/Before you see the result, Claude looks at it close up.*the photos you gave once more, small/su);
   // The first line names the plan alone; what it may cost stands here, with its condition.
@@ -106,9 +108,20 @@ it('says before Ask that Claude looks at the result with the photos once more, a
   await waitFor(() => { expect(sent()).toEqual(['writer']); });
 });
 
+it('names no pictures and nobody who looks at them in the line over Ask once they are left out, and still the cost', async () => {
+  useProgramBoxWindow.setState({ isNew: false });
+  fake.asks = true;
+  render(<AskFaceWindow />);
+  await press('See What Is Sent');
+  expect(document.querySelector('[data-ask-under]')?.textContent).toMatch(/pictures of this photo/u);
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Send the small pictures, too' }));
+  expect(document.querySelector('[data-ask-under]')?.textContent).toMatch(/^Sends your words, the names of the photo and its layers and what was made of them to Claude\. It uses your Claude plan; past its limit it may cost money\./u);
+  beforeAsk();
+});
+
 it('names a chosen list in the line over Ask, for what stands in it goes out', async () => {
   const on = new AbortController().signal, file = (name: string): File => new File(['x'], name);
-  expect((await lookAhead({} as never, [file('a.jpg'), file('prices.csv')], on))?.says).toMatch(/Claude gets your words, your list and /u);
+  expect((await lookAhead({} as never, [file('a.jpg'), file('prices.csv')], on))?.says).toMatch(/^Sends your words, your list.* to Claude\./u);
   expect((await lookAhead({} as never, [file('a.jpg')], on))?.says).not.toMatch(/your list/u);
 });
 
@@ -154,7 +167,9 @@ it('gives unsent words back to the panel, whether it is closed or turned off, an
 it('goes on with what a press in the box has begun: it is sent once, and never again by a bar put up anew', async () => {
   useProgramBoxWindow.setState({ isNew: false, open: false });
   const ahead = await lookAhead({} as never, null, new AbortController().signal);
-  expect(ahead?.says).toMatch(/^Claude plan\. Claude gets your words/u);
+  expect(ahead?.says).toMatch(/^Sends your words.* to Claude\. It uses your Claude plan/u);
+  // The photo tools are not there in this one, and a result that looks wrong goes back to the writer all the same.
+  expect(ahead?.says).toMatch(/and of the result/u);
   beforeAsk();
   act(() => { openProgramForWish('Paint the wall', null, ahead!.begin('Paint the wall')); });
   expect(useProgramBoxWindow.getState().isAlive).toBe(true);

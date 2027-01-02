@@ -101,6 +101,10 @@ starts at once, leaves out photos you have already edited, and shows each photo 
 puts everything back. A photo with a doubtful cut-out stays as it was and is listed; press **Go Through These** or any
 listed photo to open it ready to mend and step through the rest with **Save & Next Photo**.
 
+It is made for products on a plain background, and it is strict: of 24 test photos it finished 9 and left 15 as they were,
+each with the reason. A white product on a pale background may be left, because parts of it look just like the background.
+Some edges come out a little rough, so look at the results large before you use them.
+
 ![Eight products in a project, each on a white square at the same size](../screenshots/shop-ready.webp)
 
 ### Find the photos that do not match

@@ -12,9 +12,11 @@ from scipy import ndimage
 
 import cg
 import standing
-from cg import check
+from cg import check, fine_edge
+from cg.pictures import LAYERED
 from cg.rooms import margin_of
 from cg.view import show_bare
+from layered_outline import LEAST_OUTLINE, MOST_OUTLINE, has_picture, in_json, of_file
 
 MOST_PLACES, CHANGED, FAR, STAGE_CHANGED = 4, 14, 22, 5
 PLAIN_FROM, CUT_FROM = 0.6, 0.9
@@ -65,7 +67,8 @@ class Seen:
             if (photo[..., 3] < 250).mean() > 0.01:
                 continue
             try:
-                out[name] = np.array(cg.cutout(photo).mask)
+                with fine_edge.without():
+                    out[name] = np.array(cg.cutout(photo).mask)
             except (cg.NothingFound, RuntimeError):
                 pass
         return out
@@ -89,7 +92,8 @@ class Seen:
         if self.source is None:
             return None
         try:
-            cut = cg.cutout(self.photos[self.source])
+            with fine_edge.without():
+                cut = cg.cutout(self.photos[self.source])
         except (cg.NothingFound, RuntimeError):
             return None
         mask = cut.mask
@@ -196,7 +200,7 @@ DOUBTED = 'cut_off', 'over it', 'pasted'
 
 
 def _say(value):
-    print(json.dumps(value))
+    print(in_json(value))
 
 
 def _hex(color):
@@ -217,8 +221,32 @@ def _ground(img):
     return color, float((np.abs(edge - color).max(axis=1) < FAR).mean())
 
 
-def given(name, has_ruler=True):
-    """One given photo: its facts, and a view, with its ruler or without. For the eye, which has no ruler, one that cannot be read is named and costs the others nothing."""
+def _opened(names):
+    """The given photos by name, and those that cannot be read. A layered file without a finished picture is neither: nothing can be held against it."""
+    photos, lost = {}, []
+    for one in names:
+        try:
+            if has_picture(one):
+                photos[one] = cg.open(one)
+        except Exception:
+            lost.append(one)
+    return photos, lost
+
+
+def given(name, has_ruler=True, layered=1):
+    """One given photo: its facts, and a view, with its ruler or without; of a layered file, one of so many, its layers in the place of what stands out. For the eye, which has no ruler, one that cannot be read is named and costs the others nothing."""
+    if name.lower().endswith(LAYERED):
+        try:
+            img, says, layers = of_file(name, max(LEAST_OUTLINE, MOST_OUTLINE // max(1, layered)))
+        except Exception:
+            if has_ruler:
+                raise
+            _say({'unread': [name]})
+            return
+        if img is not None:
+            (cg.show if has_ruler else show_bare)(img)
+        _say({'box': None, 'says': says, 'outline': layers})
+        return
     try:
         img = cg.open(name)
     except Exception:
@@ -235,7 +263,8 @@ def given(name, has_ruler=True):
         says.append(f'{clear:.0%} of it is see-through' + (f'; what is drawn lies in ({", ".join(map(str, box))})' if box else ''))
     else:
         try:
-            cut = cg.cutout(img)
+            with fine_edge.without():
+                cut = cg.cutout(img)
             box = [int(v) for v in cut.box]
             says.append(f'cg.cutout(img) finds one thing in ({", ".join(map(str, box))}), {float(cut.mask.mean()):.0%} of the picture' + ('' if cut.sure else f', and is not sure of it: {cut.why}'))
         except (cg.NothingFound, RuntimeError):
@@ -328,12 +357,7 @@ def result(name, given_names, goals=(), results=1, wish='', is_turned=False):
     except Exception:
         _say({'isPicture': False, 'facts': [], 'views': [], 'findings': [], 'broken': []})
         return
-    photos, lost_photos = {}, []
-    for one in given_names:
-        try:
-            photos[one] = cg.open(one)
-        except Exception:
-            lost_photos.append(one)
+    photos, lost_photos = _opened(given_names)
     height, width = img.shape[:2]
     source, is_new = _changed(img, photos)
     seen = Seen(img, photos, source, is_new, list(goals), results, wish, is_turned)
@@ -462,7 +486,7 @@ def stages_at(size, seen, places, given_names=()):
     """For each place of a result (width, height) the stages that changed it. `seen`: [stage, file, width, height] of the pictures that the stages left.
     The first of them is held against the given photo that is as large; where there is none, it made the place."""
     pictures = [(stage, cg.open(file)[..., :3].astype(np.float32)) for stage, file, width, height in seen if [width, height] == list(size)]
-    photos = [one for one in map(cg.open, given_names) if [one.shape[1], one.shape[0]] == list(size)] if pictures else []
+    photos = [one for one in _opened(given_names)[0].values() if [one.shape[1], one.shape[0]] == list(size)] if pictures else []
     if pictures:
         across, down = pictures[0][1].shape[1::-1]
         photos = [cv2.resize(one[..., :3], (across, down), interpolation=cv2.INTER_AREA).astype(np.float32) for one in photos]

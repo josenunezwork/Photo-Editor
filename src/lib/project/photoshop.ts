@@ -2928,7 +2928,7 @@ function exportBlendMode(layer: Layer, warnings: PhotoshopWarning[]): PsdBlendMo
 
     if (mapped && isPhotoshopMixing(layer.blendMode)) return mapped;
     if (mapped) {
-      addWarning(warnings, 'legacy-blend-family-approximated', `Legacy blend mode "${layer.blendMode}" was exported as Photoshop ${mapped}.`, 'lossy', layer);
+      addWarning(warnings, 'legacy-blend-family-approximated', `Classic blend mode "${layer.blendMode}" was exported as Photoshop ${mapped}.`, 'lossy', layer);
       return mapped;
     }
   }

@@ -14,7 +14,6 @@ type Box = Readonly<{ left: number; top: number; width: number; height: number }
 
 const COVER = 'pointer-events-none absolute inset-0 z-[6] overflow-hidden bg-canvas';
 const TILE = CHECKER_CELL * 2;
-const grey = (value: number) => `rgb(${value} ${value} ${value})`;
 
 /**
  * The picture that stands in for a photo until the canvas has drawn it. The canvas beneath still holds the photo being
@@ -88,9 +87,9 @@ function ArrivingTabPhoto({ box, onReady, src }: Readonly<{ box: Box; onReady?: 
           photo would change brightness when the canvas takes over. */}
       <svg className="absolute h-0 w-0">
         <filter colorInterpolationFilters="linearRGB" filterUnits="userSpaceOnUse" height="100%" id={filterId} primitiveUnits="userSpaceOnUse" width="100%" x="0" y="0">
-          <feFlood floodColor={grey(CHECKER_LIGHT)} height={TILE} result="light" width={TILE} x="0" y="0" />
-          <feFlood floodColor={grey(CHECKER_DARK)} height={CHECKER_CELL} result="first" width={CHECKER_CELL} x="0" y="0" />
-          <feFlood floodColor={grey(CHECKER_DARK)} height={CHECKER_CELL} result="second" width={CHECKER_CELL} x={CHECKER_CELL} y={CHECKER_CELL} />
+          <feFlood style={{ floodColor: CHECKER_LIGHT }} height={TILE} result="light" width={TILE} x="0" y="0" />
+          <feFlood style={{ floodColor: CHECKER_DARK }} height={CHECKER_CELL} result="first" width={CHECKER_CELL} x="0" y="0" />
+          <feFlood style={{ floodColor: CHECKER_DARK }} height={CHECKER_CELL} result="second" width={CHECKER_CELL} x={CHECKER_CELL} y={CHECKER_CELL} />
           <feMerge height={TILE} result="tile" width={TILE} x="0" y="0">
             <feMergeNode in="light" /><feMergeNode in="first" /><feMergeNode in="second" />
           </feMerge>

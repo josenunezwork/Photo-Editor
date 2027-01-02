@@ -52,7 +52,7 @@ class Prints(unittest.TestCase):
     """again() stands for the app: it takes what a thing has of light, and words on it count as its light."""
 
     @staticmethod
-    def kept(thing, word, color, weave=0.0, label=None):
+    def kept(thing, word, color, weave=0.0, label=None, lamp=0.0, specks=0):
         import cv2
         from cg import print_kept
         rows, columns = np.mgrid[:240, :320].astype(np.float32)
@@ -62,8 +62,12 @@ class Prints(unittest.TestCase):
         light = (0.94 + 0.06 * np.sin(columns / 50 + rows / 90)) * (1 + weave * cv2.GaussianBlur(np.random.default_rng(5).standard_normal((240, 320)).astype(np.float32), (0, 0), 1.2) * 4)
         img = np.full((240, 320, 4), 255, np.uint8)
         under = np.full((240, 320, 3), thing, np.float32)
+        # A lamp at the left: there the thing is nearly as light as the words.
+        light = light * (1 + lamp * np.exp(-columns / 70))
         if label:
             under[70:170, 40:280] = label
+        for x, y in np.random.default_rng(7).integers((12, 12), (308, 228), (specks, 2)):
+            cv2.circle(under, (int(x), int(y)), 2, (120, 70, 30), -1)
         img[..., :3] = np.clip(((1 - letters[..., None]) * under + letters[..., None] * np.float32(word)) * light[..., None], 0, 255)
         mask = np.zeros((240, 320), np.float32)
         mask[10:230, 10:310] = 1
@@ -96,6 +100,29 @@ class Prints(unittest.TestCase):
         self.assertEqual(got.lost, [])
         self.assertLess(np.abs(got.out[on_label].astype(int) - img[on_label]).max(), 14)
         self.assertLess(np.abs(got.out[20:60, 40:280].astype(int) - plain[20:60, 40:280]).max(), 12)
+
+    def test_a_word_on_coarse_linen_comes_back_with_every_letter(self):
+        for lamp in (0, 0.2):
+            _, _, got, letters = self.kept((205, 178, 140), (228, 228, 226), (27, 42, 79), weave=0.07, lamp=lamp)
+            self.assertEqual(got.lost, [])
+            self.assertGreater((got.out[letters > 0.99][:, :3].min(1) > 150).mean(), 0.97)
+
+    def test_a_word_on_a_speckled_mug_is_told_and_one_on_a_plain_mug_is_not(self):
+        from cg import print_kept
+        for specks in (0, 90):
+            _, _, got, letters = self.kept((205, 190, 165), (244, 244, 242), (27, 42, 79), specks=specks)
+            words = print_kept.said(got.lost, got.speckled)
+            self.assertEqual(bool(words), specks > 0)
+        self.assertEqual(len([*got.lost, *got.speckled]), 1)
+        rows, columns = np.nonzero(letters > 0.5)
+        self.assertLess(np.abs(np.subtract([*got.lost, *got.speckled][0], (columns.min(), rows.min(), columns.max() + 1, rows.max() + 1))).max(), 16)
+
+    def test_gold_words_on_a_white_label_keep_no_rim_of_the_new_black(self):
+        img, _, got, letters = self.kept((168, 168, 165), (176, 128, 42), (26, 26, 28), label=(251, 251, 248))
+        on_label = np.zeros(letters.shape, bool)
+        on_label[74:166, 44:276] = True
+        self.assertEqual(got.lost, [])
+        self.assertLess(np.abs(got.out[on_label].astype(int) - img[on_label]).max(), 20)
 
     def test_black_words_that_sink_into_a_new_black_are_told_with_their_place(self):
         from cg import print_kept

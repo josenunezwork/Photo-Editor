@@ -1,3 +1,4 @@
+import { canvasCheckerGreys } from '@/lib/platform/appearance';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import type { ContextualPlacePreview } from '@/lib/shell/contextualCommands';
 import type { Document } from '@/model/Document';
@@ -7,7 +8,7 @@ import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 
-import { CHECKER_CELL, CHECKER_DARK, CHECKER_LIGHT } from './canvasChecker';
+import { CHECKER_CELL } from './canvasChecker';
 import { inkCasing, inkVeil, readCanvasInk } from './canvasInk';
 
 interface Box { x: number; y: number; w: number; h: number }
@@ -53,6 +54,7 @@ function maskMark(document: Document, selection: Selection, viewport: Viewport, 
   if (!context) return null;
   const image = context.createImageData(canvas.width, canvas.height);
   const { data } = image;
+  const [dark, light] = canvasCheckerGreys(useEditorStore.getState().appearance.theme).map((grey) => Math.round(grey * 255)) as [number, number];
   const step = 1 / (scale * viewport.zoom);
   for (let y = 0; y < canvas.height; y += 1) {
     const documentY = Math.floor((top - photo.y) / viewport.zoom + (y + 0.5) * step);
@@ -61,7 +63,7 @@ function maskMark(document: Document, selection: Selection, viewport: Viewport, 
     for (let x = 0; x < canvas.width; x += 1) {
       const documentX = Math.floor((left - photo.x) / viewport.zoom + (x + 0.5) * step);
       if (documentX < 0 || documentX >= selection.width) continue;
-      const grey = (Math.floor((left + x / scale) / CHECKER_CELL) + cellY) % 2 === 0 ? CHECKER_DARK : CHECKER_LIGHT;
+      const grey = (Math.floor((left + x / scale) / CHECKER_CELL) + cellY) % 2 === 0 ? dark : light;
       const at = (y * canvas.width + x) * 4;
       data[at] = data[at + 1] = data[at + 2] = grey;
       data[at + 3] = 255 * (1 - (selection.data[documentY * selection.width + documentX] ?? 0));

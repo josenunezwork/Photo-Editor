@@ -7,12 +7,14 @@
 import { copyFile, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
+import type { AnswerTokens } from '@/lib/automation/askChain/types';
+
 import { ANEW_FROM_THERE, ANY_STAGE, programSaid, rewritten, stagesFrom, TAKEN_OUT } from './anyStage';
 import { deskGuide } from './deskGuide';
 import { MOST_LOOKS, MOST_MEND_QUESTIONS, PROGRAM_MS, type MendQuestions } from './deskLimits';
 import type { DeskTools } from './deskToolsPort';
-import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
-import { changedBy, isNamedStage, namesSetIn, namesUsedLater, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
+import type { CellLimits, EndFault, Shown, StageLeft } from './kernelProcess';
+import { changedBy, isNamedStage, namesSetIn, namesUsedLater, pastLook, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
 import { noFile } from './forPerson';
 import { openPyDesk, type CellResult, type Unchecked } from './pyDesk';
 import { openResultEye, type AskModel, type Doubted, type Finding, type Judged, type MadeResult, type Measured, type Question, type Said } from './resultEye';
@@ -26,8 +28,8 @@ export interface TryMade { readonly files: readonly string[]; readonly note: str
 /** What speaks against a try, as of now. `doubts` in words for the person; those that a check or a look found stand in `findings` too. */
 export interface TryChecked { readonly files: readonly string[]; readonly doubts: readonly string[]; readonly findings: readonly Finding[]; readonly ownDoubts: readonly string[] }
 
-/** `path`: where the runner keeps it. `name`: as the program calls it. */
-export interface StagePicture { readonly path: string; readonly name: string; readonly stage: number }
+/** `path`: where the runner keeps it. `large`: the same picture for the person's screen, where it was asked for. `name`: as the program calls it. */
+export interface StagePicture { readonly path: string; readonly large?: string; readonly name: string; readonly stage: number; /** As large as it is in the program; the file is smaller. */ readonly width: number; readonly height: number }
 export interface OneGoAsk {
   readonly wish: string;
   readonly photos: readonly string[];
@@ -45,6 +47,8 @@ export interface OneGoAsk {
   readonly onChecked?: (checked: TryChecked) => void;
   /** Told of the small picture that a stage left, as soon as it is there. Never of a mask: that is no picture to a person. */
   readonly onLeft?: (left: StagePicture) => void;
+  /** Of a picture this large `onLeft` also gets a `large` one, which goes to no model. */
+  readonly largeFor?: Shown;
   readonly limits?: Partial<CellLimits>;
   readonly env?: string;
   /** `look`: written again also for a doubt of the look at the end. Without a word it is so where the model that leads writes: most of its second tries were better, and those of the smaller one were not. */
@@ -62,7 +66,7 @@ export interface OneGoEnd {
   readonly files: readonly string[];
   readonly note: string;
   readonly doubts: readonly string[];
-  /** What its writer wants the person to look at, beside whatever `end` is. It is the word of the one who made it: nothing is written again for it, and no larger model asked. */
+  /** What its writer wants the person to look at, beside whatever `end` is, and what a look says that is no doubt. It is a word of the model: nothing is written again for it, and no larger model asked. */
   readonly remarks?: readonly string[];
   /** Where it is `done`: what shows only on a close search, as the looks said it. It stands in `note`, too. */
   readonly small?: string;
@@ -91,7 +95,7 @@ export interface GoRecord {
   /** Checks that failed themselves. */
   broken: readonly string[];
   readonly redos: { readonly stage: number; readonly findings: readonly string[]; readonly isKept: boolean; readonly why: string }[];
-  readonly answers: { readonly to: Question['to']; readonly about: Question['about']; readonly usd: number; readonly ms: number; /** Of the answer: the rest of its time was thinking and waiting. */ readonly letters: number }[];
+  readonly answers: { readonly to: Question['to']; readonly about: Question['about']; readonly usd: number; readonly ms: number; /** Of the answer: the rest of its time was thinking and waiting. */ readonly letters: number; readonly tokens?: AnswerTokens }[];
   /** What ended the run early, although there was a result. */
   brokeOff: string | null;
   end: OneGoEnd | null;
@@ -155,7 +159,7 @@ export function mainOf(findings: readonly [Finding, ...Finding[]]): Finding {
 /** What no look has settled. */
 const ownDoubtsOf = ({ doubted }: Made, { settled = [] }: Pick<Judged, 'settled'>): readonly string[] => doubted.filter((_, n) => !settled.includes(n)).map(({ said }) => said);
 const endOf = (made: Made, judged: Judged, brokeOff = ''): OneGoEnd => {
-  const { files, note, remarks: all } = made, remarks = all.length ? { remarks: all } : {}, { findings, isCloseOnly, notSeen, unseen } = judged, found = findings.map(({ why }) => why), others = [...ownDoubtsOf(made, judged), unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
+  const { files, note } = made, all = [...made.remarks, ...judged.remarks ?? []], remarks = all.length ? { remarks: all } : {}, { findings, isCloseOnly, notSeen, unseen } = judged, found = findings.map(({ why }) => why), others = [...ownDoubtsOf(made, judged), unseen ?? '', notSeen.length ? `Nobody looked at ${notSeen.join(', ')}.` : '', brokeOff].filter(Boolean);
   if (isCloseOnly && !others.length) { const small = found.join(' '); return { end: 'done', files, note: [note, `One thing to know. ${small}`].filter(Boolean).join('\n\n'), doubts: [], small, question: null, ...remarks }; }
   const doubts = [...found, ...others];
   return { end: doubts.length ? 'in doubt' : 'done', files, note, doubts, question: null, ...remarks };
@@ -178,21 +182,21 @@ function oneStageSaid(wish: string, program: readonly ProgramStage[], at: number
   ].join('\n\n');
 }
 
-export async function goInOneGo({ ask: send, before: earlier = [], env, folder: asked, limits, mendQuestions = MOST_MEND_QUESTIONS, onChecked = () => undefined, onLeft = () => undefined, onMade = () => undefined, onStep = () => undefined, photos, redoFor, signal, texts = [], tools, wish }: OneGoAsk): Promise<{ readonly end: OneGoEnd; readonly record: Readonly<GoRecord>; readonly made: OneGoMade | null }> {
+export async function goInOneGo({ ask: send, before: earlier = [], env, folder: asked, largeFor, limits, mendQuestions = MOST_MEND_QUESTIONS, onChecked = () => undefined, onLeft = () => undefined, onMade = () => undefined, onStep = () => undefined, photos, redoFor, signal, texts = [], tools, wish }: OneGoAsk): Promise<{ readonly end: OneGoEnd; readonly record: Readonly<GoRecord>; readonly made: OneGoMade | null }> {
   await mkdir(join(asked, 'tries'), { recursive: true });
   const folder = await realpath(asked), photoNames = photos.map((path) => basename(path)), own = env ? { env } : {};
   if ((await readdir(join(folder, 'tries'))).length) throw new Error('This folder holds a run already.');
   const record: GoRecord = { is: 'creative-gates-one-go', version: 1, wish, ran: [], program: [], goals: [], findings: [], facts: [], broken: [], redos: [], answers: [], brokeOff: null, end: null };
   const save = (): Promise<void> => writeFile(join(folder, 'go.json'), `${JSON.stringify(record, null, 1)}\n`);
-  const opening = openPyDesk({ folder, photos: [...photos, ...texts], tools, signal, isStaged: true, limits: { ms: PROGRAM_MS, ...limits }, ...own }), reading = deskGuide(env, 'writer', signal);
+  const opening = openPyDesk({ folder, photos: [...photos, ...texts], tools, signal, isStaged: true, ...(largeFor ? { largeFor } : {}), limits: { ms: PROGRAM_MS, ...limits }, ...own }), reading = deskGuide(env, 'writer', signal);
   const [guide, desk] = await Promise.all([reading, opening]).catch(async (error: unknown) => { await opening.then((one) => one.close(), () => undefined); throw error; });
 
   const ask: AskModel = async (question, stop) => {
-    const from = performance.now(), tell = async (usd: number, letters = 0): Promise<void> => { record.answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - from), letters }); await desk.addSpent(usd); };
-    try { const answer = await send(question, stop); await tell(answer.usd, answer.text.length); return answer; } catch (error) { await tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
+    const from = performance.now(), tell = async (usd: number, letters = 0, tokens?: AnswerTokens): Promise<void> => { record.answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - from), letters, ...(tokens ? { tokens } : {}) }); await desk.addSpent(usd); };
+    try { const answer = await send(question, stop); await tell(answer.usd, answer.text.length, answer.tokens); return answer; } catch (error) { await tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
   };
   let writer: 'small' | 'large' | 'lead' = 'large';
-  const write = async (about: Question['about'], said: readonly Said[]): Promise<string> => { signal.throwIfAborted(); const answer = await ask({ to: 'writer', about, page: guide, said }, signal); writer = answer.by ?? writer; return answer.text; };
+  const write = async (about: Question['about'], said: readonly Said[]): Promise<string> => { signal.throwIfAborted(); const answer = await ask({ to: 'writer', about, page: guide, said }, signal); writer = answer.by ?? writer; await desk.addWriter(guide, answer.model); return answer.text; };
 
   /** Questions for a mend so far. */
   const used = { crash: 0, redo: 0 };
@@ -247,17 +251,20 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
     // Where all of it lies there, its last part hands over once more.
     for (let at = Math.min(other < 0 ? live.length : other, program.length - 1); ;) {
       signal.throwIfAborted();
+      // No look is left: the program goes on past this one, and nobody is asked.
+      const past = looks >= MOST_LOOKS && !answered.has(program[at]!) ? pastLook(program, at, `past look ${at + 1}`) : null;
+      if (past) program = program.toSpliced(at, 1, ...past);
       const stage = program[at]!;
       onStep(`Stage ${at + 1} of ${program.length}: ${stage.title}`, { does: 'run', stage: at, of: program.length, ...titleOf(stage) });
       const result = await desk.run(stage.code, undefined, live[at]?.result.cell), { asked: question, finished, left, look, stayed = [] } = result, files = finished?.files ?? [];
-      const isOver = look !== null && !answered.has(stage) && looks >= MOST_LOOKS ? `All ${MOST_LOOKS} looks are used. Go on without one to cg.finish.` : null;
+      const isPassed = past !== null && look !== null, isOver = !isPassed && look !== null && !answered.has(stage) && looks >= MOST_LOOKS ? `All ${MOST_LOOKS} looks are used. Go on without one to cg.finish.` : null;
       const nothing = isOver ?? (look !== null ? null : !finished ? at === program.length - 1 ? 'The program ended without cg.finish(result, note).' : null 
         : files.length ? null : noFile(stayed)), trouble = result.why ?? (question ? null : nothing);
       live.splice(at);
       live.push({ stage, isGood: trouble === null, result });
-      record.ran.push({ stage: at, title: stage.title, code: stage.code, cell: result.cell, printed: result.printed, why: trouble, ms: result.ms, picture: left?.seen?.file ?? null, look, views: result.views.map(({ file }) => file) });
+      record.ran.push({ stage: at, title: stage.title, code: stage.code, cell: result.cell, printed: result.printed, why: trouble, ms: result.ms, picture: left?.seen?.file ?? null, look, views: isPassed ? [] : result.views.map(({ file }) => file) });
       if (result.goals) record.goals = result.goals;
-      if (trouble === null && left?.seen && !left.seen.isMask) onLeft({ path: join(folder, 'views', left.seen.file), name: left.seen.name, stage: at });
+      if (trouble === null && left?.seen && !left.seen.isMask) onLeft({ path: join(folder, 'views', left.seen.file), ...(left.seen.large ? { large: join(folder, 'views', left.seen.large) } : {}), name: left.seen.name, stage: at, width: left.seen.width, height: left.seen.height });
       await save();
       if (trouble !== null) {
         const printed = result.printed.trim() ? `It printed:\n${result.printed.slice(-1500)}\n\n` : '';
@@ -273,7 +280,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
         continue;
       }
       if (question) throw new Refused(question, question);
-      if (look !== null && !(answered.has(stage) && at < program.length - 1)) {
+      if (look !== null && !isPassed && !(answered.has(stage) && at < program.length - 1)) {
         looks += 1;
         onStep(`It stops to look: ${look}`, { does: 'goOn', stage: at, of: program.length, ...titleOf(stage), why: look });
         // What a program with stages had planned after this is written anew by what is seen.
@@ -299,7 +306,7 @@ export async function goInOneGo({ ask: send, before: earlier = [], env, folder: 
   let best: Made | null = null, judged: Judged | null = null, isByLook = false;
   const go = async (eye: Awaited<ReturnType<typeof openResultEye>>): Promise<OneGoEnd> => {
     const words = await Promise.all(texts.map(async (path) => wordsOf(basename(path), await readFile(path, 'utf8'))));
-    const given = eye.photos.flatMap(({ name, says, view }): Said[] => [`Given: ${name} (${says}):`, { jpeg: view }]);
+    const given = eye.photos.flatMap(({ name, outline, says, view }): Said[] => [`Given: ${name} (${says}):`, ...(view ? [{ jpeg: view }] : []), ...(outline ? [outline] : [])]);
     first = [...given, ...earlier, [...words, `The wish:\n${wish}`].join('\n\n')];
     onStep('The program is written', { does: 'write' });
     const program = programIn(await write('program', first)) ?? programIn(await write('program', [...first, `${NO_BLOCK} Write the program as one whole block, shorter.`]));

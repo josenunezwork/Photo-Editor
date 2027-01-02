@@ -19,7 +19,7 @@ export function AskFaceSoFar({ since, words }: { readonly since: number | null; 
 }
 
 /** Twice what it is drawn at. */
-const HIGH = 224;
+const HIGH = 128;
 
 /** What the work has in hand, small. The picture before it stays until the next one can be drawn, and there is no empty place before the first. */
 export function AskFaceOnTheWay({ picture }: { readonly picture: AskLivePicture }) {
@@ -40,7 +40,7 @@ export function AskFaceOnTheWay({ picture }: { readonly picture: AskLivePicture 
   }, [picture]);
   return (
     <figure className={isThere ? 'flex shrink-0 flex-col gap-1' : 'hidden'} data-ask-on-the-way={isThere || undefined}>
-      <canvas aria-label={COPY.onTheWay} className="max-h-28 max-w-40 rounded" height={1} ref={ref} role="img" width={1} />
+      <canvas aria-label={COPY.onTheWay} className="max-h-16 max-w-40 rounded bg-[var(--reference-ground)]" height={1} ref={ref} role="img" width={1} />
       <figcaption aria-hidden="true" className="text-center text-[11px] leading-[14px] text-secondary">{COPY.notFinished}</figcaption>
     </figure>
   );

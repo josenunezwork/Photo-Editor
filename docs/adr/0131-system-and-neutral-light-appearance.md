@@ -1,6 +1,6 @@
 # 0131 — System appearance and neutral light chrome
 
-Status: Accepted
+Status: Accepted, amended 2027-01-01 (the ground round the photo is light in Light; see the end)
 
 Decided by the planning session under the owner's delegation.
 
@@ -45,3 +45,27 @@ fill separation. Light controls retain ordinary outlines. Ask action labels meas
 and hover labels 8.09:1 in both appearances. Ask primary prose on its tint measures 11.14:1 dark
 and 14.16:1 light; the light signature measures 5.27:1 on app, 5.87:1 on panel, 6.30:1 on raised
 and 5.46:1 on its tint. On-canvas status ink measures 8.38:1 dark and 9.51:1 light.
+
+## Amendment: a light ground round the photo in Light (2027-01-01)
+
+The #404040 surround read as a dark hole in an otherwise light window. In Light the surround is now neutral
+#c4c4c4. The rule it served stays: a photo never sits on white. Dark keeps #121212.
+
+Three greys were compared in the app with a product on pure white, a pale, a dark and a colorful photo and a
+cut-out. White measures 1.73:1 against #c4c4c4, 1.55:1 against #cfcfcf and 1.41:1 against #d9d9d9. On the lighter
+two the edge of the pale photo was lost; on #c4c4c4 it still shows, and the area stays quiet beside the panels.
+
+What was made for dark ground changes with it, in Light only:
+
+- Words on the surround are #2c2c2c (8.0:1).
+- The canvas's transparency squares are #a2a2a2 and #aeaeae. Left at #2e2e2e and #3a3a3a, a cut-out became the hole.
+  Dark keeps those. The shader takes the two greys from the page.
+- Crop's shade fades what is dropped toward the surround instead of toward black.
+- Ask's light round a whole photo has a dark line and a deep coral head. A white head vanished.
+  Ask's box and a project's tiles use the same light, so in Light they get it too. A marked area on the photo keeps
+  its light track.
+- Coral marks on the surround use `--ask` (3:1 and more), not the small door's lighter coral.
+- Brush pictures, words tiles and layer style wells that borrowed the surround as "something dark" have
+  `--brush-ground-dark`.
+
+Marks on the photo keep white in a dark casing. This replaces the surround, checker and on-canvas figures above.

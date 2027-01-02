@@ -2,17 +2,16 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import type { AskFaceEvent, AskRoad } from '@/lib/automation/askFace/askFace';
+import type { AskRoadRun, AskFaceEvent, AskRoad } from '@/lib/automation/askFace/askFace';
 
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
 import { AskFace } from './AskFace';
 import { lensPlace } from './AskFaceOnPhoto';
-import { AskFaceTable } from './AskFaceTable';
 
 let send: (event: AskFaceEvent) => void = () => undefined;
-const run = { goWithout: vi.fn(), agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn((): Promise<string | null> => Promise.resolve(null)), drop: vi.fn(), leave: vi.fn(), holds: vi.fn(() => false) };
+const run = { sendsAtNo: false, goWithout: vi.fn(), agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn((): ReturnType<AskRoadRun['keep']> => Promise.resolve(null)), drop: vi.fn(), leave: vi.fn(), holds: vi.fn(() => false), stillGoes: { to: 'Codex and Claude', hasPictures: true } };
 const begin = vi.fn((_wish: unknown, to: typeof send) => { send = to; return run; });
 const road: AskRoad = { sends: () => Promise.resolve({ short: () => 'Claude gets your words.', full: () => 'All of it.', pictures: [], text: () => 'the text' }), begin };
 const file = (name: string) => new File([new Uint8Array(4)], name, { type: 'text/csv' });
@@ -49,7 +48,7 @@ it('pays only by a press on Send, says the price before it, and lets a file in d
   expect(screen.getByRole('alert').textContent).toBe('There is no room left on this Mac.');
   expect(onClose).not.toHaveBeenCalled();
   await save();
-  expect(run.keep.mock.calls[0]).toEqual([['b.csv'], expect.any(Function)]);
+  expect(run.keep.mock.calls[0]).toEqual([['b.csv'], expect.any(Function), []]);
   expect(onClose).toHaveBeenCalledWith(true);
   expect(container).toBeTruthy();
 });
@@ -86,7 +85,7 @@ it('hands out nothing unfinished as if it were done: the first button goes on', 
   expect(screen.getByRole('button', { name: 'Keep' })).toBeTruthy();
 });
 
-it('names what a press costs at most by key before it can be made: under Go On, and over Fix This', async () => {
+it('names what a press costs at most by key before it can be made: under Go On, and under Fix It', async () => {
   const costs = 'API key · up to 41 cents more for this wish', document = createBlankDocument(20, 20);
   useEditorStore.getState().setDocument(document);
   Object.assign(run, { nextPays: costs });
@@ -98,9 +97,10 @@ it('names what a press costs at most by key before it can be made: under Go On, 
     expect(screen.getByRole('button', { name: 'Go On' })).toBeTruthy();
     expect(screen.getByText(new RegExp(costs, 'u')).textContent).toContain('Go On sends your words again');
     act(() => { send({ kind: 'started', who: null }); send({ kind: 'did', lines: ['Done.'], keeps: [null], doubts: [{ why: 'An edge is rough.', box: { left: 1, top: 1, width: 4, height: 4 } }] }); send({ kind: 'done', how: 'finished' }); });
-    expect(screen.getByRole('region', { name: 'An edge is rough.' }).textContent).toContain(costs);
+    const told = screen.getByRole('region', { name: 'An edge is rough.' }).textContent;
+    for (const one of [costs, 'Codex and Claude', 'whole photo', 'the result', 'this place']) expect(told).toContain(one);
     expect(run.still).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Fix This' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fix It' }));
     expect(run.still).toHaveBeenCalledTimes(1);
   } finally { Reflect.deleteProperty(run, 'nextPays'); }
 });
@@ -109,10 +109,12 @@ it('has the way back to the earlier Ask before sending and after a result, and d
   const onEarlier = vi.fn(() => null), onClose = vi.fn();
   render(<AskFace firstWish="Take the cable away" onClose={onClose} onEarlier={onEarlier} road={road} />);
   await act(async () => { await Promise.resolve(); });
+  fireEvent.click(screen.getByRole('button', { name: 'See What Is Sent' }));
   expect(screen.getByRole('button', { name: 'Use Earlier Ask' })).toBeTruthy();
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
   act(() => { send({ kind: 'started', who: null }); send({ kind: 'did', lines: ['Done.'], keeps: [null] }); send({ kind: 'done', how: 'finished' }); });
   run.holds.mockReturnValue(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Details' }));
   fireEvent.click(screen.getByRole('button', { name: 'Use Earlier Ask' }));
   expect(onEarlier).not.toHaveBeenCalled();
   expect(run.drop).not.toHaveBeenCalled();
@@ -128,46 +130,22 @@ it('puts the close look beside the photo, and over it only where there is no roo
   expect(lensPlace(box, { width: 2500 }, { panX: 20, panY: 40, zoom: 0.5 }, canvas, 340)).toMatchObject({ left: 1080, line: null });
 });
 
-it('makes the pair in doubt before the rest of three hundred, and never reads a file that is out of view again', async () => {
-  const read: string[] = [], waits: (() => void)[] = [];
-  const load = (name: string) => () => new Promise<ImageBitmap>((_, reject) => { read.push(name); waits.push(() => reject(new Error('no picture here'))); });
-  const names = Array.from({ length: 300 }, (_, at) => `${String(at)}.jpg`), sources = new Map(names.map(name => [name, load(name)])), tiles = names.map(name => ({ name, is: 'waiting' as const }));
-  const table = (now: typeof tiles, doubts: { name: string; why: string }[]) => <AskFaceTable fresh={[]} bottom={0} doubts={doubts.map(doubt => ({ ...doubt, at: 1 }))} isOver={false} left={new Set()} onAnswer={() => undefined} onTakeBack={() => undefined} sources={sources} tiles={now} />;
-  const next = () => act(async () => { waits.shift()!(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
-  const { rerender } = render(table(tiles, []));
-  expect(read).toEqual(['0.jpg']);
-  rerender(table(tiles.slice(200), [{ name: '290.jpg', why: 'Cut off at the edge.' }]));
-  await next();
-  expect(read[1]).toBe('290.jpg');
-  await next();
-  expect(read[2]).toBe('200.jpg');
-});
-
-it('does not call a list untouched that pictures were made by', () => {
-  const tile = (name: string, is: 'made' | 'waiting') => ({ name, is }), table = (list: 'made' | 'waiting') => <AskFaceTable fresh={['navy', 'moss', 'rose', 'plum'].map((name) => ({ name: `${name}.jpg` }))} bottom={0} doubts={[]} isOver left={new Set()} onAnswer={() => undefined} onTakeBack={() => undefined} sources={new Map()} tiles={[tile('bag.psd', 'waiting'), tile('colors.csv', list)] as never} />;
-  const { rerender } = render(table('waiting'));
-  expect([...screen.getByRole('list', { name: 'Nothing was done with this one' }).children].map((one) => (one as HTMLElement).title)).toEqual(['bag.psd']);
-  rerender(table('made'));
-  expect(screen.getByRole('list', { name: 'Done: 5' }).children).toHaveLength(5);
-});
-
-it('puts what was not touched apart, counts what is saved, and has nothing to keep after an answer in words', async () => {
+it('shows what was not touched, counts what is saved, and has nothing to keep after an answer in words', async () => {
   const onClose = vi.fn(), names = ['a', 'b', 'c', 'd', 'e'].map(name => `${name}.csv`);
   render(<AskFace firstWish="Sort them" onClose={onClose} road={road} />);
   await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: names.map(file) } }); await Promise.resolve(); });
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
   // Three first, and one of them was not touched.
   act(() => { send({ kind: 'started', who: 'Claude', files: names.slice(0, 3) }); for (const name of ['a.csv', 'b.csv']) send({ kind: 'made', name, from: name }); send({ kind: 'plans', plan: { words: 'These three first.', aboutUsd: 0, mostUsd: 0, gets: '', files: 2 } }); });
-  expect(screen.getAllByText('Not changed')).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: /not changed/ })).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'e.csv, waiting' })).toBeTruthy();
   // Read one after the other, and nothing given back yet: only the last one is in hand.
   act(() => { send({ kind: 'started', who: 'Claude', files: names }); for (const name of names.slice(0, 4)) send({ kind: 'touching', places: [{ file: name }] }); });
-  expect(screen.getAllByRole('listitem', { name: /in hand/ }).map(tile => tile.title)).toEqual(['d.csv']);
+  expect(screen.getAllByRole('button', { name: /in hand/ }).map(tile => tile.getAttribute('aria-label'))).toEqual(['d.csv, in hand']);
   act(() => {
     for (const name of ['a.csv', 'b.csv']) send({ kind: 'made', name, from: name });
     send({ kind: 'did', lines: ['Two are sorted.'], keeps: ['a.csv', 'b.csv', null] }); send({ kind: 'done', how: 'finished' });
   });
-  expect(screen.getByRole('list', { name: 'Nothing was done with these 3' }).children).toHaveLength(3);
-  expect(screen.getByRole('list', { name: 'Done: 2' }).children).toHaveLength(2);
   expect(screen.getByRole('button', { name: 'Save 3 Files' })).toBeTruthy();
   act(() => { send({ kind: 'started', who: 'Claude', files: names }); send({ kind: 'did', lines: ['Three of them have empty rows.'], keeps: [] }); send({ kind: 'done', how: 'finished' }); });
   expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
@@ -194,11 +172,13 @@ it('Back at a price goes to what is in hand, and to the words only when nothing 
   let isSaved = (_: string | null): void => undefined;
   run.keep.mockReturnValueOnce(new Promise((done) => { isSaved = done; }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save 1 File' })); await Promise.resolve(); });
+  fireEvent.click(screen.getByRole('button', { name: 'Say More' }));
   const still = screen.getByRole('textbox', { name: 'Still wrong? Say what' });
   fireEvent.change(still, { target: { value: 'By name' } }); fireEvent.keyDown(still, { key: 'Enter' });
   expect(run.still).not.toHaveBeenCalled();
   // Thrown away meanwhile: the end of that save closes no other bar.
   fireEvent.keyDown(still, { key: 'Escape' });
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
   fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
   expect([run.drop.mock.calls.length, onClose.mock.calls]).toEqual([2, [[false]]]);
   await act(async () => { isSaved(null); await Promise.resolve(); });
@@ -212,14 +192,116 @@ it('draws what the work has in hand and says that it is not finished; the one be
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
   let show: (one: ImageBitmap) => void = () => undefined;
   await act(async () => { send({ kind: 'started', who: 'Claude' }); send({ kind: 'on the way', picture: () => picture(480) }); await Promise.resolve(); });
-  expect([drawn(), screen.getByText('Not finished yet').tagName]).toEqual([[336], 'FIGCAPTION']);
+  expect([drawn(), screen.getByText('Not finished yet').tagName]).toEqual([[192], 'FIGCAPTION']);
   await act(async () => { send({ kind: 'on the way', picture: () => Promise.reject(new Error('Gone.')) }); await Promise.resolve(); });
   await act(async () => { send({ kind: 'on the way', picture: () => new Promise((done) => { show = done; }) }); await Promise.resolve(); });
-  expect(drawn()).toEqual([336]);
+  expect(drawn()).toEqual([192]);
   await act(async () => { show(await picture(320)); await Promise.resolve(); });
-  expect(drawn()).toEqual([224]);
+  expect(drawn()).toEqual([128]);
   act(() => { send({ kind: 'did', lines: ['It is white.'] }); send({ kind: 'done', how: 'finished' }); });
   expect([drawn(), screen.queryByText('Not finished yet')]).toEqual([[], null]);
+});
+
+it('remembers what was answered about the first three, and keeps nothing that nobody has decided about', async () => {
+  const names = ['a', 'b', 'c', 'd', 'e'].map(name => `${name}.jpg`), doubts = [{ name: 'a.jpg', why: 'Cut off at the edge.' }, { name: 'b.jpg', why: 'Rough.' }];
+  render(<AskFace firstWish="White ground" onClose={vi.fn()} road={road} />);
+  await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: names.map(file) } }); await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  act(() => { send({ kind: 'started', who: 'Claude', files: names.slice(0, 3) }); for (const name of names.slice(0, 3)) send({ kind: 'made', name, from: name }); send({ kind: 'plans', plan: { words: 'These three first.', aboutUsd: 0, mostUsd: 0, gets: '', files: 2, doubts } }); });
+  fireEvent.click(screen.getByRole('button', { name: 'Leave Out' }));
+  expect(screen.getByText('Rough.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Do All 5' }));
+  act(() => { send({ kind: 'started', who: null, files: names }); for (const name of names) send({ kind: 'made', name, from: name }); send({ kind: 'did', lines: ['Done.'], keeps: names, doubts }); send({ kind: 'done', how: 'finished' }); });
+  expect(screen.getByText('1 waits for you')).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save 3 Files' })); await Promise.resolve(); });
+  expect(run.keep.mock.calls[0]).toEqual([['a.jpg'], expect.any(Function), ['b.jpg']]);
+});
+
+it('takes a photo back in as it was, doubt and all, and the keyboard stays on the sheet, also after a Save that leaves one waiting', async () => {
+  const names = ['a', 'b', 'c'].map(name => `${name}.jpg`), doubts = [{ name: 'b.jpg', why: 'Rough.' }];
+  render(<AskFace firstWish="White ground" onClose={vi.fn()} road={road} />);
+  await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: names.map(file) } }); await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  act(() => { send({ kind: 'started', who: null, files: names }); for (const name of names) send({ kind: 'made', name, from: name }); send({ kind: 'did', lines: ['Done.'], keeps: names, doubts }); send({ kind: 'done', how: 'finished' }); });
+  fireEvent.click(screen.getByRole('button', { name: 'Leave Out' }));
+  expect(screen.queryByText('1 waits for you')).toBeNull();
+  const back = screen.getByRole('button', { name: 'Take It Back In' });
+  back.focus(); fireEvent.click(back);
+  expect(screen.getByText('1 waits for you')).toBeTruthy();
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('b.jpg, please look');
+  const save = screen.getByRole('button', { name: 'Save 2 Files' });
+  // A browser takes the keyboard from a button that is switched off.
+  save.blur();
+  run.keep.mockImplementationOnce(() => { send({ kind: 'did anew', lines: ['2 are saved.'], keeps: ['b.jpg'] }); return Promise.resolve({ went: '', waits: 1 }); });
+  await act(async () => { fireEvent.click(save); (document.activeElement as HTMLElement).blur(); await Promise.resolve(); await Promise.resolve(); });
+  expect(run.keep.mock.calls[0]).toEqual([[], expect.any(Function), ['b.jpg']]);
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('b.jpg, please look');
+});
+
+it('lets go of Before when the result comes, and keeps the keyboard at a doubt and after its answer', async () => {
+  const pressed = (): string | null => screen.getByRole('button', { name: 'Before' }).getAttribute('aria-pressed'), place = { left: 1, top: 1, width: 4, height: 4 };
+  useEditorStore.getState().setDocument(createBlankDocument(20, 20));
+  render(<AskFace firstWish="Take the cable away" onClose={vi.fn()} road={road} />);
+  await act(async () => { await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  await act(async () => { send({ kind: 'started', who: null }); send({ kind: 'on the way', isWhole: true, picture: () => new Promise(() => undefined) }); await new Promise((done) => { setTimeout(done, 30); }); });
+  fireEvent.keyDown(document.body, { key: 'b' });
+  expect(pressed()).toBe('true');
+  await act(async () => { send({ kind: 'did', lines: ['Done.'], keeps: [null], doubts: [{ why: 'An edge is rough.', box: place }, { why: 'A spot is left.', box: place }] }); send({ kind: 'done', how: 'finished' }); await new Promise((done) => { setTimeout(done, 30); }); });
+  expect(pressed()).toBe('false');
+  for (const why of ['An edge is rough.', 'A spot is left.']) {
+    const fine = screen.getByRole('button', { name: 'Looks Fine' });
+    expect([screen.getByRole('region', { name: why }).contains(fine), document.activeElement === fine]).toEqual([true, true]);
+    fireEvent.click(fine);
+  }
+  expect(screen.getByRole('region', { name: 'Ask' })).toBe(document.activeElement);
+});
+
+it('at a price, who gets what and for how much never scrolls away; only the words for the picture do', async () => {
+  useEditorStore.getState().setDocument(createBlankDocument(20, 20));
+  render(<AskFace firstWish="Take the cable away" onClose={vi.fn()} road={road} />);
+  await act(async () => { await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  act(() => { send({ kind: 'started', who: null }); send({ kind: 'plans', plan: { words: 'One picture.', aboutUsd: 0.12, mostUsd: 0.5, gets: `Google gets a.jpg, together with b.jpg, with the words below. It was paid before, and its picture was lost on the way.`, withWords: ['a.jpg', 'c.jpg'].map(name => `${name}: “${'Say “hello” in red. '.repeat(60)}”`) } }); });
+  const told = screen.getByText(/About 12 cents/u), words = screen.getByText(/hello/u);
+  for (const one of ['50 cents', 'Google gets a.jpg, together with b.jpg', 'paid before']) expect(told.textContent).toContain(one);
+  expect([told.closest('[class*="overflow-y"]'), told.textContent!.includes('hello'), words.textContent!.split('hello').length]).toEqual([null, false, 121]);
+});
+
+it('says beside the no of a plan what it sends, to whom and what it can cost', async () => {
+  useEditorStore.getState().setDocument(createBlankDocument(20, 20));
+  render(<AskFace firstWish="Cut out the jug" onClose={vi.fn()} road={road} />);
+  await act(async () => { await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  const offer = { words: 'A finder is needed.', aboutUsd: 0, mostUsd: 0, gets: 'Without it, edges are traced by hand.', offer: { yes: 'Download', no: 'Not Now' } }, says = /your words.* sent to .*Claude again/u;
+  act(() => { send({ kind: 'started', who: null }); send({ kind: 'plans', plan: offer }); });
+  expect(screen.queryByText(says)).toBeNull();
+  Object.assign(run, { sendsAtNo: true, nextPays: 'API key · up to 40 cents more for this wish' });
+  try {
+    act(() => { send({ kind: 'plans', plan: { ...offer } }); });
+    expect(screen.getByText(says).textContent).toMatch(/^API key · up to 40 cents.*Not Now/u);
+  } finally { Object.assign(run, { sendsAtNo: false, nextPays: undefined }); }
+});
+
+it('says at Discard how many are kept already and how many are not', async () => {
+  const names = ['a', 'b', 'c', 'd', 'e', 'f'].map(name => `${name}.jpg`), waiting = names.slice(4), doubts = waiting.map(name => ({ name, why: `Look at ${name}.` }));
+  render(<AskFace firstWish="White ground" onClose={vi.fn()} road={road} />);
+  await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: names.map(file) } }); await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  act(() => { send({ kind: 'started', who: null, files: names }); send({ kind: 'did', lines: ['Done.'], keeps: names, doubts }); send({ kind: 'done', how: 'finished' }); });
+  const atDiscard = (): string => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); const said = screen.getByRole('alert').textContent!; fireEvent.click(screen.getByRole('button', { name: 'Back' })); return said; };
+  const keep = async (name: string): Promise<void> => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); await Promise.resolve(); await Promise.resolve(); }); };
+  expect(atDiscard()).toMatch(/^Nothing is kept/u);
+  run.keep.mockImplementationOnce(() => { send({ kind: 'did anew', lines: ['4 are saved.'], keeps: waiting }); return Promise.resolve({ went: '', waits: 2 }); });
+  await keep('Save 4 Files');
+  expect(atDiscard()).toMatch(/\b4 are kept.*\b2 are not/u);
+  // It broke off on the way: nobody can say how many, and not that there are none.
+  fireEvent.click(screen.getByRole('button', { name: 'Looks Fine' }));
+  run.keep.mockImplementationOnce(() => Promise.resolve('The disk is full.'));
+  await keep('Save 1 File');
+  const said = atDiscard();
+  expect(said).toContain('The disk is full.');
+  expect(said).not.toMatch(/Nothing is kept|\d/u);
 });
 
 it('shows a new picture that belongs to none of the files, before it is saved', async () => {
@@ -227,9 +309,20 @@ it('shows a new picture that belongs to none of the files, before it is saved', 
   await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: [file('a.png'), file('b.png')] } }); await Promise.resolve(); });
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
   act(() => { send({ kind: 'started', who: 'Claude', files: ['a.png', 'b.png'] }); send({ kind: 'did', lines: ['Both stand in one picture.'], keeps: ['both.png'], fresh: [{ name: 'both.png' }] }); send({ kind: 'done', how: 'finished' }); });
-  const tiles = [...document.querySelectorAll('[data-ask-live-tile]')].map((one) => one.textContent);
   // It stands first, and only the two that were given are said to be as they were.
-  expect(tiles).toEqual([expect.stringMatching(/^(?:both\.png)+$/u), expect.stringMatching(/a\.png.*Not changed/u), expect.stringMatching(/b\.png.*Not changed/u)]);
+  expect([...document.querySelectorAll('[data-ask-sheet-tile]')].map(one => one.getAttribute('aria-label'))).toEqual(['both.png, done', 'a.png, not changed', 'b.png, not changed']);
+});
+
+it('clears the alert from a broken Keep when Undo sends the updated state', async () => {
+  render(<AskFace firstWish="White ground" onClose={vi.fn()} road={road} />);
+  await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: [file('a.png'), file('b.png')] } }); await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  act(() => { send({ kind: 'started', who: null, files: ['a.png', 'b.png'] }); send({ kind: 'did', lines: ['Done.'], keeps: ['a.png', 'b.png'] }); send({ kind: 'done', how: 'finished' }); });
+  run.keep.mockImplementationOnce(() => { send({ kind: 'did anew', lines: ['“a” has a new version.'], keeps: ['b.png'] }); return Promise.resolve('Not kept: it could not be saved.'); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save 2 Files' })); await Promise.resolve(); await Promise.resolve(); });
+  expect([screen.getByRole('alert').textContent, screen.getByRole('button', { name: 'Save 1 File' })]).toEqual(['Not kept: it could not be saved.', expect.anything()]);
+  act(() => { send({ kind: 'did anew', lines: ['Undone. One is not kept any more, and can be kept again.'], keeps: ['a.png', 'b.png'] }); });
+  expect([screen.queryByRole('alert'), screen.getByRole('button', { name: 'Save 2 Files' })]).toEqual([null, expect.anything()]);
 });
 
 it('says under an answer that it is sent and what it costs, also where the work began in the panel', async () => {

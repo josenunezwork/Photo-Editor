@@ -1,16 +1,14 @@
 {
-  "base": "fdd1d79c62ff1a2418b3ff03f41458f1abe7e3d0d3d43f1809d99bdbcef95997",
-  "result": "46f8642b3606cf479d4fe6cef8c5f6901f2ebed0dbdfa8e4ec15229c336eae61",
+  "base": "46f8642b3606cf479d4fe6cef8c5f6901f2ebed0dbdfa8e4ec15229c336eae61",
+  "result": "5db2611ff0563595c64d630bb5a988c4b9742279c46446e1e4bcf1392c65129d",
   "declarations": [
     {
-      "lane": "mb-u5-appfaults",
+      "lane": "mb-u5-githubclean",
       "files": [
-        "src/engine/ops/curveMath.ts",
-        "src/engine/ops/registry.ts",
-        "src/lib/automation/generalImage/layerProgramAdjustments.ts"
+        "scripts/catalogue/roleProgramCatalogue.ts"
       ],
       "kind": "equivalent",
-      "reason": "The newer Vibrance rule runs only for a node that carries the hidden setting evenSkin, and no saved Look does. Without it vibranceColorfulness returns the same largest minus smallest channel as the line it replaces; src/engine/ops/vibrance.test.ts compares it with the older formula on 18 colors at three strengths."
+      "reason": "The change only deletes the exported function catalogueFramingRoleProgramFromPrompt and the import it alone used. No file names it, so no code that runs for a saved Look changed; roleProgramCatalogue.test.ts passes unchanged."
     }
   ]
 }

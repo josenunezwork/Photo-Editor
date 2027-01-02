@@ -4,6 +4,7 @@ import io
 import json
 import os
 import tempfile
+import tracemalloc
 import types
 import unittest
 from unittest import mock
@@ -59,8 +60,38 @@ class Back(unittest.TestCase):
     def test_the_last_picture_of_a_stage_is_seen(self):
         names = {'a': np.zeros((50, 60, 4), np.uint8), 'b': np.ones((50, 60)), 'n': 3}
         for code, name, is_mask in (('b = 1\na = 2\nn = 3', 'a', False), ('a = 1\nb[2:3] = 4', 'b', True), ('a = 1\nb = 2\ncg.show(a, over=b)\nprint(a.shape)', 'b', True)):
-            left, jpeg = what_is_left(code, names)
+            left, (jpeg,) = what_is_left(code, names)
             self.assertEqual([left['name'], left['isMask'], left['width'], jpeg[:2]], [name, is_mask, 60, b'\xff\xd8'])
+
+    def test_a_picture_as_large_as_the_photo_comes_once_more_for_the_screen_and_nothing_else_changes_by_it(self):
+        photo = np.random.default_rng(4).integers(0, 255, (900, 2000, 4), np.uint8)
+        photo[..., 3] = 255
+        # Right beside its edge, and not seen, lies black.
+        cut = np.full((900, 2000, 4), (200, 30, 30, 255), np.uint8)
+        cut[:, 1001:] = 0
+        names = {'photo': photo, 'cut': cut, 'light': cut / 255, 'piece': photo[:, 1:], 'mask': photo[..., 0]}
+
+        def left(name, whole=(2000, 900)):
+            return what_is_left(f'{name} = 1', names, whole)[1]
+        self.assertEqual({name: len(left(name)) for name in names}, {'photo': 2, 'cut': 2, 'light': 2, 'piece': 1, 'mask': 1})
+        for name in names:
+            self.assertEqual(left(name)[:1], left(name, None))
+        self.assertEqual(Image.open(io.BytesIO(left('photo')[1])).size, (1600, 720))
+        for name in ('cut', 'light'):
+            from_red_to_white = np.asarray(Image.open(io.BytesIO(left(name)[1])))[300, :, 0]
+            self.assertGreater(from_red_to_white.min(), 190)
+        with mock.patch('stages.cv2.resize', side_effect=MemoryError):
+            self.assertEqual(left('photo'), left('photo', None))
+        names['photo'] = photo[:200, :480]
+        self.assertEqual(len(left('photo', (480, 200))), 1)
+
+    def test_the_picture_for_the_screen_takes_less_memory_than_the_one_it_is_made_of(self):
+        cut = np.zeros((4000, 6000, 4), np.uint8)
+        tracemalloc.start()
+        self.assertEqual(len(what_is_left('cut = 1', {'cut': cut}, (6000, 4000))[1]), 2)
+        taken = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        self.assertLess(taken, cut.nbytes)
 
 
 class InAFolder(unittest.TestCase):

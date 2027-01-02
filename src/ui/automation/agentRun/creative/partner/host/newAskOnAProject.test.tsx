@@ -95,6 +95,7 @@ it('sends everyday work with the photos of a project to the new Ask', { timeout:
   }
   // The press takes the same road as the line said: these photos cannot be read here, and that is what is told.
   type('Make a CSV with name, width and height');
+  await waitFor(() => expect(line()).toMatch(/Opens under your photo/u), { timeout: 4_000 });
   fireEvent.keyDown(box(), { key: 'Enter' });
   await waitFor(() => expect(document.body.textContent).toContain('These photos could not be read. Your words are still here.'));
   expect(document.body.textContent).not.toContain(ASK_COPY.photoEditsOnly);

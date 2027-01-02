@@ -60,6 +60,8 @@ export interface SubjectBackgroundPreparationPorts {
   refineFull?(width: number, height: number, rgba: Uint8Array, seed: Uint8Array, grid: SubjectCutoutGrid, signal: AbortSignal): Promise<Uint8Array | null>;
   refineFullFromSource?(source: SubjectBackgroundSource, seed: Uint8Array, grid: SubjectCutoutGrid, signal: AbortSignal): Promise<Uint8Array | null>;
   cutout(source: SubjectBackgroundSource, rgba: Uint8Array, signal: AbortSignal, options?: SubjectBackgroundCutoutOptions): Promise<Uint8Array | SubjectBackgroundCutoutResult | null>;
+  /** True when standalone browser mode refuses starting an opaque cutout instead of downloading a model. */
+  refusesOpaqueCutout?(): boolean;
   /** True when a prior `quickOnly` warmup can now upgrade with a stronger on-device finder. Defaults to true. */
   canUpgradeQuickCutout?(): Promise<boolean> | boolean;
   /** The last look at a cut-out that is about to be shown or kept as one; null leaves it as found. Never part of idle preparation. */
@@ -374,6 +376,10 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   let finderUnavailable = false;
   let cutoutIsPortrait = false;
   let preparedQuickOnly = false;
+  let opaqueBlocked = false;
+  let webCutoutRefused = false;
+  let allowSimplerOnce = false;
+  let simplerAllowedForTurn = false;
   let status: SubjectBackgroundStatus = 'idle';
   /** Set with 'unavailable' when the model could not start (modelStart.ts), so a caller can say it needs a connection once. */
   let offlineStart = false;
@@ -392,15 +398,23 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         versionCacheByScope.get(target.cacheScope ?? instanceScope)?.delete(target.versionKey);
       }
     }
-    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; faceGrid = null; refusalReason = null; seed = null; seedGrid = null; fullMask = null; replacementBackgroundMask = null; fullPending = null; pending = null; backgroundFeatureless = false; lowConfidence = false; ambiguousReplacementSubject = false; multipleProducts = false; finderUnavailable = false; cutoutIsPortrait = false; preparedQuickOnly = false; status = 'idle'; offlineStart = false;
+    controller?.abort(); controller = null; source = null; mask = null; working = null; details = null; faceGrid = null; refusalReason = null; seed = null; seedGrid = null; fullMask = null; replacementBackgroundMask = null; fullPending = null; pending = null; backgroundFeatureless = false; lowConfidence = false; ambiguousReplacementSubject = false; multipleProducts = false; finderUnavailable = false; cutoutIsPortrait = false; preparedQuickOnly = false; opaqueBlocked = false; webCutoutRefused = false; status = 'idle'; offlineStart = false;
   }
 
-  function prepare(quickOnly = false) {
+  function prepare(quickOnly = false, faceOnly = false) {
     if (disposed) return;
     const current = ports.read();
     if (!current) { invalidate(); return; }
-    if (matches(source, current) && status !== 'unavailable' && (quickOnly || (!preparedQuickOnly && !finderUnavailable))) {
+    if (matches(source, current) && status !== 'unavailable' && (!faceOnly || !opaqueBlocked) && (quickOnly || (!preparedQuickOnly && !finderUnavailable))) {
+      if (!faceOnly && !quickOnly && opaqueBlocked && ports.refusesOpaqueCutout?.() && !simplerAllowedForTurn) webCutoutRefused = true;
       source = { ...current };
+      return;
+    }
+    if (!faceOnly && !quickOnly && matches(source, current) && preparedQuickOnly && !working?.sourceAlphaCutout && ports.refusesOpaqueCutout?.() && !simplerAllowedForTurn) {
+      opaqueBlocked = true;
+      webCutoutRefused = true;
+      status = 'unsupported';
+      pending = Promise.resolve();
       return;
     }
     invalidate();
@@ -542,10 +556,20 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
               fullSubjectMask: fullMask,
             });
           }
+          opaqueBlocked = false;
+          webCutoutRefused = false;
           status = 'ready';
           return;
         }
         if (!isCurrent()) return;
+        if (!faceOnly && ports.refusesOpaqueCutout?.() && !simplerAllowedForTurn) {
+          if (isCurrent()) {
+            opaqueBlocked = true;
+            if (!quickOnly) webCutoutRefused = true;
+            status = 'unsupported';
+          }
+          return;
+        }
         // Loaded while the cut-out runs, so the first background request does not wait for it.
         void import('./replacementSubjectMatte').catch(() => undefined);
         void import('./backdropReach').catch(() => undefined);
@@ -674,11 +698,11 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
   }
 
   /** Runs or reuses preparation, upgrading a `quickOnly` or pre-download cache entry only when the stronger finder is ready. */
-  async function ensurePrepared(quickOnly: boolean, signal: AbortSignal): Promise<boolean> {
+  async function ensurePrepared(quickOnly: boolean, signal: AbortSignal, faceOnly = false): Promise<boolean> {
     if (disposed || signal.aborted) return false;
     let effectiveQuickOnly = quickOnly;
     let markFinderUnavailable = false;
-    if (!quickOnly && ports.canUpgradeQuickCutout) {
+    if (!quickOnly && !faceOnly && ports.canUpgradeQuickCutout && !(ports.refusesOpaqueCutout?.() && !simplerAllowedForTurn)) {
       const current = ports.read();
       const liveUpgradable = current !== null && matches(source, current) && status !== 'unavailable' && (preparedQuickOnly || finderUnavailable);
       const cached = !liveUpgradable && current?.versionKey !== undefined
@@ -693,7 +717,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
         if (!canUpgrade) { effectiveQuickOnly = true; markFinderUnavailable = true; }
       }
     }
-    prepare(effectiveQuickOnly);
+    prepare(effectiveQuickOnly, faceOnly);
     const held = pending, expected = source;
     let cancel: () => void = () => undefined;
     const cancelled = new Promise<void>(resolve => { cancel = resolve; signal.addEventListener('abort', cancel, { once: true }); });
@@ -783,6 +807,20 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     },
     isBackgroundFeatureless(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && backgroundFeatureless; },
     isSourceAlphaCutout(): boolean { if (!matches(source, ports.read())) invalidate(); return status === 'ready' && working?.sourceAlphaCutout === true; },
+    isWebCutoutRefused(): boolean { if (!matches(source, ports.read())) invalidate(); return webCutoutRefused; },
+    clearWebCutoutRefused(): void {
+      simplerAllowedForTurn = allowSimplerOnce;
+      allowSimplerOnce = false;
+      webCutoutRefused = false;
+      if (simplerAllowedForTurn && opaqueBlocked) { opaqueBlocked = false; status = 'idle'; source = null; }
+    },
+    allowSimplerCutoutForNextTurn(): void {
+      allowSimplerOnce = true;
+      simplerAllowedForTurn = true;
+      opaqueBlocked = false;
+      webCutoutRefused = false;
+      if (status === 'unsupported') { status = 'idle'; source = null; }
+    },
     hasRefinedMask(): boolean {
       const current = ports.read();
       if (!current) return false;
@@ -816,7 +854,8 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
     },
     async get(target: SubjectBackgroundTarget, origin: CreativeAssignmentAttemptV1['origin'], signal: AbortSignal): Promise<Uint8Array | null> {
       if (origin !== 'local' || (target !== 'subject' && target !== 'background' && target !== 'face')) return null;
-      if (!await ensurePrepared(false, signal) || !source) return null;
+      const faceOnly = target === 'face';
+      if (!await ensurePrepared(faceOnly, signal, faceOnly) || !source) return null;
       if (target === 'face') {
         if (!faceGrid) return null;
         const faceMask = upsampleFaceConfidenceGridAlpha8V1(faceGrid, source.width, source.height);

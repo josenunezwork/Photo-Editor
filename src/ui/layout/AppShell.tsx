@@ -2,6 +2,7 @@ import { WaitBlock, WaitLine } from '@/ui/primitives/Waiting';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { useGeometryProgressOpen } from '@/ui/canvas/geometryProgressPresence';
+import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { keepNoticesClearOfBars } from './noticeClearance';
 import { useAfterFirstScreen, warmAfterFirstScreen } from './useAfterFirstScreen';
@@ -577,7 +578,8 @@ export function AppShell() {
   const studioPublicationTransitionQuarantine = useEditorStore(
     (state) => state.studioPublicationTransitionQuarantine,
   );
-  const showPanels = useEditorStore((state) => state.showPanels);
+  const isInHub = useEditorStore((state) => state.hubOpen), hasQuietStage = useProgramBoxWindow((state) => state.isQuiet) && !isInHub;
+  const showPanels = useEditorStore((state) => state.showPanels) && !hasQuietStage;
   const panelWidth = useEditorStore((state) => state.panelWidth);
   const setPanelWidth = useEditorStore((state) => state.setPanelWidth);
   const togglePanels = useEditorStore((state) => state.togglePanels);
@@ -800,6 +802,7 @@ export function AppShell() {
   // a declaration on the grid alone left its `var()` seats at their 0px fallbacks.
   const editorStageGutterStyle = {
     '--agent-canvas-reply-peek-inset': `${agentPeekInsetPx}px`,
+    ...(hasQuietStage ? { '--optionsbar-h': '0px' } : {}),
     '--editor-bottom-gutter': zenMode || hubOpen ? '0px' : 'var(--statusbar-h)',
     '--editor-right-gutter': twoUpOpen && !hubOpen && !zenMode
       ? `calc(${editorRightGutterPx.toString()}px + var(${TWO_UP_WIDTH_VARIABLE}, 0px))`
@@ -1330,6 +1333,8 @@ export function AppShell() {
                   ? 'var(--topbar-h) var(--hub-notice-row) minmax(0, 1fr)'
                   : zenMode
                     ? 'minmax(0, 1fr)'
+                    : hasQuietStage
+                      ? 'var(--topbar-h) minmax(0, 1fr) var(--statusbar-h)'
                     : 'var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)',
               }}
             >
@@ -1371,7 +1376,7 @@ export function AppShell() {
                   <MenuBar />
                 </LazySurfaceBoundary>
               </div>
-              {zenMode || hubOpen ? null : (
+              {zenMode || hubOpen || hasQuietStage ? null : (
                 <Suspense fallback={<EditorChromeSkeleton seat="options" />}>
                   <ToolOptionsBar />
                 </Suspense>
@@ -1527,7 +1532,7 @@ export function AppShell() {
                         triggerRef={narrowPanelTriggerRef}
                       />
                     </>
-                  ) : (
+                  ) : hasQuietStage ? null : (
                     <PanelDockRestoreButton onClick={togglePanels} />
                   )
                 ) : agentSharedRowActive && !askDockExpanded ? (
@@ -1546,7 +1551,7 @@ export function AppShell() {
                       <PanelDock consumeAutomationShow={consumeAutomationShow} automationShowSurface="wide" />
                     </Suspense>
                   </>
-                ) : (
+                ) : hasQuietStage ? null : (
                   <PanelDockRestoreButton onClick={togglePanels} />
                 )}
               </main>

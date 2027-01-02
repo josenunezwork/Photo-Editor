@@ -17,6 +17,11 @@
   --text-secondary: #c4c4c8;
   --text-muted: #bfbfc3;
   --text-on-canvas: #adadb1;
+  /* The one thing to read beside a photo: a doubt about it. */
+  --text-on-canvas-strong: #f5f5f7;
+  /* Lines straight on the ground round the photo: the chosen side, and a quiet one. */
+  --mark-on-canvas: #ffffff;
+  --mark-on-canvas-soft: rgba(255, 255, 255, 0.5);
   /* Graphite ink, not a hue: coral (--ask) is the only colour accent. Content on an accent fill uses --on-accent. */
   --accent: #d1d1d6;
   --accent-hover: #e5e5ea;
@@ -38,6 +43,9 @@
   --energy-b: #ffbdb4;
   --energy-key: rgba(255, 255, 255, 0.85);
   --energy-track: rgba(255, 255, 255, 0.24);
+  /* Round a whole photo, on the canvas ground: the line at rest and the head of the travelling light. */
+  --energy-photo-line: rgba(255, 255, 255, 0.5);
+  --energy-photo-head: #ffffff;
   --energy-veil: rgba(0, 0, 0, 0.6);
   --energy-width: 2px;
   --energy-bloom: 8px;
@@ -65,6 +73,8 @@
   --canvas-ink: #ffffff;
   /* Under a dark paint in the brush pictures, in either appearance. */
   --brush-ground-light: #ececf0;
+  /* Under a light one. */
+  --brush-ground-dark: #121212;
   --canvas-ink-casing: rgba(14, 14, 16, 0.55);
   --danger: #ff453a;
   --danger-action: #bd3028;
@@ -182,6 +192,9 @@
   --skeleton-band: rgba(255, 255, 255, 0.6);
   /* Checkerboard transparency tint — light-on-dark on the dark theme. */
   --checker-tint: rgba(255, 255, 255, 0.045);
+  /* The canvas's own transparency squares. Equal to `canvasCheckerGreys`. */
+  --canvas-checker-dark: #2e2e2e;
+  --canvas-checker-light: #3a3a3a;
   /* Fine neutral checkerboard for small transparency previews (handles, strips, swatches). */
   --checker-sm-base: #e5e5e5;
   --checker-sm-cell: #a3a3a3;
@@ -211,7 +224,8 @@
 
 /* Neutral chrome and an opaque material keep colour judgement independent of the photo. */
 :root[data-theme='light'] {
-  --bg-canvas: #404040;
+  /* Light, but darker than every panel: a product photo on white still shows its edge. Equals `canvasBackdropRgb`. */
+  --bg-canvas: #c4c4c4;
   --bg-inset: #ffffff;
   --bg-inset-on-raised: #ececec;
   --bg-app: #ececec;
@@ -226,8 +240,12 @@
   --text-primary: #1c1c1c;
   --text-secondary: #4a4a4a;
   --text-muted: #555555;
-  --text-on-canvas: #f5f5f5;
+  --text-on-canvas: #2c2c2c;
+  --text-on-canvas-strong: #1c1c1c;
+  --mark-on-canvas: #2c2c2c;
+  --mark-on-canvas-soft: rgba(0, 0, 0, 0.5);
   --brush-ground-light: #ececf0;
+  --brush-ground-dark: #121212;
   --reference-ground: #a4a8af;
   --accent: #2c2c2e;
   --accent-hover: #48484a;
@@ -242,11 +260,13 @@
   /* As light as 3:1 on the light surfaces allows. */
   --door: #e6574a;
   --ask-glow: rgba(255, 106, 92, 0.22);
-  /* Chrome tones darken for light panels; the three below sit on the canvas surround, dark in both appearances. */
+  /* Chrome tones darken for light panels, and so do the line, track and head on the light ground round the photo. */
   --energy-a: #bb3a2e;
   --energy-b: #cf6a5e;
-  --energy-key: rgba(255, 255, 255, 0.85);
-  --energy-track: rgba(255, 255, 255, 0.24);
+  --energy-key: rgba(0, 0, 0, 0.8);
+  --energy-track: rgba(0, 0, 0, 0.24);
+  --energy-photo-line: rgba(0, 0, 0, 0.45);
+  --energy-photo-head: #a62b20;
   --energy-veil: rgba(0, 0, 0, 0.6);
   --action: #2c2c2e;
   --action-hover: #48484a;
@@ -309,6 +329,9 @@
   --scroll-thumb: rgba(0, 0, 0, 0.46);
   --scroll-thumb-hover: rgba(0, 0, 0, 0.6);
   --checker-tint: rgba(0, 0, 0, 0.06);
+  /* Darker than the ground, so the edge of the page and a white cut-out both show. */
+  --canvas-checker-dark: #a2a2a2;
+  --canvas-checker-light: #aeaeae;
   --checker-sm-base: #efefef;
   --checker-sm-cell: #b3b3b3;
   --mark-casing: rgba(255, 255, 255, 0.85);

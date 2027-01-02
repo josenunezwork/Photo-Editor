@@ -369,6 +369,12 @@ export type AskExperienceHostProps = AskExperienceProps & Readonly<{
    * draft is on the photo; `undoes`: an Undo of its own stands there, so no earlier row offers one.
    */
   handTurn?: Readonly<{ reply: ReactNode; strokes: boolean; undoes: boolean }> | null;
+  /** Browser-only refusal at a browser-lacking road; absent in the Mac app. */
+  webRefusal?: Readonly<{ wish: string; sentence: string; eventId: number; reply: ReactNode }> | null;
+  /** True when the last cutout stopped in standalone browser mode because the photo is opaque. */
+  webCutoutRefused?: boolean;
+  /** Reports a settled turn that landed on a browser-lacking road so the host shows the one browser refusal. */
+  onWebRefusal?: (deadEnd: Readonly<{ messageId: string; wish: string; reason: 'cutout' | 'remove-and-fill' | 'find-by-name' | 'missing-road'; dismissDraft: boolean; simplerCutout?: boolean }>) => void;
   /** Where an on-device turn ran, for its row in the thread (`AskConversation`'s `turnRoute`); the host keeps it in memory only. */
   turnRoute?: Readonly<{ requestId: string; line: string }> | null;
   /** The draft the person just discarded, held in memory until the next request, a photo change or End Ask. */

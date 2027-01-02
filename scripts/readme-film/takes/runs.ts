@@ -1,35 +1,27 @@
-import { playRun, showRun } from '../replay';
-import { playWishes, showWishes, type WishScene } from '../wish';
+import { playSet, playWish, showSet, showWish } from '../wish';
 import type { Clip, Still, Take } from './types';
 
-const replay = (name: string, before: number, after: number): Take => ({
-  scheme: 'dark', models: false, size: { width: 1440, height: 900 }, isPlain: true,
-  prepare: (s) => showRun(s.page, name, { before, after }),
-  play: (s) => playRun(s, name),
+/** The width of a README on GitHub; the films have two pixels for each of it. */
+const WIDTH = 830;
+const DOUBT = { photos: ['bowl.jpg', 'shoe.jpg'], why: '2 to look at: the bowl’s light, the shoe’s edge' };
+
+const films = (theme: 'light' | 'dark'): Record<string, Take> => ({
+  [`wish-${theme}`]: {
+    scheme: theme, models: false, isPlain: true, size: { width: WIDTH, height: 654 },
+    prepare: (s) => showWish(s.page, 'dog'),
+    play: (s) => playWish(s, 'dog', [0, 1, 3]),
+  },
+  [`set-${theme}`]: {
+    scheme: theme, models: false, isPlain: true, size: { width: WIDTH, height: 600 },
+    prepare: (s) => showSet(s.page, 'set'),
+    play: (s) => playSet(s, 'set', DOUBT),
+  },
 });
 
-const opening: readonly WishScene[] = [
-  { run: 'shoe', strong: ['coral, navy and olive', 'all three next to each other'], read: 3300, hold: 1900 },
-  { run: 'dog', strong: ['Take the person at the back out', 'the headline Long walks, happy dogs.'], read: 3600, hold: 2900 },
-];
-
-export const takes: Record<string, Take> = {
-  'run-set': replay('set', 3, 3),
-  'run-cards': replay('cards', 3, 3),
-  opening: {
-    scheme: 'light', models: false, size: { width: 1440, height: 900 }, isPlain: true,
-    prepare: (s) => showWishes(s.page, opening),
-    play: (s) => playWishes(s, opening),
-  },
-};
+export const takes: Record<string, Take> = { ...films('light'), ...films('dark') };
 
 export const stills: Record<string, Still> = {};
 
-const whole = (take: string) => [{ take, from: 'start+0.2', to: 'end' }];
-
-export const clips: Record<string, Clip> = {
-  folder: { file: 'clip-folder.webp', width: 1280, fps: 12, segments: whole('run-set') },
-  // The opening of the README: two wishes, each with its photo and its picture.
-  opening: { file: 'hero-said.webp', width: 1280, fps: 15, quality: 90, segments: whole('opening') },
-  cards: { file: 'clip-cards.webp', width: 1280, fps: 12, segments: whole('run-cards') },
-};
+export const clips: Record<string, Clip> = Object.fromEntries(Object.keys(takes).map((name) => [name, {
+  file: `film-${name}.webp`, still: `still-${name}.webp`, width: WIDTH * 2, fps: 15, quality: 88, segments: [{ take: name, from: 'start', to: 'end' }],
+}]));

@@ -127,7 +127,8 @@ export function snapshotCanvasToBlob(canvas: SnapshotEncodeCanvas, type: string,
 /** Prepares the full-resolution ImageData and source canvas once for bounded preview retries. */
 export function prepareBoundedPngSource(pixels: ReadbackPixels): PreparedBoundedPngSource {
   const canvas = createSnapshotEncodeCanvas(pixels.width, pixels.height);
-  const context = snapshotCanvas2dContext(canvas, { alpha: true });
+  // Kept in memory and not on the graphics card: drawn smaller from there, Chromium picks single pixels and cloth turns into speckle.
+  const context = snapshotCanvas2dContext(canvas, { alpha: true, willReadFrequently: true });
 
   if (!context) {
     throw new Error('Unable to encode snapshot: 2D canvas context is unavailable.');

@@ -13,6 +13,7 @@ import { noFile, takeSaved } from './forPerson';
 import { isRecord } from './frames';
 import { handIn, layOver, markOf } from './handIn';
 import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
+import { LAYERED_FILE } from './layeredFile';
 import { isNamedStage, stagesOf, type ProgramStage } from './programStages';
 import { isPhotoFile } from './photoFile';
 import { takePlain } from './plainFiles';
@@ -81,7 +82,7 @@ export interface OwnEnd {
 
 interface OwnRecord { readonly is: 'creative-gates-own-program'; readonly version: 1; /** A print of all that the stages hang on beside their code. */ readonly ground: string; /** How many of the live cells are stages: looks come after them. */ readonly stages: number; readonly tries: number }
 
-const PYTHON = resolve(import.meta.dirname, '../../python'), MOST_SHOWN = 4, MOST_BESIDE = 8, MOST_DOUBTS = 3, /** An iPhone photo is pixels under its old name by now (askReadable.ts). */ PICTURE = /\.(?:png|jpe?g|webp|tiff?|hei[cf])$/iu, LAYERED = /\.ps[db]$/iu, /** With these a thing is not to be as it was in its photo. */ TURNS = /\bcg\.(?:recolor|match|relight)\(/u;
+const PYTHON = resolve(import.meta.dirname, '../../python'), MOST_SHOWN = 4, MOST_BESIDE = 8, MOST_DOUBTS = 3, /** An iPhone photo is pixels under its old name by now (askReadable.ts). */ PICTURE = /\.(?:png|jpe?g|webp|tiff?|hei[cf])$/iu, /** With these a thing is not to be as it was in its photo. */ TURNS = /\bcg\.(?:recolor|match|relight)\(/u;
 const readJson = async (path: string): Promise<unknown> => readFile(path, 'utf8').then((text) => JSON.parse(text) as unknown, () => null);
 /** Behind the name of a try: it lies there once all its files are written anew, before they are measured. */
 export const HANDED = '.handed.json';
@@ -166,7 +167,7 @@ function photosFor(file: string, photos: readonly string[], opened: ReadonlySet<
 }
 /** What code alone can say of the results: the checks that the goals call for, what the tools say of their own work, and of the first ones facts, and views of the whole and of the places that count. */
 async function measured(ask: OwnFolder & Pick<OwnProgram, 'signal'>, home: string, name: string, program: string, { files, folder, goals }: Omit<OwnTry, 'check'>, own: Pick<OwnCheck, 'doubts' | 'findings'>, opened: ReadonlySet<string>): Promise<OwnCheck> {
-  const arePhotos = await Promise.all(ask.given.map(isPhotoFile)), /** Also one that only its name calls a photo: it is broken then, and is named so. */ photos = ask.given.filter((path, n) => arePhotos[n] || PICTURE.test(path)), photoNames = photos.map((path) => basename(path)), eye = await openEye({ ...ask, home }, photos);
+  const arePhotos = await Promise.all(ask.given.map(isPhotoFile)), /** Also one that only its name calls a photo: it is broken then, and is named so. */ photos = ask.given.filter((path, n) => arePhotos[n] || PICTURE.test(path) || LAYERED_FILE.test(path)), photoNames = photos.map((path) => basename(path)), eye = await openEye({ ...ask, home }, photos);
   const findings = [...own.findings], doubts = [...own.doubts], facts: string[] = [], views: OwnCheck['views'][number][] = [], broken: string[] = [], alone: string[] = [], checked = new Set<string>(), unread = new Set<string>();
   /** One that cannot be measured is named, and the others are measured all the same. */
   const unmeasured = (file: string, why: string): void => { broken.push(`${file} was not measured: ${why}`); };
@@ -187,7 +188,7 @@ async function measured(ask: OwnFolder & Pick<OwnProgram, 'signal'>, home: strin
       for (const one of texts(said.checked)) checked.add(one);
       for (const one of texts(said.unread)) unread.add(one);
       // The places of a layered file are those of the flat picture beside it.
-      if (n < MOST_SHOWN) views.push(...texts(said.views).slice(0, LAYERED.test(file) && files.length > 1 ? 1 : undefined).flatMap((title, k) => (shown[k] ? [{ title: `${file}, ${title.replace(/^enlarged, /u, '').replace(/(?=: |$)/u, ` at ${shown[k].scale.toFixed(2)} times`)}`, path: shown[k].path }] : [])));
+      if (n < MOST_SHOWN) views.push(...texts(said.views).slice(0, LAYERED_FILE.test(file) && files.length > 1 ? 1 : undefined).flatMap((title, k) => (shown[k] ? [{ title: `${file}, ${title.replace(/^enlarged, /u, '').replace(/(?=: |$)/u, ` at ${shown[k].scale.toFixed(2)} times`)}`, path: shown[k].path }] : [])));
       for (const one of Array.isArray(said.findings) ? said.findings : []) if (isRecord(one)) findings.push({ id: String(one.id), file, why: String(one.why), at: Array.isArray(one.at) ? one.at as unknown as Place : null });
     }
     if (alone.length) doubts.push({ id: 'not compared', file: `${alone[0]!}${alone.length > 1 ? ` and ${alone.length - 1} more` : ''}`, at: null, why: `held against none of the ${photos.length} photos, for nothing says which of them are in it: whether a thing is still as it was photographed was not checked. A result that is named after its photo, such as ${basename(photoNames[0]!, extname(photoNames[0]!))}-white.png, is held against that one.` });
@@ -332,7 +333,7 @@ export async function lookAtOwn(ask: OwnFolder, looks: readonly OwnLook[], fileO
       const isWhole = isAll && !at && !zoom && !over && !beside && paths[0] === join(home, 'given', basename(paths[0]!));
       const said = (name: string, n: number): string => (laid[n] ? `cg.open(${JSON.stringify(isAll ? laid[n] : `../eye/given/${laid[n]}`)})` : name);
       const code = isWhole ? `import glance\nglance.given(${JSON.stringify(laid[0])})` : `cg.show(${[said(what, 0), ...(at ? [`at=(${at.join(', ')})`] : []), ...(zoom ? [`zoom=${zoom}`] : []), ...(over ? [`over=${said(over, 1)}`] : []), ...(beside ? [`beside=${said(beside, 2)}`] : [])].join(', ')})`;
-      if (isAll) { const { said: facts, views, why } = await eye.run(code); onSeen({ views, said: isRecord(facts) && typeof facts.says === 'string' ? facts.says : null, trouble: why && (isWhole ? ofPhoto(what, lastOf(why)) : lastOf(why)) }, nth); continue; }
+      if (isAll) { const { said: facts, views, why } = await eye.run(code); onSeen({ views, said: isRecord(facts) && typeof facts.says === 'string' ? [facts.says, ...(typeof facts.outline === 'string' ? [facts.outline] : [])].join('\n') : null, trouble: why && (isWhole ? ofPhoto(what, lastOf(why)) : lastOf(why)) }, nth); continue; }
       if (!desk) {
         desk = await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, isLate: true, ...(signal ? { signal } : {}), ...(store ? { store } : {}), ...(env ? { env } : {}) });
         // Looks from before go. Those of this time stand one after the other, on the same memory.

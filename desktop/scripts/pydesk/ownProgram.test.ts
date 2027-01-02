@@ -30,6 +30,8 @@ print(0)`);
     // Besides the program's own, whoever measures a result has the thing of its photo cut out, once.
     const tools: DeskTools = {
       name: 'counting', close: () => undefined, find: () => Promise.reject(new Error('Not asked here.')),
+      // No networks for the edge: each cut-out keeps that of its mask.
+      more: { edge: () => ({ args: {}, sizes: () => [], make: () => Promise.resolve({ value: { why: '', isPassing: false, isSame: false }, blocks: [] }) }) },
       cutout: ({ height, width }) => { made.push('cutout'); return Promise.resolve({ value: { box: THING, sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => { const x = p % width, y = Math.floor(p / width); return x >= THING[0] && x < THING[2] && y >= THING[1] && y < THING[3] ? 255 : 0; })] }); },
     };
     const run = async (program: string, limits = {}, by = tools): Promise<{ readonly end: OwnEnd; readonly stages: readonly OwnStage[]; readonly ran: readonly number[] }> => {
