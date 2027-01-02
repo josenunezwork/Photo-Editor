@@ -375,7 +375,7 @@ class PartsTest(unittest.TestCase):
         with mock.patch.object(link, 'desk', FakeDesk({'first': [disc], 'second': [disc]})):
             dup, _ = _quiet(lambda: cg.parts(img_d, ['first', 'second', 'the rest'], fill='none'))
         self.assertEqual([one.name for one in dup], ['first', 'the rest'])
-        self.assertEqual([layer['name'] for layer, _ in dup.doc._layers], ['the rest', 'first'])
+        self.assertEqual([layer['name'] for layer, _, _ in dup.doc._layers], ['the rest', 'first'])
         self.assertEqual([one.name for one in dup.left], ['second'])
         self.assertIn('already covered', dup.left[0].why)
         self.assertFalse(dup.ok)
@@ -580,7 +580,7 @@ class PartsTest(unittest.TestCase):
             try:
                 with mock.patch.object(link, 'desk', desk):
                     res, _ = _quiet(lambda: cg.parts(img, ['red disc', 'the rest'], fill='none'))
-                    self.assertEqual([layer['name'] for layer, _ in res.doc._layers], ['the rest', 'red disc'])
+                    self.assertEqual([layer['name'] for layer, _, _ in res.doc._layers], ['the rest', 'red disc'])
                     self.assertEqual(res.sheet.ndim, 3)
                     self.assertEqual(res.sheet.shape[2], 4)
                     # Fallback sheet (no app text renderer) must keep opaque alpha across labels.

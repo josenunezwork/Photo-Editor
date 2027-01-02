@@ -47,24 +47,54 @@ SPECK, CRUMB, OTHERS, ROUNDS, GAP = 12, 3, 3, 6, 6
 """A piece of fewer pixels is none, and beside one that is, of fewer than the second; and where so many times more pieces of that color lie near but apart from the mask, it is a pattern of the ground. From one letter it goes on to the next, so many times at most, over a gap of so many pixels."""
 
 
-def _light_of(color, on, far):
-    """The color that those cells have around each cell, or all of them where none is near; and where that is."""
+def _lab_u8(rgb):
+    out = np.empty(rgb.shape, np.float32)
+    for r0 in range(0, rgb.shape[0], 256):
+        r1 = min(rgb.shape[0], r0 + 256)
+        s = rgb[r0:r1].astype(np.float32)
+        s /= 255
+        out[r0:r1] = cv2.cvtColor(s, cv2.COLOR_RGB2LAB)
+    return out
+
+
+def _box_dilate(mask, radius):
+    if radius <= 0:
+        return mask.copy()
+    k = 2 * radius + 1
+    u = mask.astype(np.uint8)
+    h = (cv2.boxFilter(u, cv2.CV_32S, (k, 1), normalize=False, borderType=cv2.BORDER_CONSTANT) > 0).astype(np.uint8)
+    return cv2.boxFilter(h, cv2.CV_32S, (1, k), normalize=False, borderType=cv2.BORDER_CONSTANT) > 0
+
+
+def _light_of(color, on, far, *, need_alone=None):
+    """The color that those cells have around each cell, or all of them where none is near; and where that is.
+    `need_alone`: optional boolean mask where `is_alone` fallback values are actually read; skips the median when disjoint from `is_alone`."""
     high, wide = on.shape
     if far > 8 and min(high, wide) > 16:
         by = far / 6
         small = (max(2, round(wide / by)), max(2, round(high / by)))
         much_s = cv2.GaussianBlur(cv2.resize(on.astype(np.float32), small, interpolation=cv2.INTER_AREA), (0, 0), 6)
-        sum_s = cv2.GaussianBlur(cv2.resize(np.where(on[..., None], color, 0).astype(np.float32), small, interpolation=cv2.INTER_AREA), (0, 0), 6)
+        masked = np.where(on[..., None], color, np.float32(0))
+        sum_s = cv2.GaussianBlur(cv2.resize(masked, small, interpolation=cv2.INTER_AREA), (0, 0), 6)
+        del masked
         much = cv2.resize(much_s, (wide, high), interpolation=cv2.INTER_LINEAR)
         summed = cv2.resize(sum_s, (wide, high), interpolation=cv2.INTER_LINEAR)
     else:
         much = cv2.GaussianBlur(on.astype(np.float32), (0, 0), far)
-        summed = cv2.GaussianBlur(np.where(on[..., None], color, 0).astype(np.float32), (0, 0), far)
+        masked = np.where(on[..., None], color, np.float32(0))
+        summed = cv2.GaussianBlur(masked, (0, 0), far)
+        del masked
     is_alone = much < 1e-3
-    near = summed / np.maximum(much, 1e-3)[..., None]
-    if is_alone.any():
-        near = np.where(is_alone[..., None], np.median(color[on], axis=0) if on.any() else 0, near)
-    return near, is_alone
+    np.maximum(much, np.float32(1e-3), out=much)
+    summed /= much[..., None]
+    del much
+    if is_alone.any() and (need_alone is None or (is_alone & need_alone).any()):
+        if on.any():
+            fallback = np.array([np.median(color[..., c][on]) for c in range(3)], np.float32)
+            summed[is_alone] = fallback
+        else:
+            summed[is_alone] = 0
+    return summed, is_alone
 
 
 def strokes(img, mask, rim):
@@ -85,27 +115,63 @@ def _next_strokes(img, mask, rim):
     x, y, wide, high = cv2.boundingRect(rim.astype(np.uint8))
     room = max(wide, high) // 4 + 8
     part = np.s_[max(0, y - room):y + high + room, max(0, x - room):x + wide + room]
-    color, on, taken = _lab(img[part][..., :3].astype(np.float32)), mask[part] >= 0.5, rim[part]
-    far = max(6, REACH * max(wide, high))
-    # Threads and grain are not what is asked for here.
-    color = cv2.GaussianBlur(color, (0, 0), 1)
+    on, taken = mask[part] >= 0.5, rim[part]
     if not taken.any() or not on.any():
         return None
-    grounds, is_alone = _light_of(color, ~taken, far)
-    off = color - grounds
-    beside = (cv2.distanceTransform((~taken).astype(np.uint8), cv2.DIST_C, 3) <= int(2 * far)) & ~taken
-    if is_alone[on].all() or not beside.any():
+    color = _lab_u8(img[part][..., :3])
+    far = max(6, REACH * max(wide, high))
+    # Threads and grain are not what is asked for here.
+    cv2.GaussianBlur(color, (0, 0), 1, dst=color)
+    beside = _box_dilate(taken, int(2 * far)) & ~taken
+    if not beside.any():
         return None
-    least = max(FAINT, STANDS_OUT * float(np.median(_apart(color, grounds)[beside])))
-    off_by = np.median(off[on & ~is_alone], axis=0)
-    is_ink = on & ~is_alone & ((off * off_by).sum(-1) > 0.5 * (off_by ** 2).sum())
-    if np.hypot.reduce(off_by) < least or np.count_nonzero(is_ink) < INK * np.count_nonzero(on & ~is_alone):
+    grounds, is_alone = _light_of(color, ~taken, far, need_alone=beside)
+    active = on & ~is_alone
+    if not active.any():
         return None
+    dist_sq = np.zeros(int(np.count_nonzero(beside)), np.float32)
+    off_by = np.empty(3, np.float32)
+    for c in range(3):
+        diff = color[..., c][beside] - grounds[..., c][beside]
+        diff *= diff
+        dist_sq += diff
+        del diff
+        off_c = color[..., c][active] - grounds[..., c][active]
+        off_by[c] = np.median(off_c)
+        del off_c
+    np.sqrt(dist_sq, out=dist_sq)
+    least = max(FAINT, STANDS_OUT * float(np.median(dist_sq)))
+    del dist_sq, beside
+    if np.hypot.reduce(off_by) < least:
+        return None
+    dot = np.zeros(int(np.count_nonzero(active)), np.float32)
+    for c in range(3):
+        dot += (color[..., c][active] - grounds[..., c][active]) * off_by[c]
+    is_ink_on = dot > 0.5 * (off_by ** 2).sum()
+    del dot
+    if np.count_nonzero(is_ink_on) < INK * len(is_ink_on):
+        return None
+    # Past early exit: fill `is_alone` on `grounds` if `~taken` had any alone pixels outside `beside`.
+    if is_alone.any() and (is_alone & ~taken).any():
+        grounds[is_alone] = np.array([np.median(color[..., c][~taken]) for c in range(3)], np.float32) if (~taken).any() else 0
+    is_ink = np.zeros_like(on)
+    is_ink[active] = is_ink_on
     inks, is_far = _light_of(color, is_ink, far)
     # What was left out has tinted the ground beside it, so that is taken once more without it.
-    grounds, _ = _light_of(color, ~taken & (_apart(color, inks) > _apart(color, grounds)), far)
-    step = _apart(inks, grounds)
-    alike = (_apart(color, inks) < ALIKE * step) & (step > least) & ~is_far & ~taken
+    clear_ground = np.zeros_like(on)
+    for r0 in range(0, on.shape[0], 256):
+        r1 = min(on.shape[0], r0 + 256)
+        c_s = color[r0:r1]
+        clear_ground[r0:r1] = ~taken[r0:r1] & (_apart(c_s, inks[r0:r1]) > _apart(c_s, grounds[r0:r1]))
+    del grounds
+    grounds, _ = _light_of(color, clear_ground, far)
+    del clear_ground
+    alike = np.zeros_like(on)
+    for r0 in range(0, on.shape[0], 256):
+        r1 = min(on.shape[0], r0 + 256)
+        step_s = _apart(inks[r0:r1], grounds[r0:r1])
+        alike[r0:r1] = (_apart(color[r0:r1], inks[r0:r1]) < ALIKE * step_s) & (step_s > least) & ~is_far[r0:r1] & ~taken[r0:r1]
+    del inks, grounds, color
     many, pieces, stats, _ = cv2.connectedComponentsWithStats(alike.astype(np.uint8), connectivity=8)
     left, top, across, down, size = stats.T
     is_piece = (size >= SPECK) & (left > 0) & (top > 0) & (left + across < on.shape[1]) & (top + down < on.shape[0])
@@ -184,7 +250,7 @@ def _is_own(color, hole, on):
 
 
 def _wider(mark, cells):
-    return cv2.dilate(mark.astype(np.uint8), np.ones((2 * cells + 1, 2 * cells + 1), np.uint8)).view(bool)
+    return _box_dilate(mark, cells)
 
 
 def _is_of_the_ground(color, hole, areas, inner, outer, one, its):

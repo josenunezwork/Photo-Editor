@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
+
 import { expect, it } from 'vitest';
 
-import { recolor } from './recolor';
+import { recolor, recolorInside } from './recolor';
 import type { Named } from './setting';
 
 type Color = readonly [number, number, number];
@@ -124,4 +126,36 @@ it.each(['#1b2a4f', '#1a1a1c', '#b5532f'])('lets the gleam on a white ball run o
 it('takes the burnt side of a white ball for its lit side, and lays no gray patch on it', () => {
   const made = recolor(whiteBall(1.6), '#1b2a4f');
   for (let y = 60; y < 240; y += 6) for (let x = 60; x < 240; x += 6) expect(at(made, x, y)[0]).toBeLessThan(75);
+});
+
+it('keeps cached color reads, early-exit pale checks, and cell-skipped edge settling bit-identical', () => {
+  const w = 96, h = 80;
+  const scene = (withLabel: boolean): { readonly photo: Named; readonly thing: Named } => {
+    const data = new Uint8ClampedArray(w * h * 4), thingData = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+      const d = Math.hypot((x - w * 0.5) / (w * 0.35), (y - h * 0.5) / (h * 0.35)), i = (y * w + x) * 4;
+      const shade = 0.72 + 0.28 * (x / w) + ((x * 7 + y * 13) % 7 - 3) * 0.008;
+      const a = Math.max(0, Math.min(255, Math.round((1.01 - d) * 40 * 255))), t = a / 255;
+      const gr = Math.round(210 * shade), gg = Math.round(205 * shade), gb = Math.round(198 * shade);
+      const isLbl = withLabel && x > 38 && x < 58 && y > 30 && y < 50;
+      const tr = isLbl ? 205 : Math.round(190 * shade), tg = isLbl ? 195 : Math.round(55 * shade), tb = isLbl ? 192 : Math.round(50 * shade);
+      data[i] = Math.round(tr * t + gr * (1 - t)); data[i + 1] = Math.round(tg * t + gg * (1 - t)); data[i + 2] = Math.round(tb * t + gb * (1 - t)); data[i + 3] = 255;
+      thingData[i] = tr; thingData[i + 1] = tg; thingData[i + 2] = tb; thingData[i + 3] = a;
+    }
+    return { photo: { width: w, height: h, left: 0, top: 0, data }, thing: { width: w, height: h, left: 0, top: 0, data: thingData } };
+  };
+  const digest = (out: Named): string => createHash('sha256').update(out.data).digest('hex').slice(0, 16);
+  const plain = scene(false), labeled = scene(true);
+  // Pinned against the pre-optimization implementation on HEAD; any 1-byte drift changes the digest.
+  expect([
+    digest(recolorInside(plain.photo, plain.thing, '#2f6fb0')),
+    digest(recolor(plain.photo, plain.thing, '#2f6fb0')),
+    digest(recolorInside(labeled.photo, labeled.thing, '#1f2f57')),
+    digest(recolor(labeled.thing, '#1f2f57', { finish: 'matte' })),
+  ]).toEqual([
+    '87336b32dc6e1a8d',
+    '87336b32dc6e1a8d',
+    '8b54ef0169183356',
+    '1642c86d6c33185d',
+  ]);
 });

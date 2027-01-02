@@ -151,6 +151,47 @@ class Careless(unittest.TestCase):
         for more in (4, 30, 45, 60):
             self.assertIsNone(left_over.find(img, away < 105 + more), more)
 
+    def test_strokes_light_paths_match_plain_formula_to_the_byte(self):
+        def plain_light(color, on, far):
+            high, wide = on.shape
+            if far > 8 and min(high, wide) > 16:
+                by = far / 6
+                small = (max(2, round(wide / by)), max(2, round(high / by)))
+                much_s = cv2.GaussianBlur(cv2.resize(on.astype(np.float32), small, interpolation=cv2.INTER_AREA), (0, 0), 6)
+                sum_s = cv2.GaussianBlur(cv2.resize(np.where(on[..., None], color, 0).astype(np.float32), small, interpolation=cv2.INTER_AREA), (0, 0), 6)
+                much = cv2.resize(much_s, (wide, high), interpolation=cv2.INTER_LINEAR)
+                summed = cv2.resize(sum_s, (wide, high), interpolation=cv2.INTER_LINEAR)
+            else:
+                much = cv2.GaussianBlur(on.astype(np.float32), (0, 0), far)
+                summed = cv2.GaussianBlur(np.where(on[..., None], color, 0).astype(np.float32), (0, 0), far)
+            is_alone = much < 1e-3
+            near = summed / np.maximum(much, 1e-3)[..., None]
+            if is_alone.any():
+                near = np.where(is_alone[..., None], np.median(color[on], axis=0) if on.any() else 0, near)
+            return near, is_alone
+
+        for (h, w), font_scale, thick in (((220, 320), 1.4, 5), ((700, 1200), 4.5, 14)):
+            rng = np.random.default_rng(7)
+            img = np.full((h, w, 4), 255, np.uint8)
+            img[..., :3] = np.clip(220 + rng.integers(-4, 5, (h, w, 3)), 0, 255)
+            text = np.zeros((h, w), np.uint8)
+            cv2.putText(text, 'MUG', (w // 12, int(h * 0.65)), cv2.FONT_HERSHEY_SIMPLEX, font_scale, 255, thick, cv2.LINE_AA)
+            t_f = text.astype(np.float32) / 255
+            img[..., :3] = np.rint(img[..., :3] * (1 - t_f[..., None]) + np.array([25, 35, 90]) * t_f[..., None]).astype(np.uint8)
+            _, xs = np.nonzero(text > 127)
+            mask = (text > 127).astype(np.float32)
+            mask[:, int(xs.min() + (xs.max() - xs.min()) * 0.85):] = 0
+            rim = cv2.dilate((mask > 0.15).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+            color = cv2.GaussianBlur(left_over._lab(img[..., :3].astype(np.float32)), (0, 0), 1)
+            far = max(6, left_over.REACH * max(w, h))
+            ref_near, ref_alone = plain_light(color, ~rim, far)
+            got_near, got_alone = left_over._light_of(color, ~rim, far)
+            np.testing.assert_array_equal(got_alone, ref_alone)
+            np.testing.assert_array_equal(got_near, ref_near)
+            found = left_over.strokes(img, mask, rim)
+            self.assertIsNotNone(found)
+            self.assertGreater(np.count_nonzero((found[0] >= 0.5) & (mask < 0.5)), 0)
+
 
 if __name__ == '__main__':
     unittest.main()
