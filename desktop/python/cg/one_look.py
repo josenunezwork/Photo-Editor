@@ -8,7 +8,7 @@ from . import edges
 from .asked import asked, color_of, number, picture_of
 from .each import Turns
 from .layout import sized
-from .laying import _mixed
+from .laying import _mix_over
 from .seeing import NothingFound
 from .odd import drawings
 from .sets import DRAWING, Named, Photo, Several, keep_account, laid_down, look_at, marks_now, once_each, reckoned, set_of
@@ -68,9 +68,7 @@ def over(top, under):
     x, y, wide, high = cv2.boundingRect(top[..., 3])
     if wide:
         spot = np.s_[y:y + high, x:x + wide]
-        part = top[spot].astype(np.float32) / 255
-        part[..., :3] *= part[..., 3:]
-        made[spot] = _mixed(part, under[spot].astype(np.float32) / 255)
+        _mix_over(made[spot], top[spot], under[spot], premultiplied=False)
     return made
 
 

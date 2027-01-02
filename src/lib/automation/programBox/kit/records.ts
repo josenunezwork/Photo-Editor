@@ -357,10 +357,19 @@ export function scaled(file: PsdParts, record: LayerRecord, shift: Shift & { rea
   const { rect } = record;
   // What Photoshop knows of a drawn rectangle or circle does not grow with it; without it the shape is a plain path.
   let moved: LayerRecord = { ...shifted({ ...record, blocks: record.blocks.filter(({ key }) => key !== 'vogk') }, shift, name), rect };
-  if (isGroup) return withScaledMask(file, record, moved, shift, true);
+  const hasEffects = moved.blocks.some(({ key }) => EFFECT_BLOCKS.includes(key));
+  if (isGroup) {
+    if (hasEffects && shift.by !== 1) {
+      const nonGroup = { ...moved, blocks: moved.blocks.filter(({ key }) => key !== 'lsct' && key !== 'lsdk') };
+      const groupFacts = readFacts(file, [nonGroup]);
+      if (groupFacts.effects && canWriteEffects(file, moved, groupFacts.effects)) {
+        moved = withEffects(file, moved, scaledEffects(groupFacts.effects, shift.by));
+      }
+    }
+    return withScaledMask(file, record, moved, shift, true);
+  }
 
   const hasVector = moved.blocks.some(({ key }) => key === 'vmsk' || key === 'vsms');
-  const hasEffects = moved.blocks.some(({ key }) => EFFECT_BLOCKS.includes(key));
   const facts = hasVector || (hasEffects && shift.by !== 1) ? readFacts(file, [moved]) : null;
   if (facts?.effects && shift.by !== 1 && canWriteEffects(file, moved, facts.effects)) {
     moved = withEffects(file, moved, scaledEffects(facts.effects, shift.by));

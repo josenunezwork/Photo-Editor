@@ -251,7 +251,7 @@ def _looks(own, ys, xs, radius, reach, size):
             texture, detail = texture + (soft - slow) ** 2, detail + (channel - soft) ** 2
             out[some, c] = np.median(_sixteen(slow, size, y, x), 0)
         parts = _sixteen(detail, size, y, x)
-        out[some, 3], out[some, 4], out[some, 5] = np.log2(np.sqrt(np.median(_sixteen(texture, size, y, x), 0)) + 0.7), parts.mean(0), parts.max(0)
+        out[some, 3], out[some, 4], out[some, 5] = np.log2(np.sqrt(np.maximum(0, np.median(_sixteen(texture, size, y, x), 0))) + 0.7), parts.mean(0), parts.max(0)
     return out
 
 

@@ -133,6 +133,12 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
     }
   };
 
+  it('has the host do a job in the smoke check; without the host that fails a packaged app, and no other', async () => {
+    const no = (): never => { throw new Error('Nothing is started.'); }, { children, section } = app(null), packaged = createSection({ userDataPath: home, isSmoke: true, isPackaged: true, getWindow: () => null, emit: () => undefined }, { bundle: () => null, now: Date.now, fork: no, models: no });
+    expect([await section.smoke?.(), await packaged.smoke?.(), children]).toEqual([{}, { 'host-does-a-job': false }, []]);
+    if (canTestDesk()) expect(await app(shipped).section.smoke?.()).toEqual({ 'host-does-a-job': true });
+  });
+
   it('says that the host is not there, and starts nothing', async () => {
     const { call, children, section } = app(null), job: DeskJob = { is: 'program', id: id(), program: 'x', photos: ['a.jpg'] };
     expect([await call('desk.status'), await call('desk.start', { job }), section.keepsAppAlive?.(), children]).toEqual([{ ok: true, value: { lacks: 'host', jobs: [] } }, { ok: false, code: 'unavailable' }, null, []]);
@@ -282,6 +288,14 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       expect(readFileSync(join(one.folder, 'desk', job.id, file!.file)).subarray(1, 4).toString('latin1')).toBe('PNG');
       const [write, ...looks] = asked();
       expect([write!.model, looks.map(({ model }) => model), write!.page.includes('cg.finish'), write!.content.map(({ type }) => type)]).toEqual(['claude-sonnet-5-6', ['claude-sonnet-5-6', 'claude-sonnet-5-6'], true, ['text', 'image', 'text']]);
+      expect(pythonsOf(one)).toEqual([]);
+    });
+
+    it('when the program asks a question, the desk emits the question row before ending so the app can ask the person', async () => {
+      does('writes');
+      const one = app(shipped), job = await begin(one, `${OPEN}cg.ask('Which corner for the logo?')`), rows = await read(one, job);
+      expect(rows.find(({ is }) => is === 'question')).toMatchObject({ is: 'question', by: 'program', asks: 'Which corner for the logo?', answer: null });
+      expect(rows.at(-1)).toMatchObject({ is: 'ended', end: 'refused', files: [] });
       expect(pythonsOf(one)).toEqual([]);
     });
 

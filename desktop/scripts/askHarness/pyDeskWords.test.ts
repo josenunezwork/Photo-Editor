@@ -12,6 +12,7 @@ import { ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/program
 import { letters as bars } from '../ask/askKit.harness';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
+import { canTestBox } from './boxPort';
 import { lettersInBox, type DeskLetters, type RunInBox } from './pyDeskLetters';
 import { moreTools } from './pyDeskToolsMore';
 import { wordTools } from './pyDeskWords';
@@ -173,6 +174,38 @@ say(ok=[own.ok, asked.ok], why=[own.why, asked.why], far=[far(own), far(asked)])
     expect(Math.abs((under[0]! + under[2]!) / 2 - 370)).toBeLessThan(6);
   });
 
+  it('sets words on one baseline with .baseline across sizes, paragraphs and plates, and keeps them text in a file', async () => {
+    const said = await facts<{ aligned: number[]; none: (number | null)[]; baseOk: boolean; layers: (string | number)[][] }>(`
+line = 220
+big, small = cg.text('PRICE', 60, '#111111'), cg.text('only', 24, '#111111')
+para = cg.paragraph('First line\\nSecond line', 300, 48, '#111111')
+plated = cg.plate('New', 48, '#223344', shape='plate')
+arc = cg.text_on_arc('ROUND', 120, 32)
+def bottom_of(w):
+    return int(np.flatnonzero((w[..., 3] > 0).any(1))[-1]) + 1
+# With bars, the bottom of the first line of ink lies right on y = size * 1.25.
+para_first = para[:para.baseline + 2]
+pl_inner = next(own for _, own, _ in plated.parts if isinstance(own, cg.layers.Words))
+pl_y = next(y for _, own, (_, y) in plated.parts if isinstance(own, cg.layers.Words))
+aligned = [
+    (line - big.baseline) + bottom_of(big),
+    (line - small.baseline) + bottom_of(small),
+    (line - para.baseline) + bottom_of(para_first),
+    (line - plated.baseline) + pl_y + bottom_of(pl_inner),
+]
+page = cg.doc(900, 400)
+page.add(big, 'Big', at=(20, line - big.baseline))
+page.add(small, 'Small', at=(320, line - small.baseline))
+page.add(plated, 'Plated', at=(500, line - plated.baseline))
+say(aligned=aligned, none=[big.copy().baseline, big[1:].baseline, arc.baseline], baseOk=big[..., 3].base is big, layers=told(page))`);
+    expect(said.aligned).toEqual([220, 220, 220, 220]);
+    expect(said.none).toEqual([null, null, null]);
+    expect(said.baseOk).toBe(true);
+    expect(said.layers.map(([kind, name]) => [kind, name])).toEqual([
+      ['type', 'Big'], ['type', 'Small'], ['group', 'Plated'], ['pixel', 'Plate'], ['type', 'New'],
+    ]);
+  });
+
   it('answers each call out of the store the second time', async () => {
     const code = "cg.paragraph('Once again', 90, 20); cg.plate('Once', 20); cg.text_on_arc('Once', 60, 20); cg.write_on(mug, 'Once', keep=body)";
     await run(code);
@@ -192,7 +225,7 @@ say(ok=[own.ok, asked.ok], why=[own.why, asked.why], far=[far(own), far(asked)])
   });
 });
 
-it.runIf(canTestDesk())('does the same with the real letters of this Mac', async () => {
+it.runIf(canTestDesk() && canTestBox())('does the same with the real letters of this Mac', async () => {
   const at = realpathSync(mkdtempSync(join(tmpdir(), 'py-letters-'))), letters = lettersInBox(), desk = await openWith(at, letters, letters.run);
   try {
     await desk.run(BEGIN);

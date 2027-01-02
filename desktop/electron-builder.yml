@@ -29,6 +29,9 @@ extraResources:
   # started by the engine section as an Electron utility process.
   - from: ../.tmp/desktop-engine
     to: engine
+  # The Python desk's host (scripts/buildDeskHost.mjs), which the desk section starts as an Electron utility process.
+  - from: ../.tmp/desktop-deskhost
+    to: deskhost
   # The desk's own Python and the code of the desk (scripts/packDeskPython.mjs), signed before the app is.
   - from: ../.tmp/desktop-python
     to: python

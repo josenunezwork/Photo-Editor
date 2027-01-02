@@ -216,8 +216,14 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
   const from = performance.now(), { signal } = asked, skipped = new Set<Step>(skip);
   let record: LadderRecord<Step, Eye> | null = null, save = (): Promise<void> => Promise.resolve();
   try {
-    const told = typeof wanted === 'string' ? null : await wanted, start: Step = told ? (told.is === 'hard' ? topStep : rungs[0]!) : wanted as Step, planFrom = planUsd(), answers: GoRecord['answers'][number][] = [];
-    const own: LadderRecord<Step, Eye> = { is: 'creative-gates-ladder', version: 1, wish: asked.wish, start: { model: start, why: told?.is ?? 'said', by: told?.by ?? 'hand', seconds: inSeconds(told?.ms ?? 0), cents: cents(told?.usd ?? 0) }, looker, ...(heliumWay ? { helium: heliumWay } : {}), steps: [], from: null, chosen: null, end: null, lost: null, seconds: 0, cents: 0, planCents: 0 };
+    const told = typeof wanted === 'string' ? null : await wanted;
+    const firstLost = told?.by === 'unsure' ? writerOf(rungs[0]!).lost() : null;
+    const nextAfterFirst = rungs.slice(1).find((model) => !skipped.has(model)) ?? topStep;
+    const start: Step = told
+      ? (firstLost ? rungs[0]! : told.by === 'unsure' ? nextAfterFirst : told.is === 'hard' ? topStep : rungs[0]!)
+      : wanted as Step;
+    const planFrom = planUsd(), answers: GoRecord['answers'][number][] = [];
+    const own: LadderRecord<Step, Eye> = { is: 'creative-gates-ladder', version: 1, wish: asked.wish, start: { model: start, why: told?.is ?? 'said', by: told?.by ?? 'hand', seconds: inSeconds(told?.ms ?? 0), cents: cents(told?.usd ?? 0) }, looker, ...(heliumWay ? { helium: heliumWay } : {}), steps: [], from: null, chosen: null, end: null, lost: firstLost, seconds: 0, cents: 0, planCents: 0 };
     record = own;
     // Each step closes what it is handed, and the next one still needs them.
     const tools: DeskTools = { ...given, close: () => undefined }, store = join(folder, 'store'), eye = lookerOf(looker), file = join(folder, 'ladder.json');
@@ -233,7 +239,7 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
       await rename(`${file}.new`, file);
     };
 
-    if (told && told.by !== 'words') onStep(told.by === 'model' ? `Haiku takes the wish for ${told.is === 'hard' ? 'a hard' : 'an easy'} one` : 'Nobody could say whether the wish is easy, so it is taken for a hard one');
+    if (told && told.by !== 'words' && !firstLost) onStep(told.by === 'model' ? `Haiku takes the wish for ${told.is === 'hard' ? 'a hard' : 'an easy'} one` : `Nobody could say whether the wish is easy, so ${names[start]} takes it first`);
     const all: Made<Step>[] = [], /** What came of the steps that made nothing after another had made something, for the person. */ more: string[] = [];
     const answeredAskers = new Set<RungAsker>(), modelDeps = new Map<Step, ReadonlySet<RungAsker>>();
     let last: Below<Step> | null = null, /** The largest that gave an answer. */ top: Step | null = null;
@@ -241,7 +247,7 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
       const isWriter = question.to === 'writer', asker = isWriter ? writer : looks, asking = performance.now(), tell = (usd: number, letters = 0, tokens?: AnswerTokens): void => { answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - asking), letters, ...(tokens ? { tokens } : {}) }); };
       try { const answer = await asker.ask(question, stop); answeredAskers.add(asker); heard[isWriter ? 'writer' : 'looks'] += 1; tell(answer.usd, answer.text.length, answer.tokens); return answer; } catch (error) { tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
     };
-    const active = rungs.slice(rungs.indexOf(start)).filter((model) => !skipped.has(model));
+    const active = firstLost ? [] : rungs.slice(rungs.indexOf(start)).filter((model) => !skipped.has(model));
     for (let index = 0; index < active.length; index += 1) {
       const model = active[index]!, next = active[index + 1] ?? null, isTop = model === topStep, name = `${own.steps.length + 1}-${model}`, stepFrom = performance.now(), stepPlan = planUsd(), first = answers.length, heard = { writer: 0, looks: 0 }, writer = writerOf(model), at = join(folder, name);
       modelDeps.set(model, new Set(answeredAskers));

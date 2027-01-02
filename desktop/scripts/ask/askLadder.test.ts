@@ -825,6 +825,69 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false
   }
 });
 
+it.runIf(canTestDesk())('starts at Helium instead of Opus when Haiku cannot classify a wish, and stops if Haiku’s key fails', { timeout: 90_000 }, async () => {
+  writeFileSync(join(desk, 'answer.json'), `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: block(120), total_cost_usd: 0.04 })}\n`);
+  writeFileSync(join(desk, 'claude'), `#!/bin/sh\ncat > /dev/null\necho "$@" >> "${desk}/asked.txt"\ncat "${desk}/answer.json"\n`);
+  chmodSync(join(desk, 'claude'), 0o755);
+
+  // 1. Haiku answers neither "easy" nor "hard" -> Helium runs next, Opus is not called.
+  const askedGoogle: string[] = [], sent: number[] = [];
+  const unsureHaiku: KeyDeps = {
+    address: 'http://127.0.0.1:9', lanes: new Lanes(), wait: () => Promise.resolve(),
+    fetch: () => {
+      const events = [
+        { type: 'message_start', message: { usage: { input_tokens: 100, output_tokens: 5 } } },
+        { type: 'content_block_delta', delta: { type: 'text_delta', text: 'maybe' } },
+        { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: {} },
+        { type: 'message_stop' },
+      ];
+      return Promise.resolve(new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('')));
+    },
+  };
+  const okGoogle: KeyDeps = {
+    address: 'http://127.0.0.1:9', lanes: new Lanes(), wait: () => Promise.resolve(),
+    fetch: fakeGoogle(askedGoogle, sent, (body) => {
+      const isEye = String(((body.systemInstruction as { parts: { text: string }[] } | undefined)?.parts[0]?.text) ?? '').startsWith('You check');
+      return { text: isEye ? FINE : block(160), out: 120 };
+    }),
+  };
+  const runUnsure = standIn({
+    photos: 1, hasGoogleKey: () => true,
+    askerFor: (w, m, at, p, e, purse) => (w === 'key' ? keyAsker('sk-ant-test-0000', m, unsureHaiku, at, e, purse) : planAsker(at, p, e)),
+    googleAsker: (m, at, purse) => googleKeyAsker(GOOGLE_KEY, m, okGoogle, at, purse),
+  });
+  try {
+    await askPython({ ...asPython('--ladder'), relay: null, mostUsd: 0.05 }, runUnsure.hands);
+    const { ladder } = runUnsure.rows.at(-1) as { ladder: string };
+    const rec = JSON.parse(readFileSync(ladder, 'utf8')) as { start: { model: string; by: string }; steps: { model: string; end: string }[]; from: string | null };
+    expect(rec.start).toMatchObject({ model: 'helium', by: 'unsure' });
+    expect(rec.steps.map(({ model, end }) => `${model}:${end}`)).toEqual(['helium:done']);
+    expect(rec.from).toBe('helium');
+    expect(existsSync(join(desk, 'asked.txt'))).toBe(false);
+  } finally { rmSync(runUnsure.here, { recursive: true, force: true }); }
+
+  // 2. Haiku fails hardOrEasy with 401 key-refused -> stops with Haiku's lost reason, calling neither Helium nor Opus.
+  let googleCalledAfter401 = 0;
+  const refusedHaiku: KeyDeps = { address: 'http://127.0.0.1:9', lanes: new Lanes(), wait: () => Promise.resolve(), fetch: () => Promise.resolve(new Response('unauth', { status: 401 })) };
+  const countedGoogle: KeyDeps = { address: 'http://127.0.0.1:9', lanes: new Lanes(), wait: () => Promise.resolve(), fetch: () => { googleCalledAfter401 += 1; return Promise.resolve(new Response('unexpected', { status: 500 })); } };
+  const runRefused = standIn({
+    photos: 1, hasGoogleKey: () => true,
+    askerFor: (w, m, at, p, e, purse) => (w === 'key' ? keyAsker('sk-ant-test-0000', m, refusedHaiku, at, e, purse) : planAsker(at, p, e)),
+    googleAsker: (m, at, purse) => googleKeyAsker(GOOGLE_KEY, m, countedGoogle, at, purse),
+  });
+  try {
+    expect(await askPython({ ...asPython('--ladder'), relay: null, mostUsd: 0.05 }, runRefused.hands)).toEqual({ good: 0, check: 0, left: 1 });
+    const row = runRefused.rows.at(-1) as { end: string; note: string; ladder: string };
+    const rec = JSON.parse(readFileSync(row.ladder, 'utf8')) as { steps: unknown[]; lost: string | null; from: string | null };
+    expect(row.end).toBe('refused');
+    expect(row.note).toMatch(/Haiku could not be asked: the API key was not accepted\. No other model takes its place\./u);
+    expect(rec.steps).toEqual([]);
+    expect(rec.from).toBeNull();
+    expect(googleCalledAfter401).toBe(0);
+    expect(existsSync(join(desk, 'asked.txt'))).toBe(false);
+  } finally { rmSync(runRefused.here, { recursive: true, force: true }); }
+});
+
 it('knows a key of Claude and both kinds of Google’s, and takes no plain words for one', () => {
   const keys = ['sk-ant-test-0000', GOOGLE_KEY, `AQ.${'Ab0_'.repeat(8)}`];
   expect(keys.map(holdsKey)).toEqual([true, true, true]);

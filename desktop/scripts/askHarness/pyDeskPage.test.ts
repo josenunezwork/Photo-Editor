@@ -5,12 +5,12 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ran } from '@/lib/automation/programBox/kit/lines.harness';
-import { cut, type Picture } from '@/lib/automation/programBox/kit/pictures';
+import { cut, resize, type Picture } from '@/lib/automation/programBox/kit/pictures';
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
 import { letters as bars } from '../ask/askKit.harness';
 import { deskGuide } from '../pydesk/deskGuide';
-import type { DeskTools } from '../pydesk/deskToolsPort';
+import type { DeskTools, NamedTool } from '../pydesk/deskToolsPort';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
 import { PRINTING_TOOLS } from './pyDeskPrinting';
@@ -25,8 +25,13 @@ const inBox: Parameters<typeof wordTools>[0] = async (program, _, given = {}) =>
   return { results: results as ProgramBoxResult[], answer: said(), printed: '' };
 };
 const THING = [155, 240, 585, 640] as const;
+const enlarged: NamedTool = ({ size }, [picture]) => {
+  if (!picture || !Array.isArray(size) || size.length !== 2) return null;
+  const [width, height] = size as [number, number];
+  return { args: { size }, sizes: () => [width * height * 4], make: ([one]) => { const { data } = resize({ width: picture.width, height: picture.height, left: 0, top: 0, data: one!.data }, { width, height, fit: 'stretch' }); return Promise.resolve({ value: {}, blocks: [new Uint8Array(data.buffer, data.byteOffset, data.byteLength)] }); } };
+};
 const tools: DeskTools = {
-  name: 'the page', close: () => undefined, find: () => Promise.resolve({ value: { things: [] }, masks: [] }), more: { ...moreTools(letters), ...wordTools(inBox), ...PRINTING_TOOLS },
+  name: 'the page', close: () => undefined, find: () => Promise.resolve({ value: { things: [] }, masks: [] }), more: { ...moreTools(letters), ...wordTools(inBox), ...PRINTING_TOOLS, enlarged },
   cutout: ({ height, width }) => Promise.resolve({ value: { box: THING, sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => { const x = p % width, y = Math.floor(p / width); return x >= THING[0] && x < THING[2] && y >= THING[1] && y < THING[3] ? 255 : 0; })] }),
 };
 /** What the names that stand in the calls are. */

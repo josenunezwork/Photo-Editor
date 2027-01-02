@@ -26,9 +26,10 @@ from .told import WrongCall
 from .variants import variants
 from .view import from_view, show
 from .writing import write_on
+from .extending import extend
 
 # What the guide tells and `from cg import *` gives. cg.ask works and is not in it: nobody can answer in the middle of a run yet.
-__all__ = ['open', 'save', 'show', 'from_view', 'find', 'cutout', 'parts', 'lay', 'goals', 'look', 'finish',
+__all__ = ['open', 'save', 'show', 'from_view', 'find', 'cutout', 'parts', 'lay', 'extend', 'goals', 'look', 'finish',
            'recolor', 'match', 'relight', 'shadow', 'clear', 'text', 'doc',
            'photos', 'each', 'usual', 'same', 'sheet', 'grid', 'fit', 'frame', 'layered', 'variants',
            'print_on', 'free_room', 'paragraph', 'text_size', 'text_on_arc', 'plate', 'write_on', 'sticker', 'shading_of', 'apply_shading', 'check', 'NoFinder', 'NothingFound', 'WrongCall']
