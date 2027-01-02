@@ -1,5 +1,5 @@
 """The tools look at their own work: each runs the checks that fit it, and the desk hears of a step that is not right. At the end each such step is
-held against the finished picture, to tell whether it went on into that; one that the program itself left behind did not (feeds.py)."""
+held against the finished picture, to tell whether it went on into that."""
 import os
 import re
 import sys
@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from . import check, feeds, link
+from . import check, link
 from .check._cleared import both
 from .check._rest import SMEAR
 from .edges import box_of, is_hair, kept
@@ -200,17 +200,8 @@ def tell(tool, doubts, before, after):
             link.desk.steps.append((link.desk.cell, Step(tool, doubt, np.asarray(before), np.asarray(after))))
 
 
-def _fed():
-    """The lines that the result is made of, or None where nobody knows. To find them must never stop a program that is done."""
-    try:
-        return feeds.feeding(link.desk.codes, _line())
-    except Exception:
-        return None
-
-
 def end(results, opened):
-    """Every step so far that was not right, and what became of it. `opened` opens a saved file. Called by the line of the program that hands its results over."""
-    fed = _fed() if link.desk.steps else None
+    """Every step so far that was not right, and what became of it. `opened` opens a saved file."""
     pictures = []
     for one in results if link.desk.steps else ():
         try:
@@ -222,6 +213,6 @@ def end(results, opened):
     # The app reads only so many, and one sentence of a set may be of all its photos: those come first.
     for cell, step in sorted(link.desk.steps, key=lambda one: isinstance(one[1], Step)):
         if said := step.told():
-            way, picture = step.went(pictures) if fed is None or not isinstance(step, Step) or (cell, step.line) in fed else ('gone', 0)
+            way, picture = step.went(pictures)
             out.append({**said, 'cell': cell, 'went': way, 'picture': picture})
     return out

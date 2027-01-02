@@ -95,8 +95,6 @@ class Desk:
         self.is_open = False
         # What the tools found wrong in their own work, each with its cell (cg/selfcheck.py).
         self.steps = []
-        # What each cell ran, None for one that broke off: cg/feeds.py reads there what the result is made of.
-        self.codes = {}
         self.seconds, self.began, self.waited = None, time.perf_counter(), 0
         self.begin(0)
 
@@ -129,7 +127,6 @@ class Desk:
 
     def forget(self, cell):
         self.steps = [one for one in self.steps if one[0] < cell]
-        self.codes = {one: code for one, code in self.codes.items() if one < cell}
 
     def call(self, tool, args, pictures):
         """Up to the app and back. A picture goes along only where the app has no kept answer for its print."""
@@ -259,7 +256,6 @@ def main():
         code, name = message['code'], f'<cell {message["cell"]}>'
         linecache.cache[name] = (len(code), None, code.splitlines(True), name)
         desk.begin(message['cell'])
-        desk.codes[message['cell']] = code
         desk.start_clock(message.get('ms'))
         os.chdir(work)
         seeds.begin(code)
@@ -273,7 +269,6 @@ def main():
             pass
         except BaseException as error:
             why = told_error(error, name) + missing_said(error)
-            desk.codes[message['cell']] = None
         ms = (time.perf_counter() - began) * 1000
         printed.flush()
         with pipe.lock:
