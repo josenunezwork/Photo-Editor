@@ -78,12 +78,17 @@ export async function runProgramInBox(port: ProgramBoxPort, { desk, folder, fron
     return 'data' in given ? packBoxFrame({ op: 'give', ...isNew(name), width: given.width, height: given.height }, given.data) : giveBytes(name, given.bytes);
   };
   try {
-    let answer = await port.start(packBoxFrame({ op: 'start', folder, program, ...(front === undefined ? {} : { front }), ...(desk === undefined ? {} : { desk }), ...(isRecipe === undefined ? {} : { isRecipe }), ...(usual === undefined ? {} : { usual }), ...(leftOpen ? { leftOpen } : {}), ...(tools ? { still: { now: tools.now, seed: tools.seed } } : {}) }));
+    let answer: Answer | null = await port.start(packBoxFrame({ op: 'start', folder, program, ...(front === undefined ? {} : { front }), ...(desk === undefined ? {} : { desk }), ...(isRecipe === undefined ? {} : { isRecipe }), ...(usual === undefined ? {} : { usual }), ...(leftOpen ? { leftOpen } : {}), ...(tools ? { still: { now: tools.now, seed: tools.seed } } : {}) }));
     isOurs = answer.failed !== 'busy';
     for (;;) {
       if (signal?.aborted) throw new ProgramBoxError('cancelled');
       if (answer.failed !== null) throw new ProgramBoxError(answer.failed);
-      const { header, payload } = readBoxFrame(answer.frame), printed = plainBoxWords(header.printed, PROGRAM_BOX_LIMITS.printedLength);
+      let frame: ReturnType<typeof readBoxFrame> | null = readBoxFrame(answer.frame);
+      answer = null;
+      const { header } = frame;
+      let { payload } = frame;
+      frame = null;
+      const printed = plainBoxWords(header.printed, PROGRAM_BOX_LIMITS.printedLength);
       if (header.say === 'done') return { results: results.finish(), answer: checkAnswer(header.answer), printed };
       if (header.say === 'failed') {
         // The program can write both: a line that does not exist could carry words out of a file.
@@ -91,25 +96,33 @@ export async function runProgramInBox(port: ProgramBoxPort, { desk, folder, fron
         throw new ProgramBoxError('program', plainBoxWords(header.detail, 1000).trim(), line, printed);
       }
       if (header.say === 'result') {
-        const whole = results.add(header, payload);
+        let whole = results.add(header, payload);
+        payload = null;
         if (whole) notes.giveBack(whole);
         if (whole && pack) results.pack(await pack(whole));
+        whole = null;
         if (signal?.aborted) throw new ProgramBoxError('cancelled');
         answer = await port.step(packBoxFrame({ op: 'next' }));
       } else if (header.say === 'want' && header.tool !== undefined) {
         asked ??= tools ? new QuestionPieces(header, folder.files) : null;
         if (!asked || !tools) throw new ProgramBoxError('reply', 'tool');
-        if (!asked.add(header, payload)) { answer = await port.step(packBoxFrame({ op: 'next' })); continue; }
+        const isComplete = asked.add(header, payload);
+        payload = null;
+        if (!isComplete) { answer = await port.step(packBoxFrame({ op: 'next' })); continue; }
         if ((reads += 1) > most) throw new ProgramBoxError('program', 'It asks for pictures without end');
-        const { question } = asked, given = await tools.answer(question, signal);
+        const { question } = asked;
         asked = null;
-        if (signal?.aborted) throw new ProgramBoxError('cancelled');
-        answer = await port.step(packBoxFrame({ op: 'give', ...isNew(`${question.tool} ${reads.toString()}`), ...given.header }, given.data));
+        answer = await tools.answer(question, signal).then((given) => {
+          if (signal?.aborted) throw new ProgramBoxError('cancelled');
+          return port.step(packBoxFrame({ op: 'give', ...isNew(`${question.tool} ${reads.toString()}`), ...given.header }, given.data));
+        });
       } else if (header.say === 'want') {
+        payload = null;
         if ((reads += 1) > most) throw new ProgramBoxError('program', 'It asks for files or layers without end');
-        const give = await giveFor(header);
-        if (signal?.aborted) throw new ProgramBoxError('cancelled');
-        answer = await port.step(give);
+        answer = await giveFor(header).then((give) => {
+          if (signal?.aborted) throw new ProgramBoxError('cancelled');
+          return port.step(give);
+        });
       } else throw new ProgramBoxError('reply');
     }
   } finally {

@@ -85,11 +85,16 @@ export function paintedBox(layer: Drawable, box: Box): Box {
 
 /** `base` with these places drawn anew from the layers. */
 export function patched(base: Picture, layers: readonly Drawable[], places: readonly Box[]): Picture {
-  const out: Picture = { ...base, data: base.data.slice() };
-  for (const place of joined(places, base)) {
-    const { data, width } = drawLayers(blankPicture(place.right - place.left, place.bottom - place.top, place.left, place.top), layers);
-    for (let y = place.top; y < place.bottom; y += 1) out.data.set(data.subarray((y - place.top) * width * 4, (y - place.top + 1) * width * 4), (y * out.width + place.left) * 4);
+  const boxes = joined(places, base);
+  if (boxes.length === 1) {
+    const only = boxes[0]!;
+    if (only.left === 0 && only.top === 0 && only.right === base.width && only.bottom === base.height) {
+      return { ...base, data: drawLayers(blankPicture(base.width, base.height, 0, 0), layers).data };
+    }
   }
+  const drawn = boxes.map((place) => drawLayers(blankPicture(place.right - place.left, place.bottom - place.top, place.left, place.top), layers));
+  const out: Picture = { ...base, data: base.data.slice() };
+  for (const { data, height, left, top, width } of drawn) for (let y = 0; y < height; y += 1) out.data.set(data.subarray(y * width * 4, (y + 1) * width * 4), ((y + top) * out.width + left) * 4);
   return out;
 }
 /** Places that touch become one, all of them inside the canvas. */
