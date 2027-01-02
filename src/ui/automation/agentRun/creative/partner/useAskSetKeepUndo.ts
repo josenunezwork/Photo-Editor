@@ -239,6 +239,26 @@ async function takeOutAdded({ projectCreatedAt: createdAt, projectId }: StoredAs
   out.step?.takenOut?.letGo();
   return out;
 }
+/** Reads the stored project for a batch: never trusts a stale store cache when IndexedDB exists. */
+async function readStoredBatchProject(
+  batch: Pick<StoredAskSetKeepBatch, 'projectId' | 'projectCreatedAt'>,
+): Promise<{ readonly status: 'ok'; readonly project: LibraryProject } | { readonly status: 'gone' } | { readonly status: 'unavailable' }> {
+  if (typeof indexedDB !== 'undefined') {
+    let loaded: LibraryProject | null;
+    try {
+      loaded = await loadProjectStrict(batch.projectId);
+    } catch {
+      return { status: 'unavailable' };
+    }
+    if (loaded === null || loaded.createdAt !== batch.projectCreatedAt) return { status: 'gone' };
+    if (loaded.deletedAt !== undefined) return { status: 'unavailable' };
+    return { status: 'ok', project: loaded };
+  }
+  const cached = useLibraryStore.getState().projects.find(
+    item => item.id === batch.projectId && item.createdAt === batch.projectCreatedAt && item.deletedAt === undefined,
+  );
+  return cached ? { status: 'ok', project: cached } : { status: 'unavailable' };
+}
 /**
  * Undoes a persisted Keep All batch after the live set (or project) was closed and reopened.
  * Uses the exact same project revert path (`planAskSetProjectRevert`) as live Undo; any photo edited since
@@ -261,17 +281,12 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
   activeStoredUndoAbort = controller;
   let endHubKeep: (() => void) | null = null;
   try {
-    const cached = useLibraryStore.getState().projects.find(
-      item => item.id === batch.projectId && item.createdAt === batch.projectCreatedAt && item.deletedAt === undefined,
-    );
-    const loaded = cached ? undefined : await loadProjectStrict(batch.projectId).catch(() => undefined);
-    const project = cached ?? (loaded && loaded.createdAt === batch.projectCreatedAt && loaded.deletedAt === undefined ? loaded : undefined);
-    if (!project) {
-      if (loaded === null || (loaded && loaded.createdAt !== batch.projectCreatedAt)) {
-        removeAskSetKeepBatch(batch.actionId);
-      }
+    const stored = await readStoredBatchProject(batch);
+    if (stored.status !== 'ok') {
+      if (stored.status === 'gone') removeAskSetKeepBatch(batch.actionId);
       return null;
     }
+    const { project } = stored;
     // Partition up front so progress matches the button's count and edited-since photos never decode archived thumbnails.
     const matchingEntries: StoredAskSetKeepEntry[] = [];
     const alreadyChanged: { readonly entry: StoredAskSetKeepEntry; readonly name: string }[] = [];
@@ -288,7 +303,6 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
       for (const item of alreadyChanged) {
         removeAskSetKeepBatchEntry(batch.projectId, item.entry.refId, item.entry.keptTileDocumentId, 'changed');
       }
-      removeAskSetKeepBatch(batch.actionId);
       if (alreadyChanged.length > 0) {
         const replyText = UNDO_ALL_COPY.replyUndoneSome(0, alreadyChanged.map(item => ({ name: item.name, reason: 'changed' as const })));
         tellAskProject(batch, replyText);
@@ -302,6 +316,7 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
     let undoneCount = 0;
     const undonePhotoIds = new Set<string>();
     let stoppedByStorage = false;
+    let stoppedByProject = false;
     const leftAlone: UndoAllLeftAlone[] = [];
 
     const [revert, projectDocs, thumbSizing] = await Promise.all([
@@ -312,13 +327,12 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
     for (let i = 0; i < matchingEntries.length; i += 1) {
       if (controller.signal.aborted) break;
       const entry = matchingEntries[i]!;
-      const freshProject = useLibraryStore.getState().projects.find(
-        item => item.id === batch.projectId && item.createdAt === batch.projectCreatedAt && item.deletedAt === undefined,
-      ) ?? await loadProjectStrict(batch.projectId).then(
-        item => (item && item.createdAt === batch.projectCreatedAt && item.deletedAt === undefined ? item : undefined),
-        () => undefined,
-      );
-      if (!freshProject) break;
+      const freshState = await readStoredBatchProject(batch);
+      if (freshState.status !== 'ok') {
+        stoppedByProject = true;
+        break;
+      }
+      const freshProject = freshState.project;
       const freshRef = freshProject.documents.find(item => item.id === entry.refId);
       const name = freshRef?.title ?? entry.title;
       const tabsState = useDocumentTabsStore.getState();
@@ -335,9 +349,12 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
         if (out?.restored) {
           undoneCount += 1;
           removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId, 'undone');
+        } else if (out?.status === 'deleted') {
+          stoppedByProject = true;
+          break;
         } else {
-          leftAlone.push({ name, reason: !out || out.status === 'deleted' ? 'failed' : out.staysNewest ? 'busy' : 'changed' });
-          if (out && !out.staysNewest && out.status !== 'deleted') {
+          leftAlone.push({ name, reason: !out ? 'failed' : out.staysNewest ? 'busy' : 'changed' });
+          if (out && !out.staysNewest) {
             removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId, 'changed');
           }
         }
@@ -413,8 +430,12 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
                     refusal = 'aborted';
                     return null;
                   }
-                  if (fresh.createdAt !== batch.projectCreatedAt || fresh.deletedAt !== undefined) {
-                    refusal = 'project-moved';
+                  if (fresh.deletedAt !== undefined) {
+                    refusal = 'project-deleted';
+                    return null;
+                  }
+                  if (fresh.createdAt !== batch.projectCreatedAt) {
+                    refusal = 'project-replaced';
                     return null;
                   }
                   const plan = revert.planAskSetProjectRevert(fresh, finalReceipt, archivedHeadId, now, MAX_DOCUMENT_VERSIONS);
@@ -423,6 +444,10 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
                 }, 'version-eviction', now),
               );
               if (refusal === 'aborted') break;
+              if (refusal === 'project-deleted') {
+                stoppedByProject = true;
+                break;
+              }
               if (typeof locked === 'string') {
                 leftAlone.push({ name, reason: 'busy' });
               } else if (refusal === null && locked.status === 'changed') {
@@ -432,7 +457,7 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
                 undonePhotoIds.add(entry.refId);
               } else if (refusal === 'version-slots-full') {
                 leftAlone.push({ name, reason: 'slots-full' });
-              } else if (refusal === 'head-moved' || refusal === 'ref-missing' || refusal === 'version-missing' || refusal === 'project-moved') {
+              } else if (refusal === 'head-moved' || refusal === 'ref-missing' || refusal === 'version-missing' || refusal === 'project-replaced') {
                 leftAlone.push({ name, reason: 'changed' });
                 removeAskSetKeepBatchEntry(batch.projectId, entry.refId, entry.keptTileDocumentId, 'changed');
               } else {
@@ -454,15 +479,16 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
       await new Promise<void>(resolve => setTimeout(resolve, 0));
     }
 
-    if (!controller.signal.aborted && !stoppedByStorage) {
+    if (!controller.signal.aborted && !stoppedByStorage && !stoppedByProject) {
       for (const item of alreadyChanged) {
         leftAlone.push({ name: item.name, reason: 'changed' });
         removeAskSetKeepBatchEntry(batch.projectId, item.entry.refId, item.entry.keptTileDocumentId, 'changed');
       }
     }
     if (undonePhotoIds.size > 0) await followProjectPhotos(batch.projectId, undonePhotoIds);
+    if (stoppedByProject && undoneCount === 0 && leftAlone.length === 0) return null;
     let replyText: string;
-    if (controller.signal.aborted) {
+    if (controller.signal.aborted || stoppedByProject) {
       replyText = UNDO_ALL_COPY.replyUndoAllStopped(undoneCount, total, leftAlone);
     } else if (stoppedByStorage) {
       const latest = readAskSetKeepBatch(batch.actionId);
@@ -474,7 +500,7 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
         : UNDO_ALL_COPY.replyUndoneAll(undoneCount);
     }
     tellAskProject(batch, replyText);
-    return { undone: undoneCount, stopped: controller.signal.aborted, storageFull: stoppedByStorage, leftAlone };
+    return { undone: undoneCount, stopped: controller.signal.aborted || stoppedByProject, storageFull: stoppedByStorage, leftAlone };
   } finally {
     endHubKeep?.();
     if (activeStoredUndoAbort === controller) activeStoredUndoAbort = null;
@@ -1080,6 +1106,10 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
               refusal = 'superseded';
               return null;
             }
+            if (fresh.deletedAt !== undefined) {
+              refusal = 'project-deleted';
+              return null;
+            }
             const plan = revert.planAskSetProjectRevert(fresh, pr, archivedHeadId, now, MAX_DOCUMENT_VERSIONS);
             refusal = plan.refusal;
             if (plan.project) {
@@ -1095,6 +1125,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         } finally { liveUndo?.release(committed); }
         if (refusal === 'version-slots-full') fail('slots-full', COPY.noteUndoNoSlot);
         if (refusal === 'superseded') fail('busy', COPY.noteUndoRefused);
+        if (refusal === 'project-deleted') fail('failed', COPY.noteUndoFailed);
         if (refusal !== null || result.status !== 'changed') fail('changed', COPY.noteUndoRefused);
         const ref = result.project.documents.find(item => item.id === pr.refId);
         if (restoredDocument && ref) recordProjectDocumentCommit(restoredDocument, result.project, ref, 'restore');
@@ -1444,7 +1475,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         } else if (stoppedByStorage) {
           reply(UNDO_ALL_COPY.replyUndoAllStorageFull(undoneCount, remainingInBatch.length, leftAlone));
         } else {
-          if (remainingInBatch.length === 0 && batchActionId) removeAskSetKeepBatch(batchActionId);
+          if (!kept && remainingInBatch.length === 0 && batchActionId) removeAskSetKeepBatch(batchActionId);
           reply(leftAlone.length > 0
             ? UNDO_ALL_COPY.replyUndoneSome(undoneCount, leftAlone)
             : UNDO_ALL_COPY.replyUndoneAll(undoneCount));

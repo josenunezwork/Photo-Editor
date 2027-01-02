@@ -204,7 +204,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   const keyPrice = () => (seen && isByKey(seen.writer) ? priceOfPress(seen.writer, waysOf(seen, wish) ? 'always' : gearOf(seen.writer.id).look, seen.hasEyes) : null), keyLeftUsd = (): number => (allowance ? Math.max(0, allowance.mostUsd - allowance.spentUsd) : 0);
   /** Too little is left for even an everyday answer. */
   const isSpent = (): boolean => { const price = keyPrice(); return price !== null && allowance !== null && keyLeftUsd() < price.aboutUsd; };
-  let stop = new AbortController(), /** What is shown. */ last: Result | null = null, /** The last one that waited for Keep: the first three of many take its place only on the screen. */ stood: Result | null = null, now: Turn | null = null, question: { readonly asked: string; readonly program: string; readonly mends: Mend | null } | null = null, answers: NonNullable<ProgramTask['answers']> = [], /** Those that a try came to its end with, good or not: Stop takes back only what was said since. */ settled = answers, /** What was said of single photos: for the next wish about all of them, never for another single one. */ ofOnes: typeof answers = [], live: ProgramLive | null = null, /** Why the photo does not show the result. */ hindered: string | null = null, /** A result lies there and waits for Keep. */ stands = false, /** The plan that stands. */ asked: AskPlan | null = null, /** The person looks at the price, or at an offer. */ priced: ((yes: LacksClick | null) => void) | null = null, /** What the offer is about. */ offered: Lacks | null = null, /** Not Now to the cut-out model: the way without the photo tools. */ isByHand = false, /** Not Now to it, and the photo tools go on. */ isCutDeclined = false, desk: PhotoDesk | null = null, /** On its way to Downloads right now. */ onTheWay: UnsavedFile | null = null;
+  let stop = new AbortController(), /** What is shown. */ last: Result | null = null, /** The last one that waited for Keep: the first three of many take its place only on the screen. */ stood: Result | null = null, now: Turn | null = null, question: { readonly asked: string; readonly program: string; readonly mends: Mend | null } | null = null, answers: NonNullable<ProgramTask['answers']> = [], /** Those that a try came to its end with, good or not: Stop takes back only what was said since. */ settled = answers, /** What was said of single photos: for the next wish about all of them, never for another single one. */ ofOnes: typeof answers = [], live: ProgramLive | null = null, /** Why the photo does not show the result. */ hindered: string | null = null, /** A result lies there and waits for Keep. */ stands = false, /** The plan that stands. */ asked: AskPlan | null = null, /** The person looks at the price, or at an offer. */ priced: ((yes: LacksClick | null) => void) | null = null, /** What the offer is about. */ offered: Lacks | null = null, /** Not Now to the cut-out model: the way without the photo tools. */ isByHand = false, /** Not Now to it, and the photo tools go on. */ isCutDeclined = false, desk: PhotoDesk | null = null, /** On their way into the project or Downloads right now. */ onTheWay = new Set<ProgramBoxResult>(), /** Held out of `leaveBehind` while `keep()` settles: any not saved go to `leaveBehindToo`. */ heldBack: readonly UnsavedFile[] = [];
   /** Until the bar is closed. */
   const closed = new AbortController(), went = new WentWhere();
   /** Since the last Keep. */
@@ -623,21 +623,29 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       // What lies in Downloads or on the photo already is not kept a second time.
       followUndo();
       const wanted = one.results.filter((result, at) => result.kind !== 'layer' && !leaveOut.includes(names[at] ?? result.name) && !undecided.includes(names[at] ?? result.name)), project = projectOf(one.over), pictures = project ? picturesFor(one.results, names, one.over!) : null, inProject = wanted.filter(result => pictures?.has(result) && !one.saved.has(result)), open = wanted.filter(result => !pictures?.has(result) && !one.saved.has(result)), todo = [...inProject, ...open];
+      for (const result of todo) onTheWay.add(result);
       try {
         if (project && pictures && inProject.length > 0) {
-          await went.press(project.projectId, () => project.keep(project.projectId, inProject.map((result) => { const made = went.asWeLeftIt(project.projectId, pictures.get(result)!); return { ...made, picture: () => { onTheWay = unsavedFile(one, result); return made.picture(); } }; }), wish.words, closed.signal,
-            (at) => { onStep(PROGRAM_BOX_COPY.saving(at, inProject.length)); }, (at, how, saved) => { const result = inProject[at]!; onTheWay = null; one.saved.add(result); went.picture(pictures.get(result)!, how, saved, () => { one.saved.delete(result); }); }));
+          await went.press(project.projectId, () => project.keep(project.projectId, inProject.map((result) => went.asWeLeftIt(project.projectId, pictures.get(result)!)), wish.words, closed.signal,
+            (at) => { onStep(PROGRAM_BOX_COPY.saving(at, inProject.length)); }, (at, how, saved) => { const result = inProject[at]!; one.saved.add(result); onTheWay.delete(result); went.picture(pictures.get(result)!, how, saved, () => { one.saved.delete(result); }); }));
           if (!closed.signal.aborted && inProject.some(result => !one.saved.has(result))) throw new Error(PROGRAM_BOX_COPY.notSaved);
         }
-        await saveResults(open, name => given.get(name), (at) => { onTheWay = unsavedFile(one, open[at]!); onStep(PROGRAM_BOX_COPY.saving(at, open.length)); }, (result) => { one.saved.add(result); if (project) went.file(result); }, () => closed.signal.aborted);
+        await saveResults(open, name => given.get(name), (at) => { onStep(PROGRAM_BOX_COPY.saving(at, open.length)); }, (result) => { one.saved.add(result); onTheWay.delete(result); if (project) went.file(result); }, () => closed.signal.aborted);
       } catch (error) {
-        if (closed.signal.aborted && onTheWay) leaveBehindToo([onTheWay]);
         const why = error instanceof Error ? error.message : PROGRAM_BOX_COPY.notSaved, missing = todo.filter(result => !one.saved.has(result)).length;
         // What came through is kept, and the number on Keep is that of the others.
         if (missing < todo.length && !closed.signal.aborted) send({ kind: 'did anew', lines: project && went.words ? [went.words] : didOf(one, []).lines, keeps: keepsOf(one) });
         if (project) return why;
         return [why, ...(one.isLaid ? [PROGRAM_BOX_COPY.keptButFiles(missing)] : missing < todo.length ? [PROGRAM_BOX_COPY.savedSome(todo.length - missing, todo.length)] : [])].join(' ');
-      } finally { onTheWay = null; }
+      } finally {
+        onTheWay.clear();
+        if (heldBack.length > 0) {
+          const missed = heldBack.filter(({ result }) => !one.saved.has(result));
+          heldBack = [];
+          if (missed.length > 0) leaveBehindToo(missed);
+        }
+      }
+      if (closed.signal.aborted) return null;
       // While something waits, a photo they left out can still be taken back. After the last Keep, left out on purpose is not left behind.
       const waiting = one.results.filter((result, at) => result.kind !== 'layer' && undecided.includes(names[at] ?? result.name) && !one.saved.has(result));
       for (const result of one.results) if (waiting.length === 0 || result.kind === 'layer') one.saved.add(result);
@@ -648,7 +656,9 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     drop() { stands = false; closed.abort(); halt(); last?.draft?.drop(); stood?.draft?.drop(); last = null; stood = null; },
     leave() {
       const was = halt(), some = was && !was.stands && finishedOf(was, null), files = [some, stood].flatMap(one => (one ? asFiles(one).map(result => unsavedFile(one, result)) : []));
-      if (files.length > 0) leaveBehind([...filesLeftBehind(), ...files.filter(({ result }) => result !== onTheWay?.result)]);
+      const holding = files.filter(({ result }) => onTheWay.has(result)), nowLeft = files.filter(({ result }) => !onTheWay.has(result));
+      if (holding.length > 0) heldBack = [...heldBack, ...holding];
+      if (nowLeft.length > 0) leaveBehind([...filesLeftBehind(), ...nowLeft]);
       // Made, perhaps paid, and not looked at yet: its photo may be gone, so it goes on as a file.
       if (was?.stands && !was.isFirstThree) void was.stands().then((end) => { const { outcome: { results } } = end, { isSame, picture } = 'isSame' in end ? end : { isSame: false, picture: null }; if (!isSame) leaveBehindToo([...results.filter(({ kind }) => kind !== 'layer'), ...(picture ? [picture] : [])].map(result => unsavedFile(was, result))); }, () => undefined);
       this.drop();

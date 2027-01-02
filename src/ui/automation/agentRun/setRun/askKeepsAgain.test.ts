@@ -19,6 +19,7 @@ import { askSetKeepAllSnapshot, countMatchingBatchEntries, readAskSetKeepBatch }
 import { undoStoredAskSetKeepBatch } from '@/ui/automation/agentRun/creative/partner/useAskSetKeepUndo';
 import { programRoad } from '@/ui/canvas/ask-face-lazy/programRoad';
 import { projectFiles } from '@/ui/canvas/ask-face-lazy/projectFiles';
+import { filesLeftBehind, leaveBehind } from '@/ui/canvas/program-box-lazy/finishedFiles';
 import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 
 import { keepAskFiles } from './keepAskFiles';
@@ -47,7 +48,7 @@ vi.mock('@/ui/canvas/program-box-lazy/programGlance', () => ({ glanceAtFiles: ()
 vi.mock('@/ui/canvas/program-box-lazy/programBoxResults', async original => ({ ...await original<object>(), readForProgram: () => Promise.resolve({ width: 4, height: 4, data: new Uint8Array(64) }) }));
 vi.mock('@/lib/export/encoderWorker', async original => ({ ...await original<object>(), encodeInWorker: () => Promise.resolve(new Blob(['a'])) }));
 vi.mock('@/lib/library/thumbnailSizing', async original => ({ ...await original<object>(), pixelsToLibraryThumbnail: () => 'data:image/png;base64,AAAA' }));
-const disk = vi.hoisted(() => ({ refuses: '', linkedWords: 'as sent', pauseBeforeReadLinked: null as null | (() => Promise<void>) }));
+const disk = vi.hoisted(() => ({ refuses: '', linkedWords: 'as sent', pauseBeforeReadLinked: null as null | (() => Promise<void>), onSaveSnapshot: null as null | ((name: string) => Promise<void> | void) }));
 vi.mock('@/lib/library/linkedSource', async (original) => ({
   ...await original<object>(),
   readLinkedFile: async () => {
@@ -57,7 +58,13 @@ vi.mock('@/lib/library/linkedSource', async (original) => ({
 }));
 vi.mock('@/lib/library/projectDocuments', async (original) => {
   const own = await original<{ saveProjectDocumentSnapshotAtIdV1: (given: { document: { name: string } }, ...more: unknown[]) => unknown }>();
-  return { ...own, saveProjectDocumentSnapshotAtIdV1: (given: { document: { name: string } }, ...more: unknown[]) => (given.document.name === disk.refuses ? Promise.reject(new Error('disk')) : own.saveProjectDocumentSnapshotAtIdV1(given, ...more)) };
+  return {
+    ...own,
+    saveProjectDocumentSnapshotAtIdV1: async (given: { document: { name: string } }, ...more: unknown[]) => {
+      if (disk.onSaveSnapshot) await disk.onSaveSnapshot(given.document.name);
+      return given.document.name === disk.refuses ? Promise.reject(new Error('disk')) : own.saveProjectDocumentSnapshotAtIdV1(given, ...more);
+    },
+  };
 });
 
 /** Stand-in for Web Locks: lets a test mark photos as open in another window (a different clientId). */
@@ -88,10 +95,12 @@ beforeEach(async () => {
   vi.stubGlobal('indexedDB', new IDBFactory());
   vi.stubGlobal('IDBKeyRange', IDBKeyRange);
   if (typeof localStorage !== 'undefined') localStorage.clear();
+  leaveBehind([]);
   events.length = 0;
   disk.refuses = '';
   disk.linkedWords = 'as sent';
   disk.pauseBeforeReadLinked = null;
+  disk.onSaveSnapshot = null;
   clearProjectChanges();
   useEditorStore.setState({ hubOpen: true });
   useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
@@ -449,4 +458,165 @@ it('unloaded project: keep never reports done with nothing saved, Undo keeps its
   const out = await keep();
   expect(typeof out).toBe('string');
   expect((await stored()).find(({ id }) => id === 'a')!.source.kind).toBe('folder');
+});
+
+it('leaving mid-Keep never drops a photo refused as open, and parallel workers put each result in exactly one safe place', async () => {
+  const sent = await heads();
+  const openInOther = new Set(['a']);
+  const origLocks = navigator.locks;
+  let releaseQuery!: () => void;
+  const queryEntered = new Promise<void>(resolve => {
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        ...peerLocks(openInOther),
+        query: async () => {
+          resolve();
+          await new Promise<void>(r => { releaseQuery = r; });
+          return peerLocks(openInOther).query();
+        },
+      },
+    });
+  });
+  try {
+    const keeping = keep('b', 'c');
+    await queryEntered;
+    work.leave();
+    releaseQuery();
+    await keeping;
+    expect((await heads()).a).toBe(sent.a);
+    expect((await stored()).map(({ id }) => id)).toEqual(['a', 'b', 'c']);
+    expect(filesLeftBehind().map(f => f.from?.name ?? f.result.name).sort()).toEqual(['a.png', 'b.png', 'c.png']);
+  } finally { Object.defineProperty(navigator, 'locks', { configurable: true, value: origLocks }); }
+});
+
+it('leaving mid-Keep with parallel workers puts saved photos only in the project and unsaved ones only in files left behind', async () => {
+  const sent = await heads();
+  const openInOther = new Set(['b']);
+  const origLocks = navigator.locks;
+  const origConc = navigator.hardwareConcurrency;
+  let releaseA!: () => void;
+  let releaseB!: () => void;
+  const aSaving = new Promise<void>(resolve => {
+    disk.onSaveSnapshot = async (name) => {
+      if (name === 'a') {
+        resolve();
+        await new Promise<void>(r => { releaseA = r; });
+      }
+    };
+  });
+  const bQuerying = new Promise<void>(resolve => {
+    const base = peerLocks(openInOther);
+    const bKey = projectPhotoLockKey(ID, 'b');
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        ...base,
+        request: async <T,>(name: string, optionsOrRun: unknown, maybeRun?: (lock: { name: string }) => Promise<T>): Promise<T> => {
+          if (name.endsWith(bKey)) {
+            resolve();
+            await new Promise<void>(r => { releaseB = r; });
+          }
+          return base.request(name, optionsOrRun, maybeRun);
+        },
+      },
+    });
+  });
+  Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 8 });
+  try {
+    const keeping = keep('c');
+    await Promise.all([aSaving, bQuerying]);
+    work.leave();
+    releaseA();
+    releaseB();
+    await keeping;
+    const afterHeads = await heads();
+    expect([afterHeads.a !== sent.a, afterHeads.b === sent.b, afterHeads.c === sent.c]).toEqual([true, true, true]);
+    expect(filesLeftBehind().map(f => f.from?.name ?? f.result.name).sort()).toEqual(['b.png', 'c.png']);
+  } finally {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: origLocks });
+    Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: origConc });
+  }
+});
+
+it('unloading the project from the store mid-Keep never doubles unchanged photos or reports them as changed', async () => {
+  const sent = await heads();
+  let unloaded = false;
+  disk.onSaveSnapshot = (name) => {
+    if (!unloaded && name === 'a') {
+      unloaded = true;
+      useLibraryStore.setState({ projects: [] });
+    }
+  };
+  const origConc = navigator.hardwareConcurrency;
+  Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 1 });
+  try {
+    const out = await keep('c');
+    const afterDocs = await stored();
+    const afterHeads = await heads();
+    expect(typeof out).toBe('string');
+    expect(afterDocs.filter(d => d.title === 'b')).toHaveLength(1);
+    expect([afterDocs.length, afterHeads.a !== sent.a, afterHeads.b === sent.b]).toEqual([3, true, true]);
+  } finally { Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: origConc }); }
+});
+
+it('single-photo Undo of a changed photo removes only that photo from the stored Undo All batch', async () => {
+  const sent = await heads();
+  await keep('c');
+  const batch = askSetKeepAllSnapshot().batches.at(-1)!;
+  const fromDb = (await loadProjectStrict(ID))!;
+  const { composite, document, reads } = onePhoto('a-v2', { width: 4, height: 4, data: new Uint8ClampedArray(64).fill(123) });
+  const v2 = await saveProjectDocumentSnapshotDetailed({ document, fidelity: 'editable', composite, ...reads });
+  const edited = await saveProject({
+    ...fromDb,
+    updatedAt: fromDb.updatedAt + 1,
+    documents: fromDb.documents.map(d => (d.id === 'a' ? { ...d, source: { kind: 'snapshot', tileDocumentId: v2.tileDocumentId, fidelity: 'editable' } } : d)),
+  });
+  useLibraryStore.setState({ projects: [edited] });
+
+  await undo(new Set(['a']));
+  expect((await heads()).b).not.toBe(sent.b);
+  expect(readAskSetKeepBatch(batch.actionId)?.entries.map(e => e.refId)).toEqual(['b']);
+});
+
+it('two windows: Undo All with a stale cache keeps the stored batch intact when the project is in Recently Deleted', async () => {
+  await keep('c');
+  const batch = askSetKeepAllSnapshot().batches.at(-1)!;
+  const fromDb = (await loadProjectStrict(ID))!;
+  await saveProject({ ...fromDb, updatedAt: fromDb.updatedAt + 1, deletedAt: 999 });
+  expect(useLibraryStore.getState().projects[0]?.deletedAt).toBeUndefined();
+
+  const out = await undoStoredAskSetKeepBatch(batch);
+  expect(out).toBeNull();
+  expect(readAskSetKeepBatch(batch.actionId)?.entries.map(e => e.refId).sort()).toEqual(['a', 'b']);
+});
+
+it('Project Undo after manual removal of one or all kept photos settles the removed entries and notifies listeners', async () => {
+  const sent = await heads();
+  await keep('c');
+  const batchA = askSetKeepAllSnapshot().batches.at(-1)!;
+  await useLibraryStore.getState().removeDocumentFromProject(ID, 'b');
+  const photosStepA = projectChangesNewestFirst(ID, 1).find(s => s.field === 'photos')!;
+  await undoProjectGridChange(photosStepA);
+  expect((await heads()).a).toBe(sent.a);
+  expect(projectChangesNewestFirst(ID, 1).filter(s => s.field === 'photos')).toHaveLength(0);
+  expect(anew().lines.join(' ')).not.toContain('One Undo takes back');
+  expect(readAskSetKeepBatch(batchA.actionId)).toBeNull();
+
+  // Keep remaining photos, remove all of them in another window, then run Project Undo -> settled fires and batch clears.
+  await keep();
+  const batchB = askSetKeepAllSnapshot().batches.at(-1)!;
+  const settled: string[] = [];
+  const stop = subscribeKeptPhotoSettled((project, refId) => {
+    if (project === ID) settled.push(refId);
+  });
+  try {
+    const fromDb = (await loadProjectStrict(ID))!;
+    await saveProject({ ...fromDb, updatedAt: fromDb.updatedAt + 1, documents: [] });
+    const photosStepB = projectChangesNewestFirst(ID, 1).find(s => s.field === 'photos')!;
+    await undoProjectGridChange(photosStepB);
+    expect(projectChangesNewestFirst(ID, 1).filter(s => s.field === 'photos')).toHaveLength(0);
+    expect(settled.sort()).toEqual(['a', 'c']);
+    expect(readAskSetKeepBatch(batchB.actionId)).toBeNull();
+  } finally { stop(); }
 });

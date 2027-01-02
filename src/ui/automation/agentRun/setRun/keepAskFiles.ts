@@ -39,9 +39,12 @@ export const keepAskFiles: HomeProject['keep'] = async (projectId, made, words, 
   const why = new Map<number, 'unsaved' | 'changed' | 'open'>(), alone = made.flatMap(({ of }, at) => (of ? [] : [at])), versions: Parameters<typeof keepSet>[1][number][] = [];
   let failed: string | null = null, count = 0;
   for (const [at, one] of made.entries()) if (one.of) {
+    if (signal.aborted) return;
     const facts = await factsOf(one.of);
+    if (signal.aborted) return;
     if (facts === null) why.set(at, 'changed'); else versions.push({ tileId: String(at), ref: one.of.ref, file: facts === 'saved' ? null : facts, picture: () => { onPicture(count); return one.picture(); } });
   }
+  if (signal.aborted) return;
   await keepSet(projectId, versions, words, signal, (one) => {
     const at = Number(one.tileId);
     if ('tile' in one) { count += 1; tell(at, { is: 'version' }, { id: made[at]!.of!.ref.id, tile: one.tile }); return; }
