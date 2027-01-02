@@ -219,9 +219,9 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
       const isWriter = question.to === 'writer', asking = performance.now(), tell = (usd: number, letters = 0, tokens?: AnswerTokens): void => { answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - asking), letters, ...(tokens ? { tokens } : {}) }); };
       try { const answer = await (isWriter ? writer : looks).ask(question, stop); heard[isWriter ? 'writer' : 'looks'] += 1; tell(answer.usd, answer.text.length, answer.tokens); return answer; } catch (error) { tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
     };
-    for (const model of rungs.slice(rungs.indexOf(start))) {
-      if (skipped.has(model)) continue;
-      const isTop = model === topStep, name = `${own.steps.length + 1}-${model}`, stepFrom = performance.now(), stepPlan = planUsd(), first = answers.length, heard = { writer: 0, looks: 0 }, writer = writerOf(model), at = join(folder, name);
+    const active = rungs.slice(rungs.indexOf(start)).filter((model) => !skipped.has(model));
+    for (let index = 0; index < active.length; index += 1) {
+      const model = active[index]!, next = active[index + 1] ?? null, isTop = model === topStep, name = `${own.steps.length + 1}-${model}`, stepFrom = performance.now(), stepPlan = planUsd(), first = answers.length, heard = { writer: 0, looks: 0 }, writer = writerOf(model), at = join(folder, name);
       // A way that is known to be closed is not begun: nothing is opened for it, and what there is stands.
       if (last && (own.lost = writer.lost())) break;
       const before = toldUp(names, last && !all.some((one) => one === last) ? [...all, last] : all);
@@ -232,7 +232,10 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
       let ran: Ran | null = null, lost: string | null = null, against: LadderStep['up'] = null, broken: { readonly why: string; readonly error: unknown } | null = null;
       try {
         ran = await goInOneGo({ ...asked, folder: at, tools, ask, onStep, before, ...(isTop ? (redoFor ? { redoFor } : {}) : { mendQuestions: MEND_QUESTIONS_BELOW_TOP }) });
-        lost = answers.slice(first).some(({ to }) => to === 'eye') && !heard.looks ? eye.lost() : null;
+        const stepAnswers = answers.slice(first);
+        const writerMissed = stepAnswers.filter(({ to }) => to === 'writer').length > heard.writer;
+        const eyeMissed = stepAnswers.filter(({ to }) => to === 'eye').length > heard.looks;
+        lost = (writerMissed ? writer.lost() : null) ?? (eyeMissed ? eye.lost() : null);
         against = againstRun(ran);
       } catch (error) {
         lost = signal.aborted ? null : writer.lost();
@@ -241,12 +244,12 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
         else against = { why: ['nothing'], said: ['No answer of it could be used.'] };
       }
       const mine = answers.slice(first), sum = (to: 'writer' | 'eye'): number => cents(mine.reduce((all, one) => all + (one.to === to ? one.usd : 0), 0)), stepTokens = sumTokens(mine.map(({ tokens }) => tokens));
-      // A light doubt may be none: the next larger model may see to it, the top is not asked for it.
-      const goesUp = !isTop && !lost && !broken && against !== null && (model === 'haiku' || against.why.some((why) => !LIGHT.has(why)));
+      // A light doubt may be none: a middle step may see to it, the top is not asked for it.
+      const goesUp = next !== null && !lost && !broken && against !== null && (next !== topStep || against.why.some((why) => !LIGHT.has(why)));
       own.steps.push({
         model, folder: name, seconds: inSeconds(performance.now() - stepFrom), answers: { ...heard, none: mine.length - heard.writer - heard.looks }, cents: { writer: sum('writer'), looks: sum('eye') }, planCents: cents(planUsd() - stepPlan),
         ...(stepTokens ? { tokens: stepTokens } : {}),
-        crashes: mine.filter(({ about }) => about === 'crash').length, redos: ran?.record.redos.length ?? 0, end: ran?.end.end ?? (broken ? 'broke off' : lost ? 'lost' : 'refused'), files: ran?.end.files.map((one) => relative(folder, one)) ?? [], note: ran?.end.note ?? broken?.why ?? '', doubts: ran?.end.doubts ?? [], question: ran?.end.question ?? null, up: goesUp && !signal.aborted ? against : null,
+        crashes: mine.filter(({ about }) => about === 'crash').length, redos: ran?.record.redos.length ?? 0, end: ran?.end.end ?? (broken ? 'broke off' : lost ? 'lost' : 'refused'), files: ran?.end.files.map((one) => relative(folder, one)) ?? [], note: ran?.end.note ?? broken?.why ?? lost ?? '', doubts: ran?.end.doubts ?? [], question: ran?.end.question ?? null, up: goesUp && !signal.aborted ? against : null,
       });
       own.lost = lost;
       if (heard.writer) top = model;

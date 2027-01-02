@@ -38,7 +38,7 @@ const ASK_MS = 240_000, MODELS = { small: 'claude-haiku-5-5', large: 'claude-son
 /** With a key only models with a price are asked. */
 const modelOf = (model: ModelAsk['model']): KeyModel => { if (model === 'lead') throw new NoAnswer('This model is only asked on a Claude plan.'); return MODELS[model]; };
 /** After these nothing more is sent: every other question would end the same way. */
-const LASTING: ReadonlySet<Trouble> = new Set<Trouble>(['plan-used-up', 'not-signed-in', 'no-command', 'no-key', 'key-refused', 'no-credit']);
+const LASTING: ReadonlySet<Trouble> = new Set<Trouble>(['plan-used-up', 'not-signed-in', 'no-command', 'no-key', 'key-refused', 'no-credit', 'safety']);
 
 function kept(send: ChainPorts['ask']): { readonly ask: ChainPorts['ask']; readonly trouble: () => Trouble | null; readonly fail: (why: Trouble) => void } {
   let trouble: Trouble | null = null;

@@ -5,10 +5,9 @@
  */
 import type { AnswerTokens } from '@/lib/automation/askChain/types';
 import { isRecord } from '@/lib/guards';
-import { mostTokensIn, PICTURE_TOKENS, pictureTokens, type KeyTrouble } from '@/lib/automation/askWay/askWay';
+import type { KeyTrouble } from '@/lib/automation/askWay/askWay';
 import { GEMINI_HELIUM_MODEL } from '@/lib/automation/provider/providerDefaults';
 
-import { readGeminiJpegGeometry } from '../generalImageWorker/geminiJpegGeometry';
 import { isSendableKey, Lanes, type KeyContent, type KeyDeps, type WishPurse } from './claudeByKey';
 
 export type GoogleTrouble = KeyTrouble | 'safety';
@@ -43,7 +42,14 @@ export function googleUsdFor(model: string, { cached, out, prompt, thoughts }: G
 }
 
 const API = 'https://generativelanguage.googleapis.com', MOST_OUT = 12_000, LEAST_OUT = 1000, TRIES = 4, WAIT_MS = 2000, MOST_WAIT_MS = 30_000, MOST_BYTES = 4 * 1024 * 1024;
-const AROUND_A_QUESTION = 500, MOST_A_PICTURE = 4784, COUNT_MS = 10_000;
+/**
+ * Highest input tokens one image can cost for the default (omitted) media resolution we send
+ * (`MEDIA_RESOLUTION_UNSPECIFIED` -> high = 1,120 tokens per image on Gemini 3/4 / Helium, regardless of size;
+ * `ULTRA_HIGH` at 2,240 applies only when set per part, which we do not send).
+ * Source: https://ai.google.dev/gemini-api/docs/media-resolution
+ */
+const GOOGLE_PICTURE_TOKENS = 1120;
+const AROUND_A_QUESTION = 500, COUNT_MS = 10_000;
 const NEVER_LEFT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
 const SAFETY_REASONS = new Set(['SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'RECITATION', 'IMAGE_SAFETY', 'IMAGE_PROHIBITED_CONTENT', 'IMAGE_RECITATION', 'ESCALATION']);
 
@@ -64,11 +70,6 @@ export const googleKeyDeps = (env: Readonly<Record<string, string | undefined>>)
 
 const none = (why: GoogleTrouble, usd = 0): GoogleAnswer => ({ is: 'none', why, usd });
 const codeOf = (error: unknown): string => { const cause = (error as { cause?: { code?: unknown } } | null)?.cause; return typeof cause?.code === 'string' ? cause.code : ''; };
-
-function tokensOf(base64: string, unknown: number): number {
-  const size = readGeminiJpegGeometry(Buffer.from(base64, 'base64'));
-  return size ? pictureTokens(size) : unknown;
-}
 
 /** Read for its kind only. Its words go no further: they could hold what was sent or the key. */
 async function whyNotGoogle(response: Response): Promise<GoogleTrouble> {
@@ -96,7 +97,18 @@ async function readBoundedText(response: Response, signal: AbortSignal): Promise
   return Buffer.concat(chunks).toString('utf8');
 }
 
-function parseUsage(value: unknown, model: GoogleKeyModel): { readonly usd: number; readonly prompt: number; readonly tokens: AnswerTokens } | null {
+function textPromptTokens(details: unknown, prompt: number): number | null {
+  if (!Array.isArray(details) || details.length === 0) return null;
+  let sum = 0, text = 0;
+  for (const item of details) {
+    if (!isRecord(item) || typeof item.modality !== 'string' || typeof item.tokenCount !== 'number' || !Number.isSafeInteger(item.tokenCount) || item.tokenCount < 0) return null;
+    sum += item.tokenCount;
+    if (item.modality === 'TEXT') text += item.tokenCount;
+  }
+  return sum === prompt ? text : null;
+}
+
+function parseUsage(value: unknown, model: GoogleKeyModel): { readonly usd: number; readonly prompt: number; readonly textPrompt: number | null; readonly tokens: AnswerTokens } | null {
   if (!isRecord(value)) return null;
   const prompt = value.promptTokenCount, cached = value.cachedContentTokenCount ?? 0, out = value.candidatesTokenCount ?? 0, thoughts = value.thoughtsTokenCount ?? 0, total = value.totalTokenCount;
   if (![prompt, cached, out, thoughts].every((n) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)) return null;
@@ -106,6 +118,7 @@ function parseUsage(value: unknown, model: GoogleKeyModel): { readonly usd: numb
   return {
     usd: googleUsdFor(model, counts),
     prompt: counts.prompt,
+    textPrompt: textPromptTokens(value.promptTokensDetails, counts.prompt),
     tokens: { in: counts.prompt, out: counts.out + counts.thoughts, ...(counts.cached > 0 ? { cached: counts.cached } : {}), ...(counts.thoughts > 0 ? { thoughts: counts.thoughts } : {}) },
   };
 }
@@ -115,15 +128,16 @@ interface ParsedReply {
   readonly why: GoogleTrouble | null;
   readonly usd: number | null;
   readonly read: number | null;
+  readonly textRead: number | null;
   readonly tokens?: AnswerTokens;
 }
 
 function parseReply(raw: string, model: GoogleKeyModel, key: string, outLimit: number): ParsedReply {
   let root: unknown;
-  try { root = JSON.parse(raw) as unknown; } catch { return { text: null, why: 'failed', usd: null, read: null }; }
-  if (!isRecord(root)) return { text: null, why: 'failed', usd: null, read: null };
+  try { root = JSON.parse(raw) as unknown; } catch { return { text: null, why: 'failed', usd: null, read: null, textRead: null }; }
+  if (!isRecord(root)) return { text: null, why: 'failed', usd: null, read: null, textRead: null };
   const usage = parseUsage(root.usageMetadata, model);
-  const base = { usd: usage?.usd ?? null, read: usage?.prompt ?? null, ...(usage ? { tokens: usage.tokens } : {}) };
+  const base = { usd: usage?.usd ?? null, read: usage?.prompt ?? null, textRead: usage?.textPrompt ?? null, ...(usage ? { tokens: usage.tokens } : {}) };
   if (isRecord(root.promptFeedback) && typeof root.promptFeedback.blockReason === 'string' && root.promptFeedback.blockReason !== 'BLOCK_REASON_UNSPECIFIED') {
     return { ...base, text: null, why: 'safety' };
   }
@@ -157,10 +171,14 @@ export async function askGoogleByKey({ address, fetch: send, lanes, wait }: KeyD
   const price = GOOGLE_KEY_PRICES[model]!;
   const late = AbortSignal.timeout(timeoutMs), stop = AbortSignal.any([signal, late]), ended = (usd = 0): GoogleAnswer => none(signal.aborted ? 'cancelled' : 'timeout', usd);
   const said = system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), images = content.flatMap((one) => (one.type === 'image' ? [one.source.data] : []));
-  const words = purse.reckoned(said), pictures = mostTokensIn('', images.map((data) => tokensOf(data, PICTURE_TOKENS)));
-  const utmost = Buffer.byteLength(said) + AROUND_A_QUESTION + images.reduce((sum, data) => sum + tokensOf(data, MOST_A_PICTURE), 0);
+  const words = purse.reckoned(said), pictures = images.length * GOOGLE_PICTURE_TOKENS;
+  const utmost = Buffer.byteLength(said) + AROUND_A_QUESTION + pictures;
   const costs = (prompt: number, out: number): number => googleUsdFor(model, { prompt, cached: 0, out, thoughts: 0 });
-  const room = (prompt: number): number => Math.min(MOST_OUT, Math.floor((purse.leftUsd - costs(prompt, 0)) * 1e6 / price.out));
+  const room = (prompt: number): number => {
+    let out = Math.min(MOST_OUT, Math.floor((purse.leftUsd - costs(prompt, 0)) * 1e6 / price.out));
+    while (out > 0 && costs(prompt, out) > purse.leftUsd) out -= 1;
+    return out;
+  };
   const headers = { 'x-goog-api-key': key, 'content-type': 'application/json' };
   const parts = content.map((one) => (one.type === 'text' ? { text: one.text } : { inlineData: { mimeType: one.source.media_type, data: one.source.data } }));
   const baseBody = {
@@ -188,13 +206,14 @@ export async function askGoogleByKey({ address, fetch: send, lanes, wait }: KeyD
   const setAside = async (): Promise<{ readonly most: number; readonly out: number; readonly settle: (real: number) => void } | GoogleTrouble> => {
     const held = (prompt: number, out: number) => { const most = costs(prompt, out); return { most, out, settle: purse.hold(most) }; };
     for (;;) {
-      const usual = purse.most(words) + pictures;
-      const exact = counted === undefined ? null : counted === null ? (purse.isToTheByte ? Math.max(usual, utmost) : utmost) : Math.min(utmost, Math.max(usual, purse.mostOf(counted)));
+      const usual = purse.most(words) + pictures, upper = Math.max(usual, utmost);
+      // Google's own count goes before our guess and is never clamped down.
+      const exact = counted === undefined ? null : counted === null ? upper : purse.mostOf(counted);
       const prompt = exact ?? usual, out = room(prompt);
       if (out < MOST_OUT && purse.isHeld) { await purse.changed(stop); continue; }
-      if (out < LEAST_OUT) return 'limit';
-      if (exact !== null) return held(prompt, out);
-      if (costs(utmost, out) <= purse.leftUsd) return held(utmost, out);
+      if (exact !== null) return out < LEAST_OUT ? 'limit' : held(prompt, out);
+      if (out >= LEAST_OUT && costs(upper, out) <= purse.leftUsd) return held(upper, out);
+      if (room(0) < LEAST_OUT) return 'limit';
       const heardOf = await count();
       stop.throwIfAborted();
       if (typeof heardOf === 'string') return heardOf;
@@ -228,7 +247,11 @@ export async function askGoogleByKey({ address, fetch: send, lanes, wait }: KeyD
         if (raw === null) return stop.aborted ? ended(real) : none('failed', real);
         const reply = parseReply(raw, model, key, out);
         if (reply.usd !== null) real = reply.usd;
-        if (reply.read !== null) { purse.heard(words, reply.read - pictures); if (counted) purse.billed(counted, reply.read); }
+        if (reply.read !== null) {
+          const wordsRead = images.length === 0 ? reply.read : reply.textRead;
+          if (wordsRead !== null) purse.heard(words, wordsRead);
+          if (counted) purse.billed(counted, reply.read);
+        }
         if (reply.text === null) return stop.aborted ? ended(real) : none(reply.why ?? 'failed', real);
         lanes.answered();
         return { is: 'answer', text: reply.text, usd: real, ...(reply.usd === null ? { isGuess: true } : {}), ...(reply.tokens ? { tokens: reply.tokens } : {}) };

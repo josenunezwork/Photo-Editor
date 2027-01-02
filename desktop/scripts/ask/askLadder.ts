@@ -14,7 +14,7 @@ import { SIGN_IN_COPY, unlessPlan, type SignIn } from '@/lib/automation/askWay/s
 import { WishPurse } from '../../../scripts/claudeKey/claudeByKey';
 import { climbLadder, type LadderAsk, type LadderRan, type Looker, type Rung, type RungAsker } from '../pydesk/ladder';
 import type { AskModel } from '../pydesk/resultEye';
-import { NO_MONEY, type Asker, type Trouble } from './askAskers';
+import { GOOGLE_TROUBLE_COPY, NO_MONEY, type Asker, type Trouble } from './askAskers';
 import type { Hands } from './askHands';
 import { GOOGLE_KEY_PLACES, KEY_PLACE } from './askKey';
 
@@ -90,7 +90,12 @@ export function ladderOf(
         let own: Trouble | null = null;
         return {
           ask: async (...question) => { try { const answer = await ask(...question); own = null; return answer; } catch (error) { if (error instanceof NoAnswer && 'why' in error) own = error.why as Trouble; throw error; } },
-          lost: () => { const trouble = asker.trouble() ?? own, why = trouble && gone[trouble]; return why ? `${NAMES[model]} could not be asked: ${why}. No other model takes its place.` : null; },
+          lost: () => {
+            const trouble = asker.trouble() ?? own;
+            if (trouble === 'safety') return GOOGLE_TROUBLE_COPY.safety;
+            const why = trouble && gone[trouble];
+            return why ? `${NAMES[model]} could not be asked: ${why}. No other model takes its place.` : null;
+          },
         };
       };
       const begins = start ?? hardOrEasy(wish, photos, key && first === null ? key.ask : null, signal);

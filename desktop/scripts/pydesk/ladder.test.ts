@@ -73,6 +73,11 @@ describe.runIf(canTestDesk()).concurrent('a wish on the ladder', { timeout: 90_0
   it('skips Helium cleanly when left out, going straight from Haiku to Opus', async () => {
     const skipped = await climb({ looker: 'haiku', skip: ['helium'], looks: (of) => (of === 'haiku' ? seen({}) : FINE) });
     expect([skipped.ups, skipped.ladder.from, skipped.ladder.lost, skipped.end.end]).toEqual([[['haiku', 'in doubt', ['look']], ['opus', 'done', null]], 'opus', null, 'done']);
+    // Without Helium, Opus is the next step and is not asked for light doubts.
+    for (const [look, why] of [[LIGHTLY, 'A thin rim.'], [seen({ unasked: true }), 'The red is pale.']] as const) {
+      const light = await climb({ looker: 'haiku', skip: ['helium'], looks: () => look });
+      expect([light.ups, light.ladder.from, light.end.end, light.end.doubts]).toEqual([[['haiku', 'in doubt', null]], 'haiku', 'in doubt', [why]]);
+    }
   });
 
   it('tells which given photo could not be read', async () => {

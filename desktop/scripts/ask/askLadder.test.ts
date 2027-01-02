@@ -149,6 +149,79 @@ it.runIf(canTestDesk())('turns a refused Google key into a plain reason on Heliu
   } finally { rmSync(here, { recursive: true, force: true }); }
 });
 
+it.runIf(canTestDesk())('stops on a Google safety block as writer or looker without asking Opus, says so in one plain sentence, and keeps Haiku refusal behaviour', { timeout: 90_000 }, async () => {
+  writeFileSync(join(desk, 'answer.json'), `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: block(120), total_cost_usd: 0.04 })}\n`);
+  writeFileSync(join(desk, 'claude'), `#!/bin/sh\ncat > /dev/null\necho "$@" >> "${desk}/asked.txt"\ncat "${desk}/answer.json"\n`);
+  chmodSync(join(desk, 'claude'), 0o755);
+
+  // 1. Helium writer blocked for safety -> stops, does not ask Opus, records one plain sentence.
+  const writerSafetyDeps: KeyDeps = {
+    address: 'http://127.0.0.1:9', lanes: new Lanes(), wait: () => Promise.resolve(),
+    fetch: () => Promise.resolve(Response.json({ promptFeedback: { blockReason: 'SAFETY' }, usageMetadata: { promptTokenCount: 500, totalTokenCount: 500 } })),
+  };
+  {
+    const { hands, here, rows, said } = standIn({
+      photos: 1, hasGoogleKey: () => true,
+      askerFor: (_way, _most, at, paidBy, effort) => planAsker(at, paidBy, effort),
+      googleAsker: (most, at, purse) => googleKeyAsker(GOOGLE_KEY, most, writerSafetyDeps, at, purse),
+    });
+    try {
+      expect(await askPython({ ...asPython('--start', 'helium'), relay: null, mostUsd: 0.05 }, hands)).toEqual({ good: 0, check: 0, left: 1 });
+      const { ladder } = rows.at(-1) as { ladder: string }, rec = JSON.parse(readFileSync(ladder, 'utf8')) as { lost: string | null; from: string | null; steps: { model: string; end: string; up: unknown }[] };
+      expect(existsSync(join(desk, 'asked.txt'))).toBe(false);
+      expect([rec.lost, rec.from, rec.steps.map(({ end, model, up }) => [model, end, up])]).toEqual(['Google stopped the answer for safety.', null, [['helium', 'lost', null]]]);
+      expect(said).toContain('Google stopped the answer for safety.');
+    } finally { rmSync(here, { recursive: true, force: true }); }
+  }
+
+  // 2. Helium looker blocked for safety (even when 1 of 2 parallel looks answers with a doubt) -> stops at Haiku, does not ask Helium writer or Opus.
+  for (const mode of ['both', 'one'] as const) {
+    const askedClaude: string[] = [], sent: number[] = [];
+    let googleCalls = 0;
+    const haikuDeps: KeyDeps = { address: 'http://127.0.0.1:9', fetch: costly(askedClaude, sent, 1000), lanes: new Lanes(), wait: () => Promise.resolve() };
+    const lookerSafetyDeps: KeyDeps = {
+      address: 'http://127.0.0.1:9', lanes: new Lanes(), wait: () => Promise.resolve(),
+      fetch: () => {
+        googleCalls += 1;
+        if (mode === 'one' && googleCalls === 1) return Promise.resolve(Response.json({ candidates: [{ content: { role: 'model', parts: [{ text: DOUBT }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 500, candidatesTokenCount: 50, totalTokenCount: 550 } }));
+        return Promise.resolve(Response.json({ candidates: [{ content: { role: 'model', parts: [{ text: 'blocked' }] }, finishReason: 'SAFETY' }], usageMetadata: { promptTokenCount: 500, candidatesTokenCount: 10, totalTokenCount: 510 } }));
+      },
+    };
+    const { hands, here, rows, said } = standIn({
+      photos: 1, hasGoogleKey: () => true,
+      askerFor: (_way, _most, at, paidBy, effort) => planAsker(at, paidBy, effort),
+      relayAsker: (_to, most, at, effort, purse) => keyAsker(RELAY_KEY, most, haikuDeps, at, effort, purse),
+      googleAsker: (most, at, purse) => googleKeyAsker(GOOGLE_KEY, most, lookerSafetyDeps, at, purse),
+    });
+    try {
+      await askPython({ ...asPython('--start', 'haiku'), mostUsd: 0.05 }, hands);
+      const { ladder } = rows.at(-1) as { ladder: string }, rec = JSON.parse(readFileSync(ladder, 'utf8')) as { lost: string | null; from: string | null; steps: { model: string; up: unknown }[] };
+      expect(existsSync(join(desk, 'asked.txt'))).toBe(false);
+      expect([rec.lost, rec.from, rec.steps.map(({ model, up }) => [model, up])]).toEqual(['Google stopped the answer for safety.', 'haiku', [['haiku', null]]]);
+      expect(said.some((line) => line.includes('Google stopped the answer for safety.'))).toBe(true);
+    } finally { rmSync(here, { recursive: true, force: true }); }
+  }
+
+  // 3. Haiku API refusal (401 key-refused) still stops without asking Helium or Opus.
+  {
+    let googleCalls = 0;
+    const refusedHaikuDeps: KeyDeps = { address: 'http://127.0.0.1:9', fetch: () => Promise.resolve(new Response('', { status: 401 })), lanes: new Lanes(), wait: () => Promise.resolve() };
+    const noGoogleDeps: KeyDeps = { address: 'http://127.0.0.1:9', lanes: new Lanes(), wait: () => Promise.resolve(), fetch: () => { googleCalls += 1; return Promise.resolve(new Response('{}')); } };
+    const { hands, here, rows } = standIn({
+      photos: 1, hasGoogleKey: () => true,
+      askerFor: (_way, _most, at, paidBy, effort) => planAsker(at, paidBy, effort),
+      relayAsker: (_to, most, at, effort, purse) => keyAsker(RELAY_KEY, most, refusedHaikuDeps, at, effort, purse),
+      googleAsker: (most, at, purse) => googleKeyAsker(GOOGLE_KEY, most, noGoogleDeps, at, purse),
+    });
+    try {
+      expect(await askPython({ ...asPython('--start', 'haiku'), mostUsd: 0.05 }, hands)).toEqual({ good: 0, check: 0, left: 1 });
+      const { ladder } = rows.at(-1) as { ladder: string }, rec = JSON.parse(readFileSync(ladder, 'utf8')) as { lost: string | null; steps: { model: string; end: string }[] };
+      expect([existsSync(join(desk, 'asked.txt')), googleCalls, rec.steps.map(({ end, model }) => [model, end])]).toEqual([false, 0, [['haiku', 'lost']]]);
+      expect(rec.lost).toMatch(/Haiku could not be asked: the API key was not accepted\. No other model takes its place\./u);
+    } finally { rmSync(here, { recursive: true, force: true }); }
+  }
+});
+
 it.runIf(canTestDesk())('asks nobody where the sign-in is not known to be a Claude plan, wherever it begins, and says why', async () => {
   // Whoever started it would leave a line.
   writeFileSync(join(desk, 'claude'), `#!/bin/sh\necho "$@" >> "${desk}/asked.txt"\n`);

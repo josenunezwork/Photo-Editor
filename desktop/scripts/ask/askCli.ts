@@ -8,7 +8,7 @@
  *   npm run ask:way [-- plan|key]
  *
  * It ends with 0 when all is good, with 2 when some photos are to look at or were left, with 1 when it could not run. The way to Claude is the one
- * the app has saved; `--with` counts for one run. A key comes from ANTHROPIC_API_KEY alone.
+ * the app has saved; `--with` counts for one run. Keys come from ANTHROPIC_API_KEY (and GEMINI_API_KEY or GOOGLE_API_KEY on `--ladder`), never from the command.
  */
 import { rmSync } from 'node:fs';
 
