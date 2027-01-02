@@ -318,9 +318,33 @@ export function completePartsTool(road?: PictureRoad, state: CompletePartsGateSt
           }
         };
 
+        let partialWhy: string | null = null;
         try {
           for (let i = 0; i < callEntries.length; i += 1) {
             const { ask: one, boundUsd } = callEntries[i]!;
+            if (i > 0 && !plan.isPlan) {
+              // Release entry i's pre-hold synchronously so true remaining room reflects any prior picture overage or writer spend.
+              releaseLocal(boundUsd);
+              settleEntry(i, 0);
+              const roomByCap = cap.usd - state.spentUsd - state.heldUsd;
+              const roomByPurse = road.purse ? road.purse.leftUsd : Infinity;
+              const roomByDynamic = road.remainingUsd ? Math.max(0, road.remainingUsd()) : Infinity;
+              const room = Math.min(roomByCap, roomByPurse, roomByDynamic);
+              if (boundUsd > room + EPS) {
+                state.pictures = Math.max(0, state.pictures - 1);
+                for (let j = i + 1; j < callEntries.length; j += 1) {
+                  releaseLocal(callEntries[j]!.boundUsd);
+                  settleEntry(j, 0);
+                  state.pictures = Math.max(0, state.pictures - 1);
+                }
+                const shownCap = Math.min(cap.usd, road.purse ? road.purse.mostUsd : cap.usd);
+                partialWhy = `The remaining picture would exceed the spending cap (${moneyText(shownCap)}), so it was not sent.`;
+                break;
+              }
+              if (road.purse && boundUsd > 0) purseSettles[i] = road.purse.hold(boundUsd);
+              remainingHeld = roundMicros(remainingHeld + boundUsd);
+              state.heldUsd = roundMicros(state.heldUsd + boundUsd);
+            }
             let made: Painted;
             try {
               made = await road.paint(one, signal);
@@ -343,19 +367,31 @@ export function completePartsTool(road?: PictureRoad, state: CompletePartsGateSt
               road.onSpent?.(state.spentUsd, state.pictures);
               if (signal.aborted) throw error;
               const why = error instanceof Error ? error.message : 'The image model gave no picture.';
+              if (returned.length > 0) {
+                partialWhy = why;
+                break;
+              }
               return refused(true, true, why);
             }
             releaseLocal(boundUsd);
             settleEntry(i, made.usd);
             state.spentUsd = roundMicros(state.spentUsd + made.usd);
             batchUsd = roundMicros(batchUsd + made.usd);
+            road.onSpent?.(state.spentUsd, state.pictures);
             returned.push({ width: made.patch.width, height: made.patch.height });
             blocks.push(new Uint8Array(made.patch.data.buffer, made.patch.data.byteOffset, made.patch.data.byteLength));
           }
           road.onSpent?.(state.spentUsd, state.pictures);
           // Successful completion is cached in deskStore so kernel replay (`bringBack`) and `handedBy` never re-prompt or lose completions.
           return {
-            value: { available: true, agreed: true, by: road.by ?? 'gemini', usd: batchUsd, pictures: returned },
+            value: {
+              available: true,
+              agreed: true,
+              by: road.by ?? 'gemini',
+              usd: batchUsd,
+              pictures: returned,
+              ...(partialWhy ? { partialWhy } : {}),
+            },
             blocks,
           };
         } finally {

@@ -425,6 +425,106 @@ describe('completePartsTool consent, price/hold, shared purse, cap, state, perso
     }
   });
 
+  it('stops before picture 2 in a 2-picture batch after a picture-1 overage (mock and real chainService) and keeps paid picture 1 on partial stop or error', async () => {
+    const twoPicArgs = callArgs({ pieces: ['box'], hasGround: true, groundWords: 'Fill the hidden ground.' });
+    const twoSpecs = [{ width: 64, height: 64 }, { width: 80, height: 60 }];
+
+    // 1. Mock paint overage ($0.90 on $1.14 cap): picture 2 MUST NOT be dispatched, and paid picture 1 is returned!
+    const purse1 = new WishPurse(1.14);
+    const state1 = newCompletePartsGateState();
+    const paint1 = vi.fn<NonNullable<PictureRoad['paint']>>(() => Promise.resolve(painted(64, 64, 0.9)));
+    const tool1 = completePartsTool({
+      paint: paint1,
+      purse: purse1,
+      state: state1,
+      agreed: { pictures: 2, usd: 1.14 },
+      remainingUsd: () => Math.max(0, purse1.leftUsd),
+      agree: () => Promise.resolve(true),
+    });
+    const r1 = await tool1(twoPicArgs, twoSpecs)!.make([picture(64, 64), picture(80, 60)], on);
+    expect(paint1).toHaveBeenCalledTimes(1);
+    expect(state1.pictures).toBe(1);
+    expect(state1.heldUsd).toBe(0);
+    expect(state1.spentUsd).toBeCloseTo(0.9, 6);
+    expect(purse1.spentUsd).toBeCloseTo(0.9, 6);
+    expect(purse1.leftUsd).toBeCloseTo(0.24, 6);
+    expect(r1.value).toMatchObject({ available: true, agreed: true, usd: 0.9 });
+    expect((r1.value as { pictures: unknown[] }).pictures).toHaveLength(1);
+    expect(r1.blocks).toHaveLength(1);
+    expect(String((r1.value as { partialWhy?: string }).partialWhy)).toContain('spending cap');
+
+    // 2. Real cliPictureRoad + openChainPicturePainter + chainService + WishPurse ($1.20 cap, 30,000 output tokens -> $0.9015 actual cost on picture 1):
+    //    picture 2 MUST NOT be dispatched to Google, total spend stays <= $1.20, and picture 1 is returned!
+    const folder = await mkdtemp(join(tmpdir(), 'partsfill-overage-'));
+    try {
+      const small = picture(64, 64, 120);
+      const replyPng = Buffer.from(encodeRgba8PngFastBytes({ width: 64, height: 64, data: new Uint8Array(small.data) })).toString('base64');
+      const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(new Response(JSON.stringify({
+        model: 'gemini-nano-banana-3',
+        outputs: [{ type: 'image', mime_type: 'image/png', data: replyPng }],
+        usage: {
+          total_input_tokens: 1000,
+          total_output_tokens: 30_000,
+          total_thought_tokens: 0,
+          output_tokens_by_modality: [{ modality: 'image', tokens: 30_000 }],
+        },
+      }), { status: 200, headers: { 'content-type': 'application/json' } })));
+      vi.stubGlobal('fetch', fetchMock);
+
+      const purse2 = new WishPurse(1.2);
+      const state2 = newCompletePartsGateState();
+      const road2 = await cliPictureRoad({
+        googleKey: FAKE_GOOGLE_KEY,
+        folder,
+        capUsd: 1.2,
+        maxPictures: 2,
+        purse: purse2,
+        state: state2,
+        remainingUsd: () => Math.max(0, purse2.leftUsd),
+        agree: () => Promise.resolve(true),
+      });
+      try {
+        const tool2 = completePartsTool(road2);
+        const r2 = await tool2(twoPicArgs, twoSpecs)!.make([picture(64, 64), picture(80, 60)], on);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(state2.pictures).toBe(1);
+        expect(state2.heldUsd).toBe(0);
+        expect(state2.spentUsd).toBeLessThanOrEqual(1.2);
+        expect(purse2.spentUsd).toBeLessThanOrEqual(1.2);
+        expect(purse2.leftUsd).toBeGreaterThanOrEqual(0);
+        expect(r2.value).toMatchObject({ available: true, agreed: true });
+        expect((r2.value as { pictures: unknown[] }).pictures).toHaveLength(1);
+        expect(r2.blocks).toHaveLength(1);
+        expect(String((r2.value as { partialWhy?: string }).partialWhy)).toContain('spending cap');
+      } finally {
+        await road2.close?.();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      await rm(folder, { recursive: true, force: true });
+    }
+
+    // 3. Picture 2 error after picture 1 already succeeded and was paid: keeps picture 1 instead of discarding it!
+    const state3 = newCompletePartsGateState();
+    const paint3 = vi.fn<NonNullable<PictureRoad['paint']>>()
+      .mockResolvedValueOnce(painted(64, 64, 0.06))
+      .mockRejectedValueOnce(new NotSent('Ground call rejected before send.'));
+    const tool3 = completePartsTool({
+      paint: paint3,
+      state: state3,
+      agreed: { pictures: 2, usd: 1.5 },
+      agree: () => Promise.resolve(true),
+    });
+    const r3 = await tool3(twoPicArgs, twoSpecs)!.make([picture(64, 64), picture(80, 60)], on);
+    expect(paint3).toHaveBeenCalledTimes(2);
+    expect(state3.pictures).toBe(1);
+    expect(state3.spentUsd).toBe(0.06);
+    expect(r3.value).toMatchObject({ available: true, agreed: true, usd: 0.06 });
+    expect((r3.value as { pictures: unknown[] }).pictures).toHaveLength(1);
+    expect(r3.blocks).toHaveLength(1);
+    expect(String((r3.value as { partialWhy?: string }).partialWhy)).toContain('Ground call rejected');
+  });
+
   it('refuses pieces naming a person (including underscore/digit names) on the TS gate before consent or send', async () => {
     const agree = vi.fn(() => Promise.resolve(true));
     const paint = vi.fn<NonNullable<PictureRoad['paint']>>(() => Promise.resolve(painted()));

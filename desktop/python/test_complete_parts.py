@@ -465,7 +465,66 @@ class CompletePartsTest(unittest.TestCase):
         self.assertTrue((out[50:130, 98:100, 3] == 255).all())
         self.assertLess(float(out[50:130, 98:100, 0].mean()), 80.0)
 
-    def test_rebuild_parts_preserves_reconstruction_warning_when_no_hidden_pieces(self):
+    def test_no_ai_pixels_painted_outside_occluded_zone_and_stacked_doc_matches_photo(self):
+        # 1. Synthetic 6px AI protrusion into unoccluded visible background next to the occluded seam -> 0 unoccluded pixels painted!
+        ch, cw = 180, 220
+        body_rgb = np.array([48, 82, 165], np.uint8)
+        orig_rgba = np.zeros((ch, cw, 4), np.uint8)
+        orig_rgba[40:140, 100:170, :3] = body_rgb
+        orig_rgba[40:140, 100:170, 3] = 255
+        occ_crop = np.zeros((ch, cw), bool)
+        occ_crop[40:140, 30:100] = True
+        mark_crop = occ_crop.copy()
+
+        # AI draws the completed left half AND protrudes 6px above y=40 (y=34..40, x=100..150) into unoccluded background!
+        gen_rgb = np.full((ch, cw, 3), cp.BG_RGB, np.uint8)
+        gen_rgb[40:140, 30:170] = body_rgb
+        gen_rgb[34:40, 80:150] = body_rgb
+
+        sheet = np.full((420, 420, 3), cp.BG_RGB, np.uint8)
+        sheet[100:100 + ch, 100:100 + cw] = gen_rgb
+        placement = {
+            'part_idx': 0,
+            'name': 'blue box',
+            'crop_box': (0, 0, cw, ch),
+            'cell_box': (80, 80, 340, 340),
+            'placed_box': (100, 100, 100 + cw, 100 + ch),
+            'sheet_scale': 1.0,
+            'crop_rgba': orig_rgba,
+            'crop_occ': occ_crop,
+            'clean_mark': mark_crop,
+        }
+        res = cp.complete_piece_from_sheet(placement, sheet, sheet_size=(420, 420))
+        self.assertTrue(res['accepted'], res['reasons'])
+        out = res['out_rgba']
+        outside_occ = (~occ_crop) & (orig_rgba[..., 3] == 0)
+        self.assertEqual(int((out[outside_occ, 3] > 0).sum()), 0)
+        self.assertTrue(np.array_equal(out[~occ_crop], orig_rgba[~occ_crop]))
+
+        # 2. Full stacked cg.parts -> cg.complete_parts composite still passes measure_reconstruction even if AI spills outside occ!
+        img, _, _, back_box, front_bar = self._scene_with_occluded_box()
+
+        def spilling_handler(args, given):
+            reply = _replace_marker_with(given[0], np.array([45, 80, 175], np.uint8))
+            # Paint a 16px protrusion of blue strictly above the mint-marker seam (unoccluded visible background), leaving the visible box scale intact.
+            small = cv2.resize(given[0][..., :3], (reply.shape[1], reply.shape[0]), interpolation=cv2.INTER_AREA)
+            is_mark = np.abs(small.astype(np.int16) - cp.MARK_RGB_MINT.astype(np.int16)).max(axis=-1) < 28
+            ys, xs = np.nonzero(is_mark)
+            if ys.size:
+                y_top = max(0, int(ys.min()) - 16)
+                reply[y_top:int(ys.min()), int(xs.min()):int(xs.max()) + 1, :3] = [45, 80, 175]
+            return {'ok': True, 'value': {'available': True, 'agreed': True, 'pictures': [{'width': reply.shape[1], 'height': reply.shape[0]}]}}, [np.ascontiguousarray(reply).tobytes()]
+
+        desk = FakeCompleteDesk({'red bar': [front_bar], 'blue box': [back_box]}, complete_handler=spilling_handler)
+        with mock.patch.object(link, 'desk', desk):
+            before, _ = _quiet(lambda: cg.parts(img, ['red bar', 'blue box', 'the rest']))
+            done, _ = _quiet(lambda: cg.complete_parts(before))
+        self.assertTrue(done[1].ai_filled, done[1].why)
+        recon_ok, recon_reasons, _ = importlib.import_module('cg.part_fill').measure_reconstruction(img, done)
+        self.assertTrue(recon_ok, recon_reasons)
+
+    def test_rebuild_parts_preserves_reconstruction_warning_even_when_hidden_part_is_completed(self):
+        # 1. No hidden pieces case: prior reconstruction warning stays False and keeps its reason.
         img = np.full((H, W, 4), (120, 130, 140, 255), np.uint8)
         part = cp.Part('box', img.copy(), np.ones((H, W), np.float32), None, True, '', np.zeros((H, W), np.float32), _is_rest=False)
         parts_obj = cp.Parts([part], (H, W), False, 'reconstruction differs on 4% of pixels.', [], photo=img)
@@ -476,16 +535,106 @@ class CompletePartsTest(unittest.TestCase):
         self.assertFalse(out.ok)
         self.assertIn('reconstruction differs', out.why)
 
+        # 2. Hidden part IS completed (ok flips False -> True) while Parts also had a reconstruction warning (both manual Parts and _recon_ok=False)!
+        scene_img, _, _, back_box, front_bar = self._scene_with_occluded_box()
+
+        def handler(_args, given):
+            reply = _replace_marker_with(given[0], np.array([45, 80, 175], np.uint8))
+            return {'ok': True, 'value': {'available': True, 'agreed': True, 'pictures': [{'width': reply.shape[1], 'height': reply.shape[0]}]}}, [np.ascontiguousarray(reply).tobytes()]
+
+        desk2 = FakeCompleteDesk({'red bar': [front_bar], 'blue box': [back_box]}, complete_handler=handler)
+        with mock.patch.object(link, 'desk', desk2):
+            base, _ = _quiet(lambda: cg.parts(scene_img, ['red bar', 'blue box', 'the rest']))
+            # Case A: manually constructed Parts without _recon_ok (Attack B pattern).
+            recon_msg = 'With all parts on, hard pixels differ from the photo by up to 40 of 255.'
+            manual_parts = cp.Parts(
+                [base[0], base[1], base[2]],
+                scene_img.shape[:2],
+                False,
+                f'{recon_msg} {base[1].name}: {base[1].why} {base[2].name}: {base[2].why}',
+                [],
+                photo=scene_img,
+            )
+            manual_parts[2].ok = True
+            manual_parts[2].why = ''
+            manual_parts.why = f'{recon_msg} {base[1].name}: {base[1].why}'
+            done_manual, _ = _quiet(lambda: cg.complete_parts(manual_parts))
+            self.assertTrue(done_manual[1].ai_filled)
+            self.assertTrue(done_manual[1].ok)
+            self.assertFalse(done_manual.ok)
+            self.assertIn(recon_msg, done_manual.why)
+
+            # Case B: Parts carrying explicit _recon_ok=False from cg.parts.
+            flagged_parts = cp.Parts(
+                [base[0], base[1]],
+                scene_img.shape[:2],
+                False,
+                f'{recon_msg} {base[1].name}: {base[1].why}',
+                [],
+                photo=scene_img,
+                _recon_ok=False,
+                _recon_reasons=[recon_msg],
+            )
+            done_flagged, _ = _quiet(lambda: cg.complete_parts(flagged_parts))
+            self.assertTrue(done_flagged[1].ai_filled)
+            self.assertTrue(done_flagged[1].ok)
+            self.assertFalse(done_flagged.ok)
+            self.assertIn(recon_msg, done_flagged.why)
+
+            # Case C: Clean reconstruction (_recon_ok=True) with only the hidden part -> ok cleanly becomes True after completion.
+            clean_parts = cp.Parts(
+                [base[0], base[1]],
+                scene_img.shape[:2],
+                False,
+                f'{base[1].name}: {base[1].why}',
+                [],
+                photo=scene_img,
+                _recon_ok=True,
+            )
+            done_clean, _ = _quiet(lambda: cg.complete_parts(clean_parts))
+            self.assertTrue(done_clean[1].ai_filled)
+            self.assertTrue(done_clean.ok, done_clean.why)
+            self.assertEqual(done_clean.why, '')
+
+    def test_partial_why_keeps_completed_sheet_pieces_and_reports_uncompleted_ground(self):
+        img, _, _, back_box, front_bar = self._scene_with_occluded_box()
+
+        def partial_handler(_args, given):
+            reply = _replace_marker_with(given[0], np.array([45, 80, 175], np.uint8))
+            return {
+                'ok': True,
+                'value': {
+                    'available': True,
+                    'agreed': True,
+                    'by': 'gemini',
+                    'usd': 0.9,
+                    'pictures': [{'width': reply.shape[1], 'height': reply.shape[0]}],
+                    'partialWhy': 'The remaining picture would exceed the spending cap ($1.20), so it was not sent.',
+                },
+            }, [np.ascontiguousarray(reply).tobytes()]
+
+        desk = FakeCompleteDesk({'red bar': [front_bar], 'blue box': [back_box]}, complete_handler=partial_handler)
+        with mock.patch.object(link, 'desk', desk):
+            res, _ = _quiet(lambda: cg.parts(img, ['red bar', 'blue box', 'the rest']))
+            done, _ = _quiet(lambda: cg.complete_parts(res, ground=True))
+        self.assertTrue(done[1].ai_filled)
+        self.assertFalse(done[2].ai_filled)
+        self.assertIn('spending cap ($1.20)', done[2].why)
+        self.assertIn('spending cap ($1.20)', done.why)
+
     def test_long_piece_name_is_truncated_cleanly_for_tool_call(self):
         img, _, _, back_box, front_bar = self._scene_with_occluded_box()
-        long_name = ('blue suitcase ' * 25).strip()  # > 200 chars
+        long_name = ('blue suitcase ' * 250).strip()  # > 3,000 chars
         desk = FakeCompleteDesk({'red bar': [front_bar], 'blue box': [back_box]})
         with mock.patch.object(link, 'desk', desk):
             res, _ = _quiet(lambda: cg.parts(img, ['red bar', 'blue box', 'the rest']))
             res[1].name = long_name
-            _quiet(lambda: cg.complete_parts(res))
+            _quiet(lambda: cg.complete_parts(res, ground=True))
         self.assertEqual(len(desk.complete_calls), 1)
-        self.assertLessEqual(len(desk.complete_calls[0][0]['pieces'][0]), 200)
+        args = desk.complete_calls[0][0]
+        self.assertLessEqual(len(args['pieces'][0]), 200)
+        self.assertLessEqual(len(args['sheetWords']), 8000)
+        self.assertLessEqual(len(args['groundWords']), 8000)
 
 
 if __name__ == '__main__':

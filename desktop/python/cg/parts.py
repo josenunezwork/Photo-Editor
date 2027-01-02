@@ -116,13 +116,16 @@ class _SheetItem:
 class Parts(list):
     """Parts of a photo from front to back, with .ok, .why, .left, .doc, .sheet and .save()."""
 
-    def __init__(self, items, size, ok, why, left, photo=None):
+    def __init__(self, items, size, ok, why, left, photo=None, _recon_ok=None, _recon_reasons=(), _recon_notes=()):
         super().__init__(items)
         self._size = size
         self.ok = ok
         self.why = why
         self.left = left
         self._photo = photo
+        self._recon_ok = _recon_ok
+        self._recon_reasons = list(_recon_reasons)
+        self._recon_notes = list(_recon_notes)
         self._sheet_cache = None
 
     @property
@@ -317,6 +320,7 @@ def parts(img, names, each=False, fill='small'):
 
     # 4. Measure reconstruction with all parts on and assemble overall .ok / .why.
     recon_ok, reasons, recon_notes = measure_reconstruction(img, built, flat_cleaned)
+    recon_reasons = list(reasons)
     if left:
         reasons.append('Not found: ' + '; '.join(f'{one.name} ({one.why})' for one in left) + '.')
     for one in built:
@@ -326,4 +330,4 @@ def parts(img, names, each=False, fill='small'):
     overall_why = ' '.join(reasons + recon_notes).strip()
     if overall_why:
         print(f'cg.parts: {overall_why}')
-    return Parts(built, size, overall_ok, overall_why, left, photo=img)
+    return Parts(built, size, overall_ok, overall_why, left, photo=img, _recon_ok=recon_ok, _recon_reasons=recon_reasons, _recon_notes=recon_notes)

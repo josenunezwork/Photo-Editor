@@ -250,7 +250,7 @@ def build_completion_sheet(candidates, mark_rgb=None, mark_name=None):
 
         placements.append({
             'part_idx': part_idx,
-            'name': part.name,
+            'name': part.name[:200],
             'crop_box': crop['crop_box'],
             'cell_box': (cell_x0, cell_y0, cell_x0 + cell, cell_y0 + cell),
             'placed_box': (ox, oy, ox + tw, oy + th),
@@ -277,7 +277,7 @@ def build_completion_sheet(candidates, mark_rgb=None, mark_name=None):
 
 
 def _ground_prompt(front_names):
-    listed = ', '.join(front_names[:8]) if front_names else 'the foreground objects'
+    listed = ', '.join(name[:200] for name in front_names[:8]) if front_names else 'the foreground objects'
     return (
         f'Remove {listed} and their cast shadows from this photo, filling the hidden background behind them so the room, '
         'surfaces, patterns and lighting continue naturally. Keep all already-visible background areas in their exact position, '
@@ -740,26 +740,16 @@ def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, 
     non_bg_vis = vis_erode & (orig_dist_bg > 22.0)
     sil_recall = float((bg_l2[non_bg_vis] > 14.0).mean()) if int(non_bg_vis.sum()) > 100 else 1.0
 
-    # Extract connected foreground strictly inside the occluded/marked completion area and any narrow occluded-seam gap.
+    # Extract connected foreground strictly inside the occluded/marked completion area (never outside occ_crop | mark_crop).
     orig_soft = orig_any & ~orig_vis
     occ_or_mark = occ_crop | mark_crop
-    allowed_fill = occ_or_mark & ~orig_vis
+    allowed_soft = occ_or_mark & ~orig_vis
     fg_thresh = float(np.clip(5.0 * bg_std + 10.0, 14.0, 26.0))
     fg_raw = (bg_l2 > fg_thresh) | (bg_max > fg_thresh * 0.75)
 
     # Undisputed open background outside both original cutout and generated foreground: clean outer rims near it stay untouched.
     open_bg = (~orig_any) & (~fg_raw)
     near_open_bg = cv2.dilate(open_bg.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))) > 0
-
-    # Bridge only through ~orig_vis (never jumping across solid pixels) between generated foreground inside occ|mark and orig_vis.
-    fg_in_occ = fg_raw & allowed_fill
-    near_fg_occ = cv2.dilate(fg_in_occ.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31))) > 0
-    near_vis = cv2.dilate(orig_vis.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31))) > 0
-    bridge_cand = (near_fg_occ & near_vis & ~orig_vis & ~near_open_bg) | fg_in_occ
-    _, b_cc = cv2.connectedComponents(bridge_cand.astype(np.uint8), connectivity=8)
-    fg_labels = [int(v) for v in np.unique(b_cc[fg_in_occ]) if v > 0]
-    seam_bridge = np.isin(b_cc, fg_labels) & ~allowed_fill & ~orig_vis if fg_labels else np.zeros_like(allowed_fill)
-    allowed_soft = (allowed_fill | seam_bridge) & ~orig_vis
 
     cand_fg = fg_raw & allowed_soft
     cand_fg = cv2.morphologyEx(cand_fg.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))) > 0
@@ -784,6 +774,7 @@ def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, 
     allowed_rim = (~near_open_bg) & allowed_soft
     fill_alpha[orig_soft & near_fill & allowed_rim] = 1.0
     fill_alpha[orig_soft & near_open_bg] = 0.0
+    fill_alpha[~allowed_soft] = 0.0
 
     filled_px = int((fill_alpha > 0.5).sum())
 
@@ -1013,21 +1004,53 @@ def _strip_hidden_why(why):
     return ' '.join(cleaned.split()).strip()
 
 
-def _rebuild_parts(updated, size, left, photo, extra_notes=(), prior_ok=True, prior_why=''):
-    reasons = []
-    if not prior_ok and prior_why:
-        reasons.append(prior_why)
+def _prior_recon_state(parts):
+    """Preserve any reconstruction warning or notes from cg.parts, even when hidden parts also had ok=False."""
+    stored_ok = getattr(parts, '_recon_ok', None)
+    if stored_ok is not None:
+        return bool(stored_ok), list(getattr(parts, '_recon_reasons', ())), list(getattr(parts, '_recon_notes', ()))
+    if parts.ok:
+        return True, [], []
+    rem = parts.why or ''
+    if parts.left:
+        left_clause = 'Not found: ' + '; '.join(f'{one.name} ({one.why})' for one in parts.left) + '.'
+        rem = rem.replace(left_clause, ' ')
+    for one in parts:
+        if not one.ok and one.why:
+            rem = rem.replace(f'{one.name}: {one.why}', ' ')
+            rem = rem.replace(one.why, ' ')
+    rem = ' '.join(rem.split()).strip()
+    if rem:
+        return False, [rem], []
+    if (not parts.left) and all(one.ok for one in parts):
+        return False, ([parts.why] if parts.why else []), []
+    return True, [], []
+
+
+def _rebuild_parts(updated, size, left, photo, extra_notes=(), prior_ok=True, prior_reasons=(), prior_notes=()):
+    reasons = [r for r in prior_reasons if r]
     if left:
         reasons.append('Not found: ' + '; '.join(f'{one.name} ({one.why})' for one in left) + '.')
     for one in updated:
         if not one.ok and one.why:
             reasons.append(f'{one.name}: {one.why}')
+    reasons.extend(n for n in prior_notes if n)
     reasons.extend(n for n in extra_notes if n)
     overall_ok = prior_ok and not left and all(one.ok for one in updated)
     overall_why = ' '.join(reasons).strip()
     if overall_why:
         print(f'cg.complete_parts: {overall_why}')
-    return Parts(updated, size, overall_ok, overall_why, list(left), photo=photo)
+    return Parts(
+        updated,
+        size,
+        overall_ok,
+        overall_why,
+        list(left),
+        photo=photo,
+        _recon_ok=prior_ok,
+        _recon_reasons=list(prior_reasons),
+        _recon_notes=list(prior_notes),
+    )
 
 
 @told
@@ -1053,10 +1076,7 @@ def complete_parts(parts, ground=False, img=None):
         h, w = size
         photo = np.zeros((h, w, 4), np.uint8)
     updated = [_copy_part(one) for one in parts]
-    # Preserve a reconstruction warning from cg.parts that was not explained by parts.left or per-part ok=False.
-    had_recon_issue = (not parts.ok) and (not parts.left) and all(one.ok for one in parts)
-    prior_ok = not had_recon_issue
-    prior_why = parts.why if had_recon_issue else ''
+    prior_ok, prior_reasons, prior_notes = _prior_recon_state(parts)
     notes = []
 
     person_masks = _detect_person_masks(photo) if photo is not None else []
@@ -1091,7 +1111,7 @@ def complete_parts(parts, ground=False, img=None):
             notes.append(f'{skipped.name}: {msg}')
 
     if not thing_candidates and rest_candidate is None:
-        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_why=prior_why)
+        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_reasons=prior_reasons, prior_notes=prior_notes)
 
     sent_pictures = []
     placements = []
@@ -1115,7 +1135,7 @@ def complete_parts(parts, ground=False, img=None):
         has_ground = True
 
     if not sent_pictures:
-        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_why=prior_why)
+        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_reasons=prior_reasons, prior_notes=prior_notes)
 
     tool_args = {
         'pieces': [p['name'][:200] for p in placements],
@@ -1128,14 +1148,15 @@ def complete_parts(parts, ground=False, img=None):
         value, blocks = asked('complete_parts', tool_args, sent_pictures)
     except RuntimeError as error:
         notes.append(str(error))
-        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_why=prior_why)
+        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_reasons=prior_reasons, prior_notes=prior_notes)
 
     if not value.get('available', False) or not value.get('agreed', False):
         why = value.get('why') or 'Hidden areas were left clear.'
         notes.append(why)
-        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_why=prior_why)
+        return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_reasons=prior_reasons, prior_notes=prior_notes)
 
     returned_specs = value.get('pictures', [])
+    partial_why = value.get('partialWhy') or ''
     block_idx = 0
 
     if placements and block_idx < len(blocks) and block_idx < len(returned_specs):
@@ -1168,25 +1189,33 @@ def complete_parts(parts, ground=False, img=None):
             target.note = ' '.join(note_bits)
             target.why = rem_why
 
-    if has_ground and rest_candidate is not None and block_idx < len(blocks) and block_idx < len(returned_specs):
-        spec = returned_specs[block_idx]
-        gen_ground = picture_of(blocks[block_idx], spec['width'], spec['height'])[..., :3]
+    if has_ground and rest_candidate is not None:
         rest_idx, rest_target = rest_candidate
-        res_g = complete_ground_from_reply(rest_target, gen_ground, photo_alpha=photo[..., 3] if photo is not None else None)
-        target = updated[rest_idx]
-        if not res_g['accepted']:
-            why_ref = f'completion refused ({"; ".join(res_g["reasons"])}).'
-            target.why = f'{target.why} {why_ref}'.strip()
-        else:
-            target.img = res_g['out_rgba']
-            target.mask = target.img[..., 3].astype(np.float32) / np.float32(255)
-            target.place = _place_of(target.mask)
-            target.guessed = np.maximum(target.guessed, res_g['fill_mask'].astype(np.float32))
-            target.name = _ai_name(target.name)
-            target.ai_filled = True
-            target.note = AI_LAYER_NOTE
-            rem_why = _strip_hidden_why(target.why)
-            target.ok = not rem_why
-            target.why = rem_why
+        if block_idx < len(blocks) and block_idx < len(returned_specs):
+            spec = returned_specs[block_idx]
+            gen_ground = picture_of(blocks[block_idx], spec['width'], spec['height'])[..., :3]
+            res_g = complete_ground_from_reply(rest_target, gen_ground, photo_alpha=photo[..., 3] if photo is not None else None)
+            target = updated[rest_idx]
+            if not res_g['accepted']:
+                why_ref = f'completion refused ({"; ".join(res_g["reasons"])}).'
+                target.why = f'{target.why} {why_ref}'.strip()
+            else:
+                target.img = res_g['out_rgba']
+                target.mask = target.img[..., 3].astype(np.float32) / np.float32(255)
+                target.place = _place_of(target.mask)
+                target.guessed = np.maximum(target.guessed, res_g['fill_mask'].astype(np.float32))
+                target.name = _ai_name(target.name)
+                target.ai_filled = True
+                target.note = AI_LAYER_NOTE
+                rem_why = _strip_hidden_why(target.why)
+                target.ok = not rem_why
+                target.why = rem_why
+        elif partial_why:
+            target = updated[rest_idx]
+            msg = f'not completed: {partial_why}'
+            target.why = f'{target.why} {msg}'.strip() if msg not in target.why else target.why
+            notes.append(f'{target.name}: {msg}')
+    elif partial_why:
+        notes.append(partial_why)
 
-    return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_why=prior_why)
+    return _rebuild_parts(updated, size, parts.left, photo, notes, prior_ok=prior_ok, prior_reasons=prior_reasons, prior_notes=prior_notes)
