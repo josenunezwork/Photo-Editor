@@ -179,7 +179,7 @@ function makeRealSession(doc: Document, pixels: Uint8Array, renderStarterThumbna
       }),
       show: vi.fn(async (attempt, branchId) => {
         const held = retained.get(branchId);
-        return held?.attempt === attempt ? rendered(attempt, held.draft) : { code: 'refused' as const, reason: 'stale-attempt' as const };
+        return held && held.attempt === attempt ? rendered(attempt, held.draft) : { code: 'refused' as const, reason: 'stale-attempt' as const };
       }),
       dismissPreview: vi.fn(),
       release: vi.fn(),
@@ -194,7 +194,7 @@ function makeRealSession(doc: Document, pixels: Uint8Array, renderStarterThumbna
     recoveryRequired: () => false,
     dispose: vi.fn(),
     sourceIsCurrent: () => true,
-    audition: vi.fn(async () => ({ code: 'auditioning' as const, isShowing: () => true, clear: vi.fn(async () => 'cleared' as const) })),
+    audition: vi.fn(() => ({ code: 'auditioning' as const, isShowing: () => true, clear: vi.fn(async () => 'cleared' as const) })),
   };
   mockedAdapter.create.mockImplementation(async (deps: CreativePartnerCandidateAdapterDependenciesV1) => { candidateDeps = deps; return adapter; });
 
@@ -237,7 +237,6 @@ async function mountPhotoHost(options: {
     ? (() => {
         const textLayer = {
           ...createRasterLayer({ name: 'Date', width: 40, height: 16 }),
-          type: 'text' as const,
           text: { ...createTextContent(40, 16), content: '2410' },
         };
         return { ...baseDoc, layers: [...baseDoc.layers, textLayer], activeLayerId: textLayer.id, selectedLayerIds: [textLayer.id] };
@@ -288,9 +287,11 @@ async function mountProjectHost() {
           title: `photo-${idx + 1}.jpg`,
           width: 64,
           height: 64,
+          layerCount: 1,
+          addedAt: 1,
           updatedAt: 1,
           thumbnail: null,
-          source: { kind: 'snapshot' as const, snapshotId: `snap-${idx + 1}`, fidelity: 'exact' as const },
+          source: { kind: 'snapshot' as const, snapshotId: `snap-${idx + 1}`, tileDocumentId: `tile-${idx + 1}` },
         })),
       }],
     });

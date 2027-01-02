@@ -231,7 +231,7 @@ export function webDeadEndForInstantUnserved(input: Readonly<{
     && (offer.complete || !isCutoutFallbackWords(wish, isTransparent))
   ) return null;
   if (refusal === 'needs-clarification') return askNamesUnreadObjectV1(wish) ? 'find-by-name' : null;
-  if (refusal === 'needs-target' || reply?.reason === 'needs-area') {
+  if (refusal === 'needs-target' || (reply?.kind === 'hint' && reply.reason === 'needs-area')) {
     return autoCorrectionKind(wish) === 'colour' ? null : 'find-by-name';
   }
   return reasonForUnservedWords(wish, 'unserved', isTransparent);
