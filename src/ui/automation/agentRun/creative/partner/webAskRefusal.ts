@@ -1,483 +1,280 @@
-import type {
-  CreativeAssignmentBriefV1,
-  CreativeAssignmentClauseV1,
-  CreativeAssignmentGraphV1,
-  CreativeAssignmentSourceV1,
-} from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import {
-  autoCorrectionKind,
-  namedCorrectionKind,
-  readVagueMessageV1,
-  statisticsForAskV1,
-} from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
+import type { CreativeAssignmentBriefV1, CreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { CreativeAssignmentReplyV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
-import { isStraightenRequestV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
-import { readInPlaceWish } from '@/lib/automation/agent/creativePartner/inPlaceWishes';
-import { readCreativeAssignmentEarlierReferenceV1 } from '@/lib/automation/agent/creativePartner/earlierKeepWords';
-import {
-  canDraftCreativeAssignmentInRegionV1,
-  creativeAssignmentFollowUpV1,
-  interpretCreativeAssignmentLocallyV1,
-  isCreativeAssignmentInspectionQuestionV1,
-  type CreativeAssignmentEarlierKeepV1,
-} from '@/lib/automation/agent/creativePartner/intentCompiler';
-import { readWholeFrameLook } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
+import { describeImageEngineFallbackPlan } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
-import { readColourCastRequest, readMeasuredWish } from '@/lib/automation/agent/creativePartner/namedProblems';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { readBackgroundFrameCompoundV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
-import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
+import { readSubjectRecolor } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
-import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
-import { isMatchPhotoToOthersRequest, readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
-import { isAskKeepConfirmation, readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
+import { readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { readTapWish, thingToFindV1 } from '@/lib/automation/agent/creativePartner/tapWish';
-import { isVagueBackdropAskV1, vagueBackdropWordsV1 } from '@/lib/automation/agent/creativePartner/vagueAskReading';
-import { readWhyQuestionV1 } from '@/lib/automation/agent/creativePartner/whyQuestion';
-import { readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
-import { asksForNoChange } from '@/lib/automation/generalImage/noChangeRequest';
-import { isWorkFromAList, isWorkOnTheFiles, keepsSomethingApart } from '@/lib/automation/generalImage/workOnTheFiles';
+import { asksForNewPicture } from '@/lib/automation/generalImage/newPictureRequest';
+import { keepsSomethingApart } from '@/lib/automation/generalImage/workOnTheFiles';
 import { sureCommands } from '@/lib/command/askEditorCommands';
 import { isCableRemovalRequest } from '@/lib/command/cableRemovalRequest';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
-import { commandForFigures } from '@/lib/command/commandValues';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
 import { isSpotHealRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
+import { readNamedTakeBack } from '@/lib/command/steps/namedTakeBack';
 import { readThingsToTakeOut } from '@/lib/command/thingsToTakeOut';
-import { windowsWishedFor } from '@/lib/command/windowWishes';
-import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 import type { Document } from '@/model/Document';
-import { isNonPhotoRequest, readAskToolOffer } from './askEnginePrompt';
-import { askNamesUnreadObjectV1, askOnDeviceHasOwnWayV1 } from './askOnDevice';
-import { askCutoutServedOnDevice } from './host/askCutoutRoute';
-import { askPhotoReuseRequest } from './host/askDocumentConversations';
-import { splitKeepUndoPrefix } from './host/askKeepUndoWords';
+import { hasCableProbe } from '@/ui/canvas/findSpecksState';
+import { askPointRequest, askRemovalTarget } from './askCopy';
+import { answerWithoutAnEdit, readAskToolOffer } from './askEnginePrompt';
+import { askNamesUnreadObjectV1, askOnDeviceGraphV1 } from './askOnDevice';
 import { isSetDoneHere } from './host/askSetWordRouting';
-import { isOnDeviceFollowUp } from './host/askTakeBackAction';
-import { hasNamedLayerAskOffer } from './useAskToolOffer';
+import { withoutOtherUndo } from './useAskToolOffer';
 
-/**
- * Why Ask in the browser refuses a wish before sending or changing anything:
- * - `cutout`, `remove-and-fill`, `find-by-name`: needs a vision model the browser lacks at the needed quality.
- * - `missing-road`: needs no vision model, only a multi-step road the browser does not have yet.
- */
+export { canRefuseInWebBrowser, canRunBrowserSimplerCutout } from '@/lib/shell/macAppLink';
+
+/** Why Ask in the browser says no at a road that the browser lacks. */
 export type WebAskRefusalReason = 'cutout' | 'remove-and-fill' | 'find-by-name' | 'missing-road';
 
 export type WebAskSupportedPart =
   | Readonly<{ kind: 'photo'; label: string; words: string }>
   | Readonly<{ kind: 'set'; label: string; intent: AskSetCompiledIntent }>;
 
+export type WebAskSimplerCutout =
+  | Readonly<{ kind: 'photo'; wish: string }>
+  | Readonly<{ kind: 'set'; run: () => void }>;
+
 export interface WebAskRefusal {
   readonly wish: string;
   readonly reason: WebAskRefusalReason;
   readonly part: WebAskSupportedPart | null;
+  readonly simplerCutout?: WebAskSimplerCutout | null;
 }
 
-export interface PlanWebAskRefusalInput {
-  readonly text: string;
-  readonly document: Document | null;
-  readonly photoStatistics: PhotoStatistics | null;
-  readonly availableSetCount: number;
-  readonly setCompiled: AskSetCompiledIntent | null;
-  readonly markedArea: boolean;
-  readonly hasTransparentGround: boolean;
-  readonly hasDraft: boolean;
-  readonly editorCommands: readonly PaletteCommand[];
-  readonly earlierKeep?: CreativeAssignmentEarlierKeepV1 | null;
+export interface WebAskDeadEnd {
+  readonly messageId: string;
+  readonly wish: string;
+  readonly reason: WebAskRefusalReason;
+  readonly dismissDraft: boolean;
+  readonly simplerCutout?: boolean;
 }
 
-const UNREAD_DIGEST = '0'.repeat(64);
+export interface SettledTurnDeadEndInput {
+  readonly messageId: string;
+  readonly words: string;
+  readonly webCutoutRefused: boolean;
+  readonly hasArea: boolean;
+  readonly hasSelection: boolean;
+  readonly isByClick: boolean;
+  readonly tapWish: Readonly<{ takesOut: boolean }> | null;
+  readonly liveDraftActive: boolean;
+  readonly currentRequestDrafted: boolean;
+  readonly toolsAnswerAll: boolean;
+  readonly hasTools: boolean;
+  readonly needsAreaHint: boolean;
+  readonly needsLightingPoint: boolean;
+  readonly needsLetteringProtection: boolean;
+  readonly needsAnswer: boolean;
+  readonly explicitQuestion: boolean;
+  readonly hasOptions: boolean;
+  readonly hasProtectionQuestion: boolean;
+  readonly affectedWords: string;
+  readonly onDeviceCannot: boolean;
+  readonly specificLocalHint: boolean;
+  readonly subjectBackgroundFailure: string | null;
+  readonly areaRefused: boolean;
+  readonly hasRemovalOrPoint: boolean;
+  readonly markRemovalSupported: boolean;
+  readonly unmetWords: readonly string[];
+}
+
 const CONTENT_AWARE_FILL_ID = 'editor.edit.content-aware-fill';
-
-/**
- * Browser-only refusal gate: inactive in the Mac app (`programBox !== null`) and in agentic browser builds
- * (`__AGENTIC_PROVIDERS__ === true`) where the older BYO-key / local-engine road stays available.
- */
-export function canRefuseInWebBrowser(
-  host: Pick<PlatformHost, 'programBox'> = getPlatformHost(),
-  agenticProviders: boolean = typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__,
-): boolean {
-  return host.programBox === null && !agenticProviders;
-}
+const CLEAR_GROUND_MIN_SHARE = 0.01;
 
 function capitalizeButtonLabel(words: string): string {
   const cleaned = words.trim().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
   return cleaned ? `${cleaned[0]!.toUpperCase()}${cleaned.slice(1)}` : '';
 }
 
-function hasExactNonFillCommand(commands: readonly PaletteCommand[], words: string): boolean {
-  if (windowsWishedFor(commands, words).length > 0) return true;
-  if (sureCommands(commands, words).some(command => command.id !== CONTENT_AWARE_FILL_ID)) return true;
-  if (commandForFigures(commands, words) !== null) return true;
-  const offer = readAskToolOffer(commands, [words], words, false, null);
-  return offer.complete && !offer.nearest && offer.commands.length > 0
-    && !offer.commands.some(command => command.id === CONTENT_AWARE_FILL_ID);
-}
-
-function stepNeedsRemoveAndFill(words: string, markedArea: boolean): boolean {
-  if (markedArea) return false;
-  if (isSpotHealRequest(words) || isCableRemovalRequest(words)) return false;
-  if (readMarkRemovalRequest(words, { markedArea })?.supported) return false;
-  const taken = readThingsToTakeOut(words);
-  if (taken && taken.some(thing => thing.length > 0)) return true;
-  const tap = readTapWish(words);
-  if (tap?.takesOut && tap.thing.length > 0) return true;
-  return readRetouchRemoveTarget(words) !== null;
-}
-
-function stepNeedsFindByName(words: string, markedArea: boolean, hasTransparentGround: boolean): boolean {
-  if (markedArea) return false;
-  if (thingToFindV1(words) !== '') return true;
-  if (askNamesUnreadObjectV1(words)) return true;
-  if (!hasTransparentGround && readNamedObjectRequestV1(words) !== null) return true;
-  return false;
-}
-
-function stepNeedsCutout(
-  words: string,
-  document: Document | null,
-  photoStatistics: PhotoStatistics | null,
-  markedArea: boolean,
-  hasTransparentGround: boolean,
+/** Reads clear ground straight from the photo's own RGBA pixels (1% clear + 1% solid). */
+export function hasTransparentGroundInPixels(
+  photo: Readonly<{ width: number; height: number; data: Uint8Array }> | null | undefined,
 ): boolean {
-  if (markedArea || hasTransparentGround) return false;
-  if (askCutoutServedOnDevice(words)) return true;
-  if (readBackgroundReplacementRequestV1(words) !== null || readBackgroundFrameCompoundV1(words) !== null) return true;
-  const frame = readLocalFrameRequest(words);
-  if (frame?.background) return true;
-  if (imageEngineFallbackKind(words) === 'background') return true;
-  if (isVagueBackdropAskV1(words) || (photoStatistics !== null && vagueBackdropWordsV1(words, photoStatistics) !== null)) return true;
-  const subjectBg = readSubjectBackgroundRequest(words, 'local', document ?? undefined);
-  if (subjectBg && subjectBg.some(request => request.target === 'background' || request.target === 'subject')) return true;
-  if (readSubjectCorrectionV1(words) !== null) return true;
-  const asSet = readAskSetRequest(words, { hasOpenDocument: false, availableSetCount: 2 });
-  if (asSet?.backgroundFill && !asSet.backgroundFill.preserveBackground) return true;
+  if (!photo || photo.width < 1 || photo.height < 1 || photo.data.length < photo.width * photo.height * 4) return false;
+  const least = photo.width * photo.height * CLEAR_GROUND_MIN_SHARE;
+  let clear = 0;
+  let solid = 0;
+  for (let offset = 3; offset < photo.data.length; offset += 4) {
+    const alpha = photo.data[offset]!;
+    if (alpha === 0) clear += 1;
+    else if (alpha >= 240) solid += 1;
+    if (clear >= least && solid >= least) return true;
+  }
   return false;
 }
 
-function modelReasonForStep(
-  words: string,
-  document: Document | null,
-  photoStatistics: PhotoStatistics | null,
-  markedArea: boolean,
-  hasTransparentGround: boolean,
-): Exclude<WebAskRefusalReason, 'missing-road'> | null {
-  // Check explicit background/cutout before remove-and-fill and named-object finder so
-  // "make the background white" and "cut out every product" report cutout (not remove-and-fill),
-  // while "make the jacket green" (subject target + named thing) reports find-by-name.
-  if (!markedArea && !hasTransparentGround && (
-    askCutoutServedOnDevice(words)
+function isCutoutFallbackWords(words: string, isTransparent: boolean): boolean {
+  if (isTransparent) return false;
+  const setIntent = readAskSetRequest(words, { hasOpenDocument: false, availableSetCount: 2 });
+  return imageEngineFallbackKind(words) === 'background'
     || readBackgroundReplacementRequestV1(words) !== null
     || readBackgroundFrameCompoundV1(words) !== null
-    || readLocalFrameRequest(words)?.background != null
-    || imageEngineFallbackKind(words) === 'background'
-    || isVagueBackdropAskV1(words)
-    || (photoStatistics !== null && vagueBackdropWordsV1(words, photoStatistics) !== null)
-    || readSubjectBackgroundRequest(words, 'local', document ?? undefined)?.some(request => request.target === 'background') === true
-    || readAskSetRequest(words, { hasOpenDocument: false, availableSetCount: 2 })?.backgroundFill?.transparent === true
-  )) return 'cutout';
-  if (stepNeedsRemoveAndFill(words, markedArea)) return 'remove-and-fill';
-  if (stepNeedsFindByName(words, markedArea, hasTransparentGround)) return 'find-by-name';
-  if (stepNeedsCutout(words, document, photoStatistics, markedArea, hasTransparentGround)) return 'cutout';
+    || (setIntent !== null && hasOpaqueSetCutout(setIntent));
+}
+
+/** Classifies a wish only after every on-device road has declined or failed it. */
+export function reasonForUnservedWords(
+  words: string,
+  kind: 'project' | 'unserved' | 'remove' | 'find',
+  isTransparent = false,
+): WebAskRefusalReason {
+  if (kind === 'find') return 'find-by-name';
+  if (kind === 'remove') return isCutoutFallbackWords(words, isTransparent) ? 'cutout' : 'remove-and-fill';
+  if (isCutoutFallbackWords(words, isTransparent)) return 'cutout';
+  if (
+    readThingsToTakeOut(words)?.some(thing => thing.length > 0) === true
+    || readTapWish(words)?.takesOut === true
+    || readRetouchRemoveTarget(words) !== null
+    || askRemovalTarget(words) !== null
+    || askPointRequest(words)
+  ) return 'remove-and-fill';
+  if (thingToFindV1(words) !== '' || askNamesUnreadObjectV1(words) || (!isTransparent && readNamedObjectRequestV1(words) !== null)) {
+    return 'find-by-name';
+  }
+  return 'missing-road';
+}
+
+function hasOpaqueSetCutout(intent: AskSetCompiledIntent): boolean {
+  return (intent.backgroundFill !== null && !intent.backgroundFill.preserveBackground)
+    || Object.values(intent.photoFills ?? {}).some(fill => !fill.preserveBackground);
+}
+
+/** Called right before starting a multi-photo set: null when this device runs the whole set. */
+export function webRefusalReasonForSetIntent(intent: AskSetCompiledIntent): WebAskRefusalReason | null {
+  if (hasOpaqueSetCutout(intent)) return 'cutout';
+  if (isSetDoneHere(intent)) return null;
+  if (intent.engineStepWords) return reasonForUnservedWords(intent.engineStepWords, 'unserved');
+  return 'missing-road';
+}
+
+/** True when `main`'s browser simpler cut-out road can run the whole set (no remaining engine step). */
+export function isSetSimplerCutoutEligible(intent: AskSetCompiledIntent): boolean {
+  return intent.engineStepWords === null && hasOpaqueSetCutout(intent);
+}
+
+/** Offers the finished on-device half of a set only when it makes sense alone (never a cutout frame piece). */
+export function extractSafeSetPart(intent: AskSetCompiledIntent): WebAskSupportedPart | null {
+  if (keepsSomethingApart(intent.directAdjustmentWords)) return null;
+  if (intent.directAdjustmentWords) {
+    const label = capitalizeButtonLabel(intent.directAdjustmentWords);
+    return {
+      kind: 'set',
+      label,
+      intent: { ...intent, originalText: intent.directAdjustmentWords, summaryLabel: label, backgroundFill: null, engineStepWords: null },
+    };
+  }
+  if (intent.toneMatch !== 'none') {
+    const label = 'Match Lighting and Color';
+    return { kind: 'set', label, intent: { ...intent, originalText: label, summaryLabel: label, backgroundFill: null, engineStepWords: null } };
+  }
   return null;
 }
 
-function sourceOfDocument(document: Document): CreativeAssignmentSourceV1 {
-  return {
-    documentId: document.id,
-    revision: document.revision,
-    replacementEpoch: 0,
-    historyEpoch: 0,
-    resourceGeneration: 1,
-    rendererGeneration: 1,
-    width: document.width,
-    height: document.height,
-    sourceDigest: UNREAD_DIGEST,
-    sourceDigestAlgorithm: 'sha256-native-source-v1',
-    sourceTier: 'S0',
-  };
-}
-
-function interpretLocallyForPlan(
-  text: string,
-  document: Document,
-  photoStatistics: PhotoStatistics | null,
-  earlierKeep?: CreativeAssignmentEarlierKeepV1 | null,
-) {
-  const wholeFrame = readWholeFrameLook(text);
-  const words = wholeFrame.text.trim();
-  if (!words) return null;
-  const source = sourceOfDocument(document);
-  const emptyGraph: CreativeAssignmentGraphV1 = {
-    version: 'creative-assignment-graph-v1',
-    sourceDigest: UNREAD_DIGEST,
-    operations: [],
-    regions: [],
-    protection: null,
-  };
-  const baseBrief: CreativeAssignmentBriefV1 = {
-    version: 'creative-assignment-v1',
-    assignmentId: 'web-ask-refusal-check',
-    originalText: words,
-    intentRevision: 1,
-    involvement: 'collaborate',
-    context: null,
-    clauses: [],
-  };
-  try {
-    return interpretCreativeAssignmentLocallyV1({
-      attempt: {
-        sessionId: baseBrief.assignmentId,
-        assignmentId: baseBrief.assignmentId,
-        intentRevision: 1,
-        workEpoch: 1,
-        attemptId: `${baseBrief.assignmentId}:1`,
-        source,
-        parentBranchId: null,
-        origin: 'local',
-      },
-      brief: baseBrief,
-      graph: emptyGraph,
-      currentDraft: null,
-      scope: { kind: 'whole-photo' },
-      text: words,
-      conversation: {
-        lastChange: null,
-        lastStep: null,
-        firstStep: null,
-        baselineGraph: emptyGraph,
-        triedDirections: [],
-        earlierKeep: earlierKeep ?? null,
-      },
-      photoStatistics: statisticsForAskV1(words, photoStatistics),
-    });
-  } catch {
-    return null;
-  }
-}
-
-function stepServedWithoutModel(
-  words: string,
-  document: Document,
-  photoStatistics: PhotoStatistics | null,
-  markedArea: boolean,
-  hasTransparentGround: boolean,
-  editorCommands: readonly PaletteCommand[],
-  earlierKeep?: CreativeAssignmentEarlierKeepV1 | null,
-): boolean {
-  if (modelReasonForStep(words, document, photoStatistics, markedArea, hasTransparentGround) !== null) return false;
-  if (isSpotHealRequest(words) || isCableRemovalRequest(words)) return true;
-  if (readMarkRemovalRequest(words, { markedArea })?.supported) return true;
-  if (markedArea && (
-    canDraftCreativeAssignmentInRegionV1(words, sourceOfDocument(document))
-    || readThingsToTakeOut(words) !== null
-    || readTapWish(words)?.takesOut === true
-    || readRetouchRemoveTarget(words) !== null
-  )) return true;
-  if (hasTransparentGround && (askCutoutServedOnDevice(words) || readSubjectBackgroundRequest(words, 'local', document) !== null)) return true;
-  if (readInPlaceWish(words) !== null) return true;
-  if (readLocalResizeRequest(words) !== null) return true;
-  if (hasNamedLayerAskOffer(document, editorCommands, words)) return true;
-  if (hasExactNonFillCommand(editorCommands, words)) return true;
-  if (
-    autoCorrectionKind(words) !== null
-    || namedCorrectionKind(words) !== null
-    || readMeasuredWish(words) !== null
-    || readColourCastRequest(words) !== null
-    || isStraightenRequestV1(words)
-    || readVagueMessageV1(words) !== null
-    || (hasTransparentGround && askOnDeviceHasOwnWayV1(words))
-  ) return true;
-
-  const interpreted = interpretLocallyForPlan(words, document, photoStatistics, earlierKeep);
-  if (!interpreted || interpreted.code !== 'interpreted' || interpreted.brief.clauses.length === 0) return false;
-  return interpreted.brief.clauses.every(clause => clauseServedWithoutModel(clause, document, markedArea, hasTransparentGround));
-}
-
-function clauseServedWithoutModel(
-  clause: CreativeAssignmentClauseV1,
-  document: Document,
-  markedArea: boolean,
-  hasTransparentGround: boolean,
-): boolean {
-  if (clause.support === 'executable' || clause.support === 'already-satisfied') return true;
-  if (clause.support === 'needs-clarification') return true;
-  if (clause.support === 'needs-target') {
-    return markedArea || hasTransparentGround || canDraftCreativeAssignmentInRegionV1(clause.wording, sourceOfDocument(document));
-  }
-  return clause.support === 'guided' && clause.operation !== null;
-}
-
-function planSetRefusal(
+/** Offers a single finished whole-photo on-device step from a compound wish; in doubt returns null. */
+export function extractSafePhotoPart(
   wish: string,
-  setCompiled: AskSetCompiledIntent,
-  editorCommands: readonly PaletteCommand[],
-): WebAskRefusal | null {
-  const needsCutout = setCompiled.backgroundFill !== null && !setCompiled.backgroundFill.preserveBackground;
-  const engineWords = setCompiled.engineStepWords?.trim() ?? '';
-  const keptApart = keepsSomethingApart(setCompiled.directAdjustmentWords);
-  if (!needsCutout && isSetDoneHere(setCompiled)) return null;
-
-  let reason: WebAskRefusalReason = 'missing-road';
-  if (needsCutout) {
-    reason = 'cutout';
-  } else if (engineWords) {
-    reason = modelReasonForStep(engineWords, null, null, false, false) ?? 'missing-road';
-  } else if (keptApart) {
-    reason = 'missing-road';
-  }
-
-  // Only offer the no-model part of a set when it is genuinely useful on its own (never offer a cutout part).
-  let part: WebAskSupportedPart | null = null;
-  if (!keptApart) {
-    if (setCompiled.directAdjustmentWords) {
-      const label = capitalizeButtonLabel(setCompiled.directAdjustmentWords);
-      part = {
-        kind: 'set',
-        label,
-        intent: {
-          ...setCompiled,
-          originalText: setCompiled.directAdjustmentWords,
-          summaryLabel: label,
-          backgroundFill: null,
-          engineStepWords: null,
-        },
-      };
-    } else if (setCompiled.backgroundFill?.frameShape === 'square') {
-      const label = 'Crop square';
-      part = {
-        kind: 'set',
-        label,
-        intent: {
-          ...setCompiled,
-          originalText: 'crop square',
-          summaryLabel: label,
-          backgroundFill: null,
-          directAdjustmentWords: 'crop square',
-          engineStepWords: null,
-        },
-      };
-    } else if (setCompiled.toneMatch !== 'none') {
-      const label = 'Match Lighting and Color';
-      part = {
-        kind: 'set',
-        label,
-        intent: {
-          ...setCompiled,
-          originalText: label,
-          summaryLabel: label,
-          backgroundFill: null,
-          engineStepWords: null,
-        },
-      };
-    }
-  }
-  // If the set itself has no model need and a non-fill editor command already answers it directly, do not refuse.
-  if (reason === 'missing-road' && !part && hasExactNonFillCommand(editorCommands, wish)) return null;
-  return { wish, reason, part };
+  document: Document | null,
+  photoStatistics: PhotoStatistics | null,
+): WebAskSupportedPart | null {
+  if (!document || readBackgroundFrameCompoundV1(wish) !== null) return null;
+  const compound = readCreativeAssignmentCompoundStepsV1(wish, document);
+  if (compound.steps.length < 2 || compound.unboundProtection !== null || compound.exclusion != null) return null;
+  const photo = { documentId: document.id, width: document.width, height: document.height };
+  const served = compound.steps.filter(step =>
+    readBackgroundReplacementRequestV1(step) === null
+    && readSubjectBackgroundRequest(step, 'local', document) === null
+    && askOnDeviceGraphV1(step, photo, photoStatistics) !== null);
+  if (served.length === 0 || served.length === compound.steps.length) return null;
+  const words = served.join(' and ');
+  return { kind: 'photo', label: capitalizeButtonLabel(words), words };
 }
 
-/**
- * Decides from the app's own planners whether Ask in the browser must refuse this wish before anything is sent,
- * spent, or changed. Never uses a forbidden-word list: it asks what the app's planners need (a browser-missing
- * vision model, or a multi-step road not yet built in the browser).
- */
-export function planWebAskRefusal(input: PlanWebAskRefusalInput): WebAskRefusal | null {
-  const wish = input.text.trim();
-  if (!wish) return null;
-
-  const { document, photoStatistics, availableSetCount, setCompiled, markedArea, hasTransparentGround, hasDraft, editorCommands, earlierKeep } = input;
-  const workOnFilesOrList = document === null ? isWorkOnTheFiles(wish) : isWorkFromAList(wish);
-
-  // Polite/off-topic messages, non-edit questions, safety refusals, and follow-ups stay on their existing roads.
-  if (!workOnFilesOrList && isNonPhotoRequest(wish)) return null;
-  if (!workOnFilesOrList && asksForNoChange(wish)) return null;
-  if (isUndressingWish(wish)) return null;
-  if (readWhyQuestionV1(wish) !== null || isCreativeAssignmentInspectionQuestionV1(wish)) return null;
+/** Decides whether an `instant-unserved` fast-path result has any on-device Ask road left before refusing. */
+export function webDeadEndForInstantUnserved(input: Readonly<{
+  wish: string;
+  document: Document;
+  markedArea: boolean;
+  isTransparent: boolean;
+  commands: readonly PaletteCommand[];
+  brief: CreativeAssignmentBriefV1;
+  refusal: CreativeAssignmentRefusalV1 | null;
+  reply: CreativeAssignmentReplyV1 | null;
+}>): WebAskRefusalReason | null {
+  const { wish, document, markedArea, isTransparent, commands, brief, refusal, reply } = input;
+  if (markedArea) return null;
+  if (readNamedTakeBack(wish) !== null) return null;
+  if (isSpotHealRequest(wish) && commands.some(c => (c.id === 'tool:heal' || c.id === 'tool.heal') && c.enabled)) return null;
+  if (hasCableProbe() && isCableRemovalRequest(wish)) return null;
+  if (describeImageEngineFallbackPlan(wish)?.kind === 'extension') return null;
+  if (readMarkRemovalRequest(wish, { markedArea })?.supported) return null;
+  const hintText = reply?.kind === 'hint' ? reply.text : null;
+  if (answerWithoutAnEdit(wish, hintText, commands) !== null) return null;
+  if (reply?.kind === 'hint' && reply.reason !== 'not-understood' && reply.reason !== 'needs-area' && reply.reason !== 'which-quality') {
+    return null;
+  }
+  const openWords = brief.clauses.filter(c => c.support !== 'executable' && c.support !== 'already-satisfied').map(c => c.wording);
+  const offer = withoutOtherUndo(readAskToolOffer(commands, openWords.length > 0 ? openWords : [wish], wish, false, null), wish);
+  const isByClick = !document.selection && offer.commands.some(c => c.id === CONTENT_AWARE_FILL_ID);
+  if (isByClick) return reasonForUnservedWords(wish, 'remove', isTransparent);
   if (
-    isOnDeviceFollowUp(wish, hasDraft, [])
-    || creativeAssignmentFollowUpV1(wish) !== null
-    || readSteeringFollowUpPhraseV1(wish) !== null
-    || splitKeepUndoPrefix(wish) !== null
-    || isAskKeepConfirmation(wish)
-    || askPhotoReuseRequest(wish) !== null
-    || isMatchPhotoToOthersRequest(wish)
-    || readCreativeAssignmentEarlierReferenceV1(wish) !== null
+    offer.commands.length > 0
+    && offer.missed.length === 0
+    && !offer.nearest
+    && !(asksForNewPicture(wish) && sureCommands(commands, wish).length === 0)
+    && (offer.complete || !isCutoutFallbackWords(wish, isTransparent))
   ) return null;
-
-  // Multi-photo set route (project page or explicit multi-photo target).
-  if (setCompiled !== null) {
-    return planSetRefusal(wish, setCompiled, editorCommands);
+  if (refusal === 'needs-clarification') return askNamesUnreadObjectV1(wish) ? 'find-by-name' : null;
+  if (refusal === 'needs-target' || reply?.reason === 'needs-area') {
+    return autoCorrectionKind(wish) === 'colour' ? null : 'find-by-name';
   }
+  return reasonForUnservedWords(wish, 'unserved', isTransparent);
+}
 
-  // Project page with no open photo and no usable on-device set plan.
-  if (document === null) {
-    if (availableSetCount <= 0) return null;
-    if (!workOnFilesOrList && hasExactNonFillCommand(editorCommands, wish)) return null;
-    const reason = modelReasonForStep(wish, null, null, false, false) ?? 'missing-road';
-    return { wish, reason, part: null };
-  }
-
-  // Single-photo route: hand-marked areas and transparent cutouts never need a vision model.
-  if (workOnFilesOrList) return { wish, reason: 'missing-road', part: null };
-
-  const compound = readCreativeAssignmentCompoundStepsV1(wish, document);
-  const steps = compound.steps.length > 0 ? compound.steps : [wish];
-
-  if (steps.length > 1) {
-    let firstModelReason: Exclude<WebAskRefusalReason, 'missing-road'> | null = null;
-    let hasUnserved = false;
-    const servedSteps: string[] = [];
-
-    for (const step of steps) {
-      const modelReason = modelReasonForStep(step, document, photoStatistics, markedArea, hasTransparentGround);
-      if (modelReason !== null) {
-        firstModelReason ??= modelReason;
-        hasUnserved = true;
-        continue;
-      }
-      if (stepServedWithoutModel(step, document, photoStatistics, markedArea, hasTransparentGround, editorCommands, earlierKeep)) {
-        servedSteps.push(step);
-      } else {
-        hasUnserved = true;
-      }
+/** Called from `AskExperience` once a turn settles: returns a refusal only at the real browser dead ends. */
+export function webDeadEndForSettledTurn(input: SettledTurnDeadEndInput): WebAskDeadEnd | null {
+  const { messageId, words, webCutoutRefused, hasArea, hasSelection, isByClick, tapWish, liveDraftActive, unmetWords } = input;
+  if (webCutoutRefused) {
+    if (readNamedObjectRequestV1(words) !== null || readSubjectRecolor(words) !== null) {
+      return { messageId, wish: words, reason: 'find-by-name', dismissDraft: false };
     }
-
-    if (!hasUnserved) return null;
-
-    const partWords = servedSteps.join(' and ');
-    const part: WebAskSupportedPart | null = servedSteps.length > 0
-      ? { kind: 'photo', label: capitalizeButtonLabel(partWords), words: partWords }
-      : null;
-
-    return {
-      wish,
-      reason: firstModelReason ?? 'missing-road',
-      part,
-    };
+    return { messageId, wish: words, reason: 'cutout', dismissDraft: false, simplerCutout: true };
   }
-
-  // Single-step wish on one photo.
-  const modelReason = modelReasonForStep(wish, document, photoStatistics, markedArea, hasTransparentGround);
-  if (modelReason !== null) {
-    return { wish, reason: modelReason, part: null };
+  if (readNamedTakeBack(words) !== null) return null;
+  if (!hasArea && !hasSelection && isByClick) {
+    return { messageId, wish: words, reason: reasonForUnservedWords(words, 'remove'), dismissDraft: liveDraftActive };
   }
-
-  if (stepServedWithoutModel(wish, document, photoStatistics, markedArea, hasTransparentGround, editorCommands, earlierKeep)) {
-    return null;
+  if (!hasArea && tapWish) {
+    return { messageId, wish: words, reason: tapWish.takesOut ? reasonForUnservedWords(words, 'remove') : 'find-by-name', dismissDraft: liveDraftActive };
   }
-
-  // In doubt about a small wish (clarification-only), try it as today instead of refusing.
-  const interpreted = interpretLocallyForPlan(wish, document, photoStatistics, earlierKeep);
+  if (!hasArea && liveDraftActive && unmetWords.length > 0) {
+    for (const part of unmetWords) {
+      const reason = reasonForUnservedWords(part, 'unserved');
+      if (reason !== 'missing-road') return { messageId, wish: words, reason, dismissDraft: true };
+    }
+  }
+  if (!hasArea && !input.currentRequestDrafted && !input.toolsAnswerAll) {
+    if (input.needsAreaHint && !input.needsLightingPoint && !input.needsLetteringProtection) {
+      return { messageId, wish: words, reason: 'find-by-name', dismissDraft: false };
+    }
+    if (input.needsAnswer && !input.explicitQuestion && !input.hasOptions && !input.hasProtectionQuestion && askNamesUnreadObjectV1(input.affectedWords)) {
+      return { messageId, wish: words, reason: 'find-by-name', dismissDraft: false };
+    }
+  }
   if (
-    interpreted
-    && interpreted.code === 'interpreted'
-    && interpreted.brief.clauses.length > 0
-    && interpreted.brief.clauses.every(clause => clause.support === 'needs-clarification')
+    !hasArea && !input.currentRequestDrafted && (!input.hasTools || (!input.toolsAnswerAll && isCutoutFallbackWords(words, false))) && !input.needsAnswer
+    && input.onDeviceCannot && !input.specificLocalHint && input.subjectBackgroundFailure === null && !input.areaRefused
   ) {
-    return null;
+    if (input.hasRemovalOrPoint && !input.markRemovalSupported) {
+      return { messageId, wish: words, reason: reasonForUnservedWords(words, 'remove'), dismissDraft: false };
+    }
+    return { messageId, wish: words, reason: reasonForUnservedWords(words, 'unserved'), dismissDraft: false };
   }
-
-  return { wish, reason: 'missing-road', part: null };
+  return null;
 }

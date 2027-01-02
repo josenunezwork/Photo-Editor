@@ -1,7 +1,17 @@
-import { describe, expect, it } from 'vitest';
-import { isMacComputerBrowser, MAC_APP_URL } from './macAppLink';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { canRunBrowserSimplerCutout, isMacComputerBrowser, MAC_APP_URL } from './macAppLink';
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('macAppLink', () => {
+  it('detects whether the browser can run the simpler cut-out via WebAssembly', () => {
+    expect(canRunBrowserSimplerCutout()).toBe(true);
+    vi.stubGlobal('WebAssembly', undefined);
+    expect(canRunBrowserSimplerCutout()).toBe(false);
+    vi.stubGlobal('WebAssembly', { instantiate: () => Promise.resolve(), validate: () => false });
+    expect(canRunBrowserSimplerCutout()).toBe(false);
+  });
+
   it('points MAC_APP_URL at the desktop README build and run section', () => {
     expect(MAC_APP_URL).toBe(
       'https://github.com/josenunezwork/Photo-Editor/blob/main/desktop/README.md#build-and-run-locally',

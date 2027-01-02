@@ -1,46 +1,52 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { getPlatformHost, installPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 import { MAC_APP_URL } from '@/lib/shell/macAppLink';
 import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
+import { MenuBar } from '@/ui/layout/MenuBar';
 import { usableSetRequest } from './host/askSetWordRouting';
 import { AskWebRefusal, ASK_WEB_REFUSAL_COPY, webAskRefusalSentence } from './AskWebRefusal';
 import {
   canRefuseInWebBrowser,
-  planWebAskRefusal,
-  type PlanWebAskRefusalInput,
+  extractSafePhotoPart,
+  extractSafeSetPart,
+  hasTransparentGroundInPixels,
+  webDeadEndForInstantUnserved,
+  webRefusalReasonForSetIntent,
 } from './webAskRefusal';
+import { inspectInitialLocalSubmissionV1 } from './askFastPath';
+
+const palette = vi.hoisted(() => ({ latest: [] as readonly PaletteCommand[] }));
+vi.mock('@/ui/primitives/Tooltip', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/Tooltip')>()),
+  Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => null }));
+vi.mock('@/ui/layout/CommandPalette', () => ({
+  CommandPalette: ({ commands }: { commands: readonly PaletteCommand[] }) => { palette.latest = commands; return null; },
+}));
+vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
+vi.mock('@/ui/layout/lazyEditorChrome', () => ({ NextStepsStripMount: () => null }));
 
 const doc = createBlankDocument(1200, 900, 'photo.jpg');
 const originalHost = getPlatformHost();
+let realCommands: readonly PaletteCommand[] = [];
 
-function baseInput(text: string, overrides: Partial<PlanWebAskRefusalInput> = {}): PlanWebAskRefusalInput {
-  return {
-    text,
-    document: doc,
-    photoStatistics: null,
-    availableSetCount: 0,
-    setCompiled: null,
-    markedArea: false,
-    hasTransparentGround: false,
-    hasDraft: false,
-    editorCommands: [],
-    ...overrides,
-  };
-}
-
-function setInput(text: string, overrides: Partial<PlanWebAskRefusalInput> = {}): PlanWebAskRefusalInput {
-  const raw = readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: 5 });
-  return baseInput(text, {
-    document: null,
-    availableSetCount: 5,
-    setCompiled: usableSetRequest(raw, text),
-    ...overrides,
-  });
-}
+beforeAll(async () => {
+  act(() => useEditorStore.setState({ document: doc, experienceMode: 'pro', hubOpen: false, showPanels: true }));
+  render(<EditorCommandRegistryProvider><MenuBar /></EditorCommandRegistryProvider>);
+  fireEvent.keyDown(window, { key: 'k', metaKey: true });
+  await waitFor(() => expect(palette.latest.find(c => c.title === 'Image Size')?.keywords).toContain('resample'), { timeout: 20_000 });
+  realCommands = palette.latest;
+  cleanup();
+}, 30_000);
 
 afterEach(() => {
   cleanup();
@@ -70,126 +76,84 @@ describe('canRefuseInWebBrowser', () => {
   });
 });
 
-describe('planWebAskRefusal', () => {
-  it('allows wishes that need no browser-missing model', () => {
-    for (const wish of [
-      'make it blue',
-      'crop it square',
-      'make it warmer and add a little grain',
-      'resize to 1200x800',
-      'remove the power line',
-      'heal the dust spots',
-      'straighten it',
-      'hello',
-      'undo that',
-    ]) {
-      expect(planWebAskRefusal(baseInput(wish)), wish).toBeNull();
+describe('hasTransparentGroundInPixels', () => {
+  it('reads clear vs opaque ground directly from RGBA pixels', () => {
+    const width = 20, height = 20;
+    const opaque = new Uint8Array(width * height * 4).fill(255);
+    expect(hasTransparentGroundInPixels({ width, height, data: opaque })).toBe(false);
+
+    const cutout = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      const solid = i % width >= 5 && i % width < 15 && i >= 5 * width && i < 15 * width;
+      cutout.set(solid ? [180, 120, 80, 255] : [0, 0, 0, 0], i * 4);
     }
-    expect(planWebAskRefusal(setInput('make all photos brighter and warmer'))).toBeNull();
+    expect(hasTransparentGroundInPixels({ width, height, data: cutout })).toBe(true);
+    expect(hasTransparentGroundInPixels(null)).toBe(false);
+  });
+});
+
+describe('extractSafePhotoPart and extractSafeSetPart with real editor commands', () => {
+  it('never offers bogus partial buttons for posters, stickers, or cutout framing', () => {
+    expect(realCommands.length).toBeGreaterThan(500);
+    expect(extractSafePhotoPart('make a poster with this headline in the free space', doc, null)).toBeNull();
+    expect(extractSafePhotoPart('cut out every product and make stickers', doc, null)).toBeNull();
+    expect(extractSafePhotoPart('white background, square, 10% margin', doc, null)).toBeNull();
   });
 
-  it('never refuses when the photo has a transparent ground or the person marked an area by hand', () => {
-    for (const wish of [
-      'make the background white',
-      'add a soft shadow under the product',
-      'blur the background',
-    ]) {
-      expect(planWebAskRefusal(baseInput(wish, { hasTransparentGround: true })), `transparent: ${wish}`).toBeNull();
-    }
-    for (const wish of [
-      'make the jacket green',
-      'take the person at the back away',
-      'remove this',
-      'make the background white',
-    ]) {
-      expect(planWebAskRefusal(baseInput(wish, { markedArea: true })), `marked: ${wish}`).toBeNull();
-    }
-  });
-
-  it('refuses wishes that need a vision model the browser lacks, naming the exact model need', () => {
-    expect(planWebAskRefusal(baseInput('make the background white'))).toEqual({
-      wish: 'make the background white',
-      reason: 'cutout',
-      part: null,
+  it('offers one button only when the no-model step is a finished standalone wish', () => {
+    expect(extractSafePhotoPart('make it blue and make the background white', doc, null)).toEqual({
+      kind: 'photo',
+      label: 'Make it blue',
+      words: 'make it blue',
     });
-    expect(planWebAskRefusal(baseInput('blur the background'))).toEqual({
-      wish: 'blur the background',
-      reason: 'cutout',
-      part: null,
+    expect(extractSafePhotoPart('crop it square and take the person at the back away', doc, null)).toEqual({
+      kind: 'photo',
+      label: 'Crop it square',
+      words: 'crop it square',
     });
-    expect(planWebAskRefusal(baseInput('add a soft shadow under the product'))).toEqual({
-      wish: 'add a soft shadow under the product',
-      reason: 'cutout',
-      part: null,
-    });
-    expect(planWebAskRefusal(baseInput('take the person at the back away'))).toEqual({
-      wish: 'take the person at the back away',
-      reason: 'remove-and-fill',
-      part: null,
-    });
-    expect(planWebAskRefusal(baseInput('make the jacket green'))).toEqual({
-      wish: 'make the jacket green',
-      reason: 'find-by-name',
-      part: null,
-    });
-    expect(planWebAskRefusal(baseInput('brighten the red mug'))).toEqual({
-      wish: 'brighten the red mug',
-      reason: 'find-by-name',
-      part: null,
-    });
-    expect(planWebAskRefusal(baseInput('cut out every product and make stickers'))).toEqual({
-      wish: 'cut out every product and make stickers',
-      reason: 'cutout',
-      part: null,
-    });
-    expect(planWebAskRefusal(setInput('cut out every product and make stickers'))).toEqual({
-      wish: 'cut out every product and make stickers',
-      reason: 'cutout',
-      part: null,
+    expect(extractSafePhotoPart('take the stranger out and make it warmer', doc, null)).toEqual({
+      kind: 'photo',
+      label: 'Make it warmer',
+      words: 'make it warmer',
     });
   });
 
-  it('reports today’s truth for multi-step wishes that need no model but lack a browser road yet', () => {
-    for (const wish of [
-      'make a poster with this headline in the free space',
-      'make six price cards from this list',
-    ]) {
-      expect(planWebAskRefusal(baseInput(wish)), `photo: ${wish}`).toEqual({
-        wish,
-        reason: 'missing-road',
-        part: null,
-      });
-      expect(planWebAskRefusal(setInput(wish)), `set: ${wish}`).toEqual({
-        wish,
-        reason: 'missing-road',
-        part: null,
-      });
+  it('classifies set intents and extracts only standalone on-device set parts', () => {
+    const warmer = usableSetRequest(readAskSetRequest('make all photos brighter and warmer', { hasOpenDocument: false, availableSetCount: 5 }), 'make all photos brighter and warmer')!;
+    expect(webRefusalReasonForSetIntent(warmer)).toBeNull();
+
+    const stickers = usableSetRequest(readAskSetRequest('cut out every product and make stickers', { hasOpenDocument: false, availableSetCount: 5 }), 'cut out every product and make stickers')!;
+    expect(webRefusalReasonForSetIntent(stickers)).toBe('cutout');
+    expect(extractSafeSetPart(stickers)).toBeNull();
+
+    const compound = usableSetRequest(readAskSetRequest('make all photos warmer and put them on a white background', { hasOpenDocument: false, availableSetCount: 5 }), 'make all photos warmer and put them on a white background')!;
+    expect(webRefusalReasonForSetIntent(compound)).toBe('cutout');
+    const part = extractSafeSetPart(compound);
+    expect(part?.kind).toBe('set');
+    if (part?.kind === 'set') {
+      expect(part.intent.backgroundFill).toBeNull();
+      expect(part.intent.engineStepWords).toBeNull();
+      expect(part.intent.directAdjustmentWords).toBeTruthy();
     }
-    expect(planWebAskRefusal(setInput('rename every photo by what it shows'))).toEqual({
-      wish: 'rename every photo by what it shows',
-      reason: 'missing-road',
-      part: null,
-    });
   });
 
-  it('offers the no-model part as one button when a wish combines a supported part and a model-needing part', () => {
-    expect(planWebAskRefusal(baseInput('make it blue and make the background white'))).toEqual({
-      wish: 'make it blue and make the background white',
-      reason: 'cutout',
-      part: { kind: 'photo', label: 'Make it blue', words: 'make it blue' },
-    });
-    expect(planWebAskRefusal(baseInput('crop it square and take the person at the back away'))).toEqual({
-      wish: 'crop it square and take the person at the back away',
-      reason: 'remove-and-fill',
-      part: { kind: 'photo', label: 'Crop it square', words: 'crop it square' },
-    });
-    const setCompound = planWebAskRefusal(setInput('make all photos warmer and put them on a white background'));
-    expect(setCompound?.reason).toBe('cutout');
-    expect(setCompound?.part?.kind).toBe('set');
-    if (setCompound?.part?.kind === 'set') {
-      expect(setCompound.part.intent.backgroundFill).toBeNull();
-      expect(setCompound.part.intent.engineStepWords).toBeNull();
-      expect(setCompound.part.intent.directAdjustmentWords).toBeTruthy();
+  it('lets real editor commands and on-device extensions answer instant-unserved turns without refusal', () => {
+    for (const wish of ['extend the photo to a square', 'old photo scratches and fade', 'resize to 1200x800', 'export as PNG']) {
+      const fast = inspectInitialLocalSubmissionV1({ text: wish, document: doc, photoStatistics: null });
+      if (fast.kind === 'instant-unserved') {
+        expect(webDeadEndForInstantUnserved({
+          wish, document: doc, markedArea: false, isTransparent: false, commands: realCommands,
+          brief: fast.brief, refusal: fast.refusal, reply: fast.reply,
+        }), wish).toBeNull();
+      }
+    }
+    const takeAway = inspectInitialLocalSubmissionV1({ text: 'take the person at the back away', document: doc, photoStatistics: null });
+    expect(takeAway.kind).toBe('instant-unserved');
+    if (takeAway.kind === 'instant-unserved') {
+      expect(webDeadEndForInstantUnserved({
+        wish: 'take the person at the back away', document: doc, markedArea: false, isTransparent: false, commands: realCommands,
+        brief: takeAway.brief, refusal: takeAway.refusal, reply: takeAway.reply,
+      })).toBe('remove-and-fill');
     }
   });
 });
@@ -253,5 +217,74 @@ describe('AskWebRefusal component', () => {
     expect(screen.queryByRole('link', { name: ASK_WEB_REFUSAL_COPY.getMacApp })).toBeNull();
     expect(screen.getByRole('button', { name: ASK_WEB_REFUSAL_COPY.copyWish })).toBeTruthy();
     expect(screen.getByRole('button', { name: ASK_WEB_REFUSAL_COPY.editByHand })).toBeTruthy();
+  });
+
+  it('orders Use Simpler Cut-Out second on Mac, first on non-Mac, notes rougher edges and 176 MB download, and hides when unsupported', () => {
+    const onSimpler = vi.fn();
+    const cutoutRefusal = {
+      wish: 'make the background white',
+      reason: 'cutout' as const,
+      part: null,
+      simplerCutout: { kind: 'photo' as const, wish: 'make the background white' },
+    };
+
+    // Mac: Get the Mac App -> Use Simpler Cut-Out -> Copy Wish -> Edit by Hand; notes 176 MB when not cached.
+    const macRender = render(
+      <AskWebRefusal
+        refusal={cutoutRefusal}
+        isMacBrowser={true}
+        canUseSimplerCutout={true}
+        cutoutModelOnDevice={false}
+        onUseSimplerCutout={onSimpler}
+        onShowEditorPanels={vi.fn()}
+      />,
+    );
+    const macActions = [...macRender.container.querySelectorAll('a, button')].map(el => el.textContent?.trim());
+    expect(macActions).toEqual([
+      ASK_WEB_REFUSAL_COPY.getMacApp,
+      ASK_WEB_REFUSAL_COPY.useSimplerCutout,
+      ASK_WEB_REFUSAL_COPY.copyWish,
+      ASK_WEB_REFUSAL_COPY.editByHand,
+    ]);
+    expect(macRender.container.querySelector('[data-ask-web-refusal-simpler-note]')?.textContent).toContain('rougher');
+    expect(macRender.container.querySelector('[data-ask-web-refusal-simpler-note]')?.textContent).toContain('176 MB');
+    fireEvent.click(screen.getByRole('button', { name: ASK_WEB_REFUSAL_COPY.useSimplerCutout }));
+    expect(onSimpler).toHaveBeenCalledWith(cutoutRefusal.simplerCutout, true);
+    cleanup();
+
+    // Non-Mac with cached model: Use Simpler Cut-Out is FIRST; omits download size.
+    const winRender = render(
+      <AskWebRefusal
+        refusal={cutoutRefusal}
+        isMacBrowser={false}
+        canUseSimplerCutout={true}
+        cutoutModelOnDevice={true}
+        onUseSimplerCutout={onSimpler}
+        onShowEditorPanels={vi.fn()}
+      />,
+    );
+    const winActions = [...winRender.container.querySelectorAll('a, button')].map(el => el.textContent?.trim());
+    expect(winActions).toEqual([
+      ASK_WEB_REFUSAL_COPY.useSimplerCutout,
+      ASK_WEB_REFUSAL_COPY.copyWish,
+      ASK_WEB_REFUSAL_COPY.editByHand,
+    ]);
+    const cachedNote = winRender.container.querySelector('[data-ask-web-refusal-simpler-note]')?.textContent ?? '';
+    expect(cachedNote).toContain('rougher');
+    expect(cachedNote).not.toContain('176 MB');
+    cleanup();
+
+    // Browser that cannot run simpler cut-out: button and note are absent.
+    const noWasmRender = render(
+      <AskWebRefusal
+        refusal={cutoutRefusal}
+        isMacBrowser={true}
+        canUseSimplerCutout={false}
+        onUseSimplerCutout={onSimpler}
+        onShowEditorPanels={vi.fn()}
+      />,
+    );
+    expect(noWasmRender.container.querySelector('[data-ask-web-refusal-simpler]')).toBeNull();
+    expect(noWasmRender.container.querySelector('[data-ask-web-refusal-simpler-note]')).toBeNull();
   });
 });

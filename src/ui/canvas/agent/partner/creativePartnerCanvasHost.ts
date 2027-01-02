@@ -17,10 +17,8 @@ import { excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackg
 import { alreadyDoneClauses, withoutUnheldLook } from './creativePartnerUnheldLook';
 import { askedForLightItHas, sideShadeStep } from './creativePartnerMissingLight';
 import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
-import {
-  buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
-  readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1,
-} from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
+import { buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1, readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
+import { canRefuseInWebBrowser } from '@/lib/shell/macAppLink';
 import { subjectBackgroundCapabilityAdmitsV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundCapability';
 import { LOOK_EXCLUSION_SCOPE_WORDS } from '@/lib/automation/agent/creativePartner/regions/lookExclusion';
 import { findSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
@@ -639,7 +637,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     changed: () => { nativeReview = null; clearProgressive(); clearRegion(); clearTaste(); provider.invalidate(); },
   });
   const productSteps = createCreativePartnerProductStepsV1({
-    keptGraph: () => keptGraph()?.draft.graph ?? null, productEditBlock: graph => native?.productEditBlock?.(graph),
+    keptGraph: () => keptGraph()?.draft.graph ?? null, productEditBlock: graph => native?.productEditBlock?.(graph), isWebCutoutRefused: () => subjectBackground?.isWebCutoutRefused() ?? false,
     interpretPhotoStep: (request, signal, briefWhite, stepOffset) => stages.interpretPhotoStep(request, signal, briefWhite, stepOffset),
   });
   const { interpretCompoundPhoto } = productSteps;
@@ -878,7 +876,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (!native || !environmentCurrent()) return refused('stale-source');
       }
       const liveDoc = bound?.document ?? read()?.document ?? null;
-      if (stepOffset === undefined) clearAskCutoutFinder();
+      if (stepOffset === undefined) { clearAskCutoutFinder(); subjectBackground?.clearWebCutoutRefused(); }
       const activeAskArea = request.attempt.origin === 'local' ? resolveActiveAskArea(liveDoc) : null;
       const hasMarkedAskArea = activeAskArea !== null && isAskMarkedArea(activeAskArea);
       const shopOperation = request.attempt.origin === 'local' ? readCreativeAssignmentShopOperationV1(request.text, request) : null;
@@ -2492,7 +2490,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         ports.markDirty();
         return refined;
       },
-      cutout: async (source, rgba, signal, options) => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).computeSubjectCutoutWithFinder(source, rgba, (source.identity as Partial<Document>)?.id ?? bound?.document.id ?? '', signal, { computeQuickBase: async (src, stop, onRefusalReason) => (await import('@/ui/projects/marketplace-batch-lazy/subjectCutout')).computeSubjectCutout(src, stop, undefined, { retainRuntime: true, litBackdrop: true, onRefusalReason }) }, options),
+      refusesOpaqueCutout: () => canRefuseInWebBrowser(), cutout: async (source, rgba, signal, options) => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).computeSubjectCutoutWithFinder(source, rgba, (source.identity as Partial<Document>)?.id ?? bound?.document.id ?? '', signal, { computeQuickBase: async (src, stop, onRefusalReason) => (await import('@/ui/projects/marketplace-batch-lazy/subjectCutout')).computeSubjectCutout(src, stop, undefined, { retainRuntime: true, litBackdrop: true, onRefusalReason }) }, options),
       canUpgradeQuickCutout: async () => (await import('@/ui/canvas/cutout-finder/subjectObjectFinder')).isSubjectObjectFinderReady(),
       lastLook: async (...input) => (await import('@/ui/canvas/segmentation-lazy/askCutoutFinish')).finishAskCutout(...input),
       strands: async (source, alpha, hair, signal) => {
@@ -2533,7 +2531,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     prepareSource: () => { preparationEnabled = true; schedulePreparation(); },
     pausePreparation: () => { preparationEnabled = false; discardPrepared(); photoStatistics.invalidate(); },
     subjectBackground: {
-      getRefusalCause: () => refusalCause,
+      getRefusalCause: () => refusalCause, isWebCutoutRefused: () => subjectBackground?.isWebCutoutRefused() ?? false, allowSimplerCutoutForNextTurn: () => { subjectBackground?.allowSimplerCutoutForNextTurn(); },
       getFailure: () => productSteps.failure ?? subjectBackground?.getFailure() ?? null,
       hasDraft: () => controller.client.getView().currentDraft?.graph.regions.some(region =>
         markedAreaAcceptanceIds.has(region.acceptanceId)

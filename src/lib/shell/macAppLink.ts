@@ -1,5 +1,30 @@
+import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+
 /** Where the browser points people for the Mac app; when a direct download exists, only this constant changes. */
 export const MAC_APP_URL = 'https://github.com/josenunezwork/Photo-Editor/blob/main/desktop/README.md#build-and-run-locally';
+
+/**
+ * Browser-only refusal gate: inactive in the Mac app (`programBox !== null`) and in agentic browser builds
+ * (`__AGENTIC_PROVIDERS__ === true`) where the older BYO-key / local-engine road stays available.
+ */
+export function canRefuseInWebBrowser(
+  host: Pick<PlatformHost, 'programBox'> = getPlatformHost(),
+  agenticProviders: boolean = typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__,
+): boolean {
+  return host.programBox === null && !agenticProviders;
+}
+
+const MINIMAL_WASM_MODULE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+
+/** True when this browser can run the simpler on-device cut-out (WebAssembly available and permitted). */
+export function canRunBrowserSimplerCutout(): boolean {
+  try {
+    if (typeof WebAssembly !== 'object' || WebAssembly === null || typeof WebAssembly.instantiate !== 'function') return false;
+    return typeof WebAssembly.validate !== 'function' || WebAssembly.validate(MINIMAL_WASM_MODULE);
+  } catch {
+    return false;
+  }
+}
 
 export interface MacBrowserNavigator {
   readonly userAgent?: string;
