@@ -6,6 +6,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { openPyDesk } from '../pydesk/pyDesk';
@@ -13,9 +14,6 @@ import { deskTools } from './pyDeskTools';
 import { finderByWordsHere } from './shellModels';
 
 const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
-const { values: { keep, plain } } = parseArgs({ args: process.argv.slice(process.argv.indexOf('--') + 1 || 2), options: { keep: { type: 'string' }, plain: { type: 'boolean' } } });
-const at = keep ? resolve(keep) : realpathSync(mkdtempSync(join(tmpdir(), 'py-desk-look-')));
-mkdirSync(at, { recursive: true });
 
 const BEGIN = `
 import csv, json, time
@@ -57,14 +55,34 @@ cg.save(page, 'cards.png')
 print('\\n' + json.dumps({'made': len(made), 'files': sum(len(one.files) for one in made), 'left': [[one.name, one.why] for one in made.left], 'seconds': {'first': first, 'again': again, 'sheet': sheet}}))
 `;
 
-const facts = async (folder: string, ...cells: readonly string[]): Promise<Record<string, unknown>> => {
-  const byWords = plain ? null : await finderByWordsHere(), desk = await openPyDesk({ folder: join(at, folder), store: join(at, 'store'), photos: readdirSync(SAMPLES).filter((name) => name.endsWith('.jpg')).map((name) => join(SAMPLES, name)), tools: deskTools(join(at, 'cuts'), byWords), limits: { ms: 240_000 } });
+export interface OneLookResult {
+  readonly look: { readonly photos: readonly { readonly photo: string; readonly edge: string; readonly fills: number; readonly foot: number; readonly ground: readonly number[] }[]; readonly left: readonly string[] };
+  readonly 'in another request': Record<string, unknown>;
+  readonly cards: { readonly made: number; readonly files: number; readonly left: readonly (readonly [string, string])[] };
+}
+
+export async function runOneLook({ keep, plain = false }: { readonly keep?: string; readonly plain?: boolean } = {}): Promise<OneLookResult> {
+  const at = keep ? resolve(keep) : realpathSync(mkdtempSync(join(tmpdir(), 'py-desk-look-')));
+  mkdirSync(at, { recursive: true });
+  const photos = readdirSync(SAMPLES).filter((name) => name.endsWith('.jpg')).map((name) => join(SAMPLES, name));
+  const facts = async (folder: string, ...cells: readonly string[]): Promise<Record<string, unknown>> => {
+    const byWords = plain ? null : await finderByWordsHere();
+    const desk = await openPyDesk({ folder: join(at, folder), store: join(at, 'store'), photos, tools: deskTools(join(at, 'cuts'), byWords), limits: { ms: 240_000 } });
+    try {
+      let said: Record<string, unknown> = {};
+      for (const cell of cells) { const { printed, why } = await desk.run(cell); if (why !== null) throw new Error(`The cell in “${folder}” ended: ${why}`); said = JSON.parse(printed.trim().split('\n').at(-1) ?? '{}') as Record<string, unknown>; }
+      return { 'by words': byWords !== null, ...said };
+    } finally { await desk.close(); }
+  };
   try {
-    let said: Record<string, unknown> = {};
-    for (const cell of cells) { const { printed, why } = await desk.run(cell); if (why !== null) throw new Error(`The cell in “${folder}” ended: ${why}`); said = JSON.parse(printed.trim().split('\n').at(-1) ?? '{}') as Record<string, unknown>; }
-    return { 'by words': byWords !== null, ...said };
-  } finally { await desk.close(); }
-};
-const look = await facts('look', `${BEGIN}\nprint('{}')`, LOOK), anew = await facts('look anew', `${BEGIN}\nprint(json.dumps({'seconds': timed(look)[1]}))`), cards = await facts('cards', `${BEGIN}\nprint('{}')`, CARDS);
-if (!keep) rmSync(at, { recursive: true, force: true });
-console.log(JSON.stringify({ look, 'in another request': anew, cards }));
+    const look = await facts('look', `${BEGIN}\nprint('{}')`, LOOK) as unknown as OneLookResult['look'];
+    const anew = await facts('look anew', `${BEGIN}\nprint(json.dumps({'seconds': timed(look)[1]}))`);
+    const cards = await facts('cards', `${BEGIN}\nprint('{}')`, CARDS) as unknown as OneLookResult['cards'];
+    return { look, 'in another request': anew, cards };
+  } finally { if (!keep) rmSync(at, { recursive: true, force: true }); }
+}
+
+if (!process.env.VITEST && process.argv[1] && (resolve(process.argv[1]) === fileURLToPath(import.meta.url) || /(?:^|[\\/])vite-node(?:\.m?js)?$/u.test(process.argv[1]))) {
+  const { values: { keep, plain } } = parseArgs({ args: process.argv.slice(process.argv.indexOf('--') + 1 || 2), options: { keep: { type: 'string' }, plain: { type: 'boolean' } } });
+  console.log(JSON.stringify(await runOneLook({ keep, plain })));
+}

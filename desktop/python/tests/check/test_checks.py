@@ -16,13 +16,14 @@ from cg import check  # noqa: E402
 from cg.check import _fill, _pixels, _rest  # noqa: E402
 
 ANSWERS = json.loads((HERE / "answers.json").read_text())
-CASES = {(one[0], one[1]): one for one in cases.all_cases()}
 CHECKS = list(dict.fromkeys(one["check"] for one in ANSWERS))
 # The same sums added up in another order, some of them held in 32 bits, part by less than this.
 CLOSE = 1e-5
-# test.sh runs the cases in parts side by side, "2/4" for the third of four; every case is in just one of them.
+# test.sh runs the cases in parts side by side, "2/7" for the third of seven; every case is in just one of them.
 PART, PARTS = (int(n) for n in os.environ.get("CHECK_PART", "0/1").split("/"))
 assert 0 <= PART < PARTS
+MY_GROUPS = set(cases.GROUPS[PART::PARTS])
+CASES = {(one[0], one[1]): one for one in cases.all_cases(MY_GROUPS if PARTS > 1 else None)}
 
 
 def run(name, given, args, is_twin=False):
@@ -138,7 +139,9 @@ def copy_of(size, long=1400):
 class ChecksOfAPicture(unittest.TestCase):
     def test_gives_the_answer_of_the_app(self):
         self.assertGreater(len(ANSWERS), 500)
-        for answer in ANSWERS[PART::PARTS]:
+        mine = [answer for answer in ANSWERS if cases.group_of(answer["name"]) in MY_GROUPS]
+        self.assertEqual(len(mine), len(CASES))
+        for answer in mine:
             name = answer["check"]
             with self.subTest(check=name, case=answer["name"]):
                 _, _, _, given, args = CASES[name, answer["name"]]
@@ -151,8 +154,9 @@ class ChecksOfAPicture(unittest.TestCase):
     def test_catches_what_is_spoiled_and_passes_what_is_good(self):
         for name in CHECKS:
             known = [one for one in CASES.values() if one[0] == name and one[2] is not None]
-            self.assertEqual({one[2] for one in known}, {True, False}, name)
-            for _, case, good, given, args in known[PART::PARTS]:
+            if PARTS == 1 or ("other" in MY_GROUPS and name not in ("changed", "not_empty")) or (MY_GROUPS - {"other"} and name in ("changed", "not_empty")):
+                self.assertEqual({one[2] for one in known}, {True, False}, name)
+            for _, case, good, given, args in known:
                 with self.subTest(check=name, case=case):
                     got = run(name, given, args)
                     self.assertIs(got.ok, good, got.why)

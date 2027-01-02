@@ -136,6 +136,28 @@ it('scales shapes (with fromVectorData mask), real masks, text, and effects clea
   expect(plate!.effects!.dropShadow![0]!.distance!.value).toBe(8);
 });
 
+it('scales layer effects on groups when resizing', async () => {
+  const bytes = new Uint8Array(writePsdUint8Array({
+    width: 300, height: 200, imageData: rectImg(300, 200, '#eeeeee'),
+    children: [{
+      name: 'ShadowGroup',
+      opened: true,
+      blendMode: 'pass through',
+      effects: { dropShadow: [{ enabled: true, present: true, showInDialog: true, color: { r: 0, g: 0, b: 0 }, opacity: 0.4, angle: 90, distance: { units: 'Pixels', value: 4 }, size: { units: 'Pixels', value: 6 }, blendMode: 'multiply' }] },
+      children: [{ name: 'Box', left: 50, top: 40, right: 150, bottom: 100, imageData: rectImg(100, 60, '#224466') }],
+    }],
+  }, { noBackground: true }));
+  const { folder, kit } = makeEnv({ 'grp.psd': bytes });
+  const doc = await kit.openFile('grp.psd');
+  doc.one('ShadowGroup').resize({ width: 200 });
+  doc.saveCopy('scaled-group.psd');
+
+  const saved = readPsd(folder.results[0]!.bytes, { useImageData: true });
+  const group = saved.children![0]!;
+  expect(group.effects?.dropShadow?.[0]?.distance?.value).toBe(8);
+  expect(group.effects?.dropShadow?.[0]?.size?.value).toBe(12);
+});
+
 it('turns smart objects into pixels and names them explicitly while keeping siblings live', async () => {
   const inner = writePsdUint8Array({ width: 20, height: 20, children: [{ name: 'in', left: 0, top: 0, imageData: rectImg(20, 20, '#ff0000') }] }, { noBackground: true });
   const id = '11111111-2222-3333-4444-555555555555';

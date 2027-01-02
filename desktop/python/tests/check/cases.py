@@ -73,30 +73,35 @@ def grown(mask, by):
 
 def laid(over, under, mask):
     """`over` where the mask is, `under` elsewhere."""
-    m = mask.astype(np.int64)[..., None]
-    return rgba((over[..., :3].astype(np.int64) * m + under[..., :3].astype(np.int64) * (255 - m) + 127) // 255)
+    m = mask.astype(np.int32)[..., None]
+    return rgba((over[..., :3].astype(np.int32) * m + under[..., :3].astype(np.int32) * (255 - m) + 127) // 255)
+
+
+def _int_median(values):
+    counts = np.bincount(values.ravel(), minlength=766)
+    return int(np.searchsorted(counts.cumsum(), (values.size >> 1) + 1))
 
 
 def tinted(img, color):
     """The color in the light and shade of the picture."""
-    rgb = np.array([int(color[n:n + 2], 16) for n in (1, 3, 5)]) if isinstance(color, str) else np.array(color)
-    light = img[..., :3].astype(np.int64).sum(axis=2, keepdims=True)
-    usual = int(np.sort(light, axis=None)[light.size >> 1])
+    rgb = np.array([int(color[n:n + 2], 16) for n in (1, 3, 5)], np.int32) if isinstance(color, str) else np.array(color, np.int32)
+    light = img[..., :3].sum(axis=2, dtype=np.int32, keepdims=True)
+    usual = _int_median(light)
     return rgba(rgb * light // max(1, usual))
 
 
 def tone_of(img, mask, color):
     """The same, its middle light being that of the thing in the mask."""
-    rgb = np.array([int(color[n:n + 2], 16) for n in (1, 3, 5)])
-    light = img[..., :3].astype(np.int64).sum(axis=2)
-    usual = int(np.sort(light[mask > 200])[np.count_nonzero(mask > 200) >> 1])
+    rgb = np.array([int(color[n:n + 2], 16) for n in (1, 3, 5)], np.int32)
+    light = img[..., :3].sum(axis=2, dtype=np.int32)
+    usual = _int_median(light[mask > 200])
     return rgba(rgb * light[..., None] // max(1, usual))
 
 
 def whitened(img, mask):
     """White with all of its folds, and nowhere burnt out."""
-    light = img[..., :3].astype(np.int64).sum(axis=2, keepdims=True)
-    return rgba(np.array((150, 150, 148)) + 100 * light // max(1, int(light[mask > 200].max())))
+    light = img[..., :3].sum(axis=2, dtype=np.int32, keepdims=True)
+    return rgba(np.array((150, 150, 148), np.int32) + 100 * light // max(1, int(light[mask > 200].max())))
 
 
 def box_mask(img, x0, y0, x1, y1):
@@ -116,7 +121,7 @@ def plain(img, color):
 def blurred(img, by):
     """The mean of the pixels around, in whole numbers."""
     size = 2 * by + 1
-    edged = np.pad(img[..., :3].astype(np.int64), ((by + 1, by), (by + 1, by), (0, 0)), "edge").cumsum(axis=0).cumsum(axis=1)
+    edged = np.pad(img[..., :3].astype(np.int32), ((by + 1, by), (by + 1, by), (0, 0)), "edge").cumsum(axis=0, dtype=np.int32).cumsum(axis=1, dtype=np.int32)
     return rgba((edged[size:, size:] - edged[:-size, size:] - edged[size:, :-size] + edged[:-size, :-size]) // (size * size))
 
 
@@ -161,16 +166,27 @@ def on(where):
     return where.astype(np.uint8) * 255
 
 
-def all_cases():
+GROUPS = ("backpack", "bowl", "lamp", "mug", "shoe", "vase", "other")
+
+
+def group_of(name):
+    for one in GROUPS[:-1]:
+        if name == one or name.startswith(one + " "):
+            return one
+    return "other"
+
+
+def all_cases(groups=None):
     """(check, name, whether it is a good one, pictures and masks, plain arguments). Masks are 0 to 255."""
+    want = set(GROUPS) if groups is None else set(groups)
     out = []
 
     def add(check, name, good, given, **args):
         out.append((check, name, good, given, args))
-    d = Drawn()
     names = ("backpack", "bowl", "lamp", "mug", "shoe", "vase")
-    dog = sample("dog", 3)
     for name in names:
+        if name not in want:
+            continue
         photo = sample(name)
         mask, empty = mask_of(photo), bare(photo)
         h, w = mask.shape
@@ -357,6 +373,10 @@ def all_cases():
         add("print_place", f"{name} with a print anywhere", None, {"before": photo, "after": spot}, corners=six, at=None)
         add("print_place", f"{name} with a print on a round face", None, {"before": photo, "after": spot}, corners=six, at=[0.2, 0.7])
 
+    if "other" not in want:
+        return out
+    d = Drawn()
+    dog = sample("dog", 3)
     # The beach: no even ground, so its places are drawn.
     h, w = dog.shape[:2]
     body = cv2.ellipse(np.zeros((h, w), np.uint8), (w * 66 // 100, h // 2), (w // 9, h // 4), 0, 0, 360, 255, -1)

@@ -179,25 +179,56 @@ def repeated(img, cover):
     usual = float(np.median(strong[inside < 0.02]))
     least = max(VISIBLE, 0.7 * usual)
 
+    own_mask = inside > 0.9
+    own_ys, own_xs = np.nonzero(own_mask)
+    oy0, oy1 = (int(own_ys.min()), int(own_ys.max()) + 1) if own_ys.size else (0, 0)
+    ox0, ox1 = (int(own_xs.min()), int(own_xs.max()) + 1) if own_xs.size else (0, 0)
+
+    def _corr(y0, x0, y1, x1):
+        a, b = fine[y0:y0 + n, x0:x0 + n], fine[y1:y1 + n, x1:x1 + n]
+        a, b = a - a.mean(), b - b.mean()
+        denom = float(np.sqrt((a * a).sum() * (b * b).sum()))
+        return float((a * b).sum() / denom) if denom > 1e-9 else 0.0
+
     def read(is_own):
         """Of each piece that is strong enough to be seen the likeness, the step to the place where it lies again best, its own place, and how far from chance that is."""
         hop = HOP if is_own else 2 * HOP
-        ys, xs = np.nonzero((inside > 0.9 if is_own else inside < 0.02)[::hop, ::hop])
+        ys, xs = np.nonzero((own_mask if is_own else inside < 0.02)[::hop, ::hop])
         out = []
         for y, x in list(zip(ys * hop, xs * hop))[::max(1, ys.size // (700 if is_own else 250))]:
             if strong[y, x] <= least:
                 continue
             t, l = max(0, y - 2 * n), max(0, x - 2 * n)
-            like = cv2.matchTemplate(fine[t:y + 3 * n, l:x + 3 * n], fine[y:y + n, x:x + n], cv2.TM_CCOEFF_NORMED)
-            down, across = np.ogrid[t - y:t - y + like.shape[0], l - x:l - x + like.shape[1]]
-            where = inside[t:t + like.shape[0], l:l + like.shape[1]]
-            ok = (where > 0.9 if is_own else where < 0.02) & ((np.abs(down) >= APART) | (np.abs(across) >= APART)) & (like[down // 2 + y - t, across // 2 + x - l] < HALF_WAY)
+            b_end, r_end = min(high, y + 3 * n), min(wide, x + 3 * n)
+            if is_own:
+                t, l = max(t, oy0), max(l, ox0)
+                b_end, r_end = min(b_end, oy1 + n - 1), min(r_end, ox1 + n - 1)
+            if b_end - t < n or r_end - l < n:
+                out.append((0, 0, 0, y, x, 0))
+                continue
+            where = inside[t:b_end - n + 1, l:r_end - n + 1]
+            down, across = np.ogrid[t - y:b_end - n + 1 - y, l - x:r_end - n + 1 - x]
+            cand = (where > 0.9 if is_own else where < 0.02) & ((np.abs(down) >= APART) | (np.abs(across) >= APART))
+            if not cand.any():
+                out.append((0, 0, 0, y, x, 0))
+                continue
+            like = cv2.matchTemplate(fine[t:b_end, l:r_end], fine[y:y + n, x:x + n], cv2.TM_CCOEFF_NORMED)
+            ok = cand & (like[down // 2 + y - t, across // 2 + x - l] < HALF_WAY)
             if not ok.any():
                 out.append((0, 0, 0, y, x, 0))
                 continue
             at = np.unravel_index(np.where(ok, like, -1).argmax(), like.shape)
             by = np.array([at[0] + t - y, at[1] + l - x])
-            third = max((float(like[tuple(spot)]) for spot in ([y - t, x - l] - by, [y - t, x - l] + 2 * by) if (spot >= 0).all() and (spot < like.shape).all()), default=0.0)
+            third = 0.0
+            if is_own and strong[y, x] < STANDS_OUT * usual:
+                min_y, max_y = max(0, y - 2 * n), min(high - n, y + 2 * n)
+                min_x, max_x = max(0, x - 2 * n), min(wide - n, x + 2 * n)
+                vals = []
+                for sy, sx in ((y - int(by[0]), x - int(by[1])), (y + 2 * int(by[0]), x + 2 * int(by[1]))):
+                    if min_y <= sy <= max_y and min_x <= sx <= max_x:
+                        ly, lx = sy - t, sx - l
+                        vals.append(float(like[ly, lx]) if 0 <= ly < like.shape[0] and 0 <= lx < like.shape[1] else _corr(y, x, sy, sx))
+                third = max(vals, default=0.0)
             much = min(float(like[at]), third) if is_own and strong[y, x] < STANDS_OUT * usual else float(like[at])
             few = min(marks[y, x], marks[y + by[0], x + by[1]])
             out.append((much, *by, y, x, np.arctanh(np.clip(much, 0, 0.9999)) * np.sqrt(max(few - 3, 0))))
