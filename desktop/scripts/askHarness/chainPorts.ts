@@ -102,25 +102,35 @@ export function eyeByCommand(desk: string, signal: AbortSignal, model: keyof typ
 
 /** `isAll`: whether what it has said so far is all that it will say. Then nobody waits for its end, which `onEnd` hears of; the tie and `signal` hold it until then. */
 interface Told { readonly cwd?: string; readonly isAll?: (out: string) => boolean; readonly onEnd?: () => void }
+const AFTER_MS = 10_000;
 function commandSays(command: string, args: readonly string[], given: string, signal: AbortSignal, env = process.env, { cwd, isAll, onEnd = () => undefined }: Told = {}): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawnTied(command, args, { stdio: ['pipe', 'pipe', 'inherit'], signal, env, ...(cwd === undefined ? {} : { cwd }) });
-    let out = '';
-    child.stdout.setEncoding('utf8').on('data', (piece: string) => { out += piece; if (piece.includes('\n') && isAll?.(out)) resolve(out); });
+    const after = new AbortController(), child = spawnTied(command, args, { stdio: ['pipe', 'pipe', 'inherit'], signal: isAll ? AbortSignal.any([signal, after.signal]) : signal, env, ...(cwd === undefined ? {} : { cwd }) });
+    let out = '', isDone = false, grace: ReturnType<typeof setTimeout> | undefined;
+    child.stdout.setEncoding('utf8').on('data', (piece: string) => {
+      if (isDone) return;
+      out += piece;
+      if (piece.includes('\n') && isAll?.(out)) {
+        isDone = true;
+        grace = setTimeout(() => { after.abort(); }, AFTER_MS);
+        grace.unref();
+        resolve(out);
+      }
+    });
     child.once('error', reject);
-    child.once('close', () => { resolve(out); onEnd(); });
+    child.once('close', () => { clearTimeout(grace); isDone = true; resolve(out); onEnd(); });
     child.stdin.on('error', () => undefined).end(given);
   });
 }
 
-interface ClaudeResult { readonly is_error?: boolean; readonly result?: string; readonly total_cost_usd?: number }
+interface ClaudeResult { readonly type?: unknown; readonly is_error?: boolean; readonly result?: string; readonly total_cost_usd?: number }
 /** The last whole line that ends a question. Behind it comes nothing of the answer, and the command takes another half second to end. */
-const resultIn = (out: string): ClaudeResult | undefined => out.slice(0, out.lastIndexOf('\n') + 1).split('\n').filter((line) => line.includes('"type":"result"')).map((line) => JSON.parse(line) as ClaudeResult).at(-1);
+const resultIn = (out: string): ClaudeResult | undefined => out.slice(0, out.lastIndexOf('\n') + 1).split('\n').filter((line) => line.includes('"type"') && line.includes('"result"')).flatMap((line) => { try { const one = JSON.parse(line) as ClaudeResult; return one && typeof one === 'object' && one.type === 'result' ? [one] : []; } catch { return []; } }).at(-1);
 const isAnswer = (one: ClaudeResult | undefined): one is ClaudeResult & { readonly result: string } => one !== undefined && !one.is_error && typeof one.result === 'string';
 /** In a fresh folder each time: the command keeps notes of its own for each folder that it was ever started in. */
 async function byCommand(model: string, page: string, content: unknown, effort: string, from: number, signal: AbortSignal, env = process.env): Promise<ModelAnswer> {
-  const folder = mkdtempSync(join(tmpdir(), 'ask-claude-')), leave = (): void => { rmSync(folder, { recursive: true, force: true }); };
-  const out = await commandSays('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, signal, { ...env, ...CLAUDE_ALONE, ...claudeKeeps(page) }, { cwd: folder, isAll: (said) => { try { return isAnswer(resultIn(said)); } catch { return false; } }, onEnd: leave }).catch((error: unknown) => { leave(); throw error; });
+  const folder = mkdtempSync(join(tmpdir(), 'ask-claude-')), leave = (): void => { try { rmSync(folder, { recursive: true, force: true }); } catch { /* The system clears it. */ } };
+  const out = await commandSays('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, signal, { ...env, ...CLAUDE_ALONE, ...claudeKeeps(page) }, { cwd: folder, isAll: (said) => isAnswer(resultIn(said)), onEnd: leave }).catch((error: unknown) => { leave(); throw error; });
   const last = resultIn(`${out}\n`);
   if (!isAnswer(last)) throw Object.assign(new NoAnswer(`claude gave no answer${last?.result ? `: ${last.result.slice(0, 200)}` : ''}.`), { heard: out });
   return { text: last.result, usd: last.total_cost_usd ?? 0, ms: Date.now() - from };

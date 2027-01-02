@@ -16,7 +16,7 @@ const VITE_ENV = JSON.stringify({ BASE_URL: '/', DEV: true, MODE: 'development',
 /** @type {import('esbuild').Plugin} Each file goes on finding what lies beside it, and node finds a file of a package that is named without its ending. */
 const OWN_PLACE = { name: 'own-place', setup: (on) => {
   const { resolve } = nodeModule.createRequire(ENTRY);
-  on.onResolve({ filter: /^(?:@[a-z][^/]*\/)?[a-z][^/:]*\/(?:.*\/)?[^/.]+$/ }, ({ path }) => ({ path: pathToFileURL(resolve(path)).href, external: true }));
+  on.onResolve({ filter: /^(?:@[a-z][^/]*\/)?[a-z][^/:]*\/(?:.*\/)?[^/.]+$/ }, ({ path }) => { try { return { path: pathToFileURL(resolve(path)).href, external: true }; } catch { return null; } });
   on.onLoad({ filter: /\.(?:ts|tsx|mjs)$/ }, async ({ path }) => {
     const text = await readFile(path, 'utf8');
     if (!/import\.meta\.(?:url|dirname)/u.test(text)) return null;

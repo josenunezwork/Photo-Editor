@@ -1,6 +1,6 @@
 /** The app's two cut-out models on the graphics chip, for a process without a page. Their files lie in the folder of the models that the command line fetches; `npm run desk:models` brings those of the stronger one there. */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
@@ -25,4 +25,8 @@ export const strongMask = maskBy(graphicsRun(() => ({ is: 'strongCutter', files:
 const usual = graphicsRun(() => { const folder = liteRtWasmDirectory(), { byteLength, fileName, sha256 } = SALIENT_OBJECT_MODEL; return { is: 'usualCutter', script: join(folder, 'litert_wasm_internal.js'), files: [shipped(join(folder, 'litert_wasm_internal.wasm')), { path: join(localModelCacheDirectory(), fileName), byteLength, sha256 }] }; });
 export const usualMask = maskBy(usual);
 /** Opens its page before anybody asks, for whoever knows that the first question is coming. */
-export const usualAhead = (signal: AbortSignal): void => { usual.ahead(signal); };
+export const usualAhead = (signal: AbortSignal): void => {
+  const { byteLength, fileName } = SALIENT_OBJECT_MODEL;
+  try { if (statSync(join(localModelCacheDirectory(), fileName)).size !== byteLength) return; } catch { return; }
+  usual.ahead(signal);
+};

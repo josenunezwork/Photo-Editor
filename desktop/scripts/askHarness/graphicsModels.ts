@@ -31,15 +31,23 @@ interface Opened { readonly ask: (op: number, bytes: Uint8Array) => Promise<Uint
 async function openGraphics(model: ModelAt, life: AbortSignal, onGone: () => void): Promise<Opened> {
   const lacks = lacksBox();
   // Electron's own index would fetch what is missing.
-  if (lacks) throw new NotHere(lacks);
+  if (lacks) { onGone(); throw new NotHere(lacks); }
+  if (life.aborted) { onGone(); throw new Error('The page of the graphics chip ended.'); }
   const need = createRequire(nodePath.join(import.meta.dirname, '../../package.json')), electron = need('electron') as unknown as string, { build } = need('esbuild') as typeof import('esbuild');
   const folder = mkdtempSync(nodePath.join(tmpdir(), 'graphics-')), of = (name: string): string => nodePath.join(import.meta.dirname, name), to = (name: string): string => nodePath.join(folder, name);
-  await Promise.all([
-    build({ entryPoints: [of('graphicsPage.ts')], bundle: true, platform: 'browser', format: 'iife', target: 'chrome140', outfile: to('page.js'), logLevel: 'warning', alias: { '@': nodePath.join(import.meta.dirname, '../../../src') } }),
-    build({ entryPoints: [of('graphicsInElectron.ts')], bundle: true, platform: 'node', format: 'cjs', external: ['electron'], outfile: to('main.js'), logLevel: 'warning', logOverride: { 'empty-import-meta': 'silent' } }),
-  ]);
-  if (model.script) copyFileSync(model.script, to('runtime.js')); else writeFileSync(to('runtime.js'), '');
-  for (const [name, text] of [['page.html', PAGE], ['preload.js', PRELOAD], ['package.json', '{"name":"graphics-alone","main":"main.js"}']] as const) writeFileSync(to(name), text);
+  try {
+    await Promise.all([
+      build({ entryPoints: [of('graphicsPage.ts')], bundle: true, platform: 'browser', format: 'iife', target: 'chrome140', outfile: to('page.js'), logLevel: 'warning', alias: { '@': nodePath.join(import.meta.dirname, '../../../src') } }),
+      build({ entryPoints: [of('graphicsInElectron.ts')], bundle: true, platform: 'node', format: 'cjs', external: ['electron'], outfile: to('main.js'), logLevel: 'warning', logOverride: { 'empty-import-meta': 'silent' } }),
+    ]);
+    if (life.aborted) throw new Error('The page of the graphics chip ended.');
+    if (model.script) copyFileSync(model.script, to('runtime.js')); else writeFileSync(to('runtime.js'), '');
+    for (const [name, text] of [['page.html', PAGE], ['preload.js', PRELOAD], ['package.json', '{"name":"graphics-alone","main":"main.js"}']] as const) writeFileSync(to(name), text);
+  } catch (error) {
+    onGone();
+    try { rmSync(folder, { recursive: true, force: true }); } catch { /* The system clears it. */ }
+    throw error;
+  }
   const child = spawn(electron, [folder, `--user-data-dir=${to('data')}`, folder], { stdio: ['pipe', 'pipe', 'pipe'] });
   // Chromium's own remarks start with a bracket; what is left is a fault of ours.
   child.stderr.setEncoding('utf8').on('data', (text: string) => { for (const line of text.split('\n')) if (line.trim() && !line.startsWith('[')) console.error(line); });

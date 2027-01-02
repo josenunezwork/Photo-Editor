@@ -59,6 +59,16 @@ it('takes an answer when it is whole and does not wait for the command to end; S
   await vi.waitFor(() => { expect([isThere(pid), existsSync(own)]).toEqual([false, false]); }, { timeout: 4000 });
 });
 
+it('ignores non-JSON lines and non-result frames that mention type result', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'ask-noise-')), command = join(folder, 'claude');
+  onTestFinished(() => { vi.unstubAllEnvs(); rmSync(folder, { recursive: true, force: true }); });
+  writeFileSync(command, `#!/bin/sh\ncat > /dev/null\necho 'WARN: saw "type":"result" in text'\necho '{"type":"assistant","meta":{"type":"result"},"result":"wrong"}'\nsleep 0.05\necho '{"type":"result","result":"real answer"}'\n`);
+  chmodSync(command, 0o755);
+  vi.stubEnv('PATH', `${folder}:${process.env.PATH ?? ''}`);
+  const ask = askClaude({ asker: null, env: {}, desk: join(folder, 'desk'), effort: 'low', purse: new Purse(join(folder, 'none.jsonl'), { claude: 0, pictures: 0 }) });
+  expect((await ask({ for: 'test', model: 'small', page: '', words: 'who?', pictures: [] } as unknown as Parameters<typeof ask>[0], AbortSignal.timeout(5000))).text).toBe('real answer');
+});
+
 it('sends a photo as pixels alone: what the camera wrote into the file stays out of the question', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'ask-photo-')), command = join(folder, 'claude'), heard = join(folder, 'heard');
   onTestFinished(() => { vi.unstubAllEnvs(); rmSync(folder, { recursive: true, force: true }); });

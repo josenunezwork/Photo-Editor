@@ -69,5 +69,12 @@ describe.runIf(canTestBox())('a hidden page', () => {
     halt.abort(new Error('Stop was pressed.'));
     await vi.waitFor(() => { expect(held()).toBe(before); });
   });
+  it('that was already stopped before opening starts nothing and leaves nothing open', async () => {
+    const halt = new AbortController();
+    halt.abort(new Error('Stop was pressed.'));
+    now.pages = ['answers'];
+    model.ahead(halt.signal);
+    expect(await ask(['answers'])).toEqual(['3,2,1', 1]);
+  });
   it('is not asked again where it says no to the model itself', async () => { expect(await ask(['says no', 'answers'])).toEqual(['It is damaged.', 1]); });
 });
