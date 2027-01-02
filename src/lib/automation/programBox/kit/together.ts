@@ -161,7 +161,7 @@ export function together(letters: Letters, newFile: NewFile, given: readonly Nam
   // All shadows lie below all things: none falls on its neighbor.
   const { says, side } = isAllCut ? { says: null, side: 0 } : lightOver(set), shadows = isAllCut ? [] : set.map((one) => diesOut(shadow(one, { on, toRight: awayFrom(side, on) }), one, { width, height }, on));
   if (says) wrong.push(says);
-  for (const cast of shadows) doc.add(cast, { name: cast.name });
+  for (const cast of shadows) doc.add(cast, { name: cast.name, empty: true });
   for (const [n, one] of set.entries()) doc.add(one, { name: things[n]!.name ?? `Thing ${(n + 1).toString()}` });
   if (blocks && texts && type) {
     const ink: Rgb = !color || lightOf(color) > 0.3 ? [28, 27, 26] : [250, 249, 247];

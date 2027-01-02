@@ -1,8 +1,0 @@
-{
-  "lane": "mb-u5-githubclean",
-  "files": [
-    "scripts/catalogue/roleProgramCatalogue.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "The change only deletes the exported function catalogueFramingRoleProgramFromPrompt and the import it alone used. No file names it, so no code that runs for a saved Look changed; roleProgramCatalogue.test.ts passes unchanged."
-}

@@ -13,7 +13,7 @@ import { loadavg, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 
-import { deskTools } from '../../desktop/scripts/askHarness/pyDeskTools';
+import { trialTools } from '../../desktop/scripts/askHarness/pyDeskTools';
 import { openPyDesk, type CellResult, type PyDesk } from '../../desktop/scripts/pydesk/pyDesk';
 
 const HERE = import.meta.dirname, SAMPLES = resolve(HERE, '../../src/ui/hub/samples'), P3 = '/System/Library/ColorSync/Profiles/Display P3.icc', MB = 1024;
@@ -54,7 +54,7 @@ const THINGS = ['dog'], thingFile = (kind: string): string => `bench-thing-${kin
 const at = realpathSync(mkdtempSync(join(tmpdir(), 'toolbench-')));
 const photos = [...['bowl', 'mug', 'shoe', 'backpack', 'lamp', 'vase'].map((name) => join(SAMPLES, `sample-product-${name}.jpg`)), join(SAMPLES, 'sample-photo-dog.jpg'), resolve(HERE, '../../src/lib/image/sample-lake.jpg')];
 async function open(name: string): Promise<PyDesk> {
-  const folder = join(at, name), own = asked.things ? THINGS.map((kind) => join(resolve(asked.things!), thingFile(kind))).filter((path) => existsSync(path)) : [], desk = await openPyDesk({ folder, photos: [...photos, ...own], tools: deskTools(join(folder, 'cuts')), limits: LIMITS });
+  const folder = join(at, name), own = asked.things ? THINGS.map((kind) => join(resolve(asked.things!), thingFile(kind))).filter((path) => existsSync(path)) : [], desk = await openPyDesk({ folder, photos: [...photos, ...own], tools: trialTools(join(folder, 'cuts')), limits: LIMITS });
   const first = await desk.run(`P3 = bytes.fromhex(${quoted(existsSync(P3) ? readFileSync(P3).toString('hex') : '')})\n${['scenes.py', 'eye.py', 'cases.py', 'pages.py', 'decoys.py', 'times.py'].map(python).join('\n')}`);
   if (!first.ok) throw new Error(`The bench does not load: ${first.why ?? ''}`);
   return desk;

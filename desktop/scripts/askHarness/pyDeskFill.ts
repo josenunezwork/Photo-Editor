@@ -1,7 +1,7 @@
 /**
  * The ways to fill a place that cg.clear reaches in the app; which one is right, cg decides (python/cg/clearing.py).
- * `even`: the kit's own, for ground whose light runs through; it takes a soft shadow along. `around`: the app's chain for any other ground (lib/automation/askRoad/clearAway.ts),
- * which takes one along, too, and lights the ground that lay in it. The other two change what the mask holds and its soft rim, and not a pixel more: `light` lays only the light of
+ * `around` takes a soft shadow along: the kit's own way where the light of the ground runs through (`isEven`), and on any other ground the app's chain (lib/automation/askRoad/clearAway.ts),
+ * which lights the ground that lay in it, too. The other two change what the mask holds and its soft rim, and not a pixel more: `light` lays only the light of
  * the ground through it, as letters on a wall need it; `exact` fills it as the chain does. Chain and `exact` go on with lines, copy the ground from beside the place or have the
  * large fill model draw it, and give a filling that shows, too, with what speaks against it.
  */
@@ -24,7 +24,7 @@ import { fillWith } from './fillHere';
 import { areaOf, asPicture, bytesOf, isMaskOf, maskIn } from './pyDeskPictures';
 
 /** Goes into the print of each call: raise it when the chain or the fill behind it gives something else, or old answers are given out for new ones. */
-const MADE = 2;
+const MADE = 4;
 
 type Fill = ReturnType<typeof fillWith>;
 /** What speaks against a filling, how much, and where in the photo. Under 1 it is a word about it and no fault (python/cg/clearing.py); a guess has no place. */
@@ -45,11 +45,14 @@ async function withShadow(photo: Pixels, places: readonly (readonly number[])[],
 const MORE = 4, GOES = 40;
 /** As the app's chain has it: fillings are judged on a copy of so many pixels at the long side, and past this share of the photo there is too little left to go on from. */
 const PLAN = 1400, MOST = 0.4;
-/** What goes, in the size of a copy of the photo. */
-function markOn({ height, width }: Pixels, { data: cover, height: high, width: wide }: Mask): Uint8Array {
+/** What goes, in the size of a copy of the photo. Outside of its place and that much room nothing is looked at: over all of 48 megapixels that took longer than the filling. */
+export function markOn({ height, width }: Pixels, { box, data: cover, height: high, width: wide }: Mask): Uint8Array {
   const own = new Uint8Array(width * height), more = Math.max(1, Math.round(MORE * width / wide));
-  for (let p = 0; p < cover.length; p += 1) if (cover[p]! >= GOES) own[Math.min(height - 1, Math.floor((Math.floor(p / wide) + 0.5) * height / high)) * width + Math.min(width - 1, Math.floor((p % wide + 0.5) * width / wide))] = 1;
-  return Uint8Array.from(stepsToValue(own, 1, width, height, more + 1), (steps) => Number(steps <= more));
+  const across = (x: number): number => Math.min(width - 1, Math.floor((x + 0.5) * width / wide)), down = (y: number): number => Math.min(height - 1, Math.floor((y + 0.5) * height / high));
+  for (let y = box.top; y < box.bottom; y += 1) for (let x = box.left, row = down(y) * width; x < box.right; x += 1) if (cover[y * wide + x]! >= GOES) own[row + across(x)] = 1;
+  const steps = stepsToValue(own, 1, width, height, more + 1), from = Math.max(0, across(box.left) - more), end = Math.min(width, across(box.right) + more + 1);
+  for (let y = Math.max(0, down(box.top) - more), last = Math.min(height, down(box.bottom) + more + 1); y < last; y += 1) for (let p = y * width + from; p < y * width + end; p += 1) own[p] = Number(steps[p]! <= more);
+  return own;
 }
 /** What speaks against a picture of that photo with the place filled, by the look that the chain has at its own fillings. */
 function speaksAgainst(photo: Pixels, small: Pixels, place: Uint8Array, made: Pixels): { readonly against: Against | null; readonly isFaulty: boolean; readonly rough: number } {
@@ -74,7 +77,7 @@ async function asMarked(photo: Pixels, what: Mask, fill: Fill, signal: AbortSign
 }
 
 /** On a ground with less pattern than that its light is enough, as the kit has it in its own look at a filled place. */
-const CALM = 0.002, ONLY_LIGHT: Against = { why: 'the pattern of the ground is missing in it', much: 1.5, at: null }, STAYS: Against = { why: 'the shadow of the thing lies beside the mask and stays: take it into the mask, too', much: 1, at: null };
+const CALM = 0.002, ONLY_LIGHT: Against = { why: 'the pattern of the ground is missing in it', much: 2.5, at: null }, STAYS: Against = { why: 'the shadow of the thing lies beside the mask and stays: take it into the mask, too', much: 1, at: null };
 /** On so calm a ground anybody sees a soft shadow that was left; on any other cg looks for it itself (python/cg/shades.py). */
 const isShadowLeft = (of: Picture, what: Mask, made: Picture): boolean => (placeLook(of, made, what.data, what.box)?.ground ?? Infinity) <= CALM && outlinesOf(what) !== null && 'shadow' in ownShadow(of, [what.cut('it', true)]);
 function inItsLight(of: Picture, what: Mask): Filled {
@@ -95,35 +98,48 @@ export const judgeTool: NamedTool = (args, [photo, mask, made, ...more]) => {
   };
 };
 
-const WAYS = ['even', 'around', 'light', 'exact'] as const;
+/**
+ * The kit looks once whether the ground is even, and lays its light where it is. Where it is not, it asks, and the chain fills the place in the same call.
+ * Where the chain has nothing, neither has this: a kit that hears so lays the light of the ground all the same, a whole fill that nobody takes, so it is not told.
+ */
+function asTheKit(of: Picture, what: Mask, chain: (photo: Pixels, places: readonly (readonly number[])[], keep: readonly (readonly number[])[]) => Promise<Filled | null>): Promise<{ readonly one: Filled | null; readonly isEven: boolean }> {
+  return new Promise((done, fail) => {
+    let filled: Filled | null = null, isEven = true;
+    const kit = photoTools(async ({ keepPlaces, places }, data) => {
+      isEven = false;
+      const next = await chain({ width: of.width, height: of.height, data: data as Pixels['data'] }, places ?? [], keepPlaces ?? []).catch(() => null);
+      if (!next) { done({ one: null, isEven }); return new Promise<never>(() => undefined); }
+      // Many places come in turns, each on what the turn before it left.
+      filled = { made: next.made, against: filled?.against ?? next.against };
+      return { header: {}, payload: next.made.data };
+    }, (work) => work) as { readonly clear: (photo: Picture, what: Mask) => Picture | Promise<Picture> };
+    Promise.resolve().then(() => kit.clear(of, what)).then((made) => {
+      // Letters and marks of many pieces get only the light of the ground there, and nobody is asked: that is none where it shows.
+      done({ one: isEven && standingSignsOf(made).length ? null : { made: made as Pixels, against: filled?.against ?? null }, isEven });
+    }).catch(fail);
+  });
+}
+
+const WAYS = ['around', 'light', 'exact'] as const;
 export const clearTool = (large: DeskLargeFill): NamedTool => ({ way }, [photo, mask, ...more]) => {
   if (!photo || !isMaskOf(mask, photo) || more.length || !WAYS.includes(way as typeof WAYS[number])) return null;
-  const isLarge = (way === 'around' || way === 'exact') && large.isHere();
+  const isHere = large.isHere(), larger = isHere ? 'here' : large.canBring === false ? 'none' : 'lacking';
   return {
-    args: { made: MADE, way, large: isLarge },
+    args: { made: MADE, way, large: larger },
     make: async ([own, cover], signal) => {
       const of = asPicture(own!), what = maskIn(of, cover!);
-      let isStuck = false, filled: Filled | null = null, isUneven = false;
+      let isStuck = false;
       // One that did not run is not waited for again.
-      const fill = fillWith(isLarge ? async (view) => { if (isStuck) return null; try { return await large.draw(view, signal); } catch { signal.throwIfAborted(); isStuck = true; return null; } } : null);
-      /** `larger`: whether the large model had a part in it, is not on this Mac, or is here and did not run. */
-      const told = (one: Filled | null) => ({ value: { isFilled: one !== null, against: one?.against ?? null, larger: isStuck ? 'stuck' : isLarge ? 'here' : 'lacking' }, blocks: one ? [bytesOf(one.made)] : [], isPassing: isStuck });
-      if (way === 'exact' || way === 'light') {
-        const one = way === 'light' ? inItsLight(of, what) : await asMarked(of as Pixels, what, fill, signal);
-        return told(one && isShadowLeft(of, what, { ...of, data: one.made.data }) ? { ...one, against: STAYS } : one);
+      const fill = fillWith(isHere ? async (view) => { if (isStuck) return null; try { return await large.draw(view, signal); } catch { signal.throwIfAborted(); isStuck = true; return null; } } : null);
+      /** `larger`: whether the large model is here, is not on this Mac, never is where this runs, or is here and did not run. */
+      const told = (one: Filled | null, isEven = false) => ({ value: { isFilled: one !== null, isEven, against: one?.against ?? null, larger: isStuck ? 'stuck' : larger }, blocks: one ? [bytesOf(one.made)] : [], isPassing: isStuck });
+      if (way === 'around') {
+        const { isEven, one } = await asTheKit(of, what, (from, places, keep) => withShadow(from, places, keep, fill, signal));
+        signal.throwIfAborted();
+        return told(one, isEven);
       }
-      const kit = photoTools(async ({ keepPlaces, places }, data) => {
-        isUneven = true;
-        const next = way === 'even' ? null : await withShadow({ width: of.width, height: of.height, data: data as Pixels['data'] }, places ?? [], keepPlaces ?? [], fill, signal);
-        // Many places come in turns, each on what the turn before it left.
-        filled = next && { made: next.made, against: filled?.against ?? next.against };
-        return filled ? { header: {}, payload: filled.made.data } : { header: { refused: 'The ground is not even.' }, payload: new Uint8ClampedArray() };
-      }, (work) => work) as { readonly clear: (photo: Picture, what: Mask) => Picture | Promise<Picture> };
-      const made = await kit.clear(of, what);
-      signal.throwIfAborted();
-      if (way === 'around') return told(filled && { made, against: (filled as Filled).against });
-      // Letters and marks of many pieces get only the light of the ground there, and nobody is asked: that is none where it shows.
-      return told(isUneven || standingSignsOf(made).length ? null : { made, against: null });
+      const one = way === 'light' ? inItsLight(of, what) : await asMarked(of as Pixels, what, fill, signal);
+      return told(one && isShadowLeft(of, what, { ...of, data: one.made.data }) ? { ...one, against: STAYS } : one);
     },
     sizes: ({ isFilled }) => (isFilled === true ? [areaOf(photo)] : []),
   };

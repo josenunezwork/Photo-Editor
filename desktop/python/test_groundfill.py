@@ -61,6 +61,16 @@ def carries_on(view, hole, far=SEES):
     return made
 
 
+def rows_go_on(view, hole):
+    """Such a network for a beach: each row goes on from both of its ends, three quarters of the way from the left one."""
+    made = view.astype(np.float32).copy()
+    for y in np.flatnonzero(hole.any(1)):
+        x = np.flatnonzero(hole[y])
+        left, right = max(0, x[0] - 1), min(SEES - 1, x[-1] + 1)
+        made[y, x] = np.where((x < x[0] + 0.75 * (x[-1] - x[0]))[:, None], view[y, left] if x[0] else view[y, right], view[y, right] if x[-1] < SEES - 1 else view[y, left])
+    return made
+
+
 def answered(tool, args, pictures):
     """The app's answer with that network behind it."""
     view, = pictures
@@ -248,6 +258,31 @@ class GroundFill(unittest.TestCase):
             # Where the mask holds all of it, nothing is told.
             mask[340:790, 670:830] = True
             self.assertIsNone(grown(photo, mask, carries_on).left)
+
+    def test_a_shore_that_ends_at_the_feet_is_no_piece_of_who_stands_there(self):
+        sand, dice = np.array((168, 122, 86)), np.random.default_rng(3)
+        photo = np.full((640, 900, 3), (222, 206, 180), np.float32)
+        photo[440:560, 370:] = sand
+        # A dark coat, trousers of the color of the sand, and boots.
+        photo[200:290, 400:470], photo[290:420, 400:470], photo[420:480, 400:470] = (40, 50, 70), sand, (30, 26, 24)
+        photo = np.dstack([np.clip(photo + dice.normal(0, 2, photo.shape[:2])[..., None], 0, 255), np.full(photo.shape[:2], 255)]).astype(np.uint8)
+        mask = np.zeros(photo.shape[:2], bool)
+        mask[190:490, 390:480] = True
+        made = grown(photo, mask, rows_go_on)
+        self.assertIsNone(made.left)
+        # The model sees the shore, and carries it on.
+        self.assertLess(np.abs(made.out[445:485, 395:475, :3].astype(int) - sand).mean(), 8)
+
+    def test_a_piece_whose_color_lies_on_the_ground_too_but_apart_from_it_is_named(self):
+        photo, mask = np.tile(self.photo, (2, 2, 1))[:1100, :1500], np.zeros((1100, 1500), bool)
+        ys, xs = np.mgrid[:1100, :1500]
+        cloth = np.array(BLUE) + (25 * ((xs // 18 + ys // 18) % 2 * 2 - 1))[..., None]
+        for part in (np.s_[300:720, 680:820], np.s_[300:720, 1000:1080]):
+            photo[part][..., :3] = cloth[part]
+        mask[340:730, 670:830] = True
+        with mock.patch.object(left_over, 'find', lambda *_: None):
+            left, top, right, bottom = grown(photo, mask, lambda view, hole: carries_on(view, hole, 60)).left
+        self.assertTrue(660 < left < 690 and 280 < top < 310 and 810 < right < 840 and 330 < bottom < 350, (left, top, right, bottom))
 
     def test_a_blot_in_a_very_wide_place_is_found_like_one_in_a_small_place(self):
         photo, mask = self.photo[:640, :640].copy(), np.zeros((640, 640), bool)

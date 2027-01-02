@@ -21,6 +21,7 @@ import type { LadderRan } from '../pydesk/ladder';
 import { goInOneGo } from '../pydesk/oneGo';
 import { saidChanged, saidStayed, takeSaved } from '../pydesk/forPerson';
 import { handedBy, programText } from '../pydesk/ownProgram';
+import { LAYERED_FILE } from '../pydesk/layeredFile';
 import { copyWithoutNotes } from '../pydesk/photoWithoutNotes';
 import type { Unchecked } from '../pydesk/pyDesk';
 import type { AskModel } from '../pydesk/resultEye';
@@ -67,8 +68,10 @@ const listed = (names: readonly string[]): string => (names.length > 1 ? `${name
 
 export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskTools, here, paidBy, savedWay, signal: stop, terminal, told, wayTrouble, ...hands }: Hands): Promise<Counts> {
   const folders: string[] = [], words: { name: string; text: string }[] = [], own = { answers: [], folders, texts: words, wish: asked.wish }, askerFor: Hands['askerFor'] = (...how) => withoutMac(hands.askerFor(...how), own), relayAsker: Hands['relayAsker'] = (...how) => withoutMac(hands.relayAsker(...how), own);
+  const googleAsker: Hands['googleAsker'] = hands.googleAsker ? (...how) => withoutMac(hands.googleAsker!(...how), own) : undefined;
+  const agyAsker: Hands['agyAsker'] = hands.agyAsker ? (at) => withoutMac(hands.agyAsker!(at), own) : undefined;
   const { redo, relay, twice } = asked, way = asked.way ?? savedWay(), isOverCommand = Boolean(asked.ladder) || (!relay && way === 'plan'), signIn = isOverCommand ? await paidBy() : null;
-  const ladder = asked.ladder ? ladderOf({ ...asked.ladder, signIn, wish: asked.wish }, relay, { askerFor, relayAsker, wayTrouble }) : null, trouble = lacksDesk() ?? (ladder ? ladder.trouble : relay ? null : wayTrouble(way));
+  const ladder = asked.ladder ? ladderOf({ ...asked.ladder, signIn, wish: asked.wish }, relay, { askerFor, relayAsker, wayTrouble, ...(hands.hasGoogleKey ? { hasGoogleKey: hands.hasGoogleKey } : {}), ...(googleAsker ? { googleAsker } : {}), ...(hands.hasAgyCommand ? { hasAgyCommand: hands.hasAgyCommand } : {}), ...(hands.hasAgySandbox ? { hasAgySandbox: hands.hasAgySandbox } : {}), ...(agyAsker ? { agyAsker } : {}) }) : null, trouble = lacksDesk() ?? (ladder ? ladder.trouble : relay ? null : wayTrouble(way));
   if (trouble) throw new Sentence(trouble);
   try { if (relay) apiAddress({ GIMPSHOP_CLAUDE_API: relay }); } catch { throw new Sentence('After --relay comes an address on this computer, like http://127.0.0.1:8080.'); }
   if (twice && signIn !== 'plan') throw new Sentence('--twice goes over your Claude plan only: anywhere else the smaller model would choose, and it does not tell the better of two results surely enough.');
@@ -87,16 +90,16 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     // What the app made readable holds no notes any more.
     if (path !== own) { photos.push(path); continue; }
     const copy = join(desk, 'given', basename(own));
-    if (!await copyWithoutNotes(path, copy).catch(leave)) withNotes.push(name);
+    if (!await copyWithoutNotes(path, copy).catch(leave)) withNotes.push(LAYERED_FILE.test(name) ? `the smart objects of ${name}` : name);
     photos.push(copy);
   }
-  if (!photos.length) leave(new Sentence(`None of the photos in ${given.folder} can be read.`));
+  if (!photos.length) leave(new Sentence(`None of the ${given.names.every((name) => LAYERED_FILE.test(name)) ? 'layered files' : 'photos'} in ${given.folder} can be read.`));
   // As the program and the questions know them: a list in Excel has become a CSV.
   words.push(...texts.map(({ path }) => ({ name: basename(path), text: readFileSync(path, 'utf8') })));
-  if (others.length) told.say(`Left out: ${others.join(', ')}. This takes photos, SVG drawings, and lists and other files of words up to ${MOST_WORDS_FILE / 1024} KB.`);
-  const logos = photos.filter((path) => DESK_TAKES.beside.test(path)).length, kinds = ([[photos.length - logos, 'photo'], [logos, 'SVG drawing']] as const).filter(([many]) => many > 0), counted = kinds.map(([many, what]) => countNoun(many, what)).join(' and '), shown = kinds.map(([many, what]) => `the ${what}${many === 1 ? '' : 's'}`).join(' and ');
+  if (others.length) told.say(`Left out: ${others.join(', ')}. This takes photos, SVG drawings, layered files (.psd, .psb), and lists and other files of words up to ${MOST_WORDS_FILE / 1024} KB.`);
+  const logos = photos.filter((path) => DESK_TAKES.beside.test(path)).length, layered = photos.filter((path) => LAYERED_FILE.test(path)).map((path) => oneLine(basename(path))), kinds = ([[photos.length - logos - layered.length, 'photo'], [layered.length, 'layered file'], [logos, 'SVG drawing']] as const).filter(([many]) => many > 0), counted = listed(kinds.map(([many, what]) => countNoun(many, what))), shown = listed(kinds.map(([many, what]) => `the ${what}${many === 1 ? '' : 's'}`));
   const placed = texts.filter((_, n) => namesPlace(words[n]!.text)).map(({ name }) => name), notes = withNotes.length ? ` Notes inside ${listed(withNotes)}, such as the place, the date or a name, cannot be taken out and can go along.` : '';
-  await agreed(`${counted}. This goes to ${to}: your words, the names of the files${texts.length ? `, what stands in ${listed(texts.map(({ name }) => name))}` : ''}, small pictures and close-ups of ${shown} and of what is made, and what the program reads in the files and reports back. What a photo file notes of the place, the date, names and the camera is taken out before.${notes} Paths of your folders are cut out of what the program reports where they are recognized; one that is written in an unusual way can go along.${namesPlace(asked.wish) ? ' Your words name a folder of this Mac; it goes as you wrote it.' : ''}${placed.length ? ` ${listed(placed)} ${placed.length === 1 ? 'names a folder of this Mac; it goes as it is' : 'name folders of this Mac; they go as they are'} written.` : ''}${isOverCommand ? ` ${addedBy('claude')!}` : ''} ${cost}${twice ? ` ${await twiceNotice()}` : ''}`, asked, terminal, told, !isOverCommand || signIn === 'plan').catch(leave);
+  await agreed(`${counted}. This goes to ${to}: your words, the names of the files${texts.length ? `, what stands in ${listed(texts.map(({ name }) => name))}` : ''}${layered.length ? `, the names of the layers in ${listed(layered)} and the words in them` : ''}, small pictures and close-ups of ${shown} and of what is made, and what the program reads in the files and reports back. What a photo${layered.length ? ' or a layered file' : ' file'} notes of the place, the date, names and the camera is taken out before.${notes} Paths of your folders are cut out of what the program reports where they are recognized; one that is written in an unusual way can go along.${namesPlace(asked.wish) ? ' Your words name a folder of this Mac; it goes as you wrote it.' : ''}${placed.length ? ` ${listed(placed)} ${placed.length === 1 ? 'names a folder of this Mac; it goes as it is' : 'name folders of this Mac; they go as they are'} written.` : ''}${isOverCommand ? ` ${addedBy('claude')!}` : ''} ${cost}${twice ? ` ${await twiceNotice()}` : ''}`, asked, terminal, told, !isOverCommand || signIn === 'plan').catch(leave);
 
   const release = await lockOut(out).catch(leave), late = AbortSignal.timeout(RUN_MS), laidIn = { photos, texts: texts.map(({ path }) => path) }, began = Date.now();
   try {
@@ -142,7 +145,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     for (const name of unread) told.say(`${oneLine(name)} cannot be read, so nothing was held against it.`);
     if (note && question === null) told.say(note);
     told.say(end === 'done' ? (small ? 'Done: nothing was found against it at a normal look.' : 'Done: nothing was found against it.') : question !== null ? `It asks: ${question} Put your answer into --say with your wish, then run it again.` : end === 'refused' ? 'Nothing was made.' : `In doubt. What was found against it:\n${doubts.map((one) => `- ${one}`).join('\n')}`);
-    if (remarks.length && end !== 'refused') told.say(`Its writer says to look at this yourself:\n${remarks.map((one) => `- ${one}`).join('\n')}`);
+    if (remarks.length && end !== 'refused') told.say(`Look at this yourself:\n${remarks.map((one) => `- ${one}`).join('\n')}`);
     if (isMade) { writeFileSync(join(folder, 'program.py'), programText(program)); told.say(`To go on by hand with its program: npm --silent run ask -- python --run ${typedAs(join(folder, 'program.py'))} --out ${typedAs(out)}`); }
     if (lies) told.say(saidUnchecked(out, lies, unchecked!));
     if (!isLaid && was.length) told.say(`What ${lies ? 'else ' : ''}lies in ${out} is of an earlier run.`);

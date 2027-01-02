@@ -15,6 +15,7 @@ import type { Knobs } from '@/lib/automation/programBox/lineRecipeRules';
 import type { BoxStart, Front, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
+import type { WishPurse } from '../../../scripts/claudeKey/claudeByKey';
 import type { DeskTools } from '../pydesk/deskToolsPort';
 import type { Asker, WriterEffort } from './askAskers';
 import type { Mark } from './askDoubts';
@@ -128,9 +129,19 @@ export interface Hands {
   /** What the sign-in of the claude command is paid by; null where it does not say. */
   readonly paidBy: () => Promise<SignIn | null>;
   /** Who answers the questions of a run that sends. Built only after the person's yes. `desk`: a folder of this run alone. */
-  readonly askerFor: (way: AskWay, mostUsd: number, desk: string, paidBy?: SignIn | null, effort?: WriterEffort) => Asker;
+  readonly askerFor: (way: AskWay, mostUsd: number, desk: string, paidBy?: SignIn | null, effort?: WriterEffort, purse?: WishPurse) => Asker;
   /** For trials: a relay on this computer in the place of Claude. It is never sent a key of the person. */
-  readonly relayAsker: (address: string, mostUsd: number, desk: string, effort: WriterEffort) => Asker;
+  readonly relayAsker: (address: string, mostUsd: number, desk: string, effort: WriterEffort, purse?: WishPurse) => Asker;
+  /** Whether a Google API key is present for Helium on the ladder. */
+  readonly hasGoogleKey?: () => boolean;
+  /** Gemini Helium over Google's API, sharing the ladder's purse. Built only after the person's yes. */
+  readonly googleAsker?: (mostUsd: number, desk: string, purse?: WishPurse) => Asker;
+  /** Whether the `agy` command is installed for `--helium agy` on the ladder. */
+  readonly hasAgyCommand?: () => boolean;
+  /** Whether macOS `sandbox-exec` is available to lock `agy`. Defaults to `hasMacSandbox`. */
+  readonly hasAgySandbox?: () => boolean;
+  /** Gemini Helium over the person's Gemini plan via `agy`. Built only after the person's yes and only with `--helium agy`. */
+  readonly agyAsker?: (desk: string) => Asker;
   /** The day, as a kept recipe names it: 2026-12-31. */
   readonly today: () => string;
   /** Opens the page of `review` in the person's browser. Where that fails the address still stands in the terminal. */

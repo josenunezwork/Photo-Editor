@@ -27,3 +27,21 @@ export function beginProjectStep(projectId: string): (change: ProjectChange | nu
 export function projectStepRunning(projectId: string): boolean {
   return running.has(projectId);
 }
+
+/** One kept photo in a project: the photo id and the stored version id Keep wrote. */
+export interface KeptPhotoId { readonly id: string; readonly tile: string }
+/** What Undo did to one kept photo after its write settled: taken back, or left alone because it changed since. */
+export type KeptPhotoSettled = 'undone' | 'changed';
+export type KeptPhotoSettledListener = (projectId: string, refId: string, tileDocumentId: string | undefined, outcome: KeptPhotoSettled) => void;
+
+const settledListeners = new Set<KeptPhotoSettledListener>();
+
+/** Hears of each kept photo as soon as Undo settles it: taken back (`undone`), or left alone (`changed`). */
+export function subscribeKeptPhotoSettled(listener: KeptPhotoSettledListener): () => void {
+  settledListeners.add(listener);
+  return () => { settledListeners.delete(listener); };
+}
+
+export function notifyKeptPhotoSettled(projectId: string, refId: string, tileDocumentId: string | undefined, outcome: KeptPhotoSettled): void {
+  for (const listener of [...settledListeners]) listener(projectId, refId, tileDocumentId, outcome);
+}

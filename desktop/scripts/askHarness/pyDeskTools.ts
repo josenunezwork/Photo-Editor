@@ -10,8 +10,9 @@ import { findKeepable } from '../ask/askKeepable';
 import { ToldFailure, type DeskAnswer, type DeskTools, type Place } from '../pydesk/deskToolsPort';
 import { openBox } from './boxPort';
 import { deskBoxes } from './pyDeskBoxes';
-import { deskCutter } from './pyDeskCutter';
+import { deskCutter, type DeskCut } from './pyDeskCutter';
 import { DRAWING_TOOLS } from './pyDeskDrawings';
+import { edgeTool } from './pyDeskEdge';
 import { layeredTools } from './pyDeskLayered';
 import { lettersInBox } from './pyDeskLetters';
 import { shared } from './pyDeskPieces';
@@ -41,7 +42,7 @@ function eachOf(all: Uint8Array, seen: readonly WordOutline[]): WordOutline[] {
 }
 
 /** `masks`: where the finder's own masks stay, by print. `byWords`: the finder by words, where this Mac has it (shellModels.ts). `open`: opens the closed box that words and layered files need. */
-export function deskTools(masks: string, byWords: FinderByWords | null = null, open = openBox): DeskTools {
+export function deskTools(masks: string, byWords: FinderByWords | null = null, open = openBox, edge = edgeTool()): DeskTools {
   const sam = byWords?.sam ?? null, cutter = deskCutter(masks, sam), letters = lettersInBox(open), boxes = deskBoxes(undefined, open), sets = setHands(masks, sam), rounds = inRounds();
   /** Never something else in the place of what was named: cg raises an error of its own kind for it. */
   const noFinder = (why: string): DeskAnswer => ({ value: { noFinder: `${why} ${INSTEAD}` }, masks: [], isPassing: true });
@@ -54,7 +55,7 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null, o
   };
   return {
     name: [deskToolsName(), ...(sam ? ['SAM 3.1'] : [])].join(', '),
-    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds), ...DRAWING_TOOLS },
+    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds), ...DRAWING_TOOLS, edge: rounds.of(edge) },
     close: () => { cutter.close(); letters.close(); rounds.close(); boxes.close(); sets.close(); byWords?.close(); },
     find: async (photo, { words }, signal) => {
       if (words !== null) {
@@ -93,8 +94,11 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null, o
       const cut = await cutter.cut(photo, { box: asked, thing: place && words, isNamed: words !== null }, signal);
       const isOther = place !== null && shared(cut.cover, place).same < SAME, mask = isOther ? place! : cut.cover, at = boxOf(mask, photo.width, HALF), lacks = onlySmallerCutter();
       if (!at) return { value: { box: null, sure: false, why: 'Nothing that stands out was found there.', lacks }, masks: [] };
-      const why = [doubted, isOther ? 'Its edge is only as fine as the finder by words draws it.' : cut.doubt, cut.isRefused && !cut.doubt && !isOther ? 'No clean cut was found.' : ''].filter(Boolean).join(' ');
-      return { value: { box: placeOf(at), sure: cut.isSure && !isOther && !doubted, why, lacks }, masks: [mask], isPassing: cut.isPassing };
+      const said = ({ doubt, isSure }: Pick<DeskCut, 'doubt' | 'isSure'>, edge: string): { readonly sure: boolean; readonly why: string } => ({ sure: isOther ? !edge && !doubted : isSure && !doubted, why: [doubted, isOther ? edge : doubt, cut.isRefused && !doubt && !isOther ? 'No clean cut was found.' : ''].filter(Boolean).join(' ') });
+      return { value: { box: placeOf(at), ...said(cut, 'Its edge is only as fine as the finder by words draws it.'), anew: { redrawn: said(cut.anew.redrawn, ''), seenAlike: said(cut.anew.seenAlike, ''), isSettled: cut.anew.isSettled && !isOther }, lacks }, masks: [mask], isPassing: cut.isPassing };
     },
   };
 }
+
+/** The same for a trial of the real thing, which must not wait for room in a set: with 0 left the networks stay out at once while another large model is in memory or free memory is short, and `isPassing` says so. */
+export const trialTools = (masks: string, byWords: FinderByWords | null = null): DeskTools => deskTools(masks, byWords, openBox, edgeTool(undefined, { left: 0 }));

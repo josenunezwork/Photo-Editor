@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import type { DeskTools } from './deskToolsPort';
 import { startKernel } from './kernelProcess';
-import { canTestDesk } from './lockedPython';
+import { canTestDesk, deskEnv } from './lockedPython';
 import { openPyDesk, type PyDesk, type PyDeskAsk } from './pyDesk';
 
 let at = '', made: string[] = [], open: PyDesk[] = [];
@@ -266,9 +266,22 @@ print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss < 1.7e9)`);
     expect(JSON.parse(said!)).toMatchObject({ isPicture: true, broken: [], facts: ['6000 wide, 4000 high', expect.stringContaining('its edge is #3c3c3c')] });
   });
 
-  it('stops a cell over its memory', async () => {
+  it('stops a cell over its memory, and keeps in its record how much that was, which tools answered, who wrote and what ran it', async () => {
     const one = await desk();
-    expect((await one.run('import time\nmuch = np.ones(60_000_000)\ntime.sleep(20)', { mb: 300 })).stopped).toBe('memory');
+    await one.run(`${PICTURE}\ncg.cutout(img)`);
+    await one.addWriter('The guide.', 'a-model');
+    const { cell, peakMb, stopped } = await one.run('import time\nmuch = np.ones(60_000_000)\ntime.sleep(20)', { mb: 300 }), { madeBy, peaks } = JSON.parse(readFileSync(join(at, 'request/record.json'), 'utf8')) as PyDesk['record'];
+    expect([stopped, peakMb! > 300, peaks!.at(-1)]).toEqual(['memory', true, { cell, mb: peakMb }]);
+    const print = expect.stringMatching(/^[0-9a-f]{16}$/u) as string;
+    expect(madeBy).toEqual({ in: 'command', cg: print, python: basename(deskEnv()), guide: print, models: ['a-model'], tools: ['cutout'] });
+  });
+
+  it('lays a stage’s picture down once more for the screen where that was asked for, and the stage is none the worse where it cannot', async () => {
+    const one = await desk({ isStaged: true, largeFor: { width: 900, height: 600 } }), views = join(at, 'request/views');
+    mkdirSync(join(views, '003-left-large.jpg'));
+    const [whole, piece, again] = [await one.run('img = np.zeros((600, 900, 4), np.uint8)'), await one.run('img = img[:, 1:]'), await one.run('img = np.ones((600, 900, 4), np.uint8)')];
+    expect([whole, piece, again].map(({ left, ok }) => [ok, left!.seen!.file, left!.seen!.large])).toEqual([[true, '001-left.jpg', '001-left-large.jpg'], [true, '002-left.jpg', undefined], [true, '003-left.jpg', undefined]]);
+    expect(readdirSync(views).sort()).toEqual(['001-left-large.jpg', '001-left.jpg', '002-left.jpg', '003-left-large.jpg', '003-left.jpg']);
   });
 
   it('watches the memory between two cells, too', async () => {
@@ -308,7 +321,8 @@ print([type(cut).__name__, cut[0, 0].tolist(), cut.box, cut.mask.dtype.name, flo
   });
 
   it('answers a call out of the store only for the same pixels, tool and values', async () => {
-    const one = await desk(), kept = async (code: string): Promise<boolean[]> => (await one.run(code)).calls.map(({ isKept }) => isKept);
+    // Each cut-out is asked about its edge besides.
+    const one = await desk(), kept = async (code: string): Promise<boolean[]> => (await one.run(code)).calls.filter(({ tool }) => tool !== 'edge').map(({ isKept }) => isKept);
     expect(await kept(`${PICTURE}\ncg.cutout(img); cg.cutout(img.copy()); cg.cutout(img, box=(0, 0, 9, 9)); cg.find(img)`)).toEqual([false, true, false, false]);
     expect(await kept('img[0, 0, 0] = 1\ncg.cutout(img)')).toEqual([false]);
   });

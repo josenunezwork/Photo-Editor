@@ -24,6 +24,10 @@ OUTLINE, WAY, FEW, LEAST = 16, 12, 10, 12
 """No outline is in between where the color makes no larger step than that on the way in over the rim, so many cells long; on so many of a hundred ways that is enough. And it is told from so many cells on."""
 SMOOTH, MUCH = 3, 0.1
 """The thing runs on over the rim where one area without an edge, in steps smaller than that, fills such a share of the place and goes on beside it."""
+SLIVER, INWARDS, THIN, TWICE = 0.05, 0.6, 0.08, 2
+"""Only a sliver of it looks out where it fills such a share of the place, reaches so much of the way in to the middle and no farther out than that, in lengths, and is so many times larger inside than outside."""
+AS_LARGE, BEYOND, AGAIN = 3, (4, 10), 0.25
+"""One brick has others of its kind: of its color, and not so many times larger or smaller. And so many cells beyond its outline such a share of the ground has its color again."""
 GROUND, MOST = 100, 3000
 """With fewer cells of ground nothing can be said, and more than so many of it say no more."""
 
@@ -45,6 +49,10 @@ class LeftOver:
 
 def _lab(colors):
     return cv2.cvtColor(np.clip(colors / 255, 0, 1).astype(np.float32), cv2.COLOR_RGB2LAB)
+
+
+def _apart(colors, one):
+    return np.sqrt(((colors - one) ** 2).sum(-1))
 
 
 def _areas(color, some, step):
@@ -93,18 +101,37 @@ def _is_own(color, hole, on):
     return steps.size > 0 and np.percentile(steps, FEW) <= OUTLINE
 
 
+def _wider(mark, cells):
+    return cv2.dilate(mark.astype(np.uint8), np.ones((2 * cells + 1, 2 * cells + 1), np.uint8)).view(bool)
+
+
+def _is_of_the_ground(color, hole, areas, inner, outer, one, its):
+    """Whether the ground has the like of that area: others of its color that are about as large, or its color again beyond the outline of what looks out of the place, `its`."""
+    size = inner + outer
+    mean = np.stack([np.bincount(areas.ravel(), color[..., channel].ravel()) for channel in range(3)], 1) / np.maximum(1, size)[:, None]
+    alike = (_apart(mean, mean[one]) < 2 * SAME) & (size * AS_LARGE > size[one]) & (size < size[one] * AS_LARGE) & (outer > inner)
+    alike[[0, one]] = False
+    beyond = _wider(its, BEYOND[1]) & ~_wider(its, BEYOND[0]) & ~hole
+    return np.count_nonzero(alike) > 1 or beyond.any() and (_apart(color[beyond], color[its].mean(0)) < 2 * SAME).mean() > AGAIN
+
+
 def _runs_on_over_the_rim(color, hole, away, edge, cell):
-    """Each part of the thing that goes on over the rim without an edge and ends near it. Where more of its color lies elsewhere it is a brick or a board that a wide mask cut."""
+    """Each part of the thing that goes on over the rim without an edge and ends near it. Where more of its color lies elsewhere it is a brick or a board that a wide mask cut. But the color of a gray vase
+    lies strewn over any water, too: a sliver of what fills the middle of the place is the thing's own unless the ground has the like of it."""
     many, areas = _areas(color, np.ones_like(hole), SMOOTH)
     inner, outer, all_ = np.bincount(areas[hole], minlength=many), np.bincount(areas[~hole], minlength=many), np.count_nonzero(hole)
-    is_cut = (inner >= MUCH * all_) & (outer >= LEAST) & (outer <= all_) & (_farthest(many, areas, away) <= ENDS)
-    is_cut[0] = False
-    is_cut[areas[edge & ~hole]] = False
-    for one in np.flatnonzero(is_cut):
+    farthest, deep = _farthest(many, areas, away), cv2.distanceTransform(hole.astype(np.uint8), cv2.DIST_L2, 5)
+    ends = (outer >= LEAST) & (outer <= all_) & (farthest <= ENDS)
+    ends[0] = False
+    ends[areas[edge & ~hole]] = False
+    is_large = inner >= MUCH * all_
+    is_sliver = (inner >= SLIVER * all_) & (inner >= TWICE * outer) & (farthest <= THIN) & (_farthest(many, areas, deep) >= INWARDS * deep.max())
+    for one in np.flatnonzero(ends & (is_large | is_sliver)):
         its = (areas == one) & ~hole
         # With its own outline, which is an edge.
-        on = cv2.dilate(its.astype(np.uint8), np.ones((5, 5), np.uint8)).view(bool) & ~hole
-        if cKDTree(color[~hole & ~on & (away > 2 * cell)]).query_ball_point(color[its], SAME, return_length=True).mean() < outer[one]:
+        on = _wider(its, 2) & ~hole
+        is_rare = is_large[one] and cKDTree(color[~hole & ~on & (away > 2 * cell)]).query_ball_point(color[its], SAME, return_length=True).mean() < outer[one]
+        if is_rare or is_sliver[one] and not _is_of_the_ground(color, hole, areas, inner, outer, one, its):
             yield on
 
 

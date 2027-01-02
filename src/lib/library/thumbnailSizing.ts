@@ -98,10 +98,11 @@ export function pixelsToLibraryThumbnail(pixels: PixelBuffer | null): string | n
     return null;
   }
 
-  const source = document.createElement('canvas');
+  // Off the page and kept in memory, not on the graphics card: drawn smaller from there, Chromium picks single pixels and cloth turns into speckle.
+  const isOffPage = typeof OffscreenCanvas !== 'undefined', source = isOffPage ? new OffscreenCanvas(pixels.width, pixels.height) : document.createElement('canvas');
   source.width = pixels.width;
   source.height = pixels.height;
-  const sourceContext = source.getContext('2d');
+  const sourceContext = source.getContext('2d', { willReadFrequently: isOffPage }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
 
   if (!sourceContext) {
     return null;
