@@ -102,7 +102,7 @@ function withPhotoBackdropOffer(offer: AskToolOffer | null, singleOther: { reado
  * The buttons under a message. Pressing the first of two changes the photo and Ask takes it up afresh, without its reply
  * (`takenUp`); the buttons then stay for the second press, as the menus have them now: enabled or not, under present titles.
  */
-export function useAskToolOffer(read: AskToolOffer | null, messageId: string | undefined, takenUp: boolean, commands: readonly PaletteCommand[]): Readonly<{ offer: AskToolOffer | null; held: boolean }> {
+export function useAskToolOffer(read: AskToolOffer | null, messageId: string | undefined, takenUp: boolean, commands: readonly PaletteCommand[], suppressOfferRef?: Readonly<{ current: boolean }>): Readonly<{ offer: AskToolOffer | null; held: boolean }> {
   const activeTabId = useDocumentTabsStore(state => state.activeTabId);
   const tabs = useDocumentTabsStore(state => state.tabs);
   const otherTabs = tabs.filter(({ id, session }) => id !== activeTabId && session?.document);
@@ -111,8 +111,8 @@ export function useAskToolOffer(read: AskToolOffer | null, messageId: string | u
     if (read?.takesAway) forgetOfferedCommand(read.takesAway);
     // While Ask still reads a message, the buttons of an earlier one stand under it.
     const [first] = read?.answersMessage ? read.commands : [], command = first && commands.find(({ id }) => id === readLayerCommandId(first.id).commandId);
-    if (messageId !== undefined && command) rememberOfferedCommand(`${useEditorStore.getState().document?.id ?? ''}:${messageId}`, readLayerCommandId(first!.id).layerId ? first! : command, read?.words.get(first!.id) ?? command.title);
-  }, [read, messageId, commands]);
+    if (messageId !== undefined && command && !suppressOfferRef?.current) rememberOfferedCommand(`${useEditorStore.getState().document?.id ?? ''}:${messageId}`, readLayerCommandId(first!.id).layerId ? first! : command, read?.words.get(first!.id) ?? command.title);
+  }, [read, messageId, commands, suppressOfferRef]);
   const shown = useRef<{ messageId: string | undefined; offer: AskToolOffer } | null>(null);
   const isSameMessage = messageId !== undefined && shown.current?.messageId === messageId;
   // A guess is made where nothing answered. After the first press, and after an Undo of it, the answer is still there, with the click that takes a thing out.

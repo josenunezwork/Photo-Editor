@@ -687,4 +687,37 @@ describe('CreativePartnerWorkspaceHost — web says no last, not first', () => {
     await waitFor(() => expect(document.querySelector('[data-ask-editor-tools]')).toBeTruthy());
     expect(document.querySelector('[data-ask-web-refusal]')).toBeNull();
   });
+
+  it('shows the refusal card, simpler cut-out, and wish on consecutive settled browser refusals', async () => {
+    const { composer } = await mountPhotoHost({ transparent: false });
+
+    await submitWish(composer, 'make the background white');
+    await waitFor(() => expect(document.querySelector('[data-ask-web-refusal="cutout"]')).toBeTruthy());
+    expect(subjectCutout.compute).not.toHaveBeenCalled();
+
+    await submitWish(composer, 'blur the background');
+    await waitFor(() => expect(document.querySelector('[data-ask-web-refusal="cutout"]')).toBeTruthy());
+    const card = document.querySelector('[data-ask-web-refusal="cutout"]') as HTMLElement;
+    expect(within(card).getByRole('link', { name: ASK_WEB_REFUSAL_COPY.getMacApp })).toBeTruthy();
+    expect(within(card).getByRole('button', { name: ASK_WEB_REFUSAL_COPY.useSimplerCutout })).toBeTruthy();
+    expect(composer.value).toBe('blur the background');
+    expect(subjectCutout.compute).not.toHaveBeenCalled();
+  });
+
+  it('keeps both clauses when pressing Use Simpler Cut-Out on a compound wish', async () => {
+    const { composer, session } = await mountPhotoHost({ transparent: false });
+
+    await submitWish(composer, 'make it blue and make the background white');
+    await waitFor(() => expect(document.querySelector('[data-ask-web-refusal="cutout"]')).toBeTruthy());
+    expect(subjectCutout.compute).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: ASK_WEB_REFUSAL_COPY.useSimplerCutout }));
+    await waitFor(() => {
+      const ops = session.client.getView().currentDraft?.graph.operations.map(op => op.kind) ?? [];
+      expect(ops).toContain('temperature');
+      expect(ops).toContain('color-fill');
+    }, { timeout: 5000 });
+    expect(document.querySelector('[data-ask-web-refusal]')).toBeNull();
+    expect(subjectCutout.compute).toHaveBeenCalled();
+  });
 });

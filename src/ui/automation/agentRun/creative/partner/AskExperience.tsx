@@ -99,7 +99,7 @@ import { askStarterGlyph } from './askStarterGlyphs';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint, type AskStarter } from './askCopy';
 import { answerWithoutAnEdit, askCompoundHandoffs, decideAskEnginePrompt, engineWaitsForAPress, isGenerationOnlyRequest, isNonPhotoRequest, readAskToolOffer, replyWithoutAnEdit } from './askEnginePrompt';
 import { hasNothingOfAsksToUndo, offerThatAnswersAll, readFreeTools, retouchOrFallbackTools, useAskToolOffer, withoutOtherUndo } from './useAskToolOffer';
-import { pressedCommandFor } from '@/lib/command/commandFollowUp';
+import { forgetOfferedCommand, lastCommand, pressedCommandFor } from '@/lib/command/commandFollowUp';
 import { AskBringBack, AskTakeBackActions } from './AskTakeBackActions';
 import { isWayBack } from './askNamedStep';
 import { onlyGoesOn } from '@/lib/command/steps/sayFollowUpInFull';
@@ -572,7 +572,8 @@ export function AskExperience(props: AskExperienceProps) {
     ? retouchOrFallbackTools(props.editorCommands ?? [], retouchWords, latestWords, retouchTarget !== null) : null;
   const draftedNow = latestMessage?.replyDrafted === true || view.currentDraft !== null && view.reply?.kind === 'draft';
   const readOffer = takeBackTurn ? null : toolsAnswerAll ? fullOffer : requestParts || retouchTools ? null : withoutOtherUndo(readAskToolOffer(props.editorCommands ?? [], toolWords, latestWords, draftedNow, lastPressed), latestWords);
-  const { offer: toolOffer, held: heldOffer } = useAskToolOffer(readOffer, latestMessage?.id, view.refusal === null && !view.reply && !view.currentDraft && !draftedNow && !engineRouted, props.editorCommands ?? []);
+  const suppressWebOffer = useRef(false);
+  const { offer: toolOffer, held: heldOffer } = useAskToolOffer(readOffer, latestMessage?.id, view.refusal === null && !view.reply && !view.currentDraft && !draftedNow && !engineRouted, props.editorCommands ?? [], suppressWebOffer);
   // A better selection does not help a request that has to wait for the draft's own Keep.
   const keepFirst = subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideDraft || subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideNoise || subjectBackgroundFailure === PRODUCT_DRAFT_COPY.besideProduct;
   const selectionTools = subjectBackgroundFailure && !keepFirst ? (props.editorCommands ?? []).filter(command =>
@@ -1681,7 +1682,7 @@ export function AskExperience(props: AskExperienceProps) {
     {refusalStarters.map(starterButton)}</div> : null);
   const reportedWebRefusal = useRef<string | null>(null), onWebRefusal = props.onWebRefusal, activeWebRefusal = props.webRefusal;
   const webDeadEnd = onWebRefusal && !activeWebRefusal && latestMessage && !requestsAtMount.current.has(latestMessage.id) && replySettled && !setReviewOpen && !taskWorkspaceActive && !engineRouted && !takeBackTurn && !offTopic && !kept && !undone && !nativeSpotRequest && !nativeCableRequest && extensionPlan === null && withoutAnEdit === null && projectReply === null && latestWords.trim().length > 0 ? webDeadEndForSettledTurn({ messageId: latestMessage.id, words: latestWords, webCutoutRefused: props.webCutoutRefused === true, hasArea: activeAskArea.hasArea, hasSelection: Boolean(openDocument?.selection), isByClick: toolCommands.some(command => command.id === 'editor.edit.content-aware-fill'), tapWish: tap?.wish ?? null, liveDraftActive, currentRequestDrafted, toolsAnswerAll, hasTools, needsAreaHint, needsLightingPoint, needsLetteringProtection, needsAnswer, explicitQuestion, hasOptions: Boolean(options), hasProtectionQuestion: Boolean(protectionQuestion), affectedWords, onDeviceCannot, specificLocalHint, subjectBackgroundFailure, areaRefused, hasRemovalOrPoint: removalTarget !== null || pointRequest, markRemovalSupported: markRemovalRequest?.supported === true, unmetWords: (view.brief?.clauses.filter(clause => clause.support !== 'executable' && clause.support !== 'already-satisfied').map(clause => clause.wording) ?? []) }) : null;
-  useLayoutEffect(() => { if (!webDeadEnd || !onWebRefusal || reportedWebRefusal.current === webDeadEnd.messageId) return; reportedWebRefusal.current = webDeadEnd.messageId; onWebRefusal(webDeadEnd); }, [onWebRefusal, webDeadEnd]);
+  useLayoutEffect(() => { suppressWebOffer.current = Boolean(webDeadEnd || activeWebRefusal); if (!webDeadEnd || !onWebRefusal) { reportedWebRefusal.current = null; return; } const offered = lastCommand(); if (offered?.offeredUnder === `${openDocument?.id ?? ''}:${webDeadEnd.messageId}`) forgetOfferedCommand(offered); if (reportedWebRefusal.current === webDeadEnd.messageId) return; reportedWebRefusal.current = webDeadEnd.messageId; onWebRefusal(webDeadEnd); }, [activeWebRefusal, onWebRefusal, openDocument?.id, webDeadEnd]);
   const armedPendingKey = useRef<string | null>(null);
   useEffect(() => {
     if (
