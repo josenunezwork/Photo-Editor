@@ -263,5 +263,28 @@ class StripMix(unittest.TestCase):
             np.testing.assert_array_equal(got_s, ref_s)
 
 
+class Masks(unittest.TestCase):
+    def test_is_place_rejects_zero_and_multi_dimensional_arrays_and_keeps_valid_boxes(self):
+        from cg.masks import each_of, is_place
+
+        for valid in ([1, 2, 3, 4], (1.0, 2, 3.5, 4), np.array([1, 2, 3, 4]), np.array([1.0, 2.5, 3.0, 4.5])):
+            with self.subTest(valid=valid):
+                self.assertTrue(is_place(valid))
+        for invalid in (
+            np.array(1),
+            np.array(1.5),
+            np.zeros((4, 2)),
+            np.zeros((4, 4)),
+            np.array([True, False, True, False]),
+            (True, 0, 1, 2),
+            [1, 2, 3],
+            '1234',
+            None,
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertFalse(is_place(invalid))
+        self.assertEqual(each_of([np.array(1)]), [np.array(1)])
+
+
 if __name__ == '__main__':
     unittest.main()

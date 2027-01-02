@@ -86,6 +86,8 @@ async function numberReused(pid: number, lock: string): Promise<boolean> {
 
 const LOCKS = '.batch-locks';
 const CLAIM = /^([1-9]\d*)-[\da-f-]{36}(?:\.([\da-f]{12}))?$/u, OTHER_MAC_MS = 24 * 3_600_000;
+const CONTEST_WAIT_MS = 1_500, CONTEST_STEP_MS = 20, CONTEST_FRESH_MS = 2_000;
+const heldHere = new Set<string>();
 const claimant = (name: string): number | undefined => { const match = CLAIM.exec(name); return match ? Number(match[1]) : undefined; };
 /** Tells this computer from another one that writes to the same folder, and nothing else of it. */
 let mark: Promise<string> | undefined;
@@ -126,20 +128,46 @@ export async function batchLock(root: string): Promise<() => Promise<void>> {
       }
     }
     // Claim this contender's lock file before listing the directory so removing a dead claim cannot race to unlink a new owner's lock.
-    for (const other of await readdir(lockDir)) {
-      if (other === name) continue;
-      const pid = claimant(other);
-      if (pid === undefined || await stillHeld(pid, join(lockDir, other))) {
+    const myMtime = (await lstat(path)).mtimeMs;
+    const deadline = Date.now() + CONTEST_WAIT_MS;
+    for (;;) {
+      let retry = false;
+      for (const other of await readdir(lockDir)) {
+        if (other === name) continue;
+        const otherPath = join(lockDir, other);
+        const pid = claimant(other);
+        if (pid !== undefined && !(await stillHeld(pid, otherPath))) {
+          await unlink(otherPath).catch(error => { if (!missing(error)) throw error; });
+          continue;
+        }
+        const otherInfo = await lstat(otherPath).catch(error => { if (!missing(error)) throw error; });
+        if (!otherInfo) continue;
+        if (
+          pid !== undefined
+          && !heldHere.has(resolve(otherPath))
+          && name < other
+          && Math.abs(otherInfo.mtimeMs - myMtime) <= CONTEST_FRESH_MS
+          && Date.now() < deadline
+        ) {
+          await new Promise<void>(done => { setTimeout(done, CONTEST_STEP_MS); });
+          retry = true;
+          break;
+        }
         throw new CatalogueUsageError('--out is locked by another run' + (pid === undefined ? '' : ` (process ${pid})`)
-          + '. Wait for it to finish or use another --out. If no run is active, delete ' + join(lockDir, other));
+          + '. Wait for it to finish or use another --out. If no run is active, delete ' + otherPath);
       }
-      await unlink(join(lockDir, other)).catch(error => { if (!missing(error)) throw error; });
+      if (!retry) break;
     }
   } catch (error) {
-    await unlink(path);
+    await unlink(path).catch(err => { if (!missing(err)) throw err; });
     throw error;
   }
-  return () => unlink(path);
+  const key = resolve(path);
+  heldHere.add(key);
+  return async () => {
+    heldHere.delete(key);
+    await unlink(path).catch(error => { if (!missing(error)) throw error; });
+  };
 }
 
 export async function batchWrite(root: string, name: string, bytes: string | Uint8Array, beforeReplace?: () => Promise<void>): Promise<void> {

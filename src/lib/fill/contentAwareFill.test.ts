@@ -256,4 +256,96 @@ describe('Content-Aware Fill', () => {
     expect(clampedRays.length).toBe(1);
     expect(clampedRays[0]!.share).toBeLessThan(0.6);
   });
+
+  it('matches a naive pixel-by-pixel scan for holesOf across odd sizes, part maps, mixed roles and unaligned views', () => {
+    const plainHolesOf = (state: Uint8Array, own: Uint8Array | null, width: number): Map<number, { x0: number; y0: number; x1: number; y1: number; pixels: number }> => {
+      const holes = new Map<number, { x0: number; y0: number; x1: number; y1: number; pixels: number }>();
+      for (let q = 0; q < state.length; q += 1) {
+        if (state[q] !== FILL_HOLE) continue;
+        const x = q % width, y = Math.floor(q / width), n = own ? own[q]! : 0;
+        const known = holes.get(n);
+        if (!known) holes.set(n, { x0: x, y0: y, x1: x + 1, y1: y + 1, pixels: 1 });
+        else {
+          known.pixels += 1;
+          if (x < known.x0) known.x0 = x;
+          if (x + 1 > known.x1) known.x1 = x + 1;
+          if (y + 1 > known.y1) known.y1 = y + 1;
+        }
+      }
+      return holes;
+    };
+    const parts = [0, 1, 2, 7, 255] as const;
+    for (const [width, height] of [[1, 1], [1, 17], [17, 1], [3, 5], [13, 9], [37, 53]] as const) {
+      const len = width * height;
+      const states = [
+        new Uint8Array(len).fill(FILL_KNOWN),
+        new Uint8Array(len).fill(FILL_HOLE),
+        Uint8Array.from({ length: len }, (_, q) => (q === 0 ? FILL_HOLE : FILL_KNOWN)),
+        Uint8Array.from({ length: len }, (_, q) => (q === len - 1 ? FILL_HOLE : FILL_KNOWN)),
+        Uint8Array.from({ length: len }, (_, q) => {
+          const x = q % width, y = Math.floor(q / width);
+          if ((x + y * 3) % 5 === 0) return FILL_HOLE;
+          return (x * 7 + y) % 4 === 0 ? FILL_IGNORED : FILL_KNOWN;
+        }),
+      ];
+      const ownMap = Uint8Array.from({ length: len }, (_, q) => {
+        const x = q % width, y = Math.floor(q / width);
+        return parts[(x * 3 + y * 5) % parts.length]!;
+      });
+      for (const state of states) {
+        for (const own of [null, ownMap]) {
+          expect([...holesOf(state, own, width).entries()]).toEqual([...plainHolesOf(state, own, width).entries()]);
+        }
+        for (const offset of [1, 3]) {
+          const paddedState = new Uint8Array(len + offset + 2);
+          paddedState.set(state, offset);
+          const viewState = paddedState.subarray(offset, offset + len);
+          const paddedOwn = new Uint8Array(len + offset + 2);
+          paddedOwn.set(ownMap, offset);
+          const viewOwn = paddedOwn.subarray(offset, offset + len);
+          expect([...holesOf(viewState, null, width).entries()]).toEqual([...plainHolesOf(viewState, null, width).entries()]);
+          expect([...holesOf(viewState, viewOwn, width).entries()]).toEqual([...plainHolesOf(viewState, viewOwn, width).entries()]);
+        }
+      }
+    }
+  });
+
+  it('handles 1x1, empty, full and narrow odd-size alpha masks deterministically without mutating inputs or non-hole pixels', () => {
+    const alphas = [0, 64, 128, 255] as const;
+    const makeAlphaImage = (width: number, height: number): TextureFillImage => {
+      const random = mulberry32(11), data = new Uint8ClampedArray(width * height * 4);
+      for (let p = 0; p < width * height; p += 1) {
+        const x = p % width, y = Math.floor(p / width), n = Math.floor((random() - 0.5) * 8);
+        data.set([120 + (x % 30) + n, 140 + (y % 25) + n, 160 + n, alphas[(x * 3 + y * 5) % alphas.length]!], p * 4);
+      }
+      return { width, height, data };
+    };
+
+    const one = makeAlphaImage(1, 1);
+    expect(fillContentAware(one, new Uint8Array([FILL_KNOWN]), { seed: 19 })).toBeNull();
+    expect(fillContentAware(one, new Uint8Array([FILL_HOLE]), { seed: 19 })).toBeNull();
+
+    const full = makeAlphaImage(41, 37);
+    expect(fillContentAware(full, new Uint8Array(41 * 37).fill(FILL_HOLE), { seed: 19 })).toBeNull();
+
+    const empty = makeAlphaImage(41, 37), emptyRoles = new Uint8Array(41 * 37).fill(FILL_KNOWN);
+    const emptyRun1 = fillContentAware(empty, emptyRoles, { seed: 19 })!;
+    const emptyRun2 = fillContentAware(empty, emptyRoles, { seed: 19 })!;
+    expect(emptyRun1).toEqual(empty.data);
+    expect(emptyRun2).toEqual(emptyRun1);
+
+    const narrow = makeAlphaImage(41, 37), narrowRoles = hole(41, 37, 13, 12, 27, 25);
+    const beforeData = narrow.data.slice(), beforeRoles = narrowRoles.slice();
+    const run1 = fillContentAware(narrow, narrowRoles, { seed: 19 })!;
+    const run2 = fillContentAware(narrow, narrowRoles, { seed: 19 })!;
+    expect(narrow.data).toEqual(beforeData);
+    expect(narrowRoles).toEqual(beforeRoles);
+    expect(run1).toEqual(run2);
+    for (let p = 0; p < narrowRoles.length; p += 1) {
+      expect(run1[p * 4 + 3]).toBe(beforeData[p * 4 + 3]);
+      if (narrowRoles[p] !== FILL_HOLE) {
+        for (let c = 0; c < 3; c += 1) expect(run1[p * 4 + c]).toBe(beforeData[p * 4 + c]);
+      }
+    }
+  });
 });

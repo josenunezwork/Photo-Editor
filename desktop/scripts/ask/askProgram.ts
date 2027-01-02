@@ -140,6 +140,6 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
     return withShut(tellMade(out, end.made, laid, told), check?.unread);
   } catch (error) {
     // Whoever wrote the program can do something with the reason.
-    throw signal.aborted || error instanceof Sentence ? error : new Sentence(`This could not be run. ${error instanceof Error ? error.message : String(error)}`);
+    throw signal.aborted || error instanceof Sentence ? error : new Sentence(`This could not be run. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   } finally { await tools.close(); await release(); }
 }

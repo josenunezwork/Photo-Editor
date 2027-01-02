@@ -9,17 +9,76 @@ type Cover = Uint8Array;
 export interface Nearest { readonly dx: Int16Array; readonly dy: Int16Array; readonly far: (p: number) => number }
 const NONE = 16_000;
 export function nearestSet(is: ArrayLike<number>, { height, width }: Size, most = Infinity, skips: Uint8Array | null = null): Nearest {
-  const dx = new Int16Array(width * height).fill(NONE), dy = new Int16Array(width * height).fill(NONE);
-  for (let p = 0; p < dx.length; p += 1) if (is[p]) { dx[p] = 0; dy[p] = 0; }
-  // Only what is asked about is walked, row by row: a line in a large photo is a small part of it.
-  const asked = new Int32Array(width * height), rows = new Int32Array(height + 1);
+  const total = width * height;
+  const dx = new Int16Array(total).fill(NONE), dy = new Int16Array(total).fill(NONE);
+  let asked = new Int32Array(Math.min(total, Math.max(4096, width * 4)));
+  const rows = new Int32Array(height + 1);
+  const grow = (): void => {
+    const next = new Int32Array(Math.min(total, asked.length * 2));
+    next.set(asked);
+    asked = next;
+  };
   let many = 0;
-  for (let y = 0, p = 0; y < height; y += 1) { for (let x = 0; x < width; x += 1, p += 1) if (!is[p] && !skips?.[p]) { asked[many] = p; many += 1; } rows[y + 1] = many; }
+  if (skips !== null) {
+    const canWord = is instanceof Uint8Array && (is.byteOffset & 3) === 0 && (skips.byteOffset & 3) === 0;
+    const isWords = canWord ? new Uint32Array(is.buffer, is.byteOffset, total >> 2) : null;
+    const skipWords = canWord ? new Uint32Array(skips.buffer, skips.byteOffset, total >> 2) : null;
+    for (let y = 0, p = 0; y < height; y += 1) {
+      const rowEnd = p + width;
+      while (p < rowEnd) {
+        if (isWords !== null && skipWords !== null && (p & 3) === 0 && p + 4 <= rowEnd) {
+          const wi = p >> 2;
+          if (skipWords[wi] === ONES && isWords[wi] === 0) {
+            p += 4;
+            continue;
+          }
+          if (skipWords[wi] === 0 && isWords[wi] === 0) {
+            if (many + 4 > asked.length) grow();
+            asked[many] = p;
+            asked[many + 1] = p + 1;
+            asked[many + 2] = p + 2;
+            asked[many + 3] = p + 3;
+            many += 4;
+            p += 4;
+            continue;
+          }
+        }
+        if (is[p]) {
+          dx[p] = 0;
+          dy[p] = 0;
+        } else if (!skips[p]) {
+          if (many === asked.length) grow();
+          asked[many] = p;
+          many += 1;
+        }
+        p += 1;
+      }
+      rows[y + 1] = many;
+    }
+  } else {
+    for (let y = 0, p = 0; y < height; y += 1) {
+      const rowEnd = p + width;
+      while (p < rowEnd) {
+        if (is[p]) {
+          dx[p] = 0;
+          dy[p] = 0;
+        } else {
+          if (many === asked.length) grow();
+          asked[many] = p;
+          many += 1;
+        }
+        p += 1;
+      }
+      rows[y + 1] = many;
+    }
+  }
   // A little farther than asked for: a way that bends comes round a corner of the grid.
   const cap = (most + 3) ** 2;
   const sweep = (from: number, to: number, on: 1 | -1): void => {
     for (let y = from; y !== to; y += on) {
-      const row = y * width, hasRow = y !== from, first = rows[y]!, end = rows[y + 1]!, begin = on > 0 ? first : end - 1, stop = on > 0 ? end : first - 1;
+      const first = rows[y]!, end = rows[y + 1]!;
+      if (first === end) continue;
+      const row = y * width, hasRow = y !== from, begin = on > 0 ? first : end - 1, stop = on > 0 ? end : first - 1;
       for (let n = begin; n !== stop; n += on) {
         const p = asked[n]!, x = p - row;
         let a = dx[p]!, b = dy[p]!, best = a * a + b * b;
@@ -47,6 +106,7 @@ export function nearestWithin(is: Uint8Array, size: Size, most: number): Nearest
   return { ...nearestSet(is, size, most, isFar), isFar };
 }
 const bodyOf = (cover: Cover): Uint8Array => { const out = new Uint8Array(cover.length); for (let p = 0; p < out.length; p += 1) out[p] = cover[p]! >= HALF ? 1 : 0; return out; };
+const invertBinary = (src: Uint8Array): Uint8Array => { const out = new Uint8Array(src.length); for (let p = 0; p < out.length; p += 1) out[p] = 1 - src[p]!; return out; };
 const inverse = (cover: Cover): Cover => { const out = new Uint8Array(cover.length); for (let p = 0; p < out.length; p += 1) out[p] = 255 - cover[p]!; return out; };
 
 /** Fur ends in strands: so many pixels further into the thing there is less of it again, by this much, on more than this share of its soft rim. A rim that is even gets only fuller there, however soft it is. */
@@ -55,7 +115,7 @@ function isLoose(cover: Cover, size: Size): boolean {
   let soft = 0;
   for (let p = 0; p < cover.length; p += 1) if (cover[p]! >= 8 && cover[p]! <= 247) soft += 1;
   if (soft <= TELLING) return false;
-  const { height, width } = size, body = bodyOf(cover), out = nearestWithin(body.map((is) => 1 - is), size, SOFTEST), into = nearestWithin(body, size, SOFTEST), reach = SOFTEST ** 2;
+  const { height, width } = size, body = bodyOf(cover), out = nearestWithin(invertBinary(body), size, SOFTEST), into = nearestWithin(body, size, SOFTEST), reach = SOFTEST ** 2;
   let all = 0, many = 0;
   for (let p = 0; p < cover.length; p += 1) {
     if (cover[p]! < 8 || cover[p]! > 247) continue;
@@ -102,12 +162,64 @@ const ROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, 
 /** Where the photo ends the thing there is no rim, and nothing moves. */
 export const shrunk = (cover: Cover, size: Size, by: number): Cover => inverse(movedOut(inverse(cover), size, by));
 
+const KEEP_NEAR_LIMIT = 32;
+const KEEP_NEAR_LIMIT_SQ = KEEP_NEAR_LIMIT * KEEP_NEAR_LIMIT;
+
 /** Only the pixels whose nearest solid one `isKept`; soft ones go with it. */
-function keeping(cover: Cover, size: Size, isKept: (p: number) => boolean): Cover {
-  const out = new Uint8Array(cover.length);
-  if (!cover.some((one) => one > 0 && one < HALF)) { for (let p = 0; p < out.length; p += 1) if (cover[p] && isKept(p)) out[p] = cover[p]!; return out; }
-  const near = nearestSet(bodyOf(cover), size);
-  for (let p = 0; p < out.length; p += 1) if (cover[p] && near.dx[p] !== NONE && isKept(p + near.dy[p]! * size.width + near.dx[p]!)) out[p] = cover[p]!;
+function keeping(cover: Cover, size: Size, isKept: (p: number) => boolean, bodyInput?: Uint8Array): Cover {
+  const total = cover.length;
+  const out = new Uint8Array(total);
+  let hasSoft = false;
+  for (let p = 0; p < total; p += 1) {
+    const v = cover[p]!;
+    if (v > 0 && v < HALF) {
+      hasSoft = true;
+      break;
+    }
+  }
+  if (!hasSoft) {
+    for (let p = 0; p < total; p += 1) {
+      const v = cover[p]!;
+      if (v && isKept(p)) out[p] = v;
+    }
+    return out;
+  }
+  const body = bodyInput ?? bodyOf(cover);
+  let hasBody = false;
+  for (let p = 0; p < total; p += 1) {
+    if (body[p]) {
+      hasBody = true;
+      break;
+    }
+  }
+  if (!hasBody) return out;
+  const { width } = size;
+  let near: Nearest = nearestWithin(body, size, KEEP_NEAR_LIMIT);
+  let dx = near.dx;
+  let dy = near.dy;
+  for (let p = 0; p < total; p += 1) {
+    const v = cover[p]!;
+    if (v > 0 && v < HALF) {
+      const a = dx[p]!;
+      const b = dy[p]!;
+      if (a === NONE || a * a + b * b > KEEP_NEAR_LIMIT_SQ) {
+        near = nearestSet(body, size);
+        dx = near.dx;
+        dy = near.dy;
+        break;
+      }
+    }
+  }
+  for (let p = 0; p < total; p += 1) {
+    const v = cover[p]!;
+    if (!v) continue;
+    if (v >= HALF) {
+      if (isKept(p)) out[p] = v;
+    } else {
+      const a = dx[p]!;
+      if (a !== NONE && isKept(p + dy[p]! * width + a)) out[p] = v;
+    }
+  }
   return out;
 }
 export function biggest(cover: Cover, size: Size, many: number): Cover {
@@ -122,20 +234,111 @@ export function hangingTogether(cover: Cover, { height, width }: Size, [x, y]: r
   if (own !== undefined) for (let p = 0; p < out.length; p += 1) if (labels[p] === own) out[p] = cover[p]!;
   return out;
 }
+function coreOf(body: Uint8Array, size: Size, half: number): { readonly core: Uint8Array; readonly hasCore: boolean } {
+  const total = body.length;
+  const bare = invertBinary(body);
+  const clear = nearestSet(bare, size, half + 2, apartFrom(bare, size, Math.ceil(half) + 5));
+  const { dx: cdx, dy: cdy } = clear;
+  const coreThresh = (half + 0.5) ** 2;
+  const core = new Uint8Array(total);
+  let hasCore = false;
+  for (let p = 0; p < total; p += 1) {
+    if (body[p]) {
+      const cx = cdx[p]!;
+      if (cx === NONE || cx * cx + cdy[p]! * cdy[p]! > coreThresh) {
+        core[p] = 1;
+        hasCore = true;
+      }
+    }
+  }
+  return { core, hasCore };
+}
+
+function thinOff(body: Uint8Array, core: Uint8Array, size: Size, px: number): Uint8Array | null {
+  const { height, width } = size;
+  const total = body.length;
+  const half = px / 2;
+  // What lies farther from the core than `px` is far enough, however far.
+  const near = nearestSet(core, size, px + 1, apartFrom(core, size, Math.ceil(px) + 4));
+  const { dx: ndx, dy: ndy } = near;
+  const least = (half + 1) ** 2;
+  const pxSq = px * px;
+  const off = new Uint8Array(total);
+  let stack: Int32Array = new Int32Array(0);
+  let sp = 0;
+  for (let p = 0; p < total; p += 1) {
+    if (body[p]) {
+      const nx = ndx[p]!;
+      const nearFar = nx === NONE ? Infinity : nx * nx + ndy[p]! * ndy[p]!;
+      if (nearFar > least) {
+        if (nearFar > pxSq) {
+          off[p] = 2;
+          if (sp === stack.length) {
+            const next = new Int32Array(stack.length === 0 ? Math.min(total, Math.max(4096, width)) : Math.min(total, stack.length * 2));
+            next.set(stack);
+            stack = next;
+          }
+          stack[sp] = p;
+          sp += 1;
+        } else {
+          off[p] = 1;
+        }
+      }
+    }
+  }
+  if (sp === 0) return null;
+  while (sp > 0) {
+    sp -= 1;
+    const p = stack[sp]!;
+    const y = (p / width) | 0;
+    const x = p - y * width;
+    const x0 = x > 0 ? -1 : 0;
+    const x1 = x < width - 1 ? 1 : 0;
+    const y0 = y > 0 ? -1 : 0;
+    const y1 = y < height - 1 ? 1 : 0;
+    for (let dy = y0; dy <= y1; dy += 1) {
+      const rowOff = (y + dy) * width;
+      for (let dx = x0; dx <= x1; dx += 1) {
+        const q = rowOff + x + dx;
+        if (off[q] === 1) {
+          off[q] = 2;
+          if (sp === stack.length) {
+            const next = new Int32Array(Math.min(total, stack.length * 2));
+            next.set(stack);
+            stack = next;
+          }
+          stack[sp] = q;
+          sp += 1;
+        }
+      }
+    }
+  }
+  return off;
+}
+
 /** What is thinner than `px` goes; a corner is not thin, though no round fits into it. */
 export function withoutThin(cover: Cover, size: Size, px: number): Cover {
-  const { height, width } = size, body = bodyOf(cover), half = px / 2, bare = body.map((is) => 1 - is), clear = nearestSet(bare, size, half + 2, apartFrom(bare, size, Math.ceil(half) + 5)), core = new Uint8Array(body.length);
-  for (let p = 0; p < core.length; p += 1) if (body[p]) core[p] = clear.far(p) > (half + 0.5) ** 2 ? 1 : 0;
-  // What lies farther from the core than `px` is far enough, however far.
-  const near = nearestSet(core, size, px + 1, apartFrom(core, size, Math.ceil(px) + 4)), off = new Uint8Array(body.length), least = (half + 1) ** 2;
-  for (let p = 0; p < off.length; p += 1) if (body[p] && near.far(p) > least) off[p] = 1;
-  const { components, labels } = labelComponents(off, width, height, 8), out = new Uint8Array(components.length + 1);
-  for (let p = 0; p < off.length; p += 1) if (off[p] && near.far(p) > px * px) out[labels[p]!] = 1;
-  return out.some(Boolean) ? keeping(cover, size, (p) => !off[p] || !out[labels[p]!]) : cover;
+  const total = cover.length;
+  const body = new Uint8Array(total);
+  let hasBody = false;
+  let hasBare = false;
+  for (let p = 0; p < total; p += 1) {
+    if (cover[p]! >= HALF) {
+      body[p] = 1;
+      hasBody = true;
+    } else {
+      hasBare = true;
+    }
+  }
+  if (!hasBody || !hasBare) return cover;
+  const { core, hasCore } = coreOf(body, size, px / 2);
+  if (!hasCore && Number.isFinite(px)) return new Uint8Array(total);
+  const off = thinOff(body, core, size, px);
+  return off === null ? cover : keeping(cover, size, (p) => off[p] !== 2, body);
 }
 /** Closed clear places of at most `most` pixels, with their soft rim. */
 export function holesFilled(cover: Cover, size: Size, most: number): Cover {
-  const { height, width } = size, { components, labels } = labelComponents(bodyOf(cover).map((is) => 1 - is), width, height, 4), out = cover.slice(), fills = components.filter(({ pixels, touchesFrame }) => !touchesFrame && pixels <= most);
+  const { height, width } = size, { components, labels } = labelComponents(invertBinary(bodyOf(cover)), width, height, 4), out = cover.slice(), fills = components.filter(({ pixels, touchesFrame }) => !touchesFrame && pixels <= most);
   for (const { box, id } of fills) {
     const has = new Uint8Array((box.width + RIM * 2) * (box.height + RIM * 2)), wide = box.width + RIM * 2;
     for (let y = 0; y < box.height; y += 1) for (let x = 0; x < box.width; x += 1) if (labels[(y + box.y) * width + x + box.x] === id) for (let v = 0; v <= RIM * 2; v += 1) has.fill(1, (y + v) * wide + x, (y + v) * wide + x + RIM * 2 + 1);

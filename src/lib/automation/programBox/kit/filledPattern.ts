@@ -85,16 +85,20 @@ function withWholeShadows(doc: Doc, places: readonly Box[]): Box[] {
 }
 const undrawable = (doc: Doc): string[] => (doc.file.depth === 8 && doc.file.mode === 3 ? whatCannotBeDrawn(doc.drawables()) : ['its colors are not 8-bit RGB']);
 export function patternOf(doc: Doc, size: string, isLaidAnew: boolean, pairs: readonly Pair[], { isOldFine = false, lookedLike = doc }: PatternHow = {}): Pattern {
-  const notes: string[] = [], stored = isLaidAnew ? null : lookedLike.stored(), cannot = undrawable(lookedLike);
-  if (cannot.length && !stored && !isOldFine) throw new Error(`The pattern${isLaidAnew ? ` in ${size}` : ''} cannot be drawn here: ${cannot.slice(0, 4).join('; ')}.`);
-  let base = stored;
-  if (!cannot.length) {
-    const drawn = drawLayers(blankPicture(doc.width, doc.height), lookedLike.drawables()), off = stored && unlike(stored, drawn);
+  const notes: string[] = [], cannot = undrawable(lookedLike);
+  let base: Picture | null;
+  if (cannot.length) {
+    const stored = isLaidAnew ? null : lookedLike.stored();
+    if (!stored && !isOldFine) throw new Error(`The pattern${isLaidAnew ? ` in ${size}` : ''} cannot be drawn here: ${cannot.slice(0, 4).join('; ')}.`);
+    base = stored;
+  } else {
+    const drawn = drawLayers(blankPicture(doc.width, doc.height), lookedLike.drawables());
+    const stored = isLaidAnew ? null : lookedLike.stored(), off = stored && unlike(stored, drawn);
     if (off && off.share > 0.002) {
       const under = placedIn(doc.all()).filter((one) => !isGround(one, doc.width, doc.height) && off.boxes.some((box) => meets(box, one.box))).map(({ layer }) => `“${layer.name}”`).slice(0, 4);
       notes.push(`Drawn here, the pattern itself looks a little unlike the finished picture in its file${under.length ? `, at ${under.join(', ')}` : ''}: compare one result with it in Photoshop.`);
     }
-    if (!base || (off && off.share > 0.002)) base = drawn;
+    base = !stored || (off && off.share > 0.002) ? drawn : stored;
   }
   // A shadow is no neighbor: words may stand where it fades.
   const shadows = shadowsIn(pathed(doc)), soft = new Set([...shadows.values()].map(({ key }) => key)), placed = placedIn(doc.all()).filter(({ layer }) => !soft.size || !soft.has(keyOf(doc, layer))), rooms = new Map<string, Room>(), meet = new Map<string, number>(), changing = new Set(pairs.map(({ key }) => key));

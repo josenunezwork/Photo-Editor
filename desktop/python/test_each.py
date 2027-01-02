@@ -12,7 +12,8 @@ from unittest import mock
 import numpy as np
 
 import cg
-from cg import link, sets, talk
+from cg import link, selfcheck, sets, talk
+from test_missing_parts import ground, mug, photo
 
 PLAIN = {f'{name}.png': np.full((20, 30, 4), (value, value, value, 255), np.uint8) for name, value in (('a', 40), ('b', 90), ('c', 140), ('d', 200))}
 
@@ -123,6 +124,35 @@ class Each(unittest.TestCase):
         cut[:5, ..., 3] = 0
         one.img = cut
         self.assertNotIn('Look at', self.handed_over(one)['note'])
+
+    def test_a_cut_out_that_is_not_sure_is_told_in_look_at_without_a_desk_step(self):
+        mask = mug()
+        img = photo(ground(), mask)
+        mask_bytes = (mask * 255).astype(np.uint8).tobytes()
+        answers = iter([
+            {'sure': False, 'why': 'Give a closer box.'},
+            {'sure': True, 'why': ''},
+            {'sure': False, 'why': ''},
+        ])
+        def call(tool, *_):
+            if tool == 'edge':
+                return {'ok': True, 'value': {'by': 'mask', 'why': '', 'isPassing': False}}, []
+            return {'ok': True, 'value': next(answers)}, [mask_bytes]
+        self.desk.call = call
+        made = cg.each({'doubtful.png': img, 'clean.png': img}, lambda one: cg.cutout(one.img))
+        self.assertEqual([one.name for one in made], ['doubtful.png', 'clean.png'])
+        self.assertIn('Give a closer box', made[0].doubt)
+        self.assertEqual(made[1].doubt, '')
+        note = self.handed_over(made)['note']
+        self.assertIn('Look at:', note)
+        self.assertIn('doubtful.png (Give a closer box)', note)
+        self.assertNotIn('clean.png', note.split('Look at:', 1)[1])
+        self.assertEqual([step for _, step in self.desk.steps if isinstance(step, selfcheck.Step)], [])
+        blank = cg.each({'blank.png': img}, lambda one: cg.cutout(one.img))
+        self.assertIn('the cut-out is not sure', blank[0].doubt)
+        blank_note = self.handed_over(blank)['note']
+        self.assertIn('Look at: blank.png (the cut-out is not sure)', blank_note)
+        self.assertEqual([step for _, step in self.desk.steps if isinstance(step, selfcheck.Step)], [])
 
     def test_photos_that_save_under_one_name_are_told_with_both_names(self):
         def work(one):

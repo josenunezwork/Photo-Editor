@@ -45,7 +45,7 @@ const real = (path: string): string => { try { return realpathSync.native(path);
 export function openOut(out: string, { folder, isWhole }: Pick<Given, 'folder' | 'isWhole'>): string {
   if (existsSync(out) && !statSync(out).isDirectory()) throw new Sentence(`${out} is a file. Name a folder after --out.`);
   if (isWhole ? inside(real(folder), real(out)) : real(folder) === real(out)) throw new Sentence('The results cannot go into the folder of your photos. Name another folder after --out.');
-  try { mkdirSync(out, { recursive: true }); accessSync(out, constants.W_OK); } catch { throw new Sentence(`Nothing can be written to ${out}. Name another folder after --out.`); }
+  try { mkdirSync(out, { recursive: true }); accessSync(out, constants.W_OK); } catch (error) { throw new Sentence(`Nothing can be written to ${out}. Name another folder after --out.`, { cause: error }); }
   return out;
 }
 
