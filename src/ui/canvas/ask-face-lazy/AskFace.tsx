@@ -283,7 +283,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
           {alert}
         </> : null}
       </div>
-      <AskUnder>{phase === 'say' ? sends === undefined ? <p role="status">{COPY.looking}</p> : sends === null ? detailsLink : <AskSendLine isOpen={opens === 'sent'} line={sends.line ?? sends.short(pictures || sends.needsPictures === true)} onOpen={toggle('sent')} pays={sends.line === undefined ? sends.pays : undefined} />
+      <AskUnder>{phase === 'say' ? sends === undefined ? <p role="status">{COPY.looking}</p> : sends === null ? detailsLink : <AskSendLine isOpen={opens === 'sent'} line={(sends.line ?? sends.short)(pictures || sends.needsPictures === true)} onOpen={toggle('sent')} pays={sends.line === undefined ? sends.pays : undefined} />
         : phase === 'works' && now.isEarly ? <p className="flex items-center gap-2" role="status"><EnergyMark view={energyView('working')} />{COPY.stillChecked} {live.line}</p>
           : phase === 'ended' ? detailsLink : isShown ? <>{[paid, goes].some(Boolean) ? <p className={ASK_SENDS}>{[paid, goes].filter(Boolean).join(' ')}</p> : null}<span className="flex gap-x-3">{detailsLink}{isOnlySaid ? null : <AskLink onPress={close}>{COPY.throwAway}</AskLink>}</span></>
             : goes !== '' ? <p className={ASK_SENDS}>{goes}</p> : null}</AskUnder>
