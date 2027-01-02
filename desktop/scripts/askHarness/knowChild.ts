@@ -7,7 +7,7 @@ import { plainTry } from '@/lib/automation/askSet/plainCut';
 import type { CutHands } from '@/lib/automation/askSet/productCut';
 import { cutOut, partsAhead } from '@/lib/automation/cutTool/cutOut';
 
-import { readSetPhoto, type FromChild, type ToChild } from './knowAside';
+import { readSetPhoto, type FromChild, type ToChild } from './knowChildWire';
 import type { ModelMask } from './keptMasks';
 import { cutterIn, type OnChip } from './setCuts';
 
