@@ -42,11 +42,24 @@ function withAdded(projectId: string, versions: ProjectChange | null, refs: read
   const added: ProjectChange = { projectId, createdAt: project.createdAt, field: 'added', changes: refs.map(ref => ({ id: ref.id, before: null, after: addedPhotoMark(ref) })) };
   if (!versions?.kept) return added;
   const { kept } = versions;
-  let isOut = false;
-  return { ...versions, kept: { ...kept, undo: async (only) => {
+  const stillAdded = new Set(refs.map(ref => ref.id));
+  let isOut = false, triedAdded = false;
+  const remainingAdded = (): string[] => {
+    if (!triedAdded) return [...stillAdded];
+    const present = new Set(useLibraryStore.getState().projects.find(({ id }) => id === projectId)?.documents.map(({ id }) => id) ?? []);
+    for (const id of [...stillAdded]) if (!present.has(id)) stillAdded.delete(id);
+    return [...stillAdded];
+  };
+  const still = kept.still ? () => {
+    const base = kept.still!();
+    return base instanceof Promise ? base.then(ids => [...ids, ...remainingAdded()]) : [...base, ...remainingAdded()];
+  } : undefined;
+  return { ...versions, kept: { ...kept, ...(still ? { still } : {}), undo: async (only) => {
     const back = await kept.undo(only);
     if (only || isOut || back.status !== 'done') return back;
+    triedAdded = true;
     const out = await useLibraryStore.getState().undoProjectChange(added);
+    remainingAdded();
     isOut = out.status === 'done' && !out.staysNewest;
     const said = [back.said, out.said ?? (out.restored > 0 ? COPY.takenOut(out.restored) : ''), out.changedSince > 0 && !out.said ? COPY.stayed(out.changedSince) : ''].filter(Boolean).join(' ');
     return { ...back, restored: back.restored + out.restored, changedSince: back.changedSince + out.changedSince, missing: back.missing + out.missing, said, ...(out.staysNewest ? { staysNewest: true as const } : {}) };

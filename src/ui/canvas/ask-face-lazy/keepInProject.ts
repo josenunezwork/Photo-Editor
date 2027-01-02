@@ -40,14 +40,16 @@ async function pixelsOf({ bytes, height, packed, width }: PictureResult): Promis
   return { width: read.width, height: read.height, data: new Uint8ClampedArray(read.data.buffer as ArrayBuffer, read.data.byteOffset, read.data.byteLength) };
 }
 
-interface Kept { readonly made: string; readonly photo: LibraryDocumentRef | null; readonly how: KeptPicture; /** It is not kept any more. */ readonly back: () => void }
+interface Kept { readonly made: string; readonly photo: LibraryDocumentRef | null; readonly how: KeptPicture; /** The new photo put into the project, when `how.is === 'photo'`. */ readonly addedId?: string; /** It is not kept any more. */ readonly back: () => void }
 /** One press of Keep, and its step in the project's Undo. */
-interface Press { readonly projectId: string; step: ProjectChange | null; pictures: Kept[] }
-function stands({ step }: Press, { how, photo }: Kept): boolean {
+interface Press { readonly projectId: string; step: ProjectChange | null; pictures: Kept[]; readonly knownIds: Set<string> }
+function stands({ projectId, step }: Press, { addedId, how, photo }: Kept): boolean {
   if (!step) return true;
   // A step can go back photo by photo, and an Undo can leave some where they are.
-  const still = how.is === 'version' ? step.kept?.still?.() : undefined;
-  return still && !(still instanceof Promise) ? still.includes(photo!.id) : !projectChangeUndone(step);
+  const still = step.kept?.still?.();
+  if (how.is === 'version') return still && !(still instanceof Promise) ? still.includes(photo!.id) : !projectChangeUndone(step);
+  if (addedId !== undefined) return still && !(still instanceof Promise) ? still.includes(addedId) : !projectChangeUndone(step) || photoNow(projectId, addedId) !== undefined;
+  return !projectChangeUndone(step);
 }
 const whose = (one: Kept): unknown => (one.how.is === 'version' ? one.photo!.id : one);
 const photoNow = (projectId: string, id: string): LibraryDocumentRef | undefined => useLibraryStore.getState().projects.find(one => one.id === projectId)?.documents.find(one => one.id === id);
@@ -66,7 +68,7 @@ export class WentWhere {
   }
   /** A press of Keep: `keep` puts its pictures into the project and tells of each by `picture`. */
   async press(projectId: string, keep: () => Promise<void>): Promise<void> {
-    const before = stepsOf(projectId), press: Press = { projectId, step: null, pictures: [] };
+    const before = stepsOf(projectId), knownIds = new Set(useLibraryStore.getState().projects.find(({ id }) => id === projectId)?.documents.map(({ id }) => id) ?? []), press: Press = { projectId, step: null, pictures: [], knownIds };
     this.presses.push(press);
     // One that breaks off has its step, too.
     try { await keep(); } finally { press.step = stepsOf(projectId).find(one => !before.includes(one) && (one.kept !== undefined || one.field === 'added')) ?? null; }
@@ -75,7 +77,9 @@ export class WentWhere {
   picture({ of, title }: MadePicture, how: KeptPicture, back: () => void): void {
     const press = this.presses.at(-1)!, now = how.is === 'version' && of ? photoNow(press.projectId, of.ref.id) : undefined;
     if (now) this.own.set(now.id, [...this.own.get(now.id) ?? [], now]);
-    press.pictures.push({ made: title, photo: of?.ref ?? null, how, back });
+    const addedId = how.is === 'photo' ? useLibraryStore.getState().projects.find(({ id }) => id === press.projectId)?.documents.find(({ id }) => !press.knownIds.has(id))?.id : undefined;
+    if (addedId !== undefined) press.knownIds.add(addedId);
+    press.pictures.push({ made: title, photo: now ?? of?.ref ?? null, how, ...(addedId !== undefined ? { addedId } : {}), back });
   }
   file({ name }: ProgramBoxResult): void { this.files.push(last(name)); }
   /** Lets go of all that was taken back since, and names them: a photo that was kept twice is one. */

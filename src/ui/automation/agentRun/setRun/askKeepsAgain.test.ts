@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
 /** One sheet of Ask over a project, kept more than once: the real road, Keep, storage and Undo. Only who writes, the box and who looks are stand-ins. */
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { AskFaceEvent, AskRoadRun } from '@/lib/automation/askFace/askFace';
@@ -8,7 +7,9 @@ import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/progr
 import type { ProgramBoxJob } from '@/lib/automation/programBox/programBoxRun';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
 import { saveProjectDocumentSnapshotDetailed } from '@/lib/library/projectDocuments';
+import { projectPhotoLockKey } from '@/lib/library/projectPhotoOpenLock';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -23,8 +24,11 @@ import { onePhoto } from './setRunKeep';
 
 vi.mock('@/lib/automation/program/programBoxPort', () => ({ programBoxPort: () => ({}) }));
 vi.mock('@/lib/automation/programBox/programBoxRun', () => ({
-  runProgramInBox: (_port: unknown, { folder }: ProgramBoxJob): Promise<ProgramBoxOutcome> => Promise.resolve({ answer: { did: 'done', say: 'All have one ground.', value: null }, printed: '',
-    results: folder.files.map(name => ({ kind: 'picture', name, width: 4, height: 4, bytes: new Uint8Array(64).fill(200) }) as ProgramBoxResult) }),
+  runProgramInBox: async (_port: unknown, { folder, readFile }: ProgramBoxJob): Promise<ProgramBoxOutcome> => {
+    for (const name of folder.files) await readFile(name);
+    return { answer: { did: 'done', say: 'All have one ground.', value: null }, printed: '',
+      results: folder.files.map(name => ({ kind: 'picture', name, width: 4, height: 4, bytes: new Uint8Array(64).fill(200) }) as ProgramBoxResult) };
+  },
 }));
 vi.mock('@/ui/canvas/ask-face-lazy/photoPorts', () => ({ photoToolsCan: () => Promise.resolve({ ask: true, paint: false }) }));
 vi.mock('@/ui/canvas/ask-face-lazy/photoRoad', () => ({
@@ -34,16 +38,36 @@ vi.mock('@/ui/canvas/ask-face-lazy/photoRoad', () => ({
 vi.mock('@/lib/platform/host/platformHost', async (original) => { const own = await original<{ getPlatformHost: () => object }>(); return { ...own, getPlatformHost: () => ({ ...own.getPlatformHost(), ai: {} }) }; });
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
   ...await original<object>(), programWriters: () => Promise.resolve([{ id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' }]),
-  consentToWrite: () => ({ allowance: { spentUsd: 0 } }), askConnected: () => () => Promise.resolve('```js\nground();\n```'),
+  consentToWrite: () => ({ allowance: { spentUsd: 0 } }), askConnected: () => (prompt: string) => Promise.resolve(prompt.includes('Fine.') ? 'KEEP' : '```js\nground();\n```'),
 }));
 vi.mock('@/ui/canvas/program-box-lazy/programGlance', () => ({ glanceAtFiles: () => Promise.resolve({ words: 'Photos.', pictures: [], open: null }), glanceAtOutcome: () => Promise.resolve({ words: 'Fine.', pictures: [] }) }));
+vi.mock('@/ui/canvas/program-box-lazy/programBoxResults', async original => ({ ...await original<object>(), readForProgram: () => Promise.resolve({ width: 4, height: 4, data: new Uint8Array(64) }) }));
 vi.mock('@/lib/export/encoderWorker', async original => ({ ...await original<object>(), encodeInWorker: () => Promise.resolve(new Blob(['a'])) }));
 vi.mock('@/lib/library/thumbnailSizing', async original => ({ ...await original<object>(), pixelsToLibraryThumbnail: () => 'data:image/png;base64,AAAA' }));
-const disk = vi.hoisted(() => ({ refuses: '' }));
+const disk = vi.hoisted(() => ({ refuses: '', linkedWords: 'as sent' }));
+vi.mock('@/lib/library/linkedSource', async (original) => ({
+  ...await original<object>(),
+  readLinkedFile: () => Promise.resolve({ ok: true, file: new File([disk.linkedWords], 'a.png') }),
+}));
 vi.mock('@/lib/library/projectDocuments', async (original) => {
   const own = await original<{ saveProjectDocumentSnapshotAtIdV1: (given: { document: { name: string } }, ...more: unknown[]) => unknown }>();
   return { ...own, saveProjectDocumentSnapshotAtIdV1: (given: { document: { name: string } }, ...more: unknown[]) => (given.document.name === disk.refuses ? Promise.reject(new Error('disk')) : own.saveProjectDocumentSnapshotAtIdV1(given, ...more)) };
 });
+
+/** Stand-in for Web Locks: lets a test mark photos as open in another window (a different clientId). */
+function peerLocks(openIds: Set<string>) {
+  const openName = (id: string) => `${scopedResourceName(PROCESS_RESOURCE_NAMES.projectPhotoOpen)}:${projectPhotoLockKey(ID, id)}`;
+  return {
+    request: async <T,>(name: string, optionsOrRun: unknown, maybeRun?: (lock: { name: string }) => Promise<T>): Promise<T> => {
+      const run = typeof optionsOrRun === 'function' ? optionsOrRun as (lock: { name: string }) => Promise<T> : maybeRun!;
+      return run({ name });
+    },
+    query: () => Promise.resolve({
+      held: [...openIds].map(id => ({ name: openName(id), clientId: 'other-window', mode: 'shared' as const })),
+      pending: [],
+    }),
+  };
+}
 
 const ID = 'shop', events: AskFaceEvent[] = [], of = <K extends AskFaceEvent['kind']>(kind: K): Extract<AskFaceEvent, { kind: K }>[] => events.filter((one): one is Extract<AskFaceEvent, { kind: K }> => one.kind === kind);
 const anew = () => of('did anew').at(-1)!, stored = async (): Promise<readonly LibraryDocumentRef[]> => (await loadProjectStrict(ID))!.documents;
@@ -51,13 +75,16 @@ const heads = async (): Promise<Record<string, string>> => Object.fromEntries((a
 const undo = (): Promise<string> => undoProjectGridChange(newestProjectChange(ID, 1)!);
 let work: AskRoadRun;
 const keep = (...undecided: string[]) => work.keep([], () => undefined, undecided.map(name => `${name}.png`));
-const done = (count: number): Promise<void> => vi.waitFor(() => { expect(of('did').length).toBeGreaterThanOrEqual(count); }, { timeout: 3000 });
+const done = (count: number): Promise<void> => vi.waitFor(() => { expect(of('did').length, JSON.stringify(events)).toBeGreaterThanOrEqual(count); }, { timeout: 1500 });
 async function fixA(): Promise<void> { const before = of('did').length; work.mend!({ name: 'a.png', why: 'The rim is too dark' }); await done(before + 1); }
 
 beforeEach(async () => {
   vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+  if (typeof localStorage !== 'undefined') localStorage.clear();
   events.length = 0;
   disk.refuses = '';
+  disk.linkedWords = 'as sent';
   clearProjectChanges();
   useEditorStore.setState({ hubOpen: true });
   useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
@@ -105,7 +132,7 @@ it('a kept photo that is made again becomes its next version, also after an Undo
 it('Say More after a Keep gives the same photos their next version', async () => {
   await keep('c');
   const first = await heads(), before = of('did').length;
-  work.still('A little warmer');
+  work.still('A little warmer', 0);
   await done(before + 1);
   await keep();
   const second = await heads();
@@ -125,16 +152,138 @@ it('a photo that the person changed after our Keep stays as it is, and the resul
   expect([(await heads()).a, now.length, now.filter(({ title }) => title === 'a').length]).toEqual([theirs.a, 4, 2]);
 });
 
-it('a Keep that breaks off counts what came through as kept, and the next one takes the others alone', async () => {
+it('a Keep that breaks off counts what came through as kept, its Undo restores all, and the next Keep takes the others alone', async () => {
   const sent = await heads();
   disk.refuses = 'b';
   expect(typeof await keep()).toBe('string');
   const now = await heads(), through = ['a', 'b', 'c'].filter(id => now[id] !== sent[id]);
   expect(through).toContain('a');
   expect(through).not.toContain('b');
-  expect(anew().keeps).toEqual(['a', 'b', 'c'].filter(id => !through.includes(id)).map(id => `${id}.png`));
+  const remaining = ['a', 'b', 'c'].filter(id => !through.includes(id)).map(id => `${id}.png`);
+  expect(anew().keeps).toEqual(remaining);
+  // A retry that saves nothing new sends no spurious `did anew`.
+  const anewBefore = of('did anew').length;
+  disk.refuses = 'b';
+  expect(typeof await keep(...(remaining.includes('c.png') ? ['c'] : []))).toBe('string');
+  expect(of('did anew').length).toBe(anewBefore);
+  // Undo of the broken Keep takes back what came through and restores all three to Keep.
+  await undo();
+  expect([await heads(), anew().keeps]).toEqual([sent, ['a.png', 'b.png', 'c.png']]);
+  // Break off again, then finish with the next Keep.
+  expect(typeof await keep()).toBe('string');
+  const again = await heads(), through2 = ['a', 'b', 'c'].filter(id => again[id] !== sent[id]);
+  expect(anew().keeps).toEqual(['a', 'b', 'c'].filter(id => !through2.includes(id)).map(id => `${id}.png`));
   disk.refuses = '';
   await keep();
   const last = await heads();
-  expect([Object.keys(last), through.map(id => last[id]), last.b === sent.b]).toEqual([['a', 'b', 'c'], through.map(id => now[id]), false]);
+  expect([Object.keys(last), through2.map(id => last[id]), last.b === sent.b]).toEqual([['a', 'b', 'c'], through2.map(id => again[id]), false]);
+});
+
+it('two windows: a photo open in another window stays untouched with the result beside it, and one Undo takes both back', async () => {
+  const sent = await heads(), openInOther = new Set(['a']);
+  const origLocks = navigator.locks;
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: peerLocks(openInOther) });
+  try {
+    const out = await keep('c');
+    expect(out).toMatchObject({ waits: 1, went: expect.stringContaining('“a” is open in another window, so it stays as it is.') as string });
+    const afterKeep = await stored(), added = afterKeep.filter(({ id }) => !['a', 'b', 'c'].includes(id));
+    expect([(await heads()).a, (await heads()).b !== sent.b, added.map(({ title }) => title)]).toEqual([sent.a, true, ['a']]);
+    expect(afterKeep.find(({ id }) => id === 'a')?.title).toBe('a');
+    openInOther.clear();
+    await undo();
+    expect([await heads(), (await stored()).map(({ id }) => id), anew().keeps]).toEqual([sent, ['a', 'b', 'c'], ['a.png', 'b.png', 'c.png']]);
+  } finally { Object.defineProperty(navigator, 'locks', { configurable: true, value: origLocks }); }
+});
+
+it('two windows: a photo edited in another window while this cache is stale stays untouched and the result lands beside it', async () => {
+  const sent = await heads();
+  // Window B saves directly to IndexedDB while Window A's in-memory cache still holds `sent.a`.
+  const fromDb = (await loadProjectStrict(ID))!, a = fromDb.documents.find(({ id }) => id === 'a')!;
+  const { composite, document, reads } = onePhoto('a', { width: 4, height: 4, data: new Uint8ClampedArray(64).fill(90) });
+  const peerSaved = await saveProjectDocumentSnapshotDetailed({ document, fidelity: 'editable', composite, ...reads });
+  await saveProject({ ...fromDb, updatedAt: fromDb.updatedAt + 1, documents: fromDb.documents.map(doc => (doc.id === 'a' ? { ...doc, source: { kind: 'snapshot', tileDocumentId: peerSaved.tileDocumentId, fidelity: 'editable' } } : doc)) });
+  expect(useLibraryStore.getState().projects[0]!.documents.find(({ id }) => id === 'a')!.source).toEqual(a.source);
+  const out = await keep('c');
+  expect(out).toMatchObject({ waits: 1, went: expect.stringContaining('“a” was changed meanwhile, so it stays as it is.') as string });
+  const now = await stored();
+  expect([(await heads()).a, (await heads()).b !== sent.b, now.length]).toEqual([peerSaved.tileDocumentId, true, 4]);
+});
+
+it('partial Undo across two windows unkeeps the removed new photo without losing it; an edited new photo stays kept and is not doubled', async () => {
+  const openInOther = new Set(['a']);
+  const origLocks = navigator.locks;
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: peerLocks(openInOther) });
+  try {
+    await keep('c');
+    // Now `b` is busy in the other window during Undo: `b` stays (step stays newest), while the new photo beside `a` IS taken out.
+    openInOther.clear();
+    openInOther.add('b');
+    await undo();
+    const afterPartial = await stored();
+    expect([afterPartial.map(({ id }) => id), anew().keeps]).toEqual([['a', 'b', 'c'], ['a.png', 'c.png']]);
+    // Keep `a` again (still open in other window -> new photo beside `a`), then mark that new photo in another window so Undo leaves it alone.
+    openInOther.clear();
+    openInOther.add('a');
+    await keep('c');
+    const withNewA = (await loadProjectStrict(ID))!, newA = withNewA.documents.find(({ id }) => !['a', 'b', 'c'].includes(id))!;
+    const rated = await saveProject({ ...withNewA, updatedAt: withNewA.updatedAt + 1, documents: withNewA.documents.map(doc => (doc.id === newA.id ? { ...doc, rating: 5 } : doc)) });
+    useLibraryStore.setState({ projects: [rated] });
+    openInOther.clear();
+    await undo();
+    // `newA` stayed in the project because it was rated: `a.png` must stay kept so the next Keep does not double it.
+    expect([(await stored()).some(({ id }) => id === newA.id), anew().keeps]).toEqual([true, ['c.png']]);
+    // The next Undo restores `b` from the first Keep while `newA` still stays kept.
+    await undo();
+    expect([(await stored()).some(({ id }) => id === newA.id), anew().keeps]).toEqual([true, ['b.png', 'c.png']]);
+  } finally { Object.defineProperty(navigator, 'locks', { configurable: true, value: origLocks }); }
+});
+
+it('in a mixed Keep, an edited new photo stays kept after Undo while the version is taken back', async () => {
+  const sent = await heads(), openInOther = new Set(['a']);
+  const origLocks = navigator.locks;
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: peerLocks(openInOther) });
+  try {
+    await keep('c');
+    const project = (await loadProjectStrict(ID))!, newA = project.documents.find(({ id }) => !['a', 'b', 'c'].includes(id))!;
+    const rated = await saveProject({ ...project, updatedAt: project.updatedAt + 1, documents: project.documents.map(doc => (doc.id === newA.id ? { ...doc, rating: 5 } : doc)) });
+    useLibraryStore.setState({ projects: [rated] });
+    openInOther.clear();
+    await undo();
+    expect([(await heads()).b, (await stored()).some(({ id }) => id === newA.id), anew().keeps]).toEqual([sent.b, true, ['b.png', 'c.png']]);
+  } finally { Object.defineProperty(navigator, 'locks', { configurable: true, value: origLocks }); }
+});
+
+it('a linked photo becomes a version across Keep, Fix This One, Undo and Keep again, and lands beside if its file changed on disk', async () => {
+  work.drop();
+  events.length = 0;
+  clearProjectChanges();
+  const linked: LibraryDocumentRef = { id: 'a', title: 'a', width: 4, height: 4, layerCount: 1, thumbnail: null, addedAt: 1, revisionAtAdd: 1, source: { kind: 'folder', grantId: 'a'.repeat(32), path: 'a.png' } };
+  const others = (await stored()).filter(({ id }) => id !== 'a');
+  useLibraryStore.setState({ projects: [await saveProject({ id: ID, name: 'Shop', createdAt: 1, updatedAt: 2, documents: [linked, ...others] })], hubProjectId: ID });
+  const files = (await projectFiles([linked, ...others], { projectId: ID, keep: keepAskFiles }))!, road = programRoad({} as never);
+  await road.sends(files, new AbortController().signal);
+  work = road.begin({ words: 'One light ground', files, pictures: true }, (event) => { events.push(event); });
+  await done(1);
+  // Keep 1 -> snapshot version, Fix a -> Keep 2 -> second snapshot version (not beside).
+  await keep('c');
+  const first = (await stored()).find(({ id }) => id === 'a')!;
+  expect(first.source.kind).toBe('snapshot');
+  await fixA();
+  await keep('c');
+  const second = (await stored()).find(({ id }) => id === 'a')!;
+  expect([(await stored()).length, second.source.kind, second.source.kind === 'snapshot' && first.source.kind === 'snapshot' && second.source.tileDocumentId !== first.source.tileDocumentId]).toEqual([3, 'snapshot', true]);
+  // Two Undos return `a` to its folder link.
+  await undo();
+  expect((await stored()).find(({ id }) => id === 'a')!.source).toEqual(first.source);
+  await undo();
+  expect((await stored()).find(({ id }) => id === 'a')!.source).toEqual(linked.source);
+  // File unchanged on disk -> Keep again makes a version.
+  await keep('c');
+  expect([(await stored()).length, (await stored()).find(({ id }) => id === 'a')!.source.kind]).toEqual([3, 'snapshot']);
+  await undo();
+  expect((await stored()).find(({ id }) => id === 'a')!.source).toEqual(linked.source);
+  // File changed on disk -> linked photo stays untouched, result lands beside it.
+  disk.linkedWords = 'edited outside';
+  expect(await keep('c')).toMatchObject({ went: expect.stringContaining('“a” was changed meanwhile, so it stays as it is.') as string });
+  expect([(await stored()).length, (await stored()).find(({ id }) => id === 'a')!.source]).toEqual([4, linked.source]);
 });

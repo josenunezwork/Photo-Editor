@@ -613,7 +613,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         one.isLaid = true;
       }
       // What lies in Downloads or on the photo already is not kept a second time.
-      const wanted = one.results.filter((result, at) => result.kind !== 'layer' && !leaveOut.includes(names[at] ?? result.name) && !undecided.includes(names[at] ?? result.name)), project = projectOf(one.over), pictures = project ? picturesFor(one.results, names, one.over!) : null, inProject = wanted.filter(result => pictures?.has(result) && !one.saved.has(result)), open = wanted.filter(result => !pictures?.has(result) && !one.saved.has(result));
+      const wanted = one.results.filter((result, at) => result.kind !== 'layer' && !leaveOut.includes(names[at] ?? result.name) && !undecided.includes(names[at] ?? result.name)), project = projectOf(one.over), pictures = project ? picturesFor(one.results, names, one.over!) : null, inProject = wanted.filter(result => pictures?.has(result) && !one.saved.has(result)), open = wanted.filter(result => !pictures?.has(result) && !one.saved.has(result)), todo = [...inProject, ...open];
       try {
         followUndo();
         if (project && pictures && inProject.length > 0) await went.press(project.projectId, () => project.keep(project.projectId, inProject.map((result) => { const made = went.asWeLeftIt(project.projectId, pictures.get(result)!); return { ...made, picture: () => { onTheWay = unsavedFile(one, result); return made.picture(); } }; }), wish.words, closed.signal,
@@ -621,11 +621,11 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         await saveResults(open, name => given.get(name), (at) => { onTheWay = unsavedFile(one, open[at]!); onStep(PROGRAM_BOX_COPY.saving(at, open.length)); }, (result) => { one.saved.add(result); if (project) went.file(result); }, () => closed.signal.aborted);
       } catch (error) {
         if (closed.signal.aborted && onTheWay) leaveBehindToo([onTheWay]);
-        const why = error instanceof Error ? error.message : PROGRAM_BOX_COPY.notSaved, missing = wanted.filter(result => !one.saved.has(result)).length;
+        const why = error instanceof Error ? error.message : PROGRAM_BOX_COPY.notSaved, missing = todo.filter(result => !one.saved.has(result)).length;
         // What came through is kept, and the number on Keep is that of the others.
-        if (missing < wanted.length && !closed.signal.aborted) send({ kind: 'did anew', lines: project && went.words ? [went.words] : didOf(one, []).lines, keeps: keepsOf(one) });
+        if (missing < todo.length && !closed.signal.aborted) send({ kind: 'did anew', lines: project && went.words ? [went.words] : didOf(one, []).lines, keeps: keepsOf(one) });
         if (project) return why;
-        return [why, ...(one.isLaid ? [PROGRAM_BOX_COPY.keptButFiles(missing)] : missing < wanted.length ? [PROGRAM_BOX_COPY.savedSome(wanted.length - missing, wanted.length)] : [])].join(' ');
+        return [why, ...(one.isLaid ? [PROGRAM_BOX_COPY.keptButFiles(missing)] : missing < todo.length ? [PROGRAM_BOX_COPY.savedSome(todo.length - missing, todo.length)] : [])].join(' ');
       } finally { onTheWay = null; }
       // While something waits, a photo they left out can still be taken back. After the last Keep, left out on purpose is not left behind.
       const waiting = one.results.filter((result, at) => result.kind !== 'layer' && undecided.includes(names[at] ?? result.name) && !one.saved.has(result));

@@ -85,7 +85,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     if (!begun) return undefined;
     let isHere = true;
     // A moment later, for the same reason.
-    queueMicrotask(() => { if (!isHere || run.current) return; run.current = begun.run; setBegunPays(begun.pays); setWish(begun.words); setFiles(begun.files); setOpens(null); setAbout(begun.files ? null : useEditorStore.getState().document?.id ?? null); begun.hears(event => { if (event.kind === 'card anew') anew.current(event.why); else hear.current(event); }); onBegun?.(); });
+    queueMicrotask(() => { if (!isHere || run.current) return; run.current = begun.run; setBegunPays(begun.pays); setWish(begun.words); setFiles(begun.files); setOpens(null); setAbout(begun.files ? null : useEditorStore.getState().document?.id ?? null); begun.hears(event => { if (event.kind === 'started' || event.kind === 'did anew') setTrouble(null); if (event.kind === 'card anew') anew.current(event.why); else hear.current(event); }); onBegun?.(); });
     return () => { isHere = false; };
   }, [begun, onBegun, send]);
   /** What the next start offers when the app ends now: the words, until what came of them is kept or put away. */
@@ -153,7 +153,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     setKept([]);
     again(); setAbout(files ? null : openId);
     // What Keep could not do is no longer so once the result is laid anew.
-    run.current = road.begin(said, (event) => { if (event.kind === 'started') setTrouble(null); if (event.kind === 'card anew') anew.current(event.why); else hear.current(event); });
+    run.current = road.begin(said, (event) => { if (event.kind === 'started' || event.kind === 'did anew') setTrouble(null); if (event.kind === 'card anew') anew.current(event.why); else hear.current(event); });
   };
   const still = (words: string, agreedUsd = 0) => { if (words.trim() === '' || !run.current || saving !== null) return; const said = words.trim(); again(); run.current.still(said, agreedUsd); };
   const agree = (click: { readonly type: string }) => { if (!plan) return; send({ kind: 'agreed' }); if (plan.offer) run.current?.agree(0, click); else run.current?.agree(plan.mostUsd); };

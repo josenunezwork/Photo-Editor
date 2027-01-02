@@ -20,6 +20,7 @@ import type { StoredAskSetKeepEntry } from '@/ui/automation/agentRun/creative/pa
 import type { AskSetKeptPhoto } from '@/ui/automation/agentRun/creative/partner/askSetKeepStep';
 import { followProjectPhotos } from '@/ui/projects/openPhotoFollowsProject';
 import { projectUnsavedPhotoIds } from '@/ui/projects/projectEditorSession';
+import { isProjectPhotoConflictMessage, PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 
 import { askParts } from './setRunAskParts';
@@ -93,7 +94,10 @@ export async function keepSet(projectId: string, all: readonly ToKeep[], words: 
         tellAskProject({ projectId, projectCreatedAt: project.createdAt }, COPY.keptOf(kept.length, all.length), actionId);
         tell({ tileId: one.tileId, tile: done.saved.source.kind === 'snapshot' ? done.saved.source.tileDocumentId : '' });
       } catch (error) {
-        tell({ tileId: one.tileId, refused: error instanceof StorageFullError ? error.message : COPY.failed });
+        const refused = error instanceof StorageFullError ? error.message
+          : error instanceof Error && (isProjectPhotoConflictMessage(error.message) || error.message === PROJECT_LINKED_COPY.changed) ? COPY.changed
+          : COPY.failed;
+        tell({ tileId: one.tileId, refused });
         if (error instanceof StorageFullError) isFull = true;
       } finally { end(); }
     } };
