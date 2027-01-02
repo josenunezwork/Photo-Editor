@@ -4,7 +4,7 @@
  */
 import { join } from 'node:path';
 
-import type { AnswerTokens } from '@/lib/automation/askChain/types';
+import { NoAnswer, type AnswerTokens } from '@/lib/automation/askChain/types';
 
 import { MEASURE_MS } from './deskLimits';
 import { EYE_PAGE, KINDS, TWO_PAGE } from './deskPages';
@@ -58,6 +58,7 @@ export interface ResultEye {
   readonly close: () => Promise<void>;
 }
 
+const isToolTaint = (error: unknown): boolean => error instanceof NoAnswer && 'why' in error && error.why === 'tool-attempted';
 const MOST_SEEN = 600, TURNS = /\bcg\.(?:recolor|match|relight)\(/u, SETS_WORDS = /\.(?:text|multiline_text)\(|\bputText\(/u, MOST_LOOKED_AT = 4, QUESTIONS = {
   wish: 'Take the wish word by word: every thing, number, color, place, size, shape and manner that it names. Is each one there as it was asked?',
   edge: 'Go once round everything that was cut out or laid on. Does its outline break, fray or lose a part, does it carry a rim or rests of the old ground, or is an opening still filled?',
@@ -235,6 +236,9 @@ export async function openResultEye({ env, folder, photos: files, signal: until,
       };
       const [first, second] = await Promise.allSettled([look(), look()]);
       signal.throwIfAborted();
+      if ([first, second].some((one) => one.status === 'rejected' && isToolTaint(one.reason))) {
+        return { findings: byCode, unseen: 'Nobody could look at the result.', notSeen: [], broken, facts, unread, settled: [] };
+      }
       const heard = [first, second].flatMap((one) => (one.status === 'fulfilled' && one.value ? [one.value] : [])), doubts = await withStages(made, joined(heard.flatMap(({ found }) => found)), sizes);
       // One look alone settles nothing, nor do two that did not see every result.
       const settled = heard.length === 2 && heard.every((one) => one.isLook) && !notSeen.length ? heard[0]!.settled.filter((n) => heard[1]!.settled.includes(n)) : [];
@@ -259,6 +263,7 @@ export async function openResultEye({ env, folder, photos: files, signal: until,
       pairs.push({ said: pairs[0]!.said, views: pairs[0]!.views.flatMap((_, n, all) => all[n % 2 ? n - 1 : n + 1] ?? []) });
       const said = await Promise.allSettled([asked(false), asked(true)]);
       signal.throwIfAborted();
+      if (said.some((one) => one.status === 'rejected' && isToolTaint(one.reason))) return null;
       const [first, second] = said.map((one) => (one.status === 'fulfilled' ? one.value : null));
       return first === second ? first ?? null : null;
     },

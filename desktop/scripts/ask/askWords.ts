@@ -23,7 +23,7 @@ export type Asked =
   | { readonly is: 'way'; readonly save: AskWay | null }
   | { readonly is: 'help' }
   | ({ readonly is: 'wish'; /** The front of the lines that they are to be written in. */ readonly front: Front; readonly given: string; readonly out: string; readonly wish: string; readonly mend: boolean; readonly keepAs: string | null; readonly project: string | null; readonly json: boolean } & Paying)
-  | ({ readonly is: 'python'; /** Photos, and files of words beside them. */ readonly given: string; readonly out: string; readonly wish: string; /** A relay on this computer, for trials. */ readonly relay: string | null; /** What has something written again: only what code is certain of, or a doubt of the last look, too. Null: as is best for the model that writes. */ readonly redo: 'code' | 'look' | null; /** A ladder of models in the place of one (askLadder.ts). `start`: null for by the wish; `looker`: null for default (helium with a Google key, else haiku). */ readonly ladder?: { readonly start: Rung | null; readonly looker: Looker | null } | null; /** Done by two programs, of which the better result is kept. */ readonly twice?: boolean; readonly json: boolean } & Paying)
+  | ({ readonly is: 'python'; /** Photos, and files of words beside them. */ readonly given: string; readonly out: string; readonly wish: string; /** A relay on this computer, for trials. */ readonly relay: string | null; /** What has something written again: only what code is certain of, or a doubt of the last look, too. Null: as is best for the model that writes. */ readonly redo: 'code' | 'look' | null; /** A ladder of models in the place of one (askLadder.ts). `start`: null for by the wish; `looker`: null for default (helium with a Google key or --helium agy, else haiku). */ readonly ladder?: { readonly start: Rung | null; readonly looker: Looker | null; readonly helium?: 'agy' } | null; /** Done by two programs, of which the better result is kept. */ readonly twice?: boolean; readonly json: boolean } & Paying)
   | OwnAsked
   | { readonly is: 'look'; /** The one that the lines after it are written in: it says how large a photo is shown, and what a place counts. */ readonly front: Front; readonly given: string; readonly outDir: string; readonly json: boolean }
   | { readonly is: 'line'; /** The one that it is written in. */ readonly front: Front; readonly line: string; readonly given: string; readonly out: string; readonly sets: readonly (readonly [knob: string, value: string])[]; readonly json: boolean }
@@ -42,14 +42,14 @@ export type Word = Exclude<Asked['is'], 'way' | 'help' | 'program'>;
 const FLAGS = {
   in: { type: 'string' }, out: { type: 'string' }, 'out-dir': { type: 'string' }, say: { type: 'string' }, with: { type: 'string' }, most: { type: 'string' }, yes: { type: 'boolean' }, mend: { type: 'boolean' },
   'keep-as': { type: 'string' }, project: { type: 'string' }, json: { type: 'boolean' }, types: { type: 'boolean' }, set: { type: 'string', multiple: true }, 'dry-run': { type: 'boolean' }, only: { type: 'string' }, as: { type: 'string' }, front: { type: 'string' },
-  relay: { type: 'string' }, redo: { type: 'string' }, twice: { type: 'boolean' }, ladder: { type: 'boolean' }, start: { type: 'string' }, looker: { type: 'string' }, list: { type: 'string' }, photos: { type: 'string' }, sizes: { type: 'string' },
+  relay: { type: 'string' }, redo: { type: 'string' }, twice: { type: 'boolean' }, ladder: { type: 'boolean' }, start: { type: 'string' }, looker: { type: 'string' }, helium: { type: 'string' }, list: { type: 'string' }, photos: { type: 'string' }, sizes: { type: 'string' },
   run: { type: 'string' }, show: { type: 'string' }, over: { type: 'string' }, beside: { type: 'string' }, at: { type: 'string', multiple: true }, zoom: { type: 'string' }, guide: { type: 'boolean' },
 } as const;
 type Flag = keyof typeof FLAGS;
 /** Of each word: its flags, how many bare words follow it, and how it is written. */
 export const TAKES: Readonly<Record<Word, { readonly flags: readonly Flag[]; readonly words: number; readonly like: string }>> = {
   wish: { flags: ['in', 'out', 'say', 'with', 'most', 'yes', 'mend', 'keep-as', 'project', 'front', 'json'], words: 0, like: 'npm run ask -- --in <photo or folder> --out <new folder> --say "make the background white"' },
-  python: { flags: ['in', 'out', 'say', 'with', 'most', 'yes', 'relay', 'redo', 'ladder', 'start', 'looker', 'twice', 'run', 'show', 'over', 'beside', 'at', 'zoom', 'guide', 'json'], words: 0, like: 'npm run ask -- python --in <photo or folder> --out <new folder> --say "cut the bag out and put its price in a corner"' },
+  python: { flags: ['in', 'out', 'say', 'with', 'most', 'yes', 'relay', 'redo', 'ladder', 'start', 'looker', 'helium', 'twice', 'run', 'show', 'over', 'beside', 'at', 'zoom', 'guide', 'json'], words: 0, like: 'npm run ask -- python --in <photo or folder> --out <new folder> --say "cut the bag out and put its price in a corner"' },
   look: { flags: ['in', 'out-dir', 'front', 'json'], words: 0, like: 'npm run ask -- look --in <photo or folder> --out-dir <folder>' },
   line: { flags: ['in', 'out', 'set', 'front', 'json'], words: 1, like: 'npm run ask -- line "photo.light(0.3)" --in <photo or folder> --out <new folder>' },
   guide: { flags: ['types', 'front', 'json'], words: 0, like: 'npm --silent run ask -- guide' },
@@ -117,7 +117,7 @@ const PAID: readonly Flag[] = ['mend', 'yes', 'most', 'with'], OWN: readonly Fla
 function ownIn(values: { readonly [name in Flag]?: unknown }, text: (flag: Flag) => string | null, wishLike: string, json: boolean): OwnAsked {
   const has = (flag: Flag): boolean => values[flag] !== undefined, verbs = (['say', 'run', 'show', 'guide'] as const).filter(has), [does] = verbs;
   if (verbs.length > 1) throw new Sentence(`Choose one of ${listed(verbs)}. With --say your Claude writes the program, --run runs one of your own, --show looks at what it left, and --guide says how to write one.`);
-  const views = (['over', 'beside', 'at', 'zoom'] as const).filter(has), paid = (['with', 'most', 'yes', 'relay', 'redo', 'ladder', 'start', 'looker', 'twice'] as const).filter(has);
+  const views = (['over', 'beside', 'at', 'zoom'] as const).filter(has), paid = (['with', 'most', 'yes', 'relay', 'redo', 'ladder', 'start', 'looker', 'helium', 'twice'] as const).filter(has);
   if (views.length && does !== 'show') throw new Sentence(`What goes with --show is ${listed(views)}: ${OWN_LIKE.show} --at 240,100,400,300 --zoom 4`);
   if (paid.length) throw new Sentence(does ? `A program of your own asks nobody and spends nothing, so it takes no ${listed(paid)}.` : `Something is missing in this command. It goes like this: ${wishLike}`);
   if (does === 'guide') return { is: 'program', does, json };
@@ -131,7 +131,7 @@ function ownIn(values: { readonly [name in Flag]?: unknown }, text: (flag: Flag)
 const unknownWord = (): never => { throw new Sentence(`The first word after “ask” says what to do: ${WORDS.join(', ')} or way. A wish has no such word and begins with --in: ${TAKES.wish.like}`); };
 /** How each word is written, a line each. */
 /** A way of `python --say`, so it stands beside it. */
-const LADDER_LIKE = 'npm run ask -- python --in <photo or folder> --out <new folder> --say "<the wish>" --ladder [--start haiku|helium|opus] [--looker haiku|helium]';
+const LADDER_LIKE = 'npm run ask -- python --in <photo or folder> --out <new folder> --say "<the wish>" --ladder [--start haiku|helium|opus] [--looker haiku|helium] [--helium agy]';
 export const helpText = (): string => ['Your wish is my command.', ...Object.entries(TAKES).flatMap(([word, { like }]) => (word === 'python' ? [like, LADDER_LIKE, ...Object.values(OWN_LIKE)] : [like])), 'npm run ask:way -- plan', 'All of it: docs/agents/ask-cli.md'].join('\n');
 const missing = (like: string): never => { throw new Sentence(`Something is missing in this command. It goes like this: ${like}`); };
 function twiceIn({ ladder, start, twice }: { readonly [name in Flag]?: unknown }): boolean {
@@ -139,16 +139,21 @@ function twiceIn({ ladder, start, twice }: { readonly [name in Flag]?: unknown }
   return twice === true;
 }
 /** `--start` alone means the ladder, too, from that model on. */
-function ladderIn({ ladder, looker, start, with: way }: { readonly [name in Flag]?: unknown }): { readonly start: Rung | null; readonly looker: Looker | null } | null {
-  if (ladder !== true && start === undefined) { if (looker !== undefined) throw new Sentence('--looker goes with --ladder or --start.'); return null; }
-  if (way !== undefined) throw new Sentence('On the ladder Haiku is asked with your Anthropic API key, Helium with your Google API key, and Opus over your Claude plan, so it takes no --with.');
+function ladderIn({ helium, ladder, looker, start, with: way }: { readonly [name in Flag]?: unknown }): { readonly start: Rung | null; readonly looker: Looker | null; readonly helium?: 'agy' } | null {
+  if (ladder !== true && start === undefined) {
+    if (looker !== undefined) throw new Sentence('--looker goes with --ladder or --start.');
+    if (helium !== undefined) throw new Sentence('--helium goes with --ladder or --start.');
+    return null;
+  }
+  if (way !== undefined) throw new Sentence('On the ladder Haiku is asked with your Anthropic API key, Helium with your Google API key (or --helium agy), and Opus over your Claude plan, so it takes no --with.');
   if (start === 'sonnet') throw new Sentence('Helium took Sonnet’s place on the ladder. Use --start helium instead.');
   if (looker === 'sonnet') throw new Sentence('Helium took Sonnet’s place on the ladder. Use --looker helium instead.');
+  if (helium !== undefined && helium !== 'agy') throw new Sentence('After --helium comes agy.');
   const from = RUNGS.find((one) => one === start) ?? null;
   if (start !== undefined && !from) throw new Sentence(`After --start comes ${RUNGS.join(', ')}.`);
   const eye = looker === undefined ? null : looker === 'haiku' || looker === 'helium' ? looker : null;
   if (looker !== undefined && !eye) throw new Sentence('After --looker comes haiku or helium.');
-  return { start: from, looker: eye };
+  return { start: from, looker: eye, ...(helium === 'agy' ? { helium: 'agy' as const } : {}) };
 }
 const noRedo = (): never => { throw new Sentence('After --redo comes code or look.'); };
 const notMoney = (): never => { throw new Sentence('After --most comes a price in dollars, like --most 0.50.'); };

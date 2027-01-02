@@ -80,6 +80,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Wishes in Python from the command line (`npm run ask -- python`)
 - On the ladder (`--ladder`), Gemini Helium (thinking low, over your Google API key) takes Sonnet’s place between Haiku and Opus. Without a Google key the ladder leaves out the step between and goes from Haiku straight to Opus.
+- With `--helium agy` beside `--ladder`, Helium (`gemini-helium-low`, thinking low) runs for that one run over your Gemini plan through the `agy` command inside a macOS `sandbox-exec` lock instead of a Google API key; never the default, never saved, and stopped for the whole wish on any non-plain-text sign.
 - A photo can be taken apart into its named layers in one step (`cg.parts`): each thing is found by the app's own finder, each layer keeps a soft edge cleaned of its neighbors, small hidden spots are filled behind front parts while large ones stay clear and say so, and with all layers on the layers match the photo.
 - A result of 50 megapixels that is new all over is checked and looked at like any other. Before, such a run could stop because checking it took too much memory. Programs for large photos need less memory, too.
 - What you should look at yourself is told on a line of its own, and no longer only in a later sentence of the note.
