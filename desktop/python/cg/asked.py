@@ -74,6 +74,7 @@ class Made(np.ndarray):
     ok = None
     why = ''
     by = None
+    box = None
 
 
 def made(img, ok, why, name, of=None, gone=None):

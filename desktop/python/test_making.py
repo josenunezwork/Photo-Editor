@@ -177,6 +177,58 @@ class Light(unittest.TestCase):
         self.assertGreater(np.abs(by_hand - mixed(cream)[..., :3]).max(), 30)
         np.testing.assert_array_equal(made[mask == 0], photo[mask == 0])
 
+    def test_apply_shading_strips_match_whole_frame_to_the_byte(self):
+        from cg import laying, shading as sh
+
+        rng = np.random.default_rng(23)
+        h, w = laying.STRIP + 41, 95
+        photo = rng.integers(20, 235, (h, w, 4), np.uint8)
+        photo[..., 3] = 255
+        cloth = rng.integers(30, 245, (h, w, 4), np.uint8)
+        cloth[:5, :5, 3] = 0
+        light = (0.4 + 1.5 * rng.random((h, w))).astype(np.float32)
+        light[30:50, :] = 1.0
+        yy, xx = np.ogrid[:h, :w]
+        mask = np.clip((1.05 - np.hypot((yy - h / 2) / (h * 0.35), (xx - w / 2) / (w * 0.35))) * 15, 0, 1).astype(np.float32)
+
+        def ref_apply(new_val, with_img):
+            out = new_val.copy() if isinstance(new_val, np.ndarray) else np.full((h, w, 4), [*new_val, 255], np.uint8)
+            is_lit = (light != 1) | (mask > 0 if with_img else False)
+            lit = np.minimum(np.floor(out[..., :3] * light[..., None] + 0.5), sh.MOST - 1)
+            lightest = lit.max(2)[is_lit & (out[..., 3] > 0)].astype(np.intp)
+            top = int(np.searchsorted(np.cumsum(np.bincount(lightest, minlength=sh.MOST)), lightest.size * sh.LIT, side='right')) if lightest.size else 0
+            if top >= 256:
+                top = min(top, sh.MOST - 1)
+                start = 255 * 255 / top
+                room, long = 255 - start, top - start
+                vals = np.arange(sh.MOST, dtype=np.float64)
+                over = np.maximum(0, vals - start)
+                drawn = np.minimum(255, np.floor(np.where(vals <= start, vals, start + over / (1 + over * (long - room) / (long * room))) + 0.5)).astype(np.uint8)
+                np.copyto(out[..., :3], drawn[lit.astype(np.intp)], where=is_lit[..., None])
+            else:
+                np.copyto(out[..., :3], np.minimum(lit, 255).astype(np.uint8), where=is_lit[..., None])
+            if not with_img:
+                return out
+            spot = cg.edges.around(mask)
+            part, cov, res = photo[spot], mask[spot], photo.copy()
+            rim = (cov > 0) & (cov < 1)
+            near = cv2.dilate((cov > 0).astype(np.uint8), np.ones((2 * sh.BESIDE + 1,) * 2, np.uint8))
+            ground, free = part.copy(), near == 0
+            if free.any():
+                _, nearest = cv2.distanceTransformWithLabels(near, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+                places = np.zeros(nearest.max() + 1, np.intp)
+                places[nearest[free]] = np.flatnonzero(free)
+                ground[rim] = part.reshape(-1, 4)[places[nearest[rim]]]
+            ov = out[spot].astype(np.float32) / 255
+            ov[..., 3] *= cov
+            ov[..., :3] *= ov[..., 3:]
+            res[spot] = np.where((cov > 0)[..., None], laying._mixed_strip(ov, ground.astype(np.float32) / 255), part)
+            return res
+
+        for new_val in (cloth, (240, 232, 220), (80, 90, 100)):
+            np.testing.assert_array_equal(cg.apply_shading(new_val, light), ref_apply(new_val, False))
+            np.testing.assert_array_equal(np.asarray(cg.apply_shading(new_val, light, photo, mask)), ref_apply(new_val, True))
+
 
 if __name__ == '__main__':
     unittest.main()

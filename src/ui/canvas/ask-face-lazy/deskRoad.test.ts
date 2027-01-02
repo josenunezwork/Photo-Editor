@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { nextAskFace, NOTHING_ASKED, type AskFaceEvent, type AskFaceNow, type AskSends } from '@/lib/automation/askFace/askFace';
 import { OTHER_SIGN_IN, OTHER_SIGN_IN_LATER, SIGN_IN_COST } from '@/lib/automation/askWay/signIn';
-import { isDeskJobOver, isDeskRow, type AnyDeskRow, type DeskJob, type DeskRow } from '@/lib/deskWire';
+import { isDeskJobOver, isDeskRow, type AnyDeskRow, type DeskFile, type DeskJob, type DeskRow } from '@/lib/deskWire';
 import { isDeskJob } from '@/lib/platform/host/desktopBridgeContract';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
@@ -37,7 +37,7 @@ vi.mock('@/lib/platform/host/platformHost', async (original) => {
 vi.mock('@/lib/automation/program/writeProgram', async original => ({ ...await original<object>(), programWriters: () => Promise.resolve([{ id: desk.by, label: 'Claude', kind: 'cli', billing: 'own-account', availability: 'offered', ...(desk.paidBy ? { paidBy: desk.paidBy } : {}) }]) }));
 vi.mock('./askPanelBox', () => ({ giveBackUnsaid: (words: string) => { desk.calls.push(`back: ${words}`); }, giveToEarlierAsk: () => null }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => ({}) }));
-vi.mock('./programRoad', () => ({ programRoad: (actions: object) => ({ today: actions }) }));
+vi.mock('./programRoad', () => ({ programRoad: (actions: object) => ({ today: actions, sends: () => Promise.resolve({ cannot: 'Said by today’s road.' }) }) }));
 
 import { AskFace } from './AskFace';
 import { AskFaceWindow } from './AskFaceWindow';
@@ -553,6 +553,149 @@ async function beginWith(...brings: (DeskLaid | null)[]): Promise<void> {
   await until(() => { expect(desk.calls).toContain('start'); });
 }
 
+it('Keep takes what was decided: the rest waits, the desk clears nothing before that, and a later card does not offer again what was kept', async () => {
+  const laid = { ...laidAs(['a.png', 'b.png', 'c.png']), keep: (leaveOut: readonly string[]) => { desk.calls.push(`keep but ${leaveOut.join()}`); laid.keeps = laid.keeps.filter((name) => leaveOut.includes(name!)); return Promise.resolve(null); } };
+  const files = ['a.png', 'b.png', 'c.png'].map((name) => ({ ...FILE, name })), offered: string[][] = [], road = deskRoad({ ...handOver, lay: (_, those) => { offered.push(those.map(({ name }) => name)); return Promise.resolve(laid); } });
+  await road.sends(null, signal());
+  run = road.begin({ words: 'x', files: null, pictures: true }, hear) as DeskRoadRun;
+  await until(() => { expect(desk.calls).toContain('start'); });
+  tell({ ...made(1, 'made'), files }, { ...ENDED, files });
+  await until(() => { expect(now.phase).toBe('done'); });
+  expect(await run.keep(['c.png'], () => undefined, ['b.png'])).toEqual({ went: '', waits: 1 });
+  expect([desk.calls.at(-1), now.keeps, now.did, desk.letGo, run.holds()]).toEqual(['keep but c.png,b.png', ['b.png', 'c.png'], ['1 is kept. One is still to look at.'], [], true]);
+  run.leave();
+  expect(desk.letGo).toEqual([]);
+  useProgramBoxWindow.setState({ open: true, isAlive: false, older: false, isNew: false, begun: null });
+  expect(await road.sends(null, signal())).toHaveProperty('cannot');
+  (run = useProgramBoxWindow.getState().begun!.run as DeskRoadRun);
+  await until(() => { expect(offered).toEqual([['a.png', 'b.png', 'c.png'], ['b.png', 'c.png']]); });
+});
+
+it('Keep on the photo with an undecided file beside it does not lay the photo a second time on reopen, and remembers partial saves on failure', async () => {
+  const keptFiles: string[] = [];
+  let shouldFailSecond = false;
+  const laid: DeskLaid = {
+    keeps: [null, 'tag.png', 'late.png'],
+    lines: [],
+    get keptFiles() { return [...keptFiles]; },
+    show: (is) => { desk.calls.push(`show ${String(is)}`); },
+    keep: (leaveOut) => {
+      if (!keptFiles.includes('cup.png')) keptFiles.push('cup.png');
+      if (!leaveOut.includes('tag.png') && !keptFiles.includes('tag.png')) keptFiles.push('tag.png');
+      if (shouldFailSecond) return Promise.resolve('Something could not be saved. Press Keep again.');
+      return Promise.resolve(null);
+    },
+    drop: () => { desk.calls.push('drop'); },
+  };
+  const files: readonly DeskFile[] = [FILE, { file: 'tries/1/tag.png', name: 'tag.png', width: null, height: null }, { file: 'tries/1/late.png', name: 'late.png', width: null, height: null }];
+  const offered: string[][] = [], road = deskRoad({ ...handOver, lay: (_, those) => { offered.push(those.map(({ name }) => name)); return Promise.resolve(laid); } });
+  await road.sends(null, signal());
+  run = road.begin({ words: 'x', files: null, pictures: true }, hear) as DeskRoadRun;
+  await until(() => { expect(desk.calls).toContain('start'); });
+  tell({ ...made(1, 'made'), files }, { ...ENDED, files });
+  await until(() => { expect(now.phase).toBe('done'); });
+  shouldFailSecond = true;
+  expect(await run.keep([], () => undefined, ['late.png'])).toBe('Something could not be saved. Press Keep again.');
+  run.leave();
+  useProgramBoxWindow.setState({ open: true, isAlive: false, older: false, isNew: false, begun: null });
+  expect(await road.sends(null, signal())).toHaveProperty('cannot');
+  run = useProgramBoxWindow.getState().begun!.run as DeskRoadRun;
+  await until(() => { expect(offered).toEqual([['cup.png', 'tag.png', 'late.png'], ['late.png']]); });
+});
+
+it('a program question reaches the person in AskFace before anything is sent, and answering starts the next wish with the answer', async () => {
+  HTMLElement.prototype.checkVisibility = () => true;
+  document.body.innerHTML = '<div id="canvas-workspace"></div>';
+  useEditorStore.setState({ document: createDocument({ name: 'Cup', width: 4, height: 3 }) });
+  const road = deskRoad(handOver), onClose = vi.fn();
+  render(createElement(AskFace, { firstWish: 'Add the logo', onClose, road }));
+  const askButton = await screen.findByRole('button', { name: 'Ask' });
+  await until(() => { expect((askButton as HTMLButtonElement).disabled).toBe(false); });
+  fireEvent.click(askButton);
+  await until(() => { expect(desk.calls).toContain('start'); });
+  tell(STARTED, QUESTION, { ...ENDED, end: 'refused', files: [], note: 'The program asks something, and an answer cannot reach it yet.' });
+  expect(await screen.findByText('The program asks: “Which ’side’?” It offers: “left”, “right”.')).toBeTruthy();
+  const answerInput = screen.getByRole('textbox', { name: 'Your answer' });
+  // Nothing is sent until the person types and presses Send; the sends notice appears before Send.
+  fireEvent.change(answerInput, { target: { value: 'left' } });
+  expect(screen.getByText(/Your answer is sent like the first words/u)).toBeTruthy();
+  expect(desk.calls.filter((one) => one === 'start')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await until(() => { expect(desk.calls.filter((one) => one === 'start')).toHaveLength(2); });
+  expect((job().job as Extract<DeskJob, { is: 'wish' }>).wish).toBe('Add the logo\nAsk asked: “Which ’side’?”\nPerson answered: left');
+});
+
+it('fallback partial-keep tracking never drops a lone PSD that is still pending in keeps', async () => {
+  const psd: DeskFile = { file: 'tries/1/page.psd', name: 'page.psd', width: null, height: null };
+  const laid = {
+    ...laidAs([null, 'page.psd']),
+    keep: (leaveOut: readonly string[]) => {
+      laid.keeps = laid.keeps.filter((name) => name !== null && leaveOut.includes(name));
+      return Promise.resolve(null);
+    },
+  };
+  const offered: string[][] = [], road = deskRoad({ ...handOver, lay: (_, those) => { offered.push(those.map(({ name }) => name)); return Promise.resolve(laid); } });
+  await road.sends(null, signal());
+  run = road.begin({ words: 'x', files: null, pictures: true }, hear) as DeskRoadRun;
+  await until(() => { expect(desk.calls).toContain('start'); });
+  tell({ ...made(1, 'made'), files: [psd] }, { ...ENDED, files: [psd] });
+  await until(() => { expect(now.phase).toBe('done'); });
+  expect(await run.keep([], () => undefined, ['page.psd'])).toEqual({ went: '', waits: 1 });
+  run.leave();
+  useProgramBoxWindow.setState({ open: true, isAlive: false, older: false, isNew: false, begun: null });
+  expect(await road.sends(null, signal())).toHaveProperty('cannot');
+  run = useProgramBoxWindow.getState().begun!.run as DeskRoadRun;
+  await until(() => { expect(offered).toEqual([['page.psd'], ['page.psd']]); });
+});
+
+it('pressing Escape or Back on a follow-up program question restores the held result without trapping unkept work', async () => {
+  HTMLElement.prototype.checkVisibility = () => true;
+  document.body.innerHTML = '<div id="canvas-workspace"></div>';
+  useEditorStore.setState({ document: createDocument({ name: 'Cup', width: 4, height: 3 }) });
+  const road = deskRoad(handOver), onClose = vi.fn();
+  render(createElement(AskFace, { firstWish: 'White ground', onClose, road }));
+  const askButton = await screen.findByRole('button', { name: 'Ask' });
+  await until(() => { expect((askButton as HTMLButtonElement).disabled).toBe(false); });
+  fireEvent.click(askButton);
+  await until(() => { expect(desk.calls).toContain('start'); });
+  tell(STARTED, made(1, 'made'), ENDED);
+  await screen.findByRole('button', { name: 'Keep' });
+
+  // Follow-up emits a question and ends refused while Wish 1's result is still held.
+  fireEvent.click(screen.getByRole('button', { name: 'Say More' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Still wrong? Say what' }), { target: { value: 'Add the logo' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await until(() => { expect(desk.calls.filter((one) => one === 'start')).toHaveLength(2); });
+  tell(STARTED, QUESTION, { ...ENDED, end: 'refused', files: [], note: 'The program asks something, and an answer cannot reach it yet.' });
+  const answerInput = await screen.findByRole('textbox', { name: 'Your answer' });
+  expect(document.querySelector('[data-ask-face]')?.getAttribute('data-ask-face')).toBe('asks');
+
+  // Escape dismisses the question and restores Wish 1's result with Keep reachable.
+  fireEvent.keyDown(answerInput, { key: 'Escape' });
+  expect(await screen.findByRole('button', { name: 'Keep' })).toBeTruthy();
+  expect([document.querySelector('[data-ask-face]')?.getAttribute('data-ask-face'), onClose.mock.calls.length, desk.calls.at(-1)]).toEqual(['done', 0, 'show true']);
+
+  // Trigger another follow-up question, dismiss it via Back, then verify a later Say More is not formatted as an answer to the dismissed question.
+  fireEvent.click(screen.getByRole('button', { name: 'Say More' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Still wrong? Say what' }), { target: { value: 'Add a frame' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await until(() => { expect(desk.calls.filter((one) => one === 'start')).toHaveLength(3); });
+  tell(STARTED, QUESTION, { ...ENDED, end: 'refused', files: [], note: 'The program asks something, and an answer cannot reach it yet.' });
+  await screen.findByRole('textbox', { name: 'Your answer' });
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(await screen.findByRole('button', { name: 'Keep' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Say More' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Still wrong? Say what' }), { target: { value: 'Make it warmer' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await until(() => { expect(desk.calls.filter((one) => one === 'start')).toHaveLength(4); });
+  const latest = (job().job as Extract<DeskJob, { is: 'wish' }>).wish;
+  expect(latest).toContain('White ground');
+  expect(latest).toContain('Make it warmer');
+  expect(latest).not.toContain('Person answered:');
+  expect(latest).not.toContain('Add a frame');
+});
+
 it('a finished result that cannot be brought stays with the desk, and a press fetches it without a new wish', async () => {
   await beginWith(null, null, laidAs([null]));
   tell(made(1, 'made'), ENDED);
@@ -743,15 +886,16 @@ it('the next words hide the result; it comes back where they bring none, and goe
 
 it('what stands before Send is made of the list, and the small pictures cannot be kept back', async () => {
   const sends = await deskRoad(handOver).sends(null, signal()) as AskSends;
-  expect([sends.pays, sends.short(true), sends.needsPictures]).toEqual(['Claude plan', expect.stringContaining('small pictures of your photo') as string, true]);
+  expect([sends.pays, sends.short(true), sends.line!(true), sends.needsPictures]).toEqual(['Claude plan', expect.stringContaining('small pictures of your photo') as string, expect.stringContaining('pictures of this photo and of the result, some close up at full size, to Claude.') as string, true]);
   expect(sends.text({ words: 'A white ground', files: null, pictures: true })).toBe('cup.jpg\n\nA white ground');
 });
 
 it('the setting is off: the road is today’s, and the desk is not asked', async () => {
   const actions = {} as never;
-  expect(askRoads.make(actions)).toEqual({ today: actions });
+  expect(askRoads.make(actions)).toHaveProperty('today', actions);
   localStorage.setItem('gimpshop:askAtPythonDesk', 'true');
   const road = askRoads.make(actions);
   expect(road).not.toHaveProperty('today');
-  expect(await road.sends(null, signal())).toEqual({ cannot: 'Open a photo first.' });
+  // With the setting on, what the desk cannot do is still done today's way.
+  expect(await road.sends(null, signal())).toEqual({ cannot: 'Said by today’s road.' });
 });

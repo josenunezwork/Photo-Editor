@@ -41,6 +41,7 @@ export function onPhoto(made: DeskPixels, was: DeskPixels | null): DeskPicture {
   }
   if (right === 0) return { is: 'same' };
   const wide = right - left, out = new Uint32Array(wide * (bottom - top));
-  for (let to = 0, y = top; y < bottom; y += 1) for (let p = y * width + left, end = p + wide; p < end; p += 1, to += 1) if (isNew(p)) out[to] = now[p]!;
+  // Unchanged pixels stay clear (alpha 0) with the photo's own RGB so downscaled filtering never mixes black into the rim.
+  for (let to = 0, y = top; y < bottom; y += 1) for (let p = y * width + left, end = p + wide; p < end; p += 1, to += 1) out[to] = isNew(p) ? now[p]! : now[p]! & 0x00ffffff;
   return { is: 'over', left, top, picture: { width: wide, height: bottom - top, data: new Uint8Array(out.buffer) } };
 }

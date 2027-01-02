@@ -5,7 +5,7 @@ import numpy as np
 
 from .asked import asked, color_of, number, picture_of, text_of
 from .check._pixels import LINEAR, rounded
-from .laying import _mixed
+from .laying import _mix_over
 from .layers import Words, _print, text
 from .pictures import picture
 from .told import WrongCall, told
@@ -137,10 +137,8 @@ def plate(words, size=None, color='#000000', shape='plate', ink=None, font='Helv
         across = max(across, down) if shape == 'pill' else across
     below = _plate(across, down, min(CORNER * letters, down / 2) if shape == 'plate' else down / 2, color)
     x, y = rounded((across - wide) / 2), rounded((down - high) / 2)
-    over = np.ascontiguousarray(inner).astype(np.float32) / 255
-    over[..., :3] *= over[..., 3:]
     out, spot = below.copy(), np.s_[y:y + high, x:x + wide]
-    out[spot] = _mixed(over, below[spot].astype(np.float32) / 255)
+    _mix_over(out[spot], np.ascontiguousarray(inner), below[spot], premultiplied=False)
     made = out.view(Words)
     made.print, made.parts = _print(out), [('Plate', below, (0, 0)), (' '.join(inner.said['text'].split())[:60], inner, (x, y))]
     return made

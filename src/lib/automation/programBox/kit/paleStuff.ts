@@ -6,6 +6,8 @@
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { stepsTo } from '@/lib/pixelOps/stepsTo';
 
+import type { ColorTable } from './byColor';
+
 type Lab = readonly [number, number, number];
 /** Of the thing's color it has less than this, but as a whole at least TOOK: a gleam of the window or chrome has none, and stays by that alone. It is so much lighter than the thing, and so much darker than a gleam would be there. */
 const HAS = 0.35, TOOK = 0.05, LIGHTER = 0.05, NO_GLEAM = 0.08;
@@ -15,16 +17,25 @@ const LEAST = 24, DEEP = 3, STEP = 0.05, OVER = 2, SHARP = 0.6;
 const AROUND = 3, SHARED = [0.35, 0.65] as const, SHADE = 0.04;
 
 /** For each pixel how much of it is such a stuff, 0 to 1. Null where there is none, or the thing has no clear color to tell it by. */
-export function paleStuff({ data, height, width }: { readonly data: Uint8ClampedArray; readonly width: number; readonly height: number }, labAt: (r: number, g: number, b: number) => Lab, [mean, meanA, meanB]: Lab): Float32Array | null {
-  const strong = meanA ** 2 + meanB ** 2, light = new Float32Array(width * height), has = new Float32Array(width * height), sure = new Uint8Array(width * height);
+export function paleStuff({ data, height, width }: { readonly data: Uint8ClampedArray; readonly width: number; readonly height: number }, { at: colorAt, values }: ColorTable, [mean, meanA, meanB]: Lab): Float32Array | null {
+  const strong = meanA ** 2 + meanB ** 2, total = width * height, minLight = mean + LIGHTER, oneMinusMean = 1 - mean;
   let many = 0;
-  for (let p = 0, i = 0; p < sure.length; p += 1, i += 4) {
-    if (data[i + 3]! < 128) { light[p] = -1; continue; }
-    const [x, y, z] = labAt(data[i]!, data[i + 1]!, data[i + 2]!), much = (y * meanA + z * meanB) / strong;
-    light[p] = x; has[p] = much;
-    if (much < HAS && x > mean + LIGHTER && 1 - Math.max(0, much) * (1 - mean) - x > NO_GLEAM) { sure[p] = 1; many += 1; }
+  for (let p = 0, i = 0; p < total; p += 1, i += 4) {
+    if (data[i + 3]! < 128) continue;
+    const from = colorAt(data[i]!, data[i + 1]!, data[i + 2]!), x = values[from]!, much = (values[from + 1]! * meanA + values[from + 2]! * meanB) / strong;
+    if (much < HAS && x > minLight && 1 - Math.max(0, much) * oneMinusMean - x > NO_GLEAM) {
+      many += 1;
+      if (many >= LEAST) break;
+    }
   }
   if (many < LEAST) return null;
+  const light = new Float32Array(total), has = new Float32Array(total), sure = new Uint8Array(total);
+  for (let p = 0, i = 0; p < total; p += 1, i += 4) {
+    if (data[i + 3]! < 128) { light[p] = -1; continue; }
+    const from = colorAt(data[i]!, data[i + 1]!, data[i + 2]!), x = values[from]!, much = (values[from + 1]! * meanA + values[from + 2]! * meanB) / strong;
+    light[p] = x; has[p] = much;
+    if (much < HAS && x > minLight && 1 - Math.max(0, much) * oneMinusMean - x > NO_GLEAM) sure[p] = 1;
+  }
   const deep = stepsTo((p) => !sure[p], width, height, DEEP), { components, labels } = labelComponents(sure, width, height), lit = new Float64Array(components.length + 1), took = new Float64Array(components.length + 1), rim = new Uint32Array(components.length + 1), sharp = new Uint32Array(components.length + 1), isDeep = new Uint8Array(components.length + 1);
   for (let y = 0, p = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 1) {
     const one = labels[p]!;

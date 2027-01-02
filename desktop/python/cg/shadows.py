@@ -9,7 +9,7 @@ from . import changes, lit_grounds, selfcheck
 from .asked import asked, color_of, made, number, number_or_none, packed, spot
 from .edges import box_of
 from .known_cuts import is_cut_off
-from .laying import _mixed, lay, say_if_round
+from .laying import STRIP, _mixed_strip, lay, say_if_round
 from .pictures import mask as held
 from .pictures import picture
 from .seeing import NothingFound, cut_out
@@ -293,10 +293,22 @@ def _darkened(ground, dark, corner, box, scale):
     part, x0, y0, _ = lies
     y1, x1 = y0 + part.shape[0], x0 + part.shape[1]
     out, under = ground.copy(), ground[y0:y1, x0:x1]
+    high = part.shape[0]
     if under[..., 3].min() < 255:
-        out[y0:y1, x0:x1] = np.where(part[..., None] > 0, _mixed(np.dstack([np.zeros((*part.shape, 3), np.float32), part]), under.astype(np.float32) / 255), under)
+        for r0 in range(0, high, STRIP):
+            r1 = min(high, r0 + STRIP)
+            p, u = part[r0:r1], under[r0:r1]
+            s = np.zeros((*p.shape, 4), np.float32)
+            s[..., 3] = p
+            g = u.astype(np.float32)
+            g /= 255
+            out[y0 + r0:y0 + r1, x0:x1] = np.where(p[..., None] > 0, _mixed_strip(s, g), u)
         return out, (x0, y0, x1, y1)
     # Of a soft shadow on an even ground one would see the steps from one value to the next, and each color steps at another place: so all three are rounded by one fine grain.
-    grain = np.random.default_rng(1).random(part.shape, np.float32)[..., None]
-    out[y0:y1, x0:x1, :3] = np.where(part[..., None] > 0, np.minimum(255, np.floor(under[..., :3] * (1 - part[..., None]) + grain)), under[..., :3]).astype(np.uint8)
+    rng = np.random.default_rng(1)
+    for r0 in range(0, high, STRIP):
+        r1 = min(high, r0 + STRIP)
+        p, u = part[r0:r1], under[r0:r1]
+        grain = rng.random(p.shape, np.float32)[..., None]
+        out[y0 + r0:y0 + r1, x0:x1, :3] = np.where(p[..., None] > 0, np.minimum(255, np.floor(u[..., :3] * (1 - p[..., None]) + grain)), u[..., :3]).astype(np.uint8)
     return out, (x0, y0, x1, y1)

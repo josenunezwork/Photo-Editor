@@ -40,6 +40,8 @@ export interface DeskLaid {
   readonly short?: readonly string[];
   /** As in the event `did`: null is what lies on the photo, a name is a file. Empty: there is nothing to keep. */
   readonly keeps: readonly (string | null)[];
+  /** Names of files of the job already kept on the photo or saved to disk, so a later card never lays or offers them again. */
+  readonly keptFiles?: readonly string[];
   show(shows: boolean): void;
   /** As `look` of the run. */
   look?(edge: number): AskLook | null;
@@ -62,15 +64,16 @@ const COPY = {
   noHandOver: 'This way of working cannot take your photos yet.', noClaude: 'This way of working needs Claude. Look at “How Ask runs” under Power in Preferences.', stillAtWork: 'Ask is still at work on what you asked before.', notThis: 'Ask does not do this to a picture of a person.',
   notBegun: 'The work could not begin. Nothing was sent. Try again in a moment.', notGiven: 'Your photo could not be handed over. Nothing was sent.', goesOn: 'It goes on where it was', stops: 'Stopping', notStopped: 'It could not be stopped. Press Stop again.', nothingSent: 'Stopped. Nothing was sent.',
   early: 'Stopped.', best: (says: string) => `${says}, so this is the best result so far.`, limit: (says: string) => `It reached a limit and was stopped early${says === '' ? '' : `: ${says}`}.`, trouble: 'It broke off before its end.', unread: 'It is over, and this version of the app cannot read how it ended.', unchanged: (isFiles: boolean) => (isFiles ? 'Your originals have not changed.' : 'Your photo has not changed.'), stays: 'What was made until then is still there.', unchecked: 'It broke off before its end, so nobody has checked this.', couldNotGoOn: (why: string) => `Claude could not go on. ${why}`, finishedBefore: (count: number) => `${countNoun(count, 'picture')} ${count === 1 ? 'was' : 'were'} finished until then, and nobody has checked ${count === 1 ? 'it' : 'them'}.`,
+  keptSome: (kept: number, left: number) => `${String(kept)} ${kept === 1 ? 'is' : 'are'} kept. ${left === 1 ? 'One is' : `${String(left)} are`} still to look at.`,
   silent: 'The work does not answer. It may still be running: open Ask again in a moment to see it.', gone: 'This work is no longer there. Ask again.', fromBefore: 'This was asked before the window closed. Press Try Again and say all of it once more.', nothingToKeep: 'There is nothing to keep yet.', brings: 'Bringing it to your photo', notBrought: 'The result could not be brought to your photo.', stillThere: 'It is still there, and to fetch it again costs nothing.', notThere: 'It is no longer there.', whileAway: 'What you asked before came to its end while Ask was closed.',
   noRoom: (needs: string, free: string) => `This Mac’s disk has too little room for work on this photo: that needs about ${needs}, and ${free} are free. Make room, then open Ask again.`, lastAgain: 'This is the result from before.',
   before: (count: number) => `${countNoun(count, 'answer')} came before that.`, doing: (title: string) => `Working on “${unended(title)}”`, checks: 'Claude checks', quotes: (says: string, why: string) => `${says}: “${unended(why)}”`, /** The order of the ladder, as the app keeps it (scripts/deskHost/whoAnswers.ts). */ who: { plan: 'Claude Sonnet does the work and looks at the result. Claude Opus goes on only where that is not enough.', other: 'Claude Sonnet does the work and looks at the result.' }, money: (usd: number) => `${moneyText(usd)} so far`, answers: (count: number) => `${countNoun(count, 'answer')} so far`, better: 'The second try is better and takes the place of the first', notBetter: 'The second try was no better, so the first one stays',
-  asks: (by: string, words: string) => (by === 'desk' ? `Ask wants to know: ${words}` : `${by === 'program' ? 'The program asks' : by === 'writer' ? 'Claude asks' : 'The work asks'}: “${words}”`), offers: (choices: string, others: number) => `It offers: ${choices}${others > 0 ? ` and ${String(others)} more` : ''}.`, noAnswerYet: 'This version cannot send an answer yet, so the work waits. Stop ends it, and what is made so far is kept.',
+  asks: (by: string, words: string) => (by === 'desk' ? `Ask wants to know: ${words}` : `${by === 'program' ? 'The program asks' : by === 'writer' ? 'Claude asks' : 'The work asks'}: “${words}”`), offers: (choices: string, others: number) => `It offers: ${choices}${others > 0 ? ` and ${String(others)} more` : ''}.`, noAnswerYet: 'This version cannot send an answer yet, so the work waits. Stop ends it, and what is made so far is kept.', answered: (question: string, answer: string) => `Ask asked: “${question}”\nPerson answered: ${answer}`,
   notHandedOn: 'The result from before could not be handed over, so nothing was sent. Press Try Again and say all of it once more.', about: (names: string, went: number, of: number) => `What these words led to is in ${names}${went < of ? `, ${String(went)} of its ${String(of)} files` : ''}. What follows is about it:`, someWent: (went: number, of: number) => `Claude gets ${String(went)} of the ${String(of)} results from before.`,
   sameNames: (one: string, other: string) => `“${one}” and “${other}” are one name to this Mac, so one would take the place of the other. Rename one of them.`,
   note: (words: string) => `Claude’s note: “${unended(words)}”`, noteIsLong: 'Done. What Claude says about it stands under Details.', noteIsThere: 'What Claude says about it stands under Details.', /** What it says of its work, as a sentence. Details name who said it. */ says: (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}${/[.!?…]$/u.test(words) ? '' : '.'}`, whichOne: 'Several things in the photo? Say which one you mean, and where it is.', nothingMade: 'Nothing was made.', reason: (words: string) => `The reason given: “${unended(words)}”`,
   madeBy: ({ engine, model, tools }: { readonly engine: string; readonly model: string; readonly tools: string }) => `Made on this Mac${engine}${model}${tools}.`, engine: { python: ' with Python', kit: ' with Ask’s older tools' } as Readonly<Record<string, string>>, model: (name: string) => `, by a program that ${name} wrote`, anotherModel: 'another model', tools: (names: string) => `, with ${names}`, otherTools: (count: number) => countNoun(count, 'other tool'), mayHaveCost: 'A question that was under way may still have cost something on your API key.', byPlan: (count: number) => `${countNoun(count, 'answer')} from your Claude plan.`,
-  tool: { cut: 'the cut-out', cutout: 'the cut-out', edge: 'the cut-out', find: 'the finder', clear: 'the fill', recolor: 'recolor', match: 'color match', relight: 'relight', shadow: 'shadow', text: 'text', write: 'text', lines: 'text', arc: 'text', doc: 'layers', print: 'print', shading: 'shading', sticker: 'sticker' } as Readonly<Record<string, string>>,
+  tool: { cut: 'the cut-out', cutout: 'the cut-out', edge: 'the cut-out', find: 'the finder', clear: 'the fill', recolor: 'recolor', match: 'color match', relight: 'relight', shadow: 'shadow', text: 'text', write: 'text', lines: 'text', arc: 'text', doc: 'layers', layered: 'layers', layered_take: 'layers', layered_set: 'layers', print: 'print', print_on: 'print', parts: 'parts', frame: 'frame', shading: 'shading', sticker: 'sticker' } as Readonly<Record<string, string>>,
   found: { code: 'Measured.', look: 'Seen in a look, which may be wrong.', nobody: 'Not checked.', writer: 'Claude says so.' } as Readonly<Record<string, string>>, foundBy: 'Told by the work.', unsure: 'It may not show in the result.', unasked: 'Nobody asked for this change.', at: (where: string, name: string) => `${where}${name === '' ? '' : ` of ${name}`}.`,
 } as const;
 
@@ -125,7 +128,7 @@ const ASKS: ReadonlySet<string> = new Set<DeskStep>(['write', 'mend', 'goOn', 'l
 /** Rows as the card draws them. */
 function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, picture }: Told) {
   const tools = new Map<number, string>(), doubts: DeskDoubtRow[] = [], tries = new Map<number, Pick<DeskTryRow, 'files' | 'note'>>();
-  let step = '', limit = '', /** Said behind every line from then on. */ long = '', way: string | null = pays === null ? null : pays === 'key' ? 'key' : 'plan', usd = 0, answers = 0, standing = 1, asks: DeskAsks | null = null, /** What made the last try, for a job that ends early. */ made: DeskMadeBy | null = null, /** Stop was pressed: what it came to is not to be covered by the next step. */ isQuiet = false, /** What the person should know of how it began. */ beginning = '', /** What is shown is what there was when it broke off. */ isBroken = false, /** The work itself said which try stands. */ isSaid = false, /** The last try that was checked. */ checked = 0, /** A question may have gone to Claude. */ hasAsked = false;
+  let step = '', limit = '', /** Said behind every line from then on. */ long = '', way: string | null = pays === null ? null : pays === 'key' ? 'key' : 'plan', usd = 0, answers = 0, standing = 1, asks: DeskAsks | null = null, /** A question that ended the job, ready for the person's reply. */ asked: DeskAsks | null = null, /** What made the last try, for a job that ends early. */ made: DeskMadeBy | null = null, /** Stop was pressed: what it came to is not to be covered by the next step. */ isQuiet = false, /** What the person should know of how it began. */ beginning = '', /** What is shown is what there was when it broke off. */ isBroken = false, /** The work itself said which try stands. */ isSaid = false, /** The last try that was checked. */ checked = 0, /** A question may have gone to Claude. */ hasAsked = false;
   const say = (words: string, kind: 'saying' | 'checking' = 'saying'): void => {
     if (words === '' || isQuiet || asks) return;
     const all = [words, long].filter(Boolean).join(' · ');
@@ -142,11 +145,11 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, p
   /** Nothing stands yet, and the card said something that is no longer so. What went before the sign-in changed may have cost something. */
   const anew = (why: string | null): void => { send({ kind: 'card anew', why: answers > 0 || why?.includes(OTHER_SIGN_IN_LATER) ? [`${OTHER_SIGN_IN_LATER}.`, ...paid()].join(' ') : `${OTHER_SIGN_IN}.` }); };
   const line = (): void => { say([...tools.values()].filter(Boolean).at(-1) ?? step); };
+  const questionLine = ({ asks: words, by, choices, others }: DeskAsks): string => [COPY.asks(by, words), ...(choices.length > 0 ? [COPY.offers(choices.map((one) => (by === 'desk' ? one : `“${one}”`)).join(', '), others)] : [])].join(' ');
   /** It stands in the line, beside Stop: the card's own field for an answer would promise that it is sent. */
   const ask = (): void => {
     if (!asks || isQuiet) return;
-    const { asks: words, by, choices, others } = asks;
-    send({ kind: 'saying', words: [COPY.asks(by, words), ...(choices.length > 0 ? [COPY.offers(choices.map((one) => (by === 'desk' ? one : `“${one}”`)).join(', '), others)] : []), COPY.noAnswerYet].join(' ') });
+    send({ kind: 'saying', words: [questionLine(asks), COPY.noAnswerYet].join(' ') });
   };
   const stopped = ({ by, engine, model = null, tools: used = [], why }: Pick<DeskStoppedRow, 'by' | 'why' | 'engine' | 'model' | 'tools'>): void => {
     const reason = plain(why, SAID), maker = engine ? { engine, model, tools: used } : made;
@@ -179,12 +182,18 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, p
     };
   };
   const finished = (row: DeskEndedRow): void => {
-    const note = plain(row.note, WHOLE), { end } = row;
+    const note = plain(row.note, WHOLE), { end } = row, question = asks;
     asks = null;
     if (end === 'refused' && isOtherSignIn(row.note)) { anew(row.note); return; }
     if (end === 'refused') {
       // A program that stopped may have finished some before. They come by a press, as all that was left.
       const left = leftOver(), reason = note === '' ? [] : [`${COPY.reason(note)}.`];
+      if (question && !left) {
+        asked = question;
+        if (answers > 0 && way !== 'key') send({ kind: 'more', more: paid() });
+        send({ kind: 'asks', question: questionLine(question) });
+        return;
+      }
       send({ kind: 'more', more: [...(left ? [...reason, madeByWords(left)] : []), ...(answers > 0 && way !== 'key' ? paid() : [])] });
       send({ kind: 'done', how: 'gave up', words: [...(left ? [COPY.trouble, checked === standing ? COPY.stays : COPY.finishedBefore(left.files.length)] : [COPY.nothingMade]), ...(limit === '' ? [] : [`${limit}.`]), ...(left ? [] : reason)].join(' ') });
       return;
@@ -221,7 +230,7 @@ function tellRows(send: (event: AskFaceEvent) => void, { isFiles, pays, photo, p
       case 'photo': return;
     }
   };
-  return { hear, stopped, didOf, leftOver, brings: (isLeftOver: boolean) => { isQuiet = false; isBroken = isLeftOver && !isSaid; asks = null; tools.clear(); step = COPY.brings; line(); }, lost: (isGone: boolean) => { const hasKey = way === 'key'; send({ kind: 'more', more: hasKey ? [] : [cost()].filter(Boolean) }); send({ kind: 'done', how: 'gave up', words: [COPY.notBrought, isGone ? COPY.notThere : COPY.stillThere, COPY.unchanged(isFiles), hasKey ? cost() : ''].filter(Boolean).join(' ') }); }, begins: (words: string) => { beginning = words; say(words); }, get asks() { return asks; }, stops: (is: boolean) => { isQuiet = true; send({ kind: 'saying', words: is ? COPY.stops : COPY.notStopped }); } };
+  return { hear, stopped, didOf, leftOver, brings: (isLeftOver: boolean) => { isQuiet = false; isBroken = isLeftOver && !isSaid; asks = null; tools.clear(); step = COPY.brings; line(); }, lost: (isGone: boolean) => { const hasKey = way === 'key'; send({ kind: 'more', more: hasKey ? [] : [cost()].filter(Boolean) }); send({ kind: 'done', how: 'gave up', words: [COPY.notBrought, isGone ? COPY.notThere : COPY.stillThere, COPY.unchanged(isFiles), hasKey ? cost() : ''].filter(Boolean).join(' ') }); }, begins: (words: string) => { beginning = words; say(words); }, get asks() { return asks; }, get asked() { return asked; }, clearAsked: () => { asked = null; }, stops: (is: boolean) => { isQuiet = true; send({ kind: 'saying', words: is ? COPY.stops : COPY.notStopped }); } };
 }
 function choicesOf(all: readonly string[]): Pick<DeskAsks, 'choices' | 'others'> {
   const some = all.slice(0, MOST_CHOICES).map((one) => plain(one, CHOICE)).filter(Boolean);
@@ -232,6 +241,8 @@ const newJobId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(
 export const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((done) => { const end = (): void => { clearTimeout(timer); signal.removeEventListener('abort', end); done(); }, timer = setTimeout(end, ms); signal.addEventListener('abort', end, { once: true }); });
 /** Jobs that a card of this window follows, or that ended or were thrown away here: none of them is picked up. */
 const inHand = new Set<string>();
+/** File names that were kept of a job while others of it still waited: its next card does not offer them again. */
+const keptOf = new Map<string, readonly string[]>();
 
 /** `there`: a job that runs already. */
 type Work = { readonly there: string; readonly handOver: DeskHandOver | null; /** It could not be stopped when somebody wanted to. */ readonly isUnstopped?: boolean; /** It came to its end, or broke off for good, while no window followed it. */ readonly isOver?: boolean } | { readonly words: string; readonly given: DeskGiven; readonly isFiles: boolean; readonly way: AskWay; readonly pays: Pays; readonly handOver: DeskHandOver };
@@ -239,7 +250,7 @@ interface Job { readonly id: string; readonly halt: AbortController; readonly ro
 
 export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: AskFaceEvent) => void): DeskRoadRun {
   /** The newest result, until it is kept or thrown away. While the next job runs it is out of sight. */
-  let result: { readonly id: string; readonly laid: DeskLaid; readonly did: () => Extract<AskFaceEvent, { readonly kind: 'did' }> } | null = null;
+  let result: { readonly id: string; readonly files: readonly DeskFile[]; readonly laid: DeskLaid; readonly did: () => Extract<AskFaceEvent, { readonly kind: 'did' }> } | null = null;
   /** What was made and could not be brought, or was not to be: the person fetches it or throws it away. */
   let waiting: { readonly job: Job; readonly row: DeskEndedRow } | null = null;
   /** Over, and the card has said how. Each lies with the desk for as long as something here still needs its files. */
@@ -258,7 +269,7 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
     toCard({ ...did, lines: [words, COPY.lastAgain, ...did.lines].filter(Boolean), short: [words, COPY.lastAgain, ...(did.short ?? [])].filter(Boolean), more: [...(event.kind === 'did' ? event.more ?? [] : event.kind === 'done' ? more : []), ...(did.more ?? [])] });
     if (event.kind !== 'did') toCard({ kind: 'done', how: 'finished' });
   };
-  let now: Job | null = null, said: readonly string[] = 'there' in work ? [] : [work.words];
+  let now: Job | null = null, said: readonly string[] = 'there' in work ? [] : [work.words], settledSaid: readonly string[] = said;
   const end = (job: Job, tell: () => void): void => { if (job.isOver || job !== now) return; job.isOver = true; job.halt.abort(); tell(); };
   /** What may still run can be picked up again. */
   const giveUp = (job: Job, words: string): void => { end(job, () => { inHand.delete(job.id); send({ kind: 'done', how: 'gave up', words }); }); };
@@ -283,13 +294,13 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
     let laid: DeskLaid | null = null, isGone = false;
     job.brought = row; job.rows.brings(row.at === 0);
     const did = (): ReturnType<Job['rows']['didOf']> => job.rows.didOf(row, laid);
-    laid = await handOver.lay(job.id, row.files, job.halt.signal, () => { if (laid && result?.laid === laid && now?.isOver) { const { keeps, lines, short } = did(); toCard({ kind: 'did anew', lines, ...(short ? { short } : {}), keeps: keeps ?? [] }); } }).catch((error: unknown) => { isGone = error instanceof NoLongerThere; return null; });
+    laid = await handOver.lay(job.id, row.files.filter(({ name }) => !keptOf.get(job.id)?.includes(name)), job.halt.signal, () => { if (laid && result?.laid === laid && now?.isOver) { const { keeps, lines, short } = did(); toCard({ kind: 'did anew', lines, ...(short ? { short } : {}), keeps: keeps ?? [] }); } }).catch((error: unknown) => { isGone = error instanceof NoLongerThere; return null; });
     if (job.isOver) { laid?.drop(); return; }
     if (!laid) { tellEnd(job, isGone ? null : row, () => { job.rows.lost(isGone); }); return; }
     const mine = laid;
     tellEnd(job, null, () => {
       job.made = row.files;
-      if (mine.keeps.length > 0) { result?.laid.drop(); result = { id: job.id, laid: mine, did }; mine.show(true); } else mine.drop();
+      if (mine.keeps.length > 0) { result?.laid.drop(); result = { id: job.id, files: row.files, laid: mine, did }; settledSaid = said; mine.show(true); } else mine.drop();
       send(did());
       send({ kind: 'done', how: 'finished' });
     });
@@ -332,7 +343,7 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
       await pause(PAUSE_MS, signal);
     }
   };
-  const begin = async (from: Job | null): Promise<void> => {
+  const begin = async (from: Pick<Job, 'id' | 'made'> | null): Promise<void> => {
     if ('there' in work) return;
     const { given, handOver, isFiles, pays, way } = work, job = open(newJobId(), { photo: isFiles ? null : given.photos[0] ?? null, isFiles, pays }), { signal } = job.halt;
     send({ kind: 'started', who: 'Claude' });
@@ -386,18 +397,33 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
     stillGoes: { to: 'Claude', hasPictures: true }, sendsAtNo: false,
     // Neither a price nor an offer is ever put to the person on this road.
     agree: () => undefined, goWithout: () => undefined,
-    stop() { if (now) void stopJob(now); },
+    stop() {
+      if (!now) return;
+      if (now.isOver && now.rows.asked && result) {
+        now.rows.clearAsked();
+        said = settledSaid;
+        const did = result.did();
+        result.laid.show(true);
+        toCard({ kind: 'started', who: null });
+        toCard(did);
+        toCard({ kind: 'done', how: 'finished' });
+        if (waiting) toCard({ kind: 'waits' });
+        return;
+      }
+      void stopJob(now);
+    },
     // A job is not lost with the window. What lies on the photo is.
     holds: () => result !== null,
     still(words) {
       if (now && !now.isOver) return;
       if (refuses(words)) return;
       if ('there' in work) { send({ kind: 'started', who: null }); send({ kind: 'done', how: 'gave up', words: COPY.fromBefore }); return; }
-      said = [...said, words];
+      const question = now?.rows.asked ?? null;
+      said = [...said, question ? COPY.answered(question.asks, words) : words];
       result?.laid.show(false);
       // It was never looked at: the next card offers it.
       if (waiting) { told.delete(waiting.job.id); inHand.delete(waiting.job.id); waiting = null; }
-      void begin(now);
+      void begin(now?.made.length ? now : result ? { id: result.id, made: result.files } : null);
     },
     bring() {
       const one = waiting;
@@ -409,17 +435,32 @@ export function deskRun(desk: PlatformDeskSection, work: Work, toCard: (event: A
     },
     before(shows) { result?.laid.show(!shows); },
     look: edge => result?.laid.look?.(edge) ?? null,
-    async keep(leaveOut) {
+    async keep(leaveOut, _onStep, undecided = []) {
       const one = result;
       if (!one) return COPY.nothingToKeep;
-      const refusal = await one.laid.keep(leaveOut);
-      if (refusal === null && result === one) { result = null; clear(true); }
-      return refusal;
+      const rememberKept = (sure: readonly (string | null)[]): void => {
+        const remaining = new Set(one.laid.keeps.filter((name): name is string => name !== null));
+        const names = one.laid.keptFiles ?? sure.flatMap((name) => {
+          if (name !== null) return [name];
+          const pics = one.files.filter(({ width }) => width !== null), sheets = one.files.filter(({ name: fileName }) => /\.psd$/iu.test(fileName));
+          return sheets.length === 1 && pics.length <= 1 ? [sheets[0]!.name, ...(pics[0] ? [pics[0].name] : [])] : pics.length === 1 ? [pics[0]!.name] : [];
+        }).filter((name) => !remaining.has(name));
+        if (names.length > 0) keptOf.set(one.id, [...new Set([...keptOf.get(one.id) ?? [], ...names])]);
+      };
+      const waits = one.laid.keeps.filter((name) => name !== null && undecided.includes(name)).length, sure = one.laid.keeps.filter((name) => name === null || !(undecided.includes(name) || leaveOut.includes(name)));
+      const refusal = await one.laid.keep([...leaveOut, ...undecided]);
+      if (result !== one) return refusal;
+      if (refusal !== null) { if (one.laid.keptFiles?.length) rememberKept([]); return refusal; }
+      // The desk clears a job as a whole, so it keeps this one until nothing of it waits any more.
+      if (waits > 0) { rememberKept(sure); toCard({ kind: 'did anew', lines: [COPY.keptSome(sure.length, waits)], keeps: one.laid.keeps }); return { went: '', waits }; }
+      keptOf.delete(one.id); result = null; clear(true);
+      return null;
     },
     drop() {
       const job = now;
       // Beside a result that lies there, what could not be brought was never looked at: the next card offers it.
       if (waiting) { if (result) inHand.delete(waiting.job.id); else { told.add(waiting.job.id); waiting = null; } }
+      if (result) keptOf.delete(result.id);
       result?.laid.drop(); result = null;
       clear(true);
       if (!job || job.isOver) return;
@@ -449,7 +490,7 @@ function sameNamesIn(given: DeskGiven): string | null {
   return two && COPY.sameNames(plain(shownName(two[0]), 120), plain(shownName(two[1]), 120));
 }
 /** What came of one job goes into the next, so that Claude sees what the new words are about. Its names there, or null where a picture of it cannot be had. */
-async function handOn(desk: PlatformDeskSection, handOver: DeskHandOver, { id, made }: Job, to: string, taken: readonly string[], signal: AbortSignal): Promise<readonly string[] | null> {
+async function handOn(desk: PlatformDeskSection, handOver: DeskHandOver, { id, made }: Pick<Job, 'id' | 'made'>, to: string, taken: readonly string[], signal: AbortSignal): Promise<readonly string[] | null> {
   const names: string[] = [];
   for (const file of made.filter(({ width }) => width !== null).slice(0, MOST_HANDED_ON)) {
     const { height, pixels, width } = await handOver.read(id, file, signal);
@@ -505,19 +546,33 @@ async function pickUp(desk: PlatformDeskSection, id: string, handOver: DeskHandO
   return true;
 }
 
-export function deskRoad(handOver: DeskHandOver | null): AskRoad {
-  let seen: Omit<Extract<Work, { readonly words: string }>, 'words'> | null = null;
+export interface DeskRoad extends AskRoad {
+  /** Puts up what the desk still has of an earlier wish and no card follows, and says so; null where there is nothing. `sends` does it too, and takes over what was asked of the desk here. */
+  left(): Promise<AskCannot | null>;
+}
+export function deskRoad(handOver: DeskHandOver | null): DeskRoad {
+  let seen: Omit<Extract<Work, { readonly words: string }>, 'words'> | null = null, /** Asked by `left`, for the `sends` right behind it. */ asked: Awaited<ReturnType<typeof statusOf>> | null = null;
+  const statusOf = async () => getPlatformHost().desk?.status({}).catch(() => null);
+  const left = async (): Promise<AskCannot | null> => {
+    const { desk } = getPlatformHost();
+    asked = await statusOf() ?? null;
+    if (!desk || !asked?.ok) return null;
+    const { brokeOff = [], jobs, over = [] } = asked.value;
+    for (const one of [...jobs, ...over, ...brokeOff.filter(({ goesOn }) => !goesOn)]) {
+      const isOver = !('state' in one);
+      if (one.is === 'wish' && await pickUp(desk, one.id, handOver, { isOver })) { asked = null; return { cannot: isOver ? COPY.whileAway : COPY.stillAtWork }; }
+    }
+    return null;
+  };
   return {
+    left,
     async sends(files, signal, added = null): Promise<AskSends | AskCannot | null> {
       seen = null;
-      const { ai, desk } = getPlatformHost(), status = await desk?.status({}).catch(() => null);
+      const there = asked ? null : await left(), { ai, desk } = getPlatformHost(), status = asked;
+      asked = null;
       if (!desk || signal.aborted) return null;
+      if (there) return there;
       if (!status?.ok) return { cannot: LACKS.host };
-      const { brokeOff = [], jobs, over = [] } = status.value;
-      for (const one of [...jobs, ...over, ...brokeOff.filter(({ goesOn }) => !goesOn)]) {
-        const isOver = !('state' in one);
-        if (one.is === 'wish' && await pickUp(desk, one.id, handOver, { isOver })) return { cannot: isOver ? COPY.whileAway : COPY.stillAtWork };
-      }
       if (status.value.lacks !== null) return { cannot: LACKS[status.value.lacks] };
       if (!handOver) return { cannot: COPY.noHandOver };
       const writer = (await programWriters(ai)).find((one) => one.id === 'claude' || isByKey(one));

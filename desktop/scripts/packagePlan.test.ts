@@ -57,7 +57,7 @@ describe('desktop package plan', () => {
       'shell-build',
       'desk-python',
       'electron-builder',
-      'check-lossyPacker.mjs', 'check-codecs/package.json', 'check-codecs/mozjpeg_enc.js', 'check-codecs/mozjpeg_enc.wasm', 'check-codecs/webp_enc_simd.js', 'check-codecs/webp_enc_simd.wasm',
+      'check-deskhost/bundle/host.mjs', 'check-deskhost/bundle/question.mjs', 'check-lossyPacker.mjs', 'check-codecs/package.json', 'check-codecs/mozjpeg_enc.js', 'check-codecs/mozjpeg_enc.wasm', 'check-codecs/webp_enc_simd.js', 'check-codecs/webp_enc_simd.wasm',
       'check-no-builder',
       'read-fuses',
       'smoke',
@@ -96,6 +96,7 @@ describe('desktop package plan', () => {
       'dropped-file-readable', 'second-page-stops-file-access', 'desktop-folder-usable', 'refused-folder-says-so',
       'linked-folder-look', 'apply-goes-on-after-question', 'engine-panel-opens',
       'python-desk-runs', 'python-desk-lock-holds', 'python-desk-shut-without-lock',
+      'section:desk:host-does-a-job',
     ];
     expect(smoke?.requireChecks).toEqual(required);
     const passing = Object.fromEntries(required.map(name => [name, true]));
@@ -231,6 +232,7 @@ describe('electron-builder config', () => {
       { from: '../.tmp/desktop-web', to: 'web' },
       { from: '../.tmp/desktop-native', to: 'native' },
       { from: '../.tmp/desktop-engine', to: 'engine' },
+      { from: '../.tmp/desktop-deskhost', to: 'deskhost' },
       { from: '../.tmp/desktop-python', to: 'python' },
       { from: '../.tmp/desktop-pydesk', to: 'pydesk' },
     ]);

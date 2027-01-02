@@ -2,6 +2,7 @@ export declare const PRODUCT_NAME: string;
 export declare const EXPECTED_FUSES: Readonly<Record<string, boolean>>;
 export declare const VITE_CLI: string;
 export declare const PACKER_FILES: readonly string[];
+export declare const DESK_HOST_FILES: readonly string[];
 export interface PackageStep {
   id: string;
   kind: 'guard' | 'run' | 'exists' | 'fuses' | 'launchservices' | 'no-builder' | 'no-updater' | 'single-instance' | 'report';

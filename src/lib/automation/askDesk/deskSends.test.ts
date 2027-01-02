@@ -2,7 +2,7 @@ import { decode, encode } from 'jpeg-js';
 import { expect, it } from 'vitest';
 
 import { questionThatMayGo, type DeskAskedPart } from './deskDoor';
-import { deskSendsFull, deskSendsShort, type DeskSending } from './deskSends';
+import { deskSendsFull, deskSendsLine, deskSendsShort, type DeskSending } from './deskSends';
 
 /** Gray, and a dark spot, so that what comes out can be told from a picture of nothing. */
 function jpeg(width: number, height: number): Uint8Array {
@@ -34,6 +34,8 @@ it('every piece of a run’s questions is on the list, and each kind of it stand
   expect('goes' in sent && sent.goes.map((one) => ('text' in one ? one.text : 'picture'))).toEqual(run.map((one) => ('text' in one ? one.text : 'picture')));
   expect(new Set(run.map(({ is }) => is)).size).toBe(9);
   expect(deskSendsShort(sending)).toBe('Claude gets your words, the name of your photo, the names and words of the layers in it, your list, what its program reads in your files and reports back, and small pictures of your photo, of places in it close up and of the result.');
+  expect(deskSendsLine({ photos: sending.photos })).toBe('Sends your words, this photo’s name and pictures of this photo and of the result, some close up at full size, to Claude.');
+  expect(deskSendsLine(sending)).toBe('Sends your words, your list, the names and words of its layers, this photo’s name and pictures of this photo and of the result, some close up at full size, to Claude.');
   expect(deskSendsFull(sending).split('\n')).toHaveLength(1 + 9 + 1);
 });
 

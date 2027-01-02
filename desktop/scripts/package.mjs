@@ -134,7 +134,7 @@ async function singleInstance(step) {
     process.stdout.write(`single-instance: second exited ${String(second.exit)} with no output while the first was running\n`);
   } finally {
     if (first !== null) {
-      await Promise.race([first.exited, sleep(160_000)]);
+      await Promise.race([first.exited, sleep(190_000)]);
       if (first.exit === null) first.child.kill('SIGTERM');
     }
     rmSync(dir, { recursive: true, force: true });

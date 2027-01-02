@@ -4,7 +4,7 @@ import numpy as np
 
 def is_place(value):
     """Four numbers, as in (x0, y0, x1, y1). All else that names a part of a picture is a mask, of which pictures.mask takes every usual form."""
-    return isinstance(value, (list, tuple, np.ndarray)) and len(value) == 4 and all(isinstance(one, (int, float, np.integer, np.floating)) for one in value)
+    return isinstance(value, (list, tuple, np.ndarray)) and len(value) == 4 and all(isinstance(one, (int, float, np.integer, np.floating)) and not isinstance(one, (bool, np.bool_)) for one in value)
 
 
 def each_of(keep):

@@ -52,6 +52,9 @@ const WEB_ENV = Object.freeze({ VITE_AGENTIC_BUILD: 'true', GIMPSHOP_BUILD_OUT_D
 /** What packs a JPEG or a WebP for a person again (pydesk/lossyPacker.mjs), as it lies in the app under `Resources/pydesk`. Without it files still go out, much larger. */
 export const PACKER_FILES = Object.freeze(['lossyPacker.mjs', 'codecs/package.json', ...['mozjpeg_enc', 'webp_enc_simd'].flatMap(name => [`codecs/${name}.js`, `codecs/${name}.wasm`])]);
 
+/** The Python desk's host and the check of its questions, as they lie in the app under `Resources/deskhost`. Without them nobody's wish reaches the desk. */
+export const DESK_HOST_FILES = Object.freeze(['bundle/host.mjs', 'bundle/question.mjs']);
+
 /**
  * The ordered steps. `kind` says how the runner executes it: `guard` and `exists` and `fuses` and
  * `report` are runner checks, `run` spawns `command` with `args` and branches on its exit code.
@@ -89,6 +92,7 @@ export function packagePlan(options) {
       cwd: desktopDir,
       env: {},
     },
+    ...DESK_HOST_FILES.map(name => ({ id: `check-deskhost/${name}`, kind: 'exists', path: `${app}/Contents/Resources/deskhost/${name}` })),
     ...PACKER_FILES.map(name => ({ id: `check-${name}`, kind: 'exists', path: `${app}/Contents/Resources/pydesk/${name}` })),
     // Before anything is run or measured: the app goes to other people, and no file of it may tell who built it.
     { id: 'check-no-builder', kind: 'no-builder', app },
@@ -103,12 +107,14 @@ export function packagePlan(options) {
       expectJson: true,
       // Checks that must be present and true, not merely absent: the bundled engine's own smoke; file access
       // (desktop/src/fileAccessSmoke.ts), whose values only real Electron can show; a Look run on a linked
-      // folder and the engine panel (desktop/src/smokeRealUse.ts); and the desk's Python in its lock (desktop/src/pythonDeskSmoke.ts).
+      // folder and the engine panel (desktop/src/smokeRealUse.ts); the desk's Python in its lock (desktop/src/pythonDeskSmoke.ts);
+      // and a job that the desk's host does with it (desktop/src/deskSmoke.ts).
       requireChecks: [
         'section:engine:bundled-engine-smoke',
         'dropped-file-readable', 'second-page-stops-file-access', 'desktop-folder-usable', 'refused-folder-says-so',
         'linked-folder-look', 'apply-goes-on-after-question', 'engine-panel-opens',
         'python-desk-runs', 'python-desk-lock-holds', 'python-desk-shut-without-lock',
+        'section:desk:host-does-a-job',
       ],
     },
     // The same smoke, started the way a person starts the app: through LaunchServices, with a GUI
