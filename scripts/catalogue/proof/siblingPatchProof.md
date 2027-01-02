@@ -1,5 +1,7 @@
 # Local sibling patches for catalogue artwork
 
+Result files and trial scripts named here that are not in this folder are in git history. Read one with `git show 3460a750a6:scripts/catalogue/proof/FILE`.
+
 **Verdict. Keep the patch route experimental.** It found local matches on all
 80 diagonal photos, but produced zero complete drafts. The existing whole-sibling
 route retains its three visually approved drafts.
