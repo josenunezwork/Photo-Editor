@@ -1,4 +1,5 @@
-import { PAGE_WORTH_KEEPING } from '../../src/lib/automation/askChain/types';
+/** Of two questions only the page is the same, never the pictures. The `claude` command keeps all of both for the next one, at a quarter more; with a page of fewer characters than this nothing of it is ever read again. */
+const PAGE_WORTH_KEEPING = 4000;
 
 /**
  * Said to the person's own `claude` each time it is started to answer a question of ours: none of their notes files for it, global, of a project or written by
