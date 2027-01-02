@@ -9,6 +9,7 @@ import { findNamedThing, MOST_PLACES, readThingName, type NamedThing, type WordO
 import { findKeepable } from '../ask/askKeepable';
 import { ToldFailure, type DeskAnswer, type DeskTools, type Place } from '../pydesk/deskToolsPort';
 import { openBox } from './boxPort';
+import { thisMac } from './fineEdge/edgeHost';
 import { deskBoxes } from './pyDeskBoxes';
 import { deskCutter, type DeskCut } from './pyDeskCutter';
 import { DRAWING_TOOLS } from './pyDeskDrawings';
@@ -42,7 +43,7 @@ function eachOf(all: Uint8Array, seen: readonly WordOutline[]): WordOutline[] {
 }
 
 /** `masks`: where the finder's own masks stay, by print. `byWords`: the finder by words, where this Mac has it (shellModels.ts). `open`: opens the closed box that words and layered files need. */
-export function deskTools(masks: string, byWords: FinderByWords | null = null, open = openBox): DeskTools {
+export function deskTools(masks: string, byWords: FinderByWords | null = null, open = openBox, edge = edgeTool()): DeskTools {
   const sam = byWords?.sam ?? null, cutter = deskCutter(masks, sam), letters = lettersInBox(open), boxes = deskBoxes(undefined, open), sets = setHands(masks, sam), rounds = inRounds();
   /** Never something else in the place of what was named: cg raises an error of its own kind for it. */
   const noFinder = (why: string): DeskAnswer => ({ value: { noFinder: `${why} ${INSTEAD}` }, masks: [], isPassing: true });
@@ -55,7 +56,7 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null, o
   };
   return {
     name: [deskToolsName(), ...(sam ? ['SAM 3.1'] : [])].join(', '),
-    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds), ...DRAWING_TOOLS, edge: rounds.of(edgeTool()) },
+    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds), ...DRAWING_TOOLS, edge: rounds.of(edge) },
     close: () => { cutter.close(); letters.close(); rounds.close(); boxes.close(); sets.close(); byWords?.close(); },
     find: async (photo, { words }, signal) => {
       if (words !== null) {
@@ -99,3 +100,6 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null, o
     },
   };
 }
+
+/** The same for a trial of the real thing, whose answer and seconds must not hang on what else runs on this Mac: no other program's model is in the way of the edge, and nobody waits for room. Whether the memory is there is asked all the same. */
+export const trialTools = (masks: string, byWords: FinderByWords | null = null): DeskTools => deskTools(masks, byWords, openBox, edgeTool({ ...thisMac, others: () => Promise.resolve(0) }, { left: 0 }));

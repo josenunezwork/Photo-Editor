@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { openPyDesk } from '../pydesk/pyDesk';
-import { deskTools } from './pyDeskTools';
+import { trialTools } from './pyDeskTools';
 import { finderByWordsHere } from './shellModels';
 
 const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
@@ -35,7 +35,8 @@ photos = []
 for one in made:
     img = one.img
     x, y, wide, high = cv2.boundingRect((np.abs(img[..., :3].astype(int) - img[0, 0, :3]).max(-1) > 40).astype(np.uint8))
-    photos.append({'photo': one.name, 'fills': round(max(wide / img.shape[1], high / img.shape[0]), 4), 'foot': y + high, 'ground': img[0, 0].tolist()})
+    cut = cg.photos([one.name])[0].cut
+    photos.append({'photo': one.name, 'edge': 'drawn' if cut.is_drawn else cut.why, 'fills': round(max(wide / img.shape[1], high / img.shape[0]), 4), 'foot': y + high, 'ground': img[0, 0].tolist()})
 print('\\n' + json.dumps({'photos': photos, 'left': [one.name for one in made.left], 'seconds': {'first': first, 'again': again, 'with shadows': shaded, 'sheet': sheet}}))
 `;
 const CARDS = `
@@ -57,7 +58,7 @@ print('\\n' + json.dumps({'made': len(made), 'files': sum(len(one.files) for one
 `;
 
 const facts = async (folder: string, ...cells: readonly string[]): Promise<Record<string, unknown>> => {
-  const byWords = plain ? null : await finderByWordsHere(), desk = await openPyDesk({ folder: join(at, folder), store: join(at, 'store'), photos: readdirSync(SAMPLES).filter((name) => name.endsWith('.jpg')).map((name) => join(SAMPLES, name)), tools: deskTools(join(at, 'cuts'), byWords), limits: { ms: 240_000 } });
+  const byWords = plain ? null : await finderByWordsHere(), desk = await openPyDesk({ folder: join(at, folder), store: join(at, 'store'), photos: readdirSync(SAMPLES).filter((name) => name.endsWith('.jpg')).map((name) => join(SAMPLES, name)), tools: trialTools(join(at, 'cuts'), byWords), limits: { ms: 240_000 } });
   try {
     let said: Record<string, unknown> = {};
     for (const cell of cells) { const { printed, why } = await desk.run(cell); if (why !== null) throw new Error(`The cell in “${folder}” ended: ${why}`); said = JSON.parse(printed.trim().split('\n').at(-1) ?? '{}') as Record<string, unknown>; }

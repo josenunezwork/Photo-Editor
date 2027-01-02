@@ -10,16 +10,18 @@ import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 
 import { canTestBox } from '../desktop/scripts/askHarness/boxPort';
+import { thisMac } from '../desktop/scripts/askHarness/fineEdge/edgeHost';
 import { canTestDesk, lacksDesk } from '../desktop/scripts/pydesk/lockedPython';
 
 /** A change of any of these chooses this test (`scripts/test-heavy.mjs`). */
 const SETS = [
   'desktop/scripts/askHarness/pyDeskOneLook.ts', 'desktop/scripts/askHarness/pyDeskSets.ts', 'desktop/scripts/askHarness/pyDeskLayered.ts', 'desktop/scripts/askHarness/pyDeskBoxes.ts', 'desktop/scripts/askHarness/knowAside.ts',
   'desktop/python/cg/sets.py', 'desktop/python/cg/one_look.py', 'desktop/python/cg/layered.py', 'desktop/python/cg/variants.py',
+  'desktop/scripts/askHarness/pyDeskEdge.ts', 'desktop/scripts/askHarness/fineEdge/finerEdge.ts', 'desktop/scripts/askHarness/fineEdge/edgeHost.ts', 'desktop/python/cg/fine_edge.py', 'desktop/python/finer_edge.py',
 ];
 const hasModel = existsSync(join(homedir(), '.cache/gimpshop/models/isnet-general-use-1024-f32.tflite'));
 interface Said {
-  readonly look: { readonly photos: readonly { readonly photo: string; readonly fills: number; readonly foot: number; readonly ground: readonly number[] }[]; readonly left: readonly string[] };
+  readonly look: { readonly photos: readonly { readonly photo: string; /** Who drew it, or why the networks did not. */ readonly edge: string; readonly fills: number; readonly foot: number; readonly ground: readonly number[] }[]; readonly left: readonly string[] };
   readonly cards: { readonly made: number; readonly files: number; readonly left: readonly (readonly [string, string])[] };
 }
 
@@ -27,7 +29,8 @@ it.runIf(canTestDesk(lacksDesk() ?? (hasModel ? null : 'The cut-out model is not
   expect(SETS.filter((file) => !existsSync(file))).toEqual([]);
   const { stdout } = await promisify(execFile)('npx', ['vite-node', SETS[0]!], { timeout: 170_000 }), { cards, look } = JSON.parse(stdout) as Said;
   expect([look.photos.length, look.left]).toEqual([7, []]);
-  for (const { fills, foot, ground } of look.photos) {
+  for (const { edge, fills, foot, ground } of look.photos) {
+    if (thisMac.lacks() === null) expect(edge).toMatch(/^drawn$|too little free memory/u);
     expect(Math.abs(fills / 0.7 - 1)).toBeLessThan(0.02);
     expect(Math.abs(foot - 0.86 * 1200)).toBeLessThanOrEqual(2);
     expect(ground).toEqual([0x2f, 0x9e, 0x6e, 255]);
