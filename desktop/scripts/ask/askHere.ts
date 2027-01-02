@@ -10,6 +10,8 @@ import { appFolder, readAskWay, writeAskWay } from '../../../scripts/claudeKey/a
 import { keyDeps } from '../../../scripts/claudeKey/claudeByKey';
 import { findAgyCommand } from '../../../scripts/claudeKey/geminiByAgy';
 import { googleKeyDeps } from '../../../scripts/claudeKey/geminiByKey';
+import { usualAhead } from '../askHarness/deskCutters';
+import { cutsMadeBy, withKeptCuts } from '../askHarness/keptCuts';
 import { deskTools } from '../askHarness/pyDeskTools';
 import { finderByWordsHere } from '../askHarness/shellModels';
 import { agyHeliumAsker, googleKeyAsker, keyAsker, planAsker, troubleText } from './askAskers';
@@ -54,7 +56,7 @@ export function carryOutHere(asked: Exclude<Asked, { is: 'way' | 'help' }>, keys
     here, signal, told,
     terminal: process.stdin.isTTY && process.stdout.isTTY ? { ask: async (question) => { const lines = createInterface({ input: process.stdin, output: process.stdout }).on('SIGINT', () => { process.stdout.write('\n'); process.kill(process.pid, 'SIGINT'); }); try { return await lines.question(forTerminal(question), { signal }); } catch (error) { if (signal.aborted) throw error; process.stdout.write('\n'); return ''; } finally { lines.close(); } } } : null,
     // Ctrl-C ends a box that is being opened, too, and that says nothing of this Mac.
-    openBox: () => openAskBox().catch(async (error: unknown) => { await pressHeard(); signal.throwIfAborted(); throw error; }), macTools, deskTools: async (masks) => deskTools(masks, await finderByWordsHere()),
+    openBox: () => openAskBox().catch(async (error: unknown) => { await pressHeard(); signal.throwIfAborted(); throw error; }), macTools, deskTools: async (masks) => { const [byWords, madeBy] = await Promise.all([finderByWordsHere(), cutsMadeBy().catch(() => null)]); return withKeptCuts(deskTools(masks, byWords), madeBy); }, cutterAhead: usualAhead,
     savedWay: () => wayOf(readAskWay(appFolder())),
     wayTrouble: (way) => (way === 'key' && !key ? troubleText('no-key', price) : way === 'plan' && !hasClaudeCommand() ? troubleText('no-command', price) : null),
     paidBy: paidByHere,

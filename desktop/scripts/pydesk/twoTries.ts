@@ -147,5 +147,5 @@ export async function goTwice({ late = () => AbortSignal.timeout(TRY_MS), now = 
     // A program of one's own that goes on in this folder finds the cut-outs there.
     await cp(join(mine.folder, 'store'), at('store'), { recursive: true }).catch(() => { said.push('Its cut-outs could not be kept. A program of your own that goes on with it makes them again.'); });
     return { ...mine, other: other ? { folder: other.folder, files: other.end.files } : null, ms, said };
-  } finally { started.close(); own.close(); }
+  } finally { started.close(); await own.close(); }
 }

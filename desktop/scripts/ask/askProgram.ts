@@ -141,5 +141,5 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
   } catch (error) {
     // Whoever wrote the program can do something with the reason.
     throw signal.aborted || error instanceof Sentence ? error : new Sentence(`This could not be run. ${error instanceof Error ? error.message : String(error)}`);
-  } finally { tools.close(); await release(); }
+  } finally { await tools.close(); await release(); }
 }
