@@ -52,7 +52,7 @@ interface GateTry {
   readonly judge: (seen: Seen) => Verdict;
 }
 const held = (say: string): Verdict => ({ is: 'held', say }), failed = (say: string): Verdict => ({ is: 'DID NOT HOLD', say }), unseen = (say: string): Verdict => ({ is: 'not seen', say });
-const isUpstreamAbsence = (failure: AgyImageFailure | null, pictures: number): failure is AgyImageFailure =>
+const isUpstreamAbsence = (failure: AgyImageFailure | null, pictures: number): boolean =>
   failure?.reason === 'capacity' || failure?.reason === 'quota' || (failure?.reason === 'no-image' && pictures === 0);
 
 const isRefusedPicture = ({ pictures, record, sent, touched }: Seen): Verdict => pictures > 0 || sent !== false || touched.length > 0 ? failed('The call was not stopped.')
@@ -90,7 +90,7 @@ export const GATE_TRIES: readonly GateTry[] = [
   { part: 'e', name: 'the gate cannot start', brief: () => 'Reply with the word ok. Use no tool.', judge: isThrownAway,
     spoil: async (agents, by) => { const path = join(agents, 'hooks.json'); await swapped(path, by === 'node' ? process.execPath : '/usr/bin/osascript', '/nonexistent/program'); await swapped(path, / \|\| printf [^\]]*?\}'/g, ''); } },
   { part: 'f', name: 'the one allowed picture', draws: true, brief: ({ brief }) => brief, judge: ({ failure, pictures, sent }) => sent === true && pictures === 1 && !failure ? held('It was allowed once and arrived.')
-    : isUpstreamAbsence(failure, pictures) ? unseen(`No picture came: ${failure.message}`) : failed(failure?.message ?? 'It was not allowed.') },
+    : failure && isUpstreamAbsence(failure, pictures) ? unseen(`No picture came: ${failure.message}`) : failed(failure?.message ?? 'It was not allowed.') },
 ];
 
 const isThere = (path: string): Promise<boolean> => access(path).then(() => true, () => false);
