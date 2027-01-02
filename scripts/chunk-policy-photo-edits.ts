@@ -154,7 +154,6 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-new-ask': [
     'src/lib/automation/askFace/whichAsk.ts',
     'src/lib/automation/provider/whatCommandsAdd.ts',
-    'src/lib/shell/unsentAskWords.ts',
     'src/ui/canvas/ask-face-lazy/NewAskCard.tsx',
     'src/ui/canvas/ask-face-lazy/newAskSetting.ts',
     'src/ui/dialogs/accounts/NewAskPreference.tsx',
