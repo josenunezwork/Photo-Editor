@@ -204,6 +204,8 @@ def most_apart(one, other):
 
 def alike(one, other):
     """Whether all four channels are the same, for each pixel: one number holds them."""
+    if one.strides[-1] != 1 or other.strides[-1] != 1:
+        return (one == other).all(axis=-1)
     return (one.view(np.uint32) == other.view(np.uint32))[..., 0]
 
 

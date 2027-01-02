@@ -196,7 +196,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
       if (made.masks.length !== sizes.length || made.masks.some(({ length }, n) => length !== sizes[n])) throw new Error('A block of the answer has not the size its tool says.');
       const isPassing = made.isPassing || made.broke !== undefined;
       if (!isPassing && !made.isOpen) await store.keep(key, made);
-      tell(false, { isPassing, ...(made.broke === undefined ? {} : { broke: brokenTool(made.broke).cause }) });
+      tell(false, { isPassing, ...(made.broke === undefined ? {} : { broke: brokenTool(made.broke).cause || 'Error' }) });
       return answered(made);
     } catch (error) { const { cause, why } = brokenTool(error); tell(false, { wrong: cause }); return { ok: false, why }; }
   };

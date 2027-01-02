@@ -108,7 +108,7 @@ function asTheKit(of: Picture, what: Mask, chain: (photo: Pixels, places: readon
     let filled: Filled | null = null, isEven = true;
     const kit = photoTools(async ({ keepPlaces, places }, data) => {
       isEven = false;
-      const next = await chain({ width: of.width, height: of.height, data: data as Pixels['data'] }, places ?? [], keepPlaces ?? []).catch((broke: unknown) => (broke instanceof NoAnswer ? null : { broke }));
+      const next = await chain({ width: of.width, height: of.height, data: data as Pixels['data'] }, places ?? [], keepPlaces ?? []).catch((broke: unknown) => (broke instanceof NoAnswer ? null : { broke: broke === undefined ? new Error('The chain broke off.') : broke }));
       if (!next || 'broke' in next) { done({ one: null, isEven, ...next }); return new Promise<never>(() => undefined); }
       // Many places come in turns, each on what the turn before it left.
       filled = { made: next.made, against: filled?.against ?? next.against };

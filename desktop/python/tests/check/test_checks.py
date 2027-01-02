@@ -201,6 +201,14 @@ class ChecksOfAPicture(unittest.TestCase):
                 own[y0:y1, x0:x1] = whole[y0:y1, x0:x1]
                 np.testing.assert_array_equal(near, own)
 
+    def test_alike_matches_all_channels_even_when_strided(self):
+        one = np.random.default_rng(5).integers(0, 256, (24, 32, 4), np.uint8)
+        other = one.copy()
+        other[3, 5, 1] ^= 1
+        other[10, 12, 3] ^= 1
+        for a, b in ((one, other), (one[2:20, 4:28], other[2:20, 4:28]), (np.asfortranarray(one), np.asfortranarray(other))):
+            np.testing.assert_array_equal(_pixels.alike(a, b), (a == b).all(axis=-1))
+
     def test_refuses_what_is_no_mask_and_no_picture(self):
         photo = cases.Drawn().photo
         with self.assertRaisesRegex(ValueError, "float 0 to 1"):

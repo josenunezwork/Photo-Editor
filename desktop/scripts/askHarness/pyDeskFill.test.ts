@@ -111,9 +111,10 @@ it('lets the large model draw where it is here, and keeps its own filling where 
 
 it('hands on the error of a chain that broke off, for the record and not for the cell, and none where it only found no way', async () => {
   const asked = clearTool(model(null))({ way: 'around' }, [photo, mask])!, ask = () => asked.make([photo, mask], new AbortController().signal), fault = new TypeError('There is no such part.');
-  vi.mocked(clearAway).mockRejectedValueOnce(fault).mockRejectedValueOnce(new NoAnswer('No finder is asked here.'));
-  const [broken, refused, whole] = [await ask(), await ask(), await ask()];
+  vi.mocked(clearAway).mockRejectedValueOnce(fault).mockRejectedValueOnce(undefined).mockRejectedValueOnce(new NoAnswer('No finder is asked here.'));
+  const [broken, unnamed, refused, whole] = [await ask(), await ask(), await ask(), await ask()];
   expect([broken.value.isFilled, broken.blocks, broken.broke]).toEqual([false, [], fault]);
+  expect([unnamed.value.isFilled, unnamed.blocks, unnamed.broke instanceof Error]).toEqual([false, [], true]);
   expect([refused.value.isFilled, 'broke' in refused, whole.value.isFilled, 'broke' in whole]).toEqual([false, false, true, false]);
 });
 
