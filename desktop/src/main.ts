@@ -863,8 +863,8 @@ async function run(): Promise<void> {
 
 // --- Smoke -----------------------------------------------------------------------------------
 
-/** Long enough for the real-use checks on a busy Mac; package.mjs waits longer than this for each smoke. */
-const SMOKE_TIMEOUT_MS = 150_000;
+/** Long enough for the real-use checks and desk host smoke on a busy Mac; package.mjs waits longer than this for each smoke. */
+const SMOKE_TIMEOUT_MS = 180_000;
 
 /** Runs in the page's main world. Returns named booleans; never throws. */
 export function rendererChecks(workerUrl: string | null): string {

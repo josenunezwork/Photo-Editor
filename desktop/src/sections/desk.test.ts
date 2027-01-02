@@ -291,6 +291,14 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       expect(pythonsOf(one)).toEqual([]);
     });
 
+    it('when the program asks a question, the desk emits the question row before ending so the app can ask the person', async () => {
+      does('writes');
+      const one = app(shipped), job = await begin(one, `${OPEN}cg.ask('Which corner for the logo?')`), rows = await read(one, job);
+      expect(rows.find(({ is }) => is === 'question')).toMatchObject({ is: 'question', by: 'program', asks: 'Which corner for the logo?', answer: null });
+      expect(rows.at(-1)).toMatchObject({ is: 'ended', end: 'refused', files: [] });
+      expect(pythonsOf(one)).toEqual([]);
+    });
+
     it('a question after a look begins with a piece that is letter by letter the first question, and nothing of a look at the result is kept', async () => {
       does('writes');
       const one = app(shipped), job = await begin(one, `${OPEN}try:\n    seen\nexcept NameError:\n    seen = True\n    cg.show(red)\n    cg.look('Is it red?')\ncg.finish(red, 'It is red.')`);

@@ -101,7 +101,14 @@ export function deskSendsShort(given: DeskGiven): string {
 /** The same in the fewest words, for a person who opens nothing: what is theirs, and who gets it. */
 export function deskSendsLine(given: DeskGiven): string {
   const { layers = [], lists = [], photos } = given, isOne = photos.length === 1;
-  return `Sends ${listed(['your words', isOne ? 'this photo’s name and pictures of it' : `the names and pictures of ${String(photos.length)} photos`, ...(layers.length ? ['the names and words of its layers'] : []), ...(lists.length ? [lists.length === 1 ? 'your list' : 'your lists'] : [])], layers.length || lists.length ? ',' : '')} to Claude.`;
+  const what = [
+    'your words',
+    ...(lists.length ? [lists.length === 1 ? 'your list' : 'your lists'] : []),
+    ...(layers.length ? ['the names and words of its layers'] : []),
+    isOne ? 'this photo’s name' : `the names of ${String(photos.length)} photos`,
+    `pictures of ${isOne ? 'this photo' : `these ${String(photos.length)} photos`} and of the result, some close up at full size`,
+  ];
+  return `Sends ${listed(what)}, to Claude.`;
 }
 /** The same list, a line for each. */
 export const deskSendsFull = (given: DeskGiven): string => ['Claude gets:', ...ITEMS.flatMap((item) => item.says(given)?.full ?? []), `${ofPhotos(given, 'The photo itself stays', 'The photos themselves stay')} on this Mac.`].join('\n');

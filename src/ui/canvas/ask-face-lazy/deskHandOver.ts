@@ -185,7 +185,7 @@ async function resultOf(actions: CanvasActions, lone: Lone | null, others: reado
   const closed = new AbortController(), saved = new Set<DeskFile>(), { id, name } = lone?.document ?? { id: '', name: '' };
   let sheet = lone?.sheet ?? null, picture = lone?.picture ?? null, /** The layers were held against the finished picture, and look like it. */ isProven = false, /** They were not, or do not. */ isDoubted = false, /** Files that come although the result lies there. */ also: readonly DeskFile[] = sheet?.beside ? [sheet.beside] : [];
   const isMade = (): boolean => lone !== null && picture?.is !== 'same';
-  let draft: ProgramBoxDraft | null = null, shows = false, isKept = false, isFile = false, /** Of one time that it is laid. */ turn = new AbortController(), laying: Promise<unknown> = Promise.resolve(), says: readonly string[] = [], /** Not laid yet, or its photo is not in front. */ isAway = false, tellAway: () => void = () => undefined;
+  let draft: ProgramBoxDraft | null = null, shows = false, isKept = false, isFile = false, photoFiles: readonly string[] = [], /** Of one time that it is laid. */ turn = new AbortController(), laying: Promise<unknown> = Promise.resolve(), says: readonly string[] = [], /** Not laid yet, or its photo is not in front. */ isAway = false, tellAway: () => void = () => undefined;
   const away = new Promise<void>((done) => { tellAway = done; });
   const files = (): readonly DeskFile[] => [...new Set([...(isFile && lone ? [...(sheet ? [sheet.file] : []), lone.file] : []), ...also, ...others])];
 
@@ -262,6 +262,7 @@ async function resultOf(actions: CanvasActions, lone: Lone | null, others: reado
     // That it lies in layers, or has fewer bits, changes nothing that the person sees.
     get short() { return [...(picture?.is === 'same' ? [COPY.same] : []), ...says.filter((one) => one !== COPY.rounded && !(sheet && one === COPY.layered(sheet.back.kept.length, sheet.back.hasWords)))]; },
     get keeps() { return keeps(); },
+    get keptFiles() { return [...new Set([...photoFiles, ...[...saved].map((file) => file.name)])]; },
     look: edge => (draft ? lookAtDraft((draft as ProgramBoxDraft).after, edge) : null),
     show(is) { shows = is; draft?.show(is); },
     async keep(leaveOut) {
@@ -273,6 +274,7 @@ async function resultOf(actions: CanvasActions, lone: Lone | null, others: reado
           const refusal = draft ? (draft as ProgramBoxDraft).keep() : COPY.changed;
           if (refusal !== null) { again(); return COPY.notSaved; }
           isKept = true;
+          photoFiles = sheet ? [sheet.file.name, ...(sheet.beside ? [sheet.beside.name] : [])] : lone ? [lone.file.name] : [];
         }
       }
       for (const file of files()) {

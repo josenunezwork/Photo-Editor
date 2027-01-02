@@ -32,7 +32,7 @@ export const MOST_WHY = 4000;
 const NUMBERED = /^(# ?stage)[ \t]+\d+[ \t]*[:.)–-]/gimu;
 const SAYS: Readonly<Record<string, string>> = {
   find: 'Looking for what is in the picture', cutout: 'Cutting it out', edge: 'Finishing its edge', recolor: 'Changing a color', match: 'Matching light and color', relight: 'Changing the light', shadow: 'Laying a shadow', clear: 'Clearing something away', text: 'Setting the words',
-  doc: 'Making the layered file', print_on: 'Printing it on', shading_of: 'Reading folds and shading', sticker: 'Making a sticker', paragraph: 'Setting the words', plate: 'Setting the words', text_on_arc: 'Setting the words', write_on: 'Finding room for the words',
+  doc: 'Making the layered file', layered: 'Reading the layered file', layered_take: 'Taking a layer from the file', layered_set: 'Updating the layered file', print: 'Printing it on', print_on: 'Printing it on', shading_of: 'Reading folds and shading', sticker: 'Making a sticker', paragraph: 'Setting the words', plate: 'Setting the words', text_on_arc: 'Setting the words', write_on: 'Finding room for the words',
 };
 const saysOf = (tool: string): string => SAYS[tool] ?? 'Working on the picture';
 const isFile = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;

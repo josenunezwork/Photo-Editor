@@ -26,7 +26,11 @@ it('only what is new lies on the photo, as large as it has to be, and with it th
   if (laid.is !== 'over') throw new Error(laid.is);
   const { left, picture, top } = laid, all = was.data.slice();
   expect([left + picture.width <= WIDE, top, picture.height]).toEqual([true, 1, 2]);
-  for (let y = 0; y < picture.height; y += 1) for (let x = 0; x < picture.width; x += 1) { const from = (y * picture.width + x) * 4; if (picture.data[from + 3] !== 0) all.set(picture.data.subarray(from, from + 4), ((top + y) * WIDE + left + x) * 4); }
+  for (let y = 0; y < picture.height; y += 1) for (let x = 0; x < picture.width; x += 1) {
+    const from = (y * picture.width + x) * 4, at = ((top + y) * WIDE + left + x) * 4;
+    if (picture.data[from + 3] !== 0) all.set(picture.data.subarray(from, from + 4), at);
+    else expect([...picture.data.subarray(from, from + 3)]).toEqual([...was.data.subarray(at, at + 3)]);
+  }
   expect([all, picture.data.filter((_, n) => n % 4 === 3 && picture.data[n] !== 0).length]).toEqual([made.data, solid.length]);
 });
 

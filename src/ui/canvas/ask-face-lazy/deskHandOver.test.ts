@@ -133,8 +133,20 @@ it('what was kept is not offered or saved again, and throwing away the rest leav
   await handIn();
   open(null);
   const laid = await over.lay(ID, [file(painted()), file(painted(), WIDE, HIGH, 'tag.png')], signal(), onChange);
-  expect([laid.keeps, await laid.keep(['tag.png']), laid.keeps]).toEqual([['cup.png', 'tag.png'], null, ['tag.png']]);
-  expect([await laid.keep([]), laid.keeps, kept.saved.map((one) => (one as { readonly name: string }).name)]).toEqual([null, [], ['cup.png', 'tag.png']]);
+  expect([laid.keeps, await laid.keep(['tag.png']), laid.keeps, laid.keptFiles]).toEqual([['cup.png', 'tag.png'], null, ['tag.png'], ['cup.png']]);
+  expect([await laid.keep([]), laid.keeps, laid.keptFiles, kept.saved.map((one) => (one as { readonly name: string }).name)]).toEqual([null, [], ['cup.png', 'tag.png'], ['cup.png', 'tag.png']]);
+});
+
+it('keptFiles records the open-photo result once kept, even when an extra file waits or fails to save', async () => {
+  await handIn();
+  const extra: DeskFile = { file: 'missing.png', name: 'missing.png', width: null, height: null };
+  const laid = await over.lay(ID, [file(painted()), extra], signal(), onChange);
+  expect([laid.keeps, laid.keptFiles]).toEqual([[null, 'missing.png'], []]);
+  expect(await laid.keep(['missing.png'])).toBeNull();
+  expect([laid.keeps, laid.keptFiles]).toEqual([['missing.png'], ['cup.png']]);
+  // Trying to save the missing extra file fails without erasing the kept photo from keptFiles.
+  expect(await laid.keep([])).toBe('Something could not be saved. Press Keep again.');
+  expect(laid.keptFiles).toEqual(['cup.png']);
 });
 
 it('what is stopped while it is laid, or thrown away, lets its pixels go and keeps nothing', async () => {
