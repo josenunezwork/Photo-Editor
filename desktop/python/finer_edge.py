@@ -469,9 +469,9 @@ def main(program, folder):
 
 
 def serve(program, folder):
-    """Many photos on standard input, keeping Python and the Core ML helper warm across a run until EOF or rest."""
+    """Many photos on standard input, keeping Python and the Core ML helper warm across a run until EOF."""
     alone = os.open(os.path.join(folder, 'in-use'), os.O_RDWR | os.O_CREAT, 0o600)
-    networks = None
+    networks, locked, resident = None, False, set()
     try:
         while True:
             line = sys.stdin.buffer.readline()
@@ -483,37 +483,45 @@ def serve(program, folder):
                 if len(block) != size:
                     raise RuntimeError('A message broke off.')
                 blocks.append(block)
-            if said.get('is') == 'rest':
-                if networks is not None:
-                    networks.close()
-                    networks = None
-                _tell(sys.stdout.buffer, {'is': 'rested'})
-                continue
             photo, mask = blocks
             size, keep = (said['height'], said['width']), bool(said.get('keep'))
-            fcntl.flock(alone, fcntl.LOCK_EX)
-            try:
-                if networks is None:
-                    networks = Networks(program, folder)
+            if not locked:
+                fcntl.flock(alone, fcntl.LOCK_EX)
+                locked = True
+            if networks is None:
+                networks = Networks(program, folder)
 
-                def outline(picture):
-                    seen = networks.ask('outline', picture)
-                    if not keep:
-                        networks.rest()
-                    return seen
-                made = finer(np.frombuffer(photo, np.uint8).reshape(*size, 3), np.frombuffer(mask, np.uint8).reshape(size), outline, lambda picture: networks.ask('strands', picture), said['own'], said['settled'])
+            def outline(picture):
+                seen = networks.ask('outline', picture)
+                resident.add('outline')
                 if not keep:
                     networks.rest()
-            finally:
+                    resident.clear()
+                return seen
+
+            def strands(picture):
+                seen = networks.ask('strands', picture)
+                resident.add('strands')
+                return seen
+
+            made = finer(np.frombuffer(photo, np.uint8).reshape(*size, 3), np.frombuffer(mask, np.uint8).reshape(size), outline, strands, said['own'], said['settled'])
+            if not keep or not resident:
+                if resident:
+                    networks.rest()
+                    resident.clear()
                 fcntl.flock(alone, fcntl.LOCK_UN)
+                locked = False
+            loaded = sorted(resident)
             if made is None:
-                _tell(sys.stdout.buffer, {'is': 'other'})
+                _tell(sys.stdout.buffer, {'is': 'other', 'loaded': loaded})
             else:
                 *out_blocks, is_same = made
-                _tell(sys.stdout.buffer, {'is': 'made', 'same': bool(is_same)}, [one.astype(np.uint8).tobytes() for one in out_blocks])
+                _tell(sys.stdout.buffer, {'is': 'made', 'same': bool(is_same), 'loaded': loaded}, [one.astype(np.uint8).tobytes() for one in out_blocks])
     finally:
         if networks is not None:
             networks.close()
+        if locked:
+            fcntl.flock(alone, fcntl.LOCK_UN)
         os.close(alone)
 
 

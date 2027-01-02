@@ -1,4 +1,5 @@
 /** The finer edge comes where the networks can draw it now. Everywhere else the mask comes back as it was, and the answer says so. */
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +11,7 @@ import { viewOf } from '@/lib/automation/cutTool/small';
 
 import { canTestDesk, deskEnv } from '../../pydesk/lockedPython';
 import { inTurn, type LargeModel } from '../largeModels';
-import { drawIn, edgeName, suits, type Drawn, type EdgeHost } from './edgeHost';
+import { drawIn, drawWarm, edgeName, lacksRoom, restEdgeWorker, suits, thisMac, type Drawn, type EdgeHost } from './edgeHost';
 import { helperIn } from './edgeNetworks';
 import { finerEdge, redrawn, seenAlike, stillSaid } from './finerEdge';
 
@@ -179,5 +180,78 @@ it.runIf(canTestDesk())('goes through the rules in a process of its own that rea
     await expect(asked).rejects.toThrow('abort');
     const pid = Number(readFileSync(join(folder, 'pid'), 'utf8'));
     await vi.waitUntil(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, 10_000);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
+it.runIf(canTestDesk())('keeps the memory guard and cross-process lock honest across warm and rested fine-edge turns', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'finer-edge-warm-')), askedPath = join(folder, 'asked');
+  const python = join(deskEnv(), 'bin/python');
+  const isLocked = (): boolean => execFileSync(python, ['-c', 'import fcntl, os, sys\nfd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)\ntry:\n    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n    print("free")\nexcept BlockingIOError:\n    print("locked")\nfinally:\n    os.close(fd)', join(folder, 'in-use')], { encoding: 'utf8' }).trim() === 'locked';
+  const asked = (): string[] => readFileSync(askedPath, 'utf8').trim().split('\n').map((line) => line.split(' ')[0]!);
+  const others = vi.spyOn(thisMac, 'others').mockResolvedValue(0);
+  let free = 6.0e9;
+  const freeBytes = vi.spyOn(thisMac, 'freeBytes').mockImplementation(() => free);
+  try {
+    writeFileSync(helperIn(folder), `#!${python}\n${MADE_UP}`);
+    chmodSync(helperIn(folder), 0o700);
+    // Above cold (5.7 GB) but below both-networks (6.7 GB): rests both networks and releases the cross-process lock.
+    expect(await lacksRoom(MASK.length, thisMac)).toBeNull();
+    expect((await drawWarm(folder, { photo, mask: MASK, isOwn: false, isSettled: false }, signal))?.isSame).toBe(true);
+    expect(asked()).toEqual(['PermissionError', 'outline', 'rest', 'strands', 'rest']);
+    expect(isLocked()).toBe(false);
+    // Because both networks were rested, a later photo still needs cold headroom.
+    free = 2.5e9;
+    expect(await lacksRoom(MASK.length, thisMac)).toBe('full');
+    free = 3.6e9;
+    expect(await lacksRoom(MASK.length, thisMac)).toBe('full');
+    // With room for both networks, keep=true keeps them loaded and holds the cross-process lock until rested.
+    free = 7.5e9;
+    expect(await lacksRoom(MASK.length, thisMac)).toBeNull();
+    const beforeKeep = asked().length;
+    expect((await drawWarm(folder, { photo, mask: MASK, isOwn: false, isSettled: false }, signal))?.isSame).toBe(true);
+    expect(asked().slice(beforeKeep)).toEqual(['PermissionError', 'outline', 'strands']);
+    expect(isLocked()).toBe(true);
+    // Resting the warm worker kills it and releases the cross-process lock.
+    await restEdgeWorker();
+    expect(isLocked()).toBe(false);
+    // An early 'other' response keeps only 'outline' loaded (and locked), so 3.6 GB is not enough to keep 'strands' too.
+    free = 7.5e9;
+    const card = MASK.map((_, p) => (Math.abs(p % SIDE - 150) < 85 && Math.abs(Math.floor(p / SIDE) - 150) < 85 ? 255 : 0));
+    expect(await drawWarm(folder, { photo, mask: card, isOwn: true, isSettled: false }, signal)).toBeNull();
+    expect(isLocked()).toBe(true);
+    free = 3.6e9;
+    expect(await lacksRoom(MASK.length, thisMac)).toBeNull();
+    const beforeHalf = asked().length;
+    expect((await drawWarm(folder, { photo, mask: MASK, isOwn: false, isSettled: false }, signal))?.isSame).toBe(true);
+    expect(asked().slice(beforeHalf)).toEqual(['outline', 'rest', 'strands', 'rest']);
+    expect(isLocked()).toBe(false);
+  } finally {
+    await restEdgeWorker();
+    others.mockRestore();
+    freeBytes.mockRestore();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+it.runIf(canTestDesk())('ref-holds the warm worker while restEdgeWorker waits for it to exit', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'finer-edge-rest-'));
+  const python = join(deskEnv(), 'bin/python');
+  try {
+    writeFileSync(helperIn(folder), `#!${python}\n${MADE_UP}`);
+    chmodSync(helperIn(folder), 0o700);
+    const { build } = await import('esbuild');
+    const bundle = join(folder, 'edgeHost.mjs');
+    await build({ entryPoints: [join(import.meta.dirname, 'edgeHost.ts')], bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: bundle, logLevel: 'warning', define: { 'import.meta.dirname': JSON.stringify(join(import.meta.dirname, '../../pydesk')) } });
+    const runner = join(folder, 'check.mjs');
+    writeFileSync(runner, `import { drawWarm, restEdgeWorker } from ${JSON.stringify(bundle)};
+const SIDE = 300, far = (p) => Math.hypot(p % SIDE - 150, Math.floor(p / SIDE) - 150);
+const photo = { width: SIDE, height: SIDE, data: Uint8ClampedArray.from({ length: SIDE * SIDE * 4 }, (_, n) => (n % 4 === 3 ? 255 : (far(n >> 2) < 77 ? [200, 40, 30] : [40, 160, 60])[n % 4])) };
+const mask = Uint8Array.from({ length: SIDE * SIDE }, (_, p) => Math.round(255 * Math.min(1, Math.max(0, 80.5 - far(p)))));
+await drawWarm(${JSON.stringify(folder)}, { photo, mask, isOwn: false, isSettled: false }, new AbortController().signal);
+await restEdgeWorker();
+console.log('RESTED_CLEANLY');
+`);
+    const out = execFileSync(process.execPath, [runner], { encoding: 'utf8' });
+    expect(out.trim()).toBe('RESTED_CLEANLY');
   } finally { rmSync(folder, { recursive: true, force: true }); }
 });
