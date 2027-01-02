@@ -60,3 +60,27 @@ it('excludes a live writer, repairs a torn append, and invalidates a changed or 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it('lets exactly one simultaneous contender take the lock and rejects a second sequential lock', async () => {
+  await mkdir('.tmp', { recursive: true });
+  const root = await mkdtemp(resolve('.tmp/batch-lock-contest-'));
+  try {
+    for (let round = 0; round < 5; round++) {
+      const results = await Promise.allSettled(Array.from({ length: 4 }, () => batchLock(root)));
+      const winners = results.filter((result): result is PromiseFulfilledResult<() => Promise<void>> => result.status === 'fulfilled');
+      const losers = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+      expect(winners).toHaveLength(1);
+      expect(losers).toHaveLength(3);
+      for (const loser of losers) expect(String(loser.reason)).toMatch(/locked by another run/u);
+      await expect(batchLock(root)).rejects.toThrow(/locked by another run/u);
+      await winners[0]!.value();
+      expect(await readdir(join(root, '.batch-locks'))).toEqual([]);
+      const followUp = await batchLock(root);
+      await expect(batchLock(root)).rejects.toThrow(/locked by another run/u);
+      await followUp();
+      expect(await readdir(join(root, '.batch-locks'))).toEqual([]);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
