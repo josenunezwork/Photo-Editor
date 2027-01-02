@@ -23,10 +23,10 @@ const DIM: ReadonlySet<TileState> = new Set(['waiting']);
 /** The screen's pixels for one picture, in steps, so that a window being drawn larger does not read every photo again. */
 const edgeFor = (cell: number): number => { const pixels = cell * Math.min(2, globalThis.devicePixelRatio || 1); return pixels <= 320 ? 320 : pixels <= 640 ? 640 : 1_280; };
 
-const SheetTile = memo(function SheetTile({ edge, given, isChosen, made, name, onOpen, onTakeBack, showsGiven, state, title }: { readonly edge: number; readonly given: AskLivePicture | undefined; readonly made: AskLivePicture | undefined; readonly name: string; readonly title: string; readonly state: TileState; readonly showsGiven: boolean; /** The one that Tab comes to. */ readonly isChosen: boolean; readonly onOpen: (name: string) => void; readonly onTakeBack: (name: string) => void }) {
+const SheetTile = memo(function SheetTile({ edge, given, isChosen, made, name, onFix, onLeave, onOpen, onTakeBack, showsGiven, state, title }: { readonly edge: number; readonly given: AskLivePicture | undefined; readonly made: AskLivePicture | undefined; readonly name: string; readonly title: string; readonly state: TileState; readonly showsGiven: boolean; /** The one that Tab comes to. */ readonly isChosen: boolean; readonly onOpen: (name: string) => void; readonly onTakeBack: (name: string) => void; /** What a person can do about this one photo, in doubt or not. */ readonly onLeave: ((name: string) => void) | undefined; readonly onFix: ((name: string) => void) | undefined }) {
   const [box, isNear] = useIsNear<HTMLSpanElement>(), isLit = state === 'read' || state === 'doubt';
   return (
-    <li className="relative min-w-0" data-ask-live-tile={state} title={name}>
+    <li className="group relative min-w-0" data-ask-live-tile={state} title={name}>
       <button aria-label={SHEET_COPY.open(name, state === 'own' ? '' : SHEET_COPY.is[state])} className="focus-ring block w-full rounded-[4px]" data-ask-sheet-tile={name} onClick={() => onOpen(name)} tabIndex={isChosen ? 0 : -1} type="button">
         <span className="relative block aspect-square overflow-hidden rounded-[4px]" ref={box} style={isLit ? { boxShadow: '0 0 0 2px var(--ask)' } : undefined}>
           <span className={`absolute inset-0 transition-opacity duration-300 motion-reduce:transition-none ${DIM.has(state) ? 'opacity-40' : ''}`}>{isNear ? <SheetPair edge={edge} given={given} made={made} name={name} showsGiven={showsGiven || state === 'left'} /> : null}</span>
@@ -37,7 +37,11 @@ const SheetTile = memo(function SheetTile({ edge, given, isChosen, made, name, o
           {state === 'doubt' ? <span className="shrink-0 font-medium">· {SHEET_COPY.lookAt}</span> : state === 'same' || state === 'left' ? <span className="shrink-0 opacity-75">· {SHEET_COPY.is[state]}</span> : null}
         </span>
       </button>
-      {state === 'left' ? <button className={`${BUTTON_SECONDARY} absolute left-1/2 -translate-x-1/2 !bg-panel !text-primary shadow-lg`} onClick={() => onTakeBack(name)} style={{ bottom: SHEET_NAME + 12 }} type="button">{COPY.takeBack}</button> : null}
+      {state === 'left' ? <button className={`${BUTTON_SECONDARY} absolute left-1/2 -translate-x-1/2 !bg-panel !text-primary shadow-lg`} onClick={() => onTakeBack(name)} style={{ bottom: SHEET_NAME + 12 }} type="button">{COPY.takeBack}</button>
+        : onLeave || onFix ? <div className="invisible absolute inset-x-0 flex flex-wrap justify-center gap-2 px-2 group-hover:visible group-has-[:focus-visible]:visible [&>button]:!bg-panel [&>button]:!text-primary [&>button]:shadow-lg" data-ask-tile-acts="true" style={{ bottom: SHEET_NAME + 12 }}>
+          {onLeave ? <button aria-label={`${COPY.leaveOut}: ${title}`} className={BUTTON_SECONDARY} onClick={() => onLeave(name)} type="button">{COPY.leaveOut}</button> : null}
+          {onFix ? <button aria-label={`${SHEET_COPY.fixThis}: ${title}`} className={BUTTON_SECONDARY} onClick={() => onFix(name)} type="button">{SHEET_COPY.fixThis}</button> : null}
+        </div> : null}
     </li>
   );
 });
@@ -46,12 +50,13 @@ const SheetTile = memo(function SheetTile({ edge, given, isChosen, made, name, o
  * The chosen photos as one sheet: each changes in its place. Before the press their own photos, then dim is what waits, ringed what is in
  * hand, and lit with a tick what is done. One in doubt comes forward by itself (SheetOpened).
  */
-export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, onMend, onTakeBack, phase, showsBefore, sources, tiles: live, top }: {
+export function AskFaceTable({ canLeave, doubts, fresh, isShown, left, mendGoes, names, onAnswer, onLeave, onMend, onTakeBack, phase, showsBefore, sources, tiles: live, top }: {
   /** All the chosen files, in their order. */ readonly names: readonly string[]; /** What the work has said of them so far. */ readonly tiles: readonly AskLiveTile[]; /** New ones that stand in no chosen file's place: they come first. */ readonly fresh: readonly AskFaceNew[]; readonly sources: ReadonlyMap<string, AskLivePicture>;
   /** Only those still to be answered. */ readonly doubts: readonly AskFaceDoubt[]; /** Files the person leaves out. */ readonly left: ReadonlySet<string>; /** Fine, or left out. */ readonly onAnswer: (doubt: AskFaceDoubt, isFine: boolean) => void; readonly onMend: (doubt: AskFaceDoubt) => void; /** What “Fix It” sends, to whom and for how much; null where it cannot be made again alone. */ readonly mendGoes: (doubt: AskFaceDoubt) => string | null; /** A file that was left out comes along again. */ readonly onTakeBack: (name: string) => void;
+  /** Whether Keep would still take it. */ readonly canLeave: (name: string) => boolean; readonly onLeave: (name: string) => void; /** A finished result lies there, and nothing is asked about it. */ readonly isShown: boolean;
   readonly phase: AskFaceNow['phase']; /** Every photo as it was. */ readonly showsBefore: boolean; /** Room for the bar. */ readonly top: number;
 }) {
-  const scroll = useRef<HTMLDivElement>(null), [size, setSize] = useState({ width: 0, height: 0 }), [opened, setOpened] = useState<string | null>(null), [chosen, setChosen] = useState<string | null>(null), offered = useRef(new Set<AskFaceDoubt>()), goesBackTo = useRef<string | null>(null);
+  const scroll = useRef<HTMLDivElement>(null), [size, setSize] = useState({ width: 0, height: 0 }), [opened, setOpened] = useState<string | null>(null), [chosen, setChosen] = useState<string | null>(null), offered = useRef(new Set<AskFaceDoubt>()), goesBackTo = useRef<string | null>(null), /** Made again by a press here: the first thing to see when it is done. */ mended = useRef<string | null>(null), /** The one they say what is wrong with. */ [fixing, setFixing] = useState<string | null>(null);
   const isOver = phase === 'done' || phase === 'plans', isCalm = phase === 'say' || phase === 'ended' || phase === 'asks';
   const all = useMemo(() => { const said = new Map(live.map(one => [one.name, one])); return [...fresh.map((one): AskLiveTile => ({ ...one, is: 'made' })), ...names.map((name): AskLiveTile => said.get(name) ?? { name, is: 'waiting' })]; }, [fresh, live, names]), titles = useMemo(() => sheetNames(all.map(({ name }) => name)), [all]);
   /** The last one read: a program may read all of them before it gives anything back. */
@@ -72,10 +77,13 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
   const tileOf = useCallback((name: string): HTMLElement | undefined => [...scroll.current?.querySelectorAll<HTMLElement>('[data-ask-sheet-tile]') ?? []].find(one => one.dataset.askSheetTile === name), []);
   useEffect(() => { if (hand !== undefined) tileOf(hand)?.scrollIntoView?.({ block: 'nearest' }); }, [hand, tileOf]);
   // While it works all of them are in sight again.
-  useEffect(() => { if (phase === 'works') { offered.current.clear(); setOpened(null); } }, [phase]);
+  useEffect(() => { if (phase === 'works') { offered.current.clear(); setOpened(null); setFixing(null); } }, [phase]);
   // What a person has to look at comes forward once; afterwards they go where they like.
   useEffect(() => {
     if (!isOver) return;
+    const again = mended.current;
+    mended.current = null;
+    if (again !== null && opened === null) { for (const one of doubts) offered.current.add(one); setChosen(again); setOpened(again); return; }
     const next = doubts.find(one => one.name !== undefined && !offered.current.has(one));
     if (!next || opened !== null) return;
     for (const one of doubts) offered.current.add(one);
@@ -83,14 +91,17 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
   }, [doubts, isOver, opened]);
   useEffect(() => { if (opened === null && goesBackTo.current !== null) { tileOf(goesBackTo.current)?.focus(); goesBackTo.current = null; } }, [opened, tileOf]);
 
-  const open = useCallback((name: string) => { setChosen(name); setOpened(name); }, []), back = () => { goesBackTo.current = opened; setChosen(opened); setOpened(null); };
+  const open = useCallback((name: string) => { setChosen(name); setOpened(name); }, []), back = () => { setFixing(null); goesBackTo.current = opened; setChosen(opened); setOpened(null); };
   const takeBack = useCallback((name: string) => { onTakeBack(name); setChosen(name); tileOf(name)?.focus(); }, [onTakeBack, tileOf]);
+  const leave = useCallback((name: string) => { onLeave(name); setChosen(name); tileOf(name)?.focus(); }, [onLeave, tileOf]), fix = useCallback((name: string) => { setChosen(name); setFixing(name); setOpened(name); }, []);
+  const mend = (doubt: AskFaceDoubt): void => { mended.current = doubt.name ?? null; onMend(doubt); };
+  const canDo = (one: AskLiveTile): boolean => one.is === 'made' && !left.has(one.name), leaves = (one: AskLiveTile): boolean => canDo(one) && canLeave(one.name), fixes = (one: AskLiveTile): boolean => isShown && canDo(one) && names.includes(one.name);
   const answer = (doubt: AskFaceDoubt, isFine: boolean): void => {
     const rest = doubts.filter(one => one !== doubt && one.name !== undefined && (isFine || one.name !== doubt.name)), next = rest.find(({ name }) => name === doubt.name) ?? rest[0];
     onAnswer(doubt, isFine);
     if (opened !== null) { if (next) setOpened(next.name!); else back(); }
   };
-  const move = (by: number): void => { const at = all.findIndex(({ name }) => name === opened), next = all[(at + by + all.length) % all.length]; if (next) setOpened(next.name); };
+  const move = (by: number): void => { const at = all.findIndex(({ name }) => name === opened), next = all[(at + by + all.length) % all.length]; if (next) { setFixing(null); setOpened(next.name); } };
   const keys = (event: KeyboardEvent): void => {
     const name = (event.target as HTMLElement).dataset.askSheetTile, order = lots.flatMap(({ of }) => of.map(one => one.name)), at = name === undefined ? -1 : order.indexOf(name), by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -grid.columns, ArrowDown: grid.columns, Home: -at, End: order.length - 1 - at }[event.key];
     if (at < 0 || by === undefined || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -105,7 +116,7 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
       {general.length > 0 ? <div className="shrink-0 px-16 max-[1100px]:px-6" data-ask-sheet-general="true">{general.map(one => <p className="mb-4 flex items-center gap-3 text-[15px] leading-[22px] text-on-canvas-strong" key={one.why}><span className="min-w-0 [overflow-wrap:anywhere]">{one.why}</span><button className={BUTTON_SECONDARY} onClick={() => onAnswer(one, true)} type="button">{COPY.fine}</button></p>)}</div> : null}
       <div className="min-h-0 flex-1">
       {current && isOver ? (
-        <SheetOpened doubt={doubt} doubtAt={doubt && named.length > 1 ? SHEET_COPY.of(named.indexOf(doubt) + 1, named.length) : ''} given={sources.get(current.name)} goes={doubt ? mendGoes(doubt) : null} made={current.picture} name={current.name} onAnswer={answer} onBack={back} onMend={onMend} onMove={move} showsGiven={showsBefore || left.has(current.name)} title={titles.get(current.name)!}>
+        <SheetOpened doubt={doubt} doubtAt={doubt && named.length > 1 ? SHEET_COPY.of(named.indexOf(doubt) + 1, named.length) : ''} given={sources.get(current.name)} goes={doubt ? mendGoes(doubt) : null} made={current.picture} name={current.name} onAnswer={answer} onBack={back} isFixing={fixing === current.name} isLeft={left.has(current.name)} onFix={fixes(current) ? isOn => setFixing(isOn ? current.name : null) : undefined} onLeave={leaves(current) ? () => onLeave(current.name) : undefined} onTakeBack={() => onTakeBack(current.name)} wouldGo={fixing === current.name ? mendGoes({ name: current.name, why: '' }) : null} onMend={mend} onMove={move} showsGiven={showsBefore || left.has(current.name)} title={titles.get(current.name)!}>
           <ul aria-label={SHEET_COPY.others} className="grid max-h-[184px] grid-cols-[repeat(auto-fill,88px)] gap-2 overflow-y-auto p-0.5">{all.filter(one => one !== current).map(one => <SmallTile given={sources.get(one.name)} isLit={stateOf(one) === 'doubt'} key={one.name} made={one.picture} name={one.name} onOpen={open} showsGiven={showsGiven(one.name) || left.has(one.name)} title={titles.get(one.name)!} />)}</ul>
         </SheetOpened>
       ) : current ? (
@@ -116,7 +127,7 @@ export function AskFaceTable({ doubts, fresh, left, mendGoes, names, onAnswer, o
             <section aria-label={lot.name || SHEET_COPY.tiles} key={lot.name}>
               {lot.name === '' ? null : <p className="mb-3 text-[15px] leading-[22px] text-on-canvas">{lot.name}</p>}
               <ul aria-label={lot.name || SHEET_COPY.tiles} className="grid justify-center" style={{ columnGap: SHEET_GAP, rowGap: 2, gridTemplateColumns: `repeat(${String(grid.columns)}, ${size.width === 0 ? 'minmax(0, 1fr)' : `${String(grid.cell)}px`})` }}>
-                {lot.of.map(one => <SheetTile edge={edge} given={sources.get(one.name)} isChosen={one.name === tabStop} key={one.name} made={one.picture} name={one.name} onOpen={open} onTakeBack={takeBack} showsGiven={showsGiven(one.name)} state={stateOf(one)} title={titles.get(one.name)!} />)}
+                {lot.of.map(one => <SheetTile edge={edge} given={sources.get(one.name)} isChosen={one.name === tabStop} key={one.name} made={one.picture} name={one.name} onOpen={open} onFix={fixes(one) ? fix : undefined} onLeave={leaves(one) ? leave : undefined} onTakeBack={takeBack} showsGiven={showsGiven(one.name)} state={stateOf(one)} title={titles.get(one.name)!} />)}
               </ul>
             </section>
           ))}

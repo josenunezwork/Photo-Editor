@@ -74,12 +74,23 @@ it('counts a new photo with the others in Ask, and its Undo All takes back just 
   const said = () => JSON.stringify(readAskProjectConversation(askProjectConversationKey(id, createdAt))), batch = askSetKeepAllSnapshot().batches.at(-1)!;
   expect(said()).toContain('Kept 3 of 3 photos.');
   expect(countMatchingBatchEntries(batch, useLibraryStore.getState().projects[0])).toBe(3);
-  // Somebody worked on one of them since: it stays.
+  // Somebody worked on one of them since: it no longer counts as undoable and stays.
   await useLibraryStore.getState().setDocumentRating(id, (await stored()).find(({ title }) => title === 'sheet.png')!.id, 5);
+  expect(countMatchingBatchEntries(batch, useLibraryStore.getState().projects[0])).toBe(2);
   expect(await undoStoredAskSetKeepBatch(batch)).toMatchObject({ undone: 2, leftAlone: [{ name: 'sheet.png', reason: 'changed' }] });
   const back = await stored();
   expect(back.map(({ title }) => title).sort()).toEqual(['a.jpg', 'b.jpg', 'sheet.png']);
   expect(headOf(back.find(ref => ref.id === 'a')!)).toBe(headOf(documents[0]!));
+});
+
+it('still counts old stored records without addedMark, and refuses when the project is not loaded', async () => {
+  const { documents, id } = await project('a');
+  await keep(id, [made('a new.png', documents[0]!), made('both.png', null)]);
+  const batch = askSetKeepAllSnapshot().batches.at(-1)!;
+  const legacyBatch = { ...batch, entries: batch.entries.map(({ addedMark: _drop, ...rest }) => rest) };
+  expect(countMatchingBatchEntries(legacyBatch, useLibraryStore.getState().projects[0])).toBe(2);
+  useLibraryStore.setState({ projects: [] });
+  await expect(keep(id, [made('another.png', null)])).rejects.toThrow(/could not be saved/iu);
 });
 
 it('takes a Keep of new photos alone back from Ask, too', async () => {
