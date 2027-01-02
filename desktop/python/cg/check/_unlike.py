@@ -1,4 +1,4 @@
-"""What a filled place shows and the ground near it shows nowhere: an edge along its rim, a straight one right through it, an even field, marks across its grain.
+"""What a filled place shows and the ground near it shows nowhere: an edge along its rim, a straight one right through it, an even field, marks across its grain, a soft cloud in a calm part.
 Each is read in the same way on the bare ground, with the same line or shape laid there at random many times over. What the ground has anywhere itself is no fault."""
 import cv2
 import numpy as np
@@ -32,6 +32,11 @@ FLECK, POINTS, SIZES, TOPS, MARKED, STEADY, UNSEEN = 2000, 600, (1, 2, 4), (0.9,
 """Marks are looked for in places of so many pixels and more, at so many of these: the steps on copies so many times smaller, in four directions, where a tenth and where a fiftieth of them has more.
 They show where that is `MARKED` times the most that the shape has anywhere on the ground, if the ground has much the same everywhere, as wood, cloth or ribs: its most no more than `STEADY` times its middle.
 Who has a thing and its rim beside the place cannot say what does not belong there. Nobody sees less than `UNSEEN` of 255."""
+CELLS, CALM, END, AGREE, PART, ALL, MUCH, OFF, FARTHER, FEW_LAID = 56, 2.2, 3, 16, 0.15, 0.9, 0.9, 8, 1.5, 4
+"""A calm ground, as a sky or a wall, goes over from the one end of a row or a column of the place into the other. The place is read in so many cells at most; one is calm with less grain than `CALM` of 255, and an end is the mean of `END` cells beyond the rim.
+Ends farther apart than `AGREE` are no one ground. How far a place is from that says the cell that `MUCH` of those which can be read are nearer than, where at least `PART` of all can.
+A cloud lies in the place where that is more than `OFF`, for hardly anybody sees less, and so many times farther than the same shape is anywhere near by, laid at `FEW_LAID` places or more.
+Where no less than `ALL` of it can be read and no cell is farther off than `OFF`, the place is as clear as its ground."""
 DIRECTIONS = np.array([[1, 0, 0], [0.5, 1, 0.5], [0, 0, 1], [0.5, -1, 0.5]], np.float32)
 """The steps across and down, each squared, and their product in the middle: what of them goes across, down, and the two ways aslant."""
 
@@ -339,3 +344,91 @@ def marks(img, rim):
                 shows = cv2.resize((steps @ way > most[best] ** 2).view(np.uint8), rim.shape[::-1], interpolation=cv2.INTER_NEAREST)
                 most_of_all, found = over[best], box_of(shows & rim)
     return found
+
+
+def _off(color, calm, ends, y, x, ok):
+    """How far a shape lies from what goes over from the one end of each of its rows into the other, at any number of places where it is laid: see `MUCH`, infinite where too little of it is calm; and how far each of its cells is."""
+    first = np.flatnonzero(np.r_[True, (np.diff(y[0]) != 0) | (np.diff(x[0]) != 1)])
+    many = np.diff(np.r_[first, y.shape[1]])
+    # A row counts if all of it is calm, and some of the ground beyond both of its ends.
+    is_read, sides, aside = np.logical_and.reduceat(ok & calm[y, x], first, axis=1), [], END // 2 + 1
+    seen = cv2.blur(ends.astype(np.float32), (END, 1), borderType=cv2.BORDER_CONSTANT)
+    soft = cv2.blur(color * ends[..., None], (END, 1), borderType=cv2.BORDER_CONSTANT) / np.maximum(seen, 1e-6)[..., None]
+    for at, by in (first, -aside), (first + many - 1, aside):
+        v, u = y[:, at], x[:, at] + by
+        fits = (u >= 0) & (u < color.shape[1])
+        u = u.clip(0, color.shape[1] - 1)
+        is_read &= fits & (seen[v, u] > 1e-3)
+        sides.append(soft[v, u])
+    is_read &= np.abs(sides[0] - sides[1]).max(axis=-1) < AGREE
+    one, other = (np.repeat(side, many, axis=1) for side in sides)
+    along = ((np.arange(y.shape[1]) - np.repeat(first, many) + 1) / np.repeat(many + 1, many))[:, None]
+    off = np.where(np.repeat(is_read, many, axis=1), np.abs(color[y, x] - one * (1 - along) - other * along).max(axis=-1), np.nan)
+    says = np.isfinite(off).mean(axis=1) >= PART
+    much = np.full(len(off), np.inf)
+    if says.any():
+        much[says] = np.nanquantile(off[says], MUCH, axis=1)
+    return much, off
+
+
+class _Calm:
+    """One part of a filled place, in cells, on the calm ground around it: that goes over from the one end of each row, or of each column, into the other."""
+
+    def __init__(self, img, rim, part):
+        long = max(cv2.boundingRect(part)[2:])
+        self.by = by = max(2, int(np.ceil(long / CELLS)))
+        size = tuple(side // by for side in rim.shape[::-1])
+        self.y = self.x = np.zeros(0, int)
+        if min(size) < END:
+            return
+
+        def small(plane):
+            return cv2.resize(plane[:size[1] * by, :size[0] * by].astype(np.float32), size, interpolation=cv2.INTER_AREA)
+        light = img[..., :3].mean(axis=-1, dtype=np.float32)
+        self.color, self.filled, self.far = small(img[..., :3]), small(rim) > 0, max(NEAR, 1.5 * long) / by
+        self.calm = cv2.blur(small((light - cv2.GaussianBlur(light, (0, 0), max(1.5, by / 2))) ** 2), (3, 3)) < CALM ** 2
+        self.y, self.x = np.nonzero(small(part) > 0)
+        self.down = np.lexsort((self.y, self.x))
+
+    def own(self):
+        """How far the place lies from that by rows, and by columns: see `_off`."""
+        return [(much[0], off[0]) for much, off in self._both(self.y[None], self.x[None], np.ones((1, len(self.y)), bool), self.calm & ~self.filled)]
+
+    def elsewhere(self):
+        """How far the same shape lies from it at any place near by, by the nearer of both."""
+        is_bare = cv2.dilate(self.filled.astype(np.uint8), np.ones((3, 3), np.uint8)) == 0
+        found = [np.minimum(*(much for much, _ in self._both(y[:ENOUGH], x[:ENOUGH], ok[:ENOUGH], self.calm & is_bare))) for y, x, ok in _laid(self.y, self.x, is_bare, self.far, np.random.default_rng(7))]
+        found = np.concatenate([np.zeros(0), *found])
+        return found[np.isfinite(found)]
+
+    def _both(self, y, x, ok, ends):
+        rows, back = _off(self.color, self.calm, ends, y, x, ok), np.argsort(self.down)
+        much, off = _off(self.color.transpose(1, 0, 2), self.calm.T, ends.T, x[:, self.down], y[:, self.down], ok[:, self.down])
+        return rows, (much, off[:, back])
+
+
+def _parts_of(rim):
+    _, parts, facts, _ = cv2.connectedComponentsWithStats(rim, connectivity=8)
+    return [(parts == part).astype(np.uint8) for part in np.argsort(-facts[1:, cv2.CC_STAT_AREA], kind='stable')[:LOOKS] + 1]
+
+
+def cloud(img, rim):
+    """A soft cloud or glow in the calm part of a filled place, where the ground near by goes on without one: how far it is from that, of 255, and its box. 0 and None where there is none, or nothing to hold it against."""
+    for part in _parts_of(rim):
+        place = _Calm(img, rim, part)
+        if len(place.y) < CELLS:
+            continue
+        own, off = min(place.own(), key=lambda one: one[0])
+        if not OFF < own < np.inf:
+            continue
+        found = place.elsewhere()
+        if len(found) >= FEW_LAID and own > FARTHER * found.max():
+            shows = np.nan_to_num(off) > own / 2
+            x, y, by = place.x[shows], place.y[shows], place.by
+            return float(own), (int(x.min()) * by, int(y.min()) * by, int(x.max() + 1) * by, int(y.max() + 1) * by)
+    return 0, None
+
+
+def is_clear(img, rim):
+    """Whether a filled place is as smooth as the calm ground on both sides of it, and goes over from the one into the other in all of its rows, or in all of its columns. That is a clear sky or a plain wall and no smear, however much pattern the ground has elsewhere."""
+    return all(len(place.y) and any(np.isfinite(off).mean() >= ALL and np.nanmax(off) <= OFF for _, off in place.own()) for place in (_Calm(img, rim, part) for part in _parts_of(rim)))

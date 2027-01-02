@@ -100,18 +100,22 @@ export function useDeferredAskSet(options: {
    * Hears what is said in the box first: an answer to the question which photos are meant, or a wish that names some of
    * them, which starts nothing until the person has answered. False for every other wish.
    */
-  const hearWhich = (text: string, record: () => AskSetReplyHandler): boolean => {
+  const hearWhich = (text: string, record: () => AskSetReplyHandler, onRefuseSet?: (text: string, intent: AskSetCompiledIntent, runSimpler?: () => void) => boolean): boolean => {
     const answer = which && readWhichAnswer(text, which.named);
     if (answer) { answerWhich(answer, record()); return true; }
     setWhich(null);
     if (controllerRef.current?.takesWords(text)) return false;
     const question = whichPhotosAreMeant(text, controllerRef.current?.rememberedScope() ?? null);
     if (!question) return false;
-    const onReply = record();
-    if (question.named.ids.length === question.named.total) { startSetDraft(question.intent, onReply); return true; }
-    setWhich({ ...question, onReply });
-    const { drafts } = controllerRef.current?.draftCounts() ?? { drafts: 0 };
-    onReply([WHICH_PHOTOS_COPY.question(question.named), ...(drafts > 0 ? [WHICH_PHOTOS_COPY.discards(drafts)] : [])].join(' '), false);
+    const runWhich = () => {
+      const onReply = record();
+      if (question.named.ids.length === question.named.total) { startSetDraft(question.intent, onReply); return; }
+      setWhich({ ...question, onReply });
+      const { drafts } = controllerRef.current?.draftCounts() ?? { drafts: 0 };
+      onReply([WHICH_PHOTOS_COPY.question(question.named), ...(drafts > 0 ? [WHICH_PHOTOS_COPY.discards(drafts)] : [])].join(' '), false);
+    };
+    if (onRefuseSet?.(text, question.intent, runWhich)) return true;
+    runWhich();
     return true;
   };
   /**

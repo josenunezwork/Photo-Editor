@@ -69,9 +69,11 @@ export const inHex = (value: unknown): unknown => (Array.isArray(value) && value
 export const colorName = ([r, g, b]: readonly number[]): string => nearestBackgroundColourLabel(r!, g!, b!, false).toLowerCase();
 
 /** A picture of one color, or a clear one to paint on. */
+/** The pixels of clear pictures that were made to be painted on. An empty layer of a file is none: a change of color leaves it empty. */
+const toPaint = new WeakSet<Uint8ClampedArray>();
 export function fill(width: number, height: number, color: string): Picture {
   const picture = blankPicture(width, height);
-  if (color === 'transparent') return picture;
+  if (color === 'transparent') { toPaint.add(picture.data); return picture; }
   const [r, g, b] = readColor(color);
   new Uint32Array(picture.data.buffer).fill((255 << 24 | b << 16 | g << 8 | r) >>> 0);
   return picture;
@@ -163,16 +165,17 @@ export function resize(picture: Picture, to: { readonly width?: number; readonly
   return { ...cut(out, { left, top, right: left + to.width!, bottom: top + to.height! }), left: picture.left, top: picture.top };
 }
 
-/** Every pixel that is not clear, through `paint(r, g, b, a, x, y)`, which gives [r, g, b] or [r, g, b, a]. x and y are places on the canvas. */
+/** Every pixel that is not clear, and every one of a clear picture that `fill` made, through `paint(r, g, b, a, x, y)`, which gives [r, g, b] or [r, g, b, a]. x and y are places on the canvas. */
 export function change(picture: Picture, paint: (r: number, g: number, b: number, a: number, x: number, y: number) => readonly number[]): Picture {
   const { data, height, left, top, width } = checkedPicture(picture);
   if (!data.length) return picture;
   const out = blankPicture(width, height, left, top);
+  const isToPaint = toPaint.has(data) && inkBox(picture) === null;
   let had = false, has = false;
   for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) {
     const a = data[at + 3]!;
-    if (a === 0) continue;
-    had = true;
+    if (a === 0 && !isToPaint) continue;
+    had ||= a > 0;
     const now = paint(data[at]!, data[at + 1]!, data[at + 2]!, a, left + x, top + y);
     if (!Array.isArray(now) || now.length < 3 || now.length > 4 || !now.every(Number.isFinite)) throw new Error('The function given to change must return [r, g, b] or [r, g, b, a], numbers from 0 to 255.');
     out.data[at] = now[0]!; out.data[at + 1] = now[1]!; out.data[at + 2] = now[2]!; out.data[at + 3] = now[3] ?? a;

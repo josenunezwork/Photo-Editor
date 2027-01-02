@@ -1,7 +1,9 @@
 import { storedRows } from '@/lib/platform/storedList';
 import { isRecord } from '@/lib/guards';
+import { addedPhotoMark } from '@/lib/library/projectChangeUndo';
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { notifyKeptPhotoSettled, subscribeKeptPhotoSettled, type KeptPhotoSettled, type KeptPhotoSettledListener } from '@/state/projectLongStep';
 
 /** LocalStorage key holding recent Keep All batches so Undo All works after closing and reopening a project. */
 export const ASK_SET_KEEP_BATCHES_KEY = 'gimpshop:ask-set-keep-batches:v1';
@@ -109,7 +111,10 @@ export interface StoredAskSetKeepEntry {
   readonly refId: string;
   readonly title: string;
   readonly keptTileDocumentId: string;
-  readonly kind: 'version' | 'handle' | 'folder';
+  /** `added`: a new photo that the Keep put into the project; Undo takes it out again. */
+  readonly kind: 'version' | 'handle' | 'folder' | 'added';
+  /** Of a new photo: how it arrived (`addedPhotoMark`). One that is another by now stays. */
+  readonly addedMark?: string;
   readonly archivedVersionId?: string;
   readonly beforeImportedSnapshot?: LibraryDocumentRef['importedSnapshot'];
   readonly folder?: { readonly grantId: string; readonly path: string };
@@ -184,7 +189,8 @@ function isFidelity(value: unknown): value is SnapshotFidelity {
 function sanitizeEntry(raw: unknown): StoredAskSetKeepEntry | null {
   if (!isRecord(raw)) return null;
   if (typeof raw.refId !== 'string' || typeof raw.title !== 'string' || typeof raw.keptTileDocumentId !== 'string') return null;
-  if (raw.kind !== 'version' && raw.kind !== 'handle' && raw.kind !== 'folder') return null;
+  if (raw.kind !== 'version' && raw.kind !== 'handle' && raw.kind !== 'folder' && raw.kind !== 'added') return null;
+  if (raw.kind === 'added' && typeof raw.addedMark !== 'string') return null;
   if (raw.kind === 'version' && typeof raw.archivedVersionId !== 'string') return null;
   let folder: { readonly grantId: string; readonly path: string } | undefined;
   if (raw.kind === 'folder') {
@@ -213,6 +219,7 @@ function sanitizeEntry(raw: unknown): StoredAskSetKeepEntry | null {
     title: raw.title.slice(0, 260),
     keptTileDocumentId: raw.keptTileDocumentId.slice(0, 160),
     kind: raw.kind,
+    ...(typeof raw.addedMark === 'string' ? { addedMark: raw.addedMark } : {}),
     ...(typeof raw.archivedVersionId === 'string' ? { archivedVersionId: raw.archivedVersionId.slice(0, 160) } : {}),
     ...(beforeImportedSnapshot ? { beforeImportedSnapshot } : {}),
     ...(folder ? { folder } : {}),
@@ -258,22 +265,21 @@ export function readAskSetKeepBatch(actionId: string): StoredAskSetKeepBatch | n
   return storedBatches.read().find(item => item.actionId === actionId) ?? null;
 }
 
-const settledListeners = new Set<(projectId: string, refId: string, keptTileDocumentId?: string) => void>();
-
 /** Hears of each kept photo that was taken back, or can no longer be, also when its batch was too old to be stored. */
-export function subscribeAskSetKeepSettled(listener: (projectId: string, refId: string, keptTileDocumentId?: string) => void): () => void {
-  settledListeners.add(listener);
-  return () => { settledListeners.delete(listener); };
+export function subscribeAskSetKeepSettled(listener: KeptPhotoSettledListener): () => void {
+  return subscribeKeptPhotoSettled(listener);
 }
 
-export function removeAskSetKeepBatchEntry(projectId: string, refId: string, keptTileDocumentId?: string): void {
-  for (const listener of [...settledListeners]) listener(projectId, refId, keptTileDocumentId);
+export function removeAskSetKeepBatchEntry(projectId: string, refId: string, keptTileDocumentId?: string, outcome: KeptPhotoSettled = 'undone'): void {
   const gone = (batch: StoredAskSetKeepBatch, entry: StoredAskSetKeepEntry) => batch.projectId === projectId && entry.refId === refId
     && (keptTileDocumentId === undefined || entry.keptTileDocumentId === keptTileDocumentId);
-  if (!storedBatches.read().some(batch => batch.entries.some(entry => gone(batch, entry)))) return;
-  storedBatches.change(stored => stored.map(batch => batch.entries.some(entry => gone(batch, entry))
-    ? { ...batch, entries: batch.entries.filter(entry => !gone(batch, entry)) } : batch));
-  emit();
+  const had = storedBatches.read().some(batch => batch.entries.some(entry => gone(batch, entry)));
+  if (had) {
+    storedBatches.change(stored => stored.map(batch => batch.entries.some(entry => gone(batch, entry))
+      ? { ...batch, entries: batch.entries.filter(entry => !gone(batch, entry)) } : batch));
+  }
+  notifyKeptPhotoSettled(projectId, refId, keptTileDocumentId, outcome);
+  if (had) emit();
 }
 
 export function removeAskSetKeepBatch(actionId: string): void {
@@ -305,13 +311,19 @@ export function askSetKeepAllSnapshot(): AskSetKeepAllSnapshot {
   return snapshot;
 }
 
+/** Whether a photo in the project still stands exactly as this Keep entry left it. */
+export function entryMatchesProjectPhoto(entry: StoredAskSetKeepEntry, ref: LibraryDocumentRef | undefined): boolean {
+  if (!ref || ref.source.kind !== 'snapshot' || ref.source.tileDocumentId !== entry.keptTileDocumentId) return false;
+  return entry.kind !== 'added' || entry.addedMark === undefined || addedPhotoMark(ref) === entry.addedMark;
+}
+
 /** How many photos in a stored Keep All batch still hold the version Keep All installed. */
 export function countMatchingBatchEntries(batch: StoredAskSetKeepBatch, project: LibraryProject | undefined): number {
   if (!project || project.createdAt !== batch.projectCreatedAt || project.deletedAt !== undefined) return 0;
   let count = 0;
   for (const entry of batch.entries) {
     const ref = project.documents.find(item => item.id === entry.refId);
-    if (ref?.source.kind === 'snapshot' && ref.source.tileDocumentId === entry.keptTileDocumentId) count += 1;
+    if (entryMatchesProjectPhoto(entry, ref)) count += 1;
   }
   return count;
 }

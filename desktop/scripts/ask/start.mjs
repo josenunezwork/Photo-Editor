@@ -17,6 +17,7 @@ if (process.platform === 'darwin' && process.env[SPARE] === undefined && process
 // esbuild and vite-node start a helper of their own before askCli.ts is read, and that inherits the environment: so everything secret is out before.
 const KEY_PLACE = 'ANTHROPIC_API_KEY';
 Reflect.set(globalThis, Symbol.for('gimpshop.ask.key'), process.env[KEY_PLACE] ?? '');
+Reflect.set(globalThis, Symbol.for('gimpshop.ask.googleKey'), process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim() || '');
 for (const name of Object.keys(process.env)) if (/KEY|TOKEN|SECRET/u.test(name)) Reflect.deleteProperty(process.env, name);
 // Until askCli.ts can hear a Stop, nothing has begun that would have to be ended. Without this the Mac would end it without a word.
 for (const how of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(how, () => { console.error('Stopped.'); if (process.argv.includes('--json')) console.log('{"is":"sum","failed":"Stopped."}'); process.exit(1); });

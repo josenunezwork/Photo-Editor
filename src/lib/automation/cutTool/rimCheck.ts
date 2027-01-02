@@ -20,9 +20,10 @@ export const RIM_DOUBT: RimCheck = { bitten: 0.0105, beyond: 0.0105, open: 0.03,
 /** One stretch of the outline that does not lie on the photo's edge: its pixels, and its share of the outline. */
 export interface RimStretch { readonly kind: 'bitten' | 'beyond' | 'open'; readonly cells: readonly number[]; readonly share: number }
 
-export function checkRim(photo: Pixels, cover: Uint8Array): RimCheck {
+/** `isHair`: a stretch that has no single line, and so counts for none. */
+export function checkRim(photo: Pixels, cover: Uint8Array, isHair: (cells: readonly number[]) => boolean = () => false): RimCheck {
   const most = { bitten: 0, beyond: 0, open: 0, short: 0 };
-  for (const { kind, share } of rimStretches(photo, cover)) { most[kind] = Math.max(most[kind], share); if (kind !== 'open' && share <= RIM_DOUBT[kind]) most.short += share; }
+  for (const { cells, kind, share } of rimStretches(photo, cover)) { if (isHair(cells)) continue; most[kind] = Math.max(most[kind], share); if (kind !== 'open' && share <= RIM_DOUBT[kind]) most.short += share; }
   return most;
 }
 

@@ -9,6 +9,7 @@ import { createRasterLayer, type Layer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
 import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
+import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
 import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
@@ -188,7 +189,6 @@ async function decodeScaledJpegThumbnail(file: File): Promise<{ width: number; h
   const height = Math.max(1, Math.floor(natural.height * scale));
 
   let decoder: ScaledFrameDecoder | null = null;
-  let bitmap: ImageBitmap | null = null;
   const frameCanvas = document.createElement('canvas');
   try {
     decoder = new Decoder({
@@ -211,13 +211,12 @@ async function decodeScaledJpegThumbnail(file: File): Promise<{ width: number; h
     } finally {
       image.close();
     }
-    bitmap = await createImageBitmap(frameCanvas, { premultiplyAlpha: 'none', resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
-    const pixels = canvasToPixelBuffer(bitmap, width, height);
+    // Not by the browser: from a canvas it picks single pixels, whatever quality is asked for.
+    const frame = canvasToPixelBuffer(frameCanvas, frameCanvas.width, frameCanvas.height), pixels = frame && downsamplePixelBuffer(frame, LIBRARY_THUMBNAIL_MAX_EDGE);
     return pixels ? { width: natural.width, height: natural.height, pixels } : null;
   } catch {
     return null;
   } finally {
-    bitmap?.close();
     decoder?.close();
     frameCanvas.width = 0;
   }

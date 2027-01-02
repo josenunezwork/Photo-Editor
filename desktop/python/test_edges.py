@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 import cg
-from cg import edges, shadows
+from cg import edges, fine_edge, shadows
 
 RED, GREEN = (200, 40, 30), (40, 160, 60)
 
@@ -89,7 +89,9 @@ class Edges(unittest.TestCase):
 
     def test_a_hard_edge_has_no_soft_version_and_fur_has_one(self):
         mask = disc()
-        hard, said = quietly(lambda: cg.cutout(mixed(mask), mask=mask))
+        # There is no desk here that could be asked for a finer edge.
+        with fine_edge.without():
+            hard, said = quietly(lambda: cg.cutout(mixed(mask), mask=mask))
         self.assertEqual((hard.is_soft, hard.soft, said), (False, None, ''))
         hairs = furry()
         given = cv2.GaussianBlur(hairs, (0, 0), 1.5)

@@ -1,0 +1,1 @@
+src/lib/shell/macAppLink.ts | host:github.com | person-follows | Link to the Mac app build and run section in the public repository; opens only when the person follows Get the Mac App.

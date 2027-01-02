@@ -160,8 +160,8 @@ function onGrid(job: SetRunJob): () => void {
   const leave = [
     useView.subscribe((now, before) => { if (now.end && now.end !== before.end) void draw(); else if (now.show !== before.show || now.done !== before.done) publish(); }),
     subscribeAskSetKeepAll(publish),
-    // Taken back, here or by the project's Undo: it is a draft again.
-    subscribeAskSetKeepSettled((project, refId, tile) => { if (project !== projectId) return; for (const [name, at] of kept) if (refOf.get(name)?.id === refId && (tile === undefined || tile === at)) kept.delete(name); publish(); }),
+    // Taken back, here or by the project's Undo: it is a draft again. One that changed since stays kept.
+    subscribeAskSetKeepSettled((project, refId, tile, outcome) => { if (project !== projectId || outcome !== 'undone') return; for (const [name, at] of kept) if (refOf.get(name)?.id === refId && (tile === undefined || tile === at)) kept.delete(name); publish(); }),
     // Another set took the grid.
     subscribeAskSetGrid(() => { const { publication } = askSetGridSnapshot(); if (!isClosed && published && publication && publication !== published && publication.projectId === projectId && useView.getState().show !== 'card') queueMicrotask(() => { if (askSetGridSnapshot().publication === publication && publication !== published) closeSetRun(job); }); }),
   ];

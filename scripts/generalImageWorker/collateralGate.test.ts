@@ -234,7 +234,7 @@ describe('collateral gate v2 facts and crops', () => {
   });
 });
 
-describe('collateral gate on saved runs (downsampled to 128 px)', () => {
+describe('collateral gate on photos of several things (128 px)', () => {
   const DIR = path.join(__dirname, '__fixtures__', 'collateral-gate');
   const png = async (file: string) => new Uint8Array((await decodePngPixels(fs.readFileSync(file))).data);
   async function fixture(name: string) {
@@ -242,17 +242,22 @@ describe('collateral gate on saved runs (downsampled to 128 px)', () => {
     const products = [1, 2, 3, 4].map(k => { const m = new Uint8Array(n); for (let i = 0; i < n; i++) m[i] = labels[i * 4] === 40 * k ? 1 : 0; return m; });
     return { source: await png(path.join(DIR, name, 'source.png')), regions: buildCollateralRegions({ width: 128, height: 128, products }), side: (s: string) => png(path.join(DIR, name, `${s}.png`)) };
   }
-  it('s05: the w28 loser (re-graded mailbox) is strong; the w34 winner is clean', async () => {
-    const f = await fixture('s05');
-    const loser = evaluateCollateralGate(f.source, await f.side('w28-loser'), f.regions), winner = evaluateCollateralGate(f.source, await f.side('w34-winner'), f.regions);
+  it('vases: the result that turned them warm is strong; the one with a hair of noise is clean', async () => {
+    const f = await fixture('vases');
+    const loser = evaluateCollateralGate(f.source, await f.side('loser'), f.regions), winner = evaluateCollateralGate(f.source, await f.side('winner'), f.regions);
     expect(loser.flagged).toBe(true); expect(loser.metrics.d_meanshift_max).toBeGreaterThan(5);
     expect(loser.metrics.p_prot_dC).toBeGreaterThan(COLLATERAL_GATE_EVIDENCE_THRESHOLDS.p_prot_dC);
     expect(winner.flagged).toBe(false); expect(winner.evidence).toBe(false);
     expect(winner.metrics.d_meanshift_max).toBeLessThan(0.5); expect(winner.metrics.p_prot_dC).toBeLessThan(1);
   });
-  it('keeps every pre-smear metric value bit-identical on the saved runs (golden from main before s_smear)', async () => {
-    const golden: Record<string, Record<string, number>> = {'s05/w28-loser': {'d_meanshift_max': 9.518746473176218, 'a_task_comparea': 0.22589111328125, 'b_tile_max': 21.03426411233578, 'b_face_mean_max': 0, 'c_halo_dL_max': 0, 'p_prot_dC': 6.471347733856175, 'p_metal_absdL': 8.928570071619855, 'w_pale_area': 0, 'f_far_p75': 0, 'h_resid': 0}, 's05/w34-winner': {'d_meanshift_max': 0.029452059137805374, 'a_task_comparea': 0, 'b_tile_max': 0.30859607311057863, 'b_face_mean_max': 0, 'c_halo_dL_max': 0, 'p_prot_dC': 0.007728251809344735, 'p_metal_absdL': 0.033875858368464414, 'w_pale_area': 0, 'f_far_p75': 0, 'h_resid': 0}, 's02/w23-loser': {'d_meanshift_max': 4.817513211304834, 'a_task_comparea': 0.078369140625, 'b_tile_max': 14.873257637023926, 'b_face_mean_max': 0, 'c_halo_dL_max': 0, 'p_prot_dC': 0, 'p_metal_absdL': 0, 'w_pale_area': 0, 'f_far_p75': 0, 'h_resid': 15.639858459754272}, 's02/w14-winner': {'d_meanshift_max': 2.664140986890208e-05, 'a_task_comparea': 0, 'b_tile_max': 0.00043662074969553306, 'b_face_mean_max': 0, 'c_halo_dL_max': 0.02474705021986523, 'p_prot_dC': 0, 'p_metal_absdL': 0, 'w_pale_area': 0, 'f_far_p75': 0.11894522607326508, 'h_resid': 16.69480644857399}};
-    for (const [name, sides] of [['s05', ['w28-loser', 'w34-winner']], ['s02', ['w23-loser', 'w14-winner']]] as const) {
+  it('keeps every pre-smear metric value bit-identical on these pictures (golden values)', async () => {
+    const golden: Record<string, Record<string, number>> = {
+      'vases/loser': { d_meanshift_max: 10.26603809089204, a_task_comparea: 0.296630859375, b_tile_max: 11.791247526782703, b_face_mean_max: 0, c_halo_dL_max: 0, p_prot_dC: 11.777622818276232, p_metal_absdL: 7.471297032548567, w_pale_area: 0, f_far_p75: 0, h_resid: 12.678800366934873 },
+      'vases/winner': { d_meanshift_max: 0.012022759603740813, a_task_comparea: 0, b_tile_max: 0.0547105148434639, b_face_mean_max: 0, c_halo_dL_max: 0.009072722159011448, p_prot_dC: -0.0004158163834162485, p_metal_absdL: 0.013767776960208093, w_pale_area: 0, f_far_p75: 0.046639193780720234, h_resid: 13.093710908672218 },
+      'three-things/loser': { d_meanshift_max: 4.579287999983516, a_task_comparea: 0.00628662109375, b_tile_max: 5.248536789758311, b_face_mean_max: 0, c_halo_dL_max: 0.305613053583464, p_prot_dC: -1.0136986987178775, p_metal_absdL: 1.4012797092279, w_pale_area: 0, f_far_p75: 0, h_resid: 0 },
+      'three-things/winner': { d_meanshift_max: 0.029737751476155472, a_task_comparea: 0, b_tile_max: 0.07425126908561216, b_face_mean_max: 0, c_halo_dL_max: 0.008031495729667881, p_prot_dC: 0.005024904637615076, p_metal_absdL: 0.02564181295349198, w_pale_area: 0, f_far_p75: 0.05141137819737196, h_resid: 0 },
+    };
+    for (const [name, sides] of [['vases', ['loser', 'winner']], ['three-things', ['loser', 'winner']]] as const) {
       const f = await fixture(name);
       for (const side of sides) {
         const { metrics } = evaluateCollateralGate(f.source, await f.side(side), f.regions), expected = golden[`${name}/${side}`]!;
@@ -261,9 +266,9 @@ describe('collateral gate on saved runs (downsampled to 128 px)', () => {
       }
     }
   });
-  it('s02 (held out from the s05-dominated product thresholds): the w23 loser is strong; the w14 winner is clean', async () => {
-    const f = await fixture('s02');
-    const loser = evaluateCollateralGate(f.source, await f.side('w23-loser'), f.regions), winner = evaluateCollateralGate(f.source, await f.side('w14-winner'), f.regions);
+  it('three things of unlike color: the result that made them pale is strong; the one that left them alone is clean', async () => {
+    const f = await fixture('three-things');
+    const loser = evaluateCollateralGate(f.source, await f.side('loser'), f.regions), winner = evaluateCollateralGate(f.source, await f.side('winner'), f.regions);
     expect(loser.flagged).toBe(true); expect(loser.findings.filter(f => f.metric === 'd_meanshift_max').every(f => f.severity === 'strong')).toBe(true);
     expect(winner.flagged).toBe(false); expect(winner.findings).toEqual([]);
   });
