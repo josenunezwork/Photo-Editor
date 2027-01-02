@@ -636,6 +636,56 @@ class CompletePartsTest(unittest.TestCase):
         self.assertLessEqual(len(args['sheetWords']), 8000)
         self.assertLessEqual(len(args['groundWords']), 8000)
 
+    def test_real_cg_parts_soft_front_edge_seals_seam_without_crack_and_cleans_soft_rim(self):
+        # Realistic cg.parts output: feathered front red scarf over dark bag where orig_soft and _occluded are disjoint.
+        sh, sw = 200, 240
+        rng = np.random.default_rng(7)
+        bg = np.clip(210 + rng.normal(0, 4, (sh, sw, 3)), 0, 255).astype(np.uint8)
+        bag_rgb = np.clip(40 + rng.normal(0, 6, (sh, sw, 3)), 0, 255).astype(np.uint8)
+        scarf_rgb = np.clip(np.array([210, 30, 30])[None, None, :] + rng.normal(0, 4, (sh, sw, 3)), 0, 255).astype(np.uint8)
+
+        bag_mask = np.zeros((sh, sw), np.float32)
+        bag_mask[40:160, 108:190] = 1.0
+        bag_mask[135:160, 40:190] = 1.0
+        bag_mask = cv2.GaussianBlur(bag_mask, (5, 5), 1.0)
+        scarf_mask = np.zeros((sh, sw), np.float32)
+        scarf_mask[20:136, 20:107] = 1.0
+        scarf_mask = cv2.GaussianBlur(scarf_mask, (7, 7), 1.5)
+
+        comp = bg.astype(np.float32)
+        comp = bag_rgb * bag_mask[..., None] + comp * (1.0 - bag_mask[..., None])
+        comp = scarf_rgb * scarf_mask[..., None] + comp * (1.0 - scarf_mask[..., None])
+        photo = np.dstack([np.clip(np.rint(comp), 0, 255).astype(np.uint8), np.full((sh, sw), 255, np.uint8)])
+
+        def handler(_args, given):
+            sheet = given[0][..., :3].copy()
+            is_mark = np.abs(sheet.astype(np.int16) - cp.MARK_RGB_MINT.astype(np.int16)).max(axis=-1) < 28
+            sheet[is_mark] = [40, 40, 40]
+            reply = np.dstack([sheet, np.full(sheet.shape[:2], 255, np.uint8)])
+            return {'ok': True, 'value': {'available': True, 'agreed': True, 'pictures': [{'width': reply.shape[1], 'height': reply.shape[0]}]}}, [np.ascontiguousarray(reply).tobytes()]
+
+        desk = FakeCompleteDesk({'red scarf': [scarf_mask], 'dark bag': [bag_mask]}, complete_handler=handler)
+        with mock.patch.object(link, 'desk', desk):
+            before, _ = _quiet(lambda: cg.parts(photo, ['red scarf', 'dark bag', 'the rest'], fill='none'))
+            done, _ = _quiet(lambda: cg.complete_parts(before))
+
+        bag_before, bag_after = before[1], done[1]
+        self.assertTrue(bag_after.ai_filled, bag_after.why)
+        orig_solid = bag_before.img[..., 3] == 255
+        orig_soft = (bag_before.img[..., 3] > 0) & (bag_before.img[..., 3] < 255)
+        # Confirm real cg.parts precondition: soft border pixels are disjoint from _occluded (t_live == 0).
+        self.assertEqual(int((orig_soft & bag_before._occluded).sum()), 0)
+        # 1. Solid real pixels stay bit-exact.
+        self.assertTrue(np.array_equal(bag_after.img[orig_solid], bag_before.img[orig_solid]))
+        # 2. Occluded-seam interior strip has zero transparent crack pixels.
+        seam_strip = bag_after.img[60:130, 90:130, 3]
+        self.assertEqual(int((seam_strip < 255).sum()), 0)
+        # 3. Occluded-seam soft border pixels WERE actually cleaned by _clean_soft_border_rim (not dead code).
+        soft_changed = int((bag_after.img[orig_soft] != bag_before.img[orig_soft]).any(axis=-1).sum())
+        self.assertGreater(soft_changed, 50)
+        # 4. Clean non-occluded outer AA edge on the far right side (x=185..195) stays bit-exact.
+        self.assertTrue(np.array_equal(bag_after.img[50:150, 185:195], bag_before.img[50:150, 185:195]))
+
 
 if __name__ == '__main__':
     unittest.main()

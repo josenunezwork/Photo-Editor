@@ -676,6 +676,51 @@ def _detect_neighbour_corner(orig_vis, orig_any, occ_crop, bg_l2, fg_thresh):
     return total
 
 
+def _occluded_seam_gap(orig_vis, fg_occ, occ_or_mark, fg_raw):
+    """Find the narrow seam corridor strictly between orig_vis and fg_occ where a front layer's soft edge sat.
+    Pixels outside a straight edge or T-junction have aligned vectors to orig_vis and fg_occ (cos > 0) and are excluded,
+    and connectivity through ~orig_vis prevents jumping across a thin solid strap."""
+    seam_gap = np.zeros_like(orig_vis)
+    if not orig_vis.any() or not fg_occ.any():
+        return seam_gap
+    d_vis, lbl_vis = cv2.distanceTransformWithLabels((~orig_vis).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    d_fg, lbl_fg = cv2.distanceTransformWithLabels((~fg_occ).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    vy, vx = np.nonzero(orig_vis)
+    fy, fx = np.nonzero(fg_occ)
+    cand = (~orig_vis) & (~occ_or_mark) & fg_raw & ((d_vis + d_fg) <= 22.0) & (d_vis <= 18.0) & (d_fg <= 18.0)
+    cy, cx = np.nonzero(cand)
+    if not cy.size:
+        return seam_gap
+    iv = lbl_vis[cy, cx] - 1
+    ifg = lbl_fg[cy, cx] - 1
+    dv_y = (vy[iv] - cy).astype(np.float32)
+    dv_x = (vx[iv] - cx).astype(np.float32)
+    df_y = (fy[ifg] - cy).astype(np.float32)
+    df_x = (fx[ifg] - cx).astype(np.float32)
+    nv = np.hypot(dv_y, dv_x)
+    nf = np.hypot(df_y, df_x)
+    cos_ang = (dv_y * df_y + dv_x * df_x) / np.maximum(1e-6, nv * nf)
+    # Strictly obtuse (> 98 deg, cos <= -0.15) excludes 90-deg outer L-corners (cos >= 0) and straight outer edges (cos > 0).
+    is_between = cos_ang <= -0.15
+    if not is_between.any():
+        return seam_gap
+    gap_raw = np.zeros_like(orig_vis)
+    gap_raw[cy[is_between], cx[is_between]] = True
+    _, cc = cv2.connectedComponents((gap_raw | fg_occ).astype(np.uint8), connectivity=8)
+    fg_labels = [int(v) for v in np.unique(cc[fg_occ]) if v > 0]
+    seam_gap = np.isin(cc, fg_labels) & gap_raw if fg_labels else np.zeros_like(gap_raw)
+    if seam_gap.any():
+        # Seal 1-3px jagged notches or bright pinholes directly touching the bridged seam corridor without rounding outer L-corners.
+        near_gap = cv2.dilate(seam_gap.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
+        sealed = cv2.morphologyEx((seam_gap | fg_occ | orig_vis).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8)) > 0
+        enclosed = cv2.erode(sealed.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        seam_gap = seam_gap | (sealed & near_gap & (~orig_vis) & (~occ_or_mark) & (fg_raw | enclosed) & ((d_vis + d_fg) <= 22.0))
+        _, cc2 = cv2.connectedComponents((seam_gap | fg_occ).astype(np.uint8), connectivity=8)
+        fg_labels2 = [int(v) for v in np.unique(cc2[fg_occ]) if v > 0]
+        seam_gap = np.isin(cc2, fg_labels2) & seam_gap if fg_labels2 else np.zeros_like(seam_gap)
+    return seam_gap
+
+
 def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, SHEET_SIZE)):
     """Align, validate, mend rim & grain, and composite one piece strictly BEHIND its real pixels."""
     in_w, in_h = sheet_size
@@ -740,10 +785,10 @@ def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, 
     non_bg_vis = vis_erode & (orig_dist_bg > 22.0)
     sil_recall = float((bg_l2[non_bg_vis] > 14.0).mean()) if int(non_bg_vis.sum()) > 100 else 1.0
 
-    # Extract connected foreground strictly inside the occluded/marked completion area (never outside occ_crop | mark_crop).
+    # Extract connected foreground inside the occluded/marked area plus the narrow occluded-seam gap strictly between orig_vis and fg_occ.
     orig_soft = orig_any & ~orig_vis
     occ_or_mark = occ_crop | mark_crop
-    allowed_soft = occ_or_mark & ~orig_vis
+    allowed_occ = occ_or_mark & ~orig_vis
     fg_thresh = float(np.clip(5.0 * bg_std + 10.0, 14.0, 26.0))
     fg_raw = (bg_l2 > fg_thresh) | (bg_max > fg_thresh * 0.75)
 
@@ -751,9 +796,16 @@ def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, 
     open_bg = (~orig_any) & (~fg_raw)
     near_open_bg = cv2.dilate(open_bg.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))) > 0
 
-    cand_fg = fg_raw & allowed_soft
-    cand_fg = cv2.morphologyEx(cand_fg.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))) > 0
-    cand_fg &= allowed_soft
+    fg_occ = fg_raw & allowed_occ
+    fg_occ = cv2.morphologyEx(fg_occ.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))) > 0
+    fg_occ &= allowed_occ
+
+    seam_gap = _occluded_seam_gap(orig_vis, fg_occ, occ_or_mark, fg_raw)
+    near_seam_fill = cv2.dilate((fg_occ | seam_gap).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
+    seam_soft = orig_soft & (seam_gap | (near_seam_fill & ~near_open_bg))
+    allowed_soft = allowed_occ | seam_gap | seam_soft
+
+    cand_fg = fg_occ | seam_gap | seam_soft
     combined = (cand_fg | orig_vis).astype(np.uint8)
     # Seal tiny 1-4px seam notches right between real pixels and completed foreground.
     combined_closed = cv2.morphologyEx(combined, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
@@ -767,13 +819,13 @@ def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, 
     fill_alpha[inner_core] = 1.0
     if outer_band.any():
         fill_alpha[outer_band] = np.clip((bg_l2[outer_band] - fg_thresh * 0.45) / max(6.0, fg_thresh * 0.85), 0.0, 1.0)
-    seam_zone = cv2.dilate(orig_any.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    seam_zone = (cv2.dilate(orig_any.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0) | seam_gap
     fill_alpha = np.where(seam_zone, np.where(connected_fg, 1.0, fill_alpha), cv2.GaussianBlur(fill_alpha, (3, 3), 0.7))
     # Seal only occluded-seam soft pixels inside the completed interior; keep clean outer anti-aliased cutout edges intact.
     near_fill = cv2.dilate((fill_alpha > 0.5).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
-    allowed_rim = (~near_open_bg) & allowed_soft
+    allowed_rim = (seam_gap | ((~near_open_bg) & allowed_soft)) & ~orig_vis
     fill_alpha[orig_soft & near_fill & allowed_rim] = 1.0
-    fill_alpha[orig_soft & near_open_bg] = 0.0
+    fill_alpha[orig_soft & near_open_bg & ~seam_gap] = 0.0
     fill_alpha[~allowed_soft] = 0.0
 
     filled_px = int((fill_alpha > 0.5).sum())
