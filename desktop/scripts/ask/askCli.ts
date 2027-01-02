@@ -15,11 +15,11 @@ import { rmSync } from 'node:fs';
 import { deskToolsName } from '../askHarness/pyDeskToolsName';
 import { lateTools } from '../pydesk/deskToolsPort';
 import { oncePressed, pressHeard } from './askHands';
-import { takeKey } from './askKey';
+import { takeKeys } from './askKey';
 import { forTerminal, rowText } from './askPlain';
 import { askedIn, helpText, Sentence } from './askWords';
 
-const key = takeKey(), typed = process.argv.slice(2), isJson = typed.includes('--json');
+const keys = takeKeys(), typed = process.argv.slice(2), isJson = typed.includes('--json');
 /** With `--json` the rows go out alone, and what a person reads goes beside them. */
 const say = (line: string): void => { (isJson ? console.error : console.log)(forTerminal(line)); };
 const halt = new AbortController(), TWIN_MS = 250;
@@ -34,7 +34,7 @@ const hands = { here: process.env.INIT_CWD ?? process.cwd(), signal: halt.signal
 try {
   const asked = askedIn(typed);
   if (asked.is === 'help') console.log(helpText());
-  else if (asked.is === 'way') (await import('./askHere')).tellWay(asked.save, key, say);
+  else if (asked.is === 'way') (await import('./askHere')).tellWay(asked.save, keys.claude, say);
   else {
     const stop = (): void => { halt.abort(new Error('Stopped.')); }, pressed = oncePressed(stop, () => { lastWord('Ended at once. What was saved before stays.'); process.exit(130); });
     // A terminal that is closed says so more than once by itself: that is nobody's second press.
@@ -54,7 +54,7 @@ try {
     // Whoever writes a program runs this many times, so it loads only what that needs, and the app's tools at the first call that nothing kept answers.
     const { check, left } = asked.is === 'program'
       ? await (await import('./askProgram')).askProgram(asked, { ...hands, deskTools: (masks) => lateTools(deskToolsName(), async () => (await import('../askHarness/pyDeskTools')).deskTools(masks, await (await import('../askHarness/shellModels')).finderByWordsHere())) })
-      : await (await import('./askHere')).carryOutHere(asked, key, hands);
+      : await (await import('./askHere')).carryOutHere(asked, keys, hands);
     if (check + left > 0) process.exitCode = 2;
   }
 } catch (error) {

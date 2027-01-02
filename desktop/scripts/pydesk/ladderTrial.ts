@@ -5,8 +5,8 @@
  *   npx vite-node desktop/scripts/pydesk/ladderTrial.ts table <folder> [verdicts.json]
  *
  * A job is {"id": "…", "in": "photo or folder", "words": "the wish"}. `run` starts nothing that has a folder already. `table` names each result that has no verdict yet;
- * a verdict file is {"way/job/step": "right" | "nearly" | "wrong"}. To compare with a start on Sonnet, run the same jobs under another name with
- * --start sonnet --yes --most 0.05: nobody sits there to say yes, and then the command wants a price, also where the plan pays.
+ * a verdict file is {"way/job/step": "right" | "nearly" | "wrong"}. To compare with a start on Helium, run the same jobs under another name with
+ * --start helium --yes --most 0.05: nobody sits there to say yes, and then the command wants a price, also where the plan pays.
  */
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs';
