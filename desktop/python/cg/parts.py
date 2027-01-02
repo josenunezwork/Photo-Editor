@@ -53,6 +53,7 @@ class Part:
     ai_filled: bool = False
     _is_rest: bool = field(default=False, repr=False)
     _occluded: np.ndarray | None = field(default=None, repr=False)
+    _covered: np.ndarray | None = field(default=None, repr=False)
 
     def __repr__(self):
         return f'<part {self.name!r} {self.place}>'
@@ -318,7 +319,7 @@ def parts(img, names, each=False, fill='small'):
         mask = alpha_u8.astype(np.float32) / np.float32(255)
         part_why = ' '.join(whys).strip()
         occ_saved = occluded.copy() if 'hidden, not filled' in part_why.lower() else None
-        built.append(Part(entry['name'], rgba, mask, _place_of(mask), part_ok, part_why, guessed, _is_rest=entry['is_rest'], _occluded=occ_saved))
+        built.append(Part(entry['name'], rgba, mask, _place_of(mask), part_ok, part_why, guessed, _is_rest=entry['is_rest'], _occluded=occ_saved, _covered=None if occ_saved is None else any_front.copy()))
         t_live = np.where(alpha_u8 == 255, 0.0, t_live * (1.0 - alpha_u8.astype(np.float32) / 255.0))
 
     # Refresh .place for any front part whose soft rim was extended into a flat fringe.

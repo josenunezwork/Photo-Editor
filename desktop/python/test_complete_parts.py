@@ -686,6 +686,44 @@ class CompletePartsTest(unittest.TestCase):
         # 4. Clean non-occluded outer AA edge on the far right side (x=185..195) stays bit-exact.
         self.assertTrue(np.array_equal(bag_after.img[50:150, 185:195], bag_before.img[50:150, 185:195]))
 
+    def test_strip_that_neither_mask_took_is_filled_and_whiter_paper_is_not(self):
+        sh, sw = 220, 280
+        rng = np.random.default_rng(5)
+        tex = lambda rgb, n: np.clip(np.asarray(rgb)[None, None, :] + rng.normal(0, n, (sh, sw, 3)), 0, 255).astype(np.uint8)
+        bag, scarf = np.zeros((sh, sw), np.float32), np.zeros((sh, sw), np.float32)
+        bag[50:190, 60:230] = 1.0
+        scarf[20:160, 30:130] = 1.0
+        photo = np.dstack([np.where(scarf[..., None] > 0, tex((200, 40, 40), 4), np.where(bag[..., None] > 0, tex((45, 48, 52), 5), tex((120, 170, 130), 4))), np.full((sh, sw), 255, np.uint8)]).astype(np.uint8)
+        # Both masks stop short of each other, as two cut-outs do: the strip x=125..135 is in neither over most of the height.
+        scarf_mask, bag_mask = scarf.copy(), bag.copy()
+        scarf_mask[:, 125:] = 0.0
+        bag_mask[:160, :136] = 0.0
+        scarf_mask = cv2.GaussianBlur(scarf_mask, (5, 5), 1.0)
+
+        def handler(_args, given):
+            sheet = given[0][..., :3].copy()
+            is_mark = np.abs(sheet.astype(np.int16) - cp.MARK_RGB_MINT.astype(np.int16)).max(axis=-1) < 28
+            sheet[is_mark] = [45, 48, 52]
+            ys, xs = np.nonzero(is_mark)
+            # The model ends the bag short of the marker and leaves that ground whiter than it got it.
+            edge = int(xs.min() + 0.4 * (xs.max() - xs.min()))
+            sheet[int(ys.min()):int(ys.max()) + 1, int(xs.min()):edge] = 253
+            reply = np.dstack([sheet, np.full(sheet.shape[:2], 255, np.uint8)])
+            return {'ok': True, 'value': {'available': True, 'agreed': True, 'pictures': [{'width': reply.shape[1], 'height': reply.shape[0]}]}}, [np.ascontiguousarray(reply).tobytes()]
+
+        desk = FakeCompleteDesk({'red scarf': [scarf_mask], 'dark bag': [bag_mask]}, complete_handler=handler)
+        with mock.patch.object(link, 'desk', desk):
+            before, _ = _quiet(lambda: cg.parts(photo, ['red scarf', 'dark bag', 'the rest'], fill='none'))
+            done, _ = _quiet(lambda: cg.complete_parts(before))
+        was, now = before[1].img, done[1].img
+        self.assertTrue(done[1].ai_filled, done[1].why)
+        solid = was[..., 3] == 255
+        self.assertTrue(np.array_equal(now[solid], was[solid]))
+        self.assertEqual(int((now[56:150, 112:145, 3] < 255).sum()), 0)
+        self.assertEqual(int(((now[..., 3] > 0) & (now[..., :3].min(axis=-1) > 200)).sum()), 0)
+        # Ground that the photo shows stays seen: nothing is made above or below the bag beside the scarf.
+        self.assertEqual(int((now[:46, 130:, 3] > 0).sum() + (now[194:, 130:, 3] > 0).sum()), 0)
+
 
 if __name__ == '__main__':
     unittest.main()

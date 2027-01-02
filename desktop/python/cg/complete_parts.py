@@ -37,6 +37,13 @@ PERSON_OVERLAP_SHARE = 0.15
 PERSON_OVERLAP_MIN_PX = 500
 PERSON_OVERLAP_LARGE_SHARE = 0.05
 
+# Half of the widest strip that two neighbouring masks leave between them.
+SEAM_REACH = 8
+OWN_COLOR_WITHIN = 40.0
+# A thing with more of its seen pixels than this as white as the sheet keeps its white parts.
+WHITE_THING_SHARE = 0.03
+MAX_SPECK_PX = 24
+
 AI_LAYER_SUFFIX = ' (part made by AI)'
 AI_LAYER_NOTE = 'Part of this layer was completed by AI behind the real pixels.'
 
@@ -112,9 +119,64 @@ def _occluded_for(parts_list, idx, photo_shape):
     return occ
 
 
+def _disc(radius):
+    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+
+
+def _closed(mask, radius):
+    """Close gaps up to twice `radius` wide, without the picture's edge counting as part of the mask."""
+    wide = cv2.copyMakeBorder(mask.astype(np.uint8), radius, radius, radius, radius, cv2.BORDER_CONSTANT, value=0)
+    return cv2.morphologyEx(wide, cv2.MORPH_CLOSE, _disc(radius))[radius:-radius, radius:-radius] > 0
+
+
+def _covered_for(parts_list, idx, photo_shape):
+    """Where a front part lies over this piece at all, its soft edge included."""
+    stored = getattr(parts_list[idx], '_covered', None)
+    if stored is not None and stored.shape == photo_shape:
+        return stored.astype(bool)
+    covered = _occluded_for(parts_list, idx, photo_shape)
+    for front in parts_list[:idx]:
+        covered |= front.img[..., 3] > 0
+    return covered
+
+
+def _nearest(mask):
+    """For each pixel: how far the nearest pixel of `mask` is, and its row and column."""
+    far, label = cv2.distanceTransformWithLabels((~mask).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    ys, xs = np.nonzero(mask)
+    at = np.zeros(int(label.max()) + 1, np.int64)
+    at[label[ys, xs]] = np.arange(ys.size)
+    return far, ys[at[label]], xs[at[label]]
+
+
+def _fillable(solid, covered, photo_rgb=None):
+    """What may be made: what a front part covers, in full or in part, and of the narrow strip that neither mask took
+    the pixels with the piece on one side and the cover on the other, or where the photo shows the piece's own color.
+    Everything else that no front part covers is seen in the photo, and a made pixel would hide it."""
+    may = covered & ~solid
+    strip = _closed(solid | covered, SEAM_REACH) & ~solid & ~covered
+    if not strip.any() or not solid.any() or not covered.any():
+        return may
+    far_s, sy, sx = _nearest(solid)
+    far_c, cy, cx = _nearest(covered)
+    strip &= far_c <= 2 * SEAM_REACH
+    ys, xs = np.nonzero(strip)
+    to_s = np.stack([sy[ys, xs] - ys, sx[ys, xs] - xs], axis=-1).astype(np.float32)
+    to_c = np.stack([cy[ys, xs] - ys, cx[ys, xs] - xs], axis=-1).astype(np.float32)
+    facing = (to_s * to_c).sum(axis=-1) <= -0.3 * np.hypot(*to_s.T) * np.hypot(*to_c.T)
+    if photo_rgb is not None:
+        own = photo_rgb[sy[ys, xs], sx[ys, xs]].astype(np.float32) - photo_rgb[ys, xs].astype(np.float32)
+        facing |= np.linalg.norm(own, axis=-1) <= OWN_COLOR_WITHIN
+    may[ys[facing], xs[facing]] = True
+    # What is then shut in on all sides is the strip's too; what opens to the rest of the photo is not.
+    left = ~(solid | covered | may)
+    _, cc = cv2.connectedComponents(left.astype(np.uint8), connectivity=4)
+    return may | (left & ~np.isin(cc, np.unique(cc[left & ~strip])))
+
+
 def _pick_marker_color(candidates):
     """Use flat mint green unless a piece itself is close to mint green, then use flat lavender."""
-    for _, part, _ in candidates:
+    for _, part, *_ in candidates:
         vis = part.img[..., 3] == 255
         if not vis.any():
             continue
@@ -127,7 +189,7 @@ def _pick_marker_color(candidates):
     return MARK_RGB_MINT, 'light mint-green'
 
 
-def _crop_and_mark(part, occluded, mark_rgb):
+def _crop_and_mark(part, occluded, mark_rgb, fillable=None):
     """Crop `part` with room for its hidden area and mark the occluded region cleanly."""
     h, w = part.img.shape[:2]
     alpha = part.img[..., 3]
@@ -183,6 +245,7 @@ def _crop_and_mark(part, occluded, mark_rgb):
 
     crop_rgba = part.img[cy0:cy1, cx0:cx1].copy()
     crop_occ = occluded[cy0:cy1, cx0:cx1]
+    crop_fillable = (crop_occ if fillable is None else fillable[cy0:cy1, cx0:cx1]) & (crop_rgba[..., 3] < 255)
     crop_hole = cut_hole[cy0:cy1, cx0:cx1]
     crop_vis = crop_rgba[..., 3] > 0
 
@@ -208,11 +271,15 @@ def _crop_and_mark(part, occluded, mark_rgb):
     a_f = crop_rgba[..., 3:4].astype(np.float32) / 255.0
     comp = crop_rgba[..., :3].astype(np.float32) * a_f + canvas.astype(np.float32) * (1.0 - a_f)
     canvas = np.clip(np.rint(comp), 0, 255).astype(np.uint8)
+    # The strip between the marker and the solid pixels is asked for too: left light, it reads as a gap that is meant.
+    near_mark = cv2.dilate(clean_mark.astype(np.uint8), _disc(2 * SEAM_REACH)) > 0
+    canvas[crop_fillable & near_mark] = mark_rgb
 
     return {
         'crop_box': (cx0, cy0, cx1, cy1),
         'crop_rgba': crop_rgba,
         'crop_occ': crop_occ,
+        'crop_fillable': crop_fillable,
         'clean_mark': clean_mark,
         'canvas': canvas,
     }
@@ -227,8 +294,8 @@ def build_completion_sheet(candidates, mark_rgb=None, mark_name=None):
     sheet_rgb = np.full((SHEET_SIZE, SHEET_SIZE, 3), BG_RGB, dtype=np.uint8)
     placements = []
 
-    for slot, (part_idx, part, occluded) in enumerate(candidates[:MAX_THINGS_PER_SHEET]):
-        crop = _crop_and_mark(part, occluded, mark_rgb)
+    for slot, (part_idx, part, occluded, fillable) in enumerate(candidates[:MAX_THINGS_PER_SHEET]):
+        crop = _crop_and_mark(part, occluded, mark_rgb, fillable)
         if crop is None:
             continue
         if use_single:
@@ -257,6 +324,7 @@ def build_completion_sheet(candidates, mark_rgb=None, mark_name=None):
             'sheet_scale': float(scale),
             'crop_rgba': crop['crop_rgba'],
             'crop_occ': crop['crop_occ'],
+            'crop_fillable': crop['crop_fillable'],
             'clean_mark': crop['clean_mark'],
         })
 
@@ -676,49 +744,44 @@ def _detect_neighbour_corner(orig_vis, orig_any, occ_crop, bg_l2, fg_thresh):
     return total
 
 
-def _occluded_seam_gap(orig_vis, fg_occ, occ_or_mark, fg_raw):
-    """Find the narrow seam corridor strictly between orig_vis and fg_occ where a front layer's soft edge sat.
-    Pixels outside a straight edge or T-junction have aligned vectors to orig_vis and fg_occ (cos > 0) and are excluded,
-    and connectivity through ~orig_vis prevents jumping across a thin solid strap."""
-    seam_gap = np.zeros_like(orig_vis)
-    if not orig_vis.any() or not fg_occ.any():
-        return seam_gap
-    d_vis, lbl_vis = cv2.distanceTransformWithLabels((~orig_vis).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
-    d_fg, lbl_fg = cv2.distanceTransformWithLabels((~fg_occ).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
-    vy, vx = np.nonzero(orig_vis)
-    fy, fx = np.nonzero(fg_occ)
-    cand = (~orig_vis) & (~occ_or_mark) & fg_raw & ((d_vis + d_fg) <= 22.0) & (d_vis <= 18.0) & (d_fg <= 18.0)
-    cy, cx = np.nonzero(cand)
-    if not cy.size:
-        return seam_gap
-    iv = lbl_vis[cy, cx] - 1
-    ifg = lbl_fg[cy, cx] - 1
-    dv_y = (vy[iv] - cy).astype(np.float32)
-    dv_x = (vx[iv] - cx).astype(np.float32)
-    df_y = (fy[ifg] - cy).astype(np.float32)
-    df_x = (fx[ifg] - cx).astype(np.float32)
-    nv = np.hypot(dv_y, dv_x)
-    nf = np.hypot(df_y, df_x)
-    cos_ang = (dv_y * df_y + dv_x * df_x) / np.maximum(1e-6, nv * nf)
-    # Strictly obtuse (> 98 deg, cos <= -0.15) excludes 90-deg outer L-corners (cos >= 0) and straight outer edges (cos > 0).
-    is_between = cos_ang <= -0.15
-    if not is_between.any():
-        return seam_gap
-    gap_raw = np.zeros_like(orig_vis)
-    gap_raw[cy[is_between], cx[is_between]] = True
-    _, cc = cv2.connectedComponents((gap_raw | fg_occ).astype(np.uint8), connectivity=8)
-    fg_labels = [int(v) for v in np.unique(cc[fg_occ]) if v > 0]
-    seam_gap = np.isin(cc, fg_labels) & gap_raw if fg_labels else np.zeros_like(gap_raw)
-    if seam_gap.any():
-        # Seal 1-3px jagged notches or bright pinholes directly touching the bridged seam corridor without rounding outer L-corners.
-        near_gap = cv2.dilate(seam_gap.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
-        sealed = cv2.morphologyEx((seam_gap | fg_occ | orig_vis).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8)) > 0
-        enclosed = cv2.erode(sealed.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-        seam_gap = seam_gap | (sealed & near_gap & (~orig_vis) & (~occ_or_mark) & (fg_raw | enclosed) & ((d_vis + d_fg) <= 22.0))
-        _, cc2 = cv2.connectedComponents((seam_gap | fg_occ).astype(np.uint8), connectivity=8)
-        fg_labels2 = [int(v) for v in np.unique(cc2[fg_occ]) if v > 0]
-        seam_gap = np.isin(cc2, fg_labels2) & seam_gap if fg_labels2 else np.zeros_like(seam_gap)
-    return seam_gap
+def _is_paper(gen_f, gen_bg_rgb, fg_thresh, real_rgb):
+    """The sheet's empty ground in the made picture. It often comes back whiter than it went out, in a thin halo or
+    between two straps, so that counts as empty too, unless the thing itself is white in places."""
+    off = gen_f - gen_bg_rgb
+    paper = (np.linalg.norm(off, axis=-1) <= fg_thresh) & (np.abs(off).max(axis=-1) <= fg_thresh * 0.75)
+    ground = float(gen_bg_rgb.min())
+    white = lambda rgb: (rgb.min(axis=-1) >= ground - 4.0) & (rgb.max(axis=-1) - rgb.min(axis=-1) <= 12.0)
+    if float(white(real_rgb).mean()) < WHITE_THING_SHARE:
+        paper |= white(gen_f)
+    return paper
+
+
+def _made_matte(aligned_gen, paper, solid, fillable):
+    """How much of each fillable pixel the made thing takes, and its own color there, free of the paper behind it."""
+    made = ~paper & fillable
+    # Single specks the color of the paper inside the thing are no holes.
+    n_cc, cc, stats, _ = cv2.connectedComponentsWithStats((~(made | solid)).astype(np.uint8), connectivity=4)
+    specks = np.flatnonzero(stats[:, cv2.CC_STAT_AREA] <= MAX_SPECK_PX)
+    made |= np.isin(cc, specks[specks > 0]) & fillable
+    slits = _closed(made | solid, 2) & fillable & ~made & (cv2.dilate(solid.astype(np.uint8), _disc(3)) > 0)
+    made |= slits
+    _, cc = cv2.connectedComponents((made | solid).astype(np.uint8), connectivity=8)
+    made &= np.isin(cc, np.unique(cc[solid]))
+    # One pixel in from the paper, softened: the outermost one always holds some of it.
+    thing = made | solid
+    inner = cv2.erode(thing.astype(np.uint8), np.ones((3, 3), np.uint8), borderType=cv2.BORDER_REPLICATE) > 0
+    soft = cv2.GaussianBlur(inner.astype(np.float32), (3, 3), 0.8)
+    near_solid = cv2.dilate(solid.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    alpha = np.where(inner | (made & near_solid), 1.0, soft).astype(np.float32)
+    alpha[~made] = 0.0
+    core = cv2.erode(thing.astype(np.uint8), np.ones((5, 5), np.uint8), borderType=cv2.BORDER_REPLICATE) > 0
+    rgb = aligned_gen.astype(np.float32).copy()
+    rim = (alpha > 0) & (~core | slits)
+    source = core & ~paper
+    if rim.any() and source.any():
+        _, ys, xs = _nearest(source)
+        rgb[rim] = rgb[ys[rim], xs[rim]]
+    return alpha, rgb
 
 
 def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, SHEET_SIZE)):
@@ -780,53 +843,15 @@ def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, 
     bg_std = float(np.mean(mad) * 1.4826)
 
     bg_l2 = np.linalg.norm(aligned_gen.astype(np.float32) - gen_bg_rgb[None, None, :], axis=-1)
-    bg_max = np.abs(aligned_gen.astype(np.float32) - gen_bg_rgb[None, None, :]).max(axis=-1)
     orig_dist_bg = np.linalg.norm(orig_rgba[..., :3].astype(np.float32) - BG_RGB.astype(np.float32)[None, None, :], axis=-1)
     non_bg_vis = vis_erode & (orig_dist_bg > 22.0)
     sil_recall = float((bg_l2[non_bg_vis] > 14.0).mean()) if int(non_bg_vis.sum()) > 100 else 1.0
 
-    # Extract connected foreground inside the occluded/marked area plus the narrow occluded-seam gap strictly between orig_vis and fg_occ.
-    orig_soft = orig_any & ~orig_vis
-    occ_or_mark = occ_crop | mark_crop
-    allowed_occ = occ_or_mark & ~orig_vis
     fg_thresh = float(np.clip(5.0 * bg_std + 10.0, 14.0, 26.0))
-    fg_raw = (bg_l2 > fg_thresh) | (bg_max > fg_thresh * 0.75)
-
-    # Undisputed open background outside both original cutout and generated foreground: clean outer rims near it stay untouched.
-    open_bg = (~orig_any) & (~fg_raw)
-    near_open_bg = cv2.dilate(open_bg.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))) > 0
-
-    fg_occ = fg_raw & allowed_occ
-    fg_occ = cv2.morphologyEx(fg_occ.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))) > 0
-    fg_occ &= allowed_occ
-
-    seam_gap = _occluded_seam_gap(orig_vis, fg_occ, occ_or_mark, fg_raw)
-    near_seam_fill = cv2.dilate((fg_occ | seam_gap).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
-    seam_soft = orig_soft & (seam_gap | (near_seam_fill & ~near_open_bg))
-    allowed_soft = allowed_occ | seam_gap | seam_soft
-
-    cand_fg = fg_occ | seam_gap | seam_soft
-    combined = (cand_fg | orig_vis).astype(np.uint8)
-    # Seal tiny 1-4px seam notches right between real pixels and completed foreground.
-    combined_closed = cv2.morphologyEx(combined, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
-    _, cc = cv2.connectedComponents(combined_closed, connectivity=8)
-    vis_labels = [int(v) for v in np.unique(cc[orig_vis]) if v > 0]
-    connected_fg = np.isin(cc, vis_labels) & allowed_soft if vis_labels else np.zeros_like(allowed_soft)
-
-    inner_core = cv2.erode(connected_fg.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
-    outer_band = (cv2.dilate(connected_fg.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & ~inner_core & allowed_soft
-    fill_alpha = np.zeros((ch, cw), dtype=np.float32)
-    fill_alpha[inner_core] = 1.0
-    if outer_band.any():
-        fill_alpha[outer_band] = np.clip((bg_l2[outer_band] - fg_thresh * 0.45) / max(6.0, fg_thresh * 0.85), 0.0, 1.0)
-    seam_zone = (cv2.dilate(orig_any.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0) | seam_gap
-    fill_alpha = np.where(seam_zone, np.where(connected_fg, 1.0, fill_alpha), cv2.GaussianBlur(fill_alpha, (3, 3), 0.7))
-    # Seal only occluded-seam soft pixels inside the completed interior; keep clean outer anti-aliased cutout edges intact.
-    near_fill = cv2.dilate((fill_alpha > 0.5).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
-    allowed_rim = (seam_gap | ((~near_open_bg) & allowed_soft)) & ~orig_vis
-    fill_alpha[orig_soft & near_fill & allowed_rim] = 1.0
-    fill_alpha[orig_soft & near_open_bg & ~seam_gap] = 0.0
-    fill_alpha[~allowed_soft] = 0.0
+    fillable = placement.get('crop_fillable')
+    fillable = (occ_crop | mark_crop if fillable is None else fillable) & ~orig_vis
+    paper = _is_paper(aligned_gen.astype(np.float32), gen_bg_rgb, fg_thresh, orig_rgba[orig_vis][:, :3].astype(np.float32))
+    fill_alpha, made_rgb = _made_matte(aligned_gen, paper, orig_vis, fillable)
 
     filled_px = int((fill_alpha > 0.5).sum())
 
@@ -869,7 +894,7 @@ def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, 
     if int(vis_clean.sum()) < 20:
         vis_clean = orig_vis
     vis_seam_band = vis_clean & (cv2.dilate(fill_bin.astype(np.uint8), np.ones((29, 29), np.uint8)) > 0)
-    fill_rgb = aligned_gen.astype(np.float32)
+    fill_rgb = made_rgb
     if int(vis_seam_band.sum()) >= 20:
         delta_map = np.zeros((ch, cw, 3), dtype=np.float32)
         w_map = np.zeros((ch, cw), dtype=np.float32)
@@ -892,7 +917,7 @@ def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, 
     fill_rgb = _clean_fill_seam_ringing(fill_rgb, orig_rgba[..., :3], vis_clean, fill_bin, orig_any)
     # Mend Fault #2 (match grain & sharpness on the made side only).
     fill_rgb = _match_grain_and_sharpness(fill_rgb, orig_rgba[..., :3], vis_clean, fill_alpha, orig_vis)
-    real_rgb_work, a_real = _clean_soft_border_rim(orig_rgba, orig_vis, fill_rgb, fill_alpha, allowed_rim=allowed_rim)
+    real_rgb_work, a_real = _clean_soft_border_rim(orig_rgba, orig_vis, fill_rgb, fill_alpha, allowed_rim=fillable)
 
     # Composite strictly BEHIND real pixels, keeping every solid real pixel bit-for-bit identical.
     a_fill = np.clip(fill_alpha, 0.0, 1.0)
@@ -1048,6 +1073,7 @@ def _copy_part(one):
         one.ai_filled,
         getattr(one, '_is_rest', False),
         getattr(one, '_occluded', None),
+        getattr(one, '_covered', None),
     )
 
 
@@ -1152,12 +1178,13 @@ def complete_parts(parts, ground=False, img=None):
             one.why = f'{one.why} {msg}'.strip() if msg not in one.why else one.why
             notes.append(f'{one.name}: {msg}')
             continue
-        thing_candidates.append((idx, one, _occluded_for(parts, idx, size)))
+        may = _fillable(one.img[..., 3] == 255, _covered_for(parts, idx, size), None if photo is None else photo[..., :3])
+        thing_candidates.append((idx, one, _occluded_for(parts, idx, size), may))
 
     if len(thing_candidates) > MAX_THINGS_PER_SHEET:
         overflow = thing_candidates[MAX_THINGS_PER_SHEET:]
         thing_candidates = thing_candidates[:MAX_THINGS_PER_SHEET]
-        for _, skipped, _ in overflow:
+        for _, skipped, *_ in overflow:
             msg = f'not completed: at most {MAX_THINGS_PER_SHEET} pieces go on one sheet.'
             skipped.why = f'{skipped.why} {msg}'.strip()
             notes.append(f'{skipped.name}: {msg}')
