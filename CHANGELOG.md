@@ -24,6 +24,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Stopped** has a button that closes it. Your words go back to the box.
 - When the app closes in the middle of a wish, the start page offers your words the next time.
 - The box and the bar say the same sentence about what is sent, and it also names the pictures of the result.
+- An image added in the box says that it goes with your words when it does, and no longer that it stayed on this device.
+- With **Send the small pictures, too** off, the line above Ask no longer names pictures. What it can cost still stands there.
 - **Return** in the box never opens the bar for a second press just because Ask is still looking. The words stay, nothing is sent, and the box says when Return sends them.
 - The blend modes called **Legacy** are now called **Classic**. Saved photos are not changed. In the Layers list, **Classic Normal** is no longer named under a layer.
 
