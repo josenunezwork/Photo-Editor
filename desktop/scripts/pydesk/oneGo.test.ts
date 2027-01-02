@@ -75,6 +75,8 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   /** The left half of each picture is the thing, but for its foot: a thing that the photo cuts off is told. */
   const countingTools = (onCut: () => void = () => undefined): DeskTools => ({
     name: 'counting', close: () => undefined, find: () => Promise.resolve({ value: { things: [] }, masks: [] }),
+    // No networks for the edge: each cut-out keeps that of its mask.
+    more: { edge: () => ({ args: {}, sizes: () => [], make: () => Promise.resolve({ value: { why: '', isPassing: false, isSame: false }, blocks: [] }) }) },
     cutout: ({ height, width }) => { onCut(); return Promise.resolve({ value: { box: [0, 0, width / 2, height], sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width < width / 2 && p < width * (height - 2) ? 255 : 0))] }); },
   });
   beforeAll(() => {
