@@ -561,6 +561,10 @@
     {
       "test": "scripts/marketplaceBatch/units.test.ts",
       "reason": "Reads temporary marketplace-batch model directories created inside each test."
+    },
+    {
+      "test": "scripts/claudeKey/geminiByAgy.test.ts",
+      "reason": "Stand-in agy scripts inspect only their own isolated temporary workspace directory created inside each test."
     }
   ]
 }

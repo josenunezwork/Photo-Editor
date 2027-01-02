@@ -8,29 +8,46 @@ import {
   type GeneralImageModelUsage,
   type GeneralImageProposal,
 } from '@/lib/automation/generalImage/types';
+import {
+  AGY_ACP_ID_INITIALIZE,
+  AGY_ACP_ID_PROMPT,
+  AGY_ACP_ID_SESSION_NEW,
+  AGY_ACP_ID_SET_EFFORT,
+  AGY_ACP_ID_SET_MODEL,
+  AGY_MAX_MESSAGE_BYTES,
+  AGY_MAX_STDOUT,
+  AGY_NO_TOOL_RULE,
+  agyCliModelUsage,
+  agyResetWaitMs,
+  agyThoughtTokens,
+  classifyAgyFailureText,
+  type AgyPromptBlock,
+} from './agyAcpCore';
 import { agyWirePreview } from './agyPreviewJpeg';
 import { repairAgyJsonText, type AgyJsonRepairKind } from './agyJsonRepair';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
-export const AGY_CLI_DEFAULT_MODEL = 'gemini-4-hydrogen-low';
+export {
+  AGY_ACP_ID_INITIALIZE,
+  AGY_ACP_ID_PROMPT,
+  AGY_ACP_ID_SESSION_NEW,
+  AGY_ACP_ID_SET_EFFORT,
+  AGY_ACP_ID_SET_MODEL,
+  agyCliModelUsage,
+  agyResetWaitMs,
+  classifyAgyFailureText,
+  type AgyPromptBlock,
+} from './agyAcpCore';
 
-export const AGY_ACP_ID_INITIALIZE = 1;
-export const AGY_ACP_ID_SESSION_NEW = 2;
-export const AGY_ACP_ID_SET_MODEL = 3;
-export const AGY_ACP_ID_SET_EFFORT = 5;
-export const AGY_ACP_ID_PROMPT = 6;
+export const AGY_CLI_DEFAULT_MODEL = 'gemini-4-hydrogen-low';
 
 const MAX_INPUT_BYTES = 12 * 1024 * 1024;
 const MAX_SCHEMA_BYTES = 65_536;
 const MAX_IMAGE_URL_CHARS = 8 * 1024 * 1024;
 export const AGY_CLI_MAX_IMAGES = GENERAL_IMAGE_LIMITS.maxAssets + 1 + GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
-const MAX_STREAM_BYTES = 4 * 1024 * 1024;
+const MAX_STREAM_BYTES = AGY_MAX_STDOUT;
 const MAX_STREAM_LINES = 8192;
-const MAX_MESSAGE_BYTES = 262_144;
-
-export type AgyPromptBlock =
-  | Readonly<{ type: 'text'; text: string }>
-  | Readonly<{ type: 'image'; mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; data: string }>;
+const MAX_MESSAGE_BYTES = AGY_MAX_MESSAGE_BYTES;
 
 export interface AgyProjectedPreview {
   readonly metadata: string;
@@ -62,7 +79,7 @@ function imageContentDigest(mimeType: string, data: string): string {
 
 const ACP_OUTPUT_RULES = [
   'CRITICAL OUTPUT AND TOOL RULES:',
-  '- Do NOT call any tool, run any command, read or write any file, browse the web, search, or spawn subagents.',
+  `- ${AGY_NO_TOOL_RULE}`,
   '- Return ONLY one raw JSON object matching the required JSON Schema. No prose, no markdown fences, and no text outside the JSON object.',
 ].join('\n');
 
@@ -169,30 +186,6 @@ function projectAgyRequestWith(request: GeneralImageModelRequest, shrinkReviewCr
     promptBlocks: Object.freeze(promptBlocks),
     imageCount,
   });
-}
-
-export function agyCliModelUsage(rawUsage: unknown, _inputLimit?: number, _outputLimit?: number): GeneralImageModelUsage | null {
-  if (!isRecord(rawUsage)) return null;
-  const rawInput = rawUsage.inputTokens;
-  const output = rawUsage.outputTokens;
-  const cachedRead = rawUsage.cachedReadTokens ?? 0;
-  const cachedWrite = rawUsage.cachedWriteTokens ?? 0;
-  const rawThought = rawUsage.thoughtTokens ?? 0;
-  const totalTokens = rawUsage.totalTokens;
-  if (![rawInput, output, cachedRead, cachedWrite, rawThought].every(value => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)) {
-    return null;
-  }
-  if (totalTokens !== undefined && (typeof totalTokens !== 'number' || !Number.isSafeInteger(totalTokens) || totalTokens < 0)) {
-    return null;
-  }
-  const fresh = rawInput as number;
-  const out = output as number;
-  const cached = cachedRead as number;
-  const written = cachedWrite as number;
-  const inclusive = typeof totalTokens === 'number' && totalTokens === fresh + out && cached + written <= fresh;
-  const inputTokens = inclusive ? fresh : fresh + cached + written;
-  if (!Number.isSafeInteger(inputTokens) || cached + written > inputTokens) return null;
-  return Object.freeze({ inputTokens, outputTokens: out, cachedInputTokens: cached, cacheWriteTokens: written, estimatedCostMicros: 0 });
 }
 
 /**
@@ -319,27 +312,8 @@ const DEFAULT_EXPECTED_IDS: AgyAcpExpectedIds = Object.freeze({
   promptId: AGY_ACP_ID_PROMPT,
 });
 
-export function classifyAgyFailureText(combinedDiag: string): Readonly<{ notSignedIn: boolean; usageLimited: boolean; quotaExhausted: boolean }> {
-  // Match explicit auth failures only; bare "oauth" matches benign ACP initialize authMethods listings.
-  const notSignedIn = /authentication required|not logged in|unauthenticated|failed to authenticate|oauth token|re-authenticate/i.test(combinedDiag);
-  const usageLimited = /usage limit|rate limit|quota|resource_exhausted/i.test(combinedDiag);
-  const quotaExhausted = usageLimited && /usage limit|quota/i.test(combinedDiag)
-    && !/per[ _-]?minute|rate[ _-]?limit|try again in|retry in/i.test(combinedDiag);
-  return { notSignedIn, usageLimited, quotaExhausted };
-}
-
 export function agyRefusalCause(failure: Readonly<{ notSignedIn?: boolean; usageLimited?: boolean; quotaExhausted?: boolean }>): GeneralImageModelRefusalCause | null {
   return failure.notSignedIn ? 'provider-auth' : failure.quotaExhausted ? 'provider-quota' : failure.usageLimited ? 'provider-rate-limited' : null;
-}
-
-/**
- * The wait in the last "Resets in 44h9m1s" of `text`, or null. The seconds are required, so a line cut short never gives
- * an earlier time. The wait counts from when agy wrote the line, so pass only text one turn was refused with: the warm
- * server's error output is shared by every turn, and an old line read there again would start the wait over.
- */
-export function agyResetWaitMs(text: string): number | null {
-  const found = [...text.matchAll(/\bresets in (?:(\d{1,4})h)?(?:(\d{1,2})m)?(\d{1,2}(?:\.\d{1,9})?)s(?!\w)/gi)].at(-1);
-  return found ? Math.round((Number(found[1] ?? 0) * 3600 + Number(found[2] ?? 0) * 60 + Number(found[3])) * 1000) : null;
 }
 
 const MAX_REFUSAL_NOTICE_BYTES = 2048;
@@ -507,9 +481,7 @@ export function admitAgyStream(
       promptResult = result;
       if (typeof result.stopReason === 'string') stopReason = result.stopReason;
       if (isRecord(result.usage)) {
-        if (typeof result.usage.thoughtTokens === 'number' && Number.isSafeInteger(result.usage.thoughtTokens) && result.usage.thoughtTokens >= 0) {
-          thoughtTokens = result.usage.thoughtTokens;
-        }
+        thoughtTokens = agyThoughtTokens(result.usage);
         usage = agyCliModelUsage(result.usage, inputLimit, outputLimit);
       }
     } else {

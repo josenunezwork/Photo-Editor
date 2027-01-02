@@ -5,6 +5,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
+import { hasMacSandbox, wrapWithMacSandbox } from './macSandbox';
+
 /** The files of the packaged app, where this runs in one: they lie beside each other, wherever the app was put. */
 function appFiles(): string | null {
   const { resourcesPath } = process as { readonly resourcesPath?: string };
@@ -49,7 +51,6 @@ export function canTestDesk(lacks = lacksDesk()): boolean {
 
 export interface LockedPython { readonly command: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly cwd: string }
 
-const OUTER = '/usr/bin/sandbox-exec';
 /** `folder`: the request's, with `work/.tmp` in it. The Python looks at its lock before it does anything, and closes itself in by rules of its own where the outer one does not hold (desktop/python/ownlock.py). */
 export function lockedPython(folder: string, given?: string, /** LARGE_PIXELS */ isForLarge = false): LockedPython {
   const env = given ?? deskEnv(), lacks = given && process.platform === 'darwin' ? null : lacksDesk();
@@ -57,10 +58,10 @@ export function lockedPython(folder: string, given?: string, /** LARGE_PIXELS */
   if (!existsSync(join(env, 'bin/python'))) throw new Error(damagedDesk());
   const home = realpathSync(folder), work = join(home, 'work'), desk = realpathSync(deskCode()), packages = realpathSync(env), python = join(packages, 'bin/python'), own = dirname(dirname(realpathSync(python)));
   const places = { ENV: packages, PYTHON: own, DESK: desk, FOLDER: home, WORK: work }, rules = join(desk, 'lock.sb'), ownRules = join(desk, 'ownlock.sb');
-  const run = [python, '-s', '-P', '-B', join(desk, 'kernel.py'), ownRules, JSON.stringify(places)];
-  const [command, ...args] = existsSync(OUTER) ? [OUTER, ...Object.entries(places).flatMap(([name, path]) => ['-D', `${name}=${path}`]), '-f', rules, ...run] : run;
+  const run: [string, ...string[]] = [python, '-s', '-P', '-B', join(desk, 'kernel.py'), ownRules, JSON.stringify(places)];
+  const { command, args } = hasMacSandbox() ? wrapWithMacSandbox({ profilePath: rules, params: places, run }) : { command: run[0], args: run.slice(1) };
   return {
-    command: command!, args,
+    command, args,
     // By their way from the working folder: the whole way has the name of the person's account in it.
     // A Mac keeps large blocks that a process let go as the process's own, for the next ones. Of pictures of 50 megapixels that came to several GB that nobody used, and they counted against the limit of the cell. To give them back costs time, so it is done only for large photos.
     env: { PATH: '/usr/bin:/bin', HOME: '.tmp', TMPDIR: '.tmp', LANG: 'en_US.UTF-8', PYTHONUTF8: '1', PYTHONHASHSEED: '0', ...(isForLarge ? { MallocLargeCache: '0' } : {}) },
