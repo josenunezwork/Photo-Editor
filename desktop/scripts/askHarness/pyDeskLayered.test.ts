@@ -7,7 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
+import { thisMac } from './fineEdge/edgeHost';
 import { deskBoxes } from './pyDeskBoxes';
+import { edgeTool } from './pyDeskEdge';
 import { layeredTools } from './pyDeskLayered';
 import { lettersInBox } from './pyDeskLetters';
 import { inRounds } from './pyDeskRounds';
@@ -56,7 +58,7 @@ describe.runIf(canTestDesk())('a layered file that is there', () => {
     const letters = lettersInBox(), boxes = deskBoxes(2), rounds = inRounds(), no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
     desk = await openPyDesk({
       folder: at, photos: ['mug', 'bowl'].map((name) => join(SAMPLES, `sample-product-${name}.jpg`)),
-      tools: { name: 'cards', find: no, cutout: no, more: { ...moreTools(letters), ...setTools({ know: knowBy(standsOut), close: () => undefined }, rounds), ...layeredTools(boxes, rounds) }, close: () => { letters.close(); boxes.close(); } },
+      tools: { name: 'cards', find: no, cutout: no, more: { ...moreTools(letters), ...setTools({ know: knowBy(standsOut), close: () => undefined }, rounds), ...layeredTools(boxes, rounds), edge: edgeTool({ ...thisMac, lacks: () => 'networks' }) }, close: () => { letters.close(); boxes.close(); } },
     });
     await run(BEGIN);
     for (const [name, bytes] of Object.entries(asPhotoshopHasIt(readFileSync(join(at, 'work', 'card.psd'))))) writeFileSync(join(at, 'given', name), bytes);

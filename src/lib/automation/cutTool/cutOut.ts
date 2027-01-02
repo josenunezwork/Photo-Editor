@@ -43,6 +43,8 @@ export interface CutAsk {
   readonly other?: Second | null;
   /** Another finder cuts it out after this one: the cut tells what this one saw, for its `other`. */
   readonly isFirst?: boolean;
+  /** From which share of the thing on a part that lies apart from it, as a tag on its thread, is no crumb. Less than the usual share is for whoever holds such parts against another cut and tells of them. */
+  readonly crumb?: number | undefined;
   /** A mask as large as the part it gets, or null when it cannot be had. Paid, and asked at most once: never pass it as `find`, which is asked several times. */
   readonly exact?: (part: Pixels, thing: string, signal: AbortSignal) => Promise<Uint8Array | null>;
   /** When `exact` is asked: only where each free cut is a `no`, or for each cut that is not a `yes`. */
@@ -86,7 +88,7 @@ const BETTER = 'With SAM 3.1 set up on this Mac a better cut is possible.', SILE
 export const SAM_HINTS: ReadonlySet<string> = new Set([BETTER, SILENT]);
 const SIDES: readonly Side[] = ['left', 'top', 'right', 'bottom'];
 
-export async function cutOut({ box, exact, exactFor = 'refused', eye, find, isClose, isFirst = false, measured, other: second, photo, sam, thing }: CutAsk, signal: AbortSignal): Promise<Cut> {
+export async function cutOut({ box, crumb, exact, exactFor = 'refused', eye, find, isClose, isFirst = false, measured, other: second, photo, sam, thing }: CutAsk, signal: AbortSignal): Promise<Cut> {
   if (isClose && box) return cutClose({ box, eye: eye ?? null, find, isFirst, measured, photo, thing }, signal);
   const places = sam && !box ? await placesNamed(photo, thing, sam, signal) : [];
   if (places.length > 1) return { ok: false, say: `${places.length} things in the photo can be “${thing}”: ${places.map(({ bottom, left, right, top }) => `[${[left, top, right, bottom].join(', ')}]`).join(', ')} (left, top, right, bottom). Give the box of the one that is meant.` };
@@ -99,11 +101,11 @@ export async function cutOut({ box, exact, exactFor = 'refused', eye, find, isCl
   const free = async (): Promise<Kept | null> => {
     if (bySam && isClean(bySam, bySam.agrees, 'sam')) return last(tried[0]!);
     // Looked for twice, near and with more room. What two looks see alike is sure; where they part, the colors are the third opinion.
-    const byModel = await looks(photo, asked, find, signal), same = byModel.length > 1 ? sameAs(byModel[0]!, byModel[1]!) : 0, sure = same >= SURE && byModel.some((one) => isClean(one, same));
+    const byModel = await looks(photo, asked, find, signal, crumb), same = byModel.length > 1 ? sameAs(byModel[0]!, byModel[1]!) : 0, sure = same >= SURE && byModel.some((one) => isClean(one, same));
     if (!sure) {
       const colors = await byGround(photo, asked, byModel, signal), third = byModel.map((one) => (colors ? sameAs(one, colors) : 0)), most = Math.max(0, ...third);
       // The finder sees the outline best, and the colors what is inside of it.
-      const [near, wide] = byModel, vote = near && wide && colors && voted([near, wide, colors], photo, asked);
+      const [near, wide] = byModel, vote = near && wide && colors && voted([near, wide, colors], photo, asked, crumb);
       if (vote) isClean(filledBy(vote, colors), Math.max(same, most));
       if (same < SURE) byModel.forEach((one, n) => { isClean(colors ? filledBy(one, colors) : one, Math.max(same, third[n]!)); });
       // It takes long, and one found by its colors alone never has less doubt than this: it is made only where it can still win.
@@ -188,12 +190,12 @@ export async function cutByMask({ box, eye, photo, reaches, thing }: Pick<CutAsk
 }
 
 /** The finder's looks at it, near and with more room; print on a thing is ground to the one and not to the other. */
-async function looks(photo: Pixels, asked: Box, find: FindThing, signal: AbortSignal): Promise<readonly Found[]> {
+async function looks(photo: Pixels, asked: Box, find: FindThing, signal: AbortSignal, crumb?: number): Promise<readonly Found[]> {
   let area = roomy(asked, ROOM, photo), best: ReturnType<typeof meant> = null;
   for (let again = 0; ; again += 1) {
     const raw = await find(viewOf(photo, area).part, signal);
     signal.throwIfAborted();
-    best = meant(raw, area, asked);
+    best = meant(raw, area, asked, crumb);
     const at = best && boxIn(runsOf(best.cover, area.right - area.left, area.bottom - area.top, 128)), size = { width: area.right - area.left, height: area.bottom - area.top };
     if (!at || again >= WIDENED) break;
     // It runs into a side that is not the end of the photo: the box was too small there.
@@ -202,7 +204,7 @@ async function looks(photo: Pixels, asked: Box, find: FindThing, signal: AbortSi
     const x = Math.round(size.width * MORE_ROOM), y = Math.round(size.height * MORE_ROOM);
     area = within({ left: area.left - (hits.includes('left') ? x : 0), top: area.top - (hits.includes('top') ? y : 0), right: area.right + (hits.includes('right') ? x : 0), bottom: area.bottom + (hits.includes('bottom') ? y : 0) }, photo);
   }
-  const wide = roomy(asked, MORE_ROOM, photo), again = meant(await find(viewOf(photo, wide).part, signal), wide, asked);
+  const wide = roomy(asked, MORE_ROOM, photo), again = meant(await find(viewOf(photo, wide).part, signal), wide, asked, crumb);
   signal.throwIfAborted();
   return [...(best ? [{ ...best, area, grid: GRID }] : []), ...(again ? [{ ...again, area: wide, grid: GRID }] : [])];
 }
@@ -224,14 +226,14 @@ async function byGround(photo: Pixels, asked: Box, byModel: readonly Found[], si
 type Small = Parameters<typeof cutOutInBox>[0];
 
 /** What at least two of three say of each pixel: the one sees print as ground, another loses a handle, the third takes a cord along. */
-function voted(all: readonly [Found, Found, Found], photo: Size, asked: Box): Found | null {
+function voted(all: readonly [Found, Found, Found], photo: Size, asked: Box, crumb?: number): Found | null {
   const area = within({ left: Math.min(...all.map((one) => one.area.left)), top: Math.min(...all.map((one) => one.area.top)), right: Math.max(...all.map((one) => one.area.right)), bottom: Math.max(...all.map((one) => one.area.bottom)) }, photo), width = area.right - area.left, raw = new Uint8Array(width * (area.bottom - area.top));
   const nothing = new Uint8Array(width), rows = all.map(() => new Uint8Array(width)) as [Uint8Array, Uint8Array, Uint8Array], [ones, twos, threes] = rows;
   for (let y = area.top, p = 0; y < area.bottom; y += 1) {
     all.forEach(({ area: at, cover }, n) => { const wide = at.right - at.left, from = (y - at.top) * wide; rows[n]!.set(nothing); if (y >= at.top && y < at.bottom) rows[n]!.set(cover.subarray(from, from + wide), at.left - area.left); });
     for (let x = 0; x < width; x += 1, p += 1) { const a = ones[x]!, b = twos[x]!, c = threes[x]!, low = a < b ? a : b, high = a < b ? b : a, most = high < c ? high : c; raw[p] = low > most ? low : most; }
   }
-  const mine = meant(raw, area, asked);
+  const mine = meant(raw, area, asked, crumb);
   return mine && { ...mine, area, grid: GRID };
 }
 /** Pale parts of a thing are see-through to the finder: away from its outer rim it is as solid as its colors say, and small pale spots are solid in any case. An opening is quite clear, not pale. */

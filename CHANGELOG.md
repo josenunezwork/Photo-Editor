@@ -48,6 +48,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Ask takes a thing in the photo for a typing error far less often. "Darken the couch" was read as "darken the touch", and "stroller", "boots", "folder" and "marker" were changed in the same way. Real typing errors are still put right, also where the slip makes another word, as in "turn up the contract".
 - "Put it in an album" is no longer taken for a new scene, and "put it in my project" is no longer just refused. Ask asks what you meant.
 - "Make it bolder" gives more contrast and color. Before, it made the photo colder.
+- Where Ask in the Mac app uses your own `claude` command, each later step of a wish reads your photos and your words from what Claude keeps for five minutes, at a much lower rate. Before, all of it was kept for an hour, at a higher rate, and read anew with every step. Ask also goes on as soon as an answer is whole.
+- Where Ask works with Python programs, its look at a result says less where all is fine, and is a little quicker.
+- Ask tells you when a goal of your wish was not met, even if it is small.
+- On Ask's stage the picture of a step is sharp now.
 - **Restore Old Photo** keeps the repairs you switched on when you go on to the Healing Brush. The button then says **Keep and Use the Healing Brush**. Before, they were lost. One **Undo** takes them back.
 - A new **Vibrance** treats dark skin as gently as light skin. Before, it raised the color of dark skin more. Other colors are as before, and so is every Vibrance in saved photos and Looks.
 - Ask still knows the looks it kept in a photo after an effect gets a newer rule, and changes them instead of laying a second one on top. A look it changes
@@ -76,16 +80,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Wishes in Python from the command line (`npm run ask -- python`)
 - On the ladder (`--ladder`), Gemini Helium (thinking low, over your Google API key) takes Sonnet’s place between Haiku and Opus. Without a Google key the ladder leaves out the step between and goes from Haiku straight to Opus.
+- A photo can be taken apart into its named layers in one step (`cg.parts`): each thing is found by the app's own finder, each layer keeps a soft edge cleaned of its neighbors, small hidden spots are filled behind front parts while large ones stay clear and say so, and with all layers on the layers match the photo.
 - A result of 50 megapixels that is new all over is checked and looked at like any other. Before, such a run could stop because checking it took too much memory. Programs for large photos need less memory, too.
 - What you should look at yourself is told on a line of its own, and no longer only in a later sentence of the note.
 - On a Mac, the app's part takes about 3.7 GB of memory at its peak, where it took about 5, when a program makes a layered file of 43 megapixels
   and changes its words. What the Python program itself takes comes on top of that.
 - Several like things in one large photo are found in about a quarter less time.
 - When a program takes a thing out of a photo, what stands beside it stays exactly as it was. Where the filling shows, or a shadow or a part of the thing is left, it says so and where.
-- On boards, brick, cloth and other ground with a pattern, the place of a removed thing can now be filled with that pattern, and no longer only softly. This needs the larger fill on your Mac: `npm run desk:models` brings it, after a yes.
+- More of the fillings that show are now told, with the place: a hard edge around it, a straight line through it, an even patch where the ground has a pattern, one piece of the ground that lies there several times, marks across wood or cloth, or a narrow piece of the thing beside the mask. Of several fillings that show, you mostly get the one that shows least. Some can still be missed, so look at the place.
+- Two more such faults are told: a soft cloud left in a calm sky, and, in a large filled place, joints and fine lines that go on in another width, color or place. A clear sky over trees is no longer called a smear.
+- Without the larger fill, taking a thing off boards takes about a fifth less time.
+- On boards, brick, cloth and other ground with a pattern, the place of a removed thing can now be filled with that pattern, and no longer only softly. This needs the larger fill on your Mac: `npm run desk:models` brings it, after a yes. Programs that run inside the Mac app fill without it, as before, and no longer name that command.
 - **Ctrl-C** no longer throws a finished picture away: you get it, with the word that the check was not finished. The same holds when the time runs out. Press **Ctrl-C** once more to end at once.
 - A white or pale gray thing that gets a dark color keeps its gleam as a soft one, and no longer as a white spot with a hard rim. Where its light side was burnt out to white in the photo, the program says so. A broad faint shine can still be lost, and then nothing is said.
-- White words, a logo or a label on a pale gray, sand or linen thing mostly stay white when a program gives it a dark color; they used to sink into it. On coarse linen a large word can still be lost. On a speckled thing the letters can get a ragged rim, and pieces of the old color can stay beside them. Neither is told. A print that can hardly be read in the new color, like black words on navy, is named with its place. So is a label that a strong gleam runs into. A label hardly lighter than its box can still be lost without a word.
+- White words, a logo or a label on a pale gray, sand or linen thing mostly stay white when a program gives it a dark color; they used to sink into it. Red, gold or green words on a white label keep their color. On coarse cloth a faint word can still be lost, or one letter of it stay dim, without a word; a large one that could not be kept whole is named. On a speckled thing the print comes back or is lost, and both are named, because pieces of the old color can hang on the letters. A print that can hardly be read in the new color, like black words on navy, is named with its place. So is a label that a strong gleam runs into. A label hardly lighter than its box can still be lost without a word.
 - The edge of a thing with a new color has no flecks of the old color and no thin rim of the new one. That also holds where the mask is a little too narrow. In fur single hairs can keep the old color.
 - A new color takes as long as the thing is large, and no longer as the photo is: a few seconds in a photo of 48 megapixels, where it took eleven.
 - A new shadow fades out softly before the edge of its picture, so it no longer ends in a straight line on a larger page.
@@ -119,7 +127,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Cut-outs in Python and in Ask
 - A program at the Python desk gets its cut-outs from the app's stronger model where it is on your Mac, and the smaller one looks a second time, for each of them loses parts that the other one keeps. Without the stronger one all works as before, and a program says once how you get it: `npm run desk:models` brings it (162 MB) and asks first. Programs that run inside the Mac app cut with the smaller one, as before.
+- In Python programs hair and fur get a finer edge where the two networks for edges are on your Mac: `npm run desk:edges` brings them, after a yes.
 - A right cut-out is seldom called doubtful any more. What does speak against one is said in words: a part that may be missing, a piece that hangs free in an opening, wire in nearly the color of its ground.
+- A cut-out in Python keeps a small part that lies apart from its thing, as a price tag on its thread, and names the place. A loose bead that no model saw is named too, where nothing else on the ground looks like it, and so is the stretch where a part such as a foot may be missing.
 - The pale middle of a plate, a tray, a dial or a mirror with a dark rim is no longer taken for the ground behind a ring, in Python and in Ask. Rings, frames and handles stay open; one whose sides lean outward, seen from above, can be filled, and then the place is named. Where the photo does not show which of the two it is, the place is named.
 - On a busy Mac the same photo gives the same cut-out. Where a model did not answer in time it is said, and that cut-out is made anew the next time.
 - A cut-out from a photo of 48 megapixels takes about 4.5 GB of memory at its peak, where it took about 10.

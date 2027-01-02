@@ -111,15 +111,19 @@ def without_what_was_left(view, hole, drawn, window, length, draw):
             break
         met |= more
 
+    grounds = _hanging_together(~inside, photo, SAME)
+
     def was_left(piece):
         size = np.count_nonzero(piece)
         if size < LEAST_CELLS or away[piece].max() > ENDS * reach or np.count_nonzero(_touched(redrawn & ~piece, piece)) < least:
             return False
         if _share_that_goes_on(piece, photo, ~inside, (away > reach) | (off >= BESIDE)) > GOES_ON or off[piece].mean() < CLEARLY:
             return False
-        # Its color stands nowhere farther out. Or the ground has that color, too: then it is all in the thing's own, and has light and shade as no ground has.
+        # Its color stands nowhere farther out. Or the ground has that color, too: then it does not hang together with that ground, is all in the thing's own, and has light and shade as no ground has.
         if (others[piece] > SAME).mean() >= MOSTLY:
             return True
+        if np.isin(grounds[piece], np.unique(grounds[~inside & (away > reach)])).mean() >= MOSTLY:
+            return False
         groups = _hanging_together(np.where(inside, (off >= BESIDE) | core, piece), photo, SMOOTH)
         return colors[piece].mean() <= SAME / 2 and np.isin(groups[piece], np.unique(groups[core])).mean() < MOSTLY
 

@@ -31,7 +31,7 @@ export const MOST_WHY = 4000;
 /** `# stage 2: lay it` says the same as `# stage: lay it`. */
 const NUMBERED = /^(# ?stage)[ \t]+\d+[ \t]*[:.)–-]/gimu;
 const SAYS: Readonly<Record<string, string>> = {
-  find: 'Looking for what is in the picture', cutout: 'Cutting it out', recolor: 'Changing a color', match: 'Matching light and color', relight: 'Changing the light', shadow: 'Laying a shadow', clear: 'Clearing something away', text: 'Setting the words',
+  find: 'Looking for what is in the picture', cutout: 'Cutting it out', edge: 'Finishing its edge', recolor: 'Changing a color', match: 'Matching light and color', relight: 'Changing the light', shadow: 'Laying a shadow', clear: 'Clearing something away', text: 'Setting the words',
   doc: 'Making the layered file', print_on: 'Printing it on', shading_of: 'Reading folds and shading', sticker: 'Making a sticker', paragraph: 'Setting the words', plate: 'Setting the words', text_on_arc: 'Setting the words', write_on: 'Finding room for the words',
 };
 const saysOf = (tool: string): string => SAYS[tool] ?? 'Working on the picture';

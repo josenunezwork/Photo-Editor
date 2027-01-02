@@ -29,7 +29,7 @@ export const MOST_DESK_PICTURES = 36, MOST_DESK_WORDS = 120_000;
 export const PAGE_WORTH_KEEPING = 4000;
 export interface ModelAsk { readonly for: AskFor; /** At the desk: one look at what was made, no step of whoever leads. It is asked to think as little as every other look. */ readonly isLook?: true; /** `lead`: whoever works at the desk (askDesk/takeDesk.ts), and on the command line the writer of a hard wish; nothing else is asked of it, and nothing with a key. */ readonly model: 'small' | 'large' | 'lead'; readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] }
 export interface AnswerTokens { readonly in: number; readonly out: number; readonly cached?: number; readonly thoughts?: number }
-export interface ModelAnswer { readonly text: string; readonly usd: number; readonly ms: number; /** Who gave it, where whoever asked needs to know. */ readonly by?: ModelAsk['model']; readonly tokens?: AnswerTokens }
+export interface ModelAnswer { readonly text: string; readonly usd: number; readonly ms: number; /** Who gave it, where whoever asked needs to know. */ readonly by?: ModelAsk['model']; /** What its maker calls it. */ readonly model?: string; readonly tokens?: AnswerTokens }
 
 /** No answer can come for now: the credit is used up, the key is refused, the net is gone. What was done is kept. */
 export class NoAnswer extends Error {}

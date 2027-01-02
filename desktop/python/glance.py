@@ -12,7 +12,7 @@ from scipy import ndimage
 
 import cg
 import standing
-from cg import check
+from cg import check, fine_edge
 from cg.pictures import LAYERED
 from cg.rooms import margin_of
 from cg.view import show_bare
@@ -67,7 +67,8 @@ class Seen:
             if (photo[..., 3] < 250).mean() > 0.01:
                 continue
             try:
-                out[name] = np.array(cg.cutout(photo).mask)
+                with fine_edge.without():
+                    out[name] = np.array(cg.cutout(photo).mask)
             except (cg.NothingFound, RuntimeError):
                 pass
         return out
@@ -91,7 +92,8 @@ class Seen:
         if self.source is None:
             return None
         try:
-            cut = cg.cutout(self.photos[self.source])
+            with fine_edge.without():
+                cut = cg.cutout(self.photos[self.source])
         except (cg.NothingFound, RuntimeError):
             return None
         mask = cut.mask
@@ -261,7 +263,8 @@ def given(name, has_ruler=True, layered=1):
         says.append(f'{clear:.0%} of it is see-through' + (f'; what is drawn lies in ({", ".join(map(str, box))})' if box else ''))
     else:
         try:
-            cut = cg.cutout(img)
+            with fine_edge.without():
+                cut = cg.cutout(img)
             box = [int(v) for v in cut.box]
             says.append(f'cg.cutout(img) finds one thing in ({", ".join(map(str, box))}), {float(cut.mask.mean()):.0%} of the picture' + ('' if cut.sure else f', and is not sure of it: {cut.why}'))
         except (cg.NothingFound, RuntimeError):

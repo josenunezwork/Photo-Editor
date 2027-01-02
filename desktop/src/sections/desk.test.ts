@@ -51,7 +51,9 @@ const { appendFileSync, readFileSync, writeFileSync } = require('node:fs'), { jo
 const mode = readFileSync(join(__dirname, 'mode'), 'utf8'), args = process.argv.slice(2), after = (name) => args[args.indexOf(name) + 1], model = after('--model');
 appendFileSync(join(__dirname, 'asked.jsonl'), JSON.stringify({ at: Date.now(), model, effort: after('--effort'), page: after('--system-prompt'), env: Object.keys(process.env), content: JSON.parse(readFileSync(0, 'utf8')).message.content }) + '\\n');
 const looks = () => { const all = JSON.parse(readFileSync(join(__dirname, 'looks'), 'utf8')), nth = readFileSync(join(__dirname, 'asked.jsonl'), 'utf8').split('\\n').filter((line) => line.includes('"effort":"low"')).length; return JSON.stringify(all[Math.min(nth, all.length) - 1]); };
-if (mode === 'hang' || (mode === 'top hangs' && model.includes('opus'))) { process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1000); writeFileSync(join(__dirname, 'pid'), String(process.pid)); }
+const isFirst = readFileSync(join(__dirname, 'asked.jsonl'), 'utf8').trim().split('\\n').length === 1, stay = () => { process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1000); appendFileSync(join(__dirname, 'pids'), process.pid + '\\n'); };
+if (mode === 'stays, then hangs') { stay(); if (isFirst) console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'From ' + model })); }
+else if (mode === 'hang' || (mode === 'top hangs' && model.includes('opus'))) { process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1000); writeFileSync(join(__dirname, 'pid'), String(process.pid)); }
 else if (mode === 'writes' || mode === 'top hangs') console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: after('--effort') === 'low' ? looks() : after('--system-prompt').startsWith('Two programs') ? '{"parts": [], "why": "They are the same.", "better": 1}' : readFileSync(join(__dirname, 'program'), 'utf8') }));
 else if (mode === 'fail' || (mode === 'no opus' && model.includes('opus'))) process.exit(1);
 else setTimeout(() => console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'From ' + model })), mode === 'slow' ? 300 : 0);`;
@@ -90,7 +92,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
   afterEach(async () => { shut(); shut = () => undefined; vi.unstubAllEnvs(); for (const { children, section } of apps) { await section.stop?.(); for (const one of children) one.kill('SIGKILL'); } apps = []; });
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
-  const does = (mode: 'answer' | 'fail' | 'hang' | 'no opus' | 'slow' | 'top hangs' | 'writes'): void => { writeFileSync(join(claude, 'mode'), mode); };
+  const does = (mode: 'answer' | 'fail' | 'hang' | 'no opus' | 'slow' | 'stays, then hangs' | 'top hangs' | 'writes'): void => { writeFileSync(join(claude, 'mode'), mode); };
   /** Every look in its turn, and the last one for all that come after it. */
   const sees = (...grades: readonly ('fine' | 'back')[]): void => { writeFileSync(join(claude, 'looks'), JSON.stringify(grades.map((grade) => ({ answers: [{ q: 'wish', see: grade === 'fine' ? 'All there.' : 'The box is still blue.', grade, kind: grade === 'fine' ? null : 'other', picture: 1, at: grade === 'fine' ? null : [10, 10, 40, 30], stage: null }, { q: 'words', see: 'There are none.', grade: 'fine' }] })))); };
   const asked = (): readonly Asked[] => (existsSync(join(claude, 'asked.jsonl')) ? readFileSync(join(claude, 'asked.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Asked) : []);
@@ -107,7 +109,8 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       },
       models: (one, root) => deskModelsFor(context, one, root, safeStorage, {
         signIn: () => { const now = signIn; steps.push('look'); onSignIn(); return Promise.resolve({ id: 'claude', ...now }); },
-        ai: { makeTempDir: () => { steps.push('files'); return Promise.resolve(mkdtempSync(join(home, 'run-'))); }, detect: () => { steps.push('list'); return Promise.resolve({ clis: [], local: [], needsCheck: [], runnable: new Map([['claude', { kind: 'claude', id: 'claude', path: join(claude, 'claude'), version: '9.0.0' }]]) }); }, spawn: (file, args, options) => { steps.push('start'); return spawn(file, [...args], options); } },
+        // So long that only a Stop or a quit ends a claude that stays after its answer.
+        ai: { leaveMs: 600_000, makeTempDir: () => { steps.push('files'); return Promise.resolve(mkdtempSync(join(home, 'run-'))); }, detect: () => { steps.push('list'); return Promise.resolve({ clis: [], local: [], needsCheck: [], runnable: new Map([['claude', { kind: 'claude', id: 'claude', path: join(claude, 'claude'), version: '9.0.0' }]]) }); }, spawn: (file, args, options) => { steps.push('start'); return spawn(file, [...args], options); } },
       }),
     });
     const route = createRoute({ getWindow: () => window, sections: { names: ['window', 'desk'], sections: new Map([['desk', section]]) } });
@@ -282,6 +285,16 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       expect(pythonsOf(one)).toEqual([]);
     });
 
+    it('a question after a look begins with a piece that is letter by letter the first question, and nothing of a look at the result is kept', async () => {
+      does('writes');
+      const one = app(shipped), job = await begin(one, `${OPEN}try:\n    seen\nexcept NameError:\n    seen = True\n    cg.show(red)\n    cg.look('Is it red?')\ncg.finish(red, 'It is red.')`);
+      expect((await read(one, job)).at(-1)).toMatchObject({ is: 'ended', end: 'done' });
+      const [first, then, ...looks] = asked(), many = first!.content.length;
+      expect(then!.content.slice(0, many)).toEqual([...first!.content.slice(0, -1), { ...first!.content.at(-1), cache_control: { type: 'ephemeral' } }]);
+      expect(then!.content[many]!.text).toMatch(/^\nYou wrote this/u);
+      expect([first, then, ...looks].map((one) => one!.env.filter((name) => name.includes('PROMPT_CACHING')))).toEqual([['FORCE_PROMPT_CACHING_5M'], ['FORCE_PROMPT_CACHING_5M'], ['DISABLE_PROMPT_CACHING'], ['DISABLE_PROMPT_CACHING']]);
+      expect(JSON.stringify(looks)).not.toContain('cache_control');
+    });
     it('where Sonnet does not get there Opus goes on, on a plan, and the one result that stands comes with what speaks against it', async () => {
       does('writes'); sees('back');
       const one = app(shipped), job = await begin(one, `${OPEN}cg.finish(red, 'It is red.')`), rows = await read(one, job), end = rows.at(-1)!, all = asked();
@@ -380,7 +393,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
 
     it('Sonnet begins and looks, also where the wish is hard, and Opus answers only what its own step asks: with the page, the words and no key', async () => {
       vi.stubEnv('ANTHROPIC_API_KEY', KEY);
-      expect(await heard([question('writer', `The wish:\n${HARD}`), question('eye', 'Look.'), ON_TOP, WRITE])).toEqual([{ text: 'From claude-sonnet-5-6', usd: 0, by: 'large' }, { text: 'From claude-sonnet-5-6', usd: 0, by: 'large' }, { text: 'From claude-opus-5-6', usd: 0, by: 'lead' }, { text: 'From claude-sonnet-5-6', usd: 0, by: 'large' }]);
+      expect(await heard([question('writer', `The wish:\n${HARD}`), question('eye', 'Look.'), ON_TOP, WRITE])).toEqual([['claude-sonnet-5-6', 'large'], ['claude-sonnet-5-6', 'large'], ['claude-opus-5-6', 'lead'], ['claude-sonnet-5-6', 'large']].map(([model, by]) => ({ text: `From ${model}`, usd: 0, by, model })));
       expect(asked().map(({ effort }) => effort)).toEqual(['medium', 'low', 'medium', 'medium']);
       expect(asked()[0]).toMatchObject({ page: PAGE, content: [{ type: 'text', text: `The wish:\n${HARD}` }] });
       expect(asked().flatMap(({ env }) => env)).not.toContain('ANTHROPIC_API_KEY');
@@ -410,7 +423,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       expect(await heard([WRITE, WRITE], { pays })).toMatchObject([{ why: `${OTHER_SIGN_IN}.` }, { why: `${OTHER_SIGN_IN}.` }]);
       expect(asked()).toEqual([]);
       signIn = { installed: true, signedIn: 'yes', ...(pays === 'unknown' ? {} : { paidBy: pays }) };
-      // Looked at twice for each question: when it comes, and when its turn has come.
+      // Looked at twice for the first question, when it comes and when its turn has come, and once for each later one.
       let looks = 0;
       onSignIn = () => { looks += 1; if (looks === 2) signIn = other; };
       const all = await heard([WRITE, WRITE], { pays });
@@ -436,7 +449,7 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
 
     it('what pays is looked at last of all, when the list of commands and the files are ready', async () => {
       await heard([WRITE, WRITE]);
-      expect(steps).toEqual(['look', 'list', 'files', 'look', 'start', 'look', 'files', 'look', 'start']);
+      expect(steps).toEqual(['look', 'list', 'files', 'look', 'start', 'files', 'look', 'start']);
     });
 
     it.each([[{ installed: true, signedIn: 'no' }, 'not signed in'], [{ installed: false, signedIn: 'no' }, 'not on this Mac']] as const)('a claude that is gone or signed out is not asked, and after an answer nobody reads that nothing was sent: %o', async (later, words) => {
@@ -476,6 +489,16 @@ describe('the door to the Python desk', { timeout: 120_000 }, () => {
       if (how === 'Quit') { await one.section.stop?.(); expect(isAlive(pid)).toBe(false); } else void one.call('desk.stop', { id: job.id });
       await until(() => !isAlive(pid));
       expect(Date.now() - from).toBeLessThan(1000);
+    });
+
+    it.each(['Stop', 'Quit'])('%s ends also the claude that has answered already and has not gone yet', async (how) => {
+      does('stays, then hangs');
+      const one = app(asking), job = await wish(one, [WRITE, WRITE]), path = join(claude, 'pids'), pids = (): number[] => (existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').map(Number) : []);
+      await until(() => pids().length === 2);
+      const both = pids();
+      expect(both.map(isAlive)).toEqual([true, true]);
+      if (how === 'Quit') { await one.section.stop?.(); expect(both.map(isAlive)).toEqual([false, false]); } else void one.call('desk.stop', { id: job.id });
+      await until(() => !both.some(isAlive));
     });
 
     describe('with the person’s key', () => {
