@@ -1,9 +1,11 @@
 /** Keep, when the bar holds photos of a project: its pictures go back into that project, all else to Downloads. Then it says where each went. */
 import { namesOf } from '@/lib/automation/programBox/manyNames';
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
+import { projectChangesNewestFirst, projectChangeUndone, subscribeProjectChangeRetired } from '@/state/projectUndoStack';
 import { unpacked, type PictureResult } from '@/ui/canvas/program-box-lazy/packedPictures';
 
 import { photoOfProject, type HomeProject, type KeptPicture, type MadePicture } from './projectFiles';
@@ -37,19 +39,46 @@ async function pixelsOf({ bytes, height, packed, width }: PictureResult): Promis
   return { width: read.width, height: read.height, data: new Uint8ClampedArray(read.data.buffer as ArrayBuffer, read.data.byteOffset, read.data.byteLength) };
 }
 
-/** Where each lies by now, across every press of Keep. */
+interface Kept { readonly made: string; readonly photo: LibraryDocumentRef | null; readonly how: KeptPicture; /** It is not kept any more. */ readonly back: () => void }
+/** One press of Keep, and its step in the project's Undo. */
+interface Press { step: ProjectChange | null; pictures: Kept[] }
+function stands({ step }: Press, { how, photo }: Kept): boolean {
+  if (!step) return true;
+  // A step can go back photo by photo, and an Undo can leave some where they are.
+  const still = how.is === 'version' ? step.kept?.still?.() : undefined;
+  return still && !(still instanceof Promise) ? still.includes(photo!.id) : !projectChangeUndone(step);
+}
+const stepsOf = (projectId: string): readonly ProjectChange[] => { const project = useLibraryStore.getState().projects.find(({ id }) => id === projectId); return project ? projectChangesNewestFirst(projectId, project.createdAt) : []; };
+
+/** Where each lies by now, across every press of Keep. What the project's Undo takes back is out of it again. */
 export class WentWhere {
-  private readonly pictures: { readonly made: string; readonly photo: LibraryDocumentRef | null; readonly how: KeptPicture }[] = [];
+  private readonly presses: Press[] = [];
   private readonly files: string[] = [];
-  /** Presses of Keep that put pictures into the project: each is a step of its Undo. */
-  private steps = 0; private isNew = false;
-  press(): void { this.isNew = true; }
-  picture({ of, title }: MadePicture, how: KeptPicture): void { if (this.isNew || this.steps === 0) { this.isNew = false; this.steps += 1; } this.pictures.push({ made: title, photo: of?.ref ?? null, how }); }
+  /** A press of Keep: `keep` puts its pictures into the project and tells of each by `picture`. */
+  async press(projectId: string, keep: () => Promise<void>): Promise<void> {
+    const before = stepsOf(projectId), press: Press = { step: null, pictures: [] };
+    this.presses.push(press);
+    // One that breaks off has its step, too.
+    try { await keep(); } finally { press.step = stepsOf(projectId).find(one => !before.includes(one) && (one.kept !== undefined || one.field === 'added')) ?? null; }
+  }
+  picture({ of, title }: MadePicture, how: KeptPicture, back: () => void): void { this.presses.at(-1)!.pictures.push({ made: title, photo: of?.ref ?? null, how, back }); }
   file({ name }: ProgramBoxResult): void { this.files.push(last(name)); }
+  /** Lets go of all that was taken back since, and says how many that were. */
+  takenBack(): number {
+    let count = 0;
+    for (const press of this.presses) press.pictures = press.pictures.filter((one) => { const isHere = stands(press, one); if (!isHere) { count += 1; one.back(); } return isHere; });
+    return count;
+  }
   /** Empty while nothing is kept. */
   get words(): string {
-    const { files, pictures } = this, versions = pictures.filter(({ how }) => how.is === 'version').map(({ photo }) => photo!.title), own = pictures.filter(({ how }) => how.is === 'photo' && !how.why).map(({ made }) => made);
+    const { files } = this, presses = this.presses.filter(one => one.pictures.length > 0), pictures = presses.flatMap(one => one.pictures), versions = pictures.filter(({ how }) => how.is === 'version').map(({ photo }) => photo!.title), own = pictures.filter(({ how }) => how.is === 'photo' && !how.why).map(({ made }) => made);
     const beside = pictures.flatMap(({ how, made, photo }) => (how.is === 'photo' && how.why && photo ? [COPY.beside(photo.title, COPY.why[how.why], made)] : []));
-    return [...(versions.length ? [COPY.versions(versions)] : []), ...(own.length ? [COPY.photos(own)] : []), ...beside, ...(files.length ? [COPY.downloads(files)] : []), ...(pictures.length ? [COPY.undo(this.steps)] : [])].join(' ');
+    return [...(versions.length ? [COPY.versions(versions)] : []), ...(own.length ? [COPY.photos(own)] : []), ...beside, ...(files.length ? [COPY.downloads(files)] : []), ...(presses.length ? [COPY.undo(presses.length)] : [])].join(' ');
   }
+}
+
+/** Hears of every change that Undo could have made to a project. */
+export function hearOfUndo(listener: () => void): () => void {
+  const stops = [subscribeProjectChangeRetired(listener), useLibraryStore.subscribe((now, was) => { if (now.projects !== was.projects) listener(); })];
+  return () => { for (const stop of stops) stop(); };
 }

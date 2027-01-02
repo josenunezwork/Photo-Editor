@@ -43,7 +43,7 @@ import { checkStillThere, fixWhatMayLeave, untilInFront } from '@/ui/canvas/prog
 import { lookAtDraft } from './draftLook';
 import { declineLacks, isEngineOff, lacksModel, provide } from './cutterHere';
 import { keepStay, stayUnder } from './deskStays';
-import { picturesFor, projectOf, WentWhere } from './keepInProject';
+import { hearOfUndo, picturesFor, projectOf, WentWhere } from './keepInProject';
 import { QUIET, saysOriginalsStand } from './quietLines';
 import { filesForOne, inItsPlace, namesMadeOf } from './mendOne';
 import type { GoesOn, PhotoDesk, PhotoEnd, PhotoJob, PhotoWay } from './photoRoad';
@@ -60,6 +60,7 @@ const COPY = {
   aside: (name: string) => `It goes on as soon as you turn back to “${name}”.`, ready: (name: string) => `It is ready. Turn back to “${name}” to see and keep it.`, laying: 'It is just being laid on your photo. Press Keep again in a moment.', closed: 'The photo this was for is closed, so nothing was laid on it.', notInFront: (name: string) => `This was for “${name}”, and another photo is in front, so nothing was laid on it.`,
   mendSaid: (name: string, why: string, place: string, made: readonly string[]) => `Only “${name}”: ${why}${place} All the others are right and stay as they are. Make this one again so that it still belongs to them: the same ground, size and place as your program gave it, saved as ${made.join(', ')}. Change nothing but what is wrong.`, mendPlace: (box: readonly number[]) => ` It lies at [${box.join(', ')}] of the result's own pixels.`,
   mendGoes: (who: string, name: string, beside: readonly string[], hasPictures: boolean) => `sends your words again${hasPictures ? `, with small pictures and close views, some at full size, of “${name}” alone and of its result${beside.length > 0 ? `, and with ${namesOf(beside, 3)}` : ''},` : `, about “${name}” alone,`} to ${who}.`, mended: (name: string) => `“${name}” is done again. All the others are as they were.`, mendUnseen: 'Nobody has looked at this one since it was made again. Please look yourself.', notMended: (name: string) => `What came back was not “${name}” alone, so nothing was put in its place.`,
+  takenBack: (count: number) => `Undone. ${count === 1 ? 'One is' : `${String(count)} are`} not kept any more, and can be kept again.`,
   keptSome: (kept: number, left: number) => `${String(kept)} ${kept === 1 ? 'is' : 'are'} kept. ${left === 1 ? 'One is' : `${String(left)} are`} still to look at.`,
   unchecked: 'You stopped the check. Please look yourself.', lastAgain: 'That did not work. This is the result from before.', soFar: 'It ended early. This is what it had made so far.', noChange: 'Nothing has changed: what came out is the same as your photo. Say it in other words, then try again.', filesStay: 'What was made is still here, as a file.', notDone: (names: string) => `Not done yet: ${names}.`, byHand: 'Edges were traced by hand, without the cut-out model.', notThis: 'Ask does not do this to a picture of a person.', wrong: 'Your program ran, and the person looked at its result. What is still wrong with it? Your program was:',
 } as const;
@@ -201,6 +202,21 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   let stop = new AbortController(), /** What is shown. */ last: Result | null = null, /** The last one that waited for Keep: the first three of many take its place only on the screen. */ stood: Result | null = null, now: Turn | null = null, question: { readonly asked: string; readonly program: string; readonly mends: Mend | null } | null = null, answers: NonNullable<ProgramTask['answers']> = [], /** Those that a try came to its end with, good or not: Stop takes back only what was said since. */ settled = answers, /** What was said of single photos: for the next wish about all of them, never for another single one. */ ofOnes: typeof answers = [], live: ProgramLive | null = null, /** Why the photo does not show the result. */ hindered: string | null = null, /** A result lies there and waits for Keep. */ stands = false, /** The plan that stands. */ asked: AskPlan | null = null, /** The person looks at the price, or at an offer. */ priced: ((yes: LacksClick | null) => void) | null = null, /** What the offer is about. */ offered: Lacks | null = null, /** Not Now to the cut-out model: the way without the photo tools. */ isByHand = false, /** Not Now to it, and the photo tools go on. */ isCutDeclined = false, desk: PhotoDesk | null = null, /** On its way to Downloads right now. */ onTheWay: UnsavedFile | null = null;
   /** Until the bar is closed. */
   const closed = new AbortController(), went = new WentWhere();
+  /** Since the last Keep. */
+  let undone = 0, isFollowing = false;
+  /** What the project's Undo takes back while this still lies there is made and not kept again. */
+  const hearBack = (): void => {
+    const count = went.takenBack();
+    undone += count;
+    if (count > 0 && last) send({ kind: 'did anew', lines: [COPY.takenBack(undone), ...(went.words ? [went.words] : [])], keeps: keepsOf(last) });
+  };
+  const followUndo = (): void => {
+    hearBack();
+    undone = 0;
+    if (isFollowing) return;
+    isFollowing = true;
+    closed.signal.addEventListener('abort', hearOfUndo(hearBack), { once: true });
+  };
   const three = wish.files ? firstThree(wish.files) : null;
   /** What came of the look at those. */
   let threeSeen: 'all' | 'some' | 'none' = 'none';
@@ -590,10 +606,10 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       }
       // What lies in Downloads or on the photo already is not kept a second time.
       const wanted = one.results.filter((result, at) => result.kind !== 'layer' && !leaveOut.includes(names[at] ?? result.name) && !undecided.includes(names[at] ?? result.name)), project = projectOf(one.over), pictures = project ? picturesFor(one.results, names, one.over!) : null, inProject = wanted.filter(result => pictures?.has(result) && !one.saved.has(result)), open = wanted.filter(result => !pictures?.has(result) && !one.saved.has(result));
-      went.press();
       try {
-        if (project && pictures && inProject.length > 0) await project.keep(project.projectId, inProject.map((result) => { const made = pictures.get(result)!; return { ...made, picture: () => { onTheWay = unsavedFile(one, result); return made.picture(); } }; }), wish.words, closed.signal,
-          (at) => { onStep(PROGRAM_BOX_COPY.saving(at, inProject.length)); }, (at, how) => { const result = inProject[at]!; onTheWay = null; one.saved.add(result); went.picture(pictures.get(result)!, how); });
+        followUndo();
+        if (project && pictures && inProject.length > 0) await went.press(project.projectId, () => project.keep(project.projectId, inProject.map((result) => { const made = pictures.get(result)!; return { ...made, picture: () => { onTheWay = unsavedFile(one, result); return made.picture(); } }; }), wish.words, closed.signal,
+          (at) => { onStep(PROGRAM_BOX_COPY.saving(at, inProject.length)); }, (at, how) => { const result = inProject[at]!; onTheWay = null; one.saved.add(result); went.picture(pictures.get(result)!, how, () => { one.saved.delete(result); }); }));
         await saveResults(open, name => given.get(name), (at) => { onTheWay = unsavedFile(one, open[at]!); onStep(PROGRAM_BOX_COPY.saving(at, open.length)); }, (result) => { one.saved.add(result); if (project) went.file(result); }, () => closed.signal.aborted);
       } catch (error) {
         if (closed.signal.aborted && onTheWay) leaveBehindToo([onTheWay]);
