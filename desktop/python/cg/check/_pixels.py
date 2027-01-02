@@ -114,11 +114,10 @@ def on_gray(img):
     return out
 
 
-def mean_to(img, width, height):
-    """In that size: each pixel the mean of what it covers, a color counting as much as it is there."""
-    rows, cols = _edges(img.shape[0], height), _edges(img.shape[1], width)
+def _means(img, rows, cols):
+    """The mean of each of those cells, a color counting as much as it is there."""
     count = ((rows[1] - rows[0])[:, None] * (cols[1] - cols[0])[None, :]).astype(np.float64)
-    out = np.zeros((height, width, 4), np.uint8)
+    out = np.zeros((*count.shape, 4), np.uint8)
     if is_opaque(img):
         out[..., :3] = np.rint(_sums(img[..., :3], rows, cols) / count[..., None])
         out[..., 3] = 255
@@ -130,17 +129,33 @@ def mean_to(img, width, height):
     return out
 
 
-def scaled(img, edge):
-    height, width = img.shape[:2]
+def mean_to(img, width, height):
+    """In that size: each pixel the mean of what it covers, a color counting as much as it is there."""
+    return _means(img, _edges(img.shape[0], height), _edges(img.shape[1], width))
+
+
+def _size(height, width, edge):
     by = min(1, edge / max(width, height))
-    return mean_to(img, max(1, rounded(width * by)), max(1, rounded(height * by)))
+    return max(1, rounded(height * by)), max(1, rounded(width * by))
+
+
+def scaled(img, edge, near=None):
+    """With a long side of `edge` at most. `near`: a box in that copy; what lies outside of it stays empty, for where nobody looks nothing needs to be worked out."""
+    height, width = _size(*img.shape[:2], edge)
+    if near is None:
+        return mean_to(img, width, height)
+    x0, y0, x1, y1 = near
+    (tops, lows), (lefts, rights) = _edges(img.shape[0], height), _edges(img.shape[1], width)
+    top, left, out = tops[y0], lefts[x0], np.zeros((height, width, 4), np.uint8)
+    part = img[top:lows[y1 - 1], left:rights[x1 - 1]]
+    out[y0:y1, x0:x1] = _means(part, (tops[y0:y1] - top, lows[y0:y1] - top), (lefts[x0:x1] - left, rights[x0:x1] - left))
+    return out
 
 
 def shrunk(cover, edge):
     """The same of a mask."""
     height, width = cover.shape
-    by = min(1, edge / max(width, height))
-    w, h = max(1, rounded(width * by)), max(1, rounded(height * by))
+    h, w = _size(height, width, edge)
     if (w, h) == (width, height):
         return cover
     rows, cols = _edges(height, h), _edges(width, w)
@@ -185,6 +200,13 @@ def most_apart(one, other):
     for part in parts[1:]:
         most = cv2.max(most, part)
     return most
+
+
+def alike(one, other):
+    """Whether all four channels are the same, for each pixel: one number holds them."""
+    if one.strides[-1] != 1 or other.strides[-1] != 1:
+        return (one == other).all(axis=-1)
+    return (one.view(np.uint32) == other.view(np.uint32))[..., 0]
 
 
 def colors_differ(one, other):

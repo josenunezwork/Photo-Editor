@@ -122,6 +122,8 @@ export interface Hands {
   readonly macTools: (masks: string) => MacTools;
   /** What a Python program reaches in the app, on this Mac alone. */
   readonly deskTools: (masks: string) => DeskTools | Promise<DeskTools>;
+  /** Gets the cut-out model of this Mac ready: the first thing that the Python desk does is to cut each photo out. */
+  readonly cutterAhead?: (signal: AbortSignal) => void;
   /** The way that is saved for the app and the command line. */
   readonly savedWay: () => AskWay;
   /** Whether that way can be gone: a sentence when not. */

@@ -130,7 +130,7 @@ ${body}
 
 const TINY_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aU7QAAAAASUVORK5CYII=';
 
-describe('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () => {
+describe.runIf(process.platform === 'darwin')('askHeliumByAgy against a stand-in agy inside macOS sandbox-exec', () => {
   it('runs in an empty read-only temp folder outside the repo, sends inline text/images with no paths or secrets, verifies gemini-helium-low, reports tokens, and removes the folder', async () => {
     const collector = startStderrCollector();
     const standIn = writeStandInAgy('agy-ok', `

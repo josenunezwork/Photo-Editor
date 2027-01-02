@@ -1,5 +1,7 @@
 # Catalogue text support for local engine removal
 
+Result files and trial scripts named here that are not in this folder are in git history. Read one with `git show 3460a750a6:scripts/catalogue/proof/FILE`.
+
 **The opt-in remains unqualified.** The shop-ready count among the 275 marked
 originals and the share of exact-mask gain are unmeasured. The protected-print
 controls passed. The truth and catalogue commands waited 42 minutes without
@@ -31,7 +33,7 @@ pixel. A 7-to-3 projection regression now covers that overlap. All three varied
 controls reached measured removal, donor and LaMa. They preserved all 16
 protected pixels. The checks audited 10 preview and 10 native candidates, with
 two actual native patch replays on the larger control. The maximum worker
-program used 30,830 of 32,768 characters. [Guard receipt](cohortMaskGuardResults.json)
+program used 30,830 of 32,768 characters. Guard receipt (`cohortMaskGuardResults.json`)
 
 ## Method
 
@@ -98,6 +100,6 @@ at `cx-p26census/.tmp/p26census/census.json` with all six red artwork labels.
 The plants command uses the `catalogue-final` and `planted-final` receipts
 under `cx-p27real/.tmp/p27real`. The saved command uses the exact drafts
 under `cx-p10strict/.tmp/p10strict/new-1/runs`. The proof entry points are
-[cohortMaskProof.py](cohortMaskProof.py), [cohortMaskReplay.ts](cohortMaskReplay.ts),
-[cohortMaskResults.py](cohortMaskResults.py) and
-[cohortMaskReview.py](cohortMaskReview.py).
+`cohortMaskProof.py`, `cohortMaskReplay.ts`,
+`cohortMaskResults.py` and
+`cohortMaskReview.py`.

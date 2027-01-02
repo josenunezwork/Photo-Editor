@@ -369,7 +369,7 @@ async function climbWithRungs<Step extends string, Eye extends Step>(
     own.end = end.end;
     own.from = finalChoice?.made.model ?? null;
     return { end, folder: where, ladder: own, record: { program: ran?.record.program ?? [], ran: ran?.record.ran ?? [], redos: ran?.record.redos ?? [], findings: ran?.record.findings ?? [], unread: ran?.record.unread ?? [], answers }, ownDoubts: ran?.made?.ownDoubts ?? [] };
-  } finally { given.close(); if (record) await save(); }
+  } finally { await given.close(); if (record) await save(); }
 }
 
 export function climbLadder(ask: LadderAsk): Promise<LadderRan> {

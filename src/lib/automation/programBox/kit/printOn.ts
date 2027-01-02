@@ -24,6 +24,8 @@ export interface PrintOptions {
   readonly keep?: Picture | readonly Picture[];
   /** The writer has looked, and what the kit doubts is right as it is. */
   readonly anyway?: boolean;
+  /** The corners are those of a print that lay there before, as code reckoned them: no edge is looked for near them or across them. */
+  readonly just?: boolean;
 }
 export type PrintSize = 'small' | 'medium' | 'large';
 /** Shares of the width, and the most of the height, that a print of this name takes. */
@@ -78,7 +80,7 @@ function onFlat(photo: Picture, given: readonly Corner[], logo: Picture, how: Pr
   const spot: Corner = [given.reduce((sum, [x]) => sum + x, 0) / 4, given.reduce((sum, [, y]) => sum + y, 0) / 4];
   // A place that was given by its numbers is meant just so.
   if (how.on === 'cloth' && how.size && !Array.isArray(how.at)) ({ corners } = freeCloth(edgesOf(photo), given, SIZES[how.size].face, how.at === 'spot'));
-  if (how.on === 'flat') {
+  if (how.on === 'flat' && !how.just) {
     const [tl, tr, br, bl] = given as [Corner, Corner, Corner, Corner], edges = edgesOf(photo), tall = (far(tl, bl) + far(tr, br)) / 2, wide = (far(tl, tr) + far(bl, br)) / 2;
     // An edge is never looked for beyond the middle of the face.
     const [upper, lower] = edgePair(edges, [tl, tr], [br, bl], Math.min(reachOf(photo), tall * 0.45), tall), [right, left] = edgePair(edges, [tr, br], [bl, tl], Math.min(reachOf(photo), wide * 0.45), wide), sides = [upper, right, lower, left];
@@ -305,7 +307,7 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
     const rough = under.filter((p) => { const q = lightAt(p % w, Math.floor(p / w)); return Math.abs(Math.log((soft[q]! + 0.01) / (bend[q]! + 0.01))) > 0.35; }).length / under.length;
     if (rough > 0.03) doubt('a zip, a seam, a strap or a deep fold runs under the logo. Give a free piece of the cloth beside it, or a smaller width');
   }
-  const crease = on === 'flat' ? creaseOf(laid, (x, y) => soft[held(Math.round(y) - top, 0, down - 1) * across + held(Math.round(x) - left, 0, across - 1)]!) : null;
+  const crease = on === 'flat' && !how.just ? creaseOf(laid, (x, y) => soft[held(Math.round(y) - top, 0, down - 1) * across + held(Math.round(x) - left, 0, across - 1)]!) : null;
   if (crease) {
     const way: CountedAs = counted === true ? 'own' : counted || 3, face = (all: readonly Corner[]): string => `[${all.map((corner) => toldPlace(corner, of, way)).join(', ')}]`, [tl, tr, br, bl] = laid.corners as [Corner, Corner, Corner, Corner], isLevel = Math.abs(crease[1][0] - crease[0][0]) > Math.abs(crease[1][1] - crease[0][1]);
     const [one, other] = isLevel ? [meet(crease, [tl, bl]), meet(crease, [tr, br])] : [meet(crease, [tl, tr]), meet(crease, [bl, br])];

@@ -10,7 +10,8 @@ import numpy as np
 
 import cg
 from cg import check, clearing, groundfill, link
-from cg.check import _pixels
+from cg.check import _fill, _pixels
+from cg.check._cleared import Place, both
 
 HIGH, WIDE = 300, 420
 YS, XS = np.mgrid[0:HIGH, 0:WIDE].astype(np.float32)
@@ -162,6 +163,24 @@ class Clearing(Clears):
         white = np.full((HIGH, WIDE, 4), 255, np.uint8)
         self.assertTrue(check.rest(standing(white, DISC), white, near(DISC, 20).astype(np.float32)).ok)
 
+    def test_parts_of_letters_that_the_mask_left_out_come_back_as_a_wider_mask_and_not_as_a_patch(self):
+        half = LETTERS * ~((XS > 260) & (YS > 140))
+        for name, ground, color in (('glaze', GLAZE, (40, 70, 160)), ('sand', SAND, (70, 60, 50)), ('wall', WALL, (245, 245, 240)), ('boards', BOARDS, (250, 250, 250))):
+            photo = standing(ground, LETTERS, color)
+            with self.subTest(ground=name):
+                made, _ = self.cleared(photo, half, ground, shadow=False)
+                self.assertFalse(made.ok)
+                self.assertRegex(made.why, r'left out of the mask and still stand at \(\d+.* with the mask \.wider, which has them\.$')
+                self.assertGreater((made.wider >= 0.5)[LETTERS > 0].mean(), 0.97)
+                self.assertFalse(((made.wider >= 0.5) & ~near(LETTERS, 8)).any())
+                again, _ = self.cleared(photo, made.wider, ground, shadow=False)
+                self.assertIsNone(again.wider)
+                # Of boards in the rim of a mask the check of what was left says that they still stand there.
+                self.assertTrue(again.ok or name == 'boards', again.why)
+        # Specks of the ground itself, and a mask with a wide rim, are nothing that was left.
+        for ground, place in ((GLAZE, LETTERS), (GLAZE, near(LETTERS, 9).astype(np.float32)), (BOARDS, DISC), (SAND, THING)):
+            self.assertIsNone(self.cleared(standing(ground, place), place, ground, shadow=False)[0].wider)
+
     def test_lines_that_end_at_the_rim_show_also_where_the_photo_ends(self):
         # The place lies at the left edge of the photo: its lines come in from the right alone.
         place = ((XS < 120) & (YS > 60) & (YS < 240)).astype(np.float32)
@@ -211,6 +230,18 @@ class Clearing(Clears):
         _, whole = looked(3, 1 << 30)
         self.assertEqual(looked(3, 100)[1], whole)
         self.assertEqual([one.ok for one in whole], [False, False])
+
+    def test_the_photo_is_looked_at_once_and_each_filling_hears_what_it_hears_alone(self):
+        # Larger than the copy on which the app's check looks, with the place near a corner.
+        ground, mask = (cv2.resize(one, None, fx=3.5, fy=3.5, interpolation=cv2.INTER_LINEAR) for one in (BOARDS, np.roll(DISC, (90, 120), axis=(0, 1))))
+        photo = np.where(mask[..., None] > 0.5, np.array([40, 70, 160, 255], np.uint8), ground)
+        made = [np.where(cv2.dilate(mask, np.ones((9, 9), np.uint8))[..., None] > 0.15, one, photo) for one in (cv2.blur(ground, (41, 41)), ground)]
+        with mock.patch.object(_fill, 'scaled', wraps=_fill.scaled) as scaled:
+            place = Place(photo, mask)
+            said = [both(place, one) for one in made]
+        self.assertEqual(scaled.call_count, 1 + len(made))
+        self.assertEqual(said, [{'rest': check.rest(photo, one, mask), 'fill': check.fill(photo, one, mask)} for one in made])
+        self.assertEqual([one['fill'].ok for one in said], [False, True])
 
     def test_it_says_which_filling_it_is_and_takes_none_in_silence(self):
         broken = {'why': 'a line of the ground breaks off in it', 'much': 1, 'at': [150, 118, 250, 122]}

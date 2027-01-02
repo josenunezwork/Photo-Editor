@@ -66,7 +66,7 @@ const withoutMac = (asker: Asker, own: Own & { readonly answers: string[] }): As
 const deskPlaces = (): readonly string[] => [deskEnv(), dirname(dirname(realpathSync(join(deskEnv(), 'bin/python')))), deskCode()];
 const listed = (names: readonly string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}` : names.join(''));
 
-export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskTools, here, paidBy, savedWay, signal: stop, terminal, told, wayTrouble, ...hands }: Hands): Promise<Counts> {
+export async function askPython(asked: Extract<Asked, { is: 'python' }>, { cutterAhead, deskTools, here, paidBy, savedWay, signal: stop, terminal, told, wayTrouble, ...hands }: Hands): Promise<Counts> {
   const folders: string[] = [], words: { name: string; text: string }[] = [], own = { answers: [], folders, texts: words, wish: asked.wish }, askerFor: Hands['askerFor'] = (...how) => withoutMac(hands.askerFor(...how), own), relayAsker: Hands['relayAsker'] = (...how) => withoutMac(hands.relayAsker(...how), own);
   const googleAsker: Hands['googleAsker'] = hands.googleAsker ? (...how) => withoutMac(hands.googleAsker!(...how), own) : undefined;
   const agyAsker: Hands['agyAsker'] = hands.agyAsker ? (at) => withoutMac(hands.agyAsker!(at), own) : undefined;
@@ -101,7 +101,8 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
   const placed = texts.filter((_, n) => namesPlace(words[n]!.text)).map(({ name }) => name), notes = withNotes.length ? ` Notes inside ${listed(withNotes)}, such as the place, the date or a name, cannot be taken out and can go along.` : '';
   await agreed(`${counted}. This goes to ${to}: your words, the names of the files${texts.length ? `, what stands in ${listed(texts.map(({ name }) => name))}` : ''}${layered.length ? `, the names of the layers in ${listed(layered)} and the words in them` : ''}, small pictures and close-ups of ${shown} and of what is made, and what the program reads in the files and reports back. What a photo${layered.length ? ' or a layered file' : ' file'} notes of the place, the date, names and the camera is taken out before.${notes} Paths of your folders are cut out of what the program reports where they are recognized; one that is written in an unusual way can go along.${namesPlace(asked.wish) ? ' Your words name a folder of this Mac; it goes as you wrote it.' : ''}${placed.length ? ` ${listed(placed)} ${placed.length === 1 ? 'names a folder of this Mac; it goes as it is' : 'name folders of this Mac; they go as they are'} written.` : ''}${isOverCommand ? ` ${addedBy('claude')!}` : ''} ${cost}${twice ? ` ${await twiceNotice()}` : ''}`, asked, terminal, told, !isOverCommand || signIn === 'plan').catch(leave);
 
-  const release = await lockOut(out).catch(leave), late = AbortSignal.timeout(RUN_MS), laidIn = { photos, texts: texts.map(({ path }) => path) }, began = Date.now();
+  const release = await lockOut(out).catch(leave), late = AbortSignal.timeout(RUN_MS), ahead = new AbortController(), laidIn = { photos, texts: texts.map(({ path }) => path) }, began = Date.now();
+  cutterAhead?.(AbortSignal.any([stop, late, ahead.signal]));
   try {
     // A run that has just ended may have laid something there.
     const was = boundTo(out, from, { isNew: true })?.laid ?? [], folder = beginRecord(out, from, was);
@@ -119,11 +120,11 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
       const failed = asker.trouble() ?? (error instanceof NoAnswer && 'why' in error ? error.why as Trouble : null);
       throw stop.aborted ? new Sentence(STOPPED) : (twice ? error instanceof TriesLate : late.aborted) ? new Sentence(TOO_LONG) : failed === 'limit' && mostUsd < PRICE.mostUsd ? new Sentence(`This would have cost more than --most allows, so it was stopped. Run it again with a higher --most, up to ${PRICE.mostUsd.toFixed(2)}.`) : failed ? new Sentence(troubleText(failed, PRICE)) : error;
     }
-    const { question = null, small, unchecked = null } = ran.end as { readonly question?: string | null; readonly small?: string; readonly unchecked?: Unchecked }, { end: { doubts, end: found, files, note, remarks = [] }, record: { answers, program, ran: stages, redos, unread = [] } } = ran, tools = await deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;
+    const { question = null, small, unchecked = null } = ran.end as { readonly question?: string | null; readonly small?: string; readonly unchecked?: Unchecked }, { end: { doubts, end: found, files, note, remarks = [] }, record: { answers, program, ran: stages, redos, unread = [] } } = ran, isMade = files.length > 0;
     // A mend that was cut off may have written over what the program saved beside its result.
     const isStraight = stages.length === program.length && !(ran.end.isCutOff && answers.some(({ about }) => about === 'redo'));
     if (isMade && stop.aborted) told.say('What was made is written out now. Ctrl-C once more ends this at once.');
-    const handed = isMade ? await handedBy({ folder: ran.folder, given: [...laidIn.photos, ...laidIn.texts], tools, signal: stop }, { program, files, note, isStraight }).finally(() => { tools.close(); }) : { files: [], beside: [], stayed: [], changed: [], work: ran.folder, isPart: false };
+    const handed = isMade ? await (async () => { const tools = await deskTools(join(out, HIDDEN, 'cuts')); return handedBy({ folder: ran.folder, given: [...laidIn.photos, ...laidIn.texts], tools, signal: stop }, { program, files, note, isStraight }).finally(() => tools.close()); })() : { files: [], beside: [], stayed: [], changed: [], work: ran.folder, isPart: false };
     // Whatever was found of it: where no file of it can go to the person, nothing was made for them.
     const end = isMade && !handed.files.length ? 'refused' : found, isLaid = handed.files.length + handed.beside.length > 0;
     const otherFrom = two?.other && isLaid ? join(two.other.folder, 'handed') : null, other = otherFrom ? await takeSaved(two!.other!.files.map((path) => [path, basename(path)] as const), otherFrom) : null, others = (other?.taken ?? []).map((name) => ({ name: join(OTHER, name), path: join(otherFrom!, name) }));
@@ -153,5 +154,5 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { deskT
     told.row({ is: 'python', end, files: names, unseen, ...(lies ? { unchecked: lies.files.map((name) => join(lies.folder, name)) } : {}), note, question, doubts, remarks, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round(asker.usd() * 10_000) / 100, seconds: Math.round((Date.now() - began) / 100) / 10, record: ran.folder, ...(two ? { twice: { moreSeconds: Math.round(two.ms.more / 100) / 10, other: beside } } : {}), ...(climb ? { ladder: join(folder, 'ladder.json') } : {}) });
     if (stop.aborted || ran.end.isCutOff) throw new Sentence(stop.aborted ? STOPPED : TOO_LONG);
     return { good: Number(end === 'done'), check: Number(end === 'in doubt'), left: Number(end === 'refused') + new Set([...read.files.flatMap(({ from: own, path }) => (path === null && given.names.includes(basename(own)) ? [basename(own)] : [])), ...unread]).size };
-  } finally { rmSync(desk, { recursive: true, force: true }); await release(); }
+  } finally { ahead.abort(); rmSync(desk, { recursive: true, force: true }); await release(); }
 }

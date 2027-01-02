@@ -1,5 +1,7 @@
 # BLOCKED — B11 perspective qualification
 
+Result files and trial scripts named here that are not in this folder are in git history. Read one with `git show 3460a750a6:scripts/engine-eval/identity-receipts/FILE`.
+
 ## Pre-mortem and observed outcomes
 
 | Failure | Prevention and outcome |
@@ -21,7 +23,7 @@
 
 ## Card measurements
 
-The generator plants the plane on native-scale photographic substrate from B03's existing registry. The test split contains 20 additions and 20 replacements, drawn from six development originals. The preview runs at 213 × 171. Retained publication and cold execution both use the 320 × 256 native ROI. Both engine revisions used identical packets. [Paired measurements and hashes](b11-perspective-qualification.json)
+The generator plants the plane on native-scale photographic substrate from B03's existing registry. The test split contains 20 additions and 20 replacements, drawn from six development originals. The preview runs at 213 × 171. Retained publication and cold execution both use the 320 × 256 native ROI. Both engine revisions used identical packets. Paired measurements and hashes (`b11-perspective-qualification.json`)
 
 | Test split | Main retained RGB MAE | B11 retained RGB MAE | B11 cold native RGB MAE | B11 retained ΔE00 p95, mean of case p95s |
 | --- | ---: | ---: | ---: | ---: |

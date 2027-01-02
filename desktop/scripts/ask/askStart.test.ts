@@ -40,6 +40,10 @@ describe.runIf(process.platform === 'darwin')('the start of Ask', { timeout: 60_
     expect([code, err]).toEqual([0, '']);
     expect(out).toContain('npm run ask');
   });
+  it('runs as one piece of code, and not file by file', async () => {
+    const { code, err } = await started(script("process.on('exit', () => { process.stderr.write(String(globalThis[Symbol.for('gimpshop.ask.code')]).length + ' ' + process.argv.some((one) => one.includes('vite-node'))); });"), ['--help'], { ...bare, [SPARE]: '0' }, '', ROOT);
+    expect([code, err]).toEqual([0, '64 false']);
+  });
   it('still says every other warning', async () => {
     const { err } = await started(script("process.execve = () => { process.emitWarning('Another one.'); throw new Error('no'); };"), ['--help'], bare, '', ROOT);
     expect(err).toContain('Another one.');

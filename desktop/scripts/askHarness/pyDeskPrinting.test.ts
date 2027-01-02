@@ -11,11 +11,12 @@ import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
 import { thisMac } from './fineEdge/edgeHost';
 import { edgeTool } from './pyDeskEdge';
+import { clearTool } from './pyDeskFill';
 import { PRINTING_TOOLS } from './pyDeskPrinting';
 
 const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
 const no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
-const tools: DeskTools = { name: 'the kit', find: no, cutout: no, more: { ...PRINTING_TOOLS, edge: edgeTool({ ...thisMac, lacks: () => 'networks' }) }, close: () => undefined };
+const tools: DeskTools = { name: 'the kit', find: no, cutout: no, more: { ...PRINTING_TOOLS, clear: clearTool({ isHere: () => false, draw: no }), edge: edgeTool({ ...thisMac, lacks: () => 'networks' }) }, close: () => undefined };
 
 /** `six`: the body of the mug without its handle. `beach` stands on its head, so that its calm sky is not what is looked at first; `dog`: a box around the dog, who is no ground. `thing`: the bowl, by its color. */
 const BEGIN = `
@@ -92,6 +93,21 @@ say(wide=xs.max() + 1 - xs.min(), x=(xs.max() + xs.min()) / 2, y=(ys.max() + ys.
     expect(steps.map(({ certain, check, tool }) => [tool, check, certain])).toEqual([['print_on', 'print_place', true]]);
   });
 
+  it('prints in the place of an old print as large as that was, and says what nobody asked for', async () => {
+    const said = await facts<{ old: number[]; at: number[]; ok: boolean; why: string; again: string; plain: string }>(`
+gone = cv2.putText(np.zeros(mug.shape[:2], np.uint8), 'GOOD', (210, 440), cv2.FONT_HERSHEY_DUPLEX, 2.6, 1, 9)
+word = mug.copy(); word[gone > 0] = (40, 70, 90, 255)
+free = cg.clear(word, cv2.dilate(gone, np.ones((5, 5), np.uint8)), shadow=False)
+x, y, w, h = cv2.boundingRect(gone)
+made = cg.print_on(free, blue, gone, ground='stays')
+ys, xs = np.nonzero(off(made, free) > 8)
+say(old=[x + w / 2, y + h / 2, h], at=[(xs.min() + xs.max()) / 2, (ys.min() + ys.max()) / 2, ys.max() + 1 - ys.min()], ok=made.ok, why=made.why, again=cg.print_on(free, blue, six, at=(300, 430), ground='stays').why, plain=cg.print_on(mug, blue, six, ground='stays').why)`);
+    said.old.forEach((one, n) => { expect(Math.abs(said.at[n]! - one)).toBeLessThan(6); });
+    expect(said.why).toMatch(/In the place of the old print: \d+ pixels wide/u);
+    expect(said.again).toMatch(/No size was given, so it is "medium": .*names its middle.*The old print that was cleared there was \d+ pixels wide/u);
+    expect(said.plain).toMatch(/^No size was given, so it is "medium": \d+ pixels wide, its middle at \(\d+, \d+\)\.$/u);
+  });
+
   it('says of a print that will not look right why, and that is right when it is meant so', async () => {
     const { printed, steps, why } = await run(`
 over = dict(face=[(250, 220), (400, 225), (410, 420), (255, 415)], on='cloth', size=110, at=(325, 312), ground='stays')
@@ -100,7 +116,7 @@ zip, meant, faint = cg.print_on(bag, sand, **over), cg.print_on(bag, sand, **ove
 cg.print_on(bag, **dark, anyway=True)
 say(ok=[zip.ok, meant.ok, faint.ok], why=[zip.why, meant.why, faint.why], same=bool((zip == meant).all()))`);
     expect(why).toBeNull();
-    expect(JSON.parse(printed.trim().split('\n').at(-1)!)).toEqual({ ok: [false, true, false], why: [expect.stringContaining('Something else lies where it was laid'), '', expect.stringContaining('nearly the color of what it lies on')], same: true });
+    expect(JSON.parse(printed.trim().split('\n').at(-1)!)).toEqual({ ok: [false, true, false], why: [expect.stringContaining('Something else lies where it was laid'), expect.stringContaining('115 pixels wide, its middle at (325, 312). at names its middle, not its corner.'), expect.stringContaining('nearly the color of what it lies on')], same: true });
     // Each reason is a step that the desk keeps: two for the zip, and for the faint one the kit's and that of the check. Of the faint one that was wanted so the check is not certain.
     expect(steps.map(({ certain, check, tool }) => [tool, check, certain])).toEqual([['print_on', 'way', true], ['print_on', 'way', true], ['print_on', 'way', true], ['print_on', 'print_place', true], ['print_on', 'print_place', false]]);
   });
@@ -108,7 +124,7 @@ say(ok=[zip.ok, meant.ok, faint.ok], why=[zip.why, meant.why, faint.why], same=b
   it('refuses a face that is not there, and answers a wrong call with the few lines of help', async () => {
     const calls: readonly (readonly [string, string])[] = [
       ['cg.print_on(mug, blue, (20, 20, 130, 130))', 'The edges of that face are not where face says'], ['cg.print_on(mug, blue, six, at=(20, 20))', 'lies beside that face'], ['cg.print_on(mug, blue, six, size=500)', 'only about 293 pixels wide'],
-      ["cg.print_on(mug, blue, six, on='flat')", 'on is "flat" or "cloth" with four corners'], ['cg.print_on(mug, blue, six[:5])', 'face must be four points'], ['cg.print_on(mug, blue * 0, six)', 'mark is empty'], ["cg.print_on(mug, blue, six, size='huge')", 'size, where it is none of'],
+      ["cg.print_on(mug, blue, six, on='flat')", 'on is "flat" or "cloth" with four corners'], ['cg.print_on(mug, blue, six[:5])', 'face must be four points'], ['cg.print_on(mug, blue * 0, six)', 'mark is empty'], ['cg.print_on(mug, blue * 0, np.ones(mug.shape[:2], np.uint8))', 'mark is empty'], ['cg.print_on(mug, blue, np.zeros(mug.shape[:2], np.uint8))', 'face is an empty mask'], ["cg.print_on(mug, blue, six, size='huge')", 'size, where it is none of'],
     ];
     for (const [code, wrong] of calls) { const { why } = await run(code); expect(why).toContain(wrong); expect(why).toContain('anyway=True says that it is meant so'); }
   });
@@ -121,7 +137,7 @@ bare, made = (cg.print_on(strap, blue, six, in_front=one, ground='stays') for on
 say(over=off(made, strap)[hand == 1].max(), beside=off(made, strap)[402:425, 280:340].min(), why=[bare.why, made.why])`);
     expect(said.over).toBe(0);
     expect(said.beside).toBeGreaterThan(20);
-    expect(said.why).toEqual([expect.stringContaining('Something else lies where it was laid'), '']);
+    expect(said.why).toEqual([expect.stringContaining('Something else lies where it was laid'), expect.stringContaining('No size was given, so it is "medium":')]);
   });
 
   it('finds free room that never touches what is kept, the calmest first, as the kit has it', async () => {
