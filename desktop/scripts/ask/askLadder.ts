@@ -53,7 +53,7 @@ export interface OpenLadder {
   readonly to: string;
   readonly cost: (mostUsd: number) => string;
   /** After the yes. `desk`: a folder of this run alone. `over`: the desk's questions, asked of an asker. Where no first model is named, Haiku is asked at once whether the wish is hard, while the tools of the desk are still being opened. */
-  readonly open: (mostUsd: number, desk: string, over: (asker: Pick<Asker, 'ask'>, writer: ModelAsk['model'], looker: ModelAsk['model']) => AskModel, run: { readonly photos: number; readonly signal: AbortSignal }) => Climb;
+  readonly open: (mostUsd: number, desk: string, over: (asker: Pick<Asker, 'ask'>, writer: ModelAsk['model'], looker: ModelAsk['model']) => AskModel, run: { readonly photos: number; readonly signal: AbortSignal; readonly purse?: WishPurse }) => Climb;
 }
 
 export function ladderOf(
@@ -101,9 +101,9 @@ export function ladderOf(
                 : '';
       return [opening, leftOut, money, `Opus uses your Claude plan, and more of it. ${SIGN_IN_COPY.pastPlan}`].filter(Boolean).join(' ');
     },
-    open: (mostUsd, desk, over, { photos, signal }) => {
+    open: (mostUsd, desk, over, { photos, purse: sharedPurse, signal }) => {
       const folderFor = (name: string): string => { const path = join(desk, name); mkdirSync(path, { recursive: true }); return path; };
-      const purse = new WishPurse(mostUsd);
+      const purse = sharedPurse ?? new WishPurse(mostUsd);
       const key = isKeyed ? (relay ? relayAsker(relay, mostUsd, desk, 'medium', purse) : askerFor('key', mostUsd, desk, null, 'medium', purse)) : null;
       const heliumAsker = usesAgy ? agyAsker!(folderFor('agy')) : usesGoogleKey ? googleAsker!(mostUsd, folderFor('google'), purse) : null;
       const writes = askerFor('plan', mostUsd, folderFor('writers'), signIn, 'medium');

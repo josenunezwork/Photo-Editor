@@ -12,16 +12,22 @@ import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 
+import type { WishPurse } from '../../../scripts/claudeKey/claudeByKey';
 import { createChainRoutes, type ChainExchange } from '../../../scripts/generalImageWorker/chainService';
 import { createGeminiInteractions } from '../../../scripts/generalImageWorker/geminiImageService';
 import { openImageReservationLedger } from '../../../scripts/generalImageWorker/imageReservationLedger';
 import { createPaidImageCallRunner } from '../../../scripts/generalImageWorker/paidImageCall';
-import type { CompletePartsPlan, PictureRoad } from '../askHarness/pyDeskCompleteParts';
+import {
+  MAX_PICTURE_BOUND_MICROS,
+  newCompletePartsGateState,
+  type CompletePartsGateState,
+  type CompletePartsPlan,
+  type PictureRoad,
+} from '../askHarness/pyDeskCompleteParts';
 import type { Terminal, Told } from './askHands';
 import { GOOGLE_KEY_PLACES } from './askKey';
 
 const POLL_MS = 250;
-const ENGINE_MAX_PICTURE_MICROS = 2_000_000;
 
 interface LocalReply { readonly status: number; readonly body: unknown }
 
@@ -61,13 +67,18 @@ function waitPoll(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** In-process client over Ask's existing `createChainRoutes` (chainService.ts + chainPaint.ts). */
-export async function openChainPicturePainter(googleKey: string, folder: string): Promise<{ readonly paint: NonNullable<ChainPorts['paint']>; readonly close: () => Promise<void> }> {
+/** In-process client over Ask's existing `createChainRoutes` (chainService.ts + chainPaint.ts), capped to `maxCallMicros`. */
+export async function openChainPicturePainter(
+  googleKey: string,
+  folder: string,
+  maxCallMicros = MAX_PICTURE_BOUND_MICROS,
+): Promise<{ readonly paint: NonNullable<ChainPorts['paint']>; readonly close: () => Promise<void> }> {
+  const limitMicros = Math.max(0, Math.min(Math.floor(maxCallMicros), MAX_PICTURE_BOUND_MICROS));
   const ledgerPath = join(folder, 'image-reservations.json');
   const ledger = await openImageReservationLedger(ledgerPath);
   const calls = createPaidImageCallRunner(() => ledger);
   const routes = createChainRoutes({
-    means: { claude: null, google: createGeminiInteractions(googleKey), maxCostMicros: ENGINE_MAX_PICTURE_MICROS },
+    means: { claude: null, google: createGeminiInteractions(googleKey), maxCostMicros: limitMicros },
     ledgerPath,
     ledger: () => ledger,
     calls,
@@ -111,23 +122,22 @@ export async function openChainPicturePainter(googleKey: string, folder: string)
   return { paint, close: () => ledger.close() };
 }
 
-/** Terminal / headless consent callback for made pictures in `askPython`. Never sends silently. */
+/**
+ * Terminal / headless consent callback for made pictures in `askPython`.
+ * At a terminal: ALWAYS asks (`--yes` never answers for full-size crops/photo going to Google).
+ * Headless: only allowed when `--complete`, `--yes`, AND `--most DOLLARS` were all explicitly given.
+ */
 export function terminalPictureConsent(
-  { mostUsd, yes }: { readonly mostUsd: number | null; readonly yes: boolean },
+  { complete = false, mostUsd, yes }: { readonly complete?: boolean; readonly mostUsd: number | null; readonly yes: boolean },
   terminal: Terminal | null,
   told: Told,
 ): (plan: CompletePartsPlan) => Promise<boolean> {
   return async (plan) => {
     if (terminal === null) {
-      // Headless: only allowed when --yes AND --most were explicitly given (cap already checked by the gate).
-      if (!yes || mostUsd === null) {
-        told.say(`${plan.summary} Nobody sits at a terminal to agree, so hidden areas were left clear.`);
+      if (!complete || !yes || mostUsd === null) {
+        told.say(`${plan.summary} Nobody sits at a terminal to agree, so hidden areas were left clear. Headless completion needs --complete together with --yes and --most DOLLARS.`);
         return false;
       }
-      told.say(plan.summary);
-      return true;
-    }
-    if (yes) {
       told.say(plan.summary);
       return true;
     }
@@ -135,30 +145,39 @@ export function terminalPictureConsent(
   };
 }
 
-/** Build the CLI `PictureRoad` for `askPython`: uses Google key via Ask's `chainService`, or explains plainly when unset. */
+/** Build the CLI `PictureRoad` for `askPython`: uses Google key via Ask's `chainService`, or explains plainly when unset or `--helium agy`. */
 export async function cliPictureRoad(options: {
   readonly googleKey: string | null;
   readonly isAgyRequested?: boolean;
   readonly folder: string;
   readonly capUsd: number;
+  readonly purse?: WishPurse;
+  readonly state?: CompletePartsGateState;
   readonly remainingUsd?: () => number;
   readonly agree: (plan: CompletePartsPlan) => Promise<boolean>;
   readonly onSpent?: (usd: number, pictures: number) => void;
 }): Promise<PictureRoad> {
-  const { agree, capUsd, folder, googleKey, isAgyRequested = false, onSpent, remainingUsd } = options;
-  if (!googleKey) {
+  const { agree, capUsd, folder, googleKey, isAgyRequested = false, onSpent, purse, remainingUsd, state } = options;
+  if (isAgyRequested) {
     return {
-      unavailableWhy: isAgyRequested
-        ? 'No road for made pictures is set up here: Antigravity for made pictures runs only through the desktop engine, not standalone CLI, so hidden areas were left clear.'
-        : `No road for made pictures is set up here (set ${GOOGLE_KEY_PLACES}), so hidden areas were left clear.`,
+      unavailableWhy: 'No road for made pictures is set up here: Antigravity for made pictures runs only through the desktop engine, not standalone CLI, so hidden areas were left clear.',
     };
   }
-  const { close, paint } = await openChainPicturePainter(googleKey, folder);
+  if (!googleKey) {
+    return {
+      unavailableWhy: `No road for made pictures is set up here (set ${GOOGLE_KEY_PLACES}), so hidden areas were left clear.`,
+    };
+  }
+  const safeCapUsd = Math.max(0, capUsd);
+  const { close, paint } = await openChainPicturePainter(googleKey, folder, Math.floor(safeCapUsd * 1e6));
+  const gateState = state ?? newCompletePartsGateState();
   let closed = false;
   return {
     paint,
     recipient: 'Google (Gemini)',
-    agreed: { pictures: AGREED.pictures, usd: Math.min(AGREED.usd, Math.max(0, capUsd)) },
+    agreed: { pictures: AGREED.pictures, usd: safeCapUsd },
+    state: gateState,
+    ...(purse ? { purse } : {}),
     ...(remainingUsd ? { remainingUsd } : {}),
     agree,
     ...(onSpent ? { onSpent } : {}),

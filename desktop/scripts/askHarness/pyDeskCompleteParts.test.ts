@@ -1,23 +1,35 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { PICTURE_HOLD_USD, PICTURE_USD } from '@/lib/automation/askChain/picturePrice';
-import { NotSent, type PaintAsk, type Painted, type Pixels } from '@/lib/automation/askChain/types';
+import { PICTURE_USD } from '@/lib/automation/askChain/picturePrice';
+import { NoAnswer, NotSent, type PaintAsk, type Painted, type Pixels } from '@/lib/automation/askChain/types';
 
+import { askByKey, Lanes, WishPurse, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
+import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { lacksDesk } from '../pydesk/lockedPython';
 import { openPyDesk } from '../pydesk/pyDesk';
+import { cliPictureRoad, openChainPicturePainter, terminalPictureConsent } from '../ask/askPictureRoad';
+import { standIn } from '../ask/askHands.harness';
+import { askPython } from '../ask/askPython';
+import { askedIn } from '../ask/askWords';
 import {
   buildCompletePartsPlan,
   completePartsTool,
   newCompletePartsGateState,
+  pictureCallBoundMicros,
   type CompletePartsPlan,
   type PictureRoad,
 } from './pyDeskCompleteParts';
-import { cliPictureRoad, terminalPictureConsent } from '../ask/askPictureRoad';
 
 const on = new AbortController().signal;
+const FAKE_GOOGLE_KEY = 'AIzaSyTestPartsFillKey00000000000000000';
+const FAKE_CLAUDE_KEY = 'sk-ant-test-partsfill-0000';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const picture = (width = 64, height = 64, fill = 120): { readonly width: number; readonly height: number; readonly data: Uint8ClampedArray<ArrayBuffer> } => ({
   width,
@@ -42,7 +54,10 @@ const callArgs = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-describe('completePartsTool consent, price/hold, cap, person guard, and availability', () => {
+const boundUsd = (width: number, height: number, words: string): number =>
+  Math.round((pictureCallBoundMicros(width, height, words)! / 1e6) * 1e6) / 1e6;
+
+describe('completePartsTool consent, price/hold, shared purse, cap, state, person guard, and availability', () => {
   it('leaves hidden areas clear with zero calls when nothing is set up', async () => {
     const tool = completePartsTool(undefined);
     const call = tool(callArgs(), [{ width: 64, height: 64 }]);
@@ -63,14 +78,17 @@ describe('completePartsTool consent, price/hold, cap, person guard, and availabi
     expect(resNoHandler.value).toMatchObject({ available: true, agreed: false });
     expect(paint).not.toHaveBeenCalled();
 
-    // 2. User says no -> zero calls to paint, disclosure still told before refusal.
+    // 2. User says no -> zero calls to paint, disclosure tells the true upper bound before refusal.
     const seenPlans: CompletePartsPlan[] = [];
     const declined = completePartsTool({
       paint,
       agree: (plan) => { seenPlans.push(plan); order.push('agree-no'); return Promise.resolve(false); },
     });
-    const resNo = await declined(callArgs(), [{ width: 64, height: 64 }])!.make([picture()], on);
+    const args = callArgs();
+    const expectedBound = boundUsd(64, 64, args.sheetWords);
+    const resNo = await declined(args, [{ width: 64, height: 64 }])!.make([picture()], on);
     expect(resNo.value).toMatchObject({ available: true, agreed: false });
+    expect(resNo.isOpen).toBe(true);
     expect(paint).not.toHaveBeenCalled();
     expect(seenPlans).toHaveLength(1);
     expect(seenPlans[0]).toMatchObject({
@@ -79,24 +97,25 @@ describe('completePartsTool consent, price/hold, cap, person guard, and availabi
       hasGround: false,
       to: 'Google (Gemini)',
       aboutUsd: PICTURE_USD,
-      mostUsd: PICTURE_HOLD_USD,
+      mostUsd: expectedBound,
     });
     expect(seenPlans[0]!.summary).toContain('1 picture');
     expect(seenPlans[0]!.summary).toContain('Google (Gemini)');
     expect(seenPlans[0]!.summary).toContain('the black suitcase');
 
-    // 3. User says yes -> agree runs strictly BEFORE paint.
+    // 3. User says yes -> agree runs strictly BEFORE paint, and successful reply is cacheable (isOpen not set).
     paint.mockImplementation(() => { order.push('paint'); return Promise.resolve(painted()); });
     const approved = completePartsTool({
       paint,
       agree: () => { order.push('agree-yes'); return Promise.resolve(true); },
     });
-    const resYes = await approved(callArgs(), [{ width: 64, height: 64 }])!.make([picture()], on);
+    const resYes = await approved(args, [{ width: 64, height: 64 }])!.make([picture()], on);
     expect(resYes.value).toMatchObject({ available: true, agreed: true });
+    expect(resYes.isOpen).toBeUndefined();
     expect(order).toEqual(['agree-no', 'agree-yes', 'paint']);
   });
 
-  it('holds the exact price told in the disclosure while in flight and settles on return', async () => {
+  it('holds the exact true upper bound told in the disclosure while in flight and settles on return', async () => {
     const state = newCompletePartsGateState();
     const observedHolds: number[] = [];
     let toldMostUsd = -1;
@@ -113,64 +132,297 @@ describe('completePartsTool consent, price/hold, cap, person guard, and availabi
       agree: (plan) => { toldMostUsd = plan.mostUsd; return Promise.resolve(true); },
     }, state);
 
-    // 2 pictures: sheet + ground -> price told = 2 * PICTURE_HOLD_USD ($0.20), exact amount held before call #1.
     const args = callArgs({ hasGround: true, groundWords: 'Fill the hidden ground.' });
+    const b1 = boundUsd(64, 64, args.sheetWords);
+    const b2 = boundUsd(80, 60, args.groundWords);
+    const expectedTotalBound = Math.round((b1 + b2) * 1e6) / 1e6;
+
     const res = await tool(args, [{ width: 64, height: 64 }, { width: 80, height: 60 }])!.make([picture(64, 64), picture(80, 60)], on);
     expect(res.value).toMatchObject({ available: true, agreed: true, usd: 0.12 });
-    expect(toldMostUsd).toBe(Math.round(2 * PICTURE_HOLD_USD * 100) / 100);
-    expect(observedHolds[0]).toBe(toldMostUsd);
-    expect(observedHolds[1]).toBe(PICTURE_HOLD_USD);
+    expect(toldMostUsd).toBe(expectedTotalBound);
+    expect(observedHolds[0]).toBe(expectedTotalBound);
+    expect(observedHolds[1]).toBe(b2);
     expect(state.heldUsd).toBe(0);
     expect(state.spentUsd).toBe(0.12);
     expect(state.pictures).toBe(2);
   });
 
-  it('enforces dollar cap, picture count cap, and counts retries and sent failures', async () => {
-    // 1. Dollar cap of $0.15 refuses a 2-picture batch ($0.20 hold) BEFORE asking or sending.
+  it('enforces dollar cap against the true upper bound, picture cap, and counts lost/unconfirmed answers at the bound', async () => {
+    const args = callArgs();
+    const b1 = boundUsd(64, 64, args.sheetWords);
+
+    // 1. Dollar cap below the true call bound ($0.15 < ~$0.54) refuses BEFORE asking or sending.
     const agree = vi.fn(() => Promise.resolve(true));
     const paint = vi.fn<NonNullable<PictureRoad['paint']>>(() => Promise.resolve(painted(64, 64, 0.07)));
     const state = newCompletePartsGateState();
-    const tool = completePartsTool({ paint, agree, agreed: { pictures: 2, usd: 0.15 } }, state);
+    const toolLow = completePartsTool({ paint, agree, agreed: { pictures: 2, usd: 0.15 } }, state);
 
-    const two = await tool(callArgs({ hasGround: true, groundWords: 'Fill ground.' }), [{ width: 64, height: 64 }, { width: 64, height: 64 }])!.make([picture(), picture()], on);
-    expect(two.value).toMatchObject({ available: true, agreed: false });
-    expect(String(two.value.why)).toContain('cap');
+    const blockedLow = await toolLow(args, [{ width: 64, height: 64 }])!.make([picture()], on);
+    expect(blockedLow.value).toMatchObject({ available: true, agreed: false });
+    expect(String(blockedLow.value.why)).toContain('cap');
     expect(agree).not.toHaveBeenCalled();
     expect(paint).not.toHaveBeenCalled();
 
-    // 2. A 1-picture batch ($0.10 hold) fits under $0.15 and settles at $0.07.
-    const one = await tool(callArgs(), [{ width: 64, height: 64 }])!.make([picture()], on);
+    // 2. Cap of $0.60 allows 1 call (~$0.54 bound), settles at $0.07, and refuses a retry when $0.07 + ~$0.54 > $0.60.
+    const stateTight = newCompletePartsGateState();
+    const toolTight = completePartsTool({ paint, agree, agreed: { pictures: 2, usd: 0.6 } }, stateTight);
+    const one = await toolTight(args, [{ width: 64, height: 64 }])!.make([picture()], on);
     expect(one.value).toMatchObject({ available: true, agreed: true });
     expect(paint).toHaveBeenCalledTimes(1);
 
-    // 3. A retry (attempt=2) would need $0.07 + $0.10 = $0.17 > $0.15 cap -> refused BEFORE agree/paint!
-    const retry = await tool(callArgs({ attempt: 2 }), [{ width: 64, height: 64 }])!.make([picture()], on);
+    const retry = await toolTight(callArgs({ attempt: 2 }), [{ width: 64, height: 64 }])!.make([picture()], on);
     expect(retry.value).toMatchObject({ available: true, agreed: false });
     expect(String(retry.value.why)).toContain('cap');
     expect(paint).toHaveBeenCalledTimes(1);
 
-    // 4. Picture count cap and sent-error counting: a failed sent call counts against the cap, NotSent does not.
+    // 3. NotSent costs $0 and refunds slot; lost answer (`isLost: true`, `usd: 0`) and unconfirmed drop count at FULL BOUND (not $0 or $0.07).
+    const purse = new WishPurse(2.0);
     const state2 = newCompletePartsGateState();
     const paintErr = vi.fn<NonNullable<PictureRoad['paint']>>()
       .mockRejectedValueOnce(new NotSent('Not connected.'))
-      .mockRejectedValueOnce(Object.assign(new Error('Provider error after send.'), { usd: 0.07 }));
-    const tool2 = completePartsTool({ paint: paintErr, agree: () => Promise.resolve(true), agreed: { pictures: 1, usd: 0.5 } }, state2);
+      .mockRejectedValueOnce(Object.assign(new NoAnswer('Lost reply.'), { isLost: true, usd: 0 }))
+      .mockRejectedValueOnce(new Error('Connection dropped after send.'));
+    const tool2 = completePartsTool({
+      paint: paintErr,
+      agree: () => Promise.resolve(true),
+      agreed: { pictures: 2, usd: 2.0 },
+      purse,
+    }, state2);
 
-    const unsent = await tool2(callArgs(), [{ width: 64, height: 64 }])!.make([picture()], on);
+    const unsent = await tool2(args, [{ width: 64, height: 64 }])!.make([picture()], on);
     expect(unsent.value).toMatchObject({ agreed: true });
     expect(state2.pictures).toBe(0);
     expect(state2.spentUsd).toBe(0);
+    expect(purse.spentUsd).toBe(0);
 
-    const sentFail = await tool2(callArgs({ attempt: 2 }), [{ width: 64, height: 64 }])!.make([picture()], on);
-    expect(sentFail.value).toMatchObject({ agreed: true });
+    const lost = await tool2(callArgs({ attempt: 2 }), [{ width: 64, height: 64 }])!.make([picture()], on);
+    expect(lost.value).toMatchObject({ agreed: true });
     expect(state2.pictures).toBe(1);
-    expect(state2.spentUsd).toBe(0.07);
+    expect(state2.spentUsd).toBe(b1);
+    expect(purse.spentUsd).toBeCloseTo(b1, 6);
 
-    // Now picture cap (1) is exhausted -> next retry is blocked!
-    const blocked = await tool2(callArgs({ attempt: 3 }), [{ width: 64, height: 64 }])!.make([picture()], on);
-    expect(blocked.value).toMatchObject({ agreed: false });
-    expect(String(blocked.value.why)).toContain('Cap reached');
-    expect(paintErr).toHaveBeenCalledTimes(2);
+    const unconfirmed = await tool2(callArgs({ attempt: 3 }), [{ width: 64, height: 64 }])!.make([picture()], on);
+    expect(unconfirmed.value).toMatchObject({ agreed: true });
+    expect(state2.pictures).toBe(2);
+    expect(state2.spentUsd).toBeCloseTo(b1 * 2, 6);
+    expect(purse.spentUsd).toBeCloseTo(b1 * 2, 6);
+
+    // Picture cap (2) is now exhausted -> attempt 4 blocked before paint!
+    const blockedCap = await tool2(callArgs({ attempt: 4 }), [{ width: 64, height: 64 }])!.make([picture()], on);
+    expect(blockedCap.value).toMatchObject({ agreed: false });
+    expect(String(blockedCap.value.why)).toContain('Cap reached');
+    expect(paintErr).toHaveBeenCalledTimes(3);
+  });
+
+  it('shares one WishPurse between writer and pictures in BOTH directions, holds included', async () => {
+    const args = callArgs();
+    const b1 = boundUsd(64, 64, args.sheetWords);
+    const capUsd = Math.round((b1 + 0.05) * 100) / 100; // Room for 1 picture bound + $0.05, NOT picture + big writer call.
+    const purse = new WishPurse(capUsd);
+    const state = newCompletePartsGateState();
+
+    // While picture is in flight, purse.leftUsd is reduced by the exact bound hold.
+    let leftDuringPaint = -1;
+    const paint = vi.fn<NonNullable<PictureRoad['paint']>>(() => {
+      leftDuringPaint = purse.leftUsd;
+      // Settle near the bound so almost nothing remains for Claude.
+      return Promise.resolve(painted(64, 64, capUsd - 0.005));
+    });
+    const tool = completePartsTool({
+      paint,
+      purse,
+      agreed: { pictures: 6, usd: capUsd },
+      agree: () => Promise.resolve(true),
+    }, state);
+
+    const res = await tool(args, [{ width: 64, height: 64 }])!.make([picture()], on);
+    expect(res.value).toMatchObject({ available: true, agreed: true });
+    expect(leftDuringPaint).toBeCloseTo(capUsd - b1, 6);
+    expect(purse.leftUsd).toBeCloseTo(0.005, 6);
+
+    // Now the writer (askByKey) shares the SAME purse -> refused with 'limit' because only $0.005 remains!
+    const writerFetch = vi.fn<KeyDeps['fetch']>(() => Promise.resolve(new Response('{}', { status: 404 })));
+    const deps: KeyDeps = { address: 'http://127.0.0.1:1', fetch: writerFetch, lanes: new Lanes(), wait: () => Promise.resolve() };
+    const writerRes = await askByKey(
+      deps,
+      FAKE_CLAUDE_KEY,
+      { model: 'claude-sonnet-5-6', system: 'sys', content: [{ type: 'text', text: 'write a program' }] },
+      purse,
+      on,
+      2000,
+    );
+    expect(writerRes).toEqual({ is: 'none', why: 'limit', usd: 0 });
+    expect(writerFetch).not.toHaveBeenCalled();
+
+    // Reverse direction: writer holds/spends part of a purse -> picture cannot exceed remaining purse.
+    const purse2 = new WishPurse(0.7);
+    const releaseWriter = purse2.hold(0.3);
+    const paint2 = vi.fn<NonNullable<PictureRoad['paint']>>(() => Promise.resolve(painted()));
+    const tool2 = completePartsTool({
+      paint: paint2,
+      purse: purse2,
+      agreed: { pictures: 6, usd: 0.7 },
+      agree: () => Promise.resolve(true),
+    });
+    // Only $0.40 left while writer holds $0.30 -> picture (~$0.54 bound) refused BEFORE sending.
+    const blockedByHold = await tool2(args, [{ width: 64, height: 64 }])!.make([picture()], on);
+    expect(blockedByHold.value).toMatchObject({ agreed: false });
+    expect(paint2).not.toHaveBeenCalled();
+    releaseWriter(0.2); // Writer settles at $0.20 -> $0.50 left -> still < ~$0.54 -> still refused!
+    const blockedBySpend = await tool2(args, [{ width: 64, height: 64 }])!.make([picture()], on);
+    expect(blockedBySpend.value).toMatchObject({ agreed: false });
+    expect(paint2).not.toHaveBeenCalled();
+  });
+
+  it('keeps one state across reopened tools (redos/tries) and serializes concurrent consent (--twice)', async () => {
+    const sharedState = newCompletePartsGateState();
+    let agreeCalls = 0;
+    const paint = vi.fn<NonNullable<PictureRoad['paint']>>(() => Promise.resolve(painted(64, 64, 0.06)));
+    const road: PictureRoad = {
+      paint,
+      state: sharedState,
+      agreed: { pictures: 2, usd: 2.0 },
+      agree: () => { agreeCalls += 1; return Promise.resolve(true); },
+    };
+
+    // Simulate deskTools() reopened on a redo or second try with the same road: state MUST NOT reset!
+    const toolA = completePartsTool(road);
+    const toolB = completePartsTool(road);
+    await toolA(callArgs({ attempt: 1 }), [{ width: 64, height: 64 }])!.make([picture()], on);
+    await toolB(callArgs({ attempt: 2 }), [{ width: 64, height: 64 }])!.make([picture()], on);
+    expect(sharedState.pictures).toBe(2);
+    expect(sharedState.spentUsd).toBe(0.12);
+    // 3rd call hits the shared picture cap (2)!
+    const third = await toolB(callArgs({ attempt: 3 }), [{ width: 64, height: 64 }])!.make([picture()], on);
+    expect(third.value).toMatchObject({ agreed: false });
+    expect(paint).toHaveBeenCalledTimes(2);
+    expect(agreeCalls).toBe(2);
+
+    // Concurrent calls (--twice) sharing one state: serialized, and declining first blocks second without re-asking!
+    const concState = newCompletePartsGateState();
+    let activePrompts = 0;
+    let maxActivePrompts = 0;
+    let promptCount = 0;
+    const concPaint = vi.fn<NonNullable<PictureRoad['paint']>>(() => Promise.resolve(painted()));
+    const concRoad: PictureRoad = {
+      paint: concPaint,
+      state: concState,
+      agree: async () => {
+        promptCount += 1;
+        activePrompts += 1;
+        maxActivePrompts = Math.max(maxActivePrompts, activePrompts);
+        await new Promise((r) => setTimeout(r, 20));
+        activePrompts -= 1;
+        return false; // Decline on the first prompt.
+      },
+    };
+    const concTool = completePartsTool(concRoad);
+    const [r1, r2] = await Promise.all([
+      concTool(callArgs({ attempt: 1 }), [{ width: 64, height: 64 }])!.make([picture()], on),
+      concTool(callArgs({ attempt: 2 }), [{ width: 64, height: 64 }])!.make([picture()], on),
+    ]);
+    expect(maxActivePrompts).toBe(1);
+    expect(promptCount).toBe(1);
+    expect(r1.value).toMatchObject({ agreed: false });
+    expect(r2.value).toMatchObject({ agreed: false });
+    expect(concPaint).not.toHaveBeenCalled();
+  });
+
+  it('always asks at a terminal even with --yes, and requires --complete + --yes + --most when headless', async () => {
+    const plan = buildCompletePartsPlan(['the black suitcase'], false, {});
+    const said: string[] = [];
+    const told = { say: (s: string) => { said.push(s); }, row: () => undefined };
+
+    // 1. Terminal + --yes (and even + --complete): MUST still call terminal.ask!
+    const askDecline = vi.fn(() => Promise.resolve('n'));
+    const ttyYes = terminalPictureConsent({ mostUsd: null, yes: true }, { ask: askDecline }, told);
+    expect(await ttyYes(plan)).toBe(false);
+    expect(askDecline).toHaveBeenCalledTimes(1);
+
+    const askApprove = vi.fn(() => Promise.resolve('y'));
+    const ttyCompleteYes = terminalPictureConsent({ complete: true, mostUsd: 1.5, yes: true }, { ask: askApprove }, told);
+    expect(await ttyCompleteYes(plan)).toBe(true);
+    expect(askApprove).toHaveBeenCalledTimes(1);
+
+    // 2. Headless + --yes --most 1.50 WITHOUT --complete -> REFUSED!
+    const headlessNoFlag = terminalPictureConsent({ complete: false, mostUsd: 1.5, yes: true }, null, told);
+    expect(await headlessNoFlag(plan)).toBe(false);
+
+    // 3. Headless + --complete --yes WITHOUT --most -> REFUSED!
+    const headlessNoMost = terminalPictureConsent({ complete: true, mostUsd: null, yes: true }, null, told);
+    expect(await headlessNoMost(plan)).toBe(false);
+
+    // 4. Headless + --complete --most 1.50 WITHOUT --yes -> REFUSED!
+    const headlessNoYes = terminalPictureConsent({ complete: true, mostUsd: 1.5, yes: false }, null, told);
+    expect(await headlessNoYes(plan)).toBe(false);
+
+    // 5. Headless + --complete --yes --most 1.50 -> AGREED!
+    const headlessAll = terminalPictureConsent({ complete: true, mostUsd: 1.5, yes: true }, null, told);
+    expect(await headlessAll(plan)).toBe(true);
+
+    // 6. CLI parser accepts --complete on `python --say` and rejects it on `--run/--show/--guide`.
+    expect(askedIn(['python', '--in', 'a.jpg', '--out', 'out', '--say', 'fix', '--complete'])).toMatchObject({ is: 'python', complete: true });
+    expect(askedIn(['python', '--in', 'a.jpg', '--out', 'out', '--say', 'fix'])).toMatchObject({ is: 'python', complete: false });
+    expect(() => askedIn(['python', '--run', 'a.py', '--out', 'out', '--complete'])).toThrow(/asks nobody and spends nothing/u);
+  });
+
+  it('enforces maxCallMicros inside openChainPicturePainter (chainService) and settles missing-usage HTTP 200 within told bound', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'partsfill-chain-'));
+    try {
+      const fetchMock = vi.fn<typeof fetch>();
+      vi.stubGlobal('fetch', fetchMock);
+
+      // 1. Cap $0.15 -> chainService itself refuses a 2048x2048 call (~$0.55 bound) with 0 network calls!
+      const tight = await openChainPicturePainter(FAKE_GOOGLE_KEY, join(folder, 'tight'), 150_000);
+      try {
+        const big = picture(2048, 2048, 120);
+        await expect(tight.paint({
+          part: big,
+          hole: new Uint8Array(big.width * big.height).fill(1),
+          words: 'Complete hidden pieces.',
+          shape: '1:1',
+          attempt: 1,
+          whole: true,
+          asDrawn: true,
+        }, on)).rejects.toThrow(/more than the engine may spend/u);
+        expect(fetchMock).not.toHaveBeenCalled();
+      } finally {
+        await tight.close();
+      }
+
+      // 2. Cap $0.60 with missing-usage HTTP 200 -> settled cost equals exact told bound <= capUsd!
+      const small = picture(64, 64, 120);
+      const replyPng = Buffer.from(encodeRgba8PngFastBytes({ width: 64, height: 64, data: new Uint8Array(small.data) })).toString('base64');
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+        model: 'gemini-nano-banana-3',
+        outputs: [{ type: 'image', mime_type: 'image/png', data: replyPng }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } }));
+
+      const purse = new WishPurse(0.6);
+      const road = await cliPictureRoad({
+        googleKey: FAKE_GOOGLE_KEY,
+        folder: join(folder, 'ok'),
+        capUsd: 0.6,
+        purse,
+        agree: () => Promise.resolve(true),
+      });
+      try {
+        const tool = completePartsTool(road);
+        const args = callArgs();
+        const expectedBound = boundUsd(64, 64, args.sheetWords);
+        const reply = await tool(args, [{ width: 64, height: 64 }])!.make([small], on);
+        expect(reply.value).toMatchObject({ available: true, agreed: true });
+        expect(road.state!.spentUsd).toBeCloseTo(expectedBound, 6);
+        expect(road.state!.spentUsd).toBeLessThanOrEqual(0.6);
+        expect(purse.spentUsd).toBeCloseTo(expectedBound, 6);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      } finally {
+        await road.close?.();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 
   it('refuses pieces naming a person on the TS gate too before consent or send', async () => {
@@ -185,36 +437,101 @@ describe('completePartsTool consent, price/hold, cap, person guard, and availabi
     expect(paint).not.toHaveBeenCalled();
   });
 
-  it('supports Ask existing agy picture road with $0 billed, 1K note, and picture cap; reports agy unavailable in standalone CLI', async () => {
+  it('discloses --complete in askPython opening sentence and shares one WishPurse + gate state between writer and pictureRoad', async () => {
+    const one = standIn();
+    try {
+      const seenAskerPurses: (WishPurse | undefined)[] = [];
+      let roadOpts: Parameters<NonNullable<typeof one.hands.pictureRoad>>[0] | null = null;
+      const run = askPython(
+        { is: 'python', given: 'photos/mug.jpg', out: 'out-c', wish: 'complete parts', relay: null, redo: null, complete: true, json: false, way: 'key', mostUsd: 1.5, yes: true },
+        {
+          ...one.hands,
+          askerFor: (_way, _most, _desk, _paidBy, _effort, purse) => {
+            seenAskerPurses.push(purse);
+            return {
+              asks: 1,
+              trouble: () => null,
+              cost: () => 'It cost nothing.',
+              usd: () => 0,
+              ask: () => Promise.reject(new NoAnswer('stop-after-wiring')),
+            };
+          },
+          pictureRoad: (options) => {
+            roadOpts = options;
+            return Promise.resolve({ unavailableWhy: 'test' });
+          },
+        },
+      );
+      await run.catch(() => undefined);
+      // Opening sentence was printed before running and names Google (Gemini), max picture count, and shared ceiling.
+      expect(one.said[0]).toContain('--complete');
+      expect(one.said[0]).toContain('Google (Gemini)');
+      expect(one.said[0]).toContain('2 pictures');
+      expect(one.said[0]).toContain('$1.50');
+      // Same WishPurse instance shared between askerFor and pictureRoad, plus single wish state!
+      expect(seenAskerPurses[0]).toBeInstanceOf(WishPurse);
+      expect(roadOpts!.purse).toBe(seenAskerPurses[0]);
+      expect(roadOpts!.state).toBeDefined();
+      expect(roadOpts!.capUsd).toBe(1.5);
+      // Headless agree callback approves ONLY because --complete + --yes + --most were all given.
+      expect(await roadOpts!.agree(buildCompletePartsPlan(['box'], false, {}))).toBe(true);
+    } finally {
+      await rm(one.here, { recursive: true, force: true });
+    }
+
+    // Without --complete: opening sentence does NOT authorize Google completion, and headless agree refuses!
+    const two = standIn();
+    try {
+      let roadOpts2: Parameters<NonNullable<typeof two.hands.pictureRoad>>[0] | null = null;
+      await askPython(
+        { is: 'python', given: 'photos/mug.jpg', out: 'out-no', wish: 'brighter', relay: null, redo: null, complete: false, json: false, way: 'key', mostUsd: 0.5, yes: true },
+        {
+          ...two.hands,
+          askerFor: () => ({
+            asks: 1,
+            trouble: () => null,
+            cost: () => 'It cost nothing.',
+            usd: () => 0,
+            ask: () => Promise.reject(new NoAnswer('stop-after-wiring')),
+          }),
+          pictureRoad: (options) => {
+            roadOpts2 = options;
+            return Promise.resolve({ unavailableWhy: 'test' });
+          },
+        },
+      ).catch(() => undefined);
+      expect(two.said[0]).not.toContain('Google (Gemini)');
+      expect(await roadOpts2!.agree(buildCompletePartsPlan(['box'], false, {}))).toBe(false);
+    } finally {
+      await rm(two.here, { recursive: true, force: true });
+    }
+  });
+
+  it('never silently switches --helium agy to a paid Google API key even when GEMINI_API_KEY is set', async () => {
     const plan = buildCompletePartsPlan(['the black suitcase'], false, { by: 'agy' });
     expect(plan).toMatchObject({ isPlan: true, aboutUsd: 0, mostUsd: 0, to: 'your Antigravity plan' });
     expect(plan.summary).toContain('Antigravity');
     expect(plan.summary).toContain('1K');
 
-    const road = await cliPictureRoad({
-      googleKey: null,
+    // Even WITH a Google API key present, isAgyRequested: true MUST NOT wire Google paid road!
+    const roadWithKey = await cliPictureRoad({
+      googleKey: FAKE_GOOGLE_KEY,
       isAgyRequested: true,
       folder: '/tmp/unused',
-      capUsd: 0.5,
+      capUsd: 1.0,
       agree: () => Promise.resolve(true),
     });
-    expect(road.paint).toBeUndefined();
-    expect(road.unavailableWhy).toContain('Antigravity');
-
-    const said: string[] = [];
-    const headlessConsent = terminalPictureConsent({ mostUsd: null, yes: false }, null, { say: (s) => { said.push(s); }, row: () => undefined });
-    expect(await headlessConsent(plan)).toBe(false);
-    expect(said.join(' ')).toContain('Nobody sits at a terminal');
+    expect(roadWithKey.paint).toBeUndefined();
+    expect(roadWithKey.unavailableWhy).toContain('Antigravity');
   });
 
-  it.skipIf(lacksDesk() !== null)('runs end-to-end across the locked Python desk with consent, hold, and bit-exact solid pixels', async () => {
+  it.skipIf(lacksDesk() !== null)('caches successful completion across locked Python desk replay (bringBack) and handedBy (no road)', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'partsfill-desk-'));
     const state = newCompletePartsGateState();
     const seenPlans: CompletePartsPlan[] = [];
     let holdDuringPaint = -1;
     const paint = vi.fn<NonNullable<PictureRoad['paint']>>((ask: PaintAsk) => {
       holdDuringPaint = state.heldUsd;
-      // Stand-in reply: replace mint-green marker pixels with blue [45, 80, 175] on the sheet.
       const out = new Uint8ClampedArray(ask.part.data);
       for (let i = 0; i < out.length; i += 4) {
         if (Math.abs(out[i]! - 152) < 25 && Math.abs(out[i + 1]! - 236) < 25 && Math.abs(out[i + 2]! - 168) < 25) {
@@ -224,34 +541,34 @@ describe('completePartsTool consent, price/hold, cap, person guard, and availabi
       return Promise.resolve({ patch: { width: ask.part.width, height: ask.part.height, data: out }, placed: 'unknown', shift: 0, usd: 0.06, isNew: true });
     });
     const no = (): Promise<never> => Promise.reject(new Error('not used'));
-    const desk = await openPyDesk({
-      folder,
-      tools: {
-        name: 'partsfill-e2e',
-        find: (photo, { words }) => {
-          const { height, width } = photo;
-          const make = (x0: number, y0: number, x1: number, y1: number) => {
-            const m = new Uint8Array(width * height);
-            for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) m[y * width + x] = 255;
-            return { value: { things: [{ box: [x0, y0, x1, y1], color: 'blue', sure: true, why: '', partOf: null }] }, masks: [m] };
-          };
-          if (words === 'red bar') return Promise.resolve(make(35, 25, 115, 160));
-          if (words === 'blue box') return Promise.resolve(make(50, 40, 175, 145));
-          return Promise.resolve({ value: { things: [] }, masks: [] });
-        },
-        cutout: no,
-        more: {
-          edge: () => ({ args: {}, make: () => Promise.resolve({ value: { by: 'mask', why: '', isPassing: false }, blocks: [] }), sizes: () => [] }),
-          complete_parts: completePartsTool({
-            paint,
-            agree: (plan) => { seenPlans.push(plan); return Promise.resolve(true); },
-          }, state),
-        },
-        close: () => undefined,
+    const makeTools = (road?: PictureRoad) => ({
+      name: 'partsfill-e2e',
+      find: (photo: Pixels, { words }: { readonly words: string | null }) => {
+        const { height, width } = photo;
+        const make = (x0: number, y0: number, x1: number, y1: number) => {
+          const m = new Uint8Array(width * height);
+          for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) m[y * width + x] = 255;
+          return { value: { things: [{ box: [x0, y0, x1, y1], color: 'blue', sure: true, why: '', partOf: null }] }, masks: [m] };
+        };
+        if (words === 'red bar') return Promise.resolve(make(35, 25, 115, 160));
+        if (words === 'blue box') return Promise.resolve(make(50, 40, 175, 145));
+        return Promise.resolve({ value: { things: [] }, masks: [] });
       },
+      cutout: no,
+      more: {
+        edge: () => ({ args: {}, make: () => Promise.resolve({ value: { by: 'mask', why: '', isPassing: false }, blocks: [] }), sizes: () => [] }),
+        complete_parts: completePartsTool(road, road?.state),
+      },
+      close: () => undefined,
     });
-    try {
-      const cell = await desk.run(`
+
+    const road: PictureRoad = {
+      paint,
+      state,
+      agreed: { pictures: 1, usd: 0.6 },
+      agree: (plan) => { seenPlans.push(plan); return Promise.resolve(true); },
+    };
+    const cellCode = `
 import numpy as np, cg
 H, W = 180, 220
 yy, xx = np.mgrid[:H, :W].astype(np.float32)
@@ -270,7 +587,10 @@ assert done[1].ai_filled, done[1].why
 assert 'part made by AI' in done[1].name
 assert np.array_equal(done[1].img[solid], orig_solid)
 print('E2E_OK', done[1].name, int((done[1].img[40:145, 50:115, 3] == 255).sum()))
-`);
+`;
+    const desk1 = await openPyDesk({ folder, tools: makeTools(road) });
+    try {
+      const cell = await desk1.run(cellCode);
       expect(cell.why).toBeNull();
       expect(cell.ok).toBe(true);
       expect(cell.printed).toContain('E2E_OK blue box (part made by AI)');
@@ -280,7 +600,34 @@ print('E2E_OK', done[1].name, int((done[1].img[40:145, 50:115, 3] == 255).sum())
       expect(state.spentUsd).toBe(0.06);
       expect(paint).toHaveBeenCalledTimes(1);
     } finally {
-      await desk.close();
+      await desk1.close();
+    }
+
+    // 1. Reopen the SAME desk (triggers bringBack() replay of Cell 1) -> MUST hit deskStore cache (no re-prompt, no re-paint, stays ai_filled=True)!
+    const desk2 = await openPyDesk({ folder, tools: makeTools(road) });
+    try {
+      const checkCell = await desk2.run(`print('REPLAY_OK', done[1].ai_filled, done[1].name)`);
+      expect(checkCell.why).toBeNull();
+      expect(checkCell.printed).toContain('REPLAY_OK True blue box (part made by AI)');
+      expect(seenPlans).toHaveLength(1);
+      expect(paint).toHaveBeenCalledTimes(1);
+      expect(state.pictures).toBe(1);
+      expect(state.spentUsd).toBe(0.06);
+    } finally {
+      await desk2.close();
+    }
+
+    // 2. Re-run the program in a separate handedBy folder over the SAME store with road = undefined -> MUST keep AI completion!
+    const handedFolder = join(folder, 'handed');
+    const deskHanded = await openPyDesk({ folder: handedFolder, store: join(folder, 'store'), tools: makeTools(undefined) });
+    try {
+      const handedCell = await deskHanded.run(cellCode);
+      expect(handedCell.why).toBeNull();
+      expect(handedCell.ok).toBe(true);
+      expect(handedCell.printed).toContain('E2E_OK blue box (part made by AI)');
+      expect(paint).toHaveBeenCalledTimes(1);
+    } finally {
+      await deskHanded.close();
       await rm(folder, { recursive: true, force: true });
     }
   });

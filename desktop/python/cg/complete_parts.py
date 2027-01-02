@@ -45,10 +45,11 @@ _PERSON_WORDS_RE = re.compile(
     r"\b(?:person|people|human|humans|man|men|woman|women|girl|girls|boy|boys|"
     r"child|children|kid|kids|baby|babies|infant|toddler|lady|ladies|gentleman|"
     r"model|models|portrait|selfie|bride|groom|worker|rider|player|dancer|singer|crowd|couple|family|"
+    r"shopper|shoppers|customer|customers|runner|runners|"
     r"face|faces|head|heads|hair|hand|hands|finger|fingers|thumb|thumbs|palm|palms|wrist|wrists|"
-    r"arm|arms|elbow|elbows|shoulder|shoulders|neck|throat|chest|torso|waist|hip|hips|body|bodies|"
-    r"leg|legs|thigh|thighs|knee|knees|calf|ankle|ankles|foot|feet|toe|toes|skin|"
-    r"eye|eyes|ear|ears|nose|mouth|lip|lips|cheek|cheeks|chin|forehead|eyebrow|eyebrows|beard|mustache)"
+    r"arm|arms|forearm|forearms|elbow|elbows|shoulder|shoulders|neck|throat|chest|torso|waist|hip|hips|body|bodies|"
+    r"leg|legs|thigh|thighs|knee|knees|calf|shin|shins|ankle|ankles|foot|feet|toe|toes|skin|"
+    r"eye|eyes|ear|ears|nose|mouth|lip|lips|cheek|cheeks|chin|jaw|jaws|forehead|eyebrow|eyebrows|beard|mustache)"
     r"(?:['’]s)?\b",
     re.IGNORECASE,
 )
@@ -76,7 +77,7 @@ def _detect_person_masks(img):
     return [one.mask >= 0.5 for one in found if (one.mask >= 0.5).any()]
 
 
-def _overlaps_person(part, person_masks):
+def _overlaps_person(part, person_masks, is_rest=False):
     if not person_masks:
         return False
     vis = part.img[..., 3] > 0
@@ -85,11 +86,18 @@ def _overlaps_person(part, person_masks):
         return False
     for pm in person_masks:
         if pm.shape != vis.shape:
-            continue
+            pm = cv2.resize(pm.astype(np.uint8), (vis.shape[1], vis.shape[0]), interpolation=cv2.INTER_NEAREST) > 0
         ov = int((vis & pm).sum())
+        if ov == 0:
+            continue
         share = ov / vis_area
         if share >= PERSON_OVERLAP_SHARE or (ov >= PERSON_OVERLAP_MIN_PX and share >= PERSON_OVERLAP_LARGE_SHARE):
             return True
+        if is_rest:
+            pm_area = int(pm.sum())
+            person_share = ov / pm_area if pm_area > 0 else 0.0
+            if person_share >= PERSON_OVERLAP_SHARE or (ov >= PERSON_OVERLAP_MIN_PX and person_share >= PERSON_OVERLAP_LARGE_SHARE):
+                return True
     return False
 
 
@@ -852,7 +860,7 @@ def complete_piece_from_sheet(placement, gen_sheet_rgb, sheet_size=(SHEET_SIZE, 
     }
 
 
-def complete_ground_from_reply(rest_part, gen_ground_rgb):
+def complete_ground_from_reply(rest_part, gen_ground_rgb, photo_alpha=None):
     """Align, validate, mend rim & grain, and lay a generated clean ground BEHIND real visible ground pixels."""
     orig_rgba = rest_part.img
     h, w = orig_rgba.shape[:2]
@@ -861,6 +869,12 @@ def complete_ground_from_reply(rest_part, gen_ground_rgb):
     orig_any = orig_rgba[..., 3] > 0
     if not orig_vis.any():
         return {'accepted': False, 'reasons': ['no visible ground pixels to align against'], 'metrics': {}}
+
+    if photo_alpha is not None and photo_alpha.shape == (h, w):
+        target_alpha = np.clip(photo_alpha.astype(np.float32) / 255.0, 0.0, 1.0)
+    else:
+        target_alpha = np.ones((h, w), dtype=np.float32)
+    orig_a_f = orig_rgba[..., 3].astype(np.float32) / 255.0
 
     nom_sx = gen_w / w
     nom_sy = gen_h / h
@@ -880,7 +894,7 @@ def complete_ground_from_reply(rest_part, gen_ground_rgb):
     lp_l1 = lp_diff[vis_erode].mean(axis=-1)
     lp_mean_l1 = float(lp_l1.mean()) if lp_l1.size else 0.0
 
-    fill_mask = ~orig_vis
+    fill_mask = (~orig_vis) & (orig_a_f < target_alpha - 1e-4)
     filled_px = int(fill_mask.sum())
     reasons = []
     shift_mag = float(np.hypot(shift_x, shift_y))
@@ -909,7 +923,7 @@ def complete_ground_from_reply(rest_part, gen_ground_rgb):
     if reasons:
         return {'accepted': False, 'reasons': reasons, 'metrics': metrics}
 
-    fill_alpha = fill_mask.astype(np.float32)
+    fill_alpha = np.where(fill_mask, np.clip((target_alpha - orig_a_f) / np.maximum(1e-6, 1.0 - orig_a_f), 0.0, 1.0), 0.0).astype(np.float32)
     vis_clean = cv2.erode(orig_vis.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     if int(vis_clean.sum()) < 20:
         vis_clean = orig_vis
@@ -936,11 +950,18 @@ def complete_ground_from_reply(rest_part, gen_ground_rgb):
     fill_rgb = _match_grain_and_sharpness(fill_rgb, orig_rgba[..., :3], vis_clean, fill_alpha, orig_vis)
     real_rgb_work, a_real = _clean_soft_border_rim(orig_rgba, orig_vis, fill_rgb, fill_alpha)
 
-    out_rgb_f = real_rgb_work * a_real[..., None] + fill_rgb * (1.0 - a_real[..., None])
+    a_fill = np.where(fill_mask, np.clip((target_alpha - a_real) / np.maximum(1e-6, 1.0 - a_real), 0.0, 1.0), 0.0).astype(np.float32)
+    a_out = a_real + (1.0 - a_real) * a_fill
+    out_rgb_f = np.where(
+        a_out[..., None] > 1e-6,
+        (real_rgb_work * a_real[..., None] + fill_rgb * (1.0 - a_real[..., None]) * a_fill[..., None]) / np.maximum(1e-6, a_out[..., None]),
+        0.0,
+    )
     out_rgba = np.zeros_like(orig_rgba)
     out_rgba[..., :3] = np.clip(np.rint(out_rgb_f), 0, 255).astype(np.uint8)
-    out_rgba[..., 3] = 255
+    out_rgba[..., 3] = np.clip(np.rint(a_out * 255.0), 0, 255).astype(np.uint8)
     out_rgba[orig_vis] = orig_rgba[orig_vis]
+    out_rgba[~fill_mask] = orig_rgba[~fill_mask]
     if not np.array_equal(out_rgba[orig_vis], orig_rgba[orig_vis]):
         raise AssertionError('Opaque real ground pixels were modified during completion.')
 
@@ -997,11 +1018,18 @@ def complete_parts(parts, ground=False, img=None):
         raise WrongCall('parts must be what cg.parts gave back.')
     if not isinstance(ground, bool):
         raise WrongCall(f'ground must be True or False, not {ground!r}.')
-    photo = picture(img) if img is not None else getattr(parts, '_photo', None)
-    if photo is None and parts:
-        h, w = parts._size
-        photo = np.zeros((h, w, 4), np.uint8)
     size = parts._size
+    if img is not None:
+        photo = picture(img)
+        if photo.shape[:2] != size:
+            raise WrongCall(
+                f'img size {photo.shape[1]}x{photo.shape[0]} does not match parts size {size[1]}x{size[0]}.'
+            )
+    else:
+        photo = getattr(parts, '_photo', None)
+    if photo is None and parts:
+        h, w = size
+        photo = np.zeros((h, w, 4), np.uint8)
     updated = [_copy_part(one) for one in parts]
     notes = []
 
@@ -1014,7 +1042,12 @@ def complete_parts(parts, ground=False, img=None):
             continue
         if _is_rest_part(one):
             if ground:
-                rest_candidate = (idx, one)
+                if _overlaps_person(one, person_masks, is_rest=True):
+                    msg = 'not completed: shows a part of a person.'
+                    one.why = f'{one.why} {msg}'.strip() if msg not in one.why else one.why
+                    notes.append(f'{one.name}: {msg}')
+                else:
+                    rest_candidate = (idx, one)
             continue
         if is_person_name(one.name) or _overlaps_person(one, person_masks):
             msg = 'not completed: shows a part of a person.'
@@ -1059,7 +1092,7 @@ def complete_parts(parts, ground=False, img=None):
         return _rebuild_parts(updated, size, parts.left, photo, notes)
 
     tool_args = {
-        'pieces': [p['name'] for p in placements],
+        'pieces': [p['name'][:200] for p in placements],
         'hasGround': has_ground,
         'sheetWords': sheet_prompt,
         'groundWords': ground_prompt,
@@ -1113,7 +1146,7 @@ def complete_parts(parts, ground=False, img=None):
         spec = returned_specs[block_idx]
         gen_ground = picture_of(blocks[block_idx], spec['width'], spec['height'])[..., :3]
         rest_idx, rest_target = rest_candidate
-        res_g = complete_ground_from_reply(rest_target, gen_ground)
+        res_g = complete_ground_from_reply(rest_target, gen_ground, photo_alpha=photo[..., 3] if photo is not None else None)
         target = updated[rest_idx]
         if not res_g['accepted']:
             why_ref = f'completion refused ({"; ".join(res_g["reasons"])}).'

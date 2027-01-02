@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync 
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { NoAnswer, type ModelAsk } from '@/lib/automation/askChain/types';
+import { AGREED } from '@/lib/automation/askRoad/passes';
 import { openStrongest, type Strongest } from '@/lib/automation/askDesk/whoLeads';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
@@ -13,8 +14,9 @@ import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { addedBy } from '@/lib/automation/provider/whatCommandsAdd';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-import { apiAddress } from '../../../scripts/claudeKey/claudeByKey';
+import { apiAddress, WishPurse } from '../../../scripts/claudeKey/claudeByKey';
 import { loadHandImage } from '../../../scripts/hand/io';
+import { MAX_PICTURE_BOUND_USD, MIN_PICTURE_BOUND_USD, newCompletePartsGateState } from '../askHarness/pyDeskCompleteParts';
 import { loadWriters } from '../pydesk/anewPicture';
 import { deskCode, deskEnv, lacksDesk } from '../pydesk/lockedPython';
 import type { LadderRan } from '../pydesk/ladder';
@@ -38,7 +40,7 @@ import { DESK_TAKES, EXCEL, readableFiles } from './askReadable';
 import { HIDDEN } from './askRecord';
 import { Sentence, type Asked } from './askWords';
 
-const STOPPED = 'Stopped.', TOO_LONG = 'It took longer than 20 minutes, so it was stopped. Ask for less at once.', RUN_MS = 20 * 60_000, PRICE = { aboutUsd: 0.1, mostUsd: 0.6 }, WORDS = /\.(?:csv|tsv|txt|json|md)$/iu, MOST_WORDS_FILE = 256 * 1024, OTHER = 'other try';
+const STOPPED = 'Stopped.', TOO_LONG = 'It took longer than 20 minutes, so it was stopped. Ask for less at once.', RUN_MS = 20 * 60_000, PRICE = { aboutUsd: 0.1, mostUsd: 0.6 }, COMPLETE_MOST_USD = Math.round((PRICE.mostUsd + AGREED.pictures * MAX_PICTURE_BOUND_USD) * 100) / 100, WORDS = /\.(?:csv|tsv|txt|json|md)$/iu, MOST_WORDS_FILE = 256 * 1024, OTHER = 'other try';
 
 /** The desk's questions, asked as every question of this command is: words and pictures in the order they are said. `lead` writes on a plan: it made the fewest wrong pictures of all that were tried. */
 export function askedOver({ ask }: Pick<Asker, 'ask'>, writer: ModelAsk['model'], looker: ModelAsk['model'] = 'small'): AskModel {
@@ -80,7 +82,16 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { cutte
   folders.push(recordIn(out), out, given.folder, ...deskPlaces());
   await refuseBusy(out);
   boundTo(out, from, { isNew: true });
-  const mostUsd = ceilingOf(PRICE.mostUsd, asked), to = ladder ? ladder.to : relay ? `the relay at ${relay}` : 'Claude', cost = ladder ? ladder.cost(mostUsd) : relay ? `The relay is asked for at most ${moneyText(mostUsd)}.` : way === 'key' ? ASK_WAY_COPY.usesKey({ aboutUsd: Math.min(PRICE.aboutUsd, mostUsd), mostUsd }) : signIn !== 'plan' ? SIGN_IN_COPY.pays[unlessPlan(signIn)] : `Uses your Claude plan, and more of it than usual: ${gearOf('claude').next!.name} writes the program. ${SIGN_IN_COPY.pastPlan}`;
+  const isComplete = asked.complete === true, isAgy = asked.ladder?.helium === 'agy', maxWishUsd = isComplete && !isAgy ? COMPLETE_MOST_USD : PRICE.mostUsd;
+  const mostUsd = ceilingOf(maxWishUsd, asked), to = ladder ? ladder.to : relay ? `the relay at ${relay}` : 'Claude', cost = ladder ? ladder.cost(mostUsd) : relay ? `The relay is asked for at most ${moneyText(mostUsd)}.` : way === 'key' ? ASK_WAY_COPY.usesKey({ aboutUsd: Math.min(PRICE.aboutUsd, mostUsd), mostUsd }) : signIn !== 'plan' ? SIGN_IN_COPY.pays[unlessPlan(signIn)] : `Uses your Claude plan, and more of it than usual: ${gearOf('claude').next!.name} writes the program. ${SIGN_IN_COPY.pastPlan}`;
+  const maxCompletePics = Math.min(AGREED.pictures, Math.floor((mostUsd + 1e-9) / MIN_PICTURE_BOUND_USD));
+  const completeNote = !isComplete
+    ? ''
+    : isAgy
+      ? ' With --complete and --helium agy: Antigravity for made pictures runs only through the desktop engine, not standalone CLI, so nothing is sent for completion and hidden areas stay clear.'
+      : maxCompletePics > 0
+        ? ` With --complete, hidden areas of up to ${countNoun(maxCompletePics, 'picture')} (full-size crops of hidden pieces, or the photo for the ground) may go to Google (Gemini), held within the same ${moneyText(mostUsd)} ceiling (at most ${moneyText(MAX_PICTURE_BOUND_USD)} a picture).`
+        : ` With --complete, Google (Gemini) made pictures need at least ${moneyText(MIN_PICTURE_BOUND_USD)} a picture, so nothing can be sent for completion within the ${moneyText(mostUsd)} ceiling.`;
   const desk = await openDesk(), leave = (error: unknown): never => { rmSync(desk, { recursive: true, force: true }); throw error; }, lists = given.left.filter((name) => WORDS.test(name) || EXCEL.test(name));
   const read = await readableFiles([...given.names, ...lists].map((name) => join(given.folder, name)), join(desk, 'read'), stop).catch(leave), ready = read.files.flatMap(({ from, path }) => (path === null ? [] : [{ from, path, name: oneLine(basename(from)) }])), isPhoto = ({ from }: { readonly from: string }): boolean => given.names.includes(basename(from));
   for (const one of read.said) told.say(one);
@@ -100,26 +111,28 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { cutte
   if (others.length) told.say(`Left out: ${others.join(', ')}. This takes photos, SVG drawings, layered files (.psd, .psb), and lists and other files of words up to ${MOST_WORDS_FILE / 1024} KB.`);
   const logos = photos.filter((path) => DESK_TAKES.beside.test(path)).length, layered = photos.filter((path) => LAYERED_FILE.test(path)).map((path) => oneLine(basename(path))), kinds = ([[photos.length - logos - layered.length, 'photo'], [layered.length, 'layered file'], [logos, 'SVG drawing']] as const).filter(([many]) => many > 0), counted = listed(kinds.map(([many, what]) => countNoun(many, what))), shown = listed(kinds.map(([many, what]) => `the ${what}${many === 1 ? '' : 's'}`));
   const placed = texts.filter((_, n) => namesPlace(words[n]!.text)).map(({ name }) => name), notes = withNotes.length ? ` Notes inside ${listed(withNotes)}, such as the place, the date or a name, cannot be taken out and can go along.` : '';
-  await agreed(`${counted}. This goes to ${to}: your words, the names of the files${texts.length ? `, what stands in ${listed(texts.map(({ name }) => name))}` : ''}${layered.length ? `, the names of the layers in ${listed(layered)} and the words in them` : ''}, small pictures and close-ups of ${shown} and of what is made, and what the program reads in the files and reports back. What a photo${layered.length ? ' or a layered file' : ' file'} notes of the place, the date, names and the camera is taken out before.${notes} Paths of your folders are cut out of what the program reports where they are recognized; one that is written in an unusual way can go along.${namesPlace(asked.wish) ? ' Your words name a folder of this Mac; it goes as you wrote it.' : ''}${placed.length ? ` ${listed(placed)} ${placed.length === 1 ? 'names a folder of this Mac; it goes as it is' : 'name folders of this Mac; they go as they are'} written.` : ''}${isOverCommand ? ` ${addedBy('claude')!}` : ''} ${cost}${twice ? ` ${await twiceNotice()}` : ''}`, asked, terminal, told, !isOverCommand || signIn === 'plan').catch(leave);
+  await agreed(`${counted}. This goes to ${to}: your words, the names of the files${texts.length ? `, what stands in ${listed(texts.map(({ name }) => name))}` : ''}${layered.length ? `, the names of the layers in ${listed(layered)} and the words in them` : ''}, small pictures and close-ups of ${shown} and of what is made, and what the program reads in the files and reports back. What a photo${layered.length ? ' or a layered file' : ' file'} notes of the place, the date, names and the camera is taken out before.${notes} Paths of your folders are cut out of what the program reports where they are recognized; one that is written in an unusual way can go along.${namesPlace(asked.wish) ? ' Your words name a folder of this Mac; it goes as you wrote it.' : ''}${placed.length ? ` ${listed(placed)} ${placed.length === 1 ? 'names a folder of this Mac; it goes as it is' : 'name folders of this Mac; they go as they are'} written.` : ''}${isOverCommand ? ` ${addedBy('claude')!}` : ''} ${cost}${completeNote}${twice ? ` ${await twiceNotice()}` : ''}`, asked, terminal, told, !isOverCommand || signIn === 'plan').catch(leave);
 
   const release = await lockOut(out).catch(leave), late = AbortSignal.timeout(RUN_MS), ahead = new AbortController(), laidIn = { photos, texts: texts.map(({ path }) => path) }, began = Date.now();
   cutterAhead?.(AbortSignal.any([stop, late, ahead.signal]));
   try {
     // A run that has just ended may have laid something there.
     const was = boundTo(out, from, { isNew: true })?.laid ?? [], folder = beginRecord(out, from, was);
-    let pictureUsd = 0;
-    const climb = ladder?.open(mostUsd, desk, askedOver, { photos: photos.length, signal: AbortSignal.any([stop, late]) }) ?? null, spent = (): string => `${relay && !climb ? `The relay's answers would have cost ${moneyText(asker.usd())}.` : asker.cost()}${pictureUsd > 0 ? ` Pictures cost ${moneyText(pictureUsd)}.` : ''}`;
-    const asker = climb ?? (relay ? relayAsker(relay, mostUsd, desk, 'medium') : askerFor(way, mostUsd, desk, signIn, 'medium'));
+    // One purse and one picture-gate state for the whole wish: writer and pictures share one cap in both directions, holds included.
+    const purse = new WishPurse(mostUsd), pictureState = newCompletePartsGateState();
+    const climb = ladder?.open(mostUsd, desk, askedOver, { photos: photos.length, signal: AbortSignal.any([stop, late]), purse }) ?? null, spent = (): string => `${relay && !climb ? `The relay's answers would have cost ${moneyText(asker.usd())}.` : asker.cost()}${pictureState.spentUsd > 0 ? ` Pictures cost ${moneyText(pictureState.spentUsd)}.` : ''}`;
+    const asker = climb ?? (relay ? relayAsker(relay, mostUsd, desk, 'medium', purse) : askerFor(way, mostUsd, desk, signIn, 'medium', purse));
     let ran: Omit<LadderRan, 'ladder'>, two: TwoTries | null = null;
     void loadWriters().catch(() => undefined);
     const pictureRoad = hands.pictureRoad
       ? await hands.pictureRoad({
         folder: join(out, HIDDEN, 'pictures'),
         capUsd: mostUsd,
-        remainingUsd: () => Math.max(0, mostUsd - asker.usd() - pictureUsd),
-        isAgyRequested: asked.ladder?.helium === 'agy',
+        purse,
+        state: pictureState,
+        remainingUsd: () => Math.max(0, Math.min(purse.leftUsd, mostUsd - asker.usd() - pictureState.spentUsd - pictureState.heldUsd)),
+        isAgyRequested: isAgy,
         agree: terminalPictureConsent(asked, terminal, told),
-        onSpent: (usd) => { pictureUsd = usd; },
       })
       : undefined;
     try {
@@ -130,7 +143,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { cutte
     } catch (error) {
       told.say(spent());
       const failed = asker.trouble() ?? (error instanceof NoAnswer && 'why' in error ? error.why as Trouble : null);
-      throw stop.aborted ? new Sentence(STOPPED) : (twice ? error instanceof TriesLate : late.aborted) ? new Sentence(TOO_LONG) : failed === 'limit' && mostUsd < PRICE.mostUsd ? new Sentence(`This would have cost more than --most allows, so it was stopped. Run it again with a higher --most, up to ${PRICE.mostUsd.toFixed(2)}.`) : failed ? new Sentence(troubleText(failed, PRICE)) : error;
+      throw stop.aborted ? new Sentence(STOPPED) : (twice ? error instanceof TriesLate : late.aborted) ? new Sentence(TOO_LONG) : failed === 'limit' && mostUsd < maxWishUsd ? new Sentence(`This would have cost more than --most allows, so it was stopped. Run it again with a higher --most, up to ${maxWishUsd.toFixed(2)}.`) : failed ? new Sentence(troubleText(failed, PRICE)) : error;
     } finally { await pictureRoad?.close?.(); }
     const { question = null, small, unchecked = null } = ran.end as { readonly question?: string | null; readonly small?: string; readonly unchecked?: Unchecked }, { end: { doubts, end: found, files, note, remarks = [] }, record: { answers, program, ran: stages, redos, unread = [] } } = ran, isMade = files.length > 0;
     // A mend that was cut off may have written over what the program saved beside its result.
@@ -163,7 +176,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { cutte
     if (lies) told.say(saidUnchecked(out, lies, unchecked!));
     if (!isLaid && was.length) told.say(`What ${lies ? 'else ' : ''}lies in ${out} is of an earlier run.`);
     told.say(spent());
-    told.row({ is: 'python', end, files: names, unseen, ...(lies ? { unchecked: lies.files.map((name) => join(lies.folder, name)) } : {}), note, question, doubts, remarks, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round((asker.usd() + pictureUsd) * 10_000) / 100, seconds: Math.round((Date.now() - began) / 100) / 10, record: ran.folder, ...(two ? { twice: { moreSeconds: Math.round(two.ms.more / 100) / 10, other: beside } } : {}), ...(climb ? { ladder: join(folder, 'ladder.json') } : {}) });
+    told.row({ is: 'python', end, files: names, unseen, ...(lies ? { unchecked: lies.files.map((name) => join(lies.folder, name)) } : {}), note, question, doubts, remarks, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round((asker.usd() + pictureState.spentUsd) * 10_000) / 100, seconds: Math.round((Date.now() - began) / 100) / 10, record: ran.folder, ...(two ? { twice: { moreSeconds: Math.round(two.ms.more / 100) / 10, other: beside } } : {}), ...(climb ? { ladder: join(folder, 'ladder.json') } : {}) });
     if (stop.aborted || ran.end.isCutOff) throw new Sentence(stop.aborted ? STOPPED : TOO_LONG);
     return { good: Number(end === 'done'), check: Number(end === 'in doubt'), left: Number(end === 'refused') + new Set([...read.files.flatMap(({ from: own, path }) => (path === null && given.names.includes(basename(own)) ? [basename(own)] : [])), ...unread]).size };
   } finally { ahead.abort(); rmSync(desk, { recursive: true, force: true }); await release(); }

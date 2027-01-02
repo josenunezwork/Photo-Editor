@@ -334,6 +334,71 @@ class CompletePartsTest(unittest.TestCase):
         self.assertEqual(desk.complete_calls[0][0]['pieces'], ['box 1', 'box 2', 'box 3', 'box 4'])
         self.assertIn('at most 4 pieces', out[4].why)
 
+    def test_person_in_the_rest_is_excluded_when_ground_true_and_mismatched_img_raises(self):
+        img, _, _, back_box, front_bar = self._scene_with_occluded_box()
+        # A person stands behind the foreground red bar in "the rest" (not named as a foreground piece).
+        person_mask = np.zeros((H, W), np.float32)
+        person_mask[40:155, 85:195] = 1.0
+        desk = FakeCompleteDesk({'red bar': [front_bar], 'person': [person_mask]})
+        with mock.patch.object(link, 'desk', desk):
+            res, _ = _quiet(lambda: cg.parts(img, ['red bar', 'the rest']))
+            done, _ = _quiet(lambda: cg.complete_parts(res, ground=True))
+        self.assertEqual(len(desk.complete_calls), 0)
+        self.assertFalse(done[-1].ai_filled)
+        self.assertIn('shows a part of a person', done[-1].why)
+
+        # Passing an explicit img with mismatched size must raise WrongCall (never silently skip person detection).
+        small = img[::2, ::2].copy()
+        desk2 = FakeCompleteDesk({'red bar': [front_bar], 'blue box': [back_box], 'person': [np.ones((H // 2, W // 2), np.float32)]})
+        with mock.patch.object(link, 'desk', desk2):
+            res2, _ = _quiet(lambda: cg.parts(img, ['red bar', 'blue box', 'the rest']))
+            with self.assertRaises(cg.told.WrongCall):
+                cg.complete_parts(res2, img=small)
+        self.assertEqual(len(desk2.complete_calls), 0)
+
+    def test_ground_completion_preserves_transparent_photo_borders(self):
+        bg = _textured_bg()
+        img = np.dstack([bg, np.full((H, W), 255, np.uint8)])
+        # Add a 28 px transparent border around the source photo.
+        img[:28, :, :] = 0
+        img[-28:, :, :] = 0
+        img[:, :28, :] = 0
+        img[:, -28:, :] = 0
+        front_bar = np.zeros((H, W), np.float32)
+        front_bar[45:135, 65:155] = 1.0
+        img[front_bar > 0.5, :3] = [210, 45, 40]
+        img[front_bar > 0.5, 3] = 255
+
+        border_mask = img[..., 3] == 0
+        self.assertGreater(int(border_mask.sum()), 10_000)
+
+        def handler(_args, _given):
+            rgba = np.dstack([bg, np.full((H, W), 255, np.uint8)])
+            return {'ok': True, 'value': {'available': True, 'agreed': True, 'pictures': [{'width': W, 'height': H}]}}, [np.ascontiguousarray(rgba).tobytes()]
+
+        desk = FakeCompleteDesk({'red bar': [front_bar]}, complete_handler=handler)
+        with mock.patch.object(link, 'desk', desk):
+            res, _ = _quiet(lambda: cg.parts(img, ['red bar', 'the rest']))
+            done, _ = _quiet(lambda: cg.complete_parts(res, ground=True))
+
+        self.assertEqual(len(desk.complete_calls), 1)
+        self.assertTrue(done[-1].ai_filled, done[-1].why)
+        # Transparent border in source photo stays 100% transparent (0 pixels turned opaque).
+        self.assertEqual(int((done[-1].img[border_mask, 3] > 0).sum()), 0)
+        # Occluded opaque ground area behind red bar was filled.
+        self.assertEqual(int((done[-1].img[55:125, 75:145, 3] == 255).sum()), 70 * 70)
+
+    def test_long_piece_name_is_truncated_cleanly_for_tool_call(self):
+        img, _, _, back_box, front_bar = self._scene_with_occluded_box()
+        long_name = ('blue suitcase ' * 25).strip()  # > 200 chars
+        desk = FakeCompleteDesk({'red bar': [front_bar], 'blue box': [back_box]})
+        with mock.patch.object(link, 'desk', desk):
+            res, _ = _quiet(lambda: cg.parts(img, ['red bar', 'blue box', 'the rest']))
+            res[1].name = long_name
+            _quiet(lambda: cg.complete_parts(res))
+        self.assertEqual(len(desk.complete_calls), 1)
+        self.assertLessEqual(len(desk.complete_calls[0][0]['pieces'][0]), 200)
+
 
 if __name__ == '__main__':
     unittest.main()
