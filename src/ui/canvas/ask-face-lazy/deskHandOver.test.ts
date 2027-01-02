@@ -10,7 +10,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 /** The store, the pixels of the photo and the way into the graphics card stand in; the draft, the comparing and the reading of files are the app's. */
 const app = vi.hoisted(() => ({ document: null as unknown, tabs: [] as unknown[], resourceBridge: {}, hears: new Set<(now: object, was: object) => void>(), pixels: new Uint8Array(0), isUnread: false, /** Of the photo with what lies on it, where that is not the photo. */ laid: null as Uint8Array | null }));
-const kept = vi.hoisted(() => ({ commit: vi.fn(), drop: vi.fn(), saved: [] as unknown[] }));
+const kept = vi.hoisted(() => ({ commit: vi.fn(), drop: vi.fn(), saved: [] as unknown[], saveError: null as Error | null }));
 vi.mock('@/state/editorStore', () => ({ flushPendingRasterCommit: () => undefined, useEditorStore: { getState: () => app, subscribe: (hear: (now: object, was: object) => void) => { app.hears.add(hear); return () => app.hears.delete(hear); } } }));
 vi.mock('@/state/documentTabsStore', () => ({ useDocumentTabsStore: { getState: () => ({ tabs: app.tabs, transitioning: false }), subscribe: () => () => undefined } }));
 vi.mock('@/lib/image/fullResolution', () => ({ awaitPendingFullResolutionUpgrade: () => Promise.resolve() }));
@@ -18,7 +18,7 @@ vi.mock('@/lib/shell/shopReadyState', () => ({ shopReadyPort: () => ({ renderer:
 vi.mock('@/ui/canvas/hooks/graphicsCaughtUp', () => ({ graphicsCaughtUp: () => Promise.resolve() }));
 vi.mock('@/ui/canvas/readCompositeStrips', () => ({ readCompositeStrips: (_: unknown, one: Document) => Promise.resolve(app.isUnread ? null : { width: one.width, height: one.height, data: (one === app.document ? app.pixels : app.laid ?? app.pixels).slice() }) }));
 vi.mock('@/ui/canvas/program-box-lazy/programGlance', () => ({ glanceAtOpen: () => Promise.resolve({ pictures: [{ jpeg: new Uint8Array([1]) }] }) }));
-vi.mock('@/ui/canvas/program-box-lazy/programBoxResults', () => ({ readForProgram: () => Promise.resolve(null), saveResults: (all: unknown[]) => { kept.saved.push(...all); return Promise.resolve(); } }));
+vi.mock('@/ui/canvas/program-box-lazy/programBoxResults', () => ({ readForProgram: () => Promise.resolve(null), saveResults: (all: unknown[]) => { if (kept.saveError) return Promise.reject(kept.saveError); kept.saved.push(...all); return Promise.resolve(); } }));
 vi.mock('@/ui/canvas/restore-old-photo-lazy/keptPixels', () => ({ commitWithPixels: kept.commit, dropPixels: kept.drop, installPixels: () => Promise.resolve(true), noRoomFor: () => null }));
 vi.mock('./deskPictureAside', async () => { const { onPhoto, readTaken } = await import('./deskPicture'); return { pictureAside: async (taken: never, was: never) => onPhoto(await readTaken(taken), was) }; });
 
@@ -45,7 +45,7 @@ async function handIn(document = photo()): Promise<Document> {
 }
 interface Commit { readonly before: Document; readonly after: Document; readonly pixels: readonly { readonly bytes: number; readonly lay: () => Uint8Array }[] }
 const commits = (): Commit[] => (kept.commit.mock.calls as unknown as [unknown, Document, Document, Commit['pixels']][]).map(([, before, after, pixels]) => ({ before, after, pixels }));
-beforeEach(() => { app.pixels = PHOTO.slice(); app.isUnread = false; app.laid = null; app.tabs = []; kept.commit.mockReset(); kept.commit.mockReturnValue(true); kept.drop.mockClear(); kept.saved = []; shown.length = 0; given.length = 0; files.clear(); onChange = vi.fn<() => void>(); over = deskHandOver(actions, desk); });
+beforeEach(() => { app.pixels = PHOTO.slice(); app.isUnread = false; app.laid = null; app.tabs = []; kept.commit.mockReset(); kept.commit.mockReturnValue(true); kept.drop.mockClear(); kept.saved = []; kept.saveError = null; shown.length = 0; given.length = 0; files.clear(); onChange = vi.fn<() => void>(); over = deskHandOver(actions, desk); });
 
 it('hands in the numbers of the photo under a name that its program can open', async () => {
   await handIn();
@@ -238,4 +238,29 @@ it.each<[string, readonly string[], () => void]>([
   const flat = await over.lay(ID, [file(painted(), WIDE, HIGH, 'page.png'), sheet(PHOTO)], signal(), onChange);
   expect([flat.lines, flat.keeps, await flat.keep([])]).toEqual([lines, [null, 'page.psd'], null]);
   expect([commits()[0]!.after.layers.map(({ name }) => name), kept.saved]).toMatchObject([['cup', 'Ask'], [{ name: 'page.psd' }]]);
+});
+
+it('a doubted lone PSD stays out of keptFiles until saved, and reopening offers it as a file without laying it again', async () => {
+  await handIn();
+  app.laid = new Uint8Array(PHOTO.length).fill(255);
+  const psd = sheet(painted());
+  const laid = await over.lay(ID, [psd], signal(), onChange);
+  expect([laid.keeps, laid.keptFiles]).toEqual([[null, 'page.psd'], []]);
+  // Undecided: photo is kept, PSD stays pending and absent from keptFiles.
+  expect(await laid.keep(['page.psd'])).toBeNull();
+  expect([laid.keeps, kept.saved, laid.keptFiles, commits().length]).toEqual([['page.psd'], [], [], 1]);
+  // Reopening offers the unsaved PSD as a file alone, without laying onto the photo again.
+  const reopened = await over.lay(ID, [psd], signal(), onChange);
+  expect([reopened.keeps, reopened.keptFiles]).toEqual([['page.psd'], []]);
+
+  // Save-failed case: photo is kept, saving PSD fails, PSD stays out of keptFiles until retry succeeds.
+  await handIn();
+  app.laid = new Uint8Array(PHOTO.length).fill(255);
+  const failing = await over.lay(ID, [psd], signal(), onChange);
+  kept.saveError = new Error('Disk full');
+  expect(await failing.keep([])).toBe('Something could not be saved. Press Keep again.');
+  expect([failing.keeps, kept.saved, failing.keptFiles]).toEqual([['page.psd'], [], []]);
+  kept.saveError = null;
+  expect(await failing.keep([])).toBeNull();
+  expect([failing.keeps, failing.keptFiles, kept.saved.length, commits().length]).toEqual([[], ['page.psd'], 1, 2]);
 });

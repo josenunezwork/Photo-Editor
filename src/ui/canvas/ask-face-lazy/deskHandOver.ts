@@ -146,6 +146,7 @@ export function deskHandOver(actions: CanvasActions, desk: PlatformDeskSection):
     },
     async lay(id, files, signal, onChange) {
       const mine = given?.id === id ? given : null, pictures = files.filter(({ width }) => width !== null), [one] = pictures, lone = one && pictures.length === 1 ? one : null, take = (file: DeskFile, stop: AbortSignal): Promise<Uint8Array> => bytesOf(id, file, stop);
+      const onKeepPhoto = (): void => { if (given?.id === id) given = null; };
       const sheets = files.filter(({ name }) => /\.psd$/iu.test(name)), [sheet] = sheets;
       if (mine && sheet && sheets.length === 1 && pictures.length <= 1) {
         const bytes = await take(sheet, signal), { was } = mine, back = await layersBack(bytes, was && { ...was, data: was.data.slice() }, signal).catch(() => null);
@@ -157,7 +158,7 @@ export function deskHandOver(actions: CanvasActions, desk: PlatformDeskSection):
           // Without a finished picture nobody could say whether the layers look as they should: then it is a file.
           if (!looks) return resultOf(actions, null, files, take, signal, onChange);
           const flat = async (stop: AbortSignal): Promise<DeskPicture> => (lone ? pictureAside({ bytes: await take(lone, stop) }, was, stop) : { is: 'whole', picture: looks });
-          return resultOf(actions, { document: mine.document, file: lone ?? sheet, picture: null, size: back, sheet: { back, file: sheet, beside: lone, looks, flat } }, files.filter((other) => other !== lone && other !== sheet), take, signal, onChange);
+          return resultOf(actions, { document: mine.document, file: lone ?? sheet, picture: null, size: back, sheet: { back, file: sheet, beside: lone, looks, flat } }, files.filter((other) => other !== lone && other !== sheet), take, signal, onChange, onKeepPhoto);
         }
       }
       if (!mine || !lone) return resultOf(actions, null, files, take, signal, onChange);
@@ -166,7 +167,7 @@ export function deskHandOver(actions: CanvasActions, desk: PlatformDeskSection):
       // It goes to the worker. Should that fail, the result lies over the photo whole the next time.
       mine.was = null;
       const picture = await pictureAside({ bytes }, was, signal), others = files.filter((other) => other !== lone);
-      return resultOf(actions, { document: mine.document, file: lone, picture, size: { width: lone.width!, height: lone.height! } }, others, take, signal, onChange);
+      return resultOf(actions, { document: mine.document, file: lone, picture, size: { width: lone.width!, height: lone.height! } }, others, take, signal, onChange, onKeepPhoto);
     },
     async read(id, file, signal) {
       const picture = await pictureAside({ bytes: await bytesOf(id, file, signal) }, null, signal);
@@ -181,7 +182,7 @@ export function deskHandOver(actions: CanvasActions, desk: PlatformDeskSection):
 interface Sheet { readonly back: LayersBack; readonly file: DeskFile; readonly beside: DeskFile | null; readonly looks: DeskPixels; readonly flat: (stop: AbortSignal) => Promise<DeskPicture> }
 interface Lone { readonly document: Document; readonly file: DeskFile; /** Null as long as it lies in layers. */ readonly picture: DeskPicture | null; readonly size: { readonly width: number; readonly height: number }; readonly sheet?: Sheet }
 /** A result until it is kept or thrown away. Wherever the person goes meanwhile and whatever they do to their photo, it lies there again once the photo is in front and at rest; where that cannot be, it is a file. */
-async function resultOf(actions: CanvasActions, lone: Lone | null, others: readonly DeskFile[], take: (file: DeskFile, stop: AbortSignal) => Promise<Uint8Array>, signal: AbortSignal, onChange: () => void): Promise<DeskLaid> {
+async function resultOf(actions: CanvasActions, lone: Lone | null, others: readonly DeskFile[], take: (file: DeskFile, stop: AbortSignal) => Promise<Uint8Array>, signal: AbortSignal, onChange: () => void, onKeepPhoto?: () => void): Promise<DeskLaid> {
   const closed = new AbortController(), saved = new Set<DeskFile>(), { id, name } = lone?.document ?? { id: '', name: '' };
   let sheet = lone?.sheet ?? null, picture = lone?.picture ?? null, /** The layers were held against the finished picture, and look like it. */ isProven = false, /** They were not, or do not. */ isDoubted = false, /** Files that come although the result lies there. */ also: readonly DeskFile[] = sheet?.beside ? [sheet.beside] : [];
   const isMade = (): boolean => lone !== null && picture?.is !== 'same';
@@ -274,7 +275,8 @@ async function resultOf(actions: CanvasActions, lone: Lone | null, others: reado
           const refusal = draft ? (draft as ProgramBoxDraft).keep() : COPY.changed;
           if (refusal !== null) { again(); return COPY.notSaved; }
           isKept = true;
-          photoFiles = sheet ? [sheet.file.name, ...(sheet.beside ? [sheet.beside.name] : [])] : lone ? [lone.file.name] : [];
+          onKeepPhoto?.();
+          photoFiles = sheet ? [sheet.file.name, ...(sheet.beside ? [sheet.beside.name] : [])] : lone && !also.includes(lone.file) ? [lone.file.name] : [];
         }
       }
       for (const file of files()) {

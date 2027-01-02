@@ -625,6 +625,77 @@ it('a program question reaches the person in AskFace before anything is sent, an
   expect((job().job as Extract<DeskJob, { is: 'wish' }>).wish).toBe('Add the logo\nAsk asked: “Which ’side’?”\nPerson answered: left');
 });
 
+it('fallback partial-keep tracking never drops a lone PSD that is still pending in keeps', async () => {
+  const psd: DeskFile = { file: 'tries/1/page.psd', name: 'page.psd', width: null, height: null };
+  const laid = {
+    ...laidAs([null, 'page.psd']),
+    keep: (leaveOut: readonly string[]) => {
+      laid.keeps = laid.keeps.filter((name) => name !== null && leaveOut.includes(name));
+      return Promise.resolve(null);
+    },
+  };
+  const offered: string[][] = [], road = deskRoad({ ...handOver, lay: (_, those) => { offered.push(those.map(({ name }) => name)); return Promise.resolve(laid); } });
+  await road.sends(null, signal());
+  run = road.begin({ words: 'x', files: null, pictures: true }, hear) as DeskRoadRun;
+  await until(() => { expect(desk.calls).toContain('start'); });
+  tell({ ...made(1, 'made'), files: [psd] }, { ...ENDED, files: [psd] });
+  await until(() => { expect(now.phase).toBe('done'); });
+  expect(await run.keep([], () => undefined, ['page.psd'])).toEqual({ went: '', waits: 1 });
+  run.leave();
+  useProgramBoxWindow.setState({ open: true, isAlive: false, older: false, isNew: false, begun: null });
+  expect(await road.sends(null, signal())).toHaveProperty('cannot');
+  run = useProgramBoxWindow.getState().begun!.run as DeskRoadRun;
+  await until(() => { expect(offered).toEqual([['page.psd'], ['page.psd']]); });
+});
+
+it('pressing Escape or Back on a follow-up program question restores the held result without trapping unkept work', async () => {
+  HTMLElement.prototype.checkVisibility = () => true;
+  document.body.innerHTML = '<div id="canvas-workspace"></div>';
+  useEditorStore.setState({ document: createDocument({ name: 'Cup', width: 4, height: 3 }) });
+  const road = deskRoad(handOver), onClose = vi.fn();
+  render(createElement(AskFace, { firstWish: 'White ground', onClose, road }));
+  const askButton = await screen.findByRole('button', { name: 'Ask' });
+  await until(() => { expect((askButton as HTMLButtonElement).disabled).toBe(false); });
+  fireEvent.click(askButton);
+  await until(() => { expect(desk.calls).toContain('start'); });
+  tell(STARTED, made(1, 'made'), ENDED);
+  await screen.findByRole('button', { name: 'Keep' });
+
+  // Follow-up emits a question and ends refused while Wish 1's result is still held.
+  fireEvent.click(screen.getByRole('button', { name: 'Say More' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Still wrong? Say what' }), { target: { value: 'Add the logo' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await until(() => { expect(desk.calls.filter((one) => one === 'start')).toHaveLength(2); });
+  tell(STARTED, QUESTION, { ...ENDED, end: 'refused', files: [], note: 'The program asks something, and an answer cannot reach it yet.' });
+  const answerInput = await screen.findByRole('textbox', { name: 'Your answer' });
+  expect(document.querySelector('[data-ask-face]')?.getAttribute('data-ask-face')).toBe('asks');
+
+  // Escape dismisses the question and restores Wish 1's result with Keep reachable.
+  fireEvent.keyDown(answerInput, { key: 'Escape' });
+  expect(await screen.findByRole('button', { name: 'Keep' })).toBeTruthy();
+  expect([document.querySelector('[data-ask-face]')?.getAttribute('data-ask-face'), onClose.mock.calls.length, desk.calls.at(-1)]).toEqual(['done', 0, 'show true']);
+
+  // Trigger another follow-up question, dismiss it via Back, then verify a later Say More is not formatted as an answer to the dismissed question.
+  fireEvent.click(screen.getByRole('button', { name: 'Say More' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Still wrong? Say what' }), { target: { value: 'Add a frame' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await until(() => { expect(desk.calls.filter((one) => one === 'start')).toHaveLength(3); });
+  tell(STARTED, QUESTION, { ...ENDED, end: 'refused', files: [], note: 'The program asks something, and an answer cannot reach it yet.' });
+  await screen.findByRole('textbox', { name: 'Your answer' });
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(await screen.findByRole('button', { name: 'Keep' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Say More' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Still wrong? Say what' }), { target: { value: 'Make it warmer' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await until(() => { expect(desk.calls.filter((one) => one === 'start')).toHaveLength(4); });
+  const latest = (job().job as Extract<DeskJob, { is: 'wish' }>).wish;
+  expect(latest).toContain('White ground');
+  expect(latest).toContain('Make it warmer');
+  expect(latest).not.toContain('Person answered:');
+  expect(latest).not.toContain('Add a frame');
+});
+
 it('a finished result that cannot be brought stays with the desk, and a press fetches it without a new wish', async () => {
   await beginWith(null, null, laidAs([null]));
   tell(made(1, 'made'), ENDED);
