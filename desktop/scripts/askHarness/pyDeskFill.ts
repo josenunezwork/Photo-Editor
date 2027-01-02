@@ -101,14 +101,15 @@ export const judgeTool: NamedTool = (args, [photo, mask, made, ...more]) => {
 /**
  * The kit looks once whether the ground is even, and lays its light where it is. Where it is not, it asks, and the chain fills the place in the same call.
  * Where the chain has nothing, neither has this: a kit that hears so lays the light of the ground all the same, a whole fill that nobody takes, so it is not told.
+ * `broke`: the error with which the chain broke off. It refuses a place without one, so there is a fault of the app behind it, or a Mac without memory.
  */
-function asTheKit(of: Picture, what: Mask, chain: (photo: Pixels, places: readonly (readonly number[])[], keep: readonly (readonly number[])[]) => Promise<Filled | null>): Promise<{ readonly one: Filled | null; readonly isEven: boolean }> {
+function asTheKit(of: Picture, what: Mask, chain: (photo: Pixels, places: readonly (readonly number[])[], keep: readonly (readonly number[])[]) => Promise<Filled | null>): Promise<{ readonly one: Filled | null; readonly isEven: boolean; readonly broke?: unknown }> {
   return new Promise((done, fail) => {
     let filled: Filled | null = null, isEven = true;
     const kit = photoTools(async ({ keepPlaces, places }, data) => {
       isEven = false;
-      const next = await chain({ width: of.width, height: of.height, data: data as Pixels['data'] }, places ?? [], keepPlaces ?? []).catch(() => null);
-      if (!next) { done({ one: null, isEven }); return new Promise<never>(() => undefined); }
+      const next = await chain({ width: of.width, height: of.height, data: data as Pixels['data'] }, places ?? [], keepPlaces ?? []).catch((broke: unknown) => (broke instanceof NoAnswer ? null : { broke: broke === undefined ? new Error('The chain broke off.') : broke }));
+      if (!next || 'broke' in next) { done({ one: null, isEven, ...next }); return new Promise<never>(() => undefined); }
       // Many places come in turns, each on what the turn before it left.
       filled = { made: next.made, against: filled?.against ?? next.against };
       return { header: {}, payload: next.made.data };
@@ -134,9 +135,9 @@ export const clearTool = (large: DeskLargeFill): NamedTool => ({ way }, [photo, 
       /** `larger`: whether the large model is here, is not on this Mac, never is where this runs, or is here and did not run. */
       const told = (one: Filled | null, isEven = false) => ({ value: { isFilled: one !== null, isEven, against: one?.against ?? null, larger: isStuck ? 'stuck' : larger }, blocks: one ? [bytesOf(one.made)] : [], isPassing: isStuck });
       if (way === 'around') {
-        const { isEven, one } = await asTheKit(of, what, (from, places, keep) => withShadow(from, places, keep, fill, signal));
+        const { isEven, one, ...rest } = await asTheKit(of, what, (from, places, keep) => withShadow(from, places, keep, fill, signal));
         signal.throwIfAborted();
-        return told(one, isEven);
+        return { ...told(one, isEven), ...rest };
       }
       const one = way === 'light' ? inItsLight(of, what) : await asMarked(of as Pixels, what, fill, signal);
       return told(one && isShadowLeft(of, what, { ...of, data: one.made.data }) ? { ...one, against: STAYS } : one);

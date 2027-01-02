@@ -10,7 +10,8 @@ import numpy as np
 
 import cg
 from cg import check, clearing, groundfill, link
-from cg.check import _pixels
+from cg.check import _fill, _pixels
+from cg.check._cleared import Place, both
 
 HIGH, WIDE = 300, 420
 YS, XS = np.mgrid[0:HIGH, 0:WIDE].astype(np.float32)
@@ -229,6 +230,18 @@ class Clearing(Clears):
         _, whole = looked(3, 1 << 30)
         self.assertEqual(looked(3, 100)[1], whole)
         self.assertEqual([one.ok for one in whole], [False, False])
+
+    def test_the_photo_is_looked_at_once_and_each_filling_hears_what_it_hears_alone(self):
+        # Larger than the copy on which the app's check looks, with the place near a corner.
+        ground, mask = (cv2.resize(one, None, fx=3.5, fy=3.5, interpolation=cv2.INTER_LINEAR) for one in (BOARDS, np.roll(DISC, (90, 120), axis=(0, 1))))
+        photo = np.where(mask[..., None] > 0.5, np.array([40, 70, 160, 255], np.uint8), ground)
+        made = [np.where(cv2.dilate(mask, np.ones((9, 9), np.uint8))[..., None] > 0.15, one, photo) for one in (cv2.blur(ground, (41, 41)), ground)]
+        with mock.patch.object(_fill, 'scaled', wraps=_fill.scaled) as scaled:
+            place = Place(photo, mask)
+            said = [both(place, one) for one in made]
+        self.assertEqual(scaled.call_count, 1 + len(made))
+        self.assertEqual(said, [{'rest': check.rest(photo, one, mask), 'fill': check.fill(photo, one, mask)} for one in made])
+        self.assertEqual([one['fill'].ok for one in said], [False, True])
 
     def test_it_says_which_filling_it_is_and_takes_none_in_silence(self):
         broken = {'why': 'a line of the ground breaks off in it', 'much': 1, 'at': [150, 118, 250, 122]}

@@ -3,7 +3,7 @@ import numpy as np
 
 from ._pixels import HALF, box_of, cover_of, on_gray, picture, rounded, same_size, scaled, shrunk
 from ._result import Fault, at, result
-from ._strange import strange_beside_ground
+from ._strange import AROUND, strange_beside_ground
 from ._surface import is_other_ground, look_at
 
 COPY, ROOM = 1400, 60
@@ -194,21 +194,41 @@ def _touched(before, after, stays):
     return int(x.min()), int(y.min()), int(x.max()) + 1, int(y.max()) + 1
 
 
+class Small:
+    """The photo and the filled place on a copy with a long side of `COPY` at most: worked out once, however many fillings are held against them."""
+
+    def __init__(self, before, cover, stays=None):
+        """`cover`: the filled place, and `stays`: what was held out of it, both from 0 to 255."""
+        self.size, self.place = before.shape[:2], (shrunk(cover, COPY) > 0).astype(np.uint8)
+        self.held = np.zeros_like(self.place) if stays is None else (shrunk(stays, COPY) >= HALF).astype(np.uint8)
+        x0, y0, x1, y1 = box_of(self.place | self.held) or (0, 0, 1, 1)
+        # No look here goes farther out.
+        room, (high, wide) = max(ROOM, rounded(AROUND * max(x1 - x0, y1 - y0))), self.place.shape
+        self.near = max(0, x0 - room), max(0, y0 - room), min(wide, x1 + room), min(high, y1 + room)
+        self.before = self.of(before)
+
+    def of(self, img):
+        return scaled(img, COPY, self.near) if max(self.size) > COPY else img
+
+    def own(self, box):
+        """That box in the pixels of the photo."""
+        (height, width), (high, wide) = self.size, self.place.shape
+        by_y, by_x = height / high, width / wide
+        return rounded(max(0, box[0] * by_x)), rounded(max(0, box[1] * by_y)), rounded(min(width, box[2] * by_x)), rounded(min(height, box[3] * by_y))
+
+
 def fill(before, after, mask, stays=None):
     """Whether a filled place goes on as the ground around it: no long edge that breaks in it, no patch, no thing beside it touched.
     `mask`: the filled place; `stays`: a mask of what was held out of it. It is measured on a copy with a long side of 1400 at most.
     Numbers: `rough`, its hard edges that go on from nothing, in lengths of the place; `strange`, how many times stranger than bare ground, None where there is none to compare."""
     before, after = on_gray(picture(before, "before")), on_gray(picture(after, "after"))
     same_size(before, after)
-    height, width = before.shape[:2]
-    place = (shrunk(cover_of(mask, before), COPY) > 0).astype(np.uint8)
-    held = np.zeros_like(place) if stays is None else (shrunk(cover_of(stays, before, "stays"), COPY) >= HALF).astype(np.uint8)
-    if max(height, width) > COPY:
-        before, after = scaled(before, COPY), scaled(after, COPY)
-    by_y, by_x = height / place.shape[0], width / place.shape[1]
+    return judged(Small(before, cover_of(mask, before), None if stays is None else cover_of(stays, before, "stays")), after)
 
-    def own(box):
-        return rounded(max(0, box[0] * by_x)), rounded(max(0, box[1] * by_y)), rounded(min(width, box[2] * by_x)), rounded(min(height, box[3] * by_y))
+
+def judged(small, after):
+    """What `fill` says of one filling of that place."""
+    before, after, place, held, own = small.before, small.of(after), small.place, small.held, small.own
     faults, numbers, box = [], {"rough": 0.0, "strange": None}, box_of(place)
     touched = _touched(before, after, held)
     if box and is_other_ground(look_at(before, after, place * np.uint8(255), None, box)):

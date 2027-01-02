@@ -123,7 +123,11 @@ def rest(before, after, mask, kept=None):
     Numbers: `step`, how much darker (below 0) or lighter the filled place is all around its rim; `pattern`, how much of the ground's own pattern it has, 1 as much as beside it."""
     before, after = on_gray(picture(before, "before")), on_gray(picture(after, "after"))
     same_size(before, after)
-    cover, keeps = cover_of(mask, before), None if kept is None else cover_of(kept, before, "kept")
+    return judged(before, after, cover_of(mask, before), None if kept is None else cover_of(kept, before, "kept"))
+
+
+def judged(before, after, cover, keeps):
+    """What `rest` says, of pictures without clear ground and of masks from 0 to 255."""
     good, numbers, box = GONE, {"step": 0.0, "pattern": None}, box_of(cover)
     if not box:
         return result([], "The mask is empty: nothing was to go.", numbers)

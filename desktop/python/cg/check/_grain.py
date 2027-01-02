@@ -36,15 +36,15 @@ def _grain(light, is_read):
     return np.stack(changes), np.min(shares, axis=0)
 
 
-def smeared(after, cover):
-    """The box of what lacks the grain of the ground in a filled place, in the pixels of the picture; None where the place passes, or is too small to tell."""
-    x, y, wide, high = cv2.boundingRect((cover > 0).astype(np.uint8))
+def smeared(after, cover, least=0):
+    """The box of what lacks the grain of the ground in a filled place, in the pixels of the picture; None where the place passes, or is too small to tell. It is filled where `cover` is more than `least`."""
+    x, y, wide, high = cv2.boundingRect((cover > least).astype(np.uint8))
     room = int(ROOM * max(wide, high)) + 3 * SIDE
     left, top, right, bottom = max(0, x - room), max(0, y - room), min(cover.shape[1], x + wide + room), min(cover.shape[0], y + high + room)
     part, by = np.s_[top:bottom, left:right], max(1.0, max(right - left, bottom - top) / LONG)
     size = max(SIDE, round((right - left) / by)), max(SIDE, round((bottom - top) / by))
     light = cv2.resize(after[part], size, interpolation=cv2.INTER_AREA)[..., :3].mean(axis=-1, dtype=np.float32)
-    hole = (cv2.resize(cover[part], size, interpolation=cv2.INTER_AREA) > 0).astype(np.uint8)
+    hole = (cv2.resize((cover[part] > least) * np.uint8(255), size, interpolation=cv2.INTER_AREA) > 0).astype(np.uint8)
     inside, filled = _grain(light, hole > 0)
     around, bare = _grain(light, cv2.dilate(hole, np.ones((2 * RIM + 1, 2 * RIM + 1), np.uint8)) == 0)
     places, grounds = np.argwhere(filled > FILLED), np.argwhere(bare > BARE)

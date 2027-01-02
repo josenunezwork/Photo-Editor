@@ -114,16 +114,16 @@ def _lines(img, place):
     return np.array(found).reshape(-1, 5)
 
 
-def changed(img, filled, rim):
+def changed(img, cover, least, rim):
     """Where the fine lines of the ground change as they run into a filled place: how plainly, 1 at the least that shows, and a box around the spot of the plainest; None where they go on, or where there are too few to tell.
-    `filled`: above 0 where something was filled; so many pixels around it, its `rim`, were filled, too."""
-    x, y, wide, high = cv2.boundingRect(filled)
+    Filled is where `cover` is more than `least`, and so many pixels around it, its `rim`."""
+    x, y, wide, high = cv2.boundingRect((cover > least).view(np.uint8))
     if max(wide, high) + 2 * rim < LONG:
         return None
     room = 3 * DEEP + rim
     left, top = max(0, x - room), max(0, y - room)
     part = np.s_[top:y + high + room, left:x + wide + room]
-    found = _lines(np.ascontiguousarray(img[part][..., :3]), cv2.dilate(filled[part], np.ones((2 * rim + 1, 2 * rim + 1), np.uint8)))
+    found = _lines(np.ascontiguousarray(img[part][..., :3]), cv2.dilate((cover[part] > least).view(np.uint8), np.ones((2 * rim + 1, 2 * rim + 1), np.uint8)))
     if len(found) < FEW:
         return None
     more = found[:, 3] - found[:, 4]

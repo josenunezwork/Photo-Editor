@@ -48,7 +48,7 @@ export interface CellResult {
   /** Cut short in the middle. */
   readonly printed: string;
   readonly views: readonly { readonly file: string; readonly width: number; readonly height: number; readonly at: readonly number[]; readonly scale: number }[];
-  readonly calls: readonly { readonly tool: string; readonly isKept: boolean; readonly ms: number; /** For the app, not for the cell. */ readonly wrong?: string; /** The same call may get a better answer another time. */ readonly isPassing?: true }[];
+  readonly calls: readonly { readonly tool: string; readonly isKept: boolean; readonly ms: number; /** For the app, not for the cell. */ readonly wrong?: string; /** The same of a part of the tool, without which it answered. */ readonly broke?: string; /** The same call may get a better answer another time. */ readonly isPassing?: true }[];
   readonly goals: readonly string[] | null;
   readonly asked: string | null;
   readonly look: string | null;
@@ -171,7 +171,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
   let last = Math.max(0, ...there.map((name) => parseInt(name, 10) || 0)), isBusy = false, isClosed = false;
 
   const serveInto = (calls: CellResult['calls'][number][]) => async (call: KernelCall, stop: AbortSignal): Promise<KernelAnswer> => {
-    const from = performance.now(), tell = (isKept: boolean, { isPassing, wrong }: { readonly wrong?: string; readonly isPassing?: boolean | undefined } = {}): void => { const ms = Math.round(performance.now() - from); record.spent.toolMs += ms; calls.push({ tool: call.tool, isKept, ms, ...(wrong ? { wrong } : {}), ...(isPassing ? { isPassing } : {}) }); };
+    const from = performance.now(), tell = (isKept: boolean, { broke, isPassing, wrong }: { readonly broke?: string; readonly wrong?: string; readonly isPassing?: boolean | undefined } = {}): void => { const ms = Math.round(performance.now() - from); record.spent.toolMs += ms; calls.push({ tool: call.tool, isKept, ms, ...(wrong ? { wrong } : {}), ...(broke ? { broke } : {}), ...(isPassing ? { isPassing } : {}) }); };
     const { args, pictures, tool } = call, key = callDigest({ tools: tools.name, tool, args: isRecord(args) ? args : [args], pictures: pictures.map(({ print }) => print) });
     const answered = ({ masks, value }: DeskAnswer): KernelAnswer => ({ ok: true, value, blocks: masks });
     // Only what a tool answered is kept, so a call that is there was good and needs no tool to say so.
@@ -194,8 +194,9 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
       }, stop);
       const sizes = named ? named.sizes(made.value) : made.masks.map(() => cut!.picture.width * cut!.picture.height);
       if (made.masks.length !== sizes.length || made.masks.some(({ length }, n) => length !== sizes[n])) throw new Error('A block of the answer has not the size its tool says.');
-      if (!made.isPassing && !made.isOpen) await store.keep(key, made);
-      tell(false, { isPassing: made.isPassing });
+      const isPassing = made.isPassing || made.broke !== undefined;
+      if (!isPassing && !made.isOpen) await store.keep(key, made);
+      tell(false, { isPassing, ...(made.broke === undefined ? {} : { broke: brokenTool(made.broke).cause || 'Error' }) });
       return answered(made);
     } catch (error) { const { cause, why } = brokenTool(error); tell(false, { wrong: cause }); return { ok: false, why }; }
   };

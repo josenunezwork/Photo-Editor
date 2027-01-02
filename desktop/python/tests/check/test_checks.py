@@ -13,7 +13,7 @@ sys.path[:0] = [str(HERE), str(HERE.parents[1])]
 
 import cases  # noqa: E402
 from cg import check  # noqa: E402
-from cg.check import _fill, _rest  # noqa: E402
+from cg.check import _fill, _pixels, _rest  # noqa: E402
 
 ANSWERS = json.loads((HERE / "answers.json").read_text())
 CASES = {(one[0], one[1]): one for one in cases.all_cases()}
@@ -191,6 +191,23 @@ class ChecksOfAPicture(unittest.TestCase):
         red[40:360, 40:360, :3] = (photo[40:360, 40:360, :3] * (1, 0.4, 0.4)).astype(np.uint8)
         red[170:230, 150:250, :3] = 250
         self.assertTrue(check.thing(photo, red, mask, keeps_color=False).ok)
+
+    def test_a_small_copy_is_made_where_it_is_looked_at_with_the_pixels_of_the_whole_one(self):
+        clear = np.random.default_rng(4).integers(0, 256, (613, 907, 4), np.uint8)
+        for photo in clear, np.dstack([clear[..., :3], np.full((613, 907), 255, np.uint8)]):
+            whole = _pixels.scaled(photo, 300)
+            for x0, y0, x1, y1 in (0, 0, 1, 1), (41, 25, 170, 90), (250, 150, 300, 203):
+                near, own = _pixels.scaled(photo, 300, (x0, y0, x1, y1)), np.zeros_like(whole)
+                own[y0:y1, x0:x1] = whole[y0:y1, x0:x1]
+                np.testing.assert_array_equal(near, own)
+
+    def test_alike_matches_all_channels_even_when_strided(self):
+        one = np.random.default_rng(5).integers(0, 256, (24, 32, 4), np.uint8)
+        other = one.copy()
+        other[3, 5, 1] ^= 1
+        other[10, 12, 3] ^= 1
+        for a, b in ((one, other), (one[2:20, 4:28], other[2:20, 4:28]), (np.asfortranarray(one), np.asfortranarray(other))):
+            np.testing.assert_array_equal(_pixels.alike(a, b), (a == b).all(axis=-1))
 
     def test_refuses_what_is_no_mask_and_no_picture(self):
         photo = cases.Drawn().photo

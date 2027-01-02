@@ -7,6 +7,7 @@ import numpy as np
 
 import test_clearing
 from cg import check, clearing, selfcheck
+from cg.check._cleared import Place
 from test_clearing import Clears, near, standing
 
 HIGH, WIDE = 760, 1000
@@ -65,7 +66,7 @@ class Lines(Clears):
         faults = [*check.rest(photo, ends, THING).faults, *check.fill(photo, ends, THING).faults]
         seen = [max((one.strong for one in faults if one.kind in kinds), default=0) for kinds in (('edge', 'ends'), ('lines',))]
         self.assertTrue(min(seen) > 0, [one.why for one in faults])
-        self.assertAlmostEqual(selfcheck.cleared(photo, ends, THING)[1], sum(one.strong for one in faults if one.sure >= 0.5) - min(seen))
+        self.assertAlmostEqual(selfcheck.cleared(Place(photo, THING), ends)[1], sum(one.strong for one in faults if one.sure >= 0.5) - min(seen))
 
 
 if __name__ == '__main__':
