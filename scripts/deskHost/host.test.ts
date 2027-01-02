@@ -224,6 +224,39 @@ describe.runIf(canTestDesk())('the built desk host', { timeout: 120_000 }, () =>
     expect(printed).not.toContain('npm run');
   });
 
+  it('runs the newest abilities (parts, take, repairs) inside the shipped host and returns layered PSD results', async () => {
+    const host = start('newest', { bundle: shipped });
+    const job = program([
+      "img = cg.open('cup.jpg')",
+      "parts = cg.parts(img, [('thing', (15, 10, 45, 30)), 'the rest'], fill='none')",
+      "parts.doc.save('parts.psd')",
+      "kit = cg.layered('parts.psd')",
+      "taken = kit.take('thing')",
+      'plain = np.full((120, 160, 4), (210, 200, 190, 255), np.uint8)',
+      "framed = cg.frame(plain, 4, '#202020', mat=2, mat_color='#1060b0')",
+      'bar = plain.copy()',
+      'bar[52:64, 40:100, :3] = (30, 30, 30)',
+      'spot = np.zeros((120, 160), np.float32); spot[50:66, 38:85] = 1',
+      'cleared = cg.clear(bar, spot, shadow=False)',
+      'fixed = cg.clear(bar, cleared.wider, shadow=False) if cleared.wider is not None else cleared',
+      'page = cg.doc(framed.shape[1], framed.shape[0])',
+      "page.add(framed, 'Framed')",
+      "page.add(taken, 'Taken', at=(6, 6))",
+      "page.save('result.psd')",
+      'from psd_tools import PSDImage',
+      "names = [layer.name for layer in PSDImage.open('result.psd')]",
+      "print('NEWEST', len(parts), names, framed.ok, framed.shape, cleared.wider is not None, fixed.ok)",
+      "cg.finish('result.psd', 'Parts, take and repairs in layers.')",
+    ].join('\n'));
+    await begin(host, job, CUT);
+    const rows = await read(host, job);
+    const end = rows.at(-1) as unknown as DeskEndedRow;
+    expect(end.is).toBe('ended');
+    expect(end.files.map(({ name }) => name)).toContain('result.psd');
+    const { printed } = JSON.parse(readFileSync(join(home, 'newest', job.id, 'cells/001.json'), 'utf8')) as { readonly printed: string };
+    expect(printed).toContain("NEWEST 2 ['Framed', 'Taken'] True (132, 172, 4) True True");
+  });
+
   it.runIf(canTestBox())('sets words in a box of whoever started it, and they stay text in a layered file', async () => {
     const made = new Map<number, Awaited<ReturnType<typeof openBox>>>(), boxes: BoxKeeper = {
       run: async (box, does, frame) => { const one = made.get(box) ?? await openBox(); made.set(box, one); return one.port[does](frame); },

@@ -187,6 +187,31 @@ class OwnWork(unittest.TestCase):
         with mock.patch.object(selfcheck.check, 'color', lambda *_: fault(faults=faults, numbers={})):
             self.assertEqual([(one.why, one.is_certain) for one in selfcheck.color(None, None, mask, '#112233')], [('beside', False), ('in it', True), ('spots', True)])
 
+    def test_a_bad_cut_out_reaching_finish_through_aliasing_or_indirect_writes_is_never_hidden(self):
+        mask = disc()
+        photo, wide = mixed(mask), cv2.dilate(mask, np.ones((13, 13)))
+        black = np.zeros_like(photo)
+        black[..., 3] = 255
+        cases = {
+            'map_copyto': 'page = np.zeros_like(laid)\nlist(map(np.copyto, [page], [laid]))\ncg.finish(page)',
+            'map_append': 'out = []\nlist(map(out.append, [laid]))\ncg.finish(out[0])',
+            'nested_copy': 'outer = [[np.zeros_like(laid)]]\ninner = outer[0]\ndup = inner.copy()\ndup[0][:] = laid\ncg.finish(outer[0][0])',
+            'astype_positional_nocopy': 'page = np.zeros_like(laid)\nsame = page.astype(np.uint8, "K", "unsafe", True, False)\nsame[:] = laid\ncg.finish(page)',
+            'ndarray_buffer_view': 'page = np.zeros_like(laid)\nsame = np.ndarray(page.shape, page.dtype, page)\nsame[:] = laid\ncg.finish(page)',
+            'cv2_split_mv': 'chs = [np.zeros(laid.shape[:2], np.uint8) for _ in range(4)]\ncv2.split(laid, chs)\ncg.finish(cv2.merge(chs))',
+        }
+        first = 'cut = cg.cutout(photo, mask=wide)\nlaid = cg.lay(cut, black)\n'
+        for name, tail in cases.items():
+            with self.subTest(name):
+                self.desk.steps.clear()
+                self.desk.said = {}
+                room = {'cg': cg, 'np': np, 'cv2': cv2, 'photo': photo, 'wide': wide, 'black': black}
+                for cell, code in ((1, first), (2, tail)):
+                    self.desk.cell = cell
+                    with mock.patch('cg.talk.save'), contextlib.suppress(link.Ended):
+                        exec(compile(code, f'<cell {cell}>', 'exec'), room)
+                self.assertEqual({one['went'] for one in self.desk.said['steps_end']}, {'on'})
+
 
 if __name__ == '__main__':
     unittest.main()

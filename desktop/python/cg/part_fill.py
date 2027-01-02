@@ -4,7 +4,7 @@ import numpy as np
 
 from . import clearing, edges
 from .clearing import clear
-from .laying import _mixed
+from .laying import _mix_over
 
 SOFT_TOLERANCE = 2
 """Allowed rounding difference (of 255) in soft edges when all parts are composited back together."""
@@ -435,9 +435,7 @@ def composite(built, size):
         if not wide:
             continue
         spot = np.s_[y:y + high, x:x + wide]
-        part = top[spot].astype(np.float32) / 255.0
-        part[..., :3] *= part[..., 3:]
-        canvas[spot] = _mixed(part, canvas[spot].astype(np.float32) / 255.0)
+        _mix_over(canvas[spot], top[spot], canvas[spot], premultiplied=False)
     return canvas
 
 

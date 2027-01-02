@@ -91,12 +91,19 @@ function recolorAlone(thing: Named, color: string, finish?: RecolorOptions['fini
   const [targetL, targetA, targetB] = rgbToOklab(tr, tg, tb);
   const { lit: litSide, mean: [mean, meanA, meanB] } = thingTone(source.data, rgbToOklab), black = Math.min(1, Math.max(0, DIM - mean) * 10), meanL = evenly(mean, black), end = Math.max(meanL, evenly(litSide, black));
   // A thing of a clear color can carry print or metal that has none of it: that is not the thing's color, and stays.
-  const strong = Math.hypot(meanA, meanB), isColored = strong > COLORED, isTinged = strong > TINGED, dim = Math.max(0, DIM - meanL);
-  const { values, at: colorAt } = colorTable(source.data.length >> 2, rgbToOklab), read: ReadPixel = (r, g, b, into, at) => {
-    const from = colorAt(r, g, b), x = evenly(values[from]!, black), y = values[from + 1]!, z = values[from + 2]!, of = x / Math.max(meanL, 0.01);
-    const share = isTinged ? (y * meanA + z * meanB) / strong / (strong * Math.min(1, Math.max(0.05, of))) : 1, aside = isColored ? 0 : Math.sqrt((y - meanA * of) ** 2 + (z - meanB * of) ** 2);
-    const other = isColored && share > 0 ? Math.min(1, Math.max(0, (Math.abs(y * meanB - z * meanA) / (y * meanA + z * meanB) - TURNED[0]) / (TURNED[1] - TURNED[0]))) * Math.min(1, Math.max(0, (Math.hypot(y, z) - TELLS[0]) / (TELLS[1] - TELLS[0]))) : 0;
-    into[at] = x; into[at + 1] = Math.min(1, Math.max(0, isColored ? between(share, finish ? WITH_GLEAM : BLENDED) * (1 - other) : Math.min((share - OTHER) / (SAME - OTHER), (PRINT[1] - aside) / (PRINT[1] - PRINT[0])))); into[at + 2] = y; into[at + 3] = z;
+  const strong = Math.hypot(meanA, meanB), isColored = strong > COLORED, isTinged = strong > TINGED, dim = Math.max(0, DIM - meanL), strongSq = strong ** 2;
+  const table = colorTable(source.data.length >> 2, rgbToOklab), { at: colorAt, values } = table;
+  const readBits = Math.min(18, Math.max(10, Math.ceil(Math.log2(Math.max(1, source.data.length >> 2))))), readShift = 32 - readBits, readKnown = new Uint32Array(1 << readBits), readVals = new Float32Array(4 << readBits), blendRange = finish ? WITH_GLEAM : BLENDED, meanFloor = Math.max(meanL, 0.01);
+  const read: ReadPixel = (r, g, b, into, at) => {
+    const key = ((r << 16) | (g << 8) | b) + 1, slot = Math.imul(key, 0x9e3779b1) >>> readShift, base = slot * 4;
+    if (readKnown[slot] !== key) {
+      const from = colorAt(r, g, b), x = evenly(values[from]!, black), y = values[from + 1]!, z = values[from + 2]!, of = x / meanFloor;
+      const share = isTinged ? (y * meanA + z * meanB) / strong / (strong * Math.min(1, Math.max(0.05, of))) : 1, aside = isColored ? 0 : Math.sqrt((y - meanA * of) ** 2 + (z - meanB * of) ** 2);
+      const other = isColored && share > 0 ? Math.min(1, Math.max(0, (Math.abs(y * meanB - z * meanA) / (y * meanA + z * meanB) - TURNED[0]) / (TURNED[1] - TURNED[0]))) * Math.min(1, Math.max(0, (Math.hypot(y, z) - TELLS[0]) / (TELLS[1] - TELLS[0]))) : 0;
+      readKnown[slot] = key;
+      readVals[base] = x; readVals[base + 1] = Math.min(1, Math.max(0, isColored ? between(share, blendRange) * (1 - other) : Math.min((share - OTHER) / (SAME - OTHER), (PRINT[1] - aside) / (PRINT[1] - PRINT[0])))); readVals[base + 2] = y; readVals[base + 3] = z;
+    }
+    into[at] = readVals[base]!; into[at + 1] = readVals[base + 1]!; into[at + 2] = readVals[base + 2]!; into[at + 3] = readVals[base + 3]!;
   };
   // Cloth has no gleam, only a lit side: it is told by its threads.
   const { noise, rough: threads } = noiseOf(source, read, stepAt), pale = Math.min(1, Math.max(0, mean - PALE) / (WHOLLY * (1 - Math.min(1, Math.max(0, (threads - CLOTH[0]) / (CLOTH[1] - CLOTH[0]))) * SOONER))), lit = meanL + (end - meanL) * pale;
@@ -117,9 +124,9 @@ function recolorAlone(thing: Named, color: string, finish?: RecolorOptions['fini
     lights[n] = now; strengths[n] = (way?.texture ?? 1) * Math.min(most, Math.max(most * KEPT, (lightOf(x + 0.005) - lightOf(Math.max(0, x - 0.005))) / Math.min(0.01, x + 0.005)));
     noises[n] = 2 * (noise * stepAt(x)) ** 2; grains[n] = Math.min(1, stepAt(now) / Math.max(1e-6, strengths[n]! * stepAt(x)));
   }
-  const data = new Uint8ClampedArray(source.data.length), made = new Float64Array(3), { data: old } = source, weaker = Math.min(1, strong / Math.max(1e-6, Math.hypot(targetA, targetB))), label = isColored ? paleStuff(source, (r, g, b) => { const from = colorAt(r, g, b); return [values[from]!, values[from + 1]!, values[from + 2]!]; }, [mean, meanA, meanB]) : null;
+  const data = new Uint8ClampedArray(source.data.length), made = new Float64Array(3), { data: old } = source, weaker = Math.min(1, strong / Math.max(1e-6, Math.hypot(targetA, targetB))), label = isColored ? paleStuff(source, table, [mean, meanA, meanB]) : null;
   // On a pale thing a gleam is added as light, for the way from its lit side to white is too short to tell how strong it is.
-  const isPale = isColored ? 0 : between(mean, ADDS), gleams = isPale > 0 ? gleamsOn(source, (r, g, b) => values[colorAt(r, g, b)]!, end) : null, adds = isPale * (gleams?.isTold ?? 0);
+  const isPale = isColored ? 0 : between(mean, ADDS), gleams = isPale > 0 ? gleamsOn(source, (r, g, b) => values[colorAt(r, g, b)]!, end) : null, adds = isPale * (gleams?.isTold ?? 0), hasNoise = noise > DRAWN;
   let added = 0;
   const withGleam = (value: number): number => shownFinely(value + added);
   eachWithLight(source, read, Math.max(lit, end), (pixel, numbers, from, seen, spread) => {
@@ -140,11 +147,21 @@ function recolorAlone(thing: Named, color: string, finish?: RecolorOptions['fini
     const gleam = gleamOf(around) * pales, chroma = around > meanL && meanL < 1 ? (isColored ? 1 - Math.max(0, 1 - (y * meanA + z * meanB) / strong / strong) * Math.min(1, Math.max(0, x - meanL) / LIT) * pales : 1 - gleam ** 2 * 0.8) * Math.min(1, light / Math.max(1e-6, base)) : targetL > 0 ? light / targetL : 0;
     const full = Math.min(1.25, Math.max(0.25, chroma));
     // A little of a light of another color stays. The thing's own color is taken out along its hue, for in shade there is less of it, and the rest would be the opposite one.
-    const along = isColored ? (y * meanA + z * meanB) / strong ** 2 : 1;
-    oklabToRgb(light, targetA * full + (y - meanA * along) * 0.25, targetB * full + (z - meanB * along) * 0.25, added > 0 ? withGleam : shownFinely, made);
+    const along = isColored ? (y * meanA + z * meanB) / strongSq : 1;
+    const oa = targetA * full + (y - meanA * along) * 0.25, ob = targetB * full + (z - meanB * along) * 0.25;
+    let m0: number, m1: number, m2: number;
+    if (added > 0) {
+      oklabToRgb(light, oa, ob, withGleam, made);
+      m0 = made[0]!; m1 = made[1]!; m2 = made[2]!;
+    } else {
+      const lx = light + 0.3963377774 * oa + 0.2158037573 * ob, ly = light - 0.1055613458 * oa - 0.0638541728 * ob, lz = light - 0.0894841775 * oa - 1.291485548 * ob, ll = lx * lx * lx, mm = ly * ly * ly, ss = lz * lz * lz;
+      m0 = shownFinely(4.0767416621 * ll - 3.3077115913 * mm + 0.2309699292 * ss);
+      m1 = shownFinely(-1.2684380046 * ll + 2.6097574011 * mm - 0.3413193965 * ss);
+      m2 = shownFinely(-0.0041960863 * ll - 0.7034186147 * mm + 1.707614701 * ss);
+    }
     // Between two steps of 256 a photo has both, mixed: rounded all one way, a soft light would show its steps.
-    const mixed = noise > DRAWN ? ((Math.imul(pixel ^ (pixel >>> 13), 0x9e3779b1) ^ (pixel * 0x85ebca6b)) >>> 8) / 16_777_216 - 0.5 : 0;
-    data[at] = r + (made[0]! - r) * own + mixed; data[at + 1] = g + (made[1]! - g) * own + mixed; data[at + 2] = b + (made[2]! - b) * own + mixed;
+    const mixed = hasNoise ? ((Math.imul(pixel ^ (pixel >>> 13), 0x9e3779b1) ^ (pixel * 0x85ebca6b)) >>> 8) / 16_777_216 - 0.5 : 0;
+    data[at] = r + (m0 - r) * own + mixed; data[at + 1] = g + (m1 - g) * own + mixed; data[at + 2] = b + (m2 - b) * own + mixed;
     // A label on it keeps its light and its letters; what it took on of the old color is of the new one now, no stronger than it was.
     if (stays > 0) { const took = Math.max(0, along), gets = Math.min(1, took) * weaker; oklabToRgb(x, y - meanA * took + targetA * gets, z - meanB * took + targetB * gets, shownFinely, made); for (let c = 0; c < 3; c += 1) data[at + c] = data[at + c]! + (made[c]! - data[at + c]!) * stays; }
   });

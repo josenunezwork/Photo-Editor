@@ -5,7 +5,7 @@ import numpy as np
 from . import selfcheck
 from .asked import asked, color_of, made, packed
 from .edges import around
-from .laying import _mixed
+from .laying import STRIP, _mixed_strip
 from .pictures import mask as held
 from .pictures import picture, said_shape
 from .told import WrongCall, told
@@ -37,13 +37,12 @@ def shading_of(img, mask=None):
     return light
 
 
-def _held_under_white(lit, is_lit):
+def _held_under_white(counts, total):
     """The lit side of a light cloth would come out lighter than white, and its folds would be gone there. So from where that begins to matter values are drawn
     together, the more the farther they go. None where nothing goes past white."""
-    lightest = lit.max(2)[is_lit].astype(np.intp)
-    if not lightest.size:
+    if not total:
         return None
-    top = int(np.searchsorted(np.cumsum(np.bincount(lightest, minlength=MOST)), lightest.size * LIT, side='right'))
+    top = int(np.searchsorted(np.cumsum(counts), total * LIT, side='right'))
     if top < 256:
         return None
     top = min(top, MOST - 1)
@@ -59,18 +58,36 @@ def _laid_back(new, img, cover):
     spot = around(cover)
     if spot is None:
         raise WrongCall('mask is empty: nothing in it is above 0.')
-    part, cover, out = img[spot], cover[spot], img.copy()
+    part, cover, new_part, out = img[spot], cover[spot], new[spot], img.copy()
     rim, near = (cover > 0) & (cover < 1), cv2.dilate((cover > 0).astype(np.uint8), np.ones((2 * BESIDE + 1,) * 2, np.uint8))
-    ground, is_free = part.copy(), near == 0
-    if is_free.any():
+    is_free = near == 0
+    rim_vals = None
+    if is_free.any() and rim.any():
         _, nearest = cv2.distanceTransformWithLabels(near, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
-        places = np.zeros(nearest.max() + 1, np.intp)
-        places[nearest[is_free]] = np.flatnonzero(is_free)
-        ground[rim] = part.reshape(-1, 4)[places[nearest[rim]]]
-    over = new[spot].astype(np.float32) / 255
-    over[..., 3] *= cover
-    over[..., :3] *= over[..., 3:]
-    out[spot] = np.where((cover > 0)[..., None], _mixed(over, ground.astype(np.float32) / 255), part)
+        places = np.zeros(int(nearest.max()) + 1, np.int32)
+        places[nearest[is_free]] = np.flatnonzero(is_free).astype(np.int32)
+        rim_vals = part.reshape(-1, 4)[places[nearest[rim]]]
+        del nearest, places
+    del near, is_free
+    out_spot, high, offset = out[spot], cover.shape[0], 0
+    for r0 in range(0, high, STRIP):
+        r1 = min(high, r0 + STRIP)
+        c_s, p_s = cover[r0:r1], part[r0:r1]
+        g_s = p_s
+        if rim_vals is not None:
+            rim_s = rim[r0:r1]
+            k = int(np.count_nonzero(rim_s))
+            if k:
+                g_s = p_s.copy()
+                g_s[rim_s] = rim_vals[offset:offset + k]
+                offset += k
+        o_s = new_part[r0:r1].astype(np.float32)
+        o_s /= 255
+        o_s[..., 3] *= c_s
+        o_s[..., :3] *= o_s[..., 3:]
+        gf = g_s.astype(np.float32)
+        gf /= 255
+        out_spot[r0:r1] = np.where((c_s > 0)[..., None], _mixed_strip(o_s, gf), p_s)
     return out
 
 
@@ -92,16 +109,32 @@ def apply_shading(new, shading, img=None, mask=None):
             raise WrongCall(f'new is {out.shape[1]} wide and {out.shape[0]} high, the shading {shading.shape[1]} and {shading.shape[0]}. Bring new to that size first.')
     else:
         out = np.full((*shading.shape, 4), [*bytes.fromhex(color_of(new, 'new')[1:]), 255], np.uint8)
-    light = shading.astype(np.float32)
-    is_lit = light != 1
+    light = shading.astype(np.float32, copy=False)
+    cover = None
     if mask is not None:
         img, cover = picture(img), held(mask, shading.shape)
         if img.shape != out.shape:
             raise WrongCall(f'img is {img.shape[1]} wide and {img.shape[0]} high, the shading {out.shape[1]} and {out.shape[0]}.')
-        is_lit |= cover > 0
-    lit = np.minimum(np.floor(out[..., :3] * light[..., None] + 0.5), MOST - 1)
-    drawn = _held_under_white(lit, is_lit & (out[..., 3] > 0))
-    np.copyto(out[..., :3], np.minimum(lit, 255).astype(np.uint8) if drawn is None else drawn[lit.astype(np.intp)], where=is_lit[..., None])
+    high = out.shape[0]
+    counts, total = np.zeros(MOST, np.int64), 0
+    for r0 in range(0, high, STRIP):
+        r1 = min(high, r0 + STRIP)
+        l_s = light[r0:r1]
+        on = (l_s != 1) if cover is None else ((l_s != 1) | (cover[r0:r1] > 0))
+        active = on & (out[r0:r1, :, 3] > 0)
+        if active.any():
+            bright = np.minimum(np.floor(out[r0:r1, :, :3].max(2)[active] * l_s[active] + 0.5), MOST - 1).astype(np.intp)
+            counts += np.bincount(bright, minlength=MOST)
+            total += bright.size
+    drawn = _held_under_white(counts, total)
+    for r0 in range(0, high, STRIP):
+        r1 = min(high, r0 + STRIP)
+        l_s = light[r0:r1]
+        on = (l_s != 1) if cover is None else ((l_s != 1) | (cover[r0:r1] > 0))
+        if on.any():
+            lit = np.minimum(np.floor(out[r0:r1, :, :3] * l_s[..., None] + 0.5), MOST - 1)
+            made_s = np.minimum(lit, 255).astype(np.uint8) if drawn is None else drawn[lit.astype(np.intp)]
+            np.copyto(out[r0:r1, :, :3], made_s, where=on[..., None])
     if img is None:
         return out
     out = _laid_back(out, img, cover)

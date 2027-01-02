@@ -333,4 +333,8 @@ it('says under an answer that it is sent and what it costs, also where the work 
   expect(screen.queryByText(/is sent/u)).toBeNull();
   fireEvent.change(screen.getByRole('textbox', { name: 'Your answer' }), { target: { value: '12' } });
   expect(screen.getByText(/20 at most\. Your answer is sent/u)).toBeTruthy();
+  // Clicking Back steps back via aside(): drops and returns to say when nothing is held, or stops when a result is held.
+  run.holds.mockReturnValue(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(run.stop).toHaveBeenCalledTimes(1);
 });
