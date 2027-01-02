@@ -1,4 +1,4 @@
-"""Replay the measured overlay route on retained development photos."""
+"""Replay the measured overlay route on photos with words laid over them, where the picture underneath is known."""
 
 from pathlib import Path
 import unittest
@@ -46,41 +46,45 @@ class MeasuredOverlayFixtureTests(unittest.TestCase):
         strong_red = int(np.count_nonzero(rgb[:, 0] - rgb[:, 1:].max(axis=1) >= 40))
         return output, strong_red
 
-    def test_diagonal_overlay_with_and_without_a_tight_mask(self):
-        source = FIXTURES / "T5-mailbox-text-39" / "source.png"
-        _, grounded_red = self.replay(source, RECOVERY / "T5-grounded-mask.png", fallback=False)
-        _, tight_red = self.replay(source, RECOVERY / "T5-live-change-mask.png", fallback=False)
-        self.assertEqual(grounded_red, 0)
-        # The tighter matte still leaves red stroke residue after neutral plates are admitted.
-        self.assertEqual(tight_red, 996)
+    def test_slanted_overlay_with_and_without_a_tight_mask(self):
+        source = FIXTURES / "slanted-word-pale" / "source.png"
+        _, wide_red = self.replay(source, RECOVERY / "slanted-word-pale-wide-mask.png", fallback=False)
+        _, tight_red = self.replay(source, RECOVERY / "slanted-word-pale-tight-mask.png", fallback=False)
+        self.assertEqual(wide_red, 0)
+        # The tighter mask still leaves a little red at the edge of the strokes.
+        self.assertEqual(tight_red, 103)
 
-    def test_three_line_overlay_preserves_nameplate_contrast(self):
-        source = FIXTURES / "T3-mailbox-text-02" / "source.png"
-        for word in ("custom", "colors", "available"):
+    def test_three_line_overlay_gives_the_picture_under_it_back(self):
+        source = FIXTURES / "three-words" / "source.png"
+        clean = load_rgba(FIXTURES / "three-words" / "clean.png")
+        # Measured mean errors: 10.08, 5.05 and 6.69 levels; the untouched words are 43 to 71 levels off.
+        for word, ceiling in (("hand", 10.5), ("made", 5.5), ("every", 7.1)):
             with self.subTest(word=word):
-                output, strong_red = self.replay(source, RECOVERY / f"T3-{word}-mask.png", fallback=word != "custom")
+                mask_path = RECOVERY / f"three-words-{word}-mask.png"
+                output, strong_red = self.replay(source, mask_path, fallback=word != "hand")
                 self.assertEqual(strong_red, 0)
-                if word == "colors":
-                    plate = output[420:461, 480:595, :3] @ LUMA
-                    # 5b0ee52bb2 (Porter-Duff knockout shadow unmixing) moved p95 249.85 -> 247.85 (ptp 168.79 -> 166.76);
-                    # the nameplate lettering is as legible side by side, so the bar follows that intended change.
-                    self.assertGreaterEqual(np.ptp(np.percentile(plate, (5, 95))), 166)
+                with Image.open(mask_path) as image:
+                    mask = np.array(image, dtype=bool)
+                error = np.abs(output[mask, :3].astype(np.int16) - clean[mask, :3]).mean()
+                self.assertLessEqual(error, ceiling)
+                if word == "made":
+                    # The printed label under the word stays legible: 229.9 measured, 229.9 in the clean picture.
+                    label = output[395:471, 440:577, :3] @ LUMA
+                    self.assertGreaterEqual(np.ptp(np.percentile(label, (5, 95))), 227)
 
-    def test_diagonal_overlay_over_dark_metal(self):
-        _, strong_red = self.replay(
-            FIXTURES / "T4-mailbox-text-04" / "source.png", RECOVERY / "T4-main-change-mask.png", fallback=False,
-        )
-        # Interior neutral plates can be unmixed; red residue at the matte edge still counts.
-        self.assertEqual(strong_red, 1176)
+    def test_slanted_overlay_over_dark_cloth(self):
+        source = FIXTURES / "slanted-word-dark" / "source.png"
+        _, strong_red = self.replay(source, RECOVERY / "slanted-word-dark-tight-mask.png", fallback=False)
+        self.assertEqual(strong_red, 0)
 
     def test_blue_caption_recovers_underlying_pixels(self):
-        output, _ = self.replay(RECOVERY / "R12-source.png", RECOVERY / "R12-main-change-mask.png", fallback=True)
-        reference = load_rgba(RECOVERY / "R12-ink-reference.png")
-        y, x = 541, 411
+        output, _ = self.replay(RECOVERY / "blue-word-source.png", RECOVERY / "blue-word-mask.png", fallback=True)
+        reference = load_rgba(RECOVERY / "blue-word-before.png")
+        y, x = 445, 337
         h, w = reference.shape[:2]
         ink = reference[..., 3] > 0
         recovered = output[y:y + h, x:x + w, :3][ink].astype(np.int16)
-        self.assertLessEqual(np.abs(recovered - reference[ink, :3]).mean(), 9)
+        self.assertLessEqual(np.abs(recovered - reference[ink, :3]).mean(), 5)
 
 
 if __name__ == "__main__":
